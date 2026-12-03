@@ -502,6 +502,26 @@ describe('a receipt’s fields', () => {
     await approve(out.proposal);
   });
 
+  it('refuses a hotel bill whose food and drink wasn’t said, rather than reading it as none', async () => {
+    const bill = typed({
+      shop: 'Hotel Voorbeeld',
+      date: '2026-03-22',
+      total: 8340,
+      vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+      bought: 'hotel',
+      stay: 'own',
+    });
+    const omitted = await typeRaw(bill);
+    expect(omitted.statusCode).toBe(400);
+    expect(omitted.json().error.details).toMatchObject({ reason: 'food_needed' });
+    const out = await typeReceipt({ ...bill, hotelFood: 1090 });
+    const lines = out.proposal.lines as { vatCode: string | null; debit: number; credit: number }[];
+    // Only the room's €10.50 is deducted: breakfast and city tax book without VAT.
+    expect(out.dossier.receipt).toMatchObject({ deductible: true, hotelFood: 1090 });
+    expect(lines.filter((l) => l.vatCode === 'none').reduce((n, l) => n + l.debit, 0)).toBe(1200 + 1090);
+    expect(out.dossier.fields.totalVat).toBe(1050);
+  });
+
   it('drafts a receipt of a closed month on the next open month’s first day, for the accountant', async () => {
     const closed = await call('POST', `/administrations/${w.adminId}/periods/2026-01/close`);
     expect(closed.statusCode, closed.body).toBe(200);

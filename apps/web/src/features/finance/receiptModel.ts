@@ -67,6 +67,11 @@ export interface ReceiptForm {
   abroad: boolean;
   /** The owner picked the rate: a hotel room's rate stops following the date. */
   rateChosen: boolean;
+  /**
+   * The VAT amounts are the whole bill's: read on the document (reading never tells a room's VAT from its meals'), or
+   * typed before for something other than a hotel. Switching to *Hotel* clears them, so the owner types the room's.
+   */
+  vatWholeBill: boolean;
 }
 
 /** Minor units as the form writes them back, with the currency's own decimals (`48.40`, `5000` yen). */
@@ -116,6 +121,7 @@ export function receiptFormFrom(input: {
   const read = typed ? null : readVatParts(fields);
   const readParts = read && 'parts' in read ? read.parts : null;
   const parts = amounts ?? readParts;
+  const vat = asText(parts?.[0]?.vat ?? (read && 'total' in read ? read.total : null), exponent);
   const own = typed?.total ?? fields?.totalGross ?? null;
   const total =
     own !== null
@@ -131,7 +137,7 @@ export function receiptFormFrom(input: {
     bought: typed?.bought ?? 'other',
     vatKind: typed?.vat.kind ?? 'amounts',
     rate: parts?.[0]?.rate ?? (typed?.vat.kind === 'rate' ? typed.vat.rate : null),
-    vat: asText(parts?.[0]?.vat ?? (read && 'total' in read ? read.total : null), exponent),
+    vat,
     second: parts?.[1] ? { rate: parts[1].rate, vat: asText(parts[1].vat, exponent) } : null,
     horeca: typed?.horeca ?? false,
     deduct: typed?.deduct ?? false,
@@ -143,6 +149,7 @@ export function receiptFormFrom(input: {
     shopAddress: typed?.shopAddress ?? false,
     abroad: typed?.abroad ?? false,
     rateChosen: Boolean(typed && typed.vat.kind !== 'none') || Boolean(readParts),
+    vatWholeBill: typed ? typed.bought !== 'hotel' && typed.vat.kind === 'amounts' : vat !== '',
   };
 }
 
@@ -151,10 +158,18 @@ const otherRate = (rate: ReceiptRate | null): ReceiptRate => RECEIPT_RATES.find(
 
 /**
  * The form after the owner changed `patch`: each rate stays once (the second follows the first), a hotel room's rate
- * follows the receipt's day until the owner picks one, and a food amount and *no food* exclude each other.
+ * follows the receipt's day until the owner picks one, a food amount and *no food* exclude each other, and switching to
+ * *Hotel* clears the whole bill's VAT (its meals' VAT is never the room's).
  */
 export function changeReceiptForm(form: ReceiptForm, patch: Partial<ReceiptForm>): ReceiptForm {
   const next = { ...form, ...patch };
+  if (patch.vat !== undefined || patch.second !== undefined) next.vatWholeBill = false;
+  if (patch.bought === 'hotel' && form.bought !== 'hotel' && form.vatWholeBill) {
+    next.vat = '';
+    next.second = null;
+    next.rateChosen = false;
+    next.vatWholeBill = false;
+  }
   if (patch.rate !== undefined) next.rateChosen = true;
   if (patch.second?.rate !== undefined && patch.second.rate === next.rate) {
     next.rate = otherRate(patch.second.rate);

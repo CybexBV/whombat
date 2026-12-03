@@ -225,6 +225,38 @@ describe('a hotel bill in the form', () => {
     });
   });
 
+  it('clears the whole bill’s read VAT when it turns out to be a hotel, so only the room’s is deducted', () => {
+    // A €83.40 bill read with two rates: the room's €10.50 at 21% and breakfast's €0.90 at 9%, and €12 city tax.
+    const read = receiptFormFrom({
+      dossier: {
+        fields: {
+          ...emptyInvoiceFields(),
+          currency: 'EUR',
+          issueDate: '2026-03-05',
+          supplier: { ...emptyInvoiceFields().supplier, name: 'Hotel Voorbeeld' },
+          totalGross: 8340,
+          totalVat: 1140,
+          vat: [
+            { vatCode: 'nl_high', rate: '21', base: 5000, vat: 1050 },
+            { vatCode: 'nl_low', rate: '9', base: 1000, vat: 90 },
+          ],
+        },
+      },
+    });
+    expect(read).toMatchObject({ vat: '10.50', second: { rate: '9', vat: '0.90' } });
+    const hotel = changeReceiptForm({ ...read, shopAddress: true }, { bought: 'hotel' });
+    // The breakfast's VAT was on the bill, so nothing read stays as the room's: the owner types it.
+    expect(hotel).toMatchObject({ vat: '', second: null, rate: '21' });
+    expect(readReceiptForm({ ...hotel, hotelFood: '10,90' }, 1)).toEqual({ ok: false, problem: 'amount' });
+    const typedRoom = [{ hotelFood: '10,90' }, { vat: '10,50' }].reduce(changeReceiptForm, hotel);
+    const sent = readReceiptForm(typedRoom, 1);
+    const parts = sent.ok ? receiptParts(sent.receipt) : null;
+    expect(parts?.ok && parts.parts.reduce((n, p) => n + (p.rate ? p.vat : 0), 0)).toBe(1050);
+    // VAT the owner typed is theirs: switching kinds afterwards keeps it.
+    const own = changeReceiptForm(changeReceiptForm(read, { vat: '10,50' }), { second: null });
+    expect(changeReceiptForm(own, { bought: 'hotel' })).toMatchObject({ vat: '10,50' });
+  });
+
   it('books a bill that is all food and drink as one part without VAT', () => {
     const all = typedIn({ bought: 'hotel' }, { date: '2026-03-05', total: '30,00', hotelFood: '30,00' });
     const read = readReceiptForm(all, 1);

@@ -94,6 +94,22 @@ describe('receiptParts', () => {
     });
   });
 
+  it('refuses a hotel bill whose food and drink wasn’t said, and takes zero as none', () => {
+    const bill = typed({ bought: 'hotel', total: 8_340, vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1_050 }] } });
+    expect(receiptParts(bill)).toEqual({ ok: false, reason: 'food_needed' });
+    const room = receiptParts({ ...bill, hotelFood: 1_090 });
+    // The room's VAT alone: €10.50, with the city tax a part without VAT and the breakfast apart.
+    expect(room).toEqual({
+      ok: true,
+      parts: [
+        { rate: '21', base: 5_000, vat: 1_050 },
+        { rate: null, base: 1_200, vat: 0 },
+        { rate: null, base: 1_090, vat: 0 },
+      ],
+    });
+    expect(receiptParts({ ...bill, total: 6_050, hotelFood: 0 })).toMatchObject({ ok: true });
+  });
+
   it('books no empty part for a hotel bill that is all food and drink', () => {
     const kinds: FinanceReceiptTyped['vat'][] = [
       { kind: 'rate', rate: '21' },

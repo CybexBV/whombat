@@ -77,8 +77,11 @@ export interface ReceiptPart {
 
 export type ReceiptPartsResult =
   | { ok: true; parts: ReceiptPart[] }
-  /** `vat_over_total`: the VAT is more than the total allows; `food_over_total`: a hotel's food is more than its bill. */
-  | { ok: false; reason: 'vat_over_total' | 'food_over_total' };
+  /**
+   * `vat_over_total`: the VAT is more than the total allows; `food_over_total`: a hotel's food is more than its bill;
+   * `food_needed`: a hotel bill whose food and drink wasn't said (zero when there was none).
+   */
+  | { ok: false; reason: 'vat_over_total' | 'food_over_total' | 'food_needed' };
 
 /** `a ÷ b` rounded half up, for non-negative integers. */
 function divHalfUp(a: number, b: number): number {
@@ -87,11 +90,13 @@ function divHalfUp(a: number, b: number): number {
 
 /**
  * What a receipt prints, split per rate (see the decisions): per rate the VAT typed, its base worked out from it; or
- * only a rate, its VAT worked out from the total; or none. A hotel's food is a part of its own without deduction.
+ * only a rate, its VAT worked out from the total; or none. A hotel's food is a part of its own without deduction, and
+ * must be said: a bill whose food was left out would count the meals' VAT as the room's.
  */
 export function receiptParts(
   typed: Pick<FinanceReceiptTyped, 'total' | 'vat' | 'bought' | 'hotelFood'>,
 ): ReceiptPartsResult {
+  if (typed.bought === 'hotel' && typed.hotelFood === undefined) return { ok: false, reason: 'food_needed' };
   const food = typed.bought === 'hotel' ? (typed.hotelFood ?? 0) : 0;
   if (food > typed.total) return { ok: false, reason: 'food_over_total' };
   const gross = typed.total - food;

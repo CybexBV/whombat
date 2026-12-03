@@ -66,7 +66,10 @@ export const FinanceReceiptTyped = z.object({
   horeca: z.boolean().optional(),
   /** A gift: for a business relation or for staff. */
   giftFor: z.enum(['relation', 'staff']).optional(),
-  /** A hotel bill: its food and drink, VAT included; the rest is the room. */
+  /**
+   * A hotel bill: its food and drink, VAT included (zero when there was none); the rest is the room. Required for a
+   * hotel bill: left out, typing it is refused (`food_needed`).
+   */
   hotelFood: NonNegativeAmount.optional(),
   /** A hotel bill: whose stay it was. */
   stay: z.enum(['own', 'staff']).optional(),

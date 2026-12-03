@@ -120,6 +120,7 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.err.no_payment': 'Whombat can’t make a booking from this line by itself.',
   'fin.err.vat_over_total': 'The VAT is more than the total allows. Check the amounts on the receipt.',
   'fin.err.food_over_total': 'The food and drink is more than the whole bill. Check the amounts on the bill.',
+  'fin.err.food_needed': 'Fill in the food and drink on the bill, or tick that there is none.',
   'fin.err.currency_needed': 'Pick the currency the receipt is printed in.',
   'fin.err.paid_by_line':
     'The bank shows a payment of this amount around that day. Pair it with that payment instead.',
