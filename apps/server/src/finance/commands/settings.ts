@@ -539,7 +539,15 @@ export const financeUpdateAdministration = financeCommand({
       },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
-    if (changed.startDate) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    if (
+      changed.startDate ||
+      changed.vatFiling ||
+      changed.vatPeriod ||
+      changed.formKind ||
+      changed.officialFiler
+    ) {
+      publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    }
     return { administration: updated, freedAnswerDrafts };
   },
 });

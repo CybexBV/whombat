@@ -70,6 +70,8 @@ describe('Finance fixture world', () => {
       [f.reportsComparison, {}, { administrationId: HOLD, period: `${today.slice(0, 4)}-Q1` }],
       [f.mailSourcesList, {}, {}],
       [f.mailSourcesFolders, {}, { connectionId: 'con_mara' }],
+      [f.deadlinesList, {}, {}],
+      [f.deadlinesList, {}, { administrationId: HOLD }],
     ];
     for (const [ep, params, query] of reads) {
       const res = await call(fx, ep, params, query);

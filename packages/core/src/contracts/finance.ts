@@ -82,6 +82,7 @@ import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
+import { financeDeadlineEndpoints } from './finance-deadlines.js';
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeTodoEndpoints } from './finance-todo.js';
@@ -1468,6 +1469,9 @@ export const financeEndpoints = {
 
   // Mail intake and its test run (session minor 35).
   ...financeMailEndpoints,
+
+  // Tax, KVK and handover deadlines (session minor FINANCE_DEADLINES_MINOR).
+  ...financeDeadlineEndpoints,
 } as const;
 
 /** Every Finance op name, for the tables that list them. */

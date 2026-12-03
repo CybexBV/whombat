@@ -483,6 +483,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_bank_lines.waiting_since (never backfilled; older runtimes leave it null and the 14-day waiting reminder falls back to created_at floored at C1's day) and finance_milestones table recording C1's migration day ('c1_answers'). The release before it reads and writes past waiting_since and never touches finance_milestones. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0085_finance_deadlines": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_deadlines and finance_deadline_filers tables for owner-entered tax, KVK and accountant-handover dates, done marks and per-obligation filers. The release before it never reads or writes either table. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

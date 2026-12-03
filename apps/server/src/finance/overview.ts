@@ -5,7 +5,7 @@
  * in), the result of the fiscal year so far beside the same days a year earlier, the VAT of the period that holds today
  * and what is owed both ways. Reads only.
  */
-import type { FinanceBusinessFigures, FinanceOwed, VatFiling } from '@whombat/core';
+import type { FinanceBusinessFigures, FinanceDeadlineItem, FinanceOwed, VatFiling } from '@whombat/core';
 import {
   dateOf,
   isCalendarDate,
@@ -14,6 +14,7 @@ import {
   sumMinor,
   vatDueDate,
   vatPeriodOf,
+  vatReturnAppliesForPeriod,
 } from '@whombat/core/finance';
 import { and, asc, eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
@@ -21,10 +22,21 @@ import { financeAdministrations, financeBankAccounts } from '../db/schema/index'
 import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
 import { overviewResultNotes } from './booking/suspense-clearing';
+import {
+  loadBusinessDeadlines,
+  overdueSalesFromOpenItems,
+  pickNextDeadline,
+  toDeadlineAdminFacts,
+} from './deadlines';
 import { accountMovements, exact, fiscalYearStart, toRow } from './reports/balances';
 import { vatReport } from './reports/vat';
 import { latestStatements, statementViews } from './routes/bank';
-import { type AdministrationRow, readsFinanceAnswers, readsFinanceForms } from './views';
+import {
+  type AdministrationRow,
+  readsFinanceAnswers,
+  readsFinanceDeadlines,
+  readsFinanceForms,
+} from './views';
 
 /** The same day a year earlier; 29 February becomes the 28th. */
 function yearEarlier(day: string): string {
@@ -98,6 +110,7 @@ async function figuresOf(
   admin: AdministrationRow,
   today: string,
   open: readonly OpenItemRow[],
+  adminDeadlines: readonly FinanceDeadlineItem[],
   protocolMinor?: number,
 ): Promise<FinanceBusinessFigures> {
   // The fiscal year that holds today, from its first day or the books' first day when that is later.
@@ -114,6 +127,8 @@ async function figuresOf(
     isNoVatReturns(filing) ||
     (filing === 'unity' && !readsFinanceForms(protocolMinor));
   const answersOn = readsFinanceAnswers(protocolMinor);
+  const deadlinesOn = readsFinanceDeadlines(protocolMinor);
+  const adminFacts = toDeadlineAdminFacts(admin);
   const [resultNotes, vat] = await Promise.all([
     answersOn ? overviewResultNotes(db, admin, from, today) : Promise.resolve(null),
     hideVat
@@ -122,10 +137,16 @@ async function figuresOf(
           const period = vatPeriodOf(today, admin.vatPeriod);
           const report = await vatReport(db, admin, period, undefined, protocolMinor);
           const due = report.rubrics.find((r) => r.rubric === '5g');
+          // Notice date entered by the owner wins over standard VAT due date; seam hides VAT due date when period has no return.
+          const applies = vatReturnAppliesForPeriod(adminFacts, period);
+          const resolvedVat = applies
+            ? adminDeadlines.find((d) => d.kind === 'vat' && d.period === period)
+            : undefined;
+          const vatDue = applies ? (resolvedVat?.dueDate ?? vatDueDate(period)) : undefined;
           return {
             period,
             amount: due?.vat ?? 0,
-            ...(filing === 'unity' ? {} : { due: vatDueDate(period) }),
+            ...(vatDue ? { due: vatDue } : {}),
             toReview: report.toReviewCount ?? report.toReview.length,
             ...(answersOn
               ? {
@@ -136,6 +157,9 @@ async function figuresOf(
           };
         })(),
   ]);
+  const receivableItems = open.filter(
+    (i) => i.administrationId === admin.id && i.side === 'receivable' && i.documentKind !== 'receipt',
+  );
   return {
     administrationId: admin.id,
     currency: admin.baseCurrency,
@@ -154,16 +178,18 @@ async function figuresOf(
     },
     vat,
     // Receipt items stay apart from “owed” until private/cash settlement is wired (they may already be paid in cash).
-    receivable: owed(
-      open.filter(
-        (i) => i.administrationId === admin.id && i.side === 'receivable' && i.documentKind !== 'receipt',
-      ),
-    ),
+    receivable: owed(receivableItems),
     payable: owed(
       open.filter(
         (i) => i.administrationId === admin.id && i.side === 'payable' && i.documentKind !== 'receipt',
       ),
     ),
+    ...(deadlinesOn
+      ? {
+          overdueSalesCount: overdueSalesFromOpenItems(receivableItems, today).length,
+          nextDeadline: pickNextDeadline(adminDeadlines, today),
+        }
+      : {}),
   };
 }
 
@@ -188,13 +214,27 @@ export async function financeOverview(
   if (administrationId && admins.length === 0) throw notFound('Administration');
   if (!isCalendarDate(today)) throw new RangeError('today is not a day');
   // Open items as the reports read them: every one of them, on today.
-  const open = await openItems(
-    db,
-    admins.map((a) => a.id),
-    { at: today },
-  );
+  const [open, loadedDeadlines] = await Promise.all([
+    openItems(
+      db,
+      admins.map((a) => a.id),
+      { at: today },
+    ),
+    loadBusinessDeadlines(db, burrowId, today, administrationId, { allowMissing: true }),
+  ]);
   const businesses: FinanceBusinessFigures[] = [];
-  for (const admin of admins)
-    businesses.push(await figuresOf(db, burrowId, admin, today, open, protocolMinor));
+  for (const admin of admins) {
+    businesses.push(
+      await figuresOf(
+        db,
+        burrowId,
+        admin,
+        today,
+        open,
+        loadedDeadlines.byAdmin.get(admin.id)?.deadlines ?? [],
+        protocolMinor,
+      ),
+    );
+  }
   return { businesses };
 }

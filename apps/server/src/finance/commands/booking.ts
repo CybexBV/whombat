@@ -109,8 +109,9 @@ export const financeApproveProposal = financeCommand({
         await settledQuestions(ctx, ownerId, () =>
           settleBankLineQuestions(tx, ctx, out.proposal.bankLineId as string, 'booked'),
         );
-        publishHomeChanged(ctx, [ownerId], ['needsYou']);
       }
+      // Posting any invoice or payment can open or clear an overdue sales invoice reminder.
+      publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
     return out;
   },
@@ -135,8 +136,8 @@ export const financeReverseEntry = financeCommand({
     if (!out.replay) {
       const freed = await afterReversal(tx, ctx, out.reversedEntryId);
       if (freed.length > 0) publishFinanceChanged(ctx, ownerId, entry.adminId, freed);
-      if (freed.includes('questions') || freed.includes('bank'))
-        publishHomeChanged(ctx, [ownerId], ['needsYou']);
+      // Reversing any invoice or payment can reopen or clear an overdue sales invoice reminder.
+      publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
     return out;
   },

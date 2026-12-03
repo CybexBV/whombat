@@ -21,6 +21,7 @@ import type {
 } from '@whombat/core';
 import {
   FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
@@ -52,6 +53,10 @@ export const readsFinanceForms = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads release C1's quick answers, accountant report, waiting reminder and look reasons. */
 export const readsFinanceAnswers = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
+
+/** Whether a session at `minor` reads Finance overdue sales invoices and tax/KVK/handover deadlines. */
+export const readsFinanceDeadlines = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_DEADLINES_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',

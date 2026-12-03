@@ -5,6 +5,7 @@
 import type { RouteDef } from '../../routes/define';
 import { financeBankRoutes } from './bank';
 import { financeBookingRoutes } from './booking';
+import { financeDeadlineRoutes } from './deadlines';
 import { financeDocumentRoutes } from './documents';
 import { financeImportRoutes } from './imports';
 import { financeMailRoutes } from './mail';
@@ -21,4 +22,5 @@ export const financeRoutes: RouteDef[] = [
   ...financeImportRoutes,
   ...financeReportRoutes,
   ...financeMailRoutes,
+  ...financeDeadlineRoutes,
 ];

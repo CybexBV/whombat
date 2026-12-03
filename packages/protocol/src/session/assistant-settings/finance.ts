@@ -77,4 +77,7 @@ export const FINANCE_SETTINGS = {
   'finance.mailSourcesTrial': NONE,
   'finance.mailSourcesTrialGet': NONE,
   'finance.mailSourcesTrialStop': NONE,
+  'finance.deadlinesList': NONE,
+  'finance.deadlinesSet': NONE,
+  'finance.deadlineFilerSet': NONE,
 } as const satisfies Record<FinanceOpName, AssistantSetting>;

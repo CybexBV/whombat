@@ -5,6 +5,7 @@
 import type { CommandDef } from '../../commit/types';
 import { FINANCE_BANK_COMMANDS } from './bank';
 import { FINANCE_BOOKING_COMMANDS } from './booking';
+import { FINANCE_DEADLINE_COMMANDS } from './deadlines';
 import { FINANCE_DOCUMENT_COMMANDS } from './documents';
 import { FINANCE_IMPORTS_COMMANDS } from './imports';
 import { FINANCE_MAIL_COMMANDS } from './mail';
@@ -19,4 +20,5 @@ export const FINANCE_COMMANDS: CommandDef[] = [
   ...FINANCE_IMPORTS_COMMANDS,
   ...FINANCE_REPORTS_COMMANDS,
   ...FINANCE_MAIL_COMMANDS,
+  ...FINANCE_DEADLINE_COMMANDS,
 ] as CommandDef[];

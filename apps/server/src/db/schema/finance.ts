@@ -946,3 +946,53 @@ export const financeMilestones = pgTable('finance_milestones', {
   key: text('key').primaryKey(),
   at: ts('at').notNull().defaultNow(),
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tax, KVK and accountant-handover deadlines (item 13)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Per-period filing or accountant-handover date entered by the owner (or marked handled).
+ * For VAT, `due_date` (from the tax office's notice) wins over the standard computed date; null `due_date` lets an
+ * untouched standard VAT period be marked done without overriding its standard date. Whombat never files anything.
+ */
+export const financeDeadlines = pgTable(
+  'finance_deadlines',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    kind: text('kind').$type<'vat' | 'handover' | 'ib' | 'vpb' | 'kvk'>().notNull(),
+    /** `2026-Q4`, `2026-11` or `2026`. */
+    period: text('period').notNull(),
+    /** Date from the tax office notice, KVK/adoption or accountant handover; null keeps standard VAT date. */
+    dueDate: day('due_date'),
+    /** Optional short owner note (never in Inbox, pushes or signed events). */
+    note: text('note'),
+    /** When the owner marked this period done / handled. */
+    doneAt: ts('done_at'),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('finance_deadlines_admin_kind_period_idx').on(t.adminId, t.kind, t.period),
+    index('finance_deadlines_burrow_idx').on(t.burrowId, t.adminId),
+  ],
+);
+
+/** Per-obligation filer override (`who files it`); absent inherits `finance_administrations.official_filer`. */
+export const financeDeadlineFilers = pgTable(
+  'finance_deadline_filers',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    kind: text('kind').$type<'vat' | 'handover' | 'ib' | 'vpb' | 'kvk'>().notNull(),
+    filer: text('filer').$type<'accountant' | 'whombat' | 'other'>().notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ name: 'finance_deadline_filers_pk', columns: [t.adminId, t.kind] })],
+);

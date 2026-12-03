@@ -22,6 +22,7 @@ import type {
 import { api } from '@whombat/core/contracts';
 import {
   FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
@@ -76,10 +77,21 @@ export function TodoTab({
   const protocol = useSessionProtocol();
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
+  const deadlinesOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR);
   // Where Book all stopped and which rows it passed over for needing a look, kept here across refetches.
   const [stopped, setStopped] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Record<string, string>>({});
   const [stripNotices, setStripNotices] = useState<string[]>([]);
+  const allowedOnly =
+    search.only === 'bank'
+      ? answersOn
+        ? 'bank'
+        : undefined
+      : search.only === 'overdue' || search.only === 'deadlines'
+        ? deadlinesOn
+          ? search.only
+          : undefined
+        : undefined;
   const query = (group: TodoGroup) => ({
     params: { burrow },
     query: {
@@ -87,7 +99,7 @@ export function TodoTab({
       group,
       ...todoFilter(search.admin),
       ...(search.reason ? { reason: search.reason } : {}),
-      ...(answersOn && search.only ? { only: search.only } : {}),
+      ...(allowedOnly ? { only: allowedOnly } : {}),
     },
   });
   const sections = {
@@ -106,11 +118,14 @@ export function TodoTab({
     : [];
   const stripAdminIds = new Set(strips.map((st) => st.administrationId));
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
-  // An Inbox item's group or waiting-payments filter: the box filters them (an older one gives everything, so
+  // An Inbox item's group or subset filter: the box filters them (an older one gives everything, so
   // the rows are filtered here too).
   const shows = (i: FinanceTodoItem) =>
     (!search.reason || i.question?.reason === search.reason) &&
-    (!search.only || (search.only === 'bank' && i.bankLine !== null && i.question === null));
+    (!search.only ||
+      (search.only === 'bank' && i.bankLine !== null && i.question === null) ||
+      (search.only === 'overdue' && i.kind === 'overdue_invoice') ||
+      (search.only === 'deadlines' && i.kind === 'deadline'));
   const items = (group: TodoGroup) => sections[group].pages.flatMap((p) => p.items).filter(shows);
 
   if (all.some((s) => s.error) && !loaded)
@@ -158,6 +173,30 @@ export function TodoTab({
       {search.only === 'bank' ? (
         <p className={fin.only} data-todo-only="bank">
           <span>{t('fin.todo.onlyBank')}</span>
+          <button
+            type="button"
+            className={fin.linkish}
+            onClick={() => onSearch({ ...search, only: undefined })}
+          >
+            {t('fin.todo.everything')}
+          </button>
+        </p>
+      ) : null}
+      {search.only === 'overdue' ? (
+        <p className={fin.only} data-todo-only="overdue">
+          <span>{t('fin.todo.onlyOverdue')}</span>
+          <button
+            type="button"
+            className={fin.linkish}
+            onClick={() => onSearch({ ...search, only: undefined })}
+          >
+            {t('fin.todo.everything')}
+          </button>
+        </p>
+      ) : null}
+      {search.only === 'deadlines' ? (
+        <p className={fin.only} data-todo-only="deadlines">
+          <span>{t('fin.todo.onlyDeadlines')}</span>
           <button
             type="button"
             className={fin.linkish}
@@ -268,10 +307,12 @@ function TodoSection({
   const [answering, setAnswering] = useState<FinanceBankLine | null>(null);
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
+  const deadlinesOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR);
   // From the Finance guards minor, To do carries each draft's account code and name from the server.
   const charts = useCharts(burrow, guardsOn ? [] : items);
   const ctx: TodoContext = {
     t: (key, values) => t(key as never, values),
+    tp: (key, count, values) => fmt.tp(key as never, count, values),
     dayShort: fmt.dayShort,
     money: fmt.money,
     period: fmt.period,
@@ -283,6 +324,7 @@ function TodoSection({
     paysItemOn,
     formsOn,
     answersOn,
+    deadlinesOn,
   };
   const rows = items.map((i) => todoRow(i, ctx));
   return (
@@ -451,6 +493,16 @@ function TargetLink({
         {children}
       </DossierLink>
     );
+  if ('settingsAdminId' in target)
+    return (
+      <Link
+        to="/settings"
+        search={{ tab: 'finance', admin: target.settingsAdminId } as never}
+        className={className}
+      >
+        {children}
+      </Link>
+    );
   return (
     <TabLink tab={target.tab} search={target.search} className={className}>
       {children}
@@ -537,6 +589,14 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
           }),
         );
         return;
+      case 'deadline_done':
+        ok(
+          await client.request(f.deadlinesSet, {
+            params: { burrow, administrationId: a.administrationId },
+            body: { kind: a.deadlineKind, period: a.period, done: true },
+          }),
+        );
+        return;
       case 'pays_item':
       case 'quick_answer':
       case 'open':
@@ -618,6 +678,8 @@ function TodoRowView({
         return t('fin.todo.ownTransfer');
       case 'ignore':
         return t('fin.todo.notToBook');
+      case 'deadline_done':
+        return t('fin.todo.deadlineDone');
       case 'open':
         return t('fin.open');
     }
