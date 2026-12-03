@@ -174,6 +174,8 @@ export interface LookSnapshot {
   /** All known counterparties on the box, loaded when any draft has origin `pays_item` (for counterparty-name checks). */
   allCounterparties?: readonly LookCounterparty[] | undefined;
   dossiers: ReadonlyMap<string, LookDossier>;
+  /** A credit note's draft's link as approval checks it (its own euros and rate), by draft id; else its dossier's. */
+  draftCreditItems?: ReadonlyMap<string, CreditItem> | undefined;
   links: LookLinkFacts;
 }
 

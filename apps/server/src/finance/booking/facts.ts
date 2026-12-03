@@ -505,7 +505,9 @@ export type CreditLinkMisfit =
   | 'other_currency'
   | 'no_item'
   | 'not_open'
-  | 'ambiguous';
+  | 'ambiguous'
+  /** Only a draft's check says this: a draft Whombat made at its invoice's rate, which the invoice no longer holds. */
+  | 'other_rate';
 
 /**
  * Where a credit note's open-item line books. `none`: it has no link (and its credited number doesn't fit two live
@@ -763,9 +765,10 @@ export async function creditedInvoiceCandidates(
  * live document of the credit note's credited kinds in its business, from the same supplier (or customer), in the same
  * currency, with an item: the one its active booking opened, or while it isn't booked, the one `dossierItemRef` will
  * open. A booked document must still have at least the credit note open, in the books' currency, unless the owner said
- * to book it anyway. A credit note in another currency counts in euros at the rate its invoice holds (`invoiceHeldRate`),
- * the rate it is drafted at, or at approval as its draft holds it (`heldCredit`): a credit that would pass the euros
- * still open asks, as one in euros does.
+ * to book it anyway. A credit note in another currency counts in euros: as its draft takes them off the item
+ * (`heldCredit`, at approval, in the draft's live check and when drafting at the owner's rate), else at the rate its
+ * invoice holds (`invoiceHeldRate`), the rate it is drafted at. A credit that would pass the euros still open asks, as
+ * one in euros does.
  */
 export async function creditItem(
   db: Reader,

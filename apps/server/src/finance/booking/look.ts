@@ -53,6 +53,7 @@ import {
   type OwnTransferSnapshot,
 } from '../bank/own-transfers';
 import { dossiersUsingDossierKey, findTwinsInMemory, NOT_LIVE_DOSSIER_STATUSES } from '../documents/twins';
+import { lookCreditItems } from '../fx/credit-check';
 import {
   bankDraftItemSettlements,
   checkBankDraftItem,
@@ -68,7 +69,7 @@ import { filterLookReasonsForMinor } from '../views';
 import { type AnswerChartAccount, answerDraftStillFits, isChartBoundAnswerDraft } from './answers';
 import type { PayrollChartAccount } from './answers-payroll';
 import { isManualHandWork, isUnedited } from './drafts';
-import { type CreditItem, creditItem, invoiceNumberOfRef, keptTildeKeys, openItems } from './facts';
+import { invoiceNumberOfRef, keptTildeKeys, openItems } from './facts';
 import { evaluateAnswerLook, loadAnswerLookSnapshot } from './look-answers';
 import { ecbRateNotes } from './look-fx';
 import { emptyLookSnapshot, isStatementTimeout, loadBusinessDocuments } from './look-helpers';
@@ -240,8 +241,9 @@ export function evaluateDraftLook(
     noteReasons.push({ code: 'pending_twin', twinDossierId: dossier.pendingTwinId });
   }
 
-  // 2. Credit note link check (mirrors `checkCreditLink`).
-  if (dossier && checkCreditLinkFits(draft, dossier.creditItem, roleOf)) addDraftOutdated();
+  // 2. Credit note link check (mirrors `checkCreditLink`, with the draft's own euros and rate when it has them).
+  const credited = snapshot.draftCreditItems?.get(draft.id) ?? dossier?.creditItem;
+  if (dossier && checkCreditLinkFits(draft, credited, roleOf)) addDraftOutdated();
 
   // 3. Bank line check (mirrors `checkBankLine`).
   const line = draft.bankLineId ? (snapshot.bankLines.get(draft.bankLineId) ?? null) : null;
@@ -1093,7 +1095,7 @@ async function readLookSnapshot(
           .from(financeDossierDocuments)
           .where(inArray(financeDossierDocuments.dossierId, [...dossierDocPairs.keys()])),
     loadBusinessDocuments(db, personDocIdsByAdmin),
-    Promise.all(creditDossiers.map(async (d) => [d.id, await creditItem(db, d)] as const)),
+    lookCreditItems(db, creditDossiers, drafts, accountRolesByAdmin),
     twinEligibleDossiers.length === 0
       ? []
       : db
@@ -1270,7 +1272,7 @@ async function readLookSnapshot(
   for (const cp of counterpartiesByIbanRows) indexCounterparty(cp);
 
   const openDossierSet = new Set(openQuestionDossiers.flatMap((q) => (q.dossierId ? [q.dossierId] : [])));
-  const creditByDossier = new Map<string, CreditItem>(creditItems);
+  const creditByDossier = creditItems.byDossier;
   const dossiers = new Map<string, LookDossier>(
     dossierRows.map((d) => {
       const twins =
@@ -1390,6 +1392,7 @@ async function readLookSnapshot(
     counterpartiesById,
     ...(allCounterpartiesRows !== undefined ? { allCounterparties: allCounterpartiesRows } : {}),
     dossiers,
+    draftCreditItems: creditItems.byDraft,
     links: {
       knownCounterpartyIds: new Set(counterpartiesByIdRows.map((c) => c.id)),
       itemAdminIds,

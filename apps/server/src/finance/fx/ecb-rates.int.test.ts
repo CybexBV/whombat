@@ -39,11 +39,11 @@ import { type OpenDataAnswer, useOpenDataForTests } from '../../lib/open-data';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
-import { draftReadyDossiers } from '../booking/dossiers';
+import { dossierDraft, draftReadyDossiers, listenForReadyDossiers } from '../booking/dossiers';
 import { financeSigner } from '../principal';
 import { ECB_FIRST_DAY } from './ecb';
 import { financeStoreFxRates } from './rates';
-import { fxRefreshSoon, fxRound, refreshFxRates } from './refresh';
+import { fxRefreshSoon, listenForRatesWanted, refreshAllFxRates, refreshFxRates } from './refresh';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -452,7 +452,7 @@ describe('asking the ECB', () => {
       }
       return null;
     };
-    const hourly = fxRound(t.services, TEST_BURROW_ID);
+    const hourly = refreshAllFxRates(t.services);
     fxRefreshSoon(t.services, TEST_BURROW_ID, ['GBP']);
     await first;
     expect(askedFor('GBP')).toBe(1);
@@ -526,6 +526,28 @@ describe('asking the ECB', () => {
     fxRefreshSoon(t.services, TEST_BURROW_ID, ['NOK']);
     await t.services.background.settle();
     expect(asked.length).toBe(was);
+  });
+
+  it('asks for rates only for an invoice: a receipt in a new currency doesn’t hold up its first invoice', async () => {
+    const stop = listenForRatesWanted();
+    try {
+      ecbHas.set('HUF', [ecbRow('HUF', '2026-12-02', '384.95')]);
+      const huf = await readyDossier('HUF', '2026-12-02', '2026-HR1', {
+        kind: 'receipt',
+        fields: { documentType: 'receipt' },
+      });
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [huf] });
+      await t.services.background.settle();
+      expect(askedFor('HUF')).toBe(0);
+      // The first invoice in forints minutes later is asked for at once, and drafted.
+      const invoiceId = await readyInvoice('HUF', '2026-12-02', '2026-H1');
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [invoiceId] });
+      await t.services.background.settle();
+      expect(await stateOf('HUF')).toMatchObject({ state: 'known' });
+      expect(await drafts(invoiceId)).toHaveLength(1);
+    } finally {
+      stop();
+    }
   });
 });
 
@@ -735,6 +757,20 @@ describe('the rate on a draft', () => {
     ).toEqual(new Set(['0.95 manual']));
   });
 
+  it('refuses an own rate so small the invoice would come to nothing, rather than an empty draft', async () => {
+    const draft = await ecbDraft('2026-1016');
+    await call('POST', `/proposals/${draft.id}/reject`, { expectedVersion: draft.version });
+    const dossierId = draft.dossierId as string;
+    const dossier = (await call('GET', `/dossiers/${dossierId}`)).json().dossier;
+    const tiny = await call('POST', `/dossiers/${dossierId}/act`, {
+      action: 'ready',
+      expectedVersion: dossier.version,
+      fxRate: '0.00001',
+    });
+    expect([tiny.statusCode, reason(tiny)]).toEqual([400, 'fx_too_small']);
+    expect(await drafts(dossierId)).toEqual([]);
+  });
+
   it('keeps the ECB day on a VAT correction of a booking at the ECB’s rate', async () => {
     const draft = await ecbDraft('2026-1014', {}, 'USD', await newSupplier('Example Office Ltd.'));
     const posted = await approve(draft.id, draft.version);
@@ -895,5 +931,156 @@ describe('a credit note in another currency', () => {
     expect(refused.statusCode).toBe(409);
     expect(refused.json().error.details.code).toBe('draft_outdated');
     expect(await openOn(itemRef)).toBe(500);
+  });
+
+  /** Whether the draft's live check refuses it, and whether because it is outdated. */
+  const live = async (proposalId: string) => {
+    const shown = (await call('GET', `/proposals/${proposalId}`)).json().proposal;
+    const reasons = (shown.lookReasons ?? []) as { code: string }[];
+    return { refuses: shown.refuses as boolean, outdated: reasons.some((r) => r.code === 'draft_outdated') };
+  };
+  const ratesOn = (lines: readonly ProposalLine[]) =>
+    new Set(lines.filter((l) => l.sourceCurrency).map((l) => l.fxRate));
+  const outdated = (res: Awaited<ReturnType<typeof approve>>) => [
+    res.statusCode,
+    res.json().error?.details?.code,
+  ];
+  async function setRate(draft: { id: string; version: number }, fxRate: string) {
+    const res = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: draft.version, fxRate });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json().proposal as { id: string; version: number; lines: ProposalLine[] };
+  }
+  async function onlyDraft(dossierId: string) {
+    const [draft] = await drafts(dossierId);
+    if (!draft) throw new Error('no draft');
+    return draft;
+  }
+
+  it('measures a credit by the euros its own draft takes off the item, in the live check as at approval', async () => {
+    const { dossierId, itemRef, owed } = await bookedInvoice('2026-1030');
+    const note = await creditNote(dossierId, '2026-CN30', 12100, '2026-1030');
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [note] });
+    // A raised rate takes back €114.95 of the €110.43 open: To do shows it outdated, and approval refuses it.
+    const raised = await setRate(await onlyDraft(note), '0.95');
+    expect(await live(raised.id)).toEqual({ refuses: true, outdated: true });
+    expect(outdated(await approve(raised.id, raised.version))).toEqual([409, 'draft_outdated']);
+    // Paid down to €100.00: at 0.8 it takes back €96.80, which fits, though the invoice's rate would take €110.43.
+    await pay(itemRef, owed - 10000, '2026-1030');
+    const lowered = await setRate(raised, '0.8');
+    expect(await live(lowered.id)).toEqual({ refuses: false, outdated: false });
+    const posted = await approve(lowered.id, lowered.version);
+    expect(posted.statusCode, posted.body).toBe(200);
+    expect(await openOn(itemRef)).toBe(10000 - 9680);
+  });
+
+  it('measures a credit note whose amounts were typed in euros by those euros', async () => {
+    const { dossierId, itemRef, owed } = await bookedInvoice('2026-1031');
+    const note = await creditNote(dossierId, '2026-CN31', 12100, '2026-1031');
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [note] });
+    const draft = await onlyDraft(note);
+    // As the draft's form saves changed amounts: every line in euros alone, €5.00 more than is open.
+    const euros = { sourceCurrency: null, sourceAmount: null, fxRate: null, fxSource: null };
+    const lines = draft.lines.map((l) => ({
+      ...l,
+      ...euros,
+      ...(l.itemRef ? { debit: owed + 500 } : {}),
+      ...(l.accountCode === '4220' ? { credit: l.credit + 500 } : {}),
+    }));
+    const saved = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: draft.version, lines });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const proposal = saved.json().proposal;
+    expect(await live(proposal.id)).toMatchObject({ outdated: true });
+    expect(outdated(await approve(proposal.id, proposal.version))).toEqual([409, 'draft_outdated']);
+    expect(await openOn(itemRef)).toBe(owed);
+  });
+
+  it('drafts a credit note at the owner’s rate when its euros at that rate fit what is open', async () => {
+    const { dossierId, itemRef, owed } = await bookedInvoice('2026-1035');
+    await pay(itemRef, owed - 10000, '2026-1035');
+    const note = await creditNote(dossierId, '2026-CN35', 12100, '2026-1035');
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, note));
+    if (!row) throw new Error('no credit note');
+    const at = (rate: string) =>
+      db().transaction((tx) => dossierDraft(tx, TEST_BURROW_ID, row, { rate, source: 'manual' }));
+    // €96.80 at 0.8 fits the €100.00 open; €114.95 at 0.95 doesn't.
+    expect(await at('0.8')).toMatchObject({ ok: true });
+    expect(await at('0.95')).toMatchObject({ ok: false, missing: ['credit_link'] });
+  });
+
+  it('drafts a credit note again when its invoice’s rate changes, and keeps one the owner gave its own rate', async () => {
+    const stop = listenForReadyDossiers();
+    try {
+      const invoiceId = await readyInvoice('USD', '2026-11-27', '2026-1032');
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [invoiceId] });
+      const invoiceDraft = await onlyDraft(invoiceId);
+      // Two credit notes drafted while the invoice waits: one as Whombat drafted it, one at a rate the owner gave.
+      const whombat = await creditNote(invoiceId, '2026-CN32', 5000, '2026-1032');
+      const owners = await creditNote(invoiceId, '2026-CN33', 2100, '2026-1032');
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [whombat, owners] });
+      const first = await onlyDraft(whombat);
+      expect(ratesOn(first.lines)).toEqual(new Set([invertEcbRate('1.0957')]));
+      const own = await setRate(await onlyDraft(owners), '0.9');
+
+      // The owner books the invoice at their bank's rate.
+      const changed = await setRate(invoiceDraft, '0.95');
+      await t.services.background.settle();
+      const again = await onlyDraft(whombat);
+      expect(again.id).not.toBe(first.id);
+      expect(ratesOn(again.lines)).toEqual(new Set(['0.95']));
+      expect(await onlyDraft(owners)).toMatchObject({ id: own.id, version: own.version });
+
+      const posted = await approve(invoiceDraft.id, changed.version);
+      expect(posted.statusCode, posted.body).toBe(200);
+      await t.services.background.settle();
+      const itemRef = (posted.json().entry.lines as ProposalLine[]).find((l) => l.itemRef)?.itemRef as string;
+      expect((await approve(again.id, again.version)).statusCode).toBe(200);
+      expect((await approve(own.id, own.version)).statusCode).toBe(200);
+      // €114.95 owed, less $50.00 at 0.95 and $21.00 at the owner's 0.9.
+      expect(await openOn(itemRef)).toBe(11495 - 4750 - 1890);
+    } finally {
+      stop();
+    }
+  });
+
+  it('refuses a credit note’s draft at a rate its invoice no longer holds, and drafts it again once the invoice is booked', async () => {
+    const stop = listenForReadyDossiers();
+    try {
+      // Drafted while its invoice waits for review: at the ECB rate of the invoice's date, 27 November.
+      const invoiceId = await readyInvoice('USD', '2026-11-27', '2026-1034');
+      await db()
+        .update(financeDossiers)
+        .set({ status: 'needs_review' })
+        .where(eq(financeDossiers.id, invoiceId));
+      const note = await creditNote(invoiceId, '2026-CN34', 12100, '2026-1034');
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [note] });
+      const stale = await onlyDraft(note);
+      expect(ratesOn(stale.lines)).toEqual(new Set([invertEcbRate('1.0957')]));
+
+      // The invoice's date is corrected to 30 November, and it is drafted at that day's rate.
+      const [invoice] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, invoiceId));
+      if (!invoice) throw new Error('no invoice');
+      await db()
+        .update(financeDossiers)
+        .set({ status: 'ready', fields: { ...invoice.fields, issueDate: '2026-11-30' } })
+        .where(eq(financeDossiers.id, invoiceId));
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [invoiceId] });
+      const invoiceDraft = await onlyDraft(invoiceId);
+      expect(invoiceDraft.fxDate).toBe('2026-11-30');
+      // The credit note's draft would no longer take back what the invoice puts on its item.
+      expect(await live(stale.id)).toEqual({ refuses: true, outdated: true });
+      expect(outdated(await approve(stale.id, stale.version))).toEqual([409, 'draft_outdated']);
+
+      const posted = await approve(invoiceDraft.id, invoiceDraft.version);
+      expect(posted.statusCode, posted.body).toBe(200);
+      await t.services.background.settle();
+      const again = await onlyDraft(note);
+      expect(ratesOn(again.lines)).toEqual(new Set([invertEcbRate('1.0894')]));
+      expect(again.fxDate).toBe('2026-11-30');
+      expect((await approve(again.id, again.version)).statusCode).toBe(200);
+      const itemRef = (posted.json().entry.lines as ProposalLine[]).find((l) => l.itemRef)?.itemRef as string;
+      expect(await openOn(itemRef)).toBe(0);
+    } finally {
+      stop();
+    }
   });
 });

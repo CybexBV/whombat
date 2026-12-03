@@ -37,6 +37,7 @@ import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
 import { planDossier } from '../documents/plan';
 import { syncQuestions } from '../documents/questions';
+import { redraftLinkedCredits } from '../fx/credit-redraft';
 import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
 import { dossierInvoiceLines, type InvoiceLines } from '../ledger/invoice-lines';
 import { type LinkedDraft, lineLinkMisfit } from '../ledger/links';
@@ -491,6 +492,8 @@ export async function updateProposal(
   if (!updated) throw notFound('Proposal');
   await emitSaved(ctx, updated);
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals']);
+  // An invoice's draft whose lines changed may hold another rate: credit notes Whombat drafted at its old one follow.
+  if (lines !== undefined) await redraftLinkedCredits(tx, ctx, row.dossierId, ownerId);
   return updated;
 }
 
