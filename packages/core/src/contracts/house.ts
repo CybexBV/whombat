@@ -16,10 +16,13 @@ import { Count, Cursor, Timestamp } from '../domain/common.js';
 import {
   HOUSE_ACTION_ERROR_CODES,
   HOUSE_FOR_YOU_MAX,
+  HOUSE_IMAGE_MAX_SIDE,
   HOUSE_SCENE_ACTIONS_MAX,
   HouseActionResult,
+  HouseCameraImage,
   HouseCapabilityKind,
   HouseClimateLimits,
+  HouseColdWatch,
   HouseDeviceClass,
   HouseDeviceDetail,
   HouseDevicePlacement,
@@ -29,17 +32,21 @@ import {
   HouseGroup,
   HouseLiveVersion,
   HouseMemberPermissions,
+  HouseMyPresence,
   HouseNameKey,
   HouseNameNumber,
   HouseOverview,
   HousePersonMapping,
+  HousePersonPresence,
   HousePosition,
+  HousePresenceReportState,
   HouseRoom,
   HouseRoomDetail,
   HouseSceneAction,
   HouseSceneRunResult,
   HouseServerStartId,
   HouseSourceSummary,
+  HouseSpot,
   HouseTempUnit,
   HouseTile,
   HouseTileRef,
@@ -107,6 +114,9 @@ export const HOUSE_ERROR_CODES = [
   'built_in_scene',
   'duplicate_action',
   'invalid_scene_action',
+  'not_sharing',
+  'invalid_timestamp',
+  'not_temperature_sensor',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
@@ -205,6 +215,10 @@ export const HouseSettingsResponse = z.object({
   insideSensorIds: z.array(HouseCapabilityId),
   insideSensorOptions: z.array(HouseInsideSensorOption),
   climateLimits: HouseClimateLimits.nullable(),
+  /** House spot and geofence radius for People presence (separate from the weather town). */
+  spot: HouseSpot.nullable().optional(),
+  /** What Whombat watches thing id (`house:<houseId>`) for managing the house's alert checks. */
+  houseThingId: z.string().min(1).max(100).optional(),
   peopleMapping: z.array(HousePersonMapping),
   counts: HouseSettingsCounts,
   members: z.array(HouseMemberPermissionRow),
@@ -213,6 +227,13 @@ export type HouseSettingsResponse = z.infer<typeof HouseSettingsResponse>;
 
 export const HouseDevicesFilter = z.enum(['all', 'to_place', 'to_mark', 'gone']);
 export type HouseDevicesFilter = z.infer<typeof HouseDevicesFilter>;
+
+export const HouseTemperatureCapabilityOption = z.object({
+  capabilityId: HouseCapabilityId,
+  name: z.string().min(1).max(120),
+  coldWatch: HouseColdWatch.nullable(),
+});
+export type HouseTemperatureCapabilityOption = z.infer<typeof HouseTemperatureCapabilityOption>;
 
 export const HouseSettingsDeviceItem = z.object({
   id: HouseDeviceId,
@@ -236,6 +257,8 @@ export const HouseSettingsDeviceItem = z.object({
   capabilityCount: Count,
   primaryKinds: z.array(HouseCapabilityKind).max(8),
   pairedContactId: HouseCapabilityId.nullable(),
+  /** Temperature sensor capabilities on this device that may be marked as a freezer or fridge watch. */
+  temperatureCapabilities: z.array(HouseTemperatureCapabilityOption).optional(),
 });
 export type HouseSettingsDeviceItem = z.infer<typeof HouseSettingsDeviceItem>;
 
@@ -292,6 +315,8 @@ export const HouseRoomsSetBody = z.object({
   rooms: z.array(HouseRoomDraft).max(200),
   insideSensorIds: z.array(HouseCapabilityId).max(20).optional(),
   climateLimits: HouseClimateLimits.nullable().optional(),
+  /** House spot and geofence radius for People presence (null clears it). */
+  spot: HouseSpot.nullable().optional(),
   addConnectionIds: z.array(ConnectionId).max(20).optional(),
   removeSourceIds: z.array(HouseSourceId).max(20).optional(),
 });
@@ -305,6 +330,7 @@ export const HouseRoomsSetResponse = z.object({
   rooms: z.array(HouseRoom),
   insideSensorIds: z.array(HouseCapabilityId),
   climateLimits: HouseClimateLimits.nullable(),
+  spot: HouseSpot.nullable().optional(),
   sources: z.array(HouseSourceSummary),
 });
 export type HouseRoomsSetResponse = z.infer<typeof HouseRoomsSetResponse>;
@@ -320,6 +346,13 @@ export const HouseDevicesSetBody = z.object({
   hidden: z.boolean().optional(),
   /** Pairs a door contact capability with a pulse door capability on this device (null clears). */
   pairedContactId: HouseCapabilityId.nullable().optional(),
+  /** Marks or clears a temperature sensor on this device as a watched freezer or fridge. */
+  coldWatch: z
+    .object({
+      capabilityId: HouseCapabilityId,
+      watch: HouseColdWatch.nullable(),
+    })
+    .optional(),
   /** Removes a gone or unwanted device from the house. */
   remove: z.boolean().optional(),
 });
@@ -440,6 +473,40 @@ export const HouseSceneRunBody = z.object({
   sceneId: HouseSceneId,
 });
 export type HouseSceneRunBody = z.infer<typeof HouseSceneRunBody>;
+
+export const HousePresenceResponse = z.object({
+  houseId: HouseId,
+  /** House spot and radius so the phone can evaluate the geofence locally; null until set by the owner. */
+  spot: HouseSpot.nullable(),
+  me: HouseMyPresence,
+  people: z.array(HousePersonPresence),
+});
+export type HousePresenceResponse = z.infer<typeof HousePresenceResponse>;
+
+/**
+ * Own-only presence update. Strict object: rejects any unexpected keys (including coordinates) so no
+ * person's location ever crosses the wire.
+ */
+export const HousePresenceSetBody = z
+  .strictObject({
+    sharing: z.boolean().optional(),
+    state: HousePresenceReportState.optional(),
+    seenAt: Timestamp.optional(),
+    backgroundAllowed: z.boolean().optional(),
+  })
+  .refine((v) => v.state === undefined || v.seenAt !== undefined, {
+    message: 'seenAt is required when reporting Home or Away.',
+    path: ['seenAt'],
+  })
+  .refine((v) => v.sharing !== undefined || v.state !== undefined || v.backgroundAllowed !== undefined, {
+    message: 'Provide sharing, state, or backgroundAllowed.',
+  });
+export type HousePresenceSetBody = z.infer<typeof HousePresenceSetBody>;
+
+export const HousePresenceSetResponse = z.object({
+  me: HouseMyPresence,
+});
+export type HousePresenceSetResponse = z.infer<typeof HousePresenceSetResponse>;
 
 export const houseEndpoints = {
   status: endpoint({
@@ -717,6 +784,37 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HouseSceneRunBody,
     response: HouseSceneRunResult,
+  }),
+
+  presence: endpoint({
+    id: 'house.presence',
+    method: 'GET',
+    path: '/burrows/:burrow/house/presence',
+    summary: 'House geofence circle, the viewer’s own presence state, and People presence (viewers with see)',
+    params: z.object({ burrow: BurrowParam }),
+    response: HousePresenceResponse,
+  }),
+
+  'presence.set': endpoint({
+    id: 'house.presence.set',
+    method: 'POST',
+    path: '/burrows/:burrow/house/presence',
+    summary: 'Update the viewer’s own presence sharing or report Home / Away (never accepts coordinates)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HousePresenceSetBody,
+    response: HousePresenceSetResponse,
+  }),
+
+  image: endpoint({
+    id: 'house.image',
+    method: 'GET',
+    path: '/burrows/:burrow/house/cameras/:capabilityId/image',
+    summary: 'Fetch a sized, briefly cached still for one camera capability (viewers with cameras)',
+    params: z.object({ burrow: BurrowParam, capabilityId: HouseCapabilityId }),
+    query: z.object({
+      size: z.coerce.number().int().min(120).max(HOUSE_IMAGE_MAX_SIDE).optional(),
+    }),
+    response: HouseCameraImage,
   }),
 } as const;
 

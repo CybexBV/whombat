@@ -507,6 +507,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House scenes (docs/decisions/house-scenes.md): new house_scenes table and nullable house_actions.scene_id column. The release before it reads and writes past scene_id and never touches house_scenes. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0083_house_presence_alerts": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House presence and alerts (docs/decisions/house-presence-alerts.md): nullable houses.spot (house geofence circle, no person coordinates), nullable house_capabilities.cold_watch (freezer/fridge limit), and new tables house_presence (sharing and Home/Away state only, no coordinates) and house_alert_events (alert episode and push deduplication). The release before it reads and writes past the new columns and never touches the new tables. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

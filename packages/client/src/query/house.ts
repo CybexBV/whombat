@@ -16,9 +16,12 @@
  */
 import type { InfiniteData, QueryClient } from '@tanstack/query-core';
 import type {
+  HouseAlert,
   HouseDeviceDetail,
   HouseDoorSummary,
   HouseOverview,
+  HousePersonPresence,
+  HousePresenceResponse,
   HouseRoomDetail,
   HouseRoomSummary,
   HouseSourceNotAnswering,
@@ -41,6 +44,7 @@ export const HOUSE_READS = [
   'house.settings',
   'house.devices',
   'house.inventory.read',
+  'house.presence',
 ] as const;
 
 const MAX_BUFFERED_ROOMS = 8;
@@ -58,6 +62,8 @@ interface OverviewStamps {
   rooms: Map<string, Stamped<HouseRoomSummary>>;
   doors?: Stamped<HouseDoorSummary[] | null>;
   technical?: Stamped<HouseTechnicalDevice[] | null>;
+  people?: Stamped<HousePersonPresence[]>;
+  alerts?: Stamped<HouseAlert[] | null>;
   sourcesNotAnswering?: Stamped<HouseSourceNotAnswering[]>;
 }
 
@@ -280,6 +286,22 @@ function mergeOverviewReply(bucket: HouseBucket, reply: HouseOverview): HouseOve
     ov.technical = { version: v, revision: rev, value: reply.technical };
   }
 
+  let people = reply.people;
+  if (shouldKeepStamp(ov.people, v, rev)) {
+    people = ov.people.value;
+    changed = true;
+  } else if (reply.people !== undefined && acceptIncoming(ov.people, v, rev)) {
+    ov.people = { version: v, revision: rev, value: reply.people };
+  }
+
+  let alerts = reply.alerts;
+  if (shouldKeepStamp(ov.alerts, v, rev)) {
+    alerts = ov.alerts.value;
+    changed = true;
+  } else if (reply.alerts !== undefined && acceptIncoming(ov.alerts, v, rev)) {
+    ov.alerts = { version: v, revision: rev, value: reply.alerts };
+  }
+
   let sourcesNotAnswering = reply.sourcesNotAnswering;
   if (shouldKeepStamp(ov.sourcesNotAnswering, v, rev)) {
     sourcesNotAnswering = ov.sourcesNotAnswering.value;
@@ -295,6 +317,8 @@ function mergeOverviewReply(bucket: HouseBucket, reply: HouseOverview): HouseOve
     groups,
     doors,
     technical,
+    ...(people !== undefined ? { people } : {}),
+    ...(alerts !== undefined ? { alerts } : {}),
     sourcesNotAnswering,
   };
 }
@@ -320,6 +344,16 @@ function absorbRoomPageStamps(bucket: HouseBucket, roomId: string, page: HouseRo
   }
 }
 
+function nextRoomDetailAlerts(
+  currentAlerts: HouseRoomDetail['alerts'],
+  nextRoom: HouseRoomSummary,
+): Partial<Pick<HouseRoomDetail, 'alerts'>> {
+  if (currentAlerts === null) return { alerts: null };
+  if (nextRoom.alerts !== undefined) return { alerts: nextRoom.alerts };
+  if (currentAlerts !== undefined) return { alerts: [] };
+  return {};
+}
+
 function applyRoomBufferToPage(
   buf: RoomBuffer | undefined,
   page: HouseRoomDetail,
@@ -330,10 +364,14 @@ function applyRoomBufferToPage(
   const v = sameStart ? page.liveVersion : -1;
   let changed = false;
 
+  let roomChanged = false;
   let room = page.room;
   if (shouldKeepStamp(buf.room, v)) {
     room = buf.room.value;
-    if (room !== page.room) changed = true;
+    if (room !== page.room) {
+      changed = true;
+      roomChanged = true;
+    }
   }
 
   let devicesChanged = false;
@@ -360,6 +398,7 @@ function applyRoomBufferToPage(
       ? { serverStartId: currentStartId, liveVersion: buf.room?.version ?? 0 }
       : {}),
     room,
+    ...(roomChanged ? nextRoomDetailAlerts(page.alerts, room) : {}),
     devices: devicesChanged ? devices : page.devices,
     sourcesNotAnswering,
   };
@@ -550,6 +589,7 @@ function patchRoomPage(
     ...page,
     ...(sameStart ? {} : { serverStartId: frameServerStartId, liveVersion: frameVersion }),
     room: roomChanged ? watched.room : page.room,
+    ...(roomChanged ? nextRoomDetailAlerts(page.alerts, watched.room) : {}),
     devices: devicesChanged ? nextDevices : page.devices,
     sourcesNotAnswering:
       sourcesChanged && watched.sourcesNotAnswering !== undefined
@@ -608,6 +648,12 @@ export function applyHouseUpdate(qc: QueryClient, e: RealtimeEventOf<'house.upda
   if (e.technical !== undefined && acceptIncoming(ov.technical, v, rev)) {
     ov.technical = { version: v, revision: rev, value: e.technical };
   }
+  if (e.people !== undefined && acceptIncoming(ov.people, v, rev)) {
+    ov.people = { version: v, revision: rev, value: e.people };
+  }
+  if (e.alerts !== undefined && acceptIncoming(ov.alerts, v, rev)) {
+    ov.alerts = { version: v, revision: rev, value: e.alerts };
+  }
   if (e.sourcesNotAnswering !== undefined && acceptIncoming(ov.sourcesNotAnswering, v, rev)) {
     ov.sourcesNotAnswering = { version: v, revision: rev, value: e.sourcesNotAnswering };
   }
@@ -623,6 +669,8 @@ export function applyHouseUpdate(qc: QueryClient, e: RealtimeEventOf<'house.upda
       const canSummary = !ov.summary || v >= ov.summary.version;
       const canDoors = e.doors !== undefined && (!ov.doors || v >= ov.doors.version);
       const canTech = e.technical !== undefined && (!ov.technical || v >= ov.technical.version);
+      const canPeople = e.people !== undefined && (!ov.people || v >= ov.people.version);
+      const canAlerts = e.alerts !== undefined && (!ov.alerts || v >= ov.alerts.version);
       const canSources =
         e.sourcesNotAnswering !== undefined &&
         (!ov.sourcesNotAnswering || v >= ov.sourcesNotAnswering.version);
@@ -642,9 +690,19 @@ export function applyHouseUpdate(qc: QueryClient, e: RealtimeEventOf<'house.upda
         })),
         ...(canDoors ? { doors: e.doors } : {}),
         ...(canTech ? { technical: e.technical } : {}),
+        ...(canPeople ? { people: e.people } : {}),
+        ...(canAlerts ? { alerts: e.alerts } : {}),
         ...(canSources ? { sourcesNotAnswering: e.sourcesNotAnswering } : {}),
       };
     });
+
+    if (e.people !== undefined && (!ov.people || v >= ov.people.version)) {
+      const nextPeople = e.people;
+      patchEndpoint<HousePresenceResponse>(qc, 'house.presence', (d) => {
+        if (d.houseId !== e.houseId) return d;
+        return { ...d, people: nextPeople };
+      });
+    }
 
     if (e.watchedRoom) {
       const watched = e.watchedRoom;

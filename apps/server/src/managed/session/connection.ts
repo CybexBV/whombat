@@ -835,6 +835,7 @@ export class SessionConnection {
         generation: principal.authzGeneration,
         protocolMinor: this.minor,
         sessionKey: this.scope.presenceKey,
+        ...(isScreenSession(principal) ? { roomScreen: true } : {}),
         send: (e) => {
           if (reg.dropped !== null || !current()) return false;
           if (e.ephemeral || e.cursor === null) {

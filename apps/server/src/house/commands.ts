@@ -14,6 +14,7 @@ import {
   HOUSE_FOR_YOU_MAX,
   HouseCapabilityId,
   HouseClimateLimits,
+  HouseColdWatch,
   HouseDeviceClass,
   HouseDeviceId,
   HouseDevicePlacement,
@@ -24,8 +25,11 @@ import {
   HouseRoomDraft,
   HouseRoomId,
   HouseSourceId,
+  HouseSpot,
   HouseTempUnit,
   HouseTileRef,
+  houseThingId,
+  isColdWatchCapableSensor,
   newId,
   normalizeHousePermissions,
   PrincipalId,
@@ -46,13 +50,20 @@ import {
   houseRooms,
   houseSources,
   houses,
+  noticeQuiets,
+  noticeStates,
   principals,
+  quietWindows,
+  thingCauses,
+  watchOffs,
+  watchOns,
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
+import { houseSyncAlerts } from './alerts';
 import {
   HOUSE_ACTION_COMMANDS,
   HOUSE_ACTION_RETENTION_MS,
@@ -94,6 +105,7 @@ import {
   upsertDiscoveredPeople,
 } from './commands-sync';
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
+import { housePresenceSet } from './presence';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { houseServiceFor } from './service';
 import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer } from './visibility';
@@ -110,6 +122,7 @@ export {
   houseInventoryPruneTokens,
   houseInventorySaveSnapshot,
   houseInventorySetToken,
+  housePresenceSet,
   housePruneActions,
   houseRecoverActions,
   houseSceneRemove,
@@ -118,6 +131,7 @@ export {
   houseSetExcludedEntities,
   houseSettleAction,
   houseSettleSceneActions,
+  houseSyncAlerts,
   houseSyncSource,
   validateHouseActionTarget,
 };
@@ -368,6 +382,23 @@ export const houseRemove = defineCommand({
       .map((p) => p.principalId);
 
     await tx.delete(houses).where(eq(houses.id, house.id));
+    const watchThingId = houseThingId(house.id);
+    await Promise.all([
+      tx
+        .delete(noticeQuiets)
+        .where(and(eq(noticeQuiets.ownerId, ctx.burrow.id), eq(noticeQuiets.thingId, watchThingId))),
+      tx
+        .delete(watchOffs)
+        .where(and(eq(watchOffs.ownerId, ctx.burrow.id), eq(watchOffs.thingId, watchThingId))),
+      tx.delete(watchOns).where(and(eq(watchOns.ownerId, ctx.burrow.id), eq(watchOns.thingId, watchThingId))),
+      tx.delete(noticeStates).where(eq(noticeStates.thingId, watchThingId)),
+      tx
+        .delete(quietWindows)
+        .where(and(eq(quietWindows.ownerId, ctx.burrow.id), eq(quietWindows.thingId, watchThingId))),
+      tx
+        .delete(thingCauses)
+        .where(and(eq(thingCauses.ownerId, ctx.burrow.id), eq(thingCauses.thingId, watchThingId))),
+    ]);
 
     await ctx.emit({
       type: 'house.removed',
@@ -390,6 +421,7 @@ export const houseRemove = defineCommand({
       for (const s of sources) {
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
+        else if (s.engine === 'protect') svc.protect.detachSource(s.id);
       }
       for (const memberId of notifiedMemberIds) {
         svc.notifyMemberChanged({
@@ -418,6 +450,7 @@ export const houseRoomsSet = defineCommand({
     rooms: z.array(HouseRoomDraft).max(200),
     insideSensorIds: z.array(HouseCapabilityId).max(20).optional(),
     climateLimits: HouseClimateLimits.nullable().optional(),
+    spot: HouseSpot.nullable().optional(),
     addSources: z.array(SetupSourceInput).max(20).optional(),
     removeSourceIds: z.array(HouseSourceId).max(20).optional(),
   }),
@@ -438,6 +471,7 @@ export const houseRoomsSet = defineCommand({
     const nextInsideSensors = input.insideSensorIds ?? house.insideSensorIds;
     // Limits keep the unit they were set in and are never rewritten on a house unit switch.
     const nextLimits = input.climateLimits !== undefined ? input.climateLimits : house.climateLimits;
+    const nextSpot = input.spot !== undefined ? input.spot : house.spot;
 
     await tx
       .update(houses)
@@ -447,6 +481,7 @@ export const houseRoomsSet = defineCommand({
         temperatureUnit: nextTempUnit,
         insideSensorIds: nextInsideSensors,
         climateLimits: nextLimits,
+        spot: nextSpot,
         updatedAt: ctx.now,
       })
       .where(eq(houses.id, house.id));
@@ -626,6 +661,7 @@ export const houseRoomsSet = defineCommand({
       for (const s of detachedSources) {
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
+        else if (s.engine === 'protect') svc.protect.detachSource(s.id);
       }
       await svc.refreshBurrow(burrowId);
       svc.emitReset(burrowId, nextRevision, houseId);
@@ -648,6 +684,12 @@ export const houseDevicesSet = defineCommand({
     climateLimits: HouseClimateLimits.nullable().optional(),
     hidden: z.boolean().optional(),
     pairedContactId: HouseCapabilityId.nullable().optional(),
+    coldWatch: z
+      .object({
+        capabilityId: HouseCapabilityId,
+        watch: HouseColdWatch.nullable(),
+      })
+      .optional(),
     remove: z.boolean().optional(),
   }),
   async apply(tx, ctx, input) {
@@ -771,6 +813,31 @@ export const houseDevicesSet = defineCommand({
             .where(eq(houseCapabilities.id, cap.id));
         }
       }
+    }
+
+    if (input.coldWatch !== undefined) {
+      const targetCap = caps.find((c) => c.id === input.coldWatch?.capabilityId);
+      if (!targetCap) throw notFound('Capability');
+      if (
+        input.coldWatch.watch !== null &&
+        !isColdWatchCapableSensor({
+          kind: targetCap.kind,
+          meta: targetCap.meta,
+          state: { available: true, stale: false, lastChanged: null },
+        })
+      ) {
+        throw new ApiError(
+          'bad_request',
+          'Only a temperature sensor can be watched as a freezer or fridge.',
+          {
+            details: { code: 'not_temperature_sensor' },
+          },
+        );
+      }
+      await tx
+        .update(houseCapabilities)
+        .set({ coldWatch: input.coldWatch.watch, updatedAt: ctx.now })
+        .where(eq(houseCapabilities.id, targetCap.id));
     }
 
     await tx
@@ -1080,6 +1147,8 @@ export const HOUSE_COMMANDS = [
   houseForYouSet,
   housePeopleSet,
   housePermissionsSet,
+  housePresenceSet,
+  houseSyncAlerts,
   houseSyncSource,
   houseSetExcludedEntities,
   ...HOUSE_ACTION_COMMANDS,

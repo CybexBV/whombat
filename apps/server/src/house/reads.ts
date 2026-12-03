@@ -27,7 +27,10 @@ import {
   type HouseSettingsResponse,
   type HouseSourceSummary,
   type HouseStatusResponse,
+  type HouseTemperatureCapabilityOption,
   type HouseTileRef,
+  houseThingId,
+  isColdWatchCapableSensor,
   normalizeHousePermissions,
   projectDeviceDetail,
   projectOverview,
@@ -56,6 +59,7 @@ import {
   houseViewerFor,
   protocolKnowsHouse,
   protocolKnowsHouseFor,
+  protocolKnowsHousePresenceAlerts,
   protocolKnowsHouseScenes,
   requireHouseOwner,
 } from './access';
@@ -100,8 +104,9 @@ export async function readHouseOverview(
   services: Services,
   access: BurrowAccess,
   protocolMinor?: number,
+  opts?: { roomScreen?: boolean },
 ): Promise<HouseOverview> {
-  const viewer = await houseViewerFor(services.db, access, protocolMinor);
+  const viewer = await houseViewerFor(services.db, access, protocolMinor, opts);
   if (!viewer) throw notFound('House');
 
   const snapshot = await loadHouseSnapshot(services, access.burrow.id);
@@ -131,8 +136,25 @@ export async function readHouseOverview(
     forYouRefs = [];
   }
 
-  const overview = projectOverview(snapshot, viewer, forYouRefs);
+  const overview = projectOverview(snapshot, viewer, forYouRefs, opts);
   if (!overview) throw notFound('House');
+  if (!protocolKnowsHousePresenceAlerts(protocolMinor)) {
+    const { people: _p, alerts: _a, ...rest } = overview;
+    return {
+      ...rest,
+      forYou: rest.forYou.map((tile) => {
+        if (tile.kind === 'room' || tile.kind === 'device' || tile.kind === 'door') {
+          const { alert: _ta, ...tileRest } = tile;
+          return tileRest;
+        }
+        return tile;
+      }),
+      groups: rest.groups.map((g) => ({
+        ...g,
+        rooms: g.rooms.map(({ alerts: _ra, ...roomRest }) => roomRest),
+      })),
+    };
+  }
   return overview;
 }
 
@@ -164,6 +186,11 @@ export async function readHouseRoom(
     includeScenes: protocolKnowsHouseScenes(protocolMinor),
   });
   if (!detail) throw notFound('Room');
+  if (!protocolKnowsHousePresenceAlerts(protocolMinor)) {
+    const { alerts: _a, room, ...rest } = detail;
+    const { alerts: _ra, ...roomRest } = room;
+    return { ...rest, room: roomRest };
+  }
   return detail;
 }
 
@@ -240,6 +267,10 @@ export async function readHouseDevice(
     limit: page.limit,
   });
   if (!detail) throw notFound('Device');
+  if (!protocolKnowsHousePresenceAlerts(protocolMinor)) {
+    const { alerts: _a, ...rest } = detail;
+    return rest;
+  }
   return detail;
 }
 
@@ -280,6 +311,19 @@ export function buildSettingsDeviceItem(
   const pairedContactId = ordered.find((c) => c.pairedContactId)?.pairedContactId ?? null;
   const needsClass = deviceNeedsClass(dev, ordered, roomName, sourceReadOnly);
   const available = !dev.ambiguous && dev.missingSince === null && dev.goneAt === null;
+  const temperatureCapabilities: HouseTemperatureCapabilityOption[] = ordered
+    .filter((c) =>
+      isColdWatchCapableSensor({
+        kind: c.kind,
+        meta: c.meta,
+        state: { available: true, stale: false, lastChanged: null },
+      }),
+    )
+    .map((c) => ({
+      capabilityId: c.id,
+      name: c.name,
+      coldWatch: c.coldWatch ?? null,
+    }));
 
   return {
     id: dev.id,
@@ -303,6 +347,7 @@ export function buildSettingsDeviceItem(
     capabilityCount: ordered.length,
     primaryKinds,
     pairedContactId,
+    ...(temperatureCapabilities.length > 0 ? { temperatureCapabilities } : {}),
   };
 }
 
@@ -361,7 +406,7 @@ export async function readHouseSettings(
   const activeConnIds = new Set(connRows.map((c) => c.id));
   const sources: HouseSourceSummary[] = sourceRows.map((s) => {
     const h = svc.sourceHealthFor(s.id, s.engine);
-    const needsConn = s.engine === 'homeassistant' || s.engine === 'victron';
+    const needsConn = s.engine === 'homeassistant' || s.engine === 'victron' || s.engine === 'protect';
     const connInactive = needsConn && (!s.connectionId || !activeConnIds.has(s.connectionId));
     const answering = connInactive ? false : h ? h.answering : true;
     const downSince = answering
@@ -535,6 +580,9 @@ export async function readHouseSettings(
     insideSensorIds: house.insideSensorIds,
     insideSensorOptions,
     climateLimits: house.climateLimits ?? null,
+    ...(protocolKnowsHousePresenceAlerts(protocolMinor)
+      ? { spot: house.spot ?? null, houseThingId: houseThingId(house.id) }
+      : {}),
     peopleMapping,
     counts,
     members,

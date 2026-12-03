@@ -143,9 +143,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * members (`house.permissions.set`, `house.changed`, member allowlist for House ops, and the `house` backup category;
  * apps below minor 44 get no House for members and no `house` category in backup lists); minor 45 is the owner's Home
  * Assistant inventory (`house.inventory.*`, owner only); minor 46 adds Whombat scenes (`house.scenes`,
- * `house.scene.set`, `house.scene.remove`, `house.scene.run`, per-room All off, and room scene lists).
+ * `house.scene.set`, `house.scene.remove`, `house.scene.run`, per-room All off, and room scene lists); minor 47 adds
+ * Whombat House presence (`house.presence`, `house.presence.set`, `spot`, `people`), house alerts (`alerts`,
+ * `coldWatch`, `house_alert` pushes and `HouseLink`), and camera stills (`house.image` via export stream).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 46 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 47 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -280,6 +282,13 @@ export const HOUSE_INVENTORY_MINOR = 45;
  * scenes and receive `not_found` for the scene operations.
  */
 export const HOUSE_SCENES_MINOR = 46;
+
+/**
+ * Session protocol minor (major 5) for Whombat House presence (`house.presence`, `house.presence.set`,
+ * `spot`, `people`), house alerts (`alerts`, `coldWatch`, `HouseLink`), and camera stills (`house.image` over export
+ * stream). Older sessions below this minor omit the new optional fields and receive `/house` external links on push tap.
+ */
+export const HOUSE_PRESENCE_ALERTS_MINOR = 47;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

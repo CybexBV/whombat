@@ -5,14 +5,24 @@
  * the commit pipeline. Servers go to the servers' part (`hosts/quiet.ts`). The desk's Ignore and Not now and Needs you's
  * shared Ignore come here too, as the person.
  */
-import { catalogEntry, parseThingId } from '@whombat/core';
+import {
+  catalogEntry,
+  evaluateHouseAlerts,
+  houseThingId,
+  parseHouseThingId,
+  parseThingId,
+} from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { type ConnectionViewer, isVisibleTo } from '../../connections/store';
-import { noticeQuiets } from '../../db/schema/index';
+import { houses, noticeQuiets } from '../../db/schema/index';
 import { DEVICE_CHECKS, deviceLines } from '../../devices/home';
 import { addQuietExceptions, watchList } from '../../domain/quiet-watch';
 import { accountName } from '../../home/mail-glance';
 import { quietServerNotice, serverWatch, setServerWatch } from '../../hosts/quiet';
+import { requireHouseOwner } from '../../house/access';
+import { HOUSE_CHECKS, houseAlertToKindNotice } from '../../house/alerts';
+import { houseServiceFor } from '../../house/service';
+import { loadHouseSnapshot } from '../../house/snapshot';
 import { notAllowed, notFound } from '../../lib/errors';
 import type { Services } from '../../services';
 import { type AccountTarget, accountChecks, accountLines } from '../accounts/index';
@@ -77,6 +87,34 @@ export async function quietTarget(
   value: string,
   timeZone: string,
 ): Promise<QuietTarget> {
+  const houseId = parseHouseThingId(value);
+  if (houseId) {
+    await requireHouseOwner(services.db, {
+      burrow: { id: viewer.burrowId },
+      principal: viewer.principal,
+    });
+    const [house] = await services.db
+      .select({ id: houses.id, name: houses.name })
+      .from(houses)
+      .where(and(eq(houses.id, houseId), eq(houses.burrowId, viewer.burrowId)));
+    if (!house) throw notFound('Thing');
+    return {
+      thing: {
+        id: houseThingId(house.id),
+        kind: 'house',
+        ref: house.id,
+        name: house.name.slice(0, 120),
+        owner: viewer.burrowId,
+      },
+      checks: HOUSE_CHECKS,
+      lines: async () => {
+        const snapshot = await loadHouseSnapshot(services, viewer.burrowId, { includeAlerts: false });
+        if (!snapshot) return [];
+        const alerts = evaluateHouseAlerts(snapshot, services.clock());
+        return alerts.map((a) => houseAlertToKindNotice(a, timeZone));
+      },
+    };
+  }
   const target = await findThing(services, viewer, value);
   if (target.kind === 'learning') throw notFound('Thing');
   if (target.kind === 'account') return accountTarget(services, viewer, target.account);
@@ -219,6 +257,9 @@ export async function quietThingNotice(
     actorId: viewer.principal.id,
   });
   if (result.status !== 'ok') throw notAllowed('This can’t be quieted now.');
+  if (target.thing.kind === 'house') {
+    houseServiceFor(services).scheduleUpdate(viewer.burrowId);
+  }
   const row = result.result.row;
   if (!row) return { notice, quiet: null };
   const names = await quietNames(services.db, [row]);
@@ -344,6 +385,11 @@ export async function setThingWatch(
     { burrowId: viewer.burrowId, actorId: viewer.principal.id },
   );
   if (result.status !== 'ok') throw notAllowed('This can’t be changed now.');
+  if (target.thing.kind === 'house') {
+    const svc = houseServiceFor(services);
+    await svc.refreshBurrow(viewer.burrowId);
+    svc.scheduleUpdate(viewer.burrowId);
+  }
   return watchOf(
     services,
     target,

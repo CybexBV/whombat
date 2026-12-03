@@ -120,6 +120,8 @@ export interface LogSubscriber {
   protocolMinor?: number;
   /** Identifies this live connection so ephemeral per-session projections (such as House watched rooms) know it. */
   sessionKey?: string;
+  /** True when the subscriber is an enrolled room/desk screen (never receives House People). */
+  roomScreen?: boolean;
   /** Returns `false` when the frame could not be sent (closed session, dropped subscription, encode failure). */
   send(event: LogEvent): unknown;
   /** The subscription fell too far behind and was dropped: answer `snapshot_required{overflow}`. */
@@ -441,6 +443,7 @@ export class SessionEventLog {
             this.services.db,
             { burrow: { id: freshPrincipal.burrowId }, principal: freshPrincipal },
             sub.subscriber.protocolMinor,
+            { roomScreen: sub.subscriber.roomScreen },
           );
           if (this.houseViewerLookupHook) {
             await this.houseViewerLookupHook({
@@ -470,7 +473,12 @@ export class SessionEventLog {
           const prepared = await houseServiceFor(this.services).prepareLiveFrame(
             t.principal.burrowId,
             houseViewer,
-            { sessionKey: sub.subscriber.sessionKey, subKey },
+            {
+              sessionKey: sub.subscriber.sessionKey,
+              subKey,
+              protocolMinor: sub.subscriber.protocolMinor,
+              roomScreen: sub.subscriber.roomScreen,
+            },
             row.event,
           );
           if (!prepared || sub.closed || !sub.topics.has(row.topic)) return;

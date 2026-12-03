@@ -14,6 +14,7 @@ import {
   protocolKnowsHouse,
   protocolKnowsHouseFor,
   protocolKnowsHouseMembers,
+  protocolKnowsHousePresenceAlerts,
   protocolKnowsHouseScenes,
   requireHouseOwner,
 } from './access';
@@ -25,6 +26,7 @@ import {
   houseForYouSet,
   housePeopleSet,
   housePermissionsSet,
+  housePresenceSet,
   houseRemove,
   houseRoomsSet,
   houseSceneRemove,
@@ -39,6 +41,7 @@ import {
   refreshHouseInventory,
   setHouseInventoryToken,
 } from './inventory-reads';
+import { readHousePresence } from './presence';
 import {
   readHouseDevice,
   readHouseDevices,
@@ -48,9 +51,9 @@ import {
   readHouseSettings,
   readHouseStatus,
 } from './reads';
-
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
+import { readHouseCameraImage } from './stills';
 
 function detachPreDiscovered(
   services: import('../services').Services,
@@ -61,6 +64,7 @@ function detachPreDiscovered(
   for (const s of sources) {
     if (s.engine === 'homeassistant') svc.ha.detachSource(s.sourceId);
     else if (s.engine === 'victron') svc.victron.detachSource(s.sourceId);
+    else if (s.engine === 'protect') svc.protect.detachSource(s.sourceId);
   }
 }
 
@@ -69,8 +73,8 @@ export const houseRoutes: RouteDef[] = [
     return readHouseStatus(services, access, protocolMinor);
   }),
 
-  route(api.house.overview, async ({ services, access, protocolMinor }) => {
-    return readHouseOverview(services, access, protocolMinor);
+  route(api.house.overview, async ({ services, access, protocolMinor, roomScreen }) => {
+    return readHouseOverview(services, access, protocolMinor, { roomScreen });
   }),
 
   route(api.house.room, async ({ services, access, params, query, protocolMinor }) => {
@@ -236,6 +240,7 @@ export const houseRoutes: RouteDef[] = [
             rooms: body.rooms,
             insideSensorIds: body.insideSensorIds,
             climateLimits: body.climateLimits,
+            spot: body.spot,
             addSources,
             removeSourceIds: body.removeSourceIds,
           },
@@ -255,6 +260,7 @@ export const houseRoutes: RouteDef[] = [
       rooms: settings.rooms,
       insideSensorIds: settings.insideSensorIds,
       climateLimits: settings.climateLimits,
+      ...(settings.spot !== undefined ? { spot: settings.spot } : {}),
       sources: settings.sources,
     };
   }),
@@ -292,6 +298,20 @@ export const houseRoutes: RouteDef[] = [
     );
   }),
 
+  route(api.house.presence, async ({ services, access, protocolMinor, roomScreen }) => {
+    return readHousePresence(services, access, { protocolMinor, roomScreen });
+  }),
+
+  route(api.house['presence.set'], async ({ services, access, body, protocolMinor, roomScreen }) => {
+    if (roomScreen || !protocolKnowsHousePresenceAlerts(protocolMinor)) throw notFound('House');
+    return ok(
+      await services.pipeline.commit(housePresenceSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
   route(api.house['inventory.read'], async ({ services, access, query, protocolMinor }) => {
     return readHouseInventory(services, access, query, protocolMinor);
   }),
@@ -310,5 +330,12 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['inventory.related'], async ({ services, access, query, protocolMinor }) => {
     return readHouseInventoryRelated(services, access, query, protocolMinor);
+  }),
+
+  route(api.house.image, async ({ services, access, params, query, protocolMinor }) => {
+    return readHouseCameraImage(services, access, params.capabilityId, {
+      size: query.size,
+      protocolMinor,
+    });
   }),
 ];

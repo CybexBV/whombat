@@ -21,7 +21,7 @@ import {
   summarizeUpdate,
   type UpdateFacts,
 } from '@whombat/control-contracts/local';
-import { newId } from '@whombat/core';
+import { houseRoomHref, newId } from '@whombat/core';
 import {
   adminSessionOp,
   assistantAccessFor,
@@ -50,6 +50,11 @@ import type { ScreenSessions } from '../desk/screen-sessions';
 import type { DeskService } from '../desk/service';
 import { financeAnswerFor } from '../finance/inbox';
 import { hostAnswerFor, needsHostMonitoring } from '../hosts/older-apps';
+import {
+  protocolKnowsHouse,
+  protocolKnowsHouseMembers,
+  protocolKnowsHousePresenceAlerts,
+} from '../house/access';
 import { HOUSE_SESSION_HANDLERS } from '../house/watch';
 import { errorForLog, sqlState } from '../lib/db-errors';
 import { ApiError, UnknownOutcomeError, unauthorized, validationError } from '../lib/errors';
@@ -302,8 +307,27 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
   'push.resolve': async (c, i) => {
     if (!c.principal.account) throw new ApiError('unauthorized', 'Enroll this device first.');
     const target = await resolvePushRef(c.services, c.principal.account.id, i.ref);
-    // A member's tap opens only something in a channel.
-    return isMemberSession(c.principal) ? memberPushTarget(c.services, c.principal.member, target) : target;
+    const checked = isMemberSession(c.principal)
+      ? await memberPushTarget(c.services, c.principal.member, target)
+      : target;
+    if (checked.link.type === 'house') {
+      // A member's app opens House only from the minor that brought House to members.
+      if (isMemberSession(c.principal) && !protocolKnowsHouseMembers(c.principal.protocolMinor)) {
+        throw new ApiError('not_found', 'Nothing to open for this notification.');
+      }
+      if (!protocolKnowsHousePresenceAlerts(c.principal.protocolMinor)) {
+        return {
+          burrow: checked.burrow,
+          link: {
+            type: 'external' as const,
+            url: protocolKnowsHouse(c.principal.protocolMinor)
+              ? houseRoomHref(checked.link.roomId)
+              : '/inbox',
+          },
+        };
+      }
+    }
+    return checked;
   },
   // Whombat has no licence any more; older apps still ask, so these ops stay in the protocol and answer “none”.
   'licence.status': async () => ({ licence: null }),
@@ -446,6 +470,7 @@ export async function runApiHandler(
   account: RequestAuth['account'],
   input: { params: unknown; query?: unknown; body?: unknown },
   protocolMinor?: number,
+  opts?: { roomScreen?: boolean },
 ): Promise<{ body: unknown; raw: Raw | null }> {
   const ep = def.endpoint;
   if (ep.auth === 'runner') throw new Error(`${ep.id} requires the runner's HTTP listener`);
@@ -466,6 +491,7 @@ export async function runApiHandler(
     access,
     services,
     protocolMinor,
+    ...(opts?.roomScreen ? { roomScreen: true } : {}),
   });
   if (result instanceof Raw) return { body: result.body, raw: result };
   if (services.config.NODE_ENV !== 'production') {
@@ -1112,7 +1138,9 @@ export class SessionDispatcher {
       (ep.id === 'things.cancelWatch' && !readsThingAutomations(minor))
     )
       throw new SessionOpError('unavailable', 'Update the Whombat app, then try again.');
-    const out = await runApiHandler(this.services, def, spec.op, principal.account, input, minor);
+    const out = await runApiHandler(this.services, def, spec.op, principal.account, input, minor, {
+      roomScreen: isScreenSession(principal),
+    });
     if (out.raw) return out;
     const hostAnswer = hostAnswerFor(ep.id, out.body, minor);
     const financeAnswer = await financeAnswerFor(this.services, ep.id, hostAnswer, minor);

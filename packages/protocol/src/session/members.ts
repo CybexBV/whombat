@@ -204,6 +204,10 @@ export const MEMBER_SESSION_OPS = [
   'house.act',
   'house.door',
   'house.forYou.set',
+  // Presence, alerts and camera stills (session minor 47): their own Home/Away, and what their permissions show.
+  'house.presence',
+  'house.presence.set',
+  'house.image',
 ] as const satisfies readonly OperationName[];
 export type MemberSessionOp = (typeof MEMBER_SESSION_OPS)[number];
 

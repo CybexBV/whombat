@@ -509,6 +509,8 @@ export const SECRET_API_OPS: readonly string[] = [
   ...FINANCE_SECRET_OPS,
   // Whombat House inventory: the owner's short-lived Home Assistant admin token is never kept in receipts or logs.
   'house.inventory.token',
+  // Whombat House presence: Home/Away reports stay out of command receipts so no movement history accumulates.
+  'house.presence.set',
 ];
 
 /**
@@ -545,6 +547,8 @@ export const EXPORT_READ_OPS: readonly string[] = [
   'skills.hubPreview',
   // Whombat Finance (Whombat finance.md): pages of the books, an entry's lines, a document's text (`finance.ts`).
   ...FINANCE_EXPORT_READ_OPS,
+  // Whombat House camera stills: binary pictures can exceed the 64 KiB control message limit.
+  'house.image',
 ];
 
 function apiSpec(op: string, endpoint: AnyEndpoint): OperationSpec {

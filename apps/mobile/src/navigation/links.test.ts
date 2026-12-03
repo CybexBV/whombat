@@ -130,6 +130,8 @@ describe('web paths on the phone (AP-366)', () => {
   it('names the burrow of the old form and of ?burrow=, none for the burrow-less form', () => {
     expect(burrowOfPath('/burrow-hq/pr/482')).toBe('burrow-hq');
     expect(burrowOfPath('/burrow-hq')).toBe('burrow-hq');
+    expect(burrowOfPath('/burrow-hq/house?room=hrm_1')).toBe('burrow-hq');
+    expect(burrowOfPath('/house?room=hrm_1')).toBeNull();
     expect(burrowOfPath('/canvases/plan?burrow=side-quest#x')).toBe('side-quest');
     expect(burrowOfPath('/pr/482?thread=msg_1')).toBeNull();
     expect(burrowOfPath('/burrow-hq/pr/482/more')).toBeNull();

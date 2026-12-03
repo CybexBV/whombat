@@ -19,6 +19,7 @@ import {
   type HouseSummaryLine,
   type HouseViewer,
   type HouseWatchedRoomUpdate,
+  houseThingId,
   projectOverview,
   projectWatchedRoom,
   type RealtimeEventOf,
@@ -39,8 +40,14 @@ import {
   houses,
 } from '../db/schema/index';
 import type { Services } from '../services';
+import { checkWatched } from '../things/quiet/defaults';
+import { thingQuiet } from '../things/quiet/store';
+import { protocolKnowsHousePresenceAlerts } from './access';
+import { registerHouseAlertPushResolver } from './alerts';
 import type { EngineHealth, HouseEngine } from './engine';
-import { type ExcludedEntityRecord, HomeAssistantBridgeEngine } from './ha-bridge';
+import { type ExcludedEntityRecord, type HaCameraStillFetcher, HomeAssistantBridgeEngine } from './ha-bridge';
+import { ProtectHouseEngine, type ProtectReader, type ProtectStillFetcher } from './protect-engine';
+import { clearHouseStillCache } from './stills';
 import { VictronHouseEngine, type VictronReader } from './victron-engine';
 
 /** Minimum interval between live `house.update` frames per burrow / session (~1 frame/sec). */
@@ -61,10 +68,14 @@ interface SubFrameState {
   watchedSourcesHash: string | null;
   doorsHash: string | null;
   technicalHash: string | null;
+  peopleHash: string | null;
+  alertsHash: string | null;
   sourcesHash: string | null;
 }
 
-export type HouseLiveFrameTarget = string | { sessionKey?: string; subKey: string };
+export type HouseLiveFrameTarget =
+  | string
+  | { sessionKey?: string; subKey: string; protocolMinor?: number; roomScreen?: boolean };
 
 const READING_CAPABILITY_KINDS = new Set(['sensor', 'binary', 'energy', 'camera']);
 
@@ -75,7 +86,11 @@ const READING_CAPABILITY_KINDS = new Set(['sensor', 'binary', 'energy', 'camera'
  * controls on owner-marked door devices stay subscribed from startup.
  */
 export function isBaseHouseCapability(params: {
-  cap: Pick<typeof houseCapabilities.$inferSelect, 'id' | 'kind' | 'name' | 'entityId' | 'readOnly' | 'meta'>;
+  cap: Pick<
+    typeof houseCapabilities.$inferSelect,
+    'id' | 'kind' | 'name' | 'entityId' | 'readOnly' | 'meta'
+  > &
+    Partial<Pick<typeof houseCapabilities.$inferSelect, 'coldWatch'>>;
   dev: Pick<
     typeof houseDevices.$inferSelect,
     'id' | 'engine' | 'placement' | 'deviceClass' | 'ownerSetClass'
@@ -87,6 +102,9 @@ export function isBaseHouseCapability(params: {
   sceneCapIds: ReadonlySet<string>;
   /** Contacts paired with a pulse door, which show whether that door is open. */
   pairedContactIds?: ReadonlySet<string>;
+  /** The person turned on the low-battery and device-warning alerts, so those sensors need live state too. */
+  watchBattery?: boolean;
+  watchWarning?: boolean;
 }): boolean {
   const { cap, dev, sourceReadOnly, roomName, insideSensorSet, forYouDeviceIds, sceneCapIds } = params;
   const classification = classifyCapability({
@@ -105,6 +123,28 @@ export function isBaseHouseCapability(params: {
   });
   const isOwnerMarkedDoorControl =
     dev.ownerSetClass && dev.deviceClass === 'door' && !READING_CAPABILITY_KINDS.has(cap.kind);
+  // House alerts read these from the start: leaks, smoke, carbon monoxide, gas, heat, a watched cold sensor, an open
+  // door or window, and the battery and warning sensors once the person turned those alerts on.
+  const dc = cap.meta.deviceClass?.toLowerCase() ?? null;
+  const isSafetySensor =
+    (cap.kind === 'binary' &&
+      (dc === 'moisture' ||
+        dc === 'water' ||
+        dc === 'leak' ||
+        dc === 'smoke' ||
+        dc === 'carbon_monoxide' ||
+        dc === 'co' ||
+        dc === 'gas' ||
+        dc === 'heat')) ||
+    (cap.kind === 'sensor' && (dc === 'carbon_monoxide' || dc === 'co')) ||
+    cap.coldWatch != null;
+  const isOpeningContact =
+    cap.kind === 'binary' && (dc === 'door' || dc === 'garage_door' || dc === 'opening');
+  const isOptionalAlertSensor =
+    (params.watchBattery === true && (cap.kind === 'sensor' || cap.kind === 'binary') && dc === 'battery') ||
+    (params.watchWarning === true &&
+      cap.kind === 'binary' &&
+      (dc === 'problem' || dc === 'safety' || dc === 'tamper'));
 
   return (
     cap.kind === 'light' ||
@@ -114,6 +154,9 @@ export function isBaseHouseCapability(params: {
     classification.isContact ||
     isOwnerMarkedDoorControl ||
     params.pairedContactIds?.has(cap.id) === true ||
+    isOpeningContact ||
+    isSafetySensor ||
+    isOptionalAlertSensor ||
     dev.placement === 'technical' ||
     insideSensorSet.has(cap.id) ||
     forYouDeviceIds.has(dev.id) ||
@@ -170,6 +213,10 @@ export class HouseService {
   readonly serverStartId: string = `srv_${randomBytes(6).toString('base64url')}`;
   readonly ha: HomeAssistantBridgeEngine;
   readonly victron: VictronHouseEngine;
+  readonly protect: ProtectHouseEngine;
+
+  /** Extra registered engines (e.g. native integrations) keyed by `HouseEngine.kind`. */
+  readonly #customEngines = new Map<string, HouseEngine>();
 
   /** sessionKey → currently watched room. */
   readonly #watches = new Map<string, WatchEntry>();
@@ -210,6 +257,7 @@ export class HouseService {
   #saveExclusions: ((sourceId: string, excluded: ExcludedEntityRecord[]) => Promise<void>) | null = null;
   #snapshotLoader: SnapshotLoader | null = null;
   #stopConnLifecycle: (() => void) | null = null;
+  #stopAlertResolver: (() => void) | null = null;
   #closed = false;
 
   constructor(
@@ -221,6 +269,9 @@ export class HouseService {
       exclusionRetryMs?: number;
       victronReader?: VictronReader;
       onStateChanged?: (sourceId: string) => void;
+      protectReader?: ProtectReader;
+      protectStillFetcher?: ProtectStillFetcher;
+      haStillFetcher?: HaCameraStillFetcher;
     } = {},
   ) {
     this.#frameThrottleMs = options.frameThrottleMs ?? HOUSE_FRAME_THROTTLE_MS;
@@ -228,6 +279,7 @@ export class HouseService {
       debounceMs: options.debounceMs,
       splitGraceMs: options.splitGraceMs,
       exclusionRetryMs: options.exclusionRetryMs,
+      stillFetcher: options.haStillFetcher,
       onStateChanged: (sourceId) => {
         options.onStateChanged?.(sourceId);
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
@@ -249,6 +301,8 @@ export class HouseService {
       },
     });
     this.victron = new VictronHouseEngine(services, options.victronReader);
+    this.protect = new ProtectHouseEngine(services, options.protectReader, options.protectStillFetcher);
+    this.#stopAlertResolver = registerHouseAlertPushResolver(services);
 
     this.#stopConnLifecycle = onConnectionLifecycle(services, (event) => {
       if (event.type === 'tiers' || this.#closed) return;
@@ -284,9 +338,22 @@ export class HouseService {
     });
   }
 
+  /** Registers an external engine implementation (for example the native house integration host). */
+  registerEngine(engine: HouseEngine): () => void {
+    this.#customEngines.set(engine.kind, engine);
+    return () => {
+      if (this.#customEngines.get(engine.kind) === engine) {
+        this.#customEngines.delete(engine.kind);
+      }
+    };
+  }
+
   engineFor(kind: string): HouseEngine | null {
+    const custom = this.#customEngines.get(kind);
+    if (custom) return custom;
     if (kind === 'homeassistant') return this.ha;
     if (kind === 'victron') return this.victron;
+    if (kind === 'protect') return this.protect;
     return null;
   }
 
@@ -295,7 +362,8 @@ export class HouseService {
     // Check both DB and in-memory engines because ON DELETE SET NULL may already have cleared `connection_id`.
     const haTracked = this.ha.sourcesByConnectionId(connectionId);
     const vicTracked = this.victron.sourcesByConnectionId(connectionId);
-    const trackedIds = [...new Set([...haTracked, ...vicTracked])];
+    const protTracked = this.protect.sourcesByConnectionId(connectionId);
+    const trackedIds = [...new Set([...haTracked, ...vicTracked, ...protTracked])];
 
     const dbRowsByConn = await this.services.db
       .select()
@@ -326,6 +394,7 @@ export class HouseService {
       }
       for (const sid of haTracked) this.ha.markDisconnected(sid);
       for (const sid of vicTracked) this.victron.markDisconnected(sid);
+      for (const sid of protTracked) this.protect.markDisconnected(sid);
       for (const src of affected.values()) {
         this.#disconnectedSources.add(src.id);
         this.#cancelSyncRetry?.(src.id);
@@ -333,6 +402,8 @@ export class HouseService {
           this.ha.markDisconnected(src.id, src.name, src.connectionId);
         } else if (src.engine === 'victron') {
           this.victron.markDisconnected(src.id, src.name, src.connectionId);
+        } else if (src.engine === 'protect') {
+          this.protect.markDisconnected(src.id, src.name, src.connectionId);
         }
       }
     }
@@ -382,6 +453,9 @@ export class HouseService {
       .select({ actions: houseScenes.actions })
       .from(houseScenes)
       .where(eq(houseScenes.houseId, house.id));
+    const quiet = await thingQuiet(this.services.db, burrowId, houseThingId(house.id));
+    const watchBattery = checkWatched(quiet, 'house.low_battery');
+    const watchWarning = checkWatched(quiet, 'house.warning');
 
     const forYouDeviceIds = new Set<string>();
     for (const fy of forYouRows) {
@@ -462,6 +536,8 @@ export class HouseService {
               forYouDeviceIds,
               sceneCapIds,
               pairedContactIds,
+              watchBattery,
+              watchWarning,
             })
           ) {
             baseEntities.push(cap.entityId);
@@ -504,11 +580,31 @@ export class HouseService {
         const wasDisconnected = this.#disconnectedSources.delete(src.id);
         void this.victron.refresh(src.id, src.connectionId);
         if (wasDisconnected) this.#triggerSync(src.id);
+      } else if (src.engine === 'protect') {
+        if (!src.connectionId) {
+          this.#disconnectedSources.add(src.id);
+          this.#cancelSyncRetry?.(src.id);
+          this.protect.markDisconnected(src.id, src.name, null);
+          continue;
+        }
+        const [conn] = await this.services.db
+          .select({ status: catalogConnections.status })
+          .from(catalogConnections)
+          .where(eq(catalogConnections.id, src.connectionId));
+        if (conn?.status !== 'active') {
+          this.#disconnectedSources.add(src.id);
+          this.#cancelSyncRetry?.(src.id);
+          this.protect.markDisconnected(src.id, src.name, src.connectionId);
+          continue;
+        }
+        const wasDisconnected = this.#disconnectedSources.delete(src.id);
+        void this.protect.refresh(src.id, src.connectionId);
+        if (wasDisconnected) this.#triggerSync(src.id);
       }
     }
   }
 
-  /** Detaches all HA/Victron runtime subscriptions for sources belonging to a removed house. */
+  /** Detaches all HA/Victron/Protect runtime subscriptions for sources belonging to a removed house. */
   async detachBurrowSources(burrowId: string): Promise<void> {
     const sources = await this.services.db
       .select({ id: houseSources.id, engine: houseSources.engine })
@@ -520,6 +616,7 @@ export class HouseService {
       this.#cancelSyncRetry?.(s.id);
       if (s.engine === 'homeassistant') this.ha.detachSource(s.id);
       else if (s.engine === 'victron') this.victron.detachSource(s.id);
+      else if (s.engine === 'protect') this.protect.detachSource(s.id);
     }
   }
 
@@ -561,6 +658,8 @@ export class HouseService {
     if (prev) {
       prev.doorsHash = null;
       prev.technicalHash = null;
+      prev.peopleHash = null;
+      prev.alertsHash = null;
       prev.sourcesHash = null;
     }
   }
@@ -1000,6 +1099,10 @@ export class HouseService {
     if (this.#closed || !this.#snapshotLoader) return null;
     const sessionKey = typeof target === 'string' ? target : target?.sessionKey;
     const subKey = typeof target === 'string' ? target : target?.subKey;
+    const protocolMinor = typeof target === 'string' ? undefined : target?.protocolMinor;
+    const roomScreen =
+      Boolean(viewer.roomScreen) || (typeof target === 'string' ? false : Boolean(target?.roomScreen));
+    const knowsV48 = protocolKnowsHousePresenceAlerts(protocolMinor);
     if (subKey && sessionKey) this.trackSubscription(subKey, sessionKey);
 
     // Throttle counts from when this update started, not from when it finishes sending.
@@ -1020,10 +1123,11 @@ export class HouseService {
     const snapshot = await this.#loadSharedSnapshot(burrowId, watchedRoomId, triggerEvent);
     if (!snapshot || this.#closed) return null;
 
-    const overview: HouseOverview | null = projectOverview(snapshot, viewer, []);
+    const overview: HouseOverview | null = projectOverview(snapshot, viewer, [], { roomScreen });
     if (!overview) return null;
 
-    const rooms = overview.groups.flatMap((g) => g.rooms);
+    const rawRooms = overview.groups.flatMap((g) => g.rooms);
+    const rooms = knowsV48 ? rawRooms : rawRooms.map(({ alerts: _ra, ...roomRest }) => roomRest);
     const prevRaw = subKey ? this.#subFrameState.get(subKey) : undefined;
     const prev =
       prevRaw && prevRaw.burrowId === burrowId && prevRaw.revision === overview.revision
@@ -1032,10 +1136,16 @@ export class HouseService {
 
     const doorsHash = JSON.stringify(overview.doors);
     const technicalHash = JSON.stringify(overview.technical);
+    const peopleHash = knowsV48 && overview.people !== undefined ? JSON.stringify(overview.people) : null;
+    const alertsHash = knowsV48 && overview.alerts !== undefined ? JSON.stringify(overview.alerts) : null;
     const sourcesHash = JSON.stringify(overview.sourcesNotAnswering);
 
     const includeDoors = !prev || prev.doorsHash !== doorsHash;
     const includeTechnical = !prev || prev.technicalHash !== technicalHash;
+    const includePeople =
+      knowsV48 && overview.people !== undefined && (!prev || prev.peopleHash !== peopleHash);
+    const includeAlerts =
+      knowsV48 && overview.alerts !== undefined && (!prev || prev.alertsHash !== alertsHash);
     const includeSources = !prev || prev.sourcesHash !== sourcesHash;
 
     let watchedRoom: HouseWatchedRoomUpdate | null | undefined;
@@ -1057,8 +1167,11 @@ export class HouseService {
           ? watched.devices.filter((d) => baselineHashes.get(d.id) !== nextWatchedHashes.get(d.id))
           : watched.devices;
         const includeWatchedSources = !hasBaseline || baselineSourcesHash !== nextWatchedSourcesHash;
+        const watchedRoomSummary = knowsV48
+          ? watched.room
+          : (({ alerts: _ra, ...roomRest }) => roomRest)(watched.room);
         watchedRoom = {
-          room: watched.room,
+          room: watchedRoomSummary,
           devices: changedDevices,
           ...(includeWatchedSources ? { sourcesNotAnswering: watched.sourcesNotAnswering } : {}),
         };
@@ -1082,6 +1195,8 @@ export class HouseService {
       ...(watchedRoom !== undefined ? { watchedRoom } : {}),
       ...(includeDoors ? { doors: overview.doors } : {}),
       ...(includeTechnical ? { technical: overview.technical } : {}),
+      ...(includePeople && overview.people !== undefined ? { people: overview.people } : {}),
+      ...(includeAlerts && overview.alerts !== undefined ? { alerts: overview.alerts } : {}),
       ...(includeSources ? { sourcesNotAnswering: overview.sourcesNotAnswering } : {}),
     };
 
@@ -1113,7 +1228,8 @@ export class HouseService {
       frame.watchedRoom.devices = kept;
     }
 
-    const canMakeProgress = keptCount > 0 || includeDoors || includeTechnical || includeSources;
+    const canMakeProgress =
+      keptCount > 0 || includeDoors || includeTechnical || includePeople || includeAlerts || includeSources;
     let committed = false;
     return {
       event: frame,
@@ -1137,6 +1253,8 @@ export class HouseService {
             watchedSourcesHash: watchMoved ? null : nextWatchedSourcesHash,
             doorsHash,
             technicalHash,
+            peopleHash,
+            alertsHash,
             sourcesHash,
           });
           if (hasDeferred && canMakeProgress) {
@@ -1184,6 +1302,8 @@ export class HouseService {
     this.#closed = true;
     this.#stopConnLifecycle?.();
     this.#stopConnLifecycle = null;
+    this.#stopAlertResolver?.();
+    this.#stopAlertResolver = null;
     for (const st of this.#emitState.values()) {
       if (st.timer) clearTimeout(st.timer);
     }
@@ -1199,8 +1319,11 @@ export class HouseService {
     this.#subFrameState.clear();
     this.#sourceBurrows.clear();
     this.#disconnectedSources.clear();
+    this.#customEngines.clear();
+    clearHouseStillCache(this.services);
     this.ha.close();
     this.victron.close();
+    this.protect.close();
   }
 }
 

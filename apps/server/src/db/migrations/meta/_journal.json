@@ -582,6 +582,13 @@
       "when": 1796335000000,
       "tag": "0082_house_scenes",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796340000000,
+      "tag": "0083_house_presence_alerts",
+      "breakpoints": true
     }
   ]
 }

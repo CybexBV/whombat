@@ -50,6 +50,8 @@ export function pushKind(kind: PushPayload['kind']): PushKind {
       return 'message';
     case 'run_progress':
       return 'run';
+    case 'house_alert':
+      return 'generic';
   }
 }
 

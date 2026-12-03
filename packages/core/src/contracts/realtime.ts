@@ -20,8 +20,10 @@ import { HomePart } from '../domain/home.js';
 import { HostAlert, HostGuestState, HostServer } from '../domain/hosts.js';
 import { HostInstallState, HostRepointState } from '../domain/hosts-enroll.js';
 import {
+  HouseAlert,
   HouseDoorSummary,
   HouseLiveVersion,
+  HousePersonPresence,
   HouseRoomSummary,
   HouseServerStartId,
   HouseSourceNotAnswering,
@@ -353,6 +355,8 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     watchedRoom: HouseWatchedRoomUpdate.nullable().optional(),
     doors: z.array(HouseDoorSummary).nullable().optional(),
     technical: z.array(HouseTechnicalDevice).nullable().optional(),
+    people: z.array(HousePersonPresence).optional(),
+    alerts: z.array(HouseAlert).nullable().optional(),
     sourcesNotAnswering: z.array(HouseSourceNotAnswering).optional(),
   }),
   /**

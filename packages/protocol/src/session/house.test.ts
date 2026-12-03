@@ -2,11 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { assistantSetting } from './assistant-settings/index.js';
 import { HouseWatchInput, HouseWatchOutput } from './house.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
-import { API_OPERATIONS, createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
+import {
+  API_OPERATIONS,
+  createOperationAllowlist,
+  EXPORT_READ_OPS,
+  receiptDigest,
+  SECRET_API_OPS,
+  SESSION_OPERATIONS,
+} from './operations.js';
 import {
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
+  HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_SCENES_MINOR,
   SESSION_PROTOCOL,
 } from './version.js';
@@ -20,6 +28,9 @@ const MEMBER_HOUSE_OPS = [
   'house.act',
   'house.door',
   'house.forYou.set',
+  'house.presence',
+  'house.presence.set',
+  'house.image',
 ] as const;
 
 const OWNER_ONLY_HOUSE_OPS = [
@@ -55,6 +66,9 @@ const HOUSE_API_OPS = [
   'house.devices.set',
   'house.people.set',
   'house.permissions.set',
+  'house.presence',
+  'house.presence.set',
+  'house.image',
 ] as const;
 
 const HOUSE_INVENTORY_API_OPS = [
@@ -70,11 +84,34 @@ describe('Whombat House protocol surface (minors 42 to 46)', () => {
     expect(HOUSE_MINOR).toBe(42);
     expect(HOUSE_MEMBERS_MINOR).toBe(44);
     expect(HOUSE_SCENES_MINOR).toBe(46);
-    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_SCENES_MINOR);
+    expect(HOUSE_PRESENCE_ALERTS_MINOR).toBe(47);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_PRESENCE_ALERTS_MINOR);
 
     for (const op of HOUSE_API_OPS) {
       expect(API_OPERATIONS.has(op), op).toBe(true);
     }
+
+    expect(EXPORT_READ_OPS).toContain('house.image');
+    expect(API_OPERATIONS.get('house.image')?.exportable).toBe(true);
+    expect(OPERATION_SAFETY['house.presence']).toEqual({ destructive: false, retry: 'safe' });
+    expect(SECRET_API_OPS).toContain('house.presence.set');
+    const presenceSetSpec = API_OPERATIONS.get('house.presence.set');
+    expect(presenceSetSpec?.secret).toBe(true);
+    expect(OPERATION_SAFETY['house.presence.set']).toEqual({ destructive: false, retry: 'never' });
+    expect(resendAfterNotFound('house.presence.set')).toBe(false);
+    // Secret receipt digest ignores presence payload so receipts never leak Home/Away history.
+    expect(
+      receiptDigest(presenceSetSpec as NonNullable<typeof presenceSetSpec>, {
+        params: { burrow: 'home' },
+        body: { state: 'home', seenAt: '2026-12-03T10:00:00.000Z' },
+      }),
+    ).toBe(
+      receiptDigest(presenceSetSpec as NonNullable<typeof presenceSetSpec>, {
+        params: { burrow: 'home' },
+        body: { state: 'away', seenAt: '2026-12-03T11:00:00.000Z' },
+      }),
+    );
+    expect(OPERATION_SAFETY['house.image']).toEqual({ destructive: false, retry: 'safe' });
 
     const watch = SESSION_OPERATIONS.get('house.watch');
     expect(watch).toBeDefined();
