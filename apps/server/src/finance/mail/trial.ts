@@ -4,7 +4,9 @@
  * and asked what Finance would do with it, by the intake's own rules: whether it is left alone
  * (`documents/leave-alone.ts`), its kind and which business routing gives it (`routing/facts.ts`), and whether Finance
  * has it already. Nothing is written: no document, no supplier, no record of a message, no event. A run lives in memory
- * on the box a while, for the owner's screen and the assistant to read; a restart forgets it.
+ * on the box a while, for the owner's screen and the assistant to read; a restart forgets it. Root on the box (remote
+ * help on Look and fix) lists the runs, starts one the same way and reads one of a run's files again through the root
+ * socket (`managed/root-socket.ts`), to test a change without asking the owner.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -21,6 +23,7 @@ import {
 } from '@whombat/core';
 import { normalizeInvoiceNumber, routedAdministration } from '@whombat/core/finance';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { type PdfRead, readPdf } from '../../connectors/pdf-read';
 import {
   ConnectionUnavailableError,
   GoogleApiError,
@@ -37,7 +40,7 @@ import { MAIL_DOCUMENTS_MAX } from '../commands/mail';
 import { findCounterparty } from '../counterparties';
 import { leavesAlone, mailSourceRow, type SourceRow } from '../documents/leave-alone';
 import { liveTwin, theirParty } from '../documents/plan';
-import { type ReadDeps, readDocumentBytes } from '../documents/read';
+import { type Extraction, type ReadDeps, readDocumentBytes } from '../documents/read';
 import { loggedError } from '../log';
 import { kindAndRouting, type RoutingAdministration, routingAdministrations } from '../routing/facts';
 import { isDocumentAttachment, SCAN_PAGE } from './cursor';
@@ -112,9 +115,24 @@ const sleepFor = (ms: number) =>
 
 type Folder = FinanceMailTrialBody['folders'][number];
 
+/** Where one listed file came from, so root can read it again (`explain`); beside the view, never in it. */
+interface ItemRef {
+  messageId: string;
+  attachmentId: string | null;
+  name: string;
+  size: number;
+  folder: Folder;
+  sender: string | null;
+}
+
 interface Run {
   burrowId: string;
+  /** What it was started with, so it can be started again the same way. */
+  settings: FinanceMailTrialBody;
+  provider: string;
   view: FinanceMailTrial;
+  /** Per listed item (`view.items`, the same order), where its file came from. */
+  refs: ItemRef[];
   startedAt: number;
   finishedAt: number | null;
   stopped: boolean;
@@ -164,10 +182,43 @@ const COUNT_OF = {
   not_taken: 'notTaken',
 } as const satisfies Record<FinanceMailTrialItem['outcome'], keyof FinanceMailTrial['counts']>;
 
-function add(run: Run, item: FinanceMailTrialItem): void {
+function add(run: Run, item: FinanceMailTrialItem, ref: ItemRef): void {
   run.view.counts[COUNT_OF[item.outcome]]++;
-  if (run.view.items.length < FINANCE_MAIL_TRIAL_ITEMS_MAX) run.view.items.push(item);
-  else run.view.more++;
+  if (run.view.items.length < FINANCE_MAIL_TRIAL_ITEMS_MAX) {
+    run.view.items.push(item);
+    run.refs.push(ref);
+  } else run.view.more++;
+}
+
+/** A run as root sees it (the root socket): its view, and what it was started with. */
+export interface TrialForRoot {
+  burrowId: string;
+  startedAt: string;
+  finishedAt: string | null;
+  settings: FinanceMailTrialBody;
+  trial: FinanceMailTrial;
+}
+
+/** One file of a run read again, for root: where it came from, everything read from it, and what Finance makes of it. */
+export interface TrialFileForRoot {
+  item: FinanceMailTrialItem;
+  mail: { messageId: string; folderId: string; sender: string | null };
+  file: { name: string; size: number; mediaType: string; sha256: string };
+  read: Pick<
+    Extraction,
+    'format' | 'extractor' | 'fields' | 'evidence' | 'pages' | 'pageCount' | 'problem'
+  > & {
+    /** A PDF's text as rows, the way the field reader takes it (`pdf-fields.ts`). */
+    rows: string[];
+  };
+  kind: DossierKind | null;
+  routing: ReturnType<typeof kindAndRouting>['routing'] | null;
+  /** Why the intake would leave it alone, or null when it wouldn't. */
+  leftAlone: string | null;
+  /** The box's businesses, to read routing's ids by. */
+  businesses: { id: string; name: string }[];
+  /** The file itself, only when asked for. */
+  contentBase64?: string;
 }
 
 /** A key for one invoice within a run: its kind, the other side as read, and its number. */
@@ -226,7 +277,10 @@ export class FinanceMailTrials {
     });
     const run: Run = {
       burrowId,
+      settings: structuredClone(body),
+      provider: conn.provider,
       view: fresh(id),
+      refs: [],
       startedAt: this.now(),
       finishedAt: null,
       stopped: false,
@@ -263,6 +317,98 @@ export class FinanceMailTrials {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** Every run the box holds now, the newest first, with what each was started with (root's view). */
+  list(): (TrialForRoot & { id: string })[] {
+    return [...this.runs.entries()]
+      .sort(([, a], [, b]) => b.startedAt - a.startedAt)
+      .map(([id, run]) => ({ id, ...this.forRoot(run) }));
+  }
+
+  /** One run for root, whichever box's; null when there is none. */
+  forRootOf(id: string): TrialForRoot | null {
+    const run = this.runs.get(id);
+    return run ? this.forRoot(run) : null;
+  }
+
+  private forRoot(run: Run): TrialForRoot {
+    return {
+      burrowId: run.burrowId,
+      startedAt: new Date(run.startedAt).toISOString(),
+      finishedAt: run.finishedAt === null ? null : new Date(run.finishedAt).toISOString(),
+      settings: structuredClone(run.settings),
+      trial: this.view(run.burrowId, run.view.id) as FinanceMailTrial,
+    };
+  }
+
+  /**
+   * One of a run's files (`n` counts from 0 in its items) read again from the mailbox, with everything Finance reads
+   * from it and what it would do with it; null when the run or the item isn't there (any more). Nothing is written.
+   */
+  async explain(id: string, n: number, opts: { bytes?: boolean } = {}): Promise<TrialFileForRoot | null> {
+    const run = this.runs.get(id);
+    const item = run?.view.items[n];
+    const ref = run?.refs[n];
+    if (!run || !item || !ref) return null;
+    const base = {
+      item,
+      mail: { messageId: ref.messageId, folderId: ref.folder.folderId, sender: ref.sender },
+    };
+    if (!ref.attachmentId) throw notFound('File');
+    const conn = await ownerMailConnection(this.services.db, run.burrowId, run.settings.connectionId);
+    const { workspace, token } = await openMailbox(this.services, conn);
+    const file = await patiently(
+      () =>
+        workspace.mailAttachment(token, {
+          messageId: ref.messageId,
+          attachmentId: ref.attachmentId as string,
+        }),
+      this.waits,
+      this.sleep,
+    );
+    const bytes = Buffer.from(file.contentBase64, 'base64');
+    let reply: PdfRead | null = null;
+    const deps: ReadDeps = {
+      readPdf: async (b, max) => {
+        reply = await (this.readDeps.readPdf ?? readPdf)(b, max);
+        return reply;
+      },
+    };
+    const mediaType = financeMediaTypeOf(bytes, ref.name);
+    const read = await readDocumentBytes({ mediaType, originalName: ref.name }, bytes, deps);
+    const source = mailSourceRow(
+      { provider: run.provider, folderId: ref.folder.folderId, adminIds: ref.folder.administrationIds },
+      ref.sender,
+    );
+    const admins = await routingAdministrations(this.services.db, run.burrowId);
+    const facts = read.fields ? kindAndRouting(read.fields, admins, [source]) : null;
+    const answered = reply as PdfRead | null;
+    const rows = answered?.ok ? (answered.pageRows ?? []) : [];
+    return {
+      ...base,
+      file: {
+        name: ref.name,
+        size: bytes.length,
+        mediaType,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      },
+      read: {
+        format: read.format,
+        extractor: read.extractor,
+        fields: read.fields,
+        evidence: read.evidence,
+        pages: read.pages,
+        pageCount: read.pageCount,
+        problem: read.problem,
+        rows,
+      },
+      kind: facts?.kind ?? null,
+      routing: facts?.routing ?? null,
+      leftAlone: await leavesAlone(this.services.db, run.burrowId, [source], read),
+      businesses: admins.map((a) => ({ id: a.id, name: a.legalName })),
+      ...(opts.bytes ? { contentBase64: bytes.toString('base64') } : {}),
+    };
   }
 
   /** Stops a run; what it read so far stays to see. False when there is none. */
@@ -417,6 +563,14 @@ export class FinanceMailTrials {
     );
     const at = receivedAt(header);
     for (const a of documents) {
+      const ref: ItemRef = {
+        messageId: header.id,
+        attachmentId: a.id || null,
+        name: a.name || 'document',
+        size: a.size,
+        folder,
+        sender,
+      };
       const item: FinanceMailTrialItem = {
         outcome: 'not_taken',
         reason: null,
@@ -433,8 +587,13 @@ export class FinanceMailTrials {
         administrationIds: [],
       };
       const bytes = await this.fetch(run, token, workspace, header, a);
-      if (typeof bytes === 'string') add(run, { ...item, reason: bytes });
-      else add(run, await this.judge(run.burrowId, item, a.name || 'document', bytes, source, admins, seen));
+      if (typeof bytes === 'string') add(run, { ...item, reason: bytes }, ref);
+      else
+        add(
+          run,
+          await this.judge(run.burrowId, item, a.name || 'document', bytes, source, admins, seen),
+          ref,
+        );
     }
   }
 

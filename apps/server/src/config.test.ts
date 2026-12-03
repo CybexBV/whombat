@@ -57,6 +57,7 @@ describe('loadConfig', () => {
     const dev = loadConfig({ WHOMBAT_HOME: '/tmp/wb-home' });
     expect(dev.WHOMBAT_APP_URL).toBe(DEV_APP_URL);
     expect(dev.WHOMBAT_ADMIN_SOCKET).toBe('/tmp/wb-home/admin.sock');
+    expect(dev.WHOMBAT_ROOT_SOCKET).toBe('/tmp/wb-home/root.sock');
     expect(dev.WHOMBAT_MANAGER_SOCKET).toBeUndefined();
   });
 
@@ -131,6 +132,7 @@ describe('secrets from files and production validation', () => {
   it('production needs a manager and an identity', () => {
     const cfg = loadConfig(production());
     expect(cfg.WHOMBAT_ADMIN_SOCKET).toBe('/run/whombat/admin.sock');
+    expect(cfg.WHOMBAT_ROOT_SOCKET).toBe('/run/whombat/root.sock');
     expect(() => loadConfig(production({ WHOMBAT_MANAGER_SOCKET: '' }))).toThrow(/WHOMBAT_MANAGER_SOCKET/);
     expect(() => loadConfig(production({ WHOMBAT_CONTENT_KEY_FILE: '' }))).toThrow(
       /WHOMBAT_CONTENT_KEY_FILE/,
