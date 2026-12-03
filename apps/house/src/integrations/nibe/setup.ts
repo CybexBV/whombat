@@ -1,5 +1,6 @@
 // Discovery and multi-step setup flow for Nibe heat pumps (connection -> point gateway for NibeGW -> CSV -> choose).
-import { networkInterfaces } from 'node:os';
+import { createSocket } from 'node:dgram';
+import { isIPv4 } from 'node:net';
 import type { HouseNativeFound, HouseSetupAnswer, HouseSetupErrorCode, HouseSetupStep } from '@whombat/core';
 import type { IntegrationContext, SetupResult } from '../integration.js';
 import { parseNibeCsv } from './csv.js';
@@ -7,6 +8,7 @@ import { isPreselectedRegister, isWritableOwnerSetting } from './mapping.js';
 import { ModbusError, ModbusTcpClient, type TcpConnector } from './modbus.js';
 import {
   type HostResolver,
+  NIBE_PROBE_FALLBACK_REGISTER,
   NIBE_WORD_SWAP_REGISTER,
   NibeGwClient,
   NibeGwError,
@@ -29,6 +31,7 @@ import {
   NibeConfig,
   type NibeRegister,
   type NibeTransportKind,
+  type NibeWordOrder,
   registerKey,
 } from './schema.js';
 
@@ -44,6 +47,7 @@ export const NIBE_TEXT_KEYS = [
   'nibe.connection.unit_id',
   'nibe.connection.unit_id_hint',
   'nibe.point_gateway',
+  'nibe.point_gateway_unanswered',
   'nibe.point_gateway.box_address',
   'nibe.point_gateway.box_address_hint',
   'nibe.point_gateway.listen_port',
@@ -56,14 +60,13 @@ export interface NibeSetupDeps {
   udpSocketFactory?: UdpSocketFactory;
   tcpConnector?: TcpConnector;
   resolveHost?: HostResolver;
-  localAddress?: () => string | null;
+  localAddress?: (peerHost: string) => string | null | Promise<string | null>;
+  hasActiveNibeGw?: () => boolean;
   probeTimeoutMs?: number;
-  wordSwapProbeTimeoutMs?: number;
   mdnsWaitMs?: number;
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
-const DEFAULT_WORD_SWAP_PROBE_TIMEOUT_MS = 1_500;
 const DEFAULT_MDNS_WAIT_MS = 2_000;
 const VALID_HOST_RE = /^[a-zA-Z0-9._:-]+$/;
 const NIBE_NAME_RE = /nibe/i;
@@ -73,18 +76,50 @@ function firstIpv4(addresses: readonly string[], fallback: string): string {
   return v4 ?? addresses[0] ?? fallback;
 }
 
-/** Finds this box's primary non-internal IPv4 address so setup can tell the owner where to point NibeGW. */
-export function detectLocalIpv4(): string | null {
-  const ifaces = networkInterfaces();
-  for (const entries of Object.values(ifaces)) {
-    if (!entries) continue;
-    for (const entry of entries) {
-      if (entry.family === 'IPv4' && !entry.internal && entry.address) {
-        return entry.address;
-      }
+/**
+ * Asks the OS routing table which local IPv4 address reaches `targetIp` by connecting a UDPv4 socket
+ * without sending any packet, then reading `socket.address()`.
+ */
+export async function detectRouteIpv4(
+  targetIp: string,
+  targetPort = NIBEGW_DEFAULT_READ_PORT,
+): Promise<string | null> {
+  if (!isIPv4(targetIp)) return null;
+  const socket = createSocket('udp4');
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const onError = (err: Error) => reject(err);
+      socket.once('error', onError);
+      socket.connect(targetPort, targetIp, () => {
+        socket.off('error', onError);
+        resolve();
+      });
+    });
+    const addr = socket.address().address;
+    return isIPv4(addr) && addr !== '0.0.0.0' ? addr : null;
+  } catch {
+    return null;
+  } finally {
+    try {
+      socket.close();
+    } catch {
+      // Ignore close error on failed socket.
     }
   }
-  return null;
+}
+
+async function resolveBoxAddress(
+  ctx: IntegrationContext,
+  targetIp: string,
+  deps: NibeSetupDeps,
+): Promise<string | null> {
+  if (deps.localAddress) {
+    return await deps.localAddress(targetIp);
+  }
+  if (ctx.localAddress !== undefined && ctx.localAddress !== null) {
+    return typeof ctx.localAddress === 'function' ? await ctx.localAddress(targetIp) : ctx.localAddress;
+  }
+  return detectRouteIpv4(targetIp, NIBEGW_DEFAULT_READ_PORT);
 }
 
 /** Discovers ESPHome NibeGW gateways and Modbus-advertised Nibe pumps via mDNS when available. */
@@ -173,7 +208,7 @@ type SetupState =
       name: string | null;
       model: string | null;
       unitId: number;
-      wordSwap: boolean;
+      readWordOrder: NibeWordOrder;
     }
   | {
       phase: 'choose_registers';
@@ -183,7 +218,7 @@ type SetupState =
       name: string | null;
       model: string | null;
       unitId: number;
-      wordSwap: boolean;
+      readWordOrder: NibeWordOrder;
       registers: NibeRegister[];
     };
 
@@ -228,10 +263,10 @@ function connectionStep(defaults: ConnectionDefaults): HouseSetupStep {
   };
 }
 
-function pointGatewayStep(boxAddress: string | null): HouseSetupStep {
+function pointGatewayStep(boxAddress: string | null, readsUnanswered = false): HouseSetupStep {
   return {
     kind: 'form',
-    stepKey: 'nibe.point_gateway',
+    stepKey: readsUnanswered ? 'nibe.point_gateway_unanswered' : 'nibe.point_gateway',
     fields: [
       {
         key: 'boxAddress',
@@ -239,6 +274,7 @@ function pointGatewayStep(boxAddress: string | null): HouseSetupStep {
         labelKey: 'nibe.point_gateway.box_address',
         hintKey: 'nibe.point_gateway.box_address_hint',
         optional: true,
+        readOnly: true,
         ...(boxAddress ? { value: boxAddress } : {}),
       },
       {
@@ -247,6 +283,7 @@ function pointGatewayStep(boxAddress: string | null): HouseSetupStep {
         labelKey: 'nibe.point_gateway.listen_port',
         hintKey: 'nibe.point_gateway.listen_port_hint',
         optional: true,
+        readOnly: true,
         value: NIBEGW_DEFAULT_LISTEN_PORT,
       },
     ],
@@ -374,20 +411,36 @@ async function probeModbusTcp(
   }
 }
 
+function isAddrInUseError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return (err as NodeJS.ErrnoException).code === 'EADDRINUSE' || /\bEADDRINUSE\b/.test(err.message);
+}
+
+type NibeGwProbeResult =
+  | { ok: true; model: string | null; readWordOrder: NibeWordOrder }
+  | { ok: false; errorCode: HouseSetupErrorCode; detail: string | null; readsUnanswered: boolean };
+
 async function probeNibeGw(
   ctx: IntegrationContext,
   opts: { host: string },
   deps: NibeSetupDeps,
-): Promise<
-  | { ok: true; model: string | null; wordSwap: boolean }
-  | { ok: false; errorCode: HouseSetupErrorCode; detail: string | null }
-> {
-  const timeoutMs = deps.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
-  const wordSwapTimeoutMs =
-    deps.wordSwapProbeTimeoutMs ?? Math.min(DEFAULT_WORD_SWAP_PROBE_TIMEOUT_MS, timeoutMs);
+): Promise<NibeGwProbeResult> {
+  if (deps.hasActiveNibeGw?.()) {
+    return { ok: false, errorCode: 'already_set_up', detail: null, readsUnanswered: false };
+  }
+
+  const totalTimeoutMs = deps.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const firstReadTimeoutMs = Math.max(250, Math.floor(totalTimeoutMs / 2));
+  const secondReadTimeoutMs = Math.max(250, totalTimeoutMs - firstReadTimeoutMs);
+
   let client: NibeGwClient | null = null;
-  let earlyFrame: { model: string | null } | null = null;
-  let resolveFrame: ((result: { ok: true; model: string | null }) => void) | null = null;
+  let sawAnyFrame = false;
+  let model: string | null = null;
+
+  const onAbort = () => {
+    void client?.close().catch(() => undefined);
+  };
+  ctx.signal.addEventListener('abort', onAbort, { once: true });
 
   try {
     try {
@@ -400,73 +453,57 @@ async function probeNibeGw(
         socketFactory: deps.udpSocketFactory,
         resolveHost: deps.resolveHost,
         onValidFrame: (frame) => {
-          let matched: { model: string | null } | null = null;
-          if (frame.kind === 'product_info') {
-            matched = { model: frame.model };
-          } else if (
-            frame.kind === 'data' ||
-            frame.kind === 'read_response' ||
-            frame.kind === 'write_response'
-          ) {
-            matched = { model: null };
-          }
-          if (!matched) return;
-          if (resolveFrame) {
-            resolveFrame({ ok: true, model: matched.model });
-          } else if (!earlyFrame) {
-            earlyFrame = matched;
+          if (frame.kind === 'ignored') return;
+          sawAnyFrame = true;
+          if (frame.kind === 'product_info' && frame.model) {
+            model = frame.model;
           }
         },
       });
     } catch (err) {
       if (err instanceof NibeGwError && err.reason === 'resolve_failed') {
-        return { ok: false, errorCode: 'not_reached', detail: null };
+        return { ok: false, errorCode: 'not_reached', detail: null, readsUnanswered: false };
       }
-      return { ok: false, errorCode: 'refused', detail: systemErrorDetail(err) };
+      if (isAddrInUseError(err)) {
+        return { ok: false, errorCode: 'already_set_up', detail: null, readsUnanswered: false };
+      }
+      return { ok: false, errorCode: 'refused', detail: systemErrorDetail(err), readsUnanswered: false };
     }
 
-    const heard = earlyFrame
-      ? { ok: true as const, model: (earlyFrame as { model: string | null }).model }
-      : await new Promise<
-          | { ok: true; model: string | null }
-          | { ok: false; errorCode: HouseSetupErrorCode; detail: string | null }
-        >((resolve) => {
-          let settled = false;
-          const finish = (
-            result:
-              | { ok: true; model: string | null }
-              | { ok: false; errorCode: HouseSetupErrorCode; detail: string | null },
-          ) => {
-            if (settled) return;
-            settled = true;
-            resolveFrame = null;
-            timer.cancel();
-            ctx.signal.removeEventListener('abort', onAbort);
-            resolve(result);
-          };
-          const onAbort = () => finish({ ok: false, errorCode: 'timed_out', detail: null });
-          const timer = ctx.setTimeout(() => {
-            finish({ ok: false, errorCode: 'timed_out', detail: null });
-          }, timeoutMs);
-          resolveFrame = (res) => finish(res);
-          ctx.signal.addEventListener('abort', onAbort, { once: true });
-        });
+    if (ctx.signal.aborted) {
+      return { ok: false, errorCode: 'timed_out', detail: null, readsUnanswered: false };
+    }
 
-    if (!heard.ok) return heard;
-
-    // Best-effort read of MODBUS40 Word Swap (register 48852) so F-series 32-bit values decode accurately.
-    let wordSwap = false;
-    if (!ctx.signal.aborted) {
-      try {
-        const raw32 = await client.readRegister(NIBE_WORD_SWAP_REGISTER, wordSwapTimeoutMs);
-        wordSwap = (raw32 & 0xff) !== 0;
-      } catch {
-        wordSwap = false;
+    // Actively prove the gateway answers Whombat's 0x69 reads (and learn F-series 32-bit word order from 48852).
+    // 48852 = 1 (factory default) -> 0x6A replies come low word first; 48852 = 0 -> high word first.
+    try {
+      const raw32 = await client.readRegister(NIBE_WORD_SWAP_REGISTER, firstReadTimeoutMs);
+      const readWordOrder: NibeWordOrder = (raw32 & 0xff) === 0 ? 'high_first' : 'low_first';
+      return { ok: true, model, readWordOrder };
+    } catch (err) {
+      if (err instanceof NibeGwError && err.reason === 'send_failed') {
+        return { ok: false, errorCode: 'not_reached', detail: err.message || null, readsUnanswered: false };
+      }
+      if (ctx.signal.aborted || (err instanceof NibeGwError && err.reason === 'closed')) {
+        return { ok: false, errorCode: 'timed_out', detail: null, readsUnanswered: false };
       }
     }
 
-    return { ok: true, model: heard.model, wordSwap };
+    // Fallback to universal BT1 outdoor temperature register (40004) in case 48852 is absent; default low_first.
+    try {
+      await client.readRegister(NIBE_PROBE_FALLBACK_REGISTER, secondReadTimeoutMs);
+      return { ok: true, model, readWordOrder: 'low_first' };
+    } catch (err) {
+      if (err instanceof NibeGwError && err.reason === 'send_failed') {
+        return { ok: false, errorCode: 'not_reached', detail: err.message || null, readsUnanswered: false };
+      }
+      if (sawAnyFrame) {
+        return { ok: false, errorCode: 'refused', detail: null, readsUnanswered: true };
+      }
+      return { ok: false, errorCode: 'timed_out', detail: null, readsUnanswered: false };
+    }
   } finally {
+    ctx.signal.removeEventListener('abort', onAbort);
     await client?.close().catch(() => undefined);
   }
 }
@@ -550,16 +587,26 @@ export async function continueNibeSetup(
     }
 
     if (transport === 'nibegw') {
+      if (deps.hasActiveNibeGw?.()) {
+        return errorResult('already_set_up', null, connectionStep(retryDefaults), {
+          ...state,
+          defaults: retryDefaults,
+        });
+      }
+
       // Verify the gateway hostname resolves before asking the owner to point it at this box.
       const resolver = deps.resolveHost ?? resolveHostIpv4;
+      let targetIp: string;
       try {
         const addrs = await resolver(hostRaw);
-        if (addrs.length === 0) {
+        const first = addrs[0];
+        if (!first) {
           return errorResult('not_reached', null, connectionStep(retryDefaults), {
             ...state,
             defaults: retryDefaults,
           });
         }
+        targetIp = first;
       } catch (err) {
         return errorResult('not_reached', systemErrorDetail(err), connectionStep(retryDefaults), {
           ...state,
@@ -567,7 +614,7 @@ export async function continueNibeSetup(
         });
       }
 
-      const boxAddress = (deps.localAddress ?? detectLocalIpv4)();
+      const boxAddress = await resolveBoxAddress(ctx, targetIp, deps);
       const nextState: SetupState = {
         phase: 'point_gateway',
         foundKey: state.foundKey,
@@ -576,7 +623,7 @@ export async function continueNibeSetup(
         name: nameRaw || null,
         boxAddress,
       };
-      return { kind: 'step', step: pointGatewayStep(boxAddress), state: nextState };
+      return { kind: 'step', step: pointGatewayStep(boxAddress, false), state: nextState };
     }
 
     const probe = await probeModbusTcp(ctx, { host: hostRaw, unitId }, deps);
@@ -595,19 +642,24 @@ export async function continueNibeSetup(
       name: nameRaw || null,
       model: probe.model ?? state.foundModel,
       unitId,
-      wordSwap: false,
+      readWordOrder: 'low_first',
     };
     return { kind: 'step', step: registerExportStep(), state: nextState };
   }
 
   if (state.phase === 'point_gateway') {
     if (answer.kind !== 'form') {
-      return errorResult('refused', null, pointGatewayStep(state.boxAddress), state);
+      return errorResult('refused', null, pointGatewayStep(state.boxAddress, false), state);
     }
 
     const probe = await probeNibeGw(ctx, { host: state.host }, deps);
     if (!probe.ok) {
-      return errorResult(probe.errorCode, probe.detail, pointGatewayStep(state.boxAddress), state);
+      return errorResult(
+        probe.errorCode,
+        probe.detail,
+        pointGatewayStep(state.boxAddress, probe.readsUnanswered),
+        state,
+      );
     }
 
     const nextState: SetupState = {
@@ -618,7 +670,7 @@ export async function continueNibeSetup(
       name: state.name,
       model: probe.model ?? state.foundModel,
       unitId: MODBUS_DEFAULT_UNIT_ID,
-      wordSwap: probe.wordSwap,
+      readWordOrder: probe.readWordOrder,
     };
     return { kind: 'step', step: registerExportStep(), state: nextState };
   }
@@ -650,7 +702,7 @@ export async function continueNibeSetup(
       name: state.name,
       model: state.model ?? parsed.model,
       unitId: state.unitId,
-      wordSwap: state.wordSwap,
+      readWordOrder: state.readWordOrder,
       registers: ordered,
     };
     return { kind: 'step', step: chooseRegistersStep(state.transport, ordered), state: nextState };
@@ -689,7 +741,7 @@ export async function continueNibeSetup(
             listenPort: NIBEGW_DEFAULT_LISTEN_PORT,
             readPort: NIBEGW_DEFAULT_READ_PORT,
             writePort: NIBEGW_DEFAULT_WRITE_PORT,
-            wordSwap: state.wordSwap,
+            readWordOrder: state.readWordOrder,
             pollIntervalMs: NIBEGW_DEFAULT_POLL_INTERVAL_MS,
             staleAfterMs: NIBEGW_DEFAULT_STALE_AFTER_MS,
             registers: chosen,

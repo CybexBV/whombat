@@ -64,6 +64,8 @@ export const HouseSetupField = z.object({
   options: z.array(z.string().min(1).max(80)).max(50).optional(),
   /** Prefilled value; never set for `secret`. */
   value: z.union([z.string().max(255), z.number(), z.boolean()]).optional(),
+  /** True when the field shows a value for the person to copy rather than edit. */
+  readOnly: z.boolean().optional(),
 });
 export type HouseSetupField = z.infer<typeof HouseSetupField>;
 

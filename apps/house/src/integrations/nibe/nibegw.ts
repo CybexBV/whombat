@@ -17,8 +17,13 @@ export const NIBE_CMD_WRITE_RESP = 0x6c;
 export const NIBE_CMD_PRODUCT_INFO = 0x6d;
 export const NIBE_REQ_START = 0xc0;
 export const NIBE_CHECKSUM_ESCAPE = 0xc5;
-/** MODBUS40 register holding the F-series 32-bit word-swap setting (0 = normal, 1 = swapped). */
+/**
+ * F-series MODBUS40 Word Swap register: 1 (factory default) means 0x6A direct reads arrive low word first;
+ * 0 means 0x6A replies arrive high word first. 0x68 LOG.SET and 0x6B writes are always low word first.
+ */
 export const NIBE_WORD_SWAP_REGISTER = 48852;
+/** Fallback F-series register (BT1 outdoor temperature) used to verify gateway read replies when 48852 is absent. */
+export const NIBE_PROBE_FALLBACK_REGISTER = 40004;
 
 export interface NibeDataEntry {
   id: number;

@@ -8,7 +8,9 @@ register definitions come solely from the owner’s own register export from Nib
 
 - **NIBE Modbus 40 & NIBE ModbusManager** (NIBE AB): MODBUS40 accessory RS-485 bus protocol, CSV register export
   columns (`Title;Info;ID;Unit;Size;Factor;Min;Max;Default;Mode`), integer sizing (`s8`…`u32`), scaling factor division,
-  register `48852` Word Swap, and disconnected sensor sentinels (`0x80`, `0x8000`, `0x80000000`, `0xFFFF`, `0xFFFFFFFF`).
+  register `48852` Word Swap (`1` factory default = `0x6A` low word first; `0` = `0x6A` high word first; `0x68` and
+  `0x6B` always low word first), and disconnected sensor sentinels (`0x80`, `0xFF`, `0x8000`, `0xFFFF`, `0x80000000`,
+  `0xFFFFFFFF`).
 - **NIBE S-series / SMO S40 Installer Manual, Menu 7.5.9 (Modbus TCP/IP)** (NIBE AB): TCP port 502, `MODBUS_INPUT_REGISTER`
   (FC04) and `MODBUS_HOLDING_REGISTER` (FC03/FC06/FC16) tables, tab-separated USB register export with numeric variable
   sizes (`1`=s8, `2`=s16, `3`=s32, `4`=u8, `5`=u16, `6`=u32), and 32-bit word ordering (low word first on reads, high

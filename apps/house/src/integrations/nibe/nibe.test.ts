@@ -14,10 +14,12 @@ import {
   NIBE_CMD_READ_RESP,
   NIBE_CMD_WRITE_RESP,
   NIBE_MODBUS40_ADDR,
+  NIBE_PROBE_FALLBACK_REGISTER,
   NIBE_WORD_SWAP_REGISTER,
   type UdpSocketLike,
 } from './nibegw.js';
 import { NibeConfig } from './schema.js';
+import { detectRouteIpv4 } from './setup.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -31,12 +33,15 @@ const F_SERIES_EXPORT = [
   'BT7 Hot water top;Hot water temp;40013;°C;s16;10;0;0;0;R',
   'BT50 Room temp S1;Room temperature;40033;°C;s16;10;0;0;0;R',
   'Current compressor frequency;Compressor frequency;43136;Hz;u16;1;0;0;0;R',
-  'Degree minutes;Degree minutes;43005;DM;s16;10;-30000;3000;0;R/W',
+  'Degree minutes;Current degree minutes;40940;DM;s16;10;0;0;0;R',
+  'Degree minutes setpoint;Writable DM;43005;DM;s16;10;-30000;3000;0;R/W',
   'BF1 Heat medium flow;Heat medium flow;40072;l/m;u16;10;0;0;0;R',
   'Int. el.add. power;Electrical addition;43084;kW;s16;100;0;0;0;R',
   'Current power;Total power;41778;W;u32;1;0;0;0;R',
+  'Power high word slot;Adjacent slot for 32-bit LOG.SET test;41779;W;u16;1;0;0;0;R',
   'Heat Offset S1;Heating curve offset;47011;;s8;1;-10;10;0;R/W',
   'Temporary Lux;Hot water boost (0=Off, 1=3 hours, 2=6 hours, 3=12 hours, 4=One time increase);48132;;u8;1;0;4;0;R/W',
+  'Unparseable mode;0=Auto, 1=Manual, 9=Invalid;47371;;u8;1;0;2;0;R/W',
   'Unbounded setting;0=Off, 1=On;49001;;u8;1;0;0;0;R/W',
 ].join('\n');
 
@@ -61,7 +66,12 @@ async function flushMicrotasks(): Promise<void> {
   await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
-function createFakeUdpHarness(opts?: { bindError?: Error; wordSwapReply?: number | null }) {
+function createFakeUdpHarness(opts?: {
+  bindError?: Error;
+  wordSwapReply?: number | null;
+  fallbackReply?: number | null;
+  sendProductInfoOnRead?: string;
+}) {
   const sockets: {
     sent: { data: Uint8Array; port: number; host: string }[];
     closed: boolean;
@@ -87,18 +97,41 @@ function createFakeUdpHarness(opts?: { bindError?: Error; wordSwapReply?: number
       },
       async send(data, port, host) {
         entry.sent.push({ data: new Uint8Array(data), port, host });
-        // Auto-answer setup's 48852 Word Swap probe when configured.
-        if (opts?.wordSwapReply !== undefined && opts.wordSwapReply !== null && data[1] === 0x69) {
-          const reqId = (data[3] ?? 0) | ((data[4] ?? 0) << 8);
-          if (reqId === NIBE_WORD_SWAP_REGISTER) {
-            const val = opts.wordSwapReply;
-            const reply = buildIncomingNibeGwFrame(
-              NIBE_MODBUS40_ADDR,
-              NIBE_CMD_READ_RESP,
-              Uint8Array.from([reqId & 0xff, (reqId >>> 8) & 0xff, val & 0xff, 0, 0, 0]),
-            );
-            queueMicrotask(() => entry.emit(reply, host));
-          }
+        if (data[1] !== 0x69) return;
+        const reqId = (data[3] ?? 0) | ((data[4] ?? 0) << 8);
+        if (opts?.sendProductInfoOnRead && reqId === NIBE_WORD_SWAP_REGISTER) {
+          const prod = buildIncomingNibeGwFrame(
+            NIBE_MODBUS40_ADDR,
+            NIBE_CMD_PRODUCT_INFO,
+            Uint8Array.from([0x00, 0x25, 0x10, ...Buffer.from(`${opts.sendProductInfoOnRead}\0`, 'ascii')]),
+          );
+          queueMicrotask(() => entry.emit(prod, host));
+        }
+        if (
+          reqId === NIBE_WORD_SWAP_REGISTER &&
+          opts?.wordSwapReply !== undefined &&
+          opts.wordSwapReply !== null
+        ) {
+          const val = opts.wordSwapReply;
+          const reply = buildIncomingNibeGwFrame(
+            NIBE_MODBUS40_ADDR,
+            NIBE_CMD_READ_RESP,
+            Uint8Array.from([reqId & 0xff, (reqId >>> 8) & 0xff, val & 0xff, 0, 0, 0]),
+          );
+          queueMicrotask(() => entry.emit(reply, host));
+        }
+        if (
+          reqId === NIBE_PROBE_FALLBACK_REGISTER &&
+          opts?.fallbackReply !== undefined &&
+          opts.fallbackReply !== null
+        ) {
+          const val = opts.fallbackReply;
+          const reply = buildIncomingNibeGwFrame(
+            NIBE_MODBUS40_ADDR,
+            NIBE_CMD_READ_RESP,
+            Uint8Array.from([reqId & 0xff, (reqId >>> 8) & 0xff, val & 0xff, (val >>> 8) & 0xff, 0, 0]),
+          );
+          queueMicrotask(() => entry.emit(reply, host));
         }
       },
       onMessage(h) {
@@ -120,6 +153,9 @@ function createFakeUdpHarness(opts?: { bindError?: Error; wordSwapReply?: number
 
 interface FakeModbusServerState {
   connectError: ModbusError | null;
+  connectCount: number;
+  pendingConnect: { resolve(): void } | null;
+  pauseNextConnect: boolean;
   product: string | null;
   inputs: Map<number, number>;
   holdings: Map<number, number>;
@@ -134,6 +170,9 @@ interface FakeModbusServerState {
 function createFakeModbusHarness(now: () => number) {
   const state: FakeModbusServerState = {
     connectError: null,
+    connectCount: 0,
+    pendingConnect: null,
+    pauseNextConnect: false,
     product: 'NIBE S1155-12',
     inputs: new Map(),
     holdings: new Map(),
@@ -146,6 +185,14 @@ function createFakeModbusHarness(now: () => number) {
   };
 
   const connector: TcpConnector = async ({ timeoutMs, ctx }) => {
+    state.connectCount++;
+    if (state.pauseNextConnect) {
+      state.pauseNextConnect = false;
+      await new Promise<void>((resolve) => {
+        state.pendingConnect = { resolve };
+      });
+      state.pendingConnect = null;
+    }
     if (state.connectError) {
       if (state.connectError.reason === 'timeout') {
         return new Promise((_resolve, reject) => {
@@ -399,13 +446,15 @@ describe('Nibe integration metadata, firewall ports and discovery', () => {
   });
 });
 
-describe('Nibe setup flow (point-gateway step, word-swap probe, refusals)', () => {
-  it('shows the point-gateway step with this box address and port 9999, reads register 48852, and completes NibeGW setup', async () => {
-    const ctx = fakeContext();
-    const udp = createFakeUdpHarness({ wordSwapReply: 1 });
+describe('Nibe setup flow (point-gateway step, active read proof, word-order, already_set_up)', () => {
+  it('shows read-only box address via ctx.localAddress/route, proves active read replies, and sets low_first when 48852 = 1 or absent', async () => {
+    // Route-lookup helper finds kernel local IPv4 for loopback without sending any packet.
+    expect(await detectRouteIpv4('127.0.0.1')).toBe('127.0.0.1');
+
+    const ctx = Object.assign(fakeContext(), { localAddress: '192.0.2.5' });
+    const udp = createFakeUdpHarness({ wordSwapReply: 1, sendProductInfoOnRead: 'F1255-12' });
     const integration = createNibeIntegration({
       udpSocketFactory: udp.factory,
-      localAddress: () => '192.0.2.5',
       probeTimeoutMs: 2_000,
     });
 
@@ -424,10 +473,9 @@ describe('Nibe setup flow (point-gateway step, word-swap probe, refusals)', () =
     expect(step1.kind).toBe('step');
     if (step1.kind !== 'step' || step1.step.kind !== 'form') return;
     expect(() => HouseSetupStep.parse(step1.step)).not.toThrow();
-    // No free-form port fields outside declared firewall ports.
     expect(step1.step.fields.map((f) => f.key)).toEqual(['transport', 'host', 'name', 'unitId']);
 
-    // Submitting NibeGW connection MUST emit the point_gateway step before probing.
+    // Submitting NibeGW connection emits read-only point_gateway step before opening UDP.
     const pointStep = await integration.continueSetup(ctx, step1.state, {
       kind: 'form',
       values: { transport: 'nibegw', host: '192.0.2.20', name: 'Heat pump' },
@@ -436,44 +484,22 @@ describe('Nibe setup flow (point-gateway step, word-swap probe, refusals)', () =
     if (pointStep.kind !== 'step' || pointStep.step.kind !== 'form') return;
     expect(() => HouseSetupStep.parse(pointStep.step)).not.toThrow();
     expect(pointStep.step.stepKey).toBe('nibe.point_gateway');
-    expect(pointStep.step.fields.find((f) => f.key === 'boxAddress')?.value).toBe('192.0.2.5');
-    expect(pointStep.step.fields.find((f) => f.key === 'listenPort')?.value).toBe(9999);
-    // Probe socket has NOT opened yet while waiting for the person to point the gateway.
+    expect(pointStep.step.fields.find((f) => f.key === 'boxAddress')).toMatchObject({
+      value: '192.0.2.5',
+      readOnly: true,
+    });
+    expect(pointStep.step.fields.find((f) => f.key === 'listenPort')).toMatchObject({
+      value: 9999,
+      readOnly: true,
+    });
     expect(udp.sockets).toHaveLength(0);
 
-    // After pointing NibeGW and continuing, probe opens UDP 9999, accepts frame from 192.0.2.20, and reads 48852.
-    const stepFilePromise = integration.continueSetup(ctx, pointStep.state, {
-      kind: 'form',
-      values: { boxAddress: '192.0.2.5', listenPort: 9999 },
-    });
-    await flushMicrotasks();
-    // Frame from a spoofed IP must be ignored during probe.
-    udp
-      .latest()
-      ?.emit(
-        buildIncomingNibeGwFrame(
-          NIBE_MODBUS40_ADDR,
-          NIBE_CMD_DATA,
-          Uint8Array.from([0x44, 0x9c, 0x20, 0x00]),
-        ),
-        '192.0.2.99',
-      );
-    await flushMicrotasks();
-    // Real gateway sends 0x6D product info.
-    udp
-      .latest()
-      ?.emit(
-        buildIncomingNibeGwFrame(
-          NIBE_MODBUS40_ADDR,
-          NIBE_CMD_PRODUCT_INFO,
-          Uint8Array.from([0x00, 0x25, 0x10, ...Buffer.from('F1255-12\0', 'ascii')]),
-        ),
-        '192.0.2.20',
-      );
-    const stepFile = await stepFilePromise;
+    // Probe actively sends 0x69 for 48852 and requires a 0x6A reply.
+    const stepFile = await integration.continueSetup(ctx, pointStep.state, { kind: 'form', values: {} });
     expect(stepFile.kind).toBe('step');
     if (stepFile.kind !== 'step') return;
     expect(stepFile.step.kind).toBe('file');
+    expect(udp.latest()?.sent.some((s) => s.data[1] === 0x69)).toBe(true);
     expect(udp.latest()?.closed).toBe(true);
 
     const stepChoose = await integration.continueSetup(ctx, stepFile.state, {
@@ -493,7 +519,7 @@ describe('Nibe setup flow (point-gateway step, word-swap probe, refusals)', () =
         'reg:40013',
         'reg:40033',
         'reg:43136',
-        'reg:43005',
+        'reg:40940',
         'reg:40072',
         'reg:43084',
         'reg:41778',
@@ -501,6 +527,7 @@ describe('Nibe setup flow (point-gateway step, word-swap probe, refusals)', () =
         'reg:48132',
       ]),
     );
+    expect(preselected).not.toContain('reg:43005');
 
     const done = await integration.continueSetup(ctx, stepChoose.state, {
       kind: 'choose',
@@ -510,19 +537,144 @@ describe('Nibe setup flow (point-gateway step, word-swap probe, refusals)', () =
     if (done.kind !== 'done' || done.config.transport !== 'nibegw') return;
     expect(done.uniqueKey).toBe('nibegw:aa:bb:cc:dd:ee:01');
     expect(done.config.model).toBe('F1255-12');
-    expect(done.config.wordSwap).toBe(true);
+    // 48852 = 1 (factory value) -> 0x6A reads come low word first.
+    expect(done.config.readWordOrder).toBe('low_first');
     expect(done.config.listenPort).toBe(9999);
     expect(done.config.readPort).toBe(9999);
     expect(done.config.writePort).toBe(10000);
+
+    // Fallback: when 48852 times out but 40004 answers, probe succeeds and defaults to low_first.
+    const udpFallback = createFakeUdpHarness({ wordSwapReply: null, fallbackReply: 85 });
+    const fallbackInt = createNibeIntegration({
+      udpSocketFactory: udpFallback.factory,
+      probeTimeoutMs: 2_000,
+    });
+    const fbStepFileP = fallbackInt.continueSetup(ctx, pointStep.state, { kind: 'form', values: {} });
+    await flushMicrotasks();
+    // Advance past first half (48852 timeout) so fallback 40004 is sent and answered.
+    ctx.advance(1_000);
+    const fbStepFile = await fbStepFileP;
+    expect(fbStepFile.kind).toBe('step');
+    if (fbStepFile.kind !== 'step') return;
+    const fbChoose = await fallbackInt.continueSetup(ctx, fbStepFile.state, {
+      kind: 'file',
+      name: 'f.csv',
+      contentBase64: Buffer.from(F_SERIES_EXPORT, 'utf8').toString('base64'),
+    });
+    if (fbChoose.kind !== 'step' || fbChoose.step.kind !== 'choose') return;
+    const fbDone = await fallbackInt.continueSetup(ctx, fbChoose.state, {
+      kind: 'choose',
+      keys: ['reg:40004'],
+    });
+    expect(fbDone.kind).toBe('done');
+    if (fbDone.kind !== 'done' || fbDone.config.transport !== 'nibegw') return;
+    expect(fbDone.config.readWordOrder).toBe('low_first');
+  });
+
+  it('refuses with target+source hint when NibeGW frames arrive but reads go unanswered, and returns already_set_up on a second F-series setup', async () => {
+    const ctx = Object.assign(fakeContext(), { localAddress: () => '192.0.2.5' });
+
+    // Case 1: 0x68 push frames arrive from gateway, but 0x69 reads (48852 and 40004) are never answered -> refused + point_gateway_unanswered.
+    const udpOneWay = createFakeUdpHarness({ wordSwapReply: null, fallbackReply: null });
+    const oneWayInt = createNibeIntegration({
+      udpSocketFactory: udpOneWay.factory,
+      probeTimeoutMs: 2_000,
+    });
+    const s1 = await oneWayInt.beginSetup(ctx, { found: null, host: '192.0.2.20' });
+    if (s1.kind !== 'step') throw new Error('s1');
+    const pt = await oneWayInt.continueSetup(ctx, s1.state, {
+      kind: 'form',
+      values: { transport: 'nibegw', host: '192.0.2.20' },
+    });
+    if (pt.kind !== 'step') throw new Error('pt');
+    const probeP = oneWayInt.continueSetup(ctx, pt.state, { kind: 'form', values: {} });
+    await flushMicrotasks();
+    // Gateway pushes 0x68, proving target works, yet ignores 0x69 reads (e.g. missing udp.source).
+    udpOneWay
+      .latest()
+      ?.emit(
+        buildIncomingNibeGwFrame(
+          NIBE_MODBUS40_ADDR,
+          NIBE_CMD_DATA,
+          Uint8Array.from([0x44, 0x9c, 0x20, 0x00]),
+        ),
+        '192.0.2.20',
+      );
+    ctx.advance(1_000);
+    await flushMicrotasks();
+    ctx.advance(1_000);
+    const refusedUnanswered = await probeP;
+    expect(refusedUnanswered).toMatchObject({
+      kind: 'error',
+      errorCode: 'refused',
+      detail: null,
+      step: { kind: 'form', stepKey: 'nibe.point_gateway_unanswered' },
+    });
+
+    // Case 2: Second F-series (NibeGW) setup while first is running returns already_set_up (not refused EADDRINUSE).
+    const udpLive = createFakeUdpHarness({ wordSwapReply: 1 });
+    const modbus = createFakeModbusHarness(() => ctx.now());
+    const liveInt = createNibeIntegration({
+      udpSocketFactory: udpLive.factory,
+      tcpConnector: modbus.connector,
+      probeTimeoutMs: 2_000,
+    });
+    const firstStep1 = await liveInt.beginSetup(ctx, { found: null, host: '192.0.2.20' });
+    if (firstStep1.kind !== 'step') throw new Error('firstStep1');
+    const firstPoint = await liveInt.continueSetup(ctx, firstStep1.state, {
+      kind: 'form',
+      values: { transport: 'nibegw', host: '192.0.2.20' },
+    });
+    if (firstPoint.kind !== 'step') throw new Error('firstPoint');
+    const firstFile = await liveInt.continueSetup(ctx, firstPoint.state, { kind: 'form', values: {} });
+    if (firstFile.kind !== 'step') throw new Error('firstFile');
+    const firstChoose = await liveInt.continueSetup(ctx, firstFile.state, {
+      kind: 'file',
+      name: 'f.csv',
+      contentBase64: Buffer.from(F_SERIES_EXPORT, 'utf8').toString('base64'),
+    });
+    if (firstChoose.kind !== 'step') throw new Error('firstChoose');
+    const firstDone = await liveInt.continueSetup(ctx, firstChoose.state, {
+      kind: 'choose',
+      keys: ['reg:40004'],
+    });
+    if (firstDone.kind !== 'done') throw new Error('firstDone');
+
+    const running = await liveInt.start(ctx, firstDone.config, recordEvents());
+
+    // Attempting a second F-series setup returns already_set_up with detail: null.
+    const secondStep1 = await liveInt.beginSetup(ctx, { found: null, host: '192.0.2.21' });
+    if (secondStep1.kind !== 'step') throw new Error('secondStep1');
+    const secondReject = await liveInt.continueSetup(ctx, secondStep1.state, {
+      kind: 'form',
+      values: { transport: 'nibegw', host: '192.0.2.21' },
+    });
+    expect(secondReject).toMatchObject({ kind: 'error', errorCode: 'already_set_up', detail: null });
+
+    // Meanwhile a Modbus TCP (S-series) setup still succeeds alongside the running NibeGW instance.
+    const modbusNext = await liveInt.continueSetup(ctx, secondStep1.state, {
+      kind: 'form',
+      values: { transport: 'modbus_tcp', host: '198.51.100.12' },
+    });
+    expect(modbusNext.kind).toBe('step');
+
+    // Once the first NibeGW stops, a new NibeGW setup proceeds cleanly again.
+    await running.stop();
+    const afterStop = await liveInt.continueSetup(ctx, secondStep1.state, {
+      kind: 'form',
+      values: { transport: 'nibegw', host: '192.0.2.21' },
+    });
+    expect(afterStop).toMatchObject({ kind: 'step', step: { stepKey: 'nibe.point_gateway' } });
   });
 
   it('completes Modbus TCP setup with low_first reads / high_first writes and keeps Whombat prose out of error details', async () => {
     const ctx = fakeContext();
     const modbus = createFakeModbusHarness(() => ctx.now());
-    const udpErr = createFakeUdpHarness({ bindError: new Error('EADDRINUSE') });
+    const eaddrinuse = Object.assign(new Error('bind EADDRINUSE 0.0.0.0:9999'), { code: 'EADDRINUSE' });
+    const udpInUse = createFakeUdpHarness({ bindError: eaddrinuse });
     const integration = createNibeIntegration({
       tcpConnector: modbus.connector,
-      udpSocketFactory: udpErr.factory,
+      udpSocketFactory: udpInUse.factory,
       localAddress: () => '192.0.2.5',
       probeTimeoutMs: 1_500,
     });
@@ -544,16 +696,25 @@ describe('Nibe setup flow (point-gateway step, word-swap probe, refusals)', () =
     });
     expect(badUnit).toMatchObject({ kind: 'error', errorCode: 'refused', detail: null });
 
-    // 3. NibeGW UDP bind error -> refused with OS error detail ('EADDRINUSE') on point_gateway step
+    // 3. NibeGW UDP EADDRINUSE -> already_set_up with detail: null; other OS bind error -> refused with OS detail
     const pointStep = await integration.continueSetup(ctx, step1.state, {
       kind: 'form',
       values: { transport: 'nibegw', host: '192.0.2.20' },
     });
     if (pointStep.kind !== 'step') throw new Error('expected pointStep');
-    const bindFail = await integration.continueSetup(ctx, pointStep.state, { kind: 'form', values: {} });
-    expect(bindFail).toMatchObject({ kind: 'error', errorCode: 'refused', detail: 'EADDRINUSE' });
+    const inUseFail = await integration.continueSetup(ctx, pointStep.state, { kind: 'form', values: {} });
+    expect(inUseFail).toMatchObject({ kind: 'error', errorCode: 'already_set_up', detail: null });
 
-    // 4. NibeGW silent gateway -> timed_out with detail: null, staying on point_gateway step
+    const udpPerm = createFakeUdpHarness({ bindError: new Error('EACCES') });
+    const permInt = createNibeIntegration({
+      udpSocketFactory: udpPerm.factory,
+      localAddress: () => '192.0.2.5',
+      probeTimeoutMs: 1_500,
+    });
+    const permFail = await permInt.continueSetup(ctx, pointStep.state, { kind: 'form', values: {} });
+    expect(permFail).toMatchObject({ kind: 'error', errorCode: 'refused', detail: 'EACCES' });
+
+    // 4. NibeGW completely silent gateway -> timed_out with detail: null, staying on point_gateway step
     const udpSilent = createFakeUdpHarness();
     const gwIntegration = createNibeIntegration({
       udpSocketFactory: udpSilent.factory,
@@ -562,7 +723,9 @@ describe('Nibe setup flow (point-gateway step, word-swap probe, refusals)', () =
     });
     const gwTimeoutPromise = gwIntegration.continueSetup(ctx, pointStep.state, { kind: 'form', values: {} });
     await flushMicrotasks();
-    ctx.advance(1_500);
+    ctx.advance(750);
+    await flushMicrotasks();
+    ctx.advance(750);
     const gwTimeout = await gwTimeoutPromise;
     expect(gwTimeout).toMatchObject({
       kind: 'error',
@@ -629,10 +792,10 @@ describe('Nibe setup flow (point-gateway step, word-swap probe, refusals)', () =
   });
 });
 
-describe('NibeGW live instance (push, active poll, wordSwap, owner settings, health, stop)', () => {
-  async function startFSeries(opts?: { wordSwapReply?: number }) {
+describe('NibeGW live instance (push, active poll, word order, keepalive, owner settings, health, stop)', () => {
+  async function startFSeries(opts?: { wordSwapReply?: number; chooseKeys?: string[] }) {
     const ctx = fakeContext();
-    const udp = createFakeUdpHarness({ wordSwapReply: opts?.wordSwapReply ?? 0 });
+    const udp = createFakeUdpHarness({ wordSwapReply: opts?.wordSwapReply ?? 1 });
     const events = recordEvents();
     const integration = createNibeIntegration({
       udpSocketFactory: udp.factory,
@@ -648,18 +811,7 @@ describe('NibeGW live instance (push, active poll, wordSwap, owner settings, hea
       values: { transport: 'nibegw', host: '192.0.2.20' },
     });
     if (pointStep.kind !== 'step') throw new Error('expected pointStep');
-    const stepFileP = integration.continueSetup(ctx, pointStep.state, { kind: 'form', values: {} });
-    await flushMicrotasks();
-    udp
-      .latest()
-      ?.emit(
-        buildIncomingNibeGwFrame(
-          NIBE_MODBUS40_ADDR,
-          NIBE_CMD_DATA,
-          Uint8Array.from([0x44, 0x9c, 0x20, 0x00]),
-        ),
-      );
-    const stepFile = await stepFileP;
+    const stepFile = await integration.continueSetup(ctx, pointStep.state, { kind: 'form', values: {} });
     if (stepFile.kind !== 'step') throw new Error('expected stepFile');
     const stepChoose = await integration.continueSetup(ctx, stepFile.state, {
       kind: 'file',
@@ -670,7 +822,7 @@ describe('NibeGW live instance (push, active poll, wordSwap, owner settings, hea
       throw new Error('expected stepChoose');
     const done = await integration.continueSetup(ctx, stepChoose.state, {
       kind: 'choose',
-      keys: stepChoose.step.choices.map((c) => c.key),
+      keys: opts?.chooseKeys ?? stepChoose.step.choices.map((c) => c.key),
     });
     if (done.kind !== 'done' || done.config.transport !== 'nibegw') throw new Error('expected done');
 
@@ -678,7 +830,7 @@ describe('NibeGW live instance (push, active poll, wordSwap, owner settings, hea
     return { ctx, udp, events, config: done.config, instance };
   }
 
-  it('maps sensors with matter cap of 4 and writable registers strictly as owner settings', async () => {
+  it('maps sensors with matter cap of 4, keeps Nibe names without nameKey, and classifies owner settings strictly', async () => {
     const { instance } = await startFSeries();
     const devices = instance.devices();
     expect(devices).toHaveLength(1);
@@ -686,6 +838,11 @@ describe('NibeGW live instance (push, active poll, wordSwap, owner settings, hea
     if (!dev) throw new Error('expected device');
     expect(dev.manufacturer).toBe('NIBE');
     expect(dev.model).toBe('F1255-12');
+
+    // Every capability uses Nibe's own register title as `name` and never sets `meta.nameKey`.
+    for (const cap of dev.capabilities) {
+      expect(cap.meta.nameKey).toBeUndefined();
+    }
 
     const matterCaps = dev.capabilities.filter((c) => c.meta.matter === true);
     expect(matterCaps).toHaveLength(4);
@@ -695,8 +852,9 @@ describe('NibeGW live instance (push, active poll, wordSwap, owner settings, hea
     expect(writableCaps.map((c) => c.key)).toEqual(
       expect.arrayContaining(['reg:43005', 'reg:47011', 'reg:48132']),
     );
-    // Unbounded R/W row 49001 stays read-only even though its Info text says "0=Off, 1=On".
+    // Unbounded R/W row (49001) and unparseable `\d+=` mode row (47371) both stay read-only.
     expect(dev.capabilities.find((c) => c.key === 'reg:49001')?.readOnly).toBe(true);
+    expect(dev.capabilities.find((c) => c.key === 'reg:47371')?.readOnly).toBe(true);
 
     for (const cap of writableCaps) {
       expect(cap.kind).toBe('button');
@@ -721,13 +879,13 @@ describe('NibeGW live instance (push, active poll, wordSwap, owner settings, hea
     await instance.stop();
   });
 
-  it('decodes 0x68 push frames with 0x5C bytes, sentinels, and applies register 48852 wordSwap on 0x6A 32-bit reads', async () => {
-    const { ctx, udp, events, config, instance } = await startFSeries({ wordSwapReply: 1 });
-    expect(config.wordSwap).toBe(true);
+  it('decodes 0x6A high-word-first when 48852 = 0 while keeping 0x68 LOG.SET low-word-first and consuming N+1 once', async () => {
+    const { ctx, udp, events, config, instance } = await startFSeries({ wordSwapReply: 0 });
+    expect(config.readWordOrder).toBe('high_first');
     const sock = udp.latest();
     if (!sock) throw new Error('expected udp socket');
 
-    // Push BT1 = 9.2 °C (raw 0x005C, triggers 0x5C byte-stuffing!), BT50 = -32768 (sentinel), BF1 = 0xFFFF (u16 sentinel).
+    // Push BT1 = 9.2 °C (0x005C triggers byte-stuffing), BT50 = -32768 sentinel, BF1 = 0xFFFF sentinel.
     const payload = new Uint8Array(12);
     const dv = new DataView(payload.buffer);
     dv.setUint16(0, 40004, true);
@@ -736,7 +894,6 @@ describe('NibeGW live instance (push, active poll, wordSwap, owner settings, hea
     dv.setInt16(6, -32_768, true);
     dv.setUint16(8, 40072, true);
     dv.setUint16(10, 0xffff, true);
-
     sock.emit(buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, payload));
 
     expect(events.healths).toEqual([true]);
@@ -748,16 +905,16 @@ describe('NibeGW live instance (push, active poll, wordSwap, owner settings, hea
     expect(instance.stateOf(config.deviceKey, 'reg:40033')).toMatchObject({ available: false, value: null });
     expect(instance.stateOf(config.deviceKey, 'reg:40072')).toMatchObject({ available: false, value: null });
 
-    // Poll unpushed registers until register 41778 (u32 Current power) is requested; answer with swapped words for 67,000 W (0x0001_05B8).
+    // Poll unpushed registers until 41778 (u32 Current power) is requested; answer with high-word-first 0x6A for 67,000 W (0x0001_05B8).
     ctx.advance(config.pollIntervalMs);
     await flushMicrotasks();
     let answeredPower = false;
-    for (let step = 0; step < 15 && !answeredPower; step++) {
+    for (let step = 0; step < 20 && !answeredPower; step++) {
       const last = sock.sent.at(-1);
       if (last) {
         const reqId = (last.data[3] ?? 0) | ((last.data[4] ?? 0) << 8);
         if (reqId === 41778) {
-          // Swapped 16-bit words for 0x0001_05B8: low half of raw32 is high word 0x0001, high half is low word 0x05B8.
+          // 48852 = 0 -> 0x6A arrives high word first: [0x01, 0x00] (high 0x0001) then [0xB8, 0x05] (low 0x05B8).
           sock.emit(
             buildIncomingNibeGwFrame(
               NIBE_MODBUS40_ADDR,
@@ -785,6 +942,55 @@ describe('NibeGW live instance (push, active poll, wordSwap, owner settings, hea
       value: 67_000,
       powerW: 67_000,
     });
+
+    // Now push a 32-bit LOG.SET (0x68) pair for 41778 + 41779 = 70,000 W (0x0001_1170) with 41779 listed BEFORE 41778.
+    // Even though 48852 = 0 (readWordOrder: 'high_first'), LOG.SET is ALWAYS low word first AND consumes 41779 once!
+    const statesBefore = events.states.length;
+    const logSet32 = new Uint8Array(8);
+    const dv32 = new DataView(logSet32.buffer);
+    dv32.setUint16(0, 41779, true);
+    dv32.setUint16(2, 0x0001, true);
+    dv32.setUint16(4, 41778, true);
+    dv32.setUint16(6, 0x1170, true);
+    sock.emit(buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, logSet32));
+
+    expect(instance.stateOf(config.deviceKey, 'reg:41778')).toMatchObject({
+      available: true,
+      value: 70_000,
+      powerW: 70_000,
+    });
+    // Slot 41779 must NOT have received a new state emission from the 32-bit LOG.SET pair.
+    const emittedAfter = events.states.slice(statesBefore).map((s) => s.capabilityKey);
+    expect(emittedAfter).toEqual(['reg:41778']);
+
+    await instance.stop();
+  });
+
+  it('sends at least one 0x69 keepalive read per poll interval even when every register is pushed via 0x68', async () => {
+    const { ctx, udp, config, instance } = await startFSeries({
+      wordSwapReply: 1,
+      chooseKeys: ['reg:40004', 'reg:40008'],
+    });
+    expect(config.readWordOrder).toBe('low_first');
+    const sock = udp.latest();
+    if (!sock) throw new Error('expected udp socket');
+
+    // Push BOTH configured registers via 0x68 so unpushed list is empty.
+    const pushAll = new Uint8Array(8);
+    const dv = new DataView(pushAll.buffer);
+    dv.setUint16(0, 40004, true);
+    dv.setInt16(2, 85, true);
+    dv.setUint16(4, 40008, true);
+    dv.setInt16(6, 340, true);
+    sock.emit(buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, pushAll));
+
+    const sentBefore = sock.sent.length;
+    ctx.advance(config.pollIntervalMs);
+    await flushMicrotasks();
+
+    // Even with zero unpushed registers, at least one 0x69 read must be sent to keep an auto-filled target alive.
+    expect(sock.sent.length).toBeGreaterThan(sentBefore);
+    expect(sock.sent.at(-1)?.data[1]).toBe(0x69);
 
     await instance.stop();
   });
@@ -1169,5 +1375,59 @@ describe('Modbus TCP live instance (S-series word order, pacing, timeout toleran
 
     await instance.stop();
     expect(modbus.state.sockets.every((s) => s.destroyed)).toBe(true);
+  });
+
+  it('shares one in-flight Modbus TCP connect between act() and the poll loop and classifies S-series settings owner-only', async () => {
+    const { ctx, modbus, config, instance } = await startSSeries();
+    await flushMicrotasks();
+
+    // Verify S-series capabilities keep Nibe register titles (no nameKey) and owner-only settings.
+    const dev = instance.devices()[0];
+    if (!dev) throw new Error('expected device');
+    for (const cap of dev.capabilities) {
+      expect(cap.meta.nameKey).toBeUndefined();
+      if (!cap.readOnly) {
+        expect(['number', 'select']).toContain(cap.meta.haDomain);
+        const cls = classifyCapability({
+          kind: cap.kind,
+          engine: 'native',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          entityDeviceClass: cap.meta.deviceClass ?? null,
+          haDomain: cap.meta.haDomain ?? null,
+          name: cap.name,
+          readOnly: cap.readOnly,
+        });
+        expect(cls.seenWith).toBe('owner');
+        expect(cls.actedWith).toBe('owner');
+      }
+    }
+
+    const connectsBefore = modbus.state.connectCount;
+    modbus.state.pauseNextConnect = true;
+    // Peer closes the socket while health stays true (single disconnect triggers immediate reconnect).
+    modbus.state.sockets.at(-1)?.closeFromPeer();
+    ctx.advance(250);
+    await flushMicrotasks();
+
+    // Poll loop now has one connect in flight.
+    expect(modbus.state.connectCount).toBe(connectsBefore + 1);
+    expect(modbus.state.pendingConnect).not.toBeNull();
+
+    // Call act() while that connect is still in flight: it MUST share the same connect, not open a second one.
+    const actP = instance.act({
+      deviceKey: config.deviceKey,
+      capabilityKey: 'reg:holding:30',
+      kind: 'button',
+      action: { kind: 'set_value', value: 2 },
+    });
+    await flushMicrotasks();
+    expect(modbus.state.connectCount).toBe(connectsBefore + 1);
+
+    modbus.state.pendingConnect?.resolve();
+    expect(await actP).toEqual({ outcome: 'done', errorCode: null, detail: null });
+
+    await instance.stop();
   });
 });

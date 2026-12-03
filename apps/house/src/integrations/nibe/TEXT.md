@@ -15,9 +15,10 @@ move into the apps’ `src/i18n/` catalogs.
 | `nibe.connection.name` | Name (optional) | Naam (optioneel) |
 | `nibe.connection.unit_id` | Modbus unit ID (optional) | Modbus unit-ID (optioneel) |
 | `nibe.connection.unit_id_hint` | Only for Modbus TCP: defaults to 1. | Alleen voor Modbus TCP: standaard 1. |
-| `nibe.point_gateway` | Point your NibeGW gateway at this Whombat box, then continue | Richt je NibeGW-gateway op deze Whombat en ga verder |
+| `nibe.point_gateway` | Point your NibeGW gateway at this Whombat box and allow reads from it, then continue | Richt je NibeGW-gateway op deze Whombat, sta leesverzoeken ervan toe en ga verder |
+| `nibe.point_gateway_unanswered` | Whombat heard frames from NibeGW, but read requests were not answered. Set Whombat’s address as both the gateway’s UDP target and an allowed source (`udp.source` in ESPHome NibeGW), then try again. | Whombat ontving berichten van NibeGW, maar leesverzoeken kregen geen antwoord. Stel het adres van Whombat in als zowel het UDP-doel als een toegestane bron (`udp.source` in ESPHome NibeGW) en probeer opnieuw. |
 | `nibe.point_gateway.box_address` | Whombat’s address | Adres van Whombat |
-| `nibe.point_gateway.box_address_hint` | Set this IP address as the UDP target in your NibeGW gateway. | Stel dit IP-adres in als UDP-doel in je NibeGW-gateway. |
+| `nibe.point_gateway.box_address_hint` | Set this IP address as both the UDP target and an allowed source (`udp.source` in ESPHome NibeGW) on your gateway. | Stel dit IP-adres in als zowel het UDP-doel als een toegestane bron (`udp.source` in ESPHome NibeGW) op je gateway. |
 | `nibe.point_gateway.listen_port` | UDP target port | UDP-doelpoort |
 | `nibe.point_gateway.listen_port_hint` | Set target port 9999, read port 9999 and write port 10000 in NibeGW. | Stel doelpoort 9999, leespoort 9999 en schrijfpoort 10000 in op NibeGW. |
 | `nibe.register_export` | Import your heat pump’s register export (from Nibe ModbusManager for F-series or menu 7.5.9 on an S-series pump). | Importeer het registerbestand van je warmtepomp (uit Nibe ModbusManager voor F-serie of menu 7.5.9 op een S-serie pomp). |

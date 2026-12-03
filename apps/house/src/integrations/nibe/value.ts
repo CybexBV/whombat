@@ -46,12 +46,17 @@ export function decodeRawUnsigned32(rawUnsigned: number, size: NibeValueSize): n
 }
 
 /**
- * Decodes a 32-bit unsigned payload from a NibeGW 0x6A read reply, applying the F-series MODBUS40
- * Word Swap setting (register 48852) to 32-bit values when enabled.
+ * Decodes a 32-bit unsigned payload from a NibeGW 0x6A direct read reply.
+ * F-series register 48852 = 1 (factory default) or unreadable -> `low_first` (no swap);
+ * register 48852 = 0 -> `high_first` (swap the two 16-bit words).
  */
-export function decodeNibeGwRaw32(rawUnsigned: number, size: NibeValueSize, wordSwap = false): number {
+export function decodeNibeGwRaw32(
+  rawUnsigned: number,
+  size: NibeValueSize,
+  readWordOrder: NibeWordOrder = 'low_first',
+): number {
   const u32 = rawUnsigned >>> 0;
-  if (wordSwap && (size === 's32' || size === 'u32')) {
+  if (readWordOrder === 'high_first' && (size === 's32' || size === 'u32')) {
     const swapped = (((u32 & 0xffff) << 16) | ((u32 >>> 16) & 0xffff)) >>> 0;
     return decodeRawUnsigned32(swapped, size);
   }
@@ -124,13 +129,15 @@ export function unscaleValue(scaled: number, factor: number): number {
 
 /**
  * Documented Nibe "sensor not connected / unavailable" sentinel values by integer type:
- * s8 -> -128 (0x80), s16 -> -32768 (0x8000), s32 -> -2147483648 (0x80000000),
- * u16 -> 65535 (0xFFFF), u32 -> 4294967295 (0xFFFFFFFF).
+ * s8 -> -128 (0x80), u8 -> 255 (0xFF), s16 -> -32768 (0x8000), u16 -> 65535 (0xFFFF),
+ * s32 -> -2147483648 (0x80000000), u32 -> 4294967295 (0xFFFFFFFF).
  */
 export function isDisconnectedSentinel(raw: number, size: NibeValueSize): boolean {
   switch (size) {
     case 's8':
       return raw === -128;
+    case 'u8':
+      return raw === 0xff;
     case 's16':
       return raw === -32_768;
     case 's32':
@@ -139,7 +146,5 @@ export function isDisconnectedSentinel(raw: number, size: NibeValueSize): boolea
       return raw === 0xffff;
     case 'u32':
       return raw === 0xffff_ffff;
-    case 'u8':
-      return false;
   }
 }

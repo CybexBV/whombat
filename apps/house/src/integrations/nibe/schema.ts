@@ -76,8 +76,12 @@ export const NibeGwConfig = z.object({
   listenPort: z.literal(NIBEGW_DEFAULT_LISTEN_PORT).default(NIBEGW_DEFAULT_LISTEN_PORT),
   readPort: z.literal(NIBEGW_DEFAULT_READ_PORT).default(NIBEGW_DEFAULT_READ_PORT),
   writePort: z.literal(NIBEGW_DEFAULT_WRITE_PORT).default(NIBEGW_DEFAULT_WRITE_PORT),
-  /** True when the F-series pump's MODBUS40 Word Swap setting (register 48852) is enabled. */
-  wordSwap: z.boolean().default(false),
+  /**
+   * 32-bit word order for NibeGW 0x6A direct read replies, from F-series register 48852:
+   * 1 (factory default) or unreadable -> `low_first`; 0 -> `high_first`.
+   * 0x68 LOG.SET pushes and 0x6B writes are always low-word-first regardless of this setting.
+   */
+  readWordOrder: NibeWordOrder.default('low_first'),
   pollIntervalMs: z.number().int().min(5_000).max(300_000).default(NIBEGW_DEFAULT_POLL_INTERVAL_MS),
   staleAfterMs: z.number().int().min(10_000).max(600_000).default(NIBEGW_DEFAULT_STALE_AFTER_MS),
 });

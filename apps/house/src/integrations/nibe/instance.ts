@@ -45,6 +45,8 @@ export interface NibeRuntimeDeps {
   reconnectMaxMs?: number;
   /** Consecutive Modbus TCP read timeouts or transport failures before dropping the socket and health. */
   maxConsecutiveFailures?: number;
+  /** Internal hook used by `createNibeIntegration` to track an active NibeGW listener on UDP 9999. */
+  registerActiveNibeGw?: () => () => void;
 }
 
 const DEFAULT_RECONNECT_BASE_MS = 2_000;
@@ -148,22 +150,31 @@ async function startNibeGwInstance(
       byId.set(e.id, e.raw16);
     }
 
+    // Pass 1: combine 32-bit LOG.SET pairs first (always low word first, never swapped) and mark N+1 consumed
+    // so register N+1's slot is not also emitted as a separate reading.
+    const consumedHighWords = new Set<number>();
+    const handled32 = new Set<number>();
     for (const e of entries) {
       const reg = regById.get(e.id);
-      if (!reg) continue;
-      if (reg.size === 's32' || reg.size === 'u32') {
-        const nextWord = byId.get(reg.id + 1);
-        // Only apply a 32-bit register from 0x68 when both consecutive words arrived; otherwise let 0x69 read all 4 bytes.
-        if (nextWord === undefined) continue;
-        pushedIds.add(reg.id);
-        const combined = config.wordSwap
-          ? (((e.raw16 & 0xffff) << 16) | (nextWord & 0xffff)) >>> 0
-          : (((nextWord & 0xffff) << 16) | (e.raw16 & 0xffff)) >>> 0;
-        applyDecodedRaw(reg, decodeRawUnsigned32(combined, reg.size));
-      } else {
-        pushedIds.add(reg.id);
-        applyDecodedRaw(reg, decodeRawUnsigned32(e.raw16, reg.size));
-      }
+      if (!reg || (reg.size !== 's32' && reg.size !== 'u32')) continue;
+      if (handled32.has(reg.id)) continue;
+      const nextWord = byId.get(reg.id + 1);
+      // Only apply a 32-bit register from 0x68 when both consecutive words arrived; otherwise let 0x69 read all 4 bytes.
+      if (nextWord === undefined) continue;
+      handled32.add(reg.id);
+      consumedHighWords.add(reg.id + 1);
+      pushedIds.add(reg.id);
+      const combined = (((nextWord & 0xffff) << 16) | (e.raw16 & 0xffff)) >>> 0;
+      applyDecodedRaw(reg, decodeRawUnsigned32(combined, reg.size));
+    }
+
+    // Pass 2: apply 8/16-bit entries, skipping any slot already consumed as the high word of a 32-bit pair.
+    for (const e of entries) {
+      if (consumedHighWords.has(e.id)) continue;
+      const reg = regById.get(e.id);
+      if (!reg || reg.size === 's32' || reg.size === 'u32') continue;
+      pushedIds.add(reg.id);
+      applyDecodedRaw(reg, decodeRawUnsigned32(e.raw16, reg.size));
     }
   };
 
@@ -186,15 +197,18 @@ async function startNibeGwInstance(
       events.devices([device]);
     },
   });
+  const releaseActive = deps.registerActiveNibeGw?.();
 
   events.devices([device]);
 
-  // Poll registers that aren't part of the heat pump's 0x68 push log, spaced gently over RS-485.
-  const pollUnpushed = async () => {
+  // Poll registers not in the pump's 0x68 push log, and always send at least one 0x69 keepalive read per
+  // poll interval so an auto-filled gateway target never lapses.
+  const pollCycle = async () => {
     if (stopped || polling) return;
     polling = true;
     try {
-      const toPoll = config.registers.filter((r) => !pushedIds.has(r.id));
+      const unpushed = config.registers.filter((r) => !pushedIds.has(r.id));
+      const toPoll = unpushed.length > 0 ? unpushed : config.registers[0] ? [config.registers[0]] : [];
       for (let i = 0; i < toPoll.length; i++) {
         if (stopped) break;
         const reg = toPoll[i];
@@ -202,7 +216,7 @@ async function startNibeGwInstance(
         try {
           const raw32 = await client.readRegister(reg.id, requestTimeoutMs);
           if (stopped) break;
-          applyDecodedRaw(reg, decodeNibeGwRaw32(raw32, reg.size, config.wordSwap));
+          applyDecodedRaw(reg, decodeNibeGwRaw32(raw32, reg.size, config.readWordOrder));
         } catch (err) {
           if (stopped) break;
           ctx.log.warn('NibeGW register read failed', {
@@ -231,7 +245,7 @@ async function startNibeGwInstance(
   }, healthCheckIntervalMs);
 
   const pollTimer = ctx.setInterval(() => {
-    void pollUnpushed();
+    void pollCycle();
   }, config.pollIntervalMs);
 
   const stop = async () => {
@@ -241,7 +255,11 @@ async function startNibeGwInstance(
     healthTimer.cancel();
     pollTimer.cancel();
     sleeper.cancelAll();
-    await client.close();
+    try {
+      await client.close();
+    } finally {
+      releaseActive?.();
+    }
   };
 
   const onAbort = () => {
@@ -320,6 +338,7 @@ async function startModbusTcpInstance(
   const maxConsecutiveFailures = Math.max(1, deps.maxConsecutiveFailures ?? DEFAULT_MAX_CONSECUTIVE_FAILURES);
 
   let client: ModbusTcpClient | null = null;
+  let connecting: Promise<ModbusTcpClient | null> | null = null;
   let answering = false;
   let hasReportedHealth = false;
   let stopped = false;
@@ -346,36 +365,43 @@ async function startModbusTcpInstance(
     setHealth(false);
   };
 
-  const connectOnce = async (): Promise<ModbusTcpClient | null> => {
-    if (stopped) return null;
-    if (client && !client.isClosed) return client;
-    try {
-      const opened = await ModbusTcpClient.connect({
-        host: config.host,
-        port: config.port,
-        unitId: config.unitId,
-        timeoutMs: requestTimeoutMs,
-        connectTimeoutMs: requestTimeoutMs,
-        ctx,
-        connector: deps.tcpConnector,
-      });
-      if (stopped) {
-        opened.close();
-        return null;
-      }
-      client = opened;
-      return opened;
-    } catch (err) {
-      if (!stopped) {
-        ctx.log.warn('Nibe Modbus TCP connect failed', {
+  // Share a single in-flight connect between `act()` and the poll loop so concurrent reconnects never open two sockets.
+  const connectOnce = (): Promise<ModbusTcpClient | null> => {
+    if (stopped) return Promise.resolve(null);
+    if (client && !client.isClosed) return Promise.resolve(client);
+    if (connecting) return connecting;
+    connecting = (async () => {
+      try {
+        const opened = await ModbusTcpClient.connect({
           host: config.host,
           port: config.port,
-          error: err instanceof Error ? err.message : String(err),
+          unitId: config.unitId,
+          timeoutMs: requestTimeoutMs,
+          connectTimeoutMs: requestTimeoutMs,
+          ctx,
+          connector: deps.tcpConnector,
         });
-        setHealth(false);
+        if (stopped) {
+          opened.close();
+          return null;
+        }
+        client = opened;
+        return opened;
+      } catch (err) {
+        if (!stopped) {
+          ctx.log.warn('Nibe Modbus TCP connect failed', {
+            host: config.host,
+            port: config.port,
+            error: err instanceof Error ? err.message : String(err),
+          });
+          setHealth(false);
+        }
+        return null;
+      } finally {
+        connecting = null;
       }
-      return null;
-    }
+    })();
+    return connecting;
   };
 
   const readOneRegister = async (

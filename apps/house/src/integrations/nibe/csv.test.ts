@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { decodeCsvBytes, parseInfoOptions, parseNibeCsv } from './csv.js';
-import { isPreselectedRegister, isWritableOwnerSetting, rawToCapabilityState } from './mapping.js';
+import {
+  isPreselectedRegister,
+  isWritableOwnerSetting,
+  rawToCapabilityState,
+  registerToCapability,
+  selectMatterRegisterKeys,
+} from './mapping.js';
 import type { NibeRegister } from './schema.js';
 import {
   decodeModbusWords,
@@ -26,13 +32,16 @@ const F_SERIES_CSV = [
   '"BT7 Hot water top";"Hot water top temperature";40013;°C;s16;10;0;0;0;R',
   '"BT50 Room temp S1";"Room temperature sensor";40033;°C;s16;10;0;0;0;R',
   '"Current compressor frequency";"Compressor frequency";43136;Hz;u16;1;0;0;0;R',
-  '"Degree minutes";"Calculated degree minutes";43005;DM;s16;10;-30000;3000;0;R/W',
+  '"Degree minutes";"Current degree minutes";40940;DM;s16;10;0;0;0;R',
+  '"Degree minutes setpoint";"Writable DM";43005;DM;s16;10;-30000;3000;0;R/W',
+  '"Start compressor";"Installer threshold";49300;DM;s16;10;-1000;-30;-60;R/W',
   '"BF1 Heat medium flow";"Flow sensor";40072;l/m;u16;10;0;0;0;R',
   '"Int. el.add. power";"Electrical addition power";43084;kW;s16;100;0;0;0;R',
   '"Current power";"Total power consumption";41778;W;u32;1;0;0;0;R',
   '"Heat Offset S1";"Offset of the heat curve";47011;;s8;1;-10;10;0;R/W',
   '"Temporary Lux";"Temporary luxury hot water (0=Off, 1=3 hours, 2=6 hours, 3=12 hours, 4=One time increase)";48132;;u8;1;0;4;0;R/W',
   '"Operating mode";"Menu 4: 0=Auto, 1=Manual, 2=Add. heat only";47370;;u8;1;0;2;0;R/W',
+  '"Broken mode";"0=Auto, 1=Manual, 9=Invalid";47371;;u8;1;0;2;0;R/W',
   '"Unbounded with choices";"0=Off, 1=On";49001;;u8;1;0;0;0;R/W',
   '"Aux status counter";"Diagnostic counter";49999;;u16;1;0;0;0;R',
 ].join('\r\n');
@@ -70,12 +79,13 @@ describe('Nibe value encoding, sentinels and scaling', () => {
     expect(decodeRawUnsigned32(0xffff_fc18, 's32')).toBe(-1000);
     expect(decodeRawUnsigned32(0x0001_86a0, 'u32')).toBe(100_000);
 
-    // F-series 0x6A 32-bit reply with Word Swap enabled (register 48852 = 1):
-    // logical 0x0001_86A0 arrives with high/low words swapped as 0x86A0_0001.
-    expect(decodeNibeGwRaw32(0x86a0_0001, 'u32', false)).toBe(0x86a0_0001);
-    expect(decodeNibeGwRaw32(0x86a0_0001, 'u32', true)).toBe(100_000);
-    // Negative s32 (-125 = 0xFFFF_FF83) swapped arrives as 0xFF83_FFFF.
-    expect(decodeNibeGwRaw32(0xff83_ffff, 's32', true)).toBe(-125);
+    // F-series 0x6A 32-bit reply polarity (register 48852):
+    // 48852 = 1 (factory default) or unreadable -> low_first (no swap); 48852 = 0 -> high_first (words swapped).
+    expect(decodeNibeGwRaw32(0x0001_86a0, 'u32', 'low_first')).toBe(100_000);
+    expect(decodeNibeGwRaw32(0x86a0_0001, 'u32', 'high_first')).toBe(100_000);
+    // Negative s32 (-125 = 0xFFFF_FF83): low_first arrives as 0xFFFF_FF83; high_first arrives as 0xFF83_FFFF.
+    expect(decodeNibeGwRaw32(0xffff_ff83, 's32', 'low_first')).toBe(-125);
+    expect(decodeNibeGwRaw32(0xff83_ffff, 's32', 'high_first')).toBe(-125);
 
     expect(encodeRawToUnsigned32(-10, 's8')).toBe(0xffff_fff6);
     expect(encodeRawToUnsigned32(-52, 's16')).toBe(0xffff_ffcc);
@@ -95,9 +105,11 @@ describe('Nibe value encoding, sentinels and scaling', () => {
     expect(encodeModbusWords(0x0001_0002, 'u32', 'low_first')).toEqual([0x0002, 0x0001]);
   });
 
-  it('recognizes documented disconnected sentinels for every integer size, not only s16 temperatures', () => {
+  it('recognizes documented disconnected sentinels for all six integer sizes including u8 255', () => {
     expect(isDisconnectedSentinel(-128, 's8')).toBe(true);
     expect(isDisconnectedSentinel(-127, 's8')).toBe(false);
+    expect(isDisconnectedSentinel(255, 'u8')).toBe(true);
+    expect(isDisconnectedSentinel(254, 'u8')).toBe(false);
     expect(isDisconnectedSentinel(-32_768, 's16')).toBe(true);
     expect(isDisconnectedSentinel(-2_147_483_648, 's32')).toBe(true);
     expect(isDisconnectedSentinel(0xffff, 'u16')).toBe(true);
@@ -119,6 +131,7 @@ describe('Nibe value encoding, sentinels and scaling', () => {
 
     const now = Date.UTC(2026, 0, 15, 12, 0, 0);
     expect(rawToCapabilityState(makeSensor('s8', null), -128, now).available).toBe(false);
+    expect(rawToCapabilityState(makeSensor('u8', '%'), 255, now).available).toBe(false);
     expect(rawToCapabilityState(makeSensor('s16', 'DM'), -32_768, now).available).toBe(false);
     expect(rawToCapabilityState(makeSensor('s32', 'DM'), -2_147_483_648, now).available).toBe(false);
     expect(rawToCapabilityState(makeSensor('u16', 'l/m'), 0xffff, now).available).toBe(false);
@@ -127,6 +140,17 @@ describe('Nibe value encoding, sentinels and scaling', () => {
       available: true,
       value: 14.5,
     });
+
+    // A writable u8 setting that explicitly permits 0..255 keeps 255 valid.
+    const boundedU8: NibeRegister = {
+      ...makeSensor('u8', '%'),
+      factor: 1,
+      rawMin: 0,
+      rawMax: 255,
+      writable: true,
+      registerType: 'holding',
+    };
+    expect(rawToCapabilityState(boundedU8, 255, now)).toMatchObject({ available: true, value: 255 });
   });
 
   it('applies division factor cleanly without floating-point noise', () => {
@@ -141,13 +165,13 @@ describe('Nibe value encoding, sentinels and scaling', () => {
 });
 
 describe('Nibe CSV/TSV export parser', () => {
-  it('parses ModbusManager F-series CSV, handles Menu prefix in Info, and keeps 0/0 rows read-only', () => {
+  it('parses ModbusManager F-series CSV, rejects unparseable mode rows to read-only, and skips DM settings on preselection', () => {
     const parsed = parseNibeCsv(F_SERIES_CSV, { transport: 'nibegw' });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
 
     expect(parsed.model).toBe('F1155-12');
-    expect(parsed.registers).toHaveLength(15);
+    expect(parsed.registers).toHaveLength(18);
 
     const opMode = parsed.registers.find((r) => r.id === 47370);
     // "Menu 4: 0=Auto, 1=Manual, 2=Add. heat only" must NOT invent raw 4 = "0=Auto".
@@ -156,6 +180,12 @@ describe('Nibe CSV/TSV export parser', () => {
       { raw: 1, label: 'Manual' },
       { raw: 2, label: 'Add. heat only' },
     ]);
+
+    // Mode setting with explicit Min/Max (0..2) whose Info has `\d+=` rejected by strict parsing MUST stay read-only.
+    const brokenMode = parsed.registers.find((r) => r.id === 47371);
+    expect(brokenMode?.options).toBeUndefined();
+    expect(brokenMode && isWritableOwnerSetting(brokenMode)).toBe(false);
+    expect(brokenMode && registerToCapability('nibegw', brokenMode, false).readOnly).toBe(true);
 
     const lux = parsed.registers.find((r) => r.id === 48132);
     expect(lux?.options).toEqual([
@@ -171,12 +201,42 @@ describe('Nibe CSV/TSV export parser', () => {
     expect(unbounded?.options).toBeUndefined();
     expect(unbounded && isWritableOwnerSetting(unbounded)).toBe(false);
 
+    // Preselection includes read-only Degree minutes (40940), NOT writable DM setting (43005) or installer threshold (49300).
     const preselectedIds = parsed.registers.filter((r) => isPreselectedRegister(r)).map((r) => r.id);
     expect(preselectedIds).toEqual([
-      40004, 40008, 40012, 40013, 40033, 43136, 43005, 40072, 43084, 41778, 47011, 48132,
+      40004, 40008, 40012, 40013, 40033, 43136, 40940, 40072, 43084, 41778, 47011, 48132,
     ]);
+    expect(preselectedIds).not.toContain(43005);
+    expect(preselectedIds).not.toContain(49300);
     expect(preselectedIds).not.toContain(49999);
     expect(preselectedIds).not.toContain(47370);
+  });
+
+  it('prefers plain/system-1 sensors and current compressor frequency for primary readings', () => {
+    const csv = [
+      'Title;Info;ID;Unit;Size;Factor;Min;Max;Default;Mode',
+      '"BT1 Average outdoor temp";"24h average";40067;°C;s16;10;0;0;0;R',
+      '"Supply line (BT2) climate system 4";"Supply temp climate system 4";40060;°C;s16;10;0;0;0;R',
+      '"BT6 Hot water charging";"Hot water charging";40014;°C;s16;10;0;0;0;R',
+      '"Requested compressor frequency";"Target speed";40782;Hz;u16;1;0;0;0;R',
+      '"BT1 Outdoor temperature";"Outdoor sensor";40004;°C;s16;10;0;0;0;R',
+      '"BT2 Supply temp S1";"Supply line system 1";40008;°C;s16;10;0;0;0;R',
+      '"BT7 Hot water top";"Hot water top";40013;°C;s16;10;0;0;0;R',
+      '"Current compressor frequency";"Actual compressor speed";43136;Hz;u16;1;0;0;0;R',
+    ].join('\n');
+
+    const parsed = parseNibeCsv(csv, { transport: 'nibegw' });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const matter = selectMatterRegisterKeys('nibegw', parsed.registers);
+    expect([...matter]).toEqual(['reg:40004', 'reg:40008', 'reg:40013', 'reg:43136']);
+
+    const preselected = parsed.registers.filter((r) => isPreselectedRegister(r)).map((r) => r.id);
+    expect(preselected).not.toContain(40067);
+    expect(preselected).not.toContain(40060);
+    expect(preselected).not.toContain(40782);
+    expect(preselected).toEqual(expect.arrayContaining([40004, 40008, 40013, 43136]));
   });
 
   it('parses TAB-separated S-series pump exports with numeric sizes 1..6 and drops untitled id:NNNN rows', () => {

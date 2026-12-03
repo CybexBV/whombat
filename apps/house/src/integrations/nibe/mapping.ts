@@ -46,18 +46,47 @@ export function inferDeviceClass(reg: Pick<NibeRegister, 'unit' | 'title'>): str
   return null;
 }
 
+/** Matches `N=` enum syntax in Nibe Info descriptions (e.g. `0=Auto, 1=Manual`). */
+export const INFO_HAS_CHOICE_SYNTAX_RE = /\d+\s*=/;
+
 /**
  * Writable registers map to owner settings only when the export defines explicit Min/Max bounds.
- * Rows without Min/Max stay read-only so Whombat never invents a writable range from Info text alone.
+ * Rows without Min/Max, or mode rows whose Info contains `N=` choices that strict parsing rejected,
+ * stay read-only so Whombat never invents a writable range or exposes a mode setting as a bare number.
  */
 export function isWritableOwnerSetting(reg: NibeRegister): boolean {
   if (!reg.writable) return false;
-  return reg.rawMin !== null && reg.rawMax !== null && reg.rawMin < reg.rawMax;
+  if (reg.rawMin === null || reg.rawMax === null || reg.rawMin >= reg.rawMax) return false;
+  if (INFO_HAS_CHOICE_SYNTAX_RE.test(reg.info) && (!reg.options || reg.options.length < 2)) {
+    return false;
+  }
+  return true;
 }
 
 function searchText(reg: Pick<NibeRegister, 'title' | 'info'>): string {
   return `${reg.title} ${reg.info}`;
 }
+
+/** Secondary climate systems (S2..S8, climate system 2..8) and slave heat pumps (EB101..). */
+const SECONDARY_SYSTEM_RE =
+  /\b(?:s[2-8]|(?:climate\s*)?system\s*[2-8]|sys\.?\s*[2-8]|climate\s*sys\.?\s*[2-8]|eb10[1-9])\b/i;
+
+/** Derived, averaged, requested, target or threshold variants that should not beat primary live readings. */
+const DERIVED_OR_TARGET_RE =
+  /\b(?:calc(?:ulated)?|average|avg|mean|requested|req\.?|allowed|target|setpoint|min(?:imum)?|max(?:imum)?|start|stop|diff(?:erence)?|limit|alarm|offset|blocked)\b/i;
+
+const OUTDOOR_BT1_RE = /\bbt1\b/i;
+const OUTDOOR_TEXT_RE = /outdoor\s*temp|buitentemp|utetemp/i;
+const SUPPLY_BT2_RE = /\bbt2\b/i;
+const SUPPLY_TEXT_RE = /\bbt25\b|supply\s*(?:line\s*)?temp|flow\s*line|aanvoertemp|framledning/i;
+const HOT_WATER_BT7_RE = /\bbt7\b/i;
+const HOT_WATER_TOP_RE = /(?:hot|warm)\s*water\s*(?:top|temp)|varmvatten/i;
+const HOT_WATER_BT6_RE = /\bbt6\b|hot\s*water\s*charging/i;
+const EXPLICIT_CURRENT_COMP_FREQ_RE =
+  /(?:current|actual|actuele|aktuell)\s*comp(?:ressor)?\s*freq|comp(?:ressor)?\s*freq(?:uency)?\s*\(?(?:current|actual)\)?/i;
+const COMP_FREQ_RE = /comp(?:ressor)?\s*freq|compressorfrequentie|kompressorfrekvens/i;
+const ROOM_OR_RETURN_RE =
+  /\bbt50\b|room\s*temp|kamertemp|rumstemp|\bbt3\b|return\s*(?:line\s*)?temp|retourtemp|returtemp/i;
 
 const PRESELECT_SENSOR_PATTERNS: readonly RegExp[] = [
   // Outdoor temperature (BT1)
@@ -67,13 +96,11 @@ const PRESELECT_SENSOR_PATTERNS: readonly RegExp[] = [
   // Return temperature (BT3)
   /\bbt3\b|return\s*(?:line\s*)?temp|retourtemp|returtemp/i,
   // Hot water temperature (BT6 / BT7)
-  /\bbt6\b|\bbt7\b|hot\s*water\s*(?:top|charging|start|temp)|warm\s*water\s*temp|varmvatten/i,
+  /\bbt6\b|\bbt7\b|hot\s*water\s*(?:top|charging|temp)|warm\s*water\s*temp|varmvatten/i,
   // Room temperature (BT50)
   /\bbt50\b|room\s*temp|kamertemp|rumstemp/i,
-  // Compressor frequency
-  /compressor\s*freq|current\s*comp(?:ressor)?\s*freq|compressorfrequentie|kompressorfrekvens/i,
-  // Degree minutes
-  /degree\s*min|gradenminuten|gradminuter/i,
+  // Current compressor frequency
+  COMP_FREQ_RE,
   // Heat medium flow (BF1)
   /\bbf1\b|heat\s*medium\s*flow|flow\s*sensor|brine\s*flow/i,
   // Electrical addition
@@ -95,11 +122,16 @@ const PRESELECT_SETTING_PATTERNS: readonly RegExp[] = [
 /** Sensible default preselection for the `choose` setup step, driven purely by the export's own descriptions. */
 export function isPreselectedRegister(reg: NibeRegister): boolean {
   const text = searchText(reg);
-  if (reg.unit === 'DM' || reg.unit === 'GM' || reg.unit === 'GRD MIN' || DEGREE_MINUTES_PATTERN.test(text)) {
-    return true;
-  }
+  // Writable settings only preselect via setting patterns (never via DM unit or sensor patterns).
   if (isWritableOwnerSetting(reg)) {
     return PRESELECT_SETTING_PATTERNS.some((re) => re.test(text));
+  }
+  if (SECONDARY_SYSTEM_RE.test(text) || DERIVED_OR_TARGET_RE.test(reg.title)) {
+    return false;
+  }
+  // Degree minutes is preselected as a read-only reading only (never writable installer thresholds).
+  if (DEGREE_MINUTES_PATTERN.test(text)) {
+    return true;
   }
   if (CURRENT_POWER_PATTERN.test(text) && isPowerUnit(reg.unit)) {
     return true;
@@ -107,12 +139,48 @@ export function isPreselectedRegister(reg: NibeRegister): boolean {
   return PRESELECT_SENSOR_PATTERNS.some((re) => re.test(text));
 }
 
-const MATTER_PRIORITY: readonly RegExp[] = [
-  /\bbt1\b|outdoor\s*temp|buitentemp/i,
-  /\bbt2\b|\bbt25\b|supply\s*(?:line\s*)?temp|aanvoertemp/i,
-  /\bbt6\b|\bbt7\b|hot\s*water\s*(?:top|charging|temp)|warm\s*water/i,
-  /compressor\s*freq|current\s*power|total\s*power|power\s*(?:usage|consumption)/i,
-  /\bbt50\b|room\s*temp|\bbt3\b|return\s*temp/i,
+type CandidatePredicate = (reg: NibeRegister) => boolean;
+
+function isPlainPrimary(reg: Pick<NibeRegister, 'title' | 'info'>): boolean {
+  return !SECONDARY_SYSTEM_RE.test(searchText(reg)) && !DERIVED_OR_TARGET_RE.test(reg.title);
+}
+
+/** Ranked candidate tiers per primary reading slot: plain/S1 sensors and current compressor frequency win. */
+const MATTER_SLOT_TIERS: readonly (readonly CandidatePredicate[])[] = [
+  // Slot 1: BT1 outdoor temperature (plain before average/calculated)
+  [
+    (r) => OUTDOOR_BT1_RE.test(searchText(r)) && isPlainPrimary(r),
+    (r) => OUTDOOR_TEXT_RE.test(searchText(r)) && isPlainPrimary(r),
+    (r) => OUTDOOR_BT1_RE.test(searchText(r)) || OUTDOOR_TEXT_RE.test(searchText(r)),
+  ],
+  // Slot 2: BT2 / system-1 supply temperature (never climate system 2..8 or calculated when plain/S1 exists)
+  [
+    (r) => SUPPLY_BT2_RE.test(searchText(r)) && isPlainPrimary(r),
+    (r) => SUPPLY_TEXT_RE.test(searchText(r)) && isPlainPrimary(r),
+    (r) => SUPPLY_BT2_RE.test(searchText(r)) || SUPPLY_TEXT_RE.test(searchText(r)),
+  ],
+  // Slot 3: BT7 hot water top (before BT6 charging or generic hot water)
+  [
+    (r) => HOT_WATER_BT7_RE.test(searchText(r)) && isPlainPrimary(r),
+    (r) => HOT_WATER_TOP_RE.test(searchText(r)) && isPlainPrimary(r),
+    (r) => HOT_WATER_BT6_RE.test(searchText(r)) && isPlainPrimary(r),
+    (r) =>
+      HOT_WATER_BT7_RE.test(searchText(r)) ||
+      HOT_WATER_TOP_RE.test(searchText(r)) ||
+      HOT_WATER_BT6_RE.test(searchText(r)),
+  ],
+  // Slot 4: Current compressor frequency (never requested/allowed frequency) or current power
+  [
+    (r) => EXPLICIT_CURRENT_COMP_FREQ_RE.test(searchText(r)) && isPlainPrimary(r),
+    (r) => COMP_FREQ_RE.test(searchText(r)) && isPlainPrimary(r) && !DERIVED_OR_TARGET_RE.test(r.info),
+    (r) => CURRENT_POWER_PATTERN.test(searchText(r)) && isPowerUnit(r.unit) && isPlainPrimary(r),
+    (r) => isPowerUnit(r.unit) && isPlainPrimary(r),
+  ],
+  // Fallback slot: plain/S1 room (BT50) or return (BT3) temperature
+  [
+    (r) => ROOM_OR_RETURN_RE.test(searchText(r)) && isPlainPrimary(r),
+    (r) => ROOM_OR_RETURN_RE.test(searchText(r)),
+  ],
 ];
 
 /** Picks at most four read-only readings to surface as primary (`matter: true`) on the heat pump card. */
@@ -123,10 +191,15 @@ export function selectMatterRegisterKeys(
   const readOnly = registers.filter((r) => !isWritableOwnerSetting(r));
   const picked = new Set<string>();
 
-  for (const pattern of MATTER_PRIORITY) {
+  for (const tiers of MATTER_SLOT_TIERS) {
     if (picked.size >= MAX_MATTER_READINGS) break;
-    const match = readOnly.find((r) => !picked.has(registerKey(transport, r)) && pattern.test(searchText(r)));
-    if (match) picked.add(registerKey(transport, match));
+    for (const matches of tiers) {
+      const candidate = readOnly.find((r) => !picked.has(registerKey(transport, r)) && matches(r));
+      if (candidate) {
+        picked.add(registerKey(transport, candidate));
+        break;
+      }
+    }
   }
 
   for (const reg of readOnly) {
