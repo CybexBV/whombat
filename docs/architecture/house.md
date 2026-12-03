@@ -107,7 +107,9 @@ never enters Postgres.
   `houses`, `house_sources` (including `excluded_entities` with timestamps), `house_groups`, `house_rooms`,
   `house_devices` (including `name_number`), `house_capabilities` (including `phase`), `house_for_you`,
   `house_people_map`, `house_permissions`, `house_actions`, `house_inventories` (last read snapshot and sealed
-  short-lived Home Assistant admin token), and `house_inventory_decisions` (owner decisions per inventory part).
+  short-lived Home Assistant admin token), `house_inventory_decisions` (owner decisions per inventory part), and, from
+  `0091_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`), `house_ha_automation_snapshots`
+  and `house_ha_automation_imports` (see “Home Assistant automations” below).
 - Native house service (`apps/house`, package `@whombat/house`): standalone Node 24 TypeScript service bundled with
   esbuild to `apps/house/dist/main.js` (Node 24 built-ins including `node:sqlite` external) and started beside the
   server by `pnpm dev` (`scripts/dev.ts`) under `$WHOMBAT_HOME/house`.
@@ -305,3 +307,34 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   those areas' floors, or labels on the device, its entities, or its areas (which HA's `_async_search_device` omits),
   resolves friendly names from the stored inventory, and merges dependent Whombat automations (`home_state` triggers
   and `run_action` steps) and exposing Apple Home bridges.
+
+## Home Assistant automations
+
+Home Assistant's automations, scripts, scenes and helpers become Whombat's in four layers; decisions are in
+[house-ha-automations.md](../decisions/house-ha-automations.md).
+
+- **Translator (pure, `packages/core/src/house/ha-automations/`)**: turns one stored read
+  (`HouseHaMigrationSnapshot`) and the house's mapping (`HouseHaTranslationContext`: live capabilities with their
+  safety classification, rooms and floors by Home Assistant area and floor id, confirmed people, climate limits, time
+  zone) into `HouseHelperDefinition`s with their current state, `HouseSceneDefinition`s, `HouseSequenceDefinition`s
+  and `HouseAutomationProgram`s, in that order so references resolve. Each item is `can_move`,
+  `can_move_with_changes` (with `HouseHaChange` codes) or `stays_in_ha` (with `HouseHaReason` codes, an allowlist
+  refusal carrying its exact code). Parts switched off in Home Assistant are skipped. `projectHouseHaProposal` pages
+  the list under 48 KiB with counts; `projectHouseHaProposalDetail` gives one item in full. Summaries are structured
+  nodes, never prose.
+- **Server (`apps/server/src/house/`)**: `ha-automations-reader.ts` reads the configs over a short-lived 32 MiB socket
+  with the held admin token (scene configs over REST) and calls `automation.turn_off`; `ha-automations-context.ts`
+  loads the translation context; `commands-ha-automations.ts` holds the commit-pipeline commands (`save_snapshot`,
+  `import`, `set_enabled`, `ha_switched_off`, `remove`), which translate again inside the transaction;
+  `ha-automations-reads.ts` orchestrates the seven owner-only ops behind `HOUSE_HA_AUTOMATIONS_MINOR` (provisional 55).
+  Brought-over items live in `house_ha_automation_imports` (automations off at first, named as in Home Assistant, with
+  their Home Assistant entity and config ids, last-seen state there, both-on time and switched-off time); the last
+  read lives in `house_ha_automation_snapshots`.
+- **Hooks (`ha-automations-hook.ts`)**: the house automation runtime registers with `setHouseHaAutomationRuntime` and
+  hears every change to brought-over items; until one does, turning one on is refused. Listeners registered with
+  `registerHouseHaReplacementListener` hear each turn-on and turn-off after its signed
+  `house.ha_automation_replacement_on` / `_off` event; the moving flow uses it to offer switching the original off.
+- **Apps (`@whombat/client/house-ha-automations`)**: availability, refusal codes, cache invalidation and every code
+  phrased in English and Dutch (`houseHaAutomationsText`, including `describeSummary`), with React hooks in
+  `@whombat/client/house-ha-automations/react`. The inventory marks brought-over helpers, scripts and scenes `moved`,
+  and an automation once its Whombat copy is on and Home Assistant's is off.
