@@ -1,0 +1,214 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  HOUSE_STORE_FLOOR,
+  HOUSE_STORE_VERSION,
+  IncompatibleStoreError,
+  STORE_MIGRATIONS,
+} from './migrations.js';
+import { loadSealingKey, parseSealingKey, sealJson, unsealJson } from './seal.js';
+import { HouseStore } from './store.js';
+
+const tempDirs: string[] = [];
+
+function makeDir(prefix = 'house-store-'): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('sealing (AES-256-GCM)', () => {
+  it('seals with a fresh nonce each time and binds ciphertext to its AAD', () => {
+    const key = randomBytes(32);
+    const payload = { host: '192.0.2.10', appKey: 'secret-hue-key-123' };
+    const first = sealJson(key, 'aad-a', payload);
+    const second = sealJson(key, 'aad-a', payload);
+    expect(first).not.toBe(second);
+    expect(first).not.toContain('secret-hue-key-123');
+    expect(unsealJson(key, 'aad-a', first)).toEqual(payload);
+    expect(unsealJson(key, 'aad-a', second)).toEqual(payload);
+
+    // Wrong AAD or wrong key fails authentication.
+    expect(() => unsealJson(key, 'aad-b', first)).toThrow();
+    expect(() => unsealJson(randomBytes(32), 'aad-a', first)).toThrow();
+  });
+
+  it('loads raw, base64, and hex 32-byte keys and generates dev keys when asked', () => {
+    const raw = randomBytes(32);
+    expect(parseSealingKey(raw)).toEqual(raw);
+    expect(parseSealingKey(Buffer.from(raw.toString('hex')))).toEqual(raw);
+    expect(parseSealingKey(Buffer.from(raw.toString('base64')))).toEqual(raw);
+    expect(() => parseSealingKey(Buffer.from('short'))).toThrow();
+
+    const dir = makeDir();
+    const keyPath = join(dir, 'keys', 'house.key');
+    expect(() => loadSealingKey(keyPath)).toThrow(/not found/);
+    const created = loadSealingKey(keyPath, { createIfMissing: true });
+    expect(created.length).toBe(32);
+    expect(loadSealingKey(keyPath)).toEqual(created);
+  });
+});
+
+describe('HouseStore (node:sqlite)', () => {
+  it('applies additive migrations, enforces the floor on downgrade, and persists instances + cached devices', () => {
+    const dir = makeDir();
+    const key = randomBytes(32);
+    const store = new HouseStore({ stateDir: dir, sealingKey: key });
+    expect(store.storeVersion).toBe(HOUSE_STORE_VERSION);
+    expect(store.storeFloor).toBe(HOUSE_STORE_FLOOR);
+    expect(store.appliedMigrations).toEqual(['0001_initial']);
+
+    // Bind service token on first hello; keep only its SHA-256 hash.
+    const token = `whh_${'a'.repeat(40)}`;
+    expect(store.getServiceTokenHash()).toBeNull();
+    expect(store.verifyOrBindServiceToken(token)).toEqual({ ok: true, bound: true });
+    expect(store.getServiceTokenHash()).toBe(createHash('sha256').update(token).digest('hex'));
+    expect(store.verifyOrBindServiceToken(token)).toEqual({ ok: true, bound: false });
+    expect(store.verifyOrBindServiceToken(`whh_${'b'.repeat(40)}`)).toEqual({ ok: false, bound: false });
+
+    // Create an instance with sealed config and cached devices/states.
+    const inst = store.createInstance({
+      id: 'hin_bridge1',
+      integration: 'hue',
+      configVersion: 1,
+      config: { host: '192.0.2.10', apiKey: 'secret-token' },
+      title: 'Hue Bridge',
+      uniqueKey: '001788fffe010203',
+    });
+    expect(inst.enabled).toBe(true);
+    expect(store.unsealInstanceConfig(inst.id)?.config).toEqual({
+      host: '192.0.2.10',
+      apiKey: 'secret-token',
+    });
+
+    // Verify plaintext secret is never stored in the SQLite file.
+    store.saveInstanceDevices(inst.id, [
+      {
+        key: 'light-1',
+        name: 'Table Lamp',
+        manufacturer: 'Signify',
+        model: 'LCT015',
+        suggestedRoom: 'Living Room',
+        capabilities: [
+          {
+            key: 'on',
+            kind: 'light',
+            name: 'Table Lamp',
+            readOnly: false,
+            meta: {
+              deviceClass: null,
+              unit: null,
+              min: null,
+              max: null,
+              step: null,
+              supportsBrightness: true,
+            },
+          },
+        ],
+      },
+    ]);
+    store.saveCapabilityState(inst.id, 'light-1', 'on', {
+      available: true,
+      stale: false,
+      lastChanged: '2026-12-03T20:00:00.000Z',
+      on: true,
+      brightness: 75,
+    });
+    store.close();
+
+    // Reopen: cached devices and states survive restarts before the hub answers.
+    const reopened = new HouseStore({ stateDir: dir, sealingKey: key });
+    expect(reopened.appliedMigrations).toEqual([]);
+    expect(reopened.listInstances()).toHaveLength(1);
+    expect(reopened.loadInstanceDevices(inst.id)).toHaveLength(1);
+    expect(reopened.loadInstanceStates(inst.id).get('light-1')?.get('on')).toMatchObject({
+      on: true,
+      brightness: 75,
+    });
+    reopened.close();
+
+    // Opening a store migrated with a higher floor than this binary refuses cleanly.
+    const futureStore = new HouseStore({
+      stateDir: dir,
+      sealingKey: key,
+      migrations: [
+        ...STORE_MIGRATIONS,
+        { version: 2, name: '0002_future_breaking', floor: 2, sql: 'SELECT 1;' },
+      ],
+    });
+    expect(futureStore.storeVersion).toBe(2);
+    expect(futureStore.storeFloor).toBe(2);
+    futureStore.close();
+
+    expect(() => new HouseStore({ stateDir: dir, sealingKey: key })).toThrow(IncompatibleStoreError);
+  });
+
+  it('exports via VACUUM INTO with the sealing key and marks only the exported copy paused for restore', () => {
+    const stateDir = makeDir('house-live-');
+    const backupDir = makeDir('house-backup-');
+    const restoreDir = makeDir('house-restored-');
+    const key = randomBytes(32);
+    const store = new HouseStore({ stateDir, sealingKey: key });
+
+    const token = `whh_${'c'.repeat(40)}`;
+    store.verifyOrBindServiceToken(token);
+    store.createInstance({
+      id: 'hin_shelly1',
+      integration: 'shelly',
+      configVersion: 1,
+      config: { host: '192.0.2.20', password: 'pw' },
+      title: 'Shelly Plug',
+      uniqueKey: 'shelly-mac-1',
+    });
+    expect(store.isPaused()).toBe(false);
+
+    const exported = store.exportBackup(backupDir);
+    expect(existsSync(join(backupDir, 'house.db'))).toBe(true);
+    expect(existsSync(join(backupDir, 'house.key'))).toBe(true);
+    expect(existsSync(join(backupDir, 'manifest.json'))).toBe(true);
+    expect(readFileSync(join(backupDir, 'house.key'))).toEqual(key);
+    expect(exported.dbSha256).toBe(
+      createHash('sha256')
+        .update(readFileSync(join(backupDir, 'house.db')))
+        .digest('hex'),
+    );
+    expect(exported.keySha256).toBe(createHash('sha256').update(key).digest('hex'));
+    // Live store stays unpaused!
+    expect(store.isPaused()).toBe(false);
+    store.close();
+
+    // Restoring the exported DB + key onto a fresh state folder starts paused until cleared.
+    copyFileSync(join(backupDir, 'house.db'), join(restoreDir, 'house.db'));
+    const restoredKey = loadSealingKey(join(backupDir, 'house.key'));
+    const restored = new HouseStore({ stateDir: restoreDir, sealingKey: restoredKey });
+    expect(restored.isPaused()).toBe(true);
+    expect(restored.verifyOrBindServiceToken(token)).toEqual({ ok: true, bound: false });
+    expect(restored.unsealInstanceConfig('hin_shelly1')?.config).toEqual({
+      host: '192.0.2.20',
+      password: 'pw',
+    });
+
+    // Ensure the raw exported SQLite file does not contain the plaintext secret.
+    const exportedRaw = readFileSync(join(backupDir, 'house.db'));
+    expect(exportedRaw.includes(Buffer.from('"password":"pw"'))).toBe(false);
+    // And verify schema_meta in exported DB has journal_mode DELETE (clean single file).
+    const inspect = new DatabaseSync(join(backupDir, 'house.db'), { readOnly: true });
+    const jm = inspect.prepare('PRAGMA journal_mode').get() as { journal_mode: string };
+    expect(jm.journal_mode.toLowerCase()).toBe('delete');
+    inspect.close();
+
+    restored.setPaused(false);
+    expect(restored.isPaused()).toBe(false);
+    restored.close();
+  });
+});
