@@ -115,6 +115,9 @@ function createHarness(
   opts: {
     engineOpts?: Partial<HouseAutomationEngineOptions>;
     onDeadlineSetHook?: (dl: HouseAutomationDeadline) => void | Promise<void>;
+    onDeadlineClearedHook?: (id: string, reason: HouseDeadlineClearReason) => void | Promise<void>;
+    onPendingActionStartedHook?: () => void | Promise<void>;
+    onHelperChangedHook?: () => void | Promise<void>;
     emitNoticeHook?: (n: HouseAutomationNotice) => void | Promise<void>;
   } = {},
 ) {
@@ -126,6 +129,7 @@ function createHarness(
   const deadlinesSet: HouseAutomationDeadline[] = [];
   const deadlinesCleared: Array<{ id: string; reason: HouseDeadlineClearReason }> = [];
   const deadlineOps: string[] = [];
+  const alarmFiringChanges: Array<number | null> = [];
   const events: HouseAutomationRunEvent[] = [];
 
   let executeHandler: (req: RecordedCall) => Promise<HouseAutomationExecuteResult> = async () => ({
@@ -153,6 +157,16 @@ function createHarness(
       onDeadlineCleared: (id, reason) => {
         deadlinesCleared.push({ id, reason });
         deadlineOps.push(`clear:${id}:${reason}`);
+        if (opts.onDeadlineClearedHook) return opts.onDeadlineClearedHook(id, reason);
+      },
+      onPendingActionStarted: () => {
+        if (opts.onPendingActionStartedHook) return opts.onPendingActionStartedHook();
+      },
+      onHelperChanged: () => {
+        if (opts.onHelperChangedHook) return opts.onHelperChangedHook();
+      },
+      onAlarmFiringChanged: (at) => {
+        alarmFiringChanges.push(at);
       },
       onPendingNoticeSet: (ownerKey, notice) => {
         pendingNoticesSet.push({ ownerKey, notice });
@@ -176,6 +190,7 @@ function createHarness(
     deadlinesSet,
     deadlinesCleared,
     deadlineOps,
+    alarmFiringChanges,
     events,
     setExecuteHandler(fn: (req: RecordedCall) => Promise<HouseAutomationExecuteResult>) {
       executeHandler = fn;
@@ -293,12 +308,12 @@ describe('house automation engine: siren safety limits', () => {
     const h = createHarness('2026-06-21T10:03:20Z');
     h.engine.syncCapabilities([
       { info: SIREN, state: stateOf({ on: false }) },
-      { info: ALARM, state: stateOf({ alarmState: 'triggered', lastChanged: '2026-06-21T10:03:00Z' }) },
+      { info: ALARM, state: stateOf({ alarmState: 'triggered', lastChanged: '2026-06-21T10:00:00Z' }) },
     ]);
     h.engine.syncAutomations([
       makeEntry('aut_siren', {
         triggers: [
-          { kind: 'state', deviceId: 'hdv_a', capabilityId: 'hcp_a', to: 'triggered', forSeconds: 10 },
+          { kind: 'state', deviceId: 'hdv_a', capabilityId: 'hcp_a', to: 'triggered', forSeconds: 190 },
         ],
         steps: [
           {
@@ -339,10 +354,10 @@ describe('house automation engine: siren safety limits', () => {
       capabilityId: 'hcp_a',
       state: stateOf({ alarmState: 'triggered' }),
     });
-    await h.clock.advance(10_000, () => h.engine.flush());
+    await h.clock.advance(190_000, () => h.engine.flush());
 
     expect(h.calls).toHaveLength(1);
-    expect(h.calls[0]?.context.durationSeconds).toBe(290);
+    expect(h.calls[0]?.context.durationSeconds).toBe(110);
   });
 
   it('re-checks allowlist after onDeadlineSet resolves and refuses siren turn_on if disarmed mid-write (P6 repro)', async () => {
@@ -538,10 +553,11 @@ describe('house automation engine: siren safety limits', () => {
       state: stateOf({ alarmState: 'armed_away' }),
     });
     await h.clock.advance(5_000, () => h.engine.flush());
-    expect(h.calls).toHaveLength(0);
+    expect(h.calls.filter((c) => c.command.kind === 'turn_on')).toHaveLength(0);
     expect(h.events.some((e) => e.kind === 'step_refused' && e.code === 'siren_alarm_not_firing')).toBe(true);
 
     // Both host and live alarm agree on armed+firing -> allowed!
+    h.calls.length = 0;
     h.engine.onStateChange({
       deviceId: 'hdv_a',
       capabilityId: 'hcp_a',
@@ -587,6 +603,99 @@ describe('house automation engine: siren safety limits', () => {
     expect(refused.every((e) => e.kind === 'step_refused' && e.code === 'siren_requires_alarm_trigger')).toBe(
       true,
     );
+  });
+
+  it('switches off sirens at start when alarm disarmed or stopped firing during downtime (with or without deadline)', async () => {
+    const t0 = Date.parse('2026-06-21T10:00:00Z');
+    const savedDl: HouseAutomationDeadline = {
+      id: 'hdl_siren_down',
+      kind: 'siren',
+      deviceId: 'hdv_s',
+      capabilityId: 'hcp_s',
+      automationId: 'aut_siren',
+      runId: 'hrun_x',
+      startedAt: t0,
+      deadlineAt: t0 + 300_000,
+      shutoffCommand: { kind: 'turn_off' },
+    };
+
+    // Disarmed while down with saved siren deadline -> turned off immediately at start, not 4 minutes later.
+    const h1 = createHarness('2026-06-21T10:01:00Z');
+    h1.engine.syncCapabilities([
+      { info: SIREN, state: stateOf({ on: true }) },
+      { info: ALARM, state: stateOf({ alarmState: 'disarmed' }) },
+    ]);
+    await h1.engine.start({ deadlines: [savedDl], alarmFiringStartedAt: t0, lastActiveAt: t0 + 50_000 });
+    await h1.engine.flush();
+    expect(h1.calls.filter((c) => c.command.kind === 'turn_off')).toHaveLength(1);
+    expect(h1.engine.snapshotDeadlines()).toHaveLength(0);
+    expect(h1.alarmFiringChanges).toEqual([null]);
+    await h1.clock.advance(250_000, () => h1.engine.flush());
+    expect(h1.calls.filter((c) => c.command.kind === 'turn_off')).toHaveLength(1);
+
+    // Armed but no longer firing at start with saved siren deadline -> turned off at start.
+    const h2 = createHarness('2026-06-21T10:01:00Z');
+    h2.engine.syncCapabilities([
+      { info: SIREN, state: stateOf({ on: true }) },
+      { info: ALARM, state: stateOf({ alarmState: 'armed_away' }) },
+    ]);
+    await h2.engine.start({ deadlines: [savedDl], alarmFiringStartedAt: t0, lastActiveAt: t0 + 50_000 });
+    await h2.engine.flush();
+    expect(h2.calls.filter((c) => c.command.kind === 'turn_off')).toHaveLength(1);
+
+    // Hardware-timed siren (no saved deadline) reported on while disarmed at start -> turned off at start.
+    const h3 = createHarness('2026-06-21T10:01:00Z');
+    h3.engine.syncCapabilities([
+      { info: HW_SIREN, state: stateOf({ on: true }) },
+      { info: ALARM, state: stateOf({ alarmState: 'disarmed' }) },
+    ]);
+    await h3.engine.start({ lastActiveAt: t0 + 50_000 });
+    await h3.engine.flush();
+    expect(h3.calls).toHaveLength(1);
+    expect(h3.calls[0]).toMatchObject({ deviceId: 'hdv_s_hw', command: { kind: 'turn_off' } });
+  });
+
+  it('persists firing start settled at start-up and prefers a newer alarm start over a stale saved one', async () => {
+    const t0 = Date.parse('2026-06-21T10:00:00Z');
+
+    // Firing at start with no saved value -> saves settled firing start so a second restart cannot reset the 5m cap.
+    const h1 = createHarness('2026-06-21T10:01:00Z');
+    h1.engine.syncCapabilities([
+      { info: SIREN, state: stateOf({ on: false }) },
+      { info: ALARM, state: stateOf({ alarmState: 'triggered' }) },
+    ]);
+    await h1.engine.start({ lastActiveAt: t0 });
+    expect(h1.alarmFiringChanges).toEqual([Date.parse('2026-06-21T10:01:00Z')]);
+
+    // Stale persisted firing start (10:00) vs newer host firingStartedAt (11:59:55) -> prefers newer start!
+    const tNew = Date.parse('2026-06-21T12:00:00Z');
+    const h2 = createHarness('2026-06-21T12:00:00Z');
+    h2.engine.syncCapabilities([
+      { info: SIREN, state: stateOf({ on: false }) },
+      { info: ALARM, state: stateOf({ alarmState: 'triggered' }) },
+    ]);
+    h2.engine.setAlarmStatus({ armed: true, firing: true, firingStartedAt: tNew - 5_000 });
+    await h2.engine.start({ alarmFiringStartedAt: t0, lastActiveAt: tNew - 10_000 });
+    expect(h2.alarmFiringChanges).toEqual([tNew - 5_000]);
+  });
+
+  it('does not repeat siren turn_off commands on unrelated capability updates while disarmed', async () => {
+    const light = cap({});
+    const h = createHarness('2026-06-21T10:10:00Z');
+    h.engine.syncCapabilities([
+      { info: SIREN, state: stateOf({ on: true }) },
+      { info: ALARM, state: stateOf({ alarmState: 'disarmed' }) },
+      { info: light, state: stateOf({ on: false }) },
+    ]);
+    await h.engine.start();
+    await h.engine.flush();
+    expect(h.calls).toHaveLength(1); // once at start
+
+    for (let i = 0; i < 20; i++) {
+      h.engine.upsertCapability(light, stateOf({ on: i % 2 === 0, brightness: i }));
+    }
+    await h.engine.flush();
+    expect(h.calls).toHaveLength(1); // zero extra siren commands from 20 light updates
   });
 });
 
@@ -945,7 +1054,55 @@ describe('house automation engine: recovery, holds, host throws, budgets, and of
     expect(hHelper.notices.map((n) => n.message)).toEqual(['Vacation held.']);
   });
 
-  it('catches throwing host callbacks as step_error without wedging ignore-mode runs (throws.mts repro)', async () => {
+  it('buffers a failing notice without stopping the run and delivers it once reconnected', async () => {
+    let fail = true;
+    const h = createHarness('2026-06-21T10:00:00Z', {
+      emitNoticeHook: async () => {
+        if (fail) throw new Error('server link dropped');
+      },
+    });
+    h.engine.syncCapabilities([{ info: cap({}), state: stateOf({ on: false }) }]);
+    h.engine.syncAutomations([
+      makeEntry('aut_n', {
+        mode: 'ignore',
+        triggers: [{ kind: 'event', deviceId: 'hdv_light', capabilityId: 'hcp_light' }],
+        steps: [
+          { kind: 'notify', message: 'Doorbell', severity: 'info' },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_light',
+            capabilityId: 'hcp_light',
+            command: { kind: 'turn_on' },
+          },
+        ],
+      }),
+    ]);
+
+    await h.engine.start();
+    h.engine.onEvent({
+      deviceId: 'hdv_light',
+      capabilityId: 'hcp_light',
+      eventKind: 'press',
+      at: h.clock.now(),
+    });
+    await h.engine.flush();
+
+    // Notice was buffered (not lost), and the subsequent turn_on step still ran!
+    expect(h.engine.pendingNotices()).toHaveLength(1);
+    expect(h.pendingNoticesSet).toHaveLength(1);
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]?.command).toEqual({ kind: 'turn_on' });
+    expect(h.engine.activeRunIds()).toEqual([]);
+
+    // Once link recovers, the buffered notice delivers cleanly.
+    fail = false;
+    h.engine.setServerConnected(true);
+    await h.engine.flush();
+    expect(h.notices.map((n) => n.message)).toEqual(['Doorbell']);
+    expect(h.engine.pendingNotices()).toHaveLength(0);
+  });
+
+  it('catches throwing host persistence callbacks as step_error without wedging ignore-mode runs', async () => {
     const proc = (
       globalThis as {
         process?: {
@@ -962,8 +1119,8 @@ describe('house automation engine: recovery, holds, host throws, budgets, and of
     try {
       let fail = true;
       const h = createHarness('2026-06-21T10:00:00Z', {
-        emitNoticeHook: async () => {
-          if (fail) throw new Error('server link dropped');
+        onPendingActionStartedHook: async () => {
+          if (fail) throw new Error('disk full');
         },
       });
       h.engine.syncCapabilities([{ info: cap({}), state: stateOf({ on: false }) }]);
@@ -972,7 +1129,6 @@ describe('house automation engine: recovery, holds, host throws, budgets, and of
           mode: 'ignore',
           triggers: [{ kind: 'event', deviceId: 'hdv_light', capabilityId: 'hcp_light' }],
           steps: [
-            { kind: 'notify', message: 'Doorbell', severity: 'info' },
             {
               kind: 'capability',
               deviceId: 'hdv_light',
@@ -996,7 +1152,6 @@ describe('house automation engine: recovery, holds, host throws, budgets, and of
       expect(h.calls).toHaveLength(0);
       expect(h.events.some((e) => e.kind === 'run_stopped' && e.reason === 'step_error')).toBe(true);
 
-      // Subsequent event must run cleanly once host recovers.
       fail = false;
       h.engine.onEvent({
         deviceId: 'hdv_light',
@@ -1007,11 +1162,106 @@ describe('house automation engine: recovery, holds, host throws, budgets, and of
       await h.engine.flush();
       expect(h.engine.activeRunIds()).toEqual([]);
       expect(h.calls).toHaveLength(1);
-      expect(h.calls[0]?.command).toEqual({ kind: 'turn_on' });
       expect(unhandled).toBe(0);
     } finally {
       proc?.off?.('unhandledRejection', onUnhandled);
     }
+  });
+
+  it('enforces overdue deadlines first and stays started even when save hooks fail during start() or tick()', async () => {
+    const t0 = Date.parse('2026-06-21T10:00:00Z');
+    const overdueValve: HouseAutomationDeadline = {
+      id: 'hdl_v',
+      kind: 'watering',
+      deviceId: 'hdv_v',
+      capabilityId: 'hcp_v',
+      automationId: 'aut_w',
+      runId: 'hrun_w',
+      startedAt: t0,
+      deadlineAt: t0 + 300_000,
+      shutoffCommand: { kind: 'turn_off' },
+    };
+
+    // 1. Failing onHelperChanged during start() must NOT prevent overdue valve shutoff or leave engine stopped.
+    const h1 = createHarness('2026-06-21T10:10:00Z', {
+      onHelperChangedHook: async () => {
+        throw new Error('disk full');
+      },
+    });
+    h1.engine.syncCapabilities([
+      { info: VALVE, state: stateOf({ on: true }) },
+      { info: SIREN, state: stateOf({ on: false }) },
+      { info: ALARM, state: stateOf({ alarmState: 'armed_away' }) },
+    ]);
+    h1.engine.syncHelpers([{ kind: 'timer', id: 'hhp_t', name: 'T', defaultDurationSeconds: 10 }]);
+    await expect(
+      h1.engine.start({
+        deadlines: [overdueValve],
+        helperStates: {
+          hhp_t: {
+            kind: 'timer',
+            status: 'running',
+            durationSeconds: 10,
+            endsAt: t0 + 10_000,
+            remainingMs: null,
+            changedAt: t0,
+          },
+        },
+        lastActiveAt: t0 + 20_000,
+      }),
+    ).resolves.toMatchObject({
+      enforcedDeadlines: [{ deadlineId: 'hdl_v', status: 'turned_off' }],
+    });
+    expect(h1.calls.some((c) => c.deviceId === 'hdv_v' && c.command.kind === 'turn_off')).toBe(true);
+
+    // 2. Failing onDeadlineCleared during start() must NOT abort start() or stop the wake loop.
+    const h2 = createHarness('2026-06-21T10:10:00Z', {
+      onDeadlineClearedHook: async () => {
+        throw new Error('db locked');
+      },
+    });
+    h2.engine.syncCapabilities([{ info: VALVE, state: stateOf({ on: true }) }]);
+    await expect(h2.engine.start({ deadlines: [overdueValve] })).resolves.toMatchObject({
+      enforcedDeadlines: [{ deadlineId: 'hdl_v', status: 'turned_off' }],
+    });
+    expect(h2.engine.snapshotDeadlines()).toHaveLength(0);
+
+    // 3. Synchronously throwing onHelperChanged inside tick() must NOT crash the timer or drop later valve deadlines.
+    const h3 = createHarness('2026-06-21T10:00:00Z', {
+      onHelperChangedHook: () => {
+        throw new Error('db down');
+      },
+    });
+    h3.engine.syncCapabilities([{ info: VALVE, state: stateOf({ on: false }) }]);
+    h3.engine.syncHelpers([{ kind: 'timer', id: 'hhp_t', name: 'T', defaultDurationSeconds: 10 }], {
+      hhp_t: {
+        kind: 'timer',
+        status: 'running',
+        durationSeconds: 10,
+        endsAt: t0 + 10_000,
+        remainingMs: null,
+        changedAt: t0,
+      },
+    });
+    h3.engine.syncAutomations([
+      makeEntry('aut_w', {
+        triggers: [{ kind: 'schedule', timeZone: 'UTC', schedule: { kind: 'interval', everyMinutes: 1440 } }],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_v',
+            capabilityId: 'hcp_v',
+            command: { kind: 'turn_on' },
+            durationSeconds: 60,
+          },
+        ],
+      }),
+    ]);
+    await h3.engine.start();
+    h3.engine.triggerAutomation('aut_w', { skipConditions: true });
+    await h3.engine.flush();
+    await h3.clock.advance(120_000, () => h3.engine.flush());
+    expect(h3.calls.map((c) => c.command.kind)).toEqual(['turn_on', 'turn_off']);
   });
 
   it('enforces the per-run step budget to stop runtime sequence fan-out cleanly', async () => {
