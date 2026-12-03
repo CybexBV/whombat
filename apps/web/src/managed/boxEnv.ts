@@ -50,7 +50,8 @@ export async function boxIdentity(fetchFn: typeof fetch = fetch): Promise<Direct
 }
 
 export function realBoxEnvironment(): BoxEnvironment {
-  const secure = secureChannelPort();
+  // Desktop browsers can buffer 4 MiB comfortably below the 8 MiB transport cap, keeping high-RTT downloads full.
+  const secure = secureChannelPort({ receiveWindowBytes: 4 * 1024 * 1024 });
   return {
     identity: () => boxIdentity(),
     connector: (t) =>
@@ -59,6 +60,7 @@ export function realBoxEnvironment(): BoxEnvironment {
         secure,
         identity: async () => t.key.identity,
         appliance: { peerId: t.peerId },
+        strictIdentity: true,
       }),
     secure: () => window.isSecureContext,
     ownAddress: () => ownAddressOfPage(window.location.hostname),

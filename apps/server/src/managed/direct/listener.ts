@@ -23,6 +23,7 @@
  * ways it is for (`network.ts`), keep everyone's use of it bounded (`limits.ts`), and refuse Host and Origin values
  * that aren't this box (DNS rebinding, other sites' pages).
  */
+import { randomBytes } from 'node:crypto';
 import {
   createServer as createHttpServer,
   type IncomingMessage,
@@ -39,7 +40,7 @@ import { createServer as createHttpsServer } from 'node:https';
 import { createServer as createNetServer, isIP, type Server as NetServer, type Socket } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import type { Duplex } from 'node:stream';
-import { type SecureContext, TLSSocket } from 'node:tls';
+import { createSecureContext, type SecureContext, TLSSocket } from 'node:tls';
 import {
   DIRECT_HEARTBEAT_MS,
   DIRECT_HELLO_TIMEOUT_MS,
@@ -51,9 +52,12 @@ import {
   DIRECT_PATH,
   DIRECT_PROTOCOL_VERSION,
   DIRECT_SUBPROTOCOL,
+  DIRECT_SUBPROTOCOL_V2_BULK,
+  DIRECT_SUBPROTOCOL_V2_INTERACTIVE,
   type DirectHello,
   type DirectIdentity,
   DirectWelcome,
+  directClassOfSubprotocol,
   parseDirectUpstream,
 } from '@whombat/protocol/direct';
 import type { ByteStream } from '@whombat/secure-channel';
@@ -170,6 +174,8 @@ export interface DirectListenerStatus {
 }
 
 const SNIFF_TIMEOUT_MS = 10_000;
+/** How often the own-address door rotates its TLS session ticket keys (keeps forward secrecy bounded). */
+const DOOR_TICKET_KEY_ROTATE_MS = 12 * 3_600_000;
 /**
  * Sockets are accepted here and handed to the HTTP(S) server by hand, so that server's own no-delay default never
  * reaches them. With Nagle left on, a browser's first byte over HTTPS waited about 40 ms for an ACK the browser holds
@@ -212,6 +218,8 @@ export class DirectListener {
   private readonly http: Server;
   private readonly https: Server | null;
   private readonly h2: Http2SecureServer | null;
+  private doorBaseContext: SecureContext | null = null;
+  private doorTicketTimer: NodeJS.Timeout | null = null;
   private readonly wss: WebSocketServer;
   private readonly sockets = new Set<Socket>();
   private readonly clients = new Set<WebSocket>();
@@ -252,11 +260,26 @@ export class DirectListener {
     this.https?.on('upgrade', onUpgrade);
     this.https?.on('tlsClientError', () => {});
     this.h2 = options.door ? this.doorServer(options.door, onRequest, onUpgrade) : null;
+    if (options.door) {
+      // Share one base SecureContext (and its ticket keys) across door sockets so TLS session resumption works;
+      // without one, Node creates a fresh SSL_CTX with new ticket keys for every socket and never reuses sessions.
+      const makeBase = () => createSecureContext({ minVersion: 'TLSv1.2', ticketKeys: randomBytes(48) });
+      this.doorBaseContext = makeBase();
+      this.doorTicketTimer = setInterval(() => {
+        this.doorBaseContext = makeBase();
+      }, DOOR_TICKET_KEY_ROTATE_MS);
+      this.doorTicketTimer.unref?.();
+    }
     this.wss = new WebSocketServer({
       noServer: true,
       maxPayload: DIRECT_MAX_MESSAGE_BYTES,
       perMessageDeflate: false,
-      handleProtocols: (protocols) => (protocols.has(DIRECT_SUBPROTOCOL) ? DIRECT_SUBPROTOCOL : false),
+      handleProtocols: (protocols) => {
+        if (protocols.has(DIRECT_SUBPROTOCOL_V2_INTERACTIVE)) return DIRECT_SUBPROTOCOL_V2_INTERACTIVE;
+        if (protocols.has(DIRECT_SUBPROTOCOL_V2_BULK)) return DIRECT_SUBPROTOCOL_V2_BULK;
+        if (protocols.has(DIRECT_SUBPROTOCOL)) return DIRECT_SUBPROTOCOL;
+        return false;
+      },
     });
   }
 
@@ -312,6 +335,8 @@ export class DirectListener {
 
   async close(): Promise<void> {
     this.listening = false;
+    if (this.doorTicketTimer) clearInterval(this.doorTicketTimer);
+    this.doorTicketTimer = null;
     for (const ws of this.clients) ws.terminate();
     this.clients.clear();
     for (const socket of this.sockets) socket.destroy();
@@ -435,6 +460,7 @@ export class DirectListener {
     const tls = new TLSSocket(stream, {
       isServer: true,
       server: this.h2 as never,
+      ...(this.doorBaseContext ? { secureContext: this.doorBaseContext } : {}),
       minVersion: 'TLSv1.2',
       ALPNProtocols: ['h2', 'http/1.1'],
       SNICallback: (name, cb) => {
@@ -628,7 +654,13 @@ export class DirectListener {
     const offered = String(req.headers['sec-websocket-protocol'] ?? '')
       .split(',')
       .map((p) => p.trim());
-    if (!offered.includes(DIRECT_SUBPROTOCOL)) {
+    const supported = offered.some(
+      (p) =>
+        p === DIRECT_SUBPROTOCOL_V2_INTERACTIVE ||
+        p === DIRECT_SUBPROTOCOL_V2_BULK ||
+        p === DIRECT_SUBPROTOCOL,
+    );
+    if (!supported) {
       refuse(400, 'Bad Request');
       return;
     }
@@ -690,6 +722,13 @@ export class DirectListener {
       this.clients.delete(ws);
     });
     ws.on('error', () => ws.terminate());
+    // Fast-open v2: connection class was negotiated in the WebSocket subprotocol, so skip DirectHello/DirectWelcome
+    // and attach the binary byte stream synchronously before the client's first Noise message arrives.
+    const v2Class = directClassOfSubprotocol(ws.protocol);
+    if (v2Class !== null) {
+      this.admitAndStart(ws, meta, { t: 'hello', v: DIRECT_PROTOCOL_VERSION, class: v2Class }, false);
+      return;
+    }
     const helloTimer = setTimeout(() => {
       this.counts.badHellos += 1;
       this.guard.failed(meta.remote);
@@ -706,19 +745,31 @@ export class DirectListener {
         ws.close(DIRECT_CLOSE.badHello, isBinary ? 'binary before welcome' : parsed?.error.slice(0, 100));
         return;
       }
-      const admit = this.options.admit();
-      if (admit === 'full') {
-        ws.close(DIRECT_CLOSE.rateLimited, 'busy');
-        return;
-      }
-      if (admit !== 'ok') {
-        ws.close(DIRECT_CLOSE.draining, JSON.stringify({ retryAfterMs: admit.draining }));
-        return;
-      }
-      if (!this.guard.beginHandshake(meta.remote)) {
-        ws.close(DIRECT_CLOSE.rateLimited, 'handshakes');
-        return;
-      }
+      this.admitAndStart(ws, meta, parsed.value, true);
+    };
+    ws.on('message', onHello);
+  }
+
+  private admitAndStart(
+    ws: WebSocket,
+    meta: Omit<DirectMeta, 'hello'>,
+    hello: DirectHello,
+    sendWelcome: boolean,
+  ): void {
+    const admit = this.options.admit();
+    if (admit === 'full') {
+      ws.close(DIRECT_CLOSE.rateLimited, 'busy');
+      return;
+    }
+    if (admit !== 'ok') {
+      ws.close(DIRECT_CLOSE.draining, JSON.stringify({ retryAfterMs: admit.draining }));
+      return;
+    }
+    if (!this.guard.beginHandshake(meta.remote)) {
+      ws.close(DIRECT_CLOSE.rateLimited, 'handshakes');
+      return;
+    }
+    if (sendWelcome) {
       ws.send(
         JSON.stringify(
           DirectWelcome.parse({
@@ -729,33 +780,32 @@ export class DirectListener {
           }),
         ),
       );
-      // Synchronously, so no binary message is missed: from here the socket is a byte stream.
-      let stream: ByteStream;
-      try {
-        stream = nodeWebSocketByteStream(ws as never, { maxMessageBytes: DIRECT_MAX_MESSAGE_BYTES });
-      } catch (err) {
+    }
+    // Synchronously, so no binary message is missed: from here the socket is a byte stream.
+    let stream: ByteStream;
+    try {
+      stream = nodeWebSocketByteStream(ws as never, { maxMessageBytes: DIRECT_MAX_MESSAGE_BYTES });
+    } catch (err) {
+      this.guard.endHandshake(meta.remote);
+      this.options.log.warn({ err: String(err) }, 'direct: connection failed');
+      ws.terminate();
+      return;
+    }
+    void this.options
+      .onStream(stream, { ...meta, hello })
+      .catch(() => 'failed' as const)
+      .then((outcome) => {
         this.guard.endHandshake(meta.remote);
-        this.options.log.warn({ err: String(err) }, 'direct: connection failed');
-        ws.terminate();
-        return;
-      }
-      void this.options
-        .onStream(stream, { ...meta, hello: parsed.value })
-        .catch(() => 'failed' as const)
-        .then((outcome) => {
-          this.guard.endHandshake(meta.remote);
-          if (outcome === 'session') {
-            this.counts.sessions += 1;
-            this.sessions += 1;
-            ws.once('close', () => {
-              this.sessions -= 1;
-            });
-            return;
-          }
-          this.counts[outcome] += 1;
-          this.guard.failed(meta.remote);
-        });
-    };
-    ws.on('message', onHello);
+        if (outcome === 'session') {
+          this.counts.sessions += 1;
+          this.sessions += 1;
+          ws.once('close', () => {
+            this.sessions -= 1;
+          });
+          return;
+        }
+        this.counts[outcome] += 1;
+        this.guard.failed(meta.remote);
+      });
   }
 }

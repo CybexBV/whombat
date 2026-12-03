@@ -177,7 +177,7 @@ type Phase =
   | { kind: 'changed' }
   | { kind: 'signout-failed' }
   | { kind: 'enrol'; key: EndpointKey; known: KnownAppliance; box: DirectIdentity }
-  | { kind: 'open'; key: EndpointKey; known: KnownAppliance; box: DirectIdentity }
+  | { kind: 'open'; key: EndpointKey; known: KnownAppliance; box: DirectIdentity | null }
   /** *Use as a screen* (desk-display-web.md AP-5961): this browser shows the box's screen for everyone. */
   | { kind: 'screen'; known: KnownAppliance };
 
@@ -230,26 +230,48 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
     void attempt;
     let live = true;
     (async () => {
-      const box = await env.identity();
+      const r = registry();
+      const existing = r.list()[0];
+      // Returning enrolled browser: skip GET /v1/direct and connect right away once the key loads.
+      // Noise XX cryptographically verifies the pinned peerId (and strictIdentity stops on mismatch).
+      if (existing?.enrolled && !screenModeOn(existing.peerId)) {
+        let key: EndpointKey;
+        try {
+          key = await loadOrCreateEndpointKey();
+        } catch (error) {
+          if (!live) return;
+          if (error instanceof EndpointKeyUnavailableError)
+            return setPhase({ kind: 'unsupported', reason: error.reason });
+          throw error;
+        }
+        if (!live) return;
+        leaveLinkPage();
+        spendPasskeyAsk();
+        setPhase({ kind: 'open', key, known: existing, box: null });
+        return;
+      }
+      // First visit or unenrolled browser: fetch identity and load the IndexedDB key in parallel.
+      const [box, keyOutcome] = await Promise.all([
+        env.identity(),
+        loadOrCreateEndpointKey().then(
+          (key) => ({ ok: true as const, key }),
+          (error: unknown) => ({ ok: false as const, error }),
+        ),
+      ]);
       if (!live) return;
       if (!box) return setPhase({ kind: 'unreachable' });
       const peerId = box.appliance;
-      const r = registry();
-      const pinned = r.get(peerId) ?? r.list()[0];
+      const pinned = r.get(peerId) ?? existing;
       if (pinned && pinned.peerId !== peerId) return setPhase({ kind: 'changed' });
       const known =
         pinned ?? pinnedRecord({ device: peerId, orgId: BOX_ORG, name: null, peerId, source: 'box' });
       if (!pinned) r.put(known);
-      let key: EndpointKey;
-      try {
-        key = await loadOrCreateEndpointKey();
-      } catch (error) {
-        if (!live) return;
-        if (error instanceof EndpointKeyUnavailableError)
-          return setPhase({ kind: 'unsupported', reason: error.reason });
-        throw error;
+      if (!keyOutcome.ok) {
+        if (keyOutcome.error instanceof EndpointKeyUnavailableError)
+          return setPhase({ kind: 'unsupported', reason: keyOutcome.error.reason });
+        throw keyOutcome.error;
       }
-      if (!live) return;
+      const key = keyOutcome.key;
       // A browser left showing the box's screen shows it again (its own key, not the person's).
       if (screenModeOn(peerId) && !linkOnThisPage()) return setPhase({ kind: 'screen', known });
       // An enrolled browser that opens a link goes on into the app: the link isn't for it, nor is `#passkey`.
@@ -424,7 +446,10 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
         registry().put({ ...known, enrolled: false });
         setAttempt((n) => n + 1);
       }}
-      onForget={() => void signOut()}
+      onForget={() => {
+        registry().clear();
+        void signOut();
+      }}
       onGone={() => setAttempt((n) => n + 1)}
       onAccount={(accountId) => registry().put({ ...known, enrolled: true, accountId })}
       hasOthers={false}
@@ -435,7 +460,7 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
         host: env.ownAddress?.() ?? null,
         ...setupWay(),
       }}
-      edition={box.edition ?? 'commercial'}
+      {...(box?.edition && { edition: box.edition })}
       connectReturn={connectReturn}
       onConnectReturned={() => setConnectReturn(null)}
     />

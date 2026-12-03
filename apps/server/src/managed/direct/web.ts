@@ -155,22 +155,81 @@ export function directWeb(root: string): DirectWeb | null {
   const indexFile = join(base, 'index.html');
   if (!existsSync(indexFile)) return null;
 
-  const sendIndex = (req: IncomingMessage, res: ServerResponse) => {
-    // Read per request: an update replaces the build under a running server.
-    let html: Buffer;
+  interface CachedIndex {
+    mtimeMs: number;
+    size: number;
+    raw: { body: Buffer; stat: Stats; etag: string };
+    variants: { name: 'br' | 'gzip'; body: Buffer; stat: Stats; etag: string }[];
+  }
+  let cachedIndex: CachedIndex | null = null;
+
+  const loadIndex = (): CachedIndex | null => {
+    const stat = fileStat(indexFile);
+    if (!stat) {
+      cachedIndex = null;
+      return null;
+    }
+    if (cachedIndex && cachedIndex.mtimeMs === stat.mtimeMs && cachedIndex.size === stat.size)
+      return cachedIndex;
+    let body: Buffer;
     try {
-      html = readFileSync(indexFile);
+      body = readFileSync(indexFile);
     } catch {
+      cachedIndex = null;
+      return null;
+    }
+    const variants: CachedIndex['variants'] = [];
+    for (const e of ENCODINGS) {
+      const variantStat = fileStat(indexFile + e.ext);
+      if (!variantStat) continue;
+      try {
+        variants.push({
+          name: e.name,
+          body: readFileSync(indexFile + e.ext),
+          stat: variantStat,
+          etag: etagOf(variantStat, e.name),
+        });
+      } catch {
+        // Sibling disappeared mid-update: serve the uncompressed index instead.
+      }
+    }
+    cachedIndex = {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      raw: { body, stat, etag: etagOf(stat, null) },
+      variants,
+    };
+    return cachedIndex;
+  };
+
+  const sendIndex = (req: IncomingMessage, res: ServerResponse) => {
+    // Re-checked by stat per request so an update replacing the build under a running server takes effect immediately,
+    // while unchanged loads stay in memory and answer 304 on matching ETag.
+    const index = loadIndex();
+    if (!index) {
       sendText(res, 503, 'The web app is being updated. Try again in a moment.');
       return;
     }
-    res.writeHead(200, {
+    const ok = index.variants.length ? accepted(req.headers['accept-encoding']) : null;
+    const chosen = index.variants.find((v) => ok?.has(v.name)) ?? null;
+    const sent = chosen ?? index.raw;
+    const headers: Record<string, string> = {
       ...DIRECT_HEADERS,
       'content-type': TYPES['.html'] as string,
-      'cache-control': CACHE_NONE,
-      'content-length': String(html.length),
-    });
-    res.end(req.method === 'HEAD' ? undefined : html);
+      'cache-control': CACHE_REVALIDATE,
+      'last-modified': sent.stat.mtime.toUTCString(),
+      etag: sent.etag,
+      ...(index.variants.length ? { vary: 'Accept-Encoding' } : {}),
+      ...(chosen ? { 'content-encoding': chosen.name } : {}),
+    };
+    if (req.headers['if-none-match'] === sent.etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    headers['content-length'] = String(sent.body.length);
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : sent.body);
   };
 
   return {

@@ -16,17 +16,19 @@
  * `createRoutedConnector` gives it a head start over the relay: the relay starts beside it after a second, or at once
  * when every route failed, and the first to open is used (docs/app/decisions/open-speed.md).
  */
+import { DIRECT_HEARTBEAT_MS, DIRECT_MAX_MESSAGE_BYTES } from '@whombat/protocol';
 import {
   DIRECT_CLOSE,
   DIRECT_SUBPROTOCOL,
   type DirectHello,
+  directSubprotocolV2,
   parseDirectDownstream,
 } from '@whombat/protocol/direct';
 import type { DirectRoute } from '@whombat/protocol/session';
 import {
   type ByteStreamLike,
+  type DirectSocketFactory,
   type RelaySocket,
-  type RelaySocketFactory,
   relayCloseReason,
   type SecureChannelPort,
   type SecureConnectionLike,
@@ -44,7 +46,7 @@ export interface DirectConnectorOptions<Identity> {
   identity: () => Promise<Identity>;
   /** The box's identity to pin (full PeerId). */
   appliance: { peerId: string };
-  socket?: RelaySocketFactory;
+  socket?: DirectSocketFactory;
   /**
    * One route's socket open and `hello` → `welcome`. Default 3 s: a box on the same network answers at once, and an
    * address on a network the device has left never does.
@@ -60,6 +62,16 @@ export interface DirectConnectorOptions<Identity> {
   handshakeTimeoutMs?: number;
   /** The route that opened (the next connection tries it first). */
   onRoute?: (route: DirectRoute) => void;
+  /**
+   * Single-origin pages (the box's own page) surface `PEER_MISMATCH` as `identity_mismatch` instead of treating it as a
+   * stale route (`offline`), so a swapped box triggers the identity stop even without a prior `GET /v1/direct`.
+   */
+  strictIdentity?: boolean;
+  /**
+   * Current network identifier (e.g. `wifi|192.168.1.5`, `cellular|`). When it changes, the remembered last-working
+   * route is cleared so the preferred route order (LAN first on Wi-Fi) is tried fresh.
+   */
+  networkKey?: () => string | null | undefined;
 }
 
 /** Why a direct dial ended before the welcome: the next route, then the relay, are tried whatever it was. */
@@ -77,9 +89,13 @@ function directCloseReason(code: number): DisconnectReason {
   return relayCloseReason(code).reason;
 }
 
-/** Opens the direct socket, says hello and resolves with `wrap(socket)` on the box's welcome (synchronously). */
+/**
+ * Opens the direct socket and resolves with `wrap(socket)` synchronously once the binary phase begins:
+ * on `open` when the box negotiates v2 (no `DirectHello`/`DirectWelcome` RTT), or on `DirectWelcome` when an older
+ * box negotiates v1.
+ */
 export function dialDirect<T>(
-  socketFactory: RelaySocketFactory,
+  socketFactory: DirectSocketFactory,
   request: { url: string; class: 'interactive' | 'bulk'; timeoutMs: number; signal: AbortSignal },
   wrap: (socket: RelaySocket, welcome: { maxMessage: number; heartbeatMs: number }) => T,
 ): Promise<T> {
@@ -88,9 +104,10 @@ export function dialDirect<T>(
       reject(new ConnectError('closed'));
       return;
     }
+    const v2 = directSubprotocolV2(request.class);
     let socket: RelaySocket;
     try {
-      socket = socketFactory(request.url, DIRECT_SUBPROTOCOL);
+      socket = socketFactory(request.url, [v2, DIRECT_SUBPROTOCOL]);
     } catch (error) {
       reject(new ConnectError('offline', String(error)));
       return;
@@ -123,6 +140,12 @@ export function dialDirect<T>(
     const onAbort = () => fail(new ConnectError('closed'));
     request.signal.addEventListener('abort', onAbort, { once: true });
     const onOpen = () => {
+      if (socket.protocol === v2) {
+        done = true;
+        cleanup();
+        resolve(wrap(socket, { maxMessage: DIRECT_MAX_MESSAGE_BYTES, heartbeatMs: DIRECT_HEARTBEAT_MS }));
+        return;
+      }
       const hello: DirectHello = { t: 'hello', v: 1, class: request.class };
       socket.send(JSON.stringify(hello));
     };
@@ -151,8 +174,8 @@ export function dialDirect<T>(
   });
 }
 
-function defaultSocket(url: string, protocol: string): RelaySocket {
-  const Ctor = (globalThis as { WebSocket?: new (u: string, p: string) => RelaySocket }).WebSocket;
+function defaultSocket(url: string, protocol: string | string[]): RelaySocket {
+  const Ctor = (globalThis as { WebSocket?: new (u: string, p: string | string[]) => RelaySocket }).WebSocket;
   if (!Ctor) throw new Error('No WebSocket implementation');
   return new Ctor(url, protocol);
 }
@@ -169,6 +192,7 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
   const socketFactory = options.socket ?? defaultSocket;
   const staggerMs = options.staggerMs ?? 250;
   let last: string | null = null;
+  let lastNetwork: string | null | undefined;
 
   /**
    * Dials `routes` in order, each `staggerMs` after the one before or as soon as that one failed, and resolves with the
@@ -259,9 +283,11 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
       );
     } catch (error) {
       answered.socket.close(1000);
-      // Another box at an address this one had (SC-12): this route doesn't lead to it now.
-      if (error instanceof ConnectError && error.reason === 'identity_mismatch')
+      if (error instanceof ConnectError && error.reason === 'identity_mismatch') {
+        if (options.strictIdentity) throw error;
+        // Another box at a remembered address on a multi-route client: try the other routes instead of hard-stopping.
         throw new ConnectError('offline', 'Another Whombat answered at this address.');
+      }
       throw error;
     }
     return secureWire(
@@ -274,6 +300,11 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
 
   return {
     async connect(request: ConnectRequest): Promise<WireConnection> {
+      const net = options.networkKey?.();
+      if (net !== undefined && net !== lastNetwork) {
+        lastNetwork = net;
+        last = null;
+      }
       const all = options.routes();
       if (!all.length) throw new ConnectError('offline', 'No way to reach the Whombat directly.');
       let routes = [...all].sort((a, b) => Number(b.socket === last) - Number(a.socket === last));
@@ -288,7 +319,13 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
           options.onRoute?.(answered.route);
           return wire;
         } catch (error) {
-          if (!(error instanceof ConnectError) || error.reason === 'closed' || !routes.length) throw error;
+          if (
+            !(error instanceof ConnectError) ||
+            error.reason === 'closed' ||
+            error.reason === 'identity_mismatch' ||
+            !routes.length
+          )
+            throw error;
         }
       }
     },
@@ -314,6 +351,11 @@ export interface RoutedConnectorOptions {
   now?: () => number;
   /** Which way the last connection went (for the connection strip and diagnostics). */
   onWay?: (way: 'direct' | 'relay') => void;
+  /**
+   * Current network identifier (e.g. `wifi|192.168.1.5`, `cellular|`). When it changes, any direct-route pause clears
+   * immediately so returning to home Wi-Fi tries the box directly instead of waiting out `directPauseMs`.
+   */
+  networkKey?: () => string | null | undefined;
 }
 
 /**
@@ -327,6 +369,7 @@ export function createRoutedConnector(options: RoutedConnectorOptions): SessionC
   const pauseMs = options.directPauseMs ?? 60_000;
   const relayAfterMs = options.relayAfterMs ?? 1000;
   let directPausedAt: number | null = null;
+  let lastNetwork: string | null | undefined;
 
   /** Direct and the relay, the relay `relayAfterMs` later: the first to open is used, the other given up. */
   function race(
@@ -419,6 +462,11 @@ export function createRoutedConnector(options: RoutedConnectorOptions): SessionC
 
   return {
     async connect(request: ConnectRequest): Promise<WireConnection> {
+      const net = options.networkKey?.();
+      if (net !== undefined && net !== lastNetwork) {
+        lastNetwork = net;
+        directPausedAt = null;
+      }
       const { direct, relay } = options;
       const tryDirect = direct && (!relay || directPausedAt === null || now() - directPausedAt >= pauseMs);
       if (direct && tryDirect && relay) return race(direct, relay, request);

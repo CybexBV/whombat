@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Duplex } from 'node:stream';
 import { createSecureContext, connect as tlsConnect } from 'node:tls';
-import { DIRECT_SUBPROTOCOL } from '@whombat/protocol/direct';
+import { DIRECT_SUBPROTOCOL, DIRECT_SUBPROTOCOL_V2_INTERACTIVE } from '@whombat/protocol/direct';
 import { BOX_ASSET_LINKS } from '@whombat/protocol/own-address';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
@@ -208,6 +208,33 @@ describe('the own address over HTTP/2 and HTTP/1.1', () => {
     });
     expect(err).toBeInstanceOf(Error);
   });
+
+  it('reuses TLS sessions across repeat connections to the door', async () => {
+    const requestOnce = (session?: Buffer) =>
+      new Promise<{ reused: boolean; ticket?: Buffer }>((resolve, reject) => {
+        let ticket: Buffer | undefined;
+        const socket = tlsConnect({
+          ...tlsOptions(),
+          ALPNProtocols: ['http/1.1'],
+          ...(session ? { session } : {}),
+        });
+        socket.on('session', (t) => {
+          ticket = t;
+        });
+        socket.once('secureConnect', () => {
+          const reused = socket.isSessionReused();
+          socket.write(`GET /robots.txt HTTP/1.1\r\nHost: ${HOST}\r\nConnection: close\r\n\r\n`);
+          socket.on('data', () => {});
+          socket.once('end', () => resolve({ reused, ...(ticket ? { ticket } : {}) }));
+        });
+        socket.once('error', reject);
+      });
+    const first = await requestOnce();
+    expect(first.reused).toBe(false);
+    expect(first.ticket).toBeInstanceOf(Buffer);
+    const second = await requestOnce(first.ticket);
+    expect(second.reused).toBe(true);
+  });
 });
 
 describe('two hosts for a while after a rename', () => {
@@ -340,6 +367,26 @@ describe('the WebSocket on the own address', () => {
     if ('ws' in native) native.ws.close();
     expect(await open('https://app.whombat.test')).toMatchObject({ closed: 4403 });
     expect(await open(`https://${HOST}:8443`)).toMatchObject({ closed: 4403 });
+  });
+
+  it('starts binary immediately on v2 fast-open over the own-address door', async () => {
+    const ws = new WebSocket(
+      `wss://${HOST}/v1/direct`,
+      [DIRECT_SUBPROTOCOL_V2_INTERACTIVE, DIRECT_SUBPROTOCOL],
+      {
+        createConnection: () => tlsConnect({ ...tlsOptions(), ALPNProtocols: ['http/1.1'] }),
+        origin: `https://${HOST}`,
+      } as WebSocket.ClientOptions,
+    );
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    expect(ws.protocol).toBe(DIRECT_SUBPROTOCOL_V2_INTERACTIVE);
+    const echoed = new Promise<Buffer>((resolve) => ws.once('message', (m) => resolve(m as Buffer)));
+    ws.send(Buffer.from([4, 5, 6]));
+    expect([...(await echoed)]).toEqual([4, 5, 6]);
+    ws.close();
   });
 });
 

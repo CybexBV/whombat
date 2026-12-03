@@ -189,7 +189,7 @@ async function openDevSession(
   const identity = await generateIdentity();
   const wsUrl = `ws://${host}:${port}${DIRECT_PATH}`;
   const webUrl = `http://${host}:${port}`;
-  const socketFactory = (url: string, protocol: string): RelaySocket =>
+  const socketFactory = (url: string, protocol: string | string[]): RelaySocket =>
     new WebSocket(url, protocol) as unknown as RelaySocket;
 
   const makeConnector = () =>

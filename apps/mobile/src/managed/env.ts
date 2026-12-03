@@ -5,13 +5,13 @@
  * way, with native ChaCha20-Poly1305 when its self-test passes (AP-26). The same `createSecureSession` as the web sits on
  * top.
  */
+import NetInfo from '@react-native-community/netinfo';
 import {
   type ControlApi,
   clientBuildNumber,
   controlTickets,
   createHttpControl,
   fingerprintOf,
-  ownAddressRoute,
 } from '@whombat/client/managed';
 import { secureChannelPort } from '@whombat/client/secure-channel';
 import {
@@ -21,15 +21,17 @@ import {
   type RelaySocket,
   type SessionConnector,
 } from '@whombat/client/session';
-import { type DirectAddresses, directRoutesFor } from '@whombat/protocol/session';
+import type { DirectAddresses } from '@whombat/protocol/session';
 import type { Identity } from '@whombat/secure-channel';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import { mobileTranslator } from '../i18n/translate';
+import { type NetSnapshot, networkKey } from './background';
 import { CONTROL_URL } from './config';
 import { deleteEndpointIdentity, loadOrCreateEndpointIdentity } from './keys';
 import { checkedNativeCrypto } from './nativeCrypto';
+import { MOBILE_DIRECT_STAGGER_MS, mobileDirectRoutes } from './routes';
 import { secureStore } from './secureStore';
 import { secretTokenStore } from './stores';
 
@@ -58,7 +60,7 @@ export interface ConnectTarget {
    * the relay or control's tickets (it has neither).
    */
   directOnly?: boolean;
-  /** The box's own address (`https://<host>/`, own-address.md): dialed first, before the direct ways. */
+  /** The box's own address (`https://<host>/`): tried after LAN and Tailscale on Wi-Fi, or right away on cellular. */
   own?: () => string | null | undefined;
 }
 
@@ -112,7 +114,7 @@ export function phoneClient(build: string) {
  * given. A native app has no web origin, and the relay (and the box's direct listener) treat a missing Origin as a
  * native client (MA-05); an empty value is read as missing, so that is what the app sends (AP-28).
  */
-function relaySocket(url: string, protocol: string): RelaySocket {
+function relaySocket(url: string, protocol: string | string[]): RelaySocket {
   const Ctor = WebSocket as unknown as new (
     url: string,
     protocols: string | string[],
@@ -123,16 +125,31 @@ function relaySocket(url: string, protocol: string): RelaySocket {
 
 export function createMobileEnvironment(controlUrl: string = CONTROL_URL): ManagedEnvironment {
   const control = createHttpControl(controlUrl, { tokens: secretTokenStore(secureStore) });
+  // Track the active network so LAN routes are skipped on cellular and remembered routes reset on network switches.
+  let currentNet: NetSnapshot | null = null;
+  void NetInfo.fetch()
+    .then((n) => {
+      currentNet = n;
+    })
+    .catch(() => {});
+  NetInfo.addEventListener((n) => {
+    currentNet = n;
+  });
+  const currentNetKey = () => (currentNet ? networkKey(currentNet) : undefined);
   return {
     control,
     connector(t) {
-      // Native AEAD when it matches the pure-JS one exactly (AP-26, checked once: AP-891); pure JS otherwise.
+      // Native AEAD when it matches the pure-JS one exactly, pure JS otherwise.
       const crypto = checkedNativeCrypto();
-      const secure = secureChannelPort(crypto ? { crypto } : {});
-      if (t.directOnly) return directConnector(t, secure);
+      // 2 MiB doubles bulk BDP on mobile while leaving 4x headroom below the 8 MiB React Native transport cap.
+      const secure = secureChannelPort({
+        ...(crypto ? { crypto } : {}),
+        receiveWindowBytes: 2 * 1024 * 1024,
+      });
+      if (t.directOnly) return directConnector(t, secure, () => currentNet, currentNetKey);
       const relay = createManagedConnector({
         // Control's refusals by name, as on the web: signed out, or a Whombat that's retired or not this
-        // organization's (AP-693).
+        // organization's.
         tickets: controlTickets(control, t),
         secure,
         identity: async () => t.key.identity,
@@ -142,24 +159,32 @@ export function createMobileEnvironment(controlUrl: string = CONTROL_URL): Manag
       });
       const { direct } = t;
       if (t.channel !== 'app' || (!direct && !t.own)) return relay;
-      return createRoutedConnector({ direct: directConnector(t, secure), relay });
+      return createRoutedConnector({
+        direct: directConnector(t, secure, () => currentNet, currentNetKey),
+        relay,
+        networkKey: currentNetKey,
+      });
     },
   };
 }
 
 /**
- * Straight to the box on the ways `t.direct` names (its last welcome's, or a link's): the phone opens both `ws://` (the
- * local network; cleartext is allowed for it, AP-5377) and `wss://`.
+ * Straight to the box on the ways `t.direct` and `t.own` name: LAN first on Wi-Fi, then Tailscale, then the box's
+ * own address; on cellular private LAN addresses are skipped so Tailscale or the own address starts immediately.
  */
-function directConnector(t: ConnectTarget, secure: ReturnType<typeof secureChannelPort>): SessionConnector {
+function directConnector(
+  t: ConnectTarget,
+  secure: ReturnType<typeof secureChannelPort>,
+  network: () => NetSnapshot | null,
+  netKey: () => string | null | undefined,
+): SessionConnector {
   return createDirectConnector({
-    routes: () => {
-      const own = ownAddressRoute(t.own?.());
-      return [...(own ? [own] : []), ...directRoutesFor(t.direct?.(), { secureOnly: false })];
-    },
+    routes: () => mobileDirectRoutes({ direct: t.direct?.(), own: t.own?.(), network: network() }),
     secure,
     identity: async () => t.key.identity,
     appliance: { peerId: t.peerId },
     socket: relaySocket,
+    staggerMs: MOBILE_DIRECT_STAGGER_MS,
+    networkKey: netKey,
   });
 }

@@ -11,7 +11,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSecureContext, type TLSSocket } from 'node:tls';
 import { gzipSync } from 'node:zlib';
-import { DIRECT_CLOSE, DIRECT_SUBPROTOCOL } from '@whombat/protocol/direct';
+import {
+  DIRECT_CLOSE,
+  DIRECT_SUBPROTOCOL,
+  DIRECT_SUBPROTOCOL_V2_BULK,
+  DIRECT_SUBPROTOCOL_V2_INTERACTIVE,
+} from '@whombat/protocol/direct';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { silentLogger } from '../../services';
@@ -179,6 +184,34 @@ describe('the direct WebSocket', () => {
     ws.close();
   });
 
+  it('starts binary immediately on v2 fast-open subprotocols without hello/welcome', async () => {
+    for (const [proto, cls] of [
+      [DIRECT_SUBPROTOCOL_V2_INTERACTIVE, 'interactive'],
+      [DIRECT_SUBPROTOCOL_V2_BULK, 'bulk'],
+    ] as const) {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/direct`, [proto, DIRECT_SUBPROTOCOL], {
+        headers: { host: `127.0.0.1:${port}` },
+      });
+      await new Promise<void>((resolve, reject) => {
+        ws.once('open', () => resolve());
+        ws.once('error', reject);
+      });
+      expect(ws.protocol).toBe(proto);
+      const echoed = new Promise<Buffer>((resolve) => ws.once('message', (m) => resolve(m as Buffer)));
+      ws.send(Buffer.from([9, 8, 7]));
+      expect([...(await echoed)]).toEqual([9, 8, 7]);
+      expect(metas.at(-1)?.hello).toEqual({ t: 'hello', v: 1, class: cls });
+      ws.close();
+    }
+    // Capacity / drain refusals still apply on v2.
+    admit = 'full';
+    const busy = new WebSocket(`ws://127.0.0.1:${port}/v1/direct`, [DIRECT_SUBPROTOCOL_V2_INTERACTIVE], {
+      headers: { host: `127.0.0.1:${port}` },
+    });
+    const code = await new Promise<number>((resolve) => busy.once('close', (c) => resolve(c)));
+    expect(code).toBe(DIRECT_CLOSE.rateLimited);
+  });
+
   it('closes 4400 on a bad or binary hello', async () => {
     for (const text of ['{"t":"hello","v":2,"class":"interactive"}', 'not json']) {
       const { ws } = await open();
@@ -274,12 +307,16 @@ describe('the direct WebSocket', () => {
 });
 
 describe('the page on the direct listener', () => {
-  it('serves the web build: the shell never cached, assets for a year, precompressed when accepted', async () => {
+  it('serves the web build: the shell revalidates with ETag, assets for a year, precompressed when accepted', async () => {
     const shell = await fetchText('/');
     expect(shell).toMatchObject({ status: 200, body: '<!doctype html><title>Whombat</title>' });
-    expect(shell.headers['cache-control']).toBe('no-store, max-age=0');
+    expect(shell.headers['cache-control']).toBe('no-cache');
+    expect(shell.headers.etag).toBeTruthy();
     expect(shell.headers['x-frame-options']).toBe('DENY');
     expect(shell.headers['strict-transport-security']).toBeUndefined();
+    const notModified = await fetchText('/', { 'if-none-match': String(shell.headers.etag) });
+    expect(notModified.status).toBe(304);
+    expect(notModified.body).toBe('');
     expect((await fetchText('/burrow/c/general')).body).toContain('<title>Whombat');
     const asset = await fetchText('/assets/app-1a2b.js', { 'accept-encoding': 'gzip' });
     expect(asset.headers['content-encoding']).toBe('gzip');

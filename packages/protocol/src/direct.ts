@@ -26,7 +26,26 @@ import { PeerIdString } from './session/common.js';
 /** Where the box's direct listener takes the WebSocket. */
 export const DIRECT_PATH = '/v1/direct';
 export const DIRECT_SUBPROTOCOL = 'whombat-direct.v1';
+/**
+ * Fast-open direct subprotocols: carry the connection class in the WebSocket subprotocol negotiation so binary
+ * Noise bytes start immediately on `open`, saving the `DirectHello`/`DirectWelcome` round trip. Clients offer
+ * `[directSubprotocolV2(cls), DIRECT_SUBPROTOCOL]` so older boxes fall back to v1 cleanly.
+ */
+export const DIRECT_SUBPROTOCOL_V2_INTERACTIVE = 'whombat-direct.v2.interactive';
+export const DIRECT_SUBPROTOCOL_V2_BULK = 'whombat-direct.v2.bulk';
 export const DIRECT_PROTOCOL_VERSION = 1;
+
+/** The v2 fast-open subprotocol for `cls`. */
+export function directSubprotocolV2(cls: RelayClass): string {
+  return cls === 'bulk' ? DIRECT_SUBPROTOCOL_V2_BULK : DIRECT_SUBPROTOCOL_V2_INTERACTIVE;
+}
+
+/** Connection class named by a v2 fast-open subprotocol, or null for v1 / unknown subprotocols. */
+export function directClassOfSubprotocol(protocol: string | undefined): RelayClass | null {
+  if (protocol === DIRECT_SUBPROTOCOL_V2_INTERACTIVE) return 'interactive';
+  if (protocol === DIRECT_SUBPROTOCOL_V2_BULK) return 'bulk';
+  return null;
+}
 /**
  * The box's direct port, on its local-network addresses and its Tailscale name (HE-51: the only port the firewall opens
  * inbound, and only on the local network and `tailscale0`). The listener answers the page for browsers

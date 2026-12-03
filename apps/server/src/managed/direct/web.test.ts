@@ -4,11 +4,12 @@
 
 import { once } from 'node:events';
 import type * as fs from 'node:fs';
-import { mkdirSync, mkdtempSync, type ReadStream, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, type ReadStream, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { brotliCompressSync, brotliDecompressSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { directWeb } from './web';
 
@@ -79,5 +80,64 @@ describe('a page file on the direct listener', () => {
     if (!second || second === stream) throw new Error('no second file opened');
     await closed(second);
     expect(second.closed).toBe(true);
+  });
+
+  it('serves precompressed index.html with ETag 304 and picks up live updates', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wb-direct-index-'));
+    const html1 = '<!doctype html><title>Whombat v1</title>'.repeat(40);
+    const html2 = '<!doctype html><title>Whombat v2</title>'.repeat(40);
+    writeFileSync(join(dir, 'index.html'), html1);
+    writeFileSync(join(dir, 'index.html.br'), brotliCompressSync(html1));
+    writeFileSync(join(dir, 'index.html.gz'), gzipSync(html1));
+    const idxWeb = directWeb(dir);
+    if (!idxWeb) throw new Error('no web build');
+    const srv = createServer((req, res) =>
+      idxWeb.serve(req, res, new URL(req.url ?? '/', 'http://box').pathname),
+    );
+    srv.listen(0, '127.0.0.1');
+    await once(srv, 'listening');
+    const idxPort = (srv.address() as AddressInfo).port;
+    const get = (path: string, headers: Record<string, string> = {}) =>
+      new Promise<{ status: number; headers: Record<string, unknown>; body: Buffer }>((resolve, reject) => {
+        const req = request({ host: '127.0.0.1', port: idxPort, path, headers, agent: false }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () =>
+            resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }),
+          );
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    try {
+      const br = await get('/', { 'accept-encoding': 'gzip, br' });
+      expect(br.status).toBe(200);
+      expect(br.headers['content-encoding']).toBe('br');
+      expect(br.headers['cache-control']).toBe('no-cache');
+      expect(br.headers.vary).toBe('Accept-Encoding');
+      expect(brotliDecompressSync(br.body).toString()).toBe(html1);
+
+      const cached = await get('/', {
+        'accept-encoding': 'gzip, br',
+        'if-none-match': String(br.headers.etag),
+      });
+      expect(cached.status).toBe(304);
+      expect(cached.body.length).toBe(0);
+
+      // Replacing the files under the running server invalidates the cache on the next request.
+      writeFileSync(join(dir, 'index.html'), html2);
+      writeFileSync(join(dir, 'index.html.br'), brotliCompressSync(html2));
+      const future = new Date(Date.now() + 5_000);
+      utimesSync(join(dir, 'index.html'), future, future);
+      utimesSync(join(dir, 'index.html.br'), future, future);
+
+      const updated = await get('/', { 'accept-encoding': 'br', 'if-none-match': String(br.headers.etag) });
+      expect(updated.status).toBe(200);
+      expect(brotliDecompressSync(updated.body).toString()).toBe(html2);
+    } finally {
+      srv.closeAllConnections();
+      srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
