@@ -150,12 +150,23 @@ export interface GoogleOAuth {
  * A Google API answered with an error. `enableUrl`: the activation link of a 403 `SERVICE_DISABLED` /
  * `accessNotConfigured` (CN-06); `status` 401 means the access token is no longer good.
  */
+/** What a provider said of a rate limit, in its own codes: never a person's data. */
+export interface RateLimitFacts {
+  /** The provider's own reason (`userRateLimitExceeded`, `RATE_LIMIT_EXCEEDED`, …). */
+  cause?: string | null;
+  /** The quota that ran out, when the answer names it (`ReadRequestsPerMinutePerUser`). */
+  quotaLimit?: string | null;
+  /** When the provider says to try again. */
+  retryAt?: Date | null;
+}
+
 export class GoogleApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
     readonly reason: 'api_disabled' | 'no_scope' | 'not_found' | 'unauthorized' | 'rate_limited' | 'other',
     readonly enableUrl: string | null = null,
+    readonly limit: RateLimitFacts = {},
   ) {
     super(message);
     this.name = 'GoogleApiError';

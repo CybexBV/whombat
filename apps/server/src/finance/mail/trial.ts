@@ -54,8 +54,13 @@ const RUN_MAX_MS = 10 * 60_000;
 const KEEP_MS = 30 * 60_000;
 /** The runs a box keeps at once (the owner's screen and the assistant may each have one); older ones go. */
 const RUNS_PER_BOX = 3;
-/** The waits before asking the mailbox again while it says it is busy, as Google asks of every client. */
-export const BUSY_WAITS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
+/**
+ * The waits before asking the mailbox again while it says it is busy: Google's truncated exponential backoff, up to
+ * 64 seconds, about two minutes in all. Gmail's rate limit outlasted 15 seconds on a 100-mail run.
+ */
+export const BUSY_WAITS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000];
+/** The longest a run waits for the time a mailbox names to try again; a later time ends the waiting. */
+const RETRY_AT_MAX_MS = 2 * 60_000;
 
 /** A mailbox's answer that asks to try again in a moment: slow down (a rate limit), or a passing fault of its own. */
 export function isBusy(err: unknown): boolean {
@@ -66,21 +71,35 @@ export function isBusy(err: unknown): boolean {
 }
 
 /**
- * A call to the mailbox, asked again after each of `waits` while the mailbox says it is busy and `mayWait` allows the
- * wait. Any other answer, and the last busy one, is thrown.
+ * How long to wait before asking a busy mailbox again: the schedule's wait, or until the time the mailbox named when
+ * that is later. Null when that time is more than two minutes away: a test run doesn't wait that long.
+ */
+export function busyWait(err: unknown, scheduled: number, now: number): number | null {
+  const at = err instanceof GoogleApiError ? err.limit.retryAt : null;
+  if (!at) return scheduled;
+  const until = at.getTime() - now;
+  return until > RETRY_AT_MAX_MS ? null : Math.max(scheduled, until);
+}
+
+/**
+ * A call to the mailbox, asked again after each of `waits` (or the later time the mailbox names) while it says it is
+ * busy and `mayWait` allows the wait. Any other answer, and the last busy one, is thrown.
  */
 export async function patiently<T>(
   call: () => Promise<T>,
   waits: readonly number[],
   sleep: (ms: number) => Promise<void>,
   mayWait: (ms: number) => boolean = () => true,
+  now: () => number = Date.now,
 ): Promise<T> {
   for (let i = 0; ; i++) {
     try {
       return await call();
     } catch (err) {
-      const wait = waits[i];
-      if (!isBusy(err) || wait === undefined || !mayWait(wait)) throw err;
+      const scheduled = waits[i];
+      if (!isBusy(err) || scheduled === undefined) throw err;
+      const wait = busyWait(err, scheduled, now());
+      if (wait === null || !mayWait(wait)) throw err;
       await sleep(wait);
     }
   }
@@ -265,9 +284,13 @@ export class FinanceMailTrials {
   private async patiently<T>(run: Run, call: () => Promise<T>): Promise<T> {
     const deadline = run.startedAt + RUN_MAX_MS;
     try {
-      const value = await patiently(call, run.patient ? this.waits : [], this.sleep, (ms) => {
-        return !run.stopped && this.now() + ms <= deadline;
-      });
+      const value = await patiently(
+        call,
+        run.patient ? this.waits : [],
+        this.sleep,
+        (ms) => !run.stopped && this.now() + ms <= deadline,
+        () => this.now(),
+      );
       run.patient = true;
       return value;
     } catch (err) {

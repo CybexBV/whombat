@@ -14,6 +14,10 @@ export interface LoggedError {
   /** What Google answered a mailbox call: its HTTP status and the kind of refusal (`rate_limited`, …). */
   status?: number;
   reason?: GoogleApiError['reason'];
+  /** For a rate limit, Google's own reason, the quota that ran out and when to try again. */
+  cause?: string;
+  quotaLimit?: string;
+  retryAt?: string;
 }
 
 const short = (value: unknown): string | null =>
@@ -26,8 +30,18 @@ export function loggedError(err: unknown): LoggedError {
       details && typeof details === 'object' && !Array.isArray(details) ? short(details.code) : null;
     return { name: err.name, code: own ?? err.code };
   }
-  if (err instanceof GoogleApiError)
-    return { name: err.name, code: null, status: err.status, reason: err.reason };
+  if (err instanceof GoogleApiError) {
+    const { cause, quotaLimit, retryAt } = err.limit;
+    return {
+      name: err.name,
+      code: null,
+      status: err.status,
+      reason: err.reason,
+      ...(cause ? { cause } : {}),
+      ...(quotaLimit ? { quotaLimit } : {}),
+      ...(retryAt ? { retryAt: retryAt.toISOString() } : {}),
+    };
+  }
   if (err instanceof Error) return { name: err.name, code: short((err as { code?: unknown }).code) };
   return { name: typeof err, code: null };
 }

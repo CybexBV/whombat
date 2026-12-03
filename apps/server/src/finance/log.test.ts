@@ -31,5 +31,16 @@ describe('what Finance logs of an error', () => {
     );
     expect(busy).toEqual({ name: 'GoogleApiError', code: null, status: 429, reason: 'rate_limited' });
     expect(JSON.stringify(busy)).not.toContain('acme');
+    const limit = { cause: 'rateLimitExceeded', retryAt: new Date('2026-12-03T16:15:00Z') };
+    expect(loggedError(new GoogleApiError(403, 'For acme@example.com', 'rate_limited', null, limit))).toEqual(
+      {
+        name: 'GoogleApiError',
+        code: null,
+        status: 403,
+        reason: 'rate_limited',
+        cause: 'rateLimitExceeded',
+        retryAt: '2026-12-03T16:15:00.000Z',
+      },
+    );
   });
 });
