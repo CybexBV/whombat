@@ -286,6 +286,7 @@ textarea.inp {
   overflow-y: auto;
 }
 
+.fld .checkLine,
 .folderList .checkLine {
   display: flex;
   margin-bottom: 0;

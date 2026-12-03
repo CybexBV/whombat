@@ -50,6 +50,7 @@ import {
   FinanceEntryId,
   FinanceImport,
   FinanceImportId,
+  FinanceLeftBehindBalance,
   FinanceLineId,
   FinancePayrollRun,
   FinancePeriod,
@@ -205,7 +206,11 @@ export const FinanceAdministrationChange = z.object({
 });
 export type FinanceAdministrationChange = z.infer<typeof FinanceAdministrationChange>;
 
-export const FinanceAdministrationAnswer = z.object({ administration: FinanceAdministration });
+export const FinanceAdministrationAnswer = z.object({
+  administration: FinanceAdministration,
+  /** Unedited pending answer drafts superseded because they no longer fit after a form change (from FINANCE_FORMS_MINOR). */
+  freedAnswerDrafts: z.number().int().min(0).optional(),
+});
 export type FinanceAdministrationAnswer = z.infer<typeof FinanceAdministrationAnswer>;
 
 /** A Dutch postcode and house number to look up (`1234 AB`, `12A`); the number may carry a letter and an addition. */
@@ -304,6 +309,10 @@ export const FinanceAccountsAnswer = z.object({
   administrationVersion: z.number().int().min(1),
   /** The accounts added or changed. */
   accounts: z.array(FinanceAccount).max(FINANCE_LIST_MAX),
+  /** Unedited pending answer drafts superseded because they no longer fit the chart (from FINANCE_FORMS_MINOR). */
+  freedAnswerDrafts: z.number().int().min(0).optional(),
+  /** Non-zero posted balances left on accounts that lost `current_account`, `vat_settlement` or `transit` (from FINANCE_FORMS_MINOR). */
+  leftBehindBalances: z.array(FinanceLeftBehindBalance).max(20).optional(),
 });
 export type FinanceAccountsAnswer = z.infer<typeof FinanceAccountsAnswer>;
 
@@ -810,6 +819,18 @@ export const FinanceBankActAnswer = z.object({
   proposal: FinanceProposal.nullable(),
 });
 
+/**
+ * Quick answers on a bank line (from FINANCE_FORMS_MINOR; extended in C1 with VAT, VPB, payroll, private, current
+ * account and accountant/decide-later answers). Owner only; no assistant form.
+ */
+export const FinanceBankAnswerBody = z.discriminatedUnion('answer', [
+  z.strictObject({
+    answer: z.literal('own_transfer'),
+    expectedDraft: z.strictObject({ id: FinanceProposalId, version: ExpectedVersion }).nullable(),
+  }),
+]);
+export type FinanceBankAnswerBody = z.infer<typeof FinanceBankAnswerBody>;
+
 /* Imports --------------------------------------------------------------------------------------------------------- */
 
 export const FinanceImportsQuery = z.object({
@@ -1313,6 +1334,15 @@ export const financeEndpoints = {
     summary: 'Ignore a bank line, bring it back, or make a draft booking proposal from it.',
     params: B.extend({ bankLineId: FinanceBankLineId }),
     body: FinanceBankActBody,
+    response: FinanceBankActAnswer,
+  }),
+  bankAnswer: endpoint({
+    id: 'finance.bankAnswer',
+    method: 'POST',
+    path: `${P}/bank/lines/:bankLineId/answer`,
+    summary: 'Answer a bank line with a quick-answer draft (owner only, from FINANCE_FORMS_MINOR).',
+    params: B.extend({ bankLineId: FinanceBankLineId }),
+    body: FinanceBankAnswerBody,
     response: FinanceBankActAnswer,
   }),
 

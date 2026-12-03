@@ -11,14 +11,17 @@ import type {
   FinanceDossierSummary,
   FinanceTodoCounts,
   FinanceTodoItem,
+  FinanceTodoStrip,
   OpenItem,
   TodoGroup,
 } from '@whombat/core';
 import {
   fiscalYearOf,
   fiscalYearRange,
+  isNoVatReturns,
   placeTodo,
   profitAndLoss,
+  stripRolesFor,
   vatDueDate,
   vatPeriodOf,
 } from '@whombat/core/finance';
@@ -209,10 +212,47 @@ export function todoAnswer(world: World, query: URLSearchParams) {
   const rows = scoped.filter((i) => !group || i.group === group);
   const limit = Number(query.get('limit') ?? 50);
   const start = Number(query.get('cursor')?.replace('p', '') ?? 0);
+  const strips: FinanceTodoStrip[] = staging
+    ? []
+    : world.admins
+        .filter((a) => !only || a.id === only)
+        .filter((a) =>
+          scoped.some((i) => i.administrationId === a.id && (i.kind === 'bank_line' || i.kind === 'draft')),
+        )
+        .flatMap((a): FinanceTodoStrip[] => {
+          const needsForm = !a.formKind || !a.vatFiling;
+          const chart = world.accounts.filter((x) => x.administrationId === a.id);
+          const assigned = new Set(chart.flatMap((x) => (x.role ? [x.role] : [])));
+          const skipped = new Set(a.skippedRoles ?? []);
+          const missingRoles = needsForm
+            ? []
+            : stripRolesFor(a.formKind ?? null).filter((r) => !assigned.has(r) && !skipped.has(r));
+          if (!needsForm && missingRoles.length === 0) return [];
+          const bankMappedCodes = world.banks
+            .filter((b) => b.administrationId === a.id)
+            .map((b) => b.accountCode);
+          return [
+            {
+              administrationId: a.id,
+              name: a.name,
+              needsForm,
+              vatHeldCount: scoped.filter(
+                (i) =>
+                  i.administrationId === a.id &&
+                  i.proposal?.lookReasons?.some((r) => r.code === 'vat_unconfirmed'),
+              ).length,
+              missingRoles,
+              rolesReady: true,
+              vatBlockedCodes: [],
+              bankMappedCodes,
+            },
+          ];
+        });
   return {
     items: rows.slice(start, start + limit),
     nextCursor: start + limit < rows.length ? `p${start + limit}` : null,
     counts,
+    strips,
   };
 }
 
@@ -261,8 +301,13 @@ export function businessFigures(
       : null,
     result: { from, to: today, amount: result, lastYear: null },
     vat:
-      a.baseCurrency === 'EUR'
-        ? { period, amount: answers.vat5g, due: vatDueDate(period), toReview: answers.toReview }
+      a.baseCurrency === 'EUR' && !isNoVatReturns(a.vatFiling)
+        ? {
+            period,
+            amount: answers.vat5g,
+            ...(a.vatFiling === 'unity' ? {} : { due: vatDueDate(period) }),
+            toReview: answers.toReview,
+          }
         : null,
     receivable: side('receivable'),
     payable: side('payable'),

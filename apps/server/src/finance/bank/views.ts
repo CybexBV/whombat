@@ -2,7 +2,14 @@
 import type { BankLineNote, FinanceBankLine, FinanceBankStatement } from '@whombat/core';
 import type { financeBankLines, financeBankStatements } from '../../db/schema/index';
 import { exactCents } from '../reports/balances';
-import { readsFinanceGuards } from '../views';
+import { readsFinanceForms, readsFinanceGuards } from '../views';
+
+const RELEASE_B_BANK_NOTES: ReadonlySet<BankLineNote['code']> = new Set([
+  'own_account_transfer',
+  'transfer_already_booked',
+  'other_business_account',
+  'missing_transit_role',
+]);
 
 export type StatementRow = typeof financeBankStatements.$inferSelect;
 export type BankLineRow = typeof financeBankLines.$inferSelect;
@@ -48,6 +55,13 @@ export function toFinanceBankLine(
   notes?: readonly BankLineNote[],
 ): FinanceBankLine {
   const guards = readsFinanceGuards(protocolMinor);
+  const forms = readsFinanceForms(protocolMinor);
+  const visibleNotes =
+    notes === undefined
+      ? undefined
+      : forms
+        ? [...notes]
+        : notes.filter((n) => !RELEASE_B_BANK_NOTES.has(n.code));
   return {
     id: row.id,
     administrationId: row.adminId,
@@ -66,7 +80,7 @@ export function toFinanceBankLine(
     ...(guards
       ? {
           transactionCount: row.transactionCount,
-          ...(notes !== undefined ? { notes: [...notes] } : {}),
+          ...(visibleNotes !== undefined ? { notes: visibleNotes } : {}),
         }
       : {}),
   };

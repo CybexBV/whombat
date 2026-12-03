@@ -31,7 +31,12 @@ import {
   type FinanceProposal,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { FINANCE_GUARDS_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_FORMS_MINOR,
+  FINANCE_GUARDS_MINOR,
+  FINANCE_TODO_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { Landmark } from 'lucide-react';
 import { useState } from 'react';
 import type { z } from 'zod';
@@ -74,6 +79,7 @@ export function BankTab({
   const protocol = useSessionProtocol();
   const todoOn = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
+  const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
   const { words: agentWords } = useTheAgent(burrow);
   const todo = useFinanceTodo(
     todoOn ? { params: { burrow }, query: { ...scope, group: 'look', limit: FINANCE_LIST_MAX } } : null,
@@ -88,7 +94,16 @@ export function BankTab({
   const pages = lines.pages;
   const waiting = pages[0]?.waiting ?? [];
   const adminName = (id: string) => admins.find((a) => a.id === id)?.name ?? '';
-  const rowProps = { burrow, admins, adminName, invoiceOf, guardsOn, assistant: agentWords.name, fmt };
+  const rowProps = {
+    burrow,
+    admins,
+    adminName,
+    invoiceOf,
+    guardsOn,
+    formsOn,
+    assistant: agentWords.name,
+    fmt,
+  };
 
   if (accounts.data && accounts.data.bankAccounts.length === 0)
     return (
@@ -174,6 +189,7 @@ type RowProps = {
   /** The invoice each line probably pays, by line, when it waits for the owner. */
   invoiceOf: ReadonlyMap<string, FinanceDossierSummary>;
   guardsOn: boolean;
+  formsOn: boolean;
   assistant: string;
   fmt: FinanceFormat;
 };
@@ -185,6 +201,7 @@ function BankRows({
   adminName,
   invoiceOf,
   guardsOn,
+  formsOn,
   assistant,
   fmt,
   pages,
@@ -204,6 +221,7 @@ function BankRows({
             business={adminName(l.administrationId)}
             currency={admins.find((a) => a.id === l.administrationId)?.baseCurrency}
             guardsOn={guardsOn}
+            formsOn={formsOn}
             assistant={assistant}
             fmt={fmt}
           />
@@ -310,6 +328,7 @@ function BankRow({
   business,
   currency,
   guardsOn,
+  formsOn,
   assistant,
   fmt,
 }: {
@@ -322,12 +341,14 @@ function BankRow({
   /** The business's own currency, which a booking's amounts are in. */
   currency: string | undefined;
   guardsOn: boolean;
+  formsOn: boolean;
   assistant: string;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
   const act = useFinanceChange(burrow, api.finance.bankAct);
+  const bankAnswer = useFinanceChange(burrow, api.finance.bankAnswer);
   const approve = useApproveProposal(burrow);
   const reject = useFinanceChange(burrow, api.finance.proposalsReject);
   const [menu, setMenu] = useState(false);
@@ -335,12 +356,44 @@ function BankRow({
   const ignored = line.status === 'ignored';
   const refused = proposal?.refuses === true;
   const ready = !!proposal && proposal.status === 'draft' && proposal.problems.length === 0 && !refused;
+  const uneditedFallback =
+    !!proposal &&
+    proposal.status === 'draft' &&
+    !proposal.edited &&
+    proposal.version === 1 &&
+    proposal.origin?.kind === 'fallback';
   const lookReasons = proposal?.status === 'draft' ? (proposal.lookReasons ?? []) : [];
-  const lineNotes = (line.notes ?? []).filter(
-    (n) => !(n.code === 'batch_line' && lookReasons.some((r) => r.code === 'batch_line')),
-  );
+  const rawNotes = line.notes ?? [];
+  const hasAlreadyBookedNote =
+    rawNotes.some((n) => n.code === 'transfer_already_booked') ||
+    lookReasons.some((r) => r.code === 'transfer_already_booked');
+  const hasOwnAccountNote = rawNotes.some((n) => n.code === 'own_account_transfer');
+  const lineNotes = rawNotes.filter((n) => {
+    if (n.code === 'batch_line' && lookReasons.some((r) => r.code === 'batch_line')) return false;
+    if (n.code === 'transfer_already_booked' && lookReasons.some((r) => r.code === 'transfer_already_booked'))
+      return false;
+    if (n.code === 'own_account_transfer' && hasAlreadyBookedNote) return false;
+    if (n.code === 'missing_transit_role' && (!formsOn || (proposal !== null && !uneditedFallback)))
+      return false;
+    return true;
+  });
   const blockedLine =
-    !proposal && lineNotes.some((n) => n.code === 'before_start' || n.code === 'closed_period');
+    !proposal && rawNotes.some((n) => n.code === 'before_start' || n.code === 'closed_period');
+  // A line in another currency than the books' is booked at a rate only the owner gives.
+  const foreign = !!currency && line.currency !== currency;
+  const canOwnTransfer =
+    formsOn &&
+    !ignored &&
+    !foreign &&
+    !blockedLine &&
+    (!proposal || uneditedFallback) &&
+    !rawNotes.some(
+      (n) =>
+        n.code === 'before_start' ||
+        n.code === 'closed_period' ||
+        n.code === 'other_business_account' ||
+        n.code === 'missing_transit_role',
+    );
   // Book alone, as drawn, until it is refused or has a live note: then the owner needs the other ways out beside it.
   const choices = !ready || lookReasons.length > 0 || !!approve.error;
   const expectedDraft = proposal ? { id: proposal.id, version: proposal.version } : null;
@@ -349,8 +402,11 @@ function BankRow({
       params: { bankLineId: line.id },
       body: action === 'propose' ? { action, ...(guardsOn ? { expectedDraft } : {}) } : { action },
     });
-  // A line in another currency than the books' is booked at a rate only the owner gives.
-  const foreign = !!currency && line.currency !== currency;
+  const runOwnTransfer = () =>
+    bankAnswer.mutate({
+      params: { bankLineId: line.id },
+      body: { answer: 'own_transfer', expectedDraft },
+    });
   const [asking, setAsking] = useState(false);
   const [fxText, setFxText] = useState('');
   const fxRate = fxRateOf(fxText);
@@ -448,7 +504,7 @@ function BankRow({
             </button>
           </div>
         ) : null}
-        <Refusal error={act.error ?? approve.error ?? reject.error} />
+        <Refusal error={act.error ?? bankAnswer.error ?? approve.error ?? reject.error} />
       </td>
       <td>{business}</td>
       <td className={fin.right}>
@@ -487,8 +543,47 @@ function BankRow({
                 </button>
                 {menu ? (
                   <span className={fin.menu} role="menu">
+                    {!proposal && hasAlreadyBookedNote ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-bank-action="ignore"
+                        onClick={() => {
+                          setMenu(false);
+                          run('ignore');
+                        }}
+                      >
+                        {t('fin.bank.ignore')}
+                      </button>
+                    ) : null}
+                    {canOwnTransfer && (hasOwnAccountNote || hasAlreadyBookedNote) ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-bank-action="own_transfer"
+                        onClick={() => {
+                          setMenu(false);
+                          runOwnTransfer();
+                        }}
+                      >
+                        {t('fin.todo.ownTransfer')}
+                      </button>
+                    ) : null}
                     {proposal ? (
                       <>
+                        {canOwnTransfer && !hasOwnAccountNote && !hasAlreadyBookedNote ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-bank-action="own_transfer"
+                            onClick={() => {
+                              setMenu(false);
+                              runOwnTransfer();
+                            }}
+                          >
+                            {t('fin.todo.ownTransfer')}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           role="menuitem"
@@ -515,28 +610,46 @@ function BankRow({
                         </button>
                       </>
                     ) : blockedLine ? null : (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenu(false);
+                            if (foreign) setAsking(true);
+                            else run('propose');
+                          }}
+                        >
+                          {t('fin.bank.propose')}
+                        </button>
+                        {canOwnTransfer && !hasOwnAccountNote && !hasAlreadyBookedNote ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-bank-action="own_transfer"
+                            onClick={() => {
+                              setMenu(false);
+                              runOwnTransfer();
+                            }}
+                          >
+                            {t('fin.todo.ownTransfer')}
+                          </button>
+                        ) : null}
+                      </>
+                    )}
+                    {!proposal && hasAlreadyBookedNote ? null : (
                       <button
                         type="button"
                         role="menuitem"
+                        data-bank-action="ignore"
                         onClick={() => {
                           setMenu(false);
-                          if (foreign) setAsking(true);
-                          else run('propose');
+                          run('ignore');
                         }}
                       >
-                        {t('fin.bank.propose')}
+                        {t('fin.bank.ignore')}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenu(false);
-                        run('ignore');
-                      }}
-                    >
-                      {t('fin.bank.ignore')}
-                    </button>
                   </span>
                 ) : null}
               </span>

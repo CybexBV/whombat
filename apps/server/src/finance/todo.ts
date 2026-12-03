@@ -7,6 +7,7 @@
  * open items, reservations, settled items, own IBANs and counterparty IBANs are loaded once.
  */
 import type {
+  AccountRole,
   DossierKind,
   DossierStatus,
   FieldCheck,
@@ -15,6 +16,8 @@ import type {
   FinanceProposal,
   FinanceRouting,
   FinanceTodoItem,
+  FinanceTodoStrip,
+  FormKind,
   QuestionReason,
   TodoGroup,
 } from '@whombat/core';
@@ -23,6 +26,7 @@ import {
   placeTodo,
   relatedInvoice,
   relatedPayment,
+  stripRolesFor,
   type TodoDraftFacts,
   type TodoInvoiceFacts,
   type TodoPaymentFacts,
@@ -30,20 +34,23 @@ import {
   todoCounts,
   todoPage,
 } from '@whombat/core/finance';
-import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   financeAccounts,
   financeAdministrations,
+  financeBankAccounts,
   financeBankLines,
   financeCounterparties,
   financeDifferences,
   financeDossiers,
+  financeLines,
   financeProposals,
   financeQuestions,
 } from '../db/schema/index';
 import { computeBankLineNotes } from './bank/notes';
 import { ownAccountIbansMap, ownBankAccounts } from './bank/own-accounts';
+import { loadOwnTransferSnapshot, type OwnTransferSnapshot } from './bank/own-transfers';
 import { type BankLineRow, toFinanceBankLine } from './bank/views';
 import { dayBlockedReason, openItems, postingBounds } from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
@@ -51,8 +58,10 @@ import { withProblems } from './booking/proposals';
 import { SALES_KINDS, toFinanceQuestion } from './documents/views';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
+import { exactCents } from './reports/balances';
 import { toFinanceDifference } from './reports/comparison';
-import { readsFinanceGuards } from './views';
+import { roleVisibleTo } from './roles';
+import { readsFinanceForms, readsFinanceGuards } from './views';
 
 type Reader = Db | Tx;
 
@@ -302,24 +311,190 @@ function pickDraftAccount(
   return chosen ? { code: chosen.code, name: chosen.name } : null;
 }
 
+/** Builds To do's business setup strips for businesses in scope with a `new` bank line or a draft in To do. */
+async function buildTodoStrips(
+  db: Reader,
+  burrowId: string,
+  scoped: readonly TodoPlace[],
+  draftFacts: readonly TodoDraftFacts[],
+  rolesReady: boolean,
+  protocolMinor?: number,
+): Promise<FinanceTodoStrip[]> {
+  // Businesses that have a `new` bank line or a draft in To do (dormant businesses wait in Settings).
+  const activeAdminIds = [
+    ...new Set(
+      scoped.flatMap((i) =>
+        i.administrationId && (i.kind === 'bank_line' || i.kind === 'draft') ? [i.administrationId] : [],
+      ),
+    ),
+  ];
+  if (activeAdminIds.length === 0) return [];
+
+  const [admins, accounts, bankAccounts] = await Promise.all([
+    db
+      .select({
+        id: financeAdministrations.id,
+        name: financeAdministrations.name,
+        formKind: financeAdministrations.formKind,
+        vatFiling: financeAdministrations.vatFiling,
+        skippedRoles: financeAdministrations.skippedRoles,
+      })
+      .from(financeAdministrations)
+      .where(
+        and(
+          eq(financeAdministrations.burrowId, burrowId),
+          inArray(financeAdministrations.id, activeAdminIds),
+        ),
+      )
+      .orderBy(asc(financeAdministrations.name)),
+    db
+      .select({
+        id: financeAccounts.id,
+        adminId: financeAccounts.adminId,
+        code: financeAccounts.code,
+        type: financeAccounts.type,
+        role: financeAccounts.role,
+      })
+      .from(financeAccounts)
+      .where(inArray(financeAccounts.adminId, activeAdminIds)),
+    db
+      .select({
+        adminId: financeBankAccounts.adminId,
+        accountId: financeBankAccounts.accountId,
+      })
+      .from(financeBankAccounts)
+      .where(inArray(financeBankAccounts.adminId, activeAdminIds)),
+  ]);
+
+  const accountsByAdmin = new Map<string, (typeof accounts)[number][]>();
+  for (const a of accounts) {
+    const list = accountsByAdmin.get(a.adminId) ?? [];
+    list.push(a);
+    accountsByAdmin.set(a.adminId, list);
+  }
+  const bankMappedByAdmin = new Map<string, Set<string>>();
+  for (const b of bankAccounts) {
+    const set = bankMappedByAdmin.get(b.adminId) ?? new Set<string>();
+    set.add(b.accountId);
+    bankMappedByAdmin.set(b.adminId, set);
+  }
+
+  // Filter down to businesses that actually need the strip (unconfirmed form/VAT filing or missing unskipped strip roles).
+  const needed: {
+    admin: (typeof admins)[number];
+    needsForm: boolean;
+    missingRoles: AccountRole[];
+    accounts: (typeof accounts)[number][];
+  }[] = [];
+  for (const admin of admins) {
+    const chart = accountsByAdmin.get(admin.id) ?? [];
+    const needsForm = admin.formKind === null || admin.vatFiling === null;
+    const assigned = new Set(chart.flatMap((a) => (a.role ? [a.role] : [])));
+    const skipped = new Set(admin.skippedRoles ?? []);
+    const missingRoles = needsForm
+      ? []
+      : stripRolesFor(admin.formKind as FormKind | null).filter(
+          (role) => !assigned.has(role) && !skipped.has(role) && roleVisibleTo(role, protocolMinor),
+        );
+    if (!needsForm && missingRoles.length === 0) continue;
+    needed.push({ admin, needsForm, missingRoles, accounts: chart });
+  }
+  if (needed.length === 0) return [];
+
+  const neededAssetIds = needed.flatMap((n) => n.accounts.filter((a) => a.type === 'asset').map((a) => a.id));
+  const code0700Ids = needed.flatMap((n) => {
+    if (n.admin.formKind !== null && n.admin.formKind !== 'eenmanszaak') return [];
+    const a = n.accounts.find((x) => x.code === '0700');
+    return a ? [a.id] : [];
+  });
+
+  const [vatLineAccounts, balance0700Rows] = await Promise.all([
+    neededAssetIds.length === 0
+      ? []
+      : db
+          .selectDistinct({ accountId: financeLines.accountId })
+          .from(financeLines)
+          .where(
+            and(
+              inArray(financeLines.accountId, neededAssetIds),
+              or(
+                and(isNotNull(financeLines.vatCode), ne(financeLines.vatCode, 'none')),
+                isNotNull(financeLines.vatBase),
+              ),
+            ),
+          ),
+    code0700Ids.length === 0
+      ? []
+      : db
+          .select({
+            accountId: financeLines.accountId,
+            debit: sql<string>`coalesce(sum(${financeLines.debit}), 0)::text`,
+            credit: sql<string>`coalesce(sum(${financeLines.credit}), 0)::text`,
+          })
+          .from(financeLines)
+          .where(inArray(financeLines.accountId, code0700Ids))
+          .groupBy(financeLines.accountId),
+  ]);
+
+  const vatBlockedIds = new Set(vatLineAccounts.map((r) => r.accountId));
+  const balanceByAccountId = new Map(
+    balance0700Rows.map((r) => [r.accountId, exactCents(r.debit) - exactCents(r.credit)]),
+  );
+
+  const vatHeldByAdmin = new Map<string, number>();
+  for (const d of draftFacts) {
+    if (d.lookReasons?.some((r) => r.code === 'vat_unconfirmed')) {
+      vatHeldByAdmin.set(d.administrationId, (vatHeldByAdmin.get(d.administrationId) ?? 0) + 1);
+    }
+  }
+
+  return needed.map(({ admin, needsForm, missingRoles, accounts: chart }): FinanceTodoStrip => {
+    const mappedIds = bankMappedByAdmin.get(admin.id) ?? new Set<string>();
+    const vatBlockedCodes = chart
+      .filter((a) => vatBlockedIds.has(a.id))
+      .map((a) => a.code)
+      .slice(0, 200);
+    const bankMappedCodes = chart
+      .filter((a) => mappedIds.has(a.id))
+      .map((a) => a.code)
+      .slice(0, 200);
+    const acc0700 = chart.find((a) => a.code === '0700');
+    const bal0700 = acc0700 ? (balanceByAccountId.get(acc0700.id) ?? 0) : 0;
+    return {
+      administrationId: admin.id,
+      name: admin.name,
+      needsForm,
+      vatHeldCount: vatHeldByAdmin.get(admin.id) ?? 0,
+      missingRoles,
+      rolesReady,
+      vatBlockedCodes,
+      bankMappedCodes,
+      ...(bal0700 !== 0 ? { balance0700: bal0700 } : {}),
+    };
+  });
+}
+
 export async function financeTodo(
   db: Db,
   burrowId: string,
   query: TodoQuery,
   protocolMinor?: number,
+  rolesReady = true,
 ): Promise<FinanceTodoList> {
   return inSnapshot(db, async (snapshot) => {
     const guards = readsFinanceGuards(protocolMinor);
+    const forms = readsFinanceForms(protocolMinor);
     const gathered = await gather(snapshot, burrowId, query);
     const toBookRows = gathered.lineRows.filter((l) => l.status === 'new' && !l.proposalId);
     const toBookAdminIds = [...new Set(toBookRows.map((l) => l.adminId))];
     const draftAdminIds = [...new Set(gathered.draftRows.map((d) => d.adminId))];
     const allAdminIds = [...new Set([...toBookAdminIds, ...draftAdminIds])];
 
-    const [ownAccounts, boundsByAdmin, allOpenItems] = await Promise.all([
+    const [ownAccounts, boundsByAdmin, allOpenItems, ownTransfers] = await Promise.all([
       allAdminIds.length > 0 ? ownBankAccounts(snapshot, allAdminIds) : new Map(),
-      toBookAdminIds.length > 0 ? postingBounds(snapshot, toBookAdminIds) : new Map(),
+      allAdminIds.length > 0 ? postingBounds(snapshot, allAdminIds) : new Map(),
       allAdminIds.length > 0 ? openItems(snapshot, allAdminIds) : [],
+      allAdminIds.length > 0 ? loadOwnTransferSnapshot(snapshot, burrowId, allAdminIds) : undefined,
     ]);
     const ownIbansByAdmin = new Map(
       [...ownAccounts.keys()].map((adminId) => [adminId, ownAccountIbansMap(ownAccounts, adminId)]),
@@ -327,7 +502,10 @@ export async function financeTodo(
 
     const lookSnap =
       gathered.draftRows.length > 0
-        ? await loadLookSnapshot(snapshot, burrowId, gathered.draftRows, { openItems: allOpenItems })
+        ? await loadLookSnapshot(snapshot, burrowId, gathered.draftRows, {
+            openItems: allOpenItems,
+            ownTransfers,
+          })
         : undefined;
     const drafts =
       gathered.draftRows.length > 0
@@ -390,13 +568,14 @@ export async function financeTodo(
         (!query.reason || (i.questionId !== null && reasonOf.get(i.questionId) === query.reason)),
     );
     const page = todoPage(shown, query.cursor, query.limit);
-    return {
-      items: await fill(snapshot, burrowId, page.items, {
+    const [items, strips] = await Promise.all([
+      fill(snapshot, burrowId, page.items, {
         gathered,
         drafts,
         toBookViews,
         ownAccounts,
         ownIbansByAdmin,
+        ownTransfers,
         boundsByAdmin,
         allOpenItems,
         allAdminIds,
@@ -405,8 +584,15 @@ export async function financeTodo(
         protocolMinor,
         guards,
       }),
+      forms && !query.staging
+        ? buildTodoStrips(snapshot, burrowId, scoped, draftFacts, rolesReady, protocolMinor)
+        : undefined,
+    ]);
+    return {
+      items,
       nextCursor: page.nextCursor,
       counts: todoCounts(scoped, reading),
+      ...(strips !== undefined ? { strips } : {}),
     };
   });
 }
@@ -422,6 +608,7 @@ async function fill(
     toBookViews: readonly FinanceBankLine[];
     ownAccounts: Awaited<ReturnType<typeof ownBankAccounts>>;
     ownIbansByAdmin: ReadonlyMap<string, ReadonlyMap<string, string>>;
+    ownTransfers: OwnTransferSnapshot | undefined;
     boundsByAdmin: Awaited<ReturnType<typeof postingBounds>>;
     allOpenItems: Awaited<ReturnType<typeof openItems>>;
     allAdminIds: readonly string[];
@@ -492,6 +679,7 @@ async function fill(
     guards && pageLineRows.length > 0
       ? computeBankLineNotes(db, burrowId, pageLineRows, {
           ownAccounts: ctx.ownAccounts,
+          ownTransfers: ctx.ownTransfers,
           boundsByAdmin: ctx.boundsByAdmin,
           openItems: ctx.allOpenItems,
           openItemAdminIds: new Set(ctx.allAdminIds),

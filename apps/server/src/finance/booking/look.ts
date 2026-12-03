@@ -14,14 +14,22 @@
  * - non-refusal `look` notes: `another_draft_first`, `two_documents`, `batch_line`, `fee_names_party`,
  *   `other_counterparty_iban`.
  */
-import type { AccountRole, AccountType, DraftLookReason, ProposalItemInfo } from '@whombat/core';
-import { itemRefFor, MoneyRangeError, normalizeIban } from '@whombat/core/finance';
+import type {
+  AccountRole,
+  AccountType,
+  DraftLookReason,
+  FormKind,
+  ProposalItemInfo,
+  VatFiling,
+} from '@whombat/core';
+import { draftTouchesVatReturn, itemRefFor, MoneyRangeError, normalizeIban } from '@whombat/core/finance';
 import { FINANCE_NUMBERLESS_MINOR } from '@whombat/protocol/session';
-import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAcceptedTwinPairs,
   financeAccounts,
+  financeAdminChanges,
   financeAdministrations,
   financeBankAccounts,
   financeBankLines,
@@ -34,8 +42,15 @@ import {
   financePeriods,
   financeProposals,
   financeQuestions,
+  financeReferenceVat,
 } from '../../db/schema/index';
 import { type OwnBankAccount, otherOwnAccount } from '../bank/own-accounts';
+import {
+  checkOtherLegBookedThroughTransit,
+  isTransitDraft,
+  loadOwnTransferSnapshot,
+  type OwnTransferSnapshot,
+} from '../bank/own-transfers';
 import { dossiersUsingDossierKey, findTwinsInMemory, NOT_LIVE_DOSSIER_STATUSES } from '../documents/twins';
 import {
   bankDraftItemSettlements,
@@ -48,7 +63,8 @@ import { checkLineLinksPure, partyOfItemRef } from '../ledger/links';
 import { isBankBooking } from '../ledger/problems';
 import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
-import type { ProposalRow } from '../views';
+import { filterLookReasonsForMinor, type ProposalRow } from '../views';
+import { type AnswerChartAccount, answerDraftStillFits, isChartBoundAnswerDraft } from './answers';
 import { isManualHandWork } from './drafts';
 import { type CreditItem, creditItem, invoiceNumberOfRef, keptTildeKeys, openItems } from './facts';
 import { bankFeeOtherParty, financeDraftOnBatchLine, matchDraftOtherCounterpartyIban } from './match';
@@ -157,13 +173,12 @@ export type LookSettledItem = SettledItemFacts;
 export const readsFinanceNumberless = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_NUMBERLESS_MINOR;
 
-/** Filters out A1b-only `DraftLookReason` codes (`pending_twin`) for older sessions below minor 38. */
+/** Filters out `DraftLookReason` codes a caller's session minor doesn't know. */
 export function filterDraftLookReasons(
   reasons: readonly DraftLookReason[],
   protocolMinor?: number,
 ): DraftLookReason[] {
-  if (readsFinanceNumberless(protocolMinor)) return [...reasons];
-  return reasons.filter((r) => r.code !== 'pending_twin');
+  return filterLookReasonsForMinor(reasons, protocolMinor);
 }
 
 export interface LookDossier {
@@ -197,6 +212,14 @@ export interface LookLinkFacts {
   ownItemRefByDraft?: ReadonlyMap<string, string | null> | undefined;
 }
 
+export interface LookAdminVatFacts {
+  formKind: FormKind | null;
+  vatFiling: VatFiling | null;
+  vatCashScheme: boolean;
+  /** Latest effectiveFrom of a change out of `kor`/`exempt` into `returns`/`mixed`/`unity`, if any. */
+  returnedFromNoReturnsOn: string | null;
+}
+
 /**
  * Batched snapshot loaded once per read (never per draft) and passed to `evaluateDraftLook` for every draft on the
  * page or list.
@@ -204,6 +227,14 @@ export interface LookLinkFacts {
 export interface LookSnapshot {
   baseCurrencyByAdmin: ReadonlyMap<string, string>;
   accountRolesByAdmin: ReadonlyMap<string, ReadonlyMap<string, string | null>>;
+  /** Administration legal form & VAT filing facts (populated by `loadLookSnapshot`). */
+  adminVatByAdmin?: ReadonlyMap<string, LookAdminVatFacts> | undefined;
+  /** Chart accounts per administration with type/dates/name (populated by `loadLookSnapshot`). */
+  accountsByAdmin?: ReadonlyMap<string, readonly AnswerChartAccount[]> | undefined;
+  /** Keys `${adminId}\0${period}` that hold a non-null 5g row in `finance_reference_vat`. */
+  referenceVat5g?: ReadonlySet<string> | undefined;
+  /** Own-transfer live matching state (Direction 1 and Direction 2). */
+  ownTransfers?: OwnTransferSnapshot | undefined;
   bankLines: ReadonlyMap<string, LookBankLine>;
   bankAccounts: ReadonlyMap<string, LookBankAccount>;
   /** Normalized IBAN -> own bank account, per `adminId`. */
@@ -457,6 +488,15 @@ export function evaluateDraftLook(
     if (misfit) addDraftOutdated();
   }
 
+  // 5b. Unedited answer / paired own-transfer chart check (mirrors `checkDraftFits`).
+  if (isChartBoundAnswerDraft(draft)) {
+    const adminChart = snapshot.accountsByAdmin?.get(draft.adminId);
+    if (adminChart) {
+      const formKind = snapshot.adminVatByAdmin?.get(draft.adminId)?.formKind ?? null;
+      if (!answerDraftStillFits(draft, formKind, adminChart)) addDraftOutdated();
+    }
+  }
+
   // 6. Reservation note (“Another draft takes this amount first”, never a refusal).
   const takenList = snapshot.reservations.takenByOlder.get(draft.id);
   if (takenList) {
@@ -494,6 +534,59 @@ export function evaluateDraftLook(
           counterpartyName: otherIban.counterpartyName,
         });
       }
+    }
+  }
+
+  // 8. VAT filing live `look` reasons (never refusals: owner can book on row, *Book all* skips).
+  const adminVat = snapshot.adminVatByAdmin?.get(draft.adminId);
+  if (adminVat) {
+    const adminAccounts = snapshot.accountsByAdmin?.get(draft.adminId);
+    if (adminAccounts) {
+      const accountByCode = new Map(adminAccounts.map((a) => [a.code, a]));
+      if (draftTouchesVatReturn(draft.lines, (l) => accountByCode.get(l.accountCode))) {
+        if (adminVat.vatFiling === null) {
+          noteReasons.push({ code: 'vat_unconfirmed' });
+        } else if (adminVat.vatFiling === 'kor' || adminVat.vatFiling === 'exempt') {
+          noteReasons.push({ code: 'vat_no_returns', vatFiling: adminVat.vatFiling });
+        } else if (adminVat.returnedFromNoReturnsOn && draft.entryDate < adminVat.returnedFromNoReturnsOn) {
+          noteReasons.push({
+            code: 'vat_before_returns',
+            effectiveFrom: adminVat.returnedFromNoReturnsOn,
+          });
+        }
+      }
+    }
+    if (draft.origin?.kind === 'answer' && draft.origin.answer === 'vat') {
+      if (adminVat.vatFiling === 'unity') {
+        noteReasons.push({ code: 'vat_unity' });
+      } else if (adminVat.vatCashScheme) {
+        const period = draft.origin.vatPeriod;
+        if (!period || !snapshot.referenceVat5g?.has(`${draft.adminId}\0${period}`)) {
+          noteReasons.push({ code: 'vat_cash_scheme' });
+        }
+      }
+    }
+  }
+
+  // 9. Own-transfer live `look` reasons both ways (never refusals).
+  if (snapshot.ownTransfers) {
+    if (line && isTransitDraft(draft, roleOf)) {
+      const covered = snapshot.ownTransfers.coveredLegs.get(line.id);
+      if (covered) {
+        noteReasons.push({
+          code: 'transfer_already_booked',
+          bankAccountName: covered.bankAccountName,
+          entryNumber: covered.entryNumber,
+        });
+      }
+    }
+    const otherBooked = checkOtherLegBookedThroughTransit(draft, line, snapshot.ownTransfers);
+    if (otherBooked) {
+      noteReasons.push({
+        code: 'transfer_other_leg_booked',
+        bankAccountName: otherBooked.bankAccountName,
+        entryNumber: otherBooked.entryNumber,
+      });
     }
   }
 
@@ -550,6 +643,8 @@ export interface LoadLookSnapshotOptions {
   exceptProposalIds?: ReadonlySet<string> | undefined;
   /** Optional extra predicate for drafts that cannot reserve. */
   canReserve?: ((draft: ReservationDraft) => boolean) | undefined;
+  /** Pre-loaded own-transfer snapshot (from `bank/own-transfers.ts`), reused so it isn't queried twice. */
+  ownTransfers?: OwnTransferSnapshot | undefined;
   /**
    * Internal optimization for `loadSingleDraftLookSnapshot`: restricts pending-draft and account reads strictly
    * to the draft's own referenced items and accounts.
@@ -618,6 +713,7 @@ async function readLookSnapshot(
   const bankLineIds = [...new Set(drafts.flatMap((d) => (d.bankLineId ? [d.bankLineId] : [])))];
   const dossierIds = [...new Set(drafts.flatMap((d) => (d.dossierId ? [d.dossierId] : [])))];
   const narrow = Boolean(options.narrowToDraftItems);
+  const needsFullChart = drafts.some((d) => isChartBoundAnswerDraft(d));
 
   const allItemRefs = new Set<string>();
   const linkItemRefs = new Set<string>();
@@ -673,6 +769,9 @@ async function readLookSnapshot(
         id: financeAdministrations.id,
         startDate: financeAdministrations.startDate,
         baseCurrency: financeAdministrations.baseCurrency,
+        formKind: financeAdministrations.formKind,
+        vatFiling: financeAdministrations.vatFiling,
+        vatCashScheme: financeAdministrations.vatCashScheme,
       })
       .from(financeAdministrations)
       .where(
@@ -688,15 +787,19 @@ async function readLookSnapshot(
       .select({
         adminId: financeAccounts.adminId,
         code: financeAccounts.code,
+        name: financeAccounts.name,
+        type: financeAccounts.type,
         role: financeAccounts.role,
+        activeFrom: financeAccounts.activeFrom,
+        activeUntil: financeAccounts.activeUntil,
       })
       .from(financeAccounts)
       .where(
-        narrow
+        narrow && !needsFullChart
           ? and(
               inArray(financeAccounts.adminId, adminIds),
               or(
-                inArray(financeAccounts.role, ['receivables', 'payables', 'bank_costs']),
+                inArray(financeAccounts.role, ['receivables', 'payables', 'bank_costs', 'transit']),
                 ...(referencedAccountCodes.size > 0
                   ? [inArray(financeAccounts.code, [...referencedAccountCodes])]
                   : []),
@@ -813,11 +916,22 @@ async function readLookSnapshot(
   ]);
 
   const accountRolesByAdmin = new Map<string, Map<string, string | null>>();
+  const accountsByAdmin = new Map<string, AnswerChartAccount[]>();
   const itemSidesByAdmin = new Map<string, Map<string, ItemSide>>();
   for (const a of accounts) {
     const roles = accountRolesByAdmin.get(a.adminId) ?? new Map<string, string | null>();
     roles.set(a.code, a.role);
     accountRolesByAdmin.set(a.adminId, roles);
+    const list = accountsByAdmin.get(a.adminId) ?? [];
+    list.push({
+      code: a.code,
+      name: a.name,
+      type: a.type,
+      role: a.role,
+      activeFrom: a.activeFrom,
+      activeUntil: a.activeUntil,
+    });
+    accountsByAdmin.set(a.adminId, list);
     if (a.role === 'receivables' || a.role === 'payables') {
       const sides = itemSidesByAdmin.get(a.adminId) ?? new Map<string, ItemSide>();
       sides.set(a.code, a.role === 'receivables' ? 'receivable' : 'payable');
@@ -885,6 +999,24 @@ async function readLookSnapshot(
   const ownKeyDossiers = [...new Set(ownKeyDrafts.map((d) => d.dossierId as string))].map(
     (id) => dossierById.get(id) as (typeof dossierRows)[number],
   );
+  const filingReturnAdmins = admins
+    .filter((a) => a.vatFiling === 'returns' || a.vatFiling === 'mixed' || a.vatFiling === 'unity')
+    .map((a) => a.id);
+  const cashSchemeAdminIds = new Set(admins.filter((a) => a.vatCashScheme).map((a) => a.id));
+  const vatAnswerPeriods = [
+    ...new Set(
+      drafts.flatMap((d) =>
+        cashSchemeAdminIds.has(d.adminId) &&
+        d.origin?.kind === 'answer' &&
+        d.origin.answer === 'vat' &&
+        d.origin.vatPeriod
+          ? [d.origin.vatPeriod]
+          : [],
+      ),
+    ),
+  ];
+  const needsOwnTransfers =
+    options.ownTransfers === undefined && drafts.some((d) => d.bankLineId !== null || d.lines.length >= 2);
   const [
     settledJournalRows,
     counterpartiesByIbanRows,
@@ -897,6 +1029,9 @@ async function readLookSnapshot(
     acceptedTwinPairRows,
     useDossierKeySet,
     keptTildeMap,
+    vatFilingChangeRows,
+    referenceVat5gRows,
+    loadedOwnTransfers,
   ] = await Promise.all([
     missingJournalRefList.length === 0
       ? []
@@ -1043,6 +1178,39 @@ async function readLookSnapshot(
             kind: (dossierById.get(d.dossierId as string) as (typeof dossierRows)[number]).kind,
           })),
         ),
+    filingReturnAdmins.length === 0
+      ? []
+      : db
+          .select({
+            adminId: financeAdminChanges.adminId,
+            effectiveFrom: financeAdminChanges.effectiveFrom,
+            changed: financeAdminChanges.changed,
+          })
+          .from(financeAdminChanges)
+          .where(
+            and(
+              inArray(financeAdminChanges.adminId, filingReturnAdmins),
+              sql`${financeAdminChanges.changed} ? 'vatFiling'`,
+            ),
+          )
+          .orderBy(desc(financeAdminChanges.version), desc(financeAdminChanges.at)),
+    vatAnswerPeriods.length === 0 || cashSchemeAdminIds.size === 0
+      ? []
+      : db
+          .select({
+            adminId: financeReferenceVat.adminId,
+            periodKey: financeReferenceVat.periodKey,
+            vat: financeReferenceVat.vat,
+          })
+          .from(financeReferenceVat)
+          .where(
+            and(
+              inArray(financeReferenceVat.adminId, [...cashSchemeAdminIds]),
+              inArray(financeReferenceVat.periodKey, vatAnswerPeriods),
+              eq(financeReferenceVat.rubric, '5g'),
+            ),
+          ),
+    needsOwnTransfers ? loadOwnTransferSnapshot(db, burrowId, adminIds) : undefined,
   ]);
 
   for (const row of settledJournalRows) {
@@ -1062,6 +1230,34 @@ async function readLookSnapshot(
 
   const baseCurrencyByAdmin = new Map(admins.map((a) => [a.id, a.baseCurrency]));
   const startDateByAdmin = new Map(admins.map((a) => [a.id, a.startDate]));
+
+  // Latest change out of `kor` or `exempt` into `returns`, `mixed` or `unity`: later edits between return kinds keep it.
+  const returnedFromNoReturnsByAdmin = new Map<string, string>();
+  for (const row of vatFilingChangeRows) {
+    if (returnedFromNoReturnsByAdmin.has(row.adminId) || !row.effectiveFrom) continue;
+    const delta = (row.changed as Record<string, { from?: unknown; to?: unknown }>).vatFiling;
+    if (
+      (delta?.from === 'kor' || delta?.from === 'exempt') &&
+      (delta?.to === 'returns' || delta?.to === 'mixed' || delta?.to === 'unity')
+    ) {
+      returnedFromNoReturnsByAdmin.set(row.adminId, row.effectiveFrom);
+    }
+  }
+  const adminVatByAdmin = new Map<string, LookAdminVatFacts>(
+    admins.map((a) => [
+      a.id,
+      {
+        formKind: (a.formKind as FormKind | null) ?? null,
+        vatFiling: (a.vatFiling as VatFiling | null) ?? null,
+        vatCashScheme: a.vatCashScheme ?? false,
+        returnedFromNoReturnsOn: returnedFromNoReturnsByAdmin.get(a.id) ?? null,
+      },
+    ]),
+  );
+  const referenceVat5g = new Set<string>(
+    referenceVat5gRows.flatMap((r) => (r.vat !== null ? [`${r.adminId}\0${r.periodKey}`] : [])),
+  );
+  const ownTransfers = options.ownTransfers ?? loadedOwnTransfers;
 
   const bankAccounts = new Map<string, LookBankAccount>();
   const ownIbansByAdmin = new Map<string, Map<string, LookBankAccount>>();
@@ -1186,6 +1382,10 @@ async function readLookSnapshot(
   return {
     baseCurrencyByAdmin,
     accountRolesByAdmin,
+    adminVatByAdmin,
+    accountsByAdmin,
+    referenceVat5g,
+    ownTransfers,
     bankLines,
     bankAccounts,
     ownIbansByAdmin,

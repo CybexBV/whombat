@@ -42,10 +42,11 @@ describe('a Finance card’s lines', () => {
   it('falls back cleanly for an account role this runtime doesn’t know', () => {
     for (const locale of ['en-GB', 'nl-NL'] as const) {
       const t = (key: ServerMessageKey, vars?: Record<string, string | number>) => tServer(locale, key, vars);
-      expect(accountValue('role', 'transit', t)).toBe(t('finance.card.role.other'));
+      expect(accountValue('role', 'private_withdrawals', t)).toBe(t('finance.card.role.other'));
       expect(accountValue('role', 'future_role', t)).toBe(t('finance.card.role.other'));
       expect(accountValue('role', null, t)).toBe(t('finance.card.role.none'));
       expect(accountValue('role', 'bank', t)).toBe(t('finance.card.role.bank'));
+      expect(accountValue('role', 'transit', t)).toBe(t('finance.card.role.transit'));
     }
   });
 });

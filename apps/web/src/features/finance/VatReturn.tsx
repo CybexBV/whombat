@@ -14,7 +14,7 @@ import {
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAccount, FinanceAdministration, VatReport } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { monthOf } from '@whombat/core/finance';
+import { isNoVatReturns, monthOf } from '@whombat/core/finance';
 import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Info, List } from 'lucide-react';
 import { useState } from 'react';
@@ -24,7 +24,7 @@ import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
 import { vatCoverage, vatDueOf, vatLines } from './model';
 import { canSayNoVat, shownBoxes, vatHero } from './pageModel';
-import { EmptyCard, fin, Refusal, TabLink, useRefusalWords } from './parts';
+import { EmptyCard, fin, Notice, Refusal, TabLink, useRefusalWords } from './parts';
 
 /** A VAT return refused because the books aren't kept in euros: its own words say why, not “couldn't load”. */
 export function notEuro(error: Parameters<typeof financeRefusal>[0]): boolean {
@@ -68,12 +68,28 @@ export function VatReturn({
   // All of them, also those past this page (an older box gives only the page).
   const reviewCount = report.toReviewCount ?? review.length;
   // Read from the period key by core's rule, so a yearly return is due 31 March; none for a period that isn't one of
-  // the business's own return periods.
-  const dueDay = vatDueOf(report.period, admin.vatPeriod);
+  // the business's own return periods or when the business files in a fiscal unity, is on KOR or is wholly exempt.
+  const dueDay = vatDueOf(report.period, admin.vatPeriod, admin.vatFiling);
   const due = dueDay ? fmt.dayShort(dueDay) : null;
   const accounts = answers ? (chart.data?.accounts ?? []) : null;
   return (
     <>
+      {isNoVatReturns(admin.vatFiling) ? (
+        <Notice warn>
+          <span data-vat-no-returns-note={admin.vatFiling}>
+            {t('fin.rep.vatNoReturnsNote')}
+            {admin.vatFiling === 'kor' ? ` ${t('fin.fig.vatKorLimit')}` : ''}
+          </span>
+        </Notice>
+      ) : admin.vatFiling === 'unity' ? (
+        <Notice>
+          <span data-vat-unity-note="">{t('fin.fig.vatUnity')}</span>
+        </Notice>
+      ) : admin.vatFiling === 'mixed' ? (
+        <Notice>
+          <span data-vat-mixed-note="">{t('fin.biz.vatMixedNote')}</span>
+        </Notice>
+      ) : null}
       <section className={cx(fin.card, pg.hero)} data-vat-hero={hero.toPay}>
         <div>
           <div className={fin.label}>{t(hero.toPay < 0 ? 'fin.rep.hero.claim' : 'fin.rep.hero.pay')}</div>
@@ -83,6 +99,11 @@ export function VatReturn({
               {admin.officialFiler === 'accountant'
                 ? t('fin.rep.vatDue', { date: due, filer: t('fin.rep.vatDueAccountant') })
                 : t('fin.rep.hero.due', { date: due })}
+            </div>
+          ) : null}
+          {admin.vatCashScheme ? (
+            <div className={pg.heroSub} data-vat-cash-note="">
+              {t('fin.fig.vatCashNote')}
             </div>
           ) : null}
         </div>

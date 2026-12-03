@@ -5,6 +5,7 @@
 import type {
   AccountRole,
   DraftLookReason,
+  DraftLookReasonCode,
   FinanceAccount,
   FinanceAdministration,
   FinanceBankAccount,
@@ -12,10 +13,16 @@ import type {
   FinanceLine,
   FinancePeriod,
   FinanceProposal,
+  FormKind,
   ProposalItemInfo,
   ProposalProblem,
+  VatFiling,
 } from '@whombat/core';
-import { FINANCE_GUARDS_MINOR, FINANCE_NUMBERLESS_MINOR } from '@whombat/protocol/session';
+import {
+  FINANCE_FORMS_MINOR,
+  FINANCE_GUARDS_MINOR,
+  FINANCE_NUMBERLESS_MINOR,
+} from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
@@ -27,6 +34,7 @@ import {
   financePostings,
   type financeProposals,
 } from '../db/schema/index';
+import { maskSkippedRoles } from './roles';
 
 export type AdministrationRow = typeof financeAdministrations.$inferSelect;
 export type AccountRow = typeof financeAccounts.$inferSelect;
@@ -34,7 +42,39 @@ export type BankAccountRow = typeof financeBankAccounts.$inferSelect;
 export type ProposalRow = typeof financeProposals.$inferSelect;
 export type EntryRow = typeof financeEntries.$inferSelect;
 
-export function toFinanceAdministration(row: AdministrationRow): FinanceAdministration {
+/** Whether a session at `minor` reads release B's legal form, VAT filing, roles, strip and own-transfer fields. */
+export const readsFinanceForms = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_FORMS_MINOR;
+
+const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
+  'vat_unconfirmed',
+  'vat_no_returns',
+  'vat_before_returns',
+  'vat_unity',
+  'vat_cash_scheme',
+  'transfer_already_booked',
+  'transfer_other_leg_booked',
+]);
+
+/** Filters `DraftLookReason` items down to what a caller's session minor knows. */
+export function filterLookReasonsForMinor(
+  reasons: readonly DraftLookReason[],
+  protocolMinor?: number,
+): DraftLookReason[] {
+  const knowsNumberless = protocolMinor === undefined || protocolMinor >= FINANCE_NUMBERLESS_MINOR;
+  const knowsForms = readsFinanceForms(protocolMinor);
+  if (knowsNumberless && knowsForms) return [...reasons];
+  return reasons.filter((r) => {
+    if (!knowsNumberless && r.code === 'pending_twin') return false;
+    if (!knowsForms && RELEASE_B_LOOK_REASONS.has(r.code)) return false;
+    return true;
+  });
+}
+
+export function toFinanceAdministration(
+  row: AdministrationRow,
+  protocolMinor?: number,
+): FinanceAdministration {
   return {
     id: row.id,
     name: row.name,
@@ -55,6 +95,14 @@ export function toFinanceAdministration(row: AdministrationRow): FinanceAdminist
     officialFiler: row.officialFiler,
     officialFilerNote: row.officialFilerNote,
     chartTemplate: row.chartTemplate,
+    ...(readsFinanceForms(protocolMinor)
+      ? {
+          formKind: (row.formKind as FormKind | null) ?? null,
+          vatFiling: (row.vatFiling as VatFiling | null) ?? null,
+          vatCashScheme: row.vatCashScheme ?? false,
+          skippedRoles: maskSkippedRoles(row.skippedRoles ?? [], protocolMinor),
+        }
+      : {}),
     version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -148,11 +196,7 @@ export function toFinanceProposal(
           edited: row.edited,
           ...(look
             ? {
-                // A twin still waiting is a reason only apps that know numberless documents can read.
-                lookReasons:
-                  protocolMinor === undefined || protocolMinor >= FINANCE_NUMBERLESS_MINOR
-                    ? [...look.reasons]
-                    : look.reasons.filter((r) => r.code !== 'pending_twin'),
+                lookReasons: filterLookReasonsForMinor(look.reasons, protocolMinor),
                 refuses: look.refuses,
                 ...(look.items && look.items.length > 0 ? { items: [...look.items] } : {}),
               }

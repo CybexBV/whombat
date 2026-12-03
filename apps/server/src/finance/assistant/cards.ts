@@ -13,8 +13,22 @@
  * says which account or party a line is about is shortened inside its line, and a line that is still too long goes on
  * over the next. Each card also carries its whole facts (`FinanceCard.facts`), which the yes is bound to.
  */
-import { type DraftLookReason, formatEuro, type JsonValue, type ProposalLine } from '@whombat/core';
-import { currencyExponent, minorToDecimal } from '@whombat/core/finance';
+import {
+  type AccountRole,
+  type AccountType,
+  type DraftLookReason,
+  type FormKind,
+  formatEuro,
+  type JsonValue,
+  type ProposalLine,
+} from '@whombat/core';
+import {
+  currencyExponent,
+  FORM_SPECIFIC_ROLES,
+  minorToDecimal,
+  roleFitsAccountType,
+  rolesFor,
+} from '@whombat/core/finance';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -29,7 +43,12 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { type ServerMessageKey, tServer } from '../../i18n/catalog';
-import { badRequest, conflict, notFound } from '../../lib/errors';
+import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
+import {
+  LEFT_BEHIND_BALANCE_ROLES,
+  leftBehindAccountBalances,
+  unfittingAnswerDrafts,
+} from '../booking/answers';
 import { proposalView } from '../booking/proposals';
 import { normalizeIban } from '../counterparties';
 import { toFinanceDossierSummary } from '../documents/views';
@@ -37,7 +56,7 @@ import { checkDraftFits } from '../ledger/approve';
 import { inSnapshot } from '../ledger/snapshot';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
 import { financeError, staleError } from '../module';
-import { KNOWN_ACCOUNT_ROLES, resolveAccountSave } from '../roles';
+import { KNOWN_ACCOUNT_ROLES, NEW_RELEASE_B_ROLES, resolveAccountSave } from '../roles';
 
 type Reader = Db | Tx;
 
@@ -239,6 +258,25 @@ function lookCardLine(reason: DraftLookReason, t: Words): string[] {
       return [t('finance.card.look.fee_names_party', { party: shortName(reason.partyName) })];
     case 'other_counterparty_iban':
       return [t('finance.card.look.other_counterparty_iban', { party: shortName(reason.counterpartyName) })];
+    case 'vat_unconfirmed':
+      return [t('finance.card.look.vat_unconfirmed')];
+    case 'vat_no_returns':
+      return [t('finance.card.look.vat_no_returns')];
+    case 'vat_before_returns':
+      return [t('finance.card.look.vat_before_returns')];
+    case 'vat_unity':
+      return [t('finance.card.look.vat_unity')];
+    case 'vat_cash_scheme':
+      return [t('finance.card.look.vat_cash_scheme')];
+    case 'transfer_already_booked':
+      return [
+        t('finance.card.look.transfer_already_booked', {
+          account: shortName(reason.bankAccountName),
+          entry: reason.entryNumber,
+        }),
+      ];
+    case 'transfer_other_leg_booked':
+      return [t('finance.card.look.transfer_other_leg_booked')];
     default:
       return [];
   }
@@ -610,6 +648,9 @@ const FIELD_LABELS = [
   'name',
   'legalName',
   'legalForm',
+  'formKind',
+  'vatFiling',
+  'vatCashScheme',
   'country',
   'registrationId',
   'vatId',
@@ -627,6 +668,19 @@ const FIELD_LABELS = [
 
 const blank = (v: unknown) => v === null || v === '' || (Array.isArray(v) && v.length === 0);
 
+function fieldValue(field: (typeof FIELD_LABELS)[number], value: unknown, t: Words): string {
+  if (field === 'formKind' && typeof value === 'string') {
+    return t(`finance.card.formKind.${value}` as ServerMessageKey);
+  }
+  if (field === 'vatFiling' && typeof value === 'string') {
+    return t(`finance.card.vatFiling.${value}` as ServerMessageKey);
+  }
+  if (field === 'vatCashScheme' && typeof value === 'boolean') {
+    return t(value ? 'finance.card.yes' : 'finance.card.no');
+  }
+  return plain(value, t);
+}
+
 /**
  * A business's details as `Label: value` lines, in the order the settings screen shows them. A new business lists only
  * what it is given (`skipBlank`); a change also says what it empties.
@@ -637,7 +691,7 @@ function fieldLines(values: Record<string, unknown>, t: Words, skipBlank = false
   ).map((f) =>
     t('finance.card.field', {
       label: t(`finance.card.field.${f}` as ServerMessageKey),
-      value: plain(values[f], t),
+      value: fieldValue(f, values[f], t),
     }),
   );
 }
@@ -666,15 +720,18 @@ export const askAddAdministration: FinanceAsk<
   Record<string, unknown> & { name: string; chart?: string }
 > = async (input, ask) => {
   const t = wordsFor(ask);
+  const chartLine =
+    input.chart === 'empty'
+      ? t('finance.card.add.empty')
+      : input.chart === 'nl_small_business'
+        ? t('finance.card.add.chartNamed', { template: t('finance.card.template.nl_small_business') })
+        : t('finance.card.add.chart');
   return settingsCard(ask, t, {
     act: 'add_administration',
     business: input.name,
     title: t('finance.card.add.title', { business: input.name }),
     question: 'finance.card.add.question',
-    whatHappens: [
-      ...fieldLines(input, t, true),
-      t(input.chart === 'empty' ? 'finance.card.add.empty' : 'finance.card.add.chart'),
-    ],
+    whatHappens: [...fieldLines(input, t, true), chartLine],
     facts: { input },
   });
 };
@@ -689,6 +746,15 @@ export const askUpdateAdministration: FinanceAsk<{
   const t = wordsFor(ask);
   const admin = await requireBusiness(ask.db, ask.burrowId, input.administrationId);
   if (admin.version !== input.expectedVersion) throw staleError({ id: admin.id, version: admin.version });
+  const nextFormKind =
+    input.changes.formKind !== undefined
+      ? ((input.changes.formKind as FormKind | null) ?? null)
+      : ((admin.formKind as FormKind | null) ?? null);
+  let freedAnswerDrafts = 0;
+  if (nextFormKind !== ((admin.formKind as FormKind | null) ?? null)) {
+    const accounts = await ask.db.select().from(financeAccounts).where(eq(financeAccounts.adminId, admin.id));
+    freedAnswerDrafts = (await unfittingAnswerDrafts(ask.db, admin.id, nextFormKind, accounts)).length;
+  }
   return settingsCard(ask, t, {
     act: 'update_administration',
     business: admin.name,
@@ -697,6 +763,7 @@ export const askUpdateAdministration: FinanceAsk<{
     whatHappens: [
       ...fieldLines(input.changes, t),
       ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
+      ...(freedAnswerDrafts > 0 ? [t('finance.card.freedAnswers', { count: freedAnswerDrafts })] : []),
     ],
     facts: {
       administrationId: admin.id,
@@ -704,6 +771,7 @@ export const askUpdateAdministration: FinanceAsk<{
       version: admin.version,
       changes: input.changes,
       effectiveFrom: input.effectiveFrom ?? null,
+      freedAnswerDrafts,
     },
   });
 };
@@ -803,18 +871,85 @@ export const askAccounts: FinanceAsk<{
   const t = wordsFor(ask);
   const admin = await requireBusiness(ask.db, ask.burrowId, input.administrationId);
   if (admin.version !== input.expectedVersion) throw staleError({ id: admin.id, version: admin.version });
-  const codes = input.accounts.map((a) => a.code);
-  const existing = codes.length
-    ? await ask.db
-        .select()
-        .from(financeAccounts)
-        .where(and(eq(financeAccounts.adminId, admin.id), inArray(financeAccounts.code, codes)))
-    : [];
-  const byCode = new Map(existing.map((a) => [a.code, a]));
+  const allAccounts = await ask.db
+    .select()
+    .from(financeAccounts)
+    .where(eq(financeAccounts.adminId, admin.id));
+  const byCode = new Map(allAccounts.map((a) => [a.code, a]));
   const resolved = input.accounts.map((a) => {
     const now = byCode.get(a.code);
     return { now, ...resolveAccountSave(a, now, input.protocolMinor) };
   });
+  const adminFormKind = (admin.formKind as FormKind | null) ?? null;
+  const allowedForForm = new Set(rolesFor(adminFormKind));
+  let rolesReady: boolean | null = null;
+  for (const { account: a, now } of resolved) {
+    const roleChanged = !now || now.role !== a.role;
+    const typeChanged = Boolean(now && now.type !== a.type);
+    if (a.role === null || (!roleChanged && !typeChanged)) continue;
+    if (roleChanged && NEW_RELEASE_B_ROLES.has(a.role)) {
+      rolesReady ??= await ask.rolesReady();
+      if (!rolesReady) {
+        throw financeError('not_built', 'This role comes with the next update.', {
+          reason: 'roles_not_ready',
+          accountCode: a.code,
+          role: a.role,
+        });
+      }
+    }
+    if (!roleFitsAccountType(a.role as AccountRole, a.type as AccountType)) {
+      throw new ApiError('bad_request', `An account of kind ${a.type} can’t hold the ${a.role} role.`, {
+        details: { code: 'invalid_role', reason: 'role_account_type', accountCode: a.code, role: a.role },
+      });
+    }
+    if (adminFormKind === null && FORM_SPECIFIC_ROLES.has(a.role as AccountRole)) {
+      throw financeError('in_use', 'Confirm this business’s legal form first before setting this role.', {
+        reason: 'form_unconfirmed',
+        accountCode: a.code,
+        role: a.role,
+      });
+    }
+    if (!allowedForForm.has(a.role as AccountRole)) {
+      throw new ApiError('bad_request', 'This role isn’t used for this business’s legal form.', {
+        details: { code: 'invalid_role', reason: 'role_not_for_form', accountCode: a.code, role: a.role },
+      });
+    }
+  }
+  // Build the resulting full chart so we can check freed answer drafts (including 1760/1770 renames/closes) and
+  // balances left behind when moving current_account, vat_settlement or transit.
+  const nextChartMap = new Map(
+    allAccounts.map((a) => [
+      a.code,
+      {
+        code: a.code,
+        name: a.name,
+        type: a.type,
+        role: a.role,
+        activeFrom: a.activeFrom,
+        activeUntil: a.activeUntil,
+      },
+    ]),
+  );
+  for (const { account: a, now } of resolved) {
+    nextChartMap.set(a.code, {
+      code: a.code,
+      name: a.name,
+      type: a.type as AccountType,
+      role: a.role,
+      activeFrom: a.activeFrom ?? now?.activeFrom ?? null,
+      activeUntil: a.activeUntil ?? now?.activeUntil ?? null,
+    });
+  }
+  const losingBalanceWatch = resolved.flatMap(({ account: a, now }) =>
+    now?.role && LEFT_BEHIND_BALANCE_ROLES.has(now.role as AccountRole) && a.role !== now.role
+      ? [{ accountId: now.id, code: now.code, name: a.name, role: now.role as AccountRole }]
+      : [],
+  );
+  const [unfitting, leftBehindBalances] = await Promise.all([
+    unfittingAnswerDrafts(ask.db, admin.id, adminFormKind, [...nextChartMap.values()]),
+    leftBehindAccountBalances(ask.db, admin.id, losingBalanceWatch),
+  ]);
+  const freedAnswerDrafts = unfitting.length;
   return settingsCard(ask, t, {
     act: 'upsert_accounts',
     business: admin.name,
@@ -822,6 +957,13 @@ export const askAccounts: FinanceAsk<{
     question: 'finance.card.accounts.question',
     whatHappens: [
       ...resolved.flatMap(({ account: a, now, keptHiddenRole }) => accountLines(a, now, t, keptHiddenRole)),
+      ...leftBehindBalances.map((b) =>
+        t('finance.card.leftBehind', {
+          account: t('finance.card.account', { code: b.accountCode, name: shortName(b.accountName) }),
+          amount: cardMoney(Math.abs(b.balance), admin.baseCurrency),
+        }),
+      ),
+      ...(freedAnswerDrafts > 0 ? [t('finance.card.freedAnswers', { count: freedAnswerDrafts })] : []),
       ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
     ],
     facts: {
@@ -833,6 +975,8 @@ export const askAccounts: FinanceAsk<{
         given: accountFacts(a),
         now: now ? accountFacts(now) : null,
       })),
+      freedAnswerDrafts,
+      leftBehindBalances,
     },
   });
 };
