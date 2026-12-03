@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeContext, recordEvents } from '../testing.js';
 import { createHueIntegration, hue } from './index.js';
 import { sampleHueResources } from './mapper.test.js';
-import { HUE_UPDATE_SOFTWARE_DETAIL, HueTlsError } from './tls.js';
+import { HueTlsError } from './tls.js';
 import {
   createFetchHueTransportFactory,
   type HueEventStreamHandle,
@@ -405,21 +405,39 @@ describe('Hue bridge setup & pairing', () => {
       errorCode: 'not_reached',
     });
 
-    // 2. Non-Signify (e.g. self-signed) certificate -> unsupported_model telling owner to update bridge software
-    const ctxUntrusted = fakeContext();
-    const untrustedInt = createHueIntegration({
+    // 2a. Old self-signed Hue certificate -> unsupported_model with translatable hintKey (no English prose in detail)
+    const ctxOldCert = fakeContext();
+    const oldCertInt = createHueIntegration({
       transportFactory: (c) =>
         makeTestTransportFactory(c as ReturnType<typeof fakeContext>, {
           probeCertificate: async () => {
-            throw new HueTlsError('untrusted_ca', HUE_UPDATE_SOFTWARE_DETAIL);
+            throw new HueTlsError('old_bridge_cert', `Old self-signed Hue certificate for ${BRIDGE_A_ID}.`);
           },
         }),
     });
-    expect(await untrustedInt.beginSetup(ctxUntrusted, { found: null, host: BRIDGE_A_HOST })).toMatchObject({
+    expect(await oldCertInt.beginSetup(ctxOldCert, { found: null, host: BRIDGE_A_HOST })).toMatchObject({
       kind: 'error',
       errorCode: 'unsupported_model',
-      detail: HUE_UPDATE_SOFTWARE_DETAIL,
+      hintKey: 'hue.update_bridge',
+      detail: null,
       step: null,
+    });
+
+    // 2b. Unrelated HTTPS host (router / Hue Sync Box / rogue CA) -> not_found with host form so owner can fix address
+    const ctxNotBridge = fakeContext();
+    const notBridgeInt = createHueIntegration({
+      transportFactory: (c) =>
+        makeTestTransportFactory(c as ReturnType<typeof fakeContext>, {
+          probeCertificate: async () => {
+            throw new HueTlsError('not_a_bridge', 'Certificate is not a Hue Bridge certificate.');
+          },
+        }),
+    });
+    expect(await notBridgeInt.beginSetup(ctxNotBridge, { found: null, host: BRIDGE_A_HOST })).toMatchObject({
+      kind: 'error',
+      errorCode: 'not_found',
+      detail: null,
+      step: { kind: 'form', stepKey: 'hue.enter_host' },
     });
 
     // 3. Non-443 typed port & non-Hue JSON
@@ -486,6 +504,8 @@ describe('Hue bridge setup & pairing', () => {
     expect(await noV2Int.continueSetup(ctxNoV2, noV2Step.state, { kind: 'pressed' })).toMatchObject({
       kind: 'error',
       errorCode: 'unsupported_model',
+      hintKey: 'hue.update_bridge',
+      detail: null,
       step: null,
     });
 
@@ -688,6 +708,71 @@ describe('Hue live instance: SSE ordering, resync, IP change, 401 auth loss, act
     expect(fullReadCount).toBe(2);
     expect(inst.devices().some((d) => d.key === 'dev-added')).toBe(true);
     expect(inst.stateOf('dev-added', 'light:light-added')?.brightness).toBe(40);
+
+    await inst.stop();
+  });
+
+  it('triggers a follow-up full read when more than 1,000 SSE events arrive during a full read', async () => {
+    const stream = makeStreamSlot();
+    let releaseFirstRead!: () => void;
+    const firstReadGate = new Promise<void>((r) => {
+      releaseFirstRead = r;
+    });
+
+    const resourcesAfterOverflow = sampleHueResources().map((r) =>
+      r.id === 'light-lamp' ? { ...r, on: { on: true }, dimming: { brightness: 17 } } : r,
+    );
+
+    const ctx = fakeContext([
+      {
+        match: `GET https://${BRIDGE_A_HOST}/clip/v2/resource`,
+        body: { errors: [], data: sampleHueResources() },
+        once: true,
+      },
+      {
+        match: `GET https://${BRIDGE_A_HOST}/clip/v2/resource`,
+        body: { errors: [], data: resourcesAfterOverflow },
+      },
+    ]);
+
+    const events = recordEvents();
+    let fullReadCount = 0;
+    const integration = createHueIntegration({
+      transportFactory: (c) =>
+        makeTestTransportFactory(c as ReturnType<typeof fakeContext>, {
+          onOpenStream: stream.handler,
+          async onRequest(req, fallback) {
+            if (req.path === '/clip/v2/resource') {
+              fullReadCount += 1;
+              if (fullReadCount === 1) await firstReadGate;
+            }
+            return fallback();
+          },
+        }),
+    });
+
+    const startPromise = integration.start(ctx, baseConfig, events);
+    await flushMicrotasks();
+
+    // Flood 1,005 SSE events while the initial full read is still in flight (exceeds the 1,000-event buffer cap).
+    const payload = JSON.stringify([
+      {
+        type: 'update',
+        creationtime: '2026-01-15T12:00:01Z',
+        data: [{ id: 'light-lamp', type: 'light', dimming: { brightness: 50 } }],
+      },
+    ]);
+    for (let i = 0; i < 1_005; i++) {
+      stream.slot.push(`id: ${i}:0\ndata: ${payload}\n\n`);
+    }
+
+    releaseFirstRead();
+    const inst = await startPromise;
+    await flushMicrotasks();
+
+    // Overflow must have triggered a follow-up full read, reconciling state to 17%.
+    expect(fullReadCount).toBe(2);
+    expect(inst.stateOf('dev-lamp', 'light:light-lamp')?.brightness).toBe(17);
 
     await inst.stop();
   });
@@ -1069,6 +1154,7 @@ describe('Hue live instance: SSE ordering, resync, IP change, 401 auth loss, act
 
     const inst = await integration.start(ctx, baseConfig, events);
     expect(events.healths).toEqual([false]);
+    expect(events.healthEvents).toEqual([{ answering: false, reason: 'auth_revoked' }]);
     expect(errors).toHaveLength(1);
     expect(errors[0]?.fields).toMatchObject({
       bridgeId: BRIDGE_A_ID,
@@ -1091,6 +1177,44 @@ describe('Hue live instance: SSE ordering, resync, IP change, 401 auth loss, act
     ).toMatchObject({ outcome: 'failed', errorCode: 'not_allowed' });
 
     await inst.stop();
+
+    // Also verify transitioning from an ordinary network drop (`health(false)`) to `401` on reconnect still reports `auth_revoked`.
+    const streams2: ControllableStream[] = [];
+    let openAttempt = 0;
+    const ctx2 = fakeContext([
+      {
+        match: `GET https://${BRIDGE_A_HOST}/clip/v2/resource`,
+        body: { errors: [], data: sampleHueResources() },
+      },
+    ]);
+    const events2 = recordEvents();
+    const integration2 = createHueIntegration({
+      transportFactory: (c) =>
+        makeTestTransportFactory(c as ReturnType<typeof fakeContext>, {
+          onOpenStream() {
+            openAttempt += 1;
+            if (openAttempt === 1) {
+              const slot: ControllableStream = { push() {}, close() {}, fail() {} };
+              streams2.push(slot);
+              return slot;
+            }
+            return Promise.reject(
+              new HueStreamHttpError(403, JSON.stringify({ errors: [{ description: 'forbidden' }] })),
+            );
+          },
+        }),
+    });
+    const inst2 = await integration2.start(ctx2, baseConfig, events2);
+    streams2[0]?.fail(new Error('network drop'));
+    await flushMicrotasks();
+    ctx2.advance(1_000);
+    await flushMicrotasks();
+    expect(events2.healthEvents).toEqual([
+      { answering: true },
+      { answering: false },
+      { answering: false, reason: 'auth_revoked' },
+    ]);
+    await inst2.stop();
   });
 
   it('detects a silent dead bridge via keepalive, reconnects with backoff + full read, and stops cleanly', async () => {

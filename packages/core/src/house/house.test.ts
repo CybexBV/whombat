@@ -2481,7 +2481,8 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
     expect(roomDetail?.serverStartId).toBe('start_r4');
   });
 
-  it('classifies read-only button capabilities as readings without needsClass', () => {
+  it('classifies native read-only buttons as readings while keeping doorbells, door words, and HA buttons safe', () => {
+    // Plain native physical button (Hue dimmer in Living Room) -> reading (`see`), no `needsClass`.
     const remoteButton = classifyCapability({
       kind: 'button',
       engine: 'native',
@@ -2490,7 +2491,7 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       ownerSetClass: false,
       readOnly: true,
       name: 'Button 1',
-      roomName: 'Garage',
+      roomName: 'Living Room',
     });
     expect(remoteButton).toEqual({
       seenWith: 'see',
@@ -2501,7 +2502,126 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       readOnly: true,
     });
 
-    // A writable button still waits on owner classification (or door-word matching).
+    // Native read-only doorbell -> requires `doors`, still read-only, no `needsClass`.
+    const doorbell = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      entityDeviceClass: 'doorbell',
+      readOnly: true,
+      name: 'Front Chime',
+      roomName: 'Hallway',
+    });
+    expect(doorbell).toEqual({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Native read-only button matching door words (name or room) -> requires `doors`, read-only.
+    const garageRemote = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Garage',
+    });
+    expect(garageRemote).toEqual({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Owner overriding a Garage dimmer to `everyday` moves it back to `see` (still read-only).
+    const garageOverrideEveryday = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: true,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Garage',
+    });
+    expect(garageOverrideEveryday).toEqual({
+      seenWith: 'see',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Owner marking a native read-only button as `door` tightens `seenWith` to `doors` without making it a pulse control.
+    const ownerMarkedDoor = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'door',
+      ownerSetClass: true,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Living Room',
+    });
+    expect(ownerMarkedDoor).toEqual({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Home Assistant `button` entities keep the existing rule even when marked readOnly.
+    const haPlainButton = classifyCapability({
+      kind: 'button',
+      engine: 'homeassistant',
+      haDomain: 'button',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Identify',
+      roomName: 'Living Room',
+    });
+    expect(haPlainButton).toMatchObject({
+      seenWith: 'owner',
+      actedWith: 'none',
+      needsClass: true,
+      readOnly: true,
+    });
+
+    const haDoorButton = classifyCapability({
+      kind: 'button',
+      engine: 'homeassistant',
+      haDomain: 'button',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Poort',
+      roomName: 'Oprit',
+    });
+    expect(haDoorButton).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: 'pulse',
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // A writable native button still waits on owner classification.
     const writableButton = classifyCapability({
       kind: 'button',
       engine: 'native',

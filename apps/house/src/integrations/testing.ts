@@ -96,6 +96,7 @@ export interface RecordedEvents extends InstanceEvents {
   deviceLists: NativeDevice[][];
   states: { deviceKey: string; capabilityKey: string; state: HouseCapabilityState }[];
   healths: boolean[];
+  healthEvents: { answering: boolean; reason?: string }[];
   pressed: { deviceKey: string; capabilityKey: string; kind: string; at: number }[];
   configs: unknown[];
 }
@@ -105,11 +106,15 @@ export function recordEvents(): RecordedEvents {
     deviceLists: [],
     states: [],
     healths: [],
+    healthEvents: [],
     pressed: [],
     configs: [],
     devices: (d) => rec.deviceLists.push(d),
     state: (deviceKey, capabilityKey, state) => rec.states.push({ deviceKey, capabilityKey, state }),
-    health: (a) => rec.healths.push(a),
+    health: (a, reason) => {
+      rec.healths.push(a);
+      rec.healthEvents.push(reason !== undefined ? { answering: a, reason } : { answering: a });
+    },
     event: (deviceKey, capabilityKey, e) => rec.pressed.push({ deviceKey, capabilityKey, ...e }),
     config: (c) => rec.configs.push(c),
   };

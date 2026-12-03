@@ -24,7 +24,13 @@ export const HUE_SETUP_REQUEST_TIMEOUT_MS = 8_000;
 export const HUE_DEVICETYPE = 'whombat#house';
 
 /** Every catalog key used by Hue setup steps; phrased in English and Dutch in `TEXT.md`. */
-export const HUE_TEXT_KEYS = ['hue.enter_host', 'hue.host', 'hue.host_hint', 'hue.press_link'] as const;
+export const HUE_TEXT_KEYS = [
+  'hue.enter_host',
+  'hue.host',
+  'hue.host_hint',
+  'hue.press_link',
+  'hue.update_bridge',
+] as const;
 
 const HOST_FORM_STEP: HouseSetupStep = {
   kind: 'form',
@@ -170,6 +176,39 @@ function sleepWithAbort(ctx: IntegrationContext, ms: number): Promise<boolean> {
   });
 }
 
+function mapTlsSetupError(
+  err: HueTlsError,
+  retryStep: HouseSetupStep,
+  retryState: HueSetupState,
+): SetupResult<HueConfig> {
+  if (err.code === 'old_bridge_cert') {
+    return {
+      kind: 'error',
+      errorCode: 'unsupported_model',
+      hintKey: 'hue.update_bridge',
+      detail: null,
+      step: null,
+      state: retryState,
+    };
+  }
+  if (err.code === 'not_a_bridge') {
+    return {
+      kind: 'error',
+      errorCode: 'not_found',
+      detail: null,
+      step: retryStep,
+      state: retryState,
+    };
+  }
+  return {
+    kind: 'error',
+    errorCode: 'refused',
+    detail: clipDetail(err.message),
+    step: retryStep,
+    state: retryState,
+  };
+}
+
 async function probeAndIdentifyBridge(
   ctx: IntegrationContext,
   transportFactory: HueTransportFactory,
@@ -202,22 +241,7 @@ async function probeAndIdentifyBridge(
       };
     }
     if (err instanceof HueTlsError) {
-      if (err.code === 'untrusted_ca') {
-        return {
-          kind: 'error',
-          errorCode: 'unsupported_model',
-          detail: clipDetail(err.message),
-          step: null,
-          state: input.retryState,
-        };
-      }
-      return {
-        kind: 'error',
-        errorCode: 'refused',
-        detail: clipDetail(err.message),
-        step: input.retryStep,
-        state: input.retryState,
-      };
+      return mapTlsSetupError(err, input.retryStep, input.retryState);
     }
     return {
       kind: 'error',
@@ -343,13 +367,7 @@ async function probeAndIdentifyBridge(
       };
     }
     if (err instanceof HueTlsError) {
-      return {
-        kind: 'error',
-        errorCode: err.code === 'untrusted_ca' ? 'unsupported_model' : 'refused',
-        detail: clipDetail(err.message),
-        step: err.code === 'untrusted_ca' ? null : input.retryStep,
-        state: input.retryState,
-      };
+      return mapTlsSetupError(err, input.retryStep, input.retryState);
     }
     return {
       kind: 'error',
@@ -521,13 +539,7 @@ export async function continueHueSetup(
           return { kind: 'error', errorCode: 'timed_out', detail: null, step, state };
         }
         if (err instanceof HueTlsError) {
-          return {
-            kind: 'error',
-            errorCode: err.code === 'untrusted_ca' ? 'unsupported_model' : 'refused',
-            detail: clipDetail(err.message),
-            step: err.code === 'untrusted_ca' ? null : step,
-            state,
-          };
+          return mapTlsSetupError(err, step, state);
         }
         return {
           kind: 'error',
@@ -591,13 +603,7 @@ export async function continueHueSetup(
             return { kind: 'error', errorCode: 'timed_out', detail: null, step, state };
           }
           if (err instanceof HueTlsError) {
-            return {
-              kind: 'error',
-              errorCode: err.code === 'untrusted_ca' ? 'unsupported_model' : 'refused',
-              detail: clipDetail(err.message),
-              step: err.code === 'untrusted_ca' ? null : step,
-              state,
-            };
+            return mapTlsSetupError(err, step, state);
           }
           return {
             kind: 'error',
@@ -612,7 +618,8 @@ export async function continueHueSetup(
           return {
             kind: 'error',
             errorCode: 'unsupported_model',
-            detail: 'CLIP API v2 is not supported on this Hue bridge.',
+            hintKey: 'hue.update_bridge',
+            detail: null,
             step: null,
             state,
           };

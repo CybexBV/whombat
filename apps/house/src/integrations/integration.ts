@@ -16,6 +16,7 @@ import type {
   HouseSetupAnswer,
   HouseSetupErrorCode,
   HouseSetupStep,
+  HouseTextKey,
 } from '@whombat/core';
 import type { z } from 'zod';
 
@@ -107,8 +108,8 @@ export interface InstanceEvents {
   devices(devices: NativeDevice[]): void;
   /** One capability's state changed. `lastChanged` is the device's own time when it says, else the host's. */
   state(deviceKey: string, capabilityKey: string, state: HouseCapabilityState): void;
-  /** The hub or device answers again, or stopped answering. */
-  health(answering: boolean): void;
+  /** The hub or device answers again, or stopped answering (with an optional reason such as `'auth_revoked'`). */
+  health(answering: boolean, reason?: string): void;
   /** A button or event was pressed (a Hue dimmer, a DoorBird ring): the trigger for house automations later. */
   event?(deviceKey: string, capabilityKey: string, event: { kind: string; at: number }): void;
   /** The instance's config changed (a new address, a new peer): the host validates, re-seals and stores it. */
@@ -151,6 +152,8 @@ export type SetupResult<Config> =
   | {
       kind: 'error';
       errorCode: HouseSetupErrorCode;
+      /** Optional catalog key with plain-language guidance (e.g. `hue.update_bridge`). */
+      hintKey?: HouseTextKey;
       detail: string | null;
       step: HouseSetupStep | null;
       state: unknown;

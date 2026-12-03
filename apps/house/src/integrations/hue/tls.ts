@@ -46,12 +46,11 @@ IYSgwwxHXm73/JgcU9lAM6c8Bmu3UE3kBIUwBs1qXFw=
 
 export const SIGNIFY_HUE_ROOT_CAS: readonly string[] = [SIGNIFY_HUE_ROOT_CA_V2, SIGNIFY_HUE_ROOT_CA_01];
 
-export const HUE_UPDATE_SOFTWARE_DETAIL =
-  'Bridge certificate is not signed by Signify. Update the Hue Bridge software and try again.';
+export type HueTlsErrorCode = 'old_bridge_cert' | 'not_a_bridge' | 'wrong_bridge_id' | 'no_cert';
 
 export class HueTlsError extends Error {
-  readonly code: 'untrusted_ca' | 'wrong_bridge_id' | 'no_cert';
-  constructor(code: 'untrusted_ca' | 'wrong_bridge_id' | 'no_cert', message: string) {
+  readonly code: HueTlsErrorCode;
+  constructor(code: HueTlsErrorCode, message: string) {
     super(message);
     this.name = 'HueTlsError';
     this.code = code;
@@ -119,9 +118,12 @@ export interface HueCertProbeResult {
 
 /**
  * Verifies a bridge's presented X.509 certificate during setup:
- * - Must chain to one of Signify's public Hue root CAs and carry a valid bridge-ID Common Name.
- * - Any bridge whose certificate does not chain to Signify's roots throws `HueTlsError('untrusted_ca', ...)`
- *   so setup refuses it with `unsupported_model` and tells the person to update the bridge's software.
+ * - Must chain to one of Signify's public Hue root CAs and carry a valid 16-hex bridge-ID Common Name.
+ * - A self-signed certificate (`issuer === subject`) with a 16-hex bridge-ID CN looks like an old Hue bridge
+ *   (or a Bridge Pro on early firmware) and throws `HueTlsError('old_bridge_cert', ...)` so setup asks the
+ *   owner to update the bridge's software.
+ * - Any other non-Signify certificate (router, Hue Sync Box, wrong host) throws `HueTlsError('not_a_bridge', ...)`
+ *   so setup returns `not_found` with the address form.
  */
 export function verifyHueCertificate(
   leaf: X509Certificate,
@@ -136,27 +138,32 @@ export function verifyHueCertificate(
   const cn = extractCertCommonName(leaf);
   const certBridgeId = normalizeBridgeId(cn);
   const expected = options.expectedBridgeId ? normalizeBridgeId(options.expectedBridgeId) : null;
-
-  if (expected && certBridgeId && certBridgeId !== expected) {
-    throw new HueTlsError(
-      'wrong_bridge_id',
-      `Bridge certificate belongs to ${certBridgeId}, not ${expected}.`,
-    );
-  }
-
   const roots = (options.trustedCaPems ?? SIGNIFY_HUE_ROOT_CAS).map((pem) => new X509Certificate(pem));
-  if (!verifyAgainstRoots(leaf, intermediates, roots, nowMs)) {
-    throw new HueTlsError('untrusted_ca', HUE_UPDATE_SOFTWARE_DETAIL);
+
+  if (verifyAgainstRoots(leaf, intermediates, roots, nowMs)) {
+    if (!certBridgeId) {
+      throw new HueTlsError('not_a_bridge', `Certificate CN "${cn ?? ''}" is not a Hue bridge ID.`);
+    }
+    if (expected && certBridgeId !== expected) {
+      throw new HueTlsError(
+        'wrong_bridge_id',
+        `Bridge certificate belongs to ${certBridgeId}, not ${expected}.`,
+      );
+    }
+    return { certBridgeId };
   }
 
-  if (!certBridgeId) {
-    throw new HueTlsError(
-      'wrong_bridge_id',
-      `Bridge certificate common name "${cn ?? ''}" is not a Hue bridge ID.`,
-    );
+  if (certBridgeId && leaf.subject === leaf.issuer) {
+    if (expected && certBridgeId !== expected) {
+      throw new HueTlsError(
+        'wrong_bridge_id',
+        `Bridge certificate belongs to ${certBridgeId}, not ${expected}.`,
+      );
+    }
+    throw new HueTlsError('old_bridge_cert', `Old self-signed Hue certificate for ${certBridgeId}.`);
   }
 
-  return { certBridgeId };
+  throw new HueTlsError('not_a_bridge', 'Certificate is not a Hue Bridge certificate.');
 }
 
 /** Extracts `[leaf, ...intermediates]` from Node's detailed peer certificate chain. */
@@ -209,8 +216,8 @@ export function probeHueBridgeCertificate(
     const socket = tls.connect({
       host,
       port,
-      // Probe reads the presented chain so we can distinguish an outdated non-Signify cert (`untrusted_ca`)
-      // from a bridge-ID mismatch without ever sending HTTP bytes or credentials.
+      // Probe reads the presented chain so we can distinguish an old self-signed Hue cert (`old_bridge_cert`),
+      // an unrelated LAN host (`not_a_bridge`), and a bridge-ID mismatch without sending HTTP bytes or credentials.
       rejectUnauthorized: false,
       checkServerIdentity: () => undefined,
       session: undefined,

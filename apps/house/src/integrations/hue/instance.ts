@@ -110,6 +110,7 @@ export async function startHueInstance(
   let authRevokedDetail: string | null = null;
   let answering = false;
   let hasReportedHealth = false;
+  let lastHealthReason: string | undefined;
   let hasEmittedDevices = false;
   let backoffMs = initialBackoffMs;
   let consecutiveFailures = 0;
@@ -120,22 +121,28 @@ export async function startHueInstance(
 
   let buffering = false;
   let bufferedMessages: SseMessage[] = [];
+  let bufferOverflowed = false;
   let resyncInFlight = false;
   let resyncPending = false;
 
   const authHeaders = { 'hue-application-key': currentConfig.appKey };
 
-  const setHealth = (next: boolean) => {
+  const setHealth = (next: boolean, reason?: string) => {
     if (stopped) return;
     if (!next) {
       for (const ch of store.markStale(true)) {
         events.state(ch.deviceKey, ch.capabilityKey, ch.state);
       }
     }
-    if (hasReportedHealth && answering === next) return;
+    if (hasReportedHealth && answering === next && lastHealthReason === reason) return;
     hasReportedHealth = true;
     answering = next;
-    events.health(next);
+    lastHealthReason = reason;
+    if (reason !== undefined) {
+      events.health(next, reason);
+    } else {
+      events.health(next);
+    }
   };
 
   const clearKeepalive = () => {
@@ -167,7 +174,7 @@ export async function startHueInstance(
         ...(authRevokedDetail ? { detail: authRevokedDetail } : {}),
       });
     }
-    setHealth(false);
+    setHealth(false, 'auth_revoked');
   };
 
   const scheduleKeepalive = () => {
@@ -221,10 +228,10 @@ export async function startHueInstance(
     }
   };
 
-  const processSseMessage = (msg: SseMessage, allowResync: boolean) => {
-    if (stopped || authRevoked) return;
+  const processSseMessage = (msg: SseMessage): boolean => {
+    if (stopped || authRevoked) return false;
     const text = msg.data.trim();
-    if (!text) return;
+    if (!text) return false;
 
     let envelopes: unknown;
     try {
@@ -234,12 +241,12 @@ export async function startHueInstance(
         bridgeId: currentConfig.bridgeId,
         error: err instanceof Error ? err.message : String(err),
       });
-      return;
+      return false;
     }
 
     if (!Array.isArray(envelopes)) {
       ctx.log.warn('Ignoring non-array Hue SSE payload', { bridgeId: currentConfig.bridgeId });
-      return;
+      return false;
     }
 
     let shouldResync = false;
@@ -271,9 +278,7 @@ export async function startHueInstance(
       }
     }
 
-    if (shouldResync && allowResync) {
-      void triggerResync();
-    }
+    return shouldResync;
   };
 
   const handleIncomingSseMessage = (msg: SseMessage) => {
@@ -283,20 +288,35 @@ export async function startHueInstance(
     if (buffering) {
       if (bufferedMessages.length < MAX_BUFFERED_SSE_EVENTS) {
         bufferedMessages.push(msg);
+      } else {
+        bufferOverflowed = true;
       }
       return;
     }
-    processSseMessage(msg, true);
+    if (processSseMessage(msg)) {
+      void triggerResync();
+    }
   };
 
-  const drainBufferedMessages = (allowResync: boolean) => {
+  /** Replays held SSE messages and reports whether a follow-up full read is needed (unknown resource or buffer overflow). */
+  const drainBufferedMessages = (allowResync: boolean): boolean => {
     const queued = bufferedMessages;
+    const overflowed = bufferOverflowed;
     bufferedMessages = [];
+    bufferOverflowed = false;
     buffering = false;
+    let needsResync = false;
     for (const msg of queued) {
       if (stopped || authRevoked) break;
-      processSseMessage(msg, allowResync);
+      if (processSseMessage(msg)) needsResync = true;
     }
+    if (overflowed && !stopped && !authRevoked) {
+      ctx.log.warn('Hue SSE buffer reached cap during full read; running a follow-up full read', {
+        bridgeId: currentConfig.bridgeId,
+        cap: MAX_BUFFERED_SSE_EVENTS,
+      });
+    }
+    return !stopped && !authRevoked && (overflowed || (needsResync && allowResync));
   };
 
   const fullRead = async (targetTransport: HueTransport): Promise<void> => {
@@ -342,6 +362,7 @@ export async function startHueInstance(
   const connectAndSync = async (targetTransport: HueTransport): Promise<void> => {
     buffering = true;
     bufferedMessages = [];
+    bufferOverflowed = false;
 
     let handle: HueEventStreamHandle;
     try {
@@ -355,6 +376,7 @@ export async function startHueInstance(
     } catch (err) {
       buffering = false;
       bufferedMessages = [];
+      bufferOverflowed = false;
       if (err instanceof HueStreamHttpError && isAuthStatus(err.status)) {
         throw new HueAuthError(err.status, parseClipErrors(err.body));
       }
@@ -364,6 +386,7 @@ export async function startHueInstance(
     if (stopped || authRevoked) {
       buffering = false;
       bufferedMessages = [];
+      bufferOverflowed = false;
       handle.close();
       return;
     }
@@ -394,6 +417,7 @@ export async function startHueInstance(
     } catch (err) {
       buffering = false;
       bufferedMessages = [];
+      bufferOverflowed = false;
       if (streamHandle === handle) {
         streamHandle = null;
       }
@@ -404,6 +428,7 @@ export async function startHueInstance(
     if (stopped || authRevoked) {
       buffering = false;
       bufferedMessages = [];
+      bufferOverflowed = false;
       closeCurrentStream();
       return;
     }
@@ -411,15 +436,19 @@ export async function startHueInstance(
     if (endedDuringSync || streamHandle !== handle) {
       buffering = false;
       bufferedMessages = [];
+      bufferOverflowed = false;
       throw new Error('Hue event stream closed during full read');
     }
 
-    drainBufferedMessages(true);
+    const shouldResync = drainBufferedMessages(true);
     lastActivityAt = ctx.now();
     scheduleKeepalive();
+    if (shouldResync) {
+      void triggerResync();
+    }
   };
 
-  /** Runs a serialized full re-read when an SSE `update` arrives for an unknown resource ID. */
+  /** Runs a serialized full re-read when an SSE `update` arrives for an unknown resource ID or the buffer overflows. */
   const triggerResync = async (): Promise<void> => {
     if (stopped || authRevoked || !streamHandle) return;
     if (resyncInFlight) {
@@ -427,17 +456,20 @@ export async function startHueInstance(
       return;
     }
     resyncInFlight = true;
+    let overflowRetries = 0;
     try {
       do {
         resyncPending = false;
         if (stopped || authRevoked || !streamHandle) break;
         buffering = true;
         bufferedMessages = [];
+        bufferOverflowed = false;
         try {
           await fullRead(transport);
         } catch (err) {
           buffering = false;
           bufferedMessages = [];
+          bufferOverflowed = false;
           if (stopped) break;
           if (err instanceof HueAuthError) {
             handleAuthRevoked(err.status, err.detail);
@@ -453,8 +485,12 @@ export async function startHueInstance(
           scheduleReconnect();
           break;
         }
-        // Replay events that arrived during the resync without allowing an infinite resync loop on the same batch.
-        drainBufferedMessages(false);
+        // Replay events that arrived during the resync; re-read if the buffer overflowed, capped to avoid loops.
+        const overflowed = drainBufferedMessages(false);
+        if (overflowed && overflowRetries < 2) {
+          overflowRetries += 1;
+          resyncPending = true;
+        }
       } while (resyncPending && !stopped && !authRevoked && streamHandle);
     } finally {
       resyncInFlight = false;
@@ -567,6 +603,7 @@ export async function startHueInstance(
     clearKeepalive();
     buffering = false;
     bufferedMessages = [];
+    bufferOverflowed = false;
     closeCurrentStream();
     queue.close();
     abortController.abort();
