@@ -242,14 +242,15 @@ assert has "whombat.house.bridgePorts overlaps whombat.house.listenPorts" [
     };
   }
 ];
-# A fixed port among the ephemeral ones (DoorBird's 35344) is reserved; one that isn't fails the build.
+# A fixed port among the ephemeral ones (made up: no integration has one today) is reserved; one that isn't fails
+# the build.
 assert
   (applianceFor system [
-    { whombat.house.discoveryPorts = [ 5353 35344 ]; }
-  ]).config.boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" == "35344";
+    { whombat.house.discoveryPorts = [ 5353 40000 ]; }
+  ]).config.boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" == "40000";
 assert has "isn't in net.ipv4.ip_local_reserved_ports" [
   {
-    whombat.house.discoveryPorts = [ 35344 ];
+    whombat.house.discoveryPorts = [ 40000 ];
     boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" = lib.mkForce "35000";
   }
 ];

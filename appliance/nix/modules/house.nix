@@ -59,7 +59,7 @@ let
   ephemeralFrom = 32768;
   reservedPorts = lib.sort lib.lessThan (lib.unique (lib.filter (x: x >= ephemeralFrom) cfg.discoveryPorts));
   fixedPorts = cfg.discoveryPorts ++ lib.range listen.from listen.to ++ lib.range bridge.from bridge.to;
-  # The reserved ports as the box ends up with them ("35344" or "35344,40000-40010").
+  # The reserved ports as the box ends up with them ("40000" or "40000,40100-40110").
   reservedRanges = map (
     part:
     let
