@@ -13,7 +13,16 @@ export const NL_FINANCE_YEAR_END = {
   'fin.ye.handedOn': 'Op {date} aan je accountant gegeven',
   'fin.ye.formUnknown': 'Bevestig de rechtsvorm in Instellingen om alle vragen te zien.',
   'fin.ye.formChanged':
-    'De rechtsvorm is in Instellingen gewijzigd. Sla op om de vragen daarvan te zien: wat je hier typte blijft staan.',
+    'De rechtsvorm is in Instellingen gewijzigd. Sla op om de vragen daarvan te zien: wat je typte past erbij en blijft staan.',
+  'fin.ye.leftOut':
+    'De rechtsvorm is in Instellingen gewijzigd, en deze antwoorden passen daar niet bij: {answers}. Ze blijven hier staan tot je opslaat, en worden dan weggelaten.',
+  'fin.ye.topic.hours': 'uren',
+  'fin.ye.topic.car': 'auto',
+  'fin.ye.topic.home_office': 'werkruimte thuis',
+  'fin.ye.topic.assets': 'grotere aankopen',
+  'fin.ye.topic.dga_salary': 'salaris',
+  'fin.ye.topic.dividend': 'dividend',
+  'fin.ye.topic.current_account': 'rekening-courant',
   'fin.ye.yes': 'Ja',
   'fin.ye.no': 'Nee',
   'fin.ye.save': 'Opslaan',

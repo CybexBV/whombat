@@ -98,6 +98,12 @@ export function yearEndFieldsFor(formKind: FormKind | null): ReadonlySet<string>
   return keep;
 }
 
+/** The questions some answer fields belong to (a follow-up to its own question), in the checklist's order. */
+export function yearEndTopicsOfFields(fields: Iterable<string>): YearEndTopic[] {
+  const wanted = new Set(fields);
+  return YEAR_END_TOPICS.map((s) => s.topic).filter((topic) => FIELDS_OF[topic].some((f) => wanted.has(f)));
+}
+
 /**
  * The answers as stored: the form's own questions only, and a follow-up only under the answer that asks it (private
  * kilometres only with a business car, the dividend's day only with a dividend). Null and missing fields go.

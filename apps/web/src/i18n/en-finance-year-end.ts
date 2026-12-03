@@ -10,7 +10,16 @@ export const EN_FINANCE_YEAR_END = {
   'fin.ye.handedOn': 'Handed to your accountant on {date}',
   'fin.ye.formUnknown': 'Confirm the legal form in Settings to see all its questions.',
   'fin.ye.formChanged':
-    'The legal form changed in Settings. Save to see its questions: what you typed here stays.',
+    'The legal form changed in Settings. Save to see its questions: what you typed fits them and stays.',
+  'fin.ye.leftOut':
+    'The legal form changed in Settings, and these answers don’t fit it: {answers}. They stay here until you save, and are left out then.',
+  'fin.ye.topic.hours': 'hours',
+  'fin.ye.topic.car': 'car',
+  'fin.ye.topic.home_office': 'room at home',
+  'fin.ye.topic.assets': 'larger purchases',
+  'fin.ye.topic.dga_salary': 'salary',
+  'fin.ye.topic.dividend': 'dividend',
+  'fin.ye.topic.current_account': 'current account',
   'fin.ye.yes': 'Yes',
   'fin.ye.no': 'No',
   'fin.ye.save': 'Save',

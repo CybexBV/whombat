@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import {
   afterYearEndSave,
   editedAnswers,
+  leftOutEdits,
   newerYearEnd,
   readNumbers,
   rebaseYearEnd,
@@ -153,6 +154,18 @@ describe('a newer checklist under the owner’s edits', () => {
     // The list from before a save, still in the cache: never taken over the saved answers.
     expect(newerYearEnd({ ...base, version: 1 }, base)).toBe(false);
     expect(newerYearEnd({ ...base, version: 1, formKind: 'eenmanszaak' }, base)).toBe(false);
+  });
+});
+
+describe('answers another legal form doesn’t ask', () => {
+  it('names the changed fields with an answer that the form doesn’t hold, not those it does or those emptied', () => {
+    const form = formOn(checklist(), {
+      edited: new Set(['dgaSalary', 'dividend', 'currentAccountLoan', 'car', 'note']),
+      draft: { dividend: true, currentAccountLoan: null, car: 'none', note: 'Moved' },
+      texts: texts({ dgaSalary: '58000' }),
+    });
+    expect(leftOutEdits(form, 'eenmanszaak').sort()).toEqual(['dgaSalary', 'dividend']);
+    expect(leftOutEdits(form, 'bv')).toEqual([]);
   });
 });
 

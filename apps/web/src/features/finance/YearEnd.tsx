@@ -22,8 +22,8 @@ import type {
   YearEndCurrentAccountEnd,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { currencyExponent, yearEndFieldsFor } from '@whombat/core/finance';
-import { formatLocaleNumber } from '@whombat/core/i18n';
+import { currencyExponent, yearEndFieldsFor, yearEndTopicsOfFields } from '@whombat/core/finance';
+import { formatLocaleList, formatLocaleNumber } from '@whombat/core/i18n';
 import { type ReactNode, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import strip from './BusinessStrip.module.css';
@@ -32,6 +32,7 @@ import { fin, Notice, Refusal } from './parts';
 import {
   afterYearEndSave,
   editedAnswers,
+  leftOutEdits,
   newerYearEnd,
   readNumbers,
   rebaseYearEnd,
@@ -116,6 +117,13 @@ function YearEndCard({
   const c =
     sameYearEndFrame(checklist, form.base) && checklist.version >= form.base.version ? checklist : form.base;
   const topics = new Set(c.topics);
+  // The legal form changed in Settings while the owner is typing: the questions they changed that it doesn't ask stay on
+  // screen, named, until a save under it leaves them out.
+  const formMoved = checklist.formKind !== form.base.formKind;
+  const leftOut = yearEndTopicsOfFields(
+    leftOutEdits(form, (newerYearEnd(checklist, form.base) ? checklist : form.base).formKind),
+  );
+  const shown = new Set([...topics, ...leftOut]);
   const handedOver = c.handedOverAt !== null;
   const edit = (patch: (x: YearEndForm) => Partial<YearEndForm>, keys: readonly string[]) => {
     setForm((x) => ({
@@ -277,13 +285,27 @@ function YearEndCard({
             <Notice>{t('fin.ye.formUnknown')}</Notice>
           </div>
         ) : null}
-        {checklist.formKind !== form.base.formKind ? (
-          // The legal form changed in Settings while the owner is typing: their save is refused and the form follows.
-          <div className={fin.full} data-year-end-form-changed="">
-            <Notice warn>{t('fin.ye.formChanged')}</Notice>
+        {formMoved || leftOut.length > 0 ? (
+          // A save under the old form is refused as stale and the form follows; answers the new one doesn't ask are left
+          // out by the save after that, and named until then.
+          <div
+            className={fin.full}
+            data-year-end-form-changed={formMoved ? '' : undefined}
+            data-year-end-left-out={leftOut.length > 0 ? leftOut.join(' ') : undefined}
+          >
+            <Notice warn>
+              {leftOut.length > 0
+                ? t('fin.ye.leftOut', {
+                    answers: formatLocaleList(
+                      leftOut.map((topic) => t(`fin.ye.topic.${topic}`)),
+                      locale,
+                    ),
+                  })
+                : t('fin.ye.formChanged')}
+            </Notice>
           </div>
         ) : null}
-        {topics.has('hours') ? (
+        {shown.has('hours') ? (
           <>
             {number('hours', t('fin.ye.q.hours'), t('fin.ye.q.hours.hint'))}
             {yesNo('moreThanOtherWork', t('fin.ye.q.moreThanOtherWork'))}
@@ -317,10 +339,10 @@ function YearEndCard({
           : null}
         {yesNo('assets', t('fin.ye.q.assets'), t('fin.ye.q.assets.hint'))}
         {draft.assets ? text('assetsList', t('fin.ye.q.assetsList')) : null}
-        {topics.has('dga_salary')
+        {shown.has('dga_salary')
           ? number('dgaSalary', t('fin.ye.q.dgaSalary'), t('fin.ye.q.dgaSalary.hint'))
           : null}
-        {topics.has('dividend') ? (
+        {shown.has('dividend') ? (
           <>
             {yesNo('dividend', t('fin.ye.q.dividend'))}
             {draft.dividend ? (
@@ -348,32 +370,34 @@ function YearEndCard({
             ) : null}
           </>
         ) : null}
-        {topics.has('current_account') ? (
+        {shown.has('current_account') ? (
           <>
-            <div className={cx(fin.fld, fin.full)} data-year-end-current-account="">
-              <span className={fin.fldLabel}>{t('fin.ye.ca.title')}</span>
-              {ca ? (
-                <>
-                  <div data-year-end-balance={ca.balance} data-year-end-final={ca.final ? '' : undefined}>
-                    {caLine}
-                  </div>
+            {topics.has('current_account') ? (
+              <div className={cx(fin.fld, fin.full)} data-year-end-current-account="">
+                <span className={fin.fldLabel}>{t('fin.ye.ca.title')}</span>
+                {ca ? (
+                  <>
+                    <div data-year-end-balance={ca.balance} data-year-end-final={ca.final ? '' : undefined}>
+                      {caLine}
+                    </div>
+                    <div className={fin.hint}>
+                      {t('fin.ye.ca.largest', {
+                        byYou: fmt.money(ca.largestOwedByYou, c.currency),
+                        toYou: fmt.money(ca.largestOwedToYou, c.currency),
+                      })}
+                      {' · '}
+                      {t('fin.ye.ca.account', { code: ca.accountCode, name: ca.accountName })}
+                    </div>
+                    {ca.final ? null : <div className={fin.hint}>{t('fin.ye.ca.soFarHint')}</div>}
+                  </>
+                ) : (
+                  // The owner's own figure for 31 December, asked once that day has ended.
                   <div className={fin.hint}>
-                    {t('fin.ye.ca.largest', {
-                      byYou: fmt.money(ca.largestOwedByYou, c.currency),
-                      toYou: fmt.money(ca.largestOwedToYou, c.currency),
-                    })}
-                    {' · '}
-                    {t('fin.ye.ca.account', { code: ca.accountCode, name: ca.accountName })}
+                    {t(c.december31Ended ? 'fin.ye.ca.none' : 'fin.ye.ca.noneLater')}
                   </div>
-                  {ca.final ? null : <div className={fin.hint}>{t('fin.ye.ca.soFarHint')}</div>}
-                </>
-              ) : (
-                // The owner's own figure for 31 December, asked once that day has ended.
-                <div className={fin.hint}>
-                  {t(c.december31Ended ? 'fin.ye.ca.none' : 'fin.ye.ca.noneLater')}
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            ) : null}
             {ca || !c.december31Ended ? null : (
               <>
                 <Choice<YearEndCurrentAccountEnd>

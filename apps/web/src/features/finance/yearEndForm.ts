@@ -4,7 +4,8 @@
  * newer checklist while keeping the owner's own edits, and taking a save's answer without losing what was typed while
  * it was on its way.
  */
-import type { FinanceYearEnd, YearEndAnswers } from '@whombat/core';
+import type { FinanceYearEnd, FormKind, YearEndAnswers } from '@whombat/core';
+import { yearEndFieldsFor } from '@whombat/core/finance';
 import { decimalText, typedAmount } from './model';
 
 /** Answers the form keeps as typed text until they are saved: counts and amounts. */
@@ -159,6 +160,19 @@ export function rebaseYearEnd(
 /** A field's value in a form as the owner sees it: a number as typed, an answer as chosen. */
 const valueIn = (form: YearEndForm, key: string): unknown =>
   isNumber(key) ? form.texts[key] : ((form.draft as Record<string, unknown>)[key] ?? null);
+
+/**
+ * The fields the owner changed and gave an answer that another legal form's checklist doesn't hold: a save under that
+ * form leaves them out, so the card keeps them on screen and names them until then.
+ */
+export function leftOutEdits(form: YearEndForm, formKind: FormKind | null): string[] {
+  const fields = yearEndFieldsFor(formKind);
+  return [...form.edited].filter((key) => {
+    if (fields.has(key)) return false;
+    const v = valueIn(form, key);
+    return typeof v === 'string' ? v.trim() !== '' : v !== null;
+  });
+}
 
 /**
  * The form once a save is answered: the saved checklist, with every field the owner changed while the save was on its

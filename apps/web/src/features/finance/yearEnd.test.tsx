@@ -401,6 +401,29 @@ describe('the year-end checklist', () => {
     await waitFor(() => expect(value(card, 'dgaSalary')).toBe('58000'));
   });
 
+  it('names a typed salary an eenmanszaak isn’t asked, keeps it on screen, and leaves it out of the next save', async () => {
+    const user = userEvent.setup();
+    const { calls, services } = open(REPORTS);
+    const card = await card2026();
+    await user.type(field(card, 'dgaSalary'), '58000');
+    await setFormElsewhere(services, 'eenmanszaak');
+    // The first save is refused as stale: the eenmanszaak's questions show, and the salary stays, named.
+    await user.click(saveButton(card));
+    await waitFor(() => expect(card.querySelector('[data-year-end-stale]')).not.toBeNull());
+    await waitFor(() => expect(field(card, 'hours')).not.toBeNull());
+    expect(value(card, 'dgaSalary')).toBe('58000');
+    expect(card.querySelector('[data-year-end-left-out]')?.getAttribute('data-year-end-left-out')).toBe(
+      'dga_salary',
+    );
+    // The second goes as an eenmanszaak without it, as the card said; then it leaves the screen.
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(2));
+    expect(sent(calls, 1)).toMatchObject({ expectedFormKind: 'eenmanszaak', answers: {} });
+    await waitFor(() => expect(field(card, 'dgaSalary')).toBeNull());
+    expect(card.querySelector('[data-year-end-left-out]')).toBeNull();
+    expect(card.querySelector('[data-year-end-stale]')).toBeNull();
+  });
+
   it('keeps the questions the owner is typing in when the legal form changes elsewhere and the list is read again', async () => {
     const user = userEvent.setup();
     const { calls, services } = open(REPORTS);
@@ -412,6 +435,10 @@ describe('the year-end checklist', () => {
     await waitFor(() => expect(card.querySelector('[data-year-end-form-changed]')).not.toBeNull());
     expect(value(card, 'dgaSalary')).toBe('58000');
     expect(field(card, 'hours')).toBeNull();
+    // It names the salary, which an eenmanszaak isn't asked.
+    expect(card.querySelector('[data-year-end-left-out]')?.getAttribute('data-year-end-left-out')).toBe(
+      'dga_salary',
+    );
     await user.click(saveButton(card));
     await waitFor(() => expect(card.querySelector('[data-year-end-stale]')).not.toBeNull());
     expect(sent(calls, 0)).toMatchObject({ expectedVersion: 0, expectedFormKind: 'bv' });

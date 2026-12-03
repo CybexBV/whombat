@@ -19,6 +19,7 @@ import {
   yearEndOpenFor,
   yearEndProgress,
   yearEndTopicsFor,
+  yearEndTopicsOfFields,
   yearEndTypedBalance,
   yearEndWindow,
   yearEndYearsOpen,
@@ -113,6 +114,14 @@ describe('cleaning answers', () => {
       'eenmanszaak',
     );
     expect(clean).toEqual({ hours: 1400, car: 'business', carPrivateKm: 0 });
+  });
+
+  it('names the question each field belongs to, a follow-up its own question, in the checklist’s order', () => {
+    expect(yearEndTopicsOfFields(['dividendAmount', 'dgaSalary', 'hours', 'note'])).toEqual([
+      'hours',
+      'dga_salary',
+      'dividend',
+    ]);
   });
 });
 
