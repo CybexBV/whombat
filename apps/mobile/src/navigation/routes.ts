@@ -537,6 +537,7 @@ export function routeForLink(
     case 'canvas':
       return { name: 'Canvas', params: { slug: link.slug } };
     case 'external':
+    case 'house':
       return null;
   }
 }

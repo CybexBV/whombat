@@ -543,6 +543,8 @@ export const EXPORT_READ_OPS: readonly string[] = [
   'skills.hubPreview',
   // Whombat Finance (Whombat finance.md): pages of the books, an entry's lines, a document's text (`finance.ts`).
   ...FINANCE_EXPORT_READ_OPS,
+  // Whombat House camera stills: binary pictures can exceed the 64 KiB control message limit.
+  'house.image',
 ];
 
 function apiSpec(op: string, endpoint: AnyEndpoint): OperationSpec {

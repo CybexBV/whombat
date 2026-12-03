@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { assistantSetting } from './assistant-settings/index.js';
 import { HouseWatchInput, HouseWatchOutput } from './house.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
-import { API_OPERATIONS, createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { HOUSE_MINOR, SESSION_PROTOCOL } from './version.js';
+import {
+  API_OPERATIONS,
+  createOperationAllowlist,
+  EXPORT_READ_OPS,
+  SESSION_OPERATIONS,
+} from './operations.js';
+import { HOUSE_MINOR, HOUSE_PRESENCE_ALERTS_MINOR, SESSION_PROTOCOL } from './version.js';
 
 const HOUSE_API_OPS = [
   'house.status',
@@ -20,16 +25,26 @@ const HOUSE_API_OPS = [
   'house.rooms.set',
   'house.devices.set',
   'house.people.set',
+  'house.presence',
+  'house.presence.set',
+  'house.image',
 ] as const;
 
 describe('Whombat House protocol surface (minor 42)', () => {
   it('registers all House API ops and the ephemeral house.watch session op', () => {
     expect(HOUSE_MINOR).toBe(42);
-    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_MINOR);
+    expect(HOUSE_PRESENCE_ALERTS_MINOR).toBe(48);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_PRESENCE_ALERTS_MINOR);
 
     for (const op of HOUSE_API_OPS) {
       expect(API_OPERATIONS.has(op), op).toBe(true);
     }
+
+    expect(EXPORT_READ_OPS).toContain('house.image');
+    expect(API_OPERATIONS.get('house.image')?.exportable).toBe(true);
+    expect(OPERATION_SAFETY['house.presence']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.presence.set']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['house.image']).toEqual({ destructive: false, retry: 'safe' });
 
     const watch = SESSION_OPERATIONS.get('house.watch');
     expect(watch).toBeDefined();

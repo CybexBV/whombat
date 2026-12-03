@@ -10,6 +10,7 @@ import {
   FULL_HOUSE_PERMISSIONS,
   HOUSE_FOR_YOU_MAX,
   type HouseActionCommand,
+  type HouseAlert,
   type HouseCapability,
   type HouseCapabilityGate,
   type HouseClimateLimits,
@@ -36,6 +37,7 @@ import {
   type ProjectedHouseDevice,
 } from '../domain/house.js';
 import { utf8ByteLength } from '../text/utf8.js';
+import { projectHouseAlerts } from './alerts.js';
 import {
   convertTemp,
   convertTempStep,
@@ -46,6 +48,7 @@ import {
   resolveClimateTarget,
 } from './classify.js';
 import { doorActionsForCapability } from './doors.js';
+import { projectPeoplePresence } from './presence.js';
 
 /** Maximum number of primary controls shown per device in a room sheet before "More detail". */
 export const MAX_PRIMARY_CONTROLS = 4;
@@ -683,6 +686,7 @@ function summarizeRoom(
   room: HouseSnapshot['rooms'][number],
   projectedDevices: readonly { device: ProjectedHouseDevice; allCapabilities: ProjectedHouseCapability[] }[],
   houseTempUnit: HouseTempUnit,
+  roomAlerts?: readonly HouseAlert[] | null,
 ): HouseRoomSummary {
   let lightsOn = 0;
   let lightsTotal = 0;
@@ -735,6 +739,7 @@ function summarizeRoom(
     status,
     deviceCount: projectedDevices.length,
     stale,
+    ...(roomAlerts && roomAlerts.length > 0 ? { alerts: [...roomAlerts] } : {}),
   };
 }
 
@@ -983,6 +988,7 @@ function projectForYouTiles(
     scenesById: ReadonlyMap<string, HouseSnapshot['scenes'][number]>;
     technical: HouseTechnicalDevice[] | null;
     gridPower: HouseSummaryLine['gridPower'];
+    alerts: readonly HouseAlert[] | null;
   },
 ): HouseTile[] {
   const tiles: HouseTile[] = [];
@@ -991,6 +997,7 @@ function projectForYouTiles(
     if (ref.kind === 'room') {
       const room = ctx.roomsById.get(ref.roomId);
       if (!room) continue;
+      const roomAlert = room.alerts?.[0] ?? null;
       tiles.push({
         kind: 'room',
         roomId: room.id,
@@ -1002,6 +1009,7 @@ function projectForYouTiles(
         tempUnit: room.tempUnit,
         status: room.status ?? null,
         stale: room.stale,
+        ...(roomAlert ? { alert: roomAlert } : {}),
       });
     } else if (ref.kind === 'device') {
       const found = ctx.devicesById.get(ref.deviceId);
@@ -1010,6 +1018,7 @@ function projectForYouTiles(
       if (!primary) continue;
       const doorKind = primary.meta.doorKind ?? null;
       const doorActions = doorKind ? (primary.doorActions ?? []) : undefined;
+      const deviceAlert = ctx.alerts?.find((a) => a.deviceId === found.device.id) ?? null;
       tiles.push({
         kind: 'device',
         deviceId: found.device.id,
@@ -1026,10 +1035,13 @@ function projectForYouTiles(
         stale: primary.state.stale,
         canAct: doorKind !== null ? primary.canAct && (doorActions?.length ?? 0) > 0 : primary.canAct,
         status: buildDeviceTileStatus(primary, ctx.houseTempUnit),
+        ...(deviceAlert ? { alert: deviceAlert } : {}),
       });
     } else if (ref.kind === 'door') {
       const door = ctx.doorsByCapId.get(ref.capabilityId);
       if (!door || door.deviceId !== ref.deviceId) continue;
+      const doorAlert =
+        ctx.alerts?.find((a) => a.capabilityId === door.capabilityId || a.deviceId === door.deviceId) ?? null;
       tiles.push({
         kind: 'door',
         deviceId: door.deviceId,
@@ -1042,6 +1054,7 @@ function projectForYouTiles(
         stale: door.stale,
         canAct: door.canAct,
         actions: door.actions,
+        ...(doorAlert ? { alert: doorAlert } : {}),
       });
     } else if (ref.kind === 'scene') {
       const scene = ctx.scenesById.get(ref.sceneId);
@@ -1082,6 +1095,7 @@ export function projectOverview(
   snapshot: HouseSnapshot,
   viewer: HouseViewer,
   forYouRefs: readonly HouseTileRef[] = [],
+  opts?: { roomScreen?: boolean },
 ): HouseOverview | null {
   if (!viewerHasHouse(viewer)) return null;
 
@@ -1150,6 +1164,26 @@ export function projectOverview(
     }
   }
 
+  const projectedAlerts =
+    snapshot.alerts !== undefined
+      ? projectHouseAlerts(snapshot.alerts, viewer, {
+          visibleCapIds: new Set(visibleCapsById.keys()),
+          visibleDeviceIds: new Set(devicesById.keys()),
+          visibleSourceIds,
+          includeAllSourcesForOwner: true,
+        })
+      : null;
+
+  const alertsByRoom = new Map<string, HouseAlert[]>();
+  if (projectedAlerts) {
+    for (const alert of projectedAlerts) {
+      if (!alert.roomId) continue;
+      const list = alertsByRoom.get(alert.roomId) ?? [];
+      list.push(alert);
+      alertsByRoom.set(alert.roomId, list);
+    }
+  }
+
   const roomsById = new Map<string, HouseRoomSummary>();
   let totalLightsOn = 0;
   let totalLights = 0;
@@ -1158,7 +1192,7 @@ export function projectOverview(
     const entries = (roomDevices.get(room.id) ?? []).sort((a, b) =>
       compareHouseRoomDevices(a.sortKey, b.sortKey),
     );
-    const summary = summarizeRoom(room, entries, houseTempUnit);
+    const summary = summarizeRoom(room, entries, houseTempUnit, alertsByRoom.get(room.id) ?? null);
     roomsById.set(room.id, summary);
     totalLightsOn += summary.lightsOn;
     totalLights += summary.lightsTotal;
@@ -1185,7 +1219,14 @@ export function projectOverview(
     insideTemp: computeInsideTemp(snapshot, visibleCapsById, houseTempUnit),
     outsideWeather: convertOutsideWeather(snapshot.outsideWeather, houseTempUnit),
     gridPower,
-    needsLookCount: canSeeAlerts ? snapshot.needsLookCount : null,
+    needsLookCount:
+      snapshot.alerts !== undefined
+        ? projectedAlerts !== null
+          ? projectedAlerts.length
+          : null
+        : canSeeAlerts
+          ? snapshot.needsLookCount
+          : null,
   };
 
   const scenesById = new Map(snapshot.scenes.map((s) => [s.id, s]));
@@ -1197,7 +1238,16 @@ export function projectOverview(
     scenesById,
     technical: canSeeTechnical ? technicalList : null,
     gridPower,
+    alerts: projectedAlerts,
   });
+
+  const people =
+    snapshot.people !== undefined
+      ? projectPeoplePresence(snapshot.people, viewer, {
+          now: snapshot.now,
+          roomScreen: opts?.roomScreen,
+        })
+      : null;
 
   return {
     houseId: snapshot.houseId,
@@ -1211,6 +1261,8 @@ export function projectOverview(
     groups,
     doors: canSeeDoors ? doorsList : null,
     technical: canSeeTechnical ? technicalList : null,
+    ...(people !== null ? { people } : {}),
+    ...(snapshot.alerts !== undefined ? { alerts: projectedAlerts } : {}),
     sourcesNotAnswering: projectSourcesNotAnswering(snapshot.sourcesNotAnswering, visibleSourceIds, viewer, {
       includeAllForOwner: true,
     }),
@@ -1221,6 +1273,7 @@ export interface ProjectedWatchedRoom {
   room: HouseRoomSummary;
   devices: ProjectedHouseDevice[];
   sortKeys: HouseRoomDeviceSortKey[];
+  alerts?: HouseAlert[] | null;
   sourcesNotAnswering: HouseSourceNotAnswering[];
 }
 
@@ -1265,7 +1318,22 @@ export function projectWatchedRoom(
 
   projectedEntries.sort((a, b) => compareHouseRoomDevices(a.sortKey, b.sortKey));
 
-  const roomSummary = summarizeRoom(room, projectedEntries, houseTempUnit);
+  const visibleCapIds = new Set<string>();
+  const visibleDeviceIds = new Set<string>();
+  for (const entry of projectedEntries) {
+    visibleDeviceIds.add(entry.device.id);
+    for (const cap of entry.allCapabilities) visibleCapIds.add(cap.id);
+  }
+  const roomAlerts =
+    snapshot.alerts !== undefined
+      ? projectHouseAlerts(
+          snapshot.alerts.filter((a) => a.roomId === roomId),
+          viewer,
+          { visibleCapIds, visibleDeviceIds, visibleSourceIds },
+        )
+      : undefined;
+
+  const roomSummary = summarizeRoom(room, projectedEntries, houseTempUnit, roomAlerts ?? null);
   const sourcesNotAnswering = projectSourcesNotAnswering(
     snapshot.sourcesNotAnswering,
     visibleSourceIds,
@@ -1276,6 +1344,7 @@ export function projectWatchedRoom(
     room: roomSummary,
     devices: projectedEntries.map((e) => e.device),
     sortKeys: projectedEntries.map((e) => e.sortKey),
+    ...(roomAlerts !== undefined ? { alerts: roomAlerts } : {}),
     sourcesNotAnswering,
   };
 }
@@ -1319,6 +1388,7 @@ export function projectRoom(
       devices: [],
       totalDevices,
       nextCursor: null,
+      ...(full.alerts !== undefined ? { alerts: full.alerts } : {}),
       sourcesNotAnswering: full.sourcesNotAnswering,
     }) + 256;
 
@@ -1350,6 +1420,7 @@ export function projectRoom(
     devices: pageDevices,
     totalDevices,
     nextCursor,
+    ...(full.alerts !== undefined ? { alerts: full.alerts } : {}),
     sourcesNotAnswering: full.sourcesNotAnswering,
   };
 }
@@ -1381,6 +1452,15 @@ export function projectDeviceDetail(
   const slice = projected.allCapabilities.slice(offset, offset + limit);
   const nextCursor = offset + slice.length < totalReadings ? String(offset + slice.length) : null;
   const visibleSourceIds = new Set([raw.source.sourceId]);
+  const visibleCapIds = new Set(projected.allCapabilities.map((c) => c.id));
+  const deviceAlerts =
+    snapshot.alerts !== undefined
+      ? projectHouseAlerts(
+          snapshot.alerts.filter((a) => a.deviceId === deviceId),
+          viewer,
+          { visibleCapIds, visibleDeviceIds: new Set([deviceId]), visibleSourceIds },
+        )
+      : undefined;
 
   return {
     houseId: snapshot.houseId,
@@ -1390,6 +1470,7 @@ export function projectDeviceDetail(
     allReadings: slice,
     totalReadings,
     nextCursor,
+    ...(deviceAlerts !== undefined ? { alerts: deviceAlerts } : {}),
     sourcesNotAnswering: projectSourcesNotAnswering(snapshot.sourcesNotAnswering, visibleSourceIds, viewer),
   };
 }

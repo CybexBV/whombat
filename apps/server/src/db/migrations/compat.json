@@ -495,6 +495,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House (docs/decisions/house.md): new tables for the household (houses, house_sources, house_groups, house_rooms, house_devices, house_capabilities, house_for_you, house_people_map, house_permissions, house_actions). Live device state never enters these tables. The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0085_house_presence_alerts": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House presence and alerts (docs/decisions/house-presence-alerts.md, provisional slot 0085): nullable houses.spot (house geofence circle, no person coordinates), nullable house_capabilities.cold_watch (freezer/fridge limit), and new tables house_presence (sharing and Home/Away state only, no coordinates) and house_alert_events (alert episode and push deduplication). The release before it reads and writes past the new columns and never touches the new tables. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

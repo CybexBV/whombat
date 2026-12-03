@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEVICE_CHECKS } from '../../devices/home';
 import '../../home/box-backup';
 import { MAIL_CHECKS } from '../../home/mail-glance';
+import { HOUSE_CHECKS } from '../../house/alerts';
 import '../../managed/backup-key-inbox';
 import '../../managed/link/notices';
 import '../../managed/network-watch';
@@ -20,6 +21,7 @@ const lists = [
   GENERIC_CHECKS,
   DEVICE_CHECKS,
   MAIL_CHECKS,
+  HOUSE_CHECKS,
   [spaceCheck('google'), spaceCheck('microsoft')],
   ...Object.values(KIND_MODULES).map((k) => k.checks ?? []),
   HOST_WATCH_CHECKS,
@@ -44,6 +46,15 @@ describe('checks that start off (watch-defaults.md)', () => {
     expect(checkStartsOn('hetzner.idle')).toBe(false);
     expect(checkStartsOn('cloudflare.domain_expiring')).toBe(false);
     expect(checkStartsOn('pbs.never_verified')).toBe(false);
+    expect(checkStartsOn('house.leak')).toBe(true);
+    expect(checkStartsOn('house.smoke')).toBe(true);
+    expect(checkStartsOn('house.carbon_monoxide')).toBe(true);
+    expect(checkStartsOn('house.cold_warm')).toBe(true);
+    expect(checkStartsOn('house.source_down')).toBe(true);
+    expect(checkStartsOn('house.low_battery')).toBe(false);
+    expect(checkStartsOn('house.device_offline')).toBe(false);
+    expect(checkStartsOn('house.door_open')).toBe(false);
+    expect(checkStartsOn('house.warning')).toBe(false);
   });
 
   it('starts what nobody decided off and reports it once; servers’ checks follow the contract', () => {

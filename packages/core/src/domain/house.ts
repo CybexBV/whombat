@@ -292,6 +292,151 @@ export const HouseClimateLimits = z
 export type HouseClimateLimits = z.infer<typeof HouseClimateLimits>;
 
 // ---------------------------------------------------------------------------------------------------------------
+// House Spot & Presence
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HOUSE_SPOT_RADIUS_MIN_M = 50;
+export const HOUSE_SPOT_RADIUS_MAX_M = 2000;
+export const HOUSE_SPOT_RADIUS_DEFAULT_M = 150;
+
+/**
+ * The house's own spot and geofence radius set by the owner in House settings (separate from the burrow's
+ * rounded weather town). Only the house's circle is stored; no person's coordinates are ever sent or stored.
+ */
+export const HouseSpot = z.object({
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+  radiusM: z.number().int().min(HOUSE_SPOT_RADIUS_MIN_M).max(HOUSE_SPOT_RADIUS_MAX_M),
+  label: z.string().trim().min(1).max(120).nullable().optional(),
+});
+export type HouseSpot = z.infer<typeof HouseSpot>;
+
+export const HousePresenceReportState = z.enum(['home', 'away']);
+export type HousePresenceReportState = z.infer<typeof HousePresenceReportState>;
+
+export const HousePresenceStatus = z.enum(['home', 'away', 'unknown', 'not_sharing']);
+export type HousePresenceStatus = z.infer<typeof HousePresenceStatus>;
+
+export const HousePresenceUnknownReason = z.enum(['no_report', 'stale', 'background_denied']);
+export type HousePresenceUnknownReason = z.infer<typeof HousePresenceUnknownReason>;
+
+/** One person's presence as shown in House People to viewers with `see` (never on room screens). */
+export const HousePersonPresence = z.object({
+  principalId: PrincipalId,
+  name: z.string().min(1).max(120),
+  shortName: z.string().min(1).max(80).nullable().optional(),
+  status: HousePresenceStatus,
+  /** When the person's phone last reported Home or Away; null when not sharing or never reported. */
+  seenAt: Timestamp.nullable(),
+  /** When the reported state last flipped between Home and Away. */
+  since: Timestamp.nullable(),
+  /** Why status is `unknown`, when applicable. */
+  unknownReason: HousePresenceUnknownReason.nullable().optional(),
+});
+export type HousePersonPresence = z.infer<typeof HousePersonPresence>;
+
+/** The viewer's own presence settings and current status (for Settings → House / Presence). */
+export const HouseMyPresence = z.object({
+  sharing: z.boolean(),
+  status: HousePresenceStatus,
+  seenAt: Timestamp.nullable(),
+  since: Timestamp.nullable(),
+  backgroundAllowed: z.boolean(),
+  unknownReason: HousePresenceUnknownReason.nullable().optional(),
+});
+export type HouseMyPresence = z.infer<typeof HouseMyPresence>;
+
+/** Server-side presence row fed into `HouseSnapshot` before projection. */
+export const HousePresenceSnapshotEntry = z.object({
+  principalId: PrincipalId,
+  name: z.string().min(1).max(120),
+  shortName: z.string().min(1).max(80).nullable().optional(),
+  sharing: z.boolean(),
+  reportedState: HousePresenceReportState.nullable(),
+  reportedAt: Timestamp.nullable(),
+  stateChangedAt: Timestamp.nullable(),
+  backgroundAllowed: z.boolean(),
+});
+export type HousePresenceSnapshotEntry = z.infer<typeof HousePresenceSnapshotEntry>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Cold-storage watches & House Alerts
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseColdWatchKind = z.enum(['freezer', 'fridge']);
+export type HouseColdWatchKind = z.infer<typeof HouseColdWatchKind>;
+
+/** Owner-marked freezer or fridge temperature sensor with its upper alert limit. */
+export const HouseColdWatch = z.object({
+  kind: HouseColdWatchKind,
+  /** Upper temperature limit above which the freezer or fridge is considered warm. */
+  maxTemp: z.number().min(-40).max(40),
+  unit: HouseTempUnit,
+});
+export type HouseColdWatch = z.infer<typeof HouseColdWatch>;
+
+export const HOUSE_WATCH_CHECK_IDS = [
+  'house.leak',
+  'house.smoke',
+  'house.carbon_monoxide',
+  'house.cold_warm',
+  'house.source_down',
+  'house.low_battery',
+  'house.device_offline',
+  'house.door_open',
+  'house.warning',
+] as const;
+export const HouseWatchCheckId = z.enum(HOUSE_WATCH_CHECK_IDS);
+export type HouseWatchCheckId = z.infer<typeof HouseWatchCheckId>;
+
+export const HouseAlertTone = z.enum(['bad', 'warn']);
+export type HouseAlertTone = z.infer<typeof HouseAlertTone>;
+
+/** Structured active house alert projected for viewers with `alerts` (phrased in EN / NL by apps and pushes). */
+export const HouseAlert = z.object({
+  /** Stable identifier across refreshes (`${check}:${subjectId}`). */
+  id: z.string().min(1).max(240),
+  check: HouseWatchCheckId,
+  subjectId: z.string().min(1).max(160),
+  subjectName: z.string().min(1).max(120),
+  tone: HouseAlertTone,
+  /** True for life-safety alerts (water leak, smoke, carbon monoxide) that bypass quiet hours. */
+  urgent: z.boolean(),
+  roomId: HouseRoomId.nullable(),
+  roomName: z.string().max(80).nullable(),
+  deviceId: HouseDeviceId.nullable(),
+  capabilityId: HouseCapabilityId.nullable(),
+  sourceId: HouseSourceId.nullable(),
+  since: Timestamp.nullable(),
+  temperature: z.number().nullable().optional(),
+  limitTemp: z.number().nullable().optional(),
+  tempUnit: HouseTempUnit.nullable().optional(),
+  coldKind: HouseColdWatchKind.nullable().optional(),
+  batteryPct: z.number().min(0).max(100).nullable().optional(),
+});
+export type HouseAlert = z.infer<typeof HouseAlert>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Camera Stills
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HOUSE_IMAGE_DEFAULT_SIDE = 480;
+export const HOUSE_IMAGE_MAX_SIDE = 1280;
+/** Upper bound on base64 payload size (~3.3 MiB binary) transferred via session export stream. */
+export const HOUSE_IMAGE_MAX_BASE64 = 4_500_000;
+
+export const HouseCameraImage = z.object({
+  capabilityId: HouseCapabilityId,
+  deviceId: HouseDeviceId,
+  contentType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  /** Base64-encoded resized camera still. */
+  data: z.string().min(1).max(HOUSE_IMAGE_MAX_BASE64),
+  etag: z.string().min(1).max(64),
+  takenAt: Timestamp,
+});
+export type HouseCameraImage = z.infer<typeof HouseCameraImage>;
+
+// ---------------------------------------------------------------------------------------------------------------
 // Capabilities, Doors, Causes & State
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -379,6 +524,8 @@ export const HouseCapabilityMeta = z.object({
   nameNumber: HouseNameNumber.nullable().optional(),
   /** Optional AC phase beside `nameKey` (`L1`, `L2`, or `L3`). */
   phase: HousePhase.nullable().optional(),
+  /** Owner-marked freezer or fridge temperature watch on this sensor capability. */
+  coldWatch: HouseColdWatch.nullable().optional(),
 });
 export type HouseCapabilityMeta = z.infer<typeof HouseCapabilityMeta>;
 
@@ -647,6 +794,8 @@ export const HouseTile = z.discriminatedUnion('kind', [
     tempUnit: HouseTempUnit.nullable(),
     status: HouseStatus.nullable().optional(),
     stale: z.boolean(),
+    /** Highest-priority active alert in this room (present only for viewers with `alerts`). */
+    alert: HouseAlert.nullable().optional(),
   }),
   z.object({
     kind: z.literal('device'),
@@ -666,6 +815,8 @@ export const HouseTile = z.discriminatedUnion('kind', [
     stale: z.boolean(),
     canAct: z.boolean(),
     status: HouseStatus.nullable(),
+    /** Highest-priority active alert on this device (present only for viewers with `alerts`). */
+    alert: HouseAlert.nullable().optional(),
   }),
   z.object({
     kind: z.literal('scene'),
@@ -685,6 +836,8 @@ export const HouseTile = z.discriminatedUnion('kind', [
     stale: z.boolean(),
     canAct: z.boolean(),
     actions: z.array(HouseDoorAction),
+    /** Active alert on this door (present only for viewers with `alerts`). */
+    alert: HouseAlert.nullable().optional(),
   }),
   z.object({
     kind: z.literal('technical'),
@@ -859,6 +1012,8 @@ export const HouseRoomSummary = z.object({
   status: HouseStatus.nullable().optional(),
   deviceCount: z.number().int().min(0),
   stale: z.boolean(),
+  /** Active alerts inside this room (present only for viewers with `alerts`). */
+  alerts: z.array(HouseAlert).optional(),
 });
 export type HouseRoomSummary = z.infer<typeof HouseRoomSummary>;
 
@@ -918,6 +1073,10 @@ export const HouseOverview = z.object({
   doors: z.array(HouseDoorSummary).nullable(),
   /** Null when the viewer does not hold `technical`. */
   technical: z.array(HouseTechnicalDevice).nullable(),
+  /** People presence (visible to viewers with `see`, never sent to room screens). */
+  people: z.array(HousePersonPresence).optional(),
+  /** Active house alerts visible to this viewer; null when the viewer does not hold `alerts`. */
+  alerts: z.array(HouseAlert).nullable().optional(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseOverview = z.infer<typeof HouseOverview>;
@@ -932,6 +1091,8 @@ export const HouseRoomDetail = z.object({
   devices: z.array(ProjectedHouseDevice),
   totalDevices: z.number().int().min(0).optional(),
   nextCursor: Cursor.nullable().optional(),
+  /** Active alerts in this room; null when the viewer does not hold `alerts`. */
+  alerts: z.array(HouseAlert).nullable().optional(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseRoomDetail = z.infer<typeof HouseRoomDetail>;
@@ -956,6 +1117,8 @@ export const HouseDeviceDetail = z.object({
   allReadings: z.array(ProjectedHouseCapability),
   totalReadings: z.number().int().min(0),
   nextCursor: Cursor.nullable(),
+  /** Active alerts on this device; null when the viewer does not hold `alerts`. */
+  alerts: z.array(HouseAlert).nullable().optional(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseDeviceDetail = z.infer<typeof HouseDeviceDetail>;
@@ -988,6 +1151,12 @@ export const HouseSnapshot = z.object({
   outsideWeather: HouseSummaryLine.shape.outsideWeather,
   gridPower: HouseSummaryLine.shape.gridPower,
   needsLookCount: z.number().int().min(0),
+  /** People presence rows assembled on the server (no coordinates). */
+  people: z.array(HousePresenceSnapshotEntry).optional(),
+  /** Active house alerts after What Whombat watches / quiet filtering. */
+  alerts: z.array(HouseAlert).optional(),
+  /** Server clock timestamp used for 12-hour presence staleness calculation during projection. */
+  now: Timestamp.optional(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseSnapshot = z.infer<typeof HouseSnapshot>;

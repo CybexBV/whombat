@@ -4,7 +4,13 @@
  * the step the assistant offered, which posts their go-ahead). The switch is the person's choice, made as them with the
  * assistant named on the change, so it is in what the assistant did with Undo; Undo puts the check back as it was.
  */
-import { type McpToolInput, type McpToolOutput, parseThingId, thingId } from '@whombat/core';
+import {
+  type McpToolInput,
+  type McpToolOutput,
+  parseHouseThingId,
+  parseThingId,
+  thingId,
+} from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { connectionByHandle } from '../../connections/context';
 import type { ConnectionViewer } from '../../connections/store';
@@ -58,7 +64,7 @@ async function timeZoneOf(services: Services, burrowId: string): Promise<string>
 /** A thing's page id from what the assistant gave: a page id as it is, a connection's handle as its page id. */
 async function thingOf(ctx: ToolContext, value: string): Promise<string> {
   const given = value.trim();
-  if (parseThingId(given)) return given;
+  if (parseThingId(given) || parseHouseThingId(given)) return given;
   const found = await connectionByHandle(ctx.services.db, ctx.agentId, ctx.dispatch, given);
   if (!found) throw notFound('Thing');
   return thingId('connection', found.row.id);

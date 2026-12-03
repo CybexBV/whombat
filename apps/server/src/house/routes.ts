@@ -7,7 +7,7 @@
 import { api } from '@whombat/core';
 import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
-import { protocolKnowsHouse, requireHouseOwner } from './access';
+import { protocolKnowsHouse, protocolKnowsHousePresenceAlerts, requireHouseOwner } from './access';
 import {
   discoverConnectionsForHouse,
   houseAct,
@@ -15,10 +15,12 @@ import {
   houseDoor,
   houseForYouSet,
   housePeopleSet,
+  housePresenceSet,
   houseRemove,
   houseRoomsSet,
   houseSetup,
 } from './commands';
+import { readHousePresence } from './presence';
 import {
   readHouseDevice,
   readHouseDevices,
@@ -27,8 +29,8 @@ import {
   readHouseSettings,
   readHouseStatus,
 } from './reads';
-
 import { houseServiceFor } from './service';
+import { readHouseCameraImage } from './stills';
 
 function detachPreDiscovered(
   services: import('../services').Services,
@@ -39,6 +41,7 @@ function detachPreDiscovered(
   for (const s of sources) {
     if (s.engine === 'homeassistant') svc.ha.detachSource(s.sourceId);
     else if (s.engine === 'victron') svc.victron.detachSource(s.sourceId);
+    else if (s.engine === 'protect') svc.protect.detachSource(s.sourceId);
   }
 }
 
@@ -160,6 +163,7 @@ export const houseRoutes: RouteDef[] = [
             rooms: body.rooms,
             insideSensorIds: body.insideSensorIds,
             climateLimits: body.climateLimits,
+            spot: body.spot,
             addSources,
             removeSourceIds: body.removeSourceIds,
           },
@@ -179,6 +183,7 @@ export const houseRoutes: RouteDef[] = [
       rooms: settings.rooms,
       insideSensorIds: settings.insideSensorIds,
       climateLimits: settings.climateLimits,
+      ...(settings.spot !== undefined ? { spot: settings.spot } : {}),
       sources: settings.sources,
     };
   }),
@@ -203,5 +208,26 @@ export const houseRoutes: RouteDef[] = [
         actorId: access.principal.id,
       }),
     );
+  }),
+
+  route(api.house.presence, async ({ services, access, protocolMinor }) => {
+    return readHousePresence(services, access, { protocolMinor });
+  }),
+
+  route(api.house['presence.set'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHousePresenceAlerts(protocolMinor)) throw notFound('House');
+    return ok(
+      await services.pipeline.commit(housePresenceSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house.image, async ({ services, access, params, query, protocolMinor }) => {
+    return readHouseCameraImage(services, access, params.capabilityId, {
+      size: query.size,
+      protocolMinor,
+    });
   }),
 ];

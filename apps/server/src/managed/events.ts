@@ -327,7 +327,11 @@ export class SessionEventLog {
           const prepared = await houseServiceFor(this.services).prepareLiveFrame(
             t.principal.burrowId,
             houseViewer,
-            { sessionKey: sub.subscriber.sessionKey, subKey },
+            {
+              sessionKey: sub.subscriber.sessionKey,
+              subKey,
+              protocolMinor: sub.subscriber.protocolMinor,
+            },
             row.event,
           );
           if (!prepared || sub.closed || !sub.topics.has(row.topic)) return;

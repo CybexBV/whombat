@@ -21,7 +21,7 @@ import {
   summarizeUpdate,
   type UpdateFacts,
 } from '@whombat/control-contracts/local';
-import { newId } from '@whombat/core';
+import { HOUSE_HREF, linkPath, newId } from '@whombat/core';
 import {
   adminSessionOp,
   assistantAccessFor,
@@ -50,6 +50,7 @@ import type { ScreenSessions } from '../desk/screen-sessions';
 import type { DeskService } from '../desk/service';
 import { financeAnswerFor } from '../finance/inbox';
 import { hostAnswerFor, needsHostMonitoring } from '../hosts/older-apps';
+import { protocolKnowsHouse, protocolKnowsHousePresenceAlerts } from '../house/access';
 import { HOUSE_SESSION_HANDLERS } from '../house/watch';
 import { errorForLog, sqlState } from '../lib/db-errors';
 import { ApiError, UnknownOutcomeError, unauthorized, validationError } from '../lib/errors';
@@ -302,8 +303,24 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
   'push.resolve': async (c, i) => {
     if (!c.principal.account) throw new ApiError('unauthorized', 'Enroll this device first.');
     const target = await resolvePushRef(c.services, c.principal.account.id, i.ref);
-    // A member's tap opens only something in a channel.
-    return isMemberSession(c.principal) ? memberPushTarget(c.services, c.principal.member, target) : target;
+    const checked = isMemberSession(c.principal)
+      ? await memberPushTarget(c.services, c.principal.member, target)
+      : target;
+    if (checked.link.type === 'house') {
+      if (isMemberSession(c.principal) && !protocolKnowsHouse(c.principal.protocolMinor)) {
+        throw new ApiError('not_found', 'Nothing to open for this notification.');
+      }
+      if (!protocolKnowsHousePresenceAlerts(c.principal.protocolMinor)) {
+        return {
+          burrow: checked.burrow,
+          link: {
+            type: 'external' as const,
+            url: checked.link.roomId ? linkPath(checked.burrow, checked.link) : HOUSE_HREF,
+          },
+        };
+      }
+    }
+    return checked;
   },
   // Whombat has no licence any more; older apps still ask, so these ops stay in the protocol and answer “none”.
   'licence.status': async () => ({ licence: null }),

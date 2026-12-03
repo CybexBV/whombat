@@ -19,6 +19,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { seesChannel } from '../channels/access';
 import { attachments, conversations, messages } from '../db/schema/index';
+import { memberMayOpenHouseAlert } from '../house/alerts';
 import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import type { MemberSession } from './trust';
@@ -255,20 +256,21 @@ export async function guardMemberOp(
 }
 
 /**
- * Where a member's notification tap opens, when it is about a channel: a message in one, or the channel itself.
- * Anything else answers the same “not found” as a ref that doesn't exist.
+ * Where a member's notification tap opens: a message in a channel they see, the channel itself,
+ * or a House alert when they hold `see` and `alerts`. Anything else answers the same “not found”
+ * as a ref that doesn't exist.
  */
-export async function memberPushTarget<T extends { link: { type: string; messageId?: string; id?: string } }>(
-  services: Services,
-  member: MemberSession,
-  target: T,
-): Promise<T> {
+export async function memberPushTarget<
+  T extends { link: { type: string; messageId?: string; id?: string; roomId?: string } },
+>(services: Services, member: MemberSession, target: T): Promise<T> {
   const g = new Guard(services, member);
   const nothing = () => new ApiError('not_found', 'Nothing to open for this notification.');
   try {
     if (target.link.type === 'message') await g.message(target.link.messageId);
     else if (target.link.type === 'chat') await g.channel(target.link.id);
-    else throw nothing();
+    else if (target.link.type === 'house') {
+      if (!(await memberMayOpenHouseAlert(services, member, target.link.roomId))) throw nothing();
+    } else throw nothing();
   } catch {
     throw nothing();
   }

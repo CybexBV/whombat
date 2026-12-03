@@ -137,9 +137,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
  * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 41 is a business
  * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
- * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House).
+ * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House); minor 48
+ * (provisional) adds Whombat House presence (`house.presence`, `house.presence.set`, `spot`, `people`), house alerts
+ * (`alerts`, `coldWatch`, `house_alert` pushes and `HouseLink`), and camera stills (`house.image` via export stream).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 42 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 48 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -246,6 +248,13 @@ export const FINANCE_ADDRESS_MATCH_MINOR = 41;
  * connection page's Controls.
  */
 export const HOUSE_MINOR = 42;
+
+/**
+ * Provisional session protocol minor (major 5) for Whombat House presence (`house.presence`, `house.presence.set`,
+ * `spot`, `people`), house alerts (`alerts`, `coldWatch`, `HouseLink`), and camera stills (`house.image` over export
+ * stream). Older sessions below this minor omit the new optional fields and receive `/house` external links on push tap.
+ */
+export const HOUSE_PRESENCE_ALERTS_MINOR = 48;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

@@ -12,6 +12,7 @@ import type {
   HouseCapabilityKind,
   HouseCapabilityMeta,
   HouseClimateLimits,
+  HouseColdWatch,
   HouseDeviceClass,
   HouseDevicePlacement,
   HouseDiscoveredArea,
@@ -19,10 +20,13 @@ import type {
   HouseGroupKind,
   HouseMemberPermissions,
   HouseNameKey,
+  HousePresenceReportState,
+  HouseSpot,
   HouseTempUnit,
   HouseTileRef,
+  HouseWatchCheckId,
 } from '@whombat/core';
-import { isNotNull, sql } from 'drizzle-orm';
+import { isNotNull, isNull, sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { ts } from './common';
 import { catalogConnections } from './connections-catalog';
@@ -40,6 +44,8 @@ export const houses = pgTable('houses', {
   temperatureUnit: text('temperature_unit').$type<HouseTempUnit>().notNull().default('C'),
   insideSensorIds: jsonb('inside_sensor_ids').$type<string[]>().notNull().default([]),
   climateLimits: jsonb('climate_limits').$type<HouseClimateLimits | null>(),
+  /** House spot and geofence radius for People presence (separate from the burrow's weather place). */
+  spot: jsonb('spot').$type<HouseSpot | null>(),
   createdAt: ts('created_at').notNull(),
   updatedAt: ts('updated_at').notNull(),
 });
@@ -174,6 +180,8 @@ export const houseCapabilities = pgTable(
     ambiguous: boolean('ambiguous').notNull().default(false),
     readOnly: boolean('read_only').notNull().default(false),
     meta: jsonb('meta').$type<HouseCapabilityMeta>().notNull(),
+    /** Owner-marked freezer or fridge temperature watch limit on a temperature sensor capability. */
+    coldWatch: jsonb('cold_watch').$type<HouseColdWatch | null>(),
     pairedContactId: text('paired_contact_id'),
     position: integer('position').notNull().default(0),
     missingSince: ts('missing_since'),
@@ -275,5 +283,62 @@ export const houseActions = pgTable(
     uniqueIndex('house_actions_request_uidx')
       .on(t.burrowId, t.actorId, t.op, t.requestId)
       .where(isNotNull(t.requestId)),
+  ],
+);
+
+/**
+ * Per-person House presence state. Stores only opt-in sharing and phone-computed Home / Away plus
+ * timestamps — never any coordinates.
+ */
+export const housePresence = pgTable(
+  'house_presence',
+  {
+    houseId: text('house_id')
+      .notNull()
+      .references(() => houses.id, { onDelete: 'cascade' }),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    sharing: boolean('sharing').notNull().default(false),
+    reportedState: text('reported_state').$type<HousePresenceReportState | null>(),
+    reportedAt: ts('reported_at'),
+    stateChangedAt: ts('state_changed_at'),
+    backgroundAllowed: boolean('background_allowed').notNull().default(true),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ name: 'house_presence_pk', columns: [t.houseId, t.principalId] })],
+);
+
+/**
+ * Active and recently resolved house alert episodes, used to deduplicate pushes, withdraw cleared
+ * notifications, and verify current permission when a push is tapped (`push.resolve`).
+ */
+export const houseAlertEvents = pgTable(
+  'house_alert_events',
+  {
+    id: text('id').primaryKey(),
+    houseId: text('house_id')
+      .notNull()
+      .references(() => houses.id, { onDelete: 'cascade' }),
+    burrowId: text('burrow_id')
+      .notNull()
+      .references(() => burrows.id, { onDelete: 'cascade' }),
+    alertKey: text('alert_key').notNull(),
+    checkId: text('check_id').$type<HouseWatchCheckId>().notNull(),
+    subjectId: text('subject_id').notNull(),
+    subjectName: text('subject_name').notNull(),
+    roomId: text('room_id').references(() => houseRooms.id, { onDelete: 'set null' }),
+    deviceId: text('device_id').references(() => houseDevices.id, { onDelete: 'set null' }),
+    capabilityId: text('capability_id').references(() => houseCapabilities.id, { onDelete: 'set null' }),
+    sourceId: text('source_id').references(() => houseSources.id, { onDelete: 'set null' }),
+    urgent: boolean('urgent').notNull().default(false),
+    openedAt: ts('opened_at').notNull(),
+    resolvedAt: ts('resolved_at'),
+    lastPushedAt: ts('last_pushed_at'),
+    pushGroup: text('push_group').notNull(),
+  },
+  (t) => [
+    uniqueIndex('house_alert_events_house_open_uidx').on(t.houseId, t.alertKey).where(isNull(t.resolvedAt)),
+    index('house_alert_events_burrow_opened_idx').on(t.burrowId, t.openedAt),
   ],
 );
