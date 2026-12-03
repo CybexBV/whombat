@@ -443,9 +443,9 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 767 | permissive |
+| MIT | 787 | permissive |
 | ISC | 64 | permissive |
-| Apache-2.0 | 33 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
+| Apache-2.0 | 36 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
 | BSD-2-Clause | 11 | permissive |
 | Unlicense | 7 | permissive |
@@ -632,6 +632,7 @@ Corrected from the package's own files:
 | @noble/ciphers | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
 | @noble/curves | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
 | @noble/hashes | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
+| @noble/post-quantum | 0.7.1 | MIT | <https://paulmillr.com/noble/> |
 | @nodable/entities | 3.1.0 | MIT | <https://github.com/nodable/val-parsers#readme> |
 | @novnc/novnc | 1.7.0 | MPL-2.0 | <https://github.com/novnc/noVNC> |
 | @opentelemetry/api | 1.10.0 | Apache-2.0 | <https://github.com/open-telemetry/opentelemetry-js/tree/main/api> |
@@ -1398,7 +1399,7 @@ Corrected from the package's own files:
 | ws | 7.5.13, 8.21.3 | MIT | <https://github.com/websockets/ws> |
 | xcode | 3.0.1 | Apache-2.0 | <https://github.com/apache/cordova-node-xcode#readme> |
 | xml-naming | 0.3.1 | MIT | <https://github.com/NaturalIntelligence/xml-naming#readme> |
-| xml2js | 0.6.0 | MIT | <https://github.com/Leonidas-from-XIV/node-xml2js> |
+| xml2js | 0.6.0, 0.6.2 | MIT | <https://github.com/Leonidas-from-XIV/node-xml2js> |
 | xmlbuilder | 11.0.1, 15.1.1 | MIT | <http://github.com/oozcitak/xmlbuilder-js> |
 | y-protocols | 1.0.7 | MIT | <https://github.com/yjs/y-protocols#readme> |
 | y18n | 5.0.8 | ISC | <https://github.com/yargs/y18n> |

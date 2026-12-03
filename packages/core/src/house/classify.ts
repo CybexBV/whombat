@@ -315,7 +315,8 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
     effectiveReadOnly = true;
   } else if (input.kind === 'button' && input.readOnly && !haDomain) {
     // Native physical button inputs are readings; doorbells and door-word matches still require `doors`.
-    const doorish = dc === 'doorbell' || matchesDoorWords(input.name, input.entityId, input.deviceName, input.roomName);
+    const doorish =
+      dc === 'doorbell' || matchesDoorWords(input.name, input.entityId, input.deviceName, input.roomName);
     seen = { seenWith: doorish ? 'doors' : 'see', alsoSeenWith: [] };
     actedWith = 'none';
     effectiveReadOnly = true;

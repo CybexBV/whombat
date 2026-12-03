@@ -1089,6 +1089,7 @@ export class HouseHost {
         kind: 'error',
         setupId,
         errorCode: result.errorCode,
+        ...(result.hintKey !== undefined ? { hintKey: result.hintKey } : {}),
         detail: result.detail ? result.detail.slice(0, 300) : null,
         step: result.step,
       };

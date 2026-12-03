@@ -240,6 +240,7 @@ function makeFakeHueIntegration(
         return {
           kind: 'error',
           errorCode: 'button_not_pressed',
+          hintKey: 'hue.press_link_hint',
           detail: 'Press the link button first.',
           step: { kind: 'press_button', stepKey: 'hue.press_link', seconds: 30 },
           state,
@@ -403,7 +404,11 @@ describe('HouseHost and HouseSocketServer', () => {
     );
     expect(retryErr.ok).toBe(true);
     if (retryErr.ok)
-      expect(retryErr.result).toMatchObject({ kind: 'error', errorCode: 'button_not_pressed' });
+      expect(retryErr.result).toMatchObject({
+        kind: 'error',
+        errorCode: 'button_not_pressed',
+        hintKey: 'hue.press_link_hint',
+      });
 
     // Finish setup.
     const done = await client.call('setup.continue', { setupId, answer: { kind: 'pressed' } }, 1);

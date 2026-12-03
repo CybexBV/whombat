@@ -4,16 +4,16 @@
 // (appliance/nix/packages/house/ports.nix). `node scripts/network.mjs [registry]`; the registry defaults to
 // src/integrations/index.ts.
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { houseBundlePlugins, loadEsbuild } from './build.mjs';
 
 const MDNS_PORT = 5353;
 
 const pkgDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const entry = resolve(process.argv[2] ?? resolve(pkgDir, 'src/integrations/index.ts'));
-const esbuild = createRequire(resolve(pkgDir, 'package.json'))('esbuild');
+const esbuild = loadEsbuild();
 
 const dir = mkdtempSync(join(tmpdir(), 'house-network-'));
 try {
@@ -27,6 +27,8 @@ try {
     target: 'node24',
     format: 'esm',
     external: ['node:*'],
+    // The same stubs as the service's bundle, so an integration's libraries load here as they do on the box.
+    plugins: houseBundlePlugins(),
     banner: {
       js: "import { createRequire as __wbCreateRequire } from 'node:module';\nconst require = __wbCreateRequire(import.meta.url);",
     },

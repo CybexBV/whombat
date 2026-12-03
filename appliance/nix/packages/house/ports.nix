@@ -13,7 +13,15 @@
 # bridge: the serial bridges, each serving a USB stick to the house service alone on 127.0.0.1; never opened to the
 # network, and no other uid on the box reaches them.
 {
-  udp = [ ];
+  udp = [
+    3671
+    3672
+    5353
+    5541
+    5683
+    9999
+    32101
+  ];
   listener = {
     from = 21000;
     to = 21049;

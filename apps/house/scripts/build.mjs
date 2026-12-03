@@ -40,6 +40,32 @@ export function createSerialportStubPlugin() {
   };
 }
 
+/**
+ * Stands in for Bun's built-in modules (`bun:sqlite`), which matter.js's storage imports only when it runs on Bun.
+ * The house service runs on Node, so that branch never runs; an external `bun:` import would stop the bundle loading.
+ */
+export function createBunStubPlugin() {
+  return {
+    name: 'whombat-bun-stub',
+    setup(build) {
+      build.onResolve({ filter: /^bun:/ }, (args) => ({ path: args.path, namespace: 'whombat-bun-stub' }));
+      build.onLoad({ filter: /.*/, namespace: 'whombat-bun-stub' }, () => ({
+        contents: [
+          "const message = 'Bun modules are not available in @whombat/house.';",
+          'export class Database { constructor() { throw new Error(message); } }',
+          'export const constants = {};',
+        ].join('\n'),
+        loader: 'js',
+      }));
+    },
+  };
+}
+
+/** The plugins every bundle of the house service's code uses (the service itself, `network.mjs`). */
+export function houseBundlePlugins() {
+  return [createSerialportStubPlugin(), createBunStubPlugin()];
+}
+
 const BANNER = [
   "import { createRequire as __wbCreateRequire } from 'node:module';",
   'const require = __wbCreateRequire(import.meta.url);',
@@ -58,7 +84,7 @@ export async function buildHouseBundle(options = {}) {
     target: 'node24',
     format: 'esm',
     external: ['node:*'],
-    plugins: [createSerialportStubPlugin()],
+    plugins: houseBundlePlugins(),
     banner: { js: BANNER },
     legalComments: 'none',
     charset: 'utf8',

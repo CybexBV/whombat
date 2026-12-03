@@ -31,7 +31,7 @@ export interface EtsFunctionRef {
 export interface EtsFunction {
   id: string;
   name: string;
-  /** ETS function type code (e.g. `FT-1`, `FT-6`, `FT-7`, `FT-8`, `FT-9`, or custom). */
+  /** ETS function type code as ETS writes it (`FT-` and a number, or a custom code). */
   type: string | null;
   /** Nearest enclosing Room / Corridor / Stairway / Space name. */
   roomName: string | null;
