@@ -23,6 +23,9 @@ node apps/house/dist/main.js
 | `WHOMBAT_HOUSE_BRIDGE_PORTS` | `21100-21131` | Fixed `127.0.0.1` loopback TCP port block for USB serial bridges (reachable only by `whombat-house`). |
 | `NOTIFY_SOCKET` | systemd notify socket | Signals `READY=1` via `systemd-notify` only once the store is open and the socket listens (`Type=notify`, `NotifyAccess=all`). Never changes `process.title`. |
 
+`pnpm dev` puts the folders under `WHOMBAT_HOME/house` and takes the ports from the server's `PORT`, so two development
+boxes on one machine never share them: listeners at `PORT+20`–`PORT+69`, serial bridges at `PORT+81`–`PORT+99`.
+
 ## Declared Host Discovery Ports (for the house firewall)
 
 The host runs shared discovery helpers on fixed, declared UDP ports (never port `0`) and joins
