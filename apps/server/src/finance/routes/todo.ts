@@ -12,8 +12,8 @@ import { financeTodo } from '../todo';
 const F = api.finance;
 
 export const financeTodoRoutes: RouteDef[] = [
-  financeRoute(F.todo, async ({ access, services, query }) =>
-    financeTodo(services.db, access.burrow.id, query),
+  financeRoute(F.todo, async ({ access, services, query, protocolMinor }) =>
+    financeTodo(services.db, access.burrow.id, query, protocolMinor),
   ),
 
   financeRoute(F.overview, async ({ access, services, query }) =>

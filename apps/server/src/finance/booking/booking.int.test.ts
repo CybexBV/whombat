@@ -591,7 +591,7 @@ describe('drafts from bank lines', () => {
       description: 'Open at the start',
       lines: [
         line('0999', 5000, 0),
-        line('1600', 0, 5000, { counterpartyId: acme, itemRef: itemRefFor(acme, 'OB-2077') }),
+        line('1600', 0, 5000, { counterpartyId: acme, itemRef: itemRefFor(acme, 'OB-202707') }),
       ],
     });
     expect(opening.statusCode, opening.body).toBeLessThan(300);
@@ -600,12 +600,12 @@ describe('drafts from bank lines', () => {
       await seedBankLine('trading', {
         amount: -2500,
         bookingDate: '2027-03-03',
-        description: 'Factuur OB2077',
+        description: 'Factuur OB202707',
       }),
       await seedBankLine('trading', {
         amount: -2500,
         bookingDate: '2027-03-04',
-        description: 'Factuur OB2077',
+        description: 'Factuur OB202707',
       }),
     ];
     const event = { burrowId: TEST_BURROW_ID, bankLineIds: twice.map((l) => l.bankLineId) };

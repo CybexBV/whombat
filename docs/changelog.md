@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Finance books bank payments more carefully: it no longer puts a payment on the wrong invoice because of a short
+  number, an invoice that is already paid, a move between your own accounts, a payment that bundles several, or a
+  shop payment that just says “kosten”. A payment made before its invoice waits for that invoice, and Book all skips
+  drafts that need a look and goes on with the rest.
 - When T3 Code finishes a job, your assistant tells you in a few words what came of it and carries on by itself,
   with T3 Code’s own report folded above it for when you want the details.
 - When your assistant asks you something, the question waits as a small card just above the reply box in that

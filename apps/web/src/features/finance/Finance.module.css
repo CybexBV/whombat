@@ -1243,17 +1243,13 @@
 }
 
 .match small {
+  display: block;
   color: var(--mut);
   font-size: 12.5px;
 }
 
-.matchNone b {
-  color: var(--mut);
-  font-weight: 500;
-}
-
-.right {
-  text-align: right;
+.match small.warnText {
+  color: var(--warn-text);
 }
 
 .menuWrap {

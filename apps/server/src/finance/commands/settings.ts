@@ -19,7 +19,7 @@ import {
   MonthKey,
   newId,
 } from '@whombat/core';
-import { chartTemplate, MULTI_ROLES, templateAccountsToAdd } from '@whombat/core/finance';
+import { addDays, chartTemplate, MULTI_ROLES, templateAccountsToAdd } from '@whombat/core/finance';
 import { and, count, eq, gte, inArray, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -47,6 +47,8 @@ import {
   askReopenMonth,
   askUpdateAdministration,
 } from '../assistant/cards';
+import { closeOwnAccountQuestionsNow } from '../bank/own-accounts';
+import { reopenBankLinesForMatching } from '../booking/bank-lines';
 import { draftStrandedDossiers } from '../booking/dossiers';
 import { normalizeIban } from '../counterparties';
 import { dayIn, monthRange } from '../dates';
@@ -263,12 +265,20 @@ export const financeSetEnabled = financeCommand({
     }
     if (input.enabled) {
       resumeImportsWhenOn(ctx, ctx.burrow.id);
-      // A dossier that became ready while the switch refused its draft gets it now.
+      // A dossier that became ready while the switch refused its draft gets it now, and any open `paid_by_other`
+      // questions on lines naming another of the business's own accounts are closed.
       const services = ctx.services;
       const burrowId = ctx.burrow.id;
       ctx.background('finance stranded dossiers', async () => {
         await draftStrandedDossiers(services, burrowId);
       });
+      ctx.background(
+        'finance own-account questions',
+        async () => {
+          await closeOwnAccountQuestionsNow(services, burrowId);
+        },
+        `finance-hook:${burrowId}`,
+      );
     }
     return { enabled: input.enabled };
   },
@@ -386,6 +396,13 @@ export const financeUpdateAdministration = financeCommand({
       .returning();
     if (!updated) throw notFound('Administration');
     await recordChange(tx, ctx, row, updated.version, changed, from);
+    // Moving the books' first day earlier opens `new` bank lines in the newly open span for matching.
+    if (changed.startDate && updated.startDate < row.startDate) {
+      await reopenBankLinesForMatching(tx, ctx, row.id, {
+        from: updated.startDate,
+        to: addDays(row.startDate, -1),
+      });
+    }
     await ctx.emit({
       type: 'finance.administration_saved',
       kind: 'System',
@@ -868,7 +885,7 @@ async function refuseBankAccountChange(
   adminId: string,
   id: string,
   change: Pick<FinanceBankAccountUpsertBody, 'iban' | 'name' | 'currency' | 'accountCode' | 'expected'>,
-): Promise<void> {
+): Promise<string> {
   const now = await bankAccountNow(tx, adminId, id);
   const seen = change.expected;
   if (
@@ -880,7 +897,7 @@ async function refuseBankAccountChange(
   )
     throw staleError(now as unknown as JsonObject);
   const field = (['iban', 'currency', 'accountCode'] as const).find((f) => change[f] !== now[f]);
-  if (!field) return;
+  if (!field) return now.iban;
   const [statement] = await tx
     .select({ id: financeBankStatements.id })
     .from(financeBankStatements)
@@ -892,6 +909,7 @@ async function refuseBankAccountChange(
       'This bank account has statements, so its IBAN, currency and ledger account stay as they are. Add a new bank account for what comes next.',
       { field },
     );
+  return now.iban;
 }
 
 export const financeUpsertBankAccount = financeCommand({
@@ -915,7 +933,9 @@ export const financeUpsertBankAccount = financeCommand({
       .where(and(eq(financeBankAccounts.burrowId, ctx.burrow.id), eq(financeBankAccounts.iban, iban)));
     if (holder && holder.id !== input.id)
       throw financeError('iban_taken', 'That IBAN belongs to another bank account in Finance.');
-    if (input.id) await refuseBankAccountChange(tx, admin.id, input.id, { ...input, iban });
+    const previousIban = input.id
+      ? await refuseBankAccountChange(tx, admin.id, input.id, { ...input, iban })
+      : null;
     // Booked on an account that isn't the bank yet (no bank role, no bank account on it, this one as it was included),
     // it makes it the bank.
     if (account.role !== 'bank' && (await mappedAccountIds(tx, admin.id, [account.id])).size === 0)
@@ -953,6 +973,20 @@ export const financeUpsertBankAccount = financeCommand({
       payload: { administrationId: admin.id, bankAccountId: row.id },
     });
     publishFinanceChanged(ctx, ownerId, admin.id, ['bank_accounts']);
+    // Adding a bank account or changing its IBAN can turn existing lines into own-account lines: withdraw any open
+    // `paid_by_other` questions on them through Finance's signer.
+    if (previousIban === null || previousIban !== iban) {
+      const services = ctx.services;
+      const burrowId = ctx.burrow.id;
+      const adminId = admin.id;
+      ctx.background(
+        'finance own-account questions',
+        async () => {
+          await closeOwnAccountQuestionsNow(services, burrowId, adminId);
+        },
+        `finance-hook:${burrowId}`,
+      );
+    }
     return { bankAccount: row, accountCode: account.code };
   },
 });
@@ -1037,6 +1071,12 @@ export const financeReopenPeriod = financeCommand({
         ),
       )
       .returning({ id: financeProposals.id });
+    // `new` bank lines in the reopened month (on or after the books' first day) that never had a rejected or reversed
+    // draft have their looked-at mark cleared and go back to matching.
+    await reopenBankLinesForMatching(tx, ctx, admin.id, {
+      from: month.startsOn > admin.startDate ? month.startsOn : admin.startDate,
+      to: month.endsOn,
+    });
     await ctx.emit({
       type: 'finance.period_reopened',
       kind: 'System',

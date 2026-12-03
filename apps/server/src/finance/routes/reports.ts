@@ -39,10 +39,10 @@ export const financeReportRoutes: RouteDef[] = [
     return ledgerOf(services.db, admin, query);
   }),
 
-  financeRoute(F.reportsOpenItems, async ({ access, services, query }) => {
+  financeRoute(F.reportsOpenItems, async ({ access, services, query, protocolMinor }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     const at = query.at ?? dayIn(services.clock(), access.burrow.timeZone);
-    return openItemsOf(services.db, admin, { ...query, at });
+    return openItemsOf(services.db, admin, { ...query, at }, protocolMinor);
   }),
 
   financeRoute(F.reportsVat, async ({ access, services, query }) => {

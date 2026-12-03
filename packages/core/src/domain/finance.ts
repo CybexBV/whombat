@@ -617,6 +617,122 @@ export const ProposalProblem = z.enum([
 ]);
 export type ProposalProblem = z.infer<typeof ProposalProblem>;
 
+/** A quick answer on a bank line (built from release C1; every stage 1 value is here from release A1). */
+export const DraftAnswer = z.enum([
+  'own_transfer',
+  'vat',
+  'vpb',
+  'payroll',
+  'money_to_you',
+  'money_from_you',
+  'current_account',
+  'for_accountant',
+  'decide_later',
+]);
+export type DraftAnswer = z.infer<typeof DraftAnswer>;
+
+/** The part of a payroll run a *Payroll* answer pays. */
+export const PayrollPart = z.enum(['net_salary', 'payroll_tax', 'pension']);
+export type PayrollPart = z.infer<typeof PayrollPart>;
+
+/** A payroll-tax return period: a month (`2027-03`) or a four-week period (`2027-P01` to `2027-P13`). */
+export const PayrollPeriod = z.string().regex(/^\d{4}-(0[1-9]|1[0-2]|P(0[1-9]|1[0-3]))$/);
+export type PayrollPeriod = z.infer<typeof PayrollPeriod>;
+
+/**
+ * Why Finance built a bank-line draft, set by the server when it stores the draft and never changed after. Drafts of
+ * documents, payroll runs, opening imports and the assistant's memorials, and drafts from before it, have none.
+ * `match`: matched to an open item (the import, the catch-up or *Make a booking*); `pays_item`: the owner's *Pays an
+ * invoice*; `bank_fee`: a bank's own fee; `own_transfer`: paired with the other leg of a transfer between the
+ * business's own accounts; `answer`: a quick answer, with the period the owner picked; `fallback`: a suspense
+ * placeholder because nothing matched; `manual`: a draft made by hand.
+ */
+export const DraftOrigin = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('match') }),
+  z.object({ kind: z.literal('pays_item') }),
+  z.object({ kind: z.literal('bank_fee') }),
+  z.object({ kind: z.literal('own_transfer') }),
+  z.object({ kind: z.literal('fallback') }),
+  z.object({ kind: z.literal('manual') }),
+  z.object({
+    kind: z.literal('answer'),
+    answer: DraftAnswer,
+    /** *VAT*: the return period it pays, as the VAT return's period key. */
+    vatPeriod: PeriodKey.optional(),
+    /** *Payroll*: the part and the payroll-tax return period it pays. */
+    payroll: z.object({ part: PayrollPart, period: PayrollPeriod }).optional(),
+    /** *Corporate tax (VPB)*: the fiscal year, first and last day, so a broken or long first year fits. */
+    fiscalYear: z.object({ from: FinanceDate, to: FinanceDate }).optional(),
+  }),
+]);
+export type DraftOrigin = z.infer<typeof DraftOrigin>;
+
+/**
+ * Why a live draft needs the owner's look before booking (from the Finance guards minor). Carries a code and the facts
+ * the apps' words need; refusal reasons (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
+ * `dossier_not_ready`, `own_account_line`) also mean approval would refuse the draft now, while the rest are `look`
+ * notes where explicit *Book* posts and *Book all* skips with `needs_look`.
+ */
+export const DraftLookReason = z.discriminatedUnion('code', [
+  z.object({
+    code: z.literal('item_not_in_books'),
+    itemRef: Text(140),
+    side: z.enum(['receivable', 'payable']),
+  }),
+  z.object({
+    code: z.literal('item_not_open'),
+    itemRef: Text(140),
+    side: z.enum(['receivable', 'payable']),
+  }),
+  z.object({ code: z.literal('bank_line_mismatch') }),
+  z.object({ code: z.literal('draft_outdated') }),
+  z.object({ code: z.literal('dossier_not_ready') }),
+  z.object({
+    code: z.literal('own_account_line'),
+    bankAccountId: FinanceBankAccountId,
+    bankAccountName: Text(80),
+    hasStatements: z.boolean(),
+  }),
+  z.object({
+    code: z.literal('another_draft_first'),
+    itemRef: Text(140),
+    side: z.enum(['receivable', 'payable']),
+    byProposalId: FinanceProposalId,
+    byEntryDate: FinanceDate,
+  }),
+  z.object({
+    code: z.literal('two_documents'),
+    itemRef: Text(140),
+    side: z.enum(['receivable', 'payable']),
+    documentCount: z.number().int().min(2),
+  }),
+  z.object({
+    code: z.literal('batch_line'),
+    transactionCount: z.number().int().min(2),
+  }),
+  z.object({
+    code: z.literal('fee_names_party'),
+    partyName: Text(200),
+  }),
+  z.object({
+    code: z.literal('other_counterparty_iban'),
+    counterpartyId: FinanceCounterpartyId,
+    counterpartyName: Text(200),
+  }),
+]);
+export type DraftLookReason = z.infer<typeof DraftLookReason>;
+export type DraftLookReasonCode = DraftLookReason['code'];
+
+/** Display facts for an open item named on a draft's receivables or payables line (from the Finance guards minor). */
+export const ProposalItemInfo = z.object({
+  itemRef: Text(140),
+  side: z.enum(['receivable', 'payable']),
+  invoiceNumber: Text(80).nullable(),
+  counterpartyName: Text(200).nullable(),
+  inBooks: z.boolean(),
+});
+export type ProposalItemInfo = z.infer<typeof ProposalItemInfo>;
+
 export const FinanceProposal = z.object({
   id: FinanceProposalId,
   administrationId: FinanceAdministrationId,
@@ -631,6 +747,16 @@ export const FinanceProposal = z.object({
   invoiceNumber: Text(80).nullable(),
   lines: z.array(ProposalLine).min(1).max(500),
   madeBy: z.enum(['person', 'assistant', 'rule', 'import']),
+  /** Why Finance built this bank-line draft (from the Finance guards minor; none on other drafts). */
+  origin: DraftOrigin.nullable().optional(),
+  /** Someone changed what it books since Finance built it (from the Finance guards minor). */
+  edited: z.boolean().optional(),
+  /** Live `look` reasons for a draft, refusal reasons first (from the Finance guards minor). */
+  lookReasons: z.array(DraftLookReason).optional(),
+  /** Whether approval would refuse this draft right now (from the Finance guards minor). */
+  refuses: z.boolean().optional(),
+  /** Display facts for open items named on this draft's receivables/payables lines (from the Finance guards minor). */
+  items: z.array(ProposalItemInfo).optional(),
   problems: z.array(ProposalProblem),
   /** The owner's reason, once rejected with one (rejected at `updatedAt`). */
   rejectReason: Text(300).nullable().optional(),
@@ -741,6 +867,24 @@ export type FinanceBankStatement = z.infer<typeof FinanceBankStatement>;
 
 export const BankLineStatus = z.enum(['new', 'proposed', 'booked', 'ignored']);
 
+/** Live note on a bank statement line (from the Finance guards minor). */
+export const BankLineNote = z.discriminatedUnion('code', [
+  z.object({
+    code: z.literal('before_start'),
+    canChangeStartDate: z.boolean(),
+  }),
+  z.object({ code: z.literal('closed_period') }),
+  z.object({
+    code: z.literal('settled_reference'),
+    itemRef: Text(140),
+  }),
+  z.object({
+    code: z.literal('batch_line'),
+    transactionCount: z.number().int().min(2),
+  }),
+]);
+export type BankLineNote = z.infer<typeof BankLineNote>;
+
 export const FinanceBankLine = z.object({
   id: FinanceBankLineId,
   administrationId: FinanceAdministrationId,
@@ -757,6 +901,10 @@ export const FinanceBankLine = z.object({
   endToEndId: Text(80).nullable(),
   status: BankLineStatus,
   proposalId: FinanceProposalId.nullable(),
+  /** Transactions held in a CAMT batch entry (`> 1` for a batch; null when single or unknown; from the Finance guards minor). */
+  transactionCount: z.number().int().min(1).nullable().optional(),
+  /** Live notes for this bank line (before first day, closed month, settled reference, batch; from the Finance guards minor). */
+  notes: z.array(BankLineNote).optional(),
 });
 export type FinanceBankLine = z.infer<typeof FinanceBankLine>;
 
@@ -1019,6 +1167,10 @@ export const OpenItem = z.object({
   dossierId: FinanceDossierId.nullable(),
   /** The day it is due, from its invoice (the dossier's fields), when there is one. */
   dueDate: FinanceDate.nullable().optional(),
+  /** The kind of the document the item came from (`receipt`, `purchase_invoice`, …), when there is one. */
+  documentKind: DossierKind.nullable().optional(),
+  /** The date on that document (the dossier's `issueDate`), when there is one. */
+  documentDate: FinanceDate.nullable().optional(),
 });
 export type OpenItem = z.infer<typeof OpenItem>;
 
@@ -1167,6 +1319,8 @@ export const FinanceTodoItem = z.object({
   related: z
     .object({ dossier: FinanceDossierSummary.nullable(), bankLine: FinanceBankLine.nullable() })
     .nullable(),
+  /** The draft's main account (code and name), so To do names it without loading charts (from the Finance guards minor). */
+  draftAccount: z.object({ code: AccountCode, name: Name }).nullable().optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 

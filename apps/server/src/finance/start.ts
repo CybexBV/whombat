@@ -13,6 +13,7 @@
  */
 import type { Services } from '../services';
 import { onFinanceDocumentStored } from './archive';
+import { closeOwnAccountQuestions } from './bank/own-accounts';
 import { listenForBankLines, matchStrandedBankLines } from './booking/bank-lines';
 import { draftStrandedDossiers, listenForReadyDossiers } from './booking/dossiers';
 import { sweepFinanceUploads } from './documents/leftovers';
@@ -52,6 +53,9 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
   void matchStrandedBankLines(services)
     .then((n) => n && services.log.info({ bankLines: n }, 'finance matches bank lines a restart left'))
     .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance stranded bank lines not matched'));
+  void closeOwnAccountQuestions(services)
+    .then((n) => n && services.log.info({ boxes: n }, 'finance closes own-account paid_by_other questions'))
+    .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance own-account questions not closed'));
   void resumeFinanceImports(services)
     .then((n) => n && services.log.info({ imports: n }, 'finance imports go on where they stopped'))
     .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance imports did not go on'));

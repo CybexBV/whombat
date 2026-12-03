@@ -31,6 +31,7 @@ import {
   EXPOSURE_MINOR,
   FINANCE_ADDRESS_MINOR,
   FINANCE_FILES_MINOR,
+  FINANCE_GUARDS_MINOR,
   FINANCE_MAIL_TRIAL_MINOR,
   FINANCE_MINOR,
   FINANCE_TODO_MINOR,
@@ -117,7 +118,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_MAIL_TRIAL_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_GUARDS_MINOR });
+    expect(FINANCE_GUARDS_MINOR).toBe(36);
     expect(FINANCE_MAIL_TRIAL_MINOR).toBe(35);
     expect(FINANCE_FILES_MINOR).toBe(32);
     expect(FINANCE_TODO_MINOR).toBe(33);

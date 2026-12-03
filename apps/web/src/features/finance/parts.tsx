@@ -18,6 +18,7 @@ import narrow from './FinanceNarrow.module.css';
 import place from './FinancePlace.module.css';
 import trail from './FinanceTrail.module.css';
 import type { FinanceFormat } from './format';
+import { lookReasonText, parseDraftLookReason } from './lookWords';
 import { type ChipTone, refusalKey, type SourceMark } from './model';
 import type { FinanceSearch } from './search';
 
@@ -269,7 +270,14 @@ export function ChartCut({ chart }: { chart: FinanceChart | undefined }) {
 /** The words for why a change was refused, each Finance code its own. */
 export function useRefusalWords() {
   const { t } = useWebI18n();
-  return (error: unknown) => t(refusalKey(financeRefusal(error)));
+  return (error: unknown) => {
+    const refusal = financeRefusal(error);
+    if (refusal?.code === 'needs_look') {
+      const parsed = parseDraftLookReason(refusal.reason);
+      if (parsed) return lookReasonText(parsed, (key, values) => t(key as never, values));
+    }
+    return t(refusalKey(refusal));
+  };
 }
 
 /** A refused change's words, in the warning colour; nothing while there is no error. */

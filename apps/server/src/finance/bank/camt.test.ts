@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { parseCamt053 } from '../formats/camt053';
 import { BANK_CHUNK_LINES, BANK_CHUNK_STATEMENTS, ChunkWork } from '../imports/work';
-import { camtChunks } from './camt';
+import { camtChunks, statementFingerprint } from './camt';
 
 const IBAN = 'NL91ABNA0417164300';
 
@@ -60,5 +61,51 @@ describe('a statement file cut into chunks', () => {
     ]);
     const first = chunks[0]?.work as Extract<ChunkWork, { type: 'bank' }>;
     expect(first.statements[0]).toMatchObject({ ref: 'S0', first: true });
+  });
+
+  it('keeps transactionCount in chunk lines while leaving statementFingerprint unchanged', () => {
+    const xml = `<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt>
+      <Stmt><Id>S-BATCH</Id><FrToDt><FrDt>2026-01-01</FrDt><ToDt>2026-01-01</ToDt></FrToDt>
+      <Acct><Id><IBAN>${IBAN}</IBAN></Id><Ccy>EUR</Ccy></Acct>
+      <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
+      <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">70.00</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
+      <Ntry><Amt Ccy="EUR">30.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-01-01</Dt></BookgDt><AddtlNtryInf>Salarissen</AddtlNtryInf>
+        <NtryDtls><Btch><NbOfTxs>3</NbOfTxs></Btch></NtryDtls></Ntry></Stmt>
+    </BkToCstmrStmt></Document>`;
+    const parsed = parseCamt053(xml);
+    const stmt = parsed.statements[0];
+    expect(stmt).toBeDefined();
+    // Pre-A1 fingerprint formula (never includes transactionCount): re-importing an earlier file reads as same statement.
+    const preA1Fingerprint = createHash('sha256')
+      .update(
+        JSON.stringify([
+          stmt?.statementRef,
+          stmt?.iban,
+          stmt?.currency,
+          stmt?.fromDate,
+          stmt?.toDate,
+          stmt?.openingBalance,
+          stmt?.closingBalance,
+          stmt?.entries.map((e) => [
+            e.lineHash,
+            e.bookingDate,
+            e.valueDate,
+            e.amount,
+            e.currency,
+            e.counterpartyName,
+            e.counterpartyIban,
+            e.description,
+            e.endToEndId,
+            e.bankReference,
+          ]),
+        ]),
+      )
+      .digest('hex');
+    expect(statementFingerprint(stmt as NonNullable<typeof stmt>)).toBe(preA1Fingerprint);
+    const chunks = camtChunks(parsed, 100);
+    const bankChunk = chunks[0]?.work as Extract<ChunkWork, { type: 'bank' }>;
+    expect(bankChunk.lines[0]?.transactionCount).toBe(3);
+    expect(ChunkWork.safeParse(bankChunk).success).toBe(true);
   });
 });

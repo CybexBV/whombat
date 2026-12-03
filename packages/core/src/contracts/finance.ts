@@ -94,6 +94,10 @@ export const ExpectedVersion = z.number().int().min(1);
 /** The app's own key for one approval, the same for every try of it, so pressing twice posts once. */
 export const IdempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/);
 
+/** One press of *Book all*, sent with every approval that press makes (session minor 36; kept in the signed event). */
+export const BookAllPressId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+export type BookAllPressId = z.infer<typeof BookAllPressId>;
+
 /** A month, `2027-01`. */
 export const MonthKey = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
@@ -164,6 +168,9 @@ export const FINANCE_ERROR_CODES = [
   // An import of the opening balance that hasn't finished (`details.importId`): no month closes and the first day of
   // the books stays until it runs to the end.
   'import_unfinished',
+  // *Book all* stopped on a draft that now has a live `look` reason (`details.reason`, `details.reasons`): show the
+  // reason on that row and carry on with the rest.
+  'needs_look',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
 
@@ -650,6 +657,11 @@ export type FinanceProposalUpdateBody = z.infer<typeof FinanceProposalUpdateBody
 export const FinanceProposalApproveBody = z.strictObject({
   expectedVersion: ExpectedVersion,
   idempotencyKey: IdempotencyKey,
+  /**
+   * Sent by *Book all* from session minor 36: one id per press, kept in the approval's signed event. With it, approval
+   * checks the draft's live `look` reasons under the write lock and refuses with `needs_look` when any holds.
+   */
+  bookAll: z.strictObject({ pressId: BookAllPressId }).optional(),
 });
 export type FinanceProposalApproveBody = z.infer<typeof FinanceProposalApproveBody>;
 
@@ -781,8 +793,14 @@ export const FinanceBankActBody = z.discriminatedUnion('action', [
   /**
    * Make a draft booking proposal from the line. A line in another currency than the books' is booked only at a rate:
    * `fxRate` (books' currency per unit of the line's), as the owner gives it.
+   * `expectedDraft` checks the line's current draft under the lock: `null` refuses when a draft appeared, `{ id,
+   * version }` refuses when another draft or version is there, and absent skips the check.
    */
-  z.strictObject({ action: z.literal('propose'), fxRate: FxRate.optional() }),
+  z.strictObject({
+    action: z.literal('propose'),
+    fxRate: FxRate.optional(),
+    expectedDraft: z.strictObject({ id: FinanceProposalId, version: ExpectedVersion }).nullable().optional(),
+  }),
 ]);
 export type FinanceBankActBody = z.infer<typeof FinanceBankActBody>;
 export const FinanceBankActAnswer = z.object({

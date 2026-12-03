@@ -1,0 +1,153 @@
+/**
+ * Plain words for live `look` reasons, bank-line notes, unedited bank-draft origins and *Edit draft*'s read-only item
+ * labels (Whombat finance.md). Shared by To do, the Bank tab, the dossier screen, the Journal and *Edit draft*. Pure.
+ */
+import {
+  type BankLineNote,
+  DraftLookReason,
+  type FinanceProposal,
+  type ProposalItemInfo,
+} from '@whombat/core';
+
+export type FinanceTranslate = (key: string, values?: Record<string, string | number>) => string;
+
+/** Safely reads a structured `DraftLookReason` from a refusal's `details.reason`, or null if absent/unknown. */
+export function parseDraftLookReason(value: unknown): DraftLookReason | null {
+  const parsed = DraftLookReason.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+/** One plain sentence for a live `DraftLookReason`. */
+export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate): string {
+  switch (reason.code) {
+    case 'item_not_in_books':
+      return t('fin.look.item_not_in_books');
+    case 'item_not_open':
+      return t('fin.look.item_not_open');
+    case 'bank_line_mismatch':
+      return t('fin.look.bank_line_mismatch');
+    case 'draft_outdated':
+      return t('fin.look.draft_outdated');
+    case 'dossier_not_ready':
+      return t('fin.look.dossier_not_ready');
+    case 'own_account_line':
+      return t(reason.hasStatements ? 'fin.look.own_account_line' : 'fin.look.own_account_line.fixIban', {
+        account: reason.bankAccountName,
+      });
+    case 'another_draft_first':
+      return t('fin.look.another_draft_first');
+    case 'two_documents':
+      return reason.documentCount === 2
+        ? t('fin.look.two_documents')
+        : t('fin.look.many_documents', { count: reason.documentCount });
+    case 'batch_line':
+      return t('fin.look.batch_line', { count: reason.transactionCount });
+    case 'fee_names_party':
+      return t('fin.look.fee_names_party', { party: reason.partyName });
+    case 'other_counterparty_iban':
+      return t('fin.look.other_counterparty_iban', { party: reason.counterpartyName });
+  }
+}
+
+/** One plain sentence for a live `BankLineNote`. */
+export function bankLineNoteText(note: BankLineNote, lineAmount: number, t: FinanceTranslate): string {
+  switch (note.code) {
+    case 'before_start':
+      return t(note.canChangeStartDate ? 'fin.lineNote.before_start.canChange' : 'fin.lineNote.before_start');
+    case 'closed_period':
+      return t('fin.lineNote.closed_period');
+    case 'settled_reference':
+      return t(lineAmount < 0 ? 'fin.lineNote.settled_out' : 'fin.lineNote.settled_in');
+    case 'batch_line':
+      return t('fin.lineNote.batch_line', { count: note.transactionCount });
+  }
+}
+
+/** The invoice number a draft's lines settle: the draft's own, else the open item one of its lines names. */
+export function draftPaidInvoice(proposal: Pick<FinanceProposal, 'invoiceNumber' | 'lines'>): string | null {
+  if (proposal.invoiceNumber) return proposal.invoiceNumber;
+  const ref = proposal.lines.find((l) => l.itemRef)?.itemRef;
+  return ref ? ref.slice(ref.indexOf(':') + 1) || null : null;
+}
+
+/**
+ * Subtitle under a bank-line draft on the Bank tab or To do from `origin` while unedited (`!edited && version === 1`),
+ * and “changed by hand” once edited. Returns null when the box didn't send `origin` (below minor 36) or for an
+ * unedited pre-A1 draft with `origin === null`, so callers keep their previous subtitle there.
+ */
+export function draftOriginSubtitle(
+  proposal: Pick<FinanceProposal, 'origin' | 'edited' | 'version' | 'madeBy' | 'invoiceNumber' | 'lines'>,
+  ctx: {
+    place: 'bank' | 'todo';
+    day?: string;
+    assistant?: string;
+    accountName?: string | null;
+    t: FinanceTranslate;
+  },
+): string | null {
+  if (proposal.origin === undefined) return null;
+  const { place, day = '', assistant = '', accountName, t } = ctx;
+  const unedited = !proposal.edited && proposal.version === 1;
+  if (!unedited) {
+    return place === 'todo' ? t('fin.todo.origin.edited', { day }) : t('fin.bank.origin.edited');
+  }
+  const origin = proposal.origin;
+  if (!origin) return null;
+  switch (origin.kind) {
+    case 'match':
+    case 'pays_item': {
+      const number = draftPaidInvoice(proposal);
+      if (place === 'todo') {
+        return number
+          ? t('fin.todo.paysInvoice', { day, number })
+          : accountName
+            ? t('fin.todo.origin.account', { day, account: accountName })
+            : null;
+      }
+      return number ? t('fin.bank.origin.match', { number }) : t('fin.bank.origin.matchNoNumber');
+    }
+    case 'bank_fee':
+      return place === 'todo'
+        ? accountName
+          ? t('fin.todo.origin.account', { day, account: accountName })
+          : t('fin.todo.origin.bank_fee', { day })
+        : t('fin.bank.origin.bank_fee');
+    case 'own_transfer':
+      return place === 'todo'
+        ? t('fin.todo.origin.own_transfer', { day })
+        : t('fin.bank.origin.own_transfer');
+    case 'fallback':
+      return place === 'todo' ? t('fin.todo.origin.fallback', { day }) : t('fin.bank.origin.fallback');
+    case 'answer':
+      return place === 'todo'
+        ? accountName
+          ? t('fin.todo.origin.account', { day, account: accountName })
+          : t('fin.todo.origin.answer', { day })
+        : t('fin.bank.origin.answer');
+    case 'manual':
+      if (proposal.madeBy === 'assistant') {
+        return place === 'todo'
+          ? t('fin.todo.origin.manualAssistant', { day, assistant })
+          : t('fin.bank.origin.manualAssistant', { assistant });
+      }
+      return place === 'todo'
+        ? t('fin.todo.origin.manualPerson', { day })
+        : t('fin.bank.origin.manualPerson');
+  }
+}
+
+/** Read-only item label for one receivables/payables line in *Edit draft*, or null when none applies. */
+export function proposalItemLabel(
+  item: ProposalItemInfo,
+  isInvoiceDraft: boolean,
+  t: FinanceTranslate,
+): string | null {
+  if (isInvoiceDraft) return null;
+  if (!item.inBooks) return t('fin.edit.item.notInBooks');
+  if (item.invoiceNumber && item.counterpartyName) {
+    return t('fin.edit.item.paysOf', { number: item.invoiceNumber, party: item.counterpartyName });
+  }
+  if (item.invoiceNumber) return t('fin.edit.item.pays', { number: item.invoiceNumber });
+  if (item.counterpartyName) return t('fin.edit.item.of', { party: item.counterpartyName });
+  return null;
+}

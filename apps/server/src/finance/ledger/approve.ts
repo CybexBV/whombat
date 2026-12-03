@@ -5,17 +5,8 @@
  * result and writes nothing; a stale version is refused with the proposal as it is now. Reversing a posted entry is the
  * only way to undo one. Both emit their event (ids and versions only) and tell the owner's apps.
  */
-import type { AccountRole, JsonObject, ProposalLine } from '@whombat/core';
-import {
-  canHoldBankAccount,
-  convertMinor,
-  currencyExponent,
-  isFxRate,
-  settlesPastOpen,
-  signedAmount,
-  sumMinor,
-} from '@whombat/core/finance';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { AccountRole, JsonObject, JsonValue, ProposalLine } from '@whombat/core';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -29,11 +20,21 @@ import {
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
-import { conflict, notFound } from '../../lib/errors';
+import { ApiError, conflict, notFound } from '../../lib/errors';
+import { otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
+import { isManualHandWork } from '../booking/drafts';
 import { creditItem } from '../booking/facts';
+import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
 import { type ProposalRow, toFinanceProposal } from '../views';
+import {
+  bankDraftItemSettlements,
+  checkBankDraftItem,
+  checkBankLineFits,
+  checkCreditLinkFits,
+  checkDossierFits,
+} from './fits';
 import { lineLinkMisfit } from './links';
 import { isBankBooking, problemFacts, proposalProblems } from './problems';
 import { ledgerFor } from './whombat';
@@ -46,6 +47,10 @@ export interface ApproveInput {
   decisionRef?: string | null;
   /** The import whose booking this is (an opening balance), kept on the entry. */
   importId?: string | null;
+  /** Sent by *Book all*: re-checks live `look` reasons under the write lock and keeps `pressId` in the signed event. */
+  bookAll?: { pressId: string } | undefined;
+  /** Server-internal override for the live `look` check time budget (defaults to `LOOK_CHECK_BUDGET_MS`). */
+  lookBudgetMs?: number | undefined;
 }
 
 export interface ApproveResult {
@@ -124,6 +129,34 @@ export async function approveAndPost(
   }
   if (row.status !== 'draft') throw conflict('Only a draft can be approved.');
   await checkDraftFits(tx, row, admin.baseCurrency, true);
+  if (input.bookAll) {
+    // Hard draft problems refuse before live `look` reasons, so a draft that wouldn't post stops *Book all*.
+    const facts = await problemFacts(
+      tx,
+      admin,
+      row.entryDate,
+      row.lines.map((l) => l.accountCode),
+      row.dossierId,
+    );
+    const problems = proposalProblems(row.lines, facts, row);
+    if (problems.length > 0)
+      throw financeError('proposal_problems', 'This booking can’t be posted yet.', { problems });
+    let look: DraftLookResult;
+    try {
+      look = await checkDraftLookForApproval(tx, row, { budgetMs: input.lookBudgetMs });
+    } catch (error) {
+      if (error instanceof LookTimeoutError) {
+        throw new ApiError('unavailable', error.message, { details: { code: 'look_timeout' } });
+      }
+      throw error;
+    }
+    if (look.reasons.length > 0) {
+      throw financeError('needs_look', 'This draft needs a look before booking.', {
+        reason: look.reasons[0] as unknown as JsonObject,
+        reasons: look.reasons as unknown as JsonValue,
+      });
+    }
+  }
   const snapshot: ApprovedSnapshot = {
     version: row.version,
     kind: row.kind,
@@ -173,6 +206,7 @@ export async function approveAndPost(
       entryId: posted.entryId,
       entryNumber: posted.entryNumber,
       lineCount: snapshot.lines.length,
+      ...(input.bookAll ? { bookAllPressId: input.bookAll.pressId } : {}),
     },
   });
   publishFinanceChanged(ctx, ownerId, admin.id, [
@@ -187,6 +221,8 @@ export async function approveAndPost(
 
 const OUTDATED =
   'This draft no longer fits: its invoice or what is still open changed since. Make the draft again.';
+
+const ITEM_NOT_IN_BOOKS = 'Its invoice isn’t in the books yet: book it first, and this payment waits for it.';
 
 type Reader = Db | Tx;
 
@@ -203,8 +239,8 @@ export async function checkDraftFits(
 ): Promise<void> {
   await checkDossier(db, row, lock);
   await checkCreditLink(db, row);
-  await checkBankLine(db, row, baseCurrency, lock);
-  await checkOpenItems(db, row);
+  const line = await checkBankLine(db, row, baseCurrency, lock);
+  await checkOpenItems(db, row, line);
   // Its lines still point only into its business. An import's lines are Whombat's own reading of the business's file.
   if (row.madeBy !== 'import' && (await lineLinkMisfit(db, row)))
     throw financeError('draft_outdated', OUTDATED);
@@ -223,14 +259,21 @@ async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promis
     .from(financeDossiers)
     .where(eq(financeDossiers.id, row.dossierId));
   const [dossier] = lock ? await read.for('update') : await read;
-  if (dossier?.adminId !== row.adminId || dossier.status !== 'proposed')
-    throw financeError('draft_outdated', OUTDATED);
-  const [asks] = await db
-    .select({ id: financeQuestions.id })
-    .from(financeQuestions)
-    .where(and(eq(financeQuestions.dossierId, row.dossierId), eq(financeQuestions.status, 'open')))
-    .limit(1);
-  if (asks) throw financeError('not_ready', 'Answer this document’s questions first, then post its booking.');
+  const [asks] =
+    dossier?.adminId === row.adminId && dossier.status === 'proposed'
+      ? await db
+          .select({ id: financeQuestions.id })
+          .from(financeQuestions)
+          .where(and(eq(financeQuestions.dossierId, row.dossierId), eq(financeQuestions.status, 'open')))
+          .limit(1)
+      : [];
+  const problem = checkDossierFits(
+    row,
+    dossier ? { adminId: dossier.adminId, status: dossier.status, hasOpenQuestion: Boolean(asks) } : null,
+  );
+  if (problem === 'draft_outdated') throw financeError('draft_outdated', OUTDATED);
+  if (problem === 'dossier_not_ready')
+    throw financeError('not_ready', 'Answer this document’s questions first, then post its booking.');
 }
 
 /**
@@ -255,22 +298,22 @@ async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
   if (!dossier) return;
   const credited = await creditItem(db, dossier);
   if (credited.link === 'none') return;
-  if (credited.link === 'ask') throw financeError('draft_outdated', OUTDATED);
   const withItem = row.lines.filter((l) => l.itemRef);
-  if (withItem.length === 0) return;
-  const items = await db
-    .select({ code: financeAccounts.code })
-    .from(financeAccounts)
-    .where(
-      and(
-        eq(financeAccounts.adminId, row.adminId),
-        inArray(financeAccounts.code, [...new Set(withItem.map((l) => l.accountCode))]),
-        inArray(financeAccounts.role, ['receivables', 'payables']),
-      ),
-    );
-  const onItems = new Set(items.map((a) => a.code));
-  if (withItem.some((l) => onItems.has(l.accountCode) && l.itemRef !== credited.itemRef))
-    throw financeError('draft_outdated', OUTDATED);
+  const items =
+    credited.link === 'item' && withItem.length > 0
+      ? await db
+          .select({ code: financeAccounts.code, role: financeAccounts.role })
+          .from(financeAccounts)
+          .where(
+            and(
+              eq(financeAccounts.adminId, row.adminId),
+              inArray(financeAccounts.code, [...new Set(withItem.map((l) => l.accountCode))]),
+              inArray(financeAccounts.role, ['receivables', 'payables']),
+            ),
+          )
+      : [];
+  const problem = checkCreditLinkFits(row, credited, new Map(items.map((a) => [a.code, a.role])));
+  if (problem) throw financeError('draft_outdated', OUTDATED);
 }
 
 /**
@@ -284,73 +327,78 @@ async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
  * draft changed to another amount, or off the bank account, would mark it booked for money that never moved. The bank
  * account's ledger account is still an asset with the bank role or none, as settings first allowed it.
  */
+type CheckedBankLine = {
+  adminId: string;
+  bankAccountId: string;
+  counterpartyIban: string | null;
+};
+
 async function checkBankLine(
   db: Reader,
   row: ProposalRow,
   baseCurrency: string,
   lock = false,
-): Promise<void> {
+): Promise<CheckedBankLine | null> {
   const mismatch = () =>
     financeError(
       'bank_line_mismatch',
       'This draft doesn’t book the bank line as the statement has it. Put the bank account’s line back, or make the draft again.',
     );
-  if (row.lines.some((l) => l.bankLineId && l.bankLineId !== row.bankLineId)) throw mismatch();
-  if (!row.bankLineId) return;
-  const read = db
-    .select({
-      adminId: financeBankLines.adminId,
-      status: financeBankLines.status,
-      proposalId: financeBankLines.proposalId,
-      amount: financeBankLines.amount,
-      currency: financeBankLines.currency,
-      bankAccountId: financeBankLines.bankAccountId,
-    })
-    .from(financeBankLines)
-    .where(eq(financeBankLines.id, row.bankLineId));
-  const [line] = lock ? await read.for('update') : await read;
-  if (!line || line.adminId !== row.adminId || line.status !== 'proposed' || line.proposalId !== row.id)
-    throw financeError('draft_outdated', OUTDATED);
-  const [account] = await db
-    .select({
-      code: financeAccounts.code,
-      type: financeAccounts.type,
-      role: financeAccounts.role,
-      adminId: financeBankAccounts.adminId,
-    })
-    .from(financeBankAccounts)
-    .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
-    .where(eq(financeBankAccounts.id, line.bankAccountId));
-  if (!account || account.adminId !== row.adminId) throw mismatch();
-  // The bank account's ledger account as it is now: a chart edit since the statement came in can have made it something
-  // other than money in the bank, and the statement line would then be booked as that.
-  if (!canHoldBankAccount({ type: account.type, role: account.role as AccountRole | null }))
+  const read = row.bankLineId
+    ? db
+        .select({
+          adminId: financeBankLines.adminId,
+          status: financeBankLines.status,
+          proposalId: financeBankLines.proposalId,
+          amount: financeBankLines.amount,
+          currency: financeBankLines.currency,
+          bankAccountId: financeBankLines.bankAccountId,
+          counterpartyIban: financeBankLines.counterpartyIban,
+        })
+        .from(financeBankLines)
+        .where(eq(financeBankLines.id, row.bankLineId))
+    : null;
+  const [line] = read ? (lock ? await read.for('update') : await read) : [];
+  const [account] = line
+    ? await db
+        .select({
+          code: financeAccounts.code,
+          type: financeAccounts.type,
+          role: financeAccounts.role,
+          adminId: financeBankAccounts.adminId,
+        })
+        .from(financeBankAccounts)
+        .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
+        .where(eq(financeBankAccounts.id, line.bankAccountId))
+    : [];
+  const problem = checkBankLineFits(
+    row,
+    line ?? null,
+    account ? { ...account, role: account.role as AccountRole | null } : null,
+    baseCurrency,
+  );
+  if (problem === 'draft_outdated') throw financeError('draft_outdated', OUTDATED);
+  if (problem === 'bank_account_not_bank')
     throw financeError(
       'bank_line_mismatch',
       'The bank account is booked on a ledger account that isn’t a bank account any more. Choose a bank account in the chart for it first.',
     );
-  const onBank = row.lines.filter((l) => l.accountCode === account.code);
-  const foreign = line.currency !== baseCurrency;
-  const exponents = { from: currencyExponent(line.currency), to: currencyExponent(baseCurrency) };
-  const amounts = onBank.map((l) => {
-    if (!foreign) return signedAmount(l);
-    if (l.sourceCurrency !== line.currency || l.sourceAmount === null) return null;
-    const source = Math.sign(signedAmount(l)) * l.sourceAmount;
-    // A rate of zero, or a base amount that isn't the source at the line's rate, is another amount than the bank's.
-    if (!l.fxRate || !isFxRate(l.fxRate)) return null;
-    return convertMinor(source, l.fxRate, exponents) === signedAmount(l) ? source : null;
-  });
-  if (onBank.length === 0 || amounts.some((a) => a === null) || sumMinor(amounts as number[]) !== line.amount)
-    throw mismatch();
+  if (problem === 'bank_line_mismatch') throw mismatch();
+  return line
+    ? { adminId: line.adminId, bankAccountId: line.bankAccountId, counterpartyIban: line.counterpartyIban }
+    : null;
 }
 
 /**
- * A payment's draft fixed how much of each open item it settles when it was made. Another payment or a credit note
- * may have settled the item since; posting would then settle it twice, so the owner drafts again from what is open
- * now. An item the journal doesn't know yet (paid before its invoice is booked) has nothing to check. A payment is any
- * booking of a bank line, whatever kind it was saved as.
+ * A payment's draft fixed how much of each open item it settles when it was made. Before posting:
+ * - every item the draft names on receivables or payables must exist in the journal in this business and side;
+ * - settling past what is open refuses (`settlesPastOpen`);
+ * - for any draft except `manual` hand work, the item must still have something open in the payment's direction
+ *   (so a payment never pushes an item already open the wrong way further);
+ * - any draft on an own-account bank line that still settles an item is refused (`draft_outdated`), whoever made it.
+ * A payment is any booking of a bank line, whatever kind it was saved as.
  */
-async function checkOpenItems(db: Reader, row: ProposalRow): Promise<void> {
+async function checkOpenItems(db: Reader, row: ProposalRow, line: CheckedBankLine | null): Promise<void> {
   if (!isBankBooking(row, row.lines)) return;
   const withItem = row.lines.filter((l) => l.itemRef);
   if (withItem.length === 0) return;
@@ -363,16 +411,7 @@ async function checkOpenItems(db: Reader, row: ProposalRow): Promise<void> {
         inArray(financeAccounts.code, [...new Set(withItem.map((l) => l.accountCode))]),
       ),
     );
-  const roleOf = new Map(accounts.map((a) => [a.code, a.role]));
-  // What the draft settles of each item, in the item's own direction.
-  const settles = new Map<string, number>();
-  for (const l of withItem) {
-    const role = roleOf.get(l.accountCode);
-    if (role !== 'receivables' && role !== 'payables') continue;
-    const key = `${role} ${l.itemRef}`;
-    const by = role === 'receivables' ? l.credit - l.debit : l.debit - l.credit;
-    settles.set(key, sumMinor([settles.get(key) ?? 0, by]));
-  }
+  const settles = bankDraftItemSettlements(row.lines, new Map(accounts.map((a) => [a.code, a.role])));
   if (settles.size === 0) return;
   const items = await db
     .select({
@@ -388,16 +427,46 @@ async function checkOpenItems(db: Reader, row: ProposalRow): Promise<void> {
     .where(
       and(
         eq(financeLines.adminId, row.adminId),
+        isNotNull(financeLines.itemRef),
         inArray(financeLines.itemRef, [...new Set(withItem.map((l) => l.itemRef as string))]),
         inArray(financeAccounts.role, ['receivables', 'payables']),
       ),
     )
     .groupBy(financeLines.itemRef, financeAccounts.role);
-  for (const item of items) {
-    const take = settles.get(`${item.role} ${item.itemRef}`);
-    if (take === undefined) continue;
-    const open = item.role === 'receivables' ? item.balance : -item.balance;
-    if (settlesPastOpen(open, take)) throw financeError('draft_outdated', OUTDATED);
+  const openByKey = new Map(
+    items.map((item) => [
+      `${item.role} ${item.itemRef}`,
+      item.role === 'receivables' ? item.balance : -item.balance,
+    ]),
+  );
+  const manualHandWork = isManualHandWork(row);
+  for (const [key, settled] of settles) {
+    const open = openByKey.get(key);
+    const problem = checkBankDraftItem(
+      open === undefined ? { exists: false, open: 0 } : { exists: true, open },
+      settled.take,
+      manualHandWork,
+    );
+    if (problem === 'item_not_in_books')
+      throw financeError('draft_outdated', ITEM_NOT_IN_BOOKS, { reason: 'item_not_in_books' });
+    if (problem === 'item_not_open')
+      throw financeError('draft_outdated', OUTDATED, { reason: 'item_not_open' });
+  }
+  if (line?.counterpartyIban) {
+    const ownAccounts = await ownBankAccounts(db, [row.adminId]);
+    const own = otherOwnAccount(line, ownAccounts);
+    if (own) {
+      throw financeError(
+        'draft_outdated',
+        `This payment is to your own ${own.name} account: reject this draft, then choose Make a booking or Not to book.`,
+        {
+          reason: 'own_account_line',
+          bankAccountId: own.id,
+          bankAccountName: own.name,
+          hasStatements: own.hasStatements,
+        },
+      );
+    }
   }
 }
 

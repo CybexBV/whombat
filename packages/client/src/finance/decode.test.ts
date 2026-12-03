@@ -1,0 +1,461 @@
+/**
+ * Tolerant decoding across session minor 35 → 36 (Finance release A1, step 1):
+ * - Every answer that gained optional fields in minor 36 (FinanceTodoList, FinanceBankLinesList,
+ *   FinanceProposalsList, FinanceProposalAnswer, FinanceProposalPosted, FinanceBankActAnswer,
+ *   FinanceDossierAnswer, FinanceOpenItemsList) parses under minor 36's real endpoint schema AND
+ *   decodes cleanly with minor 35's schemas through `decodeTolerant` and `decodeForUi` (the exact path
+ *   `packages/client/src/http/client.ts` uses) with zero skipped items and every minor-35 field intact.
+ * - Forward tolerance: a minor-36 client tolerantly decodes future unknown `DraftLookReason`,
+ *   `BankLineNote` and `DraftOrigin` variants through `decodeForUi`.
+ */
+import {
+  FinanceBankAccountId,
+  FinanceBankLine,
+  FinanceDossier,
+  FinanceDossierSummary,
+  FinanceEntry,
+  FinanceProposal,
+  FinanceTodoCounts,
+  FinanceTodoItem,
+  newId,
+  OpenItem,
+} from '@whombat/core';
+import { api } from '@whombat/core/contracts';
+import { emptyInvoiceFields } from '@whombat/core/finance';
+import { decodeTolerant } from '@whombat/protocol/session';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { decodeForUi } from '../tolerant';
+
+const F = api.finance;
+
+// Minor 35's schemas (before Finance release A1 step 1 added optional guard/origin/note/item fields).
+const FinanceProposal35 = FinanceProposal.omit({
+  origin: true,
+  edited: true,
+  lookReasons: true,
+  refuses: true,
+  items: true,
+});
+const FinanceBankLine35 = FinanceBankLine.omit({
+  transactionCount: true,
+  notes: true,
+});
+const OpenItem35 = OpenItem.omit({
+  documentKind: true,
+  documentDate: true,
+});
+const FinanceTodoItem35 = FinanceTodoItem.omit({ draftAccount: true }).extend({
+  bankLine: FinanceBankLine35.nullable(),
+  proposal: FinanceProposal35.nullable(),
+  related: z
+    .object({ dossier: FinanceDossierSummary.nullable(), bankLine: FinanceBankLine35.nullable() })
+    .nullable(),
+});
+
+const FinanceTodoList35 = z.object({
+  items: z.array(FinanceTodoItem35),
+  nextCursor: z.string().nullable(),
+  counts: FinanceTodoCounts,
+});
+const FinanceBankLinesList35 = z.object({
+  lines: z.array(FinanceBankLine35),
+  nextCursor: z.string().nullable(),
+  waiting: z
+    .array(z.object({ bankAccountId: FinanceBankAccountId, count: z.number().int().min(0) }))
+    .optional(),
+  proposals: z.array(FinanceProposal35).optional(),
+});
+const FinanceProposalsList35 = z.object({
+  proposals: z.array(FinanceProposal35),
+  nextCursor: z.string().nullable(),
+  total: z.number().int().min(0).optional(),
+});
+const FinanceProposalAnswer35 = z.object({ proposal: FinanceProposal35 });
+const FinanceProposalPosted35 = z.object({
+  proposal: FinanceProposal35,
+  entry: FinanceEntry,
+  replay: z.boolean(),
+});
+const FinanceBankActAnswer35 = z.object({
+  line: FinanceBankLine35,
+  proposal: FinanceProposal35.nullable(),
+});
+const FinanceDossierAnswer35 = z.object({
+  dossier: FinanceDossier,
+  payment: z
+    .object({ bankLine: FinanceBankLine35, proposal: FinanceProposal35.nullable() })
+    .nullable()
+    .optional(),
+});
+const FinanceOpenItemsList35 = z.object({
+  items: z.array(OpenItem35),
+  nextCursor: z.string().nullable(),
+});
+
+const ADMIN_ID = newId('financeAdministration');
+const BANK_ACC_ID = newId('financeBankAccount');
+const STMT_ID = newId('financeStatement');
+const LINE_ID = newId('financeBankLine');
+const PROP_ID = newId('financeProposal');
+const OTHER_PROP_ID = newId('financeProposal');
+const DOSSIER_ID = newId('financeDossier');
+const CP_ID = newId('financeCounterparty');
+const ENTRY_ID = newId('financeEntry');
+const LINE_ENTRY_ID_1 = newId('financeLine');
+const LINE_ENTRY_ID_2 = newId('financeLine');
+const ACCOUNT_ID_1 = newId('financeAccount');
+const ACCOUNT_ID_2 = newId('financeAccount');
+const USER_ID = newId('principal');
+const NOW = '2026-12-03T10:00:00.000Z';
+
+const proposal36 = {
+  id: PROP_ID,
+  administrationId: ADMIN_ID,
+  dossierId: null,
+  bankLineId: LINE_ID,
+  kind: 'bank' as const,
+  status: 'draft' as const,
+  version: 1,
+  entryDate: '2026-11-20',
+  description: 'Pay INV-2026-031',
+  counterpartyId: CP_ID,
+  invoiceNumber: 'INV-2026-031',
+  lines: [
+    {
+      accountCode: '1100',
+      debit: 0,
+      credit: 12100,
+      description: 'Bank',
+      vatCode: null,
+      vatRate: null,
+      vatBase: null,
+      sourceCurrency: null,
+      sourceAmount: null,
+      fxRate: null,
+      fxSource: null,
+      counterpartyId: null,
+      itemRef: null,
+      documentId: null,
+      bankLineId: LINE_ID,
+    },
+    {
+      accountCode: '1600',
+      debit: 12100,
+      credit: 0,
+      description: 'Payable',
+      vatCode: null,
+      vatRate: null,
+      vatBase: null,
+      sourceCurrency: null,
+      sourceAmount: null,
+      fxRate: null,
+      fxSource: null,
+      counterpartyId: CP_ID,
+      itemRef: `${CP_ID}:INV-2026-031`,
+      documentId: null,
+      bankLineId: null,
+    },
+  ],
+  madeBy: 'rule' as const,
+  origin: { kind: 'match' as const },
+  edited: false,
+  lookReasons: [
+    {
+      code: 'another_draft_first' as const,
+      itemRef: `${CP_ID}:INV-2026-031`,
+      side: 'payable' as const,
+      byProposalId: OTHER_PROP_ID,
+      byEntryDate: '2026-11-18',
+    },
+    { code: 'batch_line' as const, transactionCount: 3 },
+  ],
+  refuses: false,
+  items: [
+    {
+      itemRef: `${CP_ID}:INV-2026-031`,
+      side: 'payable' as const,
+      invoiceNumber: 'INV-2026-031',
+      counterpartyName: 'Acme B.V.',
+      inBooks: true,
+    },
+  ],
+  problems: [],
+  entryId: null,
+  approvedAt: null,
+  createdAt: NOW,
+  updatedAt: NOW,
+};
+
+const bankLine36 = {
+  id: LINE_ID,
+  administrationId: ADMIN_ID,
+  bankAccountId: BANK_ACC_ID,
+  statementId: STMT_ID,
+  bookingDate: '2026-11-20',
+  valueDate: '2026-11-20',
+  amount: -12100,
+  currency: 'EUR',
+  counterpartyName: 'Acme B.V.',
+  counterpartyIban: 'NL91ABNA0417164300',
+  description: 'Payment INV-2026-031',
+  endToEndId: 'E2E-1',
+  status: 'proposed' as const,
+  proposalId: PROP_ID,
+  transactionCount: 3,
+  notes: [
+    { code: 'settled_reference' as const, itemRef: `${CP_ID}:INV-2026-031` },
+    { code: 'batch_line' as const, transactionCount: 3 },
+  ],
+};
+
+const entry36 = {
+  id: ENTRY_ID,
+  administrationId: ADMIN_ID,
+  number: 42,
+  entryDate: '2026-11-20',
+  kind: 'bank' as const,
+  description: 'Pay INV-2026-031',
+  proposalId: PROP_ID,
+  importId: null,
+  reversesEntryId: null,
+  reversedByEntryId: null,
+  reason: null,
+  at: NOW,
+  by: USER_ID,
+  createdAt: NOW,
+  lines: [
+    {
+      id: LINE_ENTRY_ID_1,
+      lineNo: 1,
+      accountId: ACCOUNT_ID_1,
+      accountCode: '1100',
+      accountName: 'Bank',
+      debit: 0,
+      credit: 12100,
+      description: 'Bank',
+      vatCode: null,
+      vatRate: null,
+      vatBase: null,
+      sourceCurrency: null,
+      sourceAmount: null,
+      fxRate: null,
+      fxSource: null,
+      counterpartyId: null,
+      itemRef: null,
+      documentId: null,
+      bankLineId: LINE_ID,
+    },
+    {
+      id: LINE_ENTRY_ID_2,
+      lineNo: 2,
+      accountId: ACCOUNT_ID_2,
+      accountCode: '1600',
+      accountName: 'Payables',
+      debit: 12100,
+      credit: 0,
+      description: 'Payable',
+      vatCode: null,
+      vatRate: null,
+      vatBase: null,
+      sourceCurrency: null,
+      sourceAmount: null,
+      fxRate: null,
+      fxSource: null,
+      counterpartyId: CP_ID,
+      itemRef: `${CP_ID}:INV-2026-031`,
+      documentId: null,
+      bankLineId: null,
+    },
+  ],
+};
+
+const dossier36 = {
+  id: DOSSIER_ID,
+  administrationId: ADMIN_ID,
+  counterpartyId: CP_ID,
+  kind: 'purchase_invoice' as const,
+  status: 'proposed' as const,
+  version: 1,
+  fields: {
+    ...emptyInvoiceFields(),
+    documentType: 'invoice' as const,
+    supplier: {
+      ...emptyInvoiceFields().supplier,
+      name: 'Acme B.V.',
+      iban: 'NL91ABNA0417164300',
+    },
+    buyer: {
+      ...emptyInvoiceFields().buyer,
+      name: 'Holding B.V.',
+    },
+    invoiceNumber: 'INV-2026-031',
+    issueDate: '2026-11-01',
+    dueDate: '2026-12-01',
+    currency: 'EUR',
+    totalNet: 10000,
+    totalVat: 2100,
+    totalGross: 12100,
+    amountDue: 12100,
+    paymentReference: 'INV-2026-031',
+    vat: [{ vatCode: 'nl_high' as const, rate: '21', base: 10000, vat: 2100 }],
+    lines: [{ description: 'Services', quantity: null, net: 10000, rate: '21' }],
+  },
+  evidence: {},
+  checks: [],
+  routing: null,
+  problem: null,
+  duplicateOf: null,
+  relatedDossierId: null,
+  proposalId: PROP_ID,
+  entryId: null,
+  documents: [],
+  questions: [],
+  createdAt: NOW,
+  updatedAt: NOW,
+};
+
+const openItem36 = {
+  side: 'payable' as const,
+  itemRef: `${CP_ID}:INV-2026-031`,
+  counterpartyId: CP_ID,
+  counterpartyName: 'Acme B.V.',
+  invoiceNumber: 'INV-2026-031',
+  entryDate: '2026-11-01',
+  original: 12100,
+  open: 12100,
+  dossierId: DOSSIER_ID,
+  dueDate: '2026-12-01',
+  documentKind: 'purchase_invoice' as const,
+  documentDate: '2026-11-01',
+};
+
+describe('Finance minor 36 answers decoded with minor 35 schemas', () => {
+  const cases = [
+    {
+      name: 'finance.todo',
+      schema36: F.todo.response,
+      schema35: FinanceTodoList35,
+      payload: {
+        items: [
+          {
+            key: `draft:${PROP_ID}`,
+            group: 'look' as const,
+            kind: 'draft' as const,
+            administrationId: ADMIN_ID,
+            date: '2026-11-20',
+            question: null,
+            dossier: null,
+            bankLine: bankLine36,
+            proposal: proposal36,
+            difference: null,
+            checksOk: null,
+            suggestedAdministrationId: null,
+            duplicateOf: null,
+            related: null,
+            draftAccount: { code: '1600', name: 'Crediteuren' },
+          },
+        ],
+        nextCursor: null,
+        counts: { ready: 0, choice: 0, look: 1, reading: 0 },
+      },
+    },
+    {
+      name: 'finance.bankLines',
+      schema36: F.bankLines.response,
+      schema35: FinanceBankLinesList35,
+      payload: {
+        lines: [bankLine36],
+        nextCursor: null,
+        waiting: [{ bankAccountId: BANK_ACC_ID, count: 1 }],
+        proposals: [proposal36],
+      },
+    },
+    {
+      name: 'finance.proposalsList',
+      schema36: F.proposalsList.response,
+      schema35: FinanceProposalsList35,
+      payload: { proposals: [proposal36], nextCursor: null, total: 1 },
+    },
+    {
+      name: 'finance.proposalsGet',
+      schema36: F.proposalsGet.response,
+      schema35: FinanceProposalAnswer35,
+      payload: { proposal: proposal36 },
+    },
+    {
+      name: 'finance.proposalsApprove',
+      schema36: F.proposalsApprove.response,
+      schema35: FinanceProposalPosted35,
+      payload: {
+        proposal: { ...proposal36, status: 'posted' as const, entryId: ENTRY_ID },
+        entry: entry36,
+        replay: false,
+      },
+    },
+    {
+      name: 'finance.bankAct',
+      schema36: F.bankAct.response,
+      schema35: FinanceBankActAnswer35,
+      payload: { line: bankLine36, proposal: proposal36 },
+    },
+    {
+      name: 'finance.dossiersGet',
+      schema36: F.dossiersGet.response,
+      schema35: FinanceDossierAnswer35,
+      payload: { dossier: dossier36, payment: { bankLine: bankLine36, proposal: proposal36 } },
+    },
+    {
+      name: 'finance.reportsOpenItems',
+      schema36: F.reportsOpenItems.response,
+      schema35: FinanceOpenItemsList35,
+      payload: { items: [openItem36], nextCursor: null },
+    },
+  ] as const;
+
+  for (const c of cases) {
+    it(`decodes ${c.name} minor-36 payload with minor-35 schema via decodeTolerant and decodeForUi`, () => {
+      // First prove the payload is valid against the live minor-36 contract schema.
+      const checked = c.schema36.safeParse(c.payload);
+      expect(checked.success, checked.success ? '' : JSON.stringify(checked.error.issues)).toBe(true);
+
+      const tolerant = decodeTolerant(c.schema35, c.payload);
+      expect(tolerant.ok).toBe(true);
+      if (tolerant.ok) expect(tolerant.skipped).toEqual([]);
+
+      const ui = decodeForUi(c.schema35, c.payload);
+      expect(ui.ok).toBe(true);
+      if (ui.ok) expect(ui.skipped).toEqual([]);
+    });
+  }
+
+  it('tolerantly drops unknown future lookReasons, line notes, and origin kinds on a minor-36 client', () => {
+    const futureBankLines = {
+      lines: [
+        {
+          ...bankLine36,
+          notes: [...bankLine36.notes, { code: 'future_release_note', extra: 1 }],
+        },
+      ],
+      nextCursor: null,
+      waiting: [{ bankAccountId: BANK_ACC_ID, count: 1 }],
+      proposals: [
+        {
+          ...proposal36,
+          origin: { kind: 'future_origin_kind' },
+          lookReasons: [...proposal36.lookReasons, { code: 'future_look_reason', value: 'x' }],
+        },
+      ],
+    };
+
+    const decoded = decodeForUi(F.bankLines.response, futureBankLines);
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.data.lines[0]?.notes).toHaveLength(2);
+    expect(decoded.data.proposals?.[0]?.lookReasons).toHaveLength(2);
+    expect(decoded.data.proposals?.[0]?.origin).toBeUndefined();
+    expect(decoded.skipped.map((s) => s.value)).toEqual(
+      expect.arrayContaining(['future_release_note', 'future_origin_kind', 'future_look_reason']),
+    );
+  });
+});
