@@ -131,13 +131,14 @@ describe('Whombat House on the web', () => {
     await screen.findByRole('heading', { name: 'House', level: 1 });
   });
 
-  it('replaces HA Controls/Rooms/Home now with an Open House card once a house exists, and offers setup before', async () => {
+  it('shows an Open House card on Home Assistant while keeping HA favourites and hiding Rooms, and offers setup before', async () => {
     const seeded = renderApp(
       '/things/connection%3Acon_home-assistant',
       fixtureServices({ services: true, connectors: 'connected', house: 'seeded' }),
     );
     await screen.findByRole('link', { name: 'Open House' });
-    expect(screen.queryByRole('heading', { name: 'Controls', level: 2 })).toBeNull();
+    // Pinned HA favourites stay visible until later House steps cover them; Rooms moves into House.
+    expect(screen.getByRole('heading', { name: 'Controls', level: 2 })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Rooms', level: 2 })).toBeNull();
     seeded.unmount();
 

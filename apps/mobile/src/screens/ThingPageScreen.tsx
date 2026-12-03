@@ -520,7 +520,7 @@ export function ThingPageScreen({
                     const isHa = page.catalogId === 'homeassistant';
                     const filtered = isHa && house.shown ? filterHaHousePanels(rawPanels) : null;
                     const panelsToShow = filtered ? filtered.panels : rawPanels;
-                    const showInHouse = Boolean(filtered?.replaced);
+                    const showInHouse = Boolean(isHa && house.shown);
                     const showSetup =
                       house.available && !house.shown && isHouseSourceCatalogId(page.catalogId);
                     return (

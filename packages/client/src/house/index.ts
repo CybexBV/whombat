@@ -87,23 +87,114 @@ export function isHouseSourceCatalogId(catalogId: string | null | undefined): bo
   return typeof catalogId === 'string' && HOUSE_SOURCE_CATALOG_IDS.has(catalogId);
 }
 
+const HA_CONTROLS_KEPT_DOMAINS: ReadonlySet<string> = new Set([
+  'scene',
+  'script',
+  'button',
+  'input_button',
+  'media_player',
+  'camera',
+  'alarm_control_panel',
+]);
+
+const HA_CONTROLS_KEPT_ICONS: ReadonlySet<string> = new Set([
+  'scene',
+  'script',
+  'button',
+  'media',
+  'camera',
+  'alarm',
+]);
+
+function haControlKeptOutsideHouse(item: { id: string; icon?: string }): boolean {
+  const dot = item.id.indexOf('.');
+  if (dot > 0) {
+    return HA_CONTROLS_KEPT_DOMAINS.has(item.id.slice(0, dot));
+  }
+  return typeof item.icon === 'string' && HA_CONTROLS_KEPT_ICONS.has(item.icon);
+}
+
+function haHomeNowItemKeptOutsideHouse(item: { id: string }): boolean {
+  return item.id.startsWith('person.') || item.id.startsWith('alarm_control_panel.');
+}
+
+interface FilterableHaPanel {
+  kind: string;
+  id: string;
+  pinned?: boolean;
+  hint?: string;
+  meta?: string;
+  groups?: readonly { id: string; title: string; items: readonly { id: string; icon?: string }[] }[];
+  items?: readonly { id: string }[];
+}
+
 /**
- * True for Home Assistant connection page panels (Controls, Home now, Rooms) that move into House once a
- * house exists (identified structurally by kind/id, never by translated titles).
+ * True for Home Assistant connection page panels (Controls, Home now, Rooms) that House partially or
+ * fully covers once a house exists (identified structurally by kind/id, never by translated titles).
  */
 export function isHaHouseReplacedPanel(panel: { kind: string; id: string }): boolean {
   return panel.kind === 'controls' || panel.id === 'home-now' || panel.id === 'rooms';
 }
 
-/** Filters Controls, Home now, and Rooms out of Home Assistant's panels once a house exists. */
-export function filterHaHousePanels<T extends { kind: string; id: string }>(
+/**
+ * Filters only the parts of Home Assistant's panels that House already covers once a house exists:
+ * - Drops `rooms` completely.
+ * - On `home-now`, keeps `person.*` (people lines) and `alarm_control_panel.*` rows, dropping lights/doors/locks.
+ * - On `controls`, keeps pinned HA favourites (`pinned: true`, or unhinted groups from older boxes) and any
+ *   scenes, scripts, buttons, media players, cameras, or alarms, dropping lights/switches/covers/climate/locks.
+ */
+export function filterHaHousePanels<T extends FilterableHaPanel>(
   panels: readonly T[],
 ): { panels: T[]; replaced: boolean } {
   const kept: T[] = [];
   let replaced = false;
   for (const p of panels) {
-    if (isHaHouseReplacedPanel(p)) replaced = true;
-    else kept.push(p);
+    if (p.id === 'rooms') {
+      replaced = true;
+      continue;
+    }
+    if (p.id === 'home-now') {
+      const items = p.items;
+      if (!items) {
+        replaced = true;
+        continue;
+      }
+      const nextItems = items.filter(haHomeNowItemKeptOutsideHouse);
+      if (nextItems.length < items.length || items.length === 0) replaced = true;
+      if (nextItems.length > 0) {
+        const next = { ...p, items: nextItems };
+        if (nextItems.length < items.length && 'meta' in next) {
+          delete next.meta;
+        }
+        kept.push(next);
+      }
+      continue;
+    }
+    if (p.kind === 'controls') {
+      const groups = p.groups;
+      if (!groups || groups.length === 0) {
+        replaced = true;
+        continue;
+      }
+      const isFavourites = p.pinned === true || (p.pinned === undefined && p.hint === undefined);
+      if (isFavourites) {
+        kept.push(p);
+        continue;
+      }
+      let droppedAny = false;
+      const nextGroups: (typeof groups)[number][] = [];
+      for (const g of groups) {
+        const nextItems = g.items.filter(haControlKeptOutsideHouse);
+        if (nextItems.length < g.items.length) droppedAny = true;
+        if (nextItems.length > 0) nextGroups.push({ ...g, items: nextItems });
+      }
+      if (droppedAny || nextGroups.length === 0) replaced = true;
+      if (nextGroups.length > 0) {
+        kept.push({ ...p, groups: nextGroups });
+      }
+      continue;
+    }
+    kept.push(p);
   }
   return { panels: kept, replaced };
 }

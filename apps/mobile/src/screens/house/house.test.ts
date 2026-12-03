@@ -71,16 +71,95 @@ describe('Whombat House on the phone', () => {
     expect(appScreenUrlForPath('/burrow-hq/house/setup')).toBe('whombat://house/setup');
   });
 
-  it('replaces HA Controls, Rooms and Home now panels structurally without matching translated prose', () => {
-    const res = filterHaHousePanels([
+  it('hides only House-covered HA panels and keeps scenes, scripts, buttons, media, cameras, alarms, favourites and people', () => {
+    // Auto-Controls with mixed items + Home now with people + Rooms.
+    const mixed = filterHaHousePanels([
       { id: 'worth-a-look', kind: 'notices' },
-      { id: 'controls', kind: 'controls' },
-      { id: 'home-now', kind: 'facts' },
+      {
+        id: 'controls',
+        kind: 'controls',
+        hint: 'Pin favourites on Home Assistant’s Home dashboard to choose what shows here.',
+        groups: [
+          {
+            id: 'living',
+            title: 'Living room',
+            items: [
+              { id: 'light.living', icon: 'light' },
+              { id: 'climate.living', icon: 'thermostat' },
+              { id: 'scene.evening', icon: 'scene' },
+              { id: 'script.movie', icon: 'script' },
+              { id: 'media_player.sonos', icon: 'media' },
+              { id: 'camera.driveway', icon: 'camera' },
+              { id: 'alarm_control_panel.home', icon: 'alarm' },
+              { id: 'button.reboot', icon: 'button' },
+            ],
+          },
+          {
+            id: 'kitchen',
+            title: 'Kitchen',
+            items: [{ id: 'light.kitchen', icon: 'light' }],
+          },
+        ],
+      },
+      {
+        id: 'home-now',
+        kind: 'list',
+        meta: '2 home · 2 lights on',
+        items: [
+          { id: 'person.sam' },
+          { id: 'person.anna' },
+          { id: 'lights' },
+          { id: 'doors' },
+          { id: 'locks' },
+        ],
+      },
       { id: 'rooms', kind: 'table' },
       { id: 'health', kind: 'facts' },
     ]);
-    expect(res.replaced).toBe(true);
-    expect(res.panels.map((p) => p.id)).toEqual(['worth-a-look', 'health']);
+    expect(mixed.replaced).toBe(true);
+    expect(mixed.panels.map((p) => p.id)).toEqual(['worth-a-look', 'controls', 'home-now', 'health']);
+    const controls = mixed.panels.find((p) => p.id === 'controls');
+    expect(controls?.groups).toHaveLength(1);
+    expect(controls?.groups?.[0]?.items.map((i) => i.id)).toEqual([
+      'scene.evening',
+      'script.movie',
+      'media_player.sonos',
+      'camera.driveway',
+      'alarm_control_panel.home',
+      'button.reboot',
+    ]);
+    const homeNow = mixed.panels.find((p) => p.id === 'home-now');
+    expect(homeNow?.items?.map((i) => i.id)).toEqual(['person.sam', 'person.anna']);
+    expect(homeNow?.meta).toBeUndefined();
+
+    // Pinned HA favourites stay intact.
+    const fav = filterHaHousePanels([
+      {
+        id: 'controls',
+        kind: 'controls',
+        pinned: true,
+        groups: [{ id: 'g1', title: 'Favs', items: [{ id: 'light.desk', icon: 'light' }] }],
+      },
+      { id: 'rooms', kind: 'table' },
+    ]);
+    expect(fav.replaced).toBe(true);
+    expect(fav.panels.map((p) => p.id)).toEqual(['controls']);
+    expect(fav.panels[0]?.groups?.[0]?.items.map((i) => i.id)).toEqual(['light.desk']);
+
+    // Empty / fully-covered Controls and Home now drop cleanly.
+    const dropped = filterHaHousePanels([
+      {
+        id: 'controls',
+        kind: 'controls',
+        hint: '...',
+        groups: [{ id: 'g', title: 'K', items: [{ id: 'light.a', icon: 'light' }] }],
+      },
+      { id: 'home-now', kind: 'list', items: [{ id: 'lights' }, { id: 'doors' }] },
+      { id: 'rooms', kind: 'table' },
+      { id: 'health', kind: 'facts' },
+    ]);
+    expect(dropped.replaced).toBe(true);
+    expect(dropped.panels.map((p) => p.id)).toEqual(['health']);
   });
 
   it('serves House through the mobile fixture server when enabled and stays off by default', async () => {

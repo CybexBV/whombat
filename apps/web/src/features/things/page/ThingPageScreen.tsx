@@ -302,16 +302,15 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
       summary && page.kind === 'connection' && page.catalogId === 'homeassistant' && house.shown;
     const filtered = haInHouse ? filterHaHousePanels(rawPanels) : { panels: rawPanels, replaced: false };
     const panels = filtered.panels;
-    const houseBannerMode: 'in-house' | 'setup' | null =
-      haInHouse && filtered.replaced
-        ? 'in-house'
-        : summary &&
-            page.kind === 'connection' &&
-            house.available &&
-            !house.exists &&
-            isHouseSourceCatalogId(page.catalogId)
-          ? 'setup'
-          : null;
+    const houseBannerMode: 'in-house' | 'setup' | null = haInHouse
+      ? 'in-house'
+      : summary &&
+          page.kind === 'connection' &&
+          house.available &&
+          !house.exists &&
+          isHouseSourceCatalogId(page.catalogId)
+        ? 'setup'
+        : null;
     body = (
       <>
         <Head
