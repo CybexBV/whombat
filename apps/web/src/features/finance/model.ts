@@ -289,7 +289,8 @@ export interface FieldRow {
     | 'fin.f.vat'
     | 'fin.f.total'
     | 'fin.f.iban'
-    | 'fin.f.reference';
+    | 'fin.f.reference'
+    | 'fin.f.currency';
   /** The rate, for `fin.f.vatRate`. */
   rate?: string;
   value:
@@ -336,6 +337,8 @@ export function fieldRows(d: Pick<FinanceDossier, 'fields' | 'evidence'>): Field
   add('totalGross', 'fin.f.total', cents(f.totalGross));
   add('supplier.iban', 'fin.f.iban', text(f.supplier.iban, true));
   add('paymentReference', 'fin.f.reference', text(f.paymentReference, true));
+  // The amounts show their currency; one AI read gets a row of its own, so it is seen and confirmed like the rest.
+  if (d.evidence.currency?.source === 'ai') add('currency', 'fin.f.currency', text(f.currency, true));
   return rows;
 }
 

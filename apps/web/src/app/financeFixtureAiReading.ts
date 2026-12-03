@@ -5,7 +5,12 @@
  */
 import type { FinanceAdministration, FinanceAiModelChoice, FinanceDossier } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { applyFinanceAiReport } from '@whombat/core/finance';
+import {
+  applyAiSuggestions,
+  applyFinanceAiReport,
+  hasUnconfirmedAiFields,
+  withoutAiSuggestions,
+} from '@whombat/core/finance';
 
 const f = api.finance;
 
@@ -68,7 +73,17 @@ export async function handleFixtureAiReading(args: {
       model: string | null;
     };
     if (a.version !== b.expectedVersion) return stale(a);
-    a.aiReading = { enabled: b.enabled, provider: b.provider, model: b.model };
+    // As the box does: switching on agrees to where the model runs now; off keeps the pick (or the one picked while off).
+    const saved = a.aiReading;
+    const pick =
+      b.provider && b.model
+        ? { provider: b.provider, model: b.model }
+        : { provider: saved?.provider ?? null, model: saved?.model ?? null };
+    const listed = FIXTURE_AI_MODELS.find((m) => m.provider === pick.provider && m.model === pick.model);
+    const same = pick.provider === saved?.provider && pick.model === saved?.model;
+    a.aiReading = b.enabled
+      ? { enabled: true, ...pick, where: listed?.where ?? null }
+      : { enabled: false, ...pick, where: same ? (saved?.where ?? null) : null };
     a.version += 1;
     a.updatedAt = new Date().toISOString();
     return json({ administration: a });
@@ -88,12 +103,10 @@ export async function handleFixtureAiReading(args: {
       FIXTURE_AI_MODELS.find((m) => m.provider === setting.provider && m.model === setting.model) ??
       FIXTURE_AI_MODELS[0];
     const applied = applyFinanceAiReport({
-      existingKind: d.kind,
       existingFields: d.fields,
       existingEvidence: d.evidence,
       isReceipt: d.kind === 'receipt',
       baseCurrency: a?.baseCurrency ?? 'EUR',
-      documentId: d.documents[0]?.document.id ?? 'fdc_fx000001',
       report:
         d.kind === 'receipt'
           ? {
@@ -108,7 +121,6 @@ export async function handleFixtureAiReading(args: {
               },
             }
           : {
-              kind: 'purchase_invoice',
               fields: {
                 documentType: 'invoice',
                 invoiceNumber: 'SCAN-2026-014',
@@ -121,11 +133,7 @@ export async function handleFixtureAiReading(args: {
               },
             },
     });
-    d.kind = applied.kind;
-    d.fields = applied.fields;
-    d.evidence = applied.evidence;
-    d.status = 'needs_review';
-    d.problem = null;
+    // Suggestions only, as the box keeps them: the fields stay as they are until the owner confirms.
     d.aiRead = {
       status: 'done',
       provider: setting.provider,
@@ -134,14 +142,51 @@ export async function handleFixtureAiReading(args: {
       where: model?.where ?? { kind: 'cloud', label: 'Anthropic', host: null },
       startedAt: new Date().toISOString(),
       finishedAt: new Date().toISOString(),
-      problem: null,
-      totalsCheck: applied.totalsCheck,
+      problem: applied.unreadable ? 'unreadable' : null,
+      totalsCheck: applied.unreadable ? null : applied.totalsCheck,
       receipt: applied.receipt,
       unconfirmedFields: applied.unconfirmedFields,
+      suggested: applied.suggested,
+      suggestedVat: applied.suggestedVat,
+      coverage: null,
     };
     d.version += 1;
     d.updatedAt = new Date().toISOString();
     return json({ dossier: d, started: true });
   }
+  return null;
+}
+
+/**
+ * As the box settles what AI suggested: a fields save made with them in view (`fields`), or the owner's yes on the page
+ * that shows them (`ready`), which takes them in as the owner's. A receipt's is settled only by typing the receipt: its
+ * yes is refused (the answer to send back).
+ */
+export function settleFixtureAi(
+  d: FinanceDossier,
+  how: 'fields' | 'ready' | null,
+  json: (body: unknown, status?: number) => Response,
+): Response | null {
+  const ai = d.aiRead;
+  if (!how || !ai || !hasUnconfirmedAiFields(d)) return null;
+  if (how === 'fields') {
+    d.aiRead = { ...ai, suggested: [], suggestedVat: [], unconfirmedFields: [] };
+    return null;
+  }
+  if (d.kind === 'receipt' && ai.receipt && !d.receipt)
+    return json(
+      {
+        error: {
+          code: 'conflict',
+          message: 'Type the receipt first: it shows what AI read.',
+          details: { code: 'not_ready' },
+        },
+      },
+      409,
+    );
+  const applied = applyAiSuggestions(d.fields, d.evidence, ai, 'person', null);
+  d.fields = applied.fields;
+  d.evidence = applied.evidence;
+  d.aiRead = withoutAiSuggestions(ai);
   return null;
 }

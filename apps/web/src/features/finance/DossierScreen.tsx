@@ -37,7 +37,13 @@ import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { canOfferReadWithAi, dossierHasUnconfirmedAi } from './aiReadingModel';
+import {
+  canOfferReadWithAi,
+  dossierHasUnconfirmedAi,
+  hasAiFieldSuggestions,
+  receiptAiWaits,
+  withAiShown,
+} from './aiReadingModel';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
@@ -153,9 +159,11 @@ export function DossierScreen({
 
   const reason = dossier.questions.find((q) => q.status === 'open')?.reason ?? null;
   const chip = dossierChip(dossier, reason);
-  const rows = fieldRows(dossier);
   const doc = shownDocument(dossier.documents);
-  const selected = field ? (dossier.evidence[field] ?? null) : null;
+  // What AI read shows in the fields that are still empty, marked AI's: Confirm fields confirms exactly these.
+  const shown = withAiShown(dossier, doc?.id ?? null);
+  const rows = fieldRows(shown);
+  const selected = field ? (shown.evidence[field] ?? null) : null;
   const admin = admins.find((a) => a.id === dossier.administrationId) ?? null;
   const aiRead = dossier.aiRead ?? null;
   const hasUnconfirmedAi = dossierHasUnconfirmedAi(dossier);
@@ -165,7 +173,7 @@ export function DossierScreen({
   // Which business is the first thing to settle when the box asks: its card leads the column then. What is put aside
   // (private, or by Whombat) asks nothing until it is brought back.
   const asking = !dossier.setAside && (!admin || dossier.routing?.decision === 'ask');
-  const title = [dossier.fields.supplier.name ?? t('fin.docs.unnamed'), dossier.fields.invoiceNumber]
+  const title = [shown.fields.supplier.name ?? t('fin.docs.unnamed'), shown.fields.invoiceNumber]
     .filter(Boolean)
     .join(' · ');
   const doAct = (body: Parameters<typeof act.mutate>[0]['body']) =>
@@ -297,12 +305,17 @@ export function DossierScreen({
         {hasUnconfirmedAi ? (
           <Notice warn>
             <span data-ai-read-status="unconfirmed">
-              {t('fin.ai.unconfirmed', { model: aiModelLabel })}
+              {t(receiptAiWaits(dossier) ? 'fin.ai.unconfirmedReceipt' : 'fin.ai.unconfirmed', {
+                model: aiModelLabel,
+              })}
               {aiRead?.totalsCheck && aiRead.totalsCheck !== 'ok' ? ` ${t('fin.ai.totalsOff')}` : ''}
+              {aiRead?.coverage
+                ? ` ${t('fin.ai.coverage', { pages: String(aiRead.coverage.pages), of: String(aiRead.coverage.of) })}`
+                : ''}
             </span>
           </Notice>
         ) : null}
-        {aiRead?.status === 'failed' && aiRead.problem ? (
+        {aiRead && aiRead.status !== 'reading' && aiRead.problem ? (
           <Notice warn>
             <span data-ai-read-status="failed" data-ai-read-problem={aiRead.problem}>
               {tr(`fin.ai.failed.${aiRead.problem}`, { model: aiModelLabel })}
@@ -353,6 +366,7 @@ export function DossierScreen({
               assistant={words.name}
               pending={act.isPending}
               onLooksRight={() => doAct({ action: 'ready', expectedVersion: dossier.version })}
+              onTypeReceipt={receiptsOn && receiptAiWaits(dossier) ? () => setTyping(true) : null}
             />
           )}
           <section className={fin.card} data-finance-fields="">
@@ -417,7 +431,7 @@ export function DossierScreen({
       {editing ? (
         <EditFields
           burrow={burrow}
-          dossier={dossier}
+          dossier={shown}
           assistant={words.name}
           confirmAiSupported={aiReadingMinor}
           onClose={() => setEditing(false)}
@@ -874,9 +888,10 @@ function EditFields({
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
-  // The dossier as the form opened it: a newer one read meanwhile makes the save stale, never takes on fields unseen.
+  // The dossier as the form opened it (with what AI read in its empty fields): a newer one read meanwhile makes the
+  // save stale, never takes on fields unseen. Saving with AI's values in view confirms them, as the form shows them.
   const [dossier] = useState(given);
-  const hasAi = dossierHasUnconfirmedAi(dossier);
+  const hasAi = hasAiFieldSuggestions(dossier);
   const save = useFinanceChange(burrow, f.dossiersUpdateFields);
   const fields = dossier.fields;
   // Amounts in the invoice's own currency, with its own decimals (none in yen), in the page's notation.

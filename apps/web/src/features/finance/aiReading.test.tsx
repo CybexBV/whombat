@@ -1,11 +1,12 @@
 /**
  * Finance AI reading UI (item 19, opt-in per business):
- * - Settings → Finance shows a per-business switch off by default, picking from the box's models and showing where each
- *   model runs (local network, cloud, or AI gateway); hidden below `FINANCE_AI_READING_MINOR`.
- * - DossierScreen shows AI-read notices, per-field AI badges, totals mismatch warning, *Read with AI* when enabled, and
- *   *Confirm and save* in EditFields (`confirmAi: true`).
- * - ReceiptModal prefills from AI suggestions, marks each prefilled field with an AI badge that clears when edited, and
- *   confirms on save.
+ * - Settings → Finance: a per-business switch, off by default, picking from the box's models and saying where each
+ *   takes a document; a saved model stays the owner's (unlisted, it shows as unavailable; off, it is kept); hidden below
+ *   `FINANCE_AI_READING_MINOR`.
+ * - The document page shows what AI read in the fields that are still empty, marked AI's, never over what was read or
+ *   typed; *Confirm fields* and *Confirm and save* confirm those values (`confirmAi`); a receipt's goes to Type receipt.
+ * - The receipt form fills in from AI's suggestion, marks those fields until changed, and says the typing time was
+ *   spent checking.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -49,6 +50,62 @@ async function enableAiForHolding(services: AppServices, provider = 'local', mod
   });
   if (res.status !== 'ok') throw new Error('enableAiForHolding failed');
   return res.data.administration;
+}
+
+/** `fds_fxenergy` as a receipt in Holding whose photo AI read: its suggestion waits for Type receipt. */
+function withAiReceipt(services: AppServices) {
+  // Grab `orig` BEFORE spying so the mock never recurses.
+  const orig = services.client.session.call.bind(services.client.session);
+  return vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+    const res = await orig(ep, input, options);
+    if (ep.id === f.dossiersGet.id && res.status === 200) {
+      const body = res.body as { dossier: FinanceDossier; payment: unknown };
+      if (body.dossier.id === 'fds_fxenergy') {
+        return {
+          ...res,
+          body: {
+            ...body,
+            dossier: {
+              ...body.dossier,
+              administrationId: HOLD,
+              kind: 'receipt',
+              status: 'needs_review',
+              proposalId: null,
+              receipt: undefined,
+              evidence: {},
+              aiRead: {
+                status: 'done',
+                provider: 'local',
+                model: 'qwen2.5-vl-7b',
+                modelLabel: 'Qwen 2.5 VL 7B',
+                where: { kind: 'local', label: 'Studio Ollama', host: '10.100.0.12:11434' },
+                startedAt: '2026-09-21T10:00:00.000Z',
+                finishedAt: '2026-09-21T10:00:04.000Z',
+                problem: null,
+                totalsCheck: 'ok',
+                receipt: {
+                  shop: 'Tankstation Voorbeeld',
+                  date: '2026-09-21',
+                  total: 6050,
+                  vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+                  bought: 'fuel',
+                  horeca: null,
+                  giftFor: null,
+                  hotelFood: null,
+                  stay: null,
+                  shopAddress: true,
+                  abroad: false,
+                  fields: ['shop', 'date', 'total', 'vat', 'bought', 'shopAddress', 'abroad'],
+                },
+                unconfirmedFields: [],
+              },
+            },
+          },
+        };
+      }
+    }
+    return res;
+  });
 }
 
 describe('Finance AI reading settings', () => {
@@ -99,6 +156,42 @@ describe('Finance AI reading settings', () => {
     );
   });
 
+  it('keeps the owner’s model: off sends it as it is, and one no longer listed shows as unavailable', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
+    // Trading saved a model the box no longer lists (picked while off).
+    const off = await services.client.request(f.aiReadingSet, {
+      params: { burrow: 'burrow-hq', administrationId: TRADE },
+      body: { expectedVersion: 1, enabled: false, provider: 'claude', model: 'sonnet-old' },
+    });
+    if (off.status !== 'ok') throw new Error('saving Trading’s model failed');
+    const sets: unknown[] = [];
+    const orig = services.client.session.call.bind(services.client.session);
+    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      if (ep.id === f.aiReadingSet.id) sets.push((input as { body: unknown }).body);
+      return orig(ep, input, options);
+    });
+    renderApp('/settings?tab=finance', services);
+
+    await waitFor(() =>
+      expect(
+        document.querySelector(`[data-ai-reading-admin="${TRADE}"] [data-ai-reading-unavailable]`),
+      ).not.toBeNull(),
+    );
+    const tradeRow = document.querySelector(`[data-ai-reading-admin="${TRADE}"]`) as HTMLElement;
+    const tradeSelect = tradeRow.querySelector(`[data-ai-reading-model="${TRADE}"]`) as HTMLSelectElement;
+    expect(tradeSelect.value).toBe('claude:sonnet-old');
+    expect(within(tradeRow).getByRole('switch').hasAttribute('disabled')).toBe(true);
+    expect(tradeRow.querySelector('[data-ai-reading-where]')).toBeNull();
+
+    // Switching Holding off sends its own model, never the box's default in its place.
+    const holdRow = document.querySelector(`[data-ai-reading-admin="${HOLD}"]`) as HTMLElement;
+    await user.click(within(holdRow).getByRole('switch'));
+    await waitFor(() => expect(sets).toHaveLength(1));
+    expect(sets[0]).toMatchObject({ enabled: false, provider: 'local', model: 'qwen2.5-vl-7b' });
+  });
+
   it('hides the AI reading section when the session minor is below FINANCE_AI_READING_MINOR', async () => {
     const services = withProtocolMinor(fixtureServices({ finance: 'seeded' }), FINANCE_AI_READING_MINOR - 1);
     renderApp('/settings?tab=finance', services);
@@ -109,67 +202,98 @@ describe('Finance AI reading settings', () => {
 });
 
 describe('DossierScreen AI reading & confirmation', () => {
-  it('offers Read with AI when enabled, marks AI-read fields until confirmed, and sends confirmAi on save', async () => {
+  it('shows what AI read in the empty fields only, and confirms exactly those values', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
 
-    // `fds_fxenergy` is in Holding (`fad_fxholding`) with `status: 'needs_review'`; give it `problem: 'no_text'`
-    // before AI read so *Read with AI* appears and runs through the fixture handler.
+    // `fds_fxenergy` (Holding, needs review) without an invoice number and IBAN, and AI's suggestions for those and for
+    // the supplier's name, which the PDF reader read already: that one never shows.
     const orig = services.client.session.call.bind(services.client.session);
-    let readTriggered = false;
+    let readAsked = false;
+    let supplierName = '';
     const spy = vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
-      if (ep.id === f.dossiersReadWithAi.id) readTriggered = true;
+      if (ep.id === f.dossiersReadWithAi.id) readAsked = true;
       const res = await orig(ep, input, options);
-      if (ep.id === f.dossiersGet.id && !readTriggered && res.status === 200) {
-        const body = res.body as { dossier: FinanceDossier; payment: unknown };
-        if (body.dossier.id === 'fds_fxenergy') {
-          return {
-            ...res,
-            body: {
-              ...body,
-              dossier: {
-                ...body.dossier,
-                problem: 'no_text',
-                evidence: {},
-              },
+      if (ep.id !== f.dossiersGet.id || res.status !== 200) return res;
+      const body = res.body as { dossier: FinanceDossier; payment: unknown };
+      if (body.dossier.id !== 'fds_fxenergy') return res;
+      const d = body.dossier;
+      supplierName = d.fields.supplier.name ?? '';
+      const { invoiceNumber: _n, 'supplier.iban': _i, ...evidence } = d.evidence;
+      return {
+        ...res,
+        body: {
+          ...body,
+          dossier: {
+            ...d,
+            fields: { ...d.fields, invoiceNumber: null, supplier: { ...d.fields.supplier, iban: null } },
+            evidence,
+            aiRead: {
+              status: 'done',
+              provider: 'local',
+              model: 'qwen2.5-vl-7b',
+              modelLabel: 'Qwen 2.5 VL 7B',
+              where: { kind: 'local', label: 'Studio Ollama', host: '10.100.0.12:11434' },
+              startedAt: '2026-09-21T10:00:00.000Z',
+              finishedAt: '2026-09-21T10:00:04.000Z',
+              problem: null,
+              totalsCheck: 'ok',
+              receipt: null,
+              unconfirmedFields: ['invoiceNumber', 'supplier.iban', 'supplier.name'],
+              suggested: [
+                { path: 'invoiceNumber', value: 'SCAN-2026-014', page: 1, text: null },
+                { path: 'supplier.iban', value: 'NL91ABNA0417164300', page: 1, text: null },
+                { path: 'supplier.name', value: 'Not The Supplier B.V.', page: 1, text: null },
+              ],
+              suggestedVat: [],
             },
-          };
-        }
-      }
-      return res;
+          },
+        },
+      };
     });
 
     renderApp('/finance/documents/fds_fxenergy', services);
-    await waitFor(() => expect(document.querySelector('[data-read-with-ai]')).not.toBeNull());
-
-    // Click *Read with AI* -> fixture runs applyFinanceAiReport and returns AI-marked fields.
-    await user.click(document.querySelector('[data-read-with-ai]') as HTMLElement);
     await waitFor(() => expect(document.querySelector('[data-ai-read-status="unconfirmed"]')).not.toBeNull());
+    const row = (path: string) => document.querySelector(`[data-field="${path}"]`) as HTMLElement | null;
+    expect(row('invoiceNumber')?.textContent).toContain('SCAN-2026-014');
+    expect(row('invoiceNumber')?.querySelector('[data-source="ai"]')).not.toBeNull();
+    expect(row('supplier.iban')?.querySelector('[data-source="ai"]')).not.toBeNull();
+    expect(row('supplier.name')?.textContent).toContain(supplierName);
+    expect(row('supplier.name')?.textContent).not.toContain('Not The Supplier');
+    expect(row('supplier.name')?.querySelector('[data-source="ai"]')).toBeNull();
+    expect(document.querySelector('[data-read-with-ai]')).not.toBeNull();
 
-    // Every filled field displays an AI badge (`data-source="ai"`).
-    const aiBadges = document.querySelectorAll('[data-source="ai"]');
-    expect(aiBadges.length).toBeGreaterThan(0);
-
-    // Open EditFields modal -> shows AI badge next to supplier input and sends `confirmAi: true` on save.
+    // The form opens with AI's values in view, marked; saving them sends those values and confirms them.
     await user.click(screen.getByRole('button', { name: /edit/i }));
     await waitFor(() =>
-      expect(document.querySelector('label[for="fin-edit-supplier"] [data-source="ai"]')).not.toBeNull(),
+      expect(document.querySelector('label[for="fin-edit-number"] [data-source="ai"]')).not.toBeNull(),
     );
-    const dialog = screen.getByRole('dialog');
-    const saveBtn = dialog.querySelector('button[type="submit"]') as HTMLElement;
-    expect(saveBtn).not.toBeNull();
-    await user.click(saveBtn);
-
+    expect((document.querySelector('#fin-edit-number') as HTMLInputElement).value).toBe('SCAN-2026-014');
+    expect(document.querySelector('label[for="fin-edit-supplier"] [data-source="ai"]')).toBeNull();
+    await user.click(screen.getByRole('dialog').querySelector('button[type="submit"]') as HTMLElement);
     await waitFor(() =>
-      expect(
-        spy.mock.calls.some(
-          ([ep, inp]) =>
-            ep.id === f.dossiersUpdateFields.id &&
-            (inp as { body?: { confirmAi?: boolean } }).body?.confirmAi === true,
-        ),
-      ).toBe(true),
+      expect(spy.mock.calls.some(([ep]) => ep.id === f.dossiersUpdateFields.id)).toBe(true),
     );
+    const saved = spy.mock.calls.find(([ep]) => ep.id === f.dossiersUpdateFields.id)?.[1] as {
+      body: {
+        confirmAi?: boolean;
+        fields: { invoiceNumber: string | null; supplier: { name: string | null } };
+      };
+    };
+    expect(saved.body.confirmAi).toBe(true);
+    expect(saved.body.fields.invoiceNumber).toBe('SCAN-2026-014');
+    expect(saved.body.fields.supplier.name).toBe(supplierName);
+    expect(readAsked).toBe(false);
+  });
+
+  it('sends a receipt’s AI suggestion to Type receipt instead of a yes', async () => {
+    const services = fixtureServices({ finance: 'seeded' });
+    await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
+    withAiReceipt(services);
+    renderApp('/finance/documents/fds_fxenergy', services);
+    await waitFor(() => expect(document.querySelector('[data-ai-type-receipt]')).not.toBeNull());
+    expect(document.querySelector('[data-looks-right]')).toBeNull();
   });
 });
 
@@ -179,73 +303,7 @@ describe('ReceiptModal AI prefill & badges', () => {
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
 
-    // Grab `orig` BEFORE spying so the mock never recurses.
-    const orig = services.client.session.call.bind(services.client.session);
-    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
-      const res = await orig(ep, input, options);
-      if (ep.id === f.dossiersGet.id && res.status === 200) {
-        const body = res.body as { dossier: FinanceDossier; payment: unknown };
-        if (body.dossier.id === 'fds_fxenergy') {
-          return {
-            ...res,
-            body: {
-              ...body,
-              dossier: {
-                ...body.dossier,
-                administrationId: HOLD,
-                kind: 'receipt',
-                status: 'needs_review',
-                proposalId: null,
-                receipt: undefined,
-                evidence: {
-                  'supplier.name': {
-                    source: 'ai',
-                    documentId: body.dossier.documents[0]?.document.id ?? 'fdc_fx01',
-                    page: 1,
-                    path: null,
-                    text: 'Tankstation Voorbeeld',
-                  },
-                  totalGross: {
-                    source: 'ai',
-                    documentId: body.dossier.documents[0]?.document.id ?? 'fdc_fx01',
-                    page: 1,
-                    path: null,
-                    text: '60.50',
-                  },
-                },
-                aiRead: {
-                  status: 'done',
-                  provider: 'local',
-                  model: 'qwen2.5-vl-7b',
-                  modelLabel: 'Qwen 2.5 VL 7B',
-                  where: { kind: 'local', label: 'Studio Ollama', host: '10.100.0.12:11434' },
-                  startedAt: '2026-09-21T10:00:00.000Z',
-                  finishedAt: '2026-09-21T10:00:04.000Z',
-                  problem: null,
-                  totalsCheck: 'ok',
-                  receipt: {
-                    shop: 'Tankstation Voorbeeld',
-                    date: '2026-09-21',
-                    total: 6050,
-                    vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
-                    bought: 'fuel',
-                    horeca: null,
-                    giftFor: null,
-                    hotelFood: null,
-                    stay: null,
-                    shopAddress: true,
-                    abroad: false,
-                    fields: ['shop', 'date', 'total', 'vat', 'bought', 'shopAddress', 'abroad'],
-                  },
-                  unconfirmedFields: ['supplier.name', 'issueDate', 'totalGross'],
-                },
-              },
-            },
-          };
-        }
-      }
-      return res;
-    });
+    const spy = withAiReceipt(services);
 
     renderApp('/finance/documents/fds_fxenergy', services);
     await waitFor(() => expect(document.querySelector('[data-type-receipt]')).not.toBeNull());
@@ -264,5 +322,13 @@ describe('ReceiptModal AI prefill & badges', () => {
     await user.type(shopInput, 'Tankstation Centrum');
     expect(document.querySelector('[data-ai-field="shop"]')).toBeNull();
     expect(document.querySelector('[data-ai-field="total"]')).not.toBeNull();
+
+    // Saving says the form's time went to checking what AI read, not to typing.
+    await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
+    await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
+    const typed = spy.mock.calls.find(([ep]) => ep.id === f.receiptType.id)?.[1] as {
+      body: { receipt: { shop: string; aiPrefilled?: boolean } };
+    };
+    expect(typed.body.receipt).toMatchObject({ shop: 'Tankstation Centrum', aiPrefilled: true });
   });
 });

@@ -36,7 +36,7 @@ import {
   vatPeriodOf,
 } from '@whombat/core/finance';
 import { burrow } from '@whombat/fixtures';
-import { handleFixtureAiReading } from './financeFixtureAiReading';
+import { handleFixtureAiReading, settleFixtureAi } from './financeFixtureAiReading';
 import {
   fixtureAccountantReport,
   fixtureApplyBankAnswer,
@@ -476,6 +476,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         if (b.expectedVersion !== d.version) return stale(d);
         d.fields = b.fields;
         if (b.kind) d.kind = b.kind;
+        settleFixtureAi(d, (b as { confirmAi?: boolean }).confirmAi ? 'fields' : null, json);
         for (const c of d.checks) c.ok = true;
         for (const q2 of d.questions)
           if (q2.reason !== 'choose_administration' && q2.status === 'open') q2.status = 'answered';
@@ -507,6 +508,8 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         if (!d) return notFound();
         const b = await body<{ action: string; expectedVersion: number; of?: string }>(req);
         if (b.expectedVersion !== d.version) return stale(d);
+        const aiRefused = b.action === 'ready' ? settleFixtureAi(d, 'ready', json) : null;
+        if (aiRefused) return aiRefused;
         if (b.action === 'not_invoice') d.status = 'not_invoice';
         else if (b.action === 'private') {
           // For none of the businesses: put aside as private.

@@ -3,12 +3,16 @@ import { emptyInvoiceFields } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
   aiModelKey,
+  aiRouteNeedsAgreeing,
   canOfferReadWithAi,
   parseAiModelKey,
   receiptAiPrefill,
+  receiptFormFilled,
   selectedAiModel,
   whereLineSpec,
+  withAiShown,
 } from './aiReadingModel';
+import { receiptFormFrom } from './receiptModel';
 
 const MODELS: FinanceAiModelChoice[] = [
   {
@@ -63,6 +67,106 @@ describe('aiReadingModel', () => {
       key: 'fin.ai.where.gateway',
       values: { model: 'GPT-5.4', vendor: 'OpenAI', gateway: 'My Gateway' },
     });
+  });
+
+  it('says own network only for a private address, and nothing is sent where Whombat can’t reach the model', () => {
+    expect(whereLineSpec('Qwen', { kind: 'internet', label: null, host: 'models.example.com' })).toEqual({
+      key: 'fin.ai.where.internet',
+      values: { model: 'Qwen', host: 'models.example.com' },
+    });
+    expect(whereLineSpec('Qwen', null).key).toBe('fin.ai.where.unreachable');
+  });
+
+  it('keeps a saved model that is no longer listed, never the default in its place, and asks again when its place moved', () => {
+    const gone = selectedAiModel(
+      { aiReading: { enabled: true, provider: 'claude', model: 'sonnet-old' } },
+      MODELS,
+      'claude',
+      'sonnet',
+    );
+    expect(gone).toMatchObject({ provider: 'claude', model: 'sonnet-old', choice: null, saved: true });
+    const offKept = selectedAiModel(
+      { aiReading: { enabled: false, provider: 'local', model: 'qwen2.5-vl-7b' } },
+      MODELS,
+      'claude',
+      'sonnet',
+    );
+    expect(offKept).toMatchObject({ model: 'qwen2.5-vl-7b', saved: true });
+
+    const local = MODELS[0]?.where ?? null;
+    const agreed = { enabled: true, provider: 'local' as const, model: 'qwen2.5-vl-7b', where: local };
+    expect(
+      aiRouteNeedsAgreeing({ aiReading: agreed }, selectedAiModel({ aiReading: agreed }, MODELS, null, null)),
+    ).toBe(false);
+    const moved = { ...agreed, where: { kind: 'local' as const, label: 'Studio', host: '10.100.0.9:11434' } };
+    expect(
+      aiRouteNeedsAgreeing({ aiReading: moved }, selectedAiModel({ aiReading: moved }, MODELS, null, null)),
+    ).toBe(true);
+    // Switched on before Whombat kept the place: asked once.
+    const before = { enabled: true, provider: 'local' as const, model: 'qwen2.5-vl-7b' };
+    expect(
+      aiRouteNeedsAgreeing({ aiReading: before }, selectedAiModel({ aiReading: before }, MODELS, null, null)),
+    ).toBe(true);
+  });
+
+  it('shows AI’s values only in empty fields nobody read, marked AI’s', () => {
+    const fields = {
+      ...emptyInvoiceFields(),
+      invoiceNumber: 'F-1',
+      supplier: { ...emptyInvoiceFields().supplier },
+    };
+    const dossier = {
+      fields,
+      evidence: {
+        invoiceNumber: { source: 'pdf_text', documentId: 'fdc_1', page: 1, path: null, text: 'F-1' },
+      } as FinanceDossier['evidence'],
+      aiRead: {
+        status: 'done' as const,
+        provider: 'local' as const,
+        model: 'qwen2.5-vl-7b',
+        modelLabel: 'Qwen',
+        where: { kind: 'local' as const, label: null, host: null },
+        startedAt: '2027-03-14T10:00:00.000Z',
+        finishedAt: '2027-03-14T10:00:03.000Z',
+        problem: null,
+        totalsCheck: 'ok' as const,
+        receipt: null,
+        unconfirmedFields: ['invoiceNumber', 'supplier.name'],
+        suggested: [
+          { path: 'invoiceNumber' as const, value: 'F-9', page: 1, text: null },
+          { path: 'supplier.name' as const, value: 'Voorbeeld B.V.', page: 1, text: null },
+        ],
+      },
+    };
+    const shown = withAiShown(dossier, 'fdc_1');
+    expect(shown.fields.invoiceNumber).toBe('F-1');
+    expect(shown.fields.supplier.name).toBe('Voorbeeld B.V.');
+    expect(shown.evidence['supplier.name']?.source).toBe('ai');
+    expect(shown.evidence.invoiceNumber?.source).toBe('pdf_text');
+    expect(dossier.fields.supplier.name).toBeNull();
+  });
+
+  it('fills a suggestion that arrives while typing into the fields not typed in only', () => {
+    const typed = { ...receiptFormFrom({}), shop: 'Typed Shop', total: '12.00' };
+    const filled = receiptFormFilled(
+      typed,
+      {
+        shop: 'AI Shop',
+        date: '2027-03-14',
+        total: 2450,
+        vat: { kind: 'amounts', parts: [{ rate: '9', vat: 202 }] },
+        fields: ['shop', 'date', 'total', 'vat'],
+      },
+      ['date', 'vat'],
+    );
+    expect([filled.shop, filled.total, filled.date, filled.vatKind, filled.rate, filled.vat]).toEqual([
+      'Typed Shop',
+      '12.00',
+      '2027-03-14',
+      'amounts',
+      '9',
+      '2.02',
+    ]);
   });
 
   it('picks the saved model first, then the box default', () => {
@@ -121,6 +225,17 @@ describe('aiReadingModel', () => {
     expect([...aiFields]).toEqual(
       expect.arrayContaining(['shop', 'date', 'total', 'vat', 'bought', 'horeca', 'shopAddress', 'abroad']),
     );
+  });
+
+  it('marks no receipt field AI’s without a receipt suggestion, whatever the evidence says', () => {
+    const { aiFields } = receiptAiPrefill({
+      fields: { ...emptyInvoiceFields(), documentType: 'receipt' },
+      evidence: {
+        'supplier.name': { source: 'ai', documentId: 'fdc_1', page: 1, path: null, text: 'Shop' },
+      },
+      aiRead: null,
+    });
+    expect([...aiFields]).toEqual([]);
   });
 
   it('only offers Read with AI when enabled for the business and dossier has an image or PDF (no UBL)', () => {

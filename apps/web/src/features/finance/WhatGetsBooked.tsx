@@ -23,7 +23,7 @@ import { api } from '@whombat/core/contracts';
 import { fiscalYearOf, isReverseCharge, monthOf } from '@whombat/core/finance';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
-import { dossierHasUnconfirmedAi } from './aiReadingModel';
+import { dossierHasUnconfirmedAi, receiptAiWaits } from './aiReadingModel';
 import { EditDraft } from './EditDraft';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
@@ -49,6 +49,7 @@ export function WhatGetsBooked({
   assistant,
   pending,
   onLooksRight,
+  onTypeReceipt = null,
 }: {
   burrow: string;
   dossier: FinanceDossier;
@@ -62,6 +63,8 @@ export function WhatGetsBooked({
   pending: boolean;
   /** The fields are right: Whombat makes the draft. */
   onLooksRight: () => void;
+  /** Opens Type receipt: where a receipt's AI suggestion is checked and confirmed. */
+  onTypeReceipt?: (() => void) | null;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
@@ -155,6 +158,8 @@ export function WhatGetsBooked({
   if (!proposal) {
     const waits = dossier.status === 'needs_review';
     const needsAiConfirm = dossierHasUnconfirmedAi(dossier);
+    // A receipt's AI suggestion is confirmed in Type receipt, with its own questions: never by a yes here.
+    const typeReceipt = needsAiConfirm && receiptAiWaits(dossier) ? onTypeReceipt : null;
     return (
       <section className={fin.card} data-finance-booking="none">
         <div className={fin.ch}>
@@ -163,16 +168,35 @@ export function WhatGetsBooked({
         </div>
         {waits ? (
           <div className={pg.waits}>
-            <p>{t(needsAiConfirm ? 'fin.ai.waitsConfirm' : 'fin.dos.gets.waits')}</p>
-            <button
-              type="button"
-              className={cx(fin.btn, fin.small)}
-              data-looks-right=""
-              disabled={pending}
-              onClick={onLooksRight}
-            >
-              {t(needsAiConfirm ? 'fin.ai.confirmFields' : 'fin.dos.looksRight')}
-            </button>
+            <p>
+              {t(
+                typeReceipt
+                  ? 'fin.ai.waitsReceipt'
+                  : needsAiConfirm
+                    ? 'fin.ai.waitsConfirm'
+                    : 'fin.dos.gets.waits',
+              )}
+            </p>
+            {typeReceipt ? (
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                data-ai-type-receipt=""
+                onClick={typeReceipt}
+              >
+                {t('fin.rc.type')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                data-looks-right=""
+                disabled={pending}
+                onClick={onLooksRight}
+              >
+                {t(needsAiConfirm ? 'fin.ai.confirmFields' : 'fin.dos.looksRight')}
+              </button>
+            )}
           </div>
         ) : (
           <>

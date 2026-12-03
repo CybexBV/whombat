@@ -1,7 +1,8 @@
 /**
  * Settings → Finance section: per-business opt-in switch for AI reading of receipt photos and unreadable PDFs,
- * letting the owner pick any of the box's models and showing plainly which model runs and where (local network vs
- * cloud / AI gateway).
+ * letting the owner pick any of the box's models and showing plainly which model runs and where a document goes (own
+ * network, an internet address, the cloud, an AI gateway). The owner's pick stays theirs: a saved model that isn't
+ * listed any more shows as unavailable, and switching off keeps it.
  */
 import { useFinanceAiReadingModels, useFinanceChange } from '@whombat/client/finance/react';
 import type { FinanceAdministration, FinanceAiModelChoice } from '@whombat/core';
@@ -11,7 +12,14 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Toggle } from '../../components/Toggle';
 import css from './AiReadingSection.module.css';
-import { aiModelKey, parseAiModelKey, selectedAiModel, whereLineSpec } from './aiReadingModel';
+import {
+  type AiModelPick,
+  aiModelKey,
+  aiRouteNeedsAgreeing,
+  parseAiModelKey,
+  selectedAiModel,
+  whereLineSpec,
+} from './aiReadingModel';
 import type { FinanceFormat } from './format';
 import { fin, Refusal } from './parts';
 
@@ -31,6 +39,7 @@ export function AiReadingSection({
   const models = modelsQuery.data?.models ?? [];
   const defaultProvider = modelsQuery.data?.defaultProvider ?? null;
   const defaultModel = modelsQuery.data?.defaultModel ?? null;
+  const unlisted = modelsQuery.data?.unlisted ?? [];
 
   return (
     <div className={fin.sgroup} data-finance-ai-reading="">
@@ -44,6 +53,7 @@ export function AiReadingSection({
             admin={a}
             first={i === 0}
             models={models}
+            unlisted={unlisted}
             defaultProvider={defaultProvider}
             defaultModel={defaultModel}
             loading={modelsQuery.isLoading}
@@ -60,6 +70,7 @@ function AiReadingRow({
   admin,
   first,
   models,
+  unlisted,
   defaultProvider,
   defaultModel,
   loading,
@@ -69,6 +80,7 @@ function AiReadingRow({
   admin: FinanceAdministration;
   first: boolean;
   models: readonly FinanceAiModelChoice[];
+  unlisted: readonly FinanceAiModelChoice['provider'][];
   defaultProvider: FinanceAiModelChoice['provider'] | null;
   defaultModel: string | null;
   loading: boolean;
@@ -78,29 +90,28 @@ function AiReadingRow({
   const tr = (key: string, values?: Record<string, string>) => t(key as never, values);
   const save = useFinanceChange(burrow, f.aiReadingSet);
   const enabled = admin.aiReading?.enabled === true;
-  const current = selectedAiModel(admin, models, defaultProvider, defaultModel);
+  const pick = selectedAiModel(admin, models, defaultProvider, defaultModel);
+  const choice = pick?.choice ?? null;
+  const agreeAgain = aiRouteNeedsAgreeing(admin, pick);
+  // A model can be switched on only where Whombat can reach it now: that place is what the owner agrees to.
+  const canSwitchOn = !!choice?.where;
 
-  const commit = (
-    nextEnabled: boolean,
-    pick: { provider: FinanceAiModelChoice['provider']; model: string } | null,
-  ) => {
+  const commit = (nextEnabled: boolean, to: Pick<AiModelPick, 'provider' | 'model'> | null) => {
     save.mutate({
       params: { administrationId: admin.id },
       body: {
         expectedVersion: admin.version,
         enabled: nextEnabled,
-        provider: pick?.provider ?? null,
-        model: pick?.model ?? null,
+        provider: to?.provider ?? null,
+        model: to?.model ?? null,
       },
     });
   };
 
-  const whereSpec = current ? whereLineSpec(current.label, current.where) : null;
-  const savedNotInList =
-    enabled &&
-    admin.aiReading?.provider &&
-    admin.aiReading.model &&
-    !models.some((m) => m.provider === admin.aiReading?.provider && m.model === admin.aiReading?.model);
+  const providerName = (p: FinanceAiModelChoice['provider']) => tr(`fin.ai.provider.${p}`);
+  const whereSpec = choice ? whereLineSpec(pick?.label ?? choice.label, choice.where) : null;
+  const gone = !!pick?.saved && !choice && !loading;
+  const showSelect = models.length > 0 || !!pick?.saved;
 
   return (
     <div className={cx(fin.row, css.row, first && fin.first)} data-ai-reading-admin={admin.id}>
@@ -112,29 +123,48 @@ function AiReadingRow({
           <b>{admin.legalName}</b>
           {!enabled ? <small>{t('fin.ai.off')}</small> : null}
           {whereSpec ? (
-            <small className={css.where} data-ai-reading-where={current?.where.kind}>
+            <small className={css.where} data-ai-reading-where={choice?.where?.kind ?? 'unreachable'}>
               {tr(whereSpec.key, whereSpec.values)}
             </small>
           ) : null}
-          {enabled && current && !current.ready ? (
-            <small className={css.warn} data-ai-reading-not-ready="">
-              {t('fin.ai.notReady', { model: current.label })}
+          {gone && pick ? (
+            <small className={css.warn} data-ai-reading-unavailable="">
+              {t('fin.ai.unavailable', { model: pick.label })}
             </small>
           ) : null}
-          {!loading && models.length === 0 ? <small>{t('fin.ai.noModels')}</small> : null}
+          {enabled && choice && !choice.ready ? (
+            <small className={css.warn} data-ai-reading-not-ready="">
+              {t('fin.ai.notReady', { model: choice.label })}
+            </small>
+          ) : null}
+          {agreeAgain && choice ? (
+            <small className={css.warn} data-ai-reading-route-changed="">
+              {t('fin.ai.routeChanged', { model: choice.label })}{' '}
+              <button
+                type="button"
+                className={fin.linkish}
+                disabled={save.isPending}
+                data-ai-reading-agree={admin.id}
+                onClick={() => commit(true, choice)}
+              >
+                {t('fin.ai.routeAgree')}
+              </button>
+            </small>
+          ) : null}
+          {!loading && models.length === 0 ? (
+            <small>
+              {unlisted.length > 0
+                ? t('fin.ai.unlisted', { providers: unlisted.map(providerName).join(', ') })
+                : t('fin.ai.noModels')}
+            </small>
+          ) : null}
         </div>
         <div className={css.controls}>
-          {models.length > 0 ? (
+          {showSelect ? (
             <span className={fin.selectWrap}>
               <select
                 aria-label={t('fin.ai.modelLabel', { business: admin.legalName })}
-                value={
-                  current
-                    ? aiModelKey(current.provider, current.model)
-                    : admin.aiReading?.provider && admin.aiReading.model
-                      ? aiModelKey(admin.aiReading.provider, admin.aiReading.model)
-                      : ''
-                }
+                value={pick ? aiModelKey(pick.provider, pick.model) : ''}
                 disabled={save.isPending}
                 data-ai-reading-model={admin.id}
                 onChange={(e) => {
@@ -143,14 +173,15 @@ function AiReadingRow({
                   commit(enabled, picked);
                 }}
               >
-                {savedNotInList && admin.aiReading?.provider && admin.aiReading.model ? (
-                  <option value={aiModelKey(admin.aiReading.provider, admin.aiReading.model)}>
-                    {admin.aiReading.model}
+                {pick && !choice ? (
+                  <option value={aiModelKey(pick.provider, pick.model)}>
+                    {t('fin.ai.optionUnavailable', {
+                      label: `${providerName(pick.provider)} · ${pick.label}`,
+                    })}
                   </option>
                 ) : null}
                 {models.map((m) => {
-                  const providerName = tr(`fin.ai.provider.${m.provider}`);
-                  const label = `${providerName} · ${m.label}`;
+                  const label = `${providerName(m.provider)} · ${m.label}`;
                   return (
                     <option key={aiModelKey(m.provider, m.model)} value={aiModelKey(m.provider, m.model)}>
                       {m.ready ? label : t('fin.ai.optionNotReady', { label })}
@@ -163,16 +194,12 @@ function AiReadingRow({
           ) : null}
           <Toggle
             checked={enabled}
-            disabled={save.isPending || (!enabled && !current)}
+            disabled={save.isPending || (!enabled && !canSwitchOn)}
             aria-label={t('fin.ai.toggle', { business: admin.legalName })}
             data-ai-reading-toggle={admin.id}
             onCheckedChange={(on) => {
-              const pick = current
-                ? { provider: current.provider, model: current.model }
-                : admin.aiReading?.provider && admin.aiReading.model
-                  ? { provider: admin.aiReading.provider, model: admin.aiReading.model }
-                  : null;
-              if (on && !pick) return;
+              if (on && !canSwitchOn) return;
+              // Off keeps the owner's pick: it is sent as it is, never the box's default in its place.
               commit(on, pick);
             }}
           />

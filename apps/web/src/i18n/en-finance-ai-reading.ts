@@ -15,13 +15,20 @@ export const EN_FINANCE_AI_READING = {
   'fin.ai.modelLabel': 'Model for {business}',
   'fin.ai.off': 'Off. Receipt photos and scanned PDFs wait for you to type.',
   'fin.ai.noModels': 'Set up a model in Settings → AI or a local model first.',
+  'fin.ai.unlisted': 'Whombat hasn’t had a list of models from {providers} yet. They show here once it has.',
   'fin.ai.where.localHost': 'Uses {model} on your own network ({host}). Documents stay on your network.',
   'fin.ai.where.local': 'Uses {model} on your own network. Documents stay on your network.',
   'fin.ai.where.gateway':
     'Uses {model} in the cloud ({vendor} via {gateway}). Only that document leaves your Whombat.',
   'fin.ai.where.cloud': 'Uses {model} in the cloud ({vendor}). Only that document leaves your Whombat.',
+  'fin.ai.where.internet': 'Uses {model} at {host} on the internet. Only that document leaves your Whombat.',
+  'fin.ai.where.unreachable': 'Whombat can’t reach {model} where it is set up, so nothing is sent.',
   'fin.ai.notReady': '{model} isn’t ready right now, so documents won’t be sent to another model.',
+  'fin.ai.unavailable': '{model} isn’t on this Whombat any more. Nothing is sent until you pick a model.',
+  'fin.ai.routeChanged': 'Where {model} runs has changed, so nothing is sent until you agree.',
+  'fin.ai.routeAgree': 'Send there',
   'fin.ai.optionNotReady': '{label} (not ready)',
+  'fin.ai.optionUnavailable': '{label} (unavailable)',
   'fin.ai.provider.claude': 'Claude',
   'fin.ai.provider.codex': 'ChatGPT',
   'fin.ai.provider.local': 'Local network',
@@ -30,13 +37,17 @@ export const EN_FINANCE_AI_READING = {
   'fin.ai.reading': 'Reading this document with {model}…',
   'fin.ai.unconfirmed':
     'Read by AI ({model}). Check every marked field and confirm before Whombat drafts a booking.',
+  'fin.ai.unconfirmedReceipt':
+    'Read by AI ({model}). Check it in Type receipt before Whombat drafts a booking.',
   'fin.ai.totalsOff': 'The figures don’t add up — check the amounts before confirming.',
+  'fin.ai.coverage': 'AI saw the first {pages} of {of} pages: check the rest yourself.',
   'fin.ai.confirmFields': 'Confirm fields',
   'fin.ai.confirmSave': 'Confirm and save',
   'fin.ai.confirmReceipt': 'Confirm and save receipt',
   'fin.ai.readNow': 'Read with AI',
   'fin.ai.readAgain': 'Try AI reading again',
   'fin.ai.waitsConfirm': 'Confirm the AI-read fields before Whombat drafts a booking.',
+  'fin.ai.waitsReceipt': 'Check what AI read in Type receipt before Whombat drafts a booking.',
   'fin.ai.receiptReading': 'Reading this receipt with {model}…',
   'fin.ai.receiptNotice': 'Fields marked AI were read by {model}. Check each one before saving.',
   'fin.ai.failed.unreadable': 'AI couldn’t read this document. Type the fields yourself.',
@@ -45,4 +56,9 @@ export const EN_FINANCE_AI_READING = {
   'fin.ai.failed.model_failed': 'AI reading stopped with an error. Type the fields or try again.',
   'fin.ai.failed.timed_out': 'AI reading took too long and stopped. Type the fields or try again.',
   'fin.ai.failed.no_report': 'AI didn’t return fields for this document. Type the fields or try again.',
+  'fin.ai.failed.stopped':
+    'AI reading stopped because the business’s AI setting or this document changed. Type the fields or try again.',
+  'fin.ai.failed.route_changed':
+    'Where {model} runs has changed, so this document wasn’t sent. Agree in Settings → Finance, or type the fields.',
+  'fin.ai.failed.unsupported_file': 'This file can’t be given to an AI model. Type the fields yourself.',
 } as const;

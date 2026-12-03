@@ -101,10 +101,14 @@ export function receiptQuestions(form: Pick<ReceiptForm, 'bought' | 'horeca'>): 
 
 const money = (text: string) => (text.trim() ? parseAmount(text.trim(), { notation: 'auto' }) : null);
 
-/** What the form sends, or what is missing or doesn't read. `seconds` is how long it was open. */
+/**
+ * What the form sends, or what is missing or doesn't read. `seconds` is how long it was open; `aiPrefilled` says AI's
+ * reading filled some of it in, so those seconds went to checking rather than typing.
+ */
 export function readReceiptForm(
   form: ReceiptForm,
   seconds: number,
+  aiPrefilled = false,
 ): { ok: true; receipt: FinanceReceiptTyped } | { ok: false; problem: 'missing' | 'amount' } {
   const total = money(form.total);
   if (!form.shop.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(form.date) || !form.total.trim())
@@ -145,6 +149,7 @@ export function readReceiptForm(
       shopAddress: form.shopAddress,
       abroad: form.abroad,
       typingSeconds: Math.max(0, Math.min(3600, Math.round(seconds))),
+      ...(aiPrefilled ? { aiPrefilled: true } : {}),
     },
   };
 }
