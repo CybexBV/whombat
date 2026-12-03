@@ -578,10 +578,40 @@ describe('motionblinds mapping', () => {
     expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'open' }).ok).toBe(false);
     expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', position: 50 }).ok).toBe(false);
 
-    // Bottom open (gw 0 -> Whombat 100): top open & position allowed.
-    applyBlindData(triangle, { currentPosition_T: 100, currentPosition_B: 0 }, NOW);
+    // Bottom open (gw 0 -> Whombat 100): top open & position allowed while bottom is parked and confirmed.
+    applyBlindData(triangle, { currentPosition_T: 100, currentPosition_B: 0 }, NOW, { source: 'report' });
     expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'open' }).ok).toBe(true);
     expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', position: 60 }).ok).toBe(true);
+
+    // While bottom is moving away from open (cached positionBottom still 100!), top open & position MUST be refused!
+    triangle.travelBottom = {
+      direction: 'closing',
+      startPosition: 100,
+      targetPosition: 30,
+      untilMs: Date.parse(NOW) + 60_000,
+    };
+    expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'open' })).toEqual({
+      ok: false,
+      errorCode: 'out_of_range',
+    });
+    expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', position: 60 })).toEqual({
+      ok: false,
+      errorCode: 'out_of_range',
+    });
+    // Top close and bottom open remain allowed even while bottom moves.
+    expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'close' }).ok).toBe(true);
+    expect(planBlindAction(triangle, CAP_COVER_BOTTOM, { kind: 'set_cover', command: 'open' }).ok).toBe(true);
+
+    // After Stop clears travelBottom, positionBottomUnconfirmed still blocks top open until a Report confirms bottom.
+    triangle.travelBottom = null;
+    triangle.positionBottomUnconfirmed = true;
+    applyBlindData(triangle, { currentPosition_B: 0 }, NOW, { source: 'read' }); // cached read does NOT confirm!
+    expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'open' })).toEqual({
+      ok: false,
+      errorCode: 'out_of_range',
+    });
+    applyBlindData(triangle, { currentPosition_B: 0 }, NOW, { source: 'report' }); // Report confirms!
+    expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'open' }).ok).toBe(true);
 
     // Verify RollerGate's deviceClass causes Whombat's classifier to protect it as a door.
     const gate = createBlindRecord('02005e0000100007', MOTION_DEVICE_TYPE.BlindRf);

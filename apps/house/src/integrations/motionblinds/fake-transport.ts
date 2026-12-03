@@ -421,8 +421,6 @@ export class FakeUdpTransport implements UdpTransport {
   readonly multicastOpens: { group: string; port: number; opts?: MulticastOptions }[] = [];
   readonly sent: SentUdpRecord[] = [];
   readonly gateways: FakeMotionGateway[] = [];
-  /** Optional hostname -> IPv4 map so tests can exercise hostname-configured gateways without DNS. */
-  readonly hostAliases = new Map<string, string>();
   failNextMulticastOpens = 0;
   defaultSendError: Error | null = null;
   /** Optional custom hook invoked before gateway dispatch (return payloads to deliver back to the sender socket). */
@@ -481,8 +479,7 @@ export class FakeUdpTransport implements UdpTransport {
         return;
       }
 
-      const resolvedAddress = this.hostAliases.get(address) ?? address;
-      const gw = this.gateways.find((g) => g.host === resolvedAddress && g.port === port);
+      const gw = this.gateways.find((g) => g.host === address && g.port === port);
       if (!gw) return;
       if (gw.sendError) throw gw.sendError;
       const replies = gw.handleRequest(parsed);

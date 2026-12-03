@@ -22,7 +22,13 @@ import {
   whombatTiltToGatewayAngle,
   whombatToGatewayPosition,
 } from './protocol.js';
-import { homeIpv4Interfaces, ipv4InSubnet, isMulticastIpv4, selectMulticastInterfaces } from './transport.js';
+import {
+  homeIpv4Interfaces,
+  ipv4InSubnet,
+  isMulticastIpv4,
+  isValidGatewayIpv4,
+  selectMulticastInterfaces,
+} from './transport.js';
 
 function fakeIface(address: string, netmask: string, internal = false): NetworkInterfaceInfo {
   return {
@@ -249,5 +255,14 @@ describe('motionblinds protocol', () => {
     expect(ipv4InSubnet('198.51.100.50', '192.0.2.10', '255.255.255.0')).toBe(false);
     expect(isMulticastIpv4('238.0.0.18')).toBe(true);
     expect(isMulticastIpv4('192.0.2.50')).toBe(false);
+
+    expect(isValidGatewayIpv4('192.0.2.50')).toBe(true);
+    expect(isValidGatewayIpv4('10.0.0.1')).toBe(true);
+    expect(isValidGatewayIpv4('motion-bridge.example.com')).toBe(false);
+    expect(isValidGatewayIpv4('238.0.0.18')).toBe(false);
+    expect(isValidGatewayIpv4('0.0.0.0')).toBe(false);
+    expect(isValidGatewayIpv4('255.255.255.255')).toBe(false);
+    expect(isValidGatewayIpv4('192.0.02.50')).toBe(false);
+    expect(isValidGatewayIpv4(' 192.0.2.50 ')).toBe(false);
   });
 });
