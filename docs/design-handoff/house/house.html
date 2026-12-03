@@ -21,6 +21,7 @@
   .seg { display: inline-flex; align-items: center; gap: 8px; font: 500 11px 'DM Mono', monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--page-mut); flex-wrap: wrap; }
   .seg div { display: inline-flex; flex-wrap: wrap; padding: 3px; border-radius: 11px; background: var(--page-line); }
   .seg button { font: 500 13px 'Bricolage Grotesque', system-ui, sans-serif; color: var(--page-mut); border: 0; background: none; padding: 5px 11px; border-radius: 8px; cursor: pointer; text-transform: none; letter-spacing: 0; }
+  .seg button:disabled { opacity: .4; cursor: default; }
   .seg button[aria-pressed="true"] { background: var(--page-card); color: var(--page-ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
   .stage { max-width: 1440px; margin: 0 auto; display: flex; justify-content: center; }
   .notes { max-width: 1120px; margin: 8px auto 40px; }
@@ -249,6 +250,7 @@
     <button data-v="tijn">Tijn · phone</button>
     <button data-v="wall">Keuken · wall screen</button>
   </div></div>
+  <div class="seg">Step <div id="seg-step"><button data-v="1">First milestone</button><button data-v="all">Later</button></div></div>
   <div class="seg">Theme <div id="seg-theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
 </div>
 
@@ -256,17 +258,17 @@
 
 <div class="notes">
   <h2>What this shows</h2>
-  <p>A made-up household and house: its rooms and groups, a kitchen wall screen. What Anna, Mara and Tijn see first comes from their rooms; they change it themselves.</p>
+  <p>A made-up household and house: its rooms and groups, a kitchen wall screen. What Anna, Mara and Tijn see first comes from their rooms; they change it themselves. Step shows what the first milestone builds (no People, alerts, scenes, camera stills or wall screens yet) next to what comes later.</p>
   <ol>
     <li><b>One place, only when there is a house</b><span>House joins the menu once the owner sets up a house from Home Assistant, Victron or Protect. Without a house, nothing changes.</span></li>
     <li><b>The page households already build</b><span>A line of what matters, what needs you, the people, your rooms in your own groups, doors and gates. Home Assistant’s new default came out the same way.</span></li>
     <li><b>“For you” is each person’s own</b><span>The top row differs per person and fills itself from their rooms. They pin or remove things, or ask Dusty: “Put the garden lights on my page.” The rest of the page is the same for everyone.</span></li>
-    <li><b>Members see the house and their chats</b><span>Anna, Mara and Tijn get Chat, House and Settings on their phones, nothing else. You choose what each may do: here Mara and Tijn see the gate but don’t open it.</span></li>
+    <li><b>Members see the house and their chats</b><span>Anna, Mara and Tijn get Chat, House and Settings on their phones, nothing else. You choose what each may do: here Mara and Tijn don’t get doors, so the doors and gates don’t show for them at all.</span></li>
     <li><b>Where you are is yours to share</b><span>People share Home or Away themselves. Tijn doesn’t, so the page says so instead of showing it.</span></li>
     <li><b>Every light says why it’s on</b><span>Open a room: “On since 17:48 · Lights on at sunset”, or the person who switched it. No more haunted house.</span></li>
     <li><b>Calm unless something needs you</b><span>One line for the warm freezer, shown to the people who look after it. Nothing when all is well.</span></li>
-    <li><b>Wall screens belong to a room</b><span>The kitchen screen is “Keuken”, not someone’s account: clock, weather, the family calendar, a driveway still, the kitchen’s lights and safe scenes. The gate asks for the screen’s PIN; there is no Dusty here.</span></li>
-    <li><b>The technical part stays yours</b><span>The heat pump, the solar panels and the rest fold into one row only you see, with More detail behind it.</span></li>
+    <li><b>Wall screens belong to a room</b><span>The kitchen screen is “Keuken”, not someone’s account: clock, weather, the family calendar, a driveway still, the kitchen’s lights and safe scenes. No doors, no people and no Dusty here.</span></li>
+    <li><b>The technical part stays yours</b><span>The heat pump, the solar panels and the rest fold into one row for you and anyone you give Technical, with More detail behind it.</span></li>
   </ol>
 </div>
 
@@ -368,7 +370,8 @@ const FOR = {
 };
 const SCENES = { morning: { name: 'Goedemorgen', icon: 'sun', line: 'Blinds up · kitchen lights' }, evening: { name: 'Goedenavond', icon: 'moon', line: 'Lights down · blinds closed' } };
 
-const state = { view: ['sam','samphone','anna','mara','tijn','wall'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'sam', theme: (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark', sheet: null, confirm: null, toast: null, set: {} };
+const [hashView, hashStep] = location.hash.slice(1).split('-');
+const state = { view: ['sam','samphone','anna','mara','tijn','wall'].includes(hashView) ? hashView : 'sam', step: hashStep === '1' && hashView !== 'wall' ? '1' : 'all', theme: (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark', sheet: null, confirm: null, toast: null, set: {} };
 ROOMS.forEach((r) => { state.set[r.id] = { lights: r.lights.map((l) => !!l[1]), climate: r.climate ?? null }; });
 const doorState = Object.fromEntries(DOORS.map((d) => [d.id, d.state]));
 const room = (id) => ROOMS.find((r) => r.id === id);
@@ -376,7 +379,7 @@ const onCount = (id) => state.set[id].lights.filter(Boolean).length;
 const totalOn = () => ROOMS.reduce((n, r) => n + onCount(r.id), 0);
 const roomLine = (r) => {
   const n = onCount(r.id);
-  const note = r.warn && !mayFor().alerts ? null : r.note;
+  const note = r.warn && !alertsOn() ? null : r.note;
   r = { ...r, note };
   if (r.note && !n) return r.note;
   const base = n ? (n === 1 ? '1 light on' : `${n} lights on`) : 'Lights off';
@@ -385,11 +388,14 @@ const roomLine = (r) => {
 const deg = (t) => (t == null ? '' : `${t.toFixed(1)}°`);
 const who = () => (state.view === 'wall' ? null : state.view === 'samphone' ? 'sam' : state.view);
 const mayFor = () => MAY[who()] || MAY.sam;
+// The first milestone has no alerts, scenes, People or stills yet.
+const first = () => state.step === '1';
+const alertsOn = () => mayFor().alerts && !first();
 
 function summaryHtml(short) {
   const parts = [`<span>${totalOn()} lights on</span>`, '<span>21.4° inside</span>'];
   if (!short) parts.push('<span>4° outside, wind 3 Bft</span>');
-  if (mayFor().alerts) parts.unshift('<span class="warn">1 thing needs a look</span>');
+  if (alertsOn()) parts.unshift('<span class="warn">1 thing needs a look</span>');
   if (who() === 'sam' && !short) parts.push('<span>1.2 kW from the grid</span>');
   return `<div class="sum">${parts.join('')}</div>`;
 }
@@ -407,15 +413,15 @@ function tileHtml(key) {
   if (key.startsWith('door:')) {
     const d = DOORS.find((x) => x.id === key.slice(5));
     return `<div class="tile"><div class="top"><span class="ic">${ic(d.icon)}</span><span class="nm">${d.name}</span></div>
-      <div class="ln">${doorState[d.id]}</div>${mayFor().doors ? `<button class="btn sm run" data-act="door" data-id="${d.id}">Open</button>` : ''}</div>`;
+      <div class="ln">${doorState[d.id]}</div><button class="btn sm run" data-act="door" data-id="${d.id}">Open</button></div>`;
   }
   const r = room(key);
   const n = onCount(r.id);
   const lit = n > 0;
   return `<div class="tile${lit ? ' lit' : ''}" data-act="room" data-id="${r.id}" role="button" tabindex="0" aria-label="${r.name}">
     <div class="top"><span class="ic">${ic(r.icon)}</span><span class="nm">${r.name}</span></div>
-    <div class="ln${r.warn && mayFor().alerts ? ' warn' : ''}">${[deg(r.t), roomLine(r)].filter(Boolean).join(' · ')}</div>
-    ${r.lights.length ? `<button class="qa" data-act="all" data-id="${r.id}" aria-pressed="${lit}" aria-label="${lit ? 'Turn off' : 'Turn on'} the lights in ${r.name}">${ic('bulb')}</button>` : ''}
+    <div class="ln${r.warn && alertsOn() ? ' warn' : ''}">${[deg(r.t), roomLine(r)].filter(Boolean).join(' · ')}</div>
+    ${r.lights.length && !first() ? `<button class="qa" data-act="all" data-id="${r.id}" aria-pressed="${lit}" aria-label="${lit ? 'Turn off' : 'Turn on'} the lights in ${r.name}">${ic('bulb')}</button>` : ''}
   </div>`;
 }
 
@@ -423,17 +429,18 @@ function forYouHtml(person, phone) {
   const name = PEOPLE[person].name;
   return `<section class="${phone ? 'hsec' : ''}">
     <div class="sh"><h2>For you</h2>${phone ? '' : `<span>${name}’s own row</span>`}<button class="link" data-act="edit">Change</button></div>
-    <div class="tiles">${FOR[person].map(tileHtml).join('')}</div>
-    ${phone ? '' : '<p class="hint">Made from the rooms you use. Pin or remove things here, or ask Dusty: “Put the garden lights on my page.”</p>'}
+    <div class="tiles">${FOR[person].filter((k) => !(first() && k.startsWith('scene:'))).map(tileHtml).join('')}</div>
+    ${phone ? '' : '<p class="hint">Made from your rooms. Pin or remove things here, or ask Dusty: “Put the garden lights on my page.”</p>'}
   </section>`;
 }
 
 function alertHtml() {
-  if (!mayFor().alerts) return '';
+  if (!alertsOn()) return '';
   return `<div class="alert"><div><b>The freezer is warm</b><p>−8° since 14:20, usually −18°. Its door may be open.</p></div><button class="btn sm" data-act="room" data-id="bijkeuken">Show</button></div>`;
 }
 
 function peopleHtml() {
+  if (first()) return '';
   return `<section><div class="sh"><h2>People</h2></div><div class="people">${Object.values(PEOPLE).map((p) => `
     <div class="person${p.where ? '' : ' off'}"><span class="av" style="${p.av}">${p.init}</span><span><b>${p.name}</b><small>${p.where || 'Not sharing where they are'}</small></span></div>`).join('')}
   </div></section>`;
@@ -446,16 +453,16 @@ function roomsHtml(exclude) {
 }
 
 function doorsHtml() {
-  const may = mayFor().doors;
-  return `<section><div class="sh"><h2>Doors and gates</h2>${may ? '' : '<span>You can see these; Sam and Anna open them</span>'}</div><div class="doors">${DOORS.map((d) => `
+  if (!mayFor().doors) return '';
+  return `<section><div class="sh"><h2>Doors and gates</h2></div><div class="doors">${DOORS.map((d) => `
     <div class="door"><span class="ic">${ic(d.icon)}</span><span><b>${d.name}</b><small class="${doorState[d.id] === 'Open' ? 'open' : ''}">${doorState[d.id]}</small></span>
-    ${may ? `<button class="btn sm" data-act="door" data-id="${d.id}">${d.state === 'Locked' ? 'Unlock' : 'Open'}</button>` : ''}</div>`).join('')}
+    <button class="btn sm" data-act="door" data-id="${d.id}">${d.state === 'Locked' ? 'Unlock' : 'Open'}</button></div>`).join('')}
   </div></section>`;
 }
 
 function techHtml() {
   if (!mayFor().tech) return '';
-  return `<section><div class="sh"><h2>Technical</h2><span>Only you see this</span></div>
+  return `<section><div class="sh"><h2>Technical</h2></div>
     <div class="techrow"><span class="ic">${ic('flame')}</span><div><b>Warmtepomp, vloerverwarming, ventilatie, zonnepanelen, thuisbatterij</b><small>All running normally · floor heating 34° · ventilation normal</small></div><button class="btn sm" data-act="tech">More detail</button></div></section>`;
 }
 
@@ -463,7 +470,7 @@ function sheetHtml() {
   if (!state.sheet) return '';
   if (state.sheet === 'tech') {
     return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="Verwarming">
-      <div class="shd"><div><h2>Verwarming</h2><small>Only you see this</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
+      <div class="shd"><div><h2>Verwarming</h2><small>Technical</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
       <div class="sbd"><h3>Now</h3>
         ${[['Warmtepomp', 'Heating · 3.1 kW'], ['Vloerverwarming', '34° supply · 8 zones open'], ['Ventilatie', 'Normal · 180 m³/h'], ['Zonnepanelen', '0.2 kW now · 9.4 kWh today'], ['Thuisbatterij', '64% · charging']].map(([a, b]) => `<div class="ctl"><div class="tx"><b>${a}</b><small>${b}</small></div></div>`).join('')}
         <div class="asknote"><span class="dusty">D</span>Ask Dusty: “Why did the heat pump start at 16:00?”</div></div></div>`;
@@ -475,9 +482,9 @@ function sheetHtml() {
   const covers = (r.covers || []).map((c) => `<div class="ctl"><div class="tx"><b>${c}</b><small>Open</small></div><div class="end"><button class="btn sm">Close</button><button class="btn sm">Stop</button></div></div>`).join('');
   const clim = s.climate != null ? `<h3>Temperature</h3><div class="ctl"><div class="tx"><b>${deg(r.t)} now</b><small>Floor heating · set by Weekdays schedule</small></div>
       <div class="end"><span class="stepper"><button data-act="temp" data-id="${r.id}" data-d="-0.5" aria-label="Lower">−</button><b>${s.climate.toFixed(1)}°</b><button data-act="temp" data-id="${r.id}" data-d="0.5" aria-label="Higher">+</button></span></div></div>` : '';
-  const extra = r.id === 'bijkeuken' ? `<h3>Freezer</h3><div class="ctl"><div class="tx"><b>−8°</b><small style="color:var(--warn-text)">Warm since 14:20 · usually −18°</small></div></div>` : '';
-  const note = r.id === 'laadpaal' ? `<h3>Charging</h3><div class="ctl"><div class="tx"><b>7.4 kW</b><small>Started 17:30 · 9.6 kWh so far</small></div><div class="end"><button class="btn sm">Stop</button></div></div>` : '';
-  const irr = r.id === 'irrigatie' ? `<h3>Watering</h3><div class="ctl"><div class="tx"><b>Next run tomorrow 06:00</b><small>4 zones · 35 minutes</small></div><div class="end"><button class="btn sm">Skip</button></div></div>` : '';
+  const extra = r.id === 'bijkeuken' ? `<h3>Freezer</h3><div class="ctl"><div class="tx"><b>−8°</b>${alertsOn() ? '<small style="color:var(--warn-text)">Warm since 14:20 · usually −18°</small>' : '<small>Usually −18°</small>'}</div></div>` : '';
+  const note = r.id === 'laadpaal' ? `<h3>Charging</h3><div class="ctl"><div class="tx"><b>7.4 kW</b><small>Started 17:30 · 9.6 kWh so far</small></div></div>` : '';
+  const irr = r.id === 'irrigatie' ? `<h3>Watering</h3><div class="ctl"><div class="tx"><b>Next run tomorrow 06:00</b><small>4 zones · 35 minutes</small></div>${mayFor().owner ? '<div class="end"><button class="btn sm">Skip</button></div>' : ''}</div>` : '';
   return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="${r.name}">
     <div class="shd"><span class="ic" style="width:40px;height:40px;border-radius:11px;background:var(--sf2);display:grid;place-items:center">${ic(r.icon)}</span><div><h2>${r.name}</h2><small>${[r.g, deg(r.t)].filter(Boolean).join(' · ')}</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
     <div class="sbd">${r.lights.length ? `<h3>Lights</h3>${lights}` : ''}${covers ? `<h3>Blinds and windows</h3>${covers}` : ''}${clim}${extra}${note}${irr}
@@ -489,7 +496,7 @@ function overlaysHtml() {
   if (state.confirm) {
     const d = DOORS.find((x) => x.id === state.confirm);
     const verb = d.state === 'Locked' ? 'Unlock' : 'Open';
-    h += `<div class="scrim top" data-act="cancel"></div><div class="dialog" role="alertdialog" aria-label="${verb} ${d.name}"><h2>${verb} ${d.name}?</h2><p>${state.view === 'wall' ? 'Type this screen’s PIN first.' : d.state === 'Locked' ? `${d.name} unlocks until you lock it again.` : `${d.name} opens now.`}</p>${state.view === 'wall' ? '<div class="pin" aria-label="PIN">● ● ○ ○</div>' : ''}
+    h += `<div class="scrim top" data-act="cancel"></div><div class="dialog" role="alertdialog" aria-label="${verb} ${d.name}"><h2>${verb} ${d.name}?</h2><p>${d.state === 'Locked' ? `${d.name} unlocks until you lock it again.` : `${d.name} opens now.`}</p>
       <div class="row"><button class="btn" data-act="cancel">Cancel</button><button class="btn primary" data-act="doit" data-id="${d.id}">${verb}</button></div></div>`;
   }
   if (state.toast) h += `<div class="toast" role="status">${state.toast}</div>`;
@@ -497,8 +504,8 @@ function overlaysHtml() {
 }
 
 function navHtml() {
-  const rows = [['chat', 'Chat'], ['inbox', 'Inbox'], ['server', 'Servers'], ['house', 'House'], ['plug', 'Connections'], ['zap', 'Automations'], ['coins', 'Finance'], ['folder', 'Files'], ['lock', 'Vault']];
-  return rows.map(([i, l]) => `<a href="#"${l === 'House' ? ' aria-current="page"' : ''}>${ic(i)}${l}${l === 'House' ? '<span class="mk" aria-label="1 thing needs a look"></span>' : ''}</a>`).join('');
+  const rows = [['chat', 'Chat'], ['inbox', 'Inbox'], ['house', 'House'], ['server', 'Servers'], ['plug', 'Connections'], ['zap', 'Automations'], ['coins', 'Finance'], ['folder', 'Files'], ['lock', 'Vault']];
+  return rows.map(([i, l]) => `<a href="#"${l === 'House' ? ' aria-current="page"' : ''}>${ic(i)}${l}${l === 'House' && alertsOn() ? '<span class="mk" aria-label="1 thing needs a look"></span>' : ''}</a>`).join('');
 }
 
 function webHtml() {
@@ -538,9 +545,9 @@ function phoneHtml(person) {
   }).join('')}</div>`).join('');
   const caption = {
     sam: ['Sam on the phone', 'The owner’s phone gets House as a tab of its own, between Inbox and Automations.', ['The web page’s sections in one column', 'House settings at the top of the page', 'Technical folded at the bottom']],
-    anna: ['Anna on the phone', 'Anna’s row starts with the office, the kitchen, the garden watering and both scenes, plus the gate that opens every day.', ['Chat, House and Settings, nothing else of Whombat', 'Sees the freezer line too', 'No technical part']],
-    mara: ['Mara on the phone', 'Mara’s own room first: lights, blinds and temperature. Then the kids’ bathroom, the chill room and Goedenavond.', ['Sees the gates but can’t open them (your choice)', 'No alerts about the freezer or the heating', 'Shares Home or Away']],
-    tijn: ['Tijn on the phone', 'Tijn’s room, the kids’ bathroom, the chill room and the attic.', ['Doesn’t share where they are, and the page says so', 'Same rooms as everyone, with Tijn’s own row on top', 'Uses lights, blinds and temperature; the doors stay closed to them']],
+    anna: ['Anna on the phone', first() ? 'Anna’s row starts with the office, the kitchen and the garden watering, plus the gate that opens every day.' : 'Anna’s row starts with the office, the kitchen, the garden watering and both scenes, plus the gate that opens every day.', ['Chat, House and Settings, nothing else of Whombat', first() ? 'Opens the gate with a confirm' : 'Sees the freezer line too', 'No technical part']],
+    mara: ['Mara on the phone', first() ? 'Mara’s own room first: lights, blinds and temperature. Then the kids’ bathroom and the chill room.' : 'Mara’s own room first: lights, blinds and temperature. Then the kids’ bathroom, the chill room and Goedenavond.', ['No doors or gates: you didn’t give Mara doors', 'No alerts about the freezer or the heating', first() ? 'Uses lights, blinds and temperature' : 'Shares Home or Away']],
+    tijn: ['Tijn on the phone', 'Tijn’s room, the kids’ bathroom, the chill room and the attic.', [first() ? 'No People yet in the first milestone' : 'Doesn’t share where they are, and the page says so', 'Same rooms as everyone, with Tijn’s own row on top', 'Uses lights, blinds and temperature; doors and gates don’t show']],
   }[person];
   return `<div class="phonewrap">
     <div class="app phone" data-theme="${state.theme}">
@@ -548,10 +555,10 @@ function phoneHtml(person) {
       <div class="pscroll">
         <div class="phead"><h1>House</h1>${summaryHtml(true)}</div>
         ${forYouHtml(person, true)}
-        ${mayFor().alerts ? `<div class="hsec">${alertHtml()}</div>` : ''}
+        ${alertsOn() ? `<div class="hsec">${alertHtml()}</div>` : ''}
         <section class="hsec"><div class="sh"><h2>Rooms</h2></div>${rooms}</section>
-        <section class="hsec">${doorsHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>
-        <section class="hsec">${peopleHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>
+        ${mayFor().doors ? `<section class="hsec">${doorsHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>` : ''}
+        ${first() ? '' : `<section class="hsec">${peopleHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>`}
       </div>
       <nav class="ptabs" aria-label="Tabs">${person === 'sam'
         ? `<a href="#">${ic('chat')}Chat</a><a href="#">${ic('inbox')}Inbox</a><a href="#" aria-current="page">${ic('house')}House</a><a href="#">${ic('zap')}Automations</a><a href="#">${ic('gear')}Settings</a>`
@@ -563,20 +570,19 @@ function phoneHtml(person) {
 }
 
 function wallHtml() {
-  const btn = (d) => `<button class="wbtn" data-act="door" data-id="${d.id}">${ic(d.icon)}<span><b>${d.name}</b><small class="${doorState[d.id] === 'Open' ? 'open' : ''}">${doorState[d.id]}</small></span></button>`;
   return `<div class="app wall" data-theme="${state.theme}">
     <div class="wcol">
       <div class="wcard"><div class="clock">18:42</div><div class="date">Wednesday 3 December</div>
         <div class="wx">${ic('cloud')}<span><b>4°</b></span><span>Light rain<small>Wind 3 Bft · 7° tomorrow</small></span></div></div>
       <div class="wcard cal"><h3>Family calendar · today</h3><div><span>08:00</span>Bins out</div><div><span>16:30</span>Football practice</div><div><span>19:30</span>Dinner with friends</div></div>
-      <div class="wstat"><span>${totalOn()} lights on</span><span>Doors closed</span><span>21.4° inside</span></div>
+      <div class="wstat"><span>${totalOn()} lights on</span><span>21.4° inside</span></div>
     </div>
     <div class="wcol"><div class="cam"><span class="lbl"><i></i>Oprit · still</span></div>
       <div class="wbtns"><button class="wbtn scene" data-act="scene" data-id="Goedemorgen">${ic('sun')}<span><b>Goedemorgen</b><small>Blinds up · kitchen lights</small></span></button>
       <button class="wbtn scene" data-act="scene" data-id="Goedenavond">${ic('moon')}<span><b>Goedenavond</b><small>Lights down · blinds closed</small></span></button></div></div>
-    <div class="wcol"><div class="wbtns">${DOORS.slice(0, 2).map(btn).join('')}</div>
+    <div class="wcol">
       <div class="wcard" style="padding:16px 20px"><h3>Keuken</h3><div style="display:flex;gap:10px;flex-wrap:wrap">${room('keuken').lights.map((l, i) => `<button class="btn" data-act="light" data-id="keuken" data-i="${i}" aria-pressed="${state.set.keuken.lights[i]}" style="height:52px;font-size:16px;${state.set.keuken.lights[i] ? 'background:var(--lit-dot);border-color:var(--lit-dot);color:#fff8ea' : ''}">${ic('bulb')}${l[0]}</button>`).join('')}</div></div>
-      <p class="wnote">The gate and the garage door ask for this screen’s PIN.</p></div>
+</div>
     ${overlaysHtml()}
   </div>`;
 }
@@ -584,7 +590,8 @@ function wallHtml() {
 const stage = document.getElementById('stage');
 function render() {
   stage.innerHTML = state.view === 'sam' ? webHtml() : state.view === 'wall' ? wallHtml() : phoneHtml(who());
-  for (const [id, key] of [['seg-view', 'view'], ['seg-theme', 'theme']]) {
+  document.querySelector('#seg-view [data-v="wall"]').disabled = first();
+  for (const [id, key] of [['seg-view', 'view'], ['seg-step', 'step'], ['seg-theme', 'theme']]) {
     document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state[key])));
   }
   fit();
@@ -603,6 +610,7 @@ let toastTimer;
 function toast(msg) { state.toast = msg; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { state.toast = null; render(); }, 2200); }
 
 document.getElementById('seg-view').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.view = b.dataset.v; state.sheet = null; state.confirm = null; render(); } });
+document.getElementById('seg-step').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.step = b.dataset.v; if (state.step === '1' && state.view === 'wall') state.view = 'sam'; state.sheet = null; state.confirm = null; render(); } });
 document.getElementById('seg-theme').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.theme = b.dataset.v; render(); } });
 stage.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -618,7 +626,7 @@ stage.addEventListener('click', (e) => {
   if (act === 'cancel') { state.confirm = null; render(); return; }
   if (act === 'doit') { state.confirm = null; const dd = DOORS.find((d) => d.id === id); const lockable = dd.state === 'Locked'; doorState[id] = lockable ? 'Unlocked' : 'Open'; toast(`${dd.name} ${lockable ? 'is unlocked' : 'is opening'}`); return; }
   if (act === 'scene') { toast(`${id} is on`); return; }
-  if (act === 'settings') { toast('House settings: sources, rooms and groups, members’ permissions, wall screens'); return; }
+  if (act === 'settings') { toast('House settings: sources, rooms and groups, devices to place, members’ permissions, room screens'); return; }
   if (act === 'edit') { toast('Pick what goes in your row, or ask Dusty'); return; }
 });
 stage.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.tile[role="button"]')) { e.preventDefault(); e.target.click(); } });
