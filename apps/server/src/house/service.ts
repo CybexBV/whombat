@@ -128,6 +128,7 @@ export class HouseService {
       splitGraceMs?: number;
       exclusionRetryMs?: number;
       victronReader?: VictronReader;
+      onStateChanged?: (sourceId: string) => void;
     } = {},
   ) {
     this.#frameThrottleMs = options.frameThrottleMs ?? HOUSE_FRAME_THROTTLE_MS;
@@ -136,6 +137,7 @@ export class HouseService {
       splitGraceMs: options.splitGraceMs,
       exclusionRetryMs: options.exclusionRetryMs,
       onStateChanged: (sourceId) => {
+        options.onStateChanged?.(sourceId);
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
@@ -344,6 +346,7 @@ export class HouseService {
             cap.kind === 'alarm' ||
             cap.meta.doorKind != null ||
             cap.meta.isContact === true ||
+            dev.deviceClass === 'door' ||
             dev.placement === 'technical' ||
             insideSensorSet.has(cap.id) ||
             forYouDeviceIds.has(dev.id) ||
