@@ -1,10 +1,36 @@
 // Matter pairing-code parsing (11-/21-digit manual codes and `MT:` QR payloads), commissionable mDNS record
-// parsing, and Thread IPv6 reachability detection for setup error classification.
+// parsing, Thread IPv6 reachability detection, and real matter.js error-class classification for commissioning.
+import './bootstrap.js';
+import {
+  AddressUnreachableError,
+  DeviceNotDiscoveredError,
+  DiscoveryIncompleteError,
+  NetworkUnreachableError,
+  NoAddressAvailableError,
+  NoResponseTimeoutError,
+  PromiseTimeoutError,
+  TimeoutError,
+} from '@matter/main';
+import {
+  CommissioningTimeoutError,
+  DeviceAlreadyCommissionedToThisFabricError,
+  DeviceAttestationError,
+  FabricTableFullError,
+  FailsafeExpiredError,
+  MaximumCommissionedFabricsReachedError,
+  PairRetransmissionLimitReachedError,
+  PasscodeMismatchError,
+  PeerUnreachableError,
+  PeerUnresponsiveError,
+  RetransmissionLimitReachedError,
+} from '@matter/main/protocol';
 import {
   DiscoveryCapabilitiesSchema,
   isValidPasscode,
   ManualPairingCodeCodec,
   QrPairingCodeCodec,
+  Status,
+  StatusResponseError,
 } from '@matter/main/types';
 import type { HouseSetupErrorCode } from '@whombat/core';
 import type { MdnsService } from '../integration.js';
@@ -245,37 +271,60 @@ export function isLikelyThreadTarget(input: {
   return false;
 }
 
-function collectErrorText(error: unknown): { code: string | null; message: string } {
-  if (!error) return { code: null, message: '' };
-  if (typeof error === 'string') return { code: null, message: error };
-  if (error instanceof Error) {
-    const errWithCode = error as Error & { code?: unknown; cause?: unknown; errors?: unknown[] };
-    const code = typeof errWithCode.code === 'string' ? errWithCode.code : null;
-    const parts = [error.name, error.message];
-    if (errWithCode.cause) {
-      const nested = collectErrorText(errWithCode.cause);
-      if (nested.message) parts.push(nested.message);
-      if (!code && nested.code) {
-        return { code: nested.code, message: parts.filter(Boolean).join(': ') };
+/** Flattens an error together with its `.cause` chain and `.errors` (for AggregateError / MatterAggregateError). */
+export function walkErrorChain(error: unknown): unknown[] {
+  const out: unknown[] = [];
+  const seen = new Set<unknown>();
+  const visit = (item: unknown): void => {
+    if (item === null || item === undefined || seen.has(item)) return;
+    seen.add(item);
+    out.push(item);
+    if (item instanceof Error) {
+      const withNested = item as Error & { cause?: unknown; errors?: unknown[] };
+      if (withNested.cause !== undefined) visit(withNested.cause);
+      if (Array.isArray(withNested.errors)) {
+        for (const sub of withNested.errors) visit(sub);
       }
     }
-    if (Array.isArray(errWithCode.errors)) {
-      for (const sub of errWithCode.errors) {
-        const nested = collectErrorText(sub);
-        if (nested.message) parts.push(nested.message);
-        if (!code && nested.code) {
-          return { code: nested.code, message: parts.filter(Boolean).join(': ') };
-        }
-      }
-    }
-    return { code, message: parts.filter(Boolean).join(': ') };
-  }
-  return { code: null, message: String(error) };
+  };
+  visit(error);
+  return out;
 }
 
+/** Builds a concise user-facing detail line from an error (truncated to 300 chars). */
+export function extractErrorDetail(error: unknown): string | null {
+  if (!error) return null;
+  if (typeof error === 'string') return error.slice(0, 300) || null;
+  if (error instanceof Error) {
+    const msg = error.message.trim();
+    if (msg) return msg.slice(0, 300);
+    const chain = walkErrorChain(error);
+    for (const item of chain) {
+      if (item instanceof Error && item.message.trim()) {
+        return item.message.trim().slice(0, 300);
+      }
+    }
+    return error.name.slice(0, 300) || null;
+  }
+  const text = String(error).trim();
+  return text ? text.slice(0, 300) : null;
+}
+
+function getErrnoCode(chain: readonly unknown[]): string | null {
+  for (const item of chain) {
+    if (item && typeof item === 'object' && typeof (item as { code?: unknown }).code === 'string') {
+      return (item as { code: string }).code;
+    }
+  }
+  return null;
+}
+
+const UNREACHABLE_ERRNO = new Set(['ENETUNREACH', 'EHOSTUNREACH', 'EADDRNOTAVAIL', 'ECONNREFUSED']);
+
 /**
- * Classifies a commissioning failure into Whombat's `HouseSetupErrorCode`, distinguishing unreachable Thread
- * devices (missing IPv6 border-router routes on the box) from wrong pairing codes, timeouts, and refusals.
+ * Classifies a commissioning failure into Whombat's `HouseSetupErrorCode` using real matter.js error classes
+ * (`PasscodeMismatchError`, `PeerUnreachableError`, `DeviceNotDiscoveredError`, `StatusResponseError`, …)
+ * and standard Node.js network errno codes.
  */
 export function classifyCommissionError(
   error: unknown,
@@ -284,60 +333,106 @@ export function classifyCommissionError(
     foundCandidate: boolean;
   },
 ): { errorCode: HouseSetupErrorCode; detail: string | null } {
-  const { code, message } = collectErrorText(error);
-  const lower = message.toLowerCase();
-  const detail = message ? message.slice(0, 300) : null;
+  const chain = walkErrorChain(error);
+  const detail = extractErrorDetail(error);
 
-  // Route / network reachability failures and timeouts must be checked before generic PASE text because a
-  // timeout during PASE establishment is an unreachable device (or Thread route issue), not a wrong code.
-  const isRouteOrUnreachable =
-    code === 'ENETUNREACH' ||
-    code === 'EHOSTUNREACH' ||
-    code === 'EADDRNOTAVAIL' ||
-    code === 'ECONNREFUSED' ||
-    /enetunreach|ehostunreach|eaddrnotavail|network.*unreachable|no route to host|noaddressavailable|no address available|unreachable/i.test(
-      lower,
-    );
-
-  const isTimeout =
-    code === 'ETIMEDOUT' || /timeout|timed out|retransmission.*limit|no response|aborted/i.test(lower);
-
-  const isNotFound = /no device|not found|no commissionable|could not be discovered/i.test(lower);
-
-  // Wrong pairing code / PASE credential authentication failure / check-digit error.
-  if (
-    !isRouteOrUnreachable &&
-    !isTimeout &&
-    /passcode|verhoeff|pairing code|invalid.*pin|invalid.*code|authentication failed|c2\s*mismatch|pbkdf|spake2|invalid.*credentials/i.test(
-      lower,
-    )
-  ) {
-    return { errorCode: 'wrong_code', detail };
+  for (const item of chain) {
+    if (item instanceof DeviceAlreadyCommissionedToThisFabricError) {
+      return { errorCode: 'already_set_up', detail };
+    }
   }
 
-  // Device explicitly refused commissioning (fabric table full, busy, failsafe, attestation refused).
-  if (
-    /table\s*full|fabric.*full|busy|refused|attestation|unsupported_access|constraint_error|already.*commission/i.test(
-      lower,
-    )
-  ) {
-    return { errorCode: 'refused', detail };
+  for (const item of chain) {
+    if (item instanceof PasscodeMismatchError) {
+      return { errorCode: 'wrong_code', detail };
+    }
   }
 
-  if (context.likelyThread && (isRouteOrUnreachable || isTimeout || isNotFound)) {
-    return { errorCode: 'thread_not_reached', detail };
+  for (const item of chain) {
+    if (
+      item instanceof FabricTableFullError ||
+      item instanceof MaximumCommissionedFabricsReachedError ||
+      item instanceof DeviceAttestationError ||
+      item instanceof FailsafeExpiredError
+    ) {
+      return { errorCode: 'refused', detail };
+    }
+    if (item instanceof StatusResponseError) {
+      if (item.code === Status.Timeout || item.code === Status.NoCommandResponse) {
+        return {
+          errorCode: context.likelyThread
+            ? 'thread_not_reached'
+            : context.foundCandidate
+              ? 'timed_out'
+              : 'not_found',
+          detail,
+        };
+      }
+      return { errorCode: 'refused', detail };
+    }
   }
 
-  if (isRouteOrUnreachable) {
-    return { errorCode: 'not_reached', detail };
+  for (const item of chain) {
+    if (item instanceof DeviceNotDiscoveredError) {
+      return {
+        errorCode: context.likelyThread ? 'thread_not_reached' : 'not_found',
+        detail,
+      };
+    }
   }
 
-  if (isNotFound && !context.foundCandidate) {
-    return { errorCode: 'not_found', detail };
+  for (const item of chain) {
+    if (
+      item instanceof PeerUnreachableError ||
+      item instanceof NetworkUnreachableError ||
+      item instanceof AddressUnreachableError ||
+      item instanceof NoAddressAvailableError
+    ) {
+      return {
+        errorCode: context.likelyThread ? 'thread_not_reached' : 'not_reached',
+        detail,
+      };
+    }
   }
 
-  if (isTimeout) {
-    return { errorCode: context.foundCandidate ? 'timed_out' : 'not_found', detail };
+  for (const item of chain) {
+    if (
+      item instanceof CommissioningTimeoutError ||
+      item instanceof DiscoveryIncompleteError ||
+      item instanceof NoResponseTimeoutError ||
+      item instanceof TimeoutError ||
+      item instanceof PromiseTimeoutError ||
+      item instanceof PeerUnresponsiveError ||
+      item instanceof RetransmissionLimitReachedError ||
+      item instanceof PairRetransmissionLimitReachedError
+    ) {
+      return {
+        errorCode: context.likelyThread
+          ? 'thread_not_reached'
+          : context.foundCandidate
+            ? 'timed_out'
+            : 'not_found',
+        detail,
+      };
+    }
+  }
+
+  const errno = getErrnoCode(chain);
+  if (errno && UNREACHABLE_ERRNO.has(errno)) {
+    return {
+      errorCode: context.likelyThread ? 'thread_not_reached' : 'not_reached',
+      detail,
+    };
+  }
+  if (errno === 'ETIMEDOUT') {
+    return {
+      errorCode: context.likelyThread
+        ? 'thread_not_reached'
+        : context.foundCandidate
+          ? 'timed_out'
+          : 'not_found',
+      detail,
+    };
   }
 
   return { errorCode: 'failed', detail };

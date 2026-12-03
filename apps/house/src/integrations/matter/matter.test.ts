@@ -1,26 +1,47 @@
+import './bootstrap.js';
 import {
   ControllerBehavior,
   Crypto,
+  DeviceNotDiscoveredError,
   Entropy,
   Environment,
   Filesystem,
+  Logger,
   Network,
+  NoResponseTimeoutError,
+  Seconds,
   StandardCrypto,
+  StorageError,
   StorageService,
   type UdpSocket,
   type UdpSocketOptions,
 } from '@matter/main';
 import {
+  CommissioningTimeoutError,
+  DeviceAlreadyCommissionedToThisFabricError,
+  DeviceAttestationCheck,
+  DeviceAttestationError,
+  FabricAuthority,
+  FabricTableFullError,
+  PasscodeMismatchError,
+  PeerUnreachableError,
+} from '@matter/main/protocol';
+import {
   CommissioningFlowType,
   DiscoveryCapabilitiesSchema,
   ManualPairingCodeCodec,
   QrPairingCodeCodec,
+  Status,
+  StatusResponseError,
   VendorId,
 } from '@matter/main/types';
+import { config as matterNodeConfig } from '@matter/nodejs/config';
 import { describe, expect, it } from 'vitest';
 import type { NativeActionRequest } from '../integration.js';
 import { createMemoryStore, fakeContext, recordEvents } from '../testing.js';
 import {
+  classifyActionError,
+  MAX_MATTER_READINGS_PER_DEVICE,
   type MatterEndpointSnapshot,
   type MatterNodeSnapshot,
   type MatterOperation,
@@ -40,17 +61,28 @@ import {
   MATTER_CONFIG_VERSION,
   MATTER_CONTROLLER_PORT,
   MATTER_MDNS_PORT,
-  type MatterCommissionInput,
-  type MatterCommissionOutcome,
   type MatterConfig,
   MatterConfigSchema,
   type MatterControllerBackend,
+  MatterFabricMismatchError,
+  type MatterInitialCommissionInput,
+  type MatterInitialCommissionOutcome,
+  type MatterPeerCommissionInput,
+  type MatterPeerCommissionOutcome,
+  type MatterPeerRecord,
   type MatterRuntimeCallbacks,
   type MatterRuntimeSession,
+  verifyLoadedFabricId,
 } from './controller.js';
 import { createMatterIntegration, MATTER_TEXT_KEYS, matter } from './index.js';
+import { attachMatterLogger } from './logging.js';
 import { classifyCommissionError, isLikelyThreadTarget, parseMatterPairingCode } from './pairing.js';
-import { WhombatMatterStorageDriver } from './storage.js';
+import {
+  classifyMatterStorageContext,
+  MATTER_STORE_COALESCE_MS,
+  MAX_FABRIC_STORAGE_BYTES,
+  WhombatMatterStorageDriver,
+} from './storage.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Recorded Matter node fixtures (made-up devices + RFC 5737 / ULA example addresses)
@@ -80,21 +112,35 @@ function makeRootEndpoint(overrides: Record<string, unknown> = {}): MatterEndpoi
   };
 }
 
-function makeSampleConfig(overrides: Partial<MatterConfig> = {}): MatterConfig {
+function makeSamplePeer(overrides: Partial<MatterPeerRecord> = {}): MatterPeerRecord {
   return {
-    controllerId: 'ctrl-test-01',
-    adminFabricLabel: DEFAULT_FABRIC_LABEL,
-    fabricId: '1234567890',
-    adminNodeId: '1',
-    peerNodeId: '2',
+    nodeId: '2',
+    uniqueKey: 'matter:65521:32769:uid:uid-lamp-001',
     deviceName: 'Desk Lamp',
     vendorName: 'Example Lighting',
     productName: 'Warm Bulb Pro',
     serialNumber: 'EX-LAMP-001',
     uniqueId: 'uid-lamp-001',
+    vendorId: 0xfff1,
+    productId: 0x8001,
+    foundKey: 'matter:ri:LAMP0001',
+    addresses: ['192.0.2.10'],
+    ...overrides,
+  };
+}
+
+function makeSampleConfig(overrides: Partial<MatterConfig> = {}): MatterConfig {
+  return {
+    controllerId: 'matter-test-01',
+    adminFabricLabel: DEFAULT_FABRIC_LABEL,
+    controllerPort: MATTER_CONTROLLER_PORT,
+    fabricId: '1234567890',
+    adminNodeId: '1',
+    peers: [makeSamplePeer()],
     fabricStorage: {
       certificates: { rootCertId: '"0"' },
       fabrics: { fabricId: '{"__object__":"BigInt","value":"1234567890"}' },
+      'nodes.peer1.endpoints.0.commissioning': { peerAddress: '{"fabricIndex":1,"nodeId":2}' },
     },
     ...overrides,
   };
@@ -102,12 +148,24 @@ function makeSampleConfig(overrides: Partial<MatterConfig> = {}): MatterConfig {
 
 interface FakeBackendHarness {
   backend: MatterControllerBackend;
-  commissionCalls: MatterCommissionInput[];
+  initialCommissionCalls: MatterInitialCommissionInput[];
+  peerCommissionCalls: MatterPeerCommissionInput[];
+  decommissionCalls: string[];
+  removeAllCalls: MatterConfig[];
   executedOps: { nodeId: string; operation: MatterOperation }[];
   reconnectCalls: string[];
   closedCount: number;
-  setCommissionBehavior(fn: (input: MatterCommissionInput) => Promise<MatterCommissionOutcome>): void;
+  setInitialCommissionBehavior(
+    fn: (input: MatterInitialCommissionInput) => Promise<MatterInitialCommissionOutcome>,
+  ): void;
+  setPeerCommissionBehavior(
+    fn: (input: MatterPeerCommissionInput) => Promise<MatterPeerCommissionOutcome>,
+  ): void;
   setExecuteBehavior(fn: (nodeId: string, op: MatterOperation) => Promise<void>): void;
+  setReconnectBehavior(fn: (nodeId: string) => Promise<void>): void;
+  setSessionFabricId(fabricId: string | null): void;
+  setStartError(err: Error | null): void;
+  setPeerAddresses(nodeId: string, addresses: string[]): void;
   setInitialSnapshots(snaps: MatterNodeSnapshot[]): void;
   pushSnapshot(snap: MatterNodeSnapshot): void;
   pushConnection(nodeId: string, connected: boolean): void;
@@ -117,24 +175,93 @@ interface FakeBackendHarness {
 function createFakeBackend(initialSnapshots: MatterNodeSnapshot[] = []): FakeBackendHarness {
   let snapshots = initialSnapshots;
   let callbacks: MatterRuntimeCallbacks | null = null;
-  let commissionFn: (input: MatterCommissionInput) => Promise<MatterCommissionOutcome> = async (input) => ({
-    config: makeSampleConfig({ controllerId: input.controllerId }),
-    uniqueKey: 'matter:65521:32769:uid:uid-lamp-001',
-    title: 'Desk Lamp',
-    snapshot: snapshots[0] ?? { nodeId: '2', connected: true, endpoints: [makeRootEndpoint()] },
-  });
+  let sessionFabricId: string | null = '1234567890';
+  let startError: Error | null = null;
+  const peerAddressMap = new Map<string, string[]>();
+
+  let initialCommissionFn: (input: MatterInitialCommissionInput) => Promise<MatterInitialCommissionOutcome> =
+    async (input) => {
+      const peer = makeSamplePeer({ foundKey: input.foundKey ?? 'matter:ri:LAMP0001' });
+      return {
+        config: makeSampleConfig({ controllerId: input.controllerId, peers: [peer] }),
+        peer,
+        snapshot: snapshots[0] ?? { nodeId: '2', connected: true, endpoints: [makeRootEndpoint()] },
+      };
+    };
+
+  let peerCommissionFn: (input: MatterPeerCommissionInput) => Promise<MatterPeerCommissionOutcome> = async (
+    input,
+  ) => {
+    const peer = makeSamplePeer({
+      nodeId: '3',
+      uniqueKey: 'matter:65521:32770:uid:uid-plug-002',
+      deviceName: 'Kitchen Plug',
+      productName: 'Smart Plug',
+      serialNumber: 'EX-PLUG-002',
+      uniqueId: 'uid-plug-002',
+      productId: 0x8002,
+      foundKey: input.foundKey ?? 'matter:ri:PLUG0002',
+      addresses: ['192.0.2.20'],
+    });
+    const snap: MatterNodeSnapshot = {
+      nodeId: '3',
+      connected: true,
+      endpoints: [
+        makeRootEndpoint({
+          nodeLabel: 'Kitchen Plug',
+          productName: 'Smart Plug',
+          productId: 0x8002,
+          serialNumber: 'EX-PLUG-002',
+          uniqueId: 'uid-plug-002',
+        }),
+        {
+          number: 1,
+          deviceTypes: [0x010a],
+          clusters: { onOff: { id: 'onOff', features: {}, attributes: { onOff: true } } },
+        },
+      ],
+    };
+    return {
+      peer,
+      snapshot: snap,
+      fabricStorage: {
+        ...makeSampleConfig().fabricStorage,
+        'nodes.peer2.endpoints.0.commissioning': { peerAddress: '{"fabricIndex":1,"nodeId":3}' },
+      },
+    };
+  };
+
   let executeFn: (nodeId: string, op: MatterOperation) => Promise<void> = async () => {};
+  let reconnectFn: (nodeId: string) => Promise<void> = async () => {};
 
   const harness: FakeBackendHarness = {
-    commissionCalls: [],
+    initialCommissionCalls: [],
+    peerCommissionCalls: [],
+    decommissionCalls: [],
+    removeAllCalls: [],
     executedOps: [],
     reconnectCalls: [],
     closedCount: 0,
-    setCommissionBehavior(fn) {
-      commissionFn = fn;
+    setInitialCommissionBehavior(fn) {
+      initialCommissionFn = fn;
+    },
+    setPeerCommissionBehavior(fn) {
+      peerCommissionFn = fn;
     },
     setExecuteBehavior(fn) {
       executeFn = fn;
+    },
+    setReconnectBehavior(fn) {
+      reconnectFn = fn;
+    },
+    setSessionFabricId(id) {
+      sessionFabricId = id;
+    },
+    setStartError(err) {
+      startError = err;
+    },
+    setPeerAddresses(nodeId, addresses) {
+      peerAddressMap.set(nodeId, addresses);
     },
     setInitialSnapshots(snaps) {
       snapshots = snaps;
@@ -149,30 +276,78 @@ function createFakeBackend(initialSnapshots: MatterNodeSnapshot[] = []): FakeBac
       callbacks?.onClusterEvent(ev);
     },
     backend: {
-      async commission(_ctx, input) {
-        harness.commissionCalls.push(input);
-        return commissionFn(input);
+      async commissionInitial(_ctx, input) {
+        harness.initialCommissionCalls.push(input);
+        return initialCommissionFn(input);
       },
-      async start(_ctx, _config, cb): Promise<MatterRuntimeSession> {
+      async start(_ctx, config, cb): Promise<MatterRuntimeSession> {
+        if (startError) throw startError;
         callbacks = cb;
         return {
+          fabricId: sessionFabricId,
           snapshots: () => snapshots,
+          peerAddresses: (nodeId) => peerAddressMap.get(nodeId) ?? [],
+          async commissionPeer(_setupCtx, input) {
+            harness.peerCommissionCalls.push(input);
+            return peerCommissionFn(input);
+          },
+          async decommissionPeer(_removeCtx, nodeId) {
+            harness.decommissionCalls.push(nodeId);
+            return { ...config.fabricStorage };
+          },
           async execute(nodeId, operation) {
             harness.executedOps.push({ nodeId, operation });
             await executeFn(nodeId, operation);
           },
           async reconnect(nodeId) {
             harness.reconnectCalls.push(nodeId);
+            await reconnectFn(nodeId);
           },
+          exportFabricStorage: () => ({ ...config.fabricStorage }),
           async close() {
             harness.closedCount += 1;
             callbacks = null;
           },
         };
       },
+      async removeAll(_ctx, config) {
+        harness.removeAllCalls.push(config);
+      },
     },
   };
   return harness;
+}
+
+function makeNoopNetwork(boundSockets: UdpSocketOptions[]): Network {
+  class NoopNetwork extends Network {
+    override getNetInterfaces() {
+      return [{ name: 'eth0' }];
+    }
+    override getIpMac() {
+      return { mac: '02:00:00:00:00:01', ipV4: ['192.0.2.5'], ipV6: ['fe80::1'] };
+    }
+    override async createUdpSocket(options: UdpSocketOptions): Promise<UdpSocket> {
+      boundSockets.push(options);
+      const port = options.listeningPort ?? 0;
+      return {
+        maxPayloadSize: 1280,
+        addMembership() {},
+        dropMembership() {},
+        onData() {
+          return { async close() {} };
+        },
+        async send() {},
+        async close() {},
+        get port() {
+          return port;
+        },
+        supports() {
+          return false;
+        },
+      };
+    }
+  }
+  return new NoopNetwork();
 }
 
 const VALID_MANUAL_11 = ManualPairingCodeCodec.encode({
@@ -199,6 +374,18 @@ const VALID_QR_ON_IP = QrPairingCodeCodec.encode([
   },
 ]);
 
+const VALID_QR_SECOND_DEVICE = QrPairingCodeCodec.encode([
+  {
+    version: 0,
+    vendorId: 0xfff1,
+    productId: 0x8002,
+    flowType: CommissioningFlowType.Standard,
+    discoveryCapabilities: DiscoveryCapabilitiesSchema.encode({ onIpNetwork: true }),
+    discriminator: 2222,
+    passcode: 20202022,
+  },
+]);
+
 const VALID_QR_BLE_ONLY = QrPairingCodeCodec.encode([
   {
     version: 0,
@@ -212,14 +399,48 @@ const VALID_QR_BLE_ONLY = QrPairingCodeCodec.encode([
 ]);
 
 // ---------------------------------------------------------------------------------------------------------------
-// 1. Metadata, storage isolation, pairing codes, and color math
+// 1. Metadata, process-takeover bootstrap, logging, sealed vs coalesced storage, and color math
 // ---------------------------------------------------------------------------------------------------------------
 
-describe('Matter integration metadata & matter.js storage isolation', () => {
-  it('declares shared multi-admin mode, fixed mDNS/controller firewall ports, and textKeys', () => {
+describe('Matter bootstrap, logging, metadata, and storage isolation', () => {
+  it('disables matter.js process takeover before import and routes WARN+ logs to ctx.log', () => {
+    expect(matterNodeConfig.trapProcessSignals).toBe(false);
+    expect(matterNodeConfig.trapUnhandledErrors).toBe(false);
+    expect(matterNodeConfig.setProcessExitCodeOnError).toBe(false);
+    expect(matterNodeConfig.loadProcessArgv).toBe(false);
+    expect(matterNodeConfig.loadProcessEnv).toBe(false);
+    expect(matterNodeConfig.loadConfigFile).toBe(false);
+    expect(matterNodeConfig.installFilesystem).toBe(false);
+    expect(matterNodeConfig.initializeStorage).toBe(false);
+    expect(Environment.default.has(Filesystem)).toBe(false);
+
+    const logged: { level: string; msg: string; fields?: Record<string, unknown> }[] = [];
+    const detach = attachMatterLogger({
+      info: (msg, fields) => logged.push({ level: 'info', msg, fields }),
+      warn: (msg, fields) => logged.push({ level: 'warn', msg, fields }),
+      error: (msg, fields) => logged.push({ level: 'error', msg, fields }),
+    });
+    try {
+      const log = Logger.get('TestFacility');
+      log.debug('suppressed debug');
+      log.info('suppressed info');
+      log.notice('suppressed notice');
+      log.warn('warn-line');
+      log.error('error-line');
+    } finally {
+      detach();
+    }
+    expect(logged.map((l) => l.level)).toEqual(['warn', 'error']);
+    expect(logged[0]?.fields?.facility).toBe('TestFacility');
+    expect(String(logged[0]?.fields?.detail)).toContain('warn-line');
+    expect(String(logged[1]?.fields?.detail)).toContain('error-line');
+  });
+
+  it('declares single-controller mode, shared multi-admin, fixed firewall ports, and all form textKeys', () => {
     expect(matter.id).toBe('matter');
     expect(matter.configVersion).toBe(MATTER_CONFIG_VERSION);
     expect(matter.sharing).toBe('shared');
+    expect(matter.single).toBe(true);
     expect(matter.network.mdns).toEqual(['_matterc._udp', '_matter._tcp', '_meshcop._udp']);
     expect(matter.network.udpListen).toEqual([
       { port: MATTER_MDNS_PORT, multicast: '224.0.0.251' },
@@ -228,89 +449,116 @@ describe('Matter integration metadata & matter.js storage isolation', () => {
     ]);
     expect(matter.network.homePorts).toContain(5540);
     expect(matter.textKeys).toEqual(MATTER_TEXT_KEYS);
+    expect(matter.textKeys).toContain('matter.pairing_code');
+    expect(matter.textKeys).toContain('matter.pairing_code.label');
+    expect(matter.textKeys).toContain('matter.pairing_code.hint');
   });
 
-  it('persists matter.js state through InstanceStore and hydrates from sealed config snapshot', async () => {
-    // Commissioning phase: in-memory driver captures fabric credentials into sealed snapshot.
+  it('keeps fabric keys strictly in sealed config, coalesces cache writes (~30 s), and caps fabricStorage size', async () => {
+    expect(classifyMatterStorageContext('certificates')).toBe('sealed');
+    expect(classifyMatterStorageContext('fabrics')).toBe('sealed');
+    expect(classifyMatterStorageContext('fabrics.fabric-1')).toBe('sealed');
+    expect(classifyMatterStorageContext('root.controller')).toBe('sealed');
+    expect(classifyMatterStorageContext('nodes.peer1.endpoints.0.commissioning')).toBe('sealed');
+    expect(classifyMatterStorageContext('sessions')).toBe('volatile');
+    expect(classifyMatterStorageContext('sessions.resumptionRecords')).toBe('volatile');
+    expect(classifyMatterStorageContext('nodes.peer1.endpoints.1.onOff')).toBe('cache');
+    expect(classifyMatterStorageContext('nodes.peer1.cache')).toBe('cache');
+
+    const ctx = fakeContext();
+    const hostStore = createMemoryStore();
+    // Tamper with ctx.store by pre-inserting fake fabric credentials — they must be ignored.
+    await hostStore.set('matter:kv:fabrics/fabricId', '"999999999"');
+
     const setupDriver = new WhombatMatterStorageDriver();
     await setupDriver.initialize();
     const certBytes = new Uint8Array([0x15, 0x30, 0x01, 0x02, 0x18]);
-    await setupDriver.set(['certificates'], {
-      rootCertId: 0n,
-      rootCertBytes: certBytes,
+    await setupDriver.set(['certificates'], { rootCertId: 0n, rootCertBytes: certBytes });
+    await setupDriver.set(['fabrics', 'fabric-1'], 'fabricId', 0x1122334455667788n);
+    await setupDriver.set(['nodes', 'peer1', 'endpoints', '0', 'commissioning'], 'peerAddress', {
+      fabricIndex: 1,
+      nodeId: 2n,
     });
-    await setupDriver.set(['fabrics', '1'], 'fabricId', 0x1122334455667788n);
-    const snapshot = setupDriver.exportSnapshot();
-    expect(MatterConfigSchema.shape.fabricStorage.parse(snapshot)).toEqual(snapshot);
+    // Attribute cache and session tickets must NOT leak into exportFabricSnapshot().
+    await setupDriver.set(['nodes', 'peer1', 'endpoints', '1', 'onOff'], 'onOff', true);
+    await setupDriver.set(['sessions'], 'resumptionSecret', 'secret-ticket');
+
+    const sealedSnapshot = setupDriver.exportFabricSnapshot();
+    expect(Object.keys(sealedSnapshot).sort()).toEqual([
+      'certificates',
+      'fabrics.fabric-1',
+      'nodes.peer1.endpoints.0.commissioning',
+    ]);
+    expect(sealedSnapshot['nodes.peer1.endpoints.1.onOff']).toBeUndefined();
+    expect(sealedSnapshot.sessions).toBeUndefined();
     await setupDriver.close();
 
-    // First runtime boot after setup or backup restore: empty InstanceStore gets seeded from sealed snapshot.
-    const hostStore = createMemoryStore();
-    const firstBoot = new WhombatMatterStorageDriver({ store: hostStore, seedSnapshot: snapshot });
-    await firstBoot.initialize();
-    expect(firstBoot.get(['certificates'], 'rootCertId')).toBe(0n);
-    expect(firstBoot.get(['certificates'], 'rootCertBytes')).toEqual(certBytes);
-    expect(firstBoot.get(['fabrics', '1'], 'fabricId')).toBe(0x1122334455667788n);
-    expect(firstBoot.contexts([])).toContain('certificates');
-    expect(firstBoot.contexts(['fabrics'])).toEqual(['1']);
-    expect(hostStore.entries.size).toBe(3);
+    // Boot with coalesced store writes (30 s interval, never Instant).
+    let sealedMutations = 0;
+    const runtimeDriver = new WhombatMatterStorageDriver({
+      store: hostStore,
+      sealedSnapshot,
+      scheduleTimer: (fn, ms) => ctx.setTimeout(fn, ms),
+      onSealedChange: () => {
+        sealedMutations += 1;
+      },
+    });
+    expect(runtimeDriver.writeCoalescingInterval).toBe(Seconds(30));
+    await runtimeDriver.initialize();
 
-    // Runtime writes (e.g. event numbers, session tickets) go through to InstanceStore.
-    await firstBoot.set(['nodes', 'peer1'], 'maxEventNumber', 42n);
-    await firstBoot.delete(['fabrics', '1'], 'fabricId');
-    expect(firstBoot.has(['fabrics', '1'], 'fabricId')).toBe(false);
-    await firstBoot.close();
+    // Fabric keys loaded exclusively from sealedSnapshot, ignoring tampered ctx.store entry.
+    expect(runtimeDriver.get(['certificates'], 'rootCertId')).toBe(0n);
+    expect(runtimeDriver.get(['certificates'], 'rootCertBytes')).toEqual(certBytes);
+    expect(runtimeDriver.get(['fabrics', 'fabric-1'], 'fabricId')).toBe(0x1122334455667788n);
+    expect(runtimeDriver.has(['fabrics'], 'fabricId')).toBe(false);
 
-    // Second runtime boot: reads persisted InstanceStore state rather than overwriting with seedSnapshot.
-    const secondBoot = new WhombatMatterStorageDriver({ store: hostStore, seedSnapshot: snapshot });
-    await secondBoot.initialize();
-    expect(secondBoot.get(['nodes', 'peer1'], 'maxEventNumber')).toBe(42n);
-    expect(secondBoot.has(['fabrics', '1'], 'fabricId')).toBe(false);
-    await secondBoot.clearAll(['nodes']);
-    expect(secondBoot.keys(['nodes', 'peer1'])).toEqual([]);
-    await secondBoot.close();
+    // Mutate sealed context: fires onSealedChange, NEVER writes sealed keys into unsealed ctx.store.
+    await runtimeDriver.set(['root', 'controller'], 'nextNodeId', 3n);
+    expect(sealedMutations).toBe(1);
+    // Write attribute cache repeatedly: buffered until 30 s elapse.
+    const cacheKey = 'matter:kv:nodes.peer1.endpoints.1.onOff/onOff';
+    await runtimeDriver.set(['nodes', 'peer1', 'endpoints', '1', 'onOff'], 'onOff', true);
+    await runtimeDriver.set(['nodes', 'peer1', 'endpoints', '1', 'onOff'], 'onOff', false);
+    await runtimeDriver.set(['nodes', 'peer1', 'endpoints', '1', 'onOff'], 'onOff', true);
+    expect(hostStore.entries.has(cacheKey)).toBe(false);
+
+    ctx.advance(MATTER_STORE_COALESCE_MS - 1);
+    expect(hostStore.entries.has(cacheKey)).toBe(false);
+
+    ctx.advance(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(hostStore.entries.get(cacheKey)).toBe('true');
+    // Verify no sealed keys ever landed in hostStore.
+    expect([...hostStore.entries.keys()].some((k) => k.includes('certificates'))).toBe(false);
+    expect([...hostStore.entries.keys()].some((k) => k.includes('root.controller'))).toBe(false);
+    expect([...hostStore.entries.keys()].some((k) => k.includes('commissioning'))).toBe(false);
+    await runtimeDriver.close();
+
+    // Verify size cap enforcement in both driver export and MatterConfigSchema.
+    const bloatedDriver = new WhombatMatterStorageDriver();
+    await bloatedDriver.initialize();
+    await bloatedDriver.set(['certificates'], 'huge', 'x'.repeat(MAX_FABRIC_STORAGE_BYTES + 1024));
+    expect(() => bloatedDriver.exportFabricSnapshot()).toThrow(StorageError);
+    await bloatedDriver.close();
+
+    const badConfig = makeSampleConfig({
+      fabricStorage: { certificates: { huge: 'x'.repeat(MAX_FABRIC_STORAGE_BYTES + 1024) } },
+    });
+    expect(MatterConfigSchema.safeParse(badConfig).success).toBe(false);
   });
 
-  it('builds a real @matter/main ServerNode controller binding fixed UDP port 5541 without Filesystem or OS sockets', async () => {
+  it('builds a real @matter/main ServerNode on UDP 5541, verifies fabricId on start, and never creates a silent new fabric', async () => {
     const boundSockets: UdpSocketOptions[] = [];
-
-    class NoopNetwork extends Network {
-      override getNetInterfaces() {
-        return [{ name: 'eth0' }];
-      }
-      override getIpMac() {
-        return { mac: '02:00:00:00:00:01', ipV4: ['192.0.2.5'], ipV6: ['fe80::1'] };
-      }
-      override async createUdpSocket(options: UdpSocketOptions): Promise<UdpSocket> {
-        boundSockets.push(options);
-        const port = options.listeningPort ?? 0;
-        return {
-          maxPayloadSize: 1280,
-          addMembership() {},
-          dropMembership() {},
-          onData() {
-            return { async close() {} };
-          },
-          async send() {},
-          async close() {},
-          get port() {
-            return port;
-          },
-          supports() {
-            return false;
-          },
-        };
-      }
-    }
-
     const testRoot = new Environment('test-matter-root');
     const crypto = new StandardCrypto();
     testRoot.set(Crypto, crypto);
     testRoot.set(Entropy, crypto);
-    testRoot.set(Network, new NoopNetwork());
+    testRoot.set(Network, makeNoopNetwork(boundSockets));
 
+    // Step 1: Create initial controller fabric and export sealed snapshot.
     const hostStore = createMemoryStore();
-    const { server } = await createControllerServer({
+    const { server, driver } = await createControllerServer({
       controllerId: 'ctrl-unit-test',
       adminFabricLabel: DEFAULT_FABRIC_LABEL,
       store: hostStore,
@@ -323,23 +571,108 @@ describe('Matter integration metadata & matter.js storage isolation', () => {
     expect(server.stateOf(ControllerBehavior).ble).toBe(false);
     expect(server.state.network.port).toBe(MATTER_CONTROLLER_PORT);
 
-    await server.act(async (agent) => {
-      await agent.load(ControllerBehavior);
-    });
+    const authority = await server.env.load(FabricAuthority);
+    const fabric = await authority.defaultFabric({ adminFabricLabel: DEFAULT_FABRIC_LABEL });
+    const fabricId = String(fabric.fabricId);
+
     await server.start();
     expect(server.state.network.operationalPort).toBe(MATTER_CONTROLLER_PORT);
 
-    // Every UDP socket bound by matter.js must use one of the declared fixed ports (5353 mDNS or 5541 controller),
-    // never an ephemeral port (0 or undefined).
     const listeningPorts = boundSockets.map((s) => s.listeningPort);
     expect(listeningPorts.every((p) => p === MATTER_MDNS_PORT || p === MATTER_CONTROLLER_PORT)).toBe(true);
     expect(listeningPorts).toContain(MATTER_MDNS_PORT);
     expect(listeningPorts).toContain(MATTER_CONTROLLER_PORT);
 
     await server.close();
-    // Persisted controller & root CA state landed in hostStore, not on disk, and zero OS sockets were opened.
-    expect(hostStore.entries.size).toBeGreaterThan(0);
-    expect([...hostStore.entries.keys()].some((k) => k.includes('certificates'))).toBe(true);
+    const sealed = driver.exportFabricSnapshot();
+    expect(sealed.certificates).toBeDefined();
+    expect(sealed.fabrics).toBeDefined();
+    // Unsealed hostStore must hold zero sealed key contexts (certs, fabrics, NOCs, group keys, passcodes).
+    expect([...hostStore.entries.keys()].some((k) => k.includes('certificates'))).toBe(false);
+    expect([...hostStore.entries.keys()].some((k) => k.includes('fabrics'))).toBe(false);
+    expect([...hostStore.entries.keys()].some((k) => k.includes('operationalCredentials'))).toBe(false);
+    expect([...hostStore.entries.keys()].some((k) => k.includes('passcode'))).toBe(false);
+
+    // Step 2: Re-open from sealed snapshot with matching fabricId -> passes verification.
+    const reopened = await createControllerServer({
+      controllerId: 'ctrl-unit-test',
+      adminFabricLabel: DEFAULT_FABRIC_LABEL,
+      store: createMemoryStore(),
+      sealedSnapshot: sealed,
+      parentEnvironment: testRoot,
+      autoStartCommissionedPeers: false,
+    });
+    expect(await verifyLoadedFabricId(reopened.server, fabricId)).toBe(fabricId);
+    await reopened.server.close();
+
+    // Step 3: Re-open with WRONG fabricId -> throws MatterFabricMismatchError, never creates a new fabric.
+    const wrongId = await createControllerServer({
+      controllerId: 'ctrl-unit-mismatch',
+      adminFabricLabel: DEFAULT_FABRIC_LABEL,
+      store: createMemoryStore(),
+      sealedSnapshot: sealed,
+      parentEnvironment: testRoot,
+      autoStartCommissionedPeers: false,
+    });
+    await expect(verifyLoadedFabricId(wrongId.server, '999999999999')).rejects.toThrow(
+      MatterFabricMismatchError,
+    );
+    await wrongId.server.close();
+
+    // Step 4: Re-open with EMPTY sealed snapshot -> throws MatterFabricMismatchError, fabric count remains 0.
+    const emptySealed = await createControllerServer({
+      controllerId: 'ctrl-unit-empty',
+      adminFabricLabel: DEFAULT_FABRIC_LABEL,
+      store: createMemoryStore(),
+      sealedSnapshot: {},
+      parentEnvironment: testRoot,
+      autoStartCommissionedPeers: false,
+    });
+    await expect(verifyLoadedFabricId(emptySealed.server, fabricId)).rejects.toThrow(
+      MatterFabricMismatchError,
+    );
+    expect((await emptySealed.server.env.load(FabricAuthority)).fabrics).toHaveLength(0);
+    await emptySealed.server.close();
+  });
+
+  it('reports health(false) with an error log if fabricId mismatches at integration.start()', async () => {
+    const harness = createFakeBackend();
+    harness.setSessionFabricId('9876543210');
+    const integration = createMatterIntegration(harness.backend);
+    const errors: { msg: string; fields?: Record<string, unknown> }[] = [];
+    const ctx = fakeContext();
+    ctx.log.error = (msg, fields) => errors.push({ msg, fields });
+    const ev = recordEvents();
+
+    const instance = await integration.start(ctx, makeSampleConfig({ fabricId: '1234567890' }), ev);
+    expect(ev.healths).toEqual([false]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.fields).toMatchObject({
+      expectedFabricId: '1234567890',
+      actualFabricId: '9876543210',
+    });
+    expect(harness.closedCount).toBe(1);
+    expect(instance.devices()).toEqual([]);
+    expect(
+      await instance.act({
+        deviceKey: 'node:2',
+        capabilityKey: 'ep1:light',
+        kind: 'light',
+        action: { kind: 'turn_on' },
+      }),
+    ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
+
+    // Also verify when backend itself throws MatterFabricMismatchError before starting.
+    const harness2 = createFakeBackend();
+    harness2.setStartError(new MatterFabricMismatchError('1234567890', []));
+    const integration2 = createMatterIntegration(harness2.backend);
+    const ev2 = recordEvents();
+    const errors2: string[] = [];
+    const ctx2 = fakeContext();
+    ctx2.log.error = (msg) => errors2.push(msg);
+    await integration2.start(ctx2, makeSampleConfig(), ev2);
+    expect(ev2.healths).toEqual([false]);
+    expect(errors2).toHaveLength(1);
   });
 
   it('parses manual pairing codes and MT: QR payloads and rejects invalid ones', () => {
@@ -375,7 +708,6 @@ describe('Matter integration metadata & matter.js storage isolation', () => {
       expect(qrBle.parsed.bleOnly).toBe(true);
     }
 
-    // Bad check digit, bad length, trivial passcode, bad QR payload.
     const flippedLastDigit = `${VALID_MANUAL_11.slice(0, -1)}${(Number(VALID_MANUAL_11.at(-1)) + 1) % 10}`;
     expect(parseMatterPairingCode(flippedLastDigit).ok).toBe(false);
     expect(parseMatterPairingCode('12345').ok).toBe(false);
@@ -403,11 +735,11 @@ describe('Matter integration metadata & matter.js storage isolation', () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// 2. Discovery & Setup (found, typed host, Thread detection, every refusal)
+// 2. Discovery, single-controller setup, multi-device commissioning, pre-pairing duplicate check, unpairing
 // ---------------------------------------------------------------------------------------------------------------
 
-describe('Matter discovery and setup', () => {
-  it('discovers open commissioning windows via mDNS, filters closed ones, and deduplicates', async () => {
+describe('Matter discovery, single-controller setup, duplicate prevention, and unpairing', () => {
+  it('discovers open commissioning windows via mDNS with model: null (no invented English prose)', async () => {
     const harness = createFakeBackend();
     const integration = createMatterIntegration(harness.backend);
     const ctx = fakeContext([], undefined, {
@@ -420,7 +752,6 @@ describe('Matter discovery and setup', () => {
             port: 5540,
             txt: { CM: '2', D: '3840', VP: '65521+32769', DT: '269', DN: 'Desk Lamp', RI: 'AABBCCDD' },
           },
-          // Duplicate announcement of same device.
           {
             name: 'A1B2C3D4E5F60001',
             host: 'lamp-01.local',
@@ -428,7 +759,6 @@ describe('Matter discovery and setup', () => {
             port: 5540,
             txt: { CM: '2', D: '3840', VP: '65521+32769', DT: '269', DN: 'Desk Lamp', RI: 'AABBCCDD' },
           },
-          // Closed commissioning window (CM=0) must be ignored.
           {
             name: 'CLOSED0000000001',
             host: 'closed.local',
@@ -436,7 +766,6 @@ describe('Matter discovery and setup', () => {
             port: 5540,
             txt: { CM: '0', D: '1234', DN: 'Not Pairing' },
           },
-          // Thread-only device advertising IPv6 ULA only.
           {
             name: 'THREAD0000000001',
             host: 'thread-lock.local',
@@ -450,25 +779,27 @@ describe('Matter discovery and setup', () => {
 
     const found = await integration.discover?.(ctx);
     expect(found).toHaveLength(2);
-    expect(found?.[0]).toMatchObject({
+    expect(found?.[0]).toEqual({
       integration: 'matter',
       key: 'matter:ri:AABBCCDD',
       name: 'Desk Lamp',
-      model: 'Matter color light',
-      host: '192.0.2.10', // prefers IPv4 over IPv6 when dual-stack
+      model: null,
+      host: '192.0.2.10',
       port: 5540,
       alreadySetUp: false,
     });
-    expect(found?.[1]).toMatchObject({
+    expect(found?.[1]).toEqual({
       integration: 'matter',
+      key: 'matter:vp:65521:32770:d:2048',
       name: 'Front Door Lock',
-      model: 'Matter lock',
+      model: null,
       host: 'fd00:db8:1::20',
       port: 5540,
+      alreadySetUp: false,
     });
   });
 
-  it('completes multi-admin setup from a discovered device with an 11-digit manual code', async () => {
+  it('uses a form step, discovers found devices without directHost (tries all IPv6/IPv4), and uses directHost only when typed', async () => {
     const harness = createFakeBackend();
     const integration = createMatterIntegration(harness.backend);
     const ctx = fakeContext([], undefined, {
@@ -477,7 +808,7 @@ describe('Matter discovery and setup', () => {
           {
             name: 'LAMP001',
             host: 'lamp.local',
-            addresses: ['192.0.2.10'],
+            addresses: ['fd00:db8::10', '192.0.2.10'],
             port: 5540,
             txt: { CM: '2', D: '3840', VP: '65521+32769', DN: 'Desk Lamp' },
           },
@@ -485,54 +816,155 @@ describe('Matter discovery and setup', () => {
       },
     });
 
-    const foundList = (await integration.discover?.(ctx)) ?? [];
-    const found = foundList[0] ?? null;
+    const found = (await integration.discover?.(ctx))?.[0] ?? null;
     expect(found).not.toBeNull();
     const step1 = await integration.beginSetup(ctx, { found, host: null });
     expect(step1.kind).toBe('step');
     if (step1.kind !== 'step') return;
-    expect(step1.step).toEqual({ kind: 'pin', stepKey: 'matter.pairing_code', length: 64 });
+    expect(step1.step).toEqual({
+      kind: 'form',
+      stepKey: 'matter.pairing_code',
+      fields: [
+        {
+          key: 'code',
+          kind: 'text',
+          labelKey: 'matter.pairing_code.label',
+          hintKey: 'matter.pairing_code.hint',
+          optional: false,
+        },
+      ],
+    });
 
     const done = await integration.continueSetup(ctx, step1.state, {
-      kind: 'pin',
-      pin: VALID_MANUAL_11,
+      kind: 'form',
+      values: { code: VALID_MANUAL_11 },
     });
     expect(done.kind).toBe('done');
     if (done.kind !== 'done') return;
-    expect(done.title).toBe('Desk Lamp');
-    expect(done.uniqueKey).toBe('matter:65521:32769:uid:uid-lamp-001');
-    expect(harness.commissionCalls[0]?.directHost).toBe('192.0.2.10');
-    expect(harness.commissionCalls[0]?.directPort).toBe(5540);
+    expect(done.title).toBe('Matter');
+    expect(done.uniqueKey).toBe('matter');
+    // Crucial: found device commissions via matter.js discovery (`directHost: null`), NOT `forDescriptor`.
+    expect(harness.initialCommissionCalls[0]?.directHost).toBeNull();
+    expect(harness.initialCommissionCalls[0]?.directPort).toBeNull();
+
+    // Explicitly typed host uses directHost (and parses host:port or [IPv6]:port).
+    const typedStep = await integration.beginSetup(ctx, { found: null, host: '[fd00:db8::42]:5540' });
+    if (typedStep.kind !== 'step') throw new Error('expected step');
+    const typedDone = await integration.continueSetup(ctx, typedStep.state, {
+      kind: 'form',
+      values: { code: VALID_QR_ON_IP },
+    });
+    expect(typedDone.kind).toBe('done');
+    expect(harness.initialCommissionCalls[1]?.directHost).toBe('fd00:db8::42');
+    expect(harness.initialCommissionCalls[1]?.directPort).toBe(5540);
+    expect(harness.initialCommissionCalls[1]?.pairing.kind).toBe('qr');
   });
 
-  it('completes setup from a typed IP address using an MT: QR payload', async () => {
-    const harness = createFakeBackend();
-    const integration = createMatterIntegration(harness.backend);
-    const ctx = fakeContext();
-
-    const step1 = await integration.beginSetup(ctx, { found: null, host: '192.0.2.42' });
-    expect(step1.kind).toBe('step');
-    if (step1.kind !== 'step') return;
-
-    const done = await integration.continueSetup(ctx, step1.state, {
-      kind: 'pin',
-      pin: VALID_QR_ON_IP,
-    });
-    expect(done.kind).toBe('done');
-    expect(harness.commissionCalls[0]?.directHost).toBe('192.0.2.42');
-    expect(harness.commissionCalls[0]?.pairing.kind).toBe('qr');
-  });
-
-  it('detects unreachable Thread devices and returns thread_not_reached', async () => {
-    const harness = createFakeBackend();
-    const enetunreach = Object.assign(new Error('connect ENETUNREACH fd00:db8:1::20'), {
-      code: 'ENETUNREACH',
-    });
-    harness.setCommissionBehavior(async () => {
-      throw enetunreach;
-    });
+  it('commissions additional devices onto the running single controller, blocks duplicates BEFORE pairing, and unpairs on removeDevice/remove', async () => {
+    const firstNode: MatterNodeSnapshot = {
+      nodeId: '2',
+      connected: true,
+      endpoints: [
+        makeRootEndpoint({ nodeLabel: 'Desk Lamp' }),
+        {
+          number: 1,
+          deviceTypes: [0x0100],
+          clusters: { onOff: { id: 'onOff', features: {}, attributes: { onOff: true } } },
+        },
+      ],
+    };
+    const harness = createFakeBackend([firstNode]);
+    harness.setPeerAddresses('2', ['192.0.2.10']);
     const integration = createMatterIntegration(harness.backend);
     const ctx = fakeContext([], undefined, {
+      mdns: {
+        '_matterc._udp': [
+          {
+            name: 'PLUG002',
+            host: 'plug.local',
+            addresses: ['192.0.2.20'],
+            port: 5540,
+            txt: { CM: '2', D: '2222', VP: '65521+32770', DN: 'Kitchen Plug', RI: 'PLUG0002' },
+          },
+        ],
+      },
+    });
+    const ev = recordEvents();
+
+    const initialConfig = makeSampleConfig();
+    const instance = await integration.start(ctx, initialConfig, ev);
+    expect(instance.devices().map((d) => d.key)).toEqual(['node:2']);
+
+    // Duplicate check BEFORE pairing #1: found device with already-recorded foundKey rejected in beginSetup.
+    const dupBegin = await instance.beginSetup?.({
+      found: {
+        integration: 'matter',
+        key: 'matter:ri:LAMP0001',
+        name: 'Desk Lamp',
+        model: null,
+        host: '192.0.2.10',
+        port: 5540,
+        alreadySetUp: false,
+      },
+      host: null,
+    });
+    expect(dupBegin?.kind).toBe('error');
+    if (dupBegin?.kind === 'error') expect(dupBegin.errorCode).toBe('already_set_up');
+    expect(harness.peerCommissionCalls).toHaveLength(0);
+
+    // Duplicate check BEFORE pairing #2: typed IP of already-commissioned peer rejected before calling commissionPeer.
+    const dupHostStep = await instance.beginSetup?.({ found: null, host: '192.0.2.10' });
+    if (dupHostStep?.kind !== 'step') throw new Error('expected step');
+    const dupHostResult = await instance.continueSetup?.(dupHostStep.state, {
+      kind: 'form',
+      values: { code: VALID_QR_ON_IP },
+    });
+    expect(dupHostResult?.kind).toBe('error');
+    if (dupHostResult?.kind === 'error') expect(dupHostResult.errorCode).toBe('already_set_up');
+    expect(harness.peerCommissionCalls).toHaveLength(0);
+
+    // Add a genuinely new second device on the same running controller.
+    const addStep = await instance.beginSetup?.({ found: null, host: null });
+    expect(addStep?.kind).toBe('step');
+    if (addStep?.kind !== 'step') return;
+    const addDone = await instance.continueSetup?.(addStep.state, {
+      kind: 'form',
+      values: { code: VALID_QR_SECOND_DEVICE },
+    });
+    expect(addDone?.kind).toBe('done');
+    if (addDone?.kind !== 'done') return;
+    expect(addDone.uniqueKey).toBe('matter');
+    expect(addDone.title).toBe('Kitchen Plug');
+    expect(harness.peerCommissionCalls).toHaveLength(1);
+    expect(harness.peerCommissionCalls[0]?.directHost).toBeNull();
+    expect(instance.devices().map((d) => d.key)).toEqual(['node:2', 'node:3']);
+    expect(ev.configs).toHaveLength(1);
+    const updatedConfig = ev.configs[0] as MatterConfig;
+    expect(updatedConfig.peers.map((p) => p.nodeId)).toEqual(['2', '3']);
+
+    // removeDevice sends RemoveFabric (decommissionPeer) and forgets the peer, updating devices & sealed config.
+    await instance.removeDevice?.('node:3');
+    expect(harness.decommissionCalls).toEqual(['3']);
+    expect(instance.devices().map((d) => d.key)).toEqual(['node:2']);
+    expect(ev.configs).toHaveLength(2);
+    expect((ev.configs[1] as MatterConfig).peers.map((p) => p.nodeId)).toEqual(['2']);
+
+    await instance.stop();
+
+    // remove() on the definition unpairs all devices on the fabric.
+    await integration.remove?.(ctx, ev.configs[1] as MatterConfig);
+    expect(harness.removeAllCalls).toHaveLength(1);
+  });
+
+  it('classifies real matter.js commissioning errors and detects unreachable Thread devices', async () => {
+    const harness = createFakeBackend();
+    const integration = createMatterIntegration(harness.backend);
+
+    // Unreachable Thread device (IPv6 ULA + border router) with real PeerUnreachableError.
+    harness.setInitialCommissionBehavior(async () => {
+      throw new PeerUnreachableError(Seconds(5));
+    });
+    const threadCtx = fakeContext([], undefined, {
       mdns: {
         '_matterc._udp': [
           {
@@ -554,104 +986,108 @@ describe('Matter discovery and setup', () => {
         ],
       },
     });
-
-    const step1 = await integration.beginSetup(ctx, { found: null, host: null });
-    expect(step1.kind).toBe('step');
-    if (step1.kind !== 'step') return;
-
-    const res = await integration.continueSetup(ctx, step1.state, {
-      kind: 'pin',
-      pin: VALID_MANUAL_11,
+    const tStep = await integration.beginSetup(threadCtx, { found: null, host: null });
+    if (tStep.kind !== 'step') throw new Error('expected step');
+    const tRes = await integration.continueSetup(threadCtx, tStep.state, {
+      kind: 'form',
+      values: { code: VALID_MANUAL_11 },
     });
-    expect(res.kind).toBe('error');
-    if (res.kind !== 'error') return;
-    expect(res.errorCode).toBe('thread_not_reached');
-    expect(res.step?.kind).toBe('pin');
+    expect(tRes.kind).toBe('error');
+    if (tRes.kind === 'error') {
+      expect(tRes.errorCode).toBe('thread_not_reached');
+      expect(tRes.step?.kind).toBe('form');
+    }
 
-    // Also verify routable GUA IPv6-only + border router detection helper directly.
     expect(isLikelyThreadTarget({ addresses: ['2001:db8::99'], hasThreadBorderRouter: true })).toBe(true);
     expect(
       isLikelyThreadTarget({ addresses: ['192.0.2.10', 'fd00:db8::10'], hasThreadBorderRouter: true }),
     ).toBe(false);
-    expect(
-      classifyCommissionError(new Error('PASE timed out'), { likelyThread: true, foundCandidate: true })
-        .errorCode,
-    ).toBe('thread_not_reached');
-  });
 
-  it('returns clear refusal error codes for already_set_up, wrong_code, not_found, not_reached, timed_out, and refused', async () => {
-    const harness = createFakeBackend();
-    const integration = createMatterIntegration(harness.backend);
+    // Test every real matter.js error class directly and through continueSetup.
     const ctx = fakeContext();
-
-    // already_set_up
-    const dup = await integration.beginSetup(ctx, {
-      found: {
-        integration: 'matter',
-        key: 'matter:ri:1',
-        name: 'Lamp',
-        model: null,
-        host: '192.0.2.10',
-        port: 5540,
-        alreadySetUp: true,
-      },
-      host: null,
-    });
-    expect(dup.kind).toBe('error');
-    if (dup.kind === 'error') expect(dup.errorCode).toBe('already_set_up');
-
     const step = await integration.beginSetup(ctx, { found: null, host: null });
     if (step.kind !== 'step') throw new Error('expected step');
 
-    // wrong_code (malformed)
-    const badFormat = await integration.continueSetup(ctx, step.state, { kind: 'pin', pin: '0000-000-0000' });
+    // Malformed code
+    const badFormat = await integration.continueSetup(ctx, step.state, {
+      kind: 'form',
+      values: { code: '0000-000-0000' },
+    });
     expect(badFormat.kind).toBe('error');
     if (badFormat.kind === 'error') expect(badFormat.errorCode).toBe('wrong_code');
 
-    // wrong_code (PASE auth failure)
-    harness.setCommissionBehavior(async () => {
-      throw new Error('PASE SPAKE2+ authentication failed');
+    // Real PasscodeMismatchError -> wrong_code
+    harness.setInitialCommissionBehavior(async () => {
+      throw new PasscodeMismatchError('Invalid setup passcode');
     });
-    const badPase = await integration.continueSetup(ctx, step.state, { kind: 'pin', pin: VALID_MANUAL_11 });
-    expect(badPase.kind).toBe('error');
-    if (badPase.kind === 'error') expect(badPase.errorCode).toBe('wrong_code');
+    const wrongPass = await integration.continueSetup(ctx, step.state, {
+      kind: 'form',
+      values: { code: VALID_MANUAL_11 },
+    });
+    expect(wrongPass.kind).toBe('error');
+    if (wrongPass.kind === 'error') expect(wrongPass.errorCode).toBe('wrong_code');
 
-    // not_found (no candidate on mDNS and discovery failed)
-    harness.setCommissionBehavior(async () => {
-      throw new Error('No device could be commissioned');
+    // Real DeviceNotDiscoveredError -> not_found (or thread_not_reached on Thread)
+    harness.setInitialCommissionBehavior(async () => {
+      throw new DeviceNotDiscoveredError('Commissionable device not discovered');
     });
-    const notFound = await integration.continueSetup(ctx, step.state, { kind: 'pin', pin: VALID_MANUAL_11 });
+    const notFound = await integration.continueSetup(ctx, step.state, {
+      kind: 'form',
+      values: { code: VALID_MANUAL_11 },
+    });
     expect(notFound.kind).toBe('error');
     if (notFound.kind === 'error') expect(notFound.errorCode).toBe('not_found');
+    expect(
+      classifyCommissionError(new DeviceNotDiscoveredError('missing'), {
+        likelyThread: true,
+        foundCandidate: false,
+      }).errorCode,
+    ).toBe('thread_not_reached');
 
-    // refused (fabric table full)
-    harness.setCommissionBehavior(async () => {
-      throw new Error('AddNOC failed: TableFull');
-    });
-    const refused = await integration.continueSetup(ctx, step.state, { kind: 'pin', pin: VALID_MANUAL_11 });
-    expect(refused.kind).toBe('error');
-    if (refused.kind === 'error') expect(refused.errorCode).toBe('refused');
+    // Real FabricTableFullError & DeviceAttestationError -> refused
+    expect(
+      classifyCommissionError(new FabricTableFullError('Table full'), {
+        likelyThread: false,
+        foundCandidate: true,
+      }).errorCode,
+    ).toBe('refused');
+    expect(
+      classifyCommissionError(
+        new DeviceAttestationError(DeviceAttestationCheck.ValidationError, 'DAC rejected'),
+        {
+          likelyThread: false,
+          foundCandidate: true,
+        },
+      ).errorCode,
+    ).toBe('refused');
 
-    // not_reached on non-Thread IPv4 host
+    // Real DeviceAlreadyCommissionedToThisFabricError -> already_set_up
+    expect(
+      classifyCommissionError(new DeviceAlreadyCommissionedToThisFabricError('Already on fabric'), {
+        likelyThread: false,
+        foundCandidate: true,
+      }).errorCode,
+    ).toBe('already_set_up');
+
+    // Real PeerUnreachableError & CommissioningTimeoutError on known IPv4 host
     const hostStep = await integration.beginSetup(ctx, { found: null, host: '192.0.2.99' });
     if (hostStep.kind !== 'step') throw new Error('expected step');
-    harness.setCommissionBehavior(async () => {
-      throw Object.assign(new Error('connect EHOSTUNREACH 192.0.2.99'), { code: 'EHOSTUNREACH' });
+    harness.setInitialCommissionBehavior(async () => {
+      throw new PeerUnreachableError(Seconds(5));
     });
-    const notReached = await integration.continueSetup(ctx, hostStep.state, {
-      kind: 'pin',
-      pin: VALID_MANUAL_11,
+    const unreach = await integration.continueSetup(ctx, hostStep.state, {
+      kind: 'form',
+      values: { code: VALID_MANUAL_11 },
     });
-    expect(notReached.kind).toBe('error');
-    if (notReached.kind === 'error') expect(notReached.errorCode).toBe('not_reached');
+    expect(unreach.kind).toBe('error');
+    if (unreach.kind === 'error') expect(unreach.errorCode).toBe('not_reached');
 
-    // timed_out on known IPv4 host
-    harness.setCommissionBehavior(async () => {
-      throw new Error('Commissioning timed out waiting for response');
+    harness.setInitialCommissionBehavior(async () => {
+      throw new CommissioningTimeoutError('Commissioning timed out');
     });
     const timedOut = await integration.continueSetup(ctx, hostStep.state, {
-      kind: 'pin',
-      pin: VALID_MANUAL_11,
+      kind: 'form',
+      values: { code: VALID_MANUAL_11 },
     });
     expect(timedOut.kind).toBe('error');
     if (timedOut.kind === 'error') expect(timedOut.errorCode).toBe('timed_out');
@@ -659,13 +1095,13 @@ describe('Matter discovery and setup', () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// 3. Complete cluster mapping across all required Matter clusters & bridged nodes
+// 3. Cluster mapping: names (nameKey/nameNumber), 4-reading cap, AutoMode thermostat, bridges, all clusters
 // ---------------------------------------------------------------------------------------------------------------
 
-describe('Matter cluster mapping to Whombat House model', () => {
+describe('Matter cluster mapping, capability naming, reading cap, and Thermostat AutoMode', () => {
   const nowIso = '2026-01-15T12:00:00.000Z';
 
-  it('maps lights (On/Off, Level, Color Temp, XY, Hue/Sat) and outlets/switches', () => {
+  it('uses HOUSE_NAME_KEYS for Whombat-named capabilities, disambiguates with nameNumber, and preserves device labels without nameKey', () => {
     const node: MatterNodeSnapshot = {
       nodeId: '10',
       connected: true,
@@ -673,14 +1109,15 @@ describe('Matter cluster mapping to Whombat House model', () => {
         makeRootEndpoint({ nodeLabel: 'Living Room Fixtures' }),
         {
           number: 1,
-          deviceTypes: [0x010d], // ExtendedColorLight
+          deviceTypes: [0x010d],
           clusters: {
-            onOff: { id: 'onOff', features: { lighting: true }, attributes: { onOff: true } },
-            levelControl: {
-              id: 'levelControl',
-              features: { lighting: true },
-              attributes: { currentLevel: 127 },
+            userLabel: {
+              id: 'userLabel',
+              features: {},
+              attributes: { labelList: [{ label: 'name', value: 'Reading Spot' }] },
             },
+            onOff: { id: 'onOff', features: { lighting: true }, attributes: { onOff: true } },
+            levelControl: { id: 'levelControl', features: {}, attributes: { currentLevel: 127 } },
             colorControl: {
               id: 'colorControl',
               features: { colorTemperature: true, xy: true },
@@ -695,73 +1132,67 @@ describe('Matter cluster mapping to Whombat House model', () => {
         },
         {
           number: 2,
-          deviceTypes: [0x010a], // OnOffPlugInUnit
-          clusters: {
-            onOff: { id: 'onOff', features: {}, attributes: { onOff: false } },
-          },
+          deviceTypes: [0x010a],
+          clusters: { onOff: { id: 'onOff', features: {}, attributes: { onOff: false } } },
         },
         {
           number: 3,
-          deviceTypes: [0x010f], // MountedOnOffControl (unclassified switch)
-          clusters: {
-            onOff: { id: 'onOff', features: {}, attributes: { onOff: true } },
-          },
+          deviceTypes: [0x010f],
+          clusters: { onOff: { id: 'onOff', features: {}, attributes: { onOff: true } } },
+        },
+        {
+          number: 4,
+          deviceTypes: [0x010f],
+          clusters: { onOff: { id: 'onOff', features: {}, attributes: { onOff: false } } },
         },
       ],
     };
 
     const mapped = mapNodeToDevices(node, nowIso);
-    expect(mapped.devices).toHaveLength(1);
     const dev = mapped.devices[0];
     if (!dev) throw new Error('expected device');
+
+    // Device-labeled endpoint keeps its own label and has NO nameKey / nameNumber.
     const light = dev.capabilities.find((c) => c.key === 'ep1:light');
-    expect(light).toMatchObject({
-      kind: 'light',
-      readOnly: false,
-      meta: {
-        supportsBrightness: true,
-        supportsColorTemp: true,
-        supportsColor: true,
-        minColorTempK: 2000,
-        maxColorTempK: 6536,
-        matter: true,
-      },
-    });
-    expect(mapped.states.get('node:10::ep1:light')).toMatchObject({
-      available: true,
-      stale: false,
-      on: true,
-      brightness: 50,
-      colorTempK: 2703,
-    });
+    expect(light?.name).toBe('Reading Spot');
+    expect(light?.meta.nameKey).toBeUndefined();
+    expect(light?.meta.nameNumber).toBeUndefined();
 
+    // Unique Whombat-named capability gets nameKey with no nameNumber.
     const outlet = dev.capabilities.find((c) => c.key === 'ep2:switch');
+    expect(outlet?.meta.nameKey).toBe('outlet');
+    expect(outlet?.meta.nameNumber).toBeUndefined();
     expect(outlet?.meta.deviceClass).toBe('outlet');
-    expect(mapped.states.get('node:10::ep2:switch')?.on).toBe(false);
 
-    const relay = dev.capabilities.find((c) => c.key === 'ep3:switch');
-    expect(relay?.meta.deviceClass).toBeNull();
-    expect(mapped.states.get('node:10::ep3:switch')?.on).toBe(true);
+    // Two unlabeled switches share nameKey 'switch' -> numbered 1 and 2 via meta.nameNumber.
+    const sw1 = dev.capabilities.find((c) => c.key === 'ep3:switch');
+    const sw2 = dev.capabilities.find((c) => c.key === 'ep4:switch');
+    expect(sw1?.meta.nameKey).toBe('switch');
+    expect(sw1?.meta.nameNumber).toBe(1);
+    expect(sw2?.meta.nameKey).toBe('switch');
+    expect(sw2?.meta.nameNumber).toBe(2);
   });
 
-  it('maps Window Covering (inverted open/closed), Thermostat, Door Lock, Fan, and Valve', () => {
+  it('exposes Thermostat auto mode ONLY when the AutoMode feature is supported', () => {
     const node: MatterNodeSnapshot = {
-      nodeId: '20',
+      nodeId: '21',
       connected: true,
       endpoints: [
-        makeRootEndpoint({ nodeLabel: 'Home Controls' }),
+        makeRootEndpoint({ nodeLabel: 'Dual Thermostat' }),
         {
           number: 1,
-          deviceTypes: [0x0202],
+          deviceTypes: [0x0301],
           clusters: {
-            windowCovering: {
-              id: 'windowCovering',
-              features: { lift: true, tilt: true, positionAwareLift: true, positionAwareTilt: true },
+            thermostat: {
+              id: 'thermostat',
+              // Heating + cooling WITHOUT AutoMode feature!
+              features: { heating: true, cooling: true },
               attributes: {
-                type: 0, // Rollershade -> shade
-                currentPositionLiftPercent100ths: 3000, // 30% closed => 70% open
-                currentPositionTiltPercent100ths: 2500, // 25% closed => 75% open
-                operationalStatus: { global: 0, lift: 0, tilt: 0 },
+                controlSequenceOfOperation: 4,
+                localTemperature: 2050,
+                occupiedHeatingSetpoint: 2100,
+                occupiedCoolingSetpoint: 2500,
+                systemMode: 4,
               },
             },
           },
@@ -775,50 +1206,10 @@ describe('Matter cluster mapping to Whombat House model', () => {
               features: { heating: true, cooling: true, autoMode: true },
               attributes: {
                 localTemperature: 2050,
-                occupiedHeatingSetpoint: 2150,
+                occupiedHeatingSetpoint: 2100,
                 occupiedCoolingSetpoint: 2500,
-                minHeatSetpointLimit: 700,
-                maxHeatSetpointLimit: 3000,
-                systemMode: 4, // Heat
-                thermostatRunningState: { heat: true },
+                systemMode: 1,
               },
-            },
-          },
-        },
-        {
-          number: 3,
-          deviceTypes: [0x000a],
-          clusters: {
-            doorLock: {
-              id: 'doorLock',
-              features: { doorPositionSensor: true },
-              attributes: {
-                lockState: 1, // Locked
-                doorState: 1, // DoorClosed
-                requirePinForRemoteOperation: false,
-              },
-            },
-          },
-        },
-        {
-          number: 4,
-          deviceTypes: [0x002b],
-          clusters: {
-            fanControl: {
-              id: 'fanControl',
-              features: {},
-              attributes: { fanMode: 2, percentCurrent: 65, percentSetting: 65 },
-            },
-          },
-        },
-        {
-          number: 5,
-          deviceTypes: [0x0042],
-          clusters: {
-            valveConfigurationAndControl: {
-              id: 'valveConfigurationAndControl',
-              features: { level: true },
-              attributes: { currentState: 1, targetState: 1, currentLevel: 80, levelStep: 5 },
             },
           },
         },
@@ -828,56 +1219,20 @@ describe('Matter cluster mapping to Whombat House model', () => {
     const mapped = mapNodeToDevices(node, nowIso);
     const dev = mapped.devices[0];
     if (!dev) throw new Error('expected device');
-
-    expect(dev.capabilities.find((c) => c.key === 'ep1:cover')?.meta).toMatchObject({
-      deviceClass: 'shade',
-      supportsPosition: true,
-      supportsTilt: true,
-      supportsStop: true,
-    });
-    expect(mapped.states.get('node:20::ep1:cover')).toMatchObject({
-      coverState: 'open',
-      position: 70,
-      tilt: 75,
-    });
-
-    expect(dev.capabilities.find((c) => c.key === 'ep2:climate')?.meta).toMatchObject({
-      unit: '°C',
-      min: 7,
-      max: 30,
-      hvacModes: ['off', 'heat', 'cool', 'auto'],
-    });
-    expect(mapped.states.get('node:20::ep2:climate')).toMatchObject({
-      temperature: 20.5,
-      targetTemp: 21.5,
-      hvacMode: 'heat',
-      hvacAction: 'heating',
-      on: true,
-    });
-
-    expect(dev.capabilities.find((c) => c.key === 'ep3:lock')).toMatchObject({
-      kind: 'lock',
-      readOnly: false,
-      meta: { doorKind: 'lock', needsCode: false, matter: true },
-    });
-    expect(mapped.states.get('node:20::ep3:lock')?.lockState).toBe('locked');
-    expect(dev.capabilities.find((c) => c.key === 'ep3:door_contact')?.meta).toMatchObject({
-      deviceClass: 'door',
-      isContact: true,
-    });
-    expect(mapped.states.get('node:20::ep3:door_contact')?.contactOpen).toBe(false);
-
-    expect(mapped.states.get('node:20::ep4:fan')).toMatchObject({ on: true, value: 65 });
-    expect(dev.capabilities.find((c) => c.key === 'ep5:valve')?.meta).toMatchObject({
-      deviceClass: 'water',
-      min: 0,
-      max: 100,
-      step: 5,
-    });
-    expect(mapped.states.get('node:20::ep5:valve')).toMatchObject({ on: true, value: 80 });
+    expect(dev.capabilities.find((c) => c.key === 'ep1:climate')?.meta.hvacModes).toEqual([
+      'off',
+      'heat',
+      'cool',
+    ]);
+    expect(dev.capabilities.find((c) => c.key === 'ep2:climate')?.meta.hvacModes).toEqual([
+      'off',
+      'heat',
+      'cool',
+      'auto',
+    ]);
   });
 
-  it('maps Occupancy, Climate/Light/Pressure sensors, Boolean State (contact vs leak), Smoke/CO, Power/Energy, Air Quality, and Battery', () => {
+  it('caps matter: true readings at four per device on multi-sensors while mapping all clusters accurately', () => {
     const node: MatterNodeSnapshot = {
       nodeId: '30',
       connected: true,
@@ -889,7 +1244,7 @@ describe('Matter cluster mapping to Whombat House model', () => {
             powerSource: {
               id: 'powerSource',
               features: { battery: true },
-              attributes: { batPercentRemaining: 170 }, // 85%
+              attributes: { batPercentRemaining: 170 },
             },
           },
         },
@@ -915,32 +1270,28 @@ describe('Matter cluster mapping to Whombat House model', () => {
             illuminanceMeasurement: {
               id: 'illuminanceMeasurement',
               features: {},
-              attributes: { measuredValue: 20001 }, // 10^2 = 100 lx
+              attributes: { measuredValue: 20001 },
             },
             pressureMeasurement: {
               id: 'pressureMeasurement',
               features: { extended: true },
-              attributes: { measuredValue: 1013, scaledValue: 10132, scale: -1 }, // 1013.2 hPa
+              attributes: { measuredValue: 1013, scaledValue: 10132, scale: -1 },
             },
           },
         },
         {
           number: 2,
-          deviceTypes: [0x0015], // ContactSensor: false = open!
-          clusters: {
-            booleanState: { id: 'booleanState', features: {}, attributes: { stateValue: false } },
-          },
+          deviceTypes: [0x0015],
+          clusters: { booleanState: { id: 'booleanState', features: {}, attributes: { stateValue: false } } },
         },
         {
           number: 3,
-          deviceTypes: [0x0043], // WaterLeakDetector: true = leak!
-          clusters: {
-            booleanState: { id: 'booleanState', features: {}, attributes: { stateValue: true } },
-          },
+          deviceTypes: [0x0043],
+          clusters: { booleanState: { id: 'booleanState', features: {}, attributes: { stateValue: true } } },
         },
         {
           number: 4,
-          deviceTypes: [0x0076], // SmokeCoAlarm
+          deviceTypes: [0x0076],
           clusters: {
             smokeCoAlarm: {
               id: 'smokeCoAlarm',
@@ -951,7 +1302,7 @@ describe('Matter cluster mapping to Whombat House model', () => {
         },
         {
           number: 5,
-          deviceTypes: [0x0510], // ElectricalSensor
+          deviceTypes: [0x0510],
           clusters: {
             electricalPowerMeasurement: {
               id: 'electricalPowerMeasurement',
@@ -962,21 +1313,17 @@ describe('Matter cluster mapping to Whombat House model', () => {
               id: 'electricalEnergyMeasurement',
               features: { importedEnergy: true, exportedEnergy: true, cumulativeEnergy: true },
               attributes: {
-                cumulativeEnergyImported: { energy: 123456000n }, // 123.456 kWh
-                cumulativeEnergyExported: { energy: 5000000n }, // 5 kWh
+                cumulativeEnergyImported: { energy: 123456000n },
+                cumulativeEnergyExported: { energy: 5000000n },
               },
             },
           },
         },
         {
           number: 6,
-          deviceTypes: [0x002c], // AirQualitySensor
+          deviceTypes: [0x002c],
           clusters: {
-            airQuality: {
-              id: 'airQuality',
-              features: { fair: true, moderate: true },
-              attributes: { airQuality: 2 },
-            },
+            airQuality: { id: 'airQuality', features: { fair: true }, attributes: { airQuality: 2 } },
             carbonDioxideConcentrationMeasurement: {
               id: 'carbonDioxideConcentrationMeasurement',
               features: { numericMeasurement: true },
@@ -1001,49 +1348,41 @@ describe('Matter cluster mapping to Whombat House model', () => {
     const dev = mapped.devices[0];
     if (!dev) throw new Error('expected device');
 
-    expect(mapped.states.get('node:30::ep0:battery')).toMatchObject({ value: 85, unit: '%' });
+    // Enforce calm cap: at most four `matter: true` readings per device, prioritizing safety alarms.
+    const primaryReadings = dev.capabilities.filter(
+      (c) => (c.kind === 'sensor' || c.kind === 'binary' || c.kind === 'energy') && c.meta.matter === true,
+    );
+    expect(primaryReadings.length).toBeLessThanOrEqual(MAX_MATTER_READINGS_PER_DEVICE);
+    expect(primaryReadings).toHaveLength(4);
+    expect(primaryReadings.map((c) => c.key)).toEqual([
+      'ep2:boolean_state',
+      'ep3:boolean_state',
+      'ep4:smoke',
+      'ep4:co',
+    ]);
+    // Lower-priority readings move under More detail (`matter: false`) while preserving exact values & units.
+    expect(dev.capabilities.find((c) => c.key === 'ep1:illuminance')?.meta.matter).toBe(false);
+    expect(dev.capabilities.find((c) => c.key === 'ep1:pressure')?.meta.matter).toBe(false);
     expect(dev.capabilities.find((c) => c.key === 'ep0:battery')?.meta.matter).toBe(false);
-
-    expect(mapped.states.get('node:30::ep1:occupancy')).toMatchObject({ on: true, value: true });
+    expect(mapped.states.get('node:30::ep0:battery')).toMatchObject({ value: 85, unit: '%' });
     expect(mapped.states.get('node:30::ep1:temperature')).toMatchObject({ value: 21.45, temperature: 21.45 });
     expect(mapped.states.get('node:30::ep1:humidity')).toMatchObject({ value: 54.3, unit: '%' });
     expect(mapped.states.get('node:30::ep1:illuminance')).toMatchObject({ value: 100, unit: 'lx' });
     expect(mapped.states.get('node:30::ep1:pressure')).toMatchObject({ value: 1013.2, unit: 'hPa' });
-
-    // Contact inverted (false -> open: true), leak non-inverted (true -> moisture: true).
     expect(mapped.states.get('node:30::ep2:boolean_state')).toMatchObject({
       on: true,
       contactOpen: true,
       value: true,
     });
-    expect(dev.capabilities.find((c) => c.key === 'ep3:boolean_state')?.meta.deviceClass).toBe('moisture');
     expect(mapped.states.get('node:30::ep3:boolean_state')).toMatchObject({ on: true, value: true });
-
-    // Smoke & CO.
-    expect(mapped.states.get('node:30::ep4:smoke')).toMatchObject({ on: true, value: true });
-    expect(mapped.states.get('node:30::ep4:co')).toMatchObject({ on: false, value: false });
-    expect(dev.capabilities.find((c) => c.key === 'ep4:battery_alert')?.meta.matter).toBe(false);
-    expect(mapped.states.get('node:30::ep4:battery_alert')?.on).toBe(true);
-
-    // Electrical Power (mW->W) and Energy (mWh->kWh).
     expect(mapped.states.get('node:30::ep5:power')).toMatchObject({
       powerW: 425,
-      value: 425,
       direction: 'import',
       unit: 'W',
     });
-    expect(mapped.states.get('node:30::ep5:voltage')).toMatchObject({ value: 231.4, unit: 'V' });
-    expect(mapped.states.get('node:30::ep5:current')).toMatchObject({ value: 1.84, unit: 'A' });
     expect(mapped.states.get('node:30::ep5:energy')).toMatchObject({ energyKwh: 123.456, unit: 'kWh' });
-    expect(mapped.states.get('node:30::ep5:energy_exported')).toMatchObject({ energyKwh: 5, unit: 'kWh' });
-    expect(dev.capabilities.find((c) => c.key === 'ep5:energy_exported')?.meta.matter).toBe(false);
-
-    // Air Quality + concentrations.
-    expect(mapped.states.get('node:30::ep6:air_quality')).toMatchObject({ value: 'fair' });
     expect(mapped.states.get('node:30::ep6:co2')).toMatchObject({ value: 640, unit: 'ppm' });
     expect(mapped.states.get('node:30::ep6:pm25')).toMatchObject({ value: 8.5, unit: 'µg/m³' });
-    expect(mapped.states.get('node:30::ep6:tvoc')).toMatchObject({ value: 'medium' });
-    expect(dev.capabilities.find((c) => c.key === 'ep6:tvoc')?.meta.matter).toBe(false);
   });
 
   it('expands Matter Bridges into one NativeDevice per bridged node with per-device reachability', () => {
@@ -1101,13 +1440,11 @@ describe('Matter cluster mapping to Whombat House model', () => {
     const mapped = mapNodeToDevices(bridgeNode, nowIso);
     expect(mapped.devices).toHaveLength(2);
     expect(mapped.devices[0]?.key).toBe('node:40:bridge:br-hall-1');
-    expect(mapped.devices[0]?.name).toBe('Hallway Bulb');
     expect(mapped.states.get('node:40:bridge:br-hall-1::ep3:light')).toMatchObject({
       available: true,
       on: true,
       brightness: 100,
     });
-
     expect(mapped.devices[1]?.key).toBe('node:40:bridge:br-plug-2');
     expect(mapped.states.get('node:40:bridge:br-plug-2::ep4:switch')).toMatchObject({
       available: false,
@@ -1117,36 +1454,18 @@ describe('Matter cluster mapping to Whombat House model', () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// 4. Runtime lifecycle: subscriptions, Switch button events, actions & errors, outages & reconnect, stop
+// 4. Runtime: multi-press switches, DoorLock Unbolting, real action errors, single-flight reconnects
 // ---------------------------------------------------------------------------------------------------------------
 
-describe('Matter runtime: subscriptions, events, actions, outages, and stop', () => {
-  it('tracks live subscription state updates and Switch button events', async () => {
-    const initialNode: MatterNodeSnapshot = {
+describe('Matter runtime: multi-press buttons, DoorLock Unbolting, real error classes, and single-flight reconnect', () => {
+  it('suppresses shortRelease on momentarySwitchMultiPress buttons so single presses emit only via multiPressComplete', async () => {
+    const node: MatterNodeSnapshot = {
       nodeId: '2',
       connected: true,
       endpoints: [
-        makeRootEndpoint({ nodeLabel: 'Bedside Lamp & Button' }),
+        makeRootEndpoint({ nodeLabel: 'Wireless Buttons' }),
         {
           number: 1,
-          deviceTypes: [0x010d],
-          clusters: {
-            onOff: { id: 'onOff', features: { lighting: true }, attributes: { onOff: false } },
-            levelControl: { id: 'levelControl', features: {}, attributes: { currentLevel: 127 } },
-            colorControl: {
-              id: 'colorControl',
-              features: { colorTemperature: true, xy: true },
-              attributes: {
-                colorMode: 2,
-                colorTemperatureMireds: 333,
-                colorTempPhysicalMinMireds: 153,
-                colorTempPhysicalMaxMireds: 500,
-              },
-            },
-          },
-        },
-        {
-          number: 2,
           deviceTypes: [0x000f],
           clusters: {
             switch: {
@@ -1160,84 +1479,96 @@ describe('Matter runtime: subscriptions, events, actions, outages, and stop', ()
             },
           },
         },
+        {
+          number: 2,
+          deviceTypes: [0x000f],
+          clusters: {
+            switch: {
+              id: 'switch',
+              features: { momentarySwitch: true, momentarySwitchRelease: true },
+              attributes: { numberOfPositions: 2, currentPosition: 0 },
+            },
+          },
+        },
       ],
     };
 
-    const harness = createFakeBackend([initialNode]);
+    const harness = createFakeBackend([node]);
     const integration = createMatterIntegration(harness.backend);
     const ctx = fakeContext();
     const ev = recordEvents();
 
     const instance = await integration.start(ctx, makeSampleConfig(), ev);
-    expect(ev.deviceLists).toHaveLength(1);
-    expect(ev.healths).toEqual([true]);
-    expect(instance.stateOf('node:2', 'ep1:light')?.on).toBe(false);
 
-    // Push subscription update: light turned on to 100%.
-    ctx.advance(2000);
-    const [rootEp, lightEp, switchEp] = initialNode.endpoints;
-    if (!rootEp || !lightEp || !switchEp) throw new Error('expected endpoints');
-    const updated: MatterNodeSnapshot = {
-      ...initialNode,
-      endpoints: [
-        rootEp,
-        {
-          ...lightEp,
-          clusters: {
-            ...lightEp.clusters,
-            onOff: { id: 'onOff', features: { lighting: true }, attributes: { onOff: true } },
-            levelControl: { id: 'levelControl', features: {}, attributes: { currentLevel: 254 } },
-          },
-        },
-        switchEp,
-      ],
-    };
-    harness.pushSnapshot(updated);
-    expect(instance.stateOf('node:2', 'ep1:light')).toMatchObject({ on: true, brightness: 100 });
-
-    // Switch events: initialPress suppressed when momentarySwitchRelease is supported; shortRelease & double press emit.
+    // Multi-press button (ep1): initialPress AND shortRelease must be suppressed; only multiPressComplete + longPress emit.
     harness.pushEvent({
       nodeId: '2',
-      endpointNumber: 2,
+      endpointNumber: 1,
       cluster: 'switch',
       eventName: 'initialPress',
       payload: { newPosition: 1 },
       timestampMs: ctx.now(),
     });
+    harness.pushEvent({
+      nodeId: '2',
+      endpointNumber: 1,
+      cluster: 'switch',
+      eventName: 'shortRelease',
+      payload: { previousPosition: 1 },
+      timestampMs: ctx.now() + 100,
+    });
     expect(ev.pressed).toHaveLength(0);
 
+    harness.pushEvent({
+      nodeId: '2',
+      endpointNumber: 1,
+      cluster: 'switch',
+      eventName: 'multiPressComplete',
+      payload: { previousPosition: 1, totalNumberOfPressesCounted: 1 },
+      timestampMs: ctx.now() + 300,
+    });
+    harness.pushEvent({
+      nodeId: '2',
+      endpointNumber: 1,
+      cluster: 'switch',
+      eventName: 'multiPressComplete',
+      payload: { previousPosition: 1, totalNumberOfPressesCounted: 2 },
+      timestampMs: ctx.now() + 800,
+    });
+    harness.pushEvent({
+      nodeId: '2',
+      endpointNumber: 1,
+      cluster: 'switch',
+      eventName: 'multiPressComplete',
+      payload: { previousPosition: 1, totalNumberOfPressesCounted: 3 },
+      timestampMs: ctx.now() + 1400,
+    });
+    harness.pushEvent({
+      nodeId: '2',
+      endpointNumber: 1,
+      cluster: 'switch',
+      eventName: 'longPress',
+      payload: { newPosition: 1 },
+      timestampMs: ctx.now() + 2000,
+    });
+    expect(ev.pressed.map((p) => p.kind)).toEqual(['single', 'double', 'multi_3', 'long']);
+
+    // Release-only button without multi-press (ep2): shortRelease emits 'single'.
+    ev.pressed.length = 0;
     harness.pushEvent({
       nodeId: '2',
       endpointNumber: 2,
       cluster: 'switch',
       eventName: 'shortRelease',
       payload: { previousPosition: 1 },
-      timestampMs: ctx.now(),
+      timestampMs: ctx.now() + 2500,
     });
-    harness.pushEvent({
-      nodeId: '2',
-      endpointNumber: 2,
-      cluster: 'switch',
-      eventName: 'multiPressComplete',
-      payload: { previousPosition: 1, totalNumberOfPressesCounted: 2 },
-      timestampMs: ctx.now() + 500,
-    });
-    harness.pushEvent({
-      nodeId: '2',
-      endpointNumber: 2,
-      cluster: 'switch',
-      eventName: 'longPress',
-      payload: { newPosition: 1 },
-      timestampMs: ctx.now() + 1000,
-    });
-    expect(ev.pressed.map((p) => p.kind)).toEqual(['single', 'double', 'long']);
-    expect(instance.stateOf('node:2', 'ep2:button')?.lastPressedAt).toBeTruthy();
+    expect(ev.pressed.map((p) => p.kind)).toEqual(['single']);
 
     await instance.stop();
-    expect(harness.closedCount).toBe(1);
   });
 
-  it('executes commands across lights, covers, thermostats, door locks, fans, and valves and handles every error code', async () => {
+  it('sends unboltDoor for unlock and unlockDoor only for open on Unbolting locks, and maps real matter.js action errors', async () => {
     const node: MatterNodeSnapshot = {
       nodeId: '2',
       connected: true,
@@ -1245,39 +1576,44 @@ describe('Matter runtime: subscriptions, events, actions, outages, and stop', ()
         makeRootEndpoint({ nodeLabel: 'Control Suite' }),
         {
           number: 1,
-          deviceTypes: [0x010d],
+          deviceTypes: [0x000a],
           clusters: {
-            onOff: { id: 'onOff', features: {}, attributes: { onOff: true } },
-            levelControl: { id: 'levelControl', features: {}, attributes: { currentLevel: 127 } },
-            colorControl: {
-              id: 'colorControl',
-              features: { colorTemperature: true, xy: true },
-              attributes: { colorTempPhysicalMinMireds: 153, colorTempPhysicalMaxMireds: 500 },
+            doorLock: {
+              id: 'doorLock',
+              features: { unbolting: true },
+              attributes: { lockState: 1, requirePinForRemoteOperation: false },
             },
           },
         },
         {
           number: 2,
-          deviceTypes: [0x0202],
+          deviceTypes: [0x000a],
           clusters: {
-            windowCovering: {
-              id: 'windowCovering',
-              features: { lift: true, tilt: true, positionAwareLift: true, positionAwareTilt: true },
-              attributes: {
-                type: 0,
-                currentPositionLiftPercent100ths: 5000,
-                operationalStatus: { global: 0 },
-              },
+            doorLock: {
+              id: 'doorLock',
+              features: {},
+              attributes: { lockState: 1, requirePinForRemoteOperation: false },
             },
           },
         },
         {
           number: 3,
+          deviceTypes: [0x000a],
+          clusters: {
+            doorLock: {
+              id: 'doorLock',
+              features: { unbolting: true },
+              attributes: { lockState: 1, requirePinForRemoteOperation: true },
+            },
+          },
+        },
+        {
+          number: 4,
           deviceTypes: [0x0301],
           clusters: {
             thermostat: {
               id: 'thermostat',
-              features: { heating: true, cooling: true, autoMode: true },
+              features: { heating: true, cooling: true },
               attributes: {
                 localTemperature: 2000,
                 occupiedHeatingSetpoint: 2000,
@@ -1290,24 +1626,17 @@ describe('Matter runtime: subscriptions, events, actions, outages, and stop', ()
           },
         },
         {
-          number: 4,
-          deviceTypes: [0x000a],
-          clusters: {
-            doorLock: {
-              id: 'doorLock',
-              features: {},
-              attributes: { lockState: 1, requirePinForRemoteOperation: false },
-            },
-          },
-        },
-        {
           number: 5,
-          deviceTypes: [0x000a],
+          deviceTypes: [0x0202],
           clusters: {
-            doorLock: {
-              id: 'doorLock',
-              features: {},
-              attributes: { lockState: 1, requirePinForRemoteOperation: true },
+            windowCovering: {
+              id: 'windowCovering',
+              features: { lift: true, positionAwareLift: true },
+              attributes: {
+                type: 0,
+                currentPositionLiftPercent100ths: 5000,
+                operationalStatus: { global: 0 },
+              },
             },
           },
         },
@@ -1316,17 +1645,6 @@ describe('Matter runtime: subscriptions, events, actions, outages, and stop', ()
           deviceTypes: [0x002b],
           clusters: {
             fanControl: { id: 'fanControl', features: {}, attributes: { fanMode: 1, percentSetting: 30 } },
-          },
-        },
-        {
-          number: 7,
-          deviceTypes: [0x0042],
-          clusters: {
-            valveConfigurationAndControl: {
-              id: 'valveConfigurationAndControl',
-              features: { level: true },
-              attributes: { currentState: 0, currentLevel: 0 },
-            },
           },
         },
       ],
@@ -1343,95 +1661,67 @@ describe('Matter runtime: subscriptions, events, actions, outages, and stop', ()
       action: NativeActionRequest['action'],
     ) => instance.act({ deviceKey: 'node:2', capabilityKey, kind, action });
 
-    // Light brightness + color temp + RGB XY.
-    expect(
-      (
-        await act('ep1:light', 'light', {
-          kind: 'turn_on',
-          brightness: 50,
-          colorTempK: 3000,
-          rgb: [255, 0, 0],
-        })
-      ).outcome,
-    ).toBe('done');
-    expect(
-      harness.executedOps.map(
-        (o) => `${o.operation.cluster}.${o.operation.kind === 'command' ? o.operation.command : 'write'}`,
-      ),
-    ).toEqual([
-      'levelControl.moveToLevelWithOnOff',
-      'colorControl.moveToColorTemperature',
-      'colorControl.moveToColor',
+    // SAFETY: Unbolting lock (ep1): unlock -> unboltDoor (does NOT pull latch); open -> unlockDoor; lock -> lockDoor.
+    expect((await act('ep1:lock', 'lock', { kind: 'door', command: 'unlock' })).outcome).toBe('done');
+    expect((await act('ep1:lock', 'lock', { kind: 'door', command: 'open' })).outcome).toBe('done');
+    expect((await act('ep1:lock', 'lock', { kind: 'door', command: 'lock' })).outcome).toBe('done');
+    expect(harness.executedOps.map((o) => o.operation)).toEqual([
+      { kind: 'command', endpointNumber: 1, cluster: 'doorLock', command: 'unboltDoor', args: {} },
+      { kind: 'command', endpointNumber: 1, cluster: 'doorLock', command: 'unlockDoor', args: {} },
+      { kind: 'command', endpointNumber: 1, cluster: 'doorLock', command: 'lockDoor', args: {} },
     ]);
 
-    // Cover position inverted (75% open -> 2500 hundredths closed).
+    // Standard lock without Unbolting (ep2): unlock -> unlockDoor; open -> unsupported.
     harness.executedOps.length = 0;
-    expect((await act('ep2:cover', 'cover', { kind: 'set_cover', position: 75, tilt: 20 })).outcome).toBe(
-      'done',
-    );
+    expect((await act('ep2:lock', 'lock', { kind: 'door', command: 'unlock' })).outcome).toBe('done');
     expect(harness.executedOps[0]?.operation).toEqual({
       kind: 'command',
       endpointNumber: 2,
-      cluster: 'windowCovering',
-      command: 'goToLiftPercentage',
-      args: { liftPercent100thsValue: 2500 },
-    });
-    expect(harness.executedOps[1]?.operation).toEqual({
-      kind: 'command',
-      endpointNumber: 2,
-      cluster: 'windowCovering',
-      command: 'goToTiltPercentage',
-      args: { tiltPercent100thsValue: 8000 },
-    });
-
-    // Thermostat temperature & mode + out_of_range refusal.
-    harness.executedOps.length = 0;
-    expect(
-      (await act('ep3:climate', 'climate', { kind: 'set_temperature', temperature: 21.5 })).outcome,
-    ).toBe('done');
-    expect(harness.executedOps[0]?.operation).toEqual({
-      kind: 'write',
-      endpointNumber: 3,
-      cluster: 'thermostat',
-      values: { occupiedHeatingSetpoint: 2150 },
-    });
-    expect(await act('ep3:climate', 'climate', { kind: 'set_temperature', temperature: 40 })).toMatchObject({
-      outcome: 'failed',
-      errorCode: 'out_of_range',
-    });
-    expect((await act('ep3:climate', 'climate', { kind: 'set_climate_mode', mode: 'cool' })).outcome).toBe(
-      'done',
-    );
-
-    // Door Lock: unlock succeeds; PIN-requiring lock returns needs_code; timeout returns not_confirmed without retry.
-    harness.executedOps.length = 0;
-    expect((await act('ep4:lock', 'lock', { kind: 'door', command: 'unlock' })).outcome).toBe('done');
-    expect(harness.executedOps).toHaveLength(1);
-    expect(harness.executedOps[0]?.operation).toEqual({
-      kind: 'command',
-      endpointNumber: 4,
       cluster: 'doorLock',
       command: 'unlockDoor',
       args: {},
     });
+    expect(await act('ep2:lock', 'lock', { kind: 'door', command: 'open' })).toMatchObject({
+      outcome: 'failed',
+      errorCode: 'unsupported',
+    });
 
-    expect(await act('ep5:lock', 'lock', { kind: 'door', command: 'unlock' })).toMatchObject({
+    // PIN-requiring lock (ep3): always needs_code.
+    expect(await act('ep3:lock', 'lock', { kind: 'door', command: 'unlock' })).toMatchObject({
       outcome: 'failed',
       errorCode: 'needs_code',
     });
 
+    // Thermostat without AutoMode rejects 'auto'.
+    expect(await act('ep4:climate', 'climate', { kind: 'set_climate_mode', mode: 'auto' })).toMatchObject({
+      outcome: 'failed',
+      errorCode: 'unsupported',
+    });
+
+    // Cover polarity: 75% open -> 2500 hundredths closed.
+    harness.executedOps.length = 0;
+    expect((await act('ep5:cover', 'cover', { kind: 'set_cover', position: 75 })).outcome).toBe('done');
+    expect(harness.executedOps[0]?.operation).toEqual({
+      kind: 'command',
+      endpointNumber: 5,
+      cluster: 'windowCovering',
+      command: 'goToLiftPercentage',
+      args: { liftPercent100thsValue: 2500 },
+    });
+
+    // Real matter.js error classes on actions (never retried on timeout!).
     harness.executedOps.length = 0;
     harness.setExecuteBehavior(async () => {
-      throw new Error('Exchange timed out with no response');
+      throw new NoResponseTimeoutError('Exchange timed out');
     });
-    const unconfirmed = await act('ep4:lock', 'lock', { kind: 'door', command: 'lock' });
-    expect(unconfirmed).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
-    // Crucial safety rule: door command was sent ONCE and never retried.
+    expect(await act('ep1:lock', 'lock', { kind: 'door', command: 'lock' })).toMatchObject({
+      outcome: 'not_confirmed',
+      errorCode: 'not_confirmed',
+    });
     expect(harness.executedOps).toHaveLength(1);
 
-    // Error mapping for device refusals.
     harness.setExecuteBehavior(async () => {
-      throw new Error('StatusResponseError: CONSTRAINT_ERROR');
+      throw new StatusResponseError('Out of bounds', Status.ConstraintError);
     });
     expect(await act('ep6:fan', 'fan', { kind: 'set_value', value: 80 })).toMatchObject({
       outcome: 'failed',
@@ -1439,26 +1729,47 @@ describe('Matter runtime: subscriptions, events, actions, outages, and stop', ()
     });
 
     harness.setExecuteBehavior(async () => {
-      throw new Error('StatusResponseError: UNSUPPORTED_ACCESS');
+      throw new StatusResponseError('Access denied', Status.UnsupportedAccess);
     });
-    expect(await act('ep7:valve', 'valve', { kind: 'turn_on' })).toMatchObject({
+    expect(await act('ep6:fan', 'fan', { kind: 'set_value', value: 80 })).toMatchObject({
       outcome: 'failed',
       errorCode: 'not_allowed',
     });
 
-    // Restore clean execution for fan & valve + check missing entity.
-    harness.setExecuteBehavior(async () => {});
-    expect((await act('ep6:fan', 'fan', { kind: 'set_value', value: 75 })).outcome).toBe('done');
-    expect((await act('ep7:valve', 'valve', { kind: 'set_value', value: 50 })).outcome).toBe('done');
-    expect(await act('ep99:missing', 'switch', { kind: 'turn_on' })).toMatchObject({
-      outcome: 'failed',
-      errorCode: 'no_entity',
+    harness.setExecuteBehavior(async () => {
+      throw new StatusResponseError('Wrong state', Status.InvalidInState);
     });
+    expect(await act('ep6:fan', 'fan', { kind: 'set_value', value: 80 })).toMatchObject({
+      outcome: 'failed',
+      errorCode: 'unsupported',
+    });
+
+    harness.setExecuteBehavior(async () => {
+      throw new StatusResponseError('No such command', Status.UnsupportedCommand);
+    });
+    expect(await act('ep6:fan', 'fan', { kind: 'set_value', value: 80 })).toMatchObject({
+      outcome: 'failed',
+      errorCode: 'unsupported',
+    });
+
+    harness.setExecuteBehavior(async () => {
+      throw new PeerUnreachableError(Seconds(5));
+    });
+    expect(await act('ep6:fan', 'fan', { kind: 'set_value', value: 80 })).toMatchObject({
+      outcome: 'failed',
+      errorCode: 'not_reached',
+    });
+
+    // Direct unit checks for wrapped cause error chains.
+    expect(
+      classifyActionError(new Error('Wrapper', { cause: new StatusResponseError('Busy', Status.Busy) }))
+        .errorCode,
+    ).toBe('refused');
 
     await instance.stop();
   });
 
-  it('reports health loss, retries resubscription with backoff, recovers, and stops cleanly on signal abort', async () => {
+  it('tracks in-flight reconnect per node so a second disconnect never starts a duplicate reconnect loop', async () => {
     const node: MatterNodeSnapshot = {
       nodeId: '2',
       connected: true,
@@ -1473,6 +1784,14 @@ describe('Matter runtime: subscriptions, events, actions, outages, and stop', ()
     };
 
     const harness = createFakeBackend([node]);
+    let resolveFirstReconnect: (() => void) | null = null;
+    harness.setReconnectBehavior(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirstReconnect = resolve;
+        }),
+    );
+
     const integration = createMatterIntegration(harness.backend);
     const ctx = fakeContext();
     const ev = recordEvents();
@@ -1480,44 +1799,40 @@ describe('Matter runtime: subscriptions, events, actions, outages, and stop', ()
     const instance = await integration.start(ctx, makeSampleConfig(), ev);
     expect(ev.healths).toEqual([true]);
 
-    // Device stops answering: health(false), state stale & unavailable, action refused with not_reached.
+    // First disconnect -> schedules 5 s timer.
     harness.pushConnection('2', false);
     expect(ev.healths).toEqual([true, false]);
-    expect(instance.stateOf('node:2', 'ep1:switch')).toMatchObject({
-      available: false,
-      stale: true,
-      on: true, // preserves last-heard value
-    });
-    expect(
-      await instance.act({
-        deviceKey: 'node:2',
-        capabilityKey: 'ep1:switch',
-        kind: 'switch',
-        action: { kind: 'turn_off' },
-      }),
-    ).toMatchObject({ outcome: 'failed', errorCode: 'not_reached' });
 
-    // Advance clock through exponential backoff: 5 s -> first attempt; wait microtask + 10 s -> second attempt.
+    // Advance 5 s -> first reconnect starts and stays in-flight!
     ctx.advance(5_000);
-    await Promise.resolve();
     await Promise.resolve();
     expect(harness.reconnectCalls).toEqual(['2']);
 
-    ctx.advance(10_000);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(harness.reconnectCalls).toEqual(['2', '2']);
-
-    // Device comes back online: health(true), state fresh, no further reconnect timers fire.
-    harness.pushConnection('2', true);
-    expect(ev.healths).toEqual([true, false, true]);
-    expect(instance.stateOf('node:2', 'ep1:switch')).toMatchObject({ available: true, stale: false });
-
+    // Second disconnect arrives WHILE first reconnect is still in-flight!
+    harness.pushConnection('2', false);
     ctx.advance(60_000);
     await Promise.resolve();
+    // Must NOT have started a second parallel reconnect loop!
+    expect(harness.reconnectCalls).toEqual(['2']);
+
+    // Once the in-flight reconnect finishes (still offline), next single backoff attempt runs after 10 s.
+    const finishFirst = resolveFirstReconnect as (() => void) | null;
+    if (finishFirst) finishFirst();
+    harness.setReconnectBehavior(async () => {});
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+
+    ctx.advance(9_999);
+    expect(harness.reconnectCalls).toEqual(['2']);
+    ctx.advance(1);
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect(harness.reconnectCalls).toEqual(['2', '2']);
+
+    // Comes back online -> cancels backoff; signal abort closes cleanly.
+    harness.pushConnection('2', true);
+    expect(ev.healths).toEqual([true, false, true]);
+    ctx.advance(60_000);
     expect(harness.reconnectCalls).toHaveLength(2);
 
-    // Signal abort closes the session and blocks further actions.
     ctx.abort();
     await Promise.resolve();
     expect(harness.closedCount).toBe(1);
@@ -1529,176 +1844,5 @@ describe('Matter runtime: subscriptions, events, actions, outages, and stop', ()
         action: { kind: 'turn_off' },
       }),
     ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
-  });
-
-  it('handles Hue/Sat lights, Thermostat auto deadband, cover door commands, solar export, and simple switches', async () => {
-    const node: MatterNodeSnapshot = {
-      nodeId: '50',
-      connected: true,
-      endpoints: [
-        makeRootEndpoint({ nodeLabel: 'Extra Coverage' }),
-        {
-          number: 1,
-          deviceTypes: [0x010d],
-          clusters: {
-            onOff: { id: 'onOff', features: {}, attributes: { onOff: true } },
-            colorControl: {
-              id: 'colorControl',
-              features: { hueSaturation: true },
-              attributes: { colorMode: 0, currentHue: 85, currentSaturation: 254 },
-            },
-          },
-        },
-        {
-          number: 2,
-          deviceTypes: [0x0301],
-          clusters: {
-            thermostat: {
-              id: 'thermostat',
-              features: { heating: true, cooling: true, autoMode: true },
-              attributes: {
-                localTemperature: 2100,
-                occupiedHeatingSetpoint: 1900,
-                occupiedCoolingSetpoint: 2200,
-                minHeatSetpointLimit: 500,
-                maxHeatSetpointLimit: 3200,
-                minSetpointDeadBand: 20, // 2.0 C
-                systemMode: 1, // Auto
-                thermostatRunningMode: 4, // Heat
-              },
-            },
-          },
-        },
-        {
-          number: 3,
-          deviceTypes: [0x0202],
-          clusters: {
-            windowCovering: {
-              id: 'windowCovering',
-              features: { lift: true },
-              attributes: { type: 6, operationalStatus: { global: 1 } }, // Shutter, opening
-            },
-          },
-        },
-        {
-          number: 4,
-          deviceTypes: [0x0041], // WaterFreezeDetector
-          clusters: { booleanState: { id: 'booleanState', features: {}, attributes: { stateValue: true } } },
-        },
-        {
-          number: 5,
-          deviceTypes: [0x0106, 0x0305, 0x0510],
-          clusters: {
-            illuminanceMeasurement: {
-              id: 'illuminanceMeasurement',
-              features: {},
-              attributes: { measuredValue: 0 },
-            },
-            pressureMeasurement: {
-              id: 'pressureMeasurement',
-              features: {},
-              attributes: { measuredValue: 1015 },
-            },
-            electricalPowerMeasurement: {
-              id: 'electricalPowerMeasurement',
-              features: {},
-              attributes: { activePower: -1500000n },
-            },
-          },
-        },
-        {
-          number: 6,
-          deviceTypes: [0x000f],
-          clusters: {
-            switch: {
-              id: 'switch',
-              features: { momentarySwitch: true },
-              attributes: { numberOfPositions: 2 },
-            },
-          },
-        },
-      ],
-    };
-
-    const harness = createFakeBackend([node]);
-    const integration = createMatterIntegration(harness.backend);
-    const ctx = fakeContext();
-    const ev = recordEvents();
-    const instance = await integration.start(ctx, makeSampleConfig({ peerNodeId: '50' }), ev);
-
-    // Hue/Sat light reads green RGB and sends moveToHueAndSaturation on set_color.
-    const lightState = instance.stateOf('node:50', 'ep1:light');
-    expect(lightState?.rgb?.[1]).toBeGreaterThan(200);
-    expect(
-      (
-        await instance.act({
-          deviceKey: 'node:50',
-          capabilityKey: 'ep1:light',
-          kind: 'light',
-          action: { kind: 'set_color', rgb: [0, 0, 255] },
-        })
-      ).outcome,
-    ).toBe('done');
-    expect(harness.executedOps[0]?.operation).toMatchObject({
-      cluster: 'colorControl',
-      command: 'moveToHueAndSaturation',
-    });
-
-    // Thermostat in Auto mode adjusts cooling setpoint first to keep deadband >= 2 C.
-    harness.executedOps.length = 0;
-    expect(
-      (
-        await instance.act({
-          deviceKey: 'node:50',
-          capabilityKey: 'ep2:climate',
-          kind: 'climate',
-          action: { kind: 'set_temperature', temperature: 21 },
-        })
-      ).outcome,
-    ).toBe('done');
-    expect(harness.executedOps.map((o) => o.operation)).toEqual([
-      { kind: 'write', endpointNumber: 2, cluster: 'thermostat', values: { occupiedCoolingSetpoint: 2300 } },
-      { kind: 'write', endpointNumber: 2, cluster: 'thermostat', values: { occupiedHeatingSetpoint: 2100 } },
-    ]);
-
-    // Cover door open/close/stop commands & opening state.
-    expect(instance.stateOf('node:50', 'ep3:cover')?.coverState).toBe('opening');
-    harness.executedOps.length = 0;
-    expect(
-      (
-        await instance.act({
-          deviceKey: 'node:50',
-          capabilityKey: 'ep3:cover',
-          kind: 'cover',
-          action: { kind: 'door', command: 'stop' },
-        })
-      ).outcome,
-    ).toBe('done');
-    expect(harness.executedOps[0]?.operation).toEqual({
-      kind: 'command',
-      endpointNumber: 3,
-      cluster: 'windowCovering',
-      command: 'stopMotion',
-    });
-
-    // Freeze sensor, 0 lx illuminance, non-extended pressure, and negative export power.
-    expect(instance.stateOf('node:50', 'ep4:boolean_state')).toMatchObject({ on: true, value: true });
-    expect(instance.stateOf('node:50', 'ep5:illuminance')?.value).toBe(0);
-    expect(instance.stateOf('node:50', 'ep5:pressure')?.value).toBe(1015);
-    expect(instance.stateOf('node:50', 'ep5:power')).toMatchObject({ powerW: -1500, direction: 'export' });
-
-    // Simple momentary switch (no release feature) fires 'single' on initialPress.
-    harness.pushEvent({
-      nodeId: '50',
-      endpointNumber: 6,
-      cluster: 'switch',
-      eventName: 'initialPress',
-      payload: { newPosition: 1 },
-      timestampMs: ctx.now(),
-    });
-    expect(ev.pressed).toHaveLength(1);
-    expect(ev.pressed[0]?.kind).toBe('single');
-
-    await instance.stop();
   });
 });

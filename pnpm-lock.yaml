@@ -183,6 +183,9 @@ importers:
       '@matter/main':
         specifier: ^0.18.1
         version: 0.18.1
+      '@matter/nodejs':
+        specifier: ^0.18.1
+        version: 0.18.1
       '@whombat/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -9181,7 +9184,6 @@ snapshots:
       '@matter/node': 0.18.1
       '@matter/protocol': 0.18.1
       '@matter/types': 0.18.1
-    optional: true
 
   '@matter/protocol@0.18.1':
     dependencies:

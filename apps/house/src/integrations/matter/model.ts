@@ -55,7 +55,7 @@ export type CapabilityDriver =
   | { type: 'switch' }
   | { type: 'cover'; supportsPosition: boolean; supportsTilt: boolean }
   | { type: 'climate'; hasHeating: boolean; hasCooling: boolean; hasAuto: boolean }
-  | { type: 'lock'; needsCode: boolean }
+  | { type: 'lock'; needsCode: boolean; hasUnbolting: boolean }
   | { type: 'door_contact' }
   | { type: 'fan' }
   | { type: 'occupancy' }
@@ -73,7 +73,7 @@ export type CapabilityDriver =
   | { type: 'current' }
   | { type: 'energy_imported' }
   | { type: 'energy_exported' }
-  | { type: 'button'; hasRelease: boolean }
+  | { type: 'button'; hasRelease: boolean; hasMultiPress: boolean }
   | { type: 'valve'; hasLevel: boolean }
   | { type: 'air_quality' }
   | { type: 'concentration'; clusterId: string; defaultUnit: string | null }

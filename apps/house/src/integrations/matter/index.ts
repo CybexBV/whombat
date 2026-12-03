@@ -1,7 +1,8 @@
-// Whombat House native integration for Matter (`id: 'matter'`) as a Matter controller using `@matter/main`
-// (matter.js 0.18+ `ServerNode` + `ControllerBehavior` + `ClientNode` API, no BLE or native addons).
+// Whombat House native integration for Matter (`id: 'matter'`) as a single Matter controller per box
+// (`single: true`, one fabric, fixed UDP 5541) using `@matter/main` with no BLE or native addons.
+import './bootstrap.js';
 import { randomBytes } from 'node:crypto';
-import type { HouseCapabilityState, HouseNativeFound, HouseSetupStep } from '@whombat/core';
+import type { HouseCapabilityState, HouseNativeFound, HouseSetupAnswer, HouseSetupStep } from '@whombat/core';
 import {
   type AnyIntegration,
   defineIntegration,
@@ -29,15 +30,21 @@ import {
   type MatterConfig,
   MatterConfigSchema,
   type MatterControllerBackend,
+  MatterFabricMismatchError,
+  type MatterPeerRecord,
+  type MatterRuntimeSession,
   matterJsBackend,
 } from './controller.js';
 import {
+  type CommissionableMdnsRecord,
   classifyCommissionError,
   isIpv4Address,
   isLikelyThreadTarget,
   matchesPairingCode,
+  type ParsedPairingCode,
   parseCommissionableMdns,
   parseMatterPairingCode,
+  stripIpv6Decorations,
 } from './pairing.js';
 
 const MDNS_DISCOVER_WAIT_MS = 3000;
@@ -46,38 +53,24 @@ const COMMISSION_TIMEOUT_MS = 90_000;
 const RECONNECT_INITIAL_MS = 5_000;
 const RECONNECT_MAX_MS = 60_000;
 
-export const MATTER_TEXT_KEYS = ['matter.pairing_code'] as const;
+export const MATTER_TEXT_KEYS = [
+  'matter.pairing_code',
+  'matter.pairing_code.label',
+  'matter.pairing_code.hint',
+] as const;
 
 const PAIRING_CODE_STEP: HouseSetupStep = {
-  kind: 'pin',
+  kind: 'form',
   stepKey: 'matter.pairing_code',
-  length: 64,
-};
-
-const MATTER_DEVICE_TYPE_LABELS: Record<number, string> = {
-  10: 'Matter lock',
-  15: 'Matter button',
-  19: 'Matter bridge',
-  21: 'Matter contact sensor',
-  43: 'Matter fan',
-  44: 'Matter air quality sensor',
-  66: 'Matter water valve',
-  67: 'Matter water leak detector',
-  118: 'Matter smoke & CO alarm',
-  256: 'Matter light',
-  257: 'Matter dimmable light',
-  266: 'Matter plug',
-  267: 'Matter dimmable plug',
-  268: 'Matter light',
-  269: 'Matter color light',
-  271: 'Matter switch',
-  514: 'Matter blind',
-  769: 'Matter thermostat',
-  770: 'Matter temperature sensor',
-  773: 'Matter pressure sensor',
-  775: 'Matter humidity sensor',
-  262: 'Matter light sensor',
-  263: 'Matter occupancy sensor',
+  fields: [
+    {
+      key: 'code',
+      kind: 'text',
+      labelKey: 'matter.pairing_code.label',
+      hintKey: 'matter.pairing_code.hint',
+      optional: false,
+    },
+  ],
 };
 
 interface MatterSetupState {
@@ -90,12 +83,51 @@ function preferredAddress(addresses: readonly string[]): string | null {
   return ipv4 ?? addresses[0] ?? null;
 }
 
-function stableFoundKey(record: ReturnType<typeof parseCommissionableMdns>): string {
+function stableFoundKey(record: CommissionableMdnsRecord): string {
   if (record.rotatingId) return `matter:ri:${record.rotatingId}`;
   if (record.vendorId !== null && record.discriminator !== null) {
     return `matter:vp:${record.vendorId}:${record.productId ?? 0}:d:${record.discriminator}`;
   }
   return `matter:mdns:${record.instanceName}`;
+}
+
+function parseTypedHostPort(rawHost: string | null): { host: string | null; port: number | null } {
+  if (!rawHost) return { host: null, port: null };
+  const trimmed = rawHost.trim();
+  if (!trimmed) return { host: null, port: null };
+  // Bracketed IPv6 with optional port: `[fd00:db8::1]:5540`
+  const bracketed = /^\[([^\]]+)\](?::(\d+))?$/.exec(trimmed);
+  if (bracketed) {
+    const port = bracketed[2] ? Number.parseInt(bracketed[2], 10) : null;
+    return {
+      host: bracketed[1] ?? null,
+      port: port && port >= 1 && port <= 65535 ? port : null,
+    };
+  }
+  // Single colon -> IPv4 or hostname with port; multiple colons -> bare IPv6 literal.
+  const firstColon = trimmed.indexOf(':');
+  if (firstColon >= 0 && firstColon === trimmed.lastIndexOf(':')) {
+    const hostPart = trimmed.slice(0, firstColon).trim();
+    const portPart = trimmed.slice(firstColon + 1).trim();
+    if (/^\d+$/.test(portPart)) {
+      const port = Number.parseInt(portPart, 10);
+      if (hostPart && port >= 1 && port <= 65535) {
+        return { host: hostPart, port };
+      }
+    }
+  }
+  return { host: trimmed, port: null };
+}
+
+function extractPairingCodeFromAnswer(answer: HouseSetupAnswer): string | null {
+  if (answer.kind !== 'form') return null;
+  const raw = answer.values.code;
+  return typeof raw === 'string' ? raw : null;
+}
+
+function parseNodeIdFromDeviceKey(deviceKey: string): string | null {
+  const match = /^node:([^:]+)(?::bridge:.+)?$/.exec(deviceKey);
+  return match?.[1] ?? null;
 }
 
 function stableDeviceKeySignature(devices: readonly NativeDevice[]): string {
@@ -123,6 +155,114 @@ function capabilityStateChanged(prev: HouseCapabilityState | undefined, next: Ho
   return JSON.stringify(prevRest) !== JSON.stringify(nextRest);
 }
 
+async function probeMdnsForPairing(
+  ctx: IntegrationContext,
+  parsed: ParsedPairingCode,
+): Promise<{ matchingRecords: CommissionableMdnsRecord[]; hasThreadBorderRouter: boolean }> {
+  try {
+    const [commissionable, borderRouters] = await Promise.all([
+      ctx.mdns('_matterc._udp', MDNS_DISCOVER_WAIT_MS).catch(() => []),
+      ctx.mdns('_meshcop._udp', MDNS_THREAD_PROBE_WAIT_MS).catch(() => []),
+    ]);
+    const matchingRecords = commissionable
+      .map(parseCommissionableMdns)
+      .filter((r) => r.commissioningMode > 0 && matchesPairingCode(r, parsed));
+    return { matchingRecords, hasThreadBorderRouter: borderRouters.length > 0 };
+  } catch {
+    return { matchingRecords: [], hasThreadBorderRouter: false };
+  }
+}
+
+function isFoundAlreadyCommissioned(
+  found: HouseNativeFound | null,
+  peers: readonly MatterPeerRecord[],
+): boolean {
+  if (!found) return false;
+  if (found.alreadySetUp) return true;
+  return peers.some((p) => p.foundKey === found.key || p.uniqueKey === found.key);
+}
+
+/**
+ * Checks BEFORE starting PASE / commissioning whether the device being set up is already a peer on this
+ * controller, preventing orphan pairings from being left on an already-commissioned device.
+ */
+function isDuplicatePeerBeforePairing(input: {
+  state: MatterSetupState;
+  parsed: ParsedPairingCode;
+  matchingRecords: readonly CommissionableMdnsRecord[];
+  directHost: string | null;
+  peers: readonly MatterPeerRecord[];
+  session: MatterRuntimeSession;
+}): boolean {
+  if (isFoundAlreadyCommissioned(input.state.found, input.peers)) return true;
+
+  // Match commissionable mDNS keys (rotatingId / vendor+product+discriminator) against recorded peers.
+  for (const rec of input.matchingRecords) {
+    const key = stableFoundKey(rec);
+    if (input.peers.some((p) => p.foundKey === key)) return true;
+  }
+
+  // Collect normalized IP addresses already owned by commissioned peers on our fabric.
+  const peerIpMap = new Map<string, Set<string>>();
+  for (const peer of input.peers) {
+    const ips = new Set<string>();
+    for (const addr of peer.addresses ?? []) {
+      const norm = stripIpv6Decorations(addr);
+      if (norm) ips.add(norm);
+    }
+    for (const addr of input.session.peerAddresses?.(peer.nodeId) ?? []) {
+      const norm = stripIpv6Decorations(addr);
+      if (norm) ips.add(norm);
+    }
+    if (ips.size > 0) peerIpMap.set(peer.nodeId, ips);
+  }
+
+  const candidateIps = new Set<string>();
+  if (input.directHost) {
+    const norm = stripIpv6Decorations(input.directHost);
+    if (norm) candidateIps.add(norm);
+  }
+  if (input.state.found?.host) {
+    const norm = stripIpv6Decorations(input.state.found.host);
+    if (norm) candidateIps.add(norm);
+  }
+  for (const rec of input.matchingRecords) {
+    for (const addr of rec.addresses) {
+      const norm = stripIpv6Decorations(addr);
+      if (norm) candidateIps.add(norm);
+    }
+  }
+
+  if (candidateIps.size === 0) return false;
+
+  for (const peer of input.peers) {
+    const knownIps = peerIpMap.get(peer.nodeId);
+    if (!knownIps) continue;
+    const sharesIp = [...candidateIps].some((ip) => knownIps.has(ip));
+    if (!sharesIp) continue;
+    // If vendor/product IDs are present on both sides and disagree, it is a different device reusing an IP.
+    if (
+      input.parsed.vendorId !== undefined &&
+      peer.vendorId !== undefined &&
+      peer.vendorId !== null &&
+      input.parsed.vendorId !== peer.vendorId
+    ) {
+      continue;
+    }
+    if (
+      input.parsed.productId !== undefined &&
+      peer.productId !== undefined &&
+      peer.productId !== null &&
+      input.parsed.productId !== peer.productId
+    ) {
+      continue;
+    }
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Creates the Matter `IntegrationDefinition` bound to `backend`. Production exports `matter` using
  * `matterJsBackend`; tests pass a recorded-reply backend so no real sockets or devices are touched.
@@ -132,6 +272,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
     id: 'matter',
     configVersion: MATTER_CONFIG_VERSION,
     sharing: 'shared',
+    single: true,
     network: {
       mdns: ['_matterc._udp', '_matter._tcp', '_meshcop._udp'],
       udpListen: [
@@ -162,12 +303,12 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
         if (rec.commissioningMode <= 0) continue;
         const key = stableFoundKey(rec);
         if (byKey.has(key)) continue;
-        const model = rec.deviceType !== null ? (MATTER_DEVICE_TYPE_LABELS[rec.deviceType] ?? null) : null;
         byKey.set(key, {
           integration: 'matter',
           key,
           name: (rec.deviceName ?? rec.instanceName).slice(0, 120),
-          model,
+          // Commissionable mDNS TXT only carries numeric device-type codes, never a real model string.
+          model: null,
           host: preferredAddress(rec.addresses),
           port: rec.port > 0 && rec.port <= 65535 ? rec.port : null,
           alreadySetUp: false,
@@ -201,7 +342,8 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           ? (rawState as MatterSetupState)
           : { found: null, host: null };
 
-      if (answer.kind !== 'pin') {
+      const rawCode = extractPairingCodeFromAnswer(answer);
+      if (rawCode === null) {
         return {
           kind: 'error',
           errorCode: 'wrong_code',
@@ -211,7 +353,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
         };
       }
 
-      const parsed = parseMatterPairingCode(answer.pin);
+      const parsed = parseMatterPairingCode(rawCode);
       if (!parsed.ok) {
         return {
           kind: 'error',
@@ -222,58 +364,44 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
         };
       }
 
-      // Probe mDNS to identify matching commissionable devices and Thread border routers so an unreachable
-      // Thread device reports `thread_not_reached` instead of a generic failure.
-      let matchingRecords: ReturnType<typeof parseCommissionableMdns>[] = [];
-      let hasThreadBorderRouter = false;
-      try {
-        const [commissionable, borderRouters] = await Promise.all([
-          ctx.mdns('_matterc._udp', MDNS_DISCOVER_WAIT_MS).catch(() => []),
-          ctx.mdns('_meshcop._udp', MDNS_THREAD_PROBE_WAIT_MS).catch(() => []),
-        ]);
-        hasThreadBorderRouter = borderRouters.length > 0;
-        matchingRecords = commissionable
-          .map(parseCommissionableMdns)
-          .filter((r) => r.commissioningMode > 0 && matchesPairingCode(r, parsed.parsed));
-      } catch {
-        // Discovery probe is advisory; commissioning itself handles missing mDNS.
-      }
-
-      const directHost = state.host ?? state.found?.host ?? null;
-      const directPort = state.host ? null : (state.found?.port ?? null);
+      const { matchingRecords, hasThreadBorderRouter } = await probeMdnsForPairing(ctx, parsed.parsed);
+      // Only pass a direct address when the person explicitly typed one; discovered devices commission via
+      // matter.js's own mDNS discovery so every advertised IPv4 and IPv6 address is tried.
+      const { host: directHost, port: directPort } = parseTypedHostPort(state.host);
 
       const candidateAddresses: string[] = [];
       if (directHost) candidateAddresses.push(directHost);
-      for (const rec of matchingRecords) {
-        candidateAddresses.push(...rec.addresses);
-      }
+      if (state.found?.host) candidateAddresses.push(state.found.host);
+      for (const rec of matchingRecords) candidateAddresses.push(...rec.addresses);
 
       const likelyThread = isLikelyThreadTarget({
         addresses: candidateAddresses,
         hasThreadBorderRouter,
       });
-      const foundCandidate = Boolean(directHost) || matchingRecords.length > 0;
+      const foundCandidate = Boolean(directHost) || Boolean(state.found?.host) || matchingRecords.length > 0;
+      const foundKey = state.found?.key ?? (matchingRecords[0] ? stableFoundKey(matchingRecords[0]) : null);
 
-      const controllerId = `ctrl-${randomBytes(6).toString('hex')}`;
+      const controllerId = `matter-${randomBytes(6).toString('hex')}`;
       try {
-        const outcome = await backend.commission(ctx, {
+        const outcome = await backend.commissionInitial(ctx, {
           controllerId,
           adminFabricLabel: DEFAULT_FABRIC_LABEL,
           pairing: parsed.parsed,
           directHost,
           directPort,
+          foundKey,
           timeoutMs: COMMISSION_TIMEOUT_MS,
           signal: ctx.signal,
         });
         return {
           kind: 'done',
           config: outcome.config,
-          title: outcome.title,
-          uniqueKey: outcome.uniqueKey,
+          title: 'Matter',
+          uniqueKey: 'matter',
         };
       } catch (err) {
         const classified = classifyCommissionError(err, { likelyThread, foundCandidate });
-        ctx.log.warn('Matter commissioning failed', {
+        ctx.log.warn('Matter initial commissioning failed', {
           errorCode: classified.errorCode,
           likelyThread,
           foundCandidate,
@@ -289,10 +417,18 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
       }
     },
 
+    async remove(ctx, config): Promise<void> {
+      await backend.removeAll(ctx, config);
+    },
+
     async start(ctx, config, events): Promise<IntegrationInstance> {
       let stopped = false;
       let lastHealth: boolean | null = null;
       let lastDeviceSig = '';
+      let currentConfig: MatterConfig = {
+        ...config,
+        peers: config.peers.map((p) => ({ ...p })),
+      };
 
       const nodeSnapshots = new Map<string, MatterNodeSnapshot>();
       let currentDevices: NativeDevice[] = [];
@@ -300,8 +436,9 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
       const states = new Map<string, HouseCapabilityState>();
       const bindingToNodeId = new Map<string, string>();
       const reconnectTimers = new Map<string, { timer: { cancel(): void }; delayMs: number }>();
+      const inFlightReconnects = new Set<string>();
 
-      let session: Awaited<ReturnType<MatterControllerBackend['start']>> | null = null;
+      let session: MatterRuntimeSession | null = null;
 
       const cancelReconnect = (nodeId: string): void => {
         const entry = reconnectTimers.get(nodeId);
@@ -312,14 +449,24 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
       };
 
       const scheduleReconnect = (nodeId: string): void => {
-        if (stopped || ctx.signal.aborted || reconnectTimers.has(nodeId)) return;
+        if (stopped || ctx.signal.aborted || reconnectTimers.has(nodeId) || inFlightReconnects.has(nodeId)) {
+          return;
+        }
         const scheduleAttempt = (delayMs: number): void => {
-          if (stopped || ctx.signal.aborted) return;
+          if (
+            stopped ||
+            ctx.signal.aborted ||
+            reconnectTimers.has(nodeId) ||
+            inFlightReconnects.has(nodeId)
+          ) {
+            return;
+          }
           const timer = ctx.setTimeout(() => {
             reconnectTimers.delete(nodeId);
-            if (stopped || ctx.signal.aborted) return;
+            if (stopped || ctx.signal.aborted || inFlightReconnects.has(nodeId)) return;
             const current = nodeSnapshots.get(nodeId);
-            if (current?.connected) return;
+            if (!current || current.connected) return;
+            inFlightReconnects.add(nodeId);
             void session
               ?.reconnect(nodeId)
               .catch((err) => {
@@ -329,7 +476,15 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
                 });
               })
               .finally(() => {
-                if (!stopped && !ctx.signal.aborted && !nodeSnapshots.get(nodeId)?.connected) {
+                inFlightReconnects.delete(nodeId);
+                if (
+                  !stopped &&
+                  !ctx.signal.aborted &&
+                  nodeSnapshots.has(nodeId) &&
+                  !nodeSnapshots.get(nodeId)?.connected &&
+                  !reconnectTimers.has(nodeId) &&
+                  !inFlightReconnects.has(nodeId)
+                ) {
                   scheduleAttempt(Math.min(RECONNECT_MAX_MS, delayMs * 2));
                 }
               });
@@ -341,10 +496,11 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
 
       const updateHealth = (): void => {
         if (stopped) return;
-        const anyConnected = [...nodeSnapshots.values()].some((n) => n.connected);
-        if (lastHealth !== anyConnected) {
-          lastHealth = anyConnected;
-          events.health(anyConnected);
+        const healthy =
+          nodeSnapshots.size === 0 ? true : [...nodeSnapshots.values()].some((n) => n.connected);
+        if (lastHealth !== healthy) {
+          lastHealth = healthy;
+          events.health(healthy);
         }
       };
 
@@ -390,7 +546,6 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           }
         }
 
-        // Prune removed capability states.
         for (const oldId of [...states.keys()]) {
           if (!nextBindings.has(oldId)) states.delete(oldId);
         }
@@ -468,21 +623,85 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
             }
           }
         },
+
+        onFabricStorageChange(fabricStorage: MatterConfig['fabricStorage']): void {
+          if (stopped) return;
+          currentConfig = { ...currentConfig, fabricStorage };
+          events.config?.(currentConfig);
+        },
       };
 
-      session = await backend.start(ctx, config, callbacks);
+      const makeFabricMismatchInstance = (actualFabricId: string | null): IntegrationInstance => {
+        ctx.log.error(
+          'Matter fabric ID does not match sealed config; refusing to start or create a new fabric',
+          {
+            expectedFabricId: config.fabricId,
+            actualFabricId,
+          },
+        );
+        events.health(false);
+        return {
+          devices: () => [],
+          stateOf: () => null,
+          async act(): Promise<NativeActionResult> {
+            return {
+              outcome: 'failed',
+              errorCode: 'unavailable',
+              detail: 'Matter fabric credentials do not match sealed configuration.',
+            };
+          },
+          async beginSetup(from): Promise<SetupResult<unknown>> {
+            return {
+              kind: 'error',
+              errorCode: 'failed',
+              detail: 'Matter fabric credentials do not match sealed configuration.',
+              step: null,
+              state: { found: from.found, host: from.host },
+            };
+          },
+          async continueSetup(state): Promise<SetupResult<unknown>> {
+            return {
+              kind: 'error',
+              errorCode: 'failed',
+              detail: 'Matter fabric credentials do not match sealed configuration.',
+              step: null,
+              state,
+            };
+          },
+          async removeDevice(): Promise<void> {},
+          async stop(): Promise<void> {},
+        };
+      };
+
+      try {
+        session = await backend.start(ctx, currentConfig, callbacks);
+      } catch (err) {
+        if (err instanceof MatterFabricMismatchError) {
+          return makeFabricMismatchInstance(err.loadedFabricIds[0] ?? null);
+        }
+        throw err;
+      }
+
+      if (session.fabricId !== currentConfig.fabricId) {
+        const actualFabricId = session.fabricId;
+        await session.close().catch(() => {});
+        session = null;
+        return makeFabricMismatchInstance(actualFabricId);
+      }
 
       for (const snap of session.snapshots()) {
         nodeSnapshots.set(snap.nodeId, snap);
         if (!snap.connected) scheduleReconnect(snap.nodeId);
       }
-      if (nodeSnapshots.size === 0) {
-        nodeSnapshots.set(config.peerNodeId, {
-          nodeId: config.peerNodeId,
-          connected: false,
-          endpoints: [],
-        });
-        scheduleReconnect(config.peerNodeId);
+      for (const peer of currentConfig.peers) {
+        if (!nodeSnapshots.has(peer.nodeId)) {
+          nodeSnapshots.set(peer.nodeId, {
+            nodeId: peer.nodeId,
+            connected: false,
+            endpoints: [],
+          });
+          scheduleReconnect(peer.nodeId);
+        }
       }
       rebuildFromSnapshots(true);
 
@@ -490,6 +709,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
         if (stopped) return;
         stopped = true;
         for (const id of [...reconnectTimers.keys()]) cancelReconnect(id);
+        inFlightReconnects.clear();
         const s = session;
         session = null;
         if (s) {
@@ -514,6 +734,187 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
         devices: () => [...currentDevices],
 
         stateOf: (deviceKey, capabilityKey) => states.get(bindingId(deviceKey, capabilityKey)) ?? null,
+
+        async beginSetup(from): Promise<SetupResult<unknown>> {
+          const host = from.host?.trim() ? from.host.trim() : null;
+          const state: MatterSetupState = { found: from.found, host };
+          if (isFoundAlreadyCommissioned(from.found, currentConfig.peers)) {
+            return {
+              kind: 'error',
+              errorCode: 'already_set_up',
+              detail: null,
+              step: null,
+              state,
+            };
+          }
+          return {
+            kind: 'step',
+            step: PAIRING_CODE_STEP,
+            state,
+          };
+        },
+
+        async continueSetup(rawState, answer): Promise<SetupResult<unknown>> {
+          const state: MatterSetupState =
+            rawState && typeof rawState === 'object'
+              ? (rawState as MatterSetupState)
+              : { found: null, host: null };
+
+          if (stopped || !session) {
+            return {
+              kind: 'error',
+              errorCode: 'failed',
+              detail: 'Matter controller is not running.',
+              step: null,
+              state,
+            };
+          }
+
+          const rawCode = extractPairingCodeFromAnswer(answer);
+          if (rawCode === null) {
+            return {
+              kind: 'error',
+              errorCode: 'wrong_code',
+              detail: null,
+              step: PAIRING_CODE_STEP,
+              state,
+            };
+          }
+
+          const parsed = parseMatterPairingCode(rawCode);
+          if (!parsed.ok) {
+            return {
+              kind: 'error',
+              errorCode: 'wrong_code',
+              detail: parsed.detail,
+              step: PAIRING_CODE_STEP,
+              state,
+            };
+          }
+
+          const { matchingRecords, hasThreadBorderRouter } = await probeMdnsForPairing(ctx, parsed.parsed);
+          const { host: directHost, port: directPort } = parseTypedHostPort(state.host);
+
+          // Check BEFORE pairing whether this device is already a peer on our fabric so no leftover
+          // pairing is created on the device.
+          if (
+            isDuplicatePeerBeforePairing({
+              state,
+              parsed: parsed.parsed,
+              matchingRecords,
+              directHost,
+              peers: currentConfig.peers,
+              session,
+            })
+          ) {
+            return {
+              kind: 'error',
+              errorCode: 'already_set_up',
+              detail: null,
+              step: null,
+              state,
+            };
+          }
+
+          const candidateAddresses: string[] = [];
+          if (directHost) candidateAddresses.push(directHost);
+          if (state.found?.host) candidateAddresses.push(state.found.host);
+          for (const rec of matchingRecords) candidateAddresses.push(...rec.addresses);
+
+          const likelyThread = isLikelyThreadTarget({
+            addresses: candidateAddresses,
+            hasThreadBorderRouter,
+          });
+          const foundCandidate =
+            Boolean(directHost) || Boolean(state.found?.host) || matchingRecords.length > 0;
+          const foundKey =
+            state.found?.key ?? (matchingRecords[0] ? stableFoundKey(matchingRecords[0]) : null);
+
+          try {
+            const outcome = await session.commissionPeer(ctx, {
+              pairing: parsed.parsed,
+              directHost,
+              directPort,
+              foundKey,
+              timeoutMs: COMMISSION_TIMEOUT_MS,
+              signal: ctx.signal,
+            });
+
+            // Belt-and-suspenders: if an 11-digit manual code with no pre-pairing match still revealed an
+            // already-commissioned uniqueKey, immediately unpair the duplicate so no orphan fabric remains.
+            const dupExisting = currentConfig.peers.find(
+              (p) => p.uniqueKey === outcome.peer.uniqueKey && p.nodeId !== outcome.peer.nodeId,
+            );
+            if (dupExisting) {
+              const cleanedStorage = await session.decommissionPeer(ctx, outcome.peer.nodeId);
+              currentConfig = { ...currentConfig, fabricStorage: cleanedStorage };
+              events.config?.(currentConfig);
+              return {
+                kind: 'error',
+                errorCode: 'already_set_up',
+                detail: null,
+                step: null,
+                state,
+              };
+            }
+
+            const nextPeers = [
+              ...currentConfig.peers.filter((p) => p.nodeId !== outcome.peer.nodeId),
+              outcome.peer,
+            ];
+            currentConfig = {
+              ...currentConfig,
+              peers: nextPeers,
+              fabricStorage: outcome.fabricStorage,
+            };
+            nodeSnapshots.set(outcome.snapshot.nodeId, outcome.snapshot);
+            if (outcome.snapshot.connected) cancelReconnect(outcome.snapshot.nodeId);
+            else scheduleReconnect(outcome.snapshot.nodeId);
+            rebuildFromSnapshots(true);
+            events.config?.(currentConfig);
+
+            return {
+              kind: 'done',
+              config: currentConfig,
+              title: outcome.peer.deviceName,
+              uniqueKey: 'matter',
+            };
+          } catch (err) {
+            const classified = classifyCommissionError(err, { likelyThread, foundCandidate });
+            ctx.log.warn('Matter peer commissioning failed', {
+              errorCode: classified.errorCode,
+              likelyThread,
+              foundCandidate,
+              detail: classified.detail,
+            });
+            return {
+              kind: 'error',
+              errorCode: classified.errorCode,
+              detail: classified.detail,
+              step: classified.errorCode === 'already_set_up' ? null : PAIRING_CODE_STEP,
+              state,
+            };
+          }
+        },
+
+        async removeDevice(deviceKey: string): Promise<void> {
+          if (stopped || !session) return;
+          const nodeId = parseNodeIdFromDeviceKey(deviceKey);
+          if (!nodeId) return;
+          const exists = nodeSnapshots.has(nodeId) || currentConfig.peers.some((p) => p.nodeId === nodeId);
+          if (!exists) return;
+
+          cancelReconnect(nodeId);
+          const fabricStorage = await session.decommissionPeer(ctx, nodeId);
+          nodeSnapshots.delete(nodeId);
+          currentConfig = {
+            ...currentConfig,
+            peers: currentConfig.peers.filter((p) => p.nodeId !== nodeId),
+            fabricStorage,
+          };
+          rebuildFromSnapshots(true);
+          events.config?.(currentConfig);
+        },
 
         async act(req: NativeActionRequest): Promise<NativeActionResult> {
           if (stopped || !session) {

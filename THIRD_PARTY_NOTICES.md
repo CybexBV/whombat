@@ -445,7 +445,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 |---|---|---|
 | MIT | 759 | permissive |
 | ISC | 64 | permissive |
-| Apache-2.0 | 32 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
+| Apache-2.0 | 33 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
 | BSD-2-Clause | 11 | permissive |
 | Unlicense | 7 | permissive |
@@ -619,6 +619,7 @@ Corrected from the package's own files:
 | @matter/main | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
 | @matter/model | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
 | @matter/node | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
+| @matter/nodejs | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
 | @matter/protocol | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
 | @matter/types | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
 | @mermaid-js/parser | 1.2.1 | MIT | <https://github.com/mermaid-js/mermaid/tree/develop/packages/mermaid/parser/#readme> |

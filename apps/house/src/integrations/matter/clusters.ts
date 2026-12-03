@@ -1,6 +1,6 @@
 // Pure Matter node-to-Whombat device & capability mapper (`mapNodeToDevices`). Re-exports shared model types,
 // state projection (`state.ts`), and action planning (`actions.ts`).
-import type { HouseCapabilityState } from '@whombat/core';
+import type { HouseCapabilityState, HouseNameKey } from '@whombat/core';
 import type { NativeCapability, NativeDevice } from '../integration.js';
 import { miredsToKelvin } from './color.js';
 import {
@@ -30,6 +30,9 @@ export {
   type PlanActionResult,
 } from './model.js';
 export { buildCapabilityState, mapSwitchEvent } from './state.js';
+
+/** Maximum number of reading capabilities (`sensor`, `binary`, `energy`) shown as `matter: true` per device. */
+export const MAX_MATTER_READINGS_PER_DEVICE = 4;
 
 // Matter Device Type IDs (Matter Device Library §2–§12).
 const DT_BRIDGED_NODE = 0x0013;
@@ -61,7 +64,8 @@ const PLUG_DEVICE_TYPES = new Set([DT_ON_OFF_PLUG, DT_DIMMABLE_PLUG]);
 const CONCENTRATION_CLUSTERS: readonly {
   clusterId: string;
   key: string;
-  name: string;
+  nameKey: HouseNameKey;
+  fallbackName: string;
   deviceClass: string;
   defaultUnit: string;
   matter: boolean;
@@ -69,7 +73,8 @@ const CONCENTRATION_CLUSTERS: readonly {
   {
     clusterId: 'carbonDioxideConcentrationMeasurement',
     key: 'co2',
-    name: 'CO2',
+    nameKey: 'co2',
+    fallbackName: 'CO2',
     deviceClass: 'carbon_dioxide',
     defaultUnit: 'ppm',
     matter: true,
@@ -77,7 +82,8 @@ const CONCENTRATION_CLUSTERS: readonly {
   {
     clusterId: 'pm25ConcentrationMeasurement',
     key: 'pm25',
-    name: 'PM2.5',
+    nameKey: 'pm25',
+    fallbackName: 'PM2.5',
     deviceClass: 'pm25',
     defaultUnit: 'µg/m³',
     matter: true,
@@ -85,7 +91,8 @@ const CONCENTRATION_CLUSTERS: readonly {
   {
     clusterId: 'carbonMonoxideConcentrationMeasurement',
     key: 'co_ppm',
-    name: 'Carbon monoxide level',
+    nameKey: 'co',
+    fallbackName: 'Carbon monoxide',
     deviceClass: 'carbon_monoxide',
     defaultUnit: 'ppm',
     matter: true,
@@ -93,7 +100,8 @@ const CONCENTRATION_CLUSTERS: readonly {
   {
     clusterId: 'pm10ConcentrationMeasurement',
     key: 'pm10',
-    name: 'PM10',
+    nameKey: 'pm10',
+    fallbackName: 'PM10',
     deviceClass: 'pm10',
     defaultUnit: 'µg/m³',
     matter: false,
@@ -101,7 +109,8 @@ const CONCENTRATION_CLUSTERS: readonly {
   {
     clusterId: 'pm1ConcentrationMeasurement',
     key: 'pm1',
-    name: 'PM1',
+    nameKey: 'pm1',
+    fallbackName: 'PM1',
     deviceClass: 'pm1',
     defaultUnit: 'µg/m³',
     matter: false,
@@ -109,7 +118,8 @@ const CONCENTRATION_CLUSTERS: readonly {
   {
     clusterId: 'totalVolatileOrganicCompoundsConcentrationMeasurement',
     key: 'tvoc',
-    name: 'VOCs',
+    nameKey: 'tvoc',
+    fallbackName: 'VOCs',
     deviceClass: 'volatile_organic_compounds',
     defaultUnit: 'µg/m³',
     matter: false,
@@ -117,7 +127,8 @@ const CONCENTRATION_CLUSTERS: readonly {
   {
     clusterId: 'nitrogenDioxideConcentrationMeasurement',
     key: 'no2',
-    name: 'Nitrogen dioxide',
+    nameKey: 'no2',
+    fallbackName: 'Nitrogen dioxide',
     deviceClass: 'nitrogen_dioxide',
     defaultUnit: 'µg/m³',
     matter: false,
@@ -125,7 +136,8 @@ const CONCENTRATION_CLUSTERS: readonly {
   {
     clusterId: 'ozoneConcentrationMeasurement',
     key: 'ozone',
-    name: 'Ozone',
+    nameKey: 'ozone',
+    fallbackName: 'Ozone',
     deviceClass: 'ozone',
     defaultUnit: 'µg/m³',
     matter: false,
@@ -133,7 +145,8 @@ const CONCENTRATION_CLUSTERS: readonly {
   {
     clusterId: 'formaldehydeConcentrationMeasurement',
     key: 'formaldehyde',
-    name: 'Formaldehyde',
+    nameKey: 'formaldehyde',
+    fallbackName: 'Formaldehyde',
     deviceClass: 'volatile_organic_compounds',
     defaultUnit: 'µg/m³',
     matter: false,
@@ -141,7 +154,8 @@ const CONCENTRATION_CLUSTERS: readonly {
   {
     clusterId: 'radonConcentrationMeasurement',
     key: 'radon',
-    name: 'Radon',
+    nameKey: 'radon',
+    fallbackName: 'Radon',
     deviceClass: 'aqi',
     defaultUnit: 'Bq/m³',
     matter: false,
@@ -191,7 +205,8 @@ function thermostatSupportedModes(cluster: MatterClusterSnapshot): string[] {
   const seq = num(cluster.attributes.controlSequenceOfOperation);
   const heating = Boolean(f.heating) || seq === 2 || seq === 3 || seq === 4 || seq === 5;
   const cooling = Boolean(f.cooling) || seq === 0 || seq === 1 || seq === 4 || seq === 5;
-  const auto = Boolean(f.autoMode) || (heating && cooling);
+  // Matter Thermostat §4.3: `auto` system mode is only valid when the AutoMode (AUTO) feature is active.
+  const auto = Boolean(f.autoMode);
   if (heating) modes.push('heat');
   if (cooling) modes.push('cool');
   if (auto) modes.push('auto');
@@ -208,6 +223,100 @@ function isBridgedEndpoint(ep: MatterEndpointSnapshot): boolean {
 
 function hasBatteryPowerSource(cluster: MatterClusterSnapshot): boolean {
   return Boolean(cluster.features.battery) || cluster.attributes.batPercentRemaining !== undefined;
+}
+
+function isReadingKind(kind: NativeCapability['kind']): boolean {
+  return kind === 'sensor' || kind === 'binary' || kind === 'energy';
+}
+
+function readingPriority(cap: NativeCapability): number {
+  const dc = cap.meta.deviceClass ?? '';
+  if (cap.kind === 'binary') {
+    if (dc === 'smoke') return 1;
+    if (dc === 'carbon_monoxide') return 2;
+    if (dc === 'moisture') return 3;
+    if (dc === 'door' || dc === 'opening') return 4;
+    if (dc === 'cold') return 5;
+    if (dc === 'occupancy') return 12;
+    return 30;
+  }
+  if (cap.kind === 'energy') {
+    if (dc === 'power') return 10;
+    if (dc === 'energy') return 11;
+    return 25;
+  }
+  switch (dc) {
+    case 'temperature':
+      return 8;
+    case 'humidity':
+      return 9;
+    case 'aqi':
+      return 14;
+    case 'carbon_dioxide':
+      return 15;
+    case 'pm25':
+      return 16;
+    case 'carbon_monoxide':
+      return 17;
+    case 'illuminance':
+      return 20;
+    case 'pressure':
+      return 21;
+    default:
+      return 40;
+  }
+}
+
+/**
+ * Enforces Whombat's calm card limit: at most `MAX_MATTER_READINGS_PER_DEVICE` (4) reading capabilities
+ * (`sensor`, `binary`, `energy`) per device stay `matter: true`; lower-priority readings move under More detail.
+ */
+function capMatterReadings(capabilities: NativeCapability[]): void {
+  const primaryReadingIndices: number[] = [];
+  for (let i = 0; i < capabilities.length; i++) {
+    const cap = capabilities[i];
+    if (cap && isReadingKind(cap.kind) && cap.meta.matter === true) {
+      primaryReadingIndices.push(i);
+    }
+  }
+  if (primaryReadingIndices.length <= MAX_MATTER_READINGS_PER_DEVICE) return;
+
+  primaryReadingIndices.sort((a, b) => {
+    const capA = capabilities[a] as NativeCapability;
+    const capB = capabilities[b] as NativeCapability;
+    const diff = readingPriority(capA) - readingPriority(capB);
+    return diff !== 0 ? diff : a - b;
+  });
+
+  const keep = new Set(primaryReadingIndices.slice(0, MAX_MATTER_READINGS_PER_DEVICE));
+  for (const idx of primaryReadingIndices) {
+    if (!keep.has(idx)) {
+      const cap = capabilities[idx];
+      if (cap) cap.meta = { ...cap.meta, matter: false };
+    }
+  }
+}
+
+/**
+ * Assigns `meta.nameNumber` (and numbered English fallback `name`) only when multiple unlabeled Whombat-named
+ * capabilities on the same device share the same `nameKey`. Capabilities named by the device itself carry no `nameKey`.
+ */
+function disambiguateNameKeys(capabilities: NativeCapability[]): void {
+  const counts = new Map<HouseNameKey, number>();
+  for (const cap of capabilities) {
+    const key = cap.meta.nameKey;
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const seen = new Map<HouseNameKey, number>();
+  for (const cap of capabilities) {
+    const key = cap.meta.nameKey;
+    if (!key) continue;
+    if ((counts.get(key) ?? 0) <= 1) continue;
+    const numIndex = (seen.get(key) ?? 0) + 1;
+    seen.set(key, numIndex);
+    cap.meta = { ...cap.meta, nameNumber: numIndex };
+    cap.name = `${cap.name} ${numIndex}`.slice(0, 120);
+  }
 }
 
 /**
@@ -234,7 +343,8 @@ export function mapNodeToDevices(
     str(rootBasic.nodeLabel) ??
     str(rootBasic.productLabel) ??
     str(rootBasic.productName) ??
-    `Matter device ${node.nodeId}`;
+    nodeManufacturer ??
+    `Matter ${node.nodeId}`;
 
   const bridgedEps = node.endpoints.filter(isBridgedEndpoint);
 
@@ -319,9 +429,6 @@ function mapEndpointGroup(input: {
   const bindings = new Map<string, MappedCapabilityBinding>();
   const states = new Map<string, HouseCapabilityState>();
 
-  const functionalEndpoints = input.endpoints.filter((ep) => ep.number > 0);
-  const multiEndpoint = functionalEndpoints.length > 1;
-
   const pushCap = (ep: MatterEndpointSnapshot, cap: NativeCapability, driver: CapabilityDriver): void => {
     capabilities.push(cap);
     const binding: MappedCapabilityBinding = {
@@ -347,11 +454,13 @@ function mapEndpointGroup(input: {
   for (const ep of input.endpoints) {
     const c = ep.clusters;
     const label = endpointLabel(ep);
-    const capName = (fallback: string): string => {
-      if (label) return label.slice(0, 120);
-      if (multiEndpoint && ep.number > 0) return `${fallback} ${ep.number}`.slice(0, 120);
-      return fallback.slice(0, 120);
-    };
+    const named = (
+      nameKey: HouseNameKey,
+      fallbackName: string,
+    ): { name: string; nameMeta: { nameKey?: HouseNameKey } } =>
+      label
+        ? { name: label.slice(0, 120), nameMeta: {} }
+        : { name: fallbackName.slice(0, 120), nameMeta: { nameKey } };
 
     // Root endpoint 0 only contributes battery power source (if present).
     if (ep.number === 0) {
@@ -363,7 +472,7 @@ function mapEndpointGroup(input: {
             kind: 'sensor',
             name: 'Battery',
             readOnly: true,
-            meta: { deviceClass: 'battery', unit: '%', matter: false },
+            meta: { deviceClass: 'battery', unit: '%', matter: false, nameKey: 'battery' },
           },
           { type: 'battery' },
         );
@@ -396,13 +505,14 @@ function mapEndpointGroup(input: {
       const maxMireds = cc ? num(cc.attributes.colorTempPhysicalMaxMireds) : null;
       const minColorTempK = maxMireds ? miredsToKelvin(maxMireds) : null;
       const maxColorTempK = minMireds ? miredsToKelvin(minMireds) : null;
+      const { name, nameMeta } = isPlugDeviceType ? named('outlet', 'Outlet') : named('light', 'Light');
 
       pushCap(
         ep,
         {
           key: `ep${ep.number}:light`,
           kind: 'light',
-          name: capName(isPlugDeviceType ? 'Dimmer plug' : 'Light'),
+          name,
           readOnly: false,
           meta: {
             deviceClass: isPlugDeviceType ? 'outlet' : null,
@@ -412,6 +522,7 @@ function mapEndpointGroup(input: {
             ...(minColorTempK ? { minColorTempK } : {}),
             ...(maxColorTempK ? { maxColorTempK } : {}),
             matter: true,
+            ...nameMeta,
           },
         },
         {
@@ -427,16 +538,18 @@ function mapEndpointGroup(input: {
         },
       );
     } else if (hasOnOff && !hasPrimaryNonSwitchControl) {
+      const { name, nameMeta } = isPlugDeviceType ? named('outlet', 'Outlet') : named('switch', 'Switch');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:switch`,
           kind: 'switch',
-          name: capName(isPlugDeviceType ? 'Outlet' : 'Switch'),
+          name,
           readOnly: false,
           meta: {
             deviceClass: isPlugDeviceType ? 'outlet' : null,
             matter: true,
+            ...nameMeta,
           },
         },
         { type: 'switch' },
@@ -454,12 +567,13 @@ function mapEndpointGroup(input: {
         Boolean(wc.features.positionAwareTilt) ||
         wc.attributes.currentPositionTiltPercent100ths !== undefined ||
         wc.attributes.currentPositionTiltPercentage !== undefined;
+      const { name, nameMeta } = named('blind', 'Blind');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:cover`,
           kind: 'cover',
-          name: capName('Blind'),
+          name,
           readOnly: false,
           meta: {
             deviceClass: coverDeviceClass(wc),
@@ -467,6 +581,7 @@ function mapEndpointGroup(input: {
             supportsTilt,
             supportsStop: true,
             matter: true,
+            ...nameMeta,
           },
         },
         { type: 'cover', supportsPosition, supportsTilt },
@@ -487,12 +602,13 @@ function mapEndpointGroup(input: {
         num(th.attributes.maxCoolSetpointLimit) ??
         num(th.attributes.absMaxCoolSetpointLimit);
       const hvacModes = thermostatSupportedModes(th);
+      const { name, nameMeta } = named('thermostat', 'Thermostat');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:climate`,
           kind: 'climate',
-          name: capName('Thermostat'),
+          name,
           readOnly: false,
           meta: {
             unit: '°C',
@@ -501,6 +617,7 @@ function mapEndpointGroup(input: {
             step: 0.5,
             hvacModes,
             matter: true,
+            ...nameMeta,
           },
         },
         {
@@ -516,34 +633,39 @@ function mapEndpointGroup(input: {
     if (c.doorLock) {
       const dl = c.doorLock;
       const needsCode = Boolean(dl.attributes.requirePinForRemoteOperation);
+      const hasUnbolting = Boolean(dl.features.unbolting);
       const remoteDisabled = num(dl.attributes.operatingMode) === 3;
+      const { name, nameMeta } = named('lock', 'Lock');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:lock`,
           kind: 'lock',
-          name: capName('Lock'),
+          name,
           readOnly: needsCode || remoteDisabled,
           meta: {
             doorKind: 'lock',
             needsCode,
             matter: true,
+            ...nameMeta,
           },
         },
-        { type: 'lock', needsCode },
+        { type: 'lock', needsCode, hasUnbolting },
       );
       if (dl.features.doorPositionSensor || dl.attributes.doorState !== undefined) {
+        const doorContactNamed = named('door', 'Door');
         pushCap(
           ep,
           {
             key: `ep${ep.number}:door_contact`,
             kind: 'binary',
-            name: capName('Door sensor'),
+            name: doorContactNamed.name,
             readOnly: true,
             meta: {
               deviceClass: 'door',
               isContact: true,
               matter: true,
+              ...doorContactNamed.nameMeta,
             },
           },
           { type: 'door_contact' },
@@ -553,14 +675,15 @@ function mapEndpointGroup(input: {
 
     // 5. Fan Control.
     if (c.fanControl) {
+      const { name, nameMeta } = named('fan', 'Fan');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:fan`,
           kind: 'fan',
-          name: capName('Fan'),
+          name,
           readOnly: false,
-          meta: { min: 0, max: 100, step: 1, matter: true },
+          meta: { min: 0, max: 100, step: 1, matter: true, ...nameMeta },
         },
         { type: 'fan' },
       );
@@ -568,14 +691,15 @@ function mapEndpointGroup(input: {
 
     // 6. Occupancy Sensing.
     if (c.occupancySensing) {
+      const { name, nameMeta } = named('occupancy', 'Occupancy');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:occupancy`,
           kind: 'binary',
-          name: capName('Occupancy'),
+          name,
           readOnly: true,
-          meta: { deviceClass: 'occupancy', matter: true },
+          meta: { deviceClass: 'occupancy', matter: true, ...nameMeta },
         },
         { type: 'occupancy' },
       );
@@ -583,53 +707,57 @@ function mapEndpointGroup(input: {
 
     // 7. Temperature, Humidity, Illuminance, Pressure measurements.
     if (c.temperatureMeasurement) {
+      const { name, nameMeta } = named('temperature', 'Temperature');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:temperature`,
           kind: 'sensor',
-          name: capName('Temperature'),
+          name,
           readOnly: true,
-          meta: { deviceClass: 'temperature', unit: '°C', matter: true },
+          meta: { deviceClass: 'temperature', unit: '°C', matter: true, ...nameMeta },
         },
         { type: 'temperature' },
       );
     }
     if (c.relativeHumidityMeasurement) {
+      const { name, nameMeta } = named('humidity', 'Humidity');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:humidity`,
           kind: 'sensor',
-          name: capName('Humidity'),
+          name,
           readOnly: true,
-          meta: { deviceClass: 'humidity', unit: '%', matter: true },
+          meta: { deviceClass: 'humidity', unit: '%', matter: true, ...nameMeta },
         },
         { type: 'humidity' },
       );
     }
     if (c.illuminanceMeasurement) {
+      const { name, nameMeta } = named('illuminance', 'Illuminance');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:illuminance`,
           kind: 'sensor',
-          name: capName('Illuminance'),
+          name,
           readOnly: true,
-          meta: { deviceClass: 'illuminance', unit: 'lx', matter: true },
+          meta: { deviceClass: 'illuminance', unit: 'lx', matter: true, ...nameMeta },
         },
         { type: 'illuminance' },
       );
     }
     if (c.pressureMeasurement) {
+      const { name, nameMeta } = named('pressure', 'Pressure');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:pressure`,
           kind: 'sensor',
-          name: capName('Pressure'),
+          name,
           readOnly: true,
-          meta: { deviceClass: 'pressure', unit: 'hPa', matter: true },
+          meta: { deviceClass: 'pressure', unit: 'hPa', matter: true, ...nameMeta },
         },
         { type: 'pressure' },
       );
@@ -642,18 +770,25 @@ function mapEndpointGroup(input: {
       const isFreeze = ep.deviceTypes.includes(DT_WATER_FREEZE_DETECTOR);
       const isContact = ep.deviceTypes.includes(DT_CONTACT_SENSOR) || (!isLeak && !isRain && !isFreeze);
       const deviceClass = isLeak || isRain ? 'moisture' : isFreeze ? 'cold' : 'opening';
-      const defaultName = isLeak ? 'Water leak' : isRain ? 'Rain' : isFreeze ? 'Freeze' : 'Contact';
+      const { name, nameMeta } = isLeak
+        ? named('water_leak', 'Water leak')
+        : isRain
+          ? named('rain', 'Rain')
+          : isFreeze
+            ? named('freeze', 'Freeze')
+            : named('contact', 'Contact');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:boolean_state`,
           kind: 'binary',
-          name: capName(defaultName),
+          name,
           readOnly: true,
           meta: {
             deviceClass,
             ...(isContact ? { isContact: true } : {}),
             matter: true,
+            ...nameMeta,
           },
         },
         { type: 'boolean_state', inverted: isContact, isContact },
@@ -666,53 +801,57 @@ function mapEndpointGroup(input: {
       const hasSmoke = Boolean(sc.features.smokeAlarm) || sc.attributes.smokeState !== undefined;
       const hasCo = Boolean(sc.features.coAlarm) || sc.attributes.coState !== undefined;
       if (hasSmoke || !hasCo) {
+        const { name, nameMeta } = named('smoke', 'Smoke');
         pushCap(
           ep,
           {
             key: `ep${ep.number}:smoke`,
             kind: 'binary',
-            name: capName('Smoke'),
+            name,
             readOnly: true,
-            meta: { deviceClass: 'smoke', matter: true },
+            meta: { deviceClass: 'smoke', matter: true, ...nameMeta },
           },
           { type: 'smoke' },
         );
       }
       if (hasCo) {
+        const { name, nameMeta } = named('co', 'Carbon monoxide');
         pushCap(
           ep,
           {
             key: `ep${ep.number}:co`,
             kind: 'binary',
-            name: capName('Carbon monoxide'),
+            name,
             readOnly: true,
-            meta: { deviceClass: 'carbon_monoxide', matter: true },
+            meta: { deviceClass: 'carbon_monoxide', matter: true, ...nameMeta },
           },
           { type: 'co' },
         );
       }
       if (sc.attributes.batteryAlert !== undefined) {
+        const { name, nameMeta } = named('battery_alert', 'Battery alert');
         pushCap(
           ep,
           {
             key: `ep${ep.number}:battery_alert`,
             kind: 'binary',
-            name: capName('Battery alert'),
+            name,
             readOnly: true,
-            meta: { deviceClass: 'battery', matter: false },
+            meta: { deviceClass: 'battery', matter: false, ...nameMeta },
           },
           { type: 'battery_alert' },
         );
       }
       if (sc.attributes.hardwareFaultAlert !== undefined) {
+        const { name, nameMeta } = named('hardware_fault', 'Hardware fault');
         pushCap(
           ep,
           {
             key: `ep${ep.number}:hardware_fault`,
             kind: 'binary',
-            name: capName('Hardware fault'),
+            name,
             readOnly: true,
-            meta: { deviceClass: 'problem', matter: false },
+            meta: { deviceClass: 'problem', matter: false, ...nameMeta },
           },
           { type: 'hardware_fault' },
         );
@@ -723,40 +862,43 @@ function mapEndpointGroup(input: {
     if (c.electricalPowerMeasurement) {
       const epw = c.electricalPowerMeasurement;
       if (epw.attributes.activePower !== undefined || epw.attributes.rmsPower !== undefined) {
+        const { name, nameMeta } = named('power', 'Power');
         pushCap(
           ep,
           {
             key: `ep${ep.number}:power`,
             kind: 'energy',
-            name: capName('Power'),
+            name,
             readOnly: true,
-            meta: { deviceClass: 'power', unit: 'W', matter: true },
+            meta: { deviceClass: 'power', unit: 'W', matter: true, ...nameMeta },
           },
           { type: 'power' },
         );
       }
       if (epw.attributes.rmsVoltage !== undefined || epw.attributes.voltage !== undefined) {
+        const { name, nameMeta } = named('voltage', 'Voltage');
         pushCap(
           ep,
           {
             key: `ep${ep.number}:voltage`,
             kind: 'sensor',
-            name: capName('Voltage'),
+            name,
             readOnly: true,
-            meta: { deviceClass: 'voltage', unit: 'V', matter: false },
+            meta: { deviceClass: 'voltage', unit: 'V', matter: false, ...nameMeta },
           },
           { type: 'voltage' },
         );
       }
       if (epw.attributes.rmsCurrent !== undefined || epw.attributes.activeCurrent !== undefined) {
+        const { name, nameMeta } = named('current', 'Current');
         pushCap(
           ep,
           {
             key: `ep${ep.number}:current`,
             kind: 'sensor',
-            name: capName('Current'),
+            name,
             readOnly: true,
-            meta: { deviceClass: 'current', unit: 'A', matter: false },
+            meta: { deviceClass: 'current', unit: 'A', matter: false, ...nameMeta },
           },
           { type: 'current' },
         );
@@ -774,27 +916,29 @@ function mapEndpointGroup(input: {
         eem.attributes.cumulativeEnergyExported !== undefined ||
         eem.attributes.periodicEnergyExported !== undefined;
       if (hasImported || !hasExported) {
+        const { name, nameMeta } = named('energy', 'Energy');
         pushCap(
           ep,
           {
             key: `ep${ep.number}:energy`,
             kind: 'energy',
-            name: capName('Energy'),
+            name,
             readOnly: true,
-            meta: { deviceClass: 'energy', unit: 'kWh', matter: true },
+            meta: { deviceClass: 'energy', unit: 'kWh', matter: true, ...nameMeta },
           },
           { type: 'energy_imported' },
         );
       }
       if (hasExported) {
+        const { name, nameMeta } = named('energy_out', 'Energy exported');
         pushCap(
           ep,
           {
             key: `ep${ep.number}:energy_exported`,
             kind: 'energy',
-            name: capName('Energy exported'),
+            name,
             readOnly: true,
-            meta: { deviceClass: 'energy', unit: 'kWh', matter: false },
+            meta: { deviceClass: 'energy', unit: 'kWh', matter: false, ...nameMeta },
           },
           { type: 'energy_exported' },
         );
@@ -804,17 +948,21 @@ function mapEndpointGroup(input: {
     // 11. Generic Switch (button events).
     if (c.switch) {
       const sw = c.switch;
-      const hasRelease = Boolean(sw.features.momentarySwitchRelease || sw.features.actionSwitch);
+      const hasMultiPress = Boolean(sw.features.momentarySwitchMultiPress);
+      const hasRelease = Boolean(
+        sw.features.momentarySwitchRelease || sw.features.actionSwitch || hasMultiPress,
+      );
+      const { name, nameMeta } = named('button', 'Button');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:button`,
           kind: 'button',
-          name: capName('Button'),
+          name,
           readOnly: true,
-          meta: { matter: true },
+          meta: { matter: true, ...nameMeta },
         },
-        { type: 'button', hasRelease },
+        { type: 'button', hasRelease, hasMultiPress },
       );
     }
 
@@ -824,12 +972,13 @@ function mapEndpointGroup(input: {
       const hasValveLevel = Boolean(vl.features.level) || vl.attributes.currentLevel !== undefined;
       const isWater =
         ep.deviceTypes.includes(DT_WATER_VALVE) || ep.deviceTypes.includes(DT_IRRIGATION_SYSTEM);
+      const { name, nameMeta } = isWater ? named('water_valve', 'Water valve') : named('valve', 'Valve');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:valve`,
           kind: 'valve',
-          name: capName(isWater ? 'Water valve' : 'Valve'),
+          name,
           readOnly: false,
           meta: {
             deviceClass: isWater ? 'water' : null,
@@ -837,6 +986,7 @@ function mapEndpointGroup(input: {
             max: hasValveLevel ? 100 : null,
             step: hasValveLevel ? (num(vl.attributes.levelStep) ?? 1) : null,
             matter: true,
+            ...nameMeta,
           },
         },
         { type: 'valve', hasLevel: hasValveLevel },
@@ -845,14 +995,15 @@ function mapEndpointGroup(input: {
 
     // 13. Air Quality & Concentration Measurements.
     if (c.airQuality) {
+      const { name, nameMeta } = named('air_quality', 'Air quality');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:air_quality`,
           kind: 'sensor',
-          name: capName('Air quality'),
+          name,
           readOnly: true,
-          meta: { deviceClass: 'aqi', matter: true },
+          meta: { deviceClass: 'aqi', matter: true, ...nameMeta },
         },
         { type: 'air_quality' },
       );
@@ -863,14 +1014,15 @@ function mapEndpointGroup(input: {
       if (!cm) continue;
       const unitCode = num(cm.attributes.measurementUnit);
       const unit = (unitCode !== null ? CONCENTRATION_UNITS[unitCode] : null) ?? spec.defaultUnit;
+      const { name, nameMeta } = named(spec.nameKey, spec.fallbackName);
       pushCap(
         ep,
         {
           key: `ep${ep.number}:${spec.key}`,
           kind: 'sensor',
-          name: capName(spec.name),
+          name,
           readOnly: true,
-          meta: { deviceClass: spec.deviceClass, unit, matter: spec.matter },
+          meta: { deviceClass: spec.deviceClass, unit, matter: spec.matter, ...nameMeta },
         },
         { type: 'concentration', clusterId: spec.clusterId, defaultUnit: unit },
       );
@@ -878,19 +1030,23 @@ function mapEndpointGroup(input: {
 
     // 14. Power Source (battery on a non-root endpoint).
     if (c.powerSource && hasBatteryPowerSource(c.powerSource)) {
+      const { name, nameMeta } = named('battery', 'Battery');
       pushCap(
         ep,
         {
           key: `ep${ep.number}:battery`,
           kind: 'sensor',
-          name: capName('Battery'),
+          name,
           readOnly: true,
-          meta: { deviceClass: 'battery', unit: '%', matter: false },
+          meta: { deviceClass: 'battery', unit: '%', matter: false, ...nameMeta },
         },
         { type: 'battery' },
       );
     }
   }
+
+  disambiguateNameKeys(capabilities);
+  capMatterReadings(capabilities);
 
   return {
     device: {

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@matter/main": "^0.18.1",
+    "@matter/nodejs": "^0.18.1",
     "@whombat/core": "workspace:*",
     "zod": "^4.6.5"
   },

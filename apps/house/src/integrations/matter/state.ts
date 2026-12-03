@@ -442,7 +442,8 @@ function fanModeToPercent(mode: number | null): number | null {
 
 /**
  * Translates a Matter Switch cluster event into a normalized Whombat button event kind, or null when the event
- * should not fire a separate trigger (for example `initialPress` on a switch that reports `shortRelease`).
+ * should not fire a separate trigger (for example `shortRelease` on a multi-press switch that emits
+ * `multiPressComplete`, or `initialPress` on a switch that reports release/multi-press events).
  */
 export function mapSwitchEvent(
   eventName: string,
@@ -451,7 +452,7 @@ export function mapSwitchEvent(
 ): string | null {
   switch (eventName) {
     case 'shortRelease':
-      return 'single';
+      return driver.hasMultiPress ? null : 'single';
     case 'longPress':
       return 'long';
     case 'multiPressComplete': {
@@ -462,7 +463,7 @@ export function mapSwitchEvent(
       return 'multi';
     }
     case 'initialPress':
-      return driver.hasRelease ? null : 'single';
+      return driver.hasRelease || driver.hasMultiPress ? null : 'single';
     case 'switchLatched':
       return 'latched';
     default:

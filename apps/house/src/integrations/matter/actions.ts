@@ -1,4 +1,28 @@
-// Pure Matter action planner and invoke/write error classifier for Whombat `NativeActionRequest`s.
+// Pure Matter action planner and real matter.js error-class classifier for Whombat `NativeActionRequest`s.
+import './bootstrap.js';
+import {
+  AbortedError,
+  AddressUnreachableError,
+  CanceledError,
+  DeviceNotDiscoveredError,
+  NetworkUnreachableError,
+  NoAddressAvailableError,
+  NoResponseTimeoutError,
+  PromiseTimeoutError,
+  ReadOnlyError,
+  TimeoutError,
+} from '@matter/main';
+import {
+  AccessDeniedError,
+  ConstraintError,
+  PairRetransmissionLimitReachedError,
+  PeerAckMissingError,
+  PeerLeftError,
+  PeerUnreachableError,
+  PeerUnresponsiveError,
+  RetransmissionLimitReachedError,
+} from '@matter/main/protocol';
+import { Status, StatusResponseError } from '@matter/main/types';
 import type { HouseActionErrorCode, HouseRgb } from '@whombat/core';
 import type { NativeActionRequest } from '../integration.js';
 import { kelvinToMireds, rgbToMatterHueSat, rgbToMatterXy } from './color.js';
@@ -9,6 +33,7 @@ import {
   num,
   type PlanActionResult,
 } from './model.js';
+import { extractErrorDetail, walkErrorChain } from './pairing.js';
 
 const WHOMBAT_TO_THERMOSTAT_MODE: Record<string, number> = {
   off: 0,
@@ -363,6 +388,24 @@ export function planMatterAction(
         };
       }
       if (action.command === 'unlock') {
+        // On European/unbolting locks (Matter Unbolting feature), `unlock` sends `unboltDoor` so the deadbolt
+        // retracts without pulling the latch and swinging the door open; `unlockDoor` is reserved for `open`.
+        return {
+          ok: true,
+          operations: [
+            {
+              kind: 'command',
+              endpointNumber: epNum,
+              cluster: 'doorLock',
+              command: d.hasUnbolting ? 'unboltDoor' : 'unlockDoor',
+              args: {},
+            },
+          ],
+          isDoor: true,
+        };
+      }
+      if (action.command === 'open') {
+        if (!d.hasUnbolting) return { ok: false, errorCode: 'unsupported' };
         return {
           ok: true,
           operations: [
@@ -598,33 +641,111 @@ function rgbColorOp(
   return null;
 }
 
-/** Maps an error thrown during a Matter invoke/write into Whombat's `NativeActionResult` outcome and error code. */
+const UNREACHABLE_ERRNO = new Set(['ENETUNREACH', 'EHOSTUNREACH', 'EADDRNOTAVAIL', 'ECONNREFUSED']);
+
+function classifyStatusCode(code: Status): {
+  outcome: 'failed' | 'not_confirmed';
+  errorCode: HouseActionErrorCode;
+} {
+  switch (code) {
+    case Status.ConstraintError:
+    case Status.DynamicConstraintError:
+    case Status.InvalidDataType:
+      return { outcome: 'failed', errorCode: 'out_of_range' };
+    case Status.UnsupportedAccess:
+    case Status.AccessRestricted:
+      return { outcome: 'failed', errorCode: 'not_allowed' };
+    case Status.InvalidInState:
+    case Status.UnsupportedCommand:
+    case Status.UnsupportedAttribute:
+    case Status.UnsupportedWrite:
+    case Status.UnsupportedRead:
+    case Status.UnsupportedCluster:
+    case Status.UnsupportedEndpoint:
+    case Status.InvalidCommand:
+    case Status.InvalidAction:
+      return { outcome: 'failed', errorCode: 'unsupported' };
+    case Status.Timeout:
+    case Status.NoCommandResponse:
+      return { outcome: 'not_confirmed', errorCode: 'not_confirmed' };
+    case Status.Busy:
+    case Status.Failure:
+    case Status.ResourceExhausted:
+    case Status.NeedsTimedInteraction:
+    case Status.FailsafeRequired:
+      return { outcome: 'failed', errorCode: 'refused' };
+    default:
+      return { outcome: 'failed', errorCode: 'failed' };
+  }
+}
+
+/**
+ * Maps an error thrown during a Matter invoke/write into Whombat's `NativeActionResult` outcome and error code
+ * using real matter.js error classes (`StatusResponseError`, `PeerUnreachableError`, `NoResponseTimeoutError`, …).
+ */
 export function classifyActionError(error: unknown): {
   outcome: 'failed' | 'not_confirmed';
   errorCode: HouseActionErrorCode;
   detail: string | null;
 } {
-  const msg = error instanceof Error ? error.message : String(error ?? '');
-  const lower = msg.toLowerCase();
-  const detail = msg ? msg.slice(0, 300) : null;
+  const chain = walkErrorChain(error);
+  const detail = extractErrorDetail(error);
 
-  if (/timeout|timed out|retransmission|no response|aborted/i.test(lower)) {
-    return { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail };
+  for (const item of chain) {
+    if (item instanceof StatusResponseError) {
+      return { ...classifyStatusCode(item.code), detail };
+    }
+    if (item instanceof ConstraintError) {
+      return { outcome: 'failed', errorCode: 'out_of_range', detail };
+    }
+    if (item instanceof AccessDeniedError) {
+      return { outcome: 'failed', errorCode: 'not_allowed', detail };
+    }
+    if (item instanceof ReadOnlyError) {
+      return { outcome: 'failed', errorCode: 'read_only', detail };
+    }
   }
-  if (/enetunreach|ehostunreach|econnrefused|not connected|offline|unreachable|no address/i.test(lower)) {
-    return { outcome: 'failed', errorCode: 'not_reached', detail };
+
+  for (const item of chain) {
+    if (
+      item instanceof PeerUnreachableError ||
+      item instanceof PeerLeftError ||
+      item instanceof NetworkUnreachableError ||
+      item instanceof AddressUnreachableError ||
+      item instanceof NoAddressAvailableError ||
+      item instanceof DeviceNotDiscoveredError
+    ) {
+      return { outcome: 'failed', errorCode: 'not_reached', detail };
+    }
   }
-  if (/constraint_error|out of range|out_of_range/i.test(lower)) {
-    return { outcome: 'failed', errorCode: 'out_of_range', detail };
+
+  for (const item of chain) {
+    if (
+      item instanceof NoResponseTimeoutError ||
+      item instanceof TimeoutError ||
+      item instanceof PromiseTimeoutError ||
+      item instanceof AbortedError ||
+      item instanceof CanceledError ||
+      item instanceof PeerUnresponsiveError ||
+      item instanceof PeerAckMissingError ||
+      item instanceof RetransmissionLimitReachedError ||
+      item instanceof PairRetransmissionLimitReachedError
+    ) {
+      return { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail };
+    }
   }
-  if (/unsupported_access|access.*denied|not.*authorized/i.test(lower)) {
-    return { outcome: 'failed', errorCode: 'not_allowed', detail };
+
+  for (const item of chain) {
+    if (item && typeof item === 'object' && typeof (item as { code?: unknown }).code === 'string') {
+      const code = (item as { code: string }).code;
+      if (UNREACHABLE_ERRNO.has(code)) {
+        return { outcome: 'failed', errorCode: 'not_reached', detail };
+      }
+      if (code === 'ETIMEDOUT') {
+        return { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail };
+      }
+    }
   }
-  if (/unsupported_command|unsupported_attribute|unsupported_write|unsupported_cluster/i.test(lower)) {
-    return { outcome: 'failed', errorCode: 'unsupported', detail };
-  }
-  if (/invalid_in_state|busy|failure|refused|jammed|pin|credential/i.test(lower)) {
-    return { outcome: 'failed', errorCode: 'refused', detail };
-  }
+
   return { outcome: 'failed', errorCode: 'failed', detail };
 }
