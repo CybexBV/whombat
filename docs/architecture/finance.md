@@ -1156,8 +1156,9 @@ all three.
 evaluates every answer allowed for the business's `formKind` (`BANK_ANSWER_SPECS`: `own_transfer`, `vat`, `vpb`,
 `payroll`, `money_to_you`, `money_from_you`, `current_account`, `for_accountant` / `decide_later`), ordered by live
 signals (verified tax-office IBANs — putting `money_to_you` / `money_from_you` first on an eenmanszaak unless the
-accountant's confirmed VAT 5g (`finance_reference_vat`) or a payroll liability room matches — confirmed VAT 5g match
-within €1, payroll-liability balance match, BV vs eenmanszaak vs other), returning period choices, current-account
+last ended period's VAT 5g, taken from `finance_reference_vat` when present else Whombat's own complete 5g when not
+on the cash scheme, or a payroll liability room matches — VAT 5g match within €1, where cash-scheme businesses match
+only the accountant's 5g, payroll-liability balance match, BV vs eenmanszaak vs other), returning period choices, current-account
 balance preview, payroll room (offered only when a posted non-reversed, non-opening entry credited a payroll liability
 in the last 13 months), and role/missing-role status. `finance.bankAnswer` (from `FINANCE_FORMS_MINOR` 39 for
 `own_transfer`, `FINANCE_ANSWERS_MINOR` 40 for BV/shared answers, and `FINANCE_EENMANSZAAK_MINOR` 42 for
@@ -1169,7 +1170,8 @@ on or after the first day: `own_transfer` (bank ↔ `transit`, never on `other_b
 `money_from_you` (eenmanszaak only, out/in, bank ↔ `private_withdrawals` / `private_deposits`, rechecking the live
 own-account rule on write and unedited approval (`own_account_line`), and always using fixed BSN-safe descriptions —
 `Money to you` / `Money from you`, or `… · personal tax` on recognised tax-office IBANs — regardless of IBAN),
-`current_account` (BV only, bank ↔ `current_account`), and `for_accountant` / `decide_later` (bank ↔
+`current_account` (BV only, bank ↔ `current_account`, using fixed BSN-safe descriptions `Current account` /
+`Current account · personal tax` regardless of IBAN), and `for_accountant` / `decide_later` (bank ↔
 `suspense`, also answering `paid_by_other` lines while keeping the question open until the draft posts). Every answer
 checks `expectedDraft` (`stale` on mismatch) and supersedes an unedited `fallback` draft in the same command.
 Own-transfer lines are detected in `bank/own-transfers.ts` and flagged in `bank/notes.ts` (`own_account_transfer`,
@@ -1382,8 +1384,10 @@ proposal; else none.
   `FINANCE_ANSWERS_MINOR` 40): lists every item in the chosen date range that needs the accountant's attention, in one
   snapshot — uncleared `for_accountant` / `decide_later` suspense payments and unpaired clearing memorials (with
   `suspenseZeroHint` when suspense nets to zero), tax (`vat`, `vpb`), payroll rounding/anomalies, current-account and
-  private (`money_to_you`, `money_from_you`) movements (with role-classified direction taken from the money flow rather
-  than the account role), VPB debit balances, balances on BV accounts (`0500`, `1800`, `9000` on `nl_small_business`,
+  private (`money_to_you`, `money_from_you`) movements (preferring an assigned private role over code `0700` — `0700`
+  counts as `current_account` only on `nl_small_business` when unroled or when carrying `current_account` — and taking
+  role-classified direction from the bank movement's sign when the entry has a bank line, else from the private line's
+  debit/credit flow, keeping debit and credit as booked), VPB debit balances, balances on BV accounts (`0500`, `1800`, `9000` on `nl_small_business`,
   and `0700` on `nl_small_business` or holding `current_account`) in an eenmanszaak (`bv_account_on_eenmanszaak`), non-bank `transit` entries since B's day (earliest
   `transit` role placement in `finance_admin_changes`, else `c1_answers`), uncovered ignored own transfers, closed-month
   or stale foreign `new` lines, posted answers whose matching invoice was booked later, and statement gaps. Posted
@@ -1749,7 +1753,8 @@ refused as stale rather than overwritten; from `FINANCE_FORMS_MINOR` (39) its ro
 `FINANCE_EENMANSZAAK_MINOR` 42), keeps an account's stored role selectable even when `rolesFor` omits it, and reports
 any left-behind balance or freed answer drafts after saving. A business's form opens on the same page
 (`?tab=finance&admin=<id|new>`); from minor 39 it asks `formKind`, `vatFiling` (hiding cadence on `kor`/`exempt`) and
-`vatCashScheme`, syncs untouched `legalForm`, auto-selects `nl_eenmanszaak` for a new eenmanszaak from minor 42, and
+`vatCashScheme`, syncs untouched `legalForm`, offers only the chosen form's template (`templateForForm(formKind)` at
+minor 42, `nl_small_business` below 42) plus *Empty chart* on creation, and
 when leaving `kor`/`exempt` offers “It changed on <day>” vs “It was
 always so” (sending the start date) before saving. A change that touches VAT asks from which day it counts. It shows the business's first
 address; one cleared is left out when saved and the others stay (`savedDraft`, which also trims what was typed and
@@ -1787,8 +1792,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
 - **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, live copy from `lookWords.ts`): at minor 39+
   renders any business setup `strips` above the list (Step 1 confirms legal form, VAT filing and cadence with nothing
   preselected; Step 2 sets or skips missing `stripRolesFor` accounts one save per role, prefilling exact template
-  matches, removing an account picked in one row from the other rows' choices and reserving generated `add_new` codes
-  across rows, noting on an eenmanszaak when a private role is on the strip that private accounts run on until the
+  matches, removing an account picked in one row from the other rows' choices, reserving generated `add_new` codes
+  across rows while keeping a chosen `add_new` code across refreshes if it is still free (otherwise clearing invalid
+  selections before saving), noting on an eenmanszaak when a private role is on the strip that private accounts run on until the
   accountant closes them into equity and naming any `0700` balance, or noting roles come with the next update while
   gated) and a held-drafts warning above *Book all*
   when `vat_unconfirmed` holds drafts; then everything that waits, one row per
