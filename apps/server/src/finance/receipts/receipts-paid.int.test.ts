@@ -14,7 +14,9 @@ import {
   financeAccounts,
   financeAdminChanges,
   financeDossiers,
+  financeEntries,
   financeItemWaits,
+  financeLines,
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
@@ -374,5 +376,62 @@ describe('each bank account’s own days', () => {
     // No statement comes any more: the day itself brings the question back (both have passed).
     expect(await askOf(receipt)).toMatchObject({ putOff: true });
     expect(await askOf(invoice)).toMatchObject({ putOff: true });
+  });
+});
+
+describe('the first cash box and closed months', () => {
+  it('leaves a Kas a closed month shows as it is, as Settings does, and adds a Kas of its own', async () => {
+    await setup({ name: 'KasCo', iban: 'NL62KNAB0123456703' });
+    const kas = await accountByCode('1000');
+    const other = await accountByCode('1100');
+    // Cash counted into Kas in January, then January closed.
+    const entryId = newId('financeEntry');
+    // One transaction: an entry is checked for its lines when it commits.
+    await db().transaction(async (tx) => {
+      await tx.insert(financeEntries).values({
+        id: entryId,
+        burrowId: TEST_BURROW_ID,
+        adminId: w.adminId,
+        number: 1,
+        entryDate: '2026-01-15',
+        kind: 'memorial',
+        description: 'Kas geteld',
+        lineCount: 2,
+        at: new Date(),
+      });
+      await tx.insert(financeLines).values(
+        [
+          { accountId: kas?.id ?? '', debit: 5000, credit: 0 },
+          { accountId: other?.id ?? '', debit: 0, credit: 5000 },
+        ].map((l, i) => ({
+          id: newId('financeLine'),
+          burrowId: TEST_BURROW_ID,
+          entryId,
+          adminId: w.adminId,
+          lineNo: i + 1,
+          description: 'Kas geteld',
+          ...l,
+        })),
+      );
+    });
+    const closed = await call('POST', `/administrations/${w.adminId}/periods/2026-01/close`);
+    expect(closed.statusCode, closed.body).toBe(200);
+
+    const settings = await upsertAccount('1000', { role: 'cash' });
+    expect(settings.statusCode).toBe(409);
+    expect(settings.json().error.details).toMatchObject({
+      code: 'account_in_closed_month',
+      accountCode: '1000',
+    });
+
+    const receipt = await book({ shop: 'Bloemist Voorbeeld', date: '2026-02-12', total: 1452 });
+    const res = await answer(receipt, { answer: 'cash' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await accountByCode('1000'))?.role).toBeNull();
+    const [added] = await db()
+      .select()
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.role, 'cash')));
+    expect(added?.code).not.toBe('1000');
   });
 });

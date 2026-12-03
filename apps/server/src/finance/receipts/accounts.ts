@@ -17,7 +17,7 @@ import type { Tx } from '../../db/client';
 import { financeAccounts, financeBankAccounts, financeLines } from '../../db/schema/index';
 import { uniqueOpenRoleAccount } from '../booking/answers';
 import type { BookingChart } from '../booking/facts';
-import { recordChartChange } from '../commands/settings';
+import { closedMonthLine, mayAssignInClosedMonth, recordChartChange } from '../commands/settings';
 import { financeError, publishFinanceChanged } from '../module';
 import { receiptRefusal } from './refusals';
 
@@ -166,10 +166,12 @@ export function ownMoneyAccount(
 const CASH = { code: '1000', name: 'Kas' } as const;
 
 /**
- * Whether `Kas` can take the cash role as it is: no bank account books on it (that account stays the bank's or
- * nobody's) and nothing with VAT is booked on it (the role takes an account out of the return's purchases).
+ * Whether `Kas` can take the cash role as it is, as the chart editor would give it: no bank account books on it (that
+ * account stays the bank's or nobody's), nothing with VAT is booked on it (the role takes an account out of the return's
+ * purchases), and no closed month shows a booking on it unless a closed month's account may take the role.
  */
-async function kasFree(tx: Tx, adminId: string, accountId: string): Promise<boolean> {
+async function kasFree(tx: Tx, adminId: string, kas: ChartAccount): Promise<boolean> {
+  const accountId = kas.id;
   const [bank] = await tx
     .select({ id: financeBankAccounts.id })
     .from(financeBankAccounts)
@@ -190,7 +192,9 @@ async function kasFree(tx: Tx, adminId: string, accountId: string): Promise<bool
       ),
     )
     .limit(1);
-  return !vat;
+  if (vat) return false;
+  if (mayAssignInClosedMonth({ before: kas, type: kas.type, role: 'cash' })) return true;
+  return (await closedMonthLine(tx, adminId, [accountId])) === null;
 }
 
 /**
@@ -218,7 +222,7 @@ export async function cashAccount(
   const kas = chart.accounts.find(
     (a) => a.code === CASH.code && a.name === CASH.name && a.type === 'asset' && a.role === null && open(a),
   );
-  if (kas && (await kasFree(tx, chart.administration.id, kas.id))) {
+  if (kas && (await kasFree(tx, chart.administration.id, kas))) {
     const [row] = await tx
       .update(financeAccounts)
       .set({ role: 'cash', updatedAt: ctx.now })
