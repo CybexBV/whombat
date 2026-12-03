@@ -19,19 +19,33 @@
  *   POST /finance/businesses/<id>               change those as the owner would in the business form:
  *                                               `{matchByAddress?, addresses?}`, saved through the commit pipeline as
  *                                               the owner, so it shows in the business's history
+ *   GET  /finance/mail-sources                  the mail folders Finance reads: counts, problem, how far a first read
+ *                                               got
+ *   POST /finance/mail-sources                  add one, or change one (`id`), as the owner would in the Mail dialog:
+ *                                               `{connectionId, folderId, administrationIds, activeFrom, enabled?}`,
+ *                                               checked with the provider and saved through the commit pipeline as the
+ *                                               owner; the intake starts reading it right away
  *
  * Each request is logged by what it asked, never by what it answered.
  */
 import { chmodSync, existsSync, unlinkSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { FINANCE_MAIL_TRIAL_FOLDERS_MAX, FinanceMailTrialBody, PostalAddress } from '@whombat/core';
+import {
+  FINANCE_MAIL_TRIAL_FOLDERS_MAX,
+  FinanceMailSourceUpsertBody,
+  FinanceMailTrialBody,
+  PostalAddress,
+} from '@whombat/core';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { financeAdministrations, financeMailSources } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
+import { financeMailSourceUpsert } from '../finance/commands/mail';
 import { financeUpdateAdministration } from '../finance/commands/settings';
+import { saveMailSource } from '../finance/mail/save-source';
+import { listMailSources } from '../finance/mail/sources';
 import { financeMailTrialsFor } from '../finance/mail/trial';
-import { ApiError } from '../lib/errors';
+import { ApiError, conflict } from '../lib/errors';
 import type { Services } from '../services';
 
 const MAX_BODY = 64 * 1024;
@@ -43,6 +57,9 @@ const BusinessBody = z
     addresses: z.array(PostalAddress).min(1).max(5).optional(),
   })
   .refine((b) => b.matchByAddress !== undefined || b.addresses !== undefined, 'Nothing to change.');
+
+/** What support may save of a mail source: what the owner's Mail dialog saves; the folder's name is the provider's. */
+const MailSourceBody = FinanceMailSourceUpsertBody.omit({ folderName: true, forgetGone: true });
 
 const StartBody = z.union([
   z.strictObject({ like: z.string().min(1).max(64) }),
@@ -111,6 +128,8 @@ export async function rootAnswer(
   const parts = pathname.split('/').filter(Boolean);
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
+  if (parts[0] === 'finance' && parts[1] === 'mail-sources')
+    return mailSourceAnswer(services, method, parts, body);
   const trials = financeMailTrialsFor(services);
   if (parts[0] !== 'finance' || parts[1] !== 'mail-trials') return problem(404, 'not_found', 'No such path.');
   const [, , id, what, n, ...extra] = parts;
@@ -215,6 +234,37 @@ async function businessAnswer(
     'root socket: changed how invoices find a business',
   );
   return ok(shown(res.result.administration));
+}
+
+/** The mail sources' paths (see the header). */
+async function mailSourceAnswer(
+  services: Services,
+  method: string,
+  parts: string[],
+  body: unknown,
+): Promise<Answer> {
+  if (parts.length > 2) return problem(404, 'not_found', 'No such path.');
+  const burrowId = await financeBurrow(services);
+  if (method === 'GET') return ok({ sources: await listMailSources(services.db, burrowId) });
+  if (method !== 'POST') return problem(405, 'method_not_allowed', 'GET or POST.');
+  const parsed = MailSourceBody.safeParse(body);
+  if (!parsed.success)
+    return problem(400, 'bad_request', parsed.error.issues[0]?.message ?? 'That isn’t a mail source.');
+  const owner = await thePerson(services.db, burrowId);
+  if (!owner) return problem(404, 'not_found', 'This burrow has no owner.');
+  const source = await saveMailSource(services, burrowId, parsed.data, async (input) => {
+    const res = await services.pipeline.commit(financeMailSourceUpsert, input, {
+      burrowId,
+      actorId: owner.id,
+    });
+    if (res.status !== 'ok') throw conflict('The mail source wasn’t saved.');
+    return res.result;
+  });
+  services.log.info(
+    { mailSourceId: source.id, enabled: parsed.data.enabled, changed: parsed.data.id !== undefined },
+    'root socket: saved a mail source as the owner',
+  );
+  return ok({ source });
 }
 
 export class RootSocket {

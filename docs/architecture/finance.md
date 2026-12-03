@@ -583,7 +583,9 @@ lists the runs, starts one the same way as another, as the newest or with the sa
 run again from the mailbox, answering everything Finance reads from it (fields, evidence, pages, the rows the field
 reader takes), its kind, routing and whether it would be left alone, and the file itself only when asked. It also lists
 the businesses and changes, as the owner and through the commit pipeline, a business's addresses and whether its
-address decides, when the owner asked support to.
+address decides, when the owner asked support to. The same way it lists the mail sources with their counts and adds or
+changes one, with the steps the Mail dialog's save takes (`mail/save-source.ts`: the owner's own connection, the folder
+checked with the provider and named as it names it, read right after).
 
 The dialog offers **Test run** beside its buttons (only on a box at minor 35): it reads the folders ticked (or the
 source's one) with the businesses chosen, then shows the run in place of the form: progress and counts while it reads,

@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { googleScopesFor } from '@whombat/core';
-import { MAIL_FOLDER_INBOX } from '@whombat/core/finance';
+import { MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED } from '@whombat/core/finance';
 import { count, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../../channels/testing';
@@ -470,5 +470,58 @@ describe('a mailbox’s test run', () => {
       addresses: was.addresses,
     });
     expect(back.body).toMatchObject({ matchByAddress: false, addresses: was.addresses });
+  });
+
+  it('lets root on the box add a mail folder for Finance as the owner would, and switch it off', async () => {
+    const root = async <T = Record<string, unknown>>(method: string, path: string, body: unknown = {}) =>
+      (await rootAnswer(t.services, method, path, body)) as { status: number; body: T };
+    type Source = {
+      id: string;
+      folderId: string;
+      folderName: string;
+      administrationIds: string[];
+      enabled: boolean;
+    };
+    const settings = {
+      connectionId,
+      folderId: MAIL_FOLDER_RECEIVED,
+      administrationIds: [holding],
+      activeFrom: '2027-01-01',
+    };
+    const added = await root<{ source: Source }>('POST', '/finance/mail-sources', settings);
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    const source = added.body.source;
+    expect(source).toMatchObject({
+      folderId: MAIL_FOLDER_RECEIVED,
+      administrationIds: [holding],
+      enabled: true,
+    });
+    // The owner's own list shows it, named as the provider names the folder.
+    const theirs = (await call('GET', '/mail-sources')).json().sources as Source[];
+    expect(theirs.find((s) => s.id === source.id)).toMatchObject({ folderName: source.folderName });
+    const listed = await root<{ sources: Source[] }>('GET', '/finance/mail-sources');
+    expect(listed.body.sources.map((s) => s.id)).toContain(source.id);
+
+    // Another mailbox, a folder the provider doesn't list or half a source is refused; nothing else was added.
+    await expect(
+      root('POST', '/finance/mail-sources', { ...settings, connectionId: 'con_nobody' }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      root('POST', '/finance/mail-sources', { ...settings, folderId: 'Label_nobody' }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect((await root('POST', '/finance/mail-sources', { connectionId })).status).toBe(400);
+    expect((await root('DELETE', '/finance/mail-sources')).status).toBe(405);
+    expect((await root('GET', `/finance/mail-sources/${source.id}`)).status).toBe(404);
+    expect((await root<{ sources: Source[] }>('GET', '/finance/mail-sources')).body.sources).toHaveLength(
+      listed.body.sources.length,
+    );
+
+    const off = await root<{ source: Source }>('POST', '/finance/mail-sources', {
+      ...settings,
+      id: source.id,
+      enabled: false,
+    });
+    expect(off.body.source).toMatchObject({ id: source.id, enabled: false });
+    expect((await call('DELETE', `/mail-sources/${source.id}`)).statusCode).toBe(200);
   });
 });
