@@ -46,7 +46,8 @@ import { financeError, publishFinanceChanged, staleError } from '../module';
 import { type ProposalRow, readsFinanceGuards, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
 import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
-import { FX_CHANGE_WORDS, keptFxDate, linesAtOwnersRate } from './fx-change';
+import { keptFxDate, linesAtOwnersRate } from './fx-change';
+import { FX_CHANGE_WORDS } from './fx-refusal';
 import {
   evaluateDraftLook,
   type LookSnapshot,
@@ -431,7 +432,8 @@ export async function updateProposal(
   if (row.status !== 'draft') throw conflict('Only a draft can be changed.');
   await checkCounterparty(tx, ctx.burrow.id, input.counterpartyId);
   if (input.fxRate !== undefined && input.lines !== undefined) throw badRequest(FX_CHANGE_WORDS.notBoth);
-  const atRate = input.fxRate !== undefined ? await linesAtOwnersRate(tx, row, input.fxRate) : null;
+  const atRate =
+    input.fxRate !== undefined ? await linesAtOwnersRate(tx, ctx.burrow.id, row, input.fxRate) : null;
   const lines = atRate
     ? atRate.lines
     : input.lines === undefined
