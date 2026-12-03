@@ -9,14 +9,13 @@ This integration is written in TypeScript from standard UPnP specifications and 
 - **UPnP AVTransport:1** (`GetTransportInfo`, `GetPositionInfo`, `GetMediaInfo`, `Play`, `Pause`, `Next`, `Previous`,
   and `LastChange` / DIDL-Lite track metadata).
 - **UPnP RenderingControl:1** (`GetVolume`, `SetVolume`, `GetMute`, `SetMute` on `Channel=Master`, and `LastChange`).
-- **Sonos local UPnP services** (TCP port 1400): `DeviceProperties:1` (`GetHouseholdID`), `ZoneGroupTopology:1`
-  (`GetZoneGroupState` and `ZoneGroupState` events, including `Invisible="1"` bonded satellites and bridges), and
-  `GroupRenderingControl:1` (`GetGroupVolume`, `SetGroupVolume`, `GetGroupMute`, `SetGroupMute`, and group volume/mute
-  events).
-- Community protocol reference consulted for firmware quirks (bonded satellites, `NOT_IMPLEMENTED` on TV/Line-In
-  inputs, `<r:streamContent>` on radio streams, and `GroupRenderingControl` coordinator routing): Stephan van Rooij's
-  Sonos API documentation and Home Assistant's Sonos integration behavior notes. No third-party source code or test
-  fixtures were copied; all recorded XML replies in tests are synthetic examples using RFC 5737 addresses.
+- **Sonos local UPnP services** (TCP port 1400): `DeviceProperties:1` (`GetHouseholdID`) and `ZoneGroupTopology:1`
+  (`GetZoneGroupState` and `ZoneGroupState` events, including `Invisible="1"` bonded satellites, `ChannelMapSet` stereo
+  pairs, and bridges/boosts).
+- Community protocol references consulted for firmware quirks (bonded satellites, stereo-pair `ChannelMapSet`,
+  `NOT_IMPLEMENTED` on TV/Line-In inputs, and `<r:streamContent>` on radio streams): Stephan van Rooij's Sonos API
+  documentation and Home Assistant's Sonos integration behavior notes. No third-party source code or test fixtures were
+  copied; all recorded XML replies in tests are synthetic examples using RFC 5737 addresses.
 
 ## Dependencies
 

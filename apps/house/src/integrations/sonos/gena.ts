@@ -1,6 +1,7 @@
 // HTTP callback server for Sonos UPnP GENA event notifications (`NOTIFY`).
-// Binds to a port from the house service's listener block (`ctx.listenerPorts`) and tracks open sockets so teardown
-// closes cleanly without hanging on keep-alive connections.
+// Binds strictly to a declared listener port (and `ctx.localAddress` when known), caps connections and body size,
+// enforces short header/request timeouts, checks source addresses against subscribed speakers, and tracks sockets
+// so teardown closes cleanly.
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
@@ -8,23 +9,37 @@ import { networkInterfaces } from 'node:os';
 import type { IntegrationContext } from '../integration.js';
 
 const MAX_NOTIFY_BODY_BYTES = 256 * 1024;
+const MAX_CONNECTIONS = 32;
+const HEADERS_TIMEOUT_MS = 5_000;
+const REQUEST_TIMEOUT_MS = 10_000;
+const KEEP_ALIVE_TIMEOUT_MS = 5_000;
+const MAX_HEADERS_COUNT = 64;
 
 export interface GenaNotification {
   sid: string;
   seq: number | null;
   path: string;
   body: string;
+  remoteAddress: string | null;
 }
+
+export type GenaNotifyAuthResult = 'ok' | 'forbidden' | 'not_found';
 
 export interface GenaServer {
   readonly port: number;
-  callbackUrl(path: string, targetHost: string): string;
+  /** Returns the callback URL for `targetHost`, or `null` if no local address matches the speaker's subnet. */
+  callbackUrl(path: string, targetHost: string): string | null;
   close(): Promise<void>;
 }
 
 export type GenaServerFactory = (opts: {
   port: number;
-  localAddress?: string;
+  localAddress?: string | null;
+  authorizeNotify: (meta: {
+    path: string;
+    sid: string;
+    remoteAddress: string | null;
+  }) => GenaNotifyAuthResult;
   onNotify: (notification: GenaNotification) => void;
   log: IntegrationContext['log'];
 }) => Promise<GenaServer>;
@@ -32,6 +47,19 @@ export type GenaServerFactory = (opts: {
 /** Generates an unguessable path token for one GENA subscription callback URL. */
 export function createSubscriptionToken(): string {
   return randomBytes(16).toString('hex');
+}
+
+/** Normalizes a socket or speaker IP address, stripping IPv4-mapped `::ffff:` prefixes and IPv6 zone ids. */
+export function normalizeIpAddress(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let value = raw.trim().replace(/^\[|\]$/g, '');
+  const zoneIdx = value.indexOf('%');
+  if (zoneIdx >= 0) value = value.slice(0, zoneIdx);
+  if (value.toLowerCase().startsWith('::ffff:')) {
+    value = value.slice(7);
+  }
+  const normalized = value.toLowerCase();
+  return normalized.length > 0 ? normalized : null;
 }
 
 function parseIpv4(ip: string): number | null {
@@ -47,33 +75,35 @@ function parseIpv4(ip: string): number | null {
   return out;
 }
 
-/** Chooses the local IPv4 address Sonos speakers can reach back on for a given speaker host. */
-export function selectCallbackHost(targetHost: string, explicitLocalAddress?: string): string {
-  if (explicitLocalAddress?.trim()) return explicitLocalAddress.trim();
+/**
+ * Chooses the local address Sonos speakers can reach back on for a given speaker host.
+ * Uses `explicitLocalAddress` when the host provided it; otherwise only returns an interface on the speaker's
+ * subnet (or loopback for loopback targets), returning `null` rather than advertising an unreachable address.
+ */
+export function selectCallbackHost(targetHost: string, explicitLocalAddress?: string | null): string | null {
+  const explicit = explicitLocalAddress?.trim();
+  if (explicit) return explicit;
   if (targetHost === '127.0.0.1' || targetHost === 'localhost' || targetHost === '::1') {
     return '127.0.0.1';
   }
 
   const targetInt = parseIpv4(targetHost);
-  const ifaces = networkInterfaces();
-  let firstExternalIpv4: string | null = null;
+  if (targetInt === null) return null;
 
+  const ifaces = networkInterfaces();
   for (const entries of Object.values(ifaces)) {
     if (!entries) continue;
     for (const info of entries) {
       if (info.family !== 'IPv4' || info.internal) continue;
-      if (!firstExternalIpv4) firstExternalIpv4 = info.address;
-      if (targetInt !== null) {
-        const addrInt = parseIpv4(info.address);
-        const maskInt = parseIpv4(info.netmask);
-        if (addrInt !== null && maskInt !== null && (addrInt & maskInt) === (targetInt & maskInt)) {
-          return info.address;
-        }
+      const addrInt = parseIpv4(info.address);
+      const maskInt = parseIpv4(info.netmask);
+      if (addrInt !== null && maskInt !== null && (addrInt & maskInt) === (targetInt & maskInt)) {
+        return info.address;
       }
     }
   }
 
-  return firstExternalIpv4 ?? '127.0.0.1';
+  return null;
 }
 
 function formatHostForUrl(host: string): string {
@@ -92,9 +122,16 @@ function parseSeqHeader(raw: string | string[] | undefined): number | null {
 function handleNotifyRequest(
   req: IncomingMessage,
   res: ServerResponse,
+  authorizeNotify: (meta: {
+    path: string;
+    sid: string;
+    remoteAddress: string | null;
+  }) => GenaNotifyAuthResult,
   onNotify: (notification: GenaNotification) => void,
   log: IntegrationContext['log'],
 ): void {
+  const remoteAddress = normalizeIpAddress(req.socket.remoteAddress);
+
   if ((req.method ?? '').toUpperCase() !== 'NOTIFY') {
     res.writeHead(405, { Allow: 'NOTIFY', 'Content-Length': '0' });
     res.end();
@@ -118,6 +155,21 @@ function handleNotifyRequest(
     return;
   }
 
+  const verdict = authorizeNotify({ path, sid, remoteAddress });
+  if (verdict === 'forbidden') {
+    log.warn('sonos GENA NOTIFY rejected from unexpected address', { path, remoteAddress });
+    res.writeHead(403, { 'Content-Length': '0' });
+    res.end();
+    req.resume();
+    return;
+  }
+  if (verdict === 'not_found') {
+    res.writeHead(404, { 'Content-Length': '0' });
+    res.end();
+    req.resume();
+    return;
+  }
+
   const seq = parseSeqHeader(req.headers.seq);
   const chunks: Buffer[] = [];
   let bytes = 0;
@@ -129,6 +181,11 @@ function handleNotifyRequest(
     bytes += buf.length;
     if (bytes > MAX_NOTIFY_BODY_BYTES) {
       aborted = true;
+      log.warn('sonos GENA NOTIFY body exceeded limit', {
+        path,
+        remoteAddress,
+        maxBytes: MAX_NOTIFY_BODY_BYTES,
+      });
       res.writeHead(413, { 'Content-Length': '0' });
       res.end();
       req.destroy();
@@ -143,7 +200,7 @@ function handleNotifyRequest(
     res.writeHead(200, { 'Content-Length': '0' });
     res.end();
     try {
-      onNotify({ sid, seq, path, body });
+      onNotify({ sid, seq, path, body, remoteAddress });
     } catch (err) {
       log.warn('sonos GENA notification handler failed', {
         err: err instanceof Error ? err.message : String(err),
@@ -159,25 +216,40 @@ function handleNotifyRequest(
   });
 }
 
-/** Starts a local HTTP server receiving UPnP GENA `NOTIFY` callbacks on `opts.port` (0 picks an ephemeral port). */
+/** Starts a local HTTP server receiving UPnP GENA `NOTIFY` callbacks on `opts.port` and `opts.localAddress` when set. */
 export async function startHttpGenaServer(opts: {
   port: number;
-  localAddress?: string;
+  localAddress?: string | null;
+  authorizeNotify: (meta: {
+    path: string;
+    sid: string;
+    remoteAddress: string | null;
+  }) => GenaNotifyAuthResult;
   onNotify: (notification: GenaNotification) => void;
   log: IntegrationContext['log'];
 }): Promise<GenaServer> {
   const sockets = new Set<Socket>();
   const server = createServer((req, res) => {
-    handleNotifyRequest(req, res, opts.onNotify, opts.log);
+    handleNotifyRequest(req, res, opts.authorizeNotify, opts.onNotify, opts.log);
   });
 
+  server.headersTimeout = HEADERS_TIMEOUT_MS;
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
+  server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
+  server.maxHeadersCount = MAX_HEADERS_COUNT;
+  server.maxConnections = MAX_CONNECTIONS;
+
   server.on('connection', (socket: Socket) => {
+    if (sockets.size >= MAX_CONNECTIONS) {
+      opts.log.warn('sonos GENA callback connection cap reached', { maxConnections: MAX_CONNECTIONS });
+      socket.destroy();
+      return;
+    }
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
   });
 
-  const bindHost =
-    opts.localAddress === '127.0.0.1' || opts.localAddress === '::1' ? opts.localAddress : '0.0.0.0';
+  const bindHost = opts.localAddress?.trim() || '0.0.0.0';
 
   await new Promise<void>((resolve, reject) => {
     const onError = (err: Error) => {
@@ -199,10 +271,11 @@ export async function startHttpGenaServer(opts: {
   let closed = false;
   return {
     port: boundPort,
-    callbackUrl(path: string, targetHost: string): string {
-      const host = formatHostForUrl(selectCallbackHost(targetHost, opts.localAddress));
+    callbackUrl(path: string, targetHost: string): string | null {
+      const host = selectCallbackHost(targetHost, opts.localAddress);
+      if (!host) return null;
       const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-      return `http://${host}:${boundPort}${normalizedPath}`;
+      return `http://${formatHostForUrl(host)}:${boundPort}${normalizedPath}`;
     },
     async close(): Promise<void> {
       if (closed) return;

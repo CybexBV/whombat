@@ -1,5 +1,7 @@
-// Running Sonos household instance: topology sync, UPnP GENA push subscriptions with pre-expiry renewal,
-// automatic polling fallback when subscriptions fail, health tracking with backoff reconnect, and playback/volume actions.
+// Running Sonos household instance: one device per visible room keyed by its RINCON UUID, with grouping treated
+// as live state (transport routes to the room's current coordinator from full topology; volume and mute use the
+// room's own RenderingControl). State follows UPnP GENA push with SEQ-0 liveness checks, pre-expiry renewal,
+// serialized reconciliation, automatic polling fallback, and backoff reconnect with SSDP IP recovery.
 import type { HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
@@ -12,27 +14,24 @@ import type {
 import {
   createSubscriptionToken,
   type GenaNotification,
+  type GenaNotifyAuthResult,
   type GenaServer,
   type GenaServerFactory,
+  normalizeIpAddress,
   startHttpGenaServer,
 } from './gena.js';
 import {
   buildMediaState,
-  buildSpeakerVolumeState,
   type MappedMediaState,
   MEDIA_CAPABILITY_KEY,
   mapActionError,
+  mapRoomSpeakerToDevice,
   mapSonosTransportState,
-  mapZoneGroupToDevice,
-  parseSpeakerVolumeKey,
-  speakerVolumeKey,
 } from './mapping.js';
 import type { SonosConfig } from './setup.js';
 import {
   endpointBaseUrl,
   fetchDeviceDescription,
-  getGroupMute,
-  getGroupVolume,
   getHouseholdId,
   getMediaInfo,
   getMute,
@@ -43,7 +42,6 @@ import {
   nextTrack,
   parseAvTransportEvent,
   parseEndpointUrl,
-  parseGroupRenderingControlEvent,
   parseNowPlaying,
   parseRenderingControlEvent,
   parseZoneGroupTopologyEvent,
@@ -57,14 +55,14 @@ import {
   SonosHttpError,
   type SonosMemberInfo,
   type SonosZoneGroup,
-  setGroupMute,
-  setGroupVolume,
   setMute,
   setVolume,
   subscribeEvent,
   unsubscribeEvent,
 } from './upnp.js';
 
+const STARTUP_PROBE_TIMEOUT_MS = 2_500;
+const INITIAL_EVENT_TIMEOUT_MS = 5_000;
 const POLL_FALLBACK_MS = 10_000;
 const HEALTH_CHECK_MS = 60_000;
 const RECONNECT_BASE_MS = 2_000;
@@ -79,18 +77,16 @@ export interface SonosRuntimeOptions {
   createGenaServer?: GenaServerFactory;
 }
 
-interface GroupRuntimeState {
+interface CoordinatorPlaybackState {
   available: boolean;
   stale: boolean;
   lastChanged: string | null;
   mediaState: MappedMediaState | null;
   title: string | null;
   artist: string | null;
-  volume: number | null;
-  muted: boolean | null;
 }
 
-interface SpeakerRuntimeState {
+interface RoomVolumeState {
   available: boolean;
   stale: boolean;
   lastChanged: string | null;
@@ -98,7 +94,7 @@ interface SpeakerRuntimeState {
   muted: boolean | null;
 }
 
-type SubscriptionKind = 'topology' | 'av' | 'grc' | 'rc';
+type SubscriptionKind = 'topology' | 'av' | 'rc';
 
 interface DesiredSubscription {
   key: string;
@@ -111,6 +107,8 @@ interface DesiredSubscription {
 interface ActiveSubscription extends DesiredSubscription {
   sid: string;
   path: string;
+  receivedInitialEvent: boolean;
+  initialEventTimer: { cancel(): void } | null;
   renewTimer: { cancel(): void } | null;
 }
 
@@ -121,6 +119,12 @@ function sameEndpoint(a: SonosEndpoint, b: SonosEndpoint): boolean {
 function validateVolumeNumber(value: number): number | null {
   if (!Number.isFinite(value) || value < 0 || value > 100) return null;
   return Math.round(value);
+}
+
+function latestTimestamp(a: string | null | undefined, b: string | null | undefined): string | null {
+  if (!a) return b ?? null;
+  if (!b) return a;
+  return a >= b ? a : b;
 }
 
 /** Starts one Sonos household instance and begins GENA event subscriptions (falling back to polling on failure). */
@@ -135,15 +139,19 @@ export async function startSonosInstance(
 
   let stopped = false;
   let answering: boolean | null = null;
-  let groups: SonosZoneGroup[] = [];
+
+  // Full live household topology (never filtered by `includedUuids` so excluded coordinators still work).
+  let allGroups: SonosZoneGroup[] = [];
+  let exposedRooms: SonosMemberInfo[] = [];
+  const coordinatorByRoomUuid = new Map<string, SonosMemberInfo>();
   let currentDevices: NativeDevice[] = [];
   let lastDevicesSignature = '';
 
   const modelsByUuid = new Map<string, string | null>();
   const manufacturersByUuid = new Map<string, string | null>();
   const knownEndpoints = new Map<string, SonosEndpoint>();
-  const groupStates = new Map<string, GroupRuntimeState>();
-  const speakerStates = new Map<string, SpeakerRuntimeState>();
+  const coordStates = new Map<string, CoordinatorPlaybackState>();
+  const roomVolumeStates = new Map<string, RoomVolumeState>();
 
   for (const seed of config.speakers) {
     knownEndpoints.set(seed.uuid, { host: seed.host, port: seed.port });
@@ -169,6 +177,11 @@ export async function startSonosInstance(
   let topologyReconcileInFlight = false;
   let pendingTopology: SonosZoneGroup[] | null = null;
 
+  // Serialize `reconcileSubscriptions`: at most one in flight plus a run-again flag so no SID or server leaks.
+  let reconcileInFlight = false;
+  let reconcileAgain = false;
+  let reconcilePromise: Promise<void> | null = null;
+
   const nowIso = (): string => new Date(ctx.now()).toISOString();
 
   const setHealth = (next: boolean): void => {
@@ -177,53 +190,63 @@ export async function startSonosInstance(
     events.health(next);
   };
 
-  const emitGroupState = (coordUuid: string): void => {
-    if (stopped) return;
-    const st = groupStates.get(coordUuid);
-    if (!st) return;
-    events.state(coordUuid, MEDIA_CAPABILITY_KEY, buildMediaState(st));
+  const coordinatorOf = (roomUuid: string): SonosMemberInfo | null => {
+    return coordinatorByRoomUuid.get(roomUuid) ?? exposedRooms.find((r) => r.uuid === roomUuid) ?? null;
   };
 
-  const emitSpeakerState = (speakerUuid: string): void => {
-    if (stopped) return;
-    const st = speakerStates.get(speakerUuid);
-    if (!st) return;
-    const group = groups.find((g) => g.members.some((m) => m.uuid === speakerUuid));
-    if (!group) return;
-    events.state(group.coordinatorUuid, speakerVolumeKey(speakerUuid), buildSpeakerVolumeState(st));
+  const exposedRoomsForCoordinator = (coordUuid: string): SonosMemberInfo[] => {
+    return exposedRooms.filter((r) => (coordinatorByRoomUuid.get(r.uuid)?.uuid ?? r.uuid) === coordUuid);
   };
 
-  const filterTopology = (rawGroups: SonosZoneGroup[]): SonosZoneGroup[] => {
-    if (!includedSet) return rawGroups;
-    const filtered: SonosZoneGroup[] = [];
-    for (const g of rawGroups) {
-      const members = g.members.filter((m) => includedSet.has(m.uuid));
-      if (members.length === 0) continue;
-      const coordinator =
-        members.find((m) => m.uuid === g.coordinatorUuid) ?? (members[0] as SonosMemberInfo);
-      filtered.push({
-        id: g.id,
-        coordinatorUuid: coordinator.uuid,
-        members,
-      });
+  const neededCoordinators = (): SonosMemberInfo[] => {
+    const byUuid = new Map<string, SonosMemberInfo>();
+    for (const room of exposedRooms) {
+      const coord = coordinatorOf(room.uuid);
+      if (coord && !byUuid.has(coord.uuid)) {
+        byUuid.set(coord.uuid, coord);
+      }
     }
-    return filtered;
+    return [...byUuid.values()].sort((a, b) => a.uuid.localeCompare(b.uuid));
   };
 
-  const recomputeDevices = (emitIfChanged: boolean): void => {
-    const next = groups.map((g) => mapZoneGroupToDevice(g, modelsByUuid, manufacturersByUuid));
-    const sig = JSON.stringify(next);
-    currentDevices = next;
-    if (emitIfChanged && sig !== lastDevicesSignature && !stopped) {
-      lastDevicesSignature = sig;
-      events.devices(next);
-    } else if (!emitIfChanged) {
-      lastDevicesSignature = sig;
+  const buildRoomState = (roomUuid: string): HouseCapabilityState | null => {
+    const coord = coordinatorOf(roomUuid);
+    const playback = coord ? coordStates.get(coord.uuid) : undefined;
+    const vol = roomVolumeStates.get(roomUuid);
+    if (!playback && !vol) return null;
+
+    const available = (vol?.available ?? true) && (playback?.available ?? true);
+    const stale = (vol?.stale ?? false) || (playback?.stale ?? false);
+    const lastChanged = latestTimestamp(playback?.lastChanged, vol?.lastChanged);
+
+    return buildMediaState({
+      available,
+      stale,
+      lastChanged,
+      mediaState: playback?.mediaState ?? null,
+      title: playback?.title ?? null,
+      artist: playback?.artist ?? null,
+      volume: vol?.volume ?? null,
+      muted: vol?.muted ?? null,
+    });
+  };
+
+  const emitRoomState = (roomUuid: string): void => {
+    if (stopped) return;
+    const state = buildRoomState(roomUuid);
+    if (!state) return;
+    events.state(roomUuid, MEDIA_CAPABILITY_KEY, state);
+  };
+
+  const emitCoordinatorRooms = (coordUuid: string): void => {
+    if (stopped) return;
+    for (const room of exposedRoomsForCoordinator(coordUuid)) {
+      emitRoomState(room.uuid);
     }
   };
 
-  const ensureGroupState = (coordUuid: string): GroupRuntimeState => {
-    let st = groupStates.get(coordUuid);
+  const ensureCoordState = (coordUuid: string): CoordinatorPlaybackState => {
+    let st = coordStates.get(coordUuid);
     if (!st) {
       st = {
         available: true,
@@ -232,16 +255,14 @@ export async function startSonosInstance(
         mediaState: null,
         title: null,
         artist: null,
-        volume: null,
-        muted: null,
       };
-      groupStates.set(coordUuid, st);
+      coordStates.set(coordUuid, st);
     }
     return st;
   };
 
-  const ensureSpeakerState = (speakerUuid: string): SpeakerRuntimeState => {
-    let st = speakerStates.get(speakerUuid);
+  const ensureRoomVolumeState = (roomUuid: string): RoomVolumeState => {
+    let st = roomVolumeStates.get(roomUuid);
     if (!st) {
       st = {
         available: true,
@@ -250,9 +271,21 @@ export async function startSonosInstance(
         volume: null,
         muted: null,
       };
-      speakerStates.set(speakerUuid, st);
+      roomVolumeStates.set(roomUuid, st);
     }
     return st;
+  };
+
+  const recomputeDevices = (emitIfChanged: boolean): void => {
+    const next = exposedRooms.map((r) => mapRoomSpeakerToDevice(r, modelsByUuid, manufacturersByUuid));
+    const sig = JSON.stringify(next);
+    currentDevices = next;
+    if (emitIfChanged && sig !== lastDevicesSignature && !stopped) {
+      lastDevicesSignature = sig;
+      events.devices(next);
+    } else if (!emitIfChanged) {
+      lastDevicesSignature = sig;
+    }
   };
 
   const candidateEndpoints = (): SonosEndpoint[] => {
@@ -264,7 +297,7 @@ export async function startSonosInstance(
       seen.add(key);
       out.push(ep);
     };
-    for (const g of groups) {
+    for (const g of allGroups) {
       for (const m of g.members) push({ host: m.host, port: m.port });
     }
     for (const ep of knownEndpoints.values()) push(ep);
@@ -272,10 +305,41 @@ export async function startSonosInstance(
     return out;
   };
 
+  const probeFirstTopologyInParallel = async (
+    endpoints: readonly SonosEndpoint[],
+    timeoutMs?: number,
+  ): Promise<SonosZoneGroup[] | null> => {
+    if (endpoints.length === 0 || stopped) return null;
+    const raceAc = new AbortController();
+    const onParentAbort = () => raceAc.abort();
+    if (ctx.signal.aborted) {
+      raceAc.abort();
+    } else {
+      ctx.signal.addEventListener('abort', onParentAbort, { once: true });
+    }
+
+    try {
+      const winner = await Promise.any(
+        endpoints.map(async (ep) => {
+          const raw = await getZoneGroupState(ctx, ep, timeoutMs, raceAc.signal);
+          if (raw.length === 0) throw new Error('empty topology');
+          raceAc.abort();
+          return raw;
+        }),
+      );
+      return winner;
+    } catch {
+      return null;
+    } finally {
+      ctx.signal.removeEventListener('abort', onParentAbort);
+    }
+  };
+
   const discoverHouseholdViaSsdp = async (): Promise<SonosEndpoint[]> => {
     const found: SonosEndpoint[] = [];
     try {
       const replies = await ctx.ssdp(SONOS_SSDP_TARGET, SSDP_RECOVERY_WAIT_MS);
+      const unique: SonosEndpoint[] = [];
       const seen = new Set<string>();
       for (const reply of replies) {
         const ep = parseEndpointUrl(reply.location);
@@ -283,54 +347,40 @@ export async function startSonosInstance(
         const key = `${ep.host}:${ep.port}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        try {
-          const hid = await getHouseholdId(ctx, ep);
-          if (hid === config.householdId) {
-            found.push(ep);
-          }
-        } catch {
-          // Ignore unreachable or foreign-household speakers during recovery.
-        }
+        unique.push(ep);
       }
+
+      await Promise.all(
+        unique.map(async (ep) => {
+          if (stopped) return;
+          try {
+            const hid = await getHouseholdId(ctx, ep, STARTUP_PROBE_TIMEOUT_MS);
+            if (hid === config.householdId) found.push(ep);
+          } catch {
+            // Ignore unreachable or foreign-household speakers during recovery.
+          }
+        }),
+      );
     } catch {
       // SSDP recovery is best-effort.
     }
     return found;
   };
 
-  /** Fetches the household topology from the first answering speaker, falling back to SSDP if IPs changed. */
-  const fetchTopology = async (allowSsdpFallback: boolean): Promise<SonosZoneGroup[] | null> => {
-    for (const ep of candidateEndpoints()) {
-      if (stopped) return null;
-      try {
-        const raw = await getZoneGroupState(ctx, ep);
-        if (raw.length > 0) return raw;
-      } catch {
-        // Try next known speaker in the household.
-      }
-    }
-    if (!allowSsdpFallback || stopped) return null;
+  /** Probes known speakers in parallel so startup never hangs on offline speakers; optionally falls back to SSDP. */
+  const fetchTopology = async (
+    allowSsdpFallback: boolean,
+    timeoutMs?: number,
+  ): Promise<SonosZoneGroup[] | null> => {
+    const direct = await probeFirstTopologyInParallel(candidateEndpoints(), timeoutMs);
+    if (direct || !allowSsdpFallback || stopped) return direct;
 
     const ssdpEndpoints = await discoverHouseholdViaSsdp();
-    for (const ep of ssdpEndpoints) {
-      if (stopped) return null;
-      try {
-        const raw = await getZoneGroupState(ctx, ep);
-        if (raw.length > 0) return raw;
-      } catch {
-        // Try next SSDP speaker.
-      }
-    }
-    return null;
+    return probeFirstTopologyInParallel(ssdpEndpoints, timeoutMs);
   };
 
-  const enrichSpeakerDescriptions = async (visibleGroups: readonly SonosZoneGroup[]): Promise<void> => {
-    const missing: SonosMemberInfo[] = [];
-    for (const g of visibleGroups) {
-      for (const m of g.members) {
-        if (!modelsByUuid.has(m.uuid)) missing.push(m);
-      }
-    }
+  const enrichSpeakerDescriptions = async (rooms: readonly SonosMemberInfo[]): Promise<void> => {
+    const missing = rooms.filter((m) => !modelsByUuid.has(m.uuid));
     await Promise.all(
       missing.map(async (m) => {
         if (stopped) return;
@@ -349,160 +399,161 @@ export async function startSonosInstance(
     );
   };
 
-  const pollGroupState = async (group: SonosZoneGroup): Promise<boolean> => {
-    const coord =
-      group.members.find((m) => m.uuid === group.coordinatorUuid) ?? (group.members[0] as SonosMemberInfo);
-    const coordEp: SonosEndpoint = { host: coord.host, port: coord.port };
-    const isGrouped = group.members.length > 1;
-    let anySpeakerAnswered = false;
-
+  const pollCoordinatorPlayback = async (coord: SonosMemberInfo): Promise<boolean> => {
+    const ep: SonosEndpoint = { host: coord.host, port: coord.port };
     try {
-      const [transportRaw, posInfo, mediaInfo, vol, muted] = await Promise.all([
-        getTransportInfo(ctx, coordEp),
-        getPositionInfo(ctx, coordEp),
-        getMediaInfo(ctx, coordEp).catch(() => ({ currentUri: null, currentUriMetaData: null })),
-        isGrouped ? getGroupVolume(ctx, coordEp) : getVolume(ctx, coordEp),
-        isGrouped ? getGroupMute(ctx, coordEp) : getMute(ctx, coordEp),
+      const [transportRaw, posInfo, mediaInfo] = await Promise.all([
+        getTransportInfo(ctx, ep),
+        getPositionInfo(ctx, ep),
+        getMediaInfo(ctx, ep).catch(() => ({ currentUri: null, currentUriMetaData: null })),
       ]);
       if (stopped) return true;
-      anySpeakerAnswered = true;
 
       const mediaState = mapSonosTransportState(transportRaw);
       const nowPlaying = parseNowPlaying(posInfo.trackMetaData, mediaInfo.currentUriMetaData);
-      const st = ensureGroupState(coord.uuid);
+      const st = ensureCoordState(coord.uuid);
       st.available = true;
       st.stale = false;
       st.lastChanged = nowIso();
       st.mediaState = mediaState;
       st.title = nowPlaying.title;
       st.artist = nowPlaying.artist;
-      st.volume = vol;
-      st.muted = muted;
-      emitGroupState(coord.uuid);
-
-      if (!isGrouped) {
-        const sp = ensureSpeakerState(coord.uuid);
-        sp.available = true;
-        sp.stale = false;
-        sp.lastChanged = st.lastChanged;
-        sp.volume = vol;
-        sp.muted = muted;
-        emitSpeakerState(coord.uuid);
-      }
+      emitCoordinatorRooms(coord.uuid);
+      return true;
     } catch {
       if (!stopped) {
-        const st = ensureGroupState(coord.uuid);
+        const st = ensureCoordState(coord.uuid);
         if (st.available || !st.stale) {
           st.available = false;
           st.stale = true;
-          emitGroupState(coord.uuid);
+          emitCoordinatorRooms(coord.uuid);
         }
       }
+      return false;
     }
+  };
 
-    const speakersToPoll = isGrouped ? group.members : [];
-    await Promise.all(
-      speakersToPoll.map(async (member) => {
-        if (stopped) return;
-        const ep: SonosEndpoint = { host: member.host, port: member.port };
-        try {
-          const [vol, muted] = await Promise.all([getVolume(ctx, ep), getMute(ctx, ep)]);
-          if (stopped) return;
-          anySpeakerAnswered = true;
-          const sp = ensureSpeakerState(member.uuid);
-          sp.available = true;
-          sp.stale = false;
-          sp.lastChanged = nowIso();
-          sp.volume = vol;
-          sp.muted = muted;
-          emitSpeakerState(member.uuid);
-        } catch {
-          if (!stopped) {
-            const sp = ensureSpeakerState(member.uuid);
-            if (sp.available || !sp.stale) {
-              sp.available = false;
-              sp.stale = true;
-              emitSpeakerState(member.uuid);
-            }
-          }
+  const pollRoomVolume = async (room: SonosMemberInfo): Promise<boolean> => {
+    const ep: SonosEndpoint = { host: room.host, port: room.port };
+    try {
+      const [vol, muted] = await Promise.all([getVolume(ctx, ep), getMute(ctx, ep)]);
+      if (stopped) return true;
+      const st = ensureRoomVolumeState(room.uuid);
+      st.available = true;
+      st.stale = false;
+      st.lastChanged = nowIso();
+      st.volume = vol;
+      st.muted = muted;
+      emitRoomState(room.uuid);
+      return true;
+    } catch {
+      if (!stopped) {
+        const st = ensureRoomVolumeState(room.uuid);
+        if (st.available || !st.stale) {
+          st.available = false;
+          st.stale = true;
+          emitRoomState(room.uuid);
         }
-      }),
-    );
-
-    return anySpeakerAnswered;
+      }
+      return false;
+    }
   };
 
   const hydrateAllStates = async (): Promise<boolean> => {
-    const results = await Promise.all(groups.map((g) => pollGroupState(g)));
-    return results.some(Boolean);
+    const coords = neededCoordinators();
+    const [coordResults, volResults] = await Promise.all([
+      Promise.all(coords.map((c) => pollCoordinatorPlayback(c))),
+      Promise.all(exposedRooms.map((r) => pollRoomVolume(r))),
+    ]);
+    return coordResults.some(Boolean) || volResults.some(Boolean);
   };
 
-  const applyTopology = async (rawGroups: SonosZoneGroup[]): Promise<void> => {
+  const applyTopology = async (rawGroups: SonosZoneGroup[], hydrateNew = true): Promise<void> => {
+    const prevCoordinatorByRoom = new Map<string, string>();
+    for (const [roomUuid, coord] of coordinatorByRoomUuid) {
+      prevCoordinatorByRoom.set(roomUuid, coord.uuid);
+    }
+    const prevKnownCoords = new Set(coordStates.keys());
+    const prevKnownRooms = new Set(roomVolumeStates.keys());
+
+    allGroups = rawGroups;
+    coordinatorByRoomUuid.clear();
+    const nextExposedByUuid = new Map<string, SonosMemberInfo>();
+
     for (const g of rawGroups) {
+      const coord = g.members.find((m) => m.uuid === g.coordinatorUuid) ?? (g.members[0] as SonosMemberInfo);
       for (const m of g.members) {
         knownEndpoints.set(m.uuid, { host: m.host, port: m.port });
+        coordinatorByRoomUuid.set(m.uuid, coord);
+        if (!includedSet || includedSet.has(m.uuid)) {
+          nextExposedByUuid.set(m.uuid, m);
+        }
       }
     }
-    const prevCoordinators = new Set(groups.map((g) => g.coordinatorUuid));
-    const prevSpeakers = new Set(groups.flatMap((g) => g.members.map((m) => m.uuid)));
 
-    groups = filterTopology(rawGroups);
-    await enrichSpeakerDescriptions(groups);
+    exposedRooms = [...nextExposedByUuid.values()].sort((a, b) => a.uuid.localeCompare(b.uuid));
+    await enrichSpeakerDescriptions(exposedRooms);
     if (stopped) return;
 
     recomputeDevices(true);
 
-    // Hydrate any newly appeared coordinator or speaker right away.
-    const newGroups = groups.filter(
-      (g) => !prevCoordinators.has(g.coordinatorUuid) || g.members.some((m) => !prevSpeakers.has(m.uuid)),
-    );
-    if (newGroups.length > 0) {
-      await Promise.all(newGroups.map((g) => pollGroupState(g)));
+    if (!hydrateNew) return;
+
+    const coordsToPoll: SonosMemberInfo[] = [];
+    for (const coord of neededCoordinators()) {
+      if (!prevKnownCoords.has(coord.uuid)) coordsToPoll.push(coord);
+    }
+    const roomsToPoll = exposedRooms.filter((r) => !prevKnownRooms.has(r.uuid));
+
+    await Promise.all([
+      ...coordsToPoll.map((c) => pollCoordinatorPlayback(c)),
+      ...roomsToPoll.map((r) => pollRoomVolume(r)),
+    ]);
+    if (stopped) return;
+
+    // Emit updated playback state for any room whose coordinator changed during regroup/ungroup.
+    for (const room of exposedRooms) {
+      const nextCoordUuid = coordinatorOf(room.uuid)?.uuid ?? room.uuid;
+      const prevCoordUuid = prevCoordinatorByRoom.get(room.uuid);
+      if (prevCoordUuid && prevCoordUuid !== nextCoordUuid) {
+        emitRoomState(room.uuid);
+      }
     }
   };
 
   // -------------------------------------------------------------------------------------------------------------
-  // GENA Subscription Management & Polling Fallback
+  // GENA Subscription Management (serialized, SEQ-0 verified) & Polling Fallback
   // -------------------------------------------------------------------------------------------------------------
 
   const buildDesiredSubscriptions = (): DesiredSubscription[] => {
     const desired: DesiredSubscription[] = [];
-    const firstMember = groups[0]?.members[0];
-    if (firstMember) {
+    const firstSpeaker = allGroups[0]?.members[0];
+    if (firstSpeaker) {
       desired.push({
         key: 'topology',
         kind: 'topology',
-        targetUuid: firstMember.uuid,
-        endpoint: { host: firstMember.host, port: firstMember.port },
+        targetUuid: firstSpeaker.uuid,
+        endpoint: { host: firstSpeaker.host, port: firstSpeaker.port },
         eventPath: SONOS_SERVICES.zoneGroupTopology.eventPath,
       });
     }
-    for (const g of groups) {
-      const coord = g.members.find((m) => m.uuid === g.coordinatorUuid) ?? (g.members[0] as SonosMemberInfo);
-      const coordEp: SonosEndpoint = { host: coord.host, port: coord.port };
+    for (const coord of neededCoordinators()) {
       desired.push({
         key: `av:${coord.uuid}`,
         kind: 'av',
         targetUuid: coord.uuid,
-        endpoint: coordEp,
+        endpoint: { host: coord.host, port: coord.port },
         eventPath: SONOS_SERVICES.avTransport.eventPath,
       });
+    }
+    for (const room of exposedRooms) {
       desired.push({
-        key: `grc:${coord.uuid}`,
-        kind: 'grc',
-        targetUuid: coord.uuid,
-        endpoint: coordEp,
-        eventPath: SONOS_SERVICES.groupRenderingControl.eventPath,
+        key: `rc:${room.uuid}`,
+        kind: 'rc',
+        targetUuid: room.uuid,
+        endpoint: { host: room.host, port: room.port },
+        eventPath: SONOS_SERVICES.renderingControl.eventPath,
       });
-      for (const m of g.members) {
-        desired.push({
-          key: `rc:${m.uuid}`,
-          kind: 'rc',
-          targetUuid: m.uuid,
-          endpoint: { host: m.host, port: m.port },
-          eventPath: SONOS_SERVICES.renderingControl.eventPath,
-        });
-      }
     }
     return desired;
   };
@@ -521,11 +572,46 @@ export async function startSonosInstance(
     }
   };
 
+  const ensurePollingFallback = (): void => {
+    if (stopped || pollTimer || answering === false) return;
+    pollTimer = ctx.setInterval(() => {
+      void runPollCycle();
+    }, POLL_FALLBACK_MS);
+  };
+
+  const scheduleGenaRetry = (): void => {
+    if (stopped || genaRetryTimer || answering === false) return;
+    const delay = Math.min(GENA_RETRY_MAX_MS, GENA_RETRY_BASE_MS * 2 ** genaRetryAttempt);
+    genaRetryAttempt = Math.min(genaRetryAttempt + 1, 8);
+    genaRetryTimer = ctx.setTimeout(() => {
+      genaRetryTimer = null;
+      if (stopped || answering === false) return;
+      void reconcileSubscriptions();
+    }, delay);
+  };
+
+  const syncPollingMode = (): void => {
+    if (stopped || answering === false) return;
+    const anyPendingInitial = [...activeSubs.values()].some((s) => !s.receivedInitialEvent);
+    if (!genaServer || failedSubKeys.size > 0 || anyPendingInitial) {
+      ensurePollingFallback();
+      if (!genaServer || failedSubKeys.size > 0) scheduleGenaRetry();
+    } else {
+      genaRetryAttempt = 0;
+      stopGenaRetry();
+      stopPollingFallback();
+    }
+  };
+
   const removeActiveSub = async (key: string, sendUnsub: boolean): Promise<void> => {
     const sub = activeSubs.get(key);
     if (!sub) return;
     activeSubs.delete(key);
     pathToSubKey.delete(sub.path);
+    if (sub.initialEventTimer) {
+      sub.initialEventTimer.cancel();
+      sub.initialEventTimer = null;
+    }
     if (sub.renewTimer) {
       sub.renewTimer.cancel();
       sub.renewTimer = null;
@@ -538,7 +624,22 @@ export async function startSonosInstance(
   const clearAllSubscriptions = async (sendUnsub: boolean): Promise<void> => {
     const keys = [...activeSubs.keys()];
     await Promise.all(keys.map((k) => removeActiveSub(k, sendUnsub)));
+    pathToSubKey.clear();
     failedSubKeys.clear();
+  };
+
+  const handleInitialEventTimeout = async (key: string, expectedSid: string): Promise<void> => {
+    if (stopped) return;
+    const sub = activeSubs.get(key);
+    if (!sub || sub.sid !== expectedSid || sub.receivedInitialEvent) return;
+    ctx.log.warn('sonos GENA subscription received no initial SEQ 0 event; falling back to polling', {
+      key,
+      sid: sub.sid,
+    });
+    await removeActiveSub(key, true);
+    if (stopped) return;
+    failedSubKeys.add(key);
+    syncPollingMode();
   };
 
   const scheduleRenewal = (sub: ActiveSubscription, timeoutSec: number): void => {
@@ -558,8 +659,21 @@ export async function startSonosInstance(
       failedSubKeys.add(desired.key);
       return false;
     }
+    if (activeSubs.has(desired.key)) {
+      await removeActiveSub(desired.key, true);
+    }
+
     const path = `/sonos/event/${createSubscriptionToken()}`;
     const cbUrl = genaServer.callbackUrl(path, desired.endpoint.host);
+    if (!cbUrl) {
+      ctx.log.warn('sonos has no local address on speaker subnet for GENA callback; using polling', {
+        key: desired.key,
+        host: desired.endpoint.host,
+      });
+      failedSubKeys.add(desired.key);
+      return false;
+    }
+
     try {
       const lease = await subscribeEvent(ctx, desired.endpoint, desired.eventPath, cbUrl);
       if (stopped) {
@@ -570,11 +684,17 @@ export async function startSonosInstance(
         ...desired,
         sid: lease.sid,
         path,
+        receivedInitialEvent: false,
+        initialEventTimer: null,
         renewTimer: null,
       };
       activeSubs.set(desired.key, active);
       pathToSubKey.set(path, desired.key);
       failedSubKeys.delete(desired.key);
+
+      active.initialEventTimer = ctx.setTimeout(() => {
+        void handleInitialEventTimeout(desired.key, lease.sid);
+      }, INITIAL_EVENT_TIMEOUT_MS);
       scheduleRenewal(active, lease.timeoutSec);
       return true;
     } catch (err) {
@@ -598,29 +718,40 @@ export async function startSonosInstance(
       scheduleRenewal(sub, lease.timeoutSec);
     } catch (err) {
       if (stopped || activeSubs.get(key) !== sub) return;
-      // 412 Precondition Failed (speaker dropped SID / rebooted) or transport error -> drop and re-subscribe fresh.
+      // 412 Precondition Failed (speaker dropped SID / rebooted) or transport error -> drop and re-subscribe via serialized reconcile.
       ctx.log.warn('sonos GENA renewal failed; re-subscribing', {
         key,
         status: err instanceof SonosHttpError ? err.status : null,
         err: err instanceof Error ? err.message : String(err),
       });
-      const desired: DesiredSubscription = {
-        key: sub.key,
-        kind: sub.kind,
-        targetUuid: sub.targetUuid,
-        endpoint: sub.endpoint,
-        eventPath: sub.eventPath,
-      };
       await removeActiveSub(key, false);
-      const ok = await establishSub(desired);
-      if (!ok && !stopped) {
-        ensurePollingFallback();
-        scheduleGenaRetry();
+      if (!stopped) {
+        failedSubKeys.add(key);
+        await reconcileSubscriptions();
       }
     }
   };
 
-  const reconcileSubscriptions = async (): Promise<void> => {
+  const authorizeNotify = (meta: {
+    path: string;
+    sid: string;
+    remoteAddress: string | null;
+  }): GenaNotifyAuthResult => {
+    if (stopped) return 'not_found';
+    const subKey = pathToSubKey.get(meta.path);
+    if (!subKey) return 'not_found';
+    const sub = activeSubs.get(subKey);
+    if (!sub || sub.sid !== meta.sid) return 'not_found';
+
+    const expectedIp = normalizeIpAddress(sub.endpoint.host);
+    const actualIp = normalizeIpAddress(meta.remoteAddress);
+    if (!expectedIp || !actualIp || expectedIp !== actualIp) {
+      return 'forbidden';
+    }
+    return 'ok';
+  };
+
+  const reconcileSubscriptionsOnce = async (): Promise<void> => {
     if (stopped) return;
 
     if (!genaServer) {
@@ -634,7 +765,8 @@ export async function startSonosInstance(
       try {
         genaServer = await createGenaServer({
           port: allocatedPort,
-          localAddress: ctx.localAddress,
+          localAddress: ctx.localAddress ?? undefined,
+          authorizeNotify,
           onNotify: handleNotify,
           log: ctx.log,
         });
@@ -677,23 +809,55 @@ export async function startSonosInstance(
     const toAdd = desiredList.filter((d) => !activeSubs.has(d.key));
     await Promise.all(toAdd.map((d) => establishSub(d)));
 
-    if (stopped) return;
-    if (failedSubKeys.size > 0) {
-      ensurePollingFallback();
-      scheduleGenaRetry();
-    } else {
-      genaRetryAttempt = 0;
-      stopGenaRetry();
-      stopPollingFallback();
+    if (!stopped) {
+      syncPollingMode();
     }
+  };
+
+  const reconcileSubscriptions = async (): Promise<void> => {
+    if (stopped) return;
+    if (reconcileInFlight) {
+      reconcileAgain = true;
+      await reconcilePromise;
+      return;
+    }
+    reconcileInFlight = true;
+    reconcilePromise = (async () => {
+      try {
+        do {
+          reconcileAgain = false;
+          await reconcileSubscriptionsOnce();
+        } while (reconcileAgain && !stopped);
+      } finally {
+        reconcileInFlight = false;
+        reconcilePromise = null;
+      }
+    })();
+    await reconcilePromise;
   };
 
   const handleNotify = (notification: GenaNotification): void => {
     if (stopped) return;
+    const auth = authorizeNotify({
+      path: notification.path,
+      sid: notification.sid,
+      remoteAddress: notification.remoteAddress,
+    });
+    if (auth !== 'ok') return;
+
     const subKey = pathToSubKey.get(notification.path);
     if (!subKey) return;
     const sub = activeSubs.get(subKey);
     if (!sub || sub.sid !== notification.sid) return;
+
+    if (!sub.receivedInitialEvent) {
+      sub.receivedInitialEvent = true;
+      if (sub.initialEventTimer) {
+        sub.initialEventTimer.cancel();
+        sub.initialEventTimer = null;
+      }
+      syncPollingMode();
+    }
 
     setHealth(true);
 
@@ -708,7 +872,7 @@ export async function startSonosInstance(
           while (pendingTopology && !stopped) {
             const next = pendingTopology;
             pendingTopology = null;
-            await applyTopology(next);
+            await applyTopology(next, true);
             await reconcileSubscriptions();
           }
         } catch (err) {
@@ -725,7 +889,7 @@ export async function startSonosInstance(
     if (sub.kind === 'av') {
       const upd = parseAvTransportEvent(notification.body);
       if (!upd) return;
-      const st = ensureGroupState(sub.targetUuid);
+      const st = ensureCoordState(sub.targetUuid);
       st.available = true;
       st.stale = false;
       st.lastChanged = nowIso();
@@ -740,45 +904,20 @@ export async function startSonosInstance(
         st.title = null;
         st.artist = null;
       }
-      emitGroupState(sub.targetUuid);
-      return;
-    }
-
-    if (sub.kind === 'grc') {
-      const upd = parseGroupRenderingControlEvent(notification.body);
-      if (!upd) return;
-      const st = ensureGroupState(sub.targetUuid);
-      st.available = true;
-      st.stale = false;
-      st.lastChanged = nowIso();
-      if (upd.volume !== undefined) st.volume = upd.volume;
-      if (upd.muted !== undefined) st.muted = upd.muted;
-      emitGroupState(sub.targetUuid);
+      emitCoordinatorRooms(sub.targetUuid);
       return;
     }
 
     if (sub.kind === 'rc') {
       const upd = parseRenderingControlEvent(notification.body);
       if (!upd) return;
-      const sp = ensureSpeakerState(sub.targetUuid);
-      sp.available = true;
-      sp.stale = false;
-      sp.lastChanged = nowIso();
-      if (upd.volume !== undefined) sp.volume = upd.volume;
-      if (upd.muted !== undefined) sp.muted = upd.muted;
-      emitSpeakerState(sub.targetUuid);
-
-      // Keep standalone (1-speaker) group's primary media volume/mute in step immediately too.
-      const group = groups.find((g) => g.coordinatorUuid === sub.targetUuid && g.members.length === 1);
-      if (group) {
-        const gs = ensureGroupState(group.coordinatorUuid);
-        gs.available = true;
-        gs.stale = false;
-        gs.lastChanged = sp.lastChanged;
-        if (upd.volume !== undefined) gs.volume = upd.volume;
-        if (upd.muted !== undefined) gs.muted = upd.muted;
-        emitGroupState(group.coordinatorUuid);
-      }
+      const st = ensureRoomVolumeState(sub.targetUuid);
+      st.available = true;
+      st.stale = false;
+      st.lastChanged = nowIso();
+      if (upd.volume !== undefined) st.volume = upd.volume;
+      if (upd.muted !== undefined) st.muted = upd.muted;
+      emitRoomState(sub.targetUuid);
     }
   };
 
@@ -793,19 +932,16 @@ export async function startSonosInstance(
     stopGenaRetry();
     await clearAllSubscriptions(false);
 
-    for (const [coordUuid, st] of groupStates) {
-      if (st.available || !st.stale) {
-        st.available = false;
-        st.stale = true;
-        emitGroupState(coordUuid);
-      }
+    for (const st of coordStates.values()) {
+      st.available = false;
+      st.stale = true;
     }
-    for (const [speakerUuid, st] of speakerStates) {
-      if (st.available || !st.stale) {
-        st.available = false;
-        st.stale = true;
-        emitSpeakerState(speakerUuid);
-      }
+    for (const st of roomVolumeStates.values()) {
+      st.available = false;
+      st.stale = true;
+    }
+    for (const room of exposedRooms) {
+      emitRoomState(room.uuid);
     }
     scheduleReconnect();
   };
@@ -814,19 +950,20 @@ export async function startSonosInstance(
     if (stopped || pollInFlight || answering === false) return;
     pollInFlight = true;
     try {
-      if (!activeSubs.has('topology')) {
+      const topoSub = activeSubs.get('topology');
+      if (!topoSub?.receivedInitialEvent) {
         const raw = await fetchTopology(false);
         if (stopped) return;
         if (!raw) {
           await markHouseholdDown();
           return;
         }
-        await applyTopology(raw);
+        await applyTopology(raw, false);
       }
 
       const anyAnswered = await hydrateAllStates();
       if (stopped) return;
-      if (!anyAnswered && groups.length > 0) {
+      if (!anyAnswered && exposedRooms.length > 0) {
         await markHouseholdDown();
       } else if (anyAnswered) {
         setHealth(true);
@@ -840,24 +977,6 @@ export async function startSonosInstance(
     }
   };
 
-  const ensurePollingFallback = (): void => {
-    if (stopped || pollTimer || answering === false) return;
-    pollTimer = ctx.setInterval(() => {
-      void runPollCycle();
-    }, POLL_FALLBACK_MS);
-  };
-
-  const scheduleGenaRetry = (): void => {
-    if (stopped || genaRetryTimer || answering === false) return;
-    const delay = Math.min(GENA_RETRY_MAX_MS, GENA_RETRY_BASE_MS * 2 ** genaRetryAttempt);
-    genaRetryAttempt = Math.min(genaRetryAttempt + 1, 8);
-    genaRetryTimer = ctx.setTimeout(() => {
-      genaRetryTimer = null;
-      if (stopped || answering === false) return;
-      void reconcileSubscriptions();
-    }, delay);
-  };
-
   const runHealthCheck = async (): Promise<void> => {
     if (stopped || healthCheckInFlight || answering === false) return;
     healthCheckInFlight = true;
@@ -869,7 +988,7 @@ export async function startSonosInstance(
         return;
       }
       setHealth(true);
-      await applyTopology(raw);
+      await applyTopology(raw, true);
       await reconcileSubscriptions();
     } catch (err) {
       ctx.log.warn('sonos health check failed', {
@@ -901,7 +1020,7 @@ export async function startSonosInstance(
         return;
       }
       reconnectAttempt = 0;
-      await applyTopology(raw);
+      await applyTopology(raw, false);
       await hydrateAllStates();
       if (stopped) return;
       setHealth(true);
@@ -924,6 +1043,7 @@ export async function startSonosInstance(
   const stop = (): Promise<void> => {
     if (stopPromise) return stopPromise;
     stopped = true;
+    reconcileAgain = false;
     stopPollingFallback();
     stopGenaRetry();
     if (healthTimer) {
@@ -937,6 +1057,9 @@ export async function startSonosInstance(
     ctx.signal.removeEventListener('abort', onAbort);
 
     stopPromise = (async () => {
+      if (reconcilePromise) {
+        await reconcilePromise.catch(() => {});
+      }
       await clearAllSubscriptions(true);
       if (genaServer) {
         const srv = genaServer;
@@ -957,47 +1080,50 @@ export async function startSonosInstance(
   }
 
   // -------------------------------------------------------------------------------------------------------------
-  // Initial Hydration
+  // Initial Hydration (parallel seed probe so offline households never hang startup)
   // -------------------------------------------------------------------------------------------------------------
 
   if (!stopped) {
-    const initialGroups = await fetchTopology(true);
+    const initialGroups = await fetchTopology(false, STARTUP_PROBE_TIMEOUT_MS);
     if (!stopped) {
       if (initialGroups) {
-        await applyTopology(initialGroups);
+        await applyTopology(initialGroups, false);
         await hydrateAllStates();
         if (!stopped) {
           setHealth(true);
           await reconcileSubscriptions();
         }
       } else {
-        // Household unreachable at startup: seed devices unavailable from config and reconnect with backoff.
-        groups = filterTopology(
-          config.speakers.map((s) => ({
-            id: s.uuid,
-            coordinatorUuid: s.uuid,
-            members: [
-              {
-                uuid: s.uuid,
-                roomName: s.roomName ?? s.uuid,
-                host: s.host,
-                port: s.port,
-              },
-            ],
-          })),
-        );
+        // Household unreachable at startup: seed devices unavailable from config and reconnect in background (with SSDP).
+        allGroups = config.speakers.map((s) => ({
+          id: s.uuid,
+          coordinatorUuid: s.uuid,
+          members: [
+            {
+              uuid: s.uuid,
+              roomName: s.roomName ?? s.uuid,
+              host: s.host,
+              port: s.port,
+            },
+          ],
+        }));
+        coordinatorByRoomUuid.clear();
+        const seededRooms: SonosMemberInfo[] = [];
+        for (const g of allGroups) {
+          const m = g.members[0] as SonosMemberInfo;
+          coordinatorByRoomUuid.set(m.uuid, m);
+          if (!includedSet || includedSet.has(m.uuid)) seededRooms.push(m);
+        }
+        exposedRooms = seededRooms.sort((a, b) => a.uuid.localeCompare(b.uuid));
         recomputeDevices(true);
-        for (const g of groups) {
-          const gs = ensureGroupState(g.coordinatorUuid);
-          gs.available = false;
-          gs.stale = true;
-          emitGroupState(g.coordinatorUuid);
-          for (const m of g.members) {
-            const sp = ensureSpeakerState(m.uuid);
-            sp.available = false;
-            sp.stale = true;
-            emitSpeakerState(m.uuid);
-          }
+        for (const room of exposedRooms) {
+          const cs = ensureCoordState(room.uuid);
+          cs.available = false;
+          cs.stale = true;
+          const vs = ensureRoomVolumeState(room.uuid);
+          vs.available = false;
+          vs.stale = true;
+          emitRoomState(room.uuid);
         }
         setHealth(false);
         scheduleReconnect();
@@ -1012,248 +1138,96 @@ export async function startSonosInstance(
   }
 
   // -------------------------------------------------------------------------------------------------------------
-  // Actions (`act`)
+  // Actions (`act`) — one vocabulary shared with the Home Assistant bridge (`set_media` and `toggle`)
   // -------------------------------------------------------------------------------------------------------------
 
-  const actOnMedia = async (group: SonosZoneGroup, req: NativeActionRequest): Promise<NativeActionResult> => {
-    const coord =
-      group.members.find((m) => m.uuid === group.coordinatorUuid) ?? (group.members[0] as SonosMemberInfo);
-    const ep: SonosEndpoint = { host: coord.host, port: coord.port };
-    const isGrouped = group.members.length > 1;
+  const act = async (req: NativeActionRequest): Promise<NativeActionResult> => {
+    if (stopped) {
+      return { outcome: 'failed', errorCode: 'unavailable', detail: null };
+    }
+    if (req.capabilityKey !== MEDIA_CAPABILITY_KEY) {
+      return { outcome: 'failed', errorCode: 'no_entity', detail: null };
+    }
+    const room = exposedRooms.find((r) => r.uuid === req.deviceKey);
+    if (!room) {
+      return { outcome: 'failed', errorCode: 'no_entity', detail: null };
+    }
+
+    const coord = coordinatorOf(room.uuid) ?? room;
+    const roomEp: SonosEndpoint = { host: room.host, port: room.port };
+    const coordEp: SonosEndpoint = { host: coord.host, port: coord.port };
     const action = req.action;
 
-    const applyVolume = async (vol: number): Promise<void> => {
-      if (isGrouped) {
-        await setGroupVolume(ctx, ep, vol);
-      } else {
-        await setVolume(ctx, ep, vol);
-      }
-      if (stopped) return;
-      const ts = nowIso();
-      const gs = ensureGroupState(coord.uuid);
-      gs.available = true;
-      gs.stale = false;
-      gs.lastChanged = ts;
-      gs.volume = vol;
-      emitGroupState(coord.uuid);
-      if (!isGrouped) {
-        const sp = ensureSpeakerState(coord.uuid);
-        sp.available = true;
-        sp.stale = false;
-        sp.lastChanged = ts;
-        sp.volume = vol;
-        emitSpeakerState(coord.uuid);
-      }
-    };
-
-    const applyMute = async (muted: boolean): Promise<void> => {
-      if (isGrouped) {
-        await setGroupMute(ctx, ep, muted);
-      } else {
-        await setMute(ctx, ep, muted);
-      }
-      if (stopped) return;
-      const ts = nowIso();
-      const gs = ensureGroupState(coord.uuid);
-      gs.available = true;
-      gs.stale = false;
-      gs.lastChanged = ts;
-      gs.muted = muted;
-      emitGroupState(coord.uuid);
-      if (!isGrouped) {
-        const sp = ensureSpeakerState(coord.uuid);
-        sp.available = true;
-        sp.stale = false;
-        sp.lastChanged = ts;
-        sp.muted = muted;
-        emitSpeakerState(coord.uuid);
-      }
-    };
-
-    const applyTransport = async (cmd: 'play' | 'pause' | 'next' | 'previous'): Promise<void> => {
-      if (cmd === 'play') await play(ctx, ep);
-      else if (cmd === 'pause') await pause(ctx, ep);
-      else if (cmd === 'next') await nextTrack(ctx, ep);
-      else await previousTrack(ctx, ep);
+    const runTransport = async (cmd: 'play' | 'pause' | 'next' | 'previous'): Promise<void> => {
+      if (cmd === 'play') await play(ctx, coordEp);
+      else if (cmd === 'pause') await pause(ctx, coordEp);
+      else if (cmd === 'next') await nextTrack(ctx, coordEp);
+      else await previousTrack(ctx, coordEp);
 
       if (stopped) return;
       if (cmd === 'play' || cmd === 'pause') {
-        const gs = ensureGroupState(coord.uuid);
-        gs.available = true;
-        gs.stale = false;
-        gs.lastChanged = nowIso();
-        gs.mediaState = cmd === 'play' ? 'playing' : 'paused';
-        emitGroupState(coord.uuid);
+        const st = ensureCoordState(coord.uuid);
+        st.available = true;
+        st.stale = false;
+        st.lastChanged = nowIso();
+        st.mediaState = cmd === 'play' ? 'playing' : 'paused';
+        emitCoordinatorRooms(coord.uuid);
       }
     };
 
     try {
       switch (action.kind) {
         case 'toggle': {
-          const currentState = groupStates.get(coord.uuid)?.mediaState ?? null;
+          const currentState = coordStates.get(coord.uuid)?.mediaState ?? null;
           if (currentState === null) {
             return { outcome: 'failed', errorCode: 'unknown_state', detail: null };
           }
-          await applyTransport(currentState === 'playing' ? 'pause' : 'play');
-          return { outcome: 'done', errorCode: null, detail: null };
-        }
-        case 'turn_on': {
-          await applyTransport('play');
-          return { outcome: 'done', errorCode: null, detail: null };
-        }
-        case 'turn_off': {
-          await applyTransport('pause');
-          return { outcome: 'done', errorCode: null, detail: null };
-        }
-        case 'set_value': {
-          if (typeof action.value !== 'number') {
-            return { outcome: 'failed', errorCode: 'unsupported', detail: null };
-          }
-          const vol = validateVolumeNumber(action.value);
-          if (vol === null) {
-            return { outcome: 'failed', errorCode: 'out_of_range', detail: null };
-          }
-          await applyVolume(vol);
+          await runTransport(currentState === 'playing' ? 'pause' : 'play');
           return { outcome: 'done', errorCode: null, detail: null };
         }
         case 'set_media': {
-          const hasVol = action.volume !== undefined;
-          const muteIntent =
-            action.muted !== undefined
-              ? action.muted
-              : action.command === 'mute'
-                ? true
-                : action.command === 'unmute'
-                  ? false
-                  : undefined;
-          const transportCmd =
-            action.command === 'play' ||
-            action.command === 'pause' ||
-            action.command === 'next' ||
-            action.command === 'previous'
-              ? action.command
-              : undefined;
-
-          if (!hasVol && muteIntent === undefined && !transportCmd) {
+          if ((action.volume !== undefined) === (action.command !== undefined)) {
             return { outcome: 'failed', errorCode: 'unsupported', detail: null };
           }
-          if (hasVol) {
-            const vol = validateVolumeNumber(action.volume as number);
+          if (action.volume !== undefined) {
+            const vol = validateVolumeNumber(action.volume);
             if (vol === null) {
               return { outcome: 'failed', errorCode: 'out_of_range', detail: null };
             }
-            await applyVolume(vol);
+            await setVolume(ctx, roomEp, vol);
+            if (!stopped) {
+              const st = ensureRoomVolumeState(room.uuid);
+              st.available = true;
+              st.stale = false;
+              st.lastChanged = nowIso();
+              st.volume = vol;
+              emitRoomState(room.uuid);
+            }
+            return { outcome: 'done', errorCode: null, detail: null };
           }
-          if (muteIntent !== undefined) {
-            await applyMute(muteIntent);
+          if (action.command === 'mute' || action.command === 'unmute') {
+            const muted = action.command === 'mute';
+            await setMute(ctx, roomEp, muted);
+            if (!stopped) {
+              const st = ensureRoomVolumeState(room.uuid);
+              st.available = true;
+              st.stale = false;
+              st.lastChanged = nowIso();
+              st.muted = muted;
+              emitRoomState(room.uuid);
+            }
+            return { outcome: 'done', errorCode: null, detail: null };
           }
-          if (transportCmd) {
-            await applyTransport(transportCmd);
-          }
-          return { outcome: 'done', errorCode: null, detail: null };
-        }
-        default:
-          return { outcome: 'failed', errorCode: 'unsupported', detail: null };
-      }
-    } catch (err) {
-      return mapActionError(err);
-    }
-  };
-
-  const actOnSpeakerVolume = async (
-    group: SonosZoneGroup,
-    speaker: SonosMemberInfo,
-    req: NativeActionRequest,
-  ): Promise<NativeActionResult> => {
-    const ep: SonosEndpoint = { host: speaker.host, port: speaker.port };
-    const isStandalone = group.members.length === 1 && group.coordinatorUuid === speaker.uuid;
-    const action = req.action;
-
-    const applySpeakerVolume = async (vol: number): Promise<void> => {
-      await setVolume(ctx, ep, vol);
-      if (stopped) return;
-      const ts = nowIso();
-      const sp = ensureSpeakerState(speaker.uuid);
-      sp.available = true;
-      sp.stale = false;
-      sp.lastChanged = ts;
-      sp.volume = vol;
-      emitSpeakerState(speaker.uuid);
-      if (isStandalone) {
-        const gs = ensureGroupState(group.coordinatorUuid);
-        gs.available = true;
-        gs.stale = false;
-        gs.lastChanged = ts;
-        gs.volume = vol;
-        emitGroupState(group.coordinatorUuid);
-      }
-    };
-
-    const applySpeakerMute = async (muted: boolean): Promise<void> => {
-      await setMute(ctx, ep, muted);
-      if (stopped) return;
-      const ts = nowIso();
-      const sp = ensureSpeakerState(speaker.uuid);
-      sp.available = true;
-      sp.stale = false;
-      sp.lastChanged = ts;
-      sp.muted = muted;
-      emitSpeakerState(speaker.uuid);
-      if (isStandalone) {
-        const gs = ensureGroupState(group.coordinatorUuid);
-        gs.available = true;
-        gs.stale = false;
-        gs.lastChanged = ts;
-        gs.muted = muted;
-        emitGroupState(group.coordinatorUuid);
-      }
-    };
-
-    try {
-      switch (action.kind) {
-        case 'set_value': {
-          if (typeof action.value !== 'number') {
-            return { outcome: 'failed', errorCode: 'unsupported', detail: null };
-          }
-          const vol = validateVolumeNumber(action.value);
-          if (vol === null) {
-            return { outcome: 'failed', errorCode: 'out_of_range', detail: null };
-          }
-          await applySpeakerVolume(vol);
-          return { outcome: 'done', errorCode: null, detail: null };
-        }
-        case 'set_media': {
           if (
             action.command === 'play' ||
             action.command === 'pause' ||
             action.command === 'next' ||
             action.command === 'previous'
           ) {
-            return { outcome: 'failed', errorCode: 'unsupported', detail: null };
+            await runTransport(action.command);
+            return { outcome: 'done', errorCode: null, detail: null };
           }
-          const hasVol = action.volume !== undefined;
-          const muteIntent =
-            action.muted !== undefined
-              ? action.muted
-              : action.command === 'mute'
-                ? true
-                : action.command === 'unmute'
-                  ? false
-                  : undefined;
-          if (!hasVol && muteIntent === undefined) {
-            return { outcome: 'failed', errorCode: 'unsupported', detail: null };
-          }
-          if (hasVol) {
-            const vol = validateVolumeNumber(action.volume as number);
-            if (vol === null) {
-              return { outcome: 'failed', errorCode: 'out_of_range', detail: null };
-            }
-            await applySpeakerVolume(vol);
-          }
-          if (muteIntent !== undefined) {
-            await applySpeakerMute(muteIntent);
-          }
-          return { outcome: 'done', errorCode: null, detail: null };
+          return { outcome: 'failed', errorCode: 'unsupported', detail: null };
         }
         default:
           return { outcome: 'failed', errorCode: 'unsupported', detail: null };
@@ -1269,39 +1243,12 @@ export async function startSonosInstance(
     },
 
     stateOf(deviceKey: string, capabilityKey: string): HouseCapabilityState | null {
-      const group = groups.find((g) => g.coordinatorUuid === deviceKey);
-      if (!group) return null;
-      if (capabilityKey === MEDIA_CAPABILITY_KEY) {
-        const st = groupStates.get(deviceKey);
-        return st ? buildMediaState(st) : null;
-      }
-      const speakerUuid = parseSpeakerVolumeKey(capabilityKey);
-      if (speakerUuid && group.members.some((m) => m.uuid === speakerUuid)) {
-        const sp = speakerStates.get(speakerUuid);
-        return sp ? buildSpeakerVolumeState(sp) : null;
-      }
-      return null;
+      if (capabilityKey !== MEDIA_CAPABILITY_KEY) return null;
+      if (!exposedRooms.some((r) => r.uuid === deviceKey)) return null;
+      return buildRoomState(deviceKey);
     },
 
-    async act(req: NativeActionRequest): Promise<NativeActionResult> {
-      if (stopped) {
-        return { outcome: 'failed', errorCode: 'unavailable', detail: null };
-      }
-      const group = groups.find((g) => g.coordinatorUuid === req.deviceKey);
-      if (!group) {
-        return { outcome: 'failed', errorCode: 'no_entity', detail: null };
-      }
-      if (req.capabilityKey === MEDIA_CAPABILITY_KEY) {
-        return actOnMedia(group, req);
-      }
-      const speakerUuid = parseSpeakerVolumeKey(req.capabilityKey);
-      if (speakerUuid) {
-        const speaker = group.members.find((m) => m.uuid === speakerUuid);
-        if (speaker) return actOnSpeakerVolume(group, speaker, req);
-      }
-      return { outcome: 'failed', errorCode: 'no_entity', detail: null };
-    },
-
+    act,
     stop,
   };
 }

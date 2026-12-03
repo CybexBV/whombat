@@ -1,20 +1,9 @@
-// Pure mapping from Sonos household topology, playback state and SOAP faults to Whombat's house model.
+// Pure mapping from Sonos visible room speakers, playback state and SOAP faults to Whombat's house model.
 import type { HouseCapabilityState } from '@whombat/core';
-import type { NativeActionResult, NativeCapability, NativeDevice } from '../integration.js';
-import { SonosHttpError, SonosNetworkError, SonosSoapFaultError, type SonosZoneGroup } from './upnp.js';
+import type { NativeActionResult, NativeDevice } from '../integration.js';
+import { SonosHttpError, type SonosMemberInfo, SonosNetworkError, SonosSoapFaultError } from './upnp.js';
 
 export const MEDIA_CAPABILITY_KEY = 'media';
-const SPEAKER_VOLUME_PREFIX = 'volume:';
-
-export function speakerVolumeKey(speakerUuid: string): string {
-  return `${SPEAKER_VOLUME_PREFIX}${speakerUuid}`;
-}
-
-export function parseSpeakerVolumeKey(capabilityKey: string): string | null {
-  if (!capabilityKey.startsWith(SPEAKER_VOLUME_PREFIX)) return null;
-  const uuid = capabilityKey.slice(SPEAKER_VOLUME_PREFIX.length);
-  return uuid.length > 0 ? uuid : null;
-}
 
 /** Builds a language-neutral household title from visible room names, staying within the 120-char contract limit. */
 export function buildHouseholdTitle(roomNames: readonly string[]): string {
@@ -73,64 +62,41 @@ export function mapSonosTransportState(raw: string | null | undefined): MappedMe
 }
 
 /**
- * Maps one Sonos zone group to one Whombat `NativeDevice` keyed by its coordinator's RINCON UUID.
- * The coordinator exposes the primary `media` capability (`matter: true`), and every visible speaker in the group
- * exposes its own controllable volume under More detail (`matter: false`).
+ * Maps one visible Sonos room (a standalone speaker, stereo-pair primary, or home-theater soundbar)
+ * to one Whombat `NativeDevice` keyed by that room's RINCON UUID, matching Home Assistant's per-room
+ * `media_player` model so grouping and ungrouping never change device or capability identity.
  */
-export function mapZoneGroupToDevice(
-  group: SonosZoneGroup,
+export function mapRoomSpeakerToDevice(
+  member: SonosMemberInfo,
   modelsByUuid: ReadonlyMap<string, string | null>,
   manufacturersByUuid: ReadonlyMap<string, string | null>,
 ): NativeDevice {
-  const coordinator =
-    group.members.find((m) => m.uuid === group.coordinatorUuid) ??
-    (group.members[0] as (typeof group.members)[0]);
-
-  const capabilities: NativeCapability[] = [
-    {
-      key: MEDIA_CAPABILITY_KEY,
-      kind: 'media',
-      name: coordinator.roomName,
-      readOnly: false,
-      meta: {
-        deviceClass: 'speaker',
-        unit: '%',
-        min: 0,
-        max: 100,
-        step: 1,
-        matter: true,
-      },
-    },
-  ];
-
-  for (const member of group.members) {
-    capabilities.push({
-      key: speakerVolumeKey(member.uuid),
-      kind: 'media',
-      name: member.roomName,
-      readOnly: false,
-      meta: {
-        deviceClass: 'speaker_volume',
-        unit: '%',
-        min: 0,
-        max: 100,
-        step: 1,
-        matter: false,
-      },
-    });
-  }
-
   return {
-    key: coordinator.uuid,
-    name: coordinator.roomName,
-    manufacturer: manufacturersByUuid.get(coordinator.uuid) ?? 'Sonos',
-    model: modelsByUuid.get(coordinator.uuid) ?? null,
-    suggestedRoom: coordinator.roomName,
-    capabilities,
+    key: member.uuid,
+    name: member.roomName,
+    manufacturer: manufacturersByUuid.get(member.uuid) ?? 'Sonos',
+    model: modelsByUuid.get(member.uuid) ?? null,
+    suggestedRoom: member.roomName,
+    capabilities: [
+      {
+        key: MEDIA_CAPABILITY_KEY,
+        kind: 'media',
+        name: member.roomName,
+        readOnly: false,
+        meta: {
+          deviceClass: 'speaker',
+          unit: '%',
+          min: 0,
+          max: 100,
+          step: 1,
+          matter: true,
+        },
+      },
+    ],
   };
 }
 
-export interface GroupMediaStateInput {
+export interface RoomMediaStateInput {
   available: boolean;
   stale: boolean;
   lastChanged: string | null;
@@ -141,39 +107,21 @@ export interface GroupMediaStateInput {
   muted: boolean | null;
 }
 
-/** Builds the `HouseCapabilityState` for a zone group's primary `media` capability (title and artist only). */
-export function buildMediaState(input: GroupMediaStateInput): HouseCapabilityState {
+/**
+ * Builds the `HouseCapabilityState` for one room's `media` capability (title and artist only).
+ * Follows the Home Assistant bridge's `on` rule (`state !== 'off' && state !== 'standby'`).
+ */
+export function buildMediaState(input: RoomMediaStateInput): HouseCapabilityState {
   const state = input.mediaState ?? 'idle';
   const showTrack = state !== 'idle';
   return {
     available: input.available,
     stale: input.stale,
     lastChanged: input.lastChanged,
-    on: state === 'playing',
+    on: (state as string) !== 'off' && (state as string) !== 'standby',
     mediaState: state,
     mediaTitle: showTrack ? input.title : null,
     mediaArtist: showTrack ? input.artist : null,
-    volume: input.volume,
-    muted: input.muted,
-  };
-}
-
-export interface SpeakerVolumeStateInput {
-  available: boolean;
-  stale: boolean;
-  lastChanged: string | null;
-  volume: number | null;
-  muted: boolean | null;
-}
-
-/** Builds the `HouseCapabilityState` for an individual speaker's volume capability under More detail. */
-export function buildSpeakerVolumeState(input: SpeakerVolumeStateInput): HouseCapabilityState {
-  return {
-    available: input.available,
-    stale: input.stale,
-    lastChanged: input.lastChanged,
-    value: input.volume,
-    unit: '%',
     volume: input.volume,
     muted: input.muted,
   };

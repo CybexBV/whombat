@@ -36,11 +36,6 @@ export const SONOS_SERVICES = {
     controlPath: '/MediaRenderer/RenderingControl/Control',
     eventPath: '/MediaRenderer/RenderingControl/Event',
   },
-  groupRenderingControl: {
-    urn: 'urn:schemas-upnp-org:service:GroupRenderingControl:1',
-    controlPath: '/MediaRenderer/GroupRenderingControl/Control',
-    eventPath: '/MediaRenderer/GroupRenderingControl/Event',
-  },
 } as const;
 
 const DEFAULT_TIMEOUT_MS = 5000;
@@ -225,11 +220,13 @@ export async function soapCall(
   action: string,
   args: Record<string, string | number> = {},
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<XmlElement> {
   const url = `${endpointBaseUrl(endpoint)}${controlPath}`;
   const res = await safeFetch(ctx, url, {
     method: 'POST',
     timeoutMs,
+    signal: signal ?? ctx.signal,
     headers: {
       'Content-Type': 'text/xml; charset="utf-8"',
       SOAPAction: `"${serviceUrn}#${action}"`,
@@ -300,20 +297,47 @@ export async function fetchDeviceDescription(
 }
 
 /** Reads the household identifier via `DeviceProperties:1#GetHouseholdID`. */
-export async function getHouseholdId(ctx: IntegrationContext, endpoint: SonosEndpoint): Promise<string> {
+export async function getHouseholdId(
+  ctx: IntegrationContext,
+  endpoint: SonosEndpoint,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<string> {
   const res = await soapCall(
     ctx,
     endpoint,
     SONOS_SERVICES.deviceProperties.controlPath,
     SONOS_SERVICES.deviceProperties.urn,
     'GetHouseholdID',
+    {},
+    timeoutMs,
   );
   const id = childText(res, 'CurrentHouseholdID');
   if (!id) throw new SonosHttpError(200, 'Missing CurrentHouseholdID');
   return id;
 }
 
-/** Parses inner `ZoneGroupState` XML (from SOAP or GENA) into visible zone groups sorted deterministically. */
+/** Extracts the primary speaker UUID from a Sonos stereo-pair `ChannelMapSet` (`RINCON_L:LF,LF;RINCON_R:RF,RF`). */
+function stereoPairPrimaryUuid(channelMapSet: string | null): string | null {
+  if (!channelMapSet) return null;
+  const entries = channelMapSet
+    .split(';')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (entries.length < 2) return null;
+  // Prefer the Left Front (`LF`) entry; otherwise fall back to the first listed UUID.
+  for (const entry of entries) {
+    const [uuid, channels] = entry.split(':');
+    if (uuid && channels && /\bLF\b/i.test(channels)) return uuid.trim();
+  }
+  const firstUuid = entries[0]?.split(':')[0]?.trim();
+  return firstUuid || null;
+}
+
+/**
+ * Parses inner `ZoneGroupState` XML (from SOAP or GENA) into visible zone groups sorted deterministically.
+ * Excludes `Invisible="1"` bonded satellites (stereo-pair secondaries, HT surrounds/Subs) and Boost/Bridge units,
+ * and deduplicates bonded stereo pairs by their `ChannelMapSet` primary if both speakers omit `Invisible`.
+ */
 export function parseZoneGroupStateXml(rawXml: string): SonosZoneGroup[] {
   const doc = parseXml(rawXml);
   if (!doc) return [];
@@ -324,15 +348,24 @@ export function parseZoneGroupStateXml(rawXml: string): SonosZoneGroup[] {
   for (const zg of childElements(zoneGroupsEl, 'ZoneGroup')) {
     const coordinatorAttr = attr(zg, 'Coordinator')?.trim() ?? '';
     const groupId = attr(zg, 'ID')?.trim() || coordinatorAttr;
+    const rawMembers = childElements(zg, 'ZoneGroupMember');
+    const presentUuids = new Set(
+      rawMembers.map((el) => attr(el, 'UUID')?.trim()).filter((u): u is string => Boolean(u)),
+    );
     const members: SonosMemberInfo[] = [];
 
-    for (const memberEl of childElements(zg, 'ZoneGroupMember')) {
+    for (const memberEl of rawMembers) {
       // Bonded stereo-pair secondaries, Home Theater surrounds/Subs, and Boost/Bridge units carry Invisible="1".
       if (attr(memberEl, 'Invisible') === '1') continue;
       const uuid = attr(memberEl, 'UUID')?.trim();
       const location = attr(memberEl, 'Location')?.trim();
       const roomName = attr(memberEl, 'ZoneName')?.trim();
       if (!uuid || !location || !roomName) continue;
+
+      // Guard against firmware omitting Invisible="1" on a bonded stereo-pair secondary when its primary is present.
+      const pairPrimary = stereoPairPrimaryUuid(attr(memberEl, 'ChannelMapSet'));
+      if (pairPrimary && pairPrimary !== uuid && presentUuids.has(pairPrimary)) continue;
+
       const endpoint = parseEndpointUrl(location);
       if (!endpoint) continue;
       members.push({ uuid, roomName, host: endpoint.host, port: endpoint.port });
@@ -362,6 +395,8 @@ export function parseZoneGroupStateXml(rawXml: string): SonosZoneGroup[] {
 export async function getZoneGroupState(
   ctx: IntegrationContext,
   endpoint: SonosEndpoint,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<SonosZoneGroup[]> {
   const res = await soapCall(
     ctx,
@@ -369,6 +404,9 @@ export async function getZoneGroupState(
     SONOS_SERVICES.zoneGroupTopology.controlPath,
     SONOS_SERVICES.zoneGroupTopology.urn,
     'GetZoneGroupState',
+    {},
+    timeoutMs,
+    signal,
   );
   const inner = childRawText(res, 'ZoneGroupState');
   if (!inner) return [];
@@ -472,7 +510,7 @@ export async function previousTrack(ctx: IntegrationContext, endpoint: SonosEndp
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// RenderingControl (per speaker) & GroupRenderingControl (per zone group coordinator)
+// RenderingControl (per room speaker)
 // ---------------------------------------------------------------------------------------------------------------
 
 function parseVolumeInt(raw: string | null): number | null {
@@ -542,61 +580,6 @@ export async function setMute(
     SONOS_SERVICES.renderingControl.urn,
     'SetMute',
     { InstanceID: 0, Channel: 'Master', DesiredMute: muted ? 1 : 0 },
-  );
-}
-
-export async function getGroupVolume(ctx: IntegrationContext, endpoint: SonosEndpoint): Promise<number> {
-  const res = await soapCall(
-    ctx,
-    endpoint,
-    SONOS_SERVICES.groupRenderingControl.controlPath,
-    SONOS_SERVICES.groupRenderingControl.urn,
-    'GetGroupVolume',
-    { InstanceID: 0 },
-  );
-  return parseVolumeInt(childText(res, 'CurrentVolume')) ?? 0;
-}
-
-export async function setGroupVolume(
-  ctx: IntegrationContext,
-  endpoint: SonosEndpoint,
-  volume: number,
-): Promise<void> {
-  const clamped = Math.round(Math.max(0, Math.min(100, volume)));
-  await soapCall(
-    ctx,
-    endpoint,
-    SONOS_SERVICES.groupRenderingControl.controlPath,
-    SONOS_SERVICES.groupRenderingControl.urn,
-    'SetGroupVolume',
-    { InstanceID: 0, DesiredVolume: clamped },
-  );
-}
-
-export async function getGroupMute(ctx: IntegrationContext, endpoint: SonosEndpoint): Promise<boolean> {
-  const res = await soapCall(
-    ctx,
-    endpoint,
-    SONOS_SERVICES.groupRenderingControl.controlPath,
-    SONOS_SERVICES.groupRenderingControl.urn,
-    'GetGroupMute',
-    { InstanceID: 0 },
-  );
-  return parseBoolFlag(childText(res, 'CurrentMute')) ?? false;
-}
-
-export async function setGroupMute(
-  ctx: IntegrationContext,
-  endpoint: SonosEndpoint,
-  muted: boolean,
-): Promise<void> {
-  await soapCall(
-    ctx,
-    endpoint,
-    SONOS_SERVICES.groupRenderingControl.controlPath,
-    SONOS_SERVICES.groupRenderingControl.urn,
-    'SetGroupMute',
-    { InstanceID: 0, DesiredMute: muted ? 1 : 0 },
   );
 }
 
@@ -823,41 +806,6 @@ export function parseRenderingControlEvent(notifyXml: string): SonosVolumeUpdate
     if (ch && ch.toLowerCase() !== 'master') continue;
     const m = parseBoolFlag(attr(muteEl, 'val'));
     if (m !== null) update.muted = m;
-  }
-
-  return update.volume !== undefined || update.muted !== undefined ? update : null;
-}
-
-/** Parses a `GroupRenderingControl/Event` GENA NOTIFY XML body (supports direct properties and `LastChange`). */
-export function parseGroupRenderingControlEvent(notifyXml: string): SonosVolumeUpdate | null {
-  const doc = parseXml(notifyXml);
-  if (!doc) return null;
-
-  const update: SonosVolumeUpdate = {};
-
-  // Standard Sonos firmware format: direct <e:property><GroupVolume>..</GroupVolume></e:property>
-  const directVol = findDescendant(doc, 'GroupVolume');
-  if (directVol) {
-    const v = parseVolumeInt(attr(directVol, 'val') ?? directVol.text);
-    if (v !== null) update.volume = v;
-  }
-  const directMute = findDescendant(doc, 'GroupMute');
-  if (directMute) {
-    const m = parseBoolFlag(attr(directMute, 'val') ?? directMute.text);
-    if (m !== null) update.muted = m;
-  }
-
-  // Fallback for LastChange-wrapped payloads.
-  if (update.volume === undefined && update.muted === undefined) {
-    const inst = extractLastChangeInstance(notifyXml);
-    if (inst) {
-      const volEl = childElement(inst, 'GroupVolume');
-      const v = volEl ? parseVolumeInt(attr(volEl, 'val') ?? volEl.text) : null;
-      if (v !== null) update.volume = v;
-      const muteEl = childElement(inst, 'GroupMute');
-      const m = muteEl ? parseBoolFlag(attr(muteEl, 'val') ?? muteEl.text) : null;
-      if (m !== null) update.muted = m;
-    }
   }
 
   return update.volume !== undefined || update.muted !== undefined ? update : null;

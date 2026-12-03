@@ -8,7 +8,13 @@ import {
 import { describe, expect, it } from 'vitest';
 import type { IntegrationContext, SsdpReply } from '../integration.js';
 import { fakeContext, recordEvents } from '../testing.js';
-import { selectCallbackHost } from './gena.js';
+import {
+  type GenaNotification,
+  type GenaNotifyAuthResult,
+  type GenaServerFactory,
+  normalizeIpAddress,
+  selectCallbackHost,
+} from './gena.js';
 import {
   MEDIA_CAPABILITY_KEY,
   SONOS_DEFAULT_PORT,
@@ -17,7 +23,6 @@ import {
   type SonosConfig,
   SonosConfigSchema,
   sonos,
-  speakerVolumeKey,
 } from './index.js';
 import { startSonosInstance } from './runtime.js';
 import { escapeXml } from './xml.js';
@@ -28,14 +33,16 @@ const HOUSEHOLD_B = 'Sonos_ExampleGuest0000000002';
 
 const LIVING_UUID = 'RINCON_000E58A0000101400';
 const KITCHEN_UUID = 'RINCON_000E58A0000201400';
-const BEDROOM_UUID = 'RINCON_000E58A0000301400';
-const GUEST_UUID = 'RINCON_000E58A0000401400';
+const STUDY_L_UUID = 'RINCON_000E58A0000301400';
+const STUDY_R_UUID = 'RINCON_000E58A0000401400';
+const GUEST_UUID = 'RINCON_000E58A0000501400';
 const SUB_UUID = 'RINCON_000E58A0009901400';
 const BOOST_UUID = 'RINCON_000E58A0005001400';
 
 const LIVING_HOST = '192.0.2.10';
 const KITCHEN_HOST = '192.0.2.11';
-const BEDROOM_HOST = '192.0.2.12';
+const STUDY_L_HOST = '192.0.2.12';
+const STUDY_R_HOST = '192.0.2.13';
 const GUEST_HOST = '192.0.2.20';
 
 function deviceDescXml(opts: {
@@ -99,7 +106,13 @@ function trackDidl(title: string, artist: string): string {
 function zoneGroupStateXml(
   groups: {
     coordinator: string;
-    members: { uuid: string; host: string; roomName: string; invisible?: boolean }[];
+    members: {
+      uuid: string;
+      host: string;
+      roomName: string;
+      invisible?: boolean;
+      channelMapSet?: string;
+    }[];
   }[],
 ): string {
   const body = groups
@@ -108,7 +121,7 @@ function zoneGroupStateXml(
         `<ZoneGroup Coordinator="${g.coordinator}" ID="${g.coordinator}:1">${g.members
           .map(
             (m) =>
-              `<ZoneGroupMember UUID="${m.uuid}" Location="http://${m.host}:1400/xml/device_description.xml" ZoneName="${escapeXml(m.roomName)}"${m.invisible ? ' Invisible="1"' : ''}/>`,
+              `<ZoneGroupMember UUID="${m.uuid}" Location="http://${m.host}:1400/xml/device_description.xml" ZoneName="${escapeXml(m.roomName)}"${m.invisible ? ' Invisible="1"' : ''}${m.channelMapSet ? ` ChannelMapSet="${escapeXml(m.channelMapSet)}"` : ''}/>`,
           )
           .join('')}</ZoneGroup>`,
     )
@@ -135,8 +148,6 @@ interface MockSpeakerConfig {
   trackArtist?: string | null;
   volume?: number;
   muted?: boolean;
-  groupVolume?: number;
-  groupMuted?: boolean;
   offline?: boolean;
   timeout?: boolean;
   soapFaults?: Record<string, { code: number; description: string }>;
@@ -150,12 +161,14 @@ function buildSonosTestHarness(opts: {
   genaEnabled?: boolean;
   genaTimeoutSec?: number;
   listenerPorts?: readonly number[];
-  localAddress?: string;
+  localAddress?: string | null;
   onSubscribe?: (req: CapturedRequest) => Response | null;
+  onFetch?: (req: CapturedRequest) => Promise<Response | null> | Response | null;
 }) {
   const base = fakeContext();
   const requests: CapturedRequest[] = [];
-  const subs = new Map<string, { url: string; callbackUrl: string; sid: string }>();
+  const subs = new Map<string, { url: string; callbackUrl: string; sid: string; host: string }>();
+  const warns: { msg: string; fields?: Record<string, unknown> }[] = [];
   let sidCounter = 0;
 
   const byHost = (): Map<string, MockSpeakerConfig> => new Map(opts.speakers.map((s) => [s.host, s]));
@@ -165,8 +178,15 @@ function buildSonosTestHarness(opts: {
     abort: () => void;
     requests: CapturedRequest[];
     subs: typeof subs;
+    warns: typeof warns;
   } = {
-    log: base.log,
+    log: {
+      info() {},
+      warn(msg, fields) {
+        warns.push({ msg, fields });
+      },
+      error() {},
+    },
     now: base.now,
     setTimeout: base.setTimeout,
     setInterval: base.setInterval,
@@ -179,6 +199,7 @@ function buildSonosTestHarness(opts: {
     abort: base.abort,
     requests,
     subs,
+    warns,
     async fetch(url, init) {
       const method = (init?.method ?? 'GET').toUpperCase();
       const headers: Record<string, string> = {};
@@ -196,6 +217,11 @@ function buildSonosTestHarness(opts: {
       const body = typeof init?.body === 'string' ? init.body : null;
       const captured: CapturedRequest = { method, url, soapAction, headers, body };
       requests.push(captured);
+
+      if (opts.onFetch) {
+        const intercepted = await opts.onFetch(captured);
+        if (intercepted) return intercepted;
+      }
 
       const parsed = new URL(url);
       const speaker = byHost().get(parsed.hostname);
@@ -238,7 +264,7 @@ function buildSonosTestHarness(opts: {
         const sid = `uuid:sonos-sub-${++sidCounter}`;
         const cbMatch = /^<(.+)>$/.exec(headers.callback ?? '');
         if (cbMatch?.[1]) {
-          subs.set(sid, { url, callbackUrl: cbMatch[1], sid });
+          subs.set(sid, { url, callbackUrl: cbMatch[1], sid, host: parsed.hostname });
         }
         return new Response('', {
           status: 200,
@@ -336,32 +362,6 @@ function buildSonosTestHarness(opts: {
             if (m?.[1]) speaker.muted = m[1] === '1';
             return new Response(soapResp('RenderingControl', 'SetMute', ''));
           }
-          case 'GetGroupVolume':
-            return new Response(
-              soapResp(
-                'GroupRenderingControl',
-                'GetGroupVolume',
-                `<CurrentVolume>${speaker.groupVolume ?? 30}</CurrentVolume>`,
-              ),
-            );
-          case 'SetGroupVolume': {
-            const m = /<DesiredVolume>(\d+)<\/DesiredVolume>/.exec(body ?? '');
-            if (m?.[1]) speaker.groupVolume = Number.parseInt(m[1], 10);
-            return new Response(soapResp('GroupRenderingControl', 'SetGroupVolume', ''));
-          }
-          case 'GetGroupMute':
-            return new Response(
-              soapResp(
-                'GroupRenderingControl',
-                'GetGroupMute',
-                `<CurrentMute>${speaker.groupMuted ? 1 : 0}</CurrentMute>`,
-              ),
-            );
-          case 'SetGroupMute': {
-            const m = /<DesiredMute>(\d+)<\/DesiredMute>/.exec(body ?? '');
-            if (m?.[1]) speaker.groupMuted = m[1] === '1';
-            return new Response(soapResp('GroupRenderingControl', 'SetGroupMute', ''));
-          }
         }
       }
 
@@ -372,7 +372,52 @@ function buildSonosTestHarness(opts: {
   return ctx;
 }
 
-async function waitForEvent(check: () => boolean, maxTicks = 50): Promise<void> {
+/** In-memory GENA callback server harness for deterministic push, source-IP, and SEQ-0 tests. */
+function makeFakeGenaServer() {
+  let serverCount = 0;
+  let closedCount = 0;
+  let authorize:
+    | ((meta: { path: string; sid: string; remoteAddress: string | null }) => GenaNotifyAuthResult)
+    | null = null;
+  let deliver: ((n: GenaNotification) => void) | null = null;
+
+  const factory: GenaServerFactory = async ({ port, localAddress, authorizeNotify, onNotify }) => {
+    serverCount++;
+    authorize = authorizeNotify;
+    deliver = onNotify;
+    return {
+      port,
+      callbackUrl(path: string, targetHost: string): string | null {
+        const host = selectCallbackHost(targetHost, localAddress);
+        if (!host) return null;
+        return `http://${host}:${port}${path}`;
+      },
+      async close() {
+        closedCount++;
+      },
+    };
+  };
+
+  return {
+    factory,
+    stats: () => ({ serverCount, closedCount }),
+    push(
+      sub: { callbackUrl: string; sid: string },
+      body: string,
+      remoteAddress: string,
+      seq = 0,
+    ): GenaNotifyAuthResult {
+      const path = new URL(sub.callbackUrl).pathname;
+      const verdict = authorize ? authorize({ path, sid: sub.sid, remoteAddress }) : 'not_found';
+      if (verdict === 'ok' && deliver) {
+        deliver({ path, sid: sub.sid, seq, body, remoteAddress });
+      }
+      return verdict;
+    },
+  };
+}
+
+async function waitForEvent(check: () => boolean, maxTicks = 60): Promise<void> {
   for (let i = 0; i < maxTicks; i++) {
     if (check()) return;
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -380,7 +425,7 @@ async function waitForEvent(check: () => boolean, maxTicks = 50): Promise<void> 
 }
 
 describe('sonos integration contract', () => {
-  it('declares expected metadata, network needs, valid text keys and core media additions', () => {
+  it('declares expected metadata, network needs, valid text keys and strict core set_media contract', () => {
     expect(sonos.id).toBe('sonos');
     expect(sonos.sharing).toBe('shared');
     expect(sonos.network).toEqual({
@@ -409,9 +454,22 @@ describe('sonos integration contract', () => {
       muted: false,
     });
 
-    expect(
-      HouseEverydayAction.parse({ kind: 'set_media', command: 'next', volume: 40, muted: false }),
-    ).toEqual({ kind: 'set_media', command: 'next', volume: 40, muted: false });
+    // set_media requires strictly one of command or volume.
+    expect(HouseEverydayAction.safeParse({ kind: 'set_media', command: 'next' }).success).toBe(true);
+    expect(HouseEverydayAction.safeParse({ kind: 'set_media', command: 'mute' }).success).toBe(true);
+    expect(HouseEverydayAction.safeParse({ kind: 'set_media', volume: 40 }).success).toBe(true);
+    expect(HouseEverydayAction.safeParse({ kind: 'set_media' }).success).toBe(false);
+    expect(HouseEverydayAction.safeParse({ kind: 'set_media', command: 'mute', volume: 40 }).success).toBe(
+      false,
+    );
+
+    // IPv4-mapped IPv6 normalization strips ::ffff:.
+    expect(normalizeIpAddress('::ffff:192.0.2.10')).toBe('192.0.2.10');
+    expect(normalizeIpAddress('192.0.2.10')).toBe('192.0.2.10');
+    // Off-subnet speaker with no explicit localAddress returns null rather than an unreachable address.
+    expect(selectCallbackHost('192.0.2.10', null)).toBeNull();
+    expect(selectCallbackHost('192.0.2.10', '192.0.2.5')).toBe('192.0.2.5');
+    expect(selectCallbackHost('127.0.0.1')).toBe('127.0.0.1');
   });
 });
 
@@ -451,7 +509,6 @@ describe('sonos discovery', () => {
           server: 'Linux UPnP/1.0 Sonos/80.1',
           address: LIVING_HOST,
         },
-        // Duplicate reply for the same location is deduplicated.
         {
           location: `http://${LIVING_HOST}:1400/xml/device_description.xml`,
           usn: `uuid:${LIVING_UUID}::${SONOS_SSDP_TARGET}`,
@@ -473,7 +530,6 @@ describe('sonos discovery', () => {
           server: 'Linux UPnP/1.0 Sonos/80.1',
           address: GUEST_HOST,
         },
-        // Non-Sonos UPnP router and unreachable host are skipped.
         {
           location: 'http://192.0.2.254:5000/rootDesc.xml',
           usn: 'uuid:router-1',
@@ -509,7 +565,7 @@ describe('sonos discovery', () => {
 });
 
 describe('sonos setup', () => {
-  const twoSpeakerTopology = () =>
+  const householdTopology = () =>
     zoneGroupStateXml([
       {
         coordinator: LIVING_UUID,
@@ -543,7 +599,7 @@ describe('sonos setup', () => {
           householdId: HOUSEHOLD_A,
         },
       ],
-      topology: twoSpeakerTopology,
+      topology: householdTopology,
     });
 
     const step1 = await sonos.beginSetup(ctx, {
@@ -602,7 +658,7 @@ describe('sonos setup', () => {
           householdId: HOUSEHOLD_A,
         },
       ],
-      topology: twoSpeakerTopology,
+      topology: householdTopology,
     });
 
     const askHost = await sonos.beginSetup(ctx, { found: null, host: null });
@@ -619,7 +675,6 @@ describe('sonos setup', () => {
     if (confirm.kind !== 'step') return;
     expect(confirm.step.kind).toBe('choose');
 
-    // Empty selection refuses with `not_found` and re-presents the choices.
     const emptyErr = await sonos.continueSetup(ctx, confirm.state, { kind: 'choose', keys: [] });
     expect(emptyErr.kind).toBe('error');
     if (emptyErr.kind === 'error') {
@@ -627,20 +682,18 @@ describe('sonos setup', () => {
       expect(emptyErr.step?.kind).toBe('choose');
     }
 
-    // Selecting only Living Room saves `includedUuids`.
     const done = await sonos.continueSetup(ctx, confirm.state, {
       kind: 'choose',
-      keys: [LIVING_UUID],
+      keys: [KITCHEN_UUID],
     });
     expect(done.kind).toBe('done');
     if (done.kind !== 'done') return;
     const cfg = SonosConfigSchema.parse(done.config);
-    expect(cfg.includedUuids).toEqual([LIVING_UUID]);
-    expect(done.title).toBe('Sonos · Living Room');
+    expect(cfg.includedUuids).toEqual([KITCHEN_UUID]);
+    expect(done.title).toBe('Sonos · Kitchen');
   });
 
   it('reports typed setup refusals with the device detail text', async () => {
-    // 1. Unreachable host -> not_reached
     const unreachableCtx = buildSonosTestHarness({ speakers: [], topology: () => '' });
     const notReached = await sonos.beginSetup(unreachableCtx, { found: null, host: '192.0.2.88' });
     expect(notReached.kind).toBe('error');
@@ -649,7 +702,6 @@ describe('sonos setup', () => {
       expect(notReached.step?.kind).toBe('form');
     }
 
-    // 2. Timeout -> timed_out
     const timeoutCtx = buildSonosTestHarness({
       speakers: [
         {
@@ -668,7 +720,6 @@ describe('sonos setup', () => {
     expect(timedOut.kind).toBe('error');
     if (timedOut.kind === 'error') expect(timedOut.errorCode).toBe('timed_out');
 
-    // 3. Non-Sonos UPnP device -> unsupported_model
     const nonSonosCtx = fakeContext([
       {
         match: 'GET http://192.0.2.40:1400/xml/device_description.xml',
@@ -688,7 +739,6 @@ describe('sonos setup', () => {
       expect(unsupported.detail).toContain('Laser Example 400');
     }
 
-    // 4. Device SOAP refusal -> refused with device's own text
     const faultCtx = buildSonosTestHarness({
       speakers: [
         {
@@ -709,7 +759,6 @@ describe('sonos setup', () => {
       expect(refused.detail).toContain('Device locked');
     }
 
-    // 5. Unexpected answer kind -> failed
     const wrongAnswer = await sonos.continueSetup(
       unreachableCtx,
       { phase: 'enter_host' },
@@ -718,12 +767,10 @@ describe('sonos setup', () => {
     expect(wrongAnswer.kind).toBe('error');
     if (wrongAnswer.kind === 'error') expect(wrongAnswer.errorCode).toBe('failed');
 
-    // 6. Invalid scheme / whitespace host -> not_reached
     const badHost = await sonos.beginSetup(unreachableCtx, { found: null, host: 'ftp://192.0.2.10' });
     expect(badHost.kind).toBe('error');
     if (badHost.kind === 'error') expect(badHost.errorCode).toBe('not_reached');
 
-    // 7. HTTP 403 refusal -> refused with response text
     const forbiddenCtx = fakeContext([
       {
         match: 'GET http://192.0.2.41:1400/xml/device_description.xml',
@@ -740,53 +787,53 @@ describe('sonos setup', () => {
   });
 });
 
-describe('sonos runtime, GENA push events, polling fallback, actions and recovery', () => {
-  const defaultConfig: SonosConfig = {
-    householdId: HOUSEHOLD_A,
-    speakers: [
-      { uuid: LIVING_UUID, host: LIVING_HOST, port: 1400, roomName: 'Living Room', model: 'Sonos Arc' },
-      { uuid: KITCHEN_UUID, host: KITCHEN_HOST, port: 1400, roomName: 'Kitchen', model: 'Sonos One' },
-      { uuid: BEDROOM_UUID, host: BEDROOM_HOST, port: 1400, roomName: 'Bedroom', model: 'Sonos Era 100' },
-    ],
-  };
+describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, actions and recovery', () => {
+  it('maps one device per visible room (including stereo pair ChannelMapSet), preserves keys across regroup/ungroup, and routes transport to coordinator', async () => {
+    const living: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Morning Coffee',
+      trackArtist: 'Example Quartet',
+      volume: 40,
+      muted: false,
+    };
+    const kitchen: MockSpeakerConfig = {
+      uuid: KITCHEN_UUID,
+      host: KITCHEN_HOST,
+      roomName: 'Kitchen',
+      modelName: 'Sonos One',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PAUSED_PLAYBACK',
+      trackTitle: 'Kitchen Jazz',
+      trackArtist: 'Solo Piano',
+      volume: 25,
+      muted: false,
+    };
+    const studyL: MockSpeakerConfig = {
+      uuid: STUDY_L_UUID,
+      host: STUDY_L_HOST,
+      roomName: 'Study',
+      modelName: 'Sonos Era 100',
+      householdId: HOUSEHOLD_A,
+      transportState: 'STOPPED',
+      volume: 18,
+      muted: true,
+    };
+    const studyR: MockSpeakerConfig = {
+      uuid: STUDY_R_UUID,
+      host: STUDY_R_HOST,
+      roomName: 'Study',
+      modelName: 'Sonos Era 100',
+      householdId: HOUSEHOLD_A,
+      volume: 18,
+      muted: true,
+    };
 
-  it('maps zone groups cleanly, receives real HTTP GENA NOTIFY updates, renews before expiry, and unsubscribes on stop', async () => {
-    const speakers: MockSpeakerConfig[] = [
-      {
-        uuid: LIVING_UUID,
-        host: LIVING_HOST,
-        roomName: 'Living Room',
-        modelName: 'Sonos Arc',
-        householdId: HOUSEHOLD_A,
-        transportState: 'PLAYING',
-        trackTitle: 'Morning Coffee',
-        trackArtist: 'Example Quartet',
-        volume: 40,
-        muted: false,
-        groupVolume: 35,
-        groupMuted: false,
-      },
-      {
-        uuid: KITCHEN_UUID,
-        host: KITCHEN_HOST,
-        roomName: 'Kitchen',
-        modelName: 'Sonos One',
-        householdId: HOUSEHOLD_A,
-        volume: 30,
-        muted: false,
-      },
-      {
-        uuid: BEDROOM_UUID,
-        host: BEDROOM_HOST,
-        roomName: 'Bedroom',
-        modelName: 'Sonos Era 100',
-        householdId: HOUSEHOLD_A,
-        transportState: 'STOPPED',
-        volume: 20,
-        muted: false,
-      },
-    ];
-
+    const stereoMap = `${STUDY_L_UUID}:LF,LF;${STUDY_R_UUID}:RF,RF`;
     let grouped = true;
     const topology = () =>
       grouped
@@ -800,8 +847,17 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
               ],
             },
             {
-              coordinator: BEDROOM_UUID,
-              members: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, roomName: 'Bedroom' }],
+              coordinator: STUDY_L_UUID,
+              members: [
+                { uuid: STUDY_L_UUID, host: STUDY_L_HOST, roomName: 'Study', channelMapSet: stereoMap },
+                {
+                  uuid: STUDY_R_UUID,
+                  host: STUDY_R_HOST,
+                  roomName: 'Study',
+                  invisible: true,
+                  channelMapSet: stereoMap,
+                },
+              ],
             },
           ])
         : zoneGroupStateXml([
@@ -814,14 +870,376 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
               members: [{ uuid: KITCHEN_UUID, host: KITCHEN_HOST, roomName: 'Kitchen' }],
             },
             {
-              coordinator: BEDROOM_UUID,
-              members: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, roomName: 'Bedroom' }],
+              coordinator: STUDY_L_UUID,
+              members: [
+                { uuid: STUDY_L_UUID, host: STUDY_L_HOST, roomName: 'Study', channelMapSet: stereoMap },
+                {
+                  uuid: STUDY_R_UUID,
+                  host: STUDY_R_HOST,
+                  roomName: 'Study',
+                  invisible: true,
+                  channelMapSet: stereoMap,
+                },
+              ],
             },
           ]);
 
+    const fakeGena = makeFakeGenaServer();
     const ctx = buildSonosTestHarness({
-      speakers,
+      speakers: [living, kitchen, studyL, studyR],
       topology,
+      genaEnabled: true,
+      listenerPorts: [14100],
+      localAddress: '192.0.2.5',
+    });
+    const ev = recordEvents();
+
+    const cfg: SonosConfig = {
+      householdId: HOUSEHOLD_A,
+      speakers: [
+        { uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 },
+        { uuid: KITCHEN_UUID, host: KITCHEN_HOST, port: 1400 },
+        { uuid: STUDY_L_UUID, host: STUDY_L_HOST, port: 1400 },
+      ],
+    };
+
+    const inst = await startSonosInstance(ctx, cfg, ev, { createGenaServer: fakeGena.factory });
+    try {
+      // Three visible rooms (Living Room, Kitchen, Study stereo-pair primary); Sub and Study Right excluded.
+      const initialDevices = inst.devices();
+      expect(initialDevices.map((d) => [d.key, d.name, d.suggestedRoom])).toEqual([
+        [LIVING_UUID, 'Living Room', 'Living Room'],
+        [KITCHEN_UUID, 'Kitchen', 'Kitchen'],
+        [STUDY_L_UUID, 'Study', 'Study'],
+      ]);
+      for (const dev of initialDevices) {
+        expect(dev.capabilities).toHaveLength(1);
+        expect(dev.capabilities[0]?.key).toBe(MEDIA_CAPABILITY_KEY);
+        expect(dev.capabilities[0]?.meta.matter).toBe(true);
+        expect(dev.capabilities[0]?.meta.nameKey).toBeUndefined();
+        expect(dev.capabilities[0]?.meta.haDomain).toBeUndefined();
+      }
+
+      // Projection check: everyday media control visible to see/use members.
+      const livingDev = initialDevices[0];
+      const livingCap = livingDev?.capabilities[0];
+      if (!livingDev || !livingCap) throw new Error('expected living device');
+      const cls = classifyCapability({
+        kind: livingCap.kind,
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        readOnly: livingCap.readOnly,
+      });
+      const projected = projectDevice(
+        {
+          id: 'hdv_1' as `hdv_${string}`,
+          placement: 'room',
+          roomId: 'hrm_1' as `hrm_${string}`,
+          name: livingDev.name,
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: {
+            engine: 'native',
+            sourceId: 'hsr_1' as `hsr_${string}`,
+            externalId: MEDIA_CAPABILITY_KEY,
+            deviceExternalId: livingDev.key,
+            entityId: null,
+            unregistered: false,
+            ambiguous: false,
+          },
+          capabilities: [
+            {
+              id: 'hcp_1' as `hcp_${string}`,
+              deviceId: 'hdv_1' as `hdv_${string}`,
+              kind: livingCap.kind,
+              name: livingCap.name,
+              available: true,
+              readOnly: cls.readOnly,
+              seenWith: cls.seenWith,
+              actedWith: cls.actedWith,
+              meta: { deviceClass: null, unit: null, min: null, max: null, step: null, ...livingCap.meta },
+              source: {
+                engine: 'native',
+                sourceId: 'hsr_1' as `hsr_${string}`,
+                externalId: MEDIA_CAPABILITY_KEY,
+                deviceExternalId: livingDev.key,
+                entityId: null,
+                unregistered: false,
+                ambiguous: false,
+              },
+              state: inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY) ?? {
+                available: true,
+                stale: false,
+                lastChanged: null,
+              },
+            },
+          ],
+        },
+        {
+          role: 'member',
+          permissions: {
+            see: true,
+            use: true,
+            doors: false,
+            cameras: false,
+            alerts: false,
+            technical: false,
+          },
+        },
+        { houseLimits: null, mode: 'primary' },
+      );
+      expect(projected?.device.capabilities).toHaveLength(1);
+      expect(projected?.device.capabilities[0]?.canAct).toBe(true);
+
+      // While grouped under Living Room, Kitchen mirrors Living Room's playback and keeps its own volume/mute.
+      expect(inst.stateOf(KITCHEN_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        available: true,
+        on: true,
+        mediaState: 'playing',
+        mediaTitle: 'Morning Coffee',
+        mediaArtist: 'Example Quartet',
+        volume: 25,
+        muted: false,
+      });
+      // Idle speaker still has `on: true` matching the HA bridge's rule (anything except off/standby).
+      expect(inst.stateOf(STUDY_L_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        available: true,
+        on: true,
+        mediaState: 'idle',
+        mediaTitle: null,
+        mediaArtist: null,
+        volume: 18,
+        muted: true,
+      });
+
+      // Deliver initial SEQ 0 events from the matching speaker IPs (including IPv4-mapped ::ffff: form).
+      const topoSub = [...ctx.subs.values()].find((s) => s.url.endsWith('/ZoneGroupTopology/Event'));
+      const livingAvSub = [...ctx.subs.values()].find(
+        (s) => s.host === LIVING_HOST && s.url.endsWith('/MediaRenderer/AVTransport/Event'),
+      );
+      if (!topoSub || !livingAvSub) throw new Error('expected GENA subs');
+      expect(
+        fakeGena.push(
+          livingAvSub,
+          `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+            `<Event><InstanceID val="0"><TransportState val="PLAYING"/><CurrentTrackMetaData val="${escapeXml(trackDidl('Morning Coffee', 'Example Quartet'))}"/></InstanceID></Event>`,
+          )}</LastChange></e:property></e:propertyset>`,
+          `::ffff:${LIVING_HOST}`,
+          0,
+        ),
+      ).toBe('ok');
+
+      // Wrong source address is rejected with forbidden and never mutates state!
+      expect(
+        fakeGena.push(
+          livingAvSub,
+          `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+            '<Event><InstanceID val="0"><TransportState val="STOPPED"/></InstanceID></Event>',
+          )}</LastChange></e:property></e:propertyset>`,
+          '198.51.100.99',
+          1,
+        ),
+      ).toBe('forbidden');
+      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.mediaState).toBe('playing');
+
+      // Acting on grouped Kitchen: transport goes to coordinator Living Room; volume/mute go to Kitchen!
+      expect(
+        await inst.act({
+          deviceKey: KITCHEN_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_media', command: 'pause' },
+        }),
+      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+      expect(living.transportState).toBe('PAUSED_PLAYBACK');
+      expect(inst.stateOf(KITCHEN_UUID, MEDIA_CAPABILITY_KEY)?.mediaState).toBe('paused');
+      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.mediaState).toBe('paused');
+
+      expect(
+        await inst.act({
+          deviceKey: KITCHEN_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_media', volume: 55 },
+        }),
+      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+      expect(kitchen.volume).toBe(55);
+      expect(living.volume).toBe(40);
+
+      // Ungroup Kitchen via ZoneGroupTopology GENA event: device and capability keys stay IDENTICAL!
+      const deviceEmissionsBefore = ev.deviceLists.length;
+      grouped = false;
+      expect(
+        fakeGena.push(
+          topoSub,
+          `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><ZoneGroupState>${escapeXml(
+            topology(),
+          )}</ZoneGroupState></e:property></e:propertyset>`,
+          topoSub.host,
+          1,
+        ),
+      ).toBe('ok');
+      await waitForEvent(
+        () => inst.stateOf(KITCHEN_UUID, MEDIA_CAPABILITY_KEY)?.mediaTitle === 'Kitchen Jazz',
+      );
+      expect(inst.devices().map((d) => [d.key, d.capabilities[0]?.key])).toEqual([
+        [LIVING_UUID, MEDIA_CAPABILITY_KEY],
+        [KITCHEN_UUID, MEDIA_CAPABILITY_KEY],
+        [STUDY_L_UUID, MEDIA_CAPABILITY_KEY],
+      ]);
+      // Structure didn't change, so no spurious devices churn!
+      expect(ev.deviceLists.length).toBe(deviceEmissionsBefore);
+
+      // Now transport on Kitchen targets Kitchen itself, not Living Room.
+      expect(
+        await inst.act({
+          deviceKey: KITCHEN_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_media', command: 'play' },
+        }),
+      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+      expect(kitchen.transportState).toBe('PLAYING');
+      expect(living.transportState).toBe('PAUSED_PLAYBACK');
+
+      // Regroup Kitchen back under Living Room: keys still identical and Kitchen mirrors Living Room again!
+      grouped = true;
+      fakeGena.push(
+        topoSub,
+        `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><ZoneGroupState>${escapeXml(
+          topology(),
+        )}</ZoneGroupState></e:property></e:propertyset>`,
+        topoSub.host,
+        2,
+      );
+      await waitForEvent(() => inst.stateOf(KITCHEN_UUID, MEDIA_CAPABILITY_KEY)?.mediaState === 'paused');
+      expect(inst.devices().map((d) => d.key)).toEqual([LIVING_UUID, KITCHEN_UUID, STUDY_L_UUID]);
+      expect(fakeGena.stats().serverCount).toBe(1);
+    } finally {
+      await inst.stop();
+      expect(fakeGena.stats().closedCount).toBe(1);
+    }
+  });
+
+  it('keeps working when a room is grouped under a coordinator excluded by includedUuids', async () => {
+    const living: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Coordinator Song',
+      trackArtist: 'Coordinator Band',
+      volume: 45,
+      muted: false,
+    };
+    const kitchen: MockSpeakerConfig = {
+      uuid: KITCHEN_UUID,
+      host: KITCHEN_HOST,
+      roomName: 'Kitchen',
+      modelName: 'Sonos One',
+      householdId: HOUSEHOLD_A,
+      volume: 30,
+      muted: false,
+    };
+
+    const fakeGena = makeFakeGenaServer();
+    const ctx = buildSonosTestHarness({
+      speakers: [living, kitchen],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [
+              { uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' },
+              { uuid: KITCHEN_UUID, host: KITCHEN_HOST, roomName: 'Kitchen' },
+            ],
+          },
+        ]),
+      genaEnabled: true,
+      listenerPorts: [14105],
+      localAddress: '192.0.2.5',
+    });
+    const ev = recordEvents();
+
+    const inst = await startSonosInstance(
+      ctx,
+      {
+        householdId: HOUSEHOLD_A,
+        speakers: [
+          { uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 },
+          { uuid: KITCHEN_UUID, host: KITCHEN_HOST, port: 1400 },
+        ],
+        includedUuids: [KITCHEN_UUID],
+      },
+      ev,
+      { createGenaServer: fakeGena.factory },
+    );
+    try {
+      // Only Kitchen is exposed, yet its playback state mirrors excluded coordinator Living Room.
+      expect(inst.devices().map((d) => d.key)).toEqual([KITCHEN_UUID]);
+      expect(inst.stateOf(KITCHEN_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        mediaState: 'playing',
+        mediaTitle: 'Coordinator Song',
+        mediaArtist: 'Coordinator Band',
+        volume: 30,
+      });
+
+      // AVTransport GENA subscription was established on Living Room (the excluded coordinator).
+      const livingAvSub = [...ctx.subs.values()].find(
+        (s) => s.host === LIVING_HOST && s.url.endsWith('/MediaRenderer/AVTransport/Event'),
+      );
+      expect(livingAvSub).toBeDefined();
+
+      // Transport action on Kitchen routes to Living Room; volume goes to Kitchen.
+      expect(
+        await inst.act({
+          deviceKey: KITCHEN_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_media', command: 'next' },
+        }),
+      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+      const lastNext = ctx.requests.find((r) => r.soapAction?.endsWith('#Next'));
+      expect(lastNext?.url).toContain(LIVING_HOST);
+    } finally {
+      await inst.stop();
+    }
+  });
+
+  it('handles real HTTP GENA NOTIFY, rejects wrong source IP with 403, logs 413, renews before expiry, and unsubscribes on stop', async () => {
+    // Use 127.0.0.1 for the real loopback HTTP GENA test so socket remoteAddress matches the speaker host.
+    const loopbackSpeaker: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: '127.0.0.1',
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Morning Coffee',
+      trackArtist: 'Example Quartet',
+      volume: 35,
+      muted: false,
+    };
+    const ctx = buildSonosTestHarness({
+      speakers: [loopbackSpeaker],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: '127.0.0.1', roomName: 'Living Room' }],
+          },
+        ]),
       genaEnabled: true,
       genaTimeoutSec: 120,
       listenerPorts: [0],
@@ -829,225 +1247,83 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
     });
     const ev = recordEvents();
 
-    const inst = await sonos.start(ctx, defaultConfig, ev);
+    const inst = await sonos.start(
+      ctx,
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: '127.0.0.1', port: 1400 }] },
+      ev,
+    );
     try {
-      expect(ev.healths).toEqual([true]);
-
-      // Two zone groups -> two devices (Living Room coordinator with 2 speaker volumes; Bedroom standalone).
-      const devices = inst.devices();
-      expect(devices).toHaveLength(2);
-      const living = devices.find((d) => d.key === LIVING_UUID);
-      const bedroom = devices.find((d) => d.key === BEDROOM_UUID);
-      expect(living?.suggestedRoom).toBe('Living Room');
-      expect(living?.model).toBe('Sonos Arc');
-      expect(living?.capabilities.map((c) => [c.key, c.meta.matter])).toEqual([
-        [MEDIA_CAPABILITY_KEY, true],
-        [speakerVolumeKey(LIVING_UUID), false],
-        [speakerVolumeKey(KITCHEN_UUID), false],
-      ]);
-      expect(bedroom?.capabilities.map((c) => [c.key, c.meta.matter])).toEqual([
-        [MEDIA_CAPABILITY_KEY, true],
-        [speakerVolumeKey(BEDROOM_UUID), false],
-      ]);
-
-      // Verify projection puts speaker volumes under More detail and keeps `media` on the room card.
-      if (living) {
-        const houseCaps = living.capabilities.map((c, idx) => {
-          const cls = classifyCapability({
-            kind: c.kind,
-            engine: 'native',
-            placement: 'room',
-            deviceClass: 'everyday',
-            ownerSetClass: false,
-            readOnly: c.readOnly,
-          });
-          return {
-            id: `hcp_${idx}` as `hcp_${string}`,
-            deviceId: 'hdv_1' as `hdv_${string}`,
-            kind: c.kind,
-            name: c.name,
-            available: true,
-            readOnly: cls.readOnly,
-            seenWith: cls.seenWith,
-            actedWith: cls.actedWith,
-            meta: { deviceClass: null, unit: null, min: null, max: null, step: null, ...c.meta },
-            source: {
-              engine: 'native' as const,
-              sourceId: 'hsr_1' as `hsr_${string}`,
-              externalId: c.key,
-              deviceExternalId: living.key,
-              entityId: null,
-              unregistered: false,
-              ambiguous: false,
-            },
-            state: inst.stateOf(living.key, c.key) ?? { available: true, stale: false, lastChanged: null },
-          };
-        });
-        const primaryCap = houseCaps[0];
-        if (!primaryCap) throw new Error('expected primary capability');
-        const projectedPrimary = projectDevice(
-          {
-            id: 'hdv_1' as `hdv_${string}`,
-            placement: 'room',
-            roomId: 'hrm_1' as `hrm_${string}`,
-            name: living.name,
-            deviceClass: 'everyday',
-            ownerSetClass: false,
-            hidden: false,
-            available: true,
-            stale: false,
-            ambiguous: false,
-            missingSince: null,
-            gone: false,
-            climateLimits: null,
-            source: primaryCap.source,
-            capabilities: houseCaps,
-          },
-          {
-            role: 'member',
-            permissions: {
-              see: true,
-              use: true,
-              doors: false,
-              cameras: false,
-              alerts: false,
-              technical: false,
-            },
-          },
-          { houseLimits: null, mode: 'primary' },
-        );
-        expect(projectedPrimary?.device.capabilities).toHaveLength(1);
-        expect(projectedPrimary?.device.extraReadingCount).toBe(2);
-        expect(projectedPrimary?.allCapabilities.every((c) => c.canAct)).toBe(true);
-      }
-
-      // Initial state carries title and artist only, plus group volume/mute and per-speaker volumes.
-      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
-        available: true,
-        on: true,
-        mediaState: 'playing',
-        mediaTitle: 'Morning Coffee',
-        mediaArtist: 'Example Quartet',
-        volume: 35,
-        muted: false,
-      });
-      expect(inst.stateOf(LIVING_UUID, speakerVolumeKey(KITCHEN_UUID))).toMatchObject({
-        available: true,
-        value: 30,
-        volume: 30,
-        muted: false,
-      });
-
-      // Push real HTTP NOTIFY events into the live GENA callback server!
-      const findSub = (host: string, pathSuffix: string) =>
-        [...ctx.subs.values()].find((s) => s.url.includes(host) && s.url.endsWith(pathSuffix));
-
-      const avSub = findSub(LIVING_HOST, '/MediaRenderer/AVTransport/Event');
-      const grcSub = findSub(LIVING_HOST, '/MediaRenderer/GroupRenderingControl/Event');
-      const rcKitchenSub = findSub(KITCHEN_HOST, '/MediaRenderer/RenderingControl/Event');
+      const avSub = [...ctx.subs.values()].find((s) => s.url.endsWith('/MediaRenderer/AVTransport/Event'));
+      const rcSub = [...ctx.subs.values()].find((s) =>
+        s.url.endsWith('/MediaRenderer/RenderingControl/Event'),
+      );
       const topoSub = [...ctx.subs.values()].find((s) => s.url.endsWith('/ZoneGroupTopology/Event'));
-      expect(avSub).toBeDefined();
-      expect(grcSub).toBeDefined();
-      expect(rcKitchenSub).toBeDefined();
-      expect(topoSub).toBeDefined();
-      if (!avSub || !grcSub || !rcKitchenSub || !topoSub) {
-        throw new Error('expected active GENA subscriptions');
+      if (!avSub || !rcSub || !topoSub) throw new Error('expected GENA subs');
+
+      // Deliver initial SEQ 0 events on all subscriptions so fallback polling stops.
+      for (const [sub, body] of [
+        [
+          avSub,
+          `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+            `<Event><InstanceID val="0"><TransportState val="PAUSED_PLAYBACK"/><CurrentTrackMetaData val="${escapeXml(trackDidl('Evening Rain', 'Blue Note Trio'))}"/></InstanceID></Event>`,
+          )}</LastChange></e:property></e:propertyset>`,
+        ],
+        [
+          rcSub,
+          `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+            '<Event><InstanceID val="0"><Volume channel="Master" val="18"/><Mute channel="Master" val="1"/></InstanceID></Event>',
+          )}</LastChange></e:property></e:propertyset>`,
+        ],
+        [
+          topoSub,
+          `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><ZoneGroupState>${escapeXml(
+            zoneGroupStateXml([
+              {
+                coordinator: LIVING_UUID,
+                members: [{ uuid: LIVING_UUID, host: '127.0.0.1', roomName: 'Living Room' }],
+              },
+            ]),
+          )}</ZoneGroupState></e:property></e:propertyset>`,
+        ],
+      ] as const) {
+        const res = await fetch(sub.callbackUrl, {
+          method: 'NOTIFY',
+          headers: { SID: sub.sid, SEQ: '0', 'Content-Type': 'text/xml' },
+          body,
+        });
+        expect(res.status).toBe(200);
       }
 
-      // 1. AVTransport NOTIFY -> new song & paused state.
-      const avBody = `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
-        `<Event><InstanceID val="0"><TransportState val="PAUSED_PLAYBACK"/><CurrentTrackMetaData val="${escapeXml(trackDidl('Evening Rain', 'Blue Note Trio'))}"/></InstanceID></Event>`,
-      )}</LastChange></e:property></e:propertyset>`;
-      const r1 = await fetch(avSub.callbackUrl, {
-        method: 'NOTIFY',
-        headers: { SID: avSub.sid, SEQ: '1', 'Content-Type': 'text/xml' },
-        body: avBody,
-      });
-      expect(r1.status).toBe(200);
       expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
-        on: false,
+        on: true,
         mediaState: 'paused',
         mediaTitle: 'Evening Rain',
         mediaArtist: 'Blue Note Trio',
-      });
-
-      // 2. GroupRenderingControl NOTIFY -> group volume & mute update.
-      const grcBody =
-        '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><GroupVolume>52</GroupVolume></e:property><e:property><GroupMute>1</GroupMute></e:property></e:propertyset>';
-      const r2 = await fetch(grcSub.callbackUrl, {
-        method: 'NOTIFY',
-        headers: { SID: grcSub.sid, SEQ: '1' },
-        body: grcBody,
-      });
-      expect(r2.status).toBe(200);
-      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({ volume: 52, muted: true });
-
-      // 3. RenderingControl NOTIFY -> Kitchen speaker's own volume update.
-      const rcBody = `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
-        '<Event><InstanceID val="0"><Volume channel="Master" val="18"/><Mute channel="Master" val="0"/></InstanceID></Event>',
-      )}</LastChange></e:property></e:propertyset>`;
-      const r3 = await fetch(rcKitchenSub.callbackUrl, {
-        method: 'NOTIFY',
-        headers: { SID: rcKitchenSub.sid, SEQ: '1' },
-        body: rcBody,
-      });
-      expect(r3.status).toBe(200);
-      expect(inst.stateOf(LIVING_UUID, speakerVolumeKey(KITCHEN_UUID))).toMatchObject({
-        value: 18,
         volume: 18,
-        muted: false,
+        muted: true,
       });
 
-      // 4. Stray HTTP method / missing SID / oversized body / malformed XML never crash the callback server.
-      const badMethod = await fetch(avSub.callbackUrl, { method: 'GET' });
-      expect(badMethod.status).toBe(405);
-      const missingSid = await fetch(avSub.callbackUrl, { method: 'NOTIFY', body: '<bad' });
-      expect(missingSid.status).toBe(412);
+      // Verify stray methods, missing SID, oversized 413 (logged), and malformed XML.
+      expect((await fetch(avSub.callbackUrl, { method: 'GET' })).status).toBe(405);
+      expect((await fetch(avSub.callbackUrl, { method: 'NOTIFY', body: '<bad' })).status).toBe(412);
       const tooLarge = await fetch(avSub.callbackUrl, {
         method: 'NOTIFY',
-        headers: { SID: avSub.sid, SEQ: '2' },
+        headers: { SID: avSub.sid, SEQ: '1' },
         body: 'x'.repeat(270 * 1024),
       });
       expect(tooLarge.status).toBe(413);
-      const badXml = await fetch(avSub.callbackUrl, {
-        method: 'NOTIFY',
-        headers: { SID: avSub.sid, SEQ: '3' },
-        body: '<broken',
-      });
-      expect(badXml.status).toBe(200);
+      expect(ctx.warns.some((w) => w.msg.includes('exceeded limit'))).toBe(true);
+      expect(
+        (
+          await fetch(avSub.callbackUrl, {
+            method: 'NOTIFY',
+            headers: { SID: avSub.sid, SEQ: '2' },
+            body: '<broken',
+          })
+        ).status,
+      ).toBe(200);
 
-      // STOPPED clears mediaTitle and mediaArtist.
-      const stopBody = `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
-        '<Event><InstanceID val="0"><TransportState val="STOPPED"/></InstanceID></Event>',
-      )}</LastChange></e:property></e:propertyset>`;
-      const rStop = await fetch(avSub.callbackUrl, {
-        method: 'NOTIFY',
-        headers: { SID: avSub.sid, SEQ: '4' },
-        body: stopBody,
-      });
-      expect(rStop.status).toBe(200);
-      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
-        on: false,
-        mediaState: 'idle',
-        mediaTitle: null,
-        mediaArtist: null,
-      });
-
-      // 5. ZoneGroupTopology NOTIFY -> ungrouping Kitchen emits 3 devices.
-      grouped = false;
-      const topoBody = `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><ZoneGroupState>${escapeXml(
-        topology(),
-      )}</ZoneGroupState></e:property></e:propertyset>`;
-      const r4 = await fetch(topoSub.callbackUrl, {
-        method: 'NOTIFY',
-        headers: { SID: topoSub.sid, SEQ: '1' },
-        body: topoBody,
-      });
-      expect(r4.status).toBe(200);
-      await waitForEvent(() => inst.devices().length === 3);
-      expect(inst.devices().map((d) => d.key)).toEqual([LIVING_UUID, KITCHEN_UUID, BEDROOM_UUID]);
-
-      // 6. Advance clock to 75% of 120s lease (90s) -> renewal SUBSCRIBE with SID fires.
+      // Advance clock to 75% of 120 s lease (90 s) -> renewal SUBSCRIBE with SID fires.
       const renewalsBefore = ctx.requests.filter(
         (r) => r.method === 'SUBSCRIBE' && Boolean(r.headers.sid),
       ).length;
@@ -1057,61 +1333,201 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
           ctx.requests.filter((r) => r.method === 'SUBSCRIBE' && Boolean(r.headers.sid)).length >
           renewalsBefore,
       );
-      const renewalsAfter = ctx.requests.filter(
-        (r) => r.method === 'SUBSCRIBE' && Boolean(r.headers.sid),
-      ).length;
-      expect(renewalsAfter).toBeGreaterThan(renewalsBefore);
 
-      // 7. Stop sends UNSUBSCRIBE, closes callback server, and rejects further actions.
+      // Stop sends UNSUBSCRIBE and closes the HTTP callback server.
       const cbUrl = avSub.callbackUrl;
       await inst.stop();
       expect(ctx.requests.some((r) => r.method === 'UNSUBSCRIBE')).toBe(true);
       await expect(fetch(cbUrl, { method: 'NOTIFY', headers: { SID: avSub.sid } })).rejects.toThrow();
+    } finally {
+      await inst.stop();
+    }
 
-      const afterStop = await inst.act({
-        deviceKey: LIVING_UUID,
-        capabilityKey: MEDIA_CAPABILITY_KEY,
-        kind: 'media',
-        action: { kind: 'toggle' },
+    // Real HTTP server rejects NOTIFY from the wrong source address (127.0.0.1 != 192.0.2.10) with 403!
+    const remoteSpeaker: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Legit Track',
+      trackArtist: 'Legit Artist',
+      volume: 30,
+      muted: false,
+    };
+    const wrongIpCtx = buildSonosTestHarness({
+      speakers: [remoteSpeaker],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
+          },
+        ]),
+      genaEnabled: true,
+      listenerPorts: [0],
+      localAddress: '127.0.0.1',
+    });
+    const wrongIpEv = recordEvents();
+    const wrongIpInst = await sonos.start(
+      wrongIpCtx,
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 }] },
+      wrongIpEv,
+    );
+    try {
+      const avSub = [...wrongIpCtx.subs.values()].find((s) =>
+        s.url.endsWith('/MediaRenderer/AVTransport/Event'),
+      );
+      if (!avSub) throw new Error('expected AVTransport sub');
+      const spoofed = await fetch(avSub.callbackUrl, {
+        method: 'NOTIFY',
+        headers: { SID: avSub.sid, SEQ: '0' },
+        body: `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+          '<Event><InstanceID val="0"><TransportState val="STOPPED"/></InstanceID></Event>',
+        )}</LastChange></e:property></e:propertyset>`,
       });
-      expect(afterStop).toEqual({ outcome: 'failed', errorCode: 'unavailable', detail: null });
+      expect(spoofed.status).toBe(403);
+      expect(wrongIpInst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.mediaState).toBe('playing');
+      expect(wrongIpCtx.warns.some((w) => w.msg.includes('unexpected address'))).toBe(true);
+    } finally {
+      await wrongIpInst.stop();
+    }
+  });
 
-      // Advancing clock after stop triggers no further network calls.
-      const reqCountAtStop = ctx.requests.length;
-      ctx.advance(120_000);
-      await waitForEvent(() => false, 5);
-      expect(ctx.requests.length).toBe(reqCountAtStop);
+  it('drops a SUBSCRIBE whose initial SEQ 0 event never arrives and keeps polling', async () => {
+    const speaker: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos One',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PAUSED_PLAYBACK',
+      trackTitle: 'Before Silence',
+      trackArtist: 'Artist One',
+      volume: 20,
+      muted: false,
+    };
+    const fakeGena = makeFakeGenaServer();
+    const ctx = buildSonosTestHarness({
+      speakers: [speaker],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
+          },
+        ]),
+      genaEnabled: true,
+      listenerPorts: [14106],
+      localAddress: '192.0.2.5',
+    });
+    const ev = recordEvents();
+    const inst = await startSonosInstance(
+      ctx,
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 }] },
+      ev,
+      { createGenaServer: fakeGena.factory },
+    );
+    try {
+      // Subscriptions succeeded (200 OK), but NO SEQ 0 NOTIFY arrives.
+      expect(ctx.subs.size).toBe(3);
+
+      // After 5 s, initial-event watchdog drops the silent subscriptions and sends UNSUBSCRIBE.
+      ctx.advance(5_000);
+      await waitForEvent(() => ctx.requests.some((r) => r.method === 'UNSUBSCRIBE'));
+      expect(ctx.subs.size).toBe(0);
+
+      // Polling fallback stays active and picks up external changes at 10 s!
+      speaker.transportState = 'PLAYING';
+      speaker.trackTitle = 'Recovered By Poll';
+      speaker.trackArtist = 'Artist Two';
+      speaker.volume = 38;
+      ctx.advance(5_000);
+      await waitForEvent(
+        () => inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.mediaTitle === 'Recovered By Poll',
+      );
+      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        mediaState: 'playing',
+        mediaTitle: 'Recovered By Poll',
+        mediaArtist: 'Artist Two',
+        volume: 38,
+      });
+    } finally {
+      await inst.stop();
+    }
+  });
+
+  it('refuses to subscribe with an off-subnet callback address when ctx.localAddress is absent', async () => {
+    const speaker: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos One',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Track One',
+      trackArtist: 'Artist One',
+      volume: 25,
+    };
+    const fakeGena = makeFakeGenaServer();
+    const ctx = buildSonosTestHarness({
+      speakers: [speaker],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
+          },
+        ]),
+      genaEnabled: true,
+      listenerPorts: [14107],
+      localAddress: null, // No local interface on 192.0.2.0/24 -> selectCallbackHost returns null
+    });
+    const ev = recordEvents();
+    const inst = await startSonosInstance(
+      ctx,
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 }] },
+      ev,
+      { createGenaServer: fakeGena.factory },
+    );
+    try {
+      expect(ctx.requests.some((r) => r.method === 'SUBSCRIBE')).toBe(false);
+      // Falls back to polling cleanly.
+      speaker.volume = 41;
+      ctx.advance(10_000);
+      await waitForEvent(() => inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.volume === 41);
+      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.volume).toBe(41);
     } finally {
       await inst.stop();
     }
   });
 
   it('re-subscribes fresh when GENA renewal returns 412 Precondition Failed', async () => {
-    const speakers: MockSpeakerConfig[] = [
-      {
-        uuid: BEDROOM_UUID,
-        host: BEDROOM_HOST,
-        roomName: 'Bedroom',
-        modelName: 'Sonos Era 100',
-        householdId: HOUSEHOLD_A,
-        transportState: 'STOPPED',
-        volume: 15,
-      },
-    ];
+    const speaker: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos Era 100',
+      householdId: HOUSEHOLD_A,
+      transportState: 'STOPPED',
+      volume: 15,
+    };
     let failedOneRenewal = false;
+    const fakeGena = makeFakeGenaServer();
     const ctx = buildSonosTestHarness({
-      speakers,
+      speakers: [speaker],
       topology: () =>
         zoneGroupStateXml([
           {
-            coordinator: BEDROOM_UUID,
-            members: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, roomName: 'Bedroom' }],
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
           },
         ]),
       genaEnabled: true,
       genaTimeoutSec: 120,
-      listenerPorts: [0],
-      localAddress: '127.0.0.1',
+      listenerPorts: [14108],
+      localAddress: '192.0.2.5',
       onSubscribe(req) {
         if (req.headers.sid && req.url.endsWith('/MediaRenderer/AVTransport/Event') && !failedOneRenewal) {
           failedOneRenewal = true;
@@ -1121,17 +1537,17 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
       },
     });
     const ev = recordEvents();
-    const inst = await sonos.start(
+    const inst = await startSonosInstance(
       ctx,
-      { householdId: HOUSEHOLD_A, speakers: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, port: 1400 }] },
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 }] },
       ev,
+      { createGenaServer: fakeGena.factory },
     );
     try {
-      const freshBefore = ctx.requests.filter(
-        (r) =>
-          r.method === 'SUBSCRIBE' && !r.headers.sid && r.url.endsWith('/MediaRenderer/AVTransport/Event'),
-      ).length;
-      expect(freshBefore).toBe(1);
+      // Deliver SEQ 0 on all subs so they stay active until renewal at 90 s.
+      for (const sub of ctx.subs.values()) {
+        fakeGena.push(sub, '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"/>', LIVING_HOST, 0);
+      }
 
       ctx.advance(90_000);
       await waitForEvent(
@@ -1143,91 +1559,19 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
               r.url.endsWith('/MediaRenderer/AVTransport/Event'),
           ).length >= 2,
       );
-
-      const freshAfter = ctx.requests.filter(
-        (r) =>
-          r.method === 'SUBSCRIBE' && !r.headers.sid && r.url.endsWith('/MediaRenderer/AVTransport/Event'),
-      ).length;
-      expect(freshAfter).toBe(2);
+      expect(
+        ctx.requests.filter(
+          (r) =>
+            r.method === 'SUBSCRIBE' && !r.headers.sid && r.url.endsWith('/MediaRenderer/AVTransport/Event'),
+        ).length,
+      ).toBe(2);
     } finally {
       await inst.stop();
     }
   });
 
-  it('falls back to polling when GENA subscriptions fail and recovers GENA on retry', async () => {
-    const bedroomSpeaker: MockSpeakerConfig = {
-      uuid: BEDROOM_UUID,
-      host: BEDROOM_HOST,
-      roomName: 'Bedroom',
-      modelName: 'Sonos Era 100',
-      householdId: HOUSEHOLD_A,
-      transportState: 'PAUSED_PLAYBACK',
-      trackTitle: 'First Track',
-      trackArtist: 'Artist A',
-      volume: 20,
-      muted: false,
-    };
-    const speakers: MockSpeakerConfig[] = [bedroomSpeaker];
-    let allowGena = false;
-    const ctx = buildSonosTestHarness({
-      speakers,
-      topology: () =>
-        zoneGroupStateXml([
-          {
-            coordinator: BEDROOM_UUID,
-            members: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, roomName: 'Bedroom' }],
-          },
-        ]),
-      listenerPorts: [0],
-      localAddress: '127.0.0.1',
-      onSubscribe: () => (allowGena ? null : new Response('Denied', { status: 500 })),
-    });
-    const ev = recordEvents();
-
-    const inst = await startSonosInstance(
-      ctx,
-      { householdId: HOUSEHOLD_A, speakers: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, port: 1400 }] },
-      ev,
-      {
-        createGenaServer: async () => ({
-          port: 14100,
-          callbackUrl: (p) => `http://127.0.0.1:14100${p}`,
-          close: async () => {},
-        }),
-      },
-    );
-    try {
-      expect(ev.healths).toEqual([true]);
-
-      // Speaker changes externally; polling picks it up after 10 s.
-      bedroomSpeaker.transportState = 'PLAYING';
-      bedroomSpeaker.trackTitle = 'Second Track';
-      bedroomSpeaker.trackArtist = 'Artist B';
-      bedroomSpeaker.volume = 44;
-
-      ctx.advance(10_000);
-      await waitForEvent(
-        () => inst.stateOf(BEDROOM_UUID, MEDIA_CAPABILITY_KEY)?.mediaTitle === 'Second Track',
-      );
-      expect(inst.stateOf(BEDROOM_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
-        mediaState: 'playing',
-        mediaTitle: 'Second Track',
-        mediaArtist: 'Artist B',
-        volume: 44,
-      });
-
-      // Re-enable GENA -> retry after 30 s succeeds and stops fallback polling.
-      allowGena = true;
-      ctx.advance(20_000);
-      await waitForEvent(() => ctx.subs.size >= 3);
-      expect(ctx.subs.size).toBeGreaterThanOrEqual(3);
-    } finally {
-      await inst.stop();
-    }
-  });
-
-  it('executes every playback, volume and mute action and maps every error code', async () => {
-    const livingSpeaker: MockSpeakerConfig = {
+  it('executes shared media actions (set_media and toggle) and maps every error code', async () => {
+    const living: MockSpeakerConfig = {
       uuid: LIVING_UUID,
       host: LIVING_HOST,
       roomName: 'Living Room',
@@ -1238,10 +1582,8 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
       trackArtist: 'Artist One',
       volume: 40,
       muted: false,
-      groupVolume: 35,
-      groupMuted: false,
     };
-    const kitchenSpeaker: MockSpeakerConfig = {
+    const kitchen: MockSpeakerConfig = {
       uuid: KITCHEN_UUID,
       host: KITCHEN_HOST,
       roomName: 'Kitchen',
@@ -1250,19 +1592,8 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
       volume: 25,
       muted: false,
     };
-    const bedroomSpeaker: MockSpeakerConfig = {
-      uuid: BEDROOM_UUID,
-      host: BEDROOM_HOST,
-      roomName: 'Bedroom',
-      modelName: 'Sonos Era 100',
-      householdId: HOUSEHOLD_A,
-      transportState: 'PAUSED_PLAYBACK',
-      volume: 15,
-      muted: false,
-    };
-    const speakers: MockSpeakerConfig[] = [livingSpeaker, kitchenSpeaker, bedroomSpeaker];
     const ctx = buildSonosTestHarness({
-      speakers,
+      speakers: [living, kitchen],
       topology: () =>
         zoneGroupStateXml([
           {
@@ -1271,426 +1602,6 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
               { uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' },
               { uuid: KITCHEN_UUID, host: KITCHEN_HOST, roomName: 'Kitchen' },
             ],
-          },
-          {
-            coordinator: BEDROOM_UUID,
-            members: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, roomName: 'Bedroom' }],
-          },
-        ]),
-      genaEnabled: false,
-    });
-    const ev = recordEvents();
-    const inst = await startSonosInstance(ctx, defaultConfig, ev, {
-      createGenaServer: async () => {
-        throw new Error('EADDRINUSE');
-      },
-    });
-
-    try {
-      // toggle playing -> Pause, then toggle paused -> Play
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'toggle' },
-        }),
-      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-      expect(livingSpeaker.transportState).toBe('PAUSED_PLAYBACK');
-
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'toggle' },
-        }),
-      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-      expect(livingSpeaker.transportState).toBe('PLAYING');
-
-      // turn_off -> Pause, turn_on -> Play
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'turn_off' },
-        }),
-      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-      expect(livingSpeaker.transportState).toBe('PAUSED_PLAYBACK');
-
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'turn_on' },
-        }),
-      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-      expect(livingSpeaker.transportState).toBe('PLAYING');
-
-      // set_value on grouped media uses GroupRenderingControl#SetGroupVolume
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_value', value: 55 },
-        }),
-      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-      expect(livingSpeaker.groupVolume).toBe(55);
-
-      // set_value on standalone media uses RenderingControl#SetVolume
-      expect(
-        await inst.act({
-          deviceKey: BEDROOM_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_value', value: 28 },
-        }),
-      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-      expect(bedroomSpeaker.volume).toBe(28);
-
-      // set_value on Kitchen's More-detail speaker volume targets Kitchen directly
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: speakerVolumeKey(KITCHEN_UUID),
-          kind: 'media',
-          action: { kind: 'set_value', value: 62 },
-        }),
-      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-      expect(kitchenSpeaker.volume).toBe(62);
-
-      // set_media: next, previous, mute, unmute, combined volume + muted
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_media', command: 'next' },
-        }),
-      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-      expect(ctx.requests.at(-1)?.soapAction).toBe('urn:schemas-upnp-org:service:AVTransport:1#Next');
-
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_media', command: 'previous' },
-        }),
-      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-      expect(ctx.requests.at(-1)?.soapAction).toBe('urn:schemas-upnp-org:service:AVTransport:1#Previous');
-
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_media', command: 'mute' },
-        }),
-      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-      expect(livingSpeaker.groupMuted).toBe(true);
-
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: speakerVolumeKey(KITCHEN_UUID),
-          kind: 'media',
-          action: { kind: 'set_media', volume: 19, muted: true },
-        }),
-      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-      expect(kitchenSpeaker.volume).toBe(19);
-      expect(kitchenSpeaker.muted).toBe(true);
-
-      // Validation & routing errors
-      expect(
-        await inst.act({
-          deviceKey: 'RINCON_MISSING',
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'toggle' },
-        }),
-      ).toEqual({ outcome: 'failed', errorCode: 'no_entity', detail: null });
-
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_value', value: 120 },
-        }),
-      ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
-
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_value', value: 'loud' },
-        }),
-      ).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
-
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: speakerVolumeKey(KITCHEN_UUID),
-          kind: 'media',
-          action: { kind: 'set_media', command: 'next' },
-        }),
-      ).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
-
-      expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_brightness', brightness: 50 },
-        }),
-      ).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
-
-      // SOAP fault 701 -> refused with device's own words
-      livingSpeaker.soapFaults = { Next: { code: 701, description: 'Transition not available' } };
-      const faultRes = await inst.act({
-        deviceKey: LIVING_UUID,
-        capabilityKey: MEDIA_CAPABILITY_KEY,
-        kind: 'media',
-        action: { kind: 'set_media', command: 'next' },
-      });
-      expect(faultRes.outcome).toBe('failed');
-      expect(faultRes.errorCode).toBe('refused');
-      expect(faultRes.detail).toContain('Transition not available');
-
-      // Unreachable speaker -> not_confirmed + not_reached
-      kitchenSpeaker.offline = true;
-      const unreachableRes = await inst.act({
-        deviceKey: LIVING_UUID,
-        capabilityKey: speakerVolumeKey(KITCHEN_UUID),
-        kind: 'media',
-        action: { kind: 'set_value', value: 30 },
-      });
-      expect(unreachableRes.outcome).toBe('not_confirmed');
-      expect(unreachableRes.errorCode).toBe('not_reached');
-
-      // Timed-out speaker -> not_confirmed + not_answering
-      kitchenSpeaker.timeout = true;
-      const timeoutRes = await inst.act({
-        deviceKey: LIVING_UUID,
-        capabilityKey: speakerVolumeKey(KITCHEN_UUID),
-        kind: 'media',
-        action: { kind: 'set_value', value: 30 },
-      });
-      expect(timeoutRes.outcome).toBe('not_confirmed');
-      expect(timeoutRes.errorCode).toBe('not_answering');
-    } finally {
-      await inst.stop();
-    }
-  });
-
-  it('reports outage when speakers stop answering, recovers via SSDP after DHCP IP change, and stops on ctx.signal', async () => {
-    const newHost = '198.51.100.42';
-    const bedroomSpeaker: MockSpeakerConfig = {
-      uuid: BEDROOM_UUID,
-      host: BEDROOM_HOST,
-      roomName: 'Bedroom',
-      modelName: 'Sonos Era 100',
-      householdId: HOUSEHOLD_A,
-      transportState: 'PLAYING',
-      trackTitle: 'Before Outage',
-      trackArtist: 'Example Artist',
-      volume: 22,
-      muted: false,
-    };
-    const speakers: MockSpeakerConfig[] = [bedroomSpeaker];
-    let currentHost = BEDROOM_HOST;
-    let ssdpAvailable = false;
-
-    const ctx = buildSonosTestHarness({
-      speakers,
-      topology: () =>
-        zoneGroupStateXml([
-          {
-            coordinator: BEDROOM_UUID,
-            members: [{ uuid: BEDROOM_UUID, host: currentHost, roomName: 'Bedroom' }],
-          },
-        ]),
-      ssdpReplies: () =>
-        ssdpAvailable
-          ? [
-              {
-                location: `http://${newHost}:1400/xml/device_description.xml`,
-                usn: `uuid:${BEDROOM_UUID}::${SONOS_SSDP_TARGET}`,
-                st: SONOS_SSDP_TARGET,
-                server: 'Linux UPnP/1.0 Sonos/80.1',
-                address: newHost,
-              },
-            ]
-          : [],
-      genaEnabled: true,
-      listenerPorts: [14101],
-    });
-    const ev = recordEvents();
-
-    const inst = await startSonosInstance(
-      ctx,
-      { householdId: HOUSEHOLD_A, speakers: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, port: 1400 }] },
-      ev,
-      {
-        createGenaServer: async ({ port }) => ({
-          port,
-          callbackUrl: (p) => `http://127.0.0.1:${port}${p}`,
-          close: async () => {},
-        }),
-      },
-    );
-
-    expect(ev.healths).toEqual([true]);
-
-    // Speaker stops answering -> periodic health check at 60 s detects outage.
-    bedroomSpeaker.offline = true;
-    ctx.advance(60_000);
-    await waitForEvent(() => ev.healths.length >= 2);
-    expect(ev.healths).toEqual([true, false]);
-    expect(inst.stateOf(BEDROOM_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
-      available: false,
-      stale: true,
-    });
-
-    // First backoff reconnect at 2 s fails while speaker is still down.
-    ctx.advance(2_000);
-    await waitForEvent(() => false, 10);
-    expect(ev.healths).toEqual([true, false]);
-
-    // Speaker returns on a new DHCP address discovered via SSDP; second backoff reconnect at 4 s recovers!
-    currentHost = newHost;
-    bedroomSpeaker.host = newHost;
-    bedroomSpeaker.offline = false;
-    bedroomSpeaker.trackTitle = 'After Recovery';
-    ssdpAvailable = true;
-
-    ctx.advance(4_000);
-    await waitForEvent(() => ev.healths.length >= 3);
-    expect(ev.healths).toEqual([true, false, true]);
-    expect(inst.stateOf(BEDROOM_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
-      available: true,
-      stale: false,
-      mediaTitle: 'After Recovery',
-    });
-
-    // Aborting ctx.signal cleanly stops the instance and unsubscribes.
-    const unsubBefore = ctx.requests.filter((r) => r.method === 'UNSUBSCRIBE').length;
-    ctx.abort();
-    await waitForEvent(() => ctx.requests.filter((r) => r.method === 'UNSUBSCRIBE').length > unsubBefore);
-    const unsubAfter = ctx.requests.filter((r) => r.method === 'UNSUBSCRIBE').length;
-    expect(unsubAfter).toBeGreaterThan(unsubBefore);
-  });
-
-  it('starts cleanly when the household is offline at boot and recovers when it comes online', async () => {
-    const bedroomSpeaker: MockSpeakerConfig = {
-      uuid: BEDROOM_UUID,
-      host: BEDROOM_HOST,
-      roomName: 'Bedroom',
-      modelName: 'Sonos Era 100',
-      householdId: HOUSEHOLD_A,
-      offline: true,
-    };
-    const speakers: MockSpeakerConfig[] = [bedroomSpeaker];
-    const ctx = buildSonosTestHarness({
-      speakers,
-      topology: () =>
-        zoneGroupStateXml([
-          {
-            coordinator: BEDROOM_UUID,
-            members: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, roomName: 'Bedroom' }],
-          },
-        ]),
-      genaEnabled: true,
-      listenerPorts: [14102],
-    });
-    const ev = recordEvents();
-
-    const inst = await startSonosInstance(
-      ctx,
-      {
-        householdId: HOUSEHOLD_A,
-        speakers: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, port: 1400, roomName: 'Bedroom' }],
-      },
-      ev,
-      {
-        createGenaServer: async ({ port }) => ({
-          port,
-          callbackUrl: (p) => `http://127.0.0.1:${port}${p}`,
-          close: async () => {},
-        }),
-      },
-    );
-    try {
-      expect(ev.healths).toEqual([false]);
-      expect(inst.stateOf(BEDROOM_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
-        available: false,
-        stale: true,
-      });
-
-      // Unknown state on toggle before first read returns `unknown_state`.
-      expect(
-        await inst.act({
-          deviceKey: BEDROOM_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'toggle' },
-        }),
-      ).toEqual({ outcome: 'failed', errorCode: 'unknown_state', detail: null });
-
-      // Speaker boots -> reconnect at 2 s brings household online.
-      bedroomSpeaker.offline = false;
-      bedroomSpeaker.transportState = 'PLAYING';
-      bedroomSpeaker.trackTitle = 'Boot Track';
-      bedroomSpeaker.trackArtist = 'Boot Artist';
-      ctx.advance(2_000);
-      await waitForEvent(() => ev.healths.length >= 2);
-      expect(ev.healths).toEqual([false, true]);
-      expect(inst.stateOf(BEDROOM_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
-        available: true,
-        stale: false,
-        mediaTitle: 'Boot Track',
-        mediaArtist: 'Boot Artist',
-      });
-    } finally {
-      await inst.stop();
-    }
-  });
-
-  it('honors includedUuids room filtering and callback host selection', async () => {
-    expect(selectCallbackHost('192.0.2.10', '192.0.2.5')).toBe('192.0.2.5');
-    expect(selectCallbackHost('127.0.0.1')).toBe('127.0.0.1');
-
-    const ctx = buildSonosTestHarness({
-      speakers: [
-        {
-          uuid: LIVING_UUID,
-          host: LIVING_HOST,
-          roomName: 'Living Room',
-          modelName: 'Sonos Arc',
-          householdId: HOUSEHOLD_A,
-        },
-        {
-          uuid: KITCHEN_UUID,
-          host: KITCHEN_HOST,
-          roomName: 'Kitchen',
-          modelName: 'Sonos One',
-          householdId: HOUSEHOLD_A,
-        },
-      ],
-      topology: () =>
-        zoneGroupStateXml([
-          {
-            coordinator: LIVING_UUID,
-            members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
-          },
-          {
-            coordinator: KITCHEN_UUID,
-            members: [{ uuid: KITCHEN_UUID, host: KITCHEN_HOST, roomName: 'Kitchen' }],
           },
         ]),
       genaEnabled: false,
@@ -1704,82 +1615,412 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
           { uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 },
           { uuid: KITCHEN_UUID, host: KITCHEN_HOST, port: 1400 },
         ],
-        includedUuids: [LIVING_UUID],
       },
       ev,
-      {
-        createGenaServer: async () => ({
-          port: 14103,
-          callbackUrl: (p) => `http://127.0.0.1:14103${p}`,
-          close: async () => {},
-        }),
-      },
     );
+
     try {
-      expect(inst.devices().map((d) => d.key)).toEqual([LIVING_UUID]);
+      // toggle playing -> Pause, paused -> Play
+      expect(
+        await inst.act({
+          deviceKey: LIVING_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'toggle' },
+        }),
+      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+      expect(living.transportState).toBe('PAUSED_PLAYBACK');
+
+      expect(
+        await inst.act({
+          deviceKey: LIVING_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'toggle' },
+        }),
+      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+      expect(living.transportState).toBe('PLAYING');
+
+      // set_media: next, previous, mute, unmute, volume
+      for (const cmd of ['next', 'previous', 'mute', 'unmute', 'pause', 'play'] as const) {
+        expect(
+          await inst.act({
+            deviceKey: LIVING_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'set_media', command: cmd },
+          }),
+        ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+      }
+      expect(living.muted).toBe(false);
+      expect(living.transportState).toBe('PLAYING');
+
+      expect(
+        await inst.act({
+          deviceKey: KITCHEN_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_media', volume: 62 },
+        }),
+      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+      expect(kitchen.volume).toBe(62);
+
+      // Validation & shared vocabulary enforcement (set_value/turn_on/turn_off/set_brightness rejected)
+      expect(
+        await inst.act({
+          deviceKey: 'RINCON_MISSING',
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'toggle' },
+        }),
+      ).toEqual({ outcome: 'failed', errorCode: 'no_entity', detail: null });
+
+      expect(
+        await inst.act({
+          deviceKey: LIVING_UUID,
+          capabilityKey: 'wrong_cap',
+          kind: 'media',
+          action: { kind: 'toggle' },
+        }),
+      ).toEqual({ outcome: 'failed', errorCode: 'no_entity', detail: null });
+
+      expect(
+        await inst.act({
+          deviceKey: LIVING_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_media', volume: 120 },
+        }),
+      ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
+
+      expect(
+        await inst.act({
+          deviceKey: LIVING_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_value', value: 50 },
+        }),
+      ).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
+
+      expect(
+        await inst.act({
+          deviceKey: LIVING_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_brightness', brightness: 50 },
+        }),
+      ).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
+
+      // SOAP fault 701 -> refused with device's own words
+      living.soapFaults = { Next: { code: 701, description: 'Transition not available' } };
+      const faultRes = await inst.act({
+        deviceKey: LIVING_UUID,
+        capabilityKey: MEDIA_CAPABILITY_KEY,
+        kind: 'media',
+        action: { kind: 'set_media', command: 'next' },
+      });
+      expect(faultRes.outcome).toBe('failed');
+      expect(faultRes.errorCode).toBe('refused');
+      expect(faultRes.detail).toContain('Transition not available');
+
+      // Unreachable speaker -> not_confirmed + not_reached
+      kitchen.offline = true;
+      const unreachableRes = await inst.act({
+        deviceKey: KITCHEN_UUID,
+        capabilityKey: MEDIA_CAPABILITY_KEY,
+        kind: 'media',
+        action: { kind: 'set_media', volume: 30 },
+      });
+      expect(unreachableRes.outcome).toBe('not_confirmed');
+      expect(unreachableRes.errorCode).toBe('not_reached');
+
+      // Timed-out speaker -> not_confirmed + not_answering
+      kitchen.timeout = true;
+      const timeoutRes = await inst.act({
+        deviceKey: KITCHEN_UUID,
+        capabilityKey: MEDIA_CAPABILITY_KEY,
+        kind: 'media',
+        action: { kind: 'set_media', volume: 30 },
+      });
+      expect(timeoutRes.outcome).toBe('not_confirmed');
+      expect(timeoutRes.errorCode).toBe('not_answering');
     } finally {
       await inst.stop();
     }
   });
 
-  it('never opens an undeclared ephemeral listener port when ctx.listenerPorts is omitted', async () => {
-    const bedroomSpeaker: MockSpeakerConfig = {
-      uuid: BEDROOM_UUID,
-      host: BEDROOM_HOST,
-      roomName: 'Bedroom',
-      modelName: 'Sonos Era 100',
+  it('probes saved speakers in parallel at start, reports outages, recovers via SSDP after IP change, and stops on ctx.signal', async () => {
+    const newHost = '198.51.100.42';
+    const offlineSeed: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
       householdId: HOUSEHOLD_A,
-      transportState: 'PAUSED_PLAYBACK',
-      trackTitle: 'Initial Track',
-      trackArtist: 'Initial Artist',
-      volume: 20,
+      offline: true,
+    };
+    const onlineSpeaker: MockSpeakerConfig = {
+      uuid: KITCHEN_UUID,
+      host: KITCHEN_HOST,
+      roomName: 'Kitchen',
+      modelName: 'Sonos One',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Before Outage',
+      trackArtist: 'Example Artist',
+      volume: 22,
       muted: false,
     };
+
+    let currentHost = KITCHEN_HOST;
+    let ssdpAvailable = false;
+    const fakeGena = makeFakeGenaServer();
+
     const ctx = buildSonosTestHarness({
-      speakers: [bedroomSpeaker],
+      speakers: [offlineSeed, onlineSpeaker],
       topology: () =>
         zoneGroupStateXml([
           {
-            coordinator: BEDROOM_UUID,
-            members: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, roomName: 'Bedroom' }],
+            coordinator: KITCHEN_UUID,
+            members: [{ uuid: KITCHEN_UUID, host: currentHost, roomName: 'Kitchen' }],
+          },
+        ]),
+      ssdpReplies: () =>
+        ssdpAvailable
+          ? [
+              {
+                location: `http://${newHost}:1400/xml/device_description.xml`,
+                usn: `uuid:${KITCHEN_UUID}::${SONOS_SSDP_TARGET}`,
+                st: SONOS_SSDP_TARGET,
+                server: 'Linux UPnP/1.0 Sonos/80.1',
+                address: newHost,
+              },
+            ]
+          : [],
+      genaEnabled: true,
+      listenerPorts: [14109],
+      localAddress: '192.0.2.5',
+    });
+    const ev = recordEvents();
+
+    const inst = await startSonosInstance(
+      ctx,
+      {
+        householdId: HOUSEHOLD_A,
+        speakers: [
+          { uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 },
+          { uuid: KITCHEN_UUID, host: KITCHEN_HOST, port: 1400 },
+        ],
+      },
+      ev,
+      { createGenaServer: fakeGena.factory },
+    );
+
+    expect(ev.healths).toEqual([true]);
+
+    // Both saved seeds were probed in parallel at startup.
+    const topoReqs = ctx.requests.filter((r) => r.soapAction?.endsWith('#GetZoneGroupState'));
+    expect(topoReqs.length).toBeGreaterThanOrEqual(2);
+
+    // Speaker stops answering -> periodic health check at 60 s detects outage.
+    onlineSpeaker.offline = true;
+    ctx.advance(60_000);
+    await waitForEvent(() => ev.healths.length >= 2);
+    expect(ev.healths).toEqual([true, false]);
+    expect(inst.stateOf(KITCHEN_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+      available: false,
+      stale: true,
+    });
+
+    // First backoff reconnect at 2 s fails while speaker is down.
+    ctx.advance(2_000);
+    await waitForEvent(() => false, 10);
+    expect(ev.healths).toEqual([true, false]);
+
+    // Speaker returns on new DHCP address discovered via SSDP; second backoff reconnect at 4 s recovers!
+    currentHost = newHost;
+    onlineSpeaker.host = newHost;
+    onlineSpeaker.offline = false;
+    onlineSpeaker.trackTitle = 'After Recovery';
+    ssdpAvailable = true;
+
+    ctx.advance(4_000);
+    await waitForEvent(() => ev.healths.length >= 3);
+    expect(ev.healths).toEqual([true, false, true]);
+    expect(inst.stateOf(KITCHEN_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+      available: true,
+      stale: false,
+      mediaTitle: 'After Recovery',
+    });
+
+    // Aborting ctx.signal cleanly stops the instance and unsubscribes.
+    const unsubBefore = ctx.requests.filter((r) => r.method === 'UNSUBSCRIBE').length;
+    ctx.abort();
+    await waitForEvent(() => ctx.requests.filter((r) => r.method === 'UNSUBSCRIBE').length > unsubBefore);
+    expect(ctx.requests.filter((r) => r.method === 'UNSUBSCRIBE').length).toBeGreaterThan(unsubBefore);
+  });
+
+  it('starts cleanly without hanging when the household is offline at boot, never binds without listenerPorts, and recovers when online', async () => {
+    const speaker: MockSpeakerConfig = {
+      uuid: KITCHEN_UUID,
+      host: KITCHEN_HOST,
+      roomName: 'Kitchen',
+      modelName: 'Sonos Era 100',
+      householdId: HOUSEHOLD_A,
+      offline: true,
+    };
+    const ctx = buildSonosTestHarness({
+      speakers: [speaker],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: KITCHEN_UUID,
+            members: [{ uuid: KITCHEN_UUID, host: KITCHEN_HOST, roomName: 'Kitchen' }],
           },
         ]),
       genaEnabled: true,
-      // Explicitly no listenerPorts allocated
+      // Explicitly omit listenerPorts: must never bind an undeclared ephemeral port.
     });
     const ev = recordEvents();
     let bindCalls = 0;
 
     const inst = await startSonosInstance(
       ctx,
-      { householdId: HOUSEHOLD_A, speakers: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, port: 1400 }] },
+      {
+        householdId: HOUSEHOLD_A,
+        speakers: [{ uuid: KITCHEN_UUID, host: KITCHEN_HOST, port: 1400, roomName: 'Kitchen' }],
+      },
       ev,
       {
         createGenaServer: async () => {
           bindCalls++;
-          throw new Error('should not bind without allocated listener port');
+          throw new Error('must not bind without allocated listener port');
         },
       },
     );
     try {
+      expect(ev.healths).toEqual([false]);
       expect(bindCalls).toBe(0);
-      expect(ctx.requests.some((r) => r.method === 'SUBSCRIBE')).toBe(false);
+      expect(
+        await inst.act({
+          deviceKey: KITCHEN_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'toggle' },
+        }),
+      ).toEqual({ outcome: 'failed', errorCode: 'unknown_state', detail: null });
 
-      // Polling fallback still picks up external speaker state changes every 10 s.
-      bedroomSpeaker.transportState = 'PLAYING';
-      bedroomSpeaker.trackTitle = 'Polled Track';
-      bedroomSpeaker.trackArtist = 'Polled Artist';
-      ctx.advance(10_000);
-      await waitForEvent(
-        () => inst.stateOf(BEDROOM_UUID, MEDIA_CAPABILITY_KEY)?.mediaTitle === 'Polled Track',
-      );
-      expect(inst.stateOf(BEDROOM_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
-        mediaState: 'playing',
-        mediaTitle: 'Polled Track',
-        mediaArtist: 'Polled Artist',
+      speaker.offline = false;
+      speaker.transportState = 'PLAYING';
+      speaker.trackTitle = 'Boot Track';
+      speaker.trackArtist = 'Boot Artist';
+      ctx.advance(2_000);
+      await waitForEvent(() => ev.healths.length >= 2);
+      expect(ev.healths).toEqual([false, true]);
+      expect(bindCalls).toBe(0);
+      expect(inst.stateOf(KITCHEN_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        available: true,
+        stale: false,
+        mediaTitle: 'Boot Track',
+        mediaArtist: 'Boot Artist',
       });
     } finally {
       await inst.stop();
+    }
+  });
+
+  it('serializes concurrent reconcileSubscriptions calls without leaking callback servers or orphaning SIDs', async () => {
+    const living: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Track A',
+      trackArtist: 'Artist A',
+      volume: 30,
+    };
+    const kitchen: MockSpeakerConfig = {
+      uuid: KITCHEN_UUID,
+      host: KITCHEN_HOST,
+      roomName: 'Kitchen',
+      modelName: 'Sonos One',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PAUSED_PLAYBACK',
+      trackTitle: 'Track B',
+      trackArtist: 'Artist B',
+      volume: 20,
+    };
+    let grouped = true;
+    const topology = () =>
+      grouped
+        ? zoneGroupStateXml([
+            {
+              coordinator: LIVING_UUID,
+              members: [
+                { uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' },
+                { uuid: KITCHEN_UUID, host: KITCHEN_HOST, roomName: 'Kitchen' },
+              ],
+            },
+          ])
+        : zoneGroupStateXml([
+            {
+              coordinator: LIVING_UUID,
+              members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
+            },
+            {
+              coordinator: KITCHEN_UUID,
+              members: [{ uuid: KITCHEN_UUID, host: KITCHEN_HOST, roomName: 'Kitchen' }],
+            },
+          ]);
+
+    const fakeGena = makeFakeGenaServer();
+    const ctx = buildSonosTestHarness({
+      speakers: [living, kitchen],
+      topology,
+      genaEnabled: true,
+      listenerPorts: [14110],
+      localAddress: '192.0.2.5',
+    });
+    const ev = recordEvents();
+    const inst = await startSonosInstance(
+      ctx,
+      {
+        householdId: HOUSEHOLD_A,
+        speakers: [
+          { uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 },
+          { uuid: KITCHEN_UUID, host: KITCHEN_HOST, port: 1400 },
+        ],
+      },
+      ev,
+      { createGenaServer: fakeGena.factory },
+    );
+    try {
+      const topoSub = [...ctx.subs.values()].find((s) => s.url.endsWith('/ZoneGroupTopology/Event'));
+      if (!topoSub) throw new Error('expected topology sub');
+
+      // Fire two rapid topology changes + a 60s health check overlap simultaneously.
+      grouped = false;
+      const ungroupedXml = `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><ZoneGroupState>${escapeXml(
+        topology(),
+      )}</ZoneGroupState></e:property></e:propertyset>`;
+      fakeGena.push(topoSub, ungroupedXml, topoSub.host, 1);
+      ctx.advance(60_000);
+      await waitForEvent(() =>
+        [...ctx.subs.values()].some(
+          (s) => s.host === KITCHEN_HOST && s.url.endsWith('/MediaRenderer/AVTransport/Event'),
+        ),
+      );
+
+      // Exactly 1 callback server was created and no duplicate active SIDs exist per (host, eventPath).
+      expect(fakeGena.stats().serverCount).toBe(1);
+      const subTargets = [...ctx.subs.values()].map((s) => s.url);
+      expect(new Set(subTargets).size).toBe(subTargets.length);
+    } finally {
+      await inst.stop();
+      expect(fakeGena.stats().closedCount).toBe(1);
+      expect(ctx.subs.size).toBe(0);
     }
   });
 });

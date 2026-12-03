@@ -29,6 +29,6 @@ export const sonos = defineIntegration<SonosConfig>({
   textKeys: SONOS_TEXT_KEYS,
 });
 
-export { MEDIA_CAPABILITY_KEY, speakerVolumeKey } from './mapping.js';
+export { MEDIA_CAPABILITY_KEY } from './mapping.js';
 export { SONOS_TEXT_KEYS, type SonosConfig, SonosConfigSchema } from './setup.js';
 export { SONOS_DEFAULT_PORT, SONOS_SSDP_TARGET } from './upnp.js';

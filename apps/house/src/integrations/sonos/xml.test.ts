@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseAvTransportEvent,
-  parseGroupRenderingControlEvent,
   parseNowPlaying,
   parseRenderingControlEvent,
   parseZoneGroupStateXml,
@@ -61,11 +60,11 @@ describe('sonos XML parser', () => {
 });
 
 describe('sonos UPnP payload parsers', () => {
-  it('parses S2 ZoneGroupState and excludes invisible satellites and boosts', () => {
+  it('parses S2 ZoneGroupState and excludes invisible satellites, stereo-pair secondaries, and boosts', () => {
     const xml = `<ZoneGroupState>
       <ZoneGroups>
         <ZoneGroup Coordinator="RINCON_000E58A0000101400" ID="RINCON_000E58A0000101400:1">
-          <ZoneGroupMember UUID="RINCON_000E58A0000101400" Location="http://192.0.2.10:1400/xml/device_description.xml" ZoneName="Living Room">
+          <ZoneGroupMember UUID="RINCON_000E58A0000101400" Location="http://192.0.2.10:1400/xml/device_description.xml" ZoneName="Living Room" HTSatChanMapSet="RINCON_000E58A0000101400:LF,RF;RINCON_000E58A0009901400:SW">
             <Satellite UUID="RINCON_000E58A0009901400" Location="http://192.0.2.99:1400/xml/device_description.xml" ZoneName="Living Room" Invisible="1"/>
           </ZoneGroupMember>
           <ZoneGroupMember UUID="RINCON_000E58A0009801400" Location="http://192.0.2.98:1400/xml/device_description.xml" ZoneName="Living Room" Invisible="1"/>
@@ -75,7 +74,8 @@ describe('sonos UPnP payload parsers', () => {
           <ZoneGroupMember UUID="RINCON_000E58A0005001400" Location="http://192.0.2.50:1400/xml/device_description.xml" ZoneName="BOOST" Invisible="1"/>
         </ZoneGroup>
         <ZoneGroup Coordinator="RINCON_000E58A0000301400" ID="RINCON_000E58A0000301400:2">
-          <ZoneGroupMember UUID="RINCON_000E58A0000301400" Location="http://192.0.2.12:1400/xml/device_description.xml" ZoneName="Bedroom"/>
+          <ZoneGroupMember UUID="RINCON_000E58A0000301400" Location="http://192.0.2.12:1400/xml/device_description.xml" ZoneName="Study" ChannelMapSet="RINCON_000E58A0000301400:LF,LF;RINCON_000E58A0000401400:RF,RF"/>
+          <ZoneGroupMember UUID="RINCON_000E58A0000401400" Location="http://192.0.2.13:1400/xml/device_description.xml" ZoneName="Study" ChannelMapSet="RINCON_000E58A0000301400:LF,LF;RINCON_000E58A0000401400:RF,RF"/>
         </ZoneGroup>
       </ZoneGroups>
     </ZoneGroupState>`;
@@ -90,7 +90,12 @@ describe('sonos UPnP payload parsers', () => {
         { uuid: 'RINCON_000E58A0000201400', roomName: 'Kitchen', host: '192.0.2.11', port: 1400 },
       ],
     });
-    expect(groups[1]?.coordinatorUuid).toBe('RINCON_000E58A0000301400');
+    // Stereo pair with ChannelMapSet yields only the LF primary speaker.
+    expect(groups[1]).toEqual({
+      id: 'RINCON_000E58A0000301400:2',
+      coordinatorUuid: 'RINCON_000E58A0000301400',
+      members: [{ uuid: 'RINCON_000E58A0000301400', roomName: 'Study', host: '192.0.2.12', port: 1400 }],
+    });
   });
 
   it('extracts title and artist only from DIDL-Lite, radio streams, and TV/Line-In inputs', () => {
@@ -132,7 +137,7 @@ describe('sonos UPnP payload parsers', () => {
     expect(parseNowPlaying('NOT_IMPLEMENTED', 'NOT_IMPLEMENTED')).toEqual({ title: null, artist: null });
   });
 
-  it('parses AVTransport, RenderingControl, GroupRenderingControl and ZoneGroupTopology GENA events', () => {
+  it('parses AVTransport, RenderingControl and ZoneGroupTopology GENA events', () => {
     const didl =
       '<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>Song &amp; Echo</dc:title><dc:creator>Artist One</dc:creator></item></DIDL-Lite>';
     const avInner = `<Event xmlns="urn:schemas-upnp-org:metadata-1-0/AVTransport/"><InstanceID val="0"><TransportState val="PLAYING"/><CurrentTrackMetaData val="${escapeXml(didl)}"/></InstanceID></Event>`;
@@ -146,17 +151,6 @@ describe('sonos UPnP payload parsers', () => {
       '<Event xmlns="urn:schemas-upnp-org:metadata-1-0/RCS/"><InstanceID val="0"><Volume channel="Master" val="42"/><Volume channel="LF" val="100"/><Mute channel="Master" val="1"/><Mute channel="RF" val="0"/></InstanceID></Event>';
     const rcNotify = `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(rcInner)}</LastChange></e:property></e:propertyset>`;
     expect(parseRenderingControlEvent(rcNotify)).toEqual({ volume: 42, muted: true });
-
-    // Direct GroupRenderingControl format (Sonos firmware default).
-    const grcDirect =
-      '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><GroupVolume>35</GroupVolume></e:property><e:property><GroupMute>0</GroupMute></e:property></e:propertyset>';
-    expect(parseGroupRenderingControlEvent(grcDirect)).toEqual({ volume: 35, muted: false });
-
-    // LastChange-wrapped GroupRenderingControl format.
-    const grcInner =
-      '<Event><InstanceID val="0"><GroupVolume val="60"/><GroupMute val="1"/></InstanceID></Event>';
-    const grcWrapped = `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(grcInner)}</LastChange></e:property></e:propertyset>`;
-    expect(parseGroupRenderingControlEvent(grcWrapped)).toEqual({ volume: 60, muted: true });
 
     const zgs =
       '<ZoneGroups><ZoneGroup Coordinator="RINCON_000E58A0000101400" ID="RINCON_000E58A0000101400:1"><ZoneGroupMember UUID="RINCON_000E58A0000101400" Location="http://192.0.2.10:1400/xml/device_description.xml" ZoneName="Study"/></ZoneGroup></ZoneGroups>';
