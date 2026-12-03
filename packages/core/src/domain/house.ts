@@ -10,6 +10,7 @@ import {
   HouseDeviceId,
   HouseGroupId,
   HouseId,
+  HouseMoveId,
   HousePersonMapId,
   HouseRoomId,
   HouseSceneId,
@@ -17,7 +18,7 @@ import {
   PrincipalId,
 } from '../ids.js';
 import { Cursor, Timestamp } from './common.js';
-import { HouseIntegrationId } from './house-native.js';
+import { HouseIntegrationId, HouseIntegrationSharing } from './house-native.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Permissions & Viewer
@@ -960,6 +961,22 @@ export const HouseWatchedRoomUpdate = z.object({
 });
 export type HouseWatchedRoomUpdate = z.infer<typeof HouseWatchedRoomUpdate>;
 
+/**
+ * Shown on a Home Assistant device's detail screen and inventory row only when an unambiguous
+ * hardware/protocol identifier match exists against a running native integration.
+ */
+export const HouseDeviceMoveOffer = z.object({
+  haSourceId: HouseSourceId,
+  nativeSourceId: HouseSourceId,
+  nativeIntegration: HouseIntegrationId,
+  nativeDeviceKey: z.string().min(1).max(200),
+  nativeDeviceName: z.string().min(1).max(120),
+  sharing: HouseIntegrationSharing,
+  scope: z.enum(['device', 'integration']),
+  activeMoveId: HouseMoveId.nullable(),
+});
+export type HouseDeviceMoveOffer = z.infer<typeof HouseDeviceMoveOffer>;
+
 export const HouseDeviceDetail = z.object({
   houseId: HouseId,
   /** Monotonic per-house live version for merging live `house.update` frames without cancelling reads. */
@@ -971,6 +988,8 @@ export const HouseDeviceDetail = z.object({
   totalReadings: z.number().int().min(0),
   nextCursor: Cursor.nullable(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
+  /** Present for owners when this Home Assistant device has an unambiguous native match. */
+  moveOffer: HouseDeviceMoveOffer.nullable().optional(),
 });
 export type HouseDeviceDetail = z.infer<typeof HouseDeviceDetail>;
 

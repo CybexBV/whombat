@@ -1,0 +1,718 @@
+import { describe, expect, it } from 'vitest';
+import type { AutomationDefinition } from '../domain/automation.js';
+import type { HouseAutomationCapabilityInfo } from './automations/model.js';
+import {
+  type HaCapabilityMatchInput,
+  type HaDeviceMatchCandidate,
+  integrationMoveScope,
+  type MovingEntityRewriteTarget,
+  matchDeviceCapabilities,
+  matchHaAndNativeDevices,
+  type NativeCapabilityMatchInput,
+  type NativeDeviceMatchCandidate,
+  normalizeCapabilityUnit,
+  rewriteOlderAutomation,
+} from './moving.js';
+
+const CONV_ID = 'cnv_house_chat_01';
+const HA_CONN = 'con_homeassist_01';
+const DEV_LAMP = 'hdv_living_lamp';
+const CAP_LIGHT = 'hcp_lamp_light';
+const DEV_DOOR = 'hdv_front_contact';
+const CAP_CONTACT = 'hcp_front_contact';
+
+function capInfo(overrides: Partial<HouseAutomationCapabilityInfo> = {}): HouseAutomationCapabilityInfo {
+  return {
+    deviceId: DEV_LAMP,
+    capabilityId: CAP_LIGHT,
+    deviceName: 'Living room lamp',
+    capabilityName: 'Light',
+    roomName: 'Living room',
+    entityId: 'light.living_lamp',
+    kind: 'light',
+    engine: 'native',
+    placement: 'room',
+    deviceClass: 'everyday',
+    ownerSetClass: false,
+    readOnly: false,
+    actedWith: 'use',
+    meta: {
+      deviceClass: null,
+      unit: null,
+      min: null,
+      max: null,
+      step: null,
+      supportsBrightness: true,
+    },
+    ...overrides,
+  };
+}
+
+describe('integrationMoveScope', () => {
+  it('classifies shared integrations as per-device moves', () => {
+    for (const integration of [
+      'hue',
+      'shelly',
+      'homewizard',
+      'esphome',
+      'sonos',
+      'motionblinds',
+      'doorbird',
+    ] as const) {
+      expect(integrationMoveScope({ integration })).toEqual({ sharing: 'shared', scope: 'device' });
+    }
+  });
+
+  it('classifies take-over integrations as whole-integration moves', () => {
+    for (const integration of ['knx', 'zigbee', 'zwave', 'matter'] as const) {
+      expect(integrationMoveScope({ integration })).toEqual({
+        sharing: 'takeover',
+        scope: 'integration',
+      });
+    }
+  });
+
+  it('treats Nibe over Modbus as shared per-device and Nibe over NibeGW as whole-integration takeover', () => {
+    expect(integrationMoveScope({ integration: 'nibe', protocol: 'modbus' })).toEqual({
+      sharing: 'shared',
+      scope: 'device',
+    });
+    expect(integrationMoveScope({ integration: 'nibe', protocol: 'nibegw' })).toEqual({
+      sharing: 'takeover',
+      scope: 'integration',
+    });
+    expect(integrationMoveScope({ integration: 'nibe' })).toEqual({
+      sharing: 'takeover',
+      scope: 'integration',
+    });
+  });
+});
+
+describe('matchHaAndNativeDevices', () => {
+  it('matches by hardware/protocol identifiers across Hue, Shelly, Zigbee, Z-Wave, Matter, and Sonos', () => {
+    const haDevices: HaDeviceMatchCandidate[] = [
+      {
+        deviceId: 'hdv_hue_01',
+        deviceName: 'Desk Lamp HA',
+        haDeviceId: 'ha_dev_hue_01',
+        haIntegrationDomain: 'hue',
+        identifiers: [['hue', '00:17:88:01:02:03:04:05-0b']],
+      },
+      {
+        deviceId: 'hdv_shelly_01',
+        deviceName: 'Plug HA',
+        haDeviceId: 'ha_dev_shelly_01',
+        haIntegrationDomain: 'shelly',
+        connections: [['mac', 'AA:BB:CC:11:22:33']],
+      },
+      {
+        deviceId: 'hdv_z2m_01',
+        deviceName: 'Motion HA',
+        haDeviceId: 'ha_dev_z2m_01',
+        haIntegrationDomain: 'mqtt',
+        identifiers: [['mqtt', 'zigbee2mqtt_0x00158d0001234567']],
+      },
+      {
+        deviceId: 'hdv_zwave_01',
+        deviceName: 'Thermostat HA',
+        haDeviceId: 'ha_dev_zwave_01',
+        haIntegrationDomain: 'zwave_js',
+        identifiers: [['zwave_js', '3456789012-14-0:1']],
+      },
+      {
+        deviceId: 'hdv_matter_01',
+        deviceName: 'Matter Bulb HA',
+        haDeviceId: 'ha_dev_matter_01',
+        haIntegrationDomain: 'matter',
+        identifiers: [['matter', 'deviceid_0000000000000001-0000000000000009']],
+      },
+      {
+        deviceId: 'hdv_sonos_01',
+        deviceName: 'Kitchen Speaker',
+        haDeviceId: 'ha_dev_sonos_01',
+        haIntegrationDomain: 'sonos',
+        identifiers: [['sonos', 'RINCON_48A6B811223301400']],
+      },
+    ];
+
+    const nativeDevices: NativeDeviceMatchCandidate[] = [
+      {
+        nativeSourceId: 'hsr_hue',
+        nativeIntegration: 'hue',
+        deviceKey: 'hue-clip-01',
+        deviceName: 'Completely Different Native Name',
+        identifiers: { hueId: '00:17:88:01:02:03:04:05-0b' },
+      },
+      {
+        nativeSourceId: 'hsr_shelly',
+        nativeIntegration: 'shelly',
+        deviceKey: 'shellyplus1pm-aabbcc112233',
+        deviceName: 'Renamed Plug',
+      },
+      {
+        nativeSourceId: 'hsr_zigbee',
+        nativeIntegration: 'zigbee',
+        deviceKey: '00:15:8d:00:01:23:45:67',
+        deviceName: 'Hallway Motion',
+      },
+      {
+        nativeSourceId: 'hsr_zwave',
+        nativeIntegration: 'zwave',
+        deviceKey: 'node-14',
+        deviceName: 'Radiator Valve',
+        identifiers: { zwaveNode: '3456789012-14' },
+      },
+      {
+        nativeSourceId: 'hsr_matter',
+        nativeIntegration: 'matter',
+        deviceKey: 'matter-node-9',
+        deviceName: 'Bulb 9',
+        identifiers: { matterUniqueId: '0000000000000001-0000000000000009' },
+      },
+      {
+        nativeSourceId: 'hsr_sonos',
+        nativeIntegration: 'sonos',
+        deviceKey: 'sonos-kitchen',
+        deviceName: 'Sonos One',
+        identifiers: { macs: ['48-a6-b8-11-22-33'] },
+      },
+    ];
+
+    const results = matchHaAndNativeDevices(haDevices, nativeDevices);
+    expect(results.map((r) => [r.haDeviceId, r.status, r.match?.deviceKey])).toEqual([
+      ['hdv_hue_01', 'matched', 'hue-clip-01'],
+      ['hdv_shelly_01', 'matched', 'shellyplus1pm-aabbcc112233'],
+      ['hdv_z2m_01', 'matched', '00:15:8d:00:01:23:45:67'],
+      ['hdv_zwave_01', 'matched', 'node-14'],
+      ['hdv_matter_01', 'matched', 'matter-node-9'],
+      ['hdv_sonos_01', 'matched', 'sonos-kitchen'],
+    ]);
+    expect(results[0]?.proofs).toContainEqual({ kind: 'hue_id', value: '00:17:88:01:02:03:04:05-0b' });
+    expect(results[1]?.proofs).toContainEqual({ kind: 'mac', value: 'aabbcc112233' });
+  });
+
+  it('never guesses a match by device name alone or placeholder serial numbers', () => {
+    const haDevices: HaDeviceMatchCandidate[] = [
+      {
+        deviceId: 'hdv_same_name',
+        deviceName: 'Living Room Ceiling Light',
+        haDeviceId: 'ha_dev_same_name',
+        haIntegrationDomain: 'hue',
+        serialNumber: 'unknown',
+      },
+    ];
+    const nativeDevices: NativeDeviceMatchCandidate[] = [
+      {
+        nativeSourceId: 'hsr_hue',
+        nativeIntegration: 'hue',
+        deviceKey: 'hue-different-id',
+        deviceName: 'Living Room Ceiling Light',
+        identifiers: { serialNumber: 'unknown' },
+      },
+    ];
+
+    const [res] = matchHaAndNativeDevices(haDevices, nativeDevices);
+    expect(res?.status).toBe('unmatched');
+    expect(res?.match).toBeNull();
+    expect(res?.proofs).toEqual([]);
+  });
+
+  it('marks one-to-many and many-to-one identifier collisions as ambiguous', () => {
+    const haDevices: HaDeviceMatchCandidate[] = [
+      {
+        deviceId: 'hdv_one_to_two',
+        deviceName: 'Shared Serial',
+        haDeviceId: 'ha_1',
+        haIntegrationDomain: 'shelly',
+        serialNumber: 'SN-998877',
+      },
+      {
+        deviceId: 'hdv_two_to_one_a',
+        deviceName: 'Dup A',
+        haDeviceId: 'ha_2a',
+        haIntegrationDomain: 'shelly',
+        connections: [['mac', 'aa:bb:cc:dd:ee:01']],
+      },
+      {
+        deviceId: 'hdv_two_to_one_b',
+        deviceName: 'Dup B',
+        haDeviceId: 'ha_2b',
+        haIntegrationDomain: 'shelly',
+        connections: [['mac', 'aa:bb:cc:dd:ee:01']],
+      },
+    ];
+    const nativeDevices: NativeDeviceMatchCandidate[] = [
+      {
+        nativeSourceId: 'hsr_shelly',
+        nativeIntegration: 'shelly',
+        deviceKey: 'nat-a',
+        deviceName: 'Nat A',
+        identifiers: { serialNumber: 'SN-998877' },
+      },
+      {
+        nativeSourceId: 'hsr_shelly',
+        nativeIntegration: 'shelly',
+        deviceKey: 'nat-b',
+        deviceName: 'Nat B',
+        identifiers: { serialNumber: 'SN-998877' },
+      },
+      {
+        nativeSourceId: 'hsr_shelly',
+        nativeIntegration: 'shelly',
+        deviceKey: 'nat-shared',
+        deviceName: 'Nat Shared',
+        identifiers: { macs: ['aa:bb:cc:dd:ee:01'] },
+      },
+    ];
+
+    const results = matchHaAndNativeDevices(haDevices, nativeDevices);
+    expect(results.map((r) => [r.haDeviceId, r.status, r.match])).toEqual([
+      ['hdv_one_to_two', 'ambiguous', null],
+      ['hdv_two_to_one_a', 'ambiguous', null],
+      ['hdv_two_to_one_b', 'ambiguous', null],
+    ]);
+  });
+});
+
+describe('matchDeviceCapabilities', () => {
+  it('normalizes equivalent units and matches controls and readings while listing unmatched gaps', () => {
+    expect(normalizeCapabilityUnit('°C')).toBe('c');
+    expect(normalizeCapabilityUnit('C')).toBe('c');
+    expect(normalizeCapabilityUnit('watts')).toBe('w');
+    expect(normalizeCapabilityUnit('percent')).toBe('%');
+
+    const haCaps: HaCapabilityMatchInput[] = [
+      {
+        id: 'hcp_light_1',
+        externalId: 'reg_light',
+        entityId: 'light.desk',
+        name: 'Desk light',
+        kind: 'light',
+        meta: { deviceClass: null, unit: null },
+      },
+      {
+        id: 'hcp_temp_1',
+        externalId: 'reg_temp',
+        entityId: 'sensor.desk_temp',
+        name: 'Temperature',
+        kind: 'sensor',
+        meta: { deviceClass: 'temperature', unit: '°C' },
+      },
+      {
+        id: 'hcp_power_1',
+        externalId: 'reg_power',
+        entityId: 'sensor.desk_power',
+        name: 'Power',
+        kind: 'sensor',
+        meta: { deviceClass: 'power', unit: 'W' },
+      },
+      {
+        id: 'hcp_rssi_1',
+        externalId: 'reg_rssi',
+        entityId: 'sensor.desk_rssi',
+        name: 'Signal strength',
+        kind: 'sensor',
+        meta: { deviceClass: 'signal_strength', unit: 'dBm' },
+      },
+    ];
+
+    const natCaps: NativeCapabilityMatchInput[] = [
+      {
+        key: 'main_light',
+        name: 'Desk',
+        kind: 'light',
+        meta: { deviceClass: null, unit: null },
+      },
+      {
+        key: 'temp_c',
+        name: 'Temp',
+        kind: 'sensor',
+        meta: { deviceClass: 'temperature', unit: 'C' },
+      },
+      {
+        key: 'watts',
+        name: 'Watts',
+        kind: 'sensor',
+        meta: { deviceClass: 'power', unit: 'W' },
+      },
+      {
+        key: 'energy_total',
+        name: 'Total energy',
+        kind: 'sensor',
+        meta: { deviceClass: 'energy', unit: 'kWh' },
+      },
+    ];
+
+    const res = matchDeviceCapabilities('shelly-01', haCaps, natCaps);
+    expect(res.matched.map((m) => [m.haCapabilityId, m.nativeCapabilityKey])).toEqual([
+      ['hcp_light_1', 'main_light'],
+      ['hcp_temp_1', 'temp_c'],
+      ['hcp_power_1', 'watts'],
+    ]);
+    expect(res.unmatchedHa.map((u) => u.capabilityId)).toEqual(['hcp_rssi_1']);
+    expect(res.unmatchedNative.map((u) => u.capabilityKey)).toEqual(['energy_total']);
+  });
+
+  it('never pairs a door cover with a window blind or a contact binary sensor with motion', () => {
+    const res = matchDeviceCapabilities(
+      'dev-1',
+      [
+        {
+          id: 'hcp_garage',
+          externalId: 'reg_garage',
+          entityId: 'cover.garage',
+          name: 'Garage door',
+          kind: 'cover',
+          meta: { deviceClass: 'garage', unit: null, doorKind: 'cover' },
+        },
+        {
+          id: 'hcp_contact',
+          externalId: 'reg_contact',
+          entityId: 'binary_sensor.door',
+          name: 'Door',
+          kind: 'binary',
+          meta: { deviceClass: 'door', unit: null, isContact: true },
+        },
+      ],
+      [
+        {
+          key: 'blind',
+          name: 'Blind',
+          kind: 'cover',
+          meta: { deviceClass: 'blind', unit: null },
+        },
+        {
+          key: 'motion',
+          name: 'Motion',
+          kind: 'binary',
+          meta: { deviceClass: 'motion', unit: null, isContact: false },
+        },
+      ],
+    );
+    expect(res.matched).toEqual([]);
+    expect(res.unmatchedHa).toHaveLength(2);
+    expect(res.unmatchedNative).toHaveLength(2);
+  });
+});
+
+describe('rewriteOlderAutomation', () => {
+  it('rewrites an older home_state + run_action automation to equal one authored directly after the move', () => {
+    const contactInfo = capInfo({
+      deviceId: DEV_DOOR,
+      capabilityId: CAP_CONTACT,
+      deviceName: 'Front door sensor',
+      capabilityName: 'Contact',
+      entityId: 'binary_sensor.front_door',
+      kind: 'binary',
+      readOnly: true,
+      actedWith: 'none',
+      meta: { deviceClass: 'door', unit: null, min: null, max: null, step: null, isContact: true },
+    });
+    const lightInfo = capInfo();
+
+    const entities = new Map<string, MovingEntityRewriteTarget>([
+      [
+        'binary_sensor.front_door',
+        {
+          haEntityId: 'binary_sensor.front_door',
+          matched: true,
+          deviceId: DEV_DOOR,
+          capabilityId: CAP_CONTACT,
+          capabilityInfo: contactInfo,
+        },
+      ],
+      [
+        'light.living_lamp',
+        {
+          haEntityId: 'light.living_lamp',
+          matched: true,
+          deviceId: DEV_LAMP,
+          capabilityId: CAP_LIGHT,
+          capabilityInfo: lightInfo,
+        },
+      ],
+    ]);
+
+    const madeBeforeMove: AutomationDefinition = {
+      version: 1,
+      conversationId: CONV_ID,
+      triggers: [
+        {
+          kind: 'home_state',
+          connectionId: HA_CONN,
+          entity: 'binary_sensor.front_door',
+          entityName: 'Front door',
+          to: 'on',
+          from: 'off',
+          forMinutes: 2,
+        },
+      ],
+      steps: [
+        {
+          id: 'lamp_on',
+          name: 'Turn on living room lamp',
+          kind: 'run_action',
+          thing: `connection:${HA_CONN}`,
+          thingName: 'Home Assistant',
+          action: 'turn_on',
+          target: 'light.living_lamp',
+          targetName: 'Living room lamp',
+          otherwise: 'fail',
+          retries: 0,
+        },
+      ],
+      limits: {
+        runTimeoutMinutes: 60,
+        maxConcurrentRuns: 1,
+        maxRunsPerDay: 50,
+      },
+    };
+
+    const madeAfterMove: AutomationDefinition = {
+      version: 1,
+      conversationId: CONV_ID,
+      triggers: [
+        {
+          kind: 'house',
+          trigger: {
+            kind: 'state',
+            deviceId: DEV_DOOR,
+            capabilityId: CAP_CONTACT,
+            to: 'open',
+            from: 'closed',
+            forSeconds: 120,
+          },
+        },
+      ],
+      steps: [
+        {
+          id: 'lamp_on',
+          name: 'Turn on living room lamp',
+          kind: 'house',
+          retries: 0,
+          step: {
+            kind: 'capability',
+            deviceId: DEV_LAMP,
+            capabilityId: CAP_LIGHT,
+            command: { kind: 'turn_on' },
+            onError: 'stop',
+          },
+        },
+      ],
+      limits: {
+        runTimeoutMinutes: 60,
+        maxConcurrentRuns: 1,
+        maxRunsPerDay: 50,
+      },
+    };
+
+    const res = rewriteOlderAutomation({
+      definition: madeBeforeMove,
+      haConnectionId: HA_CONN,
+      entities,
+    });
+    expect(res).toEqual({
+      relevant: true,
+      canRewrite: true,
+      definition: madeAfterMove,
+    });
+  });
+
+  it('refuses when an automation names an unmatched entity, HA scene, disallowed switch, unsupported state, or HA trigger template', () => {
+    const baseLimits = { runTimeoutMinutes: 60, maxConcurrentRuns: 1, maxRunsPerDay: 50 };
+
+    // 1. Unmatched HA capability
+    const unmatched = rewriteOlderAutomation({
+      definition: {
+        version: 1,
+        conversationId: CONV_ID,
+        triggers: [{ kind: 'home_state', connectionId: HA_CONN, entity: 'sensor.legacy_diag', to: 'on' }],
+        steps: [
+          {
+            id: 'notify',
+            kind: 'post_message',
+            text: 'Diagnostic changed',
+            conversation: 'run',
+            thread: 'run',
+            attachFrom: [],
+            retries: 0,
+          },
+        ],
+        limits: baseLimits,
+      },
+      haConnectionId: HA_CONN,
+      entities: new Map([
+        [
+          'sensor.legacy_diag',
+          {
+            haEntityId: 'sensor.legacy_diag',
+            matched: false,
+            deviceId: DEV_LAMP,
+            capabilityId: CAP_LIGHT,
+            capabilityInfo: null,
+          },
+        ],
+      ]),
+    });
+    expect(unmatched).toMatchObject({ relevant: true, canRewrite: false, refusalCode: 'unmatched_entity' });
+
+    // 2. HA scene in run_action
+    const scene = rewriteOlderAutomation({
+      definition: {
+        version: 1,
+        conversationId: CONV_ID,
+        triggers: [{ kind: 'manual' }],
+        steps: [
+          {
+            id: 'run_scene',
+            kind: 'run_action',
+            thing: `connection:${HA_CONN}`,
+            thingName: 'Home Assistant',
+            action: 'turn_on',
+            target: 'scene.movie_night',
+            otherwise: 'fail',
+            retries: 0,
+          },
+        ],
+        limits: baseLimits,
+      },
+      haConnectionId: HA_CONN,
+      entities: new Map([
+        [
+          'scene.movie_night',
+          {
+            haEntityId: 'scene.movie_night',
+            matched: true,
+            deviceId: DEV_LAMP,
+            capabilityId: CAP_LIGHT,
+            capabilityInfo: capInfo({ kind: 'scene' }),
+          },
+        ],
+      ]),
+    });
+    expect(scene).toMatchObject({ relevant: true, canRewrite: false, refusalCode: 'ha_scene_or_script' });
+
+    // 3. Unmarked switch disallowed by house automation allowlist
+    const unmarkedSwitch = rewriteOlderAutomation({
+      definition: {
+        version: 1,
+        conversationId: CONV_ID,
+        triggers: [{ kind: 'manual' }],
+        steps: [
+          {
+            id: 'flip',
+            kind: 'run_action',
+            thing: `connection:${HA_CONN}`,
+            thingName: 'Home Assistant',
+            action: 'turn_on',
+            target: 'switch.unknown_relay',
+            otherwise: 'fail',
+            retries: 0,
+          },
+        ],
+        limits: baseLimits,
+      },
+      haConnectionId: HA_CONN,
+      entities: new Map([
+        [
+          'switch.unknown_relay',
+          {
+            haEntityId: 'switch.unknown_relay',
+            matched: true,
+            deviceId: DEV_LAMP,
+            capabilityId: CAP_LIGHT,
+            capabilityInfo: capInfo({
+              kind: 'switch',
+              entityId: 'switch.unknown_relay',
+              meta: { deviceClass: null, unit: null, min: null, max: null, step: null, needsClass: true },
+            }),
+          },
+        ],
+      ]),
+    });
+    expect(unmarkedSwitch).toMatchObject({
+      relevant: true,
+      canRewrite: false,
+      refusalCode: 'action_not_allowed',
+      allowlistCode: 'switch_unmarked',
+    });
+
+    // 4. Unsupported trigger state on light
+    const badState = rewriteOlderAutomation({
+      definition: {
+        version: 1,
+        conversationId: CONV_ID,
+        triggers: [{ kind: 'home_state', connectionId: HA_CONN, entity: 'light.living_lamp', to: 'flashing' }],
+        steps: [
+          {
+            id: 'notify',
+            kind: 'post_message',
+            text: 'Light flashed',
+            conversation: 'run',
+            thread: 'run',
+            attachFrom: [],
+            retries: 0,
+          },
+        ],
+        limits: baseLimits,
+      },
+      haConnectionId: HA_CONN,
+      entities: new Map([
+        [
+          'light.living_lamp',
+          {
+            haEntityId: 'light.living_lamp',
+            matched: true,
+            deviceId: DEV_LAMP,
+            capabilityId: CAP_LIGHT,
+            capabilityInfo: capInfo(),
+          },
+        ],
+      ]),
+    });
+    expect(badState).toMatchObject({
+      relevant: true,
+      canRewrite: false,
+      refusalCode: 'trigger_state_unsupported',
+    });
+
+    // 5. Template references {{trigger.entity}}
+    const haTemplate = rewriteOlderAutomation({
+      definition: {
+        version: 1,
+        conversationId: CONV_ID,
+        triggers: [{ kind: 'home_state', connectionId: HA_CONN, entity: 'light.living_lamp', to: 'on' }],
+        steps: [
+          {
+            id: 'notify',
+            kind: 'post_message',
+            text: 'Changed {{trigger.entity}}',
+            conversation: 'run',
+            thread: 'run',
+            attachFrom: [],
+            retries: 0,
+          },
+        ],
+        limits: baseLimits,
+      },
+      haConnectionId: HA_CONN,
+      entities: new Map([
+        [
+          'light.living_lamp',
+          {
+            haEntityId: 'light.living_lamp',
+            matched: true,
+            deviceId: DEV_LAMP,
+            capabilityId: CAP_LIGHT,
+            capabilityInfo: capInfo(),
+          },
+        ],
+      ]),
+    });
+    expect(haTemplate).toMatchObject({
+      relevant: true,
+      canRewrite: false,
+      refusalCode: 'ha_template_reference',
+    });
+  });
+});

@@ -37,6 +37,30 @@ export const HouseTextKey = z
   .regex(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/);
 export type HouseTextKey = z.infer<typeof HouseTextKey>;
 
+/**
+ * Hardware and protocol identifiers reported by a native integration for a device so Whombat can
+ * match it strictly against an existing Home Assistant device without ever guessing by name.
+ */
+export const HouseNativeDeviceIdentifiers = z.object({
+  /** Normalized or raw MAC addresses reported by the device or hub. */
+  macs: z.array(z.string().min(1).max(64)).max(16).optional(),
+  /** Hardware serial number. */
+  serialNumber: z.string().min(1).max(160).nullable().optional(),
+  /** Philips Hue CLIP v2 resource id or uniqueid (e.g. `00:17:88:01:02:03:04:05-0b`). */
+  hueId: z.string().min(1).max(160).nullable().optional(),
+  /** Matter unique identifier (fabric-independent unique id / serial or node identifier). */
+  matterUniqueId: z.string().min(1).max(200).nullable().optional(),
+  /** Zigbee IEEE 64-bit address (e.g. `00:15:8d:00:01:23:45:67` or `0x00158d0001234567`). */
+  zigbeeIeee: z.string().min(1).max(64).nullable().optional(),
+  /** Z-Wave `homeId-nodeId` (or node identifier) string. */
+  zwaveNode: z.string().min(1).max(120).nullable().optional(),
+  /** Additional integration-specific unique ids matching Home Assistant's device registry identifiers. */
+  uniqueIds: z.array(z.string().min(1).max(200)).max(32).optional(),
+  /** Optional transport/protocol variant when an integration supports both shared and takeover modes (e.g. `modbus` vs `nibegw` for Nibe). */
+  protocol: z.string().min(1).max(40).nullable().optional(),
+});
+export type HouseNativeDeviceIdentifiers = z.infer<typeof HouseNativeDeviceIdentifiers>;
+
 /** Something an integration found on the home network that could be set up. */
 export const HouseNativeFound = z.object({
   integration: HouseIntegrationId,

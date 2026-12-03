@@ -386,6 +386,17 @@ export function cooldownOf(definition: Pick<AutomationDefinition, 'triggers' | '
   return startedByHome(definition) ? DIRECT_COOLDOWN_DEFAULT_MINUTES : 0;
 }
 
+/** Whether a definition uses house triggers or steps introduced for moving devices off Home Assistant. */
+export function hasHouseAutomationParts(definition: unknown): boolean {
+  if (!definition || typeof definition !== 'object') return false;
+  const d = definition as { triggers?: unknown; steps?: unknown };
+  const kinds = (list: unknown) =>
+    Array.isArray(list)
+      ? list.map((x) => (x && typeof x === 'object' ? (x as { kind?: unknown }).kind : null))
+      : [];
+  return kinds(d.triggers).includes('house') || kinds(d.steps).includes('house');
+}
+
 /** Whether a definition has anything an app or a release from before direct automations can't read. */
 export function hasDirectParts(definition: unknown): boolean {
   if (!definition || typeof definition !== 'object') return false;

@@ -1,0 +1,287 @@
+/**
+ * Whombat House domain model: moving devices off Home Assistant onto Whombat's native integrations.
+ *
+ * Pure Zod schemas shared across server, web, and phone. Nothing here carries localized prose;
+ * every reason, status, and proof kind is a structured key phrased by the apps in EN and NL.
+ */
+import { z } from 'zod';
+import {
+  HouseCapabilityId,
+  HouseDeviceId,
+  HouseId,
+  HouseMoveId,
+  HouseSceneId,
+  HouseSourceId,
+  PrincipalId,
+} from '../ids.js';
+import { AutomationId } from './automation-common.js';
+import { Count, Timestamp } from './common.js';
+import { HouseCapabilityKind, HouseDeviceMoveOffer } from './house.js';
+import { HouseInventoryRelatedRef } from './house-inventory.js';
+import { HouseIntegrationId, HouseIntegrationSharing } from './house-native.js';
+
+export { HouseDeviceMoveOffer };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Move states, scopes, blocks, and identifier proofs
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HOUSE_MOVE_SCOPES = ['device', 'integration'] as const;
+export const HouseMoveScope = z.enum(HOUSE_MOVE_SCOPES);
+export type HouseMoveScope = z.infer<typeof HouseMoveScope>;
+
+export const HOUSE_MOVE_STEP_NAMES = ['prepare', 'switch', 'check', 'confirm'] as const;
+export const HouseMoveStepName = z.enum(HOUSE_MOVE_STEP_NAMES);
+export type HouseMoveStepName = z.infer<typeof HouseMoveStepName>;
+
+export const HOUSE_MOVE_STATES = ['prepared', 'switched', 'checked', 'confirmed', 'rolled_back'] as const;
+export const HouseMoveState = z.enum(HOUSE_MOVE_STATES);
+export type HouseMoveState = z.infer<typeof HouseMoveState>;
+
+export const HOUSE_MOVE_IDENTIFIER_KINDS = [
+  'mac',
+  'serial',
+  'hue_id',
+  'matter_uid',
+  'zigbee_ieee',
+  'zwave_node',
+  'integration_uid',
+] as const;
+export const HouseMoveIdentifierKind = z.enum(HOUSE_MOVE_IDENTIFIER_KINDS);
+export type HouseMoveIdentifierKind = z.infer<typeof HouseMoveIdentifierKind>;
+
+export const HouseMoveMatchProof = z.object({
+  kind: HouseMoveIdentifierKind,
+  value: z.string().min(1).max(200),
+});
+export type HouseMoveMatchProof = z.infer<typeof HouseMoveMatchProof>;
+
+export const HOUSE_MOVE_BLOCK_CODES = [
+  'no_device_match',
+  'ambiguous_device_match',
+  'house_automations_required',
+  'apple_home_bridge_required',
+  'automation_cannot_rewrite',
+  'native_source_not_answering',
+  'ha_source_not_found',
+  'native_source_not_found',
+  'move_already_in_progress',
+  'device_already_moved',
+  'no_devices_to_move',
+] as const;
+export const HouseMoveBlockCode = z.enum(HOUSE_MOVE_BLOCK_CODES);
+export type HouseMoveBlockCode = z.infer<typeof HouseMoveBlockCode>;
+
+export const HOUSE_MOVE_AUTOMATION_REFUSAL_CODES = [
+  'unmatched_entity',
+  'ha_scene_or_script',
+  'action_not_allowed',
+  'trigger_state_unsupported',
+  'ha_template_reference',
+  'unsupported_direct_target',
+] as const;
+export const HouseMoveAutomationRefusalCode = z.enum(HOUSE_MOVE_AUTOMATION_REFUSAL_CODES);
+export type HouseMoveAutomationRefusalCode = z.infer<typeof HouseMoveAutomationRefusalCode>;
+
+export const HouseMoveBlock = z.object({
+  code: HouseMoveBlockCode,
+  deviceId: HouseDeviceId.optional(),
+  deviceName: z.string().max(120).optional(),
+  automationId: AutomationId.optional(),
+  automationName: z.string().max(160).optional(),
+  entityId: z.string().max(256).optional(),
+  refusalCode: HouseMoveAutomationRefusalCode.optional(),
+  allowlistCode: z.string().max(80).optional(),
+});
+export type HouseMoveBlock = z.infer<typeof HouseMoveBlock>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Capability matching & per-device move plan
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseCapabilityMatch = z.object({
+  haCapabilityId: HouseCapabilityId,
+  haExternalId: z.string().min(1).max(256),
+  haEntityId: z.string().max(256).nullable(),
+  haName: z.string().min(1).max(120),
+  nativeCapabilityKey: z.string().min(1).max(200),
+  nativeExternalId: z.string().min(1).max(256),
+  nativeName: z.string().min(1).max(120),
+  kind: HouseCapabilityKind,
+  deviceClass: z.string().max(64).nullable(),
+  unit: z.string().max(32).nullable(),
+});
+export type HouseCapabilityMatch = z.infer<typeof HouseCapabilityMatch>;
+
+export const HouseUnmatchedHaCapability = z.object({
+  capabilityId: HouseCapabilityId,
+  entityId: z.string().max(256).nullable(),
+  name: z.string().min(1).max(120),
+  kind: HouseCapabilityKind,
+  deviceClass: z.string().max(64).nullable(),
+  unit: z.string().max(32).nullable(),
+});
+export type HouseUnmatchedHaCapability = z.infer<typeof HouseUnmatchedHaCapability>;
+
+export const HouseUnmatchedNativeCapability = z.object({
+  capabilityKey: z.string().min(1).max(200),
+  name: z.string().min(1).max(120),
+  kind: HouseCapabilityKind,
+  deviceClass: z.string().max(64).nullable(),
+  unit: z.string().max(32).nullable(),
+});
+export type HouseUnmatchedNativeCapability = z.infer<typeof HouseUnmatchedNativeCapability>;
+
+export const HouseMoveDevicePlan = z.object({
+  deviceId: HouseDeviceId,
+  deviceName: z.string().min(1).max(120),
+  haDeviceId: z.string().max(256).nullable(),
+  haExternalId: z.string().min(1).max(256),
+  haEntityIds: z.array(z.string().min(1).max(256)),
+  nativeSourceId: HouseSourceId,
+  nativeIntegration: HouseIntegrationId,
+  nativeDeviceKey: z.string().min(1).max(200),
+  nativeDeviceName: z.string().min(1).max(120),
+  proofs: z.array(HouseMoveMatchProof),
+  matchedCapabilities: z.array(HouseCapabilityMatch),
+  unmatchedHaCapabilities: z.array(HouseUnmatchedHaCapability),
+  unmatchedNativeCapabilities: z.array(HouseUnmatchedNativeCapability),
+  exposedToAppleHome: z.boolean(),
+});
+export type HouseMoveDevicePlan = z.infer<typeof HouseMoveDevicePlan>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Dependants & older Whombat automation rewrite plan
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseMoveAutomationPlan = z.object({
+  automationId: AutomationId,
+  name: z.string().min(1).max(160),
+  enabled: z.boolean(),
+  canRewrite: z.boolean(),
+  refusalCode: HouseMoveAutomationRefusalCode.nullable(),
+  entityId: z.string().max(256).nullable(),
+  stepId: z.string().max(64).nullable(),
+  allowlistCode: z.string().max(80).nullable(),
+});
+export type HouseMoveAutomationPlan = z.infer<typeof HouseMoveAutomationPlan>;
+
+export const HouseMoveDependants = z.object({
+  haAccessDenied: z.boolean(),
+  haAutomations: z.array(HouseInventoryRelatedRef),
+  haScripts: z.array(HouseInventoryRelatedRef),
+  haScenes: z.array(HouseInventoryRelatedRef),
+  haGroups: z.array(HouseInventoryRelatedRef),
+  haAreas: z.array(HouseInventoryRelatedRef),
+  appleHomeBridges: z.array(HouseInventoryRelatedRef),
+  whombatScenes: z.array(z.object({ id: HouseSceneId, name: z.string().min(1).max(120) })),
+  whombatForYouCount: Count,
+  whombatScreens: z.array(z.object({ id: z.string().min(1).max(128), name: z.string().min(1).max(120) })),
+  whombatAutomations: z.array(HouseMoveAutomationPlan),
+});
+export type HouseMoveDependants = z.infer<typeof HouseMoveDependants>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Preview, check, HA automation handoff, match list, and saved move record
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseMovePreview = z.object({
+  houseId: HouseId,
+  scope: HouseMoveScope,
+  haSourceId: HouseSourceId,
+  nativeSourceId: HouseSourceId,
+  nativeIntegration: HouseIntegrationId,
+  sharing: HouseIntegrationSharing,
+  canProceed: z.boolean(),
+  blocks: z.array(HouseMoveBlock),
+  devices: z.array(HouseMoveDevicePlan),
+  dependants: HouseMoveDependants,
+  existingMoveId: HouseMoveId.nullable(),
+});
+export type HouseMovePreview = z.infer<typeof HouseMovePreview>;
+
+export const HouseMoveDeviceCheck = z.object({
+  deviceId: HouseDeviceId,
+  name: z.string().min(1).max(120),
+  available: z.boolean(),
+  liveCapabilities: Count,
+  totalCapabilities: Count,
+  lastChanged: Timestamp.nullable(),
+});
+export type HouseMoveDeviceCheck = z.infer<typeof HouseMoveDeviceCheck>;
+
+export const HouseMoveCheckResult = z.object({
+  checkedAt: Timestamp,
+  nativeAnswering: z.boolean(),
+  devices: z.array(HouseMoveDeviceCheck),
+});
+export type HouseMoveCheckResult = z.infer<typeof HouseMoveCheckResult>;
+
+export const HOUSE_HA_AUTOMATION_HANDOFF_STATUSES = [
+  'waiting_replacement',
+  'offer_turn_off',
+  'turned_off',
+  'manual_required',
+  'manual_done',
+] as const;
+export const HouseHaAutomationHandoffStatus = z.enum(HOUSE_HA_AUTOMATION_HANDOFF_STATUSES);
+export type HouseHaAutomationHandoffStatus = z.infer<typeof HouseHaAutomationHandoffStatus>;
+
+export const HouseHaAutomationHandoff = z.object({
+  moveId: HouseMoveId,
+  haSourceId: HouseSourceId,
+  haAutomationEntityId: z.string().min(1).max(256),
+  haAutomationName: z.string().min(1).max(160),
+  replacementAutomationId: AutomationId.nullable(),
+  replacementOn: z.boolean(),
+  status: HouseHaAutomationHandoffStatus,
+  haContextId: z.string().max(128).nullable(),
+  turnedOffAt: Timestamp.nullable(),
+  updatedAt: Timestamp,
+});
+export type HouseHaAutomationHandoff = z.infer<typeof HouseHaAutomationHandoff>;
+
+export const HouseMoveRecord = z.object({
+  id: HouseMoveId,
+  houseId: HouseId,
+  scope: HouseMoveScope,
+  state: HouseMoveState,
+  haSourceId: HouseSourceId,
+  nativeSourceId: HouseSourceId,
+  nativeIntegration: HouseIntegrationId,
+  sharing: HouseIntegrationSharing,
+  deviceIds: z.array(HouseDeviceId),
+  devices: z.array(HouseMoveDevicePlan),
+  dependants: HouseMoveDependants,
+  checkResult: HouseMoveCheckResult.nullable(),
+  haAutomationHandoffs: z.array(HouseHaAutomationHandoff),
+  rewrittenAutomationIds: z.array(AutomationId),
+  canRollback: z.boolean(),
+  createdById: PrincipalId,
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+  switchedAt: Timestamp.nullable(),
+  checkedAt: Timestamp.nullable(),
+  confirmedAt: Timestamp.nullable(),
+  rolledBackAt: Timestamp.nullable(),
+});
+export type HouseMoveRecord = z.infer<typeof HouseMoveRecord>;
+
+export const HouseMoveMatchItem = z.object({
+  deviceId: HouseDeviceId,
+  deviceName: z.string().min(1).max(120),
+  haSourceId: HouseSourceId,
+  haDeviceId: z.string().max(256).nullable(),
+  haIntegrationDomain: z.string().max(120).nullable(),
+  nativeSourceId: HouseSourceId.nullable(),
+  nativeIntegration: HouseIntegrationId.nullable(),
+  sharing: HouseIntegrationSharing.nullable(),
+  scope: HouseMoveScope.nullable(),
+  status: z.enum(['matched', 'ambiguous', 'unmatched']),
+  nativeDeviceKey: z.string().max(200).nullable(),
+  nativeDeviceName: z.string().max(120).nullable(),
+  proofs: z.array(HouseMoveMatchProof),
+  candidateKeys: z.array(z.string().min(1).max(200)),
+  activeMoveId: HouseMoveId.nullable(),
+});
+export type HouseMoveMatchItem = z.infer<typeof HouseMoveMatchItem>;

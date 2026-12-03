@@ -97,6 +97,7 @@ export const AUTOMATION_VIEWS = splitPairs({
   'plan.stepKind.tracker_decision': ['Ask you about a feature request', 'Je vragen naar een functieverzoek'],
   'plan.stepKind.connection_actions': ['Run approved actions', 'Goedgekeurde acties uitvoeren'],
   'plan.stepKind.run_action': ['Act without AI', 'Handelen zonder AI'],
+  'plan.stepKind.house': ['Act in the house', 'Handelen in huis'],
   'plan.section.whombat': ['WHOMBAT', 'WHOMBAT'],
 
   // Where it posts
@@ -400,6 +401,35 @@ export const AUTOMATION_VIEWS = splitPairs({
     'Als {entity} al {duration} {state} is',
   ],
   'homeWhen.detail': ['In {connection}', 'In {connection}'],
+
+  // A Whombat House trigger or step
+  'houseWhen.state': ['When a house device turns {state}', 'Als een apparaat in huis {state} wordt'],
+  'houseWhen.stateFromTo': [
+    'When a house device goes from {from} to {state}',
+    'Als een apparaat in huis van {from} naar {state} gaat',
+  ],
+  'houseWhen.stateFor': [
+    'When a house device has been {state} for {duration}',
+    'Als een apparaat in huis al {duration} {state} is',
+  ],
+  'houseWhen.numeric': ['When a house reading crosses a threshold', 'Als een meting in huis een grens passeert'],
+  'houseWhen.sun': ['At {event}', 'Bij {event}'],
+  'houseWhen.sun.sunrise': ['sunrise', 'zonsopkomst'],
+  'houseWhen.sun.sunset': ['sunset', 'zonsondergang'],
+  'houseWhen.schedule': ['On a house schedule', 'Op een huisschema'],
+  'houseWhen.event': ['When a house device sends an event', 'Als een apparaat in huis een melding stuurt'],
+  'houseWhen.presence': ['When household presence changes', 'Als de aanwezigheid thuis verandert'],
+  'houseWhen.helper': ['When a house helper changes', 'Als een helper in huis verandert'],
+  'houseWhen.detail': ['In Whombat House', 'In Whombat Huis'],
+  'houseStep.turnOn': ['Turn on a house device', 'Een apparaat in huis aanzetten'],
+  'houseStep.turnOff': ['Turn off a house device', 'Een apparaat in huis uitzetten'],
+  'houseStep.capability': ['Control a house device', 'Een apparaat in huis bedienen'],
+  'houseStep.scene': ['Activate a house scene', 'Een scène in huis starten'],
+  'houseStep.helper': ['Update a house helper', 'Een helper in huis bijwerken'],
+  'houseStep.wait': ['Wait {seconds} seconds', '{seconds} seconden wachten'],
+  'houseStep.notify': ['Send a house notice', 'Een huismelding sturen'],
+  'houseStep.sequence': ['Run a house sequence', 'Een huisreeks uitvoeren'],
+  'houseStep.detail': ['Runs in Whombat House without AI', 'Draait in Whombat Huis zonder AI'],
 
   // A UniFi Protect trigger
   'protectWhen.camera': ['a camera', 'een camera'],

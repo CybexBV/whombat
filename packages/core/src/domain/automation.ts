@@ -8,6 +8,7 @@
  * change them.
  */
 import { z } from 'zod';
+import { HouseAutomationAction, HouseAutomationTrigger } from '../house/automations/model.js';
 import { coreWords, tCore } from '../i18n/catalog.js';
 import {
   ApprovalId,
@@ -21,12 +22,14 @@ import {
   PrincipalId,
 } from '../ids.js';
 import { MergeMethod } from './approval.js';
+import { AutomationId, AutomationRunId, DstPolicy } from './automation-common.js';
 import { HelpdeskTrigger, HomeStateTrigger, ProtectTrigger } from './automation-triggers.js';
 import { JsonObject, Timestamp } from './common.js';
 import { FIND_MY_PLACE_MAX, FindMyPersonId } from './hosts-findmy.js';
 import { ThingIncidentTarget } from './incidents.js';
 import { TRACKER_CUSTOMER_REPLY_MAX, TrackerItemKind, TrackerRecipeWords } from './tracker.js';
 
+export { AutomationId, AutomationRunId, DstPolicy } from './automation-common.js';
 export * from './automation-triggers.js';
 
 /** The longest `AutomationAssessment.valueWhy` (3.12). */
@@ -40,15 +43,6 @@ export const AUTOMATION_DEFINITION_VERSION = 1;
 export const AUTOMATION_DEFINITION_MAX_BYTES = 64 * 1024;
 export const AUTOMATION_MAX_STEPS = 20;
 export const AUTOMATION_MAX_TRIGGERS = 4;
-
-export const AutomationId = z
-  .string()
-  .regex(/^aut_[A-Za-z0-9_-]{1,64}$/, { message: 'Expected an aut_ id' })
-  .describe('aut_ id');
-export const AutomationRunId = z
-  .string()
-  .regex(/^arn_[A-Za-z0-9_-]{1,64}$/, { message: 'Expected an arn_ id' })
-  .describe('arn_ id');
 
 /** Step id: referenced from templates (`{{steps.investigate.text}}`) and conditions. */
 export const AutomationStepId = z
@@ -94,17 +88,6 @@ export const ReactionAddedTrigger = z
     value: z.string().min(1).max(32),
   })
   .strict();
-
-/** What to do with a local time that does not exist (spring forward) or happens twice (fall back). */
-export const DstPolicy = z
-  .object({
-    /** `shift`: run at the same wall-clock distance after the gap (02:30 → 03:30); `skip`: not that day. */
-    skipped: z.enum(['shift', 'skip']).default('shift'),
-    /** `once`: the first of the two; `twice`: both. */
-    repeated: z.enum(['once', 'twice']).default('once'),
-  })
-  .strict();
-export type DstPolicy = z.infer<typeof DstPolicy>;
 
 export const CronSchedule = z
   .object({
@@ -314,6 +297,15 @@ export const WebhookTrigger = z.object({ kind: z.literal('webhook') }).strict();
 /** Only people start it (Run now). Every automation can also be test-run by hand. */
 export const ManualTrigger = z.object({ kind: z.literal('manual') }).strict();
 
+/** A Whombat House automation trigger referencing stable Whombat house device and capability ids. */
+export const HouseTrigger = z
+  .object({
+    kind: z.literal('house'),
+    trigger: HouseAutomationTrigger,
+  })
+  .strict();
+export type HouseTrigger = z.infer<typeof HouseTrigger>;
+
 export const AutomationTrigger = z.discriminatedUnion('kind', [
   MessagePostedTrigger,
   ReactionAddedTrigger,
@@ -328,6 +320,7 @@ export const AutomationTrigger = z.discriminatedUnion('kind', [
   HomeStateTrigger,
   ProtectTrigger,
   HelpdeskTrigger,
+  HouseTrigger,
 ]);
 export type AutomationTrigger = z.infer<typeof AutomationTrigger>;
 export type AutomationTriggerInput = z.input<typeof AutomationTrigger>;
@@ -848,6 +841,16 @@ export const RunActionStep = z
   .strict();
 export type RunActionStep = z.infer<typeof RunActionStep>;
 
+/** A Whombat House automation step referencing stable Whombat house device, capability, scene, or helper ids. */
+export const HouseStep = z
+  .object({
+    ...StepBase,
+    kind: z.literal('house'),
+    step: HouseAutomationAction,
+  })
+  .strict();
+export type HouseStep = z.infer<typeof HouseStep>;
+
 export const AutomationStep = z.discriminatedUnion('kind', [
   DispatchAgentStep,
   PostMessageStep,
@@ -863,6 +866,7 @@ export const AutomationStep = z.discriminatedUnion('kind', [
   TrackerDecisionStep,
   ConnectionActionsStep,
   RunActionStep,
+  HouseStep,
 ]);
 export type AutomationStep = z.infer<typeof AutomationStep>;
 export type AutomationStepKind = AutomationStep['kind'];
@@ -880,6 +884,7 @@ export const EXTERNAL_STEP_KINDS: readonly AutomationStepKind[] = [
   'tracker_reply',
   'connection_actions',
   'run_action',
+  'house',
 ];
 
 /**
@@ -1414,6 +1419,7 @@ export const AutomationTriggerInfo = z.object({
     'home_state',
     'protect',
     'helpdesk',
+    'house',
   ]),
   /** “Mara in #bugs”, “Every day at 09:00”, “Webhook delivery 7f3c…”. */
   summary: z.string().max(200),
@@ -1445,6 +1451,7 @@ export const AutomationRunStep = z.object({
       'tracker_decision',
       'connection_actions',
       'run_action',
+      'house',
       // A kind this version doesn't know (a finished run of an older version's step): shown as an earlier step.
       'unknown',
     ])
@@ -1534,6 +1541,7 @@ const STEP_KINDS = [
   'tracker_decision',
   'connection_actions',
   'run_action',
+  'house',
 ] as const satisfies readonly AutomationStepKind[];
 
 /** Human-readable labels of the step kinds, in a locale (the plan's own words for them). */
@@ -1564,4 +1572,5 @@ export const TRIGGER_KIND_LABELS: Record<AutomationTriggerKind, string> = {
   home_state: 'Something in Home Assistant changes',
   protect: 'UniFi Protect sees something',
   helpdesk: 'A help desk ticket comes in or a customer answers',
+  house: 'Something in the house changes',
 };

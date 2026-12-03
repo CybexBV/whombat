@@ -188,6 +188,7 @@ export const ID_PREFIXES = {
   houseScene: 'hsc',
   houseAction: 'hac',
   housePersonMap: 'hpm',
+  houseMove: 'hmv',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;
@@ -299,6 +300,8 @@ export const HouseActionId = idSchema('hac');
 export type HouseActionId = z.infer<typeof HouseActionId>;
 export const HousePersonMapId = idSchema('hpm');
 export type HousePersonMapId = z.infer<typeof HousePersonMapId>;
+export const HouseMoveId = idSchema('hmv');
+export type HouseMoveId = z.infer<typeof HouseMoveId>;
 
 /** Random nanoid-style body. Uses `crypto.getRandomValues` (browsers, Node, React Native with polyfill). */
 export function randomIdBody(length = 12): string {

@@ -265,6 +265,8 @@ export interface RawHaInventoryDevice {
   primary_config_entry?: string | null;
   config_entries?: string[];
   identifiers?: unknown[];
+  connections?: unknown[];
+  serial_number?: string | null;
   via_device_id?: string | null;
   disabled_by?: string | null;
   entry_type?: string | null;
@@ -345,6 +347,24 @@ function strList(v: unknown, maxItems = 500, maxLen = 256): string[] {
     if (!s || seen.has(s)) continue;
     seen.add(s);
     out.push(s);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+function pairList(v: unknown, maxItems = 32, maxFirst = 120, maxSecond = 200): [string, string][] {
+  if (!Array.isArray(v)) return [];
+  const out: [string, string][] = [];
+  const seen = new Set<string>();
+  for (const item of v) {
+    if (!Array.isArray(item) || item.length < 2) continue;
+    const a = str(item[0], maxFirst);
+    const b = str(item[1], maxSecond);
+    if (!a || !b) continue;
+    const key = `${a}\u0000${b}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push([a, b]);
     if (out.length >= maxItems) break;
   }
   return out;
@@ -769,6 +789,9 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
       entityIds: eids.slice(0, MAX_ENTITY_IDS_PER_DEVICE),
       entityCount: eids.length,
       disabled: dev.disabled_by !== null && dev.disabled_by !== undefined,
+      identifiers: pairList(dev.identifiers, 32, 120, 200),
+      connections: pairList(dev.connections, 32, 80, 200),
+      serialNumber: str(dev.serial_number, 160),
     };
   };
 
@@ -789,6 +812,9 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
       entityIds: [eid],
       entityCount: 1,
       disabled: ent.disabled_by !== null && ent.disabled_by !== undefined,
+      identifiers: [],
+      connections: [],
+      serialNumber: null,
     };
   };
 

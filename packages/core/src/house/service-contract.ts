@@ -21,6 +21,7 @@ import {
 import {
   HouseIntegrationId,
   HouseIntegrationSharing,
+  HouseNativeDeviceIdentifiers,
   HouseNativeFound,
   HouseSetupAnswer,
   HouseSetupTurn,
@@ -122,6 +123,8 @@ export const HouseServiceNativeDevice = z.object({
   manufacturer: z.string().max(120).nullable(),
   model: z.string().max(120).nullable(),
   suggestedRoom: z.string().max(120).nullable(),
+  /** Optional hardware/protocol identifiers used for strict matching when moving from Home Assistant. */
+  identifiers: HouseNativeDeviceIdentifiers.optional(),
   capabilities: z.array(HouseServiceNativeCapability),
 });
 export type HouseServiceNativeDevice = z.infer<typeof HouseServiceNativeDevice>;

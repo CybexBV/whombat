@@ -239,6 +239,23 @@ function whenLine(t: AutomationTrigger, names: PlanNames, tr: CoreTranslator): A
         helpdeskWhenText(t, names.connectionLabel?.(t.connectionId), locale),
         helpdeskTriggerDetail(t, locale),
       );
+    case 'house': {
+      const ht = t.trigger;
+      const text =
+        ht.kind === 'state'
+          ? ht.forSeconds
+            ? tr.t('houseWhen.stateFor', {
+                state: ht.to,
+                duration: tr.tp('thingWhen.minutes', Math.max(1, Math.round(ht.forSeconds / 60))),
+              })
+            : ht.from
+              ? tr.t('houseWhen.stateFromTo', { from: ht.from, state: ht.to })
+              : tr.t('houseWhen.state', { state: ht.to })
+          : ht.kind === 'sun'
+            ? tr.t('houseWhen.sun', { event: tr.t(`houseWhen.sun.${ht.event}`) })
+            : tr.t(`houseWhen.${ht.kind}`);
+      return line(text, tr.t('houseWhen.detail'));
+    }
     case 'webhook':
       return line(tr.t('plan.when.webhook'));
     case 'manual':
@@ -267,6 +284,18 @@ function agentFacts(step: Extract<AutomationStep, { kind: 'dispatch_agent' }>, t
   return facts;
 }
 
+/** Plain summary of a house automation step for plan cards and step timelines. */
+function houseStepText(step: Extract<AutomationStep, { kind: 'house' }>, tr: CoreTranslator): string {
+  const hs = step.step;
+  if (hs.kind === 'capability') {
+    if (hs.command.kind === 'turn_on') return tr.t('houseStep.turnOn');
+    if (hs.command.kind === 'turn_off') return tr.t('houseStep.turnOff');
+    return tr.t('houseStep.capability');
+  }
+  if (hs.kind === 'wait') return tr.t('houseStep.wait', { seconds: hs.seconds });
+  return tr.t(`houseStep.${hs.kind}`);
+}
+
 function doesLine(step: AutomationStep, names: PlanNames, tr: CoreTranslator): AutomationPlanLine | null {
   const room = (c: string) => (c === 'run' ? null : (names.conversationTitle(c) ?? tr.t('plan.anotherRoom')));
   switch (step.kind) {
@@ -286,6 +315,8 @@ function doesLine(step: AutomationStep, names: PlanNames, tr: CoreTranslator): A
     // Said from the step itself, never from its name: the card must say exactly what runs.
     case 'run_action':
       return line(directActionText(step, tagOf(tr)), directActionDetail(tagOf(tr), step));
+    case 'house':
+      return line(houseStepText(step, tr), tr.t('houseStep.detail'));
     // A check named as a question (“Did the review approve it?”) is a gate between steps, not work the person reads.
     case 'condition':
       return step.name?.trim().endsWith('?')
@@ -299,7 +330,11 @@ function doesLine(step: AutomationStep, names: PlanNames, tr: CoreTranslator): A
 /** Where its runs go in Chat: a thread per item, under the message, or a new one each time. */
 function threadLine(definition: AutomationDefinition, names: PlanNames, tr: CoreTranslator): string {
   // Steps that only act or wait post nothing: their runs are on the automation's page.
-  if (definition.steps.every((s) => s.kind === 'run_action' || s.kind === 'wait' || s.kind === 'condition'))
+  if (
+    definition.steps.every(
+      (s) => s.kind === 'run_action' || s.kind === 'house' || s.kind === 'wait' || s.kind === 'condition',
+    )
+  )
     return tr.t('plan.thread.none');
   const room = names.conversationTitle(definition.conversationId) ?? tr.t('plan.chat');
   const kinds = new Set(definition.triggers.map((t) => t.kind));
@@ -371,8 +406,8 @@ function postsLines(
         outside.push(line(tr.t('plan.posts.calls', { host: hostOf(step.url) })));
         break;
     }
-  // A step that acts on a server or Home Assistant reaches outside Whombat too; its own line is under DOES.
-  const acts = definition.steps.some((s) => s.kind === 'run_action');
+  // A step that acts on a server, Home Assistant, or Whombat House reaches outside Whombat too; its own line is under DOES.
+  const acts = definition.steps.some((s) => s.kind === 'run_action' || s.kind === 'house');
   return [
     line(
       threadLine(definition, names, tr),
@@ -477,10 +512,10 @@ export function planSections(
   const label = (id: keyof typeof LABEL_KEYS) => tr.t(LABEL_KEYS[id]);
   const does = definition.steps.flatMap((s) => doesLine(s, names, tr) ?? []);
   const posts = postsLines(definition, names, tr);
-  const outside = posts.length > 1 || definition.steps.some((s) => s.kind === 'run_action');
+  const outside = posts.length > 1 || definition.steps.some((s) => s.kind === 'run_action' || s.kind === 'house');
   // An automation that acts without AI and has no agent step does what it does itself: Whombat's, not the agent's.
   const ownly =
-    definition.steps.some((s) => s.kind === 'run_action') &&
+    definition.steps.some((s) => s.kind === 'run_action' || s.kind === 'house') &&
     !definition.steps.some((s) => s.kind === 'dispatch_agent');
   const doer = ownly
     ? tr.t('plan.section.whombat')
@@ -763,6 +798,8 @@ export function automationFlow(
         return tr.t('flow.title.actions');
       case 'run_action':
         return directActionText(step, tagOf(tr));
+      case 'house':
+        return houseStepText(step, tr);
       default:
         return doesLine(step, names, tr)?.text ?? step.name ?? tr.t(`plan.stepKind.${step.kind}`);
     }
@@ -895,6 +932,14 @@ export function automationFlow(
           ...base,
           icon: 'act',
           details: [stop(directActionDetail(tagOf(tr), step))],
+          marks: [{ label: tr.t('flow.mark.withoutAi'), tone: 'changes' }],
+        });
+        break;
+      case 'house':
+        items.push({
+          ...base,
+          icon: 'act',
+          details: [stop(tr.t('houseStep.detail'))],
           marks: [{ label: tr.t('flow.mark.withoutAi'), tone: 'changes' }],
         });
         break;

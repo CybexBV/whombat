@@ -72,6 +72,7 @@ export function normalizeDevice(dev: NativeDevice): HouseServiceNativeDevice {
     manufacturer: dev.manufacturer ?? null,
     model: dev.model ?? null,
     suggestedRoom: dev.suggestedRoom ?? null,
+    ...(dev.identifiers ? { identifiers: dev.identifiers } : {}),
     capabilities: dev.capabilities.map((cap) => {
       const parsedMeta = HouseCapabilityMeta.parse(cap.meta ?? {});
       return {

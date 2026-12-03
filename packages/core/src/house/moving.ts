@@ -1,0 +1,1095 @@
+/**
+ * Pure device-moving logic for Whombat House:
+ * - Shared vs. take-over integration scope (including Nibe Modbus vs. NibeGW).
+ * - Strict hardware/protocol identifier matching between Home Assistant devices and native devices
+ *   (never guessing by name, room, manufacturer, or model alone).
+ * - Deterministic capability matching (controls and readings by kind, deviceClass, and normalized unit)
+ *   with explicit unmatched HA and new native capability lists.
+ * - Older Whombat automation rewriting (`home_state` trigger and `run_action` step -> house model
+ *   triggers and steps), refusing any automation the house model cannot express safely.
+ *
+ * Pure module: no I/O, no Node-only APIs.
+ */
+import { parseExpr } from '../automations/expr.js';
+import { templatePaths } from '../automations/template.js';
+import { validateDefinition } from '../automations/validate.js';
+import type {
+  AutomationDefinition,
+  AutomationStep,
+  AutomationTrigger,
+  HouseStep,
+  HouseTrigger,
+  RunActionStep,
+} from '../domain/automation.js';
+import type {
+  HouseActionCommand,
+  HouseCapabilityKind,
+  HouseCapabilityMeta,
+  HouseClimateLimits,
+  HouseTempUnit,
+} from '../domain/house.js';
+import type {
+  HouseCapabilityMatch,
+  HouseMoveAutomationRefusalCode,
+  HouseMoveIdentifierKind,
+  HouseMoveMatchProof,
+  HouseMoveScope,
+  HouseUnmatchedHaCapability,
+  HouseUnmatchedNativeCapability,
+} from '../domain/house-moving.js';
+import type {
+  HouseIntegrationId,
+  HouseIntegrationSharing,
+  HouseNativeDeviceIdentifiers,
+} from '../domain/house-native.js';
+import type { HouseCapabilityId, HouseDeviceId } from '../ids.js';
+import { checkCapabilityActionAllowed } from './automations/allowlist.js';
+import type { HouseAutomationCapabilityInfo } from './automations/model.js';
+import { DOOR_COVER_CLASSES } from './classify.js';
+import { HA_DOMAIN_TO_NATIVE } from './inventory-map.js';
+import { encodeNativeCapabilityId } from './service-contract.js';
+
+// ---------------------------------------------------------------------------------------------------------------
+// 1. Shared vs. take-over integration scope
+// ---------------------------------------------------------------------------------------------------------------
+
+const SHARED_INTEGRATIONS: ReadonlySet<HouseIntegrationId> = new Set([
+  'hue',
+  'shelly',
+  'homewizard',
+  'esphome',
+  'sonos',
+  'motionblinds',
+  'doorbird',
+]);
+
+const TAKEOVER_INTEGRATIONS: ReadonlySet<HouseIntegrationId> = new Set([
+  'knx',
+  'zigbee',
+  'zwave',
+  'matter',
+]);
+
+export interface IntegrationScopeInput {
+  integration: HouseIntegrationId;
+  /** Optional integration-reported sharing mode from the house service. */
+  instanceSharing?: HouseIntegrationSharing | null;
+  /** Optional transport protocol hint (e.g. `modbus` vs `nibegw` for Nibe). */
+  protocol?: string | null;
+}
+
+/**
+ * Determines whether a native integration moves device-by-device (`shared` / `device`) or as a whole
+ * integration (`takeover` / `integration`).
+ *
+ * Nibe over Modbus TCP/RTU shares access and moves per device; Nibe over NibeGW (UDP) takes over
+ * the gateway and moves as a whole integration.
+ */
+export function integrationMoveScope(input: IntegrationScopeInput): {
+  sharing: HouseIntegrationSharing;
+  scope: HouseMoveScope;
+} {
+  if (input.integration === 'nibe') {
+    const proto = input.protocol?.trim().toLowerCase() ?? '';
+    if (proto.includes('modbus')) {
+      return { sharing: 'shared', scope: 'device' };
+    }
+    if (proto.includes('nibegw') || proto.includes('udp')) {
+      return { sharing: 'takeover', scope: 'integration' };
+    }
+    if (input.instanceSharing === 'shared') {
+      return { sharing: 'shared', scope: 'device' };
+    }
+    return { sharing: 'takeover', scope: 'integration' };
+  }
+  if (SHARED_INTEGRATIONS.has(input.integration)) {
+    return { sharing: 'shared', scope: 'device' };
+  }
+  if (TAKEOVER_INTEGRATIONS.has(input.integration)) {
+    return { sharing: 'takeover', scope: 'integration' };
+  }
+  const sharing: HouseIntegrationSharing = input.instanceSharing === 'shared' ? 'shared' : 'takeover';
+  return { sharing, scope: sharing === 'shared' ? 'device' : 'integration' };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 2. Strict hardware / protocol identifier extraction and matching
+// ---------------------------------------------------------------------------------------------------------------
+
+const PLACEHOLDER_SERIALS = new Set(['none', 'null', 'unknown', 'unavailable', 'n/a', 'na', '0', '0000']);
+const MAC_CLEAN_RE = /^[0-9a-f]{12}$/;
+const IEEE_CLEAN_RE = /^[0-9a-f]{16}$/;
+const HEX_MAC_WITH_SEP_RE = /^([0-9a-f]{2}[:\-._]){5}[0-9a-f]{2}$/i;
+const HEX_IEEE_WITH_SEP_RE = /^(?:0x)?([0-9a-f]{2}[:-]){7}[0-9a-f]{2}$/i;
+const HUE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HUE_UNIQUEID_RE = /^([0-9a-f]{2}:){7}[0-9a-f]{2}(?:-[0-9a-f]{2,4})?$/i;
+const ZWAVE_NODE_RE = /^(\d+)-(\d+)(?:-[\d:]+)?$/;
+const SONOS_RINCON_RE = /^rincon_([0-9a-f]{12})\d*$/i;
+const SHELLY_ID_MAC_RE = /^[a-z0-9_]+-([0-9a-f]{12})$/i;
+const HOMEWIZARD_MAC_RE = /^[a-z0-9_]+_([0-9a-f]{12})$/i;
+const MOTIONBLINDS_MAC_RE = /^([0-9a-f]{12})(?:[-_][0-9a-f]{4})?$/i;
+
+export function normalizeMac(raw: string): string | null {
+  const cleaned = raw.trim().toLowerCase().replace(/[:\-._\s]/g, '');
+  if (!MAC_CLEAN_RE.test(cleaned)) return null;
+  if (cleaned === '000000000000' || cleaned === 'ffffffffffff') return null;
+  return cleaned;
+}
+
+export function normalizeZigbeeIeee(raw: string): string | null {
+  let cleaned = raw.trim().toLowerCase();
+  if (cleaned.startsWith('zigbee2mqtt_')) cleaned = cleaned.slice('zigbee2mqtt_'.length);
+  if (cleaned.startsWith('0x')) cleaned = cleaned.slice(2);
+  cleaned = cleaned.replace(/[:\-\s]/g, '');
+  if (!IEEE_CLEAN_RE.test(cleaned)) return null;
+  if (cleaned === '0000000000000000' || cleaned === 'ffffffffffffffff') return null;
+  return cleaned;
+}
+
+export function normalizeSerial(raw: string): string | null {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.length < 3 || PLACEHOLDER_SERIALS.has(trimmed)) return null;
+  return trimmed;
+}
+
+export function normalizeZwaveNode(raw: string): string | null {
+  const m = ZWAVE_NODE_RE.exec(raw.trim());
+  if (!m) return null;
+  return `${m[1]}-${m[2]}`;
+}
+
+function normalizeMatterUid(raw: string): string | null {
+  let s = raw.trim().toLowerCase();
+  if (s.startsWith('matter:')) s = s.slice('matter:'.length);
+  if (s.startsWith('deviceid_')) s = s.slice('deviceid_'.length);
+  return s.length >= 3 ? s : null;
+}
+
+function normalizeHueId(raw: string): string | null {
+  const s = raw.trim().toLowerCase();
+  return s.length >= 6 ? s : null;
+}
+
+export interface NormalizedIdentifierSet {
+  /** Keyed by `${kind}:${normalizedValue}` -> canonical proof value. */
+  tokens: Map<string, HouseMoveMatchProof>;
+  /** Native integration domains explicitly implied by the device's identifiers (may be empty). */
+  impliedIntegrations: Set<HouseIntegrationId>;
+}
+
+function addToken(
+  out: Map<string, HouseMoveMatchProof>,
+  kind: HouseMoveIdentifierKind,
+  value: string | null,
+): void {
+  if (!value) return;
+  const key = `${kind}:${value}`;
+  if (!out.has(key)) out.set(key, { kind, value });
+}
+
+function mapHaDomainToNative(domain: string, value?: string): HouseIntegrationId | null {
+  const lower = domain.trim().toLowerCase();
+  if (lower === 'mqtt' && value && value.toLowerCase().startsWith('zigbee2mqtt')) {
+    return 'zigbee';
+  }
+  return HA_DOMAIN_TO_NATIVE[lower] ?? null;
+}
+
+export interface HaDeviceMatchCandidate {
+  deviceId: HouseDeviceId;
+  deviceName: string;
+  haDeviceId: string | null;
+  haIntegrationDomain?: string | null;
+  identifiers?: readonly (readonly [string, string])[];
+  connections?: readonly (readonly [string, string])[];
+  serialNumber?: string | null;
+}
+
+export interface NativeDeviceMatchCandidate {
+  nativeSourceId: string;
+  nativeIntegration: HouseIntegrationId;
+  deviceKey: string;
+  deviceName: string;
+  identifiers?: HouseNativeDeviceIdentifiers | null;
+}
+
+/**
+ * Extracts strictly normalized hardware and protocol identifiers from a Home Assistant device.
+ * Never reads or hashes device name, room, manufacturer, or model.
+ */
+export function extractHaDeviceIdentifiers(ha: HaDeviceMatchCandidate): NormalizedIdentifierSet {
+  const tokens = new Map<string, HouseMoveMatchProof>();
+  const impliedIntegrations = new Set<HouseIntegrationId>();
+
+  if (ha.haIntegrationDomain) {
+    const mapped = mapHaDomainToNative(ha.haIntegrationDomain);
+    if (mapped) impliedIntegrations.add(mapped);
+  }
+
+  if (ha.serialNumber) {
+    addToken(tokens, 'serial', normalizeSerial(ha.serialNumber));
+  }
+
+  for (const [connTypeRaw, connValRaw] of ha.connections ?? []) {
+    const connType = connTypeRaw.trim().toLowerCase();
+    const connVal = connValRaw.trim();
+    if (!connVal) continue;
+    if (
+      connType === 'mac' ||
+      connType === 'bluetooth' ||
+      connType === 'wifi' ||
+      connType === 'ethernet' ||
+      connType === 'network_mac'
+    ) {
+      addToken(tokens, 'mac', normalizeMac(connVal));
+    } else if (connType === 'zigbee') {
+      addToken(tokens, 'zigbee_ieee', normalizeZigbeeIeee(connVal));
+      impliedIntegrations.add('zigbee');
+    } else if (connType === 'serial') {
+      addToken(tokens, 'serial', normalizeSerial(connVal));
+    }
+  }
+
+  for (const [domainRaw, idRaw] of ha.identifiers ?? []) {
+    const domain = domainRaw.trim().toLowerCase();
+    const idVal = idRaw.trim();
+    if (!domain || !idVal) continue;
+    const mapped = mapHaDomainToNative(domain, idVal);
+    if (mapped) {
+      impliedIntegrations.add(mapped);
+      addToken(tokens, 'integration_uid', `${mapped}:${idVal.toLowerCase()}`);
+    }
+
+    if (domain === 'hue') {
+      addToken(tokens, 'hue_id', normalizeHueId(idVal));
+      if (HEX_MAC_WITH_SEP_RE.test(idVal)) addToken(tokens, 'mac', normalizeMac(idVal));
+    } else if (domain === 'matter') {
+      addToken(tokens, 'matter_uid', normalizeMatterUid(idVal));
+    } else if (
+      domain === 'zha' ||
+      domain === 'deconz' ||
+      (domain === 'mqtt' && idVal.toLowerCase().startsWith('zigbee2mqtt'))
+    ) {
+      addToken(tokens, 'zigbee_ieee', normalizeZigbeeIeee(idVal));
+    } else if (domain === 'zwave_js') {
+      addToken(tokens, 'zwave_node', normalizeZwaveNode(idVal));
+    } else if (domain === 'shelly') {
+      const m = SHELLY_ID_MAC_RE.exec(idVal);
+      if (m?.[1]) addToken(tokens, 'mac', normalizeMac(m[1]));
+      else addToken(tokens, 'mac', normalizeMac(idVal));
+    } else if (domain === 'homewizard') {
+      const m = HOMEWIZARD_MAC_RE.exec(idVal);
+      if (m?.[1]) addToken(tokens, 'mac', normalizeMac(m[1]));
+      else addToken(tokens, 'mac', normalizeMac(idVal));
+    } else if (domain === 'sonos') {
+      const m = SONOS_RINCON_RE.exec(idVal);
+      if (m?.[1]) addToken(tokens, 'mac', normalizeMac(m[1]));
+    } else if (domain === 'esphome' || domain === 'doorbird') {
+      addToken(tokens, 'mac', normalizeMac(idVal));
+    } else if (domain === 'motion_blinds') {
+      const m = MOTIONBLINDS_MAC_RE.exec(idVal);
+      if (m?.[1]) addToken(tokens, 'mac', normalizeMac(m[1]));
+    }
+  }
+
+  return { tokens, impliedIntegrations };
+}
+
+/**
+ * Extracts strictly normalized hardware and protocol identifiers from a native integration device.
+ * Never reads or hashes device name, room, manufacturer, or model.
+ */
+export function extractNativeDeviceIdentifiers(native: NativeDeviceMatchCandidate): NormalizedIdentifierSet {
+  const tokens = new Map<string, HouseMoveMatchProof>();
+  const impliedIntegrations = new Set<HouseIntegrationId>([native.nativeIntegration]);
+  const ids = native.identifiers ?? null;
+
+  if (ids) {
+    for (const m of ids.macs ?? []) addToken(tokens, 'mac', normalizeMac(m));
+    if (ids.serialNumber) addToken(tokens, 'serial', normalizeSerial(ids.serialNumber));
+    if (ids.hueId) addToken(tokens, 'hue_id', normalizeHueId(ids.hueId));
+    if (ids.matterUniqueId) addToken(tokens, 'matter_uid', normalizeMatterUid(ids.matterUniqueId));
+    if (ids.zigbeeIeee) addToken(tokens, 'zigbee_ieee', normalizeZigbeeIeee(ids.zigbeeIeee));
+    if (ids.zwaveNode) addToken(tokens, 'zwave_node', normalizeZwaveNode(ids.zwaveNode));
+    for (const uid of ids.uniqueIds ?? []) {
+      const clean = uid.trim().toLowerCase();
+      if (clean) addToken(tokens, 'integration_uid', `${native.nativeIntegration}:${clean}`);
+    }
+  }
+
+  // Also parse structured hardware/protocol keys from `deviceKey` itself (never from `deviceName`).
+  const key = native.deviceKey.trim();
+  if (key.length > 0) {
+    addToken(tokens, 'integration_uid', `${native.nativeIntegration}:${key.toLowerCase()}`);
+
+    if (HEX_MAC_WITH_SEP_RE.test(key) || MAC_CLEAN_RE.test(key.toLowerCase())) {
+      addToken(tokens, 'mac', normalizeMac(key));
+    }
+    if (native.nativeIntegration === 'hue' && (HUE_UUID_RE.test(key) || HUE_UNIQUEID_RE.test(key))) {
+      addToken(tokens, 'hue_id', normalizeHueId(key));
+    }
+    if (native.nativeIntegration === 'zigbee') {
+      if (HEX_IEEE_WITH_SEP_RE.test(key) || IEEE_CLEAN_RE.test(key.toLowerCase().replace(/^0x/, ''))) {
+        addToken(tokens, 'zigbee_ieee', normalizeZigbeeIeee(key));
+      }
+    }
+    if (native.nativeIntegration === 'zwave') {
+      addToken(tokens, 'zwave_node', normalizeZwaveNode(key));
+    }
+    if (native.nativeIntegration === 'matter') {
+      addToken(tokens, 'matter_uid', normalizeMatterUid(key));
+    }
+    if (native.nativeIntegration === 'shelly') {
+      const m = SHELLY_ID_MAC_RE.exec(key);
+      if (m?.[1]) addToken(tokens, 'mac', normalizeMac(m[1]));
+    }
+    if (native.nativeIntegration === 'homewizard') {
+      const m = HOMEWIZARD_MAC_RE.exec(key);
+      if (m?.[1]) addToken(tokens, 'mac', normalizeMac(m[1]));
+    }
+    if (native.nativeIntegration === 'sonos') {
+      const m = SONOS_RINCON_RE.exec(key);
+      if (m?.[1]) addToken(tokens, 'mac', normalizeMac(m[1]));
+    }
+    if (native.nativeIntegration === 'motionblinds') {
+      const m = MOTIONBLINDS_MAC_RE.exec(key);
+      if (m?.[1]) addToken(tokens, 'mac', normalizeMac(m[1]));
+    }
+  }
+
+  return { tokens, impliedIntegrations };
+}
+
+export interface StrictDeviceMatchResult {
+  haDeviceId: HouseDeviceId;
+  status: 'matched' | 'ambiguous' | 'unmatched';
+  match: NativeDeviceMatchCandidate | null;
+  proofs: HouseMoveMatchProof[];
+  candidateKeys: string[];
+}
+
+function intersectProofs(a: NormalizedIdentifierSet, b: NormalizedIdentifierSet): HouseMoveMatchProof[] {
+  const proofs: HouseMoveMatchProof[] = [];
+  for (const [tokenKey, proof] of a.tokens) {
+    if (b.tokens.has(tokenKey)) proofs.push(proof);
+  }
+  return proofs.sort((x, y) => x.kind.localeCompare(y.kind) || x.value.localeCompare(y.value));
+}
+
+/**
+ * Strictly matches Home Assistant devices to native devices by hardware/protocol identifiers only.
+ *
+ * - Never matches by name, room, manufacturer, or model.
+ * - If an HA device implies specific native integration(s), only candidates from those integration(s)
+ *   are eligible.
+ * - Any HA device matching more than one native device is marked `ambiguous`.
+ * - Any native device matched by more than one HA device marks all those HA devices `ambiguous`.
+ */
+export function matchHaAndNativeDevices(
+  haDevices: readonly HaDeviceMatchCandidate[],
+  nativeDevices: readonly NativeDeviceMatchCandidate[],
+): StrictDeviceMatchResult[] {
+  const haExtracted = haDevices.map((ha) => ({ ha, idSet: extractHaDeviceIdentifiers(ha) }));
+  const nativeExtracted = nativeDevices.map((native) => ({
+    native,
+    compositeKey: `${native.nativeSourceId}\u0000${native.deviceKey}`,
+    idSet: extractNativeDeviceIdentifiers(native),
+  }));
+
+  const rawMatches = new Map<
+    HouseDeviceId,
+    { native: NativeDeviceMatchCandidate; compositeKey: string; proofs: HouseMoveMatchProof[] }[]
+  >();
+  const nativeClaimants = new Map<string, Set<HouseDeviceId>>();
+
+  for (const { ha, idSet: haIds } of haExtracted) {
+    const hits: {
+      native: NativeDeviceMatchCandidate;
+      compositeKey: string;
+      proofs: HouseMoveMatchProof[];
+    }[] = [];
+
+    if (haIds.tokens.size > 0) {
+      for (const { native, compositeKey, idSet: natIds } of nativeExtracted) {
+        if (haIds.impliedIntegrations.size > 0 && !haIds.impliedIntegrations.has(native.nativeIntegration)) {
+          continue;
+        }
+        const proofs = intersectProofs(haIds, natIds);
+        if (proofs.length === 0) continue;
+        hits.push({ native, compositeKey, proofs });
+        let claimants = nativeClaimants.get(compositeKey);
+        if (!claimants) {
+          claimants = new Set();
+          nativeClaimants.set(compositeKey, claimants);
+        }
+        claimants.add(ha.deviceId);
+      }
+    }
+
+    rawMatches.set(ha.deviceId, hits);
+  }
+
+  return haDevices.map((ha) => {
+    const hits = rawMatches.get(ha.deviceId) ?? [];
+    if (hits.length === 0) {
+      return {
+        haDeviceId: ha.deviceId,
+        status: 'unmatched',
+        match: null,
+        proofs: [],
+        candidateKeys: [],
+      };
+    }
+    if (hits.length > 1) {
+      return {
+        haDeviceId: ha.deviceId,
+        status: 'ambiguous',
+        match: null,
+        proofs: [],
+        candidateKeys: hits.map((h) => h.native.deviceKey).sort(),
+      };
+    }
+    const only = hits[0] as (typeof hits)[number];
+    const claimants = nativeClaimants.get(only.compositeKey);
+    if (claimants && claimants.size > 1) {
+      return {
+        haDeviceId: ha.deviceId,
+        status: 'ambiguous',
+        match: null,
+        proofs: [],
+        candidateKeys: [only.native.deviceKey],
+      };
+    }
+    return {
+      haDeviceId: ha.deviceId,
+      status: 'matched',
+      match: only.native,
+      proofs: only.proofs,
+      candidateKeys: [only.native.deviceKey],
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 3. Deterministic capability matching
+// ---------------------------------------------------------------------------------------------------------------
+
+const UNIT_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  '°c': 'c',
+  '℃': 'c',
+  c: 'c',
+  celsius: 'c',
+  '°f': 'f',
+  '℉': 'f',
+  f: 'f',
+  fahrenheit: 'f',
+  w: 'w',
+  watt: 'w',
+  watts: 'w',
+  kw: 'kw',
+  wh: 'wh',
+  kwh: 'kwh',
+  '%': '%',
+  percent: '%',
+  v: 'v',
+  volt: 'v',
+  volts: 'v',
+  a: 'a',
+  amp: 'a',
+  amps: 'a',
+  ma: 'ma',
+  lx: 'lx',
+  lux: 'lx',
+  ppm: 'ppm',
+  ppb: 'ppb',
+  hpa: 'hpa',
+  mbar: 'hpa',
+  pa: 'pa',
+  bar: 'bar',
+  dbm: 'dbm',
+  db: 'db',
+  hz: 'hz',
+  s: 's',
+  sec: 's',
+  min: 'min',
+  h: 'h',
+  'm/s': 'm/s',
+  'km/h': 'km/h',
+  'm³': 'm3',
+  m3: 'm3',
+  l: 'l',
+  'l/min': 'l/min',
+});
+
+export function normalizeCapabilityUnit(unit: string | null | undefined): string | null {
+  if (!unit) return null;
+  const trimmed = unit.trim().toLowerCase();
+  if (!trimmed) return null;
+  return UNIT_ALIASES[trimmed] ?? trimmed;
+}
+
+function normalizeDeviceClass(dc: string | null | undefined): string | null {
+  if (!dc) return null;
+  const trimmed = dc.trim().toLowerCase();
+  return trimmed || null;
+}
+
+const READING_KINDS: ReadonlySet<HouseCapabilityKind> = new Set(['sensor', 'binary', 'energy']);
+
+export interface HaCapabilityMatchInput {
+  id: HouseCapabilityId;
+  externalId: string;
+  entityId: string | null;
+  name: string;
+  kind: HouseCapabilityKind;
+  meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'unit' | 'doorKind' | 'isContact'>;
+}
+
+export interface NativeCapabilityMatchInput {
+  key: string;
+  name: string;
+  kind: HouseCapabilityKind;
+  meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'unit' | 'doorKind' | 'isContact'>;
+}
+
+function isDoorCoverCap(cap: {
+  kind: HouseCapabilityKind;
+  meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'doorKind'>;
+}): boolean {
+  if (cap.kind !== 'cover') return false;
+  if (cap.meta.doorKind === 'cover') return true;
+  const dc = normalizeDeviceClass(cap.meta.deviceClass);
+  return Boolean(dc && DOOR_COVER_CLASSES.has(dc));
+}
+
+function isContactBinaryCap(cap: {
+  kind: HouseCapabilityKind;
+  meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'isContact'>;
+}): boolean {
+  if (cap.kind !== 'binary') return false;
+  if (cap.meta.isContact) return true;
+  const dc = normalizeDeviceClass(cap.meta.deviceClass);
+  return dc === 'door' || dc === 'garage_door' || dc === 'window' || dc === 'opening';
+}
+
+function suffixScore(ha: HaCapabilityMatchInput, nat: NativeCapabilityMatchInput): number {
+  const haName = ha.name.trim().toLowerCase();
+  const natName = nat.name.trim().toLowerCase();
+  if (haName && haName === natName) return 3;
+  const haEnt = (ha.entityId ?? ha.externalId).toLowerCase();
+  const natKey = nat.key.toLowerCase();
+  const haNum = /(\d+)$/.exec(haEnt)?.[1] ?? /(\d+)$/.exec(haName)?.[1];
+  const natNum = /(\d+)$/.exec(natKey)?.[1] ?? /(\d+)$/.exec(natName)?.[1];
+  if (haNum && natNum && haNum === natNum) return 2;
+  if (haEnt.endsWith(`_${natKey}`) || haEnt.endsWith(`.${natKey}`)) return 1;
+  return 0;
+}
+
+/**
+ * Matches one device's Home Assistant capabilities to the native device's capabilities.
+ *
+ * - Controls match by kind (and compatible cover/door classification).
+ * - Readings (`sensor`, `binary`, `energy`) match by kind + deviceClass + normalized unit.
+ * - Returns matched pairs plus explicit lists of unmatched HA capabilities and new native capabilities.
+ */
+export function matchDeviceCapabilities(
+  nativeDeviceKey: string,
+  haCapabilities: readonly HaCapabilityMatchInput[],
+  nativeCapabilities: readonly NativeCapabilityMatchInput[],
+): {
+  matched: HouseCapabilityMatch[];
+  unmatchedHa: HouseUnmatchedHaCapability[];
+  unmatchedNative: HouseUnmatchedNativeCapability[];
+} {
+  const matched: HouseCapabilityMatch[] = [];
+  const usedHa = new Set<string>();
+  const usedNat = new Set<string>();
+
+  const claim = (ha: HaCapabilityMatchInput, nat: NativeCapabilityMatchInput) => {
+    usedHa.add(ha.id);
+    usedNat.add(nat.key);
+    matched.push({
+      haCapabilityId: ha.id,
+      haExternalId: ha.externalId,
+      haEntityId: ha.entityId,
+      haName: ha.name,
+      nativeCapabilityKey: nat.key,
+      nativeExternalId: encodeNativeCapabilityId(nativeDeviceKey, nat.key),
+      nativeName: nat.name,
+      kind: ha.kind,
+      deviceClass: normalizeDeviceClass(nat.meta.deviceClass) ?? normalizeDeviceClass(ha.meta.deviceClass),
+      unit: nat.meta.unit ?? ha.meta.unit ?? null,
+    });
+  };
+
+  const scoreCandidate = (
+    ha: HaCapabilityMatchInput,
+    nat: NativeCapabilityMatchInput,
+    pass: 'strict' | 'relaxed',
+  ): number => {
+    if (ha.kind !== nat.kind) return -1;
+
+    const haDc = normalizeDeviceClass(ha.meta.deviceClass);
+    const natDc = normalizeDeviceClass(nat.meta.deviceClass);
+    const haUnit = normalizeCapabilityUnit(ha.meta.unit);
+    const natUnit = normalizeCapabilityUnit(nat.meta.unit);
+
+    if (READING_KINDS.has(ha.kind)) {
+      if (ha.kind === 'binary') {
+        if (isContactBinaryCap(ha) !== isContactBinaryCap(nat)) return -1;
+      }
+      if (pass === 'strict') {
+        if (haDc !== natDc) return -1;
+        if (haUnit !== natUnit) return -1;
+        // Require at least one distinguishing attribute (deviceClass, unit, or unique reading of its kind).
+        if (!haDc && !haUnit && ha.kind !== 'binary') {
+          const sameKindHa = haCapabilities.filter((c) => c.kind === ha.kind).length;
+          const sameKindNat = nativeCapabilities.filter((c) => c.kind === nat.kind).length;
+          if (sameKindHa > 1 || sameKindNat > 1) return -1;
+        }
+        return 100 + suffixScore(ha, nat);
+      }
+      // Relaxed reading match: never conflict on explicit deviceClass or explicit unit.
+      if (haDc && natDc && haDc !== natDc) return -1;
+      if (haUnit && natUnit && haUnit !== natUnit) return -1;
+      // Require either deviceClass match or unit match (don't pair two unrelated readings).
+      if ((haDc && haDc === natDc) || (haUnit && haUnit === natUnit)) {
+        return 50 + (haDc && haDc === natDc ? 10 : 0) + (haUnit && haUnit === natUnit ? 10 : 0) + suffixScore(ha, nat);
+      }
+      return -1;
+    }
+
+    // Controls: never pair a door cover with a non-door blind.
+    if (ha.kind === 'cover' && isDoorCoverCap(ha) !== isDoorCoverCap(nat)) return -1;
+
+    if (pass === 'strict') {
+      if (haDc !== natDc) return -1;
+      return 100 + suffixScore(ha, nat);
+    }
+
+    // Relaxed control match: allow matching when one side omits deviceClass.
+    if (haDc && natDc && haDc !== natDc) return -1;
+    return 50 + suffixScore(ha, nat);
+  };
+
+  for (const pass of ['strict', 'relaxed'] as const) {
+    const pairs: { ha: HaCapabilityMatchInput; nat: NativeCapabilityMatchInput; score: number }[] = [];
+    for (const ha of haCapabilities) {
+      if (usedHa.has(ha.id)) continue;
+      for (const nat of nativeCapabilities) {
+        if (usedNat.has(nat.key)) continue;
+        const score = scoreCandidate(ha, nat, pass);
+        if (score >= 0) pairs.push({ ha, nat, score });
+      }
+    }
+    pairs.sort(
+      (a, b) =>
+        b.score - a.score ||
+        a.ha.id.localeCompare(b.ha.id) ||
+        a.nat.key.localeCompare(b.nat.key),
+    );
+    for (const p of pairs) {
+      if (usedHa.has(p.ha.id) || usedNat.has(p.nat.key)) continue;
+      claim(p.ha, p.nat);
+    }
+  }
+
+  const haOrder = new Map(haCapabilities.map((c, idx) => [c.id, idx]));
+  matched.sort((a, b) => (haOrder.get(a.haCapabilityId) ?? 0) - (haOrder.get(b.haCapabilityId) ?? 0));
+
+  const unmatchedHa: HouseUnmatchedHaCapability[] = haCapabilities
+    .filter((c) => !usedHa.has(c.id))
+    .map((c) => ({
+      capabilityId: c.id,
+      entityId: c.entityId,
+      name: c.name,
+      kind: c.kind,
+      deviceClass: c.meta.deviceClass ?? null,
+      unit: c.meta.unit ?? null,
+    }));
+
+  const unmatchedNative: HouseUnmatchedNativeCapability[] = nativeCapabilities
+    .filter((c) => !usedNat.has(c.key))
+    .map((c) => ({
+      capabilityKey: c.key,
+      name: c.name,
+      kind: c.kind,
+      deviceClass: c.meta.deviceClass ?? null,
+      unit: c.meta.unit ?? null,
+    }));
+
+  return { matched, unmatchedHa, unmatchedNative };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 4. Older Whombat automation rewriting (home_state trigger & run_action step -> house model)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface MovingEntityRewriteTarget {
+  haEntityId: string;
+  matched: boolean;
+  deviceId: HouseDeviceId;
+  capabilityId: HouseCapabilityId;
+  /** Post-move capability info used to verify state expressibility and allowlist rules. */
+  capabilityInfo: HouseAutomationCapabilityInfo | null;
+}
+
+export type OlderAutomationRewriteResult =
+  | { relevant: false }
+  | {
+      relevant: true;
+      canRewrite: true;
+      definition: AutomationDefinition;
+    }
+  | {
+      relevant: true;
+      canRewrite: false;
+      refusalCode: HouseMoveAutomationRefusalCode;
+      entityId: string | null;
+      stepId: string | null;
+      allowlistCode: string | null;
+    };
+
+const COVER_STATES = new Set(['open', 'opening', 'closed', 'closing', 'stopped', 'unavailable']);
+const LOCK_STATES = new Set(['locked', 'unlocked', 'locking', 'unlocking', 'jammed', 'unavailable']);
+const ALARM_STATES = new Set([
+  'disarmed',
+  'armed_home',
+  'armed_away',
+  'armed_night',
+  'armed_vacation',
+  'armed_custom_bypass',
+  'pending',
+  'arming',
+  'triggered',
+  'unavailable',
+]);
+const MEDIA_STATES = new Set(['playing', 'paused', 'idle', 'off', 'on', 'standby', 'buffering', 'unavailable']);
+const ENERGY_STATES = new Set(['import', 'export', 'idle', 'unavailable']);
+
+function mapHaStateToHouseToken(cap: HouseAutomationCapabilityInfo, rawState: string): string | null {
+  const s = rawState.trim().toLowerCase();
+  if (!s) return null;
+
+  switch (cap.kind) {
+    case 'light':
+    case 'switch':
+    case 'fan':
+      if (s === 'on' || s === 'off' || s === 'unavailable') return s;
+      return null;
+    case 'valve':
+      if (s === 'open' || s === 'on') return 'on';
+      if (s === 'closed' || s === 'off') return 'off';
+      if (s === 'unavailable') return 'unavailable';
+      return null;
+    case 'binary': {
+      const contact = isContactBinaryCap(cap);
+      if (s === 'unavailable') return 'unavailable';
+      if (contact) {
+        if (s === 'on' || s === 'open') return 'open';
+        if (s === 'off' || s === 'closed') return 'closed';
+        return null;
+      }
+      if (s === 'on' || s === 'off') return s;
+      return null;
+    }
+    case 'cover':
+      return COVER_STATES.has(s) ? s : null;
+    case 'lock':
+      return LOCK_STATES.has(s) ? s : null;
+    case 'alarm':
+      return ALARM_STATES.has(s) ? s : null;
+    case 'climate':
+      return s;
+    case 'media':
+      return MEDIA_STATES.has(s) ? s : null;
+    case 'sensor':
+      return s;
+    case 'energy':
+      if (ENERGY_STATES.has(s)) return s;
+      return Number.isFinite(Number(s)) ? s : null;
+    case 'camera':
+    case 'button':
+    case 'scene':
+      return null;
+  }
+}
+
+const HA_TRIGGER_PATHS = new Set(['trigger.entity', 'trigger.connectionId', 'trigger.connection']);
+
+function textUsesHaTriggerField(text: string): boolean {
+  for (const path of templatePaths(text)) {
+    if (HA_TRIGGER_PATHS.has(path)) return true;
+  }
+  return false;
+}
+
+function exprUsesHaTriggerField(expr: string): boolean {
+  try {
+    const ast = parseExpr(expr);
+    const walk = (node: unknown): boolean => {
+      if (!node || typeof node !== 'object') return false;
+      const n = node as Record<string, unknown>;
+      if (n.kind === 'path' && Array.isArray(n.parts)) {
+        const joined = n.parts.join('.');
+        if (HA_TRIGGER_PATHS.has(joined)) return true;
+      }
+      for (const v of Object.values(n)) {
+        if (Array.isArray(v)) {
+          if (v.some((item) => walk(item))) return true;
+        } else if (v && typeof v === 'object') {
+          if (walk(v)) return true;
+        }
+      }
+      return false;
+    };
+    return walk(ast);
+  } catch {
+    return false;
+  }
+}
+
+function stepUsesHaTriggerField(step: AutomationStep): boolean {
+  switch (step.kind) {
+    case 'dispatch_agent':
+      return (
+        textUsesHaTriggerField(step.prompt) ||
+        Boolean(step.workspace?.branch && textUsesHaTriggerField(step.workspace.branch)) ||
+        Boolean(step.workspace?.pullRequest && textUsesHaTriggerField(step.workspace.pullRequest))
+      );
+    case 'post_message':
+      return textUsesHaTriggerField(step.text);
+    case 'request_approval':
+      return (
+        textUsesHaTriggerField(step.title) ||
+        textUsesHaTriggerField(step.details) ||
+        Boolean(step.bindBranch && textUsesHaTriggerField(step.bindBranch.branch))
+      );
+    case 'condition':
+      return exprUsesHaTriggerField(step.if);
+    case 'open_pull_request':
+      return (
+        textUsesHaTriggerField(step.branch) ||
+        textUsesHaTriggerField(step.title) ||
+        textUsesHaTriggerField(step.body)
+      );
+    case 'http_callback':
+      return textUsesHaTriggerField(step.body);
+    case 'github_comment':
+      return textUsesHaTriggerField(step.number) || textUsesHaTriggerField(step.text);
+    case 'merge_pull_request':
+      return textUsesHaTriggerField(step.number);
+    case 'tracker_update':
+    case 'tracker_reply':
+    case 'tracker_decision':
+      return textUsesHaTriggerField(step.report);
+    case 'wait':
+    case 'connection_actions':
+    case 'run_action':
+    case 'house':
+      return false;
+  }
+}
+
+function stepMatchesHaEntity(step: AutomationStep, haConnectionId: string): string | null {
+  if (step.kind !== 'run_action') return null;
+  if (step.thing !== `connection:${haConnectionId}`) return null;
+  if (!step.target) return null;
+  return step.target.trim().toLowerCase();
+}
+
+/**
+ * Checks whether an older Whombat automation names any moving device entity on `haConnectionId`,
+ * and if so rewrites its matching `home_state` triggers and `run_action` steps into canonical house
+ * model triggers and steps.
+ *
+ * The rewritten definition is structurally equal to one authored directly for the house device after
+ * the move. Any unexpressible state, unmatched entity, HA scene/script, disallowed action, or HA
+ * trigger template reference stops the move with a structured `refusalCode`.
+ */
+export function rewriteOlderAutomation(input: {
+  definition: AutomationDefinition;
+  haConnectionId: string;
+  entities: ReadonlyMap<string, MovingEntityRewriteTarget>;
+  houseClimateLimits?: HouseClimateLimits | null;
+  houseTempUnit?: HouseTempUnit;
+}): OlderAutomationRewriteResult {
+  const { definition, haConnectionId, entities } = input;
+  let relevant = false;
+  let rewroteHomeStateTrigger = false;
+
+  const nextTriggers: AutomationTrigger[] = [];
+  for (const t of definition.triggers) {
+    if (t.kind === 'home_state' && t.connectionId === haConnectionId) {
+      const entKey = t.entity.trim().toLowerCase();
+      const target = entities.get(entKey);
+      if (target) {
+        relevant = true;
+        if (!target.matched || !target.capabilityInfo) {
+          return {
+            relevant: true,
+            canRewrite: false,
+            refusalCode: 'unmatched_entity',
+            entityId: entKey,
+            stepId: null,
+            allowlistCode: null,
+          };
+        }
+        const mappedTo = mapHaStateToHouseToken(target.capabilityInfo, t.to);
+        const mappedFrom =
+          t.from !== undefined ? mapHaStateToHouseToken(target.capabilityInfo, t.from) : undefined;
+        if (mappedTo === null || (t.from !== undefined && mappedFrom === null)) {
+          return {
+            relevant: true,
+            canRewrite: false,
+            refusalCode: 'trigger_state_unsupported',
+            entityId: entKey,
+            stepId: null,
+            allowlistCode: null,
+          };
+        }
+        rewroteHomeStateTrigger = true;
+        const rewrittenTrigger: HouseTrigger = {
+          kind: 'house',
+          trigger: {
+            kind: 'state',
+            deviceId: target.deviceId,
+            capabilityId: target.capabilityId,
+            to: mappedTo,
+            ...(mappedFrom !== undefined ? { from: mappedFrom } : {}),
+            ...(t.forMinutes !== undefined ? { forSeconds: t.forMinutes * 60 } : {}),
+          },
+        };
+        nextTriggers.push(rewrittenTrigger);
+        continue;
+      }
+    }
+    nextTriggers.push(t);
+  }
+
+  const nextSteps: AutomationStep[] = [];
+  for (const step of definition.steps) {
+    const targetEnt = stepMatchesHaEntity(step, haConnectionId);
+    if (targetEnt && entities.has(targetEnt)) {
+      relevant = true;
+      const runStep = step as RunActionStep;
+      const domain = targetEnt.slice(0, Math.max(0, targetEnt.indexOf('.')));
+      if (domain === 'scene' || domain === 'script') {
+        return {
+          relevant: true,
+          canRewrite: false,
+          refusalCode: 'ha_scene_or_script',
+          entityId: targetEnt,
+          stepId: step.id,
+          allowlistCode: 'ha_scene_or_script_not_allowed',
+        };
+      }
+      const target = entities.get(targetEnt) as MovingEntityRewriteTarget;
+      if (!target.matched || !target.capabilityInfo) {
+        return {
+          relevant: true,
+          canRewrite: false,
+          refusalCode: 'unmatched_entity',
+          entityId: targetEnt,
+          stepId: step.id,
+          allowlistCode: null,
+        };
+      }
+      if (runStep.action !== 'turn_on' && runStep.action !== 'turn_off') {
+        return {
+          relevant: true,
+          canRewrite: false,
+          refusalCode: 'unsupported_direct_target',
+          entityId: targetEnt,
+          stepId: step.id,
+          allowlistCode: null,
+        };
+      }
+
+      const command: HouseActionCommand = { kind: runStep.action };
+      const capInfo = target.capabilityInfo;
+      const allowRes = checkCapabilityActionAllowed(
+        {
+          deviceId: target.deviceId,
+          capabilityId: target.capabilityId,
+          command,
+        },
+        {
+          phase: 'save',
+          triggeredByAlarm: false,
+          houseClimateLimits: input.houseClimateLimits ?? null,
+          houseTempUnit: input.houseTempUnit ?? 'C',
+          getCapability: (devId, capId) =>
+            devId === target.deviceId && capId === target.capabilityId ? capInfo : undefined,
+        },
+      );
+      if (!allowRes.allowed) {
+        return {
+          relevant: true,
+          canRewrite: false,
+          refusalCode: 'action_not_allowed',
+          entityId: targetEnt,
+          stepId: step.id,
+          allowlistCode: allowRes.code,
+        };
+      }
+
+      const rewrittenStep: HouseStep = {
+        id: runStep.id,
+        ...(runStep.name !== undefined ? { name: runStep.name } : {}),
+        ...(runStep.timeoutMinutes !== undefined ? { timeoutMinutes: runStep.timeoutMinutes } : {}),
+        retries: runStep.retries,
+        kind: 'house',
+        step: {
+          kind: 'capability',
+          deviceId: target.deviceId,
+          capabilityId: target.capabilityId,
+          command,
+          onError: runStep.otherwise === 'skip' ? 'continue' : 'stop',
+        },
+      };
+      nextSteps.push(rewrittenStep);
+      continue;
+    }
+    nextSteps.push(step);
+  }
+
+  if (!relevant) return { relevant: false };
+
+  if (rewroteHomeStateTrigger) {
+    for (const step of nextSteps) {
+      if (stepUsesHaTriggerField(step)) {
+        return {
+          relevant: true,
+          canRewrite: false,
+          refusalCode: 'ha_template_reference',
+          entityId: null,
+          stepId: step.id,
+          allowlistCode: null,
+        };
+      }
+    }
+  }
+
+  const candidate: AutomationDefinition = {
+    ...definition,
+    triggers: nextTriggers,
+    steps: nextSteps,
+  };
+  const checked = validateDefinition(candidate);
+  if (!checked.ok) {
+    return {
+      relevant: true,
+      canRewrite: false,
+      refusalCode: 'unsupported_direct_target',
+      entityId: null,
+      stepId: null,
+      allowlistCode: null,
+    };
+  }
+  return {
+    relevant: true,
+    canRewrite: true,
+    definition: checked.definition,
+  };
+}
