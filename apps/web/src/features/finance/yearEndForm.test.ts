@@ -239,6 +239,16 @@ describe('a save’s answer', () => {
     expect(out.draft).toEqual({ note: 'Moved', car: 'none' });
   });
 
+  it('stands on a read of the save’s own version made after it, another legal form, with the typing kept', () => {
+    const sent = formOn(checklist({ version: 0 }), { edited: new Set(['note']), draft: { note: 'Moved' } });
+    const now: YearEndForm = { ...sent, draft: { note: 'Moved in May' } };
+    const read = checklist({ version: 1, formKind: 'eenmanszaak', answers: { note: 'Moved' } });
+    const out = afterYearEndSave(read, now, sent, 'en-GB');
+    expect(out.base).toBe(read);
+    expect(out.edited).toEqual(new Set(['note']));
+    expect(out.draft).toEqual({ note: 'Moved in May' });
+  });
+
   it('is clean when nothing was typed meanwhile', () => {
     const sent = formOn(checklist({ version: 0 }), { edited: new Set(['car']), draft: { car: 'own' } });
     const saved = checklist({ version: 1, answers: { car: 'own' } });

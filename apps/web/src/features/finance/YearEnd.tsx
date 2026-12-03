@@ -181,8 +181,9 @@ function YearEndCard({
           ...(handOver === undefined ? {} : { handedOver: handOver }),
         },
       });
-      putFinanceYearEnd(qc, burrow, res.checklist);
-      setForm((now) => afterYearEndSave(res.checklist, now, sent, locale));
+      // The newest the lists hold after it: a read made after the save wins over its late answer, in the form too.
+      const newest = putFinanceYearEnd(qc, burrow, res.checklist, 'save');
+      setForm((now) => afterYearEndSave(newest, now, sent, locale));
       setStale(false);
       setSaved(true);
     } catch (e) {
@@ -191,10 +192,14 @@ function YearEndCard({
       // Changed elsewhere first: say so, keep what the owner typed over the checklist as it is now, and let them save
       // again knowingly.
       const current = yearEndOfRefusal(refusal);
-      const next = current ?? (newerYearEnd(checklist, sent.base) ? checklist : null);
+      // The newest of the refusal's checklist and the lists': a later read stays when the refusal took long.
+      const next = current
+        ? putFinanceYearEnd(qc, burrow, current, 'refusal')
+        : newerYearEnd(checklist, sent.base)
+          ? checklist
+          : null;
       setStale(true);
       if (!next) return;
-      if (current) putFinanceYearEnd(qc, burrow, current);
       setForm((now) => (newerYearEnd(next, now.base) ? rebaseYearEnd(next, now, locale, expOf(next)) : now));
     }
   };

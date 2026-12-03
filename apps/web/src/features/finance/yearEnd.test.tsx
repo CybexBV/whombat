@@ -441,21 +441,69 @@ describe('the year-end checklist', () => {
     expect(other.status).toBe('ok');
     await services.queryClient.invalidateQueries();
     await waitFor(() => expect(progress(card)).toBe('1/6'));
-    // The late answer comes, with the read after it held back: the card stays on version 2 and saves from it.
+    // The owner answers another question while the answer is late, so the form still has changes when it comes.
+    await user.click(choose(card, 'assets', 'false'));
+    // The late answer comes, with the read after it held back: the card and its form stay on version 2 and save from it.
     holdReads = true;
     replying.release();
     await waitFor(() => expect(handButton(card).hasAttribute('disabled')).toBe(false));
     expect(cachedVersions(services)).toEqual([2]);
     expect(progress(card)).toBe('1/6');
+    expect(choose(card, 'car', 'none').getAttribute('aria-pressed')).toBe('true');
+    expect(choose(card, 'assets', 'false').getAttribute('aria-pressed')).toBe('true');
     await user.type(field(card, 'note'), ' and June');
     await user.click(saveButton(card));
     await waitFor(() => expect(saves(calls)).toHaveLength(3));
     expect(sent(calls, 2)).toMatchObject({
       expectedVersion: 2,
-      answers: { note: 'Moved office in May and June' },
+      answers: { assets: false, note: 'Moved office in May and June' },
     });
     reading.release();
     await waitFor(() => expect(handButton(card).hasAttribute('disabled')).toBe(false));
+    expect(card.querySelector('[data-year-end-stale]')).toBeNull();
+  });
+
+  it('keeps a read made after a save over its late answer of the same version, in the list and the form', async () => {
+    const user = userEvent.setup();
+    const replying = held();
+    let posts = 0;
+    const { calls, services } = open(REPORTS, FINANCE_YEAR_END_MINOR, {
+      after: async (method, path) => {
+        if (method === 'POST' && isYearEnd(path) && ++posts === 1) await replying.promise;
+      },
+    });
+    const card = await card2026();
+    await user.type(field(card, 'note'), 'Moved office in May');
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(1));
+    // Saved on the box as version 1 under the BV, but its answer is late. The legal form changes elsewhere and this page
+    // reads the list again: version 1 still, as an eenmanszaak. The owner goes on typing.
+    await setFormElsewhere(services, 'eenmanszaak');
+    await services.queryClient.invalidateQueries();
+    await waitFor(() => expect(card.querySelector('[data-year-end-form-changed]')).not.toBeNull());
+    await user.type(field(card, 'note'), ' and June');
+    replying.release();
+    await waitFor(() => expect(handButton(card).hasAttribute('disabled')).toBe(false));
+    // The BV answer of the same version never comes back over that read: the eenmanszaak's questions stay.
+    const forms = services.queryClient
+      .getQueriesData<{ checklists: { fiscalYear: number; formKind: string | null }[] }>({
+        predicate: (q) => JSON.stringify(q.queryKey).includes(api.finance.yearEnd.id),
+      })
+      .flatMap(
+        ([, data]) => data?.checklists.filter((c) => c.fiscalYear === 2026).map((c) => c.formKind) ?? [],
+      );
+    expect(forms).toEqual(['eenmanszaak']);
+    await waitFor(() => expect(field(card, 'hours')).not.toBeNull());
+    expect(card.querySelector('[data-year-end-form-changed]')).toBeNull();
+    expect(value(card, 'note')).toBe('Moved office in May and June');
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(2));
+    expect(sent(calls, 1)).toMatchObject({
+      expectedVersion: 1,
+      expectedFormKind: 'eenmanszaak',
+      answers: { note: 'Moved office in May and June' },
+    });
+    await waitFor(() => expect(progress(card)).toBe('0/4'));
     expect(card.querySelector('[data-year-end-stale]')).toBeNull();
   });
 

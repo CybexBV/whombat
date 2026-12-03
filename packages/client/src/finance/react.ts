@@ -355,23 +355,34 @@ const yearEndListsOf =
 /**
  * A year-end checklist as the box has it now (a save's answer, a stale refusal's), put in every list of its business
  * that holds its year: the card shows it at once instead of the list from before while that is read again. Never over
- * a later version already there: an answer that took long can come after a newer read.
+ * a later version already there: an answer that took long can come after a newer read. A save's answer doesn't replace
+ * a copy of its own version either: that version is the save's, so the copy was read after the save and knows as much
+ * or more (a legal form changed since, a new posting). A refusal's checklist replaces one of its version, as the newer
+ * of the two in all likelihood (the save it answers was sent after that list was read). Gives the checklist the lists
+ * hold for the year after it, the newest when they differ, or this one when no list holds the year.
  */
-export function putFinanceYearEnd(qc: QueryClient, burrow: string, checklist: FinanceYearEnd): void {
+export function putFinanceYearEnd(
+  qc: QueryClient,
+  burrow: string,
+  checklist: FinanceYearEnd,
+  from: 'save' | 'refusal',
+): FinanceYearEnd {
+  let held = checklist;
   qc.setQueriesData<ResponseData<typeof f.yearEnd>>(
     { predicate: yearEndListsOf(burrow, checklist.administrationId) },
     (old) =>
       old && {
         ...old,
-        checklists: old.checklists.map((c) =>
-          c.administrationId === checklist.administrationId &&
-          c.fiscalYear === checklist.fiscalYear &&
-          checklist.version >= c.version
-            ? checklist
-            : c,
-        ),
+        checklists: old.checklists.map((c) => {
+          if (c.administrationId !== checklist.administrationId || c.fiscalYear !== checklist.fiscalYear)
+            return c;
+          const keep = c.version > checklist.version || (from === 'save' && c.version === checklist.version);
+          if (keep && c.version >= held.version) held = c;
+          return keep ? c : checklist;
+        }),
       },
   );
+  return held;
 }
 
 /**

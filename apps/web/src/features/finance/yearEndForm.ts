@@ -195,9 +195,10 @@ export function leftOutEdits(form: YearEndForm, formKind: FormKind | null): stri
 }
 
 /**
- * The form once a save is answered: the saved checklist, with every field the owner changed while the save was on its
- * way (`now` against `sent`, the form as it was sent) kept as typed on top of it, still to be saved. A later checklist
- * the form took meanwhile (a read that came before a slow answer) stays: the form never goes back to an older one.
+ * The form once a save is answered: `saved`, the newest checklist known then (the save's answer, or a list read after
+ * it, which wins at the same version), with every field the owner changed while the save was on its way (`now` against
+ * `sent`, the form as it was sent) kept as typed on top of it, still to be saved. A later version the form took meanwhile
+ * stays: the form never goes back to an older one.
  */
 export function afterYearEndSave(
   saved: FinanceYearEnd,
@@ -205,7 +206,7 @@ export function afterYearEndSave(
   sent: YearEndForm,
   locale: string,
 ): YearEndForm {
-  const base = newerYearEnd(now.base, saved) ? now.base : saved;
+  const base = now.base.version > saved.version ? now.base : saved;
   const still = new Set(
     [...now.edited].filter((key) => !sent.edited.has(key) || valueIn(now, key) !== valueIn(sent, key)),
   );
