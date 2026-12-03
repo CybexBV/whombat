@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@whombat/core": "workspace:*",
+    "hap-nodejs": "^0.14.3",
     "zod": "^4.6.5"
   },
   "devDependencies": {
