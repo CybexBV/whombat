@@ -663,4 +663,231 @@ describe('KNX grouping, DPT mapping, state updates, and action planning', () => 
     expect(officeAc?.kind).toBe('climate');
     expect(officeAc?.hvacModes).toEqual(['auto', 'heat', 'cool', 'off', 'fan_only', 'dry']);
   });
+
+  it('guards multilingual compound doors/gates across light/outlet, cover, and contact classes while keeping false friends non-doors', () => {
+    const ga = (address: string, name: string, dpt: string, groupPath: string[]) => ({
+      id: null,
+      address,
+      name,
+      dpt,
+      groupPath,
+      description: null,
+    });
+    const classify = (
+      cap: ReturnType<typeof toNativeDevices>[number]['capabilities'][number],
+      room: string | null,
+    ) =>
+      classifyCapability({
+        kind: cap.kind,
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        entityDeviceClass: (cap.meta.deviceClass as string | null) ?? null,
+        name: cap.name,
+        roomName: room,
+        readOnly: cap.readOnly,
+      });
+
+    // 1. Light/outlet guard across EN, DE, NL, FR (even inside lighting folders) + false friends stay lights.
+    const switchProject: EtsProject = {
+      format: 'xml',
+      name: null,
+      functions: [],
+      groupAddresses: [
+        ga('1/1/1', 'Frontdoor opener', '1.001', ['Lighting', 'Outside']),
+        ga('1/1/2', 'Hoftor', '1.001', ['Beleuchtung', 'Außen']),
+        ga('1/1/3', 'Tuinhek', '1.001', ['Verlichting', 'Buiten']),
+        ga('1/1/4', 'Portail', '1.001', ['Lumière', 'Extérieur']),
+        ga('1/1/5', 'Slagboom', '1.001', ['Verlichting', 'Oprit']),
+        ga('1/1/6', 'Hoftor LED', '1.001', ['Außen', 'Sonstiges']),
+        ga('1/1/7', 'Schaltaktor Kanal A Licht', '1.001', ['Beleuchtung', 'EG']),
+        ga('1/1/8', 'Ventilator', '1.001', ['Licht', 'Bad']),
+        ga('1/1/9', 'Türkis LED', '1.001', ['Licht', 'Wohnzimmer']),
+        ga('1/1/10', 'Bibliotheek lamp', '1.001', ['Verlichting', 'Binnen']),
+        ga('1/1/11', 'Apotheke Licht', '1.001', ['Beleuchtung', 'EG']),
+        ga('1/1/12', 'Motor outlet', '1.001', ['Utility']),
+      ],
+    };
+    const switchDevs = toNativeDevices(groupEtsProject(switchProject));
+    for (const doorName of ['Frontdoor opener', 'Hoftor', 'Tuinhek', 'Portail', 'Slagboom', 'Hoftor LED']) {
+      const dev = switchDevs.find((d) => d.name === doorName);
+      const cap = dev?.capabilities[0];
+      if (!dev || !cap) throw new Error(`missing ${doorName}`);
+      expect(cap.kind, doorName).toBe('switch');
+      expect(cap.meta.deviceClass, doorName).toBeNull();
+      expect(classify(cap, dev.suggestedRoom), doorName).toMatchObject({
+        seenWith: 'doors',
+        actedWith: 'doors',
+        doorKind: 'pulse',
+      });
+    }
+    for (const okLight of [
+      'Schaltaktor Kanal A Licht',
+      'Ventilator',
+      'Türkis LED',
+      'Bibliotheek lamp',
+      'Apotheke Licht',
+    ]) {
+      const dev = switchDevs.find((d) => d.name === okLight);
+      const cap = dev?.capabilities[0];
+      if (!dev || !cap) throw new Error(`missing ${okLight}`);
+      expect(cap.kind, okLight).toBe('light');
+      expect(classify(cap, dev.suggestedRoom), okLight).toMatchObject({
+        seenWith: 'see',
+        actedWith: 'use',
+        doorKind: null,
+      });
+    }
+    const motorOutlet = switchDevs.find((d) => d.name === 'Motor outlet');
+    expect(motorOutlet?.capabilities[0]?.kind).toBe('switch');
+    expect(motorOutlet?.capabilities[0]?.meta.deviceClass).toBe('outlet');
+
+    // 2. Cover class: gate/garage word in the device's own name beats a shutter folder across EN, DE, NL, FR.
+    const coverCases: [string, string[], 'gate' | 'garage'][] = [
+      ['Drivewaygate', ['Shutters', 'Outside'], 'gate'],
+      ['Hoftor', ['Rollladen', 'Außen'], 'gate'],
+      ['Tuinhek', ['Rolluiken', 'Buiten'], 'gate'],
+      ['Garagepoort', ['Rolluiken', 'Buiten'], 'garage'],
+      ['Portail', ['Volets', 'Extérieur'], 'gate'],
+      ['Rolltor', ['Rollladen', 'Garage'], 'gate'],
+    ];
+    for (const [idx, [name, path, expectedClass]] of coverCases.entries()) {
+      const proj: EtsProject = {
+        format: 'xml',
+        name: null,
+        functions: [],
+        groupAddresses: [
+          ga(`2/1/${idx + 1}`, `${name} Auf/Ab`, '1.008', path),
+          ga(`2/2/${idx + 1}`, `${name} Stopp`, '1.007', path),
+        ],
+      };
+      const dev = toNativeDevices(groupEtsProject(proj))[0];
+      const cap = dev?.capabilities[0];
+      if (!dev || !cap) throw new Error(`missing cover ${name}`);
+      expect(cap.kind, name).toBe('cover');
+      expect(cap.meta.deviceClass, name).toBe(expectedClass);
+      expect(classify(cap, dev.suggestedRoom), name).toMatchObject({
+        seenWith: 'doors',
+        actedWith: 'doors',
+        doorKind: 'cover',
+      });
+    }
+    // False-friend cover stays everyday shutter.
+    const motorShutterProj: EtsProject = {
+      format: 'xml',
+      name: null,
+      functions: [],
+      groupAddresses: [ga('2/3/1', 'Rollladen Motor Auf/Ab', '1.008', ['Rollladen', 'EG'])],
+    };
+    const motorShutter = toNativeDevices(groupEtsProject(motorShutterProj))[0];
+    expect(motorShutter?.capabilities[0]?.meta.deviceClass).toBe('shutter');
+
+    // 3. Contact class: sets door/garage_door from device/GA name so Contact rename still classifies as doors.
+    const contactProject: EtsProject = {
+      format: 'xml',
+      name: null,
+      functions: [],
+      groupAddresses: [
+        ga('6/0/1', 'Frontdoor', '1.001', ['Security', 'Hall']),
+        ga('6/0/2', 'Frontdoor contact', '1.019', ['Security', 'Hall']),
+        ga('6/0/3', 'Haustür', '1.001', ['Sicherheit', 'Flur']),
+        ga('6/0/4', 'Haustür Kontakt', '1.019', ['Sicherheit', 'Flur']),
+        ga('6/0/5', 'Voordeur', '1.001', ['Beveiliging', 'Hal']),
+        ga('6/0/6', 'Voordeur contact', '1.019', ['Beveiliging', 'Hal']),
+        ga('6/0/7', 'Garagepoort', '1.001', ['Buiten', 'Oprit']),
+        ga('6/0/8', 'Garagepoort status', '1.019', ['Buiten', 'Oprit']),
+        ga('6/0/9', 'Portail', '1.001', ['Extérieur']),
+        ga('6/0/10', 'Portail contact', '1.019', ['Extérieur']),
+        ga('6/0/11', 'Bibliotheek raam contact', '1.019', ['Binnen']),
+      ],
+    };
+    const contactDevs = toNativeDevices(groupEtsProject(contactProject));
+    for (const [name, expectedDc] of [
+      ['Frontdoor', 'door'],
+      ['Haustür', 'door'],
+      ['Voordeur', 'door'],
+      ['Garagepoort', 'garage_door'],
+      ['Portail', 'door'],
+    ] as const) {
+      const dev = contactDevs.find((d) => d.name === name);
+      const contactCap = dev?.capabilities.find((c) => c.kind === 'binary');
+      if (!dev || !contactCap) throw new Error(`missing contact on ${name}`);
+      expect(contactCap.name, name).toBe('Contact');
+      expect(contactCap.meta.nameKey, name).toBe('contact');
+      expect(contactCap.meta.deviceClass, name).toBe(expectedDc);
+      // Even with a neutral room name and renamed capability "Contact", deviceClass guarantees doors gate.
+      expect(classify(contactCap, 'Hal'), name).toMatchObject({ seenWith: 'doors', isContact: true });
+    }
+    const bibWindow = contactDevs.find((d) => d.name === 'Bibliotheek raam')?.capabilities[0];
+    expect(bibWindow?.meta.deviceClass).toBe('window');
+  });
+
+  it('reports closing/opening without a fabricated position for a statusless door-class cover position command', () => {
+    const project: EtsProject = {
+      format: 'xml',
+      name: null,
+      functions: [],
+      groupAddresses: [
+        {
+          id: null,
+          address: '2/4/1',
+          name: 'Garage door position',
+          dpt: '5.001',
+          groupPath: ['Outside'],
+          description: null,
+        },
+      ],
+    };
+    const dev = groupEtsProject(project)[0];
+    const cap = dev?.capabilities[0];
+    if (!cap) throw new Error('missing garage door cover capability');
+    expect(cap.kind).toBe('cover');
+    expect(cap.deviceClass).toBe('garage');
+    expect(cap.addresses.moveGa).toBeUndefined();
+    expect(cap.addresses.positionStatusGa).toBeUndefined();
+
+    // Own close command (KNX 100%) reports closing and never fabricates position: 0 or closed.
+    const closing = applyTelegramToCapability(
+      cap,
+      null,
+      tg('2/4/1', '5.001', 100),
+      '2026-01-15T12:00:00.000Z',
+      true,
+    );
+    expect(closing?.state.coverState).toBe('closing');
+    expect(closing?.state.position).toBeUndefined();
+
+    // Own open command (KNX 0%) reports opening and never fabricates position: 100 or open.
+    const opening = applyTelegramToCapability(
+      cap,
+      closing?.state ?? null,
+      tg('2/4/1', '5.001', 0),
+      '2026-01-15T12:00:01.000Z',
+      true,
+    );
+    expect(opening?.state.coverState).toBe('opening');
+    expect(opening?.state.position).toBeUndefined();
+
+    // A remote bus report (fromSelf=false) updates the actual reported position and closed/open state.
+    const reported = applyTelegramToCapability(
+      cap,
+      opening?.state ?? null,
+      tg('2/4/1', '5.001', 100, ApciType.GROUP_VALUE_RESPONSE),
+      '2026-01-15T12:00:05.000Z',
+      false,
+    );
+    expect(reported?.state).toMatchObject({ position: 0, coverState: 'closed' });
+
+    // Subsequent own open command drops the old final position and reports opening.
+    const reopening = applyTelegramToCapability(
+      cap,
+      reported?.state ?? null,
+      tg('2/4/1', '5.001', 0),
+      '2026-01-15T12:00:06.000Z',
+      true,
+    );
+    expect(reopening?.state.coverState).toBe('opening');
+    expect(reopening?.state.position).toBeUndefined();
+  });
 });

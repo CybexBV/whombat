@@ -532,6 +532,7 @@ interface InFlightTunnelSend {
   retry: boolean;
   expectConfirm: boolean;
   attempts: number;
+  sent: boolean;
   acked: boolean;
   frame: Uint8Array;
   ackTimer: { cancel(): void } | null;
@@ -680,7 +681,10 @@ export class KnxBusClient {
       this.inFlight = null;
       cur.ackTimer?.cancel();
       cur.confirmTimer?.cancel();
-      cur.resolve(cur.acked ? { outcome: 'not_confirmed', detail } : { outcome: 'failed', reason, detail });
+      // Any frame already put on the wire without an ACK or confirmation may have acted on the bus.
+      cur.resolve(
+        cur.sent || cur.acked ? { outcome: 'not_confirmed', detail } : { outcome: 'failed', reason, detail },
+      );
     }
     while (this.sendQueue.length > 0) {
       const next = this.sendQueue.shift() as PendingSend;
@@ -1139,6 +1143,7 @@ export class KnxBusClient {
       retry: next.opts.retry,
       expectConfirm: next.opts.expectConfirm,
       attempts: 0,
+      sent: false,
       acked: this.opts.mode === 'tunnel_tcp',
       frame,
       ackTimer: null,
@@ -1160,6 +1165,7 @@ export class KnxBusClient {
       return;
     }
     this.sendSeq = (this.sendSeq + 1) & 0xff;
+    flight.sent = true;
     void this.tcpSock
       .write(flight.frame)
       .then(() => {
@@ -1191,14 +1197,19 @@ export class KnxBusClient {
       return;
     }
     flight.attempts++;
+    flight.sent = true;
     const ep = this.dataEndpoint;
     void this.udpSock.send(flight.frame, ep.port, ep.host).catch((err) => {
       if (this.inFlight === flight) {
-        this.finishInFlight({
-          outcome: 'failed',
-          reason: 'not_reached',
-          detail: err instanceof Error ? err.message : null,
-        });
+        this.finishInFlight(
+          flight.attempts > 1
+            ? { outcome: 'not_confirmed', detail: err instanceof Error ? err.message : null }
+            : {
+                outcome: 'failed',
+                reason: 'not_reached',
+                detail: err instanceof Error ? err.message : null,
+              },
+        );
       }
     });
 
@@ -1208,9 +1219,8 @@ export class KnxBusClient {
         // KNXnet/IP 03_08_04: retransmit once with the same sequence counter for non-door commands.
         this.sendUdpTunnelFlight(flight);
       } else {
-        // Never resend a door/gate command (or after the single allowed retry): send best-effort
-        // DISCONNECT_REQUEST on the old channel and reconnect so both sides resynchronize cleanly.
-        this.finishInFlight({ outcome: 'not_confirmed', detail: null });
+        // Disconnect BEFORE settling so queued commands never drain onto the broken channel;
+        // handleDisconnect settles the already-sent timed-out frame as not_confirmed and any queued frames as not_reached.
         this.handleDisconnect('tunnelling ACK timed out', true);
       }
     }, ACK_TIMEOUT_MS);

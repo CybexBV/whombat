@@ -112,7 +112,7 @@ const ROLE_GROUP_RE =
   /^(?:switch|switching|schakelen|schalten|status|feedback|terugmelding|rückmeldung|rueckmeldung|dim|dimming|dimmen|brightness|helligkeit|position|positie|up[\s/_-]?down|move|stop|stop[\s/_-]?step|temperature|temperatuur|temperatur|setpoint|soll|doel|mode|modus|hvac|climate|klimaat|energy|energie|power|vermogen|sensors?|sensoren|contacts?|contacten|kontakte|tilt|slat|lamellen|rgb|color|colour|kleur|scenes?|scènes?)$/i;
 
 const LIGHT_WORD_RE =
-  /\b(light|lights|lamp|lamps|spot|spots|ceiling|pendant|chandelier|sconce|strip|led|verlichting|licht|plafondlamp|wandlamp|staanlamp|beleuchtung|leuchte|lichtband|dimmer|dimmable)\b/i;
+  /(?<![\p{L}])(light|lights|lamp|lamps|spot|spots|ceiling|pendant|chandelier|sconce|strip|led|verlichting|licht|plafondlamp|wandlamp|staanlamp|beleuchtung|leuchte|lichtband|dimmer|dimmable|lumi[èe]res?|[ée]clairage)(?![\p{L}])/iu;
 
 const SWITCH_FOLDER_WORD_RE =
   /\b(switch|switching|schakelen|schakelaar|schalten|outlet|socket|stopcontact|steckdose)\b/i;
@@ -122,12 +122,23 @@ const SCENE_NUMBER_RE = /(?:scene|sc[èe]ne|szene)[\s#_-]*(\d{1,2})\b/i;
 const OUTLET_WORD_RE = /\b(outlet|socket|plug|stopcontact|wandcontactdoos|steckdose)\b/i;
 
 const COVER_WORD_RE =
-  /\b(blind|blinds|shutter|shutters|curtain|curtains|shade|shades|awning|jalousie|rolluik|rolluiken|gordijn|gordijnen|zonwering|screen|screens|rollladen|markise|vorhang)\b/i;
+  /\b(blind|blinds|shutter|shutters|curtain|curtains|shade|shades|awning|jalousie|rolluik|rolluiken|gordijn|gordijnen|zonwering|screen|screens|rollladen|markise|vorhang|volet|volets)\b/i;
 
-const DOOR_WORD_RE = /\b(door|deur|tür|tuere|gate|poort|tor|garage|garagedeur|garagentor)\b/i;
-const GARAGE_WORD_RE = /\b(garage|garagedeur|garagentor)\b/i;
-const GATE_WORD_RE = /\b(gate|poort|tor)\b/i;
-const WINDOW_WORD_RE = /\b(window|raam|venster|fenster)\b/i;
+const POSITION_WORD_RE = /(?<![\p{L}])(position|positie|height|hoogte|[öo]ffnung)(?![\p{L}])/iu;
+const GARAGE_WORD_RE = /garage/i;
+const GATE_WORD_RE = new RegExp(
+  [
+    '(?<![\\p{L}])(?:driveway|garden|front|back|side|main|entry|entrance|yard|farm|garage|estate|courtyard|sliding|swing)?gates?(?![\\p{L}])',
+    '(?:hof|einfahrts?|zufahrts?|garagen|garten|roll|sektional|schiebe|fl[üu]gel|dreh|falt|kipp|haus|hallen)tor(?:e|es|s|öffner|oeffner|antrieb(?:e|s)?)?(?![\\p{L}])',
+    '(?<![\\p{L}])tor(?:e|es|s|öffner|oeffner|antrieb(?:e|s)?)?(?![\\p{L}])',
+    'poort',
+    '(?:(?<!t)hek|(?:inrit|oprit)hek)(?:ken|je|jes|opener|motor|slot|werk)?(?![\\p{L}])',
+    'slagb(?:oom|omen)(?![\\p{L}])',
+    '(?<![\\p{L}])(?:portails?|portillons?)(?![\\p{L}])',
+  ].join('|'),
+  'iu',
+);
+const WINDOW_WORD_RE = /(?<![\p{L}])(window|raam|venster|fenster|fen[êe]tre)(?![\p{L}])/iu;
 
 const SETPOINT_WORD_RE = /\b(setpoint|target|soll|sollwert|doel|doeltemperatuur|gewenst|streef)\b/i;
 const STOP_WORD_RE = /\b(stop|stopp|step|halt|step\/stop|stop\/step)\b/i;
@@ -242,6 +253,7 @@ const TRAILING_ROLE_RE = new RegExp(
       'modus',
       'betriebsart',
       'contact',
+      'kontakt',
       'command',
       'cmd',
       'control',
@@ -272,34 +284,46 @@ function isStatusAddress(ga: EtsGroupAddress, role: string | null): boolean {
   return false;
 }
 
-function inferCoverDeviceClass(text: string): string | null {
-  if (GARAGE_WORD_RE.test(text)) return 'garage';
-  if (GATE_WORD_RE.test(text)) return 'gate';
-  if (DOOR_WORD_RE.test(text)) return 'door';
-  if (/\b(curtain|curtains|gordijn|gordijnen|vorhang)\b/i.test(text)) return 'curtain';
-  if (/\b(shutter|shutters|rolluik|rolluiken|rollladen)\b/i.test(text)) return 'shutter';
-  if (/\b(awning|zonwering|markise)\b/i.test(text)) return 'awning';
-  if (/\b(shade|shades|screen|screens)\b/i.test(text)) return 'shade';
-  if (/\b(blind|blinds|jalousie)\b/i.test(text)) return 'blind';
-  if (WINDOW_WORD_RE.test(text)) return 'window';
+function inferCoverDeviceClass(ownText: string, contextText: string): string | null {
+  // Check the device's own name first so a gate or garage door beats a parent shutter/blind folder.
+  if (GARAGE_WORD_RE.test(ownText)) return 'garage';
+  if (GATE_WORD_RE.test(ownText)) return 'gate';
+  if (matchesDoorWords(ownText)) return 'door';
+  if (GARAGE_WORD_RE.test(contextText)) return 'garage';
+  if (GATE_WORD_RE.test(contextText)) return 'gate';
+  if (matchesDoorWords(contextText)) return 'door';
+  if (/\b(curtain|curtains|gordijn|gordijnen|vorhang)\b/i.test(contextText)) return 'curtain';
+  if (/\b(shutter|shutters|rolluik|rolluiken|rollladen|volet|volets)\b/i.test(contextText)) return 'shutter';
+  if (/\b(awning|zonwering|markise)\b/i.test(contextText)) return 'awning';
+  if (/\b(shade|shades|screen|screens)\b/i.test(contextText)) return 'shade';
+  if (/\b(blind|blinds|jalousie)\b/i.test(contextText)) return 'blind';
+  if (WINDOW_WORD_RE.test(contextText)) return 'window';
   return null;
 }
 
-function inferBinaryDeviceClass(dpt: string, text: string): { deviceClass: string; isContact: boolean } {
+function inferBinaryDeviceClass(
+  dpt: string,
+  ownText: string,
+  fullText: string,
+): { deviceClass: string; isContact: boolean } {
   if (dpt === '1.019') {
-    if (GARAGE_WORD_RE.test(text)) return { deviceClass: 'garage_door', isContact: true };
-    if (DOOR_WORD_RE.test(text)) return { deviceClass: 'door', isContact: true };
-    if (WINDOW_WORD_RE.test(text)) return { deviceClass: 'window', isContact: true };
+    if (GARAGE_WORD_RE.test(ownText) || GARAGE_WORD_RE.test(fullText)) {
+      return { deviceClass: 'garage_door', isContact: true };
+    }
+    if (matchesDoorWords(ownText, fullText)) return { deviceClass: 'door', isContact: true };
+    if (WINDOW_WORD_RE.test(fullText)) return { deviceClass: 'window', isContact: true };
     return { deviceClass: 'opening', isContact: true };
   }
   if (dpt === '1.018') return { deviceClass: 'occupancy', isContact: false };
   if (dpt === '1.005') return { deviceClass: 'problem', isContact: false };
-  if (SMOKE_WORD_RE.test(text)) return { deviceClass: 'smoke', isContact: false };
-  if (LEAK_WORD_RE.test(text)) return { deviceClass: 'moisture', isContact: false };
-  if (MOTION_WORD_RE.test(text)) return { deviceClass: 'motion', isContact: false };
-  if (GARAGE_WORD_RE.test(text)) return { deviceClass: 'garage_door', isContact: true };
-  if (DOOR_WORD_RE.test(text)) return { deviceClass: 'door', isContact: true };
-  if (WINDOW_WORD_RE.test(text)) return { deviceClass: 'window', isContact: true };
+  if (SMOKE_WORD_RE.test(fullText)) return { deviceClass: 'smoke', isContact: false };
+  if (LEAK_WORD_RE.test(fullText)) return { deviceClass: 'moisture', isContact: false };
+  if (MOTION_WORD_RE.test(fullText)) return { deviceClass: 'motion', isContact: false };
+  if (GARAGE_WORD_RE.test(ownText) || GARAGE_WORD_RE.test(fullText)) {
+    return { deviceClass: 'garage_door', isContact: true };
+  }
+  if (matchesDoorWords(ownText, fullText)) return { deviceClass: 'door', isContact: true };
+  if (WINDOW_WORD_RE.test(fullText)) return { deviceClass: 'window', isContact: true };
   return { deviceClass: 'opening', isContact: false };
 }
 
@@ -452,10 +476,11 @@ function buildCapabilitiesForGroup(
       m.dpt === '3.008' ||
       (m.role && /moveupdown|stopstep|shutter|blind|slat/i.test(m.role)) ||
       ((etsFn?.type === 'FT-3' || COVER_WORD_RE.test(contextText)) &&
-        (m.dpt === '5.001' || m.dpt === '5.003')),
+        (m.dpt === '5.001' || m.dpt === '5.003')) ||
+      (isDoorSensitive && POSITION_WORD_RE.test(ownText) && m.dpt === '5.001'),
   );
   if (hasCoverMove) {
-    const cap = buildCoverCapability(deviceName, contextText, members, used);
+    const cap = buildCoverCapability(deviceName, ownText, contextText, members, used);
     if (cap) caps.push(cap);
   }
 
@@ -516,6 +541,7 @@ function buildCapabilitiesForGroup(
 
 function buildCoverCapability(
   deviceName: string,
+  ownText: string,
   contextText: string,
   members: readonly GaWithRole[],
   used: Set<string>,
@@ -575,7 +601,7 @@ function buildCoverCapability(
     kind: 'cover',
     name: deviceName.slice(0, 120),
     readOnly: !addresses.moveGa && !addresses.positionGa && !addresses.stopGa && !addresses.tiltGa,
-    deviceClass: inferCoverDeviceClass(contextText),
+    deviceClass: inferCoverDeviceClass(ownText, contextText),
     unit: null,
     matter: true,
     addresses,
@@ -993,7 +1019,7 @@ function buildStandaloneCapability(m: GaWithRole, deviceName: string): KnxCapabi
     };
   }
   if (dptMainType(dpt) === 1) {
-    const info = inferBinaryDeviceClass(dpt, fullText);
+    const info = inferBinaryDeviceClass(dpt, `${deviceName} ${ga.name}`, fullText);
     const binKey: HouseNameKey | null =
       info.deviceClass === 'motion'
         ? 'motion'

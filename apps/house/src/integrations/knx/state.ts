@@ -28,6 +28,7 @@ export function applyTelegramToCapability(
   prev: HouseCapabilityState | null,
   telegram: KnxCemiTelegram,
   timestampIso: string,
+  fromSelf = false,
 ): AppliedTelegram | null {
   if (telegram.apci !== ApciType.GROUP_VALUE_WRITE && telegram.apci !== ApciType.GROUP_VALUE_RESPONSE) {
     return null;
@@ -85,6 +86,29 @@ export function applyTelegramToCapability(
       if (typeof val !== 'number') return null;
       // KNX DPT 5.001: 0% = fully up/open, 100% = fully down/closed. Whombat: 100 = open, 0 = closed.
       const whombatPos = Math.min(100, Math.max(0, Math.round(100 - val)));
+      // For a door-class cover without position feedback, our own position command only starts movement:
+      // report closing/opening and never claim an unreported final position or closed/open state.
+      if (
+        fromSelf &&
+        !a.positionStatusGa &&
+        cap.deviceClass !== null &&
+        DOOR_COVER_CLASSES.has(cap.deviceClass)
+      ) {
+        const coverState: HouseCoverState =
+          whombatPos === 0
+            ? 'closing'
+            : whombatPos === 100
+              ? 'opening'
+              : typeof prev?.position === 'number'
+                ? whombatPos < prev.position
+                  ? 'closing'
+                  : 'opening'
+                : whombatPos <= 50
+                  ? 'closing'
+                  : 'opening';
+        const { position: _unconfirmedPos, ...withoutPosition } = base;
+        return { state: { ...withoutPosition, coverState } };
+      }
       const coverState: HouseCoverState = whombatPos === 0 ? 'closed' : 'open';
       return { state: { ...base, position: whombatPos, coverState } };
     }

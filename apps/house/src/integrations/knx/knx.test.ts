@@ -1620,7 +1620,7 @@ describe('KNX integration end-to-end', () => {
     expect(net.openUdpSockets.size).toBe(0);
   });
 
-  it('marks multicast routing unhealthy when startup reads go unanswered and recovers when bus traffic arrives', async () => {
+  it('marks multicast routing unhealthy when startup reads go unanswered, rotates 30s probes, and recovers per telegram', async () => {
     const ctx = fakeContext();
     const net = new FakeKnxNetwork(() => ctx.now());
     const knx = createKnxIntegration(net.transport());
@@ -1654,6 +1654,46 @@ describe('KNX integration end-to-end', () => {
             },
           ],
         },
+        {
+          key: 'ga:1/0/3',
+          name: 'Porch light',
+          suggestedRoom: 'Porch',
+          capabilities: [
+            {
+              key: 'light:1/0/3',
+              kind: 'light',
+              name: 'Porch light',
+              readOnly: false,
+              deviceClass: null,
+              unit: null,
+              matter: true,
+              addresses: {
+                switchGa: { ga: '1/0/3', dpt: '1.001' },
+                switchStatusGa: { ga: '1/0/4', dpt: '1.001' },
+              },
+            },
+          ],
+        },
+        {
+          key: 'ga:2/0/3',
+          name: 'South blind',
+          suggestedRoom: 'Living',
+          capabilities: [
+            {
+              key: 'cover:2/0/3',
+              kind: 'cover',
+              name: 'South blind',
+              readOnly: false,
+              deviceClass: 'blind',
+              unit: null,
+              matter: true,
+              addresses: {
+                positionGa: { ga: '2/0/3', dpt: '5.001' },
+                positionStatusGa: { ga: '2/0/4', dpt: '5.001' },
+              },
+            },
+          ],
+        },
       ],
     };
 
@@ -1661,10 +1701,12 @@ describe('KNX integration end-to-end', () => {
     const inst = await knx.start(ctx, config, rec);
     expect(rec.healths).toEqual([true]);
 
-    // Advance past startup read + silence timeout with zero remote answers -> unhealthy, actions fail not_reached.
-    ctx.advance(KNX_STARTUP_READ_PACE_MS);
-    await flushMicrotasks();
-    expect(net.routingReads).toHaveLength(1);
+    // Advance past all 3 paced startup reads + silence timeout with zero remote answers -> unhealthy.
+    for (let i = 0; i < 4; i++) {
+      ctx.advance(KNX_STARTUP_READ_PACE_MS);
+      await flushMicrotasks();
+    }
+    expect(net.routingReads.map((r) => r.ga)).toEqual(['1/0/2', '1/0/4', '2/0/4']);
     ctx.advance(KNX_ROUTING_ANSWER_TIMEOUT_MS + 100);
     await flushMicrotasks();
     expect(rec.healths).toEqual([true, false]);
@@ -1677,10 +1719,18 @@ describe('KNX integration end-to-end', () => {
       }),
     ).toMatchObject({ outcome: 'failed', errorCode: 'not_reached' });
 
-    // Periodic probe fires every KNX_ROUTING_PROBE_INTERVAL_MS while silent.
-    ctx.advance(KNX_ROUTING_PROBE_INTERVAL_MS + 100);
-    await flushMicrotasks();
-    expect(net.routingReads.length).toBeGreaterThanOrEqual(2);
+    // Periodic 30 s probe rotates through every readable address rather than repeating only the first.
+    const readsBeforeProbes = net.routingReads.length;
+    for (let i = 0; i < 4; i++) {
+      ctx.advance(KNX_ROUTING_PROBE_INTERVAL_MS);
+      await flushMicrotasks();
+    }
+    expect(net.routingReads.slice(readsBeforeProbes).map((r) => r.ga)).toEqual([
+      '1/0/2',
+      '1/0/4',
+      '2/0/4',
+      '1/0/2',
+    ]);
 
     // Remote bus telegram restores routing health immediately.
     net.pushRoutingTelegram('1/0/2', '1.001', true, '1.1.25');
@@ -1691,7 +1741,164 @@ describe('KNX integration end-to-end', () => {
     expect(net.openUdpSockets.size).toBe(0);
   });
 
-  it('recovers from heartbeat timeout (sending best-effort DISCONNECT_REQUEST), gateway disconnect, and malformed packets, and stops on signal abort', async () => {
+  it('disconnects before settling on ACK timeout so queued gate commands never drain, and reports sent-unACKed frames as not_confirmed', async () => {
+    const ctx = fakeContext();
+    const net = new FakeKnxNetwork(() => ctx.now());
+    const gw = net.addGateway({
+      host: '192.0.2.55',
+      port: 3671,
+      name: 'Queue Safety Gateway',
+      individualAddress: '1.1.55',
+      serialHex: '00ef26500955',
+      mac: [0x00, 0x11, 0x22, 0x33, 0x44, 0x55],
+      supportedFamilies: [
+        [ServiceFamily.CORE, 1],
+        [ServiceFamily.TUNNELLING, 1],
+      ],
+    });
+    const knx = createKnxIntegration(net.transport());
+    const config: KnxConfig = {
+      mode: 'tunnel_udp',
+      host: '192.0.2.55',
+      port: 3671,
+      multicastAddress: KNX_MULTICAST_ADDRESS,
+      individualAddress: '1.1.55',
+      clientAddress: DEFAULT_KNX_CLIENT_ADDRESS,
+      serialNumber: '00ef26500955',
+      name: 'Queue Safety Gateway',
+      devices: [
+        {
+          key: 'ga:1/0/1',
+          name: 'Hall light',
+          suggestedRoom: 'Hall',
+          capabilities: [
+            {
+              key: 'light:1/0/1',
+              kind: 'light',
+              name: 'Hall light',
+              readOnly: false,
+              deviceClass: null,
+              unit: null,
+              matter: true,
+              addresses: { switchGa: { ga: '1/0/1', dpt: '1.001' } },
+            },
+          ],
+        },
+        {
+          key: 'ga:7/0/1',
+          name: 'Hoftor',
+          suggestedRoom: 'Außen',
+          capabilities: [
+            {
+              key: 'switch:7/0/1',
+              kind: 'switch',
+              name: 'Hoftor',
+              readOnly: false,
+              deviceClass: null,
+              unit: null,
+              matter: true,
+              addresses: { switchGa: { ga: '7/0/1', dpt: '1.001' } },
+            },
+          ],
+        },
+        {
+          key: 'ga:2/4/1',
+          name: 'Garage door',
+          suggestedRoom: 'Garage',
+          capabilities: [
+            {
+              key: 'cover:2/4/1',
+              kind: 'cover',
+              name: 'Garage door',
+              readOnly: false,
+              deviceClass: 'garage',
+              unit: null,
+              matter: true,
+              addresses: { positionGa: { ga: '2/4/1', dpt: '5.001' } },
+            },
+          ],
+        },
+      ],
+    };
+
+    const rec = recordEvents();
+    const inst = await knx.start(ctx, config, rec);
+
+    // 1. Queue a gate command behind a light command whose UDP ACKs all drop.
+    gw.dropAcks = 10;
+    const discBefore = gw.disconnects;
+    const lightPromise = inst.act({
+      deviceKey: 'ga:1/0/1',
+      capabilityKey: 'light:1/0/1',
+      kind: 'light',
+      action: { kind: 'turn_on' },
+    });
+    const gatePromise = inst.act({
+      deviceKey: 'ga:7/0/1',
+      capabilityKey: 'switch:7/0/1',
+      kind: 'switch',
+      action: { kind: 'door', command: 'open' },
+    });
+    await flushMicrotasks();
+    // 1st attempt at t=0, retry at t=1000, ACK timeout + disconnect at t=2000.
+    ctx.advance(1000);
+    await flushMicrotasks();
+    ctx.advance(1500);
+    await flushMicrotasks();
+
+    expect(await lightPromise).toEqual({
+      outcome: 'not_confirmed',
+      errorCode: 'not_confirmed',
+      detail: null,
+    });
+    expect(await gatePromise).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    // Critical safety check: the queued gate command (7/0/1) NEVER went out on the wire!
+    expect(gw.rawTunnelPackets.filter((p) => p.ga === '7/0/1')).toHaveLength(0);
+    expect(gw.rawTunnelPackets.filter((p) => p.ga === '1/0/1')).toHaveLength(2);
+    expect(gw.disconnects).toBe(discBefore + 1);
+
+    // Reconnect and test:
+    // 2. If gateway disconnects while a sent frame is still awaiting ACK, it settles as not_confirmed (never not_reached).
+    gw.dropAcks = 0;
+    ctx.advance(1100);
+    await flushMicrotasks();
+    gw.dropAcks = 5;
+    const sentUnackedPromise = inst.act({
+      deviceKey: 'ga:7/0/1',
+      capabilityKey: 'switch:7/0/1',
+      kind: 'switch',
+      action: { kind: 'door', command: 'open' },
+    });
+    await flushMicrotasks();
+    expect(gw.rawTunnelPackets.filter((p) => p.ga === '7/0/1')).toHaveLength(1);
+    net.pushGatewayDisconnect(gw);
+    await flushMicrotasks();
+    expect(await sentUnackedPromise).toEqual({
+      outcome: 'not_confirmed',
+      errorCode: 'not_confirmed',
+      detail: null,
+    });
+
+    // 3. Reconnect and verify statusless door-class cover position command shows closing without fabricating position.
+    gw.dropAcks = 0;
+    ctx.advance(1100);
+    await flushMicrotasks();
+    const closeRes = await inst.act({
+      deviceKey: 'ga:2/4/1',
+      capabilityKey: 'cover:2/4/1',
+      kind: 'cover',
+      action: { kind: 'door', command: 'close' },
+    });
+    expect(closeRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    const garageState = inst.stateOf('ga:2/4/1', 'cover:2/4/1');
+    expect(garageState?.coverState).toBe('closing');
+    expect(garageState?.position).toBeUndefined();
+
+    await inst.stop();
+    expect(net.openUdpSockets.size).toBe(0);
+  });
+
+  it('recovers from heartbeat timeout (sending best-effort DISCONNECT_REQUEST), keeps stale until each telegram arrives, and stops on signal abort', async () => {
     const ctx = fakeContext();
     const net = new FakeKnxNetwork(() => ctx.now());
     const gw = net.addGateway({
@@ -1737,15 +1944,37 @@ describe('KNX integration end-to-end', () => {
             },
           ],
         },
+        {
+          key: 'ga:1/0/3',
+          name: 'Wall sconce',
+          suggestedRoom: 'Study',
+          capabilities: [
+            {
+              key: 'light:1/0/3',
+              kind: 'light',
+              name: 'Wall sconce',
+              readOnly: false,
+              deviceClass: null,
+              unit: null,
+              matter: true,
+              addresses: {
+                switchGa: { ga: '1/0/3', dpt: '1.001' },
+                switchStatusGa: { ga: '1/0/4', dpt: '1.001' },
+              },
+            },
+          ],
+        },
       ],
     };
 
     const rec = recordEvents();
     const inst = await knx.start(ctx, config, rec);
     net.pushBusTelegram(gw, '1/0/2', '1.001', true);
+    net.pushBusTelegram(gw, '1/0/4', '1.001', false);
     // Corrupt/truncated UDP frame does not crash the instance.
     net.pushRawUdp(gw, new Uint8Array([0xff, 0x00, 0x01]));
     expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')).toMatchObject({ on: true, stale: false });
+    expect(inst.stateOf('ga:1/0/3', 'light:1/0/3')).toMatchObject({ on: false, stale: false });
 
     // Gateway stops answering heartbeats: 60s + 3x 10s timeouts -> sends best-effort DISCONNECT_REQUEST,
     // marks unhealthy and stale.
@@ -1756,6 +1985,7 @@ describe('KNX integration end-to-end', () => {
     expect(gw.disconnects).toBe(discBeforeHeartbeat + 1);
     expect(rec.healths).toEqual([true, false]);
     expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')?.stale).toBe(true);
+    expect(inst.stateOf('ga:1/0/3', 'light:1/0/3')?.stale).toBe(true);
     expect(
       await inst.act({
         deviceKey: 'ga:1/0/1',
@@ -1773,13 +2003,20 @@ describe('KNX integration end-to-end', () => {
     await flushMicrotasks();
     expect(rec.healths).toEqual([true, false]);
 
-    // Gateway comes back online -> second backoff reconnect (+2s) succeeds -> healthy again and clears stale.
+    // Gateway comes back online -> second backoff reconnect (+2s) succeeds -> healthy again,
+    // but states stay stale until each capability actually receives a fresh telegram.
     gw.online = true;
     gw.answerHeartbeat = true;
     ctx.advance(2_100);
     await flushMicrotasks();
     expect(rec.healths).toEqual([true, false, true]);
-    expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')?.stale).toBe(false);
+    expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')?.stale).toBe(true);
+    expect(inst.stateOf('ga:1/0/3', 'light:1/0/3')?.stale).toBe(true);
+
+    // One device answers -> only THAT device clears stale; the other stays stale until it reports.
+    net.pushBusTelegram(gw, '1/0/2', '1.001', true);
+    expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')).toMatchObject({ on: true, stale: false });
+    expect(inst.stateOf('ga:1/0/3', 'light:1/0/3')).toMatchObject({ on: false, stale: true });
 
     // Unsolicited DISCONNECT_REQUEST from gateway triggers disconnect + reconnect.
     net.pushGatewayDisconnect(gw);

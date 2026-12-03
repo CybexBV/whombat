@@ -112,6 +112,7 @@ export async function startKnxInstance(
   let routingAnswering = true;
   let routingSilenceTimer: { cancel(): void } | null = null;
   let routingProbeTimer: { cancel(): void } | null = null;
+  let routingProbeIndex = 0;
   const routingConfirmWaiters = new Set<RoutingConfirmWaiter>();
 
   const emitHealth = (healthy: boolean) => {
@@ -136,6 +137,7 @@ export async function startKnxInstance(
       routingProbeTimer.cancel();
       routingProbeTimer = null;
     }
+    routingProbeIndex = 0;
   };
 
   const cancelConfirmWaiters = () => {
@@ -158,18 +160,6 @@ export async function startKnxInstance(
     }
   };
 
-  const clearStatesStale = () => {
-    for (const [pairKey, st] of states) {
-      if (!st.stale) continue;
-      const next: HouseCapabilityState = { ...st, stale: false };
-      states.set(pairKey, next);
-      const sep = pairKey.indexOf('\0');
-      if (sep > 0) {
-        events.state(pairKey.slice(0, sep), pairKey.slice(sep + 1), next);
-      }
-    }
-  };
-
   const startRoutingSilenceCheck = () => {
     if (stopped || config.mode !== 'routing' || readableGas.length === 0 || sawRemoteBusTraffic) return;
     if (routingSilenceTimer) return;
@@ -179,12 +169,13 @@ export async function startKnxInstance(
       routingAnswering = false;
       markStatesStale();
       emitHealth(false);
-      // Periodically probe the first readable status address so health recovers when the router answers again.
+      // Periodically rotate probe reads through every readable status address so health recovers even if
+      // the first group address does not answer GroupValue_Read.
       if (!routingProbeTimer) {
         routingProbeTimer = ctx.setInterval(() => {
-          if (stopped || !client.isConnected() || sawRemoteBusTraffic) return;
-          const probeGa = readableGas[0];
-          if (!probeGa) return;
+          if (stopped || !client.isConnected() || sawRemoteBusTraffic || readableGas.length === 0) return;
+          const probeGa = readableGas[routingProbeIndex % readableGas.length] as string;
+          routingProbeIndex = (routingProbeIndex + 1) % readableGas.length;
           void client.sendGroupTelegram({
             destinationAddress: probeGa,
             apci: ApciType.GROUP_VALUE_READ,
@@ -234,8 +225,11 @@ export async function startKnxInstance(
       cancelRoutingTimers();
       if (config.mode === 'routing' && !routingAnswering) {
         routingAnswering = true;
-        clearStatesStale();
         emitHealth(true);
+        // Refresh other capabilities that went stale while routing was silent; each telegram clears its own stale flag.
+        cancelReadQueue();
+        readQueueIndex = 0;
+        scheduleNextRead();
       }
       for (const w of [...routingConfirmWaiters]) {
         if (w.ga === ga) w.resolve(true);
@@ -251,7 +245,7 @@ export async function startKnxInstance(
     for (const { deviceKey, cap } of targets) {
       const pairKey = `${deviceKey}\0${cap.key}`;
       const prev = states.get(pairKey) ?? null;
-      const applied = applyTelegramToCapability(cap, prev, telegram, timestampIso);
+      const applied = applyTelegramToCapability(cap, prev, telegram, timestampIso, fromSelf);
       if (!applied) continue;
       states.set(pairKey, applied.state);
       events.state(deviceKey, cap.key, applied.state);
@@ -310,7 +304,7 @@ export async function startKnxInstance(
         sawRemoteBusTraffic = false;
         routingAnswering = true;
         cancelRoutingTimers();
-        clearStatesStale();
+        // Keep stale flags on previously cached states until each capability hears a fresh bus telegram.
         emitHealth(true);
         // Query any status/sensor addresses whose state is still unknown, paced one at a time.
         cancelReadQueue();

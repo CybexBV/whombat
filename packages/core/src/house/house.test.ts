@@ -240,6 +240,86 @@ describe('classification rules', () => {
     expect(matchesDoorWords('switch.clock_radio', 'switch.doorbell_chime')).toBe(false);
   });
 
+  it('matches multilingual compound door and gate words while keeping false friends non-doors', () => {
+    const shouldMatch = [
+      // English
+      'Frontdoor opener',
+      'Backdoor',
+      'Drivewaygate',
+      'Garage doors',
+      // German -tor gates, Tor, Toröffner, Torantrieb, Tür/Tuer/Türöffner
+      'Hoftor',
+      'Einfahrtstor',
+      'Einfahrttor',
+      'Zufahrtstor',
+      'Garagentor',
+      'Gartentor',
+      'Rolltor',
+      'Sektionaltor',
+      'Schiebetor',
+      'Flügeltor',
+      'Drehtor',
+      'Falttor',
+      'Kipptor',
+      'Haustor',
+      'Hallentor',
+      'Tor',
+      'Toröffner',
+      'Torantrieb',
+      'Haustür',
+      'Haustuer',
+      'Türöffner',
+      'Türkontakt',
+      // Dutch -hek, poort, deur, slagboom
+      'Tuinhek',
+      'Toegangshek',
+      'Oprithek',
+      'Garagepoort',
+      'Voordeur',
+      'Slagboom',
+      'Inritslagboom',
+      // French porte, portail, portillon, serrure, verrou
+      'Porte de garage',
+      'Portail',
+      'Portillon',
+      'Serrure entrée',
+      'Verrou',
+      'Déverrouiller',
+    ];
+    for (const label of shouldMatch) {
+      expect(matchesDoorWords(label), `expected door match for "${label}"`).toBe(true);
+    }
+
+    const falseFriends = [
+      'Motor',
+      'Rollmotor',
+      'Aktor',
+      'Schaltaktor Kanal A Licht',
+      'Ventilator',
+      'Radiator',
+      'Türkis',
+      'Tuerkis',
+      'natürlich',
+      'Türme',
+      'Türklingel',
+      'Bibliotheek',
+      'Bibliothek',
+      'Apotheke',
+      'Apotheek',
+      'Mediathek',
+      'Theke',
+      'Outdoor light',
+      'Indoor lamp',
+      'Doorbell',
+      'Irrigate garden',
+      'Reporter',
+      'Clock radio',
+    ];
+    for (const label of falseFriends) {
+      expect(matchesDoorWords(label), `expected non-door for "${label}"`).toBe(false);
+    }
+  });
+
   it('selects readings that matter vs More detail', () => {
     expect(isReadingThatMatters({ kind: 'sensor', deviceClass: 'temperature' })).toBe(true);
     expect(

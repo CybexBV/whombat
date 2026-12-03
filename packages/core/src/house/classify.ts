@@ -22,6 +22,28 @@ import type {
 
 const DOOR_WORD_RE = new RegExp(HA_SENSITIVE_WORDS, 'i');
 
+/**
+ * Compound-aware multilingual door, gate, lock, and barrier matcher layered on top of `HA_SENSITIVE_WORDS`:
+ * - English: door(s)/gate(s) and explicit compounds (`Frontdoor`, `Drivewaygate`), excluding `doorbell`, `outdoor`, `indoor`, `irrigate`.
+ * - German: listed `-tor` gates (`Hoftor`, `Einfahrtstor`, `Garagentor`, `Rolltor`, …), standalone `Tor`, `Toröffner`, `Torantrieb`
+ *   (never bare `-tor` suffixes like `Motor`, `Aktor`, `Ventilator`); `Tür`/`Tuer` and compounds (`Haustür`, `Türöffner`), not `Türkis`.
+ * - Dutch: `-hek` (`Tuinhek`, `Toegangshek`, `Oprithek`, never `-thek`/`Bibliotheek`/`Apotheke`), `poort`, `deur`, `slagboom`.
+ * - French: `porte`, `portail`, `portillon`, `serrure`, `verrou`.
+ */
+const COMPOUND_DOOR_WORD_RE = new RegExp(
+  [
+    '(?<![\\p{L}])(?:front|back|side|main|entry|entrance|patio|garden|garage|cellar|basement|hall|yard|screen|storm|sliding|trap)?doors?(?![\\p{L}])',
+    '(?<![\\p{L}])(?:driveway|garden|front|back|side|main|entry|entrance|yard|farm|garage|estate|courtyard|sliding|swing)?gates?(?![\\p{L}])',
+    '(?:hof|einfahrts?|zufahrts?|garagen|garten|roll|sektional|schiebe|fl[üu]gel|dreh|falt|kipp|haus|hallen)tor(?:e|es|s|öffner|oeffner|antrieb(?:e|s)?)?(?![\\p{L}])',
+    '(?<![\\p{L}])tor(?:e|es|s|öffner|oeffner|antrieb(?:e|s)?)?(?![\\p{L}])',
+    '(?:tür|tuer)(?:e|en|öffner|oeffner|schloss|schloß|kontakt|antrieb|riegel|sensor|melder|summer|magnet|status|steuerung|alarm)?(?![\\p{L}])',
+    '(?:(?<!t)hek|(?:inrit|oprit)hek)(?:ken|je|jes|opener|motor|slot|werk)?(?![\\p{L}])',
+    'slagb(?:oom|omen)(?![\\p{L}])',
+    '(?<![\\p{L}])(?:portes?|portails?|portillons?|serrures?|(?:d[ée])?verrou(?:s|ill\\p{L}*)?)(?![\\p{L}])',
+  ].join('|'),
+  'iu',
+);
+
 export const DOOR_COVER_CLASSES: ReadonlySet<string> = new Set(['door', 'gate', 'garage']);
 
 export const EVERYDAY_COVER_CLASSES: ReadonlySet<string> = new Set([
@@ -136,7 +158,7 @@ export const MATTER_BINARY_CLASSES: ReadonlySet<string> = new Set([
 /** True when any of the given strings (name, entity id, room name) matches a door/lock/gate/alarm word. */
 export function matchesDoorWords(...values: readonly (string | null | undefined)[]): boolean {
   for (const v of values) {
-    if (v && DOOR_WORD_RE.test(v)) return true;
+    if (v && (DOOR_WORD_RE.test(v) || COMPOUND_DOOR_WORD_RE.test(v))) return true;
   }
   return false;
 }
