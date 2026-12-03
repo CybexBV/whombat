@@ -280,15 +280,20 @@ the dossier or import each document belongs to and who an invoice is from or to.
 
 Adding a file in Files is an upload like any other. In `other` it goes with purpose `keep`: once read, `intake.ts` makes
 it a dossier that is no invoice (kind `other`) in the business it was added in, or in staging, asking nothing and
-making no supplier; its text is kept, so *Reopen* starts from it. Elsewhere it goes as `dossier`, with the business as
-a hint, and Finance files it as it reads it. `imports` takes nothing.
+making no supplier; its text is kept, so *Reopen* starts from it. On a box at session minor 45, anything added in
+`receipts`, and a photo added at the top, in a business, a year or staging, goes as `receipt` (a receipt dossier in
+that business, see Receipts and own money). Elsewhere it goes as `dossier`, with the business as a hint, and Finance
+files it as it reads it. `imports` takes nothing. A photo's metadata never goes up: the web strips a JPEG's or PNG's
+(`@whombat/client/finance/photo`), the phone converts every photo to JPEG first.
 
 The apps share the rules in `@whombat/client/finance/files`: when the folder shows (`financeFilesShown`, and a business
 exists), its addresses on the web (`/files/finance/<business|staging>/<year>/<folder>`), the levels (`shelfYears`
-adds this year, `shelfFolders` the four folders a file can go into, empty or not) and what an upload at a place is for.
+adds this year, `shelfFolders` the four folders a file can go into, empty or not) and what an upload at a place is for
+(`shelfUploadPurpose`, told whether the file is a photo and whether the box knows receipts).
 The web's screen is `apps/web/src/features/files/FinanceFilesScreen.tsx`; the phone's is
 `apps/mobile/src/screens/FinanceFilesScreen.tsx`, which adds a file, a photo from the library or one taken with the
-camera, and opens an original through the share sheet.
+camera, and opens an original through the share sheet. It converts every photo to JPEG (scaled to 2048 pixels on its
+longest side when larger), which drops its metadata; a photo it can't convert isn't sent, and its row says so.
 
 ## Dossiers, routing and questions
 
@@ -1253,6 +1258,70 @@ line-split edits lift it). To do,
 `finance.proposalsList`, `finance.proposalsGet`, *Book all*'s approval check and the assistant's `askPost` card all
 share this one module.
 
+## Receipts and own money
+
+From session minor 45 (`FINANCE_RECEIPTS_MINOR`) the owner adds till receipts, types what they print, pairs them with
+their payment and says how an open receipt or invoice was paid (`apps/server/src/finance/receipts/`, the pure rules in
+core's `finance/receipts.ts`). Every new field on the wire is optional and left out below 45.
+
+**Adding.** An upload with purpose `receipt` becomes a dossier of kind `receipt` in the business the upload names, else
+in staging, placed by the owner (routing `person`) whatever its text says (`receipts/intake.ts`). A PDF's text is read
+and kept as for any document; a photo gets no fields and waits to be typed. The box refuses a `receipt` upload whose
+bytes are HEIC or HEIF (by the file's `ftyp` brand, `receipts/photo.ts`) before it is stored (`unsupported_photo`),
+since browsers can't show one. Photos lose their metadata on the device before they go up: the phone converts every
+photo to JPEG, and the web strips JPEG and PNG metadata on every Finance upload (`@whombat/client/finance/photo`), so
+where and with what a photo was taken never reaches the archive.
+
+**Typing** (`finance.receiptType`, owner only, no assistant form, `receipts/type.ts`). The owner types the shop, the
+date, the total including VAT, the VAT (an amount per printed rate, at most two; only the printed rate; or none), what
+was bought with the questions that choice asks (food and drink in horeca or elsewhere, a gift for a relation or staff,
+a hotel's food and whose stay), whether the receipt shows the shop's address and whether the shop is abroad. It works on
+a receipt dossier (`expectedVersion`) or on a document just uploaded, making its dossier when intake hasn't yet. The
+fields become the owner's (evidence `person`), the counterparty is found or made by the shop's name, the facts are kept
+on the dossier (`finance_dossiers.receipt`), and the dossier is planned and drafted in the same command as any document.
+What was bought sets the cost account (`receipts/accounts.ts`), adding the template's account when the chart lacks it, at
+the next free code when another account holds the code; *Other* keeps the shop's learned account. Core's
+`receiptDecision` decides the VAT: deductible only when the business files returns, the shop is Dutch, the total is at
+most €100, the receipt shows the shop's address and the choice allows it (never food and drink in horeca or a hotel's
+food; food and drink elsewhere and gifts only when the owner says so). Otherwise the VAT is booked as cost (code
+`none`), and the facts carry the checks the accountant sees. A receipt whose month is closed is drafted on the first
+open day after it (`receipts/draft.ts`). Typing is refused on a booked dossier and while the owner's or the assistant's
+draft is on it (`has_draft`); Finance's own draft is superseded. The web sends how many seconds the form was open; the
+root socket's `/finance/receipt-typing` gives only counts of them, per business and month of the receipts' dates
+(`receipts/typing.ts`).
+
+**Paying from a bank line.** `finance.bankPayItems` with `receipts` lists only the business's open receipt items whose
+open amount after pending drafts is what the line pays. `finance.receiptType` with `bankLineId` drafts the receipt and
+the line's payment of its item in one command (`origin: pays_item`, made by the owner), replacing the line's replaceable
+draft (`expectedDraft`, `stale` on a mismatch). The payment's item isn't in the journal until the receipt posts, so its
+draft stays in `look` with `item_not_in_books`; from minor 45 that reason names the pending document draft that opens
+the item (`waitsFor`, `booking/look-receipts.ts`), and *Book all* books such a payment right after that draft when it is
+its only reason.
+
+**How an open item was paid.** A payable item opened by a receipt or purchase invoice in the books' currency that is
+still open after pending drafts asks once the business's statements cover its receipt day plus three days, or its
+invoice's due date (its date plus 30 days without one). Statements cover a day when every bank account of the business
+that has statements has one ending on or after it; a business without statements never asks. To do shows it as kind
+`item` (key `i:<dossierId>`, group `choice`) with its `itemAsk`; nothing goes to the Inbox but the existing counts. The
+answers (`finance.itemAnswer`, owner only, against the open amount as shown, `stale` otherwise, `receipts/items.ts`):
+
+- *Paid with my own money* drafts a memorial paying the item from the owner's account: `current_account` for a BV,
+  `private_deposits` for an eenmanszaak, chosen by name in one place (`ownMoneyAccount`). It is refused with words while
+  the form isn't confirmed, is `other`, or the role has no single open account. When the receipt deducted VAT on fuel,
+  the same command takes that VAT out of the return through the VAT correction, unless the owner keeps it (`keepVat`).
+- *Paid from the business's cash* drafts it against the `cash` account. The first one gives the `cash` role to the
+  chart's open asset `1000 Kas` without a role, else adds `1000 Kas` (or the next free code) with it. A new chart's
+  template gives `1000 Kas` the role from the start while the release gate lets new roles through.
+- *Not a receipt* (receipts only, when nothing but its own booking is on the item) reverses the receipt's entry and
+  marks the dossier not an invoice.
+- *Later* puts it off in `finance_item_waits`: a receipt until statements cover the last day of the month after its
+  date plus three days, an invoice until they cover 14 days after the day they cover now.
+
+A drafted answer is dated the document's day (the first open day after a closed month), has `origin: item_answer` with
+the answer, made by the owner and lines by Finance, and goes to *Book all*. Approval and the live `look` refuse it once
+the item is no longer open for its amount. *For your accountant* lists posted receipts whose facts carry a check as
+`receipt_check` (`reports/accountant-receipts.ts`).
+
 ## To do and the overview
 
 **To do** (`finance.todo`, `todo.ts`, the pure rules in core's `finance/todo.ts`) is one list of everything that waits on
@@ -1370,7 +1439,8 @@ proposal; else none.
   `suspenseZeroHint` when suspense nets to zero), tax (`vat`, `vpb`), payroll rounding/anomalies, current-account
   movements, VPB debit balances, non-bank `transit` entries since B's day (earliest `transit` role placement in
   `finance_admin_changes`, else `c1_answers`), uncovered ignored own transfers, closed-month or stale foreign `new`
-  lines, posted answers whose matching invoice was booked later, and statement gaps. Posted entries are classified by
+  lines, posted answers whose matching invoice was booked later, statement gaps and (from minor 45, `receipt_check`)
+  posted receipts whose typed facts leave a case to the accountant. Posted entries are classified by
   their first-version `origin` when posted unedited and otherwise by account role; payment references are masked to the
   last four digits, and normal invoice payments and balanced payroll are omitted. Also available as CSV (`accountant`)
   and through the assistant's `finance_report` (`kind: 'accountant'`).
@@ -1747,7 +1817,8 @@ Once Finance is on (`financeShown`), the sidebar has Finance after Automations. 
 Reports and Import, which always show one business (the address's, else the list's first, which the box orders by short name, given to them as
 `admin`); “Waiting for a business” is offered on To do and Documents while something waits for one. Moving between
 tabs keeps the business. *Add* is a menu: invoices or receipts (Documents' own file field on Documents; elsewhere the
-header sends the files and says how it went), a bank statement and something else to import, both on Import
+header sends the files and says how it went; either strips a JPEG's or PNG's metadata first, `financeFileSource`), a
+bank statement and something else to import, both on Import
 (`/finance/import`, a page without a tab). To do's tab shows the box's count of what waits for the business shown.
 The old tabs' addresses still open what took their place (`financeAlias`): `/finance/questions?…` is To do with the
 same search and `/finance/journal?…` is Reports' All bookings (`report=bookings`); `financeQuestionsHref` is
@@ -1791,7 +1862,13 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   `current_account_interest`, `incoming_not_counted_vat` from minor 40) appended on `ready` rows; from minor 36
   To do reads each draft's account from `draftAccount` without loading charts. *Pays an invoice* opens
   `PaysItemModal.tsx` with search, part-payment stays-open breakdown, greyed fully-reserved items naming the draft,
-  pre-tap warnings and notes, and one-tap drafting. A row's kind chip, title, line and amount come from its item; its title and *Open* lead to the
+  pre-tap warnings and notes, and one-tap drafting. From minor 45 a money-out bank line has *Add receipt* beside *Pays an
+  invoice* and a receipt still to finish has *Type receipt*, both opening `ReceiptModal.tsx`; an open item's own-money
+  question is a *Your choice* row (`receiptModel.ts`) with *My own money* (for fuel also *My own money, keep VAT*),
+  *Business cash*, *Not a receipt* for a receipt and *Later* (*Not paid yet* for an invoice), sent as
+  `finance.itemAnswer`. *Book all* books a payment that waits only for a receipt's draft right after that draft
+  (`bookAllFollowers`), and shows for a single ready row when such a payment waits on it. A row's kind chip, title,
+  line and amount come from its item; its title and *Open* lead to the
   document's page (`?from=todo`), Bank, All bookings or the comparison. An answer about a dossier reads its version
   first; a refusal shows in the row, and every answer reads Finance again, so the row leaves. The Inbox links here with
   `?admin=<id|staging>&reason=…` or `?admin=<id>&only=bank`: only matching rows show, with *Show everything*.
@@ -1841,7 +1918,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   The form and *Choose VAT* keep the draft as they opened it and save against that version, so a draft changed
   meanwhile is refused as stale; so do the page's field form (*Edit*) with the dossier and *Reject the booking* with
   the draft. The booking says whether its month
-  is open or closed by the business's fiscal year.
+  is open or closed by the business's fiscal year. From minor 45 a receipt's page has *Type receipt* while it isn't
+  booked and has no draft of the owner's or the assistant's.
 - **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
   lines add up and nothing is missing before it; a gap says how much is missing, from which day. Each card shows the
   latest statement the box chose for its account (`latest`); when which statement of the last day ends last can't be
@@ -1849,7 +1927,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   statement isn't checked. The lines are those not booked yet, a page at a time with *Show more*; the counts (on each
   card and above the lines) are the box's, over every page, and each line's draft comes with its page. From session
   minor 37, eligible lines (`canPaysItem`) show *Pays an invoice* first (opening `PaysItemModal.tsx`), beside *Book* or
-  *Choose…*. A line whose draft waits or is refused (`refuses`) has *Change the booking*, *Reject the booking* and *Not
+  *Choose…*; from minor 45 money going out also shows *Add receipt* (`ReceiptModal.tsx`): the open receipts of the
+  line's amount, one tap paying one, then a new receipt, a JPEG, PNG or PDF (HEIC refused with words before anything
+  goes up) typed with its total and date starting from the line, sent with the line so its payment is drafted too. A line whose draft waits or is refused (`refuses`) has *Change the booking*, *Reject the booking* and *Not
   something to book* under *Choose…*; a ready line has *Book* alone, and the same *Choose…* beside it when it carries
   non-refusal `look` notes (keeping *Book* usable) or once *Book* was refused. A draft's subtitle reads `origin` while
   unedited and “Changed by hand” once edited (below minor 36 it keeps the earlier subtitle), with any live `look`
@@ -2116,6 +2196,14 @@ started a run, and that a run's Finance question becomes the line on its card. T
 - members, admins and Outlook refused.
 
 `connectors/gmail-folders.test.ts` and `connectors/imap/folder-reader.test.ts` check the label and folder reading.
+
+`receipts/receipts.int.test.ts` adds a receipt (in the business it was added in; HEIC refused before anything is
+stored), types one (its account, the template's account added beside a chart that holds the code, VAT the total can't
+hold refused), pays one from a bank line and books the payment once the receipt is booked, and answers the own-money
+question each way (own money, the cash box given its role, not a receipt, later, fuel's VAT taken out, a stale amount
+refused, nothing below minor 45). Core's `finance/receipts.test.ts` covers the VAT rules, `client`'s
+`finance/photo.test.ts` the metadata a photo loses, and the web's `receiptModel.test.ts` the form, the own-money row and
+*Book all*'s order.
 
 On the web, `features/finance/*.test.ts` cover the formatters, the screens' reducers and who sees Finance,
 `financeFixtures.test.ts` parses every fixture answer against its contract, and `finance.test.tsx` drives the place,
