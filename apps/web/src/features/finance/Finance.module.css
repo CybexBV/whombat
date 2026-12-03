@@ -1252,15 +1252,6 @@
   color: var(--warn-text);
 }
 
-.matchNone b {
-  color: var(--mut);
-  font-weight: 500;
-}
-
-.right {
-  text-align: right;
-}
-
 .menuWrap {
   position: relative;
   display: inline-block;
