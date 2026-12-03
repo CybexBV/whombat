@@ -4,18 +4,21 @@
  *
  * Rules:
  * - Reads show the asker exactly what House shows them (viewer projection; hidden/unpermitted items are not found).
- * - Changes the asker's own House permissions allow run directly as their own tap (`actorId: asker.principalId`),
- *   without an approval card (including for Ask/capped members whose House permissions allow that tap or scene).
+ * - Card-free writes run only inside a person's own chat turn (or a schedule / approval follow-up whose origin turn was
+ *   started directly by that person), and `house_act` runs card-free only for everyday room controls permitted by the
+ *   asker's own House permissions (including Ask members).
  * - Door, lock, gate, and alarm actions through `house_door` always ask the owner on an approval card.
- * - Changes on visible non-door devices that go beyond a member's House permissions ask the owner on an approval card.
+ * - Scripts, HA scenes, valves, sirens, buttons, settings, owner-only or door-device controls, climate mode or
+ *   out-of-limit targets, changes beyond a member's House permissions, and every write outside a person's own turn ask
+ *   the owner on an approval card.
  * - Every tool reply is short, structured, and capped well below the 64 KiB session message limit (48 KiB).
  */
 import {
   type AuditKeyRef,
   buildRoomAllOffScene,
-  type DispatchTrigger,
   decodeHouseRoomCursor,
   effectiveClimateLimits,
+  encodeHouseRoomCursor,
   HOUSE_TOOL_MAX_BYTES,
   type HouseCapability,
   type HouseDevice,
@@ -26,6 +29,7 @@ import {
   type HouseRoomSceneSummary,
   type HouseRoomSummary,
   type HouseRoomToolOutput,
+  type HouseSceneRunToolOutput,
   type HouseSnapshot,
   type HouseTechnicalDevice,
   type HouseToolRoomSummary,
@@ -47,54 +51,27 @@ import {
   utf8ByteLength,
   viewerCanActCapability,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { CommitResult } from '../commit/types';
 import { callTarget } from '../connections/call-target';
-import type { Db } from '../db/client';
-import { agentSchedules, catalogConnections, dispatches, houses, searchAnswers } from '../db/schema/index';
+import { catalogConnections } from '../db/schema/index';
 import { badRequest, notFound } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
-import { loadConversationRow } from '../read/conversations';
-import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow, shortName } from '../read/principals';
-import type { DispatchRow } from '../runtime/context';
-import { outsidersTurn } from '../runtime/person';
 import { assertHaWritable, planHouseHaCall } from '../things/kinds/home/ha-plan';
-import { houseViewerForPrincipal } from './access';
 import { houseAct, validateHouseActionTarget } from './commands-actions';
 import { houseAssistantAct, houseAssistantDoor, houseAssistantSceneRun } from './commands-assistant';
 import { houseSceneRun } from './commands-scenes';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
+import {
+  type HouseAsker,
+  type HouseToolsAccess,
+  houseToolsAccessForDispatch,
+  resolveHouseAsker,
+} from './tools-asker';
 
-export interface HouseAsker {
-  principalId: string;
-  viewer: HouseViewer;
-  capped: boolean;
-  /** True only in a person's own chat turn (or a schedule created in one); other turns always ask on a card. */
-  ownTurn: boolean;
-}
-
-export interface HouseToolsAccess {
-  see: boolean;
-  use: boolean;
-  doors: boolean;
-}
-
-const NON_HOUSE_TRIGGERS = new Set(['automation', 'ahead', 'update_note', 'feedback']);
-
-/** Turn triggers started directly by a person in chat (mirrors Finance's own-turn triggers). */
-const HOUSE_OWN_TURN_TRIGGERS: ReadonlySet<DispatchTrigger> = new Set<DispatchTrigger>([
-  'dm',
-  'mention',
-  'expand',
-  'retry',
-  'approval_granted',
-  'approval_declined',
-]);
-
-/** Maximum hops when following a `retry` chain back to its originating turn. */
-const RETRY_DEPTH = 8;
+export { type HouseAsker, type HouseToolsAccess, houseToolsAccessForDispatch, resolveHouseAsker };
 
 type ToolOutcome<O> =
   | ({ status: 'ok' } & O)
@@ -119,167 +96,6 @@ function toOutcome<R, O extends object>(res: CommitResult<R>, map: (r: R) => O):
     };
   }
   return { status: 'blocked', keyNeeded: res.keyNeeded, eventId: res.eventId, message: res.message };
-}
-
-/** Follows a retry chain back to the originating turn; returns null if broken or deeper than `RETRY_DEPTH`. */
-async function originTurnOf(db: Db, turn: DispatchRow): Promise<DispatchRow | null> {
-  let current: DispatchRow = turn;
-  for (let i = 0; i < RETRY_DEPTH && current.trigger === 'retry'; i++) {
-    if (!current.retryOfId) return null;
-    const [earlier] = await db.select().from(dispatches).where(eq(dispatches.id, current.retryOfId));
-    if (!earlier || earlier.agentId !== turn.agentId || earlier.conversationId !== turn.conversationId) {
-      return null;
-    }
-    current = earlier;
-  }
-  return current.trigger === 'retry' ? null : current;
-}
-
-/** Resolves a person principal id explicitly recorded on `turn` (or its DM conversation); never defaults to the owner. */
-async function recordedAskerOfTurn(
-  db: Db,
-  turn: DispatchRow,
-  origin: DispatchRow,
-  accountId: string,
-): Promise<string | null> {
-  if (turn.askedById) return turn.askedById;
-  if (origin.askedById) return origin.askedById;
-
-  const search = turn.search ?? origin.search;
-  if (search) {
-    const [answer] = await db
-      .select({ askedById: searchAnswers.askedById })
-      .from(searchAnswers)
-      .where(eq(searchAnswers.id, search.answerId));
-    if (answer?.askedById) return answer.askedById;
-  }
-
-  for (const msgId of [turn.messageId, origin.messageId]) {
-    if (!msgId) continue;
-    const message = await loadMessageRow(db, msgId);
-    if (message && message.authorId !== turn.agentId) {
-      const author = await loadPrincipalRow(db, message.authorId);
-      if (author?.kind === 'person') return author.id;
-    }
-  }
-
-  // Only a private DM explicitly names its person (`dmPersonId`) and must match `onBehalfOfAccountId`.
-  if (!turn.capped && !origin.capped) {
-    const conv = await loadConversationRow(db, origin.conversationId);
-    if (conv?.kind === 'dm' && conv.dmPersonId) {
-      const dmPerson = await loadPrincipalRow(db, conv.dmPersonId);
-      if (dmPerson?.kind === 'person' && dmPerson.memberAccess === null && dmPerson.accountId === accountId) {
-        return dmPerson.id;
-      }
-    }
-  }
-
-  return null;
-}
-
-/** True when `origin` was started directly by `askerPrincipalId` in chat (not a system/background wake). */
-async function isDirectOwnTurn(
-  db: Db,
-  turn: DispatchRow,
-  origin: DispatchRow,
-  askerPrincipalId: string,
-): Promise<boolean> {
-  if (turn.mode !== 'reply' || turn.runId || turn.search) return false;
-  if (origin.mode !== 'reply' || origin.runId || origin.search) return false;
-  if (!HOUSE_OWN_TURN_TRIGGERS.has(origin.trigger)) return false;
-  if (origin.trigger === 'mention' && origin.messageId) {
-    const message = await loadMessageRow(db, origin.messageId);
-    if (!message || message.authorId !== askerPrincipalId) return false;
-  }
-  return true;
-}
-
-/**
- * Resolves the person asking for a turn and their House viewer permissions, or null when House tools
- * are unavailable in this turn (no house, outsiders' turn, automation step, Finance turn, no recorded asker,
- * or no House access).
- *
- * Sets `ownTurn: true` only for turns started directly by the person (or a schedule created in one); every
- * other trigger (`look`, `notify`, `task_finished`, `t3_thread`, `council`, `delegation`, `run_control`,
- * `undo_requested`, etc.) gets `ownTurn: false` so every write tool asks on an approval card.
- */
-export async function resolveHouseAsker(
-  db: Db,
-  burrowId: string,
-  dispatch: DispatchRow | undefined,
-): Promise<HouseAsker | null> {
-  if (!dispatch) return null;
-  if (dispatch.finance || outsidersTurn(dispatch)) return null;
-  if (NON_HOUSE_TRIGGERS.has(dispatch.trigger)) return null;
-  if (dispatch.onBehalfOfAccountId === null) return null;
-
-  const [house] = await db.select({ id: houses.id }).from(houses).where(eq(houses.burrowId, burrowId));
-  if (!house) return null;
-
-  const origin = await originTurnOf(db, dispatch);
-  if (!origin) return null;
-
-  let askerPrincipalId = await recordedAskerOfTurn(db, dispatch, origin, dispatch.onBehalfOfAccountId);
-  let ownTurn = false;
-
-  if (origin.trigger === 'schedule') {
-    if (origin.scheduleId) {
-      const [sched] = await db
-        .select()
-        .from(agentSchedules)
-        .where(and(eq(agentSchedules.id, origin.scheduleId), eq(agentSchedules.burrowId, burrowId)));
-      if (sched?.createdByDispatchId) {
-        const [creator] = await db
-          .select()
-          .from(dispatches)
-          .where(eq(dispatches.id, sched.createdByDispatchId));
-        if (creator) {
-          const creatorOrigin = await originTurnOf(db, creator);
-          if (creatorOrigin) {
-            if (!askerPrincipalId) {
-              askerPrincipalId = await recordedAskerOfTurn(
-                db,
-                creator,
-                creatorOrigin,
-                dispatch.onBehalfOfAccountId,
-              );
-            }
-            if (askerPrincipalId && !dispatch.runId && dispatch.mode === 'reply') {
-              ownTurn = await isDirectOwnTurn(db, creator, creatorOrigin, askerPrincipalId);
-            }
-          }
-        }
-      }
-    }
-  } else if (askerPrincipalId) {
-    ownTurn = await isDirectOwnTurn(db, dispatch, origin, askerPrincipalId);
-  }
-
-  // Never fall back to the owner when no asker is recorded on the turn.
-  if (!askerPrincipalId) return null;
-
-  const viewer = await houseViewerForPrincipal(db, burrowId, askerPrincipalId);
-  if (!viewer) return null;
-  // A capped turn must never elevate to the owner's standing.
-  if (dispatch.capped && viewer.role === 'owner') return null;
-
-  return { principalId: askerPrincipalId, viewer, capped: dispatch.capped, ownTurn };
-}
-
-/** Computes which House tool tiers are served for a turn (`ServedSelection.house`). */
-export async function houseToolsAccessForDispatch(
-  db: Db,
-  burrowId: string,
-  dispatch: DispatchRow | undefined,
-): Promise<HouseToolsAccess | undefined> {
-  const asker = await resolveHouseAsker(db, burrowId, dispatch);
-  if (!asker) return undefined;
-  if (asker.viewer.role === 'owner') return { see: true, use: true, doors: true };
-  return {
-    see: asker.viewer.permissions.see,
-    use: asker.viewer.permissions.use,
-    doors: asker.viewer.permissions.doors,
-  };
 }
 
 function byteSize(value: unknown): number {
@@ -502,6 +318,8 @@ function everydayActionFitsCapability(cap: HouseCapability, action: HouseEveryda
         cap.meta.haDomain === 'text' ||
         cap.meta.haDomain === 'input_text'
       );
+    default:
+      return false;
   }
 }
 
@@ -682,6 +500,10 @@ function describeEverydayAction(
       return haDomain === 'script' ? `Run script ${target}` : `Run Home Assistant scene ${target}`;
     case 'set_value':
       return `Set ${target} to ${String(action.value)}`;
+    default: {
+      const unknownKind = (action as { kind?: string }).kind ?? 'unknown';
+      throw badRequest(`Unsupported House action kind: ${unknownKind}.`);
+    }
   }
 }
 
@@ -708,6 +530,10 @@ function describeDoorAction(
       return `Arm ${target} away`;
     case 'disarm':
       return `Disarm ${target}`;
+    default: {
+      const unknownCommand = (action as { command?: string }).command ?? 'unknown';
+      throw badRequest(`Unsupported door command: ${unknownCommand}.`);
+    }
   }
 }
 
@@ -732,19 +558,22 @@ function canAskerActDirectly(
   if (cap.actedWith !== 'use') return false;
   if (!isCapabilityAllowedInScene(cap)) return false;
 
-  // Non-everyday actions (climate mode, buttons, scripts/scenes, raw values) always go through a card.
-  if (
-    action.kind === 'set_climate_mode' ||
-    action.kind === 'press' ||
-    action.kind === 'activate_scene' ||
-    action.kind === 'set_value'
-  ) {
-    return false;
-  }
-  if (action.kind === 'toggle') {
-    if (cap.kind !== 'light' && cap.kind !== 'fan' && cap.kind !== 'switch') return false;
-  } else if (!sceneActionFitsCapability(cap.kind, action)) {
-    return false;
+  // Only explicit everyday actions may run card-free; non-everyday or unknown kinds always go through a card.
+  switch (action.kind) {
+    case 'toggle':
+      if (cap.kind !== 'light' && cap.kind !== 'fan' && cap.kind !== 'switch') return false;
+      break;
+    case 'turn_on':
+    case 'turn_off':
+    case 'set_brightness':
+    case 'set_color_temp':
+    case 'set_color':
+    case 'set_cover':
+    case 'set_temperature':
+      if (!sceneActionFitsCapability(cap.kind, action)) return false;
+      break;
+    default:
+      return false;
   }
 
   const houseUnit = snapshot.temperatureUnit ?? 'C';
@@ -924,6 +753,75 @@ const houseOverviewHandler: ToolHandler<'house_overview'> = async (ctx): Promise
   return out;
 };
 
+/**
+ * Trims a `house_room` tool reply to fit inside `maxBytes`, recomputing `nextCursor` from the last
+ * kept device whenever any device is dropped so pagination never skips devices.
+ */
+export function trimHouseRoomOutput(
+  out: HouseRoomToolOutput,
+  devicesById: ReadonlyMap<string, Pick<HouseDevice, 'id' | 'name' | 'position'>>,
+  maxBytes: number = HOUSE_TOOL_MAX_BYTES,
+): HouseRoomToolOutput {
+  while (out.scenes.length > 0 && byteSize(out) > maxBytes) {
+    out.scenes.pop();
+  }
+  while (out.devices.length > 1 && byteSize(out) > maxBytes) {
+    out.devices.pop();
+    const last = out.devices[out.devices.length - 1];
+    const raw = last ? devicesById.get(last.id) : undefined;
+    if (raw) {
+      out.nextCursor = encodeHouseRoomCursor({
+        position: raw.position ?? 0,
+        name: raw.name,
+        id: raw.id,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Trims a `house_scene_run` tool reply to fit inside `maxBytes` (48 KiB), dropping per-action
+ * details first and then dropping completed results before failed ones while marking `truncated`.
+ */
+export function trimHouseSceneRunOutput(
+  out: HouseSceneRunToolOutput,
+  maxBytes: number = HOUSE_TOOL_MAX_BYTES,
+): HouseSceneRunToolOutput {
+  if (out.status !== 'ok') return out;
+  if (byteSize(out) <= maxBytes) return out;
+
+  const trimmed = {
+    ...out,
+    result: {
+      ...out.result,
+      results: out.result.results.map((entry) => ({ ...entry })),
+    },
+    truncated: true,
+  };
+
+  for (let i = trimmed.result.results.length - 1; i >= 0 && byteSize(trimmed) > maxBytes; i--) {
+    const entry = trimmed.result.results[i];
+    if (entry && entry.detail !== null) {
+      entry.detail = null;
+    }
+  }
+
+  // Prefer keeping failed / unconfirmed entries when dropping results to fit the budget.
+  for (let i = trimmed.result.results.length - 1; i >= 0 && byteSize(trimmed) > maxBytes; i--) {
+    const entry = trimmed.result.results[i];
+    if (entry?.outcome === 'done') {
+      trimmed.result.results.splice(i, 1);
+    }
+  }
+
+  while (trimmed.result.results.length > 0 && byteSize(trimmed) > maxBytes) {
+    trimmed.result.results.pop();
+  }
+
+  return trimmed;
+}
+
 const houseRoomHandler: ToolHandler<'house_room'> = async (ctx, input): Promise<HouseRoomToolOutput> => {
   const asker = await resolveHouseAsker(ctx.services.db, ctx.burrowId, ctx.dispatch);
   if (!asker) throw notFound('Room');
@@ -960,13 +858,8 @@ const houseRoomHandler: ToolHandler<'house_room'> = async (ctx, input): Promise<
     sourcesNotAnswering: detail.sourcesNotAnswering,
   };
 
-  while (out.scenes.length > 0 && byteSize(out) > HOUSE_TOOL_MAX_BYTES) {
-    out.scenes.pop();
-  }
-  while (out.devices.length > 1 && byteSize(out) > HOUSE_TOOL_MAX_BYTES) {
-    out.devices.pop();
-  }
-  return out;
+  const devicesById = new Map(snapshot.devices.map((d) => [d.id, d]));
+  return trimHouseRoomOutput(out, devicesById);
 };
 
 const houseDeviceHandler: ToolHandler<'house_device'> = async (
@@ -1085,6 +978,8 @@ function buildEverydayActionFromToolInput(input: {
     case 'set_value':
       raw = { kind: 'set_value', value: input.value };
       break;
+    default:
+      throw badRequest(`Unsupported House action: ${String(input.action)}.`);
   }
   const parsed = HouseEverydayAction.safeParse(raw);
   if (!parsed.success) {
@@ -1204,7 +1099,7 @@ const houseSceneRunHandler: ToolHandler<'house_scene_run'> = async (ctx, input) 
 
   const matched = findVisibleScene(snapshot, asker.viewer, input.scene, input.room);
 
-  // Inside the person's own turn (or their schedule), every visible scene runs directly as their own tap.
+  // Inside the person's own turn (or their schedule / approval follow-up), every visible scene runs directly.
   if (asker.ownTurn) {
     const res = await ctx.services.pipeline.commit(
       houseSceneRun,
@@ -1215,13 +1110,15 @@ const houseSceneRunHandler: ToolHandler<'house_scene_run'> = async (ctx, input) 
         onBehalfOf: ctx.onBehalfOf,
       },
     );
-    return toOutcome(res, (r) => ({
-      sceneId: r.sceneId,
-      sceneName: matched.name,
-      roomName: matched.roomName,
-      ...(matched.builtIn ? { builtIn: matched.builtIn } : {}),
-      result: r,
-    }));
+    return trimHouseSceneRunOutput(
+      toOutcome(res, (r) => ({
+        sceneId: r.sceneId,
+        sceneName: matched.name,
+        roomName: matched.roomName,
+        ...(matched.builtIn ? { builtIn: matched.builtIn } : {}),
+        result: r,
+      })),
+    );
   }
 
   // Outside a person's own turn (look, notify, task_finished, etc.), ask the owner on a card first.
@@ -1233,12 +1130,14 @@ const houseSceneRunHandler: ToolHandler<'house_scene_run'> = async (ctx, input) 
         ? `Run scene ${matched.name} in ${matched.roomName}`
         : `Run scene ${matched.name}`;
   const whereLabel = matched.roomName ? `House · ${matched.roomName}` : 'House';
-  const countWord = matched.actionCount === 1 ? '1 control' : `${matched.actionCount} controls`;
+  const capabilityIds = matched.actions.map((a) => a.capabilityId);
+  const countWord = capabilityIds.length === 1 ? '1 control' : `${capabilityIds.length} controls`;
 
   const res = await ctx.services.pipeline.commit(
     houseAssistantSceneRun,
     {
       sceneId: matched.id,
+      capabilityIds,
       conversationId: ctx.dispatch.conversationId ?? null,
       title: title.slice(0, 160),
       whereLabel: whereLabel.slice(0, 120),

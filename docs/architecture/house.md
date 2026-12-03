@@ -193,20 +193,25 @@ form:
   `use`, and `house_door` requires `doors`. All six are reviewed in `CAPPED_TOOLS` so Ask members with House access can
   view and operate permitted controls through Dusty.
 - Reads and name-or-id lookups use House's own `projectDevice` / `projectOverview` rules (so `doors` reaches
-  owner-marked doors and `technical` sees Technical devices, while hidden or unpermitted items are not found) and cap
-  every reply at 48 KiB (well below the 64 KiB session limit).
-- Card-free writes run only in a person's own chat turn (or a `schedule` created in one). Inside such a turn,
+  owner-marked doors and `technical` sees Technical devices, while hidden or unpermitted items are not found), cap
+  every reply (including `house_scene_run`) at 48 KiB (well below the 64 KiB session limit), and recompute `house_room`
+  `nextCursor` from the last kept device if trimming occurs. Base Home Assistant subscriptions classify capabilities as
+  `snapshot.ts` does, subscribing doors, contacts, and controls on owner-marked door devices without unrelated sensors.
+- Card-free writes run only in a person's own chat turn (`dm`, `mention`, `expand`) or a `retry`, `schedule`,
+  `approval_granted`, or `approval_declined` turn whose origin chain traces back to one. Inside such a turn,
   `house_act` runs card-free as the asker's own tap (`actorId: asker.principalId`) only for everyday room controls
   (lights, fans, media, everyday covers, climate target within limits, everyday switches) allowed by the asker's own
   House permissions; `house_scene_run` runs permitted scenes card-free. HA scripts/scenes, valves, sirens, buttons,
   settings, owner-only or door-device controls, climate targets outside limits, see-only member changes, and every write
   outside a person's own turn (`look`, `notify`, `task_finished`, `t3_thread`, `council`, `delegation`, `run_control`,
   `undo_requested`, etc.) route through `house.assistant_act` or `house.assistant_scene_run` (keyed on
-  `connections.write`, clamped to `ask`) so the owner decides on an approval card.
+  `connections.write`, clamped to `ask`; scene cards bind the approved `capabilityIds`) so the owner decides on an
+  approval card.
 - `house_door` always routes through `house.assistant_door` (keyed on `connections.write`, clamped to `ask`), binding
   the connection's `callTarget` into the approval hash. Cards name both control and device (and gate/garage/door for
-  doors), resolve `toggle` into concrete `turn_on`/`turn_off` at ask time, and wake Dusty with plain short lines after
-  approval (keeping raw source details on the card/receipt, never in chat).
+  doors), resolve `toggle` into concrete `turn_on`/`turn_off` at ask time, wake Dusty with plain short lines after
+  approval (including when execution fails before anything is sent, and saying "Part of the scene ran" in EN/NL on
+  partial scene runs), and keep raw source details on the card/receipt, never in chat.
 
 ## Access, older apps, and live updates
 

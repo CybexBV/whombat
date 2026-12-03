@@ -101,6 +101,7 @@ async function startFakeHaServer() {
     { id: 'ha_dev_driveway', name: 'Driveway', area_id: 'hallway' },
     { id: 'ha_dev_porch_door', name: 'Porch door', area_id: 'living' },
     { id: 'ha_dev_inverter', name: 'Solar inverter', area_id: 'hallway' },
+    { id: 'ha_dev_back_contact', name: 'Back door sensor', area_id: 'hallway' },
   ];
 
   const entities: RawHaEntity[] = [
@@ -248,6 +249,42 @@ async function startFakeHaServer() {
       original_name: 'Inverter temperature',
       platform: 'modbus',
     },
+    {
+      id: 'reg_back_contact',
+      entity_id: 'binary_sensor.back_door_contact',
+      device_id: 'ha_dev_back_contact',
+      area_id: null,
+      name: 'Back door contact',
+      original_name: 'Back door contact',
+      platform: 'zha',
+    },
+    {
+      id: 'reg_back_battery',
+      entity_id: 'sensor.back_door_battery',
+      device_id: 'ha_dev_back_contact',
+      area_id: null,
+      name: 'Back door battery',
+      original_name: 'Back door battery',
+      platform: 'zha',
+    },
+    {
+      id: 'reg_back_voltage',
+      entity_id: 'sensor.back_door_voltage',
+      device_id: 'ha_dev_back_contact',
+      area_id: null,
+      name: 'Back door voltage',
+      original_name: 'Back door voltage',
+      platform: 'zha',
+    },
+    {
+      id: 'reg_back_lqi',
+      entity_id: 'sensor.back_door_linkquality',
+      device_id: 'ha_dev_back_contact',
+      area_id: null,
+      name: 'Back door link quality',
+      original_name: 'Back door link quality',
+      platform: 'zha',
+    },
   ];
 
   const extendedEntries: Record<string, RawHaExtendedEntity> = {
@@ -299,6 +336,28 @@ async function startFakeHaServer() {
       name: 'Inverter temperature',
       device_class: 'temperature',
       original_device_class: 'temperature',
+    },
+    'binary_sensor.back_door_contact': {
+      entity_id: 'binary_sensor.back_door_contact',
+      name: 'Back door contact',
+      device_class: 'door',
+      original_device_class: 'door',
+    },
+    'sensor.back_door_battery': {
+      entity_id: 'sensor.back_door_battery',
+      name: 'Back door battery',
+      device_class: 'battery',
+      original_device_class: 'battery',
+    },
+    'sensor.back_door_voltage': {
+      entity_id: 'sensor.back_door_voltage',
+      name: 'Back door voltage',
+      device_class: 'voltage',
+      original_device_class: 'voltage',
+    },
+    'sensor.back_door_linkquality': {
+      entity_id: 'sensor.back_door_linkquality',
+      name: 'Back door link quality',
     },
   };
 
@@ -417,6 +476,30 @@ async function startFakeHaServer() {
       a: { friendly_name: 'Inverter temperature', device_class: 'temperature', unit_of_measurement: '°C' },
       lc: nowSec,
       c: { id: 'ctx_init_inverter' },
+    },
+    'binary_sensor.back_door_contact': {
+      s: 'off',
+      a: { friendly_name: 'Back door contact', device_class: 'door' },
+      lc: nowSec,
+      c: { id: 'ctx_init_back_contact' },
+    },
+    'sensor.back_door_battery': {
+      s: '95',
+      a: { friendly_name: 'Back door battery', device_class: 'battery', unit_of_measurement: '%' },
+      lc: nowSec,
+      c: { id: 'ctx_init_back_bat' },
+    },
+    'sensor.back_door_voltage': {
+      s: '3.0',
+      a: { friendly_name: 'Back door voltage', device_class: 'voltage', unit_of_measurement: 'V' },
+      lc: nowSec,
+      c: { id: 'ctx_init_back_volt' },
+    },
+    'sensor.back_door_linkquality': {
+      s: '120',
+      a: { friendly_name: 'Back door link quality', unit_of_measurement: 'lqi' },
+      lc: nowSec,
+      c: { id: 'ctx_init_back_lqi' },
     },
   };
 
@@ -616,6 +699,15 @@ async function startFakeHaServer() {
     port,
     baseUrl: `http://10.100.0.10:${port}`,
     serviceCalls,
+    subscribedEntityIds: (): string[] => {
+      const ids = new Set<string>();
+      for (const s of subs.values()) {
+        if (s.type === 'subscribe_entities') {
+          for (const eid of s.entityIds) ids.add(eid);
+        }
+      }
+      return [...ids];
+    },
     pushEntityUpdate,
     failNextCall: (code: string, message: string) => {
       nextCallFailure = { code, message };
@@ -768,6 +860,8 @@ describe('Whombat House scenes & Dusty house tools (Postgres)', () => {
     finance?: boolean;
     conversationId?: string;
     scheduleId?: string | null;
+    approvalId?: string | null;
+    retryOfId?: string | null;
   }): Promise<string> {
     const id = newId('dispatch');
     await m.t.services.db.insert(dispatches).values({
@@ -783,6 +877,8 @@ describe('Whombat House scenes & Dusty house tools (Postgres)', () => {
       capped: opts.capped ?? false,
       finance: opts.finance ?? false,
       scheduleId: opts.scheduleId ?? null,
+      approvalId: opts.approvalId ?? null,
+      retryOfId: opts.retryOfId ?? null,
       createdAt: m.t.services.clock(),
     });
     return id;
@@ -1936,5 +2032,323 @@ describe('Whombat House scenes & Dusty house tools (Postgres)', () => {
     expect(wokenResult?.outcome).toBe('failed');
     expect(wokenResult?.text).not.toContain(rawDetail);
     expect(wokenResult?.text.length).toBeLessThan(120);
+  });
+
+  it('keeps card follow-ups bound to their origin turn, tells on pre-send conflicts, narrows startup subscriptions, says Part of the scene ran, and binds member All off capability ids', async () => {
+    const ownerDisp = await createDispatch({ askedById: IDS.mara });
+    const lookDisp = await createDispatch({ askedById: IDS.mara, trigger: 'look' });
+    const memberLookDisp = await createDispatch({
+      askedById: memberAskUseId,
+      capped: true,
+      trigger: 'look',
+    });
+
+    // 1. SAFETY: A card from a `look` turn answered YES or NO wakes a follow-up turn that is STILL NOT an own turn!
+    ha.serviceCalls.length = 0;
+    const lookYesCard = await mcpCall(lookDisp, 'house_act', {
+      device: 'Ceiling light',
+      action: 'turn_on',
+    });
+    expect(lookYesCard.isError).toBeFalsy();
+    expect(lookYesCard.structuredContent).toMatchObject({ status: 'pending_approval' });
+    const lookYesId = (lookYesCard.structuredContent as { approvalId: string }).approvalId;
+    const lookYesNum = (lookYesCard.structuredContent as { approvalNumber: number }).approvalNumber;
+
+    const lookYesDone = subscribeApprovalExecution(lookYesId, 'succeeded');
+    await m.t.services.pipeline.commit(
+      decideApproval,
+      { number: lookYesNum, decision: 'approve' },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+    );
+    await lookYesDone;
+
+    const [grantedFollowup] = await m.t.services.db
+      .select()
+      .from(dispatches)
+      .where(and(eq(dispatches.approvalId, lookYesId), eq(dispatches.trigger, 'approval_granted')));
+    expect(grantedFollowup).toBeDefined();
+    const grantedId = must(grantedFollowup?.id, 'approval_granted followup dispatch');
+
+    ha.serviceCalls.length = 0;
+    const actAfterYes = await mcpCall(grantedId, 'house_act', {
+      device: 'Ceiling light',
+      action: 'turn_off',
+    });
+    expect(actAfterYes.isError).toBeFalsy();
+    expect(actAfterYes.structuredContent).toMatchObject({ status: 'pending_approval' });
+
+    const sceneAfterYes = await mcpCall(grantedId, 'house_scene_run', {
+      scene: 'All off',
+      room: 'Living room',
+    });
+    expect(sceneAfterYes.isError).toBeFalsy();
+    expect(sceneAfterYes.structuredContent).toMatchObject({ status: 'pending_approval' });
+    expect(ha.serviceCalls).toHaveLength(0);
+
+    // Same for NO (`approval_declined`) and a retry of that `approval_declined` turn!
+    const lookNoCard = await mcpCall(lookDisp, 'house_scene_run', {
+      scene: 'All off',
+      room: 'Living room',
+    });
+    expect(lookNoCard.isError).toBeFalsy();
+    expect(lookNoCard.structuredContent).toMatchObject({ status: 'pending_approval' });
+    const lookNoId = (lookNoCard.structuredContent as { approvalId: string }).approvalId;
+    const lookNoNum = (lookNoCard.structuredContent as { approvalNumber: number }).approvalNumber;
+
+    const [lookNoApproval] = await m.t.services.db
+      .select({ messageId: approvals.messageId })
+      .from(approvals)
+      .where(eq(approvals.id, lookNoId));
+    const lookNoCardMsgId = must(lookNoApproval?.messageId, 'declined approval card message id');
+
+    await m.t.services.pipeline.commit(
+      decideApproval,
+      { number: lookNoNum, decision: 'decline' },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+    );
+    const [declinedFollowup] = await m.t.services.db
+      .select()
+      .from(dispatches)
+      .where(
+        and(
+          eq(dispatches.burrowId, TEST_BURROW_ID),
+          eq(dispatches.trigger, 'approval_declined'),
+          eq(dispatches.threadRootId, lookNoCardMsgId),
+        ),
+      );
+    expect(declinedFollowup).toBeDefined();
+    const declinedId = must(declinedFollowup?.id, 'approval_declined followup dispatch');
+
+    ha.serviceCalls.length = 0;
+    const actAfterNo = await mcpCall(declinedId, 'house_act', {
+      device: 'Ceiling light',
+      action: 'turn_off',
+    });
+    expect(actAfterNo.isError).toBeFalsy();
+    expect(actAfterNo.structuredContent).toMatchObject({ status: 'pending_approval' });
+
+    const sceneAfterNo = await mcpCall(declinedId, 'house_scene_run', {
+      scene: 'All off',
+      room: 'Living room',
+    });
+    expect(sceneAfterNo.isError).toBeFalsy();
+    expect(sceneAfterNo.structuredContent).toMatchObject({ status: 'pending_approval' });
+
+    const retryOfDeclined = await createDispatch({
+      askedById: IDS.mara,
+      trigger: 'retry',
+      retryOfId: declinedId,
+    });
+    const actAfterRetry = await mcpCall(retryOfDeclined, 'house_act', {
+      device: 'Ceiling light',
+      action: 'turn_off',
+    });
+    expect(actAfterRetry.isError).toBeFalsy();
+    expect(actAfterRetry.structuredContent).toMatchObject({ status: 'pending_approval' });
+    expect(ha.serviceCalls).toHaveLength(0);
+
+    // Positive control: a card asked by Mara's own turn (`ownerDisp`) keeps `ownTurn: true` in its `approval_granted` follow-up.
+    const ownValveCard = await mcpCall(ownerDisp, 'house_act', {
+      device: 'Main water valve',
+      action: 'turn_on',
+    });
+    expect(ownValveCard.isError).toBeFalsy();
+    const ownValveId = (ownValveCard.structuredContent as { approvalId: string }).approvalId;
+    const ownValveNum = (ownValveCard.structuredContent as { approvalNumber: number }).approvalNumber;
+    const ownValveDone = subscribeApprovalExecution(ownValveId, 'succeeded');
+    await m.t.services.pipeline.commit(
+      decideApproval,
+      { number: ownValveNum, decision: 'approve' },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+    );
+    await ownValveDone;
+
+    const [ownFollowup] = await m.t.services.db
+      .select()
+      .from(dispatches)
+      .where(and(eq(dispatches.approvalId, ownValveId), eq(dispatches.trigger, 'approval_granted')));
+    const ownFollowupId = must(ownFollowup?.id, 'own-turn approval_granted followup');
+    const actInOwnFollowup = await mcpCall(ownFollowupId, 'house_act', {
+      device: 'Ceiling light',
+      action: 'turn_off',
+    });
+    expect(actInOwnFollowup.isError).toBeFalsy();
+    expect(actInOwnFollowup.structuredContent).toMatchObject({ status: 'ok' });
+
+    // And a declined card asked by Mara's own turn (`ownerDisp`) also keeps `ownTurn: true` via its card message link.
+    const ownDeclineCard = await mcpCall(ownerDisp, 'house_act', {
+      device: 'Main water valve',
+      action: 'turn_off',
+    });
+    expect(ownDeclineCard.isError).toBeFalsy();
+    const ownDeclineId = (ownDeclineCard.structuredContent as { approvalId: string }).approvalId;
+    const ownDeclineNum = (ownDeclineCard.structuredContent as { approvalNumber: number }).approvalNumber;
+    const [ownDeclineRow] = await m.t.services.db
+      .select({ messageId: approvals.messageId })
+      .from(approvals)
+      .where(eq(approvals.id, ownDeclineId));
+    await m.t.services.pipeline.commit(
+      decideApproval,
+      { number: ownDeclineNum, decision: 'decline' },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+    );
+    const [ownDeclineFollowup] = await m.t.services.db
+      .select()
+      .from(dispatches)
+      .where(
+        and(
+          eq(dispatches.burrowId, TEST_BURROW_ID),
+          eq(dispatches.trigger, 'approval_declined'),
+          eq(dispatches.threadRootId, must(ownDeclineRow?.messageId, 'own decline card message id')),
+        ),
+      );
+    const actInOwnDeclineFollowup = await mcpCall(
+      must(ownDeclineFollowup?.id, 'own-turn approval_declined followup'),
+      'house_act',
+      {
+        device: 'Ceiling light',
+        action: 'turn_on',
+      },
+    );
+    expect(actInOwnDeclineFollowup.isError).toBeFalsy();
+    expect(actInOwnDeclineFollowup.structuredContent).toMatchObject({ status: 'ok' });
+
+    // 2. A yes that fails in inner `pipeline.commit` with an ApiError `conflict` BEFORE sending to HA still tells Dusty!
+    // (a) `house.assistant_act`: HA connection becomes inactive before approval -> conflict thrown before sending.
+    ha.serviceCalls.length = 0;
+    const preFailActCard = await mcpCall(lookDisp, 'house_act', {
+      device: 'Ceiling light',
+      action: 'turn_on',
+    });
+    expect(preFailActCard.isError).toBeFalsy();
+    const preFailActId = (preFailActCard.structuredContent as { approvalId: string }).approvalId;
+    const preFailActNum = (preFailActCard.structuredContent as { approvalNumber: number }).approvalNumber;
+
+    await m.t.services.db
+      .update(catalogConnections)
+      .set({ status: 'needs_reauth' })
+      .where(eq(catalogConnections.id, haConnId));
+    try {
+      const preFailDone = subscribeApprovalExecution(preFailActId, 'failed');
+      await m.t.services.pipeline.commit(
+        decideApproval,
+        { number: preFailActNum, decision: 'approve' },
+        { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+      );
+      await preFailDone;
+      expect(ha.serviceCalls).toHaveLength(0);
+      const preFailTold = await grantedResultOf(m.t.services.db, m.t.services.custody, preFailActId);
+      expect(preFailTold?.outcome).toBe('failed');
+      expect(preFailTold?.text).toContain('isn’t available');
+    } finally {
+      await m.t.services.db
+        .update(catalogConnections)
+        .set({ status: 'active' })
+        .where(eq(catalogConnections.id, haConnId));
+    }
+
+    // (b) `house.assistant_scene_run`: a device in the scene is hidden before approval -> conflict thrown before sending.
+    const preFailSceneCard = await mcpCall(lookDisp, 'house_scene_run', {
+      scene: 'Evening',
+      room: 'Living room',
+    });
+    expect(preFailSceneCard.isError).toBeFalsy();
+    const preFailSceneId = (preFailSceneCard.structuredContent as { approvalId: string }).approvalId;
+    const preFailSceneNum = (preFailSceneCard.structuredContent as { approvalNumber: number }).approvalNumber;
+
+    await m.t.services.db.update(houseDevices).set({ hidden: true }).where(eq(houseDevices.id, ceilingDevId));
+    try {
+      const preFailSceneDone = subscribeApprovalExecution(preFailSceneId, 'failed');
+      await m.t.services.pipeline.commit(
+        decideApproval,
+        { number: preFailSceneNum, decision: 'approve' },
+        { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+      );
+      await preFailSceneDone;
+      expect(ha.serviceCalls).toHaveLength(0);
+      const sceneTold = await grantedResultOf(m.t.services.db, m.t.services.custody, preFailSceneId);
+      expect(sceneTold?.outcome).toBe('failed');
+      expect(sceneTold?.text).toContain('isn’t available');
+    } finally {
+      await m.t.services.db
+        .update(houseDevices)
+        .set({ hidden: false })
+        .where(eq(houseDevices.id, ceilingDevId));
+    }
+
+    // 3. Narrow start-up base subscription: contact sensor subscribes its contact entity, NOT battery/voltage/link quality.
+    const subscribed = ha.subscribedEntityIds();
+    expect(subscribed).toContain('binary_sensor.back_door_contact');
+    expect(subscribed).toContain('cover.driveway_gate');
+    expect(subscribed).not.toContain('sensor.back_door_battery');
+    expect(subscribed).not.toContain('sensor.back_door_voltage');
+    expect(subscribed).not.toContain('sensor.back_door_linkquality');
+
+    // 5. Partial-scene approval follow-up says "Part of the scene ran" (never "Most controls ran…").
+    ha.serviceCalls.length = 0;
+    const partialCard = await mcpCall(lookDisp, 'house_scene_run', {
+      scene: 'Evening',
+      room: 'Living room',
+    });
+    expect(partialCard.isError).toBeFalsy();
+    const partialId = (partialCard.structuredContent as { approvalId: string }).approvalId;
+    const partialNum = (partialCard.structuredContent as { approvalNumber: number }).approvalNumber;
+
+    ha.failNextCall('unknown_error', 'one_device_failed_partial');
+    const partialDone = subscribeApprovalExecution(partialId, 'succeeded');
+    await m.t.services.pipeline.commit(
+      decideApproval,
+      { number: partialNum, decision: 'approve' },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+    );
+    await partialDone;
+    const partialTold = await grantedResultOf(m.t.services.db, m.t.services.custody, partialId);
+    expect(partialTold?.outcome).toBe('done');
+    expect(partialTold?.text).toContain('Part of the scene ran');
+    expect(partialTold?.text.toLowerCase()).not.toContain('most controls');
+
+    // 7. A member's All off card binds ONLY the member's visible capability ids so approving as owner never touches owner-only lights!
+    ha.serviceCalls.length = 0;
+    const memberAllOffCard = await mcpCall(memberLookDisp, 'house_scene_run', {
+      scene: 'All off',
+      room: 'Living room',
+    });
+    expect(memberAllOffCard.isError).toBeFalsy();
+    expect(memberAllOffCard.structuredContent).toMatchObject({ status: 'pending_approval' });
+    const memberAllOffId = (memberAllOffCard.structuredContent as { approvalId: string }).approvalId;
+    const memberAllOffNum = (memberAllOffCard.structuredContent as { approvalNumber: number }).approvalNumber;
+
+    const [memberAllOffRow] = await m.t.services.db
+      .select()
+      .from(approvals)
+      .where(eq(approvals.id, memberAllOffId));
+    const boundCaps = (
+      memberAllOffRow?.action as { params?: { data?: { capabilityIds?: string[] } } } | undefined
+    )?.params?.data?.capabilityIds;
+    expect(boundCaps).toBeDefined();
+    expect(boundCaps).toContain(ceilingCapId);
+    expect(boundCaps).toContain(fanCapId);
+    expect(boundCaps).toContain(tvCapId);
+    expect(boundCaps).not.toContain(rackLampCapId);
+    expect(boundCaps).not.toContain(porchLampCapId);
+    expect(memberAllOffRow?.whatHappens[0]).toContain(`${boundCaps?.length} controls`);
+
+    const memberAllOffDone = subscribeApprovalExecution(memberAllOffId, 'succeeded');
+    await m.t.services.pipeline.commit(
+      decideApproval,
+      { number: memberAllOffNum, decision: 'approve' },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+    );
+    await memberAllOffDone;
+
+    const turnedOffEntities = ha.serviceCalls
+      .filter((c) => c.service === 'turn_off')
+      .map((c) => c.service_data.entity_id);
+    expect(turnedOffEntities).toHaveLength(boundCaps?.length ?? 0);
+    expect(turnedOffEntities).toContain('light.ceiling');
+    expect(turnedOffEntities).toContain('fan.living');
+    expect(turnedOffEntities).toContain('media_player.living_tv');
+    expect(turnedOffEntities).not.toContain('light.rack_lamp');
+    expect(turnedOffEntities).not.toContain('light.porch_door_lamp');
   });
 });
