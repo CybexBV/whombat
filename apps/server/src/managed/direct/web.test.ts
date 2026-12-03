@@ -4,7 +4,15 @@
 
 import { once } from 'node:events';
 import type * as fs from 'node:fs';
-import { mkdirSync, mkdtempSync, type ReadStream, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  type ReadStream,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -82,13 +90,26 @@ describe('a page file on the direct listener', () => {
     expect(second.closed).toBe(true);
   });
 
-  it('serves precompressed index.html with ETag 304 and picks up live updates', async () => {
+  it('serves precompressed index.html with content-hash ETags safe across Nix mtime=1 updates', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'wb-direct-index-'));
-    const html1 = '<!doctype html><title>Whombat v1</title>'.repeat(40);
-    const html2 = '<!doctype html><title>Whombat v2</title>'.repeat(40);
-    writeFileSync(join(dir, 'index.html'), html1);
-    writeFileSync(join(dir, 'index.html.br'), brotliCompressSync(html1));
-    writeFileSync(join(dir, 'index.html.gz'), gzipSync(html1));
+    const nixEpoch = new Date(1000);
+    // Identical byte lengths and identical mtime (1 s, as NixOS normalizes store paths).
+    const html1 = '<!doctype html><script src="/assets/app-1111aaaa.js"></script>';
+    const html2 = '<!doctype html><script src="/assets/app-2222bbbb.js"></script>';
+    expect(html1.length).toBe(html2.length);
+    const sw1 = 'self.__v = "1111";';
+    const sw2 = 'self.__v = "2222";';
+    expect(sw1.length).toBe(sw2.length);
+    const writeFixed = (name: string, content: string | Buffer) => {
+      const tmp = join(dir, `.${name}.tmp`);
+      writeFileSync(tmp, content);
+      utimesSync(tmp, nixEpoch, nixEpoch);
+      renameSync(tmp, join(dir, name));
+    };
+    writeFixed('index.html', html1);
+    writeFixed('index.html.br', brotliCompressSync(html1));
+    writeFixed('index.html.gz', gzipSync(html1));
+    writeFixed('sw.js', sw1);
     const idxWeb = directWeb(dir);
     if (!idxWeb) throw new Error('no web build');
     const srv = createServer((req, res) =>
@@ -110,30 +131,53 @@ describe('a page file on the direct listener', () => {
         req.end();
       });
     try {
-      const br = await get('/', { 'accept-encoding': 'gzip, br' });
-      expect(br.status).toBe(200);
-      expect(br.headers['content-encoding']).toBe('br');
-      expect(br.headers['cache-control']).toBe('no-cache');
-      expect(br.headers.vary).toBe('Accept-Encoding');
-      expect(brotliDecompressSync(br.body).toString()).toBe(html1);
+      const raw1 = await get('/');
+      expect(raw1.status).toBe(200);
+      expect(raw1.body.toString()).toBe(html1);
+      const br1 = await get('/', { 'accept-encoding': 'gzip, br' });
+      expect(br1.status).toBe(200);
+      expect(br1.headers['content-encoding']).toBe('br');
+      expect(br1.headers['cache-control']).toBe('no-cache');
+      expect(br1.headers.vary).toBe('Accept-Encoding');
+      expect(brotliDecompressSync(br1.body).toString()).toBe(html1);
+      expect(br1.headers.etag).not.toBe(raw1.headers.etag);
 
       const cached = await get('/', {
         'accept-encoding': 'gzip, br',
-        'if-none-match': String(br.headers.etag),
+        'if-none-match': String(br1.headers.etag),
       });
       expect(cached.status).toBe(304);
       expect(cached.body.length).toBe(0);
 
-      // Replacing the files under the running server invalidates the cache on the next request.
-      writeFileSync(join(dir, 'index.html'), html2);
-      writeFileSync(join(dir, 'index.html.br'), brotliCompressSync(html2));
-      const future = new Date(Date.now() + 5_000);
-      utimesSync(join(dir, 'index.html'), future, future);
-      utimesSync(join(dir, 'index.html.br'), future, future);
+      const swFirst = await get('/sw.js');
+      expect(swFirst.status).toBe(200);
 
-      const updated = await get('/', { 'accept-encoding': 'br', 'if-none-match': String(br.headers.etag) });
-      expect(updated.status).toBe(200);
-      expect(brotliDecompressSync(updated.body).toString()).toBe(html2);
+      // Atomic replace with identical size and identical Nix epoch (mtime = 1 s): ETag must change and return 200.
+      writeFixed('index.html', html2);
+      writeFixed('index.html.br', brotliCompressSync(html2));
+      writeFixed('sw.js', sw2);
+
+      const raw2 = await get('/', { 'if-none-match': String(raw1.headers.etag) });
+      expect(raw2.status).toBe(200);
+      expect(raw2.headers.etag).not.toBe(raw1.headers.etag);
+      expect(raw2.body.toString()).toBe(html2);
+
+      const br2 = await get('/', { 'accept-encoding': 'br', 'if-none-match': String(br1.headers.etag) });
+      expect(br2.status).toBe(200);
+      expect(br2.headers.etag).not.toBe(br1.headers.etag);
+      expect(brotliDecompressSync(br2.body).toString()).toBe(html2);
+
+      const swSecond = await get('/sw.js', { 'if-none-match': String(swFirst.headers.etag) });
+      expect(swSecond.status).toBe(200);
+      expect(swSecond.headers.etag).not.toBe(swFirst.headers.etag);
+      expect(swSecond.body.toString()).toBe(sw2);
+
+      // Updating only the .br sibling still invalidates the cached index representation.
+      const html3 = '<!doctype html><script src="/assets/app-3333cccc.js"></script>';
+      writeFixed('index.html.br', brotliCompressSync(html3));
+      const br3 = await get('/', { 'accept-encoding': 'br', 'if-none-match': String(br2.headers.etag) });
+      expect(br3.status).toBe(200);
+      expect(brotliDecompressSync(br3.body).toString()).toBe(html3);
     } finally {
       srv.closeAllConnections();
       srv.close();

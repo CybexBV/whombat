@@ -69,8 +69,8 @@ calls foreign and raises the notices. The relay's door hands the box raw TLS str
 (`session/relay-client.ts`, `accepts` in the control hello; outbound `wss://` dials reuse TLS sessions and cached DNS, and
 tickets warm ahead of expiry): `web` ones go to a direct listener made for the door (HTTP/2
 with HTTP/1.1 for the page's WebSocket — negotiating `whombat-direct.v2.*` to start binary Noise immediately without a
-hello/welcome round trip, falling back to v1 for older peers — a shared base TLS context with rotating ticket keys for
-session resumption, a certificate per served host chosen by the TLS name, `:authority`/Host and the
+hello/welcome round trip, falling back to v1 for older peers — per-host TLS ticket contexts with rotating keys for
+session resumption while keeping each host's arrival check intact, a certificate per served host chosen by the TLS name, `:authority`/Host and the
 WebSocket's Origin exactly the host the connection arrived at, the page's CSP as a header,
 `assetlinks.json`, limits per visitor address without lockouts), `acme` ones are piped into the manager's ACME socket. A
 box whose first start had the own address on is inside A3 (`appliance_state.shared_route_off`): it is claimed only on a

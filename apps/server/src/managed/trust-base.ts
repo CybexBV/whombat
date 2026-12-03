@@ -178,11 +178,6 @@ export abstract class TrustBase {
     };
   }
 
-  /** Records when an endpoint was last seen (and its build) after a pre-identified handshake completes. */
-  recordSeen(endpointId: string, build?: string): void {
-    this.markSeen(endpointId, this.now(), build);
-  }
-
   /**
    * Keeps when an endpoint was last seen (and its app build) in the background: a backup's hold of writes can outlast
    * the app's handshake timeout, and a session must not fail to open over a bookkeeping row. One endpoint's writes run

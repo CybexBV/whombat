@@ -14,6 +14,7 @@ import {
   ownAddressWords,
   pinnedRecord,
 } from '@whombat/client/managed';
+import { ConnectError } from '@whombat/client/session';
 import { COMMUNITY_APPLIANCE } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BoxEnvironment } from './boxEnv';
@@ -260,6 +261,37 @@ describe('a box with the shared route at its own address (Home today, design §7
     await vi.waitFor(() => expect(keys.load).toHaveBeenCalledTimes(1));
     releaseIdentity();
     expect(await screen.findByRole('button', { name: T.join.use })).toBeTruthy();
+  });
+
+  it('re-checks /v1/direct when Back is clicked on the identity stop screen after a fast-boot mismatch', async () => {
+    const user = userEvent.setup();
+    const peerId = COMMUNITY_APPLIANCE;
+    createRegistry('box').put({
+      ...pinnedRecord({ device: peerId, orgId: 'box', name: 'Home', peerId, source: 'box' }),
+      enrolled: true,
+    });
+    keys.load.mockResolvedValue({ peerId: COMMUNITY_APPLIANCE, fingerprint: 'AAAAA-BBBBB', identity: {} });
+    const identity = vi.fn(async () => ({
+      v: 1 as const,
+      appliance: fakePeerId('swapped-box'),
+      claimed: true,
+      edition: 'commercial' as const,
+    }));
+    const home: BoxEnvironment = {
+      identity,
+      connector: () => ({
+        connect: async () => {
+          throw new ConnectError('identity_mismatch', 'This isn’t the appliance on the claim card.');
+        },
+      }),
+      secure: () => true,
+      ownAddress: () => FAKE_OWN_HOST,
+    };
+    render(<BoxRoot env={home} />);
+    const back = await screen.findByRole('button', { name: COPY.connection.back });
+    expect(identity).not.toHaveBeenCalled();
+    await user.click(back);
+    await vi.waitFor(() => expect(identity).toHaveBeenCalledTimes(1));
   });
 });
 

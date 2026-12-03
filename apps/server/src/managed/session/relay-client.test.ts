@@ -555,4 +555,26 @@ describe('outbound relay dial efficiency', () => {
     await until(() => streams.length === 3);
     expect(fetches - before).toBe(1);
   });
+
+  it('redeclares control on worker reassignment and keeps data joins on the worker that sent incoming', async () => {
+    const workerB = new Relay();
+    const workerBUrl = await workerB.listen();
+    try {
+      const { client: rc, streams, manager } = await start();
+      // Worker A announces a session while control starts switching to worker B.
+      manager.relayUrl = workerBUrl;
+      relay.incoming('sess-workera1');
+      await rc.refresh(true);
+      await until(() => workerB.controls.length === 1);
+      await until(() => streams.length >= 1);
+      expect(relay.dataHellos).toContain('sess-workera1');
+      expect(workerB.dataHellos).not.toContain('sess-workera1');
+
+      workerB.incoming('sess-workerb1');
+      await until(() => workerB.dataHellos.includes('sess-workerb1'));
+      expect(rc.stats.redeclares).toBeGreaterThanOrEqual(1);
+    } finally {
+      await workerB.close();
+    }
+  });
 });

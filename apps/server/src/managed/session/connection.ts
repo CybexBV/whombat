@@ -95,11 +95,6 @@ export interface SessionConnectionOptions {
   transport?: SessionTransport;
   /** Through the box's own address: the visitor's address as the door saw it, which its unenrolled sessions count under. */
   doorPeer?: string;
-  /**
-   * Principal already looked up right after the Noise handshake on a direct connection, so `handshake` doesn't query
-   * the database and write `lastSeenAt` a second time when `hello` arrives immediately after.
-   */
-  identified?: { principal: SessionPrincipal & { revoked: boolean }; at: number };
 }
 
 /** Per-stream receive window granted for bulk file uploads (lets uploads pipeline across fsync and DB commits). */
@@ -353,17 +348,11 @@ export class SessionConnection {
       await this.close('protocol_error');
       return false;
     }
-    const pre = this.options.identified;
-    const identity =
-      pre && Date.now() - pre.at < 2_000
-        ? pre.principal
-        : await this.runtime.trust.identify(
-            this.channel.remotePeerId,
-            bytesToHex(this.channel.remotePublicKey),
-            msg.client,
-          );
-    if (pre && identity === pre.principal && !identity.revoked && identity.endpoint)
-      this.runtime.trust.recordSeen(identity.endpoint.id, msg.client.build);
+    const identity = await this.runtime.trust.identify(
+      this.channel.remotePeerId,
+      bytesToHex(this.channel.remotePublicKey),
+      msg.client,
+    );
     if (identity.revoked) {
       await this.send(
         this.errorMessage(undefined, {

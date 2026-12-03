@@ -1275,12 +1275,15 @@ describe('secure session: streams', () => {
     return bytes;
   };
 
-  function recordingSession(fake: Partial<FakeApplianceOptions> = {}) {
+  function recordingSession(
+    fake: Partial<FakeApplianceOptions> = {},
+    sessionOpts: { maxBulkStreams?: number } = {},
+  ) {
     const appliance = createFakeAppliance({ handle: async () => ({ status: 200, body: null }), ...fake });
     const sent: Frame[] = [];
     const { session } = track({
       session: createSecureSession({
-        maxBulkStreams: 1,
+        maxBulkStreams: sessionOpts.maxBulkStreams ?? 1,
         connector: {
           async connect(request) {
             const wire = await appliance.connector.connect(request);
@@ -1722,6 +1725,43 @@ describe('secure session: streams', () => {
     expect(upData.length).toBeGreaterThan(0);
     // Every DATA frame payload <= 65,504 so with its 9-byte header it fits in one 65,514-byte Noise record.
     expect(upData.every((f) => f.type === 'data' && f.payload.byteLength <= 65_504)).toBe(true);
+  });
+
+  it('bounds extra download credit across concurrent streams and flushes partial credit when the queue empties', async () => {
+    const big = file(2 * 1024 * 1024);
+    const { session, sent } = recordingSession(
+      {
+        resources: async () => ({
+          meta: { contentType: 'application/octet-stream', size: big.length, name: 'big.bin', sha256: null },
+          bytes: big,
+        }),
+      },
+      { maxBulkStreams: 4 },
+    );
+    const s1 = await session.openResource({ kind: 'attachment', burrow: 'b', attachmentId: 'att_1' });
+    const s2 = await session.openResource({ kind: 'attachment', burrow: 'b', attachmentId: 'att_2' });
+    const it1 = s1.chunks[Symbol.asyncIterator]();
+    const it2 = s2.chunks[Symbol.asyncIterator]();
+    // Advance stream 1 across chunk 0 -> chunk 1 so chunk 0's post-yield expansion claims the full 1.25 MiB
+    // connection extra window while stream 1 stays open (2 MiB > 1.5 MiB window), then pause stream 1.
+    expect((await it1.next()).done).toBe(false);
+    expect((await it1.next()).done).toBe(false);
+    // Stream 2 runs to completion while stream 1 stays paused, staying within its 256 KiB baseline window.
+    let s2Bytes = 0;
+    for (;;) {
+      const n = await it2.next();
+      if (n.done) break;
+      s2Bytes += n.value.byteLength;
+    }
+    expect(s2Bytes).toBe(big.length);
+    const s1Credits = sent.filter((f) => f.type === 'credit' && f.streamId === 1);
+    const s2Credits = sent.filter((f) => f.type === 'credit' && f.streamId === 3);
+    // Stream 1 claimed the full 1.25 MiB connection extra cap; stream 2 stayed at <= 256 KiB per credit frame and
+    // still completed cleanly without stalling.
+    expect(s1Credits[0]?.type === 'credit' && s1Credits[0].credit).toBeGreaterThanOrEqual(1280 * 1024);
+    expect(s2Credits.length).toBeGreaterThan(0);
+    expect(s2Credits.every((f) => f.type === 'credit' && f.credit <= 256 * 1024)).toBe(true);
+    await it1.return?.();
   });
 
   it('reads a backup file once: a box at minor 7 takes it without the whole sha256 (CT-1695)', async () => {

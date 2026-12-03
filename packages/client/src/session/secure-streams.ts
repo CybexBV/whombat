@@ -12,8 +12,12 @@ import type { ClientMessage } from '@whombat/protocol/session';
 export const STREAM_DATA_CHUNK_BYTES = 65_504;
 /** Default upload chunk size (1 MiB): lets uploads pipeline across server fsync and database updates. */
 export const DEFAULT_UPLOAD_CHUNK_BYTES = 1024 * 1024;
-/** Default target credit window for downloads larger than the initial 256 KiB grant. */
-export const DEFAULT_DOWNLOAD_WINDOW_BYTES = 2 * 1024 * 1024;
+/**
+ * Default target credit window for downloads larger than the initial 256 KiB grant (1.5 MiB): lifts single-stream
+ * high-RTT throughput near the relay's 16 MiB/s door cap while staying strictly below both new (4 MiB) and older
+ * (2 MiB) box send budgets when shared across concurrent downloads.
+ */
+export const DEFAULT_DOWNLOAD_WINDOW_BYTES = 1536 * 1024;
 /** Maximum bytes consumed before returning a batched CREDIT frame on bulk downloads. */
 const DOWNLOAD_CREDIT_BATCH_MAX = 256 * 1024;
 
@@ -45,6 +49,8 @@ export interface StreamsCore {
 /** Downloads, exports and chunked resumable uploads, on the bulk connection with credit flow control. */
 export function createStreams(core: StreamsCore) {
   const { options, bulkSlot, bulkConnection, waitOpen, send, sendFrame, newHash, sha256Hex } = core;
+  /** Extra download credit above `initialCredit` currently reserved across open streams on each bulk connection. */
+  const downloadExtraUsed = new WeakMap<Conn, number>();
 
   async function openResource(
     ref: ResourceRef,
@@ -64,6 +70,7 @@ export function createStreams(core: StreamsCore) {
     const queue: Uint8Array[] = [];
     const hasher = newHash();
     let received = 0;
+    let reservedExtra = 0;
     let summary: { size: number; sha256: string } | null = null;
     let ended = false;
     let failure: Error | null = null;
@@ -76,6 +83,12 @@ export function createStreams(core: StreamsCore) {
       w?.();
     };
     const cleanup = () => {
+      if (reservedExtra > 0) {
+        const left = Math.max(0, (downloadExtraUsed.get(c) ?? 0) - reservedExtra);
+        if (left > 0) downloadExtraUsed.set(c, left);
+        else downloadExtraUsed.delete(c);
+        reservedExtra = 0;
+      }
       c.streams.delete(stream);
       release();
       openOptions.signal?.removeEventListener('abort', cancel);
@@ -200,6 +213,7 @@ export function createStreams(core: StreamsCore) {
       SESSION_MAX_STREAM_CREDIT,
       Math.max(c.initialCredit, options.downloadWindowBytes ?? DEFAULT_DOWNLOAD_WINDOW_BYTES),
     );
+    const maxConnectionExtra = Math.max(0, desiredWindow - c.initialCredit);
     const extraTarget =
       desiredWindow > c.initialCredit && (meta.size === null || meta.size > c.initialCredit)
         ? (meta.size !== null ? Math.min(desiredWindow, meta.size) : desiredWindow) - c.initialCredit
@@ -215,15 +229,21 @@ export function createStreams(core: StreamsCore) {
             yield next;
             if (!c.streams.has(stream)) continue;
             uncredited += next.byteLength;
-            // Expand the window to the bulk target once the consumer accepts the first chunk (still well before
-            // the initial 256 KiB burst drains, while avoiding extra buffering if the consumer aborts on chunk 0).
+            // Expand the window once the consumer accepts chunk 0, bounded by the connection-wide extra-credit cap so
+            // slow concurrent streams cannot starve other downloads on the same bulk connection.
             if (!expanded && extraTarget > 0) {
               expanded = true;
-              const grant = extraTarget + uncredited;
-              uncredited = 0;
-              effectiveWindow += extraTarget;
-              sendFrame(c, { type: 'credit', streamId: stream, credit: grant });
-              continue;
+              const used = downloadExtraUsed.get(c) ?? 0;
+              const take = Math.min(extraTarget, Math.max(0, maxConnectionExtra - used));
+              if (take > 0) {
+                reservedExtra = take;
+                downloadExtraUsed.set(c, used + take);
+                const grant = take + uncredited;
+                uncredited = 0;
+                effectiveWindow += take;
+                sendFrame(c, { type: 'credit', streamId: stream, credit: grant });
+                continue;
+              }
             }
             const creditBatch = Math.max(
               1,
@@ -239,6 +259,12 @@ export function createStreams(core: StreamsCore) {
           }
           if (failure) throw failure;
           if (ended) return;
+          // Flush any partial consumed credit before waiting so an active reader never stalls below the batch threshold.
+          if (uncredited > 0 && c.streams.has(stream)) {
+            const grant = uncredited;
+            uncredited = 0;
+            sendFrame(c, { type: 'credit', streamId: stream, credit: grant });
+          }
           await new Promise<void>((r) => {
             wake = r;
           });

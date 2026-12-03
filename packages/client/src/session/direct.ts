@@ -270,6 +270,11 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
 
   async function handshake(answered: Answered, identity: Identity, request: ConnectRequest) {
     let secure: SecureConnectionLike;
+    let closeCode: number | null = null;
+    const onClose = (event: { code?: number }) => {
+      closeCode = event.code ?? null;
+    };
+    answered.socket.addEventListener('close', onClose);
     try {
       secure = await secureHandshake(
         {
@@ -288,7 +293,19 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
         // Another box at a remembered address on a multi-route client: try the other routes instead of hard-stopping.
         throw new ConnectError('offline', 'Another Whombat answered at this address.');
       }
+      if (error instanceof ConnectError && error.reason === 'closed') throw error;
+      // Under v2 fast-open, post-upgrade admission closes (rate-limited, draining, forbidden) arrive during Noise
+      // instead of before DirectWelcome: map them the same way as v1.
+      if (
+        closeCode === DIRECT_CLOSE.rateLimited ||
+        closeCode === DIRECT_CLOSE.draining ||
+        closeCode === DIRECT_CLOSE.forbidden
+      ) {
+        throw dialFailure(closeCode);
+      }
       throw error;
+    } finally {
+      answered.socket.removeEventListener('close', onClose);
     }
     return secureWire(
       secure,

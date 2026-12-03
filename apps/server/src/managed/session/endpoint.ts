@@ -184,7 +184,6 @@ export class SessionEndpoint {
       undefined,
       { recordSeen: false },
     );
-    const identifiedAt = Date.now();
     const unenrolled = !identity.endpoint && !identity.revoked;
     const door = meta.network === 'door';
     const peer = peerKey(meta.remote);
@@ -208,7 +207,6 @@ export class SessionEndpoint {
         ...(door ? { host: meta.local } : {}),
       },
       ...(door ? { doorPeer: peer } : {}),
-      identified: { principal: identity, at: identifiedAt },
     });
     if (unenrolled) {
       if (!door) this.unenrolledPeers.set(peer, (this.unenrolledPeers.get(peer) ?? 0) + 1);

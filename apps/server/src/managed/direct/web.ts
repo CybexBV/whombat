@@ -4,14 +4,15 @@
  * plain-HTTP request for a page gets a sentence naming the HTTPS addresses). The page connects to its own origin's
  * `DIRECT_PATH`.
  *
- * - The files as they are; content-hashed `/assets/*` cached for a year, everything else revalidated, `index.html`
- *   never cached (an update reaches every browser on its next load); a precompressed sibling (`.br`, `.gz`) when the
- *   request accepts it.
+ * - The files as they are; content-hashed `/assets/*` cached for a year, `index.html` and other root files revalidated
+ *   (`no-cache`) with content-hash ETags so updates reach every browser on its next load even when Nix normalizes
+ *   timestamps; a precompressed sibling (`.br`, `.gz`) when the request accepts it.
  * - Any other GET for a page gets `index.html` (the app's routes); a missing file with an extension is a 404.
  * - Never framed, no referrer, no sniffing; HSTS never (the Tailscale name may lose its certificate, DC-09). The one
  *   exception is the HTML preview frame (`/sandbox/*`, `SANDBOX_HEADERS`): the app frames it on its own pages, and the
  *   page in it, an opaque origin, loads the frame's script and the Mermaid runtime.
  */
+import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, type Stats, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -121,6 +122,16 @@ function etagOf(stat: Stats, encoding: string | null): string {
   return `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}${encoding ? `-${encoding}` : ''}"`;
 }
 
+/** Content-derived ETag for revalidated files: safe when Nix normalizes every store file's mtime to epoch 1. */
+function contentEtag(body: Buffer, encoding: string | null): string {
+  const digest = createHash('sha256').update(body).digest('base64url').slice(0, 22);
+  return `W/"${digest}${encoding ? `-${encoding}` : ''}"`;
+}
+
+function statKey(stat: Stats | null): string {
+  return stat ? `${stat.dev}:${stat.ino}:${stat.size}:${Math.floor(stat.mtimeMs)}` : '-';
+}
+
 export function sendText(res: ServerResponse, status: number, text: string): void {
   res.writeHead(status, {
     ...DIRECT_HEADERS,
@@ -156,12 +167,12 @@ export function directWeb(root: string): DirectWeb | null {
   if (!existsSync(indexFile)) return null;
 
   interface CachedIndex {
-    mtimeMs: number;
-    size: number;
+    key: string;
     raw: { body: Buffer; stat: Stats; etag: string };
     variants: { name: 'br' | 'gzip'; body: Buffer; stat: Stats; etag: string }[];
   }
   let cachedIndex: CachedIndex | null = null;
+  const rootEtags = new Map<string, { key: string; etag: string }>();
 
   const loadIndex = (): CachedIndex | null => {
     const stat = fileStat(indexFile);
@@ -169,8 +180,9 @@ export function directWeb(root: string): DirectWeb | null {
       cachedIndex = null;
       return null;
     }
-    if (cachedIndex && cachedIndex.mtimeMs === stat.mtimeMs && cachedIndex.size === stat.size)
-      return cachedIndex;
+    const variantStats = ENCODINGS.map((e) => ({ ...e, stat: fileStat(indexFile + e.ext) }));
+    const key = [statKey(stat), ...variantStats.map((v) => statKey(v.stat))].join('|');
+    if (cachedIndex && cachedIndex.key === key) return cachedIndex;
     let body: Buffer;
     try {
       body = readFileSync(indexFile);
@@ -179,27 +191,41 @@ export function directWeb(root: string): DirectWeb | null {
       return null;
     }
     const variants: CachedIndex['variants'] = [];
-    for (const e of ENCODINGS) {
-      const variantStat = fileStat(indexFile + e.ext);
-      if (!variantStat) continue;
+    for (const v of variantStats) {
+      if (!v.stat) continue;
       try {
+        const variantBody = readFileSync(indexFile + v.ext);
         variants.push({
-          name: e.name,
-          body: readFileSync(indexFile + e.ext),
-          stat: variantStat,
-          etag: etagOf(variantStat, e.name),
+          name: v.name,
+          body: variantBody,
+          stat: v.stat,
+          etag: contentEtag(variantBody, v.name),
         });
       } catch {
         // Sibling disappeared mid-update: serve the uncompressed index instead.
       }
     }
     cachedIndex = {
-      mtimeMs: stat.mtimeMs,
-      size: stat.size,
-      raw: { body, stat, etag: etagOf(stat, null) },
+      key,
+      raw: { body, stat, etag: contentEtag(body, null) },
       variants,
     };
     return cachedIndex;
+  };
+
+  const revalidatedEtag = (filePath: string, stat: Stats, encoding: string | null): string => {
+    if (stat.size > 512 * 1024) return etagOf(stat, encoding);
+    const key = statKey(stat);
+    const hit = rootEtags.get(filePath);
+    if (hit && hit.key === key) return hit.etag;
+    try {
+      const etag = contentEtag(readFileSync(filePath), encoding);
+      if (rootEtags.size >= 64) rootEtags.clear();
+      rootEtags.set(filePath, { key, etag });
+      return etag;
+    } catch {
+      return etagOf(stat, encoding);
+    }
   };
 
   const sendIndex = (req: IncomingMessage, res: ServerResponse) => {
@@ -251,11 +277,15 @@ export function directWeb(root: string): DirectWeb | null {
       const ok = variants.length ? accepted(req.headers['accept-encoding']) : null;
       const chosen = variants.find((v) => ok?.has(v.name)) ?? null;
       const sent = chosen?.stat ?? stat;
-      const etag = etagOf(sent, chosen?.name ?? null);
+      const sentFile = chosen ? file + chosen.ext : file;
+      const immutable = path.startsWith('/assets/');
+      const etag = immutable
+        ? etagOf(sent, chosen?.name ?? null)
+        : revalidatedEtag(sentFile, sent, chosen?.name ?? null);
       const headers: Record<string, string> = {
         ...headersFor(path),
         'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
-        'cache-control': path.startsWith('/assets/') ? CACHE_IMMUTABLE : CACHE_REVALIDATE,
+        'cache-control': immutable ? CACHE_IMMUTABLE : CACHE_REVALIDATE,
         'last-modified': sent.mtime.toUTCString(),
         etag,
         ...(variants.length ? { vary: 'Accept-Encoding' } : {}),

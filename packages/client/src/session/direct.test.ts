@@ -287,6 +287,29 @@ describe('the direct connector (AP-5302)', () => {
     await c.connect(request());
     expect(net.opened.slice(1).map((o) => o.url)).toEqual([lan.socket, tailnet.socket]);
   });
+
+  it('maps v2 post-upgrade rate-limit close (4429) to busy instead of lost', async () => {
+    const net = network({ [tailnet.socket]: { peer: BOX, v2: true } });
+    let openedSocket: (RelaySocket & { emit: (type: string, event: unknown) => void }) | null = null;
+    const c = createDirectConnector({
+      routes: () => [tailnet],
+      secure: {
+        ...net.secure,
+        openInitiator: async () => {
+          openedSocket?.emit('close', { code: DIRECT_CLOSE.rateLimited, reason: 'busy' });
+          throw new Error('stream closed');
+        },
+      },
+      identity: async () => 'me',
+      appliance: { peerId: BOX },
+      socket: (url, protocols) => {
+        const s = net.socket(url, protocols);
+        openedSocket = s as RelaySocket & { emit: (type: string, event: unknown) => void };
+        return s;
+      },
+    });
+    await expect(c.connect(request())).rejects.toMatchObject({ reason: 'busy' });
+  });
 });
 
 describe('direct first, the relay after (HE-50)', () => {

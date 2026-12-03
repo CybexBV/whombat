@@ -39,10 +39,11 @@ describe('mobile direct route order', () => {
     ]);
   });
 
-  it('skips private LAN routes on cellular so Tailscale or the own address starts immediately', () => {
+  it('puts Tailscale and the own address ahead of LAN on cellular while keeping LAN as a last fallback', () => {
     expect(mobileDirectRoutes({ direct: DIRECT, own: OWN, network: cellular }).map((r) => r.socket)).toEqual([
       'wss://home.tail1234.ts.net:4480/v1/direct',
       'wss://home.whombat.app/v1/direct',
+      'ws://192.168.1.20:4480/v1/direct',
     ]);
     expect(
       mobileDirectRoutes({
@@ -57,7 +58,22 @@ describe('mobile direct route order', () => {
         own: OWN,
         network: cellular,
       }).map((r) => r.socket),
-    ).toEqual(['wss://home.whombat.app/v1/direct']);
+    ).toEqual(['wss://home.whombat.app/v1/direct', 'ws://192.168.1.20:4480/v1/direct']);
+    // A LAN-only box (no own address or Tailscale) still keeps its LAN route for VPN-over-cellular.
+    expect(
+      mobileDirectRoutes({
+        direct: {
+          port: 4480,
+          lan: ['192.168.1.20'],
+          tailscale: null,
+          routes: [
+            { way: 'lan', socket: 'ws://192.168.1.20:4480/v1/direct', web: 'http://192.168.1.20:4480/' },
+          ],
+        },
+        own: null,
+        network: cellular,
+      }).map((r) => r.socket),
+    ).toEqual(['ws://192.168.1.20:4480/v1/direct']);
   });
 
   it('still tries LAN first when network state is not yet known', () => {
