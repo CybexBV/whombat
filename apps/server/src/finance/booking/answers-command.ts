@@ -37,6 +37,7 @@ import {
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { badRequest, conflict, notFound } from '../../lib/errors';
+import { otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
 import { type BankLineRow, toFinanceBankLine } from '../bank/views';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import type { ProposalRow } from '../views';
@@ -325,6 +326,7 @@ export async function applyBankLineAnswer(
       if (line.amount >= 0) {
         throw badRequest('Money to you is only for outgoing payments.');
       }
+      await assertNotOwnAccountLine(tx, line);
       const privAcc = uniqueOpenRoleAccount(chart, 'private_withdrawals', line.bookingDate);
       if (!privAcc) {
         throw missingRoleError(
@@ -332,10 +334,9 @@ export async function applyBankLineAnswer(
           'Set the private withdrawals role on one open account first.',
         );
       }
-      // Keep tax office payment references (which embed a BSN/RSIN) out of journal descriptions.
-      description = isTaxOfficeIban(line.counterpartyIban)
-        ? 'Money to you · personal tax'
-        : description || 'Money to you';
+      // Always use a fixed description so a BSN, RSIN or tax payment reference never reaches the journal or CSV,
+      // even when the bank line carries no counterparty IBAN.
+      description = isTaxOfficeIban(line.counterpartyIban) ? 'Money to you · personal tax' : 'Money to you';
       lines = twoLines(bankAccount.accountCode, privAcc.code, line, description);
       origin = { kind: 'answer', answer: 'money_to_you' };
       break;
@@ -348,6 +349,7 @@ export async function applyBankLineAnswer(
       if (line.amount <= 0) {
         throw badRequest('Money from you is only for incoming payments.');
       }
+      await assertNotOwnAccountLine(tx, line);
       const privAcc = uniqueOpenRoleAccount(chart, 'private_deposits', line.bookingDate);
       if (!privAcc) {
         throw missingRoleError(
@@ -355,10 +357,11 @@ export async function applyBankLineAnswer(
           'Set the private deposits role on one open account first.',
         );
       }
-      // Keep tax office payment references (which embed a BSN/RSIN) out of journal descriptions.
+      // Always use a fixed description so a BSN, RSIN or tax payment reference never reaches the journal or CSV,
+      // even when the bank line carries no counterparty IBAN.
       description = isTaxOfficeIban(line.counterpartyIban)
         ? 'Money from you · personal tax'
-        : description || 'Money from you';
+        : 'Money from you';
       lines = twoLines(bankAccount.accountCode, privAcc.code, line, description);
       origin = { kind: 'answer', answer: 'money_from_you' };
       break;
@@ -462,6 +465,28 @@ function twoLines(
       vatCode: 'none',
     }),
   ];
+}
+
+async function assertNotOwnAccountLine(
+  tx: Tx,
+  line: { id: string; adminId: string; bankAccountId: string; counterpartyIban: string | null },
+): Promise<void> {
+  if (!line.counterpartyIban) return;
+  const ownAccounts = await ownBankAccounts(tx, [line.adminId]);
+  const own = otherOwnAccount(line, ownAccounts);
+  if (own) {
+    throw financeError(
+      'in_use',
+      `This payment is between this business’s own accounts (${own.name}): choose Own transfer or Not to book.`,
+      {
+        reason: 'own_account_line',
+        bankLineId: line.id,
+        bankAccountId: own.id,
+        bankAccountName: own.name,
+        hasStatements: own.hasStatements,
+      },
+    );
+  }
 }
 
 function missingRoleError(role: AccountRole, message: string) {

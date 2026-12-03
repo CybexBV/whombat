@@ -382,7 +382,9 @@ export const financeCreateAdministration = financeCommand({
       throw financeError('name_taken', 'Another administration has that name.');
     const { chart: rawChart, ...facts } = input;
     const formKind = facts.formKind ?? null;
-    const chart = rawChart ?? templateForForm(formKind);
+    // Keep explicit empty-chart creation; otherwise always pick the template matching this business's legal form,
+    // so an older app sending `nl_small_business` on a new eenmanszaak never adds BV-only accounts.
+    const chart = rawChart === 'empty' ? 'empty' : templateForForm(formKind);
     const adjustedLegalForm = resolveLegalFormForKind(facts.legalForm, formKind, undefined);
     const legalForm = adjustedLegalForm !== undefined ? adjustedLegalForm : facts.legalForm;
     const [row] = await tx
@@ -1109,22 +1111,28 @@ export const financeApplyTemplate = financeCommand({
     expectedVersion: z.number().int().min(1),
     template: FinanceChartTemplateId,
     effectiveFrom: FinanceDate.optional(),
+    /** The saving app's session minor (absent for the assistant or tests). */
+    protocolMinor: z.number().int().min(0).optional(),
   }),
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    checkVersion(admin, input.expectedVersion);
+    checkVersion(admin, input.expectedVersion, input.protocolMinor);
     const from = countsFrom(ctx, input.effectiveFrom);
     const existing = await tx
       .select({ code: financeAccounts.code, role: financeAccounts.role })
       .from(financeAccounts)
       .where(eq(financeAccounts.adminId, admin.id));
+    const formKind = (admin.formKind as FormKind | null) ?? null;
+    // Always resolve from the locked administration's form so an older app sending `nl_small_business` on an
+    // eenmanszaak never adds BV-only accounts (0500, 0700, 1800, 9000).
+    const resolvedTemplate = templateForForm(formKind);
     const rolesReady = await ctx.services.newerAutomations.financeRolesReady();
-    const allowed = allowedTemplateRoles((admin.formKind as FormKind | null) ?? null, rolesReady);
+    const allowed = allowedTemplateRoles(formKind, rolesReady);
     const accounts = await insertAccounts(
       tx,
       ctx,
       admin.id,
-      templateInputs(input.template, existing, allowed),
+      templateInputs(resolvedTemplate, existing, allowed),
     );
     if (accounts.length === 0) return { administration: admin, accounts };
     const addedRoles = new Set(accounts.flatMap((a) => (a.role ? [a.role] : [])));
@@ -1133,7 +1141,7 @@ export const financeApplyTemplate = financeCommand({
     const skippedChanged = nextSkipped.length !== beforeSkipped.length;
     // A chart that started empty is now this template's; one that started from a template keeps that name.
     const updated = await bumpVersion(tx, ctx, admin, {
-      ...(admin.chartTemplate ? {} : { chartTemplate: input.template }),
+      ...(admin.chartTemplate ? {} : { chartTemplate: resolvedTemplate }),
       ...(skippedChanged ? { skippedRoles: nextSkipped } : {}),
     });
     await recordChange(

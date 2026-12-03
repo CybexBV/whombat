@@ -755,7 +755,7 @@ export const askAddAdministration: FinanceAsk<
   Record<string, unknown> & { name: string; chart?: string; formKind?: FormKind | null }
 > = async (input, ask) => {
   const t = wordsFor(ask);
-  const resolvedChart = input.chart ?? templateForForm(input.formKind ?? null);
+  const resolvedChart = input.chart === 'empty' ? 'empty' : templateForForm(input.formKind ?? null);
   const chartLine =
     resolvedChart === 'empty'
       ? t('finance.card.add.empty')
@@ -770,7 +770,11 @@ export const askAddAdministration: FinanceAsk<
     title: t('finance.card.add.title', { business: input.name }),
     question: 'finance.card.add.question',
     whatHappens: [...fieldLines(input, t, true), chartLine],
-    facts: { input },
+    // When `chart` is omitted ("the template for its form"), hash with the previous runtime's Zod default
+    // (`nl_small_business`) so a pending card passes `cardStillTrue` cleanly after a rollback.
+    facts: {
+      input: input.chart === undefined ? { ...input, chart: 'nl_small_business' } : input,
+    },
   });
 };
 

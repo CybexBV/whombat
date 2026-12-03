@@ -37,6 +37,7 @@ import { sendMessage } from '../commands/messages';
 import {
   approvals,
   accounts as authAccounts,
+  burrows,
   financeAccounts,
   financeAdministrations,
   financeBankLines,
@@ -45,6 +46,7 @@ import {
   financeDocuments,
   financeDossiers,
   financeProposals,
+  financeReferenceVat,
   principals,
   runtimeReleases,
 } from '../db/schema/index';
@@ -57,6 +59,7 @@ import { agentTokenFor } from '../test/tokens';
 import { financeApproveProposal, financeCreateProposal, financeUpdateProposal } from './commands/booking';
 import { financeClosePeriod, financeSetEnabled } from './commands/settings';
 import { normalizeCounterpartyName } from './counterparties';
+import { dayIn } from './dates';
 import { financeCsv } from './reports/csv';
 
 const t = useTestServer({ seed: true });
@@ -84,6 +87,11 @@ async function apiCall<R = any>(
 ): Promise<R> {
   const def = routeById.get(id);
   if (!def) throw new Error(`missing route ${id}`);
+  const ep = endpointById(id);
+  if (ep.body && input.body !== undefined) {
+    const parsedBody = ep.body.safeParse(input.body);
+    expect(parsedBody.success, `${id} request body: ${JSON.stringify(input.body)}`).toBe(true);
+  }
   const result = await runApiHandler(
     t.services,
     def,
@@ -92,7 +100,6 @@ async function apiCall<R = any>(
     { params: { burrow: BURROW, ...(input.params ?? {}) }, query: input.query ?? {}, body: input.body },
     protocolMinor,
   );
-  const ep = endpointById(id);
   const checked = ep.response.safeParse(result.body);
   expect(checked.success, `${id} (minor ${protocolMinor}): ${JSON.stringify(result.body)}`).toBe(true);
   return result.body as R;
@@ -412,7 +419,94 @@ describe('1. Eenmanszaak chart template, Apply template, assistant card, and rel
     const afterApply = await apiCall('finance.administrationsGet', { params: { administrationId: emptyId } });
     expect(afterApply.administration.chartTemplate).toBe('nl_eenmanszaak');
 
-    // Assistant add_administration card for eenmanszaak names nl_eenmanszaak and creates with that chart.
+    // Older app (minor 40) pressing Apply template sends nl_small_business on an eenmanszaak:
+    // server resolves nl_eenmanszaak from the locked administration's form and never adds 0500/0700/1800/9000.
+    const emptyEzOld = await apiCall('finance.administrationsCreate', {
+      body: adminBody('Studio Empty Old App', { chart: 'empty' }),
+    });
+    const emptyOldId = emptyEzOld.administration.id as string;
+    expect(await accountsOf(emptyOldId)).toHaveLength(0);
+    const appliedOld = await apiCall(
+      'finance.accountsApplyTemplate',
+      {
+        params: { administrationId: emptyOldId },
+        body: { expectedVersion: await versionOf(emptyOldId), template: 'nl_small_business' },
+      },
+      FINANCE_ANSWERS_MINOR,
+    );
+    const oldCodes = new Set((await accountsOf(emptyOldId)).map((a) => a.code));
+    expect(oldCodes.has('0560')).toBe(true);
+    expect(oldCodes.has('0570')).toBe(true);
+    expect(oldCodes.has('0500')).toBe(false);
+    expect(oldCodes.has('0700')).toBe(false);
+    expect(oldCodes.has('1800')).toBe(false);
+    expect(oldCodes.has('9000')).toBe(false);
+    // Minor 40 masks private roles in the response while storing them in DB.
+    expect(appliedOld.accounts.find((a: { code: string }) => a.code === '0560')?.role).toBeNull();
+    expect((await accountsOf(emptyOldId)).find((a) => a.code === '0560')?.role).toBe('private_withdrawals');
+    const afterApplyOld = await apiCall('finance.administrationsGet', {
+      params: { administrationId: emptyOldId },
+    });
+    expect(afterApplyOld.administration.chartTemplate).toBe('nl_eenmanszaak');
+
+    // Older app creating an eenmanszaak with chart: nl_small_business also resolves nl_eenmanszaak (no BV accounts),
+    // while explicit chart: 'empty' stays empty.
+    const createdOldApp = await apiCall(
+      'finance.administrationsCreate',
+      {
+        body: adminBody('Studio Created Old App', { chart: 'nl_small_business' }),
+      },
+      FINANCE_ANSWERS_MINOR,
+    );
+    const createdOldCodes = new Set((await accountsOf(createdOldApp.administration.id)).map((a) => a.code));
+    expect(createdOldCodes.has('0560')).toBe(true);
+    expect(createdOldCodes.has('0500')).toBe(false);
+    expect(createdOldCodes.has('0700')).toBe(false);
+    expect(createdOldCodes.has('1800')).toBe(false);
+    expect(createdOldCodes.has('9000')).toBe(false);
+
+    // Stale conflict on Apply template masks private roles in skippedRoles for an older app (minor 40).
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: emptyOldId },
+      body: {
+        expectedVersion: await versionOf(emptyOldId),
+        changes: { skippedRoles: ['private_withdrawals'] },
+      },
+    });
+    type StaleConflictErr = {
+      extra?: { details?: { code?: string; current?: { skippedRoles?: string[] } } };
+    };
+    const stale40Err = (await apiCall(
+      'finance.accountsApplyTemplate',
+      {
+        params: { administrationId: emptyOldId },
+        body: { expectedVersion: 1, template: 'nl_small_business' },
+      },
+      FINANCE_ANSWERS_MINOR,
+    ).then(
+      () => null,
+      (err) => err as StaleConflictErr,
+    )) as StaleConflictErr | null;
+    expect(stale40Err?.extra?.details?.code).toBe('stale');
+    expect(stale40Err?.extra?.details?.current?.skippedRoles ?? []).not.toContain('private_withdrawals');
+
+    const stale42Err = (await apiCall(
+      'finance.accountsApplyTemplate',
+      {
+        params: { administrationId: emptyOldId },
+        body: { expectedVersion: 1, template: 'nl_eenmanszaak' },
+      },
+      FINANCE_EENMANSZAAK_MINOR,
+    ).then(
+      () => null,
+      (err) => err as StaleConflictErr,
+    )) as StaleConflictErr | null;
+    expect(stale42Err?.extra?.details?.code).toBe('stale');
+    expect(stale42Err?.extra?.details?.current?.skippedRoles ?? []).toContain('private_withdrawals');
+
+    // Assistant add_administration card for eenmanszaak names nl_eenmanszaak, leaves `chart` unset in stored command
+    // input (so a rollback to the previous runtime defaults cleanly instead of rejecting `nl_eenmanszaak`), and
+    // creates with nl_eenmanszaak on this runtime.
     const auth = await ownerTurn();
     const asked = await callTool(t.services, auth, 'finance_settings', {
       setting: {
@@ -439,6 +533,7 @@ describe('1. Eenmanszaak chart template, Apply template, assistant card, and rel
     const [card] = await db().select().from(approvals).where(eq(approvals.id, askBody.approvalId));
     if (!card) throw new Error('missing approval card');
     expect(card.whatHappens?.some((l) => l.includes('Dutch eenmanszaak chart'))).toBe(true);
+    expect((card.command?.input as Record<string, unknown> | undefined)?.chart).toBeUndefined();
 
     const approved = await t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'approve' });
     expect(approved.status).toBe('ok');
@@ -851,6 +946,101 @@ describe('2. Pre-B eenmanszaak, odd-role edits, role rules, closed-month assignm
         i.kind === 'left_behind_balance' && i.reason === 'bv_account_on_eenmanszaak',
     );
     expect(bvItems.map((i: { accountCode: string }) => i.accountCode).sort()).toEqual(['0700', '1800']);
+
+    // An imported-chart eenmanszaak (`chartTemplate: null`) with 0500/0700/1800/9000 (none carrying current_account)
+    // must NOT be flagged as `bv_account_on_eenmanszaak`.
+    const importedEz = await apiCall('finance.administrationsCreate', {
+      body: adminBody('ImportedChartEz', { chart: 'empty' }),
+    });
+    const impId = importedEz.administration.id as string;
+    await apiCall('finance.accountsUpsert', {
+      params: { administrationId: impId },
+      body: {
+        expectedVersion: await versionOf(impId),
+        accounts: [
+          {
+            code: '1100',
+            name: 'Bank',
+            type: 'asset',
+            rgsCode: null,
+            defaultVatCode: null,
+            role: 'bank',
+            activeFrom: null,
+            activeUntil: null,
+          },
+          {
+            code: '0500',
+            name: 'Eigen vermogen',
+            type: 'equity',
+            rgsCode: null,
+            defaultVatCode: null,
+            role: 'retained_earnings',
+            activeFrom: null,
+            activeUntil: null,
+          },
+          {
+            code: '0700',
+            name: 'Privé',
+            type: 'equity',
+            rgsCode: null,
+            defaultVatCode: null,
+            role: null,
+            activeFrom: null,
+            activeUntil: null,
+          },
+          {
+            code: '1800',
+            name: 'Overige schulden',
+            type: 'liability',
+            rgsCode: null,
+            defaultVatCode: null,
+            role: null,
+            activeFrom: null,
+            activeUntil: null,
+          },
+          {
+            code: '9000',
+            name: 'Overige kosten',
+            type: 'expense',
+            rgsCode: null,
+            defaultVatCode: null,
+            role: null,
+            activeFrom: null,
+            activeUntil: null,
+          },
+        ],
+      },
+    });
+    await postJournal(impId, '2026-02-15', [
+      line('0500', 0, 50_000),
+      line('0700', 10_000, 0),
+      line('1800', 0, 20_000),
+      line('9000', 5_000, 0),
+      line('1100', 55_000, 0),
+    ]);
+    const impReport = await apiCall('finance.reportsAccountant', {
+      query: { administrationId: impId, from: '2026-01-01', to: '2026-12-31' },
+    });
+    expect(
+      impReport.items.filter(
+        (i: { kind: string; reason?: string }) =>
+          i.kind === 'left_behind_balance' && i.reason === 'bv_account_on_eenmanszaak',
+      ),
+    ).toEqual([]);
+
+    // On an imported-chart eenmanszaak (`chartTemplate: null`), 0700 IS flagged when it carries `current_account`.
+    await db()
+      .update(financeAccounts)
+      .set({ type: 'liability', role: 'current_account' })
+      .where(and(eq(financeAccounts.adminId, impId), eq(financeAccounts.code, '0700')));
+    const impReportWithCa = await apiCall('finance.reportsAccountant', {
+      query: { administrationId: impId, from: '2026-01-01', to: '2026-12-31' },
+    });
+    const impBvItems = impReportWithCa.items.filter(
+      (i: { kind: string; reason?: string }) =>
+        i.kind === 'left_behind_balance' && i.reason === 'bv_account_on_eenmanszaak',
+    );
+    expect(impBvItems.map((i: { accountCode: string }) => i.accountCode)).toEqual(['0700']);
   });
 });
 
@@ -955,7 +1145,7 @@ describe('3. Quick answers Money to you / Money from you, tax ordering, BSN safe
       body: { expectedVersion: answeredOut.proposal.version, idempotencyKey: key() },
     });
 
-    // 2. When an exact VAT 5g match exists on an eenmanszaak tax-office line, VAT beats Money to you to first place!
+    // 2. Coincidental local VAT estimate does NOT beat Money to you; confirmed reference 5g DOES!
     await postJournal(ezId, '2026-02-15', [
       line('1300', 121_000, 0),
       line('8000', 0, 100_000, { vatCode: 'nl_high', vatRate: '21', vatBase: 100_000 }),
@@ -968,7 +1158,25 @@ describe('3. Quick answers Money to you / Money from you, tax ordering, BSN safe
       bookingDate: '2026-04-20',
       counterpartyName: 'Belastingdienst',
       counterpartyIban: TAX_IBAN,
-      description: 'OB 2026 Q1',
+      description: 'IB 2026 voorschot',
+    });
+    // Estimate-only coincidence (no accountant 5g in finance_reference_vat): Money to you stays FIRST!
+    const estimateOnlyChoices = await apiCall('finance.bankAnswers', {
+      params: { bankLineId: vatMatchLineId },
+    });
+    expect(estimateOnlyChoices.choices[0]?.answer).toBe('money_to_you');
+    const vatChoiceBefore = estimateOnlyChoices.choices.find((c: { answer: string }) => c.answer === 'vat');
+    expect(vatChoiceBefore?.matched5g).toBe(false);
+
+    // Once the accountant's 5g reference return is entered for 2026-Q1, VAT beats Money to you to first place.
+    await db().insert(financeReferenceVat).values({
+      burrowId: TEST_BURROW_ID,
+      adminId: ezId,
+      periodKey: '2026-Q1',
+      rubric: '5g',
+      vat: 21_000,
+      source: 'manual',
+      updatedAt: now(),
     });
     const vatMatchChoices = await apiCall('finance.bankAnswers', { params: { bankLineId: vatMatchLineId } });
     expect(vatMatchChoices.choices[0]?.answer).toBe('vat');
@@ -999,7 +1207,7 @@ describe('3. Quick answers Money to you / Money from you, tax ordering, BSN safe
     const depLine = answeredIn.proposal.lines.find((l: ProposalLine) => l.accountCode === '0570');
     expect(depLine).toMatchObject({ debit: 0, credit: 32_500, vatCode: 'none' });
 
-    // Appears in ready (not look) and approves via Book all (`bookAllPressId`).
+    // Appears in ready (not look) and approves via Book all (`bookAll: { pressId }`).
     const todoBeforeBookAll = await apiCall('finance.todo', {
       query: { administrationId: ezId, limit: 50 },
     });
@@ -1012,7 +1220,7 @@ describe('3. Quick answers Money to you / Money from you, tax ordering, BSN safe
       body: {
         expectedVersion: answeredIn.proposal.version,
         idempotencyKey: key(),
-        bookAllPressId: `ba_${randomBytes(6).toString('hex')}`,
+        bookAll: { pressId: `ba_${randomBytes(6).toString('hex')}` },
       },
     });
 
@@ -1076,6 +1284,19 @@ describe('3. Quick answers Money to you / Money from you, tax ordering, BSN safe
     expect(
       ansBooked.proposal.lookReasons.some((r: { code: string }) => r.code === 'invoice_booked_use_pays'),
     ).toBe(true);
+    // Book all refuses with `needs_look` because a fitting invoice is already booked and open.
+    await expect(
+      apiCall('finance.proposalsApprove', {
+        params: { proposalId: ansBooked.proposal.id },
+        body: {
+          expectedVersion: ansBooked.proposal.version,
+          idempotencyKey: key(),
+          bookAll: { pressId: `ba_${randomBytes(6).toString('hex')}` },
+        },
+      }),
+    ).rejects.toMatchObject({
+      extra: { details: { code: 'needs_look', reason: { code: 'invoice_booked_use_pays' } } },
+    });
     const paid = await apiCall('finance.bankPayItem', {
       params: { bankLineId: bookedLineId },
       body: {
@@ -1159,20 +1380,238 @@ describe('3. Quick answers Money to you / Money from you, tax ordering, BSN safe
       .where(eq(financeBankLines.id, freeLineId));
     expect(freeLineAfter?.status).toBe('new');
     expect(freeLineAfter?.proposalId).toBeNull();
+
+    // 6. Stale picker & unedited approval recheck live own-account rule on both private answers.
+    const savingsIban = 'NL12ABNA0123456706';
+    await apiCall('finance.accountsUpsert', {
+      params: { administrationId: ezId },
+      body: {
+        expectedVersion: await versionOf(ezId),
+        accounts: [
+          {
+            code: '0560',
+            name: 'Privé-opnamen',
+            type: 'equity',
+            rgsCode: null,
+            defaultVatCode: null,
+            role: 'private_withdrawals',
+            activeFrom: null,
+            activeUntil: null,
+          },
+          {
+            code: '1110',
+            name: 'Spaarrekening',
+            type: 'asset',
+            rgsCode: null,
+            defaultVatCode: null,
+            role: 'bank',
+            activeFrom: null,
+            activeUntil: null,
+          },
+        ],
+      },
+    });
+    // Lines arrive before the savings account is registered in Finance:
+    const staleOutId = await seedBankLine({
+      adminId: ezId,
+      bankAccountId: bank.id,
+      amount: -50_000,
+      bookingDate: '2026-06-20',
+      counterpartyName: 'Spaarrekening',
+      counterpartyIban: savingsIban,
+      description: 'Naar sparen',
+    });
+    const staleInId = await seedBankLine({
+      adminId: ezId,
+      bankAccountId: bank.id,
+      amount: 50_000,
+      bookingDate: '2026-06-21',
+      counterpartyName: 'Spaarrekening',
+      counterpartyIban: savingsIban,
+      description: 'Van sparen',
+    });
+    const preDraftOutId = await seedBankLine({
+      adminId: ezId,
+      bankAccountId: bank.id,
+      amount: -40_000,
+      bookingDate: '2026-06-22',
+      counterpartyName: 'Spaarrekening',
+      counterpartyIban: savingsIban,
+      description: 'Naar sparen eerder concept',
+    });
+    const preDraftInId = await seedBankLine({
+      adminId: ezId,
+      bankAccountId: bank.id,
+      amount: 40_000,
+      bookingDate: '2026-06-23',
+      counterpartyName: 'Spaarrekening',
+      counterpartyIban: savingsIban,
+      description: 'Van sparen eerder concept',
+    });
+    // Draft preDraftOutId and preDraftInId while savings is not yet registered:
+    const preOutDraft = await apiCall('finance.bankAnswer', {
+      params: { bankLineId: preDraftOutId },
+      body: { answer: 'money_to_you', expectedDraft: null },
+    });
+    const preInDraft = await apiCall('finance.bankAnswer', {
+      params: { bankLineId: preDraftInId },
+      body: { answer: 'money_from_you', expectedDraft: null },
+    });
+    // Now register the savings account on the same eenmanszaak (as if on another device):
+    await addBank(ezId, savingsIban, 'Spaarrekening', '1110');
+    // Stale picker submitting private answers on own-account lines is refused:
+    await expect(
+      apiCall('finance.bankAnswer', {
+        params: { bankLineId: staleOutId },
+        body: { answer: 'money_to_you', expectedDraft: null },
+      }),
+    ).rejects.toMatchObject({ extra: { details: { code: 'in_use', reason: 'own_account_line' } } });
+    await expect(
+      apiCall('finance.bankAnswer', {
+        params: { bankLineId: staleInId },
+        body: { answer: 'money_from_you', expectedDraft: null },
+      }),
+    ).rejects.toMatchObject({ extra: { details: { code: 'in_use', reason: 'own_account_line' } } });
+    // Approving unedited private drafts that now name an own account is also refused, and To do surfaces own_account_line:
+    const todoOwn = await apiCall('finance.todo', {
+      query: { administrationId: ezId, limit: 50 },
+    });
+    const ownOutTodo = todoOwn.items.find(
+      (i: { proposal?: { id: string } | null }) => i.proposal?.id === preOutDraft.proposal.id,
+    );
+    const ownInTodo = todoOwn.items.find(
+      (i: { proposal?: { id: string } | null }) => i.proposal?.id === preInDraft.proposal.id,
+    );
+    expect(
+      ownOutTodo?.proposal?.lookReasons?.some((r: { code: string }) => r.code === 'own_account_line'),
+    ).toBe(true);
+    expect(
+      ownInTodo?.proposal?.lookReasons?.some((r: { code: string }) => r.code === 'own_account_line'),
+    ).toBe(true);
+    await expect(
+      apiCall('finance.proposalsApprove', {
+        params: { proposalId: preOutDraft.proposal.id },
+        body: { expectedVersion: preOutDraft.proposal.version, idempotencyKey: key() },
+      }),
+    ).rejects.toMatchObject({ extra: { details: { code: 'draft_outdated', reason: 'own_account_line' } } });
+    await expect(
+      apiCall('finance.proposalsApprove', {
+        params: { proposalId: preInDraft.proposal.id },
+        body: { expectedVersion: preInDraft.proposal.version, idempotencyKey: key() },
+      }),
+    ).rejects.toMatchObject({ extra: { details: { code: 'draft_outdated', reason: 'own_account_line' } } });
+
+    // 7. Tax reference with NO counterparty IBAN never reaches draft/entry/CSV (both directions).
+    const noIbanOutId = await seedBankLine({
+      adminId: ezId,
+      bankAccountId: bank.id,
+      amount: -18_000,
+      bookingDate: '2026-06-24',
+      counterpartyName: 'Belastingdienst',
+      counterpartyIban: null,
+      description: 'Betalingskenmerk 1234.5678.9012.3456 BSN 112233445',
+    });
+    const noIbanInId = await seedBankLine({
+      adminId: ezId,
+      bankAccountId: bank.id,
+      amount: 19_000,
+      bookingDate: '2026-06-25',
+      counterpartyName: 'Belastingdienst',
+      counterpartyIban: null,
+      description: 'Teruggaaf aanslagnummer 9876.5432.1098.7654 RSIN 554433221',
+    });
+    const noIbanOutDraft = await apiCall('finance.bankAnswer', {
+      params: { bankLineId: noIbanOutId },
+      body: { answer: 'money_to_you', expectedDraft: null },
+    });
+    const noIbanInDraft = await apiCall('finance.bankAnswer', {
+      params: { bankLineId: noIbanInId },
+      body: { answer: 'money_from_you', expectedDraft: null },
+    });
+    expect(noIbanOutDraft.proposal.description).toBe('Money to you');
+    expect(noIbanInDraft.proposal.description).toBe('Money from you');
+    await apiCall('finance.proposalsApprove', {
+      params: { proposalId: noIbanOutDraft.proposal.id },
+      body: { expectedVersion: noIbanOutDraft.proposal.version, idempotencyKey: key() },
+    });
+    await apiCall('finance.proposalsApprove', {
+      params: { proposalId: noIbanInDraft.proposal.id },
+      body: { expectedVersion: noIbanInDraft.proposal.version, idempotencyKey: key() },
+    });
+    const [ezAnsRow] = await db()
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, ezId));
+    if (!ezAnsRow) throw new Error('missing ezAnsRow');
+    const noIbanCsv = await financeCsv(
+      db(),
+      ezAnsRow,
+      { report: 'accountant', from: '2026-01-01', to: '2026-12-31' },
+      '2026-06-30',
+    );
+    expect(noIbanCsv.csv).not.toContain('1234');
+    expect(noIbanCsv.csv).not.toContain('112233445');
+    expect(noIbanCsv.csv).not.toContain('9876');
+    expect(noIbanCsv.csv).not.toContain('554433221');
+
+    // 8. Changing formKind from eenmanszaak to BV frees pending unedited money_to_you & money_from_you drafts.
+    const formSwitchOutId = await seedBankLine({
+      adminId: ezId,
+      bankAccountId: bank.id,
+      amount: -8_000,
+      bookingDate: '2026-06-26',
+      counterpartyName: 'Prive',
+      description: 'Opname voor rechtsvormwissel',
+    });
+    const formSwitchInId = await seedBankLine({
+      adminId: ezId,
+      bankAccountId: bank.id,
+      amount: 9_000,
+      bookingDate: '2026-06-26',
+      counterpartyName: 'Prive',
+      description: 'Storting voor rechtsvormwissel',
+    });
+    const fsOutDraft = await apiCall('finance.bankAnswer', {
+      params: { bankLineId: formSwitchOutId },
+      body: { answer: 'money_to_you', expectedDraft: null },
+    });
+    const fsInDraft = await apiCall('finance.bankAnswer', {
+      params: { bankLineId: formSwitchInId },
+      body: { answer: 'money_from_you', expectedDraft: null },
+    });
+    const switchedToBv = await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: ezId },
+      body: { expectedVersion: await versionOf(ezId), changes: { formKind: 'bv' } },
+    });
+    expect(switchedToBv.freedAnswerDrafts).toBeGreaterThanOrEqual(2);
+    const [fsOutAfter] = await db()
+      .select()
+      .from(financeProposals)
+      .where(eq(financeProposals.id, fsOutDraft.proposal.id));
+    const [fsInAfter] = await db()
+      .select()
+      .from(financeProposals)
+      .where(eq(financeProposals.id, fsInDraft.proposal.id));
+    expect(fsOutAfter?.status).toBe('superseded');
+    expect(fsInAfter?.status).toBe('superseded');
   });
 });
 
 describe('4. For your accountant (private_movement, CSV, later-booked invoice) and Overview for eenmanszaak', () => {
   it('lists private_movement in report & CSV, omits edited-to-expense entries, flags later-booked invoice, and sets Overview beforeCorporateTax false + VAT incomingOtherAnswers', async () => {
+    // Compute today in the burrow's timezone (matching overview.ts) and start the business in the current year.
+    const [burrowRow] = await db()
+      .select({ timeZone: burrows.timeZone })
+      .from(burrows)
+      .where(eq(burrows.id, TEST_BURROW_ID));
+    const today = dayIn(t.services.clock(), burrowRow?.timeZone ?? 'Europe/Amsterdam');
+    const currentYear = today.slice(0, 4);
+
     const ez = await apiCall('finance.administrationsCreate', {
-      body: adminBody('Studio Report'),
+      body: adminBody('Studio Report', { startDate: `${currentYear}-01-01` }),
     });
     const ezId = ez.administration.id as string;
     const bank = await addBank(ezId, 'NL39ABNA0123456705', 'Zakelijk', '1100');
-
-    // Use a date inside the current VAT period so Overview + VAT report count incomingOtherAnswers.
-    const today = new Date().toISOString().slice(0, 10);
-    const currentYear = today.slice(0, 4);
 
     // 1. Posted Money to you (tax-office line) + Money from you (incoming).
     const outId = await seedBankLine({
@@ -1334,5 +1773,119 @@ describe('4. For your accountant (private_movement, CSV, later-booked invoice) a
       query: { administrationId: ezId, period: ezFig.vat.period },
     });
     expect(vat.incomingOtherAnswers).toBe(1);
+
+    // 4. Role-classified hand-booked lines take direction from which way money went, not from the account's role:
+    //    incoming refund hand-booked onto 0560 (private_withdrawals) -> `from_you`;
+    //    outgoing payment hand-booked onto 0570 (private_deposits) -> `to_you`.
+    const handRefundId = await seedBankLine({
+      adminId: ezId,
+      bankAccountId: bank.id,
+      amount: 22_000,
+      bookingDate: `${currentYear}-01-20`,
+      counterpartyName: 'Belastingdienst',
+      description: 'Teruggaaf handmatig op 0560',
+    });
+    const handRefundProp = await t.commit(IDS.mara, financeCreateProposal, {
+      administrationId: ezId,
+      kind: 'bank',
+      entryDate: `${currentYear}-01-20`,
+      description: 'Hand-booked refund on 0560',
+      counterpartyId: null,
+      invoiceNumber: null,
+      bankLineId: handRefundId,
+      lines: [line('1100', 22_000, 0, { bankLineId: handRefundId }), line('0560', 0, 22_000)],
+    });
+    expect(handRefundProp.status).toBe('ok');
+    if (handRefundProp.status !== 'ok') return;
+    await db()
+      .update(financeBankLines)
+      .set({ status: 'proposed', proposalId: handRefundProp.result.id })
+      .where(eq(financeBankLines.id, handRefundId));
+    await apiCall('finance.proposalsApprove', {
+      params: { proposalId: handRefundProp.result.id },
+      body: { expectedVersion: handRefundProp.result.version, idempotencyKey: key() },
+    });
+
+    const handDrawId = await seedBankLine({
+      adminId: ezId,
+      bankAccountId: bank.id,
+      amount: -23_000,
+      bookingDate: `${currentYear}-01-21`,
+      counterpartyName: 'Prive',
+      description: 'Opname handmatig op 0570',
+    });
+    const handDrawProp = await t.commit(IDS.mara, financeCreateProposal, {
+      administrationId: ezId,
+      kind: 'bank',
+      entryDate: `${currentYear}-01-21`,
+      description: 'Hand-booked draw on 0570',
+      counterpartyId: null,
+      invoiceNumber: null,
+      bankLineId: handDrawId,
+      lines: [line('1100', 0, 23_000, { bankLineId: handDrawId }), line('0570', 23_000, 0)],
+    });
+    expect(handDrawProp.status).toBe('ok');
+    if (handDrawProp.status !== 'ok') return;
+    await db()
+      .update(financeBankLines)
+      .set({ status: 'proposed', proposalId: handDrawProp.result.id })
+      .where(eq(financeBankLines.id, handDrawId));
+    await apiCall('finance.proposalsApprove', {
+      params: { proposalId: handDrawProp.result.id },
+      body: { expectedVersion: handDrawProp.result.version, idempotencyKey: key() },
+    });
+
+    const reportAfterHand = await apiCall('finance.reportsAccountant', {
+      query: { administrationId: ezId, from: `${currentYear}-01-01`, to: `${currentYear}-12-31` },
+    });
+    const handRefundItem = reportAfterHand.items.find(
+      (i: { kind: string; bankLineId?: string | null }) =>
+        i.kind === 'private_movement' && i.bankLineId === handRefundId,
+    );
+    const handDrawItem = reportAfterHand.items.find(
+      (i: { kind: string; bankLineId?: string | null }) =>
+        i.kind === 'private_movement' && i.bankLineId === handDrawId,
+    );
+    expect(handRefundItem).toMatchObject({
+      accountCode: '0560',
+      direction: 'from_you',
+      debit: 0,
+      credit: 22_000,
+    });
+    expect(handDrawItem).toMatchObject({
+      accountCode: '0570',
+      direction: 'to_you',
+      debit: 23_000,
+      credit: 0,
+    });
+
+    // 5. Clearing private_withdrawals from 0560 later keeps already-posted v1 money_to_you entries listed.
+    await apiCall('finance.accountsUpsert', {
+      params: { administrationId: ezId },
+      body: {
+        expectedVersion: await versionOf(ezId),
+        accounts: [
+          {
+            code: '0560',
+            name: 'Privé-opnamen',
+            type: 'equity',
+            rgsCode: null,
+            defaultVatCode: null,
+            role: null,
+            activeFrom: null,
+            activeUntil: null,
+          },
+        ],
+      },
+    });
+    const reportAfterRoleClear = await apiCall('finance.reportsAccountant', {
+      query: { administrationId: ezId, from: `${currentYear}-01-01`, to: `${currentYear}-12-31` },
+    });
+    expect(
+      reportAfterRoleClear.items.some(
+        (i: { kind: string; bankLineId?: string | null; direction?: string }) =>
+          i.kind === 'private_movement' && i.bankLineId === outId && i.direction === 'to_you',
+      ),
+    ).toBe(true);
   });
 });

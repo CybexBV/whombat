@@ -60,7 +60,6 @@ import type { BankLineRow } from '../bank/views';
 import { dayIn } from '../dates';
 import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
-import { vatReport } from '../reports/vat';
 import { maskAccountRole } from '../roles';
 import { type ProposalRow, readsFinanceEenmanszaak } from '../views';
 import { type AnswerChartAccount, uniqueOpenRoleAccount } from './answers';
@@ -730,16 +729,8 @@ async function checkLastEndedVat5gMatch(
     return { matched: false, amount: null };
   }
 
-  let expected5g: number | null = null;
-  if (refRow[0]?.vat !== undefined && refRow[0]?.vat !== null) {
-    expected5g = refRow[0].vat;
-  } else {
-    const rep = await vatReport(db, { id: admin.id, baseCurrency: admin.baseCurrency }, period);
-    const fiveG = rep.rubrics.find((r) => r.rubric === '5g');
-    if ((rep.toReviewCount ?? rep.toReview.length) === 0 && fiveG && fiveG.vatWhole !== null) {
-      expected5g = fiveG.vatWhole * 100;
-    }
-  }
+  // Picker priority uses only the accountant's confirmed 5g (the reference return), never Whombat's own estimate.
+  const expected5g = refRow[0]?.vat ?? null;
 
   if (expected5g === null || expected5g === 0) return { matched: false, amount: expected5g };
   const paymentSigned = -line.amount;
