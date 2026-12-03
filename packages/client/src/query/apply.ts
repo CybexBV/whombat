@@ -40,8 +40,6 @@ import {
   conversationLabel,
   conversationLink,
   type HomeOverview,
-  type HouseOverview,
-  type HouseRoomDetail,
   type InboxFilter,
   type InboxResponse,
   type MeResponse,
@@ -90,6 +88,7 @@ import {
   setChannelUnread,
 } from './channels';
 import { invalidateFinance } from './finance';
+import { houseAppliers } from './house';
 import { markInboxReadAt } from './inboxRead';
 import { type AgentNowEntry, parseKey, QUERY_ROOT, queryKeys, type TypingEntry } from './keys';
 import {
@@ -872,48 +871,7 @@ const handlers: Handlers = {
     invalidateFinance(ctx.qc);
     return true;
   },
-  // Live house state update (topic `house`): patch cached overview and watched room in place.
-  'house.update': (ctx, e) => {
-    if (!fresh(ctx, 'house:update')) return false;
-    const byRoomId = new Map(e.rooms.map((r) => [r.id, r]));
-    patchEndpoint<HouseOverview>(ctx.qc, 'house.overview', (d) => {
-      if (d.revision > e.revision) return d;
-      return {
-        ...d,
-        revision: e.revision,
-        summary: e.summary,
-        groups: d.groups.map((g) => ({
-          ...g,
-          rooms: g.rooms.map((r) => byRoomId.get(r.id) ?? r),
-        })),
-        doors: e.doors,
-        technical: e.technical,
-        sourcesNotAnswering: e.sourcesNotAnswering,
-      };
-    });
-    if (e.watchedRoom) {
-      const watched = e.watchedRoom;
-      patchEndpoint<HouseRoomDetail>(ctx.qc, 'house.room', (d, key) =>
-        key.params.roomId === watched.room.id ? watched : d,
-      );
-    }
-    return true;
-  },
-  // House structure changed (topic `house`): refetch status, overview, rooms, devices and settings.
-  'house.reset': (ctx) => {
-    if (!fresh(ctx, 'house:reset')) return false;
-    for (const id of [
-      'house.status',
-      'house.overview',
-      'house.room',
-      'house.device',
-      'house.settings',
-      'house.devices',
-    ]) {
-      void ctx.qc.invalidateQueries({ queryKey: queryKeys.scope(id) });
-    }
-    return true;
-  },
+  ...houseAppliers(fresh),
   // A channel's thread settled or opened again for everyone (topic `conv`), as `chat.settled` does for Chat.
   'channel.settled': (ctx, e) => {
     if (e.rootId === null) {
