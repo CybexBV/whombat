@@ -3,6 +3,7 @@
  * quote what it read (an amount, a name, an invoice number, a line of a bank file), and the box's log is no place for
  * the owner's books.
  */
+import { GoogleApiError } from '../connectors/types';
 import { ApiError } from '../lib/errors';
 
 export interface LoggedError {
@@ -10,6 +11,9 @@ export interface LoggedError {
   name: string;
   /** Its code: Finance's own (`details.code`), else the API's, else a system or database code (`ENOENT`, `23505`). */
   code: string | null;
+  /** What Google answered a mailbox call: its HTTP status and the kind of refusal (`rate_limited`, …). */
+  status?: number;
+  reason?: GoogleApiError['reason'];
 }
 
 const short = (value: unknown): string | null =>
@@ -22,6 +26,8 @@ export function loggedError(err: unknown): LoggedError {
       details && typeof details === 'object' && !Array.isArray(details) ? short(details.code) : null;
     return { name: err.name, code: own ?? err.code };
   }
+  if (err instanceof GoogleApiError)
+    return { name: err.name, code: null, status: err.status, reason: err.reason };
   if (err instanceof Error) return { name: err.name, code: short((err as { code?: unknown }).code) };
   return { name: typeof err, code: null };
 }

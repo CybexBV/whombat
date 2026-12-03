@@ -23,6 +23,7 @@ import { normalizeInvoiceNumber, routedAdministration } from '@whombat/core/fina
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   ConnectionUnavailableError,
+  GoogleApiError,
   MailFolderGoneError,
   type MailHeader,
   type MailHeaderAttachment,
@@ -53,6 +54,42 @@ const RUN_MAX_MS = 10 * 60_000;
 const KEEP_MS = 30 * 60_000;
 /** The runs a box keeps at once (the owner's screen and the assistant may each have one); older ones go. */
 const RUNS_PER_BOX = 3;
+/** The waits before asking the mailbox again while it says it is busy, as Google asks of every client. */
+export const BUSY_WAITS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
+
+/** A mailbox's answer that asks to try again in a moment: slow down (a rate limit), or a passing fault of its own. */
+export function isBusy(err: unknown): boolean {
+  return (
+    err instanceof GoogleApiError &&
+    (err.reason === 'rate_limited' || err.status === 408 || err.status >= 500)
+  );
+}
+
+/**
+ * A call to the mailbox, asked again after each of `waits` while the mailbox says it is busy and `mayWait` allows the
+ * wait. Any other answer, and the last busy one, is thrown.
+ */
+export async function patiently<T>(
+  call: () => Promise<T>,
+  waits: readonly number[],
+  sleep: (ms: number) => Promise<void>,
+  mayWait: (ms: number) => boolean = () => true,
+): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await call();
+    } catch (err) {
+      const wait = waits[i];
+      if (!isBusy(err) || wait === undefined || !mayWait(wait)) throw err;
+      await sleep(wait);
+    }
+  }
+}
+
+const sleepFor = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms).unref?.();
+  });
 
 type Folder = FinanceMailTrialBody['folders'][number];
 
@@ -62,6 +99,8 @@ interface Run {
   startedAt: number;
   finishedAt: number | null;
   stopped: boolean;
+  /** Whether a busy mailbox is waited for: not after it stayed busy through every wait, until it answers again. */
+  patient: boolean;
   /** Settles when the run ends, however it ends. */
   ended: Promise<void>;
   end: () => void;
@@ -139,6 +178,8 @@ export class FinanceMailTrials {
   constructor(
     private readonly services: Services,
     private readonly readDeps: ReadDeps = {},
+    private readonly waits: readonly number[] = BUSY_WAITS_MS,
+    private readonly sleep: (ms: number) => Promise<void> = sleepFor,
   ) {}
 
   /**
@@ -170,6 +211,7 @@ export class FinanceMailTrials {
       startedAt: this.now(),
       finishedAt: null,
       stopped: false,
+      patient: true,
       ended,
       end,
     };
@@ -214,6 +256,24 @@ export class FinanceMailTrials {
 
   private now(): number {
     return this.services.clock().getTime();
+  }
+
+  /**
+   * A call to the mailbox that waits while it is busy (`patiently`), never past the run's end. A run whose mailbox
+   * stayed busy through every wait asks without waiting until the mailbox answers again, so it ends instead of hanging.
+   */
+  private async patiently<T>(run: Run, call: () => Promise<T>): Promise<T> {
+    const deadline = run.startedAt + RUN_MAX_MS;
+    try {
+      const value = await patiently(call, run.patient ? this.waits : [], this.sleep, (ms) => {
+        return !run.stopped && this.now() + ms <= deadline;
+      });
+      run.patient = true;
+      return value;
+    } catch (err) {
+      if (isBusy(err)) run.patient = false;
+      throw err;
+    }
   }
 
   /** Forgets runs finished a while ago, and stops this box's oldest so a new one keeps it at `RUNS_PER_BOX`. */
@@ -290,7 +350,9 @@ export class FinanceMailTrials {
       let pageToken: string | null = null;
       let listed = 0;
       do {
-        const page = await reader.folderPage(token, folder.folderId, { since, pageToken, limit: SCAN_PAGE });
+        const page = await this.patiently(run, () =>
+          reader.folderPage(token, folder.folderId, { since, pageToken, limit: SCAN_PAGE }),
+        );
         for (const header of page.headers) {
           listed++;
           // The same mail in two folders (the inbox and all received mail) is read once, for the first folder.
@@ -317,7 +379,9 @@ export class FinanceMailTrials {
   ): Promise<void> {
     let attachments = header.attachments;
     if (attachments === null)
-      attachments = (await reader.folderMessage(token, folder.folderId, header.id))?.attachments ?? [];
+      attachments =
+        (await this.patiently(run, () => reader.folderMessage(token, folder.folderId, header.id)))
+          ?.attachments ?? [];
     const documents = attachments.filter(isDocumentAttachment).slice(0, MAIL_DOCUMENTS_MAX);
     if (documents.length === 0) {
       run.view.withoutDocuments++;
@@ -345,14 +409,18 @@ export class FinanceMailTrials {
         currency: null,
         administrationIds: [],
       };
-      const bytes = await this.fetch(token, workspace, header, a);
+      const bytes = await this.fetch(run, token, workspace, header, a);
       if (typeof bytes === 'string') add(run, { ...item, reason: bytes });
       else add(run, await this.judge(run.burrowId, item, a.name || 'document', bytes, source, admins, seen));
     }
   }
 
-  /** An attachment's bytes, or why Finance couldn't take it. A mailbox that signed out ends the run. */
+  /**
+   * An attachment's bytes, or why Finance couldn't take it. A busy mailbox is waited for; one that signed out ends the
+   * run.
+   */
   private async fetch(
+    run: Run,
     token: string,
     workspace: OpenMailbox['workspace'],
     header: MailHeader,
@@ -361,7 +429,8 @@ export class FinanceMailTrials {
     if (!a.id) return 'refused';
     if (a.size > ATTACHMENT_MAX_BYTES) return 'too_large';
     try {
-      const file = await workspace.mailAttachment(token, { messageId: header.id, attachmentId: a.id });
+      const id = { messageId: header.id, attachmentId: a.id };
+      const file = await this.patiently(run, () => workspace.mailAttachment(token, id));
       const bytes = Buffer.from(file.contentBase64, 'base64');
       if (bytes.length === 0) return 'refused';
       return bytes.length > ATTACHMENT_MAX_BYTES ? 'too_large' : bytes;
