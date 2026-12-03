@@ -198,6 +198,22 @@ export const HOUSE_NAME_KEYS = [
   'wind_speed',
   'count',
   'total',
+  'outlet',
+  'energy',
+  'gas',
+  'water',
+  'flow',
+  'power_factor',
+  'apparent_power',
+  'reactive_power',
+  'tariff',
+  'average_power',
+  'peak_power',
+  'cycles',
+  'target_power',
+  'keep_on',
+  'led_brightness',
+  'identify',
 ] as const;
 export const HouseNameKey = z.enum(HOUSE_NAME_KEYS);
 export type HouseNameKey = z.infer<typeof HouseNameKey>;
