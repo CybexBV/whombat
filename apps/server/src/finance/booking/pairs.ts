@@ -1,16 +1,21 @@
 /**
  * Finance's double check on costs (release C2's check, docs/architecture/finance.md): a draft that books a payment as a
  * cost waits while a purchase document of the same party has exactly its amount within the document window, and so
- * does that document's own draft while the payment's cost booking stands (pending or posted), until the owner says
- * *Different purchase* or *Same purchase* (`finance_purchase_pairs`). The live `look` names it (`same_purchase`) and
- * approval refuses it (`same_purchase`) from this one reading, so the two never disagree. An amount-only pair holds
- * nothing (`reports/accountant-pairs.ts` lists it for the accountant).
+ * does that document's own draft while the payment's cost booking stands (pending or posted). Only *Different purchase*
+ * ends a hold, and only for the cost booking it answered (`finance_purchase_pairs`): a later cost booking of the same
+ * line is checked again, and *Same purchase* undoes the booking it answered without freeing the pair. A booking that
+ * carries the document itself is that document's booking, never a second one. The live `look` names the hold
+ * (`same_purchase`) and approval refuses it (`same_purchase`) from this one reading, so the two never disagree. An
+ * amount-only pair holds nothing (`reports/accountant-pairs.ts` lists it for the accountant).
  */
 import type { DossierKind, FinanceDate, InvoiceFields, JsonObject, SamePurchaseReason } from '@whombat/core';
 import {
   addDays,
   type CostBookingAccount,
+  type CostBookingSnag,
   costBookingOf,
+  DOCUMENT_FIT_AFTER_DAYS,
+  DOCUMENT_FIT_BEFORE_DAYS,
   isPurchasePairKind,
   type PairDocumentFacts,
   type PairLineFacts,
@@ -35,9 +40,6 @@ type Reader = Db | Tx;
 
 const PAIR_KINDS = ['purchase_invoice', 'receipt', 'purchase_credit_note'] as const;
 const PENDING = ['draft', 'approved'] as const;
-/** The window a document's date is searched in, from a payment's day (the inverse of C1's document window). */
-const WINDOW_BACK_DAYS = 60;
-const WINDOW_AHEAD_DAYS = 14;
 
 export type PairDraft = Pick<
   ProposalRow,
@@ -76,7 +78,29 @@ export interface PairCostBooking {
   posted: boolean;
   entryId: string | null;
   entryDate: FinanceDate;
+  /** The document the booking itself carries: it is that document's booking, and books more than a cost. */
+  dossierId: string | null;
   simple: boolean;
+  /** What keeps *Same purchase* from undoing it by itself, when anything does. */
+  snag: CostBookingSnag | 'document' | null;
+}
+
+/** A cost booking's facts from its draft and the shape of its lines. */
+function costBookingFrom(
+  p: Pick<PairDraft, 'id' | 'version' | 'status' | 'entryDate' | 'dossierId'> & { entryId: string | null },
+  shape: { simple: boolean; snag: CostBookingSnag | null },
+): PairCostBooking {
+  const snag = p.dossierId ? 'document' : shape.snag;
+  return {
+    proposalId: p.id,
+    version: p.version,
+    posted: p.status === 'posted',
+    entryId: p.entryId,
+    entryDate: p.entryDate,
+    dossierId: p.dossierId,
+    simple: snag === null,
+    snag,
+  };
 }
 
 const lineCols = {
@@ -169,7 +193,7 @@ export async function pairDocumentsByAmount(
         inArray(financeDossiers.kind, [...PAIR_KINDS]),
         notInArray(financeDossiers.status, ['duplicate', 'not_invoice']),
         isNull(financeDossiers.setAsideAt),
-        sql`${gross} in (${sql.join(
+        sql`abs(${gross}) in (${sql.join(
           amounts.map((a) => sql`${Math.abs(a)}`),
           sql`, `,
         )})`,
@@ -232,7 +256,7 @@ export function costShapeOf(
   draft: Pick<PairDraft, 'adminId' | 'lines'>,
   line: Pick<LineRow, 'bankAccountId'>,
   charts: PairCharts,
-): { simple: boolean } | null {
+): { simple: boolean; snag: CostBookingSnag | null } | null {
   const bankCode = charts.bankCodeOf.get(line.bankAccountId);
   if (!bankCode) return null;
   return costBookingOf(
@@ -257,6 +281,7 @@ export async function costBookingsOn(
       id: financeProposals.id,
       adminId: financeProposals.adminId,
       bankLineId: financeProposals.bankLineId,
+      dossierId: financeProposals.dossierId,
       kind: financeProposals.kind,
       status: financeProposals.status,
       version: financeProposals.version,
@@ -283,14 +308,7 @@ export async function costBookingsOn(
     if (!line || p.kind !== 'bank') continue;
     const shape = costShapeOf(p, line, charts);
     if (!shape) continue;
-    out.set(line.id, {
-      proposalId: p.id,
-      version: p.version,
-      posted: p.status === 'posted',
-      entryId: p.entryId,
-      entryDate: p.entryDate,
-      simple: shape.simple,
-    });
+    out.set(line.id, costBookingFrom(p, shape));
   }
   return out;
 }
@@ -322,26 +340,41 @@ async function pairLinesByAmount(
     .orderBy(financeBankLines.bookingDate, financeBankLines.id);
 }
 
-/** Pairs the owner answered, as `${dossierId}\0${bankLineId}`. */
-async function answeredPairs(
+/**
+ * The pairs the owner said are two purchases, as `clearedKey`: each for the cost booking it answered, so a later cost
+ * booking of the same line is checked again. *Same purchase* clears nothing: it undid the booking it answered.
+ */
+export async function clearedPairs(
   db: Reader,
   dossierIds: readonly string[],
   bankLineIds: readonly string[],
 ): Promise<Set<string>> {
   if (dossierIds.length === 0 || bankLineIds.length === 0) return new Set();
   const rows = await db
-    .select({ dossierId: financePurchasePairs.dossierId, bankLineId: financePurchasePairs.bankLineId })
+    .select({
+      dossierId: financePurchasePairs.dossierId,
+      bankLineId: financePurchasePairs.bankLineId,
+      costProposalId: financePurchasePairs.costProposalId,
+    })
     .from(financePurchasePairs)
     .where(
       and(
         inArray(financePurchasePairs.dossierId, [...new Set(dossierIds)]),
         inArray(financePurchasePairs.bankLineId, [...new Set(bankLineIds)]),
+        eq(financePurchasePairs.answer, 'different'),
       ),
     );
-  return new Set(rows.map((r) => pairKey(r.dossierId, r.bankLineId)));
+  return new Set(rows.map((r) => clearedKey(r.dossierId, r.bankLineId, r.costProposalId)));
 }
 
-export const pairKey = (dossierId: string, bankLineId: string) => `${dossierId}\0${bankLineId}`;
+/** A pair and the cost booking an answer was given for. */
+export const clearedKey = (dossierId: string, bankLineId: string, costProposalId: string) =>
+  `${dossierId}\0${bankLineId}\0${costProposalId}`;
+
+/** Whether the document and the cost booking pair at all: never a booking with its own document. */
+function isOwnDocument(doc: Pick<PairDocument, 'id'>, cost: Pick<PairCostBooking, 'dossierId'>): boolean {
+  return cost.dossierId === doc.id;
+}
 
 function reasonOf(
   doc: PairDocument,
@@ -350,6 +383,7 @@ function reasonOf(
   bounds: PostingBounds | undefined,
 ): SamePurchaseReason {
   const canUndo = !cost.posted || !bounds || dayBlockedReason(cost.entryDate, bounds) === null;
+  // A booking that carries a document, or isn't simple, is the owner's to change by hand.
   return {
     code: 'same_purchase',
     dossierId: doc.id,
@@ -366,14 +400,16 @@ function reasonOf(
     costProposalId: cost.proposalId,
     costVersion: cost.version,
     costPosted: cost.posted,
-    canSame: cost.simple && canUndo,
+    canSame: cost.simple && cost.dossierId === null && canUndo,
   };
 }
 
 /**
  * The `same_purchase` hold of each draft that has one, by draft id: a pending bank draft booking its line as a cost
  * while a live purchase document of the same party has its amount, and a pending draft of such a document while a
- * payment's cost booking stands, unless the owner answered that pair. One reading for `look` and approval alike.
+ * payment's cost booking stands, unless the owner said *Different purchase* for that cost booking. A draft that
+ * carries both the document and the line is that document's booking, never held against it. One reading for `look`
+ * and approval alike.
  */
 export async function purchasePairHolds(
   db: Reader,
@@ -381,7 +417,7 @@ export async function purchasePairHolds(
 ): Promise<Map<string, SamePurchaseReason>> {
   const out = new Map<string, SamePurchaseReason>();
   const pending = drafts.filter((d) => (PENDING as readonly string[]).includes(d.status));
-  const bankDrafts = pending.filter((d) => d.kind === 'bank' && d.bankLineId && !d.dossierId);
+  const bankDrafts = pending.filter((d) => d.kind === 'bank' && d.bankLineId);
   const docDrafts = pending.filter((d) => d.dossierId);
   if (bankDrafts.length === 0 && docDrafts.length === 0) return out;
   const adminIds = [...new Set(pending.map((d) => d.adminId))];
@@ -423,7 +459,7 @@ export async function purchasePairHolds(
   const costDrafts = bankDrafts.flatMap((d) => {
     const line = lineById.get(d.bankLineId as string);
     const shape = line ? costShapeOf(d, line, charts) : null;
-    return line && shape ? [{ draft: d, line, shape }] : [];
+    return line && shape ? [{ draft: d, line, cost: costBookingFrom({ ...d, entryId: null }, shape) }] : [];
   });
   const docsForCosts = await pairDocumentsByAmount(
     db,
@@ -441,48 +477,35 @@ export async function purchasePairHolds(
           db,
           [...new Set(dated.map((d) => d.adminId))],
           [...new Set(dated.map((d) => d.facts.totalGross as number))],
-          addDays(days[0] as string, -WINDOW_AHEAD_DAYS),
-          addDays(days[days.length - 1] as string, WINDOW_BACK_DAYS),
+          // C1's window around each document's date: a payment from 14 days before to 60 days after it.
+          addDays(days[0] as string, -DOCUMENT_FIT_BEFORE_DAYS),
+          addDays(days[days.length - 1] as string, DOCUMENT_FIT_AFTER_DAYS),
         )
       : [];
   const costs = await costBookingsOn(db, docLines, charts);
 
-  const answered = await answeredPairs(
+  const cleared = await clearedPairs(
     db,
     [...docsForCosts.map((d) => d.id), ...ownDocs.map((d) => d.id)],
     [...costDrafts.map((c) => c.line.id), ...docLines.map((l) => l.id)],
   );
+  const holds = (doc: PairDocument, line: LineRow, cost: PairCostBooking) =>
+    doc.adminId === line.adminId &&
+    !isOwnDocument(doc, cost) &&
+    !cleared.has(clearedKey(doc.id, line.id, cost.proposalId)) &&
+    purchasePairOf(pairLineFacts(line), doc.facts) === 'party';
 
-  for (const { draft, line, shape } of costDrafts) {
-    const doc = docsForCosts.find(
-      (d) =>
-        d.adminId === draft.adminId &&
-        !answered.has(pairKey(d.id, line.id)) &&
-        purchasePairOf(pairLineFacts(line), d.facts) === 'party',
-    );
-    if (!doc) continue;
-    const cost: PairCostBooking = {
-      proposalId: draft.id,
-      version: draft.version,
-      posted: false,
-      entryId: null,
-      entryDate: draft.entryDate,
-      simple: shape.simple,
-    };
-    out.set(draft.id, reasonOf(doc, line, cost, bounds.get(draft.adminId)));
+  for (const { draft, line, cost } of costDrafts) {
+    const doc = docsForCosts.find((d) => holds(d, line, cost));
+    if (doc) out.set(draft.id, reasonOf(doc, line, cost, bounds.get(draft.adminId)));
   }
   for (const draft of docDrafts) {
+    if (out.has(draft.id)) continue;
     const doc = ownDocs.find((d) => d.id === draft.dossierId);
     if (!doc) continue;
     for (const line of docLines) {
       const cost = costs.get(line.id);
-      if (
-        !cost ||
-        line.adminId !== doc.adminId ||
-        answered.has(pairKey(doc.id, line.id)) ||
-        purchasePairOf(pairLineFacts(line), doc.facts) !== 'party'
-      )
-        continue;
+      if (!cost || cost.proposalId === draft.id || !holds(doc, line, cost)) continue;
       out.set(draft.id, reasonOf(doc, line, cost, bounds.get(draft.adminId)));
       break;
     }
@@ -500,11 +523,11 @@ export async function checkPurchasePair(db: Reader, row: PairDraft): Promise<voi
   if (held) throw financeError('same_purchase', HELD, { reason: held as unknown as JsonObject });
 }
 
-/** The hold on one pair right now (for the owner's answer): the pair as `look` would show it, or null. */
+/** The hold on one pair right now (for the owner's answer): the pair as `look` would show it and its cost booking. */
 export async function currentPairHold(
   db: Reader,
   input: { adminId: string; dossierId: string; bankLineId: string },
-): Promise<SamePurchaseReason | null> {
+): Promise<{ reason: SamePurchaseReason; cost: PairCostBooking } | null> {
   const [line] = await db
     .select(lineCols)
     .from(financeBankLines)
@@ -524,10 +547,11 @@ export async function currentPairHold(
   )
     return null;
   if (purchasePairOf(pairLineFacts(line), doc.facts) !== 'party') return null;
-  if ((await answeredPairs(db, [doc.id], [line.id])).size > 0) return null;
   const charts = await loadPairCharts(db, [input.adminId]);
   const cost = (await costBookingsOn(db, [line], charts)).get(line.id);
-  if (!cost) return null;
+  if (!cost || isOwnDocument(doc, cost)) return null;
+  if ((await clearedPairs(db, [doc.id], [line.id])).has(clearedKey(doc.id, line.id, cost.proposalId)))
+    return null;
   const bounds = await postingBounds(db, [input.adminId]);
-  return reasonOf(doc, line, cost, bounds.get(input.adminId));
+  return { reason: reasonOf(doc, line, cost, bounds.get(input.adminId)), cost };
 }

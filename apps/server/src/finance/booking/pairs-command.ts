@@ -1,16 +1,20 @@
 /**
  * The owner's answer to the double check on costs (`finance.purchasePair`, owner only, no assistant form):
  *
- * - *Different purchase*: the pair is recorded, and neither side waits on it again.
- * - *Same purchase*: only for one simple standalone cost booking, confirmed against the versions the row showed. A
- *   pending cost draft is put aside (its line waits again from today); a posted one is reversed on its own date, in an
- *   open month. The pair is recorded, and when the document is booked and what is open on it takes the whole payment,
- *   the line's payment of it is drafted as *Pays an invoice* would.
+ * - *Different purchase*: the pair is recorded for the cost booking it answered, and neither side waits on that booking
+ *   again; a later cost booking of the line is checked again.
+ * - *Same purchase*: only for one simple standalone cost booking (no document of its own), confirmed against the
+ *   versions the row showed. A pending cost draft is put aside (its line waits again from today); a posted one is
+ *   reversed on its own date, in an open month. The answer is recorded but frees nothing, and when the document is
+ *   booked and what is open on it takes the whole payment the right way, the line's payment of it is drafted as *Pays
+ *   an invoice* would; otherwise the result says the payment waits.
+ *
+ * The pair keeps the owner's latest answer: answering again for a new cost booking replaces the row.
  *
  * Anything that moved since the row was read refuses as `stale`; the hold read again is the same reading `look` and
  * approval use (`pairs.ts`).
  */
-import { FinancePurchasePairBody, type JsonValue } from '@whombat/core';
+import { FinancePurchasePairBody, type JsonValue, type SamePurchaseReason } from '@whombat/core';
 import { buildPaymentProposal } from '@whombat/core/finance';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
@@ -28,21 +32,39 @@ import { financeCommand, financeError, publishFinanceChanged } from '../module';
 import type { ProposalRow } from '../views';
 import { bankLineFacts } from './bank-lines';
 import { openItems } from './facts';
-import { currentPairHold } from './pairs';
+import { currentPairHold, type PairCostBooking } from './pairs';
 import { lockPaysItemLine, storeLinePayment } from './pays-item';
 import { afterReversal } from './proposals';
+import { takesNoMoreThanOpen } from './rematch';
 import { itemReservationKey, loadItemReservations, PENDING_PROPOSAL_STATUSES } from './reservations';
 
 const PAIR_CHANGED = 'This changed since you looked. Look at it again.';
 
-/** After *Same purchase*: the line's payment of the booked document, when what is open takes all of it. */
+/** Why *Same purchase* can't undo a booking here, in the words the owner reads. */
+const CANT_UNDO: Record<NonNullable<PairCostBooking['snag']> | 'closed', string> = {
+  closed: 'This payment’s booking is in a closed month: change it by hand, or ask your accountant.',
+  document: 'This payment’s booking also books a document: change it by hand.',
+  costs: 'This payment’s booking has more than one cost: change it by hand.',
+  vat: 'This payment’s booking has more than one VAT line: change it by hand.',
+  currency: 'This payment’s booking is in another currency: change it by hand.',
+};
+
+function cantUndoWords(hold: SamePurchaseReason, snag: PairCostBooking['snag']): string {
+  if (snag) return CANT_UNDO[snag];
+  return hold.costPosted ? CANT_UNDO.closed : CANT_UNDO.costs;
+}
+
+/**
+ * After *Same purchase*: the line's payment of the booked document, when what is open (less what pending drafts take)
+ * takes all of it, the right way. `waits` when the document has nothing open for it: the line waits for the owner.
+ */
 async function draftDocumentPayment(
   tx: Tx,
   ctx: ApplyContext,
   dossierId: string,
   bankLineId: string,
   ownerId: string,
-): Promise<ProposalRow | null> {
+): Promise<ProposalRow | 'waits' | null> {
   let locked: Awaited<ReturnType<typeof lockPaysItemLine>>;
   try {
     locked = await lockPaysItemLine(tx, ctx, bankLineId, null);
@@ -53,7 +75,7 @@ async function draftDocumentPayment(
   }
   const { line, chart, bankAccountCode } = locked;
   const item = (await openItems(tx, [line.adminId])).find((i) => i.dossierId === dossierId && i.open !== 0);
-  if (!item) return null;
+  if (!item) return 'waits';
   const reservations = await loadItemReservations(tx, ctx.burrow.id, [item], {
     exceptBankLineId: line.id,
     itemRefs: new Set([item.itemRef]),
@@ -61,6 +83,8 @@ async function draftDocumentPayment(
   const open =
     reservations.byItem.get(itemReservationKey(line.adminId, item.side, item.itemRef))?.remaining ??
     item.open;
+  // Nothing open, open the other way, or less than the payment: no draft takes more than the document has open.
+  if (!takesNoMoreThanOpen(line, { side: item.side, open })) return 'waits';
   const built = buildPaymentProposal({
     bankLine: bankLineFacts(line),
     bankAccountCode,
@@ -101,7 +125,8 @@ export const financePurchasePair = financeCommand({
       .for('update');
     if (!line) throw notFound('Bank line');
     if (!dossier) throw notFound('Document');
-    const hold = await currentPairHold(tx, { adminId, dossierId: dossier.id, bankLineId: line.id });
+    const current = await currentPairHold(tx, { adminId, dossierId: dossier.id, bankLineId: line.id });
+    const hold = current?.reason ?? null;
     if (
       !hold ||
       hold.dossierVersion !== input.dossierVersion ||
@@ -110,13 +135,8 @@ export const financePurchasePair = financeCommand({
     ) {
       throw financeError('stale', PAIR_CHANGED, { current: (hold ?? null) as unknown as JsonValue });
     }
-    if (input.answer === 'same' && !hold.canSame) {
-      throw conflict(
-        hold.costPosted
-          ? 'This payment’s booking can’t be undone here: change it by hand, or ask your accountant.'
-          : 'This payment’s draft books more than one cost: change it by hand.',
-      );
-    }
+    if (input.answer === 'same' && !hold.canSame)
+      throw conflict(cantUndoWords(hold, current?.cost.snag ?? null));
 
     let reversalEntryId: string | null = null;
     if (input.answer === 'same') {
@@ -126,6 +146,8 @@ export const financePurchasePair = financeCommand({
         .where(eq(financeProposals.id, hold.costProposalId))
         .for('update');
       if (!cost || cost.version !== hold.costVersion) throw financeError('stale', PAIR_CHANGED);
+      // Undoing a booking that carries a document would leave that document without its booking.
+      if (cost.dossierId) throw conflict(CANT_UNDO.document);
       if (hold.costPosted) {
         if (!cost.entryId) throw financeError('stale', PAIR_CHANGED);
         const out = await reverseEntry(
@@ -135,7 +157,9 @@ export const financePurchasePair = financeCommand({
             administrationId: adminId,
             entryId: cost.entryId,
             entryDate: cost.entryDate,
-            reason: 'Same purchase as a booked document.',
+            reason: hold.documentBooked
+              ? 'Same purchase as a booked document.'
+              : 'Same purchase as a document waiting to be booked.',
             idempotencyKey: `same-purchase-${cost.id}-${cost.version}`,
           },
           ownerId,
@@ -167,22 +191,26 @@ export const financePurchasePair = financeCommand({
       }
     }
 
-    await tx.insert(financePurchasePairs).values({
-      dossierId: dossier.id,
-      bankLineId: line.id,
-      burrowId: ctx.burrow.id,
-      adminId,
+    const answered = {
       answer: input.answer,
       dossierVersion: hold.dossierVersion,
       costProposalId: hold.costProposalId,
       costVersion: hold.costVersion,
       createdAt: ctx.now,
       createdBy: ctx.actor.id,
-    });
-    const payment =
+    };
+    await tx
+      .insert(financePurchasePairs)
+      .values({ dossierId: dossier.id, bankLineId: line.id, burrowId: ctx.burrow.id, adminId, ...answered })
+      .onConflictDoUpdate({
+        target: [financePurchasePairs.dossierId, financePurchasePairs.bankLineId],
+        set: answered,
+      });
+    const drafted =
       input.answer === 'same' && hold.documentBooked
         ? await draftDocumentPayment(tx, ctx, dossier.id, line.id, ownerId)
         : null;
+    const payment = drafted === 'waits' ? null : drafted;
     // Ids and the answer only: amounts, names and the document's words stay off the signed trail.
     await ctx.emit({
       type: 'finance.purchase_pair',
@@ -206,6 +234,6 @@ export const financePurchasePair = financeCommand({
       ...(reversalEntryId ? (['entries', 'reports'] as const) : []),
     ]);
     publishHomeChanged(ctx, [ownerId], ['needsYou']);
-    return { payment, reversalEntryId };
+    return { payment, reversalEntryId, ...(drafted === 'waits' ? { paymentWaits: true } : {}) };
   },
 });

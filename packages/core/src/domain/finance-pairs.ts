@@ -59,21 +59,28 @@ export const SamePurchaseReason = z.object({
 export type SamePurchaseReason = z.infer<typeof SamePurchaseReason>;
 
 /**
- * On the accountant's list: a posted cost booking and a booked purchase document with exactly the same amount, the
- * payment dated within the document's window. `partyMatch` false is an amount-only pair (a note, never a hold); true
- * is a pair booked on both sides without the owner's answer (before the check, or by a release without it).
+ * On the accountant's list: a cost booking and a purchase document with exactly the same amount, the payment dated
+ * within the document's window. With `partyMatch` it is a pair the check holds while a draft on either side waits
+ * (`held`), or one booked on both sides without the owner's *Different purchase*; without it, an amount-only pair of a
+ * posted cost and a booked document (a note, never a hold).
  */
 export const PossiblySamePurchaseItem = z.object({
   kind: z.literal('possibly_same_purchase'),
   partyMatch: z.boolean(),
-  entryId: FinanceEntryId,
-  entryNumber: z.number().int().min(1),
+  /** A draft on either side waits in To do for the owner's answer. */
+  held: z.boolean(),
+  /** The cost booking's entry; null while the cost booking is a draft. */
+  entryId: FinanceEntryId.nullable(),
+  entryNumber: z.number().int().min(1).nullable(),
+  /** The cost booking's day. */
   entryDate: FinanceDate,
   bankLineId: FinanceBankLineId,
   amount: MinorAmount,
   lineCounterpartyName: Text(200).nullable(),
   dossierId: FinanceDossierId,
   documentKind: PurchasePairDocumentKind,
+  /** The document is booked; otherwise its draft waits. */
+  documentBooked: z.boolean(),
   counterpartyName: Text(200).nullable(),
   invoiceNumber: Text(80).nullable(),
   documentDate: FinanceDate.nullable(),

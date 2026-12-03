@@ -781,7 +781,9 @@ function accountantItemCsvRow(
         item.invoiceNumber,
         item.counterpartyName ?? item.lineCounterpartyName,
         item.partyMatch
-          ? 'Booked as a cost and as a document of the same supplier: check it isn’t counted twice.'
+          ? item.held
+            ? 'Held until the owner says whether it is the same purchase.'
+            : 'Booked as a cost and as a document of the same supplier: check it isn’t counted twice.'
           : 'A cost with exactly the amount of a document of another supplier.',
       ];
     case 'cost_answer':

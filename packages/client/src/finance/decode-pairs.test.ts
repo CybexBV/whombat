@@ -161,6 +161,9 @@ describe('Finance re-matching minor decoded with the receipts minor’s schemas'
     expect(F.purchasePair.response.safeParse({ payment: null, reversalEntryId: ENTRY_ID }).success).toBe(
       true,
     );
+    expect(
+      F.purchasePair.response.safeParse({ payment: null, reversalEntryId: null, paymentWaits: true }).success,
+    ).toBe(true);
 
     const report = {
       administrationId: ADMIN_ID,
@@ -177,6 +180,7 @@ describe('Finance re-matching minor decoded with the receipts minor’s schemas'
         {
           kind: 'possibly_same_purchase' as const,
           partyMatch: false,
+          held: false,
           entryId: ENTRY_ID,
           entryNumber: 12,
           entryDate: '2027-03-10',
@@ -185,8 +189,27 @@ describe('Finance re-matching minor decoded with the receipts minor’s schemas'
           lineCounterpartyName: 'Corner Shop',
           dossierId: DOSSIER_ID,
           documentKind: 'receipt' as const,
+          documentBooked: true,
           counterpartyName: 'Paperclip Supplies',
           invoiceNumber: null,
+          documentDate: '2027-03-08',
+        },
+        {
+          // A held pair: the cost is still a draft, so it has no entry yet.
+          kind: 'possibly_same_purchase' as const,
+          partyMatch: true,
+          held: true,
+          entryId: null,
+          entryNumber: null,
+          entryDate: '2027-03-10',
+          bankLineId: LINE_ID,
+          amount: -4235,
+          lineCounterpartyName: 'Paperclip Supplies',
+          dossierId: DOSSIER_ID,
+          documentKind: 'purchase_invoice' as const,
+          documentBooked: false,
+          counterpartyName: 'Paperclip Supplies',
+          invoiceNumber: 'PST-2027-0042',
           documentDate: '2027-03-08',
         },
         {

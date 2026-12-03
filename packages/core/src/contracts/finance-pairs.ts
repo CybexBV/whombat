@@ -41,6 +41,11 @@ export const FinancePurchasePairResult = z.object({
   payment: FinanceProposal.nullable(),
   /** *Same purchase* on a posted cost booking: the reversal's entry. */
   reversalEntryId: FinanceEntryId.nullable(),
+  /**
+   * *Same purchase* with a booked document that has nothing open for this payment (nothing at all, less than it, or
+   * the other way): no payment is drafted, and the line waits for the owner.
+   */
+  paymentWaits: z.boolean().optional(),
 });
 export type FinancePurchasePairResult = z.infer<typeof FinancePurchasePairResult>;
 

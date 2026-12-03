@@ -3,13 +3,13 @@
  * out for (a reference, never the IBAN and amount alone), how much it may take, which drafts it may replace, and that
  * the IBAN with exactly what is open only puts the item first in *Pays an invoice*.
  */
-import type { BankLineFacts } from '@whombat/core/finance';
+import { type BankLineFacts, mentionsReference, normalizeInvoiceNumber } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import type { OpenItemRow } from './facts';
 import { buildBankPayItemChoices } from './pays-item';
 import {
   isParkedAnswerDraft,
-  referenceDigits,
+  referenceKeys,
   standsOut,
   standsOutByReference,
   takesNoMoreThanOpen,
@@ -91,12 +91,39 @@ describe('re-matching rules', () => {
     expect(takesNoMoreThanOpen({ amount: 4_000 }, item({ side: 'receivable', open: 4_000 }))).toBe(true);
   });
 
-  it('reads the digits of the invoice number and payment reference', () => {
-    expect(referenceDigits(item({ paymentReference: 'RF18 5390 0754 7034' }))).toEqual([
-      '20260815',
-      '18539007547034',
+  it('keys a reference as the matcher compares it, with the corroboration a short one needs', () => {
+    expect(referenceKeys(item({ paymentReference: 'RF18 5390 0754 7034' }))).toEqual([
+      { compact: 'LT20260815', needs: 'nothing' },
+      { compact: 'RF18539007547034', needs: 'nothing' },
     ]);
-    expect(referenceDigits(item({ invoiceNumber: 'ABC', paymentReference: null }))).toEqual([]);
+    // Full-width characters are the same reference once normalised.
+    expect(referenceKeys(item({ invoiceNumber: 'ＬＴ-２０２６-０８１５' }))).toEqual([
+      { compact: 'LT20260815', needs: 'nothing' },
+    ]);
+    expect(referenceKeys(item({ invoiceNumber: 'F-2026' }))).toEqual([
+      { compact: 'F2026', needs: 'iban_or_amount' },
+    ]);
+    expect(referenceKeys(item({ invoiceNumber: '4411' }))).toEqual([{ compact: '4411', needs: 'iban' }]);
+    // Too short, or no digit: never named strongly, so never searched for by its words.
+    expect(referenceKeys(item({ invoiceNumber: 'F-12' }))).toEqual([]);
+    expect(referenceKeys(item({ invoiceNumber: 'ABCDEFG' }))).toEqual([]);
+    expect(referenceKeys(item({ invoiceNumber: null, paymentReference: 'REF-1' }))).toEqual([]);
+  });
+
+  it('finds every line the matcher would say names the reference', () => {
+    // The search compares the line's words joined together (`normalizeInvoiceNumber` of the whole text), so a line the
+    // matcher reads as naming a reference always holds its key.
+    const texts = [
+      'Invoice LT-2026-0815',
+      'factuur lt 2026 0815 dank',
+      'LT20260815',
+      'Payment ＬＴ-２０２６-０８１５',
+      'Ref Lt.2026.0815/x',
+    ];
+    for (const text of texts) {
+      expect(mentionsReference(text, 'LT-2026-0815', 4)).toBe(true);
+      expect(normalizeInvoiceNumber(text)).toContain('LT20260815');
+    }
   });
 
   it('replaces only an unedited For my accountant or Decide later answer', () => {

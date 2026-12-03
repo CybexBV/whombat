@@ -1,14 +1,17 @@
 /**
  * Re-matching after bookings (release A2, docs/architecture/finance.md): when an invoice is booked after its payment
  * arrived, the payment that names it is drafted against it, the way the import would have drafted it had the invoice
- * been in the books then. Approving a document says which items it booked (`itemsBooked`); the listener runs
- * `finance_rematch_items`, signed by Finance's signer, which drafts a line only when every one of these holds under the
- * write lock:
+ * been in the books then. Approving a document says which items it booked (`itemsBooked`). The listener first finds,
+ * outside the write lock, the waiting lines that could pay or contest each item (`rematchCandidates`: the item's
+ * references in their words, normalised and with the corroboration the matcher needs, its end-to-end id, or its IBAN
+ * with exactly what is open), then runs `finance_rematch_items`, signed by Finance's signer, which reads only those
+ * lines again under the lock and drafts a line only when every one of these holds:
  *
  * - the line names the item's invoice number or payment reference strongly (A1's short-reference rule), and the item is
  *   the line's standout among all of the business's open items (open less what pending drafts take);
- * - the item is the standout of no other line still waiting (new or with a draft), found by the item's reference in
- *   their text and by its IBAN with exactly what is open, never by reading the whole backlog;
+ * - the item is the standout of no other of those lines that could take it (waiting without a draft, or with only a
+ *   parked answer or Finance's unedited placeholder, in the books' currency, in an open month on or after the first
+ *   day, not to an own account);
  * - the line takes no more than is open, is not a CAMT batch, is dated on or after the item, is in the books' currency
  *   in an open month on or after the first day, names none of the business's own accounts and has no open question;
  * - the item has one document (two documents on one item wait for the owner) and no earlier draft of the line named it
@@ -26,11 +29,12 @@ import {
   bestBankMatch,
   buildPaymentProposal,
   normalizeIban,
+  normalizeInvoiceNumber,
 } from '@whombat/core/finance';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
-import type { Tx } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import { financeBankLines, financeProposals, financeQuestions } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import type { Services } from '../../services';
@@ -53,6 +57,9 @@ import {
 /** Items per command: a document books one item, a batch of documents a few. */
 const ITEMS_MAX = 50;
 
+/** Lines read again under the lock. More candidates than this are too many to call one the payment: none is drafted. */
+const LINES_MAX = 200;
+
 /** C1's answers a re-match may supersede: they park a payment for later, they don't say what it is. */
 const PARKING_ANSWERS: ReadonlySet<string> = new Set(['for_accountant', 'decide_later']);
 
@@ -74,12 +81,29 @@ function itemDay(item: Pick<OpenItemRow, 'documentDate' | 'entryDate'>): string 
   return item.documentDate ?? item.entryDate;
 }
 
-/** The digits of an item's references, which every line that names one carries in its text in the same order. */
-export function referenceDigits(item: Pick<OpenItemRow, 'invoiceNumber' | 'paymentReference'>): string[] {
-  return [item.invoiceNumber, item.paymentReference].flatMap((ref) => {
-    const digits = (ref ?? '').replace(/[^0-9]/g, '');
-    return digits ? [digits] : [];
-  });
+/**
+ * A reference as a line that names it holds it: its compact form (the matcher's `normalizeInvoiceNumber`: NFKD, upper
+ * case, letters and digits), which the line's words joined together contain, and what else the matcher needs before it
+ * calls the reference strong (A1's short-reference rule): nothing from 7 characters, the IBAN or the exact amount at 5
+ * or 6, the IBAN at 4.
+ */
+export interface ReferenceKey {
+  compact: string;
+  needs: 'nothing' | 'iban_or_amount' | 'iban';
+}
+
+/** The keys of an item's invoice number (4+ characters) and payment reference (6+) a line could name strongly. Pure. */
+export function referenceKeys(item: Pick<OpenItemRow, 'invoiceNumber' | 'paymentReference'>): ReferenceKey[] {
+  const keys: ReferenceKey[] = [];
+  const add = (ref: string | null | undefined, minLength: number) => {
+    const compact = normalizeInvoiceNumber(ref);
+    if (!compact || compact.length < minLength || !/\d/.test(compact)) return;
+    const needs = compact.length >= 7 ? 'nothing' : compact.length >= 5 ? 'iban_or_amount' : 'iban';
+    if (!keys.some((k) => k.compact === compact && k.needs === needs)) keys.push({ compact, needs });
+  };
+  add(item.invoiceNumber, 4);
+  add(item.paymentReference, 6);
+  return keys;
 }
 
 /** Whether the line's standout among `items` is `item`, by a reference (not the IBAN and amount alone). Pure. */
@@ -134,25 +158,57 @@ export function emitItemsBooked(
   });
 }
 
-/** Lines of the business still waiting whose text holds one of the digit runs, or that pay an IBAN exactly `amounts`. */
-async function waitingLinesFor(
-  tx: Tx,
+/** SQL's form of `normalizeInvoiceNumber` on a text: NFKD, ASCII upper case, only letters and digits left. */
+const compactSql = (text: SQL) =>
+  sql`regexp_replace(upper(normalize(${text}, NFKD) collate "C"), '[^A-Z0-9]', '', 'g')`;
+
+/** A like pattern that matches `value` literally anywhere (compact keys hold only letters and digits). */
+const containing = (value: string) => `%${value}%`;
+
+/**
+ * The waiting lines of the business that could pay or contest one of `items`, read outside the write lock: their
+ * words name one of the item's references strongly enough to count (`referenceKeys`, a short one only with the IBAN or
+ * the amount it needs), their end-to-end id is the item's, or they pay one of its IBANs exactly what is open (before
+ * and after what pending drafts take). The command reads only these lines again under the lock; null when there are
+ * more than it reads, so none is drafted.
+ */
+export async function rematchCandidates(
+  db: Db | Tx,
   burrowId: string,
   adminId: string,
-  digits: readonly string[],
-  ibanAmounts: readonly { iban: string; amount: number }[],
-): Promise<BankLineRow[]> {
+  items: readonly (Pick<
+    OpenItemRow,
+    'invoiceNumber' | 'paymentReference' | 'endToEndId' | 'counterpartyIbans' | 'open'
+  > & { openBefore?: number })[],
+): Promise<string[] | null> {
   const l = financeBankLines;
-  const text = sql`regexp_replace(${l.description} || ' ' || coalesce(${l.endToEndId}, ''), '[^0-9]', '', 'g')`;
-  const byText = digits.map((d) => sql`${text} like ${`%${d}%`}`);
-  const byIban = ibanAmounts.map(
-    (x) =>
-      sql`(regexp_replace(upper(coalesce(${l.counterpartyIban}, '')), '[[:space:].-]', '', 'g') = ${x.iban} and abs(${l.amount}) = ${x.amount})`,
-  );
-  const which = [...byText, ...byIban];
+  const text = compactSql(sql`${l.description} || ' ' || coalesce(${l.endToEndId}, '')`);
+  const lineIban = sql`regexp_replace(upper(coalesce(${l.counterpartyIban}, '')), '[[:space:].-]', '', 'g')`;
+  const which: SQL[] = [];
+  for (const item of items) {
+    const ibans = [...new Set((item.counterpartyIbans ?? []).flatMap((i) => normalizeIban(i) ?? []))];
+    const amounts = [...new Set([item.open, item.openBefore ?? item.open].map(Math.abs))].filter(
+      (a) => a > 0,
+    );
+    const byIban = ibans.length > 0 ? inArray(lineIban, ibans) : null;
+    const byAmount = amounts.length > 0 ? inArray(sql`abs(${l.amount})`, amounts) : null;
+    for (const key of referenceKeys(item)) {
+      const named = sql`${text} like ${containing(key.compact)}`;
+      if (key.needs === 'nothing') which.push(named);
+      else if (key.needs === 'iban' && byIban) which.push(and(named, byIban) as SQL);
+      else if (key.needs === 'iban_or_amount') {
+        const corroborated = [byIban, byAmount].filter((c): c is SQL => c !== null);
+        if (corroborated.length > 0) which.push(and(named, or(...corroborated)) as SQL);
+      }
+    }
+    const e2e = normalizeInvoiceNumber(item.endToEndId);
+    if (e2e && e2e !== 'NOTPROVIDED')
+      which.push(sql`${compactSql(sql`coalesce(${l.endToEndId}, '')`)} = ${e2e}`);
+    if (byIban && byAmount) which.push(and(byIban, byAmount) as SQL);
+  }
   if (which.length === 0) return [];
-  return tx
-    .select()
+  const rows = await db
+    .select({ id: l.id })
     .from(l)
     .where(
       and(
@@ -160,6 +216,31 @@ async function waitingLinesFor(
         eq(l.adminId, adminId),
         inArray(l.status, ['new', 'proposed']),
         or(...which),
+      ),
+    )
+    .orderBy(l.bookingDate, l.id)
+    .limit(LINES_MAX + 1);
+  return rows.length > LINES_MAX ? null : rows.map((r) => r.id);
+}
+
+/** The candidate lines again under the lock, still waiting, locked for this command. */
+async function lockCandidateLines(
+  tx: Tx,
+  burrowId: string,
+  adminId: string,
+  lineIds: readonly string[],
+): Promise<BankLineRow[]> {
+  if (lineIds.length === 0) return [];
+  const l = financeBankLines;
+  return tx
+    .select()
+    .from(l)
+    .where(
+      and(
+        eq(l.burrowId, burrowId),
+        eq(l.adminId, adminId),
+        inArray(l.id, [...lineIds]),
+        inArray(l.status, ['new', 'proposed']),
       ),
     )
     .orderBy(l.bookingDate, l.id)
@@ -171,6 +252,8 @@ export const financeRematchItems = financeCommand({
   schema: z.object({
     adminId: z.string().min(1).max(64),
     itemRefs: z.array(z.string().min(1).max(140)).min(1).max(ITEMS_MAX),
+    /** The lines `rematchCandidates` found: the only lines read under the lock. */
+    lineIds: z.array(z.string().min(1).max(64)).max(LINES_MAX),
   }),
   async apply(tx, ctx, input, { ownerId }) {
     const burrowId = ctx.burrow.id;
@@ -182,18 +265,7 @@ export const financeRematchItems = financeCommand({
     const proposalIds: string[] = [];
     if (booked.length === 0) return { proposalIds };
 
-    const lines = await waitingLinesFor(
-      tx,
-      burrowId,
-      input.adminId,
-      [...new Set(booked.flatMap(referenceDigits))],
-      booked.flatMap((i) =>
-        (i.counterpartyIbans ?? []).flatMap((iban) => {
-          const n = normalizeIban(iban);
-          return n ? [{ iban: n, amount: Math.abs(i.open) }] : [];
-        }),
-      ),
-    );
+    const lines = await lockCandidateLines(tx, burrowId, input.adminId, input.lineIds);
     if (lines.length === 0) return { proposalIds };
     const lineIds = lines.map((l) => l.id);
     const [chart, boundsByAdmin, ownByAdmin, asked, proposals] = await Promise.all([
@@ -226,14 +298,26 @@ export const financeRematchItems = financeCommand({
       if (drafts.length !== 1 || !draft || line.proposalId !== draft.id) return false;
       return isParkedAnswerDraft(draft) ? draft : false;
     };
-    const eligible = (line: BankLineRow): boolean =>
+    /** Whether the line could pay an item of this business at all: in its currency, an open day, not its own money. */
+    const payable = (line: BankLineRow): boolean =>
       line.amount !== 0 &&
       line.currency.toUpperCase() === chart.administration.baseCurrency.toUpperCase() &&
-      !isBatchBankLine(line) &&
       (!bounds || dayBlockedReason(line.bookingDate, bounds) === null) &&
-      !isOwnAccountLine(line, own) &&
-      !withQuestion.has(line.id) &&
-      replaceable(line) !== false;
+      !isOwnAccountLine(line, own);
+    const eligible = (line: BankLineRow): boolean =>
+      payable(line) && !isBatchBankLine(line) && !withQuestion.has(line.id) && replaceable(line) !== false;
+    /**
+     * Whether the line still waits for what it pays: no draft, or only a parked answer or Finance's unedited
+     * placeholder. A line drafted for something else (here too, a moment ago) takes nothing from this item.
+     */
+    const stillWaits = (line: BankLineRow): boolean => {
+      const drafts = live.get(line.id) ?? [];
+      if (drafts.length === 0) return true;
+      return drafts.every(
+        (d) =>
+          isParkedAnswerDraft(d) || (d.status === 'draft' && isUnedited(d) && d.origin?.kind === 'fallback'),
+      );
+    };
 
     const touched: string[] = [];
     for (const item of booked) {
@@ -250,9 +334,13 @@ export const financeRematchItems = financeCommand({
       );
       const [pick] = picks;
       if (!pick || picks.length > 1) continue;
-      // The item is the standout of no other waiting line: otherwise which payment pays it is the owner's to say.
+      // The item is the standout of no other line that could take it: otherwise which payment pays it is the owner's.
       const contested = lines.some(
-        (other) => other.id !== pick.id && standsOut(facts.get(other.id) as BankLineFacts, item, items),
+        (other) =>
+          other.id !== pick.id &&
+          payable(other) &&
+          stillWaits(other) &&
+          standsOut(facts.get(other.id) as BankLineFacts, item, items),
       );
       if (contested) continue;
       const bankCode = ledgerCodeForBankAccount(
@@ -321,16 +409,43 @@ export const financeRematchItems = financeCommand({
   },
 });
 
+/**
+ * The lines that could pay or contest the booked items, read outside the write lock (`rematchCandidates`): the items'
+ * references, IBANs and what is open, before and after what pending drafts take. Null for too many to re-match.
+ */
+export async function rematchCandidateLines(
+  db: Db,
+  burrowId: string,
+  adminId: string,
+  itemRefs: readonly string[],
+): Promise<string[] | null> {
+  const raw = (await openItems(db, [adminId], { itemRefs })).filter(
+    (i) => i.open !== 0 && (i.documentCount ?? 0) < 2,
+  );
+  if (raw.length === 0) return [];
+  const reservations = await loadItemReservations(db, burrowId, raw, { itemRefs: new Set(itemRefs) });
+  const openBefore = new Map(raw.map((i) => [`${i.side}\0${i.itemRef}`, i.open]));
+  const items = applyReservations(raw, reservations).map((i) => ({
+    ...i,
+    openBefore: openBefore.get(`${i.side}\0${i.itemRef}`) ?? i.open,
+  }));
+  return rematchCandidates(db, burrowId, adminId, items);
+}
+
 /** The `itemsBooked` listener: re-matches with Finance's signer, after the approval that booked the items committed. */
 export async function rematchBookedItems(
   services: Services,
   event: { burrowId: string; adminId: string; itemRefs: string[] },
 ): Promise<number> {
-  if (event.itemRefs.length === 0) return 0;
+  const itemRefs = event.itemRefs.slice(0, ITEMS_MAX);
+  if (itemRefs.length === 0) return 0;
+  // The search reads the waiting lines outside the lock; the command re-checks only what it found.
+  const lineIds = await rematchCandidateLines(services.db, event.burrowId, event.adminId, itemRefs);
+  if (!lineIds || lineIds.length === 0) return 0;
   const signer = await financeSigner(services, event.burrowId);
   const out = await services.pipeline.commit(
     financeRematchItems,
-    { adminId: event.adminId, itemRefs: event.itemRefs.slice(0, ITEMS_MAX) },
+    { adminId: event.adminId, itemRefs, lineIds },
     { burrowId: event.burrowId, actorId: signer },
   );
   return out.status === 'ok' ? out.result.proposalIds.length : 0;
