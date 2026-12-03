@@ -39,7 +39,6 @@ import {
   HouseTile,
   HouseTileRef,
 } from '../domain/house.js';
-import { MemberAccess, MemberRole } from '../domain/members.js';
 import {
   HouseInventoryDecision,
   HouseInventoryItemKey,
@@ -53,6 +52,7 @@ import {
   HouseInventorySummary,
   HouseInventoryTakeoverFilter,
 } from '../domain/house-inventory.js';
+import { MemberAccess, MemberRole } from '../domain/members.js';
 import { HOUSE_INVENTORY_PAGE_DEFAULT, HOUSE_INVENTORY_PAGE_MAX } from '../house/inventory.js';
 import {
   ConnectionId,
