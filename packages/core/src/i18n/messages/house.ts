@@ -117,4 +117,8 @@ export const HOUSE_MESSAGES = splitPairs({
   ],
   'house.alert.warning.detail': ['Reported a warning.', 'Meldt een waarschuwing.'],
   'house.alert.warning.note': ['Needs a look', 'Even naar kijken'],
+
+  // Open alert whose sensor stopped answering while the alert is still active
+  'house.alert.sensorUnavailable.detail': ['Sensor not answering.', 'Sensor reageert niet.'],
+  'house.alert.sensorUnavailable.note': ['Sensor not answering', 'Sensor reageert niet'],
 });

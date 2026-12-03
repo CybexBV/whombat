@@ -26,7 +26,7 @@ import {
   type Preferences,
   WEEKDAY_KEYS,
 } from '@whombat/core';
-import { EXPORT_READ_OPS, HOUSE_PRESENCE_ALERTS_MINOR } from '@whombat/protocol/session';
+import { EXPORT_READ_OPS, HOUSE_MINOR, HOUSE_PRESENCE_ALERTS_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -34,6 +34,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import {
   accounts,
   burrows,
+  commandReceipts,
   devices,
   events,
   houseAlertEvents,
@@ -44,6 +45,7 @@ import {
   houseSources,
   noticeQuiets,
   principals,
+  quietWindows,
 } from '../db/schema/index';
 import { pushKind } from '../domain/push-preview';
 import { memberPushTarget } from '../managed/member-guard';
@@ -58,7 +60,7 @@ import { houseViewerFor, roomScreenHouseViewer } from './access';
 import { HOUSE_WATCH_PASS_MS, syncHouseAlertsPass } from './alerts';
 import type { HouseEngine } from './engine';
 import type { RawHaArea, RawHaDevice, RawHaEntity, RawHaExtendedEntity, RawHaFullState } from './ha-mapper';
-import { bindHouseService, closeHouseService } from './index';
+import { bindHouseService, closeHouseService, pruneOldHouseActions } from './index';
 import { checkHousePresenceTransitions, housePresenceSet, readHousePresence } from './presence';
 import { readHouseDevice, readHouseOverview, readHouseRoom } from './reads';
 import { HouseService, setHouseServiceForTest } from './service';
@@ -944,6 +946,29 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         .where(and(eq(events.burrowId, TEST_BURROW_ID), eq(events.type, 'house.presence_updated')));
       expect(presenceEventsAfterMoves).toHaveLength(1);
 
+      // Privacy check: `house.presence.set` is in SECRET_API_OPS, so `command_receipts` keeps NO
+      // presence status/timestamps in `outcome` and NO state-revealing input digest!
+      const presenceReceipts = await m.t.services.db
+        .select({
+          digest: commandReceipts.digest,
+          outcome: commandReceipts.outcome,
+        })
+        .from(commandReceipts)
+        .where(eq(commandReceipts.op, 'house.presence.set'));
+      expect(presenceReceipts.length).toBeGreaterThanOrEqual(3);
+      const uniqueDigests = new Set(presenceReceipts.map((r) => r.digest));
+      expect(uniqueDigests.size).toBe(1);
+      for (const r of presenceReceipts) {
+        const serialized = JSON.stringify(r.outcome);
+        expect(serialized).not.toContain('home');
+        expect(serialized).not.toContain('away');
+        expect(serialized).not.toContain('seenAt');
+        expect(serialized).not.toContain('since');
+        if ((r.outcome as { kind?: string } | null)?.kind === 'result') {
+          expect(r.outcome).toEqual({ kind: 'result', resultKind: 'ok', redacted: true });
+        }
+      }
+
       // Member Noor (has `see`) turns sharing on and reports Away through commit pipeline.
       const noorRes = await m.t.services.pipeline.commit(
         housePresenceSet,
@@ -1419,6 +1444,19 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
       });
       olderOwner.close();
 
+      // App older than `HOUSE_MINOR` (< 42) has no House screen at all -> falls back to `/inbox`.
+      const preHouseOwner = await m.client(mara, { minor: HOUSE_MINOR - 1 });
+      const preHouseResolved = await okResult<{ burrow: string; link: { type: string; url?: string } }>(
+        preHouseOwner,
+        'push.resolve',
+        { ref: maraLeakPush?.ref },
+      );
+      expect(preHouseResolved.link).toEqual({
+        type: 'external',
+        url: '/inbox',
+      });
+      preHouseOwner.close();
+
       const noorClient = await m.client(noor.identity);
       const noorSessionResolved = await okResult<{ burrow: string; link: { type: string; roomId?: string } }>(
         noorClient,
@@ -1489,8 +1527,10 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         })
         .where(eq(housePermissions.principalId, noor.principalId));
 
-      // 8. Anti-flapping: if leak sensor goes `'unavailable'` (HA restart / dropout), the open leak
-      //    alert MUST stay open (no clear push, no resolve), and returning to `'on'` sends NO duplicate push!
+      // 8. Anti-flapping AND House overview visibility: if leak sensor goes `'unavailable'` (dies in water
+      //    or HA restarting), the open leak alert MUST stay open (no clear push, no resolve) AND stay visible
+      //    on `house.overview` / `house.room` marked `sensorUnavailable: true`, and returning to `'on'` sends
+      //    NO duplicate push!
       fakeHa.pushEntityUpdate('binary_sensor.kitchen_leak', { s: 'unavailable' });
       await waitForCap(leakCapId, (c) => c.available === false);
 
@@ -1503,6 +1543,98 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         .from(houseAlertEvents)
         .where(eq(houseAlertEvents.checkId, 'house.leak'));
       expect(leakDuringDropout?.resolvedAt).toBeNull();
+
+      // Overview, room, and needsLookCount MUST keep showing the open leak marked `sensorUnavailable: true`!
+      const ovDuringDropout = await readHouseOverview(m.t.services, maraAccess, HOUSE_PRESENCE_ALERTS_MINOR);
+      const leakOnOverview = ovDuringDropout.alerts?.find((a) => a.check === 'house.leak');
+      expect(leakOnOverview).toBeDefined();
+      expect(leakOnOverview?.sensorUnavailable).toBe(true);
+      expect(ovDuringDropout.summary.needsLookCount).toBeGreaterThanOrEqual(1);
+      const roomDuringDropout = await readHouseRoom(
+        m.t.services,
+        maraAccess,
+        kitchenRoomId,
+        {},
+        HOUSE_PRESENCE_ALERTS_MINOR,
+      );
+      expect(roomDuringDropout.alerts?.find((a) => a.check === 'house.leak')?.sensorUnavailable).toBe(true);
+      const bramDuringDropout = await readHouseOverview(
+        m.t.services,
+        bramAccess,
+        HOUSE_PRESENCE_ALERTS_MINOR,
+      );
+      expect(bramDuringDropout.alerts).toBeNull();
+
+      // 8b. House quiet window (`quiet_windows`):
+      //     - Urgent life-safety alerts (open leak + new gas) IGNORE the quiet window: stay visible, open, and push!
+      //     - Non-urgent alerts: a NEW non-urgent alert (`source_down`) is quieted during the window, AND an
+      //       ALREADY-OPEN non-urgent alert (`door_open`) is NEVER resolved by the window!
+      const windowId = `qw_house_${Date.now()}`;
+      await m.t.services.db.insert(quietWindows).values({
+        id: windowId,
+        ownerId: TEST_BURROW_ID,
+        thingId,
+        guestId: null,
+        startsAt: new Date(fakeNowMs - 60_000),
+        endsAt: new Date(fakeNowMs + 60 * 60_000),
+        note: 'Working on fusebox',
+        byId: IDS.mara,
+        createdAt: new Date(fakeNowMs - 60_000),
+      });
+      try {
+        // Open leak (even while sensor unavailable!) stays on overview during the quiet window.
+        const ovDuringWindow = await readHouseOverview(m.t.services, maraAccess, HOUSE_PRESENCE_ALERTS_MINOR);
+        expect(ovDuringWindow.alerts?.some((a) => a.check === 'house.leak')).toBe(true);
+        // Non-urgent open alerts are hidden on overview during the quiet window...
+        expect(ovDuringWindow.alerts?.some((a) => a.check === 'house.door_open')).toBe(false);
+
+        // ...but running syncHouseAlertsPass during the window NEVER resolves already-open alerts
+        // AND suppresses new non-urgent alerts (`source_down`)!
+        const snapForWindow = await loadHouseSnapshot(m.t.services, TEST_BURROW_ID, {
+          includeAlerts: false,
+        });
+        if (!snapForWindow) throw new Error('Expected house snapshot');
+        const realSrcId = snapForWindow.sourceIds?.[0] as string;
+        const pushesBeforeWindowPass = m.manager.pushes.length;
+        const windowNonUrgentPass = await syncHouseAlertsPass(m.t.services, TEST_BURROW_ID, {
+          ...snapForWindow,
+          sourcesNotAnswering: [
+            {
+              sourceId: realSrcId,
+              engine: 'homeassistant',
+              connectionId: haConnId,
+              name: 'Home Assistant',
+              since: new Date(fakeNowMs - HOUSE_SOURCE_DOWN_GRACE_MS - 1_000).toISOString(),
+            },
+          ],
+        });
+        expect(windowNonUrgentPass.openedCount).toBe(0);
+        expect(windowNonUrgentPass.resolvedCount).toBe(0);
+        expect(m.manager.pushes.slice(pushesBeforeWindowPass)).toHaveLength(0);
+        const [doorDuringWindow] = await m.t.services.db
+          .select()
+          .from(houseAlertEvents)
+          .where(eq(houseAlertEvents.checkId, 'house.door_open'));
+        expect(doorDuringWindow?.resolvedAt).toBeNull();
+
+        // Meanwhile a NEW urgent gas alert during the quiet window opens AND pushes immediately!
+        fakeHa.pushEntityUpdate('binary_sensor.hall_gas', { s: 'on' });
+        await waitForCap(gasCapId, (c) => c.state.on === true);
+        const pushesBeforeWindowGas = m.manager.pushes.length;
+        const windowGasPass = await runAlertsPass();
+        await m.t.services.background.settle();
+        expect(windowGasPass.openedCount).toBe(1);
+        expect(
+          m.manager.pushes
+            .slice(pushesBeforeWindowGas)
+            .some((p) => p.handles.includes('push-handle-mara-house')),
+        ).toBe(true);
+        fakeHa.pushEntityUpdate('binary_sensor.hall_gas', { s: 'off' });
+        await waitForCap(gasCapId, (c) => c.state.on === false);
+        await runAlertsPass();
+      } finally {
+        await m.t.services.db.delete(quietWindows).where(eq(quietWindows.id, windowId));
+      }
 
       fakeHa.pushEntityUpdate('binary_sensor.kitchen_leak', { s: 'on' });
       await waitForCap(leakCapId, (c) => c.available === true && c.state.on === true);
@@ -1647,6 +1779,71 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         .find((p) => p.handles.includes('push-handle-mara-house'));
       expect(smokePush).toBeDefined();
       expect(smokePush?.preview).toBeUndefined();
+
+      // 13. Daily prune (`pruneOldHouseActions`) deletes resolved `house_alert_events` older than 30 days
+      //     while keeping recently resolved episodes and still-open episodes (even if opened > 30 days ago).
+      const oldResolvedId = newId('houseAlertEvent');
+      const recentResolvedId = newId('houseAlertEvent');
+      const oldOpenId = newId('houseAlertEvent');
+      const dayMs = 24 * 60 * 60 * 1000;
+      await m.t.services.db.insert(houseAlertEvents).values([
+        {
+          id: oldResolvedId,
+          houseId,
+          burrowId: TEST_BURROW_ID,
+          alertKey: 'house.warning:cap:old_resolved',
+          checkId: 'house.warning',
+          subjectId: 'cap:old_resolved',
+          subjectName: 'Old Resolved',
+          urgent: false,
+          openedAt: new Date(fakeNowMs - 40 * dayMs),
+          resolvedAt: new Date(fakeNowMs - 35 * dayMs),
+          lastPushedAt: null,
+          pushedPrincipalIds: [],
+          pushGroup: `house_alert:${houseId}:old_resolved`,
+        },
+        {
+          id: recentResolvedId,
+          houseId,
+          burrowId: TEST_BURROW_ID,
+          alertKey: 'house.warning:cap:recent_resolved',
+          checkId: 'house.warning',
+          subjectId: 'cap:recent_resolved',
+          subjectName: 'Recent Resolved',
+          urgent: false,
+          openedAt: new Date(fakeNowMs - 10 * dayMs),
+          resolvedAt: new Date(fakeNowMs - 5 * dayMs),
+          lastPushedAt: null,
+          pushedPrincipalIds: [],
+          pushGroup: `house_alert:${houseId}:recent_resolved`,
+        },
+        {
+          id: oldOpenId,
+          houseId,
+          burrowId: TEST_BURROW_ID,
+          alertKey: 'house.warning:cap:old_open',
+          checkId: 'house.warning',
+          subjectId: 'cap:old_open',
+          subjectName: 'Old Still Open',
+          urgent: false,
+          openedAt: new Date(fakeNowMs - 45 * dayMs),
+          resolvedAt: null,
+          lastPushedAt: null,
+          pushedPrincipalIds: [],
+          pushGroup: `house_alert:${houseId}:old_open`,
+        },
+      ]);
+      await pruneOldHouseActions(m.t.services);
+      const remainingPruneRows = await m.t.services.db
+        .select({ id: houseAlertEvents.id })
+        .from(houseAlertEvents)
+        .where(eq(houseAlertEvents.houseId, houseId));
+      const remainingIds = new Set(remainingPruneRows.map((r) => r.id));
+      expect(remainingIds.has(oldResolvedId)).toBe(false);
+      expect(remainingIds.has(recentResolvedId)).toBe(true);
+      expect(remainingIds.has(oldOpenId)).toBe(true);
+      // Clean up synthetic open row so it doesn't linger.
+      await m.t.services.db.delete(houseAlertEvents).where(eq(houseAlertEvents.id, oldOpenId));
     } finally {
       webPushSpy.mockRestore();
       m.t.services.clock = realClock;

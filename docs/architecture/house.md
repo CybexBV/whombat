@@ -45,8 +45,9 @@ coordinates never enter Postgres.
   `details.code` on pre-commit refusals), `packages/core/src/contracts/realtime.ts` (ephemeral `house` topic carrying
   compact diffed `house.update` and `house.reset`, both with `serverStartId`), `packages/protocol/src/session/house.ts`
   (ephemeral `house.watch`), `operation-safety.ts` (`house.door` and `house.remove` never resent; `house.act` uses
-  receipts; `house.watch` is ephemeral), and `assistant-settings/house.ts` (all House ops excluded from Dusty's settings
-  tools).
+  receipts; `house.watch` is ephemeral; `house.presence.set` is in `SECRET_API_OPS` with `retry: 'never'` so command
+  receipts keep no presence history), `packages/client/src/paths.ts` (`/house` in `BURROW_ROUTES`), and
+  `assistant-settings/house.ts` (all House ops excluded from Dusty's settings tools).
 - Shared Home Assistant live socket and typed service planner:
   - `apps/server/src/things/kinds/ha-live.ts` (`HaLivePool`, built on `ha-socket.ts` with explicit `unsubscribe_events`
     handles, late-accept unsubscribe cleanup for timed-out subscriptions, `maxPayload` close detection with send-order
@@ -92,16 +93,20 @@ coordinates never enter Postgres.
     snapshots via `/v1/cameras/<id>/snapshot?highQuality=false`) and door/temperature/humidity/light/battery sensors
     (reporting `lastChanged: null` from polls and skipping `mountType === 'leak'` sensors until Protect's leak flag is
     read).
-  - `presence.ts`: per-person opt-in Home/Away reporting (`house.presence`, `house.presence.set` with strict schema
-    rejecting coordinates, allowing `sharing: false` even without `see`, recording only sharing on/off without state in
-    `events`, deleting rows on opt-out or member removal, and checking 12-hour `unknown` transitions every 30 seconds).
+  - `presence.ts`: per-person opt-in Home/Away reporting (`house.presence`, `house.presence.set` in `SECRET_API_OPS`
+    with `retry: 'never'` and a strict schema rejecting coordinates, deleting the row when a person without `see`
+    turns sharing off or keeping a cleared `sharing: false` row for people with `see`, recording only sharing on/off
+    without state in `events`, deleting rows on member removal, and checking 12-hour `unknown` transitions every 30
+    seconds).
   - `alerts.ts`: 10 house checks registered in What Whombat watches under `house:<houseId>` (6 ON, 4 OFF), 30-second
-    alert evaluation with 5-minute What Whombat watches pass writes, 3-minute `house.source_down` grace (never firing
-    before first connect), 30-minute sustained `house.cold_warm`, definite-clear resolution that holds alerts open
-    across unknown/unavailable readings, `house_alert_events` episode tracking with plain-text `house.alert` audit
-    events, localized EN/NL `house_alert` pushes over both Control push and web/device push (per-recipient time zone,
-    quiet hours with post-quiet delivery and life-safety bypass, and tap-time `alerts` permission re-check in
-    `push.resolve`).
+    alert evaluation with 5-minute What Whombat watches pass writes, urgent life-safety checks ignoring House quiet
+    windows while quiet windows quiet only non-urgent alerts and never resolve open episodes, 3-minute
+    `house.source_down` grace (never firing before first connect), 30-minute sustained `house.cold_warm`, definite-clear
+    resolution that keeps open alerts on the House page (marked `sensorUnavailable: true`) across unknown/unavailable
+    readings, `house_alert_events` episode tracking with plain-text `house.alert` audit events and 30-day pruning of
+    resolved episodes, localized EN/NL `house_alert` pushes over both Control push and web/device push (per-recipient
+    time zone, quiet hours with post-quiet delivery and life-safety bypass, and tap-time `alerts` permission re-check
+    in `push.resolve`).
   - `stills.ts`: `house.image` camera still loader enforcing `cameras` permission and device/capability visibility
     before an in-memory 5 s / 16 MiB LRU single-flight cache, sizing JPEG/PNG/WebP bytes to at most 480 px (or 1280 px
     when requested) and fetching from Home Assistant `camera_proxy`, UniFi Protect, or registered native engines.
@@ -178,7 +183,7 @@ commit pipeline in commit-then-act form:
    prose — so a repeated `house.act` with the same request id answers from its receipt without calling the engine again.
 5. On server startup, `recoverPendingHouseActions` captures `startedAt` and turns only open `pending` rows created
    before `startedAt` into `not_confirmed` (`errorCode: 'restarted'`) without resending. A daily housekeeping pass
-   (`pruneOldHouseActions`) deletes action records older than 30 days.
+   (`pruneOldHouseActions`) deletes action records and resolved `house_alert_events` episodes older than 30 days.
 
 ## Presence, house alerts, and camera stills
 
@@ -186,26 +191,30 @@ commit pipeline in commit-then-act form:
   in `house.rooms.set`, separate from the burrow's weather place. Each person with `see` reads their own sharing state
   and the house circle through `house.presence`, evaluates fixes locally on their phone via `decidePresenceFromFix`
   (Haversine distance with 20–100 m outward hysteresis and accuracy gating), and reports only `home` or `away` through
-  `house.presence.set` (strictly rejecting coordinate fields). Turning sharing off deletes the row (always allowed,
-  even without `see`), removing a member deletes their row, and only toggling sharing on/off writes a
-  `house.presence_updated` event without state. Effective status turns `unknown` after 12 hours without a report, when
-  background location is denied, or before a first report; the 30-second housekeeping tick broadcasts a live
-  `house.update` when a person turns `unknown`. `HouseOverview.people` is shown to viewers with `see` and always omitted
-  on room screens (`HouseViewer.roomScreen`).
+  `house.presence.set` (`SECRET_API_OPS`, `retry: 'never'`, strictly rejecting coordinate fields so neither `events` nor
+  `command_receipts` stores movement history). Turning sharing off is always allowed even without `see` (deleting the
+  row for callers without `see`, or keeping a `sharing: false` row with cleared state for callers with `see`), removing
+  a member deletes their row, and only toggling sharing on/off writes a `house.presence_updated` event without state.
+  Effective status turns `unknown` after 12 hours without a report, when background location is denied, or before a
+  first report; the 30-second housekeeping tick broadcasts a live `house.update` when a person turns `unknown`.
+  `HouseOverview.people` is shown to viewers with `see` and always omitted on room screens (`HouseViewer.roomScreen`).
 - **House alerts and pushes**: ten checks register in What Whombat watches under `house:<houseId>` (`house.leak`,
   `house.smoke`, `house.carbon_monoxide`, `house.gas_heat`, `house.cold_warm`, and `house.source_down` start ON;
   `house.low_battery`, `house.device_offline`, `house.door_open`, and `house.warning` start OFF). The owner marks
   freezer or fridge temperature sensors via `house.devices.set` (`coldWatch`, validated in °C between −40 °C and
   40 °C). Every 30 seconds, `syncHouseAlertsPass` evaluates live alerts, applies What Whombat watches settings (writing
-  quiet pass state on the 5-minute rhythm so Ignore lasts ~60 minutes), enforces the 3-minute `house.source_down` grace
-  (skipping sources still awaiting their first connect after startup) and 30-minute sustained `house.cold_warm` window,
-  and closes an open `house_alert_events` episode only on a clearly fine reading, device/source removal, or quiet/off
-  change (keeping it open while readings are unknown or unavailable). Opening and closing commit plain-text
-  `house.alert` audit events. Pushes go out over both Control push (`generic` kind with `HouseLink`, falling back to
-  `houseRoomHref(roomId)` below minor 48) and web/device push in each recipient's EN/NL locale and time zone, with
-  life-safety alerts (`leak`, `smoke`, `carbon_monoxide`, `gas_heat`) bypassing quiet hours and held non-urgent alerts
-  pushing on the first pass after quiet hours or Do Not Disturb end. `push.resolve` and `memberPushTarget` re-check
-  `see && alerts` at tap time.
+  quiet pass state on the 5-minute rhythm so Ignore lasts ~60 minutes; urgent life-safety checks ignore House quiet
+  windows while quiet windows quiet only non-urgent alerts and never resolve open episodes), enforces the 3-minute
+  `house.source_down` grace (skipping sources still awaiting their first connect after startup) and 30-minute sustained
+  `house.cold_warm` window, and closes an open `house_alert_events` episode only on a clearly fine reading,
+  device/source removal, or explicit quiet/off change. While an open alert's sensor or source is unavailable, it stays
+  on `snapshot.alerts` (and overview, room, and tile views) marked `sensorUnavailable: true`. Opening and closing
+  commit plain-text `house.alert` audit events, and resolved episodes older than 30 days are pruned daily. Pushes go
+  out over both Control push (`generic` kind with `HouseLink`, falling back to `houseRoomHref(roomId)` for minors
+  42–47 and `/inbox` for owner sessions below minor 42) and web/device push in each recipient's EN/NL locale and time
+  zone, with life-safety alerts (`leak`, `smoke`, `carbon_monoxide`, `gas_heat`) bypassing quiet hours and held
+  non-urgent alerts pushing on the first pass after quiet hours or Do Not Disturb end. `push.resolve` and
+  `memberPushTarget` re-check `see && alerts` at tap time.
 - **Camera stills**: `house.image` runs on the session export-read path (`EXPORT_READ_OPS`), keeping members'
   `openDownload` closed. It enforces `cameras` permission and capability/device visibility before checking the 5 s /
   16 MiB LRU single-flight cache, fetches from Home Assistant `camera_proxy`, UniFi Protect, or a native engine's
@@ -216,11 +225,11 @@ commit pipeline in commit-then-act form:
 - Viewer access is enforced by one check (`houseViewerFor` verifying `thePerson` or active `house_permissions`, with
   `roomScreen: true` for room-screen sessions so People is always omitted) across House reads, `house:` topic
   subscriptions, live frame delivery, `house.watch`, `house.presence`, and `house.image`; apps below session minor 42
-  (`HOUSE_MINOR`) receive `{ exists: false }` from `house.status`, `not_found` from other House ops, and `not_found`
-  when subscribing to `house:<burrowId>`; apps below minor 48 (`HOUSE_PRESENCE_ALERTS_MINOR`) receive no `people` or
-  `alerts` fields, receive `{ type: 'external', url: houseRoomHref(roomId) }` on `push.resolve`, and cannot call
-  `house.presence`, `house.presence.set`, or `house.image`. Read cursors on `house.room`, `house.device`, and
-  `house.devices` are validated before loading snapshots or device rows, and every pre-commit House refusal carries a
+  (`HOUSE_MINOR`) receive `{ exists: false }` from `house.status`, `not_found` from other House ops, `not_found` when
+  subscribing to `house:<burrowId>`, and `{ type: 'external', url: '/inbox' }` on `push.resolve` for a `HouseLink`
+  (member sessions receive `not_found`); apps at minors 42–47 receive no `people` or `alerts` fields, receive
+  `{ type: 'external', url: houseRoomHref(roomId) }` on `push.resolve`, and cannot call `house.presence`,
+  `house.presence.set`, or `house.image`. Read cursors on `house.room`, `house.device`, and `house.devices` are validated before loading snapshots or device rows, and every pre-commit House refusal carries a
   declared `HouseErrorCode` in `details.code`.
 - `house.update` and `house.reset` are listed in `EPHEMERAL_EVENTS` (`managed/events.ts`): they never write to
   `session_events` and carry no cursor. `SessionEventLog` resolves each subscription's House viewer once (invalidated

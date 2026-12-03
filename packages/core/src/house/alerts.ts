@@ -768,6 +768,31 @@ export function formatHouseAlert(
   locale?: string | null,
   opts?: { timeZone?: string },
 ): FormattedHouseAlert {
+  const base = formatHouseAlertBase(alert, locale, opts);
+  if (alert.sensorUnavailable && alert.check !== 'house.source_down') {
+    const unavailableDetail = tCore(locale, 'house.alert.sensorUnavailable.detail');
+    const unavailableNote = tCore(locale, 'house.alert.sensorUnavailable.note');
+    if (alert.check === 'house.cold_warm' && typeof alert.temperature !== 'number') {
+      return {
+        title: base.title,
+        detail: unavailableDetail,
+        note: unavailableNote,
+      };
+    }
+    return {
+      title: base.title,
+      detail: `${base.detail} ${unavailableDetail}`,
+      note: `${base.note} · ${unavailableNote}`,
+    };
+  }
+  return base;
+}
+
+function formatHouseAlertBase(
+  alert: HouseAlert,
+  locale?: string | null,
+  opts?: { timeZone?: string },
+): FormattedHouseAlert {
   const name = alert.subjectName;
   const where = alert.roomName;
   const time = formatClock(alert.since, opts?.timeZone);

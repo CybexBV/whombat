@@ -9584,6 +9584,8 @@
   "core:house.alert.low_battery.note": "d4e7f93a6ce071ae",
   "core:house.alert.low_battery.notePct": "0afa9550f34b2622",
   "core:house.alert.low_battery.title": "b6d1069242129381",
+  "core:house.alert.sensorUnavailable.detail": "cd8f2c495abf8564",
+  "core:house.alert.sensorUnavailable.note": "1d74aa459cc04462",
   "core:house.alert.smoke.detail": "a2aeed0dfd6a6619",
   "core:house.alert.smoke.note": "04c515f5f353936c",
   "core:house.alert.smoke.title": "24645af73802abac",

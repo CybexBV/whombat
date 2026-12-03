@@ -341,6 +341,16 @@ function absorbRoomPageStamps(bucket: HouseBucket, roomId: string, page: HouseRo
   }
 }
 
+function nextRoomDetailAlerts(
+  currentAlerts: HouseRoomDetail['alerts'],
+  nextRoom: HouseRoomSummary,
+): Partial<Pick<HouseRoomDetail, 'alerts'>> {
+  if (currentAlerts === null) return { alerts: null };
+  if (nextRoom.alerts !== undefined) return { alerts: nextRoom.alerts };
+  if (currentAlerts !== undefined) return { alerts: [] };
+  return {};
+}
+
 function applyRoomBufferToPage(
   buf: RoomBuffer | undefined,
   page: HouseRoomDetail,
@@ -351,10 +361,14 @@ function applyRoomBufferToPage(
   const v = sameStart ? page.liveVersion : -1;
   let changed = false;
 
+  let roomChanged = false;
   let room = page.room;
   if (shouldKeepStamp(buf.room, v)) {
     room = buf.room.value;
-    if (room !== page.room) changed = true;
+    if (room !== page.room) {
+      changed = true;
+      roomChanged = true;
+    }
   }
 
   let devicesChanged = false;
@@ -381,7 +395,7 @@ function applyRoomBufferToPage(
       ? { serverStartId: currentStartId, liveVersion: buf.room?.version ?? 0 }
       : {}),
     room,
-    ...(room.alerts !== undefined ? { alerts: room.alerts } : {}),
+    ...(roomChanged ? nextRoomDetailAlerts(page.alerts, room) : {}),
     devices: devicesChanged ? devices : page.devices,
     sourcesNotAnswering,
   };
@@ -572,7 +586,7 @@ function patchRoomPage(
     ...page,
     ...(sameStart ? {} : { serverStartId: frameServerStartId, liveVersion: frameVersion }),
     room: roomChanged ? watched.room : page.room,
-    ...(roomChanged && watched.room.alerts !== undefined ? { alerts: watched.room.alerts } : {}),
+    ...(roomChanged ? nextRoomDetailAlerts(page.alerts, watched.room) : {}),
     devices: devicesChanged ? nextDevices : page.devices,
     sourcesNotAnswering:
       sourcesChanged && watched.sourcesNotAnswering !== undefined

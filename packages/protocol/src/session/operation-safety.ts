@@ -1036,7 +1036,7 @@ const TABLE = {
   'house.devices.set': RECEIPT,
   'house.people.set': RECEIPT,
   'house.presence': READ,
-  'house.presence.set': RECEIPT,
+  'house.presence.set': NEVER,
   'house.image': READ,
 } satisfies Record<OperationName, OperationSafety>;
 

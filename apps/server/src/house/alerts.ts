@@ -11,6 +11,8 @@
  * - Resolves `house_alert` push taps to `HouseLink` after re-checking current owner or `alerts` permission.
  */
 import {
+  compareHouseAlerts,
+  convertTemp,
   DEFAULT_NOTIFICATION_PREFERENCES,
   evaluateHouseAlerts,
   filterSustainedColdWarmAlerts,
@@ -22,7 +24,9 @@ import {
   HouseAlert,
   type HouseSnapshot,
   type HouseViewer,
+  type HouseWatchCheckId,
   houseThingId,
+  houseWatchCheckSpec,
   isHouseAlertClearlyResolved,
   isQuietNow,
   type LinkRef,
@@ -48,6 +52,8 @@ import {
   housePermissions,
   houseRooms,
   houses,
+  type NoticeQuietRow,
+  type NoticeStateRow,
   principals,
 } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
@@ -59,10 +65,11 @@ import { opaqueRef, type PushTarget, registerPushResolver } from '../managed/pus
 import type { MemberSession } from '../managed/trust';
 import { devicesForPrincipal } from '../push/devices';
 import type { Services } from '../services';
-import { applyQuiet } from '../things/quiet/apply';
+import { applyQuiet, rowEnds, type Skipped } from '../things/quiet/apply';
 import { notWatched, registerChecks } from '../things/quiet/defaults';
-import { thingQuiet, thingStates, writePass } from '../things/quiet/store';
+import { type ThingQuiet, thingQuiet, thingStates, writePass } from '../things/quiet/store';
 import type { KindCheck, KindNotice } from '../things/quiet/types';
+import { isHeldRow } from '../things/quiet/windows';
 import { memberHousePermissions } from './access';
 
 /** Every check in What Whombat watches for a house (6 start ON, 4 start OFF). */
@@ -135,40 +142,216 @@ export function houseAlertToKindNotice(alert: HouseAlert, timeZone?: string): Ki
   };
 }
 
+function isUrgentHouseCheck(checkId: string): boolean {
+  const spec = HOUSE_WATCH_CHECKS.find((c) => c.check === checkId);
+  return spec?.urgent === true;
+}
+
+function hasExplicitQuietHolding(
+  quiets: readonly NoticeQuietRow[],
+  checkId: string,
+  subjectId: string,
+  now: Date,
+): boolean {
+  return quiets.some((q) => q.checkId === checkId && q.subject === subjectId && !rowEnds(q, undefined, now));
+}
+
+/**
+ * Applies What Whombat watches rules to house alerts: urgent life-safety checks (water leak, smoke,
+ * carbon monoxide, gas/heat) ignore House quiet windows and causes so they are never silenced, while
+ * non-urgent alerts obey quiet windows as normal. Explicit per-item Ignores, snoozes, and check offs
+ * still apply to both groups.
+ */
+function applyHouseWatchQuiet(input: {
+  evaluated: readonly HouseAlert[];
+  quiet: ThingQuiet;
+  states: readonly NoticeStateRow[];
+  now: Date;
+  pass: boolean;
+  skipped?: Skipped;
+  timeZone?: string;
+}) {
+  const watchFilter = notWatched(input.quiet);
+  const urgentLines: KindNotice[] = [];
+  const nonUrgentLines: KindNotice[] = [];
+  for (const alert of input.evaluated) {
+    const line = houseAlertToKindNotice(alert, input.timeZone);
+    if (alert.urgent) urgentLines.push(line);
+    else nonUrgentLines.push(line);
+  }
+
+  const urgentQuiets: NoticeQuietRow[] = [];
+  const nonUrgentQuiets: NoticeQuietRow[] = [];
+  for (const row of input.quiet.quiets) {
+    if (isUrgentHouseCheck(row.checkId)) urgentQuiets.push(row);
+    else nonUrgentQuiets.push(row);
+  }
+
+  const urgentStates: NoticeStateRow[] = [];
+  const nonUrgentStates: NoticeStateRow[] = [];
+  for (const st of input.states) {
+    if (isUrgentHouseCheck(st.checkId)) urgentStates.push(st);
+    else nonUrgentStates.push(st);
+  }
+
+  const urgentApplied = applyQuiet({
+    lines: urgentLines,
+    quiets: urgentQuiets,
+    offs: watchFilter.offs,
+    unwatched: watchFilter.unwatched,
+    windows: [],
+    cause: null,
+    states: urgentStates,
+    now: input.now,
+    pass: input.pass,
+    skipped: input.skipped,
+  });
+
+  const nonUrgentApplied = applyQuiet({
+    lines: nonUrgentLines,
+    quiets: nonUrgentQuiets,
+    ...watchFilter,
+    states: nonUrgentStates,
+    now: input.now,
+    pass: input.pass,
+    skipped: input.skipped,
+  });
+
+  const activeLineIds = new Set<string>([
+    ...urgentApplied.active.map((l) => l.id),
+    ...nonUrgentApplied.active.map((l) => l.id),
+  ]);
+  const explicitlyQuietedIds = new Set<string>(
+    [...urgentApplied.quiet, ...nonUrgentApplied.quiet]
+      .filter((q) => !isHeldRow(q.row))
+      .map((q) => q.line.id),
+  );
+  const droppedColdSubjects = new Set(
+    nonUrgentApplied.dropped
+      .filter((l) => l.check === 'house.cold_warm')
+      .map((l) => l.subject?.id ?? '')
+      .filter(Boolean),
+  );
+
+  return {
+    watchFilter,
+    activeLineIds,
+    explicitlyQuietedIds,
+    droppedColdSubjects,
+    nonUrgentHeld: nonUrgentApplied.held,
+    lift: [...urgentApplied.lift, ...nonUrgentApplied.lift],
+    cleared: [...urgentApplied.cleared, ...nonUrgentApplied.cleared],
+    states: [...urgentApplied.states, ...nonUrgentApplied.states],
+    gone: [...urgentApplied.gone, ...nonUrgentApplied.gone],
+  };
+}
+
+function buildUnavailableOpenAlert(
+  row: {
+    alertKey: string;
+    checkId: HouseWatchCheckId;
+    subjectId: string;
+    subjectName: string;
+    roomId: string | null;
+    deviceId: string | null;
+    capabilityId: string | null;
+    sourceId: string | null;
+    openedAt: Date;
+  },
+  snapshot: HouseSnapshot,
+): HouseAlert {
+  const spec = houseWatchCheckSpec(row.checkId);
+  const device = row.deviceId ? snapshot.devices.find((d) => d.id === row.deviceId) : undefined;
+  const cap = row.capabilityId
+    ? snapshot.devices.flatMap((d) => d.capabilities).find((c) => c.id === row.capabilityId)
+    : undefined;
+  const resolvedRoomId =
+    device && device.placement === 'room'
+      ? device.roomId
+      : row.roomId && snapshot.rooms.some((r) => r.id === row.roomId)
+        ? row.roomId
+        : null;
+  const roomName = resolvedRoomId
+    ? (snapshot.rooms.find((r) => r.id === resolvedRoomId)?.name ?? null)
+    : null;
+  const subjectName =
+    row.checkId === 'house.door_open'
+      ? cap?.name || device?.name || row.subjectName
+      : device?.name || row.subjectName;
+  const dc = cap?.meta.deviceClass?.toLowerCase();
+  const hazard = row.checkId === 'house.gas_heat' ? (dc === 'heat' ? 'heat' : 'gas') : undefined;
+  const coldWatch = row.checkId === 'house.cold_warm' ? cap?.meta.coldWatch : undefined;
+  const houseTempUnit = snapshot.temperatureUnit ?? 'C';
+  return {
+    id: row.alertKey,
+    check: row.checkId,
+    subjectId: row.subjectId,
+    subjectName,
+    tone: spec.tone,
+    urgent: spec.urgent,
+    roomId: resolvedRoomId,
+    roomName,
+    deviceId: row.deviceId,
+    capabilityId: row.capabilityId,
+    sourceId: row.sourceId,
+    since: row.openedAt.toISOString(),
+    ...(hazard ? { hazard } : {}),
+    ...(coldWatch
+      ? {
+          coldKind: coldWatch.kind,
+          limitTemp: convertTemp(coldWatch.maxTemp, coldWatch.unit, houseTempUnit),
+          tempUnit: houseTempUnit,
+        }
+      : {}),
+    sensorUnavailable: true,
+  };
+}
+
 /**
  * Filters evaluated house alerts through the house's What Whombat watches settings (`watch_offs`,
- * `watch_ons`, `notice_quiets`, `quiet_windows`) and the 30-minute `house.cold_warm` sustain window.
- * Read-only: used during snapshot loading.
+ * `watch_ons`, `notice_quiets`, `quiet_windows` — urgent life-safety alerts ignore quiet windows),
+ * applies the 30-minute `house.cold_warm` sustain window, and re-attaches still-open alert episodes
+ * whose sensor or source is currently unavailable (marked `sensorUnavailable: true`) so they stay
+ * visible on the House page until a clearly fine reading clears them. Read-only: used during snapshot
+ * loading.
  */
 export async function filterHouseAlertsByWatch(
   services: Services,
   burrowId: string,
-  houseId: string,
+  snapshot: HouseSnapshot,
   evaluated: readonly HouseAlert[],
   now: Date,
-  timeZone?: string,
 ): Promise<HouseAlert[]> {
-  if (evaluated.length === 0) return [];
-  const thingId = houseThingId(houseId);
+  const thingId = houseThingId(snapshot.houseId);
   const [quiet, states, openRows] = await Promise.all([
     thingQuiet(services.db, burrowId, thingId),
     thingStates(services.db, thingId),
     services.db
-      .select({ alertKey: houseAlertEvents.alertKey })
+      .select({
+        alertKey: houseAlertEvents.alertKey,
+        checkId: houseAlertEvents.checkId,
+        subjectId: houseAlertEvents.subjectId,
+        subjectName: houseAlertEvents.subjectName,
+        roomId: houseAlertEvents.roomId,
+        deviceId: houseAlertEvents.deviceId,
+        capabilityId: houseAlertEvents.capabilityId,
+        sourceId: houseAlertEvents.sourceId,
+        openedAt: houseAlertEvents.openedAt,
+      })
       .from(houseAlertEvents)
-      .where(and(eq(houseAlertEvents.houseId, houseId), isNull(houseAlertEvents.resolvedAt))),
+      .where(and(eq(houseAlertEvents.houseId, snapshot.houseId), isNull(houseAlertEvents.resolvedAt))),
   ]);
-  const lines = evaluated.map((a) => houseAlertToKindNotice(a, timeZone));
-  const applied = applyQuiet({
-    lines,
-    quiets: quiet.quiets,
-    ...notWatched(quiet),
+  if (evaluated.length === 0 && openRows.length === 0) return [];
+
+  const applied = applyHouseWatchQuiet({
+    evaluated,
+    quiet,
     states,
     now,
     pass: false,
+    timeZone: snapshot.timeZone,
   });
-  const activeIds = new Set(applied.active.map((l) => l.id));
-  const quietActive = evaluated.filter((a) => activeIds.has(a.id));
+  const quietActive = evaluated.filter((a) => applied.activeLineIds.has(a.id));
   const firstSeenBySubject = new Map<string, Date>();
   for (const st of states) {
     if (st.checkId === 'house.cold_warm') {
@@ -176,7 +359,41 @@ export async function filterHouseAlertsByWatch(
     }
   }
   const alreadyOpenIds = new Set(openRows.map((r) => r.alertKey));
-  return filterSustainedColdWarmAlerts(quietActive, firstSeenBySubject, now, { alreadyOpenIds });
+  const out = filterSustainedColdWarmAlerts(quietActive, firstSeenBySubject, now, { alreadyOpenIds });
+
+  const shownIds = new Set(out.map((a) => a.id));
+  const evaluatedIds = new Set(evaluated.map((a) => a.id));
+  for (const row of openRows) {
+    if (shownIds.has(row.alertKey)) continue;
+    if (evaluatedIds.has(row.alertKey)) continue;
+    const turnedOff =
+      applied.watchFilter.unwatched(row.checkId) ||
+      applied.watchFilter.offs.some(
+        (o) => o.checkId === row.checkId && (o.subject === '' || o.subject === row.subjectId),
+      );
+    if (turnedOff) continue;
+    if (hasExplicitQuietHolding(quiet.quiets, row.checkId, row.subjectId, now)) continue;
+    if (!isUrgentHouseCheck(row.checkId) && applied.nonUrgentHeld !== null) continue;
+    if (
+      isHouseAlertClearlyResolved(
+        {
+          checkId: row.checkId,
+          subjectId: row.subjectId,
+          deviceId: row.deviceId,
+          capabilityId: row.capabilityId,
+          sourceId: row.sourceId,
+        },
+        snapshot,
+      )
+    ) {
+      continue;
+    }
+    out.push(buildUnavailableOpenAlert(row, snapshot));
+    shownIds.add(row.alertKey);
+  }
+
+  out.sort(compareHouseAlerts);
+  return out;
 }
 
 const PassStateRowSchema = z.object({
@@ -571,26 +788,18 @@ export async function syncHouseAlertsPass(
     ? (check: string) => (check === 'house.source_down' ? anySourceStarting : true)
     : undefined;
 
-  const watchFilter = notWatched(quiet);
-  const lines = evaluated.map((a) => houseAlertToKindNotice(a, timeZone));
-  const applied = applyQuiet({
-    lines,
-    quiets: quiet.quiets,
-    ...watchFilter,
+  const applied = applyHouseWatchQuiet({
+    evaluated,
+    quiet,
     states,
     now,
     pass: isWatchPass,
     skipped,
+    timeZone,
   });
 
-  const activeLineIds = new Set(applied.active.map((l) => l.id));
-  const quietActiveAlerts = evaluated.filter((a) => activeLineIds.has(a.id));
-  const droppedColdSubjects = new Set(
-    applied.dropped
-      .filter((l) => l.check === 'house.cold_warm')
-      .map((l) => l.subject?.id ?? '')
-      .filter(Boolean),
-  );
+  const quietActiveAlerts = evaluated.filter((a) => applied.activeLineIds.has(a.id));
+  const { droppedColdSubjects, watchFilter } = applied;
 
   // Track `house.cold_warm` firstSeen in What Whombat watches state promptly on 30-second checks
   // without advancing `clearPasses` or lifting Ignores off the 5-minute rhythm.
@@ -656,8 +865,9 @@ export async function syncHouseAlertsPass(
   });
 
   const activeByKey = new Map(activeAlerts.map((a) => [a.id, a]));
-  const evaluatedByKey = new Map(evaluated.map((a) => [a.id, a]));
 
+  // A House quiet window never resolves an open alert: only an explicit per-item Ignore/snooze,
+  // turning the check/item off, or a clearly fine reading resolves an open episode.
   const resolveEventIds: string[] = [];
   for (const row of existingOpen) {
     if (activeByKey.has(row.alertKey)) continue;
@@ -666,9 +876,11 @@ export async function syncHouseAlertsPass(
       watchFilter.offs.some(
         (o) => o.checkId === row.checkId && (o.subject === '' || o.subject === row.subjectId),
       );
-    const quietedNow = evaluatedByKey.has(row.alertKey);
+    const explicitlyQuieted =
+      applied.explicitlyQuietedIds.has(row.alertKey) ||
+      hasExplicitQuietHolding(quiet.quiets, row.checkId, row.subjectId, now);
     if (
-      quietedNow ||
+      explicitlyQuieted ||
       turnedOff ||
       isHouseAlertClearlyResolved(
         {
@@ -704,7 +916,7 @@ export async function syncHouseAlertsPass(
         gone: applied.gone
           .filter(
             (g) =>
-              Boolean(applied.held) ||
+              Boolean(applied.nonUrgentHeld) ||
               g.checkId !== 'house.cold_warm' ||
               coldWarmClearedSubjects.has(g.subject),
           )

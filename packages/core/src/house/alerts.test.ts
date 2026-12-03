@@ -690,5 +690,50 @@ describe('House alert checks, evaluation, projection and formatting', () => {
       isHouseAlertClearlyResolved(srcOpenRef, { ...baseSnapshot([]), startingSourceIds: ['hsr_ha1'] }),
     ).toBe(false);
     expect(isHouseAlertClearlyResolved(srcOpenRef, baseSnapshot([]))).toBe(true);
+
+    // 4. Open alert whose sensor stopped answering formats clearly in EN and NL without placeholder dashes.
+    const unavailableLeak = formatHouseAlert(
+      {
+        id: 'house.leak:cap:hcp_leak',
+        check: 'house.leak',
+        subjectId: 'cap:hcp_leak',
+        subjectName: 'Under sink',
+        tone: 'bad',
+        urgent: true,
+        roomId: 'hrm_kitchen',
+        roomName: 'Kitchen',
+        deviceId: 'hdv_sink',
+        capabilityId: 'hcp_leak',
+        sourceId: 'hsr_ha1',
+        since: THIRTY_MIN_AGO,
+        sensorUnavailable: true,
+      },
+      'en',
+    );
+    expect(unavailableLeak.title).toContain('Kitchen');
+    expect(unavailableLeak.detail.toLowerCase()).toContain('not answering');
+    expect(unavailableLeak.note.toLowerCase()).toContain('not answering');
+
+    const unavailableColdNl = formatHouseAlert(
+      {
+        id: 'house.cold_warm:cap:hcp_freezer',
+        check: 'house.cold_warm',
+        subjectId: 'cap:hcp_freezer',
+        subjectName: 'Freezer',
+        tone: 'bad',
+        urgent: false,
+        roomId: 'hrm_kitchen',
+        roomName: 'Kitchen',
+        deviceId: 'hdv_freezer',
+        capabilityId: 'hcp_freezer',
+        sourceId: 'hsr_ha1',
+        since: THIRTY_MIN_AGO,
+        sensorUnavailable: true,
+      },
+      'nl',
+    );
+    expect(unavailableColdNl.title).toContain('Freezer');
+    expect(unavailableColdNl.detail).not.toContain('—');
+    expect(unavailableColdNl.detail.toLowerCase()).toContain('reageert niet');
   });
 });

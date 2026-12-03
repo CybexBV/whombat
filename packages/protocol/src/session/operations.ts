@@ -507,6 +507,8 @@ export const SECRET_API_OPS: readonly string[] = [
   'teamReports.act',
   // Whombat Finance (Whombat finance.md): every change to the owner's books (`finance.ts`).
   ...FINANCE_SECRET_OPS,
+  // Whombat House presence: Home/Away reports stay out of command receipts so no movement history accumulates.
+  'house.presence.set',
 ];
 
 /**

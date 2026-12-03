@@ -436,6 +436,8 @@ export const HouseAlert = z.object({
   coldKind: HouseColdWatchKind.nullable().optional(),
   hazard: HouseGasHeatHazard.nullable().optional(),
   batteryPct: z.number().min(0).max(100).nullable().optional(),
+  /** True when this open alert's sensor or source is currently not answering (reading unknown). */
+  sensorUnavailable: z.boolean().optional(),
 });
 export type HouseAlert = z.infer<typeof HouseAlert>;
 

@@ -6,7 +6,7 @@
  *   engine outside the burrow lock catching every error, and settles via `house.settle_action`.
  *   Receipts hold only `{ actionId, outcome, errorCode?, detail? }`.
  * - `house.recover_actions`: startup sweep turning open `pending` actions into `not_confirmed` without resending.
- * - `house.prune_actions`: drops action records older than 30 days.
+ * - `house.prune_actions`: drops action records and resolved alert episodes older than 30 days.
  */
 import {
   classifyCapability,
@@ -31,7 +31,7 @@ import {
   Timestamp,
   viewerCanActCapability,
 } from '@whombat/core';
-import { and, eq, inArray, lt } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { currentCommandScope, externalEffect } from '../commit/scope';
@@ -41,6 +41,7 @@ import type { Db, Tx } from '../db/client';
 import {
   catalogConnections,
   houseActions,
+  houseAlertEvents,
   houseCapabilities,
   houseDevices,
   houseRooms,
@@ -532,7 +533,7 @@ export const houseRecoverActions = defineCommand({
   },
 });
 
-/** Deletes house action records older than 30 days. */
+/** Deletes house action records and resolved house alert episodes older than 30 days. */
 export const housePruneActions = defineCommand({
   name: 'house.prune_actions',
   schema: z.object({}),
@@ -543,7 +544,17 @@ export const housePruneActions = defineCommand({
       .delete(houseActions)
       .where(and(eq(houseActions.burrowId, ctx.burrow.id), lt(houseActions.createdAt, cutoff)))
       .returning({ id: houseActions.id });
-    return { deleted: deleted.length };
+    const deletedAlerts = await tx
+      .delete(houseAlertEvents)
+      .where(
+        and(
+          eq(houseAlertEvents.burrowId, ctx.burrow.id),
+          isNotNull(houseAlertEvents.resolvedAt),
+          lt(houseAlertEvents.resolvedAt, cutoff),
+        ),
+      )
+      .returning({ id: houseAlertEvents.id });
+    return { deleted: deleted.length, deletedAlerts: deletedAlerts.length };
   },
 });
 

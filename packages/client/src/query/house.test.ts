@@ -179,6 +179,80 @@ describe('House presence, alerts, and camera stills client helpers', () => {
       const mergedOverview = qc.getQueryData<HouseOverview>(overviewKey);
       expect(mergedOverview?.people).toEqual([arrived]);
       expect(mergedOverview?.alerts).toEqual([leak]);
+
+      // When the alert clears, the live frame omits `room.alerts`: the watched room's `alerts` clears to `[]`!
+      applyHouseUpdate(qc, {
+        type: 'house.update',
+        houseId: 'hse_1',
+        revision: 1,
+        liveVersion: 4,
+        serverStartId: 'start_1',
+        seq: 2,
+        summary: {
+          lightsOn: 1,
+          lightsTotal: 2,
+          insideTemp: { value: 20.5, unit: 'C', stale: false },
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        rooms: [makeRoom(undefined)],
+        alerts: [],
+        watchedRoom: {
+          room: makeRoom(undefined),
+          devices: [],
+        },
+      });
+      const clearedRoom = qc.getQueryData<HouseRoomDetail>(roomKey);
+      expect(clearedRoom?.room.alerts).toBeUndefined();
+      expect(clearedRoom?.alerts).toEqual([]);
+
+      // A stale room reply (liveVersion 3 < stamped 4) carrying the old alert keeps the cleared `[]` list.
+      await qc.fetchQuery({
+        queryKey: roomKey,
+        queryFn: async () => ({
+          ...initialRoom,
+          liveVersion: 3,
+          room: makeRoom([leak]),
+          alerts: [leak],
+        }),
+      });
+      const mergedRoomAfterStale = qc.getQueryData<HouseRoomDetail>(roomKey);
+      expect(mergedRoomAfterStale?.alerts).toEqual([]);
+
+      // For a viewer without `alerts` permission (`alerts: null`), room updates keep `alerts: null`.
+      const noAlertsRoomKey = queryKeys.endpoint(api.house.room, {
+        params: { burrow: 'burrow-hq', roomId: 'hrm_kitchen' },
+        query: { limit: 20 },
+      });
+      qc.setQueryData<HouseRoomDetail>(noAlertsRoomKey, {
+        ...initialRoom,
+        liveVersion: 4,
+        room: makeRoom(undefined),
+        alerts: null,
+      });
+      applyHouseUpdate(qc, {
+        type: 'house.update',
+        houseId: 'hse_1',
+        revision: 1,
+        liveVersion: 5,
+        serverStartId: 'start_1',
+        seq: 3,
+        summary: {
+          lightsOn: 2,
+          lightsTotal: 2,
+          insideTemp: { value: 20.5, unit: 'C', stale: false },
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: null,
+        },
+        rooms: [{ ...makeRoom(undefined), lightsOn: 2 }],
+        watchedRoom: {
+          room: { ...makeRoom(undefined), lightsOn: 2 },
+          devices: [],
+        },
+      });
+      expect(qc.getQueryData<HouseRoomDetail>(noAlertsRoomKey)?.alerts).toBeNull();
     } finally {
       unsub();
       qc.clear();

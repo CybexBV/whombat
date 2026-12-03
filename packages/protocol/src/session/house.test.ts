@@ -6,6 +6,8 @@ import {
   API_OPERATIONS,
   createOperationAllowlist,
   EXPORT_READ_OPS,
+  receiptDigest,
+  SECRET_API_OPS,
   SESSION_OPERATIONS,
 } from './operations.js';
 import { HOUSE_MINOR, HOUSE_PRESENCE_ALERTS_MINOR, SESSION_PROTOCOL } from './version.js';
@@ -43,7 +45,23 @@ describe('Whombat House protocol surface (minor 42)', () => {
     expect(EXPORT_READ_OPS).toContain('house.image');
     expect(API_OPERATIONS.get('house.image')?.exportable).toBe(true);
     expect(OPERATION_SAFETY['house.presence']).toEqual({ destructive: false, retry: 'safe' });
-    expect(OPERATION_SAFETY['house.presence.set']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(SECRET_API_OPS).toContain('house.presence.set');
+    const presenceSetSpec = API_OPERATIONS.get('house.presence.set');
+    expect(presenceSetSpec?.secret).toBe(true);
+    expect(OPERATION_SAFETY['house.presence.set']).toEqual({ destructive: false, retry: 'never' });
+    expect(resendAfterNotFound('house.presence.set')).toBe(false);
+    // Secret receipt digest ignores presence payload so receipts never leak Home/Away history.
+    expect(
+      receiptDigest(presenceSetSpec as NonNullable<typeof presenceSetSpec>, {
+        params: { burrow: 'home' },
+        body: { state: 'home', seenAt: '2026-12-03T10:00:00.000Z' },
+      }),
+    ).toBe(
+      receiptDigest(presenceSetSpec as NonNullable<typeof presenceSetSpec>, {
+        params: { burrow: 'home' },
+        body: { state: 'away', seenAt: '2026-12-03T11:00:00.000Z' },
+      }),
+    );
     expect(OPERATION_SAFETY['house.image']).toEqual({ destructive: false, retry: 'safe' });
 
     const watch = SESSION_OPERATIONS.get('house.watch');

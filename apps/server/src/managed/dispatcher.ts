@@ -315,7 +315,9 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
           burrow: checked.burrow,
           link: {
             type: 'external' as const,
-            url: houseRoomHref(checked.link.roomId),
+            url: protocolKnowsHouse(c.principal.protocolMinor)
+              ? houseRoomHref(checked.link.roomId)
+              : '/inbox',
           },
         };
       }

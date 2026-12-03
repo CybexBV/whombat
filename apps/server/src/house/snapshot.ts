@@ -365,7 +365,7 @@ export async function loadHouseSnapshot(
   }
 
   const evaluated = evaluateHouseAlerts(baseSnapshot, now);
-  const activeAlerts = await filterHouseAlertsByWatch(services, burrowId, house.id, evaluated, now, timeZone);
+  const activeAlerts = await filterHouseAlertsByWatch(services, burrowId, baseSnapshot, evaluated, now);
   return {
     ...baseSnapshot,
     alerts: activeAlerts,
