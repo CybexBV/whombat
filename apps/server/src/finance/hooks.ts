@@ -13,8 +13,8 @@ export interface FinanceHookEvents {
   dossiersReady: { burrowId: string; dossierIds: string[] };
   /** Bank lines an import stored (new ones only). Booking matches them with open items and makes drafts. */
   bankLinesStored: { burrowId: string; bankLineIds: string[] };
-  /** Booking found a ready document in another currency it has no rate for. The ECB rates are asked for soon. */
-  ratesWanted: { burrowId: string };
+  /** Booking found ready documents in other currencies it has no rate for. The ECB rates are asked for soon. */
+  ratesWanted: { burrowId: string; currencies: string[] };
 }
 
 export type FinanceHookName = keyof FinanceHookEvents;
