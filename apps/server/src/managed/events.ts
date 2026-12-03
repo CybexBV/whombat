@@ -19,11 +19,12 @@
  * account reaches them.
  */
 import { randomBytes } from 'node:crypto';
-import { parseTopic, type RealtimeEvent } from '@whombat/core';
+import { type HouseViewer, parseTopic, type RealtimeEvent } from '@whombat/core';
 import { and, asc, eq, gt, inArray, lte, max } from 'drizzle-orm';
 import { knowsChannels } from '../channels/view';
 import { canvases, conversations, principals, runs, sessionEvents } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
+import { houseServiceFor, houseViewerFor, protocolKnowsHouse } from '../house/index';
 import { configuredAccountLocale } from '../i18n/locale';
 import { eventForMember, memberActivityFacts } from '../members/approval-view';
 import { isMemberRow } from '../members/session';
@@ -33,7 +34,14 @@ import { fillFrame } from '../realtime/fill';
 import { aboutChannel, authorizeTopic, memberMayReceive, personalize } from '../realtime/hub';
 import type { Services } from '../services';
 
-export const EPHEMERAL_EVENTS: ReadonlySet<string> = new Set(['typing']);
+export const EPHEMERAL_EVENTS: ReadonlySet<string> = new Set(['typing', 'house.update', 'house.reset']);
+/** Events that may alter who is the owner or a member, requiring cached House viewer checks to re-read. */
+const HOUSE_VIEWER_INVALIDATING_EVENTS: ReadonlySet<string> = new Set([
+  'principal.created',
+  'person.updated',
+  'burrow.updated',
+  'channels.changed',
+]);
 const REPLAY_PAGE = 500;
 
 /** `@whombat/protocol` `SnapshotReason`. */
@@ -96,7 +104,10 @@ export interface LogSubscriber {
   generation: number;
   /** The session protocol minor of the subscriber's app: one from before channels gets nothing about one. */
   protocolMinor?: number;
-  send(event: LogEvent): void;
+  /** Identifies this live connection so ephemeral per-session projections (such as House watched rooms) know it. */
+  sessionKey?: string;
+  /** Returns `false` when the frame could not be sent (closed session, dropped subscription, encode failure). */
+  send(event: LogEvent): unknown;
   /** The subscription fell too far behind and was dropped: answer `snapshot_required{overflow}`. */
   overflow(subscription: string, cursor: string): void;
 }
@@ -114,6 +125,8 @@ interface Subscription {
   subscriber: LogSubscriber;
   /** topic → the account's person principal in that topic's burrow */
   topics: Map<string, { principal: PrincipalRow }>;
+  /** house:<burrowId> topic → cached `houseViewerFor` resolution (re-checked when people change). */
+  houseViewers: Map<string, HouseViewer | null>;
   /** Live rows that arrived while the replay ran. */
   buffer: Row[] | null;
   lastId: number;
@@ -125,9 +138,11 @@ interface Subscription {
 export type SubscribeResult = {
   cursor: string;
   denied: { topic: string; reason: TopicDenial }[];
+  /** Granted `house:` topics on this subscription (so `setTopics` keeping them preserves their sequence). */
+  grantedHouseTopics: string[];
   /** Set: nothing was subscribed; refetch snapshots, then subscribe `after: cursor`. */
   snapshotRequired: SnapshotReason | null;
-  close(): void;
+  close(opts?: { replacing?: boolean }): void;
 };
 
 export class SessionEventLog {
@@ -184,6 +199,13 @@ export class SessionEventLog {
   }
 
   private onFrame(frame: BusFrame): void {
+    if (HOUSE_VIEWER_INVALIDATING_EVENTS.has(frame.event.type)) {
+      const changedBurrow = burrowOfTopic(frame.topic);
+      for (const sub of this.subs) {
+        if (changedBurrow) sub.houseViewers.delete(`house:${changedBurrow}`);
+        else sub.houseViewers.clear();
+      }
+    }
     if (EPHEMERAL_EVENTS.has(frame.event.type)) {
       this.deliverAll({ id: null, ...frameRow(frame) });
       return;
@@ -225,10 +247,27 @@ export class SessionEventLog {
     }
   }
 
-  private closeSubscription(sub: Subscription): void {
+  private closeSubscription(sub: Subscription, opts?: { replacing?: boolean }): void {
+    const wasClosed = sub.closed;
     sub.closed = true;
     sub.buffer = null;
     this.subs.delete(sub);
+    if (!wasClosed && !opts?.replacing) {
+      const subKey = this.houseSubKey(sub);
+      const stillHeld = [...this.subs].some((other) => !other.closed && this.houseSubKey(other) === subKey);
+      if (!stillHeld) {
+        for (const topic of sub.topics.keys()) {
+          if (parseTopic(topic)?.kind === 'house') {
+            houseServiceFor(this.services).clearSubscription(subKey);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  private houseSubKey(sub: { id: string; subscriber: { sessionKey?: string } }): string {
+    return sub.subscriber.sessionKey ? `${sub.subscriber.sessionKey}:${sub.id}` : sub.id;
   }
 
   private overflow(sub: Subscription): void {
@@ -265,6 +304,63 @@ export class SessionEventLog {
       sub.lastId = row.id;
     }
     const viewer = t.principal.id;
+    // Live House frames are ephemeral and projected per subscription right before send.
+    // The owner/viewer check is cached per subscription and re-read only when people change; any transient DB
+    // error skips this ephemeral frame instead of answering `snapshot_required` for every topic.
+    if (row.event.type === 'house.update' || row.event.type === 'house.reset') {
+      try {
+        let houseViewer = sub.houseViewers.get(row.topic);
+        if (houseViewer === undefined) {
+          const freshPrincipal = (await loadPrincipalRow(this.services.db, t.principal.id)) ?? t.principal;
+          houseViewer = await houseViewerFor(
+            this.services.db,
+            { burrow: { id: freshPrincipal.burrowId }, principal: freshPrincipal },
+            sub.subscriber.protocolMinor,
+          );
+          if (sub.closed || !sub.topics.has(row.topic)) return;
+          t.principal = freshPrincipal;
+          sub.houseViewers.set(row.topic, houseViewer);
+        }
+        if (!houseViewer || sub.closed || !sub.topics.has(row.topic)) return;
+        if (row.event.type === 'house.update') {
+          const subKey = this.houseSubKey(sub);
+          const prepared = await houseServiceFor(this.services).prepareLiveFrame(
+            t.principal.burrowId,
+            houseViewer,
+            { sessionKey: sub.subscriber.sessionKey, subKey },
+            row.event,
+          );
+          if (!prepared || sub.closed || !sub.topics.has(row.topic)) return;
+          const accepted = sub.subscriber.send({
+            subscription: sub.id,
+            cursor: null,
+            ephemeral: true,
+            topic: row.topic,
+            event: prepared.event,
+            eventId: null,
+            at: row.at,
+          });
+          if (accepted !== false) prepared.commit();
+          return;
+        }
+        if (sub.closed || !sub.topics.has(row.topic)) return;
+        sub.subscriber.send({
+          subscription: sub.id,
+          cursor: null,
+          ephemeral: true,
+          topic: row.topic,
+          event: row.event,
+          eventId: null,
+          at: row.at,
+        });
+      } catch (err) {
+        this.services.log.warn(
+          { topic: row.topic, type: row.event.type, err: err instanceof Error ? err.message : String(err) },
+          'house ephemeral frame delivery skipped',
+        );
+      }
+      return;
+    }
     // A member gets only what is about channels, checked again now: a channel archived since the subscribe is dropped.
     if (
       isMemberRow(t.principal) &&
@@ -302,7 +398,13 @@ export class SessionEventLog {
   /** `subscribe{topics, after}` for an enrolled account. */
   async subscribe(
     subscriber: LogSubscriber,
-    input: { id: string; topics: readonly string[]; after: string | null },
+    input: {
+      id: string;
+      topics: readonly string[];
+      after: string | null;
+      /** House topics already held by this subscription id before a `setTopics` re-subscribe. */
+      previousHouseTopics?: ReadonlySet<string>;
+    },
   ): Promise<SubscribeResult> {
     const nothing = () => {};
     await this.writer;
@@ -315,12 +417,18 @@ export class SessionEventLog {
       return {
         cursor: this.cursor(subscriber.generation),
         denied: [],
+        grantedHouseTopics: [],
         snapshotRequired: decision.snapshot,
         close: nothing,
       };
     const topics = new Map<string, { principal: PrincipalRow }>();
     const denied: { topic: string; reason: TopicDenial }[] = [];
     for (const topic of new Set(input.topics)) {
+      const parsedTopic = parseTopic(topic);
+      if (parsedTopic?.kind === 'house' && !protocolKnowsHouse(subscriber.protocolMinor)) {
+        denied.push({ topic, reason: 'not_found' });
+        continue;
+      }
       const found = await this.principalFor(subscriber.accountId, topic);
       if (!found.principal) {
         denied.push({ topic, reason: found.reason });
@@ -331,10 +439,21 @@ export class SessionEventLog {
       if (authz.ok) topics.set(topic, { principal });
       else denied.push({ topic, reason: denialOf(authz.reason) });
     }
+    const houseViewers = new Map<string, HouseViewer | null>();
+    for (const [topic, { principal }] of topics) {
+      if (parseTopic(topic)?.kind !== 'house') continue;
+      const viewer = await houseViewerFor(
+        this.services.db,
+        { burrow: { id: principal.burrowId }, principal },
+        subscriber.protocolMinor,
+      );
+      houseViewers.set(topic, viewer);
+    }
     const sub: Subscription = {
       id: input.id,
       subscriber,
       topics,
+      houseViewers,
       buffer: [],
       lastId: 0,
       closed: false,
@@ -374,16 +493,46 @@ export class SessionEventLog {
       if (sub.closed) snapshotRequired = 'overflow';
       if (snapshotRequired) {
         this.closeSubscription(sub);
-        return { cursor: this.cursor(subscriber.generation), denied, snapshotRequired, close: nothing };
+        return {
+          cursor: this.cursor(subscriber.generation),
+          denied,
+          grantedHouseTopics: [],
+          snapshotRequired,
+          close: nothing,
+        };
+      }
+      // Keep a subscription's House sequence while it keeps the `house:` topic; start at 1 only when the
+      // topic is new to this subscription, and clear subscription state when `house:` is dropped.
+      const grantedHouseTopics = [...topics.keys()].filter((t) => parseTopic(t)?.kind === 'house');
+      const subKey = this.houseSubKey(sub);
+      const prevHouse = input.previousHouseTopics;
+      const houseSvc = houseServiceFor(this.services);
+      if (grantedHouseTopics.length > 0) {
+        const hasNewHouseTopic = grantedHouseTopics.some((t) => !prevHouse?.has(t));
+        if (hasNewHouseTopic) {
+          houseSvc.resetSubscription(subKey, subscriber.sessionKey);
+        } else {
+          houseSvc.trackSubscription(subKey, subscriber.sessionKey);
+        }
+      } else if (prevHouse && prevHouse.size > 0) {
+        houseSvc.clearSubscription(subKey);
       }
       const buffered = sub.buffer ?? [];
       sub.buffer = null;
       for (const row of buffered) this.enqueue(sub, row);
+      // After a re-subscribe that keeps `house:`, schedule an update so any live change or revision
+      // bump that happened during the subscribe handoff window is delivered in the next frame.
+      for (const topic of grantedHouseTopics) {
+        if (!prevHouse?.has(topic)) continue;
+        const parsed = parseTopic(topic);
+        if (parsed?.kind === 'house') houseSvc.scheduleUpdate(parsed.id);
+      }
       return {
         cursor: this.cursor(subscriber.generation, Math.max(sub.lastId, from)),
         denied,
+        grantedHouseTopics,
         snapshotRequired: null,
-        close: () => this.closeSubscription(sub),
+        close: (opts?: { replacing?: boolean }) => this.closeSubscription(sub, opts),
       };
     } catch (err) {
       // A replay that fails never hands its caller a close function.
@@ -402,9 +551,10 @@ export class SessionEventLog {
     const db = this.services.db;
     let burrowId: string | null = null;
     switch (parsed.kind) {
-      // The servers' topic is named by its burrow, like the burrow's own.
+      // The servers' and house's topics are named by their burrow, like the burrow's own.
       case 'burrow':
       case 'hosts':
+      case 'house':
         burrowId = parsed.id;
         break;
       case 'me': {

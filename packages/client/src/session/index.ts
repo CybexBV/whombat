@@ -7,6 +7,7 @@ export * from './commands';
 export * from './connector';
 export * from './console';
 export * from './direct';
+export * from './house-watch';
 export * from './managed-ops';
 export * from './member-bootstrap';
 export * from './realtime';

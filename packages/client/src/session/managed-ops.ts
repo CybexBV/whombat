@@ -202,6 +202,8 @@ import {
   HostWifiForgetInput,
   HostWifiJoinInput,
   HostWifiScanOutput,
+  HouseWatchInput,
+  HouseWatchOutput,
   LicenceRefreshOutput,
   LicenceStatusOutput,
   MembersInviteInput,
@@ -1252,6 +1254,9 @@ export const sessionOps = {
     input: z.input<typeof RemoteHelpVisitsInput> = {},
     o?: CallOptions,
   ) => run(s, 'remoteHelp.visits', RemoteHelpVisitsInput.parse(input), RemoteHelpVisitsOutput, o),
+  /** Tell the box which House room this session currently has open (or null when none). */
+  houseWatch: (s: ApplianceSession, input: z.input<typeof HouseWatchInput>, o?: CallOptions) =>
+    run(s, 'house.watch', HouseWatchInput.parse(input), HouseWatchOutput, o),
   /**
    * A visit's command-line record (text/plain, ANSI already taken out by the runtime) through an export stream, at most
    * `REMOTE_HELP_LIMITS.transcriptBytesPerVisit`; `not_found` when the visit has none.

@@ -53,6 +53,7 @@ export function createSessionRealtime(
     typed: new Map<RealtimeEventType, Set<(event: never, frame: EventFrame) => void>>(),
     status: new Set<(status: RealtimeStatus) => void>(),
     resync: new Set<(signal: ResyncSignal) => void>(),
+    topicsGranted: new Set<(topics: readonly string[]) => void>(),
     error: new Set<(error: RealtimeError) => void>(),
   };
   const call = guardListeners(options.onListenerError);
@@ -107,9 +108,23 @@ export function createSessionRealtime(
       onSnapshotRequired({ topics }) {
         resync({ reason: 'snapshot', topics: topics.filter((t) => refs.has(t)) });
       },
-      onReady({ resumed }) {
-        // The first answer of a fresh subscription has nothing to resume; later ones might have lost events.
-        if (ready && !resumed) resync({ reason: 'reconnect', topics: [...refs.keys()] });
+      onReady({ resumed, denied, reconnected, newlyGranted }) {
+        if (newlyGranted && newlyGranted.length > 0) {
+          emit(listeners.topicsGranted, newlyGranted);
+        }
+        // The first answer of a fresh subscription has nothing to resume; later non-resumed ones might have
+        // lost events on any topic. On a resumed reconnect, short-lived `house:` frames are not replayed from
+        // the session log, so re-read `house:` topics without touching other topics; `setTopics` updates on the
+        // same connection (`reconnected === false`) trigger no resync.
+        if (ready && !resumed) {
+          resync({ reason: 'reconnect', topics: [...refs.keys()] });
+        } else if (ready && reconnected) {
+          const deniedSet = new Set(denied.map((d) => d.topic));
+          const houseTopics = [...refs.keys()].filter(
+            (t) => parseTopic(t)?.kind === 'house' && !deniedSet.has(t),
+          );
+          if (houseTopics.length > 0) resync({ reason: 'reconnect', topics: houseTopics });
+        }
         ready = true;
       },
     });
@@ -213,6 +228,7 @@ export function createSessionRealtime(
     onEvent: (l) => add(listeners.event, l),
     onStatus: (l) => add(listeners.status, l),
     onResync: (l) => add(listeners.resync, l),
+    onTopicsGranted: (l) => add(listeners.topicsGranted, l),
     onError: (l) => add(listeners.error, l),
   };
 }
