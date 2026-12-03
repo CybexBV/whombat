@@ -984,6 +984,36 @@ describe('Whombat House native engine & session ops', () => {
     const backOverview = okOut<HouseOverview>(await owner.request('house.overview', { params: B }));
     expect(backOverview.sourcesNotAnswering).toEqual([]);
 
+    // An instance reporting `auth_revoked` carries `reason: 'auth_revoked'` into `sourcesNotAnswering`
+    // so apps can ask the owner to pair it again, and clears once the instance answers again.
+    const revokedAt = new Date().toISOString();
+    fakeHouse.broadcast({
+      event: 'health_changed',
+      instanceId: hueInstanceId,
+      answering: false,
+      downSince: revokedAt,
+      reason: 'auth_revoked',
+    });
+    await waitFor(() => houseSvc.native.health(hueSourceId)?.reason === 'auth_revoked', 3_000);
+    const revokedOverview = okOut<HouseOverview>(await owner.request('house.overview', { params: B }));
+    expect(revokedOverview.sourcesNotAnswering).toHaveLength(1);
+    expect(revokedOverview.sourcesNotAnswering[0]).toMatchObject({
+      sourceId: hueSourceId,
+      engine: 'native',
+      name: 'Hue Bridge (Test)',
+      reason: 'auth_revoked',
+    });
+
+    fakeHouse.broadcast({
+      event: 'health_changed',
+      instanceId: hueInstanceId,
+      answering: true,
+      downSince: null,
+    });
+    await waitFor(() => houseSvc.native.health(hueSourceId)?.answering === true, 3_000);
+    const recoveredOverview = okOut<HouseOverview>(await owner.request('house.overview', { params: B }));
+    expect(recoveredOverview.sourcesNotAnswering).toEqual([]);
+
     // Updating the box's home-network address forwards `network` over the socket.
     await houseSvc.native.setLocalAddress('192.0.2.77');
     expect(fakeHouse.lastLocalAddress).toBe('192.0.2.77');

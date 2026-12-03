@@ -112,6 +112,7 @@ export async function loadHouseSnapshot(
         connectionId: src.connectionId,
         name: src.name,
         since: (h?.downSince ?? src.updatedAt ?? services.clock()).toISOString(),
+        ...(!connInactive && h?.reason ? { reason: h.reason } : {}),
       });
     }
   }

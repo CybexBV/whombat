@@ -13,6 +13,7 @@ import type {
   HouseDoorKind,
   HouseEngineKind,
   HouseNameKey,
+  HouseSourceDownReason,
   HouseSummaryLine,
   HouseTempUnit,
 } from '@whombat/core';
@@ -86,6 +87,7 @@ export interface EngineHealth {
   name: string;
   answering: boolean;
   downSince: Date | null;
+  reason?: HouseSourceDownReason | null;
 }
 
 export interface EngineActionRequest {

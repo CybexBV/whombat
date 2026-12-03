@@ -89,40 +89,79 @@ export function isPlainRecord(value: unknown): value is Record<string, unknown> 
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+const NON_SECRET_KEY_SUFFIX_NAMES = new Set([
+  'uniquekey',
+  'devicekey',
+  'entitykey',
+  'capabilitykey',
+  'namekey',
+  'roomkey',
+  'sortkey',
+]);
+
 /**
- * Config keys treated as immutable instance identity or credentials during live `events.config` updates,
- * so a running instance can update a hub's DHCP host without ever altering its MAC, id, serial, or secret key.
+ * Config keys treated as sealed secrets/credentials during live `events.config` updates.
+ * Values for these keys are always taken from the stored sealed config, never from untrusted `events.config`.
  */
-export function isImmutableIdentityKey(key: string): boolean {
+export function isSecretConfigKey(key: string): boolean {
   const lower = key.toLowerCase();
+  if (NON_SECRET_KEY_SUFFIX_NAMES.has(lower)) return false;
   if (
-    lower === 'id' ||
-    lower === 'mac' ||
     lower === 'key' ||
     lower === 'psk' ||
     lower === 'token' ||
     lower === 'secret' ||
     lower === 'password' ||
     lower === 'passphrase' ||
+    lower === 'passcode' ||
+    lower === 'pairingcode' ||
+    lower === 'setupcode' ||
+    lower === 'pin' ||
     lower === 'username' ||
-    lower === 'serial' ||
-    lower === 'uniquekey'
+    lower === 'cert' ||
+    lower === 'certificate' ||
+    lower === 'cookie' ||
+    lower === 'credentials'
   ) {
     return true;
   }
   return (
-    lower.endsWith('mac') ||
     lower.endsWith('key') ||
     lower.endsWith('secret') ||
     lower.endsWith('token') ||
     lower.endsWith('password') ||
+    lower.endsWith('passphrase') ||
+    lower.endsWith('passcode') ||
+    lower.endsWith('psk') ||
+    lower.endsWith('pin') ||
+    lower.endsWith('cert') ||
+    lower.endsWith('certificate') ||
+    lower.endsWith('cookie') ||
+    lower.endsWith('credential') ||
+    lower.endsWith('credentials')
+  );
+}
+
+/**
+ * Config keys treated as immutable instance identity or credentials during live `events.config` updates,
+ * so a running instance can update a hub's DHCP host without ever altering its MAC, id, serial, or secret key.
+ */
+export function isImmutableIdentityKey(key: string): boolean {
+  if (isSecretConfigKey(key)) return true;
+  const lower = key.toLowerCase();
+  if (lower === 'id' || lower === 'mac' || lower === 'serial' || lower === 'uniquekey') {
+    return true;
+  }
+  return (
+    lower.endsWith('mac') ||
     lower.endsWith('serial') ||
     lower.endsWith('serialnumber') ||
     lower.endsWith('bridgeid') ||
     lower.endsWith('deviceid') ||
     lower.endsWith('fabricid') ||
     lower.endsWith('nodeid') ||
-    lower.endsWith('gatewayid')
+    lower.endsWith('gatewayid') ||
+    lower.endsWith('panid')
   );
 }
 
@@ -135,8 +174,50 @@ function normalizeIdentityToken(value: string): string {
 }
 
 /**
+ * Builds a candidate config from untrusted `rawConfig` while guaranteeing sealed secret fields are always
+ * taken from the stored sealed `current` config (restoring omitted secret fields, and refusing any candidate
+ * that supplies a different or new secret value).
+ */
+export function preserveStoredSecrets(
+  current: unknown,
+  rawConfig: unknown,
+): { ok: true; config: Record<string, unknown> } | { ok: false } {
+  if (!isPlainRecord(current) || !isPlainRecord(rawConfig)) return { ok: false };
+
+  const out: Record<string, unknown> = {};
+  const allKeys = new Set([...Object.keys(current), ...Object.keys(rawConfig)]);
+  for (const k of allKeys) {
+    const inCurrent = Object.hasOwn(current, k) && current[k] !== undefined;
+    const inRaw = Object.hasOwn(rawConfig, k) && rawConfig[k] !== undefined;
+
+    if (isSecretConfigKey(k)) {
+      if (inCurrent) {
+        if (inRaw && !jsonValuesEqual(current[k], rawConfig[k])) {
+          return { ok: false };
+        }
+        out[k] = structuredClone(current[k]);
+      } else if (inRaw) {
+        return { ok: false };
+      }
+      continue;
+    }
+
+    if (inRaw) {
+      if (inCurrent && isPlainRecord(current[k]) && isPlainRecord(rawConfig[k])) {
+        const nested = preserveStoredSecrets(current[k], rawConfig[k]);
+        if (!nested.ok) return { ok: false };
+        out[k] = nested.config;
+      } else {
+        out[k] = rawConfig[k];
+      }
+    }
+  }
+  return { ok: true, config: out };
+}
+
+/**
  * Ensures a live `events.config` update does not change the instance's identity (`uniqueKey` or immutable
- * identity/credential fields such as MAC, serial, id, or key/token/password).
+ * identity/credential fields such as MAC, serial, id, or key/token/password), including nested objects.
  */
 export function configPreservesIdentity(current: unknown, next: unknown, uniqueKey: string): boolean {
   if (!isPlainRecord(current) || !isPlainRecord(next)) return false;
@@ -154,6 +235,11 @@ export function configPreservesIdentity(current: unknown, next: unknown, uniqueK
       continue;
     }
     const curVal = current[k];
+    const nextVal = next[k];
+    if (isPlainRecord(curVal) && isPlainRecord(nextVal)) {
+      if (!configPreservesIdentity(curVal, nextVal, uniqueKey)) return false;
+      continue;
+    }
     if (typeof curVal === 'string' && curVal.trim().length > 0) {
       const curLower = curVal.trim().toLowerCase();
       const curNorm = normalizeIdentityToken(curVal);
@@ -161,7 +247,7 @@ export function configPreservesIdentity(current: unknown, next: unknown, uniqueK
         curLower === uniqueLower ||
         (uniqueNorm.length >= 4 && curNorm === uniqueNorm) ||
         (uniqueSuffix !== null && uniqueSuffix.length >= 4 && curNorm === uniqueSuffix);
-      if (matchesUnique && !jsonValuesEqual(curVal, next[k])) {
+      if (matchesUnique && !jsonValuesEqual(curVal, nextVal)) {
         return false;
       }
     }
@@ -169,28 +255,63 @@ export function configPreservesIdentity(current: unknown, next: unknown, uniqueK
   return true;
 }
 
+function fillOmittedStoredSecrets(current: unknown, rawConfig: unknown): unknown {
+  if (!isPlainRecord(current) || !isPlainRecord(rawConfig)) return rawConfig;
+  const out: Record<string, unknown> = { ...rawConfig };
+  for (const k of Object.keys(current)) {
+    const inCurrent = Object.hasOwn(current, k) && current[k] !== undefined;
+    if (!inCurrent) continue;
+    const inRaw = Object.hasOwn(rawConfig, k) && rawConfig[k] !== undefined;
+    if (isSecretConfigKey(k)) {
+      if (!inRaw) {
+        out[k] = structuredClone(current[k]);
+      }
+    } else if (inRaw && isPlainRecord(current[k]) && isPlainRecord(rawConfig[k])) {
+      out[k] = fillOmittedStoredSecrets(current[k], rawConfig[k]);
+    }
+  }
+  return out;
+}
+
 /**
  * Parses an untrusted live `events.config` candidate against `def.configSchema` (migrating first if an older
- * `configVersion` was supplied). Returns `{ ok: true, config }` or `{ ok: false }` without exposing values.
+ * `configVersion` was supplied) while strictly keeping sealed secrets from `currentConfig` when provided:
+ * omitted secret fields are restored before schema validation, and any candidate that alters or adds a secret
+ * key is refused with `reason: 'secret_changed'`. Never exposes config values.
  */
 export function parseLiveConfigUpdate(
   def: AnyIntegration,
   rawConfig: unknown,
-): { ok: true; config: unknown } | { ok: false } {
-  const direct = def.configSchema.safeParse(rawConfig);
-  if (direct.success) return { ok: true, config: direct.data };
-
+  currentConfig?: unknown,
+): { ok: true; config: unknown } | { ok: false; reason: 'invalid' | 'secret_changed' } {
+  let candidate: unknown = rawConfig;
   if (def.migrateConfig && isPlainRecord(rawConfig)) {
     const maybeVer = rawConfig.configVersion;
     if (typeof maybeVer === 'number' && Number.isInteger(maybeVer) && maybeVer < def.configVersion) {
       try {
-        const migrated = def.migrateConfig(maybeVer, rawConfig);
-        const reparsed = def.configSchema.safeParse(migrated);
-        if (reparsed.success) return { ok: true, config: reparsed.data };
+        candidate = def.migrateConfig(maybeVer, rawConfig);
       } catch {
-        return { ok: false };
+        return { ok: false, reason: 'invalid' };
       }
     }
   }
-  return { ok: false };
+
+  const withRestoredOmitted =
+    currentConfig !== undefined ? fillOmittedStoredSecrets(currentConfig, candidate) : candidate;
+
+  const parsed = def.configSchema.safeParse(withRestoredOmitted);
+  if (!parsed.success) return { ok: false, reason: 'invalid' };
+
+  if (currentConfig !== undefined) {
+    const preserved = preserveStoredSecrets(currentConfig, parsed.data);
+    if (!preserved.ok) {
+      return {
+        ok: false,
+        reason: isPlainRecord(currentConfig) && isPlainRecord(parsed.data) ? 'secret_changed' : 'invalid',
+      };
+    }
+    return { ok: true, config: preserved.config };
+  }
+
+  return { ok: true, config: parsed.data };
 }

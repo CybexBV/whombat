@@ -16,6 +16,7 @@ import {
   HouseCapabilityKind,
   HouseCapabilityMeta,
   HouseCapabilityState,
+  HouseSourceDownReason,
 } from '../domain/house.js';
 import {
   HouseIntegrationId,
@@ -141,6 +142,7 @@ export const HouseServiceInstanceInfo = z.object({
   enabled: z.boolean(),
   answering: z.boolean(),
   downSince: Timestamp.nullable(),
+  reason: HouseSourceDownReason.nullable().optional(),
   deviceCount: z.number().int().min(0),
 });
 export type HouseServiceInstanceInfo = z.infer<typeof HouseServiceInstanceInfo>;
@@ -157,6 +159,7 @@ export const HouseServiceInstanceDevices = z.object({
   enabled: z.boolean(),
   answering: z.boolean(),
   downSince: Timestamp.nullable(),
+  reason: HouseSourceDownReason.nullable().optional(),
   devices: z.array(HouseServiceDeviceWithStates),
 });
 export type HouseServiceInstanceDevices = z.infer<typeof HouseServiceInstanceDevices>;
@@ -373,6 +376,7 @@ export const HouseServicePush = z.discriminatedUnion('event', [
     instanceId: HouseServiceId,
     answering: z.boolean(),
     downSince: Timestamp.nullable(),
+    reason: HouseSourceDownReason.nullable().optional(),
   }),
   z.object({
     ...pushBase,

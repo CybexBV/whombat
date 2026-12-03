@@ -246,12 +246,17 @@ export const HouseSourceSummary = z.object({
 });
 export type HouseSourceSummary = z.infer<typeof HouseSourceSummary>;
 
+export const HouseSourceDownReason = z.enum(['unreachable', 'auth_revoked']);
+export type HouseSourceDownReason = z.infer<typeof HouseSourceDownReason>;
+
 export const HouseSourceNotAnswering = z.object({
   sourceId: HouseSourceId,
   engine: HouseEngineKind,
   connectionId: ConnectionId.nullable(),
   name: z.string().min(1).max(120),
   since: Timestamp,
+  /** Why the source stopped answering when known (`auth_revoked` means pair again); older apps ignore it. */
+  reason: HouseSourceDownReason.optional(),
 });
 export type HouseSourceNotAnswering = z.infer<typeof HouseSourceNotAnswering>;
 

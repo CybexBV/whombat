@@ -20,6 +20,7 @@ import type {
   HouseServiceStatusResult,
   HouseSetupAnswer,
   HouseSetupTurn,
+  HouseSourceDownReason,
 } from '@whombat/core';
 import type {
   AnyIntegration,
@@ -98,6 +99,7 @@ interface InstanceRuntime {
   states: Map<string, Map<string, HouseCapabilityState>>;
   answering: boolean;
   downSince: number | null;
+  downReason: HouseSourceDownReason | null;
   retryTimer: NodeJS.Timeout | null;
   retryBackoffMs: number | null;
   lastConfigSavedAt: number | null;
@@ -262,6 +264,7 @@ export class HouseHost {
       states: cachedStates,
       answering: false,
       downSince: stored.enabled ? this.#now() : null,
+      downReason: null,
       retryTimer: null,
       retryBackoffMs: null,
       lastConfigSavedAt: null,
@@ -504,10 +507,15 @@ export class HouseHost {
         if (rt.generation !== gen || this.#closed) return;
         this.#applyState(rt, deviceKey, capabilityKey, state);
       },
-      health: (answering) => {
+      health: (answering, reason) => {
         if (rt.generation !== gen || this.#closed) return;
         healthExplicitlyReported = true;
-        this.#setRuntimeHealth(rt, answering);
+        const normalizedReason: HouseSourceDownReason | null = answering
+          ? null
+          : reason === 'auth_revoked' || reason === 'unreachable'
+            ? reason
+            : null;
+        this.#setRuntimeHealth(rt, answering, normalizedReason);
       },
       event: (deviceKey, capabilityKey, ev) => {
         if (rt.generation !== gen || this.#closed) return;
@@ -598,6 +606,7 @@ export class HouseHost {
       this.#setRuntimeHealth(rt, false);
     } else {
       rt.answering = false;
+      rt.downReason = null;
     }
   }
 
@@ -667,18 +676,8 @@ export class HouseHost {
   }
 
   #applyConfigUpdate(rt: InstanceRuntime, def: AnyIntegration, rawConfig: unknown): void {
-    // Treat live `events.config` as untrusted: migrate if an older configVersion was supplied, then validate
-    // against `configSchema`. Never log config contents or values.
-    const parsed = parseLiveConfigUpdate(def, rawConfig);
-    if (!parsed.ok) {
-      this.#log.warn('integration config update failed validation; dropping', {
-        instanceId: rt.stored.id,
-        integration: rt.stored.integration,
-      });
-      return;
-    }
-
-    // Load current stored config (migrated if needed) and verify the update preserves instance identity.
+    // Load the stored sealed config (migrated if needed) first so untrusted `events.config` can never
+    // inject or alter sealed secrets (keys, tokens, passwords) or change instance identity. Never log values.
     const unsealed = this.store.unsealInstanceConfig(rt.stored.id);
     if (!unsealed) return;
     let currentConfig: unknown = unsealed.config;
@@ -692,6 +691,20 @@ export class HouseHost {
         instanceId: rt.stored.id,
         integration: rt.stored.integration,
       });
+      return;
+    }
+
+    const parsed = parseLiveConfigUpdate(def, rawConfig, currentConfig);
+    if (!parsed.ok) {
+      this.#log.warn(
+        parsed.reason === 'secret_changed'
+          ? 'integration config update would alter sealed credentials; dropping'
+          : 'integration config update failed validation; dropping',
+        {
+          instanceId: rt.stored.id,
+          integration: rt.stored.integration,
+        },
+      );
       return;
     }
 
@@ -734,22 +747,32 @@ export class HouseHost {
     }
   }
 
-  #setRuntimeHealth(rt: InstanceRuntime, answering: boolean): void {
+  #setRuntimeHealth(
+    rt: InstanceRuntime,
+    answering: boolean,
+    reason: HouseSourceDownReason | null = null,
+  ): void {
     const prev = rt.answering;
     const prevDownSince = rt.downSince;
+    const prevReason = rt.downReason;
     rt.answering = answering;
     if (answering) {
       rt.downSince = null;
-    } else if (rt.downSince === null) {
-      rt.downSince = this.#now();
+      rt.downReason = null;
+    } else {
+      if (rt.downSince === null) {
+        rt.downSince = this.#now();
+      }
+      rt.downReason = reason;
     }
-    if (prev !== answering || prevDownSince !== rt.downSince) {
+    if (prev !== answering || prevDownSince !== rt.downSince || prevReason !== rt.downReason) {
       this.#emitPush({
         kind: 'push',
         event: 'health_changed',
         instanceId: rt.stored.id,
         answering: rt.answering,
         downSince: rt.downSince !== null ? new Date(rt.downSince).toISOString() : null,
+        ...(rt.downReason && !rt.answering ? { reason: rt.downReason } : {}),
       });
     }
   }
@@ -769,6 +792,7 @@ export class HouseHost {
 
   #instanceInfo(rt: InstanceRuntime): HouseServiceInstanceInfo {
     const answering = rt.stored.enabled && !this.#paused && rt.answering;
+    const reason = answering || !rt.stored.enabled || this.#paused ? null : rt.downReason;
     return {
       id: rt.stored.id,
       integration: rt.stored.integration,
@@ -777,6 +801,7 @@ export class HouseHost {
       enabled: rt.stored.enabled,
       answering,
       downSince: answering ? null : rt.downSince !== null ? new Date(rt.downSince).toISOString() : null,
+      ...(reason ? { reason } : {}),
       deviceCount: rt.devices.length,
     };
   }
@@ -1296,6 +1321,7 @@ export class HouseHost {
         enabled: info.enabled,
         answering: info.answering,
         downSince: info.downSince,
+        ...(info.reason ? { reason: info.reason } : {}),
         devices,
       };
     });

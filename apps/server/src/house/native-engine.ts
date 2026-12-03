@@ -32,6 +32,7 @@ import {
   HouseServiceResponse as HouseServiceResponseSchema,
   type HouseServiceResultMap,
   type HouseSetupAnswer,
+  type HouseSourceDownReason,
   type HouseTempUnit,
   nativeRoomAreaId,
   parseTempUnit,
@@ -91,6 +92,7 @@ interface AttachedSource {
 interface InstanceHealthCache {
   answering: boolean;
   downSince: Date | null;
+  reason: HouseSourceDownReason | null;
 }
 
 function mapNativeDevicesToDiscovery(devices: readonly HouseServiceDeviceWithStates[]): EngineDiscovery {
@@ -381,6 +383,7 @@ export class NativeHouseEngine implements HouseEngine {
         name: meta.name,
         answering: false,
         downSince: inst.downSince ?? this.services.clock(),
+        ...(inst.reason ? { reason: inst.reason } : {}),
       };
     }
     return {
@@ -838,9 +841,11 @@ export class NativeHouseEngine implements HouseEngine {
     this.#paused = st.paused;
     this.#instanceHealth.clear();
     for (const inst of st.instances) {
+      const answering = inst.enabled && inst.answering && !st.paused;
       this.#instanceHealth.set(inst.id, {
-        answering: inst.enabled && inst.answering && !st.paused,
+        answering,
         downSince: inst.downSince ? new Date(inst.downSince) : null,
+        reason: answering ? null : (inst.reason ?? null),
       });
     }
     for (const entry of devs.instances) {
@@ -856,9 +861,11 @@ export class NativeHouseEngine implements HouseEngine {
       entry.instanceId,
       entry.devices.map(({ states: _states, ...rest }) => rest),
     );
+    const answering = entry.enabled && entry.answering && !this.#paused;
     this.#instanceHealth.set(entry.instanceId, {
-      answering: entry.enabled && entry.answering && !this.#paused,
+      answering,
       downSince: entry.downSince ? new Date(entry.downSince) : null,
+      reason: answering ? null : (entry.reason ?? null),
     });
     let stateMap = this.#states.get(entry.instanceId);
     if (!stateMap) {
@@ -949,6 +956,7 @@ export class NativeHouseEngine implements HouseEngine {
         this.#instanceHealth.set(push.instanceId, {
           answering: push.answering,
           downSince: push.downSince ? new Date(push.downSince) : null,
+          reason: push.answering ? null : (push.reason ?? null),
         });
         for (const sourceId of this.sourcesForInstance(push.instanceId)) {
           this.#onHealthChanged?.(sourceId);

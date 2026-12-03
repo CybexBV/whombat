@@ -146,6 +146,7 @@ export interface RecordedEvents extends InstanceEvents {
   deviceLists: NativeDevice[][];
   states: { deviceKey: string; capabilityKey: string; state: HouseCapabilityState }[];
   healths: boolean[];
+  healthReasons: ('unreachable' | 'auth_revoked' | undefined)[];
   pressed: { deviceKey: string; capabilityKey: string; kind: string; at: number }[];
   configs: unknown[];
 }
@@ -155,11 +156,15 @@ export function recordEvents(): RecordedEvents {
     deviceLists: [],
     states: [],
     healths: [],
+    healthReasons: [],
     pressed: [],
     configs: [],
     devices: (d) => rec.deviceLists.push(d),
     state: (deviceKey, capabilityKey, state) => rec.states.push({ deviceKey, capabilityKey, state }),
-    health: (a) => rec.healths.push(a),
+    health: (a, reason) => {
+      rec.healths.push(a);
+      rec.healthReasons.push(reason);
+    },
     event: (deviceKey, capabilityKey, e) => rec.pressed.push({ deviceKey, capabilityKey, ...e }),
     config: (c) => rec.configs.push(c),
   };
