@@ -453,6 +453,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): finance_dossiers.private_at and finance_counterparties.private_at, nullable, when the owner said an invoice is private (for none of their businesses) and so its supplier's next ones by mail that name none of the businesses are left alone. The release before it never reads them and its inserts leave them null; there a private dossier shows as put aside, and its reopen leaves both set, which this release ignores once the status moved on (the supplier's mark stays until a reopen here). Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0074_finance_draft_origin": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_proposals.origin (jsonb, nullable), edited (boolean, default false) and lines_by (text, nullable), and finance_bank_lines.transaction_count (integer, nullable). The release before it never reads them: its inserts leave origin and lines_by null and edited false, and its saves leave them as they were, so this release reads origin and edited only together with made_by and the draft's version (a draft an older runtime saved is past version 1 and never taken for an unedited one). Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

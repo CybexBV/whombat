@@ -617,6 +617,56 @@ export const ProposalProblem = z.enum([
 ]);
 export type ProposalProblem = z.infer<typeof ProposalProblem>;
 
+/** A quick answer on a bank line (built from release C1; every stage 1 value is here from release A1). */
+export const DraftAnswer = z.enum([
+  'own_transfer',
+  'vat',
+  'vpb',
+  'payroll',
+  'money_to_you',
+  'money_from_you',
+  'current_account',
+  'for_accountant',
+  'decide_later',
+]);
+export type DraftAnswer = z.infer<typeof DraftAnswer>;
+
+/** The part of a payroll run a *Payroll* answer pays. */
+export const PayrollPart = z.enum(['net_salary', 'payroll_tax', 'pension']);
+export type PayrollPart = z.infer<typeof PayrollPart>;
+
+/** A payroll-tax return period: a month (`2027-03`) or a four-week period (`2027-P01` to `2027-P13`). */
+export const PayrollPeriod = z.string().regex(/^\d{4}-(0[1-9]|1[0-2]|P(0[1-9]|1[0-3]))$/);
+export type PayrollPeriod = z.infer<typeof PayrollPeriod>;
+
+/**
+ * Why Finance built a bank-line draft, set by the server when it stores the draft and never changed after. Drafts of
+ * documents, payroll runs, opening imports and the assistant's memorials, and drafts from before it, have none.
+ * `match`: matched to an open item (the import, the catch-up or *Make a booking*); `pays_item`: the owner's *Pays an
+ * invoice*; `bank_fee`: a bank's own fee; `own_transfer`: paired with the other leg of a transfer between the
+ * business's own accounts; `answer`: a quick answer, with the period the owner picked; `fallback`: a suspense
+ * placeholder because nothing matched; `manual`: a draft made by hand.
+ */
+export const DraftOrigin = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('match') }),
+  z.object({ kind: z.literal('pays_item') }),
+  z.object({ kind: z.literal('bank_fee') }),
+  z.object({ kind: z.literal('own_transfer') }),
+  z.object({ kind: z.literal('fallback') }),
+  z.object({ kind: z.literal('manual') }),
+  z.object({
+    kind: z.literal('answer'),
+    answer: DraftAnswer,
+    /** *VAT*: the return period it pays, as the VAT return's period key. */
+    vatPeriod: PeriodKey.optional(),
+    /** *Payroll*: the part and the payroll-tax return period it pays. */
+    payroll: z.object({ part: PayrollPart, period: PayrollPeriod }).optional(),
+    /** *Corporate tax (VPB)*: the fiscal year, first and last day, so a broken or long first year fits. */
+    fiscalYear: z.object({ from: FinanceDate, to: FinanceDate }).optional(),
+  }),
+]);
+export type DraftOrigin = z.infer<typeof DraftOrigin>;
+
 export const FinanceProposal = z.object({
   id: FinanceProposalId,
   administrationId: FinanceAdministrationId,
@@ -631,6 +681,10 @@ export const FinanceProposal = z.object({
   invoiceNumber: Text(80).nullable(),
   lines: z.array(ProposalLine).min(1).max(500),
   madeBy: z.enum(['person', 'assistant', 'rule', 'import']),
+  /** Why Finance built this bank-line draft (from the Finance guards minor; none on other drafts). */
+  origin: DraftOrigin.nullable().optional(),
+  /** Someone changed what it books since Finance built it (from the Finance guards minor). */
+  edited: z.boolean().optional(),
   problems: z.array(ProposalProblem),
   /** The owner's reason, once rejected with one (rejected at `updatedAt`). */
   rejectReason: Text(300).nullable().optional(),

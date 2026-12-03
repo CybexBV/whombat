@@ -17,6 +17,7 @@ import type {
   FieldEvidence,
   FinanceRouting,
   ImportPreview,
+  DraftOrigin,
   ImportProblem,
   InvoiceFields,
   JsonObject,
@@ -416,6 +417,12 @@ export const financeProposals = pgTable(
     invoiceNumber: text('invoice_number'),
     lines: jsonb('lines').$type<ProposalLine[]>().notNull(),
     madeBy: text('made_by').$type<'person' | 'assistant' | 'rule' | 'import'>().notNull(),
+    /** Why Finance built this bank-line draft; written once when it is stored, null on other drafts and older ones. */
+    origin: jsonb('origin').$type<DraftOrigin>(),
+    /** Someone changed what the draft books (its lines, date, counterparty or invoice number) since it was built. */
+    edited: boolean('edited').notNull().default(false),
+    /** Who last set the draft's lines: Finance's signer for what Finance builds, the maker for a hand-made draft. */
+    linesBy: text('lines_by').$type<'person' | 'assistant' | 'rule' | 'import'>(),
     /** The proposal exactly as approved: what was posted, whatever changes later. */
     approvedSnapshot: jsonb('approved_snapshot').$type<JsonObject>(),
     approvedAt: ts('approved_at'),
@@ -644,6 +651,12 @@ export const financeBankLines = pgTable(
     description: text('description').notNull().default(''),
     endToEndId: text('end_to_end_id'),
     bankRef: text('bank_ref'),
+    /**
+     * How many payments the entry holds (a batch), when the statement says: the larger of its declared count and its
+     * transaction details. Null for one payment's details or a line stored before it was read. Not part of the line's
+     * identity.
+     */
+    transactionCount: integer('transaction_count'),
     /** What makes a line the same line in an overlapping statement. */
     lineHash: text('line_hash').notNull(),
     status: text('status').$type<'new' | 'proposed' | 'booked' | 'ignored'>().notNull().default('new'),
