@@ -82,6 +82,10 @@ export const EN_FINANCE_YEAR_END = {
     'This business’s chart has no current account with you, so Whombat can’t read its size. You can give it below.',
   'fin.ye.ca.noneLater':
     'This business’s chart has no current account with you, so Whombat can’t read its size. Once 31 December has passed, you can give it here.',
+  'fin.ye.ca.beforeBooks':
+    'This business’s books in Whombat start after 31 December, so Whombat can’t read the balance on that day. You can give it below.',
+  'fin.ye.ca.notStarted':
+    'This business’s books in Whombat haven’t started yet, so there is no balance so far.',
   'fin.ye.note.limit':
     'On 31 December you owed the BV more than {limit} (the standard limit; yours can be higher). The limit counts every debt to all your and your partner’s BVs together, not netted, less a home loan (one from 2023 on only with a mortgage right), so this figure only prompts the question: your accountant decides.',
   'fin.ye.note.interest':

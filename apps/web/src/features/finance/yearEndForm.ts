@@ -74,7 +74,8 @@ export function newerYearEnd(c: YearEndFrame, base: YearEndFrame): boolean {
 
 /**
  * The number fields on screen for these answers: a hidden one is neither checked nor sent. The owner's own 31 December
- * figure shows only once that day has ended.
+ * figure shows only once that day has ended, and only when the books have none for it (no account, or they start after
+ * it).
  */
 export function visibleNumbers(c: FinanceYearEnd, draft: YearEndAnswers): Set<YearEndNumber> {
   const topics = new Set(c.topics);
@@ -86,7 +87,7 @@ export function visibleNumbers(c: FinanceYearEnd, draft: YearEndAnswers): Set<Ye
   if (topics.has('dividend') && draft.dividend === true) shown.add('dividendAmount');
   if (
     topics.has('current_account') &&
-    c.currentAccount === null &&
+    (c.currentAccount === null || c.currentAccount.balance === null) &&
     c.december31Ended &&
     (draft.currentAccountEnd === 'owner_owes' || draft.currentAccountEnd === 'bv_owes')
   )

@@ -640,6 +640,53 @@ describe('the year-end checklist', () => {
     }
   });
 
+  it('gives no balance for a 31 December before the books start, and asks the owner’s own figure instead', async () => {
+    // A July fiscal year whose books start in February 2027: 2026–27's checklist opens in April, and its 31 December
+    // comes before the books.
+    at('2027-04-15T10:00:00Z');
+    try {
+      const late = (
+        await call('POST', '/administrations', {
+          ...ADMINISTRATION,
+          name: 'Late books',
+          fiscalYearStartMonth: 7,
+          startDate: '2027-02-01',
+        })
+      ).json().administration.id as string;
+      await currentAccount('2027-03-01', 2_000_000, late);
+      const [open] = await list(late);
+      expect(open?.fiscalYear).toBe(2026);
+      // The most owed comes from the days the books cover; 31 December has no figure, not even zero.
+      expect(open?.currentAccount).toMatchObject({ final: true, balance: null, largestOwedByYou: 2_000_000 });
+      expect(open?.notes.map((n) => n.code)).toEqual(['current_account_interest']);
+      const of = (rows: string[]) => ({
+        books: rows.some((r) => r.includes('Current account on 2026-12-31 (above')),
+        typed: rows.find((r) => r.includes('as you gave it')),
+        most: rows.some((r) => r.includes('20000.00')),
+      });
+      const before = of(await csvRows(late, '2026-07-01', '2027-06-30'));
+      expect(before).toMatchObject({ books: false, most: true });
+      expect(before.typed).toBeDefined();
+      const typed = await call('POST', '/year-end', {
+        administrationId: late,
+        fiscalYear: 2026,
+        answers: { currentAccountEnd: 'owner_owes', currentAccountEndAmount: 60_000_000 },
+        expectedVersion: 0,
+        expectedFormKind: 'bv',
+        expectedCurrency: 'EUR',
+        expectedFrom: '2026-07-01',
+      });
+      expect(typed.statusCode, typed.body).toBe(200);
+      expect(typed.json().checklist.notes.map((n: { code: string }) => n.code)).toEqual([
+        'current_account_limit',
+        'current_account_interest',
+      ]);
+      expect(of(await csvRows(late, '2026-07-01', '2027-06-30')).typed).toContain('600000.00');
+    } finally {
+      onToday();
+    }
+  });
+
   it('leaves To do once handed to the accountant, and Reports still shows it for its period', async () => {
     const todo = await call('GET', `/todo?administrationId=${holding}`);
     expect(todo.statusCode, todo.body).toBe(200);

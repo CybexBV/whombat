@@ -87,6 +87,10 @@ export const NL_FINANCE_YEAR_END = {
     'Het rekeningschema van dit bedrijf heeft geen rekening-courant met jou, dus Whombat kan de omvang niet lezen. Je kunt die hieronder invullen.',
   'fin.ye.ca.noneLater':
     'Het rekeningschema van dit bedrijf heeft geen rekening-courant met jou, dus Whombat kan de omvang niet lezen. Zodra 31 december voorbij is, kun je die hier invullen.',
+  'fin.ye.ca.beforeBooks':
+    'De boeken van dit bedrijf beginnen in Whombat na 31 december, dus Whombat kan de stand op die dag niet lezen. Je kunt die hieronder invullen.',
+  'fin.ye.ca.notStarted':
+    'De boeken van dit bedrijf zijn in Whombat nog niet begonnen, dus er is nog geen stand.',
   'fin.ye.note.limit':
     'Op 31 december had je meer dan {limit} schuld aan de bv (de standaardgrens; die van jou kan hoger zijn). De grens telt alle schulden aan al jouw bv’s en die van je partner samen, niet verrekend, min een eigenwoningschuld (een van 2023 of later alleen met recht van hypotheek), dus dit bedrag is alleen een aanleiding voor de vraag: je accountant beslist.',
   'fin.ye.note.interest':

@@ -230,31 +230,40 @@ describe('when a checklist shows', () => {
   });
 
   it('measures a year so far until it ends, and 31 December once that day has ended', () => {
-    expect(yearEndMeasure(2026, 1, '2026-11-15')).toMatchObject({
+    expect(yearEndMeasure(2026, 1, '2026-11-15', '2025-01-01')).toMatchObject({
       upTo: '2026-11-15',
       balanceOn: '2026-11-15',
       final: false,
     });
-    expect(yearEndMeasure(2026, 1, '2026-12-31')).toMatchObject({ balanceOn: '2026-12-31', final: false });
-    expect(yearEndMeasure(2026, 1, '2027-01-01')).toMatchObject({
+    expect(yearEndMeasure(2026, 1, '2026-12-31', '2025-01-01')).toMatchObject({
+      balanceOn: '2026-12-31',
+      final: false,
+    });
+    expect(yearEndMeasure(2026, 1, '2027-01-01', '2025-01-01')).toMatchObject({
       upTo: '2026-12-31',
       balanceOn: '2026-12-31',
       final: true,
     });
     // A broken year: 31 December has passed by the time its checklist opens, and entries count to today.
-    expect(yearEndMeasure(2025, 7, '2026-04-02')).toMatchObject({
+    expect(yearEndMeasure(2025, 7, '2026-04-02', '2025-07-01')).toMatchObject({
       upTo: '2026-04-02',
       balanceOn: '2025-12-31',
       final: true,
+      balanceKnown: true,
+    });
+    // Books that start in February 2026 don't know 31 December 2025: no balance for it, not even zero.
+    expect(yearEndMeasure(2025, 7, '2026-04-02', '2026-02-01')).toMatchObject({
+      balanceOn: '2025-12-31',
+      balanceKnown: false,
     });
   });
 });
 
 describe('the books’ notes for a BV’s current account', () => {
   const ca = (
-    balance: number,
-    byYou = Math.max(balance, 0),
-    toYou = Math.max(-balance, 0),
+    balance: number | null,
+    byYou = Math.max(balance ?? 0, 0),
+    toYou = Math.max(-(balance ?? 0), 0),
     year = 2026,
     final = true,
   ) => ({
@@ -321,6 +330,14 @@ describe('the books’ notes for a BV’s current account', () => {
     expect(notes(null, 'bv', 'EUR', owed)).toEqual(['current_account_interest']);
     // The books' figure wins whenever the chart has the account.
     expect(notes(ca(0), 'bv', 'EUR', owes)).toEqual([]);
+  });
+
+  it('takes the owner’s own figure when the books start after 31 December, with the most owed on the days they cover', () => {
+    const owes = { currentAccountEnd: 'owner_owes', currentAccountEndAmount: limit2026 + 1 } as const;
+    expect(notes(ca(null), 'bv', 'EUR', owes)).toEqual(['current_account_limit', 'current_account_interest']);
+    // Without it nothing is said about 31 December, while a crossing the books saw still counts.
+    expect(notes(ca(null))).toEqual([]);
+    expect(notes(ca(null, CURRENT_ACCOUNT_INTEREST_NOTE_CENTS + 1, 0))).toEqual(['current_account_interest']);
   });
 
   it('says nothing for another form, another currency or nothing to go on', () => {

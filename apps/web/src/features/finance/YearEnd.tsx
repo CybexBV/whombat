@@ -251,8 +251,9 @@ function YearEndCard({
   );
 
   const ca = c.currentAccount;
+  // Null too when 31 December comes before the books start: the owner gives that day's figure, as without an account.
   const caLine = (() => {
-    if (!ca) return null;
+    if (!ca || ca.balance === null) return null;
     const amount = fmt.money(Math.abs(ca.balance), c.currency);
     const date = fmt.day(ca.balanceOn);
     // Until 31 December has ended the balance is the one so far, worded so.
@@ -377,9 +378,15 @@ function YearEndCard({
                 <span className={fin.fldLabel}>{t('fin.ye.ca.title')}</span>
                 {ca ? (
                   <>
-                    <div data-year-end-balance={ca.balance} data-year-end-final={ca.final ? '' : undefined}>
-                      {caLine}
-                    </div>
+                    {ca.balance === null ? (
+                      <div className={fin.hint} data-year-end-balance-unknown="">
+                        {t(ca.final ? 'fin.ye.ca.beforeBooks' : 'fin.ye.ca.notStarted')}
+                      </div>
+                    ) : (
+                      <div data-year-end-balance={ca.balance} data-year-end-final={ca.final ? '' : undefined}>
+                        {caLine}
+                      </div>
+                    )}
                     <div className={fin.hint}>
                       {t('fin.ye.ca.largest', {
                         byYou: fmt.money(ca.largestOwedByYou, c.currency),
@@ -388,7 +395,9 @@ function YearEndCard({
                       {' · '}
                       {t('fin.ye.ca.account', { code: ca.accountCode, name: ca.accountName })}
                     </div>
-                    {ca.final ? null : <div className={fin.hint}>{t('fin.ye.ca.soFarHint')}</div>}
+                    {ca.final || ca.balance === null ? null : (
+                      <div className={fin.hint}>{t('fin.ye.ca.soFarHint')}</div>
+                    )}
                   </>
                 ) : (
                   // The owner's own figure for 31 December, asked once that day has ended.
@@ -398,7 +407,7 @@ function YearEndCard({
                 )}
               </div>
             ) : null}
-            {ca || !c.december31Ended ? null : (
+            {(ca && ca.balance !== null) || !c.december31Ended ? null : (
               <>
                 <Choice<YearEndCurrentAccountEnd>
                   label={t('fin.ye.q.caEnd')}

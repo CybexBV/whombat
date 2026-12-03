@@ -99,7 +99,7 @@ export async function yearEndRow(
  * account. A reversed entry and its reversal are
  * both left out, as on the list for your accountant, so a mistake undone on a later day (or in the next year) never
  * shows as money owed. Until the year's end only entries to today count, and until 31 December has ended the balance
- * is the balance so far.
+ * is the balance so far; a day before the books' first day has none.
  */
 export async function yearEndCurrentAccount(
   db: Reader,
@@ -113,7 +113,7 @@ export async function yearEndCurrentAccount(
     .from(financeAccounts)
     .where(and(eq(financeAccounts.adminId, admin.id), eq(financeAccounts.role, 'current_account')));
   if (!account) return null;
-  const m = yearEndMeasure(fiscalYear, admin.fiscalYearStartMonth, today);
+  const m = yearEndMeasure(fiscalYear, admin.fiscalYearStartMonth, today, admin.startDate);
   const net = sql<string>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)::text`;
   const counted = and(
     eq(financeLines.adminId, admin.id),
@@ -151,6 +151,8 @@ export async function yearEndCurrentAccount(
     final: m.final,
     balanceOn: m.balanceOn,
     ...figures,
+    // A day before the books start has no balance in them, not even zero.
+    balance: m.balanceKnown ? figures.balance : null,
   };
 }
 
@@ -375,7 +377,7 @@ export async function yearEndCsvRows(
     if (topics.has('current_account')) {
       row('Written loan agreement for the current account', yes(a.currentAccountLoan));
       const ca = c.currentAccount;
-      if (ca) {
+      if (ca && ca.balance !== null) {
         row(
           ca.final
             ? `Current account on ${ca.balanceOn} (above zero: you owe the BV)`
@@ -384,16 +386,19 @@ export async function yearEndCsvRows(
           money(ca.balance),
           ca.accountCode,
         );
-        row('Most you owed the BV this year', null, money(ca.largestOwedByYou), ca.accountCode);
-        row('Most the BV owed you this year', null, money(ca.largestOwedToYou), ca.accountCode);
       } else if (c.december31Ended) {
-        // The chart has no current-account account: the owner's own figure, when they gave one, once that day has ended.
+        // No figure in the books for 31 December (the chart has no account for it, or the books start after it): the
+        // owner's own, when they gave one, once that day has ended.
         const typed = yearEndTypedBalance(a);
         row(
           `Current account on ${yearEndWindow(c.fiscalYear, admin.fiscalYearStartMonth).december31}, as you gave it (above zero: you owe the BV)`,
           typed === null ? null : owedWay(typed),
           money(typed),
         );
+      }
+      if (ca) {
+        row('Most you owed the BV this year', null, money(ca.largestOwedByYou), ca.accountCode);
+        row('Most the BV owed you this year', null, money(ca.largestOwedToYou), ca.accountCode);
       }
     }
     for (const n of c.notes) {

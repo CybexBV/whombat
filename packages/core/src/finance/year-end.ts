@@ -260,11 +260,17 @@ export function yearEndNotes(input: {
   if (input.formKind !== 'bv' || input.currency.toUpperCase() !== 'EUR') return [];
   const ca = input.currentAccount;
   const ended = yearEndDecember31Ended(input.fiscalYear, input.today);
-  const typed = ca ? null : yearEndTypedBalance(input.answers);
+  // The owner's own 31 December figure counts where the books have none for that day: the chart has no account for it,
+  // or the books start after it (the most owed each way still comes from the days they cover).
+  const typed = ca && ca.balance !== null ? null : yearEndTypedBalance(input.answers);
+  const own = typed !== null && ended ? typed : null;
   const figures = ca
-    ? { balance: ca.final ? ca.balance : null, peak: Math.max(ca.largestOwedByYou, ca.largestOwedToYou) }
-    : typed !== null && ended
-      ? { balance: typed, peak: Math.abs(typed) }
+    ? {
+        balance: ca.final ? (ca.balance ?? own) : null,
+        peak: Math.max(ca.largestOwedByYou, ca.largestOwedToYou, Math.abs(own ?? 0)),
+      }
+    : own !== null
+      ? { balance: own, peak: Math.abs(own) }
       : null;
   if (!figures) return [];
   const notes: YearEndNote[] = [];
@@ -304,20 +310,32 @@ export function yearEndBalances(
 
 /**
  * The days a fiscal year's current-account figures cover on `today`: entries up to `upTo` count (the year's last day
- * once it has passed, else today), and the balance is at `balanceOn` (31 December once it has ended, else today).
+ * once it has passed, else today), and the balance is at `balanceOn` (31 December once it has ended, else today). The
+ * books know that balance only from their first day (`startDate`): before it, `balanceKnown` is false and no figure
+ * stands for it, not even zero.
  */
 export function yearEndMeasure(
   fiscalYear: number,
   fiscalYearStartMonth: number,
   today: string,
-): { from: string; upTo: string; balanceOn: string; december31: string; final: boolean } {
+  startDate: string,
+): {
+  from: string;
+  upTo: string;
+  balanceOn: string;
+  december31: string;
+  final: boolean;
+  balanceKnown: boolean;
+} {
   const w = yearEndWindow(fiscalYear, fiscalYearStartMonth);
   const final = today > w.december31;
+  const balanceOn = final ? w.december31 : today;
   return {
     from: w.from,
     upTo: today < w.to ? today : w.to,
-    balanceOn: final ? w.december31 : today,
+    balanceOn,
     december31: w.december31,
     final,
+    balanceKnown: balanceOn >= startDate,
   };
 }

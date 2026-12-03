@@ -480,6 +480,39 @@ describe('the year-end checklist', () => {
     });
   });
 
+  it('asks the owner’s own 31 December figure when the books start after that day, with the most owed kept', async () => {
+    vi.setSystemTime(new Date('2027-01-10T10:00:00.000Z'));
+    // The box has no balance for that day in the books: they start after it.
+    const beforeBooks: Around = {
+      answer: (_method, path, body) => {
+        if (!isYearEnd(path)) return body;
+        const b = body as { checklists?: { currentAccount: Record<string, unknown> | null }[] };
+        return b.checklists
+          ? {
+              ...b,
+              checklists: b.checklists.map((c) => ({
+                ...c,
+                currentAccount: c.currentAccount && { ...c.currentAccount, balance: null },
+              })),
+            }
+          : b;
+      },
+    };
+    const user = userEvent.setup();
+    const { calls } = open(REPORTS, FINANCE_YEAR_END_MINOR, beforeBooks);
+    const card = await card2026();
+    expect(card.querySelector('[data-year-end-balance-unknown]')).not.toBeNull();
+    expect(card.querySelector('[data-year-end-balance]')).toBeNull();
+    await user.click(choose(card, 'currentAccountEnd', 'bv_owes'));
+    await user.type(field(card, 'currentAccountEndAmount'), '2500');
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(1));
+    expect(sent(calls, 0).answers).toEqual({
+      currentAccountEnd: 'bv_owes',
+      currentAccountEndAmount: 250_000,
+    });
+  });
+
   it('shows neither on an older box, and never asks it', async () => {
     const reports = open(REPORTS, FINANCE_YEAR_END_MINOR - 1);
     // The list for your accountant has come: the checklist would have been asked before it.

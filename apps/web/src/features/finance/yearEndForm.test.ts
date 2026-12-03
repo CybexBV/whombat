@@ -101,6 +101,22 @@ describe('reading what the owner typed', () => {
     expect(visibleNumbers(withAccount, { currentAccountEnd: 'bv_owes' }).has('currentAccountEndAmount')).toBe(
       false,
     );
+    // The books start after 31 December: they have no figure for it, so the owner's own is asked.
+    const beforeBooks = checklist({
+      currentAccount: {
+        accountCode: '0700',
+        accountName: 'Current account',
+        december31: '2026-12-31',
+        final: true,
+        balanceOn: '2026-12-31',
+        balance: null,
+        largestOwedByYou: 2_000_000,
+        largestOwedToYou: 0,
+      },
+    });
+    expect(visibleNumbers(beforeBooks, { currentAccountEnd: 'bv_owes' }).has('currentAccountEndAmount')).toBe(
+      true,
+    );
   });
 });
 

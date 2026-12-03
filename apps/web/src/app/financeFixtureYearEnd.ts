@@ -51,7 +51,7 @@ const key = (admin: string, year: number) => `${admin}|${year}`;
 
 /**
  * As the box reads it: posted entries one by one in order (an opening balance first on its day), a reversed entry and
- * its reversal left out.
+ * its reversal left out, and no balance for a day before the books start.
  */
 function currentAccountOf(
   world: World,
@@ -62,7 +62,7 @@ function currentAccountOf(
   if (admin.formKind !== 'bv') return null;
   const account = world.accounts.find((a) => a.administrationId === admin.id && a.role === 'current_account');
   if (!account) return null;
-  const m = yearEndMeasure(year, admin.fiscalYearStartMonth, today);
+  const m = yearEndMeasure(year, admin.fiscalYearStartMonth, today, admin.startDate);
   let opening = 0;
   const steps: { day: string; opening: number; number: number; net: number }[] = [];
   for (const e of world.entries) {
@@ -74,13 +74,15 @@ function currentAccountOf(
     else steps.push({ day: e.entryDate, opening: e.kind === 'opening' ? 0 : 1, number: e.number, net });
   }
   steps.sort((a, b) => a.day.localeCompare(b.day) || a.opening - b.opening || a.number - b.number);
+  const figures = yearEndBalances(opening, steps, m.balanceOn);
   return {
     accountCode: account.code,
     accountName: account.name,
     december31: m.december31,
     final: m.final,
     balanceOn: m.balanceOn,
-    ...yearEndBalances(opening, steps, m.balanceOn),
+    ...figures,
+    balance: m.balanceKnown ? figures.balance : null,
   };
 }
 

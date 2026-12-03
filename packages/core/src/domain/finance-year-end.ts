@@ -102,9 +102,10 @@ export const YearEndCurrentAccount = z.object({
   balanceOn: FinanceDate,
   /**
    * The posted balance at the end of `balanceOn` (reversed entries and their reversals left out); above zero the owner
-   * owes the BV, below zero the BV owes the owner.
+   * owes the BV, below zero the BV owes the owner. Null when that day comes before the books' first day: the books
+   * don't know it, so the owner gives their own figure as when the chart has no account for it.
    */
-  balance: MinorAmount,
+  balance: MinorAmount.nullable(),
   /** The most the owner owed the BV after any posted entry of the fiscal year so far (zero when never). */
   largestOwedByYou: NonNegativeAmount,
   /** The most the BV owed the owner after any posted entry of the fiscal year so far (zero when never). */
