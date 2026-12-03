@@ -253,8 +253,8 @@ export function buildCapabilityState(
     const rawSpeed = featureProps.speed ? rawState[featureProps.speed] : undefined;
     const rawMode = featureProps.fanMode ? rawState[featureProps.fanMode] : undefined;
     if (typeof rawSpeed === 'number' && Number.isFinite(rawSpeed)) {
-      const max = binding.valueMax ?? 254;
-      state.value = max > 0 ? Math.min(100, Math.max(0, Math.round((rawSpeed / max) * 100))) : rawSpeed;
+      // Keep fan speed in the expose's own units (matching `meta.min`/`meta.max` and `set_value`).
+      state.value = rawSpeed;
     } else if (typeof rawMode === 'string') {
       state.value = rawMode.slice(0, 200);
       if (state.on === undefined) state.on = rawMode.toLowerCase() !== 'off';
@@ -358,7 +358,7 @@ export function buildCapabilityState(
     } else if (typeof rawVal === 'string' && rawVal.trim()) {
       state.value = rawVal.slice(0, 200);
     }
-    if (opts.lastChanged && (binding.isAction || binding.exposeType === 'coordinator_permit_join')) {
+    if (opts.lastChanged && binding.isAction) {
       state.lastPressedAt = opts.lastChanged;
     }
     return state;
@@ -482,20 +482,29 @@ export function buildZigbeeActionPayload(
       return { ok: false, errorCode: 'unsupported', detail: null };
     }
     const baseKey = stripEndpointSuffix(binding.featureProps.state ?? 'state', binding.endpointName);
+    const isDoorSwitch =
+      capability.meta.doorKind === 'pulse' ||
+      capability.meta.deviceClass === 'garage' ||
+      capability.meta.deviceClass === 'gate' ||
+      capability.meta.deviceClass === 'door';
     switch (action.kind) {
       case 'turn_on':
-        return { ok: true, message: { [baseKey]: onVal }, isDoorCommand: false };
+        return { ok: true, message: { [baseKey]: onVal }, isDoorCommand: isDoorSwitch };
       case 'turn_off':
-        return { ok: true, message: { [baseKey]: offVal }, isDoorCommand: false };
+        return { ok: true, message: { [baseKey]: offVal }, isDoorCommand: isDoorSwitch };
       case 'toggle': {
         const cur = binding.featureProps.state
           ? matchBinary(currentRawState[binding.featureProps.state], binding.binaryOn, binding.binaryOff)
           : null;
-        return { ok: true, message: { [baseKey]: cur ? offVal : onVal }, isDoorCommand: false };
+        return { ok: true, message: { [baseKey]: cur ? offVal : onVal }, isDoorCommand: isDoorSwitch };
       }
       case 'door':
         if (action.command === 'open') {
           return { ok: true, message: { [baseKey]: onVal }, isDoorCommand: true };
+        }
+        if (action.command === 'close') {
+          const val = baseKey === 'trigger' ? onVal : offVal;
+          return { ok: true, message: { [baseKey]: val }, isDoorCommand: true };
         }
         return { ok: false, errorCode: 'unsupported', detail: null };
       default:
@@ -518,10 +527,19 @@ export function buildZigbeeActionPayload(
       }
       case 'set_value':
         if (typeof action.value === 'number' && binding.featureProps.speed) {
+          if (
+            (binding.valueMin !== undefined && action.value < binding.valueMin) ||
+            (binding.valueMax !== undefined && action.value > binding.valueMax)
+          ) {
+            return { ok: false, errorCode: 'out_of_range', detail: null };
+          }
           const speedKey = stripEndpointSuffix(binding.featureProps.speed, binding.endpointName);
           return { ok: true, message: { [speedKey]: action.value }, isDoorCommand: false };
         }
         if (typeof action.value === 'string' && binding.featureProps.fanMode) {
+          if (capability.meta.options && !capability.meta.options.includes(action.value)) {
+            return { ok: false, errorCode: 'unsupported', detail: null };
+          }
           const modeKey = stripEndpointSuffix(binding.featureProps.fanMode, binding.endpointName);
           return { ok: true, message: { [modeKey]: action.value }, isDoorCommand: false };
         }

@@ -7,6 +7,7 @@ import {
   Cover,
   type Definition,
   Enum,
+  Fan,
   fromZigbee,
   Light,
   Lock,
@@ -19,7 +20,6 @@ import {
   buildCoordinatorDevice,
   buildZigbeeActionPayload,
   COORDINATOR_PAIRING_OPEN_KEY,
-  COORDINATOR_PERMIT_JOIN_KEY,
   hsToRgb,
   mapZigbeeDevice,
   xyToRgb,
@@ -535,37 +535,183 @@ describe('zigbee exposes mapping', () => {
     expect(dual.bindings.get('state_right')?.endpointName).toBe('right');
   });
 
-  it('builds the coordinator device with owner-only permit_join button and pairing_open binary', () => {
+  it('builds the coordinator device with only the read-only pairing_open reading and nameKey', () => {
     const coord = buildCoordinatorDevice({
       ieeeAddr: '0x00124b0012345678',
       name: 'Zigbee coordinator',
       model: 'zstack',
     });
     expect(coord.device.key).toBe('0x00124b0012345678');
-    const permitCap = must(
-      coord.device.capabilities.find((c) => c.key === COORDINATOR_PERMIT_JOIN_KEY),
-      'permit_join capability',
-    );
+    expect(coord.device.capabilities.map((c) => c.key)).toEqual([COORDINATOR_PAIRING_OPEN_KEY]);
     const openCap = must(
       coord.device.capabilities.find((c) => c.key === COORDINATOR_PAIRING_OPEN_KEY),
       'pairing_open capability',
     );
-    expect(permitCap.kind).toBe('button');
-    expect(permitCap.readOnly).toBe(false);
     expect(openCap.kind).toBe('binary');
     expect(openCap.readOnly).toBe(true);
+    expect(openCap.meta.nameKey).toBe('pairing_open');
+  });
 
-    // Confirm classifyCapability keeps permit_join owner-only
+  it('classifies garage door openers exposed as a writable binary (Tuya trigger) as pulse doors', () => {
+    const triggerExpose = new Binary('trigger', access.STATE_SET, true, false).withDescription(
+      'Trigger garage door',
+    );
+    const contactExpose = new Binary('garage_door_contact', access.STATE, false, true);
+    const mapped = mapZigbeeDevice({
+      ieeeAddr: '0x00158d0001aa0010',
+      model: 'PJ-ZGD01',
+      description: 'Tuya garage door opener with contact sensor',
+      exposes: [triggerExpose, contactExpose],
+    });
+    const cap = must(
+      mapped.device.capabilities.find((c) => c.key === 'trigger'),
+      'garage trigger capability',
+    );
+    expect(cap.kind).toBe('switch');
+    expect(cap.meta.deviceClass).toBe('garage');
+    expect(cap.meta.doorKind).toBe('pulse');
+    expect(cap.meta.nameKey).toBe('garage_door');
+
     const cls = classifyCapability({
-      kind: permitCap.kind,
+      kind: cap.kind,
       engine: 'native',
-      placement: 'unplaced',
+      placement: 'room',
       deviceClass: 'everyday',
       ownerSetClass: false,
-      name: permitCap.name,
-      readOnly: permitCap.readOnly,
+      entityDeviceClass: cap.meta.deviceClass,
+      haDomain: cap.meta.haDomain,
+      name: cap.name,
+      readOnly: cap.readOnly,
     });
-    expect(cls.seenWith).toBe('owner');
-    expect(cls.actedWith).toBe('owner');
+    expect(cls.doorKind).toBe('pulse');
+    expect(cls.seenWith).toBe('doors');
+    expect(cls.actedWith).toBe('doors');
+
+    const binding = must(mapped.bindings.get('trigger'), 'trigger binding');
+    const doorOpen = buildZigbeeActionPayload(binding, { kind: 'door', command: 'open' }, {});
+    expect(doorOpen).toEqual({ ok: true, message: { trigger: true }, isDoorCommand: true });
+    const turnOn = buildZigbeeActionPayload(binding, { kind: 'turn_on' }, {});
+    expect(turnOn).toEqual({ ok: true, message: { trigger: true }, isDoorCommand: true });
+  });
+
+  it('marks config/setting switches, enums, and numbers with owner-only haDomain while keeping everyday controls clean', () => {
+    const plugSwitch = new Switch().withState('state', true, 'Main outlet');
+    const childLock = new Binary('child_lock', access.ALL, 'LOCK', 'UNLOCK').withCategory('config');
+    const ledNight = new Switch().withState('led_disabled_night', true, 'LED off at night');
+    const powerOnBehavior = new Enum('power_on_behavior', access.ALL, ['off', 'on', 'previous']).withCategory(
+      'config',
+    );
+    const countdown = new Numeric('countdown', access.ALL)
+      .withValueMin(0)
+      .withValueMax(3600)
+      .withCategory('config');
+    const mapped = mapZigbeeDevice({
+      ieeeAddr: '0x00158d0001aa0011',
+      model: 'TS011F',
+      description: 'Smart plug with power monitoring',
+      exposes: [plugSwitch, childLock, ledNight, powerOnBehavior, countdown],
+    });
+
+    const plug = must(mapped.device.capabilities.find((c) => c.key === 'state'));
+    const lockSetting = must(mapped.device.capabilities.find((c) => c.key === 'child_lock'));
+    const ledSetting = must(mapped.device.capabilities.find((c) => c.key === 'led_disabled_night'));
+    const behaviorSetting = must(mapped.device.capabilities.find((c) => c.key === 'power_on_behavior'));
+    const countdownSetting = must(mapped.device.capabilities.find((c) => c.key === 'countdown'));
+
+    // Everyday plug carries no haDomain and gets generic nameKey 'outlet'.
+    expect(plug.meta.haDomain).toBeUndefined();
+    expect(plug.meta.nameKey).toBe('outlet');
+
+    // Every setting carries an owner-only haDomain.
+    expect(lockSetting.meta.haDomain).toBe('input_boolean');
+    expect(ledSetting.meta.haDomain).toBe('input_boolean');
+    expect(behaviorSetting.meta.haDomain).toBe('select');
+    expect(countdownSetting.meta.haDomain).toBe('number');
+
+    // Even when placed in a room on an everyday device, settings stay owner-only.
+    for (const setting of [lockSetting, ledSetting, behaviorSetting, countdownSetting]) {
+      const cls = classifyCapability({
+        kind: setting.kind,
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: true,
+        entityDeviceClass: setting.meta.deviceClass,
+        haDomain: setting.meta.haDomain,
+        name: setting.name,
+        readOnly: setting.readOnly,
+      });
+      expect(cls.seenWith).toBe('owner');
+      expect(cls.actedWith).toBe('owner');
+    }
+  });
+
+  it('assigns HOUSE_NAME_KEYS meta.nameKey, nameNumber, and phase to Whombat-given capability names', () => {
+    const ch1 = new Switch().withState('state', true, 'Switch 1').withEndpoint('l1');
+    const ch2 = new Switch().withState('state', true, 'Switch 2').withEndpoint('l2');
+    const powerA = new Numeric('power', access.STATE).withUnit('W');
+    const powerB = new Numeric('power_phase_b', access.STATE).withUnit('W');
+    const powerC = new Numeric('power_phase_c', access.STATE).withUnit('W');
+    const temp = new Numeric('temperature', access.STATE).withUnit('°C');
+    const lqi = new Numeric('linkquality', access.STATE).withUnit('lqi').withCategory('diagnostic');
+
+    const mapped = mapZigbeeDevice({
+      ieeeAddr: '0x00158d0001aa0012',
+      model: 'EX-MULTI-NAMEKEY',
+      description: 'Dual relay energy monitor',
+      exposes: [ch1, ch2, powerA, powerB, powerC, temp, lqi],
+    });
+
+    const c1 = must(mapped.device.capabilities.find((c) => c.key === 'state_l1'));
+    const c2 = must(mapped.device.capabilities.find((c) => c.key === 'state_l2'));
+    expect(c1.meta.nameKey).toBe('switch');
+    expect(c1.meta.nameNumber).toBe(1);
+    expect(c2.meta.nameKey).toBe('switch');
+    expect(c2.meta.nameNumber).toBe(2);
+
+    expect(mapped.device.capabilities.find((c) => c.key === 'power')?.meta.nameKey).toBe('power');
+    expect(mapped.device.capabilities.find((c) => c.key === 'power_phase_b')?.meta.phase).toBe('L2');
+    expect(mapped.device.capabilities.find((c) => c.key === 'power_phase_c')?.meta.phase).toBe('L3');
+    expect(mapped.device.capabilities.find((c) => c.key === 'temperature')?.meta.nameKey).toBe('temperature');
+    expect(mapped.device.capabilities.find((c) => c.key === 'linkquality')?.meta.nameKey).toBe(
+      'link_quality',
+    );
+  });
+
+  it('reads and writes fan speed in matching units and enforces min/max bounds', () => {
+    const fanExpose = new Fan().withState().withModes(['off', 'low', 'medium', 'high']);
+    fanExpose.features.push(new Numeric('speed', access.ALL).withValueMin(1).withValueMax(4));
+
+    const mapped = mapZigbeeDevice({
+      ieeeAddr: '0x00158d0001aa0013',
+      model: 'EX-FAN-01',
+      description: 'Ceiling fan controller',
+      exposes: [fanExpose],
+    });
+    const fanCap = must(mapped.device.capabilities.find((c) => c.kind === 'fan'));
+    expect(fanCap.meta.nameKey).toBe('fan');
+    expect(fanCap.meta.min).toBe(1);
+    expect(fanCap.meta.max).toBe(4);
+
+    const binding = must(mapped.bindings.get(fanCap.key));
+    const stateProp = binding.featureProps.state ?? 'fan_state';
+    const state = buildCapabilityState(
+      binding,
+      { [stateProp]: 'ON', speed: 3 },
+      { available: true, stale: false, lastChanged: NOW_ISO },
+    );
+    expect(state.on).toBe(true);
+    expect(state.value).toBe(3);
+
+    expect(buildZigbeeActionPayload(binding, { kind: 'set_value', value: 3 }, {})).toEqual({
+      ok: true,
+      message: { speed: 3 },
+      isDoorCommand: false,
+    });
+    expect(buildZigbeeActionPayload(binding, { kind: 'set_value', value: 5 }, {})).toEqual({
+      ok: false,
+      errorCode: 'out_of_range',
+      detail: null,
+    });
   });
 });

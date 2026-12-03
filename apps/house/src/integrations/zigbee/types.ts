@@ -10,8 +10,14 @@ export type ZigbeeAdapterKind = z.infer<typeof ZigbeeAdapterKind>;
 export const ZIGBEE_PERMIT_JOIN_DEFAULT_SECONDS = 180;
 export const ZIGBEE_PERMIT_JOIN_MAX_SECONDS = 254;
 
+/** Maximum time allowed for a single door, lock, or gate command (never queued or retried past this). */
+export const ZIGBEE_DOOR_COMMAND_TIMEOUT_MS = 10_000;
+
 /** Default Zigbee channel for newly formed networks: sits clear of 2.4 GHz Wi-Fi channels 1, 6 and 11. */
 export const ZIGBEE_DEFAULT_CHANNEL = 25;
+
+/** Maximum size accepted for an uploaded Zigbee2MQTT `database.db` file. */
+export const ZIGBEE_DATABASE_MAX_BYTES = 8 * 1024 * 1024;
 
 /** Normalized Open Coordinator Backup (zigpy/open-coordinator-backup v1) stored inside sealed config. */
 export const openCoordinatorBackupDeviceSchema = z.object({
@@ -110,8 +116,10 @@ export const zigbeeConfigSchema = z.object({
   adapter: ZigbeeAdapterKind,
   transport: zigbeeTransportSchema,
   network: zigbeeNetworkConfigSchema,
-  /** Present when the network was imported from an Open Coordinator Backup (ZHA or Zigbee2MQTT). */
+  /** Present when the network was imported from a ZHA or Zigbee2MQTT coordinator backup. */
   coordinatorBackup: openCoordinatorBackupSchema.optional(),
+  /** Optional Zigbee2MQTT `database.db` JSONL imported alongside a backup so device interviews carry over immediately. */
+  importedDatabase: z.string().max(ZIGBEE_DATABASE_MAX_BYTES).optional(),
   /** Known coordinator IEEE address (`0x...`), populated from backup or first start. */
   coordinatorIeee: z
     .string()
@@ -143,6 +151,13 @@ export interface ZigbeeEndpointLike {
     payload: Record<string, unknown>,
     options?: Record<string, unknown>,
   ): Promise<unknown>;
+  commandResponse?(
+    cluster: string | number,
+    command: string | number,
+    payload: Record<string, unknown>,
+    options?: Record<string, unknown>,
+    transactionSequenceNumber?: number,
+  ): Promise<unknown>;
   bind?(cluster: string | number, target: unknown): Promise<void>;
   configureReporting?(
     cluster: string | number,
@@ -163,6 +178,10 @@ export interface ZigbeeDeviceLike {
   readonly endpoints: ZigbeeEndpointLike[];
   meta: Record<string, unknown>;
   getEndpoint(id: number): ZigbeeEndpointLike | undefined;
+  interview?(ignoreCache?: boolean): Promise<void>;
+  removeFromNetwork?(clearCache?: boolean): Promise<void>;
+  removeFromDatabase?(clearCache?: boolean): void;
+  save?(writeDatabase?: boolean): void;
 }
 
 export interface ZigbeeMessageEvent {
@@ -218,6 +237,8 @@ export interface ZigbeeController {
   getDeviceByIeeeAddr(ieeeAddr: string): ZigbeeDeviceLike | undefined;
   on(event: 'message', listener: (data: ZigbeeMessageEvent) => void): unknown;
   on(event: 'deviceJoined', listener: (data: { device: ZigbeeDeviceLike }) => void): unknown;
+  on(event: 'deviceAnnounce', listener: (data: { device: ZigbeeDeviceLike }) => void): unknown;
+  on(event: 'deviceNetworkAddressChanged', listener: (data: { device: ZigbeeDeviceLike }) => void): unknown;
   on(
     event: 'deviceInterview',
     listener: (data: { status: 'started' | 'successful' | 'failed'; device: ZigbeeDeviceLike }) => void,
@@ -228,9 +249,12 @@ export interface ZigbeeController {
   removeAllListeners?(): unknown;
 }
 
+export type ZigbeeExistingNetworkStatus = 'present' | 'none' | 'unknown';
+
 export interface ZigbeeProbeResult {
   reachable: true;
   detectedAdapter?: ZigbeeAdapterKind;
+  existingNetwork: ZigbeeExistingNetworkStatus;
 }
 
 export interface ZigbeeRuntimeDeps {

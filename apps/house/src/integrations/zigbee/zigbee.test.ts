@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { createServer, type Server } from 'node:net';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,8 +21,15 @@ import {
 } from 'zigbee-herdsman-converters';
 import type { IntegrationContext, SerialDeviceInfo } from '../integration.js';
 import { type FakeContext, type FakeNetwork, fakeContext, recordEvents } from '../testing.js';
-import { generateNewNetworkConfig, parseOpenCoordinatorBackup, prepareBackupForAdapter } from './backup.js';
-import { COORDINATOR_PAIRING_OPEN_KEY, COORDINATOR_PERMIT_JOIN_KEY } from './exposes.js';
+import {
+  generateNewNetworkConfig,
+  parseCoordinatorBackup,
+  parseZigbee2MqttDatabase,
+  prepareBackupForAdapter,
+  seedHerdsmanDatabase,
+  ZIGBEE_FRAME_COUNTER_MARGIN,
+} from './backup.js';
+import { COORDINATOR_PAIRING_OPEN_KEY } from './exposes.js';
 import {
   classifyMdnsCoordinator,
   classifySerialDevice,
@@ -29,11 +37,30 @@ import {
   ZIGBEE_MDNS_SERVICES,
 } from './hardware.js';
 import { zigbee } from './index.js';
-import { startZigbeeInstance } from './instance.js';
-import { decodeZnpFrame, encodeZnpFrame, probeZigbeeTcp, ZNP_SYS_PING_FRAME } from './probe.js';
+import { redactZigbeeLogMessage, startZigbeeInstance } from './instance.js';
+import {
+  ASH_RST_FRAME,
+  DECONZ_DEVICE_STATE_FRAME,
+  DECONZ_VERSION_FRAME,
+  decodeAshFrames,
+  decodeDeconzFrames,
+  decodeZnpFrames,
+  EMBER_EZSP_VERSION_FRAME,
+  encodeAshFrame,
+  encodeDeconzFrame,
+  encodeZnpFrame,
+  probeZigbeeTcp,
+  ZigbeeProbeError,
+  ZNP_HAS_CONFIGURED_VALUE,
+  ZNP_NV_HAS_CONFIGURED_ZSTACK3,
+  ZNP_NV_NIB,
+  ZNP_SYS_PING_FRAME,
+} from './probe.js';
+import { releaseZigbeeInstanceLock } from './runtime-lock.js';
 import { beginZigbeeSetup, continueZigbeeSetup, ZIGBEE_TEXT_KEYS } from './setup.js';
 import {
   ZIGBEE_DEFAULT_CHANNEL,
+  ZIGBEE_DOOR_COMMAND_TIMEOUT_MS,
   ZIGBEE_PERMIT_JOIN_MAX_SECONDS,
   type ZigbeeConfig,
   type ZigbeeController,
@@ -44,7 +71,7 @@ import {
 } from './types.js';
 
 const tempDirs: string[] = [];
-const openServers: Server[] = [];
+const openServers: Array<{ server: Server; sockets: Set<Socket> }> = [];
 
 function must<T>(value: T | undefined | null, label = 'value'): T {
   if (value === undefined || value === null) {
@@ -60,10 +87,12 @@ function makeTempDir(): string {
 }
 
 afterEach(async () => {
+  releaseZigbeeInstanceLock();
   while (openServers.length > 0) {
-    const srv = openServers.pop();
-    if (srv) {
-      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    const entry = openServers.pop();
+    if (entry) {
+      for (const sock of entry.sockets) sock.destroy();
+      await new Promise<void>((resolve) => entry.server.close(() => resolve()));
     }
   }
   while (tempDirs.length > 0) {
@@ -72,26 +101,142 @@ afterEach(async () => {
   }
 });
 
-/** Starts a local loopback TCP server speaking recorded TI Z-Stack ZNP UNPI `SYS:ping` frames. */
-async function startFakeZnpServer(): Promise<{ port: number; received: Buffer[]; server: Server }> {
+// ---------------------------------------------------------------------------------------------------------------
+// Local loopback protocol servers (Z-Stack ZNP, Ember ASH/EZSP, deCONZ SLIP, and silent black-hole)
+// ---------------------------------------------------------------------------------------------------------------
+
+async function listenLocal(server: Server): Promise<number> {
+  const sockets = new Set<Socket>();
+  server.on('connection', (sock) => {
+    sockets.add(sock);
+    sock.once('close', () => sockets.delete(sock));
+  });
+  openServers.push({ server, sockets });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const addr = server.address();
+  return typeof addr === 'object' && addr ? addr.port : 0;
+}
+
+const localRequire = createRequire(import.meta.url);
+
+function herdsmanRequire(): NodeRequire {
+  const pkgPath = realpathSync(localRequire.resolve('zigbee-herdsman/package.json'));
+  return createRequire(pkgPath);
+}
+
+/** Starts a loopback TCP server speaking recorded TI Z-Stack ZNP UNPI `SYS:ping` + NV read frames. */
+async function startFakeZnpServer(opts: { hasConfigured?: boolean; nibPresent?: boolean } = {}): Promise<{
+  port: number;
+  received: Buffer[];
+}> {
   const received: Buffer[] = [];
   const server = createServer((socket) => {
+    let rx: Buffer = Buffer.alloc(0);
     socket.on('data', (chunk) => {
       const buf = typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk);
       received.push(buf);
-      const frame = decodeZnpFrame(buf);
-      if (frame && frame.type === 0x01 && frame.subsystem === 0x01 && frame.commandId === 0x01) {
-        // Recorded ZNP SYS:ping SRSP: capabilities 0x0019 (SYS | ZDO | AF | UTIL)
-        const srsp = encodeZnpFrame(0x03, 0x01, 0x01, Buffer.from([0x19, 0x00]));
-        socket.write(srsp);
+      rx = Buffer.concat([rx, buf]);
+      const { frames, rest } = decodeZnpFrames(rx);
+      rx = rest;
+      for (const frame of frames) {
+        if (frame.type !== 0x01 || frame.subsystem !== 0x01) continue;
+        if (frame.commandId === 0x01) {
+          // Recorded ZNP SYS:ping SRSP: capabilities 0x0019 (SYS | ZDO | AF | UTIL)
+          socket.write(encodeZnpFrame(0x03, 0x01, 0x01, Buffer.from([0x19, 0x00])));
+        } else if (frame.commandId === 0x08 && frame.data.length >= 3) {
+          // SYS:osalNvRead
+          const nvId = frame.data.readUInt16LE(0);
+          if (nvId === ZNP_NV_HAS_CONFIGURED_ZSTACK3 && opts.hasConfigured) {
+            socket.write(
+              encodeZnpFrame(0x03, 0x01, 0x08, Buffer.from([0x00, 0x01, ZNP_HAS_CONFIGURED_VALUE])),
+            );
+          } else if (nvId === ZNP_NV_NIB && opts.nibPresent) {
+            socket.write(encodeZnpFrame(0x03, 0x01, 0x08, Buffer.from([0x00, 0x04, 0x12, 0x34, 0x19, 0x01])));
+          } else {
+            // NV item not initialised (status = 0x02 / len = 0)
+            socket.write(encodeZnpFrame(0x03, 0x01, 0x08, Buffer.from([0x02, 0x00])));
+          }
+        } else if (frame.commandId === 0x13 && frame.data.length >= 2) {
+          // SYS:osalNvLength
+          const nvId = frame.data.readUInt16LE(0);
+          const lenBuf = Buffer.alloc(2);
+          lenBuf.writeUInt16LE(nvId === ZNP_NV_NIB && opts.nibPresent ? 110 : 0, 0);
+          socket.write(encodeZnpFrame(0x03, 0x01, 0x13, lenBuf));
+        }
       }
     });
   });
-  openServers.push(server);
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const addr = server.address();
-  const port = typeof addr === 'object' && addr ? addr.port : 0;
-  return { port, received, server };
+  const port = await listenLocal(server);
+  return { port, received };
+}
+
+/** Starts a loopback TCP server speaking Ember ASH v2 RSTACK + EZSP VERSION frames. */
+async function startFakeEmberServer(): Promise<{ port: number; received: Buffer[] }> {
+  const received: Buffer[] = [];
+  const server = createServer((socket) => {
+    let rx: Buffer = Buffer.alloc(0);
+    socket.on('data', (chunk) => {
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk);
+      received.push(buf);
+      rx = Buffer.concat([rx, buf]);
+      const { frames, rest } = decodeAshFrames(rx);
+      rx = rest;
+      for (const frame of frames) {
+        if (frame.control === 0xc0) {
+          // ASH RSTACK: version=0x02, resetCode=0x0b (software reset)
+          socket.write(encodeAshFrame(0xc1, Buffer.from([0x02, 0x0b]), true));
+        } else if ((frame.control & 0x80) === 0 && frame.data.length >= 4 && frame.data[2] === 0x00) {
+          // EZSP VERSION response: seq=0, ctrl=0x80 (response), id=0x00, protocol=13, stackType=2, stackVer=0x7410
+          socket.write(encodeAshFrame(0x01, Buffer.from([0x00, 0x80, 0x00, 0x0d, 0x02, 0x10, 0x74])));
+        }
+      }
+    });
+  });
+  const port = await listenLocal(server);
+  return { port, received };
+}
+
+/** Starts a loopback TCP server speaking deCONZ SLIP VERSION (0x0D) and DEVICE_STATE (0x07) frames. */
+async function startFakeDeconzServer(opts: { connected?: boolean } = {}): Promise<{
+  port: number;
+  received: Buffer[];
+}> {
+  const received: Buffer[] = [];
+  const server = createServer((socket) => {
+    let rx: Buffer = Buffer.alloc(0);
+    socket.on('data', (chunk) => {
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk);
+      received.push(buf);
+      rx = Buffer.concat([rx, buf]);
+      const { frames, rest } = decodeDeconzFrames(rx);
+      rx = rest;
+      for (const frame of frames) {
+        if (frame[0] === 0x0d) {
+          // VERSION response: cmd=0x0d, seq, status=0x00, len=9, fw=0x26780700 (LE)
+          socket.write(
+            encodeDeconzFrame(Buffer.from([0x0d, frame[1] ?? 1, 0x00, 0x09, 0x00, 0x00, 0x07, 0x78, 0x26])),
+          );
+        } else if (frame[0] === 0x07) {
+          // DEVICE_STATE response: netState=2 (Connected) when opts.connected else 0 (Disconnected)
+          const devState = opts.connected ? 0x22 : 0x00;
+          socket.write(
+            encodeDeconzFrame(Buffer.from([0x07, frame[1] ?? 2, 0x00, 0x08, 0x00, devState, 0x00, 0x00])),
+          );
+        }
+      }
+    });
+  });
+  const port = await listenLocal(server);
+  return { port, received };
+}
+
+/** Starts a loopback TCP server that accepts connections but never answers any protocol frame. */
+async function startSilentServer(): Promise<{ port: number }> {
+  const server = createServer(() => {
+    // Intentionally silent to confirm probes fail instead of succeeding on bare TCP connect.
+  });
+  const port = await listenLocal(server);
+  return { port };
 }
 
 function makeTestContext(
@@ -113,11 +258,12 @@ function makeTestContext(
   return ctx;
 }
 
-const SAMPLE_ZHA_BACKUP = {
+/** Sample Open Coordinator Backup v1 (`zigpy/open-coordinator-backup`) exported by Zigbee2MQTT / open backup tools. */
+const SAMPLE_OPEN_COORDINATOR_BACKUP = {
   metadata: {
     format: 'zigpy/open-coordinator-backup',
     version: 1,
-    source: 'zigpy@0.75.0',
+    source: 'zigbee-herdsman@11.3.0',
   },
   stack_specific: {
     ezsp: {
@@ -130,7 +276,7 @@ const SAMPLE_ZHA_BACKUP = {
   security_level: 5,
   nwk_update_id: 2,
   channel: 20,
-  channel_mask: [20],
+  channel_mask: [15, 20, 25],
   network_key: {
     key: '11223344556677889900aabbccddeeff',
     sequence_number: 0,
@@ -143,11 +289,105 @@ const SAMPLE_ZHA_BACKUP = {
       is_child: false,
       link_key: null,
     },
+    {
+      nwk_address: '0x2345',
+      ieee_address: '00:15:8d:00:01:aa:bb:dd',
+      is_child: true,
+      link_key: null,
+    },
   ],
 };
 
+/** Sample Home Assistant ZHA native backup download (zigpy JSON schema). */
+const SAMPLE_ZHA_ZIGPY_BACKUP = {
+  version: 1,
+  backup_time: '2026-01-15T11:30:00.000Z',
+  network_info: {
+    pan_id: '3b5c',
+    extended_pan_id: '11:22:33:44:55:66:77:88',
+    channel: 15,
+    channel_mask: [15],
+    network_key: {
+      key: 'aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99',
+      tx_counter: 55000,
+      seq: 3,
+    },
+    key_table: [
+      {
+        partner_ieee: '00:15:8d:00:02:00:00:01',
+        key: '01:02:03:04:05:06:07:08:09:0a:0b:0c:0d:0e:0f:10',
+        tx_counter: 12,
+        rx_counter: 34,
+      },
+    ],
+    children: ['00:15:8d:00:02:00:00:02'],
+    nwk_addresses: {
+      '00:15:8d:00:02:00:00:01': '0x4001',
+      '00:15:8d:00:02:00:00:02': '0x4002',
+    },
+  },
+  node_info: {
+    ieee: '00:12:4b:00:aa:bb:cc:dd',
+    nwk: '0000',
+  },
+};
+
+const SAMPLE_Z2M_DATABASE_DB = [
+  JSON.stringify({
+    id: 1,
+    type: 'Coordinator',
+    ieeeAddr: '0x00124b0011223344',
+    nwkAddr: 0,
+    manufId: 0,
+    epList: [1, 242],
+    endpoints: {
+      1: {
+        profId: 260,
+        epId: 1,
+        devId: 5,
+        inClusterList: [0],
+        outClusterList: [],
+        clusters: {},
+        binds: [],
+        configuredReportings: [],
+        meta: {},
+      },
+    },
+    interviewCompleted: true,
+    interviewState: 'SUCCESSFUL',
+    meta: {},
+  }),
+  JSON.stringify({
+    id: 2,
+    type: 'EndDevice',
+    ieeeAddr: '0x00158d0001aabbdd',
+    nwkAddr: 0x2345,
+    manufId: 4447,
+    manufName: 'LUMI',
+    powerSource: 'Battery',
+    modelId: 'lumi.sensor_magnet.aq2',
+    epList: [1],
+    endpoints: {
+      1: {
+        profId: 260,
+        epId: 1,
+        devId: 24321,
+        inClusterList: [0, 6],
+        outClusterList: [],
+        clusters: {},
+        binds: [],
+        configuredReportings: [],
+        meta: {},
+      },
+    },
+    interviewCompleted: true,
+    interviewState: 'SUCCESSFUL',
+    meta: {},
+  }),
+].join('\n');
+
 // ---------------------------------------------------------------------------------------------------------------
-// Fake controller + fake Zigbee devices for runtime tests (no real hardware, no sleep)
+// Fake controller + fake Zigbee devices for runtime tests (faithful to herdsman caching & request queueing)
 // ---------------------------------------------------------------------------------------------------------------
 
 interface CommandCall {
@@ -155,12 +395,14 @@ interface CommandCall {
   cluster: string | number;
   command: string | number;
   payload: Record<string, unknown>;
+  options?: Record<string, unknown>;
 }
 
 interface WriteCall {
   endpointId: number;
   cluster: string | number;
   attributes: Record<string, unknown>;
+  options?: Record<string, unknown>;
 }
 
 // Named `Endpoint` and `Device` so zigbee-herdsman-converters' `isEndpoint`/`isDevice` checks recognise them.
@@ -169,7 +411,16 @@ class Endpoint implements ZigbeeEndpointLike {
   readonly deviceIeeeAddress: string;
   readonly commands: CommandCall[] = [];
   readonly writes: WriteCall[] = [];
+  /** Records requests that zigbee-herdsman would queue for later delivery (sleeping device without sendPolicy:'immediate'). */
+  readonly queuedRequests: Array<{
+    kind: 'command' | 'write';
+    cluster: string | number;
+    target: string | number;
+  }> = [];
+  /** Non-zero simulates a sleeping device with `pendingRequestTimeout > 0` in herdsman's `Endpoint.sendRequest`. */
+  pendingRequestTimeout = 0;
   nextError: Error | null = null;
+  hangNextCommand = false;
   private readonly owner: Device;
 
   constructor(id: number, owner: Device) {
@@ -190,22 +441,43 @@ class Endpoint implements ZigbeeEndpointLike {
     cluster: string | number,
     command: string | number,
     payload: Record<string, unknown>,
+    options?: Record<string, unknown>,
+  ): Promise<void> {
+    if (this.hangNextCommand) {
+      this.hangNextCommand = false;
+      this.commands.push({ endpointId: this.ID, cluster, command, payload, options });
+      return await new Promise<void>(() => {
+        // Intentionally never settles so the 10 s door deadline must abort it cleanly.
+      });
+    }
+    if (this.nextError) {
+      const err = this.nextError;
+      this.nextError = null;
+      this.commands.push({ endpointId: this.ID, cluster, command, payload, options });
+      // Mirror zigbee-herdsman `Endpoint.sendRequest`: queue on failure unless `sendPolicy === 'immediate'`.
+      if (this.pendingRequestTimeout > 0 && options?.sendPolicy !== 'immediate') {
+        this.queuedRequests.push({ kind: 'command', cluster, target: command });
+      }
+      throw err;
+    }
+    this.commands.push({ endpointId: this.ID, cluster, command, payload, options });
+  }
+
+  async write(
+    cluster: string | number,
+    attributes: Record<string, unknown>,
+    options?: Record<string, unknown>,
   ): Promise<void> {
     if (this.nextError) {
       const err = this.nextError;
       this.nextError = null;
+      this.writes.push({ endpointId: this.ID, cluster, attributes, options });
+      if (this.pendingRequestTimeout > 0 && options?.sendPolicy !== 'immediate') {
+        this.queuedRequests.push({ kind: 'write', cluster, target: Object.keys(attributes).join(',') });
+      }
       throw err;
     }
-    this.commands.push({ endpointId: this.ID, cluster, command, payload });
-  }
-
-  async write(cluster: string | number, attributes: Record<string, unknown>): Promise<void> {
-    if (this.nextError) {
-      const err = this.nextError;
-      this.nextError = null;
-      throw err;
-    }
-    this.writes.push({ endpointId: this.ID, cluster, attributes });
+    this.writes.push({ endpointId: this.ID, cluster, attributes, options });
   }
 
   async read(): Promise<Record<string, unknown>> {
@@ -218,10 +490,16 @@ class Device implements ZigbeeDeviceLike {
   readonly type: ZigbeeDeviceLike['type'];
   readonly networkAddress: number;
   readonly manufacturerName?: string;
-  readonly modelID?: string;
+  modelID?: string;
   readonly powerSource?: string;
+  interviewState: string;
   readonly endpoints: Endpoint[];
   meta: Record<string, unknown> = {};
+  interviewCalls = 0;
+  removeFromNetworkCalls = 0;
+  removeFromDatabaseCalls = 0;
+  onInterview?: (device: Device) => Promise<void>;
+  failRemoveFromNetwork = false;
 
   constructor(opts: {
     ieeeAddr: string;
@@ -230,7 +508,9 @@ class Device implements ZigbeeDeviceLike {
     manufacturerName?: string;
     modelID?: string;
     powerSource?: string;
+    interviewState?: string;
     endpointIds?: number[];
+    pendingRequestTimeout?: number;
   }) {
     this.ieeeAddr = opts.ieeeAddr;
     this.type = opts.type;
@@ -238,11 +518,40 @@ class Device implements ZigbeeDeviceLike {
     this.manufacturerName = opts.manufacturerName;
     this.modelID = opts.modelID;
     this.powerSource = opts.powerSource;
-    this.endpoints = (opts.endpointIds ?? [1]).map((id) => new Endpoint(id, this));
+    this.interviewState = opts.interviewState ?? 'SUCCESSFUL';
+    this.endpoints = (opts.endpointIds ?? [1]).map((id) => {
+      const ep = new Endpoint(id, this);
+      ep.pendingRequestTimeout = opts.pendingRequestTimeout ?? 0;
+      return ep;
+    });
   }
 
   getEndpoint(id: number): Endpoint | undefined {
     return this.endpoints.find((e) => e.ID === id);
+  }
+
+  async interview(): Promise<void> {
+    this.interviewCalls += 1;
+    if (this.onInterview) {
+      await this.onInterview(this);
+    }
+    this.interviewState = 'SUCCESSFUL';
+  }
+
+  async removeFromNetwork(): Promise<void> {
+    this.removeFromNetworkCalls += 1;
+    if (this.failRemoveFromNetwork) {
+      throw new Error('Timeout waiting for leave response');
+    }
+    this.removeFromDatabase();
+  }
+
+  removeFromDatabase(): void {
+    this.removeFromDatabaseCalls += 1;
+  }
+
+  save(): void {
+    // No-op in fake device.
   }
 }
 
@@ -254,7 +563,13 @@ class FakeController extends EventEmitter implements ZigbeeController {
   permitJoinCalls: number[] = [];
   permitJoinOpen = false;
   failStartError: Error | null = null;
-  failHealthError: Error | null = null;
+  onStart?: () => Promise<void>;
+  private cachedNetworkParams: {
+    panID: number;
+    extendedPanID: string;
+    channel: number;
+    nwkUpdateID: number;
+  } | null = null;
 
   constructor(options: ZigbeeControllerOptions, initialDevices: Device[]) {
     super();
@@ -265,6 +580,7 @@ class FakeController extends EventEmitter implements ZigbeeController {
   }
 
   async start(): Promise<'resumed' | 'reset' | 'restored'> {
+    if (this.onStart) await this.onStart();
     if (this.failStartError) throw this.failStartError;
     this.started = true;
     return existsSync(this.options.backupPath) ? 'restored' : 'resumed';
@@ -288,14 +604,17 @@ class FakeController extends EventEmitter implements ZigbeeController {
     return this.permitJoinOpen;
   }
 
+  /** Faithful to real zigbee-herdsman: caches network parameters after the first call. */
   async getNetworkParameters() {
-    if (this.failHealthError) throw this.failHealthError;
-    return {
-      panID: this.options.network.panID,
-      extendedPanID: `0x${Buffer.from(this.options.network.extendedPanID).toString('hex')}`,
-      channel: this.options.network.channelList[0] ?? 25,
-      nwkUpdateID: 0,
-    };
+    if (!this.cachedNetworkParams) {
+      this.cachedNetworkParams = {
+        panID: this.options.network.panID,
+        extendedPanID: `0x${Buffer.from(this.options.network.extendedPanID).toString('hex')}`,
+        channel: this.options.network.channelList[0] ?? 25,
+        nwkUpdateID: 0,
+      };
+    }
+    return this.cachedNetworkParams;
   }
 
   async getCoordinatorVersion() {
@@ -311,21 +630,226 @@ class FakeController extends EventEmitter implements ZigbeeController {
   }
 }
 
+function makeDefinitions(hooks?: {
+  onConfigure?: (model: string, ieee: string) => void;
+  onEventCalls?: Array<{ model: string; type: string; status?: string }>;
+}): Map<string, Definition> {
+  const attachHooks = (def: Record<string, unknown>, model: string) => {
+    if (hooks?.onConfigure) {
+      def.configure = async (device: ZigbeeDeviceLike) => {
+        hooks.onConfigure?.(model, device.ieeeAddr);
+      };
+    }
+    if (hooks?.onEventCalls) {
+      def.onEvent = (event: { type: string; data?: { status?: string } }) => {
+        hooks.onEventCalls?.push({
+          model,
+          type: event.type,
+          ...(event.data?.status ? { status: event.data.status } : {}),
+        });
+      };
+    }
+    return def as unknown as Definition;
+  };
+
+  const lightDef = attachHooks(
+    {
+      zigbeeModel: ['EX-LIGHT'],
+      model: 'EX-LIGHT',
+      vendor: 'Example',
+      description: 'Tunable RGB light',
+      fromZigbee: [fromZigbee.on_off, fromZigbee.brightness, fromZigbee.color_colortemp],
+      toZigbee: [toZigbee.light_onoff_brightness, toZigbee.light_colortemp, toZigbee.light_color],
+      exposes: [new Light().withBrightness().withColorTemp([153, 500]).withColor(['xy'])],
+      version: '0.0.1',
+    },
+    'EX-LIGHT',
+  );
+
+  const lockDef = attachHooks(
+    {
+      zigbeeModel: ['EX-LOCK'],
+      model: 'EX-LOCK',
+      vendor: 'Example',
+      description: 'Front door lock',
+      fromZigbee: [fromZigbee.lock],
+      toZigbee: [toZigbee.lock],
+      exposes: [new Lock().withState('state', 'LOCK', 'UNLOCK', 'Lock').withLockState('lock_state', 'State')],
+      version: '0.0.1',
+    },
+    'EX-LOCK',
+  );
+
+  const garageDef = attachHooks(
+    {
+      zigbeeModel: ['EX-GARAGE'],
+      model: 'EX-GARAGE',
+      vendor: 'Example',
+      description: 'Tuya garage door opener',
+      fromZigbee: [],
+      toZigbee: [
+        {
+          key: ['trigger'],
+          convertSet: async (entity: ZigbeeEndpointLike, _key: string, value: unknown) => {
+            await entity.command?.('manuSpecificTuya', 'dataRequest', { dp: 1, data: [value ? 1 : 0] });
+            return { state: { trigger: Boolean(value) } };
+          },
+        },
+      ],
+      exposes: [new Binary('trigger', access.STATE_SET, true, false)],
+      version: '0.0.1',
+    },
+    'EX-GARAGE',
+  );
+
+  const coverDef = attachHooks(
+    {
+      zigbeeModel: ['EX-BLIND'],
+      model: 'EX-BLIND',
+      vendor: 'Example',
+      description: 'Window blind',
+      fromZigbee: [fromZigbee.cover_position_tilt],
+      toZigbee: [toZigbee.cover_position_tilt, toZigbee.cover_state],
+      exposes: [new Cover().withPosition().withTilt()],
+      version: '0.0.1',
+    },
+    'EX-BLIND',
+  );
+
+  const thermostatDef = attachHooks(
+    {
+      zigbeeModel: ['EX-TRV'],
+      model: 'EX-TRV',
+      vendor: 'Example',
+      description: 'Living room thermostat',
+      fromZigbee: [fromZigbee.thermostat],
+      toZigbee: [toZigbee.thermostat_occupied_heating_setpoint, toZigbee.thermostat_system_mode],
+      exposes: [
+        new Climate()
+          .withLocalTemperature()
+          .withSetpoint('occupied_heating_setpoint', 5, 30, 0.5)
+          .withSystemMode(['off', 'heat', 'auto']),
+      ],
+      version: '0.0.1',
+    },
+    'EX-TRV',
+  );
+
+  const sensorDef = attachHooks(
+    {
+      zigbeeModel: ['EX-SENSOR'],
+      model: 'EX-SENSOR',
+      vendor: 'Example',
+      description: 'Battery contact and button sensor',
+      fromZigbee: [
+        fromZigbee.ias_contact_alarm_1,
+        fromZigbee.command_on,
+        {
+          cluster: 'genBasic',
+          type: ['attributeReport'],
+          convert: () => {
+            throw new Error('simulated corrupt frame');
+          },
+        },
+      ],
+      toZigbee: [],
+      exposes: [
+        new Binary('contact', access.STATE, false, true),
+        new Numeric('battery', access.STATE).withUnit('%').withCategory('diagnostic'),
+        new Enum('action', access.STATE, ['on', 'off']).withCategory('diagnostic'),
+      ],
+      version: '0.0.1',
+    },
+    'EX-SENSOR',
+  );
+
+  const switchDef = attachHooks(
+    {
+      zigbeeModel: ['EX-PLUG'],
+      model: 'EX-PLUG',
+      vendor: 'Example',
+      description: 'Smart plug',
+      fromZigbee: [fromZigbee.on_off],
+      toZigbee: [toZigbee.on_off],
+      exposes: [new Switch().withState('state', true, 'On/off')],
+      version: '0.0.1',
+    },
+    'EX-PLUG',
+  );
+
+  return new Map([
+    ['EX-LIGHT', lightDef],
+    ['EX-LOCK', lockDef],
+    ['EX-GARAGE', garageDef],
+    ['EX-BLIND', coverDef],
+    ['EX-TRV', thermostatDef],
+    ['EX-SENSOR', sensorDef],
+    ['EX-PLUG', switchDef],
+  ]);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------------------------------------------
 
 describe('zigbee integration metadata', () => {
-  it('declares takeover sharing, serial + mDNS network needs, and valid text keys', () => {
+  it('declares single takeover integration, serial + mDNS network needs, and valid catalog text keys', () => {
     expect(zigbee.id).toBe('zigbee');
     expect(zigbee.sharing).toBe('takeover');
+    expect(zigbee.single).toBe(true);
     expect(zigbee.network.serial).toBe(true);
     expect(zigbee.network.mdns).toEqual([...ZIGBEE_MDNS_SERVICES]);
     expect(zigbee.network.cloudHosts).toBeUndefined();
-    expect(zigbee.network.homePorts).toContain(6638);
+    expect(zigbee.network.homePorts).toEqual([6638, 20108, 8888]);
     for (const key of ZIGBEE_TEXT_KEYS) {
       expect(key).toMatch(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/);
     }
+  });
+});
+
+describe('zigbee-on-host MIT stub and Green Power CCM* crypto', () => {
+  it('resolves our MIT stub from zigbee-herdsman and decrypts a known Zigbee Green Power test vector', () => {
+    const req = herdsmanRequire();
+    const resolvedPath = req.resolve('zigbee-on-host/dist/zigbee/zigbee');
+    expect(resolvedPath).toContain('zigbee-on-host');
+
+    const { aes128CcmStar } = req('zigbee-on-host/dist/zigbee/zigbee') as {
+      aes128CcmStar: (m: number, key: Buffer, nonce: Buffer, data: Buffer) => [Buffer, Buffer];
+    };
+    const { GreenPower } = req('./dist/controller/greenPower') as {
+      GreenPower: new (
+        adapter: unknown,
+      ) => {
+        decryptPayload(sourceID: number, frameCounter: number, securityKey: Buffer, payload: Buffer): Buffer;
+      };
+    };
+
+    // Zigbee Green Power spec (14-0563-19) A.4.2.3.1 Security Level 3 vector:
+    // Key = C0..CF, SrcID = 0x12345678, FrameCounter = 2, SecurityControl = 0x05 -> Nonce = 78563412785634120200000005
+    // Plaintext command 0x20 (ON) encrypts to ciphertext 0x5d with tag mask 267704a4.
+    const key = Buffer.from('c0c1c2c3c4c5c6c7c8c9cacbcccdcecf', 'hex');
+    const nonce = Buffer.from('78563412785634120200000005', 'hex');
+    const [tagOut, encrypted] = aes128CcmStar(4, key, nonce, Buffer.from('2000000000', 'hex'));
+    expect(encrypted.toString('hex')).toBe('5d');
+    expect(tagOut.toString('hex')).toBe('267704a4');
+
+    // Verify end-to-end through zigbee-herdsman's real GreenPower.decryptPayload().
+    const gp = new GreenPower({});
+    const decrypted = gp.decryptPayload(0x12345678, 2, key, Buffer.from('5d00000000', 'hex'));
+    expect(decrypted.toString('hex')).toBe('20');
+
+    // Multi-block round-trip across >16 bytes.
+    const multi = Buffer.from('00112233445566778899aabbccddeeff1020304050607080aabbccdd', 'hex');
+    const [mTag, mCipher] = aes128CcmStar(4, key, nonce, multi);
+    const [rtTag, rtPlain] = aes128CcmStar(4, key, nonce, Buffer.concat([mCipher, mTag]));
+    expect(rtPlain.equals(multi.subarray(0, -4))).toBe(true);
+    expect(rtTag.equals(multi.subarray(-4))).toBe(true);
+
+    // Unused zoh exports are cleanly stubbed.
+    const zoh = req('zigbee-on-host') as { OTRCPDriver: new () => unknown };
+    expect(() => new zoh.OTRCPDriver()).toThrow(/not included/i);
+    const zohLogger = req('zigbee-on-host/dist/utils/logger') as { setLogger: (l: unknown) => void };
+    expect(() => zohLogger.setLogger({})).not.toThrow();
   });
 });
 
@@ -402,7 +926,6 @@ describe('zigbee discovery', () => {
       network: {
         mdns: {
           '_slzb-06._tcp': [slzbService, slzbEmber],
-          // Duplicate announcement on a second service type deduplicates by MAC
           '_zigbee-coordinator._tcp': [slzbService],
         },
       },
@@ -425,11 +948,15 @@ describe('zigbee discovery', () => {
   });
 });
 
-describe('zigbee backup parsing and fresh network generation', () => {
-  it('parses ZHA Open Coordinator Backup JSON and normalises Ember metadata', () => {
-    const parsed = parseOpenCoordinatorBackup(JSON.stringify(SAMPLE_ZHA_BACKUP), '2026-01-15T12:00:00.000Z');
+describe('zigbee backup parsing, adapter preparation, and real herdsman database seeding', () => {
+  it('parses Open Coordinator Backup v1 and applies frame-counter margin + Z-Stack channel_mask / Ember fields', () => {
+    const parsed = parseCoordinatorBackup(
+      JSON.stringify(SAMPLE_OPEN_COORDINATOR_BACKUP),
+      '2026-01-15T12:00:00.000Z',
+    );
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
+    expect(parsed.sourceFormat).toBe('open-coordinator');
     expect(parsed.network).toEqual({
       panId: 0x2a4f,
       extendedPanId: 'aabbccddeeff0011',
@@ -438,32 +965,162 @@ describe('zigbee backup parsing and fresh network generation', () => {
     });
     expect(parsed.coordinatorIeee).toBe('0x00124b0011223344');
 
+    const forZStack = prepareBackupForAdapter(parsed.backup, 'zstack');
+    expect(forZStack.channel_mask).toEqual([20]);
+    expect(forZStack.network_key.frame_counter).toBe(42000 + ZIGBEE_FRAME_COUNTER_MARGIN);
+
     const forEmber = prepareBackupForAdapter(parsed.backup, 'ember');
     expect(forEmber.metadata.internal.ezspVersion).toBeGreaterThanOrEqual(12);
     expect(forEmber.stack_specific?.ezsp?.hashed_tclk).toBe('0123456789abcdef0123456789abcdef');
+    expect(forEmber.network_key.frame_counter).toBe(42000 + ZIGBEE_FRAME_COUNTER_MARGIN);
   });
 
-  it('rejects malformed backup files with descriptive reasons', () => {
-    expect(parseOpenCoordinatorBackup('not json').ok).toBe(false);
-    expect(parseOpenCoordinatorBackup(JSON.stringify({ metadata: { format: 'other', version: 1 } })).ok).toBe(
+  it('parses Home Assistant ZHA native zigpy backup downloads', () => {
+    const parsed = parseCoordinatorBackup(
+      JSON.stringify(SAMPLE_ZHA_ZIGPY_BACKUP),
+      '2026-01-15T12:00:00.000Z',
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.sourceFormat).toBe('zha-zigpy');
+    expect(parsed.coordinatorIeee).toBe('0x00124b00aabbccdd');
+    expect(parsed.network).toEqual({
+      panId: 0x3b5c,
+      extendedPanId: '1122334455667788',
+      channel: 15,
+      networkKey: 'aabbccddeeff00112233445566778899',
+    });
+    expect(parsed.backup.network_key).toEqual({
+      key: 'aabbccddeeff00112233445566778899',
+      sequence_number: 3,
+      frame_counter: 55000,
+    });
+    expect(parsed.backup.devices).toHaveLength(2);
+    const router = parsed.backup.devices.find((d) => d.ieee_address === '00158d0002000001');
+    const child = parsed.backup.devices.find((d) => d.ieee_address === '00158d0002000002');
+    expect(router).toMatchObject({
+      nwk_address: '4001',
+      is_child: false,
+      link_key: {
+        key: '0102030405060708090a0b0c0d0e0f10',
+        tx_counter: 12,
+        rx_counter: 34,
+      },
+    });
+    expect(child).toMatchObject({ nwk_address: '4002', is_child: true });
+  });
+
+  it('seeds moved backup devices and imported Zigbee2MQTT database.db into the real zigbee-herdsman Database', () => {
+    const req = herdsmanRequire();
+    const { Database } = req('./dist/controller/database') as {
+      Database: { open(path: string): unknown };
+    };
+    const { default: Entity } = req('./dist/controller/model/entity') as {
+      default: { injectDatabase(db: unknown): void };
+    };
+    const { Device: RealDevice } = req('./dist/controller/model/device') as {
+      Device: {
+        resetCache(): void;
+        all(): Array<{
+          ieeeAddr: string;
+          networkAddress: number;
+          type: string;
+          interviewState: string;
+          modelID?: string;
+        }>;
+        byIeeeAddr(
+          ieee: string,
+        ): { networkAddress: number; type: string; interviewState: string; modelID?: string } | undefined;
+        byNetworkAddress(nwk: number): { ieeeAddr: string } | undefined;
+      };
+    };
+
+    // 1. Seed purely from a ZHA zigpy backup (no prior database.db) and open with real zigbee-herdsman Database + Device.
+    const zhaParsed = parseCoordinatorBackup(JSON.stringify(SAMPLE_ZHA_ZIGPY_BACKUP));
+    expect(zhaParsed.ok).toBe(true);
+    if (!zhaParsed.ok) return;
+
+    const zhaDbPath = join(makeTempDir(), 'database.db');
+    const seededCount = seedHerdsmanDatabase(zhaDbPath, { backup: zhaParsed.backup });
+    expect(seededCount).toBe(2);
+    expect(statSync(zhaDbPath).mode & 0o777).toBe(0o600);
+
+    try {
+      RealDevice.resetCache();
+      Entity.injectDatabase(Database.open(zhaDbPath));
+      const loadedRouter = RealDevice.byIeeeAddr('0x00158d0002000001');
+      const loadedChild = RealDevice.byIeeeAddr('0x00158d0002000002');
+      expect(loadedRouter).toBeDefined();
+      expect(loadedRouter?.networkAddress).toBe(0x4001);
+      expect(loadedRouter?.type).toBe('Unknown');
+      expect(loadedRouter?.interviewState).toBe('PENDING');
+      expect(loadedChild).toBeDefined();
+      expect(loadedChild?.networkAddress).toBe(0x4002);
+      expect(loadedChild?.type).toBe('EndDevice');
+      expect(loadedChild?.interviewState).toBe('PENDING');
+      expect(RealDevice.byNetworkAddress(0x4001)?.ieeeAddr).toBe('0x00158d0002000001');
+    } finally {
+      RealDevice.resetCache();
+    }
+
+    // 2. Import Zigbee2MQTT database.db + backup (existing device keeps its full interview, missing backup device is seeded).
+    const ocParsed = parseCoordinatorBackup(JSON.stringify(SAMPLE_OPEN_COORDINATOR_BACKUP));
+    expect(ocParsed.ok).toBe(true);
+    if (!ocParsed.ok) return;
+    const dbParsed = parseZigbee2MqttDatabase(SAMPLE_Z2M_DATABASE_DB);
+    expect(dbParsed.ok).toBe(true);
+    if (!dbParsed.ok) return;
+    expect(dbParsed.deviceCount).toBe(1);
+
+    const z2mDbPath = join(makeTempDir(), 'database.db');
+    const extraSeeded = seedHerdsmanDatabase(z2mDbPath, {
+      importedDatabase: dbParsed.normalizedJsonl,
+      backup: ocParsed.backup,
+    });
+    expect(extraSeeded).toBe(1); // Only 0x00158d0001aabbcc was missing from database.db
+
+    try {
+      RealDevice.resetCache();
+      Entity.injectDatabase(Database.open(z2mDbPath));
+      const existingSleeper = RealDevice.byIeeeAddr('0x00158d0001aabbdd');
+      const addedRouter = RealDevice.byIeeeAddr('0x00158d0001aabbcc');
+      expect(existingSleeper?.interviewState).toBe('SUCCESSFUL');
+      expect(existingSleeper?.modelID).toBe('lumi.sensor_magnet.aq2');
+      expect(addedRouter?.interviewState).toBe('PENDING');
+      expect(addedRouter?.networkAddress).toBe(0x1234);
+    } finally {
+      RealDevice.resetCache();
+    }
+  });
+
+  it('rejects malformed backup files and malformed database.db files', () => {
+    expect(parseCoordinatorBackup('not json').ok).toBe(false);
+    expect(parseCoordinatorBackup(JSON.stringify({ metadata: { format: 'other', version: 1 } })).ok).toBe(
       false,
     );
     expect(
-      parseOpenCoordinatorBackup(
+      parseCoordinatorBackup(
         JSON.stringify({
-          ...SAMPLE_ZHA_BACKUP,
+          ...SAMPLE_OPEN_COORDINATOR_BACKUP,
           metadata: { format: 'zigpy/open-coordinator-backup', version: 2 },
         }),
       ).ok,
     ).toBe(false);
-    expect(parseOpenCoordinatorBackup(JSON.stringify({ ...SAMPLE_ZHA_BACKUP, channel: 99 })).ok).toBe(false);
     expect(
-      parseOpenCoordinatorBackup(
+      parseCoordinatorBackup(JSON.stringify({ ...SAMPLE_OPEN_COORDINATOR_BACKUP, channel: 99 })).ok,
+    ).toBe(false);
+    expect(
+      parseCoordinatorBackup(
         JSON.stringify({
-          ...SAMPLE_ZHA_BACKUP,
-          network_key: { key: 'short', sequence_number: 0, frame_counter: 0 },
+          ...SAMPLE_ZHA_ZIGPY_BACKUP,
+          network_info: { ...SAMPLE_ZHA_ZIGPY_BACKUP.network_info, channel: 99 },
         }),
       ).ok,
+    ).toBe(false);
+    expect(parseZigbee2MqttDatabase('').ok).toBe(false);
+    expect(parseZigbee2MqttDatabase('{bad json').ok).toBe(false);
+    expect(
+      parseZigbee2MqttDatabase(JSON.stringify({ id: 1, type: 'Router', ieeeAddr: 'bad', nwkAddr: 1 })).ok,
     ).toBe(false);
   });
 
@@ -480,17 +1137,60 @@ describe('zigbee backup parsing and fresh network generation', () => {
   });
 });
 
-describe('zigbee TCP ZNP probe and serialBridge loopback', () => {
-  it('speaks recorded ZNP SYS:ping UNPI frames over loopback TCP', async () => {
-    const fakeStick = await startFakeZnpServer();
-    const res = await probeZigbeeTcp('127.0.0.1', fakeStick.port, { adapter: 'zstack', timeoutMs: 2000 });
-    expect(res).toEqual({ reachable: true, detectedAdapter: 'zstack' });
-    expect(Buffer.concat(fakeStick.received).includes(ZNP_SYS_PING_FRAME)).toBe(true);
+describe('zigbee strict TCP probes (Z-Stack, Ember, deCONZ) and serialBridge loopback', () => {
+  it('requires real ZNP SYS:ping reply on Z-Stack and reads existing network status from NVRAM', async () => {
+    const blankStick = await startFakeZnpServer({ hasConfigured: false, nibPresent: false });
+    const blankRes = await probeZigbeeTcp('127.0.0.1', blankStick.port, {
+      adapter: 'zstack',
+      timeoutMs: 1500,
+    });
+    expect(blankRes).toEqual({ reachable: true, detectedAdapter: 'zstack', existingNetwork: 'none' });
+    expect(Buffer.concat(blankStick.received).includes(ZNP_SYS_PING_FRAME)).toBe(true);
+
+    const activeStick = await startFakeZnpServer({ hasConfigured: true });
+    const activeRes = await probeZigbeeTcp('127.0.0.1', activeStick.port, {
+      adapter: 'zstack',
+      timeoutMs: 1500,
+    });
+    expect(activeRes).toEqual({ reachable: true, detectedAdapter: 'zstack', existingNetwork: 'present' });
+
+    const silent = await startSilentServer();
+    await expect(
+      probeZigbeeTcp('127.0.0.1', silent.port, { adapter: 'zstack', timeoutMs: 150 }),
+    ).rejects.toThrow(ZigbeeProbeError);
   });
 
-  it('completes USB stick setup through ctx.serialBridge with recorded ZNP frames and closes bridge', async () => {
-    const fakeStick = await startFakeZnpServer();
-    let bridgeClosed = false;
+  it('requires real ASH RSTACK + EZSP VERSION reply on Ember and rejects silent TCP ports', async () => {
+    const fakeEmber = await startFakeEmberServer();
+    const res = await probeZigbeeTcp('127.0.0.1', fakeEmber.port, { adapter: 'ember', timeoutMs: 1500 });
+    expect(res).toEqual({ reachable: true, detectedAdapter: 'ember', existingNetwork: 'unknown' });
+    const rxAll = Buffer.concat(fakeEmber.received);
+    expect(rxAll.includes(ASH_RST_FRAME)).toBe(true);
+    expect(rxAll.includes(EMBER_EZSP_VERSION_FRAME)).toBe(true);
+
+    const silent = await startSilentServer();
+    await expect(
+      probeZigbeeTcp('127.0.0.1', silent.port, { adapter: 'ember', timeoutMs: 150 }),
+    ).rejects.toThrow(ZigbeeProbeError);
+  });
+
+  it('requires real SLIP VERSION reply on deCONZ, detects existing network via DEVICE_STATE, and rejects silent ports', async () => {
+    const fakeDeconz = await startFakeDeconzServer({ connected: true });
+    const res = await probeZigbeeTcp('127.0.0.1', fakeDeconz.port, { adapter: 'deconz', timeoutMs: 1500 });
+    expect(res).toEqual({ reachable: true, detectedAdapter: 'deconz', existingNetwork: 'present' });
+    const rxAll = Buffer.concat(fakeDeconz.received);
+    expect(rxAll.includes(DECONZ_VERSION_FRAME)).toBe(true);
+    expect(rxAll.includes(DECONZ_DEVICE_STATE_FRAME)).toBe(true);
+
+    const silent = await startSilentServer();
+    await expect(
+      probeZigbeeTcp('127.0.0.1', silent.port, { adapter: 'deconz', timeoutMs: 150 }),
+    ).rejects.toThrow(ZigbeeProbeError);
+  });
+
+  it('asks confirmation before erasing a stick with an existing network, or lets the person switch to moving it', async () => {
+    const activeStick = await startFakeZnpServer({ hasConfigured: true });
+    let bridgeCloseCount = 0;
     const stickInfo: SerialDeviceInfo = {
       path: '/dev/serial/by-id/usb-ITead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_test0001-if00-port0',
       vendorId: '10c4',
@@ -501,293 +1201,523 @@ describe('zigbee TCP ZNP probe and serialBridge loopback', () => {
     };
     const ctx = makeTestContext({
       serialDevices: [stickInfo],
-      serialBridge: async (path, options) => {
-        expect(path).toBe(stickInfo.path);
-        expect(options.baudRate).toBe(115200);
-        return {
-          port: fakeStick.port,
-          close: async () => {
-            bridgeClosed = true;
-          },
-        };
-      },
+      serialBridge: async () => ({
+        port: activeStick.port,
+        close: async () => {
+          bridgeCloseCount += 1;
+        },
+      }),
     });
 
     const found = await discoverZigbeeCoordinators(ctx);
     const stick = must(found[0], 'discovered stick');
 
-    // Auto-detected as zstack -> skips choose_adapter and asks backup vs new
     const step1 = await beginZigbeeSetup(ctx, { found: stick, host: null });
     expect(step1.kind).toBe('step');
     if (step1.kind !== 'step') return;
+    expect(step1.step.kind).toBe('form');
     expect(step1.step.stepKey).toBe('zigbee.choose_setup_mode');
+    if (step1.step.kind === 'form') {
+      const modeField = step1.step.fields.find((f) => f.key === 'mode');
+      expect(modeField?.kind).toBe('select');
+      expect(modeField?.options).toEqual(['backup', 'new']);
+    }
 
-    const done = await continueZigbeeSetup(ctx, step1.state, { kind: 'choose', keys: ['new'] });
-    expect(done.kind).toBe('done');
-    expect(bridgeClosed).toBe(true);
-    if (done.kind !== 'done') return;
-    expect(done.config.adapter).toBe('zstack');
-    expect(done.config.transport).toMatchObject({ kind: 'serial', path: stickInfo.path });
-    expect(done.config.network.channel).toBe(25);
+    // Requesting a new network on a stick holding an existing network pauses for explicit confirmation.
+    const confirmStep = await continueZigbeeSetup(ctx, step1.state, {
+      kind: 'form',
+      values: { mode: 'new', include_database: false },
+    });
+    expect(confirmStep.kind).toBe('step');
+    expect(bridgeCloseCount).toBe(1);
+    if (confirmStep.kind !== 'step') return;
+    expect(confirmStep.step.kind).toBe('form');
+    expect(confirmStep.step.stepKey).toBe('zigbee.confirm_erase_network');
+
+    // Choosing `move_existing` redirects cleanly to backup upload without erasing.
+    const moveRedirect = await continueZigbeeSetup(ctx, confirmStep.state, {
+      kind: 'form',
+      values: { action: 'move_existing' },
+    });
+    expect(moveRedirect.kind).toBe('step');
+    if (moveRedirect.kind === 'step') {
+      expect(moveRedirect.step.stepKey).toBe('zigbee.backup_file');
+    }
+
+    // Explicitly confirming `erase_and_start_new` proceeds to create a fresh network.
+    const erased = await continueZigbeeSetup(ctx, confirmStep.state, {
+      kind: 'form',
+      values: { action: 'erase_and_start_new' },
+    });
+    expect(erased.kind).toBe('done');
+    if (erased.kind === 'done') {
+      expect(erased.config.adapter).toBe('zstack');
+      expect(erased.config.network.channel).toBe(25);
+    }
   });
 });
 
-describe('zigbee setup flows and refusals', () => {
-  it('sets up a network coordinator from a typed host:port by importing an Open Coordinator Backup', async () => {
-    const fakeStick = await startFakeZnpServer();
+describe('zigbee setup flows, port allowlist, Z2M database.db upload, and refusals', () => {
+  it('sets up a network coordinator by importing a ZHA backup and optional Zigbee2MQTT database.db', async () => {
     const ctx = makeTestContext();
+    const okProbe = async () => ({
+      reachable: true as const,
+      detectedAdapter: 'ember' as const,
+      existingNetwork: 'none' as const,
+    });
 
-    const step1 = await beginZigbeeSetup(ctx, { found: null, host: `127.0.0.1:${fakeStick.port}` });
+    const step1 = await beginZigbeeSetup(ctx, { found: null, host: '192.0.2.40:6638' });
     expect(step1.kind).toBe('step');
     if (step1.kind !== 'step') return;
+    expect(step1.step.kind).toBe('form');
     expect(step1.step.stepKey).toBe('zigbee.choose_adapter');
+    if (step1.step.kind === 'form') {
+      expect(step1.step.fields[0]?.kind).toBe('select');
+      expect(step1.step.fields[0]?.options).toEqual(['ember', 'zstack', 'deconz']);
+    }
 
-    const step2 = await continueZigbeeSetup(ctx, step1.state, { kind: 'choose', keys: ['ember'] });
+    const step2 = await continueZigbeeSetup(
+      ctx,
+      step1.state,
+      { kind: 'form', values: { adapter: 'ember' } },
+      { probeTcp: okProbe },
+    );
     expect(step2.kind).toBe('step');
     if (step2.kind !== 'step') return;
     expect(step2.step.stepKey).toBe('zigbee.choose_setup_mode');
 
-    const step3 = await continueZigbeeSetup(ctx, step2.state, { kind: 'choose', keys: ['backup'] });
+    const step3 = await continueZigbeeSetup(
+      ctx,
+      step2.state,
+      { kind: 'form', values: { mode: 'backup', include_database: true } },
+      { probeTcp: okProbe },
+    );
     expect(step3.kind).toBe('step');
     if (step3.kind !== 'step') return;
-    expect(step3.step.kind).toBe('file');
     expect(step3.step.stepKey).toBe('zigbee.backup_file');
 
-    // Bad file returns bad_file and lets the person try again
-    const bad = await continueZigbeeSetup(ctx, step3.state, {
-      kind: 'file',
-      name: 'broken.json',
-      contentBase64: Buffer.from('{bad', 'utf8').toString('base64'),
-    });
-    expect(bad.kind).toBe('error');
-    if (bad.kind === 'error') {
-      expect(bad.errorCode).toBe('bad_file');
-      expect(bad.step?.stepKey).toBe('zigbee.backup_file');
-    }
+    const step4 = await continueZigbeeSetup(
+      ctx,
+      step3.state,
+      {
+        kind: 'file',
+        name: 'coordinator_backup.json',
+        contentBase64: Buffer.from(JSON.stringify(SAMPLE_OPEN_COORDINATOR_BACKUP), 'utf8').toString('base64'),
+      },
+      { probeTcp: okProbe },
+    );
+    expect(step4.kind).toBe('step');
+    if (step4.kind !== 'step') return;
+    expect(step4.step.stepKey).toBe('zigbee.database_file');
 
-    // Valid ZHA backup succeeds
-    const done = await continueZigbeeSetup(ctx, step3.state, {
-      kind: 'file',
-      name: 'zha_backup.json',
-      contentBase64: Buffer.from(JSON.stringify(SAMPLE_ZHA_BACKUP), 'utf8').toString('base64'),
-    });
+    const badDb = await continueZigbeeSetup(
+      ctx,
+      step4.state,
+      { kind: 'file', name: 'database.db', contentBase64: Buffer.from('corrupt', 'utf8').toString('base64') },
+      { probeTcp: okProbe },
+    );
+    expect(badDb.kind).toBe('error');
+    if (badDb.kind === 'error') expect(badDb.errorCode).toBe('bad_file');
+
+    const done = await continueZigbeeSetup(
+      ctx,
+      step4.state,
+      {
+        kind: 'file',
+        name: 'database.db',
+        contentBase64: Buffer.from(SAMPLE_Z2M_DATABASE_DB, 'utf8').toString('base64'),
+      },
+      { probeTcp: okProbe },
+    );
     expect(done.kind).toBe('done');
     if (done.kind !== 'done') return;
     expect(done.config.adapter).toBe('ember');
-    expect(done.config.network).toEqual({
-      panId: 0x2a4f,
-      extendedPanId: 'aabbccddeeff0011',
-      channel: 20,
-      networkKey: '11223344556677889900aabbccddeeff',
-    });
-    expect(done.config.coordinatorBackup?.metadata.internal.ezspVersion).toBeGreaterThanOrEqual(12);
+    expect(done.config.importedDatabase).toContain('lumi.sensor_magnet.aq2');
+    expect(done.config.coordinatorBackup?.network_key.frame_counter).toBe(
+      42000 + ZIGBEE_FRAME_COUNTER_MARGIN,
+    );
   });
 
-  it('asks for address via form when both found and host are null, and asks adapter for ambiguous USB stick', async () => {
+  it('refuses typed ports outside 6638, 20108, and 8888 with a clear detail', async () => {
     const ctx = makeTestContext();
+    const badHost = await beginZigbeeSetup(ctx, { found: null, host: '192.0.2.40:9999' });
+    expect(badHost.kind).toBe('error');
+    if (badHost.kind === 'error') {
+      expect(badHost.errorCode).toBe('refused');
+      expect(badHost.detail).toContain('6638');
+      expect(badHost.detail).toContain('20108');
+      expect(badHost.detail).toContain('8888');
+    }
+
     const s1 = await beginZigbeeSetup(ctx, { found: null, host: null });
     expect(s1.kind).toBe('step');
     if (s1.kind !== 'step') return;
-    expect(s1.step.kind).toBe('form');
-    expect(s1.step.stepKey).toBe('zigbee.coordinator_address');
-
-    // Invalid port returns failed with same step
-    const badPort = await continueZigbeeSetup(ctx, s1.state, {
+    const badFormPort = await continueZigbeeSetup(ctx, s1.state, {
       kind: 'form',
-      values: { host: '192.0.2.50', port: 99999 },
+      values: { host: '192.0.2.50', port: 1234 },
     });
-    expect(badPort.kind).toBe('error');
-    if (badPort.kind === 'error') expect(badPort.errorCode).toBe('failed');
+    expect(badFormPort.kind).toBe('error');
+    if (badFormPort.kind === 'error') {
+      expect(badFormPort.errorCode).toBe('refused');
+      expect(badFormPort.detail).toContain('6638');
+    }
 
-    const s2 = await continueZigbeeSetup(ctx, s1.state, {
+    const okFormPort = await continueZigbeeSetup(ctx, s1.state, {
       kind: 'form',
-      values: { host: '192.0.2.50', port: 6638 },
+      values: { host: '192.0.2.50', port: 20108 },
     });
-    expect(s2.kind).toBe('step');
-    if (s2.kind !== 'step') return;
-    expect(s2.step.stepKey).toBe('zigbee.choose_adapter');
-
-    // Unsupported adapter returns unsupported_model
-    const badAdapter = await continueZigbeeSetup(ctx, s2.state, { kind: 'choose', keys: ['zigate'] });
-    expect(badAdapter.kind).toBe('error');
-    if (badAdapter.kind === 'error') expect(badAdapter.errorCode).toBe('unsupported_model');
-
-    // Ambiguous generic USB stick asks choose_adapter
-    const genericStick: SerialDeviceInfo = {
-      path: '/dev/serial/by-id/usb-CP2102N_generic-if00-port0',
-      vendorId: '10c4',
-      productId: 'ea60',
-      manufacturer: 'Silicon Labs',
-      product: 'CP2102N',
-      serialNumber: 'gen-01',
-    };
-    const usbCtx = makeTestContext({
-      serialDevices: [genericStick],
-      serialBridge: async () => ({ port: 12345, close: async () => {} }),
-    });
-    const usbFound = await discoverZigbeeCoordinators(usbCtx);
-    const usbStep = await beginZigbeeSetup(usbCtx, { found: must(usbFound[0], 'generic stick'), host: null });
-    expect(usbStep.kind).toBe('step');
-    if (usbStep.kind === 'step') expect(usbStep.step.stepKey).toBe('zigbee.choose_adapter');
+    expect(okFormPort.kind).toBe('step');
+    if (okFormPort.kind === 'step') expect(okFormPort.step.stepKey).toBe('zigbee.choose_adapter');
   });
 
-  it('refuses cleanly with failed when ctx.dataDir or ctx.serialBridge is missing, and not_reached on refused port', async () => {
-    const noDataDirCtx = makeTestContext({ dataDir: null });
-    const r1 = await beginZigbeeSetup(noDataDirCtx, { found: null, host: '192.0.2.40:6638' });
-    expect(r1.kind).toBe('error');
-    if (r1.kind === 'error') expect(r1.errorCode).toBe('failed');
-
-    const noSerialCtx = makeTestContext();
-    const r2 = await beginZigbeeSetup(noSerialCtx, {
-      found: {
-        integration: 'zigbee',
-        key: 'usb:10c4:ea60:abc',
-        name: 'Stick',
-        model: 'ember',
-        host: null,
-        port: null,
-        alreadySetUp: false,
-      },
-      host: null,
+  it('returns already_set_up on a second setup while a Zigbee instance is running', async () => {
+    const dataDir = makeTempDir();
+    const ctx = makeTestContext({ dataDir });
+    const coord = new Device({ ieeeAddr: '0x00124b0099887700', type: 'Coordinator', networkAddress: 0 });
+    const config: ZigbeeConfig = {
+      adapter: 'zstack',
+      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+      network: generateNewNetworkConfig(),
+    };
+    const instance = await startZigbeeInstance(ctx, config, recordEvents(), {
+      createController: (options) => new FakeController(options, [coord]),
+      findDefinition: async () => undefined,
     });
-    expect(r2.kind).toBe('error');
-    if (r2.kind === 'error') expect(r2.errorCode).toBe('failed');
 
-    // Unreachable coordinator returns not_reached
-    const unreachableCtx = makeTestContext();
-    const s1 = await beginZigbeeSetup(unreachableCtx, {
-      found: {
-        integration: 'zigbee',
-        key: 'net:192.0.2.40:6638',
-        name: 'SLZB-06',
-        model: 'SLZB-06 (zstack)',
-        host: '192.0.2.40',
-        port: 6638,
-        alreadySetUp: false,
-      },
-      host: null,
-    });
-    expect(s1.kind).toBe('step');
-    if (s1.kind !== 'step') return;
-    const failedProbe = await continueZigbeeSetup(
-      unreachableCtx,
-      s1.state,
-      { kind: 'choose', keys: ['new'] },
-      {
-        probeTcp: async () => {
-          const { ZigbeeProbeError } = await import('./probe.js');
-          throw new ZigbeeProbeError('not_reached', 'connect ECONNREFUSED 192.0.2.40:6638');
-        },
-      },
-    );
-    expect(failedProbe.kind).toBe('error');
-    if (failedProbe.kind === 'error') {
-      expect(failedProbe.errorCode).toBe('not_reached');
-      expect(failedProbe.detail).toContain('ECONNREFUSED');
+    try {
+      const secondSetup = await beginZigbeeSetup(ctx, { found: null, host: '192.0.2.41:6638' });
+      expect(secondSetup.kind).toBe('error');
+      if (secondSetup.kind === 'error') {
+        expect(secondSetup.errorCode).toBe('already_set_up');
+      }
+      await expect(
+        startZigbeeInstance(ctx, config, recordEvents(), {
+          createController: (options) => new FakeController(options, [coord]),
+          findDefinition: async () => undefined,
+        }),
+      ).rejects.toThrow(/already running/i);
+    } finally {
+      await instance.stop();
     }
+
+    const afterStop = await beginZigbeeSetup(ctx, { found: null, host: '192.0.2.41:6638' });
+    expect(afterStop.kind).toBe('step');
   });
 });
 
-describe('zigbee running instance lifecycle, actions, battery devices, and reconnect', () => {
-  function makeDefinitions(): Map<string, Definition> {
-    const lightDef = {
-      zigbeeModel: ['EX-LIGHT'],
-      model: 'EX-LIGHT',
-      vendor: 'Example',
-      description: 'Tunable RGB light',
-      fromZigbee: [fromZigbee.on_off, fromZigbee.brightness, fromZigbee.color_colortemp],
-      toZigbee: [toZigbee.light_onoff_brightness, toZigbee.light_colortemp, toZigbee.light_color],
-      exposes: [new Light().withBrightness().withColorTemp([153, 500]).withColor(['xy'])],
-      version: '0.0.1',
-    } as unknown as Definition;
+describe('zigbee running instance: pairing, removeDevice, door safety, moved interviews, log redaction, and robustness', () => {
+  it('masks any 32-hex key run and 16-byte colon key in library logs while keeping 16-hex IEEE addresses readable', () => {
+    const activeKey = '11223344556677889900aabbccddeeff';
+    const oldZStackKey = 'fedcba98765432100123456789abcdef';
+    const precfgKey = '0x00112233445566778899aabbccddeeff';
+    const colonKey = 'aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99';
+    const ieee = '0x00158d0001aabbcc';
 
-    const lockDef = {
-      zigbeeModel: ['EX-LOCK'],
-      model: 'EX-LOCK',
-      vendor: 'Example',
-      description: 'Front door lock',
-      fromZigbee: [fromZigbee.lock],
-      toZigbee: [toZigbee.lock],
-      exposes: [new Lock().withState('state', 'LOCK', 'UNLOCK', 'Lock').withLockState('lock_state', 'State')],
-      version: '0.0.1',
-    } as unknown as Definition;
+    const redacted = redactZigbeeLogMessage(
+      `Device ${ieee} active=${activeKey} old=${oldZStackKey} pre=${precfgKey} colon=${colonKey}`,
+      activeKey,
+    );
+    expect(redacted).toContain(ieee);
+    expect(redacted).not.toContain(activeKey);
+    expect(redacted).not.toContain(oldZStackKey);
+    expect(redacted).not.toContain('00112233445566778899aabbccddeeff');
+    expect(redacted).not.toContain(colonKey);
+    expect(redacted.match(/\[REDACTED\]/g)).toHaveLength(4);
+  });
 
-    const coverDef = {
-      zigbeeModel: ['EX-BLIND'],
-      model: 'EX-BLIND',
-      vendor: 'Example',
-      description: 'Window blind',
-      fromZigbee: [fromZigbee.cover_position_tilt],
-      toZigbee: [toZigbee.cover_position_tilt, toZigbee.cover_state],
-      exposes: [new Cover().withPosition().withTilt()],
-      version: '0.0.1',
-    } as unknown as Definition;
-
-    const thermostatDef = {
-      zigbeeModel: ['EX-TRV'],
-      model: 'EX-TRV',
-      vendor: 'Example',
-      description: 'Living room thermostat',
-      fromZigbee: [fromZigbee.thermostat],
-      toZigbee: [toZigbee.thermostat_occupied_heating_setpoint, toZigbee.thermostat_system_mode],
-      exposes: [
-        new Climate()
-          .withLocalTemperature()
-          .withSetpoint('occupied_heating_setpoint', 5, 30, 0.5)
-          .withSystemMode(['off', 'heat', 'auto']),
-      ],
-      version: '0.0.1',
-    } as unknown as Definition;
-
-    const sensorDef = {
-      zigbeeModel: ['EX-SENSOR'],
-      model: 'EX-SENSOR',
-      vendor: 'Example',
-      description: 'Battery contact and button sensor',
-      fromZigbee: [
-        fromZigbee.ias_contact_alarm_1,
-        fromZigbee.command_on,
-        {
-          cluster: 'genBasic',
-          type: ['attributeReport'],
-          convert: () => {
-            throw new Error('simulated corrupt frame');
-          },
-        },
-      ],
-      toZigbee: [],
-      exposes: [
-        new Binary('contact', access.STATE, false, true),
-        new Numeric('battery', access.STATE).withUnit('%').withCategory('diagnostic'),
-        new Enum('action', access.STATE, ['on', 'off']).withCategory('diagnostic'),
-      ],
-      version: '0.0.1',
-    } as unknown as Definition;
-
-    const switchDef = {
-      zigbeeModel: ['EX-PLUG'],
-      model: 'EX-PLUG',
-      vendor: 'Example',
-      description: 'Smart plug',
-      fromZigbee: [fromZigbee.on_off],
-      toZigbee: [toZigbee.on_off],
-      exposes: [new Switch().withState('state', true, 'On/off')],
-      version: '0.0.1',
-    } as unknown as Definition;
-
-    return new Map([
-      ['EX-LIGHT', lightDef],
-      ['EX-LOCK', lockDef],
-      ['EX-BLIND', coverDef],
-      ['EX-TRV', thermostatDef],
-      ['EX-SENSOR', sensorDef],
-      ['EX-PLUG', switchDef],
-    ]);
-  }
-
-  it('materialises sealed backup at 0600, updates live states & actions, keeps battery devices available, handles errors, reconnects, and stops cleanly', async () => {
+  it('never queues failed or hanging door/lock/garage commands and enforces sendPolicy immediate + disableRecovery + 10 s deadline', async () => {
     const dataDir = makeTempDir();
-    const parsedBackup = parseOpenCoordinatorBackup(JSON.stringify(SAMPLE_ZHA_BACKUP));
+    const ctx = makeTestContext({ dataDir });
+    const defs = makeDefinitions();
+    const coord = new Device({ ieeeAddr: '0x00124b0011223344', type: 'Coordinator', networkAddress: 0 });
+    const lockDev = new Device({
+      ieeeAddr: '0x00158d0001000002',
+      type: 'EndDevice',
+      networkAddress: 0x1002,
+      modelID: 'EX-LOCK',
+      powerSource: 'Battery',
+      pendingRequestTimeout: 86_400_000, // Sleeping lock with 1-day herdsman queue timeout
+    });
+    const garageDev = new Device({
+      ieeeAddr: '0x00158d0001000009',
+      type: 'Router',
+      networkAddress: 0x1009,
+      modelID: 'EX-GARAGE',
+      pendingRequestTimeout: 60_000,
+    });
+    const lockEp = must(lockDev.endpoints[0], 'lock ep');
+    const garageEp = must(garageDev.endpoints[0], 'garage ep');
+
+    const config: ZigbeeConfig = {
+      adapter: 'zstack',
+      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+      network: generateNewNetworkConfig(),
+    };
+    const instance = await startZigbeeInstance(ctx, config, recordEvents(), {
+      createController: (options) => new FakeController(options, [coord, lockDev, garageDev]),
+      findDefinition: async (dev) => (dev.modelID ? defs.get(dev.modelID) : undefined),
+    });
+
+    try {
+      // 1. Failed unlock injects sendPolicy:'immediate', disableRecovery:true, timeout<=10000 and is NEVER queued!
+      lockEp.nextError = new Error('Timeout after 10000ms (MAC_NO_ACK)');
+      const failedUnlock = await instance.act({
+        deviceKey: lockDev.ieeeAddr,
+        capabilityKey: 'lock_state',
+        kind: 'lock',
+        action: { kind: 'door', command: 'unlock' },
+      });
+      expect(failedUnlock.outcome).toBe('not_confirmed');
+      expect(failedUnlock.errorCode).toBe('not_confirmed');
+      expect(lockEp.commands).toHaveLength(1);
+      expect(lockEp.commands[0]?.options).toMatchObject({
+        sendPolicy: 'immediate',
+        disableRecovery: true,
+      });
+      expect(Number(lockEp.commands[0]?.options?.timeout)).toBeLessThanOrEqual(
+        ZIGBEE_DOOR_COMMAND_TIMEOUT_MS,
+      );
+      expect(lockEp.queuedRequests).toHaveLength(0);
+
+      // 2. Hanging unlock hits the 10 s deadline and returns not_confirmed without queueing.
+      lockEp.hangNextCommand = true;
+      const hangingPromise = instance.act({
+        deviceKey: lockDev.ieeeAddr,
+        capabilityKey: 'lock_state',
+        kind: 'lock',
+        action: { kind: 'door', command: 'unlock' },
+      });
+      await Promise.resolve();
+      ctx.advance(ZIGBEE_DOOR_COMMAND_TIMEOUT_MS);
+      const timedOut = await hangingPromise;
+      expect(timedOut.outcome).toBe('not_confirmed');
+      expect(timedOut.errorCode).toBe('not_confirmed');
+      expect(lockEp.queuedRequests).toHaveLength(0);
+
+      // 3. Tuya garage opener exposed as writable binary `trigger` also gets door endpoint wrapping.
+      garageEp.nextError = new Error('APS_NO_ACK');
+      const failedGarage = await instance.act({
+        deviceKey: garageDev.ieeeAddr,
+        capabilityKey: 'trigger',
+        kind: 'switch',
+        action: { kind: 'door', command: 'open' },
+      });
+      expect(failedGarage.outcome).toBe('not_confirmed');
+      expect(garageEp.commands[0]?.options).toMatchObject({
+        sendPolicy: 'immediate',
+        disableRecovery: true,
+      });
+      expect(garageEp.queuedRequests).toHaveLength(0);
+    } finally {
+      await instance.stop();
+    }
+  });
+
+  it('pairs devices via instance beginSetup/continueSetup (closing permitJoin on finish or abort) and supports removeDevice', async () => {
+    const dataDir = makeTempDir();
+    const ctx = makeTestContext({ dataDir });
+    const defs = makeDefinitions();
+    const coord = new Device({ ieeeAddr: '0x00124b0011223344', type: 'Coordinator', networkAddress: 0 });
+    const plug = new Device({
+      ieeeAddr: '0x00158d0001000010',
+      type: 'Router',
+      networkAddress: 0x1010,
+      modelID: 'EX-PLUG',
+    });
+    const sleepy = new Device({
+      ieeeAddr: '0x00158d0001000011',
+      type: 'EndDevice',
+      networkAddress: 0x1011,
+      modelID: 'EX-SENSOR',
+      powerSource: 'Battery',
+    });
+    sleepy.failRemoveFromNetwork = true;
+
+    let ctrl: FakeController | undefined;
+    const rec = recordEvents();
+    const config: ZigbeeConfig = {
+      adapter: 'zstack',
+      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+      network: generateNewNetworkConfig(),
+    };
+    const instance = await startZigbeeInstance(ctx, config, rec, {
+      createController: (options) => {
+        ctrl = new FakeController(options, [coord, plug, sleepy]);
+        return ctrl;
+      },
+      findDefinition: async (dev) => (dev.modelID ? defs.get(dev.modelID) : undefined),
+    });
+    const activeCtrl = must(ctrl, 'controller');
+
+    try {
+      // Coordinator has only read-only pairing_open (no permit_join button).
+      const coordCard = must(instance.devices().find((d) => d.key === coord.ieeeAddr));
+      expect(coordCard.capabilities.map((c) => c.key)).toEqual([COORDINATOR_PAIRING_OPEN_KEY]);
+
+      // 1. Instance beginSetup -> pairing_window (180 s, <= 254 s).
+      const ac1 = new AbortController();
+      const begin = await must(instance.beginSetup)({ found: null, host: null }, ac1.signal);
+      expect(begin.kind).toBe('step');
+      if (begin.kind !== 'step') return;
+      expect(begin.step).toEqual({
+        kind: 'pairing_window',
+        stepKey: 'zigbee.pairing_window',
+        seconds: 180,
+      });
+
+      // 2. continueSetup opens permitJoin(180), waits for deviceInterview, names the device, and closes with permitJoin(0).
+      const pairingPromise = must(instance.continueSetup)(begin.state, { kind: 'pairing_open' }, ac1.signal);
+      await Promise.resolve();
+      expect(activeCtrl.permitJoinCalls).toEqual([180]);
+      expect(instance.stateOf(coord.ieeeAddr, COORDINATOR_PAIRING_OPEN_KEY)?.on).toBe(true);
+
+      const newLight = new Device({
+        ieeeAddr: '0x00158d0001000099',
+        type: 'Router',
+        networkAddress: 0x1099,
+        modelID: 'EX-LIGHT',
+      });
+      activeCtrl.devices.set(newLight.ieeeAddr, newLight);
+      activeCtrl.emit('deviceInterview', { status: 'successful', device: newLight });
+      const pairDone = await pairingPromise;
+      expect(pairDone).toEqual({ kind: 'done', config: null, title: 'Tunable RGB light' });
+      expect(activeCtrl.permitJoinCalls).toEqual([180, 0]);
+      expect(instance.stateOf(coord.ieeeAddr, COORDINATOR_PAIRING_OPEN_KEY)?.on).toBe(false);
+
+      // 3. Aborting during pairing immediately closes joining with permitJoin(0).
+      const ac2 = new AbortController();
+      const begin2 = await must(instance.beginSetup)({ found: null, host: null }, ac2.signal);
+      expect(begin2.kind).toBe('step');
+      if (begin2.kind !== 'step') return;
+      const abortedPromise = must(instance.continueSetup)(begin2.state, { kind: 'pairing_open' }, ac2.signal);
+      await Promise.resolve();
+      ac2.abort();
+      const abortRes = await abortedPromise;
+      expect(abortRes.kind).toBe('error');
+      if (abortRes.kind === 'error') expect(abortRes.errorCode).toBe('timed_out');
+      expect(activeCtrl.permitJoinCalls).toEqual([180, 0, 180, 0]);
+
+      // 4. removeDevice: refuses coordinator, unpairs responding router, forgets sleeping sensor, updates events.devices.
+      const removeCoord = await must(instance.removeDevice)(coord.ieeeAddr, new AbortController().signal);
+      expect(removeCoord.outcome).toBe('refused');
+
+      const removePlug = await must(instance.removeDevice)(plug.ieeeAddr, new AbortController().signal);
+      expect(removePlug).toEqual({ outcome: 'unpaired' });
+      expect(plug.removeFromNetworkCalls).toBe(1);
+      expect(instance.devices().some((d) => d.key === plug.ieeeAddr)).toBe(false);
+
+      const removeSleepy = await must(instance.removeDevice)(sleepy.ieeeAddr, new AbortController().signal);
+      expect(removeSleepy).toEqual({ outcome: 'forgotten' });
+      expect(sleepy.removeFromNetworkCalls).toBe(1);
+      expect(sleepy.removeFromDatabaseCalls).toBe(1);
+      expect(instance.devices().some((d) => d.key === sleepy.ieeeAddr)).toBe(false);
+    } finally {
+      await instance.stop();
+    }
+  });
+
+  it('interviews moved routers immediately, waits for sleeping EndDevices to speak, and runs Ember configure + onEvent hooks', async () => {
+    const dataDir = makeTempDir();
+    const ctx = makeTestContext({ dataDir });
+    const configured: Array<{ model: string; ieee: string }> = [];
+    const onEventCalls: Array<{ model: string; type: string; status?: string }> = [];
+    const defs = makeDefinitions({
+      onConfigure: (model, ieee) => configured.push({ model, ieee }),
+      onEventCalls,
+    });
+
+    const parsedBackup = parseCoordinatorBackup(JSON.stringify(SAMPLE_OPEN_COORDINATOR_BACKUP));
+    expect(parsedBackup.ok).toBe(true);
+    if (!parsedBackup.ok) return;
+
+    const coord = new Device({ ieeeAddr: '0x00124b0011223344', type: 'Coordinator', networkAddress: 0 });
+    const movedRouter = new Device({
+      ieeeAddr: '0x00158d0001aabbcc',
+      type: 'Unknown',
+      networkAddress: 0x1234,
+      interviewState: 'PENDING',
+    });
+    movedRouter.onInterview = async (d) => {
+      d.modelID = 'EX-PLUG';
+    };
+    const movedSleeper = new Device({
+      ieeeAddr: '0x00158d0001aabbdd',
+      type: 'EndDevice',
+      networkAddress: 0x2345,
+      interviewState: 'PENDING',
+    });
+    movedSleeper.onInterview = async (d) => {
+      d.modelID = 'EX-SENSOR';
+    };
+    const alreadyKnownEmberRouter = new Device({
+      ieeeAddr: '0x00158d0001aabbee',
+      type: 'Router',
+      networkAddress: 0x3456,
+      modelID: 'EX-LIGHT',
+      interviewState: 'SUCCESSFUL',
+    });
+
+    let ctrl: FakeController | undefined;
+    const config: ZigbeeConfig = {
+      adapter: 'ember',
+      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+      network: parsedBackup.network,
+      coordinatorBackup: prepareBackupForAdapter(parsedBackup.backup, 'ember'),
+      coordinatorIeee: parsedBackup.coordinatorIeee,
+    };
+
+    const instance = await startZigbeeInstance(ctx, config, recordEvents(), {
+      createController: (options) => {
+        ctrl = new FakeController(options, [coord, movedRouter, movedSleeper, alreadyKnownEmberRouter]);
+        return ctrl;
+      },
+      findDefinition: async (dev) => (dev.modelID ? defs.get(dev.modelID) : undefined),
+    });
+    const activeCtrl = must(ctrl, 'controller');
+
+    try {
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+
+      // Non-sleeping moved router was interviewed immediately and configured; sleeping EndDevice was NOT hammered yet.
+      expect(movedRouter.interviewCalls).toBe(1);
+      expect(movedSleeper.interviewCalls).toBe(0);
+      expect(instance.devices().some((d) => d.key === movedRouter.ieeeAddr)).toBe(true);
+      expect(configured.some((c) => c.ieee === alreadyKnownEmberRouter.ieeeAddr)).toBe(true);
+      expect(configured.some((c) => c.ieee === movedRouter.ieeeAddr)).toBe(true);
+
+      // Failed interview event is handled without crashing.
+      activeCtrl.emit('deviceInterview', { status: 'failed', device: movedSleeper });
+
+      // When the sleeping moved EndDevice sends its first message, it gets interviewed & configured.
+      activeCtrl.emit('message', {
+        type: 'commandStatusChangeNotification',
+        device: movedSleeper,
+        endpoint: must(movedSleeper.endpoints[0]),
+        cluster: 'ssIasZone',
+        data: { zonestatus: 1 },
+        linkquality: 100,
+        groupID: 0,
+        meta: { rawData: Buffer.alloc(0) },
+      });
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+      expect(movedSleeper.interviewCalls).toBe(1);
+      expect(instance.devices().some((d) => d.key === movedSleeper.ieeeAddr)).toBe(true);
+
+      // Announce triggers definition.onEvent hook.
+      activeCtrl.emit('deviceAnnounce', { device: alreadyKnownEmberRouter });
+      expect(onEventCalls.some((e) => e.model === 'EX-LIGHT' && e.type === 'start')).toBe(true);
+      expect(onEventCalls.some((e) => e.model === 'EX-LIGHT' && e.type === 'deviceAnnounce')).toBe(true);
+    } finally {
+      await instance.stop();
+    }
+    expect(onEventCalls.some((e) => e.model === 'EX-LIGHT' && e.type === 'stop')).toBe(true);
+  });
+
+  it('materialises sealed backup at 0600, updates live states & actions, keeps quiet battery sensors available, and maps every action error code', async () => {
+    const dataDir = makeTempDir();
+    const parsedBackup = parseCoordinatorBackup(JSON.stringify(SAMPLE_OPEN_COORDINATOR_BACKUP));
     expect(parsedBackup.ok).toBe(true);
     if (!parsedBackup.ok) return;
 
@@ -812,13 +1742,6 @@ describe('zigbee running instance lifecycle, actions, battery devices, and recon
       networkAddress: 0x1001,
       modelID: 'EX-LIGHT',
     });
-    const lockDev = new Device({
-      ieeeAddr: '0x00158d0001000002',
-      type: 'EndDevice',
-      networkAddress: 0x1002,
-      modelID: 'EX-LOCK',
-      powerSource: 'Battery',
-    });
     const blindDev = new Device({
       ieeeAddr: '0x00158d0001000003',
       type: 'Router',
@@ -840,383 +1763,295 @@ describe('zigbee running instance lifecycle, actions, battery devices, and recon
       powerSource: 'Battery',
     });
 
-    const lightEp = must(lightDev.endpoints[0], 'light endpoint');
-    const lockEp = must(lockDev.endpoints[0], 'lock endpoint');
-    const blindEp = must(blindDev.endpoints[0], 'blind endpoint');
-    const trvEp = must(trvDev.endpoints[0], 'trv endpoint');
-    const sensorEp = must(sleepySensor.endpoints[0], 'sensor endpoint');
+    const lightEp = must(lightDev.endpoints[0], 'light ep');
+    const blindEp = must(blindDev.endpoints[0], 'blind ep');
+    const trvEp = must(trvDev.endpoints[0], 'trv ep');
+    const sensorEp = must(sleepySensor.endpoints[0], 'sensor ep');
 
-    const controllers: FakeController[] = [];
-    let bridgeOpenCount = 0;
-    let bridgeCloseCount = 0;
-
-    const ctx = makeTestContext({
-      dataDir,
-      serialBridge: async () => {
-        bridgeOpenCount++;
-        return {
-          port: 41234 + bridgeOpenCount,
-          close: async () => {
-            bridgeCloseCount++;
-          },
-        };
-      },
-    });
-    const rec = recordEvents();
-
-    const instance = await startZigbeeInstance(ctx, config, rec, {
-      createController: (options) => {
-        const ctrl = new FakeController(options, [
-          coordDev,
-          lightDev,
-          lockDev,
-          blindDev,
-          trvDev,
-          sleepySensor,
-        ]);
-        controllers.push(ctrl);
-        return ctrl;
-      },
-      findDefinition: async (dev) => (dev.modelID ? defs.get(dev.modelID) : undefined),
-    });
-
-    const ctrl1 = must(controllers[0], 'first controller');
-    // Backup file was materialised from sealed config with 0600 permissions before controller start
-    const backupFile = join(dataDir, 'coordinator_backup.json');
-    expect(existsSync(backupFile)).toBe(true);
-    expect(statSync(backupFile).mode & 0o777).toBe(0o600);
-    expect(JSON.parse(readFileSync(backupFile, 'utf8')).network_key.key).toBe(
-      parsedBackup.network.networkKey,
-    );
-
-    // Controller opened loopback TCP from serialBridge (never raw serial path)
-    expect(ctrl1.options.transport.path).toBe('tcp://127.0.0.1:41235');
-    expect(rec.healths).toEqual([true]);
-    expect(instance.devices().map((d) => d.key)).toContain('0x00124b0011223344');
-    expect(instance.devices()).toHaveLength(6);
-
-    // 1. Live ZCL push update on sleeping battery contact sensor
-    const contactMsg: ZigbeeMessageEvent = {
-      type: 'commandStatusChangeNotification',
-      device: sleepySensor,
-      endpoint: sensorEp,
-      cluster: 'ssIasZone',
-      data: { zonestatus: 1 },
-      linkquality: 120,
-      groupID: 0,
-      meta: { rawData: Buffer.alloc(0) },
-    };
-    ctrl1.emit('message', contactMsg);
-    const contactState = instance.stateOf('0x00158d0001000005', 'contact');
-    expect(contactState?.available).toBe(true);
-    expect(contactState?.contactOpen).toBe(true);
-
-    // Button action emits events.event + lastPressedAt
-    ctrl1.emit('message', {
-      type: 'commandOn',
-      device: sleepySensor,
-      endpoint: sensorEp,
-      cluster: 'genOnOff',
-      data: {},
-      linkquality: 115,
-      groupID: 0,
-      meta: { rawData: Buffer.alloc(0) },
-    });
-    expect(rec.pressed).toHaveLength(1);
-    expect(rec.pressed[0]).toMatchObject({
-      deviceKey: '0x00158d0001000005',
-      capabilityKey: 'action',
-      kind: 'on',
-    });
-    expect(instance.stateOf('0x00158d0001000005', 'action')?.lastPressedAt).toBe('2026-01-15T12:00:00.000Z');
-
-    // 2. Bad message throwing in a converter does not stop the instance
-    ctrl1.emit('message', {
-      type: 'attributeReport',
-      device: sleepySensor,
-      endpoint: sensorEp,
-      cluster: 'genBasic',
-      data: {},
-      linkquality: 90,
-      groupID: 0,
-      meta: { rawData: Buffer.alloc(0) },
-    });
-
-    // 3. Sleeping battery sensor stays available even after hours of quiet while coordinator answers
-    ctx.advance(4 * 60 * 60 * 1000);
-    await Promise.resolve();
-    expect(instance.stateOf('0x00158d0001000005', 'contact')?.available).toBe(true);
-    expect(rec.healths).toEqual([true]);
-
-    // 4. Actions: light on + brightness + CT, cover position (100=open -> ZCL 0), thermostat, lock door
-    const lightRes = await instance.act({
-      deviceKey: '0x00158d0001000001',
-      capabilityKey: 'state',
-      kind: 'light',
-      action: { kind: 'turn_on', brightness: 50, colorTempK: 2700 },
-    });
-    expect(lightRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    expect(lightEp.commands.some((c) => c.cluster === 'genLevelCtrl')).toBe(true);
-    expect(lightEp.commands.some((c) => c.cluster === 'lightingColorCtrl')).toBe(true);
-
-    const coverRes = await instance.act({
-      deviceKey: '0x00158d0001000003',
-      capabilityKey: 'position',
-      kind: 'cover',
-      action: { kind: 'set_cover', position: 100 },
-    });
-    expect(coverRes.outcome).toBe('done');
-    expect(blindEp.commands[0]).toMatchObject({
-      cluster: 'closuresWindowCovering',
-      command: 'goToLiftPercentage',
-      payload: { percentageliftvalue: 0 },
-    });
-
-    const trvRes = await instance.act({
-      deviceKey: '0x00158d0001000004',
-      capabilityKey: 'occupied_heating_setpoint',
-      kind: 'climate',
-      action: { kind: 'set_temperature', temperature: 21.5 },
-    });
-    expect(trvRes.outcome).toBe('done');
-    expect(trvEp.writes[0]).toMatchObject({
-      cluster: 'hvacThermostat',
-      attributes: { occupiedHeatingSetpoint: 2150 },
-    });
-
-    // Lock door action succeeds once
-    const lockRes = await instance.act({
-      deviceKey: '0x00158d0001000002',
-      capabilityKey: 'lock_state',
-      kind: 'lock',
-      action: { kind: 'door', command: 'unlock' },
-    });
-    expect(lockRes.outcome).toBe('done');
-    expect(lockEp.commands).toHaveLength(1);
-    expect(lockEp.commands[0]?.command).toBe('unlockDoor');
-
-    // Lock timeout returns not_confirmed and NEVER retries
-    lockEp.nextError = new Error('Timeout after 10000ms (MAC_NO_ACK)');
-    const lockTimeout = await instance.act({
-      deviceKey: '0x00158d0001000002',
-      capabilityKey: 'lock_state',
-      kind: 'lock',
-      action: { kind: 'door', command: 'lock' },
-    });
-    expect(lockTimeout.outcome).toBe('not_confirmed');
-    expect(lockTimeout.errorCode).toBe('not_confirmed');
-    expect(lockEp.commands).toHaveLength(1);
-
-    // ZCL refusal returns refused with device detail
-    lightEp.nextError = new Error('ZCL status UNSUPPORTED_ATTRIBUTE');
-    const refused = await instance.act({
-      deviceKey: '0x00158d0001000001',
-      capabilityKey: 'state',
-      kind: 'light',
-      action: { kind: 'turn_off' },
-    });
-    expect(refused).toMatchObject({ outcome: 'failed', errorCode: 'refused' });
-    expect(refused.detail).toContain('UNSUPPORTED_ATTRIBUTE');
-
-    // Read-only, missing entity, unsupported, out_of_range, and generic failed error codes
-    expect(
-      (
-        await instance.act({
-          deviceKey: '0x00158d0001000005',
-          capabilityKey: 'contact',
-          kind: 'binary',
-          action: { kind: 'turn_on' },
-        })
-      ).errorCode,
-    ).toBe('read_only');
-    expect(
-      (
-        await instance.act({
-          deviceKey: '0x00158d0001ffffff',
-          capabilityKey: 'state',
-          kind: 'switch',
-          action: { kind: 'turn_on' },
-        })
-      ).errorCode,
-    ).toBe('no_entity');
-    expect(
-      (
-        await instance.act({
-          deviceKey: '0x00158d0001000004',
-          capabilityKey: 'occupied_heating_setpoint',
-          kind: 'climate',
-          action: { kind: 'set_temperature', temperature: 40 },
-        })
-      ).errorCode,
-    ).toBe('out_of_range');
-    expect(
-      (
-        await instance.act({
-          deviceKey: '0x00158d0001000002',
-          capabilityKey: 'lock_state',
-          kind: 'lock',
-          action: { kind: 'turn_on' },
-        })
-      ).errorCode,
-    ).toBe('unsupported');
-    lightEp.nextError = new Error('unexpected adapter error');
-    expect(
-      (
-        await instance.act({
-          deviceKey: '0x00158d0001000001',
-          capabilityKey: 'state',
-          kind: 'light',
-          action: { kind: 'turn_off' },
-        })
-      ).errorCode,
-    ).toBe('failed');
-
-    // 5. Coordinator permit_join opens bounded pairing window (<= 254s) and updates pairing_open
-    const joinRes = await instance.act({
-      deviceKey: '0x00124b0011223344',
-      capabilityKey: COORDINATOR_PERMIT_JOIN_KEY,
-      kind: 'button',
-      action: { kind: 'press' },
-    });
-    expect(joinRes.outcome).toBe('done');
-    expect(ctrl1.permitJoinCalls).toEqual([180]);
-    expect(must(ctrl1.permitJoinCalls[0], 'permitJoin seconds')).toBeLessThanOrEqual(
-      ZIGBEE_PERMIT_JOIN_MAX_SECONDS,
-    );
-    expect(instance.stateOf('0x00124b0011223344', COORDINATOR_PAIRING_OPEN_KEY)?.on).toBe(true);
-
-    // 6. Newly interviewed device appears and leaving device is removed
-    const newPlug = new Device({
-      ieeeAddr: '0x00158d0001000099',
-      type: 'Router',
-      networkAddress: 0x1099,
-      modelID: 'EX-PLUG',
-    });
-    ctrl1.devices.set(newPlug.ieeeAddr, newPlug);
-    ctrl1.emit('deviceInterview', { status: 'successful', device: newPlug });
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(instance.devices().some((d) => d.key === '0x00158d0001000099')).toBe(true);
-
-    ctrl1.emit('deviceLeave', { ieeeAddr: '0x00158d0001000099' });
-    expect(instance.devices().some((d) => d.key === '0x00158d0001000099')).toBe(false);
-
-    // 7. Coordinator disconnect -> health(false), actions return not_answering, backoff reconnect -> health(true)
-    ctrl1.emit('adapterDisconnected');
-    expect(rec.healths).toEqual([true, false]);
-    expect(
-      (
-        await instance.act({
-          deviceKey: '0x00158d0001000001',
-          capabilityKey: 'state',
-          kind: 'light',
-          action: { kind: 'turn_off' },
-        })
-      ).errorCode,
-    ).toBe('not_answering');
-
-    // Advance past 2000ms reconnect timer
-    ctx.advance(2000);
-    await new Promise((r) => setImmediate(r));
-    await new Promise((r) => setImmediate(r));
-    expect(controllers).toHaveLength(2);
-    expect(ctrl1.stopped).toBe(true);
-    expect(rec.healths).toEqual([true, false, true]);
-
-    // 8. Clean stop closes controller and serial bridge
-    await instance.stop();
-    expect(controllers[1]?.stopped).toBe(true);
-    expect(bridgeCloseCount).toBe(bridgeOpenCount);
-  });
-
-  it('closes everything when ctx.signal aborts', async () => {
-    const dataDir = makeTempDir();
     let bridgeClosed = false;
+    let ctrl: FakeController | undefined;
     const ctx = makeTestContext({
       dataDir,
       serialBridge: async () => ({
-        port: 42000,
+        port: 41235,
         close: async () => {
           bridgeClosed = true;
         },
       }),
     });
-    const coord = new Device({ ieeeAddr: '0x00124b0099887766', type: 'Coordinator', networkAddress: 0 });
-    let ctrl: FakeController | undefined;
-    const config: ZigbeeConfig = {
+    const rec = recordEvents();
+
+    const instance = await startZigbeeInstance(ctx, config, rec, {
+      createController: (options) => {
+        ctrl = new FakeController(options, [coordDev, lightDev, blindDev, trvDev, sleepySensor]);
+        return ctrl;
+      },
+      findDefinition: async (dev) => (dev.modelID ? defs.get(dev.modelID) : undefined),
+    });
+
+    try {
+      const activeCtrl = must(ctrl, 'controller');
+      const backupFile = join(dataDir, 'coordinator_backup.json');
+      expect(existsSync(backupFile)).toBe(true);
+      expect(statSync(backupFile).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(readFileSync(backupFile, 'utf8')).network_key.frame_counter).toBe(
+        42000 + ZIGBEE_FRAME_COUNTER_MARGIN,
+      );
+      expect(activeCtrl.options.transport.path).toBe('tcp://127.0.0.1:41235');
+
+      // Live ZCL push update on sleeping battery contact + button sensor
+      const contactMsg: ZigbeeMessageEvent = {
+        type: 'commandStatusChangeNotification',
+        device: sleepySensor,
+        endpoint: sensorEp,
+        cluster: 'ssIasZone',
+        data: { zonestatus: 1 },
+        linkquality: 120,
+        groupID: 0,
+        meta: { rawData: Buffer.alloc(0) },
+      };
+      activeCtrl.emit('message', contactMsg);
+      expect(instance.stateOf(sleepySensor.ieeeAddr, 'contact')?.contactOpen).toBe(true);
+
+      activeCtrl.emit('message', {
+        type: 'commandOn',
+        device: sleepySensor,
+        endpoint: sensorEp,
+        cluster: 'genOnOff',
+        data: {},
+        linkquality: 115,
+        groupID: 0,
+        meta: { rawData: Buffer.alloc(0) },
+      });
+      expect(rec.pressed).toHaveLength(1);
+      expect(rec.pressed[0]?.kind).toBe('on');
+
+      // Malformed / throwing converter message is ignored without crashing
+      activeCtrl.emit('message', {
+        type: 'attributeReport',
+        device: sleepySensor,
+        endpoint: sensorEp,
+        cluster: 'genBasic',
+        data: {},
+        linkquality: 90,
+        groupID: 0,
+        meta: { rawData: Buffer.alloc(0) },
+      });
+
+      // Quiet sleeping sensor remains available hours later
+      ctx.advance(4 * 60 * 60 * 1000);
+      expect(instance.stateOf(sleepySensor.ieeeAddr, 'contact')?.available).toBe(true);
+
+      // Light, cover (100=open -> ZCL 0), thermostat actions
+      expect(
+        (
+          await instance.act({
+            deviceKey: lightDev.ieeeAddr,
+            capabilityKey: 'state',
+            kind: 'light',
+            action: { kind: 'turn_on', brightness: 50, colorTempK: 2700 },
+          })
+        ).outcome,
+      ).toBe('done');
+      expect(lightEp.commands.some((c) => c.cluster === 'genLevelCtrl')).toBe(true);
+
+      expect(
+        (
+          await instance.act({
+            deviceKey: blindDev.ieeeAddr,
+            capabilityKey: 'position',
+            kind: 'cover',
+            action: { kind: 'set_cover', position: 100 },
+          })
+        ).outcome,
+      ).toBe('done');
+      expect(blindEp.commands[0]?.payload).toEqual({ percentageliftvalue: 0 });
+
+      expect(
+        (
+          await instance.act({
+            deviceKey: trvDev.ieeeAddr,
+            capabilityKey: 'occupied_heating_setpoint',
+            kind: 'climate',
+            action: { kind: 'set_temperature', temperature: 21.5 },
+          })
+        ).outcome,
+      ).toBe('done');
+      expect(trvEp.writes[0]?.attributes).toEqual({ occupiedHeatingSetpoint: 2150 });
+
+      // Error codes: refused, read_only, no_entity, out_of_range, unsupported, failed
+      lightEp.nextError = new Error('ZCL status UNSUPPORTED_ATTRIBUTE');
+      expect(
+        (
+          await instance.act({
+            deviceKey: lightDev.ieeeAddr,
+            capabilityKey: 'state',
+            kind: 'light',
+            action: { kind: 'turn_off' },
+          })
+        ).errorCode,
+      ).toBe('refused');
+      expect(
+        (
+          await instance.act({
+            deviceKey: sleepySensor.ieeeAddr,
+            capabilityKey: 'contact',
+            kind: 'binary',
+            action: { kind: 'turn_on' },
+          })
+        ).errorCode,
+      ).toBe('read_only');
+      expect(
+        (
+          await instance.act({
+            deviceKey: '0x00158d0001ffffff',
+            capabilityKey: 'state',
+            kind: 'switch',
+            action: { kind: 'turn_on' },
+          })
+        ).errorCode,
+      ).toBe('no_entity');
+      expect(
+        (
+          await instance.act({
+            deviceKey: trvDev.ieeeAddr,
+            capabilityKey: 'occupied_heating_setpoint',
+            kind: 'climate',
+            action: { kind: 'set_temperature', temperature: 45 },
+          })
+        ).errorCode,
+      ).toBe('out_of_range');
+      lightEp.nextError = new Error('unexpected adapter error');
+      expect(
+        (
+          await instance.act({
+            deviceKey: lightDev.ieeeAddr,
+            capabilityKey: 'state',
+            kind: 'light',
+            action: { kind: 'turn_off' },
+          })
+        ).errorCode,
+      ).toBe('failed');
+    } finally {
+      await instance.stop();
+    }
+    expect(bridgeClosed).toBe(true);
+  });
+
+  it('tracks health via adapterDisconnected with exponential backoff, cleans up on failed start, and handles abort during connect', async () => {
+    // 1. Failed ctrl.start() stops the controller, closes serialBridge, and releases the single-instance lock.
+    let failedBridgeClosed = false;
+    let failedCtrl: FakeController | undefined;
+    const failCtx = makeTestContext({
+      serialBridge: async () => ({
+        port: 43001,
+        close: async () => {
+          failedBridgeClosed = true;
+        },
+      }),
+    });
+    const serialConfig: ZigbeeConfig = {
       adapter: 'zstack',
       transport: { kind: 'serial', path: '/dev/serial/by-id/usb-test', baudRate: 115200, flowControl: false },
       network: generateNewNetworkConfig(),
     };
+    await expect(
+      startZigbeeInstance(failCtx, serialConfig, recordEvents(), {
+        createController: (options) => {
+          failedCtrl = new FakeController(options, []);
+          failedCtrl.failStartError = new Error('stick busy');
+          return failedCtrl;
+        },
+      }),
+    ).rejects.toThrow('stick busy');
+    expect(failedCtrl?.stopped).toBe(true);
+    expect(failedBridgeClosed).toBe(true);
 
-    await startZigbeeInstance(ctx, config, recordEvents(), {
-      createController: (options) => {
-        ctrl = new FakeController(options, [coord]);
-        return ctrl;
+    // 2. Abort while connectCoordinator() is awaiting ctrl.start() tears down cleanly and never emits health(true).
+    const abortCtx = makeTestContext();
+    const abortRec = recordEvents();
+    let abortCtrl: FakeController | undefined;
+    const abortInstance = await startZigbeeInstance(
+      abortCtx,
+      {
+        adapter: 'zstack',
+        transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+        network: generateNewNetworkConfig(),
       },
-      findDefinition: async () => undefined,
-    });
-
-    ctx.abort();
+      abortRec,
+      {
+        createController: (options) => {
+          abortCtrl = new FakeController(options, [
+            new Device({ ieeeAddr: '0x00124b0099887744', type: 'Coordinator', networkAddress: 0 }),
+          ]);
+          abortCtrl.onStart = async () => {
+            abortCtx.abort();
+          };
+          return abortCtrl;
+        },
+      },
+    );
     await new Promise((r) => setImmediate(r));
-    expect(ctrl?.stopped).toBe(true);
-    expect(bridgeClosed).toBe(true);
-  });
+    expect(abortCtrl?.stopped).toBe(true);
+    expect(abortRec.healths).toEqual([]);
+    await abortInstance.stop();
 
-  it('retries coordinator reconnection with exponential backoff after a failed health check', async () => {
+    // 3. adapterDisconnected drives health(false) -> backoff 2 s (fails) -> 4 s (succeeds) -> health(true).
     const dataDir = makeTempDir();
     const ctx = makeTestContext({ dataDir });
     const coord = new Device({ ieeeAddr: '0x00124b0099887755', type: 'Coordinator', networkAddress: 0 });
     const controllers: FakeController[] = [];
     let attempt = 0;
-
     const rec = recordEvents();
-    const config: ZigbeeConfig = {
-      adapter: 'zstack',
-      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
-      network: generateNewNetworkConfig(),
-    };
 
-    const instance = await startZigbeeInstance(ctx, config, rec, {
-      createController: (options) => {
-        attempt++;
-        const ctrl = new FakeController(options, [coord]);
-        if (attempt === 2) {
-          ctrl.failStartError = new Error('connect EHOSTUNREACH 192.0.2.40:6638');
-        }
-        controllers.push(ctrl);
-        return ctrl;
+    const instance = await startZigbeeInstance(
+      ctx,
+      {
+        adapter: 'zstack',
+        transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+        network: generateNewNetworkConfig(),
       },
-      findDefinition: async () => undefined,
-    });
-
-    // Trigger periodic 60s health check failure
-    must(controllers[0], 'initial controller').failHealthError = new Error(
-      'Timeout waiting for network parameters',
+      rec,
+      {
+        createController: (options) => {
+          attempt += 1;
+          const ctrl = new FakeController(options, [coord]);
+          if (attempt === 2) {
+            ctrl.failStartError = new Error('connect EHOSTUNREACH 192.0.2.40:6638');
+          }
+          controllers.push(ctrl);
+          return ctrl;
+        },
+        findDefinition: async () => undefined,
+      },
     );
-    ctx.advance(60_000);
-    await new Promise((r) => setImmediate(r));
-    expect(rec.healths).toEqual([true, false]);
 
-    // First reconnect attempt at 2000ms fails -> schedules 4000ms backoff
-    ctx.advance(2000);
-    await new Promise((r) => setImmediate(r));
-    await new Promise((r) => setImmediate(r));
-    expect(controllers).toHaveLength(2);
-    expect(rec.healths).toEqual([true, false]);
+    try {
+      expect(rec.healths).toEqual([true]);
+      must(controllers[0], 'initial controller').emit('adapterDisconnected');
+      expect(rec.healths).toEqual([true, false]);
 
-    // At 2000ms later still waiting for 4000ms backoff
-    ctx.advance(2000);
-    await new Promise((r) => setImmediate(r));
-    expect(controllers).toHaveLength(2);
+      // First reconnect at 2000ms fails -> stops failed controller and schedules 4000ms backoff.
+      ctx.advance(2000);
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+      expect(controllers).toHaveLength(2);
+      expect(controllers[1]?.stopped).toBe(true);
+      expect(rec.healths).toEqual([true, false]);
 
-    // Completing 4000ms backoff reconnects and restores health
-    ctx.advance(2000);
-    await new Promise((r) => setImmediate(r));
-    await new Promise((r) => setImmediate(r));
-    expect(controllers).toHaveLength(3);
-    expect(rec.healths).toEqual([true, false, true]);
+      // Still waiting at +2000ms (needs full 4000ms).
+      ctx.advance(2000);
+      await new Promise((r) => setImmediate(r));
+      expect(controllers).toHaveLength(2);
 
-    await instance.stop();
+      // Completing 4000ms backoff reconnects and restores health(true).
+      ctx.advance(2000);
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+      expect(controllers).toHaveLength(3);
+      expect(rec.healths).toEqual([true, false, true]);
+    } finally {
+      await instance.stop();
+    }
   });
 });

@@ -1,13 +1,33 @@
-// TCP coordinator reachability probe and TI Z-Stack ZNP UNPI frame helpers.
-// Used during setup to confirm a network coordinator or serial-bridged USB stick answers before saving config.
+// TCP coordinator reachability probes and wire framing for TI Z-Stack (ZNP UNPI), Silicon Labs EmberZNet
+// (ASH v2 + EZSP VERSION), and dresden elektronik deCONZ (SLIP VERSION + DEVICE_STATE).
+// Every adapter requires a valid protocol reply (never succeeding on bare TCP connect), and non-destructively
+// checks whether the stick already holds a configured Zigbee network where the protocol supports reading it.
 import { Socket } from 'node:net';
-import type { ZigbeeAdapterKind, ZigbeeProbeResult } from './types.js';
+import type { ZigbeeAdapterKind, ZigbeeExistingNetworkStatus, ZigbeeProbeResult } from './types.js';
+
+// ---------------------------------------------------------------------------------------------------------------
+// TI Z-Stack ZNP UNPI framing
+// ---------------------------------------------------------------------------------------------------------------
 
 const UNPI_SOF = 0xfe;
 const ZNP_TYPE_SREQ = 0x01;
 const ZNP_TYPE_SRSP = 0x03;
 const ZNP_SUBSYS_SYS = 0x01;
 const ZNP_CMD_SYS_PING = 0x01;
+const ZNP_CMD_SYS_OSAL_NV_READ = 0x08;
+const ZNP_CMD_SYS_OSAL_NV_LENGTH = 0x13;
+
+export const ZNP_NV_NIB = 0x0021;
+export const ZNP_NV_HAS_CONFIGURED_ZSTACK3 = 0x0060;
+export const ZNP_NV_HAS_CONFIGURED_ZSTACK1 = 0x0f00;
+export const ZNP_HAS_CONFIGURED_VALUE = 0x55;
+
+export interface DecodedZnpFrame {
+  type: number;
+  subsystem: number;
+  commandId: number;
+  data: Buffer;
+}
 
 /** Computes the XOR frame check sequence over length, cmd0, cmd1 and data bytes (TI ZNP UNPI spec). */
 export function znpChecksum(bytes: Uint8Array): number {
@@ -36,41 +56,297 @@ export function encodeZnpFrame(
 /** Pre-encoded ZNP `SYS:ping` SREQ frame (`FE 00 21 01 20`). */
 export const ZNP_SYS_PING_FRAME = encodeZnpFrame(ZNP_TYPE_SREQ, ZNP_SUBSYS_SYS, ZNP_CMD_SYS_PING);
 
-/** Parses a complete TI Z-Stack ZNP UNPI frame from a buffer, returning null if incomplete or invalid. */
-export function decodeZnpFrame(buf: Uint8Array): {
-  type: number;
-  subsystem: number;
-  commandId: number;
-  data: Buffer;
-} | null {
-  const sofIdx = buf.indexOf(UNPI_SOF);
-  if (sofIdx < 0 || buf.length - sofIdx < 5) return null;
-  const len = buf[sofIdx + 1] ?? 0;
-  const frameLen = 4 + len + 1;
-  if (buf.length - sofIdx < frameLen) return null;
-  const body = buf.subarray(sofIdx + 1, sofIdx + 4 + len);
-  const expectedFcs = znpChecksum(body);
-  if (buf[sofIdx + 4 + len] !== expectedFcs) return null;
-  const cmd0 = buf[sofIdx + 2] ?? 0;
-  return {
-    type: (cmd0 & 0xe0) >> 5,
-    subsystem: cmd0 & 0x1f,
-    commandId: buf[sofIdx + 3] ?? 0,
-    data: Buffer.from(buf.subarray(sofIdx + 4, sofIdx + 4 + len)),
-  };
+/** Encodes a ZNP `SYS:osalNvRead` SREQ frame for a 16-bit NV item ID and 8-bit offset. */
+export function encodeZnpOsalNvRead(nvId: number, offset = 0): Buffer {
+  const data = Buffer.alloc(3);
+  data.writeUInt16LE(nvId & 0xffff, 0);
+  data.writeUInt8(offset & 0xff, 2);
+  return encodeZnpFrame(ZNP_TYPE_SREQ, ZNP_SUBSYS_SYS, ZNP_CMD_SYS_OSAL_NV_READ, data);
+}
+
+/** Encodes a ZNP `SYS:osalNvLength` SREQ frame for a 16-bit NV item ID. */
+export function encodeZnpOsalNvLength(nvId: number): Buffer {
+  const data = Buffer.alloc(2);
+  data.writeUInt16LE(nvId & 0xffff, 0);
+  return encodeZnpFrame(ZNP_TYPE_SREQ, ZNP_SUBSYS_SYS, ZNP_CMD_SYS_OSAL_NV_LENGTH, data);
+}
+
+/** Parses the first complete valid ZNP UNPI frame from a buffer, returning null if incomplete or invalid. */
+export function decodeZnpFrame(buf: Uint8Array): DecodedZnpFrame | null {
+  const { frames } = decodeZnpFrames(Buffer.from(buf));
+  return frames[0] ?? null;
+}
+
+/** Extracts all complete valid ZNP UNPI frames from a stream buffer and returns any incomplete tail. */
+export function decodeZnpFrames(buf: Buffer): { frames: DecodedZnpFrame[]; rest: Buffer } {
+  const frames: DecodedZnpFrame[] = [];
+  let offset = 0;
+  while (offset < buf.length) {
+    const sofIdx = buf.indexOf(UNPI_SOF, offset);
+    if (sofIdx < 0) {
+      return { frames, rest: Buffer.alloc(0) };
+    }
+    if (buf.length - sofIdx < 5) {
+      return { frames, rest: buf.subarray(sofIdx) };
+    }
+    const len = buf[sofIdx + 1] ?? 0;
+    const frameLen = 4 + len + 1;
+    if (buf.length - sofIdx < frameLen) {
+      return { frames, rest: buf.subarray(sofIdx) };
+    }
+    const body = buf.subarray(sofIdx + 1, sofIdx + 4 + len);
+    const expectedFcs = znpChecksum(body);
+    if (buf[sofIdx + 4 + len] !== expectedFcs) {
+      offset = sofIdx + 1;
+      continue;
+    }
+    const cmd0 = buf[sofIdx + 2] ?? 0;
+    frames.push({
+      type: (cmd0 & 0xe0) >> 5,
+      subsystem: cmd0 & 0x1f,
+      commandId: buf[sofIdx + 3] ?? 0,
+      data: Buffer.from(buf.subarray(sofIdx + 4, sofIdx + 4 + len)),
+    });
+    offset = sofIdx + frameLen;
+  }
+  return { frames, rest: Buffer.alloc(0) };
 }
 
 /** Returns true when `buf` contains a valid ZNP `SYS:ping` SRSP (`FE 02 61 01 <capLo> <capHi> <fcs>`). */
 export function isZnpPingResponse(buf: Uint8Array): boolean {
-  const frame = decodeZnpFrame(buf);
-  return (
-    frame !== null &&
-    frame.type === ZNP_TYPE_SRSP &&
-    frame.subsystem === ZNP_SUBSYS_SYS &&
-    frame.commandId === ZNP_CMD_SYS_PING &&
-    frame.data.length >= 2
+  const { frames } = decodeZnpFrames(Buffer.from(buf));
+  return frames.some(
+    (frame) =>
+      frame.type === ZNP_TYPE_SRSP &&
+      frame.subsystem === ZNP_SUBSYS_SYS &&
+      frame.commandId === ZNP_CMD_SYS_PING &&
+      frame.data.length >= 2,
   );
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Silicon Labs EmberZNet ASH v2 + EZSP VERSION framing
+// ---------------------------------------------------------------------------------------------------------------
+
+const ASH_FLAG = 0x7e;
+const ASH_ESC = 0x7d;
+const ASH_FLIP = 0x20;
+const ASH_CANCEL = 0x1a;
+const ASH_CTRL_RST = 0xc0;
+const ASH_CTRL_RSTACK = 0xc1;
+const ASH_VERSION = 0x02;
+const ASH_RESERVED = new Set([0x7e, 0x11, 0x13, 0x7d, 0x18, 0x1a]);
+
+/** Standard CRC-16/CCITT-FALSE (init 0xFFFF, polynomial 0x1021) used by ASH v2 frames. */
+export function ashCrc16(bytes: Uint8Array): number {
+  let crc = 0xffff;
+  for (const byte of bytes) {
+    crc ^= byte << 8;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc & 0x8000) !== 0 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+  }
+  return crc;
+}
+
+/** ASH v2 data field pseudo-randomisation (LFSR seed 0x42, polynomial 0xB8). Symmetric for TX and RX. */
+export function ashRandomize(bytes: Uint8Array): Buffer {
+  const out = Buffer.alloc(bytes.length);
+  let rand = 0x42;
+  for (let i = 0; i < bytes.length; i++) {
+    out[i] = (bytes[i] ?? 0) ^ rand;
+    rand = (rand & 0x01) !== 0 ? (rand >> 1) ^ 0xb8 : rand >> 1;
+  }
+  return out;
+}
+
+function ashStuff(bytes: Uint8Array): Buffer {
+  const out: number[] = [];
+  for (const b of bytes) {
+    if (ASH_RESERVED.has(b)) {
+      out.push(ASH_ESC, b ^ ASH_FLIP);
+    } else {
+      out.push(b);
+    }
+  }
+  return Buffer.from(out);
+}
+
+function ashUnstuff(bytes: Uint8Array): Buffer | null {
+  const out: number[] = [];
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i] ?? 0;
+    if (b === ASH_ESC) {
+      i += 1;
+      if (i >= bytes.length) return null;
+      out.push((bytes[i] ?? 0) ^ ASH_FLIP);
+    } else {
+      out.push(b);
+    }
+  }
+  return Buffer.from(out);
+}
+
+/** Encodes an ASH v2 frame (randomising DATA frame payloads when `(control & 0x80) === 0`). */
+export function encodeAshFrame(control: number, data?: Uint8Array, prefixCancel = false): Buffer {
+  const isData = (control & 0x80) === 0;
+  const bodyData =
+    data && data.length > 0 ? (isData ? ashRandomize(data) : Buffer.from(data)) : Buffer.alloc(0);
+  const raw = Buffer.concat([Buffer.from([control]), bodyData]);
+  const crc = ashCrc16(raw);
+  const withCrc = Buffer.concat([raw, Buffer.from([(crc >> 8) & 0xff, crc & 0xff])]);
+  const stuffed = ashStuff(withCrc);
+  return prefixCancel
+    ? Buffer.concat([Buffer.from([ASH_CANCEL]), stuffed, Buffer.from([ASH_FLAG])])
+    : Buffer.concat([stuffed, Buffer.from([ASH_FLAG])]);
+}
+
+/** ASH v2 host reset frame (`1A C0 38 BC 7E`). */
+export const ASH_RST_FRAME = encodeAshFrame(ASH_CTRL_RST, undefined, true);
+
+/** ASH DATA frame 0 carrying the legacy EZSP `version(4)` request (`seq=0, ctrl=0, id=0, desired=4`). */
+export const EMBER_EZSP_VERSION_FRAME = encodeAshFrame(0x00, Buffer.from([0x00, 0x00, 0x00, 0x04]));
+
+export interface DecodedAshFrame {
+  control: number;
+  data: Buffer;
+}
+
+/** Extracts complete CRC-verified ASH v2 frames from a stream buffer (de-randomising DATA frames). */
+export function decodeAshFrames(buf: Buffer): { frames: DecodedAshFrame[]; rest: Buffer } {
+  const frames: DecodedAshFrame[] = [];
+  let start = 0;
+  while (start < buf.length) {
+    const flagIdx = buf.indexOf(ASH_FLAG, start);
+    if (flagIdx < 0) {
+      return { frames, rest: buf.subarray(start) };
+    }
+    let slice = buf.subarray(start, flagIdx);
+    start = flagIdx + 1;
+    const cancelIdx = slice.lastIndexOf(ASH_CANCEL);
+    if (cancelIdx >= 0) {
+      slice = slice.subarray(cancelIdx + 1);
+    }
+    if (slice.length < 3) continue;
+    const unstuffed = ashUnstuff(slice);
+    if (!unstuffed || unstuffed.length < 3) continue;
+    const payloadWithCtrl = unstuffed.subarray(0, unstuffed.length - 2);
+    const rxCrc = ((unstuffed[unstuffed.length - 2] ?? 0) << 8) | (unstuffed[unstuffed.length - 1] ?? 0);
+    if (ashCrc16(payloadWithCtrl) !== rxCrc) continue;
+    const control = payloadWithCtrl[0] ?? 0;
+    const rawData = payloadWithCtrl.subarray(1);
+    const isData = (control & 0x80) === 0;
+    frames.push({
+      control,
+      data: isData ? ashRandomize(rawData) : Buffer.from(rawData),
+    });
+  }
+  return { frames, rest: Buffer.alloc(0) };
+}
+
+function isAshRstack(frame: DecodedAshFrame): boolean {
+  return frame.control === ASH_CTRL_RSTACK && frame.data.length >= 2 && frame.data[0] === ASH_VERSION;
+}
+
+function isEzspVersionResponse(frame: DecodedAshFrame): boolean {
+  if ((frame.control & 0x80) !== 0) return false;
+  const d = frame.data;
+  // Legacy EZSP VERSION response: [seq, frameControl (bit 7 = 1), frameId (0x00), protocolVersion, stackType, stackVerLo, stackVerHi]
+  return d.length >= 7 && (d[1] ?? 0) >= 0x80 && d[2] === 0x00 && (d[3] ?? 0) >= 4;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// dresden elektronik deCONZ SLIP framing (VERSION 0x0D & DEVICE_STATE 0x07)
+// ---------------------------------------------------------------------------------------------------------------
+
+const SLIP_END = 0xc0;
+const SLIP_ESC = 0xdb;
+const SLIP_ESC_END = 0xdc;
+const SLIP_ESC_ESC = 0xdd;
+
+const DECONZ_CMD_DEVICE_STATE = 0x07;
+const DECONZ_CMD_VERSION = 0x0d;
+
+/** Computes the 16-bit little-endian two's-complement checksum used by deCONZ serial frames. */
+export function deconzChecksum(bytes: Uint8Array): Buffer {
+  let sum = 0;
+  for (const b of bytes) sum += b;
+  const crc = (~sum + 1) & 0xffff;
+  return Buffer.from([crc & 0xff, (crc >> 8) & 0xff]);
+}
+
+/** Encodes a deCONZ command frame with 2-byte checksum and SLIP delimiters. */
+export function encodeDeconzFrame(payload: Uint8Array): Buffer {
+  const frame = Buffer.concat([Buffer.from(payload), deconzChecksum(payload)]);
+  const out: number[] = [SLIP_END];
+  for (const b of frame) {
+    if (b === SLIP_END) out.push(SLIP_ESC, SLIP_ESC_END);
+    else if (b === SLIP_ESC) out.push(SLIP_ESC, SLIP_ESC_ESC);
+    else out.push(b);
+  }
+  out.push(SLIP_END);
+  return Buffer.from(out);
+}
+
+/** Decodes complete checksum-verified deCONZ SLIP frames from a stream buffer. */
+export function decodeDeconzFrames(buf: Buffer): { frames: Buffer[]; rest: Buffer } {
+  const frames: Buffer[] = [];
+  let start = 0;
+  while (start < buf.length) {
+    const endIdx = buf.indexOf(SLIP_END, start);
+    if (endIdx < 0) {
+      return { frames, rest: buf.subarray(start) };
+    }
+    const raw = buf.subarray(start, endIdx);
+    start = endIdx + 1;
+    if (raw.length < 4) continue;
+
+    const decoded: number[] = [];
+    let valid = true;
+    for (let i = 0; i < raw.length; i++) {
+      const b = raw[i] ?? 0;
+      if (b === SLIP_ESC) {
+        i += 1;
+        if (i >= raw.length) {
+          valid = false;
+          break;
+        }
+        const esc = raw[i] ?? 0;
+        if (esc === SLIP_ESC_END) decoded.push(SLIP_END);
+        else if (esc === SLIP_ESC_ESC) decoded.push(SLIP_ESC);
+        else {
+          valid = false;
+          break;
+        }
+      } else {
+        decoded.push(b);
+      }
+    }
+    if (!valid || decoded.length < 4) continue;
+    const frameBuf = Buffer.from(decoded);
+    const body = frameBuf.subarray(0, frameBuf.length - 2);
+    const expected = deconzChecksum(body);
+    if (frameBuf[frameBuf.length - 2] !== expected[0] || frameBuf[frameBuf.length - 1] !== expected[1]) {
+      continue;
+    }
+    frames.push(body);
+  }
+  return { frames, rest: Buffer.alloc(0) };
+}
+
+/** deCONZ `VERSION` (`0x0D`) request frame (seq=1). */
+export const DECONZ_VERSION_FRAME = encodeDeconzFrame(
+  Buffer.from([DECONZ_CMD_VERSION, 0x01, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00]),
+);
+
+/** deCONZ `DEVICE_STATE` (`0x07`) request frame (seq=2). */
+export const DECONZ_DEVICE_STATE_FRAME = encodeDeconzFrame(
+  Buffer.from([DECONZ_CMD_DEVICE_STATE, 0x02, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00]),
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Socket probe runner
+// ---------------------------------------------------------------------------------------------------------------
 
 export class ZigbeeProbeError extends Error {
   readonly code: 'not_reached' | 'timed_out';
@@ -80,10 +356,343 @@ export class ZigbeeProbeError extends Error {
   }
 }
 
+interface ProbeSession {
+  socket: Socket;
+  write(data: Buffer): void;
+  readChunk(timeoutMs: number): Promise<Buffer>;
+  close(): void;
+}
+
+async function openProbeSession(
+  host: string,
+  port: number,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ProbeSession> {
+  if (signal?.aborted) {
+    throw new ZigbeeProbeError('timed_out', 'Setup aborted.');
+  }
+
+  const socket = await new Promise<Socket>((resolve, reject) => {
+    const sock = new Socket();
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      sock.destroy();
+      reject(new ZigbeeProbeError('timed_out', 'Setup aborted.'));
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      sock.destroy();
+      reject(new ZigbeeProbeError('timed_out', `Timed out connecting to ${host}:${port}.`));
+    }, timeoutMs);
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    sock.once('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      sock.destroy();
+      reject(new ZigbeeProbeError('not_reached', err.message || `Could not reach ${host}:${port}.`));
+    });
+
+    sock.once('connect', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      resolve(sock);
+    });
+
+    sock.connect(port, host);
+  });
+
+  const queue: Buffer[] = [];
+  let closed = false;
+  let closeError: string | null = null;
+  let waiter: {
+    resolve: (b: Buffer) => void;
+    reject: (err: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
+
+  const flushError = (code: 'not_reached' | 'timed_out', msg: string) => {
+    closed = true;
+    closeError = msg;
+    if (waiter) {
+      const w = waiter;
+      waiter = null;
+      clearTimeout(w.timer);
+      w.reject(new ZigbeeProbeError(code, msg));
+    }
+  };
+
+  socket.on('data', (chunk) => {
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    if (waiter) {
+      const w = waiter;
+      waiter = null;
+      clearTimeout(w.timer);
+      w.resolve(buf);
+    } else {
+      queue.push(buf);
+    }
+  });
+  socket.on('error', (err) => flushError('not_reached', err.message || 'Coordinator connection failed.'));
+  socket.on('close', () => flushError('not_reached', 'Coordinator closed the connection before answering.'));
+
+  const onAbort = () => {
+    flushError('timed_out', 'Setup aborted.');
+    socket.destroy();
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  return {
+    socket,
+    write(data: Buffer) {
+      socket.write(data);
+    },
+    readChunk(ms: number): Promise<Buffer> {
+      const queued = queue.shift();
+      if (queued) return Promise.resolve(queued);
+      if (closed) {
+        return Promise.reject(new ZigbeeProbeError('not_reached', closeError ?? 'Connection closed.'));
+      }
+      if (signal?.aborted) {
+        return Promise.reject(new ZigbeeProbeError('timed_out', 'Setup aborted.'));
+      }
+      return new Promise<Buffer>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (waiter?.timer === timer) {
+            waiter = null;
+            reject(new ZigbeeProbeError('timed_out', 'Coordinator did not answer in time.'));
+          }
+        }, ms);
+        waiter = { resolve, reject, timer };
+      });
+    },
+    close() {
+      signal?.removeEventListener('abort', onAbort);
+      if (waiter) {
+        clearTimeout(waiter.timer);
+        waiter = null;
+      }
+      socket.removeAllListeners();
+      socket.destroy();
+    },
+  };
+}
+
+async function waitForZnpFrame(
+  session: ProbeSession,
+  state: { buf: Buffer },
+  predicate: (frame: DecodedZnpFrame) => boolean,
+  timeoutMs: number,
+): Promise<DecodedZnpFrame> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const { frames, rest } = decodeZnpFrames(state.buf);
+    state.buf = rest;
+    const match = frames.find(predicate);
+    if (match) return match;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw new ZigbeeProbeError('timed_out', 'Z-Stack coordinator did not answer SYS:ping.');
+    }
+    const chunk = await session.readChunk(remaining);
+    state.buf = Buffer.concat([state.buf, chunk]);
+  }
+}
+
+async function probeZStackSession(session: ProbeSession, timeoutMs: number): Promise<ZigbeeProbeResult> {
+  const rxState = { buf: Buffer.alloc(0) };
+
+  // 1. Require a valid ZNP SYS:ping SRSP.
+  session.write(ZNP_SYS_PING_FRAME);
+  await waitForZnpFrame(
+    session,
+    rxState,
+    (f) =>
+      f.type === ZNP_TYPE_SRSP &&
+      f.subsystem === ZNP_SUBSYS_SYS &&
+      f.commandId === ZNP_CMD_SYS_PING &&
+      f.data.length >= 2,
+    timeoutMs,
+  );
+
+  // 2. Non-destructively read ZNP NV items (`hasConfigured` and `NIB`) to see whether the stick holds a network.
+  const nvTimeout = Math.min(600, timeoutMs);
+  let existingNetwork: ZigbeeExistingNetworkStatus = 'unknown';
+
+  const readNvByte = async (nvId: number): Promise<Buffer | null> => {
+    session.write(encodeZnpOsalNvRead(nvId, 0));
+    const rsp = await waitForZnpFrame(
+      session,
+      rxState,
+      (f) =>
+        f.type === ZNP_TYPE_SRSP &&
+        f.subsystem === ZNP_SUBSYS_SYS &&
+        f.commandId === ZNP_CMD_SYS_OSAL_NV_READ,
+      nvTimeout,
+    );
+    const status = rsp.data[0] ?? 1;
+    const len = rsp.data[1] ?? 0;
+    if (status !== 0 || len === 0 || rsp.data.length < 2 + len) return null;
+    return rsp.data.subarray(2, 2 + len);
+  };
+
+  try {
+    const cfg3 = await readNvByte(ZNP_NV_HAS_CONFIGURED_ZSTACK3);
+    if (cfg3 && cfg3[0] === ZNP_HAS_CONFIGURED_VALUE) {
+      existingNetwork = 'present';
+    } else {
+      const cfg1 = await readNvByte(ZNP_NV_HAS_CONFIGURED_ZSTACK1);
+      if (cfg1 && cfg1[0] === ZNP_HAS_CONFIGURED_VALUE) {
+        existingNetwork = 'present';
+      } else {
+        session.write(encodeZnpOsalNvLength(ZNP_NV_NIB));
+        const lenRsp = await waitForZnpFrame(
+          session,
+          rxState,
+          (f) =>
+            f.type === ZNP_TYPE_SRSP &&
+            f.subsystem === ZNP_SUBSYS_SYS &&
+            f.commandId === ZNP_CMD_SYS_OSAL_NV_LENGTH &&
+            f.data.length >= 2,
+          nvTimeout,
+        );
+        const nibLength = lenRsp.data.readUInt16LE(0);
+        if (nibLength === 0) {
+          existingNetwork = 'none';
+        } else {
+          const nibSample = await readNvByte(ZNP_NV_NIB);
+          const hasData = Boolean(nibSample?.some((b) => b !== 0x00 && b !== 0xff));
+          existingNetwork = hasData ? 'present' : 'none';
+        }
+      }
+    }
+  } catch {
+    // NV check is best-effort once SYS:ping succeeded; treat unreadable NVRAM as unknown.
+    existingNetwork = 'unknown';
+  }
+
+  return { reachable: true, detectedAdapter: 'zstack', existingNetwork };
+}
+
+async function waitForAshFrame(
+  session: ProbeSession,
+  state: { buf: Buffer },
+  predicate: (frame: DecodedAshFrame) => boolean,
+  timeoutMs: number,
+  timeoutMsg: string,
+): Promise<DecodedAshFrame> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const { frames, rest } = decodeAshFrames(state.buf);
+    state.buf = rest;
+    const match = frames.find(predicate);
+    if (match) return match;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw new ZigbeeProbeError('timed_out', timeoutMsg);
+    }
+    const chunk = await session.readChunk(remaining);
+    state.buf = Buffer.concat([state.buf, chunk]);
+  }
+}
+
+async function probeEmberSession(session: ProbeSession, timeoutMs: number): Promise<ZigbeeProbeResult> {
+  const rxState = { buf: Buffer.alloc(0) };
+
+  // 1. ASH v2 reset handshake -> require RSTACK.
+  session.write(ASH_RST_FRAME);
+  await waitForAshFrame(
+    session,
+    rxState,
+    isAshRstack,
+    timeoutMs,
+    'Ember coordinator did not reply to ASH reset with RSTACK.',
+  );
+
+  // 2. EZSP VERSION request -> require a valid EZSP VERSION response.
+  session.write(EMBER_EZSP_VERSION_FRAME);
+  await waitForAshFrame(
+    session,
+    rxState,
+    isEzspVersionResponse,
+    timeoutMs,
+    'Ember coordinator did not reply to EZSP version request.',
+  );
+
+  return { reachable: true, detectedAdapter: 'ember', existingNetwork: 'unknown' };
+}
+
+async function waitForDeconzFrame(
+  session: ProbeSession,
+  state: { buf: Buffer },
+  predicate: (frame: Buffer) => boolean,
+  timeoutMs: number,
+  timeoutMsg: string,
+): Promise<Buffer> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const { frames, rest } = decodeDeconzFrames(state.buf);
+    state.buf = rest;
+    const match = frames.find(predicate);
+    if (match) return match;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw new ZigbeeProbeError('timed_out', timeoutMsg);
+    }
+    const chunk = await session.readChunk(remaining);
+    state.buf = Buffer.concat([state.buf, chunk]);
+  }
+}
+
+async function probeDeconzSession(session: ProbeSession, timeoutMs: number): Promise<ZigbeeProbeResult> {
+  const rxState = { buf: Buffer.alloc(0) };
+
+  // 1. Require a valid deCONZ VERSION (0x0D) response.
+  session.write(DECONZ_VERSION_FRAME);
+  await waitForDeconzFrame(
+    session,
+    rxState,
+    (f) => f.length >= 9 && f[0] === DECONZ_CMD_VERSION && f[2] === 0x00 && f.readUInt32LE(5) > 0,
+    timeoutMs,
+    'deCONZ coordinator did not reply with a valid firmware version.',
+  );
+
+  // 2. Non-destructively read DEVICE_STATE (0x07) to check whether the stick is connected to a network.
+  let existingNetwork: ZigbeeExistingNetworkStatus = 'unknown';
+  try {
+    session.write(DECONZ_DEVICE_STATE_FRAME);
+    const stateRsp = await waitForDeconzFrame(
+      session,
+      rxState,
+      (f) => f.length >= 6 && f[0] === DECONZ_CMD_DEVICE_STATE && f[2] === 0x00,
+      Math.min(600, timeoutMs),
+      'Timed out reading deCONZ device state.',
+    );
+    const netState = (stateRsp[5] ?? 0) & 0x03;
+    // NetworkState.Connected === 2
+    existingNetwork = netState === 2 ? 'present' : 'none';
+  } catch {
+    existingNetwork = 'unknown';
+  }
+
+  return { reachable: true, detectedAdapter: 'deconz', existingNetwork };
+}
+
 /**
- * Verifies TCP reachability of a network coordinator or serial-bridged USB stick.
- * For Z-Stack coordinators, sends a non-destructive `SYS:ping` frame after connect and recognises its SRSP
- * within a brief window without resetting or disturbing an active network.
+ * Verifies TCP reachability and protocol identity of a network coordinator or serial-bridged USB stick.
+ * Requires a valid protocol reply (`SYS:ping` on Z-Stack, ASH RSTACK + EZSP version on Ember, SLIP version on
+ * deCONZ) and checks for an existing Zigbee network on the stick where supported.
  */
 export async function probeZigbeeTcp(
   host: string,
@@ -91,76 +700,16 @@ export async function probeZigbeeTcp(
   options: { adapter: ZigbeeAdapterKind; timeoutMs: number; signal?: AbortSignal },
 ): Promise<ZigbeeProbeResult> {
   const { adapter, timeoutMs, signal } = options;
-  if (signal?.aborted) {
-    throw new ZigbeeProbeError('timed_out', 'Setup aborted.');
+  const session = await openProbeSession(host, port, timeoutMs, signal);
+  try {
+    if (adapter === 'zstack') {
+      return await probeZStackSession(session, timeoutMs);
+    }
+    if (adapter === 'ember') {
+      return await probeEmberSession(session, timeoutMs);
+    }
+    return await probeDeconzSession(session, timeoutMs);
+  } finally {
+    session.close();
   }
-
-  return await new Promise<ZigbeeProbeResult>((resolve, reject) => {
-    const socket = new Socket();
-    let settled = false;
-    let connected = false;
-    let rx = Buffer.alloc(0);
-
-    const cleanup = () => {
-      clearTimeout(connectTimer);
-      clearTimeout(pingTimer);
-      signal?.removeEventListener('abort', onAbort);
-      socket.removeAllListeners();
-      socket.destroy();
-    };
-
-    const fail = (code: 'not_reached' | 'timed_out', message: string) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(new ZigbeeProbeError(code, message));
-    };
-
-    const succeed = (result: ZigbeeProbeResult) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve(result);
-    };
-
-    const onAbort = () => fail('timed_out', 'Setup aborted.');
-    signal?.addEventListener('abort', onAbort, { once: true });
-
-    let pingTimer: ReturnType<typeof setTimeout> | undefined;
-    const connectTimer = setTimeout(() => {
-      if (!connected) {
-        fail('timed_out', `Timed out connecting to ${host}:${port}.`);
-      }
-    }, timeoutMs);
-
-    socket.once('error', (err) => {
-      if (!connected) {
-        fail('not_reached', err.message || `Could not reach ${host}:${port}.`);
-      } else {
-        succeed({ reachable: true });
-      }
-    });
-
-    socket.on('data', (chunk) => {
-      const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-      rx = Buffer.concat([rx, buf]);
-      if (isZnpPingResponse(rx)) {
-        succeed({ reachable: true, detectedAdapter: 'zstack' });
-      }
-    });
-
-    socket.once('connect', () => {
-      connected = true;
-      clearTimeout(connectTimer);
-      if (adapter === 'zstack') {
-        socket.write(ZNP_SYS_PING_FRAME);
-        // If a real Z-Stack coordinator answers SYS:ping we confirm immediately; otherwise TCP reachability succeeds.
-        pingTimer = setTimeout(() => succeed({ reachable: true }), Math.min(400, timeoutMs));
-      } else {
-        succeed({ reachable: true });
-      }
-    });
-
-    socket.connect(port, host);
-  });
 }

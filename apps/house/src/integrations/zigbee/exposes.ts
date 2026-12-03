@@ -1,7 +1,7 @@
 // Pure mapping between zigbee-herdsman-converters `exposes` / state dictionaries and Whombat's house model.
-// Aligns device classes, capability kinds, units, states, cover polarity (100 = open), door locks, and the
-// 1-4 primary readings cap (`matter: true`) with `apps/server/src/house/ha-mapper.ts` and `@whombat/core`.
-import type { HouseCapabilityMeta } from '@whombat/core';
+// Aligns device classes, capability kinds, `meta.nameKey`, owner-only setting `meta.haDomain`, cover polarity
+// (100 = open), door locks / garage openers, and the 1-4 primary readings cap (`matter: true`) with `@whombat/core`.
+import type { HouseCapabilityMeta, HouseNameKey, HousePhase } from '@whombat/core';
 import type {
   Binary as ZhcBinary,
   Climate as ZhcClimate,
@@ -33,12 +33,11 @@ export {
 const ACCESS_SET = 0b010;
 const MAX_MATTER_READINGS = 4;
 
-export const COORDINATOR_PERMIT_JOIN_KEY = 'permit_join';
 export const COORDINATOR_PAIRING_OPEN_KEY = 'pairing_open';
 
 export interface CapabilityBinding {
   capability: NativeCapability;
-  exposeType: ZhcExpose['type'] | 'coordinator_permit_join' | 'coordinator_pairing_open';
+  exposeType: ZhcExpose['type'] | 'coordinator_pairing_open';
   endpointName?: string;
   properties: string[];
   featureProps: {
@@ -93,69 +92,187 @@ function labelForExpose(
   return pretty.slice(0, 120);
 }
 
-const BINARY_SENSOR_MAP: Record<string, { deviceClass: string; priority?: number }> = {
-  water_leak: { deviceClass: 'moisture', priority: 1 },
-  water: { deviceClass: 'moisture', priority: 1 },
-  smoke: { deviceClass: 'smoke', priority: 1 },
-  carbon_monoxide: { deviceClass: 'carbon_monoxide', priority: 1 },
-  gas: { deviceClass: 'gas', priority: 1 },
-  sos: { deviceClass: 'safety', priority: 1 },
-  contact: { deviceClass: 'opening', priority: 2 },
-  window_open: { deviceClass: 'window', priority: 2 },
-  occupancy: { deviceClass: 'occupancy', priority: 2 },
-  presence: { deviceClass: 'presence', priority: 2 },
-  motion: { deviceClass: 'motion', priority: 2 },
-  vibration: { deviceClass: 'vibration', priority: 2 },
-  moving: { deviceClass: 'vibration', priority: 2 },
-  rain: { deviceClass: 'moisture', priority: 3 },
-  noise_detected: { deviceClass: 'sound', priority: 3 },
-  consumer_connected: { deviceClass: 'plug' },
-  battery_low: { deviceClass: 'battery' },
-  tamper: { deviceClass: 'tamper' },
+/** Extracts a 1-based channel/outlet number from a ZHC endpoint name (`l1`, `l2`, `1`, `button_2`). */
+function extractEndpointNumber(endpointName?: string): number | undefined {
+  if (!endpointName) return undefined;
+  const match = /^(?:l|ch|ep|out|relay|switch|button)?[_-]?(\d+)$/i.exec(endpointName.trim());
+  if (!match?.[1]) return undefined;
+  const num = Number.parseInt(match[1], 10);
+  return Number.isInteger(num) && num >= 1 ? num : undefined;
+}
+
+const BINARY_SENSOR_MAP: Record<string, { deviceClass: string; nameKey: HouseNameKey; priority?: number }> = {
+  water_leak: { deviceClass: 'moisture', nameKey: 'water_leak', priority: 1 },
+  water: { deviceClass: 'moisture', nameKey: 'water_leak', priority: 1 },
+  smoke: { deviceClass: 'smoke', nameKey: 'smoke', priority: 1 },
+  carbon_monoxide: { deviceClass: 'carbon_monoxide', nameKey: 'carbon_monoxide', priority: 1 },
+  gas: { deviceClass: 'gas', nameKey: 'gas', priority: 1 },
+  sos: { deviceClass: 'safety', nameKey: 'safety', priority: 1 },
+  contact: { deviceClass: 'opening', nameKey: 'contact', priority: 2 },
+  window_open: { deviceClass: 'window', nameKey: 'window_open', priority: 2 },
+  occupancy: { deviceClass: 'occupancy', nameKey: 'occupancy', priority: 2 },
+  presence: { deviceClass: 'presence', nameKey: 'presence', priority: 2 },
+  motion: { deviceClass: 'motion', nameKey: 'motion', priority: 2 },
+  vibration: { deviceClass: 'vibration', nameKey: 'vibration', priority: 2 },
+  moving: { deviceClass: 'vibration', nameKey: 'vibration', priority: 2 },
+  rain: { deviceClass: 'moisture', nameKey: 'rain', priority: 3 },
+  noise_detected: { deviceClass: 'sound', nameKey: 'noise', priority: 3 },
+  consumer_connected: { deviceClass: 'plug', nameKey: 'outlet' },
+  battery_low: { deviceClass: 'battery', nameKey: 'battery_low' },
+  tamper: { deviceClass: 'tamper', nameKey: 'tamper' },
 };
 
 const NUMERIC_SENSOR_MAP: Record<
   string,
-  { kind: 'sensor' | 'energy'; deviceClass: string; defaultUnit?: string; priority?: number }
+  {
+    kind: 'sensor' | 'energy';
+    deviceClass: string | null;
+    nameKey: HouseNameKey;
+    phase?: HousePhase;
+    defaultUnit?: string;
+    priority?: number;
+  }
 > = {
-  temperature: { kind: 'sensor', deviceClass: 'temperature', defaultUnit: '°C', priority: 2 },
-  local_temperature: { kind: 'sensor', deviceClass: 'temperature', defaultUnit: '°C', priority: 2 },
-  humidity: { kind: 'sensor', deviceClass: 'humidity', defaultUnit: '%', priority: 2 },
-  illuminance: { kind: 'sensor', deviceClass: 'illuminance', defaultUnit: 'lx', priority: 2 },
-  co2: { kind: 'sensor', deviceClass: 'carbon_dioxide', defaultUnit: 'ppm', priority: 2 },
-  eco2: { kind: 'sensor', deviceClass: 'carbon_dioxide', defaultUnit: 'ppm', priority: 2 },
-  co: { kind: 'sensor', deviceClass: 'carbon_monoxide', defaultUnit: 'ppm', priority: 2 },
-  pm25: { kind: 'sensor', deviceClass: 'pm25', defaultUnit: 'µg/m³', priority: 2 },
-  aqi: { kind: 'sensor', deviceClass: 'aqi', priority: 2 },
-  power: { kind: 'energy', deviceClass: 'power', defaultUnit: 'W', priority: 3 },
-  power_phase_b: { kind: 'energy', deviceClass: 'power', defaultUnit: 'W' },
-  power_phase_c: { kind: 'energy', deviceClass: 'power', defaultUnit: 'W' },
-  power_apparent: { kind: 'energy', deviceClass: 'apparent_power', defaultUnit: 'VA' },
-  power_apparent_phase_b: { kind: 'energy', deviceClass: 'apparent_power', defaultUnit: 'VA' },
-  power_apparent_phase_c: { kind: 'energy', deviceClass: 'apparent_power', defaultUnit: 'VA' },
-  power_reactive: { kind: 'energy', deviceClass: 'reactive_power', defaultUnit: 'VAR' },
-  power_reactive_phase_b: { kind: 'energy', deviceClass: 'reactive_power', defaultUnit: 'VAR' },
-  power_reactive_phase_c: { kind: 'energy', deviceClass: 'reactive_power', defaultUnit: 'VAR' },
-  energy: { kind: 'energy', deviceClass: 'energy', defaultUnit: 'kWh', priority: 3 },
-  energy_produced: { kind: 'energy', deviceClass: 'energy', defaultUnit: 'kWh', priority: 3 },
-  produced_energy: { kind: 'energy', deviceClass: 'energy', defaultUnit: 'kWh', priority: 3 },
-  pressure: { kind: 'sensor', deviceClass: 'pressure', defaultUnit: 'hPa', priority: 3 },
-  soil_moisture: { kind: 'sensor', deviceClass: 'moisture', defaultUnit: '%', priority: 3 },
-  pm10: { kind: 'sensor', deviceClass: 'pm10', defaultUnit: 'µg/m³', priority: 3 },
-  pm1: { kind: 'sensor', deviceClass: 'pm1', defaultUnit: 'µg/m³', priority: 3 },
-  voc: { kind: 'sensor', deviceClass: 'volatile_organic_compounds', defaultUnit: 'µg/m³', priority: 3 },
-  noise: { kind: 'sensor', deviceClass: 'sound_pressure', defaultUnit: 'dBA', priority: 3 },
-  battery: { kind: 'sensor', deviceClass: 'battery', defaultUnit: '%', priority: 4 },
-  voltage: { kind: 'sensor', deviceClass: 'voltage', defaultUnit: 'V' },
-  voltage_phase_b: { kind: 'sensor', deviceClass: 'voltage', defaultUnit: 'V' },
-  voltage_phase_c: { kind: 'sensor', deviceClass: 'voltage', defaultUnit: 'V' },
-  current: { kind: 'sensor', deviceClass: 'current', defaultUnit: 'A' },
-  current_phase_b: { kind: 'sensor', deviceClass: 'current', defaultUnit: 'A' },
-  current_phase_c: { kind: 'sensor', deviceClass: 'current', defaultUnit: 'A' },
-  ac_frequency: { kind: 'sensor', deviceClass: 'frequency', defaultUnit: 'Hz' },
-  device_temperature: { kind: 'sensor', deviceClass: 'temperature', defaultUnit: '°C' },
-  cpu_temperature: { kind: 'sensor', deviceClass: 'temperature', defaultUnit: '°C' },
-  illuminance_raw: { kind: 'sensor', deviceClass: 'illuminance' },
+  temperature: {
+    kind: 'sensor',
+    deviceClass: 'temperature',
+    nameKey: 'temperature',
+    defaultUnit: '°C',
+    priority: 2,
+  },
+  local_temperature: {
+    kind: 'sensor',
+    deviceClass: 'temperature',
+    nameKey: 'temperature',
+    defaultUnit: '°C',
+    priority: 2,
+  },
+  humidity: { kind: 'sensor', deviceClass: 'humidity', nameKey: 'humidity', defaultUnit: '%', priority: 2 },
+  illuminance: {
+    kind: 'sensor',
+    deviceClass: 'illuminance',
+    nameKey: 'illuminance',
+    defaultUnit: 'lx',
+    priority: 2,
+  },
+  co2: { kind: 'sensor', deviceClass: 'carbon_dioxide', nameKey: 'co2', defaultUnit: 'ppm', priority: 2 },
+  eco2: { kind: 'sensor', deviceClass: 'carbon_dioxide', nameKey: 'co2', defaultUnit: 'ppm', priority: 2 },
+  co: {
+    kind: 'sensor',
+    deviceClass: 'carbon_monoxide',
+    nameKey: 'carbon_monoxide',
+    defaultUnit: 'ppm',
+    priority: 2,
+  },
+  pm25: { kind: 'sensor', deviceClass: 'pm25', nameKey: 'pm25', defaultUnit: 'µg/m³', priority: 2 },
+  aqi: { kind: 'sensor', deviceClass: 'aqi', nameKey: 'air_quality', priority: 2 },
+  power: { kind: 'energy', deviceClass: 'power', nameKey: 'power', defaultUnit: 'W', priority: 3 },
+  power_phase_b: { kind: 'energy', deviceClass: 'power', nameKey: 'power', phase: 'L2', defaultUnit: 'W' },
+  power_phase_c: { kind: 'energy', deviceClass: 'power', nameKey: 'power', phase: 'L3', defaultUnit: 'W' },
+  power_apparent: { kind: 'energy', deviceClass: 'apparent_power', nameKey: 'power', defaultUnit: 'VA' },
+  power_apparent_phase_b: {
+    kind: 'energy',
+    deviceClass: 'apparent_power',
+    nameKey: 'power',
+    phase: 'L2',
+    defaultUnit: 'VA',
+  },
+  power_apparent_phase_c: {
+    kind: 'energy',
+    deviceClass: 'apparent_power',
+    nameKey: 'power',
+    phase: 'L3',
+    defaultUnit: 'VA',
+  },
+  power_reactive: { kind: 'energy', deviceClass: 'reactive_power', nameKey: 'power', defaultUnit: 'VAR' },
+  power_reactive_phase_b: {
+    kind: 'energy',
+    deviceClass: 'reactive_power',
+    nameKey: 'power',
+    phase: 'L2',
+    defaultUnit: 'VAR',
+  },
+  power_reactive_phase_c: {
+    kind: 'energy',
+    deviceClass: 'reactive_power',
+    nameKey: 'power',
+    phase: 'L3',
+    defaultUnit: 'VAR',
+  },
+  energy: { kind: 'energy', deviceClass: 'energy', nameKey: 'energy', defaultUnit: 'kWh', priority: 3 },
+  energy_produced: {
+    kind: 'energy',
+    deviceClass: 'energy',
+    nameKey: 'energy',
+    defaultUnit: 'kWh',
+    priority: 3,
+  },
+  produced_energy: {
+    kind: 'energy',
+    deviceClass: 'energy',
+    nameKey: 'energy',
+    defaultUnit: 'kWh',
+    priority: 3,
+  },
+  pressure: { kind: 'sensor', deviceClass: 'pressure', nameKey: 'pressure', defaultUnit: 'hPa', priority: 3 },
+  soil_moisture: {
+    kind: 'sensor',
+    deviceClass: 'moisture',
+    nameKey: 'soil_moisture',
+    defaultUnit: '%',
+    priority: 3,
+  },
+  pm10: { kind: 'sensor', deviceClass: 'pm10', nameKey: 'pm10', defaultUnit: 'µg/m³', priority: 3 },
+  pm1: { kind: 'sensor', deviceClass: 'pm1', nameKey: 'pm1', defaultUnit: 'µg/m³', priority: 3 },
+  voc: {
+    kind: 'sensor',
+    deviceClass: 'volatile_organic_compounds',
+    nameKey: 'voc',
+    defaultUnit: 'µg/m³',
+    priority: 3,
+  },
+  noise: { kind: 'sensor', deviceClass: 'sound_pressure', nameKey: 'noise', defaultUnit: 'dBA', priority: 3 },
+  battery: { kind: 'sensor', deviceClass: 'battery', nameKey: 'battery', defaultUnit: '%', priority: 4 },
+  voltage: { kind: 'sensor', deviceClass: 'voltage', nameKey: 'voltage', defaultUnit: 'V' },
+  voltage_phase_b: {
+    kind: 'sensor',
+    deviceClass: 'voltage',
+    nameKey: 'voltage',
+    phase: 'L2',
+    defaultUnit: 'V',
+  },
+  voltage_phase_c: {
+    kind: 'sensor',
+    deviceClass: 'voltage',
+    nameKey: 'voltage',
+    phase: 'L3',
+    defaultUnit: 'V',
+  },
+  current: { kind: 'sensor', deviceClass: 'current', nameKey: 'current', defaultUnit: 'A' },
+  current_phase_b: {
+    kind: 'sensor',
+    deviceClass: 'current',
+    nameKey: 'current',
+    phase: 'L2',
+    defaultUnit: 'A',
+  },
+  current_phase_c: {
+    kind: 'sensor',
+    deviceClass: 'current',
+    nameKey: 'current',
+    phase: 'L3',
+    defaultUnit: 'A',
+  },
+  ac_frequency: { kind: 'sensor', deviceClass: 'frequency', nameKey: 'frequency', defaultUnit: 'Hz' },
+  device_temperature: {
+    kind: 'sensor',
+    deviceClass: 'temperature',
+    nameKey: 'temperature',
+    defaultUnit: '°C',
+  },
+  cpu_temperature: { kind: 'sensor', deviceClass: 'temperature', nameKey: 'temperature', defaultUnit: '°C' },
+  illuminance_raw: { kind: 'sensor', deviceClass: 'illuminance', nameKey: 'illuminance' },
+  linkquality: { kind: 'sensor', deviceClass: null, nameKey: 'link_quality', defaultUnit: 'lqi' },
 };
 
 const CONFIG_SWITCH_NAMES = new Set([
@@ -167,13 +284,74 @@ const CONFIG_SWITCH_NAMES = new Set([
   'button_lock',
   'eco_mode',
   'open_window',
+  'led',
+  'led_disabled_night',
+  'led_indication',
+  'indicator',
+  'indicator_mode',
+  'power_outage_memory',
+  'do_not_disturb',
+  'inching_control',
+  'overload_protection',
+  'backlight',
+  'flip_indicator_light',
+  'detach_relay',
+  'decoupled',
+  'auto_off',
+  'calibration',
+  'reverse_direction',
+  'motor_reversal',
+  'boost_heating',
+  'frost_protection',
+  'scale_protection',
+  'beep',
+  'tamper_alarm',
 ]);
+
+const CONFIG_SETTING_NAME_RE =
+  /(child_lock|button_lock|auto_lock|indicator|backlight|^led$|led_|_led$|power_outage|window_detection|valve_detection|calibration|decoupled|detach_relay|overload_protection|do_not_disturb|inching|frost_protection|scale_protection|reverse_direction|motor_reversal)/i;
+
+function isDeviceSettingSwitch(category: string | undefined, ...names: Array<string | undefined>): boolean {
+  if (category === 'config' || category === 'diagnostic') return true;
+  for (const name of names) {
+    if (name && (CONFIG_SWITCH_NAMES.has(name) || CONFIG_SETTING_NAME_RE.test(name))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function isExplicitSmartPlug(expose: ZhcSwitch, description: string): boolean {
   if (expose.homeassistant?.deviceClass === 'outlet') return true;
   if (expose.category === 'config' || expose.category === 'diagnostic') return false;
   if (/\b(door|gate|garage|lock|relay|in-wall|switch\s+module)\b/i.test(description)) return false;
   return /\b(smart\s+)?(plug|outlet|wall\s+plug|power\s+plug|socket\s+plug)\b/i.test(description);
+}
+
+/** Detects garage door or gate openers exposed as a writable binary (such as Tuya `trigger`) or switch. */
+function detectGarageOrGateOpener(
+  expose: { name?: string; property?: string; homeassistant?: { deviceClass?: string }; category?: string },
+  description: string,
+): 'garage' | 'gate' | null {
+  if (expose.category === 'config' || expose.category === 'diagnostic') return null;
+  const haDc = expose.homeassistant?.deviceClass?.toLowerCase();
+  if (haDc === 'garage') return 'garage';
+  if (haDc === 'gate') return 'gate';
+
+  const name = (expose.name ?? expose.property ?? '').toLowerCase();
+  if (
+    name !== 'trigger' &&
+    name !== 'state' &&
+    name !== 'open' &&
+    name !== 'garage_door_opener' &&
+    name !== 'door' &&
+    name !== 'garage'
+  ) {
+    return null;
+  }
+  if (/\bgarage(\s+door)?\b/i.test(description)) return 'garage';
+  if (/\bgate(\s+(opener|controller|motor))?\b/i.test(description)) return 'gate';
+  return null;
 }
 
 function inferCoverDeviceClass(expose: ZhcCover, description: string): string | null {
@@ -332,7 +510,7 @@ function mapSingleExpose(
     case 'fan':
       return mapFanExpose(expose, usedKeys);
     case 'binary':
-      return mapBinaryExpose(expose, usedKeys);
+      return mapBinaryExpose(expose, description, usedKeys);
     case 'numeric':
       return mapNumericExpose(expose, usedKeys);
     case 'enum':
@@ -347,7 +525,7 @@ function mapSingleExpose(
             kind: 'switch',
             name: labelForExpose(expose, 'Siren'),
             readOnly: false,
-            meta: { haDomain: 'siren', matter: false },
+            meta: { haDomain: 'siren', nameKey: 'siren', matter: false },
           },
           exposeType: 'composite',
           endpointName: expose.endpoint,
@@ -373,10 +551,13 @@ function mapLightExpose(expose: ZhcLight, usedKeys: Set<string>): CapabilityBind
 
   const stateProp = stateF?.property ?? (expose.endpoint ? `state_${expose.endpoint}` : 'state');
   const key = uniqueCapKey(usedKeys, stateProp, 'light');
+  const nameNumber = extractEndpointNumber(expose.endpoint);
 
   const minMireds = colorTempF?.value_min;
   const maxMireds = colorTempF?.value_max;
   const meta: Partial<HouseCapabilityMeta> = {
+    nameKey: 'light',
+    ...(nameNumber !== undefined ? { nameNumber } : {}),
     supportsBrightness: Boolean(brightnessF),
     supportsColorTemp: Boolean(colorTempF),
     supportsColor: Boolean(colorF),
@@ -420,31 +601,72 @@ function mapSwitchExpose(expose: ZhcSwitch, description: string, usedKeys: Set<s
   const stateProp =
     stateF?.property ?? expose.property ?? (expose.endpoint ? `state_${expose.endpoint}` : 'state');
   const key = uniqueCapKey(usedKeys, stateProp, 'switch');
-  const isConfig =
-    expose.category === 'config' ||
-    expose.category === 'diagnostic' ||
-    (stateF !== undefined && CONFIG_SWITCH_NAMES.has(stateF.name));
+  const isConfig = isDeviceSettingSwitch(
+    expose.category ?? stateF?.category,
+    stateF?.name,
+    stateF?.property,
+    expose.name,
+    expose.property,
+  );
   const isValve = expose.homeassistant?.type === 'valve';
   const isSiren = expose.homeassistant?.type === 'siren';
-  const isPlug = !isValve && !isSiren && stateF?.name === 'state' && isExplicitSmartPlug(expose, description);
+  const garageOrGate =
+    !isConfig && !isValve && !isSiren
+      ? detectGarageOrGateOpener(
+          {
+            name: stateF?.name ?? expose.name,
+            property: stateProp,
+            homeassistant: expose.homeassistant,
+            category: expose.category,
+          },
+          description,
+        )
+      : null;
+  const isPlug =
+    !isConfig &&
+    !isValve &&
+    !isSiren &&
+    !garageOrGate &&
+    stateF?.name === 'state' &&
+    isExplicitSmartPlug(expose, description);
   const access = stateF?.access ?? expose.access ?? ACCESS_SET;
   const readOnly = (access & ACCESS_SET) === 0;
+  const nameNumber = extractEndpointNumber(expose.endpoint);
+
+  let nameKey: HouseNameKey | undefined;
+  if (isValve) nameKey = 'valve';
+  else if (isSiren) nameKey = 'siren';
+  else if (garageOrGate === 'garage') nameKey = 'garage_door';
+  else if (garageOrGate === 'gate') nameKey = 'gate';
+  else if (isPlug) nameKey = 'outlet';
+  else if (!isConfig) nameKey = 'switch';
+
+  const fallbackLabel =
+    garageOrGate === 'garage'
+      ? 'Garage door'
+      : garageOrGate === 'gate'
+        ? 'Gate'
+        : isPlug
+          ? 'Plug'
+          : isValve
+            ? 'Valve'
+            : stateF?.label || 'Switch';
 
   return {
     capability: {
       key,
       kind: isValve ? 'valve' : 'switch',
       name: labelForExpose(
-        {
-          label: expose.label || (isPlug ? 'Plug' : isValve ? 'Valve' : stateF?.label || 'Switch'),
-          endpoint: expose.endpoint,
-        },
-        'Switch',
+        { label: garageOrGate ? fallbackLabel : expose.label || fallbackLabel, endpoint: expose.endpoint },
+        fallbackLabel,
       ),
       readOnly,
       meta: {
-        deviceClass: isPlug ? 'outlet' : (expose.homeassistant?.deviceClass ?? null),
-        ...(isSiren ? { haDomain: 'siren' } : {}),
+        deviceClass: garageOrGate ?? (isPlug ? 'outlet' : (expose.homeassistant?.deviceClass ?? null)),
+        ...(garageOrGate ? { doorKind: 'pulse' } : {}),
+        ...(isSiren ? { haDomain: 'siren' } : isConfig ? { haDomain: 'input_boolean' } : {}),
+        ...(nameKey ? { nameKey } : {}),
+        ...(nameNumber !== undefined ? { nameNumber } : {}),
         matter: !isConfig && !isSiren,
       },
     },
@@ -470,6 +692,10 @@ function mapCoverExpose(expose: ZhcCover, description: string, usedKeys: Set<str
     (expose.endpoint ? `cover_${expose.endpoint}` : 'position');
   const key = uniqueCapKey(usedKeys, preferredKey, 'cover');
   const supportsStop = stateF?.values ? stateF.values.some((v) => String(v).toUpperCase() === 'STOP') : true;
+  const deviceClass = inferCoverDeviceClass(expose, description);
+  const nameNumber = extractEndpointNumber(expose.endpoint);
+  const nameKey: HouseNameKey =
+    deviceClass === 'garage' ? 'garage_door' : deviceClass === 'gate' ? 'gate' : 'cover';
 
   const properties = [stateF?.property, positionF?.property, tiltF?.property].filter((p): p is string =>
     Boolean(p),
@@ -482,7 +708,9 @@ function mapCoverExpose(expose: ZhcCover, description: string, usedKeys: Set<str
       name: labelForExpose({ label: expose.label || 'Cover', endpoint: expose.endpoint }, 'Cover'),
       readOnly: false,
       meta: {
-        deviceClass: inferCoverDeviceClass(expose, description),
+        deviceClass,
+        nameKey,
+        ...(nameNumber !== undefined ? { nameNumber } : {}),
         supportsPosition: Boolean(positionF),
         supportsTilt: Boolean(tiltF),
         supportsStop,
@@ -516,6 +744,7 @@ function mapClimateExpose(expose: ZhcClimate, usedKeys: Set<string>): Capability
     systemModeF?.property ??
     (expose.endpoint ? `climate_${expose.endpoint}` : 'climate');
   const key = uniqueCapKey(usedKeys, preferredKey, 'climate');
+  const nameNumber = extractEndpointNumber(expose.endpoint);
   const properties = [
     localTempF?.property,
     setpointF?.property,
@@ -530,6 +759,8 @@ function mapClimateExpose(expose: ZhcClimate, usedKeys: Set<string>): Capability
       name: labelForExpose({ label: expose.label || 'Thermostat', endpoint: expose.endpoint }, 'Thermostat'),
       readOnly: false,
       meta: {
+        nameKey: 'thermostat',
+        ...(nameNumber !== undefined ? { nameNumber } : {}),
         unit: setpointF?.unit ?? localTempF?.unit ?? '°C',
         min: setpointF?.value_min ?? null,
         max: setpointF?.value_max ?? null,
@@ -562,6 +793,7 @@ function mapLockExpose(expose: ZhcLock, usedKeys: Set<string>): CapabilityBindin
   const key = uniqueCapKey(usedKeys, preferredKey, 'lock');
   const access = stateF?.access ?? expose.access ?? ACCESS_SET;
   const readOnly = (access & ACCESS_SET) === 0;
+  const nameNumber = extractEndpointNumber(expose.endpoint);
   const properties = [stateF?.property, lockStateF?.property].filter((p): p is string => Boolean(p));
 
   return {
@@ -573,6 +805,8 @@ function mapLockExpose(expose: ZhcLock, usedKeys: Set<string>): CapabilityBindin
       meta: {
         deviceClass: 'lock',
         doorKind: 'lock',
+        nameKey: 'lock',
+        ...(nameNumber !== undefined ? { nameNumber } : {}),
         needsCode: false,
         matter: true,
       },
@@ -601,6 +835,7 @@ function mapFanExpose(expose: ZhcFan, usedKeys: Set<string>): CapabilityBinding 
     speedF?.property ??
     (expose.endpoint ? `fan_${expose.endpoint}` : 'fan_state');
   const key = uniqueCapKey(usedKeys, preferredKey, 'fan');
+  const nameNumber = extractEndpointNumber(expose.endpoint);
   const properties = [stateF?.property, speedF?.property, modeF?.property].filter((p): p is string =>
     Boolean(p),
   );
@@ -612,6 +847,8 @@ function mapFanExpose(expose: ZhcFan, usedKeys: Set<string>): CapabilityBinding 
       name: labelForExpose({ label: expose.label || 'Fan', endpoint: expose.endpoint }, 'Fan'),
       readOnly: false,
       meta: {
+        nameKey: 'fan',
+        ...(nameNumber !== undefined ? { nameNumber } : {}),
         min: speedF?.value_min ?? null,
         max: speedF?.value_max ?? null,
         ...(modeF?.values ? { options: modeF.values.map(String) } : {}),
@@ -633,9 +870,10 @@ function mapFanExpose(expose: ZhcFan, usedKeys: Set<string>): CapabilityBinding 
   };
 }
 
-function mapBinaryExpose(expose: ZhcBinary, usedKeys: Set<string>): CapabilityBinding {
+function mapBinaryExpose(expose: ZhcBinary, description: string, usedKeys: Set<string>): CapabilityBinding {
   const writable = (expose.access & ACCESS_SET) !== 0;
   const key = uniqueCapKey(usedKeys, expose.property, 'binary');
+  const nameNumber = extractEndpointNumber(expose.endpoint);
 
   if (
     writable &&
@@ -649,7 +887,11 @@ function mapBinaryExpose(expose: ZhcBinary, usedKeys: Set<string>): CapabilityBi
         kind: 'valve',
         name: labelForExpose(expose, 'Valve'),
         readOnly: false,
-        meta: { matter: true },
+        meta: {
+          nameKey: 'valve',
+          ...(nameNumber !== undefined ? { nameNumber } : {}),
+          matter: true,
+        },
       },
       exposeType: 'binary',
       endpointName: expose.endpoint,
@@ -661,10 +903,35 @@ function mapBinaryExpose(expose: ZhcBinary, usedKeys: Set<string>): CapabilityBi
   }
 
   if (writable) {
-    const isConfig =
-      expose.category === 'config' ||
-      expose.category === 'diagnostic' ||
-      CONFIG_SWITCH_NAMES.has(expose.name);
+    // Garage door and gate openers exposed as a writable binary (e.g. Tuya `trigger`) classify as pulse doors.
+    const garageOrGate = detectGarageOrGateOpener(expose, description);
+    if (garageOrGate) {
+      const label = garageOrGate === 'garage' ? 'Garage door' : 'Gate';
+      const nameKey: HouseNameKey = garageOrGate === 'garage' ? 'garage_door' : 'gate';
+      return {
+        capability: {
+          key,
+          kind: 'switch',
+          name: labelForExpose({ label, endpoint: expose.endpoint }, label),
+          readOnly: false,
+          meta: {
+            deviceClass: garageOrGate,
+            doorKind: 'pulse',
+            nameKey,
+            ...(nameNumber !== undefined ? { nameNumber } : {}),
+            matter: true,
+          },
+        },
+        exposeType: 'binary',
+        endpointName: expose.endpoint,
+        properties: [expose.property],
+        featureProps: { state: expose.property },
+        binaryOn: expose.value_on,
+        binaryOff: expose.value_off,
+      };
+    }
+
+    const isConfig = isDeviceSettingSwitch(expose.category, expose.name, expose.property);
     return {
       capability: {
         key,
@@ -673,6 +940,8 @@ function mapBinaryExpose(expose: ZhcBinary, usedKeys: Set<string>): CapabilityBi
         readOnly: false,
         meta: {
           deviceClass: expose.homeassistant?.deviceClass ?? null,
+          ...(isConfig ? { haDomain: 'input_boolean' } : {}),
+          ...(nameNumber !== undefined ? { nameNumber } : {}),
           matter: !isConfig,
         },
       },
@@ -696,6 +965,8 @@ function mapBinaryExpose(expose: ZhcBinary, usedKeys: Set<string>): CapabilityBi
       readOnly: true,
       meta: {
         deviceClass,
+        ...(mapped?.nameKey ? { nameKey: mapped.nameKey } : {}),
+        ...(nameNumber !== undefined ? { nameNumber } : {}),
         matter: false,
       },
     },
@@ -712,6 +983,7 @@ function mapBinaryExpose(expose: ZhcBinary, usedKeys: Set<string>): CapabilityBi
 function mapNumericExpose(expose: ZhcNumeric, usedKeys: Set<string>): CapabilityBinding {
   const writable = (expose.access & ACCESS_SET) !== 0;
   const key = uniqueCapKey(usedKeys, expose.property, 'numeric');
+  const nameNumber = extractEndpointNumber(expose.endpoint);
 
   if (writable) {
     return {
@@ -726,6 +998,7 @@ function mapNumericExpose(expose: ZhcNumeric, usedKeys: Set<string>): Capability
           max: expose.value_max ?? null,
           step: expose.value_step ?? null,
           haDomain: 'number',
+          ...(nameNumber !== undefined ? { nameNumber } : {}),
           matter: false,
         },
       },
@@ -759,6 +1032,9 @@ function mapNumericExpose(expose: ZhcNumeric, usedKeys: Set<string>): Capability
         min: expose.value_min ?? null,
         max: expose.value_max ?? null,
         step: expose.value_step ?? null,
+        ...(mapped?.nameKey ? { nameKey: mapped.nameKey } : {}),
+        ...(mapped?.phase ? { phase: mapped.phase } : {}),
+        ...(nameNumber !== undefined ? { nameNumber } : {}),
         matter: false,
       },
     },
@@ -772,6 +1048,7 @@ function mapNumericExpose(expose: ZhcNumeric, usedKeys: Set<string>): Capability
 
 function mapEnumExpose(expose: ZhcEnum, usedKeys: Set<string>): CapabilityBinding | null {
   const key = uniqueCapKey(usedKeys, expose.property, 'enum');
+  const nameNumber = extractEndpointNumber(expose.endpoint);
 
   if (expose.name === 'action' || expose.property === 'action' || expose.property.startsWith('action_')) {
     return {
@@ -781,6 +1058,8 @@ function mapEnumExpose(expose: ZhcEnum, usedKeys: Set<string>): CapabilityBindin
         name: labelForExpose(expose, 'Button'),
         readOnly: true,
         meta: {
+          nameKey: 'button',
+          ...(nameNumber !== undefined ? { nameNumber } : {}),
           options: expose.values.map(String).slice(0, 64),
           matter: false,
         },
@@ -804,6 +1083,7 @@ function mapEnumExpose(expose: ZhcEnum, usedKeys: Set<string>): CapabilityBindin
         meta: {
           options: expose.values.map(String).slice(0, 64),
           haDomain: 'select',
+          ...(nameNumber !== undefined ? { nameNumber } : {}),
           matter: false,
         },
       },
@@ -820,7 +1100,10 @@ function mapEnumExpose(expose: ZhcEnum, usedKeys: Set<string>): CapabilityBindin
       kind: 'sensor',
       name: labelForExpose(expose, expose.name),
       readOnly: true,
-      meta: { matter: false },
+      meta: {
+        ...(nameNumber !== undefined ? { nameNumber } : {}),
+        matter: false,
+      },
     },
     exposeType: 'enum',
     endpointName: expose.endpoint,
@@ -829,38 +1112,25 @@ function mapEnumExpose(expose: ZhcEnum, usedKeys: Set<string>): CapabilityBindin
   };
 }
 
-/** Builds the Zigbee coordinator device exposing bounded pairing controls for the owner. */
+/**
+ * Builds the Zigbee coordinator device exposing only the read-only `pairing_open` reading.
+ * Opening a pairing window happens exclusively through the running instance's owner-initiated `beginSetup`.
+ */
 export function buildCoordinatorDevice(input: {
   ieeeAddr: string;
   name: string;
   model: string | null;
 }): MappedZigbeeDevice {
   const deviceKey = normalizeIeeeAddr(input.ieeeAddr);
-  const permitJoinCap: NativeCapability = {
-    key: COORDINATOR_PERMIT_JOIN_KEY,
-    kind: 'button',
-    name: 'Allow new devices',
-    readOnly: false,
-    meta: { matter: false },
-  };
   const pairingOpenCap: NativeCapability = {
     key: COORDINATOR_PAIRING_OPEN_KEY,
     kind: 'binary',
     name: 'Pairing open',
     readOnly: true,
-    meta: { deviceClass: 'running', matter: true },
+    meta: { deviceClass: 'running', nameKey: 'pairing_open', matter: true },
   };
 
   const bindings = new Map<string, CapabilityBinding>([
-    [
-      COORDINATOR_PERMIT_JOIN_KEY,
-      {
-        capability: permitJoinCap,
-        exposeType: 'coordinator_permit_join',
-        properties: [COORDINATOR_PERMIT_JOIN_KEY],
-        featureProps: {},
-      },
-    ],
     [
       COORDINATOR_PAIRING_OPEN_KEY,
       {
@@ -881,7 +1151,7 @@ export function buildCoordinatorDevice(input: {
       manufacturer: null,
       model: input.model?.slice(0, 120) ?? null,
       suggestedRoom: null,
-      capabilities: [permitJoinCap, pairingOpenCap],
+      capabilities: [pairingOpenCap],
     },
     bindings,
   };

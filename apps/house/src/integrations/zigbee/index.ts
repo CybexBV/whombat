@@ -9,6 +9,7 @@ export const zigbee = defineIntegration<ZigbeeConfig>({
   id: 'zigbee',
   configVersion: 1,
   sharing: 'takeover',
+  single: true,
   network: {
     mdns: [...ZIGBEE_MDNS_SERVICES],
     homePorts: [...ZIGBEE_HOME_PORTS],
