@@ -221,7 +221,9 @@ export function wordsFor(reg: VictronRegister, value: number): number[] {
   if (!Number.isFinite(value)) throw new VictronValueError('That isn’t a number.');
   const exact = value * reg.scale;
   const raw = Math.round(exact);
-  if (Math.abs(exact - raw) > 1e-6)
+  // Only floating-point noise is forgiven: a value that rounds onto another (a tiny limit onto 0, which a VE.Bus
+  // inverter/charger takes as passthrough) is refused.
+  if (Math.abs(exact - raw) > 1e-9 || (raw === 0 && value !== 0))
     throw new VictronValueError(`The GX takes this in steps of ${formatStep(1 / Math.abs(reg.scale))}.`);
   const range = RANGES[reg.type];
   if (!range) throw new VictronValueError('Whombat doesn’t write this kind of value.');

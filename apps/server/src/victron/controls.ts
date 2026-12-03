@@ -1059,10 +1059,20 @@ export function deviceUnnamed(target: {
   control?: unknown;
   unit?: unknown;
   service?: unknown;
+  value?: unknown;
 }): string | null {
   if (target.control !== 'mode' && target.control !== 'input_limit') return null;
-  if (typeof target.unit === 'number' && typeof target.service === 'string' && target.service) return null;
-  return `Say which device: ${target.control === 'mode' ? 'a mode' : 'an input limit'} is changed only with the device’s unit and service, as victron_controls lists them.`;
+  if (!(typeof target.unit === 'number' && typeof target.service === 'string' && target.service))
+    return `Say which device: ${target.control === 'mode' ? 'a mode' : 'an input limit'} is changed only with the device’s unit and service, as victron_controls lists them.`;
+  // An AC input limit is said in tenths of an amp: anything finer would be written rounded, a tiny one as 0 A, which
+  // a VE.Bus inverter/charger takes as passthrough. Refused before anyone is asked.
+  const n = typeof target.value === 'string' ? Number(target.value.trim()) : target.value;
+  if (target.control === 'input_limit' && typeof n === 'number' && Number.isFinite(n)) {
+    const tenths = n * 10;
+    if (Math.abs(tenths - Math.round(tenths)) > 1e-9)
+      return 'An AC input limit is set in steps of 0.1 A: pass a value such as 16 or 16.5.';
+  }
+  return null;
 }
 
 /** Called just before a write is sent, after every check: what the change needs to know of the hardware then. */

@@ -289,6 +289,24 @@ describe('the Victron page', () => {
         values: { [path]: v(10, null, 'Error') },
       });
     expect(failed('generator', '/State').map((a) => a.name)).toEqual(['Error']);
+    // A GX digital input wired to a smoke detector says its alarm on /Alarm, named by its type.
+    const smoke = alarmsOf({
+      unit: 100,
+      service: 'digitalinput',
+      name: 'Hallway',
+      kind: 'Digital input',
+      values: { '/Alarm': v(2, null, 'Alarm'), '/Type': v(6, null, 'Smoke alarm') },
+    });
+    expect(smoke.map((a) => [a.name, a.level])).toEqual([['Smoke alarm', 'alarm']]);
+    expect(
+      alarmsOf({
+        unit: 100,
+        service: 'digitalinput',
+        name: 'Hallway',
+        kind: 'Digital input',
+        values: { '/Alarm': v(0, null, 'No alarm'), '/Type': v(6, null, 'Smoke alarm') },
+      }),
+    ).toEqual([]);
     expect(failed('genset', '/StatusCode').map((a) => a.name)).toEqual(['Error']);
     expect(
       victronView(read({ overview: overview({ alarms: [] }) }), { buttons: { row: ROW } }).verdict,

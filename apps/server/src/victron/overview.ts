@@ -152,6 +152,16 @@ export function alarmsOf(d: DeviceReading): VictronAlarm[] {
       name: EVCS_STATUS[status] ?? `Status ${status}`,
       level: 'alarm',
     });
+  // A GX digital input says its alarm on /Alarm (2), named by what it is wired to (/Type: smoke, fire, CO2, bilge).
+  if (d.service === 'digitalinput' && d.values['/Alarm']?.value === 2)
+    out.push({
+      unit: d.unit,
+      service: d.service,
+      device: d.name,
+      path: '/Alarm',
+      name: d.values['/Type']?.label || 'Alarm',
+      level: 'alarm',
+    });
   for (const [path, v] of Object.entries(d.values)) {
     if (!path.startsWith('/Alarms/') || (v.value !== 1 && v.value !== 2)) continue;
     out.push({

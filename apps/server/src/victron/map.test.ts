@@ -87,6 +87,9 @@ describe('values', () => {
   it('writes values the scale can say exactly and refuses the rest', () => {
     expect(wordsFor(reg('vebus', '/Ac/ActiveIn/CurrentLimit'), 16.5)).toEqual([165]);
     expect(() => wordsFor(reg('vebus', '/Ac/ActiveIn/CurrentLimit'), 16.55)).toThrow(VictronValueError);
+    // A tiny limit never rounds onto 0 A, which a VE.Bus inverter/charger takes as passthrough.
+    expect(() => wordsFor(reg('vebus', '/Ac/ActiveIn/CurrentLimit'), 0.00000005)).toThrow(VictronValueError);
+    expect(wordsFor(reg('vebus', '/Ac/ActiveIn/CurrentLimit'), 0.3)).toEqual([3]);
     expect(wordsFor(reg('settings', '/Settings/CGwacs/AcPowerSetPoint'), -500)).toEqual([0x10000 - 500]);
     expect(wordsFor(registersFor('settings', '/Settings/CGwacs/MaxFeedInPower')[0] as never, -1)).toEqual([
       0xffff, 0xffff,

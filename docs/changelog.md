@@ -8,6 +8,8 @@ them once they have been tried on Beta.
 - Connect your Victron Energy system: Whombat shows where your power goes, your batteries, solar, inverter and every
   device on your GX, and can change the inverter’s mode, ESS, limits, relays, the generator and car charging, asking
   you first. A Victron EV Charging Station without a GX connects on its own too.
+- When your assistant asks before a change that can cut power or take something down, the warning now shows in your
+  Inbox and on the approval itself, not only in the chat.
 
 ## 2 December 2026
 

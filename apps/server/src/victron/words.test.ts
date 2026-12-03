@@ -97,6 +97,12 @@ describe('the words of a Victron change', () => {
       refuses?.('victron_set', { control: 'mode', value: 'off', unit: 227, service: 'vebus' }),
     ).toBeNull();
     // Controls with one of their kind (the GX's own settings) need no device.
+    // An input limit finer than 0.1 A would be written rounded (a tiny one as 0 A, passthrough): refused before asking.
+    const limit = { control: 'input_limit', unit: 227, service: 'vebus', which: 1 };
+    expect(refuses?.('victron_set', { ...limit, value: 0.00000005 })).toMatch(/0\.1 A/);
+    expect(refuses?.('victron_set', { ...limit, value: '16.55' })).toMatch(/0\.1 A/);
+    expect(refuses?.('victron_set', { ...limit, value: 16.5 })).toBeNull();
+    expect(refuses?.('victron_set', { ...limit, value: 0.3 })).toBeNull();
     expect(refuses?.('victron_set', { control: 'minimum_soc', value: 30 })).toBeNull();
     expect(refuses?.('victron_overview', {})).toBeNull();
   });
