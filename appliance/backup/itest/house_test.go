@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/CybexBV/whombat/appliance/backup/internal/house"
 	"github.com/CybexBV/whombat/appliance/backup/internal/quarantine"
@@ -25,17 +26,19 @@ func EnableHouse(cfg *state.Config) {
 	_ = os.MkdirAll(cfg.Layout().HouseBackup(), 0o700)
 }
 
-// writeHouseExport writes what the house service writes at the server's request while a checkpoint drains, and its
-// key where the key's unit makes it.
-func writeHouseExport(t *testing.T, l coverage.Layout) (store, key []byte) {
+// writeHouseExport writes what the house service writes when the server asks, and its key where the key's unit makes
+// it. Written before the checkpoint, for none (checkpointId null): the checkpoint records it as from earlier.
+func writeHouseExport(t *testing.T, l coverage.Layout) (store, key, data []byte) {
 	t.Helper()
 	store, key = []byte("SQLite format 3\x00the house's devices"), bytes.Repeat([]byte{0x5a}, house.KeySize)
+	data = []byte("a tar of the integrations' folders")
 	sum := func(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 	mf, _ := json.Marshal(map[string]any{"format": house.ExportFormat, "storeVersion": 1, "dbSha256": sum(store),
-		"keySha256": sum(key), "exportedAt": "2026-12-03T20:00:00.000Z"})
+		"keySha256": sum(key), "dataSha256": sum(data), "writtenAt": "2026-12-03T20:00:00.000Z", "checkpointId": nil})
 	for p, b := range map[string][]byte{
 		filepath.Join(l.HouseBackup(), coverage.HouseExportStore):    store,
 		filepath.Join(l.HouseBackup(), coverage.HouseExportKey):      key,
+		filepath.Join(l.HouseBackup(), coverage.HouseExportData):     data,
 		filepath.Join(l.HouseBackup(), coverage.HouseExportManifest): mf,
 		filepath.Join(l.Secrets(), coverage.HouseKeyFile):            key,
 	} {
@@ -43,7 +46,7 @@ func writeHouseExport(t *testing.T, l coverage.Layout) (store, key []byte) {
 			t.Fatal(err)
 		}
 	}
-	return store, key
+	return store, key, data
 }
 
 // On a box with the house service every checkpoint carries its export as the source `house`; the console restore
@@ -56,7 +59,7 @@ func TestHouseInCheckpoints(t *testing.T) {
 	before := w.Checkpoint() // from before the house service
 
 	EnableHouse(w.Cfg)
-	store, key := writeHouseExport(t, w.Cfg.Layout())
+	store, key, data := writeHouseExport(t, w.Cfg.Layout())
 	m := w.Checkpoint().Manifest
 	var src *manifest.Source
 	for i := range m.Sources {
@@ -64,8 +67,11 @@ func TestHouseInCheckpoints(t *testing.T) {
 			src = &m.Sources[i]
 		}
 	}
-	if src == nil || src.SnapshotPath != "files/house" || src.Files != 3 || src.Missing {
+	if src == nil || src.SnapshotPath != "files/house" || src.Files != 4 || src.Missing {
 		t.Fatalf("house source %+v", src)
+	}
+	if m.House == nil || !m.House.Earlier || !m.House.WrittenAt.Equal(time.Date(2026, 12, 3, 20, 0, 0, 0, time.UTC)) {
+		t.Fatalf("the checkpoint's house %+v", m.House)
 	}
 	covered := false
 	for _, c := range m.Coverage {
@@ -86,11 +92,14 @@ func TestHouseInCheckpoints(t *testing.T) {
 	if fi.Mode().Perm() != 0o600 || int(fi.Sys().(*syscall.Stat_t).Uid) != cfg.House.UID {
 		t.Fatalf("staged %v", fi.Mode())
 	}
+	if b, _ := os.ReadFile(filepath.Join(l.HouseData(), coverage.HouseStagedData)); !bytes.Equal(b, data) {
+		t.Fatalf("staged folders %q", b)
+	}
 	if b, _ := os.ReadFile(filepath.Join(l.Secrets(), coverage.HouseKeyFile)); !bytes.Equal(b, key) {
 		t.Fatal("the house's key isn't back")
 	}
-	if marker.House != quarantine.HouseStaged {
-		t.Fatalf("marker house %q", marker.House)
+	if marker.House != quarantine.HouseStagedEarlier || marker.HouseWrittenAt == nil {
+		t.Fatalf("marker house %q %v", marker.House, marker.HouseWrittenAt)
 	}
 	if ents, _ := os.ReadDir(l.HouseBackup()); len(ents) != 0 {
 		t.Fatalf("the export was put back as a tree: %v", ents)

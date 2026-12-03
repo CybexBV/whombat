@@ -87,22 +87,27 @@ var HostsStagedFiles = []string{HostsStagedTarFile, HostsStagedFile}
 // HostsBackupFiles are the names the hosts service's backup may have, the current first.
 var HostsBackupFiles = []string{HostsBackupTarFile, HostsBackupFile}
 
-// HouseData is the house service's store (its SQLite database, HouseStoreFile). A restore puts the checkpoint's copy
-// there as HouseStagedFile, which the house unit puts in place of the store when it next starts, after the quarantine.
+// HouseData is the house service's store (its SQLite database, HouseStoreFile) and its integrations' own folders
+// (HouseDataDir/<instance>). A restore puts the checkpoint's copies there as HouseStagedFile and HouseStagedData,
+// which the house unit puts in place of both when it next starts, after the quarantine.
 func (l Layout) HouseData() string { return l.p("house") }
 
 // HouseBackup is where the house service writes its export at the server's request while a checkpoint drains (its
-// store's copy, its sealing key and a manifest with their sha256): a subvolume of its own, the `house` source.
+// store's copy, its sealing key, its integrations' folders as one tar and a manifest with their sha256): a subvolume
+// of its own, the `house` source.
 func (l Layout) HouseBackup() string { return l.p("house-backup") }
 
-// The house service's export (the files in HouseBackup), its store's file, what a restore stages in HouseData, and
-// its sealing key in Secrets.
+// The house service's export (the files in HouseBackup), its store's file and folders, what a restore stages in
+// HouseData, and its sealing key in Secrets.
 const (
 	HouseExportStore    = "house.db"
 	HouseExportKey      = "house.key"
+	HouseExportData     = "data.tar"
 	HouseExportManifest = "manifest.json"
 	HouseStoreFile      = "house.db"
+	HouseDataDir        = "data"
 	HouseStagedFile     = "restore-staged.db"
+	HouseStagedData     = "restore-staged-data.tar"
 	HouseKeyFile        = "house.key"
 )
 
@@ -234,9 +239,9 @@ func Classes(l Layout) []Class {
 	}
 	if l.House {
 		more = append(more, Class{ID: "house", Title: "House", Covered: true, Sensitive: true,
-			Source:  "`" + l.HouseData() + "`, where the house service is: the integrations set up in House, their devices and the secrets they hold (its SQLite database, sealed with its key `" + filepath.Join(l.Secrets(), HouseKeyFile) + "`)",
-			Method:  "the service's export, written at the server's request while the checkpoint drains into `" + l.HouseBackup() + "` (a consistent copy of the database by `VACUUM INTO`, marked to start paused, its key and a `" + HouseExportManifest + "` with their sha256), then snapshotted as `house`; a box whose house service never ran has none",
-			Restore: "the export checked (its manifest's sha256 of `" + HouseExportStore + "` and `" + HouseExportKey + "`), its database put at `" + filepath.Join(l.HouseData(), HouseStagedFile) + "` (the service's, 0600) and its key at `" + filepath.Join(l.Secrets(), HouseKeyFile) + "`; the house unit puts the database in place of the store when it next starts, after the quarantine, and the service controls nothing until the old box is known to be off"})
+			Source:  "`" + l.HouseData() + "`, where the house service is: the integrations set up in House, their devices and the secrets they hold (its SQLite database, sealed with its key `" + filepath.Join(l.Secrets(), HouseKeyFile) + "`) and the integrations' own folders (`" + HouseDataDir + "/`, a Zigbee network's files)",
+			Method:  "the service's export, written at the server's request while the checkpoint drains into `" + l.HouseBackup() + "` (a consistent copy of the database by `VACUUM INTO`, marked to start paused, its key, its folders as `" + HouseExportData + "` and a `" + HouseExportManifest + "` with their sha256, when it was written and for which checkpoint), then snapshotted as `house`; the checkpoint records when the house service didn't answer and its part is from earlier; a box whose house service never ran has none",
+			Restore: "the export checked (its manifest's sha256 of `" + HouseExportStore + "`, `" + HouseExportKey + "` and `" + HouseExportData + "`), its database and folders put at `" + filepath.Join(l.HouseData(), HouseStagedFile) + "` and `" + filepath.Join(l.HouseData(), HouseStagedData) + "` (the service's, 0600) and its key at `" + filepath.Join(l.Secrets(), HouseKeyFile) + "`; the house unit puts both in place when it next starts, after the quarantine, and the service controls nothing until the old box is known to be off. Without a usable export the house's store and key are set aside with the rest, so undoing the restore brings them back"})
 	}
 	if len(more) == 0 {
 		return cls

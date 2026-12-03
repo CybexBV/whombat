@@ -1,7 +1,9 @@
-// Package house is the backup's side of the house service (Whombat House's native integrations): handing the export a
-// checkpoint carries back to it after a restore. The export is the house service's own (its store's copy, its sealing
-// key and a manifest with their sha256), written into <persist>/house-backup at the server's request while the
-// checkpoint drains; the checkpoint snapshots it as the source `house`.
+// Package house is the backup's side of the house service (Whombat House's native integrations): reading the export a
+// checkpoint takes, and handing it back after a restore. The export is the house service's own, written into
+// <persist>/house-backup at the server's request while the checkpoint drains, each file atomically and the manifest
+// last: its store's copy (house.db), its sealing key (house.key), its integrations' folders as one tar (data.tar, when
+// it has any) and manifest.json with their sha256, when it was written and the checkpoint it was asked for. The
+// checkpoint snapshots it as the source `house`.
 package house
 
 import (
@@ -16,6 +18,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -33,45 +36,105 @@ const KeySize = 32
 const maxManifest = 64 << 10
 
 type exportManifest struct {
-	Format    string `json:"format"`
-	DBSHA256  string `json:"dbSha256"`
-	KeySHA256 string `json:"keySha256"`
+	Format       string    `json:"format"`
+	DBSHA256     string    `json:"dbSha256"`
+	KeySHA256    string    `json:"keySha256"`
+	DataSHA256   string    `json:"dataSha256"`
+	WrittenAt    time.Time `json:"writtenAt"`
+	CheckpointID *string   `json:"checkpointId"`
 }
 
-// Stage checks the export in dir (a restored checkpoint's files/house) and hands it back to the house service: its
-// store's copy to <persist>/house/restore-staged.db (the service's user's, 0600), which the house unit puts in place
-// of the store when it next starts, after the quarantine; its sealing key to <persist>/secrets/house.key (root's,
-// 0600) unless the restored secrets already hold that key. found is false when the checkpoint has no export (made
-// before the house service, or on a box where it never ran): nothing is staged then.
-func Stage(dir string, l coverage.Layout, uid, gid int) (found bool, err error) {
+// Export is what an export's manifest says about it.
+type Export struct {
+	// WrittenAt is when the house service wrote it.
+	WrittenAt time.Time
+	// CheckpointID is the checkpoint (the drain's request) it was written for; "" when it was written for none.
+	CheckpointID string
+	// Data: it carries the integrations' folders.
+	Data bool
+}
+
+// ReadExport reads the manifest of the export in dir (nil, nil when there is none) and checks its form, not its files:
+// what a checkpoint records about the export it took.
+func ReadExport(dir string) (*Export, error) {
+	mf, err := readManifest(dir)
+	if mf == nil || err != nil {
+		return nil, err
+	}
+	return mf.export(), nil
+}
+
+func (mf *exportManifest) export() *Export {
+	e := &Export{WrittenAt: mf.WrittenAt, Data: mf.DataSHA256 != ""}
+	if mf.CheckpointID != nil {
+		e.CheckpointID = *mf.CheckpointID
+	}
+	return e
+}
+
+func readManifest(dir string) (*exportManifest, error) {
 	mb, err := readSmall(filepath.Join(dir, coverage.HouseExportManifest), maxManifest)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return true, fmt.Errorf("the house's export: %w", err)
+		return nil, fmt.Errorf("the house's export: %w", err)
 	}
 	var mf exportManifest
 	if err := json.Unmarshal(mb, &mf); err != nil {
-		return true, fmt.Errorf("the house's export: its manifest: %w", err)
+		return nil, fmt.Errorf("the house's export: its manifest: %w", err)
 	}
 	if mf.Format != ExportFormat {
-		return true, fmt.Errorf("the house's export is in a form this release doesn't read (%q)", mf.Format)
+		return nil, fmt.Errorf("the house's export is in a form this release doesn't read (%q)", mf.Format)
+	}
+	if mf.WrittenAt.IsZero() {
+		return nil, errors.New("the house's export: its manifest doesn't say when it was written")
+	}
+	return &mf, nil
+}
+
+// Stage checks the export in dir (a restored checkpoint's files/house) and hands it back to the house service: its
+// store's copy to <persist>/house/restore-staged.db and its folders' tar to restore-staged-data.tar beside it (the
+// service's user's, 0600), which the house unit puts in place of both when it next starts, after the quarantine; its
+// sealing key to <persist>/secrets/house.key (root's, 0600) unless the restored secrets already hold that key. It
+// returns nil when the checkpoint has no export (made before the house service, or on a box where it never ran):
+// nothing is staged then.
+func Stage(dir string, l coverage.Layout, uid, gid int) (*Export, error) {
+	mf, err := readManifest(dir)
+	if mf == nil || err != nil {
+		return nil, err
 	}
 	key, err := readSmall(filepath.Join(dir, coverage.HouseExportKey), KeySize+1)
 	if err != nil {
-		return true, fmt.Errorf("the house's export: %w", err)
+		return nil, fmt.Errorf("the house's export: %w", err)
 	}
 	if len(key) != KeySize || !sameSum(key, mf.KeySHA256) {
-		return true, errors.New("the house's export: its key isn't the one its manifest names")
+		return nil, errors.New("the house's export: its key isn't the one its manifest names")
 	}
-	if err := stageStore(filepath.Join(dir, coverage.HouseExportStore), mf.DBSHA256, l, uid, gid); err != nil {
-		return true, err
+	// The folders first and the store last: the unit takes the folders only with a staged store, so a store staged
+	// is one whose folders are there too. An export without folders leaves none staged from an earlier restore.
+	if mf.DataSHA256 != "" {
+		err = stageFile(filepath.Join(dir, coverage.HouseExportData), mf.DataSHA256, coverage.HouseStagedData, l, uid, gid)
+	} else {
+		err = removeStaged(l, uid, coverage.HouseStagedData)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Nothing half handed over: what was staged goes again when a later step fails.
+	unstage := func() {
+		_ = removeStaged(l, uid, coverage.HouseStagedFile)
+		_ = removeStaged(l, uid, coverage.HouseStagedData)
+	}
+	if err := stageFile(filepath.Join(dir, coverage.HouseExportStore), mf.DBSHA256, coverage.HouseStagedFile, l, uid, gid); err != nil {
+		unstage()
+		return nil, err
 	}
 	if err := putKey(key, l); err != nil {
-		return true, fmt.Errorf("give the house its key back: %w", err)
+		unstage()
+		return nil, fmt.Errorf("give the house its key back: %w", err)
 	}
-	return true, nil
+	return mf.export(), nil
 }
 
 // StagedPath is the store a restore staged for the house service, or "" when there is none.
@@ -83,9 +146,21 @@ func StagedPath(l coverage.Layout) string {
 	return ""
 }
 
-// stageStore copies the export's store into the house's data directory under a temporary name, checks its sha256
-// on the way, and renames it to restore-staged.db only once it is whole and on disk.
-func stageStore(src, wantSum string, l coverage.Layout, uid, gid int) error {
+func removeStaged(l coverage.Layout, uid int, name string) error {
+	dfd, err := openDir(l.Persist, filepath.Base(l.HouseData()), uid)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(dfd)
+	if err := unix.Unlinkat(dfd, name, 0); err != nil && !errors.Is(err, unix.ENOENT) {
+		return fmt.Errorf("%s: %w", filepath.Join(l.HouseData(), name), err)
+	}
+	return nil
+}
+
+// stageFile copies one of the export's files into the house's data directory under a temporary name, checks its
+// sha256 on the way, and renames it to name only once it is whole and on disk.
+func stageFile(src, wantSum, name string, l coverage.Layout, uid, gid int) error {
 	in, err := os.OpenFile(src, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return fmt.Errorf("the house's export: %w", err)
@@ -94,14 +169,14 @@ func stageStore(src, wantSum string, l coverage.Layout, uid, gid int) error {
 	if st, err := in.Stat(); err != nil || !st.Mode().IsRegular() {
 		return fmt.Errorf("the house's export: %s is not a regular file", src)
 	}
-	dfd, err := openDir(l.Persist, "house", uid)
+	dfd, err := openDir(l.Persist, filepath.Base(l.HouseData()), uid)
 	if err != nil {
 		return err
 	}
 	defer unix.Close(dfd)
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
-	tmp := ".restore-staged-" + hex.EncodeToString(b)
+	tmp := "." + name + "-" + hex.EncodeToString(b)
 	fd, err := unix.Openat(dfd, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return fmt.Errorf("%s: %w", l.HouseData(), err)
@@ -115,17 +190,17 @@ func stageStore(src, wantSum string, l coverage.Layout, uid, gid int) error {
 		}
 	}()
 	if err := out.Chown(uid, gid); err != nil {
-		return fmt.Errorf("hand the house's store to the house service: %w", err)
+		return fmt.Errorf("hand the house's %s to the house service: %w", name, err)
 	}
 	if err := out.Chmod(0o600); err != nil {
 		return err
 	}
 	h := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(out, h), in); err != nil {
-		return fmt.Errorf("copy the house's store: %w", err)
+		return fmt.Errorf("copy the house's %s: %w", filepath.Base(src), err)
 	}
 	if hex.EncodeToString(h.Sum(nil)) != wantSum {
-		return errors.New("the house's export: its store isn't the one its manifest names")
+		return fmt.Errorf("the house's export: its %s isn't the one its manifest names", filepath.Base(src))
 	}
 	if err := out.Sync(); err != nil {
 		return err
@@ -133,8 +208,8 @@ func stageStore(src, wantSum string, l coverage.Layout, uid, gid int) error {
 	if err := out.Close(); err != nil {
 		return err
 	}
-	if err := unix.Renameat(dfd, tmp, dfd, coverage.HouseStagedFile); err != nil {
-		return fmt.Errorf("%s: %w", filepath.Join(l.HouseData(), coverage.HouseStagedFile), err)
+	if err := unix.Renameat(dfd, tmp, dfd, name); err != nil {
+		return fmt.Errorf("%s: %w", filepath.Join(l.HouseData(), name), err)
 	}
 	ok = true
 	_ = unix.Fsync(dfd)

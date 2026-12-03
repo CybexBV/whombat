@@ -77,8 +77,20 @@ func undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal)
 			_ = os.Remove(hostsStaged)
 		}
 	}
-	if houseStaged := filepath.Join(c.Layout().HouseData(), coverage.HouseStagedFile); fileExists(houseStaged) {
-		_ = os.Remove(houseStaged)
+	for _, n := range []string{coverage.HouseStagedFile, coverage.HouseStagedData} {
+		if houseStaged := filepath.Join(c.Layout().HouseData(), n); fileExists(houseStaged) {
+			_ = os.Remove(houseStaged)
+		}
+	}
+	// The house's store and folders, when the restore set them aside (its key comes back with the secrets).
+	if src := filepath.Join(j.dir, houseAside); fileExists(src) {
+		if err := settleCollisions(src, c.Layout().HouseData(), true); err != nil {
+			errs = append(errs, err)
+		} else if err := moveInto(ctx, src, c.Layout().HouseData()); err != nil {
+			errs = append(errs, fmt.Errorf("put %s back: %w", c.Layout().HouseData(), err))
+		} else {
+			_ = os.Remove(src)
+		}
 	}
 	if admin != nil && j.AsideDB != "" {
 		if exists, err := admin.Exists(ctx, j.AsideDB); err != nil {
