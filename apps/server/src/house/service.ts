@@ -13,6 +13,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
+  classifyCapabilityStatKind,
   type HouseOverview,
   type HouseSnapshot,
   type HouseSummaryLine,
@@ -37,6 +38,13 @@ import {
 import type { Services } from '../services';
 import type { EngineHealth, HouseEngine } from './engine';
 import { type ExcludedEntityRecord, HomeAssistantBridgeEngine } from './ha-bridge';
+import {
+  type HouseDeviceMovedEvent,
+  type ImportHaStatisticsOptions,
+  importHaStatistics,
+  onHouseDeviceMoved,
+} from './history-import';
+import { houseHistoryRecorderFor } from './history-recorder';
 import { NativeHouseEngine } from './native-engine';
 import { VictronHouseEngine, type VictronReader } from './victron-engine';
 
@@ -139,7 +147,8 @@ export class HouseService {
       debounceMs: options.debounceMs,
       splitGraceMs: options.splitGraceMs,
       exclusionRetryMs: options.exclusionRetryMs,
-      onStateChanged: (sourceId) => {
+      onStateChanged: (sourceId, entityIds) => {
+        houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.ha, entityIds);
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
@@ -158,12 +167,16 @@ export class HouseService {
         });
       },
     });
-    this.victron = new VictronHouseEngine(services, options.victronReader);
+    this.victron = new VictronHouseEngine(services, options.victronReader, (sourceId) => {
+      houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.victron);
+      void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+    });
     this.native = new NativeHouseEngine(services, {
       socketPath: options.nativeSocketPath,
       reconnectFirstMs: options.nativeReconnectFirstMs,
       reconnectMaxMs: options.nativeReconnectMaxMs,
-      onStateChanged: (sourceId) => {
+      onStateChanged: (sourceId, changedExternalIds) => {
+        houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.native, changedExternalIds);
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
@@ -213,6 +226,26 @@ export class HouseService {
     if (kind === 'victron') return this.victron;
     if (kind === 'native') return this.native;
     return null;
+  }
+
+  /**
+   * Unified live-state notification entry point for any House engine (including Protect or device
+   * engines): records numeric-with-unit readings into the bounded history accumulator and schedules
+   * a throttled live update frame.
+   */
+  notifyEngineStateChanged(sourceId: string, engine: HouseEngine, changedIds?: readonly string[]): void {
+    houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, engine, changedIds);
+    void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+  }
+
+  /** Convenience entry point for importing Home Assistant long-term hourly statistics for a device. */
+  importHaStatistics(deviceId: string, haEntityIds?: readonly string[], options?: ImportHaStatisticsOptions) {
+    return importHaStatistics(this.services, deviceId, haEntityIds, options);
+  }
+
+  /** Device-move hook: schedules Home Assistant long-term statistics import for a moved device. */
+  onDeviceMoved(event: HouseDeviceMovedEvent) {
+    return onHouseDeviceMoved(this.services, event);
   }
 
   async #onConnectionLifecycle(type: 'removed' | 'credential', connectionId: string): Promise<void> {
@@ -311,8 +344,10 @@ export class HouseService {
       if (w.burrowId === burrowId) watchedRoomIds.add(w.roomId);
     }
 
+    const recorder = houseHistoryRecorderFor(this.services);
     for (const src of sources) {
       this.#sourceBurrows.set(src.id, burrowId);
+      recorder.invalidateSource(src.id);
       if (src.engine === 'homeassistant') {
         if (!src.connectionId) {
           this.#disconnectedSources.add(src.id);
@@ -359,8 +394,16 @@ export class HouseService {
             insideSensorSet.has(cap.id) ||
             forYouDeviceIds.has(dev.id) ||
             cap.kind === 'climate' ||
+            cap.kind === 'energy' ||
             (cap.kind === 'sensor' &&
-              (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity'));
+              (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity')) ||
+            // Every reading with a number and a unit keeps its history, also when nobody has its room open.
+            (cap.kind === 'sensor' &&
+              classifyCapabilityStatKind({
+                kind: cap.kind,
+                meta: cap.meta,
+                sourceTempUnit: src.temperatureUnit,
+              }) !== null);
 
           if (isBase) baseEntities.push(cap.entityId);
 
@@ -413,10 +456,12 @@ export class HouseService {
       .select({ id: houseSources.id, engine: houseSources.engine })
       .from(houseSources)
       .where(eq(houseSources.burrowId, burrowId));
+    const recorder = houseHistoryRecorderFor(this.services);
     for (const s of sources) {
       this.#sourceBurrows.delete(s.id);
       this.#disconnectedSources.delete(s.id);
       this.#cancelSyncRetry?.(s.id);
+      recorder.forgetSource(s.id);
       if (s.engine === 'homeassistant') this.ha.detachSource(s.id);
       else if (s.engine === 'victron') this.victron.detachSource(s.id);
       else if (s.engine === 'native') this.native.detachSource(s.id);

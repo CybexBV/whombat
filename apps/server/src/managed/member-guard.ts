@@ -19,6 +19,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { seesChannel } from '../channels/access';
 import { attachments, conversations, messages } from '../db/schema/index';
+import { canMemberSeeHouseCapability, canMemberSeeHouseHistory } from '../house/history-reads';
 import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import type { MemberSession } from './trust';
@@ -215,6 +216,19 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'personalPasskey.link': ownAccount,
   'passkeys.list': ownAccount,
   'passkey.remove': ownAccount,
+  // House history and energy reads (provisional minor 53): require House `see` permission, and `house.history`
+  // further verifies the member may see the named capability (answering `not_found` otherwise).
+  'house.history': async (g, i) => {
+    const capId = str(params(i).capabilityId);
+    if (!capId || !(await canMemberSeeHouseCapability(g.services, g.member, capId))) {
+      throw notFound('Capability');
+    }
+  },
+  'house.energy': async (g) => {
+    if (!(await canMemberSeeHouseHistory(g.services, g.member))) {
+      throw notFound('House');
+    }
+  },
 };
 
 /**

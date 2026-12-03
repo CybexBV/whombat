@@ -1,11 +1,12 @@
 /**
  * Route handlers for `api.house.*` endpoints (House minor 42; Home Assistant inventory provisional minor 45;
- * native house service provisional minor 46).
+ * native house service provisional minor 46; history, energy, and HA statistics import provisional minor 53).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
  * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op;
  * apps below `HOUSE_INVENTORY_MINOR` get `not_found` from `house.inventory.*`; apps below `HOUSE_NATIVE_MINOR`
- * get `not_found` from `house.native.*`.
+ * get `not_found` from `house.native.*`; apps below `HOUSE_HISTORY_MINOR` get `not_found` from
+ * `house.history`, `house.energy`, `house.history.import`, and `house.history.imports`.
  */
 import { api } from '@whombat/core';
 import { notFound } from '../lib/errors';
@@ -23,6 +24,8 @@ import {
   houseRoomsSet,
   houseSetup,
 } from './commands';
+import { requestHouseHistoryImport } from './history-import';
+import { readHouseCapabilityHistory, readHouseEnergy, readHouseHistoryImports } from './history-reads';
 import {
   decideHouseInventory,
   readHouseInventory,
@@ -289,5 +292,21 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['inventory.related'], async ({ services, access, query, protocolMinor }) => {
     return readHouseInventoryRelated(services, access, query, protocolMinor);
+  }),
+
+  route(api.house.history, async ({ services, access, params, query, protocolMinor }) => {
+    return readHouseCapabilityHistory(services, access, params.capabilityId, query, protocolMinor);
+  }),
+
+  route(api.house.energy, async ({ services, access, query, protocolMinor }) => {
+    return readHouseEnergy(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['history.import'], async ({ services, access, body, protocolMinor }) => {
+    return requestHouseHistoryImport(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['history.imports'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseHistoryImports(services, access, query, protocolMinor);
   }),
 ];

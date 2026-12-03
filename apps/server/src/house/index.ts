@@ -14,6 +14,8 @@ import {
   houseSyncSource,
 } from './commands';
 import type { ExcludedEntityRecord } from './ha-bridge';
+import { closeHistoryImportWorkers, resumePendingHistoryImports } from './history-import';
+import { HISTORY_PRUNE_INTERVAL_MS, houseHistoryRecorderFor } from './history-recorder';
 import { pruneExpiredInventoryTokens } from './inventory-reads';
 import { syncHouseNativeMarker } from './native-marker';
 import { houseServiceFor } from './service';
@@ -128,7 +130,9 @@ async function runOneSyncPass(
     { sourceId: src.id, discovery },
     { burrowId: src.burrowId, actorId },
   );
-  return { complete: true, changed: res.status === 'ok' ? res.result.changed : false };
+  const changed = res.status === 'ok' ? res.result.changed : false;
+  if (changed) houseHistoryRecorderFor(services).invalidateSource(src.id);
+  return { complete: true, changed };
 }
 
 /**
@@ -322,6 +326,7 @@ export function startHouseService(services: Services): void {
   bindHouseService(services);
   const svc = houseServiceFor(services);
   svc.native.start();
+  houseHistoryRecorderFor(services).start();
 
   void recoverPendingHouseActions(services, startedAt).catch((err) => {
     services.log.warn(
@@ -349,6 +354,7 @@ export function startHouseService(services: Services): void {
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
     await syncAllNativeSources(services);
+    await resumePendingHistoryImports(services);
   })().catch((err) => {
     services.log.warn(
       { err: err instanceof Error ? err.message : String(err) },
@@ -365,6 +371,10 @@ export function startHouseService(services: Services): void {
 
   services.housekeeping.add('house prune actions', PRUNE_EVERY_MS, async () => {
     await pruneOldHouseActions(services);
+  });
+
+  services.housekeeping.add('house prune history', HISTORY_PRUNE_INTERVAL_MS, async () => {
+    await houseHistoryRecorderFor(services).pruneShortHistory();
   });
 
   services.housekeeping.add('house prune inventory tokens', INVENTORY_TOKEN_PRUNE_MS, async () => {
@@ -401,6 +411,8 @@ export function closeHouseService(services: Services): void {
     }
     reg.slots.clear();
   }
+  closeHistoryImportWorkers(services);
+  void houseHistoryRecorderFor(services).close();
   houseServiceFor(services).close();
 }
 
@@ -411,6 +423,9 @@ export * from './engine';
 export * from './ha-bridge';
 export * from './ha-inventory';
 export * from './ha-mapper';
+export * from './history-import';
+export * from './history-reads';
+export * from './history-recorder';
 export * from './inventory-reads';
 export * from './native-engine';
 export * from './native-marker';

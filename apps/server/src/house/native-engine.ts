@@ -72,7 +72,7 @@ export interface NativeEngineOptions {
   socketPath?: string | null;
   reconnectFirstMs?: number;
   reconnectMaxMs?: number;
-  onStateChanged?: (sourceId: string) => void;
+  onStateChanged?: (sourceId: string, changedExternalIds?: readonly string[]) => void;
   onRegistryChanged?: (sourceId: string) => void;
   onHealthChanged?: (sourceId: string) => void;
 }
@@ -183,7 +183,7 @@ export class NativeHouseEngine implements HouseEngine {
   readonly #socketPathOverride: string | null | undefined;
   readonly #reconnectFirstMs: number;
   readonly #reconnectMaxMs: number;
-  readonly #onStateChanged?: (sourceId: string) => void;
+  readonly #onStateChanged?: (sourceId: string, changedExternalIds?: readonly string[]) => void;
   readonly #onRegistryChanged?: (sourceId: string) => void;
   readonly #onHealthChanged?: (sourceId: string) => void;
 
@@ -946,9 +946,10 @@ export class NativeHouseEngine implements HouseEngine {
           stateMap = new Map();
           this.#states.set(push.instanceId, stateMap);
         }
-        stateMap.set(encodeNativeCapabilityId(push.deviceKey, push.capabilityKey), push.state);
+        const extId = encodeNativeCapabilityId(push.deviceKey, push.capabilityKey);
+        stateMap.set(extId, push.state);
         for (const sourceId of this.sourcesForInstance(push.instanceId)) {
-          this.#onStateChanged?.(sourceId);
+          this.#onStateChanged?.(sourceId, [extId]);
         }
         return;
       }
