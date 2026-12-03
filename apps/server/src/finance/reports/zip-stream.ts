@@ -166,9 +166,16 @@ async function* deflateWithBackpressure(
   onInput: (chunk: Uint8Array) => void,
   signal?: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
+  if (signal?.aborted) throw new Error('ZIP stream aborted');
   const deflater = createDeflateRaw({ level, chunkSize: ZIP_PIECE_BYTES });
   let aborted = false;
   let writerError: unknown = null;
+
+  const onAbort = () => {
+    aborted = true;
+    if (!deflater.destroyed) deflater.destroy();
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
 
   const writer = (async () => {
     try {
@@ -202,7 +209,11 @@ async function* deflateWithBackpressure(
           });
         }
       }
-      if (!aborted && !deflater.destroyed) deflater.end();
+      if (aborted || signal?.aborted) {
+        if (!deflater.destroyed) deflater.destroy();
+      } else if (!deflater.destroyed) {
+        deflater.end();
+      }
     } catch (err) {
       writerError = err;
       if (!deflater.destroyed) deflater.destroy(err instanceof Error ? err : new Error(String(err)));
@@ -214,11 +225,16 @@ async function* deflateWithBackpressure(
       if (signal?.aborted) throw new Error('ZIP stream aborted');
       yield out instanceof Uint8Array ? out : new Uint8Array(out as ArrayBuffer);
     }
+  } catch (err) {
+    if (signal?.aborted) throw new Error('ZIP stream aborted');
+    throw err;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     aborted = true;
     if (!deflater.destroyed) deflater.destroy();
     await writer.catch(() => {});
   }
+  if (signal?.aborted) throw new Error('ZIP stream aborted');
   if (writerError) throw writerError;
 }
 
@@ -347,6 +363,7 @@ async function* zipParts(
   }
 
   // Central Directory.
+  if (signal?.aborted) throw new Error('ZIP stream aborted');
   const centralDirOffset = offset;
   for (const c of central) {
     if (signal?.aborted) throw new Error('ZIP stream aborted');

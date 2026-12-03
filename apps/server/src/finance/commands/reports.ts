@@ -101,6 +101,8 @@ export const financeExplainDifference = financeCommand({
       .set({
         status: 'explained',
         explanation: input.explanation,
+        explainedOurs: input.ours,
+        explainedTheirs: input.theirs,
         explainedAt: ctx.now,
         explainedBy: ctx.actor.id,
         updatedAt: ctx.now,

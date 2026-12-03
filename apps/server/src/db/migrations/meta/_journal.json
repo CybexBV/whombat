@@ -563,9 +563,16 @@
       "breakpoints": true
     },
     {
+      "idx": 79,
+      "version": "7",
+      "when": 1796334548778,
+      "tag": "0084_finance_difference_explained_figures",
+      "breakpoints": true
+    },
+    {
       "idx": 88,
       "version": "7",
-      "when": 1796334166359,
+      "when": 1796334549778,
       "tag": "0088_finance_icp_kor",
       "breakpoints": true
     }

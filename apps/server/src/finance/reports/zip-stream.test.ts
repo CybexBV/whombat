@@ -239,4 +239,28 @@ describe('zip-stream', () => {
     const nextDay = toDosDateTime(new Date('2027-12-31T23:30:00Z'), 'Europe/Amsterdam');
     expect(nextDay.dosDate).toBe(((2028 - 1980) << 9) | (1 << 5) | 1);
   });
+
+  it('aborts mid-entry without calling onWritten and refuses to finalize a 0-entry aborted archive', async () => {
+    // 1. Abort right as an entry finishes feeding input: must throw and never call onWritten.
+    const ac1 = new AbortController();
+    let wrote = false;
+    const entry: ZipStreamEntry = {
+      name: 'reports/journal.csv',
+      data: (async function* () {
+        yield Buffer.from('a,b\r\n');
+        ac1.abort();
+        yield Buffer.from('1,2\r\n');
+      })(),
+      onWritten: () => {
+        wrote = true;
+      },
+    };
+    await expect(collect(streamZip([entry], { signal: ac1.signal }))).rejects.toThrow(/aborted/i);
+    expect(wrote).toBe(false);
+
+    // 2. Abort before or during a 0-entry archive: must throw before writing EOCD.
+    const ac2 = new AbortController();
+    ac2.abort();
+    await expect(collect(streamZip([], { signal: ac2.signal }))).rejects.toThrow(/aborted/i);
+  });
 });

@@ -124,7 +124,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   // Set from the click on, through the save dialog: a second click before the download shows does nothing.
   const pkgStarted = useRef(false);
   useEffect(() => () => pkgAbortRef.current?.abort(), []);
-  // A copy of an earlier package a closed tab left in the browser's own storage goes when Reports opens.
+  // A copy of an earlier package a closed tab left in the browser's own storage goes when Reports next opens after an hour.
   useEffect(() => void sweepPackageCopies(), []);
   if (!admin) return <div className={fin.body} />;
   const day = today();
@@ -142,6 +142,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
         ]
       : periods;
   const years = fiscalYearsSince(day, admin.startDate, admin.fiscalYearStartMonth);
+  const quarters = admin.vatPeriod === 'year' ? periodsSince('quarter', day, admin.startDate) : [];
   const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
   const byDays = report === 'trial' || report === 'profit_loss' || report === 'accountant';
   // Without a choice: profit and loss over this fiscal year, as the overview's result; the others the last VAT period
@@ -160,8 +161,9 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     const r = trialRange(p, admin.fiscalYearStartMonth, day);
     return `${fmt.dayShort(r.from)} – ${fmt.day(r.to)}`;
   };
-  // A year VAT period and a fiscal year can be the same key: each is offered once.
-  const choices = (byDays ? [...new Set([...periods, ...years])] : activePeriods).map((p) => ({
+  // A year VAT period and a fiscal year can be the same key: each is offered once. Annual filers also get quarters
+  // on day-range tabs so every filing cadence can open and package any quarter or year.
+  const choices = (byDays ? [...new Set([...periods, ...quarters, ...years])] : activePeriods).map((p) => ({
     value: p,
     label: periodLabel(p),
   }));
@@ -205,6 +207,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     setPkgFailed(null);
     const target = pkgPeriod;
     const ac = new AbortController();
+    pkgAbortRef.current = ac;
     try {
       // The save dialog opens first, straight from the click, as the browser asks.
       let sink: Awaited<ReturnType<typeof openPackageSink>>;
@@ -215,10 +218,13 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
           t('fin.rep.packageFileDescription'),
         );
       } catch (err) {
-        if ((err as { name?: string })?.name !== 'AbortError') setPkgFailed('failed');
+        if (!ac.signal.aborted && (err as { name?: string })?.name !== 'AbortError') setPkgFailed('failed');
         return;
       }
-      pkgAbortRef.current = ac;
+      if (ac.signal.aborted) {
+        await Promise.resolve(sink.abort()).catch(() => {});
+        return;
+      }
       setPkgBusy(target);
       await downloadPackage({ administrationId: admin.id, period: target }, sink, { signal: ac.signal });
     } catch (err) {

@@ -556,4 +556,16 @@ export const FINANCE = splitPairs({
     'Another document for this purchase is also waiting to be booked. Check if one is a duplicate.',
     'Er staat nog een document voor deze aankoop klaar om te boeken. Controleer of er één dubbel is.',
   ],
+  'finance.package.omitted.missing_file': [
+    'The original isn’t in the archive on disk.',
+    'Het origineel staat niet in het archief op schijf.',
+  ],
+  'finance.package.omitted.unreadable': [
+    'The original couldn’t be read from the archive.',
+    'Het origineel kon niet uit het archief worden gelezen.',
+  ],
+  'finance.package.omitted.photo_metadata': [
+    'Whombat couldn’t make a clean copy of this photo; it stays in Files.',
+    'Whombat kon geen schone kopie van deze foto maken; hij blijft in Bestanden.',
+  ],
 });

@@ -490,6 +490,12 @@
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): new table finance_vat_schemes storing dated VAT scheme periods (standard, kor, exempt) per business, kept in sync with finance_administrations.vat_filing for the current day. The release before it never reads or writes finance_vat_schemes, and a business without rows or edited on an older runtime reconstructs its periods from vat_filing and finance_admin_changes. Floors stay at the baseline: a rollback stays read-write."
     },
+    "0084_finance_difference_explained_figures": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_differences.explained_ours and explained_theirs recording the exact figures the owner saved an explanation for (filled for existing explained rows whose amounts still differ, so Compare refreshing through agreement can never rewrite them). The release before it never reads or writes them and its inserts leave them null. Floors stay at the baseline: a rollback stays read-write."
+    },
     "0088_finance_icp_kor": {
       "class": "expand",
       "readers": "0000_baseline",

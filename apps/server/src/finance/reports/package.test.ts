@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { tServer } from '../../i18n/catalog';
 import { packageFileName, packagePeriodBounds } from './package';
-import { packagePaths, sanitizeFileName } from './package-originals';
+import { formatEvidenceCsv, packagePaths, sanitizeFileName } from './package-originals';
 
 const quarterly = { fiscalYearStartMonth: 1, vatPeriod: 'quarter' } as const;
 
@@ -89,5 +90,49 @@ describe('period package helpers', () => {
     expect(new Set(paths.map((p) => p.toLowerCase())).size).toBe(4);
     expect(paths[0]).toBe('originals/purchases/2027-01-05_scan.pdf');
     for (const p of paths) expect(p).toMatch(/^originals\/purchases\/2027-01-05_scan.*\.pdf$/);
+  });
+
+  it('caps long entry lists in evidence.csv well under Excel’s 32,767-character cell limit', () => {
+    const entries = Array.from({ length: 2_500 }, (_, i) => ({
+      entryId: `fen_${String(i + 1).padStart(20, '0')}`,
+      entryNumber: i + 1,
+      entryDate: '2027-01-15',
+      link: 'import' as const,
+    }));
+    const csv = formatEvidenceCsv([
+      {
+        plan: {
+          documentId: 'fdc_bigimport0001',
+          archivePath: 'sha256/aa/bb/a',
+          originalName: 'year.xaf',
+          mediaType: 'application/xml',
+          originalSha256: 'a'.repeat(64),
+          originalSize: 100,
+          firstSource: 'import',
+          receivedAt: '2027-01-15T10:00:00.000Z',
+          folder: 'imports',
+          day: '2027-01-15',
+          packagePath: 'originals/imports/2027-01-15_year.xaf',
+          sources: [],
+          evidence: { dossiers: [], entries, imports: [], bankStatements: [] },
+        },
+        packagedSha256: 'a'.repeat(64),
+        packagedSize: 100,
+        exifStripped: false,
+      },
+    ]);
+    const [, dataLine] = csv.trimEnd().split('\r\n');
+    const cells = (dataLine ?? '').split(',');
+    for (const cell of cells) expect(cell.length).toBeLessThan(20_000);
+    expect(dataLine).toContain('(+2300 more; see manifest.json)');
+  });
+
+  it('describes omitted photos generally in English and Dutch, not only as location metadata', () => {
+    const en = tServer('en-GB', 'finance.package.omitted.photo_metadata');
+    const nl = tServer('nl-NL', 'finance.package.omitted.photo_metadata');
+    expect(en).toMatch(/clean copy/i);
+    expect(en).not.toMatch(/location/i);
+    expect(nl).toMatch(/schone kopie/i);
+    expect(nl).not.toMatch(/locatie/i);
   });
 });
