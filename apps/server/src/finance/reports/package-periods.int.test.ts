@@ -11,12 +11,11 @@
  * Needs Postgres: postings, Compare's stored differences, imports and documents are read in the package's snapshot,
  * and the package streams over a real session.
  */
-import { chmod } from 'node:fs/promises';
-import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { FinancePackageManifest, newId } from '@whombat/core';
 import { FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
 import { eq, sql } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeAccounts,
   financeAdministrations,
@@ -351,7 +350,8 @@ describe('the period package’s originals', () => {
       status: 'ready',
       issueDate: '2027-02-01',
     });
-    // A PDF whose file is there but can't be opened.
+    // A PDF whose file is there but fails as it is read (a stand-in for a disk error, which permissions can't give a
+    // test that runs as root).
     const locked = await upload('locked.pdf', Buffer.from('%PDF-1.4\n% Locked\n%%EOF\n'), gamma);
     await linkDossier({
       adminId: gamma,
@@ -361,8 +361,18 @@ describe('the period package’s originals', () => {
       issueDate: '2027-02-02',
       invoiceNumber: 'LCK-1',
     });
-    const lockedPath = join(financeArchive(m.t.services).root, await archivePathOf(locked));
-    await chmod(lockedPath, 0o000);
+    const lockedPath = await archivePathOf(locked);
+    const archive = financeArchive(m.t.services);
+    const open = archive.open.bind(archive);
+    const failing = vi.spyOn(archive, 'open').mockImplementation(async (path, range) =>
+      path === lockedPath
+        ? new Readable({
+            read() {
+              this.destroy(new Error('read failed'));
+            },
+          })
+        : open(path, range),
+    );
     try {
       const { bytes: zip } = await downloadPackage(gamma, '2027-Q1');
       const entries = readZipEntries(zip);
@@ -372,12 +382,12 @@ describe('the period package’s originals', () => {
       expect(manifest.omitted).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ section: 'originals', reason: 'photo_metadata', documentId: tiffDoc }),
-          expect.objectContaining({ section: 'originals', reason: 'missing_file', documentId: locked }),
+          expect.objectContaining({ section: 'originals', reason: 'unreadable', documentId: locked }),
         ]),
       );
       expect(manifest.summary.originals).toBe(0);
     } finally {
-      await chmod(lockedPath, 0o600);
+      failing.mockRestore();
     }
   });
 });
