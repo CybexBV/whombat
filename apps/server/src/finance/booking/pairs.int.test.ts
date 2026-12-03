@@ -28,8 +28,9 @@ import {
   FINANCE_REMATCH_MINOR,
 } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  financeAccounts,
   financeBankLines,
   financeBankStatements,
   financeCounterparties,
@@ -79,6 +80,11 @@ const ALPHA_IBAN = 'NL19BANK0444555666';
 const BETA_IBAN = 'NL17BANK0555666777';
 const GRANITE_IBAN = 'NL15BANK0666777888';
 const SHOP_IBAN = 'NL56BANK0555444333';
+const HARBOUR_IBAN = 'NL74BANK0777111222';
+const SAVINGS_IBAN = 'NL93BANK0777222333';
+const SISTER_IBAN = 'NL15BANK0777333444';
+const RIDGE_IBAN = 'NL34BANK0777444555';
+const TAX_OFFICE_IBAN = 'NL04RABO0200112244';
 
 const call = (method: string, path: string, payload?: unknown) =>
   t.api.inject({
@@ -1233,5 +1239,178 @@ describe('the cost answers', () => {
       dossierId: doc,
       canSame: true,
     });
+  });
+
+  it('offers only cost accounts, and finds the party’s usual account by name when nobody holds its IBAN', async () => {
+    const cp = await counterparty('Harbour Stationers');
+    await db()
+      .update(financeCounterparties)
+      .set({ defaultAccountCode: { [adminId]: expenseCode } })
+      .where(eq(financeCounterparties.id, cp));
+    const line = await bankLine({
+      amount: -2450,
+      bookingDate: '2026-09-04',
+      counterpartyName: 'Harbour Stationers',
+      counterpartyIban: HARBOUR_IBAN,
+    });
+    const lost = (await answers(line)).choices.find((c) => c.answer === 'receipt_lost');
+    expect(lost).toMatchObject({ available: true, accountCode: expenseCode });
+    const codes = lost && 'accounts' in lost ? lost.accounts.map((a) => a.code) : [];
+    const chart = await db()
+      .select({ code: financeAccounts.code, type: financeAccounts.type, role: financeAccounts.role })
+      .from(financeAccounts)
+      .where(eq(financeAccounts.adminId, adminId));
+    const typeOf = new Map(chart.map((a) => [a.code, a.type]));
+    expect(codes.length).toBeGreaterThan(0);
+    expect(codes.filter((code) => typeOf.get(code) !== 'expense')).toEqual([]);
+    // Cash, accumulated depreciation and prepaid costs have no role, and are still never a cost.
+    for (const never of ['1000', '0110', '1400']) expect(codes).not.toContain(never);
+  });
+
+  it('hides the answers and refuses them through the route and the command while the release gate is closed', async () => {
+    const line = await bankLine({
+      amount: -780,
+      bookingDate: '2026-09-05',
+      counterpartyName: 'Market Stall',
+      counterpartyIban: null,
+    });
+    const offered = async () => {
+      const res = await call('GET', `/bank/lines/${line}/answers`);
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json().choices as Array<{ answer: string }>).map((c) => c.answer);
+    };
+    expect(await offered()).toContain('receipt_lost');
+    const gate = vi.spyOn(t.services.newerAutomations, 'financeCostAnswersReady').mockResolvedValue(false);
+    try {
+      expect(await offered()).not.toContain('receipt_lost');
+      expect(await offered()).not.toContain('no_receipt_kind');
+      const posted = await call('POST', `/bank/lines/${line}/answer`, {
+        answer: 'receipt_lost',
+        accountCode: expenseCode,
+        expectedDraft: null,
+      });
+      expect(posted.statusCode, posted.body).toBe(409);
+      await expect(
+        answer(line, { answer: 'no_receipt_kind', accountCode: expenseCode }),
+      ).rejects.toMatchObject({
+        code: 'conflict',
+      });
+      expect((await lineRow(line)).proposalId).toBeNull();
+    } finally {
+      gate.mockRestore();
+    }
+    expect(
+      (await answer(line, { answer: 'receipt_lost', accountCode: expenseCode })).proposal.id,
+    ).toBeTruthy();
+  });
+
+  it('refuses a cost answer to the tax office, between own accounts and to another business on the box', async () => {
+    const adm = (await call('GET', `/administrations/${adminId}`)).json().administration as {
+      version: number;
+    };
+    const chart = await call('PUT', `/administrations/${adminId}/accounts`, {
+      expectedVersion: adm.version,
+      accounts: [{ code: '1110', name: 'Spaarrekening', type: 'asset', role: 'bank' }],
+    });
+    expect(chart.statusCode, chart.body).toBe(200);
+    const savings = await call('PUT', `/administrations/${adminId}/bank-accounts`, {
+      name: 'Savings',
+      iban: SAVINGS_IBAN,
+      currency: 'EUR',
+      accountCode: '1110',
+    });
+    expect(savings.statusCode, savings.body).toBe(200);
+    const sister = await call('POST', '/administrations', {
+      name: 'PairCo Two',
+      legalName: 'PairCo Two Example B.V.',
+      legalForm: 'B.V.',
+      country: 'NL',
+      registrationId: null,
+      vatId: null,
+      vatTaxNumber: null,
+      tradeNames: [],
+      addresses: [],
+      formerNames: [],
+      baseCurrency: 'EUR',
+      fiscalYearStartMonth: 1,
+      startDate: '2026-01-01',
+      vatPeriod: 'quarter',
+      officialFiler: 'accountant',
+      officialFilerNote: null,
+    });
+    expect(sister.statusCode, sister.body).toBe(201);
+    const sisterBank = await call(
+      'PUT',
+      `/administrations/${sister.json().administration.id as string}/bank-accounts`,
+      { name: 'Sister Bank', iban: SISTER_IBAN, currency: 'EUR', accountCode: '1100' },
+    );
+    expect(sisterBank.statusCode, sisterBank.body).toBe(200);
+
+    for (const iban of [TAX_OFFICE_IBAN, SAVINGS_IBAN, SISTER_IBAN]) {
+      const line = await bankLine({ amount: -1500, bookingDate: '2026-09-06', counterpartyIban: iban });
+      const offered = (await answers(line)).choices.map((c) => c.answer);
+      expect(offered, iban).not.toContain('receipt_lost');
+      expect(offered, iban).not.toContain('no_receipt_kind');
+      for (const which of ['receipt_lost', 'no_receipt_kind'] as const) {
+        await expect(answer(line, { answer: which, accountCode: expenseCode }), iban).rejects.toMatchObject({
+          code: 'conflict',
+        });
+      }
+      expect((await lineRow(line)).proposalId, iban).toBeNull();
+    }
+  });
+
+  it('holds Receipt lost again after Same purchase put an earlier cost booking of the line aside', async () => {
+    const cp = await counterparty('Copper Kettle');
+    const line = await bankLine({
+      amount: -2875,
+      bookingDate: '2026-09-15',
+      counterpartyName: 'Copper Kettle',
+      counterpartyIban: null,
+    });
+    const doc = await dossier({
+      cpId: cp,
+      name: 'Copper Kettle',
+      kind: 'receipt',
+      totalGross: 2875,
+      issueDate: '2026-09-14',
+    });
+    const first = await answer(line, { answer: 'receipt_lost', accountCode: expenseCode });
+    const hold = await heldBy(first.proposal.id);
+    if (!hold) throw new Error('not held');
+    expect((await pairAnswer(hold, 'same')).status).toBe('ok');
+    expect((await lineRow(line)).status).toBe('new');
+    // The receipt can't be found after all: the owner answers again, and the check holds that booking too.
+    const again = await answer(line, { answer: 'receipt_lost', accountCode: expenseCode });
+    expect(await heldBy(again.proposal.id)).toMatchObject({
+      dossierId: doc,
+      costProposalId: again.proposal.id,
+    });
+    expect((await view(again.proposal.id)).refuses).toBe(true);
+  });
+
+  it('keeps C1’s document note on a cost answer paid after the double check’s window', async () => {
+    const cp = await counterparty('Ridge Supplies', [RIDGE_IBAN]);
+    const doc = await dossier({
+      cpId: cp,
+      name: 'Ridge Supplies',
+      totalGross: 9680,
+      issueDate: '2026-07-10',
+      invoiceNumber: 'RS-77310',
+    });
+    // Paid 77 days after the invoice, naming it: too late for the check, not for C1's reference rule.
+    const line = await bankLine({
+      amount: -9680,
+      bookingDate: '2026-09-25',
+      counterpartyName: 'Ridge Supplies',
+      counterpartyIban: RIDGE_IBAN,
+      description: 'Invoice RS-77310',
+    });
+    const out = await answer(line, { answer: 'receipt_lost', accountCode: expenseCode });
+    const draft = await view(out.proposal.id);
+    expect(draft.lookReasons?.some((r) => r.code === 'same_purchase')).toBe(false);
+    expect(draft.lookReasons).toContainEqual(
+      expect.objectContaining({ code: 'document_unbooked', dossierId: doc }),
+    );
   });
 });

@@ -2,8 +2,8 @@
  * Live `look` evaluation and batched snapshot loader for release C1's quick answers and document rule
  * (docs/architecture/finance.md):
  * - Document rule both ways: `document_unbooked` on answer & `bank_fee` drafts; `invoice_booked_use_pays` on unedited
- *   answer drafts when a live booked document's open item fits the line (never on a cost answer: the double check on
- *   costs holds those);
+ *   answer drafts when a live booked document's open item fits the line (on a cost answer only for a document the
+ *   double check on costs doesn't hold it against, such as one paid after its window);
  * - VAT 5g comparison on *VAT* answers: `vat_unconfirmed`, `vat_no_returns_answer`, `vat_not_eur`,
  *   `vat_period_before_start`, `vat_incomplete`, `vat_already_paid`, `vat_amount_differs`;
  * - Current-account balance before/after (`current_account_balance` readyNote with €17,500 interest note) and
@@ -21,7 +21,9 @@ import {
   currentAccountLimitTriggerCents,
   documentFitsBankLine,
   isCostAnswer,
+  type PairLineFacts,
   periodRange,
+  purchasePairOf,
 } from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -245,13 +247,27 @@ export function evaluateAnswerLook(
     endToEndId: line.endToEndId,
   };
 
-  // A cost answer's documents are the double check's (`pairs.ts`), which holds the draft until the owner answers.
+  // A cost answer's document of the same party with its amount, in C1's window, is the double check's (`pairs.ts`),
+  // which holds the draft until the owner answers; any other document that fits keeps C1's note.
   const costAnswer = isAnswer && isCostAnswer(origin.answer);
+  const pairLine: PairLineFacts = { ...lineInput, endToEndId: line.endToEndId ?? null };
+  const checkHolds = (doc: LookFittingDocument): boolean =>
+    costAnswer &&
+    purchasePairOf(pairLine, {
+      kind: doc.kind,
+      totalGross: doc.totalGross,
+      currency: doc.currency,
+      date: doc.issueDate ?? doc.createdAt.slice(0, 10),
+      counterpartyName: doc.counterpartyName,
+      counterpartyIbans: doc.counterpartyIbans,
+      invoiceNumber: doc.invoiceNumber,
+      paymentReference: doc.paymentReference,
+    }) === 'party';
 
   // 1. Document rule: unbooked document fitting this bank line (answers and `bank_fee` drafts).
-  const unbookedDocs = costAnswer ? [] : (ansSnap.unbookedDocsByAdmin.get(draft.adminId) ?? []);
+  const unbookedDocs = ansSnap.unbookedDocsByAdmin.get(draft.adminId) ?? [];
   for (const doc of unbookedDocs) {
-    if (documentFitsBankLine(lineInput, doc, { ownIbans })) {
+    if (!checkHolds(doc) && documentFitsBankLine(lineInput, doc, { ownIbans })) {
       notes.push({
         code: 'document_unbooked',
         dossierId: doc.id,
@@ -263,13 +279,13 @@ export function evaluateAnswerLook(
   }
 
   // 2. Document rule: booked document whose item is open in the line's direction (unedited answer drafts only).
-  if (isAnswer && !costAnswer && isUnedited(draft)) {
+  if (isAnswer && isUnedited(draft)) {
     const bookedDocs = ansSnap.bookedOpenDocsByAdmin.get(draft.adminId) ?? [];
     for (const doc of bookedDocs) {
       if (!doc.openItem) continue;
       const settles = doc.openItem.side === 'receivable' ? line.amount : -line.amount;
       if (settles === 0 || Math.sign(settles) !== Math.sign(doc.openItem.open)) continue;
-      if (documentFitsBankLine(lineInput, doc, { ownIbans, allowBooked: true })) {
+      if (!checkHolds(doc) && documentFitsBankLine(lineInput, doc, { ownIbans, allowBooked: true })) {
         notes.push({
           code: 'invoice_booked_use_pays',
           itemRef: doc.openItem.itemRef,

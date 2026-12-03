@@ -48,31 +48,25 @@ export interface CostAnswerChartAccount {
 }
 
 /**
- * Whether a cost answer may book on `account` on `day`: an expense account without a role or with the bank's costs, or
- * an asset without a role that holds no bank account (a purchase kept as an asset), open that day. Accounts with
- * another role (wages, rounding, VAT, items, suspense) are where their own bookings go, never a lost receipt. Pure.
+ * Whether a cost answer may book on `account` on `day`: a cost account (an expense without a role, or with the bank's
+ * costs) open that day. A balance account never is, though most have no role: cash, accumulated depreciation, prepaid
+ * or accrued amounts and fixed assets are the accountant's to book, and an account with another role (wages, rounding)
+ * is where its own bookings go. Pure.
  */
-export function isCostAnswerAccount(
-  account: CostAnswerChartAccount,
-  day: FinanceDate,
-  bankLedgerCodes: ReadonlySet<string>,
-): boolean {
+export function isCostAnswerAccount(account: CostAnswerChartAccount, day: FinanceDate): boolean {
   const open =
     (account.activeFrom === null || account.activeFrom <= day) &&
     (account.activeUntil === null || account.activeUntil >= day);
-  if (!open) return false;
-  if (account.type === 'expense') return account.role === null || account.role === 'bank_costs';
-  return account.type === 'asset' && account.role === null && !bankLedgerCodes.has(account.code);
+  return open && account.type === 'expense' && (account.role === null || account.role === 'bank_costs');
 }
 
 /** The accounts a cost answer offers on `day`, by code. Pure. */
 export function costAnswerAccounts<A extends CostAnswerChartAccount>(
   chart: readonly A[],
   day: FinanceDate,
-  bankLedgerCodes: ReadonlySet<string>,
 ): A[] {
   return chart
-    .filter((a) => isCostAnswerAccount(a, day, bankLedgerCodes))
+    .filter((a) => isCostAnswerAccount(a, day))
     .sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 }
 

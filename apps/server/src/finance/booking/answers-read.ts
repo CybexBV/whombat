@@ -532,6 +532,7 @@ export async function readBankLineAnswers(
       costAnswers &&
       readsFinanceCostAnswers(protocolMinor) &&
       !isOwnAccount &&
+      !isOtherBusiness &&
       !isTaxOffice &&
       line.amount < 0;
     const [vatMatchInfo, payrollActive, payrollOptions, currentAccountPreview, costSetup] = await Promise.all(

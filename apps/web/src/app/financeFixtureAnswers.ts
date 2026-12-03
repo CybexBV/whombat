@@ -92,13 +92,9 @@ export function fixtureBankAnswers(world: World, bankLineId: string): FinanceBan
         payrollRoomMatched: false,
         costAnswers: true,
       });
-  const bankCodes = new Set(
-    world.banks.filter((b) => b.administrationId === admin.id).map((b) => b.accountCode),
-  );
   const costAccounts = costAnswerAccounts(
     world.accounts.filter((a) => a.administrationId === admin.id),
     l.bookingDate,
-    bankCodes,
   );
 
   const choices: BankAnswerChoice[] = ordered.flatMap((ans): BankAnswerChoice[] => {

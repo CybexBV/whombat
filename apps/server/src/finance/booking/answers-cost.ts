@@ -1,7 +1,7 @@
 /**
  * The cost answers on a money-out bank line, *Receipt lost* and *No receipt for this kind* (session minor 52): the
- * accounts the owner picks from (expense accounts and role-less assets that hold no bank account, open on the line's
- * day), the one to start with (where this party's bookings usually go), and the account a draft books on. The double
+ * accounts the owner picks from (cost accounts open on the line's day, never a balance account), the one to start with
+ * (where this party's bookings usually go), and the account a draft books on. The double
  * check on costs (`pairs.ts`) holds such a draft like any cost booking, so a receipt or invoice of the same party with
  * its amount is never counted twice. Shared by `finance.bankAnswers` and `finance.bankAnswer`.
  */
@@ -12,9 +12,9 @@ import {
   costAnswerAccounts,
   normalizeIban,
 } from '@whombat/core/finance';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { financeAccounts, financeBankAccounts, financeCounterparties } from '../../db/schema/index';
+import { financeCounterparties } from '../../db/schema/index';
 import { badRequest } from '../../lib/errors';
 import { normalizeCounterpartyName } from '../counterparties';
 
@@ -27,19 +27,10 @@ export interface CostAnswerSetup {
   preferred: CostAnswerChartAccount | null;
 }
 
-/** The ledger accounts the business's bank accounts book on: never a cost. */
-async function bankLedgerCodes(db: Reader, adminId: string): Promise<Set<string>> {
-  const rows = await db
-    .select({ code: financeAccounts.code })
-    .from(financeBankAccounts)
-    .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
-    .where(eq(financeBankAccounts.adminId, adminId));
-  return new Set(rows.map((r) => r.code));
-}
-
 /**
- * The one counterparty the line points to (its IBAN, else its name exactly as compared) and the account its bookings
- * in this business usually go to. Two counterparties holding the IBAN or the name point nowhere.
+ * The one counterparty the line points to (its IBAN, else, when nobody holds that IBAN or the line has none, its name
+ * exactly as compared) and the account its bookings in this business usually go to. Two counterparties holding the
+ * IBAN or the name point nowhere.
  */
 async function usualAccountCode(
   db: Reader,
@@ -49,19 +40,22 @@ async function usualAccountCode(
 ): Promise<string | null> {
   const iban = normalizeIban(line.counterpartyIban);
   const name = line.counterpartyName?.trim() ? normalizeCounterpartyName(line.counterpartyName) : '';
-  const by = iban
-    ? sql`${financeCounterparties.ibans} @> ${JSON.stringify([iban])}::jsonb`
-    : name
-      ? eq(financeCounterparties.nameNorm, name)
-      : null;
-  if (!by) return null;
-  const rows = await db
-    .select({ defaults: financeCounterparties.defaultAccountCode })
-    .from(financeCounterparties)
-    .where(and(eq(financeCounterparties.burrowId, burrowId), by))
-    .orderBy(asc(financeCounterparties.id))
-    .limit(2);
-  return rows.length === 1 ? (rows[0]?.defaults[adminId] ?? null) : null;
+  // A shop's receipts often carry no IBAN, and a supplier may pay from a new account: the name follows the IBAN.
+  const ways: SQL[] = [
+    ...(iban ? [sql`${financeCounterparties.ibans} @> ${JSON.stringify([iban])}::jsonb`] : []),
+    ...(name ? [eq(financeCounterparties.nameNorm, name)] : []),
+  ];
+  for (const by of ways) {
+    const rows = await db
+      .select({ defaults: financeCounterparties.defaultAccountCode })
+      .from(financeCounterparties)
+      .where(and(eq(financeCounterparties.burrowId, burrowId), by))
+      .orderBy(asc(financeCounterparties.id))
+      .limit(2);
+    if (rows.length === 0) continue;
+    return rows.length === 1 ? (rows[0]?.defaults[adminId] ?? null) : null;
+  }
+  return null;
 }
 
 /** The accounts a cost answer offers for `line` and the one to start with. */
@@ -72,11 +66,8 @@ export async function readCostAnswerSetup(
   line: { bookingDate: string; counterpartyIban: string | null; counterpartyName: string | null },
   chart: readonly CostAnswerChartAccount[],
 ): Promise<CostAnswerSetup> {
-  const [bankCodes, usual] = await Promise.all([
-    bankLedgerCodes(db, adminId),
-    usualAccountCode(db, burrowId, adminId, line),
-  ]);
-  const accounts = costAnswerAccounts(chart, line.bookingDate, bankCodes);
+  const usual = await usualAccountCode(db, burrowId, adminId, line);
+  const accounts = costAnswerAccounts(chart, line.bookingDate);
   return { accounts, preferred: accounts.find((a) => a.code === usual) ?? null };
 }
 

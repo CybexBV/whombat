@@ -166,25 +166,24 @@ describe('the cost answers', () => {
     activeFrom: null as string | null,
     activeUntil: null as string | null,
   });
-  const bankCodes = new Set(['1100']);
-
-  it('book only on an open expense account (no role, or bank costs) or a role-less asset that holds no bank', () => {
-    expect(isCostAnswerAccount(account('4200', 'expense'), '2026-09-01', bankCodes)).toBe(true);
-    expect(isCostAnswerAccount(account('4600', 'expense', 'bank_costs'), '2026-09-01', bankCodes)).toBe(true);
-    expect(isCostAnswerAccount(account('4000', 'expense', 'wages'), '2026-09-01', bankCodes)).toBe(false);
-    expect(isCostAnswerAccount(account('0300', 'asset'), '2026-09-01', bankCodes)).toBe(true);
-    expect(isCostAnswerAccount(account('1100', 'asset'), '2026-09-01', bankCodes)).toBe(false);
-    expect(isCostAnswerAccount(account('2000', 'asset', 'suspense'), '2026-09-01', bankCodes)).toBe(false);
-    expect(isCostAnswerAccount(account('1600', 'liability'), '2026-09-01', bankCodes)).toBe(false);
+  it('book only on an open cost account (no role, or bank costs), never on a balance account', () => {
+    expect(isCostAnswerAccount(account('4200', 'expense'), '2026-09-01')).toBe(true);
+    expect(isCostAnswerAccount(account('4900', 'expense', 'bank_costs'), '2026-09-01')).toBe(true);
+    expect(isCostAnswerAccount(account('4000', 'expense', 'wages'), '2026-09-01')).toBe(false);
+    // Cash, accumulated depreciation, prepaid costs and a fixed asset: none has a role, none is a cost.
+    for (const code of ['1000', '0110', '1400', '0300']) {
+      expect(isCostAnswerAccount(account(code, 'asset'), '2026-09-01')).toBe(false);
+    }
+    expect(isCostAnswerAccount(account('1990', 'asset', 'suspense'), '2026-09-01')).toBe(false);
+    expect(isCostAnswerAccount(account('1700', 'liability'), '2026-09-01')).toBe(false);
     const closed = { ...account('4210', 'expense'), activeUntil: '2026-08-31' };
-    expect(isCostAnswerAccount(closed, '2026-09-01', bankCodes)).toBe(false);
+    expect(isCostAnswerAccount(closed, '2026-09-01')).toBe(false);
     expect(
       costAnswerAccounts(
-        [account('4200', 'expense'), account('0300', 'asset'), closed],
+        [account('4310', 'expense'), account('0300', 'asset'), account('4200', 'expense'), closed],
         '2026-09-01',
-        bankCodes,
       ).map((a) => a.code),
-    ).toEqual(['0300', '4200']);
+    ).toEqual(['4200', '4310']);
   });
 
   it('come before the suspense answer on money out only, never to the tax office or without the switch', () => {
