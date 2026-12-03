@@ -22,7 +22,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
-import { vatCoverage, vatDueDate, vatLines } from './model';
+import { vatCoverage, vatDueOf, vatLines } from './model';
 import { canSayNoVat, shownBoxes, vatHero } from './pageModel';
 import { EmptyCard, fin, Refusal, TabLink, useRefusalWords } from './parts';
 
@@ -67,7 +67,10 @@ export function VatReturn({
   const review = pages.flatMap((p) => p.toReview);
   // All of them, also those past this page (an older box gives only the page).
   const reviewCount = report.toReviewCount ?? review.length;
-  const due = fmt.dayShort(vatDueDate(report.to));
+  // Read from the period key by core's rule, so a yearly return is due 31 March; none for a period that isn't one of
+  // the business's own return periods.
+  const dueDay = vatDueOf(report.period, admin.vatPeriod);
+  const due = dueDay ? fmt.dayShort(dueDay) : null;
   const accounts = answers ? (chart.data?.accounts ?? []) : null;
   return (
     <>
@@ -75,11 +78,13 @@ export function VatReturn({
         <div>
           <div className={fin.label}>{t(hero.toPay < 0 ? 'fin.rep.hero.claim' : 'fin.rep.hero.pay')}</div>
           <div className={pg.big}>{fmt.whole(Math.abs(hero.toPay))}</div>
-          <div className={pg.heroSub}>
-            {admin.officialFiler === 'accountant'
-              ? t('fin.rep.vatDue', { date: due, filer: t('fin.rep.vatDueAccountant') })
-              : t('fin.rep.hero.due', { date: due })}
-          </div>
+          {due ? (
+            <div className={pg.heroSub} data-vat-due={dueDay}>
+              {admin.officialFiler === 'accountant'
+                ? t('fin.rep.vatDue', { date: due, filer: t('fin.rep.vatDueAccountant') })
+                : t('fin.rep.hero.due', { date: due })}
+            </div>
+          ) : null}
         </div>
         <div>
           <div className={fin.label}>{t('fin.rep.hero.sales')}</div>

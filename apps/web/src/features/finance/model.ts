@@ -39,10 +39,12 @@ import {
   minorToDecimal,
   parseAmount,
   parseDecimalText,
+  periodKind,
   periodRange,
   proposalLine,
   type ReverseChargeMissing,
   reverseChargePair,
+  vatDueDate,
   vatPeriodOf,
   withReverseChargeVat,
 } from '@whombat/core/finance';
@@ -988,13 +990,14 @@ export function comparisonSources(
   return found.length > 0 ? found : null;
 }
 
-/** The last day VAT for a period is due: the end of the month after it. */
-export function vatDueDate(periodTo: string): string {
-  const y = Number(periodTo.slice(0, 4));
-  const m = Number(periodTo.slice(5, 7));
-  const next = m === 12 ? { y: y + 1, m: 1 } : { y, m: m + 1 };
-  const last = new Date(Date.UTC(next.y, next.m, 0)).getUTCDate();
-  return `${next.y}-${String(next.m).padStart(2, '0')}-${String(last).padStart(2, '0')}`;
+/**
+ * The last day a return for this period is due, by core's rule (the end of the month after a month or a quarter,
+ * 31 March after a year), or null when the period isn't a return period of the cadence the business files now: a
+ * year kept on a quarterly filer has no due date of its own, and a period from before a change of cadence shows none
+ * rather than a wrong one.
+ */
+export function vatDueOf(period: string, cadence: VatPeriod): string | null {
+  return periodKind(period) === cadence ? vatDueDate(period) : null;
 }
 
 /* Months ---------------------------------------------------------------------------------------------------------- */

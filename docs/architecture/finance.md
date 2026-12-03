@@ -1545,7 +1545,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   fiscal year, the others on the last VAT period, and moving into or out of All bookings clears the period. Profit and
   loss (`ProfitLoss.tsx`) shows revenue, then costs, each with its total, then the profit or loss, from the balances
   (core's `profitAndLoss`), each account opening its ledger. The VAT return (`VatReturn.tsx`) answers first: what to
-  pay or get back and by when, the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
+  pay or get back and by when (core's `vatDueDate` on the report's period key, so a yearly return is due 31 March; no
+  date for a period that isn't one of the cadence the business files now, `vatDueOf`), the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
   decide”, each with Open (All bookings at its month) and, on a box at session minor 33, “No VAT on it” on a cost or
   asset line whose VAT is missing or to review (`entriesSetVat`); then the boxes with an amount and 5g, the empty ones
   behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under

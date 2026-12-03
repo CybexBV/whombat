@@ -50,7 +50,7 @@ import {
   typedAmount,
   VAT_CHOICES,
   vatCoverage,
-  vatDueDate,
+  vatDueOf,
   vatLines,
   waitingRows,
 } from './model';
@@ -856,10 +856,16 @@ describe('reports', () => {
     expect(comparisonSources({ hasReference: both })).toBeNull();
   });
 
-  it('dues VAT at the end of the month after the period', () => {
-    expect(vatDueDate('2027-03-31')).toBe('2027-04-30');
-    expect(vatDueDate('2027-12-31')).toBe('2028-01-31');
-    expect(vatDueDate('2028-01-31')).toBe('2028-02-29');
+  it('dues VAT by the period the business files, 31 March after a year', () => {
+    expect(vatDueOf('2027-03', 'month')).toBe('2027-04-30');
+    expect(vatDueOf('2027-12', 'month')).toBe('2028-01-31');
+    expect(vatDueOf('2027-Q4', 'quarter')).toBe('2028-01-31');
+    expect(vatDueOf('2028-01', 'month')).toBe('2028-02-29');
+    // A yearly return is due by the end of March, not the end of January.
+    expect(vatDueOf('2027', 'year')).toBe('2028-03-31');
+    // A period that isn't one of the business's own return periods has no due date.
+    expect(vatDueOf('2027', 'quarter')).toBeNull();
+    expect(vatDueOf('2027-Q1', 'month')).toBeNull();
   });
 });
 
