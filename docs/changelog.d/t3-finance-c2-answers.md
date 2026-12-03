@@ -1,0 +1,1 @@
+- Book a payment as a cost when you lost the receipt or never get one (like a parking meter), on the account you pick.

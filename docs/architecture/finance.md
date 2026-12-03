@@ -1164,6 +1164,15 @@ never on `other_business_account`), `vat` (bank ↔ `vat_settlement`, storing `v
 account, storing `payroll`), `current_account` (bank ↔ `current_account`), and `for_accountant` / `decide_later` (bank ↔
 `suspense`, also answering `paid_by_other` lines while keeping the question open until the draft posts). Every answer
 checks `expectedDraft` (`stale` on mismatch) and supersedes an unedited `fallback` draft in the same command.
+**The cost answers** *Receipt lost* and *No receipt for this kind* (`receipt_lost`, `no_receipt_kind`,
+`booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 52) are offered on money out, never to the tax office, an
+own account or another business on the box, right before *For my accountant* / *Decide later*, and only while the release gate allows them
+(`financeCostAnswersReady`: the release the box would go back to recorded `FINANCE_COST_CHECK_SCHEMA`, the double
+check's migration). Each lists the accounts a cost can go to on the line's day (an expense account without a role or
+with `bank_costs`, or an asset without a role that holds no bank account) and starts at the account the line's party
+usually books on (the one counterparty holding its IBAN, else its name). The draft is bank ↔ that account with VAT
+`none` (no receipt, no VAT to deduct), `origin` carrying the answer; the double check on costs holds it like any cost
+booking, so C1's document notes skip it, and once posted unedited it is listed on *For your accountant*.
 Own-transfer lines are detected in `bank/own-transfers.ts` and flagged in `bank/notes.ts` (`own_account_transfer`,
 `transfer_already_booked`, `other_business_account`, `missing_transit_role`, gated on minor 39). **Already booked
 through its other leg** works both ways: a line (or pending `transit` draft) whose bank account already carries a
@@ -2148,11 +2157,13 @@ lines were each rounded, reversed in the next quarter, is listed in neither. `bo
 counterparty, open item and document at saving and at posting. `booking/pairs.int.test.ts` books invoices after their
 payments and checks what re-matching drafts and leaves (more than is open, dated before, a batch, a short reference,
 two payments, a rejected draft, a reversed payment, two documents on one item, a payment reference, an IBAN and
-amount contest, a recurring invoice, references normalised before the lock and only those lines read under it), and the
-double check on costs: both sides held, each answer, a stale answer, an agent refused, *Same purchase* never freeing a
+amount contest, a recurring invoice, references normalised before the lock and only those lines read under it), the
+double check on costs (both sides held, each answer, a stale answer, an agent refused, *Same purchase* never freeing a
 later cost booking, a combined draft never held against its own document, two suppliers with one invoice number,
-*Same purchase* with nothing open or open the wrong way, and the accountant's held and amount-only rows
-(`rematch.test.ts` and core's `pairs.test.ts` check the pure rules, a refund invoice among them). `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
+*Same purchase* with nothing open or open the wrong way, and the accountant's held and amount-only rows) and the cost
+answers (offered from their minor and on money out only, booked on the account picked without VAT, held by the double
+check); `rematch.test.ts` and core's `pairs.test.ts` check the pure rules, a refund invoice among them.
+`reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
 the CSV files, and the refusals for books kept in another currency.
 
