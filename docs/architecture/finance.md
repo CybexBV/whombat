@@ -51,6 +51,7 @@ the web app.
     document's page names (`payment.ts`);
   - `reports/`: balances, the VAT return, the comparison, the list for the accountant (`accountant.ts`,
     `accountant-checks.ts`) and the CSV files;
+  - `vat-filing/`: a VAT return marked filed, its settlement and payment, and what to keep aside for tax;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
   - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
 - The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0062_finance`. That migration also adds the
@@ -67,6 +68,9 @@ the web app.
   `0077_finance_accepted_twin_pairs` records accepted twin pairs for numberless and cross-kind documents.
   `0078_finance_quick_answers` adds nullable `waiting_since` on `finance_bank_lines` and `finance_milestones` (seeding
   `c1_answers`), expand-only at baseline floors.
+  `0087_finance_vat_filings` adds `finance_vat_filings` (a return marked filed, one live row per business and period)
+  and `finance_tax_assessments` (the provisional assessments *Keep aside for tax* counts), expand-only at baseline
+  floors.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -1184,6 +1188,13 @@ never on `other_business_account`), `vat` (bank ↔ `vat_settlement`, storing `v
 account, storing `payroll`), `current_account` (bank ↔ `current_account`), and `for_accountant` / `decide_later` (bank ↔
 `suspense`, also answering `paid_by_other` lines while keeping the question open until the draft posts). Every answer
 checks `expectedDraft` (`stale` on mismatch) and supersedes an unedited `fallback` draft in the same command.
+From `FINANCE_VAT_FILED_MINOR` (49) a line to the tax office's IBAN has its payment reference read by the tax office's
+own layout (core's `taxReferencePick`: the check digit, the tax, its year and period; `booking/answers-reference.ts`):
+VAT puts *VAT* first with its period when that is one of the business's own, payroll tax *Payroll* with its part and
+period, corporate tax *Corporate tax* with its year, and the owner's income tax or Zvw paid by a BV *Current account*.
+It only orders and pre-picks, never decides: the tax office also hands out references no formula reads. The answers
+carry what it read (`reference`: tax, period, year), never the BSN or RSIN in it. The 5g match is made only for the
+last period that ended, against the 5g as filed first.
 Own-transfer lines are detected in `bank/own-transfers.ts` and flagged in `bank/notes.ts` (`own_account_transfer`,
 `transfer_already_booked`, `other_business_account`, `missing_transit_role`, gated on minor 39). **Already booked
 through its other leg** works both ways: a line (or pending `transit` draft) whose bank account already carries a
@@ -1338,7 +1349,13 @@ fits.
   of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
   and the sum of the gaps between statements (none when there are no gaps). No bank accounts, no bank figure;
 - what is owed to the business and what it owes (open items today, excluding `receipt` items), with how many items and
-  parties.
+  parties;
+- from minor 49, what to keep aside for tax (`setAside`, `vat-filing/set-aside.ts`): the VAT the VAT accounts and
+  `vat_settlement` hold up to today (none for books not in euros or in a fiscal unity; VAT to get back is named as
+  `vatRefund` and never taken off), plus each provisional assessment the owner entered, less what was paid on it. A BV
+  enters corporate tax per fiscal year, paid read from posted *Corporate tax* answers for that year; an eenmanszaak
+  enters income tax per calendar year with what it paid (`finance_tax_assessments`, `finance.taxAssessments`,
+  `finance.taxAssessmentSet`, owner only).
 
 **A document's payment** (`finance.dossiersGet`'s `payment`, `booking/payment.ts`): the bank line a proposal of a
 proposed or booked line settles on the document's item (from its live draft or unreversed posting in this business, or
@@ -1407,8 +1424,11 @@ proposal; else none.
   `finance_admin_changes`, else `c1_answers`), uncovered ignored own transfers, closed-month or stale foreign `new`
   lines, posted answers whose matching invoice was booked later, and statement gaps. Posted entries are classified by
   their first-version `origin` when posted unedited and otherwise by account role; payment references are masked to the
-  last four digits, and normal invoice payments and balanced payroll are omitted. Also available as CSV (`accountant`)
-  and through the assistant's `finance_report` (`kind: 'accountant'`).
+  last four digits, and normal invoice payments and balanced payroll are omitted. From minor 49 it adds the VAT
+  returns' items (`vat-filing/accountant.ts`): a balance on the VAT accounts from before the first period filed (with
+  that period), what a filed return's settlement put on suspense (instead of listing it as an unpaired memorial), a
+  filed return that changed since with its correction rule, and purchase documents that arrived after their period.
+  Also available as CSV (`accountant`) and through the assistant's `finance_report` (`kind: 'accountant'`).
 - **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
   (`finance_reference_vat`), each column the rubric has on its own row (`column`), in whole euros (in cents when the
   accountant's figure has cents). A rubric's main column (its VAT where it has one, else its base) is keyed by the
@@ -1482,12 +1502,58 @@ January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
   and other metadata without re-encoding, keeping its colour profile and its EXIF Orientation so it still shows
   upright; one Whombat can't clean is left out (`photo_metadata`). The archive's original stays byte for byte;
 - `manifest.json`, written last: every file's size, SHA-256, dates and source (and a photo's `originalSha256` and
-  `exifStripped`), what was left out and why, and a reserved `vat_filing` section (`PeriodPackageSection`).
+  `exifStripped`), what was left out and why, and the `vat_filing` section (`PeriodPackageSection`,
+  `vat-filing/package.ts`): each return inside the package's dates marked filed as `vat-filing/<period>.json` (its
+  figures as filed, the cut-off, the settlement, the payment and a correction) and `vat-filing/filed-returns.csv`, or
+  a note that none is.
 
 Every entry is DEFLATE with a data descriptor (level 0 for files already compressed, never STORE with a descriptor, so
 streaming readers such as Java's `ZipInputStream` read it), an entry that may reach 4 GiB carries the ZIP64 extra in
 its local header, the central directory switches to ZIP64 when it needs it, the times are the box's time zone, and the
 output leaves in pieces the size of one session data frame.
+
+**VAT return: filed, settled, paid** (`finance.vatFiling`, `finance.vatFile`, `finance.vatFilingUndo`, `vat-filing/`,
+core's `finance/vat-filing.ts`; from `FINANCE_VAT_FILED_MINOR` 49, owner only, no assistant tool). Whombat files
+nothing: *Filed* records that the owner or the accountant filed the return. The rules come from the tax office's own
+pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
+
+- Which returns: an ended period of the business's own VAT cadence, on or after the books' first day, in books kept in
+  euros, under the standard scheme for the whole period and outside a fiscal unity. Under the cash scheme
+  (`vatCashScheme`) there is none: a return made on payments can't be settled from these books, and the accountant
+  does it.
+- What waits (`blocks`): statements for every bank account and every day of the period (`statementGaps`: statements
+  meet by their balances, the days before the first are known when it opens at zero, an account left at zero before
+  the period counts as closed), documents of the period not booked yet (invoice date in the period; not booked, a
+  duplicate, not an invoice, set aside or private), lines the return waits on, and the accounts the settlement needs.
+- What it shows beside that: the boxes Whombat counts only in part (`checkYourself`), how many items For your
+  accountant holds for the period, a balance on the VAT accounts from before the first period filed, and the
+  settlements by hand it counted.
+- The settlement (`vatSettlementPlan`), from the period's posted lines: each VAT account (`vat_payable`,
+  `vat_receivable`, `vat_reverse_charge`) to zero for the period, the 5g as filed on `vat_settlement`, the computed
+  whole-euro difference on `rounding`, anything else (boxes filled in by hand, a 5g that differs) on `suspense` for the
+  accountant. Every line is coded `none`, so no return counts it again. What settlements already in the books moved is
+  read first: a filed return's own posted settlement, and a settlement by hand (an entry dated in the period that
+  touches no bank account, isn't an imported opening or reversed, with a `none` line on a VAT account; it counts for
+  the period it is dated in). Filing again, or a nil return after a settlement by hand, drafts nothing. It is dated on
+  the period's last day, or the first day of the first open month after it when that month is closed: *Filed* doesn't
+  wait for the months to be closed, and closing them stays the owner's act.
+- *Filed* (`finance.vatFile`) takes the day it was filed (after the period, not after today), who filed it, the 5g as
+  filed in whole euros (or none) and the boxes filled in by hand (3c, 5d to 5f), with the `figuresKey` of the figures
+  it showed: figures that moved since are refused as `stale`, something still waiting or a missing role as `not_ready`,
+  and so is a period already filed. It keeps the filing in `finance_vat_filings` (the rubrics and computed 5g frozen,
+  the boxes filled in by hand, the journal's last entry number as its cut-off) and drafts the settlement as a
+  `memorial` made by rule, for the owner to approve. *Not filed after all* (`finance.vatFilingUndo`) withdraws the
+  filing and supersedes its settlement while that is a draft; a posted one stays, and filing again reads it.
+- Paid and settled: what posted *VAT* answers for the period moved on `vat_settlement` is what was paid (`open`,
+  `part`, `paid` within €1, or `nothing` to pay). A filed return is `settled` once its settlement is posted, or none
+  was needed, and it is paid. A VAT answer for a filed period is matched to the 5g as filed.
+- After filing: when entries after the cut-off change the return, the change in 5g gets its rule (`vatCorrection`): up
+  to €1,000 either way in the next return, above that a correction (suppletie) within eight weeks of the day the
+  change was booked, and none after the fifth year after the period. A purchase invoice, credit note or receipt whose
+  invoice date falls in a filed period and that arrived after it (its first file's arrival, the box's day) is drafted
+  on the day it arrived, or the first open month after it (`vat-filing/late.ts`), so its input VAT goes in the return
+  of the period it arrived in; it is listed with its invoice and arrival dates. One that arrived in time and is booked
+  late keeps its invoice date and shows as a correction.
 
 The chart (`finance.accountsList`) answers its accounts and the administration's version from one snapshot, so the
 version a change is sent with is the one those accounts were read at.
@@ -1841,7 +1907,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   in the books; incidental VAT keeps its sign and the cash-scheme and incoming-VAT notes stay hidden in pure KOR/exempt
   periods; `unity` shows without due date, and `vatCashScheme` or `mixed` add their labels),
   and what is owed both ways. Each tile
-  opens Bank or the report behind it. The card's foot names the last closed month and who files. Below the cards is
+  opens Bank or the report behind it. From minor 49, under the tiles, what to keep aside for tax (`SetAside.tsx`), worded
+  as money that isn't the owner's to spend, with *Assessments* to enter the provisional ones. The card's foot names the last closed month and who files. Below the cards is
   where documents come in from, with any messages a mailbox lost before they were read, and last the quiet line that
   these books sit next to the accountant's.
 - **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, live copy from `lookWords.ts`): at minor 39+
@@ -1963,8 +2030,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   pay or get back and by when (core's `vatDueDate` on the report's period key, so a yearly return is due 31 March; no
   date for a period that isn't one of the cadence the business files now, `vatDueOf`), the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
   decide”, each with Open (All bookings at its month) and, on a box at session minor 33, “No VAT on it” on a cost or
-  asset line whose VAT is missing or to review (`entriesSetVat`); then the boxes with an amount and 5g, the empty ones
-  behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under
+  asset line whose VAT is missing or to review (`entriesSetVat`); from minor 49, under the answer, *Mark as filed*
+  (`VatFiling.tsx`): what still waits, the settlement Whombat will draft and a dialog for the day, who filed and the 5g
+  as filed; once filed, the settlement's state, the payment and a correction, and the purchase invoices that arrived
+  after the period; then the boxes with an amount and 5g, the empty ones behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under
   its row 200 lines at a time with *Show more* for the next page, each entry number opening the journal's *Where it came
   from* (`EntryTrail`), open items with
   their due date or how late they are (every page, `useFinanceAllOpenItems`, so each side's count and total cover all
