@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/CybexBV/whombat/appliance/backup/internal/hosts"
+	"github.com/CybexBV/whombat/appliance/backup/internal/house"
 	"github.com/CybexBV/whombat/appliance/backup/internal/listing"
 	"github.com/CybexBV/whombat/appliance/backup/internal/snap"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
@@ -90,7 +91,11 @@ type Marker struct {
 	// starts), "none" (a checkpoint from before it was backed up: the agent starts with an empty memory and new
 	// sessions).
 	Hermes string `json:"hermes,omitempty"`
-	Items  []Item `json:"items"`
+	// House: what happened to the house service's export: "staged" (handed to the house service, which takes it when
+	// it next starts, after the quarantine), "none" (the checkpoint has none), "no-house-service" (this box has none:
+	// not restored); "" on a box from before the house service.
+	House string `json:"house,omitempty"`
+	Items []Item `json:"items"`
 	// ReleasedAt is set in the archived copy a release leaves.
 	ReleasedAt *time.Time `json:"releasedAt,omitempty"`
 }
@@ -99,6 +104,13 @@ type Marker struct {
 const (
 	ServersStaged         = "staged"
 	ServersNoHostsService = "no-hosts-service"
+)
+
+// Marker.House values.
+const (
+	HouseStaged         = "staged"
+	HouseNone           = "none"
+	HouseNoHouseService = "no-house-service"
 )
 
 // Marker.Hermes values.
@@ -269,12 +281,12 @@ func released(c *state.Config) map[string]bool {
 	return out
 }
 
-// filesSources are the sources a restore puts in place as trees: all but `hosts`, the hosts service's own
-// backup, which is handed to the service instead (Stage, BK-34).
+// filesSources are the sources a restore puts in place as trees: all but `hosts` and `house`, the hosts service's own
+// backup and the house service's export, which are handed to those services instead (hosts.Stage, BK-34; house.Stage).
 func filesSources(l coverage.Layout) []coverage.Source {
 	var out []coverage.Source
 	for _, s := range l.Sources() {
-		if s.Name != "hosts" {
+		if s.Name != "hosts" && s.Name != "house" {
 			out = append(out, s)
 		}
 	}
@@ -604,6 +616,26 @@ func Apply(ctx context.Context, c *state.Config, o ApplyOptions) (*Marker, *rest
 			logf(o.Log, "the servers are staged at %s: the hosts service applies them at its next start",
 				hosts.StagedPath(layout))
 		}
+	}
+	// The house: its export handed back to the house service, whose unit puts it in place of the store when it next
+	// starts, after the quarantine (it doesn't start while the quarantine stands).
+	exported := filepath.Join(root, manifest.FilesDir, "house")
+	switch {
+	case c.House != nil:
+		found, err := house.Stage(exported, layout, c.House.UID, c.House.GID)
+		if err != nil {
+			return failed(rep, fmt.Errorf("hand the house back to the house service: %w", err))
+		}
+		if found {
+			m.House = HouseStaged
+			logf(o.Log, "the house is staged at %s: the house service takes it when it starts after the quarantine",
+				house.StagedPath(layout))
+		} else {
+			m.House = HouseNone
+		}
+	case fileExists(filepath.Join(exported, coverage.HouseExportManifest)):
+		m.House = HouseNoHouseService
+		logf(o.Log, "the checkpoint has the house's devices, but this box has no house service: they were not restored")
 	}
 	// The Hermes home was put in place with the other sources. A checkpoint from before it leaves the directory
 	// empty: the runner makes the home at the first turn and Hermes puts its built-in skills in (Whombat OP-08).

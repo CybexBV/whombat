@@ -55,9 +55,16 @@ func cmdRestore(ctx context.Context, cfg *state.Config, args []string) {
 				return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
 			}
 			waitRuntimeGone(cfg.RuntimeSocket, 60*time.Second)
+			// The house service too, where the box has it: it mustn't act on the house while its store is replaced, and
+			// it doesn't start again while the quarantine stands.
+			if cfg.House != nil {
+				if out, err := exec.CommandContext(ctx, *systemctl, "stop", "whombat-house.service").CombinedOutput(); err != nil {
+					logf("restore: stop the house service: %v: %s", err, strings.TrimSpace(string(out)))
+				}
+			}
 			return nil
 		},
-		StartRuntime: func(ctx context.Context) { startRuntime(ctx, *systemctl) }})
+		StartRuntime: func(ctx context.Context) { startRuntime(ctx, *systemctl, cfg.House != nil) }})
 	if err != nil {
 		var re *quarantine.Refusal
 		if errors.As(err, &re) {
@@ -102,9 +109,17 @@ func cmdRestoreRecover(ctx context.Context, cfg *state.Config, args []string) {
 	}
 }
 
-func startRuntime(ctx context.Context, systemctl string) {
+func startRuntime(ctx context.Context, systemctl string, house bool) {
 	if out, err := exec.CommandContext(ctx, systemctl, "start", "whombat-runtime.target").CombinedOutput(); err != nil {
 		logf("restore: start the runtime: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	if !house {
+		return
+	}
+	// The house service a restore stopped (its unit decides whether it runs: a box whose house has no native devices
+	// doesn't start it). Without waiting: the runtime doesn't wait for it.
+	if out, err := exec.CommandContext(ctx, systemctl, "start", "--no-block", "whombat-house.service").CombinedOutput(); err != nil {
+		logf("restore: start the house service: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 }
 

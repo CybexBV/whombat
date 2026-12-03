@@ -15,9 +15,10 @@ import (
 
 // Undo puts the box back as it was before a restore that didn't finish, from the restore's journal: whatever the
 // restore put in the sources is removed (it is all in the backup), what prepare set aside moves back, the database set
-// aside is renamed back, the servers' staged backup goes, and the marker is archived as failed. The moves are the
-// same as prepare's (moveInto): on the box every source is a btrfs subvolume of its own, where a plain rename from the
-// set-aside folder fails (EXDEV). It can be run again after it stopped part-way: nothing is emptied twice.
+// aside is renamed back, the servers' and the house's staged backups go, and the marker is archived as failed. The
+// moves are the same as prepare's (moveInto): on the box every source is a btrfs subvolume of its own, where a plain
+// rename from the set-aside folder fails (EXDEV). It can be run again after it stopped part-way: nothing is emptied
+// twice.
 func Undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal) error {
 	release, err := lockRestore(c)
 	if err != nil {
@@ -75,6 +76,9 @@ func undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal)
 		if hostsStaged := filepath.Join(c.Layout().HostsData(), n); fileExists(hostsStaged) {
 			_ = os.Remove(hostsStaged)
 		}
+	}
+	if houseStaged := filepath.Join(c.Layout().HouseData(), coverage.HouseStagedFile); fileExists(houseStaged) {
+		_ = os.Remove(houseStaged)
 	}
 	if admin != nil && j.AsideDB != "" {
 		if exists, err := admin.Exists(ctx, j.AsideDB); err != nil {
