@@ -571,8 +571,8 @@ export class NativeHouseEngine implements HouseEngine {
     return this.request('still', { instanceId, deviceKey, capabilityKey }, DEFAULT_RPC_TIMEOUT_MS);
   }
 
-  exportBackup(): Promise<HouseServiceResultMap['export']> {
-    return this.request('export', {}, CHECKPOINT_EXPORT_TIMEOUT_MS);
+  exportBackup(checkpointId?: string | null): Promise<HouseServiceResultMap['export']> {
+    return this.request('export', checkpointId ? { checkpointId } : {}, CHECKPOINT_EXPORT_TIMEOUT_MS);
   }
 
   /* Checkpoint export coordination (AdminSocket POST /drain) -------------------------------------- */
@@ -594,7 +594,7 @@ export class NativeHouseEngine implements HouseEngine {
     const entry = { state: 'running' as 'running' | 'done', promise: Promise.resolve() };
     entry.promise = (async () => {
       try {
-        await this.exportBackup();
+        await this.exportBackup(requestId);
       } catch (err) {
         this.services.log.warn(
           { requestId, err: err instanceof Error ? err.message : String(err) },

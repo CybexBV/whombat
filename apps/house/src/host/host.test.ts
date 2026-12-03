@@ -1032,17 +1032,27 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(zigTurn.kind).toBe('done');
     const zigId = (zigTurn as { kind: 'done'; instanceId: string }).instanceId;
 
-    const expectedDir = join(stateDir, 'instances', zigId);
+    const expectedDir = join(stateDir, 'data', zigId);
     expect(seenStartDataDirs).toEqual([expectedDir]);
     expect(statSync(expectedDir).mode & 0o777).toBe(0o700);
     expect(readFileSync(join(expectedDir, 'coordinator_backup.json'), 'utf8')).toBe('{"panId":1234}');
-    expect(bridgePortUsed).toBeGreaterThan(0);
+    expect(bridgePortUsed).toBeGreaterThanOrEqual(21100);
+    expect(bridgePortUsed).toBeLessThanOrEqual(21131);
 
-    // Export backup includes the instance's dataDir.
-    host.exportBackup();
-    expect(readFileSync(join(backupDir, 'instances', zigId, 'coordinator_backup.json'), 'utf8')).toBe(
-      '{"panId":1234}',
-    );
+    // Export backup writes `data.tar` with `dataSha256` and `checkpointId` in `manifest.json`.
+    const exported = host.exportBackup('ck_host_1');
+    expect(existsSync(join(backupDir, 'data.tar'))).toBe(true);
+    expect(exported.dataSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(exported.checkpointId).toBe('ck_host_1');
+    const manifest = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(manifest).toMatchObject({
+      format: 'whombat.house-backup/1',
+      dataSha256: exported.dataSha256,
+      checkpointId: 'ck_host_1',
+    });
 
     // Removal calls remove(ctx, config) with dataDir still present, then deletes dataDir.
     await host.removeInstance(zigId);

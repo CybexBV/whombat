@@ -17,9 +17,10 @@ node apps/house/dist/main.js
 |---|---|---|
 | `WHOMBAT_HOUSE_STATE` | `/persist/house` | SQLite store directory (`house.db`). |
 | `WHOMBAT_HOUSE_SOCKET` | `/run/whombat-house/api.sock` | Unix socket (mode `0660`, versioned Zod JSON lines). |
-| `WHOMBAT_HOUSE_BACKUP` | `/persist/house-backup` | Atomic `export` target (`house.db` paused for restore, `house.key`, `manifest.json`). |
+| `WHOMBAT_HOUSE_BACKUP` | `/persist/house-backup` | Atomic `export` target (`house.db` paused for restore, `house.key`, optional `data.tar`, `manifest.json` last). |
 | `CREDENTIALS_DIRECTORY` | systemd credential dir | Reads `house.key` (32-byte AES-256-GCM sealing key); in dev falls back to `WHOMBAT_HOUSE_KEY_FILE`. |
 | `WHOMBAT_HOUSE_LISTEN_PORTS` | `21000-21049` | Fixed listener port block: first port (`21000`) is reserved for SSDP M-SEARCH replies; `21001-21049` are allocated stably per instance in SQLite (`instance_ports`). |
+| `WHOMBAT_HOUSE_BRIDGE_PORTS` | `21100-21131` | Fixed `127.0.0.1` loopback TCP port block for USB serial bridges (reachable only by `whombat-house`). |
 | `NOTIFY_SOCKET` | systemd notify socket | Signals `READY=1` via `systemd-notify` only once the store is open and the socket listens (`Type=notify`, `NotifyAccess=all`). Never changes `process.title`. |
 
 ## Declared Host Discovery Ports (for the house firewall)
@@ -46,9 +47,11 @@ multicast groups on every home-network IPv4 interface:
   - `ctx.serialBridge(path, { baudRate, flowControl })`: configures the tty in raw mode with
     coreutils `stty` (`-F <path> <baud> raw -echo ... [crtscts|-crtscts]`), opens it once
     (`O_RDWR | O_NOCTTY`) via Node's `tty.ReadStream` (no native addon), and serves it to one local
-    TCP client on `127.0.0.1:<ephemeral>` until `close()` or `ctx.signal` aborts.
-  - `ctx.dataDir`: `$WHOMBAT_HOUSE_STATE/instances/<instanceId>/` (mode `0700`), included in
-    `WHOMBAT_HOUSE_BACKUP/instances/` on `export` and deleted when the instance is removed.
+    TCP client on `127.0.0.1:<port>` from `WHOMBAT_HOUSE_BRIDGE_PORTS` (`21100–21131`, refusing
+    cleanly when exhausted) until `close()` or `ctx.signal` aborts.
+  - `ctx.dataDir`: `$WHOMBAT_HOUSE_STATE/data/<instanceId>` (mode `0700`), archived into
+    `WHOMBAT_HOUSE_BACKUP/data.tar` (with `dataSha256` in `manifest.json`) when any live instance
+    has files, and deleted when the instance is removed.
 - `scripts/build.mjs` aliases `serialport` and `@serialport/bindings-cpp` to
   `src/net/serialport-stub.ts` (whose `SerialPort` constructor throws and `list()` returns `[]`) so
   the bundle stays free of native addons.

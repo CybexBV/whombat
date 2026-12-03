@@ -26,6 +26,14 @@ const MAX_BAUD_RATE = 4_000_000;
 const STTY_TIMEOUT_MS = 5_000;
 const MAX_SYSFS_ASCENT = 10;
 
+/**
+ * Fixed loopback TCP port block reserved for serial bridges (`WHOMBAT_HOUSE_BRIDGE_PORTS`).
+ * The appliance firewall allows only the house service's uid to reach `127.0.0.1:21100–21131`.
+ */
+export const DEFAULT_SERIAL_BRIDGE_PORTS = { first: 21100, last: 21131 } as const;
+
+const defaultReservedBridgePorts = new Set<number>();
+
 export interface ListSerialDevicesOptions {
   byIdDir?: string;
   sysClassTtyDir?: string;
@@ -126,6 +134,10 @@ export interface SerialBridgeHooks {
   openDevice?: (path: string) => SerialStreamPair;
   /** Skips the `/dev/` prefix check when testing against a synthetic stream/PTY path. */
   allowNonDevPath?: boolean;
+  /** Fixed loopback TCP port block to allocate from (defaults to `21100–21131`). */
+  portRange?: { first: number; last: number };
+  /** Shared set of ports currently held by active bridges within the same host. */
+  reservedPorts?: Set<number>;
 }
 
 /** Builds the coreutils `stty` argument vector for raw 8N1 serial I/O. */
@@ -194,9 +206,49 @@ function defaultOpenDevice(path: string): SerialStreamPair {
   };
 }
 
+async function listenOnFirstFreePort(
+  server: Server,
+  range: { first: number; last: number },
+  reserved: Set<number>,
+): Promise<number> {
+  for (let port = range.first; port <= range.last; port += 1) {
+    if (reserved.has(port)) continue;
+    reserved.add(port);
+    try {
+      const bound = await new Promise<number>((resolve, reject) => {
+        const onError = (err: Error) => {
+          server.off('listening', onListening);
+          reject(err);
+        };
+        const onListening = () => {
+          server.off('error', onError);
+          const addr = server.address();
+          if (!addr || typeof addr === 'string') {
+            reject(new Error('Serial bridge TCP server failed to bind an IPv4 port.'));
+            return;
+          }
+          resolve(addr.port);
+        };
+        server.once('error', onError);
+        server.once('listening', onListening);
+        server.listen(port, '127.0.0.1');
+      });
+      return bound;
+    } catch (err) {
+      reserved.delete(port);
+      if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error(`No free serial bridge ports in ${range.first}-${range.last}.`);
+}
+
 /**
  * Configures a serial device with `stty` and bridges its bytes to a single local TCP client on
- * `127.0.0.1:<ephemeral>`. Automatically tears down when `close()` is called or `signal` aborts.
+ * `127.0.0.1:<port>` chosen from `portRange` (`21100–21131` by default). Refuses cleanly when the
+ * block is exhausted, and tears down automatically when `close()` is called or `signal` aborts.
  */
 export async function openSerialBridge(
   path: string,
@@ -209,6 +261,12 @@ export async function openSerialBridge(
   }
   validateSerialPath(path, Boolean(hooks.allowNonDevPath));
   validateBaudRate(options.baudRate);
+
+  const portRange = hooks.portRange ?? DEFAULT_SERIAL_BRIDGE_PORTS;
+  const reservedPorts = hooks.reservedPorts ?? defaultReservedBridgePorts;
+  if (portRange.first < 1024 || portRange.last > 65535 || portRange.first > portRange.last) {
+    throw new Error(`Invalid serial bridge port range: ${portRange.first}-${portRange.last}.`);
+  }
 
   const sttyArgs = buildSttyArgs(path, options);
   const configureTty = hooks.configureTty ?? defaultConfigureTty;
@@ -223,8 +281,16 @@ export async function openSerialBridge(
   device.readable.pause();
 
   let activeClient: Socket | null = null;
+  let boundPort: number | null = null;
   let closed = false;
   let closePromise: Promise<void> | null = null;
+
+  const releasePort = () => {
+    if (boundPort !== null) {
+      reservedPorts.delete(boundPort);
+      boundPort = null;
+    }
+  };
 
   const detachClient = (socket: Socket) => {
     if (activeClient !== socket) return;
@@ -307,40 +373,27 @@ export async function openSerialBridge(
 
     closePromise = new Promise<void>((resolve) => {
       if (!server.listening) {
+        releasePort();
         resolve();
         return;
       }
-      server.close(() => resolve());
+      server.close(() => {
+        releasePort();
+        resolve();
+      });
     });
     return closePromise;
   };
 
   try {
-    const port = await new Promise<number>((resolve, reject) => {
-      const onError = (err: Error) => {
-        server.off('listening', onListening);
-        reject(err);
-      };
-      const onListening = () => {
-        server.off('error', onError);
-        const addr = server.address();
-        if (!addr || typeof addr === 'string') {
-          reject(new Error('Serial bridge TCP server failed to bind an IPv4 port.'));
-          return;
-        }
-        resolve(addr.port);
-      };
-      server.once('error', onError);
-      server.once('listening', onListening);
-      server.listen(0, '127.0.0.1');
-    });
+    boundPort = await listenOnFirstFreePort(server, portRange, reservedPorts);
 
     if (signal.aborted) {
       await close();
       throw new Error('Serial bridge aborted while binding loopback socket.');
     }
     signal.addEventListener('abort', onAbort, { once: true });
-    return { port, close };
+    return { port: boundPort, close };
   } catch (err) {
     await close();
     throw err;

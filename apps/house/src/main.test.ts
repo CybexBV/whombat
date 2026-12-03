@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadHouseConfig, parseListenPorts } from './config.js';
+import { loadHouseConfig, parseBridgePorts, parseListenPorts } from './config.js';
 import { sdNotifier } from './sd-notify.js';
 
 const pkgDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,6 +21,7 @@ describe('config and sd_notify', () => {
   it('parses environment variables and listen port blocks', () => {
     expect(parseListenPorts('44900-44999')).toEqual({ first: 44900, last: 44999 });
     expect(parseListenPorts(undefined)).toBeNull();
+    expect(parseBridgePorts('21100-21131')).toEqual({ first: 21100, last: 21131 });
     expect(() => parseListenPorts('80-90')).toThrow();
     expect(() => parseListenPorts('45000-44900')).toThrow();
 
@@ -31,6 +32,7 @@ describe('config and sd_notify', () => {
       WHOMBAT_HOUSE_BACKUP: '/persist/house-backup',
       CREDENTIALS_DIRECTORY: '/run/credentials/whombat-house.service',
       WHOMBAT_HOUSE_LISTEN_PORTS: '44900-44999',
+      WHOMBAT_HOUSE_BRIDGE_PORTS: '21100-21131',
     });
     expect(prod).toMatchObject({
       production: true,
@@ -40,6 +42,7 @@ describe('config and sd_notify', () => {
       keyFile: '/run/credentials/whombat-house.service/house.key',
       createKeyIfMissing: false,
       listenPorts: { first: 44900, last: 44999 },
+      bridgePorts: { first: 21100, last: 21131 },
     });
 
     expect(() => loadHouseConfig({ NODE_ENV: 'production' })).toThrow(/WHOMBAT_HOUSE_STATE/);
