@@ -16,6 +16,8 @@ import {
   HomeWizardV2MeasurementSchema,
   type HomeWizardV2System,
   HomeWizardV2SystemSchema,
+  type HomeWizardV2UserEntry,
+  HomeWizardV2UserListSchema,
   type HomeWizardV2UserResponse,
   HomeWizardV2UserResponseSchema,
 } from './protocol.js';
@@ -391,6 +393,33 @@ export async function v2CreateUser(
     user: parseWithSchema(HomeWizardV2UserResponseSchema, res.body, 'v2 POST /api/user'),
     peerCertId: res.peerCertId,
   };
+}
+
+export async function v2ListUsers(
+  ctx: IntegrationContext,
+  transport: HomeWizardTransport,
+  target: V2ClientTarget,
+): Promise<HomeWizardV2UserEntry[]> {
+  const res = await v2Request(ctx, transport, {
+    ...target,
+    method: 'GET',
+    path: '/api/user',
+  });
+  return parseWithSchema(HomeWizardV2UserListSchema, res.body, 'v2 GET /api/user');
+}
+
+export async function v2DeleteUser(
+  ctx: IntegrationContext,
+  transport: HomeWizardTransport,
+  target: V2ClientTarget,
+  name: string,
+): Promise<void> {
+  await v2Request(ctx, transport, {
+    ...target,
+    method: 'DELETE',
+    path: '/api/user',
+    body: { name },
+  });
 }
 
 export async function v2GetInfo(

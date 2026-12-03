@@ -1,6 +1,6 @@
-// Maps HomeWizard Energy devices (P1 Meter, 1/3-phase kWh meters, Energy Socket, Watermeter, Plug-In Battery)
-// into Whombat's house model with today's totals, per-phase/tariff readings, outlet switch, and battery mode.
-import type { HouseCapabilityState, HouseEnergyDirection, HousePhase } from '@whombat/core';
+// Maps HomeWizard Energy devices (P1 Meter, 1/3-phase kWh meters, Energy Socket, Watermeter, Plug-In Battery,
+// plus external gas/water/heat meters attached to a P1 smart meter) into Whombat's house model.
+import type { HouseCapabilityState, HouseEnergyDirection, HouseNameKey, HousePhase } from '@whombat/core';
 import type { NativeCapability, NativeDevice } from '../integration.js';
 import {
   type ApiSemver,
@@ -9,76 +9,76 @@ import {
   isThreePhaseMeterProduct,
   type NormalizedBatteries,
   type NormalizedControlState,
+  type NormalizedExternalMeter,
   type NormalizedMeasurement,
   semverAtLeast,
 } from './protocol.js';
 
-export type DayCounterKey = 'energy_import' | 'energy_export' | 'gas' | 'water';
-
-interface DayCounterEntry {
-  dayIndex: number;
-  baseline: number;
-  lastValue: number;
-}
-
-function localDayIndex(nowMs: number): number {
-  const d = new Date(nowMs);
-  return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000);
-}
-
-function round3(n: number): number {
-  return Math.round(n * 1000) / 1000;
-}
-
-/**
- * Computes today's cumulative deltas from HomeWizard's lifetime meter counters.
- * Resets at local midnight (carrying the previous reading as baseline across a single midnight rollover so usage
- * right at midnight is preserved) and clamps downward counter resets to zero.
- */
-export class DayTotalsTracker {
-  readonly #entries = new Map<DayCounterKey, DayCounterEntry>();
-
-  record(key: DayCounterKey, total: number, nowMs: number): number {
-    const dayIndex = localDayIndex(nowMs);
-    const prev = this.#entries.get(key);
-    if (!prev) {
-      this.#entries.set(key, { dayIndex, baseline: total, lastValue: total });
-      return 0;
-    }
-
-    if (dayIndex > prev.dayIndex) {
-      // Across one midnight boundary use the last reading from yesterday as today's baseline;
-      // after a multi-day gap start fresh from the current reading so old consumption does not inflate today.
-      const nextBaseline = dayIndex === prev.dayIndex + 1 && total >= prev.lastValue ? prev.lastValue : total;
-      this.#entries.set(key, { dayIndex, baseline: nextBaseline, lastValue: total });
-      return round3(Math.max(0, total - nextBaseline));
-    }
-
-    if (total < prev.baseline) {
-      prev.baseline = total;
-    }
-    prev.lastValue = total;
-    return round3(Math.max(0, total - prev.baseline));
-  }
-
-  get(key: DayCounterKey): number | undefined {
-    const entry = this.#entries.get(key);
-    if (!entry) return undefined;
-    return round3(Math.max(0, entry.lastValue - entry.baseline));
-  }
-}
+/** Power within ±15 W counts as idle, matching Whombat's Victron and bridge energy flow rules. */
+export const ENERGY_IDLE_THRESHOLD_W = 15;
 
 export function energyDirection(powerW: number): HouseEnergyDirection {
-  if (powerW > 0) return 'import';
-  if (powerW < 0) return 'export';
+  if (powerW > ENERGY_IDLE_THRESHOLD_W) return 'import';
+  if (powerW < -ENERGY_IDLE_THRESHOLD_W) return 'export';
   return 'idle';
 }
 
 export function batteryModeOptions(apiSemver: ApiSemver | null): string[] {
   if (semverAtLeast(apiSemver, 2, 3, 0)) {
-    return ['zero', 'predictive', 'to_full', 'standby'];
+    return ['zero', 'zero_charge_only', 'zero_discharge_only', 'standby', 'to_full', 'predictive'];
   }
-  return ['zero', 'to_full', 'standby'];
+  if (semverAtLeast(apiSemver, 2, 2, 0)) {
+    return ['zero', 'zero_charge_only', 'zero_discharge_only', 'standby', 'to_full'];
+  }
+  return ['zero', 'standby', 'to_full'];
+}
+
+export interface BatteryModePatch {
+  mode?: string;
+  permissions?: string[];
+  charge_to_full?: boolean;
+}
+
+/**
+ * Builds the `PUT /api/batteries` payload for the selected battery mode.
+ * Uses `permissions` on API 2.2+ (`[]` instead of legacy `standby`) and `charge_to_full` when supported (API 2.3+
+ * or when the device already exposes `charge_to_full`); falls back to legacy `{ mode }` below API 2.2.
+ */
+export function buildBatteryModePatch(
+  mode: string,
+  apiSemver: ApiSemver | null,
+  batteries: NormalizedBatteries,
+): BatteryModePatch {
+  const supportsPermissions = semverAtLeast(apiSemver, 2, 2, 0) || batteries.permissions !== undefined;
+  const supportsChargeToFull = semverAtLeast(apiSemver, 2, 3, 0) || batteries.chargeToFull !== undefined;
+
+  if (!supportsPermissions) {
+    return { mode };
+  }
+
+  if (mode === 'to_full') {
+    return supportsChargeToFull ? { charge_to_full: true } : { mode: 'to_full' };
+  }
+
+  const clearChargeToFull = supportsChargeToFull ? { charge_to_full: false } : {};
+
+  if (mode === 'predictive') {
+    return { mode: 'predictive', ...clearChargeToFull };
+  }
+  if (mode === 'zero_charge_only') {
+    return { mode: 'zero', permissions: ['charge_allowed'], ...clearChargeToFull };
+  }
+  if (mode === 'zero_discharge_only') {
+    return { mode: 'zero', permissions: ['discharge_allowed'], ...clearChargeToFull };
+  }
+  if (mode === 'standby') {
+    return { mode: 'zero', permissions: [], ...clearChargeToFull };
+  }
+  return {
+    mode: 'zero',
+    permissions: ['charge_allowed', 'discharge_allowed'],
+    ...clearChargeToFull,
+  };
 }
 
 export interface SnapshotBuildInput {
@@ -89,16 +89,19 @@ export interface SnapshotBuildInput {
   measurement: NormalizedMeasurement | null;
   control: NormalizedControlState | null;
   batteries: NormalizedBatteries | null;
-  dayTotals: DayTotalsTracker;
+  /** True once a socket has reported non-zero export energy (hides permanently zero export on plain outlets). */
+  hasSocketExport: boolean;
+  /** Suggested room for the primary device, also inherited by external P1 utility meters. */
+  suggestedRoom?: string | null;
   nowMs: number;
   stale: boolean;
-  previousStates: ReadonlyMap<string, HouseCapabilityState>;
+  previousStates: ReadonlyMap<string, ReadonlyMap<string, HouseCapabilityState>>;
   lastIdentifyAt: string | null;
 }
 
 export interface BuiltDeviceSnapshot {
-  device: NativeDevice;
-  states: Map<string, HouseCapabilityState>;
+  devices: NativeDevice[];
+  states: Map<string, Map<string, HouseCapabilityState>>;
   signature: string;
 }
 
@@ -129,36 +132,91 @@ function sanitizeKeyPart(raw: string): string {
   return (cleaned || 'meter').slice(0, 64);
 }
 
-function externalMeterLabel(type: string): string {
-  switch (type) {
+function externalMeterSpec(ext: NormalizedExternalMeter): {
+  deviceName: string;
+  capKey: string;
+  capName: string;
+  deviceClass: string | null;
+  nameKey: HouseNameKey;
+  unit: string;
+} {
+  switch (ext.type) {
     case 'gas_meter':
-      return 'Gas meter';
+      return {
+        deviceName: 'Gas meter',
+        capKey: 'gas',
+        capName: 'Gas',
+        deviceClass: 'gas',
+        nameKey: 'gas',
+        unit: ext.unit || 'm³',
+      };
     case 'water_meter':
-      return 'Water meter';
-    case 'heat_meter':
-      return 'Heat meter';
+      return {
+        deviceName: 'Water meter',
+        capKey: 'water',
+        capName: 'Water',
+        deviceClass: 'water',
+        nameKey: 'water',
+        unit: ext.unit || 'm³',
+      };
     case 'warm_water_meter':
-      return 'Warm water meter';
+      return {
+        deviceName: 'Warm water meter',
+        capKey: 'warm_water',
+        capName: 'Warm water',
+        deviceClass: 'water',
+        nameKey: 'water',
+        unit: ext.unit || 'm³',
+      };
+    case 'heat_meter':
+      return {
+        deviceName: 'Heat meter',
+        capKey: 'heat',
+        capName: 'Heat',
+        deviceClass: 'energy',
+        nameKey: 'energy',
+        unit: ext.unit || 'GJ',
+      };
     case 'inlet_heat_meter':
-      return 'Inlet heat meter';
-    default:
-      return type
+      return {
+        deviceName: 'Inlet heat meter',
+        capKey: 'inlet_heat',
+        capName: 'Inlet heat',
+        deviceClass: 'energy',
+        nameKey: 'energy',
+        unit: ext.unit || 'GJ',
+      };
+    default: {
+      const label = ext.type
         .replace(/_/g, ' ')
-        .replace(/^\w/, (c) => c.toUpperCase())
+        .replace(/^\w/, (ch) => ch.toUpperCase())
         .slice(0, 80);
+      return {
+        deviceName: label,
+        capKey: sanitizeKeyPart(ext.type),
+        capName: label,
+        deviceClass: null,
+        nameKey: 'total',
+        unit: ext.unit || '',
+      };
+    }
   }
 }
 
 export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceSnapshot {
   const nowIso = new Date(input.nowMs).toISOString();
+  const primaryKey = input.serial.toLowerCase();
+  const primaryRoom = input.suggestedRoom ?? null;
   const capabilities: NativeCapability[] = [];
-  const states = new Map<string, HouseCapabilityState>();
+  const primaryStates = new Map<string, HouseCapabilityState>();
+  const allStates = new Map<string, Map<string, HouseCapabilityState>>();
+  allStates.set(primaryKey, primaryStates);
+
   const m = input.measurement;
   const c = input.control;
   const b = input.batteries;
   const isP1 = input.productType === 'HWE-P1';
   const isSocket = isSocketProduct(input.productType);
-  const isWatermeter = input.productType === 'HWE-WTR';
   const isThreePhase =
     isThreePhaseMeterProduct(input.productType) ||
     m?.powerL2W !== undefined ||
@@ -168,29 +226,39 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     m?.currentL2A !== undefined ||
     m?.currentL3A !== undefined;
 
-  const push = (cap: NativeCapability, stateBody: Omit<HouseCapabilityState, 'lastChanged'>) => {
-    capabilities.push(cap);
-    const prev = input.previousStates.get(cap.key);
+  const prevPrimary = input.previousStates.get(primaryKey);
+  const recordState = (
+    targetMap: Map<string, HouseCapabilityState>,
+    prevMap: ReadonlyMap<string, HouseCapabilityState> | undefined,
+    capKey: string,
+    stateBody: Omit<HouseCapabilityState, 'lastChanged'>,
+  ) => {
+    const prev = prevMap?.get(capKey);
     const candidate: HouseCapabilityState = { ...stateBody, lastChanged: prev?.lastChanged ?? nowIso };
     if (prev && sameMeaningfulState(prev, candidate)) {
-      states.set(cap.key, prev);
+      targetMap.set(capKey, prev);
     } else if (prev && sameValueFields(prev, candidate)) {
       // Only staleness changed (device went offline or came back with the same value): preserve lastChanged.
-      states.set(cap.key, candidate);
+      targetMap.set(capKey, candidate);
     } else {
-      states.set(cap.key, { ...stateBody, lastChanged: nowIso });
+      targetMap.set(capKey, { ...stateBody, lastChanged: nowIso });
     }
   };
 
-  // 1. Energy Socket outlet switch (everyday control, primary).
+  const push = (cap: NativeCapability, stateBody: Omit<HouseCapabilityState, 'lastChanged'>) => {
+    capabilities.push(cap);
+    recordState(primaryStates, prevPrimary, cap.key, stateBody);
+  };
+
+  // 1. Energy Socket outlet switch (everyday control, primary, no `haDomain`).
   if (isSocket) {
     push(
       {
         key: 'switch',
         kind: 'switch',
-        name: 'Socket',
+        name: 'Outlet',
         readOnly: false,
-        meta: { deviceClass: 'outlet', matter: true },
+        meta: { deviceClass: 'outlet', matter: true, nameKey: 'outlet' },
       },
       {
         available: c?.powerOn !== undefined,
@@ -200,7 +268,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     );
   }
 
-  // 2. Active power (W, with import/export/idle direction) — primary.
+  // 2. Active power (W, with ±15 W idle deadband) — primary.
   if (m?.powerW !== undefined) {
     push(
       {
@@ -240,7 +308,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     );
   }
 
-  // 4. Watermeter active flow rate (l/min) — primary.
+  // 4. Watermeter active flow rate (l/min, `volume_flow_rate`) and lifetime volume (m³) — primary.
   if (m?.waterFlowLpm !== undefined) {
     push(
       {
@@ -248,7 +316,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
         kind: 'sensor',
         name: 'Water flow',
         readOnly: true,
-        meta: { deviceClass: 'water', unit: 'l/min', matter: true },
+        meta: { deviceClass: 'volume_flow_rate', unit: 'l/min', matter: true, nameKey: 'flow' },
       },
       {
         available: true,
@@ -259,101 +327,34 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     );
   }
 
-  const readDayTotal = (key: DayCounterKey, total: number): number =>
-    input.stale ? (input.dayTotals.get(key) ?? 0) : input.dayTotals.record(key, total, input.nowMs);
-
-  // 5. Today's totals (`matter: true`) and lifetime cumulative totals (`matter: false`).
-  if (m?.energyImportKwh !== undefined) {
-    const todayImport = readDayTotal('energy_import', m.energyImportKwh);
-    push(
-      {
-        key: 'energy_import_today',
-        kind: 'energy',
-        name: 'Energy import today',
-        readOnly: true,
-        meta: { deviceClass: 'energy', unit: 'kWh', matter: true, nameKey: 'energy_in' },
-      },
-      {
-        available: true,
-        stale: input.stale,
-        value: todayImport,
-        unit: 'kWh',
-        energyKwh: todayImport,
-        direction: 'import',
-      },
-    );
-  }
-
-  if (m?.energyExportKwh !== undefined) {
-    const todayExport = readDayTotal('energy_export', m.energyExportKwh);
-    push(
-      {
-        key: 'energy_export_today',
-        kind: 'energy',
-        name: 'Energy export today',
-        readOnly: true,
-        meta: { deviceClass: 'energy', unit: 'kWh', matter: true, nameKey: 'energy_out' },
-      },
-      {
-        available: true,
-        stale: input.stale,
-        value: todayExport,
-        unit: 'kWh',
-        energyKwh: todayExport,
-        direction: 'export',
-      },
-    );
-  }
-
-  if (m?.gasTotalM3 !== undefined) {
-    const todayGas = readDayTotal('gas', m.gasTotalM3);
-    push(
-      {
-        key: 'gas_today',
-        kind: 'sensor',
-        name: 'Gas today',
-        readOnly: true,
-        meta: { deviceClass: 'gas', unit: 'm³', matter: true },
-      },
-      {
-        available: true,
-        stale: input.stale,
-        value: todayGas,
-        unit: 'm³',
-      },
-    );
-  }
-
   if (m?.waterTotalM3 !== undefined) {
-    const todayWater = readDayTotal('water', m.waterTotalM3);
-    // Keep at most 4 primary readings on a P1 meter that already has power + import + export + gas.
-    const waterTodayMatters = isWatermeter || m.gasTotalM3 === undefined;
     push(
       {
-        key: 'water_today',
+        key: 'water_total',
         kind: 'sensor',
-        name: 'Water today',
+        name: 'Water',
         readOnly: true,
-        meta: { deviceClass: 'water', unit: 'm³', matter: waterTodayMatters },
+        meta: { deviceClass: 'water', unit: 'm³', matter: true, nameKey: 'water' },
       },
       {
         available: true,
         stale: input.stale,
-        value: todayWater,
+        value: m.waterTotalM3,
         unit: 'm³',
       },
     );
   }
 
-  // Lifetime totals (More detail).
+  // 5. Lifetime energy import and export totals (`matter: true`).
+  // On an Energy Socket, hide export while it has never been above 0 so plain outlets do not spend a main reading.
   if (m?.energyImportKwh !== undefined) {
     push(
       {
         key: 'energy_import',
         kind: 'energy',
-        name: 'Energy import total',
+        name: 'Energy import',
         readOnly: true,
-        meta: { deviceClass: 'energy', unit: 'kWh', matter: false, nameKey: 'energy_in' },
+        meta: { deviceClass: 'energy', unit: 'kWh', matter: true, nameKey: 'energy_in' },
       },
       {
         available: true,
@@ -366,14 +367,16 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     );
   }
 
-  if (m?.energyExportKwh !== undefined) {
+  const showExport =
+    m?.energyExportKwh !== undefined && (!isSocket || input.hasSocketExport || m.energyExportKwh > 0);
+  if (showExport && m?.energyExportKwh !== undefined) {
     push(
       {
         key: 'energy_export',
         kind: 'energy',
-        name: 'Energy export total',
+        name: 'Energy export',
         readOnly: true,
-        meta: { deviceClass: 'energy', unit: 'kWh', matter: false, nameKey: 'energy_out' },
+        meta: { deviceClass: 'energy', unit: 'kWh', matter: true, nameKey: 'energy_out' },
       },
       {
         available: true,
@@ -386,7 +389,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     );
   }
 
-  // Per-tariff totals (on P1 meters, or whenever a meter reports more than tariff 1).
+  // 6. Per-tariff lifetime totals (More detail; emitted on P1 or whenever multiple tariffs exist).
   const hasMultiImportTariff =
     isP1 ||
     m?.energyImportT2Kwh !== undefined ||
@@ -405,7 +408,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
         {
           key: `energy_import_t${tariff}`,
           kind: 'energy',
-          name: `Energy import tariff ${tariff}`,
+          name: `Energy import ${tariff}`,
           readOnly: true,
           meta: {
             deviceClass: 'energy',
@@ -445,7 +448,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
         {
           key: `energy_export_t${tariff}`,
           kind: 'energy',
-          name: `Energy export tariff ${tariff}`,
+          name: `Energy export ${tariff}`,
           readOnly: true,
           meta: {
             deviceClass: 'energy',
@@ -467,15 +470,15 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     }
   }
 
-  // Per-phase power, voltage, and current (More detail).
+  // 7. Per-phase and auxiliary electrical readings (More detail).
   if (m) {
     const includePhasePower = isThreePhase || isP1;
-    const phasePowers: [HousePhase, number | undefined][] = [
-      ['L1', m.powerL1W],
-      ['L2', m.powerL2W],
-      ['L3', m.powerL3W],
-    ];
     if (includePhasePower) {
+      const phasePowers: [HousePhase, number | undefined][] = [
+        ['L1', m.powerL1W],
+        ['L2', m.powerL2W],
+        ['L3', m.powerL3W],
+      ];
       for (const [phase, val] of phasePowers) {
         if (val === undefined) continue;
         push(
@@ -580,7 +583,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
           kind: 'sensor',
           name: 'Power factor',
           readOnly: true,
-          meta: { deviceClass: 'power_factor', unit: null, matter: false },
+          meta: { deviceClass: 'power_factor', unit: null, matter: false, nameKey: 'power_factor' },
         },
         { available: true, stale: input.stale, value: m.powerFactor, unit: null },
       );
@@ -598,7 +601,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
           kind: 'sensor',
           name: `Power factor ${phase}`,
           readOnly: true,
-          meta: { deviceClass: 'power_factor', unit: null, matter: false, phase },
+          meta: { deviceClass: 'power_factor', unit: null, matter: false, nameKey: 'power_factor', phase },
         },
         { available: true, stale: input.stale, value: val, unit: null },
       );
@@ -611,7 +614,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
           kind: 'energy',
           name: 'Apparent power',
           readOnly: true,
-          meta: { deviceClass: 'apparent_power', unit: 'VA', matter: false },
+          meta: { deviceClass: 'apparent_power', unit: 'VA', matter: false, nameKey: 'apparent_power' },
         },
         { available: true, stale: input.stale, value: m.apparentPowerVa, unit: 'VA' },
       );
@@ -623,7 +626,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
           kind: 'energy',
           name: 'Reactive power',
           readOnly: true,
-          meta: { deviceClass: 'reactive_power', unit: 'var', matter: false },
+          meta: { deviceClass: 'reactive_power', unit: 'var', matter: false, nameKey: 'reactive_power' },
         },
         { available: true, stale: input.stale, value: m.reactivePowerVar, unit: 'var' },
       );
@@ -633,9 +636,9 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
         {
           key: 'active_tariff',
           kind: 'sensor',
-          name: 'Active tariff',
+          name: 'Tariff',
           readOnly: true,
-          meta: { deviceClass: null, unit: null, matter: false },
+          meta: { deviceClass: null, unit: null, matter: false, nameKey: 'tariff' },
         },
         { available: true, stale: input.stale, value: m.activeTariff, unit: null },
       );
@@ -645,9 +648,9 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
         {
           key: 'average_power_15m',
           kind: 'energy',
-          name: '15-minute average power',
+          name: 'Average power',
           readOnly: true,
-          meta: { deviceClass: 'power', unit: 'W', matter: false },
+          meta: { deviceClass: 'power', unit: 'W', matter: false, nameKey: 'average_power' },
         },
         {
           available: true,
@@ -663,9 +666,9 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
         {
           key: 'monthly_power_peak',
           kind: 'energy',
-          name: 'Monthly power peak',
+          name: 'Peak power',
           readOnly: true,
-          meta: { deviceClass: 'power', unit: 'W', matter: false },
+          meta: { deviceClass: 'power', unit: 'W', matter: false, nameKey: 'peak_power' },
         },
         {
           available: true,
@@ -676,68 +679,30 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
         },
       );
     }
-
-    if (m.gasTotalM3 !== undefined) {
-      push(
-        {
-          key: 'gas_total',
-          kind: 'sensor',
-          name: 'Gas total',
-          readOnly: true,
-          meta: { deviceClass: 'gas', unit: 'm³', matter: false },
-        },
-        { available: true, stale: input.stale, value: m.gasTotalM3, unit: 'm³' },
-      );
-    }
-    if (m.waterTotalM3 !== undefined) {
-      push(
-        {
-          key: 'water_total',
-          kind: 'sensor',
-          name: 'Water total',
-          readOnly: true,
-          meta: { deviceClass: 'water', unit: 'm³', matter: false },
-        },
-        { available: true, stale: input.stale, value: m.waterTotalM3, unit: 'm³' },
-      );
-    }
-
-    for (const ext of m.otherExternal) {
-      push(
-        {
-          key: `external_${sanitizeKeyPart(ext.uniqueId)}`,
-          kind: 'sensor',
-          name: externalMeterLabel(ext.type),
-          readOnly: true,
-          meta: { deviceClass: null, unit: ext.unit || null, matter: false },
-        },
-        { available: true, stale: input.stale, value: ext.value, unit: ext.unit || null },
-      );
-    }
-
     if (m.cycles !== undefined) {
       push(
         {
           key: 'cycles',
           kind: 'sensor',
-          name: 'Battery cycles',
+          name: 'Cycles',
           readOnly: true,
-          meta: { deviceClass: null, unit: null, matter: false, nameKey: 'count' },
+          meta: { deviceClass: null, unit: null, matter: false, nameKey: 'cycles' },
         },
         { available: true, stale: input.stale, value: m.cycles, unit: null },
       );
     }
   }
 
-  // 6. Battery group controller on P1 / kWh meters (`/api/batteries`, owner setting + telemetry).
+  // 8. Battery group controller on P1 / kWh meters (`/api/batteries`, owner setting + telemetry).
   if (b) {
     push(
       {
         key: 'battery_mode',
         kind: 'button',
-        name: 'Battery mode',
+        name: 'Mode',
         readOnly: false,
         meta: {
+          haDomain: 'select',
           options: batteryModeOptions(input.apiSemver),
           matter: false,
           nameKey: 'mode',
@@ -773,9 +738,9 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
         {
           key: 'battery_target_power',
           kind: 'energy',
-          name: 'Battery target power',
+          name: 'Target power',
           readOnly: true,
-          meta: { deviceClass: 'power', unit: 'W', matter: false },
+          meta: { deviceClass: 'power', unit: 'W', matter: false, nameKey: 'target_power' },
         },
         {
           available: true,
@@ -792,7 +757,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
         {
           key: 'battery_count',
           kind: 'sensor',
-          name: 'Connected batteries',
+          name: 'Count',
           readOnly: true,
           meta: { deviceClass: null, unit: null, matter: false, nameKey: 'count' },
         },
@@ -801,20 +766,25 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     }
   }
 
-  // 7. Socket owner controls: keep-on guard (maps `switch_lock`, avoiding the door word "lock") and LED brightness.
+  // 9. Device settings (always owner-only via `haDomain`: 'select' / 'number').
   if (isSocket && c?.switchLock !== undefined) {
     push(
       {
         key: 'keep_on',
-        kind: 'switch',
-        name: 'Keep socket on',
+        kind: 'button',
+        name: 'Keep on',
         readOnly: false,
-        meta: { deviceClass: null, matter: false },
+        meta: {
+          haDomain: 'select',
+          options: ['off', 'on'],
+          matter: false,
+          nameKey: 'keep_on',
+        },
       },
       {
         available: true,
         stale: input.stale,
-        on: c.switchLock,
+        value: c.switchLock ? 'on' : 'off',
       },
     );
   }
@@ -824,9 +794,17 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
       {
         key: 'led_brightness',
         kind: 'button',
-        name: 'Status LED brightness',
+        name: 'Status light',
         readOnly: false,
-        meta: { min: 0, max: 100, step: 1, unit: '%', matter: false },
+        meta: {
+          haDomain: 'number',
+          min: 0,
+          max: 100,
+          step: 1,
+          unit: '%',
+          matter: false,
+          nameKey: 'led_brightness',
+        },
       },
       {
         available: true,
@@ -837,14 +815,14 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     );
   }
 
-  // 8. Identify button (blinks the device LED for a few seconds).
+  // 10. Identify button (owner-only LED blink diagnostic; never emits an automation press event).
   push(
     {
       key: 'identify',
       kind: 'button',
       name: 'Identify',
       readOnly: false,
-      meta: { matter: false },
+      meta: { haDomain: 'input_button', matter: false, nameKey: 'identify' },
     },
     {
       available: !input.stale,
@@ -853,18 +831,66 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     },
   );
 
-  const device: NativeDevice = {
-    key: input.serial.toLowerCase(),
+  const primaryDevice: NativeDevice = {
+    key: primaryKey,
     name: defaultProductName(input.productType, input.productName),
     manufacturer: 'HomeWizard',
     model: input.productType,
-    suggestedRoom: null,
+    suggestedRoom: primaryRoom,
     capabilities,
   };
 
-  const signature = capabilities
-    .map((cap) => `${cap.key}:${cap.kind}:${cap.meta.options?.join(',') ?? ''}`)
+  const devices: NativeDevice[] = [primaryDevice];
+
+  // 11. External utility meters attached to a P1 smart meter: each is its own device keyed by its `unique_id`,
+  // inheriting the P1's `suggestedRoom`.
+  if (m) {
+    for (const ext of m.externalMeters) {
+      const extKey = ext.uniqueId.trim().toLowerCase();
+      if (!extKey || extKey === primaryKey || allStates.has(extKey)) continue;
+      const spec = externalMeterSpec(ext);
+      const extStates = new Map<string, HouseCapabilityState>();
+      allStates.set(extKey, extStates);
+      recordState(extStates, input.previousStates.get(extKey), spec.capKey, {
+        available: true,
+        stale: input.stale,
+        value: ext.value,
+        unit: spec.unit || null,
+      });
+      devices.push({
+        key: extKey,
+        name: spec.deviceName,
+        manufacturer: null,
+        model: ext.type,
+        suggestedRoom: primaryRoom,
+        capabilities: [
+          {
+            key: spec.capKey,
+            kind: 'sensor',
+            name: spec.capName,
+            readOnly: true,
+            meta: {
+              deviceClass: spec.deviceClass,
+              unit: spec.unit || null,
+              matter: true,
+              nameKey: spec.nameKey,
+            },
+          },
+        ],
+      });
+    }
+  }
+
+  const signature = devices
+    .map(
+      (dev) =>
+        `${dev.key}[${dev.capabilities
+          .map(
+            (cap) => `${cap.key}:${cap.kind}:${cap.meta.haDomain ?? ''}:${cap.meta.options?.join(',') ?? ''}`,
+          )
+          .join(',')}]`,
+    )
     .join('|');
 
-  return { device, states, signature };
+  return { devices, states: allStates, signature };
 }

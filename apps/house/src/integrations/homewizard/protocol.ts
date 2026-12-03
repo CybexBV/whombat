@@ -70,6 +70,8 @@ export const HomeWizardV1DataSchema = z.object({
   monthly_power_peak_w: optionalNumber,
   total_gas_m3: optionalNumber,
   gas_timestamp: optionalNumber,
+  gas_unique_id: optionalString,
+  unique_gas_id: z.union([z.string(), z.number()]).nullable().optional(),
   total_liter_m3: optionalNumber,
   active_liter_lpm: optionalNumber,
   external: z.array(HomeWizardExternalDeviceSchema).nullable().optional(),
@@ -158,7 +160,14 @@ export const HomeWizardV2SystemSchema = z.object({
 });
 export type HomeWizardV2System = z.infer<typeof HomeWizardV2SystemSchema>;
 
-export const HOMEWIZARD_BATTERY_MODES = ['zero', 'predictive', 'to_full', 'standby'] as const;
+export const HOMEWIZARD_BATTERY_MODES = [
+  'zero',
+  'zero_charge_only',
+  'zero_discharge_only',
+  'standby',
+  'to_full',
+  'predictive',
+] as const;
 export const HomeWizardBatteryModeSchema = z.enum(HOMEWIZARD_BATTERY_MODES);
 export type HomeWizardBatteryMode = z.infer<typeof HomeWizardBatteryModeSchema>;
 
@@ -185,6 +194,14 @@ export const HomeWizardV2UserResponseSchema = z.object({
   token: z.string().min(1),
 });
 export type HomeWizardV2UserResponse = z.infer<typeof HomeWizardV2UserResponseSchema>;
+
+/** Entry in `GET /api/user` listing local and cloud users registered on a v2 device. */
+export const HomeWizardV2UserEntrySchema = z.object({
+  name: z.string().min(1),
+  current: z.boolean().optional(),
+});
+export type HomeWizardV2UserEntry = z.infer<typeof HomeWizardV2UserEntrySchema>;
+export const HomeWizardV2UserListSchema = z.array(HomeWizardV2UserEntrySchema);
 
 /** Error body returned by v2 HTTPS endpoints. */
 export const HomeWizardV2ErrorSchema = z.object({
@@ -239,12 +256,13 @@ export interface NormalizedMeasurement {
   activeTariff?: number;
   averagePower15mW?: number;
   monthlyPowerPeakW?: number;
-  gasTotalM3?: number;
+  /** Standalone Watermeter (`HWE-WTR`) lifetime total and live flow rate. */
   waterTotalM3?: number;
   waterFlowLpm?: number;
   stateOfChargePct?: number;
   cycles?: number;
-  otherExternal: NormalizedExternalMeter[];
+  /** Utility meters attached to a P1 smart meter (gas, water, warm water, heat), keyed by `unique_id`. */
+  externalMeters: NormalizedExternalMeter[];
 }
 
 /** Unified control/system state normalized from v1 `/api/v1/state` or v2 `/api/system`. */
@@ -365,46 +383,49 @@ export function normalizeUnit(unit: string | null | undefined): string {
   return trimmed;
 }
 
-function extractExternalReadings(
+function extractExternalMeters(
   external: readonly HomeWizardExternalDevice[] | null | undefined,
-  fallbackGasM3?: number,
-  fallbackWaterM3?: number,
-): {
-  gasTotalM3?: number;
-  waterTotalM3?: number;
-  otherExternal: NormalizedExternalMeter[];
-} {
-  let gasTotalM3: number | undefined;
-  let waterTotalM3: number | undefined;
-  const otherExternal: NormalizedExternalMeter[] = [];
+  fallbackGas?: { value?: number; uniqueId?: string | null },
+): NormalizedExternalMeter[] {
+  const out: NormalizedExternalMeter[] = [];
+  const seenIds = new Set<string>();
+  let hasGasMeter = false;
 
   if (external) {
     for (const item of external) {
       const value = numOrUndef(item.value);
       if (value === undefined) continue;
+      const uniqueId = item.unique_id.trim();
+      const normId = uniqueId.toLowerCase();
+      if (!uniqueId || seenIds.has(normId)) continue;
+      seenIds.add(normId);
+      if (item.type === 'gas_meter') hasGasMeter = true;
       const unit = normalizeUnit(item.unit);
-      if (item.type === 'gas_meter' && gasTotalM3 === undefined) {
-        gasTotalM3 = value;
-      } else if (item.type === 'water_meter' && waterTotalM3 === undefined) {
-        waterTotalM3 = value;
-      } else {
-        otherExternal.push({
-          uniqueId: item.unique_id,
-          type: item.type,
-          value,
-          unit: unit || (item.type.includes('heat') ? 'GJ' : 'm³'),
-        });
-      }
+      out.push({
+        uniqueId,
+        type: item.type,
+        value,
+        unit: unit || (item.type.includes('heat') ? 'GJ' : 'm³'),
+      });
     }
   }
 
-  if (gasTotalM3 === undefined && fallbackGasM3 !== undefined) gasTotalM3 = fallbackGasM3;
-  if (waterTotalM3 === undefined && fallbackWaterM3 !== undefined) waterTotalM3 = fallbackWaterM3;
+  if (!hasGasMeter && fallbackGas?.value !== undefined) {
+    const fallbackId = fallbackGas.uniqueId?.trim() || 'gas_meter';
+    if (!seenIds.has(fallbackId.toLowerCase())) {
+      out.push({
+        uniqueId: fallbackId,
+        type: 'gas_meter',
+        value: fallbackGas.value,
+        unit: 'm³',
+      });
+    }
+  }
 
-  return { gasTotalM3, waterTotalM3, otherExternal };
+  return out;
 }
 
-export function normalizeV1Measurement(data: HomeWizardV1Data): NormalizedMeasurement {
+export function normalizeV1Measurement(data: HomeWizardV1Data, deviceSerial?: string): NormalizedMeasurement {
   const importT1 = numOrUndef(data.total_power_import_t1_kwh);
   const importT2 = numOrUndef(data.total_power_import_t2_kwh);
   const importT3 = numOrUndef(data.total_power_import_t3_kwh);
@@ -414,11 +435,17 @@ export function normalizeV1Measurement(data: HomeWizardV1Data): NormalizedMeasur
   const exportT3 = numOrUndef(data.total_power_export_t3_kwh);
   const exportT4 = numOrUndef(data.total_power_export_t4_kwh);
 
-  const ext = extractExternalReadings(
-    data.external,
-    numOrUndef(data.total_gas_m3),
-    numOrUndef(data.total_liter_m3),
-  );
+  const rawGasId =
+    data.gas_unique_id?.trim() ||
+    (data.unique_gas_id !== null && data.unique_gas_id !== undefined
+      ? String(data.unique_gas_id).trim()
+      : '') ||
+    (deviceSerial ? `${deviceSerial.toLowerCase()}_gas` : null);
+
+  const externalMeters = extractExternalMeters(data.external, {
+    value: numOrUndef(data.total_gas_m3),
+    uniqueId: rawGasId,
+  });
 
   return {
     powerW: numOrUndef(data.active_power_w),
@@ -455,10 +482,9 @@ export function normalizeV1Measurement(data: HomeWizardV1Data): NormalizedMeasur
     activeTariff: numOrUndef(data.active_tariff),
     averagePower15mW: numOrUndef(data.active_power_average_w),
     monthlyPowerPeakW: numOrUndef(data.monthly_power_peak_w) ?? numOrUndef(data.montly_power_peak_w),
-    gasTotalM3: ext.gasTotalM3,
-    waterTotalM3: ext.waterTotalM3,
+    waterTotalM3: numOrUndef(data.total_liter_m3),
     waterFlowLpm: numOrUndef(data.active_liter_lpm),
-    otherExternal: ext.otherExternal,
+    externalMeters,
   };
 }
 
@@ -472,11 +498,7 @@ export function normalizeV2Measurement(data: HomeWizardV2Measurement): Normalize
   const exportT3 = numOrUndef(data.energy_export_t3_kwh);
   const exportT4 = numOrUndef(data.energy_export_t4_kwh);
 
-  const ext = extractExternalReadings(
-    data.external,
-    undefined,
-    numOrUndef(data.water_m3) ?? numOrUndef(data.total_liter_m3),
-  );
+  const externalMeters = extractExternalMeters(data.external);
 
   return {
     powerW: numOrUndef(data.power_w),
@@ -513,12 +535,11 @@ export function normalizeV2Measurement(data: HomeWizardV2Measurement): Normalize
     activeTariff: numOrUndef(data.tariff),
     averagePower15mW: numOrUndef(data.average_power_15m_w),
     monthlyPowerPeakW: numOrUndef(data.monthly_power_peak_w),
-    gasTotalM3: ext.gasTotalM3,
-    waterTotalM3: ext.waterTotalM3,
+    waterTotalM3: numOrUndef(data.water_m3) ?? numOrUndef(data.total_liter_m3),
     waterFlowLpm: numOrUndef(data.water_lpm) ?? numOrUndef(data.active_liter_lpm),
     stateOfChargePct: numOrUndef(data.state_of_charge_pct),
     cycles: numOrUndef(data.cycles),
-    otherExternal: ext.otherExternal,
+    externalMeters,
   };
 }
 
@@ -545,6 +566,23 @@ export function normalizeV2System(system: HomeWizardV2System): NormalizedControl
   return out;
 }
 
+/** Resolves the effective six-option battery group mode from API 2.1–2.3 fields (`mode`, `permissions`, `charge_to_full`). */
+export function resolveBatteryMode(data: HomeWizardV2Batteries): string | null {
+  if (data.charge_to_full === true) return 'to_full';
+  const rawMode = typeof data.mode === 'string' ? data.mode.trim() : '';
+  if (!rawMode) return null;
+  if (rawMode === 'to_full' || rawMode === 'predictive' || rawMode === 'standby') return rawMode;
+  if (rawMode === 'zero' && Array.isArray(data.permissions)) {
+    const canCharge = data.permissions.includes('charge_allowed');
+    const canDischarge = data.permissions.includes('discharge_allowed');
+    if (canCharge && canDischarge) return 'zero';
+    if (canCharge && !canDischarge) return 'zero_charge_only';
+    if (!canCharge && canDischarge) return 'zero_discharge_only';
+    return 'standby';
+  }
+  return rawMode;
+}
+
 /**
  * Normalizes a `/api/batteries` reply when batteries are actually connected to this meter.
  * Returns null when the device reports zero connected batteries (no Plug-In Batteries paired).
@@ -555,9 +593,10 @@ export function normalizeV2Batteries(data: HomeWizardV2Batteries): NormalizedBat
   const maxConsume = numOrUndef(data.max_consumption_w);
   const maxProduce = numOrUndef(data.max_production_w);
   if (count === undefined && (maxConsume ?? 0) <= 0 && (maxProduce ?? 0) <= 0) return null;
-  if (typeof data.mode !== 'string' || !data.mode.trim()) return null;
+  const mode = resolveBatteryMode(data);
+  if (!mode) return null;
   return {
-    mode: data.mode.trim(),
+    mode,
     permissions: Array.isArray(data.permissions) ? [...data.permissions] : undefined,
     chargeToFull: typeof data.charge_to_full === 'boolean' ? data.charge_to_full : undefined,
     batteryCount: count,

@@ -1,7 +1,13 @@
-import { matchesDoorWords } from '@whombat/core';
+import { classifyCapability, HouseNameKey, matchesDoorWords } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { parseHostInput } from './client.js';
-import { buildHomeWizardSnapshot, DayTotalsTracker, energyDirection } from './mapper.js';
+import {
+  batteryModeOptions,
+  buildBatteryModePatch,
+  buildHomeWizardSnapshot,
+  ENERGY_IDLE_THRESHOLD_W,
+  energyDirection,
+} from './mapper.js';
 import {
   normalizeV1Measurement,
   normalizeV1State,
@@ -9,9 +15,15 @@ import {
   normalizeV2Measurement,
   normalizeV2System,
   parseV2ApiSemver,
+  resolveBatteryMode,
 } from './protocol.js';
 
 const NOW = Date.UTC(2026, 0, 15, 12, 0, 0);
+
+function must<T>(value: T | undefined, label: string): T {
+  if (value === undefined) throw new Error(`Expected ${label} to be defined`);
+  return value;
+}
 
 describe('HomeWizard mapping and helpers', () => {
   it('parses IPv4, IPv6, hostnames, schemes, and ports while rejecting invalid inputs', () => {
@@ -35,32 +47,92 @@ describe('HomeWizard mapping and helpers', () => {
     expect(parseHostInput('192.0.2.10:99999')).toBeNull();
   });
 
-  it('tracks today totals across increments, midnight rollover, multi-day gaps, and meter resets', () => {
-    const tracker = new DayTotalsTracker();
-    const day1Start = new Date(2026, 0, 15, 9, 0, 0).getTime();
-    const day1Evening = new Date(2026, 0, 15, 23, 59, 0).getTime();
-    const day2Morning = new Date(2026, 0, 16, 0, 5, 0).getTime();
-    const day5Morning = new Date(2026, 0, 19, 8, 0, 0).getTime();
-
-    expect(tracker.record('energy_import', 100.0, day1Start)).toBe(0);
-    expect(tracker.record('energy_import', 104.325, day1Evening)).toBe(4.325);
-    // Across one midnight boundary, the last reading of day 1 is day 2's baseline.
-    expect(tracker.record('energy_import', 104.5, day2Morning)).toBe(0.175);
-    // Multi-day gap resets baseline to the fresh reading.
-    expect(tracker.record('energy_import', 130.0, day5Morning)).toBe(0);
-    // Downward counter reset clamps safely to 0.
-    expect(tracker.record('energy_import', 10.0, day5Morning + 60_000)).toBe(0);
-    expect(tracker.record('energy_import', 10.75, day5Morning + 120_000)).toBe(0.75);
-  });
-
-  it('maps energy direction from power sign', () => {
-    expect(energyDirection(420)).toBe('import');
-    expect(energyDirection(-543)).toBe('export');
+  it('uses a ±15 W idle band for energy direction', () => {
+    expect(ENERGY_IDLE_THRESHOLD_W).toBe(15);
+    expect(energyDirection(16)).toBe('import');
+    expect(energyDirection(15)).toBe('idle');
     expect(energyDirection(0)).toBe('idle');
+    expect(energyDirection(-15)).toBe('idle');
+    expect(energyDirection(-16)).toBe('export');
   });
 
-  it('maps P1 Meter (3-phase, tariffs, gas, external water/heat, and battery group)', () => {
-    const tracker = new DayTotalsTracker();
+  it('supports all six battery modes on API 2.3+, five on 2.2, and three legacy modes on 2.1', () => {
+    const v21 = parseV2ApiSemver('2.1.0');
+    const v22 = parseV2ApiSemver('2.2.0');
+    const v23 = parseV2ApiSemver('2.3.0');
+
+    expect(batteryModeOptions(v21)).toEqual(['zero', 'standby', 'to_full']);
+    expect(batteryModeOptions(v22)).toEqual([
+      'zero',
+      'zero_charge_only',
+      'zero_discharge_only',
+      'standby',
+      'to_full',
+    ]);
+    expect(batteryModeOptions(v23)).toEqual([
+      'zero',
+      'zero_charge_only',
+      'zero_discharge_only',
+      'standby',
+      'to_full',
+      'predictive',
+    ]);
+
+    // Reading back effective mode from permissions and charge_to_full.
+    expect(resolveBatteryMode({ mode: 'zero', permissions: ['charge_allowed', 'discharge_allowed'] })).toBe(
+      'zero',
+    );
+    expect(resolveBatteryMode({ mode: 'zero', permissions: ['charge_allowed'] })).toBe('zero_charge_only');
+    expect(resolveBatteryMode({ mode: 'zero', permissions: ['discharge_allowed'] })).toBe(
+      'zero_discharge_only',
+    );
+    expect(resolveBatteryMode({ mode: 'zero', permissions: [] })).toBe('standby');
+    expect(resolveBatteryMode({ mode: 'zero', charge_to_full: true, permissions: [] })).toBe('to_full');
+    expect(resolveBatteryMode({ mode: 'predictive', charge_to_full: false })).toBe('predictive');
+
+    // Writing patches per API version.
+    const bat23 = { mode: 'zero', permissions: ['charge_allowed', 'discharge_allowed'], chargeToFull: false };
+    expect(buildBatteryModePatch('zero', v23, bat23)).toEqual({
+      mode: 'zero',
+      permissions: ['charge_allowed', 'discharge_allowed'],
+      charge_to_full: false,
+    });
+    expect(buildBatteryModePatch('zero_charge_only', v23, bat23)).toEqual({
+      mode: 'zero',
+      permissions: ['charge_allowed'],
+      charge_to_full: false,
+    });
+    expect(buildBatteryModePatch('zero_discharge_only', v23, bat23)).toEqual({
+      mode: 'zero',
+      permissions: ['discharge_allowed'],
+      charge_to_full: false,
+    });
+    expect(buildBatteryModePatch('standby', v23, bat23)).toEqual({
+      mode: 'zero',
+      permissions: [],
+      charge_to_full: false,
+    });
+    expect(buildBatteryModePatch('to_full', v23, bat23)).toEqual({ charge_to_full: true });
+    expect(buildBatteryModePatch('predictive', v23, bat23)).toEqual({
+      mode: 'predictive',
+      charge_to_full: false,
+    });
+
+    const bat22 = { mode: 'zero', permissions: ['charge_allowed', 'discharge_allowed'] };
+    expect(buildBatteryModePatch('standby', v22, bat22)).toEqual({ mode: 'zero', permissions: [] });
+    expect(buildBatteryModePatch('zero_charge_only', v22, bat22)).toEqual({
+      mode: 'zero',
+      permissions: ['charge_allowed'],
+    });
+    expect(buildBatteryModePatch('to_full', v22, bat22)).toEqual({ mode: 'to_full' });
+
+    const bat21 = { mode: 'zero' };
+    expect(buildBatteryModePatch('standby', v21, bat21)).toEqual({ mode: 'standby' });
+    expect(buildBatteryModePatch('to_full', v21, bat21)).toEqual({ mode: 'to_full' });
+    expect(buildBatteryModePatch('zero', v21, bat21)).toEqual({ mode: 'zero' });
+  });
+
+  it('maps P1 Meter lifetime totals and splits external gas, water, and heat meters into separate devices', () => {
     const measurement = normalizeV2Measurement({
       protocol_version: 50,
       meter_model: 'ISKRA 2M550T-101',
@@ -87,21 +159,21 @@ describe('HomeWizard mapping and helpers', () => {
       monthly_power_peak_w: 1111,
       external: [
         {
-          unique_id: 'gas01',
+          unique_id: 'GAS01',
           type: 'gas_meter',
           timestamp: '2026-01-15T12:00:00',
           value: 2569.646,
           unit: 'm3',
         },
         {
-          unique_id: 'wat01',
+          unique_id: 'WAT01',
           type: 'water_meter',
           timestamp: '2026-01-15T12:00:00',
           value: 123.456,
           unit: 'm3',
         },
         {
-          unique_id: 'heat01',
+          unique_id: 'HEAT01',
           type: 'heat_meter',
           timestamp: '2026-01-15T12:00:00',
           value: 14.2,
@@ -111,7 +183,7 @@ describe('HomeWizard mapping and helpers', () => {
     });
     const batteries = normalizeV2Batteries({
       mode: 'zero',
-      permissions: ['charge_allowed', 'discharge_allowed'],
+      permissions: ['charge_allowed'],
       charge_to_full: false,
       battery_count: 2,
       power_w: -404,
@@ -128,56 +200,242 @@ describe('HomeWizard mapping and helpers', () => {
       measurement,
       control: normalizeV2System({ status_led_brightness_pct: 80 }),
       batteries,
-      dayTotals: tracker,
+      hasSocketExport: false,
+      suggestedRoom: 'Utility room',
       nowMs: NOW,
       stale: false,
       previousStates: new Map(),
       lastIdentifyAt: null,
     });
 
-    expect(snap.device.key).toBe('5c2fafaabbcc');
-    expect(snap.device.manufacturer).toBe('HomeWizard');
-    expect(snap.device.model).toBe('HWE-P1');
+    // Primary P1 meter plus 3 separate external devices keyed by their unique_id.
+    expect(snap.devices.map((d) => d.key)).toEqual(['5c2fafaabbcc', 'gas01', 'wat01', 'heat01']);
 
-    const primaryKeys = snap.device.capabilities.filter((c) => c.meta.matter === true).map((c) => c.key);
-    expect(primaryKeys).toEqual(['power', 'energy_import_today', 'energy_export_today', 'gas_today']);
+    const p1 = must(snap.devices[0], 'p1 device');
+    expect(p1.manufacturer).toBe('HomeWizard');
+    expect(p1.model).toBe('HWE-P1');
+    const primaryKeys = p1.capabilities.filter((c) => c.meta.matter === true).map((c) => c.key);
+    expect(primaryKeys).toEqual(['power', 'energy_import', 'energy_export']);
 
-    expect(snap.states.get('power')).toMatchObject({ powerW: -543, direction: 'export', unit: 'W' });
-    expect(snap.states.get('energy_import')).toMatchObject({ energyKwh: 13779.338, direction: 'import' });
-    expect(snap.states.get('energy_import_t1')).toMatchObject({ energyKwh: 10830.511 });
-    expect(snap.states.get('energy_import_t2')).toMatchObject({ energyKwh: 2948.827 });
-    expect(snap.states.get('energy_export_t1')).toMatchObject({ energyKwh: 1285.951 });
-    expect(snap.states.get('energy_export_t2')).toMatchObject({ energyKwh: 2876.51 });
-    expect(snap.states.get('power_l1')).toMatchObject({ powerW: -676, direction: 'export' });
-    expect(snap.states.get('voltage_l2')).toMatchObject({ value: 231.1, unit: 'V' });
-    expect(snap.states.get('current_l1')).toMatchObject({ value: -4, unit: 'A' });
-    expect(snap.states.get('gas_total')).toMatchObject({ value: 2569.646, unit: 'm³' });
-    expect(snap.states.get('water_total')).toMatchObject({ value: 123.456, unit: 'm³' });
-    expect(snap.states.get('external_heat01')).toMatchObject({ value: 14.2, unit: 'GJ' });
+    const p1States = must(snap.states.get('5c2fafaabbcc'), 'p1 states');
+    expect(p1States.get('power')).toMatchObject({ powerW: -543, direction: 'export', unit: 'W' });
+    expect(p1States.get('energy_import')).toMatchObject({ energyKwh: 13779.338, direction: 'import' });
+    expect(p1States.get('energy_export')).toMatchObject({ energyKwh: 4162.461, direction: 'export' });
+    expect(p1States.get('energy_import_t1')).toMatchObject({ energyKwh: 10830.511 });
+    expect(p1States.get('energy_import_t2')).toMatchObject({ energyKwh: 2948.827 });
+    expect(p1States.get('power_l1')).toMatchObject({ powerW: -676, direction: 'export' });
+    expect(p1States.get('voltage_l2')).toMatchObject({ value: 231.1, unit: 'V' });
+    expect(p1States.get('current_l1')).toMatchObject({ value: -4, unit: 'A' });
+    expect(p1States.get('battery_mode')?.value).toBe('zero_charge_only');
+    expect(p1States.get('battery_power')).toMatchObject({ powerW: -404, direction: 'export' });
+    expect(p1States.get('battery_count')?.value).toBe(2);
 
-    const batteryModeCap = snap.device.capabilities.find((c) => c.key === 'battery_mode');
-    expect(batteryModeCap).toMatchObject({
-      kind: 'button',
-      readOnly: false,
-      meta: { options: ['zero', 'predictive', 'to_full', 'standby'], matter: false },
+    // External devices inherit the P1's suggestedRoom and expose their reading with `matter: true`.
+    const gasDev = must(
+      snap.devices.find((d) => d.key === 'gas01'),
+      'gas device',
+    );
+    expect(gasDev.suggestedRoom).toBe('Utility room');
+    expect(gasDev.capabilities).toEqual([
+      {
+        key: 'gas',
+        kind: 'sensor',
+        name: 'Gas',
+        readOnly: true,
+        meta: { deviceClass: 'gas', unit: 'm³', matter: true, nameKey: 'gas' },
+      },
+    ]);
+    expect(snap.states.get('gas01')?.get('gas')).toMatchObject({ value: 2569.646, unit: 'm³' });
+
+    const waterDev = must(
+      snap.devices.find((d) => d.key === 'wat01'),
+      'water device',
+    );
+    expect(waterDev.suggestedRoom).toBe('Utility room');
+    expect(waterDev.capabilities[0]?.meta).toMatchObject({
+      deviceClass: 'water',
+      unit: 'm³',
+      matter: true,
+      nameKey: 'water',
     });
-    expect(snap.states.get('battery_mode')?.value).toBe('zero');
-    expect(snap.states.get('battery_power')).toMatchObject({ powerW: -404, direction: 'export' });
-    expect(snap.states.get('battery_count')?.value).toBe(2);
+    expect(snap.states.get('wat01')?.get('water')).toMatchObject({ value: 123.456, unit: 'm³' });
 
-    // 1-phase P1 without explicit total derives sum from t1 + t2.
-    const onePhase = normalizeV1Measurement({
-      total_power_import_t1_kwh: 100.5,
-      total_power_import_t2_kwh: 50.25,
-      active_power_w: 320,
-      montly_power_peak_w: 2500,
-    });
-    expect(onePhase.energyImportKwh).toBe(150.75);
-    expect(onePhase.monthlyPowerPeakW).toBe(2500);
+    const heatDev = must(
+      snap.devices.find((d) => d.key === 'heat01'),
+      'heat device',
+    );
+    expect(heatDev.suggestedRoom).toBe('Utility room');
+    expect(snap.states.get('heat01')?.get('heat')).toMatchObject({ value: 14.2, unit: 'GJ' });
+
+    // v1 legacy gas fields (without external[]) also produce an external gas device keyed by gas_unique_id.
+    const v1Gas = normalizeV1Measurement(
+      {
+        total_power_import_t1_kwh: 100.5,
+        total_power_import_t2_kwh: 50.25,
+        active_power_w: 320,
+        montly_power_peak_w: 2500,
+        total_gas_m3: 88.4,
+        gas_unique_id: 'FFEEDDCC0011',
+      },
+      '5c2fafaabbcc',
+    );
+    expect(v1Gas.energyImportKwh).toBe(150.75);
+    expect(v1Gas.monthlyPowerPeakW).toBe(2500);
+    expect(v1Gas.externalMeters).toEqual([
+      { uniqueId: 'FFEEDDCC0011', type: 'gas_meter', value: 88.4, unit: 'm³' },
+    ]);
   });
 
-  it('omits battery group capabilities when battery_count is zero', () => {
-    expect(normalizeV2Batteries({ mode: 'zero', battery_count: 0, max_consumption_w: 0 })).toBeNull();
+  it('classifies battery_mode, led_brightness, and keep_on as owner-only settings and socket switch as everyday', () => {
+    const p1Snap = buildHomeWizardSnapshot({
+      serial: '5c2fafaabbcc',
+      productType: 'HWE-P1',
+      productName: 'P1 Meter',
+      apiSemver: parseV2ApiSemver('2.3.0'),
+      measurement: normalizeV2Measurement({ power_w: 100, energy_import_kwh: 10 }),
+      control: normalizeV2System({ status_led_brightness_pct: 60 }),
+      batteries: normalizeV2Batteries({
+        mode: 'zero',
+        permissions: ['charge_allowed', 'discharge_allowed'],
+        battery_count: 1,
+        max_consumption_w: 800,
+      }),
+      hasSocketExport: false,
+      nowMs: NOW,
+      stale: false,
+      previousStates: new Map(),
+      lastIdentifyAt: null,
+    });
+
+    const sktSnap = buildHomeWizardSnapshot({
+      serial: '112233aabbcc',
+      productType: 'HWE-SKT',
+      productName: 'Energy Socket',
+      apiSemver: null,
+      measurement: normalizeV1Measurement({
+        active_power_w: 120,
+        total_power_import_kwh: 30.5,
+        total_power_export_kwh: 0,
+      }),
+      control: normalizeV1State({ power_on: true, switch_lock: false, brightness: 128 }),
+      batteries: null,
+      hasSocketExport: false,
+      nowMs: NOW,
+      stale: false,
+      previousStates: new Map(),
+      lastIdentifyAt: null,
+    });
+
+    const p1Dev = must(p1Snap.devices[0], 'p1 device');
+    const sktDev = must(sktSnap.devices[0], 'socket device');
+    const batMode = must(
+      p1Dev.capabilities.find((c) => c.key === 'battery_mode'),
+      'battery_mode cap',
+    );
+    const ledBright = must(
+      p1Dev.capabilities.find((c) => c.key === 'led_brightness'),
+      'led_brightness cap',
+    );
+    const keepOn = must(
+      sktDev.capabilities.find((c) => c.key === 'keep_on'),
+      'keep_on cap',
+    );
+    const identify = must(
+      sktDev.capabilities.find((c) => c.key === 'identify'),
+      'identify cap',
+    );
+    const outlet = must(
+      sktDev.capabilities.find((c) => c.key === 'switch'),
+      'switch cap',
+    );
+
+    expect(batMode.meta.haDomain).toBe('select');
+    expect(ledBright.meta.haDomain).toBe('number');
+    expect(keepOn.meta.haDomain).toBe('select');
+    expect(keepOn.kind).toBe('button');
+    expect(identify.meta.haDomain).toBe('input_button');
+    expect(outlet.meta.haDomain).toBeUndefined();
+
+    // Every setting and diagnostic stays strictly owner-only with `needsClass: false`, even when the device is everyday.
+    for (const cap of [batMode, ledBright, keepOn, identify]) {
+      for (const ownerSetClass of [false, true]) {
+        const cls = classifyCapability({
+          kind: cap.kind,
+          engine: 'native',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass,
+          entityDeviceClass: cap.meta.deviceClass ?? null,
+          haDomain: cap.meta.haDomain ?? null,
+          name: cap.name,
+          readOnly: cap.readOnly,
+        });
+        expect(cls).toMatchObject({
+          seenWith: 'owner',
+          actedWith: 'owner',
+          needsClass: false,
+          doorKind: null,
+        });
+      }
+    }
+
+    // The socket outlet itself stays an everyday control for members with `use`.
+    const outletCls = classifyCapability({
+      kind: outlet.kind,
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      entityDeviceClass: outlet.meta.deviceClass ?? null,
+      haDomain: outlet.meta.haDomain ?? null,
+      name: outlet.name,
+      readOnly: outlet.readOnly,
+    });
+    expect(outletCls).toMatchObject({ seenWith: 'see', actedWith: 'use', needsClass: false });
+  });
+
+  it('hides socket export while always 0 and exposes it once non-zero export is observed', () => {
+    const zeroExport = buildHomeWizardSnapshot({
+      serial: '112233aabbcc',
+      productType: 'HWE-SKT',
+      productName: 'Energy Socket',
+      apiSemver: null,
+      measurement: normalizeV1Measurement({
+        active_power_w: 80,
+        total_power_import_kwh: 30.5,
+        total_power_export_kwh: 0,
+      }),
+      control: normalizeV1State({ power_on: true, switch_lock: false, brightness: 255 }),
+      batteries: null,
+      hasSocketExport: false,
+      nowMs: NOW,
+      stale: false,
+      previousStates: new Map(),
+      lastIdentifyAt: null,
+    });
+    expect(zeroExport.devices[0]?.capabilities.some((c) => c.key === 'energy_export')).toBe(false);
+
+    const withExport = buildHomeWizardSnapshot({
+      serial: '112233aabbcc',
+      productType: 'HWE-SKT',
+      productName: 'Energy Socket',
+      apiSemver: null,
+      measurement: normalizeV1Measurement({
+        active_power_w: -250,
+        total_power_import_kwh: 30.5,
+        total_power_export_kwh: 12.4,
+      }),
+      control: normalizeV1State({ power_on: true, switch_lock: false, brightness: 255 }),
+      batteries: null,
+      hasSocketExport: true,
+      nowMs: NOW,
+      stale: false,
+      previousStates: new Map(),
+      lastIdentifyAt: null,
+    });
+    const exportCap = withExport.devices[0]?.capabilities.find((c) => c.key === 'energy_export');
+    expect(exportCap?.meta.matter).toBe(true);
+    expect(withExport.states.get('112233aabbcc')?.get('energy_export')?.energyKwh).toBe(12.4);
   });
 
   it('maps 1-phase and 3-phase kWh meters without duplicating single-phase v1 aliases', () => {
@@ -199,18 +457,22 @@ describe('HomeWizard mapping and helpers', () => {
       }),
       control: null,
       batteries: null,
-      dayTotals: new DayTotalsTracker(),
+      hasSocketExport: false,
       nowMs: NOW,
       stale: false,
       previousStates: new Map(),
       lastIdentifyAt: null,
     });
 
-    const kwh1Keys = kwh1.device.capabilities.map((c) => c.key);
+    const kwh1Dev = must(kwh1.devices[0], 'kwh1 device');
+    const kwh1Keys = kwh1Dev.capabilities.map((c) => c.key);
     expect(kwh1Keys).not.toContain('power_l1');
     expect(kwh1Keys).not.toContain('energy_import_t1');
-    expect(kwh1Keys).toContain('voltage');
-    expect(kwh1Keys).toContain('current');
+    expect(kwh1Dev.capabilities.filter((c) => c.meta.matter === true).map((c) => c.key)).toEqual([
+      'power',
+      'energy_import',
+      'energy_export',
+    ]);
 
     const kwh3 = buildHomeWizardSnapshot({
       serial: 'aabbcc445566',
@@ -238,19 +500,20 @@ describe('HomeWizard mapping and helpers', () => {
       }),
       control: null,
       batteries: null,
-      dayTotals: new DayTotalsTracker(),
+      hasSocketExport: false,
       nowMs: NOW,
       stale: false,
       previousStates: new Map(),
       lastIdentifyAt: null,
     });
 
-    const kwh3Keys = kwh3.device.capabilities.map((c) => c.key);
+    const kwh3Dev = must(kwh3.devices[0], 'kwh3 device');
+    const kwh3Keys = kwh3Dev.capabilities.map((c) => c.key);
     expect(kwh3Keys).toEqual(
       expect.arrayContaining([
         'power',
-        'energy_import_today',
-        'energy_export_today',
+        'energy_import',
+        'energy_export',
         'power_l1',
         'power_l2',
         'power_l3',
@@ -262,46 +525,10 @@ describe('HomeWizard mapping and helpers', () => {
         'current_l3',
       ]),
     );
-    expect(kwh3.device.capabilities.find((c) => c.key === 'voltage_l2')?.meta.phase).toBe('L2');
+    expect(kwh3Dev.capabilities.find((c) => c.key === 'voltage_l2')?.meta.phase).toBe('L2');
   });
 
-  it('maps Energy Socket with outlet deviceClass, keep_on guard, and scaled brightness', () => {
-    const snap = buildHomeWizardSnapshot({
-      serial: '112233aabbcc',
-      productType: 'HWE-SKT',
-      productName: 'Energy Socket',
-      apiSemver: null,
-      measurement: normalizeV1Measurement({
-        total_power_import_kwh: 30.511,
-        total_power_import_t1_kwh: 30.511,
-        total_power_export_kwh: 0,
-        active_power_w: 543.312,
-        active_power_l1_w: 543.312,
-        active_voltage_v: 231.5,
-        active_current_a: 2.346,
-        active_frequency_hz: 50,
-      }),
-      control: normalizeV1State({ power_on: true, switch_lock: false, brightness: 128 }),
-      batteries: null,
-      dayTotals: new DayTotalsTracker(),
-      nowMs: NOW,
-      stale: false,
-      previousStates: new Map(),
-      lastIdentifyAt: null,
-    });
-
-    const sw = snap.device.capabilities.find((c) => c.key === 'switch');
-    expect(sw).toMatchObject({
-      kind: 'switch',
-      readOnly: false,
-      meta: { deviceClass: 'outlet', matter: true },
-    });
-    expect(snap.states.get('switch')?.on).toBe(true);
-    expect(snap.states.get('keep_on')?.on).toBe(false);
-    expect(snap.states.get('led_brightness')?.value).toBe(50);
-  });
-
-  it('maps Watermeter and Plug-In Battery and keeps every capability free of door words', () => {
+  it('maps Watermeter (`volume_flow_rate`) and Plug-In Battery, sets valid nameKey on every capability, and avoids door words', () => {
     const water = buildHomeWizardSnapshot({
       serial: '445566778899',
       productType: 'HWE-WTR',
@@ -310,19 +537,27 @@ describe('HomeWizard mapping and helpers', () => {
       measurement: normalizeV1Measurement({ total_liter_m3: 123.456, active_liter_lpm: 7.2 }),
       control: null,
       batteries: null,
-      dayTotals: new DayTotalsTracker(),
+      hasSocketExport: false,
       nowMs: NOW,
       stale: false,
       previousStates: new Map(),
       lastIdentifyAt: null,
     });
 
-    expect(water.device.capabilities.filter((c) => c.meta.matter === true).map((c) => c.key)).toEqual([
+    const waterDev = must(water.devices[0], 'watermeter device');
+    expect(waterDev.capabilities.filter((c) => c.meta.matter === true).map((c) => c.key)).toEqual([
       'water_flow',
-      'water_today',
+      'water_total',
     ]);
-    expect(water.states.get('water_flow')).toMatchObject({ value: 7.2, unit: 'l/min' });
-    expect(water.states.get('water_total')).toMatchObject({ value: 123.456, unit: 'm³' });
+    expect(waterDev.capabilities.find((c) => c.key === 'water_flow')?.meta).toMatchObject({
+      deviceClass: 'volume_flow_rate',
+      unit: 'l/min',
+      nameKey: 'flow',
+    });
+    expect(water.states.get('445566778899')?.get('water_total')).toMatchObject({
+      value: 123.456,
+      unit: 'm³',
+    });
 
     const battery = buildHomeWizardSnapshot({
       serial: '998877665544',
@@ -341,43 +576,63 @@ describe('HomeWizard mapping and helpers', () => {
       }),
       control: normalizeV2System({ status_led_brightness_pct: 50 }),
       batteries: null,
-      dayTotals: new DayTotalsTracker(),
+      hasSocketExport: false,
       nowMs: NOW,
       stale: false,
       previousStates: new Map(),
       lastIdentifyAt: null,
     });
 
-    expect(battery.device.capabilities.filter((c) => c.meta.matter === true).map((c) => c.key)).toEqual([
+    const batteryDev = must(battery.devices[0], 'battery device');
+    expect(batteryDev.capabilities.filter((c) => c.meta.matter === true).map((c) => c.key)).toEqual([
       'power',
       'state_of_charge',
-      'energy_import_today',
-      'energy_export_today',
+      'energy_import',
+      'energy_export',
     ]);
-    expect(battery.states.get('power')).toMatchObject({ powerW: 800, direction: 'import' });
-    expect(battery.states.get('state_of_charge')).toMatchObject({ value: 64, unit: '%' });
-    expect(battery.states.get('cycles')?.value).toBe(42);
+    expect(battery.states.get('998877665544')?.get('power')).toMatchObject({
+      powerW: 800,
+      direction: 'import',
+    });
+    expect(battery.states.get('998877665544')?.get('state_of_charge')).toMatchObject({
+      value: 64,
+      unit: '%',
+    });
+    expect(battery.states.get('998877665544')?.get('cycles')?.value).toBe(42);
 
-    // None of the HomeWizard capabilities or device names may accidentally match House door words.
     const socket = buildHomeWizardSnapshot({
       serial: '112233aabbcc',
       productType: 'HWE-SKT',
       productName: 'Energy Socket',
       apiSemver: null,
-      measurement: normalizeV1Measurement({ active_power_w: 10, total_power_import_kwh: 1 }),
+      measurement: normalizeV1Measurement({
+        active_power_w: 25,
+        total_power_import_kwh: 1,
+        total_power_export_kwh: 0.5,
+        active_voltage_v: 230,
+        active_current_a: 0.2,
+        active_frequency_hz: 50,
+        active_power_factor: 0.9,
+        active_apparent_power_va: 28,
+        active_reactive_power_var: 5,
+      }),
       control: normalizeV1State({ power_on: true, switch_lock: true, brightness: 255 }),
       batteries: null,
-      dayTotals: new DayTotalsTracker(),
+      hasSocketExport: true,
       nowMs: NOW,
       stale: false,
       previousStates: new Map(),
       lastIdentifyAt: null,
     });
 
+    // Every emitted capability carries a valid `HouseNameKey`, and no name/key triggers door words.
     for (const snap of [water, battery, socket]) {
-      expect(matchesDoorWords(snap.device.name)).toBe(false);
-      for (const cap of snap.device.capabilities) {
-        expect(matchesDoorWords(cap.key, cap.name)).toBe(false);
+      for (const dev of snap.devices) {
+        expect(matchesDoorWords(dev.name)).toBe(false);
+        for (const cap of dev.capabilities) {
+          expect(matchesDoorWords(cap.key, cap.name)).toBe(false);
+          expect(HouseNameKey.safeParse(cap.meta.nameKey).success).toBe(true);
+        }
       }
     }
   });

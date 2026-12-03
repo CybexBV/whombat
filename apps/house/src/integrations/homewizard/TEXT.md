@@ -1,7 +1,10 @@
-# HomeWizard Energy setup text keys
+# HomeWizard Energy text keys
 
-Every key listed in `HOMEWIZARD_TEXT_KEYS` (`setup.ts`) with its English and Dutch (informal “je”) copy, ready to move
-into the apps’ catalogs.
+Every setup key listed in `HOMEWIZARD_TEXT_KEYS` (`setup.ts`) and every generic name key added to
+`HOUSE_NAME_KEYS` (`packages/core/src/domain/house.ts`), with English and Dutch (informal “je”) copy ready to
+move into the apps’ catalogs.
+
+## Setup steps
 
 | Key | English | Dutch |
 |---|---|---|
@@ -11,3 +14,24 @@ into the apps’ catalogs.
 | `homewizard.host_hint` | An IP address such as 192.0.2.10 or a local name. | Een IP-adres zoals 192.0.2.10 of een lokale naam. |
 | `homewizard.press_button` | Press the button on your HomeWizard device once, then continue within 30 seconds. | Druk eenmaal op de knop van je HomeWizard-apparaat en ga binnen 30 seconden verder. |
 | `homewizard.press_button_kwh` | Hold the Wi-Fi button on your HomeWizard kWh Meter for 1 to 3 seconds, then continue within 30 seconds. | Houd de Wi-Fi-knop op je HomeWizard kWh-meter 1 tot 3 seconden ingedrukt en ga binnen 30 seconden verder. |
+
+## Name keys
+
+| Key | English | Dutch |
+|---|---|---|
+| `outlet` | Outlet | Stopcontact |
+| `energy` | Energy | Energie |
+| `gas` | Gas | Gas |
+| `water` | Water | Water |
+| `flow` | Flow | Doorstroming |
+| `power_factor` | Power factor | Vermogensfactor |
+| `apparent_power` | Apparent power | Schijnbaar vermogen |
+| `reactive_power` | Reactive power | Blindvermogen |
+| `tariff` | Tariff | Tarief |
+| `average_power` | Average power | Gemiddeld vermogen |
+| `peak_power` | Peak power | Piekvermogen |
+| `cycles` | Cycles | Laadcycli |
+| `target_power` | Target power | Doelvermogen |
+| `keep_on` | Keep on | Aan laten |
+| `led_brightness` | Status light | Statuslampje |
+| `identify` | Identify | Herkennen |

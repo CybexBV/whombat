@@ -7,25 +7,32 @@ import { startHomeWizardInstance } from './instance.js';
 import {
   beginHomeWizardSetup,
   continueHomeWizardSetup,
-  defaultUserNameGenerator,
   HOMEWIZARD_TEXT_KEYS,
   type HomeWizardConfig,
   HomeWizardConfigSchema,
-  type UserNameGenerator,
+  type HomeWizardSetupDeps,
+  type PreviousUserLookup,
 } from './setup.js';
 import { defaultHomeWizardTransport, type HomeWizardTransport } from './transport.js';
 
 export interface HomeWizardIntegrationDeps {
   transport?: HomeWizardTransport;
-  makeUserName?: UserNameGenerator;
+  boxId?: string | null;
+  setupId?: string | null;
+  previousUser?: PreviousUserLookup;
 }
 
-/** Builds the HomeWizard Energy integration definition (customizable transport/userName for recorded-reply tests). */
+/** Builds the HomeWizard Energy integration definition (customizable transport/boxId for tests). */
 export function createHomeWizardIntegration(
   deps: HomeWizardIntegrationDeps = {},
 ): IntegrationDefinition<HomeWizardConfig> {
   const transport = deps.transport ?? defaultHomeWizardTransport;
-  const makeUserName = deps.makeUserName ?? defaultUserNameGenerator;
+  const setupDeps: HomeWizardSetupDeps = {
+    transport,
+    boxId: deps.boxId,
+    setupId: deps.setupId,
+    previousUser: deps.previousUser,
+  };
 
   return {
     id: 'homewizard',
@@ -37,9 +44,8 @@ export function createHomeWizardIntegration(
     },
     configSchema: HomeWizardConfigSchema,
     discover: (ctx) => discoverHomeWizard(ctx),
-    beginSetup: (ctx, from) => beginHomeWizardSetup(ctx, from, transport, makeUserName),
-    continueSetup: (ctx, state, answer) =>
-      continueHomeWizardSetup(ctx, state, answer, transport, makeUserName),
+    beginSetup: (ctx, from) => beginHomeWizardSetup(ctx, from, setupDeps),
+    continueSetup: (ctx, state, answer) => continueHomeWizardSetup(ctx, state, answer, setupDeps),
     start: (ctx, config, events) => startHomeWizardInstance(ctx, config, events, transport),
     textKeys: HOMEWIZARD_TEXT_KEYS,
   };

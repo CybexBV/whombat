@@ -51,6 +51,7 @@ export interface HomeWizardWsOptions {
 export interface HomeWizardWebSocket {
   send(text: string): void;
   close(): void;
+  terminate(): void;
   onOpen(fn: () => void): void;
   onMessage(fn: (text: string) => void): void;
   onClose(fn: (code: number, reason: string) => void): void;
@@ -227,36 +228,67 @@ export const defaultHomeWizardTransport: HomeWizardTransport = {
       maxPayload: MAX_RESPONSE_BYTES,
     });
 
+    const errorHandlers: ((err: Error) => void)[] = [];
+    const unexpectedHandlers: ((status: number) => void)[] = [];
+    let cleaned = false;
+    let intentionalClose = false;
+
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       ctx.signal.removeEventListener('abort', onAbort);
       agent.destroy();
     };
-    const onAbort = () => {
+    const forceTerminate = () => {
+      intentionalClose = true;
       try {
         ws.terminate();
       } catch {
-        // Ignore already-closed socket errors during shutdown.
+        // Ignore already-closed socket errors during teardown.
       }
       cleanup();
     };
-    if (ctx.signal.aborted) onAbort();
-    else ctx.signal.addEventListener('abort', onAbort, { once: true });
+    const onAbort = () => forceTerminate();
+
+    // Always attach an error listener before any terminate() call so aborting a CONNECTING
+    // handshake never becomes an uncaught EventEmitter 'error' exception.
+    ws.on('error', (err) => {
+      if (intentionalClose) return;
+      const classified = classifyNetworkError(err);
+      for (const fn of errorHandlers) fn(classified);
+    });
     ws.once('close', cleanup);
+    ws.on('unexpected-response', (_req, res) => {
+      const status = res.statusCode ?? 0;
+      res.resume();
+      res.destroy();
+      forceTerminate();
+      for (const fn of unexpectedHandlers) fn(status);
+    });
+
+    if (ctx.signal.aborted) {
+      forceTerminate();
+    } else {
+      ctx.signal.addEventListener('abort', onAbort, { once: true });
+    }
 
     return {
       send(text) {
         if (ws.readyState === WebSocket.OPEN) ws.send(text);
       },
       close() {
+        intentionalClose = true;
         ctx.signal.removeEventListener('abort', onAbort);
         if (ws.readyState === WebSocket.CONNECTING) {
-          ws.terminate();
-          agent.destroy();
+          forceTerminate();
         } else if (ws.readyState === WebSocket.OPEN) {
           ws.close();
         } else {
-          agent.destroy();
+          cleanup();
         }
+      },
+      terminate() {
+        forceTerminate();
       },
       onOpen(fn) {
         ws.on('open', fn);
@@ -272,13 +304,10 @@ export const defaultHomeWizardTransport: HomeWizardTransport = {
         ws.on('close', (code, reason) => fn(code, reason.toString('utf8')));
       },
       onError(fn) {
-        ws.on('error', (err) => fn(classifyNetworkError(err)));
+        errorHandlers.push(fn);
       },
       onUnexpectedResponse(fn) {
-        ws.on('unexpected-response', (_req, res) => {
-          res.resume();
-          fn(res.statusCode ?? 0);
-        });
+        unexpectedHandlers.push(fn);
       },
     };
   },

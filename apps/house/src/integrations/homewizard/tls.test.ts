@@ -1,4 +1,5 @@
 import { X509Certificate } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -260,5 +261,49 @@ describe('HomeWizard TLS CA and identity verification', () => {
     badWs.close();
 
     await new Promise<void>((resolve) => wss.close(() => resolve()));
+  });
+
+  it('closes refused WebSocket upgrades and removes ctx.signal listeners across three refusals', async () => {
+    const closedSockets: Promise<void>[] = [];
+    const server = https.createServer({ key: TEST_GOOD_KEY, cert: TEST_GOOD_CERT }, (_req, res) => {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'request:not-found' }));
+    });
+    server.on('connection', (socket) => {
+      closedSockets.push(
+        new Promise<void>((resolve) => {
+          socket.once('close', () => resolve());
+        }),
+      );
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+
+    const ctx = fakeContext();
+    expect(getEventListeners(ctx.signal, 'abort')).toHaveLength(0);
+
+    for (let i = 0; i < 3; i++) {
+      const ws = defaultHomeWizardTransport.openWebSocket(ctx, {
+        host: '127.0.0.1',
+        port,
+        path: '/api/ws',
+        expectedCertId: 'appliance/p1dongle/5c2fafaabbcc',
+        caCertPem: TEST_CA_CERT,
+      });
+      const status = await new Promise<number>((resolve) => {
+        ws.onUnexpectedResponse(resolve);
+      });
+      expect(status).toBe(404);
+    }
+
+    expect(getEventListeners(ctx.signal, 'abort')).toHaveLength(0);
+    expect(closedSockets).toHaveLength(3);
+    await Promise.all(closedSockets);
+
+    const openConnections = await new Promise<number>((resolve, reject) => {
+      server.getConnections((err, count) => (err ? reject(err) : resolve(count)));
+    });
+    expect(openConnections).toBe(0);
   });
 });

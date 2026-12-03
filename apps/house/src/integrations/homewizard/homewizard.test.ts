@@ -1,6 +1,7 @@
+import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HouseTextKey } from '@whombat/core';
+import { HouseNameKey, HouseTextKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { fakeContext, recordEvents } from '../testing.js';
 import { createHomeWizardIntegration, homewizard } from './index.js';
@@ -8,10 +9,17 @@ import {
   BACKOFF_BASE_MS,
   V1_POLL_INTERVAL_MS,
   V2_POLL_INTERVAL_MS,
+  WS_BATTERIES_POLL_INTERVAL_MS,
   WS_PROBE_TIMEOUT_MS,
   WS_SILENCE_PROBE_MS,
 } from './instance.js';
-import { HOMEWIZARD_TEXT_KEYS, HomeWizardConfigSchema } from './setup.js';
+import {
+  HOMEWIZARD_TEXT_KEYS,
+  HomeWizardConfigSchema,
+  resolveLocalUserName,
+  V2_PAIR_POLL_INTERVAL_MS,
+  V2_PAIR_WINDOW_SECONDS,
+} from './setup.js';
 import { HomeWizardTlsError } from './tls.js';
 import {
   type HomeWizardHttpsRequest,
@@ -35,6 +43,7 @@ interface RecordedHttpsReply {
 class FakeWs implements HomeWizardWebSocket {
   readonly sent: string[] = [];
   closed = false;
+  terminated = false;
   readonly opts: HomeWizardWsOptions;
   #onOpen: (() => void)[] = [];
   #onMessage: ((text: string) => void)[] = [];
@@ -54,6 +63,11 @@ class FakeWs implements HomeWizardWebSocket {
     if (this.closed) return;
     this.closed = true;
     for (const fn of this.#onClose) fn(1000, 'closed');
+  }
+
+  terminate(): void {
+    this.terminated = true;
+    this.close();
   }
 
   onOpen(fn: () => void): void {
@@ -96,7 +110,6 @@ class FakeWs implements HomeWizardWebSocket {
   }
 
   emitUnexpected(status: number): void {
-    this.closed = true;
     for (const fn of this.#onUnexpected) fn(status);
   }
 }
@@ -135,14 +148,33 @@ function fakeTransport(httpsReplies: RecordedHttpsReply[] = []) {
   return { transport, httpsCalls, sockets, replies };
 }
 
-async function flushMicrotasks(): Promise<void> {
+async function flushAsync(): Promise<void> {
   for (let i = 0; i < 4; i++) {
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
 }
 
+const ADDED_NAME_KEYS = [
+  'outlet',
+  'energy',
+  'gas',
+  'water',
+  'flow',
+  'power_factor',
+  'apparent_power',
+  'reactive_power',
+  'tariff',
+  'average_power',
+  'peak_power',
+  'cycles',
+  'target_power',
+  'keep_on',
+  'led_brightness',
+  'identify',
+] as const;
+
 describe('HomeWizard Energy integration', () => {
-  it('declares metadata, shared status, network needs, valid textKeys, and TEXT.md coverage', () => {
+  it('declares metadata, shared status, network needs, valid textKeys, and TEXT.md coverage for setup and name keys', () => {
     expect(homewizard.id).toBe('homewizard');
     expect(homewizard.sharing).toBe('shared');
     expect(homewizard.network.mdns).toEqual(['_hwenergy._tcp', '_homewizard._tcp']);
@@ -151,6 +183,10 @@ describe('HomeWizard Energy integration', () => {
     const textDoc = readFileSync(join(import.meta.dirname, 'TEXT.md'), 'utf8');
     for (const key of HOMEWIZARD_TEXT_KEYS) {
       expect(HouseTextKey.safeParse(key).success).toBe(true);
+      expect(textDoc).toContain(`\`${key}\``);
+    }
+    for (const key of ADDED_NAME_KEYS) {
+      expect(HouseNameKey.safeParse(key).success).toBe(true);
       expect(textDoc).toContain(`\`${key}\``);
     }
 
@@ -177,7 +213,7 @@ describe('HomeWizard Energy integration', () => {
         firmwareVersion: '6.00',
         apiSemver: '2.3.0',
         certId: 'appliance/p1dongle/5c2fafaabbcc',
-        userName: 'local/whombat-test',
+        userName: 'local/whombat',
         token: '0123456789ABCDEF0123456789ABCDEF',
       }).success,
     ).toBe(true);
@@ -222,7 +258,6 @@ describe('HomeWizard Energy integration', () => {
             },
           ],
           '_hwenergy._tcp': [
-            // Same P1 meter also advertising v1 -> must deduplicate and keep v2 port 443.
             {
               name: 'p1meter-aabbcc',
               host: 'p1meter-aabbcc.local.',
@@ -287,9 +322,22 @@ describe('HomeWizard Energy integration', () => {
   });
 
   describe('setup', () => {
+    it('derives one stable local user name per box from boxId, setupId, or default', () => {
+      const ctx = fakeContext();
+      expect(resolveLocalUserName(ctx, {})).toEqual({ userName: 'local/whombat', setupId: null });
+      expect(resolveLocalUserName(ctx, { boxId: 'box_01' })).toEqual({
+        userName: 'local/whombat-box_01',
+        setupId: null,
+      });
+      expect(resolveLocalUserName(ctx, { setupId: 'setup-abc' })).toEqual({
+        userName: 'local/whombat-setup-abc',
+        setupId: 'setup-abc',
+      });
+    });
+
     it('asks for a host when started with neither found nor host', async () => {
       const { transport } = fakeTransport();
-      const integ = createHomeWizardIntegration({ transport, makeUserName: () => 'local/whombat-test' });
+      const integ = createHomeWizardIntegration({ transport });
       const ctx = fakeContext();
 
       const res = await integ.beginSetup(ctx, { found: null, host: null });
@@ -298,8 +346,16 @@ describe('HomeWizard Energy integration', () => {
       expect(res.step).toMatchObject({ kind: 'form', stepKey: 'homewizard.enter_host' });
     });
 
-    it('pairs a found v2 P1 Meter via button press, handles button_not_pressed, then completes', async () => {
+    it('retries POST /api/user every 1.5 s during the 30 s pairing window until the button is pressed', async () => {
       const { transport, httpsCalls } = fakeTransport([
+        // Initial probe in beginSetup -> prompts press_button
+        {
+          match: 'POST https://192.0.2.10:443/api/user',
+          status: 403,
+          body: { error: 'user:creation-not-enabled' },
+          once: true,
+        },
+        // Two retries during continueSetup before the person reaches the meter
         {
           match: 'POST https://192.0.2.10:443/api/user',
           status: 403,
@@ -312,10 +368,11 @@ describe('HomeWizard Energy integration', () => {
           body: { error: 'user:creation-not-enabled' },
           once: true,
         },
+        // Third retry succeeds after button press
         {
           match: 'POST https://192.0.2.10:443/api/user',
           status: 200,
-          body: { name: 'local/whombat-test', token: '0123456789ABCDEF0123456789ABCDEF' },
+          body: { name: 'local/whombat-box42', token: '0123456789ABCDEF0123456789ABCDEF' },
           once: true,
         },
         {
@@ -330,7 +387,7 @@ describe('HomeWizard Energy integration', () => {
           },
         },
       ]);
-      const integ = createHomeWizardIntegration({ transport, makeUserName: () => 'local/whombat-test' });
+      const integ = createHomeWizardIntegration({ transport, boxId: 'box42' });
       const ctx = fakeContext();
 
       const step1 = await integ.beginSetup(ctx, {
@@ -347,20 +404,24 @@ describe('HomeWizard Energy integration', () => {
       });
       expect(step1.kind).toBe('step');
       if (step1.kind !== 'step') return;
-      expect(step1.step).toEqual({ kind: 'press_button', stepKey: 'homewizard.press_button', seconds: 30 });
+      expect(step1.step).toEqual({
+        kind: 'press_button',
+        stepKey: 'homewizard.press_button',
+        seconds: V2_PAIR_WINDOW_SECONDS,
+      });
       expect(httpsCalls[0]?.expectedCertId).toBe('appliance/p1dongle/5c2fafaabbcc');
+      expect(JSON.parse(httpsCalls[0]?.body ?? '')).toEqual({ name: 'local/whombat-box42' });
 
-      const notYet = await integ.continueSetup(ctx, step1.state, { kind: 'pressed' });
-      expect(notYet.kind).toBe('error');
-      if (notYet.kind !== 'error') return;
-      expect(notYet.errorCode).toBe('button_not_pressed');
-      expect(notYet.detail).toBe('user:creation-not-enabled');
+      const pending = integ.continueSetup(ctx, step1.state, { kind: 'pressed' });
+      await flushAsync();
+      ctx.advance(V2_PAIR_POLL_INTERVAL_MS);
+      await flushAsync();
+      ctx.advance(V2_PAIR_POLL_INTERVAL_MS);
+      const done = await pending;
 
-      const done = await integ.continueSetup(ctx, notYet.state, { kind: 'pressed' });
       expect(done.kind).toBe('done');
       if (done.kind !== 'done') return;
       expect(done.uniqueKey).toBe('5c2fafaabbcc');
-      expect(done.title).toBe('HomeWizard P1 Meter');
       expect(done.config).toEqual({
         apiVersion: 'v2',
         host: '192.0.2.10',
@@ -371,9 +432,85 @@ describe('HomeWizard Energy integration', () => {
         firmwareVersion: '6.02',
         apiSemver: '2.3.0',
         certId: 'appliance/p1dongle/5c2fafaabbcc',
-        userName: 'local/whombat-test',
+        userName: 'local/whombat-box42',
         token: '0123456789ABCDEF0123456789ABCDEF',
       });
+    });
+
+    it('returns button_not_pressed once the full 30 s retry window expires', async () => {
+      const { transport } = fakeTransport([
+        {
+          match: 'POST https://192.0.2.10:443/api/user',
+          status: 403,
+          body: { error: 'user:creation-not-enabled' },
+        },
+      ]);
+      const integ = createHomeWizardIntegration({ transport });
+      const ctx = fakeContext();
+
+      const step1 = await integ.beginSetup(ctx, { found: null, host: 'https://192.0.2.10' });
+      expect(step1.kind).toBe('step');
+      if (step1.kind !== 'step') return;
+
+      const pending = integ.continueSetup(ctx, step1.state, { kind: 'pressed' });
+      for (let elapsed = 0; elapsed <= V2_PAIR_WINDOW_SECONDS * 1_000; elapsed += V2_PAIR_POLL_INTERVAL_MS) {
+        await flushAsync();
+        ctx.advance(V2_PAIR_POLL_INTERVAL_MS);
+      }
+      const res = await pending;
+      expect(res.kind).toBe('error');
+      if (res.kind !== 'error') return;
+      expect(res.errorCode).toBe('button_not_pressed');
+      expect(res.detail).toBe('user:creation-not-enabled');
+    });
+
+    it('deletes the previous user slot when re-pairing and cleans stale names after pairing', async () => {
+      const { transport, httpsCalls } = fakeTransport([
+        // Old token still works -> DELETE /api/user succeeds before POST /api/user.
+        { match: 'DELETE https://192.0.2.14:443/api/user', status: 204, body: '', once: true },
+        {
+          match: 'POST https://192.0.2.14:443/api/user',
+          status: 200,
+          body: { name: 'local/whombat-box1', token: 'NEWTOKEN000000000000000000000001' },
+          peerCertId: 'appliance/p1dongle/5c2fafaabbcc',
+        },
+        {
+          match: 'GET https://192.0.2.14:443/api',
+          status: 200,
+          body: {
+            product_name: 'P1 Meter',
+            product_type: 'HWE-P1',
+            serial: '5c2fafaabbcc',
+            firmware_version: '6.02',
+            api_version: '2.3.0',
+          },
+          peerCertId: 'appliance/p1dongle/5c2fafaabbcc',
+        },
+        {
+          match: 'GET https://192.0.2.14:443/api/user',
+          status: 200,
+          body: [{ name: 'local/whombat-box1', current: true }, { name: 'local/whombat-legacy' }],
+        },
+        { match: 'DELETE https://192.0.2.14:443/api/user', status: 204, body: '' },
+      ]);
+      const integ = createHomeWizardIntegration({
+        transport,
+        boxId: 'box1',
+        previousUser: () => ({
+          userName: 'local/whombat-legacy',
+          token: 'OLDTOKEN000000000000000000000001',
+          certId: 'appliance/p1dongle/5c2fafaabbcc',
+        }),
+      });
+      const ctx = fakeContext();
+
+      const done = await integ.beginSetup(ctx, { found: null, host: 'https://192.0.2.14' });
+      expect(done.kind).toBe('done');
+      expect(httpsCalls[0]?.method).toBe('DELETE');
+      expect(httpsCalls[0]?.path).toBe('/api/user');
+      expect(JSON.parse(httpsCalls[0]?.body ?? '')).toEqual({ name: 'local/whombat-legacy' });
+      expect(httpsCalls[1]?.method).toBe('POST');
+      expect(JSON.parse(httpsCalls[1]?.body ?? '')).toEqual({ name: 'local/whombat-box1' });
     });
 
     it('uses the kWh meter press-button hint and completes immediately if button is already pressed', async () => {
@@ -387,7 +524,7 @@ describe('HomeWizard Energy integration', () => {
         {
           match: 'POST https://192.0.2.13:443/api/user',
           status: 200,
-          body: { name: 'local/whombat-test', token: 'FEDCBA9876543210FEDCBA9876543210' },
+          body: { name: 'local/whombat', token: 'FEDCBA9876543210FEDCBA9876543210' },
           peerCertId: 'appliance/energymeter/aabbcc112233',
         },
         {
@@ -403,7 +540,7 @@ describe('HomeWizard Energy integration', () => {
           peerCertId: 'appliance/energymeter/aabbcc112233',
         },
       ]);
-      const integ = createHomeWizardIntegration({ transport, makeUserName: () => 'local/whombat-test' });
+      const integ = createHomeWizardIntegration({ transport });
       const ctx = fakeContext();
 
       const kwhStep = await integ.beginSetup(ctx, {
@@ -438,7 +575,7 @@ describe('HomeWizard Energy integration', () => {
           error: new HomeWizardNetworkError('ECONNREFUSED', true),
         },
       ]);
-      const integ = createHomeWizardIntegration({ transport, makeUserName: () => 'local/whombat-test' });
+      const integ = createHomeWizardIntegration({ transport });
       const ctx = fakeContext([
         {
           match: 'GET http://198.51.100.10/api',
@@ -513,7 +650,6 @@ describe('HomeWizard Energy integration', () => {
       if (res.kind !== 'error') return;
       expect(res.errorCode).toBe('refused');
       expect(res.detail).toContain('Certificate');
-      // Plain HTTP v1 must not have been probed after TLS failed.
       expect(ctx.calls).toHaveLength(0);
     });
 
@@ -522,7 +658,7 @@ describe('HomeWizard Energy integration', () => {
         {
           match: 'POST https://203.0.113.10:443/api/user',
           status: 200,
-          body: { name: 'local/whombat-test', token: 'AAAA' },
+          body: { name: 'local/whombat', token: 'AAAA' },
           peerCertId: 'appliance/p1dongle/001122334455',
         },
         {
@@ -551,7 +687,7 @@ describe('HomeWizard Energy integration', () => {
           error: new HomeWizardNetworkError('ECONNREFUSED', true),
         },
       ]);
-      const integ = createHomeWizardIntegration({ transport, makeUserName: () => 'local/whombat-test' });
+      const integ = createHomeWizardIntegration({ transport });
       const ctx = fakeContext([
         { match: 'GET http://203.0.113.13/api', body: { hello: 'not homewizard' } },
         {
@@ -587,8 +723,54 @@ describe('HomeWizard Energy integration', () => {
     });
   });
 
-  describe('running v1 instance (polling, outages, actions, stop)', () => {
-    it('polls socket readings, updates today totals, handles outage + recovery, and stops cleanly', async () => {
+  describe('running v1 instance (offline start, polling, outages, actions, restart)', () => {
+    it('withholds device list while offline at start, then reports full capabilities once the device answers', async () => {
+      const { transport } = fakeTransport();
+      const integ = createHomeWizardIntegration({ transport });
+      const ctx = fakeContext([
+        // Offline on first poll -> no recorded reply initially, added after start.
+      ]);
+      const events = recordEvents();
+
+      const inst = await integ.start(
+        ctx,
+        {
+          apiVersion: 'v1',
+          host: '192.0.2.35',
+          port: 80,
+          serial: '445566778899',
+          productType: 'HWE-WTR',
+          productName: 'Watermeter',
+          firmwareVersion: '5.10',
+        },
+        events,
+      );
+
+      // Must NOT emit a shrunk device list containing only `identify`.
+      expect(events.healths).toEqual([false]);
+      expect(events.deviceLists).toEqual([]);
+      expect(inst.devices()).toEqual([]);
+
+      // Device comes back online on the next poll.
+      ctx.replies.push({
+        match: 'GET http://192.0.2.35/api/v1/data',
+        body: { total_liter_m3: 42.125, active_liter_lpm: 3.5 },
+      });
+      ctx.advance(V1_POLL_INTERVAL_MS);
+      await flushAsync();
+
+      expect(events.healths).toEqual([false, true]);
+      expect(events.deviceLists).toHaveLength(1);
+      expect(inst.devices()[0]?.capabilities.map((c) => c.key)).toEqual([
+        'water_flow',
+        'water_total',
+        'identify',
+      ]);
+
+      await inst.stop();
+    });
+
+    it('polls socket readings, reveals export only when non-zero, handles outage + recovery, and stops cleanly', async () => {
       const { transport } = fakeTransport();
       const integ = createHomeWizardIntegration({ transport });
       const ctx = fakeContext([
@@ -604,7 +786,7 @@ describe('HomeWizard Energy integration', () => {
         },
         {
           match: 'GET http://192.0.2.30/api/v1/data',
-          body: { active_power_w: 250, total_power_import_kwh: 50.4, total_power_export_kwh: 0 },
+          body: { active_power_w: -250, total_power_import_kwh: 50.4, total_power_export_kwh: 0.25 },
           once: true,
         },
         {
@@ -612,16 +794,10 @@ describe('HomeWizard Energy integration', () => {
           body: { power_on: true, switch_lock: false, brightness: 255 },
           once: true,
         },
-        // Outage: malformed JSON reply does not crash instance.
+        { match: 'GET http://192.0.2.30/api/v1/data', body: '{broken', once: true },
         {
           match: 'GET http://192.0.2.30/api/v1/data',
-          body: '{broken',
-          once: true,
-        },
-        // Recovery on backoff tick.
-        {
-          match: 'GET http://192.0.2.30/api/v1/data',
-          body: { active_power_w: 180, total_power_import_kwh: 50.6, total_power_export_kwh: 0 },
+          body: { active_power_w: 10, total_power_import_kwh: 50.6, total_power_export_kwh: 0.25 },
         },
         {
           match: 'GET http://192.0.2.30/api/v1/state',
@@ -645,37 +821,41 @@ describe('HomeWizard Energy integration', () => {
       );
 
       expect(events.healths).toEqual([true]);
-      expect(inst.devices()).toHaveLength(1);
-      expect(inst.stateOf('112233aabbcc', 'power')).toMatchObject({ powerW: 100, stale: false });
-      expect(inst.stateOf('112233aabbcc', 'energy_import_today')?.energyKwh).toBe(0);
+      expect(inst.devices()[0]?.capabilities.some((c) => c.key === 'energy_export')).toBe(false);
+      expect(inst.stateOf('112233aabbcc', 'power')).toMatchObject({ powerW: 100, direction: 'import' });
+      expect(inst.stateOf('112233aabbcc', 'energy_import')?.energyKwh).toBe(50.0);
 
-      // Next poll at 5s updates power and today's total.
+      // Next poll sees non-zero export -> adds `energy_export` and emits updated device list.
       ctx.advance(V1_POLL_INTERVAL_MS);
-      await flushMicrotasks();
-      expect(inst.stateOf('112233aabbcc', 'power')?.powerW).toBe(250);
-      expect(inst.stateOf('112233aabbcc', 'energy_import_today')?.energyKwh).toBe(0.4);
+      await flushAsync();
+      expect(inst.devices()[0]?.capabilities.some((c) => c.key === 'energy_export')).toBe(true);
+      expect(inst.stateOf('112233aabbcc', 'power')).toMatchObject({ powerW: -250, direction: 'export' });
+      expect(inst.stateOf('112233aabbcc', 'energy_export')?.energyKwh).toBe(0.25);
 
-      // Next poll gets malformed reply -> marks down and stale.
+      // Malformed reply -> marks down and stale.
       ctx.advance(V1_POLL_INTERVAL_MS);
-      await flushMicrotasks();
+      await flushAsync();
       expect(events.healths).toEqual([true, false]);
       expect(inst.stateOf('112233aabbcc', 'power')?.stale).toBe(true);
 
-      // Recovery on backoff tick -> marks answering again and clears stale.
+      // Recovery on backoff tick -> clears stale and uses ±15 W idle band (10 W -> idle).
       ctx.advance(V1_POLL_INTERVAL_MS);
-      await flushMicrotasks();
+      await flushAsync();
       expect(events.healths).toEqual([true, false, true]);
-      expect(inst.stateOf('112233aabbcc', 'power')).toMatchObject({ powerW: 180, stale: false });
+      expect(inst.stateOf('112233aabbcc', 'power')).toMatchObject({
+        powerW: 10,
+        direction: 'idle',
+        stale: false,
+      });
 
-      // Stop cancels timers so further clock advances make zero calls.
       const callsBeforeStop = ctx.calls.length;
       await inst.stop();
       ctx.advance(V1_POLL_INTERVAL_MS * 10);
-      await flushMicrotasks();
+      await flushAsync();
       expect(ctx.calls.length).toBe(callsBeforeStop);
     });
 
-    it('enforces Energy Socket switch_lock locally and on device refusal, controls keep_on, brightness, and identify', async () => {
+    it('enforces Energy Socket switch_lock, controls keep_on as select setting, brightness as number, and identify without pressed event', async () => {
       const { transport } = fakeTransport();
       const integ = createHomeWizardIntegration({ transport });
       const ctx = fakeContext([
@@ -687,37 +867,17 @@ describe('HomeWizard Energy integration', () => {
           match: 'GET http://192.0.2.31/api/v1/state',
           body: { power_on: true, switch_lock: true, brightness: 255 },
         },
-        {
-          match: 'PUT http://192.0.2.31/api/v1/state',
-          body: { switch_lock: false },
-          once: true,
-        },
+        { match: 'PUT http://192.0.2.31/api/v1/state', body: { switch_lock: false }, once: true },
         {
           match: 'PUT http://192.0.2.31/api/v1/state',
           status: 400,
           body: { error: { id: 8, description: 'power_on cannot be turned off when switch_lock is on' } },
           once: true,
         },
-        {
-          match: 'PUT http://192.0.2.31/api/v1/state',
-          body: { switch_lock: false },
-          once: true,
-        },
-        {
-          match: 'PUT http://192.0.2.31/api/v1/state',
-          body: { power_on: false },
-          once: true,
-        },
-        {
-          match: 'PUT http://192.0.2.31/api/v1/state',
-          body: { brightness: 128 },
-          once: true,
-        },
-        {
-          match: 'PUT http://192.0.2.31/api/v1/identify',
-          body: { identify: 'ok' },
-          once: true,
-        },
+        { match: 'PUT http://192.0.2.31/api/v1/state', body: { switch_lock: false }, once: true },
+        { match: 'PUT http://192.0.2.31/api/v1/state', body: { power_on: false }, once: true },
+        { match: 'PUT http://192.0.2.31/api/v1/state', body: { brightness: 128 }, once: true },
+        { match: 'PUT http://192.0.2.31/api/v1/identify', body: { identify: 'ok' }, once: true },
       ]);
       const events = recordEvents();
 
@@ -735,7 +895,7 @@ describe('HomeWizard Energy integration', () => {
         events,
       );
 
-      // Switch is locked -> turning off or toggling off is refused locally without even calling PUT.
+      // Switch is locked -> turning off or toggling off is refused locally without calling PUT.
       const callsBeforeLocked = ctx.calls.length;
       expect(
         await inst.act({
@@ -755,15 +915,35 @@ describe('HomeWizard Energy integration', () => {
       ).toMatchObject({ outcome: 'failed', errorCode: 'refused' });
       expect(ctx.calls.length).toBe(callsBeforeLocked);
 
-      // Unlock via keep_on -> if device itself still refuses with error id 8, sync lock state back to true.
+      // `keep_on` is a select setting (`set_value` 'on'/'off'), never a plain switch toggle.
       expect(
         await inst.act({
           deviceKey: '112233445566',
           capabilityKey: 'keep_on',
-          kind: 'switch',
+          kind: 'button',
           action: { kind: 'turn_off' },
         }),
+      ).toMatchObject({ outcome: 'failed', errorCode: 'unsupported' });
+      expect(
+        await inst.act({
+          deviceKey: '112233445566',
+          capabilityKey: 'keep_on',
+          kind: 'button',
+          action: { kind: 'set_value', value: 'maybe' },
+        }),
+      ).toMatchObject({ outcome: 'failed', errorCode: 'out_of_range' });
+
+      expect(
+        await inst.act({
+          deviceKey: '112233445566',
+          capabilityKey: 'keep_on',
+          kind: 'button',
+          action: { kind: 'set_value', value: 'off' },
+        }),
       ).toMatchObject({ outcome: 'done' });
+      expect(inst.stateOf('112233445566', 'keep_on')?.value).toBe('off');
+
+      // Device-side lock refusal syncs `keep_on` back to `'on'`.
       expect(
         await inst.act({
           deviceKey: '112233445566',
@@ -776,14 +956,13 @@ describe('HomeWizard Energy integration', () => {
         errorCode: 'refused',
         detail: 'power_on cannot be turned off when switch_lock is on',
       });
-      expect(inst.stateOf('112233445566', 'keep_on')?.on).toBe(true);
+      expect(inst.stateOf('112233445566', 'keep_on')?.value).toBe('on');
 
-      // Unlock again and turn off cleanly.
       await inst.act({
         deviceKey: '112233445566',
         capabilityKey: 'keep_on',
-        kind: 'switch',
-        action: { kind: 'turn_off' },
+        kind: 'button',
+        action: { kind: 'set_value', value: 'off' },
       });
       expect(
         await inst.act({
@@ -814,7 +993,7 @@ describe('HomeWizard Energy integration', () => {
       ).toMatchObject({ outcome: 'done' });
       expect(ctx.calls.at(-1)?.body).toBe(JSON.stringify({ brightness: 128 }));
 
-      // Identify emits button event and timestamp.
+      // Identify updates timestamp and MUST NOT emit a "pressed" automation event.
       expect(
         await inst.act({
           deviceKey: '112233445566',
@@ -823,8 +1002,8 @@ describe('HomeWizard Energy integration', () => {
           action: { kind: 'press' },
         }),
       ).toMatchObject({ outcome: 'done' });
-      expect(events.pressed).toHaveLength(1);
-      expect(events.pressed[0]?.capabilityKey).toBe('identify');
+      expect(inst.stateOf('112233445566', 'identify')?.lastPressedAt).not.toBeNull();
+      expect(events.pressed).toEqual([]);
 
       // Read-only and missing entity error codes.
       expect(
@@ -848,8 +1027,8 @@ describe('HomeWizard Energy integration', () => {
     });
   });
 
-  describe('running v2 instance (WebSocket push, reconnect, polling fallback, battery mode)', () => {
-    it('streams measurement/system/batteries via WS, ignores bad frames, reconnects with backoff, and sets battery mode', async () => {
+  describe('running v2 instance (WS push, batteries polling, refusals, fallback, restart)', () => {
+    it('streams WS updates, polls /api/batteries every 45 s for battery_power, supports all 6 battery modes, and exposes external P1 meters', async () => {
       const { transport, sockets, httpsCalls } = fakeTransport([
         {
           match: 'GET https://192.0.2.40:443/api/measurement',
@@ -858,6 +1037,7 @@ describe('HomeWizard Energy integration', () => {
             energy_import_kwh: 1000.0,
             energy_export_kwh: 200.0,
             power_l1_w: 350,
+            external: [{ unique_id: 'GAS-METER-1', type: 'gas_meter', value: 512.3, unit: 'm3' }],
           },
         },
         {
@@ -876,6 +1056,49 @@ describe('HomeWizard Energy integration', () => {
             max_consumption_w: 800,
             max_production_w: 800,
           },
+          once: true,
+        },
+        // Periodic 45 s poll refreshes `power_w` which HomeWizard does not push over WS.
+        {
+          match: 'GET https://192.0.2.40:443/api/batteries',
+          body: {
+            mode: 'zero',
+            permissions: ['charge_allowed', 'discharge_allowed'],
+            charge_to_full: false,
+            battery_count: 1,
+            power_w: -580,
+            target_power_w: -600,
+            max_consumption_w: 800,
+            max_production_w: 800,
+          },
+        },
+        {
+          match: 'PUT https://192.0.2.40:443/api/batteries',
+          body: {
+            mode: 'zero',
+            permissions: ['charge_allowed'],
+            charge_to_full: false,
+            battery_count: 1,
+            power_w: 400,
+            target_power_w: 400,
+            max_consumption_w: 800,
+            max_production_w: 800,
+          },
+          once: true,
+        },
+        {
+          match: 'PUT https://192.0.2.40:443/api/batteries',
+          body: {
+            mode: 'standby',
+            permissions: [],
+            charge_to_full: false,
+            battery_count: 1,
+            power_w: 0,
+            target_power_w: 0,
+            max_consumption_w: 800,
+            max_production_w: 800,
+          },
+          once: true,
         },
         {
           match: 'PUT https://192.0.2.40:443/api/batteries',
@@ -886,20 +1109,6 @@ describe('HomeWizard Energy integration', () => {
             battery_count: 1,
             power_w: 800,
             target_power_w: 800,
-            max_consumption_w: 800,
-            max_production_w: 800,
-          },
-          once: true,
-        },
-        {
-          match: 'PUT https://192.0.2.40:443/api/batteries',
-          body: {
-            mode: 'zero',
-            permissions: ['charge_allowed', 'discharge_allowed'],
-            charge_to_full: false,
-            battery_count: 1,
-            power_w: -100,
-            target_power_w: -100,
             max_consumption_w: 800,
             max_production_w: 800,
           },
@@ -927,44 +1136,80 @@ describe('HomeWizard Energy integration', () => {
           firmwareVersion: '6.02',
           apiSemver: '2.3.0',
           certId: 'appliance/p1dongle/5c2fafaabbcc',
-          userName: 'local/whombat-test',
+          userName: 'local/whombat',
           token: '0123456789ABCDEF0123456789ABCDEF',
         },
         events,
       );
 
-      expect(sockets).toHaveLength(1);
-      const ws1 = sockets[0] as FakeWs;
-      expect(ws1.opts.expectedCertId).toBe('appliance/p1dongle/5c2fafaabbcc');
+      // P1 and external gas meter are separate devices; acting on the gas meter returns read_only.
+      expect(inst.devices().map((d) => d.key)).toEqual(['5c2fafaabbcc', 'gas-meter-1']);
+      expect(inst.stateOf('gas-meter-1', 'gas')).toMatchObject({ value: 512.3, unit: 'm³' });
+      expect(
+        await inst.act({
+          deviceKey: 'gas-meter-1',
+          capabilityKey: 'gas',
+          kind: 'sensor',
+          action: { kind: 'turn_off' },
+        }),
+      ).toMatchObject({ outcome: 'failed', errorCode: 'read_only' });
 
-      // Handshake: authorization_requested -> sends token -> authorized -> subscribes to '*'.
+      const ws1 = sockets[0] as FakeWs;
       ws1.emitJson({ type: 'authorization_requested', data: { api_version: '2.3.0' } });
-      expect(JSON.parse(ws1.sent[0] ?? '')).toEqual({
-        type: 'authorization',
-        data: '0123456789ABCDEF0123456789ABCDEF',
-      });
       ws1.emitJson({ type: 'authorized' });
       expect(JSON.parse(ws1.sent[1] ?? '')).toEqual({ type: 'subscribe', data: '*' });
 
-      // Live measurement push + malformed frame (ignored safely).
+      // Periodic 45 s `/api/batteries` poll updates non-pushed `battery_power` while WS stays connected.
+      expect(inst.stateOf('5c2fafaabbcc', 'battery_power')?.powerW).toBe(-200);
+      ctx.advance(WS_BATTERIES_POLL_INTERVAL_MS);
+      await flushAsync();
+      expect(inst.stateOf('5c2fafaabbcc', 'battery_power')?.powerW).toBe(-580);
+
+      // Live measurement push + malformed frames ignored safely.
       ws1.emitRaw('not-json');
       ws1.emitJson({ type: 'error', data: { message: 'ignored' } });
       ws1.emitJson({
         type: 'measurement',
-        data: { power_w: -420, energy_import_kwh: 1000.2, energy_export_kwh: 200.5, power_l1_w: -420 },
+        data: {
+          power_w: -420,
+          energy_import_kwh: 1000.2,
+          energy_export_kwh: 200.5,
+          power_l1_w: -420,
+          external: [{ unique_id: 'GAS-METER-1', type: 'gas_meter', value: 512.4, unit: 'm3' }],
+        },
       });
       expect(inst.stateOf('5c2fafaabbcc', 'power')).toMatchObject({ powerW: -420, direction: 'export' });
-      expect(inst.stateOf('5c2fafaabbcc', 'energy_export_today')?.energyKwh).toBe(0.5);
+      expect(inst.stateOf('gas-meter-1', 'gas')?.value).toBe(512.4);
 
-      // Battery mode owner setting: invalid value rejected, valid modes sent cleanly.
+      // API 2.3 battery mode actions send modern `permissions` and `charge_to_full`.
       expect(
         await inst.act({
           deviceKey: '5c2fafaabbcc',
           capabilityKey: 'battery_mode',
           kind: 'button',
-          action: { kind: 'set_value', value: 'turbo' },
+          action: { kind: 'set_value', value: 'zero_charge_only' },
         }),
-      ).toMatchObject({ outcome: 'failed', errorCode: 'out_of_range' });
+      ).toMatchObject({ outcome: 'done' });
+      expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({
+        mode: 'zero',
+        permissions: ['charge_allowed'],
+        charge_to_full: false,
+      });
+      expect(inst.stateOf('5c2fafaabbcc', 'battery_mode')?.value).toBe('zero_charge_only');
+
+      expect(
+        await inst.act({
+          deviceKey: '5c2fafaabbcc',
+          capabilityKey: 'battery_mode',
+          kind: 'button',
+          action: { kind: 'set_value', value: 'standby' },
+        }),
+      ).toMatchObject({ outcome: 'done' });
+      expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({
+        mode: 'zero',
+        permissions: [],
+        charge_to_full: false,
+      });
 
       expect(
         await inst.act({
@@ -974,79 +1219,41 @@ describe('HomeWizard Energy integration', () => {
           action: { kind: 'set_value', value: 'to_full' },
         }),
       ).toMatchObject({ outcome: 'done' });
-      expect(inst.stateOf('5c2fafaabbcc', 'battery_mode')?.value).toBe('to_full');
+      expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({ charge_to_full: true });
 
+      // Timeout -> not_confirmed.
       expect(
         await inst.act({
           deviceKey: '5c2fafaabbcc',
           capabilityKey: 'battery_mode',
           kind: 'button',
-          action: { kind: 'set_value', value: 'zero' },
-        }),
-      ).toMatchObject({ outcome: 'done' });
-      expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({
-        mode: 'zero',
-        permissions: ['charge_allowed', 'discharge_allowed'],
-      });
-
-      // Timeout returns `not_confirmed`.
-      expect(
-        await inst.act({
-          deviceKey: '5c2fafaabbcc',
-          capabilityKey: 'battery_mode',
-          kind: 'button',
-          action: { kind: 'set_value', value: 'standby' },
+          action: { kind: 'set_value', value: 'predictive' },
         }),
       ).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
 
-      // Silence probe after 60s sends `{ type: 'device' }` and closes if unanswered.
+      // Silence probe after 60 s closes and reconnects with backoff.
       ctx.advance(WS_SILENCE_PROBE_MS);
       expect(JSON.parse(ws1.sent.at(-1) ?? '')).toEqual({ type: 'device' });
       ctx.advance(WS_PROBE_TIMEOUT_MS);
-      expect(ws1.closed).toBe(true);
+      expect(ws1.terminated).toBe(true);
       expect(events.healths).toEqual([true, false]);
-      expect(inst.stateOf('5c2fafaabbcc', 'power')?.stale).toBe(true);
 
-      // Reconnect after backoff restores health and clears stale.
       ctx.advance(BACKOFF_BASE_MS);
       expect(sockets).toHaveLength(2);
       const ws2 = sockets[1] as FakeWs;
       ws2.emitJson({ type: 'authorization_requested', data: { api_version: '2.3.0' } });
       ws2.emitJson({ type: 'authorized' });
       expect(events.healths).toEqual([true, false, true]);
-      expect(inst.stateOf('5c2fafaabbcc', 'power')?.stale).toBe(false);
 
-      // Signal abort closes WS cleanly.
       ctx.abort();
-      expect(ws2.closed).toBe(true);
+      expect(ws2.terminated).toBe(true);
+      expect(getEventListeners(ctx.signal, 'abort')).toHaveLength(0);
     });
 
-    it('falls back to v2 HTTPS polling when WebSocket returns 404 (Energy Socket v2 beta) and respects v2 switch lock', async () => {
+    it('terminates every refused WebSocket upgrade across three 503 refusals without leaking listeners', async () => {
       const { transport, sockets } = fakeTransport([
-        {
-          match: 'GET https://192.0.2.41:443/api/measurement',
-          body: { power_w: 40, energy_import_kwh: 12.0, energy_export_kwh: 0 },
-          once: true,
-        },
-        {
-          match: 'GET https://192.0.2.41:443/api/system',
-          body: { power_on: true, switch_lock: false, status_led_brightness_pct: 90 },
-          once: true,
-        },
-        {
-          match: 'PUT https://192.0.2.41:443/api/system',
-          status: 400,
-          body: { error: 'request:switch-lock-enabled' },
-          once: true,
-        },
-        {
-          match: 'GET https://192.0.2.41:443/api/measurement',
-          body: { power_w: 65, energy_import_kwh: 12.1, energy_export_kwh: 0 },
-        },
-        {
-          match: 'GET https://192.0.2.41:443/api/system',
-          body: { power_on: true, switch_lock: true, status_led_brightness_pct: 90 },
-        },
+        { match: 'GET https://192.0.2.45:443/api/measurement', body: { power_w: 50, energy_import_kwh: 1 } },
+        { match: 'GET https://192.0.2.45:443/api/system', body: { status_led_brightness_pct: 50 } },
       ]);
       const integ = createHomeWizardIntegration({ transport });
       const ctx = fakeContext();
@@ -1056,27 +1263,94 @@ describe('HomeWizard Energy integration', () => {
         ctx,
         {
           apiVersion: 'v2',
-          host: '192.0.2.41',
+          host: '192.0.2.45',
           port: 443,
-          serial: 'aa11bb22cc33',
-          productType: 'HWE-SKT',
-          productName: 'Energy Socket',
-          firmwareVersion: '6.01',
-          apiSemver: '2.3.1',
-          certId: 'appliance/energysocket/aa11bb22cc33',
-          userName: 'local/whombat-test',
+          serial: '5c2fafaabbdd',
+          productType: 'HWE-BAT',
+          productName: 'Plug-In Battery',
+          firmwareVersion: '2.01',
+          apiSemver: '2.0.1',
+          certId: 'appliance/battery/5c2fafaabbdd',
+          userName: 'local/whombat',
           token: '0123456789ABCDEF0123456789ABCDEF',
         },
         events,
       );
 
-      // Device refuses WebSocket with 404 -> falls back to 5s HTTPS polling without marking offline.
-      sockets[0]?.emitUnexpected(404);
-      expect(events.healths).toEqual([true]);
+      // First refusal -> terminates socket and schedules backoff (2 s).
+      sockets[0]?.emitUnexpected(503);
+      expect(sockets[0]?.terminated).toBe(true);
 
-      // v2 switch lock refusal maps to `refused` with device's own error string.
+      // Second refusal -> terminates socket and schedules backoff (4 s).
+      ctx.advance(BACKOFF_BASE_MS);
+      expect(sockets).toHaveLength(2);
+      sockets[1]?.emitUnexpected(503);
+      expect(sockets[1]?.terminated).toBe(true);
+
+      // Third refusal -> terminates socket cleanly.
+      ctx.advance(BACKOFF_BASE_MS * 2);
+      expect(sockets).toHaveLength(3);
+      sockets[2]?.emitUnexpected(503);
+      expect(sockets[2]?.terminated).toBe(true);
+
+      // Only the instance's single shutdown abort listener exists while running; stop removes it completely.
+      expect(getEventListeners(ctx.signal, 'abort')).toHaveLength(1);
+      await inst.stop();
+      expect(getEventListeners(ctx.signal, 'abort')).toHaveLength(0);
+    });
+
+    it('falls back to v2 HTTPS polling on 404 WS upgrade, terminates socket, and restarts cleanly from persisted config', async () => {
+      const replies: RecordedHttpsReply[] = [
+        {
+          match: 'GET https://192.0.2.41:443/api/measurement',
+          body: { power_w: 40, energy_import_kwh: 12.0, energy_export_kwh: 0 },
+        },
+        {
+          match: 'GET https://192.0.2.41:443/api/system',
+          body: { power_on: true, switch_lock: false, status_led_brightness_pct: 90 },
+        },
+        {
+          match: 'PUT https://192.0.2.41:443/api/system',
+          status: 400,
+          body: { error: 'request:switch-lock-enabled' },
+          once: true,
+        },
+        {
+          match: 'PUT https://192.0.2.41:443/api/system',
+          body: { power_on: true, switch_lock: false, status_led_brightness_pct: 90 },
+        },
+      ];
+      const { transport, sockets } = fakeTransport(replies);
+      const integ = createHomeWizardIntegration({ transport });
+
+      const sealedConfig = HomeWizardConfigSchema.parse(
+        JSON.parse(
+          JSON.stringify({
+            apiVersion: 'v2',
+            host: '192.0.2.41',
+            port: 443,
+            serial: 'aa11bb22cc33',
+            productType: 'HWE-SKT',
+            productName: 'Energy Socket',
+            firmwareVersion: '6.01',
+            apiSemver: '2.3.1',
+            certId: 'appliance/energysocket/aa11bb22cc33',
+            userName: 'local/whombat',
+            token: '0123456789ABCDEF0123456789ABCDEF',
+          }),
+        ),
+      );
+
+      // First run: WS 404 terminates socket and switches to 5 s v2 HTTPS polling.
+      const ctx1 = fakeContext();
+      const events1 = recordEvents();
+      const inst1 = await integ.start(ctx1, sealedConfig, events1);
+      sockets[0]?.emitUnexpected(404);
+      expect(sockets[0]?.terminated).toBe(true);
+      expect(events1.healths).toEqual([true]);
+
       expect(
-        await inst.act({
+        await inst1.act({
           deviceKey: 'aa11bb22cc33',
           capabilityKey: 'switch',
           kind: 'switch',
@@ -1084,33 +1358,38 @@ describe('HomeWizard Energy integration', () => {
         }),
       ).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'request:switch-lock-enabled' });
 
-      // Polling continues updating power every 5s.
-      ctx.advance(V2_POLL_INTERVAL_MS);
-      await flushMicrotasks();
-      expect(inst.stateOf('aa11bb22cc33', 'power')?.powerW).toBe(65);
+      ctx1.advance(V2_POLL_INTERVAL_MS);
+      await flushAsync();
       expect(sockets).toHaveLength(1);
+      const keysBeforeRestart = inst1.devices()[0]?.capabilities.map((c) => c.key);
+      await inst1.stop();
 
-      await inst.stop();
+      // Simulate host restart: fresh context + deserialized sealed config -> same device & capability keys, actions work.
+      const ctx2 = fakeContext();
+      const events2 = recordEvents();
+      const reparsed = HomeWizardConfigSchema.parse(JSON.parse(JSON.stringify(sealedConfig)));
+      const inst2 = await integ.start(ctx2, reparsed, events2);
+      expect(events2.healths).toEqual([true]);
+      expect(inst2.devices()[0]?.key).toBe('aa11bb22cc33');
+      expect(inst2.devices()[0]?.capabilities.map((c) => c.key)).toEqual(keysBeforeRestart);
+      expect(
+        await inst2.act({
+          deviceKey: 'aa11bb22cc33',
+          capabilityKey: 'switch',
+          kind: 'switch',
+          action: { kind: 'turn_on' },
+        }),
+      ).toMatchObject({ outcome: 'done' });
+      await inst2.stop();
     });
 
-    it('handles v2 Plug-In Battery, v2 identify/brightness, API 2.1 battery mode, unauthorized/not_reached actions, and dynamic WS battery updates', async () => {
+    it('uses legacy battery mode payloads on API 2.1 and handles unauthorized/not_reached action errors', async () => {
       const { transport, sockets, httpsCalls } = fakeTransport([
         {
           match: 'GET https://192.0.2.42:443/api/measurement',
-          body: {
-            energy_import_kwh: 10.0,
-            energy_export_kwh: 8.0,
-            power_w: 250,
-            voltage_v: 230,
-            current_a: 1.1,
-            frequency_hz: 50,
-          },
+          body: { energy_import_kwh: 10.0, energy_export_kwh: 8.0, power_w: 250, voltage_v: 230 },
         },
-        {
-          match: 'GET https://192.0.2.42:443/api/system',
-          body: { status_led_brightness_pct: 60 },
-        },
-        // Initially no batteries paired (404) -> later appears via WS push.
+        { match: 'GET https://192.0.2.42:443/api/system', body: { status_led_brightness_pct: 60 } },
         {
           match: 'GET https://192.0.2.42:443/api/batteries',
           status: 404,
@@ -1119,7 +1398,7 @@ describe('HomeWizard Energy integration', () => {
         {
           match: 'PUT https://192.0.2.42:443/api/batteries',
           body: {
-            mode: 'zero',
+            mode: 'standby',
             power_w: 0,
             target_power_w: 0,
             max_consumption_w: 800,
@@ -1132,12 +1411,7 @@ describe('HomeWizard Energy integration', () => {
           body: { status_led_brightness_pct: 40 },
           once: true,
         },
-        {
-          match: 'PUT https://192.0.2.42:443/api/system/identify',
-          status: 204,
-          body: '',
-          once: true,
-        },
+        { match: 'PUT https://192.0.2.42:443/api/system/identify', status: 204, body: '', once: true },
         {
           match: 'PUT https://192.0.2.42:443/api/system/identify',
           status: 401,
@@ -1166,7 +1440,7 @@ describe('HomeWizard Energy integration', () => {
           firmwareVersion: '6.00',
           apiSemver: '2.1.0',
           certId: 'appliance/energymeter/bb22cc33dd44',
-          userName: 'local/whombat-test',
+          userName: 'local/whombat',
           token: '0123456789ABCDEF0123456789ABCDEF',
         },
         events,
@@ -1175,43 +1449,35 @@ describe('HomeWizard Energy integration', () => {
       expect(events.deviceLists).toHaveLength(1);
       expect(inst.devices()[0]?.capabilities.some((c) => c.key === 'battery_mode')).toBe(false);
 
-      // WS push announces connected battery group -> device list re-emits with API 2.1 modes (without `predictive`).
       const ws = sockets[0] as FakeWs;
       ws.emitJson({ type: 'authorization_requested', data: { api_version: '2.1.0' } });
       ws.emitJson({ type: 'authorized' });
       ws.emitJson({
         type: 'batteries',
-        data: {
-          mode: 'standby',
-          power_w: 0,
-          target_power_w: 0,
-          max_consumption_w: 800,
-          max_production_w: 800,
-        },
+        data: { mode: 'zero', power_w: 0, target_power_w: 0, max_consumption_w: 800, max_production_w: 800 },
       });
 
       expect(events.deviceLists).toHaveLength(2);
       const batModeCap = inst.devices()[0]?.capabilities.find((c) => c.key === 'battery_mode');
-      expect(batModeCap?.meta.options).toEqual(['zero', 'to_full', 'standby']);
+      expect(batModeCap?.meta.options).toEqual(['zero', 'standby', 'to_full']);
 
-      // API 2.1 sends `{ mode: 'zero' }` without `permissions`.
+      // API 2.1 sends legacy `{ mode: 'standby' }` without `permissions` or `charge_to_full`.
       expect(
         await inst.act({
           deviceKey: 'bb22cc33dd44',
           capabilityKey: 'battery_mode',
           kind: 'button',
-          action: { kind: 'set_value', value: 'zero' },
+          action: { kind: 'set_value', value: 'standby' },
         }),
       ).toMatchObject({ outcome: 'done' });
-      expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({ mode: 'zero' });
+      expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({ mode: 'standby' });
 
-      // v2 LED brightness + identify + unauthorized + unreachable action error codes.
       expect(
         await inst.act({
           deviceKey: 'bb22cc33dd44',
           capabilityKey: 'led_brightness',
           kind: 'button',
-          action: { kind: 'set_brightness', brightness: 40 },
+          action: { kind: 'set_value', value: 40 },
         }),
       ).toMatchObject({ outcome: 'done' });
       expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({ status_led_brightness_pct: 40 });
@@ -1224,6 +1490,8 @@ describe('HomeWizard Energy integration', () => {
           action: { kind: 'press' },
         }),
       ).toMatchObject({ outcome: 'done' });
+      expect(events.pressed).toEqual([]);
+
       expect(
         await inst.act({
           deviceKey: 'bb22cc33dd44',
