@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- A scheduled code fix goes to Beta by itself, but a change that is hard to take back stops at a pull request for you
+  to look at first.
 - Code work you hand to T3 Code goes as far as you ask, to Beta by default: Whombat checks for itself that it landed
   and that your Whombat runs it, and a big plan waits for your go-ahead.
 - When an automation run fails, its message mentions you, so a channel set to Mentions still tells you.
