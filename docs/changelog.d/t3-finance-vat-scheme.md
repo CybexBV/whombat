@@ -1,0 +1,1 @@
+- Finance supports dated VAT schemes for KOR and wholly exempt businesses: set start and end dates in Settings, have purchases drafted at their full amount (and reverse-charged purchases ready for an incidental return with no input VAT), flag sales that charge VAT during those periods, and keep earlier VAT periods intact across switches.
