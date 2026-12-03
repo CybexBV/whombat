@@ -1413,6 +1413,28 @@ file is whole or refused: everything in it is read in one snapshot, a ledger is 
 page) to its end, the VAT return holds every line it waits on (`vatReturnWhole`), and a journal, ledger or list to
 review with more than 250,000 lines is refused (`too_large`) rather than cut off.
 
+**Period package** (`finance.exportsPackage`, `reports/package.ts`, `package-originals.ts`, `zip-stream.ts`,
+`exif-strip.ts`, gated on `FINANCE_PERIOD_PACKAGE_MINOR` 46): one downloadable ZIP per quarter (`YYYY-Q[1-4]`) or year
+(`YYYY`) for the accountant, owner-only with no accountant login and no assistant tool (`finance_report` stays lists
+only). It streams through `RawStream` as a session export stream without buffering the archive in memory, and stops
+mid-stream with `STREAM_RESET.forbidden` if Finance is switched off. One short repeatable-read snapshot reads the
+administration, chart map, report summaries, append-only `maxEntryNumber`, stored differences across the period and its
+sub-periods, and original metadata; the database transaction closes before streaming begins. The ZIP holds:
+
+- `reports/`: the CSV reports (`profit-loss.csv`, `trial-balance.csv`, `journal.csv` streamed in pages of 1,000 lines up
+  to `maxEntryNumber`, `open-items.csv`, and for euro books `vat.csv` and `comparison.csv`; non-euro books record
+  `vat_not_eur` omissions cleanly);
+- `accountant/`: `for-your-accountant.csv` and `differences.csv` (all open and explained differences for the period and
+  its sub-periods, with the owner's explanations and timestamps);
+- `originals/`: every archived original for the period grouped by folder (`purchases`, `sales`, `receipts`, `other`,
+  `imports`, excluding duplicates, set-aside documents and other businesses) plus `originals/evidence.csv` linking each
+  file to its dossiers, entries, imports and statements. Photos (JPEG, PNG, WebP) have EXIF and embedded metadata
+  stripped losslessly on the fly in the packaged copy while archive originals on disk remain byte-for-byte intact; a
+  missing file on disk is recorded in `omitted` without aborting the archive;
+- `manifest.json` written last, listing every file's verified byte size, SHA-256, original SHA-256, `exifStripped` flag,
+  source provenance, evidence links, omissions, and a reserved `vat_filing` section (backed by the `PeriodPackageSection`
+  extension interface) for future VAT-filing records.
+
 The chart (`finance.accountsList`) answers its accounts and the administration's version from one snapshot, so the
 version a change is sent with is the one those accounts were read at.
 
@@ -1893,7 +1915,11 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   lines to review counted and *Show more* for
   those past the first 500, and a note on the rubrics Whombat counts only in part or not,
   and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
-  figures differ by cents), with Explain, the explanation given, and a CSV of each. Its header counts the differences
+  figures differ by cents), with Explain, the explanation given, and a CSV of each. From session minor 46
+  (`FINANCE_PERIOD_PACKAGE_MINOR`), Reports' `⋯` export menu also offers *Period package* beside *Export as CSV*,
+  following the period picker (mapping a month to its quarter and defaulting date-less tabs to the last completed
+  quarter) and streaming the ZIP straight to disk (`useFinancePeriodPackage` + `periodPackage.ts`: File System Access
+  API, OPFS, or Blob fallback) with an in-flight cancel bar. Its header counts the differences
   left to explain and those explained, names the file or two files the period's figures came from when every side
   compared has one (`comparisonSources`), names the accountant's figures that weren't supplied and each figure they
   leave out on a side they did supply (`1a · Turnover`), and shows the VAT return's lines to review beside a VAT
@@ -2015,7 +2041,12 @@ listed in its own and its reversal is listed in the later one, while the year's 
 lines were each rounded, reversed in the next quarter, is listed in neither. `booking/line-links.int.test.ts` checks a line's
 counterparty, open item and document at saving and at posting. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
-the CSV files, and the refusals for books kept in another currency.
+the CSV files, and the refusals for books kept in another currency. `reports/zip-stream.test.ts`,
+`reports/exif-strip.test.ts`, `reports/package.test.ts`, `reports/package.int.test.ts` and
+`packages/client/src/finance/package-decode.test.ts` cover streaming ZIP writing, lossless photo EXIF stripping while
+keeping archive originals intact on disk, quarterly and yearly period packages with sub-period explanations, owner-only
+and mid-stream switch-off refusals, non-euro and missing-file omissions, the `extraSections` hook, and bounded-memory
+streaming at realistic document and journal scale.
 
 `documents/documents.int.test.ts` drives documents into dossiers: broken files and scans, a PDF and its UBL file as
 one dossier (not in another currency, and without a number only alone in their mail), the same number at two
@@ -2123,3 +2154,5 @@ the switch, the Inbox's link and the Import tab's choices through the whole app.
 open invoices count every page, that the page's field form and its rejection save against what they opened, and that a
 chart longer than Whombat reads says so where an account is chosen. `amounts.test.tsx` saves three-decimal amounts
 unchanged from the field form and a new entry in English and Dutch, and corrects an invoice's currency.
+`periodPackage.test.tsx` covers Reports' period-package period resolution, streaming download sinks, minor-46 gating,
+cancel and error handling, and Dutch copy.
