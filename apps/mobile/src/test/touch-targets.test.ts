@@ -373,6 +373,10 @@ const FILES: Record<string, number> = {
   'src/screens/house/HouseSettingsSheet.tsx': 1,
   'src/screens/house/HouseSetupScreen.tsx': 0,
   'src/screens/house/HouseConnectionCard.tsx': 0,
+  // The house's own integrations: a setup's choice rows (48dp each); Add a source and an integration's page use only
+  // Button.
+  'src/screens/house/HouseNativeSetup.tsx': 1,
+  'src/screens/house/HouseNativeScreens.tsx': 0,
 };
 
 interface Site {
@@ -409,6 +413,8 @@ const SWITCH_FILES: Record<string, number> = {
   'src/screens/house/HouseRoomSheet.tsx': 2,
   'src/screens/house/HouseSettingsSheet.tsx': 1,
   'src/screens/house/HouseSetupScreen.tsx': 1,
+  // A setup step's on/off field.
+  'src/screens/house/HouseNativeSetup.tsx': 1,
 };
 
 /** Finds every `<Touchable ...>` / `<Pressable ...>` (or `tags`) opening tag and its prop text (brace-depth aware). */
