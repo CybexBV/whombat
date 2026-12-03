@@ -7,6 +7,7 @@ import {
   CHANNEL_ACCESS_SCHEMA,
   DIRECT_AUTOMATIONS_LATER,
   DIRECT_SCHEMA,
+  FINANCE_RECEIPTS_SCHEMA,
   FINANCE_ROLES_SCHEMA,
   FIND_MY_AUTOMATIONS_LATER,
   FIND_MY_SCHEMA,
@@ -21,6 +22,7 @@ import {
   schemaKnowsCareSteps,
   schemaKnowsChannelAccess,
   schemaKnowsDirect,
+  schemaKnowsFinanceReceipts,
   schemaKnowsFinanceRoles,
   schemaKnowsFindMy,
   schemaKnowsHelpdesk,
@@ -438,5 +440,14 @@ describe('Finance’s release-B account roles', () => {
     expect(
       await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).financeRolesReady(),
     ).toBe(true);
+  });
+
+  it('write the cash role only once the release a box would go back to recorded FINANCE_RECEIPTS_SCHEMA', async () => {
+    expect(FINANCE_RECEIPTS_SCHEMA > FINANCE_ROLES_SCHEMA).toBe(true);
+    expect(schemaKnowsFinanceReceipts(FINANCE_ROLES_SCHEMA)).toBe(false);
+    expect(schemaKnowsFinanceReceipts(FINANCE_RECEIPTS_SCHEMA)).toBe(true);
+    expect(await gate(FINANCE_ROLES_SCHEMA).financeReceiptsReady()).toBe(false);
+    expect(await gate(FINANCE_ROLES_SCHEMA).financeRolesReady()).toBe(true);
+    expect(await gate(FINANCE_RECEIPTS_SCHEMA).financeReceiptsReady()).toBe(true);
   });
 });

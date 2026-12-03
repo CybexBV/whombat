@@ -115,7 +115,8 @@ export function uniqueOpenRoleAccount<A extends AnswerChartAccount>(
 export function isChartBoundAnswerDraft(draft: Pick<ProposalRow, 'origin' | 'edited' | 'version'>): boolean {
   if (!isUnedited(draft)) return false;
   if (draft.origin?.kind === 'answer' && isCostAnswer(draft.origin.answer)) return false;
-  return draft.origin?.kind === 'answer' || draft.origin?.kind === 'own_transfer';
+  const kind = draft.origin?.kind;
+  return kind === 'answer' || kind === 'own_transfer' || kind === 'item_answer';
 }
 
 const PAYROLL_ORIGIN_PART: Record<'net_salary' | 'payroll_tax' | 'pension', PayrollPart> = {
@@ -125,7 +126,8 @@ const PAYROLL_ORIGIN_PART: Record<'net_salary' | 'payroll_tax' | 'pension', Payr
 };
 
 /**
- * Resolves the counter-account an unedited answer or paired own-transfer draft expects for `(origin, formKind, day)`.
+ * Resolves the counter-account an unedited answer, paired own-transfer or receipt-payment draft expects for
+ * `(origin, formKind, day)`.
  * Returns null when the form doesn't allow the answer or the role doesn't lead to exactly one open account.
  */
 export function expectedAnswerAccountCode(
@@ -136,6 +138,14 @@ export function expectedAnswerAccountCode(
 ): string | null {
   if (origin.kind === 'own_transfer') {
     return uniqueOpenRoleAccount(accounts, 'transit', day)?.code ?? null;
+  }
+  // How a receipt was paid: the owner's own money by the business's form, or the cash box.
+  if (origin.kind === 'item_answer') {
+    if (origin.answer === 'cash') return uniqueOpenRoleAccount(accounts, 'cash', day)?.code ?? null;
+    if (formKind === 'bv') return uniqueOpenRoleAccount(accounts, 'current_account', day)?.code ?? null;
+    if (formKind === 'eenmanszaak')
+      return uniqueOpenRoleAccount(accounts, 'private_deposits', day)?.code ?? null;
+    return null;
   }
   if (origin.kind !== 'answer') return null;
   switch (origin.answer) {
@@ -191,7 +201,10 @@ export function answerDraftStillFits(
   if (!isChartBoundAnswerDraft(draft) || !draft.origin) return true;
   const expected = expectedAnswerAccountCode(draft.origin, formKind, accounts, draft.entryDate);
   if (!expected) return false;
-  const counterLines = draft.lines.filter((l) => l.bankLineId === null);
+  // A receipt's payment has no bank line: its counter-line is the one not on the receipt's item.
+  const counterLines = draft.lines.filter((l) =>
+    draft.origin?.kind === 'item_answer' ? l.itemRef === null : l.bankLineId === null,
+  );
   if (counterLines.length === 1) return counterLines[0]?.accountCode === expected;
   // A payroll-tax answer up to €1 above its room carries a second counter-line on the open `rounding` account.
   if (

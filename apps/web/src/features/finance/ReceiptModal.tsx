@@ -3,28 +3,18 @@
  * the owner (`finance.receiptType`). From a money-out bank line (*Add receipt*) it first lists the business's open
  * receipts of the line's amount, one tap paying one as *Pays an invoice* does, and below them a new receipt: its photo
  * or PDF goes up as a receipt in the line's business (a photo without its metadata), and saving drafts the receipt
- * and the line's payment of it together. From a receipt document (*Type receipt*) it types that document's receipt.
+ * and the line's payment of it together; when the receipt's draft can't be made yet, the form says the payment follows
+ * once it is. From a receipt document (*Type receipt*) it types that document's receipt, in its own currency.
  */
 
-import {
-  financeFileSource,
-  financePhotoType,
-  RECEIPT_FILE_ACCEPT,
-  receiptFileAllowed,
-} from '@whombat/client/finance/photo';
+import { financeFileSource, RECEIPT_FILE_ACCEPT, receiptFileAllowed } from '@whombat/client/finance/photo';
 import {
   useFinanceBankPayItems,
   useFinanceChange,
   useFinanceDossier,
   useFinanceUpload,
 } from '@whombat/client/finance/react';
-import type {
-  BankPayItemChoice,
-  FinanceAdministration,
-  FinanceBankLine,
-  FinanceDossier,
-  ReceiptRate,
-} from '@whombat/core';
+import type { BankPayItemChoice, FinanceAdministration, FinanceDossier, ReceiptRate } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -32,8 +22,11 @@ import type { FinanceFormat } from './format';
 import { BusinessSelect, FinanceModal, fin, Refusal } from './parts';
 import css from './ReceiptModal.module.css';
 import {
+  changeReceiptForm,
   RECEIPT_BOUGHT,
+  RECEIPT_PROBLEM_KEY,
   RECEIPT_RATES,
+  type ReceiptBankLine,
   type ReceiptForm,
   readReceiptForm,
   receiptFormFrom,
@@ -54,7 +47,7 @@ export function ReceiptModal({
 }: {
   burrow: string;
   /** *Add receipt* on this money-out line. */
-  bankLine?: FinanceBankLine | undefined;
+  bankLine?: ReceiptBankLine | undefined;
   /** *Type receipt* on this receipt document. */
   dossierId?: string | undefined;
   /** The business the receipt is in, when known. */
@@ -96,7 +89,7 @@ function LineReceipt({
   onClose,
 }: {
   burrow: string;
-  bankLine: FinanceBankLine;
+  bankLine: ReceiptBankLine;
   admin: FinanceAdministration | undefined;
   fmt: FinanceFormat;
   onClose: () => void;
@@ -113,6 +106,8 @@ function LineReceipt({
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // Saved, but the receipt's draft isn't made yet: its payment follows once it is.
+  const [follows, setFollows] = useState(false);
   const data = choices.data;
   const party = bankLine.counterpartyName ?? t('fin.bank.unknownWho');
   const items = (data?.items ?? []).filter((i) => i.takenByDraft === null);
@@ -139,7 +134,6 @@ function LineReceipt({
     setFile(null);
     setFileProblem(null);
     if (!next) return;
-    if (financePhotoType(next.name, next.type) === 'heic') return setFileProblem(t('fin.rc.heic'));
     if (!receiptFileAllowed(next.name, next.type)) return setFileProblem(t('fin.rc.fileWrong'));
     setFile(next);
   };
@@ -154,7 +148,7 @@ function LineReceipt({
         administrationId: bankLine.administrationId,
       });
       if (!stored.documentId) throw new Error(t('fin.loadFailed'));
-      await type.mutateAsync({
+      const saved = await type.mutateAsync({
         body: {
           administrationId: bankLine.administrationId,
           documentId: stored.documentId,
@@ -163,13 +157,26 @@ function LineReceipt({
           expectedDraft: data?.currentDraft ?? null,
         },
       });
-      onClose();
+      if (saved.payment) onClose();
+      else setFollows(true);
     } catch (e) {
       setError(e);
     } finally {
       setBusy(false);
     }
   };
+
+  if (follows)
+    return (
+      <div data-receipt-line={bankLine.id} data-receipt-follows="">
+        <p className={css.outcome}>{t('fin.rc.paymentFollows')}</p>
+        <div className={fin.modalActions}>
+          <button type="button" className={cx(fin.btn, fin.primary)} onClick={onClose}>
+            {t('fin.close')}
+          </button>
+        </div>
+      </div>
+    );
 
   return (
     <div data-receipt-line={bankLine.id}>
@@ -259,7 +266,11 @@ function DossierReceipt({
   const { t } = fmt;
   const type = useFinanceChange(burrow, f.receiptType);
   const [business, setBusiness] = useState<string | undefined>(dossier.administrationId ?? undefined);
+  const [noBusiness, setNoBusiness] = useState(false);
   const chosen = admin ?? admins.find((a) => a.id === business);
+  // A receipt in another currency is typed in it, as printed, and booked at the rate its page asks for.
+  const currency = dossier.fields.currency;
+  const foreign = currency && chosen && currency !== chosen.baseCurrency ? currency : null;
   return (
     <div data-receipt-dossier={dossier.id}>
       {dossier.administrationId ? null : (
@@ -268,20 +279,29 @@ function DossierReceipt({
           <BusinessSelect
             admins={admins}
             value={business}
-            onChange={setBusiness}
+            onChange={(id) => {
+              setBusiness(id);
+              setNoBusiness(false);
+            }}
             label={t('fin.rc.business')}
           />
+          {noBusiness ? (
+            <p className={fin.formError} role="alert" data-receipt-no-business="">
+              {t('fin.rc.businessNeeded')}
+            </p>
+          ) : null}
         </div>
       )}
       <ReceiptFields
         initial={receiptFormFrom({ dossier })}
         vatFiling={chosen?.vatFiling}
+        foreign={foreign}
         busy={type.isPending}
         error={type.error}
         fmt={fmt}
         onCancel={onClose}
         onSave={(receipt) => {
-          if (!chosen) return;
+          if (!chosen) return setNoBusiness(true);
           type.mutate(
             {
               body: {
@@ -305,6 +325,7 @@ type Typed = Extract<ReturnType<typeof readReceiptForm>, { ok: true }>['receipt'
 function ReceiptFields({
   initial,
   vatFiling,
+  foreign = null,
   busy,
   error,
   fmt,
@@ -313,6 +334,8 @@ function ReceiptFields({
 }: {
   initial: ReceiptForm;
   vatFiling: FinanceAdministration['vatFiling'] | undefined;
+  /** The receipt's currency, when it isn't the books'. */
+  foreign?: string | null;
   busy: boolean;
   error: unknown;
   fmt: FinanceFormat;
@@ -326,13 +349,13 @@ function ReceiptFields({
   // How long typing takes decides whether reading receipts by itself is worth building: only the seconds are sent.
   const opened = useRef(Date.now());
   const set = <K extends keyof ReceiptForm>(key: K, value: ReceiptForm[K]) =>
-    setForm((prev) => ({ ...prev, [key]: value }));
+    setForm((prev) => changeReceiptForm(prev, { [key]: value }));
   const asks = receiptQuestions(form);
-  const outcome = receiptOutcomeKey(form, vatFiling);
+  const outcome = receiptOutcomeKey(form, vatFiling, foreign !== null);
 
   const submit = () => {
     const read = readReceiptForm(form, (Date.now() - opened.current) / 1000);
-    if (!read.ok) return setProblem(t(read.problem === 'missing' ? 'fin.rc.missing' : 'fin.rc.badAmount'));
+    if (!read.ok) return setProblem(tr(RECEIPT_PROBLEM_KEY[read.problem]));
     setProblem(null);
     onSave(read.receipt);
   };
@@ -363,7 +386,7 @@ function ReceiptFields({
       </select>
     </div>
   );
-  const amount = (id: string, label: string, value: string, on: (v: string) => void) => (
+  const amount = (id: string, label: string, value: string, on: (v: string) => void, disabled = false) => (
     <div className={fin.fld}>
       <label htmlFor={id}>{label}</label>
       <input
@@ -371,11 +394,16 @@ function ReceiptFields({
         className={cx(fin.inp, fin.inpNum)}
         inputMode="decimal"
         value={value}
+        disabled={disabled}
         onChange={(e) => on(e.target.value)}
       />
     </div>
   );
-  const check = (key: 'horeca' | 'deduct' | 'shopAddress' | 'abroad', label: string, hint?: string) => (
+  const check = (
+    key: 'horeca' | 'deduct' | 'shopAddress' | 'abroad' | 'hotelFoodNone',
+    label: string,
+    hint?: string,
+  ) => (
     <div className={css.full}>
       <label className={fin.checkLine}>
         <input
@@ -420,6 +448,11 @@ function ReceiptFields({
         />
       </div>
       {amount('fin-rc-total', t('fin.rc.total'), form.total, (v) => set('total', v))}
+      {foreign ? (
+        <p className={cx(fin.hint, css.full)} data-receipt-currency={foreign}>
+          {t('fin.rc.currency', { currency: foreign })}
+        </p>
+      ) : null}
       <div className={cx(fin.fld, css.full)}>
         <label htmlFor="fin-rc-bought">{t('fin.rc.bought')}</label>
         <select
@@ -451,7 +484,13 @@ function ReceiptFields({
       ) : null}
       {asks.hotel ? (
         <>
-          {amount('fin-rc-hotel-food', t('fin.rc.hotelFood'), form.hotelFood, (v) => set('hotelFood', v))}
+          {amount(
+            'fin-rc-hotel-food',
+            t('fin.rc.hotelFood'),
+            form.hotelFood,
+            (v) => set('hotelFood', v),
+            form.hotelFoodNone,
+          )}
           <div className={fin.fld}>
             <span className={fin.fldLabel}>{t('fin.rc.stay')}</span>
             {seg(
@@ -462,6 +501,7 @@ function ReceiptFields({
               (v) => set('stay', v),
             )}
           </div>
+          {check('hotelFoodNone', t('fin.rc.hotelFoodNone'))}
         </>
       ) : null}
       {asks.deduct
@@ -472,9 +512,9 @@ function ReceiptFields({
           )
         : null}
       <div className={cx(fin.fld, css.full)}>
-        <span className={fin.fldLabel}>{t('fin.rc.vat')}</span>
+        <span className={fin.fldLabel}>{t(asks.hotel ? 'fin.rc.vatRoom' : 'fin.rc.vat')}</span>
         {seg(
-          t('fin.rc.vat'),
+          t(asks.hotel ? 'fin.rc.vatRoom' : 'fin.rc.vat'),
           form.vatKind,
           ['amounts', 'rate', 'none'] as const,
           (v) => tr(`fin.rc.vat.${v}`),
@@ -487,7 +527,9 @@ function ReceiptFields({
       {form.vatKind === 'amounts' ? (
         <div className={cx(css.full, css.vatRow)}>
           {rate('fin-rc-rate', form.rate, (r) => set('rate', r))}
-          {amount('fin-rc-vat', t('fin.rc.vatAmount'), form.vat, (v) => set('vat', v))}
+          {amount('fin-rc-vat', t(asks.hotel ? 'fin.rc.vatAmountRoom' : 'fin.rc.vatAmount'), form.vat, (v) =>
+            set('vat', v),
+          )}
         </div>
       ) : null}
       {form.vatKind === 'amounts' && form.second ? (

@@ -25,6 +25,7 @@ import type { Tx } from '../../db/client';
 import { financeDossiers, financeQuestions } from '../../db/schema/index';
 import { creditedInvoiceCandidates, creditedKindsOf, creditItem } from '../booking/facts';
 import { findCounterparty, findOrCreateCounterparty } from '../counterparties';
+import { untypedReceiptUpload } from '../receipts/untyped';
 import { DOCUMENT_REASONS, type DocumentReason, openQuestionsOf } from './questions';
 import { type LiveTwinInput, liveTwin, liveTwins, NOT_LIVE_DOSSIER_STATUSES } from './twins';
 import type { DossierRow } from './views';
@@ -193,6 +194,8 @@ export interface PlanOptions {
   /** Whether a dossier that has everything becomes `ready` by itself (after a reopen it waits for the person). */
   promote: boolean;
   duplicates: DuplicateRule;
+  /** A receipt the owner added, planned before its document is attached (intake): it waits to be typed. */
+  receiptUpload?: boolean;
 }
 
 /** Where the dossier stands: what to write on its row, and the questions it needs. */
@@ -241,6 +244,12 @@ export async function planDossier(tx: Tx, next: DossierRow, options: PlanOptions
   // A credit note in a business, linked to an invoice it can't settle safely, waits for the owner to link the right
   // one (or say to book it on a paid one anyway): booking never falls back to the number it names.
   if (next.adminId && (await creditItem(tx, next)).link === 'ask') wanted.add('credit_link');
+  // A receipt the owner added waits to be typed: what reading found never books it alone, even when confirmed.
+  const untyped =
+    options.receiptUpload === true
+      ? next.kind === 'receipt' && next.receipt === null
+      : await untypedReceiptUpload(tx, next);
+  if (untyped) wanted.add('check_fields');
 
   // Booking's own questions (paid by another business, which VAT) hold the dossier too, until booking settles them.
   const others = open.filter((q) => !(DOCUMENT_REASONS as readonly string[]).includes(q.reason));

@@ -17,7 +17,12 @@ import {
   type JsonValue,
   type RoutingRule,
 } from '@whombat/core';
-import { normalizeInvoiceNumber, ourParty, routedAdministration } from '@whombat/core/finance';
+import {
+  normalizeInvoiceNumber,
+  openReceiptDay,
+  ourParty,
+  routedAdministration,
+} from '@whombat/core/finance';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -33,9 +38,11 @@ import {
 import { badRequest, notFound } from '../../lib/errors';
 import { askDossierAct, askRoute } from '../assistant/cards';
 import { draftAtOwnersRate } from '../booking/dossiers';
-import { creditItem } from '../booking/facts';
+import { creditItem, postingBounds } from '../booking/facts';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
+import { followReceiptPayment } from '../receipts/follow';
+import { untypedReceiptUpload } from '../receipts/untyped';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
 import { keptInOldDecimals } from './currency';
 import { checkFieldSources, FieldSource, sourceOf } from './field-sources';
@@ -112,7 +119,9 @@ export async function letDraftGo(tx: Tx, ctx: ApplyContext, row: DossierRow, own
         live.map((p) => p.id),
       ),
     );
-  publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals']);
+  // A receipt's payment waited for this draft: it goes with it, until the receipt is drafted again.
+  await followReceiptPayment(tx, ctx, row.id, ownerId);
+  publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals', 'bank']);
 }
 
 /** The kinds whose other side is the one who sent the owner the invoice: what they buy, or a kind not told. */
@@ -201,6 +210,36 @@ export function changedPaths(
   return { changed, gone };
 }
 
+/** The fields a typed receipt's VAT was decided from: they change only by typing the receipt again. */
+const RECEIPT_AMOUNTS = /^(totalNet|totalVat|totalGross|amountDue|vat|lines|currency)(\.|$)/;
+
+/**
+ * A typed receipt's facts after a field edit: they go when the dossier stops being a receipt; its day and shop follow
+ * the fields (a day in a closed month marked again); its amounts are the receipt form's, so an edit of them is refused.
+ */
+async function receiptAfterEdit(
+  tx: Tx,
+  row: DossierRow,
+  kind: DossierKind,
+  fields: InvoiceFields,
+  paths: readonly string[],
+): Promise<DossierRow['receipt']> {
+  const receipt = row.receipt;
+  if (!receipt) return null;
+  if (kind !== 'receipt') return null;
+  if (paths.some((p) => RECEIPT_AMOUNTS.test(p)))
+    throw badRequest('This receipt was typed: change its amounts with Type receipt.');
+  const date = fields.issueDate ?? receipt.date;
+  const shop = fields.supplier.name?.trim() || receipt.shop;
+  if (date === receipt.date && shop === receipt.shop) return receipt;
+  const closed = row.adminId
+    ? (await postingBounds(tx, [row.adminId])).get(row.adminId)?.closedMonths
+    : undefined;
+  const late = openReceiptDay(date, closed ?? new Set()) !== date;
+  const checks = receipt.checks.filter((c) => c !== 'late_month');
+  return { ...receipt, date, shop, checks: late ? [...checks, 'late_month'] : checks };
+}
+
 export const financeUpdateDossierFields = financeCommand({
   name: 'finance_update_dossier_fields',
   schema: FinanceDossierFieldsBody.extend({
@@ -236,6 +275,7 @@ export const financeUpdateDossierFields = financeCommand({
       sources,
       source === 'assistant' ? changed.filter((path) => leaves.get(path) !== 'null') : [],
     );
+    const receipt = await receiptAfterEdit(tx, row, kind, fields, [...changed, ...gone]);
     await letDraftGo(tx, ctx, row, ownerId);
 
     const evidence: Record<string, FieldEvidence> = { ...row.evidence };
@@ -299,6 +339,7 @@ export const financeUpdateDossierFields = financeCommand({
       adminId,
       routing,
       problem: null,
+      receipt,
       version: row.version + 1,
     };
     if (
@@ -414,6 +455,8 @@ export const financeActOnDossier = financeCommand({
         if (!row.adminId) throw financeError('not_ready', 'Choose the business first.');
         if (!row.counterpartyId)
           throw financeError('not_ready', 'Fill in who the invoice is from or to first.');
+        if (await untypedReceiptUpload(tx, row))
+          throw financeError('not_ready', 'Type this receipt first: what it shows decides its VAT.');
         // The person checked the fields: what the checks found stays answered until the fields change.
         await answer(['check_fields', 'amounts_mismatch', 'unreadable'], {
           accepted: true,

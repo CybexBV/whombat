@@ -31,12 +31,18 @@ import {
   normalizeIban,
   rolesFor,
 } from '@whombat/core/finance';
-import { FINANCE_FORMS_MINOR, FINANCE_MAIL_TRIAL_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_FORMS_MINOR,
+  FINANCE_MAIL_TRIAL_MINOR,
+  FINANCE_RECEIPTS_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { MailTrialButton, MailTrialHint, MailTrialPanel } from './MailTrial';
 import { ChartCut, FinanceModal, fin, Notice, Refusal, today } from './parts';
+import { editorRoles } from './receiptModel';
 
 const f = api.finance;
 
@@ -128,7 +134,9 @@ export function AccountsModal({
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
-  const formsOn = protocolAtLeast(useSessionProtocol(), FINANCE_FORMS_MINOR);
+  const protocol = useSessionProtocol();
+  const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
+  const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const list = useFinanceChart(burrow, admin.id);
   const upsert = useFinanceChange(burrow, f.accountsUpsert);
   const template = useFinanceChange(burrow, f.accountsApplyTemplate);
@@ -161,9 +169,10 @@ export function AccountsModal({
       activeUntil: a.activeUntil ?? '',
     });
   };
-  const baseRoles: readonly AccountRole[] = formsOn
-    ? rolesFor(admin.formKind ?? null)
-    : Roles.options.filter((r) => !RELEASE_B_ROLES.has(r));
+  const baseRoles: readonly AccountRole[] = editorRoles(
+    formsOn ? rolesFor(admin.formKind ?? null) : Roles.options.filter((r) => !RELEASE_B_ROLES.has(r)),
+    receiptsOn,
+  );
   // Keep an account's stored role choosable even when the form's list omits it (e.g. pre-B 0700 on an eenmanszaak).
   const roleChoices: readonly AccountRole[] =
     draft.role !== '' && !baseRoles.includes(draft.role) ? [...baseRoles, draft.role] : baseRoles;

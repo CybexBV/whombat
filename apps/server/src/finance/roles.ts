@@ -18,13 +18,17 @@ import { financeError } from './module';
 export const KNOWN_ACCOUNT_ROLES: ReadonlySet<string> = new Set(AccountRole.options);
 
 /**
- * Release B's new roles (and the later `cash`), guarded by the release gate (`financeRolesReady()`); visible from
- * `FINANCE_FORMS_MINOR` (`cash` from `FINANCE_RECEIPTS_MINOR`).
+ * Release B's new roles (and the later `cash`): release B's are written once its release gate allows
+ * (`financeRolesReady()`), `cash` once its own does (`RECEIPT_ROLES`); visible from `FINANCE_FORMS_MINOR` (`cash` from
+ * `FINANCE_RECEIPTS_MINOR`).
  */
 export const NEW_RELEASE_B_ROLES: ReadonlySet<string> = new Set([
   ...NON_PURCHASE_ACCOUNT_ROLES,
   ...RECEIPT_NON_PURCHASE_ROLES,
 ]);
+
+/** The receipts release's own roles (`cash`): written only once its own release gate allows (`financeReceiptsReady()`). */
+export const RECEIPT_ROLES: ReadonlySet<string> = new Set(RECEIPT_NON_PURCHASE_ROLES);
 
 /**
  * The session protocol minor that brings each role: an app below it, or a runtime whose `AccountRole` doesn't list the
