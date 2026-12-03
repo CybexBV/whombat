@@ -22,11 +22,46 @@ const Text = (max: number) => z.string().max(max);
 const ReceiptGiftFor = z.enum(['relation', 'staff']);
 const ReceiptStay = z.enum(['own', 'staff']);
 
+/**
+ * Where a model runs, shown right beside the opt-in switch so the owner knows where a document goes:
+ * - `local`: a model on the owner's own network (a private or local address);
+ * - `internet`: the box's custom model at a public internet address (`host`);
+ * - `cloud`: a cloud vendor directly (`label`: `Anthropic`, `OpenAI`);
+ * - `gateway`: a cloud vendor (`host`) through the AI gateway (`label`).
+ */
+export const FinanceAiModelWhere = z.object({
+  kind: z.enum(['local', 'internet', 'cloud', 'gateway']),
+  /** Vendor, gateway or local model label (`Anthropic`, `OpenAI`, local label, gateway name). */
+  label: Text(160).nullable(),
+  /** The address's host for `local` and `internet` (`10.100.0.5:11434`), the vendor for `gateway`. */
+  host: Text(200).nullable(),
+});
+export type FinanceAiModelWhere = z.infer<typeof FinanceAiModelWhere>;
+
+/** Whether two routes are the same place: what the owner agreed to for a business and where a read would go now. */
+export function sameAiRoute(
+  a: FinanceAiModelWhere | null | undefined,
+  b: FinanceAiModelWhere | null | undefined,
+) {
+  return (
+    !!a &&
+    !!b &&
+    a.kind === b.kind &&
+    (a.host ?? null) === (b.host ?? null) &&
+    (a.label ?? null) === (b.label ?? null)
+  );
+}
+
 /** Per-business opt-in setting for AI reading of receipt photos and unreadable PDFs. Off by default. */
 export const FinanceAiReadingSetting = z.object({
   enabled: z.boolean(),
   provider: AgentProvider.nullable(),
   model: z.string().trim().min(1).max(160).nullable(),
+  /**
+   * Where the owner agreed the documents go when they switched on or picked the model (the route classified then). A
+   * read only goes there: when the route changes, reads pause until the owner picks the model again.
+   */
+  where: FinanceAiModelWhere.nullable().optional(),
 });
 export type FinanceAiReadingSetting = z.infer<typeof FinanceAiReadingSetting>;
 
@@ -37,19 +72,6 @@ export const DEFAULT_FINANCE_AI_READING: FinanceAiReadingSetting = {
   model: null,
 };
 
-/**
- * Where a model runs, shown right beside the opt-in switch so the owner knows whether documents stay on their own
- * network or leave the box for a cloud provider (directly or through the AI gateway).
- */
-export const FinanceAiModelWhere = z.object({
-  kind: z.enum(['local', 'cloud', 'gateway']),
-  /** Vendor, gateway or local model label (`Anthropic`, `OpenAI`, local label, gateway name). */
-  label: Text(160).nullable(),
-  /** Network host when `kind === 'local'` (e.g. `10.100.0.5:11434` or a LAN hostname). */
-  host: Text(200).nullable(),
-});
-export type FinanceAiModelWhere = z.infer<typeof FinanceAiModelWhere>;
-
 /** One model on this box that the owner can pick for a business's Finance AI reading. */
 export const FinanceAiModelChoice = z.object({
   provider: AgentProvider,
@@ -58,7 +80,8 @@ export const FinanceAiModelChoice = z.object({
   description: Text(300),
   isDefault: z.boolean(),
   ready: z.boolean(),
-  where: FinanceAiModelWhere,
+  /** Where a document would go now; null when Whombat can't reach the model where it is set up (it isn't ready then). */
+  where: FinanceAiModelWhere.nullable(),
 });
 export type FinanceAiModelChoice = z.infer<typeof FinanceAiModelChoice>;
 
@@ -72,13 +95,21 @@ export const FinanceAiTotalsCheck = z.enum([
 ]);
 export type FinanceAiTotalsCheck = z.infer<typeof FinanceAiTotalsCheck>;
 
-/** Why an AI reading pass did not produce fields. */
+/**
+ * Why an AI reading pass did not produce fields: the model found nothing readable, the chosen model wasn't ready, it
+ * failed or refused (no other model is tried), it took too long or reported nothing, the business's choice or the
+ * document changed meanwhile (`stopped`), the place the model runs changed since the owner agreed (`route_changed`), or
+ * the file is a kind no model can be given (`unsupported_file`).
+ */
 export const FinanceAiReadProblem = z.enum([
   'unreadable',
   'provider_not_ready',
   'model_failed',
   'timed_out',
   'no_report',
+  'stopped',
+  'route_changed',
+  'unsupported_file',
 ]);
 export type FinanceAiReadProblem = z.infer<typeof FinanceAiReadProblem>;
 
@@ -100,6 +131,46 @@ export const FinanceAiReceiptSuggestion = z.object({
 });
 export type FinanceAiReceiptSuggestion = z.infer<typeof FinanceAiReceiptSuggestion>;
 
+/**
+ * The document fields AI reading may suggest: those the dossier's page shows and labels, and its edit form changes.
+ * The rest (amount due, a credit note's invoice number, registration ids, addresses, line items) is never suggested.
+ */
+export const AI_SUGGESTED_PATHS = [
+  'supplier.name',
+  'supplier.vatId',
+  'supplier.iban',
+  'buyer.name',
+  'invoiceNumber',
+  'issueDate',
+  'dueDate',
+  'currency',
+  'totalNet',
+  'totalVat',
+  'totalGross',
+  'paymentReference',
+] as const;
+export const FinanceAiSuggestedPath = z.enum(AI_SUGGESTED_PATHS);
+export type FinanceAiSuggestedPath = z.infer<typeof FinanceAiSuggestedPath>;
+
+/** One value AI read for an empty field, kept apart from the dossier's own fields until the owner confirms it. */
+export const FinanceAiFieldSuggestion = z.object({
+  path: FinanceAiSuggestedPath,
+  value: z.union([Text(200), z.number().int().min(-1e13).max(1e13)]),
+  /** The page it was read on, when the model said. */
+  page: z.number().int().min(1).nullable(),
+  /** The words it was read from, when the model said. */
+  text: Text(300).nullable(),
+});
+export type FinanceAiFieldSuggestion = z.infer<typeof FinanceAiFieldSuggestion>;
+
+/** One VAT row AI read, suggested only while the dossier has no VAT rows of its own. */
+export const FinanceAiVatSuggestion = z.object({
+  rate: VatRate.nullable(),
+  base: MinorAmount,
+  vat: MinorAmount,
+});
+export type FinanceAiVatSuggestion = z.infer<typeof FinanceAiVatSuggestion>;
+
 /** AI reading state carried on a dossier (omitted below FINANCE_AI_READING_MINOR). */
 export const FinanceAiReadState = z.object({
   status: z.enum(['reading', 'done', 'failed']),
@@ -113,8 +184,20 @@ export const FinanceAiReadState = z.object({
   totalsCheck: FinanceAiTotalsCheck.nullable(),
   /** Receipt form suggestions for a receipt photo/PDF; cleared once the owner saves the typed receipt. */
   receipt: FinanceAiReceiptSuggestion.nullable(),
-  /** Field paths filled by AI that the owner has not confirmed yet. */
+  /** Field paths AI suggested that the owner has not confirmed yet (`vat.N.*` for suggested VAT rows). */
   unconfirmedFields: z.array(Text(60)).max(60),
+  /**
+   * The values AI read for fields that were empty, apart from the dossier's own fields and evidence: nothing plans,
+   * drafts or matches from them, on this release or one before it, until the owner confirms them.
+   */
+  suggested: z.array(FinanceAiFieldSuggestion).max(AI_SUGGESTED_PATHS.length).optional(),
+  /** VAT rows AI read, suggested while the dossier has none of its own. */
+  suggestedVat: z.array(FinanceAiVatSuggestion).max(10).optional(),
+  /** How much of a multipage scan the model saw, when it saw only part (`pages` of `of`). */
+  coverage: z
+    .object({ pages: z.number().int().min(0), of: z.number().int().min(1) })
+    .nullable()
+    .optional(),
 });
 export type FinanceAiReadState = z.infer<typeof FinanceAiReadState>;
 
@@ -135,6 +218,11 @@ export const FinanceReadDispatchContext = z.object({
   baseCurrency: CurrencyCode,
   /** Bounded PDF text when a PDF had text the deterministic reader could not parse; omitted for photos and scans. */
   extractedText: z.string().max(40_000).nullable().optional(),
+  /** Pages of a scan the model is shown, when that is fewer than the document has (`pages` of `of`). */
+  coverage: z
+    .object({ pages: z.number().int().min(0), of: z.number().int().min(1) })
+    .nullable()
+    .optional(),
 });
 export type FinanceReadDispatchContext = z.infer<typeof FinanceReadDispatchContext>;
 

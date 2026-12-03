@@ -1,17 +1,44 @@
 import { FieldEvidence, FinanceAdministration, FinanceDossier, type InvoiceFields } from '@whombat/core';
 import {
+  applyAiSuggestions,
   applyFinanceAiReport,
   checkAiTotals,
-  confirmAiEvidence,
   emptyInvoiceFields,
   hasUnconfirmedAiFields,
+  knownVatRate,
   rateOf,
-  unconfirmedAiPaths,
+  sumVatRowsByRate,
 } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 const DOC = 'fdc_testdoc00001';
+
+const INVOICE_REPORT = {
+  kind: 'purchase_invoice' as const,
+  fields: {
+    documentType: 'invoice' as const,
+    invoiceNumber: 'INV-2027-042',
+    issueDate: '2027-03-14',
+    dueDate: '2027-04-13',
+    currency: 'EUR',
+    supplier: {
+      name: 'Voorbeeld Drukkerij B.V.',
+      vatId: 'nl 0000.99.998.b.57',
+      iban: 'NL91 ABNA 0417 1643 00',
+      registrationId: '12345678',
+    },
+    buyer: { name: 'Voorbeeld Holding B.V.' },
+    totalNet: 10000,
+    totalVat: 2100,
+    totalGross: 12100,
+    amountDue: 12100,
+    creditedInvoiceNumber: 'INV-2027-001',
+    lines: [{ description: 'Drukwerk', quantity: '1', net: 10000, rate: '21' }],
+  },
+  fieldPages: { 'supplier.name': 1, totalGross: 1 },
+  fieldTexts: { 'supplier.name': 'Voorbeeld Drukkerij B.V.' },
+};
 
 describe('Finance AI reading pure rules', () => {
   it('checks European VAT rates the same way as the PDF reader', () => {
@@ -20,107 +47,167 @@ describe('Finance AI reading pure rules', () => {
     expect(rateOf(10000, 1900)).toBe(19);
     expect(rateOf(10000, 3700)).toBeNull();
     expect(rateOf(0, 2100)).toBeNull();
+    expect(knownVatRate('21')).toBe(true);
+    expect(knownVatRate('5.5')).toBe(true);
+    expect(knownVatRate('37')).toBe(false);
   });
 
-  it('fills document fields from an AI report, marks every field as read by AI and verifies totals', () => {
+  it('keeps a report as suggestions for the fields the page shows, apart from the fields and evidence', () => {
+    const fields = emptyInvoiceFields();
     const out = applyFinanceAiReport({
-      existingKind: 'other',
-      existingFields: emptyInvoiceFields(),
+      existingFields: fields,
       existingEvidence: {},
       isReceipt: false,
       baseCurrency: 'EUR',
-      documentId: DOC,
-      report: {
-        kind: 'purchase_invoice',
-        fields: {
-          documentType: 'invoice',
-          invoiceNumber: 'INV-2027-042',
-          issueDate: '2027-03-14',
-          dueDate: '2027-04-13',
-          currency: 'EUR',
-          supplier: {
-            name: 'Voorbeeld Drukkerij B.V.',
-            vatId: 'nl 0000.99.998.b.57',
-            iban: 'NL91 ABNA 0417 1643 00',
-          },
-          buyer: { name: 'Voorbeeld Holding B.V.' },
-          totalNet: 10000,
-          totalVat: 2100,
-          totalGross: 12100,
-          amountDue: 12100,
-        },
-        fieldPages: { 'supplier.name': 1, totalGross: 1 },
-        fieldTexts: { 'supplier.name': 'Voorbeeld Drukkerij B.V.' },
-      },
+      report: INVOICE_REPORT,
     });
 
     expect(out.unreadable).toBe(false);
-    expect(out.kind).toBe('purchase_invoice');
     expect(out.totalsCheck).toBe('ok');
-    expect(out.fields.supplier.name).toBe('Voorbeeld Drukkerij B.V.');
-    expect(out.fields.supplier.vatId).toBe('NL000099998B57');
-    expect(out.fields.supplier.iban).toBe('NL91ABNA0417164300');
-    expect(out.fields.vat).toEqual([{ rate: '21', base: 10000, vat: 2100, vatCode: null }]);
-    expect(out.evidence['supplier.name']).toEqual({
-      source: 'ai',
-      documentId: DOC,
-      page: 1,
-      path: null,
-      text: 'Voorbeeld Drukkerij B.V.',
-    });
-    expect(out.evidence.totalGross?.source).toBe('ai');
-    expect(hasUnconfirmedAiFields({ evidence: out.evidence })).toBe(true);
+    const byPath = Object.fromEntries(out.suggested.map((s) => [s.path, s.value]));
+    expect(byPath['supplier.name']).toBe('Voorbeeld Drukkerij B.V.');
+    expect(byPath['supplier.vatId']).toBe('NL000099998B57');
+    expect(byPath['supplier.iban']).toBe('NL91ABNA0417164300');
+    expect(byPath.totalGross).toBe(12100);
+    // What the page doesn't show or label is never suggested.
+    expect(Object.keys(byPath)).not.toContain('amountDue');
+    expect(Object.keys(byPath)).not.toContain('creditedInvoiceNumber');
+    expect(Object.keys(byPath).some((p) => p.includes('registrationId'))).toBe(false);
+    expect(out.suggested.find((s) => s.path === 'supplier.name')?.page).toBe(1);
+    // Nothing of the dossier itself changed.
+    expect(fields).toEqual(emptyInvoiceFields());
     expect(out.unconfirmedFields).toContain('totalGross');
+    expect(hasUnconfirmedAiFields({ aiRead: { ...out, receipt: null } })).toBe(true);
   });
 
-  it('catches totals that do not add up and unknown VAT rates', () => {
-    const badSum = applyFinanceAiReport({
-      existingKind: 'purchase_invoice',
-      existingFields: emptyInvoiceFields(),
-      existingEvidence: {},
+  it('suggests only for empty fields nobody read, and VAT rows only while the dossier has none', () => {
+    const existing: InvoiceFields = {
+      ...emptyInvoiceFields(),
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Read By PDF B.V.' },
+      totalNet: 10000,
+      totalVat: 2100,
+      vat: [{ rate: '21', base: 10000, vat: 2100, vatCode: null }],
+    };
+    const out = applyFinanceAiReport({
+      existingFields: existing,
+      existingEvidence: {
+        'supplier.name': { source: 'pdf_text', documentId: DOC, page: 1, path: null, text: null },
+        issueDate: { source: 'person', documentId: DOC, page: null, path: null, text: null },
+        'vat.0.base': { source: 'pdf_text', documentId: DOC, page: 1, path: null, text: null },
+      },
       isReceipt: false,
       baseCurrency: 'EUR',
-      documentId: DOC,
       report: {
         fields: {
-          supplier: { name: 'Koffiehuis Example' },
-          totalNet: 10000,
-          totalVat: 2100,
-          totalGross: 13000,
+          supplier: { name: 'AI Name' },
+          issueDate: '2027-03-20',
+          totalGross: 12100,
+          vat: [{ rate: '9', base: 10000, vat: 900 }],
         },
       },
     });
-    expect(badSum.totalsCheck).toBe('sums_mismatch');
+    expect(out.suggested.map((s) => s.path)).toEqual(['currency', 'totalGross']);
+    expect(out.suggestedVat).toEqual([]);
+  });
 
-    const badRate = applyFinanceAiReport({
-      existingKind: 'purchase_invoice',
+  it('confirming takes the suggestions the owner saw as theirs, never over another value', () => {
+    const out = applyFinanceAiReport({
       existingFields: emptyInvoiceFields(),
       existingEvidence: {},
       isReceipt: false,
       baseCurrency: 'EUR',
-      documentId: DOC,
-      report: {
+      report: INVOICE_REPORT,
+    });
+    // The owner typed an invoice number meanwhile: theirs stays.
+    const typed: InvoiceFields = { ...emptyInvoiceFields(), invoiceNumber: 'MINE-1' };
+    const confirmed = applyAiSuggestions(
+      typed,
+      { invoiceNumber: { source: 'person', documentId: DOC, page: null, path: null, text: null } },
+      out,
+      'person',
+      DOC,
+    );
+    expect(confirmed.fields.invoiceNumber).toBe('MINE-1');
+    expect(confirmed.fields.supplier.name).toBe('Voorbeeld Drukkerij B.V.');
+    expect(confirmed.evidence['supplier.name']?.source).toBe('person');
+    expect(confirmed.paths).not.toContain('invoiceNumber');
+  });
+
+  it('catches totals that do not add up and rates Europe doesn’t use, and leaves a split alone', () => {
+    const sums = applyFinanceAiReport({
+      existingFields: emptyInvoiceFields(),
+      existingEvidence: {},
+      isReceipt: false,
+      baseCurrency: 'EUR',
+      report: { fields: { totalNet: 10000, totalVat: 2100, totalGross: 15000 } },
+    });
+    expect(sums.totalsCheck).toBe('sums_mismatch');
+
+    // An explicit rate is checked against Europe's rates too.
+    expect(
+      checkAiTotals({
         fields: {
-          supplier: { name: 'Koffiehuis Example' },
+          ...emptyInvoiceFields(),
           totalNet: 10000,
           totalVat: 3700,
-          totalGross: 13700,
+          vat: [{ rate: '37', base: 10000, vat: 3700, vatCode: null }],
+        },
+        receipt: null,
+      }),
+    ).toBe('vat_rate_unknown');
+
+    // 21% on 60 and 9% on 40 without a breakdown: 16.2% overall, a split, not flagged.
+    expect(
+      checkAiTotals({
+        fields: { ...emptyInvoiceFields(), totalNet: 10000, totalVat: 1620, totalGross: 11620 },
+        receipt: null,
+      }),
+    ).toBe('ok');
+    // 37% overall without a breakdown is no rate and no split.
+    expect(
+      checkAiTotals({
+        fields: { ...emptyInvoiceFields(), totalNet: 10000, totalVat: 3700, totalGross: 13700 },
+        receipt: null,
+      }),
+    ).toBe('vat_rate_unknown');
+  });
+
+  it('sums rate rows the document lists twice', () => {
+    expect(
+      sumVatRowsByRate([
+        { rate: '21', base: 1000, vat: 210 },
+        { rate: '9', base: 500, vat: 45 },
+        { rate: '21.0', base: 2000, vat: 420 },
+      ]),
+    ).toEqual([
+      { rate: '21', base: 3000, vat: 630 },
+      { rate: '9', base: 500, vat: 45 },
+    ]);
+    const out = applyFinanceAiReport({
+      existingFields: emptyInvoiceFields(),
+      existingEvidence: {},
+      isReceipt: true,
+      baseCurrency: 'EUR',
+      report: {
+        fields: {
+          supplier: { name: 'Winkel' },
+          totalGross: 3630,
+          vat: [
+            { rate: '21', base: 1000, vat: 210 },
+            { rate: '21', base: 2000, vat: 420 },
+          ],
         },
       },
     });
-    expect(badRate.totalsCheck).toBe('vat_rate_unknown');
-    // Amount due stays separate from totalGross.
-    expect(badRate.fields.amountDue).toBeNull();
+    expect(out.receipt?.vat).toEqual({ kind: 'amounts', parts: [{ rate: '21', vat: 630 }] });
   });
 
-  it('fills 1c receipt form fields and checks receipt VAT math', () => {
+  it('gives a receipt only its form’s suggestion, which only Type receipt confirms', () => {
     const okReceipt = applyFinanceAiReport({
-      existingKind: 'receipt',
       existingFields: { ...emptyInvoiceFields(), documentType: 'receipt' },
       existingEvidence: {},
       isReceipt: true,
       baseCurrency: 'EUR',
-      documentId: DOC,
       report: {
         receipt: {
           shop: 'Tankstation Voorbeeld',
@@ -135,26 +222,20 @@ describe('Finance AI reading pure rules', () => {
     });
 
     expect(okReceipt.unreadable).toBe(false);
-    expect(okReceipt.kind).toBe('receipt');
     expect(okReceipt.totalsCheck).toBe('ok');
     expect(okReceipt.receipt?.shop).toBe('Tankstation Voorbeeld');
-    expect(okReceipt.receipt?.bought).toBe('fuel');
     expect(okReceipt.receipt?.fields).toEqual(
       expect.arrayContaining(['shop', 'date', 'total', 'vat', 'bought', 'shopAddress', 'abroad']),
     );
-    expect(okReceipt.fields.supplier.name).toBe('Tankstation Voorbeeld');
-    expect(okReceipt.fields.totalGross).toBe(6050);
-    expect(okReceipt.fields.totalVat).toBe(1050);
-    expect(okReceipt.fields.totalNet).toBe(5000);
-    expect(okReceipt.evidence['supplier.name']?.source).toBe('ai');
+    expect(okReceipt.suggested).toEqual([]);
+    expect(hasUnconfirmedAiFields({ aiRead: okReceipt, receipt: null })).toBe(true);
+    expect(hasUnconfirmedAiFields({ aiRead: okReceipt, receipt: { typed: true } })).toBe(false);
 
     const badReceipt = applyFinanceAiReport({
-      existingKind: 'receipt',
       existingFields: { ...emptyInvoiceFields(), documentType: 'receipt' },
       existingEvidence: {},
       isReceipt: true,
       baseCurrency: 'EUR',
-      documentId: DOC,
       report: {
         receipt: {
           shop: 'Tankstation Voorbeeld',
@@ -168,37 +249,17 @@ describe('Finance AI reading pure rules', () => {
     expect(badReceipt.totalsCheck).toBe('vat_over_total');
   });
 
-  it('never overwrites owner-confirmed or UBL fields and clears unconfirmed state on confirmation', () => {
-    const existing: InvoiceFields = {
-      ...emptyInvoiceFields(),
-      supplier: { ...emptyInvoiceFields().supplier, name: 'Owner Chosen B.V.' },
-    };
+  it('infers no receipt VAT from a total a person typed', () => {
     const out = applyFinanceAiReport({
-      existingKind: 'purchase_invoice',
-      existingFields: existing,
+      existingFields: { ...emptyInvoiceFields(), totalGross: 12100, totalVat: 2100 },
       existingEvidence: {
-        'supplier.name': { source: 'person', documentId: DOC, page: null, path: null, text: null },
+        totalGross: { source: 'person', documentId: DOC, page: null, path: null, text: null },
       },
       isReceipt: false,
       baseCurrency: 'EUR',
-      documentId: DOC,
-      report: {
-        fields: {
-          supplier: { name: 'AI Hallucinated Name' },
-          issueDate: '2027-03-20',
-          totalGross: 12100,
-        },
-      },
+      report: { fields: { supplier: { name: 'Winkel' } } },
     });
-    expect(out.fields.supplier.name).toBe('Owner Chosen B.V.');
-    expect(out.evidence['supplier.name']?.source).toBe('person');
-    expect(out.evidence.issueDate?.source).toBe('ai');
-    expect(unconfirmedAiPaths(out.evidence)).toEqual(['issueDate', 'totalGross']);
-
-    const confirmed = confirmAiEvidence(out.evidence);
-    expect(unconfirmedAiPaths(confirmed)).toEqual([]);
-    expect(hasUnconfirmedAiFields({ evidence: confirmed })).toBe(false);
-    expect(confirmed.issueDate?.source).toBe('person');
+    expect(out.suggestedVat).toEqual([]);
   });
 
   it('checks receipts with hotel food over total', () => {

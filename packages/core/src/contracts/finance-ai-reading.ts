@@ -26,6 +26,11 @@ export const FinanceAiModelsAnswer = z.object({
   /** The box's default provider and model, used as the initial suggestion when enabling AI reading. */
   defaultProvider: AgentProvider.nullable(),
   defaultModel: z.string().max(160).nullable(),
+  /**
+   * Providers set up on this box whose models no runner has listed yet: none of their models can be offered until one
+   * does, and Settings says so rather than guessing names.
+   */
+  unlisted: z.array(AgentProvider).max(10).optional(),
 });
 export type FinanceAiModelsAnswer = z.infer<typeof FinanceAiModelsAnswer>;
 
