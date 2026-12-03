@@ -202,10 +202,10 @@
   --chart3: #1e9a72;
   --chart4: #6e3bb4;
   --chartWash: 0.1;
-  --room-top: #eadfcf;
-  --room-bottom: #d9c6ad;
+  --room-wall: #b98552;
+  --room-dim: rgba(20, 14, 10, 0);
   --room-shade: rgba(90, 62, 38, 0.16);
-  --room-lamp: rgba(255, 226, 160, 0.75);
+  --room-mark: #4a3a2c;
   --wood-top: #c49565;
   --wood: #a77748;
   --wood-edge: #7e5530;
@@ -249,10 +249,10 @@
   --chart3: #1f9a70;
   --chart4: #8450d4;
   --chartWash: 0.16;
-  --room-top: #2d251f;
-  --room-bottom: #3a2e24;
+  --room-wall: #b98552;
+  --room-dim: rgba(20, 14, 10, 0.38);
   --room-shade: rgba(0, 0, 0, 0.35);
-  --room-lamp: rgba(243, 201, 94, 0.22);
+  --room-mark: #f1e6d4;
   --wood-top: #8a6040;
   --wood: #6c4a30;
   --wood-edge: #4a311f;

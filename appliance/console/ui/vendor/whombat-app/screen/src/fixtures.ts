@@ -22,12 +22,6 @@ export const FIXTURE_NOW = Date.parse('2026-10-27T13:34:20Z');
 export const FIXTURE_TIME_ZONE = 'Europe/Amsterdam';
 export const FIXTURE_NAME = 'Home';
 export const FIXTURE_ASSISTANT = 'Dusty';
-/** The screens' sizes in logical pixels: the Z13, a 24″ 1080p monitor, a portrait iPad. */
-export const FIXTURE_SIZES = {
-  box: { width: 1280, height: 800 },
-  monitor: { width: 1920, height: 1080 },
-  tablet: { width: 820, height: 1180 },
-} as const;
 
 /* Pictures ------------------------------------------------------------------------------------------------------- */
 
@@ -868,6 +862,17 @@ export const FIXTURE_LIMITS_VIEWS: DeskWidgetView[] = [
         meters: [
           { key: '5H', pct: 3, text: '3 % used' },
           { key: 'WEEK', pct: 1, text: '1 % used', reset: 'resets 30 Nov' },
+        ],
+      },
+      {
+        title: 'agy@example.com',
+        detail: 'Antigravity · Ultra',
+        meta: 'Watch only',
+        mark: 'antigravity',
+        progress: 20,
+        meters: [
+          { key: '5H', pct: 5, text: '5 % used' },
+          { key: 'WEEK', pct: 20, text: '20 % used', reset: 'resets 7 Dec' },
         ],
       },
     ],

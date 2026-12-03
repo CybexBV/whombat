@@ -17,7 +17,9 @@ Each state (`FACE_STATES`: `idle`, `listening`, `thinking`, `working`, `speaking
 and `dusty-small.webp`, a simplified head, shows at 24 px and below in every state. All are WebP on a transparent
 background, made by `scripts/export-art.sh` from the approved masters (`docs/design-handoff/dusty/approved/`). Never
 edit them by hand: replace the master, run the script, commit both. `src/index.test.ts` pins every file's SHA-256 and
-checks that every state has its three files. (`art/cards/` holds the illustration cards for things' pages.)
+checks that every state has its three files. (`art/cards/` holds the cards of the things Dusty looks after.) New
+pictures are painted with `scripts/paint.sh`: the model, the inputs and the checks are in
+`docs/design-handoff/dusty/README.md`, “How to make a picture”.
 
 ```tsx
 import { HumanAvatar, WhombatAvatar } from '@whombat/avatars/react';
@@ -67,8 +69,25 @@ automations, servers, connections or files yet, a problem, the first server, the
 all. Dusty at work on his burrow (`FIGURE_BURROW`: `spade`, `digging`, `dug`, `presenting`) is the installer's, on the
 box's own screen; `ALL_FIGURES` and `FIGURE_URLS` include them, the phones don't bundle them. The `asking` card goes above a request for the person's OK, whatever it is about (`ASKING_CARD` in the client).
 
+When nothing in the Inbox needs the person, it shows Dusty's day off (`src/daily.ts`): a different painting each day,
+the same for everyone that day (`dailyFigureOn(day)`, `dailyFigureAt(now)` on the device's clock). Each month goes
+through its paintings in shuffled rounds, so every one shows before any shows again and none two days running;
+`DAILY_SEASONAL` ones (a snowman in winter, a sandcastle in summer, leaves and a pumpkin in autumn) join only in their
+months. They are figures like the others, in `art/daily/<name>@2x.webp` and `@3x.webp` from
+`docs/design-handoff/dusty/approved/daily/`, apart from `art/figures/` so the box's console page doesn't copy them; the
+web loads them through `@whombat/avatars/daily-urls`.
+
 The council's elders are drawn in code instead (`elderSvg`, `ELDER_POSES` in `src/elders.ts`): each member of a council
 is an old wombat at the council's table, its seat choosing the robe and what it wears and its pose (`ElderPose`) how it
 sits. `elderSvg` returns one SVG document as a string whose ids all start with `idPrefix`, so many elders share a page.
 The web puts it inline and animates the parts marked `data-elder` with CSS; the phone draws it with react-native-svg's
 `SvgXml`.
+
+The council's elders (`src/elders.ts`): four painted elders, one per seat (`elderAt(seat)`: the scholar, the tinker,
+the weaver, the wanderer, then again), each in six poses (`ELDER_POSES`), in `art/council/<elder>-<pose>@2x.webp`
+(300 × 300) and `@3x.webp` (450 × 450); each elder's smiling head in `art/council/<elder>-face.webp` (96 × 96) for the
+council's small faces; the burrow's wall behind them in `art/council/room.webp` (1536 × 512). All are made by
+`scripts/export-art.sh` from `docs/design-handoff/dusty/approved/council/`. The paintings carry no symbols:
+`elderMarkSvg(pose)` gives the thought dots or the z the apps draw over an elder's shoulder. The web loads the files
+through `@whombat/avatars/elder-urls`; the phones `require()` them (`apps/mobile/src/avatars/elderFiles.ts`).
+

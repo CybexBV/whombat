@@ -12,11 +12,10 @@ licences below, and uses some that is not open source (“Not open source”).
 
 | What | Where | Licence |
 |---|---|---|
-| Nous Research’s Claude Subscription DirectSDK 0.3.3, the Hermes model provider of NousResearch/hermes-official-plugins (<https://github.com/NousResearch/hermes-official-plugins>), installed with Whombat’s Hermes plugin | `packages/hermes-whombat/vendor/claude-subscription-directsdk/` | MIT; the included `LICENSE` and `UPSTREAM.json` record the licence, exact upstream revision and file checksums. |
+| Nous Research’s Claude Subscription DirectSDK, the Hermes model provider of NousResearch/hermes-official-plugins (<https://github.com/NousResearch/hermes-official-plugins>), installed with Whombat’s Hermes plugin | `packages/hermes-whombat/vendor/claude-subscription-directsdk/` | MIT; the included `LICENSE` and `UPSTREAM.json` record the licence, the version and exact upstream revision (the one the pinned Hermes release names) and file checksums. |
 | One release of this repository’s own contracts, as the archives `pnpm contracts:release` writes (its `RELEASE.json` names the release and its commit): the appliance’s test harness installs them | `appliance/harness/vendor/whombat-contracts/` | AGPL-3.0-only (ours) |
 | A copy of this repository’s `packages/avatars`, `packages/brand` and `packages/tokens` and of the web app’s fonts; its `PIN` names the app’s version and each copied folder’s git object id: the appliance’s console page is built from them | `appliance/console/ui/vendor/whombat-app/` | AGPL-3.0-only (ours); the fonts and the marks as described under Fonts and Service and system marks below, and in the copy’s own `THIRD_PARTY_NOTICES.md` |
 | A copy of some files of this repository’s contracts (`packages/core`, `packages/protocol`); its `PIN` names the contracts’ version and each copied file’s git object id: the console page reads the desk’s wire types from them | `appliance/console/ui/vendor/whombat-contracts/` | AGPL-3.0-only (ours) |
-| spice-html5 (<https://gitlab.freedesktop.org/spice/spice-html5>), the SPICE console of the hosts service’s own web UI, at the upstream commit and with the changes its `README.rackoon` lists | `hosts/web/src/vendor/spice-html5/` | LGPL-3.0-or-later (`COPYING.LESSER`, with the GPL’s text in `COPYING`); its `thirdparty/` files keep their own BSD- and MIT-style notices |
 
 ### T3 Code’s voice input (`packages/client/src/voice/controller.ts`) and logo (`packages/brand`, `t3code.svg`)
 
@@ -57,6 +56,97 @@ test keeps an unchanged copy (`contracts/conformance/src/eff_short_wordlist_2_0.
 
 ```text
 Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+```
+
+### pi-ai message and provider transforms (`packages/digger/src/routes/`)
+
+Digger’s message normalization, Anthropic Messages conversion, OpenAI Responses conversion and stream handling, and
+Chat Completions conversion (`packages/digger/src/routes/shared/transforms.ts`, `anthropic/convert.ts`,
+`openai/responses-shared.ts`, `chat-completions/convert.ts`) adapt transforms from `@earendil-works/pi-ai`
+(<https://github.com/earendil-works/pi>, `packages/ai`), licensed as follows:
+
+```text
+MIT License
+
+Copyright (c) 2026 Earendil Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### @openclaw/ai SSE framing and Chat Completions helpers (`packages/digger/src/routes/`)
+
+Digger’s byte-bounded Server-Sent Events parser and Chat Completions message helpers
+(`packages/digger/src/routes/shared/sse.ts`, `chat-completions/convert.ts`) adapt code from `@openclaw/ai`
+(<https://github.com/openclaw/openclaw>, `packages/ai`), licensed as follows:
+
+```text
+MIT License
+
+Copyright (c) 2026 OpenClaw Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Victron Energy’s Modbus TCP register list (`scripts/victron/attributes.csv`, `apps/server/src/victron/registers.gen.ts`)
+
+The Victron connections read and write a GX device's registers by the list its Modbus TCP server loads: a copy of
+`attributes.csv` from Victron Energy's dbus_modbustcp (<https://github.com/victronenergy/dbus_modbustcp>, commit
+205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d), unchanged, and the table written from it. Licensed as follows:
+
+```text
+MIT License
+
+Copyright (c) 2014 Victron Energy BV
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ### Patches to dependencies (`patches/`)
@@ -101,14 +191,12 @@ SOFTWARE.
 ### Fonts
 
 Every folder of font files in this repository holds only these fonts, each next to `OFL.txt` and its own licence
-file (a file that holds the whole licence stands alone). Served: the web app from `apps/web/src/app/fonts/`; the appliance’s console page from `appliance/console/ui/vendor/whombat-app/fonts/`; the hosts service’s own web UI from `hosts/web/public/fonts/`.
+file. Served: the web app from `apps/web/src/app/fonts/`; the appliance’s console page from `appliance/console/ui/vendor/whombat-app/fonts/`.
 
 | Font | Copyright | Licence |
 |---|---|---|
 | Bricolage Grotesque | Copyright 2022 The Bricolage Grotesque Project Authors (<https://github.com/ateliertriay/bricolage>) | SIL Open Font License 1.1, `OFL-BricolageGrotesque.txt` |
 | DM Mono | Copyright 2020 The DM Mono Project Authors (<https://www.github.com/googlefonts/dm-mono>) | SIL Open Font License 1.1, `OFL-DMMono.txt` |
-| Geist Mono | Copyright 2024 The Geist Project Authors (<https://github.com/vercel/geist-font>) | SIL Open Font License 1.1, `LICENSE-Geist-Mono.txt` (the whole licence) |
-| Geist | Copyright 2024 The Geist Project Authors (<https://github.com/vercel/geist-font>) | SIL Open Font License 1.1, `LICENSE-Geist.txt` (the whole licence) |
 
 The mobile app loads its fonts from the `@expo-google-fonts` packages listed under Dependencies.
 
@@ -128,6 +216,8 @@ CC0 1.0 Universal. The others:
 | Fedora | Simple Icons `fedora` (<https://docs.fedoraproject.org/en-US/project/brand/>) | its owner’s brand terms |
 | Find My | drawn for Whombat in Lucide's stroke: a location pin over two people (never Apple's Find My icon) | Cybex BV’s own |
 | Forgejo | Simple Icons `forgejo` (<https://codeberg.org/forgejo/meta/raw/branch/readme/branding/logo/forgejo-monochrome.svg>) | CC BY-SA 4.0, by Caesar Schinas |
+| Freshdesk | Freshdesk's product icon on freshworks.com (`/beta/icons/template-2026/freshdesk-logo-icon.svg`): the white flower on its green tile | Freshworks’ brand, drawn as published |
+| Freshservice | Freshservice's product icon on freshworks.com (`/beta/icons/template-2026/freshservice-logo-icon.svg`): the white spark on its blue tile | Freshworks’ brand, drawn as published |
 | Fusebox | Fusebox's `assets/icon.svg` (John's own product) | Unlicense |
 | Gemini | LobeHub Icons `gemini` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its colour gradients left out | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Gentoo | Simple Icons `gentoo` (<https://wiki.gentoo.org/wiki/Project:Artwork/Artwork#Variations_of_the_.22g.22_logo>) | CC BY-SA 2.5 |
@@ -140,18 +230,20 @@ CC0 1.0 Universal. The others:
 | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie’s brand, drawn as published |
 | Moneybird | moneybird.nl `/assets/images/moneybird-logo-mark-blue.svg` | Moneybird’s brand, drawn as published |
 | NixOS | Simple Icons `nixos` (<https://brand.nixos.org/logos/nixos-logomark-black-flat-minimal.svg>) | CC BY 4.0 |
-| NZBHydra2 | Lucide `search` (NZBHydra2's own logo is GPL-3.0 artwork) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| NZBHydra2 | NZBHydra2's `core/src/main/resources/static/img/favicon.svg` (<https://github.com/theotherp/nzbhydra2>, commit 4f8685dd2429), its green gradient drawn as its green and its clipped highlights as drawn | GPL-3.0, by theotherp (NZBHydra2), carried under Whombat’s AGPL-3.0-only |
 | Overseerr | Overseerr's `public/os_icon.svg` (<https://github.com/sct/overseerr>), its gradient drawn as one colour | MIT, Copyright (c) 2020 sct (the MIT License text under T3 Code above) |
 | Windows PC | Lucide `pc-case` (Microsoft’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Pipedrive | pipedrive.com's site mark (the “p” on its green circle) | Pipedrive’s brand, drawn as published |
 | Radarr | Radarr's logo (<https://github.com/Radarr/Radarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Radarr, and where the path data came from isn't recorded | not verified yet |
 | Rocky Linux | Simple Icons `rockylinux` (<https://github.com/rocky-linux/branding/blob/94e97dd30b87d909cc4f6a6838a2926f77f9ac47/logo/src/icon-black.svg>) | CC BY-SA 4.0 |
-| SABnzbd | Lucide `download` (SABnzbd's own logo is GPL-2.0+ artwork) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later, by the SABnzbd team, carried under Whombat’s AGPL-3.0-only |
 | Sonarr | Sonarr's logo (<https://github.com/Sonarr/Sonarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Sonarr, and where the path data came from isn't recorded | not verified yet |
 | T3 Code | the “T3” of T3 Code's `assets/prod/logo.svg` (<https://github.com/pingdotgg/t3code>), without its black tile | MIT, Copyright (c) 2026 T3 Tools Inc. (the licence text under T3 Code above) |
 | Report tracker | Lucide `inbox` (a tracker connection shows its driver's own logo instead) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Website or address | Lucide `activity` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Vertex AI | LobeHub Icons `vertexai` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
+| Victron Energy | the coil of Victron Energy's logo on victronenergy.com (its header logo and app icon), in Victron's blue `#005FBE`, centred on a square box | Victron Energy’s brand, drawn as published |
+| Victron EV Charging Station | Victron Energy's coil, as `victron.svg` (a Victron product) | Victron Energy’s brand, drawn as published |
 | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 
 The marks and the names are trademarks of their owners; showing them names the service or system and implies no
@@ -238,7 +330,6 @@ Fetched by the Go toolchain; each module's own licence applies.
 | github.com/coder/websocket | v1.8.15 | ISC |
 | github.com/containerd/log | v0.1.0 | Apache-2.0 |
 | github.com/containerd/platforms | v0.2.1 | Apache-2.0 |
-| github.com/coreos/go-oidc/v3 | v3.21.0 | Apache-2.0 |
 | github.com/cpuguy83/go-md2man/v2 | v2.0.7 | MIT |
 | github.com/creack/pty | v1.1.24 | MIT |
 | github.com/cyphar/filepath-securejoin | v0.6.1 | BSD-3-Clause AND MPL-2.0 |
@@ -246,17 +337,12 @@ Fetched by the Go toolchain; each module's own licence applies.
 | github.com/docker/go-units | v0.5.0 | Apache-2.0 |
 | github.com/dustin/go-humanize | v1.0.1 | MIT |
 | github.com/ebitengine/purego | v0.11.2 | Apache-2.0 |
-| github.com/eclipse/paho.golang | v0.23.0 | EPL-2.0 OR BSD-3-Clause |
 | github.com/fxamacker/cbor/v2 | v2.9.6 | MIT |
 | github.com/go-jose/go-jose/v4 | v4.1.4 | Apache-2.0 |
 | github.com/go-logr/logr | v1.4.4 | Apache-2.0 |
 | github.com/go-logr/stdr | v1.2.2 | Apache-2.0 |
 | github.com/go-ole/go-ole | v1.3.0 | MIT |
-| github.com/go-viper/mapstructure/v2 | v2.5.0 | MIT |
-| github.com/go-webauthn/webauthn | v0.18.2 | BSD-3-Clause |
-| github.com/go-webauthn/x | v0.3.1 | BSD-3-Clause |
-| github.com/golang-jwt/jwt/v5 | v5.3.1 | MIT |
-| github.com/google/go-tpm | v0.9.8 | Apache-2.0 |
+| github.com/google/pprof | v0.0.0-20261012231050-2af12c3f4d87 | Apache-2.0 |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause |
 | github.com/gorilla/securecookie | v1.1.2 | BSD-3-Clause |
 | github.com/gorilla/websocket | v1.5.3 | BSD-2-Clause |
@@ -266,19 +352,16 @@ Fetched by the Go toolchain; each module's own licence applies.
 | github.com/kr/fs | v0.1.0 | BSD-3-Clause |
 | github.com/lufia/plan9stats | v0.0.0-20260324052639-156f7da3f749 | BSD-3-Clause |
 | github.com/lxc/incus/v6 | v6.23.0 | Apache-2.0 |
-| github.com/mattn/go-colorable | v0.1.16 | MIT |
 | github.com/mattn/go-isatty | v0.0.24 | MIT |
 | github.com/moby/sys/user | v0.4.0 | Apache-2.0 |
 | github.com/moby/sys/userns | v0.1.0 | Apache-2.0 |
 | github.com/muhlemmer/gu | v0.3.1 | Unlicense |
 | github.com/ncruces/go-strftime | v1.0.0 | MIT |
-| github.com/nicholas-fedor/shoutrrr | v0.22.0 | MIT |
 | github.com/opencontainers/go-digest | v1.0.0 | Apache-2.0 |
 | github.com/opencontainers/image-spec | v1.1.1 | Apache-2.0 |
 | github.com/opencontainers/runtime-spec | v1.3.0 | Apache-2.0 |
 | github.com/opencontainers/umoci | v0.6.1-0.20251213054154-70fc5ee1f4df | Apache-2.0 |
 | github.com/pelletier/go-toml/v2 | v2.4.3 | MIT |
-| github.com/philhofer/fwd | v1.2.0 | MIT |
 | github.com/pkg/errors | v0.9.1 | BSD-2-Clause |
 | github.com/pkg/sftp | v1.13.10 | BSD-2-Clause |
 | github.com/power-devops/perfstat | v0.0.0-20260805114148-88456608a4f6 | MIT |
@@ -287,7 +370,6 @@ Fetched by the Go toolchain; each module's own licence applies.
 | github.com/russross/blackfriday/v2 | v2.1.0 | BSD-2-Clause |
 | github.com/shirou/gopsutil/v4 | v4.26.10 | BSD-3-Clause |
 | github.com/sirupsen/logrus | v1.9.4 | MIT |
-| github.com/tinylib/msgp | v1.6.4 | MIT |
 | github.com/tklauser/go-sysconf | v0.4.0 | BSD-3-Clause |
 | github.com/tklauser/numcpus | v0.12.0 | Apache-2.0 |
 | github.com/urfave/cli | v1.22.17 | MIT |
@@ -303,20 +385,14 @@ Fetched by the Go toolchain; each module's own licence applies.
 | go.opentelemetry.io/otel/trace | v1.42.0 | Apache-2.0 AND BSD-3-Clause |
 | golang.org/x/crypto | v0.58.0 | BSD-3-Clause |
 | golang.org/x/image | v0.47.0 | BSD-3-Clause |
-| golang.org/x/mod | v0.42.0 | BSD-3-Clause |
 | golang.org/x/net | v0.61.0 | BSD-3-Clause |
 | golang.org/x/oauth2 | v0.37.0 | BSD-3-Clause |
-| golang.org/x/sync | v0.24.0 | BSD-3-Clause |
 | golang.org/x/sys | v0.49.0 | BSD-3-Clause |
 | golang.org/x/term | v0.47.0 | BSD-3-Clause |
 | golang.org/x/text | v0.43.0 | BSD-3-Clause |
 | golang.org/x/tools | v0.52.0 | BSD-3-Clause |
 | google.golang.org/protobuf | v1.36.12 | BSD-3-Clause |
 | gopkg.in/yaml.v2 | v2.4.0 | Apache-2.0 AND MIT |
-| mellium.im/reader | v0.1.0 | BSD-2-Clause |
-| mellium.im/sasl | v0.3.2 | BSD-2-Clause |
-| mellium.im/xmlstream | v0.15.4 | BSD-2-Clause AND BSD-3-Clause |
-| mellium.im/xmpp | v0.23.0 | BSD-2-Clause AND BSD-3-Clause |
 | modernc.org/libc | v1.77.1 | BSD-3-Clause AND MIT |
 | modernc.org/mathutil | v1.7.1 | BSD-3-Clause |
 | modernc.org/memory | v1.12.1 | BSD-3-Clause |
@@ -324,7 +400,7 @@ Fetched by the Go toolchain; each module's own licence applies.
 
 ### Hermes Agent and agent-browser
 
-`pnpm hermes:install` installs, for development, Hermes Agent 0.23.5 (Nous Research,
+`pnpm hermes:install` installs, for development, Hermes Agent 0.23.6 (Nous Research,
 <https://github.com/NousResearch/hermes-agent>, MIT, below) from its git tag with the Python packages its `uv.lock`
 pins, each under its own licence, and agent-browser 0.26.0 (Vercel, <https://github.com/vercel-labs/agent-browser>,
 Apache-2.0) from the npm registry (`packages/hermes-whombat/agent-browser.json`). The appliance image builds both in
@@ -366,13 +442,13 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 754 | permissive |
+| MIT | 758 | permissive |
 | ISC | 64 | permissive |
+| Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
-| Apache-2.0 | 23 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-2-Clause | 11 | permissive |
+| Unlicense | 7 | permissive |
 | BlueOak-1.0.0 | 6 | permissive |
-| Unlicense | 6 | permissive |
 | MPL-2.0 | 3 | file-level copyleft: changes to those files stay MPL-2.0; combining them with the AGPL is allowed (MPL-2.0 section 3.3; none is marked “Incompatible With Secondary Licenses”) |
 | 0BSD | 2 | permissive |
 | OFL-1.1 | 2 | fonts, used as fonts and never relicensed |
@@ -393,6 +469,7 @@ Corrected from the package's own files:
 | @1password/sdk-core | 0.5.0 | MIT |  |
 | @agentclientprotocol/sdk | 1.5.0 | Apache-2.0 | <https://github.com/agentclientprotocol/typescript-sdk#readme> |
 | @antfu/install-pkg | 2.1.0 | MIT | <https://github.com/antfu-collective/install-pkg#readme> |
+| @anthropic-ai/sdk | 1.14.0 | Apache-2.0 | <https://github.com/anthropics/anthropic-sdk-typescript#readme> |
 | @babel/code-frame | 7.29.7 | MIT | <https://babel.dev/docs/en/next/babel-code-frame> |
 | @babel/compat-data | 7.29.7 | MIT | <https://github.com/babel/babel#readme> |
 | @babel/core | 7.29.7 | MIT | <https://babel.dev/docs/en/next/babel-core> |
@@ -546,6 +623,7 @@ Corrected from the package's own files:
 | @noble/curves | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
 | @noble/hashes | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
 | @novnc/novnc | 1.7.0 | MPL-2.0 | <https://github.com/novnc/noVNC> |
+| @opentelemetry/api | 1.10.0 | Apache-2.0 | <https://github.com/open-telemetry/opentelemetry-js/tree/main/api> |
 | @peculiar/asn1-android | 2.10.0 | MIT | <https://github.com/PeculiarVentures/asn1-schema/tree/master/packages/android#readme> |
 | @peculiar/asn1-asym-key | 2.10.0 | MIT | <https://github.com/PeculiarVentures/asn1-schema/tree/master/packages/asym-key#readme> |
 | @peculiar/asn1-cms | 2.10.0 | MIT | <https://github.com/PeculiarVentures/asn1-schema/tree/master/packages/cms#readme> |
@@ -606,6 +684,7 @@ Corrected from the package's own files:
 | @simplewebauthn/server | 14.0.3 | MIT | <https://github.com/MasterKale/SimpleWebAuthn/tree/master/packages/server#readme> |
 | @sinclair/typebox | 0.27.12 | MIT | <https://github.com/sinclairzx81/sinclair-typebox#readme> |
 | @sindresorhus/fnv1a | 3.1.0 | MIT | <https://github.com/sindresorhus/fnv1a#readme> |
+| @stablelib/base64 | 1.0.1 | MIT | <https://github.com/StableLib/stablelib/tree/master/packages/base64> |
 | @tanstack/history | 1.162.4 | MIT | <https://tanstack.com/router> |
 | @tanstack/query-core | 5.103.2 | MIT | <https://tanstack.com/query> |
 | @tanstack/react-query | 5.103.2 | MIT | <https://tanstack.com/query> |
@@ -884,6 +963,7 @@ Corrected from the package's own files:
 | fast-equals | 5.4.3 | MIT | <https://github.com/planttheidea/fast-equals#readme> |
 | fast-json-stringify | 7.0.1 | MIT | <https://github.com/fastify/fast-json-stringify#readme> |
 | fast-querystring | 1.1.2 | MIT | <https://github.com/anonrig/fast-querystring#readme> |
+| fast-sha256 | 1.3.0 | Unlicense | <https://github.com/dchest/fast-sha256-js#readme> |
 | fast-uri | 3.1.8, 4.2.1 | BSD-3-Clause | <https://github.com/fastify/fast-uri> |
 | fastdom | 1.0.12 | MIT | <https://github.com/wilsonpage/fastdom> |
 | fastify | 5.12.5 | MIT | <https://fastify.dev/> |
@@ -969,6 +1049,7 @@ Corrected from the package's own files:
 | jsc-safe-url | 0.2.4 | 0BSD | <https://github.com/robhogan/jsc-safe-url#readme> |
 | jsesc | 3.1.0 | MIT | <https://mths.be/jsesc> |
 | json-schema-ref-resolver | 3.0.0 | MIT | <https://github.com/fastify/json-schema-ref-resolver#readme> |
+| json-schema-to-ts | 3.1.1 | MIT | <https://github.com/ThomasAribart/json-schema-to-ts#readme> |
 | json-schema-traverse | 1.0.0 | MIT | <https://github.com/epoberezkin/json-schema-traverse#readme> |
 | json-schema-typed | 8.0.2 | BSD-2-Clause | <https://github.com/RemyRylan/json-schema-typed/tree/main/dist/node> |
 | json5 | 2.2.3 | MIT | <http://json5.org/> |
@@ -1058,6 +1139,7 @@ Corrected from the package's own files:
 | once | 1.4.0 | ISC | <https://github.com/isaacs/once#readme> |
 | onetime | 2.0.1 | MIT | <https://github.com/sindresorhus/onetime#readme> |
 | open | 7.4.2 | MIT | <https://github.com/sindresorhus/open#readme> |
+| openai | 7.65.0 | Apache-2.0 | <https://github.com/openai/openai-node#readme> |
 | ora | 3.4.0 | MIT | <https://github.com/sindresorhus/ora#readme> |
 | orderedmap | 2.1.1 | MIT | <https://github.com/marijnh/orderedmap#readme> |
 | p-defer | 4.0.1 | MIT | <https://github.com/sindresorhus/p-defer#readme> |
@@ -1129,7 +1211,7 @@ Corrected from the package's own files:
 | react-native | 0.86.3 | MIT | <https://reactnative.dev/> |
 | react-native-gesture-handler | 2.32.0 | MIT | <https://docs.swmansion.com/react-native-gesture-handler/> |
 | react-native-is-edge-to-edge | 1.3.1 | MIT | <https://github.com/zoontek/react-native-edge-to-edge> |
-| react-native-keyboard-controller | 1.21.9 | MIT | <https://kirillzyusko.github.io/react-native-keyboard-controller/> |
+| react-native-keyboard-controller | 1.21.14 | MIT | <https://kirillzyusko.github.io/react-native-keyboard-controller/> |
 | react-native-reanimated | 4.5.1 | MIT | <https://docs.swmansion.com/react-native-reanimated> |
 | react-native-safe-area-context | 5.7.0 | MIT | <https://github.com/AppAndFlow/react-native-safe-area-context#readme> |
 | react-native-screens | 4.26.2 | MIT | <https://github.com/software-mansion/react-native-screens#readme> |
@@ -1203,6 +1285,7 @@ Corrected from the package's own files:
 | stackframe | 1.3.4 | MIT | <https://www.stacktracejs.com> |
 | stacktrace-parser | 0.1.11 | MIT | <https://github.com/errwischt/stacktrace-parser> |
 | standard-navigation | 0.0.8 | MIT | <https://github.com/react-navigation/standard-navigation#readme> |
+| standardwebhooks | 1.3.0 | MIT | <https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries/javascript> |
 | statuses | 1.5.0, 2.0.2 | MIT | <https://github.com/jshttp/statuses#readme> |
 | stream-buffers | 2.2.0 | Unlicense | <https://github.com/samcday/node-stream-buffer#readme> |
 | strictdom | 1.0.1 | MIT | <https://github.com/wilsonpage/strictdom> |
@@ -1229,6 +1312,7 @@ Corrected from the package's own files:
 | toad-cache | 3.7.4 | MIT | <https://github.com/kibertoad/toad-cache> |
 | toidentifier | 1.0.1 | MIT | <https://github.com/component/toidentifier#readme> |
 | toqr | 0.1.1 | MIT | <https://github.com/kitten/toqr#readme> |
+| ts-algebra | 2.0.0 | MIT | <https://github.com/ThomasAribart/ts-algebra#readme> |
 | ts-dedent | 2.3.0 | MIT | <https://github.com/tamino-martinius/node-ts-dedent#readme> |
 | tslib | 1.14.1, 2.8.1 | 0BSD | <https://www.typescriptlang.org/> |
 | tsx | 4.23.15 | MIT | <https://tsx.hirok.io> |
