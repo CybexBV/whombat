@@ -27,9 +27,11 @@ import { ChevronLeft } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
+import { HouseSectionLabel } from './HouseIcons';
 
 type SettingsSubView =
   | 'main'
+  | 'addSource'
   | 'rooms'
   | 'toPlace'
   | 'toMark'
@@ -182,26 +184,20 @@ export function HouseSettingsSheet({
     </View>
   );
 
-  const rowCardStyle = {
-    backgroundColor: theme.colors.sf,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: theme.colors.line,
-    overflow: 'hidden',
-  } as const;
-
   return (
     <Sheet visible={visible} onClose={onClose} label={t('house.settings.title')} maxHeight="90%">
       <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 28, gap: 16 }}>
         {sub === 'main' ? (
           <View>
-            <Text size={20} weight={700}>
+            <Text size={22} weight={700}>
               {t('house.settings.title')}
             </Text>
             <Text size={13} color={theme.colors.mut}>
               {t('house.settings.subtitle')}
             </Text>
           </View>
+        ) : sub === 'addSource' ? (
+          backHeader(t('house.settings.addSource'))
         ) : sub === 'rooms' ? (
           backHeader(t('house.settings.roomsAndDevices'))
         ) : sub === 'toPlace' ? (
@@ -234,22 +230,25 @@ export function HouseSettingsSheet({
 
         {settings && sub === 'main' ? (
           <>
-            <View style={{ gap: 8 }}>
-              <Text size={12} weight={600} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
-                {t('house.settings.sources')}
-              </Text>
-              <View style={rowCardStyle}>
+            <View style={{ gap: 6 }}>
+              <HouseSectionLabel>{t('house.settings.sources')}</HouseSectionLabel>
+              <View>
                 {settings.sources.map((src, idx) => {
-                  const statusParts: string[] = [];
-                  if (src.answering) statusParts.push(t('house.settings.sourceAnswering'));
-                  else if (src.downSince) {
-                    statusParts.push(
-                      t('house.settings.sourceNotAnswering', {
-                        when: formatHouseTime(src.downSince, { locale }),
-                      }),
-                    );
-                  }
-                  if (src.readOnly) statusParts.push(t('house.settings.sourceReadOnly'));
+                  const line =
+                    !src.answering && src.downSince
+                      ? t('house.settings.sourceNotAnswering', {
+                          when: formatHouseTime(src.downSince, { locale }),
+                        })
+                      : src.readOnly
+                        ? src.engine === 'victron'
+                          ? t('house.settings.sourceReadOnly')
+                          : t('house.settings.sourceReadOnlyGeneric')
+                        : settings.rooms.length > 0
+                          ? t('house.settings.sourceAnswering', {
+                              devices: src.deviceCount,
+                              rooms: settings.rooms.length,
+                            })
+                          : t('house.settings.sourceAnsweringNoRooms', { devices: src.deviceCount });
                   return (
                     <View
                       key={src.id}
@@ -258,8 +257,7 @@ export function HouseSettingsSheet({
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 12,
-                        paddingHorizontal: 14,
-                        paddingVertical: 12,
+                        paddingVertical: 10,
                         borderTopWidth: idx === 0 ? 0 : 1,
                         borderTopColor: theme.colors.line,
                       }}
@@ -268,8 +266,8 @@ export function HouseSettingsSheet({
                         <Text size={15} weight={600}>
                           {src.name}
                         </Text>
-                        <Text size={13} color={src.answering ? theme.colors.mut : theme.colors.warnText}>
-                          {statusParts.join(' · ')}
+                        <Text size={12.5} color={src.answering ? theme.colors.mut : theme.colors.warnText}>
+                          {line}
                         </Text>
                       </View>
                       {src.connectionId ? (
@@ -292,14 +290,19 @@ export function HouseSettingsSheet({
                     </View>
                   );
                 })}
+                <SettingsActionRow
+                  title={t('house.settings.addSource')}
+                  sub={t('house.settings.addSourceLine')}
+                  action={t('house.settings.add')}
+                  first={settings.sources.length === 0}
+                  onPress={() => setSub('addSource')}
+                />
               </View>
             </View>
 
-            <View style={{ gap: 8 }}>
-              <Text size={12} weight={600} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
-                {t('house.settings.roomsAndDevices')}
-              </Text>
-              <View style={rowCardStyle}>
+            <View style={{ gap: 6 }}>
+              <HouseSectionLabel>{t('house.settings.roomsAndDevices')}</HouseSectionLabel>
+              <View>
                 <SettingsActionRow
                   title={t('house.settings.roomsSummary', {
                     rooms: settings.rooms.length,
@@ -312,9 +315,11 @@ export function HouseSettingsSheet({
                 />
                 <SettingsActionRow
                   title={
-                    settings.counts.toPlace > 0
-                      ? t('house.settings.toPlace', { count: settings.counts.toPlace })
-                      : t('house.settings.toPlaceNone')
+                    settings.counts.toPlace === 0
+                      ? t('house.settings.toPlaceNone')
+                      : settings.counts.toPlace === 1
+                        ? t('house.settings.toPlaceOne')
+                        : t('house.settings.toPlace', { count: settings.counts.toPlace })
                   }
                   sub={t('house.settings.toPlaceSub')}
                   action={t('house.settings.place')}
@@ -322,9 +327,11 @@ export function HouseSettingsSheet({
                 />
                 <SettingsActionRow
                   title={
-                    settings.counts.toMark > 0
-                      ? t('house.settings.toMark', { count: settings.counts.toMark })
-                      : t('house.settings.toMarkNone')
+                    settings.counts.toMark === 0
+                      ? t('house.settings.toMarkNone')
+                      : settings.counts.toMark === 1
+                        ? t('house.settings.toMarkOne')
+                        : t('house.settings.toMark', { count: settings.counts.toMark })
                   }
                   sub={t('house.settings.toMarkSub')}
                   action={t('house.settings.mark')}
@@ -345,11 +352,9 @@ export function HouseSettingsSheet({
               </View>
             </View>
 
-            <View style={{ gap: 8 }}>
-              <Text size={12} weight={600} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
-                {t('house.settings.comfort')}
-              </Text>
-              <View style={rowCardStyle}>
+            <View style={{ gap: 6 }}>
+              <HouseSectionLabel>{t('house.settings.comfort')}</HouseSectionLabel>
+              <View>
                 <SettingsActionRow
                   title={t('house.settings.insideTemp')}
                   sub={insideSensorLine}
@@ -366,11 +371,9 @@ export function HouseSettingsSheet({
               </View>
             </View>
 
-            <View style={{ gap: 8 }}>
-              <Text size={12} weight={600} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
-                {t('house.settings.people')}
-              </Text>
-              <View style={rowCardStyle}>
+            <View style={{ gap: 6 }}>
+              <HouseSectionLabel>{t('house.settings.people')}</HouseSectionLabel>
+              <View>
                 <SettingsActionRow
                   title={t('house.settings.haUsers')}
                   sub={peopleLine}
@@ -381,11 +384,9 @@ export function HouseSettingsSheet({
               </View>
             </View>
 
-            <View style={{ gap: 8 }}>
-              <Text size={12} weight={600} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
-                {t('house.settings.thisHouse')}
-              </Text>
-              <View style={rowCardStyle}>
+            <View style={{ gap: 6 }}>
+              <HouseSectionLabel>{t('house.settings.thisHouse')}</HouseSectionLabel>
+              <View>
                 <SettingsActionRow
                   title={t('house.settings.removeHouse')}
                   sub={t('house.settings.removeHouseSub')}
@@ -400,6 +401,60 @@ export function HouseSettingsSheet({
               </View>
             </View>
           </>
+        ) : null}
+
+        {settings && sub === 'addSource' ? (
+          <View style={{ gap: 10 }}>
+            {settings.availableSources.length === 0 ? (
+              <Text size={14} color={theme.colors.mut}>
+                {t('house.settings.addSourceEmpty')}
+              </Text>
+            ) : (
+              <View>
+                {settings.availableSources.map((src, idx) => (
+                  <View
+                    key={src.connectionId}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      paddingVertical: 10,
+                      borderTopWidth: idx === 0 ? 0 : 1,
+                      borderTopColor: theme.colors.line,
+                    }}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text size={15} weight={600}>
+                        {src.name}
+                      </Text>
+                      <Text size={12.5} color={theme.colors.mut}>
+                        {src.readOnly ? t('house.settings.sourceReadOnlyGeneric') : src.engine}
+                      </Text>
+                    </View>
+                    <Button
+                      label={t('house.settings.add')}
+                      variant="secondary"
+                      disabled={roomsSet.isPending}
+                      onPress={async () => {
+                        setErrorMsg(null);
+                        try {
+                          await roomsSet.mutateAsync({
+                            ...roomsDraftBase(settings),
+                            addConnectionIds: [src.connectionId],
+                          });
+                          onToast(t('house.settings.saved'));
+                          setSub('main');
+                        } catch (err) {
+                          handleSaveError(err);
+                        }
+                      }}
+                    />
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
         ) : null}
 
         {settings && sub === 'rooms' ? (
@@ -564,8 +619,7 @@ function SettingsActionRow({
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 12,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
+        paddingVertical: 10,
         borderTopWidth: first ? 0 : 1,
         borderTopColor: theme.colors.line,
       }}
@@ -574,7 +628,7 @@ function SettingsActionRow({
         <Text size={15} weight={600}>
           {title}
         </Text>
-        <Text size={13} color={theme.colors.mut}>
+        <Text size={12.5} color={theme.colors.mut}>
           {sub}
         </Text>
       </View>
@@ -625,9 +679,7 @@ function MobileRoomsEditor({
       </View>
 
       <View style={{ gap: 8 }}>
-        <Text size={12} weight={600} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
-          {t('house.settings.groupLabel')}
-        </Text>
+        <HouseSectionLabel>{t('house.settings.groupLabel')}</HouseSectionLabel>
         {groups.map((g, idx) => (
           <View key={g.id ?? `g-${idx}`} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
             <TextInput
@@ -667,9 +719,7 @@ function MobileRoomsEditor({
       </View>
 
       <View style={{ gap: 8 }}>
-        <Text size={12} weight={600} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
-          {t('house.settings.roomLabel')}
-        </Text>
+        <HouseSectionLabel>{t('house.settings.roomLabel')}</HouseSectionLabel>
         {rooms.map((r, idx) => (
           <View key={r.id ?? `r-${idx}`} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
             <TextInput
@@ -977,9 +1027,7 @@ function MobileTempLimitsEditor({
   return (
     <View style={{ gap: 14 }}>
       <View style={{ gap: 8 }}>
-        <Text size={12} weight={600} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
-          {t('house.settings.tempUnit')}
-        </Text>
+        <HouseSectionLabel>{t('house.settings.tempUnit')}</HouseSectionLabel>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {(['C', 'F'] as const).map((u) => (
             <Button

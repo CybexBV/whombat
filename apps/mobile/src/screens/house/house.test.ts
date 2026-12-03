@@ -9,6 +9,7 @@ import { createFixtureServer } from '../../fixtures/fixture-server';
 import { appScreenUrlForPath, LINKING_SCREENS } from '../../navigation/routes';
 import { TAB_SYMBOLS } from '../../navigation/systemTabs';
 import { PAGE_ROUTES, pageOfRoute } from '../../settings/pages';
+import { houseLightLine } from './lightLine';
 
 describe('Whombat House on the phone', () => {
   it('adds the House tab after Inbox for the owner once a house exists and leaves tabs untouched without one', () => {
@@ -160,6 +161,29 @@ describe('Whombat House on the phone', () => {
     ]);
     expect(dropped.replaced).toBe(true);
     expect(dropped.panels.map((p) => p.id)).toEqual(['health']);
+  });
+
+  it('says why a light in the room sheet is on instead of calling it off', () => {
+    const state = {
+      available: true,
+      stale: false,
+      lastChanged: '2026-12-03T17:42:00.000Z',
+      on: true,
+      cause: {
+        kind: 'whombat' as const,
+        since: '2026-12-03T17:42:00.000Z',
+        olderThanDay: false,
+        byName: 'Sam',
+        automationName: null,
+        actionId: null,
+      },
+    };
+    const on = houseLightLine({ state }, true, 'en', 'Sam');
+    expect(on).not.toBe('Off');
+    expect(on).toContain('you');
+    expect(houseLightLine({ state }, true, 'nl', 'Sam')).not.toBe('Uit');
+    expect(houseLightLine({ state: { ...state, cause: null } }, true, 'en')).not.toBe('Off');
+    expect(houseLightLine({ state: { ...state, on: false } }, false, 'en')).toBe('Off');
   });
 
   it('serves House through the mobile fixture server when enabled and stays off by default', async () => {

@@ -19,6 +19,7 @@ import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
 import { Button } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
+import { HouseSectionLabel } from './HouseIcons';
 
 export function HouseSetupScreen() {
   const { slug } = useBurrowBase();
@@ -271,9 +272,7 @@ export function HouseSetupScreen() {
             </View>
             {groupsWithRooms.map((g) => (
               <View key={g.key} style={{ gap: 6 }}>
-                <Text size={12} weight={600} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
-                  {g.name}
-                </Text>
+                <HouseSectionLabel>{g.name}</HouseSectionLabel>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   {g.rooms.map((r) => (
                     <View
