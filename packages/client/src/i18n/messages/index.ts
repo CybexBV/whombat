@@ -16,6 +16,7 @@ import { EXPOSURE_PAGE_WORDS } from './exposure';
 import { GITHUB_SIGNIN_WORDS } from './github';
 import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
+import { HOUSE_HA_AUTOMATIONS_WORDS } from './houseHaAutomations';
 import { ACCOUNTS_WORDS, MANAGED_STATUS_WORDS } from './managedStatus';
 import { MEMBERS_WORDS } from './members';
 import { ONE_PASSKEY_WORDS } from './onePasskey';
@@ -51,6 +52,7 @@ const AREAS = [
   GITHUB_SIGNIN_WORDS,
   HOST_OPTION_WORDS,
   VAULT_ROW_WORDS,
+  HOUSE_HA_AUTOMATIONS_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,
   ...HOST_MANAGED_AREAS,

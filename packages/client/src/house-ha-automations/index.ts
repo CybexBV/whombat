@@ -1,0 +1,334 @@
+/**
+ * Bringing Home Assistant’s automations into Whombat, in the apps (shared by web and phone, DOM-free): whether the
+ * section is there for this viewer, a refusal’s code, cache invalidation, and every code the server sends phrased in
+ * the viewer’s language, including the plain-words breakdown of what an automation does.
+ *
+ * React hooks live in `@whombat/client/house-ha-automations/react`.
+ */
+import type { QueryClient } from '@tanstack/query-core';
+import type {
+  HouseAllowlistRefusalCode,
+  HouseErrorCode,
+  HouseHaChange,
+  HouseHaHelperCurrent,
+  HouseHaPlainSummary,
+  HouseHaProposalStatus,
+  HouseHaReason,
+  HouseHaSummaryCondition,
+  HouseHaSummaryStep,
+  HouseHaSummaryTrigger,
+  HouseHaSwitchOffOutcome,
+} from '@whombat/core';
+import { interpolate, resolveLanguage } from '@whombat/core/i18n';
+import { HOUSE_HA_AUTOMATIONS_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import { houseInventoryRefusal } from '../house-inventory/index';
+import { clientTree } from '../i18n/catalog';
+import { HOUSE_HA_AUTOMATIONS_WORDS } from '../i18n/messages/houseHaAutomations';
+import { queryKeys } from '../query/keys';
+
+export interface HouseHaAutomationsAvailableInput {
+  /** Negotiated session protocol version. */
+  protocol: ProtocolVersion | null | undefined;
+  /** True only for the box owner: members never see Home Assistant’s automations. */
+  owner: boolean;
+}
+
+/** Whether the Home Assistant automations section is there for this viewer on this box. */
+export function houseHaAutomationsAvailable(input: HouseHaAutomationsAvailableInput): boolean {
+  return input.owner && protocolAtLeast(input.protocol, HOUSE_HA_AUTOMATIONS_MINOR);
+}
+
+/** The declared `HouseErrorCode` of a refused `house.haAutomations.*` op, or null. */
+export function houseHaAutomationsRefusal(err: unknown): HouseErrorCode | null {
+  return houseInventoryRefusal(err);
+}
+
+/** Re-reads the proposal and item pages, and the inventory (which shows what moved). */
+export function invalidateHouseHaAutomations(qc: QueryClient): void {
+  void qc.invalidateQueries({ queryKey: queryKeys.scope('house.haAutomations.read') });
+  void qc.invalidateQueries({ queryKey: queryKeys.scope('house.haAutomations.detail') });
+  void qc.invalidateQueries({ queryKey: queryKeys.scope('house.inventory.read') });
+}
+
+type Words = ReturnType<typeof readWords>;
+
+function readWords(locale?: string | null) {
+  return clientTree(locale, HOUSE_HA_AUTOMATIONS_WORDS);
+}
+
+function numberText(locale: string, n: number): string {
+  return new Intl.NumberFormat(locale === 'nl' ? 'nl-NL' : 'en-GB', { maximumFractionDigits: 2 }).format(n);
+}
+
+function durationText(w: Words, seconds: number): string {
+  if (seconds % 3600 === 0) return w.summary.hours(seconds / 3600);
+  if (seconds % 60 === 0) return w.summary.minutes(seconds / 60);
+  return w.summary.seconds(seconds);
+}
+
+function withDuration(w: Words, text: string, seconds: number | undefined): string {
+  return seconds ? interpolate(w.summary.forDuration, { text, duration: durationText(w, seconds) }) : text;
+}
+
+function listText(w: Words, items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  return `${items.slice(0, -1).join(', ')} ${w.summary.and} ${items.at(-1)}`;
+}
+
+function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
+  const s = w.summary.trigger;
+  const num = (n: number) => numberText(lang, n);
+  switch (t.kind) {
+    case 'state':
+      return withDuration(
+        w,
+        t.from !== undefined
+          ? interpolate(s.stateFrom, { target: t.targetName, from: t.from, to: t.to })
+          : interpolate(s.state, { target: t.targetName, to: t.to }),
+        t.forSeconds,
+      );
+    case 'numeric': {
+      const base =
+        t.above !== undefined && t.below !== undefined
+          ? interpolate(s.between, { target: t.targetName, above: num(t.above), below: num(t.below) })
+          : t.above !== undefined
+            ? interpolate(s.above, { target: t.targetName, above: num(t.above) })
+            : interpolate(s.below, { target: t.targetName, below: num(t.below ?? 0) });
+      return withDuration(w, base, t.forSeconds);
+    }
+    case 'sun': {
+      if (t.offsetMinutes === 0) return t.event === 'sunrise' ? s.sunrise : s.sunset;
+      return interpolate(t.event === 'sunrise' ? s.sunriseOffset : s.sunsetOffset, {
+        offset: durationText(w, Math.abs(t.offsetMinutes) * 60),
+        direction: t.offsetMinutes < 0 ? s.before : s.after,
+      });
+    }
+    case 'schedule':
+      return t.scheduleKind === 'interval' && t.everyMinutes
+        ? s.every(t.everyMinutes)
+        : interpolate(s.cron, { expr: t.expr ?? '' });
+    case 'event':
+      return t.eventKind
+        ? interpolate(s.eventKind, { target: t.targetName, event: t.eventKind })
+        : interpolate(s.event, { target: t.targetName });
+    case 'presence': {
+      const text =
+        t.event === 'everyone_away'
+          ? s.everyoneAway
+          : t.event === 'first_home'
+            ? s.firstHome
+            : t.personName
+              ? interpolate(t.event === 'arrives' ? s.arrives : s.leaves, { person: t.personName })
+              : t.event === 'arrives'
+                ? s.someoneArrives
+                : s.someoneLeaves;
+      return withDuration(w, text, t.forSeconds);
+    }
+    case 'helper': {
+      const helper = t.helperName;
+      if (t.change === 'timer') return interpolate(s.timer[t.event ?? 'finished'], { helper });
+      if (t.change === 'mode') {
+        if (t.to === undefined) return interpolate(s.helperChanges, { helper });
+        return interpolate(t.to ? s.helperOn : s.helperOff, { helper });
+      }
+      if (t.above !== undefined) return interpolate(s.helperAbove, { helper, above: num(t.above) });
+      if (t.below !== undefined) return interpolate(s.helperBelow, { helper, below: num(t.below) });
+      return interpolate(s.helperChanges, { helper });
+    }
+  }
+}
+
+function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition): string {
+  const s = w.summary.condition;
+  const num = (n: number) => numberText(lang, n);
+  switch (c.kind) {
+    case 'state':
+      return interpolate(c.negated ? s.isNot : s.is, {
+        target: c.targetName,
+        values: c.values.join('” / “'),
+      });
+    case 'numeric':
+      if (c.above !== undefined && c.below !== undefined) {
+        return interpolate(s.between, { target: c.targetName, above: num(c.above), below: num(c.below) });
+      }
+      if (c.above !== undefined) return interpolate(s.above, { target: c.targetName, above: num(c.above) });
+      return interpolate(s.below, { target: c.targetName, below: num(c.below ?? 0) });
+    case 'presence':
+      if (c.match === 'anyone_home') return s.anyoneHome;
+      if (c.match === 'everyone_away') return s.everyoneAway;
+      return interpolate(c.match === 'person_home' ? s.personHome : s.personAway, {
+        person: c.personName ?? '',
+      });
+    case 'time': {
+      const parts: string[] = [];
+      if (c.after && c.before) parts.push(interpolate(s.timeBetween, { after: c.after, before: c.before }));
+      else if (c.after) parts.push(interpolate(s.after, { time: c.after }));
+      else if (c.before) parts.push(interpolate(s.before, { time: c.before }));
+      if (c.days?.length) {
+        const names = c.days.map((d) => w.summary.days[String(d) as keyof typeof w.summary.days]);
+        parts.push(interpolate(s.onDays, { days: listText(w, names) }));
+      }
+      return parts.join(' · ');
+    }
+    case 'sun': {
+      if (c.is) return c.is === 'day' ? s.day : s.night;
+      const parts: string[] = [];
+      if (c.after) parts.push(interpolate(s.afterSun, { sun: s[c.after] }));
+      if (c.before) parts.push(interpolate(s.beforeSun, { sun: s[c.before] }));
+      return parts.join(' · ');
+    }
+    case 'helper': {
+      const helper = c.helperName;
+      if (c.check === 'mode') return interpolate(c.is === false ? s.helperOff : s.helperOn, { helper });
+      if (c.check === 'timer') {
+        return interpolate(s.helperTimer, {
+          helper,
+          status: w.summary.helperValue.timer[c.status ?? 'running'],
+        });
+      }
+      if (c.equals !== undefined) return interpolate(s.helperEquals, { helper, value: num(c.equals) });
+      if (c.above !== undefined) return interpolate(s.helperAbove, { helper, above: num(c.above) });
+      return interpolate(s.helperBelow, { helper, below: num(c.below ?? 0) });
+    }
+    case 'logic':
+      return s[c.operator](c.count);
+  }
+}
+
+function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
+  const s = w.summary.step;
+  const num = (n: number) => numberText(lang, n);
+  switch (step.kind) {
+    case 'capability': {
+      const target = step.targetName;
+      const cmd = step.command;
+      let text: string;
+      switch (cmd.kind) {
+        case 'turn_on':
+          text =
+            cmd.brightness !== undefined
+              ? interpolate(s.turnOnBrightness, { target, brightness: num(cmd.brightness) })
+              : interpolate(s.turnOn, { target });
+          break;
+        case 'turn_off':
+          text = interpolate(s.turnOff, { target });
+          break;
+        case 'toggle':
+          text = interpolate(s.toggle, { target });
+          break;
+        case 'set_brightness':
+          text = interpolate(s.brightness, { target, brightness: num(cmd.brightness) });
+          break;
+        case 'set_color_temp':
+          text = interpolate(s.colorTemp, { target, kelvin: String(cmd.colorTempK) });
+          break;
+        case 'set_color':
+          text = interpolate(s.color, { target });
+          break;
+        case 'set_cover':
+          text =
+            cmd.command === 'open'
+              ? interpolate(s.coverOpen, { target })
+              : cmd.command === 'close'
+                ? interpolate(s.coverClose, { target })
+                : cmd.command === 'stop'
+                  ? interpolate(s.coverStop, { target })
+                  : interpolate(s.coverPosition, { target, position: num(cmd.position ?? 0) });
+          break;
+        case 'set_temperature':
+          text = interpolate(s.temperature, { target, temperature: num(cmd.temperature) });
+          break;
+        case 'set_climate_mode':
+          text = interpolate(s.climateMode, { target, mode: cmd.mode });
+          break;
+        case 'press':
+          text = interpolate(s.press, { target });
+          break;
+        case 'activate_scene':
+          text = interpolate(s.activateScene, { target });
+          break;
+        case 'set_value':
+          text = interpolate(s.setValue, {
+            target,
+            value: typeof cmd.value === 'number' ? num(cmd.value) : cmd.value,
+          });
+          break;
+        default:
+          text = interpolate(s.door, { target });
+      }
+      return withDuration(w, text, step.durationSeconds);
+    }
+    case 'scene':
+      return interpolate(s.scene, { scene: step.sceneName });
+    case 'sequence':
+      return interpolate(s.sequence, { sequence: step.sequenceName });
+    case 'helper': {
+      const op = step.operation;
+      const value = op.op === 'number_set' ? num(op.value) : '';
+      return interpolate(s.helper[op.op], { helper: step.helperName, value });
+    }
+    case 'wait':
+      return interpolate(s.wait, { duration: durationText(w, step.seconds) });
+    case 'notify':
+      return interpolate(s.notify, { message: step.message });
+  }
+}
+
+function helperNowText(w: Words, lang: string, current: HouseHaHelperCurrent): string {
+  const v = w.summary.helperValue;
+  let value: string;
+  switch (current.kind) {
+    case 'mode':
+      value = current.option ?? (current.on ? v.on : v.off);
+      break;
+    case 'number':
+      value = `${numberText(lang, current.value)}${current.unit ? ` ${current.unit}` : ''}`;
+      break;
+    case 'timer':
+      value = `${v.timer[current.status]} · ${durationText(w, current.durationSeconds)}`;
+      break;
+    default:
+      value = current.state;
+  }
+  return interpolate(w.helperNow, { value });
+}
+
+export interface HouseHaSummaryText {
+  triggers: string[];
+  conditions: string[];
+  steps: string[];
+  /** A helper’s value when Home Assistant was read (“Now: on”), or null. */
+  helperNow: string | null;
+}
+
+/** The Home Assistant automations section’s words, and every server code phrased, in a locale. */
+export function houseHaAutomationsText(locale?: string | null) {
+  const w = readWords(locale);
+  const lang = resolveLanguage(locale);
+  return {
+    ...w,
+    readAt: (time: string) => interpolate(w.readAt, { time }),
+    haName: (name: string) => interpolate(w.haName, { name }),
+    alsoNeeds: (names: readonly string[]) => interpolate(w.alsoNeeds, { names: listText(w, names) }),
+    bothOnSince: (time: string) => interpolate(w.bothOnSince, { time }),
+    removeConfirm: (name: string) => interpolate(w.removeConfirm, { name }),
+    statusLabel: (status: HouseHaProposalStatus) => w.status[status],
+    /** One reason it stays in Home Assistant; an allowlist refusal says exactly which rule. */
+    reasonText: (reason: Pick<HouseHaReason, 'code' | 'allowlistCode'>) =>
+      reason.allowlistCode ? w.allowlist[reason.allowlistCode] : w.reasons[reason.code],
+    allowlistText: (code: HouseAllowlistRefusalCode) => w.allowlist[code],
+    changeText: (change: Pick<HouseHaChange, 'code'>) => w.changes[change.code],
+    switchOutcomeText: (outcome: HouseHaSwitchOffOutcome) => w.switchOutcome[outcome],
+    /** A refused op in words (`failed` when the server sent no known code). */
+    refusalText: (err: unknown) => {
+      const code = houseHaAutomationsRefusal(err);
+      return code && code in w.errors ? w.errors[code as keyof typeof w.errors] : w.errors.failed;
+    },
+    describeSummary: (summary: HouseHaPlainSummary): HouseHaSummaryText => ({
+      triggers: summary.triggers.map((t) => triggerText(w, lang, t)),
+      conditions: summary.conditions.map((c) => conditionText(w, lang, c)),
+      steps: summary.steps.map((s) => stepText(w, lang, s)),
+      helperNow: summary.helperCurrent ? helperNowText(w, lang, summary.helperCurrent) : null,
+    }),
+  };
+}
