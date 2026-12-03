@@ -512,7 +512,7 @@ const creditOf = (
     kind: 'purchase_credit_note',
     issueDate,
     invoiceNumber,
-    creditedInvoiceNumber: invoiceNumber.replace(/-[A-Z]$/, ''),
+    creditedInvoiceNumber: invoiceNumber.replace(/-[a-z]$/, ''),
     relatedDossierId: invoice,
     net: 5_000,
     vat: 1_050,
@@ -558,7 +558,7 @@ describe('what a scheme change leaves behind', () => {
       adminId,
       counterpartyId: hotel,
       issueDate: '2026-05-04',
-      invoiceNumber: 'HOT-1',
+      invoiceNumber: 'hot-1',
       net: 10_000,
       vat: 1_900,
       vatRate: '19',
@@ -590,9 +590,9 @@ describe('what a scheme change leaves behind', () => {
       ],
     });
     const supplier = await party(adminId, 'Voorbeeld Stoelen B.V.');
-    const invoice = await invoiceOf(adminId, supplier, 'CM-1', '2026-05-01');
-    const editedCredit = await creditOf(adminId, supplier, invoice, 'CM-1-C', '2026-07-15');
-    const untouchedCredit = await creditOf(adminId, supplier, invoice, 'CM-1-D', '2026-07-16');
+    const invoice = await invoiceOf(adminId, supplier, 'cm-1', '2026-05-01');
+    const editedCredit = await creditOf(adminId, supplier, invoice, 'cm-1-c', '2026-07-15');
+    const untouchedCredit = await creditOf(adminId, supplier, invoice, 'cm-1-d', '2026-07-16');
     const invoiceDraft = await draftForDossier(invoice);
     expect(books(invoiceDraft.lines, 'none')).toBe(true);
     const editedDraft = await draftForDossier(editedCredit);
@@ -619,8 +619,8 @@ describe('what a scheme change leaves behind', () => {
   it('makes an unedited credit note again when its invoice is set to no VAT', async () => {
     const adminId = await korBusiness('SetVatCredit', { vatFiling: 'returns', vatSchemes: standardOnly });
     const supplier = await party(adminId, 'Voorbeeld Lampen B.V.');
-    const invoice = await invoiceOf(adminId, supplier, 'SV-1', '2026-04-10');
-    const credit = await creditOf(adminId, supplier, invoice, 'SV-1-C', '2026-07-15');
+    const invoice = await invoiceOf(adminId, supplier, 'sv-1', '2026-04-10');
+    const credit = await creditOf(adminId, supplier, invoice, 'sv-1-c', '2026-07-15');
     const invoiceDraft = await draftForDossier(invoice);
     const posted = await apiCall('finance.proposalsApprove', {
       params: { proposalId: invoiceDraft.id },
@@ -647,7 +647,7 @@ describe('what a scheme change leaves behind', () => {
   it('holds a full-amount draft of a purchase that shows VAT once the VAT answer is cleared', async () => {
     const adminId = await korBusiness('ClearedGross');
     const supplier = await party(adminId, 'Voorbeeld Bureau B.V.');
-    const dossier = await invoiceOf(adminId, supplier, 'CG-1', '2026-04-10');
+    const dossier = await invoiceOf(adminId, supplier, 'cg-1', '2026-04-10');
     const draft = await draftForDossier(dossier);
     expect(books(draft.lines, 'none')).toBe(true);
     expect((await editDescription(draft, 'Bureau')).status).toBe('ok');
@@ -669,7 +669,7 @@ describe('what a scheme change leaves behind', () => {
       vatSchemes: standardOnly,
     });
     const supplier = await party(adminId, 'Voorbeeld Gereedschap B.V.');
-    const draft = await draftForDossier(await invoiceOf(adminId, supplier, 'RKS-1', '2026-09-10'));
+    const draft = await draftForDossier(await invoiceOf(adminId, supplier, 'rks-1', '2026-09-10'));
     const posted = await approve(draft);
     if (posted.status !== 'ok') throw new Error('purchase not booked');
     // What an older release left: a purchase booked in September, then a first KOR answer in October, no periods.
@@ -718,7 +718,7 @@ describe('what a scheme change leaves behind', () => {
   it('makes an older release’s split drafts on KOR days again once, after the update', async () => {
     const adminId = await korBusiness('OlderKor', { vatFiling: 'returns', vatSchemes: standardOnly });
     const supplier = await party(adminId, 'Voorbeeld Papier B.V.');
-    const dossier = await invoiceOf(adminId, supplier, 'OK-1', '2026-04-10');
+    const dossier = await invoiceOf(adminId, supplier, 'ok-1', '2026-04-10');
     expect(splits((await draftForDossier(dossier)).lines)).toBe(true);
     // What an older release left: KOR from the books' first day, no dated periods, and its split draft.
     await db().delete(financeVatSchemes).where(eq(financeVatSchemes.adminId, adminId));
@@ -757,8 +757,8 @@ describe('what a scheme change leaves behind', () => {
   it('never replaces a draft that was edited or booked after it was read', async () => {
     const adminId = await korBusiness('Guarded');
     const supplier = await party(adminId, 'Voorbeeld Kabel B.V.');
-    const editedDossier = await invoiceOf(adminId, supplier, 'G-1', '2026-04-10');
-    const bookedDossier = await invoiceOf(adminId, supplier, 'G-2', '2026-04-11');
+    const editedDossier = await invoiceOf(adminId, supplier, 'g-1', '2026-04-10');
+    const bookedDossier = await invoiceOf(adminId, supplier, 'g-2', '2026-04-11');
     const read1 = await draftForDossier(editedDossier);
     const read2 = await draftForDossier(bookedDossier);
     expect((await editDescription(read1, 'Kabels')).status).toBe('ok');
@@ -813,7 +813,7 @@ describe('what a scheme change leaves behind', () => {
     const today = await serverToday();
     const adminId = await korBusiness('DeductsInKor', { vatFiling: 'returns', vatSchemes: standardOnly });
     const supplier = await party(adminId, 'Voorbeeld Printers B.V.');
-    const draft = await draftForDossier(await invoiceOf(adminId, supplier, 'DK-1', today));
+    const draft = await draftForDossier(await invoiceOf(adminId, supplier, 'dk-1', today));
     expect(splits(draft.lines)).toBe(true);
     expect((await approve(draft)).status).toBe('ok');
     await apiCall('finance.administrationsUpdate', {
