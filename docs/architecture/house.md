@@ -189,3 +189,34 @@ commit pipeline in commit-then-act form:
   sequence gaps and reconnects keep `cancelRefetch: false`. `HouseWatchReporter` flushes again whenever an in-flight
   watch ends unsent while the session is open and the wanted room differs from what the server was told, and every
   session ready (new or resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
+
+## Apple Home bridge (`apps/house/src/homekit/`)
+
+- The house service exposes an opt-in Apple Home bridge built on `hap-nodejs` (Apache-2.0) and `@homebridge/ciao`
+  (`apps/house/src/homekit/bridge.ts`, `accessory.ts`, `services-controls.ts`, `services-sensors.ts`, `policy.ts`,
+  `convert.ts`, `storage.ts`). It is a self-contained module with injected inputs (`@whombat/core` house snapshots, a
+  push or `AsyncIterable` event stream, `act`, `HomeKitStorage`, exposure picks, allocated listener-block `port`, and
+  required home-network `bind` interfaces) and should be imported lazily when enabled because `hap-nodejs` loads
+  `source-map-support/register` at import time.
+- **Exposure and safety**: nothing is exposed by default. Everyday devices come from `exposedDeviceIds` (excluding
+  unclassified switches/covers, `button` action entities, hidden/gone/unplaced/technical/owner-only devices); doors,
+  locks, gates, garage doors, door contacts, and the alarm require a separate `doors.exposedDeviceIds` pick and default
+  to `'read_only'` (`'safe_only'` permits lock, close, and arm only; `'allow_act'` is an explicit opt-in that routes
+  through `house.door`, while pulse doors and code-protected locks/alarms always stay read-only). Every write executes
+  through the injected `act` path as the Apple Home principal so Whombat's permissions, climate limits, and action
+  records apply. Unavailable, stale, or unknown states update HAP characteristics with
+  `HapStatusError(SERVICE_COMMUNICATION_FAILURE)` rather than falling back to off, closed, clear, or disarmed.
+- **Mapping and stability**: maps lights (on, brightness, mired colour temperature, HSV ↔ RGB, coalescing parallel HAP
+  writes in one microtask), everyday switches and outlets, fans (on/off), everyday covers (position, horizontal tilt,
+  hold), thermostats (°C/°F ↔ HAP °C, owner climate limits, mode writable only when `modeActedWith === 'use'`),
+  sensors (temperature, humidity, lux, contact, motion/occupancy, leak, smoke, CO), locks, door/garage covers, and
+  alarms (including `armed_vacation`, `armed_custom_bypass`, `armed_night`, `arming`/`pending`, `disarming`, and
+  `triggered`). Accessory names prefix the room name without duplicating it; UUIDs derive from `HouseDeviceId` and
+  service subtypes from `HouseCapabilityId`; partial snapshots keep already-bridged devices as unavailable rather than
+  removing them; and the 149-accessory HAP cap preserves already-bridged devices first.
+- **Pairing, storage, and networking**: a MAC-routed `HAPStorage` adapter stores bridge identity, long-term keys,
+  paired controllers, and the AID/IID cache as UTF-8 JSON strings in the host's sealed `HomeKitStorage` (never creating
+  `node-persist` disk files), clearing stale keys whenever a new identity is minted. The network transport binds `ciao`
+  mDNS to the required `bind` interfaces (while `hap-nodejs` listens on `0.0.0.0`/`::` behind the house service's
+  firewall), catches TCP listen errors with a timeout, serializes `start`/`stop`/`rebind`/`unpair`/`reset`, unlinks
+  rebuilt accessories' `ControllerStorage`, and exposes the setup code and `X-HM://` QR payload.
