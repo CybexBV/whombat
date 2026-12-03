@@ -40,7 +40,7 @@ import {
   CURRENT_ACCOUNT_LIMIT_CENTS,
   currentAccountLimitForYear,
 } from './answers.js';
-import { addMonths, fiscalYearOf, fiscalYearRange } from './periods.js';
+import { addMonths, fiscalYearOf, fiscalYearRange, isCalendarDate } from './periods.js';
 
 interface YearEndTopicSpec {
   topic: YearEndTopic;
@@ -105,6 +105,26 @@ export function yearEndTopicsOfFields(fields: Iterable<string>): YearEndTopic[] 
 }
 
 /**
+ * The follow-ups these answers don't ask, as the card hides them: private kilometres and the trip log without a business
+ * car, business kilometres without an own car, the room's entrance without a room at home, the list without a purchase,
+ * the dividend's details without a dividend, and the owner's 31 December amount without a way it stood.
+ */
+export function yearEndUnaskedFollowUps(a: YearEndAnswers): Set<keyof YearEndAnswers> {
+  const out = new Set<keyof YearEndAnswers>();
+  const add = (...fields: (keyof YearEndAnswers)[]) => {
+    for (const f of fields) out.add(f);
+  };
+  if (a.car !== 'business') add('carPrivateKm', 'carTripLog');
+  if (a.car !== 'own') add('carBusinessKm');
+  if (a.homeOffice !== true) add('homeOfficeSelfContained');
+  if (a.assets !== true) add('assetsList');
+  if (a.dividend !== true) add('dividendDate', 'dividendAmount', 'dividendReturnFiled');
+  if (a.currentAccountEnd !== 'owner_owes' && a.currentAccountEnd !== 'bv_owes')
+    add('currentAccountEndAmount');
+  return out;
+}
+
+/**
  * The answers as stored: the form's own questions only, and a follow-up only under the answer that asks it (private
  * kilometres only with a business car, the dividend's day only with a dividend). Null and missing fields go.
  */
@@ -114,17 +134,21 @@ export function cleanYearEndAnswers(answers: YearEndAnswers, formKind: FormKind 
   for (const [k, v] of Object.entries(answers)) {
     if (keep.has(k) && given(v) && v !== '') out[k] = v;
   }
-  const drop = (...fields: (keyof YearEndAnswers)[]) => {
-    for (const f of fields) delete out[f];
-  };
-  if (out.car !== 'business') drop('carPrivateKm', 'carTripLog');
-  if (out.car !== 'own') drop('carBusinessKm');
-  if (out.homeOffice !== true) drop('homeOfficeSelfContained');
-  if (out.assets !== true) drop('assetsList');
-  if (out.dividend !== true) drop('dividendDate', 'dividendAmount', 'dividendReturnFiled');
-  if (out.currentAccountEnd !== 'owner_owes' && out.currentAccountEnd !== 'bv_owes')
-    drop('currentAccountEndAmount');
+  for (const f of yearEndUnaskedFollowUps(out as YearEndAnswers)) delete out[f];
   return out as YearEndAnswers;
+}
+
+/**
+ * Whether a dividend's day can't be kept for a fiscal year `[from, to]`: not a real calendar day (the wire's date
+ * pattern lets 30 February through) or outside the year's days. Read on the answers as they will be stored, so a day
+ * left under a *No* is dropped, not checked.
+ */
+export function yearEndDividendDayWrong(
+  day: string | null | undefined,
+  year: { from: string; to: string },
+): boolean {
+  if (day === null || day === undefined || day === '') return false;
+  return !isCalendarDate(day) || day < year.from || day > year.to;
 }
 
 /**

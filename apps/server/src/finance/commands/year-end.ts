@@ -13,6 +13,7 @@ import {
   mergeYearEndAnswers,
   yearEndBeforeBooks,
   yearEndDecember31Ended,
+  yearEndDividendDayWrong,
   yearEndOpenFor,
   yearEndProgress,
   yearEndWindow,
@@ -43,15 +44,6 @@ export const financeYearEndSave = financeCommand({
     const admin = await administration(tx, ctx.burrow.id, input.administrationId);
     const at = { today: dayIn(ctx.now, ctx.burrow.timeZone), timeZone: ctx.burrow.timeZone };
     const { today } = at;
-    // Only a year whose checklist has opened: from its last quarter, never before the books' first year.
-    if (yearEndBeforeBooks(input.fiscalYear, admin))
-      throw badRequest(
-        `This business’s books start on ${admin.startDate}, so there are no questions for an earlier year.`,
-      );
-    if (!yearEndOpenFor(input.fiscalYear, today, admin)) {
-      const { opensOn } = yearEndWindow(input.fiscalYear, admin.fiscalYearStartMonth);
-      throw badRequest(`This year’s questions open on ${opensOn}.`);
-    }
     const [row] = await tx
       .select()
       .from(financeYearEnds)
@@ -76,18 +68,28 @@ export const financeYearEndSave = financeCommand({
       );
       throw staleError(current as unknown as JsonObject);
     }
+    // Only a year whose checklist has opened: from its last quarter, never before the books' first year. Checked after
+    // staleness, so a fiscal year moved in Settings while the owner typed answers with the checklist as it is now.
+    if (yearEndBeforeBooks(input.fiscalYear, admin))
+      throw badRequest(
+        `This business’s books start on ${admin.startDate}, so there are no questions for an earlier year.`,
+      );
+    if (!yearEndOpenFor(input.fiscalYear, today, admin)) {
+      const { opensOn } = yearEndWindow(input.fiscalYear, admin.fiscalYearStartMonth);
+      throw badRequest(`This year’s questions open on ${opensOn}.`);
+    }
     // No figure for a day that hasn't ended: what the account stands at on 31 December is known only after it.
     const typed = input.answers.currentAccountEnd ?? input.answers.currentAccountEndAmount ?? null;
     if (typed !== null && !yearEndDecember31Ended(input.fiscalYear, today))
       throw badRequest('The current account on 31 December can be given once that day has passed.');
-    // A dividend is asked about the year it was made available in, so its day lies inside that fiscal year.
-    const paidOn = input.answers.dividendDate;
-    if (paidOn && (paidOn < from || paidOn > to))
-      throw badRequest(`The dividend’s day lies inside this fiscal year, from ${from} to ${to}.`);
     // The form's own fields sent replace theirs and null clears one, then they are cleaned (a follow-up only under its
     // answer); stored answers outside the form (another form's, a newer app's) stay as they were for the day they
     // count again, and a field outside the form is never taken from the save.
     const answers: YearEndAnswers = mergeYearEndAnswers(row?.answers ?? {}, input.answers, formKind);
+    // A dividend is asked about the year it was made available in, so the day kept lies inside that fiscal year; one
+    // sent under a *No* is dropped above, not checked.
+    if (yearEndDividendDayWrong(answers.dividendDate, { from, to }))
+      throw badRequest(`The dividend’s day is a day inside this fiscal year, from ${from} to ${to}.`);
     const handedOverAt =
       input.handedOver === undefined
         ? (row?.handedOverAt ?? null)

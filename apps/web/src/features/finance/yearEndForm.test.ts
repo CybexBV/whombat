@@ -9,6 +9,7 @@ import { yearEndTopicsFor } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
   afterYearEndSave,
+  badDividendDay,
   editedAnswers,
   leftOutEdits,
   newerYearEnd,
@@ -130,6 +131,26 @@ describe('what a save sends', () => {
       { dgaSalary: 5_800_000 },
     );
     expect(sent).toEqual({ car: null, note: 'Moved', dgaSalary: 5_800_000 });
+  });
+
+  it('leaves out a follow-up its answer no longer asks, such as the dividend’s day under a No', () => {
+    const fields = new Set(['dividend', 'dividendDate']);
+    const edited = new Set(['dividend', 'dividendDate']);
+    expect(editedAnswers(edited, fields, { dividend: false, dividendDate: '2027-01-15' }, {})).toEqual({
+      dividend: false,
+    });
+    expect(editedAnswers(edited, fields, { dividend: true, dividendDate: '2026-06-01' }, {})).toEqual({
+      dividend: true,
+      dividendDate: '2026-06-01',
+    });
+  });
+
+  it('marks a dividend day on screen outside the fiscal year or not on the calendar, never a hidden one', () => {
+    const c = checklist();
+    expect(badDividendDay(c, { dividend: true, dividendDate: '2027-01-15' })).toBe(true);
+    expect(badDividendDay(c, { dividend: true, dividendDate: '2026-02-30' })).toBe(true);
+    expect(badDividendDay(c, { dividend: true, dividendDate: '2026-06-01' })).toBe(false);
+    expect(badDividendDay(c, { dividend: false, dividendDate: '2027-01-15' })).toBe(false);
   });
 });
 

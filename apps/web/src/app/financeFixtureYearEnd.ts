@@ -18,6 +18,7 @@ import {
   yearEndBalances,
   yearEndBeforeBooks,
   yearEndDecember31Ended,
+  yearEndDividendDayWrong,
   yearEndHasAnswers,
   yearEndInRange,
   yearEndMeasure,
@@ -194,8 +195,6 @@ export async function fixtureYearEnd(
   const b = JSON.parse(await req.text()) as FinanceYearEndSaveBody;
   const admin = world.admins.find((a) => a.id === b.administrationId);
   if (!admin) return refuse(404, 'not_found', 'Not here.');
-  if (yearEndBeforeBooks(b.fiscalYear, admin)) return refuse(400, 'bad_request', 'before_books');
-  if (!yearEndOpenFor(b.fiscalYear, today, admin)) return refuse(400, 'bad_request', 'not_open');
   const store = storeOf(world);
   const row = store.get(key(admin.id, b.fiscalYear));
   if (
@@ -209,16 +208,18 @@ export async function fixtureYearEnd(
       current: viewOf(world, admin, b.fiscalYear, today),
     });
   }
+  // As the box: staleness first, so a fiscal year moved meanwhile answers with the checklist as it is now.
+  if (yearEndBeforeBooks(b.fiscalYear, admin)) return refuse(400, 'bad_request', 'before_books');
+  if (!yearEndOpenFor(b.fiscalYear, today, admin)) return refuse(400, 'bad_request', 'not_open');
   const typed = b.answers.currentAccountEnd ?? b.answers.currentAccountEndAmount ?? null;
   if (typed !== null && !yearEndDecember31Ended(b.fiscalYear, today))
     return refuse(400, 'bad_request', 'december31_not_ended');
-  const w = yearEndWindow(b.fiscalYear, admin.fiscalYearStartMonth);
-  const paidOn = b.answers.dividendDate;
-  if (paidOn && (paidOn < w.from || paidOn > w.to))
+  const answers = mergeYearEndAnswers(row?.answers ?? {}, b.answers, admin.formKind ?? null);
+  if (yearEndDividendDayWrong(answers.dividendDate, yearEndWindow(b.fiscalYear, admin.fiscalYearStartMonth)))
     return refuse(400, 'bad_request', 'dividend_outside_year');
   const now = new Date().toISOString();
   store.set(key(admin.id, b.fiscalYear), {
-    answers: mergeYearEndAnswers(row?.answers ?? {}, b.answers, admin.formKind ?? null),
+    answers,
     handedOverAt:
       b.handedOver === undefined
         ? (row?.handedOverAt ?? null)

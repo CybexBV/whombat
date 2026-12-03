@@ -5,7 +5,12 @@
  * it was on its way.
  */
 import type { FinanceYearEnd, FormKind, YearEndAnswers } from '@whombat/core';
-import { currencyExponent, yearEndFieldsFor } from '@whombat/core/finance';
+import {
+  currencyExponent,
+  yearEndDividendDayWrong,
+  yearEndFieldsFor,
+  yearEndUnaskedFollowUps,
+} from '@whombat/core/finance';
 import { decimalText, typedAmount } from './model';
 
 /** Answers the form keeps as typed text until they are saved: counts and amounts. */
@@ -19,6 +24,8 @@ export const YEAR_END_NUMBERS = [
 ] as const;
 export type YearEndNumber = (typeof YEAR_END_NUMBERS)[number];
 export type YearEndTexts = Record<YearEndNumber, string>;
+/** The fields the card checks before a save and marks when they can't go: the numbers and the dividend's day. */
+export type YearEndChecked = YearEndNumber | 'dividendDate';
 
 /** The form of one checklist: the checklist it is based on and what the owner changed on it since. */
 export interface YearEndForm {
@@ -123,8 +130,19 @@ export function readNumbers(
 }
 
 /**
- * What a save sends: only the fields the owner changed that this form holds, a number only while it shows (read by
- * `readNumbers`), an emptied answer as null.
+ * Whether the dividend's day on screen can't be saved to this checklist: not a day of its fiscal year (the box refuses it
+ * too). Only while the checklist asks about a dividend and the answer is *Yes*: a hidden day isn't sent.
+ */
+export function badDividendDay(c: FinanceYearEnd, draft: YearEndAnswers): boolean {
+  return (
+    c.topics.includes('dividend') && draft.dividend === true && yearEndDividendDayWrong(draft.dividendDate, c)
+  );
+}
+
+/**
+ * What a save sends: only the fields the owner changed that this form holds and shows, a number only while it shows
+ * (read by `readNumbers`), an emptied answer as null. A follow-up its answer no longer asks (the dividend's day under a
+ * *No*) stays home: the box would drop it anyway.
  */
 export function editedAnswers(
   edited: ReadonlySet<string>,
@@ -133,8 +151,9 @@ export function editedAnswers(
   numbers: Partial<Record<YearEndNumber, number | null>>,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
+  const unasked: ReadonlySet<string> = yearEndUnaskedFollowUps(draft);
   for (const key of edited) {
-    if (!fields.has(key)) continue;
+    if (!fields.has(key) || unasked.has(key)) continue;
     if (isNumber(key)) {
       if (key in numbers) out[key] = numbers[key] ?? null;
     } else out[key] = (draft as Record<string, unknown>)[key] ?? null;

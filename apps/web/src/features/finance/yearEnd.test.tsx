@@ -9,7 +9,7 @@
  * books have none for it, and goes to the accountant with one button; an older box (minor 47) shows neither and is
  * never asked.
  */
-import { waitFor, within } from '@testing-library/react';
+import { fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { api } from '@whombat/core/contracts';
 import { FINANCE_YEAR_END_MINOR } from '@whombat/protocol/session';
@@ -348,6 +348,25 @@ describe('the year-end checklist', () => {
     await user.click(card.querySelector('[data-year-end-save]') as HTMLElement);
     await waitFor(() => expect(saves(calls)).toHaveLength(1));
     expect(sent(calls, 0).answers).toEqual({ car: 'business', carPrivateKm: 1225, dividend: false });
+  });
+
+  it('marks a dividend day outside the year on its field, and never sends one hidden under a No', async () => {
+    const user = userEvent.setup();
+    const { calls } = open(REPORTS);
+    const card = await card2026();
+    await user.click(choose(card, 'dividend', 'true'));
+    // The payment day of next January instead of the day it was made available: typed past the field's bounds.
+    fireEvent.change(field(card, 'dividendDate'), { target: { value: '2027-01-15' } });
+    await user.click(saveButton(card));
+    await waitFor(() => expect(card.querySelector('[data-year-end-error="dividendDate"]')).not.toBeNull());
+    expect(saves(calls)).toHaveLength(0);
+    // Answered No: the day is hidden and stays home.
+    await user.click(choose(card, 'dividend', 'false'));
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(1));
+    expect(sent(calls, 0).answers).toEqual({ dividend: false });
+    await waitFor(() => expect(progress(card)).toBe('1/6'));
+    expect(card.querySelector('[data-refusal]')).toBeNull();
   });
 
   it('keeps the saved answers and what is typed while the save is on its way, before the list is read again', async () => {

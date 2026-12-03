@@ -31,6 +31,7 @@ export const NL_FINANCE_YEAR_END = {
   'fin.ye.reopen': 'Nog niet aan mijn accountant gegeven',
   'fin.ye.badAmount': 'Typ een bedrag, zoals 1250,00.',
   'fin.ye.badCount': 'Typ een heel getal van 0 tot en met {max}.',
+  'fin.ye.badDividendDay': 'Kies een dag in dit boekjaar, van {from} tot en met {to}.',
 
   'fin.ye.q.hours': 'Hoeveel uur heb je dit jaar voor het bedrijf gewerkt?',
   'fin.ye.q.hours.hint':

@@ -28,6 +28,7 @@ export const EN_FINANCE_YEAR_END = {
   'fin.ye.reopen': 'Not handed over yet',
   'fin.ye.badAmount': 'Type an amount, such as 1250.00.',
   'fin.ye.badCount': 'Type a whole number from 0 to {max}.',
+  'fin.ye.badDividendDay': 'Pick a day in this fiscal year, from {from} to {to}.',
 
   'fin.ye.q.hours': 'How many hours did you work for the business this year?',
   'fin.ye.q.hours.hint':

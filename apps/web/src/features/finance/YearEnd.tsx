@@ -31,6 +31,7 @@ import type { FinanceFormat } from './format';
 import { fin, Notice, Refusal } from './parts';
 import {
   afterYearEndSave,
+  badDividendDay,
   editedAnswers,
   leftOutEdits,
   newerYearEnd,
@@ -40,6 +41,7 @@ import {
   startYearEnd,
   visibleNumbers,
   YEAR_END_COUNT_MAX,
+  type YearEndChecked,
   type YearEndForm,
   type YearEndNumber,
 } from './yearEndForm';
@@ -98,7 +100,7 @@ function YearEndCard({
   const [form, setForm] = useState<YearEndForm>(() => startYearEnd(checklist, locale, expOf(checklist)));
   const [saved, setSaved] = useState(false);
   const [stale, setStale] = useState(false);
-  const [bad, setBad] = useState<ReadonlySet<YearEndNumber>>(new Set());
+  const [bad, setBad] = useState<ReadonlySet<YearEndChecked>>(new Set());
   // A handover on its way, until the list is read again after it: the inputs are read-only meanwhile, as that read can
   // take the card off the list (a period short of the year's last quarter) with anything typed in it.
   const [handing, setHanding] = useState(false);
@@ -135,15 +137,20 @@ function YearEndCard({
   };
   const set = (patch: Partial<YearEndAnswers>) =>
     edit((x) => ({ draft: { ...x.draft, ...patch } }), Object.keys(patch));
+  // A marked field is unmarked once it changes.
+  const unmark = (key: YearEndChecked) =>
+    setBad((b) => (b.has(key) ? new Set([...b].filter((k) => k !== key)) : b));
   const setText = (key: YearEndNumber, value: string) => {
     edit((x) => ({ texts: { ...x.texts, [key]: value } }), [key]);
-    setBad((b) => (b.has(key) ? new Set([...b].filter((k) => k !== key)) : b));
+    unmark(key);
   };
 
   const submit = async (handOver?: boolean) => {
     // The form as it goes: what the owner types while the save is on its way stays theirs.
     const sent = form;
-    const { values, bad: wrong } = readNumbers(sent.texts, visibleNumbers(c, sent.draft), locale, exp);
+    const { values, bad: wrongNumbers } = readNumbers(sent.texts, visibleNumbers(c, sent.draft), locale, exp);
+    const wrong = new Set<YearEndChecked>(wrongNumbers);
+    if (badDividendDay(c, sent.draft)) wrong.add('dividendDate');
     setBad(wrong);
     if (wrong.size > 0) return;
     const answers = editedAnswers(sent.edited, yearEndFieldsFor(sent.base.formKind), sent.draft, values);
@@ -350,19 +357,32 @@ function YearEndCard({
             {yesNo('dividend', t('fin.ye.q.dividend'))}
             {draft.dividend ? (
               <>
-                <Field label={t('fin.ye.q.dividendDate')}>
+                <Field
+                  label={t('fin.ye.q.dividendDate')}
+                  error={
+                    bad.has('dividendDate')
+                      ? t('fin.ye.badDividendDay', { from: fmt.day(c.from), to: fmt.day(c.to) })
+                      : undefined
+                  }
+                  errorKey="dividendDate"
+                >
                   {(id) => (
                     <input
                       id={id}
                       type="date"
                       className={fin.inp}
                       data-year-end-field="dividendDate"
-                      // Made available inside this fiscal year, as the box checks too.
+                      // Made available inside this fiscal year, as the box checks too; a typed day past these is
+                      // marked on Save.
                       min={c.from}
                       max={c.to}
+                      aria-invalid={bad.has('dividendDate') || undefined}
                       readOnly={handing}
                       value={draft.dividendDate ?? ''}
-                      onChange={(e) => set({ dividendDate: e.target.value === '' ? null : e.target.value })}
+                      onChange={(e) => {
+                        set({ dividendDate: e.target.value === '' ? null : e.target.value });
+                        unmark('dividendDate');
+                      }}
                     />
                   )}
                 </Field>

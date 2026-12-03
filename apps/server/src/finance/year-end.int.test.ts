@@ -375,6 +375,36 @@ describe('the year-end checklist', () => {
     expect(again.json().checklist).toMatchObject({ version: 1, currency: 'EUR', from: '2026-02-01' });
   });
 
+  it('answers a save under a fiscal year moved past its opening day as stale, with the checklist as it is now', async () => {
+    const id = (
+      await call('POST', '/administrations', {
+        ...ADMINISTRATION,
+        name: 'Moved year',
+        startDate: '2026-01-01',
+      })
+    ).json().administration.id as string;
+    const typed = {
+      administrationId: id,
+      fiscalYear: 2026,
+      answers: { note: 'Moved office in May' },
+      expectedVersion: 0,
+      expectedFormKind: 'bv',
+      ...seen(2026),
+    };
+    // From July, the year named 2026 runs to June 2027 and its questions open in April 2027: not yet.
+    expect((await patchAdmin(id, { fiscalYearStartMonth: 7 })).statusCode).toBe(200);
+    const moved = await call('POST', '/year-end', typed);
+    expect(moved.statusCode, moved.body).toBe(409);
+    expect(moved.json().error.details).toMatchObject({
+      code: 'stale',
+      current: { version: 0, from: '2026-07-01', to: '2027-06-30', opensOn: '2027-04-01' },
+    });
+    // Saved with the year as it is now, it is refused for the day it opens.
+    const early = await call('POST', '/year-end', { ...typed, expectedFrom: '2026-07-01' });
+    expect(early.statusCode, early.body).toBe(400);
+    expect(early.json().error.message).toContain('2027-04-01');
+  });
+
   it('refuses a dividend day outside the checklist’s fiscal year', async () => {
     const [now] = await list(holding);
     const dividendOn = (dividendDate: string) =>
@@ -383,12 +413,28 @@ describe('the year-end checklist', () => {
         answers: { dividend: true, dividendDate },
         expectedVersion: now?.version,
       });
-    for (const outside of ['2027-01-15', '2025-12-31']) {
-      const refused = await dividendOn(outside);
+    // Outside the year, and a day no calendar has inside it.
+    for (const wrong of ['2027-01-15', '2025-12-31', '2026-02-30']) {
+      const refused = await dividendOn(wrong);
       expect(refused.statusCode, refused.body).toBe(400);
       expect(refused.json().error.message).toContain('2026-12-31');
     }
     expect((await list(holding))[0]?.version).toBe(now?.version);
+    // A day left under a *No* isn't kept, so it isn't checked: the save goes through without it.
+    const other = (
+      await call('POST', '/administrations', { ...ADMINISTRATION, name: 'Dividend', startDate: '2026-01-01' })
+    ).json().administration.id as string;
+    const no = await call('POST', '/year-end', {
+      administrationId: other,
+      fiscalYear: 2026,
+      answers: { dividend: false, dividendDate: '2027-01-15' },
+      expectedVersion: 0,
+      expectedFormKind: 'bv',
+      ...seen(2026),
+    });
+    expect(no.statusCode, no.body).toBe(200);
+    expect(no.json().checklist.answers.dividend).toBe(false);
+    expect(no.json().checklist.answers).not.toHaveProperty('dividendDate');
   });
 
   it('refuses a year that hasn’t opened and a year before the books, saying which', async () => {

@@ -12,6 +12,7 @@ import {
   yearEndBalances,
   yearEndBeforeBooks,
   yearEndDecember31Ended,
+  yearEndDividendDayWrong,
   yearEndFieldsFor,
   yearEndHasAnswers,
   yearEndInRange,
@@ -115,6 +116,15 @@ describe('cleaning answers', () => {
       'eenmanszaak',
     );
     expect(clean).toEqual({ hours: 1400, car: 'business', carPrivateKm: 0 });
+  });
+
+  it('keeps a dividend’s day only as a real calendar day inside the fiscal year', () => {
+    const year = { from: '2026-01-01', to: '2026-12-31' };
+    expect(yearEndDividendDayWrong('2026-06-01', year)).toBe(false);
+    expect(yearEndDividendDayWrong(null, year)).toBe(false);
+    expect(yearEndDividendDayWrong('2027-01-15', year)).toBe(true);
+    expect(yearEndDividendDayWrong('2025-12-31', year)).toBe(true);
+    expect(yearEndDividendDayWrong('2026-02-30', year)).toBe(true);
   });
 
   it('names the question each field belongs to, a follow-up its own question, in the checklist’s order', () => {
