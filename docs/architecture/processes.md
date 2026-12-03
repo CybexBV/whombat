@@ -29,7 +29,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   no restore's quarantine stands. It runs as its own user with its store in `/persist/house`, its sealing key as the
   credential `house.key` (`/persist/secrets/house.key`), its socket `/run/whombat-house/api.sock` for the server only,
   and a network chain of its own: the home network on its interfaces, the box's resolver, public addresses on 443;
-  inbound only its discovery ports and its listener block (21000–21049) from the home network
+  inbound only its discovery ports and its listener block (21000–21049) from the home network. Of the box's devices it
+  reaches only USB serial sticks (Zigbee, Z-Wave), which it opens by their `/dev/serial/by-id` name
   ([house-appliance.md](../decisions/house-appliance.md)).
 
 The appliance's units run the bundle's server, runner and agent-net, and the house service when the house needs it;
