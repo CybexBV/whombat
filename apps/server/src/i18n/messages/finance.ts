@@ -300,6 +300,10 @@ export const FINANCE = splitPairs({
   'finance.card.account.new': ['{account} (new) · {details}', '{account} (nieuw) · {details}'],
   'finance.card.account.changes': ['{account}: {changes}', '{account}: {changes}'],
   'finance.card.account.same': ['{account}: stays as it is', '{account}: blijft zoals hij is'],
+  'finance.card.account.roleStays': [
+    '{account}: its role stays as it is',
+    '{account}: de rol blijft zoals hij is',
+  ],
   'finance.card.change': ['{label}: {from} → {to}', '{label}: {from} → {to}'],
   'finance.card.accountField.name': ['Name', 'Naam'],
   'finance.card.accountField.type': ['Kind', 'Soort'],
@@ -314,6 +318,7 @@ export const FINANCE = splitPairs({
   'finance.card.kind.revenue': ['Revenue', 'Opbrengst'],
   'finance.card.kind.expense': ['Expense', 'Kosten'],
   'finance.card.role.none': ['None', 'Geen'],
+  'finance.card.role.other': ['Another role', 'Een andere rol'],
   'finance.card.role.bank': ['Bank', 'Bank'],
   'finance.card.role.bank_costs': ['Bank costs', 'Bankkosten'],
   'finance.card.role.receivables': ['Customers to receive', 'Te ontvangen van klanten'],

@@ -29,6 +29,7 @@ the web app.
     `financeCommand` and `financeError`;
   - `reads.ts`: the reads the routes and the assistant's tools share (dossiers, a document's text, bank lines,
     accounts, months, the ledger, open items);
+  - `roles.ts`: masking account roles a caller's session minor or this runtime doesn't know, and keeping them on saves;
   - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
   - `archive.ts` and `uploads.ts`, and `shelf.ts`: the archive as Files shows it;
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
@@ -55,6 +56,8 @@ the web app.
   import posted only partly (`finance_opening_gaps`), filled from what earlier imports kept.
   `0074_finance_draft_origin` adds a proposal's `origin`, `edited` and `lines_by` and a bank line's `transaction_count`,
   all expand-only with floors at the baseline.
+  `0075_finance_roles_marker` adds nullable legal-form, VAT-filing, skipped-roles and bank-line `ignored_at` columns
+  and serves as the `runtime_releases` marker (`FINANCE_ROLES_SCHEMA`) for the release gate guarding new account roles.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -92,7 +95,7 @@ A refusal is an `ApiError` with its reason in `details.code`, from `FINANCE_ERRO
 
 | Status | Codes |
 |---|---|
-| 409 | `stale`, `finance_off`, `proposal_problems`, `draft_outdated`, `needs_look`, `bank_line_mismatch`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `in_use`, `has_draft`, `account_in_closed_month`, `no_retained_earnings`, `vat_not_eur`, `import_unfinished` |
+| 409 | `stale`, `finance_off`, `proposal_problems`, `draft_outdated`, `needs_look`, `bank_line_mismatch`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `role_hidden`, `in_use`, `has_draft`, `account_in_closed_month`, `no_retained_earnings`, `vat_not_eur`, `import_unfinished` |
 | 403 | `owner_only` |
 | 413 | `too_large` |
 | 400 | `upload_mismatch` |
@@ -140,7 +143,12 @@ months.
   closed month carries the account's balance: a line on or before the last closed day finds the first closed month
   from it (`account_in_closed_month`, with the `month`). An account a bank account is booked on stays an asset with
   the `bank` role or none, whether or not anything is booked on it (`in_use`, with the `field` and the
-  `bankAccountId`). The VAT return counts none of the bank's lines, so the `bank` role comes to an account no bank
+  `bankAccountId`). Every computation reads each account's stored role; where accounts leave the server (the chart
+  routes, `listAccounts`, `ledgerOf`, `finance_overview` and `finance_report`), `maskAccount` (`roles.ts`) sends as
+  none any role the caller's session minor or this runtime doesn't know (`ACCOUNT_ROLE_MINOR`). On a chart save the
+  route passes the caller's session minor, and `resolveAccountSave` runs before any diff or check: a save sending none
+  keeps a stored role the caller or runtime can't see, while replacing such a role or changing that account's type is
+  refused (`role_hidden`, with `accountCode` and `field`); visible roles clear as normal. The VAT return counts none of the bank's lines, so the `bank` role comes to an account no bank
   account is booked on, or leaves one, only while it holds no posted line the return would read: one with a VAT code
   other than `none` or a VAT base, or any line of revenue (`in_use`, `field` `role`, `vatBooked`, and `bank` saying
   what the change would make it).
@@ -534,8 +542,10 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
   that is its foreign amount at that rate (core's `fxMisfits`); otherwise `unbalanced`. A booking is a bank line's when its
   proposal has a bank line or is of kind `bank`, or a line names a bank line (`isBankBooking`); every check that
   treats a payment differently asks this. It holds back as `vat_review` too what core's `reverseChargeMisfits` finds,
-  for every line the VAT return counts as a purchase's base (an expense or asset account that isn't a VAT account or
-  the bank, debit or credit: core's `isPurchaseBaseAccount`): a purchase line under reverse charge without its input VAT
+  for every line the VAT return counts as a purchase's base (an expense or asset account that isn't a VAT account,
+  the bank or one of core's non-purchase role names `FUTURE_NON_PURCHASE_ROLES`, debit or credit: core's
+  `isPurchaseBaseAccount`; reverse-charge drafting and pairing also leave out `receivables` and `payables` on every
+  type and `current_account` on any account that isn't an expense): a purchase line under reverse charge without its input VAT
   and VAT due pair, with a pair that isn't its Dutch rate of its base (21% or 9% when it names no rate above 0%; in the
   source currency when the pair is kept in it), with a foreign rate, or with a base that is no longer its own amount;
   and VAT under a reverse-charge code that no purchase's pair holds. A foreign purchase's pair that names a foreign
@@ -912,9 +922,9 @@ Finance's parts hand work to each other through `hooks.ts`. After a commit, `dos
 **Drafts from dossiers** (`booking/dossiers.ts`). A ready dossier with an administration gets a draft from core's
 `buildInvoiceProposal`:
 
-- the account is the counterparty's default in that administration, when it fits the side: a revenue account for a
-  sale, an expense or asset account for a purchase. One that doesn't (a supplier the business now sells to) is no
-  default, and neither is the VAT code learned with it;
+- the account is the counterparty's default in that administration, when it fits the side and has no role: a revenue
+  account for a sale, an expense or asset account for a purchase. One that doesn't (a supplier the business now sells
+  to, or an account that took a role) is no default, and neither is the VAT code learned with it;
 - the VAT code is the one the invoice reads, else the code of the Dutch rate it names (or its totals work out to), else
   the counterparty's default there, else that account's own; a stated rate that differs from the counterparty's
   default is `review`, and so is a default that doesn't fit the invoice: a code that charges VAT on an invoice without
@@ -1256,7 +1266,9 @@ values: “Put this document in this business?”, “Close this month?”), and
 currency (with its amount in another currency and the rate, when it has one), the date, the draft's version that the
 yes posts, the business, the dossier's party and number. A settings card shows the whole change: every account in the
 save, a new one with its kind and whatever else it is given, a changed one field by field from what it is to what it
-becomes (a field the save leaves out is emptied, so that shows too); a bank account with its currency, and a change to
+becomes (a field the save leaves out is emptied, so that shows too, except a stored role the runtime doesn't know,
+which stays unchanged with a note and refuses a type change up front; `accountValue` falls back for unknown roles); a
+bank account with its currency, and a change to
 one field by field.
 
 Those words stay on the card (`approvals/finance-card.ts`, a card whose action carries `data.finance`). The action the
@@ -1791,7 +1803,10 @@ round after a restart, abandoned uploads and one whose reservation ran out while
 VAT return or an earlier year's result read, a role whose balance a closed month carries, the start date (also while
 an opening import is unfinished), no month closed while an opening import is half done, a bank account booked only on
 a bank asset, a stale bank account change, and a bank account's IBAN, currency and ledger account once a statement is
-in. `reports/snapshots.int.test.ts` lands a write between two of a report's reads (`test/after-first.ts`) and checks
+in. `roles-hidden.int.test.ts` checks the contract-schema inventory of every route and assistant read carrying
+`AccountRole`, VAT return and balance parity across minors after future roles are stored, hidden-role preservation
+and `role_hidden` refusals on chart saves and assistant cards, and `FINANCE_ROLES_SCHEMA` in `runtime_releases`
+(with `roles.test.ts` beside it). `reports/snapshots.int.test.ts` lands a write between two of a report's reads (`test/after-first.ts`) and checks
 that the trial balance, a ledger page (its account too), the chart with its version and a CSV file each read one
 moment, that a ledger
 file holds every line past one page, and that a file past its line limit is refused. `switch-off.int.test.ts` checks

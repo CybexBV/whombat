@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { EN, NL } from '../../i18n/catalog';
+import { EN, NL, type ServerMessageKey, tServer } from '../../i18n/catalog';
 import { cardFactsDigest, cardLines } from '../module';
-import { shortName } from './cards';
+import { accountValue, shortName } from './cards';
 
 describe('a Finance card’s lines', () => {
   it('goes on over the next line between words, never cutting what a line says', () => {
@@ -38,6 +38,15 @@ describe('a Finance card’s lines', () => {
     expect(cardFactsDigest({ act: 'post', facts })).not.toBe(
       cardFactsDigest({ act: 'upsert_accounts', facts }),
     );
+  });
+  it('falls back cleanly for an account role this runtime doesn’t know', () => {
+    for (const locale of ['en-GB', 'nl-NL'] as const) {
+      const t = (key: ServerMessageKey, vars?: Record<string, string | number>) => tServer(locale, key, vars);
+      expect(accountValue('role', 'transit', t)).toBe(t('finance.card.role.other'));
+      expect(accountValue('role', 'future_role', t)).toBe(t('finance.card.role.other'));
+      expect(accountValue('role', null, t)).toBe(t('finance.card.role.none'));
+      expect(accountValue('role', 'bank', t)).toBe(t('finance.card.role.bank'));
+    }
   });
 });
 
