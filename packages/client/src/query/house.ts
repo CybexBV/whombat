@@ -70,6 +70,8 @@ interface HouseBucket {
   rooms: Map<string, RoomBuffer>;
   devices: Map<string, Stamped<ProjectedHouseDevice>>;
   minRevision: number;
+  /** Last revision seen for this house (from frames, resets, or overview replies) to notice lost resets without an overview. */
+  lastRevision: number | null;
 }
 
 interface HouseClientStore {
@@ -128,6 +130,7 @@ function getOrCreateBucket(store: HouseClientStore, houseId: string): HouseBucke
       rooms: new Map(),
       devices: new Map(),
       minRevision: 0,
+      lastRevision: null,
     };
     store.houses.set(houseId, bucket);
   }
@@ -139,6 +142,7 @@ function clearBucket(bucket: HouseBucket): void {
   bucket.rooms.clear();
   bucket.devices.clear();
   bucket.minRevision = 0;
+  bucket.lastRevision = null;
 }
 
 function syncServerStartId(bucket: HouseBucket, serverStartId: string): boolean {
@@ -230,6 +234,9 @@ function mergeOverviewReply(bucket: HouseBucket, reply: HouseOverview): HouseOve
   syncServerStartId(bucket, reply.serverStartId);
   const v = reply.liveVersion;
   const rev = reply.revision;
+  if (rev >= bucket.minRevision && (bucket.lastRevision === null || rev > bucket.lastRevision)) {
+    bucket.lastRevision = rev;
+  }
   const ov = bucket.overview;
   let changed = false;
 
@@ -568,26 +575,44 @@ export function applyHouseUpdate(qc: QueryClient, e: RealtimeEventOf<'house.upda
   const v = e.liveVersion;
   const rev = e.revision;
 
-  // A frame above the cached overview's revision means a structural change was missed (e.g. during a
-  // re-subscribe window): treat it as a reset instead of patching stale structure.
-  const cachedOverviews = qc.getQueryCache().findAll({ queryKey: queryKeys.scope('house.overview') });
+  // Detect a missed `house.reset` (e.g. during a re-subscribe window) against either an active cached
+  // overview or the last revision seen for this house (so a room sheet opened from a link still re-reads).
+  // Trigger the reset ONLY when `rev > bucket.minRevision` so repeated frames on a slow link never
+  // keep cancelling the in-flight overview read; ignore inactive overviews with no screen, and still
+  // apply the frame's stamps and watched-room patch afterwards.
+  const activeOverviews = qc.getQueryCache().findAll({
+    queryKey: queryKeys.scope('house.overview'),
+    type: 'active',
+  });
   let hasNewerCachedOverview = false;
-  for (const q of cachedOverviews) {
+  let activeOverviewOlder = false;
+  for (const q of activeOverviews) {
     const data = q.state.data as HouseOverview | undefined;
     if (!data || typeof data !== 'object' || data.houseId !== e.houseId) continue;
     if (rev > data.revision) {
-      applyHouseReset(qc, {
-        houseId: e.houseId,
-        revision: rev,
-        serverStartId: e.serverStartId,
-      });
-      return;
-    }
-    if (data.revision > rev && data.serverStartId === e.serverStartId) {
+      activeOverviewOlder = true;
+    } else if (data.revision > rev && data.serverStartId === e.serverStartId) {
       hasNewerCachedOverview = true;
     }
   }
-  if (hasNewerCachedOverview || rev < bucket.minRevision) return;
+  const seenHigherThanLast = bucket.lastRevision !== null && rev > bucket.lastRevision;
+  const needsReset = (activeOverviewOlder || seenHigherThanLast) && rev > bucket.minRevision;
+  if (needsReset) {
+    applyHouseReset(qc, {
+      houseId: e.houseId,
+      revision: rev,
+      serverStartId: e.serverStartId,
+    });
+  } else if (
+    hasNewerCachedOverview ||
+    rev < bucket.minRevision ||
+    (bucket.lastRevision !== null && rev < bucket.lastRevision)
+  ) {
+    return;
+  }
+  if (bucket.lastRevision === null || rev > bucket.lastRevision) {
+    bucket.lastRevision = rev;
+  }
 
   const ov = bucket.overview;
 
@@ -714,10 +739,11 @@ export function invalidateHouseQueries(
   for (const id of endpoints) {
     const queryKey = queryKeys.scope(id);
     if (cancelRefetch) {
-      // TanStack's `invalidateQueries(..., { cancelRefetch: true })` only cancels an in-flight fetch
-      // when `state.data !== undefined`; silently cancelling first ensures even an initial room or
-      // overview read in flight is superseded by a reset.
-      void qc.cancelQueries({ queryKey }, { silent: true, revert: false });
+      // Cancel only active queries so a prefetch or `ensureQueryData` in flight isn't left stuck
+      // without an observer to restart it. TanStack's `invalidateQueries(..., { cancelRefetch: true })`
+      // only cancels when `state.data !== undefined`, so cancelling active queries first covers
+      // initial reads in flight too.
+      void qc.cancelQueries({ queryKey, type: 'active' }, { silent: true, revert: false });
     }
     void qc.invalidateQueries({ queryKey }, { cancelRefetch });
   }
@@ -741,16 +767,20 @@ export function applyHouseReset(qc: QueryClient, reset: HouseResetInput): void {
     bucket.serverStartId = reset.serverStartId;
   }
   bucket.minRevision = reset.revision;
+  bucket.lastRevision = reset.revision;
   invalidateHouseQueries(qc, HOUSE_READS, { cancelRefetch: true });
 }
 
-/** Realtime event handlers for `house.update` and `house.reset`, wired into `query/apply.ts`. */
-export function houseAppliers<C extends { qc: QueryClient; state: CacheSyncState; burrowId: string | null }>(
-  isFresh: (ctx: C, entity: string) => boolean,
-) {
+/**
+ * Realtime event handlers for `house.update` and `house.reset`, wired into `query/apply.ts`.
+ * House frames are ordered by `seq`, `liveVersion`, and `serverStartId` rather than wall-clock
+ * receive time so a device clock stepping backwards never freezes live updates.
+ */
+export function houseAppliers<
+  C extends { qc: QueryClient; state: CacheSyncState; burrowId: string | null },
+>() {
   return {
     'house.update': (ctx: C, e: RealtimeEventOf<'house.update'>): boolean => {
-      if (!isFresh(ctx, 'house:update')) return false;
       const burrowKey = ctx.burrowId ?? '';
       const seqMap = houseSeqMap(ctx.state);
       const prevSeq = seqMap.get(burrowKey);
@@ -761,14 +791,13 @@ export function houseAppliers<C extends { qc: QueryClient; state: CacheSyncState
       applyHouseUpdate(ctx.qc, e);
 
       if (hasSeqGap) {
-        invalidateHouseQueries(ctx.qc, ['house.overview', 'house.room'], {
+        invalidateHouseQueries(ctx.qc, ['house.overview', 'house.room', 'house.device'], {
           cancelRefetch: false,
         });
       }
       return true;
     },
     'house.reset': (ctx: C, e: RealtimeEventOf<'house.reset'>): boolean => {
-      if (!isFresh(ctx, 'house:reset')) return false;
       applyHouseReset(ctx.qc, {
         houseId: e.houseId,
         revision: e.revision,

@@ -871,7 +871,7 @@ const handlers: Handlers = {
     invalidateFinance(ctx.qc);
     return true;
   },
-  ...houseAppliers(fresh),
+  ...houseAppliers(),
   // A channel's thread settled or opened again for everyone (topic `conv`), as `chat.settled` does for Chat.
   'channel.settled': (ctx, e) => {
     if (e.rootId === null) {

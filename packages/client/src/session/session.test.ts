@@ -128,6 +128,13 @@ describe('realtime over session subscriptions', () => {
     const watcher = new HouseWatchReporter(session, { queryClient: qc });
 
     const overviewKey = endpointKey(api.house.overview, { params: { burrow: 'bur_hq' } });
+    const settingsKey = endpointKey(api.house.settings, { params: { burrow: 'bur_hq' } });
+    const devicesKey = endpointKey(api.house.devices, {
+      params: { burrow: 'bur_hq' },
+      query: { filter: 'all' },
+    });
+    qc.setQueryData(settingsKey, { houseId: 'hse_1' });
+    qc.setQueryData(devicesKey, { devices: [], nextCursor: null, total: 0 });
     const makeOverview = () => ({
       houseId: 'hse_1',
       serverStartId: 'srv_1',
@@ -256,6 +263,8 @@ describe('realtime over session subscriptions', () => {
       );
       expect(grantedBatches.length).toBeGreaterThan(opensBefore);
       expect(resyncs.some((s) => s.reason === 'reconnect' && s.topics.includes('house:bur_hq'))).toBe(true);
+      expect(qc.getQueryState(settingsKey)?.isInvalidated).toBe(true);
+      expect(qc.getQueryState(devicesKey)?.isInvalidated).toBe(true);
 
       const readsAfterReconnect = overviewReads;
       appliance.publish('house:bur_hq', {
