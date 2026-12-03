@@ -120,32 +120,55 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
 months.
 
 - **Administrations.** Creating one fills its chart from the template (`nl_small_business`, Dutch accounts with a
-  `role` for those Finance books to by itself: bank, receivables, payables, VAT, suspense, rounding, the wage
-  accounts and the rest). The administration keeps the template's name (`chartTemplate`); a chart that started empty
-  takes the name of the template applied to it later.
-  Every change is kept in `finance_admin_changes` with what changed, from what to what. VAT period, VAT id and VAT
-  tax number changes carry the day they count from, which is today when none is given and never a later day (a
-  change acts when it is saved, so a later day is refused). The base currency, the month the fiscal year starts in
-  and the books' start date can't change once an entry exists (`in_use`, with the `field`). Moving the start date
-  earlier clears the looked-at mark on eligible `new` bank lines in the newly open range (those with no rejected, posted
-  or live draft) and hands them to matching in the same command (`reopenBankLinesForMatching`). The start date also
-  stays while an opening import (`xaf` or `opening_csv`) hasn't finished: one running, or a part of the opening (its
-  balances or its open items) an import posted only partly (`import_unfinished`, with the `part`; see Imports). A base
-  currency, like a bank account's, must be one whose decimals core knows (`KnownCurrencyCode`).
+  `role` for those Finance books to by itself: bank, receivables, payables, VAT, transit, VAT settlement, corporate tax,
+  suspense, rounding, the wage accounts and the rest), keeping only the roles `rolesFor(formKind)` allows and writing
+  release-B roles (`transit`, `vat_settlement`, `vpb_payable`) only when the rollback release gate
+  (`newerAutomations.financeRolesReady()`) is open. The administration keeps the template's name (`chartTemplate`); a
+  chart that started empty takes the name of the template applied to it later.
+  Each administration also records `formKind` (`bv`, `eenmanszaak`, `other`, or `null` while unconfirmed), `vatFiling`
+  (`returns`, `mixed`, `unity`, `kor`, `exempt`, or `null` while unconfirmed), `vatCashScheme` (whether the tax office
+  allows kasstelsel), and `skippedRoles` (cleared whenever `formKind` changes), all sent from `FINANCE_FORMS_MINOR` (39)
+  upward and omitted below it. Setting `formKind` keeps an untouched `legalForm` (`null`, empty, `B.V.` or
+  `Eenmanszaak`) in step (`B.V.`, `Eenmanszaak`, or `null` for `other`) while leaving any other typed value alone.
+  Every change is kept in `finance_admin_changes` with what changed, from what to what. VAT filing, VAT period, VAT id
+  and VAT tax number changes carry the day they count from, which is today when none is given and never a later day (a
+  change acts when it is saved, so a later day is refused). Leaving `kor` or `exempt` records the boundary day in
+  `finance_admin_changes` so VAT-bearing drafts dated before that day wait in `look` (`vat_before_returns`). The base
+  currency, the month the fiscal year starts in and the books' start date can't change once an entry exists (`in_use`,
+  with the `field`). Moving the start date earlier clears the looked-at mark on eligible `new` bank lines in the newly
+  open range (those with no rejected, posted or live draft) and hands them to matching in the same command
+  (`reopenBankLinesForMatching`). The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
+  finished: one running, or a part of the opening (its balances or its open items) an import posted only partly
+  (`import_unfinished`, with the `part`; see Imports). A base currency, like a bank account's, must be one whose
+  decimals core knows (`KnownCurrencyCode`).
 - **Chart.** A chart change upserts accounts by code. It also carries the day it counts from (today or earlier), and
   it raises the administration's version. A role other than `bank` belongs to one account per administration; accounts that change
   roles in one save let go of their old ones first, so two can swap. Applying the template again adds only the
-  accounts the chart lacks. A role another account already plays stays with that account. Reports read an account's
+  accounts the chart lacks (and only the roles `rolesFor(formKind)` allows and the release gate permits). A role another
+  account already plays stays with that account. Setting or changing a role is checked against `roleFitsAccountType`,
+  `rolesFor(formKind)` (`role_account_type`, `role_not_for_form`), form confirmation for form-specific roles
+  (`form_unconfirmed` for `vpb_payable` and `current_account`), and `financeRolesReady()` (`not_built`,
+  `roles_not_ready`) for `transit`, `vat_settlement` and `vpb_payable`; keeping an account's stored role is never
+  refused, and assigning a skipped role clears it from `skippedRoles`. Reports read an account's
   type and role as they are now, so a save that would change what they already show is refused (`in_use`, with the
   `accountCode` and `field`): the type of an account with lines; the receivables or payables role of an account with
   open-item lines, or that role given to one; a VAT return role of an account with lines, or that role given to one;
-  the retained-profit role while it holds an earlier fiscal year's result. Any other role change is refused while a
-  closed month carries the account's balance: a line on or before the last closed day finds the first closed month
-  from it (`account_in_closed_month`, with the `month`). An account a bank account is booked on stays an asset with
+  the retained-profit role while it holds an earlier fiscal year's result; and giving or taking `transit`,
+  `vat_settlement` or `current_account` on an asset account carrying any posted line with a VAT code other than `none`
+  or a VAT base (`in_use`, `reason: 'vat_role_in_use'`). Any other role change is refused while a closed month carries
+  the account's balance (`account_in_closed_month`, with the `month`), except giving `transit`, `vat_settlement`,
+  `vpb_payable`, `current_account`, `payroll_payable`, `wage_tax_payable` or `pension_payable` from no role to an
+  account (none of which financial statements, open items or the VAT return read). Moving `current_account`,
+  `vat_settlement` or `transit` off an account with a non-zero balance returns that balance in `leftBehindBalances`.
+  Changing `formKind`, changing an answer's role, or renaming or closing `1760` or `1770` supersedes unedited pending
+  answer drafts that no longer fit (`booking/answers.ts`), freeing their bank lines back to `new` and returning
+  `freedAnswerDrafts` (edited drafts stay). An account a bank account is booked on stays an asset with
   the `bank` role or none, whether or not anything is booked on it (`in_use`, with the `field` and the
   `bankAccountId`). Every computation reads each account's stored role; where accounts leave the server (the chart
   routes, `listAccounts`, `ledgerOf`, `finance_overview` and `finance_report`), `maskAccount` (`roles.ts`) sends as
-  none any role the caller's session minor or this runtime doesn't know (`ACCOUNT_ROLE_MINOR`). On a chart save the
+  none any role the caller's session minor or this runtime doesn't know (`ACCOUNT_ROLE_MINOR`: `transit`,
+  `vat_settlement` and `vpb_payable` open at minor 39; `private_withdrawals` and `private_deposits` stay masked with no
+  minor). On a chart save the
   route passes the caller's session minor, and `resolveAccountSave` runs before any diff or check: a save sending none
   keeps a stored role the caller or runtime can't see, while replacing such a role or changing that account's type is
   refused (`role_hidden`, with `accountCode` and `field`); visible roles clear as normal. The VAT return counts none of the bank's lines, so the `bank` role comes to an account no bank
@@ -1057,15 +1080,18 @@ After a posting:
 - the dossier and the bank line become `booked` (the bank line only while it waits on this proposal);
 - the main line's account and VAT code of an invoice become the counterparty's defaults in that administration. A
   booking teaches only when it books a dossier of that counterparty (an invoice, credit note or receipt) and no bank
-  line, and its main line is on the dossier's own side (revenue for a sale, an expense or asset for a purchase).
+  line, and its main line is on the dossier's own side (revenue for a sale, an expense or asset for a purchase). On a
+  `kor` or `exempt` business, `learnDefaults` never stores `none` as the counterparty's default VAT code (keeping any
+  earlier default intact so leaving KOR does not leave `none` behind).
 
 Rejecting a draft keeps the owner's reason on it (`rejectReason`) and gives its bank line back as `new` and its dossier
 back to where the planner puts it (`planDossier`, the dossier as it stood with its draft): `ready` when everything about
 it is settled, else `needs_review`, with its questions brought in line as any change of a dossier brings them. No draft
 follows by itself. Reversing an entry does the same for the dossier and bank line it booked.
 
-**`finance.bankAct`** sets a bank line aside (`ignore`, which rejects its draft), brings it back (`restore`), or asks
-for a draft (`propose`). `propose` takes an optional `expectedDraft` (`{ id, version }` or `null`; absent skips the
+**`finance.bankAct`** sets a bank line aside (`ignore`, which rejects its draft and stamps `ignored_at`), brings it back
+(`restore`, which clears `ignored_at`), or asks for a draft (`propose`). `propose` takes an optional `expectedDraft`
+(`{ id, version }` or `null`; absent skips the
 check, mismatch refuses as `stale`), and refuses lines dated before the business's first day (`proposal_problems` with
 `reason: 'before_start'`) or in a closed month (`closed_period`). A line in another currency than the books' is drafted
 only at the rate the owner gives (`fxRate`, books' currency per unit of the line's); without one, `fx_rate` is what is
@@ -1074,6 +1100,20 @@ items (the new one replaces it); an own-account line or a line with no sure matc
 and so does what a payment takes beyond its item, each marked as Whombat's guess (`placeholder`): the draft waits until
 someone chooses where the money goes. A payroll line Whombat can't place is marked the same way. A booked line refuses
 all three.
+
+**`finance.bankAnswer`** (`commands/booking.ts`, owner-only, no assistant tool, gated on `FINANCE_FORMS_MINOR` 39)
+builds a quick-answer draft on a bank line. `own_transfer` drafts a two-line entry (bank ↔ the business's single open
+`transit` account, `vatCode: 'none'`, `origin: { kind: 'answer', answer: 'own_transfer' }`) on a `new` line in the
+books' currency, in an open month, on or after the first day, with no open question, and never when the line's
+counterparty IBAN belongs to another business on the box (`other_business_account`). It checks `expectedDraft`
+(`{ id, version }` or `null`, refusing as `stale` on mismatch) and supersedes an unedited `fallback` draft in the same
+command; if no unique open `transit` account exists, it refuses with `missing_transit_role`. Own-transfer lines are
+detected in `bank/own-transfers.ts` and flagged in `bank/notes.ts` (`own_account_transfer`, `transfer_already_booked`,
+`other_business_account`, `missing_transit_role`, gated on minor 39). **Already booked through its other leg** works
+both ways: a line (or pending `transit` draft) whose bank account already carries a matching posted line from an entry
+booked from the other own bank account within 5 days flags `transfer_already_booked` (putting *Not to book* first), and
+a direct bank-to-bank draft whose other leg already posted a matching line through `transit` flags
+`transfer_other_leg_booked`.
 
 **The journal** (`booking/entries.ts`). Entries list newest number first, filtered by date and by account. Each names
 the number of the entry it reverses and of its reversal (`reversesNumber`, `reversedByNumber`), which may fall outside
@@ -1113,7 +1153,14 @@ a twin is already booked. Structured `DraftLookReason`s report approval refusals
 non-refusal notes (`pending_twin` when a live twin is still pending, sent from `FINANCE_NUMBERLESS_MINOR` 38 through
 `filterDraftLookReasons`; `another_draft_first` from `reservations.ts`, `two_documents` from `openItems`'s
 opening-direction dossier count `>= 2`, `batch_line` from `financeDraftOnBatchLine`, `fee_names_party` from
-`bankFeeOtherParty` and `other_counterparty_iban` from `matchDraftOtherCounterpartyIban`). To do, `finance.bankLines`,
+`bankFeeOtherParty`, `other_counterparty_iban` from `matchDraftOtherCounterpartyIban`, and from `FINANCE_FORMS_MINOR`
+39: `vat_unconfirmed` when `vatFiling` is `null` on a VAT-bearing draft, `vat_no_returns` on `kor`/`exempt` drafts with
+VAT codes or VAT-account lines other than `none`/`nl_exempt`/`nl_zero`-purchase, `vat_before_returns` when dated before
+the day `kor`/`exempt` ended, `vat_unity` on a `vat` answer for a fiscal-unity business, `vat_cash_scheme` on a `vat`
+answer when `vatCashScheme` is on, `transfer_already_booked` on a `transit` draft whose other leg already booked direct,
+and `transfer_other_leg_booked` on a direct bank-to-bank draft whose other leg booked through `transit`). Approval also
+checks that an unedited quick-answer draft's role still points to the same single open account (`draft_outdated`). To do,
+`finance.bankLines`,
 `finance.proposalsList`, `finance.proposalsGet`, *Book all*'s approval check and the assistant's `askPost` card all
 share this one module.
 
@@ -1125,7 +1172,11 @@ IBANs and posting bounds loaded once). It gathers open questions, dossiers still
 and live `look` evaluation), bank lines `new` or `proposed`, and open differences, filtering by business in SQL
 (preserving cross-business `paid_by_other` hiding) and scanning pre-start bank lines (`bookingDate < startDate`) apart
 from current ones, each query up to `TODO_SCAN` (5,000) rows, oldest first, so old pre-start lines or another business's
-lines never push current lines off To do. Core's `placeTodo` places them in groups, in this order:
+lines never push current lines off To do. From `FINANCE_FORMS_MINOR` (39) it also returns `strips` (one per business
+that has work in To do — including a held `vat_unconfirmed` document draft — and still needs `formKind`/`vatFiling`
+confirmed or lacks unskipped roles from `stripRolesFor(formKind)`, together with `vatHeldCount`, `rolesReady`,
+`bankMappedCodes`, `vatBlockedCodes` and any non-zero `0700` balance). Core's `placeTodo` places them in groups, in this
+order:
 
 - `ready`: a draft with no problems, no live `look` reasons and not refused, whose dossier (if any) passed its checks;
 - `choice`: a question the owner answers by picking (which business, a possible duplicate), a dossier to check whose
@@ -1149,7 +1200,9 @@ fits.
 
 - the result from the fiscal year's start (or the books' first day, when later) to today, from the trial balance's
   revenue and expenses, and last year's over the same days when the books go back that far;
-- for books in euros, the VAT of the current period (rubric 5g), its due day and how many lines wait to be placed;
+- for books in euros, the VAT of the current period (rubric 5g), its due day and how many lines wait to be placed —
+  omitted (`vat: null`) for `kor` and `exempt` businesses, and for `unity` businesses sent without `due` at
+  `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
   of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
   and the sum of the gaps between statements (none when there are no gaps). No bank accounts, no bank figure;
@@ -1244,7 +1297,8 @@ While the comparison waits, the differences stay as they are and explaining one 
 with the difference as it is now. `finance.referenceSetVat` replaces the accountant's return for a period as typed.
 
 **CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, profit and loss (each revenue and expense
-account, then the totals and the result), open items, the VAT return and the comparison.
+account, then the totals and the result), open items, the VAT return (including a `vat filing` row with its note when
+`vatFiling` is set or `vatCashScheme` is on, keeping the 7-column header) and the comparison.
 Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised. A
 file is whole or refused: everything in it is read in one snapshot, a ledger is read page after page (10,000 lines a
 page) to its end, the VAT return holds every line it waits on (`vatReturnWhole`), and a journal, ledger or list to
@@ -1523,11 +1577,17 @@ desk answer heard on the bus has its row read again: a Finance one is said as th
 dropped, so the talk ends without an answer (`deskAnswer`). A mark is written with its message and never taken off,
 so a message found unmarked after its words were read was unmarked when they were.
 
-**Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
-adds or renames accounts; adds or changes a bank account; closes or reopens a month. Every one is a card. Turning
-Finance on or off, the chart template, addresses, trade and former names, account roles, mail folders and imports stay
+**Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart (naming the chart
+template on the card and taking `formKind`, `vatFiling` and `vatCashScheme`); changes its facts (including `formKind`,
+`vatFiling` and `vatCashScheme`, reporting `freedAnswerDrafts` in card lines and facts so a yes after another draft
+appeared goes stale); adds or renames accounts (`askAccounts` checks `rolesFor`, type, form and release gate, and binds
+`freedAnswerDrafts` and `leftBehindBalances` in card facts); adds or changes a bank account; closes or reopens a month.
+Every one is a card. Turning
+Finance on or off, the chart template, addresses, trade and former names, account roles, quick answers
+(`finance.bankAnswer`), mail folders and imports stay
 the owner's own, in Settings → Finance. The session's settings map keeps every Finance op at `NONE` for the assistant;
-its settings skill points to `finance_settings` instead.
+its settings skill points to `finance_settings` instead. `finance_report` (`vat`) carries `vatFiling` and `note` when a
+business uses `kor`, `exempt`, `unity`, `mixed` or `vatCashScheme`.
 
 The tools' descriptions say amounts are in cents and are shown with `formatEuro`, and that Finance figures never go
 into memory notes. Finance adds no events of its own for the assistant: its commands write the same events as the
@@ -1558,8 +1618,12 @@ reads (with the messages that left a folder before they could be read, until the
 each business's months, closed and reopened with a reason, a fiscal year at a time. A business's accounts row names
 its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
-refused as stale rather than overwritten. A business's form opens on the same page
-(`?tab=finance&admin=<id|new>`); a change that touches VAT asks from which day it counts. It shows the business's first
+refused as stale rather than overwritten; from `FINANCE_FORMS_MINOR` (39) its role picker takes `rolesFor(formKind)`,
+keeps an account's stored role selectable even when `rolesFor` omits it, and reports any left-behind balance or freed
+answer drafts after saving. A business's form opens on the same page
+(`?tab=finance&admin=<id|new>`); from minor 39 it asks `formKind`, `vatFiling` (hiding cadence on `kor`/`exempt`) and
+`vatCashScheme`, syncs untouched `legalForm`, and when leaving `kor`/`exempt` offers “It changed on <day>” vs “It was
+always so” (sending the start date) before saving. A change that touches VAT asks from which day it counts. It shows the business's first
 address; one cleared is left out when saved and the others stay (`savedDraft`, which also trims what was typed and
 makes an empty short name from the legal name, `shortNameOf`). On a
 box at session minor 31 (`financeAddressLookup`) a Dutch address is asked as its postcode and house number: the box
@@ -1584,19 +1648,28 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   you.”), and the documents still being read; then a card per business (only the one chosen in the header) with four
   tiles from `finance.overview`: in the bank (the latest statements' balances, or the books' without one, and what a
   missing statement leaves unexplained), the result this fiscal year beside last year's, this period's VAT to pay or
-  claim back with its due day and lines to decide (not for books outside euros), and what is owed both ways. Each tile
+  claim back with its due day and lines to decide (not for books outside euros; omitted with a one-liner and the KOR
+  €20,000 note for `kor`/`exempt`, shown without due date for `unity`, and labelled with cash-scheme or `mixed` notes),
+  and what is owed both ways. Each tile
   opens Bank or the report behind it. The card's foot names the last closed month and who files. Below the cards is
   where documents come in from, with any messages a mailbox lost before they were read, and last the quiet line that
   these books sit next to the accountant's.
-- **To do** (`TodoTab.tsx`, rows from `todoModel.ts`, live copy from `lookWords.ts`): everything that waits, one row per
+- **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, live copy from `lookWords.ts`): at minor 39+
+  renders any business setup `strips` above the list (Step 1 confirms legal form, VAT filing and cadence with nothing
+  preselected; Step 2 sets or skips missing `stripRolesFor` accounts one save per role, prefilling exact template
+  matches, or notes they come with the next update while gated) and a held-drafts warning above *Book all* when
+  `vat_unconfirmed` holds drafts; then everything that waits, one row per
   subject, in three sections each read from `finance.todo` with its group a page at a time (*Show {n} more*) and hidden
   when empty: *Ready to book* (each with *Book*, and *Book all*, which sends `bookAll: { pressId }` from session minor
   36 with one press id per press, passes over any draft refused with `needs_look` showing its reason on that row, and
   stops at any other refusal such as `look_timeout` or `draft_outdated`, saying how many were booked, which stopped and
   why), *Your choice* (the business as a button per business, the suggested one outlined, or a *Choose…* menu past three,
   then *Private* on a box at session minor 34; a possible copy; fields to confirm; a bank line to book — sending
-  `expectedDraft: null` from minor 36 — or not, showing any `settled_reference` or `batch_line` note) and *Needs a look*
-  (*Open*, plus *Book* for non-refusal `look` drafts and *Not to book* for `before_start` lines). A bank-line draft's
+  `expectedDraft: null` from minor 36 — or *Own transfer* via `finance.bankAnswer` from minor 39, ordered first on
+  `own_account_transfer`, after *Not to book* on `transfer_already_booked`, and hidden on `other_business_account` or
+  `missing_transit_role`, or not, showing any `settled_reference`, `batch_line` or own-transfer note) and *Needs a look*
+  (*Open*, plus *Book* for non-refusal `look` drafts, *Own transfer* on unedited `fallback` drafts, a link to the strip
+  or Settings on `vat_unconfirmed` rows, and *Not to book* for `before_start` lines). A bank-line draft's
   subtitle reads `origin` while unedited (`!edited && version === 1`) and “changed by hand” once edited (an app below
   minor 36 keeps the earlier subtitle); from minor 36 To do reads each draft's account from `draftAccount` without
   loading charts. A row's kind chip, title, line and amount come from its item; its title and *Open* lead to the
