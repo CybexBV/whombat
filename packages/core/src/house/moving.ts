@@ -63,12 +63,7 @@ const SHARED_INTEGRATIONS: ReadonlySet<HouseIntegrationId> = new Set([
   'doorbird',
 ]);
 
-const TAKEOVER_INTEGRATIONS: ReadonlySet<HouseIntegrationId> = new Set([
-  'knx',
-  'zigbee',
-  'zwave',
-  'matter',
-]);
+const TAKEOVER_INTEGRATIONS: ReadonlySet<HouseIntegrationId> = new Set(['knx', 'zigbee', 'zwave', 'matter']);
 
 export interface IntegrationScopeInput {
   integration: HouseIntegrationId;
@@ -130,7 +125,10 @@ const HOMEWIZARD_MAC_RE = /^[a-z0-9_]+_([0-9a-f]{12})$/i;
 const MOTIONBLINDS_MAC_RE = /^([0-9a-f]{12})(?:[-_][0-9a-f]{4})?$/i;
 
 export function normalizeMac(raw: string): string | null {
-  const cleaned = raw.trim().toLowerCase().replace(/[:\-._\s]/g, '');
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[:\-._\s]/g, '');
   if (!MAC_CLEAN_RE.test(cleaned)) return null;
   if (cleaned === '000000000000' || cleaned === 'ffffffffffff') return null;
   return cleaned;
@@ -654,7 +652,12 @@ export function matchDeviceCapabilities(
       if (haUnit && natUnit && haUnit !== natUnit) return -1;
       // Require either deviceClass match or unit match (don't pair two unrelated readings).
       if ((haDc && haDc === natDc) || (haUnit && haUnit === natUnit)) {
-        return 50 + (haDc && haDc === natDc ? 10 : 0) + (haUnit && haUnit === natUnit ? 10 : 0) + suffixScore(ha, nat);
+        return (
+          50 +
+          (haDc && haDc === natDc ? 10 : 0) +
+          (haUnit && haUnit === natUnit ? 10 : 0) +
+          suffixScore(ha, nat)
+        );
       }
       return -1;
     }
@@ -683,10 +686,7 @@ export function matchDeviceCapabilities(
       }
     }
     pairs.sort(
-      (a, b) =>
-        b.score - a.score ||
-        a.ha.id.localeCompare(b.ha.id) ||
-        a.nat.key.localeCompare(b.nat.key),
+      (a, b) => b.score - a.score || a.ha.id.localeCompare(b.ha.id) || a.nat.key.localeCompare(b.nat.key),
     );
     for (const p of pairs) {
       if (usedHa.has(p.ha.id) || usedNat.has(p.nat.key)) continue;
@@ -764,7 +764,16 @@ const ALARM_STATES = new Set([
   'triggered',
   'unavailable',
 ]);
-const MEDIA_STATES = new Set(['playing', 'paused', 'idle', 'off', 'on', 'standby', 'buffering', 'unavailable']);
+const MEDIA_STATES = new Set([
+  'playing',
+  'paused',
+  'idle',
+  'off',
+  'on',
+  'standby',
+  'buffering',
+  'unavailable',
+]);
 const ENERGY_STATES = new Set(['import', 'export', 'idle', 'unavailable']);
 
 function mapHaStateToHouseToken(cap: HouseAutomationCapabilityInfo, rawState: string): string | null {
@@ -937,7 +946,7 @@ export function rewriteOlderAutomation(input: {
         }
         const mappedTo = mapHaStateToHouseToken(target.capabilityInfo, t.to);
         const mappedFrom =
-          t.from !== undefined ? mapHaStateToHouseToken(target.capabilityInfo, t.from) : undefined;
+          t.from !== undefined ? mapHaStateToHouseToken(target.capabilityInfo, t.from) : null;
         if (mappedTo === null || (t.from !== undefined && mappedFrom === null)) {
           return {
             relevant: true,
@@ -951,12 +960,13 @@ export function rewriteOlderAutomation(input: {
         rewroteHomeStateTrigger = true;
         const rewrittenTrigger: HouseTrigger = {
           kind: 'house',
+          deviceName: target.capabilityInfo.deviceName,
           trigger: {
             kind: 'state',
             deviceId: target.deviceId,
             capabilityId: target.capabilityId,
             to: mappedTo,
-            ...(mappedFrom !== undefined ? { from: mappedFrom } : {}),
+            ...(mappedFrom !== null ? { from: mappedFrom } : {}),
             ...(t.forMinutes !== undefined ? { forSeconds: t.forMinutes * 60 } : {}),
           },
         };
@@ -1040,6 +1050,7 @@ export function rewriteOlderAutomation(input: {
         ...(runStep.timeoutMinutes !== undefined ? { timeoutMinutes: runStep.timeoutMinutes } : {}),
         retries: runStep.retries,
         kind: 'house',
+        deviceName: capInfo.deviceName,
         step: {
           kind: 'capability',
           deviceId: target.deviceId,

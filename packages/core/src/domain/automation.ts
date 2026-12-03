@@ -8,7 +8,7 @@
  * change them.
  */
 import { z } from 'zod';
-import { HouseAutomationAction, HouseAutomationTrigger } from '../house/automations/model.js';
+import { HouseCapabilityAction, HouseStateTrigger } from '../house/automations/model.js';
 import { coreWords, tCore } from '../i18n/catalog.js';
 import {
   ApprovalId,
@@ -297,11 +297,17 @@ export const WebhookTrigger = z.object({ kind: z.literal('webhook') }).strict();
 /** Only people start it (Run now). Every automation can also be test-run by hand. */
 export const ManualTrigger = z.object({ kind: z.literal('manual') }).strict();
 
-/** A Whombat House automation trigger referencing stable Whombat house device and capability ids. */
+/**
+ * A device in Whombat House changes state: what an older `home_state` trigger becomes when its device moves off Home
+ * Assistant (docs/decisions/house-moving.md). It names the house device and capability by their Whombat ids, which stay
+ * the same whatever runs the device, so the automation keeps working after the move and after Home Assistant is gone.
+ */
 export const HouseTrigger = z
   .object({
     kind: z.literal('house'),
-    trigger: HouseAutomationTrigger,
+    /** The device's name in House when the trigger was made (“Living room lamp”), for its words. */
+    deviceName: z.string().trim().min(1).max(120).optional(),
+    trigger: HouseStateTrigger,
   })
   .strict();
 export type HouseTrigger = z.infer<typeof HouseTrigger>;
@@ -841,12 +847,18 @@ export const RunActionStep = z
   .strict();
 export type RunActionStep = z.infer<typeof RunActionStep>;
 
-/** A Whombat House automation step referencing stable Whombat house device, capability, scene, or helper ids. */
+/**
+ * Acts on a device in Whombat House, without AI: what an older `run_action` step on a Home Assistant entity becomes when
+ * its device moves off Home Assistant. It names the house device and capability by their Whombat ids and goes through
+ * House's own action checks when it runs.
+ */
 export const HouseStep = z
   .object({
     ...StepBase,
     kind: z.literal('house'),
-    step: HouseAutomationAction,
+    /** The device's name in House when the step was made, for its words. */
+    deviceName: z.string().trim().min(1).max(120).optional(),
+    step: HouseCapabilityAction,
   })
   .strict();
 export type HouseStep = z.infer<typeof HouseStep>;

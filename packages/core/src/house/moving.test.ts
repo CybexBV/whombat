@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { validateDefinition } from '../automations/validate.js';
 import type { AutomationDefinition } from '../domain/automation.js';
 import type { HouseAutomationCapabilityInfo } from './automations/model.js';
 import {
@@ -34,7 +35,9 @@ function capInfo(overrides: Partial<HouseAutomationCapabilityInfo> = {}): HouseA
     placement: 'room',
     deviceClass: 'everyday',
     ownerSetClass: false,
+    available: true,
     readOnly: false,
+    seenWith: 'see',
     actedWith: 'use',
     meta: {
       deviceClass: null,
@@ -474,6 +477,7 @@ describe('rewriteOlderAutomation', () => {
       triggers: [
         {
           kind: 'house',
+          deviceName: 'Front door sensor',
           trigger: {
             kind: 'state',
             deviceId: DEV_DOOR,
@@ -489,6 +493,7 @@ describe('rewriteOlderAutomation', () => {
           id: 'lamp_on',
           name: 'Turn on living room lamp',
           kind: 'house',
+          deviceName: 'Living room lamp',
           retries: 0,
           step: {
             kind: 'capability',
@@ -511,10 +516,13 @@ describe('rewriteOlderAutomation', () => {
       haConnectionId: HA_CONN,
       entities,
     });
+    // Saved the way an automation made today is saved: the same checks and defaults.
+    const madeToday = validateDefinition(madeAfterMove);
+    expect(madeToday.ok).toBe(true);
     expect(res).toEqual({
       relevant: true,
       canRewrite: true,
-      definition: madeAfterMove,
+      definition: madeToday.ok ? madeToday.definition : null,
     });
   });
 
@@ -642,7 +650,9 @@ describe('rewriteOlderAutomation', () => {
       definition: {
         version: 1,
         conversationId: CONV_ID,
-        triggers: [{ kind: 'home_state', connectionId: HA_CONN, entity: 'light.living_lamp', to: 'flashing' }],
+        triggers: [
+          { kind: 'home_state', connectionId: HA_CONN, entity: 'light.living_lamp', to: 'flashing' },
+        ],
         steps: [
           {
             id: 'notify',

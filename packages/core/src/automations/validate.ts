@@ -18,6 +18,7 @@ import { directActionProblem, directDraftProblems, homeWhenText, protectWhenText
 import { ExprError, parseExpr, referencedSteps } from './expr.js';
 import { findMyWhenText } from './findmy.js';
 import { helpdeskSummary, helpdeskTriggerProblems } from './helpdesk.js';
+import { houseWhenText } from './house.js';
 import { mailTriggerProblems, mailWhenText } from './mail.js';
 import { checkSchedule, describeSchedule, ScheduleError } from './schedule.js';
 import { templatePaths } from './template.js';
@@ -262,6 +263,9 @@ export function definitionProblems(def: AutomationDefinition, now = Date.now()):
         break;
       }
       case 'house':
+        // Only a move off Home Assistant writes house steps: an `on`/`off` on one device, as the step it replaced did.
+        if (s.step.command.kind !== 'turn_on' && s.step.command.kind !== 'turn_off')
+          problems.push(`${at}: a house step turns a device on or off.`);
         break;
       case 'wait':
         break;
@@ -372,32 +376,8 @@ export function triggerSummary(
           return protectWhenText(t, locale);
         case 'helpdesk':
           return helpdeskSummary(t, connectionLabel(t.connectionId), locale);
-        case 'house': {
-          const ht = t.trigger;
-          switch (ht.kind) {
-            case 'state':
-              if (ht.forSeconds) {
-                return tr.t('houseWhen.stateFor', {
-                  state: ht.to,
-                  duration: tr.tp('thingWhen.minutes', Math.max(1, Math.round(ht.forSeconds / 60))),
-                });
-              }
-              if (ht.from) return tr.t('houseWhen.stateFromTo', { from: ht.from, state: ht.to });
-              return tr.t('houseWhen.state', { state: ht.to });
-            case 'numeric':
-              return tr.t('houseWhen.numeric');
-            case 'sun':
-              return tr.t('houseWhen.sun', { event: tr.t(`houseWhen.sun.${ht.event}`) });
-            case 'schedule':
-              return tr.t('houseWhen.schedule');
-            case 'event':
-              return tr.t('houseWhen.event');
-            case 'presence':
-              return tr.t('houseWhen.presence');
-            case 'helper':
-              return tr.t('houseWhen.helper');
-          }
-        }
+        case 'house':
+          return houseWhenText(t, locale);
       }
       return '';
     })

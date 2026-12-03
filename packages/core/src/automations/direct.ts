@@ -374,9 +374,14 @@ export function protectTriggerDetail(connection?: string, locale?: string | null
 
 /* Cooldown and kinds -------------------------------------------------------------------------------------------------- */
 
-/** Whether a definition starts on Home Assistant or UniFi Protect. */
+/**
+ * Whether a definition starts on Home Assistant, UniFi Protect, or a device in House (an older automation whose device
+ * moved off Home Assistant keeps the cooldown it had).
+ */
 export function startedByHome(definition: Pick<AutomationDefinition, 'triggers'>): boolean {
-  return definition.triggers.some((t) => t.kind === 'home_state' || t.kind === 'protect');
+  return definition.triggers.some(
+    (t) => t.kind === 'home_state' || t.kind === 'protect' || t.kind === 'house',
+  );
 }
 
 /** Minutes after a run before the next may start: the definition's own, else 10 for Home and Protect, else none. */
@@ -386,7 +391,7 @@ export function cooldownOf(definition: Pick<AutomationDefinition, 'triggers' | '
   return startedByHome(definition) ? DIRECT_COOLDOWN_DEFAULT_MINUTES : 0;
 }
 
-/** Whether a definition uses house triggers or steps introduced for moving devices off Home Assistant. */
+/** Whether a definition has a house trigger or step: what a move off Home Assistant writes into an older automation. */
 export function hasHouseAutomationParts(definition: unknown): boolean {
   if (!definition || typeof definition !== 'object') return false;
   const d = definition as { triggers?: unknown; steps?: unknown };
@@ -407,8 +412,8 @@ export function hasDirectParts(definition: unknown): boolean {
       : [];
   const limits = d.limits && typeof d.limits === 'object' ? (d.limits as Record<string, unknown>) : {};
   return (
-    kinds(d.triggers).some((k) => k === 'home_state' || k === 'protect') ||
-    kinds(d.steps).includes('run_action') ||
+    kinds(d.triggers).some((k) => k === 'home_state' || k === 'protect' || k === 'house') ||
+    kinds(d.steps).some((k) => k === 'run_action' || k === 'house') ||
     limits.cooldownMinutes !== undefined
   );
 }

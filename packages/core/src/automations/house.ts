@@ -1,0 +1,134 @@
+/**
+ * Older Whombat automations on a device in Whombat House (docs/decisions/house-moving.md): what a `home_state` trigger
+ * and a `run_action` step on a Home Assistant entity become once the device moves off Home Assistant. The trigger
+ * fires on a signed `house.state_changed`, which the server signs only for capabilities a live automation names; the
+ * step acts through House's own action checks. Pure: words and matching only.
+ */
+import { z } from 'zod';
+import type { HouseStep, HouseTrigger } from '../domain/automation.js';
+import { coreTranslator } from '../i18n/catalog.js';
+import { HouseCapabilityId, HouseDeviceId, HouseId } from '../ids.js';
+
+/** The signed event of a house capability a live automation names changing state. */
+export const HOUSE_STATE_CHANGED = 'house.state_changed';
+
+/**
+ * The payload of a signed `house.state_changed`: which device and capability, its state token before and now (as
+ * House reads it: `on`, `off`, `open`, `closed`, `unavailable`, a reading's value), and when it changed by the
+ * source's own clock (milliseconds since 1970) when the source said.
+ */
+export const HouseStateChanged = z.object({
+  houseId: HouseId,
+  deviceId: HouseDeviceId,
+  capabilityId: HouseCapabilityId,
+  name: z.string().max(120).nullable(),
+  from: z.string().trim().min(1).max(64).nullable(),
+  to: z.string().trim().min(1).max(64),
+  changedAt: z.number().nonnegative().nullable(),
+});
+export type HouseStateChanged = z.infer<typeof HouseStateChanged>;
+
+/** What a signed `house.state_changed` tells triggers. */
+export interface HouseStateFacts {
+  kind: 'house';
+  deviceId: string;
+  capabilityId: string;
+  from: string | null;
+  to: string;
+  /** The source's own time of the change (ms since 1970); null when it didn't say. */
+  changedAt: number | null;
+}
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Whether a change fires the trigger: its device and capability, to its state, from its state if it names one. */
+export function houseStateTriggerMatches(trigger: HouseTrigger, facts: HouseStateFacts): boolean {
+  const t = trigger.trigger;
+  if (facts.deviceId !== t.deviceId || facts.capabilityId !== t.capabilityId) return false;
+  if (!same(facts.to, t.to)) return false;
+  if (facts.from !== null && same(facts.from, facts.to)) return false;
+  return !t.from || (facts.from !== null && same(facts.from, t.from));
+}
+
+/** Seconds a trigger waits for its state to hold, as whole minutes for its words (at least one). */
+const holdMinutes = (seconds: number) => Math.max(1, Math.round(seconds / 60));
+
+/** “Living room lamp is now on”: a run's trigger in its history. */
+export function houseChangeSummary(
+  change: Pick<HouseStateChanged, 'name' | 'to'>,
+  locale?: string | null,
+): string {
+  const tr = coreTranslator(locale);
+  return tr.t('houseWhen.now', { device: change.name ?? tr.t('houseWhen.aDevice'), state: change.to });
+}
+
+/** “When Living room lamp turns on”, “When Front door has been open for 10 minutes”. */
+export function houseWhenText(trigger: HouseTrigger, locale?: string | null): string {
+  const tr = coreTranslator(locale);
+  const t = trigger.trigger;
+  const device = trigger.deviceName ?? tr.t('houseWhen.aDevice');
+  if (t.forSeconds)
+    return tr.t('houseWhen.toFor', {
+      device,
+      state: t.to,
+      duration: tr.tp('thingWhen.minutes', holdMinutes(t.forSeconds)),
+    });
+  if (t.from) return tr.t('houseWhen.fromTo', { device, from: t.from, state: t.to });
+  return tr.t('houseWhen.to', { device, state: t.to });
+}
+
+/** Under the plan card's line: “In House”. */
+export function houseTriggerDetail(locale?: string | null): string {
+  return coreTranslator(locale).t('houseWhen.detail');
+}
+
+/** “Turn on Living room lamp”: what a house step does. */
+export function houseStepText(step: Pick<HouseStep, 'deviceName' | 'step'>, locale?: string | null): string {
+  const tr = coreTranslator(locale);
+  const device = step.deviceName ?? tr.t('houseWhen.aDevice');
+  const command = step.step.command.kind;
+  if (command === 'turn_on') return tr.t('houseStep.turnOn', { device });
+  if (command === 'turn_off') return tr.t('houseStep.turnOff', { device });
+  return tr.t('houseStep.control', { device });
+}
+
+/** “Turned on Living room lamp”: what a house step did. */
+export function houseStepDoneText(
+  step: Pick<HouseStep, 'deviceName' | 'step'>,
+  locale?: string | null,
+): string {
+  const tr = coreTranslator(locale);
+  const device = step.deviceName ?? tr.t('houseWhen.aDevice');
+  const command = step.step.command.kind;
+  if (command === 'turn_on') return tr.t('houseStep.didTurnOn', { device });
+  if (command === 'turn_off') return tr.t('houseStep.didTurnOff', { device });
+  return tr.t('houseStep.didControl', { device });
+}
+
+/** Under the plan card's line of a house step. */
+export function houseStepDetail(locale?: string | null): string {
+  return coreTranslator(locale).t('houseStep.detail');
+}
+
+/** Whether a definition starts on a device in House. */
+export function startedByHouse(definition: { triggers: readonly { kind: string }[] }): boolean {
+  return definition.triggers.some((t) => t.kind === 'house');
+}
+
+/** The capabilities a set of live definitions' house triggers name, as `deviceId` → capability ids (pure). */
+export function houseListenedOf(definitions: readonly unknown[]): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const d of definitions) {
+    const triggers = (d as { triggers?: unknown } | null)?.triggers;
+    if (!Array.isArray(triggers)) continue;
+    for (const t of triggers) {
+      if (!t || typeof t !== 'object' || (t as { kind?: unknown }).kind !== 'house') continue;
+      const inner = (t as { trigger?: { deviceId?: unknown; capabilityId?: unknown } }).trigger;
+      if (typeof inner?.deviceId !== 'string' || typeof inner.capabilityId !== 'string') continue;
+      const caps = out.get(inner.deviceId) ?? new Set<string>();
+      caps.add(inner.capabilityId);
+      out.set(inner.deviceId, caps);
+    }
+  }
+  return out;
+}

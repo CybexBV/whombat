@@ -45,6 +45,7 @@ import { helpdeskTriggerDetail, helpdeskWhenText } from './helpdesk.js';
 import { mailTriggerDetail, mailWhenText } from './mail.js';
 import { recipeOf } from './recipes.js';
 import { describeSchedule } from './schedule.js';
+import { houseStepDetail, houseStepText, houseTriggerDetail, houseWhenText } from './house.js';
 import { thingWhenText } from './thing.js';
 import { trackerItemKind } from './validate.js';
 
@@ -239,23 +240,8 @@ function whenLine(t: AutomationTrigger, names: PlanNames, tr: CoreTranslator): A
         helpdeskWhenText(t, names.connectionLabel?.(t.connectionId), locale),
         helpdeskTriggerDetail(t, locale),
       );
-    case 'house': {
-      const ht = t.trigger;
-      const text =
-        ht.kind === 'state'
-          ? ht.forSeconds
-            ? tr.t('houseWhen.stateFor', {
-                state: ht.to,
-                duration: tr.tp('thingWhen.minutes', Math.max(1, Math.round(ht.forSeconds / 60))),
-              })
-            : ht.from
-              ? tr.t('houseWhen.stateFromTo', { from: ht.from, state: ht.to })
-              : tr.t('houseWhen.state', { state: ht.to })
-          : ht.kind === 'sun'
-            ? tr.t('houseWhen.sun', { event: tr.t(`houseWhen.sun.${ht.event}`) })
-            : tr.t(`houseWhen.${ht.kind}`);
-      return line(text, tr.t('houseWhen.detail'));
-    }
+    case 'house':
+      return line(houseWhenText(t, locale), houseTriggerDetail(locale));
     case 'webhook':
       return line(tr.t('plan.when.webhook'));
     case 'manual':
@@ -284,18 +270,6 @@ function agentFacts(step: Extract<AutomationStep, { kind: 'dispatch_agent' }>, t
   return facts;
 }
 
-/** Plain summary of a house automation step for plan cards and step timelines. */
-function houseStepText(step: Extract<AutomationStep, { kind: 'house' }>, tr: CoreTranslator): string {
-  const hs = step.step;
-  if (hs.kind === 'capability') {
-    if (hs.command.kind === 'turn_on') return tr.t('houseStep.turnOn');
-    if (hs.command.kind === 'turn_off') return tr.t('houseStep.turnOff');
-    return tr.t('houseStep.capability');
-  }
-  if (hs.kind === 'wait') return tr.t('houseStep.wait', { seconds: hs.seconds });
-  return tr.t(`houseStep.${hs.kind}`);
-}
-
 function doesLine(step: AutomationStep, names: PlanNames, tr: CoreTranslator): AutomationPlanLine | null {
   const room = (c: string) => (c === 'run' ? null : (names.conversationTitle(c) ?? tr.t('plan.anotherRoom')));
   switch (step.kind) {
@@ -316,7 +290,7 @@ function doesLine(step: AutomationStep, names: PlanNames, tr: CoreTranslator): A
     case 'run_action':
       return line(directActionText(step, tagOf(tr)), directActionDetail(tagOf(tr), step));
     case 'house':
-      return line(houseStepText(step, tr), tr.t('houseStep.detail'));
+      return line(houseStepText(step, tagOf(tr)), houseStepDetail(tagOf(tr)));
     // A check named as a question (“Did the review approve it?”) is a gate between steps, not work the person reads.
     case 'condition':
       return step.name?.trim().endsWith('?')
@@ -512,7 +486,8 @@ export function planSections(
   const label = (id: keyof typeof LABEL_KEYS) => tr.t(LABEL_KEYS[id]);
   const does = definition.steps.flatMap((s) => doesLine(s, names, tr) ?? []);
   const posts = postsLines(definition, names, tr);
-  const outside = posts.length > 1 || definition.steps.some((s) => s.kind === 'run_action' || s.kind === 'house');
+  const outside =
+    posts.length > 1 || definition.steps.some((s) => s.kind === 'run_action' || s.kind === 'house');
   // An automation that acts without AI and has no agent step does what it does itself: Whombat's, not the agent's.
   const ownly =
     definition.steps.some((s) => s.kind === 'run_action' || s.kind === 'house') &&
@@ -799,7 +774,7 @@ export function automationFlow(
       case 'run_action':
         return directActionText(step, tagOf(tr));
       case 'house':
-        return houseStepText(step, tr);
+        return houseStepText(step, tagOf(tr));
       default:
         return doesLine(step, names, tr)?.text ?? step.name ?? tr.t(`plan.stepKind.${step.kind}`);
     }
@@ -939,7 +914,7 @@ export function automationFlow(
         items.push({
           ...base,
           icon: 'act',
-          details: [stop(tr.t('houseStep.detail'))],
+          details: [stop(houseStepDetail(tagOf(tr)))],
           marks: [{ label: tr.t('flow.mark.withoutAi'), tone: 'changes' }],
         });
         break;
