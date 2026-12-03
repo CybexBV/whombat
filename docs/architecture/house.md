@@ -102,10 +102,11 @@ Live device state never enters Postgres.
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
   - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `routes.ts`, `watch.ts`,
     `access.ts`, `visibility.ts`, `index.ts`.
-- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0080_house`: `houses`,
-  `house_sources` (including `excluded_entities` with timestamps), `house_groups`, `house_rooms`, `house_devices`
-  (including `name_number`), `house_capabilities` (including `phase`), `house_for_you`, `house_people_map`,
-  `house_permissions`, and `house_actions`.
+- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migrations `0080_house` and
+  `0081_house_inventory`: `houses`, `house_sources` (including `excluded_entities` with timestamps), `house_groups`,
+  `house_rooms`, `house_devices` (including `name_number`), `house_capabilities` (including `phase`), `house_for_you`,
+  `house_people_map`, `house_permissions`, `house_actions`, `house_inventories` (last read snapshot and sealed
+  short-lived Home Assistant admin token), and `house_inventory_decisions` (owner decisions per inventory part).
 
 ## Discovery, mapping, and outages
 
@@ -237,3 +238,61 @@ commit pipeline in commit-then-act form:
   links `insideSensorIds` and `pairedContactId` in a `later` pass, and refreshes engines while emitting `house.reset`
   and `house.changed` immediately once `house` commits (refreshing engines again after connection checks when
   connections were restored).
+
+## Home Assistant inventory
+
+The owner's inventory of what Home Assistant uses lives in `packages/core/src/domain/house-inventory.ts`,
+`packages/core/src/house/inventory-map.ts`, `packages/core/src/house/inventory.ts`,
+`apps/server/src/house/ha-inventory.ts`, `apps/server/src/house/commands-inventory.ts`,
+`apps/server/src/house/inventory-reads.ts`, and `@whombat/client/house-inventory` (with React hooks in
+`@whombat/client/house-inventory/react`). Decisions are recorded in [house-inventory.md](../decisions/house-inventory.md).
+
+- **Ops and access (`HOUSE_INVENTORY_MINOR`, minor 44)**: `house.inventory.read`,
+  `house.inventory.refresh`, `house.inventory.token`, `house.inventory.decide`, and `house.inventory.related` are owner
+  only, excluded from Dusty's settings tools (`NONE`) and members' allowlists, and answer `not_found` to apps below the
+  minor. `house.inventory.token` is in `SECRET_API_OPS` with `retry: 'never'`, so its input stays out of receipts,
+  digests, and logs.
+- **Admin token lifetime**: before saving, `verifyHaAdminToken` checks `auth/current_user` (`is_admin: true`). Every
+  refresh also checks `auth/current_user` so `readWithAdminToken` reflects actual administrator access. The token is
+  sealed with `KeyCustody.seal` (`house_inventory_token:<houseId>:<sourceId>`), stored in `house_inventories` for at
+  most 24 hours, dropped on every real close (`token: null`, guarded against React Strict Mode double-mount) or when
+  Home Assistant rejects it, and cleared both inline on expired reads and by a 15-minute housekeeping sweep
+  (`pruneExpiredInventoryTokens`). Without an admin user, refresh still reads `config_entries/get`, `manifest/list`,
+  registries, states, services, and scenes (falling back to platform inference if `config_entries/get` is refused) and
+  reports structured `missingParts` codes for admin-only or unfinished parts.
+- **Reading and classifying**: refreshes serialize one at a time per source (concurrent refreshes join the in-flight
+  read) within a 75-second overall deadline on a short-lived 32 MiB socket (`HaLivePool.withReadSocket` with optional
+  `accessToken` override). If the device registry, entity registry, or state read fails, refresh refuses with
+  `source_unavailable` rather than overwriting a good stored snapshot; if the area registry fails, it marks `areas`
+  missing and preserves area metadata from the previous snapshot. A refresh reads `auth/current_user`, `get_config`,
+  area/device/entity registries (including area floors and device/entity/area labels), `get_states`, `get_services`
+  (`notify.*`), `config_entries/get`, `manifest/list` filtered by `{ integrations: domains }` (falling back to plain
+  `manifest/list`), bounded-concurrency `automation/config` and `script/config` (up to 300 each, reporting
+  `missingParts` when capped, past deadline, or on any error other than `not_found`), scene entity targets (plus admin
+  `/api/config/scene/config/{id}`), and admin HomeKit Bridge diagnostics (`/api/diagnostics/config_entry/{entry_id}`
+  under the connection's destination policy with an 8 MiB download cap, parsing `data["config-entry"].options`,
+  `data.bridge[<aid>].entity_id`, and `data.accessory.entity_id` while ignoring pyhap's raw `data.accessories`).
+  Automation, script, and scene config parsing extracts `entity_id`, `device_id`, `area_id`, `floor_id`, and `label_id`
+  targets from both `target:` and legacy `data:` forms and stores them on the snapshot. Victron domains (`victron`,
+  `victron_gx`, etc.) classify as `server` (`victron`) even when installed as HACS custom integrations (preserving
+  `custom: true`); all other custom integrations (`is_built_in: false`, or missing a manifest when manifests were read)
+  classify as `none` with `custom: true`; built-in integrations classify as `native` (`HOUSE_INTEGRATIONS`, including
+  `deconz`→`zigbee` and splitting mixed `mqtt` brokers into Zigbee2MQTT `zigbee` and remaining MQTT), `server` (UniFi
+  Protect, active device descriptions matched by domain or title), `cloud` (`cloud_push`/`cloud_polling` manifests or
+  the built-in cloud-maker fallback), or `none`. Ignored entries are skipped; HomeKit bridges live in
+  `appleHomeBridges`, helper entries (`template`, `group`, `input_*`, `timer`, `counter`, `schedule`) live in `helpers`,
+  and devices linked to several config entries are counted once by `primary_config_entry`.
+- **Status, decisions, paging, and dependants**: owner decisions (`keep_in_ha`, `drop`, or cleared) commit through the
+  pipeline into `house_inventory_decisions` and survive refreshes; every part resolves to `moved`, `decided`, or
+  `blocking`. A device is `moved` only when Whombat serves it through a live (`gone_at IS NULL`) non-Home Assistant
+  `house_devices` row matching its HA device or entity ids (`server` stays a takeover grouping and never marks items
+  `moved` by itself; milestone 5's move step records those HA ids on the moved Whombat rows), integration decisions are
+  inherited by undecided devices, and status rolls up across each integration's devices. `house.inventory.read` serves
+  the stored last read immediately, returns top-level `summary` counts, and pages every section (`integrations`,
+  `devices`, `automations`, `scripts`, `scenes`, `helpers`, `notifications`, `apple_home`) under a 48 KiB UTF-8 byte
+  cap (truncating large integrations' inline device lists so they page via `section: 'devices'`).
+  `house.inventory.related` calls `search/related` on demand for one opened device or entity, merges stored automations,
+  scripts, and scenes whose `area_id`, `floor_id`, or `label_id` targets match the device's area, its entities' areas,
+  those areas' floors, or labels on the device, its entities, or its areas (which HA's `_async_search_device` omits),
+  resolves friendly names from the stored inventory, and merges dependent Whombat automations (`home_state` triggers
+  and `run_action` steps) and exposing Apple Home bridges.

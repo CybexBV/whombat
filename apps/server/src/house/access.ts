@@ -5,7 +5,7 @@
  * owner granted them `see` in `house_permissions`. Management ops stay strictly owner-only (never admins).
  */
 import { type HouseViewer, normalizeHousePermissions } from '@whombat/core';
-import { HOUSE_MEMBERS_MINOR, HOUSE_MINOR } from '@whombat/protocol/session';
+import { HOUSE_INVENTORY_MINOR, HOUSE_MEMBERS_MINOR, HOUSE_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import type { Db, Tx } from '../db/client';
@@ -43,6 +43,11 @@ export function protocolKnowsHouseFor(
   return principal.memberAccess !== null
     ? protocolKnowsHouseMembers(protocolMinor)
     : protocolKnowsHouse(protocolMinor);
+}
+
+/** True when the asking app knows the House inventory (minor 44, owner only). */
+export function protocolKnowsHouseInventory(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_INVENTORY_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

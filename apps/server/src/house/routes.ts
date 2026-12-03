@@ -1,9 +1,10 @@
 /**
- * Route handlers for all `api.house.*` endpoints (owner minor 42, members minor 43).
+ * Route handlers for all `api.house.*` endpoints (owner minor 42, members minor 43, Home Assistant inventory minor 44).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
  * below `HOUSE_MINOR` (owners) or `HOUSE_MEMBERS_MINOR` (members) get `{ exists: false }` from
- * `house.status` and `not_found` from every other op.
+ * `house.status` and `not_found` from every other op; apps below `HOUSE_INVENTORY_MINOR` get `not_found` from
+ * `house.inventory.*`.
  */
 import { api } from '@whombat/core';
 import { notFound } from '../lib/errors';
@@ -27,6 +28,13 @@ import {
   houseRoomsSet,
   houseSetup,
 } from './commands';
+import {
+  decideHouseInventory,
+  readHouseInventory,
+  readHouseInventoryRelated,
+  refreshHouseInventory,
+  setHouseInventoryToken,
+} from './inventory-reads';
 import {
   readHouseDevice,
   readHouseDevices,
@@ -234,5 +242,25 @@ export const houseRoutes: RouteDef[] = [
         actorId: access.principal.id,
       }),
     );
+  }),
+
+  route(api.house['inventory.read'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseInventory(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['inventory.refresh'], async ({ services, access, body, protocolMinor }) => {
+    return refreshHouseInventory(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['inventory.token'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseInventoryToken(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['inventory.decide'], async ({ services, access, body, protocolMinor }) => {
+    return decideHouseInventory(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['inventory.related'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseInventoryRelated(services, access, query, protocolMinor);
   }),
 ];
