@@ -460,6 +460,23 @@ export const PHRASES = splitPairs({
     'Iets anders op dit systeem stelt nu het doel voor het net in, dus het setpoint hier doet niets. Whombat laat het met rust.',
   ],
   'phrase.victronLockOverride': ['Set by another controller', 'Ingesteld door een andere regeling'],
+  'phrase.victronPassthrough': ['Passthrough (0 A)', 'Doorgeven (0 A)'],
+  'phrase.victronNotePassthrough': [
+    'At 0 A it stops charging and passes the supply straight through: what it powers then draws from the supply without a limit, which can trip its breaker.',
+    'Bij 0 A stopt hij met laden en geeft hij de aansluiting rechtstreeks door: wat hij van stroom voorziet, trekt dan zonder limiet van de aansluiting, en dat kan de zekering laten springen.',
+  ],
+  'phrase.victronGridSustain': [
+    'The battery is held at its minimum now, so the system may draw from the grid until it recovers, whatever this is set to.',
+    'De accu wordt nu op zijn minimum gehouden, dus het systeem kan stroom van het net nemen tot hij hersteld is, wat hier ook staat.',
+  ],
+  'phrase.victronGridRecharge': [
+    'The battery is recharging to its minimum now, so the system draws from the grid until it is there, whatever this is set to.',
+    'De accu laadt nu bij tot zijn minimum, dus het systeem neemt stroom van het net tot hij zover is, wat hier ook staat.',
+  ],
+  'phrase.victronGridScheduled': [
+    'A scheduled charge runs now, so the system charges from the grid until it ends, whatever this is set to.',
+    'Er loopt nu een geplande laadbeurt, dus het systeem laadt van het net tot die klaar is, wat hier ook staat.',
+  ],
   'phrase.victronNoteDvcc': [
     'It holds only the chargers DVCC controls, and only while DVCC is on.',
     'Het geldt alleen voor de laders die DVCC regelt, en alleen zolang DVCC aanstaat.',

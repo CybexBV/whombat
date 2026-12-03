@@ -754,6 +754,11 @@ describe('the Victron controls', () => {
       lines: [expect.stringContaining('loses power')],
     });
     expect(describeSet({ target: 'relay@100/system#2', value: true })?.title).toBe('Switch relay 2 on');
+    // 0 A on VE.Bus is passthrough, not a limit: its confirm says what that does.
+    expect(describeSet({ target: 'input_limit@227/vebus#1', value: 0 })).toMatchObject({
+      title: expect.stringContaining('passthrough'),
+      lines: [expect.stringContaining('without a limit')],
+    });
     expect(describeSet({ target: 'nonsense', value: true })).toBeNull();
   });
 });

@@ -872,6 +872,15 @@ describe('controls', () => {
     ).resolves.toMatchObject({ taken: true });
   });
 
+  it('says a setpoint saved during a scheduled charge doesn’t hold until the charge ends', async () => {
+    const plain = await setControl(link, list, { control: 'grid_setpoint' }, 0, { settleMs: 0 });
+    expect(plain.note).toBeUndefined();
+    put(deviceOf('system'), '/SystemState/State', 259);
+    const during = await setControl(link, list, { control: 'grid_setpoint' }, 50, { settleMs: 0 });
+    expect(during).toMatchObject({ taken: true, note: expect.stringMatching(/scheduled charge/) });
+    expect(localizePhrase(during.note ?? '', 'nl')).toMatch(/geplande laadbeurt/);
+  });
+
   it('leaves the grid setpoint alone while another controller sets the grid target', async () => {
     const hub4 = deviceOf('hub4');
     put(hub4, '/Overrides/Setpoint', -1500);

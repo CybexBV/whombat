@@ -173,6 +173,21 @@ export const EV_STOPPING_NOTE = 'It may draw power for a few more seconds while 
  */
 export const GENERATOR_NO_RUN_TEXT =
   'There was no manual run to end. The GX may still run the generator by its own start conditions.';
+/**
+ * Said before a VE.Bus input limit of 0 A: Victron's 0 is passthrough with the charger off, not a limit, so what the
+ * inverter/charger powers draws from the supply as much as it takes.
+ */
+export const PASSTHROUGH_NOTE =
+  'At 0 A it stops charging and passes the supply straight through: what it powers then draws from the supply without a limit, which can trip its breaker.';
+/**
+ * Said after a grid setpoint or discharge limit is saved while the system uses the grid by itself (its system state):
+ * a scheduled charge, a recharge to the minimum or Sustain charge from the grid whatever the setting says.
+ */
+const GRID_STATE_NOTES: Readonly<Record<number, string>> = {
+  257: 'The battery is held at its minimum now, so the system may draw from the grid until it recovers, whatever this is set to.',
+  258: 'The battery is recharging to its minimum now, so the system draws from the grid until it is there, whatever this is set to.',
+  259: 'A scheduled charge runs now, so the system charges from the grid until it ends, whatever this is set to.',
+};
 /** Said of DVCC's charge current limit: Modbus can't say whether DVCC is on, nor which chargers it controls. */
 export const DVCC_NOTE = 'It holds only the chargers DVCC controls, and only while DVCC is on.';
 /** Said before a DC-DC converter is switched off: an Orion XS can run as a power supply. */
@@ -257,10 +272,12 @@ export function amountWords(n: number, unit: string): string {
 
 /** A control's value in the page's words: “Charger only”, “16 A”, “No limit”, “On”. */
 export function controlValueWords(
-  c: Pick<Control, 'control' | 'unit_label'>,
+  c: Pick<Control, 'control' | 'unit_label'> & { service?: string },
   v: ControlValue | null,
 ): string {
   if (v === null) return 'Not known';
+  // VE.Bus takes 0 as passthrough with the charger off, not as a limit.
+  if (c.control === 'input_limit' && c.service === 'vebus' && v === 0) return 'Passthrough (0 A)';
   switch (c.control) {
     case 'mode':
       return MODE_WORDS[String(v)] ?? String(v);
@@ -1000,6 +1017,8 @@ export interface ControlChange {
   unchanged?: boolean;
   /** The GX shows it but passes it on to the device, which may not have it (an EV charger): asked, not done. */
   relayed?: true;
+  /** What the system does now that the change doesn't reach yet (a scheduled charge from the grid). */
+  note?: string;
 }
 
 /**
@@ -1191,7 +1210,19 @@ export async function setControl(
   // An EV charger's change shows on the GX before the charger has it: asked, never said as done.
   if (taken && c.service === 'evcharger')
     return { control: c, before: shown.value, value, after, taken: false, relayed: true, exact };
-  return { control: c, before: shown.value, value, after, taken, exact };
+  // Saved, but the system may use the grid by itself just now: said with the change, not as if it held already.
+  const note =
+    taken && (c.control === 'grid_setpoint' || c.control === 'max_discharge_power')
+      ? await gridStateNote(link)
+      : undefined;
+  return { control: c, before: shown.value, value, after, taken, exact, ...(note ? { note } : {}) };
+}
+
+/** Why the grid is in use whatever the setpoint says just now (a scheduled charge), or undefined. */
+async function gridStateNote(link: ModbusLink): Promise<string | undefined> {
+  const values = await readValues(link, GX_UNIT, 'system', ['/SystemState/State']).catch(() => null);
+  const state = values?.['/SystemState/State']?.value;
+  return typeof state === 'number' ? GRID_STATE_NOTES[state] : undefined;
 }
 
 /** The AC input a VE.Bus system uses now (1 or 2), or undefined. */

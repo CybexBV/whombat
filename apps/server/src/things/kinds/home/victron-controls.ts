@@ -43,6 +43,7 @@ import {
   NO_INPUT_TEXT,
   NODE_RED_TEXT,
   OVERRIDE_TEXT,
+  PASSTHROUGH_NOTE,
   RELAY_ONE_TEXT,
   STANDBY_NOTE,
   setControl,
@@ -178,7 +179,8 @@ export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlVa
     if (v === 'off') return 'It stops until you turn it on again.';
   }
   if (c.control === 'relay') return 'Whatever is wired to that relay switches with it.';
-  if (c.control === 'input_limit' && c.service === 'vebus') return BOTH_INPUTS_NOTE;
+  if (c.control === 'input_limit' && c.service === 'vebus')
+    return v === 0 ? PASSTHROUGH_NOTE : BOTH_INPUTS_NOTE;
   if (c.control === 'generator' && v === true) return 'It runs until you stop it or the GX ends it itself.';
   if (c.control === 'generator_autostart') return v === true ? AUTOSTART_NOTE : AUTOSTART_OFF_NOTE;
   if (c.control === 'minimum_soc') return 'The battery keeps this much charge for when the grid fails.';
@@ -656,7 +658,8 @@ export function setResult(change: ControlChange, target: string, place: Record<s
         expect: change.after as ThingButtonValue,
       }
     : undefined;
-  return { message: `${title}.`, title, ...(detail ? { detail } : {}), ...(undo ? { undo } : {}) };
+  const after = change.note ? ` ${change.note}` : '';
+  return { message: `${title}.${after}`, title, ...(detail ? { detail } : {}), ...(undo ? { undo } : {}) };
 }
 
 /** The `set` action: one control, in a write session of its own, read back. */

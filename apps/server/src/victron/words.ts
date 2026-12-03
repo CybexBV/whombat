@@ -16,6 +16,7 @@ import {
   deviceUnnamed,
   ECO_NOTE,
   INVERTER_ONLY_NOTE,
+  PASSTHROUGH_NOTE,
   STANDBY_NOTE,
 } from './controls';
 import { victronKind } from './devices';
@@ -99,7 +100,9 @@ export function controlPhrase(
     case 'input_limit':
       return n === null
         ? null
-        : `set the AC input limit${typeof which === 'number' ? ` of input ${which}` : ''} to ${amount(n, 'A')}`;
+        : `set the AC input limit${typeof which === 'number' ? ` of input ${which}` : ''} to ${amount(n, 'A')}${
+            n === 0 && service === 'vebus' ? ' (passthrough)' : ''
+          }`;
     case 'ess_mode':
       return own(ESS_WORDS, word) ? `set ESS to ${own(ESS_WORDS, word)}` : null;
     case 'minimum_soc':
@@ -251,7 +254,9 @@ export const VICTRON_CALL_WORDS: CallWords = {
       args.control === 'input_limit' &&
       (typeof args.service !== 'string' || args.service === 'vebus')
     )
-      return 'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
+      return num(args.value) === 0
+        ? PASSTHROUGH_NOTE
+        : 'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
     if (tool === 'victron_set' && args.control === 'generator' && boolValue(args.value) === true)
       return 'It runs until you stop it or the GX ends it itself.';
     if (tool === 'victron_set' && args.control === 'generator_autostart')

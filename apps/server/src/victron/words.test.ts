@@ -68,6 +68,10 @@ describe('the words of a Victron change', () => {
     expect(chargerOnly).toMatch(/only while/);
     expect(chargerOnly).toMatch(/right away/);
     expect(chargerOnly).not.toMatch(/until it is switched back on/);
+    // VE.Bus takes 0 A as passthrough: no limit at all on what the loads draw.
+    const zero = { control: 'input_limit', value: 0, unit: 227, service: 'vebus', which: 1 };
+    expect(note?.('victron_set', zero)).toMatch(/passes the supply straight through/);
+    expect(VICTRON_CALL_WORDS.ask('victron_set', zero)).toMatch(/passthrough/);
     // DVCC's limit holds only the chargers it controls, and only while DVCC is on.
     expect(note?.('victron_set', { control: 'max_charge_current', value: 10 })).toMatch(/DVCC/);
     expect(VICTRON_CALL_WORDS.ask('victron_set', { control: 'max_charge_current', value: 10 })).toMatch(

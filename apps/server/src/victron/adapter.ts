@@ -186,6 +186,7 @@ function changeWords(c: ControlChange): Record<string, unknown> {
     confirmed: true,
     ...(noManualRun(c) ? { note: GENERATOR_NO_RUN_TEXT } : {}),
     ...(c.unchanged ? { already: true, note: 'It was already so, so nothing was written.' } : {}),
+    ...(c.note ? { note: c.note } : {}),
   };
 }
 
