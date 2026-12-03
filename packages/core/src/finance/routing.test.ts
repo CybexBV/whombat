@@ -78,6 +78,17 @@ describe('routing a purchase by its buyer', () => {
     expect(routedAdministration(routing)).toBe(HOLDING.id);
   });
 
+  it('counts a business’s VAT tax number as its VAT id', () => {
+    const holding = { ...HOLDING, vatId: null, vatTaxNumber: 'NL000099998B57' };
+    const routing = route({ vatId: 'NL 000099998B57' }, { administrations: [holding, TRADING] });
+    expect(routing).toMatchObject({ decision: 'assigned', rule: 'buyer_vat_id', candidates: [HOLDING.id] });
+    // Two businesses with one VAT id between them, one as its VAT id, one as its tax number: the name picks.
+    const unity = { ...TRADING, vatTaxNumber: HOLDING.vatId };
+    expect(
+      route({ vatId: HOLDING.vatId, name: 'Example Trading BV' }, { administrations: [HOLDING, unity] }),
+    ).toMatchObject({ decision: 'assigned', candidates: [TRADING.id] });
+  });
+
   it('assigns by the buyer’s registration id', () => {
     expect(route({ registrationId: 'KvK 0009 9995' })).toMatchObject({
       decision: 'assigned',

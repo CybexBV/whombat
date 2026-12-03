@@ -205,7 +205,25 @@ const LEGAL_FORMS: ReadonlySet<string> = new Set([
  * `voorbeeld holding`. Null when nothing is left.
  */
 export function normalizeName(value: string | null | undefined): string | null {
-  if (!value) return null;
+  const joined = nameWords(value);
+  while (joined.length > 1 && LEGAL_FORMS.has(joined[joined.length - 1] as string)) joined.pop();
+  while (joined.length > 1 && LEGAL_FORMS.has(joined[0] as string)) joined.shift();
+  const name = joined.join(' ');
+  return name || null;
+}
+
+/**
+ * Whether a name carries a legal form at either end (`KernelPanic BV`, `Google Cloud EMEA Limited`, `Stichting
+ * Voorbeeld`): a company's name, not a person's.
+ */
+export function hasLegalForm(value: string | null | undefined): boolean {
+  const words = nameWords(value);
+  return words.length > 1 && (LEGAL_FORMS.has(words.at(-1) as string) || LEGAL_FORMS.has(words[0] as string));
+}
+
+/** A name's words as names are compared: accents, case and punctuation gone, `B.V.` and `B V` as `bv`. */
+function nameWords(value: string | null | undefined): string[] {
+  if (!value) return [];
   const words = value
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
@@ -232,10 +250,7 @@ export function normalizeName(value: string | null | undefined): string | null {
       joined[joined.length - 1] = last + word;
     } else joined.push(word);
   }
-  while (joined.length > 1 && LEGAL_FORMS.has(joined[joined.length - 1] as string)) joined.pop();
-  while (joined.length > 1 && LEGAL_FORMS.has(joined[0] as string)) joined.shift();
-  const name = joined.join(' ');
-  return name || null;
+  return joined;
 }
 
 /** How long a business's short name may be (the contracts' `name`). */

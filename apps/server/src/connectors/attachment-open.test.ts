@@ -2,7 +2,7 @@ import { ATTACHMENT_TEXT_CAP, type ConnectorBinary } from '@whombat/core';
 import { PNG } from 'pngjs';
 import { describe, expect, it, vi } from 'vitest';
 import type { ImageJob, ImageRunner } from '../feedback/image-pool';
-import { minimalPdf, minimalPdfPages } from '../test/pdf';
+import { minimalPdf, minimalPdfPages, placedPdf } from '../test/pdf';
 import { ATTACHMENT_PICTURE_EDGE, openAttachment } from './attachment-open';
 import { readPdf } from './pdf-read';
 
@@ -54,6 +54,30 @@ describe('reading a PDF in a worker of its own', () => {
     expect(cut).toMatchObject({ ok: true, truncated: true });
     expect(cut.ok && cut.pageTexts.join('').length).toBeLessThanOrEqual(20);
     expect(cut.ok && cut.pageTexts[0]).toBe('Invoice 2026-001');
+  });
+
+  it('gives each page again as it looks: what stands at one height is one line, left to right', async () => {
+    // Values first, with dotted leaders, then their labels at the same heights; a total a little higher than its label.
+    const pdf = placedPdf([
+      { x: 48, y: 543, text: '..............................' },
+      { x: 176, y: 543, text: '9000000042' },
+      { x: 48, y: 530, text: '..............................' },
+      { x: 176, y: 530, text: '30 nov 2026' },
+      { x: 48, y: 557, text: 'Details' },
+      { x: 48, y: 543, text: 'Factuurnummer' },
+      { x: 48, y: 530, text: 'Factuurdatum' },
+      { x: 502, y: 470, text: 'EUR' },
+      { x: 525, y: 470, text: '13,60' },
+      { x: 298, y: 468, text: 'Totaal' },
+    ]);
+    const read = await readPdf(pdf, ATTACHMENT_TEXT_CAP);
+    expect(read.ok && read.pageTexts[0]?.split('\n')).toContain('Factuurdatum');
+    expect(read.ok && read.pageRows?.[0]?.split('\n')).toEqual([
+      'Details',
+      'Factuurnummer 9000000042',
+      'Factuurdatum 30 nov 2026',
+      'Totaal EUR 13,60',
+    ]);
   });
 
   it('cuts the text where it is asked to', async () => {

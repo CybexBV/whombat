@@ -4,6 +4,7 @@ import { InvoiceFields as InvoiceFieldsSchema } from '../domain/finance.js';
 import {
   checkFields,
   emptyInvoiceFields,
+  hasLegalForm,
   isValidIban,
   isVatIdFormat,
   mod97,
@@ -68,6 +69,16 @@ describe('normalizers', () => {
     expect(normalizeName('Example Trading Ltd.')).toBe('example trading');
     expect(normalizeName('B.V.')).toBe('bv');
     expect(normalizeName('')).toBeNull();
+  });
+
+  it('tells a company’s name by its legal form at either end', () => {
+    expect(hasLegalForm('Voorbeeld Holding BV')).toBe(true);
+    expect(hasLegalForm('Voorbeeld Holding B. V.')).toBe(true);
+    expect(hasLegalForm('Cloudvoorbeeld EMEA Limited')).toBe(true);
+    expect(hasLegalForm('Stichting Voorbeeld')).toBe(true);
+    expect(hasLegalForm('Jan Voorbeeld')).toBe(false);
+    expect(hasLegalForm('B.V.')).toBe(false);
+    expect(hasLegalForm(null)).toBe(false);
   });
 
   it('makes postcodes comparable', () => {

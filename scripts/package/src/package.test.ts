@@ -178,6 +178,7 @@ describe('the PDF reader in the release', () => {
       pages: 1,
       text: 'Payment notice\nEUR 45.00',
       pageTexts: ['Payment notice\nEUR 45.00'],
+      pageRows: ['Payment notice\nEUR 45.00'],
       truncated: false,
     });
   }, 120_000);
