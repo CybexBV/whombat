@@ -40,7 +40,9 @@ import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
 import { draftReadyDossiers } from '../booking/dossiers';
+import { financeSigner } from '../principal';
 import { ECB_FIRST_DAY } from './ecb';
+import { financeStoreFxRates } from './rates';
 import { fxRefreshSoon, fxRound, refreshFxRates } from './refresh';
 
 const t = useTestServer({ seed: true, app: true });
@@ -446,6 +448,29 @@ describe('asking the ECB', () => {
     expect(await stateOf('JPY')).toMatchObject({ state: 'known' });
   });
 
+  it('never lets a late answer overwrite what a newer one stored, and only fills the days the box lacks', async () => {
+    const was = await usdState();
+    if (!was) throw new Error('no state');
+    const late = await t.services.pipeline.commit(
+      financeStoreFxRates,
+      {
+        // Sent before the box last asked, and answered after.
+        askedAt: new Date(was.checkedAt.getTime() - 60_000).toISOString(),
+        quotes: [
+          { currency: 'USD', day: '2026-12-03', quote: '9.99' },
+          { currency: 'USD', day: '2026-10-30', quote: '1.0861' },
+        ],
+        currencies: [{ currency: 'USD', state: 'known', coveredThrough: '2026-12-01' }],
+      },
+      { burrowId: TEST_BURROW_ID, actorId: await financeSigner(t.services, TEST_BURROW_ID) },
+    );
+    expect(late.status).toBe('ok');
+    const quotes = new Map((await ratesOf('USD')).map((r) => [r.day, r.quote]));
+    expect(quotes.get('2026-12-03')).toBe('1.0827');
+    expect(quotes.get('2026-10-30')).toBe('1.0861');
+    expect(await usdState()).toEqual(was);
+  });
+
   it('asks soon for a second currency’s first invoice, not an hour later', async () => {
     await readyInvoice('SEK', '2026-12-02', '2026-S1');
     await readyInvoice('NOK', '2026-12-02', '2026-N1');
@@ -651,6 +676,47 @@ describe('the rate on a draft', () => {
     expect(lines.some((l) => l.accountCode === '4990')).toBe(false);
     const approved = await approve(draft.id, changed.json().proposal.version);
     expect(approved.statusCode, approved.body).toBe(200);
+  });
+
+  it('proposes at the owner’s own rate after they rejected the draft at the ECB’s', async () => {
+    const draft = await ecbDraft('2026-1015');
+    const rejected = await call('POST', `/proposals/${draft.id}/reject`, { expectedVersion: draft.version });
+    expect(rejected.statusCode, rejected.body).toBe(200);
+    const dossierId = draft.dossierId as string;
+    const page = (await call('GET', `/dossiers/${dossierId}`)).json();
+    // The ECB's rate is still there: the owner's wins all the same.
+    expect(page.ecbRate).toMatchObject({ currency: 'USD', date: '2026-12-02' });
+    const dossier = page.dossier;
+    const ready = await call('POST', `/dossiers/${dossierId}/act`, {
+      action: 'ready',
+      expectedVersion: dossier.version,
+      fxRate: '0.95',
+    });
+    expect(ready.statusCode, ready.body).toBe(200);
+    const [own] = await drafts(dossierId);
+    expect(own).toMatchObject({ fxDate: null });
+    expect(
+      new Set(own?.lines.filter((l) => l.sourceCurrency).map((l) => `${l.fxRate} ${l.fxSource}`)),
+    ).toEqual(new Set(['0.95 manual']));
+  });
+
+  it('keeps the ECB day on a VAT correction of a booking at the ECB’s rate', async () => {
+    const draft = await ecbDraft('2026-1014', {}, 'USD', await newSupplier('Example Office Ltd.'));
+    const posted = await approve(draft.id, draft.version);
+    expect(posted.statusCode, posted.body).toBe(200);
+    const entry = posted.json().entry as { id: string; lines: (ProposalLine & { id: string })[] };
+    const cost = entry.lines.find((l) => l.accountCode === '4220');
+    const corrected = await call('POST', `/entries/${entry.id}/vat`, {
+      lineId: cost?.id,
+      vatCode: 'nl_other',
+      idempotencyKey: `set-vat-ecb-${entry.id}`,
+    });
+    expect(corrected.statusCode, corrected.body).toBe(200);
+    const [copy] = await db()
+      .select()
+      .from(financeProposals)
+      .where(eq(financeProposals.id, corrected.json().correction.proposalId));
+    expect(copy?.fxDate).toBe('2026-12-02');
   });
 
   it('books at the rate the draft holds, whatever the box stores later', async () => {
