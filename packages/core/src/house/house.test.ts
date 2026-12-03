@@ -301,6 +301,58 @@ describe('classification rules', () => {
       needsClass: true,
     });
 
+    // Named only by their device: a garage door's motor, a door contact and a lock on native devices.
+    const garageMotor = classifyCapability({
+      kind: 'cover',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Motor',
+      entityId: null,
+      deviceName: 'Garage door',
+      roomName: 'Utility',
+    });
+    expect(garageMotor).toMatchObject({ seenWith: 'doors', actedWith: 'doors', doorKind: 'cover' });
+    const contact = classifyCapability({
+      kind: 'binary',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      entityDeviceClass: 'opening',
+      name: 'Contact',
+      entityId: null,
+      deviceName: 'Back door',
+      roomName: 'Utility',
+    });
+    expect(contact.seenWith).toBe('doors');
+    const sameContactElsewhere = classifyCapability({
+      kind: 'binary',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      entityDeviceClass: 'opening',
+      name: 'Contact',
+      entityId: null,
+      deviceName: 'Kitchen cupboard',
+      roomName: 'Kitchen',
+    });
+    expect(sameContactElsewhere.seenWith).not.toBe('doors');
+    const lock = classifyCapability({
+      kind: 'lock',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Bolt',
+      entityId: null,
+      deviceName: 'Front door',
+      roomName: 'Hall',
+    });
+    expect(lock).toMatchObject({ seenWith: 'doors', actedWith: 'doors', doorKind: 'lock' });
+
     // A switch or button with deviceClass door, gate, or garage is also a door without door words.
     for (const kind of ['switch', 'button'] as const) {
       for (const entityDeviceClass of ['door', 'gate', 'garage'] as const) {
