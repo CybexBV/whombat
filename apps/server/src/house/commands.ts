@@ -39,6 +39,7 @@ import {
   houseDevices,
   houseForYou,
   houseGroups,
+  houseHaAutomationImports,
   housePeopleMap,
   houseRooms,
   houseSources,
@@ -60,6 +61,7 @@ import {
   validateHouseActionTarget,
   viewerForActor,
 } from './commands-actions';
+import { HOUSE_HA_AUTOMATION_COMMANDS } from './commands-ha-automations';
 import {
   HOUSE_INVENTORY_COMMANDS,
   houseInventoryDecide,
@@ -331,6 +333,19 @@ export const houseRemove = defineCommand({
     if (nativeDevs.length > 0) {
       throw new ApiError('conflict', 'Remove native house devices before removing House.', {
         details: { code: 'has_native_devices' },
+      });
+    }
+
+    // Brought-over Home Assistant automations would vanish with the house, and their Home Assistant originals may
+    // already be off: the owner removes them (or turns Home Assistant's back on) first.
+    const imported = await tx
+      .select({ id: houseHaAutomationImports.id })
+      .from(houseHaAutomationImports)
+      .where(eq(houseHaAutomationImports.houseId, house.id))
+      .limit(1);
+    if (imported.length > 0) {
+      throw new ApiError('conflict', 'Remove the automations brought over from Home Assistant first.', {
+        details: { code: 'has_house_automations' },
       });
     }
 
@@ -1057,4 +1072,5 @@ export const HOUSE_COMMANDS = [
   houseDetachNativeSource,
   ...HOUSE_ACTION_COMMANDS,
   ...HOUSE_INVENTORY_COMMANDS,
+  ...HOUSE_HA_AUTOMATION_COMMANDS,
 ];

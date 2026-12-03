@@ -98,7 +98,7 @@ export function setInventoryRefreshDeadlineForTest(services: Services, ms: numbe
   else refreshDeadlines.set(services, ms);
 }
 
-async function fetchHaRestJson(
+export async function fetchHaRestJson(
   services: Services,
   row: CatalogConnectionRow,
   path: string,
@@ -153,7 +153,7 @@ async function fetchHaRestJson(
   }
 }
 
-async function resolveConnectionBearer(
+export async function resolveConnectionBearer(
   services: Services,
   row: CatalogConnectionRow,
 ): Promise<string | null> {
@@ -167,7 +167,7 @@ async function resolveConnectionBearer(
   }
 }
 
-function isAccessDenied(res: HaResult): boolean {
+export function isAccessDenied(res: HaResult): boolean {
   if (res.success) return false;
   const code = res.code.toLowerCase();
   return code === 'unauthorized' || code === 'forbidden' || code === 'admin_required';

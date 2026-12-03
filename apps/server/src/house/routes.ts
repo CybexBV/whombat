@@ -5,7 +5,8 @@
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
  * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op;
  * apps below `HOUSE_INVENTORY_MINOR` get `not_found` from `house.inventory.*`; apps below
- * `HOUSE_NATIVE_MINOR` get `not_found` from `house.native.*` ops.
+ * `HOUSE_NATIVE_MINOR` get `not_found` from `house.native.*` ops; apps below `HOUSE_HA_AUTOMATIONS_MINOR` get
+ * `not_found` from `house.haAutomations.*`.
  */
 import { api } from '@whombat/core';
 import { notFound } from '../lib/errors';
@@ -23,6 +24,15 @@ import {
   houseRoomsSet,
   houseSetup,
 } from './commands';
+import {
+  importHouseHaAutomations,
+  readHouseHaAutomationDetail,
+  readHouseHaAutomations,
+  refreshHouseHaAutomations,
+  removeHouseHaAutomation,
+  setHouseHaAutomationEnabled,
+  switchOffHouseHaAutomationInHa,
+} from './ha-automations-reads';
 import {
   decideHouseInventory,
   readHouseInventory,
@@ -289,5 +299,33 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['inventory.related'], async ({ services, access, query, protocolMinor }) => {
     return readHouseInventoryRelated(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.read'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseHaAutomations(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.detail'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseHaAutomationDetail(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.refresh'], async ({ services, access, body, protocolMinor }) => {
+    return refreshHouseHaAutomations(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.import'], async ({ services, access, body, protocolMinor }) => {
+    return importHouseHaAutomations(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.setEnabled'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseHaAutomationEnabled(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.switchOffHa'], async ({ services, access, body, protocolMinor }) => {
+    return switchOffHouseHaAutomationInHa(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.remove'], async ({ services, access, body, protocolMinor }) => {
+    return removeHouseHaAutomation(services, access, body, protocolMinor);
   }),
 ];

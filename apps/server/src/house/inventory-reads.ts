@@ -43,6 +43,7 @@ import {
   deviceSkills,
   houseCapabilities,
   houseDevices,
+  houseHaAutomationImports,
   houseInventories,
   houseInventoryDecisions,
   houseSources,
@@ -96,7 +97,10 @@ interface HouseWithHaSources {
   haSources: (typeof houseSources.$inferSelect)[];
 }
 
-async function loadHouseAndHaSources(services: Services, burrowId: string): Promise<HouseWithHaSources> {
+export async function loadHouseAndHaSources(
+  services: Services,
+  burrowId: string,
+): Promise<HouseWithHaSources> {
   const [house] = await services.db
     .select({ id: houses.id })
     .from(houses)
@@ -109,7 +113,7 @@ async function loadHouseAndHaSources(services: Services, burrowId: string): Prom
   return { houseId: house.id, haSources };
 }
 
-function pickHaSource(
+export function pickHaSource(
   haSources: readonly (typeof houseSources.$inferSelect)[],
   requestedSourceId?: string,
 ): typeof houseSources.$inferSelect {
@@ -127,7 +131,7 @@ function pickHaSource(
   return first;
 }
 
-async function loadActiveConnection(
+export async function loadActiveConnection(
   services: Services,
   connectionId: string | null,
 ): Promise<typeof catalogConnections.$inferSelect> {
@@ -152,7 +156,7 @@ async function loadActiveConnection(
  * Checks whether `invRow`'s held admin token is active; if it has expired (`<= now`), drops it
  * through the commit pipeline immediately and returns `{ active: false, token: null, expiresAt: null }`.
  */
-async function resolveHeldAdminToken(
+export async function resolveHeldAdminToken(
   services: Services,
   burrowId: string,
   invRow: typeof houseInventories.$inferSelect | undefined,
@@ -201,7 +205,7 @@ async function loadMovedContext(
     if (sk.host) deviceDescriptionNames.push(sk.host);
   }
 
-  const [devRows, capRows] = await Promise.all([
+  const [devRows, capRows, importRows] = await Promise.all([
     services.db
       .select({
         id: houseDevices.id,
@@ -218,6 +222,16 @@ async function loadMovedContext(
       })
       .from(houseCapabilities)
       .where(eq(houseCapabilities.houseId, houseId)),
+    services.db
+      .select({
+        itemKind: houseHaAutomationImports.itemKind,
+        haEntityId: houseHaAutomationImports.haEntityId,
+        enabled: houseHaAutomationImports.enabled,
+        haEnabledLastSeen: houseHaAutomationImports.haEnabledLastSeen,
+        haSwitchedOffAt: houseHaAutomationImports.haSwitchedOffAt,
+      })
+      .from(houseHaAutomationImports)
+      .where(eq(houseHaAutomationImports.houseId, houseId)),
   ]);
 
   const engineByDeviceId = new Map<string, string>();
@@ -255,12 +269,35 @@ async function loadMovedContext(
     }
   }
 
+  const movedAutomationEntityIds = new Set<string>();
+  const movedScriptEntityIds = new Set<string>();
+  const movedSceneEntityIds = new Set<string>();
+  const movedHelperEntityIds = new Set<string>();
+
+  for (const imp of importRows) {
+    const eid = imp.haEntityId.toLowerCase();
+    if (imp.itemKind === 'automation') {
+      const haOff = !imp.haEnabledLastSeen || imp.haSwitchedOffAt !== null;
+      if (imp.enabled && haOff) movedAutomationEntityIds.add(eid);
+    } else if (imp.itemKind === 'script') {
+      movedScriptEntityIds.add(eid);
+    } else if (imp.itemKind === 'scene') {
+      movedSceneEntityIds.add(eid);
+    } else if (imp.itemKind === 'helper') {
+      movedHelperEntityIds.add(eid);
+    }
+  }
+
   return {
     moved: {
       movedHaDeviceIds,
       movedEntityIds,
       whombatDeviceByHaDeviceId,
       whombatDeviceByEntityId,
+      movedAutomationEntityIds,
+      movedScriptEntityIds,
+      movedSceneEntityIds,
+      movedHelperEntityIds,
     },
     deviceDescriptionNames,
   };

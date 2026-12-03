@@ -137,6 +137,11 @@ export const HOUSE_ERROR_CODES = [
   'import_not_found',
   'ha_read_only',
   'ha_access_denied',
+  'not_read',
+  'house_automations_unavailable',
+  'replacement_off',
+  'still_on',
+  'in_use',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
