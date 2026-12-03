@@ -34,8 +34,51 @@ export const HOUSE_SERVICE_PROTOCOL_VERSION = 1;
 /** Maximum line size accepted on an unauthenticated socket before `hello` succeeds (16 KiB). */
 export const HOUSE_SERVICE_UNAUTH_MAX_LINE_BYTES = 16 * 1024;
 
-/** Maximum line size accepted on an authenticated socket (allows 64 MiB base64 setup files + envelope). */
-export const HOUSE_SERVICE_AUTH_MAX_LINE_BYTES = 96 * 1024 * 1024;
+/**
+ * Maximum line size on an authenticated socket. Setup files cross in chunks (`setup.file`), so the largest lines are a
+ * camera's still picture and a big device list.
+ */
+export const HOUSE_SERVICE_AUTH_MAX_LINE_BYTES = 16 * 1024 * 1024;
+
+/** Largest raw piece of a setup file in one `setup.file` request (base64 makes the line a third larger). */
+export const HOUSE_SERVICE_FILE_CHUNK_BYTES = 1024 * 1024;
+
+/** Largest setup file the house service takes (a KNX project export, a register list). */
+export const HOUSE_SERVICE_FILE_MAX_BYTES = 64 * 1024 * 1024;
+
+/** How long the house service gives a door action (a lock, a gate, a garage door) before it is too late to start. */
+export const HOUSE_SERVICE_DOOR_ACT_MS = 10_000;
+/** How long the house service gives any other action before it is too late to start. */
+export const HOUSE_SERVICE_ACT_MS = 20_000;
+/** How long past an action's `notAfter` the server waits for the answer before it says "not confirmed". */
+export const HOUSE_SERVICE_ACT_GRACE_MS = 2_000;
+
+/** What the house service and its integrations get to remove an instance or a device (and unpair it). */
+export const HOUSE_SERVICE_REMOVE_MS = 30_000;
+/** How long the server waits for a removal: the house service's own budget and a margin. */
+export const HOUSE_SERVER_REMOVE_WAIT_MS = 35_000;
+
+/** How long the house service gives a setup's first turn. */
+export const HOUSE_SETUP_BEGIN_MS = 30_000;
+/** How long the server waits for a setup's first turn. */
+export const HOUSE_SERVER_SETUP_BEGIN_WAIT_MS = HOUSE_SETUP_BEGIN_MS + 5_000;
+
+/**
+ * How long the house service gives one setup turn answering `step`: a step that waits on the person (a button to press,
+ * a pairing window) gets its own `seconds` and a margin, everything else a minute.
+ */
+export function houseSetupTurnLimitMs(step: { kind: string; seconds?: number } | null | undefined): number {
+  const waits =
+    step && (step.kind === 'press_button' || step.kind === 'pairing_window') ? (step.seconds ?? 0) : 0;
+  return Math.max(60_000, waits * 1000 + 20_000);
+}
+
+/** How long the server waits for a setup turn: the house service's own limit and a margin. */
+export function houseServerSetupTurnWaitMs(
+  step: { kind: string; seconds?: number } | null | undefined,
+): number {
+  return houseSetupTurnLimitMs(step) + 5_000;
+}
 
 /** Safe identifier format for house service instance and setup ids (URL/path safe). */
 export const HouseServiceId = z
@@ -90,6 +133,8 @@ export const HOUSE_SERVICE_ERROR_CODES = [
   'bad_request',
   'not_found',
   'already_exists',
+  'already_set_up',
+  'busy',
   'paused',
   'integration_not_found',
   'setup_not_found',
@@ -220,6 +265,28 @@ export const HouseServiceSetupCancelParams = z.object({
 export const HouseServiceSetupCancelResult = z.object({
   cancelled: z.boolean(),
 });
+/**
+ * One piece of a setup file, in order from offset 0. `size` is the whole file's and the same in every piece; the house
+ * service keeps the pieces until `setup.fileDone`.
+ */
+export const HouseServiceSetupFileParams = z.object({
+  setupId: HouseServiceId,
+  size: z.number().int().min(1).max(HOUSE_SERVICE_FILE_MAX_BYTES),
+  offset: z.number().int().min(0),
+  bytesBase64: z
+    .string()
+    .min(1)
+    .max(Math.ceil(HOUSE_SERVICE_FILE_CHUNK_BYTES / 3) * 4),
+});
+export const HouseServiceSetupFileResult = z.object({
+  received: z.number().int().min(0),
+});
+/** The setup file is whole: its name and sha256, answering the setup's file step. */
+export const HouseServiceSetupFileDoneParams = z.object({
+  setupId: HouseServiceId,
+  name: z.string().min(1).max(255),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
 
 export const HouseServiceInstanceIdParams = z.object({
   instanceId: HouseServiceId,
@@ -255,6 +322,11 @@ export const HouseServiceActParams = z.object({
   capabilityKey: z.string().min(1).max(200),
   kind: HouseCapabilityKind,
   action: HouseActionCommand,
+  /**
+   * Milliseconds since the epoch on the box's clock (the server's and the house service's are the same): the action
+   * starts only before it; later the answer is `not_reached` and nothing is sent.
+   */
+  notAfter: z.number().int().positive(),
 });
 export const HouseServiceActResult = z.object({
   outcome: HouseActionOutcome,
@@ -332,6 +404,8 @@ export const HouseServiceRequest = z.discriminatedUnion('method', [
   z.object({ ...reqBase, method: z.literal('setup.begin'), params: HouseServiceSetupBeginParams }),
   z.object({ ...reqBase, method: z.literal('setup.continue'), params: HouseServiceSetupContinueParams }),
   z.object({ ...reqBase, method: z.literal('setup.cancel'), params: HouseServiceSetupCancelParams }),
+  z.object({ ...reqBase, method: z.literal('setup.file'), params: HouseServiceSetupFileParams }),
+  z.object({ ...reqBase, method: z.literal('setup.fileDone'), params: HouseServiceSetupFileDoneParams }),
   z.object({ ...reqBase, method: z.literal('instance.remove'), params: HouseServiceInstanceIdParams }),
   z.object({ ...reqBase, method: z.literal('device.remove'), params: HouseServiceDeviceRemoveParams }),
   z.object({ ...reqBase, method: z.literal('instance.enable'), params: HouseServiceInstanceIdParams }),
@@ -417,6 +491,8 @@ export const HOUSE_SERVICE_RESULT_SCHEMAS = {
   'setup.begin': HouseSetupTurn,
   'setup.continue': HouseSetupTurn,
   'setup.cancel': HouseServiceSetupCancelResult,
+  'setup.file': HouseServiceSetupFileResult,
+  'setup.fileDone': HouseSetupTurn,
   'instance.remove': HouseServiceInstanceRemoveResult,
   'device.remove': HouseServiceDeviceRemoveResult,
   'instance.enable': HouseServiceInstanceToggleResult,

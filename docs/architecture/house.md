@@ -132,31 +132,45 @@ never enters Postgres.
     execution, camera stills, and live pushes (`devices_changed`, `state_changed`, `health_changed`, `event`).
 - **Socket wire contract (`packages/core/src/house/service-contract.ts`)**: versioned Zod JSON lines accepting the
   current and previous protocol version (`hello`, `status`, `discover`, `setup.begin`/`continue`/`cancel`,
-  `instance.remove`/`enable`/`disable`, `devices`, `act`, `still`, `export`, `quarantine`, `network`, plus the four
-  push events). Line limits are 16 KiB before authentication and 96 MiB after.
+  `setup.file`/`fileDone`, `instance.remove`/`enable`/`disable`, `device.remove`, `devices`, `act`, `still`, `export`,
+  `quarantine`, `network`, plus the four push events). Line limits are 16 KiB before authentication and 16 MiB after;
+  setup files cross in 1 MiB pieces. Every `act` carries `notAfter` (the box's clock + 10 s for a door, + 20 s
+  otherwise): the house service starts it only before then and otherwise answers `not_reached`.
 - **Server native engine and setup ops (provisional session minor `46`, owner only)**:
   - `NativeHouseEngine` (`apps/server/src/house/native-engine.ts`) implements `HouseEngine` over `WHOMBAT_HOUSE_SOCKET`
     using the sealed token in `appliance_state.house_service_token_enc` (or `WHOMBAT_HOUSE_TOKEN_FILE`), reconnects
     with exponential backoff, reports a socket outage once across its native sources in `sourcesNotAnswering` with a
-    stable `downSince` and stale readings, maps devices and capabilities via `encodeNativeCapabilityId` /
-    `nativeRoomAreaId`, and resolves climate targets via `resolveClimateTarget` into the source's unit before `act`.
+    stable `downSince` and stale readings (a paused house service keeps one paused-since time), maps devices and
+    capabilities via `encodeNativeCapabilityId` / `nativeRoomAreaId`, and resolves climate targets via
+    `resolveClimateTarget` into the source's unit before `act`. It waits for an action's answer until `notAfter` + 2 s;
+    a request written and then cut off by a dropped connection is `not_confirmed`, one never sent `not_answering`.
   - `api.house` adds `house.native.found`, `house.native.setupBegin`, `house.native.setupContinue` (secret op),
-    `house.native.setupCancel`, `house.native.instances`, and `house.native.instanceRemove` (destructive, never resent).
+    `house.native.setupCancel`, `house.native.instances` (with each instance's down `reason`),
+    `house.native.instanceRemove` and `house.native.deviceRemove` (both destructive, never resent).
+    `house.native.deviceRemove` asks the house service first and removes the device from the house only after
+    `unpaired` or `forgotten`; `house.devices.set`'s `remove` only hides a device.
+  - A setup belongs to the session that began it: closing that session, or 15 minutes without a turn, cancels it in the
+    house service (a housekeeping round each minute). Each turn waits as long as its step lets the person take.
     Setup files up to 32 KiB travel inline in `house.native.setupContinue`; larger files (up to 64 MiB) use the chunked
-    resumable session upload target `{ type: 'house-setup-file', burrow, setupId, name }` (`managed/resources.ts`),
-    returning `{ turn, sha256 }` in `stream_done.output`.
+    resumable session upload target `{ type: 'house-setup-file', burrow, setupId, name }` (`managed/resources.ts`), one
+    at a time per box, sent on to the house service in 1 MiB pieces read from the partial file, returning
+    `{ turn, sha256 }` in `stream_done.output`; the same round removes abandoned partial files.
   - Native instances join a house through the commit pipeline via `house.setup` (`nativeInstanceIds`) or
     `house.rooms.set` (`addNativeInstanceIds`), and detach via `house.native.instanceRemove` (`house.detach_native_source`)
-    or `house.rooms.set` (`removeSourceIds`). `syncHouseNativeMarker` calls `POST /v1/house/native { enabled }` on the
-    manager (writing or removing `/var/lib/whombat/house-native`; stood in under `$WHOMBAT_HOME/house-native` in
-    development).
+    or `house.rooms.set` (`removeSourceIds`).
+  - **The marker** (`native-marker.ts`, `POST /v1/house/native { enabled }` on the manager, which writes or removes
+    `/var/lib/whombat/house-native`; stood in under `$WHOMBAT_HOME/house-native` in development) means the house
+    service is wanted. Opening Add a source or beginning a setup turns it on and waits up to 20 s for the socket (else
+    `house_service_starting`); every start and sync turns it on while any house has a native source and never off; it
+    goes off only when an instance removal leaves the house service with no instance and no house with a native source.
   - **Release gate**: `NewerAutomationsGate.houseServiceReady()` reads `0083_house_service` from `runtime_releases` and
     refuses `house.native.setupBegin`, `house.native.setupContinue`, `house-setup-file` uploads, and native source
     attachment with `release_gate_closed` while the rollback target predates it.
   - **Checkpoints and restore quarantine**: `AdminSocket` `POST /drain` (`reason: 'backup'` or full update drain) triggers
     an idempotent `export` per `requestId`, reporting a `backup` blocker (`house-export`) while in flight and writing
-    `VACUUM INTO` (`house.db` with `paused = 'restore'` on the exported copy only), `house.key`, and `manifest.json`
-    atomically into `WHOMBAT_HOUSE_BACKUP`. Restored house services start paused and control nothing until the server's
+    a new folder `<exportId>/` in `WHOMBAT_HOUSE_BACKUP` (`house.db` from `VACUUM INTO` with `paused = 'restore'` on the
+    copy only, `house.key`, `data.tar` when instances keep files), then swaps `manifest.json` in to name it (with its
+    sums, `writtenAt` and the drain's `requestId` as `checkpointId`) and only then deletes older folders. Restored house services start paused and control nothing until the server's
     `MaintenanceGate.quarantined` clears, which forwards `quarantine { paused: false }` over the socket.
 
 ## Discovery, mapping, and outages

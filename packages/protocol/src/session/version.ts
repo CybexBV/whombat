@@ -252,7 +252,8 @@ export const HOUSE_MINOR = 42;
 /**
  * Session protocol minor (major 5, provisional 46) with Whombat House's native integration setup
  * (`house.native.found`, `house.native.setupBegin`, `house.native.setupContinue`, `house.native.setupCancel`,
- * `house.native.instances`, `house.native.instanceRemove`, and the `house-setup-file` upload target).
+ * `house.native.instances`, `house.native.instanceRemove`, `house.native.deviceRemove`, and the `house-setup-file`
+ * upload target).
  */
 export const HOUSE_NATIVE_MINOR = 46;
 

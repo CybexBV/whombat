@@ -86,6 +86,11 @@ export interface SessionPrincipal {
    * checked again on its input (`member-guard.ts`), and follows only its own and the channels' topics.
    */
   member?: MemberSession | null;
+  /**
+   * The session's own key (its presence key), for what lasts only as long as the session: a native House setup left
+   * open is cancelled when it closes. Absent outside a session.
+   */
+  sessionKey?: string;
 }
 
 /**
