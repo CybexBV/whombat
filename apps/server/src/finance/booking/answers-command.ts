@@ -375,10 +375,11 @@ export async function applyBankLineAnswer(
       if (!caAcc) {
         throw missingRoleError('current_account', 'Set the current account role on one open account first.');
       }
-      // Keep tax office payment references (which embed a BSN/RSIN) out of journal descriptions.
+      // Always use a fixed description so a BSN, RSIN or tax payment reference never reaches the journal or CSV,
+      // even when the bank line carries no counterparty IBAN.
       description = isTaxOfficeIban(line.counterpartyIban)
         ? 'Current account · personal tax'
-        : description || 'Current account';
+        : 'Current account';
       lines = twoLines(bankAccount.accountCode, caAcc.code, line, description);
       origin = { kind: 'answer', answer: 'current_account' };
       break;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EN, NL, type ServerMessageKey, tServer } from '../../i18n/catalog';
-import { cardFactsDigest, cardLines } from '../module';
-import { accountValue, shortName } from './cards';
+import { cardFactsDigest, cardLines, type FinanceAskContext } from '../module';
+import { accountValue, askAddAdministration, shortName } from './cards';
 
 describe('a Finance card’s lines', () => {
   it('goes on over the next line between words, never cutting what a line says', () => {
@@ -38,6 +38,28 @@ describe('a Finance card’s lines', () => {
     expect(cardFactsDigest({ act: 'post', facts })).not.toBe(
       cardFactsDigest({ act: 'upsert_accounts', facts }),
     );
+  });
+
+  it('hashes an add_administration card without chart the same as with nl_small_business for rollback', async () => {
+    const ask = { locale: 'en-GB', agent: 'Whombat' } as FinanceAskContext;
+    const base = {
+      name: 'Studio Dusty',
+      legalName: 'Studio Dusty',
+      legalForm: 'Eenmanszaak',
+      formKind: 'eenmanszaak' as const,
+      country: 'NL',
+      baseCurrency: 'EUR',
+      fiscalYearStartMonth: 1,
+      startDate: '2026-01-01',
+      vatPeriod: 'quarter',
+      vatFiling: 'returns',
+      officialFiler: 'accountant',
+    };
+    const withoutChart = await askAddAdministration(base, ask);
+    const withBvChart = await askAddAdministration({ ...base, chart: 'nl_small_business' }, ask);
+    const withEmpty = await askAddAdministration({ ...base, chart: 'empty' }, ask);
+    expect(cardFactsDigest(withoutChart)).toBe(cardFactsDigest(withBvChart));
+    expect(cardFactsDigest(withoutChart)).not.toBe(cardFactsDigest(withEmpty));
   });
   it('falls back cleanly for an account role this runtime doesn’t know', () => {
     for (const locale of ['en-GB', 'nl-NL'] as const) {

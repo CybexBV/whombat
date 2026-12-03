@@ -502,31 +502,13 @@ async function classifyBankLineEntries(
             maskedReference: maskedRef,
             description: first.entryDescription,
           });
-        } else if (
-          cl.accountRole === 'current_account' ||
-          (admin.formKind === 'eenmanszaak' && cl.accountCode === '0700')
-        ) {
-          checkDocFitAnswer = 'current_account';
-          items.push({
-            kind: 'current_account',
-            entryId,
-            entryNumber: first.entryNumber,
-            entryDate: first.entryDate,
-            bankLineId: bankRow.bankLineId,
-            accountCode: cl.accountCode,
-            accountName: cl.accountName,
-            debit: cl.debit,
-            credit: cl.credit,
-            counterpartyName: bankRow.blCounterpartyName,
-            description: first.entryDescription,
-          });
         } else if (cl.accountRole === 'private_withdrawals' || cl.accountRole === 'private_deposits') {
           const dir: 'to_you' | 'from_you' =
-            cl.debit !== cl.credit
-              ? cl.debit > cl.credit
+            bankRow.blAmount !== null && bankRow.blAmount !== 0
+              ? bankRow.blAmount < 0
                 ? 'to_you'
                 : 'from_you'
-              : (bankRow.blAmount ?? 0) < 0
+              : cl.debit > cl.credit
                 ? 'to_you'
                 : 'from_you';
           checkDocFitAnswer = dir === 'to_you' ? 'money_to_you' : 'money_from_you';
@@ -541,6 +523,27 @@ async function classifyBankLineEntries(
             direction: dir,
             debit: cl.debit,
             credit: cl.credit,
+            description: first.entryDescription,
+          });
+        } else if (
+          cl.accountRole === 'current_account' ||
+          (admin.formKind === 'eenmanszaak' &&
+            admin.chartTemplate === 'nl_small_business' &&
+            cl.accountCode === '0700' &&
+            cl.accountRole === null)
+        ) {
+          checkDocFitAnswer = 'current_account';
+          items.push({
+            kind: 'current_account',
+            entryId,
+            entryNumber: first.entryNumber,
+            entryDate: first.entryDate,
+            bankLineId: bankRow.bankLineId,
+            accountCode: cl.accountCode,
+            accountName: cl.accountName,
+            debit: cl.debit,
+            credit: cl.credit,
+            counterpartyName: bankRow.blCounterpartyName,
             description: first.entryDescription,
           });
         } else if (payrollPartByAccountId.has(cl.accountId)) {
