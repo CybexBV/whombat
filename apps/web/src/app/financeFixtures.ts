@@ -559,7 +559,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id:
-        return json(todoAnswer(world, query));
+        return json(todoAnswer(world, query, today()));
       case f.overview.id: {
         const only = q('administrationId');
         const day = today();

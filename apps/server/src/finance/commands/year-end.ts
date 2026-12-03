@@ -1,13 +1,15 @@
 /**
  * Saving the owner's year-end checklist (`finance.yearEndSave`; docs/architecture/finance.md, plan item 18). Owner only,
- * with no assistant form: these are facts only the owner can state. A save carries the fields its screen shows and
- * keeps the others; null clears one. It is checked against the version the owner read, so two screens never overwrite
- * each other unseen. The signed event carries ids and counts only, never an answer.
+ * with no assistant form: these are facts only the owner can state. A save carries the fields the owner changed and
+ * keeps the others; null clears one. Only the legal form's own fields are taken from it, and stored answers outside
+ * them stay as they are. It is checked against the version the owner read, so two screens never overwrite each other
+ * unseen. The signed event carries ids and counts only, never an answer.
  */
 import { FinanceYearEndSaveBody, type JsonObject, type YearEndAnswers } from '@whombat/core';
 import {
   cleanYearEndAnswers,
-  yearEndFieldsFor,
+  mergeYearEndAnswers,
+  yearEndBeforeBooks,
   yearEndOpenFor,
   yearEndProgress,
   yearEndWindow,
@@ -36,8 +38,13 @@ export const financeYearEndSave = financeCommand({
   // No `assistant`: every agent is refused, the owner answers these themselves.
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await administration(tx, ctx.burrow.id, input.administrationId);
-    const today = dayIn(ctx.now, ctx.burrow.timeZone);
+    const at = { today: dayIn(ctx.now, ctx.burrow.timeZone), timeZone: ctx.burrow.timeZone };
+    const { today } = at;
     // Only a year whose checklist has opened: from its last quarter, never before the books' first year.
+    if (yearEndBeforeBooks(input.fiscalYear, admin))
+      throw badRequest(
+        `This business’s books start on ${admin.startDate}, so there are no questions for an earlier year.`,
+      );
     if (!yearEndOpenFor(input.fiscalYear, today, admin)) {
       const { opensOn } = yearEndWindow(input.fiscalYear, admin.fiscalYearStartMonth);
       throw badRequest(`This year’s questions open on ${opensOn}.`);
@@ -52,21 +59,16 @@ export const financeYearEndSave = financeCommand({
         admin,
         input.fiscalYear,
         row ?? null,
-        await yearEndCurrentAccount(tx, admin, input.fiscalYear),
+        await yearEndCurrentAccount(tx, admin, input.fiscalYear, today),
+        at,
       );
       throw staleError(current as unknown as JsonObject);
     }
     const formKind = yearEndFormOf(admin);
-    // The fields sent replace theirs and null clears one; the form's own are then cleaned (a follow-up only under its
-    // answer), and the rest (another form's, a newer app's) stay as they were for the day they count again.
-    const merged: Record<string, unknown> = { ...(row?.answers ?? {}), ...input.answers };
-    for (const [k, v] of Object.entries(merged))
-      if (v === null || v === undefined || v === '') delete merged[k];
-    const own = yearEndFieldsFor(formKind);
-    const answers: YearEndAnswers = {
-      ...Object.fromEntries(Object.entries(merged).filter(([k]) => !own.has(k))),
-      ...cleanYearEndAnswers(merged, formKind),
-    };
+    // The form's own fields sent replace theirs and null clears one, then they are cleaned (a follow-up only under its
+    // answer); stored answers outside the form (another form's, a newer app's) stay as they were for the day they
+    // count again, and a field outside the form is never taken from the save.
+    const answers: YearEndAnswers = mergeYearEndAnswers(row?.answers ?? {}, input.answers, formKind);
     const handedOverAt =
       input.handedOver === undefined
         ? (row?.handedOverAt ?? null)
@@ -115,7 +117,8 @@ export const financeYearEndSave = financeCommand({
         admin,
         input.fiscalYear,
         saved,
-        await yearEndCurrentAccount(tx, admin, input.fiscalYear),
+        await yearEndCurrentAccount(tx, admin, input.fiscalYear, today),
+        at,
       ),
     };
   },

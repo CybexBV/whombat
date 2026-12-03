@@ -1,21 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { FinanceYearEnd, YearEndAnswers, YearEndAnswersInput } from '../domain/finance-year-end.js';
+import {
+  FinanceYearEnd,
+  YEAR_END_OPEN_MAX,
+  YearEndAnswers,
+  YearEndAnswersInput,
+} from '../domain/finance-year-end.js';
 import { CURRENT_ACCOUNT_INTEREST_NOTE_CENTS, currentAccountLimitForYear } from './answers.js';
 import {
   cleanYearEndAnswers,
+  mergeYearEndAnswers,
   yearEndBalances,
+  yearEndBeforeBooks,
   yearEndFieldsFor,
   yearEndInRange,
+  yearEndMeasure,
   yearEndNotes,
   yearEndOpenFor,
   yearEndProgress,
   yearEndTopicsFor,
+  yearEndTypedBalance,
   yearEndWindow,
   yearEndYearsOpen,
 } from './year-end.js';
 
-const calendar = { fiscalYearStartMonth: 1, startDate: '2024-03-01' };
-const broken = { fiscalYearStartMonth: 7, startDate: '2024-07-01' };
+const calendar = { fiscalYearStartMonth: 1, startDate: '2024-03-01', addedOn: '2024-03-01' };
+const broken = { fiscalYearStartMonth: 7, startDate: '2024-07-01', addedOn: '2024-07-01' };
 
 describe('year-end questions per legal form', () => {
   it('asks a BV about salary, dividend and its current account, and not about hours', () => {
@@ -80,12 +89,51 @@ describe('cleaning answers', () => {
     ]);
   });
 
+  it('keeps a typed current-account amount only with the way it stood', () => {
+    expect(
+      cleanYearEndAnswers({ currentAccountEnd: 'zero', currentAccountEndAmount: 5_000_00 }, 'bv'),
+    ).toEqual({ currentAccountEnd: 'zero' });
+    expect(
+      cleanYearEndAnswers({ currentAccountEnd: 'bv_owes', currentAccountEndAmount: 5_000_00 }, 'bv'),
+    ).toEqual({ currentAccountEnd: 'bv_owes', currentAccountEndAmount: 5_000_00 });
+    expect(yearEndTypedBalance({ currentAccountEnd: 'bv_owes', currentAccountEndAmount: 5_000_00 })).toBe(
+      -5_000_00,
+    );
+    expect(yearEndTypedBalance({ currentAccountEnd: 'owner_owes', currentAccountEndAmount: 7_00 })).toBe(
+      7_00,
+    );
+    expect(yearEndTypedBalance({ currentAccountEnd: 'zero' })).toBe(0);
+    expect(yearEndTypedBalance({ currentAccountEndAmount: 7_00 })).toBeNull();
+  });
+
   it('drops another form’s questions, empty text and nulls', () => {
     const clean = cleanYearEndAnswers(
       { hours: 1400, dgaSalary: 58_000_00, note: '', assets: null, car: 'business', carPrivateKm: 0 },
       'eenmanszaak',
     );
     expect(clean).toEqual({ hours: 1400, car: 'business', carPrivateKm: 0 });
+  });
+});
+
+describe('saving answers over stored ones', () => {
+  it('takes only the form’s own fields from a save and keeps every other stored answer untouched', () => {
+    const stored = { hours: 1400, moreThanOtherWork: true, car: 'own', carBusinessKm: 8000, later: 'kept' };
+    // A BV's save: hours aren't its question, so neither the cleared nor a new value is taken.
+    expect(mergeYearEndAnswers(stored, { hours: null, car: 'none', dgaSalary: 10_00 }, 'bv')).toEqual({
+      hours: 1400,
+      moreThanOtherWork: true,
+      later: 'kept',
+      car: 'none',
+      dgaSalary: 10_00,
+    });
+    expect(mergeYearEndAnswers({}, { hours: 1400 }, 'bv')).toEqual({});
+    // Its own fields: null clears one, a follow-up goes with its answer.
+    expect(mergeYearEndAnswers(stored, { hours: null }, 'eenmanszaak')).toEqual({
+      moreThanOtherWork: true,
+      car: 'own',
+      carBusinessKm: 8000,
+      later: 'kept',
+    });
   });
 });
 
@@ -106,15 +154,33 @@ describe('when a checklist shows', () => {
     expect(w.december31).toBe('2025-12-31');
   });
 
-  it('lists this year from its last quarter, and last year until it is handed over', () => {
-    expect(yearEndYearsOpen('2026-09-30', calendar)).toEqual([2025]);
-    expect(yearEndYearsOpen('2026-10-01', calendar)).toEqual([2026, 2025]);
+  it('lists this year from its last quarter, and every earlier year until it is handed over', () => {
     expect(yearEndYearsOpen('2025-10-01', calendar)).toEqual([2025, 2024]);
+    expect(yearEndYearsOpen('2026-10-01', calendar, new Set([2024]))).toEqual([2026, 2025]);
+  });
+
+  it('keeps a year not handed over after the year rolls over, until it is', () => {
+    // 2025 was open in its last quarter and still is in January 2027, and after this year's last quarter starts.
+    expect(yearEndYearsOpen('2026-12-31', calendar, new Set([2024]))).toEqual([2026, 2025]);
+    expect(yearEndYearsOpen('2027-01-01', calendar, new Set([2024]))).toEqual([2026, 2025]);
+    expect(yearEndYearsOpen('2027-10-01', calendar, new Set([2024]))).toEqual([2027, 2026, 2025]);
+    expect(yearEndYearsOpen('2027-01-01', calendar, new Set([2024, 2025]))).toEqual([2026]);
+  });
+
+  it('goes back to the year before the business came into Whombat, and no further than the newest ten', () => {
+    const old = { fiscalYearStartMonth: 1, startDate: '2010-01-01', addedOn: '2026-11-20' };
+    expect(yearEndYearsOpen('2026-11-20', old)).toEqual([2026, 2025]);
+    expect(yearEndYearsOpen('2029-01-05', old)).toEqual([2028, 2027, 2026, 2025]);
+    const longAgo = { ...old, addedOn: '2010-01-01' };
+    expect(yearEndYearsOpen('2026-11-20', longAgo)).toHaveLength(YEAR_END_OPEN_MAX);
+    expect(yearEndYearsOpen('2026-11-20', longAgo)[0]).toBe(2026);
   });
 
   it('never lists a year before the books start', () => {
     expect(yearEndYearsOpen('2025-03-01', calendar)).toEqual([2024]);
     expect(yearEndYearsOpen('2024-09-30', calendar)).toEqual([]);
+    expect(yearEndBeforeBooks(2023, calendar)).toBe(true);
+    expect(yearEndBeforeBooks(2024, calendar)).toBe(false);
     expect(yearEndOpenFor(2023, '2026-12-01', calendar)).toBe(false);
     expect(yearEndOpenFor(2026, '2026-09-30', calendar)).toBe(false);
     expect(yearEndOpenFor(2026, '2026-10-01', calendar)).toBe(true);
@@ -130,14 +196,44 @@ describe('when a checklist shows', () => {
     expect(yearEndInRange(2026, 1, { from: '2026-10-01', to: '2026-12-31' })).toBe(true);
     expect(yearEndInRange(2026, 1, { from: '2026-01-01', to: '2026-09-30' })).toBe(false);
     expect(yearEndInRange(2026, 1, { from: '2027-01-01', to: '2027-03-31' })).toBe(false);
+    // A period turned round reaches nothing.
+    expect(yearEndInRange(2026, 1, { from: '2026-12-31', to: '2026-10-01' })).toBe(false);
+  });
+
+  it('measures a year so far until it ends, and 31 December once that day has ended', () => {
+    expect(yearEndMeasure(2026, 1, '2026-11-15')).toMatchObject({
+      upTo: '2026-11-15',
+      balanceOn: '2026-11-15',
+      final: false,
+    });
+    expect(yearEndMeasure(2026, 1, '2026-12-31')).toMatchObject({ balanceOn: '2026-12-31', final: false });
+    expect(yearEndMeasure(2026, 1, '2027-01-01')).toMatchObject({
+      upTo: '2026-12-31',
+      balanceOn: '2026-12-31',
+      final: true,
+    });
+    // A broken year: 31 December has passed by the time its checklist opens, and entries count to today.
+    expect(yearEndMeasure(2025, 7, '2026-04-02')).toMatchObject({
+      upTo: '2026-04-02',
+      balanceOn: '2025-12-31',
+      final: true,
+    });
   });
 });
 
 describe('the books’ notes for a BV’s current account', () => {
-  const ca = (balance: number, byYou = Math.max(balance, 0), toYou = Math.max(-balance, 0), year = 2026) => ({
+  const ca = (
+    balance: number,
+    byYou = Math.max(balance, 0),
+    toYou = Math.max(-balance, 0),
+    year = 2026,
+    final = true,
+  ) => ({
     accountCode: '1800',
     accountName: 'Current account',
     december31: `${year}-12-31`,
+    final,
+    balanceOn: final ? `${year}-12-31` : `${year}-11-15`,
     balance,
     largestOwedByYou: byYou,
     largestOwedToYou: toYou,
@@ -146,7 +242,17 @@ describe('the books’ notes for a BV’s current account', () => {
     currentAccount: ReturnType<typeof ca> | null,
     formKind: 'bv' | 'eenmanszaak' = 'bv',
     currency = 'EUR',
-  ) => yearEndNotes({ formKind, currency, currentAccount }).map((n) => n.code);
+    answers: YearEndAnswers = {},
+    today = '2027-02-01',
+  ) =>
+    yearEndNotes({
+      formKind,
+      currency,
+      fiscalYear: currentAccount ? Number(currentAccount.december31.slice(0, 4)) : 2026,
+      today: currentAccount && !currentAccount.final ? currentAccount.balanceOn : today,
+      currentAccount,
+      answers,
+    }).map((n) => n.code);
   const limit2026 = currentAccountLimitForYear(2026);
 
   it('notes owing the BV more than that year’s limit on 31 December, which also passes the interest threshold', () => {
@@ -171,7 +277,24 @@ describe('the books’ notes for a BV’s current account', () => {
     );
   });
 
-  it('says nothing for another form, another currency or a chart without the account', () => {
+  it('says nothing about 31 December before that day has ended, while a crossing so far is already a fact', () => {
+    expect(notes(ca(limit2026 + 1, limit2026 + 1, 0, 2026, false))).toEqual(['current_account_interest']);
+    expect(
+      notes(ca(CURRENT_ACCOUNT_INTEREST_NOTE_CENTS, CURRENT_ACCOUNT_INTEREST_NOTE_CENTS, 0, 2026, false)),
+    ).toEqual([]);
+  });
+
+  it('gives the same notes from the owner’s own 31 December figure when the chart has no account, once that day ended', () => {
+    const owes = { currentAccountEnd: 'owner_owes', currentAccountEndAmount: limit2026 + 1 } as const;
+    expect(notes(null, 'bv', 'EUR', owes)).toEqual(['current_account_limit', 'current_account_interest']);
+    expect(notes(null, 'bv', 'EUR', owes, '2026-12-31')).toEqual([]);
+    const owed = { currentAccountEnd: 'bv_owes', currentAccountEndAmount: limit2026 + 1 } as const;
+    expect(notes(null, 'bv', 'EUR', owed)).toEqual(['current_account_interest']);
+    // The books' figure wins whenever the chart has the account.
+    expect(notes(ca(0), 'bv', 'EUR', owes)).toEqual([]);
+  });
+
+  it('says nothing for another form, another currency or nothing to go on', () => {
     expect(notes(ca(limit2026 * 2), 'eenmanszaak')).toEqual([]);
     expect(notes(ca(limit2026 * 2), 'bv', 'USD')).toEqual([]);
     expect(notes(null)).toEqual([]);
@@ -198,6 +321,17 @@ describe('current account figures', () => {
       { day: '2026-01-15', net: -20_000_00 },
     ];
     expect(yearEndBalances(0, days, '2025-12-31').balance).toBe(20_000_00);
+  });
+
+  it('follows each entry in posting order, so a draw and its repayment on one day still show between them', () => {
+    // €10,000 owed at the start of the day, €10,000 more drawn, then repaid: €20,000 in between.
+    const steps = [
+      { day: '2026-05-01', net: 10_000_00 },
+      { day: '2026-05-01', net: -10_000_00 },
+    ];
+    const figures = yearEndBalances(10_000_00, steps, '2026-12-31');
+    expect(figures).toEqual({ balance: 10_000_00, largestOwedByYou: 20_000_00, largestOwedToYou: 0 });
+    expect(figures.largestOwedByYou).toBeGreaterThan(CURRENT_ACCOUNT_INTEREST_NOTE_CENTS);
   });
 
   it('counts the opening balance as the year’s first figure', () => {
@@ -231,6 +365,7 @@ describe('year-end shapes', () => {
       answered: 0,
       total: 3,
       handedOverAt: null,
+      handedOverOn: null,
       version: 0,
       updatedAt: null,
       currency: 'EUR',

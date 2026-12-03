@@ -212,7 +212,7 @@ export function todoItems(world: World): FinanceTodoItem[] {
 }
 
 /** To do's answer for a query: one business or staging, one group, a page after the cursor (`p<n>`). */
-export function todoAnswer(world: World, query: URLSearchParams) {
+export function todoAnswer(world: World, query: URLSearchParams, today: string) {
   const only = query.get('administrationId');
   const staging = query.get('staging') === 'true' || query.get('staging') === '1';
   const group = query.get('group');
@@ -280,7 +280,7 @@ export function todoAnswer(world: World, query: URLSearchParams) {
     nextCursor: start + limit < rows.length ? `p${start + limit}` : null,
     counts,
     strips,
-    yearEnd: fixtureYearEndTodo(world, only, staging, new Date().toISOString().slice(0, 10)),
+    yearEnd: fixtureYearEndTodo(world, only, staging, today),
   };
 }
 

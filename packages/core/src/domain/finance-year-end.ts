@@ -34,6 +34,10 @@ export type YearEndTopic = z.infer<typeof YearEndTopic>;
 export const YearEndCar = z.enum(['none', 'business', 'own']);
 export type YearEndCar = z.infer<typeof YearEndCar>;
 
+/** Which way the current account stood on 31 December, as the owner says when the chart has no account for it. */
+export const YearEndCurrentAccountEnd = z.enum(['owner_owes', 'bv_owes', 'zero']);
+export type YearEndCurrentAccountEnd = z.infer<typeof YearEndCurrentAccountEnd>;
+
 /** The longest free text on the checklist (a list of purchases, a note for the accountant). */
 export const YEAR_END_TEXT_MAX = 2000;
 const Text = z.string().max(YEAR_END_TEXT_MAX);
@@ -60,7 +64,7 @@ const answerFields = {
   homeOffice: z.boolean().nullable().optional(),
   /** The room at home has its own entrance and its own toilet. */
   homeOfficeSelfContained: z.boolean().nullable().optional(),
-  /** Bought something lasting more than a year for €450 or more without VAT. */
+  /** Bought something lasting more than a year for €450 or more, counting the VAT only when the business can't reclaim it. */
   assets: z.boolean().nullable().optional(),
   /** What, when and for how much: the owner's own words. */
   assetsList: Text.nullable().optional(),
@@ -74,6 +78,10 @@ const answerFields = {
   dividendReturnFiled: z.boolean().nullable().optional(),
   /** There is a written loan agreement for the money between the owner and the BV. */
   currentAccountLoan: z.boolean().nullable().optional(),
+  /** When the chart has no current-account account: which way it stood on 31 December, in the owner's words. */
+  currentAccountEnd: YearEndCurrentAccountEnd.nullable().optional(),
+  /** With `owner_owes` or `bv_owes`: how much, in the books' minor unit. */
+  currentAccountEndAmount: NonNegativeAmount.nullable().optional(),
   /** Anything else for the accountant. */
   note: Text.nullable().optional(),
 };
@@ -88,18 +96,28 @@ export const YearEndCurrentAccount = z.object({
   accountName: z.string().max(200),
   /** The 31 December inside the fiscal year, the day the borrowing limit is measured on. */
   december31: FinanceDate,
-  /** The posted balance at the end of that day; above zero the owner owes the BV, below zero the BV owes the owner. */
+  /** Whether that day has ended on the box: until then `balance` is the balance so far. */
+  final: z.boolean(),
+  /** The day `balance` is at: `december31` once it has ended, else the box's today. */
+  balanceOn: FinanceDate,
+  /**
+   * The posted balance at the end of `balanceOn` (reversed entries and their reversals left out); above zero the owner
+   * owes the BV, below zero the BV owes the owner.
+   */
   balance: MinorAmount,
-  /** The most the owner owed the BV at a day's end in the fiscal year (zero when never). */
+  /** The most the owner owed the BV after any posted entry of the fiscal year so far (zero when never). */
   largestOwedByYou: NonNegativeAmount,
-  /** The most the BV owed the owner at a day's end in the fiscal year (zero when never). */
+  /** The most the BV owed the owner after any posted entry of the fiscal year so far (zero when never). */
   largestOwedToYou: NonNegativeAmount,
 });
 export type YearEndCurrentAccount = z.infer<typeof YearEndCurrentAccount>;
 
-/** A note for the accountant from the books (BV, books in euros); the words are the app's. */
+/**
+ * A note for the accountant from the books, or from the owner's own 31 December figure when the chart has no account for
+ * it (BV, books in euros); the words are the app's.
+ */
 export const YearEndNote = z.discriminatedUnion('code', [
-  /** On 31 December the owner owed the BV more than that year's standard limit (in minor units). */
+  /** On 31 December, once that day has ended, the owner owed the BV more than that year's standard limit (minor units). */
   z.object({ code: z.literal('current_account_limit'), limit: NonNegativeAmount }),
   /** At some point in the year the current account was above the interest threshold either way. */
   z.object({ code: z.literal('current_account_interest'), threshold: NonNegativeAmount }),
@@ -124,6 +142,8 @@ export const FinanceYearEnd = z.object({
   total: z.number().int().min(0),
   /** When the owner said the year went to the accountant; null while it hasn't. */
   handedOverAt: z.string().nullable(),
+  /** That moment's day in the box's time zone, as the card and the CSV name it. */
+  handedOverOn: FinanceDate.nullable(),
   /** 0 while nothing is stored. */
   version: z.number().int().min(0),
   updatedAt: z.string().nullable(),
@@ -134,8 +154,16 @@ export const FinanceYearEnd = z.object({
 });
 export type FinanceYearEnd = z.infer<typeof FinanceYearEnd>;
 
-/** The checklists Reports shows for a business. */
-export const FinanceYearEndList = z.object({ checklists: z.array(FinanceYearEnd).max(20) });
+/**
+ * The most checklists of one business To do and Reports keep open (not yet handed over), newest first: an owner who
+ * never hands a year over doesn't grow the list without end.
+ */
+export const YEAR_END_OPEN_MAX = 10;
+
+/** The checklists Reports shows for a business: the open ones, and up to 18 more a long period reaches into. */
+export const FinanceYearEndList = z.object({
+  checklists: z.array(FinanceYearEnd).max(YEAR_END_OPEN_MAX + 20),
+});
 export type FinanceYearEndList = z.infer<typeof FinanceYearEndList>;
 
 /** A checklist waiting in To do: open and not yet handed to the accountant (counts only). */

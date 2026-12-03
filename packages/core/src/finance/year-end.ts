@@ -15,22 +15,25 @@
  *   and its own toilet, and then only with enough income earned there (…/inkomstenbelasting_voor_ondernemers/
  *   bedrijfsruimte and fisin2026 “Winst-en-verliesrekening en balans”).
  * - Assets: something under €450 is a cost at once; from €450 it is an investment, and parts that belong together count
- *   as one (…/inkomstenbelasting_voor_ondernemers/investeren_in_bedrijfsmiddelen).
+ *   as one; its cost is without VAT when the business can reclaim the VAT, and with it when it can't (the KOR, exempt
+ *   work) (…/inkomstenbelasting_voor_ondernemers/investeren_in_bedrijfsmiddelen: “Als u de btw niet kunt verrekenen,
+ *   moet u de investering nemen inclusief btw”).
  * - Dividend: the dividend tax return is filed and paid within one month of the day the dividend was made available
  *   (…/dividendbelasting/als_u_dividend_uitkeert/dividendbelasting-aangifte-betalen).
  * - Current account: up to €17,500 either way the whole year needs no interest; above it at any time, interest on the
  *   whole amount for the whole year, and a written loan always needs it
  *   (…/geld_lenen_van_uw_bv/voorwaarden_bij_de_rekening_courant). Above €500,000 on 31 December (€700,000 in 2023) the
- *   excess is taxed, counting every debt to all the owner's and their partner's BVs together, not netted, less a home
- *   loan with a mortgage right for the BV (not needed for one that existed on 31 December 2022)
+ *   excess is taxed, counting every debt to all the owner's and their partner's BVs together, not netted against what a
+ *   BV owes them, less a home loan with a mortgage right for the BV (not needed for one that existed on 31 December 2022)
  *   (…/geld_lenen_van_uw_bv/excessief-lenen-van-bv-beperkt). Both amounts are C1's table in `answers.ts`.
  */
 import type { FormKind } from '../domain/finance.js';
-import type {
-  YearEndAnswers,
-  YearEndCurrentAccount,
-  YearEndNote,
-  YearEndTopic,
+import {
+  YEAR_END_OPEN_MAX,
+  type YearEndAnswers,
+  type YearEndCurrentAccount,
+  type YearEndNote,
+  type YearEndTopic,
 } from '../domain/finance-year-end.js';
 import {
   CURRENT_ACCOUNT_INTEREST_NOTE_CENTS,
@@ -85,7 +88,7 @@ const FIELDS_OF: Readonly<Record<YearEndTopic, readonly (keyof YearEndAnswers)[]
   assets: ['assets', 'assetsList'],
   dga_salary: ['dgaSalary'],
   dividend: ['dividend', 'dividendDate', 'dividendAmount', 'dividendReturnFiled'],
-  current_account: ['currentAccountLoan'],
+  current_account: ['currentAccountLoan', 'currentAccountEnd', 'currentAccountEndAmount'],
 };
 
 /** The answer fields a form's checklist holds, follow-ups and the note included. */
@@ -113,7 +116,39 @@ export function cleanYearEndAnswers(answers: YearEndAnswers, formKind: FormKind 
   if (out.homeOffice !== true) drop('homeOfficeSelfContained');
   if (out.assets !== true) drop('assetsList');
   if (out.dividend !== true) drop('dividendDate', 'dividendAmount', 'dividendReturnFiled');
+  if (out.currentAccountEnd !== 'owner_owes' && out.currentAccountEnd !== 'bv_owes')
+    drop('currentAccountEndAmount');
   return out as YearEndAnswers;
+}
+
+/**
+ * The answers a save stores: the stored answers outside the form's own fields stay exactly as they were (another form's,
+ * a newer app's), and of the form's own fields the sent ones replace theirs (null clears one) before they are cleaned.
+ * A field the form doesn't hold is never taken from a save.
+ */
+export function mergeYearEndAnswers(
+  stored: Readonly<Record<string, unknown>>,
+  sent: Readonly<Record<string, unknown>>,
+  formKind: FormKind | null,
+): YearEndAnswers {
+  const own = yearEndFieldsFor(formKind);
+  const kept = Object.entries(stored).filter(([k]) => !own.has(k));
+  const mine: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(stored)) if (own.has(k)) mine[k] = v;
+  for (const [k, v] of Object.entries(sent)) if (own.has(k)) mine[k] = v;
+  return { ...Object.fromEntries(kept), ...cleanYearEndAnswers(mine as YearEndAnswers, formKind) };
+}
+
+/**
+ * The owner's own figure for the current account on 31 December, signed as the books are (above zero the owner owes
+ * the BV); null when they didn't give one. Only read when the chart has no current-account account.
+ */
+export function yearEndTypedBalance(a: YearEndAnswers): number | null {
+  if (a.currentAccountEnd === 'zero') return 0;
+  if (a.currentAccountEndAmount === null || a.currentAccountEndAmount === undefined) return null;
+  if (a.currentAccountEnd === 'owner_owes') return a.currentAccountEndAmount;
+  if (a.currentAccountEnd === 'bv_owes') return -a.currentAccountEndAmount;
+  return null;
 }
 
 /**
@@ -135,18 +170,24 @@ export function yearEndWindow(
 }
 
 /**
- * The fiscal years whose checklist has opened by `today`: this one once its last quarter started, and the one before
- * (still waiting for its handover), never one before the books' first fiscal year. Newest first. Handed-over years
- * leave To do (the caller knows); older years stay readable in Reports by their period.
+ * The fiscal years whose checklist is open on `today` and not yet handed over, newest first and at most
+ * `YEAR_END_OPEN_MAX`: this one once its last quarter started, and every earlier one until the owner hands it over.
+ * They go back to the fiscal year before the one the business came into Whombat in (`addedOn`), so a business added
+ * in October still gets last year's, and never before the books' first fiscal year. Handed-over years stay readable in
+ * Reports by their period.
  */
 export function yearEndYearsOpen(
   today: string,
-  admin: { fiscalYearStartMonth: number; startDate: string },
+  admin: { fiscalYearStartMonth: number; startDate: string; addedOn: string },
+  handedOver: ReadonlySet<number> = new Set(),
 ): number[] {
   const m = admin.fiscalYearStartMonth;
-  const current = fiscalYearOf(today, m);
-  const first = fiscalYearOf(admin.startDate, m);
-  return [current, current - 1].filter((y) => y >= first && today >= yearEndWindow(y, m).opensOn);
+  const first = Math.max(fiscalYearOf(admin.startDate, m), fiscalYearOf(admin.addedOn, m) - 1);
+  const years: number[] = [];
+  for (let y = fiscalYearOf(today, m); y >= first && years.length < YEAR_END_OPEN_MAX; y--) {
+    if (today >= yearEndWindow(y, m).opensOn && !handedOver.has(y)) years.push(y);
+  }
+  return years;
 }
 
 /**
@@ -158,8 +199,17 @@ export function yearEndInRange(
   fiscalYearStartMonth: number,
   range: { from: string; to: string },
 ): boolean {
+  if (range.from > range.to) return false;
   const w = yearEndWindow(fiscalYear, fiscalYearStartMonth);
   return range.to >= w.opensOn && range.from <= w.to;
+}
+
+/** Whether a fiscal year comes before the books' first fiscal year, so it has no checklist at all. */
+export function yearEndBeforeBooks(
+  fiscalYear: number,
+  admin: { fiscalYearStartMonth: number; startDate: string },
+): boolean {
+  return fiscalYear < fiscalYearOf(admin.startDate, admin.fiscalYearStartMonth);
 }
 
 /** Whether a fiscal year's checklist can be shown and filled in on `today`. */
@@ -168,52 +218,89 @@ export function yearEndOpenFor(
   today: string,
   admin: { fiscalYearStartMonth: number; startDate: string },
 ): boolean {
-  const m = admin.fiscalYearStartMonth;
-  return fiscalYear >= fiscalYearOf(admin.startDate, m) && today >= yearEndWindow(fiscalYear, m).opensOn;
+  return (
+    !yearEndBeforeBooks(fiscalYear, admin) &&
+    today >= yearEndWindow(fiscalYear, admin.fiscalYearStartMonth).opensOn
+  );
 }
 
 /**
- * The notes a BV's current account gives the accountant, from the books (in euros only, as the limits are in euros):
- * owing the BV more than that year's standard limit on 31 December, and the account above the interest threshold either
- * way at any day's end of the year. One business's figure only prompts the question: the limit counts every debt to all
- * the owner's and their partner's BVs together, so the accountant decides. The limit starts with 2023.
+ * The notes a BV's current account gives the accountant (in euros only, as the limits are in euros): owing the BV more
+ * than that year's standard limit on 31 December, once that day has ended on the box, and the account above the
+ * interest threshold either way after any entry of the year so far. The figures are the books'; when the chart has no
+ * current-account account, the owner's own 31 December figure gives the same notes once that day has ended. One
+ * business's figure only prompts the question: the limit counts every debt to all the owner's and their partner's BVs
+ * together, so the accountant decides. The limit starts with 2023.
  */
 export function yearEndNotes(input: {
   formKind: FormKind | null;
   currency: string;
+  fiscalYear: number;
+  today: string;
   currentAccount: YearEndCurrentAccount | null;
+  answers: YearEndAnswers;
 }): YearEndNote[] {
+  if (input.formKind !== 'bv' || input.currency.toUpperCase() !== 'EUR') return [];
   const ca = input.currentAccount;
-  if (input.formKind !== 'bv' || input.currency.toUpperCase() !== 'EUR' || !ca) return [];
+  const ended = input.today > `${String(input.fiscalYear).padStart(4, '0')}-12-31`;
+  const typed = ca ? null : yearEndTypedBalance(input.answers);
+  const figures = ca
+    ? { balance: ca.final ? ca.balance : null, peak: Math.max(ca.largestOwedByYou, ca.largestOwedToYou) }
+    : typed !== null && ended
+      ? { balance: typed, peak: Math.abs(typed) }
+      : null;
+  if (!figures) return [];
   const notes: YearEndNote[] = [];
-  const year = Number(ca.december31.slice(0, 4));
   // The limit is measured from 31 December 2023 on, the table's first year: earlier years have none.
   const since = Math.min(...Object.keys(CURRENT_ACCOUNT_LIMIT_CENTS).map(Number));
-  const limit = currentAccountLimitForYear(year);
-  if (year >= since && ca.balance > limit) notes.push({ code: 'current_account_limit', limit });
-  if (Math.max(ca.largestOwedByYou, ca.largestOwedToYou) > CURRENT_ACCOUNT_INTEREST_NOTE_CENTS)
+  const limit = currentAccountLimitForYear(input.fiscalYear);
+  if (input.fiscalYear >= since && figures.balance !== null && figures.balance > limit)
+    notes.push({ code: 'current_account_limit', limit });
+  if (figures.peak > CURRENT_ACCOUNT_INTEREST_NOTE_CENTS)
     notes.push({ code: 'current_account_interest', threshold: CURRENT_ACCOUNT_INTEREST_NOTE_CENTS });
   return notes;
 }
 
 /**
- * A current account's figures for a fiscal year from its posted balance before the year and its net change per day
- * (debit positive, days in order): the balance at the end of 31 December and the most owed each way at a day's end.
+ * A current account's figures for a fiscal year from its posted balance before the year and the net change of each
+ * posted entry in the order they were posted (date, then entry number; debit positive): the balance at the end of
+ * `balanceOn` and the most owed each way after any entry. Entry by entry, so a draw and its repayment on one day still
+ * show the balance between them.
  */
 export function yearEndBalances(
   opening: number,
-  days: readonly { day: string; net: number }[],
-  december31: string,
+  steps: readonly { day: string; net: number }[],
+  balanceOn: string,
 ): { balance: number; largestOwedByYou: number; largestOwedToYou: number } {
   let running = opening;
   let balance = opening;
   let byYou = Math.max(0, opening);
   let toYou = Math.max(0, -opening);
-  for (const d of days) {
-    running += d.net;
-    if (d.day <= december31) balance = running;
+  for (const step of steps) {
+    running += step.net;
+    if (step.day <= balanceOn) balance = running;
     byYou = Math.max(byYou, running);
     toYou = Math.max(toYou, -running);
   }
   return { balance, largestOwedByYou: byYou, largestOwedToYou: toYou };
+}
+
+/**
+ * The days a fiscal year's current-account figures cover on `today`: entries up to `upTo` count (the year's last day
+ * once it has passed, else today), and the balance is at `balanceOn` (31 December once it has ended, else today).
+ */
+export function yearEndMeasure(
+  fiscalYear: number,
+  fiscalYearStartMonth: number,
+  today: string,
+): { from: string; upTo: string; balanceOn: string; december31: string; final: boolean } {
+  const w = yearEndWindow(fiscalYear, fiscalYearStartMonth);
+  const final = today > w.december31;
+  return {
+    from: w.from,
+    upTo: today < w.to ? today : w.to,
+    balanceOn: final ? w.december31 : today,
+    december31: w.december31,
+    final,
+  };
 }

@@ -16,7 +16,7 @@ import {
   QuestionReason,
   TodoGroup,
 } from '../domain/finance.js';
-import { FinanceTodoYearEnd } from '../domain/finance-year-end.js';
+import { FinanceTodoYearEnd, YEAR_END_OPEN_MAX } from '../domain/finance-year-end.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 
 // The same paging and path as the rest of Finance's contract.
@@ -47,7 +47,7 @@ export const FinanceTodoList = z.object({
   /** Year-end checklists open and not yet handed to the accountant, per business and year (from session minor 48). */
   yearEnd: z
     .array(FinanceTodoYearEnd)
-    .max(FINANCE_ADMINISTRATIONS_MAX * 2)
+    .max(FINANCE_ADMINISTRATIONS_MAX * YEAR_END_OPEN_MAX)
     .optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
