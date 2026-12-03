@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GoogleApiError } from '../../connectors/types';
-import { BUSY_WAITS_MS, busyWait, isBusy, patiently } from './trial';
+import { BUSY_WAITS_MS, busyWait, isBusy, isRateLimited, patiently } from './busy';
 
 const busy = () => new GoogleApiError(429, 'Too many requests', 'rate_limited');
 
@@ -17,7 +17,7 @@ function callFailing(...answers: Error[]) {
   return call;
 }
 
-describe('a test run while the mailbox is busy', () => {
+describe('reading a mailbox while it is busy', () => {
   it('counts a rate limit and Google’s own passing faults as busy, nothing else', () => {
     expect(isBusy(busy())).toBe(true);
     expect(isBusy(new GoogleApiError(403, 'User-rate limit exceeded', 'rate_limited'))).toBe(true);
@@ -26,6 +26,8 @@ describe('a test run while the mailbox is busy', () => {
     expect(isBusy(new GoogleApiError(404, 'Not found', 'not_found'))).toBe(false);
     expect(isBusy(new GoogleApiError(400, 'Bad request', 'other'))).toBe(false);
     expect(isBusy(new TypeError('fetch failed'))).toBe(false);
+    expect(isRateLimited(busy())).toBe(true);
+    expect(isRateLimited(new GoogleApiError(503, 'Backend error', 'other'))).toBe(false);
   });
 
   it('asks again after each wait until the mailbox answers', async () => {

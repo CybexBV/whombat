@@ -528,6 +528,13 @@ It never sends, marks, moves or labels anything.
   messages are the gaps the owner sees in the source's counts (`counts.gone`: messages Finance couldn't read) until
   they mark them dealt with. A broken connection shows `needs_reconnect`, a deleted label
   `folder_gone`, a provider failure `unavailable`.
+- **A busy mailbox is waited for, not failed** (`mail/busy.ts`, shared with the test run). While Gmail says it is busy
+  (a rate limit, a 408 or a 5xx), each call is asked again after 1, 2, 4, 8, 16, 32 and 64 seconds, or at the later time
+  Gmail names (at most two minutes away), at most three minutes of waiting in all per run. A rate limit that outlasts
+  that ends the run where it is: the message being read gets no record and the place doesn't move, so the next run
+  reads it. The source shows `unavailable` only when the rate limit lasted half an hour without the reading moving on.
+  A fault (408, 5xx) that outlasts the waits is a failed read of that message, so one message can't hold up the
+  folder.
 - **Quiet polls write nothing.** When Gmail's history only moved, the place is saved at most once an hour.
 - **The owner's change wins.** A write of the reader names the source's `updatedAt` as it read it. When the owner
   changed the source meanwhile (a backfill, another folder), the write is refused and the reader starts again from the
