@@ -5,7 +5,9 @@
  */
 import { z } from 'zod';
 import {
+  FinanceAdministration,
   FinanceAdministrationId,
+  FinanceDate,
   IcpReport,
   PeriodKey,
   QuarterKey,
@@ -31,6 +33,21 @@ export const FinanceThresholdsQuery = z.object({
 });
 export type FinanceThresholdsQuery = z.infer<typeof FinanceThresholdsQuery>;
 
+/** Body of `finance.korEnd`: end KOR from the day of the sale that passes €20,000. */
+export const FinanceKorEndBody = z.strictObject({
+  expectedVersion: z.number().int().min(1),
+  /** The day of the sale that passes €20,000, as the app showed it: refused when the crossing is another day now. */
+  crossingDay: FinanceDate,
+});
+export type FinanceKorEndBody = z.infer<typeof FinanceKorEndBody>;
+
+export const FinanceKorEndAnswer = z.object({
+  administration: FinanceAdministration,
+  /** Sales drafts nobody changed that were made again for the new VAT setting. */
+  redraftedDrafts: z.number().int().min(0),
+});
+export type FinanceKorEndAnswer = z.infer<typeof FinanceKorEndAnswer>;
+
 export const financeIcpEndpoints = {
   reportsIcp: endpoint({
     id: 'finance.reportsIcp',
@@ -51,5 +68,15 @@ export const financeIcpEndpoints = {
     params: B,
     query: FinanceThresholdsQuery,
     response: VatThresholdsReport,
+  }),
+  korEnd: endpoint({
+    id: 'finance.korEnd',
+    method: 'POST',
+    path: `${P}/administrations/:administrationId/kor-end`,
+    summary:
+      'End KOR from the day of the sale that passes €20,000: KOR stays until the day before and standard VAT applies from that day. Refused when KOR doesn’t apply that day, a later VAT period or a closed month is in the way, or the crossing changed.',
+    params: B.extend({ administrationId: FinanceAdministrationId }),
+    body: FinanceKorEndBody,
+    response: FinanceKorEndAnswer,
   }),
 } as const;

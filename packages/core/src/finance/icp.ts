@@ -1,44 +1,43 @@
 /**
- * Dutch ICP listing (Opgaaf intracommunautaire prestaties / Opgaaf ICP): EU customer VAT id validation, goods vs
- * services grouping matched to VAT return box 3b, cadence and due dates, the €50,000 quarterly EU goods threshold
- * (including the crossing quarter's filing schedule shown, not auto-split), and yearly ICP permit checks. Pure.
+ * Dutch ICP listing (Opgaaf intracommunautaire prestaties / Opgaaf ICP): EU customer VAT ids, goods and services
+ * apart and matched to VAT return box 3b, the period each supply belongs to, the filings and their due dates (with
+ * the €50,000 quarterly EU goods threshold and its crossing quarter), corrections of earlier filings, and the yearly
+ * permit. Pure.
  *
- * Official Dutch Belastingdienst rules verified on 2026-12-03:
- * - https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/goederen_en_diensten_naar_andere_eu_landen/opgaaf_icp/opgaaf_icp
- * - https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/goederen_en_diensten_naar_andere_eu_landen/opgaaf_icp/tijdvak_opgaaf_icp/tijdvak_opgaaf_icp
- * - https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/goederen_en_diensten_naar_andere_eu_landen/opgaaf_icp/tijdvak_opgaaf_icp/toestemming_aanvragen_voor_jaaropgaaf_icp
- * - https://download.belastingdienst.nl/belastingdienst/docs/toelichting-digitale-opgaaf-intracomm-pres-ob1291t62fd.pdf (Juni 2026)
- *
- * Key rules reflected here (read 2026-12-03):
- * - Due date: within 1 month after the period ends (last day of the month following a month, two-month or quarter
- *   period; 31 January of the following year for a yearly permit, or the date the permit names).
- * - Goods threshold: €50,000 per quarter. Quarterly ICP for goods is allowed only when EU goods supplies stayed at or
- *   below €50,000 in the current quarter AND in each of the 4 previous quarters. Passing €50,000 requires monthly ICP
- *   from that quarter:
- *   - crossed in month 1: 3 separate monthly filings;
- *   - crossed in month 2: 2 filings (months 1+2 combined due end of month 3, then month 3 due end of next month);
- *   - crossed in month 3: 1 filing for the whole quarter, then monthly from the next quarter.
- *   Returning to quarterly requires 4 consecutive quarters at or below €50,000 (quarterly again from the 5th quarter).
- * - Services have no €50,000 threshold (quarterly or monthly; combined goods+services filings follow the goods rules).
- * - Yearly ICP requires a written Belastingdienst permit (requested before 1 May for the current calendar year, else
- *   next year), yearly VAT return, total yearly turnover ≤ €200,000 excl. VAT, EU goods+services ≤ €15,000 excl. VAT,
- *   no new means of transport supplied to other EU countries, and no VAT fraud risk.
- * - Northern Ireland (`XI`) counts as EU for goods only, not for services.
- * - Greece uses VAT prefix `EL`.
- * - No ICP filing is required for a period with no EU supplies.
- * - Mijn Belastingdienst Zakelijk accepts at most 100 rows per section (more requires software or a tax advisor).
+ * Belastingdienst pages (read 2026-12-04):
+ * - Opgaaf ICP: https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/goederen_en_diensten_naar_andere_eu_landen/opgaaf_icp/opgaaf_icp
+ *   “Intracommunautaire leveringen geeft u aan in het tijdvak van de factuurdatum.” “Intracommunautaire diensten
+ *   geeft u aan in het tijdvak waarin u de dienst hebt geleverd.” A mistake in an earlier filing is corrected in a
+ *   later one, with the period it concerns. No filing is needed for a period without EU supplies.
+ * - Facturen maken: the invoice for a supply to another EU country goes out at the latest on the 15th day of the month
+ *   after the supply, so a goods supply counts in the period of its invoice date, at the latest that 15th.
+ * - Tijdvak opgaaf ICP: https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/goederen_en_diensten_naar_andere_eu_landen/opgaaf_icp/tijdvak_opgaaf_icp/tijdvak_opgaaf_icp
+ *   Monthly is always allowed. Quarterly for goods only when EU goods stayed at or below €50,000 in this quarter and
+ *   each of the 4 before it. Passing €50,000 in month 1: three monthly filings; in month 2: months 1 and 2 together,
+ *   then month 3; in month 3: the whole quarter, then monthly. Quarterly again after 4 quarters in a row at or below
+ *   €50,000. Services have no threshold; a filing with goods and services follows the goods rules. Each filing is due
+ *   within a month after its period.
+ * - Toestemming jaaropgaaf ICP: https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/goederen_en_diensten_naar_andere_eu_landen/opgaaf_icp/tijdvak_opgaaf_icp/toestemming_aanvragen_voor_jaaropgaaf_icp
+ *   A written permit; yearly VAT return; turnover ≤ €200,000; EU goods and services ≤ €15,000 a year; no new means of
+ *   transport to other EU countries; no sign of VAT fraud. A business that no longer meets them tells the tax office
+ *   in writing. The permit names its filing date; it applies from the year it is granted for.
+ * - Northern Ireland (`XI`) counts as EU for goods only; Greece uses `EL`. Mijn Belastingdienst Zakelijk accepts at
+ *   most 100 rows per section (Toelichting ICP 2026, read 2026-12-03).
  */
 import type {
   FinanceDate,
   IcpBox3bMatch,
   IcpCadenceInfo,
+  IcpCorrectionRow,
   IcpCrossingFiling,
   IcpCrossingQuarter,
   IcpCustomerRow,
+  IcpFiling,
   IcpIssueReason,
   IcpLineIssue,
   IcpQuarterGoods,
   IcpSupplyKind,
+  IcpTimingLine,
   IcpYearlyPermitCheck,
   PeriodKey,
   QuarterKey,
@@ -47,22 +46,29 @@ import type {
 } from '../domain/finance.js';
 import { addMinor, sumMinor } from './money.js';
 import { addMonths, dateOf, monthsOfPeriod, periodKind, periodRange } from './periods.js';
+import { hasVatNumberFormat } from './vat-id-format.js';
 import { isNoVatScheme } from './vat-scheme.js';
 
-/** Quarterly EU goods supply limit (€50,000) above which monthly ICP is required (belastingdienst.nl, read 2026-12-03). */
+/** Quarterly EU goods supply limit (€50,000) above which monthly ICP is required (belastingdienst.nl, read 2026-12-04). */
 export const NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS = 5_000_000;
 
-/** Yearly ICP permit total turnover limit (€200,000 excl. VAT; belastingdienst.nl, read 2026-12-03). */
+/** Yearly ICP permit total turnover limit (€200,000 excl. VAT; belastingdienst.nl, read 2026-12-04). */
 export const NL_ICP_YEARLY_TOTAL_TURNOVER_LIMIT_CENTS = 20_000_000;
 
-/** Yearly ICP permit EU goods + services limit (€15,000 excl. VAT; belastingdienst.nl, read 2026-12-03). */
+/** Yearly ICP permit EU goods + services limit (€15,000 excl. VAT; belastingdienst.nl, read 2026-12-04). */
 export const NL_ICP_YEARLY_EU_SUPPLIES_LIMIT_CENTS = 1_500_000;
 
 /** Maximum rows per section in Mijn Belastingdienst Zakelijk's ICP form (Toelichting ICP 2026 p. 4, read 2026-12-03). */
 export const NL_ICP_PORTAL_MAX_ROWS = 100;
 
-/** Number of previous quarters checked for the €50,000 EU goods cadence rule (belastingdienst.nl, read 2026-12-03). */
+/** Number of previous quarters checked for the €50,000 EU goods cadence rule (belastingdienst.nl, read 2026-12-04). */
 export const NL_ICP_LOOKBACK_QUARTERS = 4;
+
+/** Day of the month after a supply by which its invoice must be issued (belastingdienst.nl, read 2026-12-04). */
+export const NL_EU_INVOICE_LATEST_DAY = 15;
+
+/** Timing lines a report lists at most in each direction. */
+const MAX_TIMING_LINES = 100;
 
 /**
  * Valid EU VAT id two-letter prefixes for other EU member states (excluding `NL`; Greece uses `EL`).
@@ -109,29 +115,23 @@ export type IcpVatIdCheck =
   | { ok: false; reason: IcpIssueReason; vatId: string | null };
 
 /**
- * Validates whether a customer VAT id can appear on a Dutch Opgaaf ICP row for `kind` (`goods` or `services`).
- * Northern Ireland (`XI`) is valid for goods only; Dutch (`NL`), British (`GB`) and non-EU VAT ids are refused.
+ * Whether a customer VAT id can appear on a Dutch Opgaaf ICP row for `kind`: another EU member state's prefix (`XI`
+ * for goods only) with that country's national format. It checks the format, not whether the number is registered.
  */
 export function checkIcpCustomerVatId(raw: string | null | undefined, kind: IcpSupplyKind): IcpVatIdCheck {
   const vatId = normalizeEuVatId(raw);
   if (!vatId) return { ok: false, reason: 'missing_vat_id', vatId: null };
-  if (vatId.length < 4 || vatId.length > 20) return { ok: false, reason: 'invalid_eu_vat_id', vatId };
   const countryCode = vatId.slice(0, 2);
   const vatNumber = vatId.slice(2);
-  if (!/^[A-Z]{2}$/.test(countryCode) || !/^[A-Z0-9]{2,18}$/.test(vatNumber)) {
+  if (countryCode === 'XI' && kind === 'services') return { ok: false, reason: 'xi_service_not_eu', vatId };
+  if (countryCode !== 'XI' && !OTHER_EU_VAT_PREFIXES.has(countryCode)) {
     return { ok: false, reason: 'invalid_eu_vat_id', vatId };
   }
-  if (countryCode === 'XI') {
-    if (kind === 'services') return { ok: false, reason: 'xi_service_not_eu', vatId };
-    return { ok: true, vatId, countryCode, vatNumber };
-  }
-  if (!OTHER_EU_VAT_PREFIXES.has(countryCode)) {
-    return { ok: false, reason: 'invalid_eu_vat_id', vatId };
-  }
+  if (!hasVatNumberFormat(countryCode, vatNumber)) return { ok: false, reason: 'invalid_eu_vat_id', vatId };
   return { ok: true, vatId, countryCode, vatNumber };
 }
 
-/** Whether a VAT id is a valid EU VAT id of another member state (for distinguishing B2B from B2C). */
+/** Whether a VAT id has the format of another EU member state's VAT id (a business customer, not a private one). */
 export function isOtherEuVatId(raw: string | null | undefined): boolean {
   return checkIcpCustomerVatId(raw, 'goods').ok;
 }
@@ -172,47 +172,61 @@ export function quarterOfPeriod(period: PeriodKey): QuarterKey {
   throw new RangeError('not a period');
 }
 
+/** The quarter a day falls in. */
+export function quarterOfDay(day: FinanceDate): QuarterKey {
+  return quarterOfPeriod(day.slice(0, 7) as PeriodKey);
+}
+
 /** Last day of the calendar month immediately after `month` (`YYYY-MM`). */
 function endOfMonthAfter(month: PeriodKey): FinanceDate {
   return periodRange(addMonths(month, 1)).to;
 }
 
 /**
- * The last day to file a Dutch Opgaaf ICP for `period` (belastingdienst.nl, Toelichting ICP 2026 p. 5–6, read
- * 2026-12-03):
- * - Monthly or quarterly: last day of the month following the period.
- * - Yearly: only with a written Belastingdienst permit, on the date named on the permit (falling back to the
- *   Belastingdienst standard 31 January of the following year when the permit flag is on without a custom date).
+ * The last day to file a monthly, two-monthly or quarterly Opgaaf ICP: the last day of the month after its last
+ * month. A yearly filing has no standard date: its permit names it (`icpPermitDueFor`).
  */
-export function icpDueDate(
-  period: PeriodKey,
-  options: { yearlyPermit?: boolean; yearlyPermitDue?: FinanceDate | null } = {},
-): { due: FinanceDate | null; dueSource: 'standard' | 'permit' | 'permit_default' | null } {
+export function icpDueDate(period: PeriodKey): FinanceDate | null {
   const kind = periodKind(period);
   if (kind === null) throw new RangeError('not a period');
-  if (kind === 'month' || kind === 'quarter') {
-    const lastMonth = periodRange(period).to.slice(0, 7) as PeriodKey;
-    return { due: endOfMonthAfter(lastMonth), dueSource: 'standard' };
-  }
-  if (!options.yearlyPermit) return { due: null, dueSource: null };
-  const filingYear = Number(period) + 1;
-  if (options.yearlyPermitDue) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(options.yearlyPermitDue);
-    if (m) {
-      const month = Number(m[2]);
-      const day = Number(m[3]);
-      // Use the permit's exact date in the filing year (clamping 29 Feb to 28 Feb in non-leap years).
-      const resolved = dateOf(filingYear, month, day) ?? (dateOf(filingYear, month, day - 1) as FinanceDate);
-      return { due: resolved, dueSource: 'permit' };
-    }
-  }
-  return { due: `${String(filingYear).padStart(4, '0')}-01-31`, dueSource: 'permit_default' };
+  if (kind === 'year') return null;
+  return endOfMonthAfter(periodRange(period).to.slice(0, 7) as PeriodKey);
 }
 
 /**
- * Computes the crossing-quarter filing schedule when EU goods exceed €50,000 in a quarter for the first time after
- * 4 quarters at or below €50,000 (belastingdienst.nl, Toelichting ICP 2026 p. 5–6, read 2026-12-03).
- * Shown for guidance; Whombat does not auto-compute split 2-month filings.
+ * The yearly filing's date for `year`, as entered from the permit: only a date in the year after `year` belongs to it
+ * (Whombat never moves an entered date to another year, nor makes one up).
+ */
+export function icpPermitDueFor(year: number, entered: FinanceDate | null): FinanceDate | null {
+  if (!entered) return null;
+  return Number(entered.slice(0, 4)) === year + 1 ? entered : null;
+}
+
+/**
+ * The day that decides a supply's ICP period (belastingdienst.nl, read 2026-12-04): goods go by the invoice date, at
+ * the latest the 15th of the month after the supply; services by the day they were supplied. A service whose document
+ * doesn't say when it was supplied goes by its invoice date and is counted for the owner to check.
+ */
+export function icpSupplyDay(input: {
+  kind: IcpSupplyKind;
+  invoiceDate: FinanceDate;
+  supplyDate: FinanceDate | null;
+}): { day: FinanceDate; datedByInvoice: boolean } {
+  if (input.kind === 'services') {
+    return input.supplyDate
+      ? { day: input.supplyDate, datedByInvoice: false }
+      : { day: input.invoiceDate, datedByInvoice: true };
+  }
+  if (!input.supplyDate) return { day: input.invoiceDate, datedByInvoice: false };
+  const next = addMonths(input.supplyDate.slice(0, 7) as PeriodKey, 1);
+  const latest = dateOf(Number(next.slice(0, 4)), Number(next.slice(5, 7)), NL_EU_INVOICE_LATEST_DAY);
+  const day = latest && input.invoiceDate > latest ? latest : input.invoiceDate;
+  return { day, datedByInvoice: false };
+}
+
+/**
+ * The crossing quarter's filings when EU goods pass €50,000 in a quarter (belastingdienst.nl, read 2026-12-04), or
+ * null when the quarter stays at or below it.
  */
 export function crossingQuarterFilings(
   quarter: QuarterKey,
@@ -227,11 +241,7 @@ export function crossingQuarterFilings(
   let filings: IcpCrossingFiling[];
   if (m1 > NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS) {
     crossedInMonth = 1;
-    filings = [
-      { kind: 'month', months: [months[0]], due: endOfMonthAfter(months[0]) },
-      { kind: 'month', months: [months[1]], due: endOfMonthAfter(months[1]) },
-      { kind: 'month', months: [months[2]], due: endOfMonthAfter(months[2]) },
-    ];
+    filings = months.map((m) => ({ kind: 'month' as const, months: [m], due: endOfMonthAfter(m) }));
   } else if (addMinor(m1, m2) > NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS) {
     crossedInMonth = 2;
     filings = [
@@ -248,14 +258,22 @@ export function crossingQuarterFilings(
   return { quarter, crossedInMonth, goodsTotal: total, filings };
 }
 
-export interface IcpCadenceInput {
-  period: PeriodKey;
-  chosenCadence: VatPeriod | null;
+/** The ICP settings that applied in a quarter (read on its last day from the dated history). */
+export interface IcpQuarterSettings {
+  chosen: VatPeriod | null;
   vatPeriod: VatPeriod;
   yearlyPermit: boolean;
   yearlyPermitDue: FinanceDate | null;
+  /** The day the permit counts from (null when it applied from the start). */
+  yearlyPermitFrom: FinanceDate | null;
+}
+
+export interface IcpCadenceInput {
+  period: PeriodKey;
+  /** The settings of each quarter. */
+  settingsFor: (quarter: QuarterKey) => IcpQuarterSettings;
   periodScheme: VatPeriodScheme | null;
-  /** EU goods supplies (cents) per calendar month `YYYY-MM`, covering target quarter(s) and 4 prior quarters. */
+  /** EU goods supplies (cents) per calendar month `YYYY-MM` by ICP day, covering the target quarter(s) and 4 before. */
   goodsByMonth: ReadonlyMap<PeriodKey, number>;
   /** Total calendar-year turnover excl. VAT (cents) for the period's year, for the €200,000 yearly-permit check. */
   yearlyTotalTurnover: number;
@@ -263,19 +281,33 @@ export interface IcpCadenceInput {
   yearlyEuSupplies: number;
 }
 
-/** Evaluates ICP cadence, €50,000 goods lookback, crossing quarter schedule, yearly permit check and due date. */
+function filingOf(kind: IcpFiling['kind'], months: readonly PeriodKey[], due: FinanceDate | null): IcpFiling {
+  const first = months[0] as PeriodKey;
+  const last = months[months.length - 1] as PeriodKey;
+  return { kind, from: periodRange(first).from, to: periodRange(last).to, due };
+}
+
+/**
+ * Evaluates the ICP cadence of a month, quarter or year: the €50,000 goods lookback, the crossing quarter, the yearly
+ * permit, and the filings the period's figures go in. A period that is one filing gets that filing's due date; a
+ * month inside a quarterly filing (or a quarter filed in parts) shows its figures for checking and names its filings.
+ */
 export function evaluateIcpCadence(input: IcpCadenceInput): IcpCadenceInfo {
   const kind = periodKind(input.period);
   if (kind === null) throw new RangeError('not a period');
-  const chosen: VatPeriod = input.chosenCadence ?? 'quarter';
+  const { from, to } = periodRange(input.period);
+  const year = Number(input.period.slice(0, 4));
 
   const targetQuarters: QuarterKey[] =
     kind === 'year'
       ? (['Q1', 'Q2', 'Q3', 'Q4'].map((q) => `${input.period}-${q}`) as QuarterKey[])
       : [quarterOfPeriod(input.period)];
   const firstTarget = targetQuarters[0] as QuarterKey;
-  const lookbackQuarters = previousQuartersOf(firstTarget, NL_ICP_LOOKBACK_QUARTERS);
-  const allQuarters: QuarterKey[] = [...lookbackQuarters, ...targetQuarters];
+  const lastTarget = targetQuarters[targetQuarters.length - 1] as QuarterKey;
+  const allQuarters: QuarterKey[] = [
+    ...previousQuartersOf(firstTarget, NL_ICP_LOOKBACK_QUARTERS),
+    ...targetQuarters,
+  ];
 
   const monthlyOf = (q: QuarterKey): [number, number, number] => {
     const ms = monthsOfPeriod(q) as [PeriodKey, PeriodKey, PeriodKey];
@@ -285,31 +317,26 @@ export function evaluateIcpCadence(input: IcpCadenceInput): IcpCadenceInfo {
       input.goodsByMonth.get(ms[2]) ?? 0,
     ];
   };
-
   const quarterlyHistory: IcpQuarterGoods[] = allQuarters.map((q) => {
     const total = sumMinor(monthlyOf(q));
     return { quarter: q, total, exceeded: total > NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS };
   });
+  const exceeded = new Map(quarterlyHistory.map((q) => [q.quarter, q.exceeded]));
+  // Monthly from the quarter after one that passed €50,000, until 4 quarters in a row stay at or below it.
+  const monthlyBecauseEarlier = (q: QuarterKey) =>
+    previousQuartersOf(q, NL_ICP_LOOKBACK_QUARTERS).some((p) => exceeded.get(p) === true);
 
-  // For a month/quarter period, check the 4 preceding quarters + this quarter.
-  // For a year period, check if any quarter of the year or its 4 preceding quarters breached €50,000.
-  const lookbackExceeded = quarterlyHistory.slice(0, NL_ICP_LOOKBACK_QUARTERS).some((q) => q.exceeded);
-  const targetExceededIndex = quarterlyHistory.slice(NL_ICP_LOOKBACK_QUARTERS).findIndex((q) => q.exceeded);
-  const goodsMonthlyRequired = lookbackExceeded || targetExceededIndex >= 0;
+  const lookbackExceeded = monthlyBecauseEarlier(firstTarget);
+  const goodsMonthlyRequired = lookbackExceeded || targetQuarters.some((q) => exceeded.get(q) === true);
 
-  // Crossing quarter: the FIRST target quarter to cross €50,000 when none of its 4 preceding quarters did.
   let crossingQuarter: IcpCrossingQuarter | null = null;
-  for (let i = NL_ICP_LOOKBACK_QUARTERS; i < quarterlyHistory.length; i += 1) {
-    const row = quarterlyHistory[i] as IcpQuarterGoods;
-    if (!row.exceeded) continue;
-    const prior4Exceeded = quarterlyHistory.slice(i - NL_ICP_LOOKBACK_QUARTERS, i).some((q) => q.exceeded);
-    if (!prior4Exceeded) {
-      crossingQuarter = crossingQuarterFilings(row.quarter, monthlyOf(row.quarter));
+  for (const q of targetQuarters) {
+    if (exceeded.get(q) && !monthlyBecauseEarlier(q)) {
+      crossingQuarter = crossingQuarterFilings(q, monthlyOf(q));
       break;
     }
   }
 
-  // Quarters left until quarterly goods ICP is permitted again (needs 4 consecutive quarters ≤ €50,000).
   let quartersUntilQuarterly = 0;
   if (goodsMonthlyRequired) {
     let lastExceededIdx = -1;
@@ -320,39 +347,82 @@ export function evaluateIcpCadence(input: IcpCadenceInput): IcpCadenceInfo {
     quartersUntilQuarterly = Math.max(0, NL_ICP_LOOKBACK_QUARTERS - consecutiveUnder);
   }
 
-  const yearlyPermit: IcpYearlyPermitCheck = {
-    hasPermit: input.yearlyPermit,
-    vatYearly: input.vatPeriod === 'year',
-    turnoverOk: input.yearlyTotalTurnover <= NL_ICP_YEARLY_TOTAL_TURNOVER_LIMIT_CENTS,
-    euSuppliesOk: input.yearlyEuSupplies <= NL_ICP_YEARLY_EU_SUPPLIES_LIMIT_CENTS,
-    totalTurnover: input.yearlyTotalTurnover,
-    euSuppliesTotal: input.yearlyEuSupplies,
-    eligible:
-      input.vatPeriod === 'year' &&
-      input.yearlyTotalTurnover <= NL_ICP_YEARLY_TOTAL_TURNOVER_LIMIT_CENTS &&
-      input.yearlyEuSupplies <= NL_ICP_YEARLY_EU_SUPPLIES_LIMIT_CENTS,
+  // The yearly permit is read as it stood at the end of the period's year (or of the period).
+  const yearSettings = input.settingsFor(kind === 'year' ? `${input.period}-Q4` : lastTarget);
+  const vatYearly = yearSettings.vatPeriod === 'year';
+  const turnoverOk = input.yearlyTotalTurnover <= NL_ICP_YEARLY_TOTAL_TURNOVER_LIMIT_CENTS;
+  const euSuppliesOk = input.yearlyEuSupplies <= NL_ICP_YEARLY_EU_SUPPLIES_LIMIT_CENTS;
+  const eligible = vatYearly && turnoverOk && euSuppliesOk;
+  const permitDue = icpPermitDueFor(year, yearSettings.yearlyPermitDue);
+
+  // Whether a quarter is filed in the year's filing: a yearly choice with the permit, the conditions met.
+  const yearlyApplies = (q: QuarterKey) => {
+    const s = input.settingsFor(q);
+    return s.chosen === 'year' && s.yearlyPermit && eligible && Number(q.slice(0, 4)) === year;
+  };
+  const yearlyQuarters = (['Q1', 'Q2', 'Q3', 'Q4'] as const)
+    .map((q) => `${year}-${q}` as QuarterKey)
+    .filter(yearlyApplies);
+  const yearFiling: IcpFiling | null =
+    yearlyQuarters.length > 0
+      ? {
+          kind: 'year',
+          from: periodRange(yearlyQuarters[0] as QuarterKey).from,
+          to: periodRange(`${year}-Q4`).to,
+          due: permitDue,
+        }
+      : null;
+
+  const filingsOfQuarter = (q: QuarterKey): IcpFiling[] => {
+    if (yearFiling && yearlyApplies(q)) return [yearFiling];
+    const months = monthsOfPeriod(q);
+    const chosen = input.settingsFor(q).chosen;
+    if (chosen === 'month' || monthlyBecauseEarlier(q)) {
+      return months.map((m) => filingOf('month', [m], endOfMonthAfter(m)));
+    }
+    const crossing = exceeded.get(q) ? crossingQuarterFilings(q, monthlyOf(q)) : null;
+    if (crossing) {
+      return crossing.filings.map((f) => filingOf(f.kind, f.months, f.due));
+    }
+    return [filingOf('quarter', months, icpDueDate(q))];
   };
 
-  let effective: VatPeriod;
-  if (goodsMonthlyRequired) {
-    effective = 'month';
-  } else if (chosen === 'year') {
-    effective = input.yearlyPermit ? 'year' : 'quarter';
-  } else {
-    effective = chosen;
+  let filings: IcpFiling[] = [];
+  if (!isNoVatScheme(input.periodScheme)) {
+    const seen = new Set<string>();
+    for (const q of targetQuarters) {
+      for (const f of filingsOfQuarter(q)) {
+        const key = `${f.from}|${f.to}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        filings.push(f);
+      }
+    }
+    if (kind === 'month') filings = filings.filter((f) => f.from <= from && f.to >= to);
   }
 
-  // Due date applies only when the viewed period matches the effective cadence (or for a monthly view when chosen
-  // monthly, or quarterly when allowed) and the period is not wholly under KOR/exempt.
-  const cadenceMatchesPeriod =
-    !isNoVatScheme(input.periodScheme) &&
-    (kind === effective || (kind === 'month' && effective === 'quarter' && chosen === 'month'));
-  const resolvedDue = cadenceMatchesPeriod
-    ? icpDueDate(input.period, {
-        yearlyPermit: input.yearlyPermit,
-        yearlyPermitDue: input.yearlyPermitDue,
-      })
-    : { due: null, dueSource: null };
+  const periodIsFiling = filings.length === 1 && filings[0]?.from === from && filings[0]?.to === to;
+  const single = periodIsFiling ? (filings[0] as IcpFiling) : null;
+  const due = single?.due ?? null;
+  const chosen: VatPeriod = input.settingsFor(firstTarget).chosen ?? 'quarter';
+  const effective: VatPeriod = yearlyApplies(firstTarget)
+    ? 'year'
+    : goodsMonthlyRequired || chosen === 'month'
+      ? 'month'
+      : 'quarter';
+
+  const yearlyPermit: IcpYearlyPermitCheck = {
+    hasPermit: yearSettings.yearlyPermit,
+    from: yearSettings.yearlyPermit ? yearSettings.yearlyPermitFrom : null,
+    vatYearly,
+    turnoverOk,
+    euSuppliesOk,
+    totalTurnover: input.yearlyTotalTurnover,
+    euSuppliesTotal: input.yearlyEuSupplies,
+    eligible,
+    due: yearSettings.yearlyPermit ? permitDue : null,
+    dateMissing: yearFiling !== null && permitDue === null,
+  };
 
   return {
     chosen,
@@ -362,54 +432,130 @@ export function evaluateIcpCadence(input: IcpCadenceInput): IcpCadenceInfo {
     quarterlyHistory,
     crossingQuarter,
     yearlyPermit,
-    due: resolvedDue.due,
-    dueSource: resolvedDue.dueSource,
+    filings,
+    periodIsFiling,
+    due,
+    dueSource: due === null ? null : single?.kind === 'year' ? 'permit' : 'standard',
   };
+}
+
+/** The filing (first and last day) a day's supply belongs to, from the filings of its quarter. */
+export function icpFilingContaining(filings: readonly IcpFiling[], day: FinanceDate): IcpFiling | null {
+  return filings.find((f) => f.from <= day && f.to >= day) ?? null;
 }
 
 export interface IcpSupplyLineInput {
   lineId: string;
   entryId: string;
   entryNumber: number;
+  /** The booking day (what box 3b counts by). */
   entryDate: FinanceDate;
+  /** The day that decides its ICP period (`icpSupplyDay`). */
+  icpDate: FinanceDate;
+  /** A service dated by its invoice because its document doesn't say when it was supplied. */
+  datedByInvoice: boolean;
   kind: IcpSupplyKind;
   /** Signed cents (positive for sales, negative for credit notes). */
   amount: number;
   counterpartyId: string | null;
   counterpartyName: string | null;
   vatId: string | null;
+  /** For a credit of a supply listed in an earlier filing: that filing's first and last day. */
+  corrects: { from: FinanceDate; to: FinanceDate } | null;
+}
+
+interface Bucket {
+  vatId: string;
+  countryCode: string;
+  vatNumber: string;
+  counterpartyId: string | null;
+  counterpartyName: string | null;
+  kind: IcpSupplyKind;
+  amounts: number[];
+  corrects: { from: FinanceDate; to: FinanceDate } | null;
+}
+
+function toRow(b: Bucket): IcpCustomerRow {
+  const amount = sumMinor(b.amounts);
+  return {
+    vatId: b.vatId,
+    countryCode: b.countryCode,
+    vatNumber: b.vatNumber,
+    counterpartyId: b.counterpartyId,
+    counterpartyName: b.counterpartyName,
+    kind: b.kind,
+    amount,
+    amountWhole: roundIcpWholeEuros(amount),
+    lineCount: b.amounts.length,
+  };
+}
+
+const byCountryAndId = (a: IcpCustomerRow, b: IcpCustomerRow) =>
+  a.countryCode.localeCompare(b.countryCode) || a.vatId.localeCompare(b.vatId);
+
+function timingLine(line: IcpSupplyLineInput): IcpTimingLine {
+  return {
+    lineId: line.lineId,
+    entryId: line.entryId,
+    entryNumber: line.entryNumber,
+    entryDate: line.entryDate,
+    icpDate: line.icpDate,
+    kind: line.kind,
+    counterpartyName: line.counterpartyName,
+    amount: line.amount,
+  };
 }
 
 /**
- * Aggregates box 3b revenue lines into goods and services tables grouped per EU customer VAT id, collects lines
- * missing a valid EU VAT id as issues, and reconciles the totals against VAT return box 3b.
+ * The ICP listing of one period from box 3b lines: lines whose ICP day falls in it go on customer rows (goods and
+ * services apart, per EU VAT id), credits of an earlier filing's supplies go apart as corrections of that filing, lines
+ * without a valid EU VAT id are issues, and lines whose ICP day and booking day fall in different periods are listed
+ * so box 3b (counted by booking day) can be compared over the same period.
  */
 export function buildIcpListing(
   lines: readonly IcpSupplyLineInput[],
+  range: { from: FinanceDate; to: FinanceDate },
   box3bBase: number,
   box3bWhole: number,
 ): {
   goods: IcpCustomerRow[];
   services: IcpCustomerRow[];
+  corrections: IcpCorrectionRow[];
   issues: IcpLineIssue[];
+  listedHere: IcpTimingLine[];
+  listedElsewhere: IcpTimingLine[];
+  servicesDatedByInvoice: number;
   box3b: IcpBox3bMatch;
   overPortalRowLimit: boolean;
 } {
-  interface Bucket {
-    vatId: string;
-    countryCode: string;
-    vatNumber: string;
-    counterpartyId: string | null;
-    counterpartyName: string | null;
-    kind: IcpSupplyKind;
-    amounts: number[];
-  }
+  const inRange = (d: FinanceDate) => d >= range.from && d <= range.to;
   const goodsMap = new Map<string, Bucket>();
   const servicesMap = new Map<string, Bucket>();
+  const correctionMap = new Map<string, Bucket>();
   const issues: IcpLineIssue[] = [];
   const unassignedAmounts: number[] = [];
+  const hereAmounts: number[] = [];
+  const elsewhereAmounts: number[] = [];
+  const listedHere: IcpTimingLine[] = [];
+  const listedElsewhere: IcpTimingLine[] = [];
+  let servicesDatedByInvoice = 0;
 
   for (const line of lines) {
+    const listed = inRange(line.icpDate);
+    const booked = inRange(line.entryDate);
+    if (!listed) {
+      if (booked) {
+        elsewhereAmounts.push(line.amount);
+        if (listedElsewhere.length < MAX_TIMING_LINES) listedElsewhere.push(timingLine(line));
+      }
+      continue;
+    }
+    if (!booked) {
+      hereAmounts.push(line.amount);
+      if (listedHere.length < MAX_TIMING_LINES) listedHere.push(timingLine(line));
+    }
+    if (line.kind === 'services' && line.datedByInvoice) servicesDatedByInvoice += 1;
+
     const check = checkIcpCustomerVatId(line.vatId, line.kind);
     if (!check.ok) {
       issues.push({
@@ -427,15 +573,18 @@ export function buildIcpListing(
       unassignedAmounts.push(line.amount);
       continue;
     }
-    const target = line.kind === 'goods' ? goodsMap : servicesMap;
-    const existing = target.get(check.vatId);
+    const target = line.corrects ? correctionMap : line.kind === 'goods' ? goodsMap : servicesMap;
+    const key = line.corrects
+      ? `${line.corrects.from}|${line.kind}|${check.vatId}`
+      : `${line.kind}|${check.vatId}`;
+    const existing = target.get(key);
     if (existing) {
       existing.amounts.push(line.amount);
       if (!existing.counterpartyName && line.counterpartyName)
         existing.counterpartyName = line.counterpartyName;
       if (!existing.counterpartyId && line.counterpartyId) existing.counterpartyId = line.counterpartyId;
     } else {
-      target.set(check.vatId, {
+      target.set(key, {
         vatId: check.vatId,
         countryCode: check.countryCode,
         vatNumber: check.vatNumber,
@@ -443,43 +592,42 @@ export function buildIcpListing(
         counterpartyName: line.counterpartyName,
         kind: line.kind,
         amounts: [line.amount],
+        corrects: line.corrects,
       });
     }
   }
 
-  const toRows = (map: Map<string, Bucket>): IcpCustomerRow[] =>
+  const rows = (map: Map<string, Bucket>) =>
     [...map.values()]
-      .map((b) => {
-        const amount = sumMinor(b.amounts);
-        return {
-          vatId: b.vatId,
-          countryCode: b.countryCode,
-          vatNumber: b.vatNumber,
-          counterpartyId: b.counterpartyId,
-          counterpartyName: b.counterpartyName,
-          kind: b.kind,
-          amount,
-          amountWhole: roundIcpWholeEuros(amount),
-          lineCount: b.amounts.length,
-        };
-      })
+      .map(toRow)
       .filter((r) => r.amount !== 0)
-      .sort((a, b) => a.countryCode.localeCompare(b.countryCode) || a.vatId.localeCompare(b.vatId));
+      .sort(byCountryAndId);
+  const goods = rows(goodsMap);
+  const services = rows(servicesMap);
+  const corrections: IcpCorrectionRow[] = [...correctionMap.values()]
+    .map((b) => ({
+      ...toRow(b),
+      correctsFrom: (b.corrects as { from: FinanceDate }).from,
+      correctsTo: (b.corrects as { to: FinanceDate }).to,
+    }))
+    .filter((r) => r.amount !== 0)
+    .sort((a, b) => a.correctsFrom.localeCompare(b.correctsFrom) || byCountryAndId(a, b));
 
-  const goods = toRows(goodsMap);
-  const services = toRows(servicesMap);
   const icpGoodsBase = sumMinor(goods.map((r) => r.amount));
   const icpServicesBase = sumMinor(services.map((r) => r.amount));
   const icpTotalBase = addMinor(icpGoodsBase, icpServicesBase);
+  const icpCorrectionsBase = sumMinor(corrections.map((r) => r.amount));
   const icpTotalWhole = [...goods, ...services].reduce((s, r) => s + r.amountWhole, 0);
-  const unassignedBase = sumMinor(unassignedAmounts);
-  const differenceCents = addMinor(icpTotalBase, -box3bBase);
-  const roundingDifferenceWhole = icpTotalWhole - box3bWhole;
+  const differenceCents = addMinor(addMinor(icpTotalBase, icpCorrectionsBase), -box3bBase);
 
   return {
     goods,
     services,
+    corrections,
     issues,
+    listedHere,
+    listedElsewhere,
+    servicesDatedByInvoice,
     box3b: {
       box3bBase,
       box3bWhole,
@@ -487,9 +635,11 @@ export function buildIcpListing(
       icpServicesBase,
       icpTotalBase,
       icpTotalWhole,
-      unassignedBase,
+      icpCorrectionsBase,
+      unassignedBase: sumMinor(unassignedAmounts),
+      timingBase: addMinor(sumMinor(hereAmounts), -sumMinor(elsewhereAmounts)),
       differenceCents,
-      roundingDifferenceWhole,
+      roundingDifferenceWhole: icpTotalWhole - box3bWhole,
       matchesBox3b: differenceCents === 0 && issues.length === 0,
     },
     overPortalRowLimit: goods.length > NL_ICP_PORTAL_MAX_ROWS || services.length > NL_ICP_PORTAL_MAX_ROWS,

@@ -5,8 +5,11 @@ import {
   checkIcpCustomerVatId,
   crossingQuarterFilings,
   evaluateIcpCadence,
+  type IcpQuarterSettings,
   type IcpSupplyLineInput,
   icpDueDate,
+  icpPermitDueFor,
+  icpSupplyDay,
   isOtherEuVatId,
   NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS,
   NL_ICP_PORTAL_MAX_ROWS,
@@ -89,6 +92,46 @@ describe('ICP VAT id validation', () => {
   });
 });
 
+describe('VAT id format per country (VIES, read 2026-12-04)', () => {
+  it('accepts each prefix in its own national format and refuses the wrong shape', () => {
+    for (const id of [
+      'ATU12345678',
+      'BE0123456789',
+      'BG123456789',
+      'CY12345678X',
+      'CZ12345678',
+      'DK12345678',
+      'EL123456789',
+      'ESX1234567X',
+      'ESA12345678',
+      'FRAB123456789',
+      'IE1234567WI',
+      'IE1A23456B',
+      'LT123456789012',
+    ]) {
+      expect(checkIcpCustomerVatId(id, 'goods').ok, id).toBe(true);
+    }
+    for (const id of [
+      'AT12345678',
+      'BE2123456789',
+      'DE12345678',
+      'EL12345678',
+      'ES123456789',
+      'FR1234567890',
+      'SE1234',
+    ]) {
+      expect(checkIcpCustomerVatId(id, 'goods'), id).toMatchObject({
+        ok: false,
+        reason: 'invalid_eu_vat_id',
+      });
+    }
+    // Northern Ireland: digits, or a government department or health authority number, for goods only.
+    expect(checkIcpCustomerVatId('XIGD123', 'goods').ok).toBe(true);
+    expect(checkIcpCustomerVatId('XI12345', 'goods').ok).toBe(false);
+    expect(checkIcpCustomerVatId('XIGD123', 'services')).toMatchObject({ reason: 'xi_service_not_eu' });
+  });
+});
+
 describe('ICP rounding and quarter helpers', () => {
   it('rounds cents symmetrically half-away-from-zero without -0', () => {
     expect(roundIcpWholeEuros(0)).toBe(0);
@@ -109,53 +152,85 @@ describe('ICP rounding and quarter helpers', () => {
   });
 });
 
-describe('icpDueDate', () => {
-  it('uses last day of following month for months and quarters (incl. leap Feb & Dec)', () => {
-    expect(icpDueDate('2026-01')).toEqual({ due: '2026-02-28', dueSource: 'standard' });
-    expect(icpDueDate('2024-01')).toEqual({ due: '2024-02-29', dueSource: 'standard' });
-    expect(icpDueDate('2026-12')).toEqual({ due: '2027-01-31', dueSource: 'standard' });
-    expect(icpDueDate('2026-Q1')).toEqual({ due: '2026-04-30', dueSource: 'standard' });
-    expect(icpDueDate('2026-Q2')).toEqual({ due: '2026-07-31', dueSource: 'standard' });
-    expect(icpDueDate('2026-Q3')).toEqual({ due: '2026-10-31', dueSource: 'standard' });
-    expect(icpDueDate('2026-Q4')).toEqual({ due: '2027-01-31', dueSource: 'standard' });
+const settings =
+  (over: Partial<IcpQuarterSettings> = {}, perQuarter: Record<string, Partial<IcpQuarterSettings>> = {}) =>
+  (q: string): IcpQuarterSettings => ({
+    chosen: 'quarter',
+    vatPeriod: 'quarter',
+    yearlyPermit: false,
+    yearlyPermitDue: null,
+    yearlyPermitFrom: null,
+    ...over,
+    ...(perQuarter[q] ?? {}),
   });
 
-  it('returns null for yearly without a permit, and permit date (or 31 Jan) with a permit', () => {
-    expect(icpDueDate('2026')).toEqual({ due: null, dueSource: null });
-    expect(icpDueDate('2026', { yearlyPermit: true })).toEqual({
-      due: '2027-01-31',
-      dueSource: 'permit_default',
+const cadence = (
+  period: PeriodKey,
+  goods: [PeriodKey, number][] = [],
+  over: Partial<IcpQuarterSettings> = {},
+  extra: { totals?: [number, number]; scheme?: 'standard' | 'kor' } = {},
+) =>
+  evaluateIcpCadence({
+    period,
+    settingsFor: settings(over),
+    periodScheme: extra.scheme ?? 'standard',
+    goodsByMonth: new Map(goods),
+    yearlyTotalTurnover: extra.totals?.[0] ?? 10_000_000,
+    yearlyEuSupplies: extra.totals?.[1] ?? 0,
+  });
+
+describe('icpDueDate and the yearly permit date', () => {
+  it('uses the last day of the following month for months and quarters (incl. leap February and December)', () => {
+    expect(icpDueDate('2026-01')).toBe('2026-02-28');
+    expect(icpDueDate('2024-01')).toBe('2024-02-29');
+    expect(icpDueDate('2026-12')).toBe('2027-01-31');
+    expect(icpDueDate('2026-Q1')).toBe('2026-04-30');
+    expect(icpDueDate('2026-Q4')).toBe('2027-01-31');
+    expect(icpDueDate('2026')).toBeNull();
+  });
+
+  it('takes the permit date as entered, only for the year it belongs to', () => {
+    expect(icpPermitDueFor(2026, '2027-02-20')).toBe('2027-02-20');
+    expect(icpPermitDueFor(2027, '2027-02-20')).toBeNull();
+    expect(icpPermitDueFor(2026, null)).toBeNull();
+  });
+});
+
+describe('icpSupplyDay', () => {
+  it('dates goods by the invoice, at the latest the 15th of the month after the supply', () => {
+    expect(icpSupplyDay({ kind: 'goods', invoiceDate: '2026-04-02', supplyDate: '2026-03-29' })).toEqual({
+      day: '2026-04-02',
+      datedByInvoice: false,
     });
-    expect(icpDueDate('2026', { yearlyPermit: true, yearlyPermitDue: '2026-02-15' })).toEqual({
-      due: '2027-02-15',
-      dueSource: 'permit',
+    expect(icpSupplyDay({ kind: 'goods', invoiceDate: '2026-05-20', supplyDate: '2026-03-29' })).toEqual({
+      day: '2026-04-15',
+      datedByInvoice: false,
     });
-    // Clamps 29 Feb to 28 Feb in a non-leap filing year.
-    expect(icpDueDate('2026', { yearlyPermit: true, yearlyPermitDue: '2024-02-29' })).toEqual({
-      due: '2027-02-28',
-      dueSource: 'permit',
+  });
+
+  it('dates services by the supply, or by the invoice to check', () => {
+    expect(icpSupplyDay({ kind: 'services', invoiceDate: '2026-04-02', supplyDate: '2026-03-29' })).toEqual({
+      day: '2026-03-29',
+      datedByInvoice: false,
+    });
+    expect(icpSupplyDay({ kind: 'services', invoiceDate: '2026-04-02', supplyDate: null })).toEqual({
+      day: '2026-04-02',
+      datedByInvoice: true,
     });
   });
 });
 
-describe('crossingQuarterFilings and evaluateIcpCadence', () => {
-  it('shows 3 monthly filings when €50,000 is crossed in month 1', () => {
-    const result = crossingQuarterFilings('2026-Q1', [5_100_000, 1_000_000, 500_000]);
-    expect(result).toEqual({
-      quarter: '2026-Q1',
-      crossedInMonth: 1,
-      goodsTotal: 6_600_000,
-      filings: [
-        { kind: 'month', months: ['2026-01'], due: '2026-02-28' },
-        { kind: 'month', months: ['2026-02'], due: '2026-03-31' },
-        { kind: 'month', months: ['2026-03'], due: '2026-04-30' },
-      ],
-    });
+describe('crossingQuarterFilings', () => {
+  it('gives 3 monthly filings when €50,000 is crossed in month 1', () => {
+    expect(crossingQuarterFilings('2026-Q1', [5_100_000, 1_000_000, 500_000])?.filings).toEqual([
+      { kind: 'month', months: ['2026-01'], due: '2026-02-28' },
+      { kind: 'month', months: ['2026-02'], due: '2026-03-31' },
+      { kind: 'month', months: ['2026-03'], due: '2026-04-30' },
+    ]);
   });
 
-  it('shows two-month filing (months 1+2) + month 3 when crossed in month 2', () => {
-    const result = crossingQuarterFilings('2026-Q2', [3_000_000, 2_500_000, 400_000]);
-    expect(result).toEqual({
+  it('gives months 1+2 together and month 3 when crossed in month 2', () => {
+    expect(crossingQuarterFilings('2026-Q2', [3_000_000, 2_500_000, 400_000])).toEqual({
       quarter: '2026-Q2',
       crossedInMonth: 2,
       goodsTotal: 5_900_000,
@@ -166,287 +241,292 @@ describe('crossingQuarterFilings and evaluateIcpCadence', () => {
     });
   });
 
-  it('shows one quarterly filing when crossed in month 3, and returns null at exactly €50,000', () => {
+  it('gives one quarterly filing when crossed in month 3, and none at exactly €50,000', () => {
     expect(crossingQuarterFilings('2026-Q3', [2_000_000, 2_000_000, 1_000_000])).toBeNull();
-    const result = crossingQuarterFilings('2026-Q3', [2_000_000, 2_000_000, 1_000_001]);
-    expect(result).toEqual({
-      quarter: '2026-Q3',
-      crossedInMonth: 3,
-      goodsTotal: 5_000_001,
-      filings: [{ kind: 'quarter', months: ['2026-07', '2026-08', '2026-09'], due: '2026-10-31' }],
-    });
-  });
-
-  it('keeps quarterly when current + 4 prior quarters stay at or below €50,000', () => {
-    const goodsByMonth = new Map<PeriodKey, number>([
-      ['2025-04', NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS],
-      ['2026-04', NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS],
+    expect(crossingQuarterFilings('2026-Q3', [2_000_000, 2_000_000, 1_000_001])?.filings).toEqual([
+      { kind: 'quarter', months: ['2026-07', '2026-08', '2026-09'], due: '2026-10-31' },
     ]);
-    const res = evaluateIcpCadence({
-      period: '2026-Q2',
-      chosenCadence: 'quarter',
-      vatPeriod: 'quarter',
-      yearlyPermit: false,
-      yearlyPermitDue: null,
-      periodScheme: 'standard',
-      goodsByMonth,
-      yearlyTotalTurnover: 10_000_000,
-      yearlyEuSupplies: 5_000_000,
-    });
-    expect(res.effective).toBe('quarter');
-    expect(res.goodsMonthlyRequired).toBe(false);
-    expect(res.crossingQuarter).toBeNull();
-    expect(res.quartersUntilQuarterly).toBe(0);
-    expect(res.due).toBe('2026-07-31');
-  });
-
-  it('switches to monthly when a quarter in the 4-quarter lookback exceeded €50,000 and counts quarters back to quarterly', () => {
-    // Exceeded in 2025-Q3; 2025-Q4 and 2026-Q1 were <= €50k; viewing 2026-Q2 (3 consecutive quarters under, 1 more needed).
-    const goodsByMonth = new Map<PeriodKey, number>([['2025-07', 5_500_000]]);
-    const res = evaluateIcpCadence({
-      period: '2026-Q2',
-      chosenCadence: 'quarter',
-      vatPeriod: 'quarter',
-      yearlyPermit: false,
-      yearlyPermitDue: null,
-      periodScheme: 'standard',
-      goodsByMonth,
-      yearlyTotalTurnover: 10_000_000,
-      yearlyEuSupplies: 0,
-    });
-    expect(res.goodsMonthlyRequired).toBe(true);
-    expect(res.effective).toBe('month');
-    expect(res.crossingQuarter).toBeNull();
-    expect(res.quartersUntilQuarterly).toBe(1);
-    expect(res.due).toBeNull();
-
-    // Viewing a month in 2026-Q2 gives that month's standard due date.
-    const monthlyView = evaluateIcpCadence({
-      period: '2026-04',
-      chosenCadence: 'quarter',
-      vatPeriod: 'quarter',
-      yearlyPermit: false,
-      yearlyPermitDue: null,
-      periodScheme: 'standard',
-      goodsByMonth,
-      yearlyTotalTurnover: 10_000_000,
-      yearlyEuSupplies: 0,
-    });
-    expect(monthlyView.effective).toBe('month');
-    expect(monthlyView.due).toBe('2026-05-31');
-
-    // In 2026-Q4 (5th quarter after 2025-Q3), quarterly is permitted again.
-    const fifth = evaluateIcpCadence({
-      period: '2026-Q4',
-      chosenCadence: 'quarter',
-      vatPeriod: 'quarter',
-      yearlyPermit: false,
-      yearlyPermitDue: null,
-      periodScheme: 'standard',
-      goodsByMonth,
-      yearlyTotalTurnover: 10_000_000,
-      yearlyEuSupplies: 0,
-    });
-    expect(fifth.goodsMonthlyRequired).toBe(false);
-    expect(fifth.effective).toBe('quarter');
-    expect(fifth.due).toBe('2027-01-31');
-  });
-
-  it('checks yearly ICP permit conditions (€200k turnover, €15k EU supplies, yearly VAT) and hides due under KOR', () => {
-    const ok = evaluateIcpCadence({
-      period: '2026',
-      chosenCadence: 'year',
-      vatPeriod: 'year',
-      yearlyPermit: true,
-      yearlyPermitDue: '2026-02-20',
-      periodScheme: 'standard',
-      goodsByMonth: new Map(),
-      yearlyTotalTurnover: 20_000_000,
-      yearlyEuSupplies: 1_500_000,
-    });
-    expect(ok.effective).toBe('year');
-    expect(ok.yearlyPermit.eligible).toBe(true);
-    expect(ok.due).toBe('2027-02-20');
-    expect(ok.dueSource).toBe('permit');
-
-    const ineligible = evaluateIcpCadence({
-      period: '2026',
-      chosenCadence: 'year',
-      vatPeriod: 'quarter',
-      yearlyPermit: false,
-      yearlyPermitDue: null,
-      periodScheme: 'kor',
-      goodsByMonth: new Map(),
-      yearlyTotalTurnover: 20_000_001,
-      yearlyEuSupplies: 1_500_001,
-    });
-    expect(ineligible.effective).toBe('quarter');
-    expect(ineligible.yearlyPermit).toMatchObject({
-      hasPermit: false,
-      vatYearly: false,
-      turnoverOk: false,
-      euSuppliesOk: false,
-      eligible: false,
-    });
-    expect(ineligible.due).toBeNull();
   });
 });
 
-describe('buildIcpListing', () => {
-  it('groups goods and services apart per EU customer VAT id, nets credit notes, and matches box 3b', () => {
-    const lines: IcpSupplyLineInput[] = [
-      {
-        lineId: lid(1),
-        entryId: eid(1),
-        entryNumber: 1,
-        entryDate: '2026-01-10',
-        kind: 'goods',
-        amount: 150_000,
-        counterpartyId: cid(1),
-        counterpartyName: 'Beispiel GmbH',
-        vatId: 'DE 123 456 789',
-      },
-      {
-        lineId: lid(2),
-        entryId: eid(2),
-        entryNumber: 2,
-        entryDate: '2026-01-20',
-        kind: 'goods',
-        amount: -25_000,
-        counterpartyId: cid(1),
-        counterpartyName: 'Beispiel GmbH',
-        vatId: 'de123456789',
-      },
-      {
-        lineId: lid(3),
-        entryId: eid(3),
-        entryNumber: 3,
-        entryDate: '2026-02-01',
-        kind: 'services',
-        amount: 80_000,
-        counterpartyId: cid(1),
-        counterpartyName: 'Beispiel GmbH',
-        vatId: 'DE123456789',
-      },
-      {
-        lineId: lid(4),
-        entryId: eid(4),
-        entryNumber: 4,
-        entryDate: '2026-02-15',
-        kind: 'goods',
-        amount: 50_000,
-        counterpartyId: cid(2),
-        counterpartyName: 'Belfast Parts Ltd',
-        vatId: 'XI987654321',
-      },
-      // Cancelled out customer -> dropped from rows
-      {
-        lineId: lid(5),
-        entryId: eid(5),
-        entryNumber: 5,
-        entryDate: '2026-03-01',
-        kind: 'services',
-        amount: 10_000,
-        counterpartyId: cid(3),
-        counterpartyName: 'Zeroed NV',
-        vatId: 'BE0123456789',
-      },
-      {
-        lineId: lid(6),
-        entryId: eid(6),
-        entryNumber: 6,
-        entryDate: '2026-03-02',
-        kind: 'services',
-        amount: -10_000,
-        counterpartyId: cid(3),
-        counterpartyName: 'Zeroed NV',
-        vatId: 'BE0123456789',
-      },
+describe('evaluateIcpCadence: filings and due dates', () => {
+  it('keeps a quarterly filer quarterly at or below €50,000; a month inside points to the quarter', () => {
+    const goods: [PeriodKey, number][] = [
+      ['2025-04', NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS],
+      ['2026-04', NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS],
     ];
-
-    const res = buildIcpListing(lines, 255_000, 2550);
-    expect(res.issues).toEqual([]);
-    expect(res.goods).toHaveLength(2);
-    expect(res.goods[0]).toMatchObject({
-      vatId: 'DE123456789',
-      countryCode: 'DE',
-      amount: 125_000,
-      amountWhole: 1250,
-      lineCount: 2,
-    });
-    expect(res.goods[1]).toMatchObject({
-      vatId: 'XI987654321',
-      countryCode: 'XI',
-      amount: 50_000,
-      amountWhole: 500,
-    });
-    expect(res.services).toHaveLength(1);
-    expect(res.services[0]).toMatchObject({
-      vatId: 'DE123456789',
-      amount: 80_000,
-      amountWhole: 800,
-    });
-    expect(res.box3b).toEqual({
-      box3bBase: 255_000,
-      box3bWhole: 2550,
-      icpGoodsBase: 175_000,
-      icpServicesBase: 80_000,
-      icpTotalBase: 255_000,
-      icpTotalWhole: 2550,
-      unassignedBase: 0,
-      differenceCents: 0,
-      roundingDifferenceWhole: 0,
-      matchesBox3b: true,
-    });
-    expect(res.overPortalRowLimit).toBe(false);
+    const q = cadence('2026-Q2', goods);
+    expect(q).toMatchObject({ effective: 'quarter', goodsMonthlyRequired: false, periodIsFiling: true });
+    expect(q.due).toBe('2026-07-31');
+    const m = cadence('2026-05', goods);
+    expect(m.periodIsFiling).toBe(false);
+    expect(m.due).toBeNull();
+    expect(m.filings).toEqual([{ kind: 'quarter', from: '2026-04-01', to: '2026-06-30', due: '2026-07-31' }]);
   });
 
-  it('collects missing, invalid and XI-service VAT id lines as issues and flags box 3b difference', () => {
-    const lines: IcpSupplyLineInput[] = [
-      {
-        lineId: lid(1),
-        entryId: eid(1),
-        entryNumber: 1,
-        entryDate: '2026-01-10',
-        kind: 'services',
-        amount: 60_000,
-        counterpartyId: cid(1),
-        counterpartyName: 'Missing Vat BV',
-        vatId: null,
-      },
-      {
-        lineId: lid(2),
-        entryId: eid(2),
-        entryNumber: 2,
-        entryDate: '2026-01-11',
-        kind: 'services',
-        amount: 40_000,
-        counterpartyId: cid(2),
-        counterpartyName: 'Belfast Services',
-        vatId: 'XI987654321',
-      },
+  it('crossing in month 2: the months in the combined filing point to it; month 3 and the quarter agree', () => {
+    const goods: [PeriodKey, number][] = [
+      ['2026-01', 3_000_000],
+      ['2026-02', 2_500_000],
+      ['2026-03', 500_000],
     ];
-    const res = buildIcpListing(lines, 100_000, 1000);
-    expect(res.issues.map((i) => i.reason)).toEqual(['missing_vat_id', 'xi_service_not_eu']);
-    expect(res.box3b.unassignedBase).toBe(100_000);
-    expect(res.box3b.differenceCents).toBe(-100_000);
-    expect(res.box3b.matchesBox3b).toBe(false);
+    const jan = cadence('2026-01', goods);
+    expect(jan.periodIsFiling).toBe(false);
+    expect(jan.filings).toEqual([
+      { kind: 'two_months', from: '2026-01-01', to: '2026-02-28', due: '2026-03-31' },
+    ]);
+    const mar = cadence('2026-03', goods);
+    expect(mar.periodIsFiling).toBe(true);
+    expect(mar.due).toBe('2026-04-30');
+    const quarter = cadence('2026-Q1', goods);
+    expect(quarter.periodIsFiling).toBe(false);
+    expect(quarter.due).toBeNull();
+    expect(quarter.filings.map((f) => [f.kind, f.due])).toEqual([
+      ['two_months', '2026-03-31'],
+      ['month', '2026-04-30'],
+    ]);
+    expect(quarter.crossingQuarter?.crossedInMonth).toBe(2);
+  });
+
+  it('crossing in month 3 keeps the quarter’s date, then monthly from the next quarter', () => {
+    const goods: [PeriodKey, number][] = [['2026-09', 5_100_000]];
+    expect(cadence('2026-Q3', goods)).toMatchObject({ periodIsFiling: true, due: '2026-10-31' });
+    expect(cadence('2026-08', goods).filings).toEqual([
+      { kind: 'quarter', from: '2026-07-01', to: '2026-09-30', due: '2026-10-31' },
+    ]);
+    const next = cadence('2026-Q4', goods);
+    expect(next.periodIsFiling).toBe(false);
+    expect(next.filings.map((f) => f.kind)).toEqual(['month', 'month', 'month']);
+    expect(cadence('2026-10', goods)).toMatchObject({ periodIsFiling: true, due: '2026-11-30' });
+  });
+
+  it('counts the quarters back to quarterly after a quarter over €50,000', () => {
+    const goods: [PeriodKey, number][] = [['2025-07', 5_500_000]];
+    const q2 = cadence('2026-Q2', goods);
+    expect(q2).toMatchObject({ goodsMonthlyRequired: true, effective: 'month', quartersUntilQuarterly: 1 });
+    expect(q2.crossingQuarter).toBeNull();
+    expect(cadence('2026-04', goods).due).toBe('2026-05-31');
+    expect(cadence('2026-Q4', goods)).toMatchObject({ effective: 'quarter', due: '2027-01-31' });
+  });
+
+  it('keeps monthly dates for a monthly filer', () => {
+    expect(cadence('2026-02', [], { chosen: 'month' })).toMatchObject({
+      periodIsFiling: true,
+      due: '2026-03-31',
+    });
+    expect(cadence('2026-Q1', [], { chosen: 'month' }).filings).toHaveLength(3);
+  });
+
+  it('gives no filing for a period under KOR', () => {
+    expect(cadence('2026-Q1', [], {}, { scheme: 'kor' })).toMatchObject({ filings: [], due: null });
+  });
+});
+
+describe('evaluateIcpCadence: the yearly permit', () => {
+  const permit = { chosen: 'year' as const, vatPeriod: 'year' as const, yearlyPermit: true };
+
+  it('uses the entered permit date when the conditions hold', () => {
+    const ok = cadence(
+      '2026',
+      [],
+      { ...permit, yearlyPermitDue: '2027-02-20' },
+      { totals: [20_000_000, 1_500_000] },
+    );
+    expect(ok).toMatchObject({
+      effective: 'year',
+      periodIsFiling: true,
+      due: '2027-02-20',
+      dueSource: 'permit',
+    });
+    expect(ok.yearlyPermit).toMatchObject({ eligible: true, due: '2027-02-20', dateMissing: false });
+  });
+
+  it('asks for the date when none was entered, without making one up', () => {
+    const blank = cadence('2026', [], permit, { totals: [1_000_000, 100_000] });
+    expect(blank.periodIsFiling).toBe(true);
+    expect(blank.due).toBeNull();
+    expect(blank.yearlyPermit.dateMissing).toBe(true);
+    // A date entered for another year isn't moved into this one.
+    expect(cadence('2026', [], { ...permit, yearlyPermitDue: '2026-02-20' }).yearlyPermit.dateMissing).toBe(
+      true,
+    );
+  });
+
+  it('gives no yearly date or listing when the conditions fail: per quarter instead', () => {
+    const failed = cadence(
+      '2026',
+      [],
+      { ...permit, yearlyPermitDue: '2027-02-20' },
+      { totals: [20_000_001, 1_500_001] },
+    );
+    expect(failed.effective).toBe('quarter');
+    expect(failed.yearlyPermit).toMatchObject({ hasPermit: true, eligible: false, turnoverOk: false });
+    expect(failed.periodIsFiling).toBe(false);
+    expect(failed.due).toBeNull();
+    expect(failed.filings.map((f) => f.kind)).toEqual(['quarter', 'quarter', 'quarter', 'quarter']);
+  });
+
+  it('covers the periods from the permit’s start: earlier quarters are filed per quarter', () => {
+    const res = evaluateIcpCadence({
+      period: '2026',
+      settingsFor: settings(
+        {},
+        {
+          '2026-Q3': { ...permit, yearlyPermitDue: '2027-03-01', yearlyPermitFrom: '2026-07-01' },
+          '2026-Q4': { ...permit, yearlyPermitDue: '2027-03-01', yearlyPermitFrom: '2026-07-01' },
+        },
+      ),
+      periodScheme: 'standard',
+      goodsByMonth: new Map(),
+      yearlyTotalTurnover: 1_000_000,
+      yearlyEuSupplies: 100_000,
+    });
+    expect(res.filings).toEqual([
+      { kind: 'quarter', from: '2026-01-01', to: '2026-03-31', due: '2026-04-30' },
+      { kind: 'quarter', from: '2026-04-01', to: '2026-06-30', due: '2026-07-31' },
+      { kind: 'year', from: '2026-07-01', to: '2026-12-31', due: '2027-03-01' },
+    ]);
+    expect(res.yearlyPermit.from).toBe('2026-07-01');
+  });
+});
+
+const supply = (
+  n: number,
+  over: Partial<IcpSupplyLineInput> & Pick<IcpSupplyLineInput, 'kind' | 'amount' | 'vatId'>,
+): IcpSupplyLineInput => ({
+  lineId: lid(n),
+  entryId: eid(n),
+  entryNumber: n,
+  entryDate: '2026-01-10',
+  icpDate: over.entryDate ?? '2026-01-10',
+  datedByInvoice: false,
+  counterpartyId: cid(n),
+  counterpartyName: `Customer ${n}`,
+  corrects: null,
+  ...over,
+});
+
+const Q1 = { from: '2026-01-01', to: '2026-03-31' };
+
+describe('buildIcpListing', () => {
+  it('groups goods and services apart per EU customer VAT id, nets credits within the filing, and matches box 3b', () => {
+    const lines = [
+      supply(1, { kind: 'goods', amount: 150_000, vatId: 'DE 123 456 789', counterpartyId: cid(1) }),
+      supply(2, {
+        kind: 'goods',
+        amount: -25_000,
+        vatId: 'de123456789',
+        entryDate: '2026-01-20',
+        counterpartyId: cid(1),
+      }),
+      supply(3, { kind: 'services', amount: 80_000, vatId: 'DE123456789', entryDate: '2026-02-01' }),
+      supply(4, { kind: 'goods', amount: 50_000, vatId: 'XI987654321', entryDate: '2026-02-15' }),
+      supply(5, { kind: 'services', amount: 10_000, vatId: 'BE0123456789', entryDate: '2026-03-01' }),
+      supply(6, { kind: 'services', amount: -10_000, vatId: 'BE0123456789', entryDate: '2026-03-02' }),
+    ];
+    const res = buildIcpListing(lines, Q1, 255_000, 2550);
+    expect(res.issues).toEqual([]);
+    expect(res.corrections).toEqual([]);
+    expect(res.goods.map((r) => [r.vatId, r.amount, r.lineCount])).toEqual([
+      ['DE123456789', 125_000, 2],
+      ['XI987654321', 50_000, 1],
+    ]);
+    expect(res.services.map((r) => [r.vatId, r.amount])).toEqual([['DE123456789', 80_000]]);
+    expect(res.box3b).toMatchObject({
+      icpTotalBase: 255_000,
+      differenceCents: 0,
+      timingBase: 0,
+      matchesBox3b: true,
+    });
+  });
+
+  it('lists a credit of an earlier filing’s supply as a correction of that filing; box 3b keeps the signed net', () => {
+    const lines = [
+      supply(1, { kind: 'goods', amount: 300_000, vatId: 'DE123456789', entryDate: '2026-02-01' }),
+      supply(2, {
+        kind: 'goods',
+        amount: -100_000,
+        vatId: 'DE123456789',
+        entryDate: '2026-02-10',
+        corrects: { from: '2025-10-01', to: '2025-12-31' },
+      }),
+    ];
+    const res = buildIcpListing(lines, Q1, 200_000, 2000);
+    expect(res.goods.map((r) => r.amount)).toEqual([300_000]);
+    expect(res.corrections).toEqual([
+      expect.objectContaining({
+        vatId: 'DE123456789',
+        amount: -100_000,
+        correctsFrom: '2025-10-01',
+        correctsTo: '2025-12-31',
+      }),
+    ]);
+    expect(res.box3b).toMatchObject({
+      icpTotalBase: 300_000,
+      icpCorrectionsBase: -100_000,
+      differenceCents: 0,
+      matchesBox3b: true,
+    });
+  });
+
+  it('lists a service supplied on 29 March and invoiced on 2 April in Q1, and shows the timing against box 3b', () => {
+    const service = supply(1, {
+      kind: 'services',
+      amount: 400_000,
+      vatId: 'BE0123456789',
+      entryDate: '2026-04-02',
+      icpDate: '2026-03-29',
+    });
+    const q1 = buildIcpListing([service], Q1, 0, 0);
+    expect(q1.services.map((r) => r.amount)).toEqual([400_000]);
+    expect(q1.listedHere.map((l) => l.icpDate)).toEqual(['2026-03-29']);
+    expect(q1.box3b).toMatchObject({ timingBase: 400_000, differenceCents: 400_000, matchesBox3b: false });
+    const q2 = buildIcpListing([service], { from: '2026-04-01', to: '2026-06-30' }, 400_000, 4000);
+    expect(q2.services).toEqual([]);
+    expect(q2.listedElsewhere.map((l) => l.entryDate)).toEqual(['2026-04-02']);
+    expect(q2.box3b).toMatchObject({ timingBase: -400_000, differenceCents: -400_000 });
+  });
+
+  it('counts services dated by their invoice for checking', () => {
+    const res = buildIcpListing(
+      [supply(1, { kind: 'services', amount: 1_000, vatId: 'BE0123456789', datedByInvoice: true })],
+      Q1,
+      1_000,
+      10,
+    );
+    expect(res.servicesDatedByInvoice).toBe(1);
+  });
+
+  it('collects missing, malformed and XI-service VAT ids as issues, never as reconciled', () => {
+    const res = buildIcpListing(
+      [
+        supply(1, { kind: 'services', amount: 60_000, vatId: null }),
+        supply(2, { kind: 'services', amount: 40_000, vatId: 'XI987654321' }),
+        supply(3, { kind: 'goods', amount: 10_000, vatId: 'DE12345' }),
+      ],
+      Q1,
+      110_000,
+      1100,
+    );
+    expect(res.issues.map((i) => i.reason)).toEqual([
+      'missing_vat_id',
+      'xi_service_not_eu',
+      'invalid_eu_vat_id',
+    ]);
+    expect(res.box3b).toMatchObject({
+      unassignedBase: 110_000,
+      differenceCents: -110_000,
+      matchesBox3b: false,
+    });
   });
 
   it('flags overPortalRowLimit when a section exceeds 100 customer rows', () => {
-    const lines: IcpSupplyLineInput[] = Array.from({ length: NL_ICP_PORTAL_MAX_ROWS + 1 }, (_, i) => ({
-      lineId: lid(i + 1),
-      entryId: eid(i + 1),
-      entryNumber: i + 1,
-      entryDate: '2026-01-10',
-      kind: 'goods',
-      amount: 10_000,
-      counterpartyId: cid(i + 1),
-      counterpartyName: `Customer ${i + 1}`,
-      vatId: `DE${String(100_000_000 + i)}`,
-    }));
+    const lines = Array.from({ length: NL_ICP_PORTAL_MAX_ROWS + 1 }, (_, i) =>
+      supply(i + 1, { kind: 'goods', amount: 10_000, vatId: `DE${String(100_000_000 + i)}` }),
+    );
     const res = buildIcpListing(
       lines,
+      Q1,
       (NL_ICP_PORTAL_MAX_ROWS + 1) * 10_000,
       (NL_ICP_PORTAL_MAX_ROWS + 1) * 100,
     );

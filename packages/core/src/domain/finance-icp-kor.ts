@@ -1,7 +1,7 @@
 /**
  * Domain schemas for Finance's ICP listing (Opgaaf ICP) and VAT threshold counters (KOR €20,000, EU-KOR €100,000 and
- * its quarterly turnover report, EU distance sales €10,000, and ICP goods €50,000/quarter). Kept in its own file so
- * `finance.ts` stays under the file-size cap. Pure.
+ * its quarterly turnover report, EU distance sales €10,000, and ICP goods €50,000/quarter), with the live `look`
+ * reasons of a KOR crossing. Kept in its own file so `finance.ts` stays under the file-size cap. Pure.
  */
 import { z } from 'zod';
 import {
@@ -49,6 +49,10 @@ export const OverviewThresholdNote = z.object({
   quarter: QuarterKey.optional(),
   /** True when the previous calendar year already exceeded this annual threshold. */
   previousYearExceeded: z.boolean().optional(),
+  /** For ICP goods: the latest earlier quarter that passed €50,000, when that (not this quarter) set the note off. */
+  exceededQuarter: QuarterKey.optional(),
+  /** When the threshold was passed (this year's crossing sale, or last year's or an earlier quarter's). */
+  passedOn: FinanceDate.optional(),
   /** Date of the sale that pushed turnover past the limit, when crossed in the current year. */
   crossingDay: FinanceDate.optional(),
   /** Journal entry number of the crossing sale, when already posted. */
@@ -59,6 +63,39 @@ export const OverviewThresholdNote = z.object({
   needsSchemeEnd: z.boolean().optional(),
 });
 export type OverviewThresholdNote = z.infer<typeof OverviewThresholdNote>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Live `look` reasons of a KOR crossing (from FINANCE_ICP_MINOR; part of `DraftLookReason`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * A sales draft on a KOR day in the year KOR turnover passes €20,000: the crossing sale itself (`this`), a sale after
+ * it (`after`), or an earlier-dated sale that makes a later booked sale the crossing (`later`). From the crossing sale
+ * on, sales carry VAT: an untaxed `this` or `after` is never booked.
+ */
+export const KorThresholdCrossedReason = z.object({
+  code: z.literal('kor_threshold_crossed'),
+  /** Counted KOR turnover of the year before this draft, in date order. */
+  turnoverBefore: MinorAmount,
+  saleAmount: MinorAmount,
+  limit: MinorAmount,
+  /** The crossing sale's day: KOR ends the day before. */
+  effectiveFrom: FinanceDate,
+  /** Whether this draft charges VAT. */
+  taxed: z.boolean(),
+  crossing: z.enum(['this', 'after', 'later']),
+  /** Journal entry number of the crossing sale when it is booked already (`after`, `later`). */
+  crossingEntryNumber: z.number().int().min(1).optional(),
+});
+export type KorThresholdCrossedReason = z.infer<typeof KorThresholdCrossedReason>;
+
+/** A sales draft without VAT dated on or after the day KOR ended: it needs VAT before it can be booked. */
+export const KorEndedNoVatReason = z.object({
+  code: z.literal('kor_ended_no_vat'),
+  /** The first day without KOR. */
+  endedOn: FinanceDate,
+});
+export type KorEndedNoVatReason = z.infer<typeof KorEndedNoVatReason>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // ICP listing (Opgaaf ICP)
@@ -78,7 +115,7 @@ export const IcpCustomerRow = z.object({
   counterpartyId: FinanceCounterpartyId.nullable(),
   counterpartyName: Text(200).nullable(),
   kind: IcpSupplyKind,
-  /** Exact net amount in EUR cents (credit notes reduce the total). */
+  /** Exact net amount in EUR cents (credit notes within the same filing reduce it). */
   amount: MinorAmount,
   /** Rounded whole euros as reported on Opgaaf ICP. */
   amountWhole: z.number().int(),
@@ -86,6 +123,14 @@ export const IcpCustomerRow = z.object({
   lineCount: z.number().int().min(1),
 });
 export type IcpCustomerRow = z.infer<typeof IcpCustomerRow>;
+
+/** A credit for a supply listed in an earlier filing: reported as a correction of that filing's period. */
+export const IcpCorrectionRow = IcpCustomerRow.extend({
+  /** First and last day of the earlier filing it corrects. */
+  correctsFrom: FinanceDate,
+  correctsTo: FinanceDate,
+});
+export type IcpCorrectionRow = z.infer<typeof IcpCorrectionRow>;
 
 /** Why a box 3b line could not be placed on a customer row of the ICP listing. */
 export const IcpIssueReason = z.enum(['missing_vat_id', 'invalid_eu_vat_id', 'xi_service_not_eu']);
@@ -105,7 +150,34 @@ export const IcpLineIssue = z.object({
 });
 export type IcpLineIssue = z.infer<typeof IcpLineIssue>;
 
-/** One filing in the crossing quarter when EU goods pass €50,000 (shown for guidance, never auto-split). */
+/**
+ * A box 3b line whose ICP day falls in another period than its booking day: goods go by the invoice date (at the
+ * latest the 15th of the month after the supply), services by the day they were supplied.
+ */
+export const IcpTimingLine = z.object({
+  lineId: FinanceLineId,
+  entryId: FinanceEntryId,
+  entryNumber: z.number().int().min(1),
+  entryDate: FinanceDate,
+  /** The day that decides its ICP period. */
+  icpDate: FinanceDate,
+  kind: IcpSupplyKind,
+  counterpartyName: Text(200).nullable(),
+  amount: MinorAmount,
+});
+export type IcpTimingLine = z.infer<typeof IcpTimingLine>;
+
+/** One filing of the Opgaaf ICP: its first and last day and its due date. */
+export const IcpFiling = z.object({
+  kind: z.enum(['month', 'two_months', 'quarter', 'year']),
+  from: FinanceDate,
+  to: FinanceDate,
+  /** Last day to file; null for a yearly filing whose permit date isn't entered yet. */
+  due: FinanceDate.nullable(),
+});
+export type IcpFiling = z.infer<typeof IcpFiling>;
+
+/** One filing in the crossing quarter when EU goods pass €50,000. */
 export const IcpCrossingFiling = z.object({
   kind: z.enum(['month', 'two_months', 'quarter']),
   months: z.array(PeriodKey).min(1).max(3),
@@ -113,7 +185,7 @@ export const IcpCrossingFiling = z.object({
 });
 export type IcpCrossingFiling = z.infer<typeof IcpCrossingFiling>;
 
-/** Crossing-quarter rule when EU goods pass €50,000 in a quarter (Belastingdienst rule shown, not computed). */
+/** Crossing-quarter schedule when EU goods pass €50,000 in a quarter. */
 export const IcpCrossingQuarter = z.object({
   quarter: QuarterKey,
   crossedInMonth: z.union([z.literal(1), z.literal(2), z.literal(3)]),
@@ -130,24 +202,30 @@ export const IcpQuarterGoods = z.object({
 });
 export type IcpQuarterGoods = z.infer<typeof IcpQuarterGoods>;
 
-/** Quantitative checks for the Dutch Belastingdienst yearly ICP permit conditions. */
+/** The yearly ICP permit for the period's year: the conditions the books show, and the date entered from it. */
 export const IcpYearlyPermitCheck = z.object({
   hasPermit: z.boolean(),
+  /** The day the permit counts from (null without one). */
+  from: FinanceDate.nullable(),
   vatYearly: z.boolean(),
   turnoverOk: z.boolean(),
   euSuppliesOk: z.boolean(),
   totalTurnover: MinorAmount,
   euSuppliesTotal: MinorAmount,
-  /** True when the book-checkable conditions pass (yearly VAT, ≤ €200,000 turnover, ≤ €15,000 EU supplies). */
+  /** True when the conditions the books show pass (yearly VAT, ≤ €200,000 turnover, ≤ €15,000 EU supplies). */
   eligible: z.boolean(),
+  /** The filing date entered from the permit, when it belongs to this period's year. */
+  due: FinanceDate.nullable(),
+  /** True when the permit applies to this year but no filing date for it was entered. */
+  dateMissing: z.boolean(),
 });
 export type IcpYearlyPermitCheck = z.infer<typeof IcpYearlyPermitCheck>;
 
-/** Cadence, due date, €50,000 goods check and yearly-permit status for an ICP report period. */
+/** Cadence, filings, €50,000 goods check and yearly-permit status for an ICP report period. */
 export const IcpCadenceInfo = z.object({
-  /** Configured cadence (`quarter` when unset). */
+  /** Cadence chosen for this period (`quarter` when unset). */
   chosen: VatPeriod,
-  /** Effective cadence after applying the €50,000 goods rule and yearly permit requirement. */
+  /** Cadence that applies after the €50,000 goods rule and the yearly permit's conditions. */
   effective: VatPeriod,
   /** True when EU goods exceeded €50,000 in this quarter or any of the 4 previous quarters. */
   goodsMonthlyRequired: z.boolean(),
@@ -155,13 +233,17 @@ export const IcpCadenceInfo = z.object({
   quartersUntilQuarterly: z.number().int().min(0).max(4),
   /** EU goods totals for the 4 previous quarters plus the target quarter(s), oldest first. */
   quarterlyHistory: z.array(IcpQuarterGoods).max(8),
-  /** Non-null when this period lies in the quarter where EU goods first crossed €50,000 (shown, not computed). */
+  /** Non-null when this period lies in the quarter where EU goods first crossed €50,000. */
   crossingQuarter: IcpCrossingQuarter.nullable(),
   yearlyPermit: IcpYearlyPermitCheck,
-  /** Filing due date for this period (null when the period does not fit the cadence or yearly has no permit). */
+  /** The filings this period's figures go in, in date order (empty when no ICP is filed for it, as under KOR). */
+  filings: z.array(IcpFiling).max(12),
+  /** True when this period is exactly one filing; false when its figures are for checking and go in `filings`. */
+  periodIsFiling: z.boolean(),
+  /** Due date when this period is one filing. */
   due: FinanceDate.nullable(),
-  /** Where the due date came from (`permit` = date entered from permit, `permit_default` = 31 Jan standard yearly). */
-  dueSource: z.enum(['standard', 'permit', 'permit_default']).nullable(),
+  /** Where the due date comes from (`permit` = the date entered from the yearly permit). */
+  dueSource: z.enum(['standard', 'permit']).nullable(),
 });
 export type IcpCadenceInfo = z.infer<typeof IcpCadenceInfo>;
 
@@ -171,10 +253,15 @@ export const IcpBox3bMatch = z.object({
   box3bWhole: z.number().int(),
   icpGoodsBase: MinorAmount,
   icpServicesBase: MinorAmount,
+  /** Goods and services of this period (corrections apart). */
   icpTotalBase: MinorAmount,
   icpTotalWhole: z.number().int(),
+  /** Corrections of earlier filings, signed. */
+  icpCorrectionsBase: MinorAmount,
   unassignedBase: MinorAmount,
-  /** `icpTotalBase - box3bBase` (0 when every box 3b line has a valid EU customer VAT id). */
+  /** Lines listed here but booked in another period, less lines booked here but listed in another period. */
+  timingBase: MinorAmount,
+  /** `icpTotalBase + icpCorrectionsBase - box3bBase`. */
   differenceCents: MinorAmount,
   /** `icpTotalWhole - box3bWhole` (whole-euro rounding difference, if any). */
   roundingDifferenceWhole: z.number().int(),
@@ -189,14 +276,21 @@ export const IcpReport = z.object({
   from: FinanceDate,
   to: FinanceDate,
   closed: z.boolean(),
-  /** True when at least one EU supply or box 3b line exists in this period (no nil ICP filing is needed otherwise). */
+  /** True when at least one EU supply or box 3b line exists in this period (no ICP filing is needed otherwise). */
   hasSupplies: z.boolean(),
   vatFiling: VatFiling.nullable(),
   vatScheme: VatPeriodScheme.nullable(),
   cadence: IcpCadenceInfo,
   goods: z.array(IcpCustomerRow),
   services: z.array(IcpCustomerRow),
+  corrections: z.array(IcpCorrectionRow),
   issues: z.array(IcpLineIssue),
+  /** Lines listed in this period though booked in another one. */
+  listedHere: z.array(IcpTimingLine).max(100),
+  /** Lines booked in this period but listed in another one. */
+  listedElsewhere: z.array(IcpTimingLine).max(100),
+  /** Service lines dated by their invoice because the document doesn't say when the service was supplied. */
+  servicesDatedByInvoice: z.number().int().min(0),
   box3b: IcpBox3bMatch,
   /** True when goods or services exceed 100 rows (Mijn Belastingdienst Zakelijk portal limit per section). */
   overPortalRowLimit: z.boolean(),
@@ -207,16 +301,33 @@ export type IcpReport = z.infer<typeof IcpReport>;
 // KOR (€20,000), EU-KOR (€100,000 + quarterly turnover report) & Distance sales (€10,000)
 // ---------------------------------------------------------------------------------------------------------------
 
-/** The posted sales entry that first pushed cumulative calendar-year turnover above a threshold. */
+/** The booked sale that first pushed the year's counted turnover above a threshold. */
 export const ThresholdCrossingSale = z.object({
   entryId: FinanceEntryId,
   entryNumber: z.number().int().min(1),
   entryDate: FinanceDate,
   amount: MinorAmount,
-  /** Whether this posted crossing entry already charged VAT. */
+  /** Whether this booked crossing sale charged VAT. */
   taxed: z.boolean(),
 });
 export type ThresholdCrossingSale = z.infer<typeof ThresholdCrossingSale>;
+
+/** One booking a threshold panel asks the owner to check. */
+export const ThresholdBooking = z.object({
+  entryId: FinanceEntryId,
+  entryNumber: z.number().int().min(1),
+  entryDate: FinanceDate,
+  amount: MinorAmount,
+});
+export type ThresholdBooking = z.infer<typeof ThresholdBooking>;
+
+/** Bookings a threshold panel lists for the owner: how many, their total, and the first 20 by date. */
+export const ThresholdBookings = z.object({
+  count: z.number().int().min(0),
+  amount: MinorAmount,
+  entries: z.array(ThresholdBooking).max(20),
+});
+export type ThresholdBookings = z.infer<typeof ThresholdBookings>;
 
 /** National KOR turnover counter (€20,000 per calendar year, this year and last). */
 export const KorTurnoverSummary = z.object({
@@ -230,21 +341,23 @@ export const KorTurnoverSummary = z.object({
   thisYearExceeded: z.boolean(),
   previousYearExceeded: z.boolean(),
   status: VatThresholdStatus,
-  /** Exempt (`nl_exempt`) revenue excluded by default (real estate, financial and insurance still count — check). */
-  exemptExcluded: MinorAmount,
-  /** EU B2B services (`eu_services`) excluded from NL KOR (taxed in the customer's EU country). */
-  foreignEuExcluded: MinorAmount,
-  /** Non-EU services (`non_eu_services`) excluded from NL KOR. */
-  outsideEuExcluded: MinorAmount,
-  /** Revenue coded `none` on standard-VAT days (excluded; check used business assets vs taxable sales). */
+  /** Exempt sales, counted: rent and financial services count, other exempt sales (care, lessons) don't. */
+  exemptCounted: ThresholdBookings,
+  /** Sales taxed in another EU country or outside the EU (and private use), left out. */
+  abroadExcluded: MinorAmount,
+  /** Sales without VAT on days outside KOR, left out (bank interest, grants). */
   noneOnStandardExcluded: MinorAmount,
-  /** Revenue lines in the year with `review` or missing VAT code. */
-  toReviewCount: z.number().int().min(0),
+  /** Sales without VAT on or after the day KOR ended: counted, and they need VAT. */
+  needsVat: ThresholdBookings,
+  /** Revenue lines without a VAT code, or marked to review. */
+  toReview: ThresholdBookings,
   crossingSale: ThresholdCrossingSale.nullable(),
   /** True when the dated scheme on `crossingSale.entryDate` is still `kor` (owner needs to confirm ending KOR). */
   korActiveOnCrossing: z.boolean(),
   /** True when today's dated scheme is `kor`. */
   korActiveToday: z.boolean(),
+  /** The first day without KOR, when a KOR period ended this year or last. */
+  korEndedOn: FinanceDate.nullable(),
 });
 export type KorTurnoverSummary = z.infer<typeof KorTurnoverSummary>;
 
@@ -265,10 +378,12 @@ export const EuKorQuarterReport = z.object({
   from: FinanceDate,
   to: FinanceDate,
   due: FinanceDate,
+  /** True when EU-KOR applied on some day of this quarter (from its start date, never before 1 January 2025). */
+  required: z.boolean(),
   total: MinorAmount,
   totalWhole: z.number().int(),
   rows: z.array(EuKorCountryRow),
-  /** EU-coded revenue lines whose customer country could not be determined. */
+  /** EU revenue lines Whombat can't place in a country (a service to an EU customer without a valid VAT id). */
   unknownCountryAmount: MinorAmount,
   unknownCountryLines: z.number().int().min(0),
 });
@@ -279,6 +394,8 @@ export const EuKorSummary = z.object({
   enabled: z.boolean(),
   countries: z.array(CountryCode),
   effectiveSince: FinanceDate,
+  /** The day EU-KOR applies from for this business (never before 1 January 2025); null when it isn't on. */
+  startsOn: FinanceDate.nullable(),
   year: z.number().int().min(1900).max(2999),
   limit: MinorAmount,
   thisYear: MinorAmount,
@@ -292,7 +409,7 @@ export const EuKorSummary = z.object({
 });
 export type EuKorSummary = z.infer<typeof EuKorSummary>;
 
-/** One EU destination country row in the €10,000 EU distance-sales / digital-services counter. */
+/** One EU destination country row in the €10,000 EU distance-sales counter. */
 export const DistanceSalesCountryRow = z.object({
   country: CountryCode,
   amount: MinorAmount,
@@ -300,9 +417,17 @@ export const DistanceSalesCountryRow = z.object({
 });
 export type DistanceSalesCountryRow = z.infer<typeof DistanceSalesCountryRow>;
 
-/** EU €10,000 distance-sales and digital-services threshold summary (to non-VAT-filing EU customers). */
+/**
+ * EU €10,000 counter: goods sent to private customers in other EU countries (lines the books mark as EU goods, to a
+ * customer without a VAT id). Other sales to customers abroad without a VAT id are listed to check.
+ */
 export const DistanceSalesSummary = z.object({
+  /** “I charge the customer's country's VAT” (today). */
+  foreignVat: z.boolean(),
+  /** “I chose that below €10,000” (today); a choice that lasts at least two years. */
   optedForeign: z.boolean(),
+  /** The day that choice counts from, when it is on. */
+  optedFrom: FinanceDate.nullable(),
   year: z.number().int().min(1900).max(2999),
   limit: MinorAmount,
   thisYear: MinorAmount,
@@ -313,6 +438,8 @@ export const DistanceSalesSummary = z.object({
   status: VatThresholdStatus,
   crossingSale: ThresholdCrossingSale.nullable(),
   byCountry: z.array(DistanceSalesCountryRow),
+  /** Sales to customers in another EU country without a VAT id that the books don't mark as goods: to check. */
+  toCheck: ThresholdBookings,
 });
 export type DistanceSalesSummary = z.infer<typeof DistanceSalesSummary>;
 

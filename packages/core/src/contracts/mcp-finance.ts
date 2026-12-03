@@ -313,7 +313,7 @@ export const FinanceSetFieldsInput = z.object({
           .regex(/^[A-Za-z]+(\.(\d{1,3}|[A-Za-z]+))*$/)
           .max(60)
           .describe(
-            'A field path as in the dossier: invoiceNumber, issueDate, supplier.name, totalGross, vat.0.base',
+            'A field path as in the dossier: invoiceNumber, issueDate, supplyDate (when the document says when it was supplied), supplier.name, totalGross, vat.0.base',
           ),
         value: JsonValue.describe('The new value (null empties it); amounts in cents'),
         evidence: FinanceFieldEvidenceInput.optional(),
@@ -433,12 +433,16 @@ export const FinanceAdministrationFacts = z.object({
   icpYearlyPermitDue: Day.nullable().optional().describe('Due date named on the yearly ICP permit'),
   euKor: z.boolean().optional().describe('Participates in EU-wide KOR (EU-KOR, €100,000 EU limit)'),
   euKorCountries: z.array(CountryCode).max(30).optional().describe('Other EU countries where EU-KOR applies'),
-  distanceSalesOptedForeign: z
+  distanceSalesForeignVat: z
     .boolean()
     .optional()
     .describe(
-      'Charges foreign EU VAT on B2C distance sales from €0 (opted in or fixed establishment abroad)',
+      "Charges the customer's country's VAT on goods sent to private customers in other EU countries",
     ),
+  distanceSalesOptedForeign: z
+    .boolean()
+    .optional()
+    .describe("Chose to charge the customer's country's VAT below €10,000 (a choice for at least 2 years)"),
   officialFiler: OfficialFiler.optional().describe('Who files: accountant when left out'),
 });
 export type FinanceAdministrationFacts = z.infer<typeof FinanceAdministrationFacts>;

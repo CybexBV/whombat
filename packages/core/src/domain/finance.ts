@@ -9,7 +9,7 @@
  */
 
 import { z } from 'zod';
-import { OverviewThresholdNote } from './finance-icp-kor.js';
+import { KorEndedNoVatReason, KorThresholdCrossedReason, OverviewThresholdNote } from './finance-icp-kor.js';
 import {
   CountryCode,
   CurrencyCode,
@@ -112,7 +112,9 @@ export const FinanceAdministration = z.object({
   euKor: z.boolean().optional(),
   /** Other EU countries where the business applies EU-KOR (omitted below FINANCE_ICP_MINOR). */
   euKorCountries: z.array(CountryCode).max(30).optional(),
-  /** Whether the business charges foreign EU VAT on B2C distance sales from €0 (omitted below FINANCE_ICP_MINOR). */
+  /** Charges the customer's country's VAT on goods sent to private customers elsewhere in the EU (FINANCE_ICP_MINOR). */
+  distanceSalesForeignVat: z.boolean().optional(),
+  /** Chose that below €10,000, a choice that lasts at least two years (omitted below FINANCE_ICP_MINOR). */
   distanceSalesOptedForeign: z.boolean().optional(),
   version: z.number().int().min(1),
   createdAt: z.string(),
@@ -370,6 +372,8 @@ export const InvoiceFields = z.object({
   paymentReference: Text(140).nullable(),
   /** The invoice a credit note corrects. */
   creditedInvoiceNumber: Text(80).nullable(),
+  /** When the goods or services were supplied, when the document says so (from FINANCE_ICP_MINOR). */
+  supplyDate: FinanceDate.nullable().optional(),
 });
 export type InvoiceFields = z.infer<typeof InvoiceFields>;
 
@@ -818,15 +822,9 @@ export const DraftLookReason = z.discriminatedUnion('code', [
   // A purchase drafted at the full amount (VAT as cost) dated on a standard VAT day (left out below
   // FINANCE_VAT_SCHEME_MINOR).
   z.object({ code: z.literal('vat_gross_in_returns') }),
-  // A sales draft in a KOR period that pushes calendar-year KOR turnover above €20,000 (from FINANCE_ICP_MINOR).
-  z.object({
-    code: z.literal('kor_threshold_crossed'),
-    turnoverBefore: MinorAmount,
-    saleAmount: MinorAmount,
-    limit: MinorAmount,
-    effectiveFrom: FinanceDate,
-    taxed: z.boolean(),
-  }),
+  // KOR turnover passing €20,000, and a no-VAT sale after KOR ended (from FINANCE_ICP_MINOR).
+  KorThresholdCrossedReason,
+  KorEndedNoVatReason,
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];

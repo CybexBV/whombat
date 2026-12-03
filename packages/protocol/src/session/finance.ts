@@ -17,6 +17,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.setEnabled',
   'finance.administrationsCreate',
   'finance.administrationsUpdate',
+  'finance.korEnd',
   'finance.accountsUpsert',
   'finance.accountsApplyTemplate',
   'finance.bankAccountsUpsert',

@@ -330,7 +330,7 @@ export function putFinanceCurrent(
     qc.setQueryData(endpointKey(f.proposalsGet, { params: { burrow, proposalId: obj.id } }), {
       proposal: current as FinanceProposal,
     });
-  } else if (endpointId === 'finance.administrationsUpdate') {
+  } else if (endpointId === 'finance.administrationsUpdate' || endpointId === 'finance.korEnd') {
     qc.setQueryData(
       endpointKey(f.administrationsGet, { params: { burrow, administrationId: obj.id } }),
       (old: ResponseData<typeof f.administrationsGet> | undefined) =>

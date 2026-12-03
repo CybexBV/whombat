@@ -16,6 +16,7 @@ export const FINANCE_SETTINGS = {
   'finance.administrationsGet': NONE,
   'finance.administrationsCreate': NONE,
   'finance.administrationsUpdate': NONE,
+  'finance.korEnd': NONE,
   'finance.addressFind': NONE,
   'finance.accountsList': NONE,
   'finance.accountsUpsert': NONE,

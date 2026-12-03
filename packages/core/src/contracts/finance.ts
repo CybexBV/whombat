@@ -178,6 +178,10 @@ export const FINANCE_ERROR_CODES = [
   // *Book all* stopped on a draft that now has a live `look` reason (`details.reason`, `details.reasons`): show the
   // reason on that row and carry on with the rest.
   'needs_look',
+  // Ending KOR from the crossing day can't apply as asked (`details.why`): KOR doesn't apply that day (`not_kor`), a
+  // later VAT period follows it (`later_period`), or the sale that passes €20,000 changed (`crossing_changed`, with
+  // `details.crossingDay`).
+  'kor_end_refused',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
 

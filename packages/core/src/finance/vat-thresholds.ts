@@ -1,36 +1,34 @@
 /**
- * Dutch & EU VAT turnover thresholds: national KOR (€20,000 this year & last, crossing sale), EU-wide KOR (€100,000
- * across the EU since 1 Jan 2025 + quarterly turnover report), EU distance sales & digital services (€10,000 combined),
- * live `look` classification for KOR crossing sales, and Overview threshold notes. Pure.
+ * Dutch & EU VAT turnover thresholds: national KOR (€20,000 this year and last, the crossing sale), EU-wide KOR
+ * (€100,000 across the EU since 1 January 2025, and its quarterly turnover report), and the EU €10,000 for goods sent
+ * to private customers in other EU countries. Each sale is placed by its own place of supply. Pure.
  *
- * Official Dutch Belastingdienst rules verified on 2026-12-03:
- * - KOR conditions & what counts:
- *   https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/kor-voorwaarden
- * - KOR deregistration, crossing sale taxed & exclusion window (rest of current year + next calendar year):
- *   https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/afmelden-kor
- * - EU-KOR overview (€100,000 EU-wide limit, current & previous calendar year):
- *   https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/kleineondernemersregeling-in-de-europese-unie-eu-kor
- * - EU-KOR turnover calculation (NL vs other EU countries, distance sales <= / > €10,000):
- *   https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/omzet-die-meetelt-voor-de-eu-kor
- * - EU-KOR quarterly turnover report (within 1 month after quarter, even at €0):
- *   https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/opgaaf-kwartaalomzet
- * - EU-KOR termination on crossing €100,000 (crossing sale taxed, submit form within 15 days):
- *   https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/beeindigen-van-de-eu-kor
- * - EU distance sales & digital services €10,000 combined threshold (current & previous year, crossing sale, OSS, 2-year opt-in):
- *   https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/btw-goederen-eu-particulieren
- *   https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/btw-diensten-particulieren
+ * Belastingdienst pages (read 2026-12-04):
+ * - KOR voorwaarden: https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/kor-voorwaarden (`./kor-crossing`)
+ * - EU-KOR: https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/kleineondernemersregeling-in-de-europese-unie-eu-kor
+ *   (€100,000 across the EU, this year and last; from 1 January 2025).
+ * - Omzet die meetelt voor de EU-KOR: https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/omzet-die-meetelt-voor-de-eu-kor
+ *   Turnover counts in the country whose VAT applies: Dutch 21%, 9%, 0% and domestic reverse charge in the
+ *   Netherlands; services to a business elsewhere in the EU in that country; goods sent to private customers in the
+ *   Netherlands up to €10,000 and in the customer's country above it; exempt rent and financial services count,
+ *   other exempt sales and selling business assets don't.
+ * - Opgaaf kwartaalomzet: https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/opgaaf-kwartaalomzet
+ *   (within a month after each quarter, also at €0).
+ * - Beëindigen EU-KOR: https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/beeindigen-van-de-eu-kor
+ *   (past €100,000: tell the tax office within 15 days).
+ * - Goederen aan particulieren in de EU: https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/btw-goederen-eu-particulieren
+ *   Goods sent to private customers in other EU countries, and digital services, together up to €10,000 a year (this
+ *   year and last) carry Dutch VAT; from the sale that passes it, the customer's country's VAT; back to Dutch VAT
+ *   after a whole year at or under it. Choosing the customer's VAT below €10,000 lasts at least 2 years.
  */
 import type {
   DistanceSalesCountryRow,
   DistanceSalesSummary,
-  DraftLookReason,
   EuKorCountryRow,
   EuKorQuarterReport,
   EuKorSummary,
   FinanceDate,
-  IcpCrossingQuarter,
   KorTurnoverSummary,
-  OverviewThresholdNote,
   QuarterKey,
   ThresholdCrossingSale,
   VatCode,
@@ -38,43 +36,40 @@ import type {
   VatSchemePeriod,
   VatThresholdStatus,
 } from '../domain/finance.js';
-import { isOtherEuVatId, NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS, roundIcpWholeEuros } from './icp.js';
+import { checkIcpCustomerVatId, isOtherEuVatId, normalizeEuVatId, roundIcpWholeEuros } from './icp.js';
+import {
+  DUTCH_TAXED_SALE_CODES,
+  findThresholdCrossing,
+  korCounts,
+  korEndedBefore,
+  korLineTreatment,
+  NL_KOR_COUNTED_CODES,
+  type ThresholdTimelineItem,
+  thresholdBookings,
+  timelineFromLines,
+} from './kor-crossing.js';
 import { addMinor, sumMinor } from './money.js';
-import { addMonths, periodRange } from './periods.js';
-import { isEuCountry, type VatAccountFacts, vatTreatment } from './vat-nl.js';
+import { addDays, addMonths, periodRange } from './periods.js';
+import { isEuCountry } from './vat-nl.js';
 import { NL_KOR_TURNOVER_LIMIT_CENTS, vatSchemeOn, vatSchemeRefDay } from './vat-scheme.js';
 
-/** EU-wide KOR calendar-year turnover limit across all EU member states (€100,000; belastingdienst.nl, read 2026-12-03). */
+/** EU-wide KOR calendar-year turnover limit across all EU member states (€100,000; belastingdienst.nl, read 2026-12-04). */
 export const EU_KOR_TURNOVER_LIMIT_CENTS = 10_000_000;
 
-/** Date EU-wide KOR took effect across the EU (1 January 2025; belastingdienst.nl, read 2026-12-03). */
+/** Date EU-wide KOR took effect across the EU (1 January 2025; belastingdienst.nl, read 2026-12-04). */
 export const EU_KOR_EFFECTIVE_DATE: FinanceDate = '2025-01-01';
 
-/** Days to submit the EU-KOR termination form after passing €100,000 (belastingdienst.nl, read 2026-12-03). */
+/** Days to tell the tax office after passing €100,000 under EU-KOR (belastingdienst.nl, read 2026-12-04). */
 export const EU_KOR_TERMINATION_DAYS = 15;
 
-/** Combined EU distance sales + digital services to non-VAT customers limit (€10,000/yr; belastingdienst.nl, read 2026-12-03). */
+/** EU limit for goods sent to and digital services for private customers in other EU countries (€10,000; read 2026-12-04). */
 export const EU_DISTANCE_SALES_LIMIT_CENTS = 1_000_000;
 
-/** Minimum binding years when voluntarily opting into foreign EU VAT below €10,000 (belastingdienst.nl, read 2026-12-03). */
+/** Minimum years a choice for the customer's country's VAT below €10,000 lasts (belastingdienst.nl, read 2026-12-04). */
 export const EU_DISTANCE_SALES_OPT_IN_MIN_YEARS = 2;
 
 /** Fraction of a VAT threshold at which Whombat shows a calm "nearing threshold" note on the Overview (80%). */
 export const VAT_THRESHOLD_NEAR_RATIO = 0.8;
-
-/** Revenue VAT codes that always count towards Dutch national KOR turnover (excl. VAT). */
-const NL_KOR_ALWAYS_COUNTED_CODES: ReadonlySet<VatCode> = new Set([
-  'nl_high',
-  'nl_low',
-  'nl_other',
-  'nl_zero',
-  'nl_reverse_charge',
-  'eu_goods',
-  'non_eu_goods',
-]);
-
-/** Revenue VAT codes that carry Dutch VAT due (indicating a sale was actually taxed with Dutch VAT). */
-const DUTCH_TAXED_SALE_CODES: ReadonlySet<VatCode> = new Set(['nl_high', 'nl_low', 'nl_other']);
 
 /** Revenue line input for pure KOR, EU-KOR and distance-sales turnover computations. */
 export interface RevenueThresholdLine {
@@ -93,7 +88,7 @@ export interface RevenueThresholdLine {
   customerVatId: string | null;
 }
 
-/** Due date for the quarterly EU-KOR turnover report: last day of the month after the quarter (belastingdienst.nl, read 2026-12-03). */
+/** Due date for the quarterly EU-KOR turnover report: last day of the month after the quarter (belastingdienst.nl, read 2026-12-04). */
 export function euKorQuarterDueDate(quarter: QuarterKey): FinanceDate {
   const lastMonth = periodRange(quarter).to.slice(0, 7);
   return periodRange(addMonths(lastMonth, 1)).to;
@@ -110,139 +105,176 @@ export function thresholdStatus(
   return 'ok';
 }
 
-/** Returns entry ids of reversal pairs that cancel completely within `lines` (so a reversed mistake never triggers a crossing). */
-function cancelledEntryIds(lines: readonly RevenueThresholdLine[]): Set<string> {
-  const present = new Set(lines.map((l) => l.entryId));
-  const cancelled = new Set<string>();
-  for (const l of lines) {
-    if (l.reversesEntryId && present.has(l.reversesEntryId)) {
-      cancelled.add(l.entryId);
-      cancelled.add(l.reversesEntryId);
-    }
-  }
-  return cancelled;
+const taxedLine = (line: RevenueThresholdLine) =>
+  line.entryChargesVat || (line.vatCode !== null && DUTCH_TAXED_SALE_CODES.has(line.vatCode));
+
+function crossingSaleOf(item: ThresholdTimelineItem | undefined): ThresholdCrossingSale | null {
+  if (!item?.posted || item.entryNumber === null) return null;
+  return {
+    entryId: item.id,
+    entryNumber: item.entryNumber,
+    entryDate: item.entryDate,
+    amount: item.amount,
+    taxed: item.taxed,
+  };
 }
 
-/** Finds the first chronological non-cancelled entry whose cumulative counted amount crosses strictly above `limit`. */
-function findCrossingSale(
-  entries: ReadonlyMap<
-    string,
-    { entryId: string; entryNumber: number; entryDate: FinanceDate; amount: number; taxed: boolean }
-  >,
-  limit: number,
-): ThresholdCrossingSale | null {
-  const ordered = [...entries.values()].sort(
-    (a, b) => a.entryDate.localeCompare(b.entryDate) || a.entryNumber - b.entryNumber,
-  );
-  let running = 0;
-  for (const e of ordered) {
-    const next = addMinor(running, e.amount);
-    if (running <= limit && next > limit && e.amount > 0) {
-      return {
-        entryId: e.entryId,
-        entryNumber: e.entryNumber,
-        entryDate: e.entryDate,
-        amount: e.amount,
-        taxed: e.taxed,
-      };
-    }
-    running = next;
+function yearCoverage(year: number, startDate: FinanceDate) {
+  const prevYear = String(year - 1).padStart(4, '0');
+  return {
+    hasPreviousYear: startDate <= `${prevYear}-12-31`,
+    previousYearComplete: startDate <= `${prevYear}-01-01`,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// EU distance sales (€10,000)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Whether a sale counts towards the €10,000 (`qualifying`: the books mark it as EU goods and its customer elsewhere in
+ * the EU has no VAT id), is a sale to a customer elsewhere in the EU without a valid VAT id that the books can't place
+ * (`to_check`: no goods mark, or a malformed VAT id), or is neither (a business, the Netherlands, outside the EU,
+ * reverse charge, exempt).
+ */
+export function distanceSaleClass(line: RevenueThresholdLine): 'qualifying' | 'to_check' | null {
+  const country = line.customerCountry;
+  if (!country || country === 'NL' || !isEuCountry(country)) return null;
+  if (isOtherEuVatId(line.customerVatId)) return null;
+  const code = line.vatCode;
+  if (
+    code === 'nl_reverse_charge' ||
+    code === 'nl_exempt' ||
+    code === 'nl_private_use' ||
+    code === 'non_eu_goods' ||
+    code === 'non_eu_services'
+  ) {
+    return null;
   }
-  return null;
+  if (code === 'eu_goods' && normalizeEuVatId(line.customerVatId) === null) return 'qualifying';
+  return 'to_check';
+}
+
+/** Where a year's qualifying distance sales are taxed, and the year's €10,000 counter. */
+export interface DistancePlacement {
+  total: number;
+  byCountry: DistanceSalesCountryRow[];
+  crossingSale: ThresholdCrossingSale | null;
+  toCheck: ReturnType<typeof thresholdBookings>;
+  /** Whether a qualifying sale's VAT is due in the customer's country. */
+  isAbroad: (line: RevenueThresholdLine) => boolean;
 }
 
 /**
- * Counts one calendar year's Dutch KOR turnover according to Belastingdienst rules (`kor-voorwaarden`, read 2026-12-03):
- * - Counts: 21%, 9%, other NL rate, 0%, domestic reverse charge, EU goods (0%), export goods (0%), and `none` revenue
- *   booked on `kor` days (where no VAT is charged under KOR).
- * - Excludes: private use (`nl_private_use`), EU B2B services (`eu_services`, taxed abroad), non-EU services
- *   (`non_eu_services`), ordinary exempt revenue (`nl_exempt` — tracked apart because real-estate, financial and
- *   insurance exempt revenue DO count), and `none` revenue on standard-VAT days.
- * - Flags `review`/null VAT codes in `toReviewCount`.
+ * Places each qualifying sale of one year: in the Netherlands before the sale that passes €10,000, in the customer's
+ * country from it on; all year when last year passed €10,000; from its start day when the owner charges the
+ * customer's country's VAT (by choice or after passing the limit).
  */
+export function placeDistanceSales(
+  lines: readonly RevenueThresholdLine[],
+  options: { previousYearExceeded: boolean; chosenAbroadOn: (day: FinanceDate) => boolean },
+): DistancePlacement {
+  const qualifying = lines.filter((l) => distanceSaleClass(l) === 'qualifying');
+  const perCountry = new Map<string, number[]>();
+  for (const line of qualifying) {
+    const list = perCountry.get(line.customerCountry as string);
+    if (list) list.push(line.amount);
+    else perCountry.set(line.customerCountry as string, [line.amount]);
+  }
+  const byCountry = [...perCountry.entries()]
+    .map(([country, amounts]) => ({ country, amount: sumMinor(amounts), lineCount: amounts.length }))
+    .filter((r) => r.amount !== 0)
+    .sort((a, b) => a.country.localeCompare(b.country));
+  const crossing = findThresholdCrossing(
+    timelineFromLines(qualifying.map((l) => ({ ...l, taxed: taxedLine(l) }))),
+    EU_DISTANCE_SALES_LIMIT_CENTS,
+  );
+  const c = crossing?.item;
+  return {
+    total: sumMinor(qualifying.map((l) => l.amount)),
+    byCountry,
+    crossingSale: crossingSaleOf(c),
+    toCheck: thresholdBookings(lines.filter((l) => distanceSaleClass(l) === 'to_check')),
+    isAbroad: (line) =>
+      distanceSaleClass(line) === 'qualifying' &&
+      (options.previousYearExceeded ||
+        options.chosenAbroadOn(line.entryDate) ||
+        (c !== undefined &&
+          (line.entryDate > c.entryDate ||
+            (line.entryDate === c.entryDate && line.entryNumber >= (c.entryNumber ?? 0))))),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// National KOR (€20,000)
+// ---------------------------------------------------------------------------------------------------------------
+
+function korTreatmentOf(
+  line: RevenueThresholdLine,
+  schemes: readonly VatSchemePeriod[],
+  vatFiling: VatFiling | null,
+  isAbroad: (line: RevenueThresholdLine) => boolean,
+) {
+  const schemeOnDay = vatSchemeOn(schemes, line.entryDate, vatFiling);
+  return korLineTreatment({
+    vatCode: line.vatCode,
+    day: line.entryDate,
+    schemeOnDay,
+    korEndedOn: korEndedBefore(schemes, line.entryDate, schemeOnDay),
+    placedAbroad: isAbroad(line),
+  });
+}
+
+/** Counts one calendar year's KOR turnover (`./kor-crossing` says what counts). */
 function countKorYear(
   lines: readonly RevenueThresholdLine[],
   schemes: readonly VatSchemePeriod[],
   vatFiling: VatFiling | null,
-): {
-  counted: number;
-  exemptExcluded: number;
-  foreignEuExcluded: number;
-  outsideEuExcluded: number;
-  noneOnStandardExcluded: number;
-  toReviewCount: number;
-  crossingSale: ThresholdCrossingSale | null;
-} {
-  const cancelled = cancelledEntryIds(lines);
-  const countedAmounts: number[] = [];
-  const exemptAmounts: number[] = [];
-  const foreignEuAmounts: number[] = [];
-  const outsideEuAmounts: number[] = [];
-  const noneStandardAmounts: number[] = [];
-  let toReviewCount = 0;
-
-  const perEntry = new Map<
-    string,
-    { entryId: string; entryNumber: number; entryDate: FinanceDate; amount: number; taxed: boolean }
-  >();
-
+  isAbroad: (line: RevenueThresholdLine) => boolean,
+) {
+  const counted: RevenueThresholdLine[] = [];
+  const exempt: RevenueThresholdLine[] = [];
+  const needsVat: RevenueThresholdLine[] = [];
+  const review: RevenueThresholdLine[] = [];
+  const abroad: number[] = [];
+  const noneStandard: number[] = [];
   for (const line of lines) {
-    const code = line.vatCode;
-    if (code === null || code === 'review') {
-      if (!cancelled.has(line.entryId)) toReviewCount += 1;
-      continue;
-    }
-    if (code === 'nl_private_use') continue;
-    if (code === 'nl_exempt') {
-      exemptAmounts.push(line.amount);
-      continue;
-    }
-    if (code === 'eu_services') {
-      foreignEuAmounts.push(line.amount);
-      continue;
-    }
-    if (code === 'non_eu_services') {
-      outsideEuAmounts.push(line.amount);
-      continue;
-    }
-    const schemeOnDay = vatSchemeOn(schemes, line.entryDate, vatFiling);
-    const counts = NL_KOR_ALWAYS_COUNTED_CODES.has(code) || (code === 'none' && schemeOnDay === 'kor');
-    if (!counts) {
-      if (code === 'none') noneStandardAmounts.push(line.amount);
-      continue;
-    }
-    countedAmounts.push(line.amount);
-    if (!cancelled.has(line.entryId)) {
-      const prev = perEntry.get(line.entryId);
-      const lineTaxed = line.entryChargesVat || DUTCH_TAXED_SALE_CODES.has(code);
-      if (prev) {
-        prev.amount = addMinor(prev.amount, line.amount);
-        prev.taxed = prev.taxed || lineTaxed;
-      } else {
-        perEntry.set(line.entryId, {
-          entryId: line.entryId,
-          entryNumber: line.entryNumber,
-          entryDate: line.entryDate,
-          amount: line.amount,
-          taxed: lineTaxed,
-        });
-      }
-    }
+    const treatment = korTreatmentOf(line, schemes, vatFiling, isAbroad);
+    if (korCounts(treatment)) counted.push(line);
+    if (treatment === 'exempt') exempt.push(line);
+    else if (treatment === 'needs_vat') needsVat.push(line);
+    else if (treatment === 'review') review.push(line);
+    else if (treatment === 'abroad') abroad.push(line.amount);
+    else if (treatment === 'none_standard') noneStandard.push(line.amount);
   }
-
+  const crossing = findThresholdCrossing(
+    timelineFromLines(counted.map((l) => ({ ...l, taxed: taxedLine(l) }))),
+    NL_KOR_TURNOVER_LIMIT_CENTS,
+  );
   return {
-    counted: sumMinor(countedAmounts),
-    exemptExcluded: sumMinor(exemptAmounts),
-    foreignEuExcluded: sumMinor(foreignEuAmounts),
-    outsideEuExcluded: sumMinor(outsideEuAmounts),
-    noneOnStandardExcluded: sumMinor(noneStandardAmounts),
-    toReviewCount,
-    crossingSale: findCrossingSale(perEntry, NL_KOR_TURNOVER_LIMIT_CENTS),
+    counted: sumMinor(counted.map((l) => l.amount)),
+    exemptCounted: thresholdBookings(exempt),
+    needsVat: thresholdBookings(needsVat),
+    toReview: thresholdBookings(review),
+    abroadExcluded: sumMinor(abroad),
+    noneOnStandardExcluded: sumMinor(noneStandard),
+    crossingSale: crossingSaleOf(crossing?.item),
   };
 }
 
-/** Computes the complete national KOR (€20,000) summary for `year` and `year - 1`. */
-export function computeKorTurnover(input: {
+/** The first day without KOR when a KOR period ended in `year` or the year before. */
+function korEndedIn(schemes: readonly VatSchemePeriod[], year: number): FinanceDate | null {
+  let out: FinanceDate | null = null;
+  for (const p of schemes) {
+    if (p.scheme !== 'kor' || p.endsOn === null) continue;
+    const endYear = Number(p.endsOn.slice(0, 4));
+    if (endYear < year - 1 || endYear > year) continue;
+    if (out === null || p.endsOn >= out) out = p.endsOn;
+  }
+  return out === null ? null : addDays(out, 1);
+}
+
+type KorTurnoverInput = {
   year: number;
   today: FinanceDate;
   startDate: FinanceDate;
@@ -250,15 +282,31 @@ export function computeKorTurnover(input: {
   vatFiling: VatFiling | null;
   thisYearLines: readonly RevenueThresholdLine[];
   previousYearLines: readonly RevenueThresholdLine[];
-}): KorTurnoverSummary {
-  const prevYear = input.year - 1;
-  const prevYearEnd = `${String(prevYear).padStart(4, '0')}-12-31`;
-  const prevYearStart = `${String(prevYear).padStart(4, '0')}-01-01`;
-  const hasPreviousYear = input.startDate <= prevYearEnd;
-  const previousYearComplete = input.startDate <= prevYearStart;
+  /** Qualifying EU distance sales taxed in the customer's country, left out of KOR. */
+  isAbroad?: (line: RevenueThresholdLine) => boolean;
+  isAbroadPreviousYear?: (line: RevenueThresholdLine) => boolean;
+};
 
-  const curr = countKorYear(input.thisYearLines, input.schemes, input.vatFiling);
-  const prev = hasPreviousYear ? countKorYear(input.previousYearLines, input.schemes, input.vatFiling) : null;
+/** Computes the complete national KOR (€20,000) summary for `year` and `year - 1`. */
+export function computeKorTurnover(input: KorTurnoverInput): KorTurnoverSummary {
+  return korTurnover(input).summary;
+}
+
+function korTurnover(input: KorTurnoverInput): {
+  summary: KorTurnoverSummary;
+  previousCrossingDay: FinanceDate | null;
+} {
+  const { hasPreviousYear, previousYearComplete } = yearCoverage(input.year, input.startDate);
+  const never = () => false;
+  const curr = countKorYear(input.thisYearLines, input.schemes, input.vatFiling, input.isAbroad ?? never);
+  const prev = hasPreviousYear
+    ? countKorYear(
+        input.previousYearLines,
+        input.schemes,
+        input.vatFiling,
+        input.isAbroadPreviousYear ?? never,
+      )
+    : null;
   const thisYearExceeded = curr.counted > NL_KOR_TURNOVER_LIMIT_CENTS;
   const previousYearExceeded = prev !== null && prev.counted > NL_KOR_TURNOVER_LIMIT_CENTS;
 
@@ -268,7 +316,7 @@ export function computeKorTurnover(input: {
     curr.crossingSale !== null &&
     vatSchemeOn(input.schemes, curr.crossingSale.entryDate, input.vatFiling) === 'kor';
 
-  return {
+  const summary: KorTurnoverSummary = {
     year: input.year,
     limit: NL_KOR_TURNOVER_LIMIT_CENTS,
     thisYear: curr.counted,
@@ -277,219 +325,99 @@ export function computeKorTurnover(input: {
     thisYearExceeded,
     previousYearExceeded,
     status: thresholdStatus(curr.counted, previousYearExceeded, NL_KOR_TURNOVER_LIMIT_CENTS),
-    exemptExcluded: curr.exemptExcluded,
-    foreignEuExcluded: curr.foreignEuExcluded,
-    outsideEuExcluded: curr.outsideEuExcluded,
+    exemptCounted: curr.exemptCounted,
+    abroadExcluded: curr.abroadExcluded,
     noneOnStandardExcluded: curr.noneOnStandardExcluded,
-    toReviewCount: curr.toReviewCount,
+    needsVat: curr.needsVat,
+    toReview: curr.toReview,
     crossingSale: curr.crossingSale,
     korActiveOnCrossing,
     korActiveToday,
+    korEndedOn: korEndedIn(input.schemes, input.year),
   };
-}
-
-/** Whether a revenue line is an EU B2C distance sale / digital service to a non-VAT-filing customer in another EU state. */
-export function isDistanceSaleLine(line: RevenueThresholdLine): boolean {
-  if (!line.customerCountry || line.customerCountry === 'NL' || !isEuCountry(line.customerCountry)) {
-    return false;
-  }
-  if (isOtherEuVatId(line.customerVatId)) return false;
-  const code = line.vatCode;
-  if (
-    code === null ||
-    code === 'review' ||
-    code === 'eu_goods' ||
-    code === 'eu_services' ||
-    code === 'non_eu_goods' ||
-    code === 'non_eu_services' ||
-    code === 'nl_private_use' ||
-    code === 'nl_exempt'
-  ) {
-    return false;
-  }
-  return true;
-}
-
-function countDistanceSalesYear(lines: readonly RevenueThresholdLine[]): {
-  total: number;
-  byCountry: DistanceSalesCountryRow[];
-  crossingSale: ThresholdCrossingSale | null;
-} {
-  const cancelled = cancelledEntryIds(lines);
-  const perCountry = new Map<string, number[]>();
-  const perEntry = new Map<
-    string,
-    { entryId: string; entryNumber: number; entryDate: FinanceDate; amount: number; taxed: boolean }
-  >();
-
-  for (const line of lines) {
-    if (!isDistanceSaleLine(line)) continue;
-    const country = line.customerCountry as string;
-    const list = perCountry.get(country);
-    if (list) list.push(line.amount);
-    else perCountry.set(country, [line.amount]);
-
-    if (!cancelled.has(line.entryId)) {
-      const prev = perEntry.get(line.entryId);
-      const taxed =
-        line.entryChargesVat || (line.vatCode !== null && DUTCH_TAXED_SALE_CODES.has(line.vatCode));
-      if (prev) {
-        prev.amount = addMinor(prev.amount, line.amount);
-        prev.taxed = prev.taxed || taxed;
-      } else {
-        perEntry.set(line.entryId, {
-          entryId: line.entryId,
-          entryNumber: line.entryNumber,
-          entryDate: line.entryDate,
-          amount: line.amount,
-          taxed,
-        });
-      }
-    }
-  }
-
-  const byCountry: DistanceSalesCountryRow[] = [...perCountry.entries()]
-    .map(([country, amounts]) => ({ country, amount: sumMinor(amounts), lineCount: amounts.length }))
-    .filter((r) => r.amount !== 0)
-    .sort((a, b) => a.country.localeCompare(b.country));
-
-  return {
-    total: sumMinor(byCountry.map((r) => r.amount)),
-    byCountry,
-    crossingSale: findCrossingSale(perEntry, EU_DISTANCE_SALES_LIMIT_CENTS),
-  };
-}
-
-/** Computes the EU €10,000 distance-sales and digital-services threshold summary for `year` and `year - 1`. */
-export function computeDistanceSalesSummary(input: {
-  year: number;
-  startDate: FinanceDate;
-  optedForeign: boolean;
-  thisYearLines: readonly RevenueThresholdLine[];
-  previousYearLines: readonly RevenueThresholdLine[];
-}): DistanceSalesSummary {
-  const prevYear = input.year - 1;
-  const prevYearEnd = `${String(prevYear).padStart(4, '0')}-12-31`;
-  const prevYearStart = `${String(prevYear).padStart(4, '0')}-01-01`;
-  const hasPreviousYear = input.startDate <= prevYearEnd;
-  const previousYearComplete = input.startDate <= prevYearStart;
-
-  const curr = countDistanceSalesYear(input.thisYearLines);
-  const prev = hasPreviousYear ? countDistanceSalesYear(input.previousYearLines) : null;
-  const thisYearExceeded = curr.total > EU_DISTANCE_SALES_LIMIT_CENTS;
-  const previousYearExceeded = prev !== null && prev.total > EU_DISTANCE_SALES_LIMIT_CENTS;
-
-  return {
-    optedForeign: input.optedForeign,
-    year: input.year,
-    limit: EU_DISTANCE_SALES_LIMIT_CENTS,
-    thisYear: curr.total,
-    previousYear: prev ? prev.total : null,
-    previousYearComplete,
-    thisYearExceeded,
-    previousYearExceeded,
-    status: input.optedForeign
-      ? 'ok'
-      : thresholdStatus(curr.total, previousYearExceeded, EU_DISTANCE_SALES_LIMIT_CENTS),
-    crossingSale: curr.crossingSale,
-    byCountry: curr.byCountry,
-  };
+  return { summary, previousCrossingDay: prev?.crossingSale?.entryDate ?? null };
 }
 
 /**
- * Attributes one revenue line to an EU member state for EU-KOR turnover (`omzet-die-meetelt-voor-de-eu-kor`,
- * read 2026-12-03): returns an ISO EU country code, `'UNKNOWN'` when EU-coded without a known country, or `null`
- * when excluded from EU-KOR turnover.
+ * The booked sales that count for KOR in `year` as running-total items, on the same basis as the year's counter (the
+ * live check of sales drafts adds the pending drafts to these and finds one crossing over both).
  */
-function euKorCountryOfLine(
+export function korCountedTimeline(input: {
+  year: number;
+  startDate: FinanceDate;
+  schemes: readonly VatSchemePeriod[];
+  vatFiling: VatFiling | null;
+  chosenAbroadOn: (day: FinanceDate) => boolean;
+  thisYearLines: readonly RevenueThresholdLine[];
+  previousYearLines: readonly RevenueThresholdLine[];
+}): ThresholdTimelineItem[] {
+  const { hasPreviousYear } = yearCoverage(input.year, input.startDate);
+  const prev = hasPreviousYear
+    ? placeDistanceSales(input.previousYearLines, {
+        previousYearExceeded: false,
+        chosenAbroadOn: input.chosenAbroadOn,
+      })
+    : null;
+  const placement = placeDistanceSales(input.thisYearLines, {
+    previousYearExceeded: prev !== null && prev.total > EU_DISTANCE_SALES_LIMIT_CENTS,
+    chosenAbroadOn: input.chosenAbroadOn,
+  });
+  const counted = input.thisYearLines.filter((line) =>
+    korCounts(korTreatmentOf(line, input.schemes, input.vatFiling, placement.isAbroad)),
+  );
+  return timelineFromLines(counted.map((l) => ({ ...l, taxed: taxedLine(l) })));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// EU-wide KOR (€100,000) and its quarterly turnover report
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Country of an EU VAT id's prefix (`EL` is Greece, `GR`). */
+function countryOfVatId(vatId: string): string {
+  const prefix = vatId.slice(0, 2);
+  return prefix === 'EL' ? 'GR' : prefix;
+}
+
+/**
+ * The EU member state one revenue line's turnover counts in for EU-KOR (read 2026-12-04): `'UNKNOWN'` for a service
+ * to an EU customer without a valid VAT id (Whombat can't tell where it is taxed), or null when it doesn't count.
+ */
+export function euKorCountryOfLine(
   line: RevenueThresholdLine,
   options: {
     schemes: readonly VatSchemePeriod[];
     vatFiling: VatFiling | null;
-    euKorEnabled: boolean;
-    distanceSalesForeign: boolean;
+    isAbroad: (line: RevenueThresholdLine) => boolean;
   },
 ): string | 'UNKNOWN' | null {
   const code = line.vatCode;
-  if (
-    code === null ||
-    code === 'review' ||
-    code === 'nl_private_use' ||
-    code === 'nl_exempt' ||
-    code === 'non_eu_services'
-  ) {
+  if (code === null || code === 'review' || code === 'nl_private_use' || code === 'non_eu_services') {
     return null;
   }
-  // Per Belastingdienst (`omzet-die-meetelt-voor-de-eu-kor`): distance sales <= €10,000 count as NL turnover;
-  // above €10,000 (or opted foreign) they count as turnover in the destination EU country.
-  if (isDistanceSaleLine(line)) {
-    return options.distanceSalesForeign ? (line.customerCountry as string) : 'NL';
-  }
   if (code === 'eu_services') {
-    if (line.customerCountry && isEuCountry(line.customerCountry) && line.customerCountry !== 'NL') {
-      return line.customerCountry;
-    }
-    return 'UNKNOWN';
+    const check = checkIcpCustomerVatId(line.customerVatId, 'services');
+    return check.ok ? countryOfVatId(check.vatId) : 'UNKNOWN';
   }
-  if (NL_KOR_ALWAYS_COUNTED_CODES.has(code)) return 'NL';
-  if (code === 'none') {
-    if (
-      line.customerCountry &&
-      isEuCountry(line.customerCountry) &&
-      line.customerCountry !== 'NL' &&
-      (options.euKorEnabled || vatSchemeOn(options.schemes, line.entryDate, options.vatFiling) === 'kor')
-    ) {
-      return line.customerCountry;
-    }
-    if (vatSchemeOn(options.schemes, line.entryDate, options.vatFiling) === 'kor') return 'NL';
+  if (options.isAbroad(line)) return line.customerCountry as string;
+  if (code === 'nl_exempt' || NL_KOR_COUNTED_CODES.has(code)) return 'NL';
+  // No VAT: Dutch turnover on a KOR day or after KOR ended (it needs VAT); otherwise not turnover (interest, grants).
+  const schemeOnDay = vatSchemeOn(options.schemes, line.entryDate, options.vatFiling);
+  if (schemeOnDay === 'kor' || korEndedBefore(options.schemes, line.entryDate, schemeOnDay) !== null) {
+    return 'NL';
   }
   return null;
 }
 
 function countEuKorYear(
   lines: readonly RevenueThresholdLine[],
-  options: {
-    schemes: readonly VatSchemePeriod[];
-    vatFiling: VatFiling | null;
-    euKorEnabled: boolean;
-    distanceSalesForeign: boolean;
-  },
-): {
-  total: number;
-  crossingSale: ThresholdCrossingSale | null;
-} {
-  const cancelled = cancelledEntryIds(lines);
-  const amounts: number[] = [];
-  const perEntry = new Map<
-    string,
-    { entryId: string; entryNumber: number; entryDate: FinanceDate; amount: number; taxed: boolean }
-  >();
-  for (const line of lines) {
-    const country = euKorCountryOfLine(line, options);
-    if (!country) continue;
-    amounts.push(line.amount);
-    if (!cancelled.has(line.entryId)) {
-      const prev = perEntry.get(line.entryId);
-      const taxed =
-        line.entryChargesVat || (line.vatCode !== null && DUTCH_TAXED_SALE_CODES.has(line.vatCode));
-      if (prev) {
-        prev.amount = addMinor(prev.amount, line.amount);
-        prev.taxed = prev.taxed || taxed;
-      } else {
-        perEntry.set(line.entryId, {
-          entryId: line.entryId,
-          entryNumber: line.entryNumber,
-          entryDate: line.entryDate,
-          amount: line.amount,
-          taxed,
-        });
-      }
-    }
-  }
-  return {
-    total: sumMinor(amounts),
-    crossingSale: findCrossingSale(perEntry, EU_KOR_TURNOVER_LIMIT_CENTS),
-  };
+  options: Parameters<typeof euKorCountryOfLine>[1],
+): { total: number; crossingSale: ThresholdCrossingSale | null } {
+  const counted = lines.filter((l) => euKorCountryOfLine(l, options) !== null);
+  const crossing = findThresholdCrossing(
+    timelineFromLines(counted.map((l) => ({ ...l, taxed: taxedLine(l) }))),
+    EU_KOR_TURNOVER_LIMIT_CENTS,
+  );
+  return { total: sumMinor(counted.map((l) => l.amount)), crossingSale: crossingSaleOf(crossing?.item) };
 }
 
 /** Builds the quarterly EU-KOR turnover report (`Opgaaf kwartaalomzet EU-KOR`) for `quarter`. */
@@ -498,30 +426,21 @@ export function buildEuKorQuarterReport(input: {
   lines: readonly RevenueThresholdLine[];
   schemes: readonly VatSchemePeriod[];
   vatFiling: VatFiling | null;
-  euKorEnabled: boolean;
+  /** Whether EU-KOR applied on some day of the quarter. */
+  required: boolean;
+  /** The countries EU-KOR was used in during the quarter. */
   euKorCountries: readonly string[];
-  distanceSalesForeign: boolean;
+  isAbroad: (line: RevenueThresholdLine) => boolean;
 }): EuKorQuarterReport {
   const { from, to } = periodRange(input.quarter);
-  const due = euKorQuarterDueDate(input.quarter);
   const euKorSet = new Set(input.euKorCountries.map((c) => c.toUpperCase()));
-  const buckets = new Map<string, number[]>();
+  const buckets = new Map<string, number[]>([['NL', []]]);
+  for (const c of euKorSet) if (!buckets.has(c)) buckets.set(c, []);
   const unknownAmounts: number[] = [];
-
-  // Always include NL and every configured EU-KOR country (nil/€0 rows are reported every quarter).
-  buckets.set('NL', []);
-  for (const c of euKorSet) {
-    if (!buckets.has(c)) buckets.set(c, []);
-  }
 
   for (const line of input.lines) {
     if (line.entryDate < from || line.entryDate > to) continue;
-    const country = euKorCountryOfLine(line, {
-      schemes: input.schemes,
-      vatFiling: input.vatFiling,
-      euKorEnabled: input.euKorEnabled,
-      distanceSalesForeign: input.distanceSalesForeign,
-    });
+    const country = euKorCountryOfLine(line, input);
     if (!country) continue;
     if (country === 'UNKNOWN') {
       unknownAmounts.push(line.amount);
@@ -557,7 +476,8 @@ export function buildEuKorQuarterReport(input: {
     quarter: input.quarter,
     from,
     to,
-    due,
+    due: euKorQuarterDueDate(input.quarter),
+    required: input.required,
     total,
     totalWhole: roundIcpWholeEuros(total),
     rows,
@@ -566,238 +486,136 @@ export function buildEuKorQuarterReport(input: {
   };
 }
 
-/** Computes the complete EU-wide KOR (€100,000 + quarterly report) summary for `year`, `year - 1` and `quarter`. */
-export function computeEuKorSummary(input: {
-  enabled: boolean;
-  countries: readonly string[];
+// ---------------------------------------------------------------------------------------------------------------
+// All thresholds of one business for one year
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The dated settings the thresholds read, as they stood (`./dated-settings`). */
+export interface VatThresholdSettings {
+  /** “I charge the customer's country's VAT” or the choice below €10,000, on a day. */
+  chosenAbroadOn: (day: FinanceDate) => boolean;
+  foreignVatToday: boolean;
+  optedToday: boolean;
+  optedFrom: FinanceDate | null;
+  euKorToday: boolean;
+  /** The day EU-KOR applies from (never before 1 January 2025), null when it isn't on. */
+  euKorStartsOn: FinanceDate | null;
+  euKorCountriesToday: readonly string[];
+  /** Whether EU-KOR applied on some day of the report's quarter, and in which countries. */
+  euKorInQuarter: boolean;
+  euKorCountriesInQuarter: readonly string[];
+}
+
+/** KOR, EU-KOR (with the quarter's turnover report) and distance sales for one business, `year` and the year before. */
+export function computeVatThresholds(input: {
   year: number;
   quarter: QuarterKey;
+  today: FinanceDate;
   startDate: FinanceDate;
   schemes: readonly VatSchemePeriod[];
   vatFiling: VatFiling | null;
-  distanceSalesForeignThisYear: boolean;
-  distanceSalesForeignPrevYear: boolean;
+  settings: VatThresholdSettings;
   thisYearLines: readonly RevenueThresholdLine[];
   previousYearLines: readonly RevenueThresholdLine[];
-  quarterLines: readonly RevenueThresholdLine[];
-}): EuKorSummary {
-  const prevYear = input.year - 1;
-  const prevYearEnd = `${String(prevYear).padStart(4, '0')}-12-31`;
-  const prevYearStart = `${String(prevYear).padStart(4, '0')}-01-01`;
-  const hasPreviousYear = input.startDate <= prevYearEnd;
-  const previousYearComplete = input.startDate <= prevYearStart;
-
-  const curr = countEuKorYear(input.thisYearLines, {
-    schemes: input.schemes,
-    vatFiling: input.vatFiling,
-    euKorEnabled: input.enabled,
-    distanceSalesForeign: input.distanceSalesForeignThisYear,
-  });
-  const prev = hasPreviousYear
-    ? countEuKorYear(input.previousYearLines, {
-        schemes: input.schemes,
-        vatFiling: input.vatFiling,
-        euKorEnabled: input.enabled,
-        distanceSalesForeign: input.distanceSalesForeignPrevYear,
-      })
-    : null;
-  const thisYearExceeded = curr.total > EU_KOR_TURNOVER_LIMIT_CENTS;
-  const previousYearExceeded = prev !== null && prev.total > EU_KOR_TURNOVER_LIMIT_CENTS;
-
-  const quarterReport = buildEuKorQuarterReport({
-    quarter: input.quarter,
-    lines: input.quarterLines,
-    schemes: input.schemes,
-    vatFiling: input.vatFiling,
-    euKorEnabled: input.enabled,
-    euKorCountries: input.countries,
-    distanceSalesForeign: input.distanceSalesForeignThisYear,
-  });
-
-  return {
-    enabled: input.enabled,
-    countries: [...input.countries].sort(),
-    effectiveSince: EU_KOR_EFFECTIVE_DATE,
-    year: input.year,
-    limit: EU_KOR_TURNOVER_LIMIT_CENTS,
-    thisYear: curr.total,
-    previousYear: prev ? prev.total : null,
-    previousYearComplete,
-    thisYearExceeded,
-    previousYearExceeded,
-    status: thresholdStatus(curr.total, previousYearExceeded, EU_KOR_TURNOVER_LIMIT_CENTS),
-    crossingSale: curr.crossingSale,
-    quarterReport,
-  };
-}
-
-/**
- * Computes the net KOR-countable revenue amount of one pending draft on a `kor` day, and whether the draft already
- * charges Dutch VAT. Used by live `look` to catch the sale that pushes calendar-year KOR turnover above €20,000.
- */
-export function korDraftSaleStats<
-  Line extends { vatCode: VatCode | null; debit: number; credit: number; vatRate?: string | null },
->(
-  lines: readonly Line[],
-  accountOf: (line: Line) => VatAccountFacts | null | undefined,
-): { saleAmount: number; taxed: boolean } {
-  const amounts: number[] = [];
-  let taxed = false;
-  for (const line of lines) {
-    const account = accountOf(line);
-    if (!account || account.role === 'bank') continue;
-    if (account.role === 'vat_payable') {
-      if (line.vatCode !== 'none' && (line.credit !== 0 || line.debit !== 0)) taxed = true;
-      continue;
-    }
-    if (account.type !== 'revenue') continue;
-    const code = line.vatCode;
-    if (code === null || code === 'review') continue;
-    if (NL_KOR_ALWAYS_COUNTED_CODES.has(code) || code === 'none') {
-      amounts.push(line.credit - line.debit);
-    }
-    if (vatTreatment(code, 'sale').vatDue !== null && code !== 'nl_private_use') {
-      taxed = true;
-    }
-  }
-  return { saleAmount: sumMinor(amounts), taxed };
-}
-
-/**
- * Live `look` check for a pending sales draft on a `kor` day: returns `{ code: 'kor_threshold_crossed', ... }` when
- * this draft pushes calendar-year KOR turnover strictly above €20,000 (the crossing sale itself must be taxed with
- * VAT and the dated KOR scheme ended on the day before, with the owner confirming).
- */
-export function classifyKorCrossingDraft<
-  Line extends { vatCode: VatCode | null; debit: number; credit: number; vatRate?: string | null },
->(input: {
-  entryDate: FinanceDate;
-  lines: readonly Line[];
-  accountOf: (line: Line) => VatAccountFacts | null | undefined;
-  /** Posted + earlier pending KOR turnover in `entryDate`'s calendar year before this draft. */
-  turnoverBefore: number;
-}): Extract<DraftLookReason, { code: 'kor_threshold_crossed' }> | null {
-  const { saleAmount, taxed } = korDraftSaleStats(input.lines, input.accountOf);
-  if (saleAmount <= 0) return null;
-  const after = addMinor(input.turnoverBefore, saleAmount);
-  if (after <= NL_KOR_TURNOVER_LIMIT_CENTS) return null;
-  return {
-    code: 'kor_threshold_crossed',
-    turnoverBefore: input.turnoverBefore,
-    saleAmount,
-    limit: NL_KOR_TURNOVER_LIMIT_CENTS,
-    effectiveFrom: input.entryDate,
-    taxed,
-  };
-}
-
-/**
- * Builds the calm Overview threshold notes for one EUR business: only thresholds that are relevant AND near (≥ 80%)
- * or exceeded appear, so businesses well within limits see no extra noise.
- */
-export function buildOverviewThresholdNotes(input: {
+}): {
   kor: KorTurnoverSummary;
-  korRelevant: boolean;
   euKor: EuKorSummary;
   distanceSales: DistanceSalesSummary;
-  icpGoods: {
-    currentQuarter: QuarterKey;
-    currentQuarterTotal: number;
-    monthlyRequired: boolean;
-    chosenCadence: 'month' | 'quarter' | 'year';
-    crossingQuarter: IcpCrossingQuarter | null;
+  /** When each threshold was passed: this year's crossing sale, else last year's. */
+  passedOn: { kor: FinanceDate | null; euKor: FinanceDate | null; distanceSales: FinanceDate | null };
+} {
+  const { hasPreviousYear, previousYearComplete } = yearCoverage(input.year, input.startDate);
+  const s = input.settings;
+
+  const prevPlacement = hasPreviousYear
+    ? placeDistanceSales(input.previousYearLines, {
+        previousYearExceeded: false,
+        chosenAbroadOn: s.chosenAbroadOn,
+      })
+    : null;
+  const distancePrevExceeded = prevPlacement !== null && prevPlacement.total > EU_DISTANCE_SALES_LIMIT_CENTS;
+  const placement = placeDistanceSales(input.thisYearLines, {
+    previousYearExceeded: distancePrevExceeded,
+    chosenAbroadOn: s.chosenAbroadOn,
+  });
+  const distanceExceeded = placement.total > EU_DISTANCE_SALES_LIMIT_CENTS;
+  const distanceSales: DistanceSalesSummary = {
+    foreignVat: s.foreignVatToday,
+    optedForeign: s.optedToday,
+    optedFrom: s.optedToday ? s.optedFrom : null,
+    year: input.year,
+    limit: EU_DISTANCE_SALES_LIMIT_CENTS,
+    thisYear: placement.total,
+    previousYear: prevPlacement ? prevPlacement.total : null,
+    previousYearComplete,
+    thisYearExceeded: distanceExceeded,
+    previousYearExceeded: distancePrevExceeded,
+    status:
+      s.foreignVatToday || s.optedToday
+        ? 'ok'
+        : thresholdStatus(placement.total, distancePrevExceeded, EU_DISTANCE_SALES_LIMIT_CENTS),
+    crossingSale: placement.crossingSale,
+    byCountry: placement.byCountry,
+    toCheck: placement.toCheck,
   };
-}): OverviewThresholdNote[] {
-  const notes: OverviewThresholdNote[] = [];
 
-  if (input.korRelevant && input.kor.status !== 'ok') {
-    notes.push({
-      kind: 'kor',
-      status: input.kor.status,
-      amount: input.kor.thisYear,
-      limit: input.kor.limit,
-      year: input.kor.year,
-      ...(input.kor.previousYearExceeded ? { previousYearExceeded: true } : {}),
-      ...(input.kor.crossingSale
-        ? {
-            crossingDay: input.kor.crossingSale.entryDate,
-            crossingEntryNumber: input.kor.crossingSale.entryNumber,
-            crossingTaxed: input.kor.crossingSale.taxed,
-          }
-        : {}),
-      ...(input.kor.korActiveOnCrossing ||
-      (input.kor.korActiveToday && (input.kor.thisYearExceeded || input.kor.previousYearExceeded))
-        ? { needsSchemeEnd: true }
-        : {}),
-    });
-  }
+  const korResult = korTurnover({
+    year: input.year,
+    today: input.today,
+    startDate: input.startDate,
+    schemes: input.schemes,
+    vatFiling: input.vatFiling,
+    thisYearLines: input.thisYearLines,
+    previousYearLines: input.previousYearLines,
+    isAbroad: placement.isAbroad,
+    ...(prevPlacement ? { isAbroadPreviousYear: prevPlacement.isAbroad } : {}),
+  });
+  const kor = korResult.summary;
 
-  if (input.euKor.enabled && input.euKor.status !== 'ok') {
-    notes.push({
-      kind: 'eu_kor',
-      status: input.euKor.status,
-      amount: input.euKor.thisYear,
-      limit: input.euKor.limit,
-      year: input.euKor.year,
-      ...(input.euKor.previousYearExceeded ? { previousYearExceeded: true } : {}),
-      ...(input.euKor.crossingSale
-        ? {
-            crossingDay: input.euKor.crossingSale.entryDate,
-            crossingEntryNumber: input.euKor.crossingSale.entryNumber,
-            crossingTaxed: input.euKor.crossingSale.taxed,
-          }
-        : {}),
-    });
-  }
+  const euOptions = { schemes: input.schemes, vatFiling: input.vatFiling };
+  const euCurr = countEuKorYear(input.thisYearLines, { ...euOptions, isAbroad: placement.isAbroad });
+  const euPrev = prevPlacement
+    ? countEuKorYear(input.previousYearLines, { ...euOptions, isAbroad: prevPlacement.isAbroad })
+    : null;
+  const euPrevExceeded = euPrev !== null && euPrev.total > EU_KOR_TURNOVER_LIMIT_CENTS;
+  const euKor: EuKorSummary = {
+    enabled: s.euKorToday,
+    countries: [...s.euKorCountriesToday].sort(),
+    effectiveSince: EU_KOR_EFFECTIVE_DATE,
+    startsOn: s.euKorToday ? s.euKorStartsOn : null,
+    year: input.year,
+    limit: EU_KOR_TURNOVER_LIMIT_CENTS,
+    thisYear: euCurr.total,
+    previousYear: euPrev ? euPrev.total : null,
+    previousYearComplete,
+    thisYearExceeded: euCurr.total > EU_KOR_TURNOVER_LIMIT_CENTS,
+    previousYearExceeded: euPrevExceeded,
+    status: thresholdStatus(euCurr.total, euPrevExceeded, EU_KOR_TURNOVER_LIMIT_CENTS),
+    crossingSale: euCurr.crossingSale,
+    quarterReport: buildEuKorQuarterReport({
+      quarter: input.quarter,
+      lines: input.thisYearLines,
+      ...euOptions,
+      required: s.euKorInQuarter,
+      euKorCountries: s.euKorCountriesInQuarter,
+      isAbroad: placement.isAbroad,
+    }),
+  };
 
-  if (!input.distanceSales.optedForeign && input.distanceSales.status !== 'ok') {
-    notes.push({
-      kind: 'distance_sales',
-      status: input.distanceSales.status,
-      amount: input.distanceSales.thisYear,
-      limit: input.distanceSales.limit,
-      year: input.distanceSales.year,
-      ...(input.distanceSales.previousYearExceeded ? { previousYearExceeded: true } : {}),
-      ...(input.distanceSales.crossingSale
-        ? {
-            crossingDay: input.distanceSales.crossingSale.entryDate,
-            crossingEntryNumber: input.distanceSales.crossingSale.entryNumber,
-            crossingTaxed: input.distanceSales.crossingSale.taxed,
-          }
-        : {}),
-    });
-  }
-
-  if (input.icpGoods.chosenCadence !== 'month') {
-    const icpStatus = thresholdStatus(
-      input.icpGoods.currentQuarterTotal,
-      input.icpGoods.monthlyRequired,
-      NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS,
-    );
-    if (icpStatus !== 'ok') {
-      notes.push({
-        kind: 'icp_goods',
-        status: icpStatus,
-        amount: input.icpGoods.currentQuarterTotal,
-        limit: NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS,
-        quarter: input.icpGoods.currentQuarter,
-      });
-    }
-  }
-
-  return notes;
-}
-
-/**
- * Counts how many VAT thresholds are currently EXCEEDED and still unaddressed in the business's settings (for
- * Finance's Inbox alert — count only, never amounts).
- */
-export function unaddressedExceededThresholdCount(notes: readonly OverviewThresholdNote[]): number {
-  let count = 0;
-  for (const n of notes) {
-    if (n.status !== 'exceeded') continue;
-    if (n.kind === 'kor' && !n.needsSchemeEnd) continue;
-    count += 1;
-  }
-  return count;
+  const passed = (thisYear: ThresholdCrossingSale | null, last: FinanceDate | null, lastExceeded: boolean) =>
+    thisYear?.entryDate ?? (lastExceeded ? last : null);
+  return {
+    kor,
+    euKor,
+    distanceSales,
+    passedOn: {
+      kor: passed(kor.crossingSale, korResult.previousCrossingDay, kor.previousYearExceeded),
+      euKor: passed(euKor.crossingSale, euPrev?.crossingSale?.entryDate ?? null, euPrevExceeded),
+      distanceSales: passed(
+        placement.crossingSale,
+        prevPlacement?.crossingSale?.entryDate ?? null,
+        distancePrevExceeded,
+      ),
+    },
+  };
 }
