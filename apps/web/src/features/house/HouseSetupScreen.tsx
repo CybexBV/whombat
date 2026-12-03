@@ -8,7 +8,7 @@ import {
 import { useHousePreview, useHouseSetup } from '@whombat/client/house/react';
 import { useHomeOverview, useSessionProtocol } from '@whombat/client/react';
 import type { HouseDeviceClass } from '@whombat/core';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
@@ -206,7 +206,7 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
               <span>{t('house.setup.roomsHint')}</span>
             </div>
             {groupsWithRooms.map((g) => (
-              <div key={g.key}>
+              <Fragment key={g.key}>
                 <div className={styles.grp}>{g.name}</div>
                 <div className={styles.chips}>
                   {g.rooms.map((r) => (
@@ -215,7 +215,7 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
                     </span>
                   ))}
                 </div>
-              </div>
+              </Fragment>
             ))}
           </section>
         ) : null}

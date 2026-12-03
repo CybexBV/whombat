@@ -28,22 +28,13 @@ import {
   type HouseTile,
   type HouseTileRef,
 } from '@whombat/core';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import styles from './House.module.css';
-import {
-  BulbGlyph,
-  CloseGlyph,
-  DoorGlyph,
-  GearGlyph,
-  HouseGlyph,
-  PlusGlyph,
-  TechGlyph,
-  WarnGlyph,
-} from './HouseIcons';
+import { BulbGlyph, CloseGlyph, DoorGlyph, GearGlyph, HouseGlyph, PlusGlyph, TechGlyph } from './HouseIcons';
 import { HousePickSheet, tileRefKey, tileRefOf } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
 import { HouseSettingsSheet } from './HouseSettingsSheet';
@@ -70,11 +61,24 @@ interface DoorConfirmState {
   command: HouseDoorActionKind;
 }
 
-function formatTechnicalTileSub(
+function staleDoorActionKind(door: {
+  doorKind: 'lock' | 'cover' | 'pulse' | 'alarm';
+  open: boolean | null;
+  locked: boolean | null;
+  needsCode?: boolean;
+}): HouseDoorActionKind | null {
+  if (door.needsCode) return null;
+  if (door.doorKind === 'pulse') return 'open';
+  if (door.doorKind === 'cover') return door.open ? 'close' : 'open';
+  if (door.doorKind === 'lock') return door.locked === false ? 'lock' : 'unlock';
+  return null;
+}
+
+function formatTechnicalTileLines(
   tile: Extract<HouseTile, { kind: 'technical' }>,
   locale: string,
   haDown: boolean,
-): string {
+): string[] {
   const parts: string[] = [];
   for (const s of tile.statuses ?? []) {
     const label = formatHouseName(s.name, s.nameKey, s.nameNumber, null, locale);
@@ -89,7 +93,9 @@ function formatTechnicalTileSub(
       `${formatHouseName('Grid', 'grid', null, null, locale)} ${formatHousePower(tile.gridPowerW, { kwOnly: true })}`,
     );
   }
-  return parts.join(' · ');
+  if (parts.length <= 1) return parts;
+  if (parts.length === 2) return [parts[0] ?? '', parts[1] ?? ''];
+  return [parts.slice(0, 2).join(' · '), parts.slice(2).join(' · ')];
 }
 
 export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePageScreenProps) {
@@ -245,7 +251,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
         </div>
         <div className={styles.hacts}>
           <AppLink href="/chat" className={styles.ask}>
-            <span className={styles.dusty} aria-hidden="true">
+            <span className={styles.dusty} data-avatar="" aria-hidden="true">
               {assistantName.charAt(0).toUpperCase()}
             </span>
             <span>{t('house.askField', { name: assistantName })}</span>
@@ -264,7 +270,6 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
       <main className={styles.hbody} aria-label={overview.name}>
         {downWords ? (
           <div className={styles.alert} role="status">
-            <WarnGlyph size={20} strokeWidth={1.8} />
             <div className={styles.alertBody}>
               <b>{downWords.title}</b>
               <p>{downWords.subtitle}</p>
@@ -282,6 +287,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
         <section aria-labelledby="house-foryou-heading">
           <div className={styles.sh}>
             <h2 id="house-foryou-heading">{t('house.forYou')}</h2>
+            <span>{t('house.forYouOwnRow')}</span>
             <button type="button" className={styles.shLink} onClick={() => setEditing((v) => !v)}>
               {editing ? t('house.forYouDone') : t('house.forYouChange')}
             </button>
@@ -289,246 +295,268 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           {overview.forYou.length === 0 && !editing ? (
             <p className={styles.hint}>{t('house.forYouEmpty')}</p>
           ) : (
-            <div className={cx(styles.tiles, editing && styles.editing)}>
-              {overview.forYou.map((tile) => {
-                const key = tileRefKey(tileRefOf(tile));
-                if (tile.kind === 'room') {
-                  const lit = tile.lightsOn > 0;
-                  const line = formatHouseRoomLine(tile, locale);
-                  return (
-                    <div
-                      key={key}
-                      className={cx(
-                        styles.tile,
-                        styles.tileBig,
-                        lit && styles.tileLit,
-                        tile.stale && styles.stale,
-                      )}
-                    >
-                      {!editing ? (
-                        <button
-                          type="button"
-                          className={styles.tileOpen}
-                          aria-label={tile.name}
-                          onClick={() =>
-                            setSheet({
-                              kind: 'room',
-                              roomId: tile.roomId,
-                              groupName: groupNameOfRoom(tile.roomId),
-                            })
-                          }
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          className={styles.tileRm}
-                          aria-label={t('house.forYouRemoveTile', { name: tile.name })}
-                          onClick={() => void removeForYouTile(tile, tile.name)}
-                        >
-                          <CloseGlyph size={16} strokeWidth={1.8} />
-                        </button>
-                      )}
-                      <div className={styles.tileTop}>
-                        <span className={styles.tileIc}>
-                          <HouseGlyph name={tile.icon} size={18} />
-                        </span>
-                        <span className={styles.tileNm}>{tile.name}</span>
-                        {tile.temperature != null ? (
-                          <span className={styles.tileTmp}>
-                            {formatHouseTemp(tile.temperature, tile.tempUnit, { decimals: 1 })}
+            <>
+              <div className={cx(styles.tiles, editing && styles.editing)}>
+                {overview.forYou.map((tile) => {
+                  const key = tileRefKey(tileRefOf(tile));
+                  if (tile.kind === 'room') {
+                    const lit = tile.lightsOn > 0;
+                    const roomLine = formatHouseRoomLine(tile, locale);
+                    const sub = [
+                      tile.temperature != null
+                        ? formatHouseTemp(tile.temperature, tile.tempUnit, { decimals: 1 })
+                        : null,
+                      roomLine,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    return (
+                      <div
+                        key={key}
+                        className={cx(styles.tile, lit && styles.tileLit, tile.stale && styles.stale)}
+                      >
+                        {!editing ? (
+                          <button
+                            type="button"
+                            className={styles.tileOpen}
+                            aria-label={tile.name}
+                            onClick={() =>
+                              setSheet({
+                                kind: 'room',
+                                roomId: tile.roomId,
+                                groupName: groupNameOfRoom(tile.roomId),
+                              })
+                            }
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            className={styles.tileRm}
+                            aria-label={t('house.forYouRemoveTile', { name: tile.name })}
+                            onClick={() => void removeForYouTile(tile, tile.name)}
+                          >
+                            <CloseGlyph size={16} strokeWidth={1.8} />
+                          </button>
+                        )}
+                        <div className={styles.tileTop}>
+                          <span className={styles.tileIc}>
+                            <HouseGlyph name={tile.icon} size={18} />
                           </span>
+                          <span className={styles.tileNm}>{tile.name}</span>
+                        </div>
+                        <span className={styles.tileLn}>{sub}</span>
+                      </div>
+                    );
+                  }
+                  if (tile.kind === 'technical') {
+                    const lines = formatTechnicalTileLines(tile, locale, haDown);
+                    return (
+                      <div key={key} className={cx(styles.tile, tile.stale && styles.stale)}>
+                        {!editing ? (
+                          <button
+                            type="button"
+                            className={styles.tileOpen}
+                            aria-label={t('house.technical')}
+                            onClick={() => setSheet({ kind: 'tech' })}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            className={styles.tileRm}
+                            aria-label={t('house.forYouRemoveTile', { name: t('house.technical') })}
+                            onClick={() => void removeForYouTile(tile, t('house.technical'))}
+                          >
+                            <CloseGlyph size={16} strokeWidth={1.8} />
+                          </button>
+                        )}
+                        <div className={styles.tileTop}>
+                          <span className={styles.tileIc}>
+                            <TechGlyph size={18} strokeWidth={1.8} />
+                          </span>
+                          <span className={styles.tileNm}>{t('house.technical')}</span>
+                        </div>
+                        {lines.map((line) => (
+                          <span key={line} className={styles.tileLn}>
+                            {line}
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  }
+                  if (tile.kind === 'door') {
+                    const stateText = formatHouseDoorState(
+                      {
+                        doorKind: tile.doorKind,
+                        open: tile.open,
+                        locked: tile.locked,
+                        alarmState: null,
+                        needsCode: false,
+                        available: tile.available,
+                      },
+                      locale,
+                    );
+                    const primaryAction = tile.actions[0];
+                    const staleAction = tile.stale && tile.available ? staleDoorActionKind(tile) : null;
+                    return (
+                      <div key={key} className={cx(styles.tile, tile.stale && styles.stale)}>
+                        {editing ? (
+                          <button
+                            type="button"
+                            className={styles.tileRm}
+                            aria-label={t('house.forYouRemoveTile', { name: tile.name })}
+                            onClick={() => void removeForYouTile(tile, tile.name)}
+                          >
+                            <CloseGlyph size={16} strokeWidth={1.8} />
+                          </button>
+                        ) : null}
+                        <div className={styles.tileTop}>
+                          <span className={styles.tileIc}>
+                            <DoorGlyph doorKind={tile.doorKind} size={18} />
+                          </span>
+                          <span className={styles.tileNm}>{tile.name}</span>
+                        </div>
+                        <span className={styles.tileLn}>{stateText}</span>
+                        {!editing && primaryAction && tile.canAct && !tile.stale ? (
+                          <button
+                            type="button"
+                            className={cx(styles.btn, styles.btnSm, styles.tileRun)}
+                            onClick={() =>
+                              onDoorPress(
+                                tile.deviceId,
+                                tile.capabilityId,
+                                tile.name,
+                                primaryAction.kind,
+                                primaryAction.asksFirst,
+                              )
+                            }
+                          >
+                            {formatHouseDoorAction(primaryAction.kind, locale)}
+                          </button>
+                        ) : !editing && staleAction ? (
+                          <button
+                            type="button"
+                            className={cx(styles.btn, styles.btnSm, styles.tileRun)}
+                            disabled
+                          >
+                            {formatHouseDoorAction(staleAction, locale)}
+                          </button>
                         ) : null}
                       </div>
-                      <span className={styles.tileLn}>{line}</span>
-                    </div>
-                  );
-                }
-                if (tile.kind === 'technical') {
-                  const sub = formatTechnicalTileSub(tile, locale, haDown);
-                  return (
-                    <div key={key} className={cx(styles.tile, styles.tileBig, tile.stale && styles.stale)}>
-                      {!editing ? (
-                        <button
-                          type="button"
-                          className={styles.tileOpen}
-                          aria-label={t('house.technical')}
-                          onClick={() => setSheet({ kind: 'tech' })}
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          className={styles.tileRm}
-                          aria-label={t('house.forYouRemoveTile', { name: t('house.technical') })}
-                          onClick={() => void removeForYouTile(tile, t('house.technical'))}
-                        >
-                          <CloseGlyph size={16} strokeWidth={1.8} />
-                        </button>
-                      )}
-                      <div className={styles.tileTop}>
-                        <span className={styles.tileIc}>
-                          <TechGlyph size={18} strokeWidth={1.8} />
+                    );
+                  }
+                  if (tile.kind === 'device') {
+                    const name = formatHouseName(tile.name, tile.nameKey, tile.nameNumber, null, locale);
+                    const tap = taps.entries[tile.capabilityId];
+                    const isOn = typeof tap?.optimistic === 'boolean' ? tap.optimistic : Boolean(tile.on);
+                    const line = tile.status
+                      ? formatHouseStatus(tile.status, locale)
+                      : formatHouseStatus({ kind: isOn ? 'on' : 'off' }, locale);
+                    return (
+                      <div
+                        key={key}
+                        className={cx(styles.tile, isOn && styles.tileLit, tile.stale && styles.stale)}
+                      >
+                        {editing ? (
+                          <button
+                            type="button"
+                            className={styles.tileRm}
+                            aria-label={t('house.forYouRemoveTile', { name })}
+                            onClick={() => void removeForYouTile(tile, name)}
+                          >
+                            <CloseGlyph size={16} strokeWidth={1.8} />
+                          </button>
+                        ) : tile.roomId ? (
+                          (() => {
+                            const targetRoomId = tile.roomId;
+                            return (
+                              <button
+                                type="button"
+                                className={styles.tileOpen}
+                                aria-label={name}
+                                onClick={() =>
+                                  setSheet({
+                                    kind: 'room',
+                                    roomId: targetRoomId,
+                                    groupName: groupNameOfRoom(targetRoomId),
+                                  })
+                                }
+                              />
+                            );
+                          })()
+                        ) : null}
+                        <div className={styles.tileTop}>
+                          <span className={styles.tileIc}>
+                            <BulbGlyph size={18} strokeWidth={1.8} />
+                          </span>
+                          <span className={styles.tileNm}>{name}</span>
+                        </div>
+                        <span className={styles.tileLn}>
+                          {[tile.roomName, line].filter(Boolean).join(' · ')}
                         </span>
-                        <span className={styles.tileNm}>{t('house.technical')}</span>
+                        {!editing && tile.canAct && tile.available && !tile.stale && !tile.doorKind ? (
+                          <button
+                            type="button"
+                            className={styles.tileQa}
+                            aria-pressed={isOn}
+                            aria-label={name}
+                            onClick={() =>
+                              void taps.run(tile.capabilityId, !isOn, () =>
+                                act.mutateAsync({
+                                  deviceId: tile.deviceId,
+                                  capabilityId: tile.capabilityId,
+                                  action: { kind: isOn ? 'turn_off' : 'turn_on' },
+                                }),
+                              )
+                            }
+                          >
+                            <BulbGlyph size={18} strokeWidth={1.8} />
+                          </button>
+                        ) : null}
                       </div>
-                      <span className={styles.tileLn}>{sub}</span>
-                    </div>
-                  );
-                }
-                if (tile.kind === 'door') {
-                  const stateText = formatHouseDoorState(
-                    {
-                      doorKind: tile.doorKind,
-                      open: tile.open,
-                      locked: tile.locked,
-                      alarmState: null,
-                      needsCode: false,
-                      available: tile.available,
-                    },
-                    locale,
-                  );
-                  const primaryAction = tile.actions[0];
-                  return (
-                    <div key={key} className={cx(styles.tile, styles.tileBig, tile.stale && styles.stale)}>
-                      {editing ? (
-                        <button
-                          type="button"
-                          className={styles.tileRm}
-                          aria-label={t('house.forYouRemoveTile', { name: tile.name })}
-                          onClick={() => void removeForYouTile(tile, tile.name)}
-                        >
-                          <CloseGlyph size={16} strokeWidth={1.8} />
-                        </button>
-                      ) : null}
-                      <div className={styles.tileTop}>
-                        <span className={styles.tileIc}>
-                          <DoorGlyph doorKind={tile.doorKind} size={18} />
-                        </span>
-                        <span className={styles.tileNm}>{tile.name}</span>
-                      </div>
-                      <span className={styles.tileLn}>{stateText}</span>
-                      {!editing && primaryAction && tile.canAct && !tile.stale ? (
-                        <button
-                          type="button"
-                          className={cx(styles.btn, styles.btnSm, styles.tileRun)}
-                          onClick={() =>
-                            onDoorPress(
-                              tile.deviceId,
-                              tile.capabilityId,
-                              tile.name,
-                              primaryAction.kind,
-                              primaryAction.asksFirst,
-                            )
-                          }
-                        >
-                          {formatHouseDoorAction(primaryAction.kind, locale)}
-                        </button>
-                      ) : null}
-                    </div>
-                  );
-                }
-                if (tile.kind === 'device') {
-                  const name = formatHouseName(tile.name, tile.nameKey, tile.nameNumber, null, locale);
-                  const tap = taps.entries[tile.capabilityId];
-                  const isOn = typeof tap?.optimistic === 'boolean' ? tap.optimistic : Boolean(tile.on);
-                  const line = tile.status
-                    ? formatHouseStatus(tile.status, locale)
-                    : formatHouseStatus({ kind: isOn ? 'on' : 'off' }, locale);
-                  return (
-                    <div
-                      key={key}
-                      className={cx(
-                        styles.tile,
-                        styles.tileBig,
-                        isOn && styles.tileLit,
-                        tile.stale && styles.stale,
-                      )}
-                    >
-                      {editing ? (
-                        <button
-                          type="button"
-                          className={styles.tileRm}
-                          aria-label={t('house.forYouRemoveTile', { name })}
-                          onClick={() => void removeForYouTile(tile, name)}
-                        >
-                          <CloseGlyph size={16} strokeWidth={1.8} />
-                        </button>
-                      ) : tile.roomId ? (
-                        (() => {
-                          const targetRoomId = tile.roomId;
-                          return (
-                            <button
-                              type="button"
-                              className={styles.tileOpen}
-                              aria-label={name}
-                              onClick={() =>
-                                setSheet({
-                                  kind: 'room',
-                                  roomId: targetRoomId,
-                                  groupName: groupNameOfRoom(targetRoomId),
-                                })
-                              }
-                            />
-                          );
-                        })()
-                      ) : null}
-                      <div className={styles.tileTop}>
-                        <span className={styles.tileIc}>
-                          <BulbGlyph size={18} strokeWidth={1.8} />
-                        </span>
-                        <span className={styles.tileNm}>{name}</span>
-                      </div>
-                      <span className={styles.tileLn}>
-                        {[tile.roomName, line].filter(Boolean).join(' · ')}
-                      </span>
-                      {!editing && tile.canAct && tile.available && !tile.stale && !tile.doorKind ? (
-                        <button
-                          type="button"
-                          className={styles.tileQa}
-                          aria-pressed={isOn}
-                          aria-label={name}
-                          onClick={() =>
-                            void taps.run(tile.capabilityId, !isOn, () =>
-                              act.mutateAsync({
-                                deviceId: tile.deviceId,
-                                capabilityId: tile.capabilityId,
-                                action: { kind: isOn ? 'turn_off' : 'turn_on' },
-                              }),
-                            )
-                          }
-                        >
-                          <BulbGlyph size={18} strokeWidth={1.8} />
-                        </button>
-                      ) : null}
-                    </div>
-                  );
-                }
-                return null;
-              })}
-              {editing && overview.forYou.length < HOUSE_FOR_YOU_MAX ? (
-                <button
-                  type="button"
-                  className={cx(styles.tile, styles.tileBig, styles.tileAdd)}
-                  onClick={() => setSheet({ kind: 'pick' })}
-                >
-                  <PlusGlyph size={20} strokeWidth={1.8} />
-                  <span>{t('house.forYouAdd')}</span>
-                </button>
-              ) : null}
-            </div>
+                    );
+                  }
+                  return null;
+                })}
+                {editing && overview.forYou.length < HOUSE_FOR_YOU_MAX ? (
+                  <button
+                    type="button"
+                    className={cx(styles.tile, styles.tileAdd)}
+                    onClick={() => setSheet({ kind: 'pick' })}
+                  >
+                    <PlusGlyph size={20} strokeWidth={1.8} />
+                    <span>{t('house.forYouAdd')}</span>
+                  </button>
+                ) : null}
+              </div>
+              <p className={styles.hint}>{editing ? t('house.forYouEditHint') : t('house.forYouHint')}</p>
+            </>
           )}
         </section>
 
         <section aria-labelledby="house-rooms-heading">
           <div className={styles.sh}>
             <h2 id="house-rooms-heading">{t('house.rooms')}</h2>
+            <span>
+              {t('house.roomsOwnGroups', {
+                count: overview.groups.reduce((sum, g) => sum + g.rooms.length, 0),
+              })}
+            </span>
           </div>
           {overview.groups.map((group) => (
-            <div key={group.id}>
+            <Fragment key={group.id}>
               <div className={styles.grp}>{group.name}</div>
               <div className={styles.tiles}>
                 {group.rooms.map((room) => {
                   const lit = room.lightsOn > 0;
-                  const line = formatHouseRoomLine(room, locale);
+                  const roomLine = formatHouseRoomLine(room, locale);
+                  const sub = [
+                    room.temperature != null
+                      ? formatHouseTemp(room.temperature, room.tempUnit, { decimals: 1 })
+                      : null,
+                    roomLine,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
                   return (
                     <div
                       key={room.id}
@@ -545,18 +573,13 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                           <HouseGlyph name={room.icon} size={18} />
                         </span>
                         <span className={styles.tileNm}>{room.name}</span>
-                        {room.temperature != null ? (
-                          <span className={styles.tileTmp}>
-                            {formatHouseTemp(room.temperature, room.tempUnit, { decimals: 1 })}
-                          </span>
-                        ) : null}
                       </div>
-                      <span className={styles.tileLn}>{line}</span>
+                      <span className={styles.tileLn}>{sub}</span>
                     </div>
                   );
                 })}
               </div>
-            </div>
+            </Fragment>
           ))}
         </section>
 
@@ -598,6 +621,12 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                             {formatHouseDoorAction(action.kind, locale)}
                           </button>
                         ))}
+                      </div>
+                    ) : door.stale && door.available && staleDoorActionKind(door) ? (
+                      <div className={styles.doorActions}>
+                        <button type="button" className={cx(styles.btn, styles.btnSm)} disabled>
+                          {formatHouseDoorAction(staleDoorActionKind(door) as HouseDoorActionKind, locale)}
+                        </button>
                       </div>
                     ) : null}
                   </div>

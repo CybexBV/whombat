@@ -22,8 +22,9 @@ export const HOUSE_WORDS = treeCatalogs(
       gridTo: '{kw} kW to the grid',
     },
     room: {
-      lightsOf: '{on} of {total} on',
-      allOff: 'All off',
+      lightsOn: '{on} lights on',
+      lightsOnOne: '1 light on',
+      allOff: 'Lights off',
       quiet: 'Quiet',
       noLights: 'No lights',
     },
@@ -261,8 +262,9 @@ export const HOUSE_WORDS = treeCatalogs(
       gridTo: '{kw} kW naar het net',
     },
     room: {
-      lightsOf: '{on} van {total} aan',
-      allOff: 'Alles uit',
+      lightsOn: '{on} lampen aan',
+      lightsOnOne: '1 lamp aan',
+      allOff: 'Lampen uit',
       quiet: 'Rustig',
       noLights: 'Geen lampen',
     },

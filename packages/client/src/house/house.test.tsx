@@ -63,10 +63,11 @@ describe('@whombat/client/house formatting (EN & NL)', () => {
   });
 
   it('formats room lines, summary lines and weather in EN and NL', () => {
-    expect(formatHouseRoomLine({ lightsOn: 2, lightsTotal: 4, status: null }, 'en')).toBe('2 of 4 on');
-    expect(formatHouseRoomLine({ lightsOn: 2, lightsTotal: 4, status: null }, 'nl')).toBe('2 van 4 aan');
-    expect(formatHouseRoomLine({ lightsOn: 0, lightsTotal: 2, status: null }, 'en')).toBe('All off');
-    expect(formatHouseRoomLine({ lightsOn: 0, lightsTotal: 2, status: null }, 'nl')).toBe('Alles uit');
+    expect(formatHouseRoomLine({ lightsOn: 2, lightsTotal: 4, status: null }, 'en')).toBe('2 lights on');
+    expect(formatHouseRoomLine({ lightsOn: 1, lightsTotal: 4, status: null }, 'en')).toBe('1 light on');
+    expect(formatHouseRoomLine({ lightsOn: 2, lightsTotal: 4, status: null }, 'nl')).toBe('2 lampen aan');
+    expect(formatHouseRoomLine({ lightsOn: 0, lightsTotal: 2, status: null }, 'en')).toBe('Lights off');
+    expect(formatHouseRoomLine({ lightsOn: 0, lightsTotal: 2, status: null }, 'nl')).toBe('Lampen uit');
     expect(
       formatHouseRoomLine(
         { lightsOn: 0, lightsTotal: 0, status: { kind: 'text', text: 'Charging', powerW: 7400 } },

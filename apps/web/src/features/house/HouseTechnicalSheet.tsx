@@ -88,7 +88,7 @@ export function HouseTechnicalSheet({ burrow, devices, assistantName, onClose }:
                 );
               })}
               <AppLink href="/chat" className={styles.asknote}>
-                <span className={styles.dusty} aria-hidden="true">
+                <span className={styles.dusty} data-avatar="" aria-hidden="true">
                   {assistantName.charAt(0).toUpperCase()}
                 </span>
                 <span>{t('house.technicalAsk', { name: assistantName })}</span>

@@ -848,7 +848,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
       locked: d.locked,
       alarmState: null,
       needsCode: d.needsCode,
-      available: !stale,
+      available: true,
       stale,
       canAct: !stale && !d.needsCode,
       actions: doorActionsFor(d, stale),

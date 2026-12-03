@@ -367,7 +367,7 @@ export function formatHouseSummaryParts(
   return parts;
 }
 
-/** Phrases a room tile's subline (`2 of 4 on`, `All off`, `Charging · 7.4 kW`, `Off since 06:35`). */
+/** Phrases a room tile's subline (`2 lights on`, `1 light on`, `Lights off`, `Charging · 7.4 kW`, `Off since 06:35`). */
 export function formatHouseRoomLine(
   room: Pick<HouseRoomSummary, 'lightsOn' | 'lightsTotal' | 'status'>,
   locale?: string | null,
@@ -375,9 +375,9 @@ export function formatHouseRoomLine(
 ): string {
   const w = clientTree(locale, HOUSE_WORDS);
   if (room.lightsTotal > 0) {
-    return room.lightsOn > 0
-      ? fmt(w.room.lightsOf, { on: room.lightsOn, total: room.lightsTotal })
-      : w.room.allOff;
+    if (room.lightsOn === 1) return w.room.lightsOnOne;
+    if (room.lightsOn > 1) return fmt(w.room.lightsOn, { on: room.lightsOn });
+    return w.room.allOff;
   }
   if (room.status) return formatHouseStatus(room.status, locale, opts);
   return w.room.quiet;
