@@ -39,16 +39,35 @@ export function formatOutboundWsUrl(localAddress: string, port: number, token: s
   return `ws://${bare}:${port}/shelly/${token}`;
 }
 
-/** Replaces any `/shelly/<token>` path token with `***` so logs never expose a device's secret token. */
+/** Shows only scheme, host, and port (never path, query, userinfo, or secret token). */
 export function maskOutboundWsUrl(url: string): string {
-  return url.replace(/(\/shelly\/)[a-zA-Z0-9_-]+/, '$1***');
+  const trimmed = url.trim();
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol === 'ws:' ||
+      parsed.protocol === 'wss:' ||
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'https:'
+    ) {
+      return `${parsed.protocol}//${parsed.host}`;
+    }
+  } catch {
+    // Fall through to stripping path/query for malformed strings.
+  }
+  return trimmed.replace(/(\/\/[^/?#]*).*/, '$1').replace(/(\/shelly\/)[^\s/?#]+/gi, '$1***');
 }
 
 /**
- * True when `currentServer` points to this box's own `/shelly/...` outbound WebSocket endpoint
- * (matching `localAddress` regardless of port or previous token), so re-pairing updates it silently.
+ * True when `currentServer` points to this box's own `/shelly/...` outbound WebSocket endpoint —
+ * matching either `localAddress` (even if the port changed) or `listenerPort` (even if the box's
+ * IP address changed), so re-pairing updates it silently without exposing any previous token.
  */
-export function isOwnOutboundWsServer(currentServer: string, localAddress: string): boolean {
+export function isOwnOutboundWsServer(
+  currentServer: string,
+  localAddress: string,
+  listenerPort?: number,
+): boolean {
   let parsed: URL;
   try {
     parsed = new URL(currentServer.trim());
@@ -56,6 +75,7 @@ export function isOwnOutboundWsServer(currentServer: string, localAddress: strin
     return false;
   }
   if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') return false;
+  if (!parsed.pathname.startsWith('/shelly/')) return false;
   const serverHost = parsed.hostname
     .replace(/^\[|\]$/g, '')
     .trim()
@@ -64,8 +84,12 @@ export function isOwnOutboundWsServer(currentServer: string, localAddress: strin
     .trim()
     .replace(/^\[|\]$/g, '')
     .toLowerCase();
-  if (!serverHost || !boxHost || serverHost !== boxHost) return false;
-  return parsed.pathname.startsWith('/shelly/');
+  if (serverHost && boxHost && serverHost === boxHost) return true;
+  if (listenerPort !== undefined && listenerPort >= 1 && listenerPort <= 65535) {
+    const parsedPort = parsed.port ? Number.parseInt(parsed.port, 10) : parsed.protocol === 'wss:' ? 443 : 80;
+    if (parsedPort === listenerPort) return true;
+  }
+  return false;
 }
 
 /** Extracts the secret token from an HTTP upgrade request path `/shelly/<token>`, or null if invalid. */
@@ -445,6 +469,13 @@ function ensurePortServer(
     const addr = server.address();
     const boundPort = addr && typeof addr === 'object' ? (addr as AddressInfo).port : port;
     resolveReady(boundPort);
+    for (const stored of [...portState.entries.values()]) {
+      try {
+        stored.entry.onListening?.();
+      } catch {
+        // Ignore callback error.
+      }
+    }
   });
 
   server.on('upgrade', (req, socket, head) => {
@@ -544,6 +575,13 @@ function createHubOverMap(
       const key = `${entry.mac}:${entry.token}`;
       const stored: StoredEntry = { key, entry, sockets: new Set() };
       state.entries.set(key, stored);
+      if (state.listening) {
+        try {
+          entry.onListening?.();
+        } catch {
+          // Ignore callback error.
+        }
+      }
       return () => {
         // Close open sockets belonging to this registration immediately.
         for (const sock of [...stored.sockets]) {

@@ -22,7 +22,7 @@ Catalog keys emitted by `shelly.textKeys` and `HOUSE_NAME_KEYS` for the web and 
 |---|---|---|
 | `relay` | Relay | Relais |
 | `light` | Light | Lamp |
-| `cover` | Cover | Zonwering |
+| `cover` | Cover | Rolluik of poort |
 | `button` | Button | Knop |
 | `smoke` | Smoke | Rook |
 | `water_leak` | Water leak | Waterlek |

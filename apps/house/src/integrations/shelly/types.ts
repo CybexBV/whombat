@@ -88,6 +88,8 @@ export interface OutboundWsRegistration {
   deviceId: string;
   mac: string;
   onFrame: (frame: Record<string, unknown>) => void;
+  /** Called once the shared outbound WebSocket listener is bound and accepting connections. */
+  onListening?: () => void;
   /** Called if the shared outbound WebSocket listener fails to bind asynchronously (e.g. EADDRINUSE). */
   onListenError?: (err: Error) => void;
 }
@@ -116,6 +118,12 @@ export interface ShellyTransports {
   wsKeepaliveTimeoutMs?: number;
   /** Minimum interval between mDNS rediscovery probes when a device stops answering (defaults to 60s). */
   rediscoverThrottleMs?: number;
+  /** Interval between retry attempts after Gen2+ HTTP 401 auth revocation (defaults to 5 min). */
+  authRetryMs?: number;
+  /** Initial retry delay after a late outbound WebSocket listen error (defaults to 5s, doubling up to 5 min). */
+  listenRetryBaseMs?: number;
+  /** Maximum retry delay after repeated outbound WebSocket listen errors (defaults to 5 min). */
+  listenRetryMaxMs?: number;
   /** Sleepy-device check tick in ms (defaults to 30s). */
   sleepCheckIntervalMs?: number;
 }

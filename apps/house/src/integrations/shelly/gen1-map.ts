@@ -1,5 +1,6 @@
 // Pure Shelly Gen1 device/capability mapper and CoIoT v2 status overlay.
 import type {
+  HouseCapabilityKind,
   HouseCapabilityState,
   HouseCoverState,
   HouseNameKey,
@@ -1055,11 +1056,17 @@ export function applyCoIotValues(
   inputEventCounts: Map<number, number>,
   nowMs: number,
   onButtonEvent: (capKey: string, kind: string, at: number) => void,
-  opts: { isAmbientTempModel: boolean },
-): { changed: string[]; needsHttpRefresh: boolean } {
+  opts: {
+    isAmbientTempModel: boolean;
+    capabilities: ReadonlyMap<string, HouseCapabilityKind>;
+  },
+): { changed: string[]; needsHttpRefresh: boolean; cfgChangedCnt: number | null } {
   const nowIso = new Date(nowMs).toISOString();
   const changed = new Set<string>();
   let needsHttpRefresh = false;
+  let cfgChangedCnt: number | null = null;
+
+  const hasCap = (key: string): boolean => opts.capabilities.has(key);
 
   const pendingEvents = new Map<number, string>();
   for (const [, id, val] of packet.values) {
@@ -1069,11 +1076,16 @@ export function applyCoIotValues(
   }
 
   for (const [, id, val] of packet.values) {
+    if (id === 9103 && typeof val === 'number' && Number.isFinite(val)) {
+      cfgChangedCnt = val;
+      continue;
+    }
+
     if ((id === 1101 || id === 1201 || id === 1301 || id === 1401) && typeof val === 'number') {
       const idx = Math.floor((id - 1101) / 100);
       const swKey = `switch:${idx}`;
       const lightKey = `light:${idx}`;
-      const key = states.has(swKey) ? swKey : states.has(lightKey) ? lightKey : null;
+      const key = hasCap(swKey) ? swKey : hasCap(lightKey) ? lightKey : null;
       if (key) {
         const prev = states.get(key);
         states.set(key, { ...prev, available: true, stale: false, lastChanged: nowIso, on: val !== 0 });
@@ -1084,7 +1096,7 @@ export function applyCoIotValues(
       continue;
     }
 
-    if (id === 1102 && typeof val === 'string' && states.has('cover:0')) {
+    if (id === 1102 && typeof val === 'string' && hasCap('cover:0')) {
       const prev = states.get('cover:0');
       const v = val.toLowerCase();
       const coverState: HouseCoverState =
@@ -1103,7 +1115,7 @@ export function applyCoIotValues(
       changed.add('cover:0');
       continue;
     }
-    if (id === 1103 && typeof val === 'number' && val >= 0 && val <= 100 && states.has('cover:0')) {
+    if (id === 1103 && typeof val === 'number' && val >= 0 && val <= 100 && hasCap('cover:0')) {
       const prev = states.get('cover:0');
       states.set('cover:0', {
         ...prev,
@@ -1121,9 +1133,11 @@ export function applyCoIotValues(
       const prevCnt = inputEventCounts.get(idx);
       inputEventCounts.set(idx, val);
       if (prevCnt !== undefined && val > prevCnt) {
+        const capKey = `input:${idx}`;
+        // Emit press events and `lastPressedAt` only for button inputs, never binary switch inputs.
+        if (opts.capabilities.get(capKey) !== 'button') continue;
         const rawCode = pendingEvents.get(idx) ?? 'S';
         const kind = GEN1_EVENT_NAMES[rawCode] ?? 'single_push';
-        const capKey = `input:${idx}`;
         const prev = states.get(capKey);
         states.set(capKey, {
           ...prev,
@@ -1138,38 +1152,53 @@ export function applyCoIotValues(
       continue;
     }
 
-    // CoIoT 3101: room temperature on H&T/Flood/Smoke/Door-Window; internal PCB temperature on mains devices.
-    if (id === 3101 && typeof val === 'number' && val !== 999) {
-      const tempKey = opts.isAmbientTempModel ? 'temperature:0' : 'device:temperature';
-      states.set(tempKey, {
-        available: true,
-        stale: false,
-        lastChanged: nowIso,
-        value: val,
-        temperature: val,
-        unit: '°C',
-      });
-      changed.add(tempKey);
+    // CoIoT 3101/3201/3301: on ambient models (H&T/Flood/Smoke/Door-Window) 3101 is room `temperature:0`;
+    // on mains relays/dimmers 3101/3201/3301 are DS1820/DHT22 add-on probes `ext_temperature:0..2`
+    // while 3104 is the board's own `device:temperature`. Only update capabilities that exist on the device.
+    if ((id === 3101 || id === 3201 || id === 3301) && typeof val === 'number' && val !== 999) {
+      const tempKey =
+        opts.isAmbientTempModel && id === 3101
+          ? 'temperature:0'
+          : !opts.isAmbientTempModel
+            ? `ext_temperature:${Math.floor((id - 3101) / 100)}`
+            : null;
+      if (tempKey && hasCap(tempKey)) {
+        states.set(tempKey, {
+          available: true,
+          stale: false,
+          lastChanged: nowIso,
+          value: val,
+          temperature: val,
+          unit: '°C',
+        });
+        changed.add(tempKey);
+      }
       continue;
     }
     if (id === 3104 && typeof val === 'number' && val !== 999) {
-      states.set('device:temperature', {
-        available: true,
-        stale: false,
-        lastChanged: nowIso,
-        value: val,
-        temperature: val,
-        unit: '°C',
-      });
-      changed.add('device:temperature');
+      if (hasCap('device:temperature')) {
+        states.set('device:temperature', {
+          available: true,
+          stale: false,
+          lastChanged: nowIso,
+          value: val,
+          temperature: val,
+          unit: '°C',
+        });
+        changed.add('device:temperature');
+      }
       continue;
     }
+    // CoIoT 3103: `humidity:0` on ambient models; `ext_humidity:0` (DHT22 add-on) on mains relays.
     if (id === 3103 && typeof val === 'number' && val !== 999) {
-      states.set('humidity:0', { available: true, stale: false, lastChanged: nowIso, value: val, unit: '%' });
-      changed.add('humidity:0');
+      const humKey = opts.isAmbientTempModel ? 'humidity:0' : 'ext_humidity:0';
+      if (hasCap(humKey)) {
+        states.set(humKey, { available: true, stale: false, lastChanged: nowIso, value: val, unit: '%' });
+        changed.add(humKey);
+      }
       continue;
     }
-    if (id === 3108 && typeof val === 'number') {
+    if (id === 3108 && typeof val === 'number' && hasCap('door:0')) {
       const open = val !== 0;
       states.set('door:0', {
         available: true,
@@ -1182,12 +1211,12 @@ export function applyCoIotValues(
       changed.add('door:0');
       continue;
     }
-    if (id === 3111 && typeof val === 'number' && val >= 0 && val <= 100) {
+    if (id === 3111 && typeof val === 'number' && val >= 0 && val <= 100 && hasCap('battery:0')) {
       states.set('battery:0', { available: true, stale: false, lastChanged: nowIso, value: val, unit: '%' });
       changed.add('battery:0');
       continue;
     }
-    if (id === 6105 && typeof val === 'number') {
+    if (id === 6105 && typeof val === 'number' && hasCap('smoke:0')) {
       const active = val !== 0;
       states.set('smoke:0', {
         available: true,
@@ -1199,7 +1228,7 @@ export function applyCoIotValues(
       changed.add('smoke:0');
       continue;
     }
-    if (id === 6106 && typeof val === 'number') {
+    if (id === 6106 && typeof val === 'number' && hasCap('flood:0')) {
       const active = val !== 0;
       states.set('flood:0', {
         available: true,
@@ -1211,7 +1240,7 @@ export function applyCoIotValues(
       changed.add('flood:0');
       continue;
     }
-    if (id === 6107 && typeof val === 'number') {
+    if (id === 6107 && typeof val === 'number' && hasCap('motion:0')) {
       const active = val !== 0;
       states.set('motion:0', {
         available: true,
@@ -1226,7 +1255,7 @@ export function applyCoIotValues(
     if ((id === 4101 || id === 4201) && typeof val === 'number') {
       const idx = Math.floor((id - 4101) / 100);
       const key = `meter:${idx}:power`;
-      if (states.has(key)) {
+      if (hasCap(key)) {
         states.set(key, {
           available: true,
           stale: false,
@@ -1241,5 +1270,5 @@ export function applyCoIotValues(
     }
   }
 
-  return { changed: [...changed], needsHttpRefresh };
+  return { changed: [...changed], needsHttpRefresh, cfgChangedCnt };
 }

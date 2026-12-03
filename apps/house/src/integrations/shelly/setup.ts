@@ -8,7 +8,7 @@ import { probeShelly } from './discovery.js';
 import { formatHostUrl } from './gen1.js';
 import { createGen2HttpClient } from './gen2.js';
 import { defaultDeviceName, defaultWakeIntervalSec, parseGen1SleepPeriodSec } from './models.js';
-import { formatOutboundWsUrl, isOwnOutboundWsServer } from './outbound-ws.js';
+import { formatOutboundWsUrl, isOwnOutboundWsServer, maskOutboundWsUrl } from './outbound-ws.js';
 import type { ShellyConfig, ShellyDeviceInfo, ShellyGeneration } from './types.js';
 
 export const SHELLY_TEXT_KEYS = [
@@ -106,13 +106,14 @@ function outboundTakeoverStep(
   currentServer: string,
   stepKey: 'shelly.outbound_ws_takeover' | 'shelly.outbound_ws_wake' = 'shelly.outbound_ws_takeover',
 ): HouseSetupStep {
+  const displayServer = maskOutboundWsUrl(currentServer);
   return {
     kind: 'choose',
     stepKey,
     choices: [
       {
         key: OUTBOUND_MOVE_CHOICE_KEY,
-        name: `${deviceName} (${currentServer})`.slice(0, 160),
+        name: `${deviceName} (${displayServer})`.slice(0, 160),
         chosen: false,
       },
     ],
@@ -400,11 +401,12 @@ async function finishGen2Setup(
   const targetUrl = formatOutboundWsUrl(localAddress, listenerPort, token);
 
   // If another system currently receives this sensor's outbound WS reports, ask before replacing it.
-  // When it already points to this box's own `/shelly/` address, re-point silently without exposing the old token.
-  if (currentServer && !isOwnOutboundWsServer(currentServer, localAddress)) {
+  // Any `/shelly/` URL matching this box's address OR listener port is this box's own: re-point silently.
+  if (currentServer && !isOwnOutboundWsServer(currentServer, localAddress, listenerPort)) {
+    const maskedServer = maskOutboundWsUrl(currentServer);
     return {
       kind: 'step',
-      step: outboundTakeoverStep(meta.name, currentServer),
+      step: outboundTakeoverStep(meta.name, maskedServer),
       state: {
         stage: 'outbound_ws_confirm',
         host,
@@ -412,7 +414,7 @@ async function finishGen2Setup(
         info,
         meta,
         password,
-        currentServer,
+        currentServer: maskedServer,
         targetUrl,
         token,
       } satisfies SetupState,

@@ -1,6 +1,6 @@
 // Shelly Gen1 HTTP client, action execution, polling, CoIoT push integration, mDNS MAC rediscovery,
 // and sleepy-device lifecycle.
-import type { HouseActionErrorCode, HouseCapabilityState } from '@whombat/core';
+import type { HouseActionErrorCode, HouseCapabilityKind, HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
   IntegrationContext,
@@ -185,6 +185,8 @@ export async function startGen1Instance(
   const states = new Map<string, HouseCapabilityState>();
   let channels = new Map<string, Gen1ChannelInfo>();
   let settingsCache: Record<string, unknown> | null = null;
+  let lastCfgChangedCnt: number | null = null;
+  let settingsDirty = false;
   const inputEventCounts = new Map<number, number>();
   let lastCoIotSerial: number | null = null;
   let answering = true;
@@ -258,6 +260,9 @@ export async function startGen1Instance(
       inputEventCounts.set(idx, nextEv.count);
       if (prevCnt !== undefined && nextEv.count > prevCnt) {
         const capKey = `input:${idx}`;
+        // Emit press events and `lastPressedAt` only for button inputs, never binary switch inputs.
+        const cap = device.capabilities.find((c) => c.key === capKey);
+        if (cap?.kind !== 'button') continue;
         const nowIso = new Date(ctx.now()).toISOString();
         const kind = GEN1_EVENT_NAMES[nextEv.event] ?? 'single_push';
         const st = mapped.states.get(capKey);
@@ -307,9 +312,13 @@ export async function startGen1Instance(
     if (stopped || ctx.signal.aborted || pollInFlight) return;
     pollInFlight = true;
     try {
-      if (!settingsCache) {
+      if (!settingsCache || settingsDirty) {
         const setRes = await fetchJson('/settings');
-        if (setRes.ok) settingsCache = asObj(setRes.data);
+        if (stopped || ctx.signal.aborted) return;
+        if (setRes.ok) {
+          settingsCache = asObj(setRes.data);
+          settingsDirty = false;
+        }
       }
       const stRes = await fetchJson('/status');
       if (stopped || ctx.signal.aborted) return;
@@ -329,7 +338,7 @@ export async function startGen1Instance(
         }
         consecutiveFailures += 1;
         setHealth(false);
-        if (consecutiveFailures >= 2) {
+        if (consecutiveFailures >= 2 && stRes.status !== 401 && stRes.status !== 403) {
           const moved = await maybeRediscoverByMac();
           if (moved) {
             pollInFlight = false;
@@ -337,6 +346,25 @@ export async function startGen1Instance(
           }
         }
         return;
+      }
+
+      const stObj = asObj(stRes.data);
+      const cfgCnt =
+        typeof stObj?.cfg_changed_cnt === 'number' && Number.isFinite(stObj.cfg_changed_cnt)
+          ? stObj.cfg_changed_cnt
+          : null;
+      if (cfgCnt !== null) {
+        if (lastCfgChangedCnt !== null && cfgCnt !== lastCfgChangedCnt) {
+          const freshSet = await fetchJson('/settings');
+          if (stopped || ctx.signal.aborted) return;
+          if (freshSet.ok) {
+            settingsCache = asObj(freshSet.data);
+            settingsDirty = false;
+          } else {
+            settingsDirty = true;
+          }
+        }
+        lastCfgChangedCnt = cfgCnt;
       }
 
       consecutiveFailures = 0;
@@ -392,6 +420,9 @@ export async function startGen1Instance(
             if (packet.serial !== null && packet.serial === lastCoIotSerial) return;
             lastCoIotSerial = packet.serial;
 
+            const capKinds = new Map<string, HouseCapabilityKind>(
+              (device?.capabilities ?? []).map((c) => [c.key, c.kind]),
+            );
             const result = applyCoIotValues(
               packet,
               states,
@@ -400,7 +431,7 @@ export async function startGen1Instance(
               (capKey, kind, at) => {
                 if (device) events.event?.(device.key, capKey, { kind, at });
               },
-              { isAmbientTempModel: isAmbientTemp },
+              { isAmbientTempModel: isAmbientTemp, capabilities: capKinds },
             );
             if (device) {
               for (const capKey of result.changed) {
@@ -408,7 +439,17 @@ export async function startGen1Instance(
                 if (st) events.state(device.key, capKey, st);
               }
             }
-            if (result.needsHttpRefresh && !sleepy) {
+            let triggerPoll = result.needsHttpRefresh;
+            if (result.cfgChangedCnt !== null) {
+              if (lastCfgChangedCnt !== null && result.cfgChangedCnt !== lastCfgChangedCnt) {
+                settingsDirty = true;
+                lastCfgChangedCnt = result.cfgChangedCnt;
+                triggerPoll = true;
+              } else if (lastCfgChangedCnt === null) {
+                lastCfgChangedCnt = result.cfgChangedCnt;
+              }
+            }
+            if (triggerPoll && !sleepy) {
               void pollOnce(false);
             }
           } catch (err) {

@@ -505,7 +505,8 @@ describe('shelly setup flows and refusals', () => {
     });
     expect(ctxEmpty.calls.some((c) => c.url.endsWith('/rpc/Shelly.Reboot'))).toBe(true);
 
-    // 3. When Ws.GetConfig.server already points to THIS box's own `/shelly/` URL -> re-points silently without asking or leaking the old token.
+    // 3. When Ws.GetConfig.server already points to THIS box's `/shelly/` URL — even after the box's IP address changed —
+    // re-point silently without asking or ever leaking the old token.
     const oldToken = 'oldsecrettoken1234567890abcdef12';
     const ctxOwn = Object.assign(
       fakeContext([
@@ -516,24 +517,27 @@ describe('shelly setup flows and refusals', () => {
         },
         { match: 'GET http://192.0.2.36/rpc/Shelly.GetStatus', body: { sys: { wakeup_period: 7200 } } },
         {
+          // Old box IP 10.100.0.10, same listener port 45100, box is now at 10.100.0.99!
           match: 'GET http://192.0.2.36/rpc/Ws.GetConfig',
           body: { enable: true, server: `ws://10.100.0.10:45100/shelly/${oldToken}` },
         },
         { match: 'POST http://192.0.2.36/rpc/Ws.SetConfig', body: { restart_required: false } },
       ]),
-      { listenerPorts: [45100] as readonly number[], localAddress: '10.100.0.10' },
+      { listenerPorts: [45100] as readonly number[], localAddress: '10.100.0.99' },
     );
     const okOwn = await shelly.beginSetup(ctxOwn, { found: null, host: '192.0.2.36' });
     expect(okOwn.kind).toBe('done');
     if (okOwn.kind !== 'done') return;
     const ownCfg = ShellyConfigSchema.parse(okOwn.config);
     expect(ownCfg.outboundWsToken).not.toBe(oldToken);
-    expect(ownCfg.outboundWsUrl).toBe(`ws://10.100.0.10:45100/shelly/${ownCfg.outboundWsToken}`);
+    expect(ownCfg.outboundWsUrl).toBe(`ws://10.100.0.99:45100/shelly/${ownCfg.outboundWsToken}`);
     expect(JSON.stringify(okOwn)).not.toContain(oldToken);
 
-    // 4. When Ws.GetConfig.server points elsewhere -> asks neutral confirmation, cuts long detail to 300 chars,
-    // and prompts to wake the sensor if it falls asleep before confirmation completes.
-    const longOtherServer = `ws://10.100.0.5:8123/api/shelly/ws?${'x'.repeat(340)}`;
+    // 4. When Ws.GetConfig.server points to another host/port (even with a `/shelly/<token>` path),
+    // ask confirmation showing ONLY scheme://host:port (never any path or token), cap detail at 300 chars,
+    // and prompt to wake the sensor if it falls asleep before confirmation completes.
+    const otherSecret = 'otherboxsecret9876543210abcdef12';
+    const otherServer = `ws://10.100.0.5:45200/shelly/${otherSecret}`;
     const ctxOther = Object.assign(
       fakeContext([
         { match: 'GET http://192.0.2.35/shelly', body: htShellyReply },
@@ -544,7 +548,7 @@ describe('shelly setup flows and refusals', () => {
         { match: 'GET http://192.0.2.35/rpc/Shelly.GetStatus', body: { sys: { wakeup_period: 7200 } } },
         {
           match: 'GET http://192.0.2.35/rpc/Ws.GetConfig',
-          body: { enable: true, server: longOtherServer },
+          body: { enable: true, server: otherServer },
         },
         // First Ws.SetConfig fails because sensor fell asleep while the person read the step (no reply -> network error).
       ]),
@@ -555,16 +559,47 @@ describe('shelly setup flows and refusals', () => {
     if (ask.kind !== 'step' || ask.step.kind !== 'choose') return;
     expect(ask.step.stepKey).toBe('shelly.outbound_ws_takeover');
     expect(ask.step.choices[0]?.chosen).toBe(false);
+    expect(ask.step.choices[0]?.name).toBe('Hall H&T (ws://10.100.0.5:45200)');
+    expect(JSON.stringify(ask)).not.toContain(otherSecret);
     expect(ctxOther.calls.some((c) => c.url.endsWith('/rpc/Ws.SetConfig'))).toBe(false);
 
-    // Declining takeover refuses without calling Ws.SetConfig and cuts detail to 300 chars.
+    // Declining takeover refuses without calling Ws.SetConfig and shows only scheme://host:port (no token).
     const declined = await shelly.continueSetup(ctxOther, ask.state, { kind: 'choose', keys: [] });
     expect(declined.kind).toBe('error');
     if (declined.kind === 'error') {
       expect(declined.errorCode).toBe('refused');
-      expect(declined.detail?.length).toBe(300);
+      expect(declined.detail).toBe('ws://10.100.0.5:45200');
+      expect(JSON.stringify(declined)).not.toContain(otherSecret);
     }
     expect(ctxOther.calls.some((c) => c.url.endsWith('/rpc/Ws.SetConfig'))).toBe(false);
+
+    // A very long unmasked hostname in another system's URL still caps refused `detail` at 300 chars.
+    const longHost = `ws://${'a'.repeat(320)}.example.com:8123/api/shelly/ws`;
+    const ctxLong = Object.assign(
+      fakeContext([
+        { match: 'GET http://192.0.2.37/shelly', body: htShellyReply },
+        {
+          match: 'GET http://192.0.2.37/rpc/Shelly.GetConfig',
+          body: { sys: { device: { name: 'Long Host H&T' } } },
+        },
+        { match: 'GET http://192.0.2.37/rpc/Shelly.GetStatus', body: { sys: { wakeup_period: 7200 } } },
+        {
+          match: 'GET http://192.0.2.37/rpc/Ws.GetConfig',
+          body: { enable: true, server: longHost },
+        },
+      ]),
+      { listenerPorts: [45100] as readonly number[], localAddress: '10.100.0.10' },
+    );
+    const askLong = await shelly.beginSetup(ctxLong, { found: null, host: '192.0.2.37' });
+    expect(askLong.kind).toBe('step');
+    if (askLong.kind === 'step') {
+      const decLong = await shelly.continueSetup(ctxLong, askLong.state, { kind: 'choose', keys: [] });
+      expect(decLong.kind).toBe('error');
+      if (decLong.kind === 'error') {
+        expect(decLong.detail?.length).toBeLessThanOrEqual(300);
+        expect(decLong.detail).not.toContain('/api/shelly/ws');
+      }
+    }
 
     // Confirming while asleep returns `shelly.outbound_ws_wake` telling the person to press its button and choose again.
     const asleepRetry = await shelly.continueSetup(ctxOther, ask.state, {
@@ -739,15 +774,28 @@ describe('shelly auth and CoIoT primitives', () => {
       'ws://10.100.0.10:45100/shelly/abcdef0123456789',
     );
     expect(maskOutboundWsUrl('ws://10.100.0.10:45100/shelly/abcdef0123456789')).toBe(
-      'ws://10.100.0.10:45100/shelly/***',
+      'ws://10.100.0.10:45100',
     );
-    expect(isOwnOutboundWsServer('ws://10.100.0.10:45100/shelly/abcdef0123456789', '10.100.0.10')).toBe(true);
-    expect(isOwnOutboundWsServer('ws://10.100.0.10:45199/shelly/abcdef0123456789', '10.100.0.10')).toBe(true);
-    expect(isOwnOutboundWsServer('ws://[2001:db8::10]:45100/shelly/abcdef0123456789', '2001:db8::10')).toBe(
-      true,
+    expect(maskOutboundWsUrl('ws://user:pass@10.100.0.5:8123/api/shelly/ws?token=xyz')).toBe(
+      'ws://10.100.0.5:8123',
     );
-    expect(isOwnOutboundWsServer('ws://10.100.0.10:8123/api/shelly/ws', '10.100.0.10')).toBe(false);
-    expect(isOwnOutboundWsServer('ws://10.100.0.5:45100/shelly/abcdef0123456789', '10.100.0.10')).toBe(false);
+    expect(
+      isOwnOutboundWsServer('ws://10.100.0.10:45100/shelly/abcdef0123456789', '10.100.0.10', 45100),
+    ).toBe(true);
+    expect(
+      isOwnOutboundWsServer('ws://10.100.0.10:45199/shelly/abcdef0123456789', '10.100.0.10', 45100),
+    ).toBe(true);
+    // Box IP changed (old IP 10.100.0.10, now 10.100.0.99), same listener port 45100 -> still this box's own!
+    expect(
+      isOwnOutboundWsServer('ws://10.100.0.10:45100/shelly/abcdef0123456789', '10.100.0.99', 45100),
+    ).toBe(true);
+    expect(
+      isOwnOutboundWsServer('ws://[2001:db8::10]:45100/shelly/abcdef0123456789', '2001:db8::10', 45100),
+    ).toBe(true);
+    expect(isOwnOutboundWsServer('ws://10.100.0.10:8123/api/shelly/ws', '10.100.0.10', 45100)).toBe(false);
+    expect(isOwnOutboundWsServer('ws://10.100.0.5:45200/shelly/abcdef0123456789', '10.100.0.10', 45100)).toBe(
+      false,
+    );
     expect(extractOutboundToken('/shelly/abcdef0123456789abcdef')).toBe('abcdef0123456789abcdef');
     expect(extractOutboundToken('/shelly/short')).toBeNull();
     expect(extractOutboundToken('/other/abcdef0123456789')).toBeNull();

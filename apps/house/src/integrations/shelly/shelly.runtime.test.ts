@@ -45,9 +45,18 @@ function baseConfig(overrides: Partial<ShellyConfig>): ShellyConfig {
 
 class FakeOutboundWsHub implements ShellyOutboundWsHub {
   entries: { port: number; entry: OutboundWsRegistration }[] = [];
+  registerCount = 0;
+  failNextRegistrations = 0;
   register(port: number, entry: OutboundWsRegistration): () => void {
+    this.registerCount += 1;
+    if (this.failNextRegistrations > 0) {
+      this.failNextRegistrations -= 1;
+      entry.onListenError?.(new Error('listen EADDRINUSE: address already in use'));
+      return () => {};
+    }
     const rec = { port, entry };
     this.entries.push(rec);
+    entry.onListening?.();
     return () => {
       const idx = this.entries.indexOf(rec);
       if (idx >= 0) this.entries.splice(idx, 1);
@@ -568,6 +577,7 @@ describe('Shelly Gen1 runtime', () => {
           inputs: [{ input: 0, event: '', event_cnt: 1 }],
           tmp: { tC: 48.5, is_valid: true },
           ext_temperature: { '0': { hwID: '28aa', tC: 21.4 }, '1': { hwID: '28bb', tC: 19.2 } },
+          ext_humidity: { '0': { hwID: 'dht0', hum: 48 } },
         },
         once: true,
       },
@@ -579,6 +589,7 @@ describe('Shelly Gen1 runtime', () => {
           inputs: [{ input: 0, event: 'L', event_cnt: 2 }],
           tmp: { tC: 49.0, is_valid: true },
           ext_temperature: { '0': { hwID: '28aa', tC: 21.6 }, '1': { hwID: '28bb', tC: 19.2 } },
+          ext_humidity: { '0': { hwID: 'dht0', hum: 49 } },
         },
       },
     ]);
@@ -607,15 +618,27 @@ describe('Shelly Gen1 runtime', () => {
     expect(ext1?.meta).toMatchObject({ matter: true, nameKey: 'external_temperature', nameNumber: 2 });
     expect(inst.stateOf(cfg.mac, 'ext_temperature:0')?.temperature).toBe(21.4);
 
-    // CoIoT 3101 on mains 1PM updates device:temperature, never room temperature:0.
+    // On mains 1PM with add-on: CoIoT 3101/3201 update ext_temperature:0..1, 3103 updates ext_humidity:0,
+    // 3104 updates device:temperature, and missing capabilities (ext_temperature:2, humidity:0, temperature:0) are never created.
     hub.emit({
       deviceType: 'SHSW-PM',
       mac: cfg.mac,
       protocolVersion: 2,
       validity: 600,
       serial: 7,
-      values: [[0, 3101, 51.2]],
+      values: [
+        [0, 3101, 22.5],
+        [0, 3201, 18.9],
+        [0, 3301, 17.0],
+        [0, 3103, 55],
+        [0, 3104, 51.2],
+      ],
     });
+    expect(inst.stateOf(cfg.mac, 'ext_temperature:0')?.temperature).toBe(22.5);
+    expect(inst.stateOf(cfg.mac, 'ext_temperature:1')?.temperature).toBe(18.9);
+    expect(inst.stateOf(cfg.mac, 'ext_temperature:2')).toBeNull();
+    expect(inst.stateOf(cfg.mac, 'ext_humidity:0')?.value).toBe(55);
+    expect(inst.stateOf(cfg.mac, 'humidity:0')).toBeNull();
     expect(inst.stateOf(cfg.mac, 'device:temperature')?.temperature).toBe(51.2);
     expect(inst.stateOf(cfg.mac, 'temperature:0')).toBeNull();
 
@@ -624,6 +647,159 @@ describe('Shelly Gen1 runtime', () => {
     await flushAsync();
     expect(events.pressed).toHaveLength(1);
     expect(events.pressed[0]).toMatchObject({ capabilityKey: 'input:0', kind: 'long_push' });
+
+    await inst.stop();
+
+    // On Shelly 1 (no device:temperature, no ext_humidity) with one DS1820 probe: 3101 updates ext_temperature:0,
+    // while 3104 and 3103 do not invent missing capabilities.
+    const hub1 = new FakeCoIotHub();
+    const ctx1 = fakeContext([
+      {
+        match: 'GET http://192.0.2.80/settings',
+        body: { name: 'Tank Shelly 1', relays: [{ btn_type: 'toggle' }] },
+      },
+      {
+        match: 'GET http://192.0.2.80/status',
+        body: {
+          relays: [{ ison: false }],
+          inputs: [{ input: 0, event: '', event_cnt: 0 }],
+          ext_temperature: { '0': { hwID: '28cc', tC: 35.0 } },
+        },
+      },
+    ]);
+    const cfg1 = baseConfig({
+      host: '192.0.2.80',
+      mac: '112233445566',
+      generation: 1,
+      model: 'SHSW-1',
+      app: null,
+    });
+    const inst1 = await startShellyInstance(ctx1, cfg1, recordEvents(), { coiotHub: hub1 });
+    hub1.emit({
+      deviceType: 'SHSW-1',
+      mac: cfg1.mac,
+      protocolVersion: 2,
+      validity: 600,
+      serial: 2,
+      values: [
+        [0, 3101, 36.4],
+        [0, 3103, 60],
+        [0, 3104, 42.0],
+      ],
+    });
+    expect(inst1.stateOf(cfg1.mac, 'ext_temperature:0')?.temperature).toBe(36.4);
+    expect(inst1.stateOf(cfg1.mac, 'device:temperature')).toBeNull();
+    expect(inst1.stateOf(cfg1.mac, 'ext_humidity:0')).toBeNull();
+    expect(inst1.stateOf(cfg1.mac, 'humidity:0')).toBeNull();
+    await inst1.stop();
+  });
+
+  it('refreshes Gen1 /settings on cfg_changed_cnt or CoIoT 9103 and never emits press events for non-button inputs', async () => {
+    const hub = new FakeCoIotHub();
+    const ctx = fakeContext([
+      {
+        match: 'GET http://192.0.2.81/settings',
+        body: { name: 'Porch Relay', relays: [{ name: 'Old Name', btn_type: 'toggle' }] },
+        once: true,
+      },
+      {
+        match: 'GET http://192.0.2.81/status',
+        body: {
+          cfg_changed_cnt: 1,
+          relays: [{ ison: false }],
+          inputs: [{ input: 0, event: '', event_cnt: 1 }],
+        },
+        once: true,
+      },
+      // Second poll: cfg_changed_cnt unchanged (1), toggle switch event_cnt increased -> must NOT re-read /settings or emit press.
+      {
+        match: 'GET http://192.0.2.81/status',
+        body: {
+          cfg_changed_cnt: 1,
+          relays: [{ ison: true }],
+          inputs: [{ input: 1, event: 'S', event_cnt: 2 }],
+        },
+        once: true,
+      },
+      // Third poll: cfg_changed_cnt bumped to 2 -> must refresh /settings and emit renamed capability.
+      {
+        match: 'GET http://192.0.2.81/status',
+        body: {
+          cfg_changed_cnt: 2,
+          relays: [{ ison: true }],
+          inputs: [{ input: 1, event: 'S', event_cnt: 2 }],
+        },
+        once: true,
+      },
+      {
+        match: 'GET http://192.0.2.81/settings',
+        body: { name: 'Porch Relay', relays: [{ name: 'Porch Light', btn_type: 'toggle' }] },
+        once: true,
+      },
+    ]);
+    const events = recordEvents();
+    const cfg = baseConfig({ host: '192.0.2.81', generation: 1, model: 'SHSW-1', app: null });
+    const inst = await startShellyInstance(ctx, cfg, events, { coiotHub: hub, gen1PollIntervalMs: 5_000 });
+
+    expect(inst.devices()[0]?.capabilities.find((c) => c.key === 'switch:0')?.name).toBe('Old Name');
+    expect(inst.devices()[0]?.capabilities.find((c) => c.key === 'input:0')?.kind).toBe('binary');
+
+    // Poll 2: unchanged cfg_changed_cnt -> no extra /settings call; binary input event_cnt++ -> no press event!
+    ctx.advance(5_000);
+    await flushAsync();
+    expect(ctx.calls.filter((c) => c.url.endsWith('/settings'))).toHaveLength(1);
+    expect(events.pressed).toHaveLength(0);
+    expect(inst.stateOf(cfg.mac, 'input:0')?.lastPressedAt).toBeUndefined();
+
+    // CoIoT 2103 on a binary (non-button) input must also NOT emit a press event!
+    hub.emit({
+      deviceType: 'SHSW-1',
+      mac: cfg.mac,
+      protocolVersion: 2,
+      validity: 600,
+      serial: 10,
+      values: [
+        [0, 2102, 'S'],
+        [0, 2103, 3],
+      ],
+    });
+    expect(events.pressed).toHaveLength(0);
+    expect(inst.stateOf(cfg.mac, 'input:0')?.lastPressedAt).toBeUndefined();
+
+    // Poll 3: cfg_changed_cnt bumped to 2 -> re-reads /settings and emits updated relay name!
+    const listsBefore = events.deviceLists.length;
+    ctx.advance(5_000);
+    await flushAsync();
+    expect(ctx.calls.filter((c) => c.url.endsWith('/settings'))).toHaveLength(2);
+    expect(events.deviceLists.length).toBeGreaterThan(listsBefore);
+    expect(inst.devices()[0]?.capabilities.find((c) => c.key === 'switch:0')?.name).toBe('Porch Light');
+
+    // CoIoT 9103 change (2 -> 3) triggers an immediate /settings refresh!
+    ctx.replies.push(
+      {
+        match: 'GET http://192.0.2.81/settings',
+        body: { name: 'Porch Relay', relays: [{ name: 'Front Porch', btn_type: 'toggle' }] },
+      },
+      {
+        match: 'GET http://192.0.2.81/status',
+        body: {
+          cfg_changed_cnt: 3,
+          relays: [{ ison: true }],
+          inputs: [{ input: 1, event: 'S', event_cnt: 3 }],
+        },
+      },
+    );
+    hub.emit({
+      deviceType: 'SHSW-1',
+      mac: cfg.mac,
+      protocolVersion: 2,
+      validity: 600,
+      serial: 11,
+      values: [[0, 9103, 3]],
+    });
+    await flushAsync();
+    expect(ctx.calls.filter((c) => c.url.endsWith('/settings'))).toHaveLength(3);
+    expect(inst.devices()[0]?.capabilities.find((c) => c.key === 'switch:0')?.name).toBe('Front Porch');
 
     await inst.stop();
   });
@@ -924,8 +1100,9 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     expect(ws.closed).toBe(true);
   });
 
-  it('closes the WebSocket on repeated 401 auth failure, falls back to HTTP polling, and reports health from HTTP', async () => {
+  it('backs off to 5-minute probes on 401 auth_revoked without WS reconnects or mDNS searches, and recovers when auth works again', async () => {
     const sockets: FakeWebSocket[] = [];
+    let mdnsCalls = 0;
     const challengeHeader =
       'Digest qop="auth", realm="shellyplus1-aabbccddeeff", nonce="httpnonce1", algorithm=SHA-256';
     const ctx = fakeContext([
@@ -945,18 +1122,17 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
         body: { 'switch:0': { id: 0, output: false } },
         once: true,
       },
-      // After password changes on device, both WS retry and HTTP fallback get 401.
+      // After password changes on device, HTTP GetConfig keeps answering 401.
       {
         match: 'GET http://192.0.2.72/rpc/Shelly.GetConfig',
         status: 401,
         headers: { 'WWW-Authenticate': challengeHeader },
       },
-      {
-        match: 'GET http://192.0.2.72/rpc/Shelly.GetStatus',
-        status: 401,
-        headers: { 'WWW-Authenticate': challengeHeader },
-      },
     ]);
+    ctx.mdns = async () => {
+      mdnsCalls += 1;
+      return [];
+    };
     const events = recordEvents();
     const cfg = baseConfig({
       host: '192.0.2.72',
@@ -972,8 +1148,9 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
         sockets.push(ws);
         return ws;
       },
-      reconnectBaseMs: 60_000,
+      reconnectBaseMs: 2_000,
       gen2FallbackPollMs: 30_000,
+      authRetryMs: 5 * 60_000,
     });
 
     const ws0 = must(sockets[0], 'ws0');
@@ -996,12 +1173,55 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     expect(ws0.sent).toHaveLength(2);
     expect(ws0.closed).toBe(false);
 
-    // Retry fails with a second 401 -> socket closes immediately, falls back to HTTP polling, and HTTP 401 reports health(false)!
+    // Retry fails with a second 401 -> socket closes, HTTP GetConfig sees 401 (skips GetStatus!),
+    // reports health(false, 'auth_revoked'), schedules NO WebSocket reconnect, and performs NO mDNS search!
+    const callsBeforeFallback = ctx.calls.length;
     const req2 = JSON.parse(must(ws0.sent[1], 'req2'));
     ws0.emitMessage({ ...ws401, id: req2.id });
     await flushAsync();
     expect(ws0.closed).toBe(true);
     expect(events.healths).toEqual([false]);
+    expect(events.healthReasons).toEqual(['auth_revoked']);
+    const fallbackCalls = ctx.calls.slice(callsBeforeFallback);
+    expect(fallbackCalls.every((c) => c.url.endsWith('/rpc/Shelly.GetConfig'))).toBe(true);
+    expect(fallbackCalls.some((c) => c.url.endsWith('/rpc/Shelly.GetStatus'))).toBe(false);
+
+    // Advance 4m30s (nine 30s ticks): ZERO HTTP attempts, ZERO WS reconnects, ZERO mDNS probes!
+    const callsAfterRevoke = ctx.calls.length;
+    ctx.advance(4.5 * 60_000);
+    await flushAsync();
+    expect(ctx.calls.length).toBe(callsAfterRevoke);
+    expect(sockets).toHaveLength(1);
+    expect(mdnsCalls).toBe(0);
+
+    // Advance another 30s (5 min total): exactly ONE GetConfig auth probe (1 challenge + 1 digest attempt), still no WS/mDNS!
+    ctx.advance(30_000);
+    await flushAsync();
+    const probeCalls = ctx.calls.slice(callsAfterRevoke);
+    expect(probeCalls).toHaveLength(2);
+    expect(probeCalls.every((c) => c.url.endsWith('/rpc/Shelly.GetConfig'))).toBe(true);
+    expect(sockets).toHaveLength(1);
+    expect(mdnsCalls).toBe(0);
+    expect(events.healths).toEqual([false]);
+
+    // When auth works again at the next 5-minute check, health recovers to true and WebSocket reconnects!
+    ctx.replies.length = 0;
+    ctx.replies.push(
+      {
+        match: 'GET http://192.0.2.72/rpc/Shelly.GetConfig',
+        body: { sys: { device: { name: 'Locked Relay' } }, 'switch:0': { id: 0 } },
+      },
+      {
+        match: 'GET http://192.0.2.72/rpc/Shelly.GetStatus',
+        body: { 'switch:0': { id: 0, output: true } },
+      },
+    );
+    ctx.advance(5 * 60_000);
+    await flushAsync();
+    expect(events.healths).toEqual([false, true]);
+    expect(events.healthReasons).toEqual(['auth_revoked', undefined]);
+    expect(sockets).toHaveLength(2);
+    expect(inst.stateOf(cfg.mac, 'switch:0')?.on).toBe(true);
 
     await inst.stop();
   });
@@ -1478,6 +1698,62 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     await inst.stop();
   });
 
+  it('retries outbound WebSocket registration with exponential backoff (5s -> 10s) after late listen errors and recovers health', async () => {
+    const outboundHub = new FakeOutboundWsHub();
+    outboundHub.failNextRegistrations = 2;
+    const token = '1234567890abcdef1234567890abcdef';
+    const ctx = Object.assign(fakeContext([]), {
+      listenerPorts: [45100] as readonly number[],
+      localAddress: '10.100.0.10',
+    });
+    const events = recordEvents();
+    const cfg = baseConfig({
+      host: '192.0.2.75',
+      deviceId: 'shellyhtg3-aabbccddeeff',
+      generation: 3,
+      model: 'S3SN-0U12A',
+      app: 'HTG3',
+      sleepy: true,
+      wakeIntervalSec: 7200,
+      outboundWsToken: token,
+      outboundWsUrl: `ws://10.100.0.10:45100/shelly/${token}`,
+    });
+
+    const inst = await startShellyInstance(ctx, cfg, events, {
+      outboundWsHub: outboundHub,
+      listenRetryBaseMs: 5_000,
+      listenRetryMaxMs: 300_000,
+    });
+    // Attempt 1 failed -> health false.
+    expect(outboundHub.registerCount).toBe(1);
+    expect(events.healths).toEqual([false]);
+
+    // Backoff 5s -> attempt 2 fires at +5s and fails too.
+    ctx.advance(4_999);
+    expect(outboundHub.registerCount).toBe(1);
+    ctx.advance(1);
+    expect(outboundHub.registerCount).toBe(2);
+    expect(events.healths).toEqual([false]);
+
+    // Backoff doubles to 10s -> attempt 3 fires at +10s, binds cleanly, recovers health, and receives pushes!
+    ctx.advance(9_999);
+    expect(outboundHub.registerCount).toBe(2);
+    ctx.advance(1);
+    expect(outboundHub.registerCount).toBe(3);
+    expect(outboundHub.entries).toHaveLength(1);
+    expect(events.healths).toEqual([false, true]);
+
+    outboundHub.push(token, {
+      src: 'shellyhtg3-aabbccddeeff',
+      method: 'NotifyFullStatus',
+      params: { 'temperature:0': { id: 0, tC: 22.1 } },
+    });
+    expect(inst.stateOf(cfg.mac, 'temperature:0')?.temperature).toBe(22.1);
+
+    await inst.stop();
+    expect(outboundHub.entries).toHaveLength(0);
+  });
+
   it('treats Shelly i4 Gen3 (S3SN-0024X) as mains-powered with live WebSocket button events', async () => {
     const sockets: FakeWebSocket[] = [];
     const ctx = fakeContext([
@@ -1787,8 +2063,27 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
                 last_updated_ts: Math.floor(Date.UTC(2026, 0, 15, 12, 0, 0) / 1000),
               },
             },
+            // Idle BLU Button1 (button + battery only) must never expire while unpressed.
+            {
+              key: 'bthomedevice:202',
+              config: { id: 202, addr: 'AA:BB:CC:44:55:66', name: 'Bedside Button' },
+              status: {
+                id: 202,
+                battery: 95,
+                last_updated_ts: Math.floor(Date.UTC(2026, 0, 15, 12, 0, 0) / 1000),
+              },
+            },
+            {
+              key: 'bthomesensor:212',
+              config: { id: 212, addr: 'AA:BB:CC:44:55:66', obj_id: 58, idx: 0, name: null },
+              status: {
+                id: 212,
+                value: null,
+                last_updated_ts: Math.floor(Date.UTC(2026, 0, 15, 12, 0, 0) / 1000),
+              },
+            },
           ],
-          total: 3,
+          total: 5,
         },
       },
     ]);
@@ -1819,6 +2114,7 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
       unit: '°',
     });
     expect(inst.stateOf('blu:AABBCC112233', 'bthomesensor:210')?.available).toBe(true);
+    expect(inst.stateOf('blu:AABBCC445566', 'bthomesensor:212')?.available).toBe(true);
 
     // Keep gateway WS open; after 36h (1.5x 24h) BLU sensor stays available within 2.2x margin.
     const ws0 = must(sockets[0], 'ws0');
@@ -1827,20 +2123,28 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     await flushAsync();
     expect(inst.stateOf('blu:AABBCC112233', 'bthomesensor:210')?.available).toBe(true);
 
-    // After 54 hours (> 52.8h = 2.2x 24h) with no BLU beacon, BLU sensor marks unavailable while gateway stays healthy.
+    // After 54 hours (> 52.8h = 2.2x 24h) with no BLU beacon: window sensor expires, while idle BLU Button1 stays available!
     ctx.advance(18 * 3_600_000);
     await flushAsync();
     expect(events.healths).toEqual([]);
     expect(inst.stateOf('blu:AABBCC112233', 'bthomesensor:210')?.available).toBe(false);
     expect(inst.stateOf('blu:AABBCC112233', 'bthomesensor:210')?.stale).toBe(true);
+    expect(inst.stateOf('blu:AABBCC445566', 'bthomesensor:212')).toMatchObject({
+      available: true,
+      stale: false,
+    });
 
-    // An unrelated gateway NotifyStatus must not falsely mark the expired BLU sensor available again.
+    // An unrelated gateway NotifyStatus keeps the expired window sensor unavailable and the idle BLU button available.
     ws0.emitMessage({
       method: 'NotifyStatus',
       params: { 'pm1:0': { id: 0, apower: 900 } },
     });
     expect(inst.stateOf(cfg.mac, 'pm1:0:power')?.powerW).toBe(900);
     expect(inst.stateOf('blu:AABBCC112233', 'bthomesensor:210')?.available).toBe(false);
+    expect(inst.stateOf('blu:AABBCC445566', 'bthomesensor:212')).toMatchObject({
+      available: true,
+      stale: false,
+    });
 
     // Aborting ctx.signal closes WS cleanly.
     ctx.abort();
