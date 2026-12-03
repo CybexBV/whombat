@@ -255,7 +255,9 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
       businessOf(snap, ask.burrowId, row.adminId),
     ]);
     if (view.problems.length)
-      throw financeError('proposal_problems', 'This booking can’t be posted yet.', { problems: view.problems });
+      throw financeError('proposal_problems', 'This booking can’t be posted yet.', {
+        problems: view.problems,
+      });
     const currency = admin?.currency ?? 'EUR';
     // Nor one that no longer fits its invoice, its bank line or what is open: the assistant drafts it again first.
     await checkDraftFits(snap, row, currency);

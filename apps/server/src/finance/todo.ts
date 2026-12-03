@@ -146,7 +146,11 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
         .where(
           and(
             eq(financeDossiers.burrowId, burrowId),
-            ...(staging ? [isNull(financeDossiers.adminId)] : adminId ? [eq(financeDossiers.adminId, adminId)] : []),
+            ...(staging
+              ? [isNull(financeDossiers.adminId)]
+              : adminId
+                ? [eq(financeDossiers.adminId, adminId)]
+                : []),
             or(
               inArray(financeDossiers.status, WAITING_DOSSIERS),
               // A copy waits only through its question; it is read so the question has its day.
@@ -518,7 +522,10 @@ async function fill(
   }
   const lineOf = new Map<string, FinanceBankLine>();
   for (const row of pageLineRows) {
-    lineOf.set(row.id, toFinanceBankLine(row, protocolMinor, guards ? (notesByLine.get(row.id) ?? []) : undefined));
+    lineOf.set(
+      row.id,
+      toFinanceBankLine(row, protocolMinor, guards ? (notesByLine.get(row.id) ?? []) : undefined),
+    );
   }
   const summaries = new Map(summariesList.map((s) => [s.id, s]));
   const summary = (id: string | null): FinanceDossierSummary | null =>
@@ -557,7 +564,9 @@ async function fill(
       related: related && (related.dossier || related.bankLine) ? related : null,
       ...(guards
         ? {
-            draftAccount: proposal ? pickDraftAccount(proposal, accountsByAdmin.get(proposal.administrationId)) : null,
+            draftAccount: proposal
+              ? pickDraftAccount(proposal, accountsByAdmin.get(proposal.administrationId))
+              : null,
           }
         : {}),
     };

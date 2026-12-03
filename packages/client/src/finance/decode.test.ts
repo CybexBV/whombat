@@ -61,7 +61,9 @@ const FinanceTodoList35 = z.object({
 const FinanceBankLinesList35 = z.object({
   lines: z.array(FinanceBankLine35),
   nextCursor: z.string().nullable(),
-  waiting: z.array(z.object({ bankAccountId: FinanceBankAccountId, count: z.number().int().min(0) })).optional(),
+  waiting: z
+    .array(z.object({ bankAccountId: FinanceBankAccountId, count: z.number().int().min(0) }))
+    .optional(),
   proposals: z.array(FinanceProposal35).optional(),
 });
 const FinanceProposalsList35 = z.object({
@@ -81,7 +83,10 @@ const FinanceBankActAnswer35 = z.object({
 });
 const FinanceDossierAnswer35 = z.object({
   dossier: FinanceDossier,
-  payment: z.object({ bankLine: FinanceBankLine35, proposal: FinanceProposal35.nullable() }).nullable().optional(),
+  payment: z
+    .object({ bankLine: FinanceBankLine35, proposal: FinanceProposal35.nullable() })
+    .nullable()
+    .optional(),
 });
 const FinanceOpenItemsList35 = z.object({
   items: z.array(OpenItem35),
@@ -382,7 +387,11 @@ describe('Finance minor 36 answers decoded with minor 35 schemas', () => {
       name: 'finance.proposalsApprove',
       schema36: F.proposalsApprove.response,
       schema35: FinanceProposalPosted35,
-      payload: { proposal: { ...proposal36, status: 'posted' as const, entryId: ENTRY_ID }, entry: entry36, replay: false },
+      payload: {
+        proposal: { ...proposal36, status: 'posted' as const, entryId: ENTRY_ID },
+        entry: entry36,
+        replay: false,
+      },
     },
     {
       name: 'finance.bankAct',

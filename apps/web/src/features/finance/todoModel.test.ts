@@ -277,10 +277,10 @@ describe('a To do row', () => {
     );
     expect(edited.line).toContain('fin.todo.origin.edited');
 
-    const legacy = todoRow(
-      item({ group: 'ready', kind: 'draft', bankLine: line(), proposal: base }),
-      { ...ctx, guardsOn: false },
-    );
+    const legacy = todoRow(item({ group: 'ready', kind: 'draft', bankLine: line(), proposal: base }), {
+      ...ctx,
+      guardsOn: false,
+    });
     expect(legacy.line).toContain('fin.todo.everyMonth');
   });
 

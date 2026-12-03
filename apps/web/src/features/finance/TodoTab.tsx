@@ -183,7 +183,9 @@ function TodoSection({
   onStopped: (words: string | null) => void;
   /** Draft rows Book all passed over because they now need a look (`needs_look`), keyed by row key. */
   skipped: Record<string, string>;
-  onSkipped: (next: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>)) => void;
+  onSkipped: (
+    next: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>),
+  ) => void;
   more: ReactNode;
   fmt: FinanceFormat;
 }) {

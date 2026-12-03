@@ -133,7 +133,8 @@ export async function withProblems(
       charts.set(a.adminId, chart);
     }
     return rows.map((row) => {
-      if (row.status !== 'draft' && row.status !== 'approved') return toFinanceProposal(row, [], protocolMinor);
+      if (row.status !== 'draft' && row.status !== 'approved')
+        return toFinanceProposal(row, [], protocolMinor);
       const problems: ProposalProblem[] = proposalProblems(
         row.lines,
         {

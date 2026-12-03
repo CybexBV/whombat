@@ -493,7 +493,11 @@ export function proposalItemInfo(draft: LookDraft, snapshot: LookSnapshot): Prop
     seen.add(dedupe);
     const journal = snapshot.journalItems.get(itemReservationKey(draft.adminId, side, l.itemRef));
     const cpId =
-      journal?.counterpartyId ?? l.counterpartyId ?? partyOfItemRef(l.itemRef) ?? draft.counterpartyId ?? null;
+      journal?.counterpartyId ??
+      l.counterpartyId ??
+      partyOfItemRef(l.itemRef) ??
+      draft.counterpartyId ??
+      null;
     const counterpartyName = cpId ? (snapshot.counterpartiesById.get(cpId)?.name ?? null) : null;
     const invoiceNumber = journal?.invoiceNumber ?? draft.invoiceNumber ?? invoiceNumberOfRef(l.itemRef);
     out.push({

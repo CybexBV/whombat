@@ -64,7 +64,9 @@ export async function computeBankLineNotes(
   const missingOwnAdmins = preloaded.ownAccounts ? [] : newAdminIds;
 
   const [extraBounds, extraOwn] = await Promise.all([
-    missingBoundsAdmins.length > 0 ? postingBounds(db, missingBoundsAdmins) : new Map<string, PostingBounds>(),
+    missingBoundsAdmins.length > 0
+      ? postingBounds(db, missingBoundsAdmins)
+      : new Map<string, PostingBounds>(),
     missingOwnAdmins.length > 0 ? ownBankAccounts(db, missingOwnAdmins) : new Map<string, OwnBankAccount[]>(),
   ]);
 
@@ -130,7 +132,9 @@ export async function computeBankLineNotes(
   const openAfterByAdmin = new Map<string, OpenItemRow[]>();
   const settledByAdmin = new Map<string, SettledItemFacts[]>();
   if (settledAdminIds.length > 0) {
-    const preCovered = preloaded.reservations ? (preloaded.reservationAdminIds ?? new Set<string>()) : new Set<string>();
+    const preCovered = preloaded.reservations
+      ? (preloaded.reservationAdminIds ?? new Set<string>())
+      : new Set<string>();
     const preItems = allOpenBefore.filter((i) => preCovered.has(i.administrationId));
     const freshItems = allOpenBefore.filter((i) => !preCovered.has(i.administrationId));
     const openAfter: OpenItemRow[] = [];

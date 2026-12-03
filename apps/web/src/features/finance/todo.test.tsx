@@ -132,9 +132,17 @@ describe('To do', () => {
                 message: 'needs_look',
                 details: {
                   code: 'needs_look',
-                  reason: { code: 'other_counterparty_iban', counterpartyId: 'fcp_x', counterpartyName: 'Other BV' },
+                  reason: {
+                    code: 'other_counterparty_iban',
+                    counterpartyId: 'fcp_x',
+                    counterpartyName: 'Other BV',
+                  },
                   reasons: [
-                    { code: 'other_counterparty_iban', counterpartyId: 'fcp_x', counterpartyName: 'Other BV' },
+                    {
+                      code: 'other_counterparty_iban',
+                      counterpartyId: 'fcp_x',
+                      counterpartyName: 'Other BV',
+                    },
                   ],
                 },
               },
@@ -186,7 +194,9 @@ describe('To do', () => {
     const current = open('/finance/todo', { protocolMinor: FINANCE_GUARDS_MINOR });
     const choice = await section('Your choice');
     await waitFor(() => expect(rowsOf(choice).length).toBe(5));
-    const bankRow = rowsOf(choice).find((r) => r.textContent?.includes('Example Trading B.V.')) as HTMLElement;
+    const bankRow = rowsOf(choice).find((r) =>
+      r.textContent?.includes('Example Trading B.V.'),
+    ) as HTMLElement;
     await user.click(within(bankRow).getByRole('button', { name: 'Make a booking' }));
     await waitFor(() =>
       expect(current.calls.find((c) => c.path.startsWith(`${FIN}/bank/lines/`))?.body).toEqual({

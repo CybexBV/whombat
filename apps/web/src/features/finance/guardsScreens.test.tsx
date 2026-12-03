@@ -63,7 +63,9 @@ describe('Bank tab guards', () => {
               edited: false,
               version: 1,
               refuses: true,
-              lookReasons: [{ code: 'item_not_in_books' as const, itemRef: 'fcp_1:2026-9', side: 'payable' as const }],
+              lookReasons: [
+                { code: 'item_not_in_books' as const, itemRef: 'fcp_1:2026-9', side: 'payable' as const },
+              ],
             };
           }
           if (p1 && p.id === p1.id) {
@@ -109,20 +111,22 @@ describe('Bank tab guards', () => {
       },
     });
 
-    await waitFor(() => expect(document.querySelector('[data-look-reason="item_not_in_books"]')).toBeTruthy());
+    await waitFor(() =>
+      expect(document.querySelector('[data-look-reason="item_not_in_books"]')).toBeTruthy(),
+    );
 
     // Refused draft: Book hidden, Choose… shown, origin subtitle reads answer (not "every month").
-    const refusedRow = (document.querySelector('[data-look-reason="item_not_in_books"]') as HTMLElement).closest(
-      '[data-bank-line]',
-    ) as HTMLElement;
+    const refusedRow = (
+      document.querySelector('[data-look-reason="item_not_in_books"]') as HTMLElement
+    ).closest('[data-bank-line]') as HTMLElement;
     expect(refusedRow.querySelector('[data-book]')).toBeNull();
     expect(within(refusedRow).getByRole('button', { name: 'Choose…' })).toBeTruthy();
     expect(refusedRow.querySelector('[data-draft-origin]')?.textContent).toBe('Chosen by you');
 
     // Non-refusal note: Book stays usable alongside Choose…, edited draft says Changed by hand.
-    const noteRow = (document.querySelector('[data-look-reason="another_draft_first"]') as HTMLElement).closest(
-      '[data-bank-line]',
-    ) as HTMLElement;
+    const noteRow = (
+      document.querySelector('[data-look-reason="another_draft_first"]') as HTMLElement
+    ).closest('[data-bank-line]') as HTMLElement;
     expect(noteRow.querySelector('[data-book]')).toBeTruthy();
     expect(within(noteRow).getByRole('button', { name: 'Choose…' })).toBeTruthy();
     expect(noteRow.querySelector('[data-draft-origin]')?.textContent).toBe('Changed by hand');
@@ -164,7 +168,12 @@ describe('Bank tab guards', () => {
         };
         const updatedProposals = (data.proposals ?? []).map((p, i) =>
           i === 0
-            ? { ...p, madeBy: 'rule' as const, origin: { kind: 'answer' as const, answer: 'vat' as const }, edited: true }
+            ? {
+                ...p,
+                madeBy: 'rule' as const,
+                origin: { kind: 'answer' as const, answer: 'vat' as const },
+                edited: true,
+              }
             : p,
         );
         return jsonAnswer({ ...data, proposals: updatedProposals });
@@ -225,7 +234,9 @@ describe('Edit draft item display and drop', () => {
       },
     });
 
-    await waitFor(() => expect(document.querySelector('[data-look-reason="item_not_in_books"]')).toBeTruthy());
+    await waitFor(() =>
+      expect(document.querySelector('[data-look-reason="item_not_in_books"]')).toBeTruthy(),
+    );
     const row = (document.querySelector('[data-look-reason="item_not_in_books"]') as HTMLElement).closest(
       '[data-bank-line]',
     ) as HTMLElement;
@@ -245,7 +256,9 @@ describe('Edit draft item display and drop', () => {
     expect(dialog.querySelector('[data-line-item]')).toBeNull();
 
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH' && c.path.includes('/proposals/'))).toBeTruthy());
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH' && c.path.includes('/proposals/'))).toBeTruthy(),
+    );
     const patch = calls.find((c) => c.method === 'PATCH' && c.path.includes('/proposals/'))?.body as {
       lines: { accountCode: string; itemRef: string | null }[];
     };
@@ -309,7 +322,9 @@ describe('DossierScreen and JournalTab look reasons', () => {
                 edited: true,
                 version: 2,
                 refuses: true,
-                lookReasons: [{ code: 'item_not_open' as const, itemRef: 'fcp_1:2026-1', side: 'payable' as const }],
+                lookReasons: [
+                  { code: 'item_not_open' as const, itemRef: 'fcp_1:2026-1', side: 'payable' as const },
+                ],
               }
             : p,
         );

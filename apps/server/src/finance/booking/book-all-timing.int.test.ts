@@ -522,29 +522,35 @@ describe('A1 timing and scale bounds', () => {
   it('counts pre-start lines apart and filters TODO_SCAN by business so old or other-business lines never push current ones off To do', async () => {
     // Insert 5,100 pre-start `new` lines in `busyAdmin` with older `createdAt` than every current line.
     const earlier = new Date('2025-06-01T08:00:00Z');
-    const preStartLines: Array<typeof financeBankLines.$inferInsert> = Array.from({ length: 5_100 }, (_, i) => ({
-      id: newId('financeBankLine'),
-      burrowId: TEST_BURROW_ID,
-      statementId: busyStmtId,
-      bankAccountId: busyBankAccountId,
-      adminId: busyAdmin,
-      bookingDate: '2025-06-01',
-      amount: -500,
-      currency: 'EUR',
-      counterpartyName: 'Old Vendor',
-      counterpartyIban: null,
-      description: `Pre-start line ${i}`,
-      lineHash: `pre-start-${i}`,
-      status: 'new',
-      createdAt: earlier,
-      updatedAt: earlier,
-    }));
+    const preStartLines: Array<typeof financeBankLines.$inferInsert> = Array.from(
+      { length: 5_100 },
+      (_, i) => ({
+        id: newId('financeBankLine'),
+        burrowId: TEST_BURROW_ID,
+        statementId: busyStmtId,
+        bankAccountId: busyBankAccountId,
+        adminId: busyAdmin,
+        bookingDate: '2025-06-01',
+        amount: -500,
+        currency: 'EUR',
+        counterpartyName: 'Old Vendor',
+        counterpartyIban: null,
+        description: `Pre-start line ${i}`,
+        lineHash: `pre-start-${i}`,
+        status: 'new',
+        createdAt: earlier,
+        updatedAt: earlier,
+      }),
+    );
     await insertInChunks(preStartLines, 1_000, (chunk) => db().insert(financeBankLines).values(chunk));
 
     // Current lines in `busyAdmin` still appear in `choice`, and pre-start lines appear in `look` with `before_start`.
     const busyChoice = await get(`/todo?administrationId=${busyAdmin}&group=choice&limit=50`);
     expect(busyChoice.statusCode, busyChoice.body).toBe(200);
-    const busyChoiceBody = busyChoice.json() as { items: Array<{ bankLine?: { bookingDate: string } }>; counts: { choice: number; look: number } };
+    const busyChoiceBody = busyChoice.json() as {
+      items: Array<{ bankLine?: { bookingDate: string } }>;
+      counts: { choice: number; look: number };
+    };
     expect(busyChoiceBody.items.length).toBe(50);
     expect(busyChoiceBody.items.every((i) => (i.bankLine?.bookingDate ?? '') >= '2026-01-01')).toBe(true);
     expect(busyChoiceBody.counts.choice).toBeGreaterThanOrEqual(4_800);
@@ -554,7 +560,9 @@ describe('A1 timing and scale bounds', () => {
     const busyLookBody = busyLook.json() as {
       items: Array<{ bankLine?: { notes?: Array<{ code: string }> } }>;
     };
-    expect(busyLookBody.items.some((i) => i.bankLine?.notes?.some((n) => n.code === 'before_start'))).toBe(true);
+    expect(busyLookBody.items.some((i) => i.bankLine?.notes?.some((n) => n.code === 'before_start'))).toBe(
+      true,
+    );
 
     // Entity 49 sits behind 10,000+ lines in other businesses, yet SQL business filtering returns all 100 of its lines.
     const extraChoice = await get(`/todo?administrationId=${lastExtraAdmin}&group=choice&limit=50`);

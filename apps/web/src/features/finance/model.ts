@@ -1045,7 +1045,8 @@ export type RefusalKey =
 export function refusalKey(refusal: Pick<FinanceRefusal, 'code' | 'status' | 'reason'> | null): RefusalKey {
   if (!refusal) return 'fin.err.failed';
   if (refusal.code === 'look_timeout') return 'fin.err.look_timeout';
-  if (refusal.code === 'proposal_problems' && refusal.reason === 'before_start') return 'fin.err.before_start';
+  if (refusal.code === 'proposal_problems' && refusal.reason === 'before_start')
+    return 'fin.err.before_start';
   if (
     (refusal.code === 'closed_period' || refusal.code === 'proposal_problems') &&
     refusal.reason === 'closed_period'

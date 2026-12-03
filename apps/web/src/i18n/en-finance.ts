@@ -1045,7 +1045,8 @@ export const EN_FINANCE = {
   // Live look reasons, bank-line notes, draft origins and edit-draft item labels
   'fin.look.item_not_in_books': 'Its invoice isn’t in the books yet: book it first.',
   'fin.look.item_not_open': 'Its invoice is paid, credited or no longer in the books: choose again.',
-  'fin.look.bank_line_mismatch': 'This draft doesn’t book the bank line as the statement has it: choose again.',
+  'fin.look.bank_line_mismatch':
+    'This draft doesn’t book the bank line as the statement has it: choose again.',
   'fin.look.draft_outdated': 'This draft no longer fits: choose again.',
   'fin.look.dossier_not_ready': 'Answer this document’s questions first.',
   'fin.look.own_account_line':
@@ -1057,7 +1058,8 @@ export const EN_FINANCE = {
   'fin.look.many_documents': '{count} documents share this number: check which this pays.',
   'fin.look.batch_line': 'This payment holds {count} payments: check what it pays.',
   'fin.look.fee_names_party': 'This looks like a fee, but it names {party}: check it.',
-  'fin.look.other_counterparty_iban': 'This account belongs to {party}: check that this is the right invoice.',
+  'fin.look.other_counterparty_iban':
+    'This account belongs to {party}: check that this is the right invoice.',
   'fin.lineNote.before_start': 'Before this business’s first day: Not to book.',
   'fin.lineNote.before_start.canChange':
     'Before this business’s first day: Not to book, or change the first day in Settings.',

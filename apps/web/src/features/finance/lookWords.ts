@@ -113,7 +113,9 @@ export function draftOriginSubtitle(
           : t('fin.todo.origin.bank_fee', { day })
         : t('fin.bank.origin.bank_fee');
     case 'own_transfer':
-      return place === 'todo' ? t('fin.todo.origin.own_transfer', { day }) : t('fin.bank.origin.own_transfer');
+      return place === 'todo'
+        ? t('fin.todo.origin.own_transfer', { day })
+        : t('fin.bank.origin.own_transfer');
     case 'fallback':
       return place === 'todo' ? t('fin.todo.origin.fallback', { day }) : t('fin.bank.origin.fallback');
     case 'answer':
@@ -128,7 +130,9 @@ export function draftOriginSubtitle(
           ? t('fin.todo.origin.manualAssistant', { day, assistant })
           : t('fin.bank.origin.manualAssistant', { assistant });
       }
-      return place === 'todo' ? t('fin.todo.origin.manualPerson', { day }) : t('fin.bank.origin.manualPerson');
+      return place === 'todo'
+        ? t('fin.todo.origin.manualPerson', { day })
+        : t('fin.bank.origin.manualPerson');
   }
 }
 

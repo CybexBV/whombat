@@ -587,7 +587,9 @@ describe('live look reasons, bank-line notes, draftAccount and minor-35 gating',
       proposal: {
         refuses: true,
         lookReasons: [{ code: 'item_not_in_books', itemRef: missingRef, side: 'payable' }],
-        items: [{ itemRef: missingRef, side: 'payable', counterpartyName: 'Acme Supplies B.V.', inBooks: false }],
+        items: [
+          { itemRef: missingRef, side: 'payable', counterpartyName: 'Acme Supplies B.V.', inBooks: false },
+        ],
       },
     });
 
