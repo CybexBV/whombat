@@ -510,6 +510,17 @@ describe('reading the label', () => {
     expect(await item('m-fault')).toMatchObject({ status: 'retry', attempts: 1 });
   });
 
+  it('buys a new sign-in once when Google refuses the one a long read started with', async () => {
+    deliver('m-signed-out', { labels: [label] });
+    vi.spyOn(fake, 'mailAttachment').mockRejectedValueOnce(
+      new GoogleApiError(401, 'Invalid credentials', 'unauthorized'),
+    );
+    const signIn = vi.spyOn(t.services.google.tokens, 'accessFor');
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    expect(await item('m-signed-out')).toMatchObject({ status: 'stored', attempts: 0 });
+    expect(signIn).toHaveBeenCalledWith(accountId, 'google', { forceRefresh: true });
+  });
+
   it('stores at most 50 documents of one message and goes on with the folder', async () => {
     const many = Array.from({ length: 52 }, (_, i) => ({
       id: `p${i}`,

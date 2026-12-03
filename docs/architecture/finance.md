@@ -534,7 +534,8 @@ It never sends, marks, moves or labels anything.
   that ends the run where it is: the message being read gets no record and the place doesn't move, so the next run
   reads it. The source shows `unavailable` only when the rate limit lasted half an hour without the reading moving on.
   A fault (408, 5xx) that outlasts the waits is a failed read of that message, so one message can't hold up the
-  folder.
+  folder. A run that outlives the sign-in it started with (Google refuses it with a 401; its sign-ins last an hour)
+  buys a new one once and asks again.
 - **Quiet polls write nothing.** When Gmail's history only moved, the place is saved at most once an hour.
 - **The owner's change wins.** A write of the reader names the source's `updatedAt` as it read it. When the owner
   changed the source meanwhile (a backfill, another folder), the write is refused and the reader starts again from the
