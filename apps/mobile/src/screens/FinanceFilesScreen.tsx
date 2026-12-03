@@ -14,7 +14,9 @@ import { financeFilesCopy } from '@whombat/client/finance/files';
 import { useFinanceArchive, useFinanceArchiveFolder, useFinanceUpload } from '@whombat/client/finance/react';
 import { useFinanceStatus } from '@whombat/client/finance/status';
 import { invalidateFinance } from '@whombat/client/query';
+import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceArchiveEntry, FinanceArchiveFolder } from '@whombat/core/contracts';
+import { FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
@@ -31,7 +33,7 @@ import {
   financeEntryRow,
   financeShelfView,
 } from '../data/financeFiles';
-import { preparePhotos } from '../data/photoUpload';
+import { prepareFinancePhotos } from '../data/photoUpload';
 import { useFilesSpace } from '../data/useFiles';
 import { useI18n, useMobileT } from '../i18n';
 import { expoFileApi } from '../managed/expoFiles';
@@ -253,6 +255,8 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
 
   /* Adding ------------------------------------------------------------------------------------- */
   const add: FinanceAdd | null = financeAddFor(place, rawLocale);
+  // A box that knows receipts takes a photo added outside a folder, and anything in Receipts, as a receipt.
+  const receipts = protocolAtLeast(useSessionProtocol(), FINANCE_RECEIPTS_MINOR);
   const finance = useFinanceUpload(slug);
   const [adding, setAdding] = useState<Adding[]>([]);
   const aborts = useRef(new Map<string, AbortController>());
@@ -265,7 +269,7 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
   const change = (id: string, patch: Partial<Adding>) =>
     setAdding((list) => list.map((a) => (a.id === id ? { ...a, ...patch } : a)));
 
-  const addFiles = (files: readonly PickedFile[]) => {
+  const addFiles = (files: readonly PickedFile[], photo = false) => {
     if (!add) return;
     for (const file of files) {
       const id = `add-${++nextId}`;
@@ -279,7 +283,10 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
       const source = fileChunkSource(expoFileApi, file, rawLocale);
       const upload = (s: Parameters<typeof finance.upload>[0], o: Parameters<typeof finance.upload>[1]) =>
         finance.upload(s, { ...o, signal: controller.signal });
-      addToFinance(upload, source, place, (p) => change(id, { progress: p.total ? p.sent / p.total : 0 }))
+      addToFinance(upload, source, place, (p) => change(id, { progress: p.total ? p.sent / p.total : 0 }), {
+        photo,
+        receipts,
+      })
         .then(() => change(id, { state: 'done', progress: 1, note: add.done }))
         .catch(() => {
           if (controller.signal.aborted) return;
@@ -297,7 +304,22 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
     setAdding((list) => list.filter((a) => a.id !== id));
   };
 
-  // A photo goes up as the chat's do: the system camera or photo picker, scaled to 2048px JPEG when it is larger.
+  // A photo is always converted to JPEG first (scaled to 2048px when larger), so no EXIF leaves the phone; one that
+  // can't be converted isn't sent, and its row says so.
+  const addPhotos = (picked: { files: PickedFile[]; failed: string[] }) => {
+    addFiles(picked.files, true);
+    for (const name of picked.failed)
+      setAdding((list) => [
+        ...list,
+        {
+          id: `add-${++nextId}`,
+          name,
+          progress: 0,
+          state: 'failed',
+          note: tMobile('screens2.financeFiles.notConverted', { name }),
+        },
+      ]);
+  };
   const takePhoto = async () => {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
@@ -315,7 +337,7 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
     }
     const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], exif: false, quality: 1 });
     if (result.canceled) return;
-    addFiles(await preparePhotos(result.assets, new Date(), rawLocale));
+    addPhotos(await prepareFinancePhotos(result.assets, new Date(), rawLocale));
   };
   const pickPhotos = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -326,7 +348,7 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
       quality: 1,
     });
     if (result.canceled) return;
-    addFiles(await preparePhotos(result.assets, new Date(), rawLocale));
+    addPhotos(await prepareFinancePhotos(result.assets, new Date(), rawLocale));
   };
   const pickFiles = async () => {
     const result = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });

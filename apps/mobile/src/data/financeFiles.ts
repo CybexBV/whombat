@@ -9,6 +9,7 @@ import {
   financeDocumentsCount,
   financeFilesCopy,
   financeFolderName,
+  type ShelfUploadKind,
   shelfBusiness,
   shelfBusinessKey,
   shelfBusinessName,
@@ -203,8 +204,16 @@ export interface FinanceAdd {
   done: string;
 }
 
-export function financeAddFor(place: FinanceShelfPlace, locale?: string | null): FinanceAdd | null {
-  const purpose = shelfUploadPurpose(place);
+/**
+ * What adding at a place does for one file. `kind` says whether it is a photo and whether the box knows receipts
+ * (session minor 45): a photo added outside a folder, and anything added in Receipts, then goes up as a receipt.
+ */
+export function financeAddFor(
+  place: FinanceShelfPlace,
+  locale?: string | null,
+  kind: ShelfUploadKind = {},
+): FinanceAdd | null {
+  const purpose = shelfUploadPurpose(place, kind);
   if (!purpose) return null;
   const copy = financeFilesCopy(locale);
   const kept = purpose === 'keep';
@@ -223,12 +232,27 @@ export function addToFinance(
   source: ChunkSource,
   place: FinanceShelfPlace,
   onProgress?: (p: UploadProgress) => void,
+  kind: ShelfUploadKind = {},
 ): Promise<FinanceUploaded> {
-  const add = financeAddFor(place);
+  const add = financeAddFor(place, undefined, kind);
   if (!add) return Promise.reject(new Error('Nothing can be added here.'));
   return upload(source, {
     purpose: add.purpose,
     administrationId: add.administrationId,
     ...(onProgress ? { onProgress } : {}),
   });
+}
+
+/** A photo for Finance after converting: always a JPEG (`….jpg`, `image/jpeg`), whatever it was picked as. */
+export function financeJpeg(
+  file: { name: string },
+  saved: { uri: string; size: number },
+): { uri: string; name: string; type: string; size: number } | null {
+  if (!(saved.size > 0)) return null;
+  return {
+    uri: saved.uri,
+    name: `${file.name.replace(/\.[A-Za-z0-9]+$/, '')}.jpg`,
+    type: 'image/jpeg',
+    size: saved.size,
+  };
 }

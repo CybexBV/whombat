@@ -7,6 +7,7 @@ import {
   financeEntryPath,
   financeEntryRow,
   financeFilesRow,
+  financeJpeg,
   financeShelfView,
 } from './financeFiles';
 
@@ -170,6 +171,35 @@ describe('adding to the Finance folder', () => {
     await addToFinance(upload, source, { business: 'staging', year: 2026, folder: 'receipts' });
     expect(upload).toHaveBeenCalledWith(source, { purpose: 'dossier', administrationId: undefined });
     expect(financeAddFor({}, 'en')?.purpose).toBe('dossier');
+  });
+
+  it('adds a photo outside a folder, and anything in Receipts, as a receipt once the box knows receipts', async () => {
+    const upload = vi.fn(async () => stored);
+    await addToFinance(upload, source, { business: 'fad_holding' }, undefined, {
+      photo: true,
+      receipts: true,
+    });
+    expect(upload).toHaveBeenCalledWith(source, { purpose: 'receipt', administrationId: 'fad_holding' });
+    const inReceipts = { business: 'fad_holding', year: 2026, folder: 'receipts' as const };
+    expect(financeAddFor(inReceipts, 'en', { receipts: true })?.purpose).toBe('receipt');
+    // A photo in Purchases is a paper invoice; an older box gets today's purposes.
+    expect(
+      financeAddFor({ business: 'fad_holding', year: 2026, folder: 'purchases' }, 'en', {
+        photo: true,
+        receipts: true,
+      })?.purpose,
+    ).toBe('dossier');
+    expect(financeAddFor({ business: 'fad_holding' }, 'en', { photo: true })?.purpose).toBe('dossier');
+  });
+
+  it('sends every photo as a JPEG, and none that couldn’t be converted', () => {
+    expect(financeJpeg({ name: 'IMG_0001.HEIC' }, { uri: 'file:///c/x.jpg', size: 1200 })).toEqual({
+      uri: 'file:///c/x.jpg',
+      name: 'IMG_0001.jpg',
+      type: 'image/jpeg',
+      size: 1200,
+    });
+    expect(financeJpeg({ name: 'bon.png' }, { uri: 'file:///c/y.jpg', size: 0 })).toBeNull();
   });
 
   it('offers no add in Imported files', async () => {
