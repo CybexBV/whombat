@@ -2619,4 +2619,270 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
     expect(roomDetail?.houseId).toBe('hse_r4');
     expect(roomDetail?.serverStartId).toBe('start_r4');
   });
+
+  it('classifies native read-only buttons as readings while keeping doorbells, door words, and HA buttons safe', () => {
+    // Plain native physical button (Hue dimmer in Living Room) -> reading (`see`), no `needsClass`.
+    const remoteButton = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Living Room',
+    });
+    expect(remoteButton).toEqual({
+      seenWith: 'see',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Native read-only doorbell -> requires `doors`, still read-only, no `needsClass`.
+    const doorbell = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      entityDeviceClass: 'doorbell',
+      readOnly: true,
+      name: 'Front Chime',
+      roomName: 'Hallway',
+    });
+    expect(doorbell).toEqual({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Native read-only button matching door words (name or room) -> requires `doors`, read-only.
+    const garageRemote = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Garage',
+    });
+    expect(garageRemote).toEqual({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Owner overriding a Garage dimmer to `everyday` moves it back to `see` (still read-only).
+    const garageOverrideEveryday = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: true,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Garage',
+    });
+    expect(garageOverrideEveryday).toEqual({
+      seenWith: 'see',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Owner marking a native read-only button as `door` tightens `seenWith` to `doors` without making it a pulse control.
+    const ownerMarkedDoor = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'door',
+      ownerSetClass: true,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Living Room',
+    });
+    expect(ownerMarkedDoor).toEqual({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Home Assistant `button` entities keep the existing rule even when marked readOnly.
+    const haPlainButton = classifyCapability({
+      kind: 'button',
+      engine: 'homeassistant',
+      haDomain: 'button',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Identify',
+      roomName: 'Living Room',
+    });
+    expect(haPlainButton).toMatchObject({
+      seenWith: 'owner',
+      actedWith: 'none',
+      needsClass: true,
+      readOnly: true,
+    });
+
+    const haDoorButton = classifyCapability({
+      kind: 'button',
+      engine: 'homeassistant',
+      haDomain: 'button',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Poort',
+      roomName: 'Oprit',
+    });
+    expect(haDoorButton).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: 'pulse',
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // A writable native button still waits on owner classification.
+    const writableButton = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: false,
+      name: 'Reset',
+      roomName: 'Living Room',
+    });
+    expect(writableButton).toMatchObject({
+      seenWith: 'owner',
+      actedWith: 'owner',
+      needsClass: true,
+      readOnly: false,
+    });
+  });
+
+  it('excludes group lights (deviceClass: group) from room and house light counts', () => {
+    const owner: HouseViewer = { role: 'owner' };
+    const snap: HouseSnapshot = {
+      houseId: 'hse_grp',
+      name: 'Home',
+      revision: 1,
+      liveVersion: 1,
+      serverStartId: 'start_grp',
+      temperatureUnit: 'C',
+      insideSensorIds: [],
+      climateLimits: null,
+      groups: [{ id: 'hgr_1', name: 'Downstairs', kind: 'rooms', position: 0, externalFloorId: null }],
+      rooms: [
+        { id: 'hrm_1', groupId: 'hgr_1', name: 'Living Room', icon: null, position: 0, externalAreaId: null },
+      ],
+      devices: [
+        {
+          id: 'hdv_l1',
+          placement: 'room',
+          roomId: 'hrm_1',
+          name: 'Floor Lamp',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('l1'), engine: 'native' },
+          capabilities: [
+            makeCapability({
+              id: 'hcp_l1',
+              deviceId: 'hdv_l1',
+              kind: 'light',
+              name: 'Floor Lamp',
+              state: { available: true, stale: false, lastChanged: NOW, on: true },
+            }),
+          ],
+        },
+        {
+          id: 'hdv_l2',
+          placement: 'room',
+          roomId: 'hrm_1',
+          name: 'Table Lamp',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('l2'), engine: 'native' },
+          capabilities: [
+            makeCapability({
+              id: 'hcp_l2',
+              deviceId: 'hdv_l2',
+              kind: 'light',
+              name: 'Table Lamp',
+              state: { available: true, stale: false, lastChanged: NOW, on: false },
+            }),
+          ],
+        },
+        {
+          id: 'hdv_group',
+          placement: 'room',
+          roomId: 'hrm_1',
+          name: 'Living Room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('grp_1'), engine: 'native' },
+          capabilities: [
+            makeCapability({
+              id: 'hcp_group',
+              deviceId: 'hdv_group',
+              kind: 'light',
+              name: 'Living Room',
+              meta: { deviceClass: 'group', unit: null, min: null, max: null, step: null },
+              state: { available: true, stale: false, lastChanged: NOW, on: true },
+            }),
+          ],
+        },
+      ],
+      scenes: [],
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [],
+    };
+
+    const ov = projectOverview(snap, owner);
+    expect(ov?.groups[0]?.rooms[0]?.lightsOn).toBe(1);
+    expect(ov?.groups[0]?.rooms[0]?.lightsTotal).toBe(2);
+    expect(ov?.summary.lightsOn).toBe(1);
+    expect(ov?.summary.lightsTotal).toBe(2);
+  });
 });

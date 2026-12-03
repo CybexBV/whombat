@@ -272,6 +272,12 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
     seen = { seenWith: 'see', alsoSeenWith: [] };
     actedWith = 'none';
     effectiveReadOnly = true;
+  } else if (input.kind === 'button' && input.readOnly && !haDomain) {
+    // Native physical button inputs are readings; doorbells and door-word matches still require `doors`.
+    const doorish = dc === 'doorbell' || matchesDoorWords(input.name, input.entityId, input.deviceName, input.roomName);
+    seen = { seenWith: doorish ? 'doors' : 'see', alsoSeenWith: [] };
+    actedWith = 'none';
+    effectiveReadOnly = true;
   } else if (input.kind === 'switch' || input.kind === 'button' || input.kind === 'cover') {
     const explicitDoorKind = input.doorKind ?? null;
     const doorByClass = Boolean(dc && DOOR_COVER_CLASSES.has(dc));
@@ -305,7 +311,8 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
 
   // Step 2: Explicit owner device class applies across every capability on the device (readings included).
   if (input.ownerSetClass) {
-    const classifiable = !ownerDomain && isClassifiableKind(input.kind);
+    const nativeReadOnlyButton = input.kind === 'button' && Boolean(input.readOnly) && !haDomain;
+    const classifiable = !ownerDomain && !nativeReadOnlyButton && isClassifiableKind(input.kind);
     if (input.deviceClass === 'owner') {
       seen = { seenWith: 'owner', alsoSeenWith: [] };
       actedWith = actedWith === 'none' ? 'none' : 'owner';
@@ -327,7 +334,7 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
       }
       needsClass = false;
     } else if (input.deviceClass === 'everyday') {
-      if (classifiable) {
+      if (classifiable || nativeReadOnlyButton) {
         seen = { seenWith: 'see', alsoSeenWith: [] };
         actedWith = baseReadOnly ? 'none' : 'use';
         doorKind = null;

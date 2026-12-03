@@ -17,6 +17,7 @@ paths = [
 [[allowlists]]
 description = "Reviewed tests and fixtures: made-up tokens and passwords, keys generated for the test"
 paths = [
+  '''^apps/house/src/integrations/hue/tls-fixtures\.ts$''',
   '''^apps/mobile/src/data/connectionChange\.test\.ts$''',
   '''^apps/mobile/src/fixtures/community\.test\.ts$''',
   '''^apps/mobile/src/managed/incoming\.test\.ts$''',

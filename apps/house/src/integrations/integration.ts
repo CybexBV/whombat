@@ -16,6 +16,7 @@ import type {
   HouseSetupAnswer,
   HouseSetupErrorCode,
   HouseSetupStep,
+  HouseTextKey,
 } from '@whombat/core';
 import type { z } from 'zod';
 
@@ -191,6 +192,8 @@ export type InstanceSetupResult =
   | {
       kind: 'error';
       errorCode: HouseSetupErrorCode;
+      /** A catalog key with plain-language guidance, shown with the error. */
+      hintKey?: HouseTextKey;
       detail: string | null;
       step: HouseSetupStep | null;
       state: unknown;
@@ -236,6 +239,8 @@ export type SetupResult<Config> =
   | {
       kind: 'error';
       errorCode: HouseSetupErrorCode;
+      /** A catalog key with plain-language guidance (`hue.update_bridge`), shown with the error. */
+      hintKey?: HouseTextKey;
       detail: string | null;
       step: HouseSetupStep | null;
       state: unknown;
