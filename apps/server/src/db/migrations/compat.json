@@ -471,6 +471,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "The build factory (docs/decisions/factory.md): a new table t3_launches, and nullable columns on t3_watches (finish_line, finish, go_ahead_since). The release before it never reads or writes them: its inserts leave the columns null and it never touches the table. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0077_house": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House (docs/decisions/house.md): new tables for the household (houses, house_sources, house_groups, house_rooms, house_devices, house_capabilities, house_for_you, house_people_map, house_permissions, house_actions). Live device state never enters these tables. The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }
