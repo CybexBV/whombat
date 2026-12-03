@@ -20,6 +20,8 @@ import {
   allowedVatPeriods,
   defaultAnnualPeriodFor,
   isAllowedDeadlineYear,
+  isInPeriod,
+  noticeVatPeriods,
   vatHistoryFrom,
   vatPeriodOf,
 } from '@whombat/core/finance';
@@ -51,8 +53,11 @@ export function BusinessDeadlines({
   const setFiler = useFinanceChange(burrow, f.deadlineFilerSet);
   const business = read.data?.businesses.find((b) => b.administrationId === admin.id);
   const currentDay = read.data?.today ?? today();
-  // The periods of the cadence and filing in force for each, from the business's dated history (as the box checks).
-  const vatPeriodOptions = allowedVatPeriods({ ...admin, ...vatHistoryFrom(changes ?? []) }, currentDay);
+  // The periods of the cadence and filing in force for each: the box's list, read from the business's whole dated
+  // history as it checks a save; without it, from the settings changes this screen has.
+  const vatPeriodOptions = business?.vatPeriods
+    ? noticeVatPeriods(business.vatPeriods, currentDay)
+    : allowedVatPeriods({ ...admin, ...vatHistoryFrom(changes ?? []) }, currentDay);
 
   return (
     <section className={cx(fin.card, fin.cardGap)} data-finance-deadlines="">
@@ -109,9 +114,9 @@ function defaultPeriodFor(
   vatPeriodOptions: readonly PeriodKey[],
 ): PeriodKey {
   if (kind === 'vat') {
-    const cur = vatPeriodOf(todayDay, admin.vatPeriod);
-    if (vatPeriodOptions.includes(cur)) return cur;
-    return vatPeriodOptions[vatPeriodOptions.length - 1] ?? cur;
+    // The return period today is in, by the cadence in force for it (one at most: a change starts on a shared start).
+    const cur = vatPeriodOptions.find((p) => isInPeriod(todayDay, p));
+    return cur ?? vatPeriodOptions[vatPeriodOptions.length - 1] ?? vatPeriodOf(todayDay, admin.vatPeriod);
   }
   if (kind === 'handover') return vatPeriodOf(todayDay, admin.vatPeriod);
   if (kind === 'ib') return defaultAnnualPeriodFor(todayDay, 1, admin.startDate);
@@ -185,6 +190,8 @@ function ObligationSection({
       period: defaultPeriodFor(obligation.kind, admin, todayDay, vatPeriodOptions),
       dueDate: '',
       note: '',
+      savedDate: '',
+      savedNote: '',
       periodEditable: true,
       standard: false,
     });
@@ -197,6 +204,8 @@ function ObligationSection({
       period: d.period,
       dueDate: d.noticeDueDate ?? '',
       note: d.note ?? '',
+      savedDate: d.noticeDueDate ?? '',
+      savedNote: d.note ?? '',
       periodEditable: false,
       standard: d.standardDueDate !== null,
     });
@@ -277,7 +286,12 @@ function ObligationSection({
                   <div className={css.itemMain}>
                     <div className={css.itemTop}>
                       <b>{periodLabel(d)}</b>
-                      {d.noticeDueDate ? <span className={fin.mutd}>{fmt.day(d.noticeDueDate)}</span> : null}
+                      {/* A return done before the obligation stopped keeps its date; a row with none, its notice's. */}
+                      {d.dueDate ? (
+                        <span data-deadline-due={d.dueDate}>{fmt.day(d.dueDate)}</span>
+                      ) : d.noticeDueDate ? (
+                        <span className={fin.mutd}>{fmt.day(d.noticeDueDate)}</span>
+                      ) : null}
                       {d.doneAt ? (
                         <span className={css.badge} data-deadline-done="">
                           {t('fin.dl.done')}
@@ -458,11 +472,16 @@ function ObligationSection({
   );
 }
 
-/** The date being entered or changed: `standard` when the row has a standard date to fall back on. */
+/**
+ * The date being entered or changed: `standard` when the row has a standard date to fall back on, with what the row
+ * had when it was opened (`savedDate`, `savedNote`).
+ */
 interface Editing {
   period: string;
   dueDate: string;
   note: string;
+  savedDate: string;
+  savedNote: string;
   periodEditable: boolean;
   standard: boolean;
 }
@@ -502,7 +521,13 @@ function DeadlineEditor({
   const validDate =
     (editing.standard && trimmedDate === '') ||
     (/^\d{4}-\d{2}-\d{2}$/.test(trimmedDate) && isAllowedDeadlineYear(Number(trimmedDate.slice(0, 4))));
-  const canSave = validPeriod && validDate && !busy;
+  // A standard row with no date entered saves only to change its note or drop its notice date: nothing else to save.
+  const nothingToSave =
+    editing.standard &&
+    trimmedDate === '' &&
+    editing.savedDate === '' &&
+    editing.note.trim() === editing.savedNote.trim();
+  const canSave = validPeriod && validDate && !nothingToSave && !busy;
 
   return (
     <div className={css.editor} data-deadline-editor={kind}>

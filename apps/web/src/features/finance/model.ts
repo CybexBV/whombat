@@ -194,6 +194,26 @@ export function periodsSince(kind: VatPeriod, day: string, since: string): strin
   return out;
 }
 
+/**
+ * The VAT report's periods, newest first: the business's return periods begun by `day`, as the box lists them by the
+ * cadence and filing in force for each (`vatPeriods`), so an annual return from before a switch to quarters is there;
+ * without them (an older box, or a business that never had a return), the periods of today's cadence.
+ */
+export function vatReportPeriods(
+  returnPeriods: readonly string[] | undefined,
+  kind: VatPeriod,
+  day: string,
+  since: string,
+): string[] {
+  const begun = (returnPeriods ?? []).filter((p) => periodRange(p).from <= day);
+  return begun.length > 0 ? begun : periodsSince(kind, day, since);
+}
+
+/** The period a report opens on without a choice (newest first): the last one that is over, else the newest. */
+export function lastFinishedPeriod(periods: readonly string[], day: string): string | undefined {
+  return periods.find((p) => periodRange(p).to < day) ?? periods[0];
+}
+
 /** The fiscal years to choose from, newest first: the one `day` is in back to the one the first day is in. */
 export function fiscalYearsSince(day: string, since: string, startMonth: number): string[] {
   const last = fiscalYearOf(day, startMonth);

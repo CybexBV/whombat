@@ -13,6 +13,7 @@ import {
   useFinanceChange,
   useFinanceComparison,
   useFinanceCsv,
+  useFinanceDeadlines,
   useFinanceDocument,
   useFinanceTrialBalance,
 } from '@whombat/client/finance/react';
@@ -21,7 +22,12 @@ import type { ComparisonRow, FinanceAdministration, OpenItem, VatRubric } from '
 import { api, type FinanceCsvReport as CsvReports } from '@whombat/core/contracts';
 import { fiscalYearOf, fiscalYearRange, periodRange, rubricColumns } from '@whombat/core/finance';
 import { formatLocaleNumber } from '@whombat/core/i18n';
-import { FINANCE_ANSWERS_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
+  FINANCE_TODO_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { Check, Ellipsis, Info } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import type { z } from 'zod';
@@ -34,7 +40,15 @@ import pg from './FinancePages.module.css';
 import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
 import { JournalTab } from './JournalTab';
 import { Ledger } from './Ledger';
-import { comparisonSources, comparisonState, daysLate, fiscalYearsSince, periodsSince } from './model';
+import {
+  comparisonSources,
+  comparisonState,
+  daysLate,
+  fiscalYearsSince,
+  lastFinishedPeriod,
+  periodsSince,
+  vatReportPeriods,
+} from './model';
 import { ProfitLoss } from './ProfitLoss';
 import { Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
 import { FINANCE_REPORTS, type FinanceReport, type FinanceSearch, STAGING } from './search';
@@ -89,10 +103,19 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const csv = useFinanceCsv(burrow);
   const [menu, setMenu] = useState(false);
   const [csvFailed, setCsvFailed] = useState(false);
+  // The VAT report offers the returns there were: the box lists them by the cadence and filing in force for each.
+  const returnsOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR) && report === 'vat' && !!admin;
+  const returns = useFinanceDeadlines(
+    returnsOn && admin ? { params: { burrow }, query: { administrationId: admin.id } } : null,
+  );
   if (!admin) return <div className={fin.body} />;
   const day = today();
+  const returnPeriods = returns.data?.businesses.find((b) => b.administrationId === admin.id)?.vatPeriods;
   // Every period since the books' first day, so an older quarter or year opens from the picker too.
-  const periods = periodsSince(admin.vatPeriod, day, admin.startDate);
+  const periods =
+    report === 'vat'
+      ? vatReportPeriods(returnPeriods, admin.vatPeriod, day, admin.startDate)
+      : periodsSince(admin.vatPeriod, day, admin.startDate);
   const years = fiscalYearsSince(day, admin.startDate, admin.fiscalYearStartMonth);
   const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
   const byDays = report === 'trial' || report === 'profit_loss' || report === 'accountant';
@@ -103,7 +126,9 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       ? search.period
       : report === 'profit_loss'
         ? year
-        : (periods[1] ?? periods[0] ?? year);
+        : (lastFinishedPeriod(periods, day) ?? year);
+  // Until the box says which returns there were, the VAT report has no period of its own to open on.
+  const waitingForReturns = returnsOn && !search.period && returns.data === undefined && !returns.error;
   const range = byDays ? trialRange(period, admin.fiscalYearStartMonth, day) : periodRange(period);
   // The balances' and profit and loss's picker says the days it covers; the others name the VAT period.
   const periodLabel = (p: string) => {
@@ -244,7 +269,9 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       ) : report === 'open' ? (
         <OpenItems burrow={burrow} admin={admin} fmt={fmt} />
       ) : report === 'vat' ? (
-        <VatReturn key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
+        waitingForReturns ? null : (
+          <VatReturn key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
+        )
       ) : report === 'bookings' ? (
         <JournalTab
           burrow={burrow}

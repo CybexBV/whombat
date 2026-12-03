@@ -6,7 +6,8 @@
  * - Settings → Finance → business Tax and filing dates: obligation order (VAT & handover first), BV applicability,
  *   verified KVK rule facts, changing who files, entering/clearing a VAT notice date and its kept note, and marking
  *   done (FIN-05).
- * - VAT return showing an owner-entered notice date and weekend pay-before reminder, read for its own period.
+ * - VAT return showing an owner-entered notice date and weekend pay-before reminder, read for its own period, and the
+ *   report's picker offering the returns there were (an annual return from before a switch to quarters).
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -487,6 +488,8 @@ describe('Settings → Finance → Business deadlines', () => {
     const editor = card.querySelector('[data-deadline-editor="vat"]') as HTMLElement;
     const dueInput = editor.querySelector('[data-deadline-input="dueDate"]') as HTMLInputElement;
     expect(dueInput.value).toBe('');
+    // Nothing entered on a standard row: nothing to save.
+    expect((editor.querySelector('[data-deadline-save]') as HTMLButtonElement).disabled).toBe(true);
     const noteInput = editor.querySelector('[data-deadline-input="note"]') as HTMLInputElement;
     await user.type(dueInput, '2026-10-20');
     await user.type(noteInput, 'Extension letter');
@@ -537,8 +540,9 @@ describe('Settings → Finance → Business deadlines', () => {
     await user.click(card.querySelector('[data-deadline-edit="vat:2026-Q3"]') as HTMLButtonElement);
     const again = card.querySelector('[data-deadline-editor="vat"]') as HTMLElement;
     expect((again.querySelector('[data-deadline-input="dueDate"]') as HTMLInputElement).value).toBe('');
-    await user.clear(again.querySelector('[data-deadline-input="note"]') as HTMLInputElement);
     const save = again.querySelector('[data-deadline-save]') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await user.clear(again.querySelector('[data-deadline-input="note"]') as HTMLInputElement);
     expect(save.disabled).toBe(false);
     await user.click(save);
     await waitFor(() =>
@@ -591,16 +595,8 @@ describe('Settings → Finance → Business deadlines', () => {
             vatPeriod: 'quarter',
             startDate: '2026-01-01',
           };
-          body.changes = [
-            {
-              id: 'fch_switch',
-              administrationId: HOLD,
-              version: 2,
-              effectiveFrom: '2027-01-01',
-              changed: { vatPeriod: { from: 'year', to: 'quarter' } },
-              at: '2027-01-02T10:00:00.000Z',
-            },
-          ];
+          // The switch to quarters is older than the newest settings saves this screen gets: only the box has it.
+          body.changes = [];
           return jsonAnswer(body);
         }
         if (call.method === 'GET' && call.path.endsWith('/finance/deadlines')) {
@@ -654,6 +650,10 @@ describe('Settings → Finance → Business deadlines', () => {
                     daysUntil: null,
                   },
                 ],
+                vatPeriods: [
+                  ...['2028-Q4', '2028-Q3', '2028-Q2', '2028-Q1', '2027-Q4', '2027-Q3', '2027-Q2', '2027-Q1'],
+                  '2026',
+                ],
               },
             ],
           });
@@ -684,7 +684,7 @@ describe('Settings → Finance → Business deadlines', () => {
       ).toEqual({ kind: 'vpb', period: '2025', dueDate: null, note: null, done: false }),
     );
 
-    // Add date on VAT offers only in-force periods from the cadence timeline (2026 yearly, 2027-Q1 quarterly).
+    // Add date on VAT offers the box's periods of the cadence in force for each (2026 yearly, 2027-Q1 quarterly).
     await user.click(card.querySelector('[data-deadline-add="vat"]') as HTMLButtonElement);
     const periodSelect = card.querySelector(
       '[data-deadline-editor="vat"] select[data-deadline-input="period"]',
@@ -705,6 +705,70 @@ describe('Settings → Finance → Business deadlines', () => {
     });
     await waitFor(() => expect(document.querySelector('[data-deadlines-error]')).toBeTruthy());
     failed.app.unmount();
+  });
+});
+
+describe('a completed VAT return after the obligation stops', () => {
+  it('keeps the completed row’s resolved due date in Settings', async () => {
+    // A monthly filer did its December 2025 return and joined KOR on 1 February 2026; on 1 April nothing applies.
+    open(`/settings?tab=finance&admin=${HOLD}`, {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith(`/finance/administrations/${HOLD}`)) {
+          const body = (await res.json()) as { administration: Record<string, unknown> };
+          body.administration = { ...body.administration, vatFiling: 'kor', vatPeriod: 'month' };
+          return jsonAnswer(body);
+        }
+        if (call.method === 'GET' && call.path.endsWith('/finance/deadlines')) {
+          return jsonAnswer({
+            today: '2026-04-01',
+            businesses: [
+              {
+                administrationId: HOLD,
+                obligations: [
+                  { kind: 'vat', applicability: 'not_applicable', filer: 'accountant', filerCustom: false },
+                  { kind: 'handover', applicability: 'optional', filer: 'accountant', filerCustom: false },
+                  { kind: 'ib', applicability: 'not_applicable', filer: 'accountant', filerCustom: false },
+                  { kind: 'vpb', applicability: 'applies', filer: 'accountant', filerCustom: false },
+                  { kind: 'kvk', applicability: 'applies', filer: 'accountant', filerCustom: false },
+                ],
+                deadlines: [
+                  {
+                    id: 'fdl_dec',
+                    administrationId: HOLD,
+                    kind: 'vat',
+                    period: '2025-12',
+                    dueDate: '2026-01-31',
+                    standardDueDate: '2026-01-31',
+                    noticeDueDate: null,
+                    dateSource: 'standard',
+                    filer: 'accountant',
+                    weekend: true,
+                    payByDate: '2026-01-30',
+                    note: null,
+                    doneAt: '2026-01-20T10:00:00.000Z',
+                    reminded: false,
+                    overdue: false,
+                    daysUntil: -60,
+                  },
+                ],
+                vatPeriods: ['2026-01', '2025-12'],
+              },
+            ],
+          });
+        }
+        return res;
+      },
+    });
+    const row = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-deadline-row="vat:2025-12"]');
+      if (!el) throw new Error('not loaded');
+      return el;
+    });
+    expect(document.querySelector('[data-deadline-kind="vat"]')?.getAttribute('data-applicability')).toBe(
+      'not_applicable',
+    );
+    expect(row.querySelector('[data-deadline-due="2026-01-31"]')?.textContent).toContain('31');
+    expect(row.querySelector('[data-deadline-done]')).toBeTruthy();
   });
 });
 
@@ -771,6 +835,39 @@ describe('VAT return deadline display', () => {
     // The report asks for its own period's deadline, not the capped Settings list.
     const asked = view.urls.map((u) => new URL(u)).filter((u) => u.pathname.endsWith('/finance/deadlines'));
     expect(asked.map((u) => u.searchParams.get('period'))).toContain('2026-Q3');
+    view.app.unmount();
+  });
+
+  it('opens on the last return there was and offers the annual return from before a switch to quarters', async () => {
+    // A yearly filer that files quarterly from 1 January 2027, on 10 March 2027.
+    vi.setSystemTime(new Date('2027-03-10T10:00:00.000Z'));
+    const user = userEvent.setup();
+    const view = open(`/finance/reports?admin=${HOLD}&report=vat`, {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/finance/deadlines') && !call.search.get('period')) {
+          const body = (await res.json()) as {
+            businesses: Array<{ administrationId: string; vatPeriods?: string[] }>;
+          };
+          for (const biz of body.businesses)
+            if (biz.administrationId === HOLD)
+              biz.vatPeriods = ['2027-Q4', '2027-Q3', '2027-Q2', '2027-Q1', '2026', '2025'];
+          return jsonAnswer(body);
+        }
+        return res;
+      },
+    });
+    const vatPeriodsAsked = () =>
+      view.urls
+        .map((u) => new URL(u))
+        .filter((u) => u.pathname.endsWith('/finance/reports/vat'))
+        .map((u) => u.searchParams.get('period'));
+    await waitFor(() => expect(vatPeriodsAsked()).toContain('2026'));
+    expect(vatPeriodsAsked()).not.toContain('2026-Q4');
+    const picker = screen.getByRole('combobox', { name: 'Period' }) as HTMLSelectElement;
+    const offered = [...picker.options].map((o) => o.value);
+    expect(offered).toEqual(['2027-Q1', '2026', '2025']);
+    await user.selectOptions(picker, '2025');
+    await waitFor(() => expect(vatPeriodsAsked()).toContain('2025'));
     view.app.unmount();
   });
 });
