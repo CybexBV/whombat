@@ -47,6 +47,7 @@ import {
   updateProposal,
   withProblems,
 } from '../booking/proposals';
+import { emitItemsBooked } from '../booking/rematch';
 import { approveAndPost, reverseEntry } from '../ledger/approve';
 import { setEntryVat } from '../ledger/correct';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
@@ -105,6 +106,7 @@ export const financeApproveProposal = financeCommand({
     const out = await approveAndPost(tx, ctx, { ...input, decisionRef }, ownerId);
     if (!out.replay) {
       await afterPosting(tx, ctx, out.proposal);
+      emitItemsBooked(ctx, out.proposal);
       if (out.proposal.bankLineId) {
         await settledQuestions(ctx, ownerId, () =>
           settleBankLineQuestions(tx, ctx, out.proposal.bankLineId as string, 'booked'),

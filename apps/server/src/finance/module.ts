@@ -333,6 +333,7 @@ const SIGNER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
     'finance_match_bank_lines',
     'finance_draft_dossiers',
     'finance_close_own_account_questions',
+    'finance_rematch_items',
   ]),
   [SYSTEM_FINANCE_MAIL]: new Set(['finance_mail_set_state', 'finance_mail_record']),
 };

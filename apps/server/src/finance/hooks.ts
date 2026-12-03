@@ -1,8 +1,8 @@
 /**
  * Finance's hand-offs between its own parts (docs/architecture/finance.md), so each part can be written and tested on
- * its own: documents say when dossiers are ready to book, imports say when bank lines arrived, and booking listens and
- * makes draft proposals. A hand-off runs after the commit as background work, one burrow at a time, and a failing
- * listener is logged, never thrown back at the person whose change it followed.
+ * its own: documents say when dossiers are ready to book, imports say when bank lines arrived, approvals say which items
+ * a document booked, and booking listens and makes draft proposals. A hand-off runs after the commit as background work,
+ * one burrow at a time, and a failing listener is logged, never thrown back at the person whose change it followed.
  */
 import type { ApplyContext } from '../commit/types';
 import type { Services } from '../services';
@@ -13,6 +13,8 @@ export interface FinanceHookEvents {
   dossiersReady: { burrowId: string; dossierIds: string[] };
   /** Bank lines an import stored (new ones only). Booking matches them with open items and makes drafts. */
   bankLinesStored: { burrowId: string; bankLineIds: string[] };
+  /** Items an approved document booked in one business. Booking drafts the payments that arrived before them. */
+  itemsBooked: { burrowId: string; adminId: string; itemRefs: string[] };
 }
 
 export type FinanceHookName = keyof FinanceHookEvents;
@@ -24,6 +26,7 @@ export type FinanceHookHandler<K extends FinanceHookName> = (
 const handlers: { [K in FinanceHookName]: Set<FinanceHookHandler<K>> } = {
   dossiersReady: new Set(),
   bankLinesStored: new Set(),
+  itemsBooked: new Set(),
 };
 
 /** Listens to `name` from now on. Returns a function that stops listening, for tests. */

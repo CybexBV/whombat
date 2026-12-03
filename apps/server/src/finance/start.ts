@@ -5,8 +5,8 @@
  * - the cleanup of files abandoned uploads leave beside the archive;
  * - the mail intake, which reads the folders the owner picked;
  * - booking, which listens for dossiers that became ready and bank lines an import stored, and makes their drafts,
- *   drafts the ready dossiers a restart left without one, and matches the bank lines a restart or a failed hand-off
- *   left unmatched (at the start and every hour);
+ *   drafts the ready dossiers a restart left without one, matches the bank lines a restart or a failed hand-off
+ *   left unmatched (at the start and every hour), and drafts the payments that arrived before the invoice they name;
  * - imports that were running when the server stopped, which go on from their next chunk.
  * Each part checks the switch itself, so a box with Finance off reads and drafts nothing. Returns what stops the
  * listeners and rounds, for tests.
@@ -16,6 +16,7 @@ import { onFinanceDocumentStored } from './archive';
 import { closeOwnAccountQuestions } from './bank/own-accounts';
 import { listenForBankLines, matchStrandedBankLines } from './booking/bank-lines';
 import { draftStrandedDossiers, listenForReadyDossiers } from './booking/dossiers';
+import { listenForBookedItems } from './booking/rematch';
 import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
 import type { ReadDeps } from './documents/read';
@@ -50,6 +51,7 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     ),
     listenForReadyDossiers(),
     listenForBankLines(),
+    listenForBookedItems(),
   ];
   void draftStrandedDossiers(services)
     .then((n) => n && services.log.info({ dossiers: n }, 'finance drafts ready dossiers a restart left'))
