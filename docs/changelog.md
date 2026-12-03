@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- In Finance, a payment made before its invoice now waits for the invoice, Finance no longer books a payment onto the
+  wrong invoice by a short number, an already paid invoice, your own other account, a batch or a shop’s “kosten”, and
+  Book all now skips drafts that need a look.
 - Finance’s VAT return shows the right last day for a yearly return: 31 March, not 31 January.
 - Connect your Victron Energy system: Whombat shows where your power goes, your batteries, solar, inverter and every
   device on your GX, and can change the inverter’s mode, ESS, limits, relays, the generator and car charging, asking
