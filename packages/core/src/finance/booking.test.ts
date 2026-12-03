@@ -16,13 +16,14 @@ import {
   proposalLine,
   proposalProblems,
   reverseChargeMisfits,
+  reverseChargePair,
   scoreBankMatch,
   settlesPastOpen,
   signedAmount,
   withReverseChargeVat,
 } from './booking.js';
 import { emptyInvoiceFields } from './fields.js';
-import { vatItemFromLedgerLine, vatReturn } from './vat-nl.js';
+import { FUTURE_NON_PURCHASE_ROLES, vatItemFromLedgerLine, vatLineMisfits, vatReturn } from './vat-nl.js';
 
 const account = (
   code: string,
@@ -1361,5 +1362,140 @@ describe('VAT the owner chooses', () => {
         rate: '21',
       }),
     ).toEqual({ ok: false, missing: ['role:vat_reverse_charge'] });
+  });
+
+  it('leaves the future non-purchase roles out of reverse-charge drafting, pairing and misfits', () => {
+    for (const role of FUTURE_NON_PURCHASE_ROLES) {
+      for (const type of ['asset', 'expense', 'liability', 'equity'] as const) {
+        const extra = account('1190', type, role);
+        const chart = [...ACCOUNTS, extra];
+        const lines = [
+          proposalLine('1190', 10000, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+          proposalLine('1600', -10000),
+        ];
+        // isPurchaseLine & withReverseChargeVat skip it: no VAT pair is added.
+        expect(withReverseChargeVat(lines, 0, { accounts: chart, rate: '21' }), `${role} ${type}`).toEqual({
+          ok: true,
+          lines,
+        });
+        // reverseChargeMisfits skips it too: not a purchase line and not a purchase base account.
+        expect(reverseChargeMisfits(lines, chart), `${role} ${type}`).toEqual([]);
+        // reverseChargePair never treats it as a main purchase line.
+        const withPair = [
+          lines[0] as ProposalLine,
+          proposalLine('1520', 2100, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+          proposalLine('1530', -2100, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+          lines[1] as ProposalLine,
+        ];
+        expect(reverseChargePair(withPair, 0, chart), `${role} ${type}`).toBeNull();
+      }
+    }
+  });
+
+  it('leaves receivables and payables out on every type, and current_account on any type other than expense', () => {
+    const cases: { type: BookingAccount['type']; role: BookingAccount['role']; purchase: boolean }[] = [
+      { type: 'asset', role: 'receivables', purchase: false },
+      { type: 'expense', role: 'receivables', purchase: false },
+      { type: 'liability', role: 'payables', purchase: false },
+      { type: 'expense', role: 'payables', purchase: false },
+      { type: 'asset', role: 'current_account', purchase: false },
+      { type: 'liability', role: 'current_account', purchase: false },
+      { type: 'equity', role: 'current_account', purchase: false },
+      { type: 'expense', role: 'current_account', purchase: true },
+    ];
+    for (const { type, role, purchase } of cases) {
+      const target = account('0700', type, role);
+      const chart = [...ACCOUNTS, target];
+      const lines = [
+        proposalLine('0700', 10000, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+        proposalLine('1100', -10000),
+      ];
+      const out = withReverseChargeVat(lines, 0, { accounts: chart, rate: '21' });
+      expect(out.ok).toBe(true);
+      if (out.ok) {
+        expect(out.lines.length, `${role} on ${type}`).toBe(purchase ? 4 : 2);
+        const pair = reverseChargePair(out.lines, 0, chart);
+        expect(pair !== null, `${role} on ${type}`).toBe(purchase);
+      }
+    }
+    // In withReverseChargeVat's domestic-VAT check, an asset current_account or transit line never shields
+    // stray supplier input VAT from going to review.
+    const chart = [
+      ...ACCOUNTS,
+      account('0700', 'asset', 'current_account'),
+      account('1190', 'asset', 'transit'),
+    ];
+    for (const code of ['0700', '1190']) {
+      const mixed = [
+        proposalLine('4500', 10000, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+        proposalLine(code, 10000, { vatCode: 'nl_high', vatRate: '21', vatBase: 10000 }),
+        proposalLine('1520', 2100, { vatCode: 'nl_high', vatRate: '21', vatBase: 10000 }),
+        proposalLine('1600', -22100),
+      ];
+      const res = withReverseChargeVat(mixed, 0, { accounts: chart, rate: '21' });
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        const supplierVat = res.lines.find((l) => l.accountCode === '1520' && l.vatCode !== 'eu_services');
+        expect(supplierVat?.vatCode, code).toBe('review');
+      }
+    }
+  });
+
+  it('keeps the VAT return unchanged for coded lines on receivables, payables and current_account from memorials and imports', () => {
+    const chart = [
+      ...ACCOUNTS,
+      account('0700', 'liability', 'current_account'),
+      account('0701', 'asset', 'current_account'),
+      account('0702', 'expense', 'current_account'),
+    ];
+    const byCode = new Map(chart.map((a) => [a.code, a]));
+    const entries: ProposalLine[][] = [
+      // Coded line on an expense current_account (e.g. imported memorial): counts as a 4b purchase base.
+      [
+        proposalLine('0702', 10000, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+        proposalLine('1520', 2100, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+        proposalLine('1530', -2100, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+        proposalLine('1600', -10000),
+      ],
+      // Coded lines on asset receivables, liability payables and liability/asset current_account:
+      // vatLineMisfits flags them to review and counts them nowhere, just as before.
+      [
+        proposalLine('1300', 5000, { vatCode: 'eu_services', vatBase: 5000 }),
+        proposalLine('0700', 5000, { vatCode: 'eu_services', vatBase: 5000 }),
+        proposalLine('0701', 5000, { vatCode: 'eu_services', vatBase: 5000 }),
+        proposalLine('1600', -15000, { vatCode: 'eu_services', vatBase: 15000 }),
+      ],
+    ];
+    const items = entries.flatMap((entry, ei) => {
+      const misfits = new Set(vatLineMisfits(entry, (l) => byCode.get(l.accountCode)));
+      return entry.flatMap((l, li) => {
+        const ref = `${ei}:${li}`;
+        if (misfits.has(li))
+          return [
+            {
+              ref,
+              vatCode: l.vatCode,
+              side: 'sale' as const,
+              part: 'base' as const,
+              amount: 0,
+              review: 'unexpected_vat' as const,
+            },
+          ];
+        const item = vatItemFromLedgerLine(
+          { ref, vatCode: l.vatCode, debit: l.debit, credit: l.credit },
+          byCode.get(l.accountCode) as BookingAccount,
+        );
+        return item ? [item] : [];
+      });
+    });
+    const report = vatReturn(items);
+    expect(report.rubrics.find((r) => r.rubric === '4b')).toMatchObject({ base: 10000, vat: 2100 });
+    expect(report.rubrics.find((r) => r.rubric === '5b')).toMatchObject({ vat: 2100 });
+    expect(report.toReview).toEqual([
+      { ref: '1:0', reason: 'unexpected_vat' },
+      { ref: '1:1', reason: 'unexpected_vat' },
+      { ref: '1:2', reason: 'unexpected_vat' },
+      { ref: '1:3', reason: 'unexpected_vat' },
+    ]);
   });
 });

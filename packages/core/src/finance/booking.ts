@@ -37,6 +37,7 @@ import { isInClosedMonths } from './periods.js';
 import {
   dutchRateCode,
   dutchVatMisfits,
+  FUTURE_NON_PURCHASE_ROLES,
   isPurchaseBaseAccount,
   isReverseCharge,
   partyCountry,
@@ -49,7 +50,7 @@ import {
 export interface BookingAccount {
   code: string;
   type: AccountType;
-  role: AccountRole | null;
+  role: AccountRole | (string & {}) | null;
   activeFrom: FinanceDate | null;
   activeUntil: FinanceDate | null;
 }
@@ -884,11 +885,26 @@ export function buildMemorialLines(lines: readonly MemorialLineInput[], descript
 /** Why the VAT under reverse charge couldn't be added: no rate above 0%, or an account the chart lacks. */
 export type ReverseChargeMissing = 'rate' | 'role:vat_receivable' | 'role:vat_reverse_charge';
 
-const VAT_ROLES: readonly (AccountRole | null)[] = ['vat_receivable', 'vat_payable', 'vat_reverse_charge'];
+const VAT_ROLES: readonly (string | null)[] = ['vat_receivable', 'vat_payable', 'vat_reverse_charge'];
 /** Where the VAT a buyer owes under reverse charge is booked: its own account, else the VAT payable. */
-const DUE_ROLES: readonly (AccountRole | null)[] = ['vat_reverse_charge', 'vat_payable'];
+const DUE_ROLES: readonly (string | null)[] = ['vat_reverse_charge', 'vat_payable'];
 /** Accounts whose lines are never the purchase itself, even on the asset side. */
-const NOT_A_PURCHASE: readonly (AccountRole | null)[] = [...VAT_ROLES, 'bank', 'receivables', 'payables'];
+const NOT_A_PURCHASE: readonly (string | null)[] = [
+  ...VAT_ROLES,
+  'bank',
+  'receivables',
+  'payables',
+  ...FUTURE_NON_PURCHASE_ROLES,
+];
+
+/**
+ * Whether an account is left out of reverse-charge purchase drafting and pairing: the non-purchase roles on every
+ * account type, and `current_account` on any account that isn't an expense.
+ */
+function notAPurchase(account: Pick<BookingAccount, 'type' | 'role'> | undefined): boolean {
+  const role = account?.role ?? null;
+  return NOT_A_PURCHASE.includes(role) || (role === 'current_account' && account?.type !== 'expense');
+}
 
 /** A line's base: the one it keeps, else its own amount. */
 const baseOf = (line: ProposalLine): number => Math.abs(line.vatBase ?? signedAmount(line));
@@ -902,12 +918,13 @@ function reverseChargePairs(
   lines: readonly ProposalLine[],
   code: VatCode | null,
   base: number,
-  role: ReadonlyMap<string, AccountRole | null>,
+  accounts: ReadonlyMap<string, Pick<BookingAccount, 'type' | 'role'>>,
 ): { mains: number[]; pairs: { input: number; due: number }[] } {
-  const roleOf = (l: ProposalLine) => role.get(l.accountCode) ?? null;
+  const accountOf = (l: ProposalLine) => accounts.get(l.accountCode);
+  const roleOf = (l: ProposalLine) => accountOf(l)?.role ?? null;
   const vatOf = (l: ProposalLine) => l.vatCode === code && l.vatBase !== null && Math.abs(l.vatBase) === base;
   const at = (keep: (l: ProposalLine) => boolean) => lines.flatMap((l, i) => (keep(l) ? [i] : []));
-  const mains = at((l) => !NOT_A_PURCHASE.includes(roleOf(l)) && l.vatCode === code && baseOf(l) === base);
+  const mains = at((l) => !notAPurchase(accountOf(l)) && l.vatCode === code && baseOf(l) === base);
   const dues = at((l) => DUE_ROLES.includes(roleOf(l)) && vatOf(l));
   const pairs: { input: number; due: number }[] = [];
   for (const input of at((l) => roleOf(l) === 'vat_receivable' && vatOf(l))) {
@@ -927,12 +944,12 @@ function reverseChargePairs(
 export function reverseChargePair(
   lines: readonly ProposalLine[],
   index: number,
-  accounts: readonly Pick<BookingAccount, 'code' | 'role'>[],
+  accounts: readonly Pick<BookingAccount, 'code' | 'type' | 'role'>[],
 ): { input: number; due: number } | null {
   const target = lines[index];
   if (!target || !isReverseCharge(target.vatCode)) return null;
-  const role = new Map(accounts.map((a) => [a.code, a.role]));
-  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, baseOf(target), role);
+  const byCode = new Map(accounts.map((a) => [a.code, a]));
+  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, baseOf(target), byCode);
   return pairs[mains.indexOf(index)] ?? null;
 }
 
@@ -947,7 +964,7 @@ function isPurchaseLine(
 ): boolean {
   const target = lines[index];
   const account = accounts.find((a) => a.code === target?.accountCode);
-  if (!target || !account || NOT_A_PURCHASE.includes(account.role)) return false;
+  if (!target || !account || notAPurchase(account)) return false;
   const role = new Map(accounts.map((a) => [a.code, a.role]));
   const has = (r: AccountRole) => lines.some((l) => role.get(l.accountCode) === r);
   return (
@@ -1063,28 +1080,28 @@ export function withReverseChargeVat(
   options: { accounts: readonly Pick<BookingAccount, 'code' | 'type' | 'role'>[]; rate?: string | null },
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
   const target = lines[index];
-  const role = new Map(options.accounts.map((a) => [a.code, a.role]));
+  const byCode = new Map(options.accounts.map((a) => [a.code, a]));
   const signed = target ? signedAmount(target) : 0;
   if (!target || !isReverseCharge(target.vatCode) || !isPurchaseLine(lines, index, options.accounts))
     return { ok: true, lines: [...lines] };
   const base = target.vatBase ?? signed;
-  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, Math.abs(base), role);
+  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, Math.abs(base), byCode);
   // Input VAT of this base belongs to a pair of its own code, or to another purchase line of its (domestic) code;
   // anything else is VAT the supplier charged.
   const accounted = (l: ProposalLine, i: number) =>
     isReverseCharge(l.vatCode)
-      ? reverseChargePairs(lines, l.vatCode, Math.abs(base), role).pairs.some((p) => p.input === i)
+      ? reverseChargePairs(lines, l.vatCode, Math.abs(base), byCode).pairs.some((p) => p.input === i)
       : l.vatCode !== null &&
         lines.some(
           (m, j) =>
             j !== index &&
-            !NOT_A_PURCHASE.includes(role.get(m.accountCode) ?? null) &&
+            !notAPurchase(byCode.get(m.accountCode)) &&
             m.vatCode === l.vatCode &&
             baseOf(m) === Math.abs(base),
         );
   const checked = lines.map((l, i) =>
     i !== index &&
-    role.get(l.accountCode) === 'vat_receivable' &&
+    byCode.get(l.accountCode)?.role === 'vat_receivable' &&
     l.vatBase !== null &&
     Math.abs(l.vatBase) === Math.abs(base) &&
     l.vatCode !== 'none' &&
