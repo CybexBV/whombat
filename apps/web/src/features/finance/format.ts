@@ -85,6 +85,11 @@ export function dayShort(date: string, locale: string): string {
   return dateParts(date.slice(0, 10), locale, { day: 'numeric', month: 'short' });
 }
 
+/** A calendar date with full month name and no year: `12 March` (`12 maart`). */
+export function dayMonth(date: string, locale: string): string {
+  return dateParts(date.slice(0, 10), locale, { day: 'numeric', month: 'long' });
+}
+
 /** A month in full: `April 2027` (`april 2027`). */
 export function monthName(month: string, locale: string): string {
   return dateParts(month.slice(0, 7), locale, { month: 'long', year: 'numeric' });
@@ -148,6 +153,7 @@ export function useFinanceFormat() {
       box: (cents: number) => boxAmount(cents, locale),
       day: (date: string) => day(date, locale),
       dayShort: (date: string) => dayShort(date, locale),
+      dayMonth: (date: string) => dayMonth(date, locale),
       month: (key: string) => monthName(key, locale),
       monthOnly: (key: string) => monthOnly(key, locale),
       monthShort: (key: string) => monthShort(key, locale),

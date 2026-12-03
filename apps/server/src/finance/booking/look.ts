@@ -12,9 +12,17 @@
  * - approval refusals: `item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
  *   `dossier_not_ready`, `own_account_line`;
  * - non-refusal `look` notes: `another_draft_first`, `two_documents`, `batch_line`, `fee_names_party`,
- *   `other_counterparty_iban`.
+ *   `other_counterparty_iban`, `other_counterparty_name`, `same_amount_other_item`, `part_payment_unlinked`,
+ *   `overpayment_suspense`;
+ * - non-blocking `ready` notes (`readyNotes`): `unseen_account`.
  */
-import type { AccountRole, AccountType, DraftLookReason, ProposalItemInfo } from '@whombat/core';
+import type {
+  AccountRole,
+  AccountType,
+  DraftLookReason,
+  DraftReadyNote,
+  ProposalItemInfo,
+} from '@whombat/core';
 import { MoneyRangeError, normalizeIban } from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -48,7 +56,12 @@ import { exactCents } from '../reports/balances';
 import type { ProposalRow } from '../views';
 import { isManualHandWork } from './drafts';
 import { type CreditItem, creditItem, invoiceNumberOfRef, openItems } from './facts';
-import { bankFeeOtherParty, financeDraftOnBatchLine, matchDraftOtherCounterpartyIban } from './match';
+import {
+  bankFeeOtherParty,
+  evaluatePaysItemChoice,
+  financeDraftOnBatchLine,
+  matchDraftOtherCounterpartyIban,
+} from './match';
 import {
   type ItemSide,
   itemReservationKey,
@@ -132,6 +145,8 @@ export interface LookJournalItem {
   open: number;
   counterpartyId: string | null;
   invoiceNumber?: string | null | undefined;
+  paymentReference?: string | null | undefined;
+  endToEndId?: string | null | undefined;
   /** Distinct non-reversed opening-direction documents booked on this item (`>= 2` triggers `two_documents`). */
   documentCount?: number | undefined;
 }
@@ -144,6 +159,8 @@ export interface LookOpenItemInput {
   open: number;
   counterpartyId: string | null;
   invoiceNumber?: string | null | undefined;
+  paymentReference?: string | null | undefined;
+  endToEndId?: string | null | undefined;
   documentCount?: number | undefined;
 }
 
@@ -196,6 +213,8 @@ export interface LookSnapshot {
   counterpartiesByIban: ReadonlyMap<string, readonly LookCounterparty[]>;
   /** Known counterparties on the box by id. */
   counterpartiesById: ReadonlyMap<string, LookCounterparty>;
+  /** All known counterparties on the box, loaded when any draft has origin `pays_item` (for counterparty-name checks). */
+  allCounterparties?: readonly LookCounterparty[] | undefined;
   dossiers: ReadonlyMap<string, LookDossier>;
   links: LookLinkFacts;
 }
@@ -292,6 +311,8 @@ export interface DraftLookResult {
   refuses: boolean;
   /** Structured `look` reasons, refusal reasons first, then non-refusal notes. Empty when the draft is clean. */
   reasons: DraftLookReason[];
+  /** Non-blocking notes kept on `ready` drafts (such as `unseen_account` on a *Pays an invoice* draft). */
+  readyNotes: DraftReadyNote[];
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
@@ -357,8 +378,8 @@ export function evaluateDraftLook(
   }
 
   // 4. Open-item checks on bank bookings (mirrors `checkOpenItems`, plus `two_documents` and `own_account_line`).
+  let settles: ReturnType<typeof bankDraftItemSettlements> | null = null;
   if (isBankBooking(draft, draft.lines)) {
-    let settles: ReturnType<typeof bankDraftItemSettlements> | null = null;
     try {
       settles = bankDraftItemSettlements(draft.lines, roleOf);
     } catch (error) {
@@ -469,9 +490,97 @@ export function evaluateDraftLook(
     }
   }
 
+  // 8. *Pays an invoice* live reasons and `ready` notes (shared with the picker via `evaluatePaysItemChoice`).
+  const readyNotes: DraftReadyNote[] = [];
+  if (draft.origin?.kind === 'pays_item' && line && settles && settles.size > 0) {
+    const lineCurr = line.currency.toUpperCase();
+    const baseCurr = baseCurrency.toUpperCase();
+    const allCps = snapshot.allCounterparties ?? [...snapshot.counterpartiesById.values()];
+    for (const settled of settles.values()) {
+      const key = itemReservationKey(draft.adminId, settled.side, settled.itemRef);
+      const journal = snapshot.journalItems.get(key);
+      if (!journal || refusedItemKeys.has(key)) continue;
+
+      const res = snapshot.reservations.byItem.get(key);
+      let availableOpen = res ? res.remaining : journal.open;
+      if (res) {
+        const holderIdx = res.holders.findIndex((h) => h.proposalId === draft.id);
+        if (holderIdx >= 0) {
+          let before = 0;
+          for (let i = 0; i < holderIdx; i += 1) {
+            before += res.holders[i]?.reserved ?? 0;
+          }
+          availableOpen = res.open - before;
+        } else {
+          const taken = snapshot.reservations.takenByOlder
+            .get(draft.id)
+            ?.find(
+              (t) => t.adminId === draft.adminId && t.side === settled.side && t.itemRef === settled.itemRef,
+            );
+          if (taken) availableOpen = taken.available;
+        }
+      }
+
+      const absLine = Math.abs(line.amount);
+      let hasOtherExactAmountItem = false;
+      if (lineCurr === baseCurr) {
+        for (const other of snapshot.journalItems.values()) {
+          if (other.adminId !== draft.adminId) continue;
+          if (other.side === settled.side && other.itemRef === settled.itemRef) continue;
+          if (other.open === 0) continue;
+          const otherRes = snapshot.reservations.byItem.get(
+            itemReservationKey(other.adminId, other.side, other.itemRef),
+          );
+          const otherRemaining = otherRes ? otherRes.remaining : other.open;
+          if (otherRemaining === 0) continue;
+          const otherSettles = other.side === 'receivable' ? line.amount : -line.amount;
+          if (Math.sign(otherSettles) === Math.sign(otherRemaining) && Math.abs(otherRemaining) === absLine) {
+            hasOtherExactAmountItem = true;
+            break;
+          }
+        }
+      }
+
+      const itemLine = draft.lines.find((l) => l.itemRef === settled.itemRef);
+      const cpId =
+        journal.counterpartyId ??
+        itemLine?.counterpartyId ??
+        partyOfItemRef(settled.itemRef) ??
+        draft.counterpartyId ??
+        null;
+      const itemCp = cpId
+        ? (snapshot.counterpartiesById.get(cpId) ?? allCps.find((c) => c.id === cpId) ?? null)
+        : null;
+
+      const evalOut = evaluatePaysItemChoice({
+        line,
+        item: {
+          itemRef: settled.itemRef,
+          side: settled.side,
+          counterpartyId: cpId,
+          counterpartyName: itemCp?.name ?? null,
+          counterpartyIbans: itemCp?.ibans ?? [],
+          invoiceNumber: journal.invoiceNumber ?? draft.invoiceNumber ?? invoiceNumberOfRef(settled.itemRef),
+          paymentReference: journal.paymentReference ?? null,
+          endToEndId: journal.endToEndId ?? null,
+          documentCount: journal.documentCount,
+        },
+        availableOpen,
+        hasOtherExactAmountItem,
+        holdersByIban: snapshot.counterpartiesByIban,
+        allCounterparties: allCps,
+        hasOverpaymentPlaceholder: draft.lines.some((l) => l.placeholder === true),
+        includeSharedReasons: false,
+      });
+      noteReasons.push(...evalOut.lookReasons);
+      readyNotes.push(...evalOut.readyNotes);
+    }
+  }
+
   return {
     refuses: refusalReasons.length > 0,
     reasons: [...refusalReasons, ...noteReasons],
+    readyNotes,
   };
 }
 
@@ -590,6 +699,10 @@ async function readLookSnapshot(
   const bankLineIds = [...new Set(drafts.flatMap((d) => (d.bankLineId ? [d.bankLineId] : [])))];
   const dossierIds = [...new Set(drafts.flatMap((d) => (d.dossierId ? [d.dossierId] : [])))];
   const narrow = Boolean(options.narrowToDraftItems);
+  const paysItemAdmins = [
+    ...new Set(drafts.filter((d) => d.origin?.kind === 'pays_item').map((d) => d.adminId)),
+  ];
+  const otherOpenAdmins = adminIds.filter((id) => !paysItemAdmins.includes(id));
 
   const allItemRefs = new Set<string>();
   const linkItemRefs = new Set<string>();
@@ -676,7 +789,7 @@ async function readLookSnapshot(
             )
           : inArray(financeAccounts.adminId, adminIds),
       ),
-    itemRefList.length === 0 && (options.openItems?.length ?? 0) === 0
+    itemRefList.length === 0 && (options.openItems?.length ?? 0) === 0 && paysItemAdmins.length === 0
       ? []
       : db
           .select({
@@ -746,10 +859,15 @@ async function readLookSnapshot(
           .selectDistinct({ dossierId: financeQuestions.dossierId })
           .from(financeQuestions)
           .where(and(inArray(financeQuestions.dossierId, dossierIds), eq(financeQuestions.status, 'open'))),
-    options.openItems !== undefined || itemRefList.length === 0
+    options.openItems !== undefined || (itemRefList.length === 0 && paysItemAdmins.length === 0)
       ? []
-      : openItems(db, adminIds, { itemRefs: itemRefList }),
-    itemRefList.length === 0 && (options.openItems?.length ?? 0) === 0
+      : Promise.all([
+          paysItemAdmins.length > 0 ? openItems(db, paysItemAdmins) : [],
+          otherOpenAdmins.length > 0 && itemRefList.length > 0
+            ? openItems(db, otherOpenAdmins, { itemRefs: itemRefList })
+            : [],
+        ]).then(([a, b]) => [...a, ...b]),
+    itemRefList.length === 0 && (options.openItems?.length ?? 0) === 0 && paysItemAdmins.length === 0
       ? []
       : db
           .select({
@@ -768,7 +886,7 @@ async function readLookSnapshot(
               eq(financeProposals.burrowId, burrowId),
               inArray(financeProposals.adminId, adminIds),
               inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
-              ...(narrow && itemRefList.length > 0
+              ...(narrow && itemRefList.length > 0 && paysItemAdmins.length === 0
                 ? [
                     sql`exists (select 1 from jsonb_array_elements(${financeProposals.lines}) l where l->>'itemRef' in (${sql.join(
                       itemRefList.map((r) => sql`${r}`),
@@ -806,9 +924,11 @@ async function readLookSnapshot(
       open: item.open,
       counterpartyId: item.counterpartyId,
       invoiceNumber: item.invoiceNumber ?? invoiceNumberOfRef(item.itemRef),
+      paymentReference: item.paymentReference ?? null,
+      endToEndId: item.endToEndId ?? null,
       ...(item.documentCount !== undefined ? { documentCount: item.documentCount } : {}),
     });
-    if (item.counterpartyId) linkCounterpartyIds.add(item.counterpartyId);
+    if (item.counterpartyId && allItemRefs.has(item.itemRef)) linkCounterpartyIds.add(item.counterpartyId);
   }
   const missingJournalRefs = new Set<string>();
   for (const d of drafts) {
@@ -845,6 +965,7 @@ async function readLookSnapshot(
     settledJournalRows,
     counterpartiesByIbanRows,
     counterpartiesByIdRows,
+    allCounterpartiesRows,
     itemAdminRows,
     dossierDocRows,
     businessDocsMap,
@@ -923,6 +1044,17 @@ async function readLookSnapshot(
               inArray(financeCounterparties.id, counterpartyIdList),
             ),
           ),
+    paysItemAdmins.length === 0
+      ? undefined
+      : db
+          .select({
+            id: financeCounterparties.id,
+            name: financeCounterparties.name,
+            ibans: financeCounterparties.ibans,
+          })
+          .from(financeCounterparties)
+          .where(eq(financeCounterparties.burrowId, burrowId))
+          .orderBy(asc(financeCounterparties.createdAt), asc(financeCounterparties.id)),
     linkItemRefList.length === 0 || allBurrowAdminIds.length === 0
       ? []
       : db
@@ -1077,6 +1209,7 @@ async function readLookSnapshot(
     settledItems: options.settledItems ?? [],
     counterpartiesByIban,
     counterpartiesById,
+    ...(allCounterpartiesRows !== undefined ? { allCounterparties: allCounterpartiesRows } : {}),
     dossiers,
     links: {
       knownCounterpartyIds: new Set(counterpartiesByIdRows.map((c) => c.id)),

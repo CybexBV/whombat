@@ -2,7 +2,7 @@
 import type { BankLineNote, FinanceBankLine, FinanceBankStatement } from '@whombat/core';
 import type { financeBankLines, financeBankStatements } from '../../db/schema/index';
 import { exactCents } from '../reports/balances';
-import { readsFinanceGuards } from '../views';
+import { readsFinanceGuards, readsFinancePaysItem } from '../views';
 
 export type StatementRow = typeof financeBankStatements.$inferSelect;
 export type BankLineRow = typeof financeBankLines.$inferSelect;
@@ -46,8 +46,10 @@ export function toFinanceBankLine(
   row: BankLineRow,
   protocolMinor?: number,
   notes?: readonly BankLineNote[],
+  canPaysItem?: boolean,
 ): FinanceBankLine {
   const guards = readsFinanceGuards(protocolMinor);
+  const paysItem = readsFinancePaysItem(protocolMinor);
   return {
     id: row.id,
     administrationId: row.adminId,
@@ -69,5 +71,6 @@ export function toFinanceBankLine(
           ...(notes !== undefined ? { notes: [...notes] } : {}),
         }
       : {}),
+    ...(paysItem && canPaysItem !== undefined ? { canPaysItem } : {}),
   };
 }

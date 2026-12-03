@@ -47,12 +47,13 @@ import { ownAccountIbansMap, ownBankAccounts } from './bank/own-accounts';
 import { type BankLineRow, toFinanceBankLine } from './bank/views';
 import { dayBlockedReason, openItems, postingBounds } from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
+import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
 import { SALES_KINDS, toFinanceQuestion } from './documents/views';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
 import { toFinanceDifference } from './reports/comparison';
-import { readsFinanceGuards } from './views';
+import { readsFinanceGuards, readsFinancePaysItem } from './views';
 
 type Reader = Db | Tx;
 
@@ -487,7 +488,8 @@ async function fill(
     return row ? [row] : [];
   });
 
-  const [summariesList, notesByLine, accountRows] = await Promise.all([
+  const paysItem = readsFinancePaysItem(protocolMinor);
+  const [summariesList, notesByLine, canPaysByLine, accountRows] = await Promise.all([
     dossierSummaries(db, burrowId, [...dossierIds]),
     guards && pageLineRows.length > 0
       ? computeBankLineNotes(db, burrowId, pageLineRows, {
@@ -500,6 +502,12 @@ async function fill(
             : {}),
         })
       : new Map(),
+    paysItem && pageLineRows.length > 0
+      ? computeCanPaysItem(db, burrowId, pageLineRows, {
+          ownAccounts: ctx.ownAccounts,
+          boundsByAdmin: ctx.boundsByAdmin,
+        })
+      : null,
     guards && pageDraftAdminIds.size > 0
       ? db
           .select({
@@ -524,7 +532,12 @@ async function fill(
   for (const row of pageLineRows) {
     lineOf.set(
       row.id,
-      toFinanceBankLine(row, protocolMinor, guards ? (notesByLine.get(row.id) ?? []) : undefined),
+      toFinanceBankLine(
+        row,
+        protocolMinor,
+        guards ? (notesByLine.get(row.id) ?? []) : undefined,
+        canPaysByLine?.get(row.id),
+      ),
     );
   }
   const summaries = new Map(summariesList.map((s) => [s.id, s]));

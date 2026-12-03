@@ -1082,6 +1082,36 @@ export const NL_FINANCE = {
   'fin.look.batch_line': 'Deze betaling bevat {count} betalingen: kijk wat hij betaalt.',
   'fin.look.fee_names_party': 'Dit lijkt op bankkosten, maar noemt {party}: kijk er even naar.',
   'fin.look.other_counterparty_iban': 'Deze rekening hoort bij {party}: kijk of dit de juiste factuur is.',
+  'fin.look.other_counterparty_name': 'Deze betaling noemt {party}: kijk of dit de juiste factuur is.',
+  'fin.look.same_amount_other_item':
+    'Een andere openstaande factuur heeft dit bedrag ook: kijk of het deze is.',
+  'fin.look.part_payment_unlinked':
+    'Dit betaalt een deel van de factuur en noemt niets wat ze verbindt: kijk of het deze is.',
+  'fin.look.overpayment_suspense':
+    'Deze betaling is hoger dan wat nog openstaat: de rest komt op Nog uit te zoeken.',
+  'fin.readyNote.unseen_supplier_to':
+    'Betaald aan een rekening die deze leverancier nog niet eerder gebruikte',
+  'fin.readyNote.unseen_supplier_from':
+    'Betaald vanaf een rekening die deze leverancier nog niet eerder gebruikte',
+  'fin.readyNote.unseen_customer_from': 'Betaald vanaf een rekening die deze klant nog niet eerder gebruikte',
+  'fin.readyNote.unseen_customer_to': 'Betaald aan een rekening die deze klant nog niet eerder gebruikte',
+  'fin.pays.action': 'Betaalt een factuur',
+  'fin.pays.title': 'Betaalt een factuur',
+  'fin.pays.search': 'Zoek op leverancier, klant, nummer of bedrag',
+  'fin.pays.loading': 'Openstaande facturen laden…',
+  'fin.pays.empty': 'Er zijn geen openstaande facturen die deze betaling kan betalen.',
+  'fin.pays.noMatch': 'Geen openstaande factuur past bij die zoekopdracht.',
+  'fin.pays.takenByDraft': 'Een concept van {date} betaalt deze',
+  'fin.pays.partPayment': '{paid} van {open} · {stays} blijft open',
+  'fin.pays.overpayment': 'Betaalt {applied} · {rest} op Nog uit te zoeken',
+  'fin.pays.due': 'Vervalt {date}',
+  'fin.pays.showing': 'Toont {shown} van {total}. Zoek om een andere te vinden.',
+  'fin.pays.unbookedFirst':
+    'Waarschijnlijk factuur {number}: boek dit document eerst, en betaal het daarna hier.',
+  'fin.todo.probablyInvoicePays':
+    '{day} · waarschijnlijk factuur {number}: boek dit document eerst, en betaal het daarna hier',
+  'fin.bank.probablyPays':
+    'Waarschijnlijk factuur {number}: boek dit document eerst, en betaal het daarna hier',
   'fin.lineNote.before_start': 'Voor de eerste dag van dit bedrijf: Niet boeken.',
   'fin.lineNote.before_start.canChange':
     'Voor de eerste dag van dit bedrijf: Niet boeken, of pas de eerste dag aan bij Instellingen.',

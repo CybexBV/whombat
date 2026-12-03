@@ -34,7 +34,7 @@ import { IDS } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { agentTokenFor } from '../../test/tokens';
 import { financeCloseOwnAccountQuestions } from '../bank/own-accounts';
-import { financeApproveProposal, financeCreateProposal } from '../commands/booking';
+import { financeApproveProposal, financeBankPayItem, financeCreateProposal } from '../commands/booking';
 import {
   financeCreateAdministration,
   financeSetEnabled,
@@ -772,7 +772,21 @@ describe('payment guards and live look reasons on assistant cards', () => {
   it('gives new A1 commands no assistant form', async () => {
     expect(FINANCE_TOOL_NAMES).not.toContain('finance_close_own_account_questions');
     expect(FINANCE_TOOL_NAMES).not.toContain('finance_book_all');
+    expect(FINANCE_TOOL_NAMES).not.toContain('finance_bank_pay_item');
     await expect(t.commit(IDS.dusty, financeCloseOwnAccountQuestions, {})).rejects.toMatchObject({
+      extra: { details: { code: 'owner_only' } },
+    });
+    await expect(
+      t.commit(IDS.dusty, financeBankPayItem, {
+        bankLineId: newId('financeBankLine'),
+        itemRef: `${newId('financeCounterparty')}:INV-1`,
+        side: 'payable',
+        dossierId: null,
+        applied: 1000,
+        open: 1000,
+        replacesDraft: null,
+      }),
+    ).rejects.toMatchObject({
       extra: { details: { code: 'owner_only' } },
     });
   });

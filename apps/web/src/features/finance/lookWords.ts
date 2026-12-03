@@ -5,6 +5,7 @@
 import {
   type BankLineNote,
   DraftLookReason,
+  type DraftReadyNote,
   type FinanceProposal,
   type ProposalItemInfo,
 } from '@whombat/core';
@@ -46,6 +47,29 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate): st
       return t('fin.look.fee_names_party', { party: reason.partyName });
     case 'other_counterparty_iban':
       return t('fin.look.other_counterparty_iban', { party: reason.counterpartyName });
+    case 'other_counterparty_name':
+      return t('fin.look.other_counterparty_name', { party: reason.counterpartyName });
+    case 'same_amount_other_item':
+      return t('fin.look.same_amount_other_item');
+    case 'part_payment_unlinked':
+      return t('fin.look.part_payment_unlinked');
+    case 'overpayment_suspense':
+      return t('fin.look.overpayment_suspense');
+  }
+}
+
+/** One plain sentence for a non-blocking `DraftReadyNote` shown on `ready` drafts and in *Pays an invoice*. */
+export function readyNoteText(note: DraftReadyNote, t: FinanceTranslate): string {
+  switch (note.code) {
+    case 'unseen_account':
+      if (note.side === 'payable') {
+        return t(
+          note.direction === 'to' ? 'fin.readyNote.unseen_supplier_to' : 'fin.readyNote.unseen_supplier_from',
+        );
+      }
+      return t(
+        note.direction === 'from' ? 'fin.readyNote.unseen_customer_from' : 'fin.readyNote.unseen_customer_to',
+      );
   }
 }
 

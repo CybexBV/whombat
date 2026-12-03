@@ -9,6 +9,7 @@
  *   `BankLineNote` and `DraftOrigin` variants through `decodeForUi`.
  */
 import {
+  DraftLookReason,
   FinanceBankAccountId,
   FinanceBankLine,
   FinanceDossier,
@@ -34,12 +35,14 @@ const FinanceProposal35 = FinanceProposal.omit({
   origin: true,
   edited: true,
   lookReasons: true,
+  readyNotes: true,
   refuses: true,
   items: true,
 });
 const FinanceBankLine35 = FinanceBankLine.omit({
   transactionCount: true,
   notes: true,
+  canPaysItem: true,
 });
 const OpenItem35 = OpenItem.omit({
   documentKind: true,
@@ -457,5 +460,304 @@ describe('Finance minor 36 answers decoded with minor 35 schemas', () => {
     expect(decoded.skipped.map((s) => s.value)).toEqual(
       expect.arrayContaining(['future_release_note', 'future_origin_kind', 'future_look_reason']),
     );
+  });
+});
+
+// Minor 36's schemas (before Finance release A1 step 2 added `canPaysItem`, `readyNotes` and 4 `pays_item` lookReasons).
+const MINOR_37_LOOK_CODES = new Set([
+  'other_counterparty_name',
+  'same_amount_other_item',
+  'part_payment_unlinked',
+  'overpayment_suspense',
+]);
+const DraftLookReason36 = z.discriminatedUnion(
+  'code',
+  DraftLookReason.options.filter((opt) => !MINOR_37_LOOK_CODES.has(opt.shape.code.value)) as unknown as [
+    (typeof DraftLookReason.options)[number],
+    ...(typeof DraftLookReason.options)[number][],
+  ],
+);
+const FinanceProposal36 = FinanceProposal.omit({ readyNotes: true }).extend({
+  lookReasons: z.array(DraftLookReason36).optional(),
+});
+const FinanceBankLine36 = FinanceBankLine.omit({ canPaysItem: true });
+const FinanceTodoItem36 = FinanceTodoItem.extend({
+  bankLine: FinanceBankLine36.nullable(),
+  proposal: FinanceProposal36.nullable(),
+  related: z
+    .object({ dossier: FinanceDossierSummary.nullable(), bankLine: FinanceBankLine36.nullable() })
+    .nullable(),
+});
+const FinanceTodoList36 = z.object({
+  items: z.array(FinanceTodoItem36),
+  nextCursor: z.string().nullable(),
+  counts: FinanceTodoCounts,
+});
+const FinanceBankLinesList36 = z.object({
+  lines: z.array(FinanceBankLine36),
+  nextCursor: z.string().nullable(),
+  waiting: z
+    .array(z.object({ bankAccountId: FinanceBankAccountId, count: z.number().int().min(0) }))
+    .optional(),
+  proposals: z.array(FinanceProposal36).optional(),
+});
+const FinanceProposalsList36 = z.object({
+  proposals: z.array(FinanceProposal36),
+  nextCursor: z.string().nullable(),
+  total: z.number().int().min(0).optional(),
+});
+const FinanceProposalAnswer36 = z.object({ proposal: FinanceProposal36 });
+const FinanceProposalPosted36 = z.object({
+  proposal: FinanceProposal36,
+  entry: FinanceEntry,
+});
+const FinanceBankActAnswer36 = z.object({
+  line: FinanceBankLine36,
+  proposal: FinanceProposal36.nullable(),
+});
+const FinanceDossierAnswer36 = z.object({
+  dossier: FinanceDossier,
+  payment: z
+    .object({ bankLine: FinanceBankLine36, proposal: FinanceProposal36.nullable() })
+    .nullable()
+    .optional(),
+});
+
+const OTHER_CP_ID = newId('financeCounterparty');
+
+const proposal37Clean = {
+  ...proposal36,
+  madeBy: 'person' as const,
+  origin: { kind: 'pays_item' as const },
+  readyNotes: [{ code: 'unseen_account' as const, side: 'payable' as const, direction: 'to' as const }],
+};
+
+const proposal37WithTapLook = {
+  ...proposal37Clean,
+  lookReasons: [
+    ...proposal36.lookReasons,
+    { code: 'other_counterparty_name' as const, counterpartyId: OTHER_CP_ID, counterpartyName: 'Beta B.V.' },
+    { code: 'same_amount_other_item' as const },
+    { code: 'part_payment_unlinked' as const },
+    { code: 'overpayment_suspense' as const },
+  ],
+};
+
+const bankLine37 = {
+  ...bankLine36,
+  canPaysItem: true,
+};
+
+describe('Finance minor 37 answers decoded with minor 36 schemas', () => {
+  const cleanCases = [
+    {
+      name: 'finance.todo',
+      schema37: F.todo.response,
+      schema36: FinanceTodoList36,
+      payload: {
+        items: [
+          {
+            key: `p:${PROP_ID}`,
+            group: 'ready' as const,
+            kind: 'draft' as const,
+            administrationId: ADMIN_ID,
+            date: '2026-11-20',
+            question: null,
+            dossier: null,
+            bankLine: bankLine37,
+            proposal: proposal37Clean,
+            difference: null,
+            checksOk: null,
+            suggestedAdministrationId: null,
+            duplicateOf: null,
+            related: null,
+            draftAccount: { code: '1600', name: 'Crediteuren' },
+          },
+        ],
+        nextCursor: null,
+        counts: { ready: 1, choice: 0, look: 0, reading: 0 },
+      },
+    },
+    {
+      name: 'finance.bankLines',
+      schema37: F.bankLines.response,
+      schema36: FinanceBankLinesList36,
+      payload: {
+        lines: [bankLine37],
+        nextCursor: null,
+        waiting: [{ bankAccountId: BANK_ACC_ID, count: 1 }],
+        proposals: [proposal37Clean],
+      },
+    },
+    {
+      name: 'finance.proposalsList',
+      schema37: F.proposalsList.response,
+      schema36: FinanceProposalsList36,
+      payload: { proposals: [proposal37Clean], nextCursor: null, total: 1 },
+    },
+    {
+      name: 'finance.proposalsGet',
+      schema37: F.proposalsGet.response,
+      schema36: FinanceProposalAnswer36,
+      payload: { proposal: proposal37Clean },
+    },
+    {
+      name: 'finance.proposalsApprove',
+      schema37: F.proposalsApprove.response,
+      schema36: FinanceProposalPosted36,
+      payload: {
+        proposal: { ...proposal37Clean, status: 'posted' as const, entryId: ENTRY_ID },
+        entry: entry36,
+      },
+    },
+    {
+      name: 'finance.bankAct',
+      schema37: F.bankAct.response,
+      schema36: FinanceBankActAnswer36,
+      payload: { line: bankLine37, proposal: proposal37Clean },
+    },
+    {
+      name: 'finance.dossiersGet',
+      schema37: F.dossiersGet.response,
+      schema36: FinanceDossierAnswer36,
+      payload: { dossier: dossier36, payment: { bankLine: bankLine37, proposal: proposal37Clean } },
+    },
+  ] as const;
+
+  for (const c of cleanCases) {
+    it(`decodes ${c.name} minor-37 payload (canPaysItem, readyNotes, pays_item origin) cleanly with minor-36 schema`, () => {
+      const checked = c.schema37.safeParse(c.payload);
+      expect(checked.success, checked.success ? '' : JSON.stringify(checked.error.issues)).toBe(true);
+
+      const tolerant = decodeTolerant(c.schema36, c.payload);
+      expect(tolerant.ok).toBe(true);
+      if (tolerant.ok) expect(tolerant.skipped).toEqual([]);
+
+      const ui = decodeForUi(c.schema36, c.payload);
+      expect(ui.ok).toBe(true);
+      if (ui.ok) expect(ui.skipped).toEqual([]);
+    });
+  }
+
+  it('tolerantly drops minor-37 lookReasons on a minor-36 client while keeping proposals and minor-36 reasons intact', () => {
+    const payload = {
+      items: [
+        {
+          key: `p:${PROP_ID}`,
+          group: 'look' as const,
+          kind: 'draft' as const,
+          administrationId: ADMIN_ID,
+          date: '2026-11-20',
+          question: null,
+          dossier: null,
+          bankLine: bankLine37,
+          proposal: proposal37WithTapLook,
+          difference: null,
+          checksOk: null,
+          suggestedAdministrationId: null,
+          duplicateOf: null,
+          related: null,
+          draftAccount: { code: '1600', name: 'Crediteuren' },
+        },
+      ],
+      nextCursor: null,
+      counts: { ready: 0, choice: 0, look: 1, reading: 0 },
+    };
+    const checked = F.todo.response.safeParse(payload);
+    expect(checked.success, checked.success ? '' : JSON.stringify(checked.error.issues)).toBe(true);
+
+    for (const decode of [decodeTolerant, decodeForUi] as const) {
+      const out = decode(FinanceTodoList36, payload);
+      expect(out.ok).toBe(true);
+      if (!out.ok) continue;
+      expect(out.data.items).toHaveLength(1);
+      expect(out.data.items[0]?.proposal?.origin).toEqual({ kind: 'pays_item' });
+      expect(out.data.items[0]?.proposal?.lookReasons).toHaveLength(2);
+      expect(out.skipped.map((s) => s.value)).toEqual(
+        expect.arrayContaining([
+          'other_counterparty_name',
+          'same_amount_other_item',
+          'part_payment_unlinked',
+          'overpayment_suspense',
+        ]),
+      );
+    }
+  });
+
+  it('parses finance.bankPayItems and finance.bankPayItem responses and tolerates future notes/reasons', () => {
+    const picker = {
+      bankLineId: LINE_ID,
+      currency: 'EUR',
+      currentDraft: null,
+      total: 2,
+      items: [
+        {
+          itemRef: `${CP_ID}:INV-2026-031`,
+          side: 'payable' as const,
+          counterpartyId: CP_ID,
+          counterpartyName: 'Acme B.V.',
+          invoiceNumber: 'INV-2026-031',
+          dossierId: DOSSIER_ID,
+          documentKind: 'purchase_invoice' as const,
+          documentDate: '2026-11-01',
+          entryDate: '2026-11-01',
+          dueDate: '2026-12-01',
+          journalOpen: 500_000,
+          open: 500_000,
+          applied: 5_000,
+          overpayment: 0,
+          documentCount: 1,
+          takenByDraft: null,
+          lookReasons: [{ code: 'part_payment_unlinked' as const }],
+          readyNotes: [
+            { code: 'unseen_account' as const, side: 'payable' as const, direction: 'to' as const },
+          ],
+        },
+        {
+          itemRef: `${CP_ID}:INV-2026-030`,
+          side: 'payable' as const,
+          counterpartyId: CP_ID,
+          counterpartyName: 'Acme B.V.',
+          invoiceNumber: 'INV-2026-030',
+          dossierId: DOSSIER_ID,
+          documentKind: 'purchase_invoice' as const,
+          documentDate: '2026-10-15',
+          entryDate: '2026-10-15',
+          dueDate: '2026-11-15',
+          journalOpen: 12_100,
+          open: 0,
+          applied: 0,
+          overpayment: 0,
+          documentCount: 1,
+          takenByDraft: { proposalId: OTHER_PROP_ID, entryDate: '2026-11-12' },
+          lookReasons: [],
+          readyNotes: [],
+        },
+      ],
+    };
+    expect(F.bankPayItems.response.safeParse(picker).success).toBe(true);
+    expect(F.bankPayItem.response.safeParse({ line: bankLine37, proposal: proposal37Clean }).success).toBe(
+      true,
+    );
+
+    const firstChoice = picker.items[0];
+    expect(firstChoice).toBeDefined();
+    if (!firstChoice) return;
+    const withFuture = {
+      ...picker,
+      items: [
+        {
+          ...firstChoice,
+          lookReasons: [...firstChoice.lookReasons, { code: 'future_reason' }],
+          readyNotes: [...firstChoice.readyNotes, { code: 'future_ready_note' }],
+        },
+      ],
+    };
+    const decoded = decodeForUi(F.bankPayItems.response, withFuture);
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.data.items).toHaveLength(1);
+    expect(decoded.data.items[0]?.lookReasons).toHaveLength(1);
+    expect(decoded.data.items[0]?.readyNotes).toHaveLength(1);
   });
 });

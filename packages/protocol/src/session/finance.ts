@@ -33,6 +33,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.entriesReverse',
   'finance.entriesSetVat',
   'finance.bankAct',
+  'finance.bankPayItem',
   'finance.importsPreview',
   'finance.importsRun',
   'finance.differencesExplain',

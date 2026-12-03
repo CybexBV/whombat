@@ -12,6 +12,7 @@ import {
   FINANCE_GUARDS_MINOR,
   FINANCE_MAIL_TRIAL_MINOR,
   FINANCE_MINOR,
+  FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PRIVATE_MINOR,
   FINANCE_TODO_MINOR,
   SESSION_PROTOCOL,
@@ -35,7 +36,8 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_TODO_MINOR).toBe(33);
     expect(FINANCE_PRIVATE_MINOR).toBe(34);
     expect(FINANCE_MAIL_TRIAL_MINOR).toBe(35);
-    expect(FINANCE_GUARDS_MINOR).toBe(SESSION_PROTOCOL.minor);
+    expect(FINANCE_GUARDS_MINOR).toBe(36);
+    expect(FINANCE_PAYS_ITEM_MINOR).toBe(SESSION_PROTOCOL.minor);
   });
 
   it('keeps every change out of receipts and never resends one by itself', () => {

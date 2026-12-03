@@ -10,7 +10,13 @@ import type {
   FinanceProposal,
   FinanceTodoItem,
 } from '@whombat/core';
-import { bankLineNoteText, draftOriginSubtitle, draftPaidInvoice, lookReasonText } from './lookWords';
+import {
+  bankLineNoteText,
+  draftOriginSubtitle,
+  draftPaidInvoice,
+  lookReasonText,
+  readyNoteText,
+} from './lookWords';
 import type { FinanceReport, FinanceSearch } from './search';
 
 /** The kind chip at a row's left. */
@@ -23,6 +29,7 @@ export type TodoTarget =
 
 /** A button in the row; each answers the item with one call, or opens its page. */
 export type TodoAction =
+  | { kind: 'pays_item'; bankLine: FinanceBankLine; relatedDossier?: FinanceDossierSummary | null }
   | { kind: 'book'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
   | { kind: 'route'; dossierId: string; administrationId: string; label: string; suggested: boolean }
   | { kind: 'private'; dossierId: string }
@@ -61,6 +68,8 @@ export interface TodoContext {
   privateOn?: boolean;
   /** Whether the box speaks Finance guards (session minor 36+): false keeps the earlier subtitle. */
   guardsOn?: boolean;
+  /** Whether the box offers *Pays an invoice* (session minor 37+): false hides the tap and its notes. */
+  paysItemOn?: boolean;
 }
 
 const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
@@ -135,20 +144,32 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
 
   // A draft: ready to book in one press, or held by its problems or live `look` reasons.
   if (item.kind === 'draft' && p) {
+    const paysAction: TodoAction | null =
+      ctx.paysItemOn && item.bankLine?.canPaysItem
+        ? { kind: 'pays_item', bankLine: item.bankLine, relatedDossier: item.related?.dossier ?? null }
+        : null;
     if (item.group === 'look') {
-      const problem = p.problems[0];
-      if (problem) return row(t('fin.todo.cantBook', { problem: t(`fin.problem.${problem}`) }), openAction);
       const reasons = p.lookReasons ?? [];
+      const problem = p.problems[0];
+      if (problem) {
+        const overpay = reasons.some((r) => r.code === 'overpayment_suspense');
+        const text = overpay
+          ? reasons.map((r) => lookReasonText(r, t)).join(' · ')
+          : t('fin.todo.cantBook', { problem: t(`fin.problem.${problem}`) });
+        return row(text, [...(paysAction ? [paysAction] : []), ...openAction]);
+      }
       if (reasons.length > 0) {
         const reasonLine = reasons.map((r) => lookReasonText(r, t)).join(' · ');
         // A non-refusal note (reservation, batch, fee naming a party, other supplier's IBAN) keeps Book usable.
         const canBook = p.refuses !== true && item.checksOk !== false;
-        const actions: TodoAction[] = canBook
-          ? [{ kind: 'book', proposal: { id: p.id, version: p.version } }, ...openAction]
-          : openAction;
+        const actions: TodoAction[] = [
+          ...(paysAction ? [paysAction] : []),
+          ...(canBook ? [{ kind: 'book' as const, proposal: { id: p.id, version: p.version } }] : []),
+          ...openAction,
+        ];
         return row(reasonLine, actions);
       }
-      return row(t('fin.todo.checkFails'), openAction);
+      return row(t('fin.todo.checkFails'), [...(paysAction ? [paysAction] : []), ...openAction]);
     }
     let line: string;
     if (item.bankLine) {
@@ -191,7 +212,13 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
             : t('fin.todo.madeBy.whombat');
       line = `${day(p.entryDate)} · ${by}`;
     }
-    return row(line, [{ kind: 'book', proposal: { id: p.id, version: p.version } }]);
+    const readyNotes =
+      ctx.paysItemOn && p.readyNotes?.length ? p.readyNotes.map((n) => readyNoteText(n, t)) : [];
+    const fullLine = [line, ...readyNotes].filter(Boolean).join(' · ');
+    return row(fullLine, [
+      ...(paysAction ? [paysAction] : []),
+      { kind: 'book', proposal: { id: p.id, version: p.version } },
+    ]);
   }
 
   const q = item.question;
@@ -259,8 +286,12 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       .filter((n) => n.code === 'settled_reference' || n.code === 'batch_line')
       .map((n) => bankLineNoteText(n, line.amount, t));
     const invoice = item.related?.dossier;
+    const paysAction: TodoAction | null =
+      ctx.paysItemOn && line.canPaysItem
+        ? { kind: 'pays_item', bankLine: line, relatedDossier: invoice ?? null }
+        : null;
     if (invoice) {
-      const base = t('fin.todo.probablyInvoice', {
+      const base = t(ctx.paysItemOn ? 'fin.todo.probablyInvoicePays' : 'fin.todo.probablyInvoice', {
         day: day(line.bookingDate),
         number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '',
       });
@@ -273,6 +304,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ? [day(line.bookingDate), ...extraNotes].filter(Boolean).join(' · ')
         : t('fin.todo.noMatch', { day: day(line.bookingDate) });
     return row(text, [
+      ...(paysAction ? [paysAction] : []),
       ...(foreign ? openAction : [{ kind: 'propose' as const, bankLineId: line.id }]),
       { kind: 'ignore', bankLineId: line.id },
     ]);

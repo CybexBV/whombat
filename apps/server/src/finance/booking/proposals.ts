@@ -154,6 +154,7 @@ export async function withProblems(
         const items = proposalItemInfo(row, lookSnap);
         return toFinanceProposal(row, problems, protocolMinor, {
           reasons: look.reasons,
+          readyNotes: look.readyNotes,
           refuses: look.refuses,
           items,
         });

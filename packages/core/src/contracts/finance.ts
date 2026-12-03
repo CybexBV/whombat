@@ -81,6 +81,7 @@ import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { financeMailEndpoints } from './finance-mail.js';
+import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
@@ -1313,6 +1314,7 @@ export const financeEndpoints = {
     body: FinanceBankActBody,
     response: FinanceBankActAnswer,
   }),
+  ...financePaysItemEndpoints,
 
   // Imports.
   importsList: endpoint({
