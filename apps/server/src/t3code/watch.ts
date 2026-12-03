@@ -19,7 +19,7 @@
  * council's or a checklist's thread is settled by the watcher once that is over. Settling ends the thread's session
  * there, which stops every command it left running, and T3 Code counts a command the thread didn't wait for
  * (`t3_background_wait`) as nothing still going on. So the watcher settles a thread only once it has been quiet for
- * `T3_SETTLE_QUIET_MS` (`#settleQuiet`), and looks that long at a told hand-over for a run after it. When such a
+ * `T3_SETTLE_QUIET_MS` (`settle-quiet.ts`), and looks that long at a told hand-over for a run after it. When such a
  * command ends meanwhile, T3 Code runs the thread again: a hand-over's watch is on again then, so that run's end is told
  * too. A thread that ended
  * its run waiting for a pull request T3 Code watches for it (its checks, its reviews) isn't over: T3 Code runs it again
@@ -75,7 +75,6 @@ import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { rarelyRead, webUrl } from '../things/kinds/business/common';
 import {
-  AT_WORK,
   callT3,
   environmentOf,
   FINISHED,
@@ -119,6 +118,7 @@ import {
 import { sameProgress } from './pull-requests';
 import { type JobReport, reportOf } from './result';
 import { settleLater, T3_SETTLE_QUIET_MS } from './settle';
+import { settleQuietThreads } from './settle-quiet';
 import { outcomeOf } from './status';
 import {
   approvalKey,
@@ -156,8 +156,6 @@ const AT_ONCE = 4;
 const PRS_PER_PASS = 10;
 /** A thread waiting to be settled is looked at this often, for a run that started since. */
 const SETTLE_LOOK_EVERY_MS = 60_000;
-/** At most this many threads waiting to be settled are looked at in one pass. */
-const SETTLES_PER_PASS = 10;
 /** A report is read this long, so the start a result message keeps is the report's own (`fitAnswer` keeps both ends). */
 const JOB_REPORT_READ_MAX = JOB_REPORT_MAX * 2;
 /** How long the watcher waits for a thread's delegated work to settle: only to ask whether it has. */
@@ -345,11 +343,12 @@ export class T3Watcher {
         't3 watch: prompts’ pull requests could not be merged',
       ),
     );
-    await this.#settleQuiet().catch((err: unknown) =>
-      this.services.log.warn(
-        { err: err instanceof Error ? err.message : String(err) },
-        't3 watch: finished threads could not be settled',
-      ),
+    await settleQuietThreads(this.services, { lookMs: this.#lookMs, quietMs: this.#quietMs }).catch(
+      (err: unknown) =>
+        this.services.log.warn(
+          { err: err instanceof Error ? err.message : String(err) },
+          't3 watch: finished threads could not be settled',
+        ),
     );
     if (this.#holds) await this.#holdEnds();
   }
@@ -1369,129 +1368,12 @@ export class T3Watcher {
   }
 
   /**
-   * Marks a thread whose work completed to be settled once it has been quiet (`#settleQuiet`); a failed one stays. A
+   * Marks a thread whose work completed to be settled once it has been quiet (`settle-quiet.ts`); a failed one stays. A
    * hand-over's mark only looks for a run after the told one: the agent settles its thread.
    */
   async #settleLater(watch: T3WatchRow, status: T3ThreadState['status']): Promise<void> {
     if (!settlesWhenTold(status)) return;
     await settleLater(this.services.db, watch.connectionId, watch.threadId, this.services.clock());
-  }
-
-  /**
-   * The quiet watches whose thread waits to be settled (`progress.settle`), each looked at about once a minute: settled
-   * in T3 Code once no run has started for `T3_SETTLE_QUIET_MS` and it waits for nothing (delegated work, a command it
-   * waits for, a pull request T3 Code watches for it). A run that started since puts a hand-over's watch on again, so
-   * that run's end is told; any other watch waits for it to be over. A hand-over's thread is left for the agent to
-   * settle once that time is up. A thread that can't be read now, or that T3 Code refuses to settle, is looked at again
-   * a minute later.
-   */
-  async #settleQuiet(): Promise<void> {
-    const { services } = this;
-    const due = new Date(services.clock().getTime() - this.#lookMs).toISOString();
-    const rows = await services.db
-      .select({ watch: t3WatchColumns, connection: catalogConnections })
-      .from(t3Watches)
-      .innerJoin(catalogConnections, eq(catalogConnections.id, t3Watches.connectionId))
-      .where(
-        and(
-          eq(t3Watches.state, 'idle'),
-          eq(catalogConnections.status, 'active'),
-          sql`${t3Watches.progress}->'settle'->>'at' <= ${due}`,
-        ),
-      )
-      // Looked at longest ago first (ISO times sort as text).
-      .orderBy(sql`${t3Watches.progress}->'settle'->>'at' asc`)
-      .limit(SETTLES_PER_PASS);
-    for (const row of rows as Watched[])
-      await this.#settleIfQuiet(row).catch(async (err: unknown) => {
-        this.#warnFailed(row.watch, 'settling a finished thread')(err);
-        await dbWrite(services.db, (w) =>
-          w
-            .update(t3Watches)
-            .set({
-              progress: sql`jsonb_set(${t3Watches.progress}, '{settle,at}', to_jsonb(${services.clock().toISOString()}::text))`,
-            })
-            .where(
-              and(
-                eq(t3Watches.connectionId, row.watch.connectionId),
-                eq(t3Watches.threadId, row.watch.threadId),
-                sql`${t3Watches.progress}->'settle' is not null`,
-              ),
-            ),
-        );
-      });
-  }
-
-  async #settleIfQuiet({ watch, connection }: Watched): Promise<void> {
-    const { services } = this;
-    const { db } = services;
-    const progress = progressOf(watch.progress);
-    const mark = progress.settle;
-    if (!mark) return;
-    const now = services.clock();
-    const pk = and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId));
-    const write = (settle: T3Progress['settle'], extra: Partial<T3WatchRow> = {}) =>
-      dbWrite(db, (w) =>
-        w
-          .update(t3Watches)
-          .set({ ...extra, progress: { ...progress, settle } })
-          .where(and(pk, eq(t3Watches.state, 'idle'), sameProgress(watch.progress))),
-      );
-    const call = (tool: string, args: Record<string, unknown>) => callT3(services, connection, tool, args);
-    let body: unknown;
-    try {
-      body = await call('t3_thread_read', stateArgs(watch.threadId, watch.items));
-    } catch (err) {
-      if (err instanceof T3Failure && err.code === 'thread_not_found') return void (await write(null));
-      throw err;
-    }
-    const state = threadStateOf(body);
-    if (!state) return void (await write({ ...mark, at: now.toISOString() }));
-    const ordinary = watch.wakes && !watch.councilId && !watch.delegationTaskId;
-    const ranAgain =
-      state.activeRunId !== null ||
-      (state.latestRunId !== null && endedKey(state.latestRunId) !== watch.seenKey);
-    // A command it left running ended and T3 Code ran the thread again: that run's end is the job's news too.
-    if (ordinary && ranAgain) return void (await write(null, { state: 'watching' }));
-    const atWork = state.activeRunId !== null || AT_WORK.includes(state.status);
-    if (!atWork && !settlesWhenTold(state.status)) return void (await write(null));
-    const ended = runEndedOf(body)?.getTime() ?? 0;
-    const quietSince = Math.max(Date.parse(mark.from), ended);
-    const later = () => write({ from: atWork ? now.toISOString() : mark.from, at: now.toISOString() });
-    if (atWork || now.getTime() - quietSince < this.#quietMs) return void (await later());
-    // A job handed over for the person is settled by the agent once it is finished (it may still have more for the
-    // thread); the watch only looked for a run after the told one.
-    if (ordinary) return void (await write(null));
-    const waits = await call('t3_thread_wait', {
-      threadId: watch.threadId,
-      timeoutMs: SETTLE_PROBE_MS,
-      untilDelegatedWorkSettled: true,
-    }).then(waitOf, (err: unknown) => {
-      if (err instanceof T3Failure) return null;
-      throw err;
-    });
-    const watched = await this.#watchedPullRequests(connection, watch.threadId);
-    if (waits?.timedOut || watched.length)
-      return void (await write({ from: now.toISOString(), at: now.toISOString() }));
-    try {
-      await callT3(
-        services,
-        connection,
-        't3_thread_organize',
-        { action: 'settle', threadId: watch.threadId },
-        'things.action',
-      );
-    } catch (err) {
-      if (!(err instanceof T3Failure)) throw err;
-      // T3 Code refused it (busy for a moment, archived meanwhile): tried again in a minute, for a day at most.
-      services.log.debug(
-        { err: err.message, connectionId: connection.id },
-        't3 watch: a finished thread could not be settled yet',
-      );
-      const gaveUp = now.getTime() - quietSince > this.#quietMs + DAY;
-      return void (await write(gaveUp ? null : { ...mark, at: now.toISOString() }));
-    }
-    await write(null);
   }
 
   /** Wakes the agent for it: the turn that tells it, or null when nobody was woken. */
