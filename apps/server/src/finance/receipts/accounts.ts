@@ -5,10 +5,10 @@
  */
 import { type AccountRole, type FinanceReceiptFacts, type FormKind, newId } from '@whombat/core';
 import { nextFreeCodeAfter, receiptAccount } from '@whombat/core/finance';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull, ne, or } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
-import { financeAccounts } from '../../db/schema/index';
+import { financeAccounts, financeBankAccounts, financeLines } from '../../db/schema/index';
 import { uniqueOpenRoleAccount } from '../booking/answers';
 import type { BookingChart } from '../booking/facts';
 import { financeError } from '../module';
@@ -118,9 +118,38 @@ export function ownMoneyAccount(
 const CASH = { code: '1000', name: 'Kas' } as const;
 
 /**
+ * Whether `Kas` can take the cash role as it is: no bank account books on it (that account stays the bank's or
+ * nobody's) and nothing with VAT is booked on it (the role takes an account out of the return's purchases).
+ */
+async function kasFree(tx: Tx, adminId: string, accountId: string): Promise<boolean> {
+  const [bank] = await tx
+    .select({ id: financeBankAccounts.id })
+    .from(financeBankAccounts)
+    .where(and(eq(financeBankAccounts.adminId, adminId), eq(financeBankAccounts.accountId, accountId)))
+    .limit(1);
+  if (bank) return false;
+  const [vat] = await tx
+    .select({ id: financeLines.id })
+    .from(financeLines)
+    .where(
+      and(
+        eq(financeLines.adminId, adminId),
+        eq(financeLines.accountId, accountId),
+        or(
+          and(isNotNull(financeLines.vatCode), ne(financeLines.vatCode, 'none')),
+          isNotNull(financeLines.vatBase),
+        ),
+      ),
+    )
+    .limit(1);
+  return !vat;
+}
+
+/**
  * The business's cash box: the account with the `cash` role; else the first answer gives the role to the chart's open
- * asset `1000 Kas` without a role, or adds `1000 Kas` (at the next free code when the code is taken). Gated like
- * release B's roles: an older runtime that could still run this box must know the role first.
+ * asset `1000 Kas` without a role when nothing a role would change is on it, or adds a `Kas` (at the next free code when
+ * the code is taken). Gated like release B's roles: an older runtime that could still run this box must know the role
+ * first.
  */
 export async function cashAccount(
   tx: Tx,
@@ -137,7 +166,7 @@ export async function cashAccount(
   const kas = chart.accounts.find(
     (a) => a.code === CASH.code && a.name === CASH.name && a.type === 'asset' && a.role === null && open(a),
   );
-  if (kas) {
+  if (kas && (await kasFree(tx, chart.administration.id, kas.id))) {
     const [row] = await tx
       .update(financeAccounts)
       .set({ role: 'cash', updatedAt: ctx.now })

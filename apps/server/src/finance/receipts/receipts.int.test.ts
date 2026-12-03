@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   burrows,
   financeAccounts,
+  financeBankAccounts,
   financeBankLines,
   financeBankStatements,
   financeDocuments,
@@ -353,6 +354,7 @@ describe('typing a receipt', () => {
 describe('how a receipt was paid', () => {
   let ownMoney = '';
   let cash = '';
+  let cashAgain = '';
   let notReceipt = '';
   let later = '';
   let fuel = '';
@@ -365,6 +367,7 @@ describe('how a receipt was paid', () => {
     };
     ownMoney = await book({ shop: 'Boekhandel Voorbeeld', date: '2026-03-20', total: 3630 });
     cash = await book({ shop: 'Bakkerij Voorbeeld', date: '2026-03-21', total: 1815 });
+    cashAgain = await book({ shop: 'Slagerij Voorbeeld', date: '2026-03-25', total: 1210 });
     notReceipt = await book({ shop: 'Winkel Voorbeeld', date: '2026-03-22', total: 2178 });
     later = await book({ shop: 'Markt Voorbeeld', date: '2026-03-23', total: 968 });
     fuel = await book({
@@ -378,7 +381,8 @@ describe('how a receipt was paid', () => {
 
   it('asks once statements cover the receipt, and not an app before minor 45', async () => {
     const asks = (await todo()).items.filter((i) => i.kind === 'item');
-    for (const id of [ownMoney, cash, notReceipt, later, fuel]) expect(askFor(asks, id)).toBeTruthy();
+    for (const id of [ownMoney, cash, cashAgain, notReceipt, later, fuel])
+      expect(askFor(asks, id)).toBeTruthy();
     expect(askFor(asks, ownMoney)?.itemAsk).toMatchObject({
       documentKind: 'receipt',
       open: 3630,
@@ -403,14 +407,48 @@ describe('how a receipt was paid', () => {
   });
 
   it('gives the cash role to the chart’s Kas on the first cash answer', async () => {
-    await db()
-      .update(financeAccounts)
-      .set({ role: null })
-      .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.code, '1000')));
+    expect((await accountByCode('1000'))?.role).toBeNull();
     const res = await answer(cash, { answer: 'cash' });
     expect(res.statusCode, res.body).toBe(200);
     expect((await accountByCode('1000'))?.role).toBe('cash');
     expect(res.json().proposal.lines.map((l: { accountCode: string }) => l.accountCode)).toContain('1000');
+  });
+
+  it('adds a Kas of its own when a bank account books on the chart’s Kas', async () => {
+    const kas = await accountByCode('1000');
+    await db()
+      .update(financeAccounts)
+      .set({ role: null })
+      .where(eq(financeAccounts.id, kas?.id ?? ''));
+    const other = newId('financeBankAccount');
+    await db()
+      .insert(financeBankAccounts)
+      .values({
+        id: other,
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        iban: 'NL02RABO0123456789',
+        name: 'Savings',
+        currency: 'EUR',
+        accountId: kas?.id ?? '',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    try {
+      const res = await answer(cashAgain, { answer: 'cash' });
+      expect(res.statusCode, res.body).toBe(200);
+      expect((await accountByCode('1000'))?.role).toBeNull();
+      const [added] = await db()
+        .select()
+        .from(financeAccounts)
+        .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.role, 'cash')));
+      expect(added?.code).not.toBe('1000');
+      expect(res.json().proposal.lines.map((l: { accountCode: string }) => l.accountCode)).toContain(
+        added?.code,
+      );
+    } finally {
+      await db().delete(financeBankAccounts).where(eq(financeBankAccounts.id, other));
+    }
   });
 
   it('takes back a receipt that wasn’t one', async () => {

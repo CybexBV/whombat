@@ -1310,8 +1310,9 @@ answers (`finance.itemAnswer`, owner only, against the open amount as shown, `st
   the form isn't confirmed, is `other`, or the role has no single open account. When the receipt deducted VAT on fuel,
   the same command takes that VAT out of the return through the VAT correction, unless the owner keeps it (`keepVat`).
 - *Paid from the business's cash* drafts it against the `cash` account. The first one gives the `cash` role to the
-  chart's open asset `1000 Kas` without a role, else adds `1000 Kas` (or the next free code) with it. A new chart's
-  template gives `1000 Kas` the role from the start while the release gate lets new roles through.
+  chart's open asset `1000 Kas` without a role, when no bank account books on it and nothing with VAT is booked on it;
+  else it adds a `Kas` (at `1000` or the next free code) with the role. The template's `1000 Kas` has no role until
+  then.
 - *Not a receipt* (receipts only, when nothing but its own booking is on the item) reverses the receipt's entry and
   marks the dossier not an invoice.
 - *Later* puts it off in `finance_item_waits`: a receipt until statements cover the last day of the month after its

@@ -209,10 +209,14 @@ describe('Book all and a receipt’s payment', () => {
     }) as unknown as FinanceTodoItem;
 
   it('books a payment right after the receipt it alone waits for', () => {
+    const item = { itemRef: 'cp_1:bon', side: 'payable' } as const;
     const followers = bookAllFollowers([
-      draft('fpr_pay', [{ code: 'item_not_in_books', waitsFor: 'fpr_bon' }]),
-      draft('fpr_other', [{ code: 'item_not_in_books', waitsFor: 'fpr_bon' }, { code: 'vat_unconfirmed' }]),
-      draft('fpr_none', [{ code: 'item_not_in_books' }]),
+      draft('fpr_pay', [{ code: 'item_not_in_books', ...item, waitsFor: 'fpr_bon' }]),
+      draft('fpr_other', [
+        { code: 'item_not_in_books', ...item, waitsFor: 'fpr_bon' },
+        { code: 'vat_unconfirmed' },
+      ]),
+      draft('fpr_none', [{ code: 'item_not_in_books', ...item }]),
     ]);
     expect(followers.get('fpr_bon')).toEqual([{ id: 'fpr_pay', version: 2 }]);
     expect(followers.size).toBe(1);

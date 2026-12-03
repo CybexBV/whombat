@@ -6,6 +6,7 @@ import {
   MULTI_ROLES,
   missingRoles,
   nextFreeCodeAfter,
+  ROLES_ON_FIRST_USE,
   roleFitsAccountType,
   rolesFor,
   stripRolesFor,
@@ -21,7 +22,8 @@ describe('the Dutch small-business chart', () => {
     expect(new Set(codes).size).toBe(codes.length);
     expect([...codes].sort()).toEqual(codes);
     for (const code of codes) expect(AccountCode.safeParse(code).success, code).toBe(true);
-    for (const role of rolesFor('bv')) expect(chart.filter((a) => a.role === role).length, role).toBe(1);
+    for (const role of rolesFor('bv'))
+      expect(chart.filter((a) => a.role === role).length, role).toBe(ROLES_ON_FIRST_USE.has(role) ? 0 : 1);
     expect(chart.find((a) => a.code === '1190')?.role).toBe('transit');
     expect(chart.find((a) => a.code === '1540')?.role).toBe('vat_settlement');
     expect(chart.find((a) => a.code === '1800')?.role).toBe('vpb_payable');

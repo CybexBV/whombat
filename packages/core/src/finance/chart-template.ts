@@ -48,7 +48,7 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   a('0700', 'Rekening-courant directie', 'liability', 'current_account'),
   a('0999', 'Beginbalans', 'equity', 'opening_balance'),
   // Cash, bank, receivables and short-term debt.
-  a('1000', 'Kas', 'asset', 'cash'),
+  a('1000', 'Kas', 'asset'),
   a('1100', 'Bank', 'asset', 'bank'),
   a('1190', 'Kruisposten', 'asset', 'transit'),
   a('1300', 'Debiteuren', 'asset', 'receivables'),
@@ -226,8 +226,14 @@ export function templateAccountsToAdd(
 }
 
 /**
+ * Roles a chart gets only when they are first used, never from a template: the cash box's role comes with the first
+ * *Paid from the business's cash*, since a role on `Kas` changes what may be booked on it.
+ */
+export const ROLES_ON_FIRST_USE: ReadonlySet<AccountRole> = new Set<AccountRole>(['cash']);
+
+/**
  * The roles that have no account in a chart, for the given legal form (or explicit list of expected roles; defaults to
- * every role of `AccountRole` when omitted, as for a BV).
+ * every role of `AccountRole` when omitted, as for a BV). A role given on first use isn't missing.
  */
 export function missingRoles(
   accounts: readonly Pick<FinanceAccount, 'role'>[],
@@ -235,5 +241,5 @@ export function missingRoles(
 ): AccountRole[] {
   const have = new Set(accounts.flatMap((x) => (x.role ? [x.role] : [])));
   const roles = Array.isArray(expected) ? expected : rolesFor(expected as FormKind | null);
-  return roles.filter((role) => !have.has(role));
+  return roles.filter((role) => !have.has(role) && !ROLES_ON_FIRST_USE.has(role));
 }
