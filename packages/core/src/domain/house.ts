@@ -220,7 +220,7 @@ export const HOUSE_NAME_KEYS = [
   'vibration',
   'water_leak',
   'smoke',
-  'carbon_monoxide',
+  'co',
   'gas',
   'co2',
   'pm25',

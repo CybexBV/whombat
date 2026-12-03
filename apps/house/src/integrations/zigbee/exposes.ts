@@ -105,7 +105,7 @@ const BINARY_SENSOR_MAP: Record<string, { deviceClass: string; nameKey: HouseNam
   water_leak: { deviceClass: 'moisture', nameKey: 'water_leak', priority: 1 },
   water: { deviceClass: 'moisture', nameKey: 'water_leak', priority: 1 },
   smoke: { deviceClass: 'smoke', nameKey: 'smoke', priority: 1 },
-  carbon_monoxide: { deviceClass: 'carbon_monoxide', nameKey: 'carbon_monoxide', priority: 1 },
+  carbon_monoxide: { deviceClass: 'carbon_monoxide', nameKey: 'co', priority: 1 },
   gas: { deviceClass: 'gas', nameKey: 'gas', priority: 1 },
   sos: { deviceClass: 'safety', nameKey: 'safety', priority: 1 },
   contact: { deviceClass: 'opening', nameKey: 'contact', priority: 2 },
@@ -160,7 +160,7 @@ const NUMERIC_SENSOR_MAP: Record<
   co: {
     kind: 'sensor',
     deviceClass: 'carbon_monoxide',
-    nameKey: 'carbon_monoxide',
+    nameKey: 'co',
     defaultUnit: 'ppm',
     priority: 2,
   },

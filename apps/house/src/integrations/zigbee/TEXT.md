@@ -61,7 +61,7 @@ Generic capability name keys appended to `HOUSE_NAME_KEYS` (`packages/core/src/d
 | `vibration` | Vibration | Trilling |
 | `water_leak` | Water leak | Waterlek |
 | `smoke` | Smoke | Rook |
-| `carbon_monoxide` | Carbon monoxide | Koolmonoxide |
+| `co` | Carbon monoxide | Koolmonoxide |
 | `gas` | Gas | Gas |
 | `co2` | CO₂ | CO₂ |
 | `pm25` | PM2.5 | Fijnstof (PM2.5) |

@@ -1,4 +1,4 @@
-import { classifyCapability, inferDeviceClass } from '@whombat/core';
+import { classifyCapability, HOUSE_NAME_KEYS, inferDeviceClass } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   access,
@@ -676,6 +676,30 @@ describe('zigbee exposes mapping', () => {
     expect(mapped.device.capabilities.find((c) => c.key === 'linkquality')?.meta.nameKey).toBe(
       'link_quality',
     );
+  });
+
+  it('names carbon monoxide alarms and readings with the shared `co` name key', () => {
+    expect(HOUSE_NAME_KEYS).toContain('co');
+    expect(HOUSE_NAME_KEYS as readonly string[]).not.toContain('carbon_monoxide');
+
+    const mapped = mapZigbeeDevice({
+      ieeeAddr: '0x00158d0001aa0014',
+      model: 'EX-CO-01',
+      description: 'Carbon monoxide detector',
+      exposes: [
+        new Binary('carbon_monoxide', access.STATE, true, false),
+        new Numeric('co', access.STATE).withUnit('ppm'),
+      ],
+    });
+    const alarm = must(mapped.device.capabilities.find((c) => c.key === 'carbon_monoxide'));
+    const reading = must(mapped.device.capabilities.find((c) => c.key === 'co'));
+    expect(alarm.meta.nameKey).toBe('co');
+    expect(reading.meta.nameKey).toBe('co');
+    for (const cap of mapped.device.capabilities) {
+      if (typeof cap.meta.nameKey === 'string') {
+        expect(HOUSE_NAME_KEYS as readonly string[]).toContain(cap.meta.nameKey);
+      }
+    }
   });
 
   it('reads and writes fan speed in matching units and enforces min/max bounds', () => {
