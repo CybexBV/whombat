@@ -105,8 +105,14 @@ export async function rootAnswer(
   const parts = pathname.split('/').filter(Boolean);
   const trials = financeMailTrialsFor(services);
   if (parts[0] === 'finance' && parts[1] === 'bank-links') {
-    const burrowId = searchParams.get('burrowId') ?? (await financeBurrow(services));
-    return bankLinkRootAnswer(services, method, parts.slice(2), burrowId, body);
+    const named = searchParams.get('burrowId');
+    return bankLinkRootAnswer(
+      services,
+      method,
+      parts.slice(2),
+      async () => named ?? financeBurrow(services),
+      body,
+    );
   }
   if (parts[0] !== 'finance' || parts[1] !== 'mail-trials') return problem(404, 'not_found', 'No such path.');
   const [, , id, what, n, ...extra] = parts;

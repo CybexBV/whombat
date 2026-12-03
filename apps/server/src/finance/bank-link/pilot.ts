@@ -54,17 +54,19 @@ const problem = (status: number, code: string, message: string): Answer => ({
 
 /**
  * The root socket's bank link paths (`../../managed/root-socket.ts`): `GET /finance/bank-links` the report, and
- * `POST /finance/bank-links/pilot` `{on}` the pilot switch, committed as the owner.
+ * `POST /finance/bank-links/pilot` `{on}` the pilot switch, committed as the owner. The burrow is looked up only for a
+ * request the paths answer.
  */
 export async function bankLinkRootAnswer(
   services: Services,
   method: string,
   rest: readonly string[],
-  burrowId: string,
+  burrowOf: () => Promise<string>,
   body: unknown,
 ): Promise<Answer> {
   if (rest.length === 0) {
     if (method !== 'GET') return problem(405, 'method_not_allowed', 'GET.');
+    const burrowId = await burrowOf();
     services.log.info({}, 'root socket: read the bank link’s state');
     const [report, pilot] = await Promise.all([
       bankLinkReport(services.db, burrowId, services.clock()),
@@ -73,10 +75,11 @@ export async function bankLinkRootAnswer(
     return { status: 200, body: { pilot, ...report } };
   }
   if (rest.length !== 1 || rest[0] !== 'pilot') return problem(404, 'not_found', 'No such path.');
-  if (method === 'GET') return { status: 200, body: { on: await bankLinkPilot(services.db, burrowId) } };
-  if (method !== 'POST') return problem(405, 'method_not_allowed', 'GET or POST.');
-  const parsed = PilotBody.safeParse(body);
-  if (!parsed.success) return problem(400, 'bad_request', 'Send {"on": true} or {"on": false}.');
+  if (method !== 'GET' && method !== 'POST') return problem(405, 'method_not_allowed', 'GET or POST.');
+  const parsed = method === 'POST' ? PilotBody.safeParse(body) : null;
+  if (parsed && !parsed.success) return problem(400, 'bad_request', 'Send {"on": true} or {"on": false}.');
+  const burrowId = await burrowOf();
+  if (!parsed) return { status: 200, body: { on: await bankLinkPilot(services.db, burrowId) } };
   const owner = await thePerson(services.db, burrowId);
   if (!owner) return problem(404, 'not_found', 'This burrow has no owner.');
   const res = await services.pipeline.commit(financeBankLinkPilot, parsed.data, {
