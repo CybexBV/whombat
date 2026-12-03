@@ -35,7 +35,9 @@ function findLocalClaudeSignIn(env: NodeJS.ProcessEnv): string | null {
   }
 }
 
-const env: NodeJS.ProcessEnv = { ...process.env };
+// The root `.env` goes to every part, not only to those that read it themselves: the commands' network finds its
+// socket under `WHOMBAT_HOME`, so two checkouts with their own `.env` never share one.
+const env: NodeJS.ProcessEnv = { ...dotEnv, ...process.env };
 if (!isSet('WHOMBAT_HERMES_BIN')) {
   env.WHOMBAT_HERMES_BIN = SCRIPTED_HERMES;
   if (!isSet('WHOMBAT_ALLOW_SCRIPTED')) env.WHOMBAT_ALLOW_SCRIPTED = '1';
