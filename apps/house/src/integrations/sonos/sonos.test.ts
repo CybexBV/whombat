@@ -1528,6 +1528,7 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
             ]
           : [],
       genaEnabled: true,
+      listenerPorts: [14101],
     });
     const ev = recordEvents();
 
@@ -1536,9 +1537,9 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
       { householdId: HOUSEHOLD_A, speakers: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, port: 1400 }] },
       ev,
       {
-        createGenaServer: async () => ({
-          port: 14101,
-          callbackUrl: (p) => `http://127.0.0.1:14101${p}`,
+        createGenaServer: async ({ port }) => ({
+          port,
+          callbackUrl: (p) => `http://127.0.0.1:${port}${p}`,
           close: async () => {},
         }),
       },
@@ -1605,6 +1606,7 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
           },
         ]),
       genaEnabled: true,
+      listenerPorts: [14102],
     });
     const ev = recordEvents();
 
@@ -1616,9 +1618,9 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
       },
       ev,
       {
-        createGenaServer: async () => ({
-          port: 14102,
-          callbackUrl: (p) => `http://127.0.0.1:14102${p}`,
+        createGenaServer: async ({ port }) => ({
+          port,
+          callbackUrl: (p) => `http://127.0.0.1:${port}${p}`,
           close: async () => {},
         }),
       },
@@ -1715,6 +1717,67 @@ describe('sonos runtime, GENA push events, polling fallback, actions and recover
     );
     try {
       expect(inst.devices().map((d) => d.key)).toEqual([LIVING_UUID]);
+    } finally {
+      await inst.stop();
+    }
+  });
+
+  it('never opens an undeclared ephemeral listener port when ctx.listenerPorts is omitted', async () => {
+    const bedroomSpeaker: MockSpeakerConfig = {
+      uuid: BEDROOM_UUID,
+      host: BEDROOM_HOST,
+      roomName: 'Bedroom',
+      modelName: 'Sonos Era 100',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PAUSED_PLAYBACK',
+      trackTitle: 'Initial Track',
+      trackArtist: 'Initial Artist',
+      volume: 20,
+      muted: false,
+    };
+    const ctx = buildSonosTestHarness({
+      speakers: [bedroomSpeaker],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: BEDROOM_UUID,
+            members: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, roomName: 'Bedroom' }],
+          },
+        ]),
+      genaEnabled: true,
+      // Explicitly no listenerPorts allocated
+    });
+    const ev = recordEvents();
+    let bindCalls = 0;
+
+    const inst = await startSonosInstance(
+      ctx,
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: BEDROOM_UUID, host: BEDROOM_HOST, port: 1400 }] },
+      ev,
+      {
+        createGenaServer: async () => {
+          bindCalls++;
+          throw new Error('should not bind without allocated listener port');
+        },
+      },
+    );
+    try {
+      expect(bindCalls).toBe(0);
+      expect(ctx.requests.some((r) => r.method === 'SUBSCRIBE')).toBe(false);
+
+      // Polling fallback still picks up external speaker state changes every 10 s.
+      bedroomSpeaker.transportState = 'PLAYING';
+      bedroomSpeaker.trackTitle = 'Polled Track';
+      bedroomSpeaker.trackArtist = 'Polled Artist';
+      ctx.advance(10_000);
+      await waitForEvent(
+        () => inst.stateOf(BEDROOM_UUID, MEDIA_CAPABILITY_KEY)?.mediaTitle === 'Polled Track',
+      );
+      expect(inst.stateOf(BEDROOM_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        mediaState: 'playing',
+        mediaTitle: 'Polled Track',
+        mediaArtist: 'Polled Artist',
+      });
     } finally {
       await inst.stop();
     }

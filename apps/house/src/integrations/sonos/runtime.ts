@@ -624,17 +624,23 @@ export async function startSonosInstance(
     if (stopped) return;
 
     if (!genaServer) {
-      const preferredPort = ctx.listenerPorts?.[0] ?? 0;
+      const allocatedPort = ctx.listenerPorts?.[0];
+      if (allocatedPort === undefined) {
+        // Never bind an undeclared ephemeral port: the house service firewall drops inbound traffic to undeclared ports.
+        ctx.log.warn('sonos has no allocated listener port for GENA callbacks; using polling');
+        ensurePollingFallback();
+        return;
+      }
       try {
         genaServer = await createGenaServer({
-          port: preferredPort,
+          port: allocatedPort,
           localAddress: ctx.localAddress,
           onNotify: handleNotify,
           log: ctx.log,
         });
       } catch (err) {
         ctx.log.warn('sonos GENA callback server failed to start; falling back to polling', {
-          port: preferredPort,
+          port: allocatedPort,
           err: err instanceof Error ? err.message : String(err),
         });
         genaServer = null;

@@ -61,7 +61,7 @@ export interface IntegrationContext {
   ssdp(searchTarget: string, waitMs: number): Promise<SsdpReply[]>;
   /**
    * Ports allocated to this instance from the house service's fixed listener block (matching `network.listenerPorts`).
-   * Absent when no listener ports were requested or in tests without a port allocator.
+   * Integrations must bind inbound callback listeners only to these declared ports (never an undeclared ephemeral port).
    */
   readonly listenerPorts?: readonly number[];
   /**
