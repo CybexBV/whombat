@@ -42,7 +42,6 @@ import { saveDossier } from '../documents/save';
 import { dossierUsesDossierKey } from '../documents/twins';
 import { redraftLinkedCredits } from '../fx/credit-redraft';
 import { draftRate } from '../fx/dossier-rate';
-import { takesEcbRate } from '../fx/rates';
 import { emitFinanceHook, onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
@@ -75,6 +74,8 @@ export type DossierDraft =
       built: Extract<ReturnType<typeof buildInvoiceProposal>, { ok: true }>;
       lines: ProposalLine[];
       fxDate: string | null;
+      /** Where the rate it took by itself came from (`draftRate`); null for a rate given, or none. */
+      fxFrom: 'ecb' | 'invoice' | null;
     }
   | {
       ok: false;
@@ -92,7 +93,7 @@ export type DossierDraft =
  * given for an invoice in another currency than the books' (the owner's); without it the document takes its own
  * (`draftRate`): a linked credit note its invoice's, else the ECB's of its date. A credit note at the owner's rate is
  * measured against what is open at that rate, as approval measures its draft; a rate whose lines would come to nothing
- * makes no draft.
+ * makes no draft, whoever's it is.
  */
 export async function dossierDraft(
   tx: Tx,
@@ -105,19 +106,17 @@ export async function dossierDraft(
   const books = chart.administration.baseCurrency;
   const currency = dossier.fields.currency ?? books;
   const foreign = currency !== books;
-  // The document's amount at the owner's rate: what a credit note at that rate takes off its item.
+  // The document's amount at a rate: what a credit note at that rate takes off its item.
   const gross = dossier.fields.totalGross ?? dossier.fields.amountDue;
+  const inBooks = (rate: string) =>
+    convertMinor(gross ?? 0, rate, { from: currencyExponent(currency), to: currencyExponent(books) });
   let atOwnersRate: number | undefined;
   try {
-    atOwnersRate =
-      fx && foreign && gross !== null
-        ? convertMinor(gross, fx.rate, { from: currencyExponent(currency), to: currencyExponent(books) })
-        : undefined;
+    atOwnersRate = fx && foreign && gross !== null ? inBooks(fx.rate) : undefined;
   } catch (err) {
     if (err instanceof MoneyRangeError) return { ok: false, missing: ['fx_rate'], tooLarge: true };
     throw err;
   }
-  if (gross && atOwnersRate === 0) return { ok: false, missing: ['fx_rate'], tooSmall: true };
   // A credit note's link decides which invoice it reduces; one that can't settle safely is never drafted on the number
   // the credit note names instead.
   const credited = await creditItem(
@@ -126,7 +125,16 @@ export async function dossierDraft(
     atOwnersRate !== undefined ? { heldCredit: atOwnersRate } : {},
   );
   if (credited.link === 'ask') return { ok: false, missing: ['credit_link'] };
-  const rate = fx ?? (await draftRate(tx, dossier, credited, books));
+  const own = fx ? null : await draftRate(tx, dossier, credited, books);
+  const rate = fx ?? own?.rate ?? null;
+  // A document that comes to nothing at the rate it takes (a few won at the ECB's, say) makes no draft, nor asks again.
+  try {
+    if (rate && foreign && gross && inBooks(rate.rate) === 0)
+      return { ok: false, missing: ['fx_rate'], tooSmall: true };
+  } catch (err) {
+    if (err instanceof MoneyRangeError) return { ok: false, missing: ['fx_rate'], tooLarge: true };
+    throw err;
+  }
   const counterparty = await bookingCounterparty(tx, chart, dossier.counterpartyId);
   const [useDossierKey, kept] = await Promise.all([
     dossierUsesDossierKey(tx, dossier),
@@ -153,13 +161,13 @@ export async function dossierDraft(
     throw err;
   }
   if (!built.ok) {
-    const waits =
-      built.missing.includes('fx_rate') &&
-      takesEcbRate({ kind: dossier.kind, currency: dossier.fields.currency, booksCurrency: books });
+    // An ECB rate the box doesn't have yet would draft it; a credit note whose invoice is booked at none waits for the
+    // owner's instead.
+    const waits = built.missing.includes('fx_rate') && !!own?.ecbHelps;
     return { ok: false, missing: built.missing, ...(waits ? { wantsEcbRate: true as const } : {}) };
   }
-  // Lines a given rate leaves out make a draft of less than a booking: that rate can't be meant.
-  if (fx && foreign && built.lines.length < 2) return { ok: false, missing: ['fx_rate'], tooSmall: true };
+  // Lines a rate leaves out make a draft of less than a booking: that rate can't be meant.
+  if (rate && foreign && built.lines.length < 2) return { ok: false, missing: ['fx_rate'], tooSmall: true };
   let lines = built.lines;
   if (built.notes.includes('fallback_account')) {
     // On the suspense account the owner still has to choose where it goes, and its VAT with it.
@@ -170,7 +178,8 @@ export async function dossierDraft(
   }
   const fxDate =
     rate?.source === 'ecb' && lines.some((l) => l.fxSource === 'ecb') ? (rate.date ?? null) : null;
-  return { ok: true, built, lines, fxDate };
+  const fxFrom = own?.rate && lines.some((l) => l.fxRate) ? own.rate.from : null;
+  return { ok: true, built, lines, fxDate, fxFrom };
 }
 
 /**
@@ -209,6 +218,8 @@ export async function draftFromDossier(
       counterpartyId: built.counterpartyId,
       invoiceNumber: built.invoiceNumber,
       fxDate: draft.fxDate,
+      // A rate given here is the owner's (or the assistant's on their yes), which a credit note keeps.
+      fxFrom: fx && lines.some((l) => l.fxRate) ? 'person' : draft.fxFrom,
     },
     ctx.now,
   );
@@ -319,6 +330,8 @@ export const financeDraftDossiers = financeCommand({
         continue;
       }
       made.push({ dossierId: dossier.id, proposalId: out.proposal.id, adminId: dossier.adminId });
+      // An invoice drafted again (its date corrected, say) may hold another rate: its credit notes follow.
+      if (out.proposal.lines.some((l) => l.fxRate)) await redraftLinkedCredits(tx, ctx, dossier.id, ownerId);
     }
     skipped += input.dossierIds.length - rows.length;
     if (wantRates.size > 0)

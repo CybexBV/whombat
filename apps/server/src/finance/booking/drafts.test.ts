@@ -424,6 +424,7 @@ describe('protocol minor gating for origin and edited', () => {
     edited: false,
     linesBy: 'rule',
     fxDate: null,
+    fxFrom: null,
     approvedSnapshot: null,
     approvedAt: null,
     approvedBy: null,

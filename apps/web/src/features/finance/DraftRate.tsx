@@ -1,11 +1,11 @@
 /**
  * The exchange rate of a document in another currency than its books' (docs/architecture/finance.md, “ECB rates”).
- * Without a draft: the ECB rate Whombat books it at. On the booking: the rate its lines carry and where it comes from,
- * the ECB with its day or the owner. On a draft: Change rate, which converts every amount in that currency again at
- * the rate the owner gives, or back at the ECB's.
+ * Without a draft: the ECB rate Whombat books it at, or a credit note's invoice's rate. On the booking: the rate its
+ * lines carry and where it comes from, the ECB with its day or the owner. On a draft: Change rate, which converts every
+ * amount in that currency again at the rate the owner gives, or back at the ECB's.
  */
 import { useFinanceChange } from '@whombat/client/finance/react';
-import type { FinanceEcbRate, FinanceProposal } from '@whombat/core';
+import type { FinanceEcbRate, FinanceInvoiceRate, FinanceProposal } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -27,6 +27,20 @@ export function EcbRateNote({ ecbRate, base }: { ecbRate: FinanceEcbRate; base: 
         base,
         date: fmt.dayShort(ecbRate.date),
         rate: fmt.rate(ecbRate.rate),
+      })}
+    </p>
+  );
+}
+
+/** Without a draft: the rate a credit note takes from its invoice, in place of the question for a rate. */
+export function InvoiceRateNote({ invoiceRate, base }: { invoiceRate: FinanceInvoiceRate; base: string }) {
+  const fmt = useFinanceFormat();
+  return (
+    <p className={cx(fin.txt, fin.pad)} data-invoice-rate={invoiceRate.rate}>
+      {fmt.t('fin.dos.fx.invoiceNoDraft', {
+        currency: invoiceRate.currency,
+        base,
+        rate: fmt.rate(invoiceRate.rate),
       })}
     </p>
   );

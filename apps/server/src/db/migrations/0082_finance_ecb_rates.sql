@@ -16,5 +16,6 @@ CREATE TABLE "finance_fx_rates" (
 );
 --> statement-breakpoint
 ALTER TABLE "finance_proposals" ADD COLUMN "fx_date" date;--> statement-breakpoint
+ALTER TABLE "finance_proposals" ADD COLUMN "fx_from" text;--> statement-breakpoint
 ALTER TABLE "finance_fx_currencies" ADD CONSTRAINT "finance_fx_currencies_burrow_id_burrows_id_fk" FOREIGN KEY ("burrow_id") REFERENCES "public"."burrows"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "finance_fx_rates" ADD CONSTRAINT "finance_fx_rates_burrow_id_burrows_id_fk" FOREIGN KEY ("burrow_id") REFERENCES "public"."burrows"("id") ON DELETE cascade ON UPDATE no action;

@@ -47,7 +47,7 @@ import { financeError, publishFinanceChanged, staleError } from '../module';
 import { type ProposalRow, readsFinanceGuards, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
 import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
-import { keptFxDate, linesAtOwnersRate } from './fx-change';
+import { keptFxDate, keptFxFrom, linesAtOwnersRate } from './fx-change';
 import { FX_CHANGE_WORDS } from './fx-refusal';
 import {
   evaluateDraftLook,
@@ -480,7 +480,13 @@ export async function updateProposal(
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.counterpartyId !== undefined ? { counterpartyId: input.counterpartyId } : {}),
       ...(input.invoiceNumber !== undefined ? { invoiceNumber: input.invoiceNumber } : {}),
-      ...(lines !== undefined ? { lines, fxDate: atRate ? atRate.fxDate : keptFxDate(row, lines) } : {}),
+      ...(lines !== undefined
+        ? {
+            lines,
+            fxDate: atRate ? atRate.fxDate : keptFxDate(row, lines),
+            fxFrom: atRate ? atRate.fxFrom : keptFxFrom(row, lines),
+          }
+        : {}),
       madeBy,
       edited: authorship.edited,
       linesBy: authorship.linesBy,

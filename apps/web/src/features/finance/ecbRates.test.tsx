@@ -1,7 +1,8 @@
 /**
  * An invoice in another currency than its euro books, against the fixture world (docs/architecture/finance.md, “ECB
- * rates”): without a draft its page names the ECB rate it is booked at instead of asking one; on the draft the rate is
- * shown with where it comes from, and Change rate takes the owner's or the ECB's again, from the ECB rates minor.
+ * rates”): without a draft its page names the ECB rate it is booked at instead of asking one, and a linked credit note's
+ * page its invoice's; on the draft the rate is shown with where it comes from, and Change rate takes the owner's or the
+ * ECB's again, from the ECB rates minor.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -42,8 +43,14 @@ async function call(
   return out.data as Record<string, unknown>;
 }
 
-/** The fixture world at `protocolMinor`, every REST call it answers kept. */
-function world(protocolMinor = FINANCE_ECB_RATES_MINOR) {
+/**
+ * The fixture world at `protocolMinor`, every REST call it answers kept; `page` changes the café's document page as the
+ * box would give it.
+ */
+function world(
+  protocolMinor = FINANCE_ECB_RATES_MINOR,
+  page?: (body: Record<string, unknown>) => Record<string, unknown>,
+) {
   const answer = createWebFixtureFetch({ finance: 'seeded' });
   const sent: { method: string; path: string; body: unknown }[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -55,7 +62,9 @@ function world(protocolMinor = FINANCE_ECB_RATES_MINOR) {
       path: url.pathname.replace('/api/v1', ''),
       body: text ? JSON.parse(text) : undefined,
     });
-    return answer(req);
+    const res = await answer(req);
+    if (!page || req.method !== 'GET' || !url.pathname.endsWith(`/dossiers/${params.dossierId}`)) return res;
+    return new Response(JSON.stringify(page(await res.json())), { status: res.status, headers: res.headers });
   });
   return { services: mockedServices(fetch, { protocolMinor }), sent };
 }
@@ -149,6 +158,52 @@ describe('an invoice the ECB has a rate for', () => {
     await user.click(propose);
     await waitFor(() =>
       expect(proposed(sent)).toEqual({ action: 'ready', expectedVersion: dossier.version, fxRate: '1.17' }),
+    );
+  });
+});
+
+describe('a credit note that takes its invoice’s rate', () => {
+  /** The page as the box gives it for a credit note whose invoice holds a rate: that rate, and no ECB one. */
+  const INVOICE_RATE = '1.17';
+  const linked = (body: Record<string, unknown>) => ({
+    ...body,
+    ecbRate: null,
+    invoiceRate: { currency: 'GBP', rate: INVOICE_RATE },
+  });
+
+  it('names its invoice’s rate after a rejected draft, and Propose a booking sends no rate', async () => {
+    const user = userEvent.setup();
+    const { services, sent } = world(FINANCE_ECB_RATES_MINOR, linked);
+    const dossier = await rejectedInPounds(services);
+    renderApp('/finance/documents/fds_fxcafe', services);
+
+    await waitFor(() => expect(booking()?.dataset.financeBooking).toBe('none'));
+    const propose = (await within(booking()).findByRole('button', {
+      name: 'Propose a booking',
+    })) as HTMLButtonElement;
+    expect(booking().querySelector('[data-invoice-rate]')?.getAttribute('data-invoice-rate')).toBe(
+      INVOICE_RATE,
+    );
+    expect(booking().querySelector('[data-ecb-rate]')).toBeNull();
+    expect(propose.disabled).toBe(false);
+    await user.click(propose);
+    await waitFor(() =>
+      expect(proposed(sent)).toEqual({ action: 'ready', expectedVersion: dossier.version }),
+    );
+  });
+
+  it('takes a rate the owner types instead, as theirs', async () => {
+    const user = userEvent.setup();
+    const { services, sent } = world(FINANCE_ECB_RATES_MINOR, linked);
+    const dossier = await rejectedInPounds(services);
+    renderApp('/finance/documents/fds_fxcafe', services);
+
+    await waitFor(() => expect(booking()?.dataset.financeBooking).toBe('none'));
+    const own = await within(booking()).findByRole('textbox', { name: 'EUR for 1 GBP' });
+    await user.type(own, '1.2');
+    await user.click(within(booking()).getByRole('button', { name: 'Propose a booking' }));
+    await waitFor(() =>
+      expect(proposed(sent)).toEqual({ action: 'ready', expectedVersion: dossier.version, fxRate: '1.2' }),
     );
   });
 });

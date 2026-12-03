@@ -10,7 +10,7 @@
  *
  * Reasons evaluated here:
  * - approval refusals: `item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
- *   `dossier_not_ready`, `own_account_line`;
+ *   `dossier_not_ready`, `own_account_line`, `invoice_not_booked`;
  * - non-refusal `look` notes: `another_draft_first`, `two_documents`, `batch_line`, `fee_names_party`,
  *   `other_counterparty_iban`, `other_counterparty_name`, `same_amount_other_item`, `part_payment_unlinked`,
  *   `overpayment_suspense`;
@@ -241,9 +241,12 @@ export function evaluateDraftLook(
     noteReasons.push({ code: 'pending_twin', twinDossierId: dossier.pendingTwinId });
   }
 
-  // 2. Credit note link check (mirrors `checkCreditLink`, with the draft's own euros and rate when it has them).
+  // 2. Credit note link check (mirrors `checkCreditLink`, with the draft's own euros and rate when it has them); one in
+  // another currency waits for its invoice to be booked.
   const credited = snapshot.draftCreditItems?.get(draft.id) ?? dossier?.creditItem;
   if (dossier && checkCreditLinkFits(draft, credited, roleOf)) addDraftOutdated();
+  else if (credited?.link === 'item' && credited.waits && dossier?.relatedDossierId)
+    refusalReasons.push({ code: 'invoice_not_booked', dossierId: dossier.relatedDossierId });
 
   // 3. Bank line check (mirrors `checkBankLine`).
   const line = draft.bankLineId ? (snapshot.bankLines.get(draft.bankLineId) ?? null) : null;

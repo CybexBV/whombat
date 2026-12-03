@@ -488,7 +488,7 @@
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "Whombat Finance (docs/decisions/finance.md): finance_fx_rates and finance_fx_currencies, the box's copy of the ECB's euro reference rates for the currencies its documents are in, and finance_proposals.fx_date (date, nullable), the day of the ECB rate a draft's lines were converted at. The release before it never reads or writes the tables; its inserts leave fx_date null and its saves leave it as it was, so this release shows the ECB date only while a line still carries the source ecb. Floors stay at the baseline: a rollback stays read-write."
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_fx_rates and finance_fx_currencies, the box's copy of the ECB's euro reference rates for the currencies its documents are in, and finance_proposals.fx_date (date, nullable), the day of the ECB rate a draft's lines were converted at, and finance_proposals.fx_from (text, nullable: ecb, invoice or person), where that rate came from. The release before it never reads or writes the tables; its inserts leave fx_date and fx_from null and its saves leave them as they were, so this release shows the ECB date only while a line still carries the source ecb, and reads a draft without fx_from by who made it, as before. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

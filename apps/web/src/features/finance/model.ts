@@ -1064,6 +1064,7 @@ export type RefusalKey =
   | 'fin.err.role_not_for_form'
   | 'fin.err.other_business_account'
   | 'fin.err.missing_transit_role'
+  | 'fin.err.invoice_not_booked'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
   | 'fin.err.failed';
@@ -1076,6 +1077,8 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   role_not_for_form: 'fin.err.role_not_for_form',
   other_business_account: 'fin.err.other_business_account',
   missing_transit_role: 'fin.err.missing_transit_role',
+  // A credit note in another currency waits until its invoice is booked.
+  invoice_not_booked: 'fin.err.invoice_not_booked',
   // Why a rate the owner gave was refused.
   ...Object.fromEntries(FINANCE_FX_REFUSALS.map((r) => [r, `fin.err.${r}` as const])),
 };

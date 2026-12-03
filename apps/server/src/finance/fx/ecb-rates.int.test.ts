@@ -39,7 +39,7 @@ import { type OpenDataAnswer, useOpenDataForTests } from '../../lib/open-data';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
-import { dossierDraft, draftReadyDossiers, listenForReadyDossiers } from '../booking/dossiers';
+import { draftReadyDossiers, listenForReadyDossiers } from '../booking/dossiers';
 import { financeSigner } from '../principal';
 import { ECB_FIRST_DAY } from './ecb';
 import { financeStoreFxRates } from './rates';
@@ -735,6 +735,79 @@ describe('the rate on a draft', () => {
     expect(approved.statusCode, approved.body).toBe(200);
   });
 
+  it('drafts nothing for an invoice that comes to nothing at the ECB’s rate', async () => {
+    ecbHas.set('KRW', [ecbRow('KRW', '2026-12-02', '1447.85')]);
+    await readyInvoice('KRW', '2026-12-01', '2026-K2');
+    await refresh();
+    // ₩5 at the ECB's won rate is a third of a cent: a draft of it would have no lines.
+    const dossierId = await readyDossier('KRW', '2026-12-02', '2026-K3', {
+      fields: {
+        totalNet: 5,
+        totalVat: 0,
+        totalGross: 5,
+        vat: [{ vatCode: null, rate: '0', base: 5, vat: 0 }],
+      },
+    });
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
+    expect(await drafts(dossierId)).toEqual([]);
+  });
+
+  it('reads a draft whose line holds a rate of nothing as a problem, never a failure', async () => {
+    const usd = (amount: number, fxRate: string) => ({
+      sourceCurrency: 'USD',
+      sourceAmount: amount,
+      fxRate,
+      fxSource: 'manual' as const,
+    });
+    const line = (accountCode: string, debit: number, credit: number, more: Partial<ProposalLine>) => ({
+      accountCode,
+      debit,
+      credit,
+      description: 'Hosting',
+      vatCode: null,
+      vatRate: null,
+      vatBase: null,
+      sourceCurrency: null,
+      sourceAmount: null,
+      fxRate: null,
+      fxSource: null,
+      counterpartyId: null,
+      itemRef: null,
+      documentId: null,
+      bankLineId: null,
+      ...more,
+    });
+    // A purchase under reverse charge without its pair, its dollars at a rate of 0, as an API caller could send it.
+    const made = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'purchase',
+      entryDate: '2026-12-02',
+      description: 'Hosting',
+      counterpartyId: supplier,
+      invoiceNumber: '2026-1040',
+      lines: [
+        line('4220', 9500, 0, {
+          vatCode: 'non_eu_services',
+          vatRate: '21',
+          vatBase: 9500,
+          ...usd(10000, '0'),
+        }),
+        line('1600', 0, 9500, { counterpartyId: supplier, ...usd(10000, '0.95') }),
+      ],
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const proposal = made.json().proposal;
+    expect(proposal.problems.length).toBeGreaterThan(0);
+    const shown = await call('GET', `/proposals/${proposal.id}`);
+    expect(shown.statusCode, shown.body).toBe(200);
+    const todo = await call('GET', '/todo');
+    expect(todo.statusCode, todo.body).toBe(200);
+    const rejected = await call('POST', `/proposals/${proposal.id}/reject`, {
+      expectedVersion: proposal.version,
+    });
+    expect(rejected.statusCode, rejected.body).toBe(200);
+  });
+
   it('proposes at the owner’s own rate after they rejected the draft at the ECB’s', async () => {
     const draft = await ecbDraft('2026-1015');
     const rejected = await call('POST', `/proposals/${draft.id}/reject`, { expectedVersion: draft.version });
@@ -824,11 +897,18 @@ describe('a credit note in another currency', () => {
     const item = (posted.json().entry.lines as ProposalLine[]).find((l) => l.itemRef);
     return { dossierId, itemRef: item?.itemRef as string, owed: item?.credit as number };
   }
-  /** A credit note of 2 December for `gross` cents of dollars, linked to its invoice. */
-  const creditNote = (invoiceId: string, number: string, gross: number, credited: string) =>
+  /** A credit note of 2 December for `gross` cents of dollars (21% VAT in them unless said), linked to its invoice. */
+  const creditNote = (
+    invoiceId: string,
+    number: string,
+    gross: number,
+    credited: string,
+    more: { counterpartyId?: string; fields?: Partial<InvoiceFields> } = {},
+  ) =>
     readyDossier('USD', '2026-12-02', number, {
       kind: 'purchase_credit_note',
       relatedDossierId: invoiceId,
+      ...(more.counterpartyId ? { counterpartyId: more.counterpartyId } : {}),
       fields: {
         documentType: 'credit_note',
         creditedInvoiceNumber: credited,
@@ -843,8 +923,16 @@ describe('a credit note in another currency', () => {
             vat: gross - Math.round(gross / 1.21),
           },
         ],
+        ...more.fields,
       },
     });
+  /** A foreign service's amounts: no VAT on them, the buyer accounts for it under reverse charge. */
+  const noVat = (gross: number): Partial<InvoiceFields> => ({
+    totalNet: gross,
+    totalVat: 0,
+    totalGross: gross,
+    vat: [{ vatCode: null, rate: '0', base: gross, vat: 0 }],
+  });
   const openOn = async (itemRef: string) => {
     const lines = await db()
       .select({ debit: financeLines.debit, credit: financeLines.credit })
@@ -955,6 +1043,40 @@ describe('a credit note in another currency', () => {
     if (!draft) throw new Error('no draft');
     return draft;
   }
+  /** A draft's lines saved as *Edit draft* saves them. */
+  async function saveLines(draft: { id: string; version: number }, lines: readonly ProposalLine[]) {
+    const res = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: draft.version, lines });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json().proposal as { id: string; version: number; lines: ProposalLine[] };
+  }
+  /** As Choose VAT makes it: the purchase line under reverse charge, its pair in dollars beside it. */
+  async function chooseReverseCharge(draft: { id: string; version: number; lines: ProposalLine[] }) {
+    const accounts = await db()
+      .select({ code: financeAccounts.code, type: financeAccounts.type, role: financeAccounts.role })
+      .from(financeAccounts)
+      .where(eq(financeAccounts.adminId, holding));
+    const index = draft.lines.findIndex((l) => !l.itemRef);
+    const chosen = draft.lines.map((l, i) =>
+      i === index ? { ...l, vatCode: 'non_eu_services' as const, vatRate: '21' } : l,
+    );
+    const paired = withReverseChargeVat(chosen, index, { accounts, rate: '21', baseCurrency: 'EUR' });
+    if (!paired.ok) throw new Error(paired.missing.join(','));
+    return saveLines(draft, paired.lines);
+  }
+  /** The owner's *Propose a booking* on a document, at their rate when given; the dossier as it is afterwards. */
+  async function propose(dossierId: string, fxRate?: string) {
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, dossierId));
+    const res = await call('POST', `/dossiers/${dossierId}/act`, {
+      action: 'ready',
+      expectedVersion: row?.version,
+      ...(fxRate ? { fxRate } : {}),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    await t.services.background.settle();
+    return res.json().dossier as { status: string };
+  }
+  const itemOf = (posted: Awaited<ReturnType<typeof approve>>) =>
+    (posted.json().entry.lines as ProposalLine[]).find((l) => l.itemRef)?.itemRef as string;
 
   it('measures a credit by the euros its own draft takes off the item, in the live check as at approval', async () => {
     const { dossierId, itemRef, owed } = await bookedInvoice('2026-1030');
@@ -994,17 +1116,81 @@ describe('a credit note in another currency', () => {
     expect(await openOn(itemRef)).toBe(owed);
   });
 
-  it('drafts a credit note at the owner’s rate when its euros at that rate fit what is open', async () => {
-    const { dossierId, itemRef, owed } = await bookedInvoice('2026-1035');
-    await pay(itemRef, owed - 10000, '2026-1035');
-    const note = await creditNote(dossierId, '2026-CN35', 12100, '2026-1035');
-    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, note));
-    if (!row) throw new Error('no credit note');
-    const at = (rate: string) =>
-      db().transaction((tx) => dossierDraft(tx, TEST_BURROW_ID, row, { rate, source: 'manual' }));
-    // €96.80 at 0.8 fits the €100.00 open; €114.95 at 0.95 doesn't.
-    expect(await at('0.8')).toMatchObject({ ok: true });
-    expect(await at('0.95')).toMatchObject({ ok: false, missing: ['credit_link'] });
+  it('measures a credit note proposed at the owner’s rate at that rate, both ways', async () => {
+    const stop = listenForReadyDossiers();
+    try {
+      const { dossierId, itemRef, owed } = await bookedInvoice('2026-1035');
+      const note = await creditNote(dossierId, '2026-CN35', 12100, '2026-1035');
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [note] });
+      const first = await onlyDraft(note);
+      const rejected = await call('POST', `/proposals/${first.id}/reject`, {
+        expectedVersion: first.version,
+      });
+      expect(rejected.statusCode, rejected.body).toBe(200);
+      // At its invoice's rate it fits the €110.43 open; at 0.95 it is €114.95, which doesn't: the owner is asked, and
+      // nothing is drafted at the invoice's rate behind their back.
+      expect((await propose(note, '0.95')).status).toBe('needs_review');
+      expect(await drafts(note)).toEqual([]);
+      // Paid down to €100.00, more than the invoice's rate leaves room for: at 0.8 it is €96.80, which fits. It is
+      // drafted at that rate, as the owner's, without counting as a yes to a credit past what is open.
+      await pay(itemRef, owed - 10000, '2026-1035');
+      expect((await propose(note, '0.8')).status).toBe('proposed');
+      const own = await onlyDraft(note);
+      expect(ratesOn(own.lines)).toEqual(new Set(['0.8']));
+      expect(own.fxFrom).toBe('person');
+      const answers = await db()
+        .select({ answer: financeQuestions.answer })
+        .from(financeQuestions)
+        .where(and(eq(financeQuestions.dossierId, note), eq(financeQuestions.reason, 'credit_link')));
+      expect(answers.some((q) => q.answer?.accepted === true)).toBe(false);
+      expect((await approve(own.id, own.version)).statusCode).toBe(200);
+      expect(await openOn(itemRef)).toBe(10000 - 9680);
+    } finally {
+      stop();
+    }
+  });
+
+  it('refuses a credit note’s draft that takes nothing off its invoice, or adds to it', async () => {
+    const { dossierId, itemRef, owed } = await bookedInvoice('2026-1036');
+    const note = await creditNote(dossierId, '2026-CN36', 12100, '2026-1036');
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [note] });
+    const draft = await onlyDraft(note);
+    // Its sides swapped in *Edit draft*: posting it would put the invoice's euros on its item a second time.
+    const swapped = await saveLines(
+      draft,
+      draft.lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit })),
+    );
+    expect(await live(swapped.id)).toEqual({ refuses: true, outdated: true });
+    expect(outdated(await approve(swapped.id, swapped.version))).toEqual([409, 'draft_outdated']);
+    // The item's line moved to an expense account: the invoice would stay open.
+    const moved = await saveLines(
+      swapped,
+      draft.lines.map((l) => (l.itemRef ? { ...l, accountCode: '4230', itemRef: null } : l)),
+    );
+    expect(await live(moved.id)).toEqual({ refuses: true, outdated: true });
+    expect(outdated(await approve(moved.id, moved.version))).toEqual([409, 'draft_outdated']);
+    expect(await openOn(itemRef)).toBe(owed);
+  });
+
+  it('asks the owner for a credit note’s rate when its invoice’s booking holds none on its item', async () => {
+    const invoiceId = await readyInvoice('USD', '2026-11-27', '2026-1037');
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [invoiceId] });
+    const draft = await onlyDraft(invoiceId);
+    // The item's amount saved in euros alone, as *Edit draft* saves a changed amount; its other lines keep their rate.
+    const euros = { sourceCurrency: null, sourceAmount: null, fxRate: null, fxSource: null };
+    const saved = await saveLines(
+      draft,
+      draft.lines.map((l) => (l.itemRef ? { ...l, ...euros } : l)),
+    );
+    expect((await approve(saved.id, saved.version)).statusCode).toBe(200);
+    // The rate the invoice's other lines hold is none its item was booked at: the credit note waits for the owner's.
+    const note = await creditNote(invoiceId, '2026-CN37', 12100, '2026-1037');
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [note] });
+    expect(await drafts(note)).toEqual([]);
+    const page = (await call('GET', `/dossiers/${note}`)).json();
+    expect([page.ecbRate, page.invoiceRate]).toEqual([null, null]);
+    expect((await propose(note, '0.9')).status).toBe('proposed');
+    expect(ratesOn((await onlyDraft(note)).lines)).toEqual(new Set(['0.9']));
   });
 
   it('drafts a credit note again when its invoice’s rate changes, and keeps one the owner gave its own rate', async () => {
@@ -1042,43 +1228,140 @@ describe('a credit note in another currency', () => {
     }
   });
 
-  it('refuses a credit note’s draft at a rate its invoice no longer holds, and drafts it again once the invoice is booked', async () => {
+  it('keeps a credit note out of Book all and approval until its invoice is booked, then books it at that rate', async () => {
     const stop = listenForReadyDossiers();
     try {
-      // Drafted while its invoice waits for review: at the ECB rate of the invoice's date, 27 November.
-      const invoiceId = await readyInvoice('USD', '2026-11-27', '2026-1034');
-      await db()
-        .update(financeDossiers)
-        .set({ status: 'needs_review' })
-        .where(eq(financeDossiers.id, invoiceId));
-      const note = await creditNote(invoiceId, '2026-CN34', 12100, '2026-1034');
-      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [note] });
-      const stale = await onlyDraft(note);
-      expect(ratesOn(stale.lines)).toEqual(new Set([invertEcbRate('1.0957')]));
-
-      // The invoice's date is corrected to 30 November, and it is drafted at that day's rate.
-      const [invoice] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, invoiceId));
-      if (!invoice) throw new Error('no invoice');
-      await db()
-        .update(financeDossiers)
-        .set({ status: 'ready', fields: { ...invoice.fields, issueDate: '2026-11-30' } })
-        .where(eq(financeDossiers.id, invoiceId));
+      const invoiceId = await readyInvoice('USD', '2026-11-27', '2026-1038');
       await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [invoiceId] });
       const invoiceDraft = await onlyDraft(invoiceId);
+      const note = await creditNote(invoiceId, '2026-CN38', 12100, '2026-1038');
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [note] });
+      const early = await onlyDraft(note);
+      // Its invoice isn't booked yet: To do says so, and neither Book nor Book all posts it.
+      const shown = (await call('GET', `/proposals/${early.id}`)).json().proposal;
+      expect(shown.refuses).toBe(true);
+      expect(shown.lookReasons).toContainEqual({ code: 'invoice_not_booked', dossierId: invoiceId });
+      const refused = await approve(early.id, early.version);
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error.details).toMatchObject({ code: 'not_ready', reason: 'invoice_not_booked' });
+      const all = await call('POST', `/proposals/${early.id}/approve`, {
+        expectedVersion: early.version,
+        idempotencyKey: `approve-ecb-all-${early.id}`.slice(0, 64),
+        bookAll: { pressId: 'press-cn38' },
+      });
+      expect(all.json().error?.details?.code).toBe('not_ready');
+
+      // The owner changes the invoice's rate to their bank's and books it: the credit note follows, and then books.
+      const changed = await setRate(invoiceDraft, '0.95');
+      const posted = await approve(invoiceDraft.id, changed.version);
+      expect(posted.statusCode, posted.body).toBe(200);
+      await t.services.background.settle();
+      const again = await onlyDraft(note);
+      expect(ratesOn(again.lines)).toEqual(new Set(['0.95']));
+      expect((await approve(again.id, again.version)).statusCode).toBe(200);
+      expect(await openOn(itemOf(posted))).toBe(0);
+    } finally {
+      stop();
+    }
+  });
+
+  it('keeps a rate a credit note took from its invoice through Choose VAT and an account, and converts it when the invoice’s changes', async () => {
+    const stop = listenForReadyDossiers();
+    try {
+      const cloud = await newSupplier('Example Cloud Inc.');
+      const invoiceId = await readyDossier('USD', '2026-11-27', '2026-1039', {
+        counterpartyId: cloud,
+        fields: noVat(10000),
+      });
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [invoiceId] });
+      const invoiceDraft = await chooseReverseCharge(await onlyDraft(invoiceId));
+      const more = { counterpartyId: cloud, fields: noVat(5000) };
+      const vatNote = await creditNote(invoiceId, '2026-CN39', 5000, '2026-1039', more);
+      const accountNote = await creditNote(invoiceId, '2026-CN40', 2000, '2026-1039', {
+        counterpartyId: cloud,
+      });
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [vatNote, accountNote] });
+      // Choose VAT on one, another expense account on the other: neither gives the credit note a rate of its own.
+      const vatChosen = await chooseReverseCharge(await onlyDraft(vatNote));
+      const accountDraft = await onlyDraft(accountNote);
+      const accountChosen = await saveLines(
+        accountDraft,
+        accountDraft.lines.map((l) => (l.accountCode === '4220' ? { ...l, accountCode: '4230' } : l)),
+      );
+      expect((await onlyDraft(vatNote)).fxFrom).toBe('invoice');
+      expect((await onlyDraft(accountNote)).fxFrom).toBe('invoice');
+
+      // The owner books the invoice at their bank's rate: both follow it, converted where they are, their edits kept.
+      const changed = await setRate(invoiceDraft, '0.95');
+      const vatNow = await onlyDraft(vatNote);
+      const accountNow = await onlyDraft(accountNote);
+      expect(vatNow).toMatchObject({ id: vatChosen.id, version: vatChosen.version + 1 });
+      expect(accountNow).toMatchObject({ id: accountChosen.id, version: accountChosen.version + 1 });
+      expect(ratesOn(vatNow.lines)).toEqual(new Set(['0.95']));
+      expect(ratesOn(accountNow.lines)).toEqual(new Set(['0.95']));
+      expect(vatNow.lines.filter((l) => l.vatCode === 'non_eu_services').length).toBeGreaterThan(1);
+      expect(accountNow.lines.some((l) => l.accountCode === '4230')).toBe(true);
+
+      const posted = await approve(invoiceDraft.id, changed.version);
+      expect(posted.statusCode, posted.body).toBe(200);
+      await t.services.background.settle();
+      for (const d of [await onlyDraft(vatNote), await onlyDraft(accountNote)]) {
+        const res = await approve(d.id, d.version);
+        expect(res.statusCode, res.body).toBe(200);
+      }
+      // €95.00 owed, less $50.00 and $20.00 at 0.95.
+      expect(await openOn(itemOf(posted))).toBe(9500 - 4750 - 1900);
+    } finally {
+      stop();
+    }
+  });
+
+  it('drafts a credit note again when Whombat drafts its invoice again at a corrected date', async () => {
+    const stop = listenForReadyDossiers();
+    try {
+      const invoiceId = await readyInvoice('USD', '2026-11-27', '2026-1034');
+      // Placed in its business by the owner, so a corrected date doesn't move it.
+      await db()
+        .update(financeDossiers)
+        .set({
+          routing: {
+            decision: 'assigned',
+            rule: 'person',
+            evidence: [],
+            candidates: [holding],
+            reason: null,
+          },
+        })
+        .where(eq(financeDossiers.id, invoiceId));
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [invoiceId] });
+      const note = await creditNote(invoiceId, '2026-CN34', 12100, '2026-1034');
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [note] });
+      const first = await onlyDraft(note);
+      expect(ratesOn(first.lines)).toEqual(new Set([invertEcbRate('1.0957')]));
+
+      // The owner corrects the invoice's date to 30 November: Whombat drafts it again at that day's rate, and its
+      // credit note with it, rather than leave it outdated.
+      const [invoice] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, invoiceId));
+      if (!invoice) throw new Error('no invoice');
+      const corrected = await call('PATCH', `/dossiers/${invoiceId}/fields`, {
+        expectedVersion: invoice.version,
+        fields: { ...invoice.fields, issueDate: '2026-11-30' },
+      });
+      expect(corrected.statusCode, corrected.body).toBe(200);
+      await t.services.background.settle();
+      const invoiceDraft = await onlyDraft(invoiceId);
       expect(invoiceDraft.fxDate).toBe('2026-11-30');
-      // The credit note's draft would no longer take back what the invoice puts on its item.
-      expect(await live(stale.id)).toEqual({ refuses: true, outdated: true });
-      expect(outdated(await approve(stale.id, stale.version))).toEqual([409, 'draft_outdated']);
+      const again = await onlyDraft(note);
+      expect(again.id).not.toBe(first.id);
+      expect(ratesOn(again.lines)).toEqual(new Set([invertEcbRate('1.0894')]));
+      expect(again.fxDate).toBe('2026-11-30');
 
       const posted = await approve(invoiceDraft.id, invoiceDraft.version);
       expect(posted.statusCode, posted.body).toBe(200);
       await t.services.background.settle();
-      const again = await onlyDraft(note);
-      expect(ratesOn(again.lines)).toEqual(new Set([invertEcbRate('1.0894')]));
-      expect(again.fxDate).toBe('2026-11-30');
-      expect((await approve(again.id, again.version)).statusCode).toBe(200);
-      const itemRef = (posted.json().entry.lines as ProposalLine[]).find((l) => l.itemRef)?.itemRef as string;
-      expect(await openOn(itemRef)).toBe(0);
+      const booked = await onlyDraft(note);
+      expect((await approve(booked.id, booked.version)).statusCode).toBe(200);
+      expect(await openOn(itemOf(posted))).toBe(0);
     } finally {
       stop();
     }

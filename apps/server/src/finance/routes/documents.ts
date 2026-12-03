@@ -14,7 +14,7 @@ import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
 import { toFinanceDossier } from '../documents/views';
-import { dossierEcbRate } from '../fx/dossier-rate';
+import { dossierRates } from '../fx/dossier-rate';
 import { financeRoute } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
 import { archiveList, archiveTree } from '../shelf';
@@ -100,7 +100,7 @@ export const financeDocumentRoutes: RouteDef[] = [
     return {
       dossier: await toFinanceDossier(services.db, row),
       payment: await dossierPayment(services.db, row, protocolMinor),
-      ...(readsEcbRates(protocolMinor) ? { ecbRate: await dossierEcbRate(services.db, row) } : {}),
+      ...(readsEcbRates(protocolMinor) ? await dossierRates(services.db, row) : {}),
     };
   }),
 

@@ -17356,6 +17356,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "fx_from": {
+          "name": "fx_from",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "approved_snapshot": {
           "name": "approved_snapshot",
           "type": "jsonb",

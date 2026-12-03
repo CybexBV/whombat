@@ -1,6 +1,7 @@
 /**
  * An app older than the ECB rates (session minor below `FINANCE_ECB_RATES_MINOR`) never sees a draft's ECB day or its
- * rate note, also not in the proposal a stale change or a stale approval answers with; an app at that minor sees both.
+ * rate note, also not in the proposal a stale change or a stale approval answers with, nor the rate a document page
+ * names; an app at that minor sees them.
  * Needs Postgres: the rates, the draft and its changes are rows written through the commit pipeline.
  */
 import { randomBytes } from 'node:crypto';
@@ -197,5 +198,15 @@ describe('an app older than the ECB rates', () => {
     const toCurrent = await staleAnswer(current, 'finance.proposalsApprove', approve());
     expect(toCurrent.fxDate).toBe('2026-11-27');
     expect(hasEcbNote(toCurrent)).toBe(true);
+  });
+
+  it('gets a document page without the rate it takes', async () => {
+    const draft = await ecbDraft('2026-2003');
+    const params = { ...B, dossierId: draft.dossierId };
+    const toOlder = await ok(older, 'finance.dossiersGet', { params });
+    expect(toOlder).not.toHaveProperty('ecbRate');
+    expect(toOlder).not.toHaveProperty('invoiceRate');
+    const toCurrent = await ok(current, 'finance.dossiersGet', { params });
+    expect(toCurrent.ecbRate).toMatchObject({ currency: 'USD', date: '2026-11-27' });
   });
 });

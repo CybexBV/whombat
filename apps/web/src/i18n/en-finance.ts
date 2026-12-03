@@ -85,6 +85,8 @@ export const EN_FINANCE = {
   'fin.err.other_business_account': 'This bank account belongs to another business on this Whombat.',
   'fin.err.missing_transit_role':
     'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts first.',
+  'fin.err.invoice_not_booked':
+    'Book its invoice first: a credit note in another currency takes the rate its invoice is booked at.',
   'fin.err.in_use': 'That can’t change any more: something is booked already.',
   'fin.err.has_draft': 'This invoice has a booking draft. Reject the draft first.',
   'fin.err.account_in_closed_month':
@@ -311,6 +313,8 @@ export const EN_FINANCE = {
   'fin.dos.fxRate': '{base} for 1 {currency}',
   'fin.dos.fx.ecbNoDraft':
     'This invoice is in {currency}. Whombat books it at the ECB’s rate of {date}: {rate} {base} for 1 {currency}.',
+  'fin.dos.fx.invoiceNoDraft':
+    'This credit note is in {currency}. Whombat books it at its invoice’s rate: {rate} {base} for 1 {currency}.',
   'fin.dos.fx.atEcb': 'At the ECB’s rate of {date}: {rate} {base} for 1 {currency}.',
   'fin.dos.fx.atOwn': 'At your own rate: {rate} {base} for 1 {currency}.',
   'fin.dos.fx.at': 'At {rate} {base} for 1 {currency}.',
@@ -1095,6 +1099,8 @@ export const EN_FINANCE = {
     'This draft doesn’t book the bank line as the statement has it: choose again.',
   'fin.look.draft_outdated': 'This draft no longer fits: choose again.',
   'fin.look.dossier_not_ready': 'Answer this document’s questions first.',
+  'fin.look.invoice_not_booked':
+    'Book its invoice first: this credit note takes the rate its invoice is booked at.',
   'fin.look.own_account_line':
     'This payment is to your own {account} account: reject it, then Make a booking or Not to book.',
   'fin.look.own_account_line.fixIban':

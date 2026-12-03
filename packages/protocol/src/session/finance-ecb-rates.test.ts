@@ -1,8 +1,8 @@
 /**
  * Tolerant decoding for the ECB rates (minor `FINANCE_ECB_RATES_MINOR`) against the schemas of the minor before it
  * (Finance quick answers): an older app reads a draft that holds an ECB rate (`fxDate`, the `ecb_rate` ready note) and a
- * dossier answer with `ecbRate` without failing the whole answer, and an older box refuses a rate change it doesn't
- * know, which is why the web sends `fxRate` only from the new minor.
+ * dossier answer with `ecbRate` or a credit note's `invoiceRate` without failing the whole answer, and an older box
+ * refuses a rate change it doesn't know, which is why the web sends `fxRate` only from the new minor.
  */
 
 import { FinanceProposal } from '@whombat/core';
@@ -33,7 +33,7 @@ const ProposalBefore = FinanceProposal.omit({ fxDate: true, readyNotes: true }).
   readyNotes: z.array(DraftReadyNoteBefore).optional(),
 });
 
-const DossierAnswerBefore = api.finance.dossiersGet.response.omit({ ecbRate: true });
+const DossierAnswerBefore = api.finance.dossiersGet.response.omit({ ecbRate: true, invoiceRate: true });
 const UpdateBodyBefore = api.finance.proposalsUpdate.body.omit({ fxRate: true });
 
 const line = (extra: Record<string, unknown>) => ({
@@ -109,6 +109,16 @@ describe('ECB rates against the schemas of the minor before them', () => {
     // The answer is an object that drops a key it doesn't know: the older app reads the dossier and its payment.
     const older = DossierAnswerBefore.omit({ dossier: true });
     expect(older.parse({ payment: null, ecbRate })).toEqual({ payment: null });
+  });
+
+  it('reads a credit note’s invoice rate today, optional, and an older app’s answer leaves it out', () => {
+    const invoiceRate = { currency: 'USD', rate: '0.9126585744' };
+    const answer = api.finance.dossiersGet.response.omit({ dossier: true });
+    expect(answer.parse({ payment: null, invoiceRate })).toEqual({ payment: null, invoiceRate });
+    expect(answer.parse({ payment: null })).toEqual({ payment: null });
+    expect(DossierAnswerBefore.omit({ dossier: true }).parse({ payment: null, invoiceRate })).toEqual({
+      payment: null,
+    });
   });
 
   it('is refused by an older box when the web would send a rate change', () => {

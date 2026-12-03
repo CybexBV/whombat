@@ -225,6 +225,9 @@ export async function approveAndPost(
 const OUTDATED =
   'This draft no longer fits: its invoice or what is still open changed since. Make the draft again.';
 
+const INVOICE_NOT_BOOKED =
+  'Book its invoice first: a credit note in another currency takes the rate its invoice is booked at.';
+
 const ITEM_NOT_IN_BOOKS = 'Its invoice isn’t in the books yet: book it first, and this payment waits for it.';
 
 type Reader = Db | Tx;
@@ -330,8 +333,10 @@ async function checkDossierTwin(db: Reader, row: ProposalRow): Promise<void> {
  * payables account names the invoice's item. Whoever made the draft (Whombat before the link changed, the assistant or
  * the owner by hand), one that names another item, or a link that can't settle its invoice any more (paid since, moved,
  * set aside, or in another currency the euros the draft takes off the item now pass what is open), is outdated:
- * posting it would leave the linked invoice open and reduce another, or turn what is owed round. So is a draft Whombat
- * made at its invoice's rate once the invoice holds another (`draftCreditItem`).
+ * posting it would leave the linked invoice open and reduce another, or turn what is owed round. So is a draft that
+ * takes nothing off the item or adds to it, and one following its invoice's rate once the invoice holds another
+ * (`draftCreditItem`). A credit note in another currency waits until its invoice is booked: it takes the rate the
+ * invoice is booked at, which may still change.
  */
 async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
   if (!row.dossierId) return;
@@ -367,6 +372,11 @@ async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
   if (credited.link === 'none') return;
   const problem = checkCreditLinkFits(row, credited, roleOf);
   if (problem) throw financeError('draft_outdated', OUTDATED);
+  if (credited.link === 'item' && credited.waits)
+    throw financeError('not_ready', INVOICE_NOT_BOOKED, {
+      reason: 'invoice_not_booked',
+      dossierId: dossier.relatedDossierId,
+    });
 }
 
 /**

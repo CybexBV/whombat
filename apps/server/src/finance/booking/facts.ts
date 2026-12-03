@@ -13,6 +13,7 @@ import {
   currencyExponent,
   invoiceNumberOfRef,
   isDossierItemRef,
+  isFxRate,
   itemRefFor,
   MoneyRangeError,
   normalizeIban,
@@ -506,19 +507,22 @@ export type CreditLinkMisfit =
   | 'no_item'
   | 'not_open'
   | 'ambiguous'
-  /** Only a draft's check says this: a draft Whombat made at its invoice's rate, which the invoice no longer holds. */
-  | 'other_rate';
+  /** Only a draft's check says this: a draft following its invoice's rate, which the invoice no longer holds. */
+  | 'other_rate'
+  /** Only a draft's check says this: a draft that takes nothing off its invoice's item, or adds to it. */
+  | 'no_reduction';
 
 /**
  * Where a credit note's open-item line books. `none`: it has no link (and its credited number doesn't fit two live
  * documents), so the number it names decides, as for any credit note. `item`: the item of the document it is linked
  * to; the owner's link wins over the number the credit note names. `ask`: the link can't settle that item safely (or
  * the credited number fits two or more live documents), so the owner decides before any draft and nothing posts against
- * the number instead.
+ * the number instead. A credit note in another currency than its books' linked to a document not booked yet `waits`:
+ * it takes the rate that document is booked at, so it books only after it.
  */
 export type CreditItem =
   | { link: 'none' }
-  | { link: 'item'; itemRef: string }
+  | { link: 'item'; itemRef: string; waits?: true }
   | { link: 'ask'; why: CreditLinkMisfit };
 
 type DossierFacts = typeof financeDossiers.$inferSelect;
@@ -766,9 +770,9 @@ export async function creditedInvoiceCandidates(
  * currency, with an item: the one its active booking opened, or while it isn't booked, the one `dossierItemRef` will
  * open. A booked document must still have at least the credit note open, in the books' currency, unless the owner said
  * to book it anyway. A credit note in another currency counts in euros: as its draft takes them off the item
- * (`heldCredit`, at approval, in the draft's live check and when drafting at the owner's rate), else at the rate its
- * invoice holds (`invoiceHeldRate`), the rate it is drafted at. A credit that would pass the euros still open asks, as
- * one in euros does.
+ * (`heldCredit`, at approval and in the draft's live check), else at the rate the owner gives for it (`atRate`, when
+ * planning and drafting at that rate), else at the rate its invoice holds (`invoiceHeldRate`), the rate it is drafted
+ * at. A credit that would pass the euros still open asks, as one in euros does.
  */
 export async function creditItem(
   db: Reader,
@@ -776,7 +780,7 @@ export async function creditItem(
     DossierFacts,
     'id' | 'burrowId' | 'kind' | 'adminId' | 'counterpartyId' | 'fields' | 'relatedDossierId'
   >,
-  options: { heldCredit?: number } = {},
+  options: { heldCredit?: number; atRate?: string } = {},
 ): Promise<CreditItem> {
   const kinds = creditedKindsOf(note.kind);
   if (!kinds) return { link: 'none' };
@@ -829,11 +833,12 @@ export async function creditItem(
     const credit =
       currency === base
         ? gross
-        : (options.heldCredit ?? (await creditInBooks(db, invoice, gross, { currency, base })));
+        : (options.heldCredit ??
+          (await creditInBooks(db, invoice, gross, { currency, base }, options.atRate)));
     const short = open <= 0 || (credit !== null && credit > open);
     if (short && !(await bookedAnyway(db, note.id, note.relatedDossierId))) return ask('not_open');
   }
-  return { link: 'item', itemRef };
+  return { link: 'item', itemRef, ...(!booked && currency !== base ? { waits: true as const } : {}) };
 }
 
 /**
@@ -876,18 +881,22 @@ async function bookedItem(
   return refs.length === 1 ? (refs[0]?.itemRef ?? null) : null;
 }
 
-/** A credit note's amount in the books' currency at the rate its invoice holds; null while that holds none. */
+/**
+ * A credit note's amount in the books' currency at `atRate` when given, else at the rate its invoice holds; null while
+ * that holds none, or the amount can't be held.
+ */
 async function creditInBooks(
   db: Reader,
   invoice: Parameters<typeof invoiceHeldRate>[1],
   gross: number | null,
   currencies: { currency: string; base: string },
+  atRate?: string,
 ): Promise<number | null> {
   if (gross === null) return null;
-  const held = await invoiceHeldRate(db, invoice, currencies.base);
-  if (!held) return null;
+  const rate = atRate ?? (await invoiceHeldRate(db, invoice, currencies.base))?.rate;
+  if (!rate || !isFxRate(rate)) return null;
   try {
-    return convertMinor(gross, held.rate, {
+    return convertMinor(gross, rate, {
       from: currencyExponent(currencies.currency),
       to: currencyExponent(currencies.base),
     });

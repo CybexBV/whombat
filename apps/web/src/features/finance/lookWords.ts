@@ -54,6 +54,8 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt
       return t('fin.look.draft_outdated');
     case 'dossier_not_ready':
       return t('fin.look.dossier_not_ready');
+    case 'invoice_not_booked':
+      return t('fin.look.invoice_not_booked');
     case 'own_account_line':
       return t(reason.hasStatements ? 'fin.look.own_account_line' : 'fin.look.own_account_line.fixIban', {
         account: reason.bankAccountName,

@@ -630,8 +630,8 @@ export type DraftOrigin = z.infer<typeof DraftOrigin>;
 /**
  * Why a live draft needs the owner's look before booking (from the Finance guards minor). Carries a code and the facts
  * the apps' words need; refusal reasons (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
- * `dossier_not_ready`, `own_account_line`) also mean approval would refuse the draft now, while the rest are `look`
- * notes where explicit *Book* posts and *Book all* skips with `needs_look`.
+ * `dossier_not_ready`, `own_account_line`, `invoice_not_booked`) also mean approval would refuse the draft now, while
+ * the rest are `look` notes where explicit *Book* posts and *Book all* skips with `needs_look`.
  */
 export const DraftLookReason = z.discriminatedUnion('code', [
   z.object({
@@ -783,6 +783,8 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     remaining: NonNegativeAmount,
     currency: CurrencyCode,
   }),
+  // From the ECB rates minor: a credit note in another currency waits until its invoice (`dossierId`) is booked.
+  z.object({ code: z.literal('invoice_not_booked'), dossierId: FinanceDossierId }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];

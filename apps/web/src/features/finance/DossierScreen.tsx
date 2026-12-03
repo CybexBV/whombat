@@ -300,6 +300,7 @@ export function DossierScreen({
               payment={query.data?.payment ?? null}
               currency={admin?.baseCurrency}
               ecbRate={query.data?.ecbRate ?? null}
+              invoiceRate={query.data?.invoiceRate ?? null}
               startMonth={admin?.fiscalYearStartMonth}
               assistant={words.name}
               pending={act.isPending}

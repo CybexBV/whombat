@@ -31,6 +31,8 @@ export interface DraftProposalInput {
   invoiceNumber?: string | null;
   /** The day of the ECB rate its lines in another currency were converted at. */
   fxDate?: string | null;
+  /** Where that rate came from: the ECB's, its invoice's, or a person's. */
+  fxFrom?: ProposalRow['fxFrom'];
 }
 
 export type DraftAuthorship = Pick<ProposalRow, 'origin' | 'edited' | 'linesBy' | 'madeBy'>;
@@ -193,6 +195,7 @@ export async function storeDraftProposal(tx: Tx, input: DraftProposalInput, now:
       edited: false,
       linesBy: initialLinesBy(input),
       fxDate: input.fxDate ?? null,
+      fxFrom: input.fxFrom ?? null,
       createdAt: now,
       updatedAt: now,
     })

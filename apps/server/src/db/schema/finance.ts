@@ -480,6 +480,11 @@ export const financeProposals = pgTable(
     linesBy: text('lines_by').$type<'person' | 'assistant' | 'rule' | 'import'>(),
     /** The day of the ECB rate its lines in another currency were converted at, while they keep it. */
     fxDate: day('fx_date'),
+    /**
+     * Where the rate its lines in another currency hold came from: the ECB's, its invoice's (a credit note linked to
+     * one follows that rate), or one a person gave (Change rate, or Propose a booking at their rate), which stays theirs.
+     */
+    fxFrom: text('fx_from').$type<'ecb' | 'invoice' | 'person'>(),
     /** The proposal exactly as approved: what was posted, whatever changes later. */
     approvedSnapshot: jsonb('approved_snapshot').$type<JsonObject>(),
     approvedAt: ts('approved_at'),

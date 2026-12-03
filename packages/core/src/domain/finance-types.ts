@@ -72,6 +72,10 @@ export const FxSource = z.enum(['document', 'bank', 'manual', 'ecb']);
 export const FinanceEcbRate = z.object({ currency: CurrencyCode, rate: FxRate, date: FinanceDate });
 export type FinanceEcbRate = z.infer<typeof FinanceEcbRate>;
 
+/** The rate a credit note linked to its invoice takes from it: books' currency per unit of `currency` (ECB rates minor). */
+export const FinanceInvoiceRate = z.object({ currency: CurrencyCode, rate: FxRate });
+export type FinanceInvoiceRate = z.infer<typeof FinanceInvoiceRate>;
+
 /** A VAT percentage as written (`21`, `9`, `0`, `5.5`). */
 export const VatRate = z.string().regex(/^\d{1,2}(\.\d{1,2})?$/);
 

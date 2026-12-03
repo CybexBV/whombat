@@ -98,12 +98,14 @@ export function filterLookReasonsForMinor(
   const knowsForms = readsFinanceForms(protocolMinor);
   const knowsPaysItem = readsFinancePaysItem(protocolMinor);
   const knowsAnswers = readsFinanceAnswers(protocolMinor);
-  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers) return [...reasons];
+  const knowsEcb = readsEcbRates(protocolMinor);
+  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsEcb) return [...reasons];
   return reasons.filter((r) => {
     if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) return false;
     if (!knowsNumberless && r.code === 'pending_twin') return false;
     if (!knowsForms && RELEASE_B_LOOK_REASONS.has(r.code)) return false;
     if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) return false;
+    if (!knowsEcb && r.code === 'invoice_not_booked') return false;
     return true;
   });
 }

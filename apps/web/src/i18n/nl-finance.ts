@@ -83,6 +83,8 @@ export const NL_FINANCE = {
   'fin.err.other_business_account': 'Deze bankrekening hoort bij een ander bedrijf op deze Whombat.',
   'fin.err.missing_transit_role':
     'Geef eerst een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen.',
+  'fin.err.invoice_not_booked':
+    'Boek eerst de factuur: een creditnota in een andere valuta krijgt de koers waartegen die factuur geboekt is.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
   'fin.err.has_draft': 'Er staat een conceptboeking voor deze factuur. Wijs het concept eerst af.',
   'fin.err.account_in_closed_month':
@@ -312,6 +314,8 @@ export const NL_FINANCE = {
   'fin.dos.fxRate': '{base} voor 1 {currency}',
   'fin.dos.fx.ecbNoDraft':
     'Deze factuur is in {currency}. Whombat boekt hem tegen de ECB-koers van {date}: {rate} {base} voor 1 {currency}.',
+  'fin.dos.fx.invoiceNoDraft':
+    'Deze creditnota is in {currency}. Whombat boekt hem tegen de koers van de factuur: {rate} {base} voor 1 {currency}.',
   'fin.dos.fx.atEcb': 'Tegen de ECB-koers van {date}: {rate} {base} voor 1 {currency}.',
   'fin.dos.fx.atOwn': 'Tegen je eigen koers: {rate} {base} voor 1 {currency}.',
   'fin.dos.fx.at': 'Tegen {rate} {base} voor 1 {currency}.',
@@ -1117,6 +1121,8 @@ export const NL_FINANCE = {
     'Dit concept boekt de bankregel niet zoals het afschrift hem heeft: kies opnieuw.',
   'fin.look.draft_outdated': 'Dit concept klopt niet meer: kies opnieuw.',
   'fin.look.dossier_not_ready': 'Beantwoord eerst de vragen bij dit document.',
+  'fin.look.invoice_not_booked':
+    'Boek eerst de factuur: deze creditnota krijgt de koers waartegen die factuur geboekt is.',
   'fin.look.own_account_line':
     'Deze betaling gaat naar je eigen rekening {account}: wijs het concept af, en kies daarna Boeking maken of Niet boeken.',
   'fin.look.own_account_line.fixIban':

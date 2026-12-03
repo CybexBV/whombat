@@ -3,8 +3,8 @@
  * amount, the amount to pay or receive under a rule and named for the other party, who proposed it, the payment the
  * booking will be matched with, and the checks as chips. Change opens the draft's form; a line whose VAT waits has
  * Choose VAT. Without a draft yet it says what makes one: the fields looking right, the business, a rate. An invoice in
- * another currency is booked at the ECB's rate where the box has one, its rate shown and changeable on the draft
- * (`DraftRate.tsx`); else the owner gives the rate.
+ * another currency is booked at the ECB's rate where the box has one, and a credit note linked to its invoice at the
+ * invoice's rate, its rate shown and changeable on the draft (`DraftRate.tsx`); else the owner gives the rate.
  */
 import {
   useFinanceBankAccounts,
@@ -20,6 +20,7 @@ import type {
   FinanceBankLine,
   FinanceDossier,
   FinanceEcbRate,
+  FinanceInvoiceRate,
   FinanceProposal,
   VatCode,
 } from '@whombat/core';
@@ -28,7 +29,7 @@ import { fiscalYearOf, isReverseCharge, monthOf } from '@whombat/core/finance';
 import { FINANCE_ECB_RATES_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
-import { DraftRateLine, EcbRateNote } from './DraftRate';
+import { DraftRateLine, EcbRateNote, InvoiceRateNote } from './DraftRate';
 import { EditDraft } from './EditDraft';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
@@ -51,6 +52,7 @@ export function WhatGetsBooked({
   payment,
   currency,
   ecbRate,
+  invoiceRate,
   startMonth,
   assistant,
   pending,
@@ -64,6 +66,8 @@ export function WhatGetsBooked({
   currency: string | undefined;
   /** The ECB rate the document takes now, when it is in another currency and the box has one. */
   ecbRate: FinanceEcbRate | null;
+  /** Else the rate a credit note linked to its invoice takes from it. */
+  invoiceRate: FinanceInvoiceRate | null;
   /** The month its fiscal year starts in, which the months are read by. */
   startMonth: number | undefined;
   assistant: string;
@@ -96,16 +100,18 @@ export function WhatGetsBooked({
   // its draft, or reversed its entry.
   const propose = useFinanceChange(burrow, f.dossiersAct);
   const canPropose = dossier.status === 'ready' && !!adminId && (!proposal || proposal.status === 'posted');
-  // An invoice in another currency than the books' is booked at the ECB's rate where the box has one, else at a rate
-  // only the owner gives.
+  // An invoice in another currency than the books' is booked at the ECB's rate where the box has one, a credit note
+  // linked to its invoice at the invoice's, else at a rate only the owner gives.
   const invoiceCurrency = dossier.fields.currency;
   const foreign = !!invoiceCurrency && !!currency && invoiceCurrency !== currency;
   const atEcb = foreign && ecbRate?.currency === invoiceCurrency;
+  const atInvoice = foreign && !atEcb && invoiceRate?.currency === invoiceCurrency;
   const [fxText, setFxText] = useState('');
   const fxRate = fxRateOf(fxText);
-  // After the owner turned down a draft at the ECB's rate, the booking may be proposed at their own rate instead.
-  const ownOffered = atEcb && !!lastRejected;
-  const ownRate = foreign && (!atEcb || ownOffered) ? fxRate : null;
+  // After the owner turned down a draft at the rate the document takes, the booking may be proposed at their own rate
+  // instead, which is then theirs.
+  const ownOffered = (atEcb || atInvoice) && !!lastRejected;
+  const ownRate = foreign && ((!atEcb && !atInvoice) || ownOffered) ? fxRate : null;
   const rateChangeOn = protocolAtLeast(useSessionProtocol(), FINANCE_ECB_RATES_MINOR);
   const party = partyOf(dossier) ?? t('fin.docs.unnamed');
   const chips = checkChips(dossier.checks);
@@ -116,7 +122,9 @@ export function WhatGetsBooked({
       className={cx(fin.btn, fin.small)}
       data-propose=""
       disabled={
-        propose.isPending || (foreign && !atEcb && !fxRate) || (ownOffered && !!fxText.trim() && !fxRate)
+        propose.isPending ||
+        (foreign && !atEcb && !atInvoice && !fxRate) ||
+        (ownOffered && !!fxText.trim() && !fxRate)
       }
       onClick={() =>
         propose.mutate({
@@ -145,9 +153,10 @@ export function WhatGetsBooked({
     </div>
   );
   const rateField =
-    canPropose && foreign && atEcb && ecbRate && currency ? (
+    canPropose && foreign && (atEcb || atInvoice) && currency ? (
       <>
-        <EcbRateNote ecbRate={ecbRate} base={currency} />
+        {atEcb && ecbRate ? <EcbRateNote ecbRate={ecbRate} base={currency} /> : null}
+        {atInvoice && invoiceRate ? <InvoiceRateNote invoiceRate={invoiceRate} base={currency} /> : null}
         {ownOffered ? (
           <div className={fin.form} data-fx-rate="own">
             <p className={cx(fin.txt, fin.full)}>{t('fin.dos.fx.ownAfterReject')}</p>
