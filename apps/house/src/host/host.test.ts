@@ -439,6 +439,7 @@ describe('HouseHost and HouseSocketServer', () => {
         capabilityKey: 'light',
         kind: 'light',
         action: { kind: 'turn_on', brightness: 80 },
+        notAfter: Date.now() + 20_000,
       },
       1,
     );
@@ -476,6 +477,7 @@ describe('HouseHost and HouseSocketServer', () => {
         capabilityKey: 'light',
         kind: 'light',
         action: { kind: 'turn_off' },
+        notAfter: Date.now() + 20_000,
       },
       1,
     );
@@ -532,12 +534,12 @@ describe('HouseHost and HouseSocketServer', () => {
         ],
       },
     ]);
-    seedStore.exportBackup(backupDir);
+    const seedExport = seedStore.exportBackup(backupDir);
     seedStore.close();
 
     // Restore exported house.db + house.key onto a new state folder.
     mkdtempSync(join(dir, 'pad-'));
-    const restoredKey = loadSealingKey(join(backupDir, 'house.key'));
+    const restoredKey = loadSealingKey(join(backupDir, seedExport.dir, 'house.key'));
     const migratedConfigs: { host: string; appKey: string }[] = [];
     const fake = makeFakeHueIntegration({
       onStart: (cfg) => migratedConfigs.push(cfg),
@@ -545,7 +547,7 @@ describe('HouseHost and HouseSocketServer', () => {
 
     const restoredStore = new HouseStore({ stateDir: restoredState, sealingKey: restoredKey });
     restoredStore.close();
-    copyFileSync(join(backupDir, 'house.db'), join(restoredState, 'house.db'));
+    copyFileSync(join(backupDir, seedExport.dir, 'house.db'), join(restoredState, 'house.db'));
 
     const store2 = new HouseStore({ stateDir: restoredState, sealingKey: restoredKey });
     const host = new HouseHost({
@@ -590,6 +592,7 @@ describe('HouseHost and HouseSocketServer', () => {
       capabilityKey: 'light',
       kind: 'light',
       action: { kind: 'turn_on' },
+      notAfter: Date.now() + 20_000,
     });
     expect(actPaused).toMatchObject({ ok: true, result: { outcome: 'failed', errorCode: 'not_allowed' } });
     expect(fake.actions).toHaveLength(0);
@@ -606,6 +609,7 @@ describe('HouseHost and HouseSocketServer', () => {
       capabilityKey: 'light',
       kind: 'light',
       action: { kind: 'turn_on' },
+      notAfter: Date.now() + 20_000,
     });
     expect(actLive).toMatchObject({ ok: true, result: { outcome: 'done', errorCode: null } });
   });
@@ -873,7 +877,7 @@ describe('HouseHost and HouseSocketServer', () => {
 
     // Export backup writes `data.tar` with `dataSha256` and `checkpointId` in `manifest.json`.
     const exported = host.exportBackup('ck_host_1');
-    expect(existsSync(join(backupDir, 'data.tar'))).toBe(true);
+    expect(existsSync(join(backupDir, exported.dir, 'data.tar'))).toBe(true);
     expect(exported.dataSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(exported.checkpointId).toBe('ck_host_1');
     const manifest = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as Record<
@@ -882,6 +886,7 @@ describe('HouseHost and HouseSocketServer', () => {
     >;
     expect(manifest).toMatchObject({
       format: 'whombat.house-backup/1',
+      dir: exported.dir,
       dataSha256: exported.dataSha256,
       checkpointId: 'ck_host_1',
     });
