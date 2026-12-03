@@ -148,6 +148,8 @@ function controlChange(
     } catch {
       back = false;
     }
+  // Already so (an ESS mode is never written again): nothing changed, nothing to undo.
+  if (c.unchanged) return { title: `${title} (it was already so)`, undo: null };
   return {
     title,
     undo: back
@@ -183,6 +185,7 @@ function changeWords(c: ControlChange): Record<string, unknown> {
     now: c.after,
     confirmed: true,
     ...(noManualRun(c) ? { note: GENERATOR_NO_RUN_TEXT } : {}),
+    ...(c.unchanged ? { already: true, note: 'It was already so, so nothing was written.' } : {}),
   };
 }
 

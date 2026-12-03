@@ -121,7 +121,7 @@ export function controlLabel(c: Pick<Control, 'control' | 'which' | 'device'>): 
     case 'grid_setpoint':
       return 'Grid setpoint';
     case 'max_charge_current':
-      return 'Charge current limit';
+      return 'DVCC charge current limit';
     case 'max_discharge_power':
       return 'Inverter power limit';
     case 'max_feed_in':
@@ -732,5 +732,7 @@ export function describeSet(input: KindActionInput): KindActionWords | null {
         : input.value;
   if (!controlPhrase(c.control, value, c.which, c.service)) return null;
   const note = changeNote(c, value);
-  return { title: clip(cap(changePhrase(c, value)), 120), lines: note ? [note] : [] };
+  // The unit tells two devices of a kind apart (two inverter/chargers), as the assistant's own approval does.
+  const title = phraseOn(changePhrase(c, value), c.control, `unit ${t.unit}`);
+  return { title: clip(cap(title), 120), lines: note ? [note] : [] };
 }

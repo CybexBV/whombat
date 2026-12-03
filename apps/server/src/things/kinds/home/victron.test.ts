@@ -748,8 +748,9 @@ describe('the Victron controls', () => {
   });
 
   it('words the approval card from the press alone', () => {
+    // The unit tells two inverter/chargers apart, as the assistant's approval does.
     expect(describeSet({ target: 'mode@227/vebus', value: 'off' })).toEqual({
-      title: 'Turn the inverter/charger off',
+      title: 'Turn the inverter/charger off (unit 227)',
       lines: [expect.stringContaining('loses power')],
     });
     expect(describeSet({ target: 'relay@100/system#2', value: true })?.title).toBe('Switch relay 2 on');

@@ -399,6 +399,15 @@ describe('controls', () => {
     expect(gx.word(100, 'settings', 2900)).toBe(10);
   });
 
+  it('never writes the ESS mode it is in again: a recharge to the minimum under way goes on', async () => {
+    // Optimized without BatteryLife, recharging from the grid to the minimum charge (state 12).
+    put(deviceOf('settings'), '/Settings/CGwacs/BatteryLife/State', 12);
+    const same = await setControl(link, list, { control: 'ess_mode' }, 'optimized', { settleMs: 0 });
+    expect(same).toMatchObject({ unchanged: true, before: 'optimized' });
+    expect(gx.word(100, 'settings', 2900)).toBe(12);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+  });
+
   it('leaves a system under external control alone', async () => {
     const settings = gx.devices.find((d) => d.service === 'settings');
     if (settings) put(settings, '/Settings/CGwacs/Hub4Mode', 3);

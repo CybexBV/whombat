@@ -365,6 +365,7 @@ export const PHRASES = splitPairs({
   'phrase.lowestBatteryCharge': ['Lowest battery charge', 'Laagste acculading'],
   'phrase.gridSetpoint': ['Grid setpoint', 'Instelpunt stroomnet'],
   'phrase.chargeCurrentLimit': ['Charge current limit', 'Limiet laadstroom'],
+  'phrase.dvccChargeCurrentLimit': ['DVCC charge current limit', 'DVCC-limiet laadstroom'],
   'phrase.inverterPowerLimit': ['Inverter power limit', 'Limiet omvormervermogen'],
   'phrase.feedInLimit': ['Feed-in limit', 'Limiet teruglevering'],
   'phrase.feedInDc': ['Feed in excess DC solar', 'Overschot DC-zon terugleveren'],
@@ -459,6 +460,10 @@ export const PHRASES = splitPairs({
     'Iets anders op dit systeem stelt nu het doel voor het net in, dus het setpoint hier doet niets. Whombat laat het met rust.',
   ],
   'phrase.victronLockOverride': ['Set by another controller', 'Ingesteld door een andere regeling'],
+  'phrase.victronNoteDvcc': [
+    'It holds only the chargers DVCC controls, and only while DVCC is on.',
+    'Het geldt alleen voor de laders die DVCC regelt, en alleen zolang DVCC aanstaat.',
+  ],
   'phrase.victronOverrideUnread': [
     'Whombat couldn’t read whether something else sets the grid target just now, so it left the setpoint alone. Try again in a moment.',
     'Whombat kon net niet lezen of iets anders het doel voor het net instelt, dus liet het het setpoint met rust. Probeer het zo nog eens.',

@@ -173,6 +173,8 @@ export const EV_STOPPING_NOTE = 'It may draw power for a few more seconds while 
  */
 export const GENERATOR_NO_RUN_TEXT =
   'There was no manual run to end. The GX may still run the generator by its own start conditions.';
+/** Said of DVCC's charge current limit: Modbus can't say whether DVCC is on, nor which chargers it controls. */
+export const DVCC_NOTE = 'It holds only the chargers DVCC controls, and only while DVCC is on.';
 /** Said before a DC-DC converter is switched off: an Orion XS can run as a power supply. */
 export const DCDC_OFF_NOTE =
   'It stops charging, and if it runs as a power supply, whatever it powers loses power until you turn it on again.';
@@ -626,7 +628,12 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     const byDess = !lock && dessNow !== null && dessNow !== 0 ? { locked: DESS_TEXT } : {};
     // Another controller's live target: an unread one is asked again just before a write.
     const override = !lock && !byDess.locked ? await overrideNow(link) : undefined;
-    const byOverride = typeof override === 'number' && override !== 0 ? { locked: OVERRIDE_TEXT } : {};
+    const byOverride =
+      override === null
+        ? { locked: OVERRIDE_UNREAD_TEXT }
+        : typeof override === 'number' && override !== 0
+          ? { locked: OVERRIDE_TEXT }
+          : {};
     const high = registersFor(SETTINGS, P.setpoint).find((r) => r.scale !== 1 && words.has(r));
     if (low) {
       const highRaw = high ? rawIn(high, words) : null;
@@ -1135,8 +1142,10 @@ export async function setControl(
   if (lockNow) throw new VictronError('refused', lockNow);
   // Already so, read exactly in this session: nothing is written.
   // The GX's copy of an EV charger's setting can be one the charger never took: never “already so” from it.
+  // An ESS mode is never written again on any path: writing it restarts BatteryLife's state, which ends a recharge
+  // to the minimum charge under way (a battery at 18% of a 20% minimum stops charging from the grid).
   if (
-    leaveIfSame &&
+    (leaveIfSame || c.control === 'ess_mode') &&
     c.service !== 'evcharger' &&
     expect === undefined &&
     !shown.rounded &&

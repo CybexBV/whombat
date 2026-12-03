@@ -166,6 +166,19 @@ describe('the Victron tools', () => {
     expect(json(none as never)).toMatchObject({ before: false, note: GENERATOR_NO_RUN_TEXT });
   });
 
+  it('says an ESS mode it is already in as already so, and writes nothing', async () => {
+    const ctx = ctxFor();
+    // World ESS is Optimized with BatteryLife (state 2).
+    const same = await VICTRON_ADAPTER.victron_set?.(ctx, {
+      control: 'ess_mode',
+      value: 'optimized_batterylife',
+    });
+    expect(same?.change?.undo).toBeNull();
+    expect(same?.change?.title).toMatch(/already so/);
+    expect(json(same as never)).toMatchObject({ already: true });
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+  });
+
   it('puts back the exact value, and nothing when the change didn’t happen', async () => {
     const ctx = ctxFor();
     const settings = gx.devices.find((d) => d.service === 'settings');

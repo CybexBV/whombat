@@ -12,6 +12,7 @@ import {
   CHARGER_ONLY_NOTE,
   controlWord,
   DCDC_OFF_NOTE,
+  DVCC_NOTE,
   deviceUnnamed,
   ECO_NOTE,
   INVERTER_ONLY_NOTE,
@@ -106,7 +107,8 @@ export function controlPhrase(
     case 'grid_setpoint':
       return n === null ? null : `set the grid setpoint to ${amount(n, 'W')}`;
     case 'max_charge_current':
-      return limit(value, 'A', 'remove the battery charge current limit', 'limit battery charging to');
+      // DVCC's own limit: it holds only the chargers DVCC controls, and only while DVCC is on, which Modbus can't say.
+      return limit(value, 'A', 'remove DVCC’s charge current limit', 'set DVCC’s charge current limit to');
     case 'max_discharge_power':
       return limit(value, 'W', 'remove the inverter’s power limit', 'limit the inverter’s power to');
     case 'max_feed_in':
@@ -240,6 +242,7 @@ export const VICTRON_CALL_WORDS: CallWords = {
     if (tool === 'victron_set' && args.control === 'mode' && word === 'eco') return ECO_NOTE;
     if (tool === 'victron_set' && args.control === 'mode' && word === 'inverter_only')
       return INVERTER_ONLY_NOTE;
+    if (tool === 'victron_set' && args.control === 'max_charge_current') return DVCC_NOTE;
     if (tool === 'victron_set' && args.control === 'relay')
       return 'Whatever is wired to that relay switches with it.';
     // The VE.Bus system's one limit register: a Quattro can take it on both inputs.
