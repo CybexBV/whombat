@@ -430,6 +430,33 @@ describe('a purchase invoice', () => {
     expect(ok(book({ counterparty: supplier })).lines[0]?.accountCode).toBe('4500');
   });
 
+  it('skips a learned default on an account that has a role, including a future role like transit', () => {
+    const accounts = [
+      ...ACCOUNTS,
+      account('1190', 'asset', 'transit'),
+      account('4900', 'expense', 'bank_costs'),
+    ];
+    for (const code of ['1190', '1100', '4900']) {
+      const party = { ...SUPPLIER, defaultAccountCode: code, defaultVatCode: 'nl_exempt' as const };
+      const draft = ok(
+        book({
+          accounts,
+          counterparty: party,
+          fields: fields({
+            totalNet: 10000,
+            totalVat: 0,
+            totalGross: 10000,
+            vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }],
+          }),
+        }),
+      );
+      expect(draft.lines[0]?.accountCode, code).toBe('2000');
+      expect(draft.lines[0]?.placeholder, code).toBe(true);
+      expect(draft.lines[0]?.vatCode, code).toBe('review');
+      expect(draft.notes, code).toContain('fallback_account');
+    }
+  });
+
   it('books from the totals when there is no VAT breakdown', () => {
     const result = ok(
       book({ fields: fields({ vat: [], totalNet: 10000, totalVat: 2100, totalGross: 12100 }) }),
