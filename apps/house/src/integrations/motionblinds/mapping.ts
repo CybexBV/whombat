@@ -822,11 +822,21 @@ export type PlannedBlindAction =
       errorCode: HouseActionErrorCode;
     };
 
-/** Checks TriangleBlind (type 57) sequencing rules: bottom moves only while top is closed (0); top only while bottom is open (100). */
-function violatesTriangleConstraint(record: BlindRecord, isTop: boolean, isBottom: boolean): boolean {
-  if (!isTriangleBlind(record)) return false;
-  if (isBottom && record.positionTop !== 0) return true;
-  if (isTop && record.positionBottom !== 100) return true;
+/**
+ * Checks TriangleBlind (type 57) sequencing rules:
+ * - Bottom close and bottom position require top to be closed (0); bottom open is always allowed.
+ * - Top open and top position require bottom to be open (100); top close is always allowed.
+ * - Stop is always allowed on both rails.
+ */
+function violatesTriangleConstraint(
+  record: BlindRecord,
+  isTop: boolean,
+  isBottom: boolean,
+  intent: 'open' | 'close' | 'position' | 'stop',
+): boolean {
+  if (!isTriangleBlind(record) || intent === 'stop') return false;
+  if (isBottom && (intent === 'close' || intent === 'position') && record.positionTop !== 0) return true;
+  if (isTop && (intent === 'open' || intent === 'position') && record.positionBottom !== 100) return true;
   return false;
 }
 
@@ -848,7 +858,9 @@ export function planBlindAction(
   const buildOp = (
     op: typeof MOTION_OPERATION.OpenUp | typeof MOTION_OPERATION.CloseDown | typeof MOTION_OPERATION.Stop,
   ): PlannedBlindAction => {
-    if (op !== MOTION_OPERATION.Stop && violatesTriangleConstraint(record, isTop, isBottom)) {
+    const intent =
+      op === MOTION_OPERATION.OpenUp ? 'open' : op === MOTION_OPERATION.CloseDown ? 'close' : 'stop';
+    if (violatesTriangleConstraint(record, isTop, isBottom, intent)) {
       return { ok: false, errorCode: 'out_of_range' };
     }
     const data: WriteDeviceData = isTop
@@ -915,7 +927,7 @@ export function planBlindAction(
     if (!Number.isFinite(pos) || pos < 0 || pos > 100) {
       return { ok: false, errorCode: 'out_of_range' };
     }
-    if (violatesTriangleConstraint(record, isTop, isBottom)) {
+    if (violatesTriangleConstraint(record, isTop, isBottom, 'position')) {
       return { ok: false, errorCode: 'out_of_range' };
     }
     // Top-down bottom-up rails share one window frame (100 = top, 0 = bottom): refuse targets that would cross.

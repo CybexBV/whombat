@@ -116,7 +116,8 @@ export async function discoverMotionGateways(
     await socket.close();
     return [];
   }
-  const found = new Map<string, DiscoveredGateway>();
+  const found = new Map<string, { gateway: DiscoveredGateway; source: 'list' | 'heartbeat' }>();
+  const conflictingMacs = new Set<string>();
 
   socket.onError((err) => {
     ctx.log.warn('motionblinds discovery socket error', { error: err.message });
@@ -127,15 +128,36 @@ export async function discoverMotionGateways(
     if (!msg) return;
     if (msg.msgType !== 'GetDeviceListAck' && msg.msgType !== 'Heartbeat') return;
     const mac = normalizeMac(msg.mac);
-    if (!mac || found.has(mac)) return;
+    if (!mac || !packet.address || conflictingMacs.has(mac)) return;
+
+    const source: 'list' | 'heartbeat' = msg.msgType === 'GetDeviceListAck' ? 'list' : 'heartbeat';
+    const existing = found.get(mac);
+    if (existing) {
+      if (existing.gateway.host !== packet.address) {
+        // Two different addresses claim the same MAC: omit this entry so setup cannot bind to a spoofed host.
+        conflictingMacs.add(mac);
+        found.delete(mac);
+        ctx.log.warn('motionblinds discovery MAC conflict; omitting gateway', {
+          mac,
+          addresses: [existing.gateway.host, packet.address],
+        });
+        return;
+      }
+      // Same address: prefer GetDeviceListAck over Heartbeat when upgrading an earlier Heartbeat entry.
+      if (source === 'heartbeat' || existing.source === 'list') return;
+    }
+
     found.set(mac, {
-      mac,
-      deviceType: msg.deviceType,
-      host: packet.address,
-      port: MOTIONBLINDS_COMMAND_PORT,
-      name: gatewayDisplayName(msg.deviceType, mac),
-      model: gatewayModelName(msg.deviceType),
-      token: msg.token ?? '',
+      source,
+      gateway: {
+        mac,
+        deviceType: msg.deviceType,
+        host: packet.address,
+        port: MOTIONBLINDS_COMMAND_PORT,
+        name: gatewayDisplayName(msg.deviceType, mac),
+        model: gatewayModelName(msg.deviceType),
+        token: msg.token ?? '',
+      },
     });
   });
 
@@ -174,7 +196,7 @@ export async function discoverMotionGateways(
     await socket.close();
   }
 
-  return [...found.values()].sort((a, b) => a.mac.localeCompare(b.mac));
+  return [...found.values()].map((entry) => entry.gateway).sort((a, b) => a.mac.localeCompare(b.mac));
 }
 
 function writeTargetKey(mac: string, data: WriteDeviceData): string {
@@ -234,7 +256,7 @@ export interface MotionClientOptions {
 export class MotionBlindsClient {
   private readonly ctx: IntegrationContext;
   private readonly transport: UdpTransport;
-  private host: string;
+  private readonly host: string;
   private readonly port: number;
   private readonly requestTimeoutMs: number;
   private readonly readRetryDelayMs: number;
@@ -281,12 +303,6 @@ export class MotionBlindsClient {
   /** Returns the last confirmed IPv4 address that answered a unicast request (used for hostname configs). */
   getLastResponderIp(): string | null {
     return this.lastResponderIp;
-  }
-
-  /** Updates the gateway IP/hostname after verified DHCP migration. */
-  setHost(host: string): void {
-    this.host = host;
-    this.lastResponderIp = parseIpv4(host) !== null ? host : null;
   }
 
   /**

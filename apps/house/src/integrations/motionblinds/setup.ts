@@ -25,6 +25,7 @@ export const MOTIONBLINDS_TEXT_KEYS = [
   'motionblinds.field.host_hint',
   'motionblinds.field.key',
   'motionblinds.field.key_hint',
+  'motionblinds.field.key_hint_discovered',
 ] as const;
 
 export const MotionBlindsConfigSchema = z.object({
@@ -68,7 +69,7 @@ function keyOnlyStep(): HouseSetupStep {
         key: 'key',
         kind: 'secret',
         labelKey: 'motionblinds.field.key',
-        hintKey: 'motionblinds.field.key_hint',
+        hintKey: 'motionblinds.field.key_hint_discovered',
         optional: false,
       },
     ],

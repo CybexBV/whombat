@@ -1,7 +1,7 @@
 // Running Motion Blinds gateway instance: reads paired blinds via GetDeviceList + ReadDevice, follows state live
-// through multicast Report packets (238.0.0.18:32101), confirms state with a ReadDevice after each command while
-// preserving `opening`/`closing` until a Report or travel timeout, forwards port-32101 acks to the client, safely
-// verifies gateway IP changes before switching, tracks health, and reconnects with backoff.
+// through multicast Report packets (238.0.0.18:32101) from the configured gateway only, confirms state with a
+// ReadDevice after each command while preserving `opening`/`closing` until a Report or travel timeout, forwards
+// port-32101 acks to the client, enforces per-rail Stop priority, tracks health, and reconnects with backoff.
 import type { HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
@@ -59,7 +59,6 @@ export const DEFAULT_HEARTBEAT_TIMEOUT_MS = 180_000;
 export const DEFAULT_SLOW_POLL_INTERVAL_MS = 10 * 60 * 1000;
 export const DEFAULT_RECONNECT_BASE_MS = 5_000;
 export const DEFAULT_RECONNECT_MAX_MS = 60_000;
-export const DEFAULT_HOST_SWITCH_COOLDOWN_MS = 5 * 60 * 1000;
 
 export interface MotionInstanceOptions {
   requestTimeoutMs?: number;
@@ -74,7 +73,6 @@ export interface MotionInstanceOptions {
   slowPollIntervalMs?: number;
   reconnectBaseMs?: number;
   reconnectMaxMs?: number;
-  hostSwitchCooldownMs?: number;
 }
 
 function sanitizeDetail(text: string | null | undefined): string | null {
@@ -104,11 +102,9 @@ export async function startMotionBlindsInstance(
   const slowPollIntervalMs = opts.slowPollIntervalMs ?? DEFAULT_SLOW_POLL_INTERVAL_MS;
   const reconnectBaseMs = opts.reconnectBaseMs ?? DEFAULT_RECONNECT_BASE_MS;
   const reconnectMaxMs = opts.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS;
-  const hostSwitchCooldownMs = opts.hostSwitchCooldownMs ?? DEFAULT_HOST_SWITCH_COOLDOWN_MS;
 
-  let activeHost = config.host;
   const client = new MotionBlindsClient(ctx, transport, {
-    host: activeHost,
+    host: config.host,
     port: config.port,
     requestTimeoutMs,
     readRetryDelayMs,
@@ -118,6 +114,7 @@ export async function startMotionBlindsInstance(
   });
 
   const blinds = new Map<string, BlindRecord>();
+  const stopGeneration = new Map<string, number>();
   let currentToken: string | null = null;
   let lastHeartbeatDeviceCount: number | null = null;
   let answering: boolean | null = null;
@@ -125,10 +122,6 @@ export async function startMotionBlindsInstance(
   let stopped = false;
   let syncInFlight: Promise<boolean> | null = null;
   let hasSyncedOnce = false;
-
-  let hostSwitchInFlight = false;
-  let activeProbeClient: MotionBlindsClient | null = null;
-  let lastHostSwitchAt: number | null = null;
 
   let multicastSocket: UdpSocketHandle | null = null;
   let multicastReconnectTimer: { cancel(): void } | null = null;
@@ -173,8 +166,10 @@ export async function startMotionBlindsInstance(
 
   const nowIso = () => new Date(ctx.now()).toISOString();
 
-  /** Active IPv4 address we trust for multicast tokens and reports (or last confirmed unicast IP for hostnames). */
-  const activeSourceIp = (): string | null => (isHostnameConfig ? client.getLastResponderIp() : activeHost);
+  /** Configured IPv4 address (or last confirmed unicast IP for hostname configs) trusted for multicast packets. */
+  const activeSourceIp = (): string | null => (isHostnameConfig ? client.getLastResponderIp() : config.host);
+
+  const getStopGen = (railKey: string): number => stopGeneration.get(railKey) ?? 0;
 
   const snapshotDevices = (): NativeDevice[] =>
     [...blinds.values()].sort((a, b) => a.mac.localeCompare(b.mac)).map((b) => toNativeDevice(b));
@@ -256,81 +251,6 @@ export async function startMotionBlindsInstance(
     travelTimers.set(key, timer);
   };
 
-  /**
-   * Verifies a candidate DHCP address change reported by a multicast Heartbeat before switching:
-   * 1. Never switches when configured with a hostname (a typed hostname stays a hostname).
-   * 2. Rate-limited to at most one switch per `hostSwitchCooldownMs`.
-   * 3. Probes the CURRENT address first; if it still answers, rejects the switch (spoofed Heartbeat).
-   * 4. Probes the NEW address with `GetDeviceList` and switches only if it answers with the exact same gateway MAC.
-   * 5. Takes the token only from that verified `GetDeviceListAck` and reports `events.config` only after confirmation.
-   */
-  const verifyAndSwitchHost = async (candidateIp: string): Promise<void> => {
-    if (stopped || ctx.signal.aborted) return;
-    if (isHostnameConfig || hostSwitchInFlight) return;
-    if (parseIpv4(candidateIp) === null || candidateIp === activeHost) return;
-    if (lastHostSwitchAt !== null && ctx.now() - lastHostSwitchAt < hostSwitchCooldownMs) return;
-
-    hostSwitchInFlight = true;
-    try {
-      // Step 1: probe the current address — never leave a still-answering gateway.
-      try {
-        const currentAck = await client.getDeviceList({ attempts: 1, priority: 'normal' });
-        if (stopped || ctx.signal.aborted) return;
-        if (normalizeMac(currentAck.mac) === gatewayMac) {
-          if (Buffer.byteLength(currentAck.token, 'utf8') === 16) currentToken = currentAck.token;
-          lastHeardAt = ctx.now();
-          setHealth(true);
-          return;
-        }
-      } catch (err) {
-        if (err instanceof MotionAbortError || stopped || ctx.signal.aborted) return;
-        // Current address did not answer: proceed to verify the candidate address.
-      }
-
-      // Step 2: verify the candidate address answers GetDeviceList with the same gateway MAC.
-      const probeClient = new MotionBlindsClient(ctx, transport, {
-        host: candidateIp,
-        port: config.port,
-        requestTimeoutMs,
-        readRetryDelayMs,
-        splitThresholdBytes,
-        splitGapMs,
-      });
-      activeProbeClient = probeClient;
-      try {
-        const candidateAck = await probeClient.getDeviceList({ attempts: 1, priority: 'normal' });
-        if (stopped || ctx.signal.aborted) return;
-        if (normalizeMac(candidateAck.mac) !== gatewayMac) return;
-        if (probeClient.getLastResponderIp() !== candidateIp) return;
-
-        // Step 3: confirmed by the gateway itself — switch active host and emit config for host validation/sealing.
-        const previousHost = activeHost;
-        activeHost = candidateIp;
-        client.setHost(candidateIp);
-        lastHostSwitchAt = ctx.now();
-        lastHeardAt = ctx.now();
-        if (Buffer.byteLength(candidateAck.token, 'utf8') === 16) {
-          currentToken = candidateAck.token;
-        }
-        ctx.log.info('motionblinds gateway address changed', {
-          mac: gatewayMac,
-          from: previousHost,
-          to: candidateIp,
-        });
-        events.config?.({ ...config, host: candidateIp });
-        setHealth(true);
-        void runSync();
-      } catch {
-        // Candidate did not confirm gateway identity: stay on activeHost.
-      } finally {
-        if (activeProbeClient === probeClient) activeProbeClient = null;
-        await probeClient.close();
-      }
-    } finally {
-      hostSwitchInFlight = false;
-    }
-  };
-
   const handleMulticastPacket = (packet: UdpPacket) => {
     if (stopped || ctx.signal.aborted) return;
     const msg = parseMotionMessage(packet.payload);
@@ -343,27 +263,15 @@ export async function startMotionBlindsInstance(
       msg.msgType === 'WriteDeviceAck'
     ) {
       client.handleIncomingPacket(packet, 'multicast');
-      activeProbeClient?.handleIncomingPacket(packet, 'multicast');
       return;
     }
 
     const expectedIp = activeSourceIp();
+    // Never follow Heartbeats or Reports from another address: ignore them completely.
+    if (!expectedIp || packet.address !== expectedIp) return;
 
     if (msg.msgType === 'Heartbeat') {
       if (normalizeMac(msg.mac) !== gatewayMac) return;
-
-      // Only accept token and liveness from packets originating from the active address.
-      if (!expectedIp || packet.address !== expectedIp) {
-        if (
-          !isHostnameConfig &&
-          packet.address &&
-          parseIpv4(packet.address) !== null &&
-          packet.address !== activeHost
-        ) {
-          void verifyAndSwitchHost(packet.address);
-        }
-        return;
-      }
 
       lastHeardAt = ctx.now();
       if (msg.token && Buffer.byteLength(msg.token, 'utf8') === 16) {
@@ -385,7 +293,6 @@ export async function startMotionBlindsInstance(
     }
 
     if (msg.msgType === 'Report') {
-      if (!expectedIp || packet.address !== expectedIp) return;
       const mac = normalizeMac(msg.mac);
       const blind = blinds.get(mac);
       if (!blind) return;
@@ -409,7 +316,7 @@ export async function startMotionBlindsInstance(
     if (stopped || ctx.signal.aborted || multicastSocket) return;
     try {
       const sock = await transport.openMulticast(MOTIONBLINDS_MULTICAST_GROUP, MOTIONBLINDS_MULTICAST_PORT, {
-        gatewayHost: activeHost,
+        gatewayHost: config.host,
       });
       if (stopped || ctx.signal.aborted) {
         await sock.close();
@@ -579,7 +486,7 @@ export async function startMotionBlindsInstance(
       } catch (err) {
         if (err instanceof MotionAbortError || stopped || ctx.signal.aborted) return false;
         ctx.log.warn('motionblinds sync failed', {
-          host: activeHost,
+          host: config.host,
           mac: gatewayMac,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -620,6 +527,7 @@ export async function startMotionBlindsInstance(
     capabilityKey: string,
     ackData: Parameters<typeof applyBlindData>[1] | undefined,
     plan: Extract<ReturnType<typeof planBlindAction>, { ok: true }>,
+    supersededByStop: boolean,
   ) => {
     const iso = nowIso();
     const nowMs = ctx.now();
@@ -639,6 +547,8 @@ export async function startMotionBlindsInstance(
         if (st) events.state(blind.mac, capKey, st);
       }
     }
+
+    if (supersededByStop) return;
 
     const latestPos = channelPosition(blind, capabilityKey);
     const alreadyAtTarget =
@@ -689,13 +599,22 @@ export async function startMotionBlindsInstance(
     if (!plan.ok) {
       return { outcome: 'failed', errorCode: plan.errorCode, detail: null };
     }
-    if (answering === false) {
+
+    const railKey = `${blind.mac}:${req.capabilityKey}`;
+    const startStopGen = getStopGen(railKey);
+    if (plan.isStop) {
+      stopGeneration.set(railKey, startStopGen + 1);
+    }
+
+    // Stop is always sent once even when the gateway is marked down (returns not_confirmed without a reply).
+    if (answering === false && !plan.isStop) {
       return { outcome: 'failed', errorCode: 'not_answering', detail: null };
     }
 
     const priority: RequestPriority = plan.isStop ? 'urgent' : 'high';
-    // Never auto-retry a door action, a RollerGate (type 7), a Wi-Fi garage gate (22000005), or an unread blind.
-    const forbidRetry = req.action.kind === 'door' || isGateBlind(blind);
+    // Never auto-retry a move on a door action, a RollerGate (type 7), a Wi-Fi garage gate (22000005), or an unread
+    // blind. Stop is the safety exception: a Stop refused for an expired AccessToken may retry once with a fresh token.
+    const forbidRetry = !plan.isStop && (req.action.kind === 'door' || isGateBlind(blind));
 
     if (!currentToken) {
       try {
@@ -708,11 +627,18 @@ export async function startMotionBlindsInstance(
         if (err instanceof MotionSendError) {
           return { outcome: 'failed', errorCode: 'not_reached', detail: sanitizeDetail(err.message) };
         }
-        return { outcome: 'failed', errorCode: 'not_answering', detail: null };
+        return plan.isStop
+          ? { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null }
+          : { outcome: 'failed', errorCode: 'not_answering', detail: null };
       }
     }
     if (!currentToken) {
-      return { outcome: 'failed', errorCode: 'not_answering', detail: null };
+      return plan.isStop
+        ? { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null }
+        : { outcome: 'failed', errorCode: 'not_answering', detail: null };
+    }
+    if (!plan.isStop && getStopGen(railKey) !== startStopGen) {
+      return { outcome: 'failed', errorCode: 'failed', detail: null };
     }
 
     const usedToken = currentToken;
@@ -726,6 +652,11 @@ export async function startMotionBlindsInstance(
       }
 
       if (isAccessTokenError(ack.actionResult)) {
+        // If a Stop for this rail arrived after this move started, never retry the move.
+        if (!plan.isStop && getStopGen(railKey) !== startStopGen) {
+          return { outcome: 'failed', errorCode: 'failed', detail: null };
+        }
+
         // Refresh token if the ack didn't already carry a newer one.
         let freshToken = currentToken !== usedToken ? currentToken : null;
         if (!freshToken) {
@@ -740,6 +671,10 @@ export async function startMotionBlindsInstance(
           }
         }
 
+        // Re-check Stop counter after token refresh so Stop always wins over a retried move.
+        if (!plan.isStop && getStopGen(railKey) !== startStopGen) {
+          return { outcome: 'failed', errorCode: 'failed', detail: null };
+        }
         if (forbidRetry || !freshToken) {
           return {
             outcome: 'failed',
@@ -764,7 +699,13 @@ export async function startMotionBlindsInstance(
         };
       }
 
-      applyAcceptedWrite(blind, req.capabilityKey, ack.data, plan);
+      applyAcceptedWrite(
+        blind,
+        req.capabilityKey,
+        ack.data,
+        plan,
+        !plan.isStop && getStopGen(railKey) !== startStopGen,
+      );
       schedulePostCommandRead(blind);
       return { outcome: 'done', errorCode: null, detail: null };
     } catch (err) {
