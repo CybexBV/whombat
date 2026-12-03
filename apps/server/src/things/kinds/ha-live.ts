@@ -33,6 +33,8 @@ const BACKOFF_MAX_MS = 5 * 60_000;
 const SUB_RETRY_FIRST_MS = 2_000;
 const SUB_RETRY_MAX_MS = 60_000;
 const STEADY_MS = 60_000;
+const FAST_RECONNECT_MAX = 16;
+const FAST_RECONNECT_WINDOW_MS = 60_000;
 
 export type HaOpener = (
   services: Services,
@@ -47,6 +49,10 @@ export interface HaLivePoolOptions {
   backoffMaxMs?: number;
   subRetryFirstMs?: number;
   subRetryMaxMs?: number;
+  /** Maximum fast split reconnects allowed within `fastReconnectWindowMs` (default 16). */
+  fastReconnectMax?: number;
+  /** Sliding window length for the fast split reconnect cap (default 60_000 ms). */
+  fastReconnectWindowMs?: number;
 }
 
 export interface HaSubscriptionSpec {
@@ -59,7 +65,10 @@ export interface HaSubscriptionSpec {
   /** Called once the subscription is confirmed (or immediately before its first event). */
   onSubscribed?: (clockAheadMs: number | null) => void;
   /** Called when the underlying socket drops before reconnecting. */
-  onDisconnected?: (downSince: Date, info?: { payloadTooLarge?: boolean }) => void;
+  onDisconnected?: (
+    downSince: Date,
+    info?: { payloadTooLarge?: boolean; payloadTooLargeKey?: string | null },
+  ) => void;
 }
 
 export interface HaConnectionHealth {
@@ -68,6 +77,8 @@ export interface HaConnectionHealth {
   clockAheadMs: number | null;
   /** True only on a disconnect notification caused by exceeding `maxPayload`. */
   payloadTooLarge?: boolean;
+  /** Subscription key whose first `subscribe_entities` event was due when the socket closed for size. */
+  payloadTooLargeKey?: string | null;
 }
 
 export interface HaServiceCallResult {
@@ -93,6 +104,14 @@ interface PoolTiming {
   backoffMaxMs: number;
   subRetryFirstMs: number;
   subRetryMaxMs: number;
+  fastReconnectMax: number;
+  fastReconnectWindowMs: number;
+}
+
+interface PendingFirstEvent {
+  key: string;
+  entry: SubEntry;
+  gen: number;
 }
 
 function signatureOf(type: string, data: Record<string, unknown>): string {
@@ -134,6 +153,10 @@ class SharedHaConnection {
   #closed = false;
   #downSince: Date | null = null;
   #clockAheadMs: number | null = null;
+  #fastReconnectPending = false;
+  readonly #fastReconnectTimestamps: number[] = [];
+  /** Active `subscribe_entities` calls awaiting their initial snapshot event, in send order. */
+  readonly #pendingFirstEvent: PendingFirstEvent[] = [];
   readonly #leases = new Set<string>();
   readonly #subs = new Map<string, SubEntry>();
   readonly #healthListeners = new Set<(health: HaConnectionHealth) => void>();
@@ -158,6 +181,20 @@ class SharedHaConnection {
 
   get idle(): boolean {
     return this.#leases.size === 0 && this.#subs.size === 0;
+  }
+
+  get fastReconnecting(): boolean {
+    return this.#fastReconnectPending;
+  }
+
+  #dropPendingFirstEvent(key: string, entry?: SubEntry, gen?: number): void {
+    for (let i = this.#pendingFirstEvent.length - 1; i >= 0; i--) {
+      const item = this.#pendingFirstEvent[i];
+      if (!item || item.key !== key) continue;
+      if (entry !== undefined && item.entry !== entry) continue;
+      if (gen !== undefined && item.gen !== gen) continue;
+      this.#pendingFirstEvent.splice(i, 1);
+    }
   }
 
   health(): HaConnectionHealth {
@@ -221,6 +258,7 @@ class SharedHaConnection {
     const gen = (existing?.gen ?? 0) + 1;
     const prevHandle = existing?.handle ?? null;
     if (existing?.retryTimer) clearTimeout(existing.retryTimer);
+    this.#dropPendingFirstEvent(key);
     const entry: SubEntry = {
       spec,
       signature,
@@ -245,6 +283,7 @@ class SharedHaConnection {
     if (!existing) return;
     existing.gen += 1;
     if (existing.retryTimer) clearTimeout(existing.retryTimer);
+    this.#dropPendingFirstEvent(key);
     this.#subs.delete(key);
     if (existing.handle) void existing.handle.unsubscribe();
     if (this.idle) this.close();
@@ -342,28 +381,47 @@ class SharedHaConnection {
   }
 
   /**
-   * Schedules a quick reconnect after a subscriber narrowed its subscriptions in response to
-   * a `maxPayload` socket close. No-op if the socket is already open, opening, closed, or idle.
+   * Schedules a quick reconnect after a culprit subscriber narrowed its subscriptions in response to
+   * a `maxPayload` socket close, subject to a per-window cap so a stubborn failure falls back to
+   * normal backoff. Returns `true` when the fast reconnect was scheduled.
    */
-  scheduleFastReconnect(): void {
-    if (this.#closed || this.idle || this.#ha?.open || this.#opening) return;
+  scheduleFastReconnect(): boolean {
+    if (this.#closed || this.idle || this.#ha?.open || this.#opening) return false;
+    const now = this.services.clock().getTime();
+    const cutoff = now - this.timing.fastReconnectWindowMs;
+    while (this.#fastReconnectTimestamps.length > 0 && (this.#fastReconnectTimestamps[0] ?? 0) <= cutoff) {
+      this.#fastReconnectTimestamps.shift();
+    }
+    if (this.#fastReconnectTimestamps.length >= this.timing.fastReconnectMax) {
+      this.services.log.warn(
+        { connectionId: this.#row.id, count: this.#fastReconnectTimestamps.length },
+        'home assistant fast reconnect limit reached; falling back to normal backoff',
+      );
+      return false;
+    }
+    this.#fastReconnectTimestamps.push(now);
     if (this.#timer) {
       clearTimeout(this.#timer);
       this.#timer = null;
     }
     this.#backoff = null;
+    this.#fastReconnectPending = true;
     const delay = Math.min(this.timing.backoffFirstMs, 25);
     this.#timer = setTimeout(() => {
       this.#timer = null;
+      this.#fastReconnectPending = false;
       if (!this.#closed && !this.idle) void this.#openNow();
     }, delay);
     this.#timer.unref?.();
+    return true;
   }
 
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
     this.#connectGen += 1;
+    this.#fastReconnectPending = false;
+    this.#pendingFirstEvent.length = 0;
     if (this.#timer) clearTimeout(this.#timer);
     if (this.#pinger) clearInterval(this.#pinger);
     this.#timer = null;
@@ -389,6 +447,8 @@ class SharedHaConnection {
   #detachSocket(markDown: boolean): void {
     this.#connectGen += 1;
     this.#openedAt = 0;
+    this.#fastReconnectPending = false;
+    this.#pendingFirstEvent.length = 0;
     if (this.#timer) {
       clearTimeout(this.#timer);
       this.#timer = null;
@@ -446,9 +506,9 @@ class SharedHaConnection {
     return this.#row;
   }
 
-  #notifyHealth(payloadTooLarge = false): void {
+  #notifyHealth(payloadTooLarge = false, payloadTooLargeKey: string | null = null): void {
     const h: HaConnectionHealth = payloadTooLarge
-      ? { ...this.health(), payloadTooLarge: true }
+      ? { ...this.health(), payloadTooLarge: true, payloadTooLargeKey }
       : this.health();
     for (const listener of this.#healthListeners) {
       try {
@@ -535,10 +595,14 @@ class SharedHaConnection {
     this.#clockAheadMs = ha.clockAheadMs ?? null;
     this.#openedAt = this.services.clock().getTime();
     this.#downSince = null;
+    this.#fastReconnectPending = false;
+    this.#pendingFirstEvent.length = 0;
 
     void ha.closed.then(() => {
       if (this.#ha !== ha) return;
       const payloadTooLarge = Boolean(ha.payloadTooLarge);
+      const payloadTooLargeKey = payloadTooLarge ? (this.#pendingFirstEvent[0]?.key ?? null) : null;
+      this.#pendingFirstEvent.length = 0;
       this.#ha = null;
       this.#haTarget = null;
       if (this.#pinger) {
@@ -554,16 +618,20 @@ class SharedHaConnection {
         entry.retryBackoff = null;
       }
       if (!this.#closed) {
-        // Schedule reconnect before notifying so any subscription update inside listeners won't race `#openNow`.
+        this.#fastReconnectPending = false;
+        // Schedule normal reconnect first so listeners updating subscriptions won't race `#openNow`,
+        // then notify subscribers (which may split and arm a fast reconnect) before health listeners.
         if (!this.idle) this.#scheduleReconnect();
-        this.#markDown(payloadTooLarge);
-        const since = this.#downSince ?? this.services.clock();
+        if (!this.#downSince) this.#downSince = this.services.clock();
+        const since = this.#downSince;
         for (const entry of [...this.#subs.values()]) {
-          entry.spec.onDisconnected?.(since, { payloadTooLarge });
+          entry.spec.onDisconnected?.(since, { payloadTooLarge, payloadTooLargeKey });
         }
+        this.#notifyHealth(payloadTooLarge, payloadTooLargeKey);
         if (this.idle && this.#timer) {
           clearTimeout(this.#timer);
           this.#timer = null;
+          this.#fastReconnectPending = false;
         }
       }
     });
@@ -600,10 +668,17 @@ class SharedHaConnection {
       }
     };
 
+    const tracksFirstEvent = entry.spec.type === 'subscribe_entities';
+    if (tracksFirstEvent) {
+      this.#dropPendingFirstEvent(key);
+      this.#pendingFirstEvent.push({ key, entry, gen });
+    }
+
     const sub = await ha.subscribeHandle(
       entry.spec.type,
       entry.spec.data,
       (ev) => {
+        if (tracksFirstEvent) this.#dropPendingFirstEvent(key, entry, gen);
         const cur = this.#subs.get(key);
         if (cur !== entry || cur.gen !== gen || this.#closed || this.#ha !== ha) return;
         markSubscribed();
@@ -614,10 +689,12 @@ class SharedHaConnection {
 
     const cur = this.#subs.get(key);
     if (cur !== entry || cur.gen !== gen || this.#closed || this.#ha !== ha) {
+      if (tracksFirstEvent) this.#dropPendingFirstEvent(key, entry, gen);
       if (sub.result.success) void sub.unsubscribe();
       return;
     }
     if (!sub.result.success) {
+      if (tracksFirstEvent) this.#dropPendingFirstEvent(key, entry, gen);
       // Retry failed subscriptions with backoff while the live socket stays up.
       this.services.log.warn(
         { connectionId: this.#row.id, sub: key, code: sub.result.code },
@@ -693,6 +770,8 @@ export class HaLivePool {
       backoffMaxMs: options.backoffMaxMs ?? BACKOFF_MAX_MS,
       subRetryFirstMs: options.subRetryFirstMs ?? SUB_RETRY_FIRST_MS,
       subRetryMaxMs: options.subRetryMaxMs ?? SUB_RETRY_MAX_MS,
+      fastReconnectMax: Math.max(1, options.fastReconnectMax ?? FAST_RECONNECT_MAX),
+      fastReconnectWindowMs: Math.max(1, options.fastReconnectWindowMs ?? FAST_RECONNECT_WINDOW_MS),
     };
     this.#stopLifecycle = onConnectionLifecycle(services, (event) => {
       if (event.type === 'tiers') return;
@@ -843,8 +922,12 @@ export class HaLivePool {
     return { ok: true, contextId, code: null, message: null };
   }
 
-  scheduleFastReconnect(connectionId: string): void {
-    this.#connections.get(connectionId)?.scheduleFastReconnect();
+  scheduleFastReconnect(connectionId: string): boolean {
+    return this.#connections.get(connectionId)?.scheduleFastReconnect() ?? false;
+  }
+
+  isFastReconnecting(connectionId: string): boolean {
+    return this.#connections.get(connectionId)?.fastReconnecting ?? false;
   }
 
   closeConnection(connectionId: string): void {

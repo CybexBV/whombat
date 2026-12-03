@@ -6,6 +6,8 @@ import { callTarget } from '../../connections/call-target';
 import { emitConnectionLifecycle } from '../../connections/lifecycle';
 import type { CatalogConnectionRow } from '../../connections/types';
 import { automations } from '../../db/schema/index';
+import { HomeAssistantBridgeEngine } from '../../house/ha-bridge';
+import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { HaLivePool, setHaLivePoolForTest } from './ha-live';
 import { bufferMessages, HA_REGISTRY_MAX_BYTES, haSession, type OpenHomeAssistantOptions } from './ha-socket';
@@ -819,6 +821,520 @@ describe('shared Home Assistant live socket pool', () => {
     );
     expect(sharedRes).toMatchObject({ success: false, code: 'not_sent' });
   });
+
+  it('oversized entity in triggers splits only triggers (never excluding House entities), logs & excludes it, and keeps other triggers working', async () => {
+    const server = createServer();
+    const wss = new WebSocketServer({ server, path: '/api/websocket' });
+    cleanups.push(async () => {
+      for (const c of wss.clients) c.terminate();
+      await new Promise<void>((r) => wss.close(() => r()));
+      await new Promise<void>((r) => server.close(() => r()));
+    });
+
+    const hugePad = 'H'.repeat(4_500_000);
+    const states: Record<string, { s: string; a: Record<string, unknown> }> = {
+      'binary_sensor.leak_ok': { s: 'off', a: { friendly_name: 'Leak sensor' } },
+      'sensor.trigger_huge': { s: 'on', a: { friendly_name: 'Huge trigger', blob: hugePad } },
+      'light.house_ok_1': { s: 'on', a: { friendly_name: 'Kitchen' } },
+      'light.house_ok_2': { s: 'off', a: { friendly_name: 'Hall' } },
+    };
+    let connections = 0;
+    const activeSubs = new Map<number, { client: WebSocket; entityIds: string[] }>();
+
+    wss.on('connection', (ws) => {
+      connections += 1;
+      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (m.type === 'auth') {
+          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
+          return;
+        }
+        const id = m.id as number;
+        if (m.type === 'subscribe_entities') {
+          const entityIds = (m.entity_ids as string[]) ?? [];
+          activeSubs.set(id, { client: ws, entityIds });
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+          const a: Record<string, unknown> = {};
+          for (const eid of entityIds) if (states[eid]) a[eid] = states[eid];
+          ws.send(JSON.stringify({ id, type: 'event', event: { a } }));
+          return;
+        }
+        if (m.type === 'unsubscribe_events') {
+          activeSubs.delete(m.subscription as number);
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+          return;
+        }
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+      });
+    });
+
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    const row = makeConnectionRow();
+    const triggerDefs = [
+      {
+        triggers: [
+          { kind: 'home_state', connectionId: row.id, entity: 'binary_sensor.leak_ok', to: 'on' },
+          { kind: 'home_state', connectionId: row.id, entity: 'sensor.trigger_huge', to: 'off' },
+        ],
+      },
+    ];
+    const warnings: { obj: unknown; msg?: string }[] = [];
+    const services = stubServices({ getRow: () => row, triggerDefs: () => triggerDefs });
+    services.log.warn = ((obj: unknown, msg?: string) => {
+      warnings.push({ obj, msg });
+    }) as typeof services.log.warn;
+
+    const pool = new HaLivePool(services, makeWsOpener(port), {
+      backoffFirstMs: 2_000,
+      backoffMaxMs: 10_000,
+    });
+    setHaLivePoolForTest(services, pool);
+    cleanups.push(() => pool.close());
+
+    const bridge = new HomeAssistantBridgeEngine(services, { debounceMs: 500 });
+    cleanups.push(() => bridge.close());
+    const triggers = new SmartHomeTriggers(services);
+    const signed: { changes: unknown[] }[] = [];
+    triggers.sign = async (_row, what) => {
+      signed.push({ changes: what.changes ?? [] });
+    };
+    cleanups.push(() => triggers.close());
+
+    bridge.attachSource('hsr_shared', row, 'Home Assistant');
+    bridge.setBaseEntities('hsr_shared', row, ['light.house_ok_1', 'light.house_ok_2']);
+    await triggers.tick();
+
+    await waitFor(
+      () =>
+        triggers.excludedEntities(row.id).includes('sensor.trigger_huge') &&
+        triggers.current(row.id, 'binary_sensor.leak_ok') !== null &&
+        bridge.rawStateOf('hsr_shared', 'light.house_ok_1')?.s === 'on' &&
+        bridge.rawStateOf('hsr_shared', 'light.house_ok_2')?.s === 'off',
+      5_000,
+    );
+
+    // Zero House entities excluded; only the oversized trigger entity was logged & excluded.
+    expect(bridge.excludedOversizedEntitiesOf('hsr_shared')).toEqual([]);
+    expect(triggers.excludedEntities(row.id)).toEqual(['sensor.trigger_huge']);
+    expect(
+      warnings.some((w) => (w.obj as { entityId?: string } | null)?.entityId === 'sensor.trigger_huge'),
+    ).toBe(true);
+    // Bounded split reconnects (not a burst).
+    const settledConnections = connections;
+    expect(settledConnections).toBeLessThanOrEqual(5);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(connections).toBe(settledConnections);
+
+    // Other trigger entities keep firing cleanly on the shared socket!
+    for (const [id, sub] of activeSubs.entries()) {
+      if (sub.client.readyState === WebSocket.OPEN && sub.entityIds.includes('binary_sensor.leak_ok')) {
+        sub.client.send(
+          JSON.stringify({
+            id,
+            type: 'event',
+            event: { c: { 'binary_sensor.leak_ok': { '+': { s: 'on' } } } },
+          }),
+        );
+      }
+    }
+    await waitFor(() => signed.length === 1);
+    expect(signed[0]?.changes).toMatchObject([{ entity: 'binary_sensor.leak_ok', from: 'off', to: 'on' }]);
+  });
+
+  it('caps fast split reconnects per time window and falls back to normal backoff', async () => {
+    const server = createServer();
+    const wss = new WebSocketServer({ server, path: '/api/websocket' });
+    cleanups.push(async () => {
+      for (const c of wss.clients) c.terminate();
+      await new Promise<void>((r) => wss.close(() => r()));
+      await new Promise<void>((r) => server.close(() => r()));
+    });
+
+    const hugePad = 'X'.repeat(4_500_000);
+    let connections = 0;
+    wss.on('connection', (ws) => {
+      connections += 1;
+      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (m.type === 'auth') {
+          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
+          return;
+        }
+        const id = m.id as number;
+        if (m.type === 'subscribe_entities') {
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+          // Every entity here is huge so it repeatedly triggers maxPayload closes.
+          ws.send(
+            JSON.stringify({
+              id,
+              type: 'event',
+              event: { a: { 'sensor.b': { s: '1', a: { blob: hugePad } } } },
+            }),
+          );
+          return;
+        }
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+      });
+    });
+
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    const row = makeConnectionRow();
+    const services = stubServices({ getRow: () => row });
+
+    const pool = new HaLivePool(services, makeWsOpener(port), {
+      backoffFirstMs: 5_000,
+      backoffMaxMs: 10_000,
+      fastReconnectMax: 2,
+      fastReconnectWindowMs: 60_000,
+    });
+    setHaLivePoolForTest(services, pool);
+    cleanups.push(() => pool.close());
+
+    const bridge = new HomeAssistantBridgeEngine(services, { debounceMs: 500 });
+    cleanups.push(() => bridge.close());
+
+    bridge.attachSource('hsr_cap', row, 'Home Assistant');
+    // 8 huge entities would normally take > 2 fast reconnects; cap at 2 stops fast burst and falls back to 5s backoff.
+    bridge.setBaseEntities('hsr_cap', row, [
+      'sensor.h1',
+      'sensor.h2',
+      'sensor.h3',
+      'sensor.h4',
+      'sensor.h5',
+      'sensor.h6',
+      'sensor.h7',
+      'sensor.h8',
+    ]);
+
+    // Initial connect (1) + at most 2 fast reconnects = 3 connections, then blocked in normal 5s backoff!
+    await waitFor(() => connections === 3, 2_000);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(connections).toBe(3);
+    expect(pool.isFastReconnecting(row.id)).toBe(false);
+  });
+
+  it('split reconnect keeps source answering during short grace and marks not answering if socket stays down past grace', async () => {
+    const server = createServer();
+    const wss = new WebSocketServer({ server, path: '/api/websocket' });
+    cleanups.push(async () => {
+      for (const c of wss.clients) c.terminate();
+      await new Promise<void>((r) => wss.close(() => r()));
+      await new Promise<void>((r) => server.close(() => r()));
+    });
+
+    const medPad = 'M'.repeat(1_500_000);
+    const states: Record<string, { s: string; a: Record<string, unknown> }> = {
+      'sensor.g1': { s: '1', a: { blob: medPad } },
+      'sensor.g2': { s: '2', a: { blob: medPad } },
+      'sensor.g3': { s: '3', a: { blob: medPad } },
+      'sensor.g4': { s: '4', a: { blob: medPad } },
+    };
+    wss.on('connection', (ws) => {
+      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (m.type === 'auth') {
+          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
+          return;
+        }
+        const id = m.id as number;
+        if (m.type === 'subscribe_entities') {
+          const eids = (m.entity_ids as string[]) ?? [];
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+          const a: Record<string, unknown> = {};
+          for (const eid of eids) if (states[eid]) a[eid] = states[eid];
+          ws.send(JSON.stringify({ id, type: 'event', event: { a } }));
+          return;
+        }
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+      });
+    });
+
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    const row = makeConnectionRow();
+    const services = stubServices({ getRow: () => row });
+
+    // Part 1: quick split reconnect never dims the house (answering stays true throughout!).
+    const pool = new HaLivePool(services, makeWsOpener(port), {
+      backoffFirstMs: 2_000,
+      backoffMaxMs: 10_000,
+    });
+    setHaLivePoolForTest(services, pool);
+    cleanups.push(() => pool.close());
+
+    const healthTransitions: boolean[] = [];
+    const bridge = new HomeAssistantBridgeEngine(services, {
+      debounceMs: 500,
+      splitGraceMs: 1_000,
+      onHealthChanged: (_src, h) => healthTransitions.push(h.answering),
+    });
+    cleanups.push(() => bridge.close());
+
+    bridge.attachSource('hsr_grace', row, 'Home Assistant');
+    bridge.setBaseEntities('hsr_grace', row, ['sensor.g1', 'sensor.g2', 'sensor.g3', 'sensor.g4']);
+
+    await waitFor(
+      () =>
+        bridge.rawStateOf('hsr_grace', 'sensor.g1')?.s === '1' &&
+        bridge.rawStateOf('hsr_grace', 'sensor.g4')?.s === '4',
+      5_000,
+    );
+    expect(bridge.health('hsr_grace')?.answering).toBe(true);
+    // Once connected, it must NOT have flickered to `false` during the split!
+    expect(healthTransitions).toEqual([true]);
+
+    // Part 2: if the reconnect stalls past the grace window, the source DOES flip to not answering.
+    let blockReconnect = false;
+    let cleaningUp = false;
+    let releaseBlocked!: () => void;
+    const blockedGate = new Promise<void>((r) => {
+      releaseBlocked = r;
+    });
+    const services2 = stubServices({ getRow: () => row });
+    let openCalls = 0;
+    const pool2 = new HaLivePool(
+      services2,
+      async (s, r, d, opts) => {
+        openCalls += 1;
+        if (openCalls >= 2 && blockReconnect) {
+          await blockedGate;
+          if (cleaningUp) throw new Error('closed');
+        }
+        return makeWsOpener(port)(s, r, d, opts);
+      },
+      { backoffFirstMs: 2_000, backoffMaxMs: 10_000 },
+    );
+    setHaLivePoolForTest(services2, pool2);
+    cleanups.push(() => {
+      cleaningUp = true;
+      pool2.close();
+      releaseBlocked();
+    });
+
+    const bridge2 = new HomeAssistantBridgeEngine(services2, {
+      debounceMs: 500,
+      splitGraceMs: 80,
+    });
+    cleanups.push(() => bridge2.close());
+
+    blockReconnect = true;
+    bridge2.attachSource('hsr_grace_expire', row, 'Home Assistant');
+    bridge2.setBaseEntities('hsr_grace_expire', row, ['sensor.g1', 'sensor.g2', 'sensor.g3', 'sensor.g4']);
+
+    // Wait for first open + split close -> stays answering briefly during grace, then dims after 80ms!
+    await waitFor(() => openCalls >= 2, 2_000);
+    await waitFor(() => bridge2.health('hsr_grace_expire')?.answering === false, 2_000);
+    expect(bridge2.health('hsr_grace_expire')?.answering).toBe(false);
+  });
+
+  it('retries excluded entities daily and after a registry update event (not on ordinary reconnects)', async () => {
+    const server = createServer();
+    const wss = new WebSocketServer({ server, path: '/api/websocket' });
+    cleanups.push(async () => {
+      for (const c of wss.clients) c.terminate();
+      await new Promise<void>((r) => wss.close(() => r()));
+      await new Promise<void>((r) => server.close(() => r()));
+    });
+
+    let hugeEnabled = true;
+    const hugePad = 'Z'.repeat(4_500_000);
+    const regEventSubs: { id: number; ws: WebSocket }[] = [];
+
+    wss.on('connection', (ws) => {
+      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (m.type === 'auth') {
+          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
+          return;
+        }
+        const id = m.id as number;
+        if (m.type === 'subscribe_events' && m.event_type === 'entity_registry_updated') {
+          regEventSubs.push({ id, ws });
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+          return;
+        }
+        if (m.type === 'subscribe_entities') {
+          const eids = (m.entity_ids as string[]) ?? [];
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+          const a: Record<string, unknown> = {};
+          for (const eid of eids) {
+            if (eid === 'sensor.big') {
+              a[eid] = hugeEnabled ? { s: 'huge', a: { blob: hugePad } } : { s: 'fixed', a: {} };
+            } else {
+              a[eid] = { s: 'on', a: {} };
+            }
+          }
+          ws.send(JSON.stringify({ id, type: 'event', event: { a } }));
+          return;
+        }
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+      });
+    });
+
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    const row = makeConnectionRow();
+    let nowMs = Date.parse('2026-12-03T18:00:00Z');
+    const services = stubServices({ getRow: () => row });
+    services.clock = () => new Date(nowMs);
+
+    const pool = new HaLivePool(services, makeWsOpener(port), {
+      backoffFirstMs: 25,
+      backoffMaxMs: 60,
+    });
+    setHaLivePoolForTest(services, pool);
+    cleanups.push(() => pool.close());
+
+    const exclusionUpdates: { entityId: string; excludedAt: Date }[][] = [];
+    const bridge = new HomeAssistantBridgeEngine(services, {
+      debounceMs: 20,
+      exclusionRetryMs: 24 * 60 * 60_000,
+      onExclusionsChanged: (_src, list) => exclusionUpdates.push(list),
+    });
+    cleanups.push(() => bridge.close());
+
+    bridge.attachSource('hsr_excl', row, 'Home Assistant');
+    bridge.setBaseEntities('hsr_excl', row, ['light.ok', 'sensor.big']);
+
+    await waitFor(
+      () =>
+        bridge.excludedOversizedEntitiesOf('hsr_excl').includes('sensor.big') &&
+        bridge.rawStateOf('hsr_excl', 'light.ok')?.s === 'on',
+      5_000,
+    );
+    expect(bridge.excludedEntityRecordsOf('hsr_excl')).toEqual([
+      { entityId: 'sensor.big', excludedAt: new Date(nowMs) },
+    ]);
+    expect(exclusionUpdates.at(-1)?.map((e) => e.entityId)).toEqual(['sensor.big']);
+
+    // An ordinary socket reconnect does NOT retry excluded entities.
+    hugeEnabled = false;
+    for (const c of wss.clients) c.close();
+    await waitFor(() => bridge.health('hsr_excl')?.answering === true && regEventSubs.length >= 2, 3_000);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual(['sensor.big']);
+    expect(bridge.rawStateOf('hsr_excl', 'sensor.big')).toBeNull();
+
+    // A Home Assistant registry update event DOES retry excluded entities -> sensor.big recovers!
+    const latestReg = regEventSubs.at(-1);
+    latestReg?.ws.send(
+      JSON.stringify({ id: latestReg.id, type: 'event', event: { data: { action: 'update' } } }),
+    );
+    await waitFor(() => bridge.rawStateOf('hsr_excl', 'sensor.big')?.s === 'fixed', 3_000);
+    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual([]);
+    expect(exclusionUpdates.at(-1)).toEqual([]);
+
+    // Seeded exclusion older than 24h is retried by retryDueExclusions (and not before 24h).
+    bridge.detachSource('hsr_excl');
+    bridge.attachSource('hsr_excl', row, 'Home Assistant', {
+      excludedEntities: [{ entityId: 'sensor.big', excludedAt: new Date(nowMs) }],
+    });
+    bridge.setBaseEntities('hsr_excl', row, ['light.ok', 'sensor.big']);
+    await waitFor(() => bridge.rawStateOf('hsr_excl', 'light.ok')?.s === 'on', 3_000);
+    expect(bridge.retryDueExclusions('hsr_excl')).toBe(false);
+    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual(['sensor.big']);
+
+    nowMs += 24 * 60 * 60_000;
+    expect(bridge.retryDueExclusions('hsr_excl')).toBe(true);
+    await waitFor(() => bridge.rawStateOf('hsr_excl', 'sensor.big')?.s === 'fixed', 3_000);
+    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual([]);
+  });
+
+  it('does not cache empty logbook answers younger than 15s and shares concurrent in-flight lookups', async () => {
+    const server = createServer();
+    const wss = new WebSocketServer({ server, path: '/api/websocket' });
+    cleanups.push(async () => {
+      for (const c of wss.clients) c.terminate();
+      await new Promise<void>((r) => wss.close(() => r()));
+      await new Promise<void>((r) => server.close(() => r()));
+    });
+
+    let logbookCalls = 0;
+    let replyEntries: unknown[] = [];
+    let holdFirst = true;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+
+    wss.on('connection', (ws) => {
+      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (m.type === 'auth') {
+          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
+          return;
+        }
+        const id = m.id as number;
+        if (m.type === 'logbook/get_events') {
+          logbookCalls += 1;
+          const send = () =>
+            ws.send(JSON.stringify({ id, type: 'result', success: true, result: replyEntries }));
+          if (holdFirst) {
+            holdFirst = false;
+            void firstGate.then(send);
+          } else {
+            send();
+          }
+          return;
+        }
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+      });
+    });
+
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    const row = makeConnectionRow();
+    // Light changed at 18:00:00; first lookup happens at 18:00:02 (age 2s < 15s).
+    let nowMs = Date.parse('2026-12-03T18:00:02Z');
+    const lastChanged = '2026-12-03T18:00:00.000Z';
+    const services = stubServices({ getRow: () => row });
+    services.clock = () => new Date(nowMs);
+
+    const pool = new HaLivePool(services, makeWsOpener(port));
+    setHaLivePoolForTest(services, pool);
+    cleanups.push(() => pool.close());
+
+    const bridge = new HomeAssistantBridgeEngine(services);
+    cleanups.push(() => bridge.close());
+
+    // 1. Three concurrent lookups for the same light and change share ONE HA call!
+    const p1 = bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_fresh');
+    const p2 = bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_fresh');
+    const p3 = bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_fresh');
+    await waitFor(() => logbookCalls === 1);
+    releaseFirst();
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+    expect(logbookCalls).toBe(1);
+    expect([r1, r2, r3]).toEqual([[], [], []]);
+
+    // 2. Because the empty answer was younger than 15s, it was NOT cached: once HA's recorder flushes at +6s, next call gets it!
+    nowMs = Date.parse('2026-12-03T18:00:06Z');
+    replyEntries = [{ entity_id: 'light.keuken', name: 'Motion rule', domain: 'automation' }];
+    const found = await bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_fresh');
+    expect(logbookCalls).toBe(2);
+    expect(found).toHaveLength(1);
+
+    // 3. Non-empty answer IS cached immediately.
+    const cached = await bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_fresh');
+    expect(logbookCalls).toBe(2);
+    expect(cached).toHaveLength(1);
+
+    // 4. An empty answer for a change >= 15s old IS cached so HA isn't queried again.
+    nowMs = Date.parse('2026-12-03T18:00:20Z');
+    replyEntries = [];
+    const oldEmpty1 = await bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_older');
+    const oldEmpty2 = await bridge.fetchLogbook('hsr_lb', row.id, 'light.keuken', lastChanged, 'ctx_older');
+    expect(oldEmpty1).toEqual([]);
+    expect(oldEmpty2).toEqual([]);
+    expect(logbookCalls).toBe(3);
+  });
 });
 
 describe('shared Home Assistant service planner', () => {
@@ -867,6 +1383,88 @@ describe('shared Home Assistant service planner', () => {
     }
     expect(outOfRangeErr).toBeDefined();
     expect(houseActionErrorCodeOf(outOfRangeErr)).toBe('out_of_range');
+    expect((outOfRangeErr as ApiError).extra.details).toEqual({
+      code: 'out_of_range',
+      reason: 'member_limits',
+    });
+
+    // `not_allowed` ApiError maps to `not_allowed` in houseActionErrorCodeOf.
+    expect(houseActionErrorCodeOf(new ApiError('not_allowed', 'Only the owner can do that.'))).toBe(
+      'not_allowed',
+    );
+
+    // Inverted device min > max answers the owner with device_range, never member_limits.
+    let invertedErr: unknown;
+    try {
+      planHouseHaCall({
+        entityId: 'climate.woonkamer',
+        capabilityKind: 'climate',
+        doorKind: null,
+        name: 'Woonkamer',
+        state: { s: 'heat', a: { temperature: 20, min_temp: 25, max_temp: 15, target_temp_step: 0.5 } },
+        action: { kind: 'set_temperature', temperature: 20 },
+        isOwner: true,
+      });
+    } catch (err) {
+      invertedErr = err;
+    }
+    expect(invertedErr).toBeInstanceOf(ApiError);
+    expect((invertedErr as ApiError).code).toBe('bad_request');
+    expect((invertedErr as ApiError).extra.details).toEqual({
+      code: 'out_of_range',
+      reason: 'device_range',
+    });
+
+    // Shown member limits rounded inward to 0.1° work in both unit directions:
+    // 65–71°F limits in a °C house on a °C thermostat (step 0.1 and 1) accept 18.4 and 21.6.
+    for (const [target, step, expected] of [
+      [18.4, 0.1, 18.4],
+      [21.6, 0.1, 21.6],
+      [18.4, 1, 19],
+      [21.6, 1, 21],
+    ] as const) {
+      expect(
+        planHouseHaCall({
+          entityId: 'climate.woonkamer',
+          capabilityKind: 'climate',
+          doorKind: null,
+          name: 'Woonkamer',
+          state: { s: 'heat', a: { temperature: 20, min_temp: 10, max_temp: 28, target_temp_step: step } },
+          action: { kind: 'set_temperature', temperature: target },
+          houseClimateLimits: { minTemp: 65, maxTemp: 71, unit: 'F' },
+          targetTemperatureUnit: 'C',
+          temperatureUnit: 'C',
+        }),
+      ).toMatchObject({
+        domain: 'climate',
+        service: 'set_temperature',
+        data: { entity_id: 'climate.woonkamer', temperature: expected },
+      });
+    }
+
+    // Reverse direction: 18.3–21.7°C limits in a °F house accept shown ends (65.0°F and 71.0°F).
+    for (const [target, expected] of [
+      [65, 65],
+      [71, 71],
+    ] as const) {
+      expect(
+        planHouseHaCall({
+          entityId: 'climate.den',
+          capabilityKind: 'climate',
+          doorKind: null,
+          name: 'Den',
+          state: { s: 'heat', a: { temperature: 68, min_temp: 45, max_temp: 85, target_temp_step: 1 } },
+          action: { kind: 'set_temperature', temperature: target },
+          houseClimateLimits: { minTemp: 18.3, maxTemp: 21.7, unit: 'C' },
+          targetTemperatureUnit: 'F',
+          temperatureUnit: 'F',
+        }),
+      ).toMatchObject({
+        domain: 'climate',
+        service: 'set_temperature',
+        data: { entity_id: 'climate.den', temperature: expected },
+      });
+    }
 
     // Round, then check: member with 65–73°F on a °C source with 0.5° steps asking 73°F sends 22.5°C, never 23.0°C.
     expect(
