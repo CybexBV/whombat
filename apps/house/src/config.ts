@@ -14,6 +14,12 @@ export interface ListenPortRange {
  */
 export const DEFAULT_LISTEN_PORTS: ListenPortRange = { first: 21000, last: 21049 };
 
+/**
+ * Default fixed loopback TCP block for USB serial bridges (`WHOMBAT_HOUSE_BRIDGE_PORTS`):
+ * `127.0.0.1:21100–21131`, reachable only by the house service's uid under the appliance firewall.
+ */
+export const DEFAULT_BRIDGE_PORTS: ListenPortRange = { first: 21100, last: 21131 };
+
 export interface HouseServiceConfig {
   readonly production: boolean;
   readonly stateDir: string;
@@ -22,25 +28,35 @@ export interface HouseServiceConfig {
   readonly keyFile: string;
   readonly createKeyIfMissing: boolean;
   readonly listenPorts: ListenPortRange | null;
+  readonly bridgePorts: ListenPortRange;
   readonly initialPaused: boolean;
 }
 
-/** Parses `first-last` (e.g. `44900-44999`) for `WHOMBAT_HOUSE_LISTEN_PORTS`. */
-export function parseListenPorts(raw: string | undefined): ListenPortRange | null {
+function parsePortRange(raw: string | undefined, envName: string): ListenPortRange | null {
   const trimmed = raw?.trim();
   if (!trimmed) return null;
   const match = /^(\d{1,5})-(\d{1,5})$/.exec(trimmed);
   if (!match) {
-    throw new Error(`Invalid WHOMBAT_HOUSE_LISTEN_PORTS "${trimmed}": expected "<first>-<last>".`);
+    throw new Error(`Invalid ${envName} "${trimmed}": expected "<first>-<last>".`);
   }
   const first = Number.parseInt(match[1] as string, 10);
   const last = Number.parseInt(match[2] as string, 10);
   if (first < 1024 || last > 65535 || first > last) {
     throw new Error(
-      `Invalid WHOMBAT_HOUSE_LISTEN_PORTS "${trimmed}": ports must be between 1024 and 65535 with first <= last.`,
+      `Invalid ${envName} "${trimmed}": ports must be between 1024 and 65535 with first <= last.`,
     );
   }
   return { first, last };
+}
+
+/** Parses `first-last` (e.g. `21000-21049`) for `WHOMBAT_HOUSE_LISTEN_PORTS`. */
+export function parseListenPorts(raw: string | undefined): ListenPortRange | null {
+  return parsePortRange(raw, 'WHOMBAT_HOUSE_LISTEN_PORTS');
+}
+
+/** Parses `first-last` (e.g. `21100-21131`) for `WHOMBAT_HOUSE_BRIDGE_PORTS`. */
+export function parseBridgePorts(raw: string | undefined): ListenPortRange | null {
+  return parsePortRange(raw, 'WHOMBAT_HOUSE_BRIDGE_PORTS');
 }
 
 function resolveEnvPath(raw: string | undefined, name: string): string | null {
@@ -91,6 +107,7 @@ export function loadHouseConfig(env: NodeJS.ProcessEnv = process.env): HouseServ
   // Never auto-generate a systemd credential in production; in development, create the key under WHOMBAT_HOME.
   const createKeyIfMissing = !production && keyFile !== credKey;
   const listenPorts = parseListenPorts(env.WHOMBAT_HOUSE_LISTEN_PORTS) ?? DEFAULT_LISTEN_PORTS;
+  const bridgePorts = parseBridgePorts(env.WHOMBAT_HOUSE_BRIDGE_PORTS) ?? DEFAULT_BRIDGE_PORTS;
 
   const quarantineFile = resolveEnvPath(env.WHOMBAT_QUARANTINE_FILE, 'WHOMBAT_QUARANTINE_FILE');
   const pausedFlag = ['1', 'true', 'yes', 'on'].includes(
@@ -106,6 +123,7 @@ export function loadHouseConfig(env: NodeJS.ProcessEnv = process.env): HouseServ
     keyFile,
     createKeyIfMissing,
     listenPorts,
+    bridgePorts,
     initialPaused,
   };
 }

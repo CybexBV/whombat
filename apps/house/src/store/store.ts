@@ -4,13 +4,15 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   chmodSync,
-  cpSync,
-  existsSync,
+  closeSync,
+  constants as fsConstants,
+  fsyncSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
-  writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -23,6 +25,7 @@ import {
 import type { InstanceStore } from '../integrations/integration.js';
 import { applyStoreMigrations, STORE_MIGRATIONS, type StoreMigration } from './migrations.js';
 import { sealJson, unsealJson } from './seal.js';
+import { writeInstanceDataTar } from './tar.js';
 
 export interface StoredInstance {
   id: string;
@@ -48,6 +51,45 @@ const META_EXPORTED_AT = 'exported_at';
 
 function sha256Hex(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex');
+}
+
+function writeFileFsync(path: string, data: Buffer | string, mode: number): void {
+  const buf = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
+  const fd = openSync(
+    path,
+    fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW,
+    mode,
+  );
+  try {
+    let offset = 0;
+    while (offset < buf.length) {
+      const n = writeSync(fd, buf, offset, buf.length - offset);
+      if (n <= 0) throw new Error(`Short write while writing ${path}.`);
+      offset += n;
+    }
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  chmodSync(path, mode);
+}
+
+function fsyncFile(path: string): void {
+  const fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function fsyncDir(dirPath: string): void {
+  const fd = openSync(dirPath, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY);
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function instanceAad(id: string, integration: HouseIntegrationId): string {
@@ -339,18 +381,22 @@ export class HouseStore {
   }
 
   // -------------------------------------------------------------------------------------------------------------
-  // Per-instance private data directory (`$WHOMBAT_HOUSE_STATE/instances/<instanceId>/`, mode 0700)
+  // Per-instance private data directory (`$WHOMBAT_HOUSE_STATE/data/<instanceId>`, mode 0700)
   // -------------------------------------------------------------------------------------------------------------
+
+  instanceDataRoot(): string {
+    return join(this.stateDir, 'data');
+  }
 
   instanceDataDir(instanceId: string): string {
     if (!instanceId || !/^[A-Za-z0-9_-]+$/.test(instanceId)) {
       throw new Error(`Invalid instance id for dataDir: "${instanceId}".`);
     }
-    return join(this.stateDir, 'instances', instanceId);
+    return join(this.instanceDataRoot(), instanceId);
   }
 
   ensureInstanceDataDir(instanceId: string): string {
-    const root = join(this.stateDir, 'instances');
+    const root = this.instanceDataRoot();
     mkdirSync(root, { recursive: true, mode: 0o700 });
     chmodSync(root, 0o700);
     const dir = this.instanceDataDir(instanceId);
@@ -361,7 +407,7 @@ export class HouseStore {
 
   removeInstanceDataDir(instanceId: string): void {
     if (!instanceId || !/^[A-Za-z0-9_-]+$/.test(instanceId)) return;
-    rmSync(join(this.stateDir, 'instances', instanceId), { recursive: true, force: true });
+    rmSync(join(this.instanceDataRoot(), instanceId), { recursive: true, force: true });
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -606,23 +652,28 @@ export class HouseStore {
   // -------------------------------------------------------------------------------------------------------------
 
   /**
-   * Writes a consistent SQLite snapshot (`VACUUM INTO`) and the sealing key atomically into `backupDir`.
-   * The exported copy is marked `paused = 'restore'` so a restored box controls nothing until the server
-   * clears quarantine (the live running store stays untouched).
+   * Writes a consistent SQLite snapshot (`VACUUM INTO`), the sealing key, optional `data.tar` (POSIX tar of
+   * `data/` when any live instance has files), and `manifest.json` (`whombat.house-backup/1`) atomically into
+   * `backupDir`: every file is staged in a temporary folder, fsynced, then renamed into `backupDir` with
+   * `manifest.json` last. The exported DB copy is marked `paused = 'restore'` while the live store stays
+   * untouched.
    */
-  exportBackup(backupDir: string): HouseServiceExportResult {
+  exportBackup(backupDir: string, checkpointId: string | null = null): HouseServiceExportResult {
     mkdirSync(backupDir, { recursive: true, mode: 0o750 });
     const suffix = randomBytes(6).toString('hex');
-    const tmpDb = join(backupDir, `.house.db.tmp-${suffix}`);
-    const tmpKey = join(backupDir, `.house.key.tmp-${suffix}`);
-    const tmpManifest = join(backupDir, `.manifest.json.tmp-${suffix}`);
-    const tmpInstances = join(backupDir, `.instances.tmp-${suffix}`);
+    const tmpDir = join(backupDir, `.export.tmp-${suffix}`);
+    mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+
+    const tmpDb = join(tmpDir, 'house.db');
+    const tmpKey = join(tmpDir, 'house.key');
+    const tmpData = join(tmpDir, 'data.tar');
+    const tmpManifest = join(tmpDir, 'manifest.json');
     const finalDb = join(backupDir, 'house.db');
     const finalKey = join(backupDir, 'house.key');
+    const finalData = join(backupDir, 'data.tar');
     const finalManifest = join(backupDir, 'manifest.json');
-    const finalInstances = join(backupDir, 'instances');
-    const exportedAtMs = this.#now();
-    const exportedAt = new Date(exportedAtMs).toISOString();
+    const writtenAt = new Date(this.#now()).toISOString();
+    const normalizedCheckpointId = checkpointId?.trim() || null;
 
     try {
       this.#db.exec(`VACUUM INTO '${escapeSqlString(tmpDb)}'`);
@@ -640,7 +691,7 @@ export class HouseStore {
           .prepare(
             'INSERT INTO schema_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
           )
-          .run(META_EXPORTED_AT, exportedAt);
+          .run(META_EXPORTED_AT, writtenAt);
       } finally {
         copy.close();
       }
@@ -649,68 +700,57 @@ export class HouseStore {
       rmSync(`${tmpDb}-shm`, { force: true });
       rmSync(`${tmpDb}-journal`, { force: true });
 
-      const dbBytes = readFileSync(tmpDb);
-      const dbSha256 = sha256Hex(dbBytes);
+      chmodSync(tmpDb, 0o640);
+      fsyncFile(tmpDb);
+      const dbSha256 = sha256Hex(readFileSync(tmpDb));
+
+      writeFileFsync(tmpKey, this.#sealingKey, 0o640);
       const keySha256 = sha256Hex(this.#sealingKey);
 
-      // Copy per-instance dataDirs (`$WHOMBAT_HOUSE_STATE/instances/<id>/`) for live instances into the backup.
-      const instances = this.listInstances();
-      const exportedInstanceDirs: string[] = [];
-      for (const inst of instances) {
-        const srcDir = this.instanceDataDir(inst.id);
-        if (!existsSync(srcDir)) continue;
-        if (exportedInstanceDirs.length === 0) {
-          mkdirSync(tmpInstances, { recursive: true, mode: 0o750 });
-        }
-        const dstDir = join(tmpInstances, inst.id);
-        cpSync(srcDir, dstDir, { recursive: true });
-        chmodSync(dstDir, 0o750);
-        exportedInstanceDirs.push(inst.id);
-      }
+      // Archive `<stateDir>/data/<instanceId>/...` into `data.tar` only when any live instance has files.
+      const liveIds = this.listInstances().map((inst) => inst.id);
+      const tarResult = writeInstanceDataTar(tmpData, this.instanceDataRoot(), liveIds, 0o640);
+      const dataSha256 = tarResult ? tarResult.sha256 : null;
 
-      chmodSync(tmpDb, 0o640);
-      writeFileSync(tmpKey, this.#sealingKey, { mode: 0o640 });
-      chmodSync(tmpKey, 0o640);
-
-      const manifest = {
+      const manifest: Record<string, unknown> = {
         format: 'whombat.house-backup/1',
         storeVersion: this.storeVersion,
-        storeFloor: this.storeFloor,
-        exportedAt,
-        instanceCount: instances.length,
-        instanceDataDirs: exportedInstanceDirs,
         dbSha256,
         keySha256,
+        ...(dataSha256 ? { dataSha256 } : {}),
+        writtenAt,
+        checkpointId: normalizedCheckpointId,
       };
-      writeFileSync(tmpManifest, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o640 });
-      chmodSync(tmpManifest, 0o640);
+      writeFileFsync(tmpManifest, `${JSON.stringify(manifest, null, 2)}\n`, 0o640);
+      fsyncDir(tmpDir);
 
-      if (exportedInstanceDirs.length > 0) {
-        rmSync(finalInstances, { recursive: true, force: true });
-        renameSync(tmpInstances, finalInstances);
-      } else {
-        rmSync(finalInstances, { recursive: true, force: true });
-      }
+      // Rename data files into place first, then `manifest.json` LAST so a visible manifest always names
+      // already-whole, fsynced files.
       renameSync(tmpDb, finalDb);
       renameSync(tmpKey, finalKey);
+      if (dataSha256) {
+        renameSync(tmpData, finalData);
+      }
       renameSync(tmpManifest, finalManifest);
+      if (!dataSha256) {
+        rmSync(finalData, { force: true });
+      }
+      rmSync(tmpDir, { recursive: true, force: true });
+      fsyncDir(backupDir);
 
       return {
         path: backupDir,
         storeVersion: this.storeVersion,
         storeFloor: this.storeFloor,
-        exportedAt,
+        writtenAt,
+        exportedAt: writtenAt,
+        checkpointId: normalizedCheckpointId,
         dbSha256,
         keySha256,
+        ...(dataSha256 ? { dataSha256 } : {}),
       };
     } catch (err) {
-      rmSync(tmpDb, { force: true });
-      rmSync(`${tmpDb}-wal`, { force: true });
-      rmSync(`${tmpDb}-shm`, { force: true });
-      rmSync(`${tmpDb}-journal`, { force: true });
-      rmSync(tmpKey, { force: true });
-      rmSync(tmpManifest, { force: true });
-      rmSync(tmpInstances, { recursive: true, force: true });
+      rmSync(tmpDir, { recursive: true, force: true });
       throw err;
     }
   }

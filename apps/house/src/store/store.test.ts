@@ -1,11 +1,15 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -180,10 +184,11 @@ describe('HouseStore (node:sqlite)', () => {
     });
     expect(store.isPaused()).toBe(false);
 
-    const exported = store.exportBackup(backupDir);
+    const exported = store.exportBackup(backupDir, 'ck_store_1');
     expect(existsSync(join(backupDir, 'house.db'))).toBe(true);
     expect(existsSync(join(backupDir, 'house.key'))).toBe(true);
     expect(existsSync(join(backupDir, 'manifest.json'))).toBe(true);
+    expect(existsSync(join(backupDir, 'data.tar'))).toBe(false);
     expect(readFileSync(join(backupDir, 'house.key'))).toEqual(key);
     expect(exported.dbSha256).toBe(
       createHash('sha256')
@@ -191,6 +196,22 @@ describe('HouseStore (node:sqlite)', () => {
         .digest('hex'),
     );
     expect(exported.keySha256).toBe(createHash('sha256').update(key).digest('hex'));
+    expect(exported.checkpointId).toBe('ck_store_1');
+    expect(exported.dataSha256).toBeUndefined();
+    const manifest = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(manifest).toEqual({
+      format: 'whombat.house-backup/1',
+      storeVersion: store.storeVersion,
+      dbSha256: exported.dbSha256,
+      keySha256: exported.keySha256,
+      writtenAt: exported.writtenAt,
+      checkpointId: 'ck_store_1',
+    });
+    // No temporary export folder left behind in backupDir.
+    expect(readdirSync(backupDir).sort()).toEqual(['house.db', 'house.key', 'manifest.json']);
     // Live store stays unpaused!
     expect(store.isPaused()).toBe(false);
     store.close();
@@ -280,9 +301,10 @@ describe('HouseStore (node:sqlite)', () => {
     reopened.close();
   });
 
-  it('creates 0700 per-instance dataDir, includes it in backup export, and deletes it with the instance', () => {
+  it('creates 0700 per-instance dataDir under data/, archives files as POSIX data.tar with dataSha256, and deletes it with the instance', () => {
     const stateDir = makeDir('house-datadir-');
     const backupDir = makeDir('house-datadir-backup-');
+    const unpackDir = makeDir('house-datadir-unpack-');
     const key = randomBytes(32);
     const store = new HouseStore({ stateDir, sealingKey: key });
 
@@ -296,25 +318,64 @@ describe('HouseStore (node:sqlite)', () => {
     });
 
     const dataDir = store.ensureInstanceDataDir('hin_zig1');
-    expect(dataDir).toBe(join(stateDir, 'instances', 'hin_zig1'));
+    expect(dataDir).toBe(join(stateDir, 'data', 'hin_zig1'));
     expect(statSync(dataDir).mode & 0o777).toBe(0o700);
 
+    // An empty dataDir with no files produces no data.tar and omits dataSha256.
+    const emptyExport = store.exportBackup(backupDir, null);
+    expect(existsSync(join(backupDir, 'data.tar'))).toBe(false);
+    expect(emptyExport.dataSha256).toBeUndefined();
+    const emptyManifest = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(emptyManifest.checkpointId).toBeNull();
+    expect('dataSha256' in emptyManifest).toBe(false);
+
+    // Write regular files (including a nested folder) and a symlink (which must be skipped).
+    mkdirSync(join(dataDir, 'cache'), { recursive: true, mode: 0o700 });
     writeFileSync(join(dataDir, 'database.db'), 'zigbee-network-db-v1');
-    store.exportBackup(backupDir);
+    writeFileSync(join(dataDir, 'cache', 'nodes.json'), '{"nodes":[1,2]}');
+    symlinkSync('/etc/hostname', join(dataDir, 'skip-me-link'));
 
-    const backedUpFile = join(backupDir, 'instances', 'hin_zig1', 'database.db');
-    expect(existsSync(backedUpFile)).toBe(true);
-    expect(readFileSync(backedUpFile, 'utf8')).toBe('zigbee-network-db-v1');
-    const manifest = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as {
-      instanceDataDirs: string[];
-    };
-    expect(manifest.instanceDataDirs).toEqual(['hin_zig1']);
+    const exported = store.exportBackup(backupDir, 'ck_data_2');
+    const tarPath = join(backupDir, 'data.tar');
+    expect(existsSync(tarPath)).toBe(true);
+    const tarSha = createHash('sha256').update(readFileSync(tarPath)).digest('hex');
+    expect(exported.dataSha256).toBe(tarSha);
 
-    // Removing the instance deletes its dataDir, and a fresh export drops the stale backup copy.
+    const manifest = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(manifest).toEqual({
+      format: 'whombat.house-backup/1',
+      storeVersion: store.storeVersion,
+      dbSha256: exported.dbSha256,
+      keySha256: exported.keySha256,
+      dataSha256: tarSha,
+      writtenAt: exported.writtenAt,
+      checkpointId: 'ck_data_2',
+    });
+
+    // Unpack with real GNU `tar -x --no-same-owner` exactly as the appliance's ExecStartPre does.
+    execFileSync('tar', ['-x', '--no-same-owner', '-f', tarPath, '-C', unpackDir]);
+    expect(readFileSync(join(unpackDir, 'hin_zig1', 'database.db'), 'utf8')).toBe('zigbee-network-db-v1');
+    expect(readFileSync(join(unpackDir, 'hin_zig1', 'cache', 'nodes.json'), 'utf8')).toBe('{"nodes":[1,2]}');
+    expect(existsSync(join(unpackDir, 'hin_zig1', 'skip-me-link'))).toBe(false);
+
+    // Removing the instance deletes its dataDir, and a fresh export drops the stale data.tar and omits dataSha256.
     expect(store.removeInstance('hin_zig1')).toBe(true);
     expect(existsSync(dataDir)).toBe(false);
-    store.exportBackup(backupDir);
-    expect(existsSync(join(backupDir, 'instances'))).toBe(false);
+    const afterRemove = store.exportBackup(backupDir, 'ck_data_3');
+    expect(existsSync(tarPath)).toBe(false);
+    expect(afterRemove.dataSha256).toBeUndefined();
+    const afterManifest = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect('dataSha256' in afterManifest).toBe(false);
+    expect(afterManifest.checkpointId).toBe('ck_data_3');
     store.close();
   });
 });

@@ -1,11 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createConnection, type Socket } from 'node:net';
+import { createConnection, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildSttyArgs, listSerialDevices, openSerialBridge } from './serial.js';
+import { buildSttyArgs, DEFAULT_SERIAL_BRIDGE_PORTS, listSerialDevices, openSerialBridge } from './serial.js';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -184,7 +184,8 @@ describe('openSerialBridge', () => {
     expect(sttyCalls[0]?.args).toContain('raw');
     expect(sttyCalls[0]?.args).toContain('-echo');
     expect(sttyCalls[0]?.args).toContain('crtscts');
-    expect(bridge.port).toBeGreaterThan(0);
+    expect(bridge.port).toBeGreaterThanOrEqual(DEFAULT_SERIAL_BRIDGE_PORTS.first);
+    expect(bridge.port).toBeLessThanOrEqual(DEFAULT_SERIAL_BRIDGE_PORTS.last);
 
     // Bytes buffered by the stick before the client connects are delivered once client 1 connects.
     const stickBanner = Buffer.from([0x00, 0x01, 0x03, 0x04, 0x11, 0x13, 0x0d, 0x0a, 0xfe]);
@@ -230,6 +231,49 @@ describe('openSerialBridge', () => {
     ac.abort();
     await c3Closed;
     expect(deviceClosed).toBe(true);
+  });
+
+  it('allocates from the fixed 21100-21131 block, skips EADDRINUSE ports, refuses cleanly when full, and reuses freed ports', async () => {
+    const portRange = { first: 21129, last: 21131 };
+    const reservedPorts = new Set<number>();
+
+    // Occupy the first port in the small test slice externally to exercise real EADDRINUSE skipping.
+    const occupier = createServer();
+    await new Promise<void>((resolve, reject) => {
+      occupier.once('error', reject);
+      occupier.listen(portRange.first, '127.0.0.1', () => resolve());
+    });
+    cleanups.push(() => new Promise<void>((resolve) => occupier.close(() => resolve())));
+
+    const openFake = (ac: AbortController) => {
+      const pt = new PassThrough();
+      return openSerialBridge('/dev/serial/by-id/usb-stick', { baudRate: 115200 }, ac.signal, {
+        portRange,
+        reservedPorts,
+        configureTty: async () => undefined,
+        openDevice: () => ({ readable: pt, writable: pt, close: () => pt.destroy() }),
+      });
+    };
+
+    const ac1 = new AbortController();
+    const ac2 = new AbortController();
+    const ac3 = new AbortController();
+    const b1 = await openFake(ac1);
+    cleanups.push(() => b1.close());
+    expect(b1.port).toBe(21130);
+
+    const b2 = await openFake(ac2);
+    cleanups.push(() => b2.close());
+    expect(b2.port).toBe(21131);
+
+    // Block is now exhausted (21129 occupied externally, 21130 & 21131 held by b1/b2): refuse cleanly.
+    await expect(openFake(ac3)).rejects.toThrow(/No free serial bridge ports in 21129-21131/);
+
+    // Closing b1 returns 21130 to the pool so a fresh bridge can claim it.
+    await b1.close();
+    const b3 = await openFake(ac3);
+    cleanups.push(() => b3.close());
+    expect(b3.port).toBe(21130);
   });
 });
 

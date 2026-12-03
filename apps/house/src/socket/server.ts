@@ -260,7 +260,7 @@ export class HouseSocketServer {
       case 'still':
         return this.#host.still(req.params);
       case 'export':
-        return this.#host.exportBackup();
+        return this.#host.exportBackup(req.params.checkpointId ?? null);
       case 'quarantine':
         return { paused: await this.#host.setPaused(req.params.paused) };
       case 'network':

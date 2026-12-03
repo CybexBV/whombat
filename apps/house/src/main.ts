@@ -22,6 +22,7 @@ async function run(): Promise<void> {
     integrations: INTEGRATIONS,
     backupDir: config.backupDir,
     listenPorts: config.listenPorts,
+    bridgePorts: config.bridgePorts,
     initialPaused: config.initialPaused,
   });
   const server = new HouseSocketServer({ host });
@@ -53,6 +54,7 @@ async function run(): Promise<void> {
     paused: host.paused,
     integrations: INTEGRATIONS.map((i) => i.id),
     listenPorts: config.listenPorts ? `${config.listenPorts.first}-${config.listenPorts.last}` : null,
+    bridgePorts: `${config.bridgePorts.first}-${config.bridgePorts.last}`,
   });
 
   // Notify systemd only once the SQLite store is open and the Unix socket is listening.
