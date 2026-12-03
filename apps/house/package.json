@@ -12,9 +12,13 @@
   },
   "dependencies": {
     "@whombat/core": "workspace:*",
-    "zod": "^4.6.5"
+    "zod": "^4.6.5",
+    "zwave-js": "^15.32.4"
   },
   "devDependencies": {
-    "@types/node": "^26.6.2"
+    "@types/node": "^26.6.2",
+    "@zwave-js/core": "15.32.4",
+    "@zwave-js/serial": "15.32.4",
+    "@zwave-js/testing": "15.32.4"
   }
 }

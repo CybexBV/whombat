@@ -5,6 +5,8 @@ packages:
   - contracts/conformance
   - scripts/package
 allowBuilds:
+  # zwave-js depends on serialport, but the house service only opens tcp:// loopback bridges (never native serial).
+  '@serialport/bindings-cpp': false
   esbuild: true
   # The sign-in console's PTY (SUB-20): node-pty builds its native addon from source (node-gyp).
   node-pty: true

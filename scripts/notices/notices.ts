@@ -304,6 +304,10 @@ const OPEN_LICENCES: Record<string, string> = {
 /** Dependencies whose package.json gets its licence wrong or leaves it out, as their licence files say. */
 const LICENCE_FIXES: Record<string, { licence: string; why: string }> = {
   khroma: { licence: 'MIT', why: 'its package.json names none; its `license` file is the MIT License' },
+  'nrf-intel-hex': {
+    licence: 'BSD-3-Clause',
+    why: 'its package.json says “BSD”; its `LICENSE` file is the BSD-3-Clause License',
+  },
 };
 
 /**
