@@ -195,6 +195,9 @@ export const MEMBER_SESSION_OPS = [
   'personalPasskey.link',
   'passkeys.list',
   'passkey.remove',
+  // Whombat House history and energy reads (provisional minor 53): guarded per capability and permission.
+  'house.history',
+  'house.energy',
 ] as const satisfies readonly OperationName[];
 export type MemberSessionOp = (typeof MEMBER_SESSION_OPS)[number];
 

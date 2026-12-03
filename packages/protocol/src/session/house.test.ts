@@ -4,7 +4,13 @@ import { HouseWatchInput, HouseWatchOutput } from './house.js';
 import { UploadTarget } from './messages.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { HOUSE_INVENTORY_MINOR, HOUSE_MINOR, HOUSE_NATIVE_MINOR, SESSION_PROTOCOL } from './version.js';
+import {
+  HOUSE_HISTORY_MINOR,
+  HOUSE_INVENTORY_MINOR,
+  HOUSE_MINOR,
+  HOUSE_NATIVE_MINOR,
+  SESSION_PROTOCOL,
+} from './version.js';
 
 const HOUSE_API_OPS = [
   'house.status',
@@ -39,6 +45,9 @@ const HOUSE_INVENTORY_API_OPS = [
   'house.inventory.decide',
   'house.inventory.related',
 ] as const;
+
+const HOUSE_HISTORY_MEMBER_OPS = ['house.history', 'house.energy'] as const;
+const HOUSE_HISTORY_OWNER_OPS = ['house.history.import', 'house.history.imports'] as const;
 
 describe('Whombat House protocol surface (minor 42)', () => {
   it('registers all House API ops and the ephemeral house.watch session op', () => {
@@ -136,5 +145,29 @@ describe('Whombat House protocol surface (minor 42)', () => {
     expect(OPERATION_SAFETY['house.inventory.related']).toEqual({ destructive: false, retry: 'safe' });
     expect(OPERATION_SAFETY['house.inventory.refresh']).toEqual({ destructive: false, retry: 'receipt' });
     expect(OPERATION_SAFETY['house.inventory.decide']).toEqual({ destructive: false, retry: 'receipt' });
+  });
+
+  it('registers House history and energy ops at provisional minor 53 with member read access and owner-only import', () => {
+    expect(HOUSE_HISTORY_MINOR).toBe(53);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_HISTORY_MINOR);
+
+    const allowlist = createOperationAllowlist();
+    for (const op of [...HOUSE_HISTORY_MEMBER_OPS, ...HOUSE_HISTORY_OWNER_OPS]) {
+      expect(API_OPERATIONS.has(op), op).toBe(true);
+      expect(assistantSetting(op), op).toEqual({ access: 'none' });
+      expect(allowlist.resolve(op, { enrolled: true, member: false }).ok, op).toBe(true);
+    }
+
+    for (const op of HOUSE_HISTORY_MEMBER_OPS) {
+      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(true);
+    }
+    for (const op of HOUSE_HISTORY_OWNER_OPS) {
+      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
+    }
+
+    expect(OPERATION_SAFETY['house.history']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.energy']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.history.import']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['house.history.imports']).toEqual({ destructive: false, retry: 'safe' });
   });
 });
