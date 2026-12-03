@@ -177,12 +177,15 @@ async function decidableApprovals(db: Db, burrowId: string, viewer: PrincipalRow
     created_at: string;
     action_name: string | null;
     action_data: unknown;
-    call_lines: string[] | null;
+    own_lines: string[] | null;
   }>(sql`
     select a.id, a.number, a.title, a.question, a.explainer, a.summary, a.conversation_id, a.created_at,
            case when a.action->>'type' = 'custom' then a.action->'params'->>'name' end as action_name,
            case when a.action->>'type' = 'custom' then a.action->'params'->'data' end as action_data,
-           case when a.action->>'type' = 'connection_call' then a.what_happens end as call_lines
+           case when a.action->>'type' = 'connection_call'
+                  or (a.action->>'type' = 'custom' and a.action->'params'->>'name' = 'settings_change'
+                      and a.action->'params'->'data'->>'worded' = 'true')
+                then a.what_happens end as own_lines
       from approvals a
      where a.burrow_id = ${burrowId} and a.state = 'pending'
      order by ${sql.join([...markedLast(sql`a.number::text`, marked), sql`a.created_at desc`], sql`, `)}
@@ -193,13 +196,11 @@ async function decidableApprovals(db: Db, burrowId: string, viewer: PrincipalRow
 const BODY_MAX = 600;
 
 /**
- * An approval's Inbox words. A connection call's warning (its WHAT HAPPENS after the first line: a power cut, this
- * Whombat going down) comes first, since the row offers Yes without the approval's own page.
+ * An approval's Inbox words. A connection call's or a page action's own lines (its WHAT HAPPENS after the first: a power
+ * cut, this Whombat going down, passthrough at 0 A) come first, since the row offers Yes without the approval's own page.
  */
-export function inboxBody(r: { explainer: string; summary: string; call_lines: string[] | null }): string {
-  const warning = Array.isArray(r.call_lines)
-    ? r.call_lines.slice(1).filter((l) => typeof l === 'string')
-    : [];
+export function inboxBody(r: { explainer: string; summary: string; own_lines: string[] | null }): string {
+  const warning = Array.isArray(r.own_lines) ? r.own_lines.slice(1).filter((l) => typeof l === 'string') : [];
   return [...warning, r.explainer || r.summary || ''].filter(Boolean).join(' ');
 }
 

@@ -477,6 +477,12 @@ export const PHRASES = splitPairs({
     'A scheduled charge window is on now, so the schedule may keep using the grid until the window ends, whatever this is set to.',
     'Er loopt nu een gepland laadvenster, dus het schema kan het net blijven gebruiken tot het venster voorbij is, wat hier ook staat.',
   ],
+  'phrase.victronLimitStarts': ['Whombat starts the limit there.', 'Whombat begint de limiet daar.'],
+  'phrase.victronLimitChange': ['Change it after with − and +.', 'Pas hem daarna aan met − en +.'],
+  'phrase.victronNoteInverterLimit': [
+    'It works only while the grid is connected: in a power cut, what the inverter powers takes all it needs from the battery, whatever this is set to.',
+    'Het werkt alleen zolang het net is aangesloten: bij een stroomstoring neemt wat de omvormer van stroom voorziet alles wat het nodig heeft uit de accu, wat hier ook staat.',
+  ],
   'phrase.victronNoteDvcc': [
     'It holds only the chargers DVCC controls, and only while DVCC is on.',
     'Het geldt alleen voor de laders die DVCC regelt, en alleen zolang DVCC aanstaat.',

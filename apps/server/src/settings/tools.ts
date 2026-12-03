@@ -320,6 +320,7 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   const ask = await askThingAction(ctx.services, ctx.burrowId, input.op, full);
   const { targets, changed } = ask;
   if (changed) return failed('refused', changedWhileAskedText(changed));
+  if (ask.said?.refused) return failed('invalid', `${ask.said.refused} Nothing ran and nobody was asked.`);
   let res: Awaited<ReturnType<typeof ctx.services.pipeline.commit<typeof changeSetting.schema, unknown>>>;
   try {
     res = await ctx.services.pipeline.commit(

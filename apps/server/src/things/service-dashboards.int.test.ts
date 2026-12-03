@@ -26,6 +26,7 @@ import {
   vaultNetworks,
 } from '../db/schema/index';
 import { sniffBuffer } from '../files/sniff';
+import { homeOverview } from '../home/overview';
 import { recordChange } from '../home/registry';
 import { ApiError, badRequest } from '../lib/errors';
 import { forAssistant } from '../managed/acting-assistant';
@@ -35,7 +36,7 @@ import { openDownload, type StreamContext } from '../managed/resources';
 import type { SessionStream } from '../managed/session/streams';
 import type { SessionPrincipal } from '../managed/trust';
 import { IDS } from '../seed/test-world';
-import { changeSetting, runBound } from '../settings/command';
+import { changeSetting, runBound, thingCardWords } from '../settings/command';
 import { insertConnection } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
@@ -528,6 +529,30 @@ describe('the assistant’s page action, bound from its card to its run', () => 
       midway = null;
       await (restore as (() => Promise<void>) | null)?.();
     }
+  });
+
+  it('puts a page action’s own lines on its Inbox row, which offers Yes too', async () => {
+    const ask = await askThingAction(t.services, t.burrowId, 'things.action', input('approve'));
+    const asked = await t.services.pipeline.commit(
+      changeSetting,
+      {
+        op: 'things.action',
+        input: input('approve'),
+        conversationId: IDS.dmDusty,
+        targets: ask.targets,
+        ...thingCardWords(ask, 'things.action'),
+      },
+      { burrowId: t.burrowId, actorId: IDS.dusty },
+    );
+    if (asked.status !== 'pending_approval') throw new Error(asked.status);
+    const [row] = await t.services.db.select().from(approvals).where(eq(approvals.id, asked.approvalId));
+    const [principal] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+    const burrow = await t.services.db.query.burrows.findFirst();
+    if (!row || !principal || !burrow) throw new Error('no approval');
+    const home = await homeOverview(t.services, { principal, burrow });
+    const item = home.needsYou.find((i) => i.approvalNumber === row.number);
+    expect(item?.actions.map((a) => a.kind)).toContain('approve');
+    expect(item?.body.startsWith('As it reads now')).toBe(true);
   });
 
   it('saves no card once the connection changed after its words were read', async () => {

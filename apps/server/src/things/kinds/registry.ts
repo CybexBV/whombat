@@ -89,6 +89,8 @@ export interface KindActionResult {
 export interface KindActionWords {
   title: string;
   lines: string[];
+  /** Why the action can't run as asked (a value finer than the device takes): refused before anyone is asked. */
+  refused?: string;
 }
 
 /**

@@ -190,6 +190,9 @@ const GRID_STATE_NOTES: Readonly<Record<number, string>> = {
 };
 /** Said of DVCC's charge current limit: Modbus can't say whether DVCC is on, nor which chargers it controls. */
 export const DVCC_NOTE = 'It holds only the chargers DVCC controls, and only while DVCC is on.';
+/** Said of ESS's inverter power limit: the inverter gives the loads what they take during a grid failure. */
+export const INVERTER_LIMIT_NOTE =
+  'It works only while the grid is connected: in a power cut, what the inverter powers takes all it needs from the battery, whatever this is set to.';
 /** Said before a DC-DC converter is switched off: an Orion XS can run as a power supply. */
 export const DCDC_OFF_NOTE =
   'It stops charging, and if it runs as a power supply, whatever it powers loses power until you turn it on again.';
@@ -1221,10 +1224,14 @@ export async function setControl(
   if (taken && c.service === 'evcharger')
     return { control: c, before: shown.value, value, after, taken: false, relayed: true, exact };
   // Saved, but the system may use the grid by itself just now: said with the change, not as if it held already.
-  const note =
+  const grid =
     taken && (c.control === 'grid_setpoint' || c.control === 'max_discharge_power')
       ? await gridStateNote(link)
       : undefined;
+  // The limit holds only while the grid is there: said with the change, so nobody counts on it in a power cut.
+  const limitNote =
+    taken && c.control === 'max_discharge_power' && value !== 'none' ? INVERTER_LIMIT_NOTE : undefined;
+  const note = [grid, limitNote].filter(Boolean).join(' ') || undefined;
   return { control: c, before: shown.value, value, after, taken, exact, ...(note ? { note } : {}) };
 }
 

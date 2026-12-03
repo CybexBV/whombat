@@ -29,6 +29,7 @@ import {
   controlWord,
   DCDC_OFF_NOTE,
   DESS_TEXT,
+  deviceUnnamed,
   EARTH_TEXT,
   ECO_NOTE,
   EV_MANUAL_TEXT,
@@ -39,6 +40,7 @@ import {
   GENERATOR_NO_RUN_TEXT,
   GENERATOR_REMOTE_OFF_TEXT,
   GENERATOR_UNSAID_TEXT,
+  INVERTER_LIMIT_NOTE,
   INVERTER_ONLY_NOTE,
   listControls,
   MODE_WORDS,
@@ -186,6 +188,7 @@ export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlVa
   if (c.control === 'generator' && v === true) return 'It runs until you stop it or the GX ends it itself.';
   if (c.control === 'generator_autostart') return v === true ? AUTOSTART_NOTE : AUTOSTART_OFF_NOTE;
   if (c.control === 'minimum_soc') return 'The battery keeps this much charge for when the grid fails.';
+  if (c.control === 'max_discharge_power' && v !== 'none') return INVERTER_LIMIT_NOTE;
   return null;
 }
 
@@ -366,7 +369,9 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
           : {
               confirm: {
                 title: clip(`${cap(changePhrase(c, start))}?`, 80),
-                body: 'Whombat starts the limit there. Change it after with − and +.',
+                body: ['Whombat starts the limit there. Change it after with − and +.', changeNote(c, start)]
+                  .filter(Boolean)
+                  .join(' '),
                 button: 'Set a limit',
               },
             }),
@@ -764,5 +769,7 @@ export function describeSet(input: KindActionInput): KindActionWords | null {
   const note = changeNote(c, value);
   // The unit tells two devices of a kind apart (two inverter/chargers), as the assistant's own approval does.
   const title = phraseOn(changePhrase(c, value), c.control, `unit ${t.unit}`);
-  return { title: clip(cap(title), 120), lines: note ? [note] : [] };
+  // What the assistant's own Victron tool refuses (an input limit finer than 0.1 A) is refused here too, before asking.
+  const refused = deviceUnnamed({ control: c.control, unit: t.unit, service: t.service, value: input.value });
+  return { title: clip(cap(title), 120), lines: note ? [note] : [], ...(refused ? { refused } : {}) };
 }

@@ -791,6 +791,38 @@ describe('the Victron controls', () => {
     expect(describeSet({ target: 'generator@100/generator', value: 'true' })?.lines).toEqual([
       expect.stringContaining('runs until'),
     ]);
+    // ESS's inverter limit is named as the setting it is, and says it doesn't hold in a power cut.
+    expect(describeSet({ target: 'max_discharge_power@100/settings', value: 500 })).toMatchObject({
+      title: expect.stringContaining('ESS’s inverter power limit'),
+      lines: [expect.stringContaining('power cut')],
+    });
+    expect(describeSet({ target: 'max_discharge_power@100/settings', value: 'none' })?.lines).toEqual([]);
+    // Finer than the GX takes: refused before the person is asked, as the assistant's own tool does.
+    expect(describeSet({ target: 'input_limit@227/vebus#1', value: 12.35 })?.refused).toMatch(/0\.1 A/);
+    expect(describeSet({ target: 'input_limit@227/vebus#1', value: '12.5' })?.refused).toBeUndefined();
     expect(describeSet({ target: 'nonsense', value: true })).toBeNull();
+  });
+
+  it('says before an inverter limit is set from the page that it doesn’t hold in a power cut', () => {
+    const limit = control({
+      control: 'max_discharge_power',
+      unit: 100,
+      service: 'settings',
+      device: 'ESS',
+      value: 'none',
+      min: 0,
+      max: 1_000_000,
+      none: true,
+      unit_label: 'W',
+    });
+    const tile = controlTile(limit, { buttons: { row: ROW } });
+    expect(tile.toggle?.confirm?.body).toMatch(/power cut/);
+    expect(localizePhrase(tile.toggle?.confirm?.body ?? '', 'nl')).toMatch(/stroomstoring/);
+    expect(localizePhrase(tile.toggle?.confirm?.body ?? '', 'nl')).not.toMatch(/Change it after/);
+    // A feed-in limit has no such warning.
+    expect(
+      controlTile(CONTROLS.find((c) => c.control === 'max_feed_in') as Control, { buttons: { row: ROW } })
+        .toggle?.confirm?.body,
+    ).not.toMatch(/power cut/);
   });
 });

@@ -881,6 +881,17 @@ describe('controls', () => {
     expect(localizePhrase(during.note ?? '', 'nl')).toMatch(/gepland laadvenster/);
   });
 
+  it('says an inverter limit saved holds only while the grid is connected', async () => {
+    const set = await setControl(link, list, { control: 'max_discharge_power' }, 2000, { settleMs: 0 });
+    expect(set).toMatchObject({ taken: true, note: expect.stringMatching(/power cut/) });
+    expect(localizePhrase(set.note ?? '', 'nl')).toMatch(/stroomstoring/);
+    put(deviceOf('system'), '/SystemState/State', 258);
+    const recharging = await setControl(link, list, { control: 'max_discharge_power' }, 2500, {
+      settleMs: 0,
+    });
+    expect(recharging.note).toMatch(/recharging the battery now.*power cut/);
+  });
+
   it('leaves the grid setpoint alone while another controller sets the grid target', async () => {
     const hub4 = deviceOf('hub4');
     put(hub4, '/Overrides/Setpoint', -1500);

@@ -78,6 +78,11 @@ describe('the words of a Victron change', () => {
     expect(VICTRON_CALL_WORDS.ask('victron_set', { control: 'max_charge_current', value: 10 })).toMatch(
       /DVCC/,
     );
+    // ESS's inverter limit is ignored in a power cut: named as the setting, and said so.
+    const inverterLimit = { control: 'max_discharge_power', value: 500 };
+    expect(note?.('victron_set', inverterLimit)).toMatch(/power cut/);
+    expect(VICTRON_CALL_WORDS.ask('victron_set', inverterLimit)).toMatch(/ESS’s inverter power limit/);
+    expect(note?.('victron_set', { control: 'max_discharge_power', value: 'none' })).toBeNull();
     // A Lynx Smart BMS opens its contactor in standby: whatever runs on the battery can go dark.
     expect(
       note?.('victron_set', { control: 'mode', value: 'standby', unit: 512, service: 'battery' }),

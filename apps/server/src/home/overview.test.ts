@@ -7,13 +7,13 @@ describe('an approval’s Inbox words', () => {
     expect(
       inboxBody({
         ...r,
-        call_lines: ['Turn the inverter/charger off (unit 227)', 'Whatever it powers loses power.'],
+        own_lines: ['Turn the inverter/charger off (unit 227)', 'Whatever it powers loses power.'],
       }),
     ).toBe('Whatever it powers loses power. Victron Energy always asks you before this.');
     // No warning, or not a connection call: the explainer alone.
-    expect(inboxBody({ ...r, call_lines: ['Set ESS to optimized'] })).toBe(r.explainer);
-    expect(inboxBody({ ...r, call_lines: null })).toBe(r.explainer);
-    expect(inboxBody({ explainer: '', summary: 'Deploy to staging.', call_lines: null })).toBe(
+    expect(inboxBody({ ...r, own_lines: ['Set ESS to optimized'] })).toBe(r.explainer);
+    expect(inboxBody({ ...r, own_lines: null })).toBe(r.explainer);
+    expect(inboxBody({ explainer: '', summary: 'Deploy to staging.', own_lines: null })).toBe(
       'Deploy to staging.',
     );
   });

@@ -140,7 +140,12 @@ export const changeSetting = defineCommand({
       attempt: `change a setting (${lower})`,
       action: {
         type: 'custom',
-        params: { name: 'settings_change', keyId: SETTINGS_KEY, data: { op: input.op, words, where } },
+        params: {
+          name: 'settings_change',
+          keyId: SETTINGS_KEY,
+          // Lines in Whombat's own words (a page action's warning) are shown on the Inbox row, which offers Yes too.
+          data: { op: input.op, words, where, ...(input.lines ? { worded: true } : {}) },
+        },
       },
       where: conversation ? 'Chat' : null,
       conversationId: conversation?.id ?? null,
