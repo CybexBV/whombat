@@ -639,5 +639,48 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       }
       throw houseBadRequest('unsupported', `${name} does not accept that value.`);
     }
+    case 'set_media': {
+      if (domain !== 'media_player') {
+        throw houseBadRequest('unsupported', `${name} is not a media player.`);
+      }
+      if (action.volume !== undefined) {
+        const pct = Math.round(Math.min(100, Math.max(0, action.volume)));
+        return {
+          domain: 'media_player',
+          service: 'volume_set',
+          data: { ...baseData, volume_level: pct / 100 },
+          message: `Set ${name} volume to ${pct}%.`,
+          title: `Set ${name} volume to ${pct}%`,
+          everyday: true,
+        };
+      }
+      if (action.muted !== undefined || action.command === 'mute' || action.command === 'unmute') {
+        const isMuted = action.muted ?? action.command === 'mute';
+        return {
+          domain: 'media_player',
+          service: 'volume_mute',
+          data: { ...baseData, is_volume_muted: isMuted },
+          message: `${isMuted ? 'Muted' : 'Unmuted'} ${name}.`,
+          title: `${isMuted ? 'Muted' : 'Unmuted'} ${name}`,
+          everyday: true,
+        };
+      }
+      const cmdMap = {
+        play: ['media_play', 'Playing', 'Played'],
+        pause: ['media_pause', 'Paused', 'Paused'],
+        next: ['media_next_track', 'Skipped to next track on', 'Next track on'],
+        previous: ['media_previous_track', 'Went to previous track on', 'Previous track on'],
+      } as const;
+      const spec = action.command ? cmdMap[action.command] : undefined;
+      if (!spec) throw houseBadRequest('unsupported', `Say what to do with ${name}.`);
+      return {
+        domain: 'media_player',
+        service: spec[0],
+        data: baseData,
+        message: `${spec[1]} ${name}.`,
+        title: `${spec[2]} ${name}`,
+        everyday: true,
+      };
+    }
   }
 }

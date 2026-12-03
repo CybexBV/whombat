@@ -59,6 +59,16 @@ export interface IntegrationContext {
   mdns(serviceType: string, waitMs: number): Promise<MdnsService[]>;
   /** Sends an SSDP search and collects the replies for `waitMs`. */
   ssdp(searchTarget: string, waitMs: number): Promise<SsdpReply[]>;
+  /**
+   * Ports allocated to this instance from the house service's fixed listener block (matching `network.listenerPorts`).
+   * Absent when no listener ports were requested or in tests without a port allocator.
+   */
+  readonly listenerPorts?: readonly number[];
+  /**
+   * Home-network IP address to advertise to devices for callbacks (such as UPnP GENA event pushes).
+   * When omitted, the integration picks the local interface reaching the device.
+   */
+  readonly localAddress?: string;
 }
 
 export interface MdnsService {
@@ -135,7 +145,10 @@ export interface IntegrationInstance {
   stateOf(deviceKey: string, capabilityKey: string): HouseCapabilityState | null;
   act(req: NativeActionRequest): Promise<NativeActionResult>;
   /** A camera capability's still picture (a DoorBird's camera), or null when the device has none right now. */
-  still?(deviceKey: string, capabilityKey: string): Promise<{ contentType: string; bytes: Uint8Array } | null>;
+  still?(
+    deviceKey: string,
+    capabilityKey: string,
+  ): Promise<{ contentType: string; bytes: Uint8Array } | null>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
   stop(): Promise<void>;
 }
