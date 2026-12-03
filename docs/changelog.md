@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Finance: receipts and documents without a number can be paid from the bank too, and a photo and the mailed invoice
+  of the same purchase are caught as one.
 - Finance’s VAT return shows the right last day for a yearly return: 31 March, not 31 January.
 - Connect your Victron Energy system: Whombat shows where your power goes, your batteries, solar, inverter and every
   device on your GX, and can change the inverter’s mode, ESS, limits, relays, the generator and car charging, asking
