@@ -18,13 +18,13 @@ import {
 } from '../automations/model.js';
 import { colorNameToRgb, hsToRgb, parseHaDurationSeconds, xyToRgb } from './duration.js';
 import { hasTemplateSyntax } from './templates.js';
+import { translateHaConditions } from './translate-conditions.js';
 import {
   asList,
   asRecord,
   haItemEnabled,
   parseEntityIdList,
   type TriggerConditionCollector,
-  translateHaConditions,
 } from './translate-triggers.js';
 import type { HouseHaLookupIndex } from './types.js';
 

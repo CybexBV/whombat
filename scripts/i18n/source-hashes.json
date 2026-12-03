@@ -6045,7 +6045,7 @@
   "client:houseHaAutomations.summary.step.turnOn": "76c7f2fe180f9c30",
   "client:houseHaAutomations.summary.step.turnOnBrightness": "fbc39b86d8305947",
   "client:houseHaAutomations.summary.step.wait": "5448123a4acf4092",
-  "client:houseHaAutomations.summary.then": "c5edac9aa4cc7efc",
+  "client:houseHaAutomations.summary.thenDo": "c5edac9aa4cc7efc",
   "client:houseHaAutomations.summary.trigger.above": "95810f9e05e9d8ea",
   "client:houseHaAutomations.summary.trigger.after": "6564083c23c1ba31",
   "client:houseHaAutomations.summary.trigger.arrives": "4651c283f53f0498",

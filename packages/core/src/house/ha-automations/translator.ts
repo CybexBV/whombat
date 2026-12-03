@@ -29,12 +29,8 @@ import { translateHaHelper } from './helpers-translator.js';
 import { translateHaScene } from './scenes-translator.js';
 import { summarizeHouseProgram, summarizeHouseSequence } from './summarize.js';
 import { translateHaActions } from './translate-actions.js';
-import {
-  asRecord,
-  type TriggerConditionCollector,
-  translateHaConditions,
-  translateHaTriggers,
-} from './translate-triggers.js';
+import { translateHaConditions } from './translate-conditions.js';
+import { asRecord, type TriggerConditionCollector, translateHaTriggers } from './translate-triggers.js';
 import {
   buildHouseHaLookupIndex,
   type HouseHaLookupIndex,

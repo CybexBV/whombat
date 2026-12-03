@@ -210,7 +210,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     summary: {
       when: 'When',
       onlyIf: 'Only if',
-      then: 'Then',
+      thenDo: 'Then',
       forDuration: '{text} for {duration}',
       trigger: {
         state: '{target} becomes “{to}”',
@@ -546,7 +546,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     summary: {
       when: 'Wanneer',
       onlyIf: 'Alleen als',
-      then: 'Dan',
+      thenDo: 'Dan',
       forDuration: '{text}, {duration} lang',
       trigger: {
         state: '{target} wordt “{to}”',

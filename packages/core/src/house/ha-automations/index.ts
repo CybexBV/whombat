@@ -5,6 +5,7 @@ export * from './scenes-translator.js';
 export * from './summarize.js';
 export * from './templates.js';
 export * from './translate-actions.js';
+export * from './translate-conditions.js';
 export * from './translate-triggers.js';
 export * from './translator.js';
 export * from './types.js';
