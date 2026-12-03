@@ -660,13 +660,21 @@ export class RelayClient {
         }
         // Re-arm proactive ticket warming on reconnects that reused a cached ticket.
         this.planTicketWarm(this.ticket ?? ticket);
-        // A background refresh may have delivered a ticket for another worker or label while this socket was still
-        // connecting; reconcile immediately now that we are connected.
-        if (this.ticket && !sameWorker(this.ticket, ticket)) {
+        // Reconcile any Link change (new door classes, a ticket cleared by refresh(true), or a background refresh
+        // delivering another worker or label) that landed while this socket was still connecting.
+        if (!sameClasses(this.options.door?.accepts() ?? [], this.declared)) {
+          this.redeclare('accepts');
+          return;
+        }
+        if (!this.ticket) {
+          void this.refresh();
+          return;
+        }
+        if (!sameWorker(this.ticket, ticket)) {
           this.redeclare('worker');
           return;
         }
-        if (this.ticket && ticketLabel(this.ticket.ticket) !== this.declaredLabel) {
+        if (ticketLabel(this.ticket.ticket) !== this.declaredLabel) {
           if (this.lease && this.lease.ws === ws) this.renewForLabel(this.lease, this.ticket);
           else this.redeclare('label');
         }
@@ -784,11 +792,7 @@ export class RelayClient {
     return timer;
   }
 
-  /**
-   * A data connection for one incoming session; its bytes go to the responder once the relay says `ready`. One not
-   * `ready` after `dataRaceAfterMs`, or one that fails before, gets a second dial beside it (OS-02): the relay pairs the
-   * session with whichever says `hello` first and turns the other away, and the one left over is closed.
-   */
+  /** Returns an unexpired admission ticket for the worker that owns `controlTicket`, refreshing in the background when close to expiry. */
   private async ticketForWorker(controlTicket: AdmissionTicket): Promise<AdmissionTicket | null> {
     const now = Date.now();
     if (this.ticket && sameWorker(this.ticket, controlTicket) && expiryOf(this.ticket) - now > 30_000)
@@ -799,6 +803,12 @@ export class RelayClient {
       if (expiryOf(controlTicket) - now <= 30_000) void this.fetchAndKeepTicket().catch(() => {});
       return controlTicket;
     }
+    // Legacy lease-less relays can outlive `controlTicket`: prefer an unexpired cached same-worker ticket over
+    // blocking the join on a manager round-trip.
+    if (this.ticket && sameWorker(this.ticket, controlTicket) && expiryOf(this.ticket) > now) {
+      void this.fetchAndKeepTicket().catch(() => {});
+      return this.ticket;
+    }
     try {
       const fresh = await this.fetchAndKeepTicket();
       if (sameWorker(fresh, controlTicket) && expiryOf(fresh) > Date.now()) return fresh;
@@ -808,6 +818,11 @@ export class RelayClient {
     return null;
   }
 
+  /**
+   * A data connection for one incoming session; its bytes go to the responder once the relay says `ready`. One not
+   * `ready` after `dataRaceAfterMs`, or one that fails before, gets a second dial beside it (OS-02): the relay pairs the
+   * session with whichever says `hello` first and turns the other away, and the one left over is closed.
+   */
   private async openData(
     session: string,
     cls: 'interactive' | 'bulk' | RelayDoorClass,

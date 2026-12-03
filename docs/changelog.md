@@ -5,7 +5,8 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
-- Opening your Whombat over Whombat Link and sending or downloading files are faster, and the phone app connects straight over your home Wi-Fi again instead of going out over the internet.
+- Opening your Whombat over Whombat Link and sending or downloading files are faster, and the phone app connects
+  straight over your home Wi-Fi again instead of going out over the internet.
 - When your assistant asks you something, the question waits as a small card just above the reply box in that
   chat, with its answers as buttons, even after it said more. It no longer shows up in your Inbox.
 - Finance’s VAT return shows the right last day for a yearly return: 31 March, not 31 January.

@@ -621,11 +621,9 @@ describe('outbound relay dial efficiency', () => {
       rc.start();
       await until(() => workerA.controls.length === 1);
       expect(rc.status).toBe('connecting');
-      // Worker B becomes assigned while worker A has not sent welcome yet.
+      // Worker B becomes assigned while worker A has not sent welcome yet; refresh(true) clears the cached ticket.
       manager.relayUrl = workerBUrl;
       await rc.refresh(true);
-      // Force the cached ticket to worker B while still connecting (refresh returns early before connected).
-      await (rc as unknown as { fetchAndKeepTicket: () => Promise<unknown> }).fetchAndKeepTicket();
       releaseWelcome();
       await until(() => workerB.controls.length === 1);
       expect(rc.stats.redeclares).toBeGreaterThanOrEqual(1);
@@ -633,6 +631,132 @@ describe('outbound relay dial efficiency', () => {
       rc.stop();
       await workerA.close();
       await workerB.close();
+    }
+  });
+
+  it('redeclares immediately on welcome if door accepts changed while connecting', async () => {
+    const workerA = new Relay();
+    const workerAUrl = await workerA.listen();
+    let releaseFirstWelcome!: () => void;
+    const firstWelcomeGate = new Promise<void>((r) => {
+      releaseFirstWelcome = r;
+    });
+    const receivedHellos: Array<{ accepts?: string[] }> = [];
+    const origWss = workerA.wss;
+    origWss.removeAllListeners('connection');
+    origWss.on('connection', (ws) => {
+      ws.once('message', (raw) => {
+        const hello = JSON.parse(raw.toString()) as { accepts?: string[] };
+        receivedHellos.push(hello);
+        workerA.controls.push(ws);
+        const sendWelcome = () => {
+          if (ws.readyState === ws.OPEN) {
+            ws.send(
+              JSON.stringify({
+                t: 'welcome',
+                v: 1,
+                conn: `conn-ctl-${receivedHellos.length}`,
+                heartbeatMs: 20_000,
+                maxMessage: 262_144,
+              }),
+            );
+          }
+        };
+        if (receivedHellos.length === 1) void firstWelcomeGate.then(sendWelcome);
+        else sendWelcome();
+      });
+    });
+    const manager = new FakeManager();
+    manager.relayUrl = workerAUrl;
+    let accepts: Array<'web' | 'acme'> = [];
+    const rc = new RelayClient({
+      manager,
+      log,
+      accept: () => true,
+      onStream: () => {},
+      door: {
+        accepts: () => accepts,
+        admit: () => null,
+        onStream: () => {},
+      },
+      backoff: { baseMs: 5, maxMs: 20 },
+    });
+    try {
+      rc.start();
+      await until(() => receivedHellos.length === 1);
+      expect(rc.status).toBe('connecting');
+      expect(receivedHellos[0]?.accepts).toBeUndefined();
+      // The box gains its web certificate while welcome is still in flight.
+      accepts = ['web'];
+      await rc.refresh();
+      releaseFirstWelcome();
+      await until(() => receivedHellos.length === 2);
+      expect(receivedHellos[1]?.accepts).toEqual(['web']);
+      expect(rc.stats.redeclares).toBeGreaterThanOrEqual(1);
+    } finally {
+      rc.stop();
+      await workerA.close();
+    }
+  });
+
+  it('uses an unexpired cached same-worker ticket when controlTicket has expired without waiting on the manager', async () => {
+    const relay = new Relay();
+    const relayUrl = await relay.listen();
+    let call = 0;
+    let releaseStuckManager: (() => void) | null = null;
+    const manager = {
+      async ticket() {
+        call += 1;
+        if (call === 1) {
+          // Control ticket expires quickly (40 ms).
+          return {
+            ticket: 'eyJhbGciOiJFZERTQSJ9.e30.controlshort',
+            relayUrl,
+            expiresAt: new Date(Date.now() + 40).toISOString(),
+          };
+        }
+        if (call === 2) {
+          // Cached same-worker ticket with <= 30 s left (15 s).
+          return {
+            ticket: 'eyJhbGciOiJFZERTQSJ9.e30.cachedshort',
+            relayUrl,
+            expiresAt: new Date(Date.now() + 15_000).toISOString(),
+          };
+        }
+        // Subsequent background refresh hangs to prove the data join does not wait on it.
+        await new Promise<void>((resolve) => {
+          releaseStuckManager = resolve;
+        });
+        return {
+          ticket: 'eyJhbGciOiJFZERTQSJ9.e30.later',
+          relayUrl,
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        };
+      },
+    } as unknown as FakeManager;
+    const rc = new RelayClient({
+      manager,
+      log,
+      accept: () => true,
+      onStream: () => {},
+      ticketWarmAheadMs: 0,
+      backoff: { baseMs: 5, maxMs: 20 },
+    });
+    try {
+      rc.start();
+      await until(() => rc.status === 'connected');
+      // Refresh caches the 15 s same-worker ticket (<= 30 s threshold).
+      await rc.refresh(true);
+      expect(call).toBe(2);
+      // Wait for controlTicket (40 ms) to expire while cached ticket (15 s) remains valid.
+      await new Promise((r) => setTimeout(r, 60));
+      relay.send({ t: 'incoming', session: 'sess-join-fast', class: 'interactive' });
+      await until(() => relay.dataHellos.includes('sess-join-fast'));
+      expect(relay.dataHellos).toContain('sess-join-fast');
+    } finally {
+      releaseStuckManager?.();
+      rc.stop();
+      await relay.close();
     }
   });
 

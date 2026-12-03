@@ -553,6 +553,7 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
     }
 
     releaseStream(stream: number) {
+      this.outbox.delete(stream);
       const held = this.outstanding.get(stream) ?? 0;
       if (held > 0) {
         this.totalOutstanding -= held;
@@ -604,7 +605,9 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
           );
           this.pumpAll();
         } else if (frame.type === 'reset') {
+          this.streams.get(frame.streamId)?.(frame);
           this.releaseStream(frame.streamId);
+          return;
         }
         this.streams.get(frame.streamId)?.(frame);
         return;
