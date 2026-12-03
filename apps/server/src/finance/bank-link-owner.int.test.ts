@@ -11,16 +11,27 @@ import { FINANCE_BANK_LINK_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../channels/testing';
-import { financeBankLines, financeCounterparties, financeProposals } from '../db/schema/index';
+import { decideApproval } from '../commands/approvals';
+import { sendMessage } from '../commands/messages';
+import {
+  approvals,
+  financeBankLines,
+  financeCounterparties,
+  financePeriods,
+  financeProposals,
+} from '../db/schema/index';
 import { rootAnswer } from '../managed/root-socket';
+import { callTool } from '../mcp/server';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import type { Services } from '../services';
 import { AS_OWNER, bankLinkWorld, camt, entry, line } from '../test/bank-link';
 import { useTestServer } from '../test/harness';
-import { sessionFor } from '../test/tokens';
+import { agentTokenFor, sessionFor } from '../test/tokens';
 import { financeBankLinkReaderFor } from './bank-link/reader';
 import { financeApproveProposal, financeCreateProposal } from './commands/booking';
+import { financeRunImport } from './commands/imports';
 import { normalizeCounterpartyName } from './counterparties';
+import { runImport } from './imports/runner';
 import { createWaitingReminderRefresher, financeAnswerFor } from './inbox';
 
 const t = useTestServer({ seed: true, app: true });
@@ -216,6 +227,81 @@ describe('the bank link for the owner', () => {
     // A month the link is past closes without asking.
     const october = await w.call('POST', `/administrations/${s.adminId}/periods/2026-10/close`);
     expect(october.statusCode, october.body).toBe(200);
+  });
+
+  it('counts a statement file toward closing a month only once its whole import is in', async () => {
+    const s = await w.setup('Closing half');
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    // The month's last days from a file, imported a line at a time and stopped after its first.
+    const imp = await w.previewCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Closing half-END',
+        ['2026-11-26', '2026-11-30'],
+        ['1000.00', '1000.00'],
+        entry('10.00', 'CRDT', '2026-11-27', 'CH-1', 'In') +
+          entry('10.00', 'DBIT', '2026-11-28', 'CH-2', 'Out'),
+      ),
+    );
+    expect(imp.preview.problems.filter((p) => p.blocking)).toEqual([]);
+    await t.services.pipeline.commit(
+      financeRunImport,
+      { importId: imp.id, chunkRows: 1, start: false },
+      AS_OWNER,
+    );
+    expect(await runImport(t.services, TEST_BURROW_ID, imp.id, { maxChunks: 1 })).toBe('stopped');
+    const close = () => w.call('POST', `/administrations/${s.adminId}/periods/2026-11/close`);
+    const refused = await close();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.details).toMatchObject({
+      code: 'bank_link_behind_month',
+      through: '2026-11-25',
+    });
+    expect(await runImport(t.services, TEST_BURROW_ID, imp.id)).toBe('done');
+    const closed = await close();
+    expect(closed.statusCode, closed.body).toBe(200);
+  });
+
+  it('closes a month through the assistant, whose card says the link is behind and takes the yes as the confirmation', async () => {
+    const s = await w.setup('Closing by card');
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.dmDusty,
+      text: 'Close November',
+    });
+    if (posted.status !== 'ok') throw new Error(`not posted: ${posted.status}`);
+    const { dispatchId } = await agentTokenFor(t.services, TEST_BURROW_ID, IDS.dusty, IDS.dmDusty, {
+      trigger: 'dm',
+      messageId: posted.result.id,
+    });
+    const asked = await callTool(
+      t.services,
+      { dispatchId, agentId: IDS.dusty, burrowId: TEST_BURROW_ID },
+      'finance_settings',
+      {
+        setting: { change: 'close_month', administrationId: s.adminId, month: '2026-11' },
+      },
+    );
+    const body = asked.structuredContent as { status?: string; approvalId?: string };
+    expect(body.status, JSON.stringify(asked)).toBe('pending_approval');
+    const [card] = await t.services.db
+      .select()
+      .from(approvals)
+      .where(eq(approvals.id, body.approvalId ?? ''));
+    if (!card) throw new Error('no card');
+    expect(card.whatHappens.join(' ')).toContain('2026-11-25');
+    expect(
+      (await t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'approve' })).status,
+    ).toBe('ok');
+    await t.services.background.settle();
+    const [done] = await t.services.db.select().from(approvals).where(eq(approvals.id, card.id));
+    expect(done?.execution?.state, JSON.stringify(done?.execution)).toBe('succeeded');
+    const [month] = await t.services.db
+      .select({ status: financePeriods.status })
+      .from(financePeriods)
+      .where(eq(financePeriods.adminId, s.adminId));
+    expect(month?.status).toBe('closed');
   });
 
   it('shows support its state, the whole read’s totals and the first month’s counts, never an amount or an IBAN', async () => {

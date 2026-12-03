@@ -520,6 +520,14 @@ export const FINANCE = splitPairs({
     'Nothing can be booked in {month} until it’s reopened.',
     'In {month} kan niets meer geboekt worden tot je hem heropent.',
   ],
+  'finance.card.close.linkBehind': [
+    'The bank link has brought in lines up to {day}. Lines it brings in later for {month} are kept, but can’t be booked until you reopen it.',
+    'De bankkoppeling heeft regels binnengehaald tot en met {day}. Regels die later nog voor {month} binnenkomen worden bewaard, maar kun je pas boeken als je hem heropent.',
+  ],
+  'finance.card.close.linkNotYet': [
+    'The bank link hasn’t brought in any lines yet. Lines it brings in later for {month} are kept, but can’t be booked until you reopen it.',
+    'De bankkoppeling heeft nog geen regels binnengehaald. Regels die later nog voor {month} binnenkomen worden bewaard, maar kun je pas boeken als je hem heropent.',
+  ],
   'finance.card.reopen_month.title': ['Reopen {month} for {business}', '{month} heropenen voor {business}'],
   'finance.card.reopen_month.question': ['Reopen this month?', 'Deze maand heropenen?'],
   'finance.card.reopen_month.after': [

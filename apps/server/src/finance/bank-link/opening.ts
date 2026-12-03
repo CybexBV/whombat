@@ -23,7 +23,7 @@ export type OpeningRead =
  * Whether a statement's lines are all in: one the link stored is (it goes in whole), one from a file is once an import
  * of its file finished.
  */
-async function complete(db: Db | Tx, statement: { id: string; documentId: string; adminId: string }) {
+export async function complete(db: Db | Tx, statement: { id: string; documentId: string; adminId: string }) {
   const [linked] = await db
     .select({ id: financeBankLines.id })
     .from(financeBankLines)

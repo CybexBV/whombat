@@ -1,23 +1,53 @@
 /**
  * Closing a month while the bank link may still bring lines into it (docs/decisions/finance.md): a linked account of
- * the business whose last settled day is before the month's end can still get late lines on those days, which a
- * closed month would refuse. Closing then asks the owner to confirm first; it never stops them.
+ * the business whose last day in the books is before the month's end can still get late lines on those days, which are
+ * stored but can't be booked in a closed month. Closing then asks the owner to confirm first; it never stops them.
+ *
+ * Only what is proved counts as in the books: the link's last settled day, the day it started from, or a statement
+ * whose lines are all in (one the link stored, or a file whose import finished), through its last day when it runs to
+ * that day's end and through the day before when it stops partway. A file half imported never counts.
  */
 import type { FinanceDate } from '@whombat/core';
-import { and, eq, inArray, max } from 'drizzle-orm';
-import type { Tx } from '../../db/client';
+import { addDays } from '@whombat/core/finance';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLinkAccounts, financeBankStatements } from '../../db/schema/index';
+import { complete } from './opening';
+import { wholeLastDay } from './settle';
 
 const latest = (...days: (string | null | undefined)[]) =>
   days.reduce<string | null>((a, d) => (d && (a === null || d > a) ? d : a), null);
 
+/** The last day a bank account's statements cover whole and proved (the newest 50 statements are enough to look at). */
+async function statementsReach(db: Db | Tx, bankAccountId: string): Promise<string | null> {
+  const rows = await db
+    .select({
+      id: financeBankStatements.id,
+      documentId: financeBankStatements.documentId,
+      adminId: financeBankStatements.adminId,
+      toDate: financeBankStatements.toDate,
+      toAt: financeBankStatements.toAt,
+    })
+    .from(financeBankStatements)
+    .where(eq(financeBankStatements.bankAccountId, bankAccountId))
+    .orderBy(desc(financeBankStatements.toDate))
+    .limit(50);
+  for (const row of rows) {
+    if (!(await complete(db, row))) continue;
+    const toDate = row.toDate as FinanceDate;
+    return wholeLastDay({ toDate, toAt: row.toAt?.getTime() ?? null }) ? toDate : addDays(toDate, -1);
+  }
+  return null;
+}
+
 /**
  * The earliest day the business's linked accounts are in up to, when one of them is before `endsOn` (null when one
  * has no day yet); undefined when none is. An account is in up to its link's last settled day, the day the link
- * started from, or the last statement in the books for it, whichever is latest.
+ * started from, or the last proved day of its statements (see the header), whichever is latest. Read under the write
+ * lock when a month closes.
  */
 export async function linkBehindMonth(
-  tx: Tx,
+  tx: Db | Tx,
   burrowId: string,
   adminId: string,
   endsOn: string,
@@ -35,7 +65,6 @@ export async function linkBehindMonth(
     .select({
       iban: financeBankLinkAccounts.iban,
       currency: financeBankLinkAccounts.currency,
-      status: financeBankLinkAccounts.status,
       through: financeBankLinkAccounts.through,
       startDay: financeBankLinkAccounts.startDay,
     })
@@ -49,22 +78,15 @@ export async function linkBehindMonth(
         ),
       ),
     );
-  const ends = await tx
-    .select({ bankAccountId: financeBankStatements.bankAccountId, to: max(financeBankStatements.toDate) })
-    .from(financeBankStatements)
-    .where(
-      inArray(
-        financeBankStatements.bankAccountId,
-        books.map((b) => b.id),
-      ),
-    )
-    .groupBy(financeBankStatements.bankAccountId);
-  const lastStatement = new Map(ends.map((e) => [e.bankAccountId, e.to]));
   let earliest: FinanceDate | null | undefined;
   for (const a of linked) {
+    // An account the link saw before it was in the books counts as soon as it is: lines for it may come in late.
     const bank = books.find((b) => b.iban === a.iban && b.currency === a.currency);
-    if (!bank || a.status === 'not_in_books') continue;
-    const upTo = latest(a.through, a.startDay, lastStatement.get(bank.id)) as FinanceDate | null;
+    if (!bank) continue;
+    const linkDay = latest(a.through, a.startDay);
+    const upTo = (
+      linkDay !== null && linkDay >= endsOn ? linkDay : latest(linkDay, await statementsReach(tx, bank.id))
+    ) as FinanceDate | null;
     if (upTo !== null && upTo >= endsOn) continue;
     earliest =
       earliest === undefined

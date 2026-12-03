@@ -1306,8 +1306,9 @@ export const financeClosePeriod = financeCommand({
       .from(financePeriods)
       .where(and(eq(financePeriods.adminId, admin.id), eq(financePeriods.startsOn, month.startsOn)));
     if (before?.status === 'closed') return { month, row: before };
-    // Late lines the bank link may still bring would land in a closed month: the owner confirms first.
-    if (!input.evenIfLinkBehind) {
+    // Late lines the bank link may still bring would land in a closed month: the owner confirms first. A yes to the
+    // assistant's card is that confirmation: the card says when the link is behind, and holds only while it still does.
+    if (!input.evenIfLinkBehind && !ctx.approvalId) {
       const through = await linkBehindMonth(tx, ctx.burrow.id, admin.id, month.endsOn);
       if (through !== undefined)
         throw financeError(
