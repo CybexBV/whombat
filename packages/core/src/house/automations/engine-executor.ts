@@ -12,7 +12,7 @@ import {
   isSirenCapability,
 } from './allowlist.js';
 import type { DeadlineController } from './engine-deadlines.js';
-import { capKey, type OfflineNoticeBuffer } from './engine-state.js';
+import { capKey, type OfflineNoticeBuffer, safeHostCall } from './engine-state.js';
 import type {
   HouseAutomationActionContext,
   HouseAutomationDeadline,
@@ -255,11 +255,19 @@ export async function executeAutomationStep(
       ...(step.roomId !== undefined ? { roomId: step.roomId } : {}),
       severity: step.severity,
     };
+    let outcome: HouseActionOutcome = 'done';
     if (deps.isServerConnected()) {
-      await deps.host.emitNotice(notice);
+      try {
+        await deps.host.emitNotice(notice);
+      } catch {
+        // Buffer failed notices so they are not lost, and keep executing subsequent steps.
+        deps.offlineNotices.record(run.ownerKey, notice);
+        await safeHostCall(() => deps.host.onPendingNoticeSet?.(run.ownerKey, notice));
+        outcome = 'not_confirmed';
+      }
     } else {
       deps.offlineNotices.record(run.ownerKey, notice);
-      await deps.host.onPendingNoticeSet?.(run.ownerKey, notice);
+      await safeHostCall(() => deps.host.onPendingNoticeSet?.(run.ownerKey, notice));
     }
     deps.emitEvent({
       kind: 'step_executed',
@@ -267,7 +275,7 @@ export async function executeAutomationStep(
       automationId: run.automationId,
       stepIndex,
       actionKind: 'notify',
-      outcome: 'done',
+      outcome,
       at: deps.clock.now(),
     });
     return true;
@@ -285,25 +293,31 @@ export async function executeAutomationStep(
       });
       return step.onError !== 'stop';
     }
-    const res = await deps.host.runForeignStep({
-      runId: run.runId,
-      automationId: run.automationId,
-      revision: run.revision,
-      stepIndex,
-      ...(step.id !== undefined ? { stepId: step.id } : {}),
-      stepKind: step.stepKind,
-      payload: step.payload,
-    });
+    let outcome: HouseActionOutcome;
+    try {
+      const res = await deps.host.runForeignStep({
+        runId: run.runId,
+        automationId: run.automationId,
+        revision: run.revision,
+        stepIndex,
+        ...(step.id !== undefined ? { stepId: step.id } : {}),
+        stepKind: step.stepKind,
+        payload: step.payload,
+      });
+      outcome = res.outcome;
+    } catch {
+      outcome = 'failed';
+    }
     deps.emitEvent({
       kind: 'step_executed',
       runId: run.runId,
       automationId: run.automationId,
       stepIndex,
       actionKind: 'foreign',
-      outcome: res.outcome,
+      outcome,
       at: deps.clock.now(),
     });
-    return res.outcome === 'done' || step.onError !== 'stop';
+    return outcome === 'done' || step.onError !== 'stop';
   }
 
   if (run.frames.length >= MAX_SEQUENCE_DEPTH + 1) {
@@ -403,14 +417,14 @@ async function executeAllowedCapability(
   // Re-check run revision, availability, and allowlist right before sending the command
   // with zero awaits in between (guards against alarm disarm or edit races during writes).
   if (run.cancelled || deps.checkRunRevisionFresh(run) !== 'ok') {
-    await deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'stale');
+    await safeHostCall(() => deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'stale'));
     if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
     return { outcome: 'failed', aborted: true };
   }
 
   const freshCap = deps.capabilities.get(k);
   if (!freshCap?.available) {
-    await deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'failed');
+    await safeHostCall(() => deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'failed'));
     if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
     return { outcome: 'failed' };
   }
@@ -433,7 +447,7 @@ async function executeAllowedCapability(
       code: freshCheck.code,
       at: deps.clock.now(),
     });
-    await deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'failed');
+    await safeHostCall(() => deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'failed'));
     if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
     return { outcome: 'failed', refused: true };
   }
@@ -471,7 +485,7 @@ async function executeAllowedCapability(
     deps.registerExternalContext(res.sourceContextId, run.automationId, run.sequenceId);
   }
 
-  await deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, res.outcome);
+  await safeHostCall(() => deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, res.outcome));
 
   if (createdDeadline) {
     await deps.deadlines.reconcileStart(
