@@ -115,6 +115,8 @@ type Server struct {
 	// Link is the box's Whombat Link state (link.go, MG-171): the gate of every route that goes to control, and the
 	// Link routes. Nil: no gate (a manager built without it, the tests of other routes); the Link routes answer off.
 	Link Link
+	// HouseMarker is the house service's marker file (house.go); "": 404 unavailable.
+	HouseMarker string
 
 	mu      sync.Mutex
 	tickets map[string]*local.RuntimeTicketResponse
@@ -193,6 +195,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+PathBackupRestore, s.onlyN(rt, 1024, s.backupRestore))
 	mux.HandleFunc("POST "+PathBackupRestored, s.onlyN(rt, 1024, s.backupRestored))
 	mux.HandleFunc("POST "+PathBackupKitEnvelopes, s.onlyN(rt, kitEnvelopesBodyMax, s.backupKitEnvelopes))
+	mux.HandleFunc("POST "+PathHouseNative, s.onlyN(rt, 1024, s.houseNative)) // house.go
 	// Shared links (share.go): the runtime's sealed copies, signed and forwarded to control.
 	for path, route := range shareRoutes {
 		mux.HandleFunc("POST "+path, s.onlyN(rt, route.requestMax, s.share(route)))
