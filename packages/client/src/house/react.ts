@@ -72,7 +72,7 @@ export function useHousePreview(
     queryFn: async ({ signal }) =>
       okOrThrow(
         await client.request(h.preview, {
-          params: { burrow: burrow! },
+          params: { burrow: burrow ?? '' },
           body: connectionIds !== undefined ? { connectionIds: [...connectionIds] } : {},
           signal,
         }),

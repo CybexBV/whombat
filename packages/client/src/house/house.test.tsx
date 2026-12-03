@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { api, HOUSE_ERROR_CODES, HOUSE_NAME_KEYS } from '@whombat/core';
 import { HOUSE_MINOR, HOUSE_SETUP_PREVIEW_MINOR } from '@whombat/protocol/session';

@@ -471,7 +471,7 @@ export function formatHouseError(
     if (opts?.reason === 'member_limits') return w.error.out_of_range_member;
   }
   if (code && Object.hasOwn(w.error, code)) {
-    return (w.error as Record<string, string>)[code]!;
+    return (w.error as Record<string, string>)[code] ?? w.error.failed;
   }
   return w.error.failed;
 }
