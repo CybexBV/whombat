@@ -11,6 +11,7 @@ import { motionblinds } from './motionblinds/index.js';
 import { nibe } from './nibe/index.js';
 import { shelly } from './shelly/index.js';
 import { sonos } from './sonos/index.js';
+import { zwave } from './zwave/index.js';
 
 export const INTEGRATIONS: readonly AnyIntegration[] = [
   hue,
@@ -23,4 +24,5 @@ export const INTEGRATIONS: readonly AnyIntegration[] = [
   motionblinds,
   doorbird,
   matter,
+  zwave,
 ].filter((i): i is AnyIntegration => i !== null);
