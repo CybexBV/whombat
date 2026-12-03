@@ -888,7 +888,7 @@ describe('controls', () => {
     expect(lifted.note).toBeUndefined();
     // DVCC's limit says after it is saved that it doesn't hold the solar chargers while ESS exports their excess.
     const dvcc = await setControl(link, list, { control: 'max_charge_current' }, 40, { settleMs: 0 });
-    expect(dvcc.note).toMatch(/excess DC solar/);
+    expect(dvcc.note).toMatch(/may feed DC solar to the grid/);
   });
 
   it('says an inverter limit saved holds only while the grid is connected', async () => {

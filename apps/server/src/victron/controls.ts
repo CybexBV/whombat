@@ -190,10 +190,11 @@ export const GRID_STATE_NOTES: Readonly<Record<number, string>> = {
 };
 /**
  * Said of DVCC's charge current limit: Modbus can't say whether DVCC is on, nor which chargers it controls, and DVCC
- * leaves the solar chargers unlimited while ESS exports their excess (Victron's DVCC manual).
+ * runs the solar chargers at full output whenever ESS's DC feed-in is on with the grid there, whatever is fed in
+ * (dbus-systemcalc-py's `feedback_allowed`). One sentence, so the page's short answer keeps it whole.
  */
 export const DVCC_NOTE =
-  'It holds only the chargers DVCC controls, and only while DVCC is on. While ESS feeds excess DC solar into the grid, it doesn’t hold the solar chargers.';
+  'It works only while DVCC is on, for the chargers it controls, never the solar chargers while ESS may feed DC solar to the grid, even if it feeds none.';
 /** Said of ESS's inverter power limit: the inverter gives the loads what they take during a grid failure. */
 export const INVERTER_LIMIT_NOTE =
   'It works only while the grid is connected: in a power cut, what the inverter powers takes all it needs from the battery, whatever this is set to.';

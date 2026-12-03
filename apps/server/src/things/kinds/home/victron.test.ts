@@ -849,7 +849,7 @@ describe('the Victron controls', () => {
     const dvcc = items.find((i) => i.id === 'max_charge_current@100/settings-amount')?.stepper?.button
       .confirm;
     expect(dvcc).toMatchObject({ body: DVCC_NOTE });
-    expect(localizePhrase(dvcc?.body ?? '', 'nl')).toMatch(/geldt het niet voor de zonneladers/);
+    expect(localizePhrase(dvcc?.body ?? '', 'nl')).toMatch(/nooit voor de zonneladers/);
     const dvccDone = setResult(
       {
         control: CONTROLS.find((c) => c.control === 'max_charge_current') as Control,

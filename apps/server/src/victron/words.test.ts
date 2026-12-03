@@ -75,7 +75,9 @@ describe('the words of a Victron change', () => {
     expect(VICTRON_CALL_WORDS.ask('victron_set', zero)).toMatch(/passthrough/);
     // DVCC's limit holds only the chargers it controls, and only while DVCC is on.
     expect(note?.('victron_set', { control: 'max_charge_current', value: 10 })).toMatch(/DVCC/);
-    expect(note?.('victron_set', { control: 'max_charge_current', value: 10 })).toMatch(/excess DC solar/);
+    expect(note?.('victron_set', { control: 'max_charge_current', value: 10 })).toMatch(
+      /may feed DC solar to the grid, even if it feeds none/,
+    );
     expect(VICTRON_CALL_WORDS.ask('victron_set', { control: 'max_charge_current', value: 10 })).toMatch(
       /DVCC/,
     );

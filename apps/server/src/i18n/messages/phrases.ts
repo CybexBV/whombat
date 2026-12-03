@@ -494,12 +494,8 @@ export const PHRASES = splitPairs({
     'Het werkt alleen zolang het net is aangesloten: bij een stroomstoring neemt wat de omvormer van stroom voorziet alles wat het nodig heeft uit de accu, wat hier ook staat.',
   ],
   'phrase.victronNoteDvcc': [
-    'It holds only the chargers DVCC controls, and only while DVCC is on.',
-    'Het geldt alleen voor de laders die DVCC regelt, en alleen zolang DVCC aanstaat.',
-  ],
-  'phrase.victronNoteDvccExport': [
-    'While ESS feeds excess DC solar into the grid, it doesn’t hold the solar chargers.',
-    'Zolang ESS overtollige DC-zonnestroom aan het net teruglevert, geldt het niet voor de zonneladers.',
+    'It works only while DVCC is on, for the chargers it controls, never the solar chargers while ESS may feed DC solar to the grid, even if it feeds none.',
+    'Het werkt alleen zolang DVCC aanstaat, voor de laders die het regelt, nooit voor de zonneladers zolang ESS DC-zonnestroom aan het net mag leveren, ook als het niets levert.',
   ],
   'phrase.changeDvccLimit': ['Change the DVCC charge current limit?', 'DVCC-limiet laadstroom veranderen?'],
   'phrase.victronOverrideUnread': [
