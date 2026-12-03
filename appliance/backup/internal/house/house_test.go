@@ -31,25 +31,43 @@ func hexSum(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-// export writes what the house service writes into its backup folder: its store's copy, its key, its folders' tar
-// (none when data is nil) and their manifest, written for checkpoint ck_1.
+// exportID is the folder of the exports the tests write.
+const exportID = "0123456789abcdef"
+
+// export writes what the house service writes into its backup folder, written for checkpoint ck_1: its store's copy,
+// its key and its folders' tar (none when data is nil) in a folder of their own, and the manifest naming it.
 func export(t *testing.T, store, key, data []byte) string {
 	t.Helper()
 	dir := t.TempDir()
-	m := map[string]any{"format": ExportFormat, "storeVersion": 3, "dbSha256": hexSum(store),
+	writeExport(t, dir, exportID, store, key, data, true)
+	return dir
+}
+
+// writeExport writes an export's files into dir/id and, with swap, the manifest naming them; without, the export is
+// as a snapshot sees it while the house service writes it: the files there, the manifest still the earlier one.
+func writeExport(t *testing.T, dir, id string, store, key, data []byte, swap bool) {
+	t.Helper()
+	m := map[string]any{"format": ExportFormat, "dir": id, "storeVersion": 3, "dbSha256": hexSum(store),
 		"keySha256": hexSum(key), "writtenAt": "2026-12-03T20:00:00.000Z", "checkpointId": "ck_1"}
 	files := map[string][]byte{coverage.HouseExportStore: store, coverage.HouseExportKey: key}
 	if data != nil {
 		m["dataSha256"] = hexSum(data)
 		files[coverage.HouseExportData] = data
 	}
-	files[coverage.HouseExportManifest], _ = json.Marshal(m)
+	if err := os.MkdirAll(filepath.Join(dir, id), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	for name, b := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o640); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, id, name), b, 0o640); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return dir
+	if swap {
+		b, _ := json.Marshal(m)
+		if err := os.WriteFile(filepath.Join(dir, coverage.HouseExportManifest), b, 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestStage(t *testing.T) {
@@ -115,6 +133,56 @@ func TestStage(t *testing.T) {
 	}
 }
 
+// A snapshot taken while the house service writes a new export: the new folder's files are there (some or all), the
+// manifest still names the earlier folder, whose export is restored; a folder no manifest names is never read.
+func TestStageWhileANewExportIsWritten(t *testing.T) {
+	uid, gid := os.Getuid(), os.Getgid()
+	key := bytes.Repeat([]byte{7}, KeySize)
+	for name, write := range map[string]func(t *testing.T, dir string){
+		"its store only": func(t *testing.T, dir string) {
+			if err := os.MkdirAll(filepath.Join(dir, "fedcba9876543210"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			_ = os.WriteFile(filepath.Join(dir, "fedcba9876543210", coverage.HouseExportStore), []byte("the new ho"), 0o640)
+		},
+		"all its files": func(t *testing.T, dir string) {
+			writeExport(t, dir, "fedcba9876543210", []byte("the new house"), bytes.Repeat([]byte{8}, KeySize), nil, false)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := layout(t)
+			dir := export(t, []byte("the house"), key, []byte("its folders"))
+			write(t, dir)
+			ex, err := Stage(dir, l, uid, gid)
+			if err != nil || ex == nil || !ex.Data {
+				t.Fatalf("stage: %+v %v", ex, err)
+			}
+			if b, _ := os.ReadFile(filepath.Join(l.HouseData(), coverage.HouseStagedFile)); string(b) != "the house" {
+				t.Fatalf("staged %q", b)
+			}
+			if b, _ := os.ReadFile(filepath.Join(l.HouseData(), coverage.HouseStagedData)); string(b) != "its folders" {
+				t.Fatalf("staged folders %q", b)
+			}
+			if b, _ := os.ReadFile(filepath.Join(l.Secrets(), coverage.HouseKeyFile)); !bytes.Equal(b, key) {
+				t.Fatalf("key %x", b)
+			}
+		})
+	}
+	// Once the manifest is swapped in, the new export is the one, the earlier folder ignored until it goes.
+	l := layout(t)
+	dir := export(t, []byte("the house"), key, []byte("its folders"))
+	writeExport(t, dir, "fedcba9876543210", []byte("the new house"), bytes.Repeat([]byte{8}, KeySize), nil, true)
+	if _, err := Stage(dir, l, uid, gid); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(l.HouseData(), coverage.HouseStagedFile)); string(b) != "the new house" {
+		t.Fatalf("staged %q", b)
+	}
+	if _, err := os.Lstat(filepath.Join(l.HouseData(), coverage.HouseStagedData)); !os.IsNotExist(err) {
+		t.Fatalf("the earlier export's folders were staged: %v", err)
+	}
+}
+
 func TestReadExport(t *testing.T) {
 	ex, err := ReadExport(export(t, []byte("store"), bytes.Repeat([]byte{7}, KeySize), nil))
 	if err != nil || ex == nil || ex.CheckpointID != "ck_1" || ex.Data || ex.WrittenAt.IsZero() {
@@ -132,6 +200,12 @@ func TestReadExport(t *testing.T) {
 	rewrite(t, dir, func(m map[string]any) { delete(m, "writtenAt") })
 	if _, err := ReadExport(dir); err == nil {
 		t.Fatal("an export that doesn't say when it was written was read")
+	}
+	// A manifest naming a folder that isn't in the snapshot.
+	dir = export(t, []byte("store"), bytes.Repeat([]byte{7}, KeySize), nil)
+	rewrite(t, dir, func(m map[string]any) { m["dir"] = "fedcba9876543210" })
+	if _, err := ReadExport(dir); err == nil {
+		t.Fatal("an export whose folder is missing was read")
 	}
 }
 
@@ -179,40 +253,63 @@ func TestStageWithoutAnExport(t *testing.T) {
 func TestStageRefuses(t *testing.T) {
 	uid, gid := os.Getuid(), os.Getgid()
 	store, key, data := []byte("the house"), bytes.Repeat([]byte{7}, KeySize), []byte("folders")
-	for name, spoil := range map[string]func(t *testing.T, dir string){
-		"folders its manifest doesn't name": func(t *testing.T, dir string) {
-			_ = os.WriteFile(filepath.Join(dir, coverage.HouseExportData), []byte("other folders"), 0o640)
+	for name, spoil := range map[string]func(t *testing.T, dir, files string){
+		"folders its manifest doesn't name": func(t *testing.T, dir, files string) {
+			_ = os.WriteFile(filepath.Join(files, coverage.HouseExportData), []byte("other folders"), 0o640)
 		},
-		"no folders its manifest names": func(t *testing.T, dir string) {
-			_ = os.Remove(filepath.Join(dir, coverage.HouseExportData))
+		"no folders its manifest names": func(t *testing.T, dir, files string) {
+			_ = os.Remove(filepath.Join(files, coverage.HouseExportData))
 		},
-		"a store its manifest doesn't name": func(t *testing.T, dir string) {
-			_ = os.WriteFile(filepath.Join(dir, coverage.HouseExportStore), []byte("another house"), 0o640)
+		"a store its manifest doesn't name": func(t *testing.T, dir, files string) {
+			_ = os.WriteFile(filepath.Join(files, coverage.HouseExportStore), []byte("another house"), 0o640)
 		},
-		"a key its manifest doesn't name": func(t *testing.T, dir string) {
-			_ = os.WriteFile(filepath.Join(dir, coverage.HouseExportKey), bytes.Repeat([]byte{8}, KeySize), 0o640)
+		"a key its manifest doesn't name": func(t *testing.T, dir, files string) {
+			_ = os.WriteFile(filepath.Join(files, coverage.HouseExportKey), bytes.Repeat([]byte{8}, KeySize), 0o640)
 		},
-		"a key of another length": func(t *testing.T, dir string) {
+		"a key of another length": func(t *testing.T, dir, files string) {
 			short := []byte("short")
-			_ = os.WriteFile(filepath.Join(dir, coverage.HouseExportKey), short, 0o640)
+			_ = os.WriteFile(filepath.Join(files, coverage.HouseExportKey), short, 0o640)
 			rewrite(t, dir, func(m map[string]any) { m["keySha256"] = hexSum(short) })
 		},
-		"a form it doesn't read": func(t *testing.T, dir string) {
+		"a form it doesn't read": func(t *testing.T, dir, files string) {
 			rewrite(t, dir, func(m map[string]any) { m["format"] = "whombat.house-backup/2" })
 		},
-		"no store": func(t *testing.T, dir string) {
-			_ = os.Remove(filepath.Join(dir, coverage.HouseExportStore))
+		"no store": func(t *testing.T, dir, files string) {
+			_ = os.Remove(filepath.Join(files, coverage.HouseExportStore))
 		},
-		"a symlinked store": func(t *testing.T, dir string) {
-			p := filepath.Join(dir, coverage.HouseExportStore)
+		"a symlinked store": func(t *testing.T, dir, files string) {
+			p := filepath.Join(files, coverage.HouseExportStore)
 			_ = os.Rename(p, p+".real")
 			_ = os.Symlink(p+".real", p)
+		},
+		"no folder named": func(t *testing.T, dir, files string) {
+			rewrite(t, dir, func(m map[string]any) { delete(m, "dir") })
+		},
+		"a folder that is a path": func(t *testing.T, dir, files string) {
+			rewrite(t, dir, func(m map[string]any) { m["dir"] = "../" + exportID })
+		},
+		"a folder that is a dot": func(t *testing.T, dir, files string) {
+			rewrite(t, dir, func(m map[string]any) { m["dir"] = "." })
+		},
+		"the files beside the manifest": func(t *testing.T, dir, files string) {
+			// The files in the export's own folder, the manifest naming none (the form before folders).
+			for _, n := range []string{coverage.HouseExportStore, coverage.HouseExportKey, coverage.HouseExportData} {
+				_ = os.Rename(filepath.Join(files, n), filepath.Join(dir, n))
+			}
+			rewrite(t, dir, func(m map[string]any) { delete(m, "dir") })
+		},
+		"a folder that isn't there": func(t *testing.T, dir, files string) {
+			_ = os.RemoveAll(files)
+		},
+		"a symlinked folder": func(t *testing.T, dir, files string) {
+			_ = os.Rename(files, files+".real")
+			_ = os.Symlink(files+".real", files)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := layout(t)
 			dir := export(t, store, key, data)
-			spoil(t, dir)
+			spoil(t, dir, filepath.Join(dir, exportID))
 			if _, err := Stage(dir, l, uid, gid); err == nil {
 				t.Fatal("staged")
 			}

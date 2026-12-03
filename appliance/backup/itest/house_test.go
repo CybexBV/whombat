@@ -26,19 +26,26 @@ func EnableHouse(cfg *state.Config) {
 	_ = os.MkdirAll(cfg.Layout().HouseBackup(), 0o700)
 }
 
-// writeHouseExport writes what the house service writes when the server asks, and its key where the key's unit makes
-// it. Written before the checkpoint, for none (checkpointId null): the checkpoint records it as from earlier.
+// writeHouseExport writes what the house service writes when the server asks (the files in a folder of their own,
+// the manifest naming it), and its key where the key's unit makes it. Written before the checkpoint, for none
+// (checkpointId null): the checkpoint records it as from earlier.
 func writeHouseExport(t *testing.T, l coverage.Layout) (store, key, data []byte) {
 	t.Helper()
 	store, key = []byte("SQLite format 3\x00the house's devices"), bytes.Repeat([]byte{0x5a}, house.KeySize)
 	data = []byte("a tar of the integrations' folders")
 	sum := func(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
-	mf, _ := json.Marshal(map[string]any{"format": house.ExportFormat, "storeVersion": 1, "dbSha256": sum(store),
-		"keySha256": sum(key), "dataSha256": sum(data), "writtenAt": "2026-12-03T20:00:00.000Z", "checkpointId": nil})
+	const id = "0123456789abcdef"
+	mf, _ := json.Marshal(map[string]any{"format": house.ExportFormat, "dir": id, "storeVersion": 1,
+		"dbSha256": sum(store), "keySha256": sum(key), "dataSha256": sum(data), "writtenAt": "2026-12-03T20:00:00.000Z",
+		"checkpointId": nil})
+	files := filepath.Join(l.HouseBackup(), id)
+	if err := os.MkdirAll(files, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for p, b := range map[string][]byte{
-		filepath.Join(l.HouseBackup(), coverage.HouseExportStore):    store,
-		filepath.Join(l.HouseBackup(), coverage.HouseExportKey):      key,
-		filepath.Join(l.HouseBackup(), coverage.HouseExportData):     data,
+		filepath.Join(files, coverage.HouseExportStore):              store,
+		filepath.Join(files, coverage.HouseExportKey):                key,
+		filepath.Join(files, coverage.HouseExportData):               data,
 		filepath.Join(l.HouseBackup(), coverage.HouseExportManifest): mf,
 		filepath.Join(l.Secrets(), coverage.HouseKeyFile):            key,
 	} {

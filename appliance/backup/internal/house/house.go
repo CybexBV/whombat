@@ -1,9 +1,10 @@
 // Package house is the backup's side of the house service (Whombat House's native integrations): reading the export a
 // checkpoint takes, and handing it back after a restore. The export is the house service's own, written into
-// <persist>/house-backup at the server's request while the checkpoint drains, each file atomically and the manifest
-// last: its store's copy (house.db), its sealing key (house.key), its integrations' folders as one tar (data.tar, when
-// it has any) and manifest.json with their sha256, when it was written and the checkpoint it was asked for. The
-// checkpoint snapshots it as the source `house`.
+// <persist>/house-backup at the server's request while the checkpoint drains: a new folder of its own each time (its
+// store's copy house.db, its sealing key house.key, its integrations' folders as one tar data.tar when it has any),
+// written whole before manifest.json is swapped in to name it, with their sha256, when it was written and the
+// checkpoint it was asked for. The checkpoint snapshots it as the source `house`: a snapshot taken while a new export
+// is written still has the manifest naming the older folder, which is whole.
 package house
 
 import (
@@ -18,6 +19,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -37,6 +39,7 @@ const maxManifest = 64 << 10
 
 type exportManifest struct {
 	Format       string    `json:"format"`
+	Dir          string    `json:"dir"`
 	DBSHA256     string    `json:"dbSha256"`
 	KeySHA256    string    `json:"keySha256"`
 	DataSHA256   string    `json:"dataSha256"`
@@ -54,11 +57,14 @@ type Export struct {
 	Data bool
 }
 
-// ReadExport reads the manifest of the export in dir (nil, nil when there is none) and checks its form, not its files:
-// what a checkpoint records about the export it took.
+// ReadExport reads the manifest of the export in dir (nil, nil when there is none) and checks its form and that the
+// folder it names is there, not the files in it: what a checkpoint records about the export it took.
 func ReadExport(dir string) (*Export, error) {
 	mf, err := readManifest(dir)
 	if mf == nil || err != nil {
+		return nil, err
+	}
+	if _, err := mf.files(dir); err != nil {
 		return nil, err
 	}
 	return mf.export(), nil
@@ -90,11 +96,31 @@ func readManifest(dir string) (*exportManifest, error) {
 	if mf.WrittenAt.IsZero() {
 		return nil, errors.New("the house's export: its manifest doesn't say when it was written")
 	}
+	// The folder is a plain name the house service made up: never a path that leads out of the export.
+	if !exportDir.MatchString(mf.Dir) {
+		return nil, fmt.Errorf("the house's export: its manifest names no folder of the export (%q)", mf.Dir)
+	}
 	return &mf, nil
 }
 
-// Stage checks the export in dir (a restored checkpoint's files/house) and hands it back to the house service: its
-// store's copy to <persist>/house/restore-staged.db and its folders' tar to restore-staged-data.tar beside it (the
+// exportDir is the form of an export's folder name: 16 random lower-case hex characters.
+var exportDir = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// files is the folder of the export the manifest names: a directory, never a symlink to somewhere else.
+func (mf *exportManifest) files(dir string) (string, error) {
+	p := filepath.Join(dir, mf.Dir)
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return "", fmt.Errorf("the house's export: %w", err)
+	}
+	if !fi.IsDir() {
+		return "", fmt.Errorf("the house's export: %s is not a directory", p)
+	}
+	return p, nil
+}
+
+// Stage checks the export in dir (a restored checkpoint's files/house), the files of the folder its manifest names and
+// no other, and hands it back to the house service: its store's copy to <persist>/house/restore-staged.db and its folders' tar to restore-staged-data.tar beside it (the
 // service's user's, 0600), which the house unit puts in place of both when it next starts, after the quarantine; its
 // sealing key to <persist>/secrets/house.key (root's, 0600) unless the restored secrets already hold that key. It
 // returns nil when the checkpoint has no export (made before the house service, or on a box where it never ran):
@@ -102,6 +128,9 @@ func readManifest(dir string) (*exportManifest, error) {
 func Stage(dir string, l coverage.Layout, uid, gid int) (*Export, error) {
 	mf, err := readManifest(dir)
 	if mf == nil || err != nil {
+		return nil, err
+	}
+	if dir, err = mf.files(dir); err != nil {
 		return nil, err
 	}
 	key, err := readSmall(filepath.Join(dir, coverage.HouseExportKey), KeySize+1)
