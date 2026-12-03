@@ -1,3 +1,4 @@
+import net from 'node:net';
 import {
   classifyCapability,
   HouseCapabilityState,
@@ -9,9 +10,12 @@ import { describe, expect, it } from 'vitest';
 import type { IntegrationContext, SsdpReply } from '../integration.js';
 import { fakeContext, recordEvents } from '../testing.js';
 import {
+  createGenaHub,
+  extractInstanceToken,
   type GenaNotification,
   type GenaNotifyAuthResult,
   type GenaServerFactory,
+  getSharedGenaHub,
   normalizeIpAddress,
   selectCallbackHost,
 } from './gena.js';
@@ -279,7 +283,7 @@ function buildSonosTestHarness(opts: {
             headers: { SID: existingSid, TIMEOUT: `Second-${timeoutSec}` },
           });
         }
-        const sid = `uuid:sonos-sub-${++sidCounter}`;
+        const sid = `uuid:sonos-${speaker.uuid}-sub-${++sidCounter}`;
         const cbMatch = /^<(.+)>$/.exec(headers.callback ?? '');
         if (cbMatch?.[1]) {
           subs.set(sid, { url, callbackUrl: cbMatch[1], sid, host: parsed.hostname });
@@ -401,6 +405,7 @@ function makeFakeGenaServer() {
     | ((meta: { path: string; sid: string; remoteAddress: string | null }) => GenaNotifyAuthResult)
     | null = null;
   let deliver: ((n: GenaNotification) => void) | null = null;
+  let listenErrorCb: ((err: Error) => void) | null = null;
 
   const factory: GenaServerFactory = async ({
     port,
@@ -408,12 +413,14 @@ function makeFakeGenaServer() {
     maxConnections: initialMax,
     authorizeNotify,
     onNotify,
+    onListenError,
   }) => {
     serverCount++;
     maxConnections = initialMax ?? 16;
     maxConnectionsHistory.push(maxConnections);
     authorize = authorizeNotify;
     deliver = onNotify;
+    listenErrorCb = onListenError ?? null;
     return {
       port,
       callbackUrl(path: string, targetHost: string): string | null {
@@ -434,6 +441,9 @@ function makeFakeGenaServer() {
   return {
     factory,
     stats: () => ({ serverCount, closedCount, maxConnections, maxConnectionsHistory }),
+    triggerListenError(err: Error): void {
+      listenErrorCb?.(err);
+    },
     push(
       sub: { callbackUrl: string; sid: string },
       body: string,
@@ -448,6 +458,19 @@ function makeFakeGenaServer() {
       return verdict;
     },
   };
+}
+
+async function allocateFreeLoopbackPort(): Promise<number> {
+  const probe = net.createServer();
+  await new Promise<void>((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => resolve());
+  });
+  const addr = probe.address();
+  const port = addr && typeof addr === 'object' ? addr.port : 0;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  if (!port) throw new Error('failed to allocate free loopback port');
+  return port;
 }
 
 async function waitForEvent(check: () => boolean, maxTicks = 60): Promise<void> {
@@ -2728,6 +2751,437 @@ describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, a
       await inst.stop();
       expect(fakeGena.stats().closedCount).toBe(1);
       expect(ctx.subs.size).toBe(0);
+    }
+  });
+
+  it('shares one GENA port across two households and keeps delivering to the second after the first stops', async () => {
+    const sharedPort = await allocateFreeLoopbackPort();
+    const sharedHub = getSharedGenaHub();
+
+    const speakerA: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: '127.0.0.1',
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'House A Initial',
+      trackArtist: 'Artist A',
+      volume: 30,
+      muted: false,
+    };
+    const speakerB: MockSpeakerConfig = {
+      uuid: GUEST_UUID,
+      host: '127.0.0.1',
+      roomName: 'Studio',
+      modelName: 'Sonos Era 100',
+      householdId: HOUSEHOLD_B,
+      transportState: 'PAUSED_PLAYBACK',
+      trackTitle: 'House B Initial',
+      trackArtist: 'Artist B',
+      volume: 20,
+      muted: false,
+    };
+
+    const ctxA = buildSonosTestHarness({
+      speakers: [speakerA],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: '127.0.0.1', roomName: 'Living Room' }],
+          },
+        ]),
+      genaEnabled: true,
+      listenerPorts: [sharedPort],
+      localAddress: '127.0.0.1',
+    });
+    const ctxB = buildSonosTestHarness({
+      speakers: [speakerB],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: GUEST_UUID,
+            members: [{ uuid: GUEST_UUID, host: '127.0.0.1', roomName: 'Studio' }],
+          },
+        ]),
+      genaEnabled: true,
+      listenerPorts: [sharedPort],
+      localAddress: '127.0.0.1',
+    });
+
+    const evA = recordEvents();
+    const evB = recordEvents();
+
+    const instA = await sonos.start(
+      ctxA,
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: '127.0.0.1', port: 1400 }] },
+      evA,
+    );
+    const instB = await sonos.start(
+      ctxB,
+      { householdId: HOUSEHOLD_B, speakers: [{ uuid: GUEST_UUID, host: '127.0.0.1', port: 1400 }] },
+      evB,
+    );
+
+    try {
+      // One shared HTTP server on `sharedPort` with two distinct household registrations.
+      expect(sharedHub.activeServerCount()).toBe(1);
+      expect(sharedHub.registrationCount(sharedPort)).toBe(2);
+
+      const avSubA = [...ctxA.subs.values()].find((s) => s.url.endsWith('/MediaRenderer/AVTransport/Event'));
+      const avSubB = [...ctxB.subs.values()].find((s) => s.url.endsWith('/MediaRenderer/AVTransport/Event'));
+      if (!avSubA || !avSubB) throw new Error('expected AVTransport subs on both households');
+
+      const parsedA = new URL(avSubA.callbackUrl);
+      const parsedB = new URL(avSubB.callbackUrl);
+      expect(parsedA.port).toBe(String(sharedPort));
+      expect(parsedB.port).toBe(String(sharedPort));
+      const tokenA = extractInstanceToken(parsedA.pathname);
+      const tokenB = extractInstanceToken(parsedB.pathname);
+      expect(tokenA).not.toBeNull();
+      expect(tokenB).not.toBeNull();
+      expect(tokenA).not.toBe(tokenB);
+
+      // Both households receive real HTTP NOTIFYs on their own paths without cross-talk.
+      const resA = await fetch(avSubA.callbackUrl, {
+        method: 'NOTIFY',
+        headers: { SID: avSubA.sid, SEQ: '0', 'Content-Type': 'text/xml' },
+        body: `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+          `<Event><InstanceID val="0"><TransportState val="PLAYING"/><CurrentTrackMetaData val="${escapeXml(trackDidl('House A Push', 'Artist A2'))}"/></InstanceID></Event>`,
+        )}</LastChange></e:property></e:propertyset>`,
+      });
+      expect(resA.status).toBe(200);
+
+      const resB = await fetch(avSubB.callbackUrl, {
+        method: 'NOTIFY',
+        headers: { SID: avSubB.sid, SEQ: '0', 'Content-Type': 'text/xml' },
+        body: `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+          `<Event><InstanceID val="0"><TransportState val="PLAYING"/><CurrentTrackMetaData val="${escapeXml(trackDidl('House B Push', 'Artist B2'))}"/></InstanceID></Event>`,
+        )}</LastChange></e:property></e:propertyset>`,
+      });
+      expect(resB.status).toBe(200);
+
+      expect(instA.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.mediaTitle).toBe('House A Push');
+      expect(instB.stateOf(GUEST_UUID, MEDIA_CAPABILITY_KEY)?.mediaTitle).toBe('House B Push');
+
+      // Cross-household SID on wrong instance path and wrong sub-path under B's token both return 404.
+      expect(avSubA.sid).not.toBe(avSubB.sid);
+      const cross = await fetch(avSubB.callbackUrl, {
+        method: 'NOTIFY',
+        headers: { SID: avSubA.sid, SEQ: '1', 'Content-Type': 'text/xml' },
+        body: '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"/>',
+      });
+      expect(cross.status).toBe(404);
+      const wrongSubPath = await fetch(
+        `http://127.0.0.1:${sharedPort}/sonos/${tokenB}/${parsedA.pathname.split('/').pop()}`,
+        {
+          method: 'NOTIFY',
+          headers: { SID: avSubA.sid, SEQ: '1', 'Content-Type': 'text/xml' },
+          body: '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"/>',
+        },
+      );
+      expect(wrongSubPath.status).toBe(404);
+
+      // Stopping household A removes only A's registration; shared server stays up for household B!
+      await instA.stop();
+      expect(sharedHub.activeServerCount()).toBe(1);
+      expect(sharedHub.registrationCount(sharedPort)).toBe(1);
+
+      // A's old callback path now returns 404 while B keeps receiving NOTIFYs with 200!
+      const afterStopA = await fetch(avSubA.callbackUrl, {
+        method: 'NOTIFY',
+        headers: { SID: avSubA.sid, SEQ: '1', 'Content-Type': 'text/xml' },
+        body: '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"/>',
+      });
+      expect(afterStopA.status).toBe(404);
+
+      const resB2 = await fetch(avSubB.callbackUrl, {
+        method: 'NOTIFY',
+        headers: { SID: avSubB.sid, SEQ: '1', 'Content-Type': 'text/xml' },
+        body: `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+          `<Event><InstanceID val="0"><TransportState val="PAUSED_PLAYBACK"/><CurrentTrackMetaData val="${escapeXml(trackDidl('House B Still Alive', 'Artist B3'))}"/></InstanceID></Event>`,
+        )}</LastChange></e:property></e:propertyset>`,
+      });
+      expect(resB2.status).toBe(200);
+      expect(instB.stateOf(GUEST_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        mediaState: 'paused',
+        mediaTitle: 'House B Still Alive',
+        mediaArtist: 'Artist B3',
+      });
+
+      // Stopping the second (last) household closes the shared port listener cleanly.
+      const urlB = avSubB.callbackUrl;
+      await instB.stop();
+      expect(sharedHub.activeServerCount()).toBe(0);
+      expect(sharedHub.registrationCount(sharedPort)).toBe(0);
+      await expect(fetch(urlB, { method: 'NOTIFY', headers: { SID: avSubB.sid } })).rejects.toThrow();
+    } finally {
+      await instA.stop();
+      await instB.stop();
+    }
+  });
+
+  it('handles late EADDRINUSE listen errors, drops broken port servers, protects replacement registrations, and recovers once free', async () => {
+    const noopLog: IntegrationContext['log'] = { info() {}, warn() {}, error() {} };
+
+    // 1. Hub-level: replacement registration with the same token survives an old unregister().
+    const hub = createGenaHub();
+    const sharedToken = 'aaaaaaaaaaaaaaaa0000000000000001';
+    const received1: GenaNotification[] = [];
+    const received2: GenaNotification[] = [];
+    const reg1 = hub.register(0, {
+      instanceToken: sharedToken,
+      localAddress: '127.0.0.1',
+      authorizeNotify: () => 'ok',
+      onNotify: (n) => received1.push(n),
+      log: noopLog,
+    });
+    const hubPort = await reg1.waitForReady();
+    const reg2 = hub.register(0, {
+      instanceToken: sharedToken,
+      localAddress: '127.0.0.1',
+      authorizeNotify: () => 'ok',
+      onNotify: (n) => received2.push(n),
+      log: noopLog,
+    });
+    try {
+      await reg1.unregister();
+      expect(hub.activeServerCount()).toBe(1);
+      const res = await fetch(`http://127.0.0.1:${hubPort}/sonos/${sharedToken}/sub1`, {
+        method: 'NOTIFY',
+        headers: { SID: 'uuid:sub-1', SEQ: '0' },
+        body: '<ok/>',
+      });
+      expect(res.status).toBe(200);
+      expect(received1).toHaveLength(0);
+      expect(received2).toHaveLength(1);
+    } finally {
+      await reg1.unregister();
+      await reg2.unregister();
+    }
+    expect(hub.activeServerCount()).toBe(0);
+
+    // 2. Hub-level: late OS EADDRINUSE drops the broken server, calls onListenError, and retries cleanly once free.
+    const blocker = net.createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', () => resolve()));
+    const busyPort = (blocker.address() as net.AddressInfo).port;
+    const listenErrors: Error[] = [];
+    const busyToken = 'bbbbbbbbbbbbbbbb0000000000000002';
+
+    const failedReg = hub.register(busyPort, {
+      instanceToken: busyToken,
+      localAddress: '127.0.0.1',
+      authorizeNotify: () => 'ok',
+      onNotify: () => {},
+      onListenError: (err) => listenErrors.push(err),
+      log: noopLog,
+    });
+
+    try {
+      await waitForEvent(() => listenErrors.length === 1, 200);
+      expect(listenErrors).toHaveLength(1);
+      expect(listenErrors[0]?.message).toMatch(/EADDRINUSE|in use/i);
+      expect(hub.activeServerCount()).toBe(0);
+      await failedReg.unregister();
+
+      // Free the port -> registering again on busyPort binds cleanly and delivers NOTIFYs!
+      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+      const recoveredNotes: GenaNotification[] = [];
+      const goodReg = hub.register(busyPort, {
+        instanceToken: busyToken,
+        localAddress: '127.0.0.1',
+        authorizeNotify: () => 'ok',
+        onNotify: (n) => recoveredNotes.push(n),
+        log: noopLog,
+      });
+      try {
+        expect(await goodReg.waitForReady()).toBe(busyPort);
+        const res = await fetch(`http://127.0.0.1:${busyPort}/sonos/${busyToken}/sub2`, {
+          method: 'NOTIFY',
+          headers: { SID: 'uuid:sub-2', SEQ: '0' },
+          body: '<recovered/>',
+        });
+        expect(res.status).toBe(200);
+        expect(recoveredNotes).toHaveLength(1);
+      } finally {
+        await goodReg.unregister();
+      }
+      expect(hub.activeServerCount()).toBe(0);
+    } finally {
+      blocker.close();
+    }
+
+    // 3. Runtime-level: two households starting on a busy shared port both survive on polling and recover when freed.
+    const blocker2 = net.createServer();
+    await new Promise<void>((resolve) => blocker2.listen(0, '127.0.0.1', () => resolve()));
+    const busySharedPort = (blocker2.address() as net.AddressInfo).port;
+    const sharedHub = getSharedGenaHub();
+
+    const spkA: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: '127.0.0.1',
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Busy Port A',
+      trackArtist: 'Artist A',
+      volume: 25,
+    };
+    const spkB: MockSpeakerConfig = {
+      uuid: GUEST_UUID,
+      host: '127.0.0.1',
+      roomName: 'Studio',
+      modelName: 'Sonos One',
+      householdId: HOUSEHOLD_B,
+      transportState: 'PLAYING',
+      trackTitle: 'Busy Port B',
+      trackArtist: 'Artist B',
+      volume: 30,
+    };
+    const ctxA = buildSonosTestHarness({
+      speakers: [spkA],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: '127.0.0.1', roomName: 'Living Room' }],
+          },
+        ]),
+      genaEnabled: true,
+      listenerPorts: [busySharedPort],
+      localAddress: '127.0.0.1',
+    });
+    const ctxB = buildSonosTestHarness({
+      speakers: [spkB],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: GUEST_UUID,
+            members: [{ uuid: GUEST_UUID, host: '127.0.0.1', roomName: 'Studio' }],
+          },
+        ]),
+      genaEnabled: true,
+      listenerPorts: [busySharedPort],
+      localAddress: '127.0.0.1',
+    });
+    const evA = recordEvents();
+    const evB = recordEvents();
+
+    const [instA, instB] = await Promise.all([
+      sonos.start(
+        ctxA,
+        { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: '127.0.0.1', port: 1400 }] },
+        evA,
+      ),
+      sonos.start(
+        ctxB,
+        { householdId: HOUSEHOLD_B, speakers: [{ uuid: GUEST_UUID, host: '127.0.0.1', port: 1400 }] },
+        evB,
+      ),
+    ]);
+    try {
+      expect(evA.healths).toEqual([true]);
+      expect(evB.healths).toEqual([true]);
+      expect(sharedHub.activeServerCount()).toBe(0);
+      expect(ctxA.subs.size).toBe(0);
+      expect(ctxB.subs.size).toBe(0);
+
+      // Polling fallback works while port is blocked.
+      spkA.volume = 44;
+      ctxA.advance(10_000);
+      await waitForEvent(() => instA.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.volume === 44);
+
+      // Free busySharedPort and advance past GENA retry (remaining 20 s for A, 30 s for B).
+      await new Promise<void>((resolve) => blocker2.close(() => resolve()));
+      ctxA.advance(20_000);
+      ctxB.advance(30_000);
+      await waitForEvent(() => ctxA.subs.size === 3 && ctxB.subs.size === 3, 200);
+
+      expect(sharedHub.activeServerCount()).toBe(1);
+      expect(sharedHub.registrationCount(busySharedPort)).toBe(2);
+
+      const avA = [...ctxA.subs.values()].find((s) => s.url.endsWith('/MediaRenderer/AVTransport/Event'));
+      const avB = [...ctxB.subs.values()].find((s) => s.url.endsWith('/MediaRenderer/AVTransport/Event'));
+      if (!avA || !avB) throw new Error('expected recovered AVTransport subs');
+
+      const pushA = await fetch(avA.callbackUrl, {
+        method: 'NOTIFY',
+        headers: { SID: avA.sid, SEQ: '0', 'Content-Type': 'text/xml' },
+        body: `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+          `<Event><InstanceID val="0"><TransportState val="PLAYING"/><CurrentTrackMetaData val="${escapeXml(trackDidl('Recovered Push A', 'Artist A'))}"/></InstanceID></Event>`,
+        )}</LastChange></e:property></e:propertyset>`,
+      });
+      const pushB = await fetch(avB.callbackUrl, {
+        method: 'NOTIFY',
+        headers: { SID: avB.sid, SEQ: '0', 'Content-Type': 'text/xml' },
+        body: `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+          `<Event><InstanceID val="0"><TransportState val="PLAYING"/><CurrentTrackMetaData val="${escapeXml(trackDidl('Recovered Push B', 'Artist B'))}"/></InstanceID></Event>`,
+        )}</LastChange></e:property></e:propertyset>`,
+      });
+      expect(pushA.status).toBe(200);
+      expect(pushB.status).toBe(200);
+      expect(instA.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.mediaTitle).toBe('Recovered Push A');
+      expect(instB.stateOf(GUEST_UUID, MEDIA_CAPABILITY_KEY)?.mediaTitle).toBe('Recovered Push B');
+    } finally {
+      blocker2.close();
+      await instA.stop();
+      await instB.stop();
+    }
+    expect(sharedHub.activeServerCount()).toBe(0);
+
+    // 4. Runtime-level: late onListenError fired after startup falls back to polling and retries GENA.
+    const fakeGena = makeFakeGenaServer();
+    const spkC: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Before Late Error',
+      trackArtist: 'Artist C',
+      volume: 20,
+    };
+    const ctxC = buildSonosTestHarness({
+      speakers: [spkC],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
+          },
+        ]),
+      genaEnabled: true,
+      listenerPorts: [14120],
+      localAddress: '192.0.2.5',
+    });
+    const evC = recordEvents();
+    const instC = await startSonosInstance(
+      ctxC,
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 }] },
+      evC,
+      { createGenaServer: fakeGena.factory },
+    );
+    try {
+      for (const sub of ctxC.subs.values()) {
+        fakeGena.push(sub, '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"/>', LIVING_HOST, 0);
+      }
+      expect(fakeGena.stats().serverCount).toBe(1);
+
+      // Fire late listener error after startup -> polling resumes and GENA retry re-creates listener at 30 s.
+      fakeGena.triggerListenError(new Error('EADDRINUSE late listener error'));
+      spkC.volume = 61;
+      ctxC.advance(10_000);
+      await waitForEvent(() => instC.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.volume === 61);
+      expect(instC.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.volume).toBe(61);
+
+      ctxC.advance(20_000);
+      await waitForEvent(() => fakeGena.stats().serverCount === 2);
+      expect(fakeGena.stats().serverCount).toBe(2);
+    } finally {
+      await instC.stop();
     }
   });
 });

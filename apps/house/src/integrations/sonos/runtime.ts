@@ -148,6 +148,7 @@ export async function startSonosInstance(
   const createGenaServer = options.createGenaServer ?? startHttpGenaServer;
   const includedSet = config.includedUuids ? new Set(config.includedUuids) : null;
   const configuredUuids = new Set(config.speakers.map((s) => s.uuid));
+  const instanceToken = createSubscriptionToken();
 
   let stopped = false;
   let answering: boolean | null = null;
@@ -780,7 +781,7 @@ export async function startSonosInstance(
       await removeActiveSub(desired.key, true);
     }
 
-    const path = `/sonos/event/${createSubscriptionToken()}`;
+    const path = `/sonos/${instanceToken}/${createSubscriptionToken()}`;
     const cbUrl = genaServer.callbackUrl(path, desired.endpoint.host);
     if (!cbUrl) {
       ctx.log.warn('sonos has no local address on speaker subnet for GENA callback; using polling', {
@@ -908,14 +909,29 @@ export async function startSonosInstance(
         return;
       }
       try {
-        genaServer = await createGenaServer({
+        let handleRef: GenaServer | null = null;
+        const created = await createGenaServer({
           port: allocatedPort,
+          instanceToken,
           localAddress: ctx.localAddress ?? undefined,
           maxConnections: desiredCap,
           authorizeNotify,
           onNotify: handleNotify,
+          onListenError: (err) => {
+            if (stopped || !handleRef || genaServer !== handleRef) return;
+            ctx.log.warn('sonos GENA callback listener failed; falling back to polling', {
+              port: allocatedPort,
+              err: err.message,
+            });
+            genaServer = null;
+            void clearAllSubscriptions(false);
+            ensurePollingFallback();
+            scheduleGenaRetry();
+          },
           log: ctx.log,
         });
+        handleRef = created;
+        genaServer = created;
       } catch (err) {
         ctx.log.warn('sonos GENA callback server failed to start; falling back to polling', {
           port: allocatedPort,
