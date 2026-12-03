@@ -733,6 +733,7 @@ export async function openItemsOf(
     cursor?: string | undefined;
     limit: number;
   },
+  protocolMinor?: number,
 ): Promise<{ items: OpenItem[]; nextCursor: string | null }> {
   const all = (
     await openItems(db, [admin.id], { at: query.at, ...(query.side ? { side: query.side } : {}) })
@@ -742,7 +743,7 @@ export async function openItemsOf(
   const page = rest.slice(0, query.limit);
   const last = page.at(-1);
   return {
-    items: page.map(toOpenItem),
+    items: page.map((item) => toOpenItem(item, protocolMinor)),
     nextCursor: rest.length > query.limit && last ? openItemCursor(last) : null,
   };
 }

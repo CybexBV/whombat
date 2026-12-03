@@ -13,11 +13,11 @@
  */
 import type {
   DossierProblem,
+  DraftOrigin,
   FieldCheck,
   FieldEvidence,
   FinanceRouting,
   ImportPreview,
-  DraftOrigin,
   ImportProblem,
   InvoiceFields,
   JsonObject,
