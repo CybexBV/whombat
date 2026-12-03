@@ -1,11 +1,17 @@
 import { readFileSync } from 'node:fs';
+import net from 'node:net';
 import { join } from 'node:path';
 import { classifyCapability, HOUSE_NAME_KEYS, HouseSetupStep, HouseTextKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { INTEGRATIONS } from '../index.js';
 import type { IntegrationContext } from '../integration.js';
 import { type FakeNetwork, fakeContext, recordEvents } from '../testing.js';
-import { parseCallbackPath, startCallbackServer } from './callback-server.js';
+import {
+  createCallbackHub,
+  getSharedCallbackHub,
+  parseCallbackPath,
+  startCallbackServer,
+} from './callback-server.js';
 import {
   doorbellFavoriteTitle,
   findOwnFavorite,
@@ -250,6 +256,7 @@ interface SimulatedStation {
 
 function createSimulatedStation(
   initial: {
+    host?: string;
     info?: unknown;
     favorites?: Record<string, { title: string; value: string }>;
     schedules?: Record<string, unknown>[];
@@ -257,6 +264,8 @@ function createSimulatedStation(
     refuseSecondHttp?: boolean;
   } = {},
 ): SimulatedStation {
+  const host = initial.host ?? '192.0.2.50';
+  const hostEscaped = host.replace(/\./g, '\\.');
   const info = initial.info ?? SAMPLE_INFO_D1101V;
   const favorites: Record<string, { title: string; value: string }> = structuredClone(
     initial.favorites ?? {},
@@ -279,9 +288,9 @@ function createSimulatedStation(
       const stream = options.monitorStream ?? new ReadableStream<Uint8Array>({ start() {} });
       const ctx = makeDoorBirdContext(
         [
-          { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: info },
+          { match: `GET http://${host}/bha-api/info.cgi`, body: info },
           {
-            match: /^GET http:\/\/192\.0\.2\.50\/bha-api\/favorites\.cgi\?action=save/,
+            match: new RegExp(`^GET http://${hostEscaped}/bha-api/favorites\\.cgi\\?action=save`),
             body: { BHA: { RETURNCODE: '1' } },
             onCall(call) {
               const params = new URL(call.url).searchParams;
@@ -293,7 +302,7 @@ function createSimulatedStation(
             },
           },
           {
-            match: /^GET http:\/\/192\.0\.2\.50\/bha-api\/favorites\.cgi\?action=remove/,
+            match: new RegExp(`^GET http://${hostEscaped}/bha-api/favorites\\.cgi\\?action=remove`),
             body: { BHA: { RETURNCODE: '1' } },
             onCall(call) {
               const id = new URL(call.url).searchParams.get('id');
@@ -310,7 +319,7 @@ function createSimulatedStation(
             },
           },
           {
-            match: 'POST http://192.0.2.50/bha-api/schedule.cgi',
+            match: `POST http://${host}/bha-api/schedule.cgi`,
             status: options.schedulePostStatus ?? 200,
             body: options.schedulePostStatus ? '' : { BHA: { RETURNCODE: '1' } },
             onCall(call) {
@@ -336,7 +345,7 @@ function createSimulatedStation(
             },
           },
           {
-            match: 'GET http://192.0.2.50/bha-api/monitor.cgi?ring=doorbell,motionsensor',
+            match: `GET http://${host}/bha-api/monitor.cgi?ring=doorbell,motionsensor`,
             stream,
             headers: { 'content-type': 'multipart/x-mixed-replace; boundary=--ioboundary' },
           },
@@ -350,17 +359,13 @@ function createSimulatedStation(
       const origFetch = ctx.fetch;
       ctx.fetch = async (url, init) => {
         const method = (init?.method ?? 'GET').toUpperCase();
-        if (method === 'GET' && url === 'http://192.0.2.50/bha-api/favorites.cgi') {
+        if (method === 'GET' && url === `http://${host}/bha-api/favorites.cgi`) {
           ctx.calls.push({ method, url, body: null, headers: {} });
           return new Response(JSON.stringify({ http: structuredClone(favorites) }), {
             status: 200,
           });
         }
-        if (
-          method === 'POST' &&
-          url === 'http://192.0.2.50/bha-api/schedule.cgi' &&
-          initial.refuseSecondHttp
-        ) {
+        if (method === 'POST' && url === `http://${host}/bha-api/schedule.cgi` && initial.refuseSecondHttp) {
           const bodyStr = typeof init?.body === 'string' ? init.body : '';
           const parsed = JSON.parse(bodyStr || '{}') as { output?: { event?: string }[] };
           const httpCount = (parsed.output ?? []).filter((o) => o.event === 'http').length;
@@ -369,7 +374,7 @@ function createSimulatedStation(
             return new Response('Too many HTTP outputs', { status: 400 });
           }
         }
-        if (method === 'GET' && url === 'http://192.0.2.50/bha-api/schedule.cgi') {
+        if (method === 'GET' && url === `http://${host}/bha-api/schedule.cgi`) {
           ctx.calls.push({ method, url, body: null, headers: {} });
           scheduleGetCount += 1;
           options.onScheduleGet?.(scheduleGetCount, schedules);
@@ -1586,6 +1591,284 @@ describe('doorbird callback server hardening', () => {
       expect(received).toEqual([{ kind: 'doorbell', param: '1' }]);
     } finally {
       await allowed.close();
+    }
+  });
+
+  it('shares one module-level listener port across two DoorBirds, routes by token path, and keeps delivering rings after one is removed', async () => {
+    const noopLog: IntegrationContext['log'] = { info() {}, warn() {}, error() {} };
+    const sharedHub = getSharedCallbackHub(noopLog);
+
+    // Pick one concrete free port that both DoorBird instances share via ctx.listenerPorts[0].
+    const probe = net.createServer();
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const sharedPort = (probe.address() as net.AddressInfo).port;
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+
+    const infoB = {
+      BHA: {
+        RETURNCODE: '1',
+        VERSION: [
+          {
+            FIRMWARE: '000142',
+            BUILD_NUMBER: '17000000',
+            PRIMARY_MAC_ADDR: '1CCAE3005566',
+            WIFI_MAC_ADDR: '1CCAE3005567',
+            'DEVICE-TYPE': 'DoorBird D1101V',
+            RELAYS: ['1'],
+          },
+        ],
+      },
+    };
+    const configB: DoorBirdConfig = DoorBirdConfigSchema.parse({
+      host: '192.0.2.51',
+      username: 'abcdef0002',
+      password: 'example-secret-password-b',
+      mac: '1ccae3005566',
+      deviceType: 'DoorBird D1101V',
+      firmware: '000142',
+      relays: ['1'],
+      doorbellParams: ['1'],
+      callbackToken: TOKEN_B,
+    });
+
+    const stationA = createSimulatedStation({
+      host: '192.0.2.50',
+      schedules: [
+        { input: 'doorbell', param: '1', output: [] },
+        { input: 'motion', param: '', output: [] },
+      ],
+    });
+    const stationB = createSimulatedStation({
+      host: '192.0.2.51',
+      info: infoB,
+      schedules: [
+        { input: 'doorbell', param: '1', output: [] },
+        { input: 'motion', param: '', output: [] },
+      ],
+    });
+
+    const integration = createDoorBirdIntegration({
+      startCallbackServer: (opts) =>
+        startCallbackServer({ ...opts, bindHost: '127.0.0.1', allowedHost: '127.0.0.1' }),
+    });
+
+    const ctxA = stationA.makeContext({ listenerPorts: [sharedPort], localAddress: '127.0.0.1' });
+    const ctxB = stationB.makeContext({ listenerPorts: [sharedPort], localAddress: '127.0.0.1' });
+    const evA = recordEvents();
+    const evB = recordEvents();
+
+    const [instA, instB] = await Promise.all([
+      integration.start(ctxA, SAMPLE_CONFIG, evA),
+      integration.start(ctxB, configB, evB),
+    ]);
+    await flushMicrotasks();
+
+    try {
+      // Only ONE HTTP server is bound on sharedPort for both DoorBird instances.
+      expect(sharedHub.activeServerCount()).toBe(1);
+
+      const expectedUrlA = `http://127.0.0.1:${sharedPort}/doorbird/${TOKEN_A}/doorbell/1`;
+      const expectedUrlB = `http://127.0.0.1:${sharedPort}/doorbird/${TOKEN_B}/doorbell/1`;
+      const favA = Object.entries(stationA.favorites).find(([, f]) => f.value === expectedUrlA);
+      const favB = Object.entries(stationB.favorites).find(([, f]) => f.value === expectedUrlB);
+      expect(favA).toBeDefined();
+      expect(favB).toBeDefined();
+
+      // Both stations' doorbell schedules point at their own per-instance favorite on sharedPort.
+      const schedA = stationA.schedules.find((s) => s.input === 'doorbell') as {
+        output: { event: string; param: string }[];
+      };
+      const schedB = stationB.schedules.find((s) => s.input === 'doorbell') as {
+        output: { event: string; param: string }[];
+      };
+      expect(schedA.output.some((o) => o.event === 'http' && o.param === favA?.[0])).toBe(true);
+      expect(schedB.output.some((o) => o.event === 'http' && o.param === favB?.[0])).toBe(true);
+
+      // Rings route strictly to the matching DoorBird instance.
+      expect((await fetch(expectedUrlA)).status).toBe(204);
+      expect(evA.pressed.filter((e) => e.kind === 'ring')).toHaveLength(1);
+      expect(evB.pressed.filter((e) => e.kind === 'ring')).toHaveLength(0);
+
+      expect((await fetch(expectedUrlB)).status).toBe(204);
+      expect(evA.pressed.filter((e) => e.kind === 'ring')).toHaveLength(1);
+      expect(evB.pressed.filter((e) => e.kind === 'ring')).toHaveLength(1);
+
+      // Remove DoorBird A (stop + remove): A's path returns 404 and A's favorites are gone,
+      // while the shared listener stays alive and DoorBird B keeps receiving rings.
+      await instA.stop();
+      await integration.remove?.(stationA.makeContext(), SAMPLE_CONFIG);
+      expect(Object.keys(stationA.favorites)).toEqual([]);
+      expect(sharedHub.activeServerCount()).toBe(1);
+
+      expect((await fetch(expectedUrlA)).status).toBe(404);
+      expect((await fetch(expectedUrlB)).status).toBe(204);
+      expect(evA.pressed.filter((e) => e.kind === 'ring')).toHaveLength(1);
+      expect(evB.pressed.filter((e) => e.kind === 'ring')).toHaveLength(2);
+    } finally {
+      await instA.stop();
+      await instB.stop();
+    }
+
+    // Once the last instance stops, the shared server closes and is dropped from the module map.
+    expect(sharedHub.activeServerCount()).toBe(0);
+  });
+
+  it('enforces per-instance allowedHost isolation and keeps a newer registration when an older unregister runs', async () => {
+    const noopLog: IntegrationContext['log'] = { info() {}, warn() {}, error() {} };
+    const hub = createCallbackHub(noopLog, { bindHost: '127.0.0.1' });
+
+    const eventsA: unknown[] = [];
+    const eventsB1: unknown[] = [];
+    const eventsB2: unknown[] = [];
+
+    const unregA = hub.register(0, {
+      token: TOKEN_A,
+      allowedHost: '192.0.2.50',
+      onEvent: (e) => eventsA.push(e),
+    });
+    const unregB1 = hub.register(0, {
+      token: TOKEN_B,
+      allowedHost: '127.0.0.1',
+      onEvent: (e) => eventsB1.push(e),
+    });
+
+    try {
+      const boundPort = await hub.waitForPort(0);
+      expect(hub.activeServerCount()).toBe(1);
+
+      // Same shared port: A rejects 127.0.0.1 (403) while B accepts 127.0.0.1 (204).
+      expect((await fetch(`http://127.0.0.1:${boundPort}/doorbird/${TOKEN_A}/doorbell/1`)).status).toBe(403);
+      expect((await fetch(`http://127.0.0.1:${boundPort}/doorbird/${TOKEN_B}/doorbell/1`)).status).toBe(204);
+      expect(eventsA).toHaveLength(0);
+      expect(eventsB1).toEqual([{ kind: 'doorbell', param: '1' }]);
+
+      // Re-registering TOKEN_B before the old unregB1 runs must NOT remove the newer registration.
+      const unregB2 = hub.register(0, {
+        token: TOKEN_B,
+        allowedHost: '127.0.0.1',
+        onEvent: (e) => eventsB2.push(e),
+      });
+      try {
+        await unregB1();
+        await unregA();
+        expect(hub.activeServerCount()).toBe(1);
+
+        expect((await fetch(`http://127.0.0.1:${boundPort}/doorbird/${TOKEN_B}/motion`)).status).toBe(204);
+        expect(eventsB1).toHaveLength(1);
+        expect(eventsB2).toEqual([{ kind: 'motion' }]);
+      } finally {
+        await unregB2();
+      }
+      expect(hub.activeServerCount()).toBe(0);
+    } finally {
+      await unregA();
+      await unregB1();
+    }
+  });
+
+  it('handles a late EADDRINUSE listen error cleanly, drops the broken server, and recovers once the port is free', async () => {
+    const noopLog: IntegrationContext['log'] = { info() {}, warn() {}, error() {} };
+    const blocker = net.createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+    const busyPort = (blocker.address() as net.AddressInfo).port;
+
+    const hub = createCallbackHub(noopLog, { bindHost: '127.0.0.1' });
+
+    let resolveErrA: (err: Error) => void = () => {};
+    let resolveErrB: (err: Error) => void = () => {};
+    const errAPromise = new Promise<Error>((resolve) => {
+      resolveErrA = resolve;
+    });
+    const errBPromise = new Promise<Error>((resolve) => {
+      resolveErrB = resolve;
+    });
+
+    const unregA = hub.register(busyPort, {
+      token: TOKEN_A,
+      allowedHost: '127.0.0.1',
+      onEvent: () => {},
+      onListenError: (err) => resolveErrA(err),
+    });
+    const unregB = hub.register(busyPort, {
+      token: TOKEN_B,
+      allowedHost: '127.0.0.1',
+      onEvent: () => {},
+      onListenError: (err) => resolveErrB(err),
+    });
+    const readyPromise = hub.waitForPort(busyPort);
+
+    try {
+      const [errA, errB] = await Promise.all([errAPromise, errBPromise]);
+      expect(errA.message).toMatch(/EADDRINUSE|in use/i);
+      expect(errB.message).toMatch(/EADDRINUSE|in use/i);
+      await expect(readyPromise).rejects.toThrow(/EADDRINUSE|in use/i);
+      // Broken server must have been dropped from the hub map so retries work once free.
+      expect(hub.activeServerCount()).toBe(0);
+      await unregA();
+      await unregB();
+
+      // Also verify full DoorBird instance resilience on a busy port: stays on monitor.cgi,
+      // writes no broken favorites/schedules, and binds automatically on recheck once free.
+      const holder: { controller: ReadableStreamDefaultController<Uint8Array> | null } = {
+        controller: null,
+      };
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          holder.controller = c;
+        },
+      });
+      const station = createSimulatedStation({
+        schedules: [
+          { input: 'doorbell', param: '1', output: [] },
+          { input: 'motion', param: '', output: [] },
+        ],
+      });
+      const integration = createDoorBirdIntegration({
+        startCallbackServer: (opts) => startCallbackServer({ ...opts, hub, allowedHost: '127.0.0.1' }),
+      });
+      const ctx = station.makeContext({
+        listenerPorts: [busyPort],
+        localAddress: '127.0.0.1',
+        monitorStream: stream,
+      });
+      const ev = recordEvents();
+      const inst = await integration.start(ctx, SAMPLE_CONFIG, ev);
+      await flushMicrotasks();
+
+      try {
+        expect(hub.activeServerCount()).toBe(0);
+        expect(Object.keys(station.favorites)).toEqual([]);
+
+        // monitor.cgi still delivers rings while callback port is occupied.
+        holder.controller?.enqueue(new TextEncoder().encode('--ioboundary\r\n\r\ndoorbell:H\r\n'));
+        await flushMicrotasks();
+        expect(ev.pressed.filter((e) => e.kind === 'ring')).toHaveLength(1);
+        holder.controller?.enqueue(new TextEncoder().encode('--ioboundary\r\n\r\ndoorbell:L\r\n'));
+        await flushMicrotasks();
+
+        // Free the port; next periodic recheck binds busyPort and delivers HTTP callback rings.
+        await new Promise<void>((resolve) => blocker.close(() => resolve()));
+        const steps = Math.ceil(CALLBACK_RECHECK_INTERVAL_MS / HEALTH_POLL_INTERVAL_MS) + 1;
+        for (let i = 0; i < steps; i++) {
+          ctx.advance(HEALTH_POLL_INTERVAL_MS);
+          await flushMicrotasks();
+        }
+        await hub.waitForPort(busyPort);
+        await flushMicrotasks();
+
+        expect(hub.activeServerCount()).toBe(1);
+        const bellUrl = `http://127.0.0.1:${busyPort}/doorbird/${TOKEN_A}/doorbell/1`;
+        expect(Object.values(station.favorites).some((f) => f.value === bellUrl)).toBe(true);
+        expect((await fetch(bellUrl)).status).toBe(204);
+        expect(ev.pressed.filter((e) => e.kind === 'ring')).toHaveLength(2);
+      } finally {
+        await inst.stop();
+      }
+      expect(hub.activeServerCount()).toBe(0);
+    } finally {
+      blocker.close();
+      await unregA();
+      await unregB();
     }
   });
 });

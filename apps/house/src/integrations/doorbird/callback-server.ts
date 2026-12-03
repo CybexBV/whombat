@@ -1,7 +1,8 @@
-// Small local HTTP callback server for DoorBird HTTP favorite pushes.
-// Binds a port from the house service's listener block, accepts callbacks only from the station's
-// own IP address, validates a per-instance random path token in constant time, never throws on
-// malformed percent-encoding, and closes cleanly on stop() or ctx.signal abort.
+// Shared per-port local HTTP callback listener for DoorBird HTTP favorite pushes.
+// Listener ports are allocated per integration (not per instance), so every DoorBird instance shares
+// one ref-counted HTTP server per port at module level, routed by each instance's random path token
+// (`/doorbird/<token>/...`). Each registration validates its own station IP, never throws on malformed
+// percent-encoding, removes only its own entry on unregister, and drops broken servers on late listen errors.
 import { timingSafeEqual } from 'node:crypto';
 import dns from 'node:dns/promises';
 import http from 'node:http';
@@ -19,6 +20,34 @@ export interface CallbackServer {
 
 export type HostAddressResolver = (host: string) => Promise<string[]>;
 
+export interface CallbackRegistration {
+  /** Per-instance random path token routed under `/doorbird/<token>/...`. */
+  token: string;
+  /** Station host (IP literal or hostname) whose requests are allowed to trigger callbacks. */
+  allowedHost: string;
+  onEvent: (event: DoorBirdCallbackEvent) => void;
+  onListenError?: (err: Error) => void;
+  resolveHostAddresses?: HostAddressResolver;
+  log?: IntegrationContext['log'];
+}
+
+export interface CallbackHubOptions {
+  bindHost?: string;
+}
+
+export interface DoorBirdCallbackHub {
+  /**
+   * Registers one DoorBird instance on the shared HTTP listener for `port`.
+   * Starts the port's HTTP server on first registration and closes it when the last registration unregisters.
+   * The returned unregister function removes only this exact registration.
+   */
+  register(port: number, registration: CallbackRegistration): () => Promise<void>;
+  /** Resolves with the bound TCP port once listening, or rejects on listen failure. */
+  waitForPort(port: number): Promise<number>;
+  /** Number of currently open port servers managed by this hub. */
+  activeServerCount(): number;
+}
+
 export interface StartCallbackServerOptions {
   port: number;
   localAddress: string;
@@ -27,13 +56,34 @@ export interface StartCallbackServerOptions {
   bindHost?: string;
   token: string;
   onEvent: (event: DoorBirdCallbackEvent) => void;
+  onListenError?: (err: Error) => void;
   log: IntegrationContext['log'];
   resolveHostAddresses?: HostAddressResolver;
+  hub?: DoorBirdCallbackHub;
 }
 
 export type CallbackServerFactory = (options: StartCallbackServerOptions) => Promise<CallbackServer>;
 
 const HOST_CACHE_TTL_MS = 60_000;
+
+interface StoredEntry {
+  key: string;
+  entry: CallbackRegistration;
+  log: IntegrationContext['log'];
+  isAllowedPeer: (remoteAddress: string | undefined) => Promise<boolean>;
+}
+
+interface PortServerState {
+  port: number;
+  server: http.Server;
+  entries: Map<string, StoredEntry>;
+  listening: boolean;
+  closed: boolean;
+  ready: Promise<number>;
+  closePromise: Promise<void> | null;
+}
+
+const sharedServersByPort = new Map<number, PortServerState>();
 
 function formatUrlHost(address: string): string {
   return address.includes(':') && !address.startsWith('[') ? `[${address}]` : address;
@@ -65,14 +115,9 @@ function tokensMatch(actual: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-/**
- * Parses an incoming DoorBird callback path (`/doorbird/<token>/motion` or
- * `/doorbird/<token>/doorbell/<param>`). Returns null on malformed percent-encoding or bad paths.
- */
-export function parseCallbackPath(
+function parseCallbackRequest(
   rawUrl: string | undefined,
-  expectedToken: string,
-): DoorBirdCallbackEvent | null {
+): { token: string; event: DoorBirdCallbackEvent } | null {
   if (!rawUrl) return null;
   let pathname: string;
   try {
@@ -85,11 +130,11 @@ export function parseCallbackPath(
   if (parts[0] !== 'doorbird') return null;
 
   const token = parts[1] ?? '';
-  if (!tokensMatch(token, expectedToken)) return null;
+  if (!token) return null;
 
   const kind = parts[2];
   if (kind === 'motion' && parts.length === 3) {
-    return { kind: 'motion' };
+    return { token, event: { kind: 'motion' } };
   }
   if (kind === 'doorbell') {
     let rawParam = '1';
@@ -101,9 +146,22 @@ export function parseCallbackPath(
       }
     }
     if (!rawParam || rawParam.length > 32) return null;
-    return { kind: 'doorbell', param: rawParam };
+    return { token, event: { kind: 'doorbell', param: rawParam } };
   }
   return null;
+}
+
+/**
+ * Parses an incoming DoorBird callback path (`/doorbird/<token>/motion` or
+ * `/doorbird/<token>/doorbell/<param>`). Returns null on malformed percent-encoding or bad paths.
+ */
+export function parseCallbackPath(
+  rawUrl: string | undefined,
+  expectedToken: string,
+): DoorBirdCallbackEvent | null {
+  const parsed = parseCallbackRequest(rawUrl);
+  if (!parsed || !tokensMatch(parsed.token, expectedToken)) return null;
+  return parsed.event;
 }
 
 async function defaultResolveHostAddresses(host: string): Promise<string[]> {
@@ -111,14 +169,17 @@ async function defaultResolveHostAddresses(host: string): Promise<string[]> {
   return records.map((r) => r.address);
 }
 
-/** Starts the lightweight HTTP callback server on the allocated listener port. */
-export async function startCallbackServer(options: StartCallbackServerOptions): Promise<CallbackServer> {
-  const normalizedAllowed = normalizeIpAddress(options.allowedHost);
+function createPeerChecker(
+  allowedHost: string,
+  log: IntegrationContext['log'],
+  resolveHostAddresses?: HostAddressResolver,
+): (remoteAddress: string | undefined) => Promise<boolean> {
+  const normalizedAllowed = normalizeIpAddress(allowedHost);
   const allowedIsIp = normalizedAllowed !== null && net.isIP(normalizedAllowed) !== 0;
-  const resolveHost = options.resolveHostAddresses ?? defaultResolveHostAddresses;
+  const resolveHost = resolveHostAddresses ?? defaultResolveHostAddresses;
   let cachedResolved: { expiresAt: number; ips: Set<string> } | null = null;
 
-  const isAllowedPeer = async (remoteAddress: string | undefined): Promise<boolean> => {
+  return async (remoteAddress: string | undefined): Promise<boolean> => {
     const peer = normalizeIpAddress(remoteAddress);
     if (!peer || !normalizedAllowed) return false;
     if (allowedIsIp) return peer === normalizedAllowed;
@@ -126,7 +187,7 @@ export async function startCallbackServer(options: StartCallbackServerOptions): 
     const now = Date.now();
     if (!cachedResolved || now >= cachedResolved.expiresAt) {
       try {
-        const addrs = await resolveHost(options.allowedHost);
+        const addrs = await resolveHost(allowedHost);
         const ips = new Set<string>();
         for (const a of addrs) {
           const norm = normalizeIpAddress(a);
@@ -134,8 +195,8 @@ export async function startCallbackServer(options: StartCallbackServerOptions): 
         }
         cachedResolved = { expiresAt: now + HOST_CACHE_TTL_MS, ips };
       } catch (err) {
-        options.log.warn('doorbird: unable to resolve station hostname for callback check', {
-          host: options.allowedHost,
+        log.warn('doorbird: unable to resolve station hostname for callback check', {
+          host: allowedHost,
           error: err instanceof Error ? err.message : String(err),
         });
         return false;
@@ -143,17 +204,60 @@ export async function startCallbackServer(options: StartCallbackServerOptions): 
     }
     return cachedResolved.ips.has(peer);
   };
+}
+
+function findEntryByToken(entries: ReadonlyMap<string, StoredEntry>, token: string): StoredEntry | null {
+  for (const stored of entries.values()) {
+    if (tokensMatch(token, stored.entry.token)) return stored;
+  }
+  return null;
+}
+
+function closePortServer(
+  serversByPort: Map<number, PortServerState>,
+  port: number,
+  state: PortServerState,
+): Promise<void> {
+  if (serversByPort.get(port) === state) {
+    serversByPort.delete(port);
+  }
+  if (state.closePromise) return state.closePromise;
+  state.closed = true;
+  state.closePromise = new Promise<void>((resolve) => {
+    try {
+      state.server.closeAllConnections?.();
+      state.server.close(() => resolve());
+    } catch {
+      resolve();
+    }
+  });
+  return state.closePromise;
+}
+
+function ensurePortServer(
+  serversByPort: Map<number, PortServerState>,
+  port: number,
+  log: IntegrationContext['log'],
+  opts?: CallbackHubOptions,
+): PortServerState | null {
+  const existing = serversByPort.get(port);
+  if (existing && !existing.closed) return existing;
+
+  const entries = new Map<string, StoredEntry>();
+
+  let resolveReady: (boundPort: number) => void = () => {};
+  let rejectReady: (err: Error) => void = () => {};
+  const ready = new Promise<number>((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  // Prevent unhandled rejection when a caller relies on `onListenError` instead of awaiting `waitForPort`.
+  ready.catch(() => {});
 
   const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const method = (req.method ?? 'GET').toUpperCase();
     // Drain any unexpected body so connections can close cleanly.
     req.resume();
-
-    if (!(await isAllowedPeer(req.socket.remoteAddress))) {
-      res.statusCode = 403;
-      res.end();
-      return;
-    }
 
     if (method !== 'GET' && method !== 'POST') {
       res.statusCode = 405;
@@ -161,8 +265,28 @@ export async function startCallbackServer(options: StartCallbackServerOptions): 
       return;
     }
 
-    const event = parseCallbackPath(req.url, options.token);
-    if (!event) {
+    const parsed = parseCallbackRequest(req.url);
+    if (!parsed) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+
+    const stored = findEntryByToken(entries, parsed.token);
+    if (!stored) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+
+    if (!(await stored.isAllowedPeer(req.socket.remoteAddress))) {
+      res.statusCode = 403;
+      res.end();
+      return;
+    }
+
+    // Recheck registration after awaiting hostname lookup so an unregistered instance never fires.
+    if (entries.get(stored.key) !== stored) {
       res.statusCode = 404;
       res.end();
       return;
@@ -171,9 +295,9 @@ export async function startCallbackServer(options: StartCallbackServerOptions): 
     res.statusCode = 204;
     res.end();
     try {
-      options.onEvent(event);
+      stored.entry.onEvent(parsed.event);
     } catch (err) {
-      options.log.error('doorbird: callback handler failed', {
+      stored.log.error('doorbird: callback handler failed', {
         error: err instanceof Error ? err.message : String(err),
       });
     }
@@ -181,7 +305,7 @@ export async function startCallbackServer(options: StartCallbackServerOptions): 
 
   const server = http.createServer((req, res) => {
     void handleRequest(req, res).catch((err: unknown) => {
-      options.log.error('doorbird: callback request failed', {
+      log.error('doorbird: callback request failed', {
         error: err instanceof Error ? err.message : String(err),
       });
       if (!res.writableEnded) {
@@ -195,29 +319,174 @@ export async function startCallbackServer(options: StartCallbackServerOptions): 
   server.headersTimeout = 5_000;
   server.keepAliveTimeout = 5_000;
 
-  const bindHost = options.bindHost ?? '0.0.0.0';
-  const boundPort = await new Promise<number>((resolve, reject) => {
-    const onError = (err: Error) => {
-      server.off('listening', onListening);
-      reject(err);
-    };
-    const onListening = () => {
-      server.off('error', onError);
-      const addr = server.address();
-      if (!addr || typeof addr === 'string') {
-        reject(new Error('callback server did not bind a TCP port'));
-        return;
+  const portState: PortServerState = {
+    port,
+    server,
+    entries,
+    listening: false,
+    closed: false,
+    ready,
+    closePromise: null,
+  };
+
+  const failStartup = (err: Error) => {
+    const registered = [...portState.entries.values()];
+    void closePortServer(serversByPort, port, portState);
+    rejectReady(err);
+    for (const stored of registered) {
+      try {
+        stored.entry.onListenError?.(err);
+      } catch {
+        // Ignore callback error.
       }
-      resolve(addr.port);
-    };
-    server.once('error', onError);
-    server.once('listening', onListening);
-    server.listen(options.port, bindHost);
+    }
+  };
+
+  server.on('listening', () => {
+    if (portState.closed) {
+      try {
+        server.closeAllConnections?.();
+        server.close();
+      } catch {
+        // Ignore close errors.
+      }
+      rejectReady(new Error('doorbird callback listener closed before listening'));
+      return;
+    }
+    portState.listening = true;
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') {
+      failStartup(new Error('callback server did not bind a TCP port'));
+      return;
+    }
+    resolveReady(addr.port);
   });
+
+  server.on('error', (err) => {
+    log.warn('doorbird: callback listener failed', {
+      port,
+      error: err.message,
+    });
+    if (!portState.listening) {
+      // Late listen failure (e.g. EADDRINUSE): drop the broken server from the map so future
+      // registrations can retry once the port is free, and notify currently registered instances.
+      failStartup(err);
+    }
+  });
+
+  const bindHost = opts?.bindHost ?? '0.0.0.0';
+  try {
+    server.listen(port, bindHost);
+  } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err));
+    log.warn('doorbird: callback listener listen threw', {
+      port,
+      error: error.message,
+    });
+    portState.closed = true;
+    rejectReady(error);
+    return null;
+  }
+
+  serversByPort.set(port, portState);
+  return portState;
+}
+
+function createHubOverMap(
+  serversByPort: Map<number, PortServerState>,
+  log: IntegrationContext['log'],
+  opts?: CallbackHubOptions,
+): DoorBirdCallbackHub {
+  return {
+    register(port, registration) {
+      const state = ensurePortServer(serversByPort, port, log, opts);
+      if (!state) {
+        try {
+          registration.onListenError?.(new Error(`Unable to listen on port ${port}`));
+        } catch {
+          // Ignore callback error.
+        }
+        return async () => {};
+      }
+      const entryLog = registration.log ?? log;
+      const key = registration.token;
+      const stored: StoredEntry = {
+        key,
+        entry: registration,
+        log: entryLog,
+        isAllowedPeer: createPeerChecker(
+          registration.allowedHost,
+          entryLog,
+          registration.resolveHostAddresses,
+        ),
+      };
+      state.entries.set(key, stored);
+
+      let unregistered = false;
+      return async () => {
+        if (unregistered) return;
+        unregistered = true;
+        // Remove ONLY if this exact registration is still the active one for its token.
+        if (state.entries.get(key) === stored) {
+          state.entries.delete(key);
+        }
+        if (state.entries.size === 0 && serversByPort.get(port) === state) {
+          await closePortServer(serversByPort, port, state);
+        }
+      };
+    },
+    waitForPort(port) {
+      const state = serversByPort.get(port);
+      if (!state) return Promise.reject(new Error(`No listener active for port ${port}`));
+      return state.ready;
+    },
+    activeServerCount() {
+      return serversByPort.size;
+    },
+  };
+}
+
+/** Creates an isolated callback hub (for tests checking ref-counting and late listen errors). */
+export function createCallbackHub(
+  log: IntegrationContext['log'],
+  opts?: CallbackHubOptions,
+): DoorBirdCallbackHub {
+  return createHubOverMap(new Map<number, PortServerState>(), log, opts);
+}
+
+/** Returns the module-level ref-counted callback hub shared by all DoorBird instances on each port. */
+export function getSharedCallbackHub(
+  log: IntegrationContext['log'],
+  opts?: CallbackHubOptions,
+): DoorBirdCallbackHub {
+  return createHubOverMap(sharedServersByPort, log, opts);
+}
+
+/** Registers one DoorBird instance on the shared HTTP callback listener for its allocated port. */
+export async function startCallbackServer(options: StartCallbackServerOptions): Promise<CallbackServer> {
+  const hub =
+    options.hub ??
+    getSharedCallbackHub(options.log, options.bindHost ? { bindHost: options.bindHost } : undefined);
+
+  const unregister = hub.register(options.port, {
+    token: options.token,
+    allowedHost: options.allowedHost,
+    onEvent: options.onEvent,
+    onListenError: options.onListenError,
+    resolveHostAddresses: options.resolveHostAddresses,
+    log: options.log,
+  });
+
+  let boundPort: number;
+  try {
+    boundPort = await hub.waitForPort(options.port);
+  } catch (err) {
+    await unregister();
+    throw err;
+  }
 
   const urlHost = formatUrlHost(options.localAddress);
   const base = `http://${urlHost}:${boundPort}/doorbird/${options.token}`;
-  let closed = false;
 
   return {
     port: boundPort,
@@ -228,14 +497,7 @@ export async function startCallbackServer(options: StartCallbackServerOptions): 
     urlForMotion() {
       return `${base}/motion`;
     },
-    async close() {
-      if (closed) return;
-      closed = true;
-      await new Promise<void>((resolve) => {
-        server.closeAllConnections?.();
-        server.close(() => resolve());
-      });
-    },
+    close: unregister,
   };
 }
 

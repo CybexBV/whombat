@@ -21,6 +21,7 @@ import type {
 import {
   type CallbackServer,
   type CallbackServerFactory,
+  type DoorBirdCallbackHub,
   resolveLocalAddress,
   startCallbackServer,
 } from './callback-server.js';
@@ -80,6 +81,7 @@ import {
 
 export interface DoorBirdRuntimeDeps {
   startCallbackServer?: CallbackServerFactory;
+  callbackHub?: DoorBirdCallbackHub;
   resolveLocalAddress?: (ctx: IntegrationContext) => string | null;
 }
 
@@ -645,7 +647,11 @@ export async function startDoorBird(
       return;
     }
 
-    if (callbackServer && callbackServer.localAddress !== localAddress) {
+    if (
+      callbackServer &&
+      (callbackServer.localAddress !== localAddress ||
+        (allocatedPort !== 0 && callbackServer.port !== allocatedPort))
+    ) {
       await closeCallbackServer();
     }
 
@@ -659,6 +665,7 @@ export async function startDoorBird(
           token: config.callbackToken,
           onEvent: handleCallbackEvent,
           log: ctx.log,
+          ...(deps.callbackHub ? { hub: deps.callbackHub } : {}),
         });
         if (stopped) {
           await server.close();
