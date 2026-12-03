@@ -35,7 +35,7 @@ import { invalidateFinance } from '../query/finance';
 import { endpointKey } from '../query/keys';
 import { useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
-import type { ChunkSource, UploadProgress } from '../session/types';
+import { type ChunkSource, StreamError, type UploadProgress } from '../session/types';
 import {
   attemptKeys,
   type FinanceChart,
@@ -567,6 +567,69 @@ export function useFinanceCsv(burrow: string) {
   return useMemo(
     () => async (query: CallInput<typeof f.exportsCsv>['query']) =>
       okOrThrow(await client.request(f.exportsCsv, { params: { burrow }, query })),
+    [client, burrow],
+  );
+}
+
+/** A sink receiving chunks of a streamed Finance period package ZIP. */
+export interface FinancePackageSink {
+  write(chunk: Uint8Array): Promise<void> | void;
+  close(): Promise<void> | void;
+  abort(): Promise<void> | void;
+}
+
+export interface FinancePackageDownloadResult {
+  name: string | null;
+  size: number;
+  sha256: string | null;
+}
+
+/**
+ * Streams a period package ZIP (`finance.exportsPackage`, session minor 46) directly into `sink` without
+ * buffering the whole archive in memory or hitting the 64 MiB single-call export cap.
+ */
+export function useFinancePeriodPackage(burrow: string) {
+  const { client } = useWhombat();
+  return useMemo(
+    () =>
+      async (
+        query: CallInput<typeof f.exportsPackage>['query'],
+        sink: FinancePackageSink,
+        options: { signal?: AbortSignal; onProgress?: (bytes: number) => void } = {},
+      ): Promise<FinancePackageDownloadResult> => {
+        const stream = await client.session.openResource(
+          {
+            kind: 'export',
+            op: f.exportsPackage.id,
+            input: { params: { burrow }, query },
+          },
+          options.signal ? { signal: options.signal } : {},
+        );
+        let total = 0;
+        let finished = false;
+        try {
+          for await (const chunk of stream.chunks) {
+            await sink.write(chunk);
+            total += chunk.byteLength;
+            options.onProgress?.(total);
+          }
+          const done = stream.summary();
+          if (done && done.size !== total) {
+            throw new StreamError('integrity', 'The period package wasn’t complete.');
+          }
+          await sink.close();
+          finished = true;
+          return {
+            name: stream.meta.name,
+            size: total,
+            sha256: done?.sha256 ?? null,
+          };
+        } catch (err) {
+          stream.cancel();
+          if (!finished) await Promise.resolve(sink.abort()).catch(() => {});
+          throw err;
+        }
+      },
     [client, burrow],
   );
 }

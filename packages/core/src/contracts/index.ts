@@ -99,6 +99,7 @@ export * from './files.js';
 export * from './finance.js';
 export * from './finance-answers.js';
 export * from './finance-mail.js';
+export * from './finance-package.js';
 export * from './finance-pays-item.js';
 export * from './finance-todo.js';
 export * from './findmy-timeline.js';

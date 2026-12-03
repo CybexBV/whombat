@@ -201,3 +201,16 @@
   gap: 8px;
   margin-left: auto;
 }
+
+.packageStatus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  color: var(--ink2);
+  font-size: 13.5px;
+}

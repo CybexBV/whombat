@@ -1399,6 +1399,20 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           ].join('\n') + '\n',
         );
       }
+      case f.exportsPackage.id: {
+        const period = q('period') ?? vatPeriodOf(today(), 'quarter');
+        // Minimal valid empty ZIP archive (22-byte EOCD) for fixture downloads.
+        const emptyZip = new Uint8Array([
+          0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        return new Response(emptyZip, {
+          status: 200,
+          headers: {
+            'content-type': 'application/zip',
+            'content-disposition': `attachment; filename="finance-package-fixture-${period}.zip"`,
+          },
+        });
+      }
       case f.mailSourcesList.id:
         return json({ sources: world.mail });
       case f.mailSourcesFolders.id:

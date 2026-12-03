@@ -14,6 +14,7 @@ import {
   useFinanceComparison,
   useFinanceCsv,
   useFinanceDocument,
+  useFinancePeriodPackage,
   useFinanceTrialBalance,
 } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
@@ -21,9 +22,14 @@ import type { ComparisonRow, FinanceAdministration, OpenItem, VatRubric } from '
 import { api, type FinanceCsvReport as CsvReports } from '@whombat/core/contracts';
 import { fiscalYearOf, fiscalYearRange, periodRange, rubricColumns } from '@whombat/core/finance';
 import { formatLocaleNumber } from '@whombat/core/i18n';
-import { FINANCE_ANSWERS_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_ANSWERS_MINOR,
+  FINANCE_PERIOD_PACKAGE_MINOR,
+  FINANCE_TODO_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { Check, Ellipsis, Info } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -37,6 +43,12 @@ import { Ledger } from './Ledger';
 import { comparisonSources, comparisonState, daysLate, fiscalYearsSince, periodsSince } from './model';
 import { ProfitLoss } from './ProfitLoss';
 import { Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
+import {
+  openPackageSink,
+  packageDownloadFileName,
+  packagePeriodFor,
+  packageSaveMethod,
+} from './periodPackage';
 import { FINANCE_REPORTS, type FinanceReport, type FinanceSearch, STAGING } from './search';
 import { notEuro, VatReturn } from './VatReturn';
 
@@ -80,15 +92,21 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     admins[0] ??
     null;
   const protocol = useSessionProtocol();
-  // Profit and loss as CSV is a newer box's; For your accountant is C1 (minor 40+).
+  // Profit and loss as CSV is a newer box's; For your accountant is C1 (minor 40+); Period package is minor 46+.
   const plCsv = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
+  const packageOn = protocolAtLeast(protocol, FINANCE_PERIOD_PACKAGE_MINOR);
   const reports = answersOn ? FINANCE_REPORTS : FINANCE_REPORTS.filter((r) => r !== 'accountant');
   const report: FinanceReport =
     search.report && (answersOn || search.report !== 'accountant') ? search.report : 'profit_loss';
   const csv = useFinanceCsv(burrow);
+  const downloadPackage = useFinancePeriodPackage(burrow);
   const [menu, setMenu] = useState(false);
   const [csvFailed, setCsvFailed] = useState(false);
+  const [pkgBusy, setPkgBusy] = useState(false);
+  const [pkgFailed, setPkgFailed] = useState(false);
+  const pkgAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => pkgAbortRef.current?.abort(), []);
   if (!admin) return <div className={fin.body} />;
   const day = today();
   // Every period since the books' first day, so an older quarter or year opens from the picker too.
@@ -118,6 +136,8 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   }));
   const csvName = CSV_NAMES[report];
   const canCsv = !!csvName && (report !== 'profit_loss' || plCsv);
+  const pkgPeriod = packagePeriodFor(period, report, day, admin);
+  const showMenu = canCsv || packageOn;
   // All bookings keeps months of its own: crossing into it or out of it starts with no period.
   const choose = (r: FinanceReport) =>
     onSearch({
@@ -144,6 +164,34 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       );
     } catch {
       setCsvFailed(true);
+    }
+  };
+
+  const exportPackage = async () => {
+    setMenu(false);
+    setPkgFailed(false);
+    if (pkgBusy) return;
+    const fileName = packageDownloadFileName(admin.name, pkgPeriod);
+    let sink: Awaited<ReturnType<typeof openPackageSink>>;
+    try {
+      sink = await openPackageSink(packageSaveMethod(), fileName, t('fin.rep.packageFileDescription'));
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      setPkgFailed(true);
+      return;
+    }
+    const ac = new AbortController();
+    pkgAbortRef.current = ac;
+    setPkgBusy(true);
+    try {
+      await downloadPackage({ administrationId: admin.id, period: pkgPeriod }, sink, { signal: ac.signal });
+    } catch (err) {
+      if (!ac.signal.aborted && (err as { name?: string })?.name !== 'AbortError') {
+        setPkgFailed(true);
+      }
+    } finally {
+      if (pkgAbortRef.current === ac) pkgAbortRef.current = null;
+      setPkgBusy(false);
     }
   };
 
@@ -197,7 +245,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
               }
             />
           )}
-          {canCsv ? (
+          {showMenu ? (
             <span className={fin.menuWrap}>
               <button
                 type="button"
@@ -211,9 +259,22 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
               </button>
               {menu ? (
                 <span className={fin.menu} role="menu">
-                  <button type="button" role="menuitem" onClick={() => void exportCsv()} data-export-csv="">
-                    {t('fin.rep.export')}
-                  </button>
+                  {canCsv ? (
+                    <button type="button" role="menuitem" onClick={() => void exportCsv()} data-export-csv="">
+                      {t('fin.rep.export')}
+                    </button>
+                  ) : null}
+                  {packageOn ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={pkgBusy}
+                      onClick={() => void exportPackage()}
+                      data-export-package={pkgPeriod}
+                    >
+                      {t('fin.rep.package', { period: fmt.period(pkgPeriod) })}
+                    </button>
+                  ) : null}
                 </span>
               ) : null}
             </span>
@@ -221,6 +282,23 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
         </span>
       </div>
       {csvFailed ? <p className={fin.formError}>{t('fin.rep.exportFailed')}</p> : null}
+      {pkgBusy ? (
+        <div className={ans.packageStatus} role="status" data-package-busy="">
+          <span>{t('fin.rep.packageBusy', { period: fmt.period(pkgPeriod) })}</span>
+          <button
+            type="button"
+            className={cx(fin.btn, fin.small)}
+            onClick={() => pkgAbortRef.current?.abort()}
+          >
+            {t('fin.cancel')}
+          </button>
+        </div>
+      ) : null}
+      {pkgFailed ? (
+        <p className={fin.formError} data-package-error="">
+          {t('fin.rep.packageFailed')}
+        </p>
+      ) : null}
       {report === 'profit_loss' ? (
         <ProfitLoss
           burrow={burrow}

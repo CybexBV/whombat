@@ -69,6 +69,7 @@ export const FINANCE_SETTINGS = {
   'finance.differencesExplain': NONE,
   'finance.referenceSetVat': NONE,
   'finance.exportsCsv': NONE,
+  'finance.exportsPackage': NONE,
   'finance.mailSourcesList': NONE,
   'finance.mailSourcesFolders': NONE,
   'finance.mailSourcesUpsert': NONE,

@@ -10,7 +10,17 @@
  * or in none), a ledger is read page after page to its end, the VAT return holds every line it waits on, and a file
  * with more lines than one file holds is refused (`too_large`) rather than cut off.
  */
-import { type AccountantReportItem, type PeriodKey, toCsv, type VatFiling } from '@whombat/core';
+import {
+  type AccountantReportItem,
+  type FinanceAccountantReport,
+  type FinanceComparison,
+  type OpenItem,
+  type PeriodKey,
+  type TrialBalance,
+  toCsv,
+  type VatFiling,
+  type VatReport,
+} from '@whombat/core';
 import {
   currencyExponent,
   formatFiscalYearLabel,
@@ -49,7 +59,264 @@ export interface CsvQuery {
   accountCode?: string;
 }
 
-type Cell = string | number | null;
+export type CsvCell = string | number | null;
+type Cell = CsvCell;
+
+export interface JournalCsvLineInput {
+  number: number;
+  date: string;
+  kind: string;
+  entry: string;
+  lineNo: number;
+  code: string;
+  account: string;
+  description: string;
+  debit: number;
+  credit: number;
+  vatCode: string | null;
+  vatRate: string | null;
+  vatBase: number | null;
+  itemRef: string | null;
+  documentId: string | null;
+  bankLineId: string | null;
+  entryId: string;
+  reverses: string | null;
+}
+
+export const JOURNAL_CSV_HEADER: readonly CsvCell[] = [
+  'entry',
+  'date',
+  'kind',
+  'entry description',
+  'line',
+  'account',
+  'account name',
+  'description',
+  'debit',
+  'credit',
+  'vat code',
+  'vat rate',
+  'vat base',
+  'open item',
+  'document id',
+  'bank line id',
+  'entry id',
+  'reverses entry id',
+];
+
+export function journalCsvRow(l: JournalCsvLineInput, exp: number): CsvCell[] {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  return [
+    l.number,
+    l.date,
+    l.kind,
+    l.entry,
+    l.lineNo,
+    l.code,
+    l.account,
+    l.description,
+    money(l.debit),
+    money(l.credit),
+    l.vatCode,
+    l.vatRate,
+    money(l.vatBase),
+    l.itemRef,
+    l.documentId,
+    l.bankLineId,
+    l.entryId,
+    l.reverses,
+  ];
+}
+
+export function formatProfitLossCsv(tb: TrialBalance, exp: number): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  const pl = profitAndLoss(tb);
+  return toCsv([
+    ['account', 'name', 'type', 'amount'],
+    ...[...pl.revenue, ...pl.expenses].map((r) => [r.code, r.name, r.type, money(r.amount)]),
+    ['total revenue', null, 'revenue', money(pl.totalRevenue)],
+    ['total expenses', null, 'expense', money(pl.totalExpenses)],
+    ['result', null, null, money(pl.result)],
+  ]);
+}
+
+export function formatTrialBalanceCsv(tb: TrialBalance, exp: number): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  return toCsv([
+    ['account', 'name', 'type', 'rgs code', 'opening', 'debit', 'credit', 'closing'],
+    ...tb.rows.map((r) => [
+      r.code,
+      r.name,
+      r.type,
+      r.rgsCode,
+      money(r.opening),
+      money(r.debit),
+      money(r.credit),
+      money(r.closing),
+    ]),
+    ['total', null, null, null, null, money(tb.totals.debit), money(tb.totals.credit), null],
+  ]);
+}
+
+export function formatOpenItemsCsv(items: readonly OpenItem[], exp: number): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  const ordered = [
+    ...items.filter((i) => i.documentKind !== 'receipt'),
+    ...items.filter((i) => i.documentKind === 'receipt'),
+  ];
+  return toCsv([
+    [
+      'section',
+      'side',
+      'document kind',
+      'counterparty',
+      'invoice number',
+      'document',
+      'date',
+      'original',
+      'open',
+      'open item',
+      'dossier id',
+    ],
+    ...ordered.map((i) => {
+      const docDate = i.documentDate ?? i.entryDate;
+      const kindLabel = i.documentKind ? (CSV_DOCUMENT_KIND[i.documentKind] ?? 'Document') : null;
+      const document = i.invoiceNumber ?? [kindLabel, docDate].filter(Boolean).join(' · ');
+      const section =
+        i.documentKind === 'receipt'
+          ? 'receipts without a payment yet'
+          : i.side === 'receivable'
+            ? 'owed to you'
+            : 'you owe';
+      return [
+        section,
+        i.side,
+        i.documentKind,
+        i.counterpartyName,
+        i.invoiceNumber,
+        document,
+        docDate,
+        money(i.original),
+        money(i.open),
+        isDossierItemRef(i.itemRef) ? null : i.itemRef,
+        i.dossierId,
+      ];
+    }),
+  ]);
+}
+
+export function formatVatCsv(
+  vat: Pick<VatReport, 'rubrics'>,
+  review: readonly { reason: string; lineId: string }[],
+  filing: VatFiling | null,
+  cashScheme: boolean | null,
+  exp: number,
+): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  const filingNote = vatFilingReportNote(filing, cashScheme);
+  const filingRow: Cell[][] = filingNote
+    ? [['vat filing', filing ?? null, null, null, null, null, filingNote]]
+    : [];
+  return toCsv([
+    ['rubric', 'base', 'vat', 'base whole euros', 'vat whole euros', 'lines', 'coverage'],
+    ...filingRow,
+    ...vat.rubrics.map((r) => [
+      r.rubric,
+      money(r.base),
+      money(r.vat),
+      r.baseWhole,
+      r.vatWhole,
+      r.lineCount,
+      r.coverage ?? null,
+    ]),
+    ...review.map((r) => ['to review', null, null, null, null, null, `${r.reason} ${r.lineId}`]),
+  ]);
+}
+
+export function formatComparisonCsv(view: FinanceComparison, exp: number): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  // While the accountant's figures are half imported the file says so, rather than compare with half of them.
+  const waiting = view.waiting
+    ? [['import', view.waiting.importId, null, null, null, null, `import_${view.waiting.status}`]]
+    : [];
+  return toCsv([
+    ['scope', 'key', 'name', 'whombat', 'accountant', 'difference', 'status'],
+    ...waiting,
+    ...view.rows.map((r) => [
+      r.scope,
+      r.key,
+      r.name,
+      money(r.ours),
+      money(r.theirs),
+      money(r.difference),
+      r.status,
+    ]),
+  ]);
+}
+
+export function formatAccountantCsv(rep: FinanceAccountantReport, exp: number): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  const header: Cell[] = [
+    'section',
+    'date',
+    'entry',
+    'account',
+    'period',
+    'debit',
+    'credit',
+    'amount',
+    'reference',
+    'description',
+    'note',
+  ];
+  const noteRows: Cell[][] = [];
+  if (rep.suspenseZeroHint) {
+    noteRows.push([
+      'note',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      'Suspense is zero: check that these lines are cleared.',
+    ]);
+  }
+  if (rep.suspensePairedByAmount) {
+    noteRows.push([
+      'note',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      'Cleared suspense lines are paired by amount.',
+    ]);
+  }
+  if (rep.korTurnoverNote) {
+    noteRows.push([
+      'note',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+    ]);
+  }
+  return toCsv([header, ...noteRows, ...rep.items.map((item) => accountantItemCsvRow(item, money))]);
+}
 
 /** How a file is read: the lines of a ledger page, and the most lines a journal or ledger file holds. */
 export interface CsvLimits {
@@ -171,16 +438,10 @@ async function csvOf(
   switch (query.report) {
     case 'profit_loss': {
       // The trial balance's days and figures, so the two files always agree.
-      const pl = profitAndLoss(await trialBalance(db, administration, from, to));
-      rows = [
-        ['account', 'name', 'type', 'amount'],
-        ...[...pl.revenue, ...pl.expenses].map((r) => [r.code, r.name, r.type, money(r.amount)]),
-        ['total revenue', null, 'revenue', money(pl.totalRevenue)],
-        ['total expenses', null, 'expense', money(pl.totalExpenses)],
-        ['result', null, null, money(pl.result)],
-      ];
-      name = `profit-loss-${span}`;
-      break;
+      return {
+        csv: formatProfitLossCsv(await trialBalance(db, administration, from, to), exp),
+        fileName: `finance-profit-loss-${span}.csv`,
+      };
     }
     case 'journal': {
       const lines = await db
@@ -217,48 +478,7 @@ async function csvOf(
         .orderBy(asc(financeEntries.number), asc(financeLines.lineNo))
         .limit(limits.maxRows + 1);
       if (lines.length > limits.maxRows) tooManyLines();
-      rows = [
-        [
-          'entry',
-          'date',
-          'kind',
-          'entry description',
-          'line',
-          'account',
-          'account name',
-          'description',
-          'debit',
-          'credit',
-          'vat code',
-          'vat rate',
-          'vat base',
-          'open item',
-          'document id',
-          'bank line id',
-          'entry id',
-          'reverses entry id',
-        ],
-        ...lines.map((l) => [
-          l.number,
-          l.date,
-          l.kind,
-          l.entry,
-          l.lineNo,
-          l.code,
-          l.account,
-          l.description,
-          money(l.debit),
-          money(l.credit),
-          l.vatCode,
-          l.vatRate,
-          money(l.vatBase),
-          l.itemRef,
-          l.documentId,
-          l.bankLineId,
-          l.entryId,
-          l.reverses,
-        ]),
-      ];
+      rows = [[...JOURNAL_CSV_HEADER], ...lines.map((l) => journalCsvRow(l, exp))];
       name = `journal-${span}`;
       break;
     }
@@ -290,71 +510,16 @@ async function csvOf(
       break;
     }
     case 'trial_balance': {
-      const tb = await trialBalance(db, administration, from, to);
-      rows = [
-        ['account', 'name', 'type', 'rgs code', 'opening', 'debit', 'credit', 'closing'],
-        ...tb.rows.map((r) => [
-          r.code,
-          r.name,
-          r.type,
-          r.rgsCode,
-          money(r.opening),
-          money(r.debit),
-          money(r.credit),
-          money(r.closing),
-        ]),
-        ['total', null, null, null, null, money(tb.totals.debit), money(tb.totals.credit), null],
-      ];
-      name = `trial-balance-${span}`;
-      break;
+      return {
+        csv: formatTrialBalanceCsv(await trialBalance(db, administration, from, to), exp),
+        fileName: `finance-trial-balance-${span}.csv`,
+      };
     }
     case 'open_items': {
-      const items = await openItems(db, [administration.id], { at: to });
-      const ordered = [
-        ...items.filter((i) => i.documentKind !== 'receipt'),
-        ...items.filter((i) => i.documentKind === 'receipt'),
-      ];
-      rows = [
-        [
-          'section',
-          'side',
-          'document kind',
-          'counterparty',
-          'invoice number',
-          'document',
-          'date',
-          'original',
-          'open',
-          'open item',
-          'dossier id',
-        ],
-        ...ordered.map((i) => {
-          const docDate = i.documentDate ?? i.entryDate;
-          const kindLabel = i.documentKind ? (CSV_DOCUMENT_KIND[i.documentKind] ?? 'Document') : null;
-          const document = i.invoiceNumber ?? [kindLabel, docDate].filter(Boolean).join(' · ');
-          const section =
-            i.documentKind === 'receipt'
-              ? 'receipts without a payment yet'
-              : i.side === 'receivable'
-                ? 'owed to you'
-                : 'you owe';
-          return [
-            section,
-            i.side,
-            i.documentKind,
-            i.counterpartyName,
-            i.invoiceNumber,
-            document,
-            docDate,
-            money(i.original),
-            money(i.open),
-            isDossierItemRef(i.itemRef) ? null : i.itemRef,
-            i.dossierId,
-          ];
-        }),
-      ];
-      name = `open-items-${to}`;
-      break;
+      return {
+        csv: formatOpenItemsCsv(await openItems(db, [administration.id], { at: to }), exp),
+        fileName: `finance-open-items-${to}.csv`,
+      };
     }
     case 'vat': {
       const period = needPeriod();
@@ -363,26 +528,10 @@ async function csvOf(
       const { report: vat, review } = await vatReturnWhole(db, administration, period);
       if (review.length > limits.maxRows) tooManyLines();
       const filing = (administration.vatFiling as VatFiling | null) ?? null;
-      const filingNote = vatFilingReportNote(filing, administration.vatCashScheme);
-      const filingRow: Cell[][] = filingNote
-        ? [['vat filing', filing ?? null, null, null, null, null, filingNote]]
-        : [];
-      rows = [
-        ['rubric', 'base', 'vat', 'base whole euros', 'vat whole euros', 'lines', 'coverage'],
-        ...filingRow,
-        ...vat.rubrics.map((r) => [
-          r.rubric,
-          money(r.base),
-          money(r.vat),
-          r.baseWhole,
-          r.vatWhole,
-          r.lineCount,
-          r.coverage ?? null,
-        ]),
-        ...review.map((r) => ['to review', null, null, null, null, null, `${r.reason} ${r.lineId}`]),
-      ];
-      name = `vat-${period}`;
-      break;
+      return {
+        csv: formatVatCsv(vat, review, filing, administration.vatCashScheme, exp),
+        fileName: `finance-vat-${period}.csv`,
+      };
     }
     case 'comparison': {
       const period = needPeriod();
@@ -392,25 +541,10 @@ async function csvOf(
         await compareFigures(db, administration, period),
         await storedDifferences(db, administration.id, period),
       );
-      // While the accountant's figures are half imported the file says so, rather than compare with half of them.
-      const waiting = view.waiting
-        ? [['import', view.waiting.importId, null, null, null, null, `import_${view.waiting.status}`]]
-        : [];
-      rows = [
-        ['scope', 'key', 'name', 'whombat', 'accountant', 'difference', 'status'],
-        ...waiting,
-        ...view.rows.map((r) => [
-          r.scope,
-          r.key,
-          r.name,
-          money(r.ours),
-          money(r.theirs),
-          money(r.difference),
-          r.status,
-        ]),
-      ];
-      name = `comparison-${period}`;
-      break;
+      return {
+        csv: formatComparisonCsv(view, exp),
+        fileName: `finance-comparison-${period}.csv`,
+      };
     }
     case 'accountant': {
       const range = query.period ? periodRange(query.period) : { from, to };
@@ -422,68 +556,10 @@ async function csvOf(
         range.to,
         today,
       );
-      const header: Cell[] = [
-        'section',
-        'date',
-        'entry',
-        'account',
-        'period',
-        'debit',
-        'credit',
-        'amount',
-        'reference',
-        'description',
-        'note',
-      ];
-      const noteRows: Cell[][] = [];
-      if (rep.suspenseZeroHint) {
-        noteRows.push([
-          'note',
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          'Suspense is zero: check that these lines are cleared.',
-        ]);
-      }
-      if (rep.suspensePairedByAmount) {
-        noteRows.push([
-          'note',
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          'Cleared suspense lines are paired by amount.',
-        ]);
-      }
-      if (rep.korTurnoverNote) {
-        noteRows.push([
-          'note',
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
-        ]);
-      }
-      rows = [header, ...noteRows, ...rep.items.map((item) => accountantItemCsvRow(item, money))];
-      name = `for-your-accountant-${range.from}_${range.to}`;
-      break;
+      return {
+        csv: formatAccountantCsv(rep, exp),
+        fileName: `finance-for-your-accountant-${range.from}_${range.to}.csv`,
+      };
     }
   }
   return { csv: toCsv(rows), fileName: `finance-${name}.csv` };
