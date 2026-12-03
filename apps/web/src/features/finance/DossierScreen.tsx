@@ -985,7 +985,7 @@ function EditFields({
           {input('vat', t('fin.f.vat'), { mono: true, disabled: typedAmounts })}
           {input('total', t('fin.f.total'), { mono: true, disabled: typedAmounts })}
           {typedAmounts ? (
-            <div className={cx(fin.full, pg.waits)} data-typed-amounts="">
+            <div className={cx(fin.full, pg.waits, pg.inForm)} data-typed-amounts="">
               <p>{t('fin.rc.typedAmounts')}</p>
               {onTypeReceipt ? (
                 <button type="button" className={cx(fin.btn, fin.small)} onClick={onTypeReceipt}>
