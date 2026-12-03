@@ -147,6 +147,183 @@ function makeHeif(brand: 'heic' | 'avif', exifMarker: string, xmpMarker: string,
   return { file, image, exifAt, xmpAt };
 }
 
+/**
+ * A HEIC with one 4×4 image item, and what a test adds: boxes at the top level (between `meta` and `mdat`), inside
+ * `meta`, `iprp` or `ipco`, more items with their bytes in `mdat`, or bytes at the end of `mdat` that no item reads.
+ */
+function heifWith(opts: {
+  top?: Buffer[];
+  meta?: Buffer[];
+  iprp?: Buffer[];
+  ipco?: Buffer[];
+  items?: { type: string; extra?: string; bytes: Buffer }[];
+  loose?: Buffer;
+}) {
+  const ftyp = box('ftyp', Buffer.concat([Buffer.from('heic'), u32(0), Buffer.from('mif1heic')]));
+  const hdlr = fullBox('hdlr', 0, Buffer.concat([u32(0), Buffer.from('pict'), Buffer.alloc(13)]));
+  const pitm = fullBox('pitm', 0, u16(1));
+  const image = randomBytes(64);
+  const items = [{ type: 'hvc1', extra: '', bytes: image }, ...(opts.items ?? [])];
+  const infe = (id: number, type: string, extra: string) =>
+    fullBox(
+      'infe',
+      2,
+      Buffer.concat([u16(id), u16(0), Buffer.from(type, 'latin1'), Buffer.from(`\0${extra}`)]),
+    );
+  const iinf = fullBox(
+    'iinf',
+    0,
+    Buffer.concat([u16(items.length), ...items.map((it, i) => infe(i + 1, it.type, it.extra ?? ''))]),
+  );
+  const ipco = box(
+    'ipco',
+    Buffer.concat([fullBox('ispe', 0, Buffer.concat([u32(4), u32(4)])), ...(opts.ipco ?? [])]),
+  );
+  const ipma = fullBox('ipma', 0, Buffer.concat([u32(1), u16(1), Buffer.from([1, 0x81])]));
+  const iprp = box('iprp', Buffer.concat([ipco, ipma, ...(opts.iprp ?? [])]));
+  const iloc = (start: number) => {
+    let at = start;
+    const entries = items.map((it, i) => {
+      const entry = Buffer.concat([u16(i + 1), u16(0), u16(0), u16(1), u32(at), u32(it.bytes.length)]);
+      at += it.bytes.length;
+      return entry;
+    });
+    return fullBox('iloc', 1, Buffer.concat([Buffer.from([0x44, 0x00]), u16(items.length), ...entries]));
+  };
+  const metaOf = (start: number) =>
+    fullBox('meta', 0, Buffer.concat([hdlr, pitm, iinf, iloc(start), iprp, ...(opts.meta ?? [])]));
+  const top = Buffer.concat(opts.top ?? []);
+  const imageAt = ftyp.length + metaOf(0).length + top.length + 8;
+  const mdat = box('mdat', Buffer.concat([...items.map((it) => it.bytes), opts.loose ?? Buffer.alloc(0)]));
+  return { file: Buffer.concat([ftyp, metaOf(imageAt), top, mdat]), image, imageAt };
+}
+
+/** A 16×16 still AVIF from ffmpeg (libaom-av1, `-still-picture 1`). */
+const FFMPEG_AVIF =
+  'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAD5bWV0YQAAAAAAAAAvaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAFBpY3R1cmVI' +
+  'YW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAaAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYw' +
+  'MUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAAAQAAAAEAAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EADAAAAAATY29scm5jbHgA' +
+  'AgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAibWRhdAoGGAz/2gCAMhAYAAAAUAAQAppnrsEK2XYM';
+
+/**
+ * A HEIC laid out as an iPhone writes one: a grid of HEVC tiles as the primary image (its grid description in
+ * `idat`), a thumbnail, an HDR gain map as an auxiliary image, an Exif item and an XMP item, `dinf` saying it is all
+ * in this file, and the properties an iPhone gives them. Returns the byte ranges the Exif and XMP items take.
+ */
+function iphoneHeic() {
+  const ftyp = box(
+    'ftyp',
+    Buffer.concat([Buffer.from('heic'), u32(0), Buffer.from('mif1MiHEMiPrmiafMiHBheic')]),
+  );
+  const hdlr = fullBox('hdlr', 0, Buffer.concat([u32(0), Buffer.from('pict'), Buffer.alloc(13)]));
+  const dinf = box('dinf', fullBox('dref', 0, Buffer.concat([u32(1), fullBox('url ', 0, Buffer.alloc(0))])));
+  dinf[dinf.length - 1] = 1; // the `url ` entry's flags: self-contained
+  const pitm = fullBox('pitm', 0, u16(5));
+  const tiles = [1, 2, 3, 4].map(() => randomBytes(96));
+  const thumbnail = randomBytes(48);
+  const gainMap = randomBytes(40);
+  const exif = Buffer.concat([u32(6), Buffer.from('Exif\0\0MM\0*\0\0\0\x08IPHONE-GPS-52.09', 'latin1')]);
+  const xmp = Buffer.from('<x:xmpmeta><apdi:HDRGainMap>IPHONE-XMP</apdi:HDRGainMap></x:xmpmeta>');
+  const infe = (id: number, type: string, flags = 0, extra = '') =>
+    box(
+      'infe',
+      Buffer.concat([
+        Buffer.from([2, 0, 0, flags]),
+        u16(id),
+        u16(0),
+        Buffer.from(type),
+        Buffer.from(`\0${extra}`),
+      ]),
+    );
+  const iinf = fullBox(
+    'iinf',
+    0,
+    Buffer.concat([
+      u16(9),
+      infe(1, 'hvc1', 1),
+      infe(2, 'hvc1', 1),
+      infe(3, 'hvc1', 1),
+      infe(4, 'hvc1', 1),
+      infe(5, 'grid'),
+      infe(6, 'hvc1', 1),
+      infe(7, 'Exif', 1),
+      infe(8, 'mime', 1, 'application/rdf+xml\0'),
+      infe(9, 'hvc1', 1),
+    ]),
+  );
+  const ref = (type: string, from: number, to: number[]) =>
+    box(type, Buffer.concat([u16(from), u16(to.length), ...to.map(u16)]));
+  const iref = fullBox(
+    'iref',
+    0,
+    Buffer.concat([
+      ref('dimg', 5, [1, 2, 3, 4]),
+      ref('thmb', 6, [5]),
+      ref('cdsc', 7, [5]),
+      ref('auxl', 9, [5]),
+      ref('cdsc', 8, [9]),
+    ]),
+  );
+  const ipco = box(
+    'ipco',
+    Buffer.concat([
+      box('colr', Buffer.concat([Buffer.from('prof'), randomBytes(64)])),
+      box('hvcC', randomBytes(40)),
+      fullBox('ispe', 0, Buffer.concat([u32(512), u32(512)])),
+      fullBox('ispe', 0, Buffer.concat([u32(1024), u32(768)])),
+      box('irot', Buffer.from([1])),
+      fullBox('pixi', 0, Buffer.from([3, 8, 8, 8])),
+      box('hvcC', randomBytes(40)),
+      fullBox('ispe', 0, Buffer.concat([u32(320), u32(240)])),
+      fullBox('auxC', 0, Buffer.from('urn:com:apple:photo:2020:aux:hdrgainmap\0')),
+      box('colr', Buffer.concat([Buffer.from('nclx'), Buffer.from([0, 12, 0, 13, 0, 1, 0x80])])),
+      box('clap', Buffer.alloc(32, 1)),
+    ]),
+  );
+  const ipma = fullBox(
+    'ipma',
+    0,
+    Buffer.concat([u32(2), u16(5), Buffer.from([2, 0x81, 0x85]), u16(9), Buffer.from([1, 0x89])]),
+  );
+  const iprp = box('iprp', Buffer.concat([ipco, ipma]));
+  const grid = Buffer.from([0, 0, 1, 1, 0x04, 0x00, 0x03, 0x00]);
+  const idat = box('idat', grid);
+  // mdat: the Exif and XMP first, then the thumbnail, the tiles and the gain map.
+  const parts: [number, Buffer][] = [
+    [7, exif],
+    [8, xmp],
+    [6, thumbnail],
+    [1, tiles[0] as Buffer],
+    [2, tiles[1] as Buffer],
+    [3, tiles[2] as Buffer],
+    [4, tiles[3] as Buffer],
+    [9, gainMap],
+  ];
+  const iloc = (start: number) => {
+    let at = start;
+    const entries = parts.map(([id, bytes]) => {
+      const entry = Buffer.concat([u16(id), u16(0), u16(0), u16(1), u32(at), u32(bytes.length)]);
+      at += bytes.length;
+      return entry;
+    });
+    const gridEntry = Buffer.concat([u16(5), u16(1), u16(0), u16(1), u32(0), u32(grid.length)]);
+    return fullBox(
+      'iloc',
+      1,
+      Buffer.concat([Buffer.from([0x44, 0x00]), u16(parts.length + 1), gridEntry, ...entries]),
+    );
+  };
+  const metaOf = (start: number) =>
+    fullBox('meta', 0, Buffer.concat([hdlr, dinf, pitm, iinf, iref, iprp, idat, iloc(start)]));
+  const start = ftyp.length + metaOf(0).length + 8;
+  const file = Buffer.concat([ftyp, metaOf(start), box('mdat', Buffer.concat(parts.map(([, b]) => b)))]);
+  const cleared: [number, number][] = [
+    [start, start + exif.length],
+    [start + exif.length, start + exif.length + xmp.length],
+  ];
+  return { file, cleared };
+}
+
 describe('exif-strip', () => {
   it('strips EXIF APP1, COM and non-ICC APP2 from JPEG while keeping ICC profile and valid pixels', async () => {
     const base = makeJpeg(8, 6, 'GPS-52.37-4.89-SECRET-CAMERA');
@@ -537,18 +714,92 @@ describe('exif-strip', () => {
       const copy = await preparePackageCopy('image/heic', async () => [bytes]);
       expect(copy, label).toEqual({ ok: false, reason: 'photo_metadata' });
     }
+  });
 
-    // An image/* mime item (no Exif/XMP) is allowed.
-    const imageMimeIinf = fullBox(
-      'iinf',
-      0,
-      Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'mime', 'image/png\0')]),
+  it('sends a HEIC or AVIF with no metadata anywhere: padding and unread bytes cleared, the unknown left out', async () => {
+    const gps = Buffer.from('Exif\0\0MM\0*GPS-52.0907N-5.1214E-PHONE', 'latin1');
+    const needle = Buffer.from('GPS-52.0907N');
+    const udes = fullBox('udes', 0, Buffer.from('en\0Receipt\0Taken at Voorbeeldstraat 1\0home\0', 'latin1'));
+    const itai = fullBox('itai', 0, Buffer.concat([u32(0), u32(0x6a1b2c3d), Buffer.alloc(5)]));
+    const dinf = (location: string) =>
+      box('dinf', fullBox('dref', 0, Buffer.concat([u32(1), fullBox('url ', 0, Buffer.from(location))])));
+
+    for (const [label, made] of [
+      ['a user description property', heifWith({ ipco: [udes] })],
+      ['a timestamp property', heifWith({ ipco: [itai] })],
+      [
+        'an embedded PNG carrying eXIf',
+        heifWith({
+          items: [{ type: 'mime', extra: 'image/png\0', bytes: makePngWithExif('PNG-GPS-52.09', 'Utrecht') }],
+        }),
+      ],
+      [
+        'an embedded JPEG item',
+        heifWith({ items: [{ type: 'jpeg', bytes: makeJpeg(4, 4, 'JPEG-GPS-52.09') }] }),
+      ],
+      [
+        'a data reference with a location',
+        heifWith({ meta: [dinf('https://example.com/gps?52.09,5.12\0')] }),
+      ],
+    ] as const) {
+      expect(await preparePackageCopy('image/heic', async () => [made.file]), label).toEqual({
+        ok: false,
+        reason: 'photo_metadata',
+      });
+    }
+
+    for (const [label, made] of [
+      ['old Exif in a top-level free box', heifWith({ top: [box('free', gps)] })],
+      ['old Exif in a skip box inside meta', heifWith({ meta: [box('skip', gps)] })],
+      ['old Exif in a free box inside iprp', heifWith({ iprp: [box('free', gps)] })],
+      ['old Exif in a free property inside ipco', heifWith({ ipco: [box('free', gps)] })],
+      ['old Exif in mdat that no item reads', heifWith({ loose: gps })],
+      ['a self-contained data reference', heifWith({ meta: [dinf('\0')], top: [box('free', gps)] })],
+    ] as const) {
+      expect(made.file.includes(needle), label).toBe(true);
+      const result: ExifStripResult = { stripped: false };
+      const out = await collect(
+        streamForPackage('image/heic', async () => tinyChunks(made.file, 13), result),
+      );
+      expect(out.length, label).toBe(made.file.length);
+      expect(out.includes(needle), label).toBe(false);
+      expect(result.stripped, label).toBe(true);
+      // The image's bytes are where they were.
+      expect(out.subarray(made.imageAt, made.imageAt + made.image.length), label).toEqual(made.image);
+    }
+
+    // A file whose padding is empty already counts as clean.
+    const quiet = heifWith({ top: [box('free', Buffer.alloc(32))] });
+    const quietResult: ExifStripResult = { stripped: false };
+    const quietOut = await collect(streamForPackage('image/heic', async () => [quiet.file], quietResult));
+    expect(quietOut).toEqual(quiet.file);
+    expect(quietResult.stripped).toBe(false);
+  });
+
+  it('passes a real encoder’s AVIF byte for byte and an iPhone’s HEIC layout with only its Exif and XMP cleared', async () => {
+    // A 16×16 still AVIF as ffmpeg's libaom-av1 writes it (ispe, pixi, av1C, colr), made on 4 December 2026.
+    const avif = Buffer.from(FFMPEG_AVIF, 'base64');
+    const avifResult: ExifStripResult = { stripped: false };
+    expect(await collect(streamForPackage('image/avif', async () => [avif], avifResult))).toEqual(avif);
+    expect(avifResult.stripped).toBe(false);
+
+    const phone = iphoneHeic();
+    const result: ExifStripResult = { stripped: false };
+    const out = await collect(
+      streamForPackage('image/heic', async () => tinyChunks(phone.file, 101), result),
     );
-    const allowed = await preparePackageCopy('image/heic', async () => [
-      build([hdlr, pitm, imageMimeIinf, ilocOne()]),
-    ]);
-    expect(allowed.ok).toBe(true);
-    if (allowed.ok) await allowed.close();
+    expect(result.stripped).toBe(true);
+    expect(out.length).toBe(phone.file.length);
+    for (const marker of ['IPHONE-GPS', 'IPHONE-XMP'])
+      expect(out.includes(Buffer.from(marker)), marker).toBe(false);
+    for (const [s, e] of phone.cleared) expect(out.subarray(s, e).every((b) => b === 0)).toBe(true);
+    // Everything else, the boxes, the tiles, the thumbnail, the gain map and the grid in idat, is as it was.
+    const kept = (buf: Buffer) => {
+      const copy = Buffer.from(buf);
+      for (const [s, e] of phone.cleared) copy.fill(0, s, e);
+      return copy;
+    };
+    expect(out).toEqual(kept(phone.file));
   });
 
   it('opens a file before its entry: missing is left out, a plain file is read once, a photo twice', async () => {

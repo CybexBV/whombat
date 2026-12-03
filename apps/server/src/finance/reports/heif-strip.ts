@@ -2,12 +2,16 @@
  * HEIC and AVIF photos (HEIF, ISO/IEC 23008-12, on the ISO base media file format) for the period package: their Exif
  * and XMP are items of the `meta` box, whose bytes `iloc` places in the file (usually in `mdat`, sometimes in `idat`).
  * The package's copy keeps every byte where it was and writes zeros over those items' bytes, so nothing has to be
- * re-encoded or moved, and a photo's rotation (`irot`, `imir`) stays as it was.
+ * re-encoded or moved, and a photo's rotation (`irot`, `imir`) stays as it was. Zeros also go over what can hold old
+ * metadata without being one of those items: the contents of padding boxes (`free`, `skip`) and of a vendor's `uuid`
+ * box, and every byte of `mdat` and `idat` that no kept image item reads (an item taken out of the index but left in
+ * place, say).
  *
- * A first pass reads the box headers (skipping their payloads) and the `meta` box (at most 4 MiB) and works out which
- * byte ranges to clear; anything it can't follow (an image sequence, an item placed by reference, a box cut short)
- * throws `CannotClean`, so the file is left out rather than sent with its metadata. The second pass streams the file
- * with those ranges cleared.
+ * Only what Whombat knows passes: listed boxes, item types, item properties and versions. A first pass reads the box
+ * headers (skipping their payloads) and the `meta` box (at most 4 MiB) and works out which byte ranges to clear;
+ * anything it can't follow (an image sequence, an item placed by reference, an unknown property, an embedded image of
+ * another format such as a PNG or JPEG item, a box cut short) throws `CannotClean`, so the file is left out rather than
+ * sent with its metadata. The second pass streams the file with those ranges cleared.
  */
 import { type ByteSource, CannotClean, ChunkReader } from './chunk-reader';
 import type { ExifStripResult } from './exif-strip';
@@ -35,6 +39,9 @@ const META_MAX_BYTES = 4 * 1024 * 1024;
 /** Top-level boxes allowed in a still HEIF file; anything else (udta, moov, unknown) fails closed. */
 const TOP_LEVEL_KEEP = new Set(['ftyp', 'meta', 'mdat', 'free', 'skip', 'pdin', 'uuid']);
 
+/** Padding boxes: they stay where they are with their contents cleared, as an editor can leave old metadata in them. */
+const PADDING = new Set(['free', 'skip']);
+
 /** Child boxes allowed inside `meta`; anything that can hold metadata (xml , bxml, uuid, udta, unknown) fails closed. */
 const META_KEEP = new Set([
   'hdlr',
@@ -50,11 +57,47 @@ const META_KEEP = new Set([
   'skip',
 ]);
 
-/** Known image/derived item types in `iinf`; Exif and XMP are cleared, unknown item types fail closed. */
+/**
+ * Image and derived image item types in `iinf`. Exif and XMP items are cleared; any other item (an embedded PNG or
+ * JPEG, an unknown type) fails closed.
+ */
 const HEIF_ITEM_KEEP = new Set(['hvc1', 'av01', 'avc1', 'vvc1', 'grid', 'iden', 'iovl', 'tmap']);
 
-/** Box types that can smuggle metadata if nested inside `iprp` / `ipco`. */
-const FORBIDDEN_NESTED = new Set(['xml ', 'bxml', 'uuid', 'udta']);
+/**
+ * Item properties in `ipco` that say how to decode and show an image: its size, pixels, colour, codec set-up, layers,
+ * rotation, mirroring, crop, aspect ratio, auxiliary role and light levels; and padding (cleared). Anything else, such
+ * as a user description (`udes`), a timestamp (`itai`, `crtt`, `mdft`) or a property Whombat doesn't know, fails
+ * closed.
+ */
+const IPCO_KEEP = new Set([
+  'ispe',
+  'pixi',
+  'colr',
+  'hvcC',
+  'lhvC',
+  'av1C',
+  'vvcC',
+  'avcC',
+  'oinf',
+  'tols',
+  'lsel',
+  'a1op',
+  'a1lx',
+  'irot',
+  'imir',
+  'clap',
+  'pasp',
+  'rloc',
+  'iscl',
+  'ccst',
+  'auxC',
+  'clli',
+  'mdcv',
+  'cclv',
+  'amve',
+  'free',
+  'skip',
+]);
 
 /** Byte ranges `[start, end)` of the file to clear, and the file's length when planned. */
 export interface HeifPlan {
@@ -172,8 +215,14 @@ function childBoxes(b: Buffer, from: number, to: number): ChildBox[] {
   return out;
 }
 
-/** The ids of the `meta` box's Exif and XMP items; rejects unknown versions, `uri `, non-image `mime`, and unknown types. */
-function metadataItems(b: Buffer, iinf: ChildBox): Set<number> {
+/** The `meta` box's items Whombat clears (Exif, XMP) and the image items it keeps. */
+interface ItemKinds {
+  metadata: Set<number>;
+  images: Set<number>;
+}
+
+/** The kinds of the `meta` box's items; rejects unknown versions, `uri `, `mime` other than XMP, and unknown types. */
+function itemKinds(b: Buffer, iinf: ChildBox): ItemKinds {
   const r = new BoxBytes(b, iinf.start, iinf.end);
   const version = r.u8();
   r.u8();
@@ -182,7 +231,7 @@ function metadataItems(b: Buffer, iinf: ChildBox): Set<number> {
   const entryCount = version === 0 ? r.u16() : r.u32();
   const boxes = childBoxes(b, r.at, iinf.end);
   if (boxes.length !== entryCount) throw new CannotClean('An iinf entry count does not match its boxes.');
-  const ids = new Set<number>();
+  const kinds: ItemKinds = { metadata: new Set(), images: new Set() };
   for (const infe of boxes) {
     if (infe.type !== 'infe') throw new CannotClean('An unknown box inside iinf.');
     const e = new BoxBytes(b, infe.start, infe.end);
@@ -209,27 +258,30 @@ function metadataItems(b: Buffer, iinf: ChildBox): Set<number> {
     }
     if (protectionIndex !== 0) throw new CannotClean('A protected HEIF item.');
     if (type === 'Exif') {
-      ids.add(id);
+      kinds.metadata.add(id);
     } else if (type === 'mime') {
+      // XMP is cleared. An image of another format inside (a PNG, a JPEG) would need its own cleaning: left out.
       const media = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
-      if (media === 'application/rdf+xml') ids.add(id);
-      else if (!media.startsWith('image/')) throw new CannotClean('A HEIF mime item Whombat doesn’t follow.');
+      if (media !== 'application/rdf+xml') throw new CannotClean('A HEIF mime item Whombat doesn’t clean.');
+      kinds.metadata.add(id);
     } else if (type === 'uri ') {
       throw new CannotClean('A HEIF uri item Whombat doesn’t follow.');
-    } else if (!HEIF_ITEM_KEEP.has(type)) {
+    } else if (HEIF_ITEM_KEEP.has(type)) {
+      kinds.images.add(id);
+    } else {
       throw new CannotClean('An unknown HEIF item type.');
     }
   }
-  return ids;
+  return kinds;
 }
 
-/** The file ranges `iloc` gives the items in `ids`. `idatStart` is where the `idat` box's data starts in the file. */
+/** Where `iloc` places the items: the metadata items' bytes to clear, and the bytes the kept image items read. */
 function itemRanges(
   b: Buffer,
   iloc: ChildBox,
-  ids: ReadonlySet<number>,
-  idatStart: number | null,
-): [number, number][] {
+  kinds: ItemKinds,
+  idat: [number, number] | null,
+): { clear: [number, number][]; used: [number, number][] } {
   const r = new BoxBytes(b, iloc.start, iloc.end);
   const version = r.u8();
   r.u8();
@@ -242,7 +294,8 @@ function itemRanges(
   const baseOffsetSize = more >> 4;
   const indexSize = version === 1 || version === 2 ? more & 0x0f : 0;
   const count = version < 2 ? r.u16() : r.u32();
-  const ranges: [number, number][] = [];
+  const clear: [number, number][] = [];
+  const used: [number, number][] = [];
   const found = new Set<number>();
   for (let i = 0; i < count; i++) {
     const id = version < 2 ? r.u16() : r.u32();
@@ -251,7 +304,9 @@ function itemRanges(
     if (dataReference !== 0) throw new CannotClean('A HEIF item with a data reference.');
     const base = r.sized(baseOffsetSize);
     const extents = r.u16();
-    if (ids.has(id)) {
+    const metadata = kinds.metadata.has(id);
+    const image = kinds.images.has(id);
+    if (metadata) {
       found.add(id);
       if (extents === 0) throw new CannotClean('A metadata item without extents.');
     }
@@ -259,39 +314,88 @@ function itemRanges(
       if (indexSize > 0) r.sized(indexSize);
       const offset = r.sized(offsetSize);
       const length = r.sized(lengthSize);
-      if (!ids.has(id)) continue;
-      if (length === 0) throw new CannotClean('A metadata item without a length.');
-      if (method === 0) ranges.push([base + offset, base + offset + length]);
-      else if (method === 1 && idatStart !== null)
-        ranges.push([idatStart + base + offset, idatStart + base + offset + length]);
-      else throw new CannotClean('A metadata item placed in a way Whombat doesn’t follow.');
+      if (metadata) {
+        if (length === 0) throw new CannotClean('A metadata item without a length.');
+        if (method === 0) clear.push([base + offset, base + offset + length]);
+        else if (method === 1 && idat)
+          clear.push([idat[0] + base + offset, idat[0] + base + offset + length]);
+        else throw new CannotClean('A metadata item placed in a way Whombat doesn’t follow.');
+      } else if (image) {
+        // A length of 0 reads to the end of the file (or of `idat`); an item built from other items (method 2) reads
+        // their bytes, which count with those items.
+        if (method === 0) used.push([base + offset, length === 0 ? Infinity : base + offset + length]);
+        else if (method === 1) {
+          if (!idat) throw new CannotClean('An image item in an idat box that isn’t there.');
+          used.push([idat[0] + base + offset, length === 0 ? idat[1] : idat[0] + base + offset + length]);
+        }
+      }
     }
   }
-  for (const id of ids) {
+  for (const id of kinds.metadata) {
     if (!found.has(id)) throw new CannotClean('A metadata item missing from iloc.');
   }
-  return ranges;
+  return { clear, used };
 }
 
-/** Verifies `iprp` carries only item property containers/associations, with no nested metadata boxes. */
-function checkIprp(b: Buffer, iprp: ChildBox): void {
+/**
+ * `iprp` holds item properties (`ipco`) and their associations (`ipma`) only, each property one Whombat knows.
+ * Returns the padding to clear, as file ranges (`start` is the `meta` payload's offset in the file).
+ */
+function checkIprp(b: Buffer, iprp: ChildBox, start: number): [number, number][] {
+  const clear: [number, number][] = [];
   for (const child of childBoxes(b, iprp.start, iprp.end)) {
     if (child.type === 'ipco') {
       for (const prop of childBoxes(b, child.start, child.end)) {
-        if (FORBIDDEN_NESTED.has(prop.type)) throw new CannotClean('A metadata box inside ipco.');
+        if (!IPCO_KEEP.has(prop.type))
+          throw new CannotClean(`A HEIF item property Whombat doesn’t follow: ${prop.type}.`);
+        if (PADDING.has(prop.type)) clear.push([start + prop.start, start + prop.end]);
       }
-    } else if (child.type !== 'ipma' && child.type !== 'free' && child.type !== 'skip') {
+    } else if (PADDING.has(child.type)) {
+      clear.push([start + child.start, start + child.end]);
+    } else if (child.type !== 'ipma') {
       throw new CannotClean('An unknown box inside iprp.');
+    }
+  }
+  return clear;
+}
+
+/** `dinf` may only say that the items are in this file: `dref` entries of `url ` without a location. */
+function checkDinf(b: Buffer, dinf: ChildBox): void {
+  for (const dref of childBoxes(b, dinf.start, dinf.end)) {
+    if (dref.type !== 'dref') throw new CannotClean('An unknown box inside dinf.');
+    const r = new BoxBytes(b, dref.start, dref.end);
+    if (r.u8() !== 0) throw new CannotClean('An unknown dref version.');
+    r.u8();
+    r.u16();
+    const count = r.u32();
+    const entries = childBoxes(b, r.at, dref.end);
+    if (entries.length !== count) throw new CannotClean('A dref entry count does not match its boxes.');
+    for (const entry of entries) {
+      // A location (a URL) is text Whombat would pass on; a self-contained entry has none.
+      const empty = b.subarray(entry.start + 4, entry.end).every((x) => x === 0);
+      if (entry.type !== 'url ' || entry.end - entry.start < 4 || b[entry.start] !== 0 || !empty)
+        throw new CannotClean('A HEIF data reference Whombat doesn’t follow.');
     }
   }
 }
 
-/** The ranges of the `meta` box's Exif and XMP items, from its payload read whole (`start` = its offset in the file). */
-function metaRanges(payload: Buffer, start: number): [number, number][] {
+/** What the `meta` box says to clear and keep, as file ranges. */
+interface MetaPlan {
+  /** The Exif and XMP items, and the padding inside `meta`. */
+  clear: [number, number][];
+  /** The bytes the kept image items read (`Infinity`: to the end of the file). */
+  used: [number, number][];
+  /** Where `idat`'s data is, when there is one. */
+  idat: [number, number] | null;
+}
+
+/** The `meta` box's plan, from its payload read whole (`start` = its offset in the file). */
+function metaPlan(payload: Buffer, start: number): MetaPlan {
   // `meta` is a full box: version (0) and flags come first.
   if (payload.length < 4) throw new CannotClean('A HEIF meta box ends early.');
   if (payload[0] !== 0) throw new CannotClean('An unknown HEIF meta version.');
   const children = childBoxes(payload, 4, payload.length);
+  const clear: [number, number][] = [];
   let iinf: ChildBox | null = null;
   let iloc: ChildBox | null = null;
   let idat: ChildBox | null = null;
@@ -304,7 +408,9 @@ function metaRanges(payload: Buffer, start: number): [number, number][] {
       throw new CannotClean('An unknown pitm version.');
     if (c.type === 'iref' && (c.end - c.start < 4 || (payload[c.start] ?? 0) > 1))
       throw new CannotClean('An unknown iref version.');
-    if (c.type === 'iprp') checkIprp(payload, c);
+    if (PADDING.has(c.type)) clear.push([start + c.start, start + c.end]);
+    if (c.type === 'dinf') checkDinf(payload, c);
+    if (c.type === 'iprp') clear.push(...checkIprp(payload, c, start));
     if (c.type === 'iinf') {
       if (iinf) throw new CannotClean('More than one iinf box.');
       iinf = c;
@@ -316,19 +422,69 @@ function metaRanges(payload: Buffer, start: number): [number, number][] {
       idat = c;
     }
   }
-  const ids = iinf ? metadataItems(payload, iinf) : new Set<number>();
-  if (ids.size > 0 && !iloc) throw new CannotClean('Metadata items without their places.');
-  if (!iloc) return [];
+  const kinds: ItemKinds = iinf ? itemKinds(payload, iinf) : { metadata: new Set(), images: new Set() };
+  if (kinds.metadata.size > 0 && !iloc) throw new CannotClean('Metadata items without their places.');
+  const idatRange: [number, number] | null = idat ? [start + idat.start, start + idat.end] : null;
+  if (!iloc) return { clear, used: [], idat: idatRange };
   // Always parse `iloc` so an item with `dataReference !== 0` or an unknown version fails closed even without Exif/XMP.
-  return itemRanges(payload, iloc, ids, idat ? start + idat.start : null);
+  const placed = itemRanges(payload, iloc, kinds, idatRange);
+  return { clear: [...clear, ...placed.clear], used: placed.used, idat: idatRange };
+}
+
+/** `ranges` sorted, without empty ones, and joined where they touch or overlap. */
+function joined(ranges: readonly [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const [s, e] of ranges.filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0])) {
+    const last = out.at(-1);
+    if (last && s <= last[1]) last[1] = Math.max(last[1], e);
+    else out.push([s, e]);
+  }
+  return out;
+}
+
+/** Whether two joined lists of ranges share a byte. */
+function overlap(a: readonly [number, number][], b: readonly [number, number][]): boolean {
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const [as, ae] = a[i] as [number, number];
+    const [bs, be] = b[j] as [number, number];
+    if (as < be && bs < ae) return true;
+    if (ae <= be) i++;
+    else j++;
+  }
+  return false;
+}
+
+/** The parts of the joined ranges `areas` that the joined ranges `used` don't cover. */
+function uncovered(
+  areas: readonly [number, number][],
+  used: readonly [number, number][],
+): [number, number][] {
+  const out: [number, number][] = [];
+  let j = 0;
+  for (const [s, e] of areas) {
+    let at = s;
+    while (j < used.length && (used[j]?.[1] ?? 0) <= at) j++;
+    for (let k = j; k < used.length && at < e; k++) {
+      const [us, ue] = used[k] as [number, number];
+      if (us >= e) break;
+      if (us > at) out.push([at, us]);
+      at = Math.max(at, ue);
+    }
+    if (at < e) out.push([at, e]);
+  }
+  return out;
 }
 
 /** Pass one: the ranges to clear (see the header). */
 export async function planHeif(source: ByteSource): Promise<HeifPlan> {
   const reader = new ChunkReader(source);
   try {
-    const ranges: [number, number][] = [];
-    let meta: [number, number][] | null = null;
+    // Ranges whose end is `Infinity` run to the end of the file, known once it has been read.
+    const clear: [number, number][] = [];
+    const data: [number, number][] = [];
+    let meta: MetaPlan | null = null;
     let sawFtyp = false;
     for (;;) {
       const at = reader.position;
@@ -349,6 +505,7 @@ export async function planHeif(source: ByteSource): Promise<HeifPlan> {
       const toEnd = size === 0;
       if (!toEnd && size < header) throw new CannotClean('A HEIF box is shorter than its header.');
       const payload = toEnd ? Number.MAX_SAFE_INTEGER : size - header;
+      const end = toEnd ? Infinity : at + size;
       if (!TOP_LEVEL_KEEP.has(type))
         throw new CannotClean(`A HEIF top-level box Whombat doesn’t follow: ${type}.`);
       if (type === 'ftyp') {
@@ -361,26 +518,33 @@ export async function planHeif(source: ByteSource): Promise<HeifPlan> {
           throw new CannotClean('A HEIF meta box Whombat doesn’t follow.');
         const bytes = await reader.readExact(payload);
         if (!bytes) throw new CannotClean('The HEIF meta box ends early.');
-        meta = metaRanges(bytes, at + header);
+        meta = metaPlan(bytes, at + header);
         continue;
       }
       if (type === 'uuid') {
         // A final EOF-sized vendor box or malformed uuid fails closed; a fixed-size uuid clears its payload past the 16-byte id.
         if (toEnd || payload < 16) throw new CannotClean('A HEIF uuid box Whombat doesn’t follow.');
-        if (payload > 16) ranges.push([at + header + 16, at + size]);
+        clear.push([at + header + 16, end]);
       }
+      if (PADDING.has(type)) clear.push([at + header, end]);
+      if (type === 'mdat') data.push([at + header, end]);
       const skipped = await reader.skipBytes(payload);
       if (toEnd) break;
       if (skipped < payload) throw new CannotClean('A HEIF box ends early.');
     }
     if (!sawFtyp || meta === null) throw new CannotClean('A HEIF file without ftyp or meta.');
     const size = reader.position;
-    for (const r of meta) ranges.push(r);
-    ranges.sort((a, b) => a[0] - b[0]);
-    for (const [s, e] of ranges) {
+    for (const [s, e] of meta.clear) {
       if (s < 0 || e > size || s >= e) throw new CannotClean('A metadata item lies outside the file.');
     }
-    return { ranges, size };
+    const inFile = (ranges: readonly [number, number][]) =>
+      ranges.map(([s, e]): [number, number] => [s, Math.min(e, size)]);
+    const cleared = joined(inFile([...clear, ...meta.clear]));
+    const used = joined(inFile(meta.used));
+    if (overlap(cleared, used)) throw new CannotClean('An image item shares bytes with metadata or padding.');
+    // What `mdat` and `idat` hold that no kept image reads: an item left out of the index, or anything else.
+    const unused = uncovered(joined(inFile([...data, ...(meta.idat ? [meta.idat] : [])])), used);
+    return { ranges: joined([...cleared, ...unused]), size };
   } finally {
     await reader.close();
   }
@@ -395,6 +559,7 @@ export async function* writeHeif(
   const { ranges } = plan;
   let at = 0;
   let r = 0;
+  let cleared = false;
   for await (const chunk of source) {
     const start = at;
     const end = at + chunk.byteLength;
@@ -408,10 +573,13 @@ export async function* writeHeif(
     for (let i = r; i < ranges.length; i++) {
       const [s, e] = ranges[i] as [number, number];
       if (s >= end) break;
-      copy.fill(0, Math.max(s, start) - start, Math.min(e, end) - start);
+      const part = copy.subarray(Math.max(s, start) - start, Math.min(e, end) - start);
+      // Only a range that held something counts as metadata taken out (padding is often zeros already).
+      if (!cleared && part.some((x) => x !== 0)) cleared = true;
+      part.fill(0);
     }
     yield copy;
   }
   if (at !== plan.size) throw new Error('The original changed while it was packaged.');
-  if (ranges.length > 0) result.stripped = true;
+  if (cleared) result.stripped = true;
 }
