@@ -36,6 +36,7 @@ import { toFinanceDossierSummary } from '../documents/views';
 import { checkDraftFits } from '../ledger/approve';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
 import { financeError, staleError } from '../module';
+import { KNOWN_ACCOUNT_ROLES, resolveAccountSave } from '../roles';
 
 type Words = (key: ServerMessageKey, vars?: Record<string, string | number>) => string;
 
@@ -687,10 +688,16 @@ type AccountValues = { code: string; name: string; type: string } & Partial<
 >;
 
 /** One field of an account as the owner reads it: its kind and role in words, nothing as “empty”. */
-function accountValue(field: AccountField, value: string | null | undefined, t: Words): string {
+export function accountValue(field: AccountField, value: string | null | undefined, t: Words): string {
   if (field === 'type' && value) return t(`finance.card.kind.${value}` as ServerMessageKey);
-  if (field === 'role')
-    return t(value ? (`finance.card.role.${value}` as ServerMessageKey) : 'finance.card.role.none');
+  if (field === 'role') {
+    if (!value) return t('finance.card.role.none');
+    return t(
+      KNOWN_ACCOUNT_ROLES.has(value)
+        ? (`finance.card.role.${value}` as ServerMessageKey)
+        : 'finance.card.role.other',
+    );
+  }
   return value || t('finance.card.field.empty');
 }
 
@@ -702,7 +709,12 @@ type AccountNow = AccountValues & Record<AccountField, string | null>;
  * account's name at the start of a line only says which account it is about, so it is shortened there; a name it is
  * given or changed to is written in full on its own line.
  */
-function accountLines(given: AccountValues, now: AccountNow | undefined, t: Words): string[] {
+function accountLines(
+  given: AccountValues,
+  now: AccountNow | undefined,
+  t: Words,
+  keptHiddenRole = false,
+): string[] {
   const label = (f: AccountField) => t(`finance.card.accountField.${f}` as ServerMessageKey);
   const field = (account: string, f: AccountField, value: string | null | undefined) =>
     t('finance.card.account.changes', {
@@ -736,7 +748,8 @@ function accountLines(given: AccountValues, now: AccountNow | undefined, t: Word
       }),
     }),
   );
-  return changes.length ? changes : [t('finance.card.account.same', { account })];
+  const lines = changes.length ? changes : [t('finance.card.account.same', { account })];
+  return keptHiddenRole ? [...lines, t('finance.card.account.roleStays', { account })] : lines;
 }
 
 /** An account as a card's facts keep it: each field it shows, in full. */
@@ -749,6 +762,7 @@ export const askAccounts: FinanceAsk<{
   expectedVersion: number;
   accounts: readonly AccountValues[];
   effectiveFrom?: string | undefined;
+  protocolMinor?: number | undefined;
 }> = async (input, ask) => {
   const t = wordsFor(ask);
   const admin = await requireBusiness(ask.db, ask.burrowId, input.administrationId);
@@ -761,13 +775,17 @@ export const askAccounts: FinanceAsk<{
         .where(and(eq(financeAccounts.adminId, admin.id), inArray(financeAccounts.code, codes)))
     : [];
   const byCode = new Map(existing.map((a) => [a.code, a]));
+  const resolved = input.accounts.map((a) => {
+    const now = byCode.get(a.code);
+    return { now, ...resolveAccountSave(a, now, input.protocolMinor) };
+  });
   return settingsCard(ask, t, {
     act: 'upsert_accounts',
     business: admin.name,
     title: t('finance.card.accounts.title', { business: admin.name }),
     question: 'finance.card.accounts.question',
     whatHappens: [
-      ...input.accounts.flatMap((a) => accountLines(a, byCode.get(a.code), t)),
+      ...resolved.flatMap(({ account: a, now, keptHiddenRole }) => accountLines(a, now, t, keptHiddenRole)),
       ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
     ],
     facts: {
@@ -775,10 +793,10 @@ export const askAccounts: FinanceAsk<{
       business: admin.name,
       version: admin.version,
       effectiveFrom: input.effectiveFrom ?? null,
-      accounts: input.accounts.map((a) => {
-        const now = byCode.get(a.code);
-        return { given: accountFacts(a), now: now ? accountFacts(now) : null };
-      }),
+      accounts: resolved.map(({ account: a, now }) => ({
+        given: accountFacts(a),
+        now: now ? accountFacts(now) : null,
+      })),
     },
   });
 };

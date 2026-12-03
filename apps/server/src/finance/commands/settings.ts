@@ -59,6 +59,7 @@ import {
   stopFinanceDownloads,
 } from '../module';
 import { fiscalYearStart } from '../reports/balances';
+import { resolveAccountSave } from '../roles';
 import {
   type AccountRow,
   type AdministrationRow,
@@ -672,6 +673,8 @@ export const financeUpsertAccounts = financeCommand({
     expectedVersion: z.number().int().min(1),
     accounts: z.array(FinanceAccountInput).min(1).max(200),
     effectiveFrom: FinanceDate.optional(),
+    /** The saving app's session minor (absent for the assistant or tests): a role it can't see stays as stored. */
+    protocolMinor: z.number().int().min(0).optional(),
   }),
   assistant: askAccounts,
   async apply(tx, ctx, input, { ownerId }) {
@@ -685,9 +688,15 @@ export const financeUpsertAccounts = financeCommand({
         throw badRequest(`Account ${a.code} closes before it opens.`);
     const existing = await tx.select().from(financeAccounts).where(eq(financeAccounts.adminId, admin.id));
     const byCode = new Map(existing.map((a) => [a.code, a]));
+    // Before any diff or check: keep a stored role the saving app or this runtime doesn't know when the save sends
+    // none, and refuse replacing that role or changing that account's type.
+    const accounts = input.accounts.map((a) => ({
+      raw: a,
+      ...resolveAccountSave(a, byCode.get(a.code), input.protocolMinor),
+    }));
     // One account per role (a bank account may be several): the chart as it will be, checked before writing.
     const roleOf = new Map(existing.map((a) => [a.code, a.role]));
-    for (const a of input.accounts) roleOf.set(a.code, a.role);
+    for (const { account } of accounts) roleOf.set(account.code, account.role);
     const seen = new Map<string, string>();
     for (const [code, role] of roleOf) {
       if (!role || MULTI_ROLES.has(role as never)) continue;
@@ -702,10 +711,10 @@ export const financeUpsertAccounts = financeCommand({
     const changed: Record<string, { from: JsonValue; to: JsonValue }> = {};
     const added: z.output<typeof FinanceAccountInput>[] = [];
     const saved: AccountRow[] = [];
-    const edits = input.accounts.flatMap((a) => {
+    const edits = accounts.flatMap(({ raw, account: a }) => {
       const before = byCode.get(a.code);
       if (!before) {
-        added.push(a);
+        added.push(raw);
         return [];
       }
       const diff = ACCOUNT_FIELDS.filter((f) => (before[f] ?? null) !== (a[f] ?? null));
