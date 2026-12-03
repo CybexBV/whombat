@@ -229,12 +229,16 @@ export const FINANCE = splitPairs({
     'EU-goederen in een KOR- of vrijgestelde periode: een incidentele aangifte geldt boven € 10.000 per jaar, of altijd als je ervoor koos er btw over te betalen, en altijd voor nieuwe vervoermiddelen of accijnsgoederen.',
   ],
   'finance.card.look.vat_gross_in_returns': [
-    'This draft puts the VAT in the cost, but the business files VAT returns on this date: split off the VAT before booking.',
-    'Dit concept zet de btw in de kosten, maar dit bedrijf doet op deze datum btw-aangifte: splits de btw af voordat je boekt.',
+    'This draft puts the VAT in the cost and was made before the VAT scheme’s dates changed: split the VAT off only if this business can deduct it, or correct the dates in Settings.',
+    'Dit concept zet de btw in de kosten en is gemaakt voordat de data van de btw-regeling veranderden: splits de btw alleen af als dit bedrijf hem mag aftrekken, of verbeter de data in Instellingen.',
   ],
   'finance.card.look.vat_credit_note_booked_with_vat': [
     'This credit note credits an invoice that was booked with VAT: check how its VAT should be booked.',
     'Deze creditnota hoort bij een factuur die met btw is geboekt: check hoe de btw geboekt moet worden.',
+  ],
+  'finance.card.look.vat_credit_note_booked_without_vat': [
+    'This credit note takes VAT back for an invoice that was booked without input VAT: book it without input VAT too.',
+    'Deze creditnota haalt btw terug bij een factuur die zonder voorbelasting is geboekt: boek hem ook zonder voorbelasting.',
   ],
   'finance.card.look.vat_credit_note_unknown': [
     'Whombat can’t tell how the credited invoice was booked: check whether this credit note should be gross or with VAT.',

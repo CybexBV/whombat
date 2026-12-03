@@ -80,14 +80,21 @@ export function VatReturn({
       ? vatSchemeForRange(admin.vatSchemes, report.from, report.to, admin.vatFiling, admin.startDate)
       : null);
   const noReturnsPeriod = periodScheme ? isNoVatScheme(periodScheme) : isNoVatReturns(admin.vatFiling);
+  // Any KOR day in the period brings the turnover limit's note, also in a quarter that goes on wholly exempt.
   const hasKor = periodScheme
     ? periodScheme === 'kor' ||
-      (periodScheme === 'changed' &&
-        rangeIncludesKor(admin.vatSchemes, report.from, report.to, admin.vatFiling, admin.startDate))
+      rangeIncludesKor(admin.vatSchemes, report.from, report.to, admin.vatFiling, admin.startDate)
     : admin.vatFiling === 'kor';
+  // Input VAT deducted in a period without returns is no incidental return: bookings to check with the accountant.
+  const deductsWithoutReturns =
+    vatSchemeAware && noReturnsPeriod && (report.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0) !== 0;
   // Read from the period key by core's rule, so a yearly return is due 31 March; none for a period that isn't one of
-  // the business's own return periods or when the period is under KOR/exempt or the business files in a fiscal unity.
-  const dueDay = vatDueOf(report.period, admin.vatPeriod, admin.vatFiling, periodScheme);
+  // the business's own return periods, that lies wholly before the books, or when the period is under KOR/exempt or
+  // the business files in a fiscal unity.
+  const dueDay =
+    report.to < admin.startDate
+      ? null
+      : vatDueOf(report.period, admin.vatPeriod, admin.vatFiling, periodScheme);
   const due = dueDay ? fmt.dayShort(dueDay) : null;
   const accounts = answers ? (chart.data?.accounts ?? []) : null;
   return (
@@ -99,7 +106,13 @@ export function VatReturn({
             {hasKor ? ` ${t('fin.fig.vatKorLimit')}` : ''}
           </span>
         </Notice>
-      ) : periodScheme === 'changed' ? (
+      ) : null}
+      {deductsWithoutReturns ? (
+        <Notice warn>
+          <span data-vat-deducts-without-returns="">{t('fin.rep.vatNoReturnsDeducts')}</span>
+        </Notice>
+      ) : null}
+      {noReturnsPeriod ? null : periodScheme === 'changed' ? (
         <Notice warn>
           <span data-vat-scheme-changed-note="">
             {t('fin.rep.vatSchemeMixedNote')}

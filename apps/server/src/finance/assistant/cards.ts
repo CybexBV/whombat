@@ -325,6 +325,14 @@ function lookCardLine(reason: DraftLookReason, t: Words): string[] {
             : 'finance.card.look.vat_credit_note_unknown',
         ),
       ];
+    case 'vat_credit_note_booking':
+      return [
+        t(
+          reason.why === 'booked_with_vat'
+            ? 'finance.card.look.vat_credit_note_booked_with_vat'
+            : 'finance.card.look.vat_credit_note_booked_without_vat',
+        ),
+      ];
     default:
       return [];
   }

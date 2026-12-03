@@ -193,6 +193,9 @@ function FiguresCard({
   const navigateHref = useNavigateHref();
   const search = { admin: summary.id };
   const noReturns = figures?.vat?.scheme === 'kor' || figures?.vat?.scheme === 'exempt';
+  // Input VAT deducted in a period without returns makes its figure no incidental return: bookings to check.
+  const deductsWithoutReturns = noReturns && (figures?.vat?.inputVat ?? 0) !== 0;
+  const incidental = !deductsWithoutReturns && figures?.vat?.amount !== 0;
   const vatDays = figures?.vat ? periodRange(figures.vat.period) : null;
   const korInPeriod =
     !!admin &&
@@ -254,13 +257,9 @@ function FiguresCard({
               </span>
               <span className={fin.tileS} data-overview-vat-scheme={figures.vat.scheme}>
                 {figures.vat.scheme === 'kor'
-                  ? t(figures.vat.amount !== 0 ? 'fin.fig.vatKorIncidental' : 'fin.fig.vatKorNoReturn')
+                  ? t(incidental ? 'fin.fig.vatKorIncidental' : 'fin.fig.vatKorNoReturn')
                   : figures.vat.scheme === 'exempt'
-                    ? t(
-                        figures.vat.amount !== 0
-                          ? 'fin.fig.vatExemptIncidental'
-                          : 'fin.fig.vatExemptNoReturn',
-                      )
+                    ? t(incidental ? 'fin.fig.vatExemptIncidental' : 'fin.fig.vatExemptNoReturn')
                     : admin.vatFiling === 'unity'
                       ? t('fin.fig.vatUnity')
                       : figures.vat.due
@@ -273,6 +272,11 @@ function FiguresCard({
                   <span className={fin.tileWarn}> · {fmt.tp('fin.fig.toDecide', figures.vat.toReview)}</span>
                 ) : null}
               </span>
+              {deductsWithoutReturns ? (
+                <span className={cx(fin.tileS, fin.tileWarn)} data-overview-vat-deducts="">
+                  {t('fin.fig.vatNoReturnsDeducts')}
+                </span>
+              ) : null}
               {figures.vat.scheme === 'changed' ? (
                 <span className={fin.tileS} data-overview-vat-scheme-changed="">
                   {t('fin.fig.vatSchemeMixed')}
@@ -323,8 +327,7 @@ function FiguresCard({
             {admin.vatFiling === 'kor' ? ` ${t('fin.fig.vatKorLimit')}` : ''}
           </p>
         </div>
-      ) : figures?.vat &&
-        (figures.vat.scheme === 'kor' || (figures.vat.scheme === 'changed' && korInPeriod)) ? (
+      ) : figures?.vat && (figures.vat.scheme === 'kor' || (!!figures.vat.scheme && korInPeriod)) ? (
         <div className={fin.foot} data-overview-vat-note="kor">
           <p className={stripCss.hint}>{t('fin.fig.vatKorLimit')}</p>
         </div>

@@ -17,12 +17,14 @@ import {
   financeAccounts,
   financeAdministrations,
   financeBankLines,
+  financeDossiers,
   financeEntries,
   financeLines,
   financePostings,
   financeProposals,
 } from '../../db/schema/index';
 import { conflict, notFound } from '../../lib/errors';
+import { redraftCreditNotesOf } from '../booking/vat-redraft';
 import { financeError, publishFinanceChanged } from '../module';
 import { type ApprovedSnapshot, reverseEntry } from './approve';
 import { bankLedgerAccountIds, checkedRole } from './bank-accounts';
@@ -269,6 +271,14 @@ export async function setEntryVat(
       corrects: entry.id,
     },
   });
+  // A purchase now booked another way takes its credit notes' untouched drafts along, as posting and reversing do.
+  if (original?.dossierId) {
+    const [dossier] = await tx
+      .select({ id: financeDossiers.id, adminId: financeDossiers.adminId, kind: financeDossiers.kind })
+      .from(financeDossiers)
+      .where(eq(financeDossiers.id, original.dossierId));
+    if (dossier) await redraftCreditNotesOf(tx, ctx, ownerId, dossier);
+  }
   publishFinanceChanged(ctx, ownerId, admin.id, ['entries', 'reports', 'proposals']);
   return { entryId: entry.id, reversalId: reversal.entryId, correctionId: posted.entryId, replay: false };
 }

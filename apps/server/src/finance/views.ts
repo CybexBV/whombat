@@ -97,6 +97,12 @@ const VAT_SCHEME_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_credit_note_scheme',
 ]);
 
+/** Minor-43 reasons that can hold a draft on a standard VAT day, which `vat_no_returns` would misname for older apps. */
+const STANDARD_DAY_VAT_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
+  'vat_gross_in_returns',
+  'vat_credit_note_booking',
+]);
+
 const VAT_SCHEME_READY_NOTES: ReadonlySet<DraftReadyNote['code']> = new Set(['incidental_vat_return']);
 
 /** Filters `DraftLookReason` items down to what a caller's session minor knows. */
@@ -115,10 +121,17 @@ export function filterLookReasonsForMinor(
   for (const r of reasons) {
     if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) continue;
     if (!knowsNumberless && r.code === 'pending_twin') continue;
-    if (!knowsForms && (RELEASE_B_LOOK_REASONS.has(r.code) || VAT_SCHEME_LOOK_REASONS.has(r.code))) continue;
+    if (
+      !knowsForms &&
+      (RELEASE_B_LOOK_REASONS.has(r.code) ||
+        VAT_SCHEME_LOOK_REASONS.has(r.code) ||
+        STANDARD_DAY_VAT_LOOK_REASONS.has(r.code))
+    )
+      continue;
     if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) continue;
-    // Older apps know no words for a full-amount draft on a standard VAT day: *Book all* still skips it.
-    if (!knowsVatScheme && r.code === 'vat_gross_in_returns') continue;
+    // Older apps know no words for a full-amount draft on a standard VAT day, nor for a credit note booked unlike its
+    // invoice: *Book all* still skips them.
+    if (!knowsVatScheme && STANDARD_DAY_VAT_LOOK_REASONS.has(r.code)) continue;
     if (!knowsVatScheme && VAT_SCHEME_LOOK_REASONS.has(r.code)) {
       if (!hasVatNoReturns && 'vatScheme' in r) {
         out.push({ code: 'vat_no_returns', vatFiling: r.vatScheme });

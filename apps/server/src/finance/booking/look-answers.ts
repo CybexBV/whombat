@@ -185,7 +185,15 @@ export async function loadAnswerLookSnapshot(
         ctx.startDateByAdmin.get(d.adminId),
       );
       const filesReturns = vatInfo?.vatFiling !== 'unity' && rangeFilesRegularReturn(periodScheme);
-      if (curr === 'EUR' && filesReturns) {
+      // A period wholly before the books has no scheme of its own: it is still named as one before them.
+      const startDate = ctx.startDateByAdmin.get(d.adminId);
+      const beforeBooks =
+        periodScheme === null &&
+        !!vatInfo?.vatFiling &&
+        vatInfo.vatFiling !== 'unity' &&
+        !!startDate &&
+        span.to < startDate;
+      if (curr === 'EUR' && (filesReturns || beforeBooks)) {
         vatPairs.set(`${d.adminId}\0${d.origin.vatPeriod}`, {
           adminId: d.adminId,
           period: d.origin.vatPeriod,

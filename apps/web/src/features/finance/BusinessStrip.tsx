@@ -166,7 +166,8 @@ function FormStep({
   const [error, setError] = useState<unknown>(null);
 
   const needsPeriod = vatFiling !== null && !isNoVatReturns(vatFiling);
-  const asksStart = vatSchemeOn && isNoVatReturns(vatFiling);
+  // The start day only matters once a purchase is posted: before that, the answer covers every day.
+  const asksStart = vatSchemeOn && isNoVatReturns(vatFiling) && strip.purchasePosted === true;
   const canConfirm =
     !pending &&
     !!admin &&

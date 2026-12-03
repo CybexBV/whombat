@@ -82,6 +82,8 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt
       return t('fin.look.vat_gross_in_returns');
     case 'vat_credit_note_scheme':
       return t(`fin.look.vat_credit_note_scheme.${reason.why}`);
+    case 'vat_credit_note_booking':
+      return t(`fin.look.vat_credit_note_booking.${reason.why}`);
     case 'vat_before_returns':
       return t('fin.look.vat_before_returns');
     case 'vat_unity':

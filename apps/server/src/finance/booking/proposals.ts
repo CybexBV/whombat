@@ -16,7 +16,12 @@ import type {
   VatCode,
   VatFiling,
 } from '@whombat/core';
-import { documentVatTotal, isNoVatScheme, vatSchemeOn } from '@whombat/core/finance';
+import {
+  creditNoteTakesNoInputVat,
+  documentVatTotal,
+  isNoVatScheme,
+  vatSchemeOn,
+} from '@whombat/core/finance';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -50,7 +55,7 @@ import {
   loadAdminVatSchemes,
   loadVatSchemes,
 } from '../vat-schemes';
-import { type ProposalRow, readsFinanceGuards, toFinanceProposal } from '../views';
+import { type ProposalRow, readsFinanceGuards, readsFinanceVatScheme, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
 import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
 import {
@@ -170,9 +175,12 @@ export async function withProblems(
         row.entryDate,
         filingByAdmin.get(row.adminId) ?? null,
       );
-      const noInputVat =
-        isNoVatScheme(schemeOnDate) ||
-        (row.dossierId !== null && creditedModes.get(row.dossierId) === 'reverse_charge_no_input');
+      const creditedBooking = row.dossierId !== null ? creditedModes.get(row.dossierId) : undefined;
+      // Either way of booking reverse charge passes where no input VAT may be due: the day's scheme, or a credit note
+      // of an invoice that deducted none.
+      const noInputVat = isNoVatScheme(schemeOnDate) || creditNoteTakesNoInputVat(creditedBooking);
+      const credited =
+        creditedBooking !== undefined && readsFinanceVatScheme(protocolMinor) ? { creditedBooking } : {};
       const problems: ProposalProblem[] = proposalProblems(
         row.lines,
         {
@@ -191,14 +199,17 @@ export async function withProblems(
       if (row.status === 'draft' && guards && lookSnap) {
         const look = evaluateDraftLook(row, lookSnap);
         const items = proposalItemInfo(row, lookSnap);
-        return toFinanceProposal(row, problems, protocolMinor, {
-          reasons: look.reasons,
-          readyNotes: look.readyNotes,
-          refuses: look.refuses,
-          items,
-        });
+        return {
+          ...toFinanceProposal(row, problems, protocolMinor, {
+            reasons: look.reasons,
+            readyNotes: look.readyNotes,
+            refuses: look.refuses,
+            items,
+          }),
+          ...credited,
+        };
       }
-      return toFinanceProposal(row, problems, protocolMinor);
+      return { ...toFinanceProposal(row, problems, protocolMinor), ...credited };
     });
   });
 }

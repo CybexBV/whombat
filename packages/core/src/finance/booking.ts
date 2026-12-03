@@ -544,7 +544,9 @@ export function buildInvoiceProposal(given: InvoiceBookingInput): BookingResult 
           amount: direction * g.base,
           extra: { ...vatFields, ...onMain, description: vatDescription },
         });
-        if (selfVat !== 0) {
+        // On suspense the owner still picks the account: the VAT's cost and the VAT owed come with that choice, on
+        // that account, rather than staying behind on suspense.
+        if (selfVat !== 0 && !guessed) {
           lines.push({
             code: mainCode,
             amount: direction * selfVat,

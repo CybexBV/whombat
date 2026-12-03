@@ -67,7 +67,7 @@ import {
   creditedInvoiceBookings,
   dossierDocumentVat,
   evaluateVatSchemeLook,
-  loadVatSchemes,
+  loadVatSchemeDetails,
 } from '../vat-schemes';
 import { filterLookReasonsForMinor } from '../views';
 import { type AnswerChartAccount, answerDraftStillFits, isChartBoundAnswerDraft } from './answers';
@@ -1117,7 +1117,7 @@ async function readLookSnapshot(
             kind: (dossierById.get(d.dossierId as string) as (typeof dossierRows)[number]).kind,
           })),
         ),
-    loadVatSchemes(db, admins),
+    loadVatSchemeDetails(db, admins),
     vatAnswerPeriods.length === 0 || cashSchemeAdminIds.size === 0
       ? []
       : db
@@ -1162,7 +1162,8 @@ async function readLookSnapshot(
         formKind: (a.formKind as FormKind | null) ?? null,
         vatFiling: (a.vatFiling as VatFiling | null) ?? null,
         vatCashScheme: a.vatCashScheme ?? false,
-        vatSchemes: vatSchemesByAdmin.get(a.id) ?? [],
+        vatSchemes: vatSchemesByAdmin.get(a.id)?.periods ?? [],
+        vatSchemesChangedAt: vatSchemesByAdmin.get(a.id)?.changedAt ?? null,
         startDate: a.startDate,
       },
     ]),

@@ -63,7 +63,14 @@ import { dossierSummaries } from './reads';
 import { exactCents } from './reports/balances';
 import { toFinanceDifference } from './reports/comparison';
 import { roleVisibleTo } from './roles';
-import { readsFinanceAnswers, readsFinanceForms, readsFinanceGuards, readsFinancePaysItem } from './views';
+import { hasPostedPurchaseDocument } from './vat-schemes';
+import {
+  readsFinanceAnswers,
+  readsFinanceForms,
+  readsFinanceGuards,
+  readsFinancePaysItem,
+  readsFinanceVatScheme,
+} from './views';
 
 type Reader = Db | Tx;
 
@@ -419,7 +426,9 @@ async function buildTodoStrips(
     return a ? [a.id] : [];
   });
 
-  const [vatLineAccounts, balance0700Rows] = await Promise.all([
+  // A first KOR or exempt answer asks from which day it counts only once a purchase is booked (minor 43).
+  const asksSchemeStart = readsFinanceVatScheme(protocolMinor);
+  const [vatLineAccounts, balance0700Rows, purchasePosted] = await Promise.all([
     neededAssetIds.length === 0
       ? []
       : db
@@ -445,6 +454,13 @@ async function buildTodoStrips(
           .from(financeLines)
           .where(inArray(financeLines.accountId, code0700Ids))
           .groupBy(financeLines.accountId),
+    Promise.all(
+      needed.map(async (n) =>
+        asksSchemeStart && n.needsForm && n.admin.vatFiling === null
+          ? [n.admin.id, await hasPostedPurchaseDocument(db, n.admin.id)]
+          : [n.admin.id, null],
+      ),
+    ).then((pairs) => new Map(pairs as [string, boolean | null][])),
   ]);
 
   const vatBlockedIds = new Set(vatLineAccounts.map((r) => r.accountId));
@@ -481,6 +497,9 @@ async function buildTodoStrips(
       vatBlockedCodes,
       bankMappedCodes,
       ...(bal0700 !== 0 ? { balance0700: bal0700 } : {}),
+      ...(typeof purchasePosted.get(admin.id) === 'boolean'
+        ? { purchasePosted: purchasePosted.get(admin.id) as boolean }
+        : {}),
     };
   });
 }

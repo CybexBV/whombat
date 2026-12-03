@@ -22,9 +22,8 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import {
-  booksReverseChargeWithoutInput,
+  draftBooksNoInputVat,
   fiscalYearOf,
-  isNoVatScheme,
   isReverseCharge,
   monthOf,
   vatSchemeOn,
@@ -317,12 +316,12 @@ export function WhatGetsBooked({
           proposal={vatLine.proposal}
           index={vatLine.index}
           accounts={chart}
-          noInputVat={
-            Boolean(
-              admin &&
-                isNoVatScheme(vatSchemeOn(admin.vatSchemes, vatLine.proposal.entryDate, admin.vatFiling)),
-            ) || booksReverseChargeWithoutInput(vatLine.proposal.lines, chart)
-          }
+          noInputVat={draftBooksNoInputVat({
+            creditedBooking: vatLine.proposal.creditedBooking,
+            schemeOnDay: admin
+              ? vatSchemeOn(admin.vatSchemes, vatLine.proposal.entryDate, admin.vatFiling)
+              : null,
+          })}
           onClose={() => setVatLine(null)}
         />
       ) : null}

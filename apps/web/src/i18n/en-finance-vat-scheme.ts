@@ -33,7 +33,11 @@ export const EN_FINANCE_VAT_SCHEME = {
   'fin.look.vat_eu_goods_threshold':
     'EU goods in a KOR or exempt period: above €10,000 a year, or always if you chose to be taxed on them or they are a new means of transport or excise goods, you file an incidental VAT return without input VAT; otherwise book the invoice gross with no VAT.',
   'fin.look.vat_gross_in_returns':
-    'This draft puts the VAT in the cost, but the business files VAT returns on this date: split off the VAT before booking.',
+    'This draft puts the VAT in the cost and was made before the VAT scheme’s dates changed: split the VAT off only if this business can deduct it, or correct the dates in Settings.',
+  'fin.look.vat_credit_note_booking.booked_with_vat':
+    'The invoice this credit note credits was booked with split VAT: book this credit note’s VAT the same way.',
+  'fin.look.vat_credit_note_booking.booked_without_vat':
+    'The invoice this credit note credits was booked without input VAT: book this credit note without input VAT too.',
   'fin.look.vat_credit_note_scheme.booked_with_vat':
     'The invoice this credit note credits was booked with split VAT: check the VAT on this credit note before booking.',
   'fin.look.vat_credit_note_scheme.unknown_invoice':
@@ -47,9 +51,13 @@ export const EN_FINANCE_VAT_SCHEME = {
   'fin.fig.vatKorIncidental': 'KOR · incidental VAT return needed',
   'fin.fig.vatExemptNoReturn': 'Wholly exempt · no regular VAT return',
   'fin.fig.vatExemptIncidental': 'Wholly exempt · incidental VAT return needed',
+  'fin.fig.vatNoReturnsDeducts':
+    'Some bookings deduct VAT although the business didn’t file returns then: check them with your accountant.',
   'fin.fig.vatSchemeMixed': 'VAT scheme changed during this period',
   'fin.rep.vatSchemeNoReturnsNote':
     'No regular VAT return for this period: purchases are drafted gross with no input VAT. Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return, and EU goods do above €10,000 a year, or always if you chose to be taxed on them or they are a new means of transport or excise goods.',
+  'fin.rep.vatNoReturnsDeducts':
+    'Some bookings in this period deduct VAT although the business didn’t file returns then: check them with your accountant.',
   'fin.rep.vatSchemeMixedNote':
     'The VAT scheme changed during this period: check which bookings belong to the standard VAT days and which belong to the KOR or exempt days.',
   'fin.rep.plNoReturnsNote':

@@ -1072,6 +1072,7 @@ const MINOR_43_LOOK_CODES = new Set([
   'vat_eu_goods_threshold',
   'vat_credit_note_scheme',
   'vat_gross_in_returns',
+  'vat_credit_note_booking',
 ]);
 const DraftLookReason42 = z.discriminatedUnion(
   'code',
@@ -1080,7 +1081,7 @@ const DraftLookReason42 = z.discriminatedUnion(
     ...(typeof DraftLookReason.options)[number][],
   ],
 );
-const FinanceProposal42 = FinanceProposal.extend({
+const FinanceProposal42 = FinanceProposal.omit({ creditedBooking: true }).extend({
   lookReasons: z.array(DraftLookReason42).optional(),
   readyNotes: z.array(z.object({ code: z.literal('incoming_not_counted_vat') })).optional(),
 });
@@ -1132,7 +1133,7 @@ describe('Finance dated VAT scheme (minor 42 → 43) tolerant decoding', () => {
           currency: 'EUR',
           bank: null,
           result: { from: '2026-01-01', to: '2026-11-30', amount: 80000, lastYear: null },
-          vat: { period: '2026-Q4', amount: 2100, toReview: 0, scheme: 'kor' as const },
+          vat: { period: '2026-Q4', amount: -2100, toReview: 0, scheme: 'kor' as const, inputVat: 2100 },
           receivable: { amount: 0, invoices: 0, counterparties: 0 },
           payable: { amount: 0, invoices: 0, counterparties: 0 },
         },
@@ -1169,7 +1170,9 @@ describe('Finance dated VAT scheme (minor 42 → 43) tolerant decoding', () => {
           why: 'booked_with_vat' as const,
         },
         { code: 'vat_gross_in_returns' as const },
+        { code: 'vat_credit_note_booking' as const, why: 'booked_without_vat' as const },
       ],
+      creditedBooking: 'gross' as const,
       readyNotes: [
         {
           code: 'incidental_vat_return' as const,
@@ -1185,6 +1188,7 @@ describe('Finance dated VAT scheme (minor 42 → 43) tolerant decoding', () => {
       expect(decProp.data.id).toBe(PROP_ID);
       expect(decProp.data.lookReasons).toEqual([]);
       expect(decProp.data.readyNotes).toEqual([]);
+      expect('creditedBooking' in decProp.data).toBe(false);
     }
   });
 });

@@ -6,7 +6,11 @@
  * - the way of filing changes without touching the periods, a cleared confirmation clears them, and no scheme changes
  *   after today except a business's own first day; today's `vatFiling` follows the periods;
  * - a quarter without standard days has no regular return, one that combines returns waits for the accountant's 5g,
- *   and a fiscal unity's KOR quarter is no unity payment.
+ *   and a fiscal unity's KOR quarter is no unity payment;
+ * - what a change leaves behind: only a draft made before the last change is held for its full amount, a credit note
+ *   follows how its invoice is booked now (also after *No VAT on it*), a cleared answer holds full-amount drafts, a
+ *   reversal never moves a rebuilt KOR start, an older release's drafts are made again once, a redraft never replaces a
+ *   draft changed after it read it, and a business set up ahead reads by its first day.
  * Needs Postgres: administrations, dated schemes, dossiers, drafts, entries and bank answers work together here.
  */
 import {
@@ -16,14 +20,23 @@ import {
   type ProposalLine,
   type VatSchemePeriod,
 } from '@whombat/core';
-import { shiftFinanceDay } from '@whombat/core/finance';
+import { shiftFinanceDay, vatPeriodOf } from '@whombat/core/finance';
 import { FINANCE_VAT_SCHEME_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeAdminChanges, financeAdministrations, financeCounterparties } from '../db/schema/index';
+import {
+  financeAdminChanges,
+  financeAdministrations,
+  financeCounterparties,
+  financeEntries,
+  financeProposals,
+  financeVatSchemes,
+} from '../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
+import { replaceUntouchedDraft } from './booking/drafts';
+import { financeRedraftForVatSchemes, redraftForVatSchemesOnce } from './booking/vat-update-redraft';
 import {
   financeApproveProposal,
   financeBankAnswer,
@@ -55,6 +68,7 @@ const MINOR_43_LOOK_CODES = new Set([
   'vat_eu_goods_threshold',
   'vat_credit_note_scheme',
   'vat_gross_in_returns',
+  'vat_credit_note_booking',
 ]);
 const DraftLookReason42 = DraftLookReason.options.filter((o) => !MINOR_43_LOOK_CODES.has(o.shape.code.value));
 const knownAt42 = (reason: unknown) => DraftLookReason42.some((o) => o.safeParse(reason).success);
@@ -237,7 +251,7 @@ describe('changing how VAT is filed', () => {
       body: {
         expectedVersion: await versionOf(adminId),
         changes: { vatFiling: 'mixed' },
-        effectiveFrom: await serverToday(),
+        effectiveFrom: '2026-01-01',
       },
     });
     expect(mixed.administration.vatSchemes).toEqual(korQuarter);
@@ -254,7 +268,7 @@ describe('changing how VAT is filed', () => {
         burrowId: TEST_BURROW_ID,
         adminId,
         version: (await versionOf(adminId)) + 1,
-        effectiveFrom: await serverToday(),
+        effectiveFrom: '2026-01-01',
         changed: { vatFiling: { from: 'mixed', to: 'unity' } },
         at: new Date(Date.now() + 60_000),
       });
@@ -320,6 +334,34 @@ describe('changing how VAT is filed', () => {
     expect(read.administration.vatFiling).toBe('returns');
     const overview = await apiCall('finance.overview', { query: { administrationId: adminId } });
     expect(overview.businesses[0].vat?.scheme).toBe('standard');
+
+    // A KOR answer is a change from what the periods say, not from the stale copy, so it moves them.
+    const today = await serverToday();
+    const answered = await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: adminId },
+      body: {
+        expectedVersion: await versionOf(adminId),
+        changes: { vatFiling: 'kor' },
+        effectiveFrom: today,
+      },
+    });
+    expect(answered.administration.vatSchemes.at(-1)).toEqual({
+      startsOn: today,
+      endsOn: null,
+      scheme: 'kor',
+    });
+  });
+
+  it('refuses an empty period list unless VAT filing is cleared with it', async () => {
+    const adminId = await korBusiness('EmptyList', { vatFiling: 'returns', vatSchemes: korQuarter });
+    await expect(
+      apiCall('finance.administrationsUpdate', {
+        params: { administrationId: adminId },
+        body: { expectedVersion: await versionOf(adminId), changes: { vatSchemes: [] } },
+      }),
+    ).rejects.toMatchObject({ code: 'bad_request' });
+    const read = await apiCall('finance.administrationsGet', { params: { administrationId: adminId } });
+    expect(read.administration.vatSchemes).toEqual(korQuarter);
   });
 
   it('keeps dated periods out of an older app’s history', async () => {
@@ -450,5 +492,344 @@ describe('a quarter’s regular return', () => {
     };
     expect(await pay('2026-Q1', '2026-04-20')).not.toContain('vat_unity');
     expect(await pay('2026-Q2', '2026-07-20')).toContain('vat_unity');
+  });
+});
+
+const party = (adminId: string, name: string) =>
+  seedParty(adminId, name, { accountCode: '4100', vatCode: 'nl_high' });
+const invoiceOf = (adminId: string, counterpartyId: string, invoiceNumber: string, issueDate: string) =>
+  seedDossier({ adminId, counterpartyId, issueDate, invoiceNumber, net: 10_000, vat: 2_100, vatRate: '21' });
+const creditOf = (
+  adminId: string,
+  counterpartyId: string,
+  invoice: string,
+  invoiceNumber: string,
+  issueDate: string,
+) =>
+  seedDossier({
+    adminId,
+    counterpartyId,
+    kind: 'purchase_credit_note',
+    issueDate,
+    invoiceNumber,
+    creditedInvoiceNumber: invoiceNumber.replace(/-[A-Z]$/, ''),
+    relatedDossierId: invoice,
+    net: 5_000,
+    vat: 1_050,
+    vatRate: '21',
+  });
+const editDescription = (
+  draft: { id: string; version: number; lines: ProposalLine[] },
+  description: string,
+) =>
+  t.commit(IDS.mara, financeUpdateProposal, {
+    proposalId: draft.id,
+    expectedVersion: draft.version,
+    lines: draft.lines.map((l, i) => (i === 0 ? { ...l, description } : l)),
+  });
+const approve = (draft: { id: string; version: number }) =>
+  t.commit(IDS.mara, financeApproveProposal, {
+    proposalId: draft.id,
+    expectedVersion: draft.version,
+    idempotencyKey: key(),
+  });
+const bookAllRefusal = async (draft: { id: string; version: number }) => {
+  const refused = await apiCall('finance.proposalsApprove', {
+    params: { proposalId: draft.id },
+    body: {
+      expectedVersion: draft.version,
+      idempotencyKey: key(),
+      bookAll: { pressId: `press_${draft.id}` },
+    },
+  }).catch((e: { extra?: { details?: { code: string; reasons?: unknown[] } } }) => e);
+  return (refused as { extra?: { details?: { code: string; reasons?: unknown[] } } }).extra?.details ?? null;
+};
+const standardOnly: VatSchemePeriod[] = [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }];
+
+describe('what a scheme change leaves behind', () => {
+  it('keeps ready a standard business’s purchase the owner booked at the full amount', async () => {
+    const adminId = await korBusiness('HotelAbroad', { vatFiling: 'returns', vatSchemes: standardOnly });
+    const hotel = await seedParty(adminId, 'Example Hotel GmbH', {
+      accountCode: '4100',
+      country: 'DE',
+      vatId: 'DE123456789',
+    });
+    const dossier = await seedDossier({
+      adminId,
+      counterpartyId: hotel,
+      issueDate: '2026-05-04',
+      invoiceNumber: 'HOT-1',
+      net: 10_000,
+      vat: 1_900,
+      vatRate: '19',
+      supplierName: 'Example Hotel GmbH',
+      supplierVatId: 'DE123456789',
+    });
+    const draft = await draftForDossier(dossier);
+    // German VAT is no Dutch input VAT: the owner books the hotel at its full amount.
+    const payable = draft.lines.find((l) => l.credit === 11_900);
+    const cost = draft.lines.find((l) => l.accountCode === '4100');
+    if (!payable || !cost) throw new Error('unexpected draft');
+    const owned = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: draft.id,
+      expectedVersion: draft.version,
+      lines: [{ ...cost, debit: 11_900, credit: 0, vatCode: 'none', vatRate: null, vatBase: null }, payable],
+    });
+    expect(owned.status).toBe('ok');
+    const kept = await pendingDraftOf(dossier);
+    if (!kept) throw new Error('draft gone');
+    expect(await lookOf(adminId, kept.id)).toEqual([]);
+  });
+
+  it('holds a credit note whose VAT differs from how its invoice is booked now, and skips one made again', async () => {
+    const adminId = await korBusiness('CreditMisfit', {
+      vatFiling: 'returns',
+      vatSchemes: [
+        { startsOn: '2026-01-01', endsOn: '2026-06-30', scheme: 'kor' },
+        { startsOn: '2026-07-01', endsOn: null, scheme: 'standard' },
+      ],
+    });
+    const supplier = await party(adminId, 'Voorbeeld Stoelen B.V.');
+    const invoice = await invoiceOf(adminId, supplier, 'CM-1', '2026-05-01');
+    const editedCredit = await creditOf(adminId, supplier, invoice, 'CM-1-C', '2026-07-15');
+    const untouchedCredit = await creditOf(adminId, supplier, invoice, 'CM-1-D', '2026-07-16');
+    const invoiceDraft = await draftForDossier(invoice);
+    expect(books(invoiceDraft.lines, 'none')).toBe(true);
+    const editedDraft = await draftForDossier(editedCredit);
+    const untouchedDraft = await draftForDossier(untouchedCredit);
+    // The invoice isn't booked yet: the credit notes split the VAT, and the owner edits one of them.
+    expect(splits(editedDraft.lines)).toBe(true);
+    expect((await editDescription(editedDraft, 'Retour stoelen')).status).toBe('ok');
+
+    expect((await approve(invoiceDraft)).status).toBe('ok');
+    const kept = await pendingDraftOf(editedCredit);
+    if (!kept) throw new Error('credit note draft gone');
+    expect(splits(kept.lines)).toBe(true);
+    const misfit = { code: 'vat_credit_note_booking', why: 'booked_without_vat' };
+    expect(await lookOf(adminId, kept.id)).toContainEqual(misfit);
+    expect((await lookOf(adminId, kept.id, FINANCE_VAT_SCHEME_MINOR - 1)).every(knownAt42)).toBe(true);
+    const refused = await bookAllRefusal(kept);
+    expect(refused?.code).toBe('needs_look');
+    expect(refused?.reasons).toContainEqual(misfit);
+
+    // The untouched one was made again when the invoice was booked: *Book all* skips what it had read.
+    expect(await bookAllRefusal(untouchedDraft)).toMatchObject({ code: 'draft_outdated' });
+  });
+
+  it('makes an unedited credit note again when its invoice is set to no VAT', async () => {
+    const adminId = await korBusiness('SetVatCredit', { vatFiling: 'returns', vatSchemes: standardOnly });
+    const supplier = await party(adminId, 'Voorbeeld Lampen B.V.');
+    const invoice = await invoiceOf(adminId, supplier, 'SV-1', '2026-04-10');
+    const credit = await creditOf(adminId, supplier, invoice, 'SV-1-C', '2026-07-15');
+    const invoiceDraft = await draftForDossier(invoice);
+    const posted = await apiCall('finance.proposalsApprove', {
+      params: { proposalId: invoiceDraft.id },
+      body: { expectedVersion: invoiceDraft.version, idempotencyKey: key() },
+    });
+    const creditDraft = await draftForDossier(credit);
+    expect(splits(creditDraft.lines)).toBe(true);
+    const entry = posted.entry as { id: string; lines: { id: string; accountCode: string }[] };
+    const cost = entry.lines.find((l) => l.accountCode === '4100');
+    if (!cost) throw new Error('no cost line');
+    await apiCall('finance.entriesSetVat', {
+      params: { entryId: entry.id },
+      body: { lineId: cost.id, vatCode: 'none', idempotencyKey: key() },
+    });
+    const again = await pendingDraftOf(credit);
+    if (!again) throw new Error('credit note draft gone');
+    expect(splits(again.lines)).toBe(false);
+    expect(books(again.lines, 'none')).toBe(true);
+    expect(await lookOf(adminId, again.id)).not.toContainEqual(
+      expect.objectContaining({ code: 'vat_credit_note_booking' }),
+    );
+  });
+
+  it('holds a full-amount draft of a purchase that shows VAT once the VAT answer is cleared', async () => {
+    const adminId = await korBusiness('ClearedGross');
+    const supplier = await party(adminId, 'Voorbeeld Bureau B.V.');
+    const dossier = await invoiceOf(adminId, supplier, 'CG-1', '2026-04-10');
+    const draft = await draftForDossier(dossier);
+    expect(books(draft.lines, 'none')).toBe(true);
+    expect((await editDescription(draft, 'Bureau')).status).toBe('ok');
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: adminId },
+      body: { expectedVersion: await versionOf(adminId), changes: { vatFiling: null } },
+    });
+    const kept = await pendingDraftOf(dossier);
+    if (!kept) throw new Error('draft gone');
+    expect(books(kept.lines, 'none')).toBe(true);
+    expect(await lookOf(adminId, kept.id)).toContainEqual(
+      expect.objectContaining({ code: 'vat_unconfirmed' }),
+    );
+  });
+
+  it('keeps a rebuilt KOR start where it was when the purchase before it is reversed', async () => {
+    const adminId = await korBusiness('ReversalKeepsStart', {
+      vatFiling: 'returns',
+      vatSchemes: standardOnly,
+    });
+    const supplier = await party(adminId, 'Voorbeeld Gereedschap B.V.');
+    const draft = await draftForDossier(await invoiceOf(adminId, supplier, 'RKS-1', '2026-09-10'));
+    const posted = await approve(draft);
+    if (posted.status !== 'ok') throw new Error('purchase not booked');
+    // What an older release left: a purchase booked in September, then a first KOR answer in October, no periods.
+    const [entry] = await db()
+      .select({ at: financeEntries.at })
+      .from(financeEntries)
+      .where(eq(financeEntries.id, posted.result.entryId));
+    if (!entry) throw new Error('no entry');
+    const answeredAt = new Date(entry.at.getTime() + 1);
+    await db().delete(financeVatSchemes).where(eq(financeVatSchemes.adminId, adminId));
+    await db().delete(financeAdminChanges).where(eq(financeAdminChanges.adminId, adminId));
+    await db()
+      .update(financeAdministrations)
+      .set({ vatFiling: 'kor' })
+      .where(eq(financeAdministrations.id, adminId));
+    await db()
+      .insert(financeAdminChanges)
+      .values({
+        id: newId('financeAdminChange'),
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        version: await versionOf(adminId),
+        effectiveFrom: '2026-10-01',
+        changed: { vatFiling: { from: null, to: 'kor' } },
+        at: answeredAt,
+      });
+    const rebuilt = [
+      { startsOn: '2026-01-01', endsOn: '2026-09-30', scheme: 'standard' },
+      { startsOn: '2026-10-01', endsOn: null, scheme: 'kor' },
+    ];
+    const read = () => apiCall('finance.administrationsGet', { params: { administrationId: adminId } });
+    expect((await read()).administration.vatSchemes).toEqual(rebuilt);
+
+    // The reversal comes after the answer, as it would in time.
+    while (Date.now() <= answeredAt.getTime()) await Promise.resolve();
+    const reversed = await t.commit(IDS.mara, financeReverseEntry, {
+      entryId: posted.result.entryId,
+      entryDate: '2026-09-11',
+      reason: 'Wrong supplier',
+      idempotencyKey: key(),
+    });
+    expect(reversed.status).toBe('ok');
+    expect((await read()).administration.vatSchemes).toEqual(rebuilt);
+  });
+
+  it('makes an older release’s split drafts on KOR days again once, after the update', async () => {
+    const adminId = await korBusiness('OlderKor', { vatFiling: 'returns', vatSchemes: standardOnly });
+    const supplier = await party(adminId, 'Voorbeeld Papier B.V.');
+    const dossier = await invoiceOf(adminId, supplier, 'OK-1', '2026-04-10');
+    expect(splits((await draftForDossier(dossier)).lines)).toBe(true);
+    // What an older release left: KOR from the books' first day, no dated periods, and its split draft.
+    await db().delete(financeVatSchemes).where(eq(financeVatSchemes.adminId, adminId));
+    await db().delete(financeAdminChanges).where(eq(financeAdminChanges.adminId, adminId));
+    await db()
+      .update(financeAdministrations)
+      .set({ vatFiling: 'kor' })
+      .where(eq(financeAdministrations.id, adminId));
+    await db()
+      .insert(financeAdminChanges)
+      .values({
+        id: newId('financeAdminChange'),
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        version: await versionOf(adminId),
+        effectiveFrom: '2026-01-01',
+        changed: { vatFiling: { from: null, to: 'kor' } },
+        at: new Date(),
+      });
+
+    await redraftForVatSchemesOnce(t.services);
+    await t.services.background.settle();
+    const again = await pendingDraftOf(dossier);
+    if (!again) throw new Error('draft gone');
+    expect(splits(again.lines)).toBe(false);
+    expect(books(again.lines, 'none')).toBe(true);
+    const stored = await db().select().from(financeVatSchemes).where(eq(financeVatSchemes.adminId, adminId));
+    expect(stored.map((r) => r.scheme)).toEqual(['kor']);
+
+    // Done once: its stored periods mark it, so another start makes nothing again.
+    const second = await t.commit(IDS.mara, financeRedraftForVatSchemes, { administrationId: adminId });
+    expect(second.status === 'ok' && second.result.made).toBe(0);
+    expect((await pendingDraftOf(dossier))?.id).toBe(again.id);
+  });
+
+  it('never replaces a draft that was edited or booked after it was read', async () => {
+    const adminId = await korBusiness('Guarded');
+    const supplier = await party(adminId, 'Voorbeeld Kabel B.V.');
+    const editedDossier = await invoiceOf(adminId, supplier, 'G-1', '2026-04-10');
+    const bookedDossier = await invoiceOf(adminId, supplier, 'G-2', '2026-04-11');
+    const read1 = await draftForDossier(editedDossier);
+    const read2 = await draftForDossier(bookedDossier);
+    expect((await editDescription(read1, 'Kabels')).status).toBe('ok');
+    expect((await approve(read2)).status).toBe('ok');
+    const rowsOf = async (dossierId: string) =>
+      (await db().select().from(financeProposals).where(eq(financeProposals.dossierId, dossierId))).length;
+    const before = [await rowsOf(editedDossier), await rowsOf(bookedDossier)];
+    for (const read of [read1, read2]) {
+      const stored = await db().transaction((tx) =>
+        replaceUntouchedDraft(
+          tx,
+          { id: read.id, version: read.version },
+          {
+            burrowId: TEST_BURROW_ID,
+            adminId,
+            kind: 'purchase',
+            entryDate: read.entryDate,
+            description: read.description,
+            lines: read.lines,
+            madeBy: 'rule',
+            dossierId: read.dossierId,
+          },
+          new Date(),
+        ),
+      );
+      expect(stored).toBeNull();
+    }
+    expect([await rowsOf(editedDossier), await rowsOf(bookedDossier)]).toEqual(before);
+  });
+
+  it('reads a business set up ahead by its first day', async () => {
+    const today = await serverToday();
+    const firstDay = `${Number(today.slice(0, 4)) + 1}-01-01`;
+    const ahead = await korBusiness('AheadOverview', {
+      startDate: firstDay,
+      vatSchemes: [{ startsOn: firstDay, endsOn: null, scheme: 'kor' }],
+    });
+    const overview = await apiCall('finance.overview', { query: { administrationId: ahead } });
+    const vat = overview.businesses[0].vat;
+    expect(vat).toMatchObject({ period: `${firstDay.slice(0, 4)}-Q1`, scheme: 'kor' });
+    expect(vat.due ?? null).toBeNull();
+    const report = await apiCall('finance.reportsVat', {
+      query: {
+        administrationId: ahead,
+        period: vatPeriodOf(today as Parameters<typeof vatPeriodOf>[0], 'quarter'),
+      },
+    });
+    expect(report.vatScheme ?? null).toBeNull();
+  });
+
+  it('tells the input VAT a KOR quarter deducts after its dates were corrected', async () => {
+    const today = await serverToday();
+    const adminId = await korBusiness('DeductsInKor', { vatFiling: 'returns', vatSchemes: standardOnly });
+    const supplier = await party(adminId, 'Voorbeeld Printers B.V.');
+    const draft = await draftForDossier(await invoiceOf(adminId, supplier, 'DK-1', today));
+    expect(splits(draft.lines)).toBe(true);
+    expect((await approve(draft)).status).toBe('ok');
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: adminId },
+      body: {
+        expectedVersion: await versionOf(adminId),
+        changes: { vatFiling: 'kor', vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'kor' }] },
+      },
+    });
+    const overview = await apiCall('finance.overview', { query: { administrationId: adminId } });
+    expect(overview.businesses[0].vat).toMatchObject({ scheme: 'kor', inputVat: 2_100 });
+    const older = await apiCall(
+      'finance.overview',
+      { query: { administrationId: adminId } },
+      FINANCE_VAT_SCHEME_MINOR - 1,
+    );
+    expect(older.businesses[0].vat?.inputVat).toBeUndefined();
   });
 });

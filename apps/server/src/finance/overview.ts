@@ -18,6 +18,7 @@ import {
   vatFilingFromSchemes,
   vatPeriodOf,
   vatSchemeForRange,
+  vatSchemeRefDay,
 } from '@whombat/core/finance';
 import { and, asc, eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
@@ -122,7 +123,9 @@ async function figuresOf(
   // Today's status read from the dated schemes, so the Overview never shows one that fell behind them.
   const filing = vatFilingFromSchemes((admin.vatFiling as VatFiling | null) ?? null, schemes);
   const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
-  const period = vatPeriodOf(today, admin.vatPeriod);
+  // A business set up ahead of its first day shows the VAT period its books open with: an earlier one holds none of
+  // their days.
+  const period = vatPeriodOf(vatSchemeRefDay(today, admin.startDate), admin.vatPeriod);
   const span = periodRange(period);
   const periodScheme = vatSchemeForRange(schemes, span.from, span.to, filing, admin.startDate);
   const hideVat =
@@ -150,6 +153,7 @@ async function figuresOf(
                 }
               : {}),
             ...(knowsVatScheme && periodScheme ? { scheme: periodScheme } : {}),
+            ...(knowsVatScheme ? { inputVat: report.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0 } : {}),
           };
         })(),
   ]);

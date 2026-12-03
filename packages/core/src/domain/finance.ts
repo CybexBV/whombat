@@ -801,9 +801,15 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     vatScheme: z.enum(['kor', 'exempt']),
     why: z.enum(['booked_with_vat', 'unknown_invoice']),
   }),
-  // A purchase drafted at the full amount (VAT as cost) dated on a standard VAT day (left out below
-  // FINANCE_VAT_SCHEME_MINOR).
+  // A purchase drafted at the full amount (VAT as cost) on a standard VAT day, made before the scheme's dates last
+  // changed (left out below FINANCE_VAT_SCHEME_MINOR).
   z.object({ code: z.literal('vat_gross_in_returns') }),
+  // A purchase credit note whose VAT differs from how the invoice it credits is booked now, on any day (left out below
+  // FINANCE_VAT_SCHEME_MINOR).
+  z.object({
+    code: z.literal('vat_credit_note_booking'),
+    why: z.enum(['booked_with_vat', 'booked_without_vat']),
+  }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
@@ -900,6 +906,11 @@ export const FinanceProposal = z.object({
   refuses: z.boolean().optional(),
   /** Display facts for open items named on this draft's receivables/payables lines (from the Finance guards minor). */
   items: z.array(ProposalItemInfo).optional(),
+  /**
+   * How the invoice a purchase credit note's draft credits is booked now, so its VAT is edited the same way (`unknown`
+   * while unlinked or unbooked; purchase credit notes only, omitted below FINANCE_VAT_SCHEME_MINOR).
+   */
+  creditedBooking: z.enum(['gross', 'standard', 'reverse_charge_no_input', 'no_vat', 'unknown']).optional(),
   problems: z.array(ProposalProblem),
   /** The owner's reason, once rejected with one (rejected at `updatedAt`). */
   rejectReason: Text(300).nullable().optional(),
@@ -1366,6 +1377,11 @@ export const FinanceTodoStrip = z.object({
   bankMappedCodes: z.array(AccountCode).max(200),
   /** Non-zero posted balance on code `0700` to name for the accountant when confirming an eenmanszaak, if any. */
   balance0700: MinorAmount.nullable().optional(),
+  /**
+   * Whether a purchase is booked already, so a first KOR or exempt answer asks from which day it counts (while VAT filing
+   * waits; omitted below FINANCE_VAT_SCHEME_MINOR).
+   */
+  purchasePosted: z.boolean().optional(),
 });
 export type FinanceTodoStrip = z.infer<typeof FinanceTodoStrip>;
 
@@ -1418,7 +1434,7 @@ export const FinanceBusinessFigures = z.object({
     /** True for a BV before any posted corporate-tax expense on account 9000 in the fiscal year (omitted below FINANCE_ANSWERS_MINOR). */
     beforeCorporateTax: z.boolean().optional(),
   }),
-  /** The VAT period that holds today. Null for books not kept in euros, or businesses that don't file returns (and fiscal unity below FINANCE_FORMS_MINOR). */
+  /** The VAT period that holds today (the books' first day for a business set up ahead of it). Null for books not kept in euros, or businesses that don't file returns (and fiscal unity below FINANCE_FORMS_MINOR). */
   vat: z
     .object({
       period: PeriodKey,
@@ -1434,6 +1450,8 @@ export const FinanceBusinessFigures = z.object({
       incomingOtherAnswers: z.number().int().min(0).optional(),
       /** Dated VAT scheme covering this VAT period (`standard`, `kor`, `exempt`, `changed`, or null while unconfirmed; omitted below FINANCE_VAT_SCHEME_MINOR). */
       scheme: VatPeriodScheme.nullable().optional(),
+      /** Input VAT deducted in this period (rubric 5b), so a KOR or exempt period's figure isn't read as an incidental return when bookings deduct VAT (omitted below FINANCE_VAT_SCHEME_MINOR). */
+      inputVat: MinorAmount.optional(),
     })
     .nullable(),
   /** Owed to the business (receivables) today. */

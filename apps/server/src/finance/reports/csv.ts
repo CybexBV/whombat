@@ -101,7 +101,8 @@ export function vatFilingReportNote(
     parts.push(
       'Purchases in this period are booked gross with no input VAT. Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return (EU goods only above €10,000 a year unless opted in, or always for new means of transport and excise goods). Sales with VAT are flagged for your look.',
     );
-    if (effectiveScheme === 'kor') {
+    // Any KOR day in the period brings the turnover limit, also in a quarter that goes on wholly exempt.
+    if (effectiveScheme === 'kor' || includesKor) {
       parts.push(
         'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
       );
