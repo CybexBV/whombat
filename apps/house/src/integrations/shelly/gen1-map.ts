@@ -1,0 +1,1022 @@
+// Pure Shelly Gen1 device/capability mapper and CoIoT v2 status overlay.
+import type { HouseCapabilityState, HouseCoverState, HousePhase, HouseRgb } from '@whombat/core';
+import type { NativeCapability, NativeDevice } from '../integration.js';
+import { defaultDeviceName, friendlyModelName, isPlugModel, parseGen1SleepPeriodSec } from './models.js';
+import type { CoIotPacket, ShellyConfig } from './types.js';
+
+export type Gen1LightEndpoint = 'light' | 'color' | 'white';
+
+export interface Gen1ChannelInfo {
+  endpoint: 'relay' | 'roller' | Gen1LightEndpoint;
+  index: number;
+  supportsPosition?: boolean;
+  supportsColor?: boolean;
+  supportsColorTemp?: boolean;
+  minColorTempK?: number;
+  maxColorTempK?: number;
+}
+
+export interface Gen1Mapped {
+  device: NativeDevice;
+  states: Map<string, HouseCapabilityState>;
+  channels: Map<string, Gen1ChannelInfo>;
+  wakeIntervalSec: number | null;
+  inputEventCounts: Map<number, number>;
+}
+
+const GEN1_EVENT_NAMES: Readonly<Record<string, string>> = {
+  S: 'single_push',
+  SS: 'double_push',
+  SSS: 'triple_push',
+  L: 'long_push',
+};
+
+const PHASE_LABELS: readonly HousePhase[] = ['L1', 'L2', 'L3'];
+
+function asObj(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+function asNum(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function asStr(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() ? v.trim() : null;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+function round3(v: number): number {
+  return Math.round(v * 1000) / 1000;
+}
+
+function powerDirection(watts: number): 'import' | 'export' | 'idle' {
+  if (watts > 15) return 'import';
+  if (watts < -15) return 'export';
+  return 'idle';
+}
+
+export function mapGen1RollerState(roller: Record<string, unknown>): {
+  coverState: HouseCoverState;
+  position: number | null;
+  supportsPosition: boolean;
+} {
+  const positioning = Boolean(roller.positioning);
+  const rawPos = asNum(roller.current_pos);
+  const validPos = positioning && rawPos !== null && rawPos >= 0 && rawPos <= 100;
+  const position = validPos ? Math.round(rawPos) : null;
+
+  const rawState = asStr(roller.state)?.toLowerCase() ?? 'stop';
+  let coverState: HouseCoverState;
+  if (rawState === 'open') {
+    coverState = 'opening';
+  } else if (rawState === 'close') {
+    coverState = 'closing';
+  } else if (rawState === 'stop') {
+    if (position === 0) coverState = 'closed';
+    else if (position === 100) coverState = 'open';
+    else if (position !== null) coverState = 'stopped';
+    else {
+      const lastDir = asStr(roller.last_direction)?.toLowerCase();
+      coverState = lastDir === 'close' ? 'closed' : lastDir === 'open' ? 'open' : 'stopped';
+    }
+  } else {
+    coverState = 'unknown';
+  }
+
+  return { coverState, position, supportsPosition: positioning };
+}
+
+export interface Gen1LightSpec {
+  endpoint: Gen1LightEndpoint;
+  supportsColor: boolean;
+  supportsColorTemp: boolean;
+  minColorTempK?: number;
+  maxColorTempK?: number;
+}
+
+function gen1LightSpec(
+  model: string,
+  settings: Record<string, unknown> | null,
+  light: Record<string, unknown>,
+): Gen1LightSpec {
+  const m = model.toUpperCase();
+  const mode = (asStr(light.mode) ?? asStr(settings?.mode))?.toLowerCase();
+  if (m === 'SHBLB-1' || m === 'SHCB-1') {
+    return {
+      endpoint: 'color',
+      supportsColor: true,
+      supportsColorTemp: true,
+      minColorTempK: 3000,
+      maxColorTempK: 6500,
+    };
+  }
+  if (m === 'SHRGBW2') {
+    if (mode === 'white') {
+      return { endpoint: 'white', supportsColor: false, supportsColorTemp: false };
+    }
+    return { endpoint: 'color', supportsColor: true, supportsColorTemp: false };
+  }
+  if (m === 'SHBDUO-1' || asNum(light.temp) !== null) {
+    return {
+      endpoint: 'light',
+      supportsColor: false,
+      supportsColorTemp: true,
+      minColorTempK: 2700,
+      maxColorTempK: 6500,
+    };
+  }
+  return { endpoint: 'light', supportsColor: false, supportsColorTemp: false };
+}
+
+export function gen1LightState(
+  light: Record<string, unknown>,
+  spec: Gen1LightSpec,
+  nowIso: string,
+): HouseCapabilityState {
+  const mode = asStr(light.mode)?.toLowerCase();
+  const isColorMode =
+    spec.supportsColor && (mode === 'color' || (mode !== 'white' && asNum(light.gain) !== null));
+  const rawBrightness = isColorMode
+    ? (asNum(light.gain) ?? asNum(light.brightness))
+    : asNum(light.brightness);
+  const state: HouseCapabilityState = {
+    available: true,
+    stale: false,
+    lastChanged: nowIso,
+    on: Boolean(light.ison),
+  };
+  if (rawBrightness !== null) state.brightness = Math.round(clamp(rawBrightness, 0, 100));
+  if (spec.supportsColor) {
+    const r = asNum(light.red);
+    const g = asNum(light.green);
+    const b = asNum(light.blue);
+    if (r !== null && g !== null && b !== null) {
+      state.rgb = [
+        Math.round(clamp(r, 0, 255)),
+        Math.round(clamp(g, 0, 255)),
+        Math.round(clamp(b, 0, 255)),
+      ] as HouseRgb;
+    }
+  }
+  if (spec.supportsColorTemp) {
+    const k = asNum(light.temp);
+    if (k !== null && k > 0) state.colorTempK = Math.round(k);
+  }
+  return state;
+}
+
+/** Maps Gen1 `/settings` and `/status` JSON into Whombat's `NativeDevice`, states, and channel routes. */
+export function mapGen1Device(
+  config: ShellyConfig,
+  settingsRaw: unknown,
+  statusRaw: unknown,
+  nowMs: number,
+): Gen1Mapped {
+  const settings = asObj(settingsRaw);
+  const status = asObj(statusRaw) ?? {};
+  const nowIso = new Date(nowMs).toISOString();
+  const deviceName = asStr(settings?.name) ?? config.name ?? defaultDeviceName(config.model, config.mac);
+  const capabilities: NativeCapability[] = [];
+  const states = new Map<string, HouseCapabilityState>();
+  const channels = new Map<string, Gen1ChannelInfo>();
+  const inputEventCounts = new Map<number, number>();
+
+  const mode = asStr(settings?.mode)?.toLowerCase();
+  const rollers = Array.isArray(status.rollers) ? status.rollers : [];
+  const relays = Array.isArray(status.relays) ? status.relays : [];
+  const lights = Array.isArray(status.lights) ? status.lights : [];
+  const settingsRelays = Array.isArray(settings?.relays) ? settings.relays : [];
+  const settingsRollers = Array.isArray(settings?.rollers) ? settings.rollers : [];
+  const settingsLights = Array.isArray(settings?.lights) ? settings.lights : [];
+
+  const isRollerMode = mode === 'roller' || rollers.length > 0;
+  const isPlug = isPlugModel(config.model, config.app);
+
+  // Covers (roller mode on Shelly 2 / 2.5).
+  if (isRollerMode) {
+    rollers.forEach((raw, idx) => {
+      const roller = asObj(raw);
+      if (!roller) return;
+      const key = `cover:${idx}`;
+      const rSet = asObj(settingsRollers[idx]);
+      const name = asStr(rSet?.name) ?? (rollers.length === 1 ? deviceName : `Cover ${idx + 1}`);
+      const mapped = mapGen1RollerState(roller);
+      capabilities.push({
+        key,
+        kind: 'cover',
+        name,
+        readOnly: false,
+        meta: {
+          deviceClass: null,
+          supportsPosition: mapped.supportsPosition,
+          supportsTilt: false,
+          supportsStop: true,
+          matter: true,
+        },
+      });
+      states.set(key, {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        coverState: mapped.coverState,
+        ...(mapped.position !== null ? { position: mapped.position } : {}),
+      });
+      channels.set(key, { endpoint: 'roller', index: idx, supportsPosition: mapped.supportsPosition });
+
+      const power = asNum(roller.power);
+      if (power !== null) {
+        const pKey = `cover:${idx}:power`;
+        capabilities.push({
+          key: pKey,
+          kind: 'energy',
+          name: rollers.length === 1 ? 'Power' : `Cover ${idx + 1} power`,
+          readOnly: true,
+          meta: { deviceClass: 'power', unit: 'W', matter: true },
+        });
+        states.set(pKey, {
+          available: true,
+          stale: false,
+          lastChanged: nowIso,
+          value: power,
+          unit: 'W',
+          powerW: Math.round(power),
+          direction: powerDirection(power),
+        });
+      }
+    });
+  } else {
+    // Relays / plugs.
+    relays.forEach((raw, idx) => {
+      const relay = asObj(raw);
+      if (!relay) return;
+      const key = `switch:${idx}`;
+      const rSet = asObj(settingsRelays[idx]);
+      const name = asStr(rSet?.name) ?? (relays.length === 1 ? deviceName : `Switch ${idx + 1}`);
+      capabilities.push({
+        key,
+        kind: 'switch',
+        name,
+        readOnly: false,
+        meta: {
+          deviceClass: isPlug ? 'outlet' : null,
+          matter: true,
+        },
+      });
+      states.set(key, {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        on: Boolean(relay.ison),
+      });
+      channels.set(key, { endpoint: 'relay', index: idx });
+    });
+  }
+
+  // Lights (Dimmer, Bulb, Duo, Vintage, RGBW2 color or 4-channel white).
+  lights.forEach((raw, idx) => {
+    const light = asObj(raw);
+    if (!light) return;
+    const key = `light:${idx}`;
+    const lSet = asObj(settingsLights[idx]);
+    const name = asStr(lSet?.name) ?? (lights.length === 1 ? deviceName : `Light ${idx + 1}`);
+    const spec = gen1LightSpec(config.model, settings, light);
+    capabilities.push({
+      key,
+      kind: 'light',
+      name,
+      readOnly: false,
+      meta: {
+        deviceClass: null,
+        supportsBrightness: true,
+        supportsColor: spec.supportsColor,
+        supportsColorTemp: spec.supportsColorTemp,
+        ...(spec.minColorTempK !== undefined ? { minColorTempK: spec.minColorTempK } : {}),
+        ...(spec.maxColorTempK !== undefined ? { maxColorTempK: spec.maxColorTempK } : {}),
+        matter: true,
+      },
+    });
+    states.set(key, gen1LightState(light, spec, nowIso));
+    channels.set(key, {
+      endpoint: spec.endpoint,
+      index: idx,
+      supportsColor: spec.supportsColor,
+      supportsColorTemp: spec.supportsColorTemp,
+      minColorTempK: spec.minColorTempK,
+      maxColorTempK: spec.maxColorTempK,
+    });
+  });
+
+  // Inputs (physical buttons / wall switches).
+  const hasPrimaryControl = relays.length > 0 || rollers.length > 0 || lights.length > 0;
+  const isButtonModel =
+    config.model.toUpperCase().startsWith('SHBTN-') || config.model.toUpperCase().startsWith('SHIX3-');
+  const inputs = Array.isArray(status.inputs) ? status.inputs : [];
+  inputs.forEach((raw, idx) => {
+    const inp = asObj(raw);
+    if (!inp) return;
+    const key = `input:${idx}`;
+    const rSet = asObj(settingsRelays[idx]);
+    const btnType = asStr(rSet?.btn_type)?.toLowerCase();
+    const isButton = isButtonModel || btnType === 'momentary' || btnType === 'momentary_on_release';
+    const evCnt = asNum(inp.event_cnt);
+    if (evCnt !== null) inputEventCounts.set(idx, evCnt);
+
+    if (isButton) {
+      capabilities.push({
+        key,
+        kind: 'button',
+        name: inputs.length === 1 ? 'Button' : `Button ${idx + 1}`,
+        readOnly: true,
+        meta: { matter: !hasPrimaryControl },
+      });
+      states.set(key, { available: true, stale: false, lastChanged: nowIso });
+    } else {
+      const active = Boolean(inp.input);
+      capabilities.push({
+        key,
+        kind: 'binary',
+        name: inputs.length === 1 ? 'Input' : `Input ${idx + 1}`,
+        readOnly: true,
+        meta: { deviceClass: null, matter: !hasPrimaryControl },
+      });
+      states.set(key, { available: true, stale: false, lastChanged: nowIso, on: active, value: active });
+    }
+  });
+
+  // Internal meters (`meters` array: power in W, total in Watt-minutes).
+  const meters = Array.isArray(status.meters) ? status.meters : [];
+  if (!isRollerMode) {
+    meters.forEach((raw, idx) => {
+      const meter = asObj(raw);
+      if (!meter || meter.is_valid === false) return;
+      const power = asNum(meter.power);
+      if (power !== null) {
+        const key = `meter:${idx}:power`;
+        capabilities.push({
+          key,
+          kind: 'energy',
+          name: meters.length === 1 ? 'Power' : `Channel ${idx + 1} power`,
+          readOnly: true,
+          meta: { deviceClass: 'power', unit: 'W', matter: idx < 4 },
+        });
+        states.set(key, {
+          available: true,
+          stale: false,
+          lastChanged: nowIso,
+          value: power,
+          unit: 'W',
+          powerW: Math.round(power),
+          direction: powerDirection(power),
+        });
+      }
+      const totalWmin = asNum(meter.total);
+      if (totalWmin !== null) {
+        const kwh = round3(totalWmin / 60_000);
+        const key = `meter:${idx}:energy`;
+        capabilities.push({
+          key,
+          kind: 'energy',
+          name: meters.length === 1 ? 'Energy' : `Channel ${idx + 1} energy`,
+          readOnly: true,
+          meta: { deviceClass: 'energy', unit: 'kWh', matter: meters.length === 1 },
+        });
+        states.set(key, {
+          available: true,
+          stale: false,
+          lastChanged: nowIso,
+          value: kwh,
+          unit: 'kWh',
+          energyKwh: kwh,
+        });
+      }
+    });
+  }
+
+  // External CT energy meters (`emeters` array on Shelly EM / 3EM: power in W, total in Wh).
+  const emeters = Array.isArray(status.emeters) ? status.emeters : [];
+  if (emeters.length > 0) {
+    const isThreePhase = emeters.length === 3;
+    if (isThreePhase) {
+      let totalPower = 0;
+      let anyValid = false;
+      for (const raw of emeters) {
+        const em = asObj(raw);
+        const p = em && em.is_valid !== false ? asNum(em.power) : null;
+        if (p !== null) {
+          totalPower += p;
+          anyValid = true;
+        }
+      }
+      if (anyValid) {
+        const key = 'emeter:total:power';
+        capabilities.push({
+          key,
+          kind: 'energy',
+          name: 'Total power',
+          readOnly: true,
+          meta: { deviceClass: 'power', unit: 'W', matter: true },
+        });
+        states.set(key, {
+          available: true,
+          stale: false,
+          lastChanged: nowIso,
+          value: round3(totalPower),
+          unit: 'W',
+          powerW: Math.round(totalPower),
+          direction: powerDirection(totalPower),
+        });
+      }
+    }
+
+    emeters.forEach((raw, idx) => {
+      const em = asObj(raw);
+      if (!em || em.is_valid === false) return;
+      const phase = isThreePhase ? PHASE_LABELS[idx] : undefined;
+      const label = phase ?? `Channel ${idx + 1}`;
+      const power = asNum(em.power);
+      if (power !== null) {
+        const key = `emeter:${idx}:power`;
+        capabilities.push({
+          key,
+          kind: 'energy',
+          name: `${label} power`,
+          readOnly: true,
+          meta: { deviceClass: 'power', unit: 'W', ...(phase ? { phase } : {}), matter: true },
+        });
+        states.set(key, {
+          available: true,
+          stale: false,
+          lastChanged: nowIso,
+          value: power,
+          unit: 'W',
+          powerW: Math.round(power),
+          direction: powerDirection(power),
+        });
+      }
+      const totalWh = asNum(em.total);
+      if (totalWh !== null) {
+        const kwh = round3(totalWh / 1000);
+        const key = `emeter:${idx}:energy`;
+        capabilities.push({
+          key,
+          kind: 'energy',
+          name: `${label} energy`,
+          readOnly: true,
+          meta: {
+            deviceClass: 'energy',
+            unit: 'kWh',
+            ...(phase ? { phase } : {}),
+            matter: !isThreePhase && emeters.length <= 2,
+          },
+        });
+        states.set(key, {
+          available: true,
+          stale: false,
+          lastChanged: nowIso,
+          value: kwh,
+          unit: 'kWh',
+          energyKwh: kwh,
+        });
+      }
+      const retWh = asNum(em.total_returned);
+      if (retWh !== null) {
+        const kwh = round3(retWh / 1000);
+        const key = `emeter:${idx}:ret_energy`;
+        capabilities.push({
+          key,
+          kind: 'energy',
+          name: `${label} returned energy`,
+          readOnly: true,
+          meta: { deviceClass: 'energy', unit: 'kWh', ...(phase ? { phase } : {}), matter: false },
+        });
+        states.set(key, {
+          available: true,
+          stale: false,
+          lastChanged: nowIso,
+          value: kwh,
+          unit: 'kWh',
+          energyKwh: kwh,
+        });
+      }
+      const voltage = asNum(em.voltage);
+      if (voltage !== null) {
+        const key = `emeter:${idx}:voltage`;
+        capabilities.push({
+          key,
+          kind: 'sensor',
+          name: `${label} voltage`,
+          readOnly: true,
+          meta: { deviceClass: 'voltage', unit: 'V', ...(phase ? { phase } : {}), matter: false },
+        });
+        states.set(key, { available: true, stale: false, lastChanged: nowIso, value: voltage, unit: 'V' });
+      }
+      const current = asNum(em.current);
+      if (current !== null) {
+        const key = `emeter:${idx}:current`;
+        capabilities.push({
+          key,
+          kind: 'sensor',
+          name: `${label} current`,
+          readOnly: true,
+          meta: { deviceClass: 'current', unit: 'A', ...(phase ? { phase } : {}), matter: false },
+        });
+        states.set(key, { available: true, stale: false, lastChanged: nowIso, value: current, unit: 'A' });
+      }
+    });
+  }
+
+  // Environmental & safety sensors (H&T, Flood, Smoke, Door/Window, Motion, Add-on probes).
+  const tmp = asObj(status.tmp);
+  if (tmp && tmp.is_valid !== false) {
+    let tC = asNum(tmp.tC);
+    if (tC === null) {
+      const val = asNum(tmp.value);
+      const units = asStr(tmp.units)?.toUpperCase();
+      if (val !== null) {
+        tC = units === 'F' ? round3(((val - 32) * 5) / 9) : val;
+      }
+    }
+    if (tC !== null) {
+      capabilities.push({
+        key: 'temperature:0',
+        kind: 'sensor',
+        name: 'Temperature',
+        readOnly: true,
+        meta: { deviceClass: 'temperature', unit: '°C', matter: true },
+      });
+      states.set('temperature:0', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        value: tC,
+        temperature: tC,
+        unit: '°C',
+      });
+    }
+  }
+
+  const extTemp = asObj(status.ext_temperature);
+  if (extTemp) {
+    for (const [idx, raw] of Object.entries(extTemp)) {
+      const rec = asObj(raw);
+      const tC = asNum(rec?.tC);
+      if (tC === null) continue;
+      const key = `temperature:${idx}`;
+      capabilities.push({
+        key,
+        kind: 'sensor',
+        name: `Temperature ${Number(idx) + 1}`,
+        readOnly: true,
+        meta: { deviceClass: 'temperature', unit: '°C', matter: true },
+      });
+      states.set(key, {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        value: tC,
+        temperature: tC,
+        unit: '°C',
+      });
+    }
+  }
+
+  const hum = asObj(status.hum);
+  if (hum && hum.is_valid !== false) {
+    const rh = asNum(hum.value);
+    if (rh !== null) {
+      capabilities.push({
+        key: 'humidity:0',
+        kind: 'sensor',
+        name: 'Humidity',
+        readOnly: true,
+        meta: { deviceClass: 'humidity', unit: '%', matter: true },
+      });
+      states.set('humidity:0', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        value: rh,
+        unit: '%',
+      });
+    }
+  }
+
+  if (typeof status.smoke === 'boolean') {
+    capabilities.push({
+      key: 'smoke:0',
+      kind: 'binary',
+      name: 'Smoke',
+      readOnly: true,
+      meta: { deviceClass: 'smoke', matter: true },
+    });
+    states.set('smoke:0', {
+      available: true,
+      stale: false,
+      lastChanged: nowIso,
+      on: status.smoke,
+      value: status.smoke,
+    });
+  }
+
+  if (typeof status.flood === 'boolean') {
+    capabilities.push({
+      key: 'flood:0',
+      kind: 'binary',
+      name: 'Flood',
+      readOnly: true,
+      meta: { deviceClass: 'moisture', matter: true },
+    });
+    states.set('flood:0', {
+      available: true,
+      stale: false,
+      lastChanged: nowIso,
+      on: status.flood,
+      value: status.flood,
+    });
+  }
+
+  const sensor = asObj(status.sensor);
+  if (sensor && sensor.is_valid !== false) {
+    const contactState = asStr(sensor.state)?.toLowerCase();
+    if (contactState === 'open' || contactState === 'close') {
+      const open = contactState === 'open';
+      capabilities.push({
+        key: 'door:0',
+        kind: 'binary',
+        name: 'Contact',
+        readOnly: true,
+        meta: { deviceClass: 'door', isContact: true, matter: true },
+      });
+      states.set('door:0', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        on: open,
+        value: open,
+        contactOpen: open,
+      });
+    }
+    if (typeof sensor.motion === 'boolean') {
+      capabilities.push({
+        key: 'motion:0',
+        kind: 'binary',
+        name: 'Motion',
+        readOnly: true,
+        meta: { deviceClass: 'motion', matter: true },
+      });
+      states.set('motion:0', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        on: sensor.motion,
+        value: sensor.motion,
+      });
+    }
+  }
+
+  const lux = asObj(status.lux);
+  if (lux && lux.is_valid !== false) {
+    const lx = asNum(lux.value);
+    if (lx !== null) {
+      capabilities.push({
+        key: 'illuminance:0',
+        kind: 'sensor',
+        name: 'Illuminance',
+        readOnly: true,
+        meta: { deviceClass: 'illuminance', unit: 'lx', matter: false },
+      });
+      states.set('illuminance:0', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        value: lx,
+        unit: 'lx',
+      });
+    }
+  }
+
+  const bat = asObj(status.bat);
+  if (bat) {
+    const pct = asNum(bat.value);
+    if (pct !== null) {
+      capabilities.push({
+        key: 'battery:0',
+        kind: 'sensor',
+        name: 'Battery',
+        readOnly: true,
+        meta: { deviceClass: 'battery', unit: '%', matter: true },
+      });
+      states.set('battery:0', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        value: pct,
+        unit: '%',
+      });
+    }
+  }
+
+  // Fallback internal device temperature (e.g. Shelly 1PM / 2.5 thermal monitor under More detail).
+  const devTemp = asNum(status.temperature);
+  if (devTemp !== null && !states.has('temperature:0')) {
+    capabilities.push({
+      key: 'device:temperature',
+      kind: 'sensor',
+      name: 'Device temperature',
+      readOnly: true,
+      meta: { deviceClass: 'temperature', unit: '°C', matter: false },
+    });
+    states.set('device:temperature', {
+      available: true,
+      stale: false,
+      lastChanged: nowIso,
+      value: devTemp,
+      temperature: devTemp,
+      unit: '°C',
+    });
+  }
+
+  const wakeIntervalSec = parseGen1SleepPeriodSec(settings?.sleep_mode);
+
+  return {
+    device: {
+      key: config.mac,
+      name: deviceName,
+      manufacturer: 'Shelly',
+      model: friendlyModelName(config.model, config.app),
+      suggestedRoom: null,
+      capabilities,
+    },
+    states,
+    channels,
+    wakeIntervalSec,
+    inputEventCounts,
+  };
+}
+
+/** Builds a minimal skeleton device when a sleepy Gen1 battery sensor is asleep during `start()`. */
+export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
+  const m = config.model.toUpperCase();
+  const caps: NativeCapability[] = [];
+  if (m.startsWith('SHHT-')) {
+    caps.push(
+      {
+        key: 'temperature:0',
+        kind: 'sensor',
+        name: 'Temperature',
+        readOnly: true,
+        meta: { deviceClass: 'temperature', unit: '°C', matter: true },
+      },
+      {
+        key: 'humidity:0',
+        kind: 'sensor',
+        name: 'Humidity',
+        readOnly: true,
+        meta: { deviceClass: 'humidity', unit: '%', matter: true },
+      },
+    );
+  } else if (m.startsWith('SHWT-')) {
+    caps.push(
+      {
+        key: 'flood:0',
+        kind: 'binary',
+        name: 'Flood',
+        readOnly: true,
+        meta: { deviceClass: 'moisture', matter: true },
+      },
+      {
+        key: 'temperature:0',
+        kind: 'sensor',
+        name: 'Temperature',
+        readOnly: true,
+        meta: { deviceClass: 'temperature', unit: '°C', matter: true },
+      },
+    );
+  } else if (m.startsWith('SHSM-')) {
+    caps.push({
+      key: 'smoke:0',
+      kind: 'binary',
+      name: 'Smoke',
+      readOnly: true,
+      meta: { deviceClass: 'smoke', matter: true },
+    });
+  } else if (m.startsWith('SHDW-')) {
+    caps.push({
+      key: 'door:0',
+      kind: 'binary',
+      name: 'Contact',
+      readOnly: true,
+      meta: { deviceClass: 'door', isContact: true, matter: true },
+    });
+  } else if (m.startsWith('SHBTN-')) {
+    caps.push({ key: 'input:0', kind: 'button', name: 'Button', readOnly: true, meta: { matter: true } });
+  } else if (m.startsWith('SHMOS-')) {
+    caps.push({
+      key: 'motion:0',
+      kind: 'binary',
+      name: 'Motion',
+      readOnly: true,
+      meta: { deviceClass: 'motion', matter: true },
+    });
+  }
+  caps.push({
+    key: 'battery:0',
+    kind: 'sensor',
+    name: 'Battery',
+    readOnly: true,
+    meta: { deviceClass: 'battery', unit: '%', matter: true },
+  });
+  return {
+    key: config.mac,
+    name: config.name,
+    manufacturer: 'Shelly',
+    model: friendlyModelName(config.model, config.app),
+    suggestedRoom: null,
+    capabilities: caps,
+  };
+}
+
+/** Applies well-known CoIoT v2 sensor tuples directly onto existing states, returning changed capability keys. */
+export function applyCoIotValues(
+  packet: CoIotPacket,
+  states: Map<string, HouseCapabilityState>,
+  inputEventCounts: Map<number, number>,
+  nowMs: number,
+  onButtonEvent: (capKey: string, kind: string, at: number) => void,
+): { changed: string[]; needsHttpRefresh: boolean } {
+  const nowIso = new Date(nowMs).toISOString();
+  const changed = new Set<string>();
+  let needsHttpRefresh = false;
+
+  const pendingEvents = new Map<number, string>();
+  for (const [, id, val] of packet.values) {
+    if (id === 2102 && typeof val === 'string') pendingEvents.set(0, val);
+    else if (id === 2202 && typeof val === 'string') pendingEvents.set(1, val);
+    else if (id === 2302 && typeof val === 'string') pendingEvents.set(2, val);
+  }
+
+  for (const [, id, val] of packet.values) {
+    if ((id === 1101 || id === 1201 || id === 1301 || id === 1401) && typeof val === 'number') {
+      const idx = Math.floor((id - 1101) / 100);
+      const swKey = `switch:${idx}`;
+      const lightKey = `light:${idx}`;
+      const key = states.has(swKey) ? swKey : states.has(lightKey) ? lightKey : null;
+      if (key) {
+        const prev = states.get(key);
+        states.set(key, { ...prev, available: true, stale: false, lastChanged: nowIso, on: val !== 0 });
+        changed.add(key);
+      } else {
+        needsHttpRefresh = true;
+      }
+      continue;
+    }
+
+    if (id === 1102 && typeof val === 'string' && states.has('cover:0')) {
+      const prev = states.get('cover:0');
+      const v = val.toLowerCase();
+      const coverState: HouseCoverState =
+        v === 'open'
+          ? 'opening'
+          : v === 'close'
+            ? 'closing'
+            : v === 'stop'
+              ? prev?.position === 0
+                ? 'closed'
+                : prev?.position === 100
+                  ? 'open'
+                  : 'stopped'
+              : 'unknown';
+      states.set('cover:0', { ...prev, available: true, stale: false, lastChanged: nowIso, coverState });
+      changed.add('cover:0');
+      continue;
+    }
+    if (id === 1103 && typeof val === 'number' && val >= 0 && val <= 100 && states.has('cover:0')) {
+      const prev = states.get('cover:0');
+      states.set('cover:0', {
+        ...prev,
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        position: Math.round(val),
+      });
+      changed.add('cover:0');
+      continue;
+    }
+
+    if ((id === 2103 || id === 2203 || id === 2303) && typeof val === 'number') {
+      const idx = Math.floor((id - 2103) / 100);
+      const prevCnt = inputEventCounts.get(idx);
+      inputEventCounts.set(idx, val);
+      if (prevCnt !== undefined && val > prevCnt) {
+        const rawCode = pendingEvents.get(idx) ?? 'S';
+        const kind = GEN1_EVENT_NAMES[rawCode] ?? 'single_push';
+        const capKey = `input:${idx}`;
+        const prev = states.get(capKey);
+        states.set(capKey, {
+          ...prev,
+          available: true,
+          stale: false,
+          lastChanged: nowIso,
+          lastPressedAt: nowIso,
+        });
+        changed.add(capKey);
+        onButtonEvent(capKey, kind, nowMs);
+      }
+      continue;
+    }
+
+    if (id === 3101 && typeof val === 'number' && val !== 999) {
+      states.set('temperature:0', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        value: val,
+        temperature: val,
+        unit: '°C',
+      });
+      changed.add('temperature:0');
+      continue;
+    }
+    if (id === 3103 && typeof val === 'number' && val !== 999) {
+      states.set('humidity:0', { available: true, stale: false, lastChanged: nowIso, value: val, unit: '%' });
+      changed.add('humidity:0');
+      continue;
+    }
+    if (id === 3108 && typeof val === 'number') {
+      const open = val !== 0;
+      states.set('door:0', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        on: open,
+        value: open,
+        contactOpen: open,
+      });
+      changed.add('door:0');
+      continue;
+    }
+    if (id === 3111 && typeof val === 'number' && val >= 0 && val <= 100) {
+      states.set('battery:0', { available: true, stale: false, lastChanged: nowIso, value: val, unit: '%' });
+      changed.add('battery:0');
+      continue;
+    }
+    if (id === 6105 && typeof val === 'number') {
+      const active = val !== 0;
+      states.set('smoke:0', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        on: active,
+        value: active,
+      });
+      changed.add('smoke:0');
+      continue;
+    }
+    if (id === 6106 && typeof val === 'number') {
+      const active = val !== 0;
+      states.set('flood:0', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        on: active,
+        value: active,
+      });
+      changed.add('flood:0');
+      continue;
+    }
+    if (id === 6107 && typeof val === 'number') {
+      const active = val !== 0;
+      states.set('motion:0', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        on: active,
+        value: active,
+      });
+      changed.add('motion:0');
+      continue;
+    }
+    if ((id === 4101 || id === 4201) && typeof val === 'number') {
+      const idx = Math.floor((id - 4101) / 100);
+      const key = `meter:${idx}:power`;
+      if (states.has(key)) {
+        states.set(key, {
+          available: true,
+          stale: false,
+          lastChanged: nowIso,
+          value: val,
+          unit: 'W',
+          powerW: Math.round(val),
+          direction: powerDirection(val),
+        });
+        changed.add(key);
+      }
+    }
+  }
+
+  return { changed: [...changed], needsHttpRefresh };
+}
