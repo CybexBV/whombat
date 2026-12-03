@@ -124,7 +124,26 @@ function formatHvacWord(raw: string, locale?: string | null): string {
 
 /** Phrases an HVAC mode (`heat`, `cool`, `auto`, `off`, …) for the owner's mode control. */
 export function formatHouseHvacMode(mode: string, locale?: string | null): string {
-  return formatHvacWord(mode, locale);
+  const w = clientTree(locale, HOUSE_WORDS);
+  switch (mode.toLowerCase()) {
+    case 'heat':
+      return w.status.modeHeat;
+    case 'cool':
+      return w.status.modeCool;
+    case 'dry':
+      return w.status.modeDry;
+    case 'fan':
+    case 'fan_only':
+      return w.status.fan;
+    case 'auto':
+      return w.status.auto;
+    case 'heat_cool':
+      return w.status.heatCool;
+    case 'off':
+      return w.status.off;
+    default:
+      return formatHvacWord(mode, locale);
+  }
 }
 
 /** Phrases a structured `HouseStatus` in English or Dutch, matching the reference's wording verbatim. */

@@ -1,3 +1,4 @@
+import { WhombatAvatar } from '@whombat/avatars/react';
 import {
   formatHouseDoorAction,
   formatHouseDoorConfirm,
@@ -21,7 +22,7 @@ import {
   useHouseTapState,
   useHouseWatchReporter,
 } from '@whombat/client/house/react';
-import { useBootstrap, useSubscription, useTheAgent } from '@whombat/client/react';
+import { useBootstrap, useMyRole, useSubscription, useTheAgent } from '@whombat/client/react';
 import {
   HOUSE_FOR_YOU_MAX,
   type HouseDoorActionKind,
@@ -29,17 +30,19 @@ import {
   type HouseTileRef,
   topics,
 } from '@whombat/core';
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
+import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './House.module.css';
 import { BulbGlyph, CloseGlyph, DoorGlyph, GearGlyph, HouseGlyph, PlusGlyph, TechGlyph } from './HouseIcons';
 import { HousePickSheet, tileRefKey, tileRefOf } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
 import { HouseSettingsSheet } from './HouseSettingsSheet';
 import { HouseTechnicalSheet } from './HouseTechnicalSheet';
+import { useDialogFocus } from './useDialogFocus';
 
 export interface HousePageScreenProps {
   burrow: string;
@@ -99,15 +102,26 @@ function formatTechnicalTileLines(
   return [parts.slice(0, 2).join(' · '), parts.slice(2).join(' · ')];
 }
 
+function formatTechnicalRowNames(names: readonly string[]): string {
+  return names
+    .map((name, idx) =>
+      idx === 0 || name.length === 0 ? name : name.charAt(0).toLowerCase() + name.slice(1),
+    )
+    .join(', ');
+}
+
 export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePageScreenProps) {
   const { t, tag } = useWebI18n();
   const locale = tag ?? 'en';
   const navigate = useNavigateHref();
-  const overviewQuery = useHouseOverview({ params: { burrow } });
+  const myRole = useMyRole(burrow);
+  const isMember = myRole.known && myRole.role !== 'owner';
+  const overviewQuery = useHouseOverview(isMember ? null : { params: { burrow } });
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
   // Subscribe to the burrow's live House frames only while a House screen is open.
   useSubscription(bootstrap?.burrow.id && overviewQuery.data ? topics.house(bootstrap.burrow.id) : null);
-  const assistantName = useTheAgent(burrow).words.name;
+  const { agent, words: agentWords } = useTheAgent(burrow);
+  const assistantName = agentWords.name;
   const reporter = useHouseWatchReporter();
   const act = useHouseAct(burrow);
   const doorMut = useHouseDoor(burrow);
@@ -140,6 +154,17 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
     return () => window.removeEventListener('keydown', onKey);
   }, [confirmDoor]);
 
+  if (isMember) {
+    return (
+      <div className={styles.screen} data-screen="house">
+        <div className={styles.emptyState}>
+          <h2>{t('house.place')}</h2>
+          <p>{t('house.memberNotReady')}</p>
+        </div>
+      </div>
+    );
+  }
+
   if (overviewQuery.isLoading && !overviewQuery.data) {
     return (
       <div className={styles.screen} data-screen="house">
@@ -152,20 +177,27 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
 
   if (overviewQuery.error || !overviewQuery.data) {
     const status = (overviewQuery.error as { status?: number } | null)?.status;
+    const forbidden = status === 403;
     return (
       <div className={styles.screen} data-screen="house">
         <div className={styles.emptyState}>
-          <h2>{status === 404 ? t('house.place') : t('house.loadFailed')}</h2>
-          <p>{status === 404 ? t('house.notFound') : t('house.loadFailedLine')}</p>
-          {status === 404 ? (
+          <h2>{status === 404 || forbidden ? t('house.place') : t('house.loadFailed')}</h2>
+          <p>
+            {forbidden
+              ? t('house.memberNotReady')
+              : status === 404
+                ? t('house.notFound')
+                : t('house.loadFailedLine')}
+          </p>
+          {status === 404 && !isMember ? (
             <AppLink href={HOUSE_SETUP_PATH} className={cx(styles.btn, styles.btnPrimary)}>
               {t('house.setUpNow')}
             </AppLink>
-          ) : (
+          ) : !forbidden ? (
             <button type="button" className={styles.btn} onClick={() => void overviewQuery.refetch()}>
               {t('common.tryAgain')}
             </button>
-          )}
+          ) : null}
         </div>
       </div>
     );
@@ -213,27 +245,25 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
     else void sendDoorCommand(target);
   };
 
-  const removeForYouTile = async (tile: HouseTile, name: string) => {
+  const removeForYouTile = async (tile: HouseTile) => {
     const dropKey = tileRefKey(tileRefOf(tile));
     const next: HouseTileRef[] = overview.forYou.map(tileRefOf).filter((r) => tileRefKey(r) !== dropKey);
     await forYouSet.mutateAsync({ tiles: next });
-    showToast(t('house.toast.removedTile', { name }));
   };
 
-  const pinForYouTile = async (ref: HouseTileRef, label: string) => {
+  const pinForYouTile = async (ref: HouseTileRef) => {
     const existing = overview.forYou.map(tileRefOf);
     if (existing.length >= HOUSE_FOR_YOU_MAX) return;
     await forYouSet.mutateAsync({ tiles: [...existing, ref] });
-    showToast(t('house.toast.pinned', { name: label }));
     setSheet(null);
   };
 
   const groupNameOfRoom = (roomId: string): string | undefined =>
     overview.groups.find((g) => g.rooms.some((r) => r.id === roomId))?.name;
 
-  const techNames = (overview.technical ?? [])
-    .map((d) => formatHouseName(d.name, d.nameKey, d.nameNumber, null, locale))
-    .join(', ');
+  const techNames = formatTechnicalRowNames(
+    (overview.technical ?? []).map((d) => formatHouseName(d.name, d.nameKey, d.nameNumber, null, locale)),
+  );
   const techSub =
     haDown && downSource
       ? t('house.technicalDownLine', { when: formatHouseTime(downSource.since, { locale }) })
@@ -243,7 +273,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
     <div className={styles.screen} data-screen="house">
       <header className={styles.hhead}>
         <div>
-          <h1>{overview.name}</h1>
+          <h1>{t('house.place')}</h1>
           {summaryParts.length > 0 ? (
             <div className={styles.sum}>
               {summaryParts.map((part) => (
@@ -254,9 +284,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
         </div>
         <div className={styles.hacts}>
           <AppLink href="/chat" className={styles.ask}>
-            <span className={styles.dusty} data-avatar="" aria-hidden="true">
-              {assistantName.charAt(0).toUpperCase()}
-            </span>
+            {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
             <span>{t('house.askField', { name: assistantName })}</span>
           </AppLink>
           <button
@@ -336,7 +364,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                             type="button"
                             className={styles.tileRm}
                             aria-label={t('house.forYouRemoveTile', { name: tile.name })}
-                            onClick={() => void removeForYouTile(tile, tile.name)}
+                            onClick={() => void removeForYouTile(tile)}
                           >
                             <CloseGlyph size={16} strokeWidth={1.8} />
                           </button>
@@ -353,21 +381,22 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                   }
                   if (tile.kind === 'technical') {
                     const lines = formatTechnicalTileLines(tile, locale, haDown);
+                    const techTitle = t('house.technicalTileTitle');
                     return (
                       <div key={key} className={cx(styles.tile, tile.stale && styles.stale)}>
                         {!editing ? (
                           <button
                             type="button"
                             className={styles.tileOpen}
-                            aria-label={t('house.technical')}
+                            aria-label={techTitle}
                             onClick={() => setSheet({ kind: 'tech' })}
                           />
                         ) : (
                           <button
                             type="button"
                             className={styles.tileRm}
-                            aria-label={t('house.forYouRemoveTile', { name: t('house.technical') })}
-                            onClick={() => void removeForYouTile(tile, t('house.technical'))}
+                            aria-label={t('house.forYouRemoveTile', { name: techTitle })}
+                            onClick={() => void removeForYouTile(tile)}
                           >
                             <CloseGlyph size={16} strokeWidth={1.8} />
                           </button>
@@ -376,7 +405,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                           <span className={styles.tileIc}>
                             <TechGlyph size={18} strokeWidth={1.8} />
                           </span>
-                          <span className={styles.tileNm}>{t('house.technical')}</span>
+                          <span className={styles.tileNm}>{techTitle}</span>
                         </div>
                         {lines.map((line) => (
                           <span key={line} className={styles.tileLn}>
@@ -407,7 +436,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                             type="button"
                             className={styles.tileRm}
                             aria-label={t('house.forYouRemoveTile', { name: tile.name })}
-                            onClick={() => void removeForYouTile(tile, tile.name)}
+                            onClick={() => void removeForYouTile(tile)}
                           >
                             <CloseGlyph size={16} strokeWidth={1.8} />
                           </button>
@@ -464,7 +493,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                             type="button"
                             className={styles.tileRm}
                             aria-label={t('house.forYouRemoveTile', { name })}
-                            onClick={() => void removeForYouTile(tile, name)}
+                            onClick={() => void removeForYouTile(tile)}
                           >
                             <CloseGlyph size={16} strokeWidth={1.8} />
                           </button>
@@ -670,6 +699,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           roomId={sheet.roomId}
           groupName={sheet.groupName ?? groupNameOfRoom(sheet.roomId)}
           assistantName={assistantName}
+          agent={agent}
           meName={bootstrap?.me.name}
           reporter={reporter}
           onClose={() => setSheet(null)}
@@ -682,6 +712,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           burrow={burrow}
           devices={overview.technical ?? []}
           assistantName={assistantName}
+          agent={agent}
           onClose={() => setSheet(null)}
         />
       ) : null}
@@ -690,7 +721,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
         <HousePickSheet
           burrow={burrow}
           overview={overview}
-          onPin={(ref, label) => void pinForYouTile(ref, label)}
+          onPin={(ref) => void pinForYouTile(ref)}
           onClose={() => setSheet(null)}
         />
       ) : null}
@@ -740,11 +771,15 @@ function DoorConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(true, dialogRef);
   const copy = formatHouseDoorConfirm(confirm.name, confirm.command, locale);
   return (
     <>
       <div className={cx(styles.scrim, styles.scrimTop)} onClick={onCancel} aria-hidden="true" />
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={styles.dialog}
         role="alertdialog"
         aria-modal="true"

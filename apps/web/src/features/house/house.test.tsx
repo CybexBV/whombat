@@ -2,7 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { clearRememberedHouseStatus } from '@whombat/client/house/status';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fixtureServices, renderApp } from '../../test/renderApp';
+import { createWebFixtureFetch } from '../../app/fixtureFetch';
+import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
 
 describe('Whombat House on the web', () => {
   afterEach(() => {
@@ -87,20 +88,95 @@ describe('Whombat House on the web', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }));
 
     // Technical sheet + More detail
+    // Technical sheet (subtitle matches mock)
     await user.click(screen.getByRole('button', { name: 'More detail' }));
     const techSheet = await screen.findByRole('dialog', { name: 'Technical' });
+    expect(within(techSheet).getByText('Verwarming')).toBeTruthy();
     expect(within(techSheet).getByText('Warmtepomp')).toBeTruthy();
     await user.click(within(techSheet).getByRole('button', { name: 'Close' }));
 
+    // Mara's room sheet: blinds, temperature ("20.6° now" / "Floor heating"), Mode ("Heat" + Change)
+    const [maraTile] = screen.getAllByRole('button', { name: 'Mara' });
+    expect(maraTile).toBeDefined();
+    if (maraTile) await user.click(maraTile);
+    const maraSheet = await screen.findByRole('dialog', { name: 'Mara' });
+    expect(await within(maraSheet).findByText('20.6° now')).toBeTruthy();
+    expect(within(maraSheet).getByText('Floor heating')).toBeTruthy();
+    expect(within(maraSheet).getByText('Heat')).toBeTruthy();
+    expect(within(maraSheet).queryByText(/More detail/)).toBeNull();
+    const [maraClose] = within(maraSheet).getAllByRole('button', { name: 'Close' });
+    if (maraClose) await user.click(maraClose);
+
+    // Dedicated room sections: Laadpaal (Charging), Irrigatie (Watering), Bijkeuken (Freezer)
+    const [laadTile] = screen.getAllByRole('button', { name: 'Laadpaal' });
+    expect(laadTile).toBeDefined();
+    if (laadTile) await user.click(laadTile);
+    const laadSheet = await screen.findByRole('dialog', { name: 'Laadpaal' });
+    expect(await within(laadSheet).findByText('Charging')).toBeTruthy();
+    expect(within(laadSheet).getByText('7.4 kW')).toBeTruthy();
+    await user.click(within(laadSheet).getByRole('button', { name: 'Close' }));
+
+    const [irrTile] = screen.getAllByRole('button', { name: 'Irrigatie' });
+    expect(irrTile).toBeDefined();
+    if (irrTile) await user.click(irrTile);
+    const irrSheet = await screen.findByRole('dialog', { name: 'Irrigatie' });
+    expect(await within(irrSheet).findByText('Watering')).toBeTruthy();
+    expect(within(irrSheet).getByText('Off')).toBeTruthy();
+    await user.click(within(irrSheet).getByRole('button', { name: 'Close' }));
+
     // House settings sheet (owner only — no members' permissions section in step 1a)
-    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const settingsBtn = screen.getByRole('button', { name: 'House settings' });
+    await user.click(settingsBtn);
     const settingsSheet = await screen.findByRole('dialog', { name: 'House settings' });
+    expect(document.activeElement).toBe(settingsSheet);
     expect(within(settingsSheet).getByText('Sources')).toBeTruthy();
     expect(within(settingsSheet).getByText('3 devices to place')).toBeTruthy();
     expect(within(settingsSheet).getByText('2 switches need a word')).toBeTruthy();
     expect(within(settingsSheet).getByText('1 device gone')).toBeTruthy();
     expect(within(settingsSheet).getByText('Remove House')).toBeTruthy();
     expect(within(settingsSheet).queryByText(/who can use/i)).toBeNull();
+    await user.click(within(settingsSheet).getByRole('button', { name: 'Close' }));
+  });
+
+  it('never offers Set up House when a member opens /house', async () => {
+    const baseFetch = createWebFixtureFetch({ house: 'setup' });
+    const memberFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
+      const req = new Request(url, init);
+      const res = await baseFetch(req, init);
+      if (req.method === 'GET' && url.pathname === '/api/v1/me') {
+        const data = (await res.json()) as {
+          memberships: Array<Record<string, unknown>>;
+          [k: string]: unknown;
+        };
+        return Response.json({
+          ...data,
+          memberships: data.memberships.map((m) => ({ ...m, role: 'member', access: 'talk' })),
+        });
+      }
+      return res;
+    };
+    const { location } = renderApp('/house', mockedServices(memberFetch));
+    await waitFor(() => expect(location()).toBe('/channels'));
+    expect(screen.queryByRole('link', { name: 'Set up House' })).toBeNull();
+  });
+
+  it('shows member wording without Set up House when HousePageScreen renders a 403 forbidden reply', async () => {
+    const baseFetch = createWebFixtureFetch({ house: 'setup' });
+    const forbiddenFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
+      const req = new Request(url, init);
+      if (req.method === 'GET' && url.pathname.endsWith('/house/overview')) {
+        return Response.json(
+          { error: { code: 'not_allowed', message: 'Not allowed', details: { code: 'not_allowed' } } },
+          { status: 403 },
+        );
+      }
+      return baseFetch(req, init);
+    };
+    renderApp('/house', mockedServices(forbiddenFetch));
+    await screen.findByText('House isn’t available for members yet.');
+    expect(screen.queryByRole('link', { name: 'Set up House' })).toBeNull();
   });
 
   it('shows the source-not-answering banner and keeps live Victron readings when HA is down', async () => {

@@ -1,10 +1,11 @@
 import { useHouseDevicesPages } from '@whombat/client/house/react';
 import { HOUSE_FOR_YOU_MAX, type HouseOverview, type HouseTile, type HouseTileRef } from '@whombat/core';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
 import { CloseGlyph } from './HouseIcons';
+import { useDialogFocus } from './useDialogFocus';
 
 export interface HousePickSheetProps {
   burrow: string;
@@ -46,6 +47,8 @@ export function tileRefKey(ref: HouseTileRef): string {
 export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSheetProps) {
   const { t } = useWebI18n();
   const devices = useHouseDevicesPages(burrow, 'all');
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(true, sheetRef);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -58,15 +61,49 @@ export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSh
   const pinnedKeys = new Set(overview.forYou.map((tile) => tileRefKey(tileRefOf(tile))));
   const atLimit = overview.forYou.length >= HOUSE_FOR_YOU_MAX;
 
+  const roomNameById = new Map<string, string>();
   const options: { key: string; name: string; kindLabel: string; ref: HouseTileRef }[] = [];
 
   for (const group of overview.groups) {
     for (const room of group.rooms) {
+      roomNameById.set(room.id, room.name);
       const ref: HouseTileRef = { kind: 'room', roomId: room.id };
       const key = tileRefKey(ref);
       if (!pinnedKeys.has(key)) {
-        options.push({ key, name: room.name, kindLabel: t('house.kindRoom'), ref });
+        options.push({
+          key,
+          name: room.name,
+          kindLabel: `${t('house.kindRoom')} · ${group.name}`,
+          ref,
+        });
       }
+    }
+  }
+
+  for (const dev of devices.devices) {
+    if (dev.hidden || dev.gone || dev.placement !== 'room') continue;
+    const primaryKind = dev.primaryKinds.find(
+      (k) => k === 'light' || k === 'switch' || k === 'cover' || k === 'climate',
+    );
+    if (!primaryKind) continue;
+    const ref: HouseTileRef = { kind: 'device', deviceId: dev.id };
+    const key = tileRefKey(ref);
+    if (!pinnedKeys.has(key)) {
+      const kindWord =
+        primaryKind === 'light'
+          ? t('house.kindLight')
+          : primaryKind === 'switch'
+            ? t('house.kindSwitch')
+            : primaryKind === 'cover'
+              ? t('house.kindCover')
+              : t('house.kindClimate');
+      const roomName = dev.roomId ? roomNameById.get(dev.roomId) : undefined;
+      options.push({
+        key,
+        name: dev.name,
+        kindLabel: roomName ? `${kindWord} · ${roomName}` : kindWord,
+        ref,
+      });
     }
   }
 
@@ -81,28 +118,23 @@ export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSh
   if (overview.technical && overview.technical.length > 0 && !pinnedKeys.has('technical')) {
     options.push({
       key: 'technical',
-      name: t('house.technical'),
+      name: t('house.technicalTileTitle'),
       kindLabel: t('house.kindTechnical'),
       ref: { kind: 'technical' },
     });
   }
 
-  for (const dev of devices.devices) {
-    if (dev.hidden || dev.gone || dev.placement !== 'room') continue;
-    if (!dev.primaryKinds.some((k) => k === 'light' || k === 'switch' || k === 'cover' || k === 'climate')) {
-      continue;
-    }
-    const ref: HouseTileRef = { kind: 'device', deviceId: dev.id };
-    const key = tileRefKey(ref);
-    if (!pinnedKeys.has(key)) {
-      options.push({ key, name: dev.name, kindLabel: t('house.kindDevice'), ref });
-    }
-  }
-
   return (
     <>
       <div className={styles.scrim} onClick={onClose} aria-hidden="true" />
-      <div className={styles.sheet} role="dialog" aria-modal="true" aria-label={t('house.pickTitle')}>
+      <div
+        ref={sheetRef}
+        tabIndex={-1}
+        className={styles.sheet}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('house.pickTitle')}
+      >
         <div className={styles.shd}>
           <div>
             <h2>{t('house.pickTitle')}</h2>

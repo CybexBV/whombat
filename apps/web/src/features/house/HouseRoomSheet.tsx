@@ -1,3 +1,4 @@
+import { WhombatAvatar } from '@whombat/avatars/react';
 import {
   formatHouseCause,
   formatHouseError,
@@ -7,6 +8,7 @@ import {
   formatHouseSourceNotAnswering,
   formatHouseStatus,
   formatHouseTemp,
+  formatHouseTime,
 } from '@whombat/client/house';
 import {
   useHouseAct,
@@ -15,19 +17,22 @@ import {
   useHouseTapState,
 } from '@whombat/client/house/react';
 import type { HouseWatchReporter } from '@whombat/client/session';
-import type { ProjectedHouseCapability, ProjectedHouseDevice } from '@whombat/core';
-import { useEffect, useState } from 'react';
+import type { Principal, ProjectedHouseCapability, ProjectedHouseDevice } from '@whombat/core';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
+import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './House.module.css';
 import { BackGlyph, CloseGlyph, HouseGlyph } from './HouseIcons';
+import { useDialogFocus } from './useDialogFocus';
 
 export interface HouseRoomSheetProps {
   burrow: string;
   roomId: string;
   groupName?: string | undefined;
   assistantName: string;
+  agent?: Principal | undefined;
   meName?: string | null;
   reporter: HouseWatchReporter | null;
   onClose: () => void;
@@ -136,6 +141,7 @@ export function HouseRoomSheet({
   roomId,
   groupName,
   assistantName,
+  agent,
   meName,
   reporter,
   onClose,
@@ -147,6 +153,9 @@ export function HouseRoomSheet({
   const act = useHouseAct(burrow);
   const taps = useHouseTapState();
   const [detailDeviceId, setDetailDeviceId] = useState<string | null>(null);
+  const [pickingModeCapId, setPickingModeCapId] = useState<string | null>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(true, sheetRef);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -169,6 +178,9 @@ export function HouseRoomSheet({
   const covers: CapEntry[] = [];
   const climates: CapEntry[] = [];
   const controls: CapEntry[] = [];
+  const freezers: CapEntry[] = [];
+  const chargers: CapEntry[] = [];
+  const waterings: CapEntry[] = [];
   const readings: CapEntry[] = [];
 
   for (const device of roomQuery.devices) {
@@ -178,12 +190,17 @@ export function HouseRoomSheet({
       else if (cap.kind === 'climate') climates.push({ device, cap });
       else if (cap.kind === 'switch' || cap.kind === 'fan' || cap.kind === 'button') {
         controls.push({ device, cap });
+      } else if (cap.kind === 'energy' && (cap.state.powerW != null || cap.meta.deviceClass === 'power')) {
+        chargers.push({ device, cap });
+      } else if (cap.kind === 'valve') {
+        waterings.push({ device, cap });
       } else if (
-        cap.kind === 'sensor' ||
-        cap.kind === 'energy' ||
-        cap.kind === 'valve' ||
-        cap.kind === 'binary'
+        cap.kind === 'sensor' &&
+        cap.meta.deviceClass === 'temperature' &&
+        (cap.state.temperature != null ? cap.state.temperature < 0 : false)
       ) {
+        freezers.push({ device, cap });
+      } else if (cap.kind === 'sensor' || cap.kind === 'energy' || cap.kind === 'binary') {
         readings.push({ device, cap });
       }
     }
@@ -211,12 +228,16 @@ export function HouseRoomSheet({
     downWords?.lastHeard,
   ].filter(Boolean);
 
-  const devicesWithExtra = roomQuery.devices.filter((d) => d.extraReadingCount > 0);
+  const devicesWithExtra = roomQuery.devices.filter(
+    (d) => d.extraReadingCount > 0 && !d.capabilities.some((c) => c.kind === 'climate'),
+  );
 
   return (
     <>
       <div className={styles.scrim} onClick={onClose} aria-hidden="true" />
       <div
+        ref={sheetRef}
+        tabIndex={-1}
         className={styles.sheet}
         role="dialog"
         aria-modal="true"
@@ -374,6 +395,7 @@ export function HouseRoomSheet({
                   <h3>{t('house.room.temperature')}</h3>
                   {climates.map(({ device, cap }) => {
                     const tap = taps.entries[cap.id];
+                    const modeTap = taps.entries[`${cap.id}:mode`];
                     const unit = cap.meta.unit === '°F' ? 'F' : 'C';
                     const step = cap.meta.step ?? (unit === 'F' ? 1 : 0.5);
                     const min = cap.climateLimits?.minTemp ?? cap.meta.min ?? 5;
@@ -383,19 +405,21 @@ export function HouseRoomSheet({
                       typeof tap?.optimistic === 'number'
                         ? tap.optimistic
                         : (cap.state.targetTemp ?? current ?? 20);
+                    const currentMode =
+                      typeof modeTap?.optimistic === 'string'
+                        ? modeTap.optimistic
+                        : (cap.state.hvacMode ?? 'heat');
                     const canStep = cap.canAct && cap.available && !cap.state.stale && !stale;
                     const canMode = cap.canActMode && cap.available && !cap.state.stale && !stale;
                     const modes = cap.meta.hvacModes ?? [];
-                    const line = formatHouseStatus(
-                      {
-                        kind: 'climate',
-                        ...(cap.state.hvacAction ? { action: cap.state.hvacAction } : {}),
-                        ...(current != null ? { temperature: current } : {}),
-                        targetTemp: target,
-                        unit,
-                      },
-                      locale,
-                    );
+                    const nowLine =
+                      current != null
+                        ? t('house.room.tempNow', { temp: formatHouseTemp(current, unit, { decimals: 1 }) })
+                        : formatHouseTemp(target, unit, { decimals: 1 });
+                    const climateSub =
+                      cap.name && cap.name.toLowerCase() !== 'temperature'
+                        ? formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale)
+                        : t('house.room.floorHeating');
                     const stepTemp = (delta: number) => {
                       const next = Math.round((target + delta) * 10) / 10;
                       if (next < min || next > max) return;
@@ -405,17 +429,16 @@ export function HouseRoomSheet({
                         action: { kind: 'set_temperature', temperature: next },
                       });
                     };
+                    const pickingMode = pickingModeCapId === cap.id;
                     return (
-                      <div key={cap.id}>
+                      <Fragment key={cap.id}>
                         <div className={styles.ctl}>
                           <div className={styles.ctlTx}>
-                            <b>{line}</b>
-                            {cap.state.hvacMode ? (
-                              <small>{formatHouseHvacMode(cap.state.hvacMode, locale)}</small>
-                            ) : null}
+                            <b>{nowLine}</b>
+                            <small>{climateSub}</small>
                           </div>
-                          {canStep ? (
-                            <div className={styles.ctlEnd}>
+                          <div className={styles.ctlEnd}>
+                            {canStep ? (
                               <span className={styles.stepper}>
                                 <button
                                   type="button"
@@ -435,36 +458,133 @@ export function HouseRoomSheet({
                                   +
                                 </button>
                               </span>
-                            </div>
-                          ) : null}
+                            ) : (
+                              <span className={styles.val}>
+                                {t('house.room.setTo', {
+                                  temp: formatHouseTemp(target, unit, { decimals: 1 }),
+                                })}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        {canMode && modes.length > 1 ? (
+                        {modes.length > 0 ? (
                           <div className={styles.ctl}>
                             <div className={styles.ctlTx}>
                               <b>{t('house.room.mode')}</b>
+                              <small>{formatHouseHvacMode(currentMode, locale)}</small>
                             </div>
                             <div className={styles.ctlEnd}>
-                              <select
-                                className={styles.select}
-                                aria-label={t('house.room.mode')}
-                                value={cap.state.hvacMode ?? modes[0]}
-                                onChange={(e) =>
-                                  void runAction(`${cap.id}:mode`, e.target.value, {
-                                    deviceId: device.id,
-                                    capabilityId: cap.id,
-                                    action: { kind: 'set_climate_mode', mode: e.target.value },
-                                  })
-                                }
-                              >
-                                {modes.map((mode) => (
-                                  <option key={mode} value={mode}>
-                                    {formatHouseHvacMode(mode, locale)}
-                                  </option>
-                                ))}
-                              </select>
+                              {pickingMode && canMode ? (
+                                <select
+                                  className={styles.select}
+                                  aria-label={t('house.room.mode')}
+                                  value={currentMode}
+                                  onBlur={() => setPickingModeCapId(null)}
+                                  onChange={(e) => {
+                                    setPickingModeCapId(null);
+                                    void runAction(`${cap.id}:mode`, e.target.value, {
+                                      deviceId: device.id,
+                                      capabilityId: cap.id,
+                                      action: { kind: 'set_climate_mode', mode: e.target.value },
+                                    });
+                                  }}
+                                >
+                                  {modes.map((mode) => (
+                                    <option key={mode} value={mode}>
+                                      {formatHouseHvacMode(mode, locale)}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={cx(styles.btn, styles.btnSm)}
+                                  disabled={!canMode}
+                                  onClick={() => setPickingModeCapId(cap.id)}
+                                >
+                                  {t('house.forYouChange')}
+                                </button>
+                              )}
                             </div>
                           </div>
                         ) : null}
+                      </Fragment>
+                    );
+                  })}
+                </>
+              ) : null}
+
+              {freezers.length > 0 ? (
+                <>
+                  <h3>{t('house.room.freezer')}</h3>
+                  {freezers.map(({ cap }) => {
+                    const unit = cap.meta.unit === '°F' ? 'F' : 'C';
+                    const val =
+                      cap.state.temperature != null
+                        ? formatHouseTemp(cap.state.temperature, unit, { decimals: 0 })
+                        : formatReadingValue(cap, locale);
+                    return (
+                      <div key={cap.id} className={styles.ctl}>
+                        <div className={styles.ctlTx}>
+                          <b>{val}</b>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              ) : null}
+
+              {chargers.length > 0 ? (
+                <>
+                  <h3>{t('house.room.charging')}</h3>
+                  {chargers.map(({ cap }) => {
+                    const powerVal =
+                      cap.state.powerW != null
+                        ? formatHousePower(cap.state.powerW, { kwOnly: true })
+                        : formatReadingValue(cap, locale);
+                    const subParts = [
+                      cap.state.lastChanged
+                        ? t('house.room.chargingStarted', {
+                            when: formatHouseTime(cap.state.lastChanged, { locale }),
+                          })
+                        : null,
+                      cap.state.energyKwh != null
+                        ? t('house.room.kwhSoFar', { kwh: cap.state.energyKwh.toFixed(1) })
+                        : null,
+                    ].filter(Boolean);
+                    return (
+                      <div key={cap.id} className={styles.ctl}>
+                        <div className={styles.ctlTx}>
+                          <b>{powerVal}</b>
+                          {subParts.length > 0 ? <small>{subParts.join(' · ')}</small> : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              ) : null}
+
+              {waterings.length > 0 ? (
+                <>
+                  <h3>{t('house.room.watering')}</h3>
+                  {waterings.map(({ cap }) => {
+                    const stateWord = cap.state.on ? t('house.room.on') : t('house.room.off');
+                    const subParts = [
+                      cap.state.lastChanged
+                        ? t('house.room.since', {
+                            when: formatHouseTime(cap.state.lastChanged, { locale }),
+                          })
+                        : null,
+                      typeof cap.state.value === 'string' && cap.state.value.trim()
+                        ? cap.state.value.trim()
+                        : null,
+                    ].filter(Boolean);
+                    return (
+                      <div key={cap.id} className={styles.ctl}>
+                        <div className={styles.ctlTx}>
+                          <b>{stateWord}</b>
+                          {subParts.length > 0 ? <small>{subParts.join(' · ')}</small> : null}
+                        </div>
                       </div>
                     );
                   })}
@@ -590,15 +710,16 @@ export function HouseRoomSheet({
               covers.length === 0 &&
               climates.length === 0 &&
               controls.length === 0 &&
+              freezers.length === 0 &&
+              chargers.length === 0 &&
+              waterings.length === 0 &&
               readings.length === 0 ? (
                 <p className={styles.hint}>{t('house.room.empty')}</p>
               ) : null}
 
               {room && !stale ? (
                 <AppLink href="/chat" className={styles.asknote}>
-                  <span className={styles.dusty} data-avatar="" aria-hidden="true">
-                    {assistantName.charAt(0).toUpperCase()}
-                  </span>
+                  {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
                   <span>{t('house.room.askNote', { name: assistantName, room: room.name })}</span>
                 </AppLink>
               ) : null}

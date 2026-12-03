@@ -1,23 +1,35 @@
+import { WhombatAvatar } from '@whombat/avatars/react';
 import { formatHouseName, formatHouseStatus } from '@whombat/client/house';
-import type { HouseTechnicalDevice } from '@whombat/core';
-import { useEffect, useState } from 'react';
+import type { HouseTechnicalDevice, Principal } from '@whombat/core';
+import { useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
+import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './House.module.css';
 import { CloseGlyph } from './HouseIcons';
 import { HouseDeviceDetailView } from './HouseRoomSheet';
+import { useDialogFocus } from './useDialogFocus';
 
 export interface HouseTechnicalSheetProps {
   burrow: string;
   devices: readonly HouseTechnicalDevice[];
   assistantName: string;
+  agent?: Principal | undefined;
   onClose: () => void;
 }
 
-export function HouseTechnicalSheet({ burrow, devices, assistantName, onClose }: HouseTechnicalSheetProps) {
+export function HouseTechnicalSheet({
+  burrow,
+  devices,
+  assistantName,
+  agent,
+  onClose,
+}: HouseTechnicalSheetProps) {
   const { t, tag: locale } = useWebI18n();
   const [detailDeviceId, setDetailDeviceId] = useState<string | null>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(true, sheetRef);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -33,7 +45,14 @@ export function HouseTechnicalSheet({ burrow, devices, assistantName, onClose }:
   return (
     <>
       <div className={styles.scrim} onClick={onClose} aria-hidden="true" />
-      <div className={styles.sheet} role="dialog" aria-modal="true" aria-label={t('house.technical')}>
+      <div
+        ref={sheetRef}
+        tabIndex={-1}
+        className={styles.sheet}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('house.technical')}
+      >
         {detailDeviceId ? (
           <HouseDeviceDetailView
             burrow={burrow}
@@ -67,30 +86,32 @@ export function HouseTechnicalSheet({ burrow, devices, assistantName, onClose }:
                       .map((r) => `${r.value ?? ''}${r.unit ? ` ${r.unit}` : ''}`.trim())
                       .filter(Boolean)
                       .join(' · ');
+                if (dev.extraReadingCount > 0) {
+                  return (
+                    <button
+                      key={dev.deviceId}
+                      type="button"
+                      className={cx(styles.ctl, styles.ctlRowBtn, dev.stale && styles.stale)}
+                      onClick={() => setDetailDeviceId(dev.deviceId)}
+                    >
+                      <div className={styles.ctlTx}>
+                        <b>{name}</b>
+                        {statusText ? <small>{statusText}</small> : null}
+                      </div>
+                    </button>
+                  );
+                }
                 return (
                   <div key={dev.deviceId} className={cx(styles.ctl, dev.stale && styles.stale)}>
                     <div className={styles.ctlTx}>
                       <b>{name}</b>
                       {statusText ? <small>{statusText}</small> : null}
                     </div>
-                    {dev.extraReadingCount > 0 ? (
-                      <div className={styles.ctlEnd}>
-                        <button
-                          type="button"
-                          className={cx(styles.btn, styles.btnSm)}
-                          onClick={() => setDetailDeviceId(dev.deviceId)}
-                        >
-                          {t('house.moreDetail')}
-                        </button>
-                      </div>
-                    ) : null}
                   </div>
                 );
               })}
               <AppLink href="/chat" className={styles.asknote}>
-                <span className={styles.dusty} data-avatar="" aria-hidden="true">
-                  {assistantName.charAt(0).toUpperCase()}
-                </span>
+                {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
                 <span>{t('house.technicalAsk', { name: assistantName })}</span>
               </AppLink>
             </div>

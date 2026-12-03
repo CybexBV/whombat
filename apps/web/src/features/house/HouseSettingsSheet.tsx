@@ -16,12 +16,13 @@ import {
 } from '@whombat/client/house/react';
 import { useBootstrap } from '@whombat/client/react';
 import type { HouseDeviceClass, HouseSettingsResponse, HouseTempUnit } from '@whombat/core';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import styles from './House.module.css';
 import { BackGlyph, CloseGlyph } from './HouseIcons';
+import { useDialogFocus } from './useDialogFocus';
 
 type SettingsSubView =
   | 'main'
@@ -55,6 +56,10 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeTyped, setRemoveTyped] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const removeDialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(true, sheetRef);
+  useDialogFocus(confirmRemove, removeDialogRef);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -142,7 +147,14 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
   return (
     <>
       <div className={styles.scrim} onClick={onClose} aria-hidden="true" />
-      <div className={styles.sheet} role="dialog" aria-modal="true" aria-label={t('house.settings.title')}>
+      <div
+        ref={sheetRef}
+        tabIndex={-1}
+        className={styles.sheet}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('house.settings.title')}
+      >
         <div className={styles.shd}>
           {sub !== 'main' ? (
             <button
@@ -514,6 +526,8 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
             aria-hidden="true"
           />
           <div
+            ref={removeDialogRef}
+            tabIndex={-1}
             className={styles.dialog}
             role="alertdialog"
             aria-modal="true"

@@ -428,7 +428,7 @@ function buildInitialRooms(): FixtureRoomState[] {
             stale: false,
             lastChanged: localIso(2026, 11, 3, 6, 35),
             on: false,
-            value: 'Off',
+            value: '4 zones',
           },
         },
       ],
@@ -1091,16 +1091,16 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
         id: r.climate.deviceId,
         placement: 'room',
         roomId: r.id,
-        name: `${r.name} thermostat`,
+        name: 'Floor heating',
         deviceClass: 'everyday',
         available: !stale,
         stale,
-        extraReadingCount: 1,
+        extraReadingCount: 0,
         capabilities: [
           {
             id: r.climate.capId,
             kind: 'climate',
-            name: 'Temperature',
+            name: 'Floor heating',
             available: !stale,
             readOnly: false,
             canAct: !stale,
@@ -1138,7 +1138,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
           deviceClass: 'everyday',
           available: !stale,
           stale,
-          extraReadingCount: 2,
+          extraReadingCount: 0,
           capabilities: [{ ...cap, available: !stale, state: { ...cap.state, available: !stale, stale } }],
         });
       }
