@@ -180,6 +180,9 @@ importers:
 
   apps/house:
     dependencies:
+      '@matter/main':
+        specifier: ^0.18.1
+        version: 0.18.1
       '@whombat/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -2596,6 +2599,28 @@ packages:
   '@lifeomic/attempt@3.1.0':
     resolution: {integrity: sha512-QZqem4QuAnAyzfz+Gj5/+SLxqwCAw2qmt7732ZXodr6VDWGeYLG6w1i/vYLa55JQM9wRuBKLmXmiZ2P0LtE5rw==}
 
+  '@matter/general@0.18.1':
+    resolution: {integrity: sha512-8ysTisYf4t3H0FkyRjIZSzVU+wqBDkvG6xAEp1cbhbmaMNRfZC89eu2R8ssKBJE5JSglzz/i3TOt4Wc/83zjLg==}
+
+  '@matter/main@0.18.1':
+    resolution: {integrity: sha512-dzRvPy+h6Dl7enJRI60M7YUNxu1pkh5s0n5nr9qhk6rbs0B/9FoD9IEGxuQZ5J53hS4VgJiZy8ZBrHJW91kkmg==}
+
+  '@matter/model@0.18.1':
+    resolution: {integrity: sha512-ovUCAoM06qQatONeSJm/ZeGv/qlqOfvtcgrPk1afnLRiEGNewyn9yY/x6bAM0RCbPmAk9uH4GwUR8lMi02Tvpw==}
+
+  '@matter/node@0.18.1':
+    resolution: {integrity: sha512-SCgt2ARIrKUQruyf2yz70J1Un/QvpqL1/GfkM8tiZ1Zv+R5vdS4GJz3PcqZI/GZ8A1isniQwUYvMhIuoKP5HAg==}
+
+  '@matter/nodejs@0.18.1':
+    resolution: {integrity: sha512-7pdSxFjoAPux/uB7P0dGLP7lQpsoEMwIidyiZZ8hr361D90HxPab9fUufpNoMQam3PY8oKIP7HmzG1dI+YOfnQ==}
+    engines: {node: '>=20.19.0 <21.0.0 || >=22.13.0'}
+
+  '@matter/protocol@0.18.1':
+    resolution: {integrity: sha512-LT/49Y5yVGRIWTVDMUvIZRBUyi5cTHIJTvzh0A1x8lrCtyE93pyCl/dssWfM+qgk5443vl1ZqnPZJZ6z2L6OAA==}
+
+  '@matter/types@0.18.1':
+    resolution: {integrity: sha512-9xBXt3iospSGLEWRlWqFsxw7N+dey57tLHdkE+ydq9UdxBKIIOuCJk6FcFBBvqTcTBDCyZ3DJrSa5Zh2ArSZJQ==}
+
   '@mermaid-js/parser@1.2.1':
     resolution: {integrity: sha512-n12NohV3mrUyUL2o93IgG/ifeW9FTyeJn3zDxkhwa8MJ9Fxg3HQMlA3RiGmD/3UnJvheztkjjQAjA2T4LmUcpw==}
 
@@ -2710,6 +2735,10 @@ packages:
 
   '@noble/hashes@2.4.0':
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/post-quantum@0.7.1':
+    resolution: {integrity: sha512-+P9981IiAnVh+rmcubozzVwrEy3XsN/tMhTnvsjV9VDaYpOnNCqWqKo2FLWxbu92YHfjGIlE5XnW175UK+ln+Q==}
     engines: {node: '>= 20.19.0'}
 
   '@novnc/novnc@1.7.0':
@@ -9119,6 +9148,52 @@ snapshots:
 
   '@lifeomic/attempt@3.1.0': {}
 
+  '@matter/general@0.18.1':
+    dependencies:
+      '@noble/curves': 2.4.0
+      '@noble/hashes': 2.4.0
+      '@noble/post-quantum': 0.7.1
+
+  '@matter/main@0.18.1':
+    dependencies:
+      '@matter/general': 0.18.1
+      '@matter/model': 0.18.1
+      '@matter/node': 0.18.1
+      '@matter/protocol': 0.18.1
+      '@matter/types': 0.18.1
+    optionalDependencies:
+      '@matter/nodejs': 0.18.1
+
+  '@matter/model@0.18.1':
+    dependencies:
+      '@matter/general': 0.18.1
+
+  '@matter/node@0.18.1':
+    dependencies:
+      '@matter/general': 0.18.1
+      '@matter/model': 0.18.1
+      '@matter/protocol': 0.18.1
+      '@matter/types': 0.18.1
+
+  '@matter/nodejs@0.18.1':
+    dependencies:
+      '@matter/general': 0.18.1
+      '@matter/node': 0.18.1
+      '@matter/protocol': 0.18.1
+      '@matter/types': 0.18.1
+    optional: true
+
+  '@matter/protocol@0.18.1':
+    dependencies:
+      '@matter/general': 0.18.1
+      '@matter/model': 0.18.1
+      '@matter/types': 0.18.1
+
+  '@matter/types@0.18.1':
+    dependencies:
+      '@matter/general': 0.18.1
+      '@matter/model': 0.18.1
+
   '@mermaid-js/parser@1.2.1':
     dependencies:
       '@chevrotain/types': 11.1.2
@@ -9234,6 +9309,12 @@ snapshots:
       '@noble/hashes': 2.4.0
 
   '@noble/hashes@2.4.0': {}
+
+  '@noble/post-quantum@0.7.1':
+    dependencies:
+      '@noble/ciphers': 2.4.0
+      '@noble/curves': 2.4.0
+      '@noble/hashes': 2.4.0
 
   '@novnc/novnc@1.7.0': {}
 

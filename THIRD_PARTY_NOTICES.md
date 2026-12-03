@@ -443,9 +443,9 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 758 | permissive |
+| MIT | 759 | permissive |
 | ISC | 64 | permissive |
-| Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
+| Apache-2.0 | 32 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
 | BSD-2-Clause | 11 | permissive |
 | Unlicense | 7 | permissive |
@@ -615,6 +615,12 @@ Corrected from the package's own files:
 | @libp2p/noise | 17.0.3 | Apache-2.0 OR MIT | <https://github.com/libp2p/js-libp2p/tree/main/packages/connection-encrypter-noise#readme> |
 | @libp2p/peer-id | 6.0.15 | Apache-2.0 OR MIT | <https://github.com/libp2p/js-libp2p/tree/main/packages/peer-id#readme> |
 | @libp2p/utils | 7.4.1 | Apache-2.0 OR MIT | <https://github.com/libp2p/js-libp2p/tree/main/packages/utils#readme> |
+| @matter/general | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
+| @matter/main | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
+| @matter/model | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
+| @matter/node | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
+| @matter/protocol | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
+| @matter/types | 0.18.1 | Apache-2.0 | <https://github.com/matter-js/matter.js> |
 | @mermaid-js/parser | 1.2.1 | MIT | <https://github.com/mermaid-js/mermaid/tree/develop/packages/mermaid/parser/#readme> |
 | @modelcontextprotocol/sdk | 1.30.0 | MIT | <https://modelcontextprotocol.io> |
 | @multiformats/dns | 1.0.15 | Apache-2.0 OR MIT | <https://github.com/multiformats/js-dns#readme> |
@@ -623,6 +629,7 @@ Corrected from the package's own files:
 | @noble/ciphers | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
 | @noble/curves | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
 | @noble/hashes | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
+| @noble/post-quantum | 0.7.1 | MIT | <https://paulmillr.com/noble/> |
 | @novnc/novnc | 1.7.0 | MPL-2.0 | <https://github.com/novnc/noVNC> |
 | @opentelemetry/api | 1.10.0 | Apache-2.0 | <https://github.com/open-telemetry/opentelemetry-js/tree/main/api> |
 | @peculiar/asn1-android | 2.10.0 | MIT | <https://github.com/PeculiarVentures/asn1-schema/tree/master/packages/android#readme> |
