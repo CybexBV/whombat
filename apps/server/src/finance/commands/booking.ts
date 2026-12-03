@@ -47,6 +47,7 @@ import {
   updateProposal,
   withProblems,
 } from '../booking/proposals';
+import { financeRedraftForVatSchemes } from '../booking/vat-update-redraft';
 import { approveAndPost, reverseEntry } from '../ledger/approve';
 import { setEntryVat } from '../ledger/correct';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
@@ -317,4 +318,5 @@ export const FINANCE_BOOKING_COMMANDS = [
   financeBankAnswer,
   financeDraftDossiers,
   financeMatchBankLines,
+  financeRedraftForVatSchemes,
 ];
