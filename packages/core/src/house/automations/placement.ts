@@ -1,21 +1,22 @@
 /**
  * Runner placement for house automations: decides whether an automation runs in the house service
- * (`house`) or in the server's direct-automation path (`server`), and refuses anything needing
- * Dusty, mail, or an approval for the house (docs/decisions/house.md, docs/decisions/house-automations.md).
+ * (`house`) or in the server (`server`, including when it touches bridge/Victron/Protect/server
+ * devices, foreign steps, Dusty, mail, or approvals). Sequence inspection is memoised in O(V + E).
  */
 import { directActionAsksEachTime } from '../../automations/direct.js';
 import type { AutomationDefinition } from '../../domain/automation.js';
 import type { HouseSceneId } from '../../ids.js';
-import type {
-  HouseAutomationAction,
-  HouseAutomationCapabilityInfo,
-  HouseAutomationCondition,
-  HouseAutomationDefinition,
-  HouseSceneDefinition,
-  HouseSequenceDefinition,
-  HouseSequenceId,
+import {
+  type HouseAutomationCapabilityInfo,
+  type HouseAutomationCondition,
+  type HouseAutomationProgram,
+  type HouseAutomationStep,
+  type HouseSceneDefinition,
+  type HouseSequenceDefinition,
+  type HouseSequenceId,
+  MAX_EXPANDED_STEPS,
+  MAX_SEQUENCE_DEPTH,
 } from './model.js';
-import { MAX_SEQUENCE_DEPTH } from './model.js';
 
 export type HouseAutomationRunner = 'house' | 'server';
 
@@ -26,19 +27,20 @@ export const HOUSE_PLACEMENT_REASONS = [
   'uses_protect',
   'uses_server_device',
   'uses_server_feature',
+  'needs_dusty',
+  'needs_mail',
+  'needs_approval',
   'house_service_unavailable',
 ] as const;
 export type HousePlacementReasonCode = (typeof HOUSE_PLACEMENT_REASONS)[number];
 
 export const HOUSE_PLACEMENT_REFUSALS = [
-  'needs_dusty',
-  'needs_mail',
-  'needs_approval',
   'unknown_capability',
   'unknown_scene',
   'unknown_sequence',
   'sequence_cycle',
   'sequence_depth_exceeded',
+  'expanded_steps_exceeded',
 ] as const;
 export type HousePlacementRefusalCode = (typeof HOUSE_PLACEMENT_REFUSALS)[number];
 
@@ -78,8 +80,8 @@ export interface HousePlacementLookup {
 }
 
 /**
- * Inspects a unified Whombat `AutomationDefinition` for features that keep an automation out of the
- * house service (Dusty, mail, approvals) or require the server's engines (bridge, Protect, server).
+ * Inspects a unified Whombat `AutomationDefinition` for features that keep an automation on the
+ * server (Dusty, mail, approvals, bridge, Protect, or other server triggers/steps).
  */
 export function inspectServerAutomationFeatures(
   definition: Pick<AutomationDefinition, 'triggers' | 'steps'>,
@@ -111,137 +113,200 @@ export function inspectServerAutomationFeatures(
   return out;
 }
 
-interface CapabilityRef {
-  deviceId: string;
-  capabilityId: string;
+function classifyCapabilityEngine(
+  deviceId: string,
+  capabilityId: string,
+  lookup: HousePlacementLookup,
+  serverReasons: Set<HousePlacementReasonCode>,
+  refusals: Set<HousePlacementRefusalCode>,
+): void {
+  const cap = lookup.getCapability(deviceId, capabilityId);
+  if (!cap) {
+    refusals.add('unknown_capability');
+    return;
+  }
+  switch (cap.engine) {
+    case 'native':
+      break;
+    case 'homeassistant':
+      serverReasons.add('uses_bridge');
+      break;
+    case 'victron':
+      serverReasons.add('uses_victron');
+      break;
+    case 'protect':
+      serverReasons.add('uses_protect');
+      break;
+    case 'device':
+      serverReasons.add('uses_server_device');
+      break;
+  }
 }
 
-function collectConditionCapabilities(cond: HouseAutomationCondition, refs: CapabilityRef[]): void {
+function inspectCondition(
+  cond: HouseAutomationCondition,
+  lookup: HousePlacementLookup,
+  serverReasons: Set<HousePlacementReasonCode>,
+  refusals: Set<HousePlacementRefusalCode>,
+): void {
   if (cond.kind === 'state' || cond.kind === 'numeric') {
-    refs.push({ deviceId: cond.deviceId, capabilityId: cond.capabilityId });
+    classifyCapabilityEngine(cond.deviceId, cond.capabilityId, lookup, serverReasons, refusals);
     return;
   }
   if (cond.kind === 'not') {
-    collectConditionCapabilities(cond.condition, refs);
+    inspectCondition(cond.condition, lookup, serverReasons, refusals);
     return;
   }
   if (cond.kind === 'all' || cond.kind === 'any') {
-    for (const c of cond.conditions) collectConditionCapabilities(c, refs);
+    for (const c of cond.conditions) inspectCondition(c, lookup, serverReasons, refusals);
   }
 }
 
-function collectActionCapabilities(
-  actions: readonly HouseAutomationAction[],
+interface SeqPlacementMemo {
+  serverReasons: HousePlacementReasonCode[];
+  refusals: HousePlacementRefusalCode[];
+  expandedSteps: number;
+  maxSubDepth: number;
+}
+
+function inspectSequenceMemoised(
+  seqId: HouseSequenceId,
   lookup: HousePlacementLookup,
-  refs: CapabilityRef[],
-  refusals: Set<HousePlacementRefusalCode>,
-  sequenceStack: readonly HouseSequenceId[],
-): void {
-  for (const action of actions) {
-    if (action.kind === 'capability') {
-      refs.push({ deviceId: action.deviceId, capabilityId: action.capabilityId });
-      continue;
-    }
-    if (action.kind === 'scene') {
-      const scene = lookup.getScene?.(action.sceneId);
-      if (!scene) {
-        refusals.add('unknown_scene');
-        continue;
-      }
-      for (const a of scene.actions) {
-        refs.push({ deviceId: a.deviceId, capabilityId: a.capabilityId });
-      }
-      continue;
-    }
-    if (action.kind === 'sequence') {
-      if (sequenceStack.includes(action.sequenceId)) {
-        refusals.add('sequence_cycle');
-        continue;
-      }
-      if (sequenceStack.length + 1 > MAX_SEQUENCE_DEPTH) {
-        refusals.add('sequence_depth_exceeded');
-        continue;
-      }
-      const seq = lookup.getSequence?.(action.sequenceId);
-      if (!seq) {
-        refusals.add('unknown_sequence');
-        continue;
-      }
-      collectActionCapabilities(seq.steps, lookup, refs, refusals, [...sequenceStack, seq.id]);
-    }
+  visiting: Set<HouseSequenceId>,
+  memo: Map<HouseSequenceId, SeqPlacementMemo>,
+): SeqPlacementMemo {
+  if (visiting.has(seqId)) {
+    return { serverReasons: [], refusals: ['sequence_cycle'], expandedSteps: 0, maxSubDepth: 0 };
   }
+  const cached = memo.get(seqId);
+  if (cached) return cached;
+
+  const seq = lookup.getSequence?.(seqId);
+  if (!seq) {
+    return { serverReasons: [], refusals: ['unknown_sequence'], expandedSteps: 0, maxSubDepth: 0 };
+  }
+
+  visiting.add(seqId);
+  const serverReasons = new Set<HousePlacementReasonCode>();
+  const refusals = new Set<HousePlacementRefusalCode>();
+  let totalSteps = 0;
+  let maxSubDepth = 0;
+
+  for (const step of seq.steps) {
+    const res = inspectStep(step, lookup, visiting, memo, visiting.size);
+    for (const r of res.serverReasons) serverReasons.add(r);
+    for (const f of res.refusals) refusals.add(f);
+    totalSteps = Math.min(MAX_EXPANDED_STEPS + 1, totalSteps + res.expandedSteps);
+    if (res.subDepth > maxSubDepth) maxSubDepth = res.subDepth;
+  }
+
+  visiting.delete(seqId);
+  const entry: SeqPlacementMemo = {
+    serverReasons: [...serverReasons],
+    refusals: [...refusals],
+    expandedSteps: totalSteps,
+    maxSubDepth,
+  };
+  if (!refusals.has('sequence_cycle')) memo.set(seqId, entry);
+  return entry;
+}
+
+function inspectStep(
+  step: HouseAutomationStep,
+  lookup: HousePlacementLookup,
+  visiting: Set<HouseSequenceId>,
+  memo: Map<HouseSequenceId, SeqPlacementMemo>,
+  currentDepth: number,
+): {
+  serverReasons: HousePlacementReasonCode[];
+  refusals: HousePlacementRefusalCode[];
+  expandedSteps: number;
+  subDepth: number;
+} {
+  if (step.kind === 'capability') {
+    const sr = new Set<HousePlacementReasonCode>();
+    const rf = new Set<HousePlacementRefusalCode>();
+    classifyCapabilityEngine(step.deviceId, step.capabilityId, lookup, sr, rf);
+    return { serverReasons: [...sr], refusals: [...rf], expandedSteps: 1, subDepth: 0 };
+  }
+  if (step.kind === 'scene') {
+    const scene = lookup.getScene?.(step.sceneId);
+    if (!scene) {
+      return { serverReasons: [], refusals: ['unknown_scene'], expandedSteps: 1, subDepth: 0 };
+    }
+    const sr = new Set<HousePlacementReasonCode>();
+    const rf = new Set<HousePlacementRefusalCode>();
+    for (const a of scene.actions) classifyCapabilityEngine(a.deviceId, a.capabilityId, lookup, sr, rf);
+    return { serverReasons: [...sr], refusals: [...rf], expandedSteps: 1, subDepth: 0 };
+  }
+  if (step.kind === 'foreign') {
+    return { serverReasons: ['uses_server_feature'], refusals: [], expandedSteps: 1, subDepth: 0 };
+  }
+  if (step.kind === 'sequence') {
+    if (visiting.has(step.sequenceId)) {
+      return { serverReasons: [], refusals: ['sequence_cycle'], expandedSteps: 0, subDepth: 0 };
+    }
+    if (currentDepth + 1 > MAX_SEQUENCE_DEPTH) {
+      return { serverReasons: [], refusals: ['sequence_depth_exceeded'], expandedSteps: 0, subDepth: 0 };
+    }
+    const sub = inspectSequenceMemoised(step.sequenceId, lookup, visiting, memo);
+    const rf = [...sub.refusals];
+    if (currentDepth + 1 + sub.maxSubDepth > MAX_SEQUENCE_DEPTH && !rf.includes('sequence_depth_exceeded')) {
+      rf.push('sequence_depth_exceeded');
+    }
+    return {
+      serverReasons: sub.serverReasons,
+      refusals: rf,
+      expandedSteps: sub.expandedSteps,
+      subDepth: sub.maxSubDepth + 1,
+    };
+  }
+  return { serverReasons: [], refusals: [], expandedSteps: 1, subDepth: 0 };
 }
 
 /**
  * Pure placement decision for a house automation:
- * - Refuses anything that needs Dusty, mail, or an approval for the house (and missing/cyclic targets).
- * - Returns `server` when any trigger, condition, or action (including scenes and named sequences)
- *   touches the Home Assistant bridge, Victron, Protect, server device descriptions, or server features.
- * - Returns `house` when every referenced device is native (and presence/sun/schedule/helpers/notices/waits).
+ * - Returns `ok: false` only for broken/unresolvable definitions (unknown targets, cycles, depth/step overflow).
+ * - Returns `runner: 'server'` when anything needs Dusty, mail, an approval, foreign steps,
+ *   the Home Assistant bridge, Victron, Protect, server devices, or when the house service is unavailable.
+ * - Returns `runner: 'house'` when every referenced device is native (plus presence, sun, schedule, helpers, waits, notices).
  */
 export function decideHouseAutomationPlacement(input: {
-  automation: Pick<HouseAutomationDefinition, 'triggers' | 'conditions' | 'actions'>;
+  program: Pick<HouseAutomationProgram, 'triggers' | 'conditions' | 'steps'>;
   lookup: HousePlacementLookup;
   serverFeatures?: HouseAutomationServerFeatures;
 }): HousePlacementResult {
-  const { automation, lookup, serverFeatures } = input;
+  const { program, lookup, serverFeatures } = input;
   const refusals = new Set<HousePlacementRefusalCode>();
   const serverReasons = new Set<HousePlacementReasonCode>();
 
-  if (serverFeatures?.needsDusty) refusals.add('needs_dusty');
-  if (serverFeatures?.needsMail) refusals.add('needs_mail');
-  if (serverFeatures?.needsApproval) refusals.add('needs_approval');
-
+  if (serverFeatures?.needsDusty) serverReasons.add('needs_dusty');
+  if (serverFeatures?.needsMail) serverReasons.add('needs_mail');
+  if (serverFeatures?.needsApproval) serverReasons.add('needs_approval');
   if (serverFeatures?.usesBridge) serverReasons.add('uses_bridge');
   if (serverFeatures?.usesVictron) serverReasons.add('uses_victron');
   if (serverFeatures?.usesProtect) serverReasons.add('uses_protect');
   if (serverFeatures?.usesServerDevice) serverReasons.add('uses_server_device');
   if (serverFeatures?.usesServerFeature) serverReasons.add('uses_server_feature');
 
-  // If the automation already needs Dusty, mail, or an approval, refuse it for the house immediately.
-  if (refusals.size > 0) {
-    const ordered = [...refusals];
-    return {
-      ok: false,
-      code: ordered[0] as HousePlacementRefusalCode,
-      reasons: [...ordered, ...serverReasons],
-    };
-  }
-
-  const refs: CapabilityRef[] = [];
-  for (const trigger of automation.triggers) {
+  for (const trigger of program.triggers) {
     if (trigger.kind === 'state' || trigger.kind === 'numeric' || trigger.kind === 'event') {
-      refs.push({ deviceId: trigger.deviceId, capabilityId: trigger.capabilityId });
+      classifyCapabilityEngine(trigger.deviceId, trigger.capabilityId, lookup, serverReasons, refusals);
     }
   }
-  for (const cond of automation.conditions) {
-    collectConditionCapabilities(cond, refs);
+  for (const cond of program.conditions) {
+    inspectCondition(cond, lookup, serverReasons, refusals);
   }
-  collectActionCapabilities(automation.actions, lookup, refs, refusals, []);
 
-  for (const ref of refs) {
-    const cap = lookup.getCapability(ref.deviceId, ref.capabilityId);
-    if (!cap) {
-      refusals.add('unknown_capability');
-      continue;
-    }
-    switch (cap.engine) {
-      case 'native':
-        break;
-      case 'homeassistant':
-        serverReasons.add('uses_bridge');
-        break;
-      case 'victron':
-        serverReasons.add('uses_victron');
-        break;
-      case 'protect':
-        serverReasons.add('uses_protect');
-        break;
-      case 'device':
-        serverReasons.add('uses_server_device');
-        break;
-    }
+  const memo = new Map<HouseSequenceId, SeqPlacementMemo>();
+  let totalSteps = 0;
+  for (const step of program.steps) {
+    const res = inspectStep(step, lookup, new Set(), memo, 0);
+    for (const r of res.serverReasons) serverReasons.add(r);
+    for (const f of res.refusals) refusals.add(f);
+    totalSteps = Math.min(MAX_EXPANDED_STEPS + 1, totalSteps + res.expandedSteps);
   }
+  if (totalSteps > MAX_EXPANDED_STEPS) refusals.add('expanded_steps_exceeded');
 
   if (refusals.size > 0) {
     const ordered = [...refusals];

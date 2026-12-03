@@ -1,7 +1,7 @@
 /**
  * Safety allowlist and idempotency rules for house automations (docs/decisions/house.md,
- * docs/decisions/house-automations.md). Checked both when an automation is saved and right before
- * every action runs. Every refusal carries a structured code (no prose in core).
+ * docs/decisions/house-automations.md). Checked at save time and right before every action executes.
+ * Sequence checks are memoised in O(V + E) and enforce the expanded-step ceiling.
  */
 import type {
   HouseActionCommand,
@@ -20,9 +20,9 @@ import {
 } from '../classify.js';
 import {
   type HouseAlarmStatus,
-  type HouseAutomationAction,
   type HouseAutomationCapabilityInfo,
-  type HouseAutomationDefinition,
+  type HouseAutomationProgram,
+  type HouseAutomationStep,
   type HouseHelperDefinition,
   type HouseHelperId,
   type HouseHelperOperation,
@@ -30,6 +30,7 @@ import {
   type HouseSceneTargetAction,
   type HouseSequenceDefinition,
   type HouseSequenceId,
+  MAX_EXPANDED_STEPS,
   MAX_SEQUENCE_DEPTH,
   SIREN_MAX_RUN_SECONDS,
 } from './model.js';
@@ -54,6 +55,7 @@ export const HOUSE_ALLOWLIST_REFUSAL_CODES = [
   'siren_alarm_not_armed',
   'siren_alarm_not_firing',
   'siren_duration_exceeds_limit',
+  'siren_firing_limit_reached',
   'climate_mode_not_allowed',
   'climate_out_of_limits',
   'climate_out_of_range',
@@ -64,27 +66,25 @@ export const HOUSE_ALLOWLIST_REFUSAL_CODES = [
   'sequence_cycle',
   'sequence_depth_exceeded',
   'sequence_action_not_allowed',
+  'expanded_steps_exceeded',
   'helper_not_found',
   'helper_action_mismatch',
   'helper_out_of_range',
+  'foreign_step_unsupported',
 ] as const;
 export type HouseAllowlistRefusalCode = (typeof HOUSE_ALLOWLIST_REFUSAL_CODES)[number];
 
 export type HouseAllowlistResult =
   | {
       allowed: true;
-      /** Set when a watering valve or siren action carries a bounded run duration. */
       effectiveDurationSeconds?: number;
       deadlineKind?: 'watering' | 'siren';
-      /** Resolved device-unit target temperature for climate `set_temperature` commands. */
       resolvedTemperature?: number;
     }
   | {
       allowed: false;
       code: HouseAllowlistRefusalCode;
-      /** Underlying refusal code when a scene or named sequence contains a refused action. */
       nestedCode?: HouseAllowlistRefusalCode;
-      /** Index of the first failing action inside an automation, scene, or sequence. */
       actionIndex?: number;
     };
 
@@ -98,12 +98,13 @@ export interface HouseAllowlistLookup {
 }
 
 export interface HouseAllowlistCheckContext extends HouseAllowlistLookup {
-  /** `save`: checked when saving/publishing an automation; `run`: checked right before executing an action. */
   phase: 'save' | 'run';
-  /** True when the enclosing automation starts exclusively from an alarm-firing trigger. */
+  /** True only when every trigger of the enclosing automation is an alarm-firing trigger. */
   triggeredByAlarm?: boolean;
   /** Current live alarm state (required when `phase === 'run'` for sounding a siren). */
   alarmStatus?: HouseAlarmStatus | null;
+  /** Current epoch ms (used to bound remaining siren time within the current alarm firing). */
+  nowMs?: number;
 }
 
 const WATERING_VALVE_CLASSES: ReadonlySet<string> = new Set(['watering', 'irrigation']);
@@ -135,10 +136,7 @@ export function isHaSceneOrScriptCapability(
   return domain === 'scene' || domain === 'script';
 }
 
-/**
- * True when a capability is a door, gate, garage, or door pulse control (excludes locks and alarms,
- * which have their own safe-direction rules).
- */
+/** True when a capability is a door, gate, garage, or door pulse control (excludes locks and alarms). */
 export function isDoorControlCapability(
   cap: Pick<
     HouseAutomationCapabilityInfo,
@@ -159,7 +157,6 @@ export function isDoorControlCapability(
   if (cap.ownerSetClass && cap.deviceClass === 'door') return true;
   const dc = cap.meta.deviceClass?.toLowerCase() ?? null;
   if (cap.kind === 'cover' && dc && DOOR_COVER_CLASSES.has(dc)) return true;
-  // Door words classify switches, buttons and covers as doors unless the owner explicitly marked them everyday.
   if (
     (cap.kind === 'switch' || cap.kind === 'cover' || cap.kind === 'button') &&
     !(cap.ownerSetClass && cap.deviceClass === 'everyday') &&
@@ -170,7 +167,7 @@ export function isDoorControlCapability(
   return false;
 }
 
-/** True when a switch capability is explicitly marked everyday (or an outlet) and not a door, siren, or owner-only. */
+/** True when a switch capability is marked everyday (or an outlet) and not a door, siren, or owner-only. */
 export function isEverydaySwitchCapability(cap: HouseAutomationCapabilityInfo): boolean {
   if (cap.kind !== 'switch') return false;
   if (isSirenCapability(cap)) return false;
@@ -184,7 +181,7 @@ export function isEverydaySwitchCapability(cap: HouseAutomationCapabilityInfo): 
   return dc === 'outlet' || (cap.ownerSetClass && cap.deviceClass === 'everyday');
 }
 
-/** True when a cover capability is an everyday blind/shade/curtain/shutter/awning/window (never a door/gate/garage). */
+/** True when a cover capability is an everyday blind/shade/curtain/shutter/awning/window (never a door). */
 export function isEverydayCoverCapability(cap: HouseAutomationCapabilityInfo): boolean {
   if (cap.kind !== 'cover') return false;
   if (isDoorControlCapability(cap)) return false;
@@ -199,16 +196,13 @@ export function isEverydayCoverCapability(cap: HouseAutomationCapabilityInfo): b
   );
 }
 
-/**
- * True when every trigger in the automation is a state trigger on an `alarm` capability entering the
- * `triggered` (firing) state. Used at save time so only alarm-triggered automations may sound a siren.
- */
+/** True when every trigger in the program is a state trigger on an `alarm` capability entering `triggered`. */
 export function automationHasOnlyAlarmTriggers(
-  automation: Pick<HouseAutomationDefinition, 'triggers'>,
+  program: Pick<HouseAutomationProgram, 'triggers'>,
   lookup: Pick<HouseAllowlistLookup, 'getCapability'>,
 ): boolean {
-  if (automation.triggers.length === 0) return false;
-  for (const trigger of automation.triggers) {
+  if (program.triggers.length === 0) return false;
+  for (const trigger of program.triggers) {
     if (trigger.kind !== 'state') return false;
     if (trigger.to.trim().toLowerCase() !== 'triggered') return false;
     const cap = lookup.getCapability(trigger.deviceId, trigger.capabilityId);
@@ -231,12 +225,10 @@ export function checkCapabilityActionAllowed(
   const cap = ctx.getCapability(input.deviceId, input.capabilityId);
   if (!cap) return { allowed: false, code: 'capability_not_found' };
 
-  // Home Assistant scenes and scripts are opaque and never allowed for automations.
   if (isHaSceneOrScriptCapability(cap) || command.kind === 'activate_scene') {
     return { allowed: false, code: 'ha_scene_or_script_not_allowed' };
   }
 
-  // Read-only capabilities, readings, and read-only engines can never be acted on.
   if (
     cap.readOnly ||
     READ_ONLY_ENGINES.has(cap.engine) ||
@@ -248,7 +240,7 @@ export function checkCapabilityActionAllowed(
     return { allowed: false, code: 'read_only_capability' };
   }
 
-  // Locks: locking only; never unlocking.
+  // Locks: safe direction (lock) only; never unlock.
   if (cap.kind === 'lock') {
     if (command.kind === 'door' && command.command === 'unlock') {
       return { allowed: false, code: 'unlock_not_allowed' };
@@ -263,7 +255,7 @@ export function checkCapabilityActionAllowed(
     return { allowed: true };
   }
 
-  // Alarms: arming only; never disarming.
+  // Alarms: safe direction (arm) only; never disarm.
   if (cap.kind === 'alarm') {
     if (command.kind === 'door' && command.command === 'disarm') {
       return { allowed: false, code: 'disarm_not_allowed' };
@@ -281,55 +273,48 @@ export function checkCapabilityActionAllowed(
     return { allowed: true };
   }
 
-  // Sirens: checked before switches/doors because HA maps sirens onto switch + siren domain/word.
+  // Sirens: allowed to sound only from alarm-triggered automations while armed & firing, <= 5 min per firing.
   if (isSirenCapability(cap)) {
-    if (command.kind === 'turn_off') {
-      return { allowed: true };
-    }
-    if (command.kind !== 'turn_on') {
-      return { allowed: false, code: 'command_not_allowed' };
-    }
+    if (command.kind === 'turn_off') return { allowed: true };
+    if (command.kind !== 'turn_on') return { allowed: false, code: 'command_not_allowed' };
     const requested = durationSeconds ?? SIREN_MAX_RUN_SECONDS;
     if (!Number.isInteger(requested) || requested <= 0 || requested > SIREN_MAX_RUN_SECONDS) {
       return { allowed: false, code: 'siren_duration_exceeds_limit' };
     }
+    // Both save time AND run time require the enclosing automation to be alarm-triggered only.
+    if (!ctx.triggeredByAlarm) {
+      return { allowed: false, code: 'siren_requires_alarm_trigger' };
+    }
     if (ctx.phase === 'save') {
-      if (!ctx.triggeredByAlarm) {
-        return { allowed: false, code: 'siren_requires_alarm_trigger' };
-      }
       return { allowed: true, effectiveDurationSeconds: requested, deadlineKind: 'siren' };
     }
-    // Run-time gate: the alarm mode must currently be armed AND actively firing.
-    if (!ctx.alarmStatus?.armed) {
-      return { allowed: false, code: 'siren_alarm_not_armed' };
+    if (!ctx.alarmStatus?.armed) return { allowed: false, code: 'siren_alarm_not_armed' };
+    if (!ctx.alarmStatus.firing) return { allowed: false, code: 'siren_alarm_not_firing' };
+
+    let effective = requested;
+    if (ctx.alarmStatus.firingStartedAt != null && ctx.nowMs !== undefined) {
+      const remainingMs = ctx.alarmStatus.firingStartedAt + SIREN_MAX_RUN_SECONDS * 1000 - ctx.nowMs;
+      const remainingSeconds = Math.floor(remainingMs / 1000);
+      if (remainingSeconds <= 0) {
+        return { allowed: false, code: 'siren_firing_limit_reached' };
+      }
+      effective = Math.min(requested, remainingSeconds);
     }
-    if (!ctx.alarmStatus.firing) {
-      return { allowed: false, code: 'siren_alarm_not_firing' };
-    }
-    return { allowed: true, effectiveDurationSeconds: requested, deadlineKind: 'siren' };
+    return { allowed: true, effectiveDurationSeconds: effective, deadlineKind: 'siren' };
   }
 
-  // Doors, gates, garages, and door pulse controls are never operated by automations (open OR close).
   if (isDoorControlCapability(cap) || command.kind === 'door') {
     return { allowed: false, code: 'door_not_allowed' };
   }
 
-  // Buttons (and owner settings mapped to buttons) are never operated by automations.
   if (cap.kind === 'button' || command.kind === 'press') {
     return { allowed: false, code: 'button_not_allowed' };
   }
 
-  // Valves: only owner-marked watering valves with an explicit run time <= the owner's limit.
   if (cap.kind === 'valve') {
-    if (!isWateringValveCapability(cap)) {
-      return { allowed: false, code: 'valve_not_watering' };
-    }
-    if (command.kind === 'turn_off') {
-      return { allowed: true };
-    }
-    if (command.kind !== 'turn_on') {
-      return { allowed: false, code: 'command_not_allowed' };
-    }
+    if (!isWateringValveCapability(cap)) return { allowed: false, code: 'valve_not_watering' };
+    if (command.kind === 'turn_off') return { allowed: true };
+    if (command.kind !== 'turn_on') return { allowed: false, code: 'command_not_allowed' };
     const limit = cap.wateringMaxRunSeconds;
     if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) {
       return { allowed: false, code: 'watering_limit_not_set' };
@@ -337,13 +322,10 @@ export function checkCapabilityActionAllowed(
     if (typeof durationSeconds !== 'number' || !Number.isFinite(durationSeconds) || durationSeconds <= 0) {
       return { allowed: false, code: 'watering_duration_required' };
     }
-    if (durationSeconds > limit) {
-      return { allowed: false, code: 'watering_duration_exceeds_limit' };
-    }
+    if (durationSeconds > limit) return { allowed: false, code: 'watering_duration_exceeds_limit' };
     return { allowed: true, effectiveDurationSeconds: durationSeconds, deadlineKind: 'watering' };
   }
 
-  // Switches: everyday switches only; unmarked, door, or owner-only switches are refused.
   if (cap.kind === 'switch') {
     if (cap.meta.needsClass) return { allowed: false, code: 'switch_unmarked' };
     if (!isEverydaySwitchCapability(cap)) return { allowed: false, code: 'owner_only_capability' };
@@ -353,7 +335,6 @@ export function checkCapabilityActionAllowed(
     return { allowed: true };
   }
 
-  // Covers: everyday blinds/shades/curtains/shutters/awnings/windows only.
   if (cap.kind === 'cover') {
     if (cap.meta.needsClass) return { allowed: false, code: 'cover_unmarked' };
     if (!isEverydayCoverCapability(cap)) return { allowed: false, code: 'owner_only_capability' };
@@ -366,7 +347,6 @@ export function checkCapabilityActionAllowed(
     return { allowed: true };
   }
 
-  // Owner-only or unplaced/technical restriction on remaining everyday kinds (light, fan, media, climate).
   if (
     isOwnerOnlyHaDomain(cap.meta.haDomain) ||
     cap.placement === 'unplaced' ||
@@ -377,14 +357,9 @@ export function checkCapabilityActionAllowed(
     return { allowed: false, code: 'owner_only_capability' };
   }
 
-  // Climate: target temperature within limits only; mode changes are owner-only.
   if (cap.kind === 'climate') {
-    if (command.kind === 'set_climate_mode') {
-      return { allowed: false, code: 'climate_mode_not_allowed' };
-    }
-    if (command.kind !== 'set_temperature') {
-      return { allowed: false, code: 'command_not_allowed' };
-    }
+    if (command.kind === 'set_climate_mode') return { allowed: false, code: 'climate_mode_not_allowed' };
+    if (command.kind !== 'set_temperature') return { allowed: false, code: 'command_not_allowed' };
     const houseUnit = ctx.houseTempUnit ?? 'C';
     const sourceUnit = cap.sourceTempUnit ?? houseUnit;
     const resolved = resolveClimateTarget({
@@ -407,7 +382,6 @@ export function checkCapabilityActionAllowed(
     return { allowed: true, resolvedTemperature: resolved.temperature };
   }
 
-  // Lights.
   if (cap.kind === 'light') {
     if (
       command.kind !== 'turn_on' &&
@@ -422,7 +396,6 @@ export function checkCapabilityActionAllowed(
     return { allowed: true };
   }
 
-  // Fans and media players.
   if (cap.kind === 'fan' || cap.kind === 'media') {
     if (command.kind !== 'turn_on' && command.kind !== 'turn_off' && command.kind !== 'toggle') {
       return { allowed: false, code: 'command_not_allowed' };
@@ -438,34 +411,27 @@ function checkHelperOperationAllowed(
   operation: HouseHelperOperation,
 ): HouseAllowlistResult {
   if (helper.kind === 'mode') {
-    if (operation.op === 'mode_on' || operation.op === 'mode_off' || operation.op === 'mode_toggle') {
-      return { allowed: true };
-    }
-    return { allowed: false, code: 'helper_action_mismatch' };
+    return operation.op === 'mode_on' || operation.op === 'mode_off' || operation.op === 'mode_toggle'
+      ? { allowed: true }
+      : { allowed: false, code: 'helper_action_mismatch' };
   }
   if (helper.kind === 'number') {
     if (operation.op === 'number_set') {
-      if (operation.value < helper.min || operation.value > helper.max) {
-        return { allowed: false, code: 'helper_out_of_range' };
-      }
-      return { allowed: true };
+      return operation.value < helper.min || operation.value > helper.max
+        ? { allowed: false, code: 'helper_out_of_range' }
+        : { allowed: true };
     }
-    if (operation.op === 'number_increment' || operation.op === 'number_decrement') {
-      return { allowed: true };
-    }
-    return { allowed: false, code: 'helper_action_mismatch' };
+    return operation.op === 'number_increment' || operation.op === 'number_decrement'
+      ? { allowed: true }
+      : { allowed: false, code: 'helper_action_mismatch' };
   }
-  // Timer helper.
-  if (
-    operation.op === 'timer_start' ||
+  return operation.op === 'timer_start' ||
     operation.op === 'timer_pause' ||
     operation.op === 'timer_resume' ||
     operation.op === 'timer_cancel' ||
     operation.op === 'timer_finish'
-  ) {
-    return { allowed: true };
-  }
-  return { allowed: false, code: 'helper_action_mismatch' };
+    ? { allowed: true }
+    : { allowed: false, code: 'helper_action_mismatch' };
 }
 
 /** Checks every action of a Whombat scene against the allowlist. */
@@ -483,78 +449,151 @@ export function checkSceneAllowed(
   return { allowed: true };
 }
 
-function checkActionWithStack(
-  action: HouseAutomationAction,
+type SeqMemoEntry =
+  | { allowed: true; expandedSteps: number; maxSubDepth: number }
+  | { allowed: false; result: Extract<HouseAllowlistResult, { allowed: false }> };
+
+function checkSequenceMemoised(
+  seqId: HouseSequenceId,
   ctx: HouseAllowlistCheckContext,
-  sequenceStack: readonly HouseSequenceId[],
-): HouseAllowlistResult {
-  switch (action.kind) {
-    case 'capability':
-      return checkCapabilityActionAllowed(action, ctx);
+  visiting: Set<HouseSequenceId>,
+  memo: Map<HouseSequenceId, SeqMemoEntry>,
+): SeqMemoEntry {
+  if (visiting.has(seqId)) {
+    return { allowed: false, result: { allowed: false, code: 'sequence_cycle' } };
+  }
+  const cached = memo.get(seqId);
+  if (cached) return cached;
+
+  const seq = ctx.getSequence?.(seqId);
+  if (!seq) {
+    return { allowed: false, result: { allowed: false, code: 'sequence_not_found' } };
+  }
+
+  visiting.add(seqId);
+  let totalSteps = 0;
+  let maxSubDepth = 0;
+
+  for (let i = 0; i < seq.steps.length; i++) {
+    const step = seq.steps[i] as HouseAutomationStep;
+    const res = checkStepMemoised(step, ctx, visiting, memo, visiting.size);
+    if (!res.allowed) {
+      visiting.delete(seqId);
+      const failure: SeqMemoEntry = {
+        allowed: false,
+        result:
+          res.code === 'sequence_cycle' ||
+          res.code === 'sequence_depth_exceeded' ||
+          res.code === 'expanded_steps_exceeded'
+            ? res
+            : {
+                allowed: false,
+                code: 'sequence_action_not_allowed',
+                nestedCode: res.nestedCode ?? res.code,
+                actionIndex: i,
+              },
+      };
+      if (failure.result.code !== 'sequence_cycle') memo.set(seqId, failure);
+      return failure;
+    }
+    totalSteps = Math.min(MAX_EXPANDED_STEPS + 1, totalSteps + res.expandedSteps);
+    if (res.subDepth > maxSubDepth) maxSubDepth = res.subDepth;
+    if (totalSteps > MAX_EXPANDED_STEPS) {
+      visiting.delete(seqId);
+      const fail: SeqMemoEntry = {
+        allowed: false,
+        result: { allowed: false, code: 'expanded_steps_exceeded' },
+      };
+      memo.set(seqId, fail);
+      return fail;
+    }
+  }
+
+  visiting.delete(seqId);
+  const ok: SeqMemoEntry = { allowed: true, expandedSteps: totalSteps, maxSubDepth };
+  memo.set(seqId, ok);
+  return ok;
+}
+
+function checkStepMemoised(
+  step: HouseAutomationStep,
+  ctx: HouseAllowlistCheckContext,
+  visiting: Set<HouseSequenceId>,
+  memo: Map<HouseSequenceId, SeqMemoEntry>,
+  currentDepth: number,
+):
+  | ({ allowed: true; expandedSteps: number; subDepth: number } & Extract<
+      HouseAllowlistResult,
+      { allowed: true }
+    >)
+  | Extract<HouseAllowlistResult, { allowed: false }> {
+  switch (step.kind) {
+    case 'capability': {
+      const res = checkCapabilityActionAllowed(step, ctx);
+      return res.allowed ? { ...res, expandedSteps: 1, subDepth: 0 } : res;
+    }
     case 'scene': {
-      const scene = ctx.getScene?.(action.sceneId);
+      const scene = ctx.getScene?.(step.sceneId);
       if (!scene) return { allowed: false, code: 'scene_not_found' };
-      return checkSceneAllowed(scene, ctx);
+      const res = checkSceneAllowed(scene, ctx);
+      return res.allowed ? { ...res, expandedSteps: 1, subDepth: 0 } : res;
     }
     case 'helper': {
-      const helper = ctx.getHelper?.(action.helperId);
+      const helper = ctx.getHelper?.(step.helperId);
       if (!helper) return { allowed: false, code: 'helper_not_found' };
-      return checkHelperOperationAllowed(helper, action.operation);
+      const res = checkHelperOperationAllowed(helper, step.operation);
+      return res.allowed ? { ...res, expandedSteps: 1, subDepth: 0 } : res;
     }
     case 'wait':
     case 'notify':
-      return { allowed: true };
+    case 'foreign':
+      return { allowed: true, expandedSteps: 1, subDepth: 0 };
     case 'sequence': {
-      if (sequenceStack.includes(action.sequenceId)) {
-        return { allowed: false, code: 'sequence_cycle' };
-      }
-      if (sequenceStack.length + 1 > MAX_SEQUENCE_DEPTH) {
+      if (visiting.has(step.sequenceId)) return { allowed: false, code: 'sequence_cycle' };
+      if (currentDepth + 1 > MAX_SEQUENCE_DEPTH) return { allowed: false, code: 'sequence_depth_exceeded' };
+      const sub = checkSequenceMemoised(step.sequenceId, ctx, visiting, memo);
+      if (!sub.allowed) return sub.result;
+      if (currentDepth + 1 + sub.maxSubDepth > MAX_SEQUENCE_DEPTH) {
         return { allowed: false, code: 'sequence_depth_exceeded' };
       }
-      const seq = ctx.getSequence?.(action.sequenceId);
-      if (!seq) return { allowed: false, code: 'sequence_not_found' };
-      const nextStack = [...sequenceStack, seq.id];
-      for (let i = 0; i < seq.steps.length; i++) {
-        const res = checkActionWithStack(seq.steps[i] as HouseAutomationAction, ctx, nextStack);
-        if (!res.allowed) {
-          return {
-            allowed: false,
-            code:
-              res.code === 'sequence_cycle' || res.code === 'sequence_depth_exceeded'
-                ? res.code
-                : 'sequence_action_not_allowed',
-            nestedCode: res.nestedCode ?? res.code,
-            actionIndex: i,
-          };
-        }
-      }
-      return { allowed: true };
+      return { allowed: true, expandedSteps: sub.expandedSteps, subDepth: sub.maxSubDepth + 1 };
     }
   }
 }
 
-/** Checks a single house automation action against the allowlist (at save time or right before running). */
+/** Checks a single house automation step against the allowlist (at save time or right before running). */
 export function checkHouseAutomationAction(
-  action: HouseAutomationAction,
+  step: HouseAutomationStep,
   ctx: HouseAllowlistCheckContext,
 ): HouseAllowlistResult {
-  return checkActionWithStack(action, ctx, []);
+  const res = checkStepMemoised(step, ctx, new Set(), new Map(), 0);
+  if (!res.allowed) return res;
+  if (res.expandedSteps > MAX_EXPANDED_STEPS) return { allowed: false, code: 'expanded_steps_exceeded' };
+  const { expandedSteps: _e, subDepth: _d, ...clean } = res;
+  return clean;
 }
 
-/** Checks every action of a house automation at save time, including referenced scenes and sequences. */
+/** Checks every step of a `HouseAutomationProgram` at save time, memoising sequences and capping expanded steps. */
 export function checkHouseAutomationAllowed(
-  automation: HouseAutomationDefinition,
+  program: HouseAutomationProgram,
   lookup: HouseAllowlistLookup,
 ): HouseAllowlistResult {
   const ctx: HouseAllowlistCheckContext = {
     ...lookup,
     phase: 'save',
-    triggeredByAlarm: automationHasOnlyAlarmTriggers(automation, lookup),
+    triggeredByAlarm: automationHasOnlyAlarmTriggers(program, lookup),
   };
-  for (let i = 0; i < automation.actions.length; i++) {
-    const res = checkActionWithStack(automation.actions[i] as HouseAutomationAction, ctx, []);
+  const memo = new Map<HouseSequenceId, SeqMemoEntry>();
+  let totalSteps = 0;
+
+  for (let i = 0; i < program.steps.length; i++) {
+    const res = checkStepMemoised(program.steps[i] as HouseAutomationStep, ctx, new Set(), memo, 0);
     if (!res.allowed) {
       return { ...res, actionIndex: res.actionIndex ?? i };
+    }
+    totalSteps = Math.min(MAX_EXPANDED_STEPS + 1, totalSteps + res.expandedSteps);
+    if (totalSteps > MAX_EXPANDED_STEPS) {
+      return { allowed: false, code: 'expanded_steps_exceeded', actionIndex: i };
     }
   }
   return { allowed: true };
@@ -570,10 +609,18 @@ export function checkHouseSequenceAllowed(
     phase: 'save',
     triggeredByAlarm: false,
   };
+  const memo = new Map<HouseSequenceId, SeqMemoEntry>();
+  const visiting = new Set<HouseSequenceId>([sequence.id]);
+  let totalSteps = 0;
+
   for (let i = 0; i < sequence.steps.length; i++) {
-    const res = checkActionWithStack(sequence.steps[i] as HouseAutomationAction, ctx, [sequence.id]);
+    const res = checkStepMemoised(sequence.steps[i] as HouseAutomationStep, ctx, visiting, memo, 1);
     if (!res.allowed) {
       return { ...res, actionIndex: res.actionIndex ?? i };
+    }
+    totalSteps = Math.min(MAX_EXPANDED_STEPS + 1, totalSteps + res.expandedSteps);
+    if (totalSteps > MAX_EXPANDED_STEPS) {
+      return { allowed: false, code: 'expanded_steps_exceeded', actionIndex: i };
     }
   }
   return { allowed: true };
@@ -584,33 +631,48 @@ export function checkHouseSequenceAllowed(
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Whether an interrupted capability command comes out the same when sent twice and may safely be
- * replayed after a crash. Toggles, button presses, opaque HA scenes/scripts, watering valve opens,
- * siren activations, and unsafe door actions are never replayed.
+ * Whether an interrupted capability command comes out the same when sent twice and may safely replay.
+ * Fails closed: any unlisted action kind returns `false` so new commands are never replayed blindly.
  */
 export function isHouseActionIdempotent(
   command: HouseActionCommand,
   capabilityKind?: HouseCapabilityKind,
   opts?: { isSiren?: boolean },
 ): boolean {
-  if (command.kind === 'toggle' || command.kind === 'press' || command.kind === 'activate_scene') {
-    return false;
+  const raw = command as { kind: string; command?: unknown; volume?: unknown };
+  switch (raw.kind) {
+    case 'turn_off':
+    case 'set_brightness':
+    case 'set_color_temp':
+    case 'set_color':
+    case 'set_cover':
+    case 'set_temperature':
+    case 'set_climate_mode':
+    case 'set_value':
+      return true;
+    case 'turn_on':
+      return capabilityKind !== 'valve' && !opts?.isSiren;
+    case 'door':
+      return (
+        raw.command === 'lock' ||
+        raw.command === 'arm_home' ||
+        raw.command === 'arm_away' ||
+        raw.command === 'arm_night'
+      );
+    case 'set_media':
+      if (raw.command === undefined) {
+        return typeof raw.volume === 'number' && Number.isFinite(raw.volume);
+      }
+      return (
+        raw.command === 'play' ||
+        raw.command === 'pause' ||
+        raw.command === 'mute' ||
+        raw.command === 'unmute' ||
+        raw.command === 'volume'
+      );
+    default:
+      return false;
   }
-  if (command.kind === 'door') {
-    return (
-      command.command === 'lock' ||
-      command.command === 'arm_home' ||
-      command.command === 'arm_away' ||
-      command.command === 'arm_night'
-    );
-  }
-  if (command.kind === 'turn_on') {
-    if (capabilityKind === 'valve' || opts?.isSiren) return false;
-    return true;
-  }
-  // `turn_off`, `set_brightness`, `set_color_temp`, `set_color`, `set_cover`, `set_temperature`,
-  // `set_climate_mode`, `set_value` converge to the same end state when repeated.
-  return true;
 }
 
 /** Whether a helper operation comes out the same when applied twice. */

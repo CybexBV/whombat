@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { HouseCapabilityState } from '../../domain/house.js';
 import { newId } from '../../ids.js';
 import { checkCapabilityActionAllowed } from '../automations/allowlist.js';
-import { HouseAutomationEngine } from '../automations/engine.js';
-import type { HouseAutomationCapabilityInfo, HouseAutomationDeadline } from '../automations/model.js';
+import { type HouseAutomationDeadline, HouseAutomationEngine } from '../automations/engine.js';
+import type { HouseAutomationCapabilityInfo } from '../automations/model.js';
 import { doorActionsForCapability } from '../doors.js';
 import {
   ALARM_SIREN_MAX_SECONDS,
@@ -95,9 +95,14 @@ const KITCHEN_ROOM = newId('houseRoom');
 const CAM_DEV = newId('houseDevice');
 const CAM_CAP = newId('houseCapability');
 
-const OWNER: HouseAlarmActorRef = { kind: 'person', id: newId('principal'), name: 'Mara' };
-const AUTOMATION_ACTOR: HouseAlarmActorRef = { kind: 'automation', id: 'aut_night', name: 'Bedtime' };
-const DUSTY_ACTOR: HouseAlarmActorRef = { kind: 'assistant', id: newId('principal'), name: 'Dusty' };
+const OWNER: HouseAlarmActorRef = { kind: 'person', principalId: newId('principal'), name: 'Mara' };
+const AUTOMATION_ACTOR: HouseAlarmActorRef = {
+  kind: 'automation',
+  principalId: null,
+  automationId: 'aut_night',
+  name: 'Bedtime',
+};
+const DUSTY_ACTOR: HouseAlarmActorRef = { kind: 'dusty', principalId: newId('principal'), name: 'Dusty' };
 
 function baseSensors(): HouseAlarmSensorInfo[] {
   return [
@@ -486,9 +491,10 @@ describe('restart recovery in every state', () => {
       deviceId: FRONT_DOOR_DEV,
       capabilityId: FRONT_DOOR_CAP,
       sensorName: 'Front door',
+      roomId: HALL_ROOM,
       roomName: 'Hallway',
       safetyKind: null,
-      at: new Date(startMs - 12_000).toISOString(),
+      triggeredAt: new Date(startMs - 12_000).toISOString(),
       cameraDeviceId: CAM_DEV,
       cameraCapabilityId: CAM_CAP,
     };
@@ -536,9 +542,10 @@ describe('restart recovery in every state', () => {
       deviceId: FRONT_DOOR_DEV,
       capabilityId: FRONT_DOOR_CAP,
       sensorName: 'Front door',
+      roomId: HALL_ROOM,
       roomName: 'Hallway',
       safetyKind: null,
-      at: new Date(startMs - 240_000).toISOString(),
+      triggeredAt: new Date(startMs - 240_000).toISOString(),
       cameraDeviceId: null,
       cameraCapabilityId: null,
     };
@@ -644,7 +651,7 @@ describe('siren deadline integration with HouseAutomationEngine', () => {
       engine: 'homeassistant',
       kind: 'switch',
       placement: 'room',
-      deviceClass: 'switch',
+      deviceClass: 'owner',
       ownerSetClass: false,
       readOnly: false,
       available: true,
@@ -708,11 +715,11 @@ describe('siren deadline integration with HouseAutomationEngine', () => {
           return { outcome: 'done' };
         },
         emitNotice: () => undefined,
-        onDeadlineSet: () => {
-          persistedDeadlines = engine.snapshotDeadlines();
+        onDeadlineSet: (dl) => {
+          persistedDeadlines = [...persistedDeadlines.filter((d) => d.id !== dl.id), dl];
         },
-        onDeadlineCleared: () => {
-          persistedDeadlines = engine.snapshotDeadlines();
+        onDeadlineCleared: (id) => {
+          persistedDeadlines = persistedDeadlines.filter((d) => d.id !== id);
         },
       },
     });
@@ -724,7 +731,10 @@ describe('siren deadline integration with HouseAutomationEngine', () => {
       timers: sched.timersPort,
       host: {
         onStateChanged: (t) => {
-          engine.setAlarmStatus(alarmStatusOf(t.to));
+          engine.setAlarmStatus({
+            ...alarmStatusOf(t.to),
+            ...(t.to === 'triggered' ? { firingStartedAt: t.at } : {}),
+          });
           engine.onStateChange({
             deviceId: ALARM_DEV_ID,
             capabilityId: ALARM_CAP_ID,
@@ -740,8 +750,8 @@ describe('siren deadline integration with HouseAutomationEngine', () => {
             });
           }
         },
-        onSilenceSirens: async () => {
-          await engine.silenceAlarmSirens();
+        onSilenceSirens: async (reason) => {
+          await engine.silenceAlarmSirens(reason === 'expired' ? 'alarm_stopped' : 'alarm_disarmed');
         },
         onAlarmFired: () => undefined,
       },
@@ -792,6 +802,49 @@ describe('siren deadline integration with HouseAutomationEngine', () => {
     // Overdue siren is switched off immediately on startup!
     expect(restartCalls).toEqual([{ deviceId: SIREN_DEV, command: 'turn_off' }]);
     expect(engineAfterCrash.snapshotDeadlines()).toEqual([]);
+  });
+
+  it('caps total siren run time to 5 minutes per alarm firing and silences all siren capabilities on disarm', async () => {
+    const sched = new FakeScheduler(Date.parse('2026-12-03T15:00:00.000Z'));
+    const calls: Array<{ deviceId: string; command: string }> = [];
+    const engine = new HouseAutomationEngine({
+      clock: sched.clock,
+      timers: sched.timersPort,
+      host: {
+        executeCapabilityAction: async (req) => {
+          calls.push({ deviceId: req.deviceId, command: req.command.kind });
+          return { outcome: 'done' };
+        },
+        emitNotice: () => undefined,
+      },
+    });
+    const firingStart = sched.nowMs;
+    engine.syncCapabilities([
+      {
+        info: alarmCapability(),
+        state: { available: true, stale: false, lastChanged: null, alarmState: 'triggered' },
+      },
+      { info: sirenCapability(), state: { available: true, stale: false, lastChanged: null, on: false } },
+    ]);
+    engine.setAlarmStatus({ armed: true, firing: true, firingStartedAt: firingStart });
+    await engine.start({ alarmFiringStartedAt: firingStart });
+
+    // 4 minutes into the firing, sounding a siren requesting 300s is capped to the remaining 60s of the firing.
+    await sched.advanceBy(240_000);
+    expect(
+      await engine.soundAlarmSiren({ deviceId: SIREN_DEV, capabilityId: SIREN_CAP, durationSeconds: 300 }),
+    ).toBe('done');
+    expect(engine.snapshotDeadlines()[0]?.deadlineAt).toBe(firingStart + ALARM_SIREN_MAX_SECONDS * 1000);
+
+    // Disarming switches off the siren capability immediately.
+    await engine.silenceAlarmSirens('alarm_disarmed');
+    expect(calls.at(-1)).toEqual({ deviceId: SIREN_DEV, command: 'turn_off' });
+
+    // After 5 full minutes from firingStart, further sounding in the same firing is refused.
+    await sched.advanceBy(60_000);
+    expect(
+      await engine.soundAlarmSiren({ deviceId: SIREN_DEV, capabilityId: SIREN_CAP, durationSeconds: 60 }),
+    ).toBe('failed');
   });
 });
 
@@ -873,6 +926,7 @@ describe('permissions, allowlist, and HA manual alarm mapping', () => {
     };
 
     const allowCtx = {
+      phase: 'run' as const,
       getCapability: (deviceId: string, capabilityId: string) =>
         deviceId === ALARM_DEV_ID && capabilityId === ALARM_CAP_ID ? alarmCap : undefined,
     };

@@ -88,7 +88,13 @@ function sampleSettings(): HouseAlarmSettingsResponse {
 function seedMe(queryClient: QueryClient, role: 'owner' | 'member') {
   const meId = newId('principal');
   queryClient.setQueryData(endpointKey(api.me.get, {}), {
-    account: { id: newId('account'), email: 'mara@example.com', name: 'Mara' },
+    account: {
+      id: newId('account'),
+      email: 'mara@example.com',
+      name: 'Mara',
+      title: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
     memberships: [
       {
         burrowId: newId('burrow'),
@@ -96,9 +102,10 @@ function seedMe(queryClient: QueryClient, role: 'owner' | 'member') {
         burrowName: 'Home',
         principalId: meId,
         role,
-        ...(role === 'member' ? { access: 'use' as const, admin: false } : {}),
+        ...(role === 'member' ? { access: 'work' as const, admin: false } : {}),
       },
     ],
+    preferences: { theme: 'system', timeZone: null },
   });
 }
 
@@ -120,6 +127,7 @@ describe('house alarm pure helpers and EN/NL i18n copy', () => {
           deviceId: ALARM_DEV_ID,
           capabilityId: ALARM_CAP_ID,
           name: 'House alarm',
+          roomId: null,
           roomName: null,
           doorKind: 'alarm',
           isWhombatAlarm: true,
@@ -127,7 +135,8 @@ describe('house alarm pure helpers and EN/NL i18n copy', () => {
           locked: null,
           alarmState: 'disarmed',
           available: true,
-          readOnly: false,
+          stale: false,
+          canAct: true,
           needsCode: false,
           actions: [
             { kind: 'arm_home', asksFirst: false },

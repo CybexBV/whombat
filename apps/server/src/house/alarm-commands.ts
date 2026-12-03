@@ -177,6 +177,7 @@ export const houseAlarmSet = defineCommand({
         .select({
           id: houseCapabilities.id,
           deviceId: houseCapabilities.deviceId,
+          entityId: houseCapabilities.entityId,
           meta: houseCapabilities.meta,
           readOnly: houseCapabilities.readOnly,
         })

@@ -10,6 +10,7 @@
  * and Dusty's `house_alarm_status` / `house_alarm_arm` MCP tools (never disarm).
  */
 import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
   type HouseActionResult,
   type HouseAlarmConfig,
   type HouseAlarmSettingsResponse,
@@ -119,12 +120,12 @@ async function seedMember(
     accountId,
     initials: name.slice(0, 2).toUpperCase(),
     tone: 'sage',
-    memberAccess: 'use',
+    memberAccess: 'work',
   });
   await m.t.services.db.insert(housePermissions).values({
     houseId,
     principalId,
-    permissions: perms,
+    permissions: { ...perms, cameras: false, technical: false },
     updatedAt: now,
   });
   return principalId;
@@ -251,7 +252,7 @@ beforeAll(async () => {
       placement: 'room',
       roomId: hallwayRoomId,
       position: 0,
-      deviceClass: 'sensor',
+      deviceClass: 'everyday',
       ownerSetClass: false,
       hidden: false,
       ambiguous: false,
@@ -268,7 +269,7 @@ beforeAll(async () => {
       placement: 'room',
       roomId: kitchenRoomId,
       position: 1,
-      deviceClass: 'sensor',
+      deviceClass: 'everyday',
       ownerSetClass: false,
       hidden: false,
       ambiguous: false,
@@ -285,7 +286,7 @@ beforeAll(async () => {
       placement: 'room',
       roomId: kitchenRoomId,
       position: 2,
-      deviceClass: 'sensor',
+      deviceClass: 'everyday',
       ownerSetClass: false,
       hidden: false,
       ambiguous: false,
@@ -302,7 +303,7 @@ beforeAll(async () => {
       placement: 'room',
       roomId: hallwayRoomId,
       position: 3,
-      deviceClass: 'switch',
+      deviceClass: 'owner',
       ownerSetClass: false,
       hidden: false,
       ambiguous: false,
@@ -319,7 +320,7 @@ beforeAll(async () => {
       placement: 'room',
       roomId: hallwayRoomId,
       position: 4,
-      deviceClass: 'camera',
+      deviceClass: 'everyday',
       ownerSetClass: false,
       hidden: false,
       ambiguous: false,
@@ -608,11 +609,11 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
     if (snapshot) {
       const doorsViewer: HouseViewer = {
         role: 'member',
-        permissions: { see: true, use: true, doors: true, alerts: true },
+        permissions: { see: true, use: true, doors: true, cameras: false, alerts: true, technical: false },
       };
       const noDoorsViewer: HouseViewer = {
         role: 'member',
-        permissions: { see: true, use: true, doors: false, alerts: false },
+        permissions: { see: true, use: true, doors: false, cameras: false, alerts: false, technical: false },
       };
       expect(projectOverview(snapshot, doorsViewer, [])?.doors?.some((d) => d.isWhombatAlarm)).toBe(true);
       expect(projectOverview(snapshot, noDoorsViewer, [])?.doors).toBeNull();
@@ -633,7 +634,12 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
       .update(accounts)
       .set({
         preferences: {
-          dndUntil: new Date(m.t.services.clock().getTime() + 60 * 60 * 1000).toISOString(),
+          theme: 'system',
+          timeZone: null,
+          notifications: {
+            ...DEFAULT_NOTIFICATION_PREFERENCES,
+            dndUntil: new Date(m.t.services.clock().getTime() + 60 * 60 * 1000).toISOString(),
+          },
         },
       })
       .where(eq(accounts.id, ownerIdentity.accountId));
@@ -706,15 +712,13 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
     });
     expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('pending');
 
-    // Wait for the 1s entry delay to fire and settle async alarm host effects & background pushes.
+    // Wait for the 1s entry delay to fire and flush async alarm host effects & background pushes.
     const waitDeadline = Date.now() + 5_000;
-    while (
-      (svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state !== 'triggered' || pushedPayloads.length === 0) &&
-      Date.now() < waitDeadline
-    ) {
+    while (svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state !== 'triggered' && Date.now() < waitDeadline) {
       await new Promise((r) => setTimeout(r, 30));
     }
     expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('triggered');
+    await svc.alarm.flushBurrow(TEST_BURROW_ID);
     await m.t.services.background.settle();
 
     // Siren turned on & crash-surviving deadline persisted in Postgres.

@@ -1,7 +1,7 @@
 /**
  * Internal state trackers and pure helpers supporting `HouseAutomationEngine`:
- * self-change context registry, sliding-hour run limiter, offline notice coalescer,
- * schedule/sun next-fire math, and live alarm status derivation.
+ * self-change context registry, burst + hourly run rate limiter, offline notice coalescer,
+ * schedule/sun next-fire math, and combined live/host alarm status derivation.
  */
 import { nextFireAfter } from '../../automations/schedule.js';
 import type { HouseCapabilityState } from '../../domain/house.js';
@@ -75,23 +75,39 @@ export class ActionContextRegistry {
   }
 }
 
-/** Sliding 1-hour runs-per-hour limiter per automation or sequence owner (no default cooldown). */
-export class HourlyRunLimiter {
+export type RateLimitResult = { allowed: true } | { allowed: false; window: 'burst' | 'hour'; limit: number };
+
+/** Sliding 1-hour and short-window burst limiter per automation or sequence owner (no default cooldown). */
+export class RunRateLimiter {
   private readonly history = new Map<string, number[]>();
 
-  tryConsume(ownerKey: string, limit: number, now: number): boolean {
+  constructor(
+    private readonly maxRunsPerBurst: number,
+    private readonly burstWindowMs: number,
+  ) {}
+
+  tryConsume(ownerKey: string, maxRunsPerHour: number, now: number): RateLimitResult {
     const recent = (this.history.get(ownerKey) ?? []).filter((t) => t > now - HOUR_MS);
-    if (recent.length >= limit) {
+    if (recent.length >= maxRunsPerHour) {
       this.history.set(ownerKey, recent);
-      return false;
+      return { allowed: false, window: 'hour', limit: maxRunsPerHour };
+    }
+    const burstCount = recent.filter((t) => t > now - this.burstWindowMs).length;
+    if (burstCount >= this.maxRunsPerBurst) {
+      this.history.set(ownerKey, recent);
+      return { allowed: false, window: 'burst', limit: this.maxRunsPerBurst };
     }
     recent.push(now);
     this.history.set(ownerKey, recent);
-    return true;
+    return { allowed: true };
+  }
+
+  clear(ownerKey: string): void {
+    this.history.delete(ownerKey);
   }
 }
 
-/** Buffers notices created while the server link is down, keeping only the latest per automation with its original time. */
+/** Buffers notices created while the server link is down, keeping only the latest per owner with its original time. */
 export class OfflineNoticeBuffer {
   private readonly byOwner = new Map<string, HouseAutomationNotice>();
 
@@ -99,14 +115,20 @@ export class OfflineNoticeBuffer {
     this.byOwner.set(ownerKey, notice);
   }
 
+  get(ownerKey: string): HouseAutomationNotice | undefined {
+    return this.byOwner.get(ownerKey);
+  }
+
+  delete(ownerKey: string): void {
+    this.byOwner.delete(ownerKey);
+  }
+
   peekSorted(): HouseAutomationNotice[] {
     return [...this.byOwner.values()].sort((a, b) => a.occurredAt - b.occurredAt);
   }
 
-  drainSorted(): HouseAutomationNotice[] {
-    const out = this.peekSorted();
-    this.byOwner.clear();
-    return out;
+  entriesSorted(): Array<[string, HouseAutomationNotice]> {
+    return [...this.byOwner.entries()].sort((a, b) => a[1].occurredAt - b[1].occurredAt);
   }
 
   get size(): number {
@@ -118,12 +140,14 @@ export class OfflineNoticeBuffer {
 export function computeNextTimeTrigger(
   trigger: Extract<HouseAutomationTrigger, { kind: 'schedule' | 'sun' }>,
   afterMs: number,
-  anchor: number,
+  savedAnchor: number,
   spot: HouseSpot | null,
 ): number | null {
   if (trigger.kind === 'schedule') {
     const tz = trigger.timeZone ?? spot?.timeZone;
     if (!tz) return null;
+    const anchor =
+      trigger.schedule.kind === 'interval' ? (trigger.schedule.anchor ?? savedAnchor) : savedAnchor;
     return nextFireAfter(trigger.schedule, afterMs, {
       timeZone: tz,
       dst: trigger.dst,
@@ -140,32 +164,62 @@ export function firstMissedTimeTrigger(
   lastActiveAt: number,
   now: number,
   spot: HouseSpot | null,
+  savedAnchor?: number,
 ): number | null {
   if (trigger.kind !== 'schedule' && trigger.kind !== 'sun') return null;
-  const due = computeNextTimeTrigger(trigger, lastActiveAt, lastActiveAt, spot);
+  const due = computeNextTimeTrigger(trigger, lastActiveAt, savedAnchor ?? lastActiveAt, spot);
   return due !== null && due <= now ? due : null;
 }
 
-/** Derives whether the house alarm mode is armed and firing from explicit alarm status or live alarm capabilities. */
+/**
+ * Derives whether the house alarm mode is armed and firing.
+ * When both an explicit host alarm status AND at least one live alarm capability exist,
+ * both must agree that the alarm is armed and firing.
+ */
 export function deriveAlarmStatus(
   explicit: HouseAlarmStatus | null,
   capabilities: ReadonlyMap<string, HouseAutomationCapabilityInfo>,
   capabilityStates: ReadonlyMap<string, HouseCapabilityState>,
+  firingStartedAt: number | null = null,
 ): HouseAlarmStatus {
-  if (explicit) return explicit;
-  let armed = false;
-  let firing = false;
+  let hasAlarmCap = false;
+  let hasLiveState = false;
+  let liveArmed = false;
+  let liveFiring = false;
   for (const [k, info] of capabilities) {
     if (info.kind !== 'alarm') continue;
+    hasAlarmCap = true;
     const st = capabilityStates.get(k);
-    if (!st?.available || !st.alarmState) continue;
+    if (!st) continue;
+    hasLiveState = true;
+    if (!st.available || !st.alarmState) continue;
     const s = st.alarmState.toLowerCase();
     if (s === 'triggered') {
-      armed = true;
-      firing = true;
+      liveArmed = true;
+      liveFiring = true;
     } else if (s.startsWith('armed')) {
-      armed = true;
+      liveArmed = true;
     }
   }
-  return { armed, firing };
+
+  let armed: boolean;
+  let firing: boolean;
+  if (explicit && hasAlarmCap) {
+    const agreedLiveArmed = hasLiveState && liveArmed;
+    const agreedLiveFiring = hasLiveState && liveFiring;
+    armed = explicit.armed && agreedLiveArmed;
+    firing = armed && explicit.firing && agreedLiveFiring;
+  } else if (explicit) {
+    armed = explicit.armed;
+    firing = armed && explicit.firing;
+  } else {
+    armed = liveArmed;
+    firing = armed && liveFiring;
+  }
+
+  return {
+    armed,
+    firing,
+    firingStartedAt: firing ? (firingStartedAt ?? explicit?.firingStartedAt ?? null) : null,
+  };
 }

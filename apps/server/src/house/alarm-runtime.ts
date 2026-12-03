@@ -26,6 +26,7 @@ import {
   type HouseAlarmTimers,
   type HouseAlarmTransition,
   type HouseAutomationCapabilityInfo,
+  type HouseAutomationDeadline,
   HouseAutomationEngine,
   type HouseAutomationExecuteResult,
   type HouseCapabilityState,
@@ -134,6 +135,14 @@ export class HouseAlarmManager {
   /** Current live runtime state for `burrowId` if loaded in memory, or null. */
   runtimeStateFor(burrowId: string): HouseAlarmRuntimeState | null {
     return this.#slots.get(burrowId)?.machine.getState() ?? null;
+  }
+
+  /** Awaits all in-flight state persistence, siren deadline, and notification hooks for `burrowId`. */
+  async flushBurrow(burrowId: string): Promise<void> {
+    const slot = this.#slots.get(burrowId);
+    if (!slot) return;
+    await slot.machine.flush();
+    await slot.engine.flush();
   }
 
   /** Returns the entity ids on `sourceId` that must stay in HA's base live subscription for this house's alarm. */
@@ -398,10 +407,13 @@ export class HouseAlarmManager {
     const clock = { now: () => this.services.clock().getTime() };
     const timers = this.#timers;
 
+    const persistedDeadlines = new Map<string, HouseAutomationDeadline>(
+      (row.sirenDeadlines ?? []).map((d) => [d.id, d]),
+    );
+
     const persistDeadlines = async () => {
       if (this.#closed || this.services.schemaAccess === 'read-only') return;
-      const currentSlot = this.#slots.get(burrowId);
-      const deadlines = currentSlot ? currentSlot.engine.snapshotDeadlines() : [];
+      const deadlines = [...persistedDeadlines.values()];
       try {
         const actorId = await smartHomePrincipal.ensure(this.services, burrowId);
         await this.services.pipeline.commit(
@@ -424,10 +436,12 @@ export class HouseAlarmManager {
         executeCapabilityAction: async (req) =>
           this.#executeSirenAction(burrowId, req.deviceId, req.capabilityId, req.command),
         emitNotice: () => undefined,
-        onDeadlineSet: async () => {
+        onDeadlineSet: async (deadline) => {
+          persistedDeadlines.set(deadline.id, deadline);
           await persistDeadlines();
         },
-        onDeadlineCleared: async () => {
+        onDeadlineCleared: async (deadlineId) => {
+          persistedDeadlines.delete(deadlineId);
           await persistDeadlines();
         },
       },
@@ -444,8 +458,21 @@ export class HouseAlarmManager {
       changedBy: row.changedBy ?? null,
     };
 
+    const persistedFiringStartedAt =
+      persistedRuntime.state === 'triggered'
+        ? (() => {
+            const parsed = Date.parse(
+              persistedRuntime.trigger?.triggeredAt ?? persistedRuntime.stateChangedAt,
+            );
+            return Number.isFinite(parsed) ? parsed : clock.now();
+          })()
+        : null;
+
     automationEngine.syncCapabilities(engineCapEntries);
-    automationEngine.setAlarmStatus(alarmStatusOf(persistedRuntime.state));
+    automationEngine.setAlarmStatus({
+      ...alarmStatusOf(persistedRuntime.state),
+      ...(persistedFiringStartedAt !== null ? { firingStartedAt: persistedFiringStartedAt } : {}),
+    });
 
     const machine = new HouseAlarmMachine({
       houseId: row.houseId,
@@ -456,7 +483,10 @@ export class HouseAlarmManager {
         onStateChanged: async (transition: HouseAlarmTransition) => {
           // Keep BOTH host alarm status and live alarm capability state synchronized synchronously
           // before any siren action or async DB commit runs.
-          automationEngine.setAlarmStatus(alarmStatusOf(transition.to));
+          automationEngine.setAlarmStatus({
+            ...alarmStatusOf(transition.to),
+            ...(transition.to === 'triggered' ? { firingStartedAt: transition.at } : {}),
+          });
           automationEngine.onStateChange({
             deviceId: row.deviceId,
             capabilityId: row.capabilityId,
@@ -474,31 +504,10 @@ export class HouseAlarmManager {
             });
           }
         },
-        onSilenceSirens: async () => {
-          const hadDeadline = new Set(
-            automationEngine.snapshotDeadlines().map((d) => capKey(d.deviceId, d.capabilityId)),
+        onSilenceSirens: async (reason) => {
+          await automationEngine.silenceAlarmSirens(
+            reason === 'expired' ? 'alarm_stopped' : 'alarm_disarmed',
           );
-          await automationEngine.silenceAlarmSirens();
-          // Also switch off every configured siren that was sounding without an active deadline.
-          const activeSlot = this.#slots.get(burrowId);
-          const cfgSirens = activeSlot?.machine.getConfig().sirens ?? [];
-          for (const siren of cfgSirens) {
-            if (hadDeadline.has(capKey(siren.deviceId, siren.capabilityId))) continue;
-            const meta = activeSlot?.sirensByKey.get(capKey(siren.deviceId, siren.capabilityId));
-            if (!meta) continue;
-            const eng = this.deps.engineFor(meta.engine);
-            const live = eng?.stateOf(meta.sourceId, {
-              externalId: meta.externalId,
-              entityId: meta.entityId,
-              kind: meta.kind,
-              meta: meta.meta,
-            });
-            if (live?.state.on === true) {
-              await this.#executeSirenAction(burrowId, siren.deviceId, siren.capabilityId, {
-                kind: 'turn_off',
-              });
-            }
-          }
         },
         onAlarmFired: async (alert: HouseAlarmFiredAlert) => {
           await sendAlarmFiredNotifications(this.services, burrowId, alert, this.#stillFetcher);
@@ -520,7 +529,10 @@ export class HouseAlarmManager {
     this.#slots.set(burrowId, slot);
 
     // 1. Enforce any overdue siren deadlines FIRST before resuming alarm transitions.
-    await automationEngine.start({ deadlines: row.sirenDeadlines ?? [] });
+    await automationEngine.start({
+      deadlines: row.sirenDeadlines ?? [],
+      ...(persistedFiringStartedAt !== null ? { alarmFiringStartedAt: persistedFiringStartedAt } : {}),
+    });
 
     // 2. Seed baseline sensor readings and restore stored alarm state & deadline without resetting to zero.
     machine.syncSensors(sensorEntries);
