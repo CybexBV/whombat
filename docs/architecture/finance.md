@@ -68,7 +68,8 @@ module is off (`finance_off`).
 
 Every Finance command is written with `financeCommand`. It checks the actor again with `financeActor`. The owner may
 act. Of Whombat's system signers only Finance's two may act, each for its own background commands (`SIGNER_COMMANDS`):
-Finance's signer stores what was read from a document and drafts bookings from ready dossiers and new bank lines; the
+Finance's signer stores what was read from a document, drafts bookings from ready dossiers and new bank lines, and
+withdraws open `paid_by_other` questions on own-account bank lines (`finance_close_own_account_questions`); the
 mail signer keeps a folder's place and records what it found. Any other system signer, or these for any other command,
 is refused as `owner_only`. An agent may act only when the command's `assistant` option lets it: `direct` in the
 owner's own turn, acting for the owner with no one else asking, or a card the owner said yes to (see
@@ -119,7 +120,9 @@ months.
   Every change is kept in `finance_admin_changes` with what changed, from what to what. VAT period, VAT id and VAT
   tax number changes carry the day they count from, which is today when none is given and never a later day (a
   change acts when it is saved, so a later day is refused). The base currency, the month the fiscal year starts in
-  and the books' start date can't change once an entry exists (`in_use`, with the `field`). The start date also
+  and the books' start date can't change once an entry exists (`in_use`, with the `field`). Moving the start date
+  earlier clears the looked-at mark on eligible `new` bank lines in the newly open range (those with no rejected, posted
+  or live draft) and hands them to matching in the same command (`reopenBankLinesForMatching`). The start date also
   stays while an opening import (`xaf` or `opening_csv`) hasn't finished: one running, or a part of the opening (its
   balances or its open items) an import posted only partly (`import_unfinished`, with the `part`; see Imports). A base
   currency, like a bank account's, must be one whose decimals core knows (`KnownCurrencyCode`).
@@ -144,11 +147,15 @@ months.
   reads, as above (`in_use`, `field` `accountCode`, `vatBooked`): the return would lose purchases it already counted,
   closed months too. Posting keeps VAT codes off the bank, so an account a bank account leaves counts nothing new. Once
   a statement is in, its IBAN, currency and ledger account stay (`in_use`); its name may change. A change may carry the bank account as the device showed it (`expected`); one that
-  differs from now is refused as `stale` with the bank account as it is now.
+  differs from now is refused as `stale` with the bank account as it is now. Adding a bank account or changing its IBAN
+  schedules Finance's signer to withdraw any open `paid_by_other` questions on lines that now name another of that
+  business's own bank accounts (`bank/own-accounts.ts`; the same sweep runs on server startup and when Finance is
+  switched on).
 - **Months.** Months open by default. Closing one writes a `finance_periods` row; closing it again changes nothing.
   No month closes while an opening import is unfinished (`import_unfinished`), since that would make half an opening
   count as final. Reopening needs a reason. Approved proposals dated in a reopened month that weren't posted yet go
-  back to draft.
+  back to draft, and eligible `new` bank lines in that month (those with no rejected, posted or live draft) have their
+  looked-at mark cleared and are handed to matching (`reopenBankLinesForMatching`).
 
 ## The archive and documents
 
@@ -830,9 +837,14 @@ its card say so (`bank.beforeUnknown`) and say no gap. A file's chunks are cut i
 statements (`depends.statementOrder`: by days, then the bank's times); a preview kept before that order runs by days
 only, so a run an earlier release started resumes at the chunk it stopped at. A chunk holds at most as many statement
 heads (500) and lines (2,000) as its command takes: it is cut before a head only when it holds 500 already, so every
-chunk an earlier release cut that its command could take is cut the same. Its totals add up only statements of one currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
-and untouched since it was stored (a restart between the commit and the hook) is matched when the server starts and
-every hour (`matchStrandedBankLines`); every line matching looks at is stamped, so it is taken once.
+chunk an earlier release cut that its command could take is cut the same. Its totals add up only statements of one currency. Each CAMT entry keeps its payment count when it holds a batch
+(`transaction_count`: the sum over every `NtryDtls` of the larger of `Btch/NbOfTxs` and its `TxDtls`, `null` for a
+single payment), kept out of `lineKey`, `movementKey`, `lineHashOf`, `contentRef` and `statementFingerprint`. Lines
+dated before the business's first day or in a closed month are stored already marked looked-at and are omitted from
+`bankLinesStored`. After the commit, the `bankLinesStored` hook hands the remaining new lines to the bank's matching. A
+line still `new` and untouched since it was stored (a restart between the commit and the hook) is matched when the
+server starts and every hour (`matchStrandedBankLines`, queueing open-day lines ahead of blocked ones so pre-start lines
+never crowd them out); every line matching looks at is stamped, so it is taken once.
 
 
 **Payroll runs** (`imports/payroll.ts`). A run is stored once per administration, provider (`csv`) and run reference
@@ -922,27 +934,43 @@ starts and when Finance is turned on (`draftStrandedDossiers`). One whose last d
 was reversed, waits for the owner's *Propose a booking*. A booking
 line points to the dossier's evidence document: the original first, then the UBL file, the PDF, a copy, an attachment.
 
-**Drafts from bank lines** (`booking/bank-lines.ts`, the pure part in `booking/match.ts`). The open items are the
-lines on the receivables and payables accounts, summed per `item_ref` where the sum isn't zero (`booking/facts.ts`), read
-in one snapshot and in their books' currency. What draft payments (drafts of a bank line, whatever their kind) already
-take of an item is counted off first, exactly: drafts adding up past what a number holds leave the item settled. An
-amount counts towards a match only when the line and the item are in the same currency. For each new line, in date
-order:
+**Drafts from bank lines** (`booking/bank-lines.ts`, the pure part in `booking/match.ts`, settled items in
+`booking/settled.ts`, own accounts in `bank/own-accounts.ts`). The open items are the lines on the receivables and
+payables accounts, summed per `item_ref` where the sum isn't zero (`booking/facts.ts`), read in one snapshot and in
+their books' currency. What draft payments (drafts of a bank line, whatever their kind, whose day can still post: on or
+after the business's start date and not in a closed month) already take of an item is counted off first, exactly: drafts
+adding up past what a number holds leave the item settled. Settled items from the last two years (active non-reversed
+items summing to zero, plus open items pending drafts take in full) are read in one batched snapshot per run. An amount
+counts towards a match only when the line and the item are in the same currency. Lines dated before the business's first
+day or in a closed month are skipped and marked looked-at. For each remaining new line, in date order:
 
-1. **Its own administration's item.** Core's `bestBankMatch` must be sure: a reference that names the item (an
-   end-to-end id, the payment reference, the invoice number), or the counterparty's IBAN with exactly the open amount.
-   The draft books what the line pays against the receivable or payable with the item's `item_ref`; a part payment
-   leaves the rest open. Matching hands on the very item that scored, with its administration and side, since two
-   businesses can each have an item with the same reference.
-2. **Another administration's item,** on a sure match only. The invoice stays where it was booked and the line stays
-   `new` at its own administration. The owner gets the question `paid_by_other` at the invoice's administration,
-   naming the bank line (`bankLineId`): on the invoice's dossier when it has one, once while it is open, else one open
-   question per bank line. Booking or setting the line aside answers it. This comes before a fee's words: a line with
-   both could be either, so the owner decides.
-3. **The bank's own costs.** Money out, no counterparty IBAN, and a fee's words. The draft books it on the account
-   with role `bank_costs` (4900 in the template, VAT exempt), in the base currency only. Bank lines don't keep the
-   bank's transaction code, so the words are all there is to go on.
-4. **Anything else** stays `new` for the owner.
+1. **Own-account line.** A line whose counterparty IBAN names another of the same business's own bank accounts in
+   Finance (`isOwnAccountLine`) never matches an invoice and never asks `paid_by_other`; it stays `new`.
+2. **Its own administration's item (strong reference or corroborated match).** Core's `bestBankMatch` must be sure: a
+   strong reference that names the open item (end-to-end id, payment reference, invoice number; 4-character references
+   need the counterparty's IBAN and 5–6-character references need the IBAN or exact amount; uncorroborated references
+   score `weak`), or the counterparty's IBAN with exactly the open amount (numbered receipts, `documentKind === 'receipt'`,
+   match by strong reference only). Before checking IBAN-only matches, other businesses or bank fees, if the line's
+   reference hits only a settled item in the last two years on the line's side (`settledItemHit`), matching drafts
+   nothing so a duplicate payment never spills onto another invoice. The draft books what the line pays against the
+   receivable or payable with the item's `item_ref`; a part payment leaves the rest open. Matching hands on the very
+   item that scored, with its administration and side, since two businesses can each have an item with the same
+   reference.
+3. **Another administration's item,** on a sure match only (never numbered receipts). The invoice stays where it was
+   booked and the line stays `new` at its own administration. The owner gets the question `paid_by_other` at the
+   invoice's administration, naming the bank line (`bankLineId`): on the invoice's dossier when it has one, once while
+   it is open, else one open question per bank line. Booking or setting the line aside answers it. This comes before a
+   fee's words: a line with both could be either, so the owner decides.
+4. **The bank's own costs.** Money out, no counterparty IBAN, not a known batch (`transactionCount > 1`), and a fee's
+   words (`BANK_COST_WORDS` in core). The draft books it on the account with role `bank_costs` (4900 in the template,
+   VAT exempt), in the base currency only. Bank lines don't keep the bank's transaction code, so the words are all there
+   is to go on.
+5. **Anything else** stays `new` for the owner.
+
+Helpers exported for live draft review (`look`): `hitsOnlySettledItem` (`booking/settled.ts`), `otherOwnAccount` and
+`isOwnAccountLine` (`bank/own-accounts.ts`), `financeDraftOnBatchLine`, `bankFeeOtherParty` (checking against the
+account's own Dutch bank via `DUTCH_BANK_NAMES` in core) and `matchDraftOtherCounterpartyIban` (`booking/match.ts`),
+and `counterpartiesByIbans` / `otherCounterpartyForIban` (`booking/facts.ts`).
 
 A drafted line becomes `proposed` with its proposal. A line that has a live draft already keeps it.
 
@@ -979,10 +1007,12 @@ it is settled, else `needs_review`, with its questions brought in line as any ch
 follows by itself. Reversing an entry does the same for the dossier and bank line it booked.
 
 **`finance.bankAct`** sets a bank line aside (`ignore`, which rejects its draft), brings it back (`restore`), or asks
-for a draft (`propose`). A line in another currency than the books' is drafted only at the rate the owner gives
-(`fxRate`, books' currency per unit of the line's); without one, `fx_rate` is what is missing. A draft asked for is
-matched as above, a line that has a draft already without what that draft takes of the items (the new one replaces
-it); a line with no sure match goes to the suspense account,
+for a draft (`propose`). `propose` takes an optional `expectedDraft` (`{ id, version }` or `null`; absent skips the
+check, mismatch refuses as `stale`), and refuses lines dated before the business's first day (`proposal_problems` with
+`reason: 'before_start'`) or in a closed month (`closed_period`). A line in another currency than the books' is drafted
+only at the rate the owner gives (`fxRate`, books' currency per unit of the line's); without one, `fx_rate` is what is
+missing. A draft asked for is matched as above, a line that has a draft already without what that draft takes of the
+items (the new one replaces it); an own-account line or a line with no sure match goes to the suspense account,
 and so does what a payment takes beyond its item, each marked as Whombat's guess (`placeholder`): the draft waits until
 someone chooses where the money goes. A payroll line Whombat can't place is marked the same way. A booked line refuses
 all three.
@@ -1033,8 +1063,9 @@ question in one business hides its bank line in the other too. The counts are of
 filters apply after counting, then a page by the cursor `group|date|key`. Only the page's items are filled in: the
 dossier's summary, the business routing leans to (`suggestedAdministrationId`: a routing that asks with one candidate
 it had evidence for), the dossier a possible duplicate copies, and what is related. A bank line and a document relate
-when core's `scoreBankMatch` finds the exact amount and one more sign (an invoice number, payment reference, IBAN or
-name) in the same business, and exactly one fits.
+when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
+amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
+fits.
 
 **The overview** (`finance.overview`, `overview.ts`) gives each business's figures, by name, on the box's today:
 
@@ -1067,11 +1098,14 @@ without a draft that is the document's one fit (as To do relates them), with no 
   day, as in the trial balance, so a ledger or its file across a year's start never carries last year's result. Each
   row names its document, dossier and bank line. A page's account, opening, the sum before its cursor, its lines and
   their dossiers are read in one snapshot.
-- **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, date, due date (from its
-  dossier's fields), original amount (reversals come off it; for an item an opening import brought, what the opening
-  imports posted on it and what reversals of those entries undid, so a later file's correction, or reversing it,
-  changes it and is never read as paid) and dossier, each from that
-  side's own first booking. Sums
+- **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, kind and date
+  (`documentKind`, `documentDate`, sent from session minor 36), due date (from its dossier's fields), original amount
+  (reversals come off it; for an item an opening import brought, what the opening imports posted on it and what
+  reversals of those entries undid, so a later file's correction, or reversing it, changes it and is never read as
+  paid), dossier, and how many distinct opening-direction documents share the item (`documentCount`). Each item's
+  details and entry date come from its winning active line as of the query day (reversals and entries reversed by that
+  day left out), ranked by document in the opening direction, then any document, then opening direction, then earliest
+  line. Sums
   are exact or refused (`too_large`). A page at a time, in day, item and side order compared code unit by code unit
   (cursor `date|side|item`), so the same item open on both sides is never lost at a page's edge.
 - **VAT return** (`vat.ts`), for books kept in euros only: in another base currency it, the comparison and their
