@@ -235,7 +235,12 @@ export type FinanceReportInput = z.infer<typeof FinanceReportInput>;
 export const FinanceReportOutput = z.discriminatedUnion('report', [
   z.object({ report: z.literal('trial_balance'), trialBalance: TrialBalance }),
   z.object({ report: z.literal('ledger'), ledger: FinanceLedger }),
-  z.object({ report: z.literal('open_items'), openItems: FinanceOpenItemsList }),
+  z.object({
+    report: z.literal('open_items'),
+    openItems: FinanceOpenItemsList,
+    /** Present when open receipts are included: explain them as receipts without a payment yet, not unpaid bills. */
+    note: z.string().optional(),
+  }),
   z.object({ report: z.literal('vat'), vat: VatReport }),
   z.object({ report: z.literal('comparison'), comparison: FinanceComparison }),
 ]);
@@ -495,7 +500,7 @@ export const FINANCE_MCP_TOOLS = {
   finance_report: read({
     name: 'finance_report',
     title: 'Finance report',
-    description: `A report of one business: trial_balance (from, to), ledger (accountCode, from, to), open_items, vat (period: the VAT return per rubric, in whole euros as filed) or comparison (period: Whombat against the accountant, with each difference and whether it is explained). ${MONEY} ${NO_MEMORY}`,
+    description: `A report of one business: trial_balance (from, to), ledger (accountCode, from, to), open_items (items with documentKind "receipt" are receipts without a payment yet, not unpaid bills), vat (period: the VAT return per rubric, in whole euros as filed) or comparison (period: Whombat against the accountant, with each difference and whether it is explained). ${MONEY} ${NO_MEMORY}`,
     input: FinanceReportInput,
     output: FinanceReportOutput,
   }),

@@ -11,7 +11,7 @@
  * with more lines than one file holds is refused (`too_large`) rather than cut off.
  */
 import { type PeriodKey, toCsv } from '@whombat/core';
-import { currencyExponent, minorToDecimal, profitAndLoss } from '@whombat/core/finance';
+import { currencyExponent, isDossierItemRef, minorToDecimal, profitAndLoss } from '@whombat/core/finance';
 import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines } from '../../db/schema/index';
@@ -47,6 +47,16 @@ export interface CsvLimits {
   pageRows: number;
   maxRows: number;
 }
+
+/** English document names for numberless open-item rows in the open-items CSV. */
+const CSV_DOCUMENT_KIND: Record<string, string> = {
+  purchase_invoice: 'Purchase invoice',
+  sales_invoice: 'Sales invoice',
+  purchase_credit_note: 'Purchase credit note',
+  sales_credit_note: 'Sales credit note',
+  receipt: 'Receipt',
+  other: 'Document',
+};
 
 /** A ledger is read in pages of this many lines; a file holds at most this many (some tens of megabytes). */
 const LIMITS: CsvLimits = { pageRows: 10_000, maxRows: 250_000 };
@@ -263,18 +273,48 @@ async function csvOf(
     }
     case 'open_items': {
       const items = await openItems(db, [administration.id], { at: to });
+      const ordered = [
+        ...items.filter((i) => i.documentKind !== 'receipt'),
+        ...items.filter((i) => i.documentKind === 'receipt'),
+      ];
       rows = [
-        ['side', 'counterparty', 'invoice number', 'date', 'original', 'open', 'open item', 'dossier id'],
-        ...items.map((i) => [
-          i.side,
-          i.counterpartyName,
-          i.invoiceNumber,
-          i.entryDate,
-          money(i.original),
-          money(i.open),
-          i.itemRef,
-          i.dossierId,
-        ]),
+        [
+          'section',
+          'side',
+          'document kind',
+          'counterparty',
+          'invoice number',
+          'document',
+          'date',
+          'original',
+          'open',
+          'open item',
+          'dossier id',
+        ],
+        ...ordered.map((i) => {
+          const docDate = i.documentDate ?? i.entryDate;
+          const kindLabel = i.documentKind ? (CSV_DOCUMENT_KIND[i.documentKind] ?? 'Document') : null;
+          const document = i.invoiceNumber ?? [kindLabel, docDate].filter(Boolean).join(' · ');
+          const section =
+            i.documentKind === 'receipt'
+              ? 'receipts without a payment yet'
+              : i.side === 'receivable'
+                ? 'owed to you'
+                : 'you owe';
+          return [
+            section,
+            i.side,
+            i.documentKind,
+            i.counterpartyName,
+            i.invoiceNumber,
+            document,
+            docDate,
+            money(i.original),
+            money(i.open),
+            isDossierItemRef(i.itemRef) ? null : i.itemRef,
+            i.dossierId,
+          ];
+        }),
       ];
       name = `open-items-${to}`;
       break;

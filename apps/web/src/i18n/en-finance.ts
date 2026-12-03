@@ -329,6 +329,8 @@ export const EN_FINANCE = {
     'The lines and the total on the invoice differ. Check the numbers and correct them.',
   'fin.q.possible_duplicate': 'Is this a duplicate?',
   'fin.q.possible_duplicate.line': 'Same supplier, number and amount as an invoice that’s already here.',
+  'fin.q.possible_duplicate.lineNoNumber':
+    'Same supplier, amount and date as a document that’s already here.',
   'fin.q.unreadable': 'This document can’t be read',
   'fin.q.unreadable.line': 'There’s no text in the PDF. Fill in the fields yourself, or ask {assistant}.',
   'fin.q.unknown_vat': 'Which VAT applies?',
@@ -340,7 +342,7 @@ export const EN_FINANCE = {
   'fin.q.paid_by_other.lineFrom': '{business} paid this. The invoice stays where it is.',
   'fin.q.credit_link': 'Which invoice does it reduce?',
   'fin.q.credit_link.line':
-    'This credit note can’t reduce the invoice it’s linked to, or that invoice is paid. Ask {assistant} to link the right one.',
+    'This credit note can’t reduce the invoice it’s linked to, that invoice is paid, or its number fits two documents. Ask {assistant} to link the right one, or clear the credited number in its fields to book it without a link.',
   'fin.q.linesTotal': 'lines {lines}, total {total}',
   'fin.q.likeOne': 'like one from {date}',
   'fin.q.emptyTitle': 'No questions',
@@ -447,6 +449,7 @@ export const EN_FINANCE = {
   'fin.rep.ledgerTrail': 'Where entry {n} came from',
   'fin.rep.owedToYou': 'Customers owe you',
   'fin.rep.youOwe': 'You owe',
+  'fin.rep.openReceipts': 'Receipts without a payment yet',
   'fin.rep.partPaid': 'Part paid · {paid} of {original}',
   'fin.rep.due': 'Due {date}',
   'fin.rep.late': { one: '1 day late', other: '{n} days late' },
@@ -965,6 +968,9 @@ export const EN_FINANCE = {
   'fin.todo.chooseMenu': 'Choose…',
   'fin.todo.private': 'Private',
   'fin.todo.dupLine': 'Same supplier, number and amount as one from {day}. A copy?',
+  'fin.todo.dupLineNoNumber': 'Same supplier, amount and date as one from {day}. A copy?',
+  'fin.look.pending_twin':
+    'Another document for this purchase is also waiting to be booked. Check if one is a duplicate.',
   'fin.todo.dupYes': 'Yes, a copy',
   'fin.todo.dupNo': 'No, keep both',
   'fin.todo.fieldsLine': 'Do the fields read from it look right?',

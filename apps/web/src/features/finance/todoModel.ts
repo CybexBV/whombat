@@ -10,6 +10,7 @@ import type {
   FinanceProposal,
   FinanceTodoItem,
 } from '@whombat/core';
+import { invoiceNumberOfRef } from '@whombat/core/finance';
 import type { FinanceReport, FinanceSearch } from './search';
 
 /** The kind chip at a row's left. */
@@ -76,12 +77,12 @@ export function todoChip(item: FinanceTodoItem): TodoChip {
   return 'booking';
 }
 
-/** The invoice number a draft's lines settle: the draft's own, else the open item one of its lines names. */
+/** The invoice number a draft's lines settle: the draft's own, else the numbered open item one of its lines names (`~` keys have none). */
 function paidInvoice(p: FinanceProposal | null): string | null {
   if (!p) return null;
   if (p.invoiceNumber) return p.invoiceNumber;
   const ref = p.lines.find((l) => l.itemRef)?.itemRef;
-  return ref ? ref.slice(ref.indexOf(':') + 1) || null : null;
+  return invoiceNumberOfRef(ref);
 }
 
 function target(item: FinanceTodoItem): TodoTarget | null {
@@ -196,10 +197,16 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     }
     if (q.reason === 'possible_duplicate' && item.duplicateOf) {
       const of = item.duplicateOf;
-      return row(t('fin.todo.dupLine', { day: day(of.issueDate ?? of.createdAt) }), [
-        { kind: 'duplicate', dossierId: d.id, of: of.id },
-        { kind: 'not_duplicate', dossierId: d.id },
-      ]);
+      const noNumber = !d.invoiceNumber || !of.invoiceNumber;
+      return row(
+        t(noNumber ? 'fin.todo.dupLineNoNumber' : 'fin.todo.dupLine', {
+          day: day(of.issueDate ?? of.createdAt),
+        }),
+        [
+          { kind: 'duplicate', dossierId: d.id, of: of.id },
+          { kind: 'not_duplicate', dossierId: d.id },
+        ],
+      );
     }
   }
   if (q) {

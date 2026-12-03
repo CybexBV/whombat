@@ -130,8 +130,17 @@ async function figuresOf(
       lastYear,
     },
     vat,
-    receivable: owed(open.filter((i) => i.administrationId === admin.id && i.side === 'receivable')),
-    payable: owed(open.filter((i) => i.administrationId === admin.id && i.side === 'payable')),
+    // Receipt items stay apart from “owed” until private/cash settlement is wired (they may already be paid in cash).
+    receivable: owed(
+      open.filter(
+        (i) => i.administrationId === admin.id && i.side === 'receivable' && i.documentKind !== 'receipt',
+      ),
+    ),
+    payable: owed(
+      open.filter(
+        (i) => i.administrationId === admin.id && i.side === 'payable' && i.documentKind !== 'receipt',
+      ),
+    ),
   };
 }
 

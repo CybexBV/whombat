@@ -338,4 +338,8 @@ export const FINANCE = splitPairs({
     'Bookings in {month} can change again.',
     'Boekingen in {month} kunnen weer veranderen.',
   ],
+  'finance.look.pending_twin': [
+    'Another document for this purchase is also waiting to be booked. Check if one is a duplicate.',
+    'Er staat nog een document voor deze aankoop klaar om te boeken. Controleer of er één dubbel is.',
+  ],
 });
