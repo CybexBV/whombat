@@ -254,6 +254,7 @@ function createSimulatedStation(
     favorites?: Record<string, { title: string; value: string }>;
     schedules?: Record<string, unknown>[];
     emptySchedulesReturn204?: boolean;
+    refuseSecondHttp?: boolean;
   } = {},
 ): SimulatedStation {
   const info = initial.info ?? SAMPLE_INFO_D1101V;
@@ -354,6 +355,19 @@ function createSimulatedStation(
           return new Response(JSON.stringify({ http: structuredClone(favorites) }), {
             status: 200,
           });
+        }
+        if (
+          method === 'POST' &&
+          url === 'http://192.0.2.50/bha-api/schedule.cgi' &&
+          initial.refuseSecondHttp
+        ) {
+          const bodyStr = typeof init?.body === 'string' ? init.body : '';
+          const parsed = JSON.parse(bodyStr || '{}') as { output?: { event?: string }[] };
+          const httpCount = (parsed.output ?? []).filter((o) => o.event === 'http').length;
+          if (httpCount > 1) {
+            ctx.calls.push({ method, url, body: bodyStr, headers: {} });
+            return new Response('Too many HTTP outputs', { status: 400 });
+          }
         }
         if (method === 'GET' && url === 'http://192.0.2.50/bha-api/schedule.cgi') {
           ctx.calls.push({ method, url, body: null, headers: {} });
@@ -895,6 +909,168 @@ describe('doorbird always-on monitor.cgi + dual-path ring deduplication', () => 
 
     await inst.stop();
   });
+
+  it('pairs rings and motion 1-to-1 so button 2 pressed 3s after button 1 (and back-to-back motion) are never swallowed', async () => {
+    const holder: { controller: ReadableStreamDefaultController<Uint8Array> | null } = {
+      controller: null,
+    };
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        holder.controller = c;
+      },
+    });
+    // 2-button station: button 1 is free (Whombat registers callback), button 2's HTTP slot is
+    // already held by another app (monitor.cgi only for button 2), motion is free.
+    const station = createSimulatedStation({
+      info: SAMPLE_INFO_D2102V,
+      favorites: {
+        '9': { title: 'Other App Bell 2', value: 'http://192.0.2.90:9000/bell2' },
+      },
+      schedules: [
+        { input: 'doorbell', param: '1', output: [] },
+        {
+          input: 'doorbell',
+          param: '2',
+          output: [
+            {
+              enabled: '1',
+              event: 'http',
+              param: '9',
+              schedule: { weekdays: [{ from: '0', to: '604799' }] },
+            },
+          ],
+        },
+        { input: 'motion', param: '', output: [] },
+      ],
+    });
+
+    const integration = createDoorBirdIntegration({
+      startCallbackServer: (opts) =>
+        startCallbackServer({ ...opts, bindHost: '127.0.0.1', allowedHost: '127.0.0.1' }),
+    });
+
+    const ctx = station.makeContext({
+      listenerPorts: [0],
+      localAddress: '127.0.0.1',
+      monitorStream: stream,
+    });
+    const ev = recordEvents();
+    const inst = await integration.start(ctx, MULTI_BUTTON_CONFIG, ev);
+    await flushMicrotasks();
+
+    const bell1Fav = Object.values(station.favorites).find((f) =>
+      f.value.endsWith(`/doorbird/${TOKEN_A}/doorbell/1`),
+    );
+    const motionFav = Object.values(station.favorites).find((f) =>
+      f.value.endsWith(`/doorbird/${TOKEN_A}/motion`),
+    );
+    if (!bell1Fav || !motionFav) throw new Error('expected button 1 and motion callbacks registered');
+    expect(
+      Object.values(station.favorites).some((f) => f.value.endsWith(`/doorbird/${TOKEN_A}/doorbell/2`)),
+    ).toBe(false);
+
+    const enc = (s: string) => new TextEncoder().encode(s);
+    const ringCaps = () => ev.pressed.filter((e) => e.kind === 'ring').map((e) => e.capabilityKey);
+
+    // 1. Monitor-first on button 1 (paired with callback), then button 2 pressed 3s later (monitor-only).
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\ndoorbell:H\r\n'));
+    await flushMicrotasks();
+    ctx.advance(200);
+    expect((await fetch(bell1Fav.value)).status).toBe(204);
+    await flushMicrotasks();
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\ndoorbell:L\r\n'));
+    await flushMicrotasks();
+
+    ctx.advance(2_800);
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\ndoorbell:H\r\n'));
+    await flushMicrotasks();
+    ctx.advance(MONITOR_RING_COALESCE_MS + 100);
+    await flushMicrotasks();
+    expect(ringCaps()).toEqual(['doorbell:1', DOORBELL_CAPABILITY_KEY]);
+
+    // Reset past dedup window.
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\ndoorbell:L\r\n'));
+    await flushMicrotasks();
+    ctx.advance(6_000);
+
+    // 2. Callback-first on button 1 (paired with monitor 200ms later), then button 2 pressed 3s later.
+    expect((await fetch(bell1Fav.value)).status).toBe(204);
+    await flushMicrotasks();
+    ctx.advance(200);
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\ndoorbell:H\r\n'));
+    await flushMicrotasks();
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\ndoorbell:L\r\n'));
+    await flushMicrotasks();
+
+    ctx.advance(2_800);
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\ndoorbell:H\r\n'));
+    await flushMicrotasks();
+    ctx.advance(MONITOR_RING_COALESCE_MS + 100);
+    await flushMicrotasks();
+    expect(ringCaps()).toEqual([
+      'doorbell:1',
+      DOORBELL_CAPABILITY_KEY,
+      'doorbell:1',
+      DOORBELL_CAPABILITY_KEY,
+    ]);
+
+    // Reset past dedup window.
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\ndoorbell:L\r\n'));
+    await flushMicrotasks();
+    ctx.advance(6_000);
+
+    // 3. Slow callback arrives after monitor emitted (paired 1-to-1), then a second press 1.5s later is NOT swallowed.
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\ndoorbell:H\r\n'));
+    await flushMicrotasks();
+    ctx.advance(MONITOR_RING_COALESCE_MS + 100);
+    await flushMicrotasks();
+    ctx.advance(400);
+    expect((await fetch(bell1Fav.value)).status).toBe(204);
+    await flushMicrotasks();
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\ndoorbell:L\r\n'));
+    await flushMicrotasks();
+    ctx.advance(1_500);
+    expect((await fetch(bell1Fav.value)).status).toBe(204);
+    await flushMicrotasks();
+    expect(ringCaps()).toEqual([
+      'doorbell:1',
+      DOORBELL_CAPABILITY_KEY,
+      'doorbell:1',
+      DOORBELL_CAPABILITY_KEY,
+      DOORBELL_CAPABILITY_KEY,
+      'doorbell:1',
+    ]);
+
+    // 4. 1-to-1 pairing for motion (both callback-first and monitor-first).
+    expect((await fetch(motionFav.value)).status).toBe(204);
+    await flushMicrotasks();
+    ctx.advance(300);
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\nmotionsensor:H\r\n'));
+    await flushMicrotasks();
+    expect(ev.pressed.filter((e) => e.kind === 'motion')).toHaveLength(1);
+    ctx.advance(500);
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\nmotionsensor:L\r\n'));
+    await flushMicrotasks();
+    ctx.advance(1_500);
+    // Second motion within 5s window via monitor only -> must NOT be swallowed.
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\nmotionsensor:H\r\n'));
+    await flushMicrotasks();
+    expect(ev.pressed.filter((e) => e.kind === 'motion')).toHaveLength(2);
+    // Pair that second monitor motion with its callback, then release and send a third via callback within 5s.
+    ctx.advance(300);
+    expect((await fetch(motionFav.value)).status).toBe(204);
+    await flushMicrotasks();
+    expect(ev.pressed.filter((e) => e.kind === 'motion')).toHaveLength(2);
+    ctx.advance(500);
+    holder.controller?.enqueue(enc('--ioboundary\r\n\r\nmotionsensor:L\r\n'));
+    await flushMicrotasks();
+    ctx.advance(1_500);
+    expect((await fetch(motionFav.value)).status).toBe(204);
+    await flushMicrotasks();
+    expect(ev.pressed.filter((e) => e.kind === 'motion')).toHaveLength(3);
+
+    await inst.stop();
+  });
 });
 
 describe('doorbird Home Assistant hands-off, fresh reads, hands-off read-back, and safe removal', () => {
@@ -927,6 +1103,142 @@ describe('doorbird Home Assistant hands-off, fresh reads, hands-off read-back, a
     expect(ctx.calls.some((c) => c.url.includes('action=save'))).toBe(false);
     expect(ctx.calls.some((c) => c.method === 'POST' && c.url.includes('schedule.cgi'))).toBe(false);
     expect(ctx.calls.some((c) => c.url.includes('monitor.cgi'))).toBe(true);
+    await inst.stop();
+  });
+
+  it('removes Whombat HTTP outputs when Home Assistant arrives later on a station that refuses a second HTTP output', async () => {
+    const holder: { controller: ReadableStreamDefaultController<Uint8Array> | null } = {
+      controller: null,
+    };
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        holder.controller = c;
+      },
+    });
+    const station = createSimulatedStation({
+      refuseSecondHttp: true,
+      schedules: [
+        {
+          input: 'doorbell',
+          param: '1',
+          output: [
+            {
+              enabled: '1',
+              event: 'notify',
+              param: '',
+              schedule: { weekdays: [{ from: '0', to: '604799' }] },
+            },
+          ],
+        },
+        {
+          input: 'motion',
+          param: '',
+          output: [
+            {
+              enabled: '1',
+              event: 'notify',
+              param: '',
+              schedule: { weekdays: [{ from: '0', to: '604799' }] },
+            },
+          ],
+        },
+      ],
+    });
+
+    const integration = createDoorBirdIntegration({
+      startCallbackServer: (opts) =>
+        startCallbackServer({ ...opts, bindHost: '127.0.0.1', allowedHost: '127.0.0.1' }),
+    });
+
+    const ctx = station.makeContext({
+      listenerPorts: [0],
+      localAddress: '127.0.0.1',
+      monitorStream: stream,
+    });
+    const ev = recordEvents();
+    const inst = await integration.start(ctx, SAMPLE_CONFIG, ev);
+    await flushMicrotasks();
+
+    // Whombat started first and claimed both doorbell and motion HTTP slots (preserving notify).
+    const httpParams = (input: string) => {
+      const entry = station.schedules.find((s) => s.input === input) as
+        | { output?: { event: string; param: string }[] }
+        | undefined;
+      return (entry?.output ?? []).filter((o) => o.event === 'http').map((o) => o.param);
+    };
+    const allEvents = (input: string) => {
+      const entry = station.schedules.find((s) => s.input === input) as
+        | { output?: { event: string; param: string }[] }
+        | undefined;
+      return (entry?.output ?? []).map((o) => o.event);
+    };
+    expect(httpParams('doorbell')).toHaveLength(1);
+    expect(httpParams('motion')).toHaveLength(1);
+
+    // Home Assistant arrives later: creates its favorites, and attempting to append a second HTTP
+    // output while Whombat holds the slot is refused by the station with HTTP 400.
+    station.favorites['10'] = {
+      title: 'Home Assistant (front_doorbell)',
+      value: 'http://192.0.2.10:8123/api/doorbird/front_doorbell',
+    };
+    station.favorites['11'] = {
+      title: 'Home Assistant (front_motion)',
+      value: 'http://192.0.2.10:8123/api/doorbird/front_motion',
+    };
+    const blockedHaAttempt = await ctx.fetch('http://192.0.2.50/bha-api/schedule.cgi', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...(station.schedules.find((s) => s.input === 'doorbell') as Record<string, unknown>),
+        output: [
+          ...((station.schedules.find((s) => s.input === 'doorbell') as { output: unknown[] }).output ?? []),
+          {
+            enabled: '1',
+            event: 'http',
+            param: '10',
+            schedule: { weekdays: [{ from: '0', to: '604799' }] },
+          },
+        ],
+      }),
+    });
+    expect(blockedHaAttempt.status).toBe(400);
+
+    // Next periodic callback recheck runs: Whombat removes its own HTTP outputs from every schedule
+    // entry (read fresh, write, read back), preserves notify, closes its callback server, and stays on monitor.cgi.
+    const steps = Math.ceil(CALLBACK_RECHECK_INTERVAL_MS / HEALTH_POLL_INTERVAL_MS) + 1;
+    for (let i = 0; i < steps; i++) {
+      ctx.advance(HEALTH_POLL_INTERVAL_MS);
+      await flushMicrotasks();
+    }
+
+    expect(httpParams('doorbell')).toEqual([]);
+    expect(httpParams('motion')).toEqual([]);
+    expect(allEvents('doorbell')).toEqual(['notify']);
+    expect(allEvents('motion')).toEqual(['notify']);
+
+    // Home Assistant can now write its own HTTP outputs without hitting 400.
+    const haDoorbellWrite = await ctx.fetch('http://192.0.2.50/bha-api/schedule.cgi', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...(station.schedules.find((s) => s.input === 'doorbell') as Record<string, unknown>),
+        output: [
+          ...((station.schedules.find((s) => s.input === 'doorbell') as { output: unknown[] }).output ?? []),
+          {
+            enabled: '1',
+            event: 'http',
+            param: '10',
+            schedule: { weekdays: [{ from: '0', to: '604799' }] },
+          },
+        ],
+      }),
+    });
+    expect(haDoorbellWrite.status).toBe(200);
+    expect(httpParams('doorbell')).toEqual(['10']);
+
+    // Whombat still delivers rings through monitor.cgi.
+    holder.controller?.enqueue(new TextEncoder().encode('--ioboundary\r\n\r\ndoorbell:H\r\n'));
+    await flushMicrotasks();
+    expect(ev.pressed.filter((e) => e.kind === 'ring')).toHaveLength(1);
+
     await inst.stop();
   });
 

@@ -187,12 +187,12 @@ export async function startDoorBird(
   let monitorBackoffMs = MONITOR_BACKOFF_INITIAL_MS;
   const monitorHigh = new Map<string, boolean>();
 
-  // Dual-path deduplication state (monitor.cgi + HTTP callbacks both stay active).
+  // Dual-path 1-to-1 deduplication state (monitor.cgi + HTTP callbacks both stay active).
   let lastCallbackRingAt: number | null = null;
   let lastMonitorRingAt: number | null = null;
   let pendingMonitorRingTimer: { cancel(): void } | null = null;
-  let lastMotionEventAt: number | null = null;
-  let lastMotionSource: 'callback' | 'monitor' | null = null;
+  let unpairedCallbackMotionAt: number | null = null;
+  let unpairedMonitorMotionAt: number | null = null;
 
   let pollTimer: { cancel(): void } | null = null;
   let monitorReconnectTimer: { cancel(): void } | null = null;
@@ -328,14 +328,20 @@ export async function startDoorBird(
     }
 
     if (active) {
-      const duplicateFromOtherPath =
-        lastMotionSource !== null &&
-        lastMotionSource !== source &&
-        lastMotionEventAt !== null &&
-        now - lastMotionEventAt < DUAL_PATH_DEDUP_WINDOW_MS;
-      if (!duplicateFromOtherPath && (!wasActive || source === 'callback')) {
-        lastMotionSource = source;
-        lastMotionEventAt = now;
+      if (source === 'callback') {
+        if (unpairedMonitorMotionAt !== null && now - unpairedMonitorMotionAt < DUAL_PATH_DEDUP_WINDOW_MS) {
+          unpairedMonitorMotionAt = null;
+        } else {
+          unpairedCallbackMotionAt = now;
+          events.event?.(device.key, MOTION_CAPABILITY_KEY, { kind: 'motion', at: now });
+        }
+      } else if (
+        unpairedCallbackMotionAt !== null &&
+        now - unpairedCallbackMotionAt < DUAL_PATH_DEDUP_WINDOW_MS
+      ) {
+        unpairedCallbackMotionAt = null;
+      } else {
+        unpairedMonitorMotionAt = now;
         events.event?.(device.key, MOTION_CAPABILITY_KEY, { kind: 'motion', at: now });
       }
       if (autoClear) {
@@ -363,12 +369,18 @@ export async function startDoorBird(
     }
     if (event.kind === 'doorbell') {
       const now = ctx.now();
-      // Callback carries the button number: supersede any queued unnumbered monitor ring.
+      // Callback carries the button number: pair 1-to-1 with a queued unnumbered monitor ring.
       if (pendingMonitorRingTimer) {
         pendingMonitorRingTimer.cancel();
         pendingMonitorRingTimer = null;
-      } else if (lastMonitorRingAt !== null && now - lastMonitorRingAt < DUAL_PATH_DEDUP_WINDOW_MS) {
-        // Monitor already emitted this ring after the coalescing window: do not double-count.
+        lastCallbackRingAt = null;
+        lastMonitorRingAt = null;
+        emitDoorbellRing(event.param);
+        return;
+      }
+      if (lastMonitorRingAt !== null && now - lastMonitorRingAt < DUAL_PATH_DEDUP_WINDOW_MS) {
+        // Monitor already emitted this ring after the coalescing window: pair 1-to-1 and drop duplicate.
+        lastMonitorRingAt = null;
         return;
       }
       lastCallbackRingAt = now;
@@ -380,8 +392,9 @@ export async function startDoorBird(
 
   const handleMonitorDoorbellRise = (param: string | null) => {
     const now = ctx.now();
-    // Callback already emitted this ring with its button number within the dedup window.
+    // Callback already emitted this ring with its button number within the dedup window: pair 1-to-1.
     if (lastCallbackRingAt !== null && now - lastCallbackRingAt < DUAL_PATH_DEDUP_WINDOW_MS) {
+      lastCallbackRingAt = null;
       return;
     }
     // When callbacks are active on doorbell and monitor gave no button number, wait briefly so a
@@ -393,6 +406,7 @@ export async function startDoorBird(
         if (stopped) return;
         const firedAt = ctx.now();
         if (lastCallbackRingAt !== null && firedAt - lastCallbackRingAt < DUAL_PATH_DEDUP_WINDOW_MS) {
+          lastCallbackRingAt = null;
           return;
         }
         lastMonitorRingAt = firedAt;
@@ -536,10 +550,10 @@ export async function startDoorBird(
   /**
    * Reconciles HTTP callbacks alongside always-on `monitor.cgi`:
    * - Always keeps `monitor.cgi` running so no ring is lost.
-   * - If a schedule entry holds both a foreign HTTP output and Whombat's output, removes Whombat's
-   *   output cleanly (read fresh, write, read back).
-   * - While any HTTP favorite's title starts with "Home Assistant", writes nothing to schedules and
-   *   uses `monitor.cgi` only.
+   * - If Home Assistant is present (any HTTP favorite whose title starts with "Home Assistant")
+   *   or a foreign HTTP output appeared alongside Whombat's output, removes Whombat's output cleanly
+   *   from every affected schedule entry (read fresh, write, read back) and leaves Home Assistant
+   *   hands-off while keeping `monitor.cgi` running.
    * - Reads `schedule.cgi` fresh right before every write, merges only if the slot is free, and
    *   verifies on read-back; a failed read-back removes Whombat's output and marks that slot
    *   hands-off for the rest of the run.
@@ -593,10 +607,13 @@ export async function startDoorBird(
       return;
     }
 
-    // If a foreign HTTP output appeared in any entry holding Whombat's output, yield the slot cleanly.
+    const haPresent = hasHomeAssistantFavorite(favorites);
+
+    // If Home Assistant is present or a foreign HTTP output appeared in an entry holding
+    // Whombat's output, yield every affected slot cleanly (read fresh, write, read back).
     if (ownFavIds.size > 0) {
       for (const entry of scanSchedRes.value) {
-        if (hasOwnHttpOutput(entry, ownFavIds) && hasForeignHttpOutput(entry, ownFavIds)) {
+        if (hasOwnHttpOutput(entry, ownFavIds) && (haPresent || hasForeignHttpOutput(entry, ownFavIds))) {
           await removeOwnOutputFromSlot(entry.input, entry.param ?? '', ownFavIds);
           if (stopped) return;
           callbackCoveredInputs.delete(slotKeyFor(entry.input, entry.param ?? ''));
@@ -605,7 +622,7 @@ export async function startDoorBird(
     }
 
     // Stay completely hands-off while Home Assistant is configured on this station.
-    if (hasHomeAssistantFavorite(favorites)) {
+    if (haPresent) {
       await closeCallbackServer();
       return;
     }
