@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, type QueryKey } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { api, HOUSE_ERROR_CODES, HOUSE_NAME_KEYS } from '@whombat/core';
+import { api, HOUSE_ERROR_CODES, HOUSE_NAME_KEYS, type HouseStatusResponse } from '@whombat/core';
 import { HOUSE_MINOR, HOUSE_SETUP_PREVIEW_MINOR } from '@whombat/protocol/session';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -591,7 +591,14 @@ describe('@whombat/client/house React hooks', () => {
           seq: 1,
           revision: 1,
           liveVersion: 2,
-          summary: null,
+          summary: {
+            lightsOn: 1,
+            lightsTotal: 1,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
           rooms: [],
           watchedRoom: {
             room: {
@@ -623,9 +630,10 @@ describe('@whombat/client/house React hooks', () => {
 
   it('evicts all cached House queries under the whombat scope when useHouseRemove succeeds', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const overviewKey = endpointKey(api.house.overview, { params: { burrow: 'thuis' } });
-    const roomKey = endpointKey(api.house.room, { params: { burrow: 'thuis', roomId: 'hrm_1' } });
-    const settingsKey = endpointKey(api.house.settings, { params: { burrow: 'thuis' } });
+    // Plain keys: the cached values are stand-ins, only their removal matters here.
+    const overviewKey: QueryKey = endpointKey(api.house.overview, { params: { burrow: 'thuis' } });
+    const roomKey: QueryKey = endpointKey(api.house.room, { params: { burrow: 'thuis', roomId: 'hrm_1' } });
+    const settingsKey: QueryKey = endpointKey(api.house.settings, { params: { burrow: 'thuis' } });
     qc.setQueryData(overviewKey, { houseId: 'hse_1', name: 'House' });
     qc.setQueryData(roomKey, { houseId: 'hse_1' });
     qc.setQueryData(settingsKey, { houseId: 'hse_1' });
@@ -676,13 +684,14 @@ describe('@whombat/client/house React hooks', () => {
       preferences: { theme: 'system', timeZone: null },
     });
     // Hydrated from mobile SecureBox before session handshake reports protocol minor.
-    qc.setQueryData(endpointKey(api.house.status, { params: { burrow: 'thuis' } }), {
+    const remembered: HouseStatusResponse = {
       exists: true,
       houseId: 'hse_1',
       name: 'House',
       role: 'owner',
       permissions: { see: true, use: true, doors: true, cameras: true, alerts: true, technical: true },
-    });
+    };
+    qc.setQueryData(endpointKey(api.house.status, { params: { burrow: 'thuis' } }), remembered);
 
     const calls: string[] = [];
     const connecting: ConnectionState = { status: 'connecting', attempt: 1 };

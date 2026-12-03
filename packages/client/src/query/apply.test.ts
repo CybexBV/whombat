@@ -3932,6 +3932,8 @@ describe('compact house.update frames', () => {
     const deviceKey = endpointKey(api.house.device, {
       params: { burrow: 'burrow-hq', deviceId: 'hdv_1' },
     });
+    // The paged hook keeps InfiniteData under the endpoint's key, so seed it through a plain key.
+    const pagedKey: QueryKey = deviceKey;
 
     const makeDevWithOn = (on: boolean) => ({
       ...makeDev('hdv_1', 'Spots'),
@@ -3964,7 +3966,7 @@ describe('compact house.update frames', () => {
 
     try {
       // Seed paged InfiniteData (as useHouseDevicePages stores under house.device).
-      qc.setQueryData(deviceKey, {
+      qc.setQueryData(pagedKey, {
         pages: [
           {
             houseId: 'hse_1',
@@ -3990,7 +3992,14 @@ describe('compact house.update frames', () => {
           seq: 1,
           revision: 1,
           liveVersion: 12,
-          summary: null,
+          summary: {
+            lightsOn: 1,
+            lightsTotal: 1,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
           rooms: [],
           watchedRoom: {
             room: {
@@ -4025,7 +4034,7 @@ describe('compact house.update frames', () => {
       expect(afterFrame?.pages[0]?.allReadings[0]?.state.on).toBe(true);
 
       // A stale paged fetch (liveVersion 11 < 12) settling afterwards keeps the newer on=true stamp!
-      qc.setQueryData(deviceKey, {
+      qc.setQueryData(pagedKey, {
         pages: [
           {
             houseId: 'hse_1',
