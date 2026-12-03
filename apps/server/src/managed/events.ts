@@ -166,8 +166,10 @@ export type SubscribeResult = {
   denied: { topic: string; reason: TopicDenial }[];
   /** Granted `house:` topics on this subscription (so `setTopics` keeping them preserves their sequence). */
   grantedHouseTopics: string[];
-  /** Set: nothing was subscribed; refetch snapshots, then subscribe `after: cursor`. */
+  /** Set: nothing was subscribed; refetch snapshots, then subscribe `after` cursor. */
   snapshotRequired: SnapshotReason | null;
+  /** Commits House subscription bookkeeping once the caller verifies this subscribe is still current. */
+  commitHouse?: (previousHouseTopics?: ReadonlySet<string>) => void;
   close(opts?: { replacing?: boolean }): void;
 };
 
@@ -626,6 +628,8 @@ export class SessionEventLog {
       after: string | null;
       /** House topics already held by this subscription id before a `setTopics` re-subscribe. */
       previousHouseTopics?: ReadonlySet<string>;
+      /** Defer House subscription bookkeeping to the returned `commitHouse` callback (after caller checks currentness). */
+      deferHouseSetup?: boolean;
     },
   ): Promise<SubscribeResult> {
     const nothing = () => {};
@@ -748,35 +752,39 @@ export class SessionEventLog {
       }
       // Keep a subscription's House sequence while it keeps the `house:` topic; start at 1 only when the
       // topic is new to this subscription, and clear subscription state when `house:` is dropped.
+      // Schedule an update for every granted `house:` topic (new or kept) so fresh state arrives promptly.
       const grantedHouseTopics = [...topics.keys()].filter((t) => parseTopic(t)?.kind === 'house');
       const subKey = this.houseSubKey(sub);
-      const prevHouse = input.previousHouseTopics;
       const houseSvc = houseServiceFor(this.services);
-      if (grantedHouseTopics.length > 0) {
-        const hasNewHouseTopic = grantedHouseTopics.some((t) => !prevHouse?.has(t));
-        if (hasNewHouseTopic) {
-          houseSvc.resetSubscription(subKey, subscriber.sessionKey);
-        } else {
-          houseSvc.trackSubscription(subKey, subscriber.sessionKey);
+      const applyHouseSetup = (prevHouse?: ReadonlySet<string>) => {
+        if (sub.closed) return;
+        if (grantedHouseTopics.length > 0) {
+          const hasNewHouseTopic = grantedHouseTopics.some((t) => !prevHouse?.has(t));
+          if (hasNewHouseTopic) {
+            houseSvc.resetSubscription(subKey, subscriber.sessionKey);
+          } else {
+            houseSvc.trackSubscription(subKey, subscriber.sessionKey);
+          }
+        } else if (prevHouse && prevHouse.size > 0) {
+          houseSvc.clearSubscription(subKey);
         }
-      } else if (prevHouse && prevHouse.size > 0) {
-        houseSvc.clearSubscription(subKey);
-      }
+        for (const topic of grantedHouseTopics) {
+          const parsed = parseTopic(topic);
+          if (parsed?.kind === 'house') houseSvc.scheduleUpdate(parsed.id);
+        }
+      };
       const buffered = sub.buffer ?? [];
       sub.buffer = null;
-      for (const row of buffered) this.enqueue(sub, row);
-      // After a re-subscribe that keeps `house:`, schedule an update so any live change or revision
-      // bump that happened during the subscribe handoff window is delivered in the next frame.
-      for (const topic of grantedHouseTopics) {
-        if (!prevHouse?.has(topic)) continue;
-        const parsed = parseTopic(topic);
-        if (parsed?.kind === 'house') houseSvc.scheduleUpdate(parsed.id);
+      if (!input.deferHouseSetup) {
+        applyHouseSetup(input.previousHouseTopics);
       }
+      for (const row of buffered) this.enqueue(sub, row);
       return {
         cursor: this.cursor(subscriber.generation, Math.max(sub.lastId, from)),
         denied,
         grantedHouseTopics,
         snapshotRequired: null,
+        ...(input.deferHouseSetup ? { commitHouse: applyHouseSetup } : {}),
         close: (opts?: { replacing?: boolean }) => this.closeSubscription(sub, opts),
       };
     } catch (err) {

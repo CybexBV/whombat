@@ -5,7 +5,12 @@
  */
 import type { QueryClient } from '@tanstack/query-core';
 import { HOUSE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
-import { clearHouseRoomBuffer, installHouseLiveMerge, invalidateHouseQueries } from '../query/house';
+import {
+  clearHouseRoomBuffer,
+  HOUSE_READS,
+  installHouseLiveMerge,
+  invalidateHouseQueries,
+} from '../query/house';
 import { sessionOps } from './managed-ops';
 import type { ApplianceSession } from './types';
 
@@ -14,13 +19,7 @@ export interface HouseWatchReporterOptions {
   queryClient?: QueryClient;
 }
 
-const HOUSE_RECONNECT_READS = [
-  'house.status',
-  'house.overview',
-  'house.room',
-  'house.device',
-  'house.scenes',
-] as const;
+const HOUSE_RECONNECT_READS = HOUSE_READS;
 
 export class HouseWatchReporter {
   private wanted: string | null = null;

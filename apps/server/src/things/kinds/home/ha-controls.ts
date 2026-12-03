@@ -700,7 +700,7 @@ export function controlsPanel(read: HaControlsRead, ctx: ControlsCtx): ThingCont
     place: 'top',
     title: 'Controls',
     meta: read.pinned ? 'Your favourites in Home Assistant' : 'Lights that are on, scenes and scripts',
-    ...(read.pinned ? {} : { hint: HINT }),
+    ...(read.pinned ? { pinned: true } : { hint: HINT }),
     groups: ordered.slice(0, 16),
     empty: read.pinned
       ? 'None of the favourites answer just now.'

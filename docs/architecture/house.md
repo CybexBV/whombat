@@ -42,11 +42,13 @@ state and people's coordinates never enter Postgres.
 - Contracts and session protocol (owner from session minor 42, `HOUSE_MINOR`; members and backup `house` category from
   session minor 44, `HOUSE_MEMBERS_MINOR`; scenes from session minor 46, `HOUSE_SCENES_MINOR`; presence, alerts, and
   stills from session minor 47, `HOUSE_PRESENCE_ALERTS_MINOR`; room screens from session minor 48,
-  `HOUSE_ROOM_SCREENS_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
+  `HOUSE_ROOM_SCREENS_MINOR`; setup preview, setup `deviceClasses` and Beaufort wind `windBft` from session minor 49,
+  `HOUSE_SETUP_PREVIEW_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 46+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
   `house.scene.run`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`, `spot`, and
-  `houseThingId`, and active members' House permissions alongside Dusty access, `house.devices`, `house.setup`,
+  `houseThingId`, and active members' House permissions alongside Dusty access, `house.devices`, `house.preview`,
+  `house.setup` with optional owner `deviceClasses`,
   `house.remove`, `house.rooms.set`, `house.devices.set` including `coldWatch`, `house.people.set`,
   `house.permissions.set`, `house.presence`, `house.presence.set`, and `house.image` listed in `EXPORT_READ_OPS`, plus
   declared `HOUSE_ERROR_CODES` returned in `details.code` on pre-commit refusals),
@@ -361,6 +363,14 @@ form:
   and reconnects keep `cancelRefetch: false`. `HouseWatchReporter` flushes again whenever an in-flight watch ends unsent
   while the session is open and the wanted room differs from what the server was told, and every session ready (new or
   resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
+- The owner's screens (`apps/web/src/features/house/`, `apps/mobile/src/screens/house/`) subscribe to the `house`
+  topic only while a House screen is open and re-read on opening. `packages/client/src/house/sheet.ts` decides for
+  both what a room sheet shows (lights, blinds and windows, temperature, controls, then each reading device under its
+  own name), how a reading reads, and what “Add to For you” offers; `format.ts` words every status in English and
+  Dutch. Setting up reads `house.preview` once (a `GET`, every eligible source) and filters rooms and switches in the
+  app as sources are toggled. Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
+  lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
+  (`filterHaHousePanels`).
 
 ## Backup files
 

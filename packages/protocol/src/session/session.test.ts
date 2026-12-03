@@ -50,6 +50,7 @@ import {
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_ROOM_SCREENS_MINOR,
   HOUSE_SCENES_MINOR,
+  HOUSE_SETUP_PREVIEW_MINOR,
   IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
@@ -130,7 +131,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_ROOM_SCREENS_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_SETUP_PREVIEW_MINOR });
+    expect(HOUSE_SETUP_PREVIEW_MINOR).toBe(49);
     expect(HOUSE_ROOM_SCREENS_MINOR).toBe(48);
     expect(HOUSE_PRESENCE_ALERTS_MINOR).toBe(47);
     expect(HOUSE_SCENES_MINOR).toBe(46);

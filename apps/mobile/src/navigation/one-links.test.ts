@@ -133,6 +133,8 @@ describe('the shell’s addresses (AP-1351)', () => {
       ChatRoom: { path: 'chat', alias: ['chats', 'code'] },
       // Needs you takes Watch's address and the inbox's (NYL-05, NYL-09).
       NeedsYou: { path: 'needs-you', alias: ['watch', 'inbox'] },
+      // The owner's House, once a house exists.
+      House: 'house',
       Automations: 'automations',
       Settings: 'settings',
     });

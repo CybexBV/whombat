@@ -9,7 +9,7 @@ import { automations } from '../../db/schema/index';
 import { HomeAssistantBridgeEngine } from '../../house/ha-bridge';
 import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
-import { HaLivePool, setHaLivePoolForTest } from './ha-live';
+import { HaLivePool, type HaOpener, setHaLivePoolForTest } from './ha-live';
 import { bufferMessages, HA_REGISTRY_MAX_BYTES, haSession, type OpenHomeAssistantOptions } from './ha-socket';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from './home/ha-plan';
 import { KIND_MAX_BYTES } from './read';
@@ -1132,7 +1132,7 @@ describe('shared Home Assistant live socket pool', () => {
     expect(bridge2.health('hsr_grace_expire')?.answering).toBe(false);
   });
 
-  it('retries excluded entities daily and after a registry update event (not on ordinary reconnects)', async () => {
+  it('retries only named or daily excluded entities on a short-lived 4 MiB socket without dropping the shared socket, and keeps unwatched exclusions until removed from HA', async () => {
     const server = createServer();
     const wss = new WebSocketServer({ server, path: '/api/websocket' });
     cleanups.push(async () => {
@@ -1142,10 +1142,13 @@ describe('shared Home Assistant live socket pool', () => {
     });
 
     let hugeEnabled = true;
+    let entityPresent = true;
     const hugePad = 'Z'.repeat(4_500_000);
     const regEventSubs: { id: number; ws: WebSocket }[] = [];
+    let totalSocketOpens = 0;
 
     wss.on('connection', (ws) => {
+      totalSocketOpens += 1;
       ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
       ws.on('message', (raw) => {
         const m = JSON.parse(String(raw)) as Record<string, unknown>;
@@ -1165,7 +1168,9 @@ describe('shared Home Assistant live socket pool', () => {
           const a: Record<string, unknown> = {};
           for (const eid of eids) {
             if (eid === 'sensor.big') {
-              a[eid] = hugeEnabled ? { s: 'huge', a: { blob: hugePad } } : { s: 'fixed', a: {} };
+              if (entityPresent) {
+                a[eid] = hugeEnabled ? { s: 'huge', a: { blob: hugePad } } : { s: 'fixed', a: {} };
+              }
             } else {
               a[eid] = { s: 'on', a: {} };
             }
@@ -1205,7 +1210,9 @@ describe('shared Home Assistant live socket pool', () => {
     await waitFor(
       () =>
         bridge.excludedOversizedEntitiesOf('hsr_excl').includes('sensor.big') &&
-        bridge.rawStateOf('hsr_excl', 'light.ok')?.s === 'on',
+        bridge.rawStateOf('hsr_excl', 'light.ok')?.s === 'on' &&
+        pool.health(row.id)?.connected === true &&
+        regEventSubs.some((s) => s.ws.readyState === WebSocket.OPEN),
       5_000,
     );
     expect(bridge.excludedEntityRecordsOf('hsr_excl')).toEqual([
@@ -1213,37 +1220,271 @@ describe('shared Home Assistant live socket pool', () => {
     ]);
     expect(exclusionUpdates.at(-1)?.map((e) => e.entityId)).toEqual(['sensor.big']);
 
-    // An ordinary socket reconnect does NOT retry excluded entities.
+    // Track disconnects on the shared live socket after the post-exclusion socket has settled.
+    let sharedDrops = 0;
+    pool.onHealth(row.id, (h) => {
+      if (!h.connected) sharedDrops += 1;
+    });
+
+    // 1. An entity_registry_updated naming a DIFFERENT entity does NOT retry sensor.big.
+    const opensBeforeOther = totalSocketOpens;
+    const latestReg = [...regEventSubs].reverse().find((s) => s.ws.readyState === WebSocket.OPEN);
+    latestReg?.ws.send(
+      JSON.stringify({
+        id: latestReg.id,
+        type: 'event',
+        event: { data: { action: 'update', entity_id: 'sensor.unrelated' } },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 60));
+    expect(totalSocketOpens).toBe(opensBeforeOther);
+    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual(['sensor.big']);
+
+    // 2. Retrying sensor.big while STILL oversized probes on a short-lived socket and NEVER drops the shared socket!
+    nowMs += 60_000;
+    const opensBeforeOversizedProbe = totalSocketOpens;
+    latestReg?.ws.send(
+      JSON.stringify({
+        id: latestReg.id,
+        type: 'event',
+        event: { data: { action: 'update', entity_id: 'sensor.big' } },
+      }),
+    );
+    await waitFor(() => totalSocketOpens > opensBeforeOversizedProbe, 3_000);
+    await waitFor(() => bridge.excludedEntityRecordsOf('hsr_excl')[0]?.excludedAt.getTime() === nowMs, 3_000);
+    expect(sharedDrops).toBe(0);
+    expect(bridge.health('hsr_excl')?.answering).toBe(true);
+
+    // 3. An ordinary socket reconnect does NOT retry excluded entities.
+    const regCountBeforeReconnect = regEventSubs.length;
     hugeEnabled = false;
     for (const c of wss.clients) c.close();
-    await waitFor(() => bridge.health('hsr_excl')?.answering === true && regEventSubs.length >= 2, 3_000);
+    await waitFor(
+      () =>
+        pool.health(row.id)?.connected === true &&
+        regEventSubs.length > regCountBeforeReconnect &&
+        regEventSubs.some((s) => s.ws.readyState === WebSocket.OPEN),
+      3_000,
+    );
     await new Promise((r) => setTimeout(r, 60));
     expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual(['sensor.big']);
     expect(bridge.rawStateOf('hsr_excl', 'sensor.big')).toBeNull();
 
-    // A Home Assistant registry update event DOES retry excluded entities -> sensor.big recovers!
-    const latestReg = regEventSubs.at(-1);
-    latestReg?.ws.send(
-      JSON.stringify({ id: latestReg.id, type: 'event', event: { data: { action: 'update' } } }),
+    // 4. Naming sensor.big once it shrinks probes on a short-lived socket, recovers it, and NEVER drops the shared socket!
+    sharedDrops = 0;
+    const latestReg2 = [...regEventSubs].reverse().find((s) => s.ws.readyState === WebSocket.OPEN);
+    latestReg2?.ws.send(
+      JSON.stringify({
+        id: latestReg2.id,
+        type: 'event',
+        event: { data: { action: 'update', entity_id: 'sensor.big' } },
+      }),
     );
     await waitFor(() => bridge.rawStateOf('hsr_excl', 'sensor.big')?.s === 'fixed', 3_000);
     expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual([]);
     expect(exclusionUpdates.at(-1)).toEqual([]);
+    expect(sharedDrops).toBe(0);
 
-    // Seeded exclusion older than 24h is retried by retryDueExclusions (and not before 24h).
+    // 5. Unwatched exclusion stays kept while nobody watches it; pruned when HA removes it.
+    hugeEnabled = true;
     bridge.detachSource('hsr_excl');
     bridge.attachSource('hsr_excl', row, 'Home Assistant', {
       excludedEntities: [{ entityId: 'sensor.big', excludedAt: new Date(nowMs) }],
     });
-    bridge.setBaseEntities('hsr_excl', row, ['light.ok', 'sensor.big']);
+    // Base only watches light.ok (nobody watches sensor.big right now).
+    bridge.setBaseEntities('hsr_excl', row, ['light.ok']);
     await waitFor(() => bridge.rawStateOf('hsr_excl', 'light.ok')?.s === 'on', 3_000);
-    expect(bridge.retryDueExclusions('hsr_excl')).toBe(false);
     expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual(['sensor.big']);
+    expect(bridge.retryDueExclusions('hsr_excl')).toBe(false);
 
+    // Daily retry while unwatched and still oversized keeps exclusion and bumps timestamp (no shared drop).
+    nowMs += 24 * 60 * 60_000;
+    sharedDrops = 0;
+    expect(bridge.retryDueExclusions('hsr_excl')).toBe(true);
+    await waitFor(() => bridge.excludedEntityRecordsOf('hsr_excl')[0]?.excludedAt.getTime() === nowMs, 3_000);
+    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual(['sensor.big']);
+    expect(sharedDrops).toBe(0);
+
+    // Entity gone from HA (probe returns no entry) -> exclusion is pruned cleanly!
+    entityPresent = false;
     nowMs += 24 * 60 * 60_000;
     expect(bridge.retryDueExclusions('hsr_excl')).toBe(true);
-    await waitFor(() => bridge.rawStateOf('hsr_excl', 'sensor.big')?.s === 'fixed', 3_000);
-    expect(bridge.excludedOversizedEntitiesOf('hsr_excl')).toEqual([]);
+    await waitFor(() => bridge.excludedOversizedEntitiesOf('hsr_excl').length === 0, 3_000);
+    expect(sharedDrops).toBe(0);
+  });
+
+  it('first split in trigger-only follower respects the reconnect cap and keeps unwatched trigger exclusions until removed', async () => {
+    const server = createServer();
+    const wss = new WebSocketServer({ server, path: '/api/websocket' });
+    cleanups.push(async () => {
+      for (const c of wss.clients) c.terminate();
+      await new Promise<void>((r) => wss.close(() => r()));
+      await new Promise<void>((r) => server.close(() => r()));
+    });
+
+    const hugePad = 'T'.repeat(4_500_000);
+    let connections = 0;
+    let triggerHuge = true;
+    const regSubs: { id: number; ws: WebSocket }[] = [];
+    wss.on('connection', (ws) => {
+      connections += 1;
+      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (m.type === 'auth') {
+          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
+          return;
+        }
+        const id = m.id as number;
+        if (m.type === 'subscribe_events' && m.event_type === 'entity_registry_updated') {
+          regSubs.push({ id, ws });
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+          return;
+        }
+        if (m.type === 'subscribe_entities') {
+          const eids = (m.entity_ids as string[]) ?? [];
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+          const a: Record<string, unknown> = {};
+          for (const eid of eids) {
+            if (eid.startsWith('sensor.th')) {
+              a[eid] = triggerHuge ? { s: 'huge', a: { blob: hugePad } } : { s: 'ok', a: {} };
+            } else {
+              a[eid] = { s: 'off', a: {} };
+            }
+          }
+          ws.send(JSON.stringify({ id, type: 'event', event: { a } }));
+          return;
+        }
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+      });
+    });
+
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    const row = makeConnectionRow();
+    // Part 1: trigger-only follower (no House lease!) with 8 huge entities and fastReconnectMax: 2.
+    // Because halves are added BEFORE removing the culprit, the pool never goes idle and strictly caps at 1 + 2 = 3 opens!
+    let triggerDefs = [
+      {
+        triggers: Array.from({ length: 8 }, (_, i) => ({
+          kind: 'home_state',
+          connectionId: row.id,
+          entity: `sensor.th${i + 1}`,
+          to: 'on',
+        })),
+      },
+    ];
+    const services = stubServices({ getRow: () => row, triggerDefs: () => triggerDefs });
+    const pool = new HaLivePool(services, makeWsOpener(port), {
+      backoffFirstMs: 5_000,
+      backoffMaxMs: 10_000,
+      fastReconnectMax: 2,
+      fastReconnectWindowMs: 60_000,
+    });
+    setHaLivePoolForTest(services, pool);
+    cleanups.push(() => pool.close());
+
+    const triggers = new SmartHomeTriggers(services);
+    cleanups.push(() => triggers.close());
+    await triggers.tick();
+
+    await waitFor(() => connections === 3, 2_000);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(connections).toBe(3);
+
+    // Part 2: automations keep exclusions when an entity is temporarily unwatched, and prune on HA remove.
+    const services2 = stubServices({ getRow: () => row, triggerDefs: () => triggerDefs });
+    const pool2 = new HaLivePool(services2, makeWsOpener(port), {
+      backoffFirstMs: 50,
+      backoffMaxMs: 200,
+    });
+    setHaLivePoolForTest(services2, pool2);
+    cleanups.push(() => pool2.close());
+
+    triggerDefs = [
+      {
+        triggers: [
+          { kind: 'home_state', connectionId: row.id, entity: 'sensor.th1', to: 'on' },
+          { kind: 'home_state', connectionId: row.id, entity: 'binary_sensor.ok', to: 'on' },
+        ],
+      },
+    ];
+    const triggers2 = new SmartHomeTriggers(services2);
+    cleanups.push(() => triggers2.close());
+    await triggers2.tick();
+    await waitFor(() => triggers2.excludedEntities(row.id).includes('sensor.th1'), 3_000);
+
+    // Stop watching sensor.th1: exclusion is KEPT!
+    triggerDefs = [
+      { triggers: [{ kind: 'home_state', connectionId: row.id, entity: 'binary_sensor.ok', to: 'on' }] },
+    ];
+    await triggers2.tick();
+    expect(triggers2.excludedEntities(row.id)).toEqual(['sensor.th1']);
+
+    // HA removes sensor.th1 -> exclusion is pruned!
+    await waitFor(() => regSubs.length > 0, 2_000);
+    const sub = regSubs.at(-1);
+    sub?.ws.send(
+      JSON.stringify({
+        id: sub.id,
+        type: 'event',
+        event: { data: { action: 'remove', entity_id: 'sensor.th1' } },
+      }),
+    );
+    await waitFor(() => triggers2.excludedEntities(row.id).length === 0, 2_000);
+    triggerHuge = false;
+
+    // Part 3: an error result during exclusion retry backs off (~1 hour) instead of retrying every 30 s tick.
+    let nowMs = Date.parse('2026-12-03T18:00:00Z');
+    const services3 = stubServices({ getRow: () => row, triggerDefs: () => triggerDefs });
+    services3.clock = () => new Date(nowMs);
+    const pool3 = new HaLivePool(services3, makeWsOpener(port), {
+      backoffFirstMs: 50,
+      backoffMaxMs: 200,
+    });
+    setHaLivePoolForTest(services3, pool3);
+    cleanups.push(() => pool3.close());
+
+    triggerHuge = true;
+    triggerDefs = [
+      {
+        triggers: [
+          { kind: 'home_state', connectionId: row.id, entity: 'sensor.th1', to: 'on' },
+          { kind: 'home_state', connectionId: row.id, entity: 'binary_sensor.ok', to: 'on' },
+        ],
+      },
+    ];
+    const triggers3 = new SmartHomeTriggers(services3);
+    cleanups.push(() => triggers3.close());
+    await triggers3.tick();
+    await waitFor(() => triggers3.excludedEntities(row.id).includes('sensor.th1'), 3_000);
+
+    // Intercept probeEntityWithinLimit to return transient error (HA unreachable) and count attempts.
+    let probeCalls = 0;
+    pool3.probeEntityWithinLimit = async () => {
+      probeCalls += 1;
+      return { status: 'error' as const };
+    };
+
+    // Advance past the 24 h retry window so the first due retry runs and returns 'error'.
+    nowMs += 24 * 60 * 60_000 + 1_000;
+    await triggers3.tick();
+    await waitFor(() => probeCalls === 1, 2_000);
+
+    // 30 s later (and 30 min later): must NOT probe again because the error backed off for 1 hour!
+    nowMs += 30_000;
+    await triggers3.tick();
+    nowMs += 30 * 60_000;
+    await triggers3.tick();
+    // A due retry calls the probe synchronously inside tick(), so nothing to wait for here.
+    expect(triggers3.retryDueExclusions(row.id)).toBe(false);
+    expect(probeCalls).toBe(1);
+
+    // After 1 full hour from the error attempt, the next tick retries once more.
+    nowMs += 31 * 60_000;
+    await triggers3.tick();
+    await waitFor(() => probeCalls === 2, 2_000);
+    triggerHuge = false;
   });
 
   it('does not cache empty logbook answers younger than 15s and shares concurrent in-flight lookups', async () => {
@@ -1334,6 +1575,49 @@ describe('shared Home Assistant live socket pool', () => {
     expect(oldEmpty1).toEqual([]);
     expect(oldEmpty2).toEqual([]);
     expect(logbookCalls).toBe(3);
+
+    // 5. Fresh-logbook check uses Home Assistant's clock (pool's clockAheadMs), not the box's clock:
+    //    box is 30s ahead of HA (clockAheadMs = -30_000), so a change at 18:01:00 checked at box 18:01:32
+    //    is only 2s old on HA's clock (< 15s) and its empty reply must NOT be cached!
+    const skewedOpener: HaOpener = async (s, r, d, opts) => {
+      const ha = await makeWsOpener(port)(s, r, d, opts);
+      return Object.assign(ha, { clockAheadMs: -30_000 });
+    };
+    const servicesSkew = stubServices({ getRow: () => row });
+    let skewNowMs = Date.parse('2026-12-03T18:01:32Z');
+    servicesSkew.clock = () => new Date(skewNowMs);
+    const poolSkew = new HaLivePool(servicesSkew, skewedOpener);
+    setHaLivePoolForTest(servicesSkew, poolSkew);
+    cleanups.push(() => poolSkew.close());
+    const bridgeSkew = new HomeAssistantBridgeEngine(servicesSkew);
+    cleanups.push(() => bridgeSkew.close());
+    bridgeSkew.attachSource('hsr_skew', row, 'Home Assistant');
+    await waitFor(() => poolSkew.health(row.id)?.connected === true, 2_000);
+
+    const callsBeforeSkew = logbookCalls;
+    replyEntries = [];
+    const skewFirst = await bridgeSkew.fetchLogbook(
+      'hsr_skew',
+      row.id,
+      'light.keuken',
+      '2026-12-03T18:01:00.000Z',
+      'ctx_skew',
+    );
+    expect(skewFirst).toEqual([]);
+    expect(logbookCalls).toBe(callsBeforeSkew + 1);
+
+    // 4 seconds later (still 6s old on HA's clock), recorder has flushed -> second lookup queries HA and finds it!
+    skewNowMs += 4_000;
+    replyEntries = [{ entity_id: 'light.keuken', name: 'Motion rule', domain: 'automation' }];
+    const skewSecond = await bridgeSkew.fetchLogbook(
+      'hsr_skew',
+      row.id,
+      'light.keuken',
+      '2026-12-03T18:01:00.000Z',
+      'ctx_skew',
+    );
+    expect(logbookCalls).toBe(callsBeforeSkew + 2);
+    expect(skewSecond).toHaveLength(1);
   });
 });
 

@@ -372,3 +372,17 @@ describe('Settings → Connections’ pages open the phone’s own screens (phon
     ).toMatchObject({ url: 'whombat://settings/connections/connect/proxmox' });
   });
 });
+
+describe('House links on the phone', () => {
+  it('open the House tab only where it is there, a room’s link included', () => {
+    const room = { type: 'house', roomId: 'hrm_kitchen' } as const;
+    expect(routeForLink(room, null, undefined, { house: true })).toEqual({
+      name: 'Tabs',
+      params: { screen: 'House' },
+    });
+    expect(routeForLink({ type: 'house' }, null, undefined, { house: true })?.name).toBe('Tabs');
+    // A member, or an owner without a house: nothing to open here.
+    expect(routeForLink(room, null, undefined, { house: false })).toBeNull();
+    expect(routeForLink(room, null)).toBeNull();
+  });
+});

@@ -203,8 +203,16 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'home.overview',
     'watch.list',
   ],
-  // Live house updates: short-lived frames; a reconnect reads status, overview, room, device and scenes again.
-  house: ['house.status', 'house.overview', 'house.room', 'house.device', 'house.scenes'],
+  // Live house updates (session minor 42): short-lived frames; a reconnect reads every House screen again.
+  house: [
+    'house.status',
+    'house.overview',
+    'house.room',
+    'house.device',
+    'house.scenes',
+    'house.settings',
+    'house.devices',
+  ],
 };
 
 /** The open conversation's own reads, which its `conv` topic refetches for that conversation only. */

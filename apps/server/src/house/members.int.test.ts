@@ -1822,19 +1822,24 @@ describe('Whombat House members (milestone 1b)', () => {
       expect(ack2.t === 'subscribed' && ack2.denied).toEqual([]);
       await m.runtime.events.flushed();
 
-      // The next live update on this newly registered subscription must see `doors: null`, never the stale viewer.
-      noorSubRace.received.length = 0;
+      // The first live update on this newly registered subscription (the one a new subscription is sent, or the
+      // lamp's) must see `doors: null`, never the stale viewer, and no later frame may show doors either.
       fakeHa.pushState('light.living_lamp', 'off');
-      const frameAfterSubRace = await noorSubRace.waitFor(
-        (x) =>
-          x.t === 'event' && x.topic === houseTopic && (x.event as RealtimeEvent).type === 'house.update',
-      );
+      const isHouseUpdate = (x: (typeof noorSubRace.received)[number]) =>
+        x.t === 'event' && x.topic === houseTopic && (x.event as RealtimeEvent).type === 'house.update';
+      const frameAfterSubRace = await noorSubRace.waitFor(isHouseUpdate);
       expect(subHookHits).toBe(1);
       expect(
         frameAfterSubRace.t === 'event' &&
           (frameAfterSubRace.event as RealtimeEvent).type === 'house.update' &&
           (frameAfterSubRace.event as Extract<RealtimeEvent, { type: 'house.update' }>).doors,
       ).toBeNull();
+      await m.runtime.events.flushed();
+      for (const x of noorSubRace.received.filter(isHouseUpdate)) {
+        const doors =
+          x.t === 'event' ? (x.event as Extract<RealtimeEvent, { type: 'house.update' }>).doors : null;
+        expect(doors ?? null).toBeNull();
+      }
     } finally {
       m.runtime.events.setHouseViewerLookupHookForTest(null);
     }

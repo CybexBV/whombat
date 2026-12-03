@@ -81,7 +81,6 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  lazyRouteComponent,
   notFound,
   Outlet,
   type RouterHistory,
@@ -103,7 +102,6 @@ import {
 } from '@whombat/client';
 import type { FinanceView } from '@whombat/client/finance';
 import { api } from '@whombat/core/contracts';
-import type { ReactNode } from 'react';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';
 import {
@@ -111,9 +109,50 @@ import {
   validateTeamReportFormSearch,
   validateTeamReportSearch,
 } from '../features/teamReports/search';
-import { fixtureMode } from './fixtureMode';
 import { chooseBurrow } from './routing/currentBurrow';
 import { ErrorPage, NotFoundPage } from './routing/fallbacks';
+import {
+  AuditLogScreen,
+  AutomationRunScreen,
+  AutomationScreen,
+  AutomationsScreen,
+  BranchRoomScreen,
+  BrandPage,
+  CanvasesScreen,
+  CanvasScreen,
+  ChannelRoomScreen,
+  ChatRoomScreen,
+  ConnectAiScreen,
+  ConnectionsPages,
+  DeploysScreen,
+  DoneScreen,
+  ExposureScreen,
+  FeedbackIntegrationPage,
+  FeedbackNewIntegrationPage,
+  FilesScreen,
+  FilesSpaceScreen,
+  FinanceFilesScreen,
+  FinanceScreen,
+  FixtureScreenMode,
+  HousePageScreen,
+  HouseSetupScreen,
+  MobileInfoPage,
+  NeedsYouScreen,
+  NewTeamReportScreen,
+  OnboardingScreen,
+  PlaceScreen,
+  ProtectedScreen,
+  RunScreen,
+  ScreenEditorPage,
+  SearchScreen,
+  SettingsScreen,
+  TeamReportScreen,
+  TeamReportsScreen,
+  ThingScreen,
+  VaultScreen,
+  WhatsNewScreen,
+  withScreens,
+} from './routing/lazyScreens';
 import { useSearchUpdate } from './routing/navigation';
 import { useOpenBurrow } from './routing/openBurrow';
 import {
@@ -143,136 +182,7 @@ export interface RouterContext {
   services: AppServices;
 }
 
-/* Screens ---------------------------------------------------------------------------------------
-
-Every screen is in its feature's own chunk (docs/decisions/web-efficiency.md WE-01): the router loads it with its route
-(and on hover, `defaultPreload: 'intent'`), so a screen never suspends the page it replaces. `withScreens` gives a route
-component the screens' `preload` (TanStack Router awaits a route component's `preload` before rendering it). */
-
-const BranchRoomScreen = lazyRouteComponent(
-  () => import('../features/branch/BranchRoomScreen'),
-  'BranchRoomScreen',
-);
-const RunScreen = lazyRouteComponent(() => import('../features/runs/RunScreen'), 'RunScreen');
-const DeploysScreen = lazyRouteComponent(() => import('../features/deploys/DeploysScreen'), 'DeploysScreen');
-const WhatsNewScreen = lazyRouteComponent(
-  () => import('../features/whatsNew/WhatsNewScreen'),
-  'WhatsNewScreen',
-);
-const CanvasesScreen = lazyRouteComponent(
-  () => import('../features/canvas/CanvasesScreen'),
-  'CanvasesScreen',
-);
-const CanvasScreen = lazyRouteComponent(() => import('../features/canvas/CanvasScreen'), 'CanvasScreen');
-const AuditLogScreen = lazyRouteComponent(() => import('../features/audit/AuditLogScreen'), 'AuditLogScreen');
-const SettingsScreen = lazyRouteComponent(
-  () => import('../features/settings/SettingsScreen'),
-  'SettingsScreen',
-);
-const ScreenEditorPage = lazyRouteComponent(
-  () => import('../features/screens/editor/ScreenEditor'),
-  'ScreenEditorPage',
-);
-// Through fixture mode's door: a production build has no fake box to play a screen on, so the page draws nothing there
-// and ships none of the mock world.
-const FixtureScreenMode = lazyRouteComponent(async () => {
-  const mode = await fixtureMode?.screenMode();
-  return { FixtureScreenMode: mode?.FixtureScreenMode ?? NoFixtureScreen };
-}, 'FixtureScreenMode');
-function NoFixtureScreen(_: { as?: string | undefined }) {
-  return null;
-}
-const FeedbackNewIntegrationPage = lazyRouteComponent(
-  () => import('../features/feedback/IntegrationPages'),
-  'FeedbackNewIntegrationPage',
-);
-const FeedbackIntegrationPage = lazyRouteComponent(
-  () => import('../features/feedback/IntegrationPages'),
-  'FeedbackIntegrationPage',
-);
-const SearchScreen = lazyRouteComponent(() => import('../features/search/SearchScreen'), 'SearchScreen');
-const VaultScreen = lazyRouteComponent(() => import('../features/vault/VaultScreen'), 'VaultScreen');
-const FilesScreen = lazyRouteComponent(() => import('../features/files/FilesScreen'), 'FilesScreen');
-const FilesSpaceScreen = lazyRouteComponent(
-  () => import('../features/files/FilesSpaceScreen'),
-  'FilesSpaceScreen',
-);
-const FinanceFilesScreen = lazyRouteComponent(
-  () => import('../features/files/FinanceFilesScreen'),
-  'FinanceFilesScreen',
-);
-const FinanceScreen = lazyRouteComponent(() => import('../features/finance/FinanceScreen'), 'FinanceScreen');
-const AutomationsScreen = lazyRouteComponent(
-  () => import('../features/automations/AutomationsScreen'),
-  'AutomationsScreen',
-);
-const AutomationScreen = lazyRouteComponent(
-  () => import('../features/automations/AutomationScreen'),
-  'AutomationScreen',
-);
-const AutomationRunScreen = lazyRouteComponent(
-  () => import('../features/automations/AutomationRunScreen'),
-  'AutomationRunScreen',
-);
-const TeamReportsScreen = lazyRouteComponent(
-  () => import('../features/teamReports/TeamReportsScreen'),
-  'TeamReportsScreen',
-);
-const NewTeamReportScreen = lazyRouteComponent(
-  () => import('../features/teamReports/NewTeamReportScreen'),
-  'NewTeamReportScreen',
-);
-const TeamReportScreen = lazyRouteComponent(
-  () => import('../features/teamReports/TeamReportScreen'),
-  'TeamReportScreen',
-);
-const NeedsYouScreen = lazyRouteComponent(
-  () => import('../features/needsYou/NeedsYouScreen'),
-  'NeedsYouScreen',
-);
-const ConnectionsPages = lazyRouteComponent(
-  () => import('../features/settings/ConnectionsPages'),
-  'ConnectionsPages',
-);
-const DoneScreen = lazyRouteComponent(() => import('../features/home/DoneScreen'), 'DoneScreen');
-const ProtectedScreen = lazyRouteComponent(
-  () => import('../features/protected/ProtectedScreen'),
-  'ProtectedScreen',
-);
-const ChatRoomScreen = lazyRouteComponent(() => import('../features/chats/ChatRoomScreen'), 'ChatRoomScreen');
-const ChannelRoomScreen = lazyRouteComponent(
-  () => import('../features/channels/ChannelRoomScreen'),
-  'ChannelRoomScreen',
-);
-const ThingScreen = lazyRouteComponent(() => import('../features/things/ThingScreen'), 'ThingScreen');
-const PlaceScreen = lazyRouteComponent(() => import('../features/things/places/ThingPlace'), 'PlaceScreen');
-const ExposureScreen = lazyRouteComponent(
-  () => import('../features/things/exposure/ExposureScreen'),
-  'ExposureScreen',
-);
-// The Skills page of a Whombat without the skill library (AP-1261, AP-2305).
-const BrandPage = lazyRouteComponent(() => import('./pages/brand/BrandPage'), 'BrandPage');
-const MobileInfoPage = lazyRouteComponent(() => import('./pages/MobileInfoPage'), 'MobileInfoPage');
-const OnboardingScreen = lazyRouteComponent(
-  () => import('../features/onboarding/OnboardingScreen'),
-  'OnboardingScreen',
-);
-const ConnectAiScreen = lazyRouteComponent(
-  () => import('../features/first-day/ConnectAiScreen'),
-  'ConnectAiScreen',
-);
-
-/** `component` with the `preload` of the lazy screens it renders. */
-function withScreens<C extends (props: never) => ReactNode>(
-  screens: readonly { preload?: () => Promise<void> | undefined }[],
-  component: C,
-): C & { preload: () => Promise<void> } {
-  return Object.assign(component, {
-    preload: async () => {
-      await Promise.all(screens.map((screen) => screen.preload?.()));
-    },
-  });
-}
+/* Screens are declared lazily in `./routing/lazyScreens.ts` (`withScreens`). */
 
 /**
  * Who this is and their burrows (`me.get`): the session's account. A box admits only enrolled devices, so there is no
@@ -735,15 +645,6 @@ const watchRoute = createRoute({
   path: 'watch',
   beforeLoad: ({ location }) => {
     throw redirect({ href: `${INBOX_PATH}${location.searchStr}`, replace: true });
-  },
-  component: () => null,
-});
-
-const houseRoute = createRoute({
-  getParentRoute: () => burrowRoute,
-  path: 'house',
-  beforeLoad: () => {
-    throw redirect({ href: INBOX_PATH, replace: true });
   },
   component: () => null,
 });
@@ -1326,6 +1227,31 @@ const financeDossierRoute = createRoute({
   }),
 });
 
+const houseRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'house',
+  validateSearch: (raw: Record<string, unknown>): { room?: string; sheet?: 'settings' | 'tech' | 'pick' } => {
+    const room = typeof raw.room === 'string' && raw.room.trim() ? raw.room : undefined;
+    const sheet =
+      raw.sheet === 'settings' || raw.sheet === 'tech' || raw.sheet === 'pick' ? raw.sheet : undefined;
+    return { ...(room ? { room } : {}), ...(sheet ? { sheet } : {}) };
+  },
+  component: withScreens([HousePageScreen], function HouseRoute() {
+    const burrow = useOpenBurrow();
+    const search = houseRoute.useSearch();
+    return <HousePageScreen burrow={burrow} initialRoom={search.room} initialSheet={search.sheet} />;
+  }),
+});
+
+const houseSetupRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'house/setup',
+  component: withScreens([HouseSetupScreen], function HouseSetupRoute() {
+    const burrow = useOpenBurrow();
+    return <HouseSetupScreen burrow={burrow} />;
+  }),
+});
+
 // Reports to the Whombat Team (Whombat team-reports.md): the list, a new report, one report.
 const teamReportsRoute = createRoute({
   getParentRoute: () => burrowRoute,
@@ -1416,6 +1342,7 @@ export const routeTree = rootRoute.addChildren([
     financeTabRoute,
     financeDossierRoute,
     houseRoute,
+    houseSetupRoute,
     vaultRoute,
     filesRoute,
     filesDmRoute,

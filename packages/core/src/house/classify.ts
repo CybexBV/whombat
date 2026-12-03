@@ -479,10 +479,14 @@ export function effectiveClimateLimits(
   units?: {
     houseUnit: HouseTempUnit;
     capabilityUnit: HouseTempUnit;
+    /** Device step in `capabilityUnit`; when positive, a range holding no step-aligned value returns `'none'`. */
+    step?: number | null;
   },
 ): EffectiveClimateLimits {
   const capUnit = units?.capabilityUnit ?? 'C';
   const toUnit = units?.houseUnit ?? capUnit;
+  const step =
+    typeof units?.step === 'number' && Number.isFinite(units.step) && units.step > 0 ? units.step : null;
   const convertedMin =
     typeof capMin === 'number' && Number.isFinite(capMin) ? convertTemp(capMin, capUnit, toUnit) : null;
   const convertedMax =
@@ -513,6 +517,39 @@ export function effectiveClimateLimits(
   if (minTemp !== null && maxTemp !== null && minTemp > maxTemp) {
     return 'none';
   }
+
+  // If the device steps in discrete increments and no step-aligned value fits inside the effective
+  // bounds, report `'none'` so viewers are not shown a range every value of which would be refused.
+  if (step !== null) {
+    const rawLimitMin =
+      deviceLimits?.minTemp !== null && deviceLimits?.minTemp !== undefined
+        ? convertTempExact(deviceLimits.minTemp, deviceLimits.unit, capUnit)
+        : houseLimits?.minTemp !== null && houseLimits?.minTemp !== undefined
+          ? convertTempExact(houseLimits.minTemp, houseLimits.unit, capUnit)
+          : null;
+    const rawLimitMax =
+      deviceLimits?.maxTemp !== null && deviceLimits?.maxTemp !== undefined
+        ? convertTempExact(deviceLimits.maxTemp, deviceLimits.unit, capUnit)
+        : houseLimits?.maxTemp !== null && houseLimits?.maxTemp !== undefined
+          ? convertTempExact(houseLimits.maxTemp, houseLimits.unit, capUnit)
+          : null;
+    const rawMinCandidates = [rawLimitMin, capMin].filter(
+      (n): n is number => typeof n === 'number' && Number.isFinite(n),
+    );
+    const rawMaxCandidates = [rawLimitMax, capMax].filter(
+      (n): n is number => typeof n === 'number' && Number.isFinite(n),
+    );
+    const rawMin = rawMinCandidates.length > 0 ? Math.max(...rawMinCandidates) : null;
+    const rawMax = rawMaxCandidates.length > 0 ? Math.min(...rawMaxCandidates) : null;
+    if (rawMin !== null && rawMax !== null) {
+      const firstStep = Math.ceil(rawMin / step - FLOAT_EPS) * step;
+      const lastStep = Math.floor(rawMax / step + FLOAT_EPS) * step;
+      if (firstStep > lastStep + FLOAT_EPS) {
+        return 'none';
+      }
+    }
+  }
+
   return { minTemp, maxTemp, unit: toUnit };
 }
 

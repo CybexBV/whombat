@@ -10,6 +10,7 @@ import {
   codeColors,
   councilRoomColors,
   fixedColors,
+  houseColors,
   humanTones,
   statusColors,
   statusTextColors,
@@ -107,6 +108,9 @@ export function themeDeclarations(theme: ThemeName): Decl[] {
       ([name, value]): Decl => [`--${name}`, cssColor(value)],
     ),
     ...(Object.entries(councilRoomColors[theme]) as [string, string][]).map(
+      ([name, value]): Decl => [`--${themeColorCssName(name)}`, cssColor(value)],
+    ),
+    ...(Object.entries(houseColors[theme]) as [string, string][]).map(
       ([name, value]): Decl => [`--${themeColorCssName(name)}`, cssColor(value)],
     ),
   ];

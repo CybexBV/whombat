@@ -140,10 +140,11 @@ export async function insertDiscoveredDevices(
     engine: z.output<typeof HouseEngineKind>;
     devices: readonly DiscoveredDevice[];
     roomByAreaId: ReadonlyMap<string, { id: string; name: string }>;
+    classOverrides?: ReadonlyMap<string, z.output<typeof HouseDeviceClass>>;
     now: Date;
   },
 ): Promise<void> {
-  const { houseId, sourceId, engine, devices, roomByAreaId, now } = params;
+  const { houseId, sourceId, engine, devices, roomByAreaId, classOverrides, now } = params;
   if (devices.length === 0) return;
 
   const seenDeviceExts = new Set<string>();
@@ -158,7 +159,9 @@ export async function insertDiscoveredDevices(
     const placement: z.output<typeof HouseDevicePlacement> =
       dev.defaultPlacement === 'technical' ? 'technical' : matchedRoom ? 'room' : 'unplaced';
     const roomId = placement === 'room' && matchedRoom ? matchedRoom.id : null;
-    const deviceClass = initialClassForDevice(dev, placement, matchedRoom?.name ?? null, engine);
+    const override = classOverrides?.get(dev.externalId);
+    const deviceClass = override ?? initialClassForDevice(dev, placement, matchedRoom?.name ?? null, engine);
+    const ownerSetClass = override !== undefined;
     const deviceId = newId('houseDevice');
 
     deviceValues.push({
@@ -174,7 +177,7 @@ export async function insertDiscoveredDevices(
       nameNumber: dev.nameNumber ?? null,
       ownerSetName: false,
       deviceClass,
-      ownerSetClass: false,
+      ownerSetClass,
       hidden: false,
       climateLimits: null,
       externalId: dev.externalId,

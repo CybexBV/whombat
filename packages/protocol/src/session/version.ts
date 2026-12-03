@@ -147,9 +147,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * Whombat House presence (`house.presence`, `house.presence.set`, `spot`, `people`), house alerts (`alerts`,
  * `coldWatch`, `house_alert` pushes and `HouseLink`), and camera stills (`house.image` via export stream); minor 48
  * adds Whombat House room screens (`house.roomScreens.*`, `screen.house.*`, `welcome.screenKind`, room-screen enrollment
- * via `enroll.display.status`, and read-only room-scoped `house` subscriptions).
+ * via `enroll.display.status`, and read-only room-scoped `house` subscriptions); minor 49 adds House setup preview
+ * (`house.preview`), initial `deviceClasses` on `house.setup`, and Beaufort wind force (`windBft`) on outside weather.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 48 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 49 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -297,6 +298,12 @@ export const HOUSE_PRESENCE_ALERTS_MINOR = 47;
  * `welcome.screenKind`, and read-only room-scoped `house` subscriptions).
  */
 export const HOUSE_ROOM_SCREENS_MINOR = 48;
+
+/**
+ * Session protocol minor (major 5) adding House setup preview (`house.preview`), initial `deviceClasses` on
+ * `house.setup`, and optional Beaufort wind force (`windBft`) on the House summary's outside weather.
+ */
+export const HOUSE_SETUP_PREVIEW_MINOR = 49;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

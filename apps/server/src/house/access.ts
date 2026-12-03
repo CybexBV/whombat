@@ -4,8 +4,9 @@
  * Owners see House from `HOUSE_MINOR` (42); members see House from `HOUSE_MEMBERS_MINOR` (44) when the
  * owner granted them `see` in `house_permissions`. Management ops stay strictly owner-only (never admins). Apps below
  * `HOUSE_SCENES_MINOR` (46) receive no Whombat scenes, and apps below `HOUSE_PRESENCE_ALERTS_MINOR` (47) omit presence,
- * alerts, and camera stills. `houseViewerForPrincipal` resolves the same viewer outside a session, so Dusty's house
- * tools and committed taps follow each person's exact House permissions.
+ * alerts, and camera stills; apps below `HOUSE_SETUP_PREVIEW_MINOR` (49) get no setup preview or Beaufort wind.
+ * `houseViewerForPrincipal` resolves the same viewer outside a session, so Dusty's house tools and committed taps
+ * follow each person's exact House permissions.
  */
 import {
   EMPTY_HOUSE_PERMISSIONS,
@@ -19,6 +20,7 @@ import {
   HOUSE_MINOR,
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_SCENES_MINOR,
+  HOUSE_SETUP_PREVIEW_MINOR,
 } from '@whombat/protocol/session';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
@@ -98,6 +100,11 @@ export async function memberHousePermissions(
     );
   if (!row) return { ...EMPTY_HOUSE_PERMISSIONS };
   return normalizeHousePermissions(row.permissions);
+}
+
+/** True when the asking app knows House setup preview and Beaufort wind fields (minor 49). */
+export function protocolKnowsHousePreview(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_SETUP_PREVIEW_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

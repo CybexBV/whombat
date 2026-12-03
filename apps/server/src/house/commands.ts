@@ -24,6 +24,7 @@ import {
   HousePosition,
   HouseRoomDraft,
   HouseRoomId,
+  HouseSetupDeviceClassChoice,
   HouseSourceId,
   HouseSpot,
   HouseTempUnit,
@@ -154,6 +155,7 @@ export const houseSetup = defineCommand({
   schema: z.object({
     name: z.string().trim().min(1).max(80),
     sources: z.array(SetupSourceInput).max(20).default([]),
+    deviceClasses: z.array(HouseSetupDeviceClassChoice).max(200).optional(),
   }),
   async apply(tx, ctx, input) {
     await requireOwnerActor(tx, ctx);
@@ -297,6 +299,15 @@ export const houseSetup = defineCommand({
       await insertChunked(roomValues, INSERT_CHUNK_SIZE, (chunk) => tx.insert(houseRooms).values(chunk));
     }
 
+    // Index optional owner classifications from setup preview by connectionId + externalId.
+    const overridesByConn = new Map<string, Map<string, z.output<typeof HouseDeviceClass>>>();
+    for (const choice of input.deviceClasses ?? []) {
+      const m =
+        overridesByConn.get(choice.connectionId) ?? new Map<string, z.output<typeof HouseDeviceClass>>();
+      m.set(choice.externalId, choice.deviceClass);
+      overridesByConn.set(choice.connectionId, m);
+    }
+
     // Insert sources, devices, capabilities and HA people mappings.
     for (const src of input.sources) {
       await tx.insert(houseSources).values({
@@ -320,6 +331,7 @@ export const houseSetup = defineCommand({
         engine: src.engine,
         devices: src.discovery.devices,
         roomByAreaId,
+        classOverrides: overridesByConn.get(src.connectionId),
         now: ctx.now,
       });
       await upsertDiscoveredPeople(tx, houseId, src.sourceId, src.discovery.people, ctx.now);

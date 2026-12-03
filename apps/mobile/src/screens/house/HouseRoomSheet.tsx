@@ -1,0 +1,780 @@
+import {
+  formatHouseError,
+  formatHouseHvacMode,
+  formatHouseName,
+  formatHousePower,
+  formatHouseReadingRow,
+  formatHouseSourceNotAnswering,
+  formatHouseStatus,
+  formatHouseTemp,
+  houseRefusal,
+  houseRoomSheetEmpty,
+  houseRoomSheetSections,
+} from '@whombat/client/house';
+import {
+  useHouseAct,
+  useHouseDevicePages,
+  useHouseRoomWatch,
+  useHouseTapState,
+} from '@whombat/client/house/react';
+import type { HouseWatchReporter } from '@whombat/client/session';
+import type { Principal, ProjectedHouseCapability, ProjectedHouseDevice } from '@whombat/core';
+import { Fragment, useEffect, useState } from 'react';
+import { ScrollView, Switch, View } from 'react-native';
+import { PrincipalAvatar, WhombatAvatar } from '../../avatars/Avatars';
+import { useI18n, useMobileT } from '../../i18n';
+import { Text } from '../../theme/Text';
+import { useTheme } from '../../theme/theme';
+import { ChevronLeft, Minus, Plus } from '../../ui/icons';
+import { Button } from '../../ui/primitives';
+import { Sheet } from '../../ui/sheet';
+import { Touchable } from '../../ui/Touchable';
+import { HouseSectionLabel, roomIconComponent } from './HouseIcons';
+import { houseLightLine } from './lightLine';
+
+export function formatReadingValue(cap: ProjectedHouseCapability, locale: string): string {
+  const s = cap.state;
+  if (!s.available) return formatHouseStatus({ kind: 'unavailable' }, locale);
+  if (s.temperature != null) {
+    return formatHouseTemp(s.temperature, cap.meta.unit === '°F' ? 'F' : 'C');
+  }
+  if (s.powerW != null) return formatHousePower(s.powerW);
+  if (typeof s.value === 'number') {
+    return formatHouseStatus(
+      { kind: 'reading', value: s.value, ...(s.unit ? { unit: s.unit } : {}) },
+      locale,
+    );
+  }
+  if (typeof s.value === 'string' && s.value.trim()) return s.value;
+  if (typeof s.value === 'boolean') return formatHouseStatus({ kind: s.value ? 'on' : 'off' }, locale);
+  if (s.on != null) return formatHouseStatus({ kind: s.on ? 'on' : 'off' }, locale);
+  return formatHouseStatus({ kind: 'unavailable' }, locale);
+}
+
+/** Paged readings list for a single device (room device or Technical device). */
+export function HouseDeviceDetailView({
+  burrow,
+  deviceId,
+  onBack,
+}: {
+  burrow: string;
+  deviceId: string;
+  onBack: () => void;
+}) {
+  const { rawLocale } = useI18n();
+  const locale = rawLocale ?? 'en';
+  const { t } = useMobileT();
+  const theme = useTheme();
+  const detail = useHouseDevicePages(burrow, deviceId);
+  const name = detail.device
+    ? formatHouseName(detail.device.name, detail.device.nameKey, detail.device.nameNumber, null, locale)
+    : t('house.moreDetail');
+
+  return (
+    <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Touchable
+          onPress={onBack}
+          feedback="wash"
+          ringRadius={10}
+          accessibilityRole="button"
+          accessibilityLabel={t('house.device.backToRoom')}
+          style={{
+            minWidth: 44,
+            minHeight: 44,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: theme.colors.line2,
+            backgroundColor: theme.colors.sf,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <ChevronLeft size={20} color={theme.colors.ink} strokeWidth={1.9} />
+        </Touchable>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text size={19} weight={700} numberOfLines={1}>
+            {name}
+          </Text>
+          <Text size={13} color={theme.colors.mut}>
+            {t('house.device.count', { count: detail.totalReadings })}
+          </Text>
+        </View>
+      </View>
+
+      <HouseSectionLabel>{t('house.device.allReadings')}</HouseSectionLabel>
+
+      {detail.isLoading ? (
+        <Text size={14} color={theme.colors.mut}>
+          {t('house.loading')}
+        </Text>
+      ) : (
+        <View>
+          {detail.allReadings.map((cap, idx) => (
+            <View
+              key={cap.id}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                paddingVertical: 11,
+                borderTopWidth: idx === 0 ? 0 : 1,
+                borderTopColor: theme.colors.line,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text size={15} weight={600}>
+                  {formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale)}
+                </Text>
+                {cap.meta.deviceClass ? (
+                  <Text size={12.5} color={theme.colors.mut}>
+                    {cap.meta.deviceClass}
+                  </Text>
+                ) : null}
+              </View>
+              <Text mono size={14} color={theme.colors.mut}>
+                {formatReadingValue(cap, locale)}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
+
+      {detail.hasMore ? (
+        <Button
+          label={t('house.device.loadMore')}
+          variant="secondary"
+          busy={detail.isFetching}
+          onPress={detail.more}
+        />
+      ) : null}
+    </ScrollView>
+  );
+}
+
+export interface HouseRoomSheetProps {
+  burrow: string;
+  roomId: string | null;
+  groupName?: string | undefined;
+  assistantName: string;
+  agent?: Principal | undefined;
+  meName?: string | undefined;
+  reporter: HouseWatchReporter | null;
+  onClose: () => void;
+  onToast: (message: string) => void;
+}
+
+export function HouseRoomSheet({
+  burrow,
+  roomId,
+  groupName,
+  assistantName,
+  agent,
+  meName,
+  reporter,
+  onClose,
+  onToast,
+}: HouseRoomSheetProps) {
+  const { rawLocale } = useI18n();
+  const locale = rawLocale ?? 'en';
+  const { t } = useMobileT();
+  const theme = useTheme();
+  const roomQuery = useHouseRoomWatch(burrow, roomId, reporter);
+  const act = useHouseAct(burrow);
+  const taps = useHouseTapState();
+  const [detailDeviceId, setDetailDeviceId] = useState<string | null>(null);
+  const [pickingModeCapId, setPickingModeCapId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!roomId) {
+      setDetailDeviceId(null);
+      setPickingModeCapId(null);
+    }
+  }, [roomId]);
+
+  const room = roomQuery.room;
+  const downSource = roomQuery.sourcesNotAnswering[0] ?? null;
+  const downWords = downSource ? formatHouseSourceNotAnswering(downSource, locale) : null;
+  const stale = Boolean(room?.stale || downSource);
+
+  const sections = houseRoomSheetSections(roomQuery.devices);
+  const { lights, covers, climates, controls, readings } = sections;
+  // Devices whose own section has no More detail of its own (a light, a thermostat) get one after the sections.
+  const readingDeviceIds = new Set(readings.map((r) => r.device.id));
+  const devicesWithExtra = roomQuery.devices.filter(
+    (d) => d.extraReadingCount > 0 && !readingDeviceIds.has(d.id),
+  );
+
+  const runAction = async (
+    key: string,
+    device: ProjectedHouseDevice,
+    cap: ProjectedHouseCapability,
+    optimistic: unknown,
+    action: Parameters<typeof act.mutateAsync>[0]['action'],
+  ) => {
+    try {
+      const res = await taps.run(key, optimistic, () =>
+        act.mutateAsync({ deviceId: device.id, capabilityId: cap.id, action }),
+      );
+      if (res && res.outcome !== 'done') {
+        onToast(formatHouseError(res.errorCode, locale));
+      }
+    } catch (err) {
+      const ref = houseRefusal(err);
+      onToast(formatHouseError(ref?.code, locale, { reason: ref?.reason }));
+    }
+  };
+
+  const RoomIcon = roomIconComponent(room?.icon);
+  const subParts = [
+    groupName,
+    room?.temperature != null ? formatHouseTemp(room.temperature, room.tempUnit) : null,
+    downWords?.lastHeard,
+  ].filter(Boolean);
+
+  return (
+    <Sheet visible={Boolean(roomId)} onClose={onClose} label={room?.name ?? t('house.rooms')} maxHeight="90%">
+      {detailDeviceId ? (
+        <HouseDeviceDetailView
+          burrow={burrow}
+          deviceId={detailDeviceId}
+          onBack={() => setDetailDeviceId(null)}
+        />
+      ) : (
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 16 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 11,
+                backgroundColor: theme.colors.sf2,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <RoomIcon size={20} color={theme.colors.ink2} strokeWidth={1.8} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text size={22} weight={700} numberOfLines={1}>
+                {room?.name ?? t('house.loading')}
+              </Text>
+              {subParts.length > 0 ? (
+                <Text size={13} color={theme.colors.mut}>
+                  {subParts.join(' · ')}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+
+          {roomQuery.isLoading && !room ? (
+            <Text size={14} color={theme.colors.mut}>
+              {t('house.loading')}
+            </Text>
+          ) : null}
+
+          <View style={{ gap: 16, opacity: stale ? 0.55 : 1 }}>
+            {lights.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <HouseSectionLabel>{t('house.room.lights')}</HouseSectionLabel>
+                <View>
+                  {lights.map(({ device, cap }, idx) => {
+                    const tap = taps.entries[cap.id];
+                    const isOn =
+                      typeof tap?.optimistic === 'boolean' ? tap.optimistic : cap.state.on === true;
+                    const name = formatHouseName(
+                      cap.name || device.name,
+                      cap.nameKey ?? device.nameKey,
+                      cap.nameNumber ?? device.nameNumber,
+                      cap.phase,
+                      locale,
+                    );
+                    const causeText = houseLightLine(cap, isOn, locale, meName);
+                    const tapErr =
+                      tap?.outcome?.kind === 'failed'
+                        ? formatHouseError(tap.outcome.errorCode, locale, { reason: tap.outcome.reason })
+                        : null;
+                    const subtitle = tap?.pending ? t('house.loading') : (tapErr ?? causeText);
+                    return (
+                      <View
+                        key={cap.id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          paddingVertical: 10,
+                          borderTopWidth: idx === 0 ? 0 : 1,
+                          borderTopColor: theme.colors.line,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text size={15} weight={600}>
+                            {name}
+                          </Text>
+                          <Text
+                            size={12.5}
+                            color={tapErr ? theme.colors.bad : isOn ? theme.house.litInk : theme.colors.mut}
+                          >
+                            {subtitle}
+                          </Text>
+                        </View>
+                        {!stale && cap.canAct && cap.available && !cap.state.stale ? (
+                          <Switch
+                            style={{ minHeight: 44 }}
+                            value={isOn}
+                            disabled={Boolean(tap?.pending)}
+                            accessibilityLabel={name}
+                            onValueChange={(next) =>
+                              void runAction(cap.id, device, cap, next, {
+                                kind: next ? 'turn_on' : 'turn_off',
+                              })
+                            }
+                          />
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            {covers.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <HouseSectionLabel>{t('house.room.blinds')}</HouseSectionLabel>
+                <View>
+                  {covers.map(({ device, cap }, idx) => {
+                    const tap = taps.entries[cap.id];
+                    const name = formatHouseName(
+                      cap.name || device.name,
+                      cap.nameKey ?? device.nameKey,
+                      cap.nameNumber ?? device.nameNumber,
+                      cap.phase,
+                      locale,
+                    );
+                    const statusLabel = cap.state.coverState
+                      ? formatHouseStatus(
+                          {
+                            kind: 'cover',
+                            state: cap.state.coverState,
+                            ...(cap.state.position != null ? { position: cap.state.position } : {}),
+                          },
+                          locale,
+                        )
+                      : formatHouseStatus({ kind: 'unavailable' }, locale);
+                    const canMove = !stale && cap.canAct && cap.available && !cap.state.stale;
+                    const busy = Boolean(tap?.pending);
+                    return (
+                      <View
+                        key={cap.id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          paddingVertical: 10,
+                          borderTopWidth: idx === 0 ? 0 : 1,
+                          borderTopColor: theme.colors.line,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text size={15} weight={600}>
+                            {name}
+                          </Text>
+                          <Text size={12.5} color={theme.colors.mut}>
+                            {busy ? t('house.loading') : statusLabel}
+                          </Text>
+                        </View>
+                        {canMove ? (
+                          <View style={{ flexDirection: 'row', gap: 6 }}>
+                            <Button
+                              label={t('house.room.close')}
+                              variant="secondary"
+                              disabled={busy}
+                              onPress={() =>
+                                void runAction(cap.id, device, cap, 'closed', {
+                                  kind: 'set_cover',
+                                  command: 'close',
+                                })
+                              }
+                            />
+                            {cap.meta.supportsStop !== false ? (
+                              <Button
+                                label={t('house.room.stop')}
+                                variant="secondary"
+                                disabled={busy}
+                                onPress={() =>
+                                  void runAction(cap.id, device, cap, 'stopped', {
+                                    kind: 'set_cover',
+                                    command: 'stop',
+                                  })
+                                }
+                              />
+                            ) : null}
+                            {cap.state.coverState === 'closed' ? (
+                              <Button
+                                label={t('house.room.open')}
+                                variant="secondary"
+                                disabled={busy}
+                                onPress={() =>
+                                  void runAction(cap.id, device, cap, 'open', {
+                                    kind: 'set_cover',
+                                    command: 'open',
+                                  })
+                                }
+                              />
+                            ) : null}
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            {climates.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <HouseSectionLabel>{t('house.room.temperature')}</HouseSectionLabel>
+                <View>
+                  {climates.map(({ device, cap }, idx) => {
+                    const tap = taps.entries[cap.id];
+                    const modeTap = taps.entries[`${cap.id}:mode`];
+                    const unit = cap.meta.unit === '°F' ? 'F' : 'C';
+                    const step = cap.meta.step ?? (unit === 'F' ? 1 : 0.5);
+                    const min = cap.climateLimits?.minTemp ?? cap.meta.min ?? 5;
+                    const max = cap.climateLimits?.maxTemp ?? cap.meta.max ?? 30;
+                    const current = cap.state.temperature ?? room?.temperature ?? null;
+                    const target =
+                      typeof tap?.optimistic === 'number'
+                        ? tap.optimistic
+                        : (cap.state.targetTemp ?? current ?? 20);
+                    const currentMode =
+                      typeof modeTap?.optimistic === 'string'
+                        ? modeTap.optimistic
+                        : (cap.state.hvacMode ?? 'heat');
+                    const modes = cap.meta.hvacModes ?? [];
+                    const canStep = !stale && cap.canAct && cap.available && !cap.state.stale;
+                    const canMode = !stale && Boolean(cap.canActMode) && cap.available && !cap.state.stale;
+                    const nowLine =
+                      current != null
+                        ? t('house.room.tempNow', { temp: formatHouseTemp(current, unit, { decimals: 1 }) })
+                        : formatHouseTemp(target, unit, { decimals: 1 });
+                    // What heats the room, as the source names it (“Floor heating”).
+                    const climateSub = formatHouseName(
+                      device.name,
+                      device.nameKey,
+                      device.nameNumber,
+                      null,
+                      locale,
+                    );
+                    const stepTemp = (delta: number) => {
+                      const next = Math.round((target + delta) * 10) / 10;
+                      if (next < min || next > max) return;
+                      void runAction(cap.id, device, cap, next, {
+                        kind: 'set_temperature',
+                        temperature: next,
+                      });
+                    };
+                    const pickingMode = pickingModeCapId === cap.id;
+                    return (
+                      <Fragment key={cap.id}>
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                            paddingVertical: 10,
+                            borderTopWidth: idx === 0 ? 0 : 1,
+                            borderTopColor: theme.colors.line,
+                          }}
+                        >
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text size={15} weight={600}>
+                              {nowLine}
+                            </Text>
+                            <Text size={12.5} color={theme.colors.mut}>
+                              {climateSub}
+                            </Text>
+                          </View>
+                          {canStep ? (
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                              <Touchable
+                                disabled={Boolean(tap?.pending) || target - step < min}
+                                onPress={() => stepTemp(-step)}
+                                feedback="wash"
+                                ringRadius={10}
+                                accessibilityRole="button"
+                                accessibilityLabel={t('house.room.cooler')}
+                                style={{
+                                  minWidth: 44,
+                                  minHeight: 44,
+                                  borderRadius: 10,
+                                  borderWidth: 1,
+                                  borderColor: theme.colors.line2,
+                                  backgroundColor: theme.colors.bg,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <Minus size={18} color={theme.colors.ink} strokeWidth={2} />
+                              </Touchable>
+                              <Text mono size={14} weight={500} style={{ minWidth: 50, textAlign: 'center' }}>
+                                {formatHouseTemp(target, unit, { decimals: 1 })}
+                              </Text>
+                              <Touchable
+                                disabled={Boolean(tap?.pending) || target + step > max}
+                                onPress={() => stepTemp(step)}
+                                feedback="wash"
+                                ringRadius={10}
+                                accessibilityRole="button"
+                                accessibilityLabel={t('house.room.warmer')}
+                                style={{
+                                  minWidth: 44,
+                                  minHeight: 44,
+                                  borderRadius: 10,
+                                  borderWidth: 1,
+                                  borderColor: theme.colors.line2,
+                                  backgroundColor: theme.colors.bg,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <Plus size={18} color={theme.colors.ink} strokeWidth={2} />
+                              </Touchable>
+                            </View>
+                          ) : (
+                            <Text mono size={14} color={theme.colors.mut}>
+                              {t('house.room.setTo', {
+                                temp: formatHouseTemp(target, unit, { decimals: 1 }),
+                              })}
+                            </Text>
+                          )}
+                        </View>
+                        {modes.length > 0 ? (
+                          <View
+                            style={{
+                              gap: 10,
+                              paddingVertical: 10,
+                              borderTopWidth: 1,
+                              borderTopColor: theme.colors.line,
+                            }}
+                          >
+                            <View
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 10,
+                              }}
+                            >
+                              <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text size={15} weight={600}>
+                                  {t('house.room.mode')}
+                                </Text>
+                                <Text size={12.5} color={theme.colors.mut}>
+                                  {formatHouseHvacMode(currentMode, locale)}
+                                </Text>
+                              </View>
+                              <Button
+                                label={t('house.forYouChange')}
+                                variant="secondary"
+                                disabled={!canMode || Boolean(modeTap?.pending)}
+                                onPress={() => setPickingModeCapId((cur) => (cur === cap.id ? null : cap.id))}
+                              />
+                            </View>
+                            {pickingMode && canMode ? (
+                              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                                {modes.map((m) => (
+                                  <Button
+                                    key={m}
+                                    label={formatHouseHvacMode(m, locale)}
+                                    variant={currentMode === m ? 'primary' : 'secondary'}
+                                    disabled={Boolean(modeTap?.pending)}
+                                    onPress={() => {
+                                      setPickingModeCapId(null);
+                                      void runAction(`${cap.id}:mode`, device, cap, m, {
+                                        kind: 'set_climate_mode',
+                                        mode: m,
+                                      });
+                                    }}
+                                  />
+                                ))}
+                              </View>
+                            ) : null}
+                          </View>
+                        ) : null}
+                      </Fragment>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            {controls.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <HouseSectionLabel>{t('house.room.controls')}</HouseSectionLabel>
+                <View>
+                  {controls.map(({ device, cap }, idx) => {
+                    const tap = taps.entries[cap.id];
+                    const isOn =
+                      typeof tap?.optimistic === 'boolean' ? tap.optimistic : cap.state.on === true;
+                    const name = formatHouseName(
+                      cap.name || device.name,
+                      cap.nameKey ?? device.nameKey,
+                      cap.nameNumber ?? device.nameNumber,
+                      cap.phase,
+                      locale,
+                    );
+                    const canDo = !stale && cap.canAct && cap.available && !cap.state.stale;
+                    return (
+                      <View
+                        key={cap.id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          paddingVertical: 10,
+                          borderTopWidth: idx === 0 ? 0 : 1,
+                          borderTopColor: theme.colors.line,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text size={15} weight={600}>
+                            {name}
+                          </Text>
+                          <Text size={12.5} color={theme.colors.mut}>
+                            {formatReadingValue(cap, locale)}
+                          </Text>
+                        </View>
+                        {canDo ? (
+                          cap.kind === 'button' ? (
+                            <Button
+                              label={t('house.room.press')}
+                              variant="secondary"
+                              disabled={Boolean(tap?.pending)}
+                              onPress={() => void runAction(cap.id, device, cap, true, { kind: 'press' })}
+                            />
+                          ) : (
+                            <Switch
+                              style={{ minHeight: 44 }}
+                              value={isOn}
+                              disabled={Boolean(tap?.pending)}
+                              accessibilityLabel={name}
+                              onValueChange={(next) =>
+                                void runAction(cap.id, device, cap, next, {
+                                  kind: next ? 'turn_on' : 'turn_off',
+                                })
+                              }
+                            />
+                          )
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            {readings.map(({ device, caps }) => (
+              <View key={device.id} style={{ gap: 6 }}>
+                <HouseSectionLabel>
+                  {formatHouseName(device.name, device.nameKey, device.nameNumber, null, locale)}
+                </HouseSectionLabel>
+                <View>
+                  {caps.map((cap, idx) => {
+                    const row = formatHouseReadingRow(cap, locale);
+                    return (
+                      <View
+                        key={cap.id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          paddingVertical: 10,
+                          borderTopWidth: idx === 0 ? 0 : 1,
+                          borderTopColor: theme.colors.line,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text size={15} weight={600}>
+                            {row.value}
+                          </Text>
+                          {row.line ? (
+                            <Text size={12.5} color={theme.colors.mut}>
+                              {row.line}
+                            </Text>
+                          ) : null}
+                        </View>
+                        {idx === 0 && device.extraReadingCount > 0 ? (
+                          <Button
+                            label={t('house.moreDetail')}
+                            variant="secondary"
+                            onPress={() => setDetailDeviceId(device.id)}
+                          />
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            ))}
+
+            {devicesWithExtra.length > 0 ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {devicesWithExtra.map((dev) => (
+                  <Button
+                    key={dev.id}
+                    label={`${formatHouseName(dev.name, dev.nameKey, dev.nameNumber, null, locale)} · ${t('house.moreDetail')}`}
+                    variant="secondary"
+                    onPress={() => setDetailDeviceId(dev.id)}
+                  />
+                ))}
+              </View>
+            ) : null}
+
+            {!roomQuery.isLoading && houseRoomSheetEmpty(sections) ? (
+              <Text size={14} color={theme.colors.mut}>
+                {t('house.room.empty')}
+              </Text>
+            ) : null}
+
+            {roomQuery.hasMore ? (
+              <Button
+                label={t('house.room.loadMore')}
+                variant="secondary"
+                busy={roomQuery.isFetching}
+                onPress={roomQuery.more}
+              />
+            ) : null}
+
+            {room && !stale ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingHorizontal: 14,
+                  paddingVertical: 12,
+                  borderRadius: 12,
+                  backgroundColor: theme.colors.sf,
+                  borderWidth: 1,
+                  borderColor: theme.colors.line,
+                }}
+              >
+                {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
+                <Text size={13.5} color={theme.colors.mut} style={{ flex: 1 }}>
+                  {t('house.room.askNote', { assistant: assistantName, room: room.name })}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        </ScrollView>
+      )}
+    </Sheet>
+  );
+}

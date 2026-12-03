@@ -22,7 +22,7 @@ import {
   newId,
   verifyEvent,
 } from '@whombat/core';
-import { HOUSE_ROOM_SCREENS_MINOR } from '@whombat/protocol/session';
+import { HOUSE_ROOM_SCREENS_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -874,9 +874,10 @@ describe('Whombat House room screens (integration)', () => {
       principal: null,
       screenKind: 'room',
     });
-    expect((roomClient.received[0] as { version: { minor: number } }).version.minor).toBe(
-      HOUSE_ROOM_SCREENS_MINOR,
-    );
+    // The room screen speaks the box's own minor, which knows room screens.
+    const welcomeMinor = (roomClient.received[0] as { version: { minor: number } }).version.minor;
+    expect(welcomeMinor).toBe(SESSION_PROTOCOL.minor);
+    expect(welcomeMinor).toBeGreaterThanOrEqual(HOUSE_ROOM_SCREENS_MINOR);
 
     // 3. Always showing: ignores desk_screens.locked_view='time', returns only Kitchen lights, blinds, safe scene, weather, camera.
     const stateRes = await roomClient.request('screen.house.state', { size: { width: 1024, height: 768 } });
