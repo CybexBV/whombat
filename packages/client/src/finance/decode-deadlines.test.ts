@@ -244,10 +244,18 @@ describe('Finance deadlines tolerant decoding (minor 40 → FINANCE_DEADLINES_MI
               daysUntil: 59,
             },
           ],
+          vatPeriods: ['2027-Q1', '2026'],
         },
       ],
     };
-    expect(F.deadlinesList.response.parse(listPayload).businesses).toHaveLength(1);
+    expect(F.deadlinesList.response.parse(listPayload).businesses[0]?.vatPeriods).toEqual([
+      '2027-Q1',
+      '2026',
+    ]);
+    const { vatPeriods: _left, ...earlier } = listPayload.businesses[0] as (typeof listPayload.businesses)[0];
+    expect(F.deadlinesList.response.parse({ ...listPayload, businesses: [earlier] }).businesses).toHaveLength(
+      1,
+    );
     expect(
       F.deadlinesSet.response.parse({ deadline: listPayload.businesses[0]?.deadlines[0] }).deadline.kind,
     ).toBe('vat');

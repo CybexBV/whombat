@@ -29,6 +29,7 @@ import {
   type StoredDeadlineFilerFacts,
   type VatHistoryFacts,
   vatHistoryFrom,
+  vatReturnPeriods,
 } from '@whombat/core/finance';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -169,8 +170,9 @@ export async function loadBusinessDeadlines(
   const businesses: FinanceBusinessDeadlines[] = [];
   const byAdmin = new Map<string, { obligations: FinanceObligation[]; deadlines: FinanceDeadlineItem[] }>();
   for (const admin of admins) {
+    const facts = toDeadlineAdminFacts(admin, histories.get(admin.id));
     const resolved = resolveBusinessDeadlines(
-      toDeadlineAdminFacts(admin, histories.get(admin.id)),
+      facts,
       deadlinesByAdmin.get(admin.id) ?? [],
       filersByAdmin.get(admin.id) ?? [],
       today,
@@ -183,6 +185,8 @@ export async function loadBusinessDeadlines(
       deadlines: options.period
         ? resolved.deadlines.filter((d) => d.period === options.period)
         : capDeadlineList(resolved.deadlines),
+      // Read from the whole dated history, so the VAT report and Settings offer the periods this box accepts.
+      vatPeriods: vatReturnPeriods(facts, today),
     });
   }
 

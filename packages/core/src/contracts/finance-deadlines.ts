@@ -19,6 +19,7 @@ import {
   FINANCE_DEADLINES_MAX,
   FinanceDeadlineItem,
   FinanceObligation,
+  VAT_RETURN_PERIODS_MAX,
 } from '../domain/finance-deadlines.js';
 import { BurrowParam, endpoint } from './endpoint.js';
 
@@ -42,6 +43,11 @@ export const FinanceBusinessDeadlines = z.object({
   obligations: z.array(FinanceObligation).max(10),
   /** Active standard VAT periods plus open and recent completed deadlines for this business. */
   deadlines: z.array(FinanceDeadlineItem).max(FINANCE_DEADLINES_MAX),
+  /**
+   * The business's VAT return periods, newest first, each by the cadence and filing in force for it (from the end of
+   * next year back to the books' first day): what the VAT report and the Settings editor offer.
+   */
+  vatPeriods: z.array(PeriodKey).max(VAT_RETURN_PERIODS_MAX).optional(),
 });
 export type FinanceBusinessDeadlines = z.infer<typeof FinanceBusinessDeadlines>;
 

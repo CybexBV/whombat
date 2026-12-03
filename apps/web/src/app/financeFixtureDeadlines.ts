@@ -38,6 +38,7 @@ import {
   type StoredDeadlineFilerFacts,
   vatPeriodOf,
   vatReturnAppliesForPeriod,
+  vatReturnPeriods,
 } from '@whombat/core/finance';
 import { dayOf, HOLD, type World } from './financeFixtureWorld';
 
@@ -162,6 +163,7 @@ export function createFixtureDeadlines(world: World, startedAt: number): Fixture
       deadlines: period
         ? resolved.deadlines.filter((d) => d.period === period)
         : capDeadlineList(resolved.deadlines),
+      vatPeriods: vatReturnPeriods(admin, today),
     };
   }
 
