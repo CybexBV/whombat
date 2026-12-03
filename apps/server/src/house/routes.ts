@@ -5,10 +5,8 @@
  * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op;
  * apps below `HOUSE_NATIVE_MINOR` get `not_found` from `house.native.*` ops.
  */
-import { api, type HouseDeviceRemoveOutcome } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
-import { houseCapabilities, houseDevices, houseRooms, houseSources, houses } from '../db/schema/index';
-import { ApiError, notFound } from '../lib/errors';
+import { api } from '@whombat/core';
+import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
 import { protocolKnowsHouse, protocolKnowsHouseNative, requireHouseOwner } from './access';
 import {
@@ -23,7 +21,6 @@ import {
   houseRoomsSet,
   houseSetup,
 } from './commands';
-import { HouseServiceRpcError } from './native-engine';
 import {
   beginHouseNativeSetup,
   cancelHouseNativeSetup,
@@ -35,7 +32,6 @@ import {
   requireHouseServiceReleaseGate,
 } from './native-setup';
 import {
-  buildSettingsDeviceItem,
   previewHouseSetup,
   readHouseDevice,
   readHouseDevices,
@@ -226,77 +222,17 @@ export const houseRoutes: RouteDef[] = [
     };
   }),
 
+  // "Remove" here hides a device from the house and never unpairs it (older apps send it); unpairing a native
+  // device is `house.native.deviceRemove`.
   route(api.house['devices.set'], async ({ services, access, body, protocolMinor }) => {
     if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
     await requireHouseOwner(services.db, access);
-
-    let nativeOutcome: { outcome: HouseDeviceRemoveOutcome; detail: string | null } | null = null;
-    if (body.remove) {
-      const [house] = await services.db
-        .select({ id: houses.id })
-        .from(houses)
-        .where(eq(houses.burrowId, access.burrow.id));
-      if (house) {
-        const [dev] = await services.db
-          .select()
-          .from(houseDevices)
-          .where(and(eq(houseDevices.id, body.deviceId), eq(houseDevices.houseId, house.id)));
-        if (dev) {
-          const [src] = await services.db
-            .select({
-              engine: houseSources.engine,
-              nativeInstanceId: houseSources.nativeInstanceId,
-              readOnly: houseSources.readOnly,
-            })
-            .from(houseSources)
-            .where(eq(houseSources.id, dev.sourceId));
-          const svc = houseServiceFor(services);
-          if (src?.engine === 'native' && src.nativeInstanceId && svc.native.isConfigured) {
-            let rm: { removed: boolean; outcome: HouseDeviceRemoveOutcome; detail: string | null };
-            try {
-              rm = await svc.native.removeDevice(src.nativeInstanceId, dev.externalId);
-            } catch (err) {
-              if (err instanceof HouseServiceRpcError) {
-                throw new ApiError('conflict', err.message, {
-                  details: { code: 'house_service_unavailable' },
-                });
-              }
-              throw err;
-            }
-            if (!rm.removed && rm.outcome === 'refused' && dev.goneAt === null) {
-              const [caps, room] = await Promise.all([
-                services.db.select().from(houseCapabilities).where(eq(houseCapabilities.deviceId, dev.id)),
-                dev.roomId
-                  ? services.db
-                      .select({ name: houseRooms.name })
-                      .from(houseRooms)
-                      .where(eq(houseRooms.id, dev.roomId))
-                  : Promise.resolve([]),
-              ]);
-              return {
-                device: buildSettingsDeviceItem(dev, caps, room[0]?.name ?? null, src.readOnly),
-                removed: false,
-                outcome: 'refused' as const,
-                detail: rm.detail,
-              };
-            }
-            if (rm.removed) {
-              nativeOutcome = { outcome: rm.outcome, detail: rm.detail };
-            }
-          }
-        }
-      }
-    }
-
-    const committed = ok(
+    return ok(
       await services.pipeline.commit(houseDevicesSet, body, {
         burrowId: access.burrow.id,
         actorId: access.principal.id,
       }),
     );
-    return nativeOutcome
-      ? { ...committed, outcome: nativeOutcome.outcome, detail: nativeOutcome.detail }
-      : committed;
   }),
 
   route(api.house['people.set'], async ({ services, access, body, protocolMinor }) => {
@@ -314,8 +250,8 @@ export const houseRoutes: RouteDef[] = [
     return readHouseNativeFound(services, access, query.integration, protocolMinor);
   }),
 
-  route(api.house['native.setupBegin'], async ({ services, access, body, protocolMinor }) => {
-    return beginHouseNativeSetup(services, access, body, protocolMinor);
+  route(api.house['native.setupBegin'], async ({ services, access, body, protocolMinor, sessionKey }) => {
+    return beginHouseNativeSetup(services, access, body, protocolMinor, sessionKey);
   }),
 
   route(api.house['native.setupContinue'], async ({ services, access, body, protocolMinor }) => {

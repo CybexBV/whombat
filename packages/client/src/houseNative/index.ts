@@ -23,12 +23,7 @@ import {
 import { api } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { formatBytes } from '@whombat/core/text';
-import {
-  HOUSE_NATIVE_DEVICES_MINOR,
-  HOUSE_NATIVE_MINOR,
-  type ProtocolVersion,
-  protocolAtLeast,
-} from '@whombat/protocol/session';
+import { HOUSE_NATIVE_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { houseRefusal } from '../house/index';
 import type { WhombatClient } from '../http/client';
 import { clientTree } from '../i18n/catalog';
@@ -79,11 +74,6 @@ export function isSingleIntegration(
 /** True when the box speaks the native setup ops (`house.native.*`). */
 export function houseNativeAvailable(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, HOUSE_NATIVE_MINOR);
-}
-
-/** True when the box unpairs single devices and lists an integration's own devices. */
-export function houseNativeDevicesAvailable(protocol: ProtocolVersion | null | undefined): boolean {
-  return protocolAtLeast(protocol, HOUSE_NATIVE_DEVICES_MINOR);
 }
 
 export interface HouseIntegrationListItem {
@@ -323,7 +313,7 @@ export function deviceRemoveText(
 
 /** The house service is still starting (the first Add a source on a box): wait and ask again, it's no error. */
 export function houseServiceStarting(err: unknown): boolean {
-  return houseRefusal(err)?.code === 'house_service_unavailable';
+  return houseRefusal(err)?.code === 'house_service_starting';
 }
 
 /** The box can't take native setups until the next update (release gate). */

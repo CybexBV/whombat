@@ -619,7 +619,8 @@ export function createHouseNativeFixtureWorld(
   const kind = options.kind ?? 'off';
   const waitMs = options.waitMs ?? 1500;
   let starting = kind === 'starting' ? (options.startingAnswers ?? 3) : 0;
-  let instances = kind === 'off' ? [] : seededInstances();
+  // `starting` is a fresh box: nothing set up yet.
+  let instances = kind === 'seeded' ? seededInstances() : [];
   const found = kind === 'off' ? [] : seededFound();
   const setups = new Map<string, FixtureSetup>();
   let seq = 0;
@@ -785,17 +786,14 @@ export function createHouseNativeFixtureWorld(
     if (method === 'GET' && matchPath(h['native.found'].path, path)) {
       if (starting > 0) {
         starting -= 1;
-        return errJson(409, 'conflict', 'Starting', { code: 'house_service_unavailable' });
+        return errJson(409, 'conflict', 'Starting', { code: 'house_service_starting' });
       }
       return json({ found, integrations: integrations() });
     }
     if (method === 'GET' && matchPath(h['native.instances'].path, path)) {
-      if (starting > 0) {
-        starting -= 1;
-        return errJson(409, 'conflict', 'Starting', { code: 'house_service_unavailable' });
-      }
+      // Like the box: the list doesn't start the house service, it says it isn't running yet.
       return json({
-        ready: true,
+        ready: starting === 0,
         paused: false,
         storeVersion: 1,
         storeFloor: 1,
@@ -847,8 +845,9 @@ export function createHouseNativeFixtureWorld(
       for (const inst of instances) {
         const d = inst.devices.find((x) => x.id === b.deviceId);
         if (!d) continue;
-        if (d.remove.outcome !== 'refused') inst.devices = inst.devices.filter((x) => x !== d);
-        return json(d.remove);
+        const removed = d.remove.outcome !== 'refused';
+        if (removed) inst.devices = inst.devices.filter((x) => x !== d);
+        return json({ removed, ...d.remove });
       }
       return errJson(404, 'not_found', 'Device not found');
     }

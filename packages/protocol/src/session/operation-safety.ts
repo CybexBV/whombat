@@ -1045,6 +1045,7 @@ const TABLE = {
   'house.native.setupCancel': NEVER,
   'house.native.instances': READ,
   'house.native.instanceRemove': DESTRUCTIVE_NEVER,
+  // Removing one native device may unpair it from its hub or controller: destructive, never resent.
   'house.native.deviceRemove': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 

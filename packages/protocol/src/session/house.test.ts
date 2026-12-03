@@ -4,7 +4,7 @@ import { HouseWatchInput, HouseWatchOutput } from './house.js';
 import { UploadTarget } from './messages.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { HOUSE_MINOR, HOUSE_NATIVE_DEVICES_MINOR, HOUSE_NATIVE_MINOR, SESSION_PROTOCOL } from './version.js';
+import { HOUSE_MINOR, HOUSE_NATIVE_MINOR, SESSION_PROTOCOL } from './version.js';
 
 const HOUSE_API_OPS = [
   'house.status',
@@ -94,12 +94,8 @@ describe('Whombat House protocol surface (minor 42)', () => {
     expect(OPERATION_SAFETY['house.native.setupCancel']).toEqual({ destructive: false, retry: 'never' });
     expect(OPERATION_SAFETY['house.native.instanceRemove']).toEqual({ destructive: true, retry: 'never' });
     expect(resendAfterNotFound('house.native.instanceRemove')).toBe(false);
-    expect(HOUSE_NATIVE_DEVICES_MINOR).toBe(54);
-    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_NATIVE_DEVICES_MINOR);
-    // Unpairing a device can't be undone and a resend could unpair a device paired again meanwhile.
     expect(OPERATION_SAFETY['house.native.deviceRemove']).toEqual({ destructive: true, retry: 'never' });
     expect(resendAfterNotFound('house.native.deviceRemove')).toBe(false);
-    expect(assistantSetting('house.native.deviceRemove')).toEqual({ access: 'none' });
     expect(API_OPERATIONS.get('house.native.setupContinue')?.secret).toBe(true);
 
     expect(

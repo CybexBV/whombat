@@ -23,13 +23,7 @@ import { HOUSE_READS, invalidateHouseQueries } from '../query/house';
 import { endpointKey, QUERY_ROOT, queryKeys } from '../query/keys';
 import { useSessionProtocol, useWhombat } from '../react/context';
 import type { ChunkSource } from '../session/types';
-import {
-  houseNativeAvailable,
-  houseNativeDevicesAvailable,
-  houseServiceStarting,
-  sendSetupFile,
-  setupGone,
-} from './index';
+import { houseNativeAvailable, houseServiceStarting, sendSetupFile, setupGone } from './index';
 
 const h = api.house;
 /** An integration's whole device list, gathered from `house.devices` pages (its own key: no single endpoint's shape). */
@@ -104,7 +98,7 @@ export function useHouseNativeDevices(
 ) {
   const { client } = useWhombat();
   const protocol = useSessionProtocol();
-  const supported = !client.session || houseNativeDevicesAvailable(protocol);
+  const supported = !client.session || houseNativeAvailable(protocol);
   const enabled = Boolean(burrow && sourceId) && supported;
   return useQuery({
     queryKey: [QUERY_ROOT, DEVICES_KEY, { burrow: burrow ?? '' }, { sourceId: sourceId ?? '' }],
@@ -125,7 +119,8 @@ export function useHouseNativeDevices(
             signal,
           }),
         );
-        devices.push(...res.devices);
+        // A box that doesn't filter by source yet answers every device: keep this integration's own.
+        devices.push(...res.devices.filter((d) => d.sourceId === sourceId));
         if (!res.nextCursor) break;
         cursor = res.nextCursor;
       }
@@ -210,6 +205,8 @@ export interface HouseSetupProblem {
   code: HouseSetupErrorCode;
   hintKey: HouseTextKey | null;
   detail: string | null;
+  /** The box's refusal code when the request itself was refused (`upload_busy`, `house_service_unavailable`). */
+  refusal?: string | null;
 }
 
 /** What a setup is for: a new integration, a device added to a single one, or setting one up again. */
@@ -353,10 +350,16 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
       return;
     }
     const message = err instanceof Error ? err.message : null;
+    const problem: HouseSetupProblem = {
+      code: 'failed',
+      hintKey: null,
+      detail: message,
+      refusal: code ?? null,
+    };
     setView((v) =>
       v.phase === 'step'
-        ? { ...v, busy: null, problem: { code: 'failed', hintKey: null, detail: message } }
-        : { phase: 'failed', why: 'request', problem: null, words: null, message },
+        ? { ...v, busy: null, problem }
+        : { phase: 'failed', why: 'request', problem, words: null, message },
     );
   }, []);
 
@@ -423,7 +426,14 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
           signal: ctrl.signal,
         });
         if (ctrl.signal.aborted) return;
-        await settle(okOrThrow(res), setup.purpose);
+        const turn = okOrThrow(res);
+        if (value.kind === 'confirm' && !value.confirmed && turn.kind === 'error' && !turn.step) {
+          // “No” to setting it up again: nothing changed, so the setup just closes.
+          state.setupId = null;
+          if (state.mounted) setView({ phase: 'idle' });
+          return;
+        }
+        await settle(turn, setup.purpose);
       } catch (err) {
         if (!ctrl.signal.aborted) failRequest(err);
       }

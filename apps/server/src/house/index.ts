@@ -15,6 +15,7 @@ import {
 } from './commands';
 import type { ExcludedEntityRecord } from './ha-bridge';
 import { syncHouseNativeMarker } from './native-marker';
+import { sweepExpiredHouseSetups, sweepHouseSetupUploads } from './native-setup';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
@@ -351,6 +352,12 @@ export function startHouseService(services: Services): void {
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
     await syncAllNativeSources(services);
+  });
+
+  // Native setups the person left: cancelled in the house service after 15 minutes, and their upload leftovers removed.
+  services.housekeeping.add('house native setups', 60_000, async () => {
+    sweepExpiredHouseSetups(services);
+    await sweepHouseSetupUploads(services);
   });
 
   services.housekeeping.add('house prune actions', PRUNE_EVERY_MS, async () => {

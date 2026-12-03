@@ -139,10 +139,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
  * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House);
  * minor 46 (provisional) is Whombat House's native house service setup (`house.native.*` ops and the
- * `house-setup-file` upload target for large setup file imports; owner only); minor 54 (provisional) is unpairing one
- * native device (`house.native.deviceRemove`) and an integration's own devices in `house.devices` (`sourceId`).
+ * `house-setup-file` upload target for large setup file imports; owner only).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 54 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 46 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -259,15 +258,10 @@ export const HOUSE_SETUP_PREVIEW_MINOR = 43;
 /**
  * Session protocol minor (major 5, provisional 46) with Whombat House's native integration setup
  * (`house.native.found`, `house.native.setupBegin`, `house.native.setupContinue`, `house.native.setupCancel`,
- * `house.native.instances`, `house.native.instanceRemove`, and the `house-setup-file` upload target).
+ * `house.native.instances`, `house.native.instanceRemove`, `house.native.deviceRemove`, and the `house-setup-file`
+ * upload target).
  */
 export const HOUSE_NATIVE_MINOR = 46;
-
-/**
- * Session protocol minor (major 5, provisional 54) with the native integrations' own pages: unpairing one device
- * (`house.native.deviceRemove`, never resent) and `house.devices` filtered to one source (`sourceId`).
- */
-export const HOUSE_NATIVE_DEVICES_MINOR = 54;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
