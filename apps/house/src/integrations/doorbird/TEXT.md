@@ -1,6 +1,6 @@
-# DoorBird setup and capability words
+# DoorBird setup words and name keys
 
-Every catalog key declared in `doorbird.textKeys`, with its English (`en`) and informal-“je” Dutch (`nl`) wording for the apps’ catalogs.
+Every setup-step key declared in `doorbird.textKeys`, with its English (`en`) and informal-“je” Dutch (`nl`) wording for the apps’ catalogs.
 
 | Key | English (`en`) | Dutch (`nl`) |
 |---|---|---|
@@ -13,8 +13,15 @@ Every catalog key declared in `doorbird.textKeys`, with its English (`en`) and i
 | `doorbird.password_hint` | The password for that DoorBird user. | Het wachtwoord van die DoorBird-gebruiker. |
 | `doorbird.port` | Port | Poort |
 | `doorbird.port_hint` | Leave at 80 unless your DoorBird uses a different local HTTP port. | Laat op 80 staan, tenzij je DoorBird een andere lokale HTTP-poort gebruikt. |
-| `doorbird.cap.doorbell` | Doorbell | Deurbel |
-| `doorbird.cap.motion` | Motion | Beweging |
-| `doorbird.cap.camera` | Camera | Camera |
-| `doorbird.cap.door_relay` | Door relay | Deurrelais |
-| `doorbird.cap.ir_light` | IR light | IR-lamp |
+
+## Name keys
+
+Generic `HOUSE_NAME_KEYS` entries added for DoorBird capabilities (`meta.nameKey`, paired with `meta.nameNumber` for numbered relays or buttons):
+
+| Name key | English (`en`) | Dutch (`nl`) |
+|---|---|---|
+| `doorbell` | Doorbell | Deurbel |
+| `motion` | Motion | Beweging |
+| `camera` | Camera | Camera |
+| `relay` | Relay | Relais |
+| `ir_light` | IR light | IR-lamp |

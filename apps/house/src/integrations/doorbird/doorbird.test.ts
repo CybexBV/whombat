@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { classifyCapability, HouseSetupStep, HouseTextKey } from '@whombat/core';
+import { classifyCapability, HOUSE_NAME_KEYS, HouseSetupStep, HouseTextKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { INTEGRATIONS } from '../index.js';
 import type { IntegrationContext } from '../integration.js';
@@ -16,7 +16,6 @@ import { collectUdpBroadcasts, parseMdnsService, parseUdpPacket, type UdpPacketI
 import { createDoorBirdIntegration, doorbird } from './index.js';
 import {
   CAMERA_CAPABILITY_KEY,
-  DOORBIRD_CAP_NAME_KEYS,
   IR_LIGHT_CAPABILITY_KEY,
   MOTION_CAPABILITY_KEY,
   relayCapabilityKey,
@@ -365,6 +364,11 @@ describe('doorbird integration contract, copy keys, and notices', () => {
     expect(noticeMd).toMatch(/observed/i);
     expect(noticeMd).toContain('_axis-video._tcp');
     expect(noticeMd).toContain('1CCAE3');
+
+    for (const nameKey of ['doorbell', 'motion', 'camera', 'relay', 'ir_light'] as const) {
+      expect(HOUSE_NAME_KEYS).toContain(nameKey);
+      expect(textMd).toContain(`\`${nameKey}\``);
+    }
   });
 });
 
@@ -728,8 +732,8 @@ describe('doorbird setup (PRIMARY_MAC_ADDR, HTTP-only, 423 lockout, refusals)', 
   });
 });
 
-describe('doorbird capability mapping (HA bridge parity & language-neutral names)', () => {
-  it('maps relays and IR light as buttons, sets matter: true only on doorbell/motion/camera, and uses key-based names', async () => {
+describe('doorbird capability mapping (HA bridge parity & shared HOUSE_NAME_KEYS)', () => {
+  it('maps relays and IR light as buttons, sets matter: true only on doorbell/motion/camera, and uses meta.nameKey from HOUSE_NAME_KEYS', async () => {
     const station = createSimulatedStation({ info: SAMPLE_INFO_D2102V });
     const ctx = station.makeContext();
     const inst = await doorbird.start(ctx, SAMPLE_CONFIG, recordEvents());
@@ -743,9 +747,10 @@ describe('doorbird capability mapping (HA bridge parity & language-neutral names
     const motion = dev.capabilities.find((c) => c.key === MOTION_CAPABILITY_KEY);
     const camera = dev.capabilities.find((c) => c.key === CAMERA_CAPABILITY_KEY);
     const relay1 = dev.capabilities.find((c) => c.key === relayCapabilityKey('1'));
+    const relay2 = dev.capabilities.find((c) => c.key === relayCapabilityKey('2'));
     const relayExt = dev.capabilities.find((c) => c.key === relayCapabilityKey('ghch1@1'));
     const irLight = dev.capabilities.find((c) => c.key === IR_LIGHT_CAPABILITY_KEY);
-    if (!doorbell || !motion || !camera || !relay1 || !relayExt || !irLight) {
+    if (!doorbell || !motion || !camera || !relay1 || !relay2 || !relayExt || !irLight) {
       throw new Error('expected all capabilities');
     }
 
@@ -754,6 +759,7 @@ describe('doorbird capability mapping (HA bridge parity & language-neutral names
     expect(motion.kind).toBe('binary');
     expect(camera.kind).toBe('camera');
     expect(relay1.kind).toBe('button');
+    expect(relay2.kind).toBe('button');
     expect(relayExt.kind).toBe('button');
     expect(irLight.kind).toBe('button');
 
@@ -762,21 +768,25 @@ describe('doorbird capability mapping (HA bridge parity & language-neutral names
     expect(motion.meta.matter).toBe(true);
     expect(camera.meta.matter).toBe(true);
     expect(relay1.meta.matter).toBe(false);
+    expect(relay2.meta.matter).toBe(false);
     expect(relayExt.meta.matter).toBe(false);
     expect(irLight.meta.matter).toBe(false);
 
-    // Language-neutral key-based capability names (never English prose), with nameKey in textKeys.
-    for (const cap of dev.capabilities) {
-      expect(cap.name.startsWith('doorbird.cap.')).toBe(true);
-      expect(cap.nameKey).toBeDefined();
-      expect(doorbird.textKeys).toContain(cap.nameKey);
-    }
-    expect(relay1.name).toBe(DOORBIRD_CAP_NAME_KEYS.doorRelay);
+    // Shared `meta.nameKey` from HOUSE_NAME_KEYS (with `meta.nameNumber` on numbered relays).
+    expect(doorbell.meta.nameKey).toBe('doorbell');
+    expect(motion.meta.nameKey).toBe('motion');
+    expect(camera.meta.nameKey).toBe('camera');
+    expect(relay1.meta.nameKey).toBe('relay');
     expect(relay1.meta.nameNumber).toBe(1);
-    expect(relayExt.name).toBe(`${DOORBIRD_CAP_NAME_KEYS.doorRelay}:ghch1@1`);
+    expect(relay2.meta.nameKey).toBe('relay');
+    expect(relay2.meta.nameNumber).toBe(2);
+    // Peripheral controller relay keeps the station's own identifier without losing it to a generic nameKey.
+    expect(relayExt.meta.nameKey).toBeUndefined();
+    expect(relayExt.name).toContain('ghch1@1');
+    expect(irLight.meta.nameKey).toBe('ir_light');
 
     // Relays stay gated behind `doors` with `doorKind: 'pulse'` in core classification.
-    for (const relay of [relay1, relayExt]) {
+    for (const relay of [relay1, relay2, relayExt]) {
       expect(relay.meta).toMatchObject({ deviceClass: 'door', doorKind: 'pulse' });
       const cls = classifyCapability({
         kind: relay.kind,

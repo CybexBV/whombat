@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import type { HouseNativeFound, HouseSetupAnswer, HouseSetupErrorCode, HouseSetupStep } from '@whombat/core';
 import type { IntegrationContext, SetupResult } from '../integration.js';
 import { type DoorBirdErrorKind, extractDoorbellParams, fetchInfo, fetchSchedules } from './client.js';
-import { DOORBIRD_CAP_NAME_KEYS, deviceKeyFor } from './model.js';
+import { deviceKeyFor } from './model.js';
 import { type DoorBirdConfig, DoorBirdConfigSchema } from './types.js';
 
 export const DOORBIRD_TEXT_KEYS = [
@@ -18,11 +18,6 @@ export const DOORBIRD_TEXT_KEYS = [
   'doorbird.password_hint',
   'doorbird.port',
   'doorbird.port_hint',
-  DOORBIRD_CAP_NAME_KEYS.doorbell,
-  DOORBIRD_CAP_NAME_KEYS.motion,
-  DOORBIRD_CAP_NAME_KEYS.camera,
-  DOORBIRD_CAP_NAME_KEYS.doorRelay,
-  DOORBIRD_CAP_NAME_KEYS.irLight,
 ] as const;
 
 interface DoorBirdSetupState {

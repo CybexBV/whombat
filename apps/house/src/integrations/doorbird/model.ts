@@ -1,6 +1,7 @@
 // Mapping from a DoorBird door station to Whombat's native house device and capabilities model.
-// Matches the Home Assistant bridge's capability kinds (`button` for relays and IR light) and uses
-// language-neutral catalog keys (`doorbird.cap.*`) so the apps phrase capability labels in EN and NL.
+// Matches the Home Assistant bridge's capability kinds (`button` for relays and IR light) and sets
+// shared `meta.nameKey` values from `HOUSE_NAME_KEYS` (with `meta.nameNumber` for numbered items) so
+// the apps translate Whombat-given names in English and Dutch.
 import type { HouseCapabilityState } from '@whombat/core';
 import type { NativeCapability, NativeDevice } from '../integration.js';
 import type { DoorBirdConfig, DoorBirdInfo } from './types.js';
@@ -9,14 +10,6 @@ export const CAMERA_CAPABILITY_KEY = 'camera';
 export const MOTION_CAPABILITY_KEY = 'motion';
 export const IR_LIGHT_CAPABILITY_KEY = 'ir_light';
 export const RELAY_CAPABILITY_PREFIX = 'relay:';
-
-export const DOORBIRD_CAP_NAME_KEYS = {
-  doorbell: 'doorbird.cap.doorbell',
-  motion: 'doorbird.cap.motion',
-  camera: 'doorbird.cap.camera',
-  doorRelay: 'doorbird.cap.door_relay',
-  irLight: 'doorbird.cap.ir_light',
-} as const;
 
 /** Stable station key: normalized 12-char MAC (`PRIMARY_MAC_ADDR` then `WIFI_MAC_ADDR`), else `host:port`. */
 export function deviceKeyFor(config: Pick<DoorBirdConfig, 'mac' | 'host' | 'port'>): string {
@@ -59,19 +52,15 @@ export function buildDoorBirdDevice(
 
   for (const param of buttons) {
     const num = buttons.length > 1 ? parsePositiveInt(param) : null;
-    const capName =
-      buttons.length === 1 || num !== null
-        ? DOORBIRD_CAP_NAME_KEYS.doorbell
-        : `${DOORBIRD_CAP_NAME_KEYS.doorbell}:${param}`;
     capabilities.push({
       key: doorbellCapabilityKey(param),
       kind: 'button',
-      name: capName,
-      nameKey: DOORBIRD_CAP_NAME_KEYS.doorbell,
+      name: buttons.length === 1 && param === '1' ? 'Doorbell' : `Doorbell ${param}`,
       readOnly: true,
       meta: {
         deviceClass: 'doorbell',
         matter: true,
+        nameKey: 'doorbell',
         ...(num !== null ? { nameNumber: num } : {}),
       },
     });
@@ -80,19 +69,17 @@ export function buildDoorBirdDevice(
   capabilities.push({
     key: MOTION_CAPABILITY_KEY,
     kind: 'binary',
-    name: DOORBIRD_CAP_NAME_KEYS.motion,
-    nameKey: DOORBIRD_CAP_NAME_KEYS.motion,
+    name: 'Motion',
     readOnly: true,
-    meta: { deviceClass: 'motion', matter: true },
+    meta: { deviceClass: 'motion', matter: true, nameKey: 'motion' },
   });
 
   capabilities.push({
     key: CAMERA_CAPABILITY_KEY,
     kind: 'camera',
-    name: DOORBIRD_CAP_NAME_KEYS.camera,
-    nameKey: DOORBIRD_CAP_NAME_KEYS.camera,
+    name: 'Camera',
     readOnly: true,
-    meta: { matter: true },
+    meta: { matter: true, nameKey: 'camera' },
   });
 
   for (const relayId of relays) {
@@ -101,17 +88,13 @@ export function buildDoorBirdDevice(
     capabilities.push({
       key: relayCapabilityKey(relayId),
       kind: 'button',
-      name:
-        relayNum !== null
-          ? DOORBIRD_CAP_NAME_KEYS.doorRelay
-          : `${DOORBIRD_CAP_NAME_KEYS.doorRelay}:${relayId}`,
-      nameKey: DOORBIRD_CAP_NAME_KEYS.doorRelay,
+      name: `Door relay ${relayId}`,
       readOnly: false,
       meta: {
         deviceClass: 'door',
         doorKind: 'pulse',
         matter: false,
-        ...(relayNum !== null ? { nameNumber: relayNum } : {}),
+        ...(relayNum !== null ? { nameKey: 'relay', nameNumber: relayNum } : {}),
       },
     });
   }
@@ -120,10 +103,9 @@ export function buildDoorBirdDevice(
   capabilities.push({
     key: IR_LIGHT_CAPABILITY_KEY,
     kind: 'button',
-    name: DOORBIRD_CAP_NAME_KEYS.irLight,
-    nameKey: DOORBIRD_CAP_NAME_KEYS.irLight,
+    name: 'IR light',
     readOnly: false,
-    meta: { matter: false },
+    meta: { matter: false, nameKey: 'ir_light' },
   });
 
   return {
@@ -193,11 +175,11 @@ export function devicesEqual(a: NativeDevice, b: NativeDevice): boolean {
       ca.key !== cb.key ||
       ca.kind !== cb.kind ||
       ca.name !== cb.name ||
-      ca.nameKey !== cb.nameKey ||
       ca.readOnly !== cb.readOnly ||
       ca.meta.deviceClass !== cb.meta.deviceClass ||
       ca.meta.doorKind !== cb.meta.doorKind ||
       ca.meta.matter !== cb.meta.matter ||
+      ca.meta.nameKey !== cb.meta.nameKey ||
       ca.meta.nameNumber !== cb.meta.nameNumber
     ) {
       return false;
