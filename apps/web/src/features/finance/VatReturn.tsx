@@ -76,12 +76,14 @@ export function VatReturn({
   const vatSchemeAware = report.vatScheme !== undefined || admin.vatSchemes !== undefined;
   const periodScheme: VatPeriodScheme | null =
     report.vatScheme ??
-    (admin.vatSchemes ? vatSchemeForRange(admin.vatSchemes, report.from, report.to, admin.vatFiling) : null);
+    (admin.vatSchemes
+      ? vatSchemeForRange(admin.vatSchemes, report.from, report.to, admin.vatFiling, admin.startDate)
+      : null);
   const noReturnsPeriod = periodScheme ? isNoVatScheme(periodScheme) : isNoVatReturns(admin.vatFiling);
   const hasKor = periodScheme
     ? periodScheme === 'kor' ||
-      (periodScheme === 'mixed' &&
-        rangeIncludesKor(admin.vatSchemes, report.from, report.to, admin.vatFiling))
+      (periodScheme === 'changed' &&
+        rangeIncludesKor(admin.vatSchemes, report.from, report.to, admin.vatFiling, admin.startDate))
     : admin.vatFiling === 'kor';
   // Read from the period key by core's rule, so a yearly return is due 31 March; none for a period that isn't one of
   // the business's own return periods or when the period is under KOR/exempt or the business files in a fiscal unity.
@@ -97,9 +99,9 @@ export function VatReturn({
             {hasKor ? ` ${t('fin.fig.vatKorLimit')}` : ''}
           </span>
         </Notice>
-      ) : periodScheme === 'mixed' ? (
+      ) : periodScheme === 'changed' ? (
         <Notice warn>
-          <span data-vat-scheme-mixed-note="">
+          <span data-vat-scheme-changed-note="">
             {t('fin.rep.vatSchemeMixedNote')}
             {hasKor ? ` ${t('fin.fig.vatKorLimit')}` : ''}
           </span>
@@ -124,7 +126,7 @@ export function VatReturn({
                 : t('fin.rep.hero.due', { date: due })}
             </div>
           ) : null}
-          {admin.vatCashScheme ? (
+          {admin.vatCashScheme && !noReturnsPeriod ? (
             <div className={pg.heroSub} data-vat-cash-note="">
               {t('fin.fig.vatCashNote')}
             </div>
@@ -140,14 +142,15 @@ export function VatReturn({
           <div className={pg.heroValue}>{fmt.whole(hero.input)}</div>
         </div>
       </section>
-      {report.incomingWaiting && report.incomingWaiting > 0 ? (
+      {/* Sales VAT still waiting on an answer belongs to a regular return, which a KOR or exempt period has not. */}
+      {!noReturnsPeriod && report.incomingWaiting && report.incomingWaiting > 0 ? (
         <Notice warn>
           <span data-vat-incoming-waiting={report.incomingWaiting}>
             {fmt.tp('fin.fig.vatIncomingWaiting', report.incomingWaiting)}
           </span>
         </Notice>
       ) : null}
-      {report.incomingOtherAnswers && report.incomingOtherAnswers > 0 ? (
+      {!noReturnsPeriod && report.incomingOtherAnswers && report.incomingOtherAnswers > 0 ? (
         <Notice>
           <span data-vat-incoming-other={report.incomingOtherAnswers}>
             {fmt.tp('fin.fig.vatIncomingOther', report.incomingOtherAnswers)}

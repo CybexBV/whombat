@@ -15,7 +15,14 @@ import type {
   FinanceStatus,
   FinanceTodoCounts,
 } from '@whombat/core';
-import { isNoVatReturns, isNoVatScheme, vatSchemeOn } from '@whombat/core/finance';
+import {
+  isNoVatReturns,
+  isNoVatScheme,
+  periodRange,
+  rangeIncludesKor,
+  vatSchemeOn,
+  vatSchemeRefDay,
+} from '@whombat/core/finance';
 import { Building2, Eye, Mail, SquareCheckBig } from 'lucide-react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
@@ -146,7 +153,8 @@ function BusinessHead({
   const { t } = fmt;
   const facts = [
     admin?.registrationId ? t('fin.kvk', { number: admin.registrationId }) : null,
-    admin && !isNoVatScheme(vatSchemeOn(admin.vatSchemes, today(), admin.vatFiling))
+    admin &&
+    !isNoVatScheme(vatSchemeOn(admin.vatSchemes, vatSchemeRefDay(today(), admin.startDate), admin.vatFiling))
       ? t(`fin.vatEvery.${admin.vatPeriod}`)
       : null,
   ].filter(Boolean);
@@ -184,6 +192,12 @@ function FiguresCard({
   const { t } = fmt;
   const navigateHref = useNavigateHref();
   const search = { admin: summary.id };
+  const noReturns = figures?.vat?.scheme === 'kor' || figures?.vat?.scheme === 'exempt';
+  const vatDays = figures?.vat ? periodRange(figures.vat.period) : null;
+  const korInPeriod =
+    !!admin &&
+    !!vatDays &&
+    rangeIncludesKor(admin.vatSchemes, vatDays.from, vatDays.to, admin.vatFiling, admin.startDate);
   return (
     <section className={fin.card} aria-label={summary.legalName} data-finance-business={summary.id}>
       <BusinessHead summary={summary} admin={admin} fmt={fmt} />
@@ -232,16 +246,21 @@ function FiguresCard({
               data-finance-tile="vat"
             >
               <span className={fin.label}>
-                {figures.vat.scheme === 'kor' || figures.vat.scheme === 'exempt'
-                  ? t('fin.fig.vat.noReturnsLabel')
-                  : t(`fin.fig.vat.${admin.vatPeriod}`)}
+                {noReturns ? t('fin.fig.vat.noReturnsLabel') : t(`fin.fig.vat.${admin.vatPeriod}`)}
               </span>
-              <span className={fin.tileV}>{whole(Math.abs(figures.vat.amount), figures.currency, fmt)}</span>
+              <span className={fin.tileV}>
+                {/* Without a regular return no “to pay” or “to claim” says the direction: the sign says it. */}
+                {whole(noReturns ? figures.vat.amount : Math.abs(figures.vat.amount), figures.currency, fmt)}
+              </span>
               <span className={fin.tileS} data-overview-vat-scheme={figures.vat.scheme}>
                 {figures.vat.scheme === 'kor'
-                  ? t(figures.vat.amount > 0 ? 'fin.fig.vatKorIncidental' : 'fin.fig.vatKorNoReturn')
+                  ? t(figures.vat.amount !== 0 ? 'fin.fig.vatKorIncidental' : 'fin.fig.vatKorNoReturn')
                   : figures.vat.scheme === 'exempt'
-                    ? t(figures.vat.amount > 0 ? 'fin.fig.vatExemptIncidental' : 'fin.fig.vatExemptNoReturn')
+                    ? t(
+                        figures.vat.amount !== 0
+                          ? 'fin.fig.vatExemptIncidental'
+                          : 'fin.fig.vatExemptNoReturn',
+                      )
                     : admin.vatFiling === 'unity'
                       ? t('fin.fig.vatUnity')
                       : figures.vat.due
@@ -249,26 +268,23 @@ function FiguresCard({
                             day: fmt.dayShort(figures.vat.due),
                           })
                         : t(figures.vat.amount < 0 ? 'fin.fig.toClaimNoDue' : 'fin.fig.toPayNoDue')}
-                {admin.vatCashScheme && figures.vat.scheme !== 'kor' && figures.vat.scheme !== 'exempt'
-                  ? ` · ${t('fin.fig.vatCashNote')}`
-                  : ''}
+                {admin.vatCashScheme && !noReturns ? ` · ${t('fin.fig.vatCashNote')}` : ''}
                 {figures.vat.toReview > 0 ? (
                   <span className={fin.tileWarn}> · {fmt.tp('fin.fig.toDecide', figures.vat.toReview)}</span>
                 ) : null}
               </span>
-              {figures.vat.scheme === 'mixed' ? (
-                <span className={fin.tileS} data-overview-vat-scheme-mixed="">
+              {figures.vat.scheme === 'changed' ? (
+                <span className={fin.tileS} data-overview-vat-scheme-changed="">
                   {t('fin.fig.vatSchemeMixed')}
                 </span>
               ) : null}
-              {admin.vatFiling === 'mixed' &&
-              figures.vat.scheme !== 'kor' &&
-              figures.vat.scheme !== 'exempt' ? (
+              {admin.vatFiling === 'mixed' && !noReturns ? (
                 <span className={fin.tileS} data-vat-mixed="">
                   {t('fin.biz.vatMixedNote')}
                 </span>
               ) : null}
-              {figures.vat.incomingWaiting && figures.vat.incomingWaiting > 0 ? (
+              {/* Sales VAT still waiting on an answer belongs to a regular return, which a KOR or exempt period has not. */}
+              {!noReturns && figures.vat.incomingWaiting && figures.vat.incomingWaiting > 0 ? (
                 <span
                   className={cx(fin.tileS, fin.tileWarn)}
                   data-vat-incoming-waiting={figures.vat.incomingWaiting}
@@ -276,7 +292,7 @@ function FiguresCard({
                   {fmt.tp('fin.fig.vatIncomingWaiting', figures.vat.incomingWaiting)}
                 </span>
               ) : null}
-              {figures.vat.incomingOtherAnswers && figures.vat.incomingOtherAnswers > 0 ? (
+              {!noReturns && figures.vat.incomingOtherAnswers && figures.vat.incomingOtherAnswers > 0 ? (
                 <span className={fin.tileS} data-vat-incoming-other={figures.vat.incomingOtherAnswers}>
                   {fmt.tp('fin.fig.vatIncomingOther', figures.vat.incomingOtherAnswers)}
                 </span>
@@ -308,7 +324,7 @@ function FiguresCard({
           </p>
         </div>
       ) : figures?.vat &&
-        (figures.vat.scheme === 'kor' || (figures.vat.scheme === 'mixed' && admin?.vatFiling === 'kor')) ? (
+        (figures.vat.scheme === 'kor' || (figures.vat.scheme === 'changed' && korInPeriod)) ? (
         <div className={fin.foot} data-overview-vat-note="kor">
           <p className={stripCss.hint}>{t('fin.fig.vatKorLimit')}</p>
         </div>

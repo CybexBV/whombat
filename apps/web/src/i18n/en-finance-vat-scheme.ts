@@ -20,6 +20,8 @@ export const EN_FINANCE_VAT_SCHEME = {
   'fin.biz.vatSchemeOverlap': 'Periods can’t overlap. Set an end date on the earlier period first.',
   'fin.biz.vatSchemeInvalidDate': 'Enter a real calendar date.',
   'fin.biz.vatSchemeEmpty': 'Add at least one VAT scheme period.',
+  'fin.biz.vatSchemeFuture': 'A change counts from today or an earlier day. Save it on the day it starts.',
+  'fin.biz.vatSinceStart': 'Since the books’ first day',
   'fin.biz.vatKorSchemeNote':
     'In KOR or wholly exempt periods, Whombat drafts purchases at the full amount with no VAT split, and books reverse-charged purchases without input VAT for an incidental return. Keep an eye on the €20,000 KOR turnover limit and update the scheme dates as soon as this business switches.',
 
@@ -29,7 +31,9 @@ export const EN_FINANCE_VAT_SCHEME = {
   'fin.look.vat_sale_in_no_returns.exempt':
     'This business is wholly exempt on this date, so a sale shouldn’t charge VAT: check or credit the invoice with your accountant.',
   'fin.look.vat_eu_goods_threshold':
-    'EU goods in a KOR or exempt period: above €10,000 a year (unless opted in), or for a new means of transport or excise goods, you file an incidental VAT return without input VAT; below €10,000, book the invoice gross with no VAT.',
+    'EU goods in a KOR or exempt period: above €10,000 a year, or always if you chose to be taxed on them or they are a new means of transport or excise goods, you file an incidental VAT return without input VAT; otherwise book the invoice gross with no VAT.',
+  'fin.look.vat_gross_in_returns':
+    'This draft puts the VAT in the cost, but the business files VAT returns on this date: split off the VAT before booking.',
   'fin.look.vat_credit_note_scheme.booked_with_vat':
     'The invoice this credit note credits was booked with split VAT: check the VAT on this credit note before booking.',
   'fin.look.vat_credit_note_scheme.unknown_invoice':
@@ -45,7 +49,7 @@ export const EN_FINANCE_VAT_SCHEME = {
   'fin.fig.vatExemptIncidental': 'Wholly exempt · incidental VAT return needed',
   'fin.fig.vatSchemeMixed': 'VAT scheme changed during this period',
   'fin.rep.vatSchemeNoReturnsNote':
-    'No regular VAT return for this period: purchases are drafted gross with no input VAT. Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return, and EU goods do above €10,000 a year (unless opted in), or always for a new means of transport or excise goods.',
+    'No regular VAT return for this period: purchases are drafted gross with no input VAT. Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return, and EU goods do above €10,000 a year, or always if you chose to be taxed on them or they are a new means of transport or excise goods.',
   'fin.rep.vatSchemeMixedNote':
     'The VAT scheme changed during this period: check which bookings belong to the standard VAT days and which belong to the KOR or exempt days.',
   'fin.rep.plNoReturnsNote':

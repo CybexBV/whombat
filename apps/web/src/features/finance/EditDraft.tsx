@@ -9,7 +9,12 @@
 import { useFinanceBankAccounts, useFinanceChange, useFinanceChart } from '@whombat/client/finance/react';
 import type { FinanceAdministration, FinanceProposal, VatCode } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { currencyExponent, isNoVatScheme, vatSchemeOn } from '@whombat/core/finance';
+import {
+  booksReverseChargeWithoutInput,
+  currencyExponent,
+  isNoVatScheme,
+  vatSchemeOn,
+} from '@whombat/core/finance';
 import { X } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -73,9 +78,10 @@ export function EditDraft({
   const [description, setDescription] = useState(proposal.description);
   const [rows, setRows] = useState<DraftRow[]>(() => draftRows(proposal.lines, suspense, locale, exponent));
   const [bad, setBad] = useState(false);
-  const noInputVat = Boolean(
-    admin && isNoVatScheme(vatSchemeOn(admin.vatSchemes, entryDate, admin.vatFiling)),
-  );
+  // No input VAT on a KOR or exempt day, nor on a credit note drafted without it because the purchase it credits had none.
+  const noInputVat =
+    Boolean(admin && isNoVatScheme(vatSchemeOn(admin.vatSchemes, entryDate, admin.vatFiling))) ||
+    booksReverseChargeWithoutInput(proposal.lines, accounts);
   // A line under reverse charge takes its VAT rows along with its amount and its account.
   const setAmount = (key: number, amount: Partial<Pick<DraftRow, 'debit' | 'credit'>>) =>
     setRows((rs) => rowsWithAmount(rs, key, amount, accounts, locale, exponent, noInputVat));

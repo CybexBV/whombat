@@ -4,7 +4,7 @@
  * each period shows its scheme (`standard`, `kor`, `exempt`) and start/end dates, with Edit and Remove controls
  * and an inline form to add or adjust a period without overlapping dates.
  */
-import type { VatScheme, VatSchemePeriod } from '@whombat/core';
+import type { FinanceDate, VatScheme, VatSchemePeriod } from '@whombat/core';
 import { validateVatSchemes } from '@whombat/core/finance';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -21,26 +21,32 @@ type EditorState = {
   endsOn: string;
 };
 
-function errorKey(error: 'invalid_date' | 'end_before_start' | 'overlap') {
+type SchemeError = 'invalid_date' | 'end_before_start' | 'overlap' | 'future';
+
+function errorKey(error: SchemeError) {
   if (error === 'end_before_start') return 'fin.biz.vatSchemeEndBeforeStart' as const;
   if (error === 'overlap') return 'fin.biz.vatSchemeOverlap' as const;
+  if (error === 'future') return 'fin.biz.vatSchemeFuture' as const;
   return 'fin.biz.vatSchemeInvalidDate' as const;
 }
 
 export function VatSchemesField({
   schemes,
   defaultStartDate,
+  bounds,
   fmt,
   onChange,
 }: {
   schemes: readonly VatSchemePeriod[];
   defaultStartDate: string;
+  /** Today and the books' first day: no period starts or ends after the later of the two, as the box refuses it. */
+  bounds?: { today: FinanceDate; startDate: FinanceDate | null };
   fmt: FinanceFormat;
   onChange: (next: VatSchemePeriod[]) => void;
 }) {
   const { t } = fmt;
   const [editor, setEditor] = useState<EditorState | null>(null);
-  const [error, setError] = useState<'invalid_date' | 'end_before_start' | 'overlap' | null>(null);
+  const [error, setError] = useState<SchemeError | null>(null);
 
   const openAdd = () => {
     setError(null);
@@ -75,7 +81,7 @@ export function VatSchemesField({
       editor.index === null
         ? [...schemes, candidate]
         : schemes.map((p, i) => (i === editor.index ? candidate : p));
-    const checked = validateVatSchemes(next);
+    const checked = validateVatSchemes(next, bounds);
     if (!checked.ok) {
       setError(checked.error);
       return;

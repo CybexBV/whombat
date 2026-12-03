@@ -24,6 +24,9 @@ export const NL_FINANCE_VAT_SCHEME = {
     'Periodes mogen elkaar niet overlappen. Vul eerst een einddatum in bij de eerdere periode.',
   'fin.biz.vatSchemeInvalidDate': 'Vul een geldige datum in.',
   'fin.biz.vatSchemeEmpty': 'Voeg ten minste één btw-periode toe.',
+  'fin.biz.vatSchemeFuture':
+    'Een wijziging geldt vanaf vandaag of een eerdere dag. Sla hem op op de dag dat hij ingaat.',
+  'fin.biz.vatSinceStart': 'Vanaf de eerste dag van de boeken',
   'fin.biz.vatKorSchemeNote':
     'In KOR- of volledig vrijgestelde periodes zet Whombat inkopen op het volledige bedrag zonder btw-splitsing, en boekt verlegde btw zonder voorbelasting voor een incidentele aangifte. Houd de KOR-omzetgrens van €20.000 in de gaten en pas de datums direct aan zodra dit bedrijf wisselt.',
 
@@ -33,7 +36,9 @@ export const NL_FINANCE_VAT_SCHEME = {
   'fin.look.vat_sale_in_no_returns.exempt':
     'Dit bedrijf is op deze datum volledig vrijgesteld, dus op een verkoop hoort geen btw: controleer of crediteer de factuur met je accountant.',
   'fin.look.vat_eu_goods_threshold':
-    'EU-goederen in een KOR- of vrijgestelde periode: boven €10.000 per jaar (of als je ervoor hebt gekozen), en altijd bij een nieuw vervoermiddel of accijnsgoederen, doe je een incidentele btw-aangifte zonder voorbelasting; onder €10.000 boek je de factuur bruto zonder btw.',
+    'EU-goederen in een KOR- of vrijgestelde periode: boven €10.000 per jaar, of altijd als je ervoor hebt gekozen er btw over te betalen of het een nieuw vervoermiddel of accijnsgoederen zijn, doe je een incidentele btw-aangifte zonder voorbelasting; anders boek je de factuur bruto zonder btw.',
+  'fin.look.vat_gross_in_returns':
+    'Dit concept zet de btw in de kosten, maar dit bedrijf doet op deze datum btw-aangifte: splits de btw af voordat je boekt.',
   'fin.look.vat_credit_note_scheme.booked_with_vat':
     'De factuur waarop deze creditnota hoort is met uitgesplitste btw geboekt: controleer de btw op deze creditnota vóór het boeken.',
   'fin.look.vat_credit_note_scheme.unknown_invoice':
@@ -49,7 +54,7 @@ export const NL_FINANCE_VAT_SCHEME = {
   'fin.fig.vatExemptIncidental': 'Volledig vrijgesteld · incidentele btw-aangifte nodig',
   'fin.fig.vatSchemeMixed': 'Btw-regeling veranderde in dit tijdvak',
   'fin.rep.vatSchemeNoReturnsNote':
-    'Geen reguliere btw-aangifte voor dit tijdvak: inkopen worden bruto geboekt zonder voorbelasting. Verlegde diensten uit het buitenland en binnenlandse verlegging vragen wel een incidentele btw-aangifte, en EU-goederen ook boven €10.000 per jaar (of als je ervoor hebt gekozen), en altijd bij een nieuw vervoermiddel of accijnsgoederen.',
+    'Geen reguliere btw-aangifte voor dit tijdvak: inkopen worden bruto geboekt zonder voorbelasting. Verlegde diensten uit het buitenland en binnenlandse verlegging vragen wel een incidentele btw-aangifte, en EU-goederen ook boven €10.000 per jaar, of altijd als je ervoor hebt gekozen er btw over te betalen of het een nieuw vervoermiddel of accijnsgoederen zijn.',
   'fin.rep.vatSchemeMixedNote':
     'De btw-regeling veranderde in dit tijdvak: controleer welke boekingen bij de normale btw-dagen horen en welke bij de KOR- of vrijgestelde dagen.',
   'fin.rep.plNoReturnsNote':

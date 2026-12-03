@@ -31,6 +31,7 @@ import {
   streetParts,
   vatFilingForScheme,
   vatSchemeOn,
+  vatSchemeRefDay,
 } from '@whombat/core/finance';
 import { FINANCE_FORMS_MINOR, FINANCE_VAT_SCHEME_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronLeft } from 'lucide-react';
@@ -203,6 +204,8 @@ function Form({
   const [chart, setChart] = useState<Chart>('nl_small_business');
   const [effectiveFrom, setEffectiveFrom] = useState(today());
   const [vatTiming, setVatTiming] = useState<'changed' | 'always'>('changed');
+  // A first “KOR” or “exempt” answer counts from the books' first day unless the owner names a later day.
+  const [firstFrom, setFirstFrom] = useState<'start' | 'day'>('start');
   // What the owner must still fill in, said once they press Save.
   const [missing, setMissing] = useState<{
     legalName: boolean;
@@ -239,13 +242,24 @@ function Form({
     setFreedCount(0);
     setDraft((d) => {
       if (next.length === 0) return { ...d, vatSchemes: next };
-      const active = vatSchemeOn(next, today(), d.vatFiling) ?? 'standard';
+      const active = vatSchemeOn(next, vatSchemeRefDay(today(), d.startDate), d.vatFiling) ?? 'standard';
       return {
         ...d,
         vatSchemes: next,
         vatFiling: vatFilingForScheme(active, d.vatFiling ?? null),
       };
     });
+  };
+  // The answer and the periods say the same thing: picking an answer drops period edits not saved yet, and the box
+  // dates the answer from the day the form names.
+  const chooseVatFiling = (filing: VatFiling) => {
+    setSaved(false);
+    setFreedCount(0);
+    setDraft((d) => ({
+      ...d,
+      vatFiling: filing,
+      ...(vatSchemeOnBox ? { vatSchemes: admin?.vatSchemes ?? [] } : {}),
+    }));
   };
   const changes = admin ? changedFields(draftOf(admin), savedDraft(draft, draftOf(admin))) : {};
   const vatSchemesEdited = vatSchemeOnBox && 'vatSchemes' in changes;
@@ -259,6 +273,12 @@ function Form({
     draft.vatFiling !== null &&
     draft.vatFiling !== undefined &&
     !isNoVatReturns(draft.vatFiling);
+  const firstNoReturns =
+    vatSchemeOnBox &&
+    !vatSchemesEdited &&
+    admin !== null &&
+    admin.vatFiling === null &&
+    isNoVatReturns(draft.vatFiling);
   const address: PostalAddress = draft.addresses[0] ?? {
     street: null,
     postcode: null,
@@ -307,10 +327,8 @@ function Form({
     }
     if (Object.keys(changes).length === 0) return back();
     const resolvedEffectiveFrom =
-      leavingNoReturns && vatTiming === 'always'
-        ? draft.startDate <= today()
-          ? draft.startDate
-          : today()
+      (leavingNoReturns && vatTiming === 'always') || (firstNoReturns && firstFrom === 'start')
+        ? draft.startDate
         : effectiveFrom;
     update.mutate(
       {
@@ -445,7 +463,7 @@ function Form({
                   className={stripCss.choice}
                   aria-pressed={draft.vatFiling === filing}
                   data-vat-filing={filing}
-                  onClick={() => set('vatFiling', filing)}
+                  onClick={() => chooseVatFiling(filing)}
                 >
                   {t(`fin.biz.vatFiling.${filing}`)}
                 </button>
@@ -527,6 +545,7 @@ function Form({
           <VatSchemesField
             schemes={draft.vatSchemes ?? []}
             defaultStartDate={draft.startDate || today()}
+            bounds={{ today: today(), startDate: draft.startDate || null }}
             fmt={fmt}
             onChange={setVatSchemes}
           />
@@ -555,6 +574,36 @@ function Form({
                 type="date"
                 aria-label={t('fin.biz.vatChangedOn')}
                 value={effectiveFrom}
+                required
+                onChange={(e) => setEffectiveFrom(e.target.value)}
+              />
+            ) : null}
+          </div>
+        ) : firstNoReturns ? (
+          <div className={cx(fin.fld, fin.full)} data-vat-first-timing="">
+            <ChoiceList label={t('fin.biz.vatFrom')}>
+              <ChoiceOption
+                name="vat-first-timing"
+                checked={firstFrom === 'start'}
+                onChoose={() => setFirstFrom('start')}
+              >
+                {t('fin.biz.vatSinceStart')}
+              </ChoiceOption>
+              <ChoiceOption
+                name="vat-first-timing"
+                checked={firstFrom === 'day'}
+                onChoose={() => setFirstFrom('day')}
+              >
+                {t('fin.biz.vatChangedOn')}
+              </ChoiceOption>
+            </ChoiceList>
+            {firstFrom === 'day' ? (
+              <input
+                className={cx(fin.inp, fin.dateNarrow)}
+                type="date"
+                aria-label={t('fin.biz.vatChangedOn')}
+                value={effectiveFrom}
+                max={today()}
                 required
                 onChange={(e) => setEffectiveFrom(e.target.value)}
               />

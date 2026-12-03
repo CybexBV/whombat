@@ -116,10 +116,12 @@ export function ProfitLoss({
     </tr>
   );
   const vatSchemeAware = admin.vatSchemes !== undefined;
-  const periodScheme = vatSchemeAware ? vatSchemeForRange(admin.vatSchemes, from, to, admin.vatFiling) : null;
+  const periodScheme = vatSchemeAware
+    ? vatSchemeForRange(admin.vatSchemes, from, to, admin.vatFiling, admin.startDate)
+    : null;
   const noReturnsPeriod = periodScheme ? isNoVatScheme(periodScheme) : isNoVatReturns(admin.vatFiling);
   const hasKor = periodScheme
-    ? rangeIncludesKor(admin.vatSchemes, from, to, admin.vatFiling)
+    ? rangeIncludesKor(admin.vatSchemes, from, to, admin.vatFiling, admin.startDate)
     : admin.vatFiling === 'kor';
   return (
     <>
@@ -130,9 +132,9 @@ export function ProfitLoss({
             {hasKor ? ` ${t('fin.fig.vatKorLimit')}` : ''}
           </span>
         </Notice>
-      ) : periodScheme === 'mixed' ? (
+      ) : periodScheme === 'changed' ? (
         <Notice>
-          <span data-pl-scheme-mixed-note="">
+          <span data-pl-scheme-changed-note="">
             {t('fin.rep.plSchemeMixedNote')}
             {hasKor ? ` ${t('fin.fig.vatKorLimit')}` : ''}
           </span>

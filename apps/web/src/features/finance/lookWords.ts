@@ -78,6 +78,8 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt
       return t(`fin.look.vat_sale_in_no_returns.${reason.vatScheme}`);
     case 'vat_eu_goods_threshold':
       return t('fin.look.vat_eu_goods_threshold');
+    case 'vat_gross_in_returns':
+      return t('fin.look.vat_gross_in_returns');
     case 'vat_credit_note_scheme':
       return t(`fin.look.vat_credit_note_scheme.${reason.why}`);
     case 'vat_before_returns':

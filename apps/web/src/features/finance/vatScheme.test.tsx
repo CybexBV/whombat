@@ -5,12 +5,14 @@
  * - Overview VAT tile replaces due date with KOR/exempt period note at `FINANCE_VAT_SCHEME_MINOR` (including incidental
  *   return notice when VAT is owed, and €20,000 KOR limit note).
  * - Reports → VAT & Profit & Loss read dated `vatScheme` (earlier standard period keeps due date and hides KOR warning;
- *   KOR period hides due date and shows gross/incidental/€10,000/€20,000 note; mixed period shows transition note).
+ *   KOR period hides due date and shows gross/incidental/€10,000/€20,000 note; a changed period shows its note).
+ * - A first KOR or exempt answer asks the day it counts from (the books' first day unless the owner names one), the
+ *   filing buttons and the period editor never disagree, and no period starts or ends after today.
  * - `lookWords` and `model.ts` reverse-charge editing with `noInputVat: true` (adds/updates/removes cost VAT + due).
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FinanceAccount, FinanceAdministration, ProposalLine } from '@whombat/core';
+import type { FinanceAccount, FinanceAdministration, FinanceTodoStrip, ProposalLine } from '@whombat/core';
 import { FINANCE_VAT_SCHEME_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
@@ -148,7 +150,190 @@ describe('Settings BusinessForm dated VAT scheme periods', () => {
   });
 });
 
+/** HOLD's details as the box gives them, with `patch` over them. */
+function withHold(patch: Partial<FinanceAdministration>) {
+  return async (call: RecordedCall, res: Response) => {
+    if (call.method === 'GET' && call.path.endsWith(`/administrations/${HOLD}`)) {
+      const data = (await res.clone().json()) as {
+        administration: FinanceAdministration;
+        changes: unknown[];
+      };
+      return jsonAnswer({ ...data, administration: { ...data.administration, ...patch } });
+    }
+    if (call.method === 'GET' && call.path.endsWith('/administrations')) {
+      const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
+      return jsonAnswer({
+        administrations: data.administrations.map((a) => (a.id === HOLD ? { ...a, ...patch } : a)),
+      });
+    }
+    return res;
+  };
+}
+
+const patchOf = (calls: RecordedCall[]) =>
+  calls.find((c) => c.method === 'PATCH' && c.path.includes(`/administrations/${HOLD}`));
+
+describe('Settings and the strip: from which day a VAT scheme counts', () => {
+  it('dates a first KOR answer in Settings from the books’ first day unless a day is named', async () => {
+    const user = userEvent.setup();
+    const { calls } = open(`/settings?tab=finance&admin=${HOLD}`, {
+      answer: withHold({ startDate: '2026-01-01', formKind: 'bv', vatFiling: null, vatSchemes: [] }),
+    });
+    await waitFor(() => expect(document.querySelector('[data-vat-filing="kor"]')).toBeTruthy());
+    await user.click(document.querySelector('[data-vat-filing="kor"]') as HTMLElement);
+    expect(document.querySelector('[data-vat-first-timing]')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patchOf(calls)).toBeTruthy());
+    expect(patchOf(calls)?.body).toMatchObject({
+      changes: { vatFiling: 'kor' },
+      effectiveFrom: '2026-01-01',
+    });
+  });
+
+  it('asks on the strip from which day a first KOR answer counts', async () => {
+    const user = userEvent.setup();
+    const strip: FinanceTodoStrip = {
+      administrationId: HOLD,
+      name: 'Holding',
+      needsForm: true,
+      vatHeldCount: 0,
+      missingRoles: [],
+      rolesReady: true,
+      bankMappedCodes: ['1100'],
+      vatBlockedCodes: [],
+      balance0700: null,
+    };
+    const admin = withHold({ startDate: '2026-01-01', formKind: null, vatFiling: null, vatSchemes: [] });
+    const { calls } = open('/finance/todo', {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/todo')) {
+          return jsonAnswer({
+            counts: { ready: 0, choice: 0, look: 0, reading: 0 },
+            items: [],
+            strips: [strip],
+            nextCursor: null,
+          });
+        }
+        return admin(call, res);
+      },
+    });
+    const stripEl = await waitFor(() => {
+      const el = document.querySelector(`[data-finance-strip="${HOLD}"]`) as HTMLElement | null;
+      if (!el) throw new Error('strip not rendered');
+      return el;
+    });
+    await user.click(stripEl.querySelector('[data-strip-form="eenmanszaak"]') as HTMLElement);
+    await user.click(stripEl.querySelector('[data-strip-vat="kor"]') as HTMLElement);
+    expect(stripEl.querySelector('[data-strip-vat-from-start]')?.getAttribute('aria-pressed')).toBe('true');
+    await user.click(stripEl.querySelector('[data-strip-confirm]') as HTMLElement);
+    await waitFor(() => expect(patchOf(calls)).toBeTruthy());
+    expect(patchOf(calls)?.body).toMatchObject({
+      changes: { formKind: 'eenmanszaak', vatFiling: 'kor' },
+      effectiveFrom: '2026-01-01',
+    });
+  });
+
+  it('drops unsaved period edits when a VAT answer is picked, so the save never disagrees with itself', async () => {
+    const user = userEvent.setup();
+    const { calls } = open(`/settings?tab=finance&admin=${HOLD}`, {
+      answer: withHold({
+        startDate: '2026-01-01',
+        vatFiling: 'returns',
+        vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }],
+      }),
+    });
+    const section = await waitFor(() => {
+      const el = document.querySelector('[data-business-vat-schemes]') as HTMLElement | null;
+      if (!el) throw new Error('vat schemes field not rendered');
+      return el;
+    });
+    await user.click(section.querySelector('[data-vat-scheme-edit="0"]') as HTMLElement);
+    const editBox = section.querySelector('[data-vat-scheme-editor="0"]') as HTMLElement;
+    await user.selectOptions(within(editBox).getByLabelText('VAT scheme'), 'kor');
+    await user.click(editBox.querySelector('[data-vat-scheme-commit]') as HTMLElement);
+    expect(document.querySelector('[data-vat-filing="kor"]')?.getAttribute('aria-pressed')).toBe('true');
+
+    await user.click(document.querySelector('[data-vat-filing="mixed"]') as HTMLElement);
+    expect(section.querySelector('[data-vat-scheme-row="0"]')?.getAttribute('data-vat-scheme')).toBe(
+      'standard',
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patchOf(calls)).toBeTruthy());
+    const body = patchOf(calls)?.body as { changes: Record<string, unknown> };
+    expect(body.changes).toMatchObject({ vatFiling: 'mixed' });
+    expect(body.changes.vatSchemes).toBeUndefined();
+  });
+
+  it('refuses a period that ends on or after today', async () => {
+    const user = userEvent.setup();
+    open(`/settings?tab=finance&admin=${HOLD}`, {
+      answer: withHold({
+        startDate: '2026-01-01',
+        vatFiling: 'returns',
+        vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }],
+      }),
+    });
+    const section = await waitFor(() => {
+      const el = document.querySelector('[data-business-vat-schemes]') as HTMLElement | null;
+      if (!el) throw new Error('vat schemes field not rendered');
+      return el;
+    });
+    // MOCK_NOW is 2026-09-23: a period ending on 30 September changes the scheme after today.
+    await user.click(section.querySelector('[data-vat-scheme-edit="0"]') as HTMLElement);
+    const editBox = section.querySelector('[data-vat-scheme-editor="0"]') as HTMLElement;
+    await user.type(within(editBox).getByLabelText('Ends on (optional)'), '2026-09-30');
+    await user.click(editBox.querySelector('[data-vat-scheme-commit]') as HTMLElement);
+    expect(section.querySelector('[data-vat-scheme-error="future"]')).toBeTruthy();
+  });
+});
+
 describe('Overview and Reports dated VAT scheme display', () => {
+  it('keeps the minus of VAT owed back in a KOR period and hides what belongs to a regular return', async () => {
+    open('/finance', {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/overview')) {
+          const data = (await res.clone().json()) as {
+            businesses: { administrationId: string; vat: Record<string, unknown> | null }[];
+          };
+          return jsonAnswer({
+            ...data,
+            businesses: data.businesses.map((b) =>
+              b.administrationId === HOLD
+                ? {
+                    ...b,
+                    vat: {
+                      period: '2026-Q3',
+                      amount: -2100,
+                      toReview: 0,
+                      scheme: 'kor',
+                      incomingWaiting: 2,
+                      incomingOtherAnswers: 1,
+                    },
+                  }
+                : b,
+            ),
+          });
+        }
+        return withHold({
+          vatFiling: 'kor',
+          vatCashScheme: true,
+          vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'kor' }],
+        })(call, res);
+      },
+    });
+    const sub = await waitFor(() => {
+      const el = document.querySelector('[data-overview-vat-scheme="kor"]') as HTMLElement | null;
+      if (!el) throw new Error('kor overview tile not rendered');
+      return el;
+    });
+    const tile = sub.closest('[data-finance-tile="vat"]') as HTMLElement;
+    expect(tile.textContent).toMatch(/[−-]/);
+    expect(sub.textContent).toContain(EN_FINANCE['fin.fig.vatKorIncidental']);
+    expect(sub.textContent).not.toContain(EN_FINANCE['fin.fig.vatCashNote']);
+    expect(tile.querySelector('[data-vat-incoming-waiting]')).toBeNull();
+    expect(tile.querySelector('[data-vat-incoming-other]')).toBeNull();
+  });
+
   it('replaces VAT due date with KOR/exempt note on Overview and shows incidental return wording when VAT is owed', async () => {
     open('/finance', {
       answer: async (call, res) => {
@@ -281,6 +466,9 @@ describe('VAT scheme pure helpers: lookWords, vatDueOf, and noInputVat draft edi
     expect(lookReasonText({ code: 'vat_sale_in_no_returns', vatScheme: 'kor' }, t)).toContain('KOR');
     expect(lookReasonText({ code: 'vat_sale_in_no_returns', vatScheme: 'exempt' }, t)).toContain('exempt');
     expect(lookReasonText({ code: 'vat_eu_goods_threshold', vatScheme: 'kor' }, t)).toContain('€10,000');
+    expect(lookReasonText({ code: 'vat_gross_in_returns' }, t)).toBe(
+      EN_FINANCE['fin.look.vat_gross_in_returns'],
+    );
     expect(
       lookReasonText({ code: 'vat_credit_note_scheme', vatScheme: 'kor', why: 'booked_with_vat' }, t),
     ).toContain('split VAT');

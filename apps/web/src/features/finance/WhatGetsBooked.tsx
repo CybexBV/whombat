@@ -21,7 +21,14 @@ import type {
   VatCode,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { fiscalYearOf, isNoVatScheme, isReverseCharge, monthOf, vatSchemeOn } from '@whombat/core/finance';
+import {
+  booksReverseChargeWithoutInput,
+  fiscalYearOf,
+  isNoVatScheme,
+  isReverseCharge,
+  monthOf,
+  vatSchemeOn,
+} from '@whombat/core/finance';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { EditDraft } from './EditDraft';
@@ -310,10 +317,12 @@ export function WhatGetsBooked({
           proposal={vatLine.proposal}
           index={vatLine.index}
           accounts={chart}
-          noInputVat={Boolean(
-            admin &&
-              isNoVatScheme(vatSchemeOn(admin.vatSchemes, vatLine.proposal.entryDate, admin.vatFiling)),
-          )}
+          noInputVat={
+            Boolean(
+              admin &&
+                isNoVatScheme(vatSchemeOn(admin.vatSchemes, vatLine.proposal.entryDate, admin.vatFiling)),
+            ) || booksReverseChargeWithoutInput(vatLine.proposal.lines, chart)
+          }
           onClose={() => setVatLine(null)}
         />
       ) : null}
