@@ -212,7 +212,11 @@ export const financeUpdateDossierFields = financeCommand({
     refuseBooked(row);
     const sources = input.sources ?? {};
     const kind = input.kind ?? (row.kind as DossierKind);
-    const fields = input.fields;
+    // An app from before the supply date sends the fields without it: the date read from the document stays.
+    const fields =
+      input.fields.supplyDate === undefined && row.fields.supplyDate !== undefined
+        ? { ...input.fields, supplyDate: row.fields.supplyDate }
+        : input.fields;
     const { changed, gone } = changedPaths(row.fields, fields);
     const kindChanged = kind !== row.kind;
     if (changed.length === 0 && gone.length === 0 && !kindChanged && !row.problem)

@@ -1,616 +1,260 @@
 /**
- * Whombat Finance ICP listing (item 17) and KOR / EU-KOR / EU distance-sales thresholds (item 16 part 2)
- * integration tests against real Postgres:
- * 1. Migration 0088 administration settings CRUD, validation (yearly ICP without permit refused, `NL` in
- *    `euKorCountries` refused), minor gating below `FINANCE_ICP_MINOR`, and assistant `finance_settings` card.
- * 2. National KOR (€20,000) turnover counter (this year & last year, excluded categories, crossing sale), live `look`
- *    `kor_threshold_crossed` (untaxed & taxed, minor < 50 downgrade, *Book all* skips it), and owner-confirmed KOR end
- *    via `administrationsUpdate` closing `kor` on `day - 1` and making the taxed crossing sale ready.
- * 3. EU-wide KOR (€100,000, this year & last), quarterly turnover report (`Opgaaf kwartaalomzet EU-KOR` incl. €0 rows
- *    and distance-sales ≤ / > €10k country attribution), `'eu_kor'` CSV export, and EU distance-sales €10,000 counter
- *    (B2B excluded, opted-foreign).
- * 4. Opgaaf ICP listing (`finance.reportsIcp`): goods & services apart per EU VAT id (`DE`, `BE`, `EL`, `XI` goods
- *    allowed / `XI` services issue), credit note reducing customer total, box 3b reconciliation, missing VAT id issue,
- *    €50,000 goods 4-quarter lookback + crossing quarter schedule (shown, not split), yearly permit conditions & due
- *    date, `'icp'` CSV export, and period package `icpPackageSection` parity (`icp/icp.csv`, `icp/eu-kor.csv`,
- *    non-EUR omission).
- * 5. Overview `thresholds` notes (near & exceeded, hidden below `FINANCE_ICP_MINOR`), Inbox `vat_threshold` alert
- *    (count-only with zero amounts, clears once addressed), and assistant `finance_report` (`icp` & `thresholds`).
+ * Whombat Finance's Opgaaf ICP and the EU thresholds against real Postgres: the ICP and threshold settings with their
+ * dated history, the ICP listing (each supply in the period it was supplied, credits of an earlier filing as
+ * corrections, VAT id formats, box 3b compared over the same period), the €50,000 schedule and the yearly permit, the
+ * EU-KOR quarterly report with the €10,000 placement per sale, older apps, the period package's `icp` section and the
+ * assistant's reports.
  *
- * Needs Postgres: exercises migration 0088 columns, journal postings, live `look` snapshot queries, repeatable-read
- * report snapshots, period package ZIP streaming, Inbox queries, and MCP tools end-to-end.
+ * Needs Postgres: booked entries, reversals and sales documents are read through the report snapshots, the settings
+ * history from `finance_admin_changes`, and the period package is streamed from them.
  */
-import { FinancePackageManifest, type ProposalLine } from '@whombat/core';
-import { FINANCE_ICP_MINOR, FINANCE_VAT_SCHEME_MINOR } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { FinancePackageManifest } from '@whombat/core';
+import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
+import { eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeAdministrations } from '../db/schema/index';
+import { financeAdministrations, financeDossiers } from '../db/schema/index';
 import { callTool } from '../mcp/server';
-import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { TEST_BURROW_ID } from '../seed/test-world';
+import { type saleLine, salesKit, taxedSale, untaxedSale } from '../test/finance-sales';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
 import { readZipEntries } from '../test/zip';
 import { financeArchive } from './archive';
-import { financeApproveProposal, financeCreateProposal } from './commands/booking';
-import { financeNeedsYou } from './inbox';
 import { financeCsv } from './reports/csv';
 import { icpPackageSection } from './reports/icp-package';
 import { streamPeriodPackage } from './reports/package';
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
-const { db, key, apiCall: rawApiCall, ownerTurn, adminBody, versionOf, seedParty } = kit;
-
-// Default our calls to `FINANCE_ICP_MINOR` so minor-50 fields and endpoints are tested at current minor.
+const { db, key, apiCall: rawApiCall, ownerTurn, adminBody, versionOf, seedParty, seedDossier } = kit;
+const { postSale } = salesKit(t, key);
 const apiCall: typeof rawApiCall = (id, input, minor = FINANCE_ICP_MINOR) => rawApiCall(id, input, minor);
 
 beforeAll(() => kit.init());
 
-function saleLine(
-  accountCode: string,
-  amount: number,
-  vatCode: ProposalLine['vatCode'],
-  counterpartyId: string | null = null,
-  vatRate: string | null = null,
-): ProposalLine {
-  return {
-    accountCode,
-    debit: amount < 0 ? -amount : 0,
-    credit: amount > 0 ? amount : 0,
-    description: 'Sale',
-    vatCode,
-    vatRate,
-    vatBase: vatCode ? amount : null,
-    sourceCurrency: null,
-    sourceAmount: null,
-    fxRate: null,
-    fxSource: null,
-    counterpartyId,
-    itemRef: null,
-    documentId: null,
-    bankLineId: null,
-  };
+const sale = (amount: number, vatCode: Parameters<typeof saleLine>[2], party: string) =>
+  untaxedSale(amount, vatCode, party);
+
+async function adminRowOf(adminId: string) {
+  const [row] = await db()
+    .select()
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.id, adminId));
+  if (!row) throw new Error('missing administration');
+  return row;
 }
 
-function receivableLine(amount: number, counterpartyId: string | null = null): ProposalLine {
-  return {
-    accountCode: '1300',
-    debit: amount > 0 ? amount : 0,
-    credit: amount < 0 ? -amount : 0,
-    description: 'Customer',
-    vatCode: null,
-    vatRate: null,
-    vatBase: null,
-    sourceCurrency: null,
-    sourceAmount: null,
-    fxRate: null,
-    fxSource: null,
-    counterpartyId,
-    itemRef: null,
-    documentId: null,
-    bankLineId: null,
-  };
+async function packageOf(adminId: string, period: string) {
+  const chunks: Buffer[] = [];
+  for await (const chunk of streamPeriodPackage(
+    db(),
+    financeArchive(t.services),
+    TEST_BURROW_ID,
+    await adminRowOf(adminId),
+    period,
+    '2026-12-01',
+    'Europe/Amsterdam',
+    { extraSections: [icpPackageSection] },
+  )) {
+    chunks.push(Buffer.from(chunk));
+  }
+  const entries = readZipEntries(Buffer.concat(chunks));
+  const manifest = FinancePackageManifest.parse(
+    JSON.parse(entries.get('manifest.json')?.bytes.toString('utf8') as string),
+  );
+  const icp = [...entries.keys()].filter((k) => k.startsWith('icp/')).sort();
+  return { entries, manifest, icp };
 }
 
-function vatPayableLine(
-  vat: number,
-  base: number,
-  vatCode: ProposalLine['vatCode'],
-  vatRate: string,
-): ProposalLine {
-  return {
-    accountCode: '1500',
-    debit: vat < 0 ? -vat : 0,
-    credit: vat > 0 ? vat : 0,
-    description: 'VAT due',
-    vatCode,
-    vatRate,
-    vatBase: base,
-    sourceCurrency: null,
-    sourceAmount: null,
-    fxRate: null,
-    fxSource: null,
-    counterpartyId: null,
-    itemRef: null,
-    documentId: null,
-    bankLineId: null,
-  };
-}
+const icpOf = (adminId: string, period: string, minor?: number) =>
+  apiCall('finance.reportsIcp', { query: { administrationId: adminId, period } }, minor);
 
-async function createAndPostSale(
-  adminId: string,
-  entryDate: string,
-  lines: ProposalLine[],
-  counterpartyId: string | null = null,
-  description = 'Sales invoice',
-) {
-  const created = await t.commit(IDS.mara, financeCreateProposal, {
-    administrationId: adminId,
-    kind: 'sales',
-    entryDate,
-    description,
-    counterpartyId,
-    invoiceNumber: null,
-    lines,
-  });
-  if (created.status !== 'ok') throw new Error(`createProposal failed: ${JSON.stringify(created)}`);
-  const approved = await t.commit(IDS.mara, financeApproveProposal, {
-    proposalId: created.result.id,
-    expectedVersion: created.result.version,
-    idempotencyKey: key(),
-  });
-  if (approved.status !== 'ok') throw new Error(`approveProposal failed: ${JSON.stringify(approved)}`);
-  return approved.result;
-}
-
-describe('1. Migration 0088 ICP / EU-KOR / distance-sales settings & protocol gating', () => {
-  it('validates yearly ICP permit and EU-KOR countries, persists settings, and gates fields & history below FINANCE_ICP_MINOR', async () => {
-    // Yearly ICP without permit is refused on create.
+describe('ICP and threshold settings', () => {
+  it('checks the permit and EU-KOR countries, keeps foreign VAT apart from the choice, and hides both from older apps', async () => {
     await expect(
-      apiCall('finance.administrationsCreate', {
-        body: adminBody('BadYearlyIcp', {
-          icpPeriod: 'year',
-          icpYearlyPermit: false,
-        }),
-      }),
+      apiCall('finance.administrationsCreate', { body: adminBody('BadYearlyIcp', { icpPeriod: 'year' }) }),
     ).rejects.toMatchObject({ code: 'bad_request' });
-
-    // Including NL in euKorCountries is refused.
     await expect(
       apiCall('finance.administrationsCreate', {
-        body: adminBody('BadEuKorNl', {
-          euKor: true,
-          euKorCountries: ['NL', 'DE'],
-        }),
+        body: adminBody('BadEuKorNl', { euKor: true, euKorCountries: ['NL', 'DE'] }),
       }),
     ).rejects.toMatchObject({ code: 'bad_request' });
 
     const created = await apiCall('finance.administrationsCreate', {
       body: adminBody('IcpSettingsOk', {
         vatPeriod: 'year',
-        vatFiling: 'returns',
         icpPeriod: 'year',
         icpYearlyPermit: true,
-        icpYearlyPermitDue: '2026-02-20',
+        icpYearlyPermitDue: '2027-03-15',
         euKor: true,
         euKorCountries: ['DE', 'BE', 'DE'],
         distanceSalesOptedForeign: true,
       }),
     });
     const adminId = created.administration.id as string;
+    // Choosing the customer's country's VAT below €10,000 means charging it.
     expect(created.administration).toMatchObject({
-      icpPeriod: 'year',
-      icpYearlyPermit: true,
-      icpYearlyPermitDue: '2026-02-20',
-      euKor: true,
+      icpYearlyPermitDue: '2027-03-15',
       euKorCountries: ['BE', 'DE'],
+      distanceSalesForeignVat: true,
       distanceSalesOptedForeign: true,
     });
-
-    // Update a minor-50 field to produce a history entry.
-    await apiCall('finance.administrationsUpdate', {
+    // No longer charging it ends the choice too.
+    const changed = await apiCall('finance.administrationsUpdate', {
       params: { administrationId: adminId },
-      body: {
-        expectedVersion: await versionOf(adminId),
-        changes: { euKorCountries: ['BE', 'DE', 'FR'] },
-      },
+      body: { expectedVersion: await versionOf(adminId), changes: { distanceSalesForeignVat: false } },
+    });
+    expect(changed.administration).toMatchObject({
+      distanceSalesForeignVat: false,
+      distanceSalesOptedForeign: false,
     });
 
-    // Below FINANCE_ICP_MINOR: new fields and their history entries are stripped.
     const older = await apiCall(
       'finance.administrationsGet',
       { params: { administrationId: adminId } },
       FINANCE_ICP_MINOR - 1,
     );
     expect(older.administration.icpPeriod).toBeUndefined();
-    expect(older.administration.euKor).toBeUndefined();
+    expect(older.administration.distanceSalesForeignVat).toBeUndefined();
     expect(
-      older.changes.some((c: { changed: Record<string, unknown> }) => 'euKorCountries' in c.changed),
+      older.changes.some((c: { changed: Record<string, unknown> }) => 'distanceSalesForeignVat' in c.changed),
     ).toBe(false);
-
-    // At FINANCE_ICP_MINOR: both fields and history are present.
-    const current = await apiCall('finance.administrationsGet', { params: { administrationId: adminId } });
-    expect(current.administration.euKorCountries).toEqual(['BE', 'DE', 'FR']);
-    expect(
-      current.changes.some((c: { changed: Record<string, unknown> }) => 'euKorCountries' in c.changed),
-    ).toBe(true);
   });
 });
 
-describe('2. National KOR (€20,000) counter, crossing sale live look, owner-confirmed end, Overview & Inbox', () => {
-  it('tracks KOR turnover this year & last, flags crossing sale in live look & Book all, clears on owner-confirmed end, and keeps Inbox count-only without amounts', async () => {
-    const created = await apiCall('finance.administrationsCreate', {
-      body: adminBody('KorCounterBiz', {
-        formKind: 'eenmanszaak',
-        legalForm: 'Eenmanszaak',
-        startDate: '2025-01-01',
-        vatFiling: 'kor',
-        vatSchemes: [{ startsOn: '2025-01-01', endsOn: null, scheme: 'kor' }],
-      }),
-    });
-    const adminId = created.administration.id as string;
-
-    // 2025 turnover (€15,000) and 2026 turnover (€19,750) + excluded EU service (€4,000) & exempt (€3,000).
-    await createAndPostSale(adminId, '2025-10-01', [
-      receivableLine(1_500_000),
-      saleLine('8000', 1_500_000, 'none'),
-    ]);
-    await createAndPostSale(adminId, '2026-09-15', [
-      receivableLine(1_975_000),
-      saleLine('8000', 1_975_000, 'none'),
-    ]);
-    await createAndPostSale(adminId, '2026-09-15', [
-      receivableLine(400_000),
-      saleLine('8000', 400_000, 'eu_services'),
-    ]);
-    await createAndPostSale(adminId, '2026-09-15', [
-      receivableLine(300_000),
-      saleLine('8000', 300_000, 'nl_exempt'),
-    ]);
-
-    // Check nearing €20k on thresholds report & Overview (19,750 / 20,000 = 98.75% -> near, NOT yet exceeded).
-    const before = await apiCall('finance.reportsThresholds', {
-      query: { administrationId: adminId, year: 2026, quarter: '2026-Q3' },
-    });
-    expect(before.kor.thisYear).toBe(1_975_000);
-    expect(before.kor.previousYear).toBe(1_500_000);
-    expect(before.kor.status).toBe('near');
-    expect(before.kor.foreignEuExcluded).toBe(400_000);
-    expect(before.kor.exemptExcluded).toBe(300_000);
-
-    // Draft the crossing sale (€500) on 2026-09-16 — first untaxed (`none`), then taxed (`nl_high` 21%).
-    const untaxedDraft = await t.commit(IDS.mara, financeCreateProposal, {
-      administrationId: adminId,
-      kind: 'sales',
-      entryDate: '2026-09-16',
-      description: 'Crossing sale untaxed',
-      counterpartyId: null,
-      invoiceNumber: null,
-      lines: [receivableLine(50_000), saleLine('8000', 50_000, 'none')],
-    });
-    if (untaxedDraft.status !== 'ok') throw new Error('failed to create untaxed draft');
-
-    const untaxedView = await apiCall('finance.proposalsGet', {
-      params: { proposalId: untaxedDraft.result.id },
-    });
-    expect(untaxedView.proposal.lookReasons).toEqual([
-      {
-        code: 'kor_threshold_crossed',
-        turnoverBefore: 1_975_000,
-        saleAmount: 50_000,
-        limit: 2_000_000,
-        effectiveFrom: '2026-09-16',
-        taxed: false,
-      },
-    ]);
-    // Minor < 50 omits untaxed kor_threshold_crossed while Book all still skips it.
-    const untaxedOld = await apiCall(
-      'finance.proposalsGet',
-      { params: { proposalId: untaxedDraft.result.id } },
-      FINANCE_VAT_SCHEME_MINOR,
-    );
-    expect(untaxedOld.proposal.lookReasons).toEqual([]);
-
-    // Now remove untaxed draft (reject) and draft the crossing sale properly TAXED with 21% VAT.
-    await apiCall('finance.proposalsReject', {
-      params: { proposalId: untaxedDraft.result.id },
-      body: { expectedVersion: untaxedDraft.result.version, reason: 'Needs VAT' },
-    });
-
-    const taxedDraft = await t.commit(IDS.mara, financeCreateProposal, {
-      administrationId: adminId,
-      kind: 'sales',
-      entryDate: '2026-09-16',
-      description: 'Crossing sale taxed 21%',
-      counterpartyId: null,
-      invoiceNumber: null,
-      lines: [
-        receivableLine(60_500),
-        saleLine('8000', 50_000, 'nl_high', null, '21'),
-        vatPayableLine(10_500, 50_000, 'nl_high', '21'),
-      ],
-    });
-    if (taxedDraft.status !== 'ok') throw new Error('failed to create taxed draft');
-
-    const taxedView = await apiCall('finance.proposalsGet', {
-      params: { proposalId: taxedDraft.result.id },
-    });
-    expect(taxedView.proposal.lookReasons).toEqual([
-      {
-        code: 'kor_threshold_crossed',
-        turnoverBefore: 1_975_000,
-        saleAmount: 50_000,
-        limit: 2_000_000,
-        effectiveFrom: '2026-09-16',
-        taxed: true,
-      },
-    ]);
-    // Minor 43–49 downgrades taxed crossing sale to `vat_sale_in_no_returns`.
-    const taxedOld = await apiCall(
-      'finance.proposalsGet',
-      { params: { proposalId: taxedDraft.result.id } },
-      FINANCE_VAT_SCHEME_MINOR,
-    );
-    expect(taxedOld.proposal.lookReasons).toEqual([{ code: 'vat_sale_in_no_returns', vatScheme: 'kor' }]);
-
-    // Post the taxed crossing sale BEFORE ending KOR to verify exceeded threshold on Overview & Inbox alert.
-    await t.commit(IDS.mara, financeApproveProposal, {
-      proposalId: taxedDraft.result.id,
-      expectedVersion: taxedDraft.result.version,
-      idempotencyKey: key(),
-    });
-
-    const afterPost = await apiCall('finance.reportsThresholds', {
-      query: { administrationId: adminId, year: 2026, quarter: '2026-Q3' },
-    });
-    expect(afterPost.kor.thisYear).toBe(2_025_000);
-    expect(afterPost.kor.thisYearExceeded).toBe(true);
-    expect(afterPost.kor.korActiveOnCrossing).toBe(true);
-    expect(afterPost.kor.crossingSale).toMatchObject({
-      entryDate: '2026-09-16',
-      amount: 50_000,
-      taxed: true,
-    });
-
-    // Overview includes `thresholds` at minor 50 and omits it below minor 50.
-    const ov50 = await apiCall('finance.overview', { query: { administrationId: adminId } });
-    expect(ov50.businesses[0].thresholds).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          kind: 'kor',
-          status: 'exceeded',
-          needsSchemeEnd: true,
-          crossingDay: '2026-09-16',
-        }),
-      ]),
-    );
-    const ov49 = await apiCall(
-      'finance.overview',
-      { query: { administrationId: adminId } },
-      FINANCE_ICP_MINOR - 1,
-    );
-    expect(ov49.businesses[0].thresholds).toBeUndefined();
-
-    // Inbox emits count-only `vat_threshold` item with zero amounts.
-    const inboxBefore = await financeNeedsYou({
-      db: db(),
-      burrowId: TEST_BURROW_ID,
-      personId: IDS.mara,
-      now: new Date('2026-10-01T10:00:00Z'),
-    });
-    const alertBefore = inboxBefore.find((i) => i.id === `finance:${adminId}:vat_threshold`);
-    expect(alertBefore).toBeDefined();
-    expect(alertBefore?.title).not.toMatch(/€|\d{3,}/);
-    expect(alertBefore?.body).not.toMatch(/€|\d{3,}/);
-    expect(alertBefore?.href).toBe(`/finance?admin=${adminId}`);
-
-    // Owner confirms ending KOR from the crossing day (2026-09-16) -> KOR closes on 2026-09-15!
-    const ended = await apiCall('finance.administrationsUpdate', {
-      params: { administrationId: adminId },
-      body: {
-        expectedVersion: await versionOf(adminId),
-        changes: { vatFiling: 'returns' },
-        effectiveFrom: '2026-09-16',
-      },
-    });
-    expect(ended.administration.vatSchemes).toEqual([
-      { startsOn: '2025-01-01', endsOn: '2026-09-15', scheme: 'kor' },
-      { startsOn: '2026-09-16', endsOn: null, scheme: 'standard' },
-    ]);
-
-    // Inbox alert clears once KOR is ended!
-    const inboxAfter = await financeNeedsYou({
-      db: db(),
-      burrowId: TEST_BURROW_ID,
-      personId: IDS.mara,
-      now: new Date('2026-10-01T10:00:00Z'),
-    });
-    expect(inboxAfter.find((i) => i.id === `finance:${adminId}:vat_threshold`)).toBeUndefined();
-  });
-});
-
-describe('3. Opgaaf ICP listing, €50,000 crossing quarter, EU-KOR, distance sales, CSV, period package & MCP', () => {
-  it('builds ICP listing matched to box 3b, handles XI/EL/missing VAT id, €50k crossing quarter, EU-KOR report & CSV, period package section, and assistant tools', async () => {
+describe('the Opgaaf ICP', () => {
+  it('lists each supply in the period it was supplied, credits of an earlier filing apart, and checks VAT ids', async () => {
     const created = await apiCall('finance.administrationsCreate', {
       body: adminBody('EuTraderBV', {
         startDate: '2025-01-01',
-        vatPeriod: 'quarter',
-        vatFiling: 'returns',
         icpPeriod: 'quarter',
         euKor: true,
         euKorCountries: ['BE', 'DE'],
       }),
     });
     const adminId = created.administration.id as string;
+    const de = await seedParty(adminId, 'Beispiel GmbH', { vatId: 'DE 123.456.789', country: 'DE' });
+    const xi = await seedParty(adminId, 'Belfast Parts Ltd', { vatId: 'XI987654321', country: 'GB' });
+    const el = await seedParty(adminId, 'Athena Studio AE', { vatId: 'EL999999999', country: 'GR' });
+    const be = await seedParty(adminId, 'Voorbeeld Diensten BV', { vatId: 'BE0123456789', country: 'BE' });
+    const frNone = await seedParty(adminId, 'Missing Vat SARL', { vatId: null, country: 'FR' });
+    const frBad = await seedParty(adminId, 'Format Faux SARL', { vatId: 'FR12345', country: 'FR' });
 
-    const deB2b = await seedParty(adminId, 'Beispiel GmbH', { vatId: 'DE 123.456.789', country: 'DE' });
-    const xiParty = await seedParty(adminId, 'Belfast Parts Ltd', { vatId: 'XI987654321', country: 'GB' });
-    const elParty = await seedParty(adminId, 'Athena Studio AE', { vatId: 'EL999999999', country: 'GR' });
-    const noVatParty = await seedParty(adminId, 'Missing Vat SARL', { vatId: null, country: 'FR' });
-    const beConsumer = await seedParty(adminId, 'Jan Consumer', { vatId: null, country: 'BE' });
-    const deConsumer = await seedParty(adminId, 'Anna Consumer', { vatId: null, country: 'DE' });
-
-    // 2026-Q1 EU goods exceeding €50,000 in month 2 (Jan €30k + Feb €25k + Mar €5k = €60k; credit note -€2k for DE).
-    await createAndPostSale(
-      adminId,
-      '2026-01-15',
-      [receivableLine(3_000_000, deB2b), saleLine('8000', 3_000_000, 'eu_goods', deB2b)],
-      deB2b,
-    );
-    await createAndPostSale(
-      adminId,
-      '2026-02-10',
-      [receivableLine(2_500_000, xiParty), saleLine('8000', 2_500_000, 'eu_goods', xiParty)],
-      xiParty,
-    );
-    await createAndPostSale(
-      adminId,
-      '2026-03-05',
-      [receivableLine(-200_000, deB2b), saleLine('8000', -200_000, 'eu_goods', deB2b)],
-      deB2b,
-    );
-    // EU services: EL valid, XI rejected as `xi_service_not_eu`, FR missing VAT id.
-    await createAndPostSale(
-      adminId,
-      '2026-02-20',
-      [receivableLine(500_000, elParty), saleLine('8000', 500_000, 'eu_services', elParty)],
-      elParty,
-    );
-    await createAndPostSale(
-      adminId,
-      '2026-02-21',
-      [receivableLine(100_000, xiParty), saleLine('8000', 100_000, 'eu_services', xiParty)],
-      xiParty,
-    );
-    await createAndPostSale(
-      adminId,
-      '2026-02-22',
-      [receivableLine(150_000, noVatParty), saleLine('8000', 150_000, 'eu_services', noVatParty)],
-      noVatParty,
-    );
-
-    // EU B2C distance sales crossing €10,000 combined (BE €6k + DE €5k = €11k).
-    await createAndPostSale(
-      adminId,
-      '2026-01-20',
-      [
-        receivableLine(726_000, beConsumer),
-        saleLine('8000', 600_000, 'nl_high', beConsumer, '21'),
-        vatPayableLine(126_000, 600_000, 'nl_high', '21'),
-      ],
-      beConsumer,
-    );
-    await createAndPostSale(
-      adminId,
-      '2026-03-10',
-      [
-        receivableLine(605_000, deConsumer),
-        saleLine('8000', 500_000, 'nl_high', deConsumer, '21'),
-        vatPayableLine(105_000, 500_000, 'nl_high', '21'),
-      ],
-      deConsumer,
-    );
-
-    const icp = await apiCall('finance.reportsIcp', {
-      query: { administrationId: adminId, period: '2026-Q1' },
+    const november = await postSale(adminId, '2025-11-10', sale(300_000, 'eu_goods', de), de);
+    await postSale(adminId, '2026-01-15', sale(3_000_000, 'eu_goods', de), de);
+    await postSale(adminId, '2026-02-10', sale(2_500_000, 'eu_goods', xi), xi);
+    // November's goods credited in March: a correction of the fourth quarter of 2025, not this quarter's figure.
+    await apiCall('finance.entriesReverse', {
+      params: { entryId: november.entryId },
+      body: { entryDate: '2026-03-05', reason: 'Returned', idempotencyKey: key() },
     });
-    expect(icp.hasSupplies).toBe(true);
-    expect(icp.goods).toEqual([
-      expect.objectContaining({ vatId: 'DE123456789', amount: 2_800_000, amountWhole: 28_000, lineCount: 2 }),
-      expect.objectContaining({ vatId: 'XI987654321', amount: 2_500_000, amountWhole: 25_000, lineCount: 1 }),
+    await postSale(adminId, '2026-02-20', sale(500_000, 'eu_services', el), el);
+    await postSale(adminId, '2026-02-21', sale(100_000, 'eu_services', xi), xi);
+    await postSale(adminId, '2026-02-22', sale(150_000, 'eu_services', frNone), frNone);
+    await postSale(adminId, '2026-02-23', sale(50_000, 'eu_services', frBad), frBad);
+    // A service supplied on 29 March and invoiced on 2 April belongs to the first quarter.
+    const invoice = await seedDossier({
+      adminId,
+      kind: 'sales_invoice',
+      counterpartyId: be,
+      issueDate: '2026-04-02',
+      invoiceNumber: 'V-2026-040',
+      net: 200_000,
+      vat: 0,
+      vatRate: null,
+      buyerName: 'Voorbeeld Diensten BV',
+    });
+    await db()
+      .update(financeDossiers)
+      .set({ fields: sql`${financeDossiers.fields} || '{"supplyDate":"2026-03-29"}'::jsonb` })
+      .where(eq(financeDossiers.id, invoice));
+    await postSale(adminId, '2026-04-02', sale(200_000, 'eu_services', be), be, invoice);
+
+    const q1 = await icpOf(adminId, '2026-Q1');
+    expect(q1.goods).toEqual([
+      expect.objectContaining({ vatId: 'DE123456789', amount: 3_000_000, lineCount: 1 }),
+      expect.objectContaining({ vatId: 'XI987654321', amount: 2_500_000 }),
     ]);
-    expect(icp.services).toEqual([
-      expect.objectContaining({ vatId: 'EL999999999', amount: 500_000, amountWhole: 5_000, lineCount: 1 }),
+    expect(q1.services.map((r: { vatId: string; amount: number }) => [r.vatId, r.amount])).toEqual([
+      ['BE0123456789', 200_000],
+      ['EL999999999', 500_000],
     ]);
-    expect(icp.issues.map((i: { reason: string }) => i.reason).sort()).toEqual([
+    expect(q1.corrections).toEqual([
+      expect.objectContaining({
+        vatId: 'DE123456789',
+        kind: 'goods',
+        amount: -300_000,
+        correctsFrom: '2025-10-01',
+        correctsTo: '2025-12-31',
+      }),
+    ]);
+    expect(q1.issues.map((i: { reason: string }) => i.reason).sort()).toEqual([
+      'invalid_eu_vat_id',
       'missing_vat_id',
       'xi_service_not_eu',
     ]);
-    // Box 3b total = 5,300,000 goods + 750,000 services = 6,050,000; ICP assigned = 5,800,000; unassigned = 250,000.
-    expect(icp.box3b).toMatchObject({
-      box3bBase: 6_050_000,
-      icpTotalBase: 5_800_000,
-      unassignedBase: 250_000,
-      differenceCents: -250_000,
+    expect(q1.listedHere).toEqual([
+      expect.objectContaining({ icpDate: '2026-03-29', entryDate: '2026-04-02' }),
+    ]);
+    expect(q1.servicesDatedByInvoice).toBe(4);
+    // Box 3b counts by booking day: the difference is the lines with an issue and the service booked in April.
+    expect(q1.box3b).toMatchObject({
+      box3bBase: 6_000_000,
+      icpTotalBase: 6_200_000,
+      icpCorrectionsBase: -300_000,
+      unassignedBase: 300_000,
+      timingBase: 200_000,
+      differenceCents: -100_000,
       matchesBox3b: false,
     });
-    // Crossing quarter in month 2 -> two-month filing (Jan+Feb due 31 Mar) + Mar (due 30 Apr), shown not split!
-    expect(icp.cadence.goodsMonthlyRequired).toBe(true);
-    expect(icp.cadence.effective).toBe('month');
-    expect(icp.cadence.crossingQuarter).toEqual({
-      quarter: '2026-Q1',
-      crossedInMonth: 2,
-      goodsTotal: 5_300_000,
-      filings: [
-        { kind: 'two_months', months: ['2026-01', '2026-02'], due: '2026-03-31' },
-        { kind: 'month', months: ['2026-03'], due: '2026-04-30' },
-      ],
-    });
+    const q2 = await icpOf(adminId, '2026-Q2');
+    expect(q2.listedElsewhere).toEqual([expect.objectContaining({ icpDate: '2026-03-29' })]);
+    expect(q2.box3b).toMatchObject({ box3bBase: 200_000, icpTotalBase: 0, timingBase: -200_000 });
 
-    // Thresholds report: distance sales exceeded €10,000 -> BE & DE consumer sales attributed to BE & DE in EU-KOR report!
-    const thresh = await apiCall('finance.reportsThresholds', {
-      query: { administrationId: adminId, year: 2026, quarter: '2026-Q1' },
-    });
-    expect(thresh.distanceSales.thisYear).toBe(1_100_000);
-    expect(thresh.distanceSales.thisYearExceeded).toBe(true);
-    expect(thresh.euKor.enabled).toBe(true);
-    expect(thresh.euKor.quarterReport.due).toBe('2026-04-30');
-    expect(thresh.euKor.quarterReport.rows).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ country: 'BE', inEuKor: true, amount: 600_000 }),
-        expect.objectContaining({ country: 'DE', inEuKor: true, amount: 500_000 }),
-        expect.objectContaining({ country: 'GR', inEuKor: false, amount: 500_000 }),
-      ]),
-    );
+    // Goods passed €50,000 in February: January and February are one filing, March its own.
+    expect(q1.cadence.crossingQuarter).toMatchObject({ quarter: '2026-Q1', crossedInMonth: 2 });
+    expect(q1.cadence.periodIsFiling).toBe(false);
+    expect(q1.cadence.filings).toEqual([
+      { kind: 'two_months', from: '2026-01-01', to: '2026-02-28', due: '2026-03-31' },
+      { kind: 'month', from: '2026-03-01', to: '2026-03-31', due: '2026-04-30' },
+    ]);
+    // A month inside the combined filing points to it; March is a filing of its own.
+    const feb = await icpOf(adminId, '2026-02');
+    expect(feb.cadence).toMatchObject({ periodIsFiling: false, due: null });
+    expect(feb.cadence.filings).toEqual([expect.objectContaining({ kind: 'two_months', due: '2026-03-31' })]);
+    const march = await icpOf(adminId, '2026-03');
+    expect(march.cadence).toMatchObject({ periodIsFiling: true, due: '2026-04-30' });
+    // The quarters after it are filed per month, each by the end of the month after.
+    expect((await icpOf(adminId, '2026-Q2')).cadence.filings.map((f: { due: string }) => f.due)).toEqual([
+      '2026-05-31',
+      '2026-06-30',
+      '2026-07-31',
+    ]);
 
-    // CSV exports & Period package `icpPackageSection` parity!
-    const [adminRow] = await db()
-      .select()
-      .from(financeAdministrations)
-      .where(eq(financeAdministrations.id, adminId));
-    if (!adminRow) throw new Error('missing adminRow');
+    // The CSV says the same: its filings first, then the rows.
+    const row = await adminRowOf(adminId);
+    const csv = await financeCsv(db(), row, { report: 'icp', period: '2026-Q1' }, '2026-04-15');
+    expect(csv.csv).toContain('two_months 2026-01-01 to 2026-02-28');
+    expect(csv.csv).toContain('2025-10-01');
 
-    const icpCsv = await financeCsv(db(), adminRow, { report: 'icp', period: '2026-Q1' }, '2026-04-15');
-    const euKorCsv = await financeCsv(db(), adminRow, { report: 'eu_kor', period: '2026-Q1' }, '2026-04-15');
-    expect(icpCsv.csv).toContain('DE123456789');
-    expect(icpCsv.csv).toContain('two_months');
-    expect(euKorCsv.csv).toContain('2026-04-30');
-
-    const chunks: Buffer[] = [];
-    for await (const chunk of streamPeriodPackage(
-      db(),
-      financeArchive(t.services),
-      TEST_BURROW_ID,
-      adminRow,
-      '2026-Q1',
-      '2026-04-15',
-      'Europe/Amsterdam',
-      { extraSections: [icpPackageSection] },
-    )) {
-      chunks.push(Buffer.from(chunk));
+    // A year package picks each quarter's files as the quarter package does, and reads them once.
+    const quarter = await packageOf(adminId, '2026-Q1');
+    expect(quarter.icp).toEqual([
+      'icp/eu-kor.csv',
+      'icp/icp-2026-01.csv',
+      'icp/icp-2026-02.csv',
+      'icp/icp-2026-03.csv',
+    ]);
+    const year = await packageOf(adminId, '2026');
+    for (const month of ['2026-01', '2026-02', '2026-03']) {
+      expect(year.entries.get(`icp/icp-${month}.csv`)?.bytes.toString('utf8')).toBe(
+        quarter.entries.get(`icp/icp-${month}.csv`)?.bytes.toString('utf8'),
+      );
     }
-    const zipEntries = readZipEntries(Buffer.concat(chunks));
-    expect(zipEntries.get('icp/icp.csv')?.bytes.toString('utf8')).toBe(icpCsv.csv);
-    expect(zipEntries.get('icp/eu-kor.csv')?.bytes.toString('utf8')).toBe(euKorCsv.csv);
-    const manifest = FinancePackageManifest.parse(
-      JSON.parse(zipEntries.get('manifest.json')?.bytes.toString('utf8') as string),
-    );
-    expect(manifest.sections.icp).toEqual({ included: true, fileCount: 2 });
+    expect(year.icp).toContain('icp/icp-2026-04.csv');
+    expect(year.icp.filter((p) => p.startsWith('icp/eu-kor-'))).toHaveLength(4);
 
-    // Non-EUR business omits `icp/icp.csv` cleanly with `vat_not_eur`.
-    const usdCreated = await apiCall('finance.administrationsCreate', {
-      body: adminBody('UsdIcpOmit', { baseCurrency: 'USD' }),
-    });
-    const [usdRow] = await db()
-      .select()
-      .from(financeAdministrations)
-      .where(eq(financeAdministrations.id, usdCreated.administration.id));
-    if (!usdRow) throw new Error('missing usdRow');
-    const usdChunks: Buffer[] = [];
-    for await (const chunk of streamPeriodPackage(
-      db(),
-      financeArchive(t.services),
-      TEST_BURROW_ID,
-      usdRow,
-      '2026-Q1',
-      '2026-04-15',
-      'Europe/Amsterdam',
-      { extraSections: [icpPackageSection] },
-    )) {
-      usdChunks.push(Buffer.from(chunk));
-    }
-    const usdManifest = FinancePackageManifest.parse(
-      JSON.parse(
-        readZipEntries(Buffer.concat(usdChunks)).get('manifest.json')?.bytes.toString('utf8') as string,
-      ),
-    );
-    expect(usdManifest.omitted).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ path: 'icp/icp.csv', section: 'icp', reason: 'vat_not_eur' }),
-      ]),
-    );
-
-    // Assistant MCP `finance_report` supports `icp` and `thresholds`.
+    // The assistant reads the same reports.
     const auth = await ownerTurn();
     const mcpIcp = await callTool(t.services, auth, 'finance_report', {
       administrationId: adminId,
@@ -620,18 +264,145 @@ describe('3. Opgaaf ICP listing, €50,000 crossing quarter, EU-KOR, distance sa
     expect(mcpIcp.isError, JSON.stringify(mcpIcp)).not.toBe(true);
     expect(
       (mcpIcp.structuredContent as { icp: { box3b: { icpTotalBase: number } } }).icp.box3b.icpTotalBase,
-    ).toBe(5_800_000);
+    ).toBe(6_200_000);
+  });
 
-    const mcpThr = await callTool(t.services, auth, 'finance_report', {
-      administrationId: adminId,
-      report: 'thresholds',
-      year: 2026,
-      quarter: '2026-Q1',
+  it('gives a yearly filing only when the books meet the permit’s conditions, and asks for its date', async () => {
+    // Quarterly VAT returns: the permit's conditions aren't met, so every quarter is filed as usual.
+    const failing = await apiCall('finance.administrationsCreate', {
+      body: adminBody('PermitFailsBiz', {
+        vatPeriod: 'quarter',
+        icpPeriod: 'year',
+        icpYearlyPermit: true,
+        icpYearlyPermitDue: '2027-03-15',
+      }),
     });
-    expect(mcpThr.isError, JSON.stringify(mcpThr)).not.toBe(true);
-    expect(
-      (mcpThr.structuredContent as { thresholds: { distanceSales: { thisYear: number } } }).thresholds
-        .distanceSales.thisYear,
-    ).toBe(1_100_000);
+    const failId = failing.administration.id as string;
+    const party = await seedParty(failId, 'Beispiel GmbH', { vatId: 'DE123456789', country: 'DE' });
+    await postSale(failId, '2026-02-10', sale(100_000, 'eu_goods', party), party);
+    const failed = await icpOf(failId, '2026');
+    expect(failed.cadence.yearlyPermit).toMatchObject({ hasPermit: true, eligible: false, vatYearly: false });
+    expect(failed.cadence.filings.map((f: { kind: string }) => f.kind)).toEqual([
+      'quarter',
+      'quarter',
+      'quarter',
+      'quarter',
+    ]);
+
+    // Yearly returns and small EU supplies: one filing for the year, with no date until it is entered.
+    const blank = await apiCall('finance.administrationsCreate', {
+      body: adminBody('PermitNoDateBiz', { vatPeriod: 'year', icpPeriod: 'year', icpYearlyPermit: true }),
+    });
+    const blankId = blank.administration.id as string;
+    const customer = await seedParty(blankId, 'Beispiel GmbH', { vatId: 'DE123456789', country: 'DE' });
+    await postSale(blankId, '2026-02-10', sale(100_000, 'eu_goods', customer), customer);
+    const yearly = await icpOf(blankId, '2026');
+    expect(yearly.cadence).toMatchObject({ periodIsFiling: true, due: null });
+    expect(yearly.cadence.yearlyPermit).toMatchObject({ eligible: true, dateMissing: true });
+  });
+
+  it('reads an earlier period with the settings that applied then', async () => {
+    const created = await apiCall('finance.administrationsCreate', {
+      body: adminBody('DatedIcpBiz', { startDate: '2025-01-01', icpPeriod: 'quarter' }),
+    });
+    const adminId = created.administration.id as string;
+    const party = await seedParty(adminId, 'Beispiel GmbH', { vatId: 'DE123456789', country: 'DE' });
+    await postSale(adminId, '2025-11-10', sale(100_000, 'eu_goods', party), party);
+    // Monthly from today on.
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: adminId },
+      body: { expectedVersion: await versionOf(adminId), changes: { icpPeriod: 'month' } },
+    });
+    const q4 = await icpOf(adminId, '2025-Q4');
+    expect(q4.cadence).toMatchObject({ chosen: 'quarter', periodIsFiling: true, due: '2026-01-31' });
+    expect((await packageOf(adminId, '2025')).icp).toEqual(['icp/icp-2025-Q4.csv']);
+  });
+
+  it('is refused to apps before it, like the CSV, and read from its minor on', async () => {
+    const created = await apiCall('finance.administrationsCreate', { body: adminBody('IcpMinorBiz') });
+    const adminId = created.administration.id as string;
+    const older = FINANCE_ICP_MINOR - 1;
+    const refused = { code: 'unavailable', extra: { details: { code: 'update_app' } } };
+    await expect(icpOf(adminId, '2026-Q1', older)).rejects.toMatchObject(refused);
+    await expect(
+      apiCall('finance.reportsThresholds', { query: { administrationId: adminId, year: 2026 } }, older),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      rawApiCall(
+        'finance.exportsCsv',
+        { query: { administrationId: adminId, report: 'icp', period: '2026-Q1' } },
+        older,
+      ),
+    ).rejects.toMatchObject(refused);
+    expect((await icpOf(adminId, '2026-Q1')).hasSupplies).toBe(false);
+    await apiCall('finance.reportsThresholds', { query: { administrationId: adminId, year: 2026 } });
+  });
+});
+
+describe('EU-KOR and the €10,000 for goods sent to private customers', () => {
+  it('reports each quarter in the country of its sales: the Netherlands before the crossing sale, the customer’s from it', async () => {
+    const created = await apiCall('finance.administrationsCreate', {
+      body: adminBody('EuKorDistanceBiz', {
+        startDate: '2025-01-01',
+        euKor: true,
+        euKorCountries: ['BE', 'DE'],
+      }),
+    });
+    const adminId = created.administration.id as string;
+    const beConsumer = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
+    const deConsumer = await seedParty(adminId, 'Anna Beispiel', { vatId: null, country: 'DE' });
+    await postSale(adminId, '2026-01-20', sale(600_000, 'eu_goods', beConsumer), beConsumer);
+    await postSale(adminId, '2026-04-10', sale(500_000, 'eu_goods', deConsumer), deConsumer);
+    // A sale to a private customer elsewhere that the books can't place (no goods mark): listed to check only.
+    await postSale(adminId, '2026-07-01', taxedSale(100_000, beConsumer), beConsumer);
+
+    const q1 = await apiCall('finance.reportsThresholds', {
+      query: { administrationId: adminId, quarter: '2026-Q1' },
+    });
+    expect(q1.distanceSales).toMatchObject({ thisYear: 1_100_000, thisYearExceeded: true });
+    expect(q1.distanceSales.crossingSale).toMatchObject({ entryDate: '2026-04-10' });
+    expect(q1.distanceSales.toCheck.count).toBe(1);
+    // The Belgian sale stays Dutch turnover: the €10,000 wasn't passed yet. Each EU-KOR country has its row, even at €0.
+    const amounts = (rows: { country: string; amount: number }[]) => rows.map((r) => [r.country, r.amount]);
+    expect(amounts(q1.euKor.quarterReport.rows)).toEqual([
+      ['NL', 600_000],
+      ['BE', 0],
+      ['DE', 0],
+    ]);
+
+    const q2 = await apiCall('finance.reportsThresholds', {
+      query: { administrationId: adminId, quarter: '2026-Q2' },
+    });
+    expect(amounts(q2.euKor.quarterReport.rows)).toEqual([
+      ['NL', 0],
+      ['BE', 0],
+      ['DE', 500_000],
+    ]);
+    const csv = await financeCsv(
+      db(),
+      await adminRowOf(adminId),
+      { report: 'eu_kor', period: '2026-Q2' },
+      '2026-07-15',
+    );
+    expect(csv.csv).toContain('2026-07-31');
+  });
+
+  it('takes a broken fiscal year’s EU-KOR quarters in full, with their own bounds in the manifest', async () => {
+    const created = await apiCall('finance.administrationsCreate', {
+      body: adminBody('EuKorFebYearBiz', {
+        startDate: '2025-02-01',
+        fiscalYearStartMonth: 2,
+        euKor: true,
+        euKorCountries: ['BE'],
+      }),
+    });
+    const adminId = created.administration.id as string;
+    const { manifest } = await packageOf(adminId, '2025');
+    const euKor = manifest.files
+      .filter((f) => f.source?.kind === 'eu_kor')
+      .map((f) => [(f.source as { from: string }).from, (f.source as { to: string }).to]);
+    expect(euKor[0]).toEqual(['2025-01-01', '2025-03-31']);
+    expect(euKor.at(-1)).toEqual(['2026-01-01', '2026-03-31']);
+    expect(euKor).toHaveLength(5);
   });
 });

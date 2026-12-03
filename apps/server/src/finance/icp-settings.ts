@@ -13,6 +13,7 @@ export const ICP_SETTING_FIELDS = [
   'icpYearlyPermitDue',
   'euKor',
   'euKorCountries',
+  'distanceSalesForeignVat',
   'distanceSalesOptedForeign',
 ] as const;
 
@@ -23,7 +24,10 @@ export const HOME_REFRESH_ADMIN_FIELDS: ReadonlySet<string> = new Set([
   'vatSchemes',
   'icpPeriod',
   'icpYearlyPermit',
+  'icpYearlyPermitDue',
   'euKor',
+  'euKorCountries',
+  'distanceSalesForeignVat',
   'distanceSalesOptedForeign',
 ]);
 
@@ -33,6 +37,7 @@ export interface IcpKorSettingValues {
   icpYearlyPermitDue?: FinanceDate | null;
   euKor?: boolean;
   euKorCountries?: string[];
+  distanceSalesForeignVat?: boolean;
   distanceSalesOptedForeign?: boolean;
 }
 
@@ -40,7 +45,7 @@ export interface IcpKorSettingValues {
  * Normalizes and validates ICP / EU-KOR / distance-sales settings against `current` stored values.
  * Enforces Belastingdienst rules (verified 2026-12-03):
  * - Yearly Opgaaf ICP requires a written Belastingdienst permit (`icpYearlyPermit: true`).
- * - `icpYearlyPermitDue` must be a valid calendar date and requires `icpYearlyPermit: true`.
+ * - `icpYearlyPermitDue` (the date the permit names, as entered) must be a real date and requires the permit.
  * - `euKorCountries` contains only other EU member states (excluding `NL`), deduplicated and sorted.
  */
 export function resolveIcpKorSettings(
@@ -50,6 +55,7 @@ export function resolveIcpKorSettings(
     icpYearlyPermitDue: FinanceDate | null;
     euKor: boolean | null;
     euKorCountries: string[] | null;
+    distanceSalesForeignVat: boolean | null;
     distanceSalesOptedForeign: boolean | null;
   },
   incoming: IcpKorSettingValues,
@@ -84,8 +90,21 @@ export function resolveIcpKorSettings(
   if (incoming.icpYearlyPermit !== undefined) out.icpYearlyPermit = incoming.icpYearlyPermit;
   if (incoming.icpYearlyPermitDue !== undefined) out.icpYearlyPermitDue = incoming.icpYearlyPermitDue;
   if (incoming.euKor !== undefined) out.euKor = incoming.euKor;
+  // Choosing the customer's country's VAT below €10,000 means charging it: the choice turns it on, and turning it
+  // off ends the choice too.
+  if (incoming.distanceSalesForeignVat !== undefined)
+    out.distanceSalesForeignVat = incoming.distanceSalesForeignVat;
   if (incoming.distanceSalesOptedForeign !== undefined) {
     out.distanceSalesOptedForeign = incoming.distanceSalesOptedForeign;
+    if (incoming.distanceSalesOptedForeign && incoming.distanceSalesForeignVat === undefined) {
+      out.distanceSalesForeignVat = true;
+    }
+  }
+  if (
+    out.distanceSalesForeignVat === false &&
+    (out.distanceSalesOptedForeign || current.distanceSalesOptedForeign)
+  ) {
+    out.distanceSalesOptedForeign = false;
   }
   if (incoming.euKorCountries !== undefined) {
     const normalized: string[] = [];
@@ -107,6 +126,7 @@ export function defaultIcpKorColumns(incoming: IcpKorSettingValues): {
   icpYearlyPermitDue: FinanceDate | null;
   euKor: boolean;
   euKorCountries: string[];
+  distanceSalesForeignVat: boolean;
   distanceSalesOptedForeign: boolean;
 } {
   const icpKor = resolveIcpKorSettings(
@@ -116,6 +136,7 @@ export function defaultIcpKorColumns(incoming: IcpKorSettingValues): {
       icpYearlyPermitDue: null,
       euKor: false,
       euKorCountries: [],
+      distanceSalesForeignVat: false,
       distanceSalesOptedForeign: false,
     },
     incoming,
@@ -126,6 +147,7 @@ export function defaultIcpKorColumns(incoming: IcpKorSettingValues): {
     icpYearlyPermitDue: icpKor.icpYearlyPermitDue ?? null,
     euKor: icpKor.euKor ?? false,
     euKorCountries: icpKor.euKorCountries ?? [],
+    distanceSalesForeignVat: icpKor.distanceSalesForeignVat ?? false,
     distanceSalesOptedForeign: icpKor.distanceSalesOptedForeign ?? false,
   };
 }

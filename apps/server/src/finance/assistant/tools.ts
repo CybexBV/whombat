@@ -634,6 +634,9 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
           ...(a.icpYearlyPermitDue !== undefined ? { icpYearlyPermitDue: a.icpYearlyPermitDue } : {}),
           ...(a.euKor !== undefined ? { euKor: a.euKor } : {}),
           ...(a.euKorCountries !== undefined ? { euKorCountries: a.euKorCountries } : {}),
+          ...(a.distanceSalesForeignVat !== undefined
+            ? { distanceSalesForeignVat: a.distanceSalesForeignVat }
+            : {}),
           ...(a.distanceSalesOptedForeign !== undefined
             ? { distanceSalesOptedForeign: a.distanceSalesOptedForeign }
             : {}),

@@ -48,6 +48,10 @@ import { formatIcpCsv, readIcpReport } from './icp';
 import { formatEuKorCsv, readVatThresholdsReport } from './thresholds';
 import { vatReturnWhole } from './vat';
 
+/** Said wherever KOR applies, in words that need no screen an older app may lack. */
+const KOR_NOTE =
+  'KOR ends with the sale that takes this year’s turnover, as the tax office counts it, past €20,000. That sale and every later one need VAT.';
+
 export type FinanceCsvReport =
   | 'profit_loss'
   | 'journal'
@@ -317,19 +321,7 @@ export function formatAccountantCsv(rep: FinanceAccountantReport, exp: number): 
     ]);
   }
   if (rep.korTurnoverNote) {
-    noteRows.push([
-      'note',
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Check the VAT report’s KOR turnover figures and confirm ending KOR from the crossing sale.',
-    ]);
+    noteRows.push(['note', null, null, null, null, null, null, null, null, null, KOR_NOTE]);
   }
   return toCsv([header, ...noteRows, ...rep.items.map((item) => accountantItemCsvRow(item, money))]);
 }
@@ -376,18 +368,14 @@ export function vatFilingReportNote(
       'Purchases in this period are booked gross with no input VAT. Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return (EU goods only above €10,000 a year unless opted in, or always for new means of transport and excise goods). Sales with VAT are flagged for your look.',
     );
     if (effectiveScheme === 'kor') {
-      parts.push(
-        'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Check the VAT report’s KOR turnover figures and confirm ending KOR from the crossing sale.',
-      );
+      parts.push(KOR_NOTE);
     }
   } else if (effectiveScheme === 'changed') {
     parts.push(
       'This period crosses a VAT scheme change: check the split between standard returns and KOR or exempt days with your accountant.',
     );
     if (includesKor) {
-      parts.push(
-        'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Check the VAT report’s KOR turnover figures and confirm ending KOR from the crossing sale.',
-      );
+      parts.push(KOR_NOTE);
     }
   } else if (vatFiling === 'unity') {
     parts.push('The fiscal unity files VAT for this business.');

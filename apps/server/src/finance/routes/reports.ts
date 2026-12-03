@@ -5,7 +5,7 @@
  * journal, and every change goes through a command (`../commands/reports`).
  */
 import { api } from '@whombat/core';
-import { FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
+import { FINANCE_ICP_MINOR, FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
 import { burrowLocale } from '../../i18n/locale';
 import { ApiError } from '../../lib/errors';
 import { STREAM_DATA_CHUNK_BYTES } from '../../managed/session/streams';
@@ -39,6 +39,17 @@ import { readsFinanceIcp } from '../views';
 
 const F = api.finance;
 
+/**
+ * The ICP listing and the thresholds (and their CSV) are read by apps from minor 50 on: an older app can't read what
+ * they answer, so it updates first. Without a session minor (the assistant, a test) it is today's.
+ */
+function refuseBeforeIcp(protocolMinor: number | undefined): void {
+  if (protocolMinor !== undefined && protocolMinor < FINANCE_ICP_MINOR)
+    throw new ApiError('unavailable', 'Update the Whombat app, then try again.', {
+      details: { code: 'update_app' },
+    });
+}
+
 export const financeReportRoutes: RouteDef[] = [
   financeRoute(F.reportsTrialBalance, async ({ access, services, query }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
@@ -62,11 +73,13 @@ export const financeReportRoutes: RouteDef[] = [
   }),
 
   financeRoute(F.reportsIcp, async ({ access, services, query, protocolMinor }) => {
+    refuseBeforeIcp(protocolMinor);
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     return icpReport(services.db, admin, query.period, protocolMinor);
   }),
 
-  financeRoute(F.reportsThresholds, async ({ access, services, query }) => {
+  financeRoute(F.reportsThresholds, async ({ access, services, query, protocolMinor }) => {
+    refuseBeforeIcp(protocolMinor);
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     return vatThresholdsReport(services.db, admin, {
       ...(query.year !== undefined ? { year: query.year } : {}),
@@ -115,7 +128,8 @@ export const financeReportRoutes: RouteDef[] = [
 
   financeRoute(F.referenceSetVat, async (ctx) => commitAs(ctx, financeSetReferenceVat, ctx.body)),
 
-  financeRoute(F.exportsCsv, async ({ access, services, query }) => {
+  financeRoute(F.exportsCsv, async ({ access, services, query, protocolMinor }) => {
+    if (query.report === 'icp' || query.report === 'eu_kor') refuseBeforeIcp(protocolMinor);
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     const { csv, fileName } = await financeCsv(
       services.db,

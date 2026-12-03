@@ -14020,6 +14020,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "distance_sales_foreign_vat": {
+          "name": "distance_sales_foreign_vat",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "text",

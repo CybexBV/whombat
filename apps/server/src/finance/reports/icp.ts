@@ -1,256 +1,48 @@
 /**
- * Dutch ICP listing (`Opgaaf intracommunautaire prestaties` / `Opgaaf ICP`) and shared revenue-with-customer loader
- * used by both ICP reports and VAT turnover threshold counters (`./thresholds`).
- *
- * Official Belastingdienst rules verified on 2026-12-03:
- * - https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/goederen_en_diensten_naar_andere_eu_landen/opgaaf_icp/opgaaf_icp
- * - https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/goederen_en_diensten_naar_andere_eu_landen/opgaaf_icp/tijdvak_opgaaf_icp/tijdvak_opgaaf_icp
- * - https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/goederen_en_diensten_naar_andere_eu_landen/opgaaf_icp/tijdvak_opgaaf_icp/toestemming_aanvragen_voor_jaaropgaaf_icp
- * - https://download.belastingdienst.nl/belastingdienst/docs/toelichting-digitale-opgaaf-intracomm-pres-ob1291t62fd.pdf (Juni 2026)
+ * Dutch ICP listing (`Opgaaf intracommunautaire prestaties` / `Opgaaf ICP`): each box 3b line in the period of its
+ * supply (goods by invoice date at the latest the 15th of the month after, services by when they were supplied),
+ * credits of an earlier filing as corrections of that filing, and the filings and due dates of the cadence that
+ * applied then (`@whombat/core/finance` `icp.ts` has the rules and the Belastingdienst pages, read 2026-12-04).
  */
 import {
-  type AccountRole,
   type FinanceDate,
+  type IcpFiling,
   type IcpReport,
   type PeriodKey,
   type QuarterKey,
   toCsv,
-  type VatCode,
   type VatFiling,
-  type VatPeriod,
 } from '@whombat/core';
 import {
+  type AdminSettingChange,
+  addDays,
   addMinor,
+  addMonths,
   buildIcpListing,
   evaluateIcpCadence,
   type IcpSupplyLineInput,
-  isEuCountry,
+  icpFilingContaining,
+  icpSupplyDay,
   minorToDecimal,
-  normalizeEuVatId,
   periodKind,
   periodRange,
   previousQuartersOf,
+  quarterOfDay,
   quarterOfPeriod,
-  type RevenueThresholdLine,
   vatSchemeForRange,
 } from '@whombat/core/finance';
-import { and, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import {
-  financeAccounts,
-  financeCounterparties,
-  financeDossiers,
-  financeEntries,
-  financeLines,
-  financePostings,
-  financeProposals,
-} from '../../db/schema/index';
-import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
+import { icpSettingsFor, loadSettingChanges } from '../dated-settings';
 import { inSnapshot } from '../ledger/snapshot';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
+import { type EnrichedRevenueLine, loadEnrichedRevenueLines } from './revenue-lines';
 import { requireEuroBooks, vatReturnWhole } from './vat';
 
 type Reader = Db | Tx;
 
-const VAT_ACCOUNT_ROLES: ReadonlySet<string> = new Set([
-  'vat_payable',
-  'vat_receivable',
-  'vat_reverse_charge',
-]);
-
-/** SQL filter excluding imported opening balances (and their reversals), identical to `reports/vat.ts`. */
-export const EXCLUDE_IMPORTED_OPENINGS = sql`not (${financeEntries.kind} = 'opening' and (${financeEntries.importId} is not null or exists (
-  select 1 from finance_entries brought where brought.id = ${financeEntries.reversesEntryId}
-    and brought.import_id is not null)))`;
-
-/** One posted revenue line enriched with resolved customer VAT id, name, country and entry-level VAT status. */
-export interface EnrichedRevenueLine extends RevenueThresholdLine {
-  adminId: string;
-  lineId: string;
-  lineNo: number;
-  counterpartyId: string | null;
-  counterpartyName: string | null;
-}
-
-/** Derives an ISO country code from a normalized VAT id prefix (`EL` -> `GR`, `NL` -> `NL`, etc.). */
-function countryFromVatId(vatId: string | null | undefined): string | null {
-  const norm = normalizeEuVatId(vatId);
-  if (!norm || norm.length < 2) return null;
-  const prefix = norm.slice(0, 2);
-  if (prefix === 'EL') return 'GR';
-  if (prefix === 'XI') return 'GB';
-  if (prefix === 'NL' || isEuCountry(prefix)) return prefix;
-  return null;
-}
-
-function normalizeCountryCode(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const code = raw.trim().toUpperCase();
-  if (code === 'EL') return 'GR';
-  return /^[A-Z]{2}$/.test(code) ? code : null;
-}
-
-/**
- * Batch-loads all posted non-opening revenue lines across `adminIds` in `[from, to]`, enriched with customer
- * counterparty id, name, VAT id and country (from line counterparty -> sibling line counterparty -> linked dossier
- * buyer) and whether the entry carries any Dutch VAT due. Shared by ICP, thresholds and Overview with zero N+1.
- */
-export async function loadEnrichedRevenueLines(
-  db: Reader,
-  adminIds: readonly string[],
-  from: FinanceDate,
-  to: FinanceDate,
-): Promise<EnrichedRevenueLine[]> {
-  if (adminIds.length === 0) return [];
-  const raw = await db
-    .select({
-      adminId: financeLines.adminId,
-      lineId: financeLines.id,
-      entryId: financeLines.entryId,
-      entryDate: financeEntries.entryDate,
-      entryNumber: financeEntries.number,
-      reversesEntryId: financeEntries.reversesEntryId,
-      lineNo: financeLines.lineNo,
-      vatCode: financeLines.vatCode,
-      debit: financeLines.debit,
-      credit: financeLines.credit,
-      counterpartyId: financeLines.counterpartyId,
-      accountId: financeAccounts.id,
-      accountType: financeAccounts.type,
-      accountRole: financeAccounts.role,
-    })
-    .from(financeLines)
-    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
-    .where(
-      and(
-        inArray(financeLines.adminId, [...adminIds]),
-        gte(financeEntries.entryDate, from),
-        lte(financeEntries.entryDate, to),
-        EXCLUDE_IMPORTED_OPENINGS,
-        or(
-          eq(financeAccounts.type, 'revenue'),
-          eq(financeAccounts.role, 'vat_payable'),
-          sql`${financeLines.counterpartyId} is not null`,
-        ),
-      ),
-    )
-    .orderBy(financeEntries.entryDate, financeEntries.number, financeLines.lineNo);
-
-  if (raw.length === 0) return [];
-  const bank = await bankLedgerAccountIds(db, adminIds);
-
-  // Pass 1: find which entries charge Dutch VAT and collect sibling counterpartyIds on each entry.
-  const entryChargesVat = new Set<string>();
-  const entryCounterparty = new Map<string, string>();
-  const revenueRows: typeof raw = [];
-
-  for (const r of raw) {
-    const role = checkedRole({ id: r.accountId, role: r.accountRole as AccountRole | null }, bank);
-    if (role === 'bank') continue;
-    if (r.counterpartyId && !entryCounterparty.has(r.entryId)) {
-      entryCounterparty.set(r.entryId, r.counterpartyId);
-    }
-    if (role === 'vat_payable' && r.vatCode !== 'none' && r.debit !== r.credit) {
-      entryChargesVat.add(r.entryId);
-      continue;
-    }
-    if (r.accountType === 'revenue' && !(role && VAT_ACCOUNT_ROLES.has(role))) {
-      revenueRows.push(r);
-    }
-  }
-
-  if (revenueRows.length === 0) return [];
-
-  // Pass 2: resolve linked dossiers for revenue entries (and original entries for reversals) so buyer VAT id /
-  // country / counterparty are found even when a revenue line left counterpartyId empty.
-  const revenueEntryIds = [...new Set(revenueRows.map((r) => r.entryId))];
-  const reversalOriginals = [
-    ...new Set(revenueRows.flatMap((r) => (r.reversesEntryId ? [r.reversesEntryId] : []))),
-  ];
-  const lookupEntryIds = [...new Set([...revenueEntryIds, ...reversalOriginals])];
-
-  const entryDocs =
-    lookupEntryIds.length === 0
-      ? []
-      : await db
-          .select({
-            entryId: financeEntries.id,
-            proposalCounterpartyId: financeProposals.counterpartyId,
-            dossierCounterpartyId: financeDossiers.counterpartyId,
-            fields: financeDossiers.fields,
-          })
-          .from(financeEntries)
-          .innerJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
-          .innerJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
-          .leftJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
-          .where(inArray(financeEntries.id, lookupEntryIds));
-
-  const docByEntry = new Map(entryDocs.map((d) => [d.entryId, d]));
-
-  const allCounterpartyIds = new Set<string>();
-  for (const r of revenueRows) {
-    const doc =
-      docByEntry.get(r.entryId) ?? (r.reversesEntryId ? docByEntry.get(r.reversesEntryId) : undefined);
-    const cid =
-      r.counterpartyId ??
-      entryCounterparty.get(r.entryId) ??
-      doc?.proposalCounterpartyId ??
-      doc?.dossierCounterpartyId ??
-      null;
-    if (cid) allCounterpartyIds.add(cid);
-  }
-
-  const cpRows =
-    allCounterpartyIds.size === 0
-      ? []
-      : await db
-          .select({
-            id: financeCounterparties.id,
-            name: financeCounterparties.name,
-            vatId: financeCounterparties.vatId,
-            country: financeCounterparties.country,
-          })
-          .from(financeCounterparties)
-          .where(inArray(financeCounterparties.id, [...allCounterpartyIds]));
-  const cpById = new Map(cpRows.map((c) => [c.id, c]));
-
-  return revenueRows.map((r): EnrichedRevenueLine => {
-    const doc =
-      docByEntry.get(r.entryId) ?? (r.reversesEntryId ? docByEntry.get(r.reversesEntryId) : undefined);
-    const cid =
-      r.counterpartyId ??
-      entryCounterparty.get(r.entryId) ??
-      doc?.proposalCounterpartyId ??
-      doc?.dossierCounterpartyId ??
-      null;
-    const cp = cid ? cpById.get(cid) : undefined;
-    const buyer = doc?.fields?.buyer;
-    const vatId = cp?.vatId ?? buyer?.vatId ?? null;
-    const country =
-      normalizeCountryCode(cp?.country) ??
-      normalizeCountryCode(buyer?.address?.country) ??
-      countryFromVatId(vatId);
-
-    return {
-      adminId: r.adminId,
-      lineId: r.lineId,
-      entryId: r.entryId,
-      entryNumber: r.entryNumber,
-      entryDate: r.entryDate,
-      reversesEntryId: r.reversesEntryId,
-      lineNo: r.lineNo,
-      vatCode: (r.vatCode as VatCode | null) ?? null,
-      amount: r.credit - r.debit,
-      entryChargesVat: entryChargesVat.has(r.entryId),
-      counterpartyId: cid,
-      counterpartyName: cp?.name ?? buyer?.name ?? null,
-      customerCountry: country,
-      customerVatId: vatId,
-    };
-  });
-}
+/** Months after a period still read for supplies of it invoiced later. */
+const LATE_INVOICE_MONTHS = 3;
 
 /** Reads the complete Dutch ICP listing for `admin` and `period` inside one repeatable-read snapshot. */
 export async function icpReport(
@@ -269,6 +61,7 @@ export async function readIcpReport(
   admin: AdministrationRow,
   period: PeriodKey,
   protocolMinor?: number,
+  loaded?: { changes?: readonly AdminSettingChange[] },
 ): Promise<IcpReport> {
   requireEuroBooks(admin);
   const kind = periodKind(period);
@@ -279,83 +72,126 @@ export async function readIcpReport(
   const yearEnd = `${String(year).padStart(4, '0')}-12-31`;
 
   const firstTargetQuarter: QuarterKey = kind === 'year' ? `${year}-Q1` : quarterOfPeriod(period);
-  const lookbackQuarters = previousQuartersOf(firstTargetQuarter);
-  const lookbackFrom = periodRange(lookbackQuarters[0] as QuarterKey).from;
-  const lastTargetQuarter: QuarterKey = kind === 'year' ? `${year}-Q4` : quarterOfPeriod(period);
-  const targetTo = periodRange(lastTargetQuarter).to;
-
+  const lookbackFrom = periodRange(previousQuartersOf(firstTargetQuarter)[0] as QuarterKey).from;
+  const lateTo = periodRange(addMonths(to.slice(0, 7) as PeriodKey, LATE_INVOICE_MONTHS)).to;
   const queryFrom = lookbackFrom < yearStart ? lookbackFrom : yearStart;
-  const queryTo = targetTo > yearEnd ? targetTo : yearEnd;
+  const queryTo = lateTo > yearEnd ? lateTo : yearEnd;
 
-  const [{ report: vat }, allLines, schemes] = await Promise.all([
+  const [{ report: vat }, allLines, schemes, changes] = await Promise.all([
     vatReturnWhole(tx, admin, period, protocolMinor),
-    loadEnrichedRevenueLines(tx, [admin.id], queryFrom, queryTo),
+    loadEnrichedRevenueLines(tx, [admin.id], queryFrom, queryTo, { withCredits: true }),
     loadAdminVatSchemes(tx, admin),
+    loaded?.changes
+      ? Promise.resolve(loaded.changes)
+      : loadSettingChanges(tx, [admin.id]).then((m) => m.get(admin.id) ?? []),
   ]);
+  const filing = (admin.vatFiling as VatFiling | null) ?? null;
 
   const box3bRow = vat.rubrics.find((r) => r.rubric === '3b');
   const box3bBase = box3bRow?.base ?? 0;
   const box3bWhole = box3bRow?.baseWhole ?? 0;
 
-  // Build period ICP lines (goods vs services), monthly EU goods across lookback + target quarters, and yearly totals.
-  const periodSupplyLines: IcpSupplyLineInput[] = [];
+  const supplies: (IcpSupplyLineInput & { line: EnrichedRevenueLine })[] = [];
   const goodsByMonth = new Map<PeriodKey, number>();
-  let yearlyTotalTurnover = 0;
-  let yearlyEuSupplies = 0;
-
-  for (const line of allLines) {
-    const inPeriod = line.entryDate >= from && line.entryDate <= to;
-    const inYear = line.entryDate >= yearStart && line.entryDate <= yearEnd;
-
-    if (line.vatCode === 'eu_goods') {
-      const month = line.entryDate.slice(0, 7) as PeriodKey;
+  const turnoverByYear = new Map<number, number>();
+  const euSuppliesByYear = new Map<number, number>();
+  const add = (m: Map<number, number>, y: number, amount: number) =>
+    m.set(y, addMinor(m.get(y) ?? 0, amount));
+  /** Counts a line in the year totals and the goods per month; returns its ICP day when it is an EU supply. */
+  const ingest = (line: EnrichedRevenueLine) => {
+    const lineYear = Number(line.entryDate.slice(0, 4));
+    if (line.vatCode !== null && line.vatCode !== 'review' && line.vatCode !== 'nl_private_use') {
+      add(turnoverByYear, lineYear, line.amount);
+      if (line.vatCode === 'eu_goods' || line.vatCode === 'eu_services')
+        add(euSuppliesByYear, lineYear, line.amount);
+    }
+    if (line.vatCode !== 'eu_goods' && line.vatCode !== 'eu_services') return null;
+    const supplyKind = line.vatCode === 'eu_goods' ? ('goods' as const) : ('services' as const);
+    const at = icpSupplyDay({ kind: supplyKind, invoiceDate: line.invoiceDate, supplyDate: line.supplyDate });
+    if (supplyKind === 'goods') {
+      const month = at.day.slice(0, 7) as PeriodKey;
       goodsByMonth.set(month, addMinor(goodsByMonth.get(month) ?? 0, line.amount));
     }
+    return { supplyKind, ...at };
+  };
+  for (const line of allLines) {
+    const at = ingest(line);
+    if (!at) continue;
+    supplies.push({
+      line,
+      lineId: line.lineId,
+      entryId: line.entryId,
+      entryNumber: line.entryNumber,
+      entryDate: line.entryDate,
+      icpDate: at.day,
+      datedByInvoice: at.datedByInvoice,
+      kind: at.supplyKind,
+      amount: line.amount,
+      counterpartyId: line.counterpartyId,
+      counterpartyName: line.counterpartyName,
+      vatId: line.customerVatId,
+      corrects: null,
+    });
+  }
 
-    if (inYear && line.vatCode !== null && line.vatCode !== 'review' && line.vatCode !== 'nl_private_use') {
-      yearlyTotalTurnover = addMinor(yearlyTotalTurnover, line.amount);
-      if (line.vatCode === 'eu_goods' || line.vatCode === 'eu_services') {
-        yearlyEuSupplies = addMinor(yearlyEuSupplies, line.amount);
-      }
-    }
-
-    if (inPeriod && (line.vatCode === 'eu_goods' || line.vatCode === 'eu_services')) {
-      periodSupplyLines.push({
-        lineId: line.lineId,
-        entryId: line.entryId,
-        entryNumber: line.entryNumber,
-        entryDate: line.entryDate,
-        kind: line.vatCode === 'eu_goods' ? 'goods' : 'services',
-        amount: line.amount,
-        counterpartyId: line.counterpartyId,
-        counterpartyName: line.counterpartyName,
-        vatId: line.customerVatId,
-      });
+  // A credit of a supply from before the loaded months needs that supply's quarter, the 4 before it and its year.
+  let earliestOriginal: FinanceDate | null = null;
+  for (const s of supplies) {
+    if (s.amount >= 0 || !s.line.credits) continue;
+    const day = icpSupplyDay({ kind: s.kind, ...s.line.credits }).day;
+    if (earliestOriginal === null || day < earliestOriginal) earliestOriginal = day;
+  }
+  if (earliestOriginal !== null) {
+    const lookback = periodRange(previousQuartersOf(quarterOfDay(earliestOriginal))[0] as QuarterKey).from;
+    const originalYearStart = `${earliestOriginal.slice(0, 4)}-01-01`;
+    const needFrom = lookback < originalYearStart ? lookback : originalYearStart;
+    if (needFrom < queryFrom) {
+      const older = await loadEnrichedRevenueLines(tx, [admin.id], needFrom, addDays(queryFrom, -1));
+      for (const line of older) ingest(line);
     }
   }
 
-  const listing = buildIcpListing(periodSupplyLines, box3bBase, box3bWhole);
-  const periodScheme = vatSchemeForRange(
-    schemes,
-    from,
-    to,
-    (admin.vatFiling as VatFiling | null) ?? null,
-    admin.startDate,
-  );
-  const cadence = evaluateIcpCadence({
-    period,
-    chosenCadence: (admin.icpPeriod as VatPeriod | null) ?? null,
-    vatPeriod: admin.vatPeriod,
-    yearlyPermit: admin.icpYearlyPermit ?? false,
-    yearlyPermitDue: admin.icpYearlyPermitDue ?? null,
-    periodScheme,
-    goodsByMonth,
-    yearlyTotalTurnover,
-    yearlyEuSupplies,
-  });
+  const settingsFor = icpSettingsFor(admin, changes);
+  const cadenceOf = (p: PeriodKey) => {
+    const span = periodRange(p);
+    const pYear = Number(p.slice(0, 4));
+    return evaluateIcpCadence({
+      period: p,
+      settingsFor,
+      periodScheme: vatSchemeForRange(schemes, span.from, span.to, filing, admin.startDate),
+      goodsByMonth,
+      yearlyTotalTurnover: turnoverByYear.get(pYear) ?? 0,
+      yearlyEuSupplies: euSuppliesByYear.get(pYear) ?? 0,
+    });
+  };
+  const cadence = cadenceOf(period);
 
+  // A credit whose original was listed in an earlier filing corrects that filing.
+  const filingsByQuarter = new Map<QuarterKey, readonly IcpFiling[]>();
+  const filingOfDay = (day: FinanceDate): IcpFiling | null => {
+    const q = quarterOfDay(day);
+    let filings = filingsByQuarter.get(q);
+    if (!filings) {
+      filings = cadenceOf(q).filings;
+      filingsByQuarter.set(q, filings);
+    }
+    return icpFilingContaining(filings, day);
+  };
+  for (const s of supplies) {
+    if (s.amount >= 0 || !s.line.credits || s.icpDate < from || s.icpDate > to) continue;
+    const originalDay = icpSupplyDay({ kind: s.kind, ...s.line.credits }).day;
+    const original = filingOfDay(originalDay);
+    const own = filingOfDay(s.icpDate);
+    if (original && (!own || original.to < own.from)) s.corrects = { from: original.from, to: original.to };
+  }
+
+  const listing = buildIcpListing(supplies, { from, to }, box3bBase, box3bWhole);
   const hasSupplies =
-    listing.goods.length > 0 || listing.services.length > 0 || listing.issues.length > 0 || box3bBase !== 0;
+    listing.goods.length > 0 ||
+    listing.services.length > 0 ||
+    listing.corrections.length > 0 ||
+    listing.issues.length > 0 ||
+    box3bBase !== 0;
 
   return {
     administrationId: admin.id,
@@ -364,20 +200,39 @@ export async function readIcpReport(
     to,
     closed: vat.closed,
     hasSupplies,
-    vatFiling: (admin.vatFiling as VatFiling | null) ?? null,
-    vatScheme: periodScheme,
+    vatFiling: filing,
+    vatScheme: vatSchemeForRange(schemes, from, to, filing, admin.startDate),
     cadence,
     goods: listing.goods,
     services: listing.services,
+    corrections: listing.corrections,
     issues: listing.issues,
+    listedHere: listing.listedHere,
+    listedElsewhere: listing.listedElsewhere,
+    servicesDatedByInvoice: listing.servicesDatedByInvoice,
     box3b: listing.box3b,
     overPortalRowLimit: listing.overPortalRowLimit,
   };
 }
 
+/** The CSV's note on which filing these figures go in (the same headings for a month, a quarter and a year). */
+function filingNote(report: IcpReport): string {
+  const c = report.cadence;
+  if (!report.hasSupplies)
+    return 'No Opgaaf ICP needed: nothing was supplied to other EU countries in this period';
+  if (c.filings.length === 0) return 'No Opgaaf ICP for this period (no VAT returns)';
+  const when = (f: { due: string | null }) => (f.due ? `due ${f.due}` : 'enter the date on your permit');
+  if (c.periodIsFiling) return `This period is one filing, ${when(c.filings[0] as { due: string | null })}`;
+  if (c.yearlyPermit.hasPermit && !c.yearlyPermit.eligible && periodKind(report.period) === 'year') {
+    return 'The conditions for the yearly filing are no longer met: tell the tax office in writing, and file per quarter';
+  }
+  return 'These figures are for checking: they go in the filings listed here';
+}
+
 /** Formats an `IcpReport` as CSV (English headers, plain decimal amounts, formula-neutralized via `toCsv`). */
 export function formatIcpCsv(report: IcpReport, exp: number): string {
   const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  const blank = (n: number) => Array.from({ length: n }, () => null);
   const rows: (string | number | null)[][] = [
     [
       'section',
@@ -394,60 +249,37 @@ export function formatIcpCsv(report: IcpReport, exp: number): string {
     ],
   ];
 
-  const cadenceNote = report.cadence.due
-    ? `Cadence: ${report.cadence.effective}; due ${report.cadence.due}`
-    : !report.hasSupplies
-      ? `Cadence: ${report.cadence.effective}; no ICP filing needed for a period with no EU supplies`
-      : `Cadence: ${report.cadence.effective}`;
-  rows.push(['cadence', null, null, null, null, null, null, null, null, report.cadence.due, cadenceNote]);
-
-  if (report.cadence.crossingQuarter) {
-    for (const f of report.cadence.crossingQuarter.filings) {
+  rows.push(['filing', ...blank(8), report.cadence.due, filingNote(report)]);
+  if (report.hasSupplies && !report.cadence.periodIsFiling) {
+    for (const f of report.cadence.filings) {
       rows.push([
-        'crossing quarter filing',
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
+        'filing part',
+        ...blank(8),
         f.due,
-        `${f.kind}: ${f.months.join(', ')} (due ${f.due}) — shown for guidance, not auto-split`,
+        `${f.kind} ${f.from} to ${f.to}${f.due ? `, due ${f.due}` : ', enter the date on your permit'}`,
       ]);
     }
   }
 
-  for (const r of report.goods) {
-    rows.push([
-      'goods',
-      r.countryCode,
-      r.vatId,
-      r.vatNumber,
-      r.counterpartyName,
-      money(r.amount),
-      r.amountWhole,
-      r.lineCount,
-      null,
-      null,
-      null,
-    ]);
-  }
-  for (const r of report.services) {
-    rows.push([
-      'services',
-      r.countryCode,
-      r.vatId,
-      r.vatNumber,
-      r.counterpartyName,
-      money(r.amount),
-      r.amountWhole,
-      r.lineCount,
-      null,
-      null,
-      null,
-    ]);
+  const customer = (section: string, r: IcpReport['goods'][number], note: string | null = null) => [
+    section,
+    r.countryCode,
+    r.vatId,
+    r.vatNumber,
+    r.counterpartyName,
+    money(r.amount),
+    r.amountWhole,
+    r.lineCount,
+    null,
+    null,
+    note,
+  ];
+  for (const r of report.goods) rows.push(customer('goods', r));
+  for (const r of report.services) rows.push(customer('services', r));
+  for (const r of report.corrections) {
+    rows.push(
+      customer(`correction ${r.kind}`, r, `corrects the filing for ${r.correctsFrom} to ${r.correctsTo}`),
+    );
   }
   for (const i of report.issues) {
     rows.push([
@@ -464,35 +296,71 @@ export function formatIcpCsv(report: IcpReport, exp: number): string {
       `${i.kind}: ${i.reason}`,
     ]);
   }
+  for (const l of report.listedHere) {
+    rows.push([
+      'listed here',
+      null,
+      null,
+      null,
+      l.counterpartyName,
+      money(l.amount),
+      null,
+      1,
+      l.entryNumber,
+      l.icpDate,
+      `${l.kind}, booked on ${l.entryDate}`,
+    ]);
+  }
+  for (const l of report.listedElsewhere) {
+    rows.push([
+      'listed elsewhere',
+      null,
+      null,
+      null,
+      l.counterpartyName,
+      money(l.amount),
+      null,
+      1,
+      l.entryNumber,
+      l.icpDate,
+      `${l.kind}, booked on ${l.entryDate}`,
+    ]);
+  }
+  if (report.servicesDatedByInvoice > 0) {
+    rows.push([
+      'to check',
+      ...blank(6),
+      report.servicesDatedByInvoice,
+      null,
+      null,
+      'services dated by their invoice: the document doesn’t say when they were supplied',
+    ]);
+  }
 
+  const b = report.box3b;
   rows.push([
     'total icp',
-    null,
-    null,
-    null,
-    null,
-    money(report.box3b.icpTotalBase),
-    report.box3b.icpTotalWhole,
+    ...blank(4),
+    money(b.icpTotalBase),
+    b.icpTotalWhole,
     report.goods.length + report.services.length,
     null,
     null,
-    report.box3b.matchesBox3b
-      ? 'Matches VAT return box 3b'
-      : `Differs from box 3b by ${money(report.box3b.differenceCents)}`,
+    b.matchesBox3b ? 'Matches VAT return box 3b' : `Differs from box 3b by ${money(b.differenceCents)}`,
   ]);
-  rows.push([
-    'vat return box 3b',
-    null,
-    null,
-    null,
-    null,
-    money(report.box3b.box3bBase),
-    report.box3b.box3bWhole,
-    null,
-    null,
-    null,
-    null,
-  ]);
+  if (report.corrections.length > 0) {
+    rows.push([
+      'total corrections',
+      ...blank(4),
+      money(b.icpCorrectionsBase),
+      null,
+      report.corrections.length,
+      null,
+      null,
+      null,
+    ]);
+  }
+  rows.push(['vat return box 3b', ...blank(4), money(b.box3bBase), b.box3bWhole, null, null, null, null]);
 
   return toCsv(rows);
 }
