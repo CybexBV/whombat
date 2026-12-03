@@ -36,9 +36,11 @@ import {
   EV_MODE_WORDS,
   EV_RELAYED_TEXT,
   EXTERNAL_TEXT,
+  FEED_IN_NOTE,
   GENERATOR_FAULT_TEXT,
   GENERATOR_NO_RUN_TEXT,
   GENERATOR_REMOTE_OFF_TEXT,
+  GENERATOR_RUN_NOTE,
   GENERATOR_UNSAID_TEXT,
   INVERTER_LIMIT_NOTE,
   INVERTER_ONLY_NOTE,
@@ -185,10 +187,11 @@ export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlVa
   if (c.control === 'relay') return 'Whatever is wired to that relay switches with it.';
   if (c.control === 'input_limit' && c.service === 'vebus')
     return v === 0 ? `${BOTH_INPUTS_NOTE} ${PASSTHROUGH_NOTE}` : BOTH_INPUTS_NOTE;
-  if (c.control === 'generator' && v === true) return 'It runs until you stop it or the GX ends it itself.';
+  if (c.control === 'generator' && v === true) return GENERATOR_RUN_NOTE;
   if (c.control === 'generator_autostart') return v === true ? AUTOSTART_NOTE : AUTOSTART_OFF_NOTE;
   if (c.control === 'minimum_soc') return 'The battery keeps this much charge for when the grid fails.';
   if (c.control === 'max_discharge_power' && v !== 'none') return INVERTER_LIMIT_NOTE;
+  if (c.control === 'max_feed_in' && v !== 'none') return FEED_IN_NOTE;
   return null;
 }
 

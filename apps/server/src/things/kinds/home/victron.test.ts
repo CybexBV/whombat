@@ -5,6 +5,7 @@ import { localizePhrase } from '../../../i18n/phrases';
 import {
   type Control,
   EXTERNAL_TEXT,
+  FEED_IN_NOTE,
   GRID_STATE_NOTES,
   INVERTER_LIMIT_NOTE,
   RELAY_ONE_TEXT,
@@ -795,7 +796,7 @@ describe('the Victron controls', () => {
       expect.stringContaining('loses power'),
     ]);
     expect(describeSet({ target: 'generator@100/generator', value: 'true' })?.lines).toEqual([
-      expect.stringContaining('runs until'),
+      expect.stringContaining('doesn’t end a manual run'),
     ]);
     // ESS's inverter limit is named as the setting it is, and says it doesn't hold in a power cut.
     expect(describeSet({ target: 'max_discharge_power@100/settings', value: 500 })).toMatchObject({
@@ -846,6 +847,15 @@ describe('the Victron controls', () => {
     expect(
       items.find((i) => i.id === 'max_charge_current@100/settings-amount')?.stepper?.button.confirm,
     ).toBeUndefined();
+    // A feed-in limit is a target: said before its amount changes, and when one is set.
+    const feedIn = { ...(CONTROLS.find((c) => c.control === 'max_feed_in') as Control), value: 1000 };
+    const feedTiles = essLimitsPanel([feedIn], { buttons: { row: ROW } })?.groups[0]?.items ?? [];
+    expect(
+      feedTiles.find((i) => i.id === 'max_feed_in@100/settings-amount')?.stepper?.button.confirm,
+    ).toMatchObject({
+      body: FEED_IN_NOTE,
+    });
+    expect(localizePhrase(FEED_IN_NOTE, 'nl')).toMatch(/geen harde grens/);
   });
 
   it('says before an inverter limit is set from the page that it doesn’t hold in a power cut', () => {

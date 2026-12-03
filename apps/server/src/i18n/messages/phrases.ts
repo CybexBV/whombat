@@ -364,6 +364,7 @@ export const PHRASES = splitPairs({
     'Change the inverter power limit?',
     'Limiet omvormervermogen veranderen?',
   ],
+  'phrase.changeFeedInLimit': ['Change the feed-in limit?', 'Limiet teruglevering veranderen?'],
   'phrase.essMode': ['ESS mode', 'ESS-modus'],
   'phrase.essLimits': ['ESS limits', 'ESS-limieten'],
   'phrase.lowestBatteryCharge': ['Lowest battery charge', 'Laagste acculading'],
@@ -484,6 +485,10 @@ export const PHRASES = splitPairs({
   ],
   'phrase.victronLimitStarts': ['Whombat starts the limit there.', 'Whombat begint de limiet daar.'],
   'phrase.victronLimitChange': ['Change it after with − and +.', 'Pas hem daarna aan met − en +.'],
+  'phrase.victronNoteFeedIn': [
+    'It’s a target, not a hard cap: AC solar inverters keep to it only when the GX controls them, and it can go over briefly, as when a big load switches off.',
+    'Het is een doel, geen harde grens: zonne-omvormers aan de AC-kant houden zich er alleen aan als de GX ze aanstuurt, en het kan er even overheen gaan, zoals wanneer een groot apparaat uitgaat.',
+  ],
   'phrase.victronNoteInverterLimit': [
     'It works only while the grid is connected: in a power cut, what the inverter powers takes all it needs from the battery, whatever this is set to.',
     'Het werkt alleen zolang het net is aangesloten: bij een stroomstoring neemt wat de omvormer van stroom voorziet alles wat het nodig heeft uit de accu, wat hier ook staat.',
@@ -619,8 +624,8 @@ export const PHRASES = splitPairs({
     'Wat op dat relais is aangesloten, schakelt mee.',
   ],
   'phrase.victronNoteGenerator': [
-    'It runs until you stop it or the GX ends it itself.',
-    'Hij draait tot je hem stopt of de GX hem zelf stopt.',
+    'It keeps running until you stop it, even once the battery is full again: the GX doesn’t end a manual run by itself.',
+    'Hij blijft draaien tot je hem stopt, ook als de accu weer vol is: de GX stopt een handmatige start niet zelf.',
   ],
   'phrase.victronNoteEco': [
     'In Eco the inverter switches its output off while little is drawn, so something small it powers may lose power.',

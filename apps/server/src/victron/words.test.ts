@@ -83,6 +83,10 @@ describe('the words of a Victron change', () => {
     expect(note?.('victron_set', inverterLimit)).toMatch(/power cut/);
     expect(VICTRON_CALL_WORDS.ask('victron_set', inverterLimit)).toMatch(/ESS’s inverter power limit/);
     expect(note?.('victron_set', { control: 'max_discharge_power', value: 'none' })).toBeNull();
+    // A manual generator run is never ended by the GX; a feed-in limit is a target, not a hard cap.
+    expect(note?.('victron_set', { control: 'generator', value: true })).toMatch(/doesn’t end a manual run/);
+    expect(note?.('victron_set', { control: 'max_feed_in', value: 0 })).toMatch(/target, not a hard cap/);
+    expect(note?.('victron_set', { control: 'max_feed_in', value: 'none' })).toBeNull();
     // A Lynx Smart BMS opens its contactor in standby: whatever runs on the battery can go dark.
     expect(
       note?.('victron_set', { control: 'mode', value: 'standby', unit: 512, service: 'battery' }),

@@ -193,6 +193,12 @@ export const DVCC_NOTE = 'It holds only the chargers DVCC controls, and only whi
 /** Said of ESS's inverter power limit: the inverter gives the loads what they take during a grid failure. */
 export const INVERTER_LIMIT_NOTE =
   'It works only while the grid is connected: in a power cut, what the inverter powers takes all it needs from the battery, whatever this is set to.';
+/** Said of ESS's grid feed-in limit: a target the GX regulates towards, which AC solar keeps only under its control. */
+export const FEED_IN_NOTE =
+  'It’s a target, not a hard cap: AC solar inverters keep to it only when the GX controls them, and it can go over briefly, as when a big load switches off.';
+/** Said before a manual generator run: without a stop timer, which Whombat doesn't set, the GX never ends it. */
+export const GENERATOR_RUN_NOTE =
+  'It keeps running until you stop it, even once the battery is full again: the GX doesn’t end a manual run by itself.';
 /** Said before a DC-DC converter is switched off: an Orion XS can run as a power supply. */
 export const DCDC_OFF_NOTE =
   'It stops charging, and if it runs as a power supply, whatever it powers loses power until you turn it on again.';
@@ -1229,12 +1235,17 @@ export async function setControl(
       ? await gridStateNote(link)
       : undefined;
   // The limit holds only while the grid is there: said with the change, so nobody counts on it in a power cut.
-  const limitNote =
-    taken && c.control === 'max_discharge_power' && value !== 'none' ? INVERTER_LIMIT_NOTE : undefined;
+  const limitNote = taken && value !== 'none' ? LIMIT_NOTES[c.control] : undefined;
   // The power-cut caveat first: the page's answer is short, and it is the one someone could rely on wrongly.
   const note = [limitNote, grid].filter(Boolean).join(' ') || undefined;
   return { control: c, before: shown.value, value, after, taken, exact, ...(note ? { note } : {}) };
 }
+
+/** What a saved limit doesn't do, said with it: the inverter limit in a power cut, the feed-in limit as a target. */
+const LIMIT_NOTES: Readonly<Partial<Record<ControlId, string>>> = {
+  max_discharge_power: INVERTER_LIMIT_NOTE,
+  max_feed_in: FEED_IN_NOTE,
+};
 
 /** Why the grid is in use whatever the setpoint says just now (a scheduled charge), or undefined. */
 async function gridStateNote(link: ModbusLink): Promise<string | undefined> {

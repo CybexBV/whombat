@@ -16,6 +16,8 @@ import {
   DVCC_NOTE,
   deviceUnnamed,
   ECO_NOTE,
+  FEED_IN_NOTE,
+  GENERATOR_RUN_NOTE,
   INVERTER_LIMIT_NOTE,
   INVERTER_ONLY_NOTE,
   PASSTHROUGH_NOTE,
@@ -261,7 +263,9 @@ export const VICTRON_CALL_WORDS: CallWords = {
     )
       return num(args.value) === 0 ? `${BOTH_INPUTS_NOTE} ${PASSTHROUGH_NOTE}` : BOTH_INPUTS_NOTE;
     if (tool === 'victron_set' && args.control === 'generator' && boolValue(args.value) === true)
-      return 'It runs until you stop it or the GX ends it itself.';
+      return GENERATOR_RUN_NOTE;
+    if (tool === 'victron_set' && args.control === 'max_feed_in' && !none(controlWord(args.value)))
+      return FEED_IN_NOTE;
     if (tool === 'victron_set' && args.control === 'generator_autostart')
       return boolValue(args.value) === true ? AUTOSTART_NOTE : AUTOSTART_OFF_NOTE;
     return null;

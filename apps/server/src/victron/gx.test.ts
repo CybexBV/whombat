@@ -881,6 +881,13 @@ describe('controls', () => {
     expect(localizePhrase(during.note ?? '', 'nl')).toMatch(/gepland laadvenster/);
   });
 
+  it('says a feed-in limit saved is a target, not a hard cap', async () => {
+    const set = await setControl(link, list, { control: 'max_feed_in' }, 0, { settleMs: 0 });
+    expect(set).toMatchObject({ taken: true, note: expect.stringMatching(/target, not a hard cap/) });
+    const lifted = await setControl(link, list, { control: 'max_feed_in' }, 'none', { settleMs: 0 });
+    expect(lifted.note).toBeUndefined();
+  });
+
   it('says an inverter limit saved holds only while the grid is connected', async () => {
     const set = await setControl(link, list, { control: 'max_discharge_power' }, 2000, { settleMs: 0 });
     expect(set).toMatchObject({ taken: true, note: expect.stringMatching(/power cut/) });
