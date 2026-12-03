@@ -17,10 +17,13 @@ the web app.
 
 ## Where it lives
 
-- Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits) and `packages/core/src/contracts/finance.ts`
-  (`api.finance`, one endpoint per operation, To do's and the overview's in `finance-todo.ts`, and
+- Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits, with quick-answer and accountant-report shapes in
+  `finance-answers.ts`) and `packages/core/src/contracts/finance.ts`
+  (`api.finance`, one endpoint per operation, To do's and the overview's in `finance-todo.ts`, quick answers and the
+  accountant's list in `finance-answers.ts`, and
   `FINANCE_ERROR_CODES`). Pure helpers are in `packages/core/src/finance/`, including the chart template
-  `chart-template.ts`. The assistant's tools are in
+  `chart-template.ts` and quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and current-account
+  thresholds). The assistant's tools are in
   `packages/core/src/contracts/mcp-finance.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
@@ -42,9 +45,12 @@ the web app.
   - `imports/` (reading, cutting and running an import) and `bank/` (bank statements and their lines);
   - `counterparties.ts` and `status.ts`;
   - `hooks.ts`: the hand-offs between Finance's parts;
-  - `booking/`: drafts from dossiers and bank lines, matching, proposals, the journal's reads, and the payment a
+  - `booking/`: drafts from dossiers and bank lines, matching, proposals, quick answers (`answers.ts`,
+    `answers-read.ts`, `answers-command.ts`, `answers-payroll.ts`, `look-answers.ts`), suspense clearing
+    (`suspense-clearing.ts`), the journal's reads, and the payment a
     document's page names (`payment.ts`);
-  - `reports/`: balances, the VAT return, the comparison and the CSV files;
+  - `reports/`: balances, the VAT return, the comparison, the list for the accountant (`accountant.ts`,
+    `accountant-checks.ts`) and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
   - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
 - The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0062_finance`. That migration also adds the
@@ -58,11 +64,15 @@ the web app.
   all expand-only with floors at the baseline.
   `0075_finance_roles_marker` adds nullable legal-form, VAT-filing, skipped-roles and bank-line `ignored_at` columns
   and serves as the `runtime_releases` marker (`FINANCE_ROLES_SCHEMA`) for the release gate guarding new account roles.
+  `0076_finance_accepted_twin_pairs` records accepted twin pairs for numberless and cross-kind documents.
+  `0077_finance_quick_answers` adds nullable `waiting_since` on `finance_bank_lines` and `finance_milestones` (seeding
+  `c1_answers`), expand-only at baseline floors.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
-- The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts` and
-  `financeFixtureWorld.ts`, and its words in `apps/web/src/i18n/en-finance.ts` and `nl-finance.ts`.
+- The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts`,
+  `financeFixtureAnswers.ts` and `financeFixtureWorld.ts`, and its words in `apps/web/src/i18n/en-finance.ts`,
+  `en-finance-answers.ts`, `nl-finance.ts` and `nl-finance-answers.ts`.
 
 ## The switch and the owner
 
@@ -420,18 +430,24 @@ business (`counts`). `proposalsList` and `entriesList` give their total on the f
 ## The Inbox
 
 `inbox.ts` is a needs-you source for the owner only, while Finance is on. It gives one item per administration (or
-staging) and reason with open questions, staging first. Each item:
+staging) and reason with open questions, staging first, and one waiting-lines reminder (`<administrationId>:waiting_lines`)
+per business that has eligible `new` or `proposed` bank lines (in an open month on or after the books' first day, any
+currency, with no open `paid_by_other` question) waiting more than 14 days since
+`max(coalesce(waiting_since, created_at), c1_answers)`. Each item:
 
 - is an `alert` with fixed words: how many and why, and the business's short name;
 - never shows an amount, a supplier or a number;
-- has one action, *Open*, to `/finance/todo?admin=<administration id or staging>&reason=<reason>`
-  (`financeTodoHref`).
+- has one action, *Open*, to `/finance/todo?admin=<administration id or staging>&reason=<reason>` (or
+  `/finance/todo?admin=<administration id>&only=bank` for waiting bank lines, `financeTodoHref`).
 
-The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). The item
-goes when its questions are answered. The server refuses *Ignore* on the `finance` ref kind
-(`registerAnswerOnly`). An app below `FINANCE_MINOR` gets the item without *Open*, with words saying to update the app
-or use a browser (adapted in `managed/dispatcher.ts`). An app from `FINANCE_MINOR` up to before `FINANCE_TODO_MINOR`
-gets the same item opening `/finance/questions?…`, the page it has. Finance sends no push of its own.
+The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). Question items
+go when their questions are answered, waiting-line reminders go when no bank line crosses 14 days, and the server
+refuses *Ignore* on the `finance` ref kind (`registerAnswerOnly`, while still allowing *Snooze*). An hourly round in
+`start.ts` (`createWaitingReminderRefresher`) refreshes the owner's Inbox as lines pass 14 days. An app below
+`FINANCE_MINOR` gets the item without *Open*, with words saying to update the app or use a browser (`financeAnswerFor`,
+adapted in `managed/dispatcher.ts`). An app from `FINANCE_MINOR` up to before `FINANCE_TODO_MINOR` gets question items
+opening `/finance/questions?…`, and every app from `FINANCE_MINOR` up to before `FINANCE_ANSWERS_MINOR` gets
+waiting-line reminders opening `/finance/bank?admin=<id>`. Finance sends no push of its own.
 
 ## Mail intake
 
@@ -1101,19 +1117,32 @@ and so does what a payment takes beyond its item, each marked as Whombat's guess
 someone chooses where the money goes. A payroll line Whombat can't place is marked the same way. A booked line refuses
 all three.
 
-**`finance.bankAnswer`** (`commands/booking.ts`, owner-only, no assistant tool, gated on `FINANCE_FORMS_MINOR` 39)
-builds a quick-answer draft on a bank line. `own_transfer` drafts a two-line entry (bank ↔ the business's single open
-`transit` account, `vatCode: 'none'`, `origin: { kind: 'answer', answer: 'own_transfer' }`) on a `new` line in the
-books' currency, in an open month, on or after the first day, with no open question, and never when the line's
-counterparty IBAN belongs to another business on the box (`other_business_account`). It checks `expectedDraft`
-(`{ id, version }` or `null`, refusing as `stale` on mismatch) and supersedes an unedited `fallback` draft in the same
-command; if no unique open `transit` account exists, it refuses with `missing_transit_role`. Own-transfer lines are
-detected in `bank/own-transfers.ts` and flagged in `bank/notes.ts` (`own_account_transfer`, `transfer_already_booked`,
-`other_business_account`, `missing_transit_role`, gated on minor 39). **Already booked through its other leg** works
-both ways: a line (or pending `transit` draft) whose bank account already carries a matching posted line from an entry
-booked from the other own bank account within 5 days flags `transfer_already_booked` (putting *Not to book* first), and
-a direct bank-to-bank draft whose other leg already posted a matching line through `transit` flags
-`transfer_other_leg_booked`.
+**`finance.bankAnswers` and `finance.bankAnswer`** (`booking/answers-read.ts`, `booking/answers-command.ts`,
+`commands/booking.ts`, owner-only, no assistant tool) read and apply quick answers on a bank line. `finance.bankAnswers`
+(gated on `FINANCE_ANSWERS_MINOR` 40) evaluates every answer allowed for the business's `formKind` (`BANK_ANSWER_SPECS`:
+`own_transfer`, `vat`, `vpb`, `payroll`, `current_account`, `for_accountant` / `decide_later`), ordered by live signals
+(verified tax-office IBANs, VAT 5g match within €1, payroll-liability balance match, BV vs other form), returning period
+choices, current-account balance preview, payroll room (offered only when a posted non-reversed, non-opening entry
+credited a payroll liability in the last 13 months), and role/missing-role status. `finance.bankAnswer` (from
+`FINANCE_FORMS_MINOR` 39 for `own_transfer`, and `FINANCE_ANSWERS_MINOR` 40 for the rest) builds a VAT-`none` draft on
+a `new` line in the books' currency, in an open month, on or after the first day: `own_transfer` (bank ↔ `transit`,
+never on `other_business_account`), `vat` (bank ↔ `vat_settlement`, storing `vatPeriod`, never writing BSN/RSIN), `vpb`
+(bank ↔ `vpb_payable`, storing `fiscalYear`), `payroll` (bank ↔ `payroll_payable` / `wage_tax_payable` /
+`pension_payable` for `net_salary` / `payroll_tax` / `pension`, splitting up to €1 overage onto an open `rounding`
+account, storing `payroll`), `current_account` (bank ↔ `current_account`), and `for_accountant` / `decide_later` (bank ↔
+`suspense`, also answering `paid_by_other` lines while keeping the question open until the draft posts). Every answer
+checks `expectedDraft` (`stale` on mismatch) and supersedes an unedited `fallback` draft in the same command.
+Own-transfer lines are detected in `bank/own-transfers.ts` and flagged in `bank/notes.ts` (`own_account_transfer`,
+`transfer_already_booked`, `other_business_account`, `missing_transit_role`, gated on minor 39). **Already booked
+through its other leg** works both ways: a line (or pending `transit` draft) whose bank account already carries a
+matching posted line from an entry booked from the other own bank account within 5 days flags `transfer_already_booked`
+(putting *Not to book* first), and a direct bank-to-bank draft whose other leg already posted a matching line through
+`transit` flags `transfer_other_leg_booked`.
+
+**Suspense clearing** (`booking/suspense-clearing.ts`) pairs posted `for_accountant` / `decide_later` suspense payments
+against later memorials on the suspense account line by line by exact opposite amount in date/entry order across all
+dates up to the requested cutoff, surfacing unpaired clearing memorials and flagging `suspenseZeroHint` when suspense's
+balance is zero despite unpaired individual entries.
 
 **The journal** (`booking/entries.ts`). Entries list newest number first, filtered by date and by account. Each names
 the number of the entry it reverses and of its reversal (`reversesNumber`, `reversedByNumber`), which may fall outside
@@ -1181,12 +1210,19 @@ placeholder; and from `FINANCE_FORMS_MINOR` 39: `vat_unconfirmed` when `vatFilin
 `none`/`nl_exempt`/`nl_zero`-purchase, `vat_before_returns` when dated before the day `kor`/`exempt` ended, `vat_unity`
 on a `vat` answer for a fiscal-unity business, `vat_cash_scheme` on a `vat` answer when `vatCashScheme` is on,
 `transfer_already_booked` on a `transit` draft whose other leg already booked direct, and `transfer_other_leg_booked`
-on a direct bank-to-bank draft whose other leg booked through `transit`). `readyNotes` carries `unseen_account`
-(`{ code: 'unseen_account', side, direction }`) so a `pays_item` draft from an unseen account stays `ready` for *Book
-all* while carrying the note on its row. Sessions below minor 37 omit `readyNotes` and the four minor-37 `lookReasons`
+on a direct bank-to-bank draft whose other leg booked through `transit`; and from `FINANCE_ANSWERS_MINOR` 40 via
+`booking/look-answers.ts`: `document_unbooked` and `invoice_booked_use_pays` (the document rule both ways within −14/+60
+days, skipping own-account lines and receipts), VAT 5g checks (`vat_not_eur`, `vat_no_returns_answer`,
+`vat_period_before_start`, `vat_incomplete`, `vat_already_paid`, `vat_amount_differs`), `current_account_limit` (>90% of
+the excessive-borrowing limit), and payroll bound/period checks (`payroll_exceeds_balance`,
+`payroll_another_draft_first`, `payroll_period_paid`, `payroll_period_exceeds`)). `readyNotes` carries `unseen_account`
+(`{ code: 'unseen_account', side, direction }`) from minor 37 and `current_account_balance`, `current_account_interest`
+(above €17,500) and `incoming_not_counted_vat` from minor 40 so those drafts stay `ready` for *Book all* while carrying
+their note on the row. Sessions below minor 37 omit `readyNotes` and the four minor-37 `lookReasons`
 codes on the wire while keeping placement accurate (`filterLookReasonsForMinor` drops each release's codes below its
 minor). Approval also checks that an unedited quick-answer draft's role still points to the same single open account
-(`draft_outdated`). To do,
+and re-checks the payroll bound under the write lock (`draft_outdated`; assistant edits preserve the bound while owner
+line-split edits lift it). To do,
 `finance.bankLines`,
 `finance.proposalsList`, `finance.proposalsGet`, *Book all*'s approval check and the assistant's `askPost` card all
 share this one module.
@@ -1212,9 +1248,12 @@ order:
   draft with problems, a refusal or any live `look` reason, a `new` bank line before the business's first day or in a
   closed month, a bank line that a document fits, a difference (dated at its period's end).
 
-A question hides its dossier and that dossier's draft; a `paid_by_other` question hides its bank line and its draft too.
+A question hides its dossier and that dossier's draft; a `paid_by_other` question hides its bank line and its draft too,
+except when that bank line has a `for_accountant` or `decide_later` answer draft, in which case To do shows the draft in
+the question's place until it posts.
 A `new` dossier without a problem is still being read: it only counts as `reading`. Within a group items go by date,
-undated last, then by key. The counts are of the scope; the group and `reason` filters apply after counting, then a page
+undated last, then by key. The counts are of the scope; the group, `reason` and `only=bank` (from minor 40, keeping only
+bank lines and bank-line drafts) filters apply after counting, then a page
 by the cursor `group|date|key`. Only the page's items are filled in: the dossier's summary, the business routing leans to
 (`suggestedAdministrationId`: a routing that asks with one candidate it had evidence for), the dossier a possible
 duplicate copies, what is related, each bank line's live `notes` (`bank/notes.ts`) and (from session minor 37)
@@ -1227,8 +1266,11 @@ fits.
 **The overview** (`finance.overview`, `overview.ts`) gives each business's figures, by name, on the box's today:
 
 - the result from the fiscal year's start (or the books' first day, when later) to today, from the trial balance's
-  revenue and expenses, and last year's over the same days when the books go back that far;
-- for books in euros, the VAT of the current period (rubric 5g), its due day and how many lines wait to be placed —
+  revenue and expenses, and last year's over the same days when the books go back that far, plus (from minor 40)
+  `waitingPayments` (unbooked `new` bank lines + uncleared suspense answer entries) and `beforeCorporateTax` (true for
+  BVs without a posted entry on `9000` in the fiscal year);
+- for books in euros, the VAT of the current period (rubric 5g), its due day, how many lines wait to be placed, and
+  (from minor 40) `incomingWaiting` and `incomingOtherAnswers` counts (excluding own-IBAN transfers) —
   omitted (`vat: null`) for `kor` and `exempt` businesses, and for `unity` businesses sent without `due` at
   `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
@@ -1293,7 +1335,19 @@ proposal; else none.
   rubrics; sums past what a number holds to the cent are refused (`too_large`). Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
   line Whombat can't place is listed to review and counts nowhere: 500 at a time in the journal's order, with how many
   there are in all (`toReviewCount`) and a cursor to the rest (`toReviewNext`, `date|number|line`); the figures are the
-  same on every page. The return is `closed` when every month of the period is.
+  same on every page. The return is `closed` when every month of the period is. From minor 40 it also carries
+  `incomingWaiting` and `incomingOtherAnswers` (incoming bank lines waiting or answered outside sales invoices, excluding
+  own-IBAN transfers).
+- **For your accountant** (`finance.reportsAccountant`, `reports/accountant.ts` and `accountant-checks.ts`, gated on
+  `FINANCE_ANSWERS_MINOR` 40): lists every item in the chosen date range that needs the accountant's attention, in one
+  snapshot — uncleared `for_accountant` / `decide_later` suspense payments and unpaired clearing memorials (with
+  `suspenseZeroHint` when suspense nets to zero), tax (`vat`, `vpb`), payroll rounding/anomalies, current-account
+  movements, VPB debit balances, non-bank `transit` entries since B's day (earliest `transit` role placement in
+  `finance_admin_changes`, else `c1_answers`), uncovered ignored own transfers, closed-month or stale foreign `new`
+  lines, posted answers whose matching invoice was booked later, and statement gaps. Posted entries are classified by
+  their first-version `origin` when posted unedited and otherwise by account role; payment references are masked to the
+  last four digits, and normal invoice payments and balanced payroll are omitted. Also available as CSV (`accountant`)
+  and through the assistant's `finance_report` (`kind: 'accountant'`).
 - **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
   (`finance_reference_vat`), each column the rubric has on its own row (`column`), in whole euros (in cents when the
   accountant's figure has cents). A rubric's main column (its VAT where it has one, else its base) is keyed by the
@@ -1326,7 +1380,8 @@ with the difference as it is now. `finance.referenceSetVat` replaces the account
 
 **CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, profit and loss (each revenue and expense
 account, then the totals and the result), open items, the VAT return (including a `vat filing` row with its note when
-`vatFiling` is set or `vatCashScheme` is on, keeping the 7-column header) and the comparison.
+`vatFiling` is set or `vatCashScheme` is on, keeping the 7-column header), the comparison, and the list for your
+accountant (`accountant`, with masked tax references).
 Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised. A
 file is whole or refused: everything in it is read in one snapshot, a ledger is read page after page (10,000 lines a
 page) to its end, the VAT return holds every line it waits on (`vatReturnWhole`), and a journal, ledger or list to
@@ -1675,9 +1730,11 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
 - **Overview** (`Overview.tsx`): one bar of what waits in To do, by group, with *Start* (or a calm “Nothing waits for
   you.”), and the documents still being read; then a card per business (only the one chosen in the header) with four
   tiles from `finance.overview`: in the bank (the latest statements' balances, or the books' without one, and what a
-  missing statement leaves unexplained), the result this fiscal year beside last year's, this period's VAT to pay or
-  claim back with its due day and lines to decide (not for books outside euros; omitted with a one-liner and the KOR
-  €20,000 note for `kor`/`exempt`, shown without due date for `unity`, and labelled with cash-scheme or `mixed` notes),
+  missing statement leaves unexplained), the result this fiscal year beside last year's (with `beforeCorporateTax` and
+  `waitingPayments` notes from minor 40), this period's VAT to pay or
+  claim back with its due day, lines to decide, and incoming-payment notes (not for books outside euros; omitted with a
+  one-liner and the KOR €20,000 note for `kor`/`exempt`, shown without due date for `unity`, and labelled with
+  cash-scheme or `mixed` notes),
   and what is owed both ways. Each tile
   opens Bank or the report behind it. The card's foot names the last closed month and who files. Below the cards is
   where documents come in from, with any messages a mailbox lost before they were read, and last the quiet line that
@@ -1696,19 +1753,22 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   an invoice* first from session minor 37 when `canPaysItem` is true, sending `expectedDraft: null` on *Make a booking*
   from minor 36, or *Own transfer* via `finance.bankAnswer` from minor 39, ordered first on `own_account_transfer`,
   after *Not to book* on `transfer_already_booked`, and hidden on `other_business_account` or `missing_transit_role`,
-  or *Not to book*, showing any `settled_reference`, `batch_line` or own-transfer note) and *Needs a look* (*Open*, plus
-  *Pays an invoice* first on a replaceable fallback draft from minor 37, *Book* for non-refusal `look` drafts, *Own
-  transfer* on unedited `fallback` drafts, a link to the strip or Settings on `vat_unconfirmed` rows,
+  or *Not to book*, showing any `settled_reference`, `batch_line` or own-transfer note, plus *Quick answer…* (opening
+  `BankAnswerModal.tsx`) and direct *For my accountant* / *Decide later* from minor 40) and *Needs a look* (*Open*, plus
+  *Pays an invoice* first on a replaceable fallback draft from minor 37, *Book* for non-refusal `look` drafts, *Quick
+  answer…* / *Own transfer* on unedited `fallback` drafts, *For my accountant* / *Decide later* on `paid_by_other`
+  questions, a link to the strip or Settings on `vat_unconfirmed` rows,
   `overpayment_suspense` words on overpayment drafts, and *Not to book* for `before_start` lines; a bank line with a
   fitting unbooked document says “book this document first, then pay it here”). A bank-line draft's subtitle reads
   `origin` while unedited (`!edited && version === 1`) and “changed by hand” once edited (an app below minor 36 keeps
-  the earlier subtitle), with any `readyNotes` (`unseen_account`) appended on `ready` rows from minor 37; from minor 36
+  the earlier subtitle), with any `readyNotes` (`unseen_account` from minor 37; `current_account_balance`,
+  `current_account_interest`, `incoming_not_counted_vat` from minor 40) appended on `ready` rows; from minor 36
   To do reads each draft's account from `draftAccount` without loading charts. *Pays an invoice* opens
   `PaysItemModal.tsx` with search, part-payment stays-open breakdown, greyed fully-reserved items naming the draft,
   pre-tap warnings and notes, and one-tap drafting. A row's kind chip, title, line and amount come from its item; its title and *Open* lead to the
   document's page (`?from=todo`), Bank, All bookings or the comparison. An answer about a dossier reads its version
   first; a refusal shows in the row, and every answer reads Finance again, so the row leaves. The Inbox links here with
-  `?admin=<id|staging>&reason=…`: only that reason's questions show, with *Show everything*.
+  `?admin=<id|staging>&reason=…` or `?admin=<id>&only=bank`: only matching rows show, with *Show everything*.
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
   The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. *Put
@@ -1787,8 +1847,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   so a VAT settlement marks its VAT-account lines `none`; it refuses a negative amount as the draft's form does, and a
   line made before the chart came books the account its choice shows. Amounts are in the business's own currency. A
   draft's title tells an invoice (“Invoice from {party} · {number}”) from its payment (“Paid {party} · {number}”).
-- **Reports**: one business's (the header's, passed as `admin`), in six segments (`report=`): Profit and loss (the
-  default), VAT return, Open invoices, Balances, All bookings, With your accountant; at phone width a select. The periods
+- **Reports**: one business's (the header's, passed as `admin`), in seven segments (`report=`; six below minor 40):
+  Profit and loss (the default), VAT return, Open invoices, Balances, All bookings, With your accountant, and For your
+  accountant (`AccountantReport.tsx`, CSV exportable, with its own notices and zero-suspense hint); at phone width a
+  select. The periods
   to choose are every VAT period and fiscal year from the business's first day to today; Profit and loss starts on the
   fiscal year, the others on the last VAT period, and moving into or out of All bookings clears the period. Profit and
   loss (`ProfitLoss.tsx`) shows revenue, then costs, each with its total, then the profit or loss, from the balances
