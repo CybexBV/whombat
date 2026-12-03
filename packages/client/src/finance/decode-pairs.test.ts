@@ -101,7 +101,7 @@ const samePurchase = {
   dossierVersion: 2,
   documentKind: 'purchase_invoice' as const,
   counterpartyName: 'Paperclip Supplies',
-  invoiceNumber: 'PS-2027-0042',
+  invoiceNumber: 'PST-2027-0042',
   documentDate: '2027-03-08',
   documentBooked: true,
   bankLineId: LINE_ID,

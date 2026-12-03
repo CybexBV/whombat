@@ -504,7 +504,7 @@ describe('the double check on costs', () => {
       name: 'Paperclip Supplies',
       totalGross: 4235,
       issueDate: '2026-05-08',
-      invoiceNumber: 'PS-0042',
+      invoiceNumber: 'PST-0042',
     });
     const cost = await costDraft(line, 4235, '2026-05-10');
     const held = await view(cost.id);
@@ -563,9 +563,9 @@ describe('the double check on costs', () => {
       name: 'Harbor Coffee',
       totalGross: 1890,
       issueDate: '2026-06-01',
-      invoiceNumber: 'HC-7781',
+      invoiceNumber: 'HCO-7781',
     });
-    const docDraft = await documentDraft(doc, cp, 'HC-7781', 1890, '2026-06-01');
+    const docDraft = await documentDraft(doc, cp, 'HCO-7781', 1890, '2026-06-01');
     expect((await approve(docDraft)).status).toBe('ok');
     const line = await bankLine({
       amount: -1890,

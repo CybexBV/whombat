@@ -26,7 +26,7 @@ const doc = (over: Partial<PairDocumentFacts> = {}): PairDocumentFacts => ({
   date: '2027-03-08',
   counterpartyName: 'Paperclip Supplies B.V.',
   counterpartyIbans: [],
-  invoiceNumber: 'PS-2027-0042',
+  invoiceNumber: 'PST-2027-0042',
   paymentReference: null,
   ...over,
 });
@@ -40,9 +40,9 @@ describe('purchasePairOf', () => {
         doc({ counterpartyIbans: ['NL91 ABNA 0417 1643 00'] }),
       ),
     ).toBe('party');
-    expect(purchasePairOf(line({ counterpartyName: null, description: 'Invoice PS-2027-0042' }), doc())).toBe(
-      'party',
-    );
+    expect(
+      purchasePairOf(line({ counterpartyName: null, description: 'Invoice PST-2027-0042' }), doc()),
+    ).toBe('party');
   });
 
   it('is an amount-only pair when the party differs', () => {
