@@ -1287,9 +1287,12 @@ ECB's first day (4 January 1999) to the day out, in pages of at most 8,000 curre
 while a day is due: a day is out from 17:00 in Frankfurt (the ECB publishes around 16:00 CET on its working days), and
 the day due is the last working day out (`dueDay`), so a weekend or a TARGET holiday (New Year's Day, Good Friday,
 Easter Monday, 1 May, 25 and 26 December; core's `ecbPublishes`) never makes the box ask. A currency is complete
-through a day only once an answer holds the quote of every working day up to it (`coveredThrough`): a working day an
-answer skipped, at its end or between two quotes, stays open and is asked again every round. Only once the ECB has gone
-on for more than a week after it is such a day taken as one it published nothing on for that currency. The request
+through a day only once an answer holds the quote of every working day up to it (`coveredThrough`), its history too: a
+first answer is read from its last quote before the week before its newest one, so every working day of that week is
+looked at, and a quote of a day not out yet (today's before 17:00) counts for nothing. A working day an answer skipped,
+at its end or between two quotes, stays open and is asked again every round. The automatic retry ends once the ECB has
+gone on for more than a week after it: the round takes it as a day the ECB published nothing on for that currency and
+stops asking, and an invoice of that day still takes no earlier rate and keeps the question for a rate. The request
 starts a week before the last day the currency is complete through, so a late or corrected quote is caught: currencies
 whose requests reach back a month at most (`FX_JOINED_DAYS`, 31 days: complete through up to 24 days back) are asked
 together, one further behind alone, and one more than a week behind (a currency the ECB stopped quoting) only once a
@@ -1316,21 +1319,31 @@ an unlinked credit note take the quote of their own date. On a day the ECB publi
 holiday) they take the last one before it, stepping back over such days only, at most a week: a Saturday invoice takes
 Friday's quote as soon as it is stored, at any hour. A working day without its stored quote is never stepped over: its
 rate may still come, or the ECB left the currency out that day, and the document waits, or keeps the question for a
-rate. A credit note linked to its invoice takes the invoice's rate (`fx/held.ts`): the rate its posted booking holds,
-else its draft's, else the ECB's of the invoice's date. A credit that converted would take back more euros than the
-invoice still has open asks about its link (`credit_link`, `booking/facts.ts` `creditItem`); at the owner's own rate it
-is measured at that rate.
+rate. A credit note linked to its invoice takes the invoice's rate (`fx/held.ts`). Booked, that is the rate of the
+line that opened the invoice's item, and only that: a booking whose item line carries no rate (its euros changed by
+hand) gives none, and the credit note waits for the owner's. Not booked yet, it is its draft's rate, else the ECB's of
+the invoice's date. The document page names that rate (`invoiceRate` on `dossiersGet`, from minor 44) where the
+question for a rate was, so the owner proposes the booking without typing one; a rate they type is theirs. A credit
+that converted would take back more euros than the invoice still has open asks about its link (`credit_link`,
+`booking/facts.ts` `creditItem`); *Propose a booking* at the owner's own rate measures it at that rate in the same
+request, both ways. A document that comes to nothing at the rate it takes (a few won at the ECB's) makes no draft.
 
-**A credit note's draft** (`fx/credit-check.ts`, `fx/credit-redraft.ts`). Approval and the draft's live check measure it
-alike, by the credit note's currency rather than by whether a line still names it: in another currency than its books'
-it counts with the euros its draft takes off the item, whatever rate or amounts the draft holds now (a raised rate, or
-amounts typed in euros, that pass what is open make it outdated; a lowered rate that fits doesn't). A draft Whombat made
-of a linked credit note holds its invoice's rate; once the invoice holds another (booked at the owner's rate, its date
-or rate changed), that draft is outdated (`draft_outdated`) in To do and at approval. When the invoice is booked, drafted
-at the owner's rate or its draft changes, such drafts go and their credit notes are planned again, so booking drafts
-them at the invoice's rate now, or asks about the link when that would pass what is open. A draft the owner or the
-assistant made of a credit note, with the rate they gave it, stays theirs; only the euros it takes off the item are
-checked.
+**A credit note's draft** (`fx/credit-check.ts`, `fx/credit-redraft.ts`). A credit note in another currency whose
+invoice isn't booked yet waits for it: its draft shows `invoice_not_booked` in To do, naming the invoice's document, and
+approval and *Book all* refuse it (`not_ready`), so it never posts at a rate its invoice is then not booked at. Approval
+and the draft's live check measure it alike, by the credit note's currency rather than by whether a line still names
+it: in another currency than its books' it counts with the euros its draft takes off the item, whatever rate or amounts
+the draft holds now. Those must take something off the item: a draft whose sides were swapped or whose item line was
+moved is outdated (`draft_outdated`), and so is one whose euros pass what is open (a raised rate, or amounts typed in
+euros) unless the owner said yes to that (`credit_link`); a lowered rate that fits is not. The draft records where its
+rate came from (`fx_from`): its invoice's, the ECB's, or a person's (*Change rate*, or *Propose a booking* at their
+rate). Only a person's rate is theirs: choosing an account, a description or the VAT keeps an inherited rate inherited.
+A draft whose inherited rate its invoice no longer holds is outdated in To do and at approval. When the invoice is
+booked, drafted again (at the owner's rate, or at a corrected date) or its rate changes, such drafts follow it: one as
+Whombat made it goes and its credit note is planned again, so booking drafts it at the invoice's rate now, or asks
+about the link when that would pass what is open; one someone edited is converted to the new rate (core's
+`linesAtFxRate`) with the edits kept, and stays outdated when that can't be done exactly. A draft at a person's rate
+stays theirs; only the euros it takes off the item are checked.
 
 **The rounding** (core's `invertEcbRate`). The draft's rate is euros per unit: 1 ÷ the ECB's quote, rounded half up to
 ten decimals, trailing zeros left out (`1.0827` gives `0.9236168837`). Each line's euro amount is its amount in the
@@ -1342,7 +1355,9 @@ pair came to nothing and is left out (core's `reverseChargeMisfits`).
 **On the draft.** Its lines in the currency carry the rate (`fxSource: ecb`) and the draft keeps the ECB day
 (`fx_date`, `fxDate` on the wire), which a VAT correction keeps when it keeps the lines. `look` gives it the ready note
 `ecb_rate` (currency, rate, day; `booking/look-fx.ts`), read from the draft itself, and approval checks the rate the
-draft's lines hold (core's `fxMisfits`): a quote the box stores later never moves a draft.
+draft's lines hold (core's `fxMisfits`): a quote the box stores later never moves a draft. A line whose rate is none
+(zero) or whose amounts pass what a number holds is a line that doesn't fit, in that check and the reverse-charge one,
+never a failure of the page.
 
 **A rate the owner gives** (`finance.proposalsUpdate` with `fxRate`, `booking/fx-change.ts`). Only a document's draft
 takes it, and never together with `lines`. A draft still as booking made it is drafted again at that rate, so a VAT line
