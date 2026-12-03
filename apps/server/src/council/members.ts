@@ -6,8 +6,9 @@
  *   is its council skill's, which T3 Code doesn't tell; the seats are the ones its last council sat, else Whombat's guess
  *   (`automaticSeats`), and they follow the reviewers the lead starts.
  * - Whombat's guess (`automaticSeats`): one per provider T3 Code can run now (switched on, signed in, with models),
- *   at most four, in T3 Code's order; each provider's best model — T3 Code's own council's choice where it has it, else
- *   the first it lists — at `xhigh` where it offers it, else `high`, else its default.
+ *   at most three, the companies T3 Code's council skill sits first, then the others in T3 Code's order; each
+ *   provider's best model — the skill's choice where it has it, else the first it lists — at `xhigh` where it offers
+ *   it, else `high`, else its default.
  * - The members the person named for one council (`pickSeats`): their words for providers, models and efforts.
  *
  * A council needs two different providers; one provider may sit twice with different models (allowed, not preferred).
@@ -35,18 +36,21 @@ export interface T3Provider {
 }
 
 /** How many seats Whombat's guess has, as many as T3 Code's council skill sits. */
-export const COUNCIL_SEATS_DEFAULT = 4;
+export const COUNCIL_SEATS_DEFAULT = 3;
 
 /**
- * The models T3 Code's own council sits (its skill's defaults on the build server), best first: where a provider has one of
- * these, it sits the first it has; any other provider sits the first model T3 Code lists.
+ * Each company's best models, best first: where a provider has one of these, it sits the first it has; any other
+ * provider sits the first model T3 Code lists.
  */
 const PREFERRED_MODELS: Record<string, readonly string[]> = {
   codex: ['gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6-astra'],
   claudeAgent: ['claude-opus-5-5', 'claude-fable-5-2'],
-  muse: ['muse-wonder-full-1.0'],
   antigravity: ['gemini-4-neon'],
+  muse: ['muse-wonder-full-1.0'],
 };
+
+/** The companies T3 Code's own council skill sits (its defaults on the build server), in its order. */
+const SKILL_COMPANIES: readonly string[] = ['codex', 'claudeAgent', 'antigravity'];
 
 /**
  * The name a council started as T3 Code's own carries (`councils.setup_name`): its seats follow the reviewers its lead
@@ -344,10 +348,17 @@ function enough(
 
 const sameSeat = (a: CouncilSeat, b: CouncilSeat) => a.provider === b.provider && a.model === b.model;
 
-/** Whombat's own seats: one per provider T3 Code can run, at most `COUNCIL_SEATS_DEFAULT`. */
+/**
+ * Whombat's own seats: one per provider T3 Code can run, at most `COUNCIL_SEATS_DEFAULT`, the skill's companies first.
+ */
 export function automaticSeats(providers: readonly T3Provider[]): SeatPick {
   const seats: CouncilSeat[] = [];
-  for (const p of providers) {
+  const rank = (p: T3Provider) => {
+    const i = SKILL_COMPANIES.indexOf(p.instanceId);
+    return i < 0 ? SKILL_COMPANIES.length : i;
+  };
+  // A stable sort keeps T3 Code's own order among the other companies.
+  for (const p of [...providers].sort((a, b) => rank(a) - rank(b))) {
     if (seats.length >= COUNCIL_SEATS_DEFAULT) break;
     const model = bestModel(p);
     if (model) seats.push(seatAt(p, model).seat);

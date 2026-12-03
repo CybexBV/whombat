@@ -110,8 +110,9 @@ export const WORK_SETTINGS = {
   'delegations.setAi': NONE,
   'delegations.models': NONE,
   'delegations.stop': NONE,
-  'councils.resetSetup': ask('agent.council', 'Go back to Whombat’s own choice for the council'),
-  'councils.saveSetup': change('agent.council', 'Change the council: its AIs, models, effort and score'),
+  // The council is T3 Code's council skill: nothing to choose in Whombat (older apps may still save; it has no effect).
+  'councils.resetSetup': NONE,
+  'councils.saveSetup': NONE,
   'councils.setup': read('agent.council', 'Read the council: who sits on it, with which model and effort'),
 
   'conversations.bootstrap': NONE,

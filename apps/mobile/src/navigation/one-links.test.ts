@@ -147,7 +147,10 @@ describe('the shell’s addresses (AP-1351)', () => {
     expect(LINKING_SCREENS.Settled).toBe('settled');
     expect(LINKING_SCREENS.Thread).toBe('threads/:messageId');
     // Settings → Agent (AP-4961); no agents' pages (OA-09).
-    expect(LINKING_SCREENS.SettingsAgent).toBe('settings/agent');
+    expect(LINKING_SCREENS.SettingsAgent).toEqual({
+      path: 'settings/agent',
+      alias: ['settings/agent/:part'],
+    });
     expect('Agent' in LINKING_SCREENS || 'Dm' in LINKING_SCREENS).toBe(false);
     expect(LINKING_SCREENS.Chat).toBe('chats/:conversationId');
     expect(LINKING_SCREENS.Thing).toBe('things/:thingId');

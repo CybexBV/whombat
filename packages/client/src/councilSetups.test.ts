@@ -1,12 +1,6 @@
 import type { CouncilProviderOption, CouncilSetup } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import {
-  COUNCIL_SETUP_WORDS,
-  councilDraft,
-  councilSeatView,
-  councilSetupProblem,
-  effortWord,
-} from './councilSetups';
+import { COUNCIL_SETUP_WORDS, councilSeatView, effortWord } from './councilSetups';
 
 const OPTIONS: CouncilProviderOption[] = [
   {
@@ -54,12 +48,6 @@ describe('councils in Settings', () => {
     expect(effortWord(null)).toBeNull();
   });
 
-  it('says a score out of ten, halves too', () => {
-    expect(COUNCIL_SETUP_WORDS.score(9)).toBe('9/10');
-    expect(COUNCIL_SETUP_WORDS.score(7.5)).toBe('7.5/10');
-    expect(COUNCIL_SETUP_WORDS.summary(3, 1, 8.5)).toContain('8.5/10');
-  });
-
   it('reads a seat, and says when T3 Code can’t run it now', () => {
     const s = setup();
     expect(councilSeatView(s.seats[0] as never, OPTIONS)).toMatchObject({
@@ -93,38 +81,5 @@ describe('councils in Settings', () => {
         null,
       ),
     ).toMatchObject({ provider: 'Muse Code', line: 'Muse Wonder · Max' });
-  });
-
-  it('says when T3 Code’s council isn’t two companies or sits one model twice', () => {
-    const two = [
-      { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh' },
-      { provider: 'claudeAgent', model: 'claude-sonnet-5-5', effort: 'high' },
-    ];
-    expect(councilSetupProblem({ seats: two })).toContain('two different');
-    const three = [...two, { provider: 'codex', model: 'gpt-6.1-sol', effort: null }];
-    expect(councilSetupProblem({ seats: three })).toBeNull();
-    expect(councilSetupProblem({ seats: [...three, three[0] as never] })).toContain('twice');
-  });
-
-  it('names the scores', () => {
-    expect(COUNCIL_SETUP_WORDS.score(9)).toBe('9/10');
-    expect(COUNCIL_SETUP_WORDS.score(8.5)).toBe('8.5/10');
-  });
-
-  it('edits the rounds and score on T3 Code’s council’s seats, the builder always its lead', () => {
-    const t3 = [
-      { provider: 'codex', model: 'gpt-6.2-sol', effort: 'xhigh' },
-      { provider: 'antigravity', model: 'gemini-4-neon', effort: 'xhigh' },
-    ];
-    expect(councilDraft(null, t3)).toEqual({ seats: t3, builder: 0, rounds: 3, target: 9 });
-    // Seats saved before are T3 Code's council's now; the person's rounds and score stay.
-    expect(councilDraft(setup({ builder: 1, rounds: 2, target: 8 }), t3)).toEqual({
-      seats: t3,
-      builder: 0,
-      rounds: 2,
-      target: 8,
-    });
-    // T3 Code's council unknown: what was saved goes back unchanged.
-    expect(councilDraft(setup(), []).seats).toEqual(setup().seats);
   });
 });

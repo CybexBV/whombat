@@ -125,7 +125,7 @@ export interface FixtureServerOptions {
   looks?: boolean;
   /**
    * Settings → Neo → Council (`councilSetups.ts`): Mara's council with T3 Code's choices by default;
-   * `EXPO_PUBLIC_WHOMBAT_COUNCIL_SETUPS=none` starts with none set, `not_connected` or `unreachable` without the choices.
+   * `EXPO_PUBLIC_WHOMBAT_COUNCIL_SETUPS=none` starts with none saved, `not_connected` or `unreachable` without the choices.
    */
   councilSetups?: Omit<CouncilSetupFixtureOptions, 'now'>;
   /**
@@ -663,7 +663,7 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
     const automationAnswer = automations.handle(id, params, init, url.toString());
     if (automationAnswer) return automationAnswer;
 
-    const councilAnswer = councilSetups.handle(id, init);
+    const councilAnswer = councilSetups.handle(id);
     if (councilAnswer) return councilAnswer;
 
     const promptAnswer = prompts.handle(id, params, init);

@@ -1,11 +1,12 @@
 /**
- * What a council's lead thread in T3 Code is told (docs/decisions/council.md CNL-80…CNL-86), and the titles Whombat
- * reads its reviewers by. Pure. These words go to the coding agent, never into the Chat. The lead runs the council
- * itself (T3 Code's own council skill where it has one): it starts the reviewers on the council's seats, brings their
- * findings together, and for a council that improves something builds and fixes in its own checkout. Whombat only reads
- * along, so the brief fixes what it reads: each reviewer's title and the lines its answer ends with.
+ * What a council's lead thread in T3 Code is told (docs/decisions/council.md), and the titles Whombat reads its
+ * reviewers by. Pure. These words go to the coding agent, never into the Chat. The lead runs the council by T3 Code's own
+ * council skill: who sits, how many rounds and when it stops are the skill's, so the council in Whombat is the one the
+ * person has in T3 Code. The brief adds only what Whombat needs: each reviewer's title and the lines its answer ends with,
+ * the person's go-ahead before a build, and what the person asked for this council (members, a number of rounds, a
+ * score). Its own rounds are only for a lead without that skill.
  */
-import type { CouncilKind, CouncilRoundStage } from '@whombat/core';
+import { COUNCIL_ROUNDS_DEFAULT, type CouncilKind, type CouncilRoundStage } from '@whombat/core';
 import type { CouncilSeat } from '../db/schema/councils';
 import { PERSON_WORDS_MARK, withPersonWords } from '../t3code/person-words';
 
@@ -64,9 +65,9 @@ export interface LeadBriefInput {
   t3Council?: boolean;
   /** Whether it works in a project (its own worktree for `improve`, the person's checkout otherwise). */
   project: boolean;
-  /** The most rounds to agree, and to check, each. */
-  rounds: number;
-  /** `improve`: the score every reviewer must give the result. */
+  /** The most rounds to agree, and to check, each, when the person asked for a number; null: the skill's. */
+  rounds: number | null;
+  /** A score the person asked every reviewer to give; null: the skill decides when it is good enough. */
   target: number | null;
   /** `improve`: build the agreed plan without waiting for the person's go-ahead. */
   goAllTheWay: boolean;
@@ -76,7 +77,10 @@ export interface LeadBriefInput {
 
 /** The steps of the council, by what it does. */
 function steps(input: LeadBriefInput): string[] {
-  const rounds = `${input.rounds} round${input.rounds === 1 ? '' : 's'}`;
+  const rounds =
+    input.rounds === null
+      ? `as many rounds as your council skill allows (without one, at most ${COUNCIL_ROUNDS_DEFAULT})`
+      : `at most ${input.rounds} round${input.rounds === 1 ? '' : 's'}, as the person asked`;
   if (input.kind === 'review')
     return [
       'What to do: one round of reviews (“look 1”). Each reviewer reviews it as an expert: what works, what doesn’t, what to change, the most important first, and scores how good it is now out of 10. Change nothing yourself: no edits, commits, pushes or pull requests.',
@@ -85,21 +89,24 @@ function steps(input: LeadBriefInput): string[] {
     return [
       'What to do:',
       '1. One round of research (“look 1”): each reviewer researches it and answers, saying where it found each fact (a file, or a link for what it looked up on the web). No score.',
-      `2. Write one answer from theirs: what they agree on, what only one found, with the sources. Put it to fresh reviewers (“plan 1”, “plan 2”, at most ${rounds}) until every one agrees or only nice-to-haves are left; take the must-fix objections that are right. When the first round already agrees, skip this.`,
+      `2. Write one answer from theirs: what they agree on, what only one found, with the sources. Put it to fresh reviewers (“plan 1”, “plan 2”, ${rounds}) until every one agrees or only nice-to-haves are left; take the must-fix objections that are right. When the first round already agrees, skip this.`,
       'Change nothing yourself: no edits, commits, pushes or pull requests.',
     ];
-  const target = input.target ?? 9;
+  const goal =
+    input.target === null
+      ? 'it is done when every one is satisfied, as your council skill says; there is no score to reach unless your skill sets one'
+      : `the person asked for ${input.target}/10 from every one`;
   return [
     'What to do:',
     '1. Look (“look 1”): each reviewer looks at how it is now and proposes how to improve it, the changes that matter most first, each with why, and scores how good it is now out of 10.',
-    `2. Plan: write one plan from their proposals: small, the steps that matter most, each with the reviewers it came from, then a short “Dropped” list (each idea you left out, whose, and why). Put it to fresh reviewers (“plan 1”, “plan 2”, at most ${rounds}) until every one agrees or only nice-to-haves are left; take the must-fix objections that are right and in scope.`,
+    `2. Plan: write one plan from their proposals: small, the steps that matter most, each with the reviewers it came from, then a short “Dropped” list (each idea you left out, whose, and why). Put it to fresh reviewers (“plan 1”, “plan 2”, ${rounds}) until every one agrees or only nice-to-haves are left; take the must-fix objections that are right and in scope.`,
     ...(input.goAllTheWay
       ? ['3. The person said to build it without asking first: go on once the plan is agreed.']
       : [
           '3. Then stop: end your turn with the agreed plan as your answer, and change nothing yet. The person decides whether it is built; you are told here in this thread, and go on with step 4 then.',
         ]),
     '4. Build: make the plan’s changes in this checkout (a worktree of your own), keep them as small as the plan, run the checks the repository’s own instructions ask for after a change (its fast tests, never the whole suite), commit, and open one pull request. For changes people can see, take before and after screenshots and give every reviewer the same ones.',
-    `5. Check (“check 1”, “check 2”, at most ${rounds}): fresh reviewers judge the result against the goal and the plan and score it out of 10; the goal is ${target}/10 from every one. Below that: fix the must-fix items that are right and in scope, run the checks, and check again. At the limit, stop and say what is still open.`,
+    `5. Check (“check 1”, “check 2”, ${rounds}): fresh reviewers judge the result against the goal and the plan and score it out of 10; ${goal}. Until then: fix the must-fix items that are right and in scope, run the checks, and check again. At the limit, stop and say what is still open.`,
     '6. Put the scores in the pull request’s description (a “Council review” section: the rounds, and one row per reviewer with its score each round; “no score” where it gave none). Then finish the work the way the repository’s AGENTS.md or CLAUDE.md say work is finished (merging, putting it on DEV); when they say nothing, leave the pull request open. Never production.',
   ];
 }
@@ -129,7 +136,7 @@ export function leadBrief(input: LeadBriefInput): string {
   return [
     `You lead a council for ${input.lead}, the person’s assistant in Whombat: several AI models from different companies each judge the same thing on their own, and you bring what they find together. Whombat shows the person every reviewer and its score while you work, by reading your reviewers’ threads: keep to the titles and the closing lines below exactly.`,
     '',
-    'If you have a council skill, follow it for how to run the reviewers; where it and this brief differ, this brief wins.',
+    'Run it by your council skill: who sits, how many rounds and when to stop are its. This brief adds only what Whombat reads (the titles and closing lines below), when to stop for the person, and what the person asked for this council; on those, this brief wins. Without a council skill, follow this brief alone.',
     where,
     '',
     ...fence('What the council is asked', input.question),

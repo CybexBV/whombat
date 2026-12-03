@@ -49,7 +49,7 @@ export const CouncilStartInput = z.object({
   intro: z.string().trim().min(1).max(COUNCIL_NOTE_MAX),
   /** The T3 Code project's title, folder or id; none for plain research. */
   project: z.string().trim().min(1).max(300).optional(),
-  /** Only when the person named who sits on it this time; else their council. */
+  /** Only when the person named who sits on it this time; else T3 Code's council. */
   members: z
     .array(
       z.object({
@@ -61,9 +61,9 @@ export const CouncilStartInput = z.object({
     .min(2)
     .max(COUNCIL_MEMBERS_MAX)
     .optional(),
-  /** `improve`: the score to reach (default 9). */
+  /** `improve`: a score the person asked every reviewer to give; else T3 Code's council skill decides when it is good. */
   target: CouncilScore.optional(),
-  /** Rounds to agree and rounds to check, each (default 3). */
+  /** Rounds to agree and rounds to check, each, when the person gave a number; else T3 Code's council skill's. */
   rounds: z.number().int().min(1).max(COUNCIL_ROUNDS_ASKED_MAX).optional(),
   /** The person said to have it built without asking first: the lead builds the agreed plan at once. */
   goAllTheWay: z.boolean().optional(),
@@ -148,7 +148,7 @@ export const COUNCIL_MCP_TOOLS = {
     name: 'council_start',
     title: 'Start a council',
     description:
-      'Puts a question or a goal to the council: AI models of different providers in T3 Code, each on its own, led by one T3 Code thread that runs the rounds and, for improve, builds and fixes. kind review (one round of scores), research (one answer they agree on) or improve (one plan they agree on, the person’s go-ahead, the build, checks until the target score). Who sits on it: T3 Code’s own council (the members its council skill names), or the members the person names this time. Only when the person asked; read the whombat:council skill first. Whombat posts your intro with a live card under it and wakes you when the lead is done.',
+      'Puts a question or a goal to the council: AI models of different providers in T3 Code, each on its own, led by one T3 Code thread that runs the rounds and, for improve, builds and fixes. kind review (one round of scores), research (one answer they agree on) or improve (one plan they agree on, the person’s go-ahead, the build, checks until the reviewers are satisfied). Who sits on it and how it runs (its rounds, when it stops) are T3 Code’s own council skill’s, unless the person named the members or a number for this one. Only when the person asked; read the whombat:council skill first. Whombat posts your intro with a live card under it and wakes you when the lead is done.',
     input: CouncilStartInput,
     output: CouncilStartOutput,
     requiredKey: null,

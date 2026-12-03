@@ -9,6 +9,7 @@ import {
   COUNCIL_HISTORY_MAX,
   COUNCIL_MEMBERS_MAX,
   COUNCIL_PLAN_MAX,
+  COUNCIL_ROUNDS_ASKED_MAX,
   COUNCIL_SHOTS_MAX,
   COUNCIL_SUMMARY_MAX,
   COUNCIL_TITLE_MAX,
@@ -176,7 +177,8 @@ export function councilCard(
     title: cut(council.title, COUNCIL_TITLE_MAX),
     stage: council.stage,
     round: Math.max(1, Math.min(10, council.round)),
-    roundsMax: council.roundsMax,
+    // A council that follows T3 Code's skill is held to more rounds than the card's shape takes; no app shows it.
+    roundsMax: Math.min(council.roundsMax, COUNCIL_ROUNDS_ASKED_MAX),
     target: half(council.target),
     live,
     members: current,

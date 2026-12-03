@@ -170,20 +170,8 @@ export const CARDS_AREA_WORDS = treeCatalogs(
         'When you ask {assistant} for the council, several AIs look at it, each on its own, and {assistant} brings their answers together.',
       sits: 'T3 Code’s council sits on it:',
       sitsHint:
-        'These are the AIs T3 Code’s council skill names. To change who sits, change that skill in T3 Code.',
+        'These are the AIs T3 Code’s council skill names. That skill also decides how the council runs: how many rounds, and when it stops. To change it, change the skill in T3 Code.',
       sitsUnknown: 'T3 Code’s council sits on it: the AIs its council skill names.',
-      edit: 'Change',
-      reset: 'Use the usual rounds and score',
-      resetAsk: 'Use the usual rounds and score?',
-      resetBody: 'The council goes back to up to 3 rounds and 9/10.',
-      rounds: 'Rounds',
-      roundsHint: 'The most rounds to agree on a plan, and the most to check the result.',
-      target: 'Score to reach',
-      targetHint: 'When the council improves something, it keeps going until every member gives it this.',
-      save: 'Save',
-      cancel: 'Cancel',
-      saved: 'Council saved',
-      wasReset: 'The council has its usual rounds and score again',
       notAvailable: 'T3 Code can’t run this now, so the council goes without it.',
       effortNotAvailable: 'This model doesn’t think at that level now, so it thinks as hard as it can.',
       t3: {
@@ -191,11 +179,6 @@ export const CARDS_AREA_WORDS = treeCatalogs(
         unreachable: 'T3 Code can’t be reached now. These are the AIs its last council sat.',
       },
       loadFailed: 'Couldn’t load the council. Try again in a moment.',
-      failed: 'That didn’t go through. Try again in a moment.',
-      summary: {
-        one: '{seats} AIs · up to {count} round · {score}',
-        other: '{seats} AIs · up to {count} rounds · {score}',
-      },
     },
     delegation: {
       name: 'Tasks',
@@ -463,21 +446,8 @@ export const CARDS_AREA_WORDS = treeCatalogs(
         'Als je {assistant} om de raad vraagt, kijken meerdere AI’s er elk apart naar, en {assistant} brengt hun antwoorden samen.',
       sits: 'De raad van T3 Code zit erin:',
       sitsHint:
-        'Dit zijn de AI’s die de raadvaardigheid van T3 Code noemt. Wil je anderen erin, pas die vaardigheid dan aan in T3 Code.',
+        'Dit zijn de AI’s die de raadvaardigheid van T3 Code noemt. Die vaardigheid bepaalt ook hoe de raad werkt: hoeveel rondes, en wanneer hij stopt. Wil je dat anders, pas de vaardigheid dan aan in T3 Code.',
       sitsUnknown: 'De raad van T3 Code zit erin: de AI’s die de raadvaardigheid noemt.',
-      edit: 'Wijzigen',
-      reset: 'Gebruik de gewone rondes en score',
-      resetAsk: 'De gewone rondes en score gebruiken?',
-      resetBody: 'De raad gaat terug naar hooguit 3 rondes en 9/10.',
-      rounds: 'Rondes',
-      roundsHint:
-        'Hoeveel rondes er hooguit zijn om een plan af te spreken, en hoeveel om het resultaat te controleren.',
-      target: 'Score om te halen',
-      targetHint: 'Als de raad iets verbetert, gaat hij door tot elk lid het deze score geeft.',
-      save: 'Opslaan',
-      cancel: 'Annuleren',
-      saved: 'Raad opgeslagen',
-      wasReset: 'De raad heeft weer de gewone rondes en score',
       notAvailable: 'T3 Code kan dit nu niet draaien, dus de raad gaat zonder.',
       effortNotAvailable: 'Dit model denkt nu niet op dat niveau, dus het denkt zo goed als het kan.',
       t3: {
@@ -485,11 +455,6 @@ export const CARDS_AREA_WORDS = treeCatalogs(
         unreachable: 'T3 Code is nu niet bereikbaar. Dit zijn de AI’s van de laatste raad.',
       },
       loadFailed: 'De raad kon niet worden geladen. Probeer het zo opnieuw.',
-      failed: 'Dat lukte niet. Probeer het zo opnieuw.',
-      summary: {
-        one: '{seats} AI’s · hooguit {count} ronde · {score}',
-        other: '{seats} AI’s · hooguit {count} rondes · {score}',
-      },
     },
     delegation: {
       name: 'Taken',

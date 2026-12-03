@@ -65,13 +65,15 @@ Setup and operation: `docs/github.md`.
   `council_note`, `council_finish`, `council_read`, and the plugin's `whombat:council` skill). Whombat always seats
   T3 Code's own council, unless the person names members for one council: its lead sits the members T3 Code's council
   skill names, and Whombat starts it on the reviewers T3 Code's last council sat (else one member per provider T3 Code
-  can run, at most four, `orchestrator_capabilities`) and moves a seat to the model that came (`placeChild`,
-  `councils.setup_name` “T3 Code”). The person's council in Settings keeps only its rounds and score. It starts one lead
+  can run, at most three, the skill's companies first, `orchestrator_capabilities`) and moves a seat to the model that
+  came (`placeChild`, `councils.setup_name` “T3 Code”). How it runs is the skill's too: how many rounds, when it stops
+  and whether there is a score to reach; Settings → the assistant → Council only shows who sits. It starts one lead
   thread in T3 Code on the AI the chat runs on (`chatSeat`; the first seat only for a company T3 Code can't run), with the council's brief (`council/briefs.ts`): what was asked as the agent wrote it,
-  the seats as `delegate_task` takes them, the rounds and the target. The lead runs the council there (T3 Code's own
-  council skill where it has one): it starts a reviewer per seat with `delegate_task`, each on its own, brings their
-  answers together, and for a council that improves a project builds in a worktree of its own, opens one pull request,
-  has fresh reviewers check it and fixes until the target score or the round limit. A review or a research starts in
+  the seats as `delegate_task` takes them, and rounds or a score only when the person asked for them for this council.
+  The lead runs the council there by T3 Code's own council skill (the brief's steps and three rounds only for a lead
+  without one): it starts a reviewer per seat with `delegate_task`, each on its own, brings their answers together, and
+  for a council that improves a project builds in a worktree of its own, opens one pull request, has fresh reviewers
+  check it and fixes until they are satisfied or the round limit. A review or a research starts in
   the project's own folder, so the reviewers see the person's checkout as it is; plain research in a scratch folder.
   Whombat reads along. The lead thread is watched with the T3 Code watch (`t3_watches.council_id`,
   `councils.builder_thread_id`; its row in `council_members` has role `builder`). The card shows the seats only, never
@@ -81,7 +83,7 @@ Setup and operation: `docs/github.md`.
   `council/lead.ts`), reads an ended one's answer up to 12,000 characters with its `Score: n/10` and `Verdict:` lines,
   and keeps the rows, the stage, the rounds used and the history in one commit (`council.sync`), which wakes nobody. A
   reviewer past its hour counts as not answering and the lead is told to go on without it; a lead that starts more
-  rounds than the council allows is told to finish (both kept on the reviewer's row, `stop_pending`, until T3 Code took
+  rounds than the person asked for (else ten, the most a title names) is told to finish (both kept on the reviewer's row, `stop_pending`, until T3 Code took
   the message); a lead past twelve hours is stopped. Only a child whose title names a round or says “council” or
   “review” is a reviewer, and only councils whose lead is at work are read. When the lead thread is
   done (work it delegated included), its reviewers are read once more and the agent is woken in the council's thread

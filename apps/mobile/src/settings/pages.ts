@@ -57,7 +57,6 @@ export function pageRoute(page: SettingsPageId): string {
 const BELONGS: Readonly<Record<string, SettingsPageId>> = {
   Devices: 'security',
   AuditLog: 'security',
-  SettingsCouncil: 'assistant',
   Memory: 'assistant',
   Spend: 'ai',
   Skills: 'skills',
