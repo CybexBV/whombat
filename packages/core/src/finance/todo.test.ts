@@ -158,6 +158,37 @@ describe('placeTodo', () => {
     ]);
   });
 
+  it('places drafts with live look reasons or refusals, and blocked bank lines, in look', () => {
+    expect(
+      placed(
+        facts({
+          drafts: [
+            draft('clean'),
+            draft('refused', { refuses: true, lookReasons: [{ code: 'item_not_in_books' }] }),
+            draft('note', { refuses: false, lookReasons: [{ code: 'another_draft_first' }] }),
+          ],
+          bankLines: [
+            line('open'),
+            line('before_id'),
+            line('closed_note', { notes: [{ code: 'closed_period' }] }),
+            line('settled_note', { notes: [{ code: 'settled_reference' }] }),
+            line('batch_note', { notes: [{ code: 'batch_line' }] }),
+          ],
+          blockedBankLineIds: new Set(['before_id']),
+        }),
+      ),
+    ).toEqual([
+      ['p:clean', 'ready', 'draft'],
+      ['b:batch_note', 'choice', 'bank_line'],
+      ['b:open', 'choice', 'bank_line'],
+      ['b:settled_note', 'choice', 'bank_line'],
+      ['p:note', 'look', 'draft'],
+      ['p:refused', 'look', 'draft'],
+      ['b:before_id', 'look', 'bank_line'],
+      ['b:closed_note', 'look', 'bank_line'],
+    ]);
+  });
+
   it('asks a choice of a bank line without a draft, and a look when its invoice waits first', () => {
     const out = placeTodo(
       facts({

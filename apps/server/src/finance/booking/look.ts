@@ -14,7 +14,7 @@
  * - non-refusal `look` notes: `another_draft_first`, `two_documents`, `batch_line`, `fee_names_party`,
  *   `other_counterparty_iban`.
  */
-import type { AccountRole, AccountType, DraftLookReason } from '@whombat/core';
+import type { AccountRole, AccountType, DraftLookReason, ProposalItemInfo } from '@whombat/core';
 import { MoneyRangeError, normalizeIban } from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -473,6 +473,38 @@ export function evaluateDraftLook(
     refuses: refusalReasons.length > 0,
     reasons: [...refusalReasons, ...noteReasons],
   };
+}
+
+/**
+ * Display facts for every open item named on `draft`'s receivables or payables lines (for *Edit draft*'s read-only
+ * item label: "Pays invoice 2026-031 of <supplier>", or "Its invoice isn't in the books yet"). Pure from `snapshot`.
+ */
+export function proposalItemInfo(draft: LookDraft, snapshot: LookSnapshot): ProposalItemInfo[] {
+  const roleOf = snapshot.accountRolesByAdmin.get(draft.adminId) ?? EMPTY_ROLE_MAP;
+  const out: ProposalItemInfo[] = [];
+  const seen = new Set<string>();
+  for (const l of draft.lines) {
+    if (!l.itemRef) continue;
+    const role = roleOf.get(l.accountCode);
+    if (role !== 'receivables' && role !== 'payables') continue;
+    const side: ItemSide = role === 'receivables' ? 'receivable' : 'payable';
+    const dedupe = `${side}\0${l.itemRef}`;
+    if (seen.has(dedupe)) continue;
+    seen.add(dedupe);
+    const journal = snapshot.journalItems.get(itemReservationKey(draft.adminId, side, l.itemRef));
+    const cpId =
+      journal?.counterpartyId ?? l.counterpartyId ?? partyOfItemRef(l.itemRef) ?? draft.counterpartyId ?? null;
+    const counterpartyName = cpId ? (snapshot.counterpartiesById.get(cpId)?.name ?? null) : null;
+    const invoiceNumber = journal?.invoiceNumber ?? draft.invoiceNumber ?? invoiceNumberOfRef(l.itemRef);
+    out.push({
+      itemRef: l.itemRef,
+      side,
+      invoiceNumber,
+      counterpartyName,
+      inBooks: journal !== undefined,
+    });
+  }
+  return out;
 }
 
 export interface LoadLookSnapshotOptions {

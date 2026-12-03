@@ -7,7 +7,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { type InvoiceFields, newId } from '@whombat/core';
-import { emptyInvoiceFields } from '@whombat/core/finance';
+import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../channels/testing';
 import {
@@ -17,12 +17,15 @@ import {
   financeDifferences,
   financeDocuments,
   financeDossiers,
+  financePeriods,
   financeQuestions,
 } from '../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
 import { draftReadyDossiers } from './booking/dossiers';
+import { financeCreateProposal } from './commands/booking';
+import { financeTodo } from './todo';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -122,7 +125,13 @@ async function seedBankLine(line: {
   bookingDate: string;
   description: string;
   counterpartyName?: string;
+  counterpartyIban?: string | null;
+  transactionCount?: number | null;
+  adminId?: string;
+  bankAccountId?: string;
 }): Promise<string> {
+  const adminId = line.adminId ?? holding;
+  const bankAccountId = line.bankAccountId ?? holdingBank;
   const statementId = newId('financeStatement');
   const documentId = newId('financeDocument');
   const sha = randomBytes(32).toString('hex');
@@ -144,8 +153,8 @@ async function seedBankLine(line: {
   await db().insert(financeBankStatements).values({
     id: statementId,
     burrowId: TEST_BURROW_ID,
-    adminId: holding,
-    bankAccountId: holdingBank,
+    adminId,
+    bankAccountId,
     documentId,
     statementRef: statementId,
     fromDate: line.bookingDate,
@@ -162,14 +171,15 @@ async function seedBankLine(line: {
       id,
       burrowId: TEST_BURROW_ID,
       statementId,
-      bankAccountId: holdingBank,
-      adminId: holding,
+      bankAccountId,
+      adminId,
       bookingDate: line.bookingDate,
       amount: line.amount,
       currency: 'EUR',
       counterpartyName: line.counterpartyName ?? null,
-      counterpartyIban: null,
+      counterpartyIban: line.counterpartyIban ?? null,
       description: line.description,
+      transactionCount: line.transactionCount ?? null,
       lineHash: randomBytes(16).toString('hex'),
       createdAt: now(),
       updatedAt: now(),
@@ -436,5 +446,210 @@ describe('a document’s payment', () => {
     const list = await todo();
     expect(list.items.find((i) => i.key === `b:${line}`)).toBeUndefined();
     expect(list.items.find((i) => i.proposal?.id === payment.proposal.id)?.group).toBe('ready');
+  });
+});
+
+describe('live look reasons, bank-line notes, draftAccount and minor-35 gating', () => {
+  it('surfaces draft lookReasons/refuses/items, draftAccount and bank-line notes across todo, bankLines and proposals, omitting them below minor 36', async () => {
+    const tradingBankRes = await call('PUT', `/administrations/${trading}/bank-accounts`, {
+      iban: 'NL44RABO0123456789',
+      name: 'Trading Bank',
+      accountCode: '1100',
+    });
+    expect(tradingBankRes.statusCode, tradingBankRes.body).toBe(200);
+    const tradingBank = tradingBankRes.json().bankAccount.id as string;
+
+    // 1. Pre-start line on Trading (nothing booked yet -> canChangeStartDate: true) vs Holding (already booked -> false).
+    const tradingBeforeStart = await seedBankLine({
+      amount: -2_000,
+      bookingDate: '2026-12-20',
+      description: 'Old trading payment',
+      adminId: trading,
+      bankAccountId: tradingBank,
+    });
+    const holdingBeforeStart = await seedBankLine({
+      amount: -2_000,
+      bookingDate: '2026-12-20',
+      description: 'Old holding payment',
+    });
+
+    // 2. Closed month line on Trading (2027-01 closed).
+    await db().insert(financePeriods).values({
+      burrowId: TEST_BURROW_ID,
+      adminId: trading,
+      periodKey: '2027-01',
+      startsOn: '2027-01-01',
+      endsOn: '2027-01-31',
+      status: 'closed',
+      closedAt: now(),
+      closedBy: IDS.mara,
+    });
+    const tradingClosed = await seedBankLine({
+      amount: -3_000,
+      bookingDate: '2027-01-15',
+      description: 'In closed month',
+      adminId: trading,
+      bankAccountId: tradingBank,
+    });
+
+    // 3. Batch line (3 payments) and a line whose reference hits only a settled item (2027-0001 on Holding, paid for 8_800
+    //    via a different amount so it doesn't collide with the unbooked 12_100 dossier).
+    const batchLine = await seedBankLine({
+      amount: -9_000,
+      bookingDate: '2027-02-22',
+      description: 'Batch salaries',
+      transactionCount: 3,
+      adminId: trading,
+      bankAccountId: tradingBank,
+    });
+    const settledRefLine = await seedBankLine({
+      amount: -7_777,
+      bookingDate: '2027-02-23',
+      description: 'Tweede betaling Factuur 2027-0001',
+      counterpartyName: 'Acme Supplies B.V.',
+    });
+
+    // 4. Draft naming an item not in the books yet (refused by checkDraftFits -> look + refuses + items inBooks: false).
+    const missingLine = await seedBankLine({
+      amount: -5_000,
+      bookingDate: '2027-02-24',
+      description: 'Deposit 2027-NOTBOOKED',
+      adminId: trading,
+      bankAccountId: tradingBank,
+    });
+    const missingRef = itemRefFor(acme, '2027-NOTBOOKED') as string;
+    const missingDraft = await t.commit(IDS.mara, financeCreateProposal, {
+      administrationId: trading,
+      bankLineId: missingLine,
+      kind: 'bank',
+      entryDate: '2027-02-24',
+      description: 'Deposit',
+      counterpartyId: acme,
+      invoiceNumber: '2027-NOTBOOKED',
+      lines: [
+        {
+          accountCode: '1100',
+          debit: 0,
+          credit: 5_000,
+          description: 'Bank',
+          vatCode: null,
+          vatRate: null,
+          vatBase: null,
+          sourceCurrency: null,
+          sourceAmount: null,
+          fxRate: null,
+          fxSource: null,
+          counterpartyId: null,
+          itemRef: null,
+          documentId: null,
+          bankLineId: missingLine,
+        },
+        {
+          accountCode: '1600',
+          debit: 5_000,
+          credit: 0,
+          description: 'Payables',
+          vatCode: null,
+          vatRate: null,
+          vatBase: null,
+          sourceCurrency: null,
+          sourceAmount: null,
+          fxRate: null,
+          fxSource: null,
+          counterpartyId: acme,
+          itemRef: missingRef,
+          documentId: null,
+          bankLineId: null,
+        },
+      ],
+    });
+    expect(missingDraft.status).toBe('ok');
+    if (missingDraft.status !== 'ok') return;
+
+    // Check To do at minor 36 (default).
+    const tradingTodo = await financeTodo(db(), TEST_BURROW_ID, { administrationId: trading, limit: 50 }, 36);
+    const byKey = (k: string) => tradingTodo.items.find((i) => i.key === k);
+    expect(byKey(`b:${tradingBeforeStart}`)).toMatchObject({
+      group: 'look',
+      bankLine: { notes: [{ code: 'before_start', canChangeStartDate: true }] },
+    });
+    expect(byKey(`b:${tradingClosed}`)).toMatchObject({
+      group: 'look',
+      bankLine: { notes: [{ code: 'closed_period' }] },
+    });
+    expect(byKey(`b:${batchLine}`)).toMatchObject({
+      group: 'choice',
+      bankLine: { transactionCount: 3, notes: [{ code: 'batch_line', transactionCount: 3 }] },
+    });
+    expect(byKey(`p:${missingDraft.result.id}`)).toMatchObject({
+      group: 'look',
+      draftAccount: { code: '1600' },
+      proposal: {
+        refuses: true,
+        lookReasons: [{ code: 'item_not_in_books', itemRef: missingRef, side: 'payable' }],
+        items: [{ itemRef: missingRef, side: 'payable', counterpartyName: 'Acme Supplies B.V.', inBooks: false }],
+      },
+    });
+
+    // Holding already has a posted entry -> before_start says canChangeStartDate: false, and settledRefLine gets settled_reference.
+    const holdingTodo = await financeTodo(db(), TEST_BURROW_ID, { administrationId: holding, limit: 50 }, 36);
+    expect(holdingTodo.items.find((i) => i.key === `b:${holdingBeforeStart}`)).toMatchObject({
+      group: 'look',
+      bankLine: { notes: [{ code: 'before_start', canChangeStartDate: false }] },
+    });
+    expect(holdingTodo.items.find((i) => i.key === `b:${settledRefLine}`)).toMatchObject({
+      group: 'choice',
+      bankLine: { notes: [{ code: 'settled_reference', itemRef: itemRefFor(acme, '2027-0001') }] },
+    });
+
+    // At minor 35, placement still puts blocked lines & refused drafts in `look`, yet every new field is omitted.
+    const minor35 = await financeTodo(db(), TEST_BURROW_ID, { administrationId: trading, limit: 50 }, 35);
+    const m35Before = minor35.items.find((i) => i.key === `b:${tradingBeforeStart}`);
+    expect(m35Before?.group).toBe('look');
+    expect(m35Before?.bankLine).not.toHaveProperty('notes');
+    expect(m35Before?.bankLine).not.toHaveProperty('transactionCount');
+    expect(m35Before).not.toHaveProperty('draftAccount');
+    const m35Draft = minor35.items.find((i) => i.key === `p:${missingDraft.result.id}`);
+    expect(m35Draft?.group).toBe('look');
+    expect(m35Draft?.proposal).not.toHaveProperty('lookReasons');
+    expect(m35Draft?.proposal).not.toHaveProperty('refuses');
+    expect(m35Draft?.proposal).not.toHaveProperty('items');
+    expect(m35Draft?.proposal).not.toHaveProperty('origin');
+
+    // `finance.bankLines` returns the same line notes and draft lookReasons/refuses/items in one snapshot.
+    const bankLinesRes = await call('GET', `/bank/lines?administrationId=${trading}&open=true`);
+    expect(bankLinesRes.statusCode, bankLinesRes.body).toBe(200);
+    const bankBody = bankLinesRes.json();
+    expect(bankBody.lines.find((l: { id: string }) => l.id === batchLine)).toMatchObject({
+      transactionCount: 3,
+      notes: [{ code: 'batch_line', transactionCount: 3 }],
+    });
+    expect(bankBody.lines.find((l: { id: string }) => l.id === tradingBeforeStart)).toMatchObject({
+      notes: [{ code: 'before_start', canChangeStartDate: true }],
+    });
+    expect(bankBody.proposals.find((p: { id: string }) => p.id === missingDraft.result.id)).toMatchObject({
+      refuses: true,
+      lookReasons: [{ code: 'item_not_in_books', itemRef: missingRef, side: 'payable' }],
+      items: [{ itemRef: missingRef, inBooks: false }],
+    });
+
+    // `finance.proposalsGet` and `finance.proposalsList` return live lookReasons, refuses and items.
+    const propGet = await call('GET', `/proposals/${missingDraft.result.id}`);
+    expect(propGet.statusCode, propGet.body).toBe(200);
+    expect(propGet.json().proposal).toMatchObject({
+      refuses: true,
+      lookReasons: [{ code: 'item_not_in_books', itemRef: missingRef, side: 'payable' }],
+      items: [{ itemRef: missingRef, inBooks: false }],
+    });
+
+    const propList = await call('GET', `/proposals?administrationId=${trading}&status=draft`);
+    expect(propList.statusCode, propList.body).toBe(200);
+    expect(
+      propList.json().proposals.find((p: { id: string }) => p.id === missingDraft.result.id),
+    ).toMatchObject({
+      refuses: true,
+      lookReasons: [{ code: 'item_not_in_books', itemRef: missingRef, side: 'payable' }],
+      items: [{ itemRef: missingRef, inBooks: false }],
+    });
   });
 });
