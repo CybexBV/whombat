@@ -391,6 +391,8 @@ whombat-app's and whombat-contracts' own decision files, from before they moved 
 
 ## Tests, CI and documentation
 
+- `parallel-work.md` — many changes at once: landing one branch at a time, What's new lines waiting in
+  `docs/changelog.d/`, the numbers checked when landing, each checkout beside the others.
 - `test-speed.md` — what makes tests fast; when a test needs Postgres.
 - `fake-contracts.md` — the apps' fakes keep to the contract: a test fails when the app left part of a fake's answer out.
 - `test-pruning.md` (and `test-pruning-audit.json`) — the 20 % test reduction and its audit.
