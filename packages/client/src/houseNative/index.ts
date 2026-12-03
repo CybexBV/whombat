@@ -358,7 +358,8 @@ export interface SendSetupFileInput {
  */
 export async function sendSetupFile(input: SendSetupFileInput): Promise<HouseSetupTurn> {
   const { client, burrow, setupId, file, onProgress, signal } = input;
-  if (file.size > HOUSE_SETUP_INLINE_FILE_MAX_BYTES) {
+  // Without a session (the web's fixture mode) only the inline answer exists.
+  if (file.size > HOUSE_SETUP_INLINE_FILE_MAX_BYTES && client.session) {
     const done = await client.session.upload(
       { type: 'house-setup-file', burrow, setupId, name: file.name },
       file,
@@ -380,4 +381,72 @@ export async function sendSetupFile(input: SendSetupFileInput): Promise<HouseSet
   if (res.status !== 'ok') throw new Error(res.status === 'blocked' ? res.message : 'setup_continue_failed');
   onProgress?.(1);
   return res.data;
+}
+
+/** Why a setup step asks again, as the person reads it: what happened, the integration's own advice, and the detail. */
+export interface SetupProblemLines {
+  text: string;
+  hint: string | null;
+  detail: string | null;
+}
+
+export function setupProblemLines(
+  problem: {
+    code: HouseSetupErrorCode;
+    hintKey?: string | null;
+    detail: string | null;
+    refusal?: string | null;
+  },
+  locale?: string | null,
+  words?: HouseSetupWords | null,
+): SetupProblemLines {
+  const w = houseNativeWords(locale);
+  const text =
+    problem.refusal === 'upload_busy'
+      ? w.setup.fileBusy
+      : problem.refusal === 'house_service_unavailable' || problem.refusal === 'house_service_starting'
+        ? w.setup.serviceDown
+        : problem.refusal === 'release_gate_closed'
+          ? w.addSource.gateClosed
+          : setupErrorText(problem.code, locale);
+  const detail = problem.detail?.trim() || null;
+  return { text, hint: houseSetupText(problem.hintKey, locale, words), detail };
+}
+
+/** The title and line after a setup: set up, set up again, or a device added to a single integration. */
+export function setupDoneText(
+  done: { title: string; inHouse: boolean },
+  purpose: 'new' | 'add' | 'again',
+  locale?: string | null,
+): { title: string; line: string } {
+  const w = houseNativeWords(locale).setup;
+  const vars = { title: done.title };
+  if (purpose === 'again') return { title: interpolate(w.doneAgainTitle, vars), line: w.doneAgainLine };
+  if (purpose === 'add') return { title: interpolate(w.doneAddedTitle, vars), line: w.doneAddedLine };
+  return { title: interpolate(w.doneTitle, vars), line: done.inHouse ? w.doneLine : w.notInHouse };
+}
+
+/** Seconds a press-button or pairing wait has left, counted from when the answer went out. */
+export function secondsLeft(since: number, seconds: number, now: number): number {
+  return Math.max(0, seconds - Math.floor((now - since) / 1000));
+}
+
+/** The setup to start when the owner sets an integration up again: the thing found with the same key, if any. */
+export function againSetup(
+  instance: Pick<HouseNativeInstanceSummary, 'integration' | 'uniqueKey'>,
+  found: readonly HouseNativeFound[] | null | undefined,
+): { integration: HouseIntegrationId; found: HouseNativeFound | null } {
+  const match =
+    found?.find((f) => f.integration === instance.integration && f.key === instance.uniqueKey) ?? null;
+  return { integration: instance.integration, found: match };
+}
+
+/** A refused request in the person's words (the box's own message is English and for the logs). */
+export function houseNativeFailureText(err: unknown, locale?: string | null): string {
+  const w = houseNativeWords(locale);
+  const code = houseRefusal(err)?.code;
+  if (code === 'house_service_unavailable' || code === 'house_service_starting') return w.setup.serviceDown;
+  if (code === 'release_gate_closed') return w.addSource.gateClosed;
+  if (code === 'upload_busy') return w.setup.fileBusy;
+  return w.setup.failed;
 }

@@ -15,7 +15,7 @@ import type {
   HouseSetupWords,
   HouseTextKey,
 } from '@whombat/core';
-import { api, type HouseDevicesPageResponse } from '@whombat/core/contracts';
+import { api, HOUSE_DEVICES_MAX_LIMIT, type HouseDevicesPageResponse } from '@whombat/core/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { houseRefusal } from '../house/index';
 import type { CommitResult } from '../http/types';
@@ -113,7 +113,7 @@ export function useHouseNativeDevices(
             query: {
               filter: 'all',
               sourceId: sourceId ?? undefined,
-              limit: 200,
+              limit: HOUSE_DEVICES_MAX_LIMIT,
               ...(cursor ? { cursor } : {}),
             },
             signal,
@@ -383,7 +383,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
               ...(input.found !== undefined ? { found: input.found } : {}),
               ...(input.host !== undefined ? { host: input.host } : {}),
             },
-            signal: ctrl.signal,
+            // Not cut off when the person leaves: only its answer names the setup to cancel.
           });
           if (ctrl.signal.aborted) {
             if (res.status === 'ok' && res.data.kind !== 'done') cancelOnServer(res.data.setupId);

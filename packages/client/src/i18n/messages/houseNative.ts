@@ -84,6 +84,8 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       tryAgain: 'Try again',
       moreDetail: 'More detail',
       leaveCancels: 'Leaving stops this setup.',
+      fileBusy: 'Another file is on its way to Whombat. Try again when it’s done.',
+      serviceDown: 'Whombat isn’t ready for this just now. Try again in a moment.',
     },
     error: {
       not_reached: 'Whombat couldn’t reach it. Check the address and that it’s switched on.',
@@ -129,6 +131,7 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       refused: '{integration} kept {name}: {reason}',
       refusedNoReason: '{integration} kept {name}. It goes with its hub: remove the hub instead.',
       notInHouse: 'Set up, but not in House yet.',
+      manage: 'Manage',
     },
   },
   {
@@ -208,6 +211,8 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       tryAgain: 'Opnieuw proberen',
       moreDetail: 'Meer details',
       leaveCancels: 'Als je weggaat, stopt dit instellen.',
+      fileBusy: 'Er is al een ander bestand onderweg naar Whombat. Probeer het opnieuw als dat klaar is.',
+      serviceDown: 'Whombat is hier nu nog niet klaar voor. Probeer het zo opnieuw.',
     },
     error: {
       not_reached: 'Whombat kon het niet bereiken. Controleer het adres en of het aanstaat.',
@@ -256,6 +261,7 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       refused: '{integration} hield {name} vast: {reason}',
       refusedNoReason: '{integration} hield {name} vast. Het hoort bij de hub: verwijder dan de hub.',
       notInHouse: 'Ingesteld, maar nog niet in Huis.',
+      manage: 'Beheren',
     },
   },
 );
