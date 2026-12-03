@@ -180,17 +180,17 @@ afterAll(() => {
 
 describe('asking the ECB', () => {
   it('asks nothing while no document in another currency waits, nor while Finance is off', async () => {
-    await readyInvoice('EUR', '2026-12-01', 'EU-1');
+    await readyInvoice('EUR', '2026-12-01', '2026-E1');
     expect(await refresh()).toBe(0);
     expect((await call('PUT', '/enabled', { enabled: false })).statusCode).toBe(200);
-    await readyInvoice('USD', '2026-11-20', 'US-0');
+    await readyInvoice('USD', '2026-11-20', '2026-0');
     expect(await refresh()).toBe(0);
     expect(asked).toEqual([]);
     expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
   });
 
   it('brings a currency’s history once and drafts the waiting invoice at its date’s rate', async () => {
-    const dossierId = await readyInvoice('USD', '2026-12-03', 'US-1001');
+    const dossierId = await readyInvoice('USD', '2026-12-03', '2026-1001');
     // Without a rate booking drafts nothing: the owner's question stays until the rates are in.
     await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
     expect(await drafts(dossierId)).toEqual([]);
@@ -236,7 +236,7 @@ describe('asking the ECB', () => {
 
   it('takes the last rate before a weekend, and the document page names it', async () => {
     // Sunday 29 November: the ECB's last rate before it is Friday 27 November's.
-    const dossierId = await readyInvoice('USD', '2026-11-29', 'US-1002');
+    const dossierId = await readyInvoice('USD', '2026-11-29', '2026-1002');
     const page = (await call('GET', `/dossiers/${dossierId}`)).json();
     expect(page.ecbRate).toEqual({ currency: 'USD', rate: invertEcbRate('1.0957'), date: '2026-11-27' });
     await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
@@ -245,7 +245,7 @@ describe('asking the ECB', () => {
   });
 
   it('keeps the owner’s question for a currency the ECB doesn’t quote', async () => {
-    const dossierId = await readyInvoice('AED', '2026-12-02', 'AE-1');
+    const dossierId = await readyInvoice('AED', '2026-12-02', '2026-A1');
     const before = asked.length;
     await refresh();
     expect(asked.length).toBe(before + 1);
@@ -274,7 +274,7 @@ describe('the rate on a draft', () => {
   const sum = (lines: readonly ProposalLine[]) => lines.reduce((a, l) => a + l.debit - l.credit, 0);
 
   it('changes to the owner’s rate on the draft, every amount in dollars converted again', async () => {
-    const draft = await ecbDraft('US-1003');
+    const draft = await ecbDraft('2026-1003');
     expect(draft.fxDate).toBe('2026-12-02');
     const changed = await call('PATCH', `/proposals/${draft.id}`, {
       expectedVersion: draft.version,
@@ -297,7 +297,7 @@ describe('the rate on a draft', () => {
   });
 
   it('goes back to the ECB’s rate and day when the owner gives that rate again', async () => {
-    const draft = await ecbDraft('US-1006');
+    const draft = await ecbDraft('2026-1006');
     const own = (
       await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: draft.version, fxRate: '0.95' })
     ).json().proposal;
@@ -317,7 +317,7 @@ describe('the rate on a draft', () => {
   });
 
   it('refuses a rate that is none, and lines with a rate together', async () => {
-    const draft = await ecbDraft('US-1004');
+    const draft = await ecbDraft('2026-1004');
     const zero = await call('PATCH', `/proposals/${draft.id}`, {
       expectedVersion: draft.version,
       fxRate: '0',
@@ -333,7 +333,7 @@ describe('the rate on a draft', () => {
   });
 
   it('books at the rate the draft holds, whatever the box stores later', async () => {
-    const draft = await ecbDraft('US-1005');
+    const draft = await ecbDraft('2026-1005');
     // A quote the ECB corrected afterwards doesn't move the draft.
     await db()
       .update(financeFxRates)

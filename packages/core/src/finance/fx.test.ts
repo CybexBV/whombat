@@ -89,7 +89,7 @@ function usdInvoice(overrides: Partial<InvoiceFields> = {}): InvoiceFields {
   return {
     ...emptyInvoiceFields(),
     documentType: 'invoice',
-    invoiceNumber: 'US-1001',
+    invoiceNumber: '2026-1001',
     issueDate: '2026-04-06',
     currency: 'USD',
     supplier: { ...emptyInvoiceFields().supplier, name: 'Example Tools Inc.' },
