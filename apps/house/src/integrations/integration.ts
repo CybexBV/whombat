@@ -38,6 +38,8 @@ export interface NetworkNeeds {
   cloudHosts?: string[];
   /** How many ports of the house service's fixed listener block it needs (a callback server, an event push). */
   listenerPorts?: number;
+  /** True when it uses a serial device plugged into the box (a Zigbee or Z-Wave USB stick). */
+  serial?: boolean;
 }
 
 /** Everything an integration may use while running. Tests pass a fake one (`./testing.ts`). */
@@ -59,6 +61,33 @@ export interface IntegrationContext {
   mdns(serviceType: string, waitMs: number): Promise<MdnsService[]>;
   /** Sends an SSDP search and collects the replies for `waitMs`. */
   ssdp(searchTarget: string, waitMs: number): Promise<SsdpReply[]>;
+  /** The serial devices plugged into the box, by their stable `/dev/serial/by-id/…` paths (`network.serial` only). */
+  serialDevices?(): Promise<SerialDeviceInfo[]>;
+  /**
+   * Opens a serial device and serves it to this instance alone on a loopback TCP port, so a library reaches it as
+   * `tcp://127.0.0.1:<port>` and the house service needs no native serial addon. Closed by `close()` or the signal.
+   */
+  serialBridge?(
+    path: string,
+    options: { baudRate: number; flowControl?: boolean },
+  ): Promise<{ port: number; close(): Promise<void> }>;
+  /**
+   * A folder of this instance's own, for a library that insists on keeping files (a Zigbee network database, a
+   * Z-Wave cache). Readable only by the house service, kept in its backup, deleted with the instance. Not sealed:
+   * keys and passwords belong in the config.
+   */
+  readonly dataDir?: string;
+}
+
+export interface SerialDeviceInfo {
+  /** The stable path, `/dev/serial/by-id/usb-…`. */
+  path: string;
+  /** USB vendor and product ids, four lower-case hex digits each, when the device says. */
+  vendorId: string | null;
+  productId: string | null;
+  manufacturer: string | null;
+  product: string | null;
+  serialNumber: string | null;
 }
 
 export interface MdnsService {
