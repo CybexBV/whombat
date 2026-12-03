@@ -502,9 +502,28 @@ async function classifyBankLineEntries(
             maskedReference: maskedRef,
             description: first.entryDescription,
           });
+        } else if (cl.accountRole === 'private_withdrawals' || cl.accountRole === 'private_deposits') {
+          const dir: 'to_you' | 'from_you' = cl.debit > cl.credit ? 'to_you' : 'from_you';
+          checkDocFitAnswer = dir === 'to_you' ? 'money_to_you' : 'money_from_you';
+          items.push({
+            kind: 'private_movement',
+            entryId,
+            entryNumber: first.entryNumber,
+            entryDate: first.entryDate,
+            bankLineId: bankRow.bankLineId,
+            accountCode: cl.accountCode,
+            accountName: cl.accountName,
+            direction: dir,
+            debit: cl.debit,
+            credit: cl.credit,
+            description: first.entryDescription,
+          });
         } else if (
           cl.accountRole === 'current_account' ||
-          (admin.formKind === 'eenmanszaak' && cl.accountCode === '0700')
+          (admin.formKind === 'eenmanszaak' &&
+            admin.chartTemplate === 'nl_small_business' &&
+            cl.accountCode === '0700' &&
+            cl.accountRole === null)
         ) {
           checkDocFitAnswer = 'current_account';
           items.push({
@@ -518,22 +537,6 @@ async function classifyBankLineEntries(
             debit: cl.debit,
             credit: cl.credit,
             counterpartyName: bankRow.blCounterpartyName,
-            description: first.entryDescription,
-          });
-        } else if (cl.accountRole === 'private_withdrawals' || cl.accountRole === 'private_deposits') {
-          const dir = cl.accountRole === 'private_withdrawals' ? 'to_you' : 'from_you';
-          checkDocFitAnswer = dir === 'to_you' ? 'money_to_you' : 'money_from_you';
-          items.push({
-            kind: 'private_movement',
-            entryId,
-            entryNumber: first.entryNumber,
-            entryDate: first.entryDate,
-            bankLineId: bankRow.bankLineId,
-            accountCode: cl.accountCode,
-            accountName: cl.accountName,
-            direction: dir,
-            debit: cl.debit,
-            credit: cl.credit,
             description: first.entryDescription,
           });
         } else if (payrollPartByAccountId.has(cl.accountId)) {

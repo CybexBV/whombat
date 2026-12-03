@@ -708,15 +708,19 @@ describe('helpers', () => {
 describe('non-purchase roles in the VAT gates', () => {
   const TYPES = ['asset', 'liability', 'equity', 'revenue', 'expense'] as const;
 
-  it('ships transit, vat_settlement and vpb_payable in AccountRole and keeps private roles outside it', () => {
-    expect([...NON_PURCHASE_ACCOUNT_ROLES]).toEqual(['transit', 'vat_settlement', 'vpb_payable']);
+  it('ships all five non-purchase roles in AccountRole (including private_withdrawals and private_deposits)', () => {
+    expect([...NON_PURCHASE_ACCOUNT_ROLES]).toEqual([
+      'transit',
+      'vat_settlement',
+      'vpb_payable',
+      'private_withdrawals',
+      'private_deposits',
+    ]);
     for (const role of NON_PURCHASE_ACCOUNT_ROLES) {
       expect((AccountRole.options as readonly string[]).includes(role)).toBe(true);
     }
-    expect([...FUTURE_NON_PURCHASE_ROLES]).toEqual(['private_withdrawals', 'private_deposits']);
-    for (const role of FUTURE_NON_PURCHASE_ROLES) {
-      expect((AccountRole.options as readonly string[]).includes(role)).toBe(false);
-    }
+    expect([...FUTURE_NON_PURCHASE_ROLES]).toEqual([]);
+    expect([...ALL_NON_PURCHASE_ROLES]).toEqual([...NON_PURCHASE_ACCOUNT_ROLES]);
   });
 
   it('isPurchaseBaseAccount excludes all five non-purchase roles on every type and keeps today’s rule for receivables, payables and current_account', () => {

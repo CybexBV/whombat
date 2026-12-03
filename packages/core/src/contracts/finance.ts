@@ -251,8 +251,8 @@ export type FinanceAdministrationDetail = z.infer<typeof FinanceAdministrationDe
 export const FinanceChartTemplateId = z.enum(CHART_TEMPLATE_IDS);
 
 export const FinanceAdministrationCreateBody = FinanceAdministrationInput.extend({
-  /** The chart to start from; `empty` starts without accounts. */
-  chart: z.union([FinanceChartTemplateId, z.literal('empty')]).default('nl_small_business'),
+  /** The chart to start from; `empty` starts without accounts; absent picks the template for `formKind`. */
+  chart: z.union([FinanceChartTemplateId, z.literal('empty')]).optional(),
 });
 export type FinanceAdministrationCreateBody = z.infer<typeof FinanceAdministrationCreateBody>;
 

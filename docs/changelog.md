@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Finance knows the eenmanszaak: a new one gets its own chart of accounts, and a payment to or from you can be answered with *Money to you* or *Money from you*, which go on the list for your accountant.
 - Finance’s first read of your mail no longer stops for a moment with “The mailbox couldn’t be reached” when it runs
   longer than Google’s sign-in lasts.
 - Finance’s mail reading waits when Gmail asks it to slow down and carries on where it was, so reading a year of mail

@@ -272,6 +272,28 @@ export async function checkDraftFits(
     ) {
       throw financeError('draft_outdated', OUTDATED);
     }
+    // Recheck the live own-account rule for unedited private answers in case the counterparty IBAN was registered
+    // as another bank account of this business after the draft was made.
+    if (
+      line?.counterpartyIban &&
+      row.origin?.kind === 'answer' &&
+      (row.origin.answer === 'money_to_you' || row.origin.answer === 'money_from_you')
+    ) {
+      const ownAccounts = await ownBankAccounts(db, [row.adminId]);
+      const own = otherOwnAccount(line, ownAccounts);
+      if (own) {
+        throw financeError(
+          'draft_outdated',
+          `This payment is to your own ${own.name} account: reject this draft, then choose Own transfer or Not to book.`,
+          {
+            reason: 'own_account_line',
+            bankAccountId: own.id,
+            bankAccountName: own.name,
+            hasStatements: own.hasStatements,
+          },
+        );
+      }
+    }
   }
   await checkPayrollBoundForApproval(db, row);
 }
@@ -508,7 +530,7 @@ async function checkOpenItems(db: Reader, row: ProposalRow, line: CheckedBankLin
     if (own) {
       throw financeError(
         'draft_outdated',
-        `This payment is to your own ${own.name} account: reject this draft, then choose Make a booking or Not to book.`,
+        `This payment is to your own ${own.name} account: reject this draft, then choose Own transfer or Not to book.`,
         {
           reason: 'own_account_line',
           bankAccountId: own.id,

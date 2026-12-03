@@ -27,6 +27,7 @@ import {
   isNoVatReturns,
   nextFreeCodeAfter,
   roleFitsAccountType,
+  templateForForm,
 } from '@whombat/core/finance';
 import { useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -40,8 +41,14 @@ const FORM_KINDS: readonly FormKind[] = ['bv', 'eenmanszaak', 'other'];
 const VAT_FILINGS: readonly VatFiling[] = ['returns', 'mixed', 'unity', 'kor', 'exempt'];
 const VAT_PERIODS: readonly VatPeriod[] = ['month', 'quarter', 'year'];
 
-/** Roles gated by the release-B migration marker on the box. */
-const GATED_ROLES: ReadonlySet<AccountRole> = new Set(['transit', 'vat_settlement', 'vpb_payable']);
+/** Roles gated by the release-B migration marker on the box (BV roles and eenmanszaak private roles). */
+const GATED_ROLES: ReadonlySet<AccountRole> = new Set([
+  'transit',
+  'vat_settlement',
+  'vpb_payable',
+  'private_withdrawals',
+  'private_deposits',
+]);
 
 /** Roles that cannot sit on an asset account carrying posted VAT-coded lines. */
 const VAT_ASSET_ROLES: ReadonlySet<AccountRole> = new Set(['transit', 'vat_settlement', 'current_account']);
@@ -58,17 +65,27 @@ interface RoleOption {
   choice: RoleChoice;
 }
 
-function templateAccountForRole(role: AccountRole) {
-  return chartTemplate('nl_small_business').find((a) => a.role === role) ?? null;
+function templateAccountForRole(role: AccountRole, formKind: FormKind | null | undefined) {
+  return (
+    chartTemplate(templateForForm(formKind)).find((a) => a.role === role) ??
+    chartTemplate('nl_small_business').find((a) => a.role === role) ??
+    chartTemplate('nl_eenmanszaak').find((a) => a.role === role) ??
+    null
+  );
 }
 
 function buildRoleOptions(
   role: AccountRole,
+  formKind: FormKind | null | undefined,
   accounts: readonly FinanceAccount[],
   strip: FinanceTodoStrip,
   t: FinanceFormat['t'],
+  existingCodes: ReadonlySet<string>,
+  reservedCodes: Set<string>,
+  excludedPickCodes: ReadonlySet<string>,
+  keptNewCode?: string,
 ): { options: RoleOption[]; prefill: string } {
-  const tpl = templateAccountForRole(role);
+  const tpl = templateAccountForRole(role, formKind);
   const bankMapped = new Set(strip.bankMappedCodes);
   const vatBlocked = new Set(strip.vatBlockedCodes);
   const eligible = accounts.filter(
@@ -76,6 +93,7 @@ function buildRoleOptions(
       a.role === null &&
       roleFitsAccountType(role, a.type) &&
       !bankMapped.has(a.code) &&
+      !excludedPickCodes.has(a.code) &&
       !(VAT_ASSET_ROLES.has(role) && a.type === 'asset' && vatBlocked.has(a.code)),
   );
   const options: RoleOption[] = [];
@@ -91,7 +109,6 @@ function buildRoleOptions(
       choice: { kind: 'pick', code: a.code },
     });
   }
-  const existingCodes = new Set(accounts.map((a) => a.code));
   const templateFree = tpl !== null && !existingCodes.has(tpl.code);
   if (tpl && templateFree) {
     options.push({
@@ -101,7 +118,8 @@ function buildRoleOptions(
     });
   }
   if (tpl && !templateFree) {
-    const nextCode = nextFreeCodeAfter(tpl.code, existingCodes);
+    const nextCode = keptNewCode ?? nextFreeCodeAfter(tpl.code, reservedCodes);
+    reservedCodes.add(nextCode);
     options.push({
       value: `add_new:${nextCode}`,
       label: t('fin.strip.roleAddNew', { code: nextCode, name: tpl.name }),
@@ -114,6 +132,64 @@ function buildRoleOptions(
     choice: { kind: 'skip' },
   });
   return { options, prefill };
+}
+
+/**
+ * Computes per-role choices across all editable rows: reserves every free template code, keeps any already-chosen
+ * `add_new` code while it is still free, reserves generated `add_new` codes across rows so two rows never propose
+ * colliding codes, and removes an account picked in one row from the other rows' choices so one account can never be
+ * assigned two roles.
+ */
+function buildAllRoleOptions(
+  editableRoles: readonly AccountRole[],
+  formKind: FormKind | null | undefined,
+  accounts: readonly FinanceAccount[],
+  strip: FinanceTodoStrip,
+  t: FinanceFormat['t'],
+  selected: Partial<Record<AccountRole, string>>,
+): Map<AccountRole, { options: RoleOption[]; prefill: string }> {
+  const existingCodes = new Set(accounts.map((a) => a.code));
+  const reservedCodes = new Set(existingCodes);
+  for (const role of editableRoles) {
+    const tpl = templateAccountForRole(role, formKind);
+    if (tpl && !existingCodes.has(tpl.code)) reservedCodes.add(tpl.code);
+  }
+  const keptNewCodeByRole = new Map<AccountRole, string>();
+  for (const role of editableRoles) {
+    const tpl = templateAccountForRole(role, formKind);
+    const val = selected[role];
+    if (tpl && existingCodes.has(tpl.code) && val?.startsWith('add_new:')) {
+      const code = val.slice('add_new:'.length);
+      if (code && !reservedCodes.has(code)) {
+        keptNewCodeByRole.set(role, code);
+        reservedCodes.add(code);
+      }
+    }
+  }
+  const out = new Map<AccountRole, { options: RoleOption[]; prefill: string }>();
+  for (const role of editableRoles) {
+    const excludedPickCodes = new Set<string>();
+    for (const other of editableRoles) {
+      if (other === role) continue;
+      const val = selected[other];
+      if (val?.startsWith('pick:')) excludedPickCodes.add(val.slice('pick:'.length));
+    }
+    out.set(
+      role,
+      buildRoleOptions(
+        role,
+        formKind,
+        accounts,
+        strip,
+        t,
+        existingCodes,
+        reservedCodes,
+        excludedPickCodes,
+        keptNewCodeByRole.get(role),
+      ),
+    );
+  }
+  return out;
 }
 
 export function BusinessStrip({
@@ -330,23 +406,58 @@ function RolesStep({
   const [roleErrors, setRoleErrors] = useState<Partial<Record<AccountRole, string>>>({});
   const [pending, setPending] = useState(false);
 
-  // Prefill exact template matches once the chart loads.
+  // Prefill exact template matches once per role when the chart first loads; on refresh, clear selections that are no
+  // longer valid to blank (`''`) and never auto-pick a different account for the owner.
   useEffect(() => {
     if (!chart.data) return;
+    const loadedAccounts = chart.data.accounts;
     setSelected((prev) => {
       let changed = false;
-      const next = { ...prev };
+      const next: Partial<Record<AccountRole, string>> = {};
+      const editableSet = new Set(editableRoles);
+      for (const [k, v] of Object.entries(prev) as [AccountRole, string | undefined][]) {
+        if (editableSet.has(k) && v !== undefined) {
+          next[k] = v;
+        } else {
+          changed = true;
+        }
+      }
+      const built = buildAllRoleOptions(editableRoles, admin?.formKind, loadedAccounts, strip, t, next);
+      let cleared = false;
       for (const role of editableRoles) {
-        if (next[role] !== undefined) continue;
-        const { prefill } = buildRoleOptions(role, chart.data.accounts, strip, t);
-        if (prefill) {
-          next[role] = prefill;
+        const current = next[role];
+        if (current && !built.get(role)?.options.some((o) => o.value === current)) {
+          next[role] = '';
+          changed = true;
+          cleared = true;
+        }
+      }
+      if (editableRoles.some((role) => next[role] === undefined)) {
+        const rebuilt =
+          changed || cleared
+            ? buildAllRoleOptions(editableRoles, admin?.formKind, loadedAccounts, strip, t, next)
+            : built;
+        for (const role of editableRoles) {
+          if (next[role] !== undefined) continue;
+          next[role] = rebuilt.get(role)?.prefill ?? '';
           changed = true;
         }
       }
       return changed ? next : prev;
     });
-  }, [chart.data, editableRoles, strip, t]);
+  }, [admin?.formKind, chart.data, editableRoles, strip, t]);
+
+  const isEenmanszaak = admin?.formKind === 'eenmanszaak';
+  const showPrivateNote =
+    isEenmanszaak && strip.missingRoles.some((r) => r === 'private_withdrawals' || r === 'private_deposits');
+  const balance0700Note =
+    isEenmanszaak && typeof strip.balance0700 === 'number' && strip.balance0700 !== 0 ? (
+      <p className={s.note} data-strip-balance0700="">
+        {t('fin.strip.balance0700', {
+          balance: fmt.money(Math.abs(strip.balance0700), admin?.baseCurrency ?? 'EUR'),
+        })}
+      </p>
+    ) : null;
 
   if (editableRoles.length === 0 && waitingRoles.length > 0) {
     return (
@@ -361,15 +472,23 @@ function RolesStep({
           <h2>{t('fin.strip.rolesTitle', { business: strip.name })}</h2>
         </div>
         <p className={s.hint}>{t('fin.strip.rolesNextUpdate')}</p>
+        {showPrivateNote ? (
+          <p className={s.hint} data-strip-private-note="">
+            {t('fin.strip.privateNote')}
+          </p>
+        ) : null}
+        {balance0700Note}
       </section>
     );
   }
 
-  const optionsByRole = new Map(
-    editableRoles.map((role) => [role, buildRoleOptions(role, accounts, strip, t)] as const),
-  );
+  const optionsByRole = buildAllRoleOptions(editableRoles, admin?.formKind, accounts, strip, t, selected);
+  const isValidChoice = (role: AccountRole): boolean => {
+    const value = selected[role];
+    return Boolean(value && optionsByRole.get(role)?.options.some((o) => o.value === value));
+  };
   const allChosen =
-    !!chart.data && editableRoles.length > 0 && editableRoles.every((role) => Boolean(selected[role]));
+    !!chart.data && editableRoles.length > 0 && editableRoles.every((role) => isValidChoice(role));
 
   const saveRoles = async () => {
     if (!allChosen || !chart.data || pending) return;
@@ -389,7 +508,7 @@ function RolesStep({
         newlySkipped.push(role);
         continue;
       }
-      const tpl = templateAccountForRole(role);
+      const tpl = templateAccountForRole(role, admin?.formKind);
       let accountInput:
         | {
             code: string;
@@ -499,6 +618,12 @@ function RolesStep({
         <h2>{t('fin.strip.rolesTitle', { business: strip.name })}</h2>
         <small>{t('fin.strip.rolesLine')}</small>
       </div>
+      {showPrivateNote ? (
+        <p className={s.hint} data-strip-private-note="">
+          {t('fin.strip.privateNote')}
+        </p>
+      ) : null}
+      {balance0700Note}
       {editableRoles.map((role) => {
         const opts = optionsByRole.get(role)?.options ?? [];
         const id = `fin-strip-role-${strip.administrationId}-${role}`;
@@ -510,7 +635,7 @@ function RolesStep({
             <select
               id={id}
               className={fin.inp}
-              value={selected[role] ?? ''}
+              value={isValidChoice(role) ? (selected[role] ?? '') : ''}
               disabled={!chart.data || pending}
               onChange={(e) => setSelected((prev) => ({ ...prev, [role]: e.target.value }))}
             >

@@ -14,7 +14,7 @@ import {
 } from '../domain/finance.js';
 
 /** The templates Whombat offers. */
-export const CHART_TEMPLATE_IDS = ['nl_small_business'] as const;
+export const CHART_TEMPLATE_IDS = ['nl_small_business', 'nl_eenmanszaak'] as const;
 export type ChartTemplateId = (typeof CHART_TEMPLATE_IDS)[number];
 
 /** One account of a template: what an administration's account gets when the template adds it. */
@@ -101,8 +101,26 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   a('9000', 'Vennootschapsbelasting', 'expense'),
 ]);
 
+const EENMANSZAAK_DROPPED_CODES = new Set(['0500', '0700', '1800', '9000']);
+
+/**
+ * Dutch eenmanszaak chart: the BV chart without 0500 Geplaatst kapitaal, 0700 Rekening-courant directie, 1800 and 9000;
+ * 0550 is named Eigen vermogen (`retained_earnings`), and 0560 Privé-opnamen / 0570 Privé-stortingen (equity) hold
+ * private withdrawals and deposits. Payroll accounts keep their roles, as payroll imports need them.
+ */
+const NL_EENMANSZAAK: readonly ChartTemplateAccount[] = Object.freeze(
+  [
+    ...NL_SMALL_BUSINESS.filter((acc) => !EENMANSZAAK_DROPPED_CODES.has(acc.code)).map((acc) =>
+      acc.code === '0550' ? a('0550', 'Eigen vermogen', 'equity', 'retained_earnings') : acc,
+    ),
+    a('0560', 'Privé-opnamen', 'equity', 'private_withdrawals'),
+    a('0570', 'Privé-stortingen', 'equity', 'private_deposits'),
+  ].sort((x, y) => (x.code < y.code ? -1 : x.code > y.code ? 1 : 0)),
+);
+
 const TEMPLATES: Record<ChartTemplateId, readonly ChartTemplateAccount[]> = {
   nl_small_business: NL_SMALL_BUSINESS,
+  nl_eenmanszaak: NL_EENMANSZAAK,
 };
 
 /** A template's accounts, in code order. */
@@ -113,18 +131,30 @@ export function chartTemplate(id: ChartTemplateId): readonly ChartTemplateAccoun
 /** Roles one administration may give to several accounts: a business can have more than one bank account. */
 export const MULTI_ROLES: ReadonlySet<AccountRole> = new Set<AccountRole>(['bank']);
 
-/**
- * Roles tied to a business's legal form: refused when the form isn't confirmed yet and left off when a template runs
- * for a form that doesn't hold them. Private roles for an eenmanszaak join here once its template ships.
- */
-export const FORM_SPECIFIC_ROLES: ReadonlySet<AccountRole> = new Set<AccountRole>([
-  'current_account',
-  'vpb_payable',
+const BV_AND_OTHER_ROLES: ReadonlySet<AccountRole> = new Set<AccountRole>(['current_account', 'vpb_payable']);
+
+const EENMANSZAAK_ONLY_ROLES: ReadonlySet<AccountRole> = new Set<AccountRole>([
+  'private_withdrawals',
+  'private_deposits',
 ]);
 
-/** Roles every legal form shares (today's roles without `current_account`, plus `transit` and `vat_settlement`). */
+/**
+ * Roles tied to a business's legal form: refused when the form isn't confirmed yet and left off when a template runs
+ * for a form that doesn't hold them.
+ */
+export const FORM_SPECIFIC_ROLES: ReadonlySet<AccountRole> = new Set<AccountRole>([
+  ...BV_AND_OTHER_ROLES,
+  ...EENMANSZAAK_ONLY_ROLES,
+]);
+
+/** Roles every legal form shares (today's roles without form-specific roles, plus `transit` and `vat_settlement`). */
 const FORM_NEUTRAL_ROLES: readonly AccountRole[] = AccountRole.options.filter(
   (r) => !FORM_SPECIFIC_ROLES.has(r),
+);
+
+const BV_ROLES: readonly AccountRole[] = AccountRole.options.filter((r) => !EENMANSZAAK_ONLY_ROLES.has(r));
+const EENMANSZAAK_ROLES: readonly AccountRole[] = AccountRole.options.filter(
+  (r) => !BV_AND_OTHER_ROLES.has(r),
 );
 
 /**
@@ -136,6 +166,8 @@ export const ROLE_ACCOUNT_TYPES: Partial<Record<AccountRole, readonly AccountTyp
   vat_settlement: ['asset', 'liability'],
   vpb_payable: ['liability'],
   current_account: ['asset', 'liability'],
+  private_withdrawals: ['equity'],
+  private_deposits: ['equity'],
   payroll_payable: ['liability'],
   wage_tax_payable: ['liability'],
   pension_payable: ['liability'],
@@ -149,10 +181,10 @@ export function roleFitsAccountType(role: AccountRole, type: AccountType): boole
 
 /**
  * Every role valid for a business's legal form (or form-neutral roles only while `formKind` is unconfirmed).
- * When an eenmanszaak template and private roles ship later, add them here and in `stripRolesFor` / `templateForForm`.
  */
 export function rolesFor(formKind: FormKind | null | undefined): readonly AccountRole[] {
-  if (formKind === 'bv' || formKind === 'other') return AccountRole.options;
+  if (formKind === 'bv' || formKind === 'other') return BV_ROLES;
+  if (formKind === 'eenmanszaak') return EENMANSZAAK_ROLES;
   return FORM_NEUTRAL_ROLES;
 }
 
@@ -162,16 +194,18 @@ export function rolesFor(formKind: FormKind | null | undefined): readonly Accoun
  */
 export function stripRolesFor(formKind: FormKind | null | undefined): readonly AccountRole[] {
   if (formKind === 'bv') return ['transit', 'vat_settlement', 'vpb_payable', 'current_account'];
-  if (formKind === 'eenmanszaak' || formKind === 'other') return ['transit', 'vat_settlement'];
+  if (formKind === 'eenmanszaak') {
+    return ['transit', 'vat_settlement', 'private_withdrawals', 'private_deposits'];
+  }
+  if (formKind === 'other') return ['transit', 'vat_settlement'];
   return [];
 }
 
 /**
- * The chart template for a legal form. Until an eenmanszaak template is added, every form starts from
- * `nl_small_business` with roles outside `rolesFor(formKind)` stripped off.
+ * The chart template for a legal form: `nl_eenmanszaak` for an eenmanszaak, `nl_small_business` otherwise.
  */
-export function templateForForm(_formKind: FormKind | null | undefined): ChartTemplateId {
-  return 'nl_small_business';
+export function templateForForm(formKind: FormKind | null | undefined): ChartTemplateId {
+  return formKind === 'eenmanszaak' ? 'nl_eenmanszaak' : 'nl_small_business';
 }
 
 /**
@@ -223,11 +257,11 @@ export function templateAccountsToAdd(
 
 /**
  * The roles that have no account in a chart, for the given legal form (or explicit list of expected roles; defaults to
- * every role of `AccountRole` when omitted, as for a BV).
+ * a BV's roles when omitted).
  */
 export function missingRoles(
   accounts: readonly Pick<FinanceAccount, 'role'>[],
-  expected: FormKind | null | readonly AccountRole[] = AccountRole.options,
+  expected: FormKind | null | readonly AccountRole[] = BV_ROLES,
 ): AccountRole[] {
   const have = new Set(accounts.flatMap((x) => (x.role ? [x.role] : [])));
   const roles = Array.isArray(expected) ? expected : rolesFor(expected as FormKind | null);

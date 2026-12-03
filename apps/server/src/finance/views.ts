@@ -23,6 +23,7 @@ import type {
 import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
@@ -54,6 +55,10 @@ export const readsFinanceForms = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads release C1's quick answers, accountant report, waiting reminder and look reasons. */
 export const readsFinanceAnswers = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
+
+/** Whether a session at `minor` reads eenmanszaak's private roles, template and *Money to/from you* quick answers. */
+export const readsFinanceEenmanszaak = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_EENMANSZAAK_MINOR;
 
 /** Whether a session at `minor` reads a business's `matchByAddress` and the routing rule `buyer_address`. */
 export const readsAddressMatch = (minor: number | undefined): boolean =>
