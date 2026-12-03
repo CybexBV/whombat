@@ -325,6 +325,11 @@ describe('the year-end checklist', () => {
 
     // A dividend amount typed and then hidden by answering no: not checked, not sent.
     await user.click(choose(card, 'dividend', 'true'));
+    // Its day is picked inside the fiscal year, as the box checks too.
+    expect([
+      field(card, 'dividendDate').getAttribute('min'),
+      field(card, 'dividendDate').getAttribute('max'),
+    ]).toEqual(['2026-01-01', '2026-12-31']);
     await user.type(field(card, 'dividendAmount'), 'veel');
     await user.click(choose(card, 'dividend', 'false'));
     await user.click(card.querySelector('[data-year-end-save]') as HTMLElement);

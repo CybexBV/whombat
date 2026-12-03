@@ -374,6 +374,22 @@ describe('the year-end checklist', () => {
     expect(again.json().checklist).toMatchObject({ version: 1, currency: 'EUR', from: '2026-02-01' });
   });
 
+  it('refuses a dividend day outside the checklist’s fiscal year', async () => {
+    const [now] = await list(holding);
+    const dividendOn = (dividendDate: string) =>
+      save({
+        fiscalYear: 2026,
+        answers: { dividend: true, dividendDate },
+        expectedVersion: now?.version,
+      });
+    for (const outside of ['2027-01-15', '2025-12-31']) {
+      const refused = await dividendOn(outside);
+      expect(refused.statusCode, refused.body).toBe(400);
+      expect(refused.json().error.message).toContain('2026-12-31');
+    }
+    expect((await list(holding))[0]?.version).toBe(now?.version);
+  });
+
   it('refuses a year that hasn’t opened and a year before the books, saying which', async () => {
     const early = await save({ fiscalYear: 2027, answers: { car: 'none' }, expectedVersion: 0 });
     expect(early.statusCode).toBe(400);

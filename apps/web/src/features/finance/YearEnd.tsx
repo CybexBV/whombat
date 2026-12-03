@@ -355,6 +355,9 @@ function YearEndCard({
                       type="date"
                       className={fin.inp}
                       data-year-end-field="dividendDate"
+                      // Made available inside this fiscal year, as the box checks too.
+                      min={c.from}
+                      max={c.to}
                       readOnly={handing}
                       value={draft.dividendDate ?? ''}
                       onChange={(e) => set({ dividendDate: e.target.value === '' ? null : e.target.value })}

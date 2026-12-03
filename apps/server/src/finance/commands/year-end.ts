@@ -58,7 +58,7 @@ export const financeYearEndSave = financeCommand({
       .where(and(eq(financeYearEnds.adminId, admin.id), eq(financeYearEnds.fiscalYear, input.fiscalYear)))
       .for('update');
     const formKind = yearEndFormOf(admin);
-    const { from } = yearEndWindow(input.fiscalYear, admin.fiscalYearStartMonth);
+    const { from, to } = yearEndWindow(input.fiscalYear, admin.fiscalYearStartMonth);
     // Another version, or another legal form, currency or fiscal year than the owner answered under: refused with the
     // checklist as it is now, so their typing is kept and they save again knowingly.
     if (
@@ -80,6 +80,10 @@ export const financeYearEndSave = financeCommand({
     const typed = input.answers.currentAccountEnd ?? input.answers.currentAccountEndAmount ?? null;
     if (typed !== null && !yearEndDecember31Ended(input.fiscalYear, today))
       throw badRequest('The current account on 31 December can be given once that day has passed.');
+    // A dividend is asked about the year it was made available in, so its day lies inside that fiscal year.
+    const paidOn = input.answers.dividendDate;
+    if (paidOn && (paidOn < from || paidOn > to))
+      throw badRequest(`The dividend’s day lies inside this fiscal year, from ${from} to ${to}.`);
     // The form's own fields sent replace theirs and null clears one, then they are cleaned (a follow-up only under its
     // answer); stored answers outside the form (another form's, a newer app's) stay as they were for the day they
     // count again, and a field outside the form is never taken from the save.

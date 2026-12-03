@@ -211,6 +211,10 @@ export async function fixtureYearEnd(
   const typed = b.answers.currentAccountEnd ?? b.answers.currentAccountEndAmount ?? null;
   if (typed !== null && !yearEndDecember31Ended(b.fiscalYear, today))
     return refuse(400, 'bad_request', 'december31_not_ended');
+  const w = yearEndWindow(b.fiscalYear, admin.fiscalYearStartMonth);
+  const paidOn = b.answers.dividendDate;
+  if (paidOn && (paidOn < w.from || paidOn > w.to))
+    return refuse(400, 'bad_request', 'dividend_outside_year');
   const now = new Date().toISOString();
   store.set(key(admin.id, b.fiscalYear), {
     answers: mergeYearEndAnswers(row?.answers ?? {}, b.answers, admin.formKind ?? null),
