@@ -62,7 +62,7 @@ export function accountTone(a: FinanceBankLinkAccount): LinkTone {
  */
 export function behindWords(behind: BankLinkBehind, through: string | null, w: LinkWords): string {
   const why = w.t(`fin.link.why.${behind}`);
-  if (behind === 'consent' || behind === 'stale' || behind === 'unfinished') return why;
+  if (behind === 'consent' || behind === 'stale' || behind === 'unfinished' || behind === 'partial') return why;
   const fix = through ? w.t('fin.link.fix', { date: w.day(through) }) : w.t('fin.link.fixNoDate');
   return `${why} ${fix}`;
 }

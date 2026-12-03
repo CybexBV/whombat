@@ -6,7 +6,8 @@
  * null, never made up.
  *
  * Field names as Ponto's API reference gives them (https://documentation.myponto.com/api, read 3 December 2026):
- * an account's `reference` (its IBAN when `referenceType` is `IBAN`), `currency`, `currentBalance`, `subtype`,
+ * an account's `reference` (its IBAN when `referenceType` is `IBAN`), `currency`, `currentBalance` and
+ * `currentBalanceReferenceDate` (the time the balance is for), `subtype`,
  * `description`, `product`, `authorizationExpirationExpectedAt`, its `financialInstitution` relationship, and
  * `meta.synchronizedAt` and `meta.latestSynchronization`; a transaction's `id`, `amount`, `currency`, `executionDate`, `valueDate`,
  * `counterpartName`, `counterpartReference`, `remittanceInformation`, `description`, `additionalInformation`,
@@ -84,9 +85,10 @@ export interface PontoAccount {
   /** The bank's own name for it: its description, else its product. */
   name: string;
   subtype: string | null;
-  /** The account's current balance as Ponto wrote it (decimal text), with its day. */
+  /** The account's current balance as Ponto wrote it (decimal text). */
   currentBalance: string | null;
-  currentBalanceDay: string | null;
+  /** The time that balance is for (`currentBalanceReferenceDate`), as an instant; null when Ponto gave none. */
+  balanceAt: string | null;
   /** When the bank's consent for it is expected to end. */
   consentEndsAt: string | null;
   sync: PontoSync;
@@ -107,7 +109,7 @@ function accountOf(data: unknown): PontoAccount | null {
     name: text(a.description, 120) ?? text(a.product, 120) ?? '',
     subtype: text(a.subtype, 40),
     currentBalance: decimal(a.currentBalance),
-    currentBalanceDay: text(a.currentBalanceReferenceDate, 40),
+    balanceAt: instant(a.currentBalanceReferenceDate),
     consentEndsAt: instant(a.authorizationExpirationExpectedAt),
     sync: syncOf(d.meta),
   };

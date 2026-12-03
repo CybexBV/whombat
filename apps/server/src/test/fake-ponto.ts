@@ -4,8 +4,8 @@
  * `finance/bank-link/fixtures` (Ponto's own shape, field for field) with the test's accounts and lines in them. Amounts
  * go out as JSON numbers written as the test gives them (`-121.00`), as Ponto writes them. Lines are paged by
  * `page[limit]` and `links.next`, newest first unless a test lists them in another order (Ponto doesn't promise one);
- * the account's details and its lines can carry fetches of their own (Ponto refreshes them apart). Every request is kept
- * in `calls`.
+ * the account's details and its lines can carry fetches of their own (Ponto refreshes them apart), and its balance a
+ * time of its own. Every request is kept in `calls`.
  */
 import { readFileSync } from 'node:fs';
 import type { FetchLike } from '../finance/bank-link/ponto';
@@ -26,6 +26,8 @@ export interface FakePontoAccount {
   /** The current balance as Ponto writes it (`1234.50`). */
   balance: string;
   synchronizedAt: string;
+  /** The time the balance is for (`currentBalanceReferenceDate`; default: the account's fetch); null leaves it out. */
+  balanceAt?: string | null;
   consentEndsAt?: string | null;
   /** The newest fetch failed with these codes (`authorizationExpired`). */
   syncErrors?: string[];
@@ -201,6 +203,7 @@ export class FakePonto {
         subtype: a.subtype ?? 'checking',
         currency: a.currency ?? 'EUR',
         currentBalance: `__num:${a.balance}`,
+        currentBalanceReferenceDate: a.balanceAt === undefined ? a.synchronizedAt : a.balanceAt,
         availableBalance: `__num:${a.balance}`,
         authorizationExpirationExpectedAt:
           a.consentEndsAt === undefined ? '2027-05-01T09:00:00.000Z' : a.consentEndsAt,

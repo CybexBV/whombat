@@ -41,6 +41,8 @@ export const EN_FINANCE_LINK = {
   'fin.link.why.gone': 'Ponto doesn’t give this account any more.',
   'fin.link.why.unfinished':
     'The last statement imported for it hasn’t finished. Once it has, the link carries on after it.',
+  'fin.link.why.partial':
+    'The last statement imported for it stops partway through a day. Import one that runs to the end of a day, and the link carries on after it.',
   'fin.link.fix': 'Import a statement for the days after {date}.',
   'fin.link.fixNoDate': 'Import a statement to fill the days.',
   'fin.link.disk':

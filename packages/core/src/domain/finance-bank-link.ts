@@ -42,6 +42,7 @@ export type BankLinkAccountStatus = z.infer<typeof BankLinkAccountStatus>;
  * `consent`, the bank's consent ended and the provider stopped reading the bank; `stale`, the provider hasn't fetched
  * from the bank for over two days, or its last fetch failed; `gone`, the provider stopped giving an account the link
  * brought days for; `unfinished`, the last statement imported for the account didn't finish, so the link can't start
+ * after it; `partial`, the last statement imported for it ends partway through its last day, so the link can't start
  * after it.
  */
 export const BankLinkBehind = z.enum([
@@ -52,6 +53,7 @@ export const BankLinkBehind = z.enum([
   'stale',
   'gone',
   'unfinished',
+  'partial',
 ]);
 export type BankLinkBehind = z.infer<typeof BankLinkBehind>;
 

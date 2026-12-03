@@ -1,7 +1,7 @@
 /**
  * Where the bank link's feed opens for an account (docs/architecture/finance.md, “The bank link”): the last statement in
- * the books, by the import's own order, once its import finished; else the day the link started from (its balance
- * proved the closing there at an earlier read). Read by the reader before it settles days, and again under the lock by
+ * the books, by the import's own order, once its import finished, with the time it ends when its file gave one; else
+ * the day the link started from (its balance proved the closing there at an earlier read). Read by the reader before it settles days, and again under the lock by
  * the store, so a statement that came in or a file still being imported in between never becomes the feed's start.
  */
 import type { FinanceDate } from '@whombat/core';
@@ -52,7 +52,9 @@ export async function openingOf(
     .orderBy(desc(financeBankStatements.toDate))
     .limit(1);
   if (!top)
-    return start ? { kind: 'start', toDate: start.day, closing: start.closing, statementId: null } : null;
+    return start
+      ? { kind: 'start', toDate: start.day, toAt: null, closing: start.closing, statementId: null }
+      : null;
   const rows = await db
     .select()
     .from(financeBankStatements)
@@ -68,6 +70,7 @@ export async function openingOf(
   return {
     kind: 'statement',
     toDate: item.toDate,
+    toAt: item.toAt,
     closing: item.row.closingBalance,
     statementId: item.row.id,
   };

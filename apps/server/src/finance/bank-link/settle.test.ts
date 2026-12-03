@@ -1,7 +1,8 @@
 /**
  * Which days the bank link stores (`settle.ts`) and the file it keeps (`envelope.ts`): settled days only, proved by an
- * opening the link didn't make and the bank's booked balance, from the last statement in the books (or the link's start)
- * on; the same statements read back from the file.
+ * opening the link didn't make and the bank's booked balance at one time with the lines, from the last statement in the
+ * books (or the link's start) on, never after a statement that stops partway through a day, and never while lines not
+ * booked yet may or may not be in the balance; the same statements read back from the file.
  */
 import { describe, expect, it } from 'vitest';
 import { statementFingerprint } from '../bank/camt';
@@ -32,8 +33,10 @@ const input = (over: Partial<SettleInput>): SettleInput => ({
   account: { currency: 'EUR', currentBalance: '1000.00' },
   transactions: [],
   pending: [],
-  balanceCountsPending: false,
+  pendingInBalance: 'unknown',
   syncedAt: '2026-11-30T07:30:00.000Z',
+  balanceAt: '2026-11-30T07:30:00.000Z',
+  linesAt: '2026-11-30T07:30:00.000Z',
   now: new Date('2026-11-30T09:00:00.000Z'),
   opening: { kind: 'statement', toDate: '2026-11-20', closing: 100_000 },
   startDate: '2026-01-01',
@@ -84,11 +87,12 @@ describe('settling the link’s days', () => {
     expect(result).toEqual({ kind: 'behind', behind: 'balance', settled: '2026-11-25' });
   });
 
-  it('refuses a missing line that an unrelated pending one would hide', () => {
+  it('refuses a missing line that an unrelated pending one would hide, at a bank known to leave them out', () => {
     // €100 in the books, €130 booked at the bank, but the feed gives only €20 of the €30: a €10 line is missing. A
-    // pending €10 the bank's balance isn't known to count must not make up for it.
+    // pending €10 the bank's balance leaves out must not make up for it.
     const result = settle(
       input({
+        pendingInBalance: 'out',
         opening: { kind: 'statement', toDate: '2026-11-20', closing: 10_000 },
         account: { currency: 'EUR', currentBalance: '130.00' },
         transactions: [line('a', '2026-11-21', '20.00')],
@@ -98,10 +102,41 @@ describe('settling the link’s days', () => {
     expect(result).toEqual({ kind: 'behind', behind: 'balance', settled: '2026-11-25' });
   });
 
+  it('proves nothing while a bank not known to count pending lines or leave them out holds any', () => {
+    // €100 in the books and €130 booked at the bank; its current balance says €120 because it counts a pending €10
+    // debit. The feed gives only €20 of the €30: weighed as it is, the balance would hide the missing €10.
+    const signed = {
+      account: { currency: 'EUR', currentBalance: '120.00' },
+      transactions: [line('a', '2026-11-21', '20.00')],
+      pending: [line('p', '2026-11-29', '-10.00')],
+    };
+    const opening = { kind: 'statement' as const, toDate: '2026-11-20' as const, closing: 10_000 };
+    expect(settle(input({ ...signed, opening }))).toEqual({
+      kind: 'wait',
+      wait: 'pending',
+      settled: '2026-11-25',
+    });
+    // On a first start too: no closing is proved from that balance.
+    expect(settle(input({ ...signed, opening: null }))).toEqual({
+      kind: 'wait',
+      wait: 'pending',
+      settled: '2026-11-25',
+    });
+    // Pending lines it couldn't read whole prove nothing either.
+    expect(settle(input({ ...signed, pending: null, opening }))).toMatchObject({ kind: 'wait' });
+    // Known to count them, the €10 comes off and the missing line shows.
+    expect(settle(input({ ...signed, opening, pendingInBalance: 'in' }))).toMatchObject({
+      kind: 'behind',
+      behind: 'balance',
+    });
+    // Without any, the balance says the same either way.
+    expect(settle(input({ ...signed, pending: [], opening }))).toMatchObject({ kind: 'store' });
+  });
+
   it('takes the lines not booked yet off a balance known to count them, dates or not, and says so', () => {
     const result = settle(
       input({
-        balanceCountsPending: true,
+        pendingInBalance: 'in',
         account: { currency: 'EUR', currentBalance: '1075.00' },
         transactions: [line('a', '2026-11-21', '65.00')],
         pending: [{ ...line('p', '2026-11-30', '10.00'), executionDate: null, valueDate: null }],
@@ -112,13 +147,76 @@ describe('settling the link’s days', () => {
     expect(
       settle(
         input({
-          balanceCountsPending: true,
+          pendingInBalance: 'in',
           account: { currency: 'EUR', currentBalance: '1075.00' },
           transactions: [line('a', '2026-11-21', '65.00')],
           pending: null,
         }),
       ),
+    ).toMatchObject({ kind: 'wait', wait: 'pending' });
+    // One it can't read as the account's is a line Whombat can't read.
+    expect(
+      settle(
+        input({
+          pendingInBalance: 'in',
+          account: { currency: 'EUR', currentBalance: '1075.00' },
+          transactions: [line('a', '2026-11-21', '65.00')],
+          pending: [{ ...line('p', '2026-11-30', '10.00'), currency: 'USD' }],
+        }),
+      ),
     ).toMatchObject({ kind: 'behind', behind: 'unreadable' });
+  });
+
+  it('weighs the balance only against lines of its own time', () => {
+    // Ponto's runs both say 07:30, but the balance is from 06:45, before a +€10 booked at 07:00: the €120 it gives is
+    // the closing before that line, not after it. Nothing is proved, on a first start or after a statement.
+    const lagging = {
+      account: { currency: 'EUR', currentBalance: '1000.00' },
+      transactions: [{ ...line('a', '2026-11-30', '10.00'), executionDate: '2026-11-30T07:00:00.000Z' }],
+      balanceAt: '2026-11-30T06:45:00.000Z',
+    };
+    expect(settle(input({ ...lagging, opening: null }))).toEqual({
+      kind: 'wait',
+      wait: 'cutoff',
+      settled: '2026-11-25',
+    });
+    expect(settle(input(lagging))).toMatchObject({ kind: 'wait', wait: 'cutoff' });
+    // Its time caught up: the line is in the balance, and the 25th's closing is proved.
+    expect(settle(input({ ...lagging, opening: null, balanceAt: '2026-11-30T07:30:00.000Z' }))).toEqual({
+      kind: 'start',
+      day: '2026-11-25',
+      closing: 99_000,
+      settled: '2026-11-25',
+    });
+    // A balance without a time, or lines fetched in another run, prove nothing.
+    expect(settle(input({ balanceAt: null }))).toMatchObject({ kind: 'wait', wait: 'cutoff' });
+    expect(settle(input({ linesAt: '2026-11-30T01:30:00.000Z' }))).toMatchObject({ kind: 'wait', wait: 'cutoff' });
+  });
+
+  it('never joins after a statement that stops partway through its last day', () => {
+    // A statement file ends at noon on the 24th with €1,000; that afternoon a €5 debit and its refund change nothing
+    // in the balance, but taking the 25th on would leave them out.
+    const noon = Date.parse('2026-11-24T11:00:00.000Z');
+    const afternoon = {
+      account: { currency: 'EUR', currentBalance: '1000.00' },
+      transactions: [
+        { ...line('d', '2026-11-24', '-5.00'), executionDate: '2026-11-24T13:00:00.000Z' },
+        { ...line('r', '2026-11-24', '5.00'), executionDate: '2026-11-24T15:00:00.000Z' },
+      ],
+    };
+    expect(
+      settle(input({ ...afternoon, opening: { kind: 'statement', toDate: '2026-11-24', toAt: noon, closing: 100_000 } })),
+    ).toEqual({ kind: 'behind', behind: 'partial', settled: '2026-11-25' });
+    // One that runs to the day's end (its 23:59:59, with or without a zone) is whole.
+    for (const end of ['2026-11-24T23:59:59.000Z', '2026-11-24T22:59:59.000Z'])
+      expect(
+        settle(
+          input({
+            ...afternoon,
+            opening: { kind: 'statement', toDate: '2026-11-24', toAt: Date.parse(end), closing: 100_000 },
+          }),
+        ),
+      ).toEqual({ kind: 'current', settled: '2026-11-25' });
   });
 
   it('puts a line booked late into its own day while that day is open, never into a day settled already', () => {
@@ -195,17 +293,20 @@ describe('settling the link’s days', () => {
   });
 
   it('waits to start while the bank holds lines not booked yet that its balance may or may not count', () => {
+    const pending = [line('p', '2026-11-29', '-10.00')];
     const waiting = settle(
-      input({
-        opening: null,
-        account: { currency: 'EUR', currentBalance: '1000.00' },
-        pending: [line('p', '2026-11-29', '-10.00')],
-      }),
+      input({ opening: null, account: { currency: 'EUR', currentBalance: '1000.00' }, pending }),
     );
-    expect(waiting).toEqual({ kind: 'current', settled: '2026-11-25' });
+    expect(waiting).toEqual({ kind: 'wait', wait: 'pending', settled: '2026-11-25' });
     expect(settle(input({ opening: null, pending: null }))).toEqual({
-      kind: 'current',
+      kind: 'wait',
+      wait: 'pending',
       settled: '2026-11-25',
+    });
+    // A bank known to leave them out of its balance starts all the same.
+    expect(settle(input({ opening: null, pending, pendingInBalance: 'out' }))).toMatchObject({
+      kind: 'start',
+      closing: 100_000,
     });
   });
 

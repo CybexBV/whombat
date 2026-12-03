@@ -802,7 +802,7 @@ export const financeBankLinkAccounts = pgTable(
     consentInvalid: boolean('consent_invalid').notNull().default(false),
     status: text('status').$type<'current' | 'behind' | 'waiting' | 'not_in_books'>().notNull(),
     behind: text('behind').$type<
-      'balance' | 'overlap' | 'unreadable' | 'consent' | 'stale' | 'gone' | 'unfinished'
+      'balance' | 'overlap' | 'unreadable' | 'consent' | 'stale' | 'gone' | 'unfinished' | 'partial'
     >(),
     behindSince: ts('behind_since'),
     /** The last settled day read: its lines up to this day are in the books. */

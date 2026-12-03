@@ -45,6 +45,8 @@ export const NL_FINANCE_LINK = {
   'fin.link.why.gone': 'Ponto geeft deze rekening niet meer.',
   'fin.link.why.unfinished':
     'Het laatste afschrift dat ervoor is geïmporteerd, is nog niet klaar. Daarna gaat de koppeling verder.',
+  'fin.link.why.partial':
+    'Het laatste afschrift dat ervoor is geïmporteerd, stopt halverwege een dag. Importeer er een dat tot het eind van een dag loopt, dan gaat de koppeling daarna verder.',
   'fin.link.fix': 'Importeer een afschrift voor de dagen na {date}.',
   'fin.link.fixNoDate': 'Importeer een afschrift om de dagen aan te vullen.',
   'fin.link.disk':

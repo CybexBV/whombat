@@ -218,6 +218,73 @@ describe('the bank link', () => {
     });
   });
 
+  it('never joins after a statement that ends at noon, whose afternoon it would leave out', async () => {
+    const s = await w.setup('Link noon', {}, { statement: false });
+    await w.importCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Link noon-NOV',
+        ['2026-11-21', '2026-11-24'],
+        ['990.00', '1000.00'],
+        entry('10.00', 'CRDT', '2026-11-24', 'NOON-1', 'Ochtend'),
+        '12:00:00+01:00',
+      ),
+    );
+    // That afternoon a €5 debit and its refund: the balance stays €1,000, and the 25th on would add up without them.
+    s.ponto.book(
+      s.account.id,
+      line('tx-debit', '2026-11-24T13:00:00.000Z', '-5.00'),
+      line('tx-refund', '2026-11-24T15:00:00.000Z', '5.00'),
+    );
+    expect(await w.read(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ statements: 0, lines: 0 });
+    expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z')).toMatchObject({
+      status: 'behind',
+      behind: 'partial',
+      through: null,
+    });
+  });
+
+  it('weighs the balance only at its own time, and never lines whose pages Ponto fetched again while read', async () => {
+    // Both of Ponto's fetches say 07:31, but the balance is from 06:45, before a €10 booked at 07:00.
+    const s = await w.setup(
+      'Link lagging balance',
+      { balanceAt: '2026-11-30T06:45:00.000Z' },
+      { statement: false },
+    );
+    s.ponto.book(s.account.id, line('tx-a', '2026-11-30T07:00:00.000Z', '10.00'));
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ through: null, from: null });
+    // The balance's time caught up with the line: the 25th's €1,000 is proved, and the link starts after it.
+    s.account.balanceAt = '2026-11-30T07:31:00.000Z';
+    s.account.balance = '1010.00';
+    await w.read(s, '2026-11-30T15:00:00.000Z');
+    expect(await w.accountOf(s, '2026-11-30T15:00:00.000Z')).toMatchObject({ from: '2026-11-26' });
+
+    // Ponto fetches again between two pages of the lines: nothing is weighed until a read sees one fetch.
+    const p = await w.setup('Link pages moved');
+    p.ponto.book(p.account.id, line('tx-1', '2026-11-21', '5.00'), line('tx-2', '2026-11-22', '5.00'));
+    p.account.balance = '1010.00';
+    p.ponto.pageSize = 1;
+    p.ponto.onCall = (url) => {
+      if (url.includes('page%5Bafter%5D')) p.account.linesSynchronizedAt = '2026-11-30T07:45:00.000Z';
+    };
+    expect(await w.read(p, '2026-11-30T09:00:00.000Z')).toMatchObject({ lines: 0 });
+    p.ponto.onCall = null;
+    expect(await w.read(p, '2026-11-30T15:00:00.000Z')).toMatchObject({ lines: 2 });
+  });
+
+  it('proves nothing while a bank not known to count its pending lines holds one', async () => {
+    // €1,000 in the books and €1,030 booked at the bank, whose balance says €1,020 because it counts a pending €10
+    // debit; Ponto gives €20 of the €30.
+    const s = await w.setup('Link signed pending');
+    s.ponto.book(s.account.id, line('tx-a', '2026-11-21', '20.00'));
+    s.ponto.pending.set(s.account.id, [line('tx-p', '2026-11-29', '-10.00')]);
+    s.account.balance = '1020.00';
+    expect(await w.read(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ statements: 0, lines: 0 });
+    expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ through: null });
+  });
+
   it('weighs no balance against lines Ponto fetched at another time', async () => {
     const s = await w.setup('Link apart', { linesSynchronizedAt: '2026-11-30T01:31:00.000Z' });
     s.ponto.book(s.account.id, line('tx-1', '2026-11-22', '5.00'));

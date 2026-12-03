@@ -150,7 +150,7 @@ const AccountState = z.object({
   /** The provider's last successful fetch from the bank for it. */
   fetchedAt: z.string().datetime().nullable(),
   status: z.enum(['current', 'behind', 'waiting', 'not_in_books']),
-  behind: z.enum(['balance', 'overlap', 'unreadable', 'consent', 'stale', 'unfinished']).nullable(),
+  behind: z.enum(['balance', 'overlap', 'unreadable', 'consent', 'stale', 'unfinished', 'partial']).nullable(),
   /** The last settled day read, when this read moved it (absent: as it was). */
   through: Day.nullable().optional(),
   /** Where the link starts for an account without a statement: the bank's balance proved `closing` at `day`'s end. */

@@ -45,7 +45,7 @@ import { BankLinkError, type PontoPage } from './ponto';
 import type { PontoAccount, PontoSync } from './ponto-read';
 import { type BankLinkReader, openCredentials, openReader } from './provider';
 import { brusselsDay, consentAt, RETRY_AFTER_MS, readDue, readSlots } from './schedule';
-import { PENDING_IN_BALANCE, settle } from './settle';
+import { pendingInBalance, settle } from './settle';
 
 /** How often the reader looks whether a link is due. */
 const TICK_MS = 10 * 60_000;
@@ -55,8 +55,6 @@ const PASSES_MAX = 20;
 const OVERLAP = new Set(['duplicate', 'unclear_repeat']);
 /** How old Ponto's last successful fetch from the bank may be before the account is behind (`stale`). */
 export const FETCH_STALE_MS = 2 * 86_400_000;
-/** How far apart the account's and its lines' fetches may be and still be one of Ponto's runs. */
-const SAME_RUN_MS = 60 * 60_000;
 
 type LinkRow = typeof financeBankLinks.$inferSelect;
 type Behind = NonNullable<BankLinkAccountState['behind']>;
@@ -390,11 +388,9 @@ export class FinanceBankLinkReader {
       as.now.getTime() - fetched > FETCH_STALE_MS ||
       fetchFailed(account.sync) ||
       fetchFailed(linesSync);
-    // The balance and the lines from two different fetches can't be weighed against each other: wait for one run.
-    const apart =
-      account.sync.synchronizedAt !== null &&
-      linesSync?.synchronizedAt != null &&
-      Math.abs(Date.parse(account.sync.synchronizedAt) - Date.parse(linesSync.synchronizedAt)) > SAME_RUN_MS;
+    // Ponto fetched again while its pages were read: the pages may hold two fetches' lines, so nothing is weighed.
+    const moved = (list: { pages: readonly PontoPage[] } | null) =>
+      new Set(list?.pages.map((p) => p.page.sync.synchronizedAt) ?? []).size > 1;
     const settledOr = (through: FinanceDate | null | undefined): AccountRead =>
       stale
         ? behind('stale', through)
@@ -403,7 +399,7 @@ export class FinanceBankLinkReader {
             outcome: { status: 'current', behind: null, ...(through !== undefined ? { through } : {}) },
           };
     if (!booked.complete) return behind('unreadable');
-    if (apart) return settledOr(undefined);
+    if (moved(booked) || moved(pending)) return settledOr(undefined);
     const transactions = booked.pages.flatMap((p) => p.page.transactions);
     const pendingLines =
       pending?.complete === true ? pending.pages.flatMap((p) => p.page.transactions) : null;
@@ -418,14 +414,18 @@ export class FinanceBankLinkReader {
         account,
         transactions,
         pending: pendingLines,
-        balanceCountsPending: account.institution !== null && PENDING_IN_BALANCE.has(account.institution),
+        pendingInBalance: pendingInBalance(account.institution),
         syncedAt: read.fetchedAt,
+        balanceAt: account.balanceAt,
+        linesAt: linesSync?.synchronizedAt ?? null,
         now: as.now,
         opening,
         startDate: bank.startDate,
         referenceIsBanks: PONTO_REFERENCE_IS_BANKS,
       });
       if (result.kind === 'behind') return behind(result.behind);
+      // Nothing proved yet: the days stay where they were, and a wait that goes on says so (`views.ts`).
+      if (result.kind === 'wait') return settledOr(reached ?? undefined);
       if (result.kind === 'start')
         return {
           ...settledOr(null),
