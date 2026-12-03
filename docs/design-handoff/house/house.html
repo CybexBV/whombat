@@ -39,7 +39,7 @@
     --bg: #fbf9f5; --side: #f3eee6; --sf: #fffdf9; --sf2: #f1ece4; --ink: #221d18; --ink2: #3d352e; --mut: #6e655c;
     --line: rgba(34,29,24,.09); --line2: rgba(34,29,24,.18); --brand: #7d6353; --btn: #221d18; --btnfg: #f5f2ed;
     --ok: #3e7b58; --warn: #8d6d2d; --bad: #9f5540; --sel: rgba(34,29,24,.06); --warn-text: #765b27; --ok-text: #36694a;
-    --lit: #f6e7c4; --lit-ink: #6b4f16; --lit-dot: #d9a43a; --shade: rgba(20,16,12,.38);
+    --lit: #f6e7c4; --lit-ink: #6b4f16; --lit-dot: #d9a43a; --lit-dot-ink: #2b2008; --shade: rgba(20,16,12,.38);
     --sans: 'Bricolage Grotesque', system-ui, sans-serif; --mono: 'DM Mono', ui-monospace, monospace;
     background: var(--bg); color: var(--ink); font-family: var(--sans); position: relative; overflow: hidden;
   }
@@ -47,7 +47,7 @@
     --bg: #1c1815; --side: #171411; --sf: #24201c; --sf2: #2e2925; --ink: #f1ebe3; --ink2: #d8cfc4; --mut: #a0958a;
     --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16); --brand: #d2b49a; --btn: #f1ebe3; --btnfg: #1c1815;
     --ok: #6fcf97; --warn: #e0b75e; --bad: #e59a85; --sel: rgba(255,255,255,.07); --warn-text: #e0b75e; --ok-text: #6fcf97;
-    --lit: rgba(224,183,94,.16); --lit-ink: #f0cf86; --lit-dot: #e8b850; --shade: rgba(0,0,0,.55);
+    --lit: rgba(224,183,94,.16); --lit-ink: #f0cf86; --lit-dot: #e8b850; --lit-dot-ink: #221a08; --shade: rgba(0,0,0,.55);
   }
   .app a { color: inherit; text-decoration: none; }
   .app button { font-family: var(--sans); color: inherit; }
@@ -99,16 +99,18 @@
   .tile.lit { background: var(--lit); border-color: transparent; }
   .tile .top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
   .tile .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--sf2); display: grid; place-items: center; color: var(--ink2); flex: none; }
-  .tile.lit .ic { background: var(--lit-dot); color: #fff8ea; }
+  .tile.lit .ic { background: var(--lit-dot); color: var(--lit-dot-ink); }
   .tile .nm { font-size: 15px; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile .tmp { margin-left: auto; font: 400 13px var(--mono); color: var(--mut); white-space: nowrap; }
   .tile .ln { font-size: 13px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 44px; }
   .tile.lit .ln { color: var(--lit-ink); }
   .tile .ln.warn { color: var(--warn-text); }
   .tile .qa { position: absolute; right: 12px; bottom: 12px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line2); background: var(--sf); display: grid; place-items: center; cursor: pointer; color: var(--ink2); }
-  .tile .qa[aria-pressed="true"] { background: var(--lit-dot); border-color: var(--lit-dot); color: #fff8ea; }
+  .tile .qa[aria-pressed="true"] { background: var(--lit-dot); border-color: var(--lit-dot); color: var(--lit-dot-ink); }
   .tile .qa svg.i { width: 18px; height: 18px; }
-  .tile .run { position: absolute; right: 12px; bottom: 12px; }
+  .tile .run { position: absolute; right: 12px; bottom: 12px; z-index: 2; }
+  .tile .open { position: absolute; inset: 0; z-index: 1; border: 0; border-radius: inherit; background: none; cursor: pointer; padding: 0; }
+  .tile .qa { z-index: 2; }
   .tile.big { min-height: 120px; }
 
   .alert { display: flex; align-items: center; gap: 14px; background: var(--sf); border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 14px; padding: 12px 16px; }
@@ -177,6 +179,8 @@
   .phone { width: 390px; height: 844px; border-radius: 48px; border: 11px solid #0d0b0a; box-shadow: 0 30px 80px -40px rgba(0,0,0,.6); display: flex; flex-direction: column; }
   .pstatus { height: 44px; padding: 14px 26px 0; display: flex; justify-content: space-between; font: 600 14px var(--sans); flex: none; }
   .pscroll { flex: 1; overflow: auto; padding: 6px 16px 20px; }
+  .phead { position: relative; }
+  .phead .pgear { position: absolute; right: 0; top: 0; }
   .phead h1 { margin: 6px 0 0; font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
   .phead .sum { font-size: 13.5px; }
   .phone .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -267,7 +271,7 @@
     <li><b>Where you are is yours to share</b><span>People share Home or Away themselves. Tijn doesn’t, so the page says so instead of showing it.</span></li>
     <li><b>Every light says why it’s on</b><span>Open a room: “On since 17:48 · Lights on at sunset”, or the person who switched it. No more haunted house.</span></li>
     <li><b>Calm unless something needs you</b><span>One line for the warm freezer, shown to the people who look after it. Nothing when all is well.</span></li>
-    <li><b>Wall screens belong to a room</b><span>The kitchen screen is “Keuken”, not someone’s account: clock, weather, the family calendar, a driveway still, the kitchen’s lights and safe scenes. No doors, no people and no Dusty here.</span></li>
+    <li><b>Wall screens belong to a room</b><span>The kitchen screen is “Keuken”, not someone’s account: clock, weather, a driveway still, the kitchen’s lights and safe scenes. No doors, no people, no calendar and no Dusty here.</span></li>
     <li><b>The technical part stays yours</b><span>The heat pump, the solar panels and the rest fold into one row for you and anyone you give Technical, with More detail behind it.</span></li>
   </ol>
 </div>
@@ -418,7 +422,7 @@ function tileHtml(key) {
   const r = room(key);
   const n = onCount(r.id);
   const lit = n > 0;
-  return `<div class="tile${lit ? ' lit' : ''}" data-act="room" data-id="${r.id}" role="button" tabindex="0" aria-label="${r.name}">
+  return `<div class="tile${lit ? ' lit' : ''}"><button class="open" data-act="room" data-id="${r.id}" aria-label="${r.name}, ${[deg(r.t), roomLine(r)].filter(Boolean).join(', ')}"></button>
     <div class="top"><span class="ic">${ic(r.icon)}</span><span class="nm">${r.name}</span></div>
     <div class="ln${r.warn && alertsOn() ? ' warn' : ''}">${[deg(r.t), roomLine(r)].filter(Boolean).join(' · ')}</div>
     ${r.lights.length && !first() ? `<button class="qa" data-act="all" data-id="${r.id}" aria-pressed="${lit}" aria-label="${lit ? 'Turn off' : 'Turn on'} the lights in ${r.name}">${ic('bulb')}</button>` : ''}
@@ -430,7 +434,7 @@ function forYouHtml(person, phone) {
   return `<section class="${phone ? 'hsec' : ''}">
     <div class="sh"><h2>For you</h2>${phone ? '' : `<span>${name}’s own row</span>`}<button class="link" data-act="edit">Change</button></div>
     <div class="tiles">${FOR[person].filter((k) => !(first() && k.startsWith('scene:'))).map(tileHtml).join('')}</div>
-    ${phone ? '' : '<p class="hint">Made from your rooms. Pin or remove things here, or ask Dusty: “Put the garden lights on my page.”</p>'}
+    ${phone ? '' : `<p class="hint">${first() ? 'Made from your rooms. Pin or remove things here.' : 'Made from your rooms. Pin or remove things here, or ask Dusty: “Put the garden lights on my page.”'}</p>`}
   </section>`;
 }
 
@@ -469,8 +473,8 @@ function techHtml() {
 function sheetHtml() {
   if (!state.sheet) return '';
   if (state.sheet === 'tech') {
-    return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="Verwarming">
-      <div class="shd"><div><h2>Verwarming</h2><small>Technical</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
+    return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="Technical">
+      <div class="shd"><div><h2>Technical</h2><small>Verwarming</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
       <div class="sbd"><h3>Now</h3>
         ${[['Warmtepomp', 'Heating · 3.1 kW'], ['Vloerverwarming', '34° supply · 8 zones open'], ['Ventilatie', 'Normal · 180 m³/h'], ['Zonnepanelen', '0.2 kW now · 9.4 kWh today'], ['Thuisbatterij', '64% · charging']].map(([a, b]) => `<div class="ctl"><div class="tx"><b>${a}</b><small>${b}</small></div></div>`).join('')}
         <div class="asknote"><span class="dusty">D</span>Ask Dusty: “Why did the heat pump start at 16:00?”</div></div></div>`;
@@ -540,7 +544,7 @@ function phoneHtml(person) {
   const p = PEOPLE[person];
   const rooms = GROUPS.map((g) => `<div class="grp">${g}</div><div class="rlist">${ROOMS.filter((r) => r.g === g).map((r) => {
     const n = onCount(r.id);
-    return `<button class="rrow" data-act="room" data-id="${r.id}"><span class="ic" style="width:32px;height:32px;border-radius:9px;background:${n ? 'var(--lit-dot)' : 'var(--sf2)'};color:${n ? '#fff8ea' : 'var(--ink2)'};display:grid;place-items:center">${ic(r.icon)}</span>
+    return `<button class="rrow" data-act="room" data-id="${r.id}"><span class="ic" style="width:32px;height:32px;border-radius:9px;background:${n ? 'var(--lit-dot)' : 'var(--sf2)'};color:${n ? 'var(--lit-dot-ink)' : 'var(--ink2)'};display:grid;place-items:center">${ic(r.icon)}</span>
       <span><b>${r.name}</b><small class="${n ? 'lit' : ''}">${roomLine(r)}</small></span><span class="tmp">${deg(r.t)}</span></button>`;
   }).join('')}</div>`).join('');
   const caption = {
@@ -553,12 +557,13 @@ function phoneHtml(person) {
     <div class="app phone" data-theme="${state.theme}">
       <div class="pstatus"><span>18:42</span><span>●●●● 5G ▮</span></div>
       <div class="pscroll">
-        <div class="phead"><h1>House</h1>${summaryHtml(true)}</div>
+        <div class="phead">${person === 'sam' ? `<button class="btn sq pgear" aria-label="House settings" data-act="settings">${ic('gear')}</button>` : ''}<h1>House</h1>${summaryHtml(true)}</div>
         ${forYouHtml(person, true)}
         ${alertsOn() ? `<div class="hsec">${alertHtml()}</div>` : ''}
         <section class="hsec"><div class="sh"><h2>Rooms</h2></div>${rooms}</section>
         ${mayFor().doors ? `<section class="hsec">${doorsHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>` : ''}
         ${first() ? '' : `<section class="hsec">${peopleHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>`}
+        ${mayFor().tech ? `<section class="hsec">${techHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>` : ''}
       </div>
       <nav class="ptabs" aria-label="Tabs">${person === 'sam'
         ? `<a href="#">${ic('chat')}Chat</a><a href="#">${ic('inbox')}Inbox</a><a href="#" aria-current="page">${ic('house')}House</a><a href="#">${ic('zap')}Automations</a><a href="#">${ic('gear')}Settings</a>`
@@ -574,14 +579,13 @@ function wallHtml() {
     <div class="wcol">
       <div class="wcard"><div class="clock">18:42</div><div class="date">Wednesday 3 December</div>
         <div class="wx">${ic('cloud')}<span><b>4°</b></span><span>Light rain<small>Wind 3 Bft · 7° tomorrow</small></span></div></div>
-      <div class="wcard cal"><h3>Family calendar · today</h3><div><span>08:00</span>Bins out</div><div><span>16:30</span>Football practice</div><div><span>19:30</span>Dinner with friends</div></div>
       <div class="wstat"><span>${totalOn()} lights on</span><span>21.4° inside</span></div>
     </div>
     <div class="wcol"><div class="cam"><span class="lbl"><i></i>Oprit · still</span></div>
       <div class="wbtns"><button class="wbtn scene" data-act="scene" data-id="Goedemorgen">${ic('sun')}<span><b>Goedemorgen</b><small>Blinds up · kitchen lights</small></span></button>
       <button class="wbtn scene" data-act="scene" data-id="Goedenavond">${ic('moon')}<span><b>Goedenavond</b><small>Lights down · blinds closed</small></span></button></div></div>
     <div class="wcol">
-      <div class="wcard" style="padding:16px 20px"><h3>Keuken</h3><div style="display:flex;gap:10px;flex-wrap:wrap">${room('keuken').lights.map((l, i) => `<button class="btn" data-act="light" data-id="keuken" data-i="${i}" aria-pressed="${state.set.keuken.lights[i]}" style="height:52px;font-size:16px;${state.set.keuken.lights[i] ? 'background:var(--lit-dot);border-color:var(--lit-dot);color:#fff8ea' : ''}">${ic('bulb')}${l[0]}</button>`).join('')}</div></div>
+      <div class="wcard" style="padding:16px 20px"><h3>Keuken</h3><div style="display:flex;gap:10px;flex-wrap:wrap">${room('keuken').lights.map((l, i) => `<button class="btn" data-act="light" data-id="keuken" data-i="${i}" aria-pressed="${state.set.keuken.lights[i]}" style="height:52px;font-size:16px;${state.set.keuken.lights[i] ? 'background:var(--lit-dot);border-color:var(--lit-dot);color:var(--lit-dot-ink)' : ''}">${ic('bulb')}${l[0]}</button>`).join('')}</div></div>
 </div>
     ${overlaysHtml()}
   </div>`;
@@ -629,7 +633,6 @@ stage.addEventListener('click', (e) => {
   if (act === 'settings') { toast('House settings: sources, rooms and groups, devices to place, members’ permissions, room screens'); return; }
   if (act === 'edit') { toast('Pick what goes in your row, or ask Dusty'); return; }
 });
-stage.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.tile[role="button"]')) { e.preventDefault(); e.target.click(); } });
 render();
 </script>
 </body>
