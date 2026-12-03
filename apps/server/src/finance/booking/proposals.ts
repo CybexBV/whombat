@@ -46,6 +46,7 @@ import { financeError, publishFinanceChanged, staleError } from '../module';
 import { type ProposalRow, readsFinanceGuards, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
 import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
+import { FX_CHANGE_WORDS, keptFxDate, linesAtOwnersRate } from './fx-change';
 import {
   evaluateDraftLook,
   type LookSnapshot,
@@ -429,8 +430,11 @@ export async function updateProposal(
   await checkVersion(tx, row, input.expectedVersion);
   if (row.status !== 'draft') throw conflict('Only a draft can be changed.');
   await checkCounterparty(tx, ctx.burrow.id, input.counterpartyId);
-  const lines =
-    input.lines === undefined
+  if (input.fxRate !== undefined && input.lines !== undefined) throw badRequest(FX_CHANGE_WORDS.notBoth);
+  const atRate = input.fxRate !== undefined ? await linesAtOwnersRate(tx, row, input.fxRate) : null;
+  const lines = atRate
+    ? atRate.lines
+    : input.lines === undefined
       ? undefined
       : await dropNonItemRefs(
           tx,
@@ -473,7 +477,7 @@ export async function updateProposal(
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.counterpartyId !== undefined ? { counterpartyId: input.counterpartyId } : {}),
       ...(input.invoiceNumber !== undefined ? { invoiceNumber: input.invoiceNumber } : {}),
-      ...(lines !== undefined ? { lines } : {}),
+      ...(lines !== undefined ? { lines, fxDate: atRate ? atRate.fxDate : keptFxDate(row, lines) } : {}),
       madeBy,
       edited: authorship.edited,
       linesBy: authorship.linesBy,

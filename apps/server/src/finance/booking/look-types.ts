@@ -37,7 +37,9 @@ export type LookDraft = Pick<
   | 'origin'
   | 'edited'
   | 'linesBy'
->;
+> &
+  // The ECB rate's day, on a document's draft that took one; older callers leave it out.
+  Partial<Pick<ProposalRow, 'fxDate'>>;
 
 export interface LookBankLine {
   id: string;

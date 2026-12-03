@@ -483,6 +483,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_bank_lines.waiting_since (never backfilled; older runtimes leave it null and the 14-day waiting reminder falls back to created_at floored at C1's day) and finance_milestones table recording C1's migration day ('c1_answers'). The release before it reads and writes past waiting_since and never touches finance_milestones. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0082_finance_ecb_rates": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_fx_rates and finance_fx_currencies, the box's copy of the ECB's euro reference rates for the currencies its documents are in, and finance_proposals.fx_date (date, nullable), the day of the ECB rate a draft's lines were converted at. The release before it never reads or writes the tables; its inserts leave fx_date null and its saves leave it as it was, so this release shows the ECB date only while a line still carries the source ecb. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

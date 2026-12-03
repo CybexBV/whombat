@@ -2,7 +2,9 @@
  * A document's booking in plain words (Whombat finance.md; the redesign's document page): each line's account and
  * amount, the amount to pay or receive under a rule and named for the other party, who proposed it, the payment the
  * booking will be matched with, and the checks as chips. Change opens the draft's form; a line whose VAT waits has
- * Choose VAT. Without a draft yet it says what makes one: the fields looking right, the business, a rate.
+ * Choose VAT. Without a draft yet it says what makes one: the fields looking right, the business, a rate. An invoice in
+ * another currency is booked at the ECB's rate where the box has one, its rate shown and changeable on the draft
+ * (`DraftRate.tsx`); else the owner gives the rate.
  */
 import {
   useFinanceBankAccounts,
@@ -12,17 +14,21 @@ import {
   useFinancePeriods,
   useFinanceProposals,
 } from '@whombat/client/finance/react';
+import { useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAccount,
   FinanceBankLine,
   FinanceDossier,
+  FinanceEcbRate,
   FinanceProposal,
   VatCode,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { fiscalYearOf, isReverseCharge, monthOf } from '@whombat/core/finance';
+import { FINANCE_ECB_RATES_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
+import { DraftRateLine, EcbRateNote } from './DraftRate';
 import { EditDraft } from './EditDraft';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
@@ -44,6 +50,7 @@ export function WhatGetsBooked({
   proposal,
   payment,
   currency,
+  ecbRate,
   startMonth,
   assistant,
   pending,
@@ -55,6 +62,8 @@ export function WhatGetsBooked({
   payment: DossierPayment | null;
   /** The business's own currency, which the booking's amounts are in. */
   currency: string | undefined;
+  /** The ECB rate the document takes now, when it is in another currency and the box has one. */
+  ecbRate: FinanceEcbRate | null;
   /** The month its fiscal year starts in, which the months are read by. */
   startMonth: number | undefined;
   assistant: string;
@@ -87,11 +96,14 @@ export function WhatGetsBooked({
   // its draft, or reversed its entry.
   const propose = useFinanceChange(burrow, f.dossiersAct);
   const canPropose = dossier.status === 'ready' && !!adminId && (!proposal || proposal.status === 'posted');
-  // An invoice in another currency than the books' is booked at a rate only the owner gives.
+  // An invoice in another currency than the books' is booked at the ECB's rate where the box has one, else at a rate
+  // only the owner gives.
   const invoiceCurrency = dossier.fields.currency;
   const foreign = !!invoiceCurrency && !!currency && invoiceCurrency !== currency;
+  const atEcb = foreign && ecbRate?.currency === invoiceCurrency;
   const [fxText, setFxText] = useState('');
   const fxRate = fxRateOf(fxText);
+  const rateChangeOn = protocolAtLeast(useSessionProtocol(), FINANCE_ECB_RATES_MINOR);
   const party = partyOf(dossier) ?? t('fin.docs.unnamed');
   const chips = checkChips(dossier.checks);
 
@@ -100,14 +112,14 @@ export function WhatGetsBooked({
       type="button"
       className={cx(fin.btn, fin.small)}
       data-propose=""
-      disabled={propose.isPending || (foreign && !fxRate)}
+      disabled={propose.isPending || (foreign && !atEcb && !fxRate)}
       onClick={() =>
         propose.mutate({
           params: { dossierId: dossier.id },
           body: {
             action: 'ready',
             expectedVersion: dossier.version,
-            ...(foreign && fxRate ? { fxRate } : {}),
+            ...(foreign && !atEcb && fxRate ? { fxRate } : {}),
           },
         })
       }
@@ -116,7 +128,9 @@ export function WhatGetsBooked({
     </button>
   ) : null;
   const rateField =
-    canPropose && foreign ? (
+    canPropose && foreign && atEcb && ecbRate && currency ? (
+      <EcbRateNote ecbRate={ecbRate} base={currency} />
+    ) : canPropose && foreign ? (
       <div className={fin.form} data-fx-rate="">
         <p className={cx(fin.txt, fin.full)}>
           {t('fin.dos.fxNeeded', { currency: invoiceCurrency, base: currency })}
@@ -284,6 +298,13 @@ export function WhatGetsBooked({
           ))}
         </ul>
       ) : null}
+      <DraftRateLine
+        burrow={burrow}
+        proposal={proposal}
+        base={currency}
+        ecbRate={ecbRate}
+        canChange={rateChangeOn}
+      />
       {proposal.status === 'posted' && entry.data ? (
         <p className={cx(fin.txt, fin.pad, fin.muted)}>
           {t('fin.dos.booked', { n: entry.data.entry.number })}

@@ -423,6 +423,7 @@ describe('protocol minor gating for origin and edited', () => {
     origin: { kind: 'bank_fee' },
     edited: false,
     linesBy: 'rule',
+    fxDate: null,
     approvedSnapshot: null,
     approvedAt: null,
     approvedBy: null,

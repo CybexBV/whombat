@@ -21,6 +21,7 @@ import type {
 } from '@whombat/core';
 import {
   FINANCE_ANSWERS_MINOR,
+  FINANCE_ECB_RATES_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
@@ -52,6 +53,10 @@ export const readsFinanceForms = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads release C1's quick answers, accountant report, waiting reminder and look reasons. */
 export const readsFinanceAnswers = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
+
+/** Whether a session at `minor` reads the ECB rates: a draft's `fxDate`, its `ecb_rate` note, a dossier's `ecbRate`. */
+export const readsEcbRates = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ECB_RATES_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
@@ -109,8 +114,9 @@ export function filterReadyNotesForMinor(
   protocolMinor?: number,
 ): DraftReadyNote[] {
   if (!readsFinancePaysItem(protocolMinor)) return [];
-  if (readsFinanceAnswers(protocolMinor)) return [...notes];
-  return notes.filter((n) => !RELEASE_C1_READY_NOTES.has(n.code));
+  if (readsEcbRates(protocolMinor)) return [...notes];
+  const knowsAnswers = readsFinanceAnswers(protocolMinor);
+  return notes.filter((n) => n.code !== 'ecb_rate' && (knowsAnswers || !RELEASE_C1_READY_NOTES.has(n.code)));
 }
 
 export function toFinanceAdministration(
@@ -252,6 +258,7 @@ export function toFinanceProposal(
       ? {
           origin: row.origin,
           edited: row.edited,
+          ...(readsEcbRates(protocolMinor) ? { fxDate: row.fxDate } : {}),
           ...(look
             ? {
                 lookReasons: lookReasons as DraftLookReason[],

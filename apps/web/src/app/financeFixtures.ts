@@ -42,6 +42,7 @@ import {
   fixtureBankAnswers,
   fixtureCanAnswer,
 } from './financeFixtureAnswers';
+import { fixtureAtRate, fixtureEcbRate } from './financeFixtureFx';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
 import {
@@ -466,7 +467,12 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       case f.dossiersGet.id: {
         const d = dossierOf(params.dossierId);
-        return d ? json({ dossier: d, payment: paymentOf(d) }) : notFound();
+        if (!d) return notFound();
+        return json({
+          dossier: d,
+          payment: paymentOf(d),
+          ecbRate: fixtureEcbRate(d, adminOf(d.administrationId ?? undefined)),
+        });
       }
       case f.dossiersUpdateFields.id: {
         const d = dossierOf(params.dossierId);
@@ -619,10 +625,19 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.proposalsUpdate.id: {
         const p = proposalOf(params.proposalId);
         if (!p) return notFound();
-        const { expectedVersion, ...changes } = await body<
-          Partial<FinanceProposal> & { expectedVersion: number }
+        const { expectedVersion, fxRate, ...changes } = await body<
+          Partial<FinanceProposal> & { expectedVersion: number; fxRate?: string }
         >(req);
         if (expectedVersion !== p.version) return stale(p);
+        if (fxRate !== undefined) {
+          // As the box does: every amount in the invoice's currency converted again, the ECB's rate keeping its day.
+          const d = dossierOf(p.dossierId ?? undefined);
+          const at = d
+            ? fixtureAtRate(p, fxRate, fixtureEcbRate(d, adminOf(d.administrationId ?? undefined)))
+            : null;
+          if (!at) return refuse(400, 'bad_request', 'fx_rate');
+          Object.assign(changes, at, { madeBy: 'person', edited: true });
+        } else if (changes.lines && !changes.lines.some((l) => l.fxSource === 'ecb')) changes.fxDate = null;
         Object.assign(p, changes, { version: p.version + 1, updatedAt: new Date().toISOString() });
         p.problems = problemsOf(p.lines);
         return json({ proposal: p });

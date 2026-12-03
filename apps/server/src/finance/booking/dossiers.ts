@@ -7,6 +7,10 @@
  * becomes `proposed`; approving the draft makes it `booked`. A credit note linked to its invoice books on that invoice's
  * open item; one whose link can't settle it is handed back to the documents part, which asks the owner.
  *
+ * An invoice in another currency than the books' euros is drafted at the ECB's rate of its invoice date when the box
+ * has one (`fx/rates.ts`), the rate's day kept on the draft (`fxDate`); without one it waits for the owner's rate, and
+ * booking asks for the rates (`ratesWanted`).
+ *
  * Running twice drafts nothing new: only a `ready` dossier gets a draft, and the draft makes it `proposed`. A draft the
  * owner or the assistant made is never replaced by a rule's. A ready dossier a restart (or the switch) left without its
  * draft gets it when the server starts and when Finance is turned on (`draftStrandedDossiers`).
@@ -27,7 +31,8 @@ import type { Services } from '../../services';
 import { dayIn } from '../dates';
 import { saveDossier } from '../documents/save';
 import { dossierUsesDossierKey } from '../documents/twins';
-import { onFinanceHook } from '../hooks';
+import { ecbRateFor } from '../fx/rates';
+import { emitFinanceHook, onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import type { ProposalRow } from '../views';
@@ -53,8 +58,8 @@ async function evidenceDocument(tx: Tx, dossierId: string): Promise<string | nul
 
 /**
  * Builds and stores the draft of one dossier with an administration. `missing` says why none could be built (no
- * issue date, no amounts, an account role the chart lacks, a foreign currency without a rate). `fx` is the rate of an
- * invoice in another currency than the books', which only the owner gives.
+ * issue date, no amounts, an account role the chart lacks, a foreign currency without a rate). `fx` is the rate the
+ * owner gives for an invoice in another currency than the books'; without it, euro books take the ECB's.
  */
 export async function draftFromDossier(
   tx: Tx,
@@ -69,6 +74,13 @@ export async function draftFromDossier(
   const credited = await creditItem(tx, dossier);
   if (credited.link === 'ask') return { missing: ['credit_link'] };
   const chart = await bookingChart(tx, ctx.burrow.id, dossier.adminId);
+  const ecb = fx
+    ? null
+    : await ecbRateFor(tx, ctx.burrow.id, {
+        currency: dossier.fields.currency,
+        booksCurrency: chart.administration.baseCurrency,
+        invoiceDate: dossier.fields.issueDate,
+      });
   const counterparty = await bookingCounterparty(tx, chart, dossier.counterpartyId);
   const [useDossierKey, kept] = await Promise.all([
     dossierUsesDossierKey(tx, dossier),
@@ -81,7 +93,7 @@ export async function draftFromDossier(
     baseCurrency: chart.administration.baseCurrency,
     counterparty,
     documentId: await evidenceDocument(tx, dossier.id),
-    fx,
+    fx: fx ?? (ecb ? { rate: ecb.rate, source: 'ecb' } : null),
     dossierId: dossier.id,
     useDossierKey,
     keptTildeKey: kept,
@@ -111,6 +123,7 @@ export async function draftFromDossier(
       dossierId: dossier.id,
       counterpartyId: built.counterpartyId,
       invoiceNumber: built.invoiceNumber,
+      fxDate: ecb && lines.some((l) => l.fxSource === 'ecb') ? ecb.date : null,
     },
     ctx.now,
   );
@@ -187,6 +200,7 @@ export const financeDraftDossiers = financeCommand({
     const ownDraft = new Set(live.filter((p) => p.madeBy !== 'rule').map((p) => p.dossierId));
     const made: { dossierId: string; proposalId: string; adminId: string }[] = [];
     let skipped = 0;
+    let wantRates = false;
     for (const dossier of rows) {
       if (dossier.status !== 'ready' || !dossier.adminId || ownDraft.has(dossier.id)) {
         skipped++;
@@ -194,6 +208,7 @@ export const financeDraftDossiers = financeCommand({
       }
       const out = await draftFromDossier(tx, ctx, dossier, 'rule');
       if ('missing' in out) {
+        wantRates ||= out.missing.includes('fx_rate');
         // What the invoice it is linked to became since it was ready (paid, moved, set aside) makes the dossier ask,
         // rather than sit ready without a draft.
         if (out.missing.includes('credit_link'))
@@ -214,6 +229,7 @@ export const financeDraftDossiers = financeCommand({
       made.push({ dossierId: dossier.id, proposalId: out.proposal.id, adminId: dossier.adminId });
     }
     skipped += input.dossierIds.length - rows.length;
+    if (wantRates) emitFinanceHook(ctx, 'ratesWanted', { burrowId: ctx.burrow.id });
     if (made.length > 0) {
       const admins = [...new Set(made.map((m) => m.adminId))];
       await ctx.emit({

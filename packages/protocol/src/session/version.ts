@@ -135,9 +135,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 37 is *Pays an invoice* (`finance.bankPayItems`, `finance.bankPayItem`, `canPaysItem`, `readyNotes`, and the
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
- * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder.
+ * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 44 is the ECB's
+ * reference rates for invoices in another currency.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 40 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 44 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -220,6 +221,13 @@ export const FINANCE_NUMBERLESS_MINOR = 38;
  * `kor`/`exempt`/`unity` businesses get `vat: null` on Overview.
  */
 export const FINANCE_FORMS_MINOR = 39;
+
+/**
+ * Session protocol minor (major 5) whose box books an invoice in another currency than the books' euros at the ECB's
+ * reference rate: a draft's `fxDate`, the `ecb_rate` ready note, `finance.dossiersGet`'s `ecbRate` and
+ * `finance.proposalsUpdate`'s `fxRate`. Below it the new fields and note are left out and the web sends no `fxRate`.
+ */
+export const FINANCE_ECB_RATES_MINOR = 44;
 
 /**
  * Session protocol minor (major 5) for Finance quick answers, the "For your accountant" list and the 14-day waiting

@@ -14,7 +14,7 @@
  * - non-refusal `look` notes: `another_draft_first`, `two_documents`, `batch_line`, `fee_names_party`,
  *   `other_counterparty_iban`, `other_counterparty_name`, `same_amount_other_item`, `part_payment_unlinked`,
  *   `overpayment_suspense`;
- * - non-blocking `ready` notes (`readyNotes`): `unseen_account`.
+ * - non-blocking `ready` notes (`readyNotes`): `unseen_account`, `ecb_rate`.
  */
 import type {
   AccountRole,
@@ -70,6 +70,7 @@ import type { PayrollChartAccount } from './answers-payroll';
 import { isManualHandWork, isUnedited } from './drafts';
 import { type CreditItem, creditItem, invoiceNumberOfRef, keptTildeKeys, openItems } from './facts';
 import { evaluateAnswerLook, loadAnswerLookSnapshot } from './look-answers';
+import { ecbRateNotes } from './look-fx';
 import { emptyLookSnapshot, isStatementTimeout, loadBusinessDocuments } from './look-helpers';
 import type {
   DraftLookResult,
@@ -533,6 +534,9 @@ export function evaluateDraftLook(
   refusalReasons.push(...answerOut.refusals);
   noteReasons.push(...answerOut.notes);
   readyNotes.push(...answerOut.readyNotes);
+
+  // 12. The ECB rate a document's draft holds (`ecb_rate`).
+  readyNotes.push(...ecbRateNotes(draft));
 
   return {
     refuses: refusalReasons.length > 0,

@@ -46,6 +46,7 @@ import {
   FinanceDossier,
   FinanceDossierId,
   FinanceDossierSummary,
+  FinanceEcbRate,
   FinanceEntry,
   FinanceEntryId,
   FinanceImport,
@@ -564,6 +565,8 @@ export const FinanceDossierAnswer = z.object({
     .object({ bankLine: FinanceBankLine, proposal: FinanceProposal.nullable() })
     .nullable()
     .optional(),
+  /** The ECB rate an invoice in another currency than the books' euros is booked at, when one is known (ECB minor). */
+  ecbRate: FinanceEcbRate.nullable().optional(),
 });
 export type FinanceDossierAnswer = z.infer<typeof FinanceDossierAnswer>;
 
@@ -664,6 +667,8 @@ export const FinanceProposalUpdateBody = z.strictObject({
   counterpartyId: FinanceCounterpartyId.nullable().optional(),
   invoiceNumber: z.string().max(80).nullable().optional(),
   lines: ProposalLines.optional(),
+  /** Its lines in another currency converted again at this rate, books' currency per unit (ECB rates minor). */
+  fxRate: FxRate.optional(),
 });
 export type FinanceProposalUpdateBody = z.infer<typeof FinanceProposalUpdateBody>;
 

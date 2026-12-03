@@ -33,6 +33,7 @@ export * from './events';
 export * from './exposure';
 export * from './feedback';
 export * from './finance';
+export * from './finance-fx';
 export * from './findmy';
 export * from './followed-tasks';
 export * from './gateway';

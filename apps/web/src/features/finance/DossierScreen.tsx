@@ -299,6 +299,7 @@ export function DossierScreen({
               proposal={proposal}
               payment={query.data?.payment ?? null}
               currency={admin?.baseCurrency}
+              ecbRate={query.data?.ecbRate ?? null}
               startMonth={admin?.fiscalYearStartMonth}
               assistant={words.name}
               pending={act.isPending}
