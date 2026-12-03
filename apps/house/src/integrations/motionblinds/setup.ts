@@ -273,6 +273,7 @@ export async function continueMotionBlindsSetup(
         queryData,
         {
           attempts: 2,
+          priority: 'normal',
         },
       );
       if (isAccessTokenError(writeAck.actionResult)) {
@@ -301,7 +302,7 @@ export async function continueMotionBlindsSetup(
           listAck.deviceType,
           accessToken,
           { operation: MOTION_OPERATION.StatusQuery },
-          { attempts: 1 },
+          { attempts: 1, priority: 'normal' },
         );
         if (isAccessTokenError(probeAck.actionResult)) {
           return {

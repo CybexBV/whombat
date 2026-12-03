@@ -1,6 +1,6 @@
 // Running Motion Blinds gateway instance: reads paired blinds via GetDeviceList + ReadDevice, follows state live
 // through multicast Report packets (238.0.0.18:32101), confirms state with a ReadDevice after each command, runs a
-// slow safety-net poll, tracks gateway health from Heartbeats and probes, and reconnects with exponential backoff.
+// slow safety-net poll, follows gateway IP changes via Heartbeats, tracks health, and reconnects with backoff.
 import type { HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
@@ -11,19 +11,22 @@ import type {
   NativeDevice,
 } from '../integration.js';
 import {
+  DEFAULT_DEVICE_LIST_SPLIT_BYTES,
+  DEFAULT_DEVICE_LIST_SPLIT_GAP_MS,
+  DEFAULT_IDLESS_IGNORE_WINDOW_MS,
   DEFAULT_READ_RETRY_DELAY_MS,
   DEFAULT_REQUEST_TIMEOUT_MS,
   MotionAbortError,
   MotionBlindsClient,
   MotionSendError,
   MotionTimeoutError,
+  type RequestPriority,
 } from './client.js';
 import {
   applyBlindData,
   type BlindRecord,
   CAP_COVER_BOTTOM,
   CAP_COVER_TOP,
-  CAP_SWITCH,
   capabilityStatesOf,
   createBlindRecord,
   isGateBlind,
@@ -41,7 +44,7 @@ import {
   parseMotionMessage,
 } from './protocol.js';
 import type { MotionBlindsConfig } from './setup.js';
-import type { UdpSocketHandle, UdpTransport } from './transport.js';
+import { parseIpv4, type UdpSocketHandle, type UdpTransport } from './transport.js';
 
 export const DEFAULT_POST_COMMAND_READ_DELAY_MS = 2_000;
 export const DEFAULT_HEALTH_CHECK_INTERVAL_MS = 30_000;
@@ -53,6 +56,9 @@ export const DEFAULT_RECONNECT_MAX_MS = 60_000;
 export interface MotionInstanceOptions {
   requestTimeoutMs?: number;
   readRetryDelayMs?: number;
+  splitThresholdBytes?: number;
+  splitGapMs?: number;
+  idlessIgnoreWindowMs?: number;
   postCommandReadDelayMs?: number;
   healthCheckIntervalMs?: number;
   heartbeatTimeoutMs?: number;
@@ -77,6 +83,9 @@ export async function startMotionBlindsInstance(
   const gatewayMac = normalizeMac(config.mac);
   const requestTimeoutMs = opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   const readRetryDelayMs = opts.readRetryDelayMs ?? DEFAULT_READ_RETRY_DELAY_MS;
+  const splitThresholdBytes = opts.splitThresholdBytes ?? DEFAULT_DEVICE_LIST_SPLIT_BYTES;
+  const splitGapMs = opts.splitGapMs ?? DEFAULT_DEVICE_LIST_SPLIT_GAP_MS;
+  const idlessIgnoreWindowMs = opts.idlessIgnoreWindowMs ?? DEFAULT_IDLESS_IGNORE_WINDOW_MS;
   const postCommandReadDelayMs = opts.postCommandReadDelayMs ?? DEFAULT_POST_COMMAND_READ_DELAY_MS;
   const healthCheckIntervalMs = opts.healthCheckIntervalMs ?? DEFAULT_HEALTH_CHECK_INTERVAL_MS;
   const heartbeatTimeoutMs = opts.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS;
@@ -84,11 +93,15 @@ export async function startMotionBlindsInstance(
   const reconnectBaseMs = opts.reconnectBaseMs ?? DEFAULT_RECONNECT_BASE_MS;
   const reconnectMaxMs = opts.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS;
 
+  let activeHost = config.host;
   const client = new MotionBlindsClient(ctx, transport, {
-    host: config.host,
+    host: activeHost,
     port: config.port,
     requestTimeoutMs,
     readRetryDelayMs,
+    splitThresholdBytes,
+    splitGapMs,
+    idlessIgnoreWindowMs,
   });
 
   const blinds = new Map<string, BlindRecord>();
@@ -107,7 +120,36 @@ export async function startMotionBlindsInstance(
   let reconnectTimer: { cancel(): void } | null = null;
   let reconnectBackoffMs = reconnectBaseMs;
 
+  let healthTimer: { cancel(): void } | null = null;
+  let slowPollTimer: { cancel(): void } | null = null;
   const postCommandTimers = new Map<string, { cancel(): void }>();
+
+  const stop = async (): Promise<void> => {
+    if (stopped) return;
+    stopped = true;
+    ctx.signal.removeEventListener('abort', onAbort);
+    healthTimer?.cancel();
+    healthTimer = null;
+    slowPollTimer?.cancel();
+    slowPollTimer = null;
+    reconnectTimer?.cancel();
+    reconnectTimer = null;
+    multicastReconnectTimer?.cancel();
+    multicastReconnectTimer = null;
+    for (const timer of postCommandTimers.values()) timer.cancel();
+    postCommandTimers.clear();
+
+    const mSock = multicastSocket;
+    multicastSocket = null;
+    await Promise.all([client.close(), mSock ? mSock.close() : Promise.resolve()]);
+  };
+
+  const onAbort = () => {
+    void stop();
+  };
+
+  // Register the abort listener before opening any socket or timer so an abort during start() cleans up everything.
+  ctx.signal.addEventListener('abort', onAbort, { once: true });
 
   const nowIso = () => new Date(ctx.now()).toISOString();
 
@@ -123,7 +165,7 @@ export async function startMotionBlindsInstance(
   };
 
   const setHealth = (nextAnswering: boolean) => {
-    if (stopped) return;
+    if (stopped || ctx.signal.aborted) return;
     if (answering === nextAnswering) return;
     const prev = answering;
     answering = nextAnswering;
@@ -162,14 +204,30 @@ export async function startMotionBlindsInstance(
     }, delay);
   };
 
-  const handleMulticastPacket = (payload: string) => {
-    if (stopped) return;
+  const handleMulticastPacket = (payload: string, senderAddress: string) => {
+    if (stopped || ctx.signal.aborted) return;
     const msg = parseMotionMessage(payload);
     if (!msg) return;
 
     if (msg.msgType === 'Heartbeat') {
       if (normalizeMac(msg.mac) !== gatewayMac) return;
       lastHeardAt = ctx.now();
+
+      // If the gateway received a new DHCP IP, switch unicast traffic immediately and notify the host to persist it.
+      let hostChanged = false;
+      if (senderAddress && parseIpv4(senderAddress) !== null && senderAddress !== activeHost) {
+        const previousHost = activeHost;
+        activeHost = senderAddress;
+        client.setHost(senderAddress);
+        hostChanged = true;
+        ctx.log.info('motionblinds gateway address changed', {
+          mac: gatewayMac,
+          from: previousHost,
+          to: senderAddress,
+        });
+        events.config?.({ ...config, host: senderAddress });
+      }
+
       if (msg.token && Buffer.byteLength(msg.token, 'utf8') === 16) {
         currentToken = msg.token;
       }
@@ -182,7 +240,7 @@ export async function startMotionBlindsInstance(
         lastHeartbeatDeviceCount !== null &&
         reportedCount !== lastHeartbeatDeviceCount;
       if (reportedCount !== null) lastHeartbeatDeviceCount = reportedCount;
-      if (!hasSyncedOnce || wasDown || countChanged) {
+      if (!hasSyncedOnce || wasDown || countChanged || hostChanged) {
         void runSync();
       }
       return;
@@ -208,7 +266,9 @@ export async function startMotionBlindsInstance(
   const openMulticastListener = async (): Promise<void> => {
     if (stopped || ctx.signal.aborted || multicastSocket) return;
     try {
-      const sock = await transport.openMulticast(MOTIONBLINDS_MULTICAST_GROUP, MOTIONBLINDS_MULTICAST_PORT);
+      const sock = await transport.openMulticast(MOTIONBLINDS_MULTICAST_GROUP, MOTIONBLINDS_MULTICAST_PORT, {
+        gatewayHost: activeHost,
+      });
       if (stopped || ctx.signal.aborted) {
         await sock.close();
         return;
@@ -217,7 +277,7 @@ export async function startMotionBlindsInstance(
       multicastSocket = sock;
       sock.onMessage((packet) => {
         try {
-          handleMulticastPacket(packet.payload);
+          handleMulticastPacket(packet.payload, packet.address);
         } catch (err) {
           ctx.log.warn('motionblinds multicast message error', {
             mac: gatewayMac,
@@ -243,8 +303,11 @@ export async function startMotionBlindsInstance(
   const readOneBlind = async (blind: BlindRecord): Promise<void> => {
     if (stopped || ctx.signal.aborted) return;
     try {
-      const ack = await client.readDevice(blind.rawMac, blind.deviceType, { attempts: 2 });
-      if (stopped) return;
+      const ack = await client.readDevice(blind.rawMac, blind.deviceType, {
+        attempts: 2,
+        priority: 'normal',
+      });
+      if (stopped || ctx.signal.aborted) return;
       lastHeardAt = ctx.now();
       setHealth(true);
       if (!ack.data) return;
@@ -280,8 +343,8 @@ export async function startMotionBlindsInstance(
     if (syncInFlight) return syncInFlight;
     syncInFlight = (async () => {
       try {
-        const listAck = await client.getDeviceList({ attempts: 2 });
-        if (stopped) return false;
+        const listAck = await client.getDeviceList({ attempts: 2, priority: 'normal' });
+        if (stopped || ctx.signal.aborted) return false;
         if (Buffer.byteLength(listAck.token, 'utf8') === 16) {
           currentToken = listAck.token;
         }
@@ -328,8 +391,11 @@ export async function startMotionBlindsInstance(
         for (const blind of blinds.values()) {
           if (stopped || ctx.signal.aborted) return false;
           try {
-            const readAck = await client.readDevice(blind.rawMac, blind.deviceType, { attempts: 2 });
-            if (stopped) return false;
+            const readAck = await client.readDevice(blind.rawMac, blind.deviceType, {
+              attempts: 2,
+              priority: 'normal',
+            });
+            if (stopped || ctx.signal.aborted) return false;
             lastHeardAt = ctx.now();
             if (readAck.data) {
               const diff = applyBlindData(blind, readAck.data, nowIso());
@@ -362,9 +428,9 @@ export async function startMotionBlindsInstance(
         }
         return true;
       } catch (err) {
-        if (err instanceof MotionAbortError || stopped) return false;
+        if (err instanceof MotionAbortError || stopped || ctx.signal.aborted) return false;
         ctx.log.warn('motionblinds sync failed', {
-          host: config.host,
+          host: activeHost,
           mac: gatewayMac,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -377,56 +443,14 @@ export async function startMotionBlindsInstance(
     return syncInFlight;
   };
 
-  // Start multicast listener and perform the initial sync.
-  await openMulticastListener();
-  await runSync();
-  if (answering === null && !stopped) {
-    setHealth(false);
-  }
-
-  // Heartbeat watchdog: when no Heartbeat, Report or unicast ack arrived within the timeout, probe before marking down.
-  const healthTimer = ctx.setInterval(() => {
-    if (stopped || ctx.signal.aborted || answering !== true) return;
-    if (ctx.now() - lastHeardAt < heartbeatTimeoutMs) return;
-    void runSync();
-  }, healthCheckIntervalMs);
-
-  // Slow safety-net poll: catches missed multicast reports, battery changes and added/removed blinds.
-  const slowPollTimer = ctx.setInterval(() => {
-    if (stopped || ctx.signal.aborted || answering !== true) return;
-    void runSync();
-  }, slowPollIntervalMs);
-
-  const stop = async (): Promise<void> => {
-    if (stopped) return;
-    stopped = true;
-    ctx.signal.removeEventListener('abort', onAbort);
-    healthTimer.cancel();
-    slowPollTimer.cancel();
-    reconnectTimer?.cancel();
-    reconnectTimer = null;
-    multicastReconnectTimer?.cancel();
-    multicastReconnectTimer = null;
-    for (const timer of postCommandTimers.values()) timer.cancel();
-    postCommandTimers.clear();
-
-    const mSock = multicastSocket;
-    multicastSocket = null;
-    await Promise.all([client.close(), mSock ? mSock.close() : Promise.resolve()]);
-  };
-
-  const onAbort = () => {
-    void stop();
-  };
-  ctx.signal.addEventListener('abort', onAbort, { once: true });
-
   const sendActionOnce = async (
     blind: BlindRecord,
     token: string,
     data: Parameters<MotionBlindsClient['writeDevice']>[3],
+    priority: RequestPriority,
   ) => {
     const accessToken = computeAccessToken(token, config.key);
-    return client.writeDevice(blind.rawMac, blind.deviceType, accessToken, data, { attempts: 1 });
+    return client.writeDevice(blind.rawMac, blind.deviceType, accessToken, data, { attempts: 1, priority });
   };
 
   const applyAcceptedWrite = (
@@ -470,13 +494,6 @@ export async function startMotionBlindsInstance(
         const st = capabilityStatesOf(blind, false).get(capabilityKey);
         if (st) events.state(blind.mac, capabilityKey, st);
       }
-    } else if (plan.optimisticSwitchOn !== undefined && capabilityKey === CAP_SWITCH) {
-      if (blind.switchOn !== plan.optimisticSwitchOn) {
-        blind.switchOn = plan.optimisticSwitchOn;
-        blind.lastChanged = iso;
-        const st = capabilityStatesOf(blind, false).get(CAP_SWITCH);
-        if (st) events.state(blind.mac, CAP_SWITCH, st);
-      }
     }
   };
 
@@ -496,12 +513,13 @@ export async function startMotionBlindsInstance(
       return { outcome: 'failed', errorCode: 'not_answering', detail: null };
     }
 
+    const priority: RequestPriority = plan.isStop ? 'urgent' : 'high';
     // Never auto-retry a door action or a RollerGate command even if the gateway rotated its token.
     const forbidRetry = req.action.kind === 'door' || isGateBlind(blind);
 
     if (!currentToken) {
       try {
-        const listAck = await client.getDeviceList({ attempts: 1 });
+        const listAck = await client.getDeviceList({ attempts: 1, priority });
         if (Buffer.byteLength(listAck.token, 'utf8') === 16) {
           currentToken = listAck.token;
           lastHeardAt = ctx.now();
@@ -519,7 +537,7 @@ export async function startMotionBlindsInstance(
 
     const usedToken = currentToken;
     try {
-      let ack = await sendActionOnce(blind, usedToken, plan.data);
+      let ack = await sendActionOnce(blind, usedToken, plan.data, priority);
       lastHeardAt = ctx.now();
       setHealth(true);
 
@@ -532,7 +550,7 @@ export async function startMotionBlindsInstance(
         let freshToken = currentToken !== usedToken ? currentToken : null;
         if (!freshToken) {
           try {
-            const refreshed = await client.getDeviceList({ attempts: 1 });
+            const refreshed = await client.getDeviceList({ attempts: 1, priority });
             if (Buffer.byteLength(refreshed.token, 'utf8') === 16) {
               currentToken = refreshed.token;
               if (refreshed.token !== usedToken) freshToken = refreshed.token;
@@ -551,7 +569,7 @@ export async function startMotionBlindsInstance(
         }
 
         // Gateway rotated its token after a restart and refused the first packet before moving the blind: retry once.
-        ack = await sendActionOnce(blind, freshToken, plan.data);
+        ack = await sendActionOnce(blind, freshToken, plan.data, priority);
         lastHeardAt = ctx.now();
         if (ack.token && Buffer.byteLength(ack.token, 'utf8') === 16) {
           currentToken = ack.token;
@@ -587,7 +605,7 @@ export async function startMotionBlindsInstance(
     }
   };
 
-  return {
+  const instance: IntegrationInstance = {
     devices: () => snapshotDevices(),
     stateOf(deviceKey: string, capabilityKey: string): HouseCapabilityState | null {
       const blind = blinds.get(normalizeMac(deviceKey));
@@ -597,4 +615,42 @@ export async function startMotionBlindsInstance(
     act,
     stop,
   };
+
+  // Bail out before opening any socket or timer if already aborted.
+  if (ctx.signal.aborted) {
+    await stop();
+    return instance;
+  }
+
+  // Start multicast listener and perform the initial sync.
+  await openMulticastListener();
+  if (stopped || ctx.signal.aborted) {
+    await stop();
+    return instance;
+  }
+
+  await runSync();
+  if (stopped || ctx.signal.aborted) {
+    await stop();
+    return instance;
+  }
+
+  if (answering === null) {
+    setHealth(false);
+  }
+
+  // Heartbeat watchdog: when no Heartbeat, Report or unicast ack arrived within the timeout, probe before marking down.
+  healthTimer = ctx.setInterval(() => {
+    if (stopped || ctx.signal.aborted || answering !== true) return;
+    if (ctx.now() - lastHeardAt < heartbeatTimeoutMs) return;
+    void runSync();
+  }, healthCheckIntervalMs);
+
+  // Slow safety-net poll: catches missed multicast reports, battery changes and added/removed blinds.
+  slowPollTimer = ctx.setInterval(() => {
+    if (stopped || ctx.signal.aborted || answering !== true) return;
+    void runSync();
+  }, slowPollIntervalMs);
+
+  return instance;
 }
