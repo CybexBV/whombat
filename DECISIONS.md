@@ -231,6 +231,7 @@ decision gets a row in the section it belongs to.
 | CIC-30…CIC-32 | **A failed Add a server ends in one plain card** with the one step that helps: the one line to run, trusting a changed key, or Try again. (`connect-in-chat.md`) |
 | CBT-01…CBT-10 | Any MCP server or API is connected by talking: the assistant fills in a Custom entry. (`connect-by-talking.md`) |
 | CLK-01…CLK-13 | A connection set up by talking gets a logo and a read-only page of its own. (`connection-looks.md`) |
+| MK-01…MK-04 | A server shows what it runs, and every connection shows its maker's real logo, drawn from `@whombat/brand`. (`marks.md`) |
 | STG-21…STG-31 | **The Vault reads as what the assistant can sign in to**: kinds in words, expert fields under Advanced, fingerprints under Technical details, one trust question. (`settings-groups.md`) |
 | PV-06, S-08 | GitHub is the person's own GitHub sign-in, read by a poller (no GitHub App, no webhooks). (`managed-providers.md`, `github-gh.md`, `polling.md`) |
 | S-09 | **Everything on GitHub is done as the connected account**; the agent stays the commit author, and a push is the agent's only when Whombat pushed that exact commit for it. (`github-gh.md`) |

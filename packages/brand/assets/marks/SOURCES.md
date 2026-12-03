@@ -6,9 +6,11 @@ export-marks`; `src/files.test.ts` fails when a file is stale. Edit the geometry
 
 Simple Icons marks are from simple-icons 16.34.0 (the connections' and guest platforms' first ones, Synology and QNAP)
 and 16.35.0 (the operating systems', Gmail, MCP, and the connections of Whombat connections-more.md CM-28); the licence
-column is Simple Icons' record for the mark. The TrueNAS connection draws `truenas.svg`, the operating system's. A Lucide
-icon stands in where a project's own logo is GPL artwork (SABnzbd, NZBHydra2), as for MX Linux and Garuda. Pterodactyl's
-and QNAP's navy vanished on the dark theme, so they are drawn in `currentColor` like CentOS's; Synology publishes its
+column is Simple Icons' record for the mark. The TrueNAS connection draws `truenas.svg`, the operating system's. A
+connection always shows its maker's own logo: GPL artwork (SABnzbd, NZBHydra2) is carried under Whombat's AGPL-3.0, and a
+Lucide icon stands only where nobody makes the thing (an AI gateway, an API, a website) or its maker doesn't allow its
+logo there (Apple's for a Mac and Find My, Windows' for a PC). Pterodactyl's and QNAP's navy vanished on the dark theme,
+so they are drawn in `currentColor` like CentOS's; Synology publishes its
 wordmark black, so it is too; T3 Code's logo, white letters on a black tile, is drawn as its letters alone, in
 `currentColor`. The marks and names are trademarks of their owners; showing them names the service or system and
 implies no endorsement.
@@ -42,8 +44,8 @@ implies no endorsement.
 | `findmy.svg` | Find My | drawn for Whombat in Lucide's stroke: a location pin over two people (never Apple's Find My icon) | own |
 | `forgejo.svg` | Forgejo | Simple Icons `forgejo` (<https://codeberg.org/forgejo/meta/raw/branch/readme/branding/logo/forgejo-monochrome.svg>) | CC-BY-SA-4.0 (Caesar Schinas) |
 | `freebsd.svg` | FreeBSD | Simple Icons `freebsd` (<https://www.freebsdfoundation.org/about/project/>) | CC0-1.0 |
-| `freshdesk.svg` | Freshdesk | Lucide `headset` (Freshworks publishes no openly licensed Freshdesk mark; Simple Icons has none) | ISC |
-| `freshservice.svg` | Freshservice | Lucide `life-buoy` (Freshworks publishes no openly licensed Freshservice mark; Simple Icons has none) | ISC |
+| `freshdesk.svg` | Freshdesk | Freshdesk's product icon on freshworks.com (`/beta/icons/template-2026/freshdesk-logo-icon.svg`): the white flower on its green tile | Freshworks brand |
+| `freshservice.svg` | Freshservice | Freshservice's product icon on freshworks.com (`/beta/icons/template-2026/freshservice-logo-icon.svg`): the white spark on its blue tile | Freshworks brand |
 | `frigate.svg` | Frigate | Simple Icons `frigate` (<https://frigate.video>) | CC0-1.0 |
 | `fusebox.svg` | Fusebox | Fusebox's `assets/icon.svg` (John's own product) | Unlicense |
 | `gemini.svg` | Gemini | LobeHub Icons `gemini` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its colour gradients left out | MIT (LobeHub) |
@@ -81,7 +83,7 @@ implies no endorsement.
 | `nixos.svg` | NixOS | Simple Icons `nixos` (<https://brand.nixos.org/logos/nixos-logomark-black-flat-minimal.svg>) | CC-BY-4.0 |
 | `nobaralinux.svg` | Nobara Linux | Simple Icons `nobaralinux` (<https://wiki.nobaraproject.org>) | CC0-1.0 |
 | `notion.svg` | Notion | Simple Icons `notion` (<https://www.notion.so>) | CC0-1.0 |
-| `nzbhydra.svg` | NZBHydra2 | Lucide `search` (NZBHydra2's own logo is GPL-3.0 artwork) | ISC |
+| `nzbhydra.svg` | NZBHydra2 | NZBHydra2's `core/src/main/resources/static/img/favicon.svg` (<https://github.com/theotherp/nzbhydra2>, commit 4f8685dd2429), its green gradient drawn as its green and its clipped highlights as drawn | GPL-3.0 (theotherp) |
 | `onepassword.svg` | 1Password | Simple Icons `1password` (<https://1password.com/press>) | CC0-1.0 |
 | `openai.svg` | OpenAI | Simple Icons `openai` (an earlier release; since removed there) | CC0-1.0 |
 | `openbsd.svg` | OpenBSD | Simple Icons `openbsd` (<https://en.wikipedia.org/wiki/OpenBSD>) | CC0-1.0 |
@@ -111,7 +113,7 @@ implies no endorsement.
 | `raspberrypi.svg` | Raspberry Pi | Simple Icons `raspberrypi` (<https://www.raspberrypi.org/trademark-rules>) | CC0-1.0 |
 | `redhat.svg` | Red Hat | Simple Icons `redhat` (<https://www.redhat.com/en/about/brand/new-brand/details>) | CC0-1.0 |
 | `rockylinux.svg` | Rocky Linux | Simple Icons `rockylinux` (<https://github.com/rocky-linux/branding/blob/94e97dd30b87d909cc4f6a6838a2926f77f9ac47/logo/src/icon-black.svg>) | CC-BY-SA-4.0 |
-| `sabnzbd.svg` | SABnzbd | Lucide `download` (SABnzbd's own logo is GPL-2.0+ artwork) | ISC |
+| `sabnzbd.svg` | SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later (the SABnzbd team) |
 | `slackware.svg` | Slackware | Simple Icons `slackware` (<https://en.wikipedia.org/wiki/Slackware>) | CC0-1.0 |
 | `solus.svg` | Solus | Simple Icons `solus` (<https://getsol.us/branding/>) | CC0-1.0 |
 | `sonarr.svg` | Sonarr | Sonarr's logo (<https://github.com/Sonarr/Sonarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Sonarr, and where the path data came from isn't recorded | unverified |
@@ -132,8 +134,8 @@ implies no endorsement.
 | `unraid.svg` | Unraid | Simple Icons `unraid` (<https://unraid.net>) | CC0-1.0 |
 | `uptime.svg` | Website or address | Lucide `activity` | ISC |
 | `vertex.svg` | Vertex AI | LobeHub Icons `vertexai` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT (LobeHub) |
-| `victron.svg` | Victron Energy | Lucide `battery-charging` (Victron Energy publishes no openly licensed mark; Simple Icons has none) | ISC |
-| `victron_evcs.svg` | Victron EV Charging Station | Lucide `ev-charger` (as Victron Energy’s) | ISC |
+| `victron.svg` | Victron Energy | the coil of Victron Energy's logo on victronenergy.com (its header logo and app icon), in Victron's blue `#005FBE`, centred on a square box | Victron Energy brand |
+| `victron_evcs.svg` | Victron EV Charging Station | Victron Energy's coil, as `victron.svg` (a Victron product) | Victron Energy brand |
 | `voidlinux.svg` | Void Linux | Simple Icons `voidlinux` (<https://alpha.de.repo.voidlinux.org/logos/void-dark2.svg>) | CC0-1.0 |
 | `xai.svg` | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT (LobeHub) |
 | `xubuntu.svg` | Xubuntu | Simple Icons `xubuntu` (<https://commons.wikimedia.org/wiki/File:Xubuntu_Icon.svg>) | CC0-1.0 |

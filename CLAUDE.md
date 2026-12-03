@@ -28,6 +28,10 @@ Read before changing anything:
   match the reference exactly.
 - Colors, fonts, radii, shadows only through `@whombat/tokens` (CSS variables on web). No hex literals in
   components except where the README defines fixed colors (code block text, status dots, avatar tones).
+- **A connection always shows its maker's real logo.** From Simple Icons when it has one, else from the maker's own files
+  (its website, app icon or repository), drawn as shapes in `packages/brand/src/connectionMarks.ts` with its source in
+  `packages/brand/assets/marks/SOURCES.md`. Never a generic icon for something a company or project makes; a stand-in
+  only where nobody makes the thing or the maker doesn't allow its logo there (`docs/decisions/marks.md` MK-04).
 - Contracts first: any data crossing a process boundary has a Zod schema in `@whombat/core`. Change the
   contract (`packages/core`, `packages/protocol`, …) in the same commit as the server, web and mobile code that uses
   it, and keep them consistent. Control and the relay, which are not in this repository, see a change only through a

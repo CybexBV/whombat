@@ -216,8 +216,8 @@ CC0 1.0 Universal. The others:
 | Fedora | Simple Icons `fedora` (<https://docs.fedoraproject.org/en-US/project/brand/>) | its owner’s brand terms |
 | Find My | drawn for Whombat in Lucide's stroke: a location pin over two people (never Apple's Find My icon) | Cybex BV’s own |
 | Forgejo | Simple Icons `forgejo` (<https://codeberg.org/forgejo/meta/raw/branch/readme/branding/logo/forgejo-monochrome.svg>) | CC BY-SA 4.0, by Caesar Schinas |
-| Freshdesk | Lucide `headset` (Freshworks publishes no openly licensed Freshdesk mark; Simple Icons has none) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
-| Freshservice | Lucide `life-buoy` (Freshworks publishes no openly licensed Freshservice mark; Simple Icons has none) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| Freshdesk | Freshdesk's product icon on freshworks.com (`/beta/icons/template-2026/freshdesk-logo-icon.svg`): the white flower on its green tile | Freshworks’ brand, drawn as published |
+| Freshservice | Freshservice's product icon on freshworks.com (`/beta/icons/template-2026/freshservice-logo-icon.svg`): the white spark on its blue tile | Freshworks’ brand, drawn as published |
 | Fusebox | Fusebox's `assets/icon.svg` (John's own product) | Unlicense |
 | Gemini | LobeHub Icons `gemini` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its colour gradients left out | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Gentoo | Simple Icons `gentoo` (<https://wiki.gentoo.org/wiki/Project:Artwork/Artwork#Variations_of_the_.22g.22_logo>) | CC BY-SA 2.5 |
@@ -230,20 +230,20 @@ CC0 1.0 Universal. The others:
 | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie’s brand, drawn as published |
 | Moneybird | moneybird.nl `/assets/images/moneybird-logo-mark-blue.svg` | Moneybird’s brand, drawn as published |
 | NixOS | Simple Icons `nixos` (<https://brand.nixos.org/logos/nixos-logomark-black-flat-minimal.svg>) | CC BY 4.0 |
-| NZBHydra2 | Lucide `search` (NZBHydra2's own logo is GPL-3.0 artwork) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| NZBHydra2 | NZBHydra2's `core/src/main/resources/static/img/favicon.svg` (<https://github.com/theotherp/nzbhydra2>, commit 4f8685dd2429), its green gradient drawn as its green and its clipped highlights as drawn | GPL-3.0, by theotherp (NZBHydra2), carried under Whombat’s AGPL-3.0-only |
 | Overseerr | Overseerr's `public/os_icon.svg` (<https://github.com/sct/overseerr>), its gradient drawn as one colour | MIT, Copyright (c) 2020 sct (the MIT License text under T3 Code above) |
 | Windows PC | Lucide `pc-case` (Microsoft’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Pipedrive | pipedrive.com's site mark (the “p” on its green circle) | Pipedrive’s brand, drawn as published |
 | Radarr | Radarr's logo (<https://github.com/Radarr/Radarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Radarr, and where the path data came from isn't recorded | not verified yet |
 | Rocky Linux | Simple Icons `rockylinux` (<https://github.com/rocky-linux/branding/blob/94e97dd30b87d909cc4f6a6838a2926f77f9ac47/logo/src/icon-black.svg>) | CC BY-SA 4.0 |
-| SABnzbd | Lucide `download` (SABnzbd's own logo is GPL-2.0+ artwork) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later, by the SABnzbd team, carried under Whombat’s AGPL-3.0-only |
 | Sonarr | Sonarr's logo (<https://github.com/Sonarr/Sonarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Sonarr, and where the path data came from isn't recorded | not verified yet |
 | T3 Code | the “T3” of T3 Code's `assets/prod/logo.svg` (<https://github.com/pingdotgg/t3code>), without its black tile | MIT, Copyright (c) 2026 T3 Tools Inc. (the licence text under T3 Code above) |
 | Report tracker | Lucide `inbox` (a tracker connection shows its driver's own logo instead) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Website or address | Lucide `activity` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Vertex AI | LobeHub Icons `vertexai` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
-| Victron Energy | Lucide `battery-charging` (Victron Energy publishes no openly licensed mark; Simple Icons has none) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
-| Victron EV Charging Station | Lucide `ev-charger` (as Victron Energy’s) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| Victron Energy | the coil of Victron Energy's logo on victronenergy.com (its header logo and app icon), in Victron's blue `#005FBE`, centred on a square box | Victron Energy’s brand, drawn as published |
+| Victron EV Charging Station | Victron Energy's coil, as `victron.svg` (a Victron product) | Victron Energy’s brand, drawn as published |
 | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 
 The marks and the names are trademarks of their owners; showing them names the service or system and implies no
@@ -400,7 +400,7 @@ Fetched by the Go toolchain; each module's own licence applies.
 
 ### Hermes Agent and agent-browser
 
-`pnpm hermes:install` installs, for development, Hermes Agent 0.23.5 (Nous Research,
+`pnpm hermes:install` installs, for development, Hermes Agent 0.23.6 (Nous Research,
 <https://github.com/NousResearch/hermes-agent>, MIT, below) from its git tag with the Python packages its `uv.lock`
 pins, each under its own licence, and agent-browser 0.26.0 (Vercel, <https://github.com/vercel-labs/agent-browser>,
 Apache-2.0) from the npm registry (`packages/hermes-whombat/agent-browser.json`). The appliance image builds both in
