@@ -60,4 +60,5 @@ multicast groups on every home-network IPv4 interface:
     has files, and deleted when the instance is removed.
 - `scripts/build.mjs` aliases `serialport` and `@serialport/bindings-cpp` to
   `src/net/serialport-stub.ts` (whose `SerialPort` constructor throws and `list()` returns `[]`) so
-  the bundle stays free of native addons.
+  the bundle stays free of native addons, and fails the build on any other one (a `.node` file,
+  `node-gyp-build` or `bindings`).
