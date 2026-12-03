@@ -2480,4 +2480,150 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
     expect(roomDetail?.houseId).toBe('hse_r4');
     expect(roomDetail?.serverStartId).toBe('start_r4');
   });
+
+  it('classifies read-only button capabilities as readings without needsClass', () => {
+    const remoteButton = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Garage',
+    });
+    expect(remoteButton).toEqual({
+      seenWith: 'see',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // A writable button still waits on owner classification (or door-word matching).
+    const writableButton = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: false,
+      name: 'Reset',
+      roomName: 'Living Room',
+    });
+    expect(writableButton).toMatchObject({
+      seenWith: 'owner',
+      actedWith: 'owner',
+      needsClass: true,
+      readOnly: false,
+    });
+  });
+
+  it('excludes group lights (deviceClass: group) from room and house light counts', () => {
+    const owner: HouseViewer = { role: 'owner' };
+    const snap: HouseSnapshot = {
+      houseId: 'hse_grp',
+      name: 'Home',
+      revision: 1,
+      liveVersion: 1,
+      serverStartId: 'start_grp',
+      temperatureUnit: 'C',
+      insideSensorIds: [],
+      climateLimits: null,
+      groups: [{ id: 'hgr_1', name: 'Downstairs', kind: 'rooms', position: 0, externalFloorId: null }],
+      rooms: [
+        { id: 'hrm_1', groupId: 'hgr_1', name: 'Living Room', icon: null, position: 0, externalAreaId: null },
+      ],
+      devices: [
+        {
+          id: 'hdv_l1',
+          placement: 'room',
+          roomId: 'hrm_1',
+          name: 'Floor Lamp',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('l1'), engine: 'native' },
+          capabilities: [
+            makeCapability({
+              id: 'hcp_l1',
+              deviceId: 'hdv_l1',
+              kind: 'light',
+              name: 'Floor Lamp',
+              state: { available: true, stale: false, lastChanged: NOW, on: true },
+            }),
+          ],
+        },
+        {
+          id: 'hdv_l2',
+          placement: 'room',
+          roomId: 'hrm_1',
+          name: 'Table Lamp',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('l2'), engine: 'native' },
+          capabilities: [
+            makeCapability({
+              id: 'hcp_l2',
+              deviceId: 'hdv_l2',
+              kind: 'light',
+              name: 'Table Lamp',
+              state: { available: true, stale: false, lastChanged: NOW, on: false },
+            }),
+          ],
+        },
+        {
+          id: 'hdv_group',
+          placement: 'room',
+          roomId: 'hrm_1',
+          name: 'Living Room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('grp_1'), engine: 'native' },
+          capabilities: [
+            makeCapability({
+              id: 'hcp_group',
+              deviceId: 'hdv_group',
+              kind: 'light',
+              name: 'Living Room',
+              meta: { deviceClass: 'group', unit: null, min: null, max: null, step: null },
+              state: { available: true, stale: false, lastChanged: NOW, on: true },
+            }),
+          ],
+        },
+      ],
+      scenes: [],
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [],
+    };
+
+    const ov = projectOverview(snap, owner);
+    expect(ov?.groups[0]?.rooms[0]?.lightsOn).toBe(1);
+    expect(ov?.groups[0]?.rooms[0]?.lightsTotal).toBe(2);
+    expect(ov?.summary.lightsOn).toBe(1);
+    expect(ov?.summary.lightsTotal).toBe(2);
+  });
 });

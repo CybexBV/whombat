@@ -111,6 +111,8 @@ export interface InstanceEvents {
   health(answering: boolean): void;
   /** A button or event was pressed (a Hue dimmer, a DoorBird ring): the trigger for house automations later. */
   event?(deviceKey: string, capabilityKey: string, event: { kind: string; at: number }): void;
+  /** The instance's config changed (a new address, a new peer): the host validates, re-seals and stores it. */
+  config?(config: unknown): void;
 }
 
 export interface NativeActionRequest {
@@ -135,7 +137,10 @@ export interface IntegrationInstance {
   stateOf(deviceKey: string, capabilityKey: string): HouseCapabilityState | null;
   act(req: NativeActionRequest): Promise<NativeActionResult>;
   /** A camera capability's still picture (a DoorBird's camera), or null when the device has none right now. */
-  still?(deviceKey: string, capabilityKey: string): Promise<{ contentType: string; bytes: Uint8Array } | null>;
+  still?(
+    deviceKey: string,
+    capabilityKey: string,
+  ): Promise<{ contentType: string; bytes: Uint8Array } | null>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
   stop(): Promise<void>;
 }
