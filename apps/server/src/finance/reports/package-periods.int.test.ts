@@ -22,8 +22,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeAccounts,
   financeAdministrations,
-  financeDocuments,
   financeDocumentSources,
+  financeDocuments,
   financeEntries,
   financeImports,
   financeLines,
@@ -613,7 +613,11 @@ describe('the period package’s originals', () => {
     });
 
     // A third document received only by Beta in March, linked only on an Alpha booking line in April.
-    const betaOnlyId = await upload('beta-only-march.pdf', Buffer.from('%PDF-1.4\n% Beta only\n%%EOF\n'), beta);
+    const betaOnlyId = await upload(
+      'beta-only-march.pdf',
+      Buffer.from('%PDF-1.4\n% Beta only\n%%EOF\n'),
+      beta,
+    );
     await m.t.services.db
       .update(financeDocuments)
       .set({ firstSource: 'mail', receivedAt: marchAt })
@@ -711,7 +715,9 @@ describe('the period package’s originals', () => {
     });
 
     const lineOnlyFile = must(
-      q2Manifest.files.find((f) => f.source.kind === 'archive_document' && f.source.documentId === betaOnlyId),
+      q2Manifest.files.find(
+        (f) => f.source.kind === 'archive_document' && f.source.documentId === betaOnlyId,
+      ),
       'line-only Q2 file',
     );
     expect(lineOnlyFile.path).toBe('originals/other/2027-04-10_document.pdf');
@@ -794,7 +800,11 @@ describe('the period package’s originals', () => {
       Buffer.from('\n%%EOF\n'),
     ]);
     // 1. Truncated to 0 bytes on disk before the package starts: left out as unreadable, never included as 0 bytes.
-    const zeroDoc = await upload('truncated-zero.pdf', Buffer.from('%PDF-1.4\n% Zeroed on disk\n%%EOF\n'), shortAdmin);
+    const zeroDoc = await upload(
+      'truncated-zero.pdf',
+      Buffer.from('%PDF-1.4\n% Zeroed on disk\n%%EOF\n'),
+      shortAdmin,
+    );
     await linkDossier({
       adminId: shortAdmin,
       documentId: zeroDoc,
@@ -830,9 +840,11 @@ describe('the period package’s originals', () => {
     });
     const cutPath = await archivePathOf(cutDoc);
     const origOpen = archive.open.bind(archive);
-    const shortSpy = vi.spyOn(archive, 'open').mockImplementation(async (path, range) =>
-      path === cutPath ? Readable.from([fullBytes.subarray(0, 128)]) : origOpen(path, range),
-    );
+    const shortSpy = vi
+      .spyOn(archive, 'open')
+      .mockImplementation(async (path, range) =>
+        path === cutPath ? Readable.from([fullBytes.subarray(0, 128)]) : origOpen(path, range),
+      );
     try {
       const opened = await owner.open({
         kind: 'export',
@@ -899,7 +911,9 @@ describe('the period package’s originals', () => {
       expect(openedPaths.length).toBeGreaterThan(0);
       expect(openedPaths.length).toBeLessThan(docPaths.length);
       expect(
-        warnSpy.mock.calls.some((args) => args.some((a) => typeof a === 'string' && a.includes('session stream failed'))),
+        warnSpy.mock.calls.some((args) =>
+          args.some((a) => typeof a === 'string' && a.includes('session stream failed')),
+        ),
       ).toBe(false);
     } finally {
       owner.autoCredit = true;
@@ -974,7 +988,9 @@ describe('the period package’s originals', () => {
       expect(photoOpens).toBe(1);
       expect(afterOpens).toBe(0);
       expect(
-        warnSpy2.mock.calls.some((args) => args.some((a) => typeof a === 'string' && a.includes('session stream failed'))),
+        warnSpy2.mock.calls.some((args) =>
+          args.some((a) => typeof a === 'string' && a.includes('session stream failed')),
+        ),
       ).toBe(false);
     } finally {
       photoSpy.mockRestore();

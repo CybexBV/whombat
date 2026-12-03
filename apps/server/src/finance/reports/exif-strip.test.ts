@@ -368,7 +368,10 @@ describe('exif-strip', () => {
     const dng = Buffer.concat([Buffer.from('MM\0*\0\0\0\x08', 'latin1'), Buffer.from('DNG-GPS')]);
     const orf = Buffer.concat([Buffer.from('IIRO\x08\0\0\0', 'latin1'), Buffer.from('ORF-GPS')]);
     const rw2 = Buffer.concat([Buffer.from('IIU\0\x08\0\0\0', 'latin1'), Buffer.from('RW2-GPS')]);
-    const cr3 = box('ftyp', Buffer.concat([Buffer.from('crx '), u32(1), Buffer.from('crx '), Buffer.from('isom')]));
+    const cr3 = box(
+      'ftyp',
+      Buffer.concat([Buffer.from('crx '), u32(1), Buffer.from('crx '), Buffer.from('isom')]),
+    );
     const unlistedFtyp = box('ftyp', Buffer.concat([Buffer.from('mif9'), u32(0), Buffer.from('mif9')]));
     const broken = Buffer.concat([makeJpeg(4, 4).subarray(0, 2), Buffer.from('not a segment')]);
     const byReference = makeHeif('heic', 'REF-GPS', 'REF-XMP', 2).file;
@@ -408,11 +411,23 @@ describe('exif-strip', () => {
   });
 
   it('fails closed on HEIC/AVIF boxes, items, data references and versions that can carry metadata', async () => {
-    const ftyp = box('ftyp', Buffer.concat([Buffer.from('heic'), u32(0), Buffer.from('mif1'), Buffer.from('heic')]));
+    const ftyp = box(
+      'ftyp',
+      Buffer.concat([Buffer.from('heic'), u32(0), Buffer.from('mif1'), Buffer.from('heic')]),
+    );
     const hdlr = fullBox('hdlr', 0, Buffer.concat([u32(0), Buffer.from('pict'), Buffer.alloc(13)]));
     const pitm = fullBox('pitm', 0, u16(1));
     const infe = (id: number, type: string, extra = '', version = 2) =>
-      fullBox('infe', version, Buffer.concat([version === 3 ? u32(id) : u16(id), u16(0), Buffer.from(type), Buffer.from(`\0${extra}`)]));
+      fullBox(
+        'infe',
+        version,
+        Buffer.concat([
+          version === 3 ? u32(id) : u16(id),
+          u16(0),
+          Buffer.from(type),
+          Buffer.from(`\0${extra}`),
+        ]),
+      );
     const ilocOne = (dataRef = 0, version = 1) =>
       fullBox(
         'iloc',
@@ -429,7 +444,12 @@ describe('exif-strip', () => {
         ]),
       );
     const build = (metaChildren: Buffer[], topExtra: Buffer[] = [], metaVersion = 0) =>
-      Buffer.concat([ftyp, fullBox('meta', metaVersion, Buffer.concat(metaChildren)), box('mdat', Buffer.alloc(32)), ...topExtra]);
+      Buffer.concat([
+        ftyp,
+        fullBox('meta', metaVersion, Buffer.concat(metaChildren)),
+        box('mdat', Buffer.alloc(32)),
+        ...topExtra,
+      ]);
 
     const okIinf = fullBox('iinf', 0, Buffer.concat([u16(1), infe(1, 'hvc1')]));
     const exifIinf = fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'Exif')]));
@@ -472,19 +492,40 @@ describe('exif-strip', () => {
       ['final uuid box of size 0', Buffer.concat([makeHeif('heic', 'A', 'B').file, eofUuid])],
       [
         'non-image mime item (application/xml)',
-        build([hdlr, pitm, fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'mime', 'application/xml\0')])), ilocOne()]),
+        build([
+          hdlr,
+          pitm,
+          fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'mime', 'application/xml\0')])),
+          ilocOne(),
+        ]),
       ],
       [
         'non-image mime item (text/xml)',
-        build([hdlr, pitm, fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'mime', 'text/xml\0')])), ilocOne()]),
+        build([
+          hdlr,
+          pitm,
+          fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'mime', 'text/xml\0')])),
+          ilocOne(),
+        ]),
       ],
       [
         'uri item',
-        build([hdlr, pitm, fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'uri ', 'urn:xmp\0')])), ilocOne()]),
+        build([
+          hdlr,
+          pitm,
+          fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'uri ', 'urn:xmp\0')])),
+          ilocOne(),
+        ]),
       ],
       ['unknown meta version', build([hdlr, pitm, okIinf, ilocOne()], [], 1)],
-      ['unknown iinf version', build([hdlr, pitm, fullBox('iinf', 2, Buffer.concat([u32(1), infe(1, 'hvc1')])), ilocOne()])],
-      ['unknown infe version', build([hdlr, pitm, fullBox('iinf', 0, Buffer.concat([u16(1), infe(1, 'hvc1', '', 4)])), ilocOne()])],
+      [
+        'unknown iinf version',
+        build([hdlr, pitm, fullBox('iinf', 2, Buffer.concat([u32(1), infe(1, 'hvc1')])), ilocOne()]),
+      ],
+      [
+        'unknown infe version',
+        build([hdlr, pitm, fullBox('iinf', 0, Buffer.concat([u16(1), infe(1, 'hvc1', '', 4)])), ilocOne()]),
+      ],
       ['unknown iloc version', build([hdlr, pitm, okIinf, ilocOne(0, 3)])],
       ['unknown pitm version', build([hdlr, fullBox('pitm', 2, u16(1)), okIinf, ilocOne()])],
       ['unknown hdlr version', build([fullBox('hdlr', 1, Buffer.alloc(17)), pitm, okIinf, ilocOne()])],
@@ -496,8 +537,14 @@ describe('exif-strip', () => {
     }
 
     // An image/* mime item (no Exif/XMP) is allowed.
-    const imageMimeIinf = fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'mime', 'image/png\0')]));
-    const allowed = await preparePackageCopy('image/heic', async () => [build([hdlr, pitm, imageMimeIinf, ilocOne()])]);
+    const imageMimeIinf = fullBox(
+      'iinf',
+      0,
+      Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'mime', 'image/png\0')]),
+    );
+    const allowed = await preparePackageCopy('image/heic', async () => [
+      build([hdlr, pitm, imageMimeIinf, ilocOne()]),
+    ]);
     expect(allowed.ok).toBe(true);
     if (allowed.ok) await allowed.close();
   });

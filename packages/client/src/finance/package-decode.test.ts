@@ -188,13 +188,15 @@ describe('Finance period package contracts', () => {
     expect(FinancePackageManifest.parse(leftOut)).toEqual(leftOut);
 
     // An original linked only by this business's dossier or booking carries neutral provenance.
+    const firstFile = manifest.files[0];
+    if (!firstFile) throw new Error('expected first file');
     const neutralOriginal = {
       ...manifest,
       files: [
         {
-          ...manifest.files[0]!,
+          ...firstFile,
           source: {
-            ...manifest.files[0]!.source,
+            ...firstFile.source,
             originalName: 'document.pdf',
             firstSource: null,
             receivedAt: null,

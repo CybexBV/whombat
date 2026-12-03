@@ -213,8 +213,7 @@ function metadataItems(b: Buffer, iinf: ChildBox): Set<number> {
     } else if (type === 'mime') {
       const media = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
       if (media === 'application/rdf+xml') ids.add(id);
-      else if (!media.startsWith('image/'))
-        throw new CannotClean('A HEIF mime item Whombat doesn’t follow.');
+      else if (!media.startsWith('image/')) throw new CannotClean('A HEIF mime item Whombat doesn’t follow.');
     } else if (type === 'uri ') {
       throw new CannotClean('A HEIF uri item Whombat doesn’t follow.');
     } else if (!HEIF_ITEM_KEEP.has(type)) {
@@ -297,7 +296,8 @@ function metaRanges(payload: Buffer, start: number): [number, number][] {
   let iloc: ChildBox | null = null;
   let idat: ChildBox | null = null;
   for (const c of children) {
-    if (!META_KEEP.has(c.type)) throw new CannotClean(`A HEIF meta child box Whombat doesn’t follow: ${c.type}.`);
+    if (!META_KEEP.has(c.type))
+      throw new CannotClean(`A HEIF meta child box Whombat doesn’t follow: ${c.type}.`);
     if (c.type === 'hdlr' && (c.end - c.start < 4 || payload[c.start] !== 0))
       throw new CannotClean('An unknown hdlr version.');
     if (c.type === 'pitm' && (c.end - c.start < 4 || (payload[c.start] ?? 0) > 1))
