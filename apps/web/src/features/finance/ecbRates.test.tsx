@@ -9,6 +9,7 @@ import type { DraftReadyNote, FinanceDossier, FinanceProposal } from '@whombat/c
 import { api } from '@whombat/core/contracts';
 import { FINANCE_ECB_RATES_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
+import { fixtureEcbRate } from '../../app/financeFixtureFx';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -259,5 +260,19 @@ describe('a rate in words', () => {
     expect(text).toContain('"date":"3 Dec"');
     expect(text).toContain('"rate":"0.923617"');
     expect(text).toContain('"currency":"USD"');
+  });
+});
+
+describe('the fixture world’s ECB rates', () => {
+  it('gives an invoice in pounds its made-up rate, and a receipt none, as the box does', () => {
+    const dossier = (kind: string) =>
+      ({ kind, fields: { currency: 'GBP', issueDate: '2026-12-02' } }) as unknown as FinanceDossier;
+    const books = { baseCurrency: 'EUR' };
+    expect(fixtureEcbRate(dossier('purchase_invoice'), books)).toEqual({
+      currency: 'GBP',
+      rate: GBP_ECB,
+      date: '2026-12-02',
+    });
+    expect(fixtureEcbRate(dossier('receipt'), books)).toBeNull();
   });
 });
