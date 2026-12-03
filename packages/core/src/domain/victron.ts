@@ -80,8 +80,12 @@ export const VictronSetArgs = z
     value: Value.describe(
       'The new value in the control’s words, as victron_controls shows: "off", 16 (amps), true, "none" for no limit',
     ),
-    unit: VictronUnit.optional().describe('Which device, when there are several (victron_controls)'),
-    service: VictronService.optional(),
+    unit: VictronUnit.optional().describe(
+      'Which device (victron_controls): always for a mode or input limit, else when there are several',
+    ),
+    service: VictronService.optional().describe(
+      'The device’s kind (victron_controls): always with unit for a mode or input limit',
+    ),
     which: z.number().int().min(1).max(2).optional().describe('The AC input or relay, 1 or 2'),
     expect: Value.optional().describe('Change it only while it still has this value'),
     gx: GxSerial.optional(),

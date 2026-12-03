@@ -22,6 +22,7 @@ import {
 import {
   type ControlChange,
   EV_RELAYED_TEXT,
+  GENERATOR_NO_RUN_TEXT,
   listControls,
   normalValue,
   setControl,
@@ -128,9 +129,11 @@ function controlChange(
 ): CallOutput['change'] {
   const ctl = c.control;
   const phrase = controlPhrase(ctl.control, c.value, ctl.which, ctl.service);
-  const title = pastTense(
-    phrase ? phraseOn(phrase, ctl.control, deviceWords(ctl)) : 'change a setting on the Victron system',
-  );
+  const title = noManualRun(c)
+    ? 'Found no manual generator run to end'
+    : pastTense(
+        phrase ? phraseOn(phrase, ctl.control, deviceWords(ctl)) : 'change a setting on the Victron system',
+      );
   let back =
     place !== null &&
     c.before !== null &&
@@ -164,6 +167,11 @@ function controlChange(
   };
 }
 
+/** A stop that found no manual run: the generator may still run by the GX's own start conditions. */
+function noManualRun(c: ControlChange): boolean {
+  return c.control.control === 'generator' && c.value === false && c.before === false;
+}
+
 function changeWords(c: ControlChange): Record<string, unknown> {
   return {
     control: c.control.control,
@@ -173,6 +181,7 @@ function changeWords(c: ControlChange): Record<string, unknown> {
     before: c.before,
     now: c.after,
     confirmed: true,
+    ...(noManualRun(c) ? { note: GENERATOR_NO_RUN_TEXT } : {}),
   };
 }
 

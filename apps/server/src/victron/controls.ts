@@ -139,6 +139,18 @@ export const GENERATOR_REMOTE_OFF_TEXT =
 /** Said before a VE.Bus input limit change: a Quattro can take it on both inputs. */
 export const BOTH_INPUTS_NOTE =
   'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
+/**
+ * Said before an inverter/charger goes to charger only: it still passes the grid or generator through to its output, so
+ * that output stays live; only the battery's backup stops.
+ */
+export const CHARGER_ONLY_NOTE =
+  'The battery no longer backs up what the inverter powers: the grid or generator still powers it, and when they go away it loses power.';
+/**
+ * Said when a stop finds no manual run: the GX's own start conditions (a low battery, a load) may run the generator
+ * anyway, and that run isn't the manual one.
+ */
+export const GENERATOR_NO_RUN_TEXT =
+  'There was no manual run to end. The GX may still run the generator by its own start conditions.';
 /** Said before a DC-DC converter is switched off: an Orion XS can run as a power supply. */
 export const DCDC_OFF_NOTE =
   'It stops charging, and if it runs as a power supply, whatever it powers loses power until you turn it on again.';

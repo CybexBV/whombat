@@ -8,6 +8,7 @@ import type { VictronValue } from '../../../victron/read';
 import { slotProblems } from '../slots';
 import { VICTRON_CHECKS, type VictronRead, victronCharts, victronNotices, victronView } from './victron';
 import {
+  alreadyText,
   controlTarget,
   controlTile,
   describeSet,
@@ -620,6 +621,10 @@ describe('the Victron controls', () => {
           { gx: 'c0619ab1d2e3' },
         ),
     ).toBe(false);
+    // A stop with no manual run going never says the generator is off: its own conditions may run it.
+    expect(alreadyText(generator, false)).not.toMatch(/already off/i);
+    expect(alreadyText(generator, false)).toMatch(/no manual run/);
+    expect(alreadyText({ ...generator, control: 'generator_autostart' }, true)).toMatch(/already on/);
     // Putting back off, charger only or standby, or a relay, would skip the warning its change asks first: no Undo.
     for (const before of ['off', 'charger_only', 'standby'] as const)
       expect(

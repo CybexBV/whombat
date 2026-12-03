@@ -9,6 +9,7 @@ import {
   AUTOSTART_NOTE,
   AUTOSTART_OFF_NOTE,
   boolValue,
+  CHARGER_ONLY_NOTE,
   controlWord,
   DCDC_OFF_NOTE,
   deviceUnnamed,
@@ -227,10 +228,12 @@ export const VICTRON_CALL_WORDS: CallWords = {
     if (
       tool === 'victron_set' &&
       args.control === 'mode' &&
-      (word === 'off' || word === 'charger_only') &&
+      word === 'off' &&
       (typeof args.service !== 'string' || FEEDS_AC.has(args.service))
     )
       return 'Whatever it powers loses power until it is switched back on.';
+    if (tool === 'victron_set' && args.control === 'mode' && word === 'charger_only')
+      return CHARGER_ONLY_NOTE;
     if (tool === 'victron_set' && args.control === 'mode' && word === 'off' && args.service === 'dcdc')
       return DCDC_OFF_NOTE;
     if (tool === 'victron_set' && args.control === 'mode' && word === 'standby') return STANDBY_NOTE;

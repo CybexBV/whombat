@@ -4,7 +4,7 @@ import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../conne
 import { ModbusError } from '../devices/modbus';
 import type { Services } from '../services';
 import { EVCS_ADAPTER, VICTRON_ADAPTER } from './adapter';
-import { HOLD_MS } from './controls';
+import { GENERATOR_NO_RUN_TEXT, HOLD_MS } from './controls';
 import { forgetDevices, keptDevices } from './scan';
 import type { ModbusLink } from './session';
 import type { FakeGx } from './testing/fake-gx';
@@ -160,6 +160,10 @@ describe('the Victron tools', () => {
     // Ending a run clears Victron's run timer: starting it again could run the generator without end.
     const end = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'generator', value: false });
     expect(end?.change).toEqual({ title: 'Ended the manual generator run', undo: null });
+    // A stop that finds no manual run doesn't say the generator ended: the GX may run it by its own conditions.
+    const none = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'generator', value: false });
+    expect(none?.change).toEqual({ title: 'Found no manual generator run to end', undo: null });
+    expect(json(none as never)).toMatchObject({ before: false, note: GENERATOR_NO_RUN_TEXT });
   });
 
   it('puts back the exact value, and nothing when the change didn’t happen', async () => {

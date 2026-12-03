@@ -552,8 +552,12 @@ export const PHRASES = splitPairs({
     'Alles wat de omvormer van stroom voorziet, zit zonder stroom tot je hem weer aanzet.',
   ],
   'phrase.victronNoteChargerOnly': [
-    'Everything the inverter powers loses power while the grid or generator is away.',
-    'Alles wat de omvormer van stroom voorziet, zit zonder stroom zolang het net of het aggregaat weg is.',
+    'The battery no longer backs up what the inverter powers: the grid or generator still powers it, and when they go away it loses power.',
+    'De accu vangt niet meer op wat de omvormer van stroom voorziet: het net of het aggregaat geeft er nog stroom aan, en als die wegvallen valt de stroom uit.',
+  ],
+  'phrase.victronGeneratorNoRun': [
+    'There was no manual run to end. The GX may still run the generator by its own start conditions.',
+    'Er liep geen handmatige run om te stoppen. De GX kan het aggregaat nog laten draaien op zijn eigen startvoorwaarden.',
   ],
   'phrase.victronNoteStandby': [
     'The battery stops giving and taking power until you turn it on again, so everything it powers, the inverter too, can lose power.',

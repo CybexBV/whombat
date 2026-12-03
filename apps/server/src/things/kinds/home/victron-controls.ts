@@ -18,6 +18,7 @@ import {
   amountWords,
   asksFirst,
   BOTH_INPUTS_NOTE,
+  CHARGER_ONLY_NOTE,
   COARSE_TEXT,
   type Control,
   type ControlChange,
@@ -33,6 +34,7 @@ import {
   EV_RELAYED_TEXT,
   EXTERNAL_TEXT,
   GENERATOR_FAULT_TEXT,
+  GENERATOR_NO_RUN_TEXT,
   GENERATOR_REMOTE_OFF_TEXT,
   GENERATOR_UNSAID_TEXT,
   INVERTER_ONLY_NOTE,
@@ -153,13 +155,21 @@ export function changePhrase(
   return phrase ? phraseOn(phrase, c.control, deviceWords(c)) : `change ${controlLabel(c).toLowerCase()}`;
 }
 
+/**
+ * What a press that found its value already so says. No manual run doesn't mean the generator is off: the GX may run
+ * it by its own start conditions.
+ */
+export function alreadyText(c: Control, v: ControlValue): string {
+  if (c.control === 'generator' && v === false) return GENERATOR_NO_RUN_TEXT;
+  return `${controlLabel(c)} is already ${controlValueWords(c, v).toLowerCase()}.`;
+}
+
 /** What a change does that the person should know before it, or null. */
 export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlValue): string | null {
   if (c.control === 'mode') {
     if (v === 'off' && (c.service === 'vebus' || c.service === 'multi' || c.service === 'inverter'))
       return 'Everything the inverter powers loses power until you switch it back on.';
-    if (v === 'charger_only')
-      return 'Everything the inverter powers loses power while the grid or generator is away.';
+    if (v === 'charger_only') return CHARGER_ONLY_NOTE;
     if (v === 'standby') return STANDBY_NOTE;
     if (v === 'eco') return ECO_NOTE;
     if (v === 'off' && c.service === 'dcdc') return DCDC_OFF_NOTE;
@@ -676,7 +686,7 @@ export const victronSet: KindAction = async ({ services, row }: KindActionCtx, {
           );
           if (change.unchanged)
             return {
-              message: `${controlLabel(c)} is already ${controlValueWords(c, plan.value).toLowerCase()}.`,
+              message: alreadyText(c, plan.value),
               title: clip(pastTense(changePhrase(c, plan.value)), 200),
               unchanged: true,
             };
