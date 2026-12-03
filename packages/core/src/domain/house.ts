@@ -727,12 +727,15 @@ export const HouseEverydayAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('press') }),
   z.object({ kind: z.literal('activate_scene') }),
   z.object({ kind: z.literal('set_value'), value: z.union([z.number(), z.string().max(200)]) }),
-  z.object({
-    kind: z.literal('set_media'),
-    command: z.enum(['play', 'pause', 'next', 'previous', 'mute', 'unmute']).optional(),
-    volume: z.number().min(0).max(100).optional(),
-    muted: z.boolean().optional(),
-  }),
+  z
+    .object({
+      kind: z.literal('set_media'),
+      command: z.enum(['play', 'pause', 'next', 'previous', 'mute', 'unmute']).optional(),
+      volume: z.number().min(0).max(100).optional(),
+    })
+    .refine((v) => (v.command !== undefined) !== (v.volume !== undefined), {
+      message: 'Provide either command or volume.',
+    }),
 ]);
 export type HouseEverydayAction = z.infer<typeof HouseEverydayAction>;
 

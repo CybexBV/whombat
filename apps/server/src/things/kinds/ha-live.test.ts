@@ -7,6 +7,7 @@ import { emitConnectionLifecycle } from '../../connections/lifecycle';
 import type { CatalogConnectionRow } from '../../connections/types';
 import { automations } from '../../db/schema/index';
 import { HomeAssistantBridgeEngine } from '../../house/ha-bridge';
+import { haStateToCapabilityState } from '../../house/ha-mapper';
 import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { HaLivePool, setHaLivePoolForTest } from './ha-live';
@@ -1723,5 +1724,157 @@ describe('shared Home Assistant service planner', () => {
         action: { kind: 'door', command: 'close' },
       }),
     ).toThrow(/only supports Open/);
+
+    // set_media and toggle on media_player check supported_features (pause 1, volume 4, mute 8, prev 16, next 32, play 16384).
+    const allMediaFeatures = 1 | 4 | 8 | 16 | 32 | 16384;
+    expect(
+      planHouseHaCall({
+        entityId: 'media_player.living_room',
+        capabilityKind: 'media',
+        doorKind: null,
+        name: 'Living Room',
+        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
+        action: { kind: 'toggle' },
+      }),
+    ).toMatchObject({ domain: 'media_player', service: 'media_pause', everyday: true });
+    expect(
+      planHouseHaCall({
+        entityId: 'media_player.living_room',
+        capabilityKind: 'media',
+        doorKind: null,
+        name: 'Living Room',
+        state: { s: 'paused', a: { supported_features: allMediaFeatures } },
+        action: { kind: 'toggle' },
+      }),
+    ).toMatchObject({ domain: 'media_player', service: 'media_play', everyday: true });
+    expect(
+      planHouseHaCall({
+        entityId: 'media_player.living_room',
+        capabilityKind: 'media',
+        doorKind: null,
+        name: 'Living Room',
+        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
+        action: { kind: 'set_media', volume: 35 },
+      }),
+    ).toMatchObject({
+      domain: 'media_player',
+      service: 'volume_set',
+      data: { entity_id: 'media_player.living_room', volume_level: 0.35 },
+    });
+    expect(
+      planHouseHaCall({
+        entityId: 'media_player.living_room',
+        capabilityKind: 'media',
+        doorKind: null,
+        name: 'Living Room',
+        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
+        action: { kind: 'set_media', command: 'mute' },
+      }),
+    ).toMatchObject({
+      domain: 'media_player',
+      service: 'volume_mute',
+      data: { entity_id: 'media_player.living_room', is_volume_muted: true },
+    });
+    expect(
+      planHouseHaCall({
+        entityId: 'media_player.living_room',
+        capabilityKind: 'media',
+        doorKind: null,
+        name: 'Living Room',
+        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
+        action: { kind: 'set_media', command: 'unmute' },
+      }),
+    ).toMatchObject({
+      domain: 'media_player',
+      service: 'volume_mute',
+      data: { entity_id: 'media_player.living_room', is_volume_muted: false },
+    });
+    expect(
+      planHouseHaCall({
+        entityId: 'media_player.living_room',
+        capabilityKind: 'media',
+        doorKind: null,
+        name: 'Living Room',
+        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
+        action: { kind: 'set_media', command: 'next' },
+      }),
+    ).toMatchObject({ domain: 'media_player', service: 'media_next_track' });
+    expect(
+      planHouseHaCall({
+        entityId: 'media_player.living_room',
+        capabilityKind: 'media',
+        doorKind: null,
+        name: 'Living Room',
+        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
+        action: { kind: 'set_media', command: 'previous' },
+      }),
+    ).toMatchObject({ domain: 'media_player', service: 'media_previous_track' });
+    expect(
+      planHouseHaCall({
+        entityId: 'media_player.living_room',
+        capabilityKind: 'media',
+        doorKind: null,
+        name: 'Living Room',
+        state: { s: 'paused', a: { supported_features: allMediaFeatures } },
+        action: { kind: 'set_media', command: 'play' },
+      }),
+    ).toMatchObject({ domain: 'media_player', service: 'media_play' });
+    expect(
+      planHouseHaCall({
+        entityId: 'media_player.living_room',
+        capabilityKind: 'media',
+        doorKind: null,
+        name: 'Living Room',
+        state: { s: 'playing', a: { supported_features: allMediaFeatures } },
+        action: { kind: 'set_media', command: 'pause' },
+      }),
+    ).toMatchObject({ domain: 'media_player', service: 'media_pause' });
+
+    // Missing supported_features bits refuse the corresponding set_media / toggle calls.
+    for (const action of [
+      { kind: 'set_media' as const, command: 'pause' as const },
+      { kind: 'set_media' as const, command: 'play' as const },
+      { kind: 'set_media' as const, command: 'next' as const },
+      { kind: 'set_media' as const, command: 'previous' as const },
+      { kind: 'set_media' as const, command: 'mute' as const },
+      { kind: 'set_media' as const, volume: 20 },
+      { kind: 'toggle' as const },
+    ]) {
+      expect(() =>
+        planHouseHaCall({
+          entityId: 'media_player.living_room',
+          capabilityKind: 'media',
+          doorKind: null,
+          name: 'Living Room',
+          state: { s: 'playing', a: { supported_features: 0 } },
+          action,
+        }),
+      ).toThrow();
+    }
+
+    // ha-mapper translates media_artist, volume_level (0..1 -> 0..100) and is_volume_muted.
+    const mappedMedia = haStateToCapabilityState(
+      'media',
+      { deviceClass: 'speaker', unit: null, min: null, max: null, step: null },
+      {
+        s: 'playing',
+        a: {
+          media_title: 'Morning Coffee',
+          media_artist: 'Example Quartet',
+          volume_level: 0.42,
+          is_volume_muted: true,
+        },
+      },
+      false,
+    );
+    expect(mappedMedia.state).toMatchObject({
+      available: true,
+      on: true,
+      mediaState: 'playing',
+      mediaTitle: 'Morning Coffee',
+      mediaArtist: 'Example Quartet',
+      volume: 42,
+      muted: true,
+    });
   });
 });

@@ -61,14 +61,11 @@ export interface IntegrationContext {
   ssdp(searchTarget: string, waitMs: number): Promise<SsdpReply[]>;
   /**
    * Ports allocated to this instance from the house service's fixed listener block (matching `network.listenerPorts`).
-   * Integrations must bind inbound callback listeners only to these declared ports (never an undeclared ephemeral port).
+   * The host fills this in; integrations bind inbound callback listeners only to these declared ports.
    */
   readonly listenerPorts?: readonly number[];
-  /**
-   * Home-network IP address to advertise to devices for callbacks (such as UPnP GENA event pushes).
-   * When omitted, the integration picks the local interface reaching the device.
-   */
-  readonly localAddress?: string;
+  /** The box's own address on the home network, as devices reach it. */
+  readonly localAddress?: string | null;
 }
 
 export interface MdnsService {
