@@ -112,6 +112,25 @@
   .tile .open { position: absolute; inset: 0; z-index: 1; border: 0; border-radius: inherit; background: none; cursor: pointer; padding: 0; }
   .tile .qa { z-index: 2; }
   .tile.big { min-height: 120px; }
+  .tile .rm { position: absolute; top: 8px; right: 8px; z-index: 3; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line2); background: var(--sf); display: grid; place-items: center; cursor: pointer; color: var(--ink2); }
+  .tile .rm svg.i { width: 16px; height: 16px; }
+  .tiles.editing .open, .tiles.editing .qa, .tiles.editing .run { display: none; }
+  .tiles.editing .tile .top { padding-right: 30px; }
+  .tile.add { border-style: dashed; align-items: center; justify-content: center; gap: 6px; color: var(--mut); font-weight: 600; background: none; }
+  .stale { opacity: .55; }
+  .alert.src { border-left-color: var(--mut); }
+  .val { font: 400 14px var(--mono); color: var(--mut); }
+  .btn.danger { color: var(--bad); }
+
+  /* Setting up a house */
+  .setup { max-width: 900px; }
+  .ctl.pad { padding: 10px 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { padding: 5px 11px; border-radius: 999px; background: var(--sf); border: 1px solid var(--line); font-size: 13.5px; }
+  .pick { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--sf2); }
+  .pick button { border: 0; background: none; min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13.5px; cursor: pointer; color: var(--mut); }
+  .pick button[aria-checked="true"] { background: var(--sf); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .row.end { display: flex; gap: 8px; justify-content: flex-end; }
 
   .alert { display: flex; align-items: center; gap: 14px; background: var(--sf); border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 14px; padding: 12px 16px; }
   .alert b { display: block; font-size: 15px; }
@@ -179,10 +198,12 @@
   .phone { width: 390px; height: 844px; border-radius: 48px; border: 11px solid #0d0b0a; box-shadow: 0 30px 80px -40px rgba(0,0,0,.6); display: flex; flex-direction: column; }
   .pstatus { height: 44px; padding: 14px 26px 0; display: flex; justify-content: space-between; font: 600 14px var(--sans); flex: none; }
   .pscroll { flex: 1; overflow: auto; padding: 6px 16px 20px; }
-  .phead { position: relative; }
-  .phead .pgear { position: absolute; right: 0; top: 0; }
-  .phead h1 { margin: 6px 0 0; font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
-  .phead .sum { font-size: 13.5px; }
+  .ptop { flex: none; display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .ptop b { flex: 1; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+  .ib { width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; display: grid; place-items: center; cursor: pointer; color: var(--ink2); }
+  .phead { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 4px; }
+  .phead .sum { margin: 0; flex: 1; font-size: 13.5px; }
+  .phone .pgear { width: 44px; height: 44px; flex: none; }
   .phone .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .phone .tile { min-height: 112px; padding: 12px; }
   .phone .tile .ln { padding-right: 40px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
@@ -247,14 +268,18 @@
 <div class="mockbar">
   <h1>House <span>· design reference, made-up household</span></h1>
   <div class="seg">Show <div id="seg-view">
+    <button data-v="setup">Sam · set up</button>
     <button data-v="sam">Sam · web</button>
     <button data-v="samphone">Sam · phone</button>
+    <button data-v="annaweb">Anna · web</button>
     <button data-v="anna">Anna · phone</button>
     <button data-v="mara">Mara · phone</button>
     <button data-v="tijn">Tijn · phone</button>
+    <button data-v="noor">Noor · phone</button>
     <button data-v="wall">Keuken · wall screen</button>
   </div></div>
   <div class="seg">Step <div id="seg-step"><button data-v="1">First milestone</button><button data-v="all">Later</button></div></div>
+  <div class="seg">Home Assistant <div id="seg-src"><button data-v="on">Answering</button><button data-v="down">Not answering</button></div></div>
   <div class="seg">Theme <div id="seg-theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
 </div>
 
@@ -262,17 +287,19 @@
 
 <div class="notes">
   <h2>What this shows</h2>
-  <p>A made-up household and house: its rooms and groups, a kitchen wall screen. What Anna, Mara and Tijn see first comes from their rooms; they change it themselves. Step shows what the first milestone builds (no People, alerts, scenes, camera stills or wall screens yet) next to what comes later.</p>
+  <p>A made-up household and house: Sam owns the Whombat; Anna, Mara, Tijn and Noor are members. What each member’s row starts with, Sam picked; they change it themselves. Step shows what the first milestone builds (no People, alerts, scenes, camera stills or wall screens yet) next to what comes later. Each view has an address: <code>#sam-1</code>, <code>#samphone-1</code>, <code>#setup-1</code>, <code>#annaweb-1</code>, <code>#anna-1</code>, <code>#mara-1</code>, <code>#tijn-1</code>, <code>#noor-1</code>; add <code>-down</code> for Home Assistant not answering (<code>#sam-1-down</code>), and <code>all</code> instead of <code>1</code> for later.</p>
   <ol>
-    <li><b>One place, only when there is a house</b><span>House joins the menu once the owner sets up a house from Home Assistant, Victron or Protect. Without a house, nothing changes.</span></li>
-    <li><b>The page households already build</b><span>A line of what matters, what needs you, the people, your rooms in your own groups, doors and gates. Home Assistant’s new default came out the same way.</span></li>
-    <li><b>“For you” is each person’s own</b><span>The top row differs per person and fills itself from their rooms. They pin or remove things, or ask Dusty: “Put the garden lights on my page.” The rest of the page is the same for everyone.</span></li>
-    <li><b>Members see the house and their chats</b><span>Anna, Mara and Tijn get Chat, House and Settings on their phones, nothing else. You choose what each may do: here Mara and Tijn don’t get doors, so the doors and gates don’t show for them at all.</span></li>
+    <li><b>One place, only when there is a house</b><span>House joins the menu once the owner sets up a house from Home Assistant, Victron or Protect (Sam · set up). Without a house, nothing changes.</span></li>
+    <li><b>The page households already build</b><span>A line of what matters, what needs you, the people, the rooms in the owner’s groups, doors and gates. Home Assistant’s new default came out the same way.</span></li>
+    <li><b>“For you” is each person’s own</b><span>The owner picks what each person’s row starts with: rooms, a lamp, a scene, a door. They pin or remove things themselves; the rest of the page is the same for everyone.</span></li>
+    <li><b>Members see the house and their chats</b><span>Anna, Mara, Tijn and Noor get Chat, House and Settings on their phones and Chat and House on the web. Sam chooses what each may do: Mara and Tijn don’t get doors, so doors and gates don’t show for them at all; Noor may only look.</span></li>
     <li><b>Where you are is yours to share</b><span>People share Home or Away themselves. Tijn doesn’t, so the page says so instead of showing it.</span></li>
-    <li><b>Every light says why it’s on</b><span>Open a room: “On since 17:48 · Lights on at sunset”, or the person who switched it. No more haunted house.</span></li>
+    <li><b>Every light says why it’s on</b><span>Open a room: “On since 17:48 · Lights on at sunset”, or the person who switched it. When Whombat can’t tell, just the time.</span></li>
+    <li><b>Doors work the way they are built</b><span>A lock locks and unlocks; a garage door opens and closes; a gate on a plain relay has one Open and shows its state from a contact. Opening and unlocking ask first. A lock that needs its code has no button.</span></li>
+    <li><b>When Home Assistant doesn’t answer</b><span>The page says so in one line and keeps what it last heard, dimmed, with no switches until it answers.</span></li>
     <li><b>Calm unless something needs you</b><span>One line for the warm freezer, shown to the people who look after it. Nothing when all is well.</span></li>
     <li><b>Wall screens belong to a room</b><span>The kitchen screen is “Keuken”, not someone’s account: clock, weather, a driveway still, the kitchen’s lights and safe scenes. No doors, no people, no calendar and no Dusty here.</span></li>
-    <li><b>The technical part stays yours</b><span>The heat pump, the solar panels and the rest fold into one row for you and anyone you give Technical, with More detail behind it.</span></li>
+    <li><b>The technical part stays the owner’s</b><span>The heat pump, the solar panels and the rest fold into one row for the owner and anyone given Technical, with More detail behind it.</span></li>
   </ol>
 </div>
 
@@ -314,6 +341,8 @@ const ICON = {
   blinds: '<path d="M3 3h18M20 7H8M20 11H8M10 19h10M8 15h12M4 3v14"/><circle cx="4" cy="19" r="2"/>',
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
   chev: '<path d="m9 18 6-6-6-6"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
 };
 const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
 
@@ -336,7 +365,8 @@ const ROOMS = [
   { id: 'buiten', name: 'Buiten', g: 'Buiten & overig', icon: 'tree', t: 4.1, lights: [['Gevel', 1], ['Tuinpad', 1], ['Oprit', 0]] },
   { id: 'garage', name: 'Garage', g: 'Buiten & overig', icon: 'car', t: 8.1, lights: [['Plafond', 0]] },
   { id: 'laadpaal', name: 'Laadpaal', g: 'Buiten & overig', icon: 'car', t: null, lights: [], note: 'Charging · 7.4 kW' },
-  { id: 'irrigatie', name: 'Irrigatie', g: 'Buiten & overig', icon: 'drop', t: null, lights: [], note: 'Next run tomorrow 06:00' },
+  // The next run comes from house automations (later); the first milestone shows only what the valve reports.
+  { id: 'irrigatie', name: 'Irrigatie', g: 'Buiten & overig', icon: 'drop', t: null, lights: [], note: 'Next run tomorrow 06:00', note1: 'Off since 06:35' },
 ];
 const GROUPS = ['Ruimtes', 'Kids', 'Kantoren', 'Buiten & overig'];
 const WHY = {
@@ -344,97 +374,182 @@ const WHY = {
   'woonkamer:0': 'On since 17:48 · Lights on at sunset', 'woonkamer:2': 'On since 18:20 · Anna',
   'entree:1': 'On since 17:48 · Lights on at sunset', 'mara:2': 'On since 16:05 · Mara', 'mara:3': 'On since 16:05 · Mara',
   'ksam:0': 'On since 08:12 · Sam', 'ksam:1': 'On since 08:12 · Sam',
-  'buiten:0': 'On since 17:48 · Lights on at sunset', 'buiten:1': 'On since 17:48 · Lights on at sunset',
+  'buiten:0': 'On since Tuesday 17:48', 'buiten:1': 'On since 17:48 · Lights on at sunset',
 };
+// Each kind of door does what it is built for: a lock locks and unlocks, a garage door opens and closes, a gate on a
+// plain relay only pulses Open (its state comes from the contact paired with it), and a code lock has no button.
 const DOORS = [
-  { id: 'poort', name: 'Poort', icon: 'gate', state: 'Closed' },
-  { id: 'garagedeur', name: 'Garagedeur', icon: 'car', state: 'Closed' },
-  { id: 'achterdeur', name: 'Achterdeur', icon: 'door', state: 'Locked' },
-  { id: 'voordeur', name: 'Voordeur', icon: 'door', state: 'Locked' },
+  { id: 'poort', name: 'Poort', icon: 'gate', kind: 'pulse', state: 'Closed' },
+  { id: 'garagedeur', name: 'Garagedeur', icon: 'car', kind: 'cover', state: 'Closed' },
+  { id: 'achterdeur', name: 'Achterdeur', icon: 'door', kind: 'lock', state: 'Locked' },
+  { id: 'voordeur', name: 'Voordeur', icon: 'door', kind: 'code', state: 'Locked' },
 ];
 const PEOPLE = {
   sam: { name: 'Sam', init: 'S', av: 'background:#cfe3f2;color:#274257', where: 'Home' },
   anna: { name: 'Anna', init: 'A', av: 'background:#f2dccf;color:#5b3a2a', where: 'Home' },
   mara: { name: 'Mara', init: 'M', av: 'background:#ead2f0;color:#3e2a44', where: 'Away' },
   tijn: { name: 'Tijn', init: 'T', av: 'background:#d6ecd9;color:#2a4a33', where: null },
+  noor: { name: 'Noor', init: 'N', av: 'background:#f0e6c8;color:#4d4020', where: 'Home' },
 };
 // What each person may do, set by the owner.
 const MAY = {
-  sam: { doors: true, tech: true, alerts: true, owner: true },
-  anna: { doors: true, tech: false, alerts: true },
-  mara: { doors: false, tech: false, alerts: false },
-  tijn: { doors: false, tech: false, alerts: false },
+  sam: { use: true, doors: true, tech: true, alerts: true, owner: true },
+  anna: { use: true, doors: true, tech: false, alerts: true },
+  mara: { use: true, doors: false, tech: false, alerts: false },
+  tijn: { use: true, doors: false, tech: false, alerts: false },
+  noor: { use: false, doors: false, tech: false, alerts: false },
 };
-// "For you": filled from each person's rooms (a guess for the mock), changed by them.
+// "For you": what the owner picked for each person, changed by them.
 const FOR = {
   sam: ['ksam', 'tech', 'laadpaal', 'bijkeuken', 'door:poort'],
-  anna: ['kanna', 'keuken', 'irrigatie', 'scene:morning', 'scene:evening', 'door:poort'],
+  anna: ['kanna', 'keuken', 'device:leeslamp', 'irrigatie', 'scene:morning', 'scene:evening', 'door:poort'],
   mara: ['mara', 'kidsbad', 'chill', 'scene:evening'],
   tijn: ['tijn', 'kidsbad', 'chill', 'zolder'],
+  noor: ['woonkamer', 'keuken', 'buiten'],
 };
+const DEVICES = { leeslamp: { name: 'Leeslamp', room: 'woonkamer', i: 1 } };
 const SCENES = { morning: { name: 'Goedemorgen', icon: 'sun', line: 'Blinds up · kitchen lights' }, evening: { name: 'Goedenavond', icon: 'moon', line: 'Lights down · blinds closed' } };
+const SETUP_SOURCES = [
+  ['Home Assistant · Thuis', '18 areas on 4 floors · 412 devices'],
+  ['Victron GX', 'Solar, battery and the grid, read only'],
+  ['Protect', 'Camera stills come later'],
+];
+const SETUP_ASK = [
+  { id: 'relais', name: 'Poort relais', room: 'Buiten', what: 'Switch · named like a gate' },
+  { id: 'knop', name: 'Garage knop', room: 'Garage', what: 'Button · named like a garage' },
+  { id: 'pomp', name: 'Pomp vijver', room: 'Tuinhuis', what: 'Switch' },
+  { id: 'kerst', name: 'Kerstverlichting', room: 'Buiten', what: 'Switch' },
+];
+const LAST = '18:31';
 
-const [hashView, hashStep] = location.hash.slice(1).split('-');
-const state = { view: ['sam','samphone','anna','mara','tijn','wall'].includes(hashView) ? hashView : 'sam', step: hashStep === '1' && hashView !== 'wall' ? '1' : 'all', theme: (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark', sheet: null, confirm: null, toast: null, set: {} };
+// Which person each view shows; the wall screen is nobody's.
+const VIEWS = { setup: 'sam', sam: 'sam', samphone: 'sam', annaweb: 'anna', anna: 'anna', mara: 'mara', tijn: 'tijn', noor: 'noor', wall: null };
+const WEB = ['setup', 'sam', 'annaweb'];
+const [hashView, hashStep, hashSrc] = location.hash.slice(1).split('-');
+const startView = Object.hasOwn(VIEWS, hashView) ? hashView : 'sam';
+const state = {
+  view: startView, step: hashStep === '1' && startView !== 'wall' ? '1' : 'all', down: hashSrc === 'down',
+  theme: (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark',
+  sheet: null, confirm: null, toast: null, edit: false, set: {},
+  setup: { sources: [true, true, false], picks: { relais: 'door', knop: 'door', pomp: null, kerst: null } },
+};
 ROOMS.forEach((r) => { state.set[r.id] = { lights: r.lights.map((l) => !!l[1]), climate: r.climate ?? null }; });
 const doorState = Object.fromEntries(DOORS.map((d) => [d.id, d.state]));
 const room = (id) => ROOMS.find((r) => r.id === id);
 const onCount = (id) => state.set[id].lights.filter(Boolean).length;
 const totalOn = () => ROOMS.reduce((n, r) => n + onCount(r.id), 0);
-const roomLine = (r) => {
-  const n = onCount(r.id);
-  const note = r.warn && !alertsOn() ? null : r.note;
-  r = { ...r, note };
-  if (r.note && !n) return r.note;
-  const base = n ? (n === 1 ? '1 light on' : `${n} lights on`) : 'Lights off';
-  return r.note ? `${base} · ${r.note}` : base;
-};
-const deg = (t) => (t == null ? '' : `${t.toFixed(1)}°`);
-const who = () => (state.view === 'wall' ? null : state.view === 'samphone' ? 'sam' : state.view);
+const who = () => VIEWS[state.view];
 const mayFor = () => MAY[who()] || MAY.sam;
+const owner = () => !!mayFor().owner;
 // The first milestone has no alerts, scenes, People or stills yet.
 const first = () => state.step === '1';
 const alertsOn = () => mayFor().alerts && !first();
+// While Home Assistant doesn't answer, its devices show what it said last, dimmed, and nothing can be switched.
+const down = () => state.down && state.view !== 'wall' && state.view !== 'setup';
+const canUse = () => mayFor().use && !down();
+const roomLine = (r) => {
+  const n = onCount(r.id);
+  let note = first() && r.note1 ? r.note1 : r.note;
+  if (r.warn && !alertsOn()) note = null;
+  if (note && !n) return note;
+  const base = n ? (n === 1 ? '1 light on' : `${n} lights on`) : 'Lights off';
+  return note ? `${base} · ${note}` : base;
+};
+const deg = (t) => (t == null ? '' : `${t.toFixed(1)}°`);
+const shown = (k) => {
+  if (k.startsWith('scene:')) return !first() && mayFor().use;
+  if (k.startsWith('door:')) return mayFor().doors;
+  if (k === 'tech') return mayFor().tech;
+  return true;
+};
+const tileName = (k) => {
+  if (k === 'tech') return 'Verwarming';
+  if (k.startsWith('scene:')) return SCENES[k.slice(6)].name;
+  if (k.startsWith('door:')) return DOORS.find((d) => d.id === k.slice(5)).name;
+  if (k.startsWith('device:')) return DEVICES[k.slice(7)].name;
+  return room(k).name;
+};
+const tileKind = (k) => {
+  if (k === 'tech') return 'Technical';
+  if (k.startsWith('scene:')) return 'Scene';
+  if (k.startsWith('door:')) return 'Door';
+  if (k.startsWith('device:')) return `Light · ${room(DEVICES[k.slice(7)].room).name}`;
+  return `Room · ${room(k).g}`;
+};
+
+function doorActions(d) {
+  const s = doorState[d.id];
+  if (d.kind === 'code') return [];
+  if (d.kind === 'lock') return s === 'Locked' ? [['unlock', 'Unlock']] : [['lock', 'Lock']];
+  if (d.kind === 'cover') return s === 'Closed' ? [['open', 'Open']] : [['close', 'Close']];
+  return [['open', 'Open']];
+}
+const ASKS_FIRST = ['open', 'unlock'];
+const doorLine = (d) => `${doorState[d.id]}${d.kind === 'code' ? ' · opens with its code' : ''}`;
+const doorButton = (d, [a, l], cls) => `<button class="btn sm${cls ? ` ${cls}` : ''}" data-act="door" data-id="${d.id}" data-a="${a}"${down() ? ' disabled' : ''}>${l}</button>`;
 
 function summaryHtml(short) {
   const parts = [`<span>${totalOn()} lights on</span>`, '<span>21.4° inside</span>'];
   if (!short) parts.push('<span>4° outside, wind 3 Bft</span>');
   if (alertsOn()) parts.unshift('<span class="warn">1 thing needs a look</span>');
-  if (who() === 'sam' && !short) parts.push('<span>1.2 kW from the grid</span>');
+  if (mayFor().tech && !short) parts.push('<span>1.2 kW from the grid</span>');
   return `<div class="sum">${parts.join('')}</div>`;
 }
 
-function tileHtml(key) {
+function sourceHtml() {
+  if (!down()) return '';
+  return `<div class="alert src"><div><b>Home Assistant isn’t answering since ${LAST}</b><p>What it said last is shown, dimmed.</p></div>${owner() ? '<button class="btn sm" data-act="settings">House settings</button>' : ''}</div>`;
+}
+
+function tileHtml(key, extra = '') {
+  const stale = down() ? ' stale' : '';
   if (key === 'tech') {
-    return `<button class="tile" data-act="tech"><div class="top"><span class="ic">${ic('flame')}</span><span class="nm">Verwarming</span></div>
-      <div class="ln">Heat pump on · floors heating</div><div class="ln">Ventilation normal</div></button>`;
+    return `<div class="tile${stale}"><button class="open" data-act="tech" aria-label="Verwarming, heat pump on"></button><div class="top"><span class="ic">${ic('flame')}</span><span class="nm">Verwarming</span></div>
+      <div class="ln">Heat pump on · floors heating</div><div class="ln">Ventilation normal</div>${extra}</div>`;
   }
   if (key.startsWith('scene:')) {
     const s = SCENES[key.slice(6)];
-    return `<div class="tile"><div class="top"><span class="ic">${ic(s.icon)}</span><span class="nm">${s.name}</span></div>
-      <div class="ln">${s.line}</div><button class="btn sm run" data-act="scene" data-id="${s.name}">Run</button></div>`;
+    return `<div class="tile${stale}"><div class="top"><span class="ic">${ic(s.icon)}</span><span class="nm">${s.name}</span></div>
+      <div class="ln">${s.line}</div><button class="btn sm run" data-act="scene" data-id="${s.name}"${down() ? ' disabled' : ''}>Run</button>${extra}</div>`;
   }
   if (key.startsWith('door:')) {
     const d = DOORS.find((x) => x.id === key.slice(5));
-    return `<div class="tile"><div class="top"><span class="ic">${ic(d.icon)}</span><span class="nm">${d.name}</span></div>
-      <div class="ln">${doorState[d.id]}</div><button class="btn sm run" data-act="door" data-id="${d.id}">Open</button></div>`;
+    const acts = doorActions(d);
+    return `<div class="tile${stale}"><div class="top"><span class="ic">${ic(d.icon)}</span><span class="nm">${d.name}</span></div>
+      <div class="ln">${doorLine(d)}</div>${acts.length ? doorButton(d, acts[0], 'run') : ''}${extra}</div>`;
+  }
+  if (key.startsWith('device:')) {
+    const d = DEVICES[key.slice(7)];
+    const r = room(d.room);
+    const on = state.set[r.id].lights[d.i];
+    return `<div class="tile${on ? ' lit' : ''}${stale}"><button class="open" data-act="room" data-id="${r.id}" aria-label="${d.name}, ${r.name}, ${on ? 'on' : 'off'}"></button>
+      <div class="top"><span class="ic">${ic('bulb')}</span><span class="nm">${d.name}</span></div>
+      <div class="ln">${r.name} · ${on ? 'On' : 'Off'}</div>
+      ${canUse() ? `<button class="qa" data-act="light" data-id="${r.id}" data-i="${d.i}" aria-pressed="${on}" aria-label="${on ? 'Turn off' : 'Turn on'} ${d.name}">${ic('bulb')}</button>` : ''}${extra}</div>`;
   }
   const r = room(key);
   const n = onCount(r.id);
   const lit = n > 0;
-  return `<div class="tile${lit ? ' lit' : ''}"><button class="open" data-act="room" data-id="${r.id}" aria-label="${r.name}, ${[deg(r.t), roomLine(r)].filter(Boolean).join(', ')}"></button>
+  return `<div class="tile${lit ? ' lit' : ''}${stale}"><button class="open" data-act="room" data-id="${r.id}" aria-label="${r.name}, ${[deg(r.t), roomLine(r)].filter(Boolean).join(', ')}"></button>
     <div class="top"><span class="ic">${ic(r.icon)}</span><span class="nm">${r.name}</span></div>
     <div class="ln${r.warn && alertsOn() ? ' warn' : ''}">${[deg(r.t), roomLine(r)].filter(Boolean).join(' · ')}</div>
-    ${r.lights.length && !first() ? `<button class="qa" data-act="all" data-id="${r.id}" aria-pressed="${lit}" aria-label="${lit ? 'Turn off' : 'Turn on'} the lights in ${r.name}">${ic('bulb')}</button>` : ''}
+    ${r.lights.length && !first() && canUse() ? `<button class="qa" data-act="all" data-id="${r.id}" aria-pressed="${lit}" aria-label="${lit ? 'Turn off' : 'Turn on'} the lights in ${r.name}">${ic('bulb')}</button>` : ''}${extra}
   </div>`;
 }
 
 function forYouHtml(person, phone) {
-  const name = PEOPLE[person].name;
+  const keys = FOR[person].filter(shown);
+  const tiles = keys.map((k) => tileHtml(k, state.edit ? `<button class="rm" data-act="unpin" data-id="${k}" aria-label="Remove ${tileName(k)}">${ic('x')}</button>` : '')).join('');
+  const add = state.edit && keys.length < 8 ? `<button class="tile add" data-act="pick">${ic('plus')}<span>Add</span></button>` : '';
+  const hint = state.edit
+    ? 'At most eight tiles. Remove one, or add a room, a light, a scene or a door.'
+    : owner()
+      ? (first() ? 'Your own picks. Pin or remove things here.' : 'Your own picks. Pin or remove things here, or ask Dusty: “Put the garden lights on my page.”')
+      : 'Sam picked these for you. Pin or remove things here.';
   return `<section class="${phone ? 'hsec' : ''}">
-    <div class="sh"><h2>For you</h2>${phone ? '' : `<span>${name}’s own row</span>`}<button class="link" data-act="edit">Change</button></div>
-    <div class="tiles">${FOR[person].filter((k) => !(first() && k.startsWith('scene:'))).map(tileHtml).join('')}</div>
-    ${phone ? '' : `<p class="hint">${first() ? 'Made from your rooms. Pin or remove things here.' : 'Made from your rooms. Pin or remove things here, or ask Dusty: “Put the garden lights on my page.”'}</p>`}
+    <div class="sh"><h2>For you</h2>${phone ? '' : `<span>${owner() ? 'Your own row' : `${PEOPLE[person].name}’s own row`}</span>`}<button class="link" data-act="edit">${state.edit ? 'Done' : 'Change'}</button></div>
+    <div class="tiles${state.edit ? ' editing' : ''}">${tiles}${add}</div>
+    ${phone && !state.edit ? '' : `<p class="hint">${hint}</p>`}
   </section>`;
 }
 
@@ -450,8 +565,8 @@ function peopleHtml() {
   </div></section>`;
 }
 
-function roomsHtml(exclude) {
-  return `<section><div class="sh"><h2>Rooms</h2><span>${ROOMS.length} rooms · your own groups</span></div>
+function roomsHtml() {
+  return `<section><div class="sh"><h2>Rooms</h2><span>${ROOMS.length} rooms${owner() ? ' · your own groups' : ''}</span></div>
     ${GROUPS.map((g) => `<div class="grp">${g}</div><div class="tiles">${ROOMS.filter((r) => r.g === g).map((r) => tileHtml(r.id)).join('')}</div>`).join('')}
   </section>`;
 }
@@ -459,113 +574,190 @@ function roomsHtml(exclude) {
 function doorsHtml() {
   if (!mayFor().doors) return '';
   return `<section><div class="sh"><h2>Doors and gates</h2></div><div class="doors">${DOORS.map((d) => `
-    <div class="door"><span class="ic">${ic(d.icon)}</span><span><b>${d.name}</b><small class="${doorState[d.id] === 'Open' ? 'open' : ''}">${doorState[d.id]}</small></span>
-    <button class="btn sm" data-act="door" data-id="${d.id}">${d.state === 'Locked' ? 'Unlock' : 'Open'}</button></div>`).join('')}
+    <div class="door${down() ? ' stale' : ''}"><span class="ic">${ic(d.icon)}</span><span><b>${d.name}</b><small class="${['Open', 'Unlocked'].includes(doorState[d.id]) ? 'open' : ''}">${doorLine(d)}</small></span>
+    ${doorActions(d).map((a) => doorButton(d, a)).join('')}</div>`).join('')}
   </div></section>`;
 }
 
 function techHtml() {
   if (!mayFor().tech) return '';
+  const line = down() ? `Heat pump last heard ${LAST} · solar and battery live from Victron` : 'All running normally · floor heating 34° · ventilation normal';
   return `<section><div class="sh"><h2>Technical</h2></div>
-    <div class="techrow"><span class="ic">${ic('flame')}</span><div><b>Warmtepomp, vloerverwarming, ventilatie, zonnepanelen, thuisbatterij</b><small>All running normally · floor heating 34° · ventilation normal</small></div><button class="btn sm" data-act="tech">More detail</button></div></section>`;
+    <div class="techrow"><span class="ic">${ic('flame')}</span><div><b>Warmtepomp, vloerverwarming, ventilatie, zonnepanelen, thuisbatterij</b><small>${line}</small></div><button class="btn sm" data-act="tech">More detail</button></div></section>`;
+}
+
+const row = (b, small, end = '') => `<div class="ctl"><div class="tx"><b>${b}</b>${small ? `<small>${small}</small>` : ''}</div>${end ? `<div class="end">${end}</div>` : ''}</div>`;
+const permWords = (m) => ['See', m.use && 'Use', m.doors && 'Doors', m.alerts && 'Alerts', m.tech && 'Technical'].filter(Boolean).join(' · ');
+
+function settingsSheet() {
+  const btn = (l, cls = '') => `<button class="btn sm${cls}">${l}</button>`;
+  const members = Object.keys(MAY).filter((p) => !MAY[p].owner);
+  return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="House settings">
+    <div class="shd"><div><h2>House settings</h2><small>Only you see these</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
+    <div class="sbd">
+      <h3>Sources</h3>
+      ${row('Home Assistant · Thuis', down() ? `Not answering since ${LAST}` : 'Answering · 412 devices in 18 rooms', btn('Connection'))}
+      ${row('Victron GX', 'Read only · solar, battery and the grid', btn('Connection'))}
+      ${row('Add a source', 'Protect, or a device Whombat runs itself later', btn('Add'))}
+      <h3>Rooms and devices</h3>
+      ${row('18 rooms in 4 groups', 'Started from Home Assistant’s floors and areas', btn('Change'))}
+      ${row('3 devices to place', 'New in Home Assistant, not in a room yet', btn('Place'))}
+      ${row('2 switches need a word', 'Everyday, a door, or only you?', btn('Mark'))}
+      ${row('1 device gone', 'Missing from Home Assistant for 7 days', btn('Remove'))}
+      <h3>Comfort</h3>
+      ${row('Inside temperature', 'From Woonkamer and Keuken', btn('Change'))}
+      ${row('Temperature limits', 'Members set 16° to 23°', btn('Change'))}
+      <h3>People</h3>
+      ${row('Home Assistant users', '4 matched to people', btn('Check'))}
+      ${members.map((p) => row(PEOPLE[p].name, permWords(MAY[p]), btn('Change'))).join('')}
+      <p class="hint">What Dusty does for each of them follows their access in Settings → People.</p>
+      ${first() ? '' : `<h3>Room screens</h3>${row('Keuken', 'Lights, blinds, scenes and the driveway still', btn('Change'))}`}
+      <h3>This house</h3>
+      ${row('Remove House', 'Rooms, picks and permissions go; Home Assistant keeps everything', btn('Remove', ' danger'))}
+    </div></div>`;
+}
+
+function pickSheet() {
+  const p = who();
+  const all = [...ROOMS.map((r) => r.id), ...Object.keys(DEVICES).map((d) => `device:${d}`), ...DOORS.map((d) => `door:${d.id}`), 'tech', ...Object.keys(SCENES).map((s) => `scene:${s}`)];
+  const options = all.filter((k) => shown(k) && !FOR[p].includes(k));
+  return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="Add to For you">
+    <div class="shd"><div><h2>Add to For you</h2><small>${FOR[p].filter(shown).length} of 8</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
+    <div class="sbd">${options.map((k) => row(tileName(k), tileKind(k), `<button class="btn sm" data-act="pin" data-id="${k}">Pin</button>`)).join('')}</div></div>`;
 }
 
 function sheetHtml() {
   if (!state.sheet) return '';
+  if (state.sheet === 'settings') return settingsSheet();
+  if (state.sheet === 'pick') return pickSheet();
   if (state.sheet === 'tech') {
     return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="Technical">
       <div class="shd"><div><h2>Technical</h2><small>Verwarming</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
       <div class="sbd"><h3>Now</h3>
-        ${[['Warmtepomp', 'Heating · 3.1 kW'], ['Vloerverwarming', '34° supply · 8 zones open'], ['Ventilatie', 'Normal · 180 m³/h'], ['Zonnepanelen', '0.2 kW now · 9.4 kWh today'], ['Thuisbatterij', '64% · charging']].map(([a, b]) => `<div class="ctl"><div class="tx"><b>${a}</b><small>${b}</small></div></div>`).join('')}
-        <div class="asknote"><span class="dusty">D</span>Ask Dusty: “Why did the heat pump start at 16:00?”</div></div></div>`;
+        ${[['Warmtepomp', 'Heating · 3.1 kW'], ['Vloerverwarming', '34° supply · 8 zones open'], ['Ventilatie', 'Normal · 180 m³/h'], ['Zonnepanelen', '0.2 kW now · 9.4 kWh today'], ['Thuisbatterij', '64% · charging']].map(([a, b]) => row(a, b)).join('')}
+        ${owner() ? '<div class="asknote"><span class="dusty">D</span>Ask Dusty: “Why did the heat pump start at 16:00?”</div>' : ''}</div></div>`;
   }
   const r = room(state.sheet);
   const s = state.set[r.id];
-  const lights = r.lights.map((l, i) => `<div class="ctl"><div class="tx"><b>${l[0]}</b>${s.lights[i] ? `<small class="why">${WHY[`${r.id}:${i}`] || 'On just now · you'}</small>` : '<small>Off</small>'}</div>
-      <div class="end"><button class="sw" role="switch" aria-checked="${s.lights[i]}" aria-label="${l[0]}" data-act="light" data-id="${r.id}" data-i="${i}"></button></div></div>`).join('');
-  const covers = (r.covers || []).map((c) => `<div class="ctl"><div class="tx"><b>${c}</b><small>Open</small></div><div class="end"><button class="btn sm">Close</button><button class="btn sm">Stop</button></div></div>`).join('');
-  const clim = s.climate != null ? `<h3>Temperature</h3><div class="ctl"><div class="tx"><b>${deg(r.t)} now</b><small>Floor heating · set by Weekdays schedule</small></div>
-      <div class="end"><span class="stepper"><button data-act="temp" data-id="${r.id}" data-d="-0.5" aria-label="Lower">−</button><b>${s.climate.toFixed(1)}°</b><button data-act="temp" data-id="${r.id}" data-d="0.5" aria-label="Higher">+</button></span></div></div>` : '';
-  const extra = r.id === 'bijkeuken' ? `<h3>Freezer</h3><div class="ctl"><div class="tx"><b>−8°</b>${alertsOn() ? '<small style="color:var(--warn-text)">Warm since 14:20 · usually −18°</small>' : '<small>Usually −18°</small>'}</div></div>` : '';
-  const note = r.id === 'laadpaal' ? `<h3>Charging</h3><div class="ctl"><div class="tx"><b>7.4 kW</b><small>Started 17:30 · 9.6 kWh so far</small></div></div>` : '';
-  const irr = r.id === 'irrigatie' ? `<h3>Watering</h3><div class="ctl"><div class="tx"><b>Next run tomorrow 06:00</b><small>4 zones · 35 minutes</small></div>${mayFor().owner ? '<div class="end"><button class="btn sm">Skip</button></div>' : ''}</div>` : '';
+  const lights = r.lights.map((l, i) => `<div class="ctl"><div class="tx"><b>${l[0]}</b>${s.lights[i] ? `<small class="why">${WHY[`${r.id}:${i}`] || 'On since 18:42 · you'}</small>` : '<small>Off</small>'}</div>
+      ${canUse() ? `<div class="end"><button class="sw" role="switch" aria-checked="${s.lights[i]}" aria-label="${l[0]}" data-act="light" data-id="${r.id}" data-i="${i}"></button></div>` : ''}</div>`).join('');
+  const covers = (r.covers || []).map((c) => row(c, 'Open', canUse() ? '<button class="btn sm">Close</button><button class="btn sm">Stop</button>' : '')).join('');
+  // Members set the target within the owner's limits; the mode is the owner's.
+  const stepper = s.climate != null ? `<span class="stepper"><button data-act="temp" data-id="${r.id}" data-d="-0.5" aria-label="Lower">−</button><b>${s.climate.toFixed(1)}°</b><button data-act="temp" data-id="${r.id}" data-d="0.5" aria-label="Higher">+</button></span>` : '';
+  const clim = s.climate != null
+    ? `<h3>Temperature</h3>${row(`${deg(r.t)} now`, owner() || !canUse() ? 'Floor heating' : 'Floor heating · you can set 16° to 23°', canUse() ? stepper : `<span class="val">Set to ${s.climate.toFixed(1)}°</span>`)}
+      ${owner() ? row('Mode', 'Heat', `<button class="btn sm"${down() ? ' disabled' : ''}>Change</button>`) : ''}`
+    : '';
+  const extra = r.id === 'bijkeuken' ? `<h3>Freezer</h3><div class="ctl"><div class="tx"><b>−8°</b>${alertsOn() ? '<small style="color:var(--warn-text)">Warm since 14:20 · usually −18°</small>' : ''}</div></div>` : '';
+  const charge = r.id === 'laadpaal' ? `<h3>Charging</h3>${row('7.4 kW', 'Started 17:30 · 9.6 kWh so far')}` : '';
+  const irr = r.id === 'irrigatie'
+    ? (first()
+      ? `<h3>Watering</h3>${row('Off', 'Since 06:35 · 4 zones')}`
+      : `<h3>Watering</h3>${row('Next run tomorrow 06:00', '4 zones · 35 minutes', owner() ? '<button class="btn sm">Skip</button>' : '')}`)
+    : '';
   return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="${r.name}">
-    <div class="shd"><span class="ic" style="width:40px;height:40px;border-radius:11px;background:var(--sf2);display:grid;place-items:center">${ic(r.icon)}</span><div><h2>${r.name}</h2><small>${[r.g, deg(r.t)].filter(Boolean).join(' · ')}</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
-    <div class="sbd">${r.lights.length ? `<h3>Lights</h3>${lights}` : ''}${covers ? `<h3>Blinds and windows</h3>${covers}` : ''}${clim}${extra}${note}${irr}
-      ${who() === 'sam' ? `<div class="asknote"><span class="dusty">D</span>Ask Dusty about ${r.name}: “Turn everything off here at 23:00.”</div>` : ''}</div></div>`;
+    <div class="shd"><span class="ic" style="width:40px;height:40px;border-radius:11px;background:var(--sf2);display:grid;place-items:center">${ic(r.icon)}</span><div><h2>${r.name}</h2><small>${[r.g, deg(r.t), down() ? `Last heard ${LAST}` : ''].filter(Boolean).join(' · ')}</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
+    <div class="sbd${down() ? ' stale' : ''}">${r.lights.length ? `<h3>Lights</h3>${lights}` : ''}${covers ? `<h3>Blinds and windows</h3>${covers}` : ''}${clim}${extra}${charge}${irr}
+      ${owner() && !down() ? `<div class="asknote"><span class="dusty">D</span>Ask Dusty about ${r.name}: “Turn everything off here at 23:00.”</div>` : ''}</div></div>`;
 }
 
 function overlaysHtml() {
   let h = '';
   if (state.confirm) {
-    const d = DOORS.find((x) => x.id === state.confirm);
-    const verb = d.state === 'Locked' ? 'Unlock' : 'Open';
-    h += `<div class="scrim top" data-act="cancel"></div><div class="dialog" role="alertdialog" aria-label="${verb} ${d.name}"><h2>${verb} ${d.name}?</h2><p>${d.state === 'Locked' ? `${d.name} unlocks until you lock it again.` : `${d.name} opens now.`}</p>
-      <div class="row"><button class="btn" data-act="cancel">Cancel</button><button class="btn primary" data-act="doit" data-id="${d.id}">${verb}</button></div></div>`;
+    const d = DOORS.find((x) => x.id === state.confirm.id);
+    const unlock = state.confirm.a === 'unlock';
+    const verb = unlock ? 'Unlock' : 'Open';
+    h += `<div class="scrim top" data-act="cancel"></div><div class="dialog" role="alertdialog" aria-label="${verb} ${d.name}"><h2>${verb} ${d.name}?</h2><p>${unlock ? `${d.name} unlocks until someone locks it again.` : `${d.name} opens now.`}</p>
+      <div class="row"><button class="btn" data-act="cancel">Cancel</button><button class="btn primary" data-act="doit">${verb}</button></div></div>`;
   }
   if (state.toast) h += `<div class="toast" role="status">${state.toast}</div>`;
   return h;
 }
 
 function navHtml() {
+  const link = ([i, l], cur) => `<a href="#"${l === cur ? ' aria-current="page"' : ''}>${ic(i)}${l}${l === 'House' && alertsOn() ? '<span class="mk" aria-label="1 thing needs a look"></span>' : ''}</a>`;
+  if (!owner()) return [['chat', 'Chat'], ['house', 'House']].map((r) => link(r, 'House')).join('');
+  const setup = state.view === 'setup';
   const rows = [['chat', 'Chat'], ['inbox', 'Inbox'], ['house', 'House'], ['server', 'Servers'], ['plug', 'Connections'], ['zap', 'Automations'], ['coins', 'Finance'], ['folder', 'Files'], ['lock', 'Vault']];
-  return rows.map(([i, l]) => `<a href="#"${l === 'House' ? ' aria-current="page"' : ''}>${ic(i)}${l}${l === 'House' && alertsOn() ? '<span class="mk" aria-label="1 thing needs a look"></span>' : ''}</a>`).join('');
+  // Before a house exists there is no House in the menu; setting one up starts from a connection's page.
+  return rows.filter(([, l]) => !(setup && l === 'House')).map((r) => link(r, setup ? 'Connections' : 'House')).join('');
+}
+
+function setupHtml() {
+  const kinds = [['everyday', 'Everyday'], ['door', 'Door'], ['owner', 'Only me']];
+  return `<div class="hhead"><div><h1>Set up House</h1><div class="sum"><span>Rooms and devices from what you already connected</span></div></div></div>
+    <div class="hbody setup">
+      <section><div class="sh"><h2>Sources</h2></div><div class="rlist">${SETUP_SOURCES.map(([n, l], i) => `<div class="ctl pad"><div class="tx"><b>${n}</b><small>${l}</small></div><div class="end"><button class="sw" role="switch" aria-checked="${state.setup.sources[i]}" aria-label="${n}" data-act="src" data-i="${i}"></button></div></div>`).join('')}</div></section>
+      <section><div class="sh"><h2>Rooms and groups</h2><span>From Home Assistant’s floors and areas. Change them any time in House settings.</span></div>
+        ${GROUPS.map((g) => `<div class="grp">${g}</div><div class="chips">${ROOMS.filter((r) => r.g === g).map((r) => `<span class="chip">${r.name}</span>`).join('')}</div>`).join('')}</section>
+      <section><div class="sh"><h2>Needs a word from you</h2><span>Switches, buttons and covers Whombat can’t place by itself</span></div>
+        <div class="rlist">${SETUP_ASK.map((d) => `<div class="ctl pad"><div class="tx"><b>${d.name}</b><small>${d.room} · ${d.what}</small></div><div class="end"><span class="pick" role="radiogroup" aria-label="${d.name}">${kinds.map(([v, l]) => `<button role="radio" aria-checked="${state.setup.picks[d.id] === v}" data-act="mark" data-id="${d.id}" data-v="${v}">${l}</button>`).join('')}</span></div></div>`).join('')}</div>
+        <p class="hint">Until you choose, only you can use them. Anything named like a gate, a door or a lock starts as a door.</p></section>
+      <div class="row end"><button class="btn" data-act="setupcancel">Not now</button><button class="btn primary" data-act="setupdone">Set up House</button></div>
+    </div>`;
 }
 
 function webHtml() {
-  return `<div class="app web" data-theme="${state.theme}">
-    <div class="shell">
-      <aside class="side" aria-label="Sidebar">
-        <div class="burrow"><i>W</i>Thuis</div>
-        <nav class="nav" aria-label="Whombat">${navHtml()}</nav>
-        <h3>Chats</h3>
-        <a class="conv" href="#">Why did the heat pump start early?</a>
-        <a class="conv" href="#">Garden lights on my page</a>
-        <div class="me"><span class="av" style="${PEOPLE.sam.av}">S</span>Sam</div>
-      </aside>
-      <main class="pane">
+  const person = who();
+  const p = PEOPLE[person];
+  const side = owner()
+    ? '<h3>Chats</h3><a class="conv" href="#">Why did the heat pump start early?</a><a class="conv" href="#">Garden lights on my page</a>'
+    : '<h3>Channels</h3><a class="conv" href="#"># Gezin</a><a class="conv" href="#"># Boodschappen</a>';
+  const page = state.view === 'setup' ? setupHtml() : `
         <div class="hhead"><div><h1>House</h1>${summaryHtml()}</div>
-          <div class="hacts"><span class="ask">${'<span class="dusty">D</span>'}Ask Dusty about the house…</span><button class="btn sq" aria-label="House settings" data-act="settings">${ic('gear')}</button></div></div>
+          ${owner() ? `<div class="hacts"><span class="ask"><span class="dusty">D</span>Ask Dusty about the house…</span><button class="btn sq" aria-label="House settings" data-act="settings">${ic('gear')}</button></div>` : ''}</div>
         <div class="hbody">
-          ${forYouHtml('sam', false)}
+          ${sourceHtml()}
+          ${forYouHtml(person, false)}
           ${alertHtml()}
           ${peopleHtml()}
           ${roomsHtml()}
           ${doorsHtml()}
           ${techHtml()}
-        </div>
-      </main>
+        </div>`;
+  return `<div class="app web" data-theme="${state.theme}">
+    <div class="shell">
+      <aside class="side" aria-label="Sidebar">
+        <div class="burrow"><i>W</i>Thuis</div>
+        <nav class="nav" aria-label="Whombat">${navHtml()}</nav>
+        ${side}
+        <div class="me"><span class="av" style="${p.av}">${p.init}</span>${p.name}</div>
+      </aside>
+      <main class="pane">${page}</main>
     </div>
     ${sheetHtml()}${overlaysHtml()}
   </div>`;
 }
 
 function phoneHtml(person) {
-  const p = PEOPLE[person];
   const rooms = GROUPS.map((g) => `<div class="grp">${g}</div><div class="rlist">${ROOMS.filter((r) => r.g === g).map((r) => {
     const n = onCount(r.id);
-    return `<button class="rrow" data-act="room" data-id="${r.id}"><span class="ic" style="width:32px;height:32px;border-radius:9px;background:${n ? 'var(--lit-dot)' : 'var(--sf2)'};color:${n ? 'var(--lit-dot-ink)' : 'var(--ink2)'};display:grid;place-items:center">${ic(r.icon)}</span>
+    return `<button class="rrow${down() ? ' stale' : ''}" data-act="room" data-id="${r.id}"><span class="ic" style="width:32px;height:32px;border-radius:9px;background:${n ? 'var(--lit-dot)' : 'var(--sf2)'};color:${n ? 'var(--lit-dot-ink)' : 'var(--ink2)'};display:grid;place-items:center">${ic(r.icon)}</span>
       <span><b>${r.name}</b><small class="${n ? 'lit' : ''}">${roomLine(r)}</small></span><span class="tmp">${deg(r.t)}</span></button>`;
   }).join('')}</div>`).join('');
   const caption = {
-    sam: ['Sam on the phone', 'The owner’s phone gets House as a tab of its own, between Inbox and Automations.', ['The web page’s sections in one column', 'House settings at the top of the page', 'Technical folded at the bottom']],
-    anna: ['Anna on the phone', first() ? 'Anna’s row starts with the office, the kitchen and the garden watering, plus the gate that opens every day.' : 'Anna’s row starts with the office, the kitchen, the garden watering and both scenes, plus the gate that opens every day.', ['Chat, House and Settings, nothing else of Whombat', first() ? 'Opens the gate with a confirm' : 'Sees the freezer line too', 'No technical part']],
-    mara: ['Mara on the phone', first() ? 'Mara’s own room first: lights, blinds and temperature. Then the kids’ bathroom and the chill room.' : 'Mara’s own room first: lights, blinds and temperature. Then the kids’ bathroom, the chill room and Goedenavond.', ['No doors or gates: you didn’t give Mara doors', 'No alerts about the freezer or the heating', first() ? 'Uses lights, blinds and temperature' : 'Shares Home or Away']],
+    sam: ['Sam on the phone', 'The owner’s phone gets House as a tab of its own, between Inbox and Automations.', ['The web page’s sections in one column, in the same order', 'House settings behind the gear in the first row', 'Technical folded at the bottom']],
+    anna: ['Anna on the phone', `Sam picked the office, the kitchen, the reading lamp and the watering for Anna${first() ? '' : ', with both scenes'}, plus the gate that opens every day.`, ['Chat, House and Settings, nothing else of Whombat', 'Opens the gate after a confirm', first() ? 'No technical part' : 'Sees the freezer line too']],
+    mara: ['Mara on the phone', `Mara’s own room first: lights, blinds and temperature. Then the kids’ bathroom${first() ? ' and the chill room' : ', the chill room and Goedenavond'}.`, ['No doors or gates: Sam didn’t give Mara doors', 'No alerts about the freezer or the heating', 'Sets the temperature within Sam’s limits']],
     tijn: ['Tijn on the phone', 'Tijn’s room, the kids’ bathroom, the chill room and the attic.', [first() ? 'No People yet in the first milestone' : 'Doesn’t share where they are, and the page says so', 'Same rooms as everyone, with Tijn’s own row on top', 'Uses lights, blinds and temperature; doors and gates don’t show']],
+    noor: ['Noor on the phone', `Noor may only look: the rooms, which lights are on and the temperatures${first() ? '' : ', and who is home'}.`, ['No switches, buttons or steppers', 'No doors, alerts or technical part', 'Changes their own row like everyone']],
   }[person];
+  const sec = (h) => (h ? `<section class="hsec">${h.replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>` : '');
   return `<div class="phonewrap">
     <div class="app phone" data-theme="${state.theme}">
       <div class="pstatus"><span>18:42</span><span>●●●● 5G ▮</span></div>
+      <div class="ptop"><button class="ib" aria-label="Places">${ic('menu')}</button><b>House</b><button class="ib" aria-label="Search">${ic('search')}</button></div>
       <div class="pscroll">
-        <div class="phead">${person === 'sam' ? `<button class="btn sq pgear" aria-label="House settings" data-act="settings">${ic('gear')}</button>` : ''}<h1>House</h1>${summaryHtml(true)}</div>
+        <div class="phead">${summaryHtml(true)}${owner() ? `<button class="btn sq pgear" aria-label="House settings" data-act="settings">${ic('gear')}</button>` : ''}</div>
+        ${down() ? `<div class="hsec">${sourceHtml()}</div>` : ''}
         ${forYouHtml(person, true)}
         ${alertsOn() ? `<div class="hsec">${alertHtml()}</div>` : ''}
+        ${sec(peopleHtml())}
         <section class="hsec"><div class="sh"><h2>Rooms</h2></div>${rooms}</section>
-        ${mayFor().doors ? `<section class="hsec">${doorsHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>` : ''}
-        ${first() ? '' : `<section class="hsec">${peopleHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>`}
-        ${mayFor().tech ? `<section class="hsec">${techHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>` : ''}
+        ${sec(doorsHtml())}
+        ${sec(techHtml())}
       </div>
-      <nav class="ptabs" aria-label="Tabs">${person === 'sam'
+      <nav class="ptabs" aria-label="Tabs">${owner()
         ? `<a href="#">${ic('chat')}Chat</a><a href="#">${ic('inbox')}Inbox</a><a href="#" aria-current="page">${ic('house')}House</a><a href="#">${ic('zap')}Automations</a><a href="#">${ic('gear')}Settings</a>`
         : `<a href="#">${ic('chat')}Chat</a><a href="#" aria-current="page">${ic('house')}House</a><a href="#">${ic('gear')}Settings</a>`}</nav>
       ${sheetHtml()}${overlaysHtml()}
@@ -593,10 +785,12 @@ function wallHtml() {
 
 const stage = document.getElementById('stage');
 function render() {
-  stage.innerHTML = state.view === 'sam' ? webHtml() : state.view === 'wall' ? wallHtml() : phoneHtml(who());
+  stage.innerHTML = state.view === 'wall' ? wallHtml() : WEB.includes(state.view) ? webHtml() : phoneHtml(who());
   document.querySelector('#seg-view [data-v="wall"]').disabled = first();
-  for (const [id, key] of [['seg-view', 'view'], ['seg-step', 'step'], ['seg-theme', 'theme']]) {
-    document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state[key])));
+  document.querySelectorAll('#seg-src button').forEach((b) => { b.disabled = state.view === 'setup' || state.view === 'wall'; });
+  const current = { view: state.view, step: state.step, src: state.down ? 'down' : 'on', theme: state.theme };
+  for (const [id, key] of [['seg-view', 'view'], ['seg-step', 'step'], ['seg-src', 'src'], ['seg-theme', 'theme']]) {
+    document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === current[key])));
   }
   fit();
 }
@@ -612,26 +806,40 @@ function fit() {
 window.addEventListener('resize', fit);
 let toastTimer;
 function toast(msg) { state.toast = msg; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { state.toast = null; render(); }, 2200); }
+function doDoor(id, a) {
+  const d = DOORS.find((x) => x.id === id);
+  doorState[id] = { open: 'Open', close: 'Closed', lock: 'Locked', unlock: 'Unlocked' }[a];
+  toast({ open: `${d.name} is opening`, close: `${d.name} is closing`, lock: `${d.name} is locked`, unlock: `${d.name} is unlocked` }[a]);
+}
+const reset = () => { state.sheet = null; state.confirm = null; state.edit = false; };
 
-document.getElementById('seg-view').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.view = b.dataset.v; state.sheet = null; state.confirm = null; render(); } });
-document.getElementById('seg-step').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.step = b.dataset.v; if (state.step === '1' && state.view === 'wall') state.view = 'sam'; state.sheet = null; state.confirm = null; render(); } });
+document.getElementById('seg-view').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.view = b.dataset.v; reset(); render(); } });
+document.getElementById('seg-step').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.step = b.dataset.v; if (state.step === '1' && state.view === 'wall') state.view = 'sam'; reset(); render(); } });
+document.getElementById('seg-src').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.down = b.dataset.v === 'down'; state.confirm = null; render(); } });
 document.getElementById('seg-theme').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.theme = b.dataset.v; render(); } });
 stage.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const { act, id } = el.dataset;
-  if (act === 'all') { e.stopPropagation(); const s = state.set[id]; const on = s.lights.some(Boolean); s.lights = s.lights.map(() => !on); render(); return; }
+  if (act === 'all') { const s = state.set[id]; const on = s.lights.some(Boolean); s.lights = s.lights.map(() => !on); render(); return; }
   if (act === 'room') { state.sheet = id; render(); return; }
   if (act === 'tech') { state.sheet = 'tech'; render(); return; }
+  if (act === 'settings') { state.sheet = 'settings'; render(); return; }
   if (act === 'close') { state.sheet = null; render(); return; }
   if (act === 'light') { const i = Number(el.dataset.i); state.set[id].lights[i] = !state.set[id].lights[i]; render(); return; }
-  if (act === 'temp') { const s = state.set[id]; s.climate = Math.round((s.climate + Number(el.dataset.d)) * 2) / 2; render(); return; }
-  if (act === 'door') { state.confirm = id; render(); return; }
+  if (act === 'temp') { const s = state.set[id]; s.climate = Math.min(23, Math.max(16, Math.round((s.climate + Number(el.dataset.d)) * 2) / 2)); render(); return; }
+  if (act === 'door') { const a = el.dataset.a; if (ASKS_FIRST.includes(a)) { state.confirm = { id, a }; render(); } else doDoor(id, a); return; }
   if (act === 'cancel') { state.confirm = null; render(); return; }
-  if (act === 'doit') { state.confirm = null; const dd = DOORS.find((d) => d.id === id); const lockable = dd.state === 'Locked'; doorState[id] = lockable ? 'Unlocked' : 'Open'; toast(`${dd.name} ${lockable ? 'is unlocked' : 'is opening'}`); return; }
+  if (act === 'doit') { const c = state.confirm; state.confirm = null; doDoor(c.id, c.a); return; }
   if (act === 'scene') { toast(`${id} is on`); return; }
-  if (act === 'settings') { toast('House settings: sources, rooms and groups, devices to place, members’ permissions, room screens'); return; }
-  if (act === 'edit') { toast('Pick what goes in your row, or ask Dusty'); return; }
+  if (act === 'edit') { state.edit = !state.edit; render(); return; }
+  if (act === 'unpin') { const p = who(); FOR[p] = FOR[p].filter((k) => k !== id); render(); return; }
+  if (act === 'pick') { state.sheet = 'pick'; render(); return; }
+  if (act === 'pin') { const p = who(); if (FOR[p].filter(shown).length < 8) FOR[p].push(id); state.sheet = null; render(); return; }
+  if (act === 'src') { const i = Number(el.dataset.i); state.setup.sources[i] = !state.setup.sources[i]; render(); return; }
+  if (act === 'mark') { state.setup.picks[id] = el.dataset.v; render(); return; }
+  if (act === 'setupdone') { state.view = 'sam'; reset(); toast('House is ready'); return; }
+  if (act === 'setupcancel') { toast('You can set it up later from the connection’s page'); return; }
 });
 render();
 </script>
