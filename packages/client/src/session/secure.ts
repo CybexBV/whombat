@@ -281,6 +281,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
             channel: m.channel,
             direct: m.direct ?? null,
             edition: editionOf(m.edition),
+            screenKind: m.screenKind ?? null,
           },
           maxDataBytes: Math.min(m.limits.maxDataBytes, SESSION_MAX_DATA_BYTES),
           initialCredit: m.limits.initialStreamCredit ?? SESSION_INITIAL_STREAM_CREDIT,

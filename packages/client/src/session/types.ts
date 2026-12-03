@@ -121,6 +121,8 @@ export interface SessionInfo {
    * relay, control, remote help, licence or phone push, so the apps leave those out (`editionHas`; AP-5400).
    */
   edition: Edition;
+  /** Which kind of display this endpoint is enrolled as (`desk` or House `room`), or null for normal devices. */
+  screenKind?: 'desk' | 'room' | null;
 }
 
 /** Capabilities of session protocol 1.0 (`@whombat/protocol` `CAPABILITIES`). */
