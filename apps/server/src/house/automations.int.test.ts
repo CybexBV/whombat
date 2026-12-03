@@ -8,6 +8,7 @@
  * stand-ins that answer like the real ones, so no device is ever touched.
  */
 import {
+  type AgentHouseContext,
   type AutomationDefinitionInput,
   encodeNativeCapabilityId,
   type HouseCapabilityState,
@@ -15,6 +16,7 @@ import {
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { AgentAuth } from '../auth/agent-tokens';
 import { publishAutomationDraft, saveAutomationDraft, setAutomationEnabled } from '../automations/commands';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { loadAutomationRow, toAutomation } from '../automations/store';
@@ -34,6 +36,7 @@ import {
   houses,
   messages,
 } from '../db/schema/index';
+import { callTool } from '../mcp/server';
 import { IDS, useAutomationWorld } from '../test/automations';
 import {
   houseAutomationForeignStep,
@@ -688,5 +691,37 @@ describe('house automations', () => {
       .from(events)
       .where(eq(events.type, 'house.automation.watch_on'));
     expect(logged.length).toBeGreaterThan(0);
+  });
+
+  it('lets Dusty read the house and draft a house automation with its real ids', async () => {
+    const dispatchId = await w.turn(IDS.dusty, IDS.dmDusty);
+    const auth: AgentAuth = { dispatchId, agentId: IDS.dusty, burrowId: w.burrowId };
+    const read = (await callTool(w.services, auth, 'automation_read', {})).structuredContent as {
+      house?: AgentHouseContext;
+      guide: string;
+    };
+    const hall = read.house?.devices.find((d) => d.deviceId === HALL.device);
+    expect(hall).toMatchObject({
+      engine: 'native',
+      roomName: 'Hall',
+      capabilities: [expect.objectContaining({ capabilityId: HALL.cap, kind: 'light' })],
+    });
+    expect(read.house?.people.map((p) => p.principalId)).toContain(IDS.mara);
+    expect(read.guide).toContain('definition.house');
+
+    const drafted = await callTool(w.services, auth, 'draft_automation', {
+      name: 'Hall light at sunset',
+      definition: { ...def(program(HALL.device, HALL.cap)), conversationId: IDS.dmDusty },
+    });
+    expect(drafted.structuredContent).toMatchObject({ problems: [], planId: expect.stringMatching(/^apl_/) });
+    // A siren outside an alarm comes back as a problem, without a card.
+    const siren = await callTool(w.services, auth, 'draft_automation', {
+      name: 'Siren at sunset',
+      definition: { ...def(program(SIREN.device, SIREN.cap)), conversationId: IDS.dmDusty },
+    });
+    expect(siren.structuredContent).toMatchObject({
+      planId: null,
+      problems: [expect.stringContaining('siren')],
+    });
   });
 });

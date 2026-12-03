@@ -38,14 +38,12 @@ import {
   approvals,
   automations,
   automationVersions,
-  burrows,
   houseAutomationDeadlines,
   houseAutomations,
   houseHelpers,
   houseSources,
   houses,
 } from '../db/schema/index';
-import { placeOfBurrow } from '../place/store';
 import type { Services } from '../services';
 import {
   houseAutomationDeadlineAlert,
@@ -59,6 +57,7 @@ import {
 } from './automations-commands';
 import {
   type HouseAutomationCatalog,
+  houseSpotOf,
   loadHouseAutomationCatalog,
   placeHouseProgram,
 } from './automations-lookup';
@@ -656,14 +655,8 @@ export class HouseAutomationsService {
     });
   }
 
-  async #spotOf(burrowId: string): Promise<HouseSpot | null> {
-    const [b] = await this.services.db
-      .select({ place: burrows.place, timeZone: burrows.timeZone })
-      .from(burrows)
-      .where(eq(burrows.id, burrowId));
-    if (!b) return null;
-    const place = placeOfBurrow(b);
-    return place ? { lat: place.lat, lon: place.lon, timeZone: b.timeZone } : null;
+  #spotOf(burrowId: string): Promise<HouseSpot | null> {
+    return houseSpotOf(this.services.db, burrowId);
   }
 
   /** A state the server engine should see: a source told us its states changed. */

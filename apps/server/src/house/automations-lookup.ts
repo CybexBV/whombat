@@ -24,11 +24,13 @@ import {
   type HouseSceneDefinition,
   type HouseSequenceDefinition,
   type HouseServiceCapabilityMapping,
+  type HouseSpot,
   type HouseTempUnit,
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
+  burrows,
   houseAutomationState,
   houseCapabilities,
   houseDevices,
@@ -38,6 +40,7 @@ import {
   houseSources,
   houses,
 } from '../db/schema/index';
+import { placeOfBurrow } from '../place/store';
 import type { Services } from '../services';
 import { houseServiceFor } from './service';
 
@@ -66,6 +69,20 @@ export interface HouseAutomationCatalog {
   sequences: Map<string, HouseSequenceDefinition>;
   scenes: Map<string, HouseSceneDefinition>;
   lookup: HouseAllowlistLookup & HousePlacementLookup;
+}
+
+/**
+ * The house's spot for sun times: the box's own place and time zone, so the person sets it once for Whombat and the
+ * house follows. Null until the box has a place.
+ */
+export async function houseSpotOf(db: Db | Tx, burrowId: string): Promise<HouseSpot | null> {
+  const [b] = await db
+    .select({ place: burrows.place, timeZone: burrows.timeZone })
+    .from(burrows)
+    .where(eq(burrows.id, burrowId));
+  if (!b) return null;
+  const place = placeOfBurrow(b);
+  return place ? { lat: place.lat, lon: place.lon, timeZone: b.timeZone } : null;
 }
 
 function capKey(deviceId: string, capabilityId: string): string {
