@@ -78,8 +78,8 @@ export const FinancePackageFileSource = z.discriminatedUnion('kind', [
     originalName: z.string(),
     folder: z.enum(['purchases', 'sales', 'receipts', 'other', 'imports']),
     day: FinanceDate,
-    firstSource: z.enum(['upload', 'mail', 'import']),
-    receivedAt: z.string(),
+    firstSource: z.enum(['upload', 'mail', 'import']).nullable(),
+    receivedAt: z.string().nullable(),
     sources: z.array(
       z.object({
         source: z.enum(['upload', 'mail', 'import']),

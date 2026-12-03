@@ -32,6 +32,30 @@ const HEIF_BRANDS = new Set([
 
 const META_MAX_BYTES = 4 * 1024 * 1024;
 
+/** Top-level boxes allowed in a still HEIF file; anything else (udta, moov, unknown) fails closed. */
+const TOP_LEVEL_KEEP = new Set(['ftyp', 'meta', 'mdat', 'free', 'skip', 'pdin', 'uuid']);
+
+/** Child boxes allowed inside `meta`; anything that can hold metadata (xml , bxml, uuid, udta, unknown) fails closed. */
+const META_KEEP = new Set([
+  'hdlr',
+  'pitm',
+  'dinf',
+  'iloc',
+  'iinf',
+  'iref',
+  'iprp',
+  'idat',
+  'grpl',
+  'free',
+  'skip',
+]);
+
+/** Known image/derived item types in `iinf`; Exif and XMP are cleared, unknown item types fail closed. */
+const HEIF_ITEM_KEEP = new Set(['hvc1', 'av01', 'avc1', 'vvc1', 'grid', 'iden', 'iovl', 'tmap']);
+
+/** Box types that can smuggle metadata if nested inside `iprp` / `ipco`. */
+const FORBIDDEN_NESTED = new Set(['xml ', 'bxml', 'uuid', 'udta']);
+
 /** Byte ranges `[start, end)` of the file to clear, and the file's length when planned. */
 export interface HeifPlan {
   ranges: [number, number][];
@@ -42,6 +66,7 @@ export interface HeifPlan {
 export function isHeif(head: Buffer): boolean {
   if (head.length < 12 || head.toString('latin1', 4, 8) !== 'ftyp') return false;
   const size = head.readUInt32BE(0);
+  if (size < 12) return false;
   if (HEIF_BRANDS.has(head.toString('latin1', 8, 12))) return true;
   const end = Math.min(head.length, size);
   for (let at = 16; at + 4 <= end; at += 4) {
@@ -147,39 +172,53 @@ function childBoxes(b: Buffer, from: number, to: number): ChildBox[] {
   return out;
 }
 
-/** The ids of the `meta` box's Exif and XMP items. */
+/** The ids of the `meta` box's Exif and XMP items; rejects unknown versions, `uri `, non-image `mime`, and unknown types. */
 function metadataItems(b: Buffer, iinf: ChildBox): Set<number> {
   const r = new BoxBytes(b, iinf.start, iinf.end);
   const version = r.u8();
   r.u8();
   r.u16(); // flags
-  if (version === 0) r.u16();
-  else r.u32(); // entry count: the `infe` boxes that follow say it too
+  if (version > 1) throw new CannotClean('An unknown iinf version.');
+  const entryCount = version === 0 ? r.u16() : r.u32();
+  const boxes = childBoxes(b, r.at, iinf.end);
+  if (boxes.length !== entryCount) throw new CannotClean('An iinf entry count does not match its boxes.');
   const ids = new Set<number>();
-  for (const infe of childBoxes(b, r.at, iinf.end)) {
-    if (infe.type !== 'infe') continue;
+  for (const infe of boxes) {
+    if (infe.type !== 'infe') throw new CannotClean('An unknown box inside iinf.');
     const e = new BoxBytes(b, infe.start, infe.end);
     const v = e.u8();
     e.u8();
     e.u16();
+    if (v > 3) throw new CannotClean('An unknown infe version.');
     let id: number;
+    let protectionIndex: number;
     let type: string;
     let contentType = '';
     if (v >= 2) {
       id = v === 2 ? e.u16() : e.u32();
-      e.u16(); // protection index
+      protectionIndex = e.u16();
       type = e.fourcc();
       e.cstring(); // item name
       if (type === 'mime') contentType = e.cstring();
     } else {
       id = e.u16();
-      e.u16();
+      protectionIndex = e.u16();
       e.cstring();
       contentType = e.cstring();
       type = 'mime';
     }
-    if (type === 'Exif' || (type === 'mime' && contentType.toLowerCase().startsWith('application/rdf+xml')))
+    if (protectionIndex !== 0) throw new CannotClean('A protected HEIF item.');
+    if (type === 'Exif') {
       ids.add(id);
+    } else if (type === 'mime') {
+      const media = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+      if (media === 'application/rdf+xml') ids.add(id);
+      else if (!media.startsWith('image/')) throw new CannotClean('A HEIF mime item Whombat doesn’t follow.');
+    } else if (type === 'uri ') {
+      throw new CannotClean('A HEIF uri item Whombat doesn’t follow.');
+    } else if (!HEIF_ITEM_KEEP.has(type)) {
+      throw new CannotClean('An unknown HEIF item type.');
+    }
   }
   return ids;
 }
@@ -204,17 +243,23 @@ function itemRanges(
   const indexSize = version === 1 || version === 2 ? more & 0x0f : 0;
   const count = version < 2 ? r.u16() : r.u32();
   const ranges: [number, number][] = [];
+  const found = new Set<number>();
   for (let i = 0; i < count; i++) {
     const id = version < 2 ? r.u16() : r.u32();
     const method = version === 1 || version === 2 ? r.u16() & 0x0f : 0;
     const dataReference = r.u16();
+    if (dataReference !== 0) throw new CannotClean('A HEIF item with a data reference.');
     const base = r.sized(baseOffsetSize);
     const extents = r.u16();
+    if (ids.has(id)) {
+      found.add(id);
+      if (extents === 0) throw new CannotClean('A metadata item without extents.');
+    }
     for (let x = 0; x < extents; x++) {
       if (indexSize > 0) r.sized(indexSize);
       const offset = r.sized(offsetSize);
       const length = r.sized(lengthSize);
-      if (!ids.has(id) || dataReference !== 0) continue;
+      if (!ids.has(id)) continue;
       if (length === 0) throw new CannotClean('A metadata item without a length.');
       if (method === 0) ranges.push([base + offset, base + offset + length]);
       else if (method === 1 && idatStart !== null)
@@ -222,20 +267,59 @@ function itemRanges(
       else throw new CannotClean('A metadata item placed in a way Whombat doesn’t follow.');
     }
   }
+  for (const id of ids) {
+    if (!found.has(id)) throw new CannotClean('A metadata item missing from iloc.');
+  }
   return ranges;
+}
+
+/** Verifies `iprp` carries only item property containers/associations, with no nested metadata boxes. */
+function checkIprp(b: Buffer, iprp: ChildBox): void {
+  for (const child of childBoxes(b, iprp.start, iprp.end)) {
+    if (child.type === 'ipco') {
+      for (const prop of childBoxes(b, child.start, child.end)) {
+        if (FORBIDDEN_NESTED.has(prop.type)) throw new CannotClean('A metadata box inside ipco.');
+      }
+    } else if (child.type !== 'ipma' && child.type !== 'free' && child.type !== 'skip') {
+      throw new CannotClean('An unknown box inside iprp.');
+    }
+  }
 }
 
 /** The ranges of the `meta` box's Exif and XMP items, from its payload read whole (`start` = its offset in the file). */
 function metaRanges(payload: Buffer, start: number): [number, number][] {
-  // `meta` is a full box: version and flags come first.
+  // `meta` is a full box: version (0) and flags come first.
+  if (payload.length < 4) throw new CannotClean('A HEIF meta box ends early.');
+  if (payload[0] !== 0) throw new CannotClean('An unknown HEIF meta version.');
   const children = childBoxes(payload, 4, payload.length);
-  const iinf = children.find((c) => c.type === 'iinf');
-  if (!iinf) return [];
-  const ids = metadataItems(payload, iinf);
-  if (ids.size === 0) return [];
-  const iloc = children.find((c) => c.type === 'iloc');
-  if (!iloc) throw new CannotClean('Metadata items without their places.');
-  const idat = children.find((c) => c.type === 'idat');
+  let iinf: ChildBox | null = null;
+  let iloc: ChildBox | null = null;
+  let idat: ChildBox | null = null;
+  for (const c of children) {
+    if (!META_KEEP.has(c.type))
+      throw new CannotClean(`A HEIF meta child box Whombat doesn’t follow: ${c.type}.`);
+    if (c.type === 'hdlr' && (c.end - c.start < 4 || payload[c.start] !== 0))
+      throw new CannotClean('An unknown hdlr version.');
+    if (c.type === 'pitm' && (c.end - c.start < 4 || (payload[c.start] ?? 0) > 1))
+      throw new CannotClean('An unknown pitm version.');
+    if (c.type === 'iref' && (c.end - c.start < 4 || (payload[c.start] ?? 0) > 1))
+      throw new CannotClean('An unknown iref version.');
+    if (c.type === 'iprp') checkIprp(payload, c);
+    if (c.type === 'iinf') {
+      if (iinf) throw new CannotClean('More than one iinf box.');
+      iinf = c;
+    } else if (c.type === 'iloc') {
+      if (iloc) throw new CannotClean('More than one iloc box.');
+      iloc = c;
+    } else if (c.type === 'idat') {
+      if (idat) throw new CannotClean('More than one idat box.');
+      idat = c;
+    }
+  }
+  const ids = iinf ? metadataItems(payload, iinf) : new Set<number>();
+  if (ids.size > 0 && !iloc) throw new CannotClean('Metadata items without their places.');
+  if (!iloc) return [];
+  // Always parse `iloc` so an item with `dataReference !== 0` or an unknown version fails closed even without Exif/XMP.
   return itemRanges(payload, iloc, ids, idat ? start + idat.start : null);
 }
 
@@ -245,6 +329,7 @@ export async function planHeif(source: ByteSource): Promise<HeifPlan> {
   try {
     const ranges: [number, number][] = [];
     let meta: [number, number][] | null = null;
+    let sawFtyp = false;
     for (;;) {
       const at = reader.position;
       const head = await reader.readUpTo(8);
@@ -264,7 +349,13 @@ export async function planHeif(source: ByteSource): Promise<HeifPlan> {
       const toEnd = size === 0;
       if (!toEnd && size < header) throw new CannotClean('A HEIF box is shorter than its header.');
       const payload = toEnd ? Number.MAX_SAFE_INTEGER : size - header;
-      if (type === 'moov') throw new CannotClean('An image sequence keeps metadata Whombat doesn’t follow.');
+      if (!TOP_LEVEL_KEEP.has(type))
+        throw new CannotClean(`A HEIF top-level box Whombat doesn’t follow: ${type}.`);
+      if (type === 'ftyp') {
+        if (toEnd) throw new CannotClean('A HEIF ftyp box without a length.');
+        sawFtyp = true;
+      }
+      if (type === 'pdin' && toEnd) throw new CannotClean('A HEIF pdin box without a length.');
       if (type === 'meta') {
         if (meta || toEnd || payload > META_MAX_BYTES)
           throw new CannotClean('A HEIF meta box Whombat doesn’t follow.');
@@ -273,16 +364,18 @@ export async function planHeif(source: ByteSource): Promise<HeifPlan> {
         meta = metaRanges(bytes, at + header);
         continue;
       }
-      if (type === 'uuid' && !toEnd) {
-        // A vendor box at the top (XMP is kept in one in some files): its data after the 16-byte id is cleared.
+      if (type === 'uuid') {
+        // A final EOF-sized vendor box or malformed uuid fails closed; a fixed-size uuid clears its payload past the 16-byte id.
+        if (toEnd || payload < 16) throw new CannotClean('A HEIF uuid box Whombat doesn’t follow.');
         if (payload > 16) ranges.push([at + header + 16, at + size]);
       }
       const skipped = await reader.skipBytes(payload);
       if (toEnd) break;
       if (skipped < payload) throw new CannotClean('A HEIF box ends early.');
     }
+    if (!sawFtyp || meta === null) throw new CannotClean('A HEIF file without ftyp or meta.');
     const size = reader.position;
-    for (const r of meta ?? []) ranges.push(r);
+    for (const r of meta) ranges.push(r);
     ranges.sort((a, b) => a[0] - b[0]);
     for (const [s, e] of ranges) {
       if (s < 0 || e > size || s >= e) throw new CannotClean('A metadata item lies outside the file.');

@@ -223,14 +223,15 @@ export function packageKit(m: ManagedTest, owner: () => TestSessionClient) {
     documentId: string;
     kind: string;
     status: string;
-    issueDate: string;
+    issueDate: string | null;
     invoiceNumber?: string | null;
     counterpartyId?: string | null;
     setAsideAt?: Date | null;
     duplicateOf?: string | null;
+    createdAt?: Date;
   }): Promise<string> {
     const id = newId('financeDossier');
-    const now = new Date('2027-02-01T10:00:00Z');
+    const now = opts.createdAt ?? new Date('2027-02-01T10:00:00Z');
     await m.t.services.db.insert(financeDossiers).values({
       id,
       burrowId: TEST_BURROW_ID,

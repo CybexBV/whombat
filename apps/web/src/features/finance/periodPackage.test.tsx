@@ -10,6 +10,8 @@
  */
 import { waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { FinanceAdministration } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
 import { FINANCE_ANSWERS_MINOR, FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
@@ -388,5 +390,78 @@ describe('ReportsTab period package menu', () => {
     const moreBtn = await within(reportBody).findByRole('button', { name: /meer/i });
     await user.click(moreBtn);
     expect(within(reportBody).getByRole('menuitem', { name: /periodepakket/i })).toBeTruthy();
+  });
+
+  it('lets an annual VAT filer pick and export a past quarter in Reports', async () => {
+    const user = userEvent.setup();
+    const saveSpy = vi.spyOn(saveBlobMod, 'saveBlob').mockImplementation(() => undefined);
+    const services = withProtocolMinor(fixtureServices({ finance: 'seeded' }), FINANCE_PERIOD_PACKAGE_MINOR);
+    const origCall = services.client.session.call.bind(services.client.session);
+    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      const res = await origCall(ep, input, options);
+      if (ep.id === api.finance.administrationsList.id && res.status === 200) {
+        const body = res.body as { administrations: FinanceAdministration[] };
+        return {
+          ...res,
+          body: {
+            ...body,
+            administrations: body.administrations.map((a) =>
+              a.id === HOLD ? { ...a, vatPeriod: 'year' as const } : a,
+            ),
+          },
+        };
+      }
+      return res;
+    });
+    const openSpy = vi.spyOn(services.client.session, 'openResource');
+
+    renderApp(`/finance/reports?admin=${HOLD}`, services);
+    const reportBody = await findReportBody();
+    const periodSelect = await within(reportBody).findByRole('combobox', { name: /period/i });
+    // Even in December, an annual filer can pick an older quarter such as Q1 2026 alongside the year.
+    await user.selectOptions(periodSelect, '2026-Q1');
+    const moreBtn = within(reportBody).getByRole('button', { name: /more/i });
+    await user.click(moreBtn);
+    const q1Item = within(reportBody).getByRole('menuitem', { name: /period package.*q1 2026/i });
+    expect(q1Item.getAttribute('data-export-package')).toBe('2026-Q1');
+
+    await user.click(q1Item);
+    await waitFor(() => expect(saveSpy).toHaveBeenCalledTimes(1));
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'export',
+        op: 'finance.exportsPackage',
+        input: {
+          params: { burrow: 'burrow-hq' },
+          query: { administrationId: HOLD, period: '2026-Q1' },
+        },
+      }),
+      expect.any(Object),
+    );
+  });
+
+  it('aborts the sink and never starts the download if Reports unmounts while openPackageSink is pending', async () => {
+    const user = userEvent.setup();
+    let resolveSink: (s: { write: () => void; close: () => void; abort: () => void }) => void = () => {};
+    vi.spyOn(periodPackageMod, 'openPackageSink').mockImplementation(
+      () => new Promise((resolve) => (resolveSink = resolve)),
+    );
+    const services = withProtocolMinor(fixtureServices({ finance: 'seeded' }), FINANCE_PERIOD_PACKAGE_MINOR);
+    const openSpy = vi.spyOn(services.client.session, 'openResource');
+    const view = renderApp(`/finance/reports?admin=${HOLD}`, services);
+
+    const reportBody = await findReportBody();
+    const moreBtn = await within(reportBody).findByRole('button', { name: /more/i });
+    await user.click(moreBtn);
+    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
+
+    // Leave Reports before the async OPFS sink opens.
+    view.unmount();
+    const sink = { write: vi.fn(), close: vi.fn(), abort: vi.fn() };
+    resolveSink(sink);
+
+    await waitFor(() => expect(sink.abort).toHaveBeenCalledTimes(1));
+    expect(sink.close).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
   });
 });

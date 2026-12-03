@@ -6,7 +6,7 @@
  *
  * The OPFS copy is the whole package unencrypted, so it doesn't stay: it is removed a minute after the browser was
  * handed it to save (as `saveBlob` keeps its link), when the download fails, and, for a copy a closed tab left, when
- * Reports next opens.
+ * Reports next opens after an hour.
  */
 import type { FinancePackageSink } from '@whombat/client/finance/react';
 import type { FinanceAdministration, PackagePeriodKey } from '@whombat/core';

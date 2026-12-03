@@ -55,6 +55,7 @@ import {
   financeReferenceBalances,
   financeReferenceVat,
 } from '../../db/schema/index';
+import { tServer } from '../../i18n/catalog';
 import { ApiError, badRequest } from '../../lib/errors';
 import type { FinanceArchive } from '../archive';
 import { openItems } from '../booking/facts';
@@ -117,6 +118,8 @@ export interface PeriodPackageSection {
 export interface PeriodPackageOptions {
   now?: Date;
   signal?: AbortSignal;
+  /** Locale for human-readable omission messages in `manifest.json` (defaults to English). */
+  locale?: string;
   /** The size of the pieces the ZIP is sent in (see `streamZip`). */
   pieceBytes?: number;
   journalPageRows?: number;
@@ -245,12 +248,17 @@ interface DifferenceExportRow {
 interface LiveComparisons {
   views: Map<string, FinanceComparison>;
   stored: Map<string, DifferenceRow[]>;
+  /** Periods Compare offers the business (plus the wrapper period a yearly filer needs). */
+  cadence: Set<string>;
+  /** Covered periods with accountant VAT figures stored directly on them. */
+  withVat: Set<string>;
 }
 
 /**
  * Reads Compare's view of each of the package's periods (`subPeriods`) as Compare would show it now, without writing:
- * a period with no figures of the accountant's, no stored differences and no import under way has nothing to show and
- * isn't compared. Every VAT period is compared, for its own `comparison.csv`.
+ * reference balances and waiting imports start a comparison only at Compare's cadence (plus the wrapper period a
+ * yearly filer needs), while stored differences and VAT figures count for every covered period. Every VAT period is
+ * also compared, for its own `comparison.csv`.
  */
 async function liveComparisons(
   tx: Db | Tx,
@@ -280,6 +288,19 @@ async function liveComparisons(
   const withVat = new Set(refVat.map((r) => r.period));
   const withBalances = new Set(refEnds.map((r) => String(r.end)));
   const vatKeys = new Set(bounds.vatPeriods.map((v) => v.period));
+  const cadence = new Set(
+    covered.filter(
+      (key) => periodKind(key) === admin.vatPeriod || (admin.vatPeriod === 'year' && vatKeys.has(key)),
+    ),
+  );
+  const waitingByEnd = new Map<string, boolean>();
+  const isWaiting = async (end: string): Promise<boolean> => {
+    const cached = waitingByEnd.get(end);
+    if (cached !== undefined) return cached;
+    const underway = (await referenceImportUnderway(tx, admin.id, end)) !== null;
+    waitingByEnd.set(end, underway);
+    return underway;
+  };
 
   const views = new Map<string, FinanceComparison>();
   for (const key of covered) {
@@ -289,26 +310,45 @@ async function liveComparisons(
       vatKeys.has(key) ||
       stored.has(key) ||
       withVat.has(key) ||
-      withBalances.has(end) ||
-      (await referenceImportUnderway(tx, admin.id, end)) !== null;
+      (cadence.has(key) && (withBalances.has(end) || (await isWaiting(end))));
     if (!compared) continue;
     const figures = await compareFigures(tx, admin, key);
     views.set(key, comparisonView(admin.id, key, figures, stored.get(key) ?? []));
   }
-  return { views, stored };
+  return { views, stored, cadence, withVat };
 }
 
 /**
  * The rows of `accountant/differences.csv`: what Compare shows open or explained now for each period, and a period
  * whose accountant's figures are half imported as waiting (its figures aren't compared until the import is done). A
- * difference that went away or was resolved isn't there; an explanation stays beside the figures it was given for.
+ * difference that went away or was resolved isn't there; an explanation stays beside the figures it was given for;
+ * account rows and waiting rows appear once per closing date (at Compare's cadence, never repeated on a wrapper or
+ * sub-period ending on the same day).
  */
 function differenceRows(live: LiveComparisons): DifferenceExportRow[] {
+  const ordered = [...live.views].sort(([a], [b]) => a.localeCompare(b));
+  const accountOwner = new Map<string, string>();
+  const waitingOwner = new Map<string, string>();
+  for (const [period] of ordered) {
+    if (!live.cadence.has(period)) continue;
+    const { to } = periodRange(period);
+    accountOwner.set(to, period);
+    waitingOwner.set(to, period);
+  }
+  for (const [period] of ordered) {
+    const { to } = periodRange(period);
+    const stored = live.stored.get(period) ?? [];
+    if (!accountOwner.has(to) && stored.some((d) => d.scope === 'account')) accountOwner.set(to, period);
+    if (!waitingOwner.has(to) && (stored.length > 0 || live.withVat.has(period)))
+      waitingOwner.set(to, period);
+  }
+
   const rows: DifferenceExportRow[] = [];
-  for (const [period, view] of [...live.views].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [period, view] of ordered) {
     const { from, to } = periodRange(period);
     const none = { explanation: null, explainedAt: null, earlierExplanation: null, earlierOurs: null };
     if (view.waiting) {
+      if (waitingOwner.get(to) !== period) continue;
       rows.push({
         period,
         from,
@@ -325,9 +365,11 @@ function differenceRows(live: LiveComparisons): DifferenceExportRow[] {
       });
       continue;
     }
+    const ownsAccounts = accountOwner.get(to) === period;
     const stored = new Map((live.stored.get(period) ?? []).map((d) => [`${d.scope} ${d.key}`, d]));
     for (const r of view.rows) {
       if (r.status !== 'open' && r.status !== 'explained') continue;
+      if (r.scope === 'account' && !ownsAccounts) continue;
       const d = stored.get(`${r.scope} ${r.key}`);
       const base = {
         period,
@@ -351,17 +393,17 @@ function differenceRows(live: LiveComparisons): DifferenceExportRow[] {
         });
         continue;
       }
-      // An explanation of figures that changed since: the figures it was for are known while the row still says
-      // explained (Compare not opened since); once Compare reopened it, only the words remain.
-      const earlierFor = d?.status === 'explained';
+      // An explanation of figures that changed since: read the figures saved with the explanation itself,
+      // never the row's current `ours`/`theirs` which Compare overwrites when amounts move or agree.
+      const hasEarlier = Boolean(d?.explanation);
       rows.push({
         ...base,
         status: 'open',
         ...none,
-        explainedAt: d?.explanation ? (d.explainedAt?.toISOString() ?? null) : null,
+        explainedAt: hasEarlier ? (d?.explainedAt?.toISOString() ?? null) : null,
         earlierExplanation: d?.explanation ?? null,
-        earlierOurs: earlierFor ? d.ours : null,
-        earlierTheirs: earlierFor ? d.theirs : null,
+        earlierOurs: hasEarlier ? (d?.explainedOurs ?? null) : null,
+        earlierTheirs: hasEarlier ? (d?.explainedTheirs ?? null) : null,
       });
     }
   }
@@ -513,11 +555,9 @@ function isFinanceCode(err: unknown, code: string): boolean {
 
 const CSV = 'text/csv; charset=utf-8';
 
-const LEFT_OUT: Record<'missing_file' | 'unreadable' | 'photo_metadata', string> = {
-  missing_file: 'The original isn’t in the archive on disk.',
-  unreadable: 'The original couldn’t be read from the archive.',
-  photo_metadata: 'A photo whose location and camera details Whombat can’t take out; it stays in Files.',
-};
+function leftOutMessage(locale: string, reason: 'missing_file' | 'unreadable' | 'photo_metadata'): string {
+  return tServer(locale, `finance.package.omitted.${reason}`);
+}
 
 /**
  * Streams a complete accountant period package ZIP for `admin` and `period` (`YYYY-Q[1-4]` or `YYYY`).
@@ -536,6 +576,7 @@ export async function* streamPeriodPackage(
   const bounds = packagePeriodBounds(admin, period);
   const exp = currencyExponent(admin.baseCurrency);
   const now = options.now ?? new Date();
+  const locale = options.locale ?? 'en';
   const pageRows = options.journalPageRows ?? DEFAULT_JOURNAL_PAGE_ROWS;
   const extraSections = options.extraSections ?? [];
   const sectionCtx: PeriodPackageSectionContext = {
@@ -792,17 +833,31 @@ export async function* streamPeriodPackage(
     // file that can't be read or cleaned is listed as left out rather than written empty or with its metadata.
     for (const plan of snapshot.originals) {
       stop();
-      const copy = await preparePackageCopy(plan.mediaType, async () => {
-        const stream = await archive.open(plan.archivePath);
-        return stream ? (stream as AsyncIterable<Uint8Array>) : null;
-      });
+      const copy = await preparePackageCopy(
+        plan.mediaType,
+        async (signal) => {
+          if (signal?.aborted) throw new Error('Period package stream aborted');
+          const stream = await archive.open(plan.archivePath);
+          if (!stream) return null;
+          if (signal?.aborted) {
+            if (typeof stream.destroy === 'function') stream.destroy();
+            throw new Error('Period package stream aborted');
+          }
+          return stream as AsyncIterable<Uint8Array>;
+        },
+        {
+          expectedSize: plan.originalSize,
+          statSize: () => archive.size(plan.archivePath),
+          signal: options.signal,
+        },
+      );
       if (!copy.ok) {
         recordOmission({
           path: plan.packagePath,
           section: 'originals',
           reason: copy.reason,
           documentId: plan.documentId,
-          message: LEFT_OUT[copy.reason],
+          message: leftOutMessage(locale, copy.reason),
         });
         continue;
       }
@@ -813,7 +868,7 @@ export async function* streamPeriodPackage(
           data: copy.data(stripResult),
           compress: !alreadyCompressed(plan.mediaType),
           zip64: mayNeedZip64(plan.originalSize),
-          mtime: new Date(plan.receivedAt),
+          mtime: plan.receivedAt ? new Date(plan.receivedAt) : now,
           onWritten: (s) => {
             if (stripResult.stripped) exifStrippedPhotos += 1;
             packagedOriginals.push({
