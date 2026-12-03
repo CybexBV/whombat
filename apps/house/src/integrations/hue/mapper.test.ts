@@ -323,6 +323,51 @@ export function sampleHueResources(): HueAnyResource[] {
       group: { rid: 'zone-outside', rtype: 'zone' },
       status: { active: 'inactive' },
     },
+
+    // Room mixing a bulb and a smart plug: must NOT expose grouped_light, but keeps scenes.
+    {
+      id: 'dev-kitchen-lamp',
+      type: 'device',
+      product_data: {
+        model_id: 'LWA017',
+        manufacturer_name: 'Signify Netherlands B.V.',
+        product_name: 'Hue white lamp',
+      },
+      metadata: { name: 'Kitchen Ceiling' },
+      services: [{ rid: 'light-kitchen', rtype: 'light' }],
+    },
+    {
+      id: 'light-kitchen',
+      type: 'light',
+      owner: { rid: 'dev-kitchen-lamp', rtype: 'device' },
+      metadata: { name: 'Kitchen Ceiling' },
+      on: { on: true },
+      dimming: { brightness: 50 },
+    },
+    {
+      id: 'room-kitchen',
+      type: 'room',
+      metadata: { name: 'Kitchen', archetype: 'kitchen' },
+      children: [
+        { rid: 'dev-kitchen-lamp', rtype: 'device' },
+        { rid: 'dev-plug', rtype: 'device' },
+      ],
+      services: [{ rid: 'gl-kitchen', rtype: 'grouped_light' }],
+    },
+    {
+      id: 'gl-kitchen',
+      type: 'grouped_light',
+      owner: { rid: 'room-kitchen', rtype: 'room' },
+      on: { on: true },
+      dimming: { brightness: 50 },
+    },
+    {
+      id: 'scene-cook',
+      type: 'scene',
+      metadata: { name: 'Cooking' },
+      group: { rid: 'room-kitchen', rtype: 'room' },
+      status: { active: 'inactive' },
+    },
   ];
 }
 
@@ -336,7 +381,7 @@ describe('HueResourceStore mapping', () => {
     const byKey = new Map(store.devices().map((d) => [d.key, d]));
     expect(byKey.has('dev-bridge')).toBe(false);
 
-    // Color light
+    // Color light (whole-percent brightness, floored Kelvin, no nameKey for user-named light)
     const lamp = byKey.get('dev-lamp');
     expect(lamp?.suggestedRoom).toBe('Living Room');
     expect(lamp?.capabilities).toEqual([
@@ -349,18 +394,19 @@ describe('HueResourceStore mapping', () => {
           supportsColorTemp: true,
           supportsColor: true,
           minColorTempK: 2000,
-          maxColorTempK: 6536,
+          maxColorTempK: 6535,
           matter: true,
         }),
       }),
     ]);
+    expect(lamp?.capabilities[0]?.meta.nameKey).toBeUndefined();
     const lampState = store.stateOf('dev-lamp', 'light:light-lamp');
     expect(lampState).toMatchObject({
       available: true,
       stale: false,
       on: true,
-      brightness: 75.4,
-      colorTempK: 2703,
+      brightness: 75,
+      colorTempK: 2702,
     });
     expect(lampState?.rgb).toHaveLength(3);
 
@@ -384,13 +430,15 @@ describe('HueResourceStore mapping', () => {
     });
     expect(store.stateOf('dev-plug', 'light:light-plug')?.on).toBe(false);
 
-    // Motion sensor (motion, temperature, illuminance lux, secondary battery)
+    // Motion sensor (motion, 1-decimal temperature, illuminance lux, secondary battery — all with generic nameKey)
     const motion = byKey.get('dev-motion');
-    expect(motion?.capabilities.map((c) => [c.key, c.kind, c.meta.deviceClass, c.meta.matter])).toEqual([
-      ['motion:motion-1', 'binary', 'motion', true],
-      ['temperature:temp-1', 'sensor', 'temperature', true],
-      ['light_level:lux-1', 'sensor', 'illuminance', true],
-      ['device_power:pwr-motion', 'sensor', 'battery', false],
+    expect(
+      motion?.capabilities.map((c) => [c.key, c.kind, c.meta.deviceClass, c.meta.matter, c.meta.nameKey]),
+    ).toEqual([
+      ['motion:motion-1', 'binary', 'motion', true, 'motion'],
+      ['temperature:temp-1', 'sensor', 'temperature', true, 'temperature'],
+      ['light_level:lux-1', 'sensor', 'illuminance', true, 'illuminance'],
+      ['device_power:pwr-motion', 'sensor', 'battery', false, 'battery'],
     ]);
     expect(store.stateOf('dev-motion', 'motion:motion-1')).toMatchObject({
       available: true,
@@ -400,8 +448,8 @@ describe('HueResourceStore mapping', () => {
     });
     expect(store.stateOf('dev-motion', 'temperature:temp-1')).toMatchObject({
       available: true,
-      temperature: 20.42,
-      value: 20.42,
+      temperature: 20.4,
+      value: 20.4,
       unit: '°C',
     });
     expect(store.stateOf('dev-motion', 'light_level:lux-1')).toMatchObject({
@@ -431,19 +479,19 @@ describe('HueResourceStore mapping', () => {
       value: true,
     });
 
-    // Dimmer switch buttons sorted by control_id with unidirectional_incoming connectivity treated available
+    // Dimmer switch buttons sorted by control_id with generic nameKey + nameNumber
     const dimmer = byKey.get('dev-dimmer');
-    expect(dimmer?.capabilities.map((c) => [c.key, c.name])).toEqual([
-      ['button:btn-1', 'Button 1'],
-      ['button:btn-2', 'Button 2'],
-      ['device_power:pwr-dimmer', 'Battery'],
+    expect(dimmer?.capabilities.map((c) => [c.key, c.name, c.meta.nameKey, c.meta.nameNumber])).toEqual([
+      ['button:btn-1', 'Button 1', 'button', 1],
+      ['button:btn-2', 'Button 2', 'button', 2],
+      ['device_power:pwr-dimmer', 'Battery', 'battery', undefined],
     ]);
     expect(store.stateOf('dev-dimmer', 'button:btn-1')).toMatchObject({
       available: true,
       lastPressedAt: '2026-01-15T10:30:00.000Z',
     });
 
-    // Room group device with grouped_light + scene
+    // Room group device (all switchable members are lights -> grouped_light exposed)
     const livingGroup = byKey.get('group:room-living');
     expect(livingGroup).toMatchObject({
       key: 'group:room-living',
@@ -460,11 +508,16 @@ describe('HueResourceStore mapping', () => {
       supportsColorTemp: true,
       supportsColor: true,
     });
+    expect(store.stateOf('group:room-living', 'grouped_light:gl-living')?.brightness).toBe(75);
     expect(store.stateOf('group:room-living', 'scene:scene-relax')).toMatchObject({
       available: true,
       on: true,
       lastChanged: '2026-01-15T11:45:00.000Z',
     });
+
+    // Kitchen mixes a bulb and a smart plug -> grouped_light is omitted, scene stays.
+    const kitchenGroup = byKey.get('group:room-kitchen');
+    expect(kitchenGroup?.capabilities.map((c) => [c.key, c.kind])).toEqual([['scene:scene-cook', 'scene']]);
 
     // Zone group device
     const outsideGroup = byKey.get('group:zone-outside');
@@ -499,8 +552,9 @@ describe('HueResourceStore mapping', () => {
     expect(update1.devicesChanged).toBe(false);
     expect(store.stateOf('dev-lamp', 'light:light-lamp')).toMatchObject({
       on: true,
-      brightness: 75.4,
+      brightness: 75,
       colorTempK: null,
+      rgb: [255, 44, 0],
       lastChanged: '2026-01-15T12:01:00.000Z',
     });
     expect(store.bindingOf('dev-lamp', 'light:light-lamp')?.gamut).not.toBeNull();
@@ -717,12 +771,37 @@ describe('HueResourceStore mapping', () => {
     );
 
     expect(store.stateOf('dev-motion', 'motion:motion-1')?.available).toBe(false);
-    expect(store.stateOf('dev-motion', 'temperature:temp-1')?.temperature).toBe(21.75);
+    expect(store.stateOf('dev-motion', 'temperature:temp-1')?.temperature).toBe(21.8);
     expect(store.stateOf('dev-motion', 'light_level:lux-1')?.value).toBe(10);
     expect(store.stateOf('dev-motion', 'device_power:pwr-motion')?.value).toBe(15);
     expect(store.stateOf('group:room-living', 'grouped_light:gl-living')).toMatchObject({
       on: false,
       brightness: 0,
     });
+  });
+
+  it('flags needsResync when an SSE update names an unknown tracked resource, not untracked types', () => {
+    const store = new HueResourceStore();
+    store.replaceAll(sampleHueResources());
+
+    const unknownLight = store.applySseEnvelope(
+      {
+        type: 'update',
+        creationtime: '2026-01-15T12:12:00Z',
+        data: [{ id: 'light-brand-new', type: 'light', on: { on: true } }],
+      },
+      Date.UTC(2026, 0, 15, 12, 12, 0),
+    );
+    expect(unknownLight.needsResync).toBe(true);
+
+    const untracked = store.applySseEnvelope(
+      {
+        type: 'update',
+        creationtime: '2026-01-15T12:12:01Z',
+        data: [{ id: 'ent-1', type: 'entertainment', status: 'inactive' }],
+      },
+      Date.UTC(2026, 0, 15, 12, 12, 1),
+    );
+    expect(untracked.needsResync).toBe(false);
   });
 });

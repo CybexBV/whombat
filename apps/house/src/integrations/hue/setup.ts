@@ -12,7 +12,6 @@ import {
   type HueBridgeResource,
   type HueClipResponse,
   type HueConfig,
-  HueTlsConfigSchema,
   normalizeBridgeId,
   parseHueHostInput,
 } from './types.js';
@@ -54,11 +53,10 @@ const HueSetupStateSchema = z.discriminatedUnion('phase', [
   z.object({
     phase: z.literal('press_button'),
     host: z.string().min(1),
-    port: z.number().int().min(1).max(65535),
+    port: z.literal(HUE_DEFAULT_PORT),
     bridgeId: z.string().regex(/^[0-9a-f]{16}$/),
     name: z.string().min(1).max(120),
     modelId: z.string().max(64).nullable(),
-    tls: HueTlsConfigSchema,
     seconds: z.number().int().min(5).max(600),
   }),
 ]);
@@ -109,6 +107,7 @@ export async function discoverHueBridges(ctx: IntegrationContext): Promise<House
   for (const svc of services) {
     const bridgeId = normalizeBridgeId(txtValue(svc.txt, 'bridgeid'));
     if (!bridgeId) continue;
+    if (svc.port && svc.port !== HUE_DEFAULT_PORT) continue;
 
     const chosen = pickBestAddress(svc);
     if (!chosen) continue;
@@ -121,7 +120,7 @@ export async function discoverHueBridges(ctx: IntegrationContext): Promise<House
       name: name.slice(0, 120),
       model: modelId ? modelId.slice(0, 120) : null,
       host: chosen.host.slice(0, 255),
-      port: svc.port > 0 && svc.port <= 65535 ? svc.port : HUE_DEFAULT_PORT,
+      port: HUE_DEFAULT_PORT,
       alreadySetUp: false,
     };
 
@@ -176,7 +175,7 @@ async function probeAndIdentifyBridge(
   transportFactory: HueTransportFactory,
   input: {
     host: string;
-    port: number;
+    port: typeof HUE_DEFAULT_PORT;
     expectedBridgeId: string | null;
     fallbackName: string | null;
     fallbackModel: string | null;
@@ -203,6 +202,15 @@ async function probeAndIdentifyBridge(
       };
     }
     if (err instanceof HueTlsError) {
+      if (err.code === 'untrusted_ca') {
+        return {
+          kind: 'error',
+          errorCode: 'unsupported_model',
+          detail: clipDetail(err.message),
+          step: null,
+          state: input.retryState,
+        };
+      }
       return {
         kind: 'error',
         errorCode: 'refused',
@@ -224,7 +232,6 @@ async function probeAndIdentifyBridge(
     host: input.host,
     port: input.port,
     bridgeId: probe.certBridgeId,
-    tls: probe.tls,
   });
 
   try {
@@ -317,7 +324,6 @@ async function probeAndIdentifyBridge(
       bridgeId: reportedBridgeId,
       name,
       modelId,
-      tls: probe.tls,
       seconds: input.linkSeconds,
     };
 
@@ -339,9 +345,9 @@ async function probeAndIdentifyBridge(
     if (err instanceof HueTlsError) {
       return {
         kind: 'error',
-        errorCode: 'refused',
+        errorCode: err.code === 'untrusted_ca' ? 'unsupported_model' : 'refused',
         detail: clipDetail(err.message),
-        step: input.retryStep,
+        step: err.code === 'untrusted_ca' ? null : input.retryStep,
         state: input.retryState,
       };
     }
@@ -377,9 +383,18 @@ export async function beginHueSetup(
     if (!from.found.host) {
       return { kind: 'step', step: HOST_FORM_STEP, state: needHostState };
     }
+    if (from.found.port && from.found.port !== HUE_DEFAULT_PORT) {
+      return {
+        kind: 'error',
+        errorCode: 'not_found',
+        detail: `Unsupported bridge port ${from.found.port}; Hue bridges use HTTPS port 443.`,
+        step: HOST_FORM_STEP,
+        state: needHostState,
+      };
+    }
     return probeAndIdentifyBridge(ctx, transportFactory, {
       host: from.found.host,
-      port: from.found.port ?? HUE_DEFAULT_PORT,
+      port: HUE_DEFAULT_PORT,
       expectedBridgeId,
       fallbackName: from.found.name,
       fallbackModel: from.found.model,
@@ -395,7 +410,7 @@ export async function beginHueSetup(
       return {
         kind: 'error',
         errorCode: 'not_found',
-        detail: clipDetail(`Invalid address: ${from.host}`),
+        detail: clipDetail(`Invalid address (HTTPS port 443 only): ${from.host}`),
         step: HOST_FORM_STEP,
         state: needHostState,
       };
@@ -453,7 +468,7 @@ export async function continueHueSetup(
       return {
         kind: 'error',
         errorCode: 'not_found',
-        detail: clipDetail(`Invalid address: ${answer.values.host}`),
+        detail: clipDetail(`Invalid address (HTTPS port 443 only): ${answer.values.host}`),
         step: HOST_FORM_STEP,
         state,
       };
@@ -480,7 +495,6 @@ export async function continueHueSetup(
     host: state.host,
     port: state.port,
     bridgeId: state.bridgeId,
-    tls: state.tls,
   });
 
   const deadline = ctx.now() + state.seconds * 1_000;
@@ -498,7 +512,7 @@ export async function continueHueSetup(
           method: 'POST',
           path: '/api',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ devicetype: HUE_DEVICETYPE, generateclientkey: true }),
+          body: JSON.stringify({ devicetype: HUE_DEVICETYPE }),
           timeoutMs: HUE_SETUP_REQUEST_TIMEOUT_MS,
           signal: ctx.signal,
         });
@@ -509,9 +523,9 @@ export async function continueHueSetup(
         if (err instanceof HueTlsError) {
           return {
             kind: 'error',
-            errorCode: 'refused',
+            errorCode: err.code === 'untrusted_ca' ? 'unsupported_model' : 'refused',
             detail: clipDetail(err.message),
-            step,
+            step: err.code === 'untrusted_ca' ? null : step,
             state,
           };
         }
@@ -561,7 +575,6 @@ export async function continueHueSetup(
       const okItem = items.find((i) => typeof i?.success?.username === 'string' && i.success.username.trim());
       if (okItem?.success?.username) {
         const appKey = okItem.success.username.trim();
-        const clientKey = okItem.success.clientkey?.trim() || undefined;
 
         // Verify that this bridge speaks CLIP API v2 before completing setup.
         let v2Check: Awaited<ReturnType<typeof transport.request>>;
@@ -578,7 +591,13 @@ export async function continueHueSetup(
             return { kind: 'error', errorCode: 'timed_out', detail: null, step, state };
           }
           if (err instanceof HueTlsError) {
-            return { kind: 'error', errorCode: 'refused', detail: clipDetail(err.message), step, state };
+            return {
+              kind: 'error',
+              errorCode: err.code === 'untrusted_ca' ? 'unsupported_model' : 'refused',
+              detail: clipDetail(err.message),
+              step: err.code === 'untrusted_ca' ? null : step,
+              state,
+            };
           }
           return {
             kind: 'error',
@@ -588,6 +607,7 @@ export async function continueHueSetup(
             state,
           };
         }
+
         if (v2Check.status === 404) {
           return {
             kind: 'error',
@@ -637,10 +657,8 @@ export async function continueHueSetup(
           host: state.host,
           port: state.port,
           appKey,
-          ...(clientKey ? { clientKey } : {}),
           name: state.name,
           modelId: state.modelId,
-          tls: state.tls,
         };
         return {
           kind: 'done',

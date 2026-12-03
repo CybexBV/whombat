@@ -11,13 +11,6 @@ export function normalizeBridgeId(raw: string | null | undefined): string | null
   return /^[0-9a-f]{16}$/.test(cleaned) ? cleaned : null;
 }
 
-/** Normalizes a SHA-256 certificate fingerprint to 64 uppercase hex digits, or null if invalid. */
-export function normalizeCertPin(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const cleaned = raw.replace(/[:\s]/g, '').toUpperCase();
-  return /^[0-9A-F]{64}$/.test(cleaned) ? cleaned : null;
-}
-
 /** Formats a host (wrapping bare IPv6 literals in brackets) and optional non-default port for HTTPS URLs. */
 export function formatHueOrigin(host: string, port: number = HUE_DEFAULT_PORT): string {
   const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
@@ -26,10 +19,10 @@ export function formatHueOrigin(host: string, port: number = HUE_DEFAULT_PORT): 
 }
 
 /**
- * Parses a user-entered bridge address (`192.0.2.10`, `192.0.2.10:8443`, `[2001:db8::10]`, `https://192.0.2.10`).
- * Returns null if the input is empty or not a valid host/URL.
+ * Parses a user-entered bridge address (`192.0.2.10`, `192.0.2.10:443`, `[2001:db8::10]`, `https://192.0.2.10`).
+ * Refuses any port other than 443 (the only port Hue CLIP API v2 speaks and the integration declares).
  */
-export function parseHueHostInput(raw: string): { host: string; port: number } | null {
+export function parseHueHostInput(raw: string): { host: string; port: typeof HUE_DEFAULT_PORT } | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   // Strip any leading scheme so URL parsing handles IPv4, IPv6, and hostnames consistently.
@@ -45,26 +38,13 @@ export function parseHueHostInput(raw: string): { host: string; port: number } |
     return null;
   }
   if (!parsed.hostname) return null;
-  const port = parsed.port ? Number(parsed.port) : HUE_DEFAULT_PORT;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  if (parsed.port && Number(parsed.port) !== HUE_DEFAULT_PORT) return null;
   const host =
     parsed.hostname.startsWith('[') && parsed.hostname.endsWith(']')
       ? parsed.hostname.slice(1, -1)
       : parsed.hostname;
-  return { host, port };
+  return { host, port: HUE_DEFAULT_PORT };
 }
-
-export const HueTlsConfigSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('signify_ca') }),
-  z.object({
-    mode: z.literal('pinned'),
-    certSha256: z
-      .string()
-      .transform((s) => s.replace(/[:\s]/g, '').toUpperCase())
-      .refine((s) => /^[0-9A-F]{64}$/.test(s), { message: 'Expected 64-character SHA-256 hex fingerprint' }),
-  }),
-]);
-export type HueTlsConfig = z.infer<typeof HueTlsConfigSchema>;
 
 export const HueConfigSchema = z.object({
   bridgeId: z
@@ -72,12 +52,10 @@ export const HueConfigSchema = z.object({
     .transform((s) => s.replace(/[:\-\s]/g, '').toLowerCase())
     .refine((s) => /^[0-9a-f]{16}$/.test(s), { message: 'Expected 16-character Hue bridge ID' }),
   host: z.string().min(1).max(255),
-  port: z.number().int().min(1).max(65535).default(HUE_DEFAULT_PORT),
+  port: z.literal(HUE_DEFAULT_PORT).default(HUE_DEFAULT_PORT),
   appKey: z.string().min(1).max(256),
-  clientKey: z.string().min(1).max(256).optional(),
   name: z.string().min(1).max(120),
   modelId: z.string().max(64).nullable().default(null),
-  tls: HueTlsConfigSchema,
 });
 export type HueConfig = z.infer<typeof HueConfigSchema>;
 

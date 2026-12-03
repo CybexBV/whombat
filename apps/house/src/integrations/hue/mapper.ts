@@ -64,7 +64,28 @@ export interface HueUpdateDelta {
   devices: NativeDevice[];
   stateChanges: { deviceKey: string; capabilityKey: string; state: HouseCapabilityState }[];
   buttonEvents: HueButtonPressEvent[];
+  /** True when an SSE `update` referenced a tracked resource ID not in the local store (triggers a full re-read). */
+  needsResync: boolean;
 }
+
+const TRACKED_RESOURCE_TYPES: ReadonlySet<string> = new Set([
+  'device',
+  'light',
+  'grouped_light',
+  'room',
+  'zone',
+  'scene',
+  'motion',
+  'temperature',
+  'light_level',
+  'contact',
+  'button',
+  'device_power',
+  'zigbee_connectivity',
+  'zgp_connectivity',
+  'wifi_connectivity',
+  'bridge',
+]);
 
 export type HueActionPlan =
   | {
@@ -123,10 +144,12 @@ function statesEqual(a: HouseCapabilityState | undefined, b: HouseCapabilityStat
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+function isPlugResource(light: HueLightResource, device: HueDeviceResource | undefined): boolean {
+  return light.metadata?.archetype === 'plug' || device?.product_data?.product_archetype === 'plug';
+}
+
 function isPlugLight(light: HueLightResource, device: HueDeviceResource): boolean {
-  const isPlugArchetype =
-    light.metadata?.archetype === 'plug' || device.product_data?.product_archetype === 'plug';
-  return isPlugArchetype && !light.dimming && !light.color && !light.color_temperature;
+  return isPlugResource(light, device) && !light.dimming && !light.color && !light.color_temperature;
 }
 
 function parseIsoMs(iso: string | undefined): number | null {
@@ -265,10 +288,14 @@ export class HueResourceStore {
 
     if (envelope.type === 'update') {
       const touchedIds = new Set<string>();
+      let needsResync = false;
       for (const item of items) {
         if (!item || typeof item.id !== 'string' || typeof item.type !== 'string') continue;
         const merged = this.#mergeByType(item);
-        if (!merged) continue;
+        if (!merged) {
+          if (TRACKED_RESOURCE_TYPES.has(item.type)) needsResync = true;
+          continue;
+        }
         touchedIds.add(`${item.type}:${item.id}`);
 
         if (item.type === 'button') {
@@ -288,6 +315,7 @@ export class HueResourceStore {
       }
 
       const delta = this.#recompute(eventTimeIso, true, touchedIds);
+      delta.needsResync = needsResync;
       for (const press of liveButtonTouches) {
         const capKey = `button:${press.id}`;
         for (const binding of this.#bindings.values()) {
@@ -310,6 +338,7 @@ export class HueResourceStore {
       devices: this.#devicesSnapshot,
       stateChanges: [],
       buttonEvents: [],
+      needsResync: false,
     };
   }
 
@@ -705,7 +734,7 @@ export class HueResourceStore {
           on: typeof light.on?.on === 'boolean' ? light.on.on : null,
         };
         if (supportsBrightness && typeof light.dimming?.brightness === 'number') {
-          state.brightness = round1(clamp(light.dimming.brightness, 0, 100));
+          state.brightness = Math.round(clamp(light.dimming.brightness, 0, 100));
         }
         if (
           supportsColorTemp &&
@@ -783,7 +812,7 @@ export class HueResourceStore {
           kind: 'binary',
           name: 'Motion',
           readOnly: true,
-          meta: { deviceClass: 'motion', matter: true },
+          meta: { deviceClass: 'motion', matter: true, nameKey: 'motion' },
         };
         capabilities.push(cap);
         const report = motion.motion?.motion_report;
@@ -835,7 +864,7 @@ export class HueResourceStore {
                 typeof temp.temperature?.temperature === 'number'
               ? temp.temperature.temperature
               : null;
-        const celsius = rawTemp !== null && Number.isFinite(rawTemp) ? round2(rawTemp) : null;
+        const celsius = rawTemp !== null && Number.isFinite(rawTemp) ? round1(rawTemp) : null;
         const available = deviceAvailable && temp.enabled !== false && celsius !== null;
         registerState(
           {
@@ -873,7 +902,7 @@ export class HueResourceStore {
           kind: 'sensor',
           name: 'Light level',
           readOnly: true,
-          meta: { deviceClass: 'illuminance', unit: 'lx', matter: true },
+          meta: { deviceClass: 'illuminance', unit: 'lx', matter: true, nameKey: 'illuminance' },
         };
         capabilities.push(cap);
         const report = ll.light?.light_level_report;
@@ -914,14 +943,19 @@ export class HueResourceStore {
       );
       deviceButtons.forEach((btn, idx) => {
         const capKey = `button:${btn.id}`;
-        const btnName =
-          deviceButtons.length === 1 ? deviceName : `Button ${btn.metadata?.control_id ?? idx + 1}`;
+        const isMulti = deviceButtons.length > 1;
+        const btnNumber = btn.metadata?.control_id ?? idx + 1;
+        const btnName = isMulti ? `Button ${btnNumber}` : deviceName;
         const cap: NativeCapability = {
           key: capKey,
           kind: 'button',
           name: btnName,
           readOnly: true,
-          meta: { deviceClass: null, matter: true },
+          meta: {
+            deviceClass: null,
+            matter: true,
+            ...(isMulti ? { nameKey: 'button' as const, nameNumber: btnNumber } : {}),
+          },
         };
         capabilities.push(cap);
         const lastPressedAt = normalizeIsoTimestamp(btn.button?.button_report?.updated);
@@ -1027,29 +1061,50 @@ export class HueResourceStore {
           a.id.localeCompare(b.id),
       );
 
-      if (!gl && groupScenes.length === 0) continue;
-
-      // Gather member non-plug lights so we know what brightness / CT / color controls the group supports.
+      // Expose `grouped_light` ONLY when every switchable member of the room or zone is an actual light
+      // (a Hue room light also switches smart plugs in that room, which would bypass per-plug rules).
       const memberLights: HueLightResource[] = [];
+      let allSwitchableMembersAreLights = true;
       for (const child of group.children ?? []) {
         if (child.rtype === 'light') {
           const light = this.#lights.get(child.rid);
-          if (light) {
-            const dev = light.owner?.rid ? this.#devices.get(light.owner.rid) : undefined;
-            if (!dev || !isPlugLight(light, dev)) memberLights.push(light);
+          if (!light) {
+            allSwitchableMembersAreLights = false;
+            continue;
+          }
+          const dev = light.owner?.rid ? this.#devices.get(light.owner.rid) : undefined;
+          if (isPlugResource(light, dev)) {
+            allSwitchableMembersAreLights = false;
+          } else {
+            memberLights.push(light);
           }
         } else if (child.rtype === 'device') {
           const dev = this.#devices.get(child.rid);
-          if (!dev) continue;
+          if (!dev) {
+            allSwitchableMembersAreLights = false;
+            continue;
+          }
+          for (const ref of dev.services ?? []) {
+            if (ref.rtype === 'light' && !this.#lights.has(ref.rid)) {
+              allSwitchableMembersAreLights = false;
+            }
+          }
           for (const light of collectForDevice(dev, 'light', this.#lights, lightsByOwner)) {
-            if (!isPlugLight(light, dev)) memberLights.push(light);
+            if (isPlugResource(light, dev)) {
+              allSwitchableMembersAreLights = false;
+            } else {
+              memberLights.push(light);
+            }
           }
         }
       }
 
+      const exposeGroupedLight = Boolean(gl && allSwitchableMembersAreLights && memberLights.length > 0);
+      if (!exposeGroupedLight && groupScenes.length === 0) continue;
+
       const capabilities: NativeCapability[] = [];
 
-      if (gl) {
+      if (gl && exposeGroupedLight) {
         const capKey = `grouped_light:${gl.id}`;
         const supportsBrightness = Boolean(gl.dimming) || memberLights.some((l) => Boolean(l.dimming));
         const ctLights = memberLights.filter((l) => Boolean(l.color_temperature));
@@ -1093,7 +1148,7 @@ export class HueResourceStore {
           on: typeof gl.on?.on === 'boolean' ? gl.on.on : null,
         };
         if (supportsBrightness && typeof gl.dimming?.brightness === 'number') {
-          glState.brightness = round1(clamp(gl.dimming.brightness, 0, 100));
+          glState.brightness = Math.round(clamp(gl.dimming.brightness, 0, 100));
         }
 
         registerState(
@@ -1187,6 +1242,7 @@ export class HueResourceStore {
       devices: nextDevices,
       stateChanges,
       buttonEvents: [],
+      needsResync: false,
     };
   }
 }

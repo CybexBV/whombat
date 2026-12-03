@@ -1,15 +1,12 @@
 // HTTPS certificate verification for Philips Hue bridges:
-// 1. Modern bridges (Bridge v2 / Bridge Pro) present a certificate signed by Signify's private root CA whose Common Name
-//    equals the bridge's lowercase 16-hex bridge ID (no IP SAN). We verify the chain against Signify's two public root
-//    CAs and check CN === bridgeId.
-// 2. Older Bridge v2 firmware presents a self-signed certificate whose CN equals the bridge ID. During setup we verify
-//    it is genuinely self-signed and pin its SHA-256 leaf fingerprint on first use; every later connection accepts only
-//    that exact leaf certificate, verified before any HTTP bytes or application key are written.
+// Every supported Hue bridge presents a certificate chaining to Signify's private root CA (`root-bridge` on
+// Bridge v2 or `Hue Root CA 01` on Bridge Pro / V3) whose Common Name equals the bridge's lowercase 16-hex
+// bridge ID (no IP SAN). Bridges whose certificate does not chain to Signify's roots are refused rather than
+// pinned on first use so a LAN attacker cannot intercept setup.
 import { X509Certificate } from 'node:crypto';
 import https from 'node:https';
-import type { Socket } from 'node:net';
 import tls, { type DetailedPeerCertificate } from 'node:tls';
-import { type HueTlsConfig, normalizeBridgeId, normalizeCertPin } from './types.js';
+import { normalizeBridgeId } from './types.js';
 
 /**
  * Signify private Root CA for Philips Hue Bridge v2 (BSB002), published in Signify's Hue developer documentation
@@ -49,12 +46,12 @@ IYSgwwxHXm73/JgcU9lAM6c8Bmu3UE3kBIUwBs1qXFw=
 
 export const SIGNIFY_HUE_ROOT_CAS: readonly string[] = [SIGNIFY_HUE_ROOT_CA_V2, SIGNIFY_HUE_ROOT_CA_01];
 
+export const HUE_UPDATE_SOFTWARE_DETAIL =
+  'Bridge certificate is not signed by Signify. Update the Hue Bridge software and try again.';
+
 export class HueTlsError extends Error {
-  readonly code: 'untrusted' | 'wrong_bridge_id' | 'expired' | 'pin_mismatch' | 'no_cert';
-  constructor(
-    code: 'untrusted' | 'wrong_bridge_id' | 'expired' | 'pin_mismatch' | 'no_cert',
-    message: string,
-  ) {
+  readonly code: 'untrusted_ca' | 'wrong_bridge_id' | 'no_cert';
+  constructor(code: 'untrusted_ca' | 'wrong_bridge_id' | 'no_cert', message: string) {
     super(message);
     this.name = 'HueTlsError';
     this.code = code;
@@ -91,7 +88,6 @@ function verifyAgainstRoots(
 ): boolean {
   if (!isCertValidAt(leaf, nowMs)) return false;
 
-  // Walk from leaf up through intermediates (bounded depth) until a trusted root verifies the signature.
   const visited = new Set<string>([leaf.fingerprint256]);
   let current = leaf;
   for (let depth = 0; depth < 5; depth++) {
@@ -117,20 +113,17 @@ function verifyAgainstRoots(
 }
 
 export interface HueCertProbeResult {
-  tls: HueTlsConfig;
   /** Normalized 16-hex bridge ID from the certificate's Common Name. */
   certBridgeId: string;
-  /** Normalized 64-hex SHA-256 fingerprint of the leaf certificate. */
-  fingerprint256: string;
 }
 
 /**
- * Classifies a bridge's presented X.509 certificate during setup:
- * - Signed by a Signify root CA with a valid bridge-ID CN -> `{ mode: 'signify_ca' }`.
- * - Self-signed (`subject === issuer`, self-verified) with a valid bridge-ID CN -> `{ mode: 'pinned', certSha256 }`.
- * - Otherwise throws `HueTlsError`.
+ * Verifies a bridge's presented X.509 certificate during setup:
+ * - Must chain to one of Signify's public Hue root CAs and carry a valid bridge-ID Common Name.
+ * - Any bridge whose certificate does not chain to Signify's roots throws `HueTlsError('untrusted_ca', ...)`
+ *   so setup refuses it with `unsupported_model` and tells the person to update the bridge's software.
  */
-export function classifyHueCertificate(
+export function verifyHueCertificate(
   leaf: X509Certificate,
   intermediates: readonly X509Certificate[] = [],
   options: {
@@ -142,15 +135,9 @@ export function classifyHueCertificate(
   const nowMs = options.nowMs ?? Date.now();
   const cn = extractCertCommonName(leaf);
   const certBridgeId = normalizeBridgeId(cn);
-  if (!certBridgeId) {
-    throw new HueTlsError(
-      'wrong_bridge_id',
-      `Bridge certificate common name "${cn ?? ''}" is not a Hue bridge ID.`,
-    );
-  }
-
   const expected = options.expectedBridgeId ? normalizeBridgeId(options.expectedBridgeId) : null;
-  if (expected && certBridgeId !== expected) {
+
+  if (expected && certBridgeId && certBridgeId !== expected) {
     throw new HueTlsError(
       'wrong_bridge_id',
       `Bridge certificate belongs to ${certBridgeId}, not ${expected}.`,
@@ -158,39 +145,18 @@ export function classifyHueCertificate(
   }
 
   const roots = (options.trustedCaPems ?? SIGNIFY_HUE_ROOT_CAS).map((pem) => new X509Certificate(pem));
-  const pin = normalizeCertPin(leaf.fingerprint256);
-  if (!pin) {
-    throw new HueTlsError('no_cert', 'Could not compute bridge certificate fingerprint.');
+  if (!verifyAgainstRoots(leaf, intermediates, roots, nowMs)) {
+    throw new HueTlsError('untrusted_ca', HUE_UPDATE_SOFTWARE_DETAIL);
   }
 
-  if (verifyAgainstRoots(leaf, intermediates, roots, nowMs)) {
-    return {
-      tls: { mode: 'signify_ca' },
-      certBridgeId,
-      fingerprint256: pin,
-    };
+  if (!certBridgeId) {
+    throw new HueTlsError(
+      'wrong_bridge_id',
+      `Bridge certificate common name "${cn ?? ''}" is not a Hue bridge ID.`,
+    );
   }
 
-  // Fallback ONLY for older bridges whose certificate is genuinely self-signed: pin its leaf on first use.
-  const isSelfSigned = leaf.subject === leaf.issuer && leaf.verify(leaf.publicKey);
-  if (isSelfSigned) {
-    if (!isCertValidAt(leaf, nowMs)) {
-      throw new HueTlsError('expired', 'Self-signed Hue bridge certificate is expired.');
-    }
-    return {
-      tls: { mode: 'pinned', certSha256: pin },
-      certBridgeId,
-      fingerprint256: pin,
-    };
-  }
-
-  if (!isCertValidAt(leaf, nowMs)) {
-    throw new HueTlsError('expired', 'Hue bridge certificate is expired.');
-  }
-  throw new HueTlsError(
-    'untrusted',
-    'Bridge certificate is neither signed by Signify’s Hue root CA nor a self-signed bridge certificate.',
-  );
+  return { certBridgeId };
 }
 
 /** Extracts `[leaf, ...intermediates]` from Node's detailed peer certificate chain. */
@@ -209,8 +175,8 @@ function peerCertChain(peer: DetailedPeerCertificate): X509Certificate[] {
 }
 
 /**
- * Connects over TLS to inspect a Hue bridge's presented certificate without sending any HTTP request.
- * Closes the socket immediately after reading the certificate.
+ * Connects over TLS to inspect and verify a Hue bridge's presented certificate without sending any HTTP request.
+ * Closes the socket immediately after verifying the certificate.
  */
 export function probeHueBridgeCertificate(
   host: string,
@@ -243,7 +209,8 @@ export function probeHueBridgeCertificate(
     const socket = tls.connect({
       host,
       port,
-      // Probe reads and classifies the certificate manually without sending any application data.
+      // Probe reads the presented chain so we can distinguish an outdated non-Signify cert (`untrusted_ca`)
+      // from a bridge-ID mismatch without ever sending HTTP bytes or credentials.
       rejectUnauthorized: false,
       checkServerIdentity: () => undefined,
       session: undefined,
@@ -266,12 +233,12 @@ export function probeHueBridgeCertificate(
           finish(new HueTlsError('no_cert', 'Hue bridge presented no TLS certificate.'));
           return;
         }
-        const classified = classifyHueCertificate(leaf, chain.slice(1), {
+        const verified = verifyHueCertificate(leaf, chain.slice(1), {
           expectedBridgeId: options.expectedBridgeId,
           trustedCaPems: options.trustedCaPems,
           nowMs: options.nowMs,
         });
-        finish(null, classified);
+        finish(null, verified);
       } catch (err) {
         finish(err instanceof Error ? err : new Error(String(err)));
       }
@@ -282,13 +249,10 @@ export function probeHueBridgeCertificate(
 }
 
 /**
- * Builds an `https.Agent` that enforces the bridge's TLS policy BEFORE any HTTP request or `hue-application-key`
- * is transmitted:
- * - `signify_ca`: validates the certificate chain against Signify's public root CAs and verifies leaf `CN === bridgeId`.
- * - `pinned`: verifies the leaf certificate's SHA-256 fingerprint equals `certSha256` byte-for-byte.
+ * Builds an `https.Agent` that validates the bridge certificate against Signify's public root CAs and verifies
+ * leaf `CN === bridgeId` BEFORE any HTTP request or `hue-application-key` is transmitted.
  */
 export function createHueHttpsAgent(options: {
-  tls: HueTlsConfig;
   bridgeId: string;
   trustedCaPems?: readonly string[];
   maxSockets?: number;
@@ -299,74 +263,27 @@ export function createHueHttpsAgent(options: {
     throw new HueTlsError('wrong_bridge_id', `Invalid Hue bridge ID "${options.bridgeId}".`);
   }
 
-  const maxSockets = options.maxSockets ?? 3;
-  const keepAlive = options.keepAlive ?? true;
-
-  if (options.tls.mode === 'signify_ca') {
-    const ca = [...(options.trustedCaPems ?? SIGNIFY_HUE_ROOT_CAS)];
-    return new https.Agent({
-      keepAlive,
-      keepAliveMsecs: 30_000,
-      maxSockets,
-      ca,
-      rejectUnauthorized: true,
-      checkServerIdentity(_host, cert) {
-        if (!cert.raw || cert.raw.length === 0) {
-          return new HueTlsError('no_cert', 'Hue bridge presented no TLS certificate.');
-        }
-        const x509 = new X509Certificate(cert.raw);
-        const cn = extractCertCommonName(x509);
-        const seenBridgeId = normalizeBridgeId(cn);
-        if (seenBridgeId !== expectedBridgeId) {
-          return new HueTlsError(
-            'wrong_bridge_id',
-            `Bridge certificate CN "${cn ?? ''}" does not match expected bridge ID ${expectedBridgeId}.`,
-          );
-        }
-        return undefined;
-      },
-    });
-  }
-
-  // Pinned legacy self-signed mode: disable TLS session resumption so every connection checks the presented leaf pin.
-  const expectedPin = normalizeCertPin(options.tls.certSha256);
-  if (!expectedPin) {
-    throw new HueTlsError('pin_mismatch', 'Invalid pinned certificate fingerprint.');
-  }
-
-  const agent = new https.Agent({ keepAlive, keepAliveMsecs: 30_000, maxSockets, maxCachedSessions: 0 });
-  type Done = (err: Error | null, socket?: Socket) => void;
-  (
-    agent as unknown as { createConnection: (opts: tls.ConnectionOptions, cb: Done) => undefined }
-  ).createConnection = (connOpts, callback) => {
-    let called = false;
-    const done: Done = (err, socket) => {
-      if (called) return;
-      called = true;
-      callback(err, socket);
-    };
-    const socket = tls.connect({
-      ...connOpts,
-      rejectUnauthorized: false,
-      checkServerIdentity: () => undefined,
-      session: undefined,
-    });
-    const onError = (err: Error) => done(err);
-    socket.once('error', onError);
-    socket.once('secureConnect', () => {
-      const peer = socket.getPeerCertificate();
-      const seenPin = peer?.fingerprint256 ? normalizeCertPin(peer.fingerprint256) : null;
-      if (seenPin !== expectedPin) {
-        socket.destroy();
-        done(
-          new HueTlsError('pin_mismatch', 'Hue bridge certificate does not match its pinned fingerprint.'),
-        );
-        return;
+  const ca = [...(options.trustedCaPems ?? SIGNIFY_HUE_ROOT_CAS)];
+  return new https.Agent({
+    keepAlive: options.keepAlive ?? true,
+    keepAliveMsecs: 30_000,
+    maxSockets: options.maxSockets ?? 3,
+    ca,
+    rejectUnauthorized: true,
+    checkServerIdentity(_host, cert) {
+      if (!cert.raw || cert.raw.length === 0) {
+        return new HueTlsError('no_cert', 'Hue bridge presented no TLS certificate.');
       }
-      socket.removeListener('error', onError);
-      done(null, socket);
-    });
-    return undefined;
-  };
-  return agent;
+      const x509 = new X509Certificate(cert.raw);
+      const cn = extractCertCommonName(x509);
+      const seenBridgeId = normalizeBridgeId(cn);
+      if (seenBridgeId !== expectedBridgeId) {
+        return new HueTlsError(
+          'wrong_bridge_id',
+          `Bridge certificate CN "${cn ?? ''}" does not match expected bridge ID ${expectedBridgeId}.`,
+        );
+      }
+      return undefined;
+    },
+  });
 }

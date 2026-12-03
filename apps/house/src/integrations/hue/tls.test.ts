@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:https';
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  HUE_UPDATE_SOFTWARE_DETAIL,
   HueTlsError,
   probeHueBridgeCertificate,
   SIGNIFY_HUE_ROOT_CA_01,
@@ -17,6 +18,8 @@ import { createNodeHueTransportFactory } from './transport.js';
 
 const BRIDGE_ID = '001788fffe123456';
 const OTHER_BRIDGE_ID = '001788fffe654321';
+
+const HAS_OPENSSL = spawnSync('openssl', ['version'], { stdio: 'ignore' }).status === 0;
 
 interface CertPair {
   cert: string;
@@ -29,8 +32,7 @@ function makeTestPki(dir: string): {
   caSignedViaIntermediate: CertPair;
   caSignedWrongCn: CertPair;
   untrustedCaSigned: CertPair;
-  selfSignedA: CertPair;
-  selfSignedB: CertPair;
+  selfSigned: CertPair;
 } {
   const openssl = (args: string[]) => execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
 
@@ -165,8 +167,7 @@ function makeTestPki(dir: string): {
     caSignedViaIntermediate: { cert: `${interLeaf.cert}\n${interCert}`, key: interLeaf.key },
     caSignedWrongCn: makeSignedLeaf('leaf-wrong-cn', OTHER_BRIDGE_ID, 'trusted-ca'),
     untrustedCaSigned: makeSignedLeaf('leaf-rogue', BRIDGE_ID, 'rogue-ca'),
-    selfSignedA: makeSelfSigned('self-a', BRIDGE_ID),
-    selfSignedB: makeSelfSigned('self-b', BRIDGE_ID),
+    selfSigned: makeSelfSigned('self-a', BRIDGE_ID),
   };
 }
 
@@ -211,238 +212,174 @@ describe('Embedded Signify Hue Root CA certificates', () => {
   });
 });
 
-describe('Hue TLS verification and TOFU pinning', () => {
-  let workDir = '';
-  let pki: ReturnType<typeof makeTestPki>;
+describe.skipIf(!HAS_OPENSSL)(
+  'Hue TLS verification (requires openssl binary to mint ephemeral test certificates)',
+  () => {
+    let workDir = '';
+    let pki: ReturnType<typeof makeTestPki>;
 
-  beforeAll(() => {
-    workDir = mkdtempSync(join(tmpdir(), 'hue-tls-'));
-    pki = makeTestPki(workDir);
-  });
-
-  afterAll(() => {
-    if (workDir) rmSync(workDir, { recursive: true, force: true });
-  });
-
-  it('verifies CA-signed bridge certificate with matching bridge ID CN and streams SSE', async () => {
-    let seen = 0;
-    const { server, port } = await startHttpsServer(pki.caSignedMatch, () => {
-      seen += 1;
+    beforeAll(() => {
+      workDir = mkdtempSync(join(tmpdir(), 'hue-tls-'));
+      pki = makeTestPki(workDir);
     });
-    try {
-      const probe = await probeHueBridgeCertificate('127.0.0.1', port, {
-        expectedBridgeId: BRIDGE_ID,
-        trustedCaPems: [pki.trustedCa.cert],
-      });
-      expect(probe.tls).toEqual({ mode: 'signify_ca' });
-      expect(probe.certBridgeId).toBe(BRIDGE_ID);
-      expect(seen).toBe(0);
 
-      const factory = createNodeHueTransportFactory({ trustedCaPems: [pki.trustedCa.cert] });
-      const transport = factory.createTransport({
-        host: '127.0.0.1',
-        port,
-        bridgeId: BRIDGE_ID,
-        tls: probe.tls,
+    afterAll(() => {
+      if (workDir) rmSync(workDir, { recursive: true, force: true });
+    });
+
+    it('verifies CA-signed bridge certificate with matching bridge ID CN and streams SSE', async () => {
+      let seen = 0;
+      const { server, port } = await startHttpsServer(pki.caSignedMatch, () => {
+        seen += 1;
       });
       try {
-        const res = await transport.request({
-          method: 'GET',
-          path: '/clip/v2/resource/bridge',
-          headers: { 'hue-application-key': 'demo-test-key' },
-        });
-        expect(res.status).toBe(200);
-        expect(seen).toBe(1);
-
-        const received: string[] = [];
-        const stream = await transport.openEventStream({
-          path: '/eventstream/clip/v2',
-          headers: { 'hue-application-key': 'demo-test-key' },
-          onEvent(msg) {
-            received.push(msg.data);
-            stream.close();
-          },
-        });
-        await stream.done;
-        expect(received).toEqual(['[{"type":"update","data":[]}]']);
-      } finally {
-        transport.close();
-      }
-    } finally {
-      await stopServer(server);
-    }
-  });
-
-  it('rejects a CA-signed bridge certificate whose CN does not match the bridge ID before sending the app key', async () => {
-    let seen = 0;
-    const { server, port } = await startHttpsServer(pki.caSignedWrongCn, () => {
-      seen += 1;
-    });
-    try {
-      await expect(
-        probeHueBridgeCertificate('127.0.0.1', port, {
+        const probe = await probeHueBridgeCertificate('127.0.0.1', port, {
           expectedBridgeId: BRIDGE_ID,
           trustedCaPems: [pki.trustedCa.cert],
-        }),
-      ).rejects.toThrow(HueTlsError);
+        });
+        expect(probe).toEqual({ certBridgeId: BRIDGE_ID });
+        expect(seen).toBe(0);
 
-      const factory = createNodeHueTransportFactory({ trustedCaPems: [pki.trustedCa.cert] });
-      const transport = factory.createTransport({
-        host: '127.0.0.1',
-        port,
-        bridgeId: BRIDGE_ID,
-        tls: { mode: 'signify_ca' },
-      });
-      try {
-        await expect(
-          transport.request({
+        const factory = createNodeHueTransportFactory({ trustedCaPems: [pki.trustedCa.cert] });
+        const transport = factory.createTransport({
+          host: '127.0.0.1',
+          port,
+          bridgeId: BRIDGE_ID,
+        });
+        try {
+          const res = await transport.request({
             method: 'GET',
             path: '/clip/v2/resource/bridge',
             headers: { 'hue-application-key': 'demo-test-key' },
-          }),
-        ).rejects.toThrow(/does not match/i);
-        expect(seen).toBe(0);
-      } finally {
-        transport.close();
-      }
-    } finally {
-      await stopServer(server);
-    }
-  });
+          });
+          expect(res.status).toBe(200);
+          expect(seen).toBe(1);
 
-  it('rejects a non-self-signed certificate from an untrusted CA before sending any request', async () => {
-    let seen = 0;
-    const { server, port } = await startHttpsServer(pki.untrustedCaSigned, () => {
-      seen += 1;
+          const received: string[] = [];
+          const stream = await transport.openEventStream({
+            path: '/eventstream/clip/v2',
+            headers: { 'hue-application-key': 'demo-test-key' },
+            onEvent(msg) {
+              received.push(msg.data);
+              stream.close();
+            },
+          });
+          await stream.done;
+          expect(received).toEqual(['[{"type":"update","data":[]}]']);
+        } finally {
+          transport.close();
+        }
+      } finally {
+        await stopServer(server);
+      }
     });
-    try {
-      await expect(
-        probeHueBridgeCertificate('127.0.0.1', port, {
+
+    it('rejects a CA-signed bridge certificate whose CN does not match the bridge ID before sending the app key', async () => {
+      let seen = 0;
+      const { server, port } = await startHttpsServer(pki.caSignedWrongCn, () => {
+        seen += 1;
+      });
+      try {
+        await expect(
+          probeHueBridgeCertificate('127.0.0.1', port, {
+            expectedBridgeId: BRIDGE_ID,
+            trustedCaPems: [pki.trustedCa.cert],
+          }),
+        ).rejects.toMatchObject({ code: 'wrong_bridge_id' });
+
+        const factory = createNodeHueTransportFactory({ trustedCaPems: [pki.trustedCa.cert] });
+        const transport = factory.createTransport({
+          host: '127.0.0.1',
+          port,
+          bridgeId: BRIDGE_ID,
+        });
+        try {
+          await expect(
+            transport.request({
+              method: 'GET',
+              path: '/clip/v2/resource/bridge',
+              headers: { 'hue-application-key': 'demo-test-key' },
+            }),
+          ).rejects.toThrow(/does not match/i);
+          expect(seen).toBe(0);
+        } finally {
+          transport.close();
+        }
+      } finally {
+        await stopServer(server);
+      }
+    });
+
+    it('refuses both self-signed and rogue-CA certificates with untrusted_ca (no TOFU pinning)', async () => {
+      for (const pair of [pki.selfSigned, pki.untrustedCaSigned]) {
+        let seen = 0;
+        const { server, port } = await startHttpsServer(pair, () => {
+          seen += 1;
+        });
+        try {
+          await expect(
+            probeHueBridgeCertificate('127.0.0.1', port, {
+              expectedBridgeId: BRIDGE_ID,
+              trustedCaPems: [pki.trustedCa.cert],
+            }),
+          ).rejects.toEqual(new HueTlsError('untrusted_ca', HUE_UPDATE_SOFTWARE_DETAIL));
+
+          const factory = createNodeHueTransportFactory({ trustedCaPems: [pki.trustedCa.cert] });
+          const transport = factory.createTransport({
+            host: '127.0.0.1',
+            port,
+            bridgeId: BRIDGE_ID,
+          });
+          try {
+            await expect(
+              transport.request({
+                method: 'GET',
+                path: '/clip/v2/resource/bridge',
+                headers: { 'hue-application-key': 'demo-test-key' },
+              }),
+            ).rejects.toThrow();
+            expect(seen).toBe(0);
+          } finally {
+            transport.close();
+          }
+        } finally {
+          await stopServer(server);
+        }
+      }
+    });
+
+    it('verifies a bridge certificate chained through an intermediate CA (Bridge Pro / V3)', async () => {
+      let seen = 0;
+      const { server, port } = await startHttpsServer(pki.caSignedViaIntermediate, () => {
+        seen += 1;
+      });
+      try {
+        const probe = await probeHueBridgeCertificate('127.0.0.1', port, {
           expectedBridgeId: BRIDGE_ID,
           trustedCaPems: [pki.trustedCa.cert],
-        }),
-      ).rejects.toMatchObject({ code: 'untrusted' });
+        });
+        expect(probe).toEqual({ certBridgeId: BRIDGE_ID });
 
-      const factory = createNodeHueTransportFactory({ trustedCaPems: [pki.trustedCa.cert] });
-      const transport = factory.createTransport({
-        host: '127.0.0.1',
-        port,
-        bridgeId: BRIDGE_ID,
-        tls: { mode: 'signify_ca' },
-      });
-      try {
-        await expect(
-          transport.request({
+        const factory = createNodeHueTransportFactory({ trustedCaPems: [pki.trustedCa.cert] });
+        const transport = factory.createTransport({
+          host: '127.0.0.1',
+          port,
+          bridgeId: BRIDGE_ID,
+        });
+        try {
+          const res = await transport.request({
             method: 'GET',
             path: '/clip/v2/resource/bridge',
             headers: { 'hue-application-key': 'demo-test-key' },
-          }),
-        ).rejects.toThrow();
-        expect(seen).toBe(0);
+          });
+          expect(res.status).toBe(200);
+          expect(seen).toBe(1);
+        } finally {
+          transport.close();
+        }
       } finally {
-        transport.close();
+        await stopServer(server);
       }
-    } finally {
-      await stopServer(server);
-    }
-  });
-
-  it('falls back to TOFU leaf pinning for a legacy self-signed bridge and refuses a swapped certificate', async () => {
-    let seenA = 0;
-    const serverA = await startHttpsServer(pki.selfSignedA, () => {
-      seenA += 1;
     });
-    let seenB = 0;
-    const serverB = await startHttpsServer(pki.selfSignedB, () => {
-      seenB += 1;
-    });
-
-    try {
-      const probe = await probeHueBridgeCertificate('127.0.0.1', serverA.port, {
-        expectedBridgeId: BRIDGE_ID,
-        trustedCaPems: [pki.trustedCa.cert],
-      });
-      expect(probe.tls.mode).toBe('pinned');
-      expect(probe.certBridgeId).toBe(BRIDGE_ID);
-      expect(seenA).toBe(0);
-
-      const factory = createNodeHueTransportFactory({ trustedCaPems: [pki.trustedCa.cert] });
-      const transportA = factory.createTransport({
-        host: '127.0.0.1',
-        port: serverA.port,
-        bridgeId: BRIDGE_ID,
-        tls: probe.tls,
-      });
-      try {
-        const res = await transportA.request({
-          method: 'GET',
-          path: '/clip/v2/resource/bridge',
-          headers: { 'hue-application-key': 'demo-test-key' },
-        });
-        expect(res.status).toBe(200);
-        expect(seenA).toBe(1);
-      } finally {
-        transportA.close();
-      }
-
-      // Now connect using A's pinned fingerprint to server B (different self-signed cert): must refuse before request.
-      const transportB = factory.createTransport({
-        host: '127.0.0.1',
-        port: serverB.port,
-        bridgeId: BRIDGE_ID,
-        tls: probe.tls,
-      });
-      try {
-        await expect(
-          transportB.request({
-            method: 'GET',
-            path: '/clip/v2/resource/bridge',
-            headers: { 'hue-application-key': 'demo-test-key' },
-          }),
-        ).rejects.toThrow(/pinned fingerprint/i);
-        expect(seenB).toBe(0);
-      } finally {
-        transportB.close();
-      }
-    } finally {
-      await stopServer(serverA.server);
-      await stopServer(serverB.server);
-    }
-  });
-
-  it('verifies a bridge certificate chained through an intermediate CA (Bridge Pro / V3)', async () => {
-    let seen = 0;
-    const { server, port } = await startHttpsServer(pki.caSignedViaIntermediate, () => {
-      seen += 1;
-    });
-    try {
-      const probe = await probeHueBridgeCertificate('127.0.0.1', port, {
-        expectedBridgeId: BRIDGE_ID,
-        trustedCaPems: [pki.trustedCa.cert],
-      });
-      expect(probe.tls).toEqual({ mode: 'signify_ca' });
-      expect(probe.certBridgeId).toBe(BRIDGE_ID);
-
-      const factory = createNodeHueTransportFactory({ trustedCaPems: [pki.trustedCa.cert] });
-      const transport = factory.createTransport({
-        host: '127.0.0.1',
-        port,
-        bridgeId: BRIDGE_ID,
-        tls: probe.tls,
-      });
-      try {
-        const res = await transport.request({
-          method: 'GET',
-          path: '/clip/v2/resource/bridge',
-          headers: { 'hue-application-key': 'demo-test-key' },
-        });
-        expect(res.status).toBe(200);
-        expect(seen).toBe(1);
-      } finally {
-        transport.close();
-      }
-    } finally {
-      await stopServer(server);
-    }
-  });
-});
+  },
+);

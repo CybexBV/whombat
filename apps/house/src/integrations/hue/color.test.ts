@@ -14,19 +14,20 @@ import {
 } from './color.js';
 
 describe('Hue color temperature (mirek ↔ Kelvin)', () => {
-  it('converts mirek to Kelvin and back', () => {
+  it('converts mirek to Kelvin rounded down and back', () => {
     expect(mirekToKelvin(500)).toBe(2000);
     expect(mirekToKelvin(250)).toBe(4000);
-    expect(mirekToKelvin(153)).toBe(6536);
+    expect(mirekToKelvin(153)).toBe(6535);
+    expect(mirekToKelvin(370)).toBe(2702);
 
     expect(kelvinToMirek(2000, 153, 500)).toBe(500);
     expect(kelvinToMirek(4000, 153, 500)).toBe(250);
-    expect(kelvinToMirek(6536, 153, 500)).toBe(153);
+    expect(kelvinToMirek(6535, 153, 500)).toBe(153);
   });
 
   it('rejects Kelvin outside the light mirek schema', () => {
     expect(kelvinToMirek(1999, 153, 500)).toBeNull();
-    expect(kelvinToMirek(6537, 153, 500)).toBeNull();
+    expect(kelvinToMirek(6536, 153, 500)).toBeNull();
     expect(kelvinToMirek(3000, 153, 300)).toBeNull(); // minK for 300 mirek is 3333 K
     expect(kelvinToMirek(3500, 153, 300)).toBe(286);
   });
@@ -47,6 +48,11 @@ describe('Hue color (RGB ↔ CIE xy and gamut clamping)', () => {
     expect(resolveHueGamut(custom, 'C')).toEqual(custom);
   });
 
+  it('scales xyToRgb after gamma for bridge parity (Gamut C deep red ≈ 255, 44, 0)', () => {
+    expect(xyToRgb(HUE_GAMUT_C.red, HUE_GAMUT_C)).toEqual([255, 44, 0]);
+    expect(xyToRgb({ x: 0.3227, y: 0.329 }, HUE_GAMUT_C)).toEqual([255, 255, 255]);
+  });
+
   it('round-trips in-gamut colors accurately', () => {
     for (const rgb of [
       [255, 255, 255],
@@ -56,9 +62,9 @@ describe('Hue color (RGB ↔ CIE xy and gamut clamping)', () => {
       const xy = rgbToXy([rgb[0], rgb[1], rgb[2]], HUE_GAMUT_C);
       expect(isPointInGamut(xy, HUE_GAMUT_C)).toBe(true);
       const back = xyToRgb(xy, HUE_GAMUT_C);
-      expect(Math.abs(back[0] - rgb[0])).toBeLessThanOrEqual(2);
-      expect(Math.abs(back[1] - rgb[1])).toBeLessThanOrEqual(2);
-      expect(Math.abs(back[2] - rgb[2])).toBeLessThanOrEqual(2);
+      expect(Math.abs(back[0] - rgb[0])).toBeLessThanOrEqual(5);
+      expect(Math.abs(back[1] - rgb[1])).toBeLessThanOrEqual(5);
+      expect(Math.abs(back[2] - rgb[2])).toBeLessThanOrEqual(5);
     }
   });
 

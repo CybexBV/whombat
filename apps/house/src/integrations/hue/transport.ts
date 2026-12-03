@@ -1,6 +1,6 @@
 // HTTPS and Server-Sent Events transport for Philips Hue bridges:
 // - `createNodeHueTransportFactory` speaks HTTPS directly over `node:https` using `tls.ts` (Signify root CAs + bridge
-//   ID common name check, or pinned leaf fingerprint for older self-signed bridges).
+//   ID common name check).
 // - `createFetchHueTransportFactory` adapts `IntegrationContext.fetch` for deterministic recorded-reply tests.
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import https from 'node:https';
@@ -11,7 +11,7 @@ import {
   probeHueBridgeCertificate,
   SIGNIFY_HUE_ROOT_CAS,
 } from './tls.js';
-import { formatHueOrigin, type HueTlsConfig } from './types.js';
+import { formatHueOrigin } from './types.js';
 
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MAX_SSE_BUFFER_CHARS = 4 * 1024 * 1024;
@@ -29,17 +29,31 @@ export class SseParser {
   #event = '';
   #data: string[] = [];
   #id: string | null = null;
+  #pendingCr = false;
   retryMs: number | null = null;
 
   push(chunk: string): SseMessage[] {
-    this.#buffer += chunk;
+    if (chunk.length === 0) return [];
+
+    let input = chunk;
+    if (this.#pendingCr) {
+      this.#pendingCr = false;
+      if (input.startsWith('\n')) {
+        input = input.slice(1);
+      }
+    }
+    this.#buffer += input;
+
     const out: SseMessage[] = [];
     for (;;) {
       const nl = this.#buffer.search(/\r\n|\r|\n/);
       if (nl < 0) break;
       const line = this.#buffer.slice(0, nl);
-      const width = this.#buffer.startsWith('\r\n', nl) ? 2 : 1;
+      const isCrLf = this.#buffer.startsWith('\r\n', nl);
+      const isTrailingCr = !isCrLf && this.#buffer[nl] === '\r' && nl === this.#buffer.length - 1;
+      const width = isCrLf ? 2 : 1;
       this.#buffer = this.#buffer.slice(nl + width);
+      if (isTrailingCr) this.#pendingCr = true;
 
       if (line === '') {
         if (this.#data.length > 0 || this.#event) {
@@ -126,7 +140,7 @@ export interface HueTransportFactory {
     port: number,
     options: { expectedBridgeId?: string | null; timeoutMs?: number; signal?: AbortSignal },
   ): Promise<HueCertProbeResult>;
-  createTransport(options: { host: string; port: number; bridgeId: string; tls: HueTlsConfig }): HueTransport;
+  createTransport(options: { host: string; port: number; bridgeId: string }): HueTransport;
 }
 
 function normalizeHeaders(raw: IncomingMessage['headers']): Record<string, string> {
@@ -138,7 +152,7 @@ function normalizeHeaders(raw: IncomingMessage['headers']): Record<string, strin
   return out;
 }
 
-/** Real Node `https`/`tls` transport enforcing Signify root CAs + bridge ID CN or pinned self-signed certs. */
+/** Real Node `https`/`tls` transport enforcing Signify root CAs + bridge ID CN. */
 export function createNodeHueTransportFactory(
   options: { trustedCaPems?: readonly string[] } = {},
 ): HueTransportFactory {
@@ -154,17 +168,15 @@ export function createNodeHueTransportFactory(
       });
     },
 
-    createTransport({ host, port, bridgeId, tls }) {
+    createTransport({ host, port, bridgeId }) {
       const origin = formatHueOrigin(host, port);
       const reqAgent = createHueHttpsAgent({
-        tls,
         bridgeId,
         trustedCaPems,
         maxSockets: 2,
         keepAlive: true,
       });
       const streamAgent = createHueHttpsAgent({
-        tls,
         bridgeId,
         trustedCaPems,
         maxSockets: 1,
@@ -414,9 +426,7 @@ export function createFetchHueTransportFactory(
         return options.probeCertificate(host, port, probeOpts);
       }
       return {
-        tls: { mode: 'signify_ca' },
         certBridgeId: probeOpts.expectedBridgeId ?? '001788fffe000001',
-        fingerprint256: 'A'.repeat(64),
       };
     },
 

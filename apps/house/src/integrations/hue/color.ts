@@ -59,9 +59,9 @@ function isValidGamut(g: HueGamut): boolean {
   return isValidXy(g.red) && isValidXy(g.green) && isValidXy(g.blue);
 }
 
-/** Converts Hue color temperature in mirek (mireds) to Kelvin. */
+/** Converts Hue color temperature in mirek (mireds) to Kelvin, rounded down to stay inside the bulb's bounds. */
 export function mirekToKelvin(mirek: number): number {
-  return Math.round(1_000_000 / mirek);
+  return Math.floor(1_000_000 / mirek);
 }
 
 /**
@@ -168,8 +168,8 @@ export function rgbToXy(rgb: HouseRgb, gamut: HueGamut | null = null): HueXy {
 
 /**
  * Converts CIE 1931 `xy` to brightness-independent sRGB `[r, g, b]` (0–255) using Signify's Wide RGB D65 inverse matrix.
- * Channels are normalized to peak intensity before gamma encoding so RGB represents chromaticity while `brightness`
- * carries dimming separately.
+ * Applies sRGB gamma first, then scales channels to peak intensity so RGB stays brightness-independent and matches
+ * Home Assistant's Hue color mapping.
  */
 export function xyToRgb(xy: HueXy, gamut: HueGamut | null = null): HouseRgb {
   const point = clampToGamut(xy, gamut);
@@ -178,13 +178,15 @@ export function xyToRgb(xy: HueXy, gamut: HueGamut | null = null): HouseRgb {
   const X = (Y / safeY) * point.x;
   const Z = (Y / safeY) * (1 - point.x - safeY);
 
-  let r = X * 1.656492 - Y * 0.354851 - Z * 0.255038;
-  let g = -X * 0.707196 + Y * 1.655397 + Z * 0.036152;
-  let b = X * 0.051713 - Y * 0.121364 + Z * 1.01153;
+  const gamma = (c: number): number => {
+    if (c <= 0) return 0;
+    return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+  };
 
-  r = Math.max(0, r);
-  g = Math.max(0, g);
-  b = Math.max(0, b);
+  let r = gamma(X * 1.656492 - Y * 0.354851 - Z * 0.255038);
+  let g = gamma(-X * 0.707196 + Y * 1.655397 + Z * 0.036152);
+  let b = gamma(X * 0.051713 - Y * 0.121364 + Z * 1.01153);
+
   const peak = Math.max(r, g, b);
   if (peak > 0) {
     r /= peak;
@@ -192,11 +194,11 @@ export function xyToRgb(xy: HueXy, gamut: HueGamut | null = null): HouseRgb {
     b /= peak;
   }
 
-  const encode = (c: number): number => {
-    const gamma = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
-    return Math.min(255, Math.max(0, Math.round(gamma * 255)));
-  };
-  return [encode(r), encode(g), encode(b)];
+  return [
+    Math.min(255, Math.max(0, Math.round(r * 255))),
+    Math.min(255, Math.max(0, Math.round(g * 255))),
+    Math.min(255, Math.max(0, Math.round(b * 255))),
+  ];
 }
 
 /**

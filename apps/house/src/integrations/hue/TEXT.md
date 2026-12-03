@@ -1,6 +1,8 @@
-# Philips Hue setup copy
+# Philips Hue copy
 
-Every key listed in `hue.textKeys`, in English and informal-“je” Dutch (ready to move into the apps’ catalogs).
+Every setup key listed in `hue.textKeys` and every generic name key added to `HOUSE_NAME_KEYS` (`packages/core/src/domain/house.ts`), in English and informal-“je” Dutch (ready to move into the apps’ catalogs).
+
+## Setup keys
 
 | Key | English | Dutch |
 |---|---|---|
@@ -8,3 +10,11 @@ Every key listed in `hue.textKeys`, in English and informal-“je” Dutch (read
 | `hue.host` | Bridge address | Adres van de bridge |
 | `hue.host_hint` | Its IP address on your home network, such as 192.0.2.10. | Het IP-adres in je thuisnetwerk, bijvoorbeeld 192.0.2.10. |
 | `hue.press_link` | Press the round link button on your Hue Bridge, then continue. | Druk op de ronde knop bovenop je Hue Bridge en ga verder. |
+
+## Name keys
+
+| Key | English | Dutch |
+|---|---|---|
+| `motion` | Motion | Beweging |
+| `illuminance` | Light level | Lichtniveau |
+| `button` | Button | Knop |
