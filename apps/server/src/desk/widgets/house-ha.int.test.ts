@@ -24,6 +24,7 @@ import {
   catalogConnections,
   events,
   houseActions,
+  houseDevices,
   housePermissions,
   houseSources,
   principals,
@@ -281,7 +282,13 @@ async function startMockHa(): Promise<MockHa> {
       if (msg.type === 'frontend/get_system_data') {
         const favs =
           msg.key === 'home'
-            ? ['light.kitchen_ceiling', 'switch.side_gate', 'lock.back_door', 'climate.hall_thermostat']
+            ? [
+                'light.kitchen_ceiling',
+                'light.bedroom_lamp',
+                'switch.side_gate',
+                'lock.back_door',
+                'climate.hall_thermostat',
+              ]
             : [];
         ws.send(
           JSON.stringify({
@@ -778,11 +785,58 @@ describe('Home Assistant desk widgets & controls via House (integration)', () =>
       ]);
       expect(recorded.slice(0, 4).every((r) => Boolean(r.haContextId?.startsWith('ctx_ha_')))).toBe(true);
 
-      // 6. Read-only House source does NOT break the HA connection page's own `things.action` button!
+      // 6. Hidden device in House still works via Home Assistant's direct path; gone device is still refused!
+      const bedroomLamp = devs.find((d) => d.name === 'Bedroom lamp');
+      if (!bedroomLamp) throw new Error('expected Bedroom lamp');
+      const hideRes = await owner.request('house.devices.set', {
+        params: B,
+        body: { deviceId: bedroomLamp.id, hidden: true },
+      });
+      expect(hideRes.t, JSON.stringify(hideRes)).toBe('result');
+
+      const beforeHiddenHttp = ha.httpCalls.length;
+      const hiddenDirectRes = await owner.request('things.action', {
+        params: { ...B, thing },
+        body: { action: 'ha-switch', target: 'light.bedroom_lamp', value: false },
+      });
+      expect(ok<{ message: string }>(hiddenDirectRes).message).toContain('Turned off');
+      expect(ha.httpCalls.length).toBe(beforeHiddenHttp + 1);
+      expect(ha.httpCalls.at(-1)).toEqual({
+        path: '/api/services/light/turn_off',
+        body: { entity_id: 'light.bedroom_lamp' },
+      });
+
+      // Mark the device gone: gone devices stay refused rather than falling back to direct HA.
+      await m.t.services.db
+        .update(houseDevices)
+        .set({ hidden: false, goneAt: m.t.services.clock() })
+        .where(eq(houseDevices.id, bedroomLamp.id));
+      const goneRes = await owner.request('things.action', {
+        params: { ...B, thing },
+        body: { action: 'ha-switch', target: 'light.bedroom_lamp', value: false },
+      });
+      expect(goneRes).toMatchObject({ t: 'error', code: 'bad_request' });
+
+      // 7. Read-only House source keeps HA's own working buttons on desk widgets AND lets `things.action` run directly!
       await m.t.services.db
         .update(houseSources)
         .set({ readOnly: true })
         .where(and(eq(houseSources.id, sourceId), eq(houseSources.burrowId, TEST_BURROW_ID)));
+
+      const roDecorated = await decorateHaThingPageFromHouse(m.t.services, widgetCtx, thing, rawHaPage());
+      const roControls = roDecorated.tabs[0]?.panels.find((p) => p.id === 'controls');
+      expect(roControls?.kind).toBe('controls');
+      if (roControls?.kind === 'controls') {
+        expect(roControls.groups[0]?.title).toBe('Chef Kitchen');
+        const lightCtrl = roControls.groups
+          .flatMap((g) => g.items)
+          .find((i) => i.id === 'light.kitchen_ceiling');
+        expect(lightCtrl).toMatchObject({
+          label: 'Overhead Bar',
+          toggle: { action: 'ha-switch', target: 'light.kitchen_ceiling', allowed: true },
+        });
+      }
+
       const beforeHttpCount = ha.httpCalls.length;
       const directRes = await owner.request('things.action', {
         params: { ...B, thing },
@@ -795,7 +849,7 @@ describe('Home Assistant desk widgets & controls via House (integration)', () =>
         body: { entity_id: 'light.kitchen_ceiling' },
       });
 
-      // 7. After removing House, the HA connection falls back cleanly to non-House behavior.
+      // 8. After removing House, the HA connection falls back cleanly to non-House behavior.
       const rmRes = await owner.request('house.remove', {
         params: B,
         body: { name: 'Our House' },

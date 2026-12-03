@@ -835,6 +835,112 @@ describe('Home Assistant desk widgets reading House', () => {
     expect(downPanel?.groups[0]?.items[0]).toMatchObject({ state: 'Not answering', tone: 'warn' });
   });
 
+  it('keeps Home Assistant’s own buttons on desk widgets when the House source is read-only', () => {
+    const readOnlySnap = makeSnapshot({
+      devices: makeSnapshot().devices.map((dev) => ({
+        ...dev,
+        capabilities: dev.capabilities.map((cap) => ({
+          ...cap,
+          readOnly: true,
+          actedWith: 'none' as const,
+        })),
+      })),
+    });
+    const haPage = pageOf(
+      {
+        panels: [
+          {
+            kind: 'controls',
+            id: 'controls',
+            place: 'top',
+            title: 'Controls',
+            groups: [
+              {
+                id: 'kitchen',
+                title: 'Old HA Kitchen',
+                items: [
+                  {
+                    id: 'light.kitchen_pendant',
+                    label: 'Old HA Light',
+                    icon: 'light',
+                    on: false,
+                    state: 'Off',
+                    toggle: {
+                      action: 'ha-switch',
+                      target: 'light.kitchen_pendant',
+                      label: 'Turn on',
+                      allowed: true,
+                    },
+                  },
+                  {
+                    id: 'lock.front_door',
+                    label: 'Old Lock',
+                    icon: 'lock',
+                    private: true,
+                    on: false,
+                    state: 'Locked',
+                    buttons: [
+                      {
+                        action: 'ha-lock',
+                        target: 'lock.front_door',
+                        value: 'unlock',
+                        label: 'Unlock',
+                        icon: 'unlock',
+                        allowed: true,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      { catalogId: 'homeassistant', name: 'Home Assistant' },
+    );
+
+    const decoratedOwner = applyHouseToHaPage(haPage, readOnlySnap, SOURCE_ID, {
+      now: NOW,
+      timeZone: TZ,
+      viewer: OWNER_VIEWER,
+      connectionRow: HA_ROW,
+      sourceReadOnly: true,
+    });
+    const ownerControls = decoratedOwner.tabs[0]?.panels.find((p) => p.id === 'controls');
+    expect(ownerControls?.kind).toBe('controls');
+    if (ownerControls?.kind === 'controls') {
+      expect(ownerControls.groups[0]?.title).toBe('Galley Kitchen');
+      const items = ownerControls.groups.flatMap((g) => g.items);
+      // House supplies live name/state/room, while HA's own working toggle & lock button stay enabled.
+      expect(items.find((i) => i.id === 'light.kitchen_pendant')).toMatchObject({
+        label: 'Island Pendant',
+        state: 'On · 80 %',
+        toggle: { action: 'ha-switch', target: 'light.kitchen_pendant', label: 'Turn off', allowed: true },
+      });
+      expect(items.find((i) => i.id === 'lock.front_door')).toMatchObject({
+        label: 'Front Door',
+        private: true,
+        buttons: [{ action: 'ha-lock', target: 'lock.front_door', value: 'unlock', allowed: true }],
+      });
+    }
+
+    // Members never inherit the owner's direct HA buttons on a read-only House source.
+    const decoratedMember = applyHouseToHaPage(haPage, readOnlySnap, SOURCE_ID, {
+      now: NOW,
+      timeZone: TZ,
+      viewer: MEMBER_LIGHT_ONLY,
+      connectionRow: HA_ROW,
+      sourceReadOnly: true,
+    });
+    const memberControls = decoratedMember.tabs[0]?.panels.find((p) => p.id === 'controls');
+    if (memberControls?.kind === 'controls') {
+      const light = memberControls.groups
+        .flatMap((g) => g.items)
+        .find((i) => i.id === 'light.kitchen_pendant');
+      expect(light?.toggle?.allowed).toBe(false);
+    }
+  });
+
   it('maps HA control buttons cleanly between everyday house.act and guarded house.door (including pulse doors and ha-temp units)', () => {
     expect(
       mapHaControlButtonToHouseAction({ action: 'ha-switch', capKind: 'light', doorKind: null, value: true }),

@@ -13,6 +13,7 @@ import { createServer } from 'node:http';
 import {
   fingerprintOf,
   generateKeypair,
+  Handle,
   type HouseRoomDetail,
   type HouseRoomScreen,
   type HouseRoomScreenActResult,
@@ -52,7 +53,12 @@ import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
 import type { RawHaArea, RawHaDevice, RawHaEntity, RawHaExtendedEntity } from './ha-mapper';
 import { bindHouseService, closeHouseService } from './index';
-import { houseRoomScreenAct, houseRoomScreenRemove, houseRoomScreenUpdate } from './room-screens';
+import {
+  houseRoomScreenAct,
+  houseRoomScreenRemove,
+  houseRoomScreenUpdate,
+  setRoomScreenIdGeneratorForTest,
+} from './room-screens';
 import { HouseService, setHouseServiceForTest } from './service';
 
 const m = useManagedRuntime({ seed: true, env: { WHOMBAT_OUTBOUND_ALLOW_PRIVATE: 'true' } });
@@ -1458,6 +1464,42 @@ describe('Whombat House room screens (integration)', () => {
 
     await liveClient.close();
     await owner2.close();
+
+    // 7. Room-screen principal handles always satisfy core's Handle pattern (even when screen ids contain `_` or `-`).
+    // Reconnect owner after authz_changed from mid-tap room-screen removal.
+    const owner3 = await m.client(ownerId);
+    const weirdIds = ['hrs_abc_def-000001', 'hrs_1234567-000002'];
+    let idx = 0;
+    setRoomScreenIdGeneratorForTest(() => weirdIds[idx++] ?? newId('houseRoomScreen'));
+    const createdHandles: string[] = [];
+    const cleanupScreenIds: string[] = [];
+    try {
+      for (const name of ['Underscore tablet', 'Hyphen tablet']) {
+        const enrolled = await enrollRoomScreen(owner3, name, { name, roomId: kitchenRoomId });
+        cleanupScreenIds.push(enrolled.screen.id);
+        const [rsRow] = await m.t.services.db
+          .select({ principalId: houseRoomScreens.principalId })
+          .from(houseRoomScreens)
+          .where(eq(houseRoomScreens.id, enrolled.screen.id));
+        const [pRow] = await m.t.services.db
+          .select({ handle: principals.handle })
+          .from(principals)
+          .where(eq(principals.id, must(rsRow, 'weird-id room screen').principalId));
+        const handle = must(pRow, 'weird-id room screen principal').handle;
+        expect(() => Handle.parse(handle)).not.toThrow();
+        expect(handle).toMatch(/^room-screen(?:-\d+)?$/);
+        createdHandles.push(handle);
+      }
+      expect(new Set(createdHandles).size).toBe(2);
+    } finally {
+      setRoomScreenIdGeneratorForTest(null);
+      await owner3.close();
+      for (const sid of cleanupScreenIds) {
+        const remover = await m.client(ownerId);
+        await remover.request('house.roomScreens.remove', { screenId: sid });
+        await remover.close();
+      }
+    }
   });
 
   it('keeps an enrolled room screen unassigned when its room is deleted and revokes all room screens on house.remove', async () => {

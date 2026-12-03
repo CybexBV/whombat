@@ -233,6 +233,8 @@ export interface HouseHaPanelContext {
   viewer: HouseViewer;
   connectionRow: Pick<CatalogConnectionRow, 'id' | 'catalogId' | 'access' | 'label' | 'fields'> | null;
   cameraImage?: (entityId: string, alt: string) => ThingImage | undefined;
+  /** True when the House HA source is read-only: keep Home Assistant's own buttons for the owner since presses take the direct path. */
+  sourceReadOnly?: boolean;
 }
 
 function buildControlFromCapability(
@@ -696,10 +698,33 @@ export function buildHouseHaControlsPanel(
         if (!canSeeDeviceOnHaDesk(ctx.viewer, hit.dev) || !viewerCanSeeCapability(ctx.viewer, hit.cap)) {
           continue;
         }
-        const rebuilt =
+        let rebuilt =
           buildControlFromCapability(hit.dev, hit.cap, snapshot, sourceDown, ctx) ??
           buildSensorControlFromHouse(hit.dev, hit.cap, houseUnit, sourceDown, ctx.viewer);
         if (!rebuilt) continue;
+        // On a read-only House source, presses take Home Assistant's direct path: keep HA's own working buttons for the owner.
+        if (
+          ctx.sourceReadOnly &&
+          ctx.viewer.role === 'owner' &&
+          !sourceDown &&
+          hit.dev.available &&
+          hit.cap.available
+        ) {
+          const { toggle: _t, buttons: _b, stepper: _s, ...rest } = rebuilt;
+          rebuilt = {
+            ...rest,
+            ...(item.toggle
+              ? {
+                  toggle:
+                    rebuilt.on !== undefined
+                      ? { ...item.toggle, label: rebuilt.on ? 'Turn off' : 'Turn on' }
+                      : item.toggle,
+                }
+              : {}),
+            ...(item.buttons?.length ? { buttons: item.buttons } : {}),
+            ...(item.stepper ? { stepper: item.stepper } : {}),
+          };
+        }
         const roomInfo = hit.dev.roomId ? roomOrder.get(hit.dev.roomId) : undefined;
         pushToGroup(
           roomInfo ? roomInfo.room.id : 'other',
@@ -1134,6 +1159,7 @@ export async function decorateHaThingPageFromHouse(
     viewer,
     connectionRow: connRow ?? null,
     cameraImage,
+    sourceReadOnly: source.readOnly,
   });
 }
 
@@ -1278,9 +1304,11 @@ export async function tryHaControlViaHouse(
     .select()
     .from(houseDevices)
     .where(and(eq(houseDevices.id, cap.deviceId), eq(houseDevices.houseId, source.houseId)));
-  if (!dev || dev.hidden || dev.goneAt !== null) {
+  if (!dev || dev.goneAt !== null) {
     throw badRequest('That isn’t one of the controls here any more. Read the page again.');
   }
+  // Hidden devices stay visible on Home Assistant's own connection page: let presses take HA's direct path.
+  if (dev.hidden) return null;
 
   const roomName = dev.roomId
     ? ((

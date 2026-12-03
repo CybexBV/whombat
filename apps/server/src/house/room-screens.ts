@@ -104,6 +104,12 @@ const PICTURE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const PICTURE_BASE64_MAX = 4_500_000;
 
 const lastSeenWrites = new Map<string, { at: number; sizeKey: string }>();
+let makeRoomScreenId: () => string = () => newId('houseRoomScreen');
+
+/** Test hook to supply deterministic room-screen ids (for example ids containing `_` and `-`). */
+export function setRoomScreenIdGeneratorForTest(fn: (() => string) | null): void {
+  makeRoomScreenId = fn ?? (() => newId('houseRoomScreen'));
+}
 
 function taggedHouseError(
   httpCode: 'bad_request' | 'conflict' | 'forbidden',
@@ -1217,13 +1223,13 @@ async function addRoomScreen(c: SessionOpContext, input: HouseRoomScreensAddInpu
         at: now,
       });
 
-      const screenId = newId('houseRoomScreen');
+      const screenId = makeRoomScreenId();
       const { id: principalId } = await insertSystemPrincipal(session, {
         burrowId: house.burrowId,
         name: input.name,
         shortName: input.name,
         system: 'room_screen',
-        handle: `room-screen-${screenId.slice(4, 12).toLowerCase()}`,
+        handle: 'room-screen',
         createdAt: now,
       });
 
