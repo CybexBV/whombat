@@ -7,7 +7,7 @@ import { z } from 'zod';
 /** UDP port the gateway listens on for unicast commands and multicast GetDeviceList discovery. */
 export const MOTIONBLINDS_COMMAND_PORT = 32100;
 
-/** Multicast group and UDP port where gateways broadcast Report and Heartbeat packets. */
+/** Multicast group and UDP port where gateways broadcast Report and Heartbeat packets (and receive discovery). */
 export const MOTIONBLINDS_MULTICAST_GROUP = '238.0.0.18';
 export const MOTIONBLINDS_MULTICAST_PORT = 32101;
 
@@ -39,8 +39,15 @@ export const BLIND_TYPE = {
   Curtain: 12,
   CurtainLeft: 13,
   CurtainRight: 14,
+  VerticalBlind: 15,
   DoubleRoller: 17,
+  TiltBlind: 21,
+  TiltOnlyBlind: 22,
+  DualShade: 27,
+  VerticalBlindLeft: 28,
+  VerticalBlindRight: 29,
   Switch: 43,
+  TwoMotorBlind: 57,
 } as const;
 
 export type BlindTypeCode = (typeof BLIND_TYPE)[keyof typeof BLIND_TYPE];
@@ -66,7 +73,8 @@ export const WIRELESS_MODE = {
   UniDirectional: 0,
   BiDirectional: 1,
   BiDirectionalMechanicalLimits: 2,
-  Other: 3,
+  WiFi: 3,
+  BiDirectionalWithLimitState: 4,
 } as const;
 
 /** Blind types that physically support slat/vane tilt via `currentAngle` / `targetAngle`. */
@@ -75,12 +83,21 @@ export const TILT_BLIND_TYPES: ReadonlySet<number> = new Set([
   BLIND_TYPE.ShangriLaBlind,
   BLIND_TYPE.DayNightBlind,
   BLIND_TYPE.DimmingBlind,
+  BLIND_TYPE.VerticalBlind,
+  BLIND_TYPE.DoubleRoller,
+  BLIND_TYPE.TiltBlind,
+  BLIND_TYPE.TiltOnlyBlind,
+  BLIND_TYPE.VerticalBlindLeft,
+  BLIND_TYPE.VerticalBlindRight,
 ]);
 
-/** Blind types driven by two independent motors (`_T` and `_B`). */
+/** Blind types that support slat tilt only (no lift/position travel). */
+export const TILT_ONLY_BLIND_TYPES: ReadonlySet<number> = new Set([BLIND_TYPE.TiltOnlyBlind]);
+
+/** Blind types driven by two independent motors (`_T` and `_B`). DoubleRoller (17) is a single motor with tilt. */
 export const DUAL_MOTOR_BLIND_TYPES: ReadonlySet<number> = new Set([
   BLIND_TYPE.TopDownBottomUp,
-  BLIND_TYPE.DoubleRoller,
+  BLIND_TYPE.TwoMotorBlind,
 ]);
 
 /** Normalizes a Motion Blinds MAC address to lowercase hex without separators. */
@@ -98,10 +115,9 @@ export function isBridgeDeviceType(deviceType: string): boolean {
   );
 }
 
-/** True when `deviceType` identifies a dual-motor RF blind (TDBU or Double Roller). */
+/** True when `deviceType` identifies a TDBU dual-motor RF blind (`10000001`). DoubleRoller (`10000002`) is single-motor. */
 export function isDualMotorDeviceType(deviceType: string): boolean {
-  const code = deviceType.trim();
-  return code === MOTION_DEVICE_TYPE.TdbuBlindRf || code === MOTION_DEVICE_TYPE.DoubleRollerRf;
+  return deviceType.trim() === MOTION_DEVICE_TYPE.TdbuBlindRf;
 }
 
 /**
@@ -154,24 +170,34 @@ export function whombatToGatewayPosition(position: number): number {
   return clamp(Math.round(100 - position), 0, 100);
 }
 
-/** Converts a gateway slat angle (0–180 degrees) into Whombat's tilt percentage (0–100). */
+/**
+ * Converts a gateway slat angle (0–180 degrees) into Whombat's tilt percentage (0–100), matching Home Assistant's
+ * bridge (`100 - angle * 100 / 180`: 0° -> 100, 90° -> 50, 180° -> 0) so moving blinds off HA keeps tilt direction.
+ */
 export function gatewayAngleToWhombatTilt(rawAngle: number): number {
-  return clamp(Math.round((rawAngle / 180) * 100), 0, 100);
-}
-
-/** Converts Whombat's tilt percentage (0–100) into the gateway's slat angle (0–180 degrees). */
-export function whombatTiltToGatewayAngle(tilt: number): number {
-  return clamp(Math.round((tilt / 100) * 180), 0, 180);
+  return clamp(Math.round(100 - (rawAngle * 100) / 180), 0, 100);
 }
 
 /**
- * Converts a Motion Blinds `batteryLevel` into a 0–100 percentage, or null when the motor is AC-powered (0).
- * RF motors report battery voltage in centivolts (e.g. 811 = 8.11 V for a 2-cell pack, 1220 = 12.20 V for 3-cell,
- * 1620 = 16.20 V for 4-cell); some Wi-Fi motors report 1–100 directly.
+ * Converts Whombat's tilt percentage (0–100) into the gateway's slat angle (0–180 degrees), matching Home Assistant's
+ * bridge (`180 - tilt * 180 / 100`: 100 -> 0°, 50 -> 90°, 0 -> 180°).
+ */
+export function whombatTiltToGatewayAngle(tilt: number): number {
+  return clamp(Math.round(180 - (tilt * 180) / 100), 0, 180);
+}
+
+/** Raw battery values at or above 100 V (10000 centivolts) indicate a mains-powered AC motor, not a battery. */
+export const MAINS_BATTERY_LEVEL_THRESHOLD = 10_000;
+
+/**
+ * Converts a Motion Blinds centivolt `batteryLevel` into a 0–100 percentage, or null for AC/mains motors
+ * (`<= 0` or `>= 10000`, i.e. 100 V+). Uses documented 2-cell (6.2–8.4 V), 3-cell (10.4–12.6 V) and
+ * 4-cell (14.6–16.8 V) lithium pack curves.
  */
 export function batteryLevelToPercent(rawLevel: number): number | null {
-  if (!Number.isFinite(rawLevel) || rawLevel <= 0) return null;
-  if (rawLevel <= 100) return clamp(Math.round(rawLevel), 0, 100);
+  if (!Number.isFinite(rawLevel) || rawLevel <= 0 || rawLevel >= MAINS_BATTERY_LEVEL_THRESHOLD) {
+    return null;
+  }
   const volts = rawLevel / 100;
   let ratio: number;
   if (volts <= 9.4) {
@@ -216,7 +242,7 @@ export const BlindDataSchema = z
     batteryLevel: numericField,
     wirelessMode: numericField,
     RSSI: numericField,
-    // Dual-motor (Top-Down Bottom-Up & Double Roller) fields:
+    // Dual-motor (Top-Down Bottom-Up & two-motor) fields:
     operation_T: numericField,
     operation_B: numericField,
     currentPosition_T: numericField,
