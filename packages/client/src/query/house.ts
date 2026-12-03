@@ -36,6 +36,7 @@ export const HOUSE_READS = [
   'house.overview',
   'house.room',
   'house.device',
+  'house.scenes',
   'house.settings',
   'house.devices',
 ] as const;

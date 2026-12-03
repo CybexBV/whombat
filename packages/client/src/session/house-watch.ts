@@ -14,7 +14,13 @@ export interface HouseWatchReporterOptions {
   queryClient?: QueryClient;
 }
 
-const HOUSE_RECONNECT_READS = ['house.status', 'house.overview', 'house.room', 'house.device'] as const;
+const HOUSE_RECONNECT_READS = [
+  'house.status',
+  'house.overview',
+  'house.room',
+  'house.device',
+  'house.scenes',
+] as const;
 
 export class HouseWatchReporter {
   private wanted: string | null = null;
