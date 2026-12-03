@@ -20,6 +20,7 @@ import type {
   VatFiling,
   VatSchemePeriod,
 } from '@whombat/core';
+import { vatFilingFromSchemes } from '@whombat/core/finance';
 import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_FORMS_MINOR,
@@ -116,6 +117,8 @@ export function filterLookReasonsForMinor(
     if (!knowsNumberless && r.code === 'pending_twin') continue;
     if (!knowsForms && (RELEASE_B_LOOK_REASONS.has(r.code) || VAT_SCHEME_LOOK_REASONS.has(r.code))) continue;
     if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) continue;
+    // Older apps know no words for a full-amount draft on a standard VAT day: *Book all* still skips it.
+    if (!knowsVatScheme && r.code === 'vat_gross_in_returns') continue;
     if (!knowsVatScheme && VAT_SCHEME_LOOK_REASONS.has(r.code)) {
       if (!hasVatNoReturns && 'vatScheme' in r) {
         out.push({ code: 'vat_no_returns', vatFiling: r.vatScheme });
@@ -173,7 +176,11 @@ export function toFinanceAdministration(
     ...(readsFinanceForms(protocolMinor)
       ? {
           formKind: (row.formKind as FormKind | null) ?? null,
-          vatFiling: (row.vatFiling as VatFiling | null) ?? null,
+          // Read from the dated schemes when they are known, so it never falls behind them.
+          vatFiling:
+            vatSchemes !== undefined
+              ? vatFilingFromSchemes((row.vatFiling as VatFiling | null) ?? null, vatSchemes)
+              : ((row.vatFiling as VatFiling | null) ?? null),
           vatCashScheme: row.vatCashScheme ?? false,
           skippedRoles: maskSkippedRoles(row.skippedRoles ?? [], protocolMinor),
         }

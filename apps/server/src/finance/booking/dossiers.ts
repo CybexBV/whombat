@@ -33,7 +33,7 @@ import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import { creditedInvoiceBooking, loadAdminVatSchemes } from '../vat-schemes';
 import type { ProposalRow } from '../views';
-import { storeDraftProposal } from './drafts';
+import { type DraftProposalInput, storeDraftProposal } from './drafts';
 import { bookingChart, bookingCounterparty, creditItem, keptTildeKey } from './facts';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
@@ -54,17 +54,17 @@ async function evidenceDocument(tx: Tx, dossierId: string): Promise<string | nul
 }
 
 /**
- * Builds and stores the draft of one dossier with an administration. `missing` says why none could be built (no
- * issue date, no amounts, an account role the chart lacks, a foreign currency without a rate). `fx` is the rate of an
- * invoice in another currency than the books', which only the owner gives.
+ * Builds the draft of one dossier with an administration, without storing it. `missing` says why none could be built
+ * (no issue date, no amounts, an account role the chart lacks, a foreign currency without a rate). `fx` is the rate of
+ * an invoice in another currency than the books', which only the owner gives.
  */
-export async function draftFromDossier(
+export async function buildDossierDraft(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
   dossier: DossierRow,
   madeBy: ProposalRow['madeBy'],
   fx: FxChoice | null = null,
-): Promise<{ proposal: ProposalRow } | { missing: BookingMissing[] }> {
+): Promise<{ draft: DraftProposalInput } | { missing: BookingMissing[] }> {
   if (!dossier.adminId) return { missing: ['kind'] };
   // A credit note's link decides which invoice it reduces; one that can't settle safely is never drafted on the number
   // the credit note names instead.
@@ -114,9 +114,8 @@ export async function draftFromDossier(
       l.accountCode === suspense && l.vatBase !== null ? { ...l, vatCode: 'review' as const } : l,
     );
   }
-  const proposal = await storeDraftProposal(
-    tx,
-    {
+  return {
+    draft: {
       burrowId: ctx.burrow.id,
       adminId: dossier.adminId,
       kind: built.kind,
@@ -130,8 +129,23 @@ export async function draftFromDossier(
       counterpartyId: built.counterpartyId,
       invoiceNumber: built.invoiceNumber,
     },
-    ctx.now,
-  );
+  };
+}
+
+/**
+ * Builds and stores the draft of one dossier with an administration (`buildDossierDraft`), making the dossier
+ * `proposed`.
+ */
+export async function draftFromDossier(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  dossier: DossierRow,
+  madeBy: ProposalRow['madeBy'],
+  fx: FxChoice | null = null,
+): Promise<{ proposal: ProposalRow } | { missing: BookingMissing[] }> {
+  const out = await buildDossierDraft(tx, ctx, dossier, madeBy, fx);
+  if ('missing' in out) return out;
+  const proposal = await storeDraftProposal(tx, out.draft, ctx.now);
   await setDossierStatus(tx, dossier, 'proposed', ctx.now);
   return { proposal };
 }

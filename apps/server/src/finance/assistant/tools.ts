@@ -346,8 +346,8 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
         vatReport(db, admin, input.period, input.cursor),
         loadAdminVatSchemes(db, admin),
       ]);
-      const periodScheme = vatSchemeForRange(schemes, vat.from, vat.to, filing);
-      const hasKor = rangeIncludesKor(schemes, vat.from, vat.to, filing);
+      const periodScheme = vatSchemeForRange(schemes, vat.from, vat.to, filing, admin.startDate);
+      const hasKor = rangeIncludesKor(schemes, vat.from, vat.to, filing, admin.startDate);
       const note = vatFilingReportNote(filing, admin.vatCashScheme, periodScheme, hasKor);
       return {
         report: 'vat',

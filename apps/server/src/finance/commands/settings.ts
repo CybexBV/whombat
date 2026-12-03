@@ -32,6 +32,7 @@ import {
   roleFitsAccountType,
   rolesFor,
   templateAccountsToAdd,
+  vatFilingFromSchemes,
 } from '@whombat/core/finance';
 import { and, count, eq, gte, inArray, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -69,6 +70,7 @@ import {
 } from '../booking/answers';
 import { reopenBankLinesForMatching } from '../booking/bank-lines';
 import { draftStrandedDossiers } from '../booking/dossiers';
+import { redraftForSchemeChange } from '../booking/vat-redraft';
 import { normalizeIban } from '../counterparties';
 import { dayIn, monthRange } from '../dates';
 import { resumeImportsWhenOn } from '../imports/runner';
@@ -487,16 +489,28 @@ export const financeUpdateAdministration = financeCommand({
       nextChanges.skippedRoles = [...new Set([...hidden, ...nextChanges.skippedRoles])] as AccountRole[];
     }
     const nowDay = today(ctx);
-    const explicitFrom = input.effectiveFrom !== undefined ? countsFrom(ctx, input.effectiveFrom) : undefined;
+    const nextStartDate = nextChanges.startDate ?? row.startDate;
+    // A business set up ahead of its first day may say its scheme counts from that day.
+    const explicitFrom =
+      input.effectiveFrom === undefined
+        ? undefined
+        : input.effectiveFrom === nextStartDate
+          ? input.effectiveFrom
+          : countsFrom(ctx, input.effectiveFrom);
     const schemeResolution = await resolveVatSchemesOnUpdate(tx, row, existingSchemes, {
-      nextStartDate: nextChanges.startDate ?? row.startDate,
+      nextStartDate,
       nextVatFiling: nextChanges.vatFiling as VatFiling | null | undefined,
       nextVatSchemes: inputVatSchemes,
       explicitEffectiveFrom: explicitFrom,
       today: nowDay,
+      protocolMinor: input.protocolMinor,
     });
     if (schemeResolution.syncedVatFiling !== undefined) {
       nextChanges.vatFiling = schemeResolution.syncedVatFiling;
+    } else if (nextChanges.vatFiling === undefined && row.vatFiling !== null) {
+      // The mirror older runtimes read follows the dated schemes (rebuilt from history after a rollback).
+      const mirrored = vatFilingFromSchemes(row.vatFiling as VatFiling, existingSchemes);
+      if (mirrored !== row.vatFiling) nextChanges.vatFiling = mirrored;
     }
     const current = toFinanceAdministration(row, undefined, existingSchemes) as unknown as Record<
       string,
@@ -546,8 +560,7 @@ export const financeUpdateAdministration = financeCommand({
       if (changed.startDate) await refuseWhileOpeningUnfinished(tx, row.id);
     }
     const dated = Object.keys(changed).some((f) => DATED_FIELDS.has(f));
-    const from =
-      schemeResolution.schemeEffectiveFrom ?? (dated ? countsFrom(ctx, input.effectiveFrom) : null);
+    const from = schemeResolution.schemeEffectiveFrom ?? (dated ? (explicitFrom ?? nowDay) : null);
     const [updated] = await tx
       .update(financeAdministrations)
       .set({ ...nextChanges, version: row.version + 1, updatedAt: ctx.now })
@@ -558,6 +571,18 @@ export const financeUpdateAdministration = financeCommand({
     if (schemesChanged || (schemeResolution.periods !== null && existingSchemes.length === 0)) {
       await replaceVatSchemes(tx, ctx.burrow.id, row.id, finalSchemes, ctx.now);
     }
+    // Purchase drafts nobody changed follow the scheme of their day.
+    const redrafted =
+      schemesChanged || changed.vatFiling
+        ? await redraftForSchemeChange(
+            tx,
+            ctx,
+            ownerId,
+            row.id,
+            { schemes: existingSchemes, vatFiling: (row.vatFiling as VatFiling | null) ?? null },
+            { schemes: finalSchemes, vatFiling: (updated.vatFiling as VatFiling | null) ?? null },
+          )
+        : 0;
     await recordChange(tx, ctx, row, updated.version, changed, from);
     // Moving the books' first day earlier opens `new` bank lines in the newly open span for matching.
     if (changed.startDate && updated.startDate < row.startDate) {
@@ -592,6 +617,7 @@ export const financeUpdateAdministration = financeCommand({
         version: updated.version,
         fields: Object.keys(changed).length,
         ...(freedAnswerDrafts > 0 ? { freedAnswerDrafts } : {}),
+        ...(redrafted > 0 ? { redraftedDrafts: redrafted } : {}),
       },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);

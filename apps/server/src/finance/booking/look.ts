@@ -63,7 +63,12 @@ import { checkLineLinksPure, partyOfItemRef } from '../ledger/links';
 import { isBankBooking } from '../ledger/problems';
 import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
-import { creditedInvoiceBookings, evaluateVatSchemeLook, loadVatSchemes } from '../vat-schemes';
+import {
+  creditedInvoiceBookings,
+  dossierDocumentVat,
+  evaluateVatSchemeLook,
+  loadVatSchemes,
+} from '../vat-schemes';
 import { filterLookReasonsForMinor } from '../views';
 import { type AnswerChartAccount, answerDraftStillFits, isChartBoundAnswerDraft } from './answers';
 import type { PayrollChartAccount } from './answers-payroll';
@@ -1158,6 +1163,7 @@ async function readLookSnapshot(
         vatFiling: (a.vatFiling as VatFiling | null) ?? null,
         vatCashScheme: a.vatCashScheme ?? false,
         vatSchemes: vatSchemesByAdmin.get(a.id) ?? [],
+        startDate: a.startDate,
       },
     ]),
   );
@@ -1231,6 +1237,7 @@ async function readLookSnapshot(
           hasOpenQuestion: openDossierSet.has(d.id),
           creditItem: creditByDossier.get(d.id) ?? null,
           creditedBooking: creditedBookingMap.get(d.id) ?? null,
+          documentVat: dossierDocumentVat(d.fields),
           bookedTwinId: bookedTwin?.id ?? null,
           pendingTwinId: pendingTwin?.id ?? null,
         },

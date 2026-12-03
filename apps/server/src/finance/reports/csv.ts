@@ -106,7 +106,7 @@ export function vatFilingReportNote(
         'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
       );
     }
-  } else if (effectiveScheme === 'mixed') {
+  } else if (effectiveScheme === 'changed') {
     parts.push(
       'This period crosses a VAT scheme change: check the split between standard returns and KOR or exempt days with your accountant.',
     );
@@ -392,11 +392,11 @@ async function csvOf(
       ]);
       if (review.length > limits.maxRows) tooManyLines();
       const filing = (administration.vatFiling as VatFiling | null) ?? null;
-      const periodScheme = vatSchemeForRange(schemes, vat.from, vat.to, filing);
-      const hasKor = rangeIncludesKor(schemes, vat.from, vat.to, filing);
+      const periodScheme = vatSchemeForRange(schemes, vat.from, vat.to, filing, administration.startDate);
+      const hasKor = rangeIncludesKor(schemes, vat.from, vat.to, filing, administration.startDate);
       const filingNote = vatFilingReportNote(filing, administration.vatCashScheme, periodScheme, hasKor);
       const label =
-        periodScheme === 'kor' || periodScheme === 'exempt' || periodScheme === 'mixed'
+        periodScheme === 'kor' || periodScheme === 'exempt' || periodScheme === 'changed'
           ? periodScheme
           : (filing ?? null);
       const filingRow: Cell[][] = filingNote

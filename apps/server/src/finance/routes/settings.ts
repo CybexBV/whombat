@@ -28,6 +28,7 @@ import { financeStatus } from '../status';
 import { loadAdminVatSchemes, loadVatSchemes } from '../vat-schemes';
 import {
   readsFinanceForms,
+  readsFinanceVatScheme,
   toFinanceAccount,
   toFinanceAdministration,
   toFinanceBankAccount,
@@ -80,18 +81,25 @@ export const financeSettingsRoutes: RouteDef[] = [
         .limit(FINANCE_LIST_MAX),
       loadAdminVatSchemes(services.db, row),
     ]);
+    // An app before dated schemes knows no `vatSchemes` field: its history leaves them out.
+    const knowsSchemes = readsFinanceVatScheme(protocolMinor);
     return {
       administration: toFinanceAdministration(row, protocolMinor, schemes),
-      changes: changes.map(
-        (c): FinanceAdministrationChange => ({
-          id: c.id,
-          administrationId: c.adminId,
-          version: c.version,
-          effectiveFrom: c.effectiveFrom,
-          changed: c.changed as Record<string, { from: JsonValue; to: JsonValue }>,
-          at: c.at.toISOString(),
-        }),
-      ),
+      changes: changes.flatMap((c): FinanceAdministrationChange[] => {
+        const changed = { ...(c.changed as Record<string, { from: JsonValue; to: JsonValue }>) };
+        if (!knowsSchemes) delete changed.vatSchemes;
+        if (Object.keys(changed).length === 0) return [];
+        return [
+          {
+            id: c.id,
+            administrationId: c.adminId,
+            version: c.version,
+            effectiveFrom: c.effectiveFrom,
+            changed,
+            at: c.at.toISOString(),
+          },
+        ];
+      }),
     };
   }),
 

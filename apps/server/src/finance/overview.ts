@@ -15,6 +15,7 @@ import {
   profitAndLoss,
   sumMinor,
   vatDueDate,
+  vatFilingFromSchemes,
   vatPeriodOf,
   vatSchemeForRange,
 } from '@whombat/core/finance';
@@ -118,11 +119,12 @@ async function figuresOf(
   const lastFrom = yearEarlier(from);
   const lastYear =
     admin.startDate <= lastFrom ? await resultOver(db, admin, lastFrom, yearEarlier(today)) : null;
-  const filing = (admin.vatFiling as VatFiling | null) ?? null;
+  // Today's status read from the dated schemes, so the Overview never shows one that fell behind them.
+  const filing = vatFilingFromSchemes((admin.vatFiling as VatFiling | null) ?? null, schemes);
   const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
   const period = vatPeriodOf(today, admin.vatPeriod);
   const span = periodRange(period);
-  const periodScheme = vatSchemeForRange(schemes, span.from, span.to, filing);
+  const periodScheme = vatSchemeForRange(schemes, span.from, span.to, filing, admin.startDate);
   const hideVat =
     admin.baseCurrency !== 'EUR' ||
     (!knowsVatScheme &&

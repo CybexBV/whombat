@@ -728,7 +728,10 @@ export async function dossierItemRef(db: SelectReader, dossier: DossierKeyInput)
  */
 export async function creditedInvoiceCandidates(
   db: Pick<Db | Tx, 'select'>,
-  row: Pick<DossierFacts, 'id' | 'burrowId' | 'adminId' | 'counterpartyId' | 'kind' | 'fields'>,
+  row: Pick<DossierFacts, 'id' | 'burrowId' | 'adminId' | 'counterpartyId'> & {
+    kind: string;
+    fields: { creditedInvoiceNumber: string | null };
+  },
 ): Promise<string[]> {
   const kinds = creditedKindsOf(row.kind);
   const number = normalizeInvoiceNumber(row.fields.creditedInvoiceNumber);

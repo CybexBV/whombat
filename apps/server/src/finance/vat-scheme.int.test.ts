@@ -16,337 +16,42 @@
  *   the dated scheme across periods.
  * Needs Postgres: exercises `finance_vat_schemes`, administrations, dossiers, proposals, entries, reports, and bank answers.
  */
-import { randomBytes } from 'node:crypto';
-import {
-  api,
-  type FinanceAdministrationInput,
-  type InvoiceFields,
-  newId,
-  type ProposalLine,
-  type VatCode,
-  type VatSchemePeriod,
-} from '@whombat/core';
-import { emptyInvoiceFields, normalizeInvoiceNumber, vatPeriodOf } from '@whombat/core/finance';
+import { newId, type ProposalLine, type VatSchemePeriod } from '@whombat/core';
+import { vatPeriodOf } from '@whombat/core/finance';
 import { FINANCE_VAT_SCHEME_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { AgentAuth } from '../auth/agent-tokens';
-import { sendMessage } from '../commands/messages';
 import {
-  accounts as authAccounts,
   financeAdminChanges,
   financeAdministrations,
-  financeBankLines,
-  financeBankStatements,
   financeCounterparties,
-  financeDocuments,
-  financeDossiers,
-  financeProposals,
   financeVatSchemes,
-  principals,
 } from '../db/schema/index';
-import { runApiHandler } from '../managed/dispatcher';
 import { callTool } from '../mcp/server';
-import { ROUTES } from '../routes/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
-import { agentTokenFor } from '../test/tokens';
-import { financeDraftDossiers } from './booking/dossiers';
 import { financeApproveProposal, financeBankAnswer, financeUpdateProposal } from './commands/booking';
-import { financeSetEnabled } from './commands/settings';
-import { normalizeCounterpartyName } from './counterparties';
 import { financeCsv } from './reports/csv';
 
 const t = useTestServer({ seed: true });
-const db = () => t.services.db;
-const now = () => new Date();
-const key = () => `k_${randomBytes(8).toString('hex')}`;
-const BURROW = 'burrow-hq';
-let ownerAccount: typeof authAccounts.$inferSelect;
-let seq = 0;
+const kit = financeVatKit(t);
+const {
+  db,
+  now,
+  key,
+  serverToday,
+  apiCall,
+  ownerTurn,
+  adminBody,
+  versionOf,
+  seedParty,
+  seedDossier,
+  draftForDossier,
+  seedBankLine,
+} = kit;
 
-type FinanceEndpointId = (typeof api.finance)[keyof typeof api.finance]['id'];
-
-function endpointById(id: FinanceEndpointId) {
-  const ep = Object.values(api.finance).find((e) => e.id === id);
-  if (!ep) throw new Error(`missing endpoint ${id}`);
-  return ep;
-}
-
-const routeById = new Map(ROUTES.map((r) => [r.endpoint.id, r]));
-
-// biome-ignore lint/suspicious/noExplicitAny: integration test calls multiple typed endpoints dynamically
-async function apiCall<R = any>(
-  id: FinanceEndpointId,
-  input: {
-    params?: Record<string, string>;
-    query?: Record<string, unknown>;
-    body?: unknown;
-  },
-  protocolMinor = FINANCE_VAT_SCHEME_MINOR,
-): Promise<R> {
-  const def = routeById.get(id);
-  if (!def) throw new Error(`missing route ${id}`);
-  const result = await runApiHandler(
-    t.services,
-    def,
-    id,
-    ownerAccount,
-    {
-      params: { burrow: BURROW, ...(input.params ?? {}) },
-      query: input.query ?? {},
-      body: input.body,
-    },
-    protocolMinor,
-  );
-  const ep = endpointById(id);
-  const checked = ep.response.safeParse(result.body);
-  expect(checked.success, `${id} (minor ${protocolMinor}): ${JSON.stringify(result.body)}`).toBe(true);
-  return result.body as R;
-}
-
-async function ownerTurn(): Promise<AgentAuth> {
-  const posted = await t.commit(IDS.mara, sendMessage, {
-    conversationId: IDS.dmDusty,
-    text: 'Check Finance VAT scheme',
-  });
-  if (posted.status !== 'ok') throw new Error('sendMessage failed');
-  const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
-    trigger: 'dm',
-    messageId: posted.result.id,
-  });
-  return { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
-}
-
-function adminBody(
-  name: string,
-  over: Partial<FinanceAdministrationInput & { chart: 'nl_small_business' | 'empty' }> = {},
-) {
-  return {
-    name,
-    legalName: `${name} B.V.`,
-    legalForm: 'B.V.',
-    formKind: 'bv' as const,
-    country: 'NL',
-    registrationId: null,
-    vatId: 'NL000099998B57',
-    vatTaxNumber: null,
-    tradeNames: [],
-    addresses: [],
-    formerNames: [],
-    baseCurrency: 'EUR',
-    fiscalYearStartMonth: 1,
-    startDate: '2026-01-01',
-    vatPeriod: 'quarter' as const,
-    vatFiling: 'returns' as const,
-    officialFiler: 'accountant' as const,
-    officialFilerNote: null,
-    chart: 'nl_small_business' as const,
-    ...over,
-  };
-}
-
-async function versionOf(adminId: string): Promise<number> {
-  const [row] = await db()
-    .select({ version: financeAdministrations.version })
-    .from(financeAdministrations)
-    .where(eq(financeAdministrations.id, adminId));
-  if (!row) throw new Error(`missing admin ${adminId}`);
-  return row.version;
-}
-
-async function seedParty(
-  adminId: string,
-  name: string,
-  opts: {
-    accountCode?: string | null;
-    vatCode?: VatCode | null;
-    country?: string;
-    vatId?: string | null;
-  } = {},
-) {
-  const id = newId('financeCounterparty');
-  await db()
-    .insert(financeCounterparties)
-    .values({
-      id,
-      burrowId: TEST_BURROW_ID,
-      name,
-      nameNorm: normalizeCounterpartyName(name),
-      country: opts.country ?? 'NL',
-      vatId: opts.vatId ?? null,
-      ibans: [],
-      defaultAccountCode: opts.accountCode ? { [adminId]: opts.accountCode } : {},
-      defaultVatCode: opts.vatCode ? { [adminId]: opts.vatCode } : {},
-      createdAt: now(),
-      updatedAt: now(),
-    });
-  return id;
-}
-
-async function seedDossier(opts: {
-  adminId: string;
-  counterpartyId?: string | null;
-  kind?: 'purchase_invoice' | 'purchase_credit_note' | 'sales_invoice' | 'receipt';
-  issueDate: string;
-  invoiceNumber: string;
-  creditedInvoiceNumber?: string | null;
-  net: number;
-  vat: number;
-  vatRate: string | null;
-  vatCode?: ProposalLine['vatCode'];
-  supplierName?: string;
-  supplierVatId?: string | null;
-  buyerName?: string;
-  lineDescription?: string;
-}) {
-  const id = newId('financeDossier');
-  const kind = opts.kind ?? 'purchase_invoice';
-  const isCredit = kind === 'purchase_credit_note';
-  const net = Math.abs(opts.net);
-  const vat = Math.abs(opts.vat);
-  const gross = net + vat;
-  const fields: InvoiceFields = {
-    ...emptyInvoiceFields(),
-    documentType: isCredit ? 'credit_note' : 'invoice',
-    currency: 'EUR',
-    issueDate: opts.issueDate,
-    invoiceNumber: opts.invoiceNumber,
-    creditedInvoiceNumber: opts.creditedInvoiceNumber ?? null,
-    supplier: {
-      ...emptyInvoiceFields().supplier,
-      name: opts.supplierName ?? 'Voorbeeld Leverancier B.V.',
-      vatId: opts.supplierVatId ?? null,
-    },
-    buyer: {
-      ...emptyInvoiceFields().buyer,
-      name: opts.buyerName ?? 'Voorbeeld Klant B.V.',
-    },
-    totalNet: net,
-    totalVat: vat,
-    totalGross: gross,
-    amountDue: gross,
-    lines: opts.lineDescription
-      ? [
-          {
-            description: opts.lineDescription,
-            quantity: '1',
-            net,
-            rate: opts.vatRate,
-          },
-        ]
-      : [],
-    vat:
-      opts.vatRate !== null || opts.vatCode !== undefined
-        ? [{ rate: opts.vatRate, base: net, vat, vatCode: opts.vatCode ?? null }]
-        : [],
-  };
-  await db()
-    .insert(financeDossiers)
-    .values({
-      id,
-      burrowId: TEST_BURROW_ID,
-      adminId: opts.adminId,
-      kind,
-      status: 'ready',
-      version: 1,
-      fields,
-      invoiceNumberNorm: normalizeInvoiceNumber(opts.invoiceNumber),
-      counterpartyId: opts.counterpartyId ?? null,
-      checks: [{ id: 'sums', ok: true, fields: [] }],
-      createdAt: now(),
-      updatedAt: now(),
-    });
-  return id;
-}
-
-async function draftForDossier(dossierId: string) {
-  await t.commit(IDS.mara, financeDraftDossiers, { dossierIds: [dossierId] });
-  const [prop] = await db().select().from(financeProposals).where(eq(financeProposals.dossierId, dossierId));
-  if (!prop) throw new Error(`no proposal created for dossier ${dossierId}`);
-  return prop;
-}
-
-async function seedBankLine(opts: {
-  adminId: string;
-  bankAccountId: string;
-  amount: number;
-  bookingDate: string;
-  counterpartyName?: string | null;
-  counterpartyIban?: string | null;
-  description?: string;
-}) {
-  seq += 1;
-  const docId = newId('financeDocument');
-  const sha = randomBytes(32).toString('hex');
-  await db()
-    .insert(financeDocuments)
-    .values({
-      id: docId,
-      burrowId: TEST_BURROW_ID,
-      sha256: sha,
-      size: 16,
-      mediaType: 'application/xml',
-      originalName: `vat-stmt-${seq}.xml`,
-      path: `sha256/${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}`,
-      firstSource: 'upload',
-      receivedAt: now(),
-      createdAt: now(),
-      updatedAt: now(),
-    });
-  const stmtId = newId('financeStatement');
-  await db()
-    .insert(financeBankStatements)
-    .values({
-      id: stmtId,
-      burrowId: TEST_BURROW_ID,
-      adminId: opts.adminId,
-      bankAccountId: opts.bankAccountId,
-      documentId: docId,
-      statementRef: `VS-${seq}`,
-      fromDate: opts.bookingDate,
-      toDate: opts.bookingDate,
-      openingBalance: 100_000,
-      closingBalance: 100_000 + opts.amount,
-      currency: 'EUR',
-      createdAt: now(),
-    });
-  const lineId = newId('financeBankLine');
-  await db()
-    .insert(financeBankLines)
-    .values({
-      id: lineId,
-      burrowId: TEST_BURROW_ID,
-      adminId: opts.adminId,
-      bankAccountId: opts.bankAccountId,
-      statementId: stmtId,
-      bookingDate: opts.bookingDate,
-      valueDate: opts.bookingDate,
-      amount: opts.amount,
-      currency: 'EUR',
-      counterpartyName: opts.counterpartyName ?? null,
-      counterpartyIban: opts.counterpartyIban ?? null,
-      description: opts.description ?? `Line ${seq}`,
-      endToEndId: null,
-      lineHash: randomBytes(16).toString('hex'),
-      status: 'new',
-      createdAt: now(),
-      updatedAt: now(),
-    });
-  return lineId;
-}
-
-beforeAll(async () => {
-  const [mara] = await db()
-    .select({ accountId: principals.accountId })
-    .from(principals)
-    .where(eq(principals.id, IDS.mara));
-  if (!mara?.accountId) throw new Error('missing mara principal');
-  const [acc] = await db().select().from(authAccounts).where(eq(authAccounts.id, mara.accountId));
-  if (!acc) throw new Error('missing mara account');
-  ownerAccount = acc;
-  await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
-});
+beforeAll(() => kit.init());
 
 describe('1. Dated VAT scheme CRUD, validation, protocol gating, start-date rule and reconciliation', () => {
   it('stores dated periods, syncs vatFiling, gates below minor 43, rejects overlaps, and exposes in assistant settings', async () => {
@@ -464,16 +169,12 @@ describe('1. Dated VAT scheme CRUD, validation, protocol gating, start-date rule
     expect(reconstructed.administration.vatSchemes?.at(-1)?.scheme).toBe('exempt');
   });
 
-  it('starts KOR on startDate when confirmed before any posted purchase document, and on today after one is posted', async () => {
-    const today = new Date().toISOString().slice(0, 10);
+  it('starts KOR on the books’ first day before any posted purchase, and asks the day after one is posted', async () => {
+    const today = await serverToday();
 
-    // Case 1: unconfirmed business with NO posted purchase documents -> confirming KOR starts on startDate.
+    // Unconfirmed, nothing posted: confirming KOR starts on the books' first day.
     const beforeDoc = await apiCall('finance.administrationsCreate', {
-      body: adminBody('ConfirmBefore', {
-        startDate: '2026-01-01',
-        formKind: null,
-        vatFiling: null,
-      }),
+      body: adminBody('ConfirmBefore', { startDate: '2026-01-01', formKind: null, vatFiling: null }),
     });
     const beforeId = beforeDoc.administration.id as string;
     const confirmedBefore = await apiCall('finance.administrationsUpdate', {
@@ -487,13 +188,9 @@ describe('1. Dated VAT scheme CRUD, validation, protocol gating, start-date rule
       { startsOn: '2026-01-01', endsOn: null, scheme: 'kor' },
     ]);
 
-    // Case 2: unconfirmed business that ALREADY posted a purchase document -> confirming KOR starts on today.
+    // Unconfirmed with a posted purchase: the answer needs its day, and counts from the day given.
     const afterDoc = await apiCall('finance.administrationsCreate', {
-      body: adminBody('ConfirmAfter', {
-        startDate: '2026-01-01',
-        formKind: null,
-        vatFiling: null,
-      }),
+      body: adminBody('ConfirmAfter', { startDate: '2026-01-01', formKind: null, vatFiling: null }),
     });
     const afterId = afterDoc.administration.id as string;
     const partyId = await seedParty(afterId, 'Early Supplier B.V.', {
@@ -517,19 +214,94 @@ describe('1. Dated VAT scheme CRUD, validation, protocol gating, start-date rule
     });
     expect(posted.status).toBe('ok');
 
+    await expect(
+      apiCall('finance.administrationsUpdate', {
+        params: { administrationId: afterId },
+        body: {
+          expectedVersion: await versionOf(afterId),
+          changes: { formKind: 'eenmanszaak', vatFiling: 'kor' },
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'bad_request' });
     const confirmedAfter = await apiCall('finance.administrationsUpdate', {
       params: { administrationId: afterId },
       body: {
         expectedVersion: await versionOf(afterId),
         changes: { formKind: 'eenmanszaak', vatFiling: 'kor' },
+        effectiveFrom: '2026-03-01',
       },
     });
-    const schemesAfter = confirmedAfter.administration.vatSchemes as VatSchemePeriod[];
-    expect(schemesAfter.at(-1)).toEqual({ startsOn: today, endsOn: null, scheme: 'kor' });
-    if (today > '2026-01-01') {
-      expect(schemesAfter[0]?.scheme).toBe('standard');
-      expect(schemesAfter[0]?.startsOn).toBe('2026-01-01');
-    }
+    expect(confirmedAfter.administration.vatSchemes).toEqual([
+      { startsOn: '2026-01-01', endsOn: '2026-02-28', scheme: 'standard' },
+      { startsOn: '2026-03-01', endsOn: null, scheme: 'kor' },
+    ]);
+
+    // An older app can't ask: its first answer counts from the books' first day, never silently from today.
+    const olderDoc = await apiCall('finance.administrationsCreate', {
+      body: adminBody('ConfirmOlder', { startDate: '2026-01-01', formKind: null, vatFiling: null }),
+    });
+    const olderId = olderDoc.administration.id as string;
+    const olderParty = await seedParty(olderId, 'Older Supplier B.V.', {
+      accountCode: '4100',
+      vatCode: 'nl_high',
+    });
+    const olderDossier = await seedDossier({
+      adminId: olderId,
+      counterpartyId: olderParty,
+      issueDate: '2026-02-15',
+      invoiceNumber: 'OLDER-1',
+      net: 10_000,
+      vat: 2_100,
+      vatRate: '21',
+    });
+    const olderDraft = await draftForDossier(olderDossier);
+    await t.commit(IDS.mara, financeApproveProposal, {
+      proposalId: olderDraft.id,
+      expectedVersion: olderDraft.version,
+      idempotencyKey: key(),
+    });
+    await apiCall(
+      'finance.administrationsUpdate',
+      {
+        params: { administrationId: olderId },
+        body: {
+          expectedVersion: await versionOf(olderId),
+          changes: { formKind: 'eenmanszaak', vatFiling: 'kor' },
+        },
+      },
+      FINANCE_VAT_SCHEME_MINOR - 1,
+    );
+    const olderRead = await apiCall('finance.administrationsGet', { params: { administrationId: olderId } });
+    expect(olderRead.administration.vatSchemes).toEqual([
+      { startsOn: '2026-01-01', endsOn: null, scheme: 'kor' },
+    ]);
+
+    // Release B's own record of the strip's answer, dated the day it was pressed and with nothing posted before it:
+    // rebuilt, its KOR covers every day, as B's live rule did.
+    const bDoc = await apiCall('finance.administrationsCreate', {
+      body: adminBody('ConfirmInB', { startDate: '2026-01-01', formKind: null, vatFiling: null }),
+    });
+    const bId = bDoc.administration.id as string;
+    await db().delete(financeVatSchemes).where(eq(financeVatSchemes.adminId, bId));
+    await db()
+      .update(financeAdministrations)
+      .set({ formKind: 'eenmanszaak', vatFiling: 'kor' })
+      .where(eq(financeAdministrations.id, bId));
+    await db()
+      .insert(financeAdminChanges)
+      .values({
+        id: newId('financeAdminChange'),
+        burrowId: TEST_BURROW_ID,
+        adminId: bId,
+        version: (await versionOf(bId)) + 1,
+        effectiveFrom: today,
+        changed: { vatFiling: { from: null, to: 'kor' } },
+        at: now(),
+      });
+    const bRead = await apiCall('finance.administrationsGet', { params: { administrationId: bId } });
+    expect(bRead.administration.vatSchemes).toEqual([
+      { startsOn: '2026-01-01', endsOn: null, scheme: 'kor' },
+    ]);
   });
 });
 
@@ -956,7 +728,7 @@ describe('4. Reverse-charged purchases in KOR/exempt periods (services, domestic
 
 describe('5. Sales with VAT flagged, Overview, Reports, CSV, Accountant report and C1 VAT answers', () => {
   it('flags sales with VAT in KOR, replaces Overview VAT due date with scheme, and reads dated scheme in VAT/CSV/C1', async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = await serverToday();
     const currentQuarter = vatPeriodOf(today, 'quarter');
     // Set standard in 2026-Q1, KOR from 2026-04-01 onwards (covers today 2026-12-03!).
     const biz = await apiCall('finance.administrationsCreate', {
@@ -1066,7 +838,7 @@ describe('5. Sales with VAT flagged, Overview, Reports, CSV, Accountant report a
     });
     expect(repQ1.vatScheme).toBe('standard');
     expect(repQ2.vatScheme).toBe('kor');
-    expect(repYear.vatScheme).toBe('mixed');
+    expect(repYear.vatScheme).toBe('changed');
 
     const [adminRow] = await db()
       .select()

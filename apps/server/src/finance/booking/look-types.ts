@@ -111,8 +111,10 @@ export interface LookDossier {
   hasOpenQuestion: boolean;
   /** Pre-computed `creditItem` result for credit notes (linked or unlinked). */
   creditItem: CreditItem | null;
-  /** How a purchase credit note's credited invoice was booked (`gross`, `standard`, `reverse_charge_no_input`, `unknown`). */
+  /** How a purchase credit note's credited invoice was booked (`gross`, `standard`, `reverse_charge_no_input`, …). */
   creditedBooking?: PurchaseBookingMode | null | undefined;
+  /** The VAT the dossier's document shows (0 when none), so a gross draft on a standard day waits for a look. */
+  documentVat?: number | undefined;
   /** A non-accepted live twin of this dossier that is already booked (triggers `draft_outdated`). */
   bookedTwinId?: string | null | undefined;
   /** A non-accepted live twin of this dossier that is still pending (triggers `pending_twin` note). */
@@ -140,6 +142,8 @@ export interface LookAdminVatFacts {
   vatCashScheme: boolean;
   /** Dated VAT scheme periods ordered by `startsOn` (reconstructed from `vat_filing` history when unstored). */
   vatSchemes?: readonly VatSchemePeriod[] | undefined;
+  /** The books' first day: days before it belong to no return of these books. */
+  startDate?: string | undefined;
 }
 
 /**

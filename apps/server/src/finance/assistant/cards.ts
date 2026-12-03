@@ -42,7 +42,7 @@ import {
   financeEntries,
   financeProposals,
 } from '../../db/schema/index';
-import { type ServerMessageKey, tServer } from '../../i18n/catalog';
+import { isEnglish, type ServerMessageKey, tServer } from '../../i18n/catalog';
 import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
 import {
   LEFT_BEHIND_BALANCE_ROLES,
@@ -315,6 +315,8 @@ function lookCardLine(reason: DraftLookReason, t: Words): string[] {
       return [t('finance.card.look.vat_sale_in_no_returns')];
     case 'vat_eu_goods_threshold':
       return [t('finance.card.look.vat_eu_goods_threshold')];
+    case 'vat_gross_in_returns':
+      return [t('finance.card.look.vat_gross_in_returns')];
     case 'vat_credit_note_scheme':
       return [
         t(
@@ -715,7 +717,24 @@ const FIELD_LABELS = [
 
 const blank = (v: unknown) => v === null || v === '' || (Array.isArray(v) && v.length === 0);
 
-function fieldValue(field: (typeof FIELD_LABELS)[number], value: unknown, t: Words): string {
+/** A day of the books as the owner reads it (“1 April 2026”, “1 april 2026”). */
+function cardDay(day: string, locale: string | null | undefined): string {
+  const at = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(at.getTime())) return day;
+  return at.toLocaleDateString(isEnglish(locale) ? 'en-GB' : 'nl-NL', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function fieldValue(
+  field: (typeof FIELD_LABELS)[number],
+  value: unknown,
+  t: Words,
+  locale: string | null | undefined,
+): string {
   if (field === 'formKind' && typeof value === 'string') {
     return t(`finance.card.formKind.${value}` as ServerMessageKey);
   }
@@ -730,7 +749,8 @@ function fieldValue(field: (typeof FIELD_LABELS)[number], value: unknown, t: Wor
       )
       .map((p) => {
         const name = t(`finance.card.vatScheme.${p.scheme}` as ServerMessageKey);
-        return p.endsOn ? `${name} (${p.startsOn} – ${p.endsOn})` : `${name} (${p.startsOn} →)`;
+        const from = cardDay(p.startsOn, locale);
+        return p.endsOn ? `${name} (${from} – ${cardDay(p.endsOn, locale)})` : `${name} (${from} →)`;
       });
     return formatted.length > 0 ? formatted.join(', ') : t('finance.card.field.empty');
   }
@@ -744,13 +764,18 @@ function fieldValue(field: (typeof FIELD_LABELS)[number], value: unknown, t: Wor
  * A business's details as `Label: value` lines, in the order the settings screen shows them. A new business lists only
  * what it is given (`skipBlank`); a change also says what it empties.
  */
-function fieldLines(values: Record<string, unknown>, t: Words, skipBlank = false): string[] {
+function fieldLines(
+  values: Record<string, unknown>,
+  t: Words,
+  locale: string | null | undefined,
+  skipBlank = false,
+): string[] {
   return FIELD_LABELS.filter(
     (f) => f in values && values[f] !== undefined && !(skipBlank && blank(values[f])),
   ).map((f) =>
     t('finance.card.field', {
       label: t(`finance.card.field.${f}` as ServerMessageKey),
-      value: fieldValue(f, values[f], t),
+      value: fieldValue(f, values[f], t, locale),
     }),
   );
 }
@@ -790,7 +815,7 @@ export const askAddAdministration: FinanceAsk<
     business: input.name,
     title: t('finance.card.add.title', { business: input.name }),
     question: 'finance.card.add.question',
-    whatHappens: [...fieldLines(input, t, true), chartLine],
+    whatHappens: [...fieldLines(input, t, ask.locale, true), chartLine],
     facts: { input },
   });
 };
@@ -820,8 +845,10 @@ export const askUpdateAdministration: FinanceAsk<{
     title: t('finance.card.update.title', { business: admin.name }),
     question: 'finance.card.update.question',
     whatHappens: [
-      ...fieldLines(input.changes, t),
-      ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
+      ...fieldLines(input.changes, t, ask.locale),
+      ...(input.effectiveFrom
+        ? [t('finance.card.update.from', { date: cardDay(input.effectiveFrom, ask.locale) })]
+        : []),
       ...(freedAnswerDrafts > 0 ? [t('finance.card.freedAnswers', { count: freedAnswerDrafts })] : []),
     ],
     facts: {
@@ -1023,7 +1050,9 @@ export const askAccounts: FinanceAsk<{
         }),
       ),
       ...(freedAnswerDrafts > 0 ? [t('finance.card.freedAnswers', { count: freedAnswerDrafts })] : []),
-      ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
+      ...(input.effectiveFrom
+        ? [t('finance.card.update.from', { date: cardDay(input.effectiveFrom, ask.locale) })]
+        : []),
     ],
     facts: {
       administrationId: admin.id,

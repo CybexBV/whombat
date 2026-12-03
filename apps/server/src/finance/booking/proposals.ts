@@ -16,7 +16,7 @@ import type {
   VatCode,
   VatFiling,
 } from '@whombat/core';
-import { isNoVatScheme, vatSchemeOn } from '@whombat/core/finance';
+import { documentVatTotal, isNoVatScheme, vatSchemeOn } from '@whombat/core/finance';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -60,6 +60,7 @@ import {
   loadSingleDraftLookSnapshot,
   proposalItemInfo,
 } from './look';
+import { redraftCreditNotesOf } from './vat-redraft';
 
 type Reader = Db | Tx;
 
@@ -657,16 +658,26 @@ async function giveDossierBack(
 /** After a proposal is posted: its dossier and bank line are booked, and its counterparty learns the owner's choice. */
 export async function afterPosting(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'now'>,
+  ctx: Pick<ApplyContext, 'now' | 'burrow' | 'publish'>,
   proposal: ProposalRow,
+  ownerId: string,
 ): Promise<void> {
   if (proposal.dossierId) {
     const [dossier] = await tx
-      .select({ id: financeDossiers.id, status: financeDossiers.status })
+      .select({
+        id: financeDossiers.id,
+        status: financeDossiers.status,
+        adminId: financeDossiers.adminId,
+        kind: financeDossiers.kind,
+      })
       .from(financeDossiers)
       .where(eq(financeDossiers.id, proposal.dossierId))
       .for('update');
-    if (dossier) await setDossierStatus(tx, dossier, 'booked', ctx.now);
+    if (dossier) {
+      await setDossierStatus(tx, dossier, 'booked', ctx.now);
+      // Its credit notes' drafts follow how it was booked now.
+      await redraftCreditNotesOf(tx, ctx, ownerId, dossier);
+    }
   }
   // Approving checked, under lock, that the line waits on this very draft.
   if (proposal.bankLineId) {
@@ -743,10 +754,15 @@ async function learnDefaults(tx: Tx, ctx: Pick<ApplyContext, 'now'>, proposal: P
   const grossCredit =
     dossier.kind === 'purchase_credit_note' && (await creditedInvoiceBooking(tx, dossier)) === 'gross';
   // On KOR or wholly exempt (and credit notes of gross bookings), `none` is gross drafting: learn the supplier's
-  // account, never store `none` as its VAT default so it drafts at its rate again after a switch back to returns.
+  // account, never store `none` as its VAT default so it drafts at its rate again after a switch back to returns. A
+  // document that shows VAT booked as `none` on a standard day is such a draft too (made before the scheme's dates
+  // changed): its `none` says nothing about the supplier.
   const rawVat: VatCode | null = main.vatCode && main.vatCode !== 'review' ? main.vatCode : null;
   const vat: VatCode | null =
-    rawVat === 'none' && (isNoVatScheme(schemeOnEntry) || grossCredit) ? null : rawVat;
+    rawVat === 'none' &&
+    (isNoVatScheme(schemeOnEntry) || grossCredit || documentVatTotal(dossier.fields) !== 0)
+      ? null
+      : rawVat;
   const account = { ...party.defaultAccountCode, [proposal.adminId]: main.accountCode };
   const vatCodes = { ...party.defaultVatCode };
   if (vat) vatCodes[proposal.adminId] = vat;
@@ -766,6 +782,7 @@ export async function afterReversal(
   tx: Tx,
   ctx: ApplyContext,
   reversedEntryId: string,
+  ownerId: string,
 ): Promise<FreedArea[]> {
   const [source] = await tx
     .select({
@@ -777,7 +794,17 @@ export async function afterReversal(
     .innerJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
     .innerJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
     .where(eq(financeEntries.id, reversedEntryId));
-  return source ? freeSources(tx, ctx, source, 'booked') : [];
+  if (!source) return [];
+  const freed = await freeSources(tx, ctx, source, 'booked');
+  if (source.dossierId) {
+    const [dossier] = await tx
+      .select({ id: financeDossiers.id, adminId: financeDossiers.adminId, kind: financeDossiers.kind })
+      .from(financeDossiers)
+      .where(eq(financeDossiers.id, source.dossierId));
+    // Its credit notes' drafts no longer follow a booking it doesn't have.
+    if (dossier) await redraftCreditNotesOf(tx, ctx, ownerId, dossier);
+  }
+  return freed;
 }
 
 /** Proposals of a burrow, newest first, `cursor` being the last one's `createdAt|id`. */

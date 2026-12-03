@@ -220,7 +220,13 @@ async function readAccountantReport(
     officialFiler: admin.officialFiler as OfficialFiler,
     suspenseZeroHint,
     suspensePairedByAmount,
-    korTurnoverNote: rangeIncludesKor(vatSchemes, from, to, (admin.vatFiling as VatFiling | null) ?? null),
+    korTurnoverNote: rangeIncludesKor(
+      vatSchemes,
+      from,
+      to,
+      (admin.vatFiling as VatFiling | null) ?? null,
+      admin.startDate,
+    ),
     items,
   };
 }

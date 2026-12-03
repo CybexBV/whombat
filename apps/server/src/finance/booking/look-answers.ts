@@ -28,6 +28,7 @@ import {
   documentFitsBankLine,
   isNoVatScheme,
   periodRange,
+  rangeFilesRegularReturn,
   vatSchemeForRange,
   vatSchemeOfFiling,
   vatSchemeOn,
@@ -149,6 +150,7 @@ export async function loadAnswerLookSnapshot(
         vatFiling: VatFiling | null;
         vatCashScheme: boolean;
         vatSchemes?: readonly VatSchemePeriod[] | undefined;
+        startDate?: string | undefined;
       }
     >;
     payrollAccountsByAdmin: ReadonlyMap<string, readonly PayrollChartAccount[]>;
@@ -169,19 +171,25 @@ export async function loadAnswerLookSnapshot(
   ];
 
   // Collect VAT (adminId, period) pairs to compare (reading the dated VAT scheme for the answered period).
-  const vatPairs = new Map<string, { adminId: string; period: PeriodKey }>();
+  const vatPairs = new Map<string, { adminId: string; period: PeriodKey; combined: boolean }>();
   for (const d of answerOrFeeDrafts) {
     if (d.origin?.kind === 'answer' && d.origin.answer === 'vat' && d.origin.vatPeriod) {
       const curr = (ctx.baseCurrencyByAdmin.get(d.adminId) ?? 'EUR').toUpperCase();
       const vatInfo = ctx.adminVatByAdmin.get(d.adminId);
       const span = periodRange(d.origin.vatPeriod);
-      const periodScheme = vatSchemeForRange(vatInfo?.vatSchemes, span.from, span.to, vatInfo?.vatFiling);
-      const filesReturns =
-        vatInfo?.vatFiling !== 'unity' && (periodScheme === 'standard' || periodScheme === 'mixed');
+      const periodScheme = vatSchemeForRange(
+        vatInfo?.vatSchemes,
+        span.from,
+        span.to,
+        vatInfo?.vatFiling,
+        ctx.startDateByAdmin.get(d.adminId),
+      );
+      const filesReturns = vatInfo?.vatFiling !== 'unity' && rangeFilesRegularReturn(periodScheme);
       if (curr === 'EUR' && filesReturns) {
         vatPairs.set(`${d.adminId}\0${d.origin.vatPeriod}`, {
           adminId: d.adminId,
           period: d.origin.vatPeriod,
+          combined: periodScheme === 'changed',
         });
       }
     }
@@ -312,7 +320,13 @@ export function evaluateAnswerLook(
     const schemes = adminVat?.vatSchemes;
     const period = origin.vatPeriod;
     const periodScheme = period
-      ? vatSchemeForRange(schemes, periodRange(period).from, periodRange(period).to, vatFiling)
+      ? vatSchemeForRange(
+          schemes,
+          periodRange(period).from,
+          periodRange(period).to,
+          vatFiling,
+          adminVat?.startDate,
+        )
       : vatSchemeOfFiling(vatFiling);
 
     if (periodScheme === null && vatFiling === null) {
@@ -554,7 +568,7 @@ async function loadBookedOpenDocs(
 async function loadVatAnswerStates(
   db: Reader,
   burrowId: string,
-  pairs: readonly { adminId: string; period: PeriodKey }[],
+  pairs: readonly { adminId: string; period: PeriodKey; combined?: boolean }[],
   ctx: {
     baseCurrencyByAdmin: ReadonlyMap<string, string>;
     startDateByAdmin: ReadonlyMap<string, FinanceDate>;
@@ -628,7 +642,7 @@ async function loadVatAnswerStates(
     if (r.vat !== null) refByKey.set(`${r.adminId}\0${r.periodKey}`, r.vat);
   }
 
-  for (const { adminId, period } of pairs) {
+  for (const { adminId, period, combined } of pairs) {
     const key = `${adminId}\0${period}`;
     const startDate = ctx.startDateByAdmin.get(adminId);
     const span = periodRange(period);
@@ -647,7 +661,9 @@ async function loadVatAnswerStates(
     let expected5g: number | null = null;
     if (refByKey.has(key)) {
       expected5g = refByKey.get(key) as number;
-    } else {
+    } else if (!combined) {
+      // A period whose scheme changed holds standard days and KOR or exempt days: its 5g adds figures of different
+      // returns, so only the accountant's own 5g is compared.
       const baseCurrency = ctx.baseCurrencyByAdmin.get(adminId) ?? 'EUR';
       const rep = await vatReport(db, { id: adminId, baseCurrency }, period);
       const fiveG = rep.rubrics.find((r) => r.rubric === '5g');

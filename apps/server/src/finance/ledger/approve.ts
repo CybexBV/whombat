@@ -30,7 +30,7 @@ import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } fro
 import { liveTwins } from '../documents/twins';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
-import { type ProposalRow, toFinanceProposal } from '../views';
+import { filterLookReasonsForMinor, type ProposalRow, toFinanceProposal } from '../views';
 import {
   bankDraftItemSettlements,
   checkBankDraftItem,
@@ -54,6 +54,8 @@ export interface ApproveInput {
   bookAll?: { pressId: string } | undefined;
   /** Server-internal override for the live `look` check time budget (defaults to `LOOK_CHECK_BUDGET_MS`). */
   lookBudgetMs?: number | undefined;
+  /** The approving app's session minor (absent for the assistant or tests): what its `needs_look` reasons may hold. */
+  protocolMinor?: number | undefined;
 }
 
 export interface ApproveResult {
@@ -155,9 +157,11 @@ export async function approveAndPost(
       throw error;
     }
     if (look.reasons.length > 0) {
+      // As the saving app knows them: reasons newer than its session minor are downgraded or left out.
+      const shown = filterLookReasonsForMinor(look.reasons, input.protocolMinor);
       throw financeError('needs_look', 'This draft needs a look before booking.', {
-        reason: look.reasons[0] as unknown as JsonObject,
-        reasons: look.reasons as unknown as JsonValue,
+        ...(shown[0] ? { reason: shown[0] as unknown as JsonObject } : {}),
+        reasons: shown as unknown as JsonValue,
       });
     }
   }

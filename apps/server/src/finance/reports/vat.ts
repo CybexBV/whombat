@@ -293,7 +293,13 @@ async function readVatReport(
       : Promise.resolve(null),
   ]);
   const periodScheme = schemes
-    ? vatSchemeForRange(schemes, from, to, (administration.vatFiling as VatFiling | null) ?? null)
+    ? vatSchemeForRange(
+        schemes,
+        from,
+        to,
+        (administration.vatFiling as VatFiling | null) ?? null,
+        administration.startDate,
+      )
     : undefined;
   return {
     report: {
