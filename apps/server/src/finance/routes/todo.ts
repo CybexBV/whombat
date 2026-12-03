@@ -13,15 +13,22 @@ const F = api.finance;
 
 export const financeTodoRoutes: RouteDef[] = [
   financeRoute(F.todo, async ({ access, services, query, protocolMinor }) =>
-    financeTodo(services.db, access.burrow.id, query, protocolMinor),
+    financeTodo(
+      services.db,
+      access.burrow.id,
+      query,
+      protocolMinor,
+      await services.newerAutomations.financeRolesReady(),
+    ),
   ),
 
-  financeRoute(F.overview, async ({ access, services, query }) =>
+  financeRoute(F.overview, async ({ access, services, query, protocolMinor }) =>
     financeOverview(
       services.db,
       access.burrow.id,
       dayIn(services.clock(), access.burrow.timeZone),
       query.administrationId,
+      protocolMinor,
     ),
   ),
 ];

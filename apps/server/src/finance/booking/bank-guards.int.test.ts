@@ -27,6 +27,7 @@ import { and, eq, gt } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   burrows,
+  financeAcceptedTwinPairs,
   financeBankLines,
   financeBankStatements,
   financeCounterparties,
@@ -463,7 +464,7 @@ describe('1. Open items keep document details, reversals left out, two documents
       documentCount: 1,
     });
 
-    // 5) Two documents on one item: a numbered receipt of the same supplier with the same number
+    // 5) Two documents on one item: a numbered receipt of the same supplier with the same number (accepted pair).
     const rcpt = await seedDossier(
       adminId,
       'receipt',
@@ -477,6 +478,27 @@ describe('1. Open items keep document details, reversals left out, two documents
         totalGross: 5000,
       }),
     );
+    const [pairA, pairB] =
+      inv.dossierId < rcpt.dossierId ? [inv.dossierId, rcpt.dossierId] : [rcpt.dossierId, inv.dossierId];
+    const [kindA, kindB] =
+      inv.dossierId < rcpt.dossierId ? ['purchase_invoice', 'receipt'] : ['receipt', 'purchase_invoice'];
+    await db().insert(financeAcceptedTwinPairs).values({
+      burrowId: TEST_BURROW_ID,
+      adminId,
+      dossierAId: pairA,
+      dossierBId: pairB,
+      kindA,
+      kindB,
+      counterpartyId: supplier,
+      invoiceNumberNormA: 'INV2026100',
+      invoiceNumberNormB: 'INV2026100',
+      currency: null,
+      totalGross: null,
+      issueDate: null,
+      ordinaryDossierId: inv.dossierId,
+      createdAt: now(),
+      createdBy: IDS.mara,
+    });
     await postProposal({
       administrationId: adminId,
       kind: 'purchase',

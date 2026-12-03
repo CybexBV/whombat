@@ -402,6 +402,53 @@ export const financeQuestions = pgTable(
   ],
 );
 
+/**
+ * Pairs of live dossiers the owner accepted as not duplicates of each other (either a numbered + numberless look-alike
+ * on the same supplier, kind group, currency, total and date, or a cross-kind numbered pair such as a receipt and a
+ * purchase invoice sharing one number). Canonicalized with `dossier_a_id < dossier_b_id` so the pair counts symmetrically
+ * for both dossiers until either's kind or compared fields change. Never overrides two numbered documents of the same
+ * kind. For a cross-kind numbered pair, `ordinary_dossier_id` records which side keeps the ordinary key; the other opens
+ * its own item on `<counterpartyId>:~<dossierId>`.
+ */
+export const financeAcceptedTwinPairs = pgTable(
+  'finance_accepted_twin_pairs',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    dossierAId: text('dossier_a_id')
+      .notNull()
+      .references(() => financeDossiers.id),
+    dossierBId: text('dossier_b_id')
+      .notNull()
+      .references(() => financeDossiers.id),
+    kindA: text('kind_a').notNull(),
+    kindB: text('kind_b').notNull(),
+    counterpartyId: text('counterparty_id')
+      .notNull()
+      .references(() => financeCounterparties.id),
+    invoiceNumberNormA: text('invoice_number_norm_a'),
+    invoiceNumberNormB: text('invoice_number_norm_b'),
+    currency: text('currency'),
+    totalGross: amount('total_gross'),
+    issueDate: day('issue_date'),
+    /** For a cross-kind numbered pair: whichever side keeps the ordinary item key (`null` for numberless pairs). */
+    ordinaryDossierId: text('ordinary_dossier_id').references(() => financeDossiers.id),
+    createdAt: ts('created_at').notNull(),
+    createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_accepted_twin_pairs_pk', columns: [t.dossierAId, t.dossierBId] }),
+    check(
+      'finance_accepted_twin_pairs_order',
+      sql`${t.dossierAId} COLLATE "C" < ${t.dossierBId} COLLATE "C"`,
+    ),
+    index('finance_accepted_twin_pairs_a_idx').on(t.adminId, t.dossierAId),
+    index('finance_accepted_twin_pairs_b_idx').on(t.adminId, t.dossierBId),
+  ],
+);
+
 // ---------------------------------------------------------------------------------------------------------------
 // Booking proposals, postings and the journal
 // ---------------------------------------------------------------------------------------------------------------
@@ -671,6 +718,11 @@ export const financeBankLines = pgTable(
     proposalId: text('proposal_id'),
     /** When the owner set this bank line aside; null while not ignored or before it was tracked. */
     ignoredAt: ts('ignored_at'),
+    /**
+     * When this bank line started waiting for an answer or approval (set on arrival and whenever it returns to `new`
+     * after a rejection, reversal, supersede or restore; never backfilled for earlier lines).
+     */
+    waitingSince: ts('waiting_since'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -885,3 +937,12 @@ export const financeMailItems = pgTable(
     index('finance_mail_items_retry_idx').on(t.nextAttemptAt).where(sql`${t.status} = 'retry'`),
   ],
 );
+
+/**
+ * Finance release milestone dates recorded by migrations (e.g. `c1_answers`, the floor for the 14-day waiting reminder
+ * and fallback floor for non-bank `transit` entries when chart history has no placement date).
+ */
+export const financeMilestones = pgTable('finance_milestones', {
+  key: text('key').primaryKey(),
+  at: ts('at').notNull().defaultNow(),
+});

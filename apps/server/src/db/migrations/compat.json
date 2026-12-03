@@ -471,6 +471,18 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "The build factory (docs/decisions/factory.md): a new table t3_launches, and nullable columns on t3_watches (finish_line, finish, go_ahead_since). The release before it never reads or writes them: its inserts leave the columns null and it never touches the table. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0077_finance_accepted_twin_pairs": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_accepted_twin_pairs table recording accepted numberless and cross-kind twin pairs with each dossier's kind, compared fields and which side keeps the ordinary key. The release before it never reads or writes this table. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0078_finance_quick_answers": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_bank_lines.waiting_since (never backfilled; older runtimes leave it null and the 14-day waiting reminder falls back to created_at floored at C1's day) and finance_milestones table recording C1's migration day ('c1_answers'). The release before it reads and writes past waiting_since and never touches finance_milestones. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

@@ -17,6 +17,8 @@ import {
   financeImports,
   financeLines,
 } from '../../db/schema/index';
+import { keptTildeKey } from '../booking/facts';
+import { dossierUsesDossierKey } from '../documents/twins';
 import type { ProposalRow } from '../views';
 
 type Reader = Db | Tx;
@@ -43,11 +45,16 @@ export interface LineLinkFacts {
   knownCounterpartyIds: ReadonlySet<string>;
   itemAdminIds: ReadonlyMap<string, ReadonlySet<string>>;
   allowedDocuments: ReadonlySet<string>;
+  /** Resolved own-item key for the draft (including `~` keys and rebook rules); falls back to `itemRefFor` when omitted. */
+  ownItemRef?: string | null | undefined;
 }
 
 /** Pure line-link check shared by `lineLinkMisfit` (saving and approving) and `look.ts`. */
 export function checkLineLinksPure(draft: LinkedDraft, facts: LineLinkFacts): LineLinkMisfit | null {
-  const own = itemRefFor(draft.counterpartyId, draft.invoiceNumber);
+  const own =
+    facts.ownItemRef !== undefined
+      ? facts.ownItemRef
+      : itemRefFor(draft.counterpartyId, draft.invoiceNumber, { dossierId: draft.dossierId });
   for (const [index, l] of draft.lines.entries()) {
     const line = index + 1;
     if (l.counterpartyId && !facts.knownCounterpartyIds.has(l.counterpartyId))
@@ -171,10 +178,35 @@ export async function lineLinkMisfit(db: Reader, draft: LinkedDraft): Promise<Li
     at.add(i.adminId);
     booked.set(i.itemRef, at);
   }
-  // A draft opens its own invoice's item; any other item it names must be in this business's books already, or in none.
+  // A draft opens its own invoice's item (including `~` keys for numberless documents, secondary cross-kind twins, and
+  // rebooked paid `~` items); any other item it names must be in this business's books already, or in none.
+  let ownItemRef: string | null | undefined;
+  if (refs.size > 0 && draft.dossierId) {
+    const [dossier] = await db
+      .select()
+      .from(financeDossiers)
+      .where(and(eq(financeDossiers.id, draft.dossierId), eq(financeDossiers.burrowId, draft.burrowId)));
+    if (dossier && dossier.adminId === draft.adminId) {
+      const [useDossierKey, kept] = await Promise.all([
+        dossierUsesDossierKey(db, dossier),
+        keptTildeKey(db, {
+          id: dossier.id,
+          adminId: draft.adminId,
+          counterpartyId: draft.counterpartyId,
+          kind: dossier.kind,
+        }),
+      ]);
+      ownItemRef = itemRefFor(draft.counterpartyId, draft.invoiceNumber, {
+        dossierId: draft.dossierId,
+        useDossierKey,
+        keptTildeKey: kept,
+      });
+    }
+  }
   return checkLineLinksPure(draft, {
     knownCounterpartyIds: ours,
     itemAdminIds: booked,
     allowedDocuments: documents,
+    ...(ownItemRef !== undefined ? { ownItemRef } : {}),
   });
 }

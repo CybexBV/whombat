@@ -471,7 +471,7 @@ export const financeMatchBankLines = financeCommand({
       });
       for (const admin of touched) publishFinanceChanged(ctx, ownerId, admin, ['proposals', 'bank']);
       for (const admin of asked) publishFinanceChanged(ctx, ownerId, admin, ['questions']);
-      if (asked.size > 0) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+      if (asked.size > 0 || touched.size > 0) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
     return { proposalIds, questionIds, skipped };
   },

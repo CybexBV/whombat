@@ -44,6 +44,7 @@ const ADMINISTRATION = {
   name: 'Holding',
   legalName: 'Voorbeeld Holding B.V.',
   legalForm: 'B.V.',
+  formKind: 'bv' as const,
   country: 'NL',
   registrationId: '12345678',
   vatId: 'NL000099998B57',
@@ -55,6 +56,7 @@ const ADMINISTRATION = {
   fiscalYearStartMonth: 1,
   startDate: '2027-01-01',
   vatPeriod: 'quarter',
+  vatFiling: 'returns' as const,
   officialFiler: 'accountant',
   officialFilerNote: null,
 };

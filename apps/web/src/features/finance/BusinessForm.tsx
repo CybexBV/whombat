@@ -11,8 +11,10 @@ import { useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAdministration,
   FinanceAdministrationInput,
+  FormKind,
   OfficialFiler,
   PostalAddress,
+  VatFiling,
   VatPeriod,
 } from '@whombat/core';
 import type { FinanceAdministrationChange } from '@whombat/core/contracts';
@@ -20,15 +22,19 @@ import { api } from '@whombat/core/contracts';
 import {
   dutchPostcode,
   HOUSE_NUMBER_MAX,
+  hidesVatDueDate,
   houseNumberText,
+  isNoVatReturns,
   SHORT_NAME_MAX,
   shortNameOf,
   streetParts,
 } from '@whombat/core/finance';
+import { FINANCE_FORMS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronLeft } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import stripCss from './BusinessStrip.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { ChoiceList, ChoiceOption, EmptyCard, fin, Notice, Refusal, today } from './parts';
 import { useSettled } from './settled';
@@ -49,10 +55,12 @@ const LEGAL_FORMS = [
   'Vereniging',
   'Coöperatie',
 ];
+const FORM_KINDS: readonly FormKind[] = ['bv', 'eenmanszaak', 'other'];
+const VAT_FILINGS: readonly VatFiling[] = ['returns', 'mixed', 'unity', 'kor', 'exempt'];
 const VAT_PERIODS: readonly VatPeriod[] = ['month', 'quarter', 'year'];
 const FILERS: readonly OfficialFiler[] = ['accountant', 'whombat', 'other'];
 /** The settings a VAT return is built from: a change to one counts from a day. */
-const VAT_FIELDS: readonly (keyof Draft)[] = ['vatPeriod', 'vatId', 'vatTaxNumber'];
+const VAT_FIELDS: readonly (keyof Draft)[] = ['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling'];
 
 /** A new business's first draft: the books start on the first of this year. */
 export function newBusinessDraft(day: string): Draft {
@@ -176,21 +184,59 @@ function Form({
 }) {
   const { t } = fmt;
   const navigate = useNavigate();
-  const lookup = financeAddressLookup(useSessionProtocol());
-  const [draft, setDraft] = useState<Draft>(() => (admin ? draftOf(admin) : newBusinessDraft(today())));
+  const protocol = useSessionProtocol();
+  const lookup = financeAddressLookup(protocol);
+  const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
+  const [draft, setDraft] = useState<Draft>(() =>
+    admin
+      ? draftOf(admin)
+      : {
+          ...newBusinessDraft(today()),
+          ...(formsOn ? { formKind: null, vatFiling: null, vatCashScheme: false } : {}),
+        },
+  );
   const [chart, setChart] = useState<Chart>('nl_small_business');
   const [effectiveFrom, setEffectiveFrom] = useState(today());
+  const [vatTiming, setVatTiming] = useState<'changed' | 'always'>('changed');
   // What the owner must still fill in, said once they press Save.
-  const [missing, setMissing] = useState<{ legalName: boolean; startDate: boolean } | null>(null);
+  const [missing, setMissing] = useState<{
+    legalName: boolean;
+    startDate: boolean;
+    formVat: boolean;
+  } | null>(null);
   const [saved, setSaved] = useState(false);
+  const [freedCount, setFreedCount] = useState(0);
   const create = useFinanceChange(burrow, f.administrationsCreate);
   const update = useFinanceChange(burrow, f.administrationsUpdate);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setSaved(false);
+    setFreedCount(0);
     setDraft((d) => ({ ...d, [key]: value }));
+  };
+  const chooseFormKind = (kind: FormKind) => {
+    setSaved(false);
+    setFreedCount(0);
+    setDraft((d) => {
+      const autoForms = new Set<string | null>([null, '', 'B.V.', 'Eenmanszaak']);
+      const nextLegalForm = autoForms.has(d.legalForm)
+        ? kind === 'bv'
+          ? 'B.V.'
+          : kind === 'eenmanszaak'
+            ? 'Eenmanszaak'
+            : null
+        : d.legalForm;
+      return { ...d, formKind: kind, legalForm: nextLegalForm };
+    });
   };
   const changes = admin ? changedFields(draftOf(admin), savedDraft(draft, draftOf(admin))) : {};
   const vatChanged = admin !== null && VAT_FIELDS.some((k) => k in changes);
+  const leavingNoReturns =
+    formsOn &&
+    admin !== null &&
+    isNoVatReturns(admin.vatFiling) &&
+    draft.vatFiling !== null &&
+    draft.vatFiling !== undefined &&
+    !isNoVatReturns(draft.vatFiling);
   const address: PostalAddress = draft.addresses[0] ?? {
     street: null,
     postcode: null,
@@ -203,24 +249,55 @@ function Form({
   const back = () => navigate({ to: '/settings', search: { tab: 'finance' } as never });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const lacking = { legalName: !draft.legalName.trim(), startDate: !draft.startDate };
-    if (lacking.legalName || lacking.startDate) {
+    const formVatMissing =
+      !admin &&
+      formsOn &&
+      (draft.formKind === null ||
+        draft.formKind === undefined ||
+        draft.vatFiling === null ||
+        draft.vatFiling === undefined);
+    const lacking = {
+      legalName: !draft.legalName.trim(),
+      startDate: !draft.startDate,
+      formVat: formVatMissing,
+    };
+    if (lacking.legalName || lacking.startDate || lacking.formVat) {
       setMissing(lacking);
       return;
     }
     setMissing(null);
     if (!admin) {
-      create.mutate({ body: { ...savedDraft(draft), chart } }, { onSuccess: back });
+      const payload = savedDraft(draft);
+      if (!formsOn) {
+        delete payload.formKind;
+        delete payload.vatFiling;
+        delete payload.vatCashScheme;
+        delete payload.skippedRoles;
+      }
+      create.mutate({ body: { ...payload, chart } }, { onSuccess: back });
       return;
     }
     if (Object.keys(changes).length === 0) return back();
+    const resolvedEffectiveFrom =
+      leavingNoReturns && vatTiming === 'always'
+        ? draft.startDate <= today()
+          ? draft.startDate
+          : today()
+        : effectiveFrom;
     update.mutate(
       {
         params: { administrationId: admin.id },
-        body: { expectedVersion: admin.version, changes, ...(vatChanged ? { effectiveFrom } : {}) },
+        body: {
+          expectedVersion: admin.version,
+          changes,
+          ...(vatChanged ? { effectiveFrom: resolvedEffectiveFrom } : {}),
+        },
       },
       {
-        onSuccess: () => setSaved(true),
+        onSuccess: (data) => {
+          setSaved(true);
+          setFreedCount(data.freedAnswerDrafts ?? 0);
+        },
         onError: (error) => {
           if (financeRefusal(error)?.code === 'stale') onStale();
         },
@@ -277,6 +354,27 @@ function Form({
             </select>
           )}
         </Field>
+        {formsOn ? (
+          <div className={cx(fin.fld, fin.full)} data-business-form-kind="">
+            <span className={fin.fldLabel}>{t('fin.biz.formKind')}</span>
+            {/* biome-ignore lint/a11y/useSemanticElements: choice buttons, not form fields */}
+            <div className={stripCss.choices} role="group" aria-label={t('fin.biz.formKind')}>
+              {FORM_KINDS.map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={stripCss.choice}
+                  aria-pressed={draft.formKind === kind}
+                  data-form-kind={kind}
+                  onClick={() => chooseFormKind(kind)}
+                >
+                  {t(`fin.biz.formKind.${kind}`)}
+                </button>
+              ))}
+            </div>
+            <div className={fin.hint}>{t('fin.biz.formChangeNote')}</div>
+          </div>
+        ) : null}
         <Field label={t('fin.biz.country')}>
           {(id) => (
             <select
@@ -307,6 +405,42 @@ function Form({
       </Card>
 
       <Card title={t('fin.biz.vat')}>
+        {formsOn ? (
+          <div className={cx(fin.fld, fin.full)} data-business-vat-filing="">
+            <span className={fin.fldLabel}>{t('fin.biz.vatFiling')}</span>
+            {/* biome-ignore lint/a11y/useSemanticElements: choice buttons, not form fields */}
+            <div className={stripCss.choices} role="group" aria-label={t('fin.biz.vatFiling')}>
+              {VAT_FILINGS.map((filing) => (
+                <button
+                  key={filing}
+                  type="button"
+                  className={stripCss.choice}
+                  aria-pressed={draft.vatFiling === filing}
+                  data-vat-filing={filing}
+                  onClick={() => set('vatFiling', filing)}
+                >
+                  {t(`fin.biz.vatFiling.${filing}`)}
+                </button>
+              ))}
+            </div>
+            <div className={fin.hint}>{t('fin.biz.vatFilingHint')}</div>
+            {draft.vatFiling && hidesVatDueDate(draft.vatFiling) ? (
+              <p className={stripCss.note} data-biz-no-due="">
+                {t('fin.biz.vatNoDueDates')}
+              </p>
+            ) : null}
+            {draft.vatFiling === 'kor' || draft.vatFiling === 'exempt' ? (
+              <p className={stripCss.warn} data-biz-kor-warn="">
+                {t('fin.biz.vatKorWarning')}
+              </p>
+            ) : null}
+            {draft.vatFiling === 'mixed' ? (
+              <p className={stripCss.note} data-biz-mixed="">
+                {t('fin.biz.vatMixedNote')}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <Field label={t('fin.biz.vatId')} hint={t('fin.biz.vatIdHint')}>
           {(id) => (
             <input
@@ -329,23 +463,68 @@ function Form({
             />
           )}
         </Field>
-        <div className={cx(fin.fld, fin.full)}>
-          <span className={fin.fldLabel}>{t('fin.biz.vatEvery')}</span>
-          {/* biome-ignore lint/a11y/useSemanticElements: a group of buttons, not form fields */}
-          <div className={fin.seg} role="group" aria-label={t('fin.biz.vatEvery')}>
-            {VAT_PERIODS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                aria-pressed={draft.vatPeriod === p}
-                onClick={() => set('vatPeriod', p)}
-              >
-                {t(`fin.biz.every.${p}`)}
-              </button>
-            ))}
+        {!formsOn || !isNoVatReturns(draft.vatFiling) ? (
+          <div className={cx(fin.fld, fin.full)}>
+            <span className={fin.fldLabel}>{t('fin.biz.vatEvery')}</span>
+            {/* biome-ignore lint/a11y/useSemanticElements: a group of buttons, not form fields */}
+            <div className={fin.seg} role="group" aria-label={t('fin.biz.vatEvery')}>
+              {VAT_PERIODS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  aria-pressed={draft.vatPeriod === p}
+                  onClick={() => set('vatPeriod', p)}
+                >
+                  {t(`fin.biz.every.${p}`)}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-        {vatChanged ? (
+        ) : null}
+        {formsOn ? (
+          <div className={cx(fin.fld, fin.full)}>
+            <label className={fin.checkLine}>
+              <input
+                type="checkbox"
+                checked={draft.vatCashScheme === true}
+                data-vat-cash-scheme=""
+                onChange={(e) => set('vatCashScheme', e.target.checked)}
+              />
+              <span>{t('fin.biz.vatCashScheme')}</span>
+            </label>
+            <div className={fin.hint}>{t('fin.biz.vatCashSchemeHint')}</div>
+          </div>
+        ) : null}
+        {leavingNoReturns ? (
+          <div className={cx(fin.fld, fin.full)} data-vat-leave-timing="">
+            <ChoiceList label={t('fin.biz.vatFrom')}>
+              <ChoiceOption
+                name="vat-leave-timing"
+                checked={vatTiming === 'changed'}
+                onChoose={() => setVatTiming('changed')}
+              >
+                {t('fin.biz.vatChangedOn')}
+              </ChoiceOption>
+              <ChoiceOption
+                name="vat-leave-timing"
+                checked={vatTiming === 'always'}
+                onChoose={() => setVatTiming('always')}
+              >
+                {t('fin.biz.vatAlwaysSo')}
+              </ChoiceOption>
+            </ChoiceList>
+            {vatTiming === 'changed' ? (
+              <input
+                className={cx(fin.inp, fin.dateNarrow)}
+                type="date"
+                aria-label={t('fin.biz.vatChangedOn')}
+                value={effectiveFrom}
+                required
+                onChange={(e) => setEffectiveFrom(e.target.value)}
+              />
+            ) : null}
+          </div>
+        ) : vatChanged ? (
           <Field label={t('fin.biz.vatFrom')} hint={t('fin.biz.vatFromHint')} full>
             {(id) => (
               <input
@@ -468,14 +647,21 @@ function Form({
               ? 'fin.biz.missing'
               : missing.legalName
                 ? 'fin.biz.missingLegalName'
-                : 'fin.biz.missingStart',
+                : missing.startDate
+                  ? 'fin.biz.missingStart'
+                  : 'fin.biz.missingFormVat',
           )}
         </p>
       ) : null}
       {financeRefusal(update.error)?.code === 'stale' ? null : (
         <Refusal error={create.error ?? update.error} />
       )}
-      {saved ? <p className={fin.toast}>{t('fin.biz.saved')}</p> : null}
+      {saved ? (
+        <p className={fin.toast}>
+          {t('fin.biz.saved')}
+          {freedCount > 0 ? ` ${fmt.tp('fin.acc.freedDrafts', freedCount)}` : ''}
+        </p>
+      ) : null}
       <div className={fin.formActions}>
         <button type="submit" className={cx(fin.btn, fin.primary)} disabled={pending}>
           {pending ? t('fin.saving') : t('fin.save')}
@@ -767,11 +953,15 @@ const FIELD_WORDS: Record<string, string> = {
   name: 'fin.biz.shortName',
   legalName: 'fin.biz.legalName',
   legalForm: 'fin.biz.legalForm',
+  formKind: 'fin.biz.formKind',
   country: 'fin.biz.country',
   registrationId: 'fin.biz.kvk',
   vatId: 'fin.biz.vatId',
   vatTaxNumber: 'fin.biz.vatTax',
   vatPeriod: 'fin.biz.vatEvery',
+  vatFiling: 'fin.biz.vatFiling',
+  vatCashScheme: 'fin.biz.vatCashScheme',
+  skippedRoles: 'fin.biz.skippedRoles',
   addresses: 'fin.biz.address',
   formerNames: 'fin.biz.formerNames',
   baseCurrency: 'fin.biz.currency',

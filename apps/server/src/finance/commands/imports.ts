@@ -38,6 +38,7 @@ import {
   financeEntries,
   financeImports,
 } from '../../db/schema/index';
+import { publishHomeChanged } from '../../home/notify';
 import { notFound } from '../../lib/errors';
 import { applyChunk } from '../imports/apply';
 import { dependsChanged } from '../imports/depends';
@@ -409,6 +410,7 @@ export const financeImportChunk = financeCommand({
       },
     });
     publishFinanceChanged(ctx, ownerId, row.adminId, ['imports', ...done.areas]);
+    if (done.areas.includes('bank')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return { import: updated ?? row, skipped: false };
   },
 });

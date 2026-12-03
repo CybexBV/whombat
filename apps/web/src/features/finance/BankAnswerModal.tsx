@@ -1,0 +1,553 @@
+/**
+ * Quick answer modal for a bank line (`finance.bankAnswers` + `finance.bankAnswer`, release C1):
+ * shows the server-ordered quick answers, payment reference (when present), period/year/payroll pickers,
+ * balance preview + statutory confirmation for the BV's current account, and missing/skipped role hints.
+ */
+import { financeRefusal } from '@whombat/client/finance';
+import { useFinanceBankAnswers, useFinanceChange } from '@whombat/client/finance/react';
+import type {
+  BankAnswerChoice,
+  FinanceBankAnswerBody,
+  FinanceBankLine,
+  PayrollPart,
+  PayrollPartOption,
+} from '@whombat/core';
+import { api } from '@whombat/core/contracts';
+import { formatFiscalYearLabel } from '@whombat/core/finance';
+import { useState } from 'react';
+import { cx } from '../../components/cx';
+import css from './BankAnswerModal.module.css';
+import type { FinanceFormat } from './format';
+import { lookReasonText, readyNoteText } from './lookWords';
+import { FinanceModal, fin, Notice, PlainSelect, Refusal } from './parts';
+
+type ExpandableAnswer = 'vat' | 'vpb' | 'payroll' | 'current_account';
+
+export function BankAnswerModal({
+  burrow,
+  bankLine,
+  fmt,
+  onClose,
+}: {
+  burrow: string;
+  bankLine: FinanceBankLine;
+  fmt: FinanceFormat;
+  onClose: () => void;
+}) {
+  const { t } = fmt;
+  const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
+  const wordFmt = { money: fmt.money, period: fmt.period };
+  const read = useFinanceBankAnswers({ params: { burrow, bankLineId: bankLine.id } });
+  const answer = useFinanceChange(burrow, api.finance.bankAnswer);
+  const data = read.data;
+
+  const [selected, setSelected] = useState<ExpandableAnswer | null>(null);
+  const [vatPeriod, setVatPeriod] = useState<string | null>(null);
+  const [vpbChoice, setVpbChoice] = useState<string | null>(null);
+  const [vpbFrom, setVpbFrom] = useState('');
+  const [vpbTo, setVpbTo] = useState('');
+  const [payrollPart, setPayrollPart] = useState<PayrollPart | null>(null);
+  const [payrollPeriod, setPayrollPeriod] = useState<string | null>(null);
+
+  const party = bankLine.counterpartyName ?? t('fin.bank.unknownWho');
+  const currency = data?.currency ?? bankLine.currency;
+  const suspenseName = data?.officialFiler === 'accountant' ? 'for_accountant' : 'decide_later';
+
+  const submit = (body: FinanceBankAnswerBody) => {
+    if (answer.isPending) return;
+    answer.mutate(
+      { params: { bankLineId: bankLine.id }, body },
+      {
+        onSuccess: () => onClose(),
+        onError: (err) => {
+          if (financeRefusal(err)?.code === 'stale') {
+            void read.refetch();
+          }
+        },
+      },
+    );
+  };
+
+  const missingRoleHint = (choice: Exclude<BankAnswerChoice, { answer: 'payroll' }>): string | null => {
+    if (choice.available || !choice.missingRole) return null;
+    const role = tr(`fin.acc.role.${choice.missingRole}`);
+    return tr(choice.skippedRole ? 'fin.ans.skippedRole' : 'fin.ans.missingRole', { role });
+  };
+
+  const payrollPartDisabledText = (part: PayrollPartOption): string | null => {
+    if (part.canTap) return null;
+    switch (part.disabledReason) {
+      case 'no_account':
+        return t('fin.ans.payroll.noAccount');
+      case 'run_draft':
+        return part.draftRunPeriod
+          ? t('fin.ans.payroll.bookRunFirstPeriod', { period: fmt.period(part.draftRunPeriod) })
+          : t('fin.ans.payroll.bookRunFirst');
+      case 'no_run':
+        return t('fin.ans.payroll.bookRunFirst');
+      case 'exceeds_room': {
+        const base =
+          part.room > 0
+            ? t('fin.ans.payroll.exceedsRoom', { room: fmt.money(part.room, currency) })
+            : t('fin.ans.payroll.exceedsRoomOpening');
+        const alt =
+          suspenseName === 'for_accountant'
+            ? t('fin.ans.payroll.useAccountant')
+            : t('fin.ans.payroll.useDecideLater');
+        return `${base} ${alt}`;
+      }
+      default:
+        return t('fin.ans.payroll.bookRunFirst');
+    }
+  };
+
+  const renderChoice = (choice: BankAnswerChoice) => {
+    const expectedDraft = data?.currentDraft ?? null;
+    const isExpanded = selected === choice.answer;
+
+    if (
+      choice.answer === 'own_transfer' ||
+      choice.answer === 'for_accountant' ||
+      choice.answer === 'decide_later'
+    ) {
+      const roleHint = missingRoleHint(choice);
+      const hint =
+        roleHint ??
+        (choice.answer === 'own_transfer'
+          ? t('fin.ans.own_transfer.hint')
+          : choice.answer === 'for_accountant'
+            ? t('fin.ans.for_accountant.hint')
+            : t('fin.ans.decide_later.hint'));
+      const accountLabel =
+        choice.available && choice.accountCode && choice.accountName
+          ? `${choice.accountCode} ${choice.accountName}`
+          : null;
+      return (
+        <div key={choice.answer} className={css.item} data-answer-choice={choice.answer}>
+          <button
+            type="button"
+            className={css.itemBtn}
+            disabled={!choice.available || answer.isPending}
+            data-answer-pick={choice.answer}
+            onClick={() => submit({ answer: choice.answer, expectedDraft })}
+          >
+            <span className={css.itemHead}>
+              <b>{tr(`fin.ans.${choice.answer}`)}</b>
+              {accountLabel ? <span className={css.badge}>{accountLabel}</span> : null}
+            </span>
+            <span className={roleHint ? css.warn : css.sub}>{hint}</span>
+          </button>
+        </div>
+      );
+    }
+
+    if (choice.answer === 'vat') {
+      const roleHint = missingRoleHint(choice);
+      const picked = vatPeriod ?? choice.defaultPeriod;
+      const options = choice.periods.map((p) => ({ value: p, label: fmt.period(p) }));
+      return (
+        <div key="vat" className={cx(css.item, isExpanded && css.itemActive)} data-answer-choice="vat">
+          <button
+            type="button"
+            className={css.itemBtn}
+            disabled={!choice.available || answer.isPending}
+            aria-expanded={isExpanded}
+            data-answer-pick="vat"
+            onClick={() => {
+              setSelected(isExpanded ? null : 'vat');
+              if (!vatPeriod) setVatPeriod(choice.defaultPeriod);
+            }}
+          >
+            <span className={css.itemHead}>
+              <b>{t('fin.ans.vat')}</b>
+              {choice.matched5g ? <span className={css.badge}>{t('fin.ans.vat.matches5g')}</span> : null}
+            </span>
+            <span className={roleHint ? css.warn : css.sub}>{roleHint ?? t('fin.ans.taxWarning')}</span>
+          </button>
+          {isExpanded && choice.available ? (
+            <div className={css.panel} data-answer-panel="vat">
+              <div className={fin.fld}>
+                <label htmlFor="fin-ans-vat-period">{t('fin.ans.vat.period')}</label>
+                <PlainSelect
+                  label={t('fin.ans.vat.period')}
+                  value={picked}
+                  onChange={setVatPeriod}
+                  options={options}
+                />
+              </div>
+              <div className={css.panelFoot}>
+                <button
+                  type="button"
+                  className={cx(fin.btn, fin.small, fin.primary)}
+                  disabled={answer.isPending || !picked}
+                  data-answer-submit="vat"
+                  onClick={() => submit({ answer: 'vat', vatPeriod: picked, expectedDraft })}
+                >
+                  {t('fin.ans.submit')}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      );
+    }
+
+    if (choice.answer === 'vpb') {
+      const roleHint = missingRoleHint(choice);
+      const keyOf = (fy: { from: string; to: string }) => `${fy.from}|${fy.to}`;
+      const pickedKey = vpbChoice ?? keyOf(choice.defaultFiscalYear);
+      const isCustom = pickedKey === 'custom';
+      const standardOptions = choice.fiscalYears.map((fy) => ({
+        value: keyOf(fy),
+        label: formatFiscalYearLabel(fy),
+      }));
+      const options = [...standardOptions, { value: 'custom', label: t('fin.ans.vpb.custom') }];
+      const chosenFy = isCustom
+        ? vpbFrom && vpbTo && vpbFrom <= vpbTo
+          ? { from: vpbFrom, to: vpbTo }
+          : null
+        : (choice.fiscalYears.find((fy) => keyOf(fy) === pickedKey) ?? choice.defaultFiscalYear);
+      return (
+        <div key="vpb" className={cx(css.item, isExpanded && css.itemActive)} data-answer-choice="vpb">
+          <button
+            type="button"
+            className={css.itemBtn}
+            disabled={!choice.available || answer.isPending}
+            aria-expanded={isExpanded}
+            data-answer-pick="vpb"
+            onClick={() => {
+              setSelected(isExpanded ? null : 'vpb');
+              if (!vpbChoice) {
+                setVpbChoice(keyOf(choice.defaultFiscalYear));
+                setVpbFrom(choice.defaultFiscalYear.from);
+                setVpbTo(choice.defaultFiscalYear.to);
+              }
+            }}
+          >
+            <span className={css.itemHead}>
+              <b>{t('fin.ans.vpb')}</b>
+            </span>
+            <span className={roleHint ? css.warn : css.sub}>{roleHint ?? t('fin.ans.taxWarning')}</span>
+          </button>
+          {isExpanded && choice.available ? (
+            <div className={css.panel} data-answer-panel="vpb">
+              <p className={css.confirmText}>{t('fin.ans.vpbWarning')}</p>
+              {data?.isTaxOffice ? (
+                <p className={css.confirmText}>{t('fin.ans.taxOfficeAssessmentHint')}</p>
+              ) : null}
+              <div className={fin.fld}>
+                <label htmlFor="fin-ans-vpb-year">{t('fin.ans.vpb.year')}</label>
+                <PlainSelect
+                  label={t('fin.ans.vpb.year')}
+                  value={pickedKey}
+                  onChange={setVpbChoice}
+                  options={options}
+                />
+              </div>
+              {isCustom ? (
+                <div className={css.dateRow}>
+                  <div className={fin.fld}>
+                    <label htmlFor="fin-ans-vpb-from">{t('fin.ans.vpb.from')}</label>
+                    <input
+                      id="fin-ans-vpb-from"
+                      type="date"
+                      className={fin.inp}
+                      value={vpbFrom}
+                      onChange={(e) => setVpbFrom(e.target.value)}
+                    />
+                  </div>
+                  <div className={fin.fld}>
+                    <label htmlFor="fin-ans-vpb-to">{t('fin.ans.vpb.to')}</label>
+                    <input
+                      id="fin-ans-vpb-to"
+                      type="date"
+                      className={fin.inp}
+                      value={vpbTo}
+                      onChange={(e) => setVpbTo(e.target.value)}
+                    />
+                  </div>
+                </div>
+              ) : null}
+              <div className={css.panelFoot}>
+                <button
+                  type="button"
+                  className={cx(fin.btn, fin.small, fin.primary)}
+                  disabled={answer.isPending || !chosenFy}
+                  data-answer-submit="vpb"
+                  onClick={() => chosenFy && submit({ answer: 'vpb', fiscalYear: chosenFy, expectedDraft })}
+                >
+                  {t('fin.ans.submit')}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      );
+    }
+
+    if (choice.answer === 'payroll') {
+      const activePartKey = payrollPart ?? choice.defaultPart;
+      const activePart = choice.parts.find((p) => p.part === activePartKey) ?? choice.parts[0];
+      const activePeriod =
+        payrollPeriod && activePart?.periods.includes(payrollPeriod)
+          ? payrollPeriod
+          : (activePart?.defaultPeriod ?? '');
+      const hasMatched = choice.parts.some((p) => p.matched);
+      const summarySub = !choice.available && activePart ? payrollPartDisabledText(activePart) : null;
+      return (
+        <div
+          key="payroll"
+          className={cx(css.item, isExpanded && css.itemActive)}
+          data-answer-choice="payroll"
+        >
+          <button
+            type="button"
+            className={css.itemBtn}
+            disabled={answer.isPending}
+            aria-expanded={isExpanded}
+            data-answer-pick="payroll"
+            onClick={() => {
+              setSelected(isExpanded ? null : 'payroll');
+              if (!payrollPart) {
+                setPayrollPart(choice.defaultPart);
+                const def = choice.parts.find((p) => p.part === choice.defaultPart);
+                if (def) setPayrollPeriod(def.defaultPeriod);
+              }
+            }}
+          >
+            <span className={css.itemHead}>
+              <b>{t('fin.ans.payroll')}</b>
+              {hasMatched ? <span className={css.badge}>{t('fin.ans.payroll.matchesRoom')}</span> : null}
+            </span>
+            {summarySub ? (
+              <span className={css.warn}>{summarySub}</span>
+            ) : (
+              <span className={css.sub}>{t('fin.ans.payroll.part')}</span>
+            )}
+          </button>
+          {isExpanded ? (
+            <div className={css.panel} data-answer-panel="payroll">
+              {/* biome-ignore lint/a11y/useSemanticElements: a group of buttons, not form fields */}
+              <div className={css.parts} role="group" aria-label={t('fin.ans.payroll.part')}>
+                {choice.parts.map((part) => {
+                  const disabledMsg = payrollPartDisabledText(part);
+                  const chosen = activePart?.part === part.part;
+                  return (
+                    <button
+                      key={part.part}
+                      type="button"
+                      className={css.partBtn}
+                      aria-pressed={chosen && part.canTap}
+                      disabled={!part.canTap || answer.isPending}
+                      data-payroll-part={part.part}
+                      onClick={() => {
+                        setPayrollPart(part.part);
+                        setPayrollPeriod(part.defaultPeriod);
+                      }}
+                    >
+                      <span className={css.itemHead}>
+                        <b>{tr(`fin.ans.payroll.${part.part}`)}</b>
+                        {part.matched ? (
+                          <span className={css.badge}>{t('fin.ans.payroll.matchesRoom')}</span>
+                        ) : part.accountCode && part.accountName ? (
+                          <span className={css.badge}>{`${part.accountCode} ${part.accountName}`}</span>
+                        ) : null}
+                      </span>
+                      {disabledMsg ? <span className={css.warn}>{disabledMsg}</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
+              {activePart?.canTap ? (
+                <>
+                  <div className={fin.fld}>
+                    <label htmlFor="fin-ans-payroll-period">{t('fin.ans.payroll.period')}</label>
+                    <PlainSelect
+                      label={t('fin.ans.payroll.period')}
+                      value={activePeriod}
+                      onChange={setPayrollPeriod}
+                      options={activePart.periods.map((p) => ({ value: p, label: fmt.period(p) }))}
+                    />
+                  </div>
+                  <div className={css.panelFoot}>
+                    <button
+                      type="button"
+                      className={cx(fin.btn, fin.small, fin.primary)}
+                      disabled={answer.isPending || !activePeriod}
+                      data-answer-submit="payroll"
+                      onClick={() =>
+                        submit({
+                          answer: 'payroll',
+                          part: activePart.part,
+                          period: activePeriod,
+                          expectedDraft,
+                        })
+                      }
+                    >
+                      {t('fin.ans.submit')}
+                    </button>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      );
+    }
+
+    // `current_account`
+    const roleHint = missingRoleHint(choice);
+    const balanceLine =
+      choice.balanceBefore !== null && choice.balanceAfter !== null
+        ? readyNoteText(
+            {
+              code: 'current_account_balance',
+              before: choice.balanceBefore,
+              after: choice.balanceAfter,
+              currency,
+              interestNote: choice.interestNote,
+            },
+            tr,
+            wordFmt,
+          )
+        : null;
+    return (
+      <div
+        key="current_account"
+        className={cx(css.item, isExpanded && css.itemActive)}
+        data-answer-choice="current_account"
+      >
+        <button
+          type="button"
+          className={css.itemBtn}
+          disabled={!choice.available || answer.isPending}
+          aria-expanded={isExpanded}
+          data-answer-pick="current_account"
+          onClick={() => setSelected(isExpanded ? null : 'current_account')}
+        >
+          <span className={css.itemHead}>
+            <b>{t('fin.ans.current_account')}</b>
+          </span>
+          <span className={roleHint ? css.warn : css.sub}>
+            {roleHint ??
+              (data?.isTaxOffice
+                ? t('fin.ans.current_account.taxHint')
+                : (balanceLine ?? t('fin.ans.current_account.balanceLabel')))}
+          </span>
+        </button>
+        {isExpanded && choice.available ? (
+          <div className={css.panel} data-answer-panel="current_account">
+            {balanceLine ? (
+              <div className={css.balanceBox} data-current-account-preview="">
+                <b>{t('fin.ans.current_account.balanceLabel')}</b>
+                <span className={css.sub}>{balanceLine}</span>
+              </div>
+            ) : null}
+            {choice.limitWarning !== null ? (
+              <p className={css.warn} data-current-account-limit="">
+                {lookReasonText(
+                  {
+                    code: 'current_account_limit',
+                    limit: choice.limitWarning,
+                    balanceAfter: choice.balanceAfter ?? 0,
+                    currency,
+                  },
+                  tr,
+                  wordFmt,
+                )}
+              </p>
+            ) : null}
+            {data?.isTaxOffice ? (
+              <p className={css.confirmText}>{t('fin.ans.taxOfficeAssessmentHint')}</p>
+            ) : null}
+            <p className={css.confirmText} data-current-account-confirm="">
+              {t('fin.ans.current_account.confirm')}
+            </p>
+            <div className={css.panelFoot}>
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small, fin.primary)}
+                disabled={answer.isPending}
+                data-answer-submit="current_account"
+                onClick={() => submit({ answer: 'current_account', expectedDraft })}
+              >
+                {t('fin.ans.confirmCurrentAccount')}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  const otherBusinessOmittedOwnTransfer =
+    data !== undefined &&
+    !data.isOwnAccount &&
+    !data.paidByOtherQuestionId &&
+    !data.choices.some((c) => c.answer === 'own_transfer');
+
+  return (
+    <FinanceModal title={t('fin.ans.title')} onClose={onClose} width="md">
+      <div className={fin.paysSummary} data-answer-summary="">
+        <div className={fin.paysSummaryMain}>
+          <b>{`${fmt.dayShort(bankLine.bookingDate)} · ${party}`}</b>
+          {bankLine.description ? <small>{bankLine.description.slice(0, 120)}</small> : null}
+          {data?.paymentReference ? (
+            <div className={css.ref} data-answer-ref={data.paymentReference}>
+              {t('fin.ans.refLabel', { ref: data.paymentReference })}
+            </div>
+          ) : null}
+        </div>
+        <span className={fin.paysSummaryAmt}>{fmt.money(bankLine.amount, bankLine.currency)}</span>
+      </div>
+
+      {data && (data.hasUnbookedDocument || data.formKind === null || otherBusinessOmittedOwnTransfer) ? (
+        <div className={css.notes}>
+          {data.hasUnbookedDocument ? (
+            <Notice warn>
+              <span data-answer-unbooked-doc="">{t('fin.ans.unbookedDocNote')}</span>
+            </Notice>
+          ) : null}
+          {data.formKind === null ? (
+            <Notice>
+              <span data-answer-unconfirmed-form="">{t('fin.ans.unconfirmedFormNote')}</span>
+            </Notice>
+          ) : null}
+          {otherBusinessOmittedOwnTransfer ? (
+            <Notice>
+              <span data-answer-other-biz="">
+                {t(
+                  suspenseName === 'for_accountant'
+                    ? 'fin.ans.otherBusinessNote'
+                    : 'fin.ans.otherBusinessNoteDecide',
+                )}
+              </span>
+            </Notice>
+          ) : null}
+        </div>
+      ) : null}
+
+      <Refusal error={answer.error ?? read.error} />
+
+      {read.isPending && !data ? (
+        <p className={fin.paysEmpty} role="status">
+          {t('fin.ans.loading')}
+        </p>
+      ) : data && data.choices.length === 0 ? (
+        <p className={fin.paysEmpty} role="status" data-answer-empty="">
+          {t('fin.ans.empty')}
+        </p>
+      ) : data ? (
+        <div className={css.list} data-answer-list="">
+          {data.choices.map(renderChoice)}
+        </div>
+      ) : null}
+
+      <div className={fin.modalActions}>
+        <button type="button" className={fin.btn} onClick={onClose}>
+          {t('fin.close')}
+        </button>
+      </div>
+    </FinanceModal>
+  );
+}

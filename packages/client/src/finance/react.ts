@@ -107,6 +107,8 @@ export const useFinanceEntries = read(f.entriesList);
 export const useFinanceEntry = read(f.entriesGet);
 export const useFinanceStatements = read(f.bankStatements);
 export const useFinanceBankLines = read(f.bankLines);
+export const useFinanceBankPayItems = read(f.bankPayItems);
+export const useFinanceBankAnswers = read(f.bankAnswers);
 export const useFinanceImports = read(f.importsList);
 export const useFinancePayrollRuns = read(f.payrollRuns);
 export const useFinanceTrialBalance = read(f.reportsTrialBalance);
@@ -140,6 +142,7 @@ export function useFinanceAllOpenItems(burrow: string, administrationId: string 
   });
 }
 export const useFinanceVat = read(f.reportsVat);
+export const useFinanceAccountantReport = read(f.reportsAccountant);
 
 /** A Finance list shown a page at a time with Show more (`useFinancePages`). */
 export interface FinancePages<T> {

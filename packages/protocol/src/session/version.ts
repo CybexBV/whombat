@@ -130,9 +130,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * an app uses only on a box at minor 33 or later (Whombat finance.md); minor 34 is a private invoice: the dossier action
  * `private` and a dossier's `private`, which an app offers only on a box at minor 34 or later (Whombat finance.md); minor
  * 35 is a test run of a mailbox for Finance (`finance.mailSourcesTrial`, `finance.mailSourcesTrialGet`,
- * `finance.mailSourcesTrialStop`), which an app offers only on a box at minor 35 or later (Whombat finance.md).
+ * `finance.mailSourcesTrialStop`), which an app offers only on a box at minor 35 or later (Whombat finance.md); minor
+ * 36 is Finance's bank-line guards (`origin`, `edited`, live `look` reasons, bank-line notes and the *Book all* flag);
+ * minor 37 is *Pays an invoice* (`finance.bankPayItems`, `finance.bankPayItem`, `canPaysItem`, `readyNotes`, and the
+ * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
+ * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
+ * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 36 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 40 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -192,6 +197,39 @@ export const FINANCE_MAIL_TRIAL_MINOR = 35;
  * are left out and the web sends no flag.
  */
 export const FINANCE_GUARDS_MINOR = 36;
+
+/**
+ * Session protocol minor (major 5) whose box offers *Pays an invoice* (`finance.bankPayItems`, `finance.bankPayItem`,
+ * `canPaysItem`, `readyNotes` and the tap's live `look` reasons): the web offers the tap only there, and older sessions
+ * omit the minor-37 fields.
+ */
+export const FINANCE_PAYS_ITEM_MINOR = 37;
+
+/**
+ * Session protocol minor (major 5) where documents without a number (receipts and numberless invoices) open items under
+ * `<counterpartyId>:~<dossierId>`, numberless and cross-kind twins are caught and accepted in pairs, and pending twin
+ * drafts carry the `pending_twin` `look` reason. Below it new optional fields and `pending_twin` are left out.
+ */
+export const FINANCE_NUMBERLESS_MINOR = 38;
+
+/**
+ * Session protocol minor (major 5) for Finance legal form, VAT filing, roles and own transfers: `formKind`,
+ * `vatFiling`, `vatCashScheme`, `skippedRoles`, the `transit`, `vat_settlement` and `vpb_payable` roles, optional
+ * `vat.due` on Overview, the To do business setup strip, the owner-only `finance.bankAnswer` op (`own_transfer`), and
+ * release B's `look` reasons and bank-line notes. Below it new fields, roles, reasons and notes are left out and
+ * `kor`/`exempt`/`unity` businesses get `vat: null` on Overview.
+ */
+export const FINANCE_FORMS_MINOR = 39;
+
+/**
+ * Session protocol minor (major 5) for Finance quick answers, the "For your accountant" list and the 14-day waiting
+ * reminder: `finance.bankAnswers`, `finance.bankAnswer`'s new answer kinds (`vat`, `vpb`, `payroll`, `current_account`,
+ * `for_accountant`, `decide_later`), `finance.reportsAccountant`, CSV `'accountant'`, `finance_report` `'accountant'`,
+ * `waitingSince`, `canAnswer`, `paidByOtherAnswer`, To do's `only=bank` filter, Overview's waiting/BV/VAT notes, the
+ * VAT report's incoming notes, and C1's live `look` reasons and ready notes. Below it new optional fields, reasons and
+ * notes are left out and Inbox rewrites `<business>:waiting_lines` to the Bank tab (minors 30–39).
+ */
+export const FINANCE_ANSWERS_MINOR = 40;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

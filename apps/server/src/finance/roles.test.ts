@@ -1,8 +1,15 @@
 import { AccountRole, type FinanceAccount } from '@whombat/core';
-import { FUTURE_NON_PURCHASE_ROLES } from '@whombat/core/finance';
-import { FINANCE_MINOR } from '@whombat/protocol/session';
+import { FUTURE_NON_PURCHASE_ROLES, NON_PURCHASE_ACCOUNT_ROLES } from '@whombat/core/finance';
+import { FINANCE_FORMS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
-import { ACCOUNT_ROLE_MINOR, maskAccount, maskAccountRole, resolveAccountSave, roleVisibleTo } from './roles';
+import {
+  ACCOUNT_ROLE_MINOR,
+  maskAccount,
+  maskAccountRole,
+  NEW_RELEASE_B_ROLES,
+  resolveAccountSave,
+  roleVisibleTo,
+} from './roles';
 
 const account = (over: Partial<FinanceAccount> = {}): FinanceAccount => ({
   id: 'fac_1',
@@ -19,9 +26,14 @@ const account = (over: Partial<FinanceAccount> = {}): FinanceAccount => ({
 });
 
 describe('account role visibility and masking', () => {
-  it('maps every current role to FINANCE_MINOR and every release-B role to null until release B', () => {
+  it('maps pre-B roles to FINANCE_MINOR, release-B roles to FINANCE_FORMS_MINOR, and private roles to null', () => {
     for (const role of AccountRole.options) {
-      expect(ACCOUNT_ROLE_MINOR[role], role).toBe(FINANCE_MINOR);
+      expect(ACCOUNT_ROLE_MINOR[role], role).toBe(
+        NEW_RELEASE_B_ROLES.has(role) ? FINANCE_FORMS_MINOR : FINANCE_MINOR,
+      );
+    }
+    for (const role of NON_PURCHASE_ACCOUNT_ROLES) {
+      expect(ACCOUNT_ROLE_MINOR[role], role).toBe(FINANCE_FORMS_MINOR);
     }
     for (const role of FUTURE_NON_PURCHASE_ROLES) {
       expect(ACCOUNT_ROLE_MINOR[role], role).toBeNull();
@@ -32,6 +44,9 @@ describe('account role visibility and masking', () => {
     expect(roleVisibleTo('bank', undefined)).toBe(true);
     expect(roleVisibleTo('bank', FINANCE_MINOR)).toBe(true);
     expect(roleVisibleTo('bank', FINANCE_MINOR - 1)).toBe(false);
+    expect(roleVisibleTo('transit', undefined)).toBe(true);
+    expect(roleVisibleTo('transit', FINANCE_FORMS_MINOR)).toBe(true);
+    expect(roleVisibleTo('transit', FINANCE_FORMS_MINOR - 1)).toBe(false);
     expect(roleVisibleTo(null, undefined)).toBe(false);
     for (const role of FUTURE_NON_PURCHASE_ROLES) {
       expect(roleVisibleTo(role, undefined), role).toBe(false);
@@ -52,7 +67,11 @@ describe('account role visibility and masking', () => {
     expect(maskAccount(visible, FINANCE_MINOR)).toBe(visible);
     expect(maskAccount(visible, FINANCE_MINOR - 1)).toEqual({ ...visible, role: null });
 
-    const future = account({ role: 'transit' as never });
+    const releaseB = account({ role: 'transit' });
+    expect(maskAccount(releaseB, FINANCE_FORMS_MINOR)).toBe(releaseB);
+    expect(maskAccount(releaseB, FINANCE_FORMS_MINOR - 1)).toEqual({ ...releaseB, role: null });
+
+    const future = account({ role: 'private_withdrawals' as never });
     expect(maskAccount(future, undefined)).toEqual({ ...future, role: null });
     expect(maskAccount(future, 999)).toEqual({ ...future, role: null });
   });
@@ -64,22 +83,22 @@ describe('resolveAccountSave', () => {
   it('keeps a hidden role when the save sends none', () => {
     const res = resolveAccountSave(
       { code: '1190', name: 'Renamed', type: 'asset', role: null },
-      before('transit'),
+      before('private_withdrawals'),
       undefined,
     );
     expect(res).toEqual({
-      account: { code: '1190', name: 'Renamed', type: 'asset', role: 'transit' },
+      account: { code: '1190', name: 'Renamed', type: 'asset', role: 'private_withdrawals' },
       keptHiddenRole: true,
     });
 
-    // Also when the runtime knows the role, but the saving app's minor doesn't.
+    // Also when the runtime knows the role, but the saving app's minor doesn't (e.g. minor 38 saving a transit account).
     const olderApp = resolveAccountSave(
       { code: '1190', name: 'Renamed', type: 'asset', role: null },
-      before('suspense'),
-      FINANCE_MINOR - 1,
+      before('transit'),
+      FINANCE_FORMS_MINOR - 1,
     );
     expect(olderApp).toEqual({
-      account: { code: '1190', name: 'Renamed', type: 'asset', role: 'suspense' },
+      account: { code: '1190', name: 'Renamed', type: 'asset', role: 'transit' },
       keptHiddenRole: true,
     });
   });
@@ -88,7 +107,7 @@ describe('resolveAccountSave', () => {
     expect(() =>
       resolveAccountSave(
         { code: '1190', name: 'Kruisposten', type: 'asset', role: 'suspense' },
-        before('transit'),
+        before('private_withdrawals'),
         undefined,
       ),
     ).toThrow(
@@ -101,7 +120,7 @@ describe('resolveAccountSave', () => {
     expect(() =>
       resolveAccountSave(
         { code: '1190', name: 'Kruisposten', type: 'expense', role: null },
-        before('transit'),
+        before('private_withdrawals'),
         undefined,
       ),
     ).toThrow(
@@ -114,8 +133,8 @@ describe('resolveAccountSave', () => {
     expect(() =>
       resolveAccountSave(
         { code: '1190', name: 'Kruisposten', type: 'expense', role: null },
-        before('suspense'),
-        FINANCE_MINOR - 1,
+        before('transit'),
+        FINANCE_FORMS_MINOR - 1,
       ),
     ).toThrow(
       expect.objectContaining({
@@ -129,8 +148,8 @@ describe('resolveAccountSave', () => {
     expect(
       resolveAccountSave(
         { code: '1190', name: 'To sort out', type: 'asset', role: null },
-        before('suspense'),
-        FINANCE_MINOR,
+        before('transit'),
+        FINANCE_FORMS_MINOR,
       ),
     ).toEqual({
       account: { code: '1190', name: 'To sort out', type: 'asset', role: null },

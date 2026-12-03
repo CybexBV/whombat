@@ -503,3 +503,163 @@ a.todoTitle:focus-visible {
     min-width: 240px;
   }
 }
+
+/* Pays an invoice picker modal */
+.paysSummary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--sf2);
+}
+
+.paysSummaryMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.paysSummaryMain b {
+  font: 600 14px / 1.35 var(--font-sans);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paysSummaryMain small {
+  font: 400 12.5px / 1.35 var(--font-sans);
+  color: var(--mut);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paysSummaryAmt {
+  flex: none;
+  font: 600 14px / 1.35 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.paysSearch {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.paysList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.paysItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--sf);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-sans);
+}
+
+.paysItem:hover:not(:disabled) {
+  background: var(--sel);
+  border-color: var(--line2);
+}
+
+.paysItem:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.paysItemTaken {
+  background: var(--sf2);
+  color: var(--mut);
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+.paysItemTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.paysItemTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.paysItemTitle b {
+  font: 600 14px / 1.35 var(--font-sans);
+  color: inherit;
+}
+
+.paysItemSub {
+  font: 400 12.5px / 1.35 var(--font-sans);
+  color: var(--mut);
+}
+
+.paysItemAmt {
+  flex: none;
+  font: 600 13.5px / 1.35 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+
+.paysMeta {
+  font: 500 12.5px / 1.35 var(--font-sans);
+  color: var(--ink2);
+}
+
+.paysWarn {
+  font: 500 12.5px / 1.35 var(--font-sans);
+  color: var(--warn-text);
+}
+
+.paysNote {
+  font: 400 12.5px / 1.35 var(--font-sans);
+  color: var(--mut);
+}
+
+.paysTakenNote {
+  font: 500 12.5px / 1.35 var(--font-sans);
+  color: var(--mut);
+}
+
+.paysEmpty {
+  padding: 20px 12px;
+  text-align: center;
+  font: 400 13.5px / 1.45 var(--font-sans);
+  color: var(--mut);
+}
+
+.paysMore {
+  margin: 10px 0 0;
+  font: 400 12.5px / 1.4 var(--font-sans);
+  color: var(--mut);
+}
+
+.paysUnbooked {
+  margin-bottom: 12px;
+}

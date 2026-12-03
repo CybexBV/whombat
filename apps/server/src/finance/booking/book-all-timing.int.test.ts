@@ -447,6 +447,27 @@ describe('A1 timing and scale bounds', () => {
     expect(bankLines.json().lines.length).toBe(200);
     expect(bankLinesMs).toBeLessThan(READ_BOUND_MS);
 
+    const eligibleLine = (bankLines.json().lines as Array<{ id: string; canPaysItem?: boolean }>).find(
+      (l) => l.canPaysItem,
+    );
+    expect(eligibleLine).toBeDefined();
+    if (eligibleLine) {
+      const tPayItems = performance.now();
+      const payItems = await get(`/bank/lines/${eligibleLine.id}/pay-items`);
+      const payItemsMs = performance.now() - tPayItems;
+      expect(payItems.statusCode, payItems.body).toBe(200);
+      expect(payItems.json().items.length).toBe(20);
+      expect(payItems.json().total).toBeGreaterThanOrEqual(900);
+      expect(payItemsMs).toBeLessThan(READ_BOUND_MS);
+
+      const tPayItemsSearch = performance.now();
+      const payItemsSearch = await get(`/bank/lines/${eligibleLine.id}/pay-items?q=0500`);
+      const payItemsSearchMs = performance.now() - tPayItemsSearch;
+      expect(payItemsSearch.statusCode, payItemsSearch.body).toBe(200);
+      expect(payItemsSearch.json().items.length).toBeGreaterThanOrEqual(1);
+      expect(payItemsSearchMs).toBeLessThan(READ_BOUND_MS);
+    }
+
     const tProposalsList = performance.now();
     const proposalsList = await get(`/proposals?administrationId=${busyAdmin}&status=draft&limit=200`);
     const proposalsListMs = performance.now() - tProposalsList;

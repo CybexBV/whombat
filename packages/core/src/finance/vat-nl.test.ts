@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { AccountRole, VatCode, type VatRubric } from '../domain/finance.js';
 import { MoneyRangeError } from './money.js';
 import {
+  ALL_NON_PURCHASE_ROLES,
+  draftTouchesVatReturn,
   dutchVatMisfits,
   FUTURE_NON_PURCHASE_ROLES,
   isEuCountry,
   isPurchaseBaseAccount,
+  NON_PURCHASE_ACCOUNT_ROLES,
   partyCountry,
   rubricColumns,
   VAT_NL_MATRIX,
   VAT_NL_RUBRIC_COVERAGE,
   VAT_RUBRICS_IN_ORDER,
+  type VatAccountFacts,
   type VatReturnItem,
   type VatSide,
   vatDueRubric,
@@ -701,24 +705,22 @@ describe('helpers', () => {
   });
 });
 
-describe('future non-purchase roles in the VAT gates', () => {
+describe('non-purchase roles in the VAT gates', () => {
   const TYPES = ['asset', 'liability', 'equity', 'revenue', 'expense'] as const;
 
-  it('lists the five future roles as text outside AccountRole', () => {
-    expect([...FUTURE_NON_PURCHASE_ROLES]).toEqual([
-      'transit',
-      'vat_settlement',
-      'vpb_payable',
-      'private_withdrawals',
-      'private_deposits',
-    ]);
+  it('ships transit, vat_settlement and vpb_payable in AccountRole and keeps private roles outside it', () => {
+    expect([...NON_PURCHASE_ACCOUNT_ROLES]).toEqual(['transit', 'vat_settlement', 'vpb_payable']);
+    for (const role of NON_PURCHASE_ACCOUNT_ROLES) {
+      expect((AccountRole.options as readonly string[]).includes(role)).toBe(true);
+    }
+    expect([...FUTURE_NON_PURCHASE_ROLES]).toEqual(['private_withdrawals', 'private_deposits']);
     for (const role of FUTURE_NON_PURCHASE_ROLES) {
       expect((AccountRole.options as readonly string[]).includes(role)).toBe(false);
     }
   });
 
-  it('isPurchaseBaseAccount excludes the future roles on every type and keeps today’s rule for receivables, payables and current_account', () => {
-    for (const role of FUTURE_NON_PURCHASE_ROLES) {
+  it('isPurchaseBaseAccount excludes all five non-purchase roles on every type and keeps today’s rule for receivables, payables and current_account', () => {
+    for (const role of ALL_NON_PURCHASE_ROLES) {
       for (const type of TYPES) {
         expect(isPurchaseBaseAccount({ type, role }), `${role} on ${type}`).toBe(false);
       }
@@ -732,8 +734,8 @@ describe('future non-purchase roles in the VAT gates', () => {
     }
   });
 
-  it('vatItemFromLedgerLine skips coded lines on the future roles and keeps today’s rule for existing roles', () => {
-    for (const role of FUTURE_NON_PURCHASE_ROLES) {
+  it('vatItemFromLedgerLine skips coded lines on all five non-purchase roles and keeps today’s rule for existing roles', () => {
+    for (const role of ALL_NON_PURCHASE_ROLES) {
       for (const type of ['asset', 'expense', 'liability', 'equity'] as const) {
         expect(
           vatItemFromLedgerLine(
@@ -765,8 +767,8 @@ describe('future non-purchase roles in the VAT gates', () => {
     }
   });
 
-  it('dutchVatMisfits skips the future roles as a purchase base and keeps today’s rule for existing roles', () => {
-    for (const role of FUTURE_NON_PURCHASE_ROLES) {
+  it('dutchVatMisfits skips all five non-purchase roles as a purchase base and keeps today’s rule for existing roles', () => {
+    for (const role of ALL_NON_PURCHASE_ROLES) {
       const acc = { type: 'asset' as const, role };
       expect(
         dutchVatMisfits(
@@ -793,7 +795,7 @@ describe('future non-purchase roles in the VAT gates', () => {
     }
   });
 
-  it('vatLineMisfits holds a coded line on every future role on assets, liabilities and equity', () => {
+  it('vatLineMisfits holds a coded line on every non-purchase role on assets, liabilities and equity', () => {
     const cases: { type: 'asset' | 'liability' | 'equity'; role: string }[] = [
       { type: 'asset', role: 'transit' },
       { type: 'asset', role: 'vat_settlement' },
@@ -828,5 +830,183 @@ describe('future non-purchase roles in the VAT gates', () => {
         role: 'current_account',
       })),
     ).toEqual([]);
+  });
+});
+
+describe('draftTouchesVatReturn', () => {
+  const accounts = new Map<string, VatAccountFacts>([
+    ['1100', { type: 'asset', role: 'bank' }],
+    ['1190', { type: 'asset', role: 'transit' }],
+    ['1300', { type: 'asset', role: 'receivables' }],
+    ['1500', { type: 'liability', role: 'vat_payable' }],
+    ['1520', { type: 'asset', role: 'vat_receivable' }],
+    ['1530', { type: 'liability', role: 'vat_reverse_charge' }],
+    ['1540', { type: 'liability', role: 'vat_settlement' }],
+    ['1600', { type: 'liability', role: 'payables' }],
+    ['1750', { type: 'liability', role: 'payroll_payable' }],
+    ['4000', { type: 'expense', role: 'wages' }],
+    ['4220', { type: 'expense', role: null }],
+    ['4700', { type: 'expense', role: null }],
+    ['4900', { type: 'expense', role: 'bank_costs' }],
+    ['8000', { type: 'revenue', role: null }],
+    ['8030', { type: 'revenue', role: null }],
+    ['8040', { type: 'revenue', role: null }],
+  ]);
+  const touches = (lines: { code: string; vatCode: VatCode | null }[]) =>
+    draftTouchesVatReturn(lines, (l) => accounts.get(l.code));
+
+  it('passes drafts that do not touch the VAT return', () => {
+    // Bank fee (nl_exempt or none or uncoded).
+    expect(
+      touches([
+        { code: '4900', vatCode: 'nl_exempt' },
+        { code: '1100', vatCode: null },
+      ]),
+    ).toBe(false);
+    expect(
+      touches([
+        { code: '4900', vatCode: 'none' },
+        { code: '1100', vatCode: null },
+      ]),
+    ).toBe(false);
+    expect(
+      touches([
+        { code: '4900', vatCode: null },
+        { code: '1100', vatCode: null },
+      ]),
+    ).toBe(false);
+    // Insurance bill (nl_exempt).
+    expect(
+      touches([
+        { code: '4700', vatCode: 'nl_exempt' },
+        { code: '1600', vatCode: null },
+      ]),
+    ).toBe(false);
+    // Exempt business's sale (nl_exempt or none).
+    expect(
+      touches([
+        { code: '8030', vatCode: 'nl_exempt' },
+        { code: '1300', vatCode: null },
+      ]),
+    ).toBe(false);
+    expect(
+      touches([
+        { code: '8030', vatCode: 'none' },
+        { code: '1300', vatCode: null },
+      ]),
+    ).toBe(false);
+    // 0% purchase.
+    expect(
+      touches([
+        { code: '4220', vatCode: 'nl_zero' },
+        { code: '1600', vatCode: null },
+      ]),
+    ).toBe(false);
+    // Payment against open item.
+    expect(
+      touches([
+        { code: '1600', vatCode: null },
+        { code: '1100', vatCode: null },
+      ]),
+    ).toBe(false);
+    // Payroll draft.
+    expect(
+      touches([
+        { code: '4000', vatCode: null },
+        { code: '1750', vatCode: null },
+      ]),
+    ).toBe(false);
+    // Own transfer or VAT settlement (vatCode none).
+    expect(
+      touches([
+        { code: '1190', vatCode: 'none' },
+        { code: '1100', vatCode: 'none' },
+      ]),
+    ).toBe(false);
+    expect(
+      touches([
+        { code: '1540', vatCode: 'none' },
+        { code: '1100', vatCode: 'none' },
+      ]),
+    ).toBe(false);
+    // Settling earlier VAT on 1500 with vatCode none.
+    expect(
+      touches([
+        { code: '1500', vatCode: 'none' },
+        { code: '1100', vatCode: 'none' },
+      ]),
+    ).toBe(false);
+  });
+
+  it('catches drafts that touch the VAT return', () => {
+    // 21% purchase (with or without explicit VAT line).
+    expect(
+      touches([
+        { code: '4220', vatCode: 'nl_high' },
+        { code: '1520', vatCode: 'nl_high' },
+        { code: '1600', vatCode: null },
+      ]),
+    ).toBe(true);
+    // eu_services purchase.
+    expect(
+      touches([
+        { code: '4220', vatCode: 'eu_services' },
+        { code: '1520', vatCode: 'eu_services' },
+        { code: '1530', vatCode: 'eu_services' },
+        { code: '1600', vatCode: null },
+      ]),
+    ).toBe(true);
+    // Learned non_eu_services purchase.
+    expect(
+      touches([
+        { code: '4220', vatCode: 'non_eu_services' },
+        { code: '1600', vatCode: null },
+      ]),
+    ).toBe(true);
+    // EU supply, export, 0% sale, reverse-charged sale, sale showing VAT, uncoded revenue.
+    expect(
+      touches([
+        { code: '8040', vatCode: 'eu_services' },
+        { code: '1300', vatCode: null },
+      ]),
+    ).toBe(true);
+    expect(
+      touches([
+        { code: '8000', vatCode: 'non_eu_goods' },
+        { code: '1300', vatCode: null },
+      ]),
+    ).toBe(true);
+    expect(
+      touches([
+        { code: '8000', vatCode: 'nl_zero' },
+        { code: '1300', vatCode: null },
+      ]),
+    ).toBe(true);
+    expect(
+      touches([
+        { code: '8000', vatCode: 'nl_reverse_charge' },
+        { code: '1300', vatCode: null },
+      ]),
+    ).toBe(true);
+    expect(
+      touches([
+        { code: '8000', vatCode: 'nl_high' },
+        { code: '1500', vatCode: 'nl_high' },
+        { code: '1300', vatCode: null },
+      ]),
+    ).toBe(true);
+    expect(
+      touches([
+        { code: '8000', vatCode: null },
+        { code: '1300', vatCode: null },
+      ]),
+    ).toBe(true);
+    // Standalone input VAT line (e.g. customs import VAT).
+    expect(
+      touches([
+        { code: '1520', vatCode: null },
+        { code: '1100', vatCode: null },
+      ]),
+    ).toBe(true);
   });
 });

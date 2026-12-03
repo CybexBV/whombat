@@ -1,6 +1,7 @@
 /** Whombat Finance's Dutch words on the web (`en-finance.ts`), spread into `nl.ts`. */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
+import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
 
 export const NL_FINANCE = {
   // De plek, de kop en de tabbladen
@@ -73,6 +74,15 @@ export const NL_FINANCE = {
   'fin.err.role_taken': 'Een andere rekening heeft die rol al.',
   'fin.err.role_hidden':
     'Deze rekening heeft een rol die deze versie niet kan wijzigen. Werk Whombat of de app eerst bij.',
+  'fin.err.vat_role_in_use':
+    'Op deze rekening is iets met btw geboekt, dus die kan deze rol niet krijgen of verliezen: de btw-aangifte telt die boekingen. Kies een andere rekening, of maak een nieuwe.',
+  'fin.err.roles_not_ready': 'Deze rollen komen met de volgende update.',
+  'fin.err.form_unconfirmed': 'Bevestig eerst de rechtsvorm van dit bedrijf.',
+  'fin.err.role_account_type': 'Deze rol past niet bij dit soort rekening.',
+  'fin.err.role_not_for_form': 'Deze rol hoort niet bij deze rechtsvorm.',
+  'fin.err.other_business_account': 'Deze bankrekening hoort bij een ander bedrijf op deze Whombat.',
+  'fin.err.missing_transit_role':
+    'Geef eerst een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
   'fin.err.has_draft': 'Er staat een conceptboeking voor deze factuur. Wijs het concept eerst af.',
   'fin.err.account_in_closed_month':
@@ -335,6 +345,8 @@ export const NL_FINANCE = {
     'De regels en het totaal op de factuur verschillen. Controleer de bedragen en verbeter ze.',
   'fin.q.possible_duplicate': 'Is dit dubbel?',
   'fin.q.possible_duplicate.line': 'Zelfde leverancier, nummer en bedrag als een factuur die er al is.',
+  'fin.q.possible_duplicate.lineNoNumber':
+    'Zelfde leverancier, bedrag en datum als een document dat er al is.',
   'fin.q.unreadable': 'Dit document is niet te lezen',
   'fin.q.unreadable.line': 'Er staat geen tekst in de pdf. Vul de velden zelf in, of vraag het {assistant}.',
   'fin.q.unknown_vat': 'Welke btw hoort hierbij?',
@@ -346,7 +358,7 @@ export const NL_FINANCE = {
   'fin.q.paid_by_other.lineFrom': '{business} heeft dit betaald. De factuur blijft waar hij is.',
   'fin.q.credit_link': 'Welke factuur verlaagt hij?',
   'fin.q.credit_link.line':
-    'Deze creditnota kan de gekoppelde factuur niet verlagen, of die is al betaald. Vraag {assistant} de juiste te koppelen.',
+    'Deze creditnota kan de gekoppelde factuur niet verlagen, die is al betaald, of het nummer past op twee documenten. Vraag {assistant} de juiste te koppelen, of maak het gecrediteerde nummer leeg in de velden om hem zonder koppeling te boeken.',
   'fin.q.linesTotal': 'regels {lines}, totaal {total}',
   'fin.q.likeOne': 'net als die van {date}',
   'fin.q.emptyTitle': 'Geen vragen',
@@ -455,6 +467,7 @@ export const NL_FINANCE = {
   'fin.rep.ledgerTrail': 'Waar boeking {n} vandaan komt',
   'fin.rep.owedToYou': 'Klanten moeten jou betalen',
   'fin.rep.youOwe': 'Jij moet betalen',
+  'fin.rep.openReceipts': 'Bonnen nog zonder betaling',
   'fin.rep.partPaid': 'Deels betaald · {paid} van {original}',
   'fin.rep.due': 'Vervalt {date}',
   'fin.rep.late': { one: '1 dag te laat', other: '{n} dagen te laat' },
@@ -808,6 +821,14 @@ export const NL_FINANCE = {
   'fin.acc.role.wages': 'Lonen en salarissen',
   'fin.acc.role.employer_charges': 'Sociale lasten',
   'fin.acc.role.pension_costs': 'Pensioenlasten',
+  'fin.acc.role.transit': 'Kruisposten',
+  'fin.acc.role.vat_settlement': 'Af te dragen btw',
+  'fin.acc.role.vpb_payable': 'Vennootschapsbelasting (vpb)',
+  'fin.acc.leftBehind': '{code} {name} heeft nog een saldo van {balance}.',
+  'fin.acc.freedDrafts': {
+    one: '1 wachtend concept is vrijgegeven zodat je opnieuw kunt kiezen.',
+    other: '{n} wachtende concepten zijn vrijgegeven zodat je opnieuw kunt kiezen.',
+  },
   // Bankrekening
   'fin.bka.title': 'Bankrekening',
   'fin.bka.business': 'Bedrijf',
@@ -987,6 +1008,9 @@ export const NL_FINANCE = {
   'fin.todo.chooseMenu': 'Kiezen…',
   'fin.todo.private': 'Privé',
   'fin.todo.dupLine': 'Zelfde leverancier, nummer en bedrag als die van {day}. Een kopie?',
+  'fin.todo.dupLineNoNumber': 'Zelfde leverancier, bedrag en datum als die van {day}. Een kopie?',
+  'fin.look.pending_twin':
+    'Er staat nog een document voor deze aankoop klaar om te boeken. Controleer of er één dubbel is.',
   'fin.todo.dupYes': 'Ja, een kopie',
   'fin.todo.dupNo': 'Nee, allebei houden',
   'fin.todo.fieldsLine': 'Kloppen de velden die eruit gelezen zijn?',
@@ -1084,6 +1108,36 @@ export const NL_FINANCE = {
   'fin.look.batch_line': 'Deze betaling bevat {count} betalingen: kijk wat hij betaalt.',
   'fin.look.fee_names_party': 'Dit lijkt op bankkosten, maar noemt {party}: kijk er even naar.',
   'fin.look.other_counterparty_iban': 'Deze rekening hoort bij {party}: kijk of dit de juiste factuur is.',
+  'fin.look.other_counterparty_name': 'Deze betaling noemt {party}: kijk of dit de juiste factuur is.',
+  'fin.look.same_amount_other_item':
+    'Een andere openstaande factuur heeft dit bedrag ook: kijk of het deze is.',
+  'fin.look.part_payment_unlinked':
+    'Dit betaalt een deel van de factuur en noemt niets wat ze verbindt: kijk of het deze is.',
+  'fin.look.overpayment_suspense':
+    'Deze betaling is hoger dan wat nog openstaat: de rest komt op Nog uit te zoeken.',
+  'fin.readyNote.unseen_supplier_to':
+    'Betaald aan een rekening die deze leverancier nog niet eerder gebruikte',
+  'fin.readyNote.unseen_supplier_from':
+    'Betaald vanaf een rekening die deze leverancier nog niet eerder gebruikte',
+  'fin.readyNote.unseen_customer_from': 'Betaald vanaf een rekening die deze klant nog niet eerder gebruikte',
+  'fin.readyNote.unseen_customer_to': 'Betaald aan een rekening die deze klant nog niet eerder gebruikte',
+  'fin.pays.action': 'Betaalt een factuur',
+  'fin.pays.title': 'Betaalt een factuur',
+  'fin.pays.search': 'Zoek op leverancier, klant, nummer of bedrag',
+  'fin.pays.loading': 'Openstaande facturen laden…',
+  'fin.pays.empty': 'Er zijn geen openstaande facturen die deze betaling kan betalen.',
+  'fin.pays.noMatch': 'Geen openstaande factuur past bij die zoekopdracht.',
+  'fin.pays.takenByDraft': 'Een concept van {date} betaalt deze',
+  'fin.pays.partPayment': '{paid} van {open} · {stays} blijft open',
+  'fin.pays.overpayment': 'Betaalt {applied} · {rest} op Nog uit te zoeken',
+  'fin.pays.due': 'Vervalt {date}',
+  'fin.pays.showing': 'Toont {shown} van {total}. Zoek om een andere te vinden.',
+  'fin.pays.unbookedFirst':
+    'Waarschijnlijk factuur {number}: boek dit document eerst, en betaal het daarna hier.',
+  'fin.todo.probablyInvoicePays':
+    '{day} · waarschijnlijk factuur {number}: boek dit document eerst, en betaal het daarna hier',
+  'fin.bank.probablyPays':
+    'Waarschijnlijk factuur {number}: boek dit document eerst, en betaal het daarna hier',
   'fin.lineNote.before_start': 'Voor de eerste dag van dit bedrijf: Niet boeken.',
   'fin.lineNote.before_start.canChange':
     'Voor de eerste dag van dit bedrijf: Niet boeken, of pas de eerste dag aan bij Instellingen.',
@@ -1112,4 +1166,86 @@ export const NL_FINANCE = {
   'fin.edit.item.pays': 'Betaalt factuur {number}',
   'fin.edit.item.of': 'Betaalt een factuur van {party}',
   'fin.edit.item.notInBooks': 'De factuur staat nog niet in de boekhouding',
+  // Rechtsvorm, btw-aangifte, rollen en eigen overboekingen
+  'fin.biz.formKind': 'Soort rechtsvorm',
+  'fin.biz.formKind.bv': 'BV',
+  'fin.biz.formKind.eenmanszaak': 'Eenmanszaak',
+  'fin.biz.formKind.other': 'Anders (een vof, stichting, …)',
+  'fin.biz.formChangeNote':
+    'De rechtsvorm aanpassen corrigeert een fout: een bedrijf dat een BV wordt, is een nieuwe administratie.',
+  'fin.biz.vatFiling': 'Doet btw-aangifte',
+  'fin.biz.vatFiling.returns': 'ja',
+  'fin.biz.vatFiling.mixed': 'ja, maar een deel van de verkopen is vrijgesteld',
+  'fin.biz.vatFiling.unity': 'ja, in een fiscale eenheid',
+  'fin.biz.vatFiling.kor': 'nee, KOR',
+  'fin.biz.vatFiling.exempt': 'nee, volledig vrijgesteld',
+  'fin.biz.vatFilingHint':
+    'Een bedrijf met deels belaste verkopen, 0 %-export, EU-leveringen of alleen verlegde btw doet aangifte (ja). KOR betekent aangemeld voor de KOR.',
+  'fin.biz.vatNoDueDates': 'Whombat toont geen vervaldatums voor de btw-aangifte meer voor dit bedrijf.',
+  'fin.biz.vatKorWarning':
+    'Whombat kan deze boekhouding nog niet goed bijhouden: KOR en vrijstelling komen later. Je accountant corrigeert dit tot die tijd, dus boek een inkoop uit de KOR- of vrijgestelde maanden op het volledige bedrag: zet in Boeking wijzigen de btw op geen btw en tel de btw bij de kosten op, of laat het over aan het antwoord van je accountant. Verlaat dit bedrijf de KOR of vrijstelling, pas dat hier dan direct aan.',
+  'fin.biz.vatMixedNote':
+    'Een deel van de verkopen van dit bedrijf is vrijgesteld: voorbelasting staat er volledig op en je accountant past de verdeling toe.',
+  'fin.biz.vatCashScheme': 'Btw rekenen op betaaldatum (kasstelsel)',
+  'fin.biz.vatCashSchemeHint':
+    'Alleen voor een bedrijf dat van de Belastingdienst btw mag rekenen op betaaldatum (kasstelsel).',
+  'fin.biz.vatChangedOn': 'Dit veranderde op',
+  'fin.biz.vatAlwaysSo': 'Dit was altijd al zo',
+  'fin.biz.skippedRoles': 'Overgeslagen rollen',
+  'fin.biz.missingFormVat': 'Kies de rechtsvorm en hoe dit bedrijf btw-aangifte doet.',
+  'fin.fig.vatNoReturns':
+    'Je hebt aangegeven dat dit bedrijf geen btw-aangifte doet, dus het resultaat kan nog veranderen en een aangifte van vóór de KOR of vrijstelling kan nog openstaan: zie de toelichting bij Rapporten.',
+  'fin.fig.vatKorLimit':
+    'De KOR stopt zodra de omzet dit jaar, zoals de Belastingdienst die telt, boven €20.000 komt. Whombat telt dat nog niet: houd het zelf in de gaten en geef het door aan je accountant.',
+  'fin.fig.vatUnity': 'De fiscale eenheid doet btw-aangifte voor dit bedrijf.',
+  'fin.fig.vatCashNote': 'Geteld op factuurdatum',
+  'fin.fig.toPayNoDue': 'Tot nu toe te betalen',
+  'fin.fig.toClaimNoDue': 'Tot nu toe terug te vragen',
+  'fin.rep.vatNoReturnsNote':
+    'Concepten die btw uitsplitsen wachten op je, omdat dit bedrijf geen btw mag aftrekken. Een inkoop uit het buitenland kan nog een incidentele aangifte vragen, EU-leveringen en de ICP-opgaaf zitten er niet in, en een tijdvak van vóór de KOR of vrijstelling kan nog een aangifte nodig hebben: je accountant regelt dit tot Whombat het doet.',
+  'fin.strip.isA': '{business} is een',
+  'fin.strip.filesVat': 'Doet btw-aangifte:',
+  'fin.strip.howOften': 'Hoe vaak doet het aangifte?',
+  'fin.strip.every.month': 'elke maand',
+  'fin.strip.every.quarter': 'elk kwartaal',
+  'fin.strip.every.year': 'elk jaar',
+  'fin.strip.confirm': 'Bevestigen',
+  'fin.strip.balance0700':
+    'Rekening 0700 heeft nog een saldo van {balance}: vraag je accountant hoe je dit overboekt.',
+  'fin.strip.rolesTitle': 'Rekeningen voor {business}',
+  'fin.strip.rolesLine':
+    'Kies welke rekening elke rol krijgt, voeg de standaardrekening toe, of sla hem even over.',
+  'fin.strip.rolesNextUpdate': 'Deze rollen komen met de volgende update.',
+  'fin.strip.rolePick': 'Gebruik {code} {name}',
+  'fin.strip.roleAddTemplate': 'Voeg {code} {name} toe',
+  'fin.strip.roleAddNew': 'Maak nieuwe rekening {code} {name}',
+  'fin.strip.roleSkip': 'Even overslaan',
+  'fin.strip.rolesSave': 'Rollen opslaan',
+  'fin.strip.vatHeld': {
+    one: '1 concept wacht tot je bevestigt hoe dit bedrijf btw-aangifte doet.',
+    other: '{n} concepten wachten tot je bevestigt hoe deze bedrijven btw-aangifte doen.',
+  },
+  'fin.strip.goStrip': 'Bevestig hierboven',
+  'fin.strip.goSettings': 'Bevestig bij Instellingen',
+  'fin.todo.ownTransfer': 'Eigen overboeking',
+  'fin.look.vat_unconfirmed':
+    'Bevestig eerst hoe dit bedrijf btw-aangifte doet, of boek het zelf. Je assistent kan dit ook instellen.',
+  'fin.look.vat_no_returns': 'Dit bedrijf doet geen btw-aangifte: controleer deze btw met je accountant.',
+  'fin.look.vat_before_returns':
+    'Dit is van voordat dit bedrijf btw-aangifte deed: controleer deze btw met je accountant.',
+  'fin.look.vat_unity': 'De fiscale eenheid doet btw-aangifte: controleer deze betaling met je accountant.',
+  'fin.look.vat_cash_scheme':
+    'Dit bedrijf gebruikt het kasstelsel: controleer deze btw-betaling met de aangifte van je accountant.',
+  'fin.look.transfer_already_booked': 'Deze overboeking lijkt al geboekt vanaf {account} (boeking {entry}).',
+  'fin.look.transfer_other_leg_booked':
+    'De andere kant van deze overboeking is al geboekt: gebruik Eigen overboeking.',
+  'fin.lineNote.own_account_transfer': 'Overboeking met je eigen rekening {account}.',
+  'fin.lineNote.transfer_already_booked':
+    'Deze overboeking lijkt al geboekt vanaf {account} (boeking {entry}).',
+  'fin.lineNote.other_business_account': 'Deze rekening hoort bij {business}.',
+  'fin.lineNote.missing_transit_role':
+    'Geef een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
+  'fin.lineNote.missing_transit_role.skipped':
+    'Je hebt “Kruisposten” overgeslagen: stel hem in bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
+  ...NL_FINANCE_ANSWERS,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

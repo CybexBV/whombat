@@ -15,11 +15,13 @@ import type {
   FinanceStatus,
   FinanceTodoCounts,
 } from '@whombat/core';
+import { isNoVatReturns } from '@whombat/core/finance';
 import { Building2, Eye, Mail, SquareCheckBig } from 'lucide-react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useNow } from '../messaging/useRoom';
+import stripCss from './BusinessStrip.module.css';
 import type { FinanceFormat } from './format';
 import { waitingRows } from './model';
 import { businessesWords, Chevron, Dot, fin, readingWords, TabLink } from './parts';
@@ -144,7 +146,7 @@ function BusinessHead({
   const { t } = fmt;
   const facts = [
     admin?.registrationId ? t('fin.kvk', { number: admin.registrationId }) : null,
-    admin ? t(`fin.vatEvery.${admin.vatPeriod}`) : null,
+    admin && !isNoVatReturns(admin.vatFiling) ? t(`fin.vatEvery.${admin.vatPeriod}`) : null,
   ].filter(Boolean);
   return (
     <div className={cx(fin.ch, fin.bizHead)}>
@@ -206,6 +208,19 @@ function FiguresCard({
                 .filter(Boolean)
                 .join(' · ')}
             </span>
+            {figures.result.beforeCorporateTax ? (
+              <span className={fin.tileS} data-result-before-vpb="">
+                {t('fin.fig.beforeCorporateTax')}
+              </span>
+            ) : null}
+            {figures.result.waitingPayments && figures.result.waitingPayments > 0 ? (
+              <span
+                className={cx(fin.tileS, fin.tileWarn)}
+                data-result-waiting={figures.result.waitingPayments}
+              >
+                {fmt.tp('fin.fig.waitingPayments', figures.result.waitingPayments)}
+              </span>
+            ) : null}
           </TabLink>
           {figures.vat && admin ? (
             <TabLink
@@ -217,13 +232,36 @@ function FiguresCard({
               <span className={fin.label}>{t(`fin.fig.vat.${admin.vatPeriod}`)}</span>
               <span className={fin.tileV}>{whole(Math.abs(figures.vat.amount), figures.currency, fmt)}</span>
               <span className={fin.tileS}>
-                {t(figures.vat.amount < 0 ? 'fin.fig.toClaim' : 'fin.fig.toPay', {
-                  day: fmt.dayShort(figures.vat.due),
-                })}
+                {admin.vatFiling === 'unity'
+                  ? t('fin.fig.vatUnity')
+                  : figures.vat.due
+                    ? t(figures.vat.amount < 0 ? 'fin.fig.toClaim' : 'fin.fig.toPay', {
+                        day: fmt.dayShort(figures.vat.due),
+                      })
+                    : t(figures.vat.amount < 0 ? 'fin.fig.toClaimNoDue' : 'fin.fig.toPayNoDue')}
+                {admin.vatCashScheme ? ` · ${t('fin.fig.vatCashNote')}` : ''}
                 {figures.vat.toReview > 0 ? (
                   <span className={fin.tileWarn}> · {fmt.tp('fin.fig.toDecide', figures.vat.toReview)}</span>
                 ) : null}
               </span>
+              {admin.vatFiling === 'mixed' ? (
+                <span className={fin.tileS} data-vat-mixed="">
+                  {t('fin.biz.vatMixedNote')}
+                </span>
+              ) : null}
+              {figures.vat.incomingWaiting && figures.vat.incomingWaiting > 0 ? (
+                <span
+                  className={cx(fin.tileS, fin.tileWarn)}
+                  data-vat-incoming-waiting={figures.vat.incomingWaiting}
+                >
+                  {fmt.tp('fin.fig.vatIncomingWaiting', figures.vat.incomingWaiting)}
+                </span>
+              ) : null}
+              {figures.vat.incomingOtherAnswers && figures.vat.incomingOtherAnswers > 0 ? (
+                <span className={fin.tileS} data-vat-incoming-other={figures.vat.incomingOtherAnswers}>
+                  {fmt.tp('fin.fig.vatIncomingOther', figures.vat.incomingOtherAnswers)}
+                </span>
+              ) : null}
             </TabLink>
           ) : null}
           <TabLink
@@ -243,6 +281,14 @@ function FiguresCard({
       ) : (
         <div className={fin.tiles} aria-busy="true" />
       )}
+      {admin && isNoVatReturns(admin.vatFiling) ? (
+        <div className={fin.foot} data-overview-vat-note={admin.vatFiling}>
+          <p className={stripCss.hint}>
+            {t('fin.fig.vatNoReturns')}
+            {admin.vatFiling === 'kor' ? ` ${t('fin.fig.vatKorLimit')}` : ''}
+          </p>
+        </div>
+      ) : null}
       <div className={fin.foot}>
         <span>
           {summary.closedThrough

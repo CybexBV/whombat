@@ -7,20 +7,36 @@
  * leaves as the list is read again; a refusal says why in the row.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useSearch } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
 import { useApproveProposal, useFinanceChart, useFinancePages } from '@whombat/client/finance/react';
 import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
-import type { FinanceAdministration, FinanceTodoItem, TodoGroup } from '@whombat/core';
+import type {
+  FinanceAdministration,
+  FinanceBankLine,
+  FinanceDossierSummary,
+  FinanceTodoItem,
+  TodoGroup,
+} from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { FINANCE_GUARDS_MINOR, FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_ANSWERS_MINOR,
+  FINANCE_FORMS_MINOR,
+  FINANCE_GUARDS_MINOR,
+  FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_PRIVATE_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
+import { BankAnswerModal } from './BankAnswerModal';
+import { BusinessStrip } from './BusinessStrip';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, parseDraftLookReason } from './lookWords';
-import { DossierLink, EmptyCard, fin, TabLink, useRefusalWords } from './parts';
+import { PaysItemModal } from './PaysItemModal';
+import { DossierLink, EmptyCard, fin, Notice, TabLink, useRefusalWords } from './parts';
 import { type FinanceSearch, STAGING } from './search';
 import { type TodoAction, type TodoContext, type TodoRow, type TodoTarget, todoRow } from './todoModel';
 
@@ -57,9 +73,13 @@ export function TodoTab({
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
+  const protocol = useSessionProtocol();
+  const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
+  const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   // Where Book all stopped and which rows it passed over for needing a look, kept here across refetches.
   const [stopped, setStopped] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Record<string, string>>({});
+  const [stripNotices, setStripNotices] = useState<string[]>([]);
   const query = (group: TodoGroup) => ({
     params: { burrow },
     query: {
@@ -67,6 +87,7 @@ export function TodoTab({
       group,
       ...todoFilter(search.admin),
       ...(search.reason ? { reason: search.reason } : {}),
+      ...(answersOn && search.only ? { only: search.only } : {}),
     },
   });
   const sections = {
@@ -77,9 +98,19 @@ export function TodoTab({
   const all = Object.values(sections);
   const loaded = all.every((s) => s.loaded);
   const counts = sections.ready.pages[0]?.counts ?? sections.choice.pages[0]?.counts ?? null;
-  // An Inbox item's group: only the questions for its reason. The box filters them (an older one gives everything, so
+  const strips = formsOn
+    ? (sections.ready.pages[0]?.strips ??
+      sections.choice.pages[0]?.strips ??
+      sections.look.pages[0]?.strips ??
+      [])
+    : [];
+  const stripAdminIds = new Set(strips.map((st) => st.administrationId));
+  const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
+  // An Inbox item's group or waiting-payments filter: the box filters them (an older one gives everything, so
   // the rows are filtered here too).
-  const shows = (i: FinanceTodoItem) => !search.reason || i.question?.reason === search.reason;
+  const shows = (i: FinanceTodoItem) =>
+    (!search.reason || i.question?.reason === search.reason) &&
+    (!search.only || (search.only === 'bank' && i.bankLine !== null && i.question === null));
   const items = (group: TodoGroup) => sections[group].pages.flatMap((p) => p.items).filter(shows);
 
   if (all.some((s) => s.error) && !loaded)
@@ -92,6 +123,26 @@ export function TodoTab({
 
   return (
     <div className={fin.body} data-finance-todo="">
+      {strips.map((strip) => (
+        <BusinessStrip
+          key={strip.administrationId}
+          burrow={burrow}
+          strip={strip}
+          admin={admins.find((a) => a.id === strip.administrationId)}
+          fmt={fmt}
+          onNotice={setStripNotices}
+        />
+      ))}
+      {stripNotices.length > 0 ? (
+        <Notice>
+          <span data-strip-notice="">{stripNotices.join(' ')}</span>
+        </Notice>
+      ) : null}
+      {totalVatHeld > 0 ? (
+        <Notice warn>
+          <span data-todo-vat-held={totalVatHeld}>{fmt.tp('fin.strip.vatHeld', totalVatHeld)}</span>
+        </Notice>
+      ) : null}
       {search.reason ? (
         <p className={fin.only} data-todo-only={search.reason}>
           <span>{t('fin.todo.only', { reason: t(`fin.q.${search.reason}`) })}</span>
@@ -99,6 +150,18 @@ export function TodoTab({
             type="button"
             className={fin.linkish}
             onClick={() => onSearch({ ...search, reason: undefined })}
+          >
+            {t('fin.todo.everything')}
+          </button>
+        </p>
+      ) : null}
+      {search.only === 'bank' ? (
+        <p className={fin.only} data-todo-only="bank">
+          <span>{t('fin.todo.onlyBank')}</span>
+          <button
+            type="button"
+            className={fin.linkish}
+            onClick={() => onSearch({ ...search, only: undefined })}
           >
             {t('fin.todo.everything')}
           </button>
@@ -126,6 +189,7 @@ export function TodoTab({
               line={t(line as never)}
               items={shown}
               admins={admins}
+              stripAdminIds={stripAdminIds}
               stopped={group === 'ready' ? stopped : null}
               onStopped={setStopped}
               skipped={skipped}
@@ -140,8 +204,8 @@ export function TodoTab({
                       disabled={pages.busy}
                       onClick={pages.more}
                     >
-                      {/* With a reason shown, the box's count is of every item, not of those shown. */}
-                      {search.reason
+                      {/* With a filter shown, the box's count is of every item, not of those shown. */}
+                      {search.reason || search.only
                         ? t('fin.showMore')
                         : fmt.tp('fin.todo.showMore', Math.max(1, Math.min(PAGE, total - shown.length)))}
                     </button>
@@ -165,6 +229,7 @@ function TodoSection({
   line,
   items,
   admins,
+  stripAdminIds,
   stopped,
   onStopped,
   skipped,
@@ -178,6 +243,7 @@ function TodoSection({
   line: string;
   items: FinanceTodoItem[];
   admins: FinanceAdministration[];
+  stripAdminIds: ReadonlySet<string>;
   /** Where Book all stopped, and why. */
   stopped: string | null;
   onStopped: (words: string | null) => void;
@@ -194,6 +260,14 @@ function TodoSection({
   const protocol = useSessionProtocol();
   const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
   const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
+  const paysItemOn = protocolAtLeast(protocol, FINANCE_PAYS_ITEM_MINOR);
+  const [paying, setPaying] = useState<{
+    bankLine: FinanceBankLine;
+    relatedDossier?: FinanceDossierSummary | null;
+  } | null>(null);
+  const [answering, setAnswering] = useState<FinanceBankLine | null>(null);
+  const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
+  const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   // From the Finance guards minor, To do carries each draft's account code and name from the server.
   const charts = useCharts(burrow, guardsOn ? [] : items);
   const ctx: TodoContext = {
@@ -206,6 +280,9 @@ function TodoSection({
     account: (admin, code) => charts(admin)?.find((a) => a.code === code) ?? null,
     privateOn,
     guardsOn,
+    paysItemOn,
+    formsOn,
+    answersOn,
   };
   const rows = items.map((i) => todoRow(i, ctx));
   return (
@@ -237,12 +314,27 @@ function TodoSection({
             burrow={burrow}
             row={r}
             guardsOn={guardsOn}
+            stripAdminIds={stripAdminIds}
             skippedReason={skipped[r.key]}
+            onPay={setPaying}
+            onAnswer={setAnswering}
             fmt={fmt}
           />
         ))}
         {more}
       </div>
+      {paying ? (
+        <PaysItemModal
+          burrow={burrow}
+          bankLine={paying.bankLine}
+          relatedDossier={paying.relatedDossier}
+          fmt={fmt}
+          onClose={() => setPaying(null)}
+        />
+      ) : null}
+      {answering ? (
+        <BankAnswerModal burrow={burrow} bankLine={answering} fmt={fmt} onClose={() => setAnswering(null)} />
+      ) : null}
     </section>
   );
 }
@@ -308,7 +400,10 @@ function BookAll({
         if (refusal?.code === 'needs_look') {
           const parsed = parseDraftLookReason(refusal.reason);
           const reason = parsed
-            ? lookReasonText(parsed, (key, values) => t(key as never, values))
+            ? lookReasonText(parsed, (key, values) => t(key as never, values), {
+                money: fmt.money,
+                period: fmt.period,
+              })
             : t('fin.err.needs_look');
           onSkip(row.key, reason);
           continue;
@@ -410,6 +505,30 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
           }),
         );
         return;
+      case 'own_transfer':
+        ok(
+          await client.request(f.bankAnswer, {
+            params: { burrow, bankLineId: a.bankLineId },
+            body: { answer: 'own_transfer', expectedDraft: a.expectedDraft },
+          }),
+        );
+        return;
+      case 'suspense_answer':
+        ok(
+          await client.request(f.bankAnswer, {
+            params: { burrow, bankLineId: a.bankLineId },
+            body: { answer: a.answer, expectedDraft: a.expectedDraft },
+          }),
+        );
+        return;
+      case 'reject':
+        ok(
+          await client.request(f.proposalsReject, {
+            params: { burrow, proposalId: a.proposal.id },
+            body: { expectedVersion: a.proposal.version },
+          }),
+        );
+        return;
       case 'ignore':
         ok(
           await client.request(f.bankAct, {
@@ -418,6 +537,8 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
           }),
         );
         return;
+      case 'pays_item':
+      case 'quick_answer':
       case 'open':
         return;
     }
@@ -444,13 +565,19 @@ function TodoRowView({
   burrow,
   row,
   guardsOn,
+  stripAdminIds,
   skippedReason,
+  onPay,
+  onAnswer,
   fmt,
 }: {
   burrow: string;
   row: TodoRow;
   guardsOn: boolean;
+  stripAdminIds: ReadonlySet<string>;
   skippedReason?: string | undefined;
+  onPay: (target: { bankLine: FinanceBankLine; relatedDossier?: FinanceDossierSummary | null }) => void;
+  onAnswer: (bankLine: FinanceBankLine) => void;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -459,8 +586,22 @@ function TodoRowView({
   const routes = row.actions.filter((a) => a.kind === 'route');
   const label = (a: TodoAction): string => {
     switch (a.kind) {
+      case 'pays_item':
+        return t('fin.pays.action');
+      case 'quick_answer':
+        return t('fin.ans.action');
+      case 'suspense_answer':
+        if (a.businessName) {
+          return t(
+            a.answer === 'for_accountant' ? 'fin.ans.for_accountant.inBiz' : 'fin.ans.decide_later.inBiz',
+            { business: a.businessName },
+          );
+        }
+        return t(a.answer === 'for_accountant' ? 'fin.ans.for_accountant' : 'fin.ans.decide_later');
       case 'book':
         return t('fin.todo.book');
+      case 'reject':
+        return t('fin.todo.reject');
       case 'route':
         return a.label;
       case 'private':
@@ -473,6 +614,8 @@ function TodoRowView({
         return t('fin.todo.looksRight');
       case 'propose':
         return t('fin.todo.makeBooking');
+      case 'own_transfer':
+        return t('fin.todo.ownTransfer');
       case 'ignore':
         return t('fin.todo.notToBook');
       case 'open':
@@ -500,7 +643,15 @@ function TodoRowView({
         {...(a.kind === 'route'
           ? { 'data-business': a.administrationId, ...(a.suggested ? { 'data-suggested': '' } : {}) }
           : {})}
-        onClick={() => void answer(a)}
+        onClick={() => {
+          if (a.kind === 'pays_item') {
+            onPay({ bankLine: a.bankLine, relatedDossier: a.relatedDossier });
+          } else if (a.kind === 'quick_answer') {
+            onAnswer(a.bankLine);
+          } else {
+            void answer(a);
+          }
+        }}
       >
         {label(a)}
       </button>
@@ -521,7 +672,29 @@ function TodoRowView({
         ) : (
           <b className={fin.todoTitle}>{row.title}</b>
         )}
-        {row.line ? <small className={fin.todoLine}>{row.line}</small> : null}
+        {row.line ? (
+          <small className={fin.todoLine}>
+            {row.line}
+            {row.vatUnconfirmedAdminId ? (
+              <>
+                {' '}
+                {stripAdminIds.has(row.vatUnconfirmedAdminId) ? (
+                  <a href={`#fin-strip-${row.vatUnconfirmedAdminId}`} className={fin.linkish}>
+                    {t('fin.strip.goStrip')}
+                  </a>
+                ) : (
+                  <Link
+                    to="/settings"
+                    search={{ tab: 'finance', admin: row.vatUnconfirmedAdminId } as never}
+                    className={fin.linkish}
+                  >
+                    {t('fin.strip.goSettings')}
+                  </Link>
+                )}
+              </>
+            ) : null}
+          </small>
+        ) : null}
       </div>
       {row.amount ? (
         <span className={fin.todoAmt}>{fmt.money(row.amount.cents, row.amount.currency)}</span>

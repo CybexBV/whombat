@@ -10,7 +10,14 @@ import type {
   FinanceProposal,
   FinanceTodoItem,
 } from '@whombat/core';
-import { bankLineNoteText, draftOriginSubtitle, draftPaidInvoice, lookReasonText } from './lookWords';
+import { extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
+import {
+  bankLineNoteText,
+  draftOriginSubtitle,
+  draftPaidInvoice,
+  lookReasonText,
+  readyNoteText,
+} from './lookWords';
 import type { FinanceReport, FinanceSearch } from './search';
 
 /** The kind chip at a row's left. */
@@ -23,13 +30,24 @@ export type TodoTarget =
 
 /** A button in the row; each answers the item with one call, or opens its page. */
 export type TodoAction =
+  | { kind: 'pays_item'; bankLine: FinanceBankLine; relatedDossier?: FinanceDossierSummary | null }
+  | { kind: 'quick_answer'; bankLine: FinanceBankLine }
+  | {
+      kind: 'suspense_answer';
+      bankLineId: string;
+      answer: 'for_accountant' | 'decide_later';
+      expectedDraft: { id: string; version: number } | null;
+      businessName?: string;
+    }
   | { kind: 'book'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
+  | { kind: 'reject'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
   | { kind: 'route'; dossierId: string; administrationId: string; label: string; suggested: boolean }
   | { kind: 'private'; dossierId: string }
   | { kind: 'duplicate'; dossierId: string; of: string }
   | { kind: 'not_duplicate'; dossierId: string }
   | { kind: 'ready'; dossierId: string }
   | { kind: 'propose'; bankLineId: string }
+  | { kind: 'own_transfer'; bankLineId: string; expectedDraft: { id: string; version: number } | null }
   | { kind: 'ignore'; bankLineId: string }
   | { kind: 'open'; target: TodoTarget };
 
@@ -44,6 +62,8 @@ export interface TodoRow {
   actions: TodoAction[];
   /** Where the title leads; null when the row has no page of its own. */
   target: TodoTarget | null;
+  /** Set when this row waits on confirming how this business files VAT, so To do can link to its strip or Settings. */
+  vatUnconfirmedAdminId?: string;
 }
 
 /** What the rows need from the screen: words, dates and amounts in the page's language, the businesses, a chart. */
@@ -52,7 +72,9 @@ export interface TodoContext {
   dayShort: (date: string) => string;
   money: (cents: number, currency?: string | null) => string;
   period: (key: string) => string;
-  admins: readonly Pick<FinanceAdministration, 'id' | 'name' | 'legalName' | 'baseCurrency'>[];
+  admins: readonly (Pick<FinanceAdministration, 'id' | 'name' | 'legalName' | 'baseCurrency'> & {
+    officialFiler?: FinanceAdministration['officialFiler'];
+  })[];
   /** The assistant's name, for a draft it made. */
   assistant: string;
   /** An account of a business's chart by its code, once the chart is read. */
@@ -61,6 +83,12 @@ export interface TodoContext {
   privateOn?: boolean;
   /** Whether the box speaks Finance guards (session minor 36+): false keeps the earlier subtitle. */
   guardsOn?: boolean;
+  /** Whether the box offers *Pays an invoice* (session minor 37+): false hides the tap and its notes. */
+  paysItemOn?: boolean;
+  /** Whether the box speaks legal form, VAT filing, roles and Own transfer (session minor 39+). */
+  formsOn?: boolean;
+  /** Whether the box speaks quick answers and For your accountant (session minor 40+). */
+  answersOn?: boolean;
 }
 
 const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
@@ -134,21 +162,90 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   });
 
   // A draft: ready to book in one press, or held by its problems or live `look` reasons.
+  const wordFmt = { money: ctx.money, period: ctx.period };
+  const notesOn = Boolean(ctx.paysItemOn || ctx.answersOn);
+  const paymentRef = item.bankLine ? extractTaxPaymentReference(item.bankLine) : null;
   if (item.kind === 'draft' && p) {
+    const paysAction: TodoAction | null =
+      ctx.paysItemOn && item.bankLine?.canPaysItem
+        ? { kind: 'pays_item', bankLine: item.bankLine, relatedDossier: item.related?.dossier ?? null }
+        : null;
+    const readyNotes =
+      notesOn && p.readyNotes?.length ? p.readyNotes.map((n) => readyNoteText(n, t, wordFmt)) : [];
     if (item.group === 'look') {
-      const problem = p.problems[0];
-      if (problem) return row(t('fin.todo.cantBook', { problem: t(`fin.problem.${problem}`) }), openAction);
+      const fallbackActions = (): TodoAction[] => {
+        if (!item.bankLine) return [];
+        if (ctx.answersOn && item.bankLine.canAnswer) {
+          return [{ kind: 'quick_answer', bankLine: item.bankLine }];
+        }
+        if (!ctx.formsOn) return [];
+        const uneditedFallback = !p.edited && p.version === 1 && p.origin?.kind === 'fallback';
+        if (!uneditedFallback) return [];
+        const lineNotes = item.bankLine.notes ?? [];
+        const foreign = admin(item.bankLine.administrationId)?.baseCurrency !== item.bankLine.currency;
+        if (
+          foreign ||
+          lineNotes.some(
+            (n) =>
+              n.code === 'before_start' ||
+              n.code === 'closed_period' ||
+              n.code === 'other_business_account' ||
+              n.code === 'missing_transit_role',
+          )
+        ) {
+          return [];
+        }
+        return [
+          {
+            kind: 'own_transfer',
+            bankLineId: item.bankLine.id,
+            expectedDraft: { id: p.id, version: p.version },
+          },
+        ];
+      };
+      const paysActions: TodoAction[] = paysAction ? [paysAction] : [];
       const reasons = p.lookReasons ?? [];
-      if (reasons.length > 0) {
-        const reasonLine = reasons.map((r) => lookReasonText(r, t)).join(' · ');
-        // A non-refusal note (reservation, batch, fee naming a party, other supplier's IBAN) keeps Book usable.
-        const canBook = p.refuses !== true && item.checksOk !== false;
-        const actions: TodoAction[] = canBook
-          ? [{ kind: 'book', proposal: { id: p.id, version: p.version } }, ...openAction]
-          : openAction;
-        return row(reasonLine, actions);
+      const problem = p.problems[0];
+      if (problem) {
+        const overpay = reasons.some((r) => r.code === 'overpayment_suspense');
+        const text = overpay
+          ? reasons.map((r) => lookReasonText(r, t, wordFmt)).join(' · ')
+          : t('fin.todo.cantBook', { problem: t(`fin.problem.${problem}`) });
+        return row([text, ...readyNotes].filter(Boolean).join(' · '), [
+          ...paysActions,
+          ...fallbackActions(),
+          ...openAction,
+        ]);
       }
-      return row(t('fin.todo.checkFails'), openAction);
+      if (reasons.length > 0) {
+        const reasonLine = reasons.map((r) => lookReasonText(r, t, wordFmt)).join(' · ');
+        const originLine =
+          ctx.answersOn && item.bankLine && p.origin?.kind === 'answer'
+            ? draftOriginSubtitle(p, {
+                place: 'todo',
+                day: day(item.bankLine.bookingDate),
+                assistant: ctx.assistant,
+                accountName: item.draftAccount?.name ?? null,
+                paymentReference: paymentRef,
+                period: ctx.period,
+                t,
+              })
+            : null;
+        // A non-refusal note keeps Book usable; an unedited fallback bank line can also take Quick answer / Own transfer.
+        const canBook = p.refuses !== true && item.checksOk !== false;
+        const actions: TodoAction[] = [
+          ...paysActions,
+          ...(canBook ? [{ kind: 'book' as const, proposal: { id: p.id, version: p.version } }] : []),
+          ...fallbackActions(),
+          ...openAction,
+        ];
+        const built = row([originLine, reasonLine, ...readyNotes].filter(Boolean).join(' · '), actions);
+        if (reasons.some((r) => r.code === 'vat_unconfirmed')) {
+          built.vatUnconfirmedAdminId = p.administrationId;
+        }
+        return built;
+      }
+      return row(t('fin.todo.checkFails'), [...paysActions, ...fallbackActions(), ...openAction]);
     }
     let line: string;
     if (item.bankLine) {
@@ -160,6 +257,8 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
               day: d,
               assistant: ctx.assistant,
               accountName: item.draftAccount?.name ?? null,
+              paymentReference: paymentRef,
+              period: ctx.period,
               t,
             })
           : null;
@@ -191,7 +290,11 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
             : t('fin.todo.madeBy.whombat');
       line = `${day(p.entryDate)} · ${by}`;
     }
-    return row(line, [{ kind: 'book', proposal: { id: p.id, version: p.version } }]);
+    const fullLine = [line, ...readyNotes].filter(Boolean).join(' · ');
+    return row(fullLine, [
+      ...(paysAction ? [paysAction] : []),
+      { kind: 'book', proposal: { id: p.id, version: p.version } },
+    ]);
   }
 
   const q = item.question;
@@ -216,21 +319,65 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     }
     if (q.reason === 'possible_duplicate' && item.duplicateOf) {
       const of = item.duplicateOf;
-      return row(t('fin.todo.dupLine', { day: day(of.issueDate ?? of.createdAt) }), [
-        { kind: 'duplicate', dossierId: d.id, of: of.id },
-        { kind: 'not_duplicate', dossierId: d.id },
-      ]);
+      const noNumber = !d.invoiceNumber || !of.invoiceNumber;
+      return row(
+        t(noNumber ? 'fin.todo.dupLineNoNumber' : 'fin.todo.dupLine', {
+          day: day(of.issueDate ?? of.createdAt),
+        }),
+        [
+          { kind: 'duplicate', dossierId: d.id, of: of.id },
+          { kind: 'not_duplicate', dossierId: d.id },
+        ],
+      );
     }
   }
   if (q) {
-    // A question that needs its page: its reason's words, and the payment that waits for it.
+    // A `paid_by_other` question answered with *For my accountant* / *Decide later* shows the owner's draft on its row.
     const payer = admin(item.bankLine?.administrationId);
+    if (q.reason === 'paid_by_other' && p) {
+      const d = day(item.bankLine?.bookingDate ?? p.entryDate);
+      const originLine = draftOriginSubtitle(p, {
+        place: 'todo',
+        day: d,
+        assistant: ctx.assistant,
+        accountName: item.draftAccount?.name ?? null,
+        paymentReference: paymentRef,
+        period: ctx.period,
+        t,
+      });
+      const reasons = (p.lookReasons ?? []).map((r) => lookReasonText(r, t, wordFmt));
+      const readyNotes =
+        notesOn && p.readyNotes?.length ? p.readyNotes.map((n) => readyNoteText(n, t, wordFmt)) : [];
+      const bizNote = payer ? t('fin.ans.draftOnQuestion', { business: payer.name }) : null;
+      const line = [originLine, bizNote, ...reasons, ...readyNotes].filter(Boolean).join(' · ');
+      const canBook = p.problems.length === 0 && p.refuses !== true && item.checksOk !== false;
+      const actions: TodoAction[] = [
+        ...(canBook ? [{ kind: 'book' as const, proposal: { id: p.id, version: p.version } }] : []),
+        { kind: 'reject', proposal: { id: p.id, version: p.version } },
+        ...openAction,
+      ];
+      return row(line, actions);
+    }
+    // A question that needs its page: its reason's words, and the payment that waits for it.
     let line =
       q.reason === 'paid_by_other' && payer
         ? t('fin.q.paid_by_other.lineFrom', { business: payer.legalName })
         : t(`fin.q.${q.reason}`);
     const paidOn = item.related?.bankLine?.bookingDate;
     if (paidOn) line = `${line} · ${t('fin.todo.paymentWaits', { day: day(paidOn) })}`;
+    if (q.reason === 'paid_by_other' && ctx.answersOn && item.bankLine?.paidByOtherAnswer) {
+      const answerKind = suspenseAnswerFor(payer?.officialFiler ?? 'accountant');
+      return row(line, [
+        {
+          kind: 'suspense_answer',
+          bankLineId: item.bankLine.id,
+          answer: answerKind,
+          expectedDraft: null,
+          ...(payer ? { businessName: payer.name } : {}),
+        },
+        ...openAction,
+      ]);
+    }
     return row(line, openAction);
   }
   if (item.kind === 'dossier' && item.dossier) {
@@ -255,27 +402,73 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         openAction,
       );
     }
+    const alreadyBooked = notes.find((n) => n.code === 'transfer_already_booked');
+    const ownTransfer = notes.find((n) => n.code === 'own_account_transfer');
+    const otherBiz = notes.find((n) => n.code === 'other_business_account');
+    const missingTransit = notes.find((n) => n.code === 'missing_transit_role');
     const extraNotes = notes
-      .filter((n) => n.code === 'settled_reference' || n.code === 'batch_line')
+      .filter((n) => {
+        if (n.code === 'settled_reference' || n.code === 'batch_line') return true;
+        if (n.code === 'transfer_already_booked' || n.code === 'other_business_account') return true;
+        if (n.code === 'own_account_transfer') return !alreadyBooked;
+        if (n.code === 'missing_transit_role') return ctx.formsOn === true;
+        return false;
+      })
       .map((n) => bankLineNoteText(n, line.amount, t));
     const invoice = item.related?.dossier;
+    const paysAction: TodoAction | null =
+      ctx.paysItemOn && line.canPaysItem
+        ? { kind: 'pays_item', bankLine: line, relatedDossier: invoice ?? null }
+        : null;
     if (invoice) {
-      const base = t('fin.todo.probablyInvoice', {
+      const base = t(ctx.paysItemOn ? 'fin.todo.probablyInvoicePays' : 'fin.todo.probablyInvoice', {
         day: day(line.bookingDate),
         number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '',
       });
       return row([base, ...extraNotes].join(' · '), openAction);
     }
     // A line in another currency than the books' is booked at a rate, which the Bank tab asks for.
-    const foreign = admin(line.administrationId)?.baseCurrency !== line.currency;
+    const biz = admin(line.administrationId);
+    const foreign = biz?.baseCurrency !== line.currency;
+    const canOwnTransfer = Boolean(ctx.formsOn && !foreign && !otherBiz && !missingTransit);
+    const ownAction: TodoAction[] = canOwnTransfer
+      ? [{ kind: 'own_transfer', bankLineId: line.id, expectedDraft: null }]
+      : [];
+    const ignoreAction: TodoAction = { kind: 'ignore', bankLineId: line.id };
     const text =
       extraNotes.length > 0
         ? [day(line.bookingDate), ...extraNotes].filter(Boolean).join(' · ')
         : t('fin.todo.noMatch', { day: day(line.bookingDate) });
-    return row(text, [
-      ...(foreign ? openAction : [{ kind: 'propose' as const, bankLineId: line.id }]),
-      { kind: 'ignore', bankLineId: line.id },
-    ]);
+    // *Pays an invoice* comes first where the line can pay one; own-account lines never can.
+    const paysActions: TodoAction[] = paysAction ? [paysAction] : [];
+
+    // From C1 (minor 40+): quick answers + For my accountant / Decide later replace Make a booking on eligible lines.
+    if (ctx.answersOn && line.canAnswer) {
+      const suspenseKind = suspenseAnswerFor(biz?.officialFiler ?? 'accountant');
+      const suspenseAction: TodoAction = {
+        kind: 'suspense_answer',
+        bankLineId: line.id,
+        answer: suspenseKind,
+        expectedDraft: null,
+      };
+      if (alreadyBooked) {
+        return row(text, [ignoreAction, ...ownAction, suspenseAction]);
+      }
+      if (ownTransfer) {
+        return row(text, [...ownAction, ignoreAction, suspenseAction]);
+      }
+      const quickAction: TodoAction = { kind: 'quick_answer', bankLine: line };
+      return row(text, [...paysActions, quickAction, suspenseAction, ignoreAction]);
+    }
+
+    const proposeAction: TodoAction[] = foreign ? openAction : [{ kind: 'propose', bankLineId: line.id }];
+    if (alreadyBooked) {
+      return row(text, [ignoreAction, ...ownAction, ...paysActions, ...proposeAction]);
+    }
+    if (ownTransfer) {
+      return row(text, [...ownAction, ignoreAction, ...paysActions, ...proposeAction]);
+    }
+    return row(text, [...paysActions, ...proposeAction, ...ownAction, ignoreAction]);
   }
   if (item.difference) {
     const d = item.difference;

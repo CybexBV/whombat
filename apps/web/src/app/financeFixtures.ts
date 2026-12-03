@@ -5,11 +5,13 @@
  * nothing in it yet.
  */
 import type {
+  BankPayItemChoice,
   DossierKind,
   FinanceAccount,
   FinanceAdministration,
   FinanceArchiveFolder,
   FinanceBankAccount,
+  FinanceBankPayItemBody,
   FinanceDocument,
   FinanceDossier,
   FinanceImport,
@@ -34,8 +36,14 @@ import {
   vatPeriodOf,
 } from '@whombat/core/finance';
 import { burrow } from '@whombat/fixtures';
+import {
+  fixtureAccountantReport,
+  fixtureApplyBankAnswer,
+  fixtureBankAnswers,
+  fixtureCanAnswer,
+} from './financeFixtureAnswers';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
-import { businessFigures, todoAnswer } from './financeFixtureTodo';
+import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
 import {
   addDocument,
   addDossier,
@@ -785,7 +793,11 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         // The queue, as the box answers it: not booked yet, a page at a time, with true counts and the page's drafts.
         const limit = Number(q('limit') ?? 200);
         const start = Number(q('cursor')?.replace('p', '') ?? 0);
-        const page = lines.slice(start, start + limit);
+        const page = lines.slice(start, start + limit).map((l) => ({
+          ...l,
+          canPaysItem: fixtureCanPaysItem(world, l),
+          canAnswer: fixtureCanAnswer(world, l),
+        }));
         const waits = lines.filter((l) => l.status === 'new' || l.status === 'proposed');
         return json({
           lines: page,
@@ -817,11 +829,266 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
             [{ ...line('1990', -l.amount), placeholder: true }, line('1100', l.amount)],
           );
           proposal.bankLineId = l.id;
-          proposal.madeBy = 'assistant';
+          proposal.madeBy = 'person';
+          proposal.origin = { kind: 'fallback' };
           l.status = 'proposed';
           l.proposalId = proposal.id;
         }
-        return json({ line: l, proposal });
+        return json({ line: { ...l, canPaysItem: fixtureCanPaysItem(world, l) }, proposal });
+      }
+      case f.bankPayItems.id: {
+        const l = world.lines.find((x) => x.id === params.bankLineId);
+        if (!l) return notFound();
+        const adm = adminOf(l.administrationId);
+        if (!adm || !fixtureCanPaysItem(world, l)) return refuse(409, 'conflict', 'not_allowed');
+        const last = addMonths(monthOf(today()), -1);
+        const currentDraftRow = l.proposalId
+          ? (world.proposals.find((p) => p.id === l.proposalId && p.status === 'draft') ?? null)
+          : null;
+        const bookedFromDossiers: Array<{
+          itemRef: string;
+          side: 'receivable' | 'payable';
+          counterpartyName: string | null;
+          invoiceNumber: string | null;
+          dossierId: string | null;
+          documentKind: DossierKind | null;
+          documentDate: string | null;
+          entryDate: string;
+          dueDate: string | null;
+          open: number;
+        }> = world.dossiers
+          .filter(
+            (d) => d.administrationId === l.administrationId && d.status === 'booked' && d.fields.totalGross,
+          )
+          .map((d) => {
+            const isSale = d.kind === 'sales_invoice' || d.kind === 'sales_credit_note';
+            const isCredit = d.kind === 'purchase_credit_note' || d.kind === 'sales_credit_note';
+            const party = isSale ? d.fields.buyer.name : d.fields.supplier.name;
+            const no = d.fields.invoiceNumber ?? d.id;
+            const amt = Math.abs(d.fields.totalGross ?? 0);
+            return {
+              itemRef: `${party ?? d.id}:${no}`,
+              side: isSale ? 'receivable' : 'payable',
+              counterpartyName: party,
+              invoiceNumber: d.fields.invoiceNumber,
+              dossierId: d.id,
+              documentKind: d.kind,
+              documentDate: d.fields.issueDate,
+              entryDate: d.fields.issueDate ?? dayOf(last, 10),
+              dueDate: d.fields.dueDate ?? addDays(d.fields.issueDate ?? dayOf(last, 10), 30),
+              open: isCredit ? -amt : amt,
+            };
+          });
+        const seededStatic: typeof bookedFromDossiers =
+          l.administrationId === HOLD
+            ? [
+                {
+                  itemRef: `Voorbeeld Energie B.V.:88123`,
+                  side: 'payable',
+                  counterpartyName: 'Voorbeeld Energie B.V.',
+                  invoiceNumber: '88123',
+                  dossierId: null,
+                  documentKind: 'purchase_invoice',
+                  documentDate: dayOf(last, 3),
+                  entryDate: dayOf(last, 3),
+                  dueDate: addDays(dayOf(last, 3), 30),
+                  open: 24810,
+                },
+                {
+                  itemRef: `Acme Supplies B.V.:${last.slice(0, 4)}-0412`,
+                  side: 'payable',
+                  counterpartyName: 'Acme Supplies B.V.',
+                  invoiceNumber: `${last.slice(0, 4)}-0412`,
+                  dossierId: null,
+                  documentKind: 'purchase_invoice',
+                  documentDate: dayOf(last, 9),
+                  entryDate: dayOf(last, 9),
+                  dueDate: addDays(dayOf(last, 9), 30),
+                  open: 139150,
+                },
+                {
+                  itemRef: `Example Hosting B.V.:HOST-5000`,
+                  side: 'payable',
+                  counterpartyName: 'Example Hosting B.V.',
+                  invoiceNumber: 'HOST-5000',
+                  dossierId: null,
+                  documentKind: 'purchase_invoice',
+                  documentDate: dayOf(last, 1),
+                  entryDate: dayOf(last, 1),
+                  dueDate: addDays(dayOf(last, 1), 30),
+                  open: 500000,
+                },
+              ]
+            : [
+                {
+                  itemRef: `Example Lease B.V.:L-${last}`,
+                  side: 'payable',
+                  counterpartyName: 'Example Lease B.V.',
+                  invoiceNumber: `L-${last}`,
+                  dossierId: null,
+                  documentKind: 'purchase_invoice',
+                  documentDate: dayOf(last, 2),
+                  entryDate: dayOf(last, 2),
+                  dueDate: addDays(dayOf(last, 2), 30),
+                  open: 72600,
+                },
+              ];
+        const allCandidates = [...bookedFromDossiers];
+        for (const s of seededStatic) {
+          if (!allCandidates.some((x) => x.itemRef === s.itemRef && x.side === s.side)) {
+            allCandidates.push(s);
+          }
+        }
+        const searchText = (q('q') ?? '').trim().toLowerCase();
+        const searchAmt = searchText ? searchedAmount(searchText, currencyExponent(adm.baseCurrency)) : null;
+        const choices: BankPayItemChoice[] = [];
+        for (const item of allCandidates) {
+          const settles = item.side === 'receivable' ? l.amount : -l.amount;
+          if (settles === 0 || Math.sign(settles) !== Math.sign(item.open)) continue;
+          // Check pending proposals on other bank lines reserving this item.
+          const holder = world.proposals.find(
+            (p) =>
+              p.status === 'draft' &&
+              p.bankLineId !== l.id &&
+              (p.lines.some((pl) => pl.itemRef === item.itemRef) ||
+                (item.invoiceNumber !== null &&
+                  p.invoiceNumber === item.invoiceNumber &&
+                  p.lines.some((pl) => pl.accountCode === '1600' || pl.accountCode === '1300')) ||
+                (item.invoiceNumber !== null &&
+                  p.description.includes(item.invoiceNumber) &&
+                  p.lines.some((pl) => pl.accountCode === '1600' || pl.accountCode === '1300'))),
+          );
+          const reserved = holder
+            ? holder.lines
+                .filter(
+                  (pl) =>
+                    pl.itemRef === item.itemRef || pl.accountCode === '1600' || pl.accountCode === '1300',
+                )
+                .reduce(
+                  (s, pl) => s + (item.side === 'receivable' ? pl.credit - pl.debit : pl.debit - pl.credit),
+                  0,
+                )
+            : 0;
+          const remaining = Math.abs(reserved) >= Math.abs(item.open) ? 0 : item.open - reserved;
+          const takenByDraft =
+            remaining === 0 && holder ? { proposalId: holder.id, entryDate: holder.entryDate } : null;
+          if (searchText) {
+            const matchName = item.counterpartyName?.toLowerCase().includes(searchText);
+            const matchInv = item.invoiceNumber?.toLowerCase().includes(searchText);
+            const matchAmt =
+              searchAmt !== null && (Math.abs(remaining) === searchAmt || Math.abs(item.open) === searchAmt);
+            if (!matchName && !matchInv && !matchAmt) continue;
+          }
+          const applied = takenByDraft ? 0 : Math.abs(settles) > Math.abs(remaining) ? remaining : settles;
+          const overpayment = takenByDraft ? 0 : Math.max(0, Math.abs(settles) - Math.abs(applied));
+          const lookReasons: BankPayItemChoice['lookReasons'] = [];
+          const readyNotes: BankPayItemChoice['readyNotes'] = [];
+          if (!takenByDraft) {
+            if (!l.counterpartyIban) {
+              readyNotes.push({
+                code: 'unseen_account',
+                side: item.side,
+                direction: l.amount < 0 ? 'to' : 'from',
+              });
+            }
+            if (overpayment > 0) {
+              lookReasons.push({ code: 'overpayment_suspense' });
+            }
+          }
+          choices.push({
+            itemRef: item.itemRef,
+            side: item.side,
+            counterpartyId: null,
+            counterpartyName: item.counterpartyName,
+            invoiceNumber: item.invoiceNumber,
+            dossierId: item.dossierId,
+            documentKind: item.documentKind,
+            documentDate: item.documentDate,
+            entryDate: item.entryDate,
+            dueDate: item.dueDate,
+            journalOpen: item.open,
+            open: remaining,
+            applied,
+            overpayment,
+            documentCount: 1,
+            takenByDraft,
+            lookReasons,
+            readyNotes,
+          });
+        }
+        return json({
+          bankLineId: l.id,
+          currency: adm.baseCurrency,
+          currentDraft: currentDraftRow ? { id: currentDraftRow.id, version: currentDraftRow.version } : null,
+          items: choices.slice(0, 20),
+          total: choices.length,
+        });
+      }
+      case f.bankPayItem.id: {
+        const l = world.lines.find((x) => x.id === params.bankLineId);
+        if (!l) return notFound();
+        const b = await body<FinanceBankPayItemBody>(req);
+        const currentDraftRow = l.proposalId
+          ? (world.proposals.find((p) => p.id === l.proposalId && p.status === 'draft') ?? null)
+          : null;
+        const matchesDraft =
+          b.replacesDraft === null
+            ? !currentDraftRow
+            : currentDraftRow !== null &&
+              currentDraftRow.id === b.replacesDraft.id &&
+              currentDraftRow.version === b.replacesDraft.version;
+        if (!matchesDraft) return stale({ line: l, proposal: currentDraftRow });
+        if (currentDraftRow) {
+          currentDraftRow.status = 'superseded';
+          currentDraftRow.version += 1;
+        }
+        const itemAcc = b.side === 'receivable' ? '1300' : '1600';
+        const itemSigned = b.side === 'payable' ? b.applied : -b.applied;
+        const suspenseSigned = -l.amount - itemSigned;
+        const invNo = b.itemRef.includes(':') ? b.itemRef.slice(b.itemRef.indexOf(':') + 1) : b.itemRef;
+        const pLines = [
+          { ...line('1100', l.amount), bankLineId: l.id },
+          { ...line(itemAcc, itemSigned), itemRef: b.itemRef, bankLineId: l.id },
+          ...(suspenseSigned !== 0
+            ? [{ ...line('1990', suspenseSigned), bankLineId: l.id, placeholder: true }]
+            : []),
+        ];
+        const proposal = addProposal(
+          world,
+          l.administrationId,
+          'bank',
+          l.bookingDate,
+          `${l.counterpartyName ?? ''} · ${invNo}`,
+          pLines,
+        );
+        proposal.bankLineId = l.id;
+        proposal.madeBy = 'person';
+        proposal.origin = { kind: 'pays_item' };
+        proposal.edited = false;
+        proposal.invoiceNumber = invNo;
+        proposal.problems = problemsOf(proposal.lines);
+        proposal.lookReasons = suspenseSigned !== 0 ? [{ code: 'overpayment_suspense' }] : [];
+        proposal.readyNotes = !l.counterpartyIban
+          ? [{ code: 'unseen_account', side: b.side, direction: l.amount < 0 ? 'to' : 'from' }]
+          : [];
+        l.status = 'proposed';
+        l.proposalId = proposal.id;
+        return json({ line: { ...l, canPaysItem: false }, proposal });
+      }
+      case f.bankAnswers.id: {
+        const res = fixtureBankAnswers(world, params.bankLineId as string);
+        return res ? json(res) : notFound();
+      }
+      case f.bankAnswer.id: {
+        const b = await body<Parameters<typeof fixtureApplyBankAnswer>[2]>(req);
+        const res = fixtureApplyBankAnswer(world, params.bankLineId as string, b);
+        if (res.status === 404) return notFound();
+        if (res.status === 409) {
+          return res.error === 'stale'
+            ? stale(res.current)
+            : refuse(409, 'conflict', 'in_use', { reason: 'missing_transit_role' });
+        }
+        return json(res.data);
       }
       case f.importsList.id: {
         const only = q('administrationId');
@@ -1067,6 +1334,15 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           closed: closed !== undefined && closed !== null && monthOf(range.to) <= closed,
         });
       }
+      case f.reportsAccountant.id: {
+        const rep = fixtureAccountantReport(
+          world,
+          q('administrationId') as string,
+          q('from') as string,
+          q('to') as string,
+        );
+        return rep ? json(rep) : notFound();
+      }
       case f.reportsComparison.id: {
         const admin = q('administrationId') as string;
         const period = q('period') as string;
@@ -1105,6 +1381,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.exportsCsv.id: {
         const csv = (text: string) =>
           new Response(text, { status: 200, headers: { 'content-type': 'text/csv' } });
+        if (q('report') === 'accountant') return csv('date,kind,account,reference,amount,note\n');
         if (q('report') !== 'profit_loss') return csv('code,name,debit,credit\n');
         const pl = profitAndLoss(
           trialBalance(world, q('administrationId') as string, q('from') as string, q('to') as string),

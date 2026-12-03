@@ -8,7 +8,9 @@
 import {
   BookAllPressId,
   FinanceBankActBody,
+  FinanceBankAnswerBody,
   FinanceBankLineId,
+  FinanceBankPayItemBody,
   FinanceDate,
   FinanceEntryId,
   FinanceLineId,
@@ -27,6 +29,7 @@ import { publishHomeChanged } from '../../home/notify';
 import { conflict, notFound } from '../../lib/errors';
 import { askBankLine, askPost, askReject, askReverse } from '../assistant/cards';
 import { toFinanceBankLine } from '../bank/views';
+import { applyBankLineAnswer } from '../booking/answers-command';
 import {
   type BankLineRow,
   financeMatchBankLines,
@@ -35,6 +38,7 @@ import {
 } from '../booking/bank-lines';
 import { financeDraftDossiers } from '../booking/dossiers';
 import { dayBlockedReason, postingBounds } from '../booking/facts';
+import { payBankLineItem } from '../booking/pays-item';
 import {
   afterPosting,
   afterReversal,
@@ -101,10 +105,12 @@ export const financeApproveProposal = financeCommand({
     const out = await approveAndPost(tx, ctx, { ...input, decisionRef }, ownerId);
     if (!out.replay) {
       await afterPosting(tx, ctx, out.proposal);
-      if (out.proposal.bankLineId)
+      if (out.proposal.bankLineId) {
         await settledQuestions(ctx, ownerId, () =>
           settleBankLineQuestions(tx, ctx, out.proposal.bankLineId as string, 'booked'),
         );
+        publishHomeChanged(ctx, [ownerId], ['needsYou']);
+      }
     }
     return out;
   },
@@ -129,7 +135,8 @@ export const financeReverseEntry = financeCommand({
     if (!out.replay) {
       const freed = await afterReversal(tx, ctx, out.reversedEntryId);
       if (freed.length > 0) publishFinanceChanged(ctx, ownerId, entry.adminId, freed);
-      if (freed.includes('questions')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+      if (freed.includes('questions') || freed.includes('bank'))
+        publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
     return out;
   },
@@ -160,7 +167,7 @@ async function settledQuestions(
   settle: () => Promise<string[]>,
 ): Promise<void> {
   const admins = await settle();
-  for (const admin of admins) publishFinanceChanged(ctx, ownerId, admin, ['questions']);
+  for (const admin of admins) publishFinanceChanged(ctx, ownerId, admin, ['questions', 'bank', 'proposals']);
   if (admins.length > 0) publishHomeChanged(ctx, [ownerId], ['needsYou']);
 }
 
@@ -234,14 +241,14 @@ export const financeBankAct = financeCommand({
           .where(and(eq(financeProposals.bankLineId, line.id), eq(financeProposals.status, 'draft')));
         await tx
           .update(financeBankLines)
-          .set({ status: 'ignored', proposalId: null, updatedAt: ctx.now })
+          .set({ status: 'ignored', proposalId: null, ignoredAt: ctx.now, updatedAt: ctx.now })
           .where(eq(financeBankLines.id, line.id));
         await settledQuestions(ctx, ownerId, () => settleBankLineQuestions(tx, ctx, line.id, 'ignored'));
       }
     } else if (line.status === 'ignored') {
       await tx
         .update(financeBankLines)
-        .set({ status: 'new', updatedAt: ctx.now })
+        .set({ status: 'new', ignoredAt: null, waitingSince: ctx.now, updatedAt: ctx.now })
         .where(eq(financeBankLines.id, line.id));
     }
     const [now] = await tx.select().from(financeBankLines).where(eq(financeBankLines.id, line.id));
@@ -265,8 +272,34 @@ export const financeBankAct = financeCommand({
           : { administrationId: line.adminId, bankLineId: line.id, action },
       });
       publishFinanceChanged(ctx, ownerId, line.adminId, ['bank', 'proposals']);
+      publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
     return { line: now, proposal };
+  },
+});
+
+/**
+ * Pays an open item from an eligible bank line in one tap (`booking/pays-item.ts`). Only the owner: no assistant
+ * form is offered, and an agent calling it is refused (`owner_only`).
+ */
+export const financeBankPayItem = financeCommand({
+  name: 'finance_bank_pay_item',
+  schema: FinanceBankPayItemBody.extend({ bankLineId: FinanceBankLineId }),
+  async apply(tx, ctx, input, { ownerId }) {
+    return payBankLineItem(tx, ctx, input, ownerId);
+  },
+});
+
+/**
+ * Quick answers on a bank line (owner only, no assistant form; release B starts with `own_transfer`, C1 extends it):
+ * makes a balanced draft with VAT code `none` and `origin: { kind: 'answer', answer }`, checking `expectedDraft` under
+ * the bank line's write lock and superseding an unedited `fallback` placeholder in the same transaction.
+ */
+export const financeBankAnswer = financeCommand({
+  name: 'finance_bank_answer',
+  schema: z.object({ bankLineId: FinanceBankLineId, body: FinanceBankAnswerBody }),
+  async apply(tx, ctx, input, { ownerId }): Promise<{ line: BankLineRow; proposal: ProposalRow }> {
+    return applyBankLineAnswer(tx, ctx, input, ownerId);
   },
 });
 
@@ -278,6 +311,8 @@ export const FINANCE_BOOKING_COMMANDS = [
   financeReverseEntry,
   financeSetEntryVat,
   financeBankAct,
+  financeBankPayItem,
+  financeBankAnswer,
   financeDraftDossiers,
   financeMatchBankLines,
 ];

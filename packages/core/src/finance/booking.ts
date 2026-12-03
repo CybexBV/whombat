@@ -35,9 +35,9 @@ import {
 } from './money.js';
 import { isInClosedMonths } from './periods.js';
 import {
+  ALL_NON_PURCHASE_ROLES,
   dutchRateCode,
   dutchVatMisfits,
-  FUTURE_NON_PURCHASE_ROLES,
   isPurchaseBaseAccount,
   isReverseCharge,
   partyCountry,
@@ -150,12 +150,65 @@ export function signedAmount(line: Pick<ProposalLine, 'debit' | 'credit'>): numb
   return line.debit - line.credit;
 }
 
-/** The key of an open item: the counterparty and the invoice number as compared (`fcp_…:INV2027001`). */
-export function itemRefFor(counterpartyId: string | null, invoiceNumber: string | null): string | null {
+/** Extra inputs for `itemRefFor` when building the key of a dossier's open item. */
+export interface ItemRefOptions {
+  /** The dossier id, used for `<counterpartyId>:~<dossierId>` when the document has no number or `useDossierKey` is set. */
+  dossierId?: string | null;
+  /** True for the side of an accepted cross-kind numbered twin pair that doesn't keep the ordinary key. */
+  useDossierKey?: boolean;
+  /**
+   * A kept `~` key from a reversed posting of this dossier in its current business (when its counterparty is unchanged
+   * and something besides its own booking and reversal is still on the item). Wins even if the document gained a number.
+   */
+  keptTildeKey?: string | null;
+}
+
+/** Whether an item key is a dossier-based `~` key (`<counterpartyId>:~<dossierId>`). */
+export function isDossierItemRef(itemRef: string | null | undefined): boolean {
+  if (!itemRef) return false;
+  const at = itemRef.indexOf(':');
+  return at > 0 && itemRef[at + 1] === '~';
+}
+
+/** The invoice number part of an item key (`fcp_…:INV2027001`), as compared; null for `~` keys and malformed keys. */
+export function invoiceNumberOfRef(itemRef: string | null | undefined): string | null {
+  if (!itemRef) return null;
+  const at = itemRef.indexOf(':');
+  if (at < 0 || at >= itemRef.length - 1) return null;
+  const suffix = itemRef.slice(at + 1);
+  return suffix.startsWith('~') ? null : suffix;
+}
+
+/**
+ * The one key function for every open item:
+ * - No counterparty: null.
+ * - A kept `~` key belonging to `counterpartyId` (rebooking a paid `~` item with the same party): keeps that key.
+ * - `useDossierKey` (secondary side of an accepted cross-kind numbered pair): `<counterpartyId>:~<dossierId>`.
+ * - A normalized invoice number: `<counterpartyId>:<number>`.
+ * - No number, with `dossierId`: `<counterpartyId>:~<dossierId>` (`~` is never kept by `normalizeInvoiceNumber`).
+ * - Always at most 140 characters; opening imports pass no `dossierId` and get null without a number.
+ */
+export function itemRefFor(
+  counterpartyId: string | null,
+  invoiceNumber: string | null,
+  options?: ItemRefOptions,
+): string | null {
+  if (!counterpartyId) return null;
+  const kept = options?.keptTildeKey ?? null;
+  if (kept && kept.length <= 140 && kept.startsWith(`${counterpartyId}:~`)) return kept;
+  const dossierRef = () => {
+    const id = options?.dossierId;
+    if (!id) return null;
+    const ref = `${counterpartyId}:~${id}`;
+    return ref.length <= 140 ? ref : null;
+  };
+  if (options?.useDossierKey) return dossierRef();
   const number = normalizeInvoiceNumber(invoiceNumber);
-  if (!counterpartyId || !number) return null;
-  const ref = `${counterpartyId}:${number}`;
-  return ref.length <= 140 ? ref : null;
+  if (number) {
+    const ref = `${counterpartyId}:${number}`;
+    return ref.length <= 140 ? ref : null;
+  }
+  return dossierRef();
 }
 
 /**
@@ -206,6 +259,12 @@ export interface InvoiceBookingInput {
    * credit note names (that number stays on it as what the document says). Left out, the number decides.
    */
   creditedItemRef?: string | null;
+  /** The dossier id, passed to `itemRefFor` so numberless documents and secondary cross-kind twins open a `~` item. */
+  dossierId?: string | null;
+  /** True for the side of an accepted cross-kind numbered twin pair that opens on its `~` key instead of the number's. */
+  useDossierKey?: boolean;
+  /** A kept `~` key from a reversed posting with a payment still on the item in this business. */
+  keptTildeKey?: string | null;
 }
 
 interface VatGroup {
@@ -376,10 +435,16 @@ export function buildInvoiceProposal(given: InvoiceBookingInput): BookingResult 
   const counterpartyId = input.counterparty?.id ?? null;
   const partyName = input.counterparty?.name ?? (side === 'sale' ? fields.buyer.name : fields.supplier.name);
   const description = describe(partyName, fields.invoiceNumber);
-  const itemNumber =
-    credit && fields.creditedInvoiceNumber ? fields.creditedInvoiceNumber : fields.invoiceNumber;
+  const creditedNumber = credit ? normalizeInvoiceNumber(fields.creditedInvoiceNumber) : null;
+  const itemNumber = creditedNumber ? fields.creditedInvoiceNumber : fields.invoiceNumber;
   const itemRef =
-    credit && input.creditedItemRef ? input.creditedItemRef : itemRefFor(counterpartyId, itemNumber);
+    credit && input.creditedItemRef
+      ? input.creditedItemRef
+      : itemRefFor(counterpartyId, itemNumber, {
+          dossierId: input.dossierId ?? null,
+          useDossierKey: input.useDossierKey ?? false,
+          keptTildeKey: input.keptTildeKey ?? null,
+        });
   if (!itemRef) notes.add('no_item_ref');
   const documentId = input.documentId ?? null;
   // Revenue and VAT due are credits on a sale; expense and input VAT are debits on a purchase.
@@ -1003,7 +1068,7 @@ const NOT_A_PURCHASE: readonly (string | null)[] = [
   'bank',
   'receivables',
   'payables',
-  ...FUTURE_NON_PURCHASE_ROLES,
+  ...ALL_NON_PURCHASE_ROLES,
 ];
 
 /**

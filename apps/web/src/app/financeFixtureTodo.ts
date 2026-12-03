@@ -11,17 +11,21 @@ import type {
   FinanceDossierSummary,
   FinanceTodoCounts,
   FinanceTodoItem,
+  FinanceTodoStrip,
   OpenItem,
   TodoGroup,
 } from '@whombat/core';
 import {
   fiscalYearOf,
   fiscalYearRange,
+  isNoVatReturns,
   placeTodo,
   profitAndLoss,
+  stripRolesFor,
   vatDueDate,
   vatPeriodOf,
 } from '@whombat/core/finance';
+import { fixtureCanAnswer } from './financeFixtureAnswers';
 import {
   comparisonRows,
   openQuestions,
@@ -71,6 +75,24 @@ function dossierFor(world: World, line: FinanceBankLine): FinanceDossier | null 
 function lineFor(world: World, d: FinanceDossier): FinanceBankLine | null {
   const found = world.lines.filter((l) => l.status === 'new' && dossierFor(world, l)?.id === d.id);
   return found.length === 1 ? (found[0] as FinanceBankLine) : null;
+}
+
+/** Whether a fixture bank line offers *Pays an invoice* (mirrors the server's eligibility rule). */
+export function fixtureCanPaysItem(world: World, l: FinanceBankLine): boolean {
+  if ((l.status !== 'new' && l.status !== 'proposed') || l.amount === 0) return false;
+  const admin = world.admins.find((a) => a.id === l.administrationId);
+  if (!admin || l.currency.toUpperCase() !== admin.baseCurrency.toUpperCase()) return false;
+  if (l.bookingDate < admin.startDate) return false;
+  if (openQuestions(world).some((q) => q.bankLineId === l.id)) return false;
+  const ownIbans = world.banks
+    .filter((b) => b.administrationId === l.administrationId && b.id !== l.bankAccountId)
+    .map((b) => b.iban.replace(/\s+/g, '').toUpperCase());
+  const lineIban = l.counterpartyIban?.replace(/\s+/g, '').toUpperCase();
+  if (lineIban && ownIbans.includes(lineIban)) return false;
+  if (l.status === 'new' && !l.proposalId) return true;
+  const p = l.proposalId ? world.proposals.find((x) => x.id === l.proposalId && x.status === 'draft') : null;
+  if (!p || p.edited || p.version !== 1) return false;
+  return p.origin?.kind === 'fallback' || p.origin?.kind === 'answer';
 }
 
 /**
@@ -156,7 +178,9 @@ export function todoItems(world: World): FinanceTodoItem[] {
       date: place.date,
       question: q,
       dossier: d ? summary(d) : null,
-      bankLine: line,
+      bankLine: line
+        ? { ...line, canPaysItem: fixtureCanPaysItem(world, line), canAnswer: fixtureCanAnswer(world, line) }
+        : null,
       proposal,
       difference: differences.find((x) => x.id === place.differenceId) ?? null,
       checksOk: d ? d.checks.every((c) => c.ok) : null,
@@ -191,6 +215,7 @@ export function todoAnswer(world: World, query: URLSearchParams) {
   const only = query.get('administrationId');
   const staging = query.get('staging') === 'true' || query.get('staging') === '1';
   const group = query.get('group');
+  const onlyFilter = query.get('only');
   const scoped = todoItems(world).filter(
     (i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null),
   );
@@ -206,13 +231,54 @@ export function todoAnswer(world: World, query: URLSearchParams) {
         (!staging || d.administrationId === null),
     ).length,
   };
-  const rows = scoped.filter((i) => !group || i.group === group);
+  const rows = scoped.filter(
+    (i) =>
+      (!group || i.group === group) &&
+      (!onlyFilter || (onlyFilter === 'bank' && i.bankLine !== null && i.question === null)),
+  );
   const limit = Number(query.get('limit') ?? 50);
   const start = Number(query.get('cursor')?.replace('p', '') ?? 0);
+  const strips: FinanceTodoStrip[] = staging
+    ? []
+    : world.admins
+        .filter((a) => !only || a.id === only)
+        .filter((a) =>
+          scoped.some((i) => i.administrationId === a.id && (i.kind === 'bank_line' || i.kind === 'draft')),
+        )
+        .flatMap((a): FinanceTodoStrip[] => {
+          const needsForm = !a.formKind || !a.vatFiling;
+          const chart = world.accounts.filter((x) => x.administrationId === a.id);
+          const assigned = new Set(chart.flatMap((x) => (x.role ? [x.role] : [])));
+          const skipped = new Set(a.skippedRoles ?? []);
+          const missingRoles = needsForm
+            ? []
+            : stripRolesFor(a.formKind ?? null).filter((r) => !assigned.has(r) && !skipped.has(r));
+          if (!needsForm && missingRoles.length === 0) return [];
+          const bankMappedCodes = world.banks
+            .filter((b) => b.administrationId === a.id)
+            .map((b) => b.accountCode);
+          return [
+            {
+              administrationId: a.id,
+              name: a.name,
+              needsForm,
+              vatHeldCount: scoped.filter(
+                (i) =>
+                  i.administrationId === a.id &&
+                  i.proposal?.lookReasons?.some((r) => r.code === 'vat_unconfirmed'),
+              ).length,
+              missingRoles,
+              rolesReady: true,
+              vatBlockedCodes: [],
+              bankMappedCodes,
+            },
+          ];
+        });
   return {
     items: rows.slice(start, start + limit),
     nextCursor: start + limit < rows.length ? `p${start + limit}` : null,
     counts,
+    strips,
   };
 }
 
@@ -259,10 +325,28 @@ export function businessFigures(
           unexplained: gaps.length ? gaps.reduce((n, s) => n + (s.gap?.amount ?? 0), 0) : null,
         }
       : null,
-    result: { from, to: today, amount: result, lastYear: null },
+    result: {
+      from,
+      to: today,
+      amount: result,
+      lastYear: null,
+      waitingPayments: world.lines.filter(
+        (l) =>
+          l.administrationId === a.id &&
+          (l.status === 'new' || l.status === 'proposed') &&
+          l.bookingDate >= from &&
+          l.bookingDate <= today,
+      ).length,
+      beforeCorporateTax: a.formKind === 'bv',
+    },
     vat:
-      a.baseCurrency === 'EUR'
-        ? { period, amount: answers.vat5g, due: vatDueDate(period), toReview: answers.toReview }
+      a.baseCurrency === 'EUR' && !isNoVatReturns(a.vatFiling)
+        ? {
+            period,
+            amount: answers.vat5g,
+            ...(a.vatFiling === 'unity' ? {} : { due: vatDueDate(period) }),
+            toReview: answers.toReview,
+          }
         : null,
     receivable: side('receivable'),
     payable: side('payable'),

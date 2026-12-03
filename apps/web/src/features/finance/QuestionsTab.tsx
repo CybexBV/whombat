@@ -122,7 +122,7 @@ export function QuestionsTab({
                 </span>
                 <div>
                   <h3>{t(`fin.q.${r.reason}`)}</h3>
-                  <p>{reasonLine(r.reason, r.questions, lines, admins, words.name, fmt)}</p>
+                  <p>{reasonLine(r.reason, r.questions, byId, lines, admins, words.name, fmt)}</p>
                 </div>
               </div>
               {r.questions.map((q) => {
@@ -167,6 +167,7 @@ const PAGE = 200;
 function reasonLine(
   reason: QuestionReason,
   questions: readonly FinanceQuestion[],
+  dossiers: ReadonlyMap<string, FinanceDossierSummary>,
   lines: ReadonlyMap<string, FinanceBankLine>,
   admins: readonly FinanceAdministration[],
   assistant: string,
@@ -180,6 +181,15 @@ function reasonLine(
     const [only] = [...payers];
     const payer = payers.size === 1 && only ? admins.find((a) => a.id === only) : undefined;
     if (payer) return t('fin.q.paid_by_other.lineFrom', { business: payer.legalName });
+  }
+  if (
+    reason === 'possible_duplicate' &&
+    questions.some((q) => {
+      const d = q.dossierId ? dossiers.get(q.dossierId) : undefined;
+      return d !== undefined && !d.invoiceNumber;
+    })
+  ) {
+    return t('fin.q.possible_duplicate.lineNoNumber');
   }
   return t(`fin.q.${reason}.line`, { assistant });
 }

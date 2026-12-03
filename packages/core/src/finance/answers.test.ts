@@ -1,0 +1,219 @@
+import { describe, expect, it } from 'vitest';
+import {
+  currentAccountLimitForYear,
+  currentAccountLimitTriggerCents,
+  DUTCH_TAX_OFFICE_IBANS,
+  defaultPayrollPeriod,
+  documentFitsBankLine,
+  extractTaxPaymentReference,
+  formatFiscalYearLabel,
+  isTaxOfficeIban,
+  lastEndedVatPeriod,
+  maskPaymentReference,
+  orderBankAnswers,
+  payrollMonthChoices,
+  payrollMonthRange,
+  previousVatPeriod,
+  suspenseAnswerFor,
+  vatAnswerPeriodChoices,
+  vpbFiscalYearChoices,
+} from './answers.js';
+
+describe('Dutch tax office IBANs', () => {
+  it('recognizes the Rabobank and earlier ING Belastingdienst IBANs and excludes dividend tax', () => {
+    expect(DUTCH_TAX_OFFICE_IBANS).toContain('NL04RABO0200112244');
+    expect(DUTCH_TAX_OFFICE_IBANS).toContain('NL86INGB0002445588');
+    expect(DUTCH_TAX_OFFICE_IBANS).toContain('NL36INGB0003445588');
+    expect(isTaxOfficeIban('NL04 RABO 0200 1122 44')).toBe(true);
+    expect(isTaxOfficeIban('nl86ingb0002445588')).toBe(true);
+    expect(isTaxOfficeIban('NL36INGB0003445588')).toBe(true);
+    // Dividend tax IBANs are explicitly excluded.
+    expect(isTaxOfficeIban('NL04RABO0200181890')).toBe(false);
+    expect(isTaxOfficeIban('NL26INGB0000441290')).toBe(false);
+    expect(isTaxOfficeIban(null)).toBe(false);
+  });
+});
+
+describe('BV current-account limit table', () => {
+  it('returns €500,000 for 2026 and later years, and 90% (€450,000) as the look trigger', () => {
+    expect(currentAccountLimitForYear(2026)).toBe(50_000_000);
+    expect(currentAccountLimitForYear(2028)).toBe(50_000_000);
+    expect(currentAccountLimitTriggerCents(2026)).toBe(45_000_000);
+  });
+});
+
+describe('payment reference extraction and masking', () => {
+  it('extracts a 16-digit betalingskenmerk from description or endToEndId and masks to last 4 digits', () => {
+    expect(
+      extractTaxPaymentReference({
+        description: 'OMZETBELASTING 1234 5678 9012 3456 Q1 2026',
+        endToEndId: null,
+      }),
+    ).toBe('1234 5678 9012 3456');
+    expect(
+      extractTaxPaymentReference({
+        description: 'Belastingdienst',
+        endToEndId: '8011223344556677',
+      }),
+    ).toBe('8011 2233 4455 6677');
+    expect(
+      extractTaxPaymentReference({
+        description: 'Betalingskenmerk: 9988.7766.5544.3322',
+      }),
+    ).toBe('9988 7766 5544 3322');
+    expect(maskPaymentReference('1234 5678 9012 3456')).toBe('•••• 3456');
+    expect(maskPaymentReference(null)).toBeNull();
+  });
+});
+
+describe('documentFitsBankLine (both ways)', () => {
+  const baseLine = {
+    id: 'fbl_1',
+    administrationId: 'fad_1',
+    bankAccountId: 'fba_1',
+    bookingDate: '2026-04-10',
+    amount: -12_100,
+    currency: 'EUR',
+    counterpartyName: 'Acme BV',
+    counterpartyIban: 'NL91ABNA0417164300',
+    description: 'Monthly hosting',
+    endToEndId: null,
+  };
+  const baseDoc = {
+    id: 'fds_1',
+    administrationId: 'fad_1',
+    kind: 'purchase_invoice' as const,
+    status: 'ready' as const,
+    setAside: false,
+    invoiceNumber: 'INV-2026-041',
+    counterpartyName: 'Acme BV',
+    counterpartyIbans: ['NL91ABNA0417164300'],
+    totalGross: 12_100,
+    currency: 'EUR',
+    issueDate: '2026-04-01',
+    paymentReference: null,
+  };
+
+  it('matches within -14 to +60 days on party + exact amount, and rejects outside the window', () => {
+    expect(documentFitsBankLine(baseLine, baseDoc)).toBe(true);
+    expect(documentFitsBankLine({ ...baseLine, bookingDate: '2026-03-18' }, baseDoc)).toBe(true);
+    expect(documentFitsBankLine({ ...baseLine, bookingDate: '2026-03-17' }, baseDoc)).toBe(false);
+    expect(documentFitsBankLine({ ...baseLine, bookingDate: '2026-05-31' }, baseDoc)).toBe(true);
+    // Monthly fixed bill from 3 months later must not match without a reference.
+    expect(documentFitsBankLine({ ...baseLine, bookingDate: '2026-07-10' }, baseDoc)).toBe(false);
+  });
+
+  it('matches outside the date window when a strong invoice reference is present', () => {
+    expect(
+      documentFitsBankLine(
+        { ...baseLine, bookingDate: '2026-09-10', description: 'Payment INV-2026-041' },
+        baseDoc,
+      ),
+    ).toBe(true);
+  });
+
+  it('never matches a receipt on party and amount alone', () => {
+    expect(documentFitsBankLine(baseLine, { ...baseDoc, kind: 'receipt', invoiceNumber: null })).toBe(false);
+  });
+
+  it('never matches a line naming another of the business’s own accounts', () => {
+    const ownIbans = new Map([
+      ['fba_1', 'NL02ABNA0123456789'],
+      ['fba_2', 'NL91ABNA0417164300'],
+    ]);
+    expect(documentFitsBankLine(baseLine, baseDoc, { ownIbans })).toBe(false);
+  });
+
+  it('respects allowBooked for booked documents', () => {
+    const bookedDoc = { ...baseDoc, status: 'booked' as const };
+    expect(documentFitsBankLine(baseLine, bookedDoc)).toBe(false);
+    expect(documentFitsBankLine(baseLine, bookedDoc, { allowBooked: true })).toBe(true);
+  });
+});
+
+describe('orderBankAnswers', () => {
+  const base = {
+    amount: -50_000,
+    formKind: 'bv' as const,
+    officialFiler: 'accountant' as const,
+    isOwnAccount: false,
+    isOtherBusiness: false,
+    isTaxOffice: false,
+    hasPayroll: true,
+    vat5gMatched: false,
+    payrollRoomMatched: false,
+  };
+
+  it('offers only own_transfer and suspense on own-account transfers', () => {
+    expect(orderBankAnswers({ ...base, isOwnAccount: true })).toEqual(['own_transfer', 'for_accountant']);
+    expect(orderBankAnswers({ ...base, isOwnAccount: true, officialFiler: 'whombat' })).toEqual([
+      'own_transfer',
+      'decide_later',
+    ]);
+  });
+
+  it('orders tax answers first (with current_account beside them in a BV) on a tax-office IBAN', () => {
+    expect(orderBankAnswers({ ...base, isTaxOffice: true })).toEqual([
+      'vat',
+      'vpb',
+      'payroll',
+      'current_account',
+      'own_transfer',
+      'for_accountant',
+    ]);
+  });
+
+  it('puts VAT first on a 5g match and Payroll first on a payroll-room match', () => {
+    expect(orderBankAnswers({ ...base, vat5gMatched: true })[0]).toBe('vat');
+    expect(orderBankAnswers({ ...base, payrollRoomMatched: true })[0]).toBe('payroll');
+  });
+
+  it('hides payroll when the business has no recent payroll or for incoming money', () => {
+    expect(orderBankAnswers({ ...base, hasPayroll: false })).not.toContain('payroll');
+    expect(orderBankAnswers({ ...base, amount: 50_000 })).not.toContain('payroll');
+  });
+
+  it('offers only form-neutral answers before formKind is confirmed and omits BV answers on other forms', () => {
+    expect(orderBankAnswers({ ...base, formKind: null })).toEqual([
+      'own_transfer',
+      'vat',
+      'payroll',
+      'for_accountant',
+    ]);
+    expect(orderBankAnswers({ ...base, formKind: 'other' })).toEqual([
+      'own_transfer',
+      'vat',
+      'payroll',
+      'for_accountant',
+    ]);
+    expect(suspenseAnswerFor('accountant')).toBe('for_accountant');
+    expect(suspenseAnswerFor('whombat')).toBe('decide_later');
+    expect(suspenseAnswerFor('other')).toBe('decide_later');
+  });
+
+  it('drops own_transfer when the line names another business on the box', () => {
+    expect(orderBankAnswers({ ...base, isOtherBusiness: true })).not.toContain('own_transfer');
+  });
+});
+
+describe('period pickers', () => {
+  it('computes VAT periods, VPB fiscal years and payroll months cleanly', () => {
+    expect(previousVatPeriod('2026-Q1')).toBe('2025-Q4');
+    expect(previousVatPeriod('2026-01')).toBe('2025-12');
+    expect(previousVatPeriod('2026')).toBe('2025');
+    expect(lastEndedVatPeriod('2026-04-15', 'quarter')).toBe('2026-Q1');
+    expect(vatAnswerPeriodChoices('2026-04-15', 'quarter', '2026-01-01')).toContain('2025-Q4');
+
+    const fys = vpbFiscalYearChoices('2026-04-15', 1, '2026-01-01');
+    expect(fys[0]).toEqual({ from: '2026-01-01', to: '2026-12-31' });
+    expect(formatFiscalYearLabel({ from: '2026-01-01', to: '2026-12-31' })).toBe('2026');
+    expect(formatFiscalYearLabel({ from: '2025-10-01', to: '2026-12-31' })).toBe('2025-10-01 – 2026-12-31');
+
+    expect(defaultPayrollPeriod('2026-02-24', 'net_salary')).toBe('2026-02');
+    expect(defaultPayrollPeriod('2026-02-20', 'payroll_tax')).toBe('2026-01');
+    expect(defaultPayrollPeriod('2026-02-20', 'pension')).toBe('2026-01');
+    expect(payrollMonthChoices('2026-02-20')[0]).toBe('2026-03');
+    expect(payrollMonthRange('2026-02')).toEqual({ from: '2026-02-01', to: '2026-02-28' });
+    expect(payrollMonthRange('2026-P01')).toBeNull();
+  });
+});

@@ -422,6 +422,8 @@ export interface FinanceAskContext {
   locale: string | null;
   /** The assistant's short name. */
   agent: string;
+  /** Whether the rollback release supports the new account roles. */
+  rolesReady: () => Promise<boolean>;
 }
 
 /** The card a command asks the owner with when the assistant runs it; null: no card for this input (it runs directly). */
@@ -517,6 +519,7 @@ async function cardStillTrue<I>(ask: FinanceAsk<I>, input: I, rctx: RequirementC
       burrowId: rctx.burrow.id,
       locale: await ownerLocale(rctx.db, owner),
       agent: rctx.actor.shortName,
+      rolesReady: () => rctx.services.newerAutomations.financeRolesReady(),
     });
     if (card && cardFactsDigest(card) === asked) return;
   }
@@ -554,6 +557,7 @@ async function financeRequirement<I>(
     burrowId: rctx.burrow.id,
     locale: await ownerLocale(rctx.db, owner),
     agent: rctx.actor.shortName,
+    rolesReady: () => rctx.services.newerAutomations.financeRolesReady(),
   });
   if (!card) return null;
   const attempt = clip(card.attempt, 80);

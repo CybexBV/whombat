@@ -23,9 +23,15 @@ import { dayIn, monthRange } from '../dates';
 import { financeRoute } from '../module';
 import { administrationOf, listAccounts, listBankAccounts, listPeriods } from '../reads';
 import { inSnapshot } from '../reports/balances';
-import { maskAccount } from '../roles';
+import { maskAccount, roleVisibleTo } from '../roles';
 import { financeStatus } from '../status';
-import { toFinanceAccount, toFinanceAdministration, toFinanceBankAccount, toFinancePeriod } from '../views';
+import {
+  readsFinanceForms,
+  toFinanceAccount,
+  toFinanceAdministration,
+  toFinanceBankAccount,
+  toFinancePeriod,
+} from '../views';
 
 const F = api.finance;
 
@@ -43,13 +49,13 @@ export const financeSettingsRoutes: RouteDef[] = [
     { whileOff: true },
   ),
 
-  financeRoute(F.administrationsList, async ({ access, services }) => {
+  financeRoute(F.administrationsList, async ({ access, services, protocolMinor }) => {
     const rows = await services.db
       .select()
       .from(financeAdministrations)
       .where(eq(financeAdministrations.burrowId, access.burrow.id))
       .orderBy(asc(financeAdministrations.name));
-    return { administrations: rows.map(toFinanceAdministration) };
+    return { administrations: rows.map((row) => toFinanceAdministration(row, protocolMinor)) };
   }),
 
   // Only the postcode and number leave the box, for the business form's address (`../address`).
@@ -57,7 +63,7 @@ export const financeSettingsRoutes: RouteDef[] = [
     address: await addressFinderFor(services).find(query),
   })),
 
-  financeRoute(F.administrationsGet, async ({ access, services, params }) => {
+  financeRoute(F.administrationsGet, async ({ access, services, params, protocolMinor }) => {
     const row = await administrationOf(services.db, access.burrow.id, params.administrationId);
     const changes = await services.db
       .select()
@@ -66,7 +72,7 @@ export const financeSettingsRoutes: RouteDef[] = [
       .orderBy(desc(financeAdminChanges.version), desc(financeAdminChanges.at))
       .limit(FINANCE_LIST_MAX);
     return {
-      administration: toFinanceAdministration(row),
+      administration: toFinanceAdministration(row, protocolMinor),
       changes: changes.map(
         (c): FinanceAdministrationChange => ({
           id: c.id,
@@ -82,15 +88,19 @@ export const financeSettingsRoutes: RouteDef[] = [
 
   financeRoute(F.administrationsCreate, async (ctx) => {
     const row = await commitAs(ctx, financeCreateAdministration, ctx.body);
-    return { administration: toFinanceAdministration(row) };
+    return { administration: toFinanceAdministration(row, ctx.protocolMinor) };
   }),
 
   financeRoute(F.administrationsUpdate, async (ctx) => {
-    const row = await commitAs(ctx, financeUpdateAdministration, {
+    const out = await commitAs(ctx, financeUpdateAdministration, {
       administrationId: ctx.params.administrationId,
       ...ctx.body,
+      ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
     });
-    return { administration: toFinanceAdministration(row) };
+    return {
+      administration: toFinanceAdministration(out.administration, ctx.protocolMinor),
+      ...(readsFinanceForms(ctx.protocolMinor) ? { freedAnswerDrafts: out.freedAnswerDrafts } : {}),
+    };
   }),
 
   financeRoute(F.accountsList, async ({ access, services, params, query, protocolMinor }) => {
@@ -115,6 +125,14 @@ export const financeSettingsRoutes: RouteDef[] = [
     return {
       administrationVersion: out.administration.version,
       accounts: out.accounts.map((a) => maskAccount(toFinanceAccount(a), ctx.protocolMinor)),
+      ...(readsFinanceForms(ctx.protocolMinor)
+        ? {
+            freedAnswerDrafts: out.freedAnswerDrafts,
+            leftBehindBalances: out.leftBehindBalances.filter((b) =>
+              roleVisibleTo(b.role, ctx.protocolMinor),
+            ),
+          }
+        : {}),
     };
   }),
 
