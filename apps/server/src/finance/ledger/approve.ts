@@ -121,6 +121,9 @@ export async function approveAndPost(
     .from(financeAdministrations)
     .where(eq(financeAdministrations.id, row.adminId));
   if (!admin) throw notFound('Administration');
+  // In *Book all* a draft an earlier booking of the same run made again (a credit note following its invoice) is one
+  // to skip, not a change on another device that stops the run.
+  if (input.bookAll && row.status === 'superseded') throw financeError('draft_outdated', OUTDATED);
   if (row.version !== input.expectedVersion) {
     const facts = await problemFacts(
       tx,

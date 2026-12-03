@@ -170,6 +170,39 @@ export async function dropNonItemRefs(
 export async function storeDraftProposal(tx: Tx, input: DraftProposalInput, now: Date): Promise<ProposalRow> {
   if (input.dossierId) await supersedeDraft(tx, eq(financeProposals.dossierId, input.dossierId), now);
   if (input.bankLineId) await supersedeDraft(tx, eq(financeProposals.bankLineId, input.bankLineId), now);
+  return insertDraft(tx, input, now);
+}
+
+/**
+ * Stores `input` in place of the rule's untouched draft `read`, only while it is still that draft: pending, made by the
+ * rule, never edited, at the version read, its dossier still `proposed`. One statement supersedes it, so a draft
+ * approved, edited or replaced meanwhile is never overwritten; null (nothing stored) when it no longer is.
+ */
+export async function replaceUntouchedDraft(
+  tx: Tx,
+  read: { id: string; version: number },
+  input: DraftProposalInput,
+  now: Date,
+): Promise<ProposalRow | null> {
+  const [hit] = await tx
+    .update(financeProposals)
+    .set({ status: 'superseded', version: sql`${financeProposals.version} + 1`, updatedAt: now })
+    .where(
+      and(
+        eq(financeProposals.id, read.id),
+        eq(financeProposals.status, 'draft'),
+        eq(financeProposals.madeBy, 'rule'),
+        eq(financeProposals.edited, false),
+        eq(financeProposals.version, read.version),
+        sql`exists (select 1 from finance_dossiers d where d.id = ${financeProposals.dossierId} and d.status = 'proposed')`,
+      ),
+    )
+    .returning({ id: financeProposals.id });
+  if (!hit) return null;
+  return insertDraft(tx, input, now);
+}
+
+async function insertDraft(tx: Tx, input: DraftProposalInput, now: Date): Promise<ProposalRow> {
   const [row] = await tx
     .insert(financeProposals)
     .values({

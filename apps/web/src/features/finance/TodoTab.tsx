@@ -408,6 +408,11 @@ function BookAll({
           onSkip(row.key, reason);
           continue;
         }
+        // A draft an earlier booking of this run made again (a credit note following its invoice) is skipped too.
+        if (refusal?.code === 'draft_outdated') {
+          onSkip(row.key, words(error));
+          continue;
+        }
         setStopped(t('fin.todo.bookedSome', { k, n: books.length, name: row.title, reason: words(error) }));
         break;
       }

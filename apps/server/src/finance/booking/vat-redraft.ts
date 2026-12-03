@@ -13,7 +13,7 @@ import type { Tx } from '../../db/client';
 import { financeDossiers, financeProposals } from '../../db/schema/index';
 import { publishFinanceChanged } from '../module';
 import { buildDossierDraft, type DossierRow } from './dossiers';
-import { storeDraftProposal } from './drafts';
+import { replaceUntouchedDraft } from './drafts';
 import { creditedInvoiceCandidates } from './facts';
 
 const PURCHASE_KINDS = ['purchase_invoice', 'receipt'] as const;
@@ -23,10 +23,11 @@ async function untouchedDocumentDrafts(
   tx: Tx,
   adminId: string,
   kinds: readonly DossierRow['kind'][],
-): Promise<{ proposal: { id: string; lines: ProposalLine[]; entryDate: string }; dossier: DossierRow }[]> {
+): Promise<{ proposal: UntouchedDraft; dossier: DossierRow }[]> {
   const rows = await tx
     .select({
       id: financeProposals.id,
+      version: financeProposals.version,
       lines: financeProposals.lines,
       entryDate: financeProposals.entryDate,
       dossier: financeDossiers,
@@ -40,20 +41,32 @@ async function untouchedDocumentDrafts(
         eq(financeProposals.madeBy, 'rule'),
         eq(financeProposals.edited, false),
         isNotNull(financeProposals.dossierId),
+        eq(financeDossiers.status, 'proposed'),
         inArray(financeDossiers.kind, [...kinds]),
       ),
     );
   return rows.map((r) => ({
-    proposal: { id: r.id, lines: r.lines, entryDate: r.entryDate },
+    proposal: { id: r.id, version: r.version, lines: r.lines, entryDate: r.entryDate },
     dossier: r.dossier,
   }));
 }
 
-/** Makes one draft again at the rate it has; true when its lines came out different and the new draft replaced it. */
+interface UntouchedDraft {
+  id: string;
+  version: number;
+  lines: ProposalLine[];
+  entryDate: string;
+}
+
+/**
+ * Makes one draft again at the rate it has; true when its lines came out different and the new draft replaced it. It
+ * replaces only the very draft it read, still untouched (`replaceUntouchedDraft`): one approved or edited meanwhile
+ * stays as it is, and nothing new is stored beside it.
+ */
 async function redraft(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
-  item: { proposal: { lines: ProposalLine[]; entryDate: string }; dossier: DossierRow },
+  item: { proposal: UntouchedDraft; dossier: DossierRow },
 ): Promise<boolean> {
   const rated = item.proposal.lines.find((l) => l.fxRate !== null && l.fxSource !== null);
   const fx = rated
@@ -66,8 +79,7 @@ async function redraft(
     JSON.stringify(out.draft.lines) === JSON.stringify(item.proposal.lines)
   )
     return false;
-  await storeDraftProposal(tx, out.draft, ctx.now);
-  return true;
+  return (await replaceUntouchedDraft(tx, item.proposal, out.draft, ctx.now)) !== null;
 }
 
 /**
