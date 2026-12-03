@@ -213,6 +213,7 @@ export async function haSession(
     };
   };
   const send = (id: number, type: string, data: Record<string, unknown>) => {
+    if (!isOpen) return false;
     try {
       ws.send(JSON.stringify({ ...data, id, type }));
       return true;
@@ -331,6 +332,10 @@ export async function haSession(
       });
     },
     close() {
+      if (!isOpen) return;
+      isOpen = false;
+      for (const p of [...pending.values()]) p.onClose();
+      pending.clear();
       ws.terminate();
     },
   };

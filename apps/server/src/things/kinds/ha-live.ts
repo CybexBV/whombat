@@ -5,26 +5,49 @@
  * Each consumer registers independent subscriptions (for example triggers' entity list, House's base set,
  * each watched room, and registry update events). Adding, changing, or removing one subscription sends only
  * `subscribe_*` / `unsubscribe_events` on the open socket without restarting the connection or disturbing
- * any other subscription. The socket closes once no consumers remain.
+ * any other subscription. Failed subscriptions are retried with backoff while the socket stays up.
+ *
+ * The shared live socket keeps the 4 MiB payload limit so bulk reads never stall or drop triggers; large
+ * registry and full-state reads open a short-lived read socket of their own (`withReadSocket`, 32 MiB).
  */
+import { eq } from 'drizzle-orm';
+import { callTarget } from '../../connections/call-target';
 import { onConnectionLifecycle } from '../../connections/lifecycle';
 import type { CatalogConnectionRow } from '../../connections/types';
+import { catalogConnections } from '../../db/schema/index';
 import type { Services } from '../../services';
 import {
   HA_REGISTRY_MAX_BYTES,
   type HaLive,
   type HaResult,
   type HaSubscription,
+  type OpenHomeAssistantOptions,
   openHomeAssistant,
 } from './ha-socket';
+import { KIND_MAX_BYTES } from './read';
 
 const OPEN_MS = 15_000;
 const PING_EVERY_MS = 60_000;
 const BACKOFF_FIRST_MS = 5_000;
 const BACKOFF_MAX_MS = 5 * 60_000;
+const SUB_RETRY_FIRST_MS = 2_000;
+const SUB_RETRY_MAX_MS = 60_000;
 const STEADY_MS = 60_000;
 
-export type HaOpener = (services: Services, row: CatalogConnectionRow, deadlineMs: number) => Promise<HaLive>;
+export type HaOpener = (
+  services: Services,
+  row: CatalogConnectionRow,
+  deadlineMs: number,
+  options?: OpenHomeAssistantOptions,
+) => Promise<HaLive>;
+
+export interface HaLivePoolOptions {
+  openMs?: number;
+  backoffFirstMs?: number;
+  backoffMaxMs?: number;
+  subRetryFirstMs?: number;
+  subRetryMaxMs?: number;
+}
 
 export interface HaSubscriptionSpec {
   /** WebSocket command type, e.g. `subscribe_entities` or `subscribe_events`. */
@@ -33,7 +56,7 @@ export interface HaSubscriptionSpec {
   data: Record<string, unknown>;
   /** Called for every event emitted by this subscription. */
   onEvent: (event: unknown) => void;
-  /** Called when the subscription establishes (or re-establishes after reconnect). */
+  /** Called once the subscription is confirmed (or immediately before its first event). */
   onSubscribed?: (clockAheadMs: number | null) => void;
   /** Called when the underlying socket drops before reconnecting. */
   onDisconnected?: (downSince: Date) => void;
@@ -58,21 +81,50 @@ interface SubEntry {
   handle: HaSubscription | null;
   /** Monotonic token guarding async subscribe races against newer updates or removals. */
   gen: number;
+  retryTimer: NodeJS.Timeout | null;
+  retryBackoff: number | null;
 }
 
-const versionOf = (row: Pick<CatalogConnectionRow, 'credentialVersion' | 'updatedAt'>) =>
-  `${row.credentialVersion}:${row.updatedAt.getTime()}`;
+interface PoolTiming {
+  openMs: number;
+  backoffFirstMs: number;
+  backoffMaxMs: number;
+  subRetryFirstMs: number;
+  subRetryMaxMs: number;
+}
 
 function signatureOf(type: string, data: Record<string, unknown>): string {
   return `${type}:${JSON.stringify(data)}`;
 }
 
+async function waitWithTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+): Promise<{ timedOut: true } | { timedOut: false; value: T }> {
+  if (ms <= 0) return { timedOut: true };
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<{ timedOut: true }>((resolve) => {
+    timer = setTimeout(() => resolve({ timedOut: true }), ms);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([promise.then((value) => ({ timedOut: false as const, value })), timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /** One shared live Home Assistant socket for a single connection. */
 class SharedHaConnection {
   #row: CatalogConnectionRow;
-  #version: string;
+  /** Fingerprint of address + credentials (unchanged across OAuth access-token refreshes). */
+  #target: string;
   #ha: HaLive | null = null;
+  /** Target fingerprint of the currently open `#ha` socket. */
+  #haTarget: string | null = null;
   #opening: Promise<HaLive | null> | null = null;
+  /** Monotonic counter invalidating any in-flight open started with an older row. */
+  #connectGen = 0;
   #timer: NodeJS.Timeout | null = null;
   #pinger: NodeJS.Timeout | null = null;
   #backoff: number | null = null;
@@ -87,14 +139,19 @@ class SharedHaConnection {
   constructor(
     private readonly services: Services,
     private readonly opener: HaOpener,
+    private readonly timing: PoolTiming,
     row: CatalogConnectionRow,
   ) {
     this.#row = row;
-    this.#version = versionOf(row);
+    this.#target = callTarget(row);
   }
 
   get row(): CatalogConnectionRow {
     return this.#row;
+  }
+
+  get target(): string {
+    return this.#target;
   }
 
   get idle(): boolean {
@@ -114,12 +171,22 @@ class SharedHaConnection {
     return () => this.#healthListeners.delete(listener);
   }
 
-  /** Refreshes the connection row; reconnects only if credentials or address changed. */
+  /**
+   * Updates the cached row; reconnects ONLY when address or credentials changed (`callTarget`),
+   * or detaches when the connection is no longer active. A token refresh that only bumps `updatedAt`
+   * updates the cached row silently without reconnecting.
+   */
   updateRow(row: CatalogConnectionRow): void {
-    const nextVersion = versionOf(row);
+    const nextTarget = callTarget(row);
+    const targetChanged = nextTarget !== this.#target;
     this.#row = row;
-    if (nextVersion !== this.#version) {
-      this.#version = nextVersion;
+    if (row.status !== 'active') {
+      this.#target = nextTarget;
+      this.#detachSocket(true);
+      return;
+    }
+    if (targetChanged) {
+      this.#target = nextTarget;
       this.reconnectNow();
     }
   }
@@ -151,7 +218,15 @@ class SharedHaConnection {
     }
     const gen = (existing?.gen ?? 0) + 1;
     const prevHandle = existing?.handle ?? null;
-    const entry: SubEntry = { spec, signature, handle: null, gen };
+    if (existing?.retryTimer) clearTimeout(existing.retryTimer);
+    const entry: SubEntry = {
+      spec,
+      signature,
+      handle: null,
+      gen,
+      retryTimer: null,
+      retryBackoff: null,
+    };
     this.#subs.set(key, entry);
 
     if (prevHandle) void prevHandle.unsubscribe();
@@ -167,23 +242,65 @@ class SharedHaConnection {
     const existing = this.#subs.get(key);
     if (!existing) return;
     existing.gen += 1;
+    if (existing.retryTimer) clearTimeout(existing.retryTimer);
     this.#subs.delete(key);
     if (existing.handle) void existing.handle.unsubscribe();
     if (this.idle) this.close();
   }
 
-  /** Sends a WebSocket command on the live socket (waiting for an in-flight open, or opening on demand). */
-  async call(type: string, data: Record<string, unknown> = {}, timeoutMs = OPEN_MS): Promise<HaResult> {
+  /**
+   * Sends a WebSocket command on the live socket, honouring reconnect backoff (failing fast while
+   * the source is down), bounding total wait by `timeoutMs`, and checking that the open socket's
+   * target matches `expectedTarget` before sending.
+   */
+  async call(
+    type: string,
+    data: Record<string, unknown> = {},
+    timeoutMs = this.timing.openMs,
+    expectedTarget?: string,
+  ): Promise<HaResult> {
     if (this.#closed) return { success: false, code: 'closed', message: 'Connection closed.' };
+
+    const deadline = Date.now() + timeoutMs;
     let ha = this.#ha?.open ? this.#ha : null;
-    if (!ha && this.#opening) ha = await this.#opening;
-    if (!ha?.open) {
-      ha = await this.#openNow();
+
+    if (ha) {
+      if (expectedTarget && this.#haTarget !== expectedTarget) {
+        return {
+          success: false,
+          code: 'target_changed',
+          message: 'The connection changed before the command was sent.',
+        };
+      }
+    } else {
+      // Fail fast while waiting in reconnect backoff after a failure or drop.
+      if (this.#timer !== null) {
+        return { success: false, code: 'unreachable', message: 'Home Assistant is not answering.' };
+      }
+      const openPromise = this.#opening ?? this.#openNow();
+      const waited = await waitWithTimeout(openPromise, deadline - Date.now());
+      if (waited.timedOut) {
+        return { success: false, code: 'timeout', message: 'Home Assistant did not answer in time.' };
+      }
+      ha = waited.value?.open ? waited.value : null;
     }
-    if (!ha?.open) {
+
+    if (this.#closed || !ha?.open || this.#ha !== ha) {
       return { success: false, code: 'unreachable', message: 'Home Assistant is not answering.' };
     }
-    return ha.call(type, data, timeoutMs);
+    if (expectedTarget && this.#haTarget !== expectedTarget) {
+      return {
+        success: false,
+        code: 'target_changed',
+        message: 'The connection changed before the command was sent.',
+      };
+    }
+
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      return { success: false, code: 'timeout', message: 'Home Assistant did not answer in time.' };
+    }
+    return ha.call(type, data, remaining);
   }
 
   /** Calls `call_service` on the live socket and returns the HA context id when accepted. */
@@ -191,9 +308,15 @@ class SharedHaConnection {
     domain: string,
     service: string,
     serviceData: Record<string, unknown>,
-    timeoutMs = OPEN_MS,
+    timeoutMs = this.timing.openMs,
+    expectedTarget?: string,
   ): Promise<HaServiceCallResult> {
-    const res = await this.call('call_service', { domain, service, service_data: serviceData }, timeoutMs);
+    const res = await this.call(
+      'call_service',
+      { domain, service, service_data: serviceData },
+      timeoutMs,
+      expectedTarget,
+    );
     if (!res.success) {
       return { ok: false, contextId: null, code: res.code, message: res.message || null };
     }
@@ -202,17 +325,15 @@ class SharedHaConnection {
     return { ok: true, contextId, code: null, message: null };
   }
 
+  /**
+   * Immediately detaches any open or in-flight socket (counting it as closed at once so no call or
+   * subscription can go out on it) and opens a fresh socket with the latest connection row.
+   */
   reconnectNow(): void {
     if (this.#closed) return;
     this.#backoff = null;
-    this.#openedAt = 0;
-    if (this.#timer) {
-      clearTimeout(this.#timer);
-      this.#timer = null;
-    }
-    if (this.#ha) {
-      this.#ha.close();
-    } else if (!this.idle) {
+    this.#detachSocket(false);
+    if (!this.idle) {
       this.#ensureOpen();
     }
   }
@@ -220,19 +341,79 @@ class SharedHaConnection {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#connectGen += 1;
     if (this.#timer) clearTimeout(this.#timer);
     if (this.#pinger) clearInterval(this.#pinger);
     this.#timer = null;
     this.#pinger = null;
     for (const entry of this.#subs.values()) {
       entry.gen += 1;
+      if (entry.retryTimer) clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+      entry.retryBackoff = null;
       if (entry.handle) void entry.handle.unsubscribe();
       entry.handle = null;
     }
     this.#subs.clear();
     this.#leases.clear();
-    this.#ha?.close();
+    const oldHa = this.#ha;
     this.#ha = null;
+    this.#haTarget = null;
+    this.#opening = null;
+    oldHa?.close();
+  }
+
+  /** Synchronously detaches the current socket and cancels timers/in-flight opens. */
+  #detachSocket(markDown: boolean): void {
+    this.#connectGen += 1;
+    this.#openedAt = 0;
+    if (this.#timer) {
+      clearTimeout(this.#timer);
+      this.#timer = null;
+    }
+    if (this.#pinger) {
+      clearInterval(this.#pinger);
+      this.#pinger = null;
+    }
+    const oldHa = this.#ha;
+    this.#ha = null;
+    this.#haTarget = null;
+    this.#opening = null;
+    for (const entry of this.#subs.values()) {
+      entry.handle = null;
+      if (entry.retryTimer) {
+        clearTimeout(entry.retryTimer);
+        entry.retryTimer = null;
+      }
+      entry.retryBackoff = null;
+    }
+    oldHa?.close();
+    if (markDown) {
+      this.#markDown();
+      const since = this.#downSince ?? this.services.clock();
+      for (const entry of this.#subs.values()) entry.spec.onDisconnected?.(since);
+    }
+  }
+
+  async #loadFreshRow(): Promise<CatalogConnectionRow | null> {
+    if (typeof this.services.db?.select === 'function') {
+      try {
+        const [fresh] = await this.services.db
+          .select()
+          .from(catalogConnections)
+          .where(eq(catalogConnections.id, this.#row.id));
+        if (fresh?.catalogId !== 'homeassistant' || fresh.status !== 'active') {
+          return null;
+        }
+        this.#row = fresh;
+        this.#target = callTarget(fresh);
+        return fresh;
+      } catch {
+        // Fall through to cached row only if DB query itself failed transiently.
+      }
+    }
+    if (this.#row.status !== 'active') return null;
+    return this.#row;
   }
 
   #notifyHealth(): void {
@@ -263,19 +444,38 @@ class SharedHaConnection {
   }
 
   async #doOpen(): Promise<HaLive | null> {
+    const openGen = this.#connectGen;
+    const rowForOpen = await this.#loadFreshRow();
+    if (this.#closed || this.#connectGen !== openGen) return null;
+    if (!rowForOpen) {
+      this.#markDown();
+      const since = this.#downSince ?? this.services.clock();
+      for (const entry of this.#subs.values()) entry.spec.onDisconnected?.(since);
+      return null;
+    }
+
+    const targetForOpen = callTarget(rowForOpen);
     let ha: HaLive;
     try {
-      ha = await this.opener(this.services, this.#row, OPEN_MS);
+      // Shared live socket keeps the 4 MiB limit so large replies stay on dedicated read sockets.
+      ha = await this.opener(this.services, rowForOpen, this.timing.openMs, {
+        maxPayload: KIND_MAX_BYTES,
+      });
     } catch {
+      if (this.#closed || this.#connectGen !== openGen) return null;
       this.#markDown();
       this.#scheduleReconnect();
       return null;
     }
-    if (this.#closed) {
+
+    // Abandon any open that completed after a newer row update, reconnect, or close.
+    if (this.#closed || this.#connectGen !== openGen || this.#target !== targetForOpen) {
       ha.close();
       return null;
     }
+
     this.#ha = ha;
+    this.#haTarget = targetForOpen;
     this.#clockAheadMs = ha.clockAheadMs ?? null;
     this.#openedAt = this.services.clock().getTime();
     this.#downSince = null;
@@ -284,15 +484,24 @@ class SharedHaConnection {
     void ha.closed.then(() => {
       if (this.#ha !== ha) return;
       this.#ha = null;
+      this.#haTarget = null;
       if (this.#pinger) {
         clearInterval(this.#pinger);
         this.#pinger = null;
       }
-      for (const entry of this.#subs.values()) entry.handle = null;
+      for (const entry of this.#subs.values()) {
+        entry.handle = null;
+        if (entry.retryTimer) {
+          clearTimeout(entry.retryTimer);
+          entry.retryTimer = null;
+        }
+        entry.retryBackoff = null;
+      }
       if (!this.#closed) {
         this.#markDown();
+        const since = this.#downSince ?? this.services.clock();
         for (const entry of this.#subs.values()) {
-          entry.spec.onDisconnected?.(this.#downSince ?? this.services.clock());
+          entry.spec.onDisconnected?.(since);
         }
         if (!this.idle) this.#scheduleReconnect();
       }
@@ -314,31 +523,67 @@ class SharedHaConnection {
 
   async #attachSub(ha: HaLive, key: string, entry: SubEntry): Promise<void> {
     const gen = entry.gen;
-    entry.spec.onSubscribed?.(this.#clockAheadMs);
+    if (entry.retryTimer) {
+      clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+    }
+    let notifiedSubscribed = false;
+    const markSubscribed = () => {
+      if (notifiedSubscribed) return;
+      notifiedSubscribed = true;
+      const cur = this.#subs.get(key);
+      if (cur === entry && cur.gen === gen && !this.#closed && this.#ha === ha) {
+        cur.spec.onSubscribed?.(this.#clockAheadMs);
+      }
+    };
+
     const sub = await ha.subscribeHandle(
       entry.spec.type,
       entry.spec.data,
       (ev) => {
         const cur = this.#subs.get(key);
-        if (!cur || cur.gen !== gen || this.#closed) return;
+        if (cur !== entry || cur.gen !== gen || this.#closed || this.#ha !== ha) return;
+        markSubscribed();
         cur.spec.onEvent(ev);
       },
-      OPEN_MS,
+      this.timing.openMs,
     );
+
     const cur = this.#subs.get(key);
-    if (!cur || cur.gen !== gen || this.#closed || this.#ha !== ha) {
+    if (cur !== entry || cur.gen !== gen || this.#closed || this.#ha !== ha) {
       if (sub.result.success) void sub.unsubscribe();
       return;
     }
     if (!sub.result.success) {
-      // A single failing subscription does not drop the whole socket unless the socket itself closed.
+      // Retry failed subscriptions with backoff while the live socket stays up.
       this.services.log.warn(
         { connectionId: this.#row.id, sub: key, code: sub.result.code },
-        'home assistant live subscription failed',
+        'home assistant live subscription failed; retrying with backoff',
       );
+      if (ha.open) {
+        entry.retryBackoff =
+          entry.retryBackoff === null
+            ? this.timing.subRetryFirstMs
+            : Math.min(this.timing.subRetryMaxMs, entry.retryBackoff * 2);
+        entry.retryTimer = setTimeout(() => {
+          entry.retryTimer = null;
+          if (
+            !this.#closed &&
+            this.#subs.get(key) === entry &&
+            entry.gen === gen &&
+            this.#ha === ha &&
+            ha.open
+          ) {
+            void this.#attachSub(ha, key, entry);
+          }
+        }, entry.retryBackoff);
+        entry.retryTimer.unref?.();
+      }
       return;
     }
+    entry.retryBackoff = null;
     cur.handle = sub;
+    markSubscribed();
   }
 
   #markDown(): void {
@@ -351,10 +596,10 @@ class SharedHaConnection {
     const now = this.services.clock().getTime();
     const steady = this.#openedAt && now - this.#openedAt >= STEADY_MS;
     this.#backoff = steady
-      ? BACKOFF_FIRST_MS
+      ? this.timing.backoffFirstMs
       : this.#backoff === null
-        ? BACKOFF_FIRST_MS
-        : Math.min(BACKOFF_MAX_MS, this.#backoff * 2);
+        ? this.timing.backoffFirstMs
+        : Math.min(this.timing.backoffMaxMs, this.#backoff * 2);
     this.#openedAt = 0;
     this.#timer = setTimeout(() => {
       this.#timer = null;
@@ -364,19 +609,28 @@ class SharedHaConnection {
   }
 }
 
-const defaultOpener: HaOpener = (services, row, deadlineMs) =>
-  openHomeAssistant(services, row, deadlineMs, { maxPayload: HA_REGISTRY_MAX_BYTES });
+const defaultOpener: HaOpener = (services, row, deadlineMs, options) =>
+  openHomeAssistant(services, row, deadlineMs, options);
 
 /** Per-server pool managing one shared live Home Assistant socket per connection id. */
 export class HaLivePool {
   readonly #connections = new Map<string, SharedHaConnection>();
+  readonly #timing: PoolTiming;
   #stopLifecycle: (() => void) | null = null;
   #closed = false;
 
   constructor(
     private readonly services: Services,
     private readonly opener: HaOpener = defaultOpener,
+    options: HaLivePoolOptions = {},
   ) {
+    this.#timing = {
+      openMs: options.openMs ?? OPEN_MS,
+      backoffFirstMs: options.backoffFirstMs ?? BACKOFF_FIRST_MS,
+      backoffMaxMs: options.backoffMaxMs ?? BACKOFF_MAX_MS,
+      subRetryFirstMs: options.subRetryFirstMs ?? SUB_RETRY_FIRST_MS,
+      subRetryMaxMs: options.subRetryMaxMs ?? SUB_RETRY_MAX_MS,
+    };
     this.#stopLifecycle = onConnectionLifecycle(services, (event) => {
       if (event.type === 'tiers') return;
       const conn = this.#connections.get(event.connectionId);
@@ -393,7 +647,7 @@ export class HaLivePool {
   #getOrCreate(row: CatalogConnectionRow): SharedHaConnection {
     let conn = this.#connections.get(row.id);
     if (!conn) {
-      conn = new SharedHaConnection(this.services, this.opener, row);
+      conn = new SharedHaConnection(this.services, this.opener, this.#timing, row);
       this.#connections.set(row.id, conn);
     } else {
       conn.updateRow(row);
@@ -436,28 +690,65 @@ export class HaLivePool {
   }
 
   /**
-   * Sends a WebSocket command on the shared socket if one is open for `row`, or opens a short-lived socket
-   * with the 32 MiB registry limit if no consumer holds a live connection yet.
+   * Opens a short-lived socket of its own with the 32 MiB reply limit for bulk reads (registries,
+   * `get_entries`, `get_states`) and closes it when `fn` finishes so big replies never stall or
+   * drop triggers on the shared live socket.
+   */
+  async withReadSocket<T>(
+    row: CatalogConnectionRow,
+    timeoutMs: number,
+    fn: (ha: HaLive) => Promise<T>,
+  ): Promise<T> {
+    const ha = await this.opener(this.services, row, timeoutMs, { maxPayload: HA_REGISTRY_MAX_BYTES });
+    try {
+      return await fn(ha);
+    } finally {
+      ha.close();
+    }
+  }
+
+  /**
+   * Sends a WebSocket command on the shared socket if one is open for `row`, or opens a short-lived
+   * 4 MiB socket if no consumer holds a live connection yet. Verifies target fingerprint and honours
+   * backoff and `timeoutMs`.
    */
   async call(
     row: CatalogConnectionRow,
     type: string,
     data: Record<string, unknown> = {},
-    timeoutMs = OPEN_MS,
+    timeoutMs = this.#timing.openMs,
   ): Promise<HaResult> {
+    const expectedTarget = callTarget(row);
     const existing = this.#connections.get(row.id);
     if (existing) {
-      existing.updateRow(row);
-      return existing.call(type, data, timeoutMs);
+      return existing.call(type, data, timeoutMs, expectedTarget);
     }
+    const deadline = Date.now() + timeoutMs;
     let ha: HaLive;
+    let timedOut = false;
     try {
-      ha = await this.opener(this.services, row, timeoutMs);
+      const openPromise = this.opener(this.services, row, timeoutMs, { maxPayload: KIND_MAX_BYTES });
+      void openPromise.then(
+        (openedHa) => {
+          if (timedOut) openedHa.close();
+        },
+        () => undefined,
+      );
+      const opened = await waitWithTimeout(openPromise, timeoutMs);
+      if (opened.timedOut) {
+        timedOut = true;
+        return { success: false, code: 'timeout', message: 'Home Assistant did not answer in time.' };
+      }
+      ha = opened.value;
     } catch {
       return { success: false, code: 'unreachable', message: 'Home Assistant is not answering.' };
     }
     try {
-      return await ha.call(type, data, timeoutMs);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        return { success: false, code: 'timeout', message: 'Home Assistant did not answer in time.' };
+      }
+      return await ha.call(type, data, remaining);
     } finally {
       ha.close();
     }
@@ -468,12 +759,12 @@ export class HaLivePool {
     domain: string,
     service: string,
     serviceData: Record<string, unknown>,
-    timeoutMs = OPEN_MS,
+    timeoutMs = this.#timing.openMs,
   ): Promise<HaServiceCallResult> {
+    const expectedTarget = callTarget(row);
     const existing = this.#connections.get(row.id);
     if (existing) {
-      existing.updateRow(row);
-      return existing.callService(domain, service, serviceData, timeoutMs);
+      return existing.callService(domain, service, serviceData, timeoutMs, expectedTarget);
     }
     const res = await this.call(
       row,

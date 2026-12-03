@@ -19,6 +19,7 @@ import {
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
+import { callTarget } from '../connections/call-target';
 import { onConnectionLifecycle } from '../connections/lifecycle';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
@@ -287,9 +288,6 @@ const FLAP_MAX = 20;
 const FLAP_WINDOW_MS = 10 * 60_000;
 const TRIGGERS_SUB_KEY = 'triggers';
 
-const versionOf = (row: Pick<CatalogConnectionRow, 'credentialVersion' | 'updatedAt'>) =>
-  `${row.credentialVersion}:${row.updatedAt.getTime()}`;
-
 /** One Home Assistant connection's trigger subscription on the shared live socket pool. */
 class HomeFollower {
   #closed = false;
@@ -303,16 +301,27 @@ class HomeFollower {
   readonly #signedAt = new Map<string, number[]>();
   #watched: Map<string, Set<string>>;
   #key: string;
+  #row: CatalogConnectionRow;
 
   constructor(
     private readonly watch: SmartHomeTriggers,
     private readonly services: Services,
-    readonly row: CatalogConnectionRow,
+    row: CatalogConnectionRow,
     readonly version: string,
     watched: Map<string, Set<string>>,
   ) {
+    this.#row = row;
     this.#watched = watched;
     this.#key = [...watched.keys()].sort().join(',');
+  }
+
+  get row(): CatalogConnectionRow {
+    return this.#row;
+  }
+
+  /** Updates the cached connection row when only non-target metadata (such as an OAuth token refresh) changed. */
+  updateRow(row: CatalogConnectionRow): void {
+    this.#row = row;
   }
 
   start(): void {
@@ -468,7 +477,7 @@ export class SmartHomeTriggers {
     const wanted = new Map(rows.map((r) => [r.id, r]));
     for (const [id, f] of this.#followers) {
       const row = wanted.get(id);
-      if (!row || f.version !== versionOf(row)) {
+      if (!row || f.version !== callTarget(row)) {
         f.close();
         this.#followers.delete(id);
       }
@@ -477,9 +486,11 @@ export class SmartHomeTriggers {
     for (const row of rows) {
       const watched = this.#listened.home.get(row.id) ?? new Map();
       const f = this.#followers.get(row.id);
-      if (f) f.follow(watched);
-      else {
-        const follower = new HomeFollower(this, services, row, versionOf(row), watched);
+      if (f) {
+        f.updateRow(row);
+        f.follow(watched);
+      } else {
+        const follower = new HomeFollower(this, services, row, callTarget(row), watched);
         this.#followers.set(row.id, follower);
         follower.start();
       }
