@@ -42,7 +42,7 @@ import {
   fixtureBankAnswers,
   fixtureCanAnswer,
 } from './financeFixtureAnswers';
-import { fixtureSaveLink, seedBankLinks } from './financeFixtureBankLink';
+import { fixtureLinksAnswer, fixtureSaveLink, seedBankLinks } from './financeFixtureBankLink';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
 import {
@@ -1449,7 +1449,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         return json({ ok: true });
       // The bank link, from financeFixtureBankLink.ts.
       case f.bankLinks.id:
-        return json({ links: links.links, diskEncrypted: false });
+        return json(fixtureLinksAnswer(links));
       case f.bankLinkSave.id: {
         const b = await body<{ clientId: string; linkId?: string }>(req);
         return json(fixtureSaveLink(world, links, b, Date.now()));

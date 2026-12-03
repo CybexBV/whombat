@@ -6,6 +6,7 @@ import type {
   BankLinkBehind,
   FinanceBankLink,
   FinanceBankLinkAccount,
+  FinanceBankLinks,
   FinanceTodoBankLink,
 } from '@whombat/core';
 import { today } from './parts';
@@ -28,6 +29,23 @@ function dayOf(at: string): string {
   return today(new Date(at));
 }
 
+/**
+ * What Settings → Finance shows of the bank link: its group while there is a link or the box is in the pilot, and Link
+ * your bank only in the pilot. Links made already show either way.
+ */
+export function settingsShows(links: Pick<FinanceBankLinks, 'links' | 'pilot'> | undefined) {
+  const pilot = links?.pilot === true;
+  return { group: pilot || (links?.links.length ?? 0) > 0, add: pilot };
+}
+
+/** The disk warning's words: none once the disk is known to be encrypted, and a warning while it can't be told. */
+export function diskWarning(
+  diskEncrypted: boolean | null | undefined,
+): 'fin.link.disk' | 'fin.link.diskUnknown' | null {
+  if (diskEncrypted === true) return null;
+  return diskEncrypted === false ? 'fin.link.disk' : 'fin.link.diskUnknown';
+}
+
 export type LinkTone = 'ok' | 'warn' | 'off';
 
 /** How one account's dot looks: amber when it waits for the owner, grey when it is left alone or not read yet. */
@@ -37,12 +55,21 @@ export function accountTone(a: FinanceBankLinkAccount): LinkTone {
   return 'off';
 }
 
-/** Why an account is behind and what fills its days: one or two short sentences. */
+/**
+ * Why an account is behind and what fills its days: one or two short sentences. A statement file fills the days after
+ * the last one in, except where the fix is elsewhere: a consent to renew, Ponto's own connection to the bank, or an
+ * import that didn't finish.
+ */
 export function behindWords(behind: BankLinkBehind, through: string | null, w: LinkWords): string {
   const why = w.t(`fin.link.why.${behind}`);
-  if (behind === 'consent') return why;
+  if (behind === 'consent' || behind === 'stale' || behind === 'unfinished') return why;
   const fix = through ? w.t('fin.link.fix', { date: w.day(through) }) : w.t('fin.link.fixNoDate');
   return `${why} ${fix}`;
+}
+
+/** What a behind account's To do row offers: Ponto for what is fixed there, the statement import for the rest. */
+function behindAction(behind: BankLinkBehind): LinkTodoAction {
+  return behind === 'consent' || behind === 'stale' ? 'ponto' : 'import';
 }
 
 /** Where one account stands, as its row's line. */
@@ -61,12 +88,35 @@ export function accountWords(a: FinanceBankLinkAccount, w: LinkWords): string {
   }
 }
 
+/**
+ * Whether a consent ended on the date given: a bank can end one before the date Ponto expected, and then it ended
+ * without a date the words can name.
+ */
+function endedOn(consentEndsAt: string | null, now: number): string | null {
+  return consentEndsAt && Date.parse(consentEndsAt) <= now ? consentEndsAt : null;
+}
+
 /** The bank's consent, when it ends soon or ended; nothing while it is far off. */
-export function consentWords(a: Pick<FinanceBankLinkAccount, 'consent' | 'consentEndsAt'>, w: LinkWords) {
-  if (!a.consentEndsAt) return null;
-  if (a.consent === 'ending') return w.t('fin.link.consentEnds', { date: w.day(dayOf(a.consentEndsAt)) });
-  if (a.consent === 'ended') return w.t('fin.link.consentEnded', { date: w.day(dayOf(a.consentEndsAt)) });
+export function consentWords(
+  a: Pick<FinanceBankLinkAccount, 'consent' | 'consentEndsAt'>,
+  w: LinkWords,
+  now = Date.now(),
+): string | null {
+  if (a.consent === 'ended') {
+    const ended = endedOn(a.consentEndsAt, now);
+    return ended
+      ? w.t('fin.link.consentEnded', { date: w.day(dayOf(ended)) })
+      : w.t('fin.link.consentEndedNoDate');
+  }
+  if (a.consent === 'ending' && a.consentEndsAt)
+    return w.t('fin.link.consentEnds', { date: w.day(dayOf(a.consentEndsAt)) });
   return null;
+}
+
+/** The first day the link brings in when it started without a statement before it: the days before come from a file. */
+export function fromWords(a: Pick<FinanceBankLinkAccount, 'from' | 'status'>, w: LinkWords): string | null {
+  if (!a.from || a.status === 'not_in_books') return null;
+  return w.t('fin.link.acct.from', { date: w.day(a.from) });
 }
 
 /** The account in the books a link covers for this bank account, if any. */
@@ -89,6 +139,8 @@ export interface LinkTodoRow {
   title: string;
   line: string;
   action: LinkTodoAction;
+  /** The business a statement imported from this row goes to. */
+  administrationId?: string;
 }
 
 /** To do's rows for one link that needs the owner: what keeps it from reading, its consent, each account behind. */
@@ -97,19 +149,19 @@ export function linkTodoRows(
   w: LinkWords & { iban: (iban: string) => string },
 ): LinkTodoRow[] {
   const rows: LinkTodoRow[] = [];
-  if (link.problem === 'refused' || link.problem === 'can_pay')
+  if (link.problem)
     rows.push({
       key: `${link.linkId}:problem`,
       title: w.t(`fin.todo.link.${link.problem}`),
       line: w.t(`fin.todo.link.${link.problem}Line`),
-      action: 'settings',
+      action: link.problem === 'unavailable' ? 'ponto' : 'settings',
     });
-  if (link.consent && link.consentEndsAt) {
-    const date = w.day(dayOf(link.consentEndsAt));
+  if (link.consent === 'ended' || (link.consent === 'ending' && link.consentEndsAt)) {
+    const date = link.consentEndsAt ? w.day(dayOf(link.consentEndsAt)) : null;
     rows.push({
       key: `${link.linkId}:consent`,
-      title: w.t(`fin.todo.link.${link.consent}`, { date }),
-      line: w.t(`fin.todo.link.${link.consent}Line`, { date }),
+      title: w.t(`fin.todo.link.${link.consent}`, date ? { date } : undefined),
+      line: date ? w.t(`fin.todo.link.${link.consent}Line`, { date }) : w.t('fin.todo.link.endedLineNoDate'),
       action: 'ponto',
     });
   }
@@ -118,7 +170,8 @@ export function linkTodoRows(
       key: `${link.linkId}:${b.bankAccountId}`,
       title: w.t('fin.todo.link.behind', { account: [w.iban(b.iban), b.name].filter(Boolean).join(' · ') }),
       line: behindWords(b.behind, b.through, w),
-      action: 'import',
+      action: behindAction(b.behind),
+      administrationId: b.administrationId,
     });
   return rows;
 }

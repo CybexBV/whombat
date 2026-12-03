@@ -1,5 +1,5 @@
 {
-  "id": "a1b02d26-f862-40ee-98e8-3967084a70f4",
+  "id": "f342e50c-f982-4f15-afac-9e0c741aa456",
   "prevId": "6a8f87cd-da5d-40c2-8054-81f1c5169520",
   "version": "7",
   "dialect": "postgresql",
@@ -14535,6 +14535,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "fetched_at": {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_day": {
+          "name": "start_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_closing": {
+          "name": "start_closing",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "last_read_at": {
           "name": "last_read_at",
           "type": "timestamp with time zone",
@@ -14640,6 +14658,12 @@
         "problem": {
           "name": "problem",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "problem_since": {
+          "name": "problem_since",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -16916,6 +16940,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "bank_link_pilot": {
+          "name": "bank_link_pilot",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {},

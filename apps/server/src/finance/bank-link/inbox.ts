@@ -6,7 +6,8 @@
  */
 import type { FinanceBankLink, NeedsYouItem } from '@whombat/core';
 import { type ServerMessageKey, tpServer, tServer } from '../../i18n/catalog';
-import { BEHIND_SAYS_AFTER_MS, linkNeeds } from './views';
+import { CONSENT_ENDING_DAYS } from './schedule';
+import { behindTooLong, endedOn, linkNeeds } from './views';
 
 /** Suffix of a bank link item's ref id (`<adminId>:bank_link`). */
 export const BANK_LINK_SUFFIX = ':bank_link';
@@ -46,48 +47,59 @@ export function bankLinkGroups(
         since: g.since < was.since ? g.since : was.since,
       });
   };
-  const needs = new Map(linkNeeds(views, now).map((n) => [n.linkId, n]));
+  // Never later than now: an item's time says since when it needs the owner.
+  const at = (...ds: (string | null | undefined)[]) => {
+    const d = ds.find((x): x is string => typeof x === 'string');
+    return d && Date.parse(d) < now.getTime() ? new Date(d) : now;
+  };
   for (const link of views) {
-    const need = needs.get(link.id);
-    if (!need) continue;
-    for (const adminId of need.administrationIds) {
-      const business = names.get(adminId) ?? '';
-      const own = link.accounts.filter((a) => a.administrationId === adminId);
-      const at = (d: string | null | undefined) => (d ? new Date(d) : now);
-      if (need.problem) offer({ adminId, business, reason: 'problem', count: 1, since: at(link.lastReadAt) });
-      const ended = own.filter((a) => a.consent === 'ended');
-      const ending = own.filter((a) => a.consent === 'ending');
-      if (ended.length > 0)
-        offer({ adminId, business, reason: 'ended', count: 1, since: at(ended[0]?.consentEndsAt) });
-      const behind = own.filter(
-        (a) =>
-          a.status === 'behind' &&
-          a.behind !== 'consent' &&
-          a.behindSince !== null &&
-          now.getTime() - Date.parse(a.behindSince) > BEHIND_SAYS_AFTER_MS,
-      );
-      if (behind.length > 0)
-        offer({
-          adminId,
-          business,
-          reason: 'behind',
-          count: behind.length,
-          since: new Date(Math.min(...behind.map((a) => Date.parse(a.behindSince as string)))),
-        });
-      if (ending.length > 0) {
-        const ends = Math.min(...ending.map((a) => Date.parse(a.consentEndsAt ?? '') || now.getTime()));
-        offer({
-          adminId,
-          business,
-          reason: 'ending',
-          count: 1,
-          since: new Date(Math.min(ends - 15 * 86_400_000, now.getTime())),
-        });
+    for (const need of linkNeeds([link], now)) {
+      for (const adminId of need.administrationIds) {
+        const business = names.get(adminId) ?? '';
+        const own = link.accounts.filter((a) => a.administrationId === adminId);
+        if (need.problem)
+          offer({
+            adminId,
+            business,
+            reason: 'problem',
+            count: 1,
+            since: at(link.problemSince, link.lastReadAt),
+          });
+        const ended = own.filter((a) => a.consent === 'ended');
+        const ending = own.filter((a) => a.consent === 'ending');
+        if (ended.length > 0)
+          offer({
+            adminId,
+            business,
+            reason: 'ended',
+            count: 1,
+            since: at(...ended.map((a) => endedOn(a, now)), ended[0]?.behindSince, link.lastReadAt),
+          });
+        const behind = behindTooLong(own, now);
+        if (behind.length > 0)
+          offer({
+            adminId,
+            business,
+            reason: 'behind',
+            count: behind.length,
+            since: new Date(Math.min(...behind.map((a) => Date.parse(a.behindSince as string)))),
+          });
+        if (ending.length > 0) {
+          const ends = Math.min(...ending.map((a) => Date.parse(a.consentEndsAt ?? '') || now.getTime()));
+          offer({
+            adminId,
+            business,
+            reason: 'ending',
+            count: 1,
+            since: new Date(Math.min(ends - CONSENT_ENDING_DAYS * 86_400_000, now.getTime())),
+          });
+        }
       }
     }
   }
   return [...best.values()].sort(
-    (a, b) => a.since.getTime() - b.since.getTime() || a.adminId.localeCompare(b.adminId),
+    (a, b) =>
+      a.since.getTime() - b.since.getTime() || (a.adminId < b.adminId ? -1 : a.adminId > b.adminId ? 1 : 0),
   );
 }
 

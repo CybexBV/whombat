@@ -1,0 +1,390 @@
+/**
+ * The bank link as the owner and support meet it (docs/architecture/finance.md, “The bank link”): a new link only on a
+ * box in the pilot and once per integration, the owner's alone; To do and the Inbox per business and per app version;
+ * closing a month the link may still bring lines into; what support counts; open screens that follow; and one transfer
+ * a statement file and the link date a day apart, never held twice. Needs Postgres: these read and write the link's
+ * rows, statements and journal through the commit pipeline, as the routes and the hourly round do.
+ */
+import { randomBytes } from 'node:crypto';
+import { newId, type RealtimeEvent } from '@whombat/core';
+import { FINANCE_BANK_LINK_MINOR } from '@whombat/protocol/session';
+import { eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { addTestMember } from '../channels/testing';
+import { financeBankLines, financeCounterparties, financeProposals } from '../db/schema/index';
+import { rootAnswer } from '../managed/root-socket';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import type { Services } from '../services';
+import { AS_OWNER, bankLinkWorld, camt, entry, line } from '../test/bank-link';
+import { useTestServer } from '../test/harness';
+import { sessionFor } from '../test/tokens';
+import { financeBankLinkReaderFor } from './bank-link/reader';
+import { financeApproveProposal, financeCreateProposal } from './commands/booking';
+import { normalizeCounterpartyName } from './counterparties';
+import { createWaitingReminderRefresher, financeAnswerFor } from './inbox';
+
+const t = useTestServer({ seed: true, app: true });
+const w = bankLinkWorld(t);
+
+beforeAll(() => w.start());
+
+/** What the bus carried to the owner while `run` ran. */
+async function published(run: () => Promise<unknown>): Promise<RealtimeEvent[]> {
+  const seen: RealtimeEvent[] = [];
+  const stop = t.services.bus.onFrame((frame) => {
+    if (frame.topic === `me:${IDS.mara}`) seen.push(frame.event);
+  });
+  try {
+    await run();
+    await t.services.background.settle();
+  } finally {
+    stop();
+  }
+  return seen;
+}
+
+const bankChanged = (events: RealtimeEvent[]) =>
+  events.some((e) => e.type === 'finance.changed' && (e as { areas: string[] }).areas.includes('bank'));
+
+describe('the bank link for the owner', () => {
+  it('makes a new link only on a box in the pilot, while links made already keep reading', async () => {
+    const s = await w.setup('Pilot link');
+    await w.pilot(false);
+    try {
+      expect((await w.call('GET', '/bank-links')).json()).toMatchObject({ pilot: false });
+      s.ponto.clients.set('client-8001', 'secret-8001');
+      const refused = await w.call('PUT', '/bank-links', {
+        provider: 'ponto',
+        clientId: 'client-8001',
+        clientSecret: 'secret-8001',
+      });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error.details.code).toBe('bank_link_pilot_off');
+      s.ponto.book(s.account.id, line('tx-1', '2026-11-21', '5.00'));
+      s.account.balance = '1005.00';
+      expect(await w.read(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ lines: 1 });
+      const report = await rootAnswer(
+        t.services,
+        'GET',
+        `/finance/bank-links?burrowId=${TEST_BURROW_ID}`,
+        {},
+      );
+      expect(report.body).toMatchObject({ pilot: false });
+    } finally {
+      await w.pilot(true);
+    }
+    expect((await w.call('GET', '/bank-links')).json()).toMatchObject({ pilot: true });
+  });
+
+  it('links one integration once', async () => {
+    const s = await w.setup('Twice link');
+    const again = await w.call('PUT', '/bank-links', {
+      provider: 'ponto',
+      clientId: s.clientId,
+      clientSecret: `secret-${s.clientId.slice(-4)}`,
+    });
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error.details.code).toBe('bank_link_twice');
+  });
+
+  it('answers only the owner', async () => {
+    const s = await w.setup('Owner only link');
+    const member = await addTestMember(t, 'Noor', 'work', IDS.mara);
+    const cookie = (await sessionFor(t.services, member)).cookie;
+    const asMember = [
+      await w.call('GET', '/bank-links', undefined, cookie),
+      await w.call('PUT', '/bank-links', { provider: 'ponto', clientId: 'x', clientSecret: 'y' }, cookie),
+      await w.call('POST', `/bank-links/${s.linkId}/read`, undefined, cookie),
+      await w.call('DELETE', `/bank-links/${s.linkId}`, undefined, cookie),
+    ];
+    for (const res of asMember) {
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.details.code).toBe('owner_only');
+    }
+  });
+
+  it('leaves the link out of To do for an older app, and gives its Inbox item no place to open there', async () => {
+    const s = await w.setup('Older app link');
+    s.ponto.book(s.account.id, line('tx-a', '2026-11-21', '40.00'));
+    s.account.balance = '1040.01';
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    expect(await w.todoLinks(s.adminId, '2026-12-01T12:00:00.000Z', FINANCE_BANK_LINK_MINOR)).toHaveLength(1);
+    expect(
+      await w.todoLinks(s.adminId, '2026-12-01T12:00:00.000Z', FINANCE_BANK_LINK_MINOR - 1),
+    ).toBeUndefined();
+    const item = await w.inboxItem(s.adminId, '2026-12-01T12:00:00.000Z');
+    expect(item?.href).toBeDefined();
+    const older = (await financeAnswerFor(
+      t.services,
+      'home.overview',
+      { needsYou: [item] },
+      FINANCE_BANK_LINK_MINOR - 1,
+    )) as { needsYou: { href?: string; actions: { kind: string }[] }[] };
+    expect(older.needsYou[0]?.href).toBeUndefined();
+    expect(older.needsYou[0]?.actions.some((a) => a.kind === 'open')).toBe(false);
+  });
+
+  it('tells each business only about its own accounts', async () => {
+    const s = await w.setup('First business');
+    const other = await w.administration('Second business');
+    const otherIban = w.nextIban();
+    const otherAccount = await w.bankAccount(other, otherIban);
+    s.ponto.account({
+      id: 'acc-other',
+      iban: otherIban,
+      balance: '0.00',
+      synchronizedAt: s.account.synchronizedAt,
+    });
+    // The first business's account doesn't add up; the second's is fine.
+    s.ponto.book(s.account.id, line('tx-a', '2026-11-21', '40.00'));
+    s.account.balance = '1040.01';
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z', otherAccount)).toMatchObject({
+      status: 'current',
+    });
+    const first = await w.todoLinks(s.adminId, '2026-12-01T12:00:00.000Z');
+    expect(first?.[0]?.behind).toMatchObject([{ administrationId: s.adminId }]);
+    expect(await w.todoLinks(other, '2026-12-01T12:00:00.000Z')).toEqual([]);
+    expect(await w.inboxItem(other, '2026-12-01T12:00:00.000Z')).toBeUndefined();
+  });
+
+  it('asks before closing a month the link may still bring lines into', async () => {
+    const s = await w.setup('Closing link');
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    const close = (body?: unknown) =>
+      w.call('POST', `/administrations/${s.adminId}/periods/2026-11/close`, body);
+    const refused = await close();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.details).toMatchObject({
+      code: 'bank_link_behind_month',
+      through: '2026-11-25',
+    });
+    const closed = await close({ evenIfLinkBehind: true });
+    expect(closed.statusCode, closed.body).toBe(200);
+    // A month the link is past closes without asking.
+    const october = await w.call('POST', `/administrations/${s.adminId}/periods/2026-10/close`);
+    expect(october.statusCode, october.body).toBe(200);
+  });
+
+  it('shows support its state, the whole read’s totals and the first month’s counts, never an amount or an IBAN', async () => {
+    const s = await w.setup('Link counted');
+    const second = w.nextIban();
+    const secondAccount = await w.bankAccount(s.adminId, second);
+    await w.importCamt(
+      s.adminId,
+      camt(
+        second,
+        'Link counted-2',
+        ['2026-11-20', '2026-11-20'],
+        ['0.00', '10.00'],
+        entry('10.00', 'CRDT', '2026-11-20', 'LC-1', 'Start'),
+      ),
+    );
+    s.ponto.account({
+      id: 'acc-second',
+      iban: second,
+      balance: '20.00',
+      synchronizedAt: s.account.synchronizedAt,
+    });
+    s.ponto.book('acc-second', line('tx-s', '2026-11-24', '10.00'));
+    s.ponto.book(
+      s.account.id,
+      line('tx-1', '2026-11-22', '-48.40'),
+      line('tx-2', '2026-11-23', '-12.10'),
+      line('tx-3', '2026-11-24', '-1.00'),
+    );
+    s.account.balance = '938.50';
+
+    // Invoices: INV-2 posted before the lines came in, INV-1 after, INV-3 only a draft.
+    const cpId = newId('financeCounterparty');
+    await t.services.db.insert(financeCounterparties).values({
+      id: cpId,
+      burrowId: TEST_BURROW_ID,
+      name: 'Voorbeeld Leverancier',
+      nameNorm: normalizeCounterpartyName('Voorbeeld Leverancier'),
+      ibans: [],
+      createdAt: new Date('2026-11-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-11-01T00:00:00.000Z'),
+    });
+    const ref = (n: string) => `${cpId}:${n}`;
+    const pl = (accountCode: string, debit: number, credit: number, itemRef: string | null = null) => ({
+      accountCode,
+      debit,
+      credit,
+      description: 'Voorbeeld',
+      vatCode: 'none',
+      vatRate: null,
+      vatBase: null,
+      sourceCurrency: null,
+      sourceAmount: null,
+      fxRate: null,
+      fxSource: null,
+      counterpartyId: itemRef ? cpId : null,
+      itemRef,
+      documentId: null,
+      bankLineId: null,
+    });
+    const invoice = async (n: string, at: string, post: boolean) => {
+      const as = { ...AS_OWNER, now: new Date(at) };
+      const made = await t.services.pipeline.commit(
+        financeCreateProposal,
+        {
+          administrationId: s.adminId,
+          kind: 'purchase',
+          entryDate: '2026-11-15',
+          description: `Factuur ${n}`,
+          invoiceNumber: n,
+          lines: [pl('4100', 1_000, 0), pl('1600', 0, 1_000, ref(n))],
+        },
+        as,
+      );
+      if (made.status !== 'ok') throw new Error(`proposal ${made.status}`);
+      if (!post) return;
+      const posted = await t.services.pipeline.commit(
+        financeApproveProposal,
+        {
+          proposalId: made.result.id,
+          expectedVersion: made.result.version,
+          idempotencyKey: `k_${randomBytes(8).toString('hex')}`,
+        },
+        as,
+      );
+      if (posted.status !== 'ok') throw new Error(`approval ${posted.status}`);
+    };
+    await invoice('INV-2', '2026-11-29T09:00:00.000Z', true);
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    await invoice('INV-1', '2026-12-01T09:00:00.000Z', true);
+    await invoice('INV-3', '2026-12-01T10:00:00.000Z', false);
+    for (const [tx, n] of [
+      ['tx-1', 'INV-1'],
+      ['tx-2', 'INV-2'],
+      ['tx-3', 'INV-3'],
+    ] as const) {
+      const [bankLine] = await t.services.db
+        .select({ id: financeBankLines.id })
+        .from(financeBankLines)
+        .where(eq(financeBankLines.providerTxId, tx));
+      if (!bankLine) throw new Error(`${tx} not stored`);
+      await t.services.db.insert(financeProposals).values({
+        id: newId('financeProposal'),
+        burrowId: TEST_BURROW_ID,
+        adminId: s.adminId,
+        kind: 'bank',
+        status: 'draft',
+        entryDate: '2026-11-22',
+        description: 'Voorbeeld',
+        bankLineId: bankLine.id,
+        lines: [pl('1600', 1_000, 0, ref(n))] as never,
+        madeBy: 'person',
+        createdAt: new Date('2026-12-02T09:00:00.000Z'),
+        updatedAt: new Date('2026-12-02T09:00:00.000Z'),
+      });
+    }
+
+    const answer = await rootAnswer(t.services, 'GET', `/finance/bank-links?burrowId=${TEST_BURROW_ID}`, {});
+    expect(answer.status).toBe(200);
+    const body = answer.body as { links: { id: string; accounts: unknown[] }[]; months: unknown[] };
+    // Both accounts' lines, over the whole read.
+    expect(body.links.find((l) => l.id === s.linkId)).toMatchObject({
+      problem: null,
+      lastStored: { statements: 4, lines: 4, balance: 'booked' },
+    });
+    expect(secondAccount).toBeTruthy();
+    expect(body.months).toContainEqual(expect.objectContaining({ month: '2026-11', paidBeforeBooked: 1 }));
+    const text = JSON.stringify(body);
+    for (const secret of [s.iban, second, '48.40', '4840', `secret-${s.clientId.slice(-4)}`, s.clientId])
+      expect(text).not.toContain(secret);
+  });
+
+  it('tells open screens when the link was read, and the hourly round when what it needs of the owner changed', async () => {
+    const s = await w.setup('Link screens');
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    // Nothing the owner sees changed, but *Read now* says it read.
+    const reader = financeBankLinkReaderFor(t.services);
+    expect(bankChanged(await published(() => w.read(s, '2026-11-30T09:05:00.000Z')))).toBe(false);
+    expect(
+      bankChanged(
+        await published(() => reader.readLink(s.linkId, new Date('2026-11-30T09:10:00.000Z'), true)),
+      ),
+    ).toBe(true);
+
+    // The account goes behind; a day later, with no command, the hourly round tells the Inbox and Finance.
+    s.account.balance = '1000.01';
+    await w.read(s, '2026-11-30T15:00:00.000Z');
+    const round = createWaitingReminderRefresher();
+    const at = (iso: string): Services => ({ ...t.services, clock: () => new Date(iso) });
+    await round(at('2026-11-30T16:00:00.000Z'));
+    const events = await published(() => round(at('2026-12-01T16:00:00.000Z')));
+    expect(bankChanged(events)).toBe(true);
+    expect(events.some((e) => e.type === 'home.changed')).toBe(true);
+  });
+
+  it('never holds the 23:05 UTC transfer twice, whichever source came first', async () => {
+    // The link first: Ponto has it on the 25th (Brussels), a statement file on the 24th as the bank wrote it.
+    const s = await w.setup('Transfer link first');
+    s.ponto.book(s.account.id, line('tx-t', '2026-11-24T23:05:00.000Z', '-50.00'));
+    s.account.balance = '950.00';
+    expect(await w.read(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ lines: 1 });
+    const file = await w.previewCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Transfer link first-F',
+        ['2026-11-21', '2026-11-24'],
+        ['1000.00', '950.00'],
+        entry('50.00', 'DBIT', '2026-11-24', 'TR-1', 'Overboeking'),
+      ),
+    );
+    expect(file.preview.problems).toContainEqual(
+      expect.objectContaining({ code: 'unclear_repeat', blocking: true }),
+    );
+
+    // The file first: the link's first day after it holds the same transfer, a day on.
+    const f = await w.setup('Transfer file first');
+    await w.importCamt(
+      f.adminId,
+      camt(
+        f.iban,
+        'Transfer file first-F',
+        ['2026-11-21', '2026-11-24'],
+        ['1000.00', '950.00'],
+        entry('50.00', 'DBIT', '2026-11-24', 'TR-2', 'Overboeking'),
+      ),
+    );
+    f.ponto.book(f.account.id, line('tx-t', '2026-11-24T23:05:00.000Z', '-50.00'));
+    f.account.balance = '950.00';
+    expect(await w.read(f, '2026-11-30T09:00:00.000Z')).toMatchObject({ lines: 0 });
+    expect(await w.linkLines(f.bankAccountId)).toEqual([]);
+    expect(await w.accountOf(f, '2026-11-30T09:00:00.000Z')).toMatchObject({ status: 'behind' });
+
+    // A file over days the link brought: refused with its own code.
+    const o = await w.setup('Transfer overlap');
+    o.ponto.book(o.account.id, line('tx-1', '2026-11-24', '5.00'));
+    o.account.balance = '1005.00';
+    await w.read(o, '2026-11-30T09:00:00.000Z');
+    const over = await w.previewCamt(
+      o.adminId,
+      camt(
+        o.iban,
+        'Transfer overlap-F',
+        ['2026-11-24', '2026-11-24'],
+        ['1000.00', '1005.00'],
+        entry('5.00', 'CRDT', '2026-11-24', 'OV-1', 'Vijf'),
+      ),
+    );
+    expect(over.preview.problems).toContainEqual(
+      expect.objectContaining({ code: 'unclear_repeat', blocking: true }),
+    );
+    expect(await w.linkLines(o.bankAccountId)).toEqual(['tx-1']);
+  });
+
+  it('forgets a link and its credentials, keeping what it brought in', async () => {
+    const s = await w.setup('Link removed');
+    s.ponto.book(s.account.id, line('tx-1', '2026-11-22', '5.00'));
+    s.account.balance = '1005.00';
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    expect((await w.call('DELETE', `/bank-links/${s.linkId}`)).statusCode).toBe(200);
+    expect((await w.call('GET', '/bank-links')).json().links).toEqual([]);
+    expect(await w.linkLines(s.bankAccountId)).toEqual(['tx-1']);
+  });
+});

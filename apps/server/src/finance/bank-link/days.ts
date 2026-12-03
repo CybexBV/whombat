@@ -7,7 +7,8 @@
  * A line's day is the Brussels day the bank booked it on (its `executionDate`); the lines of a day are in the order of
  * their booking time, then Ponto's id, so two reads of a day give one order. The provider's id goes in its own field,
  * never in the line's identity. The bank's own reference stays apart too (`providerRef`) until it is known to be the
- * same as the `AcctSvcrRef` of the bank's statement files (`PONTO_REFERENCE_IS_BANKS`).
+ * same as the `AcctSvcrRef` of the bank's statement files (`PONTO_REFERENCE_IS_BANKS`); each archived file says which
+ * it was read with, so a file reads back the same after the switch changes.
  */
 import type { FinanceDate } from '@whombat/core';
 import {
@@ -25,8 +26,9 @@ import { brusselsDay } from './schedule';
 /**
  * Whether Ponto's `internalReference` is the bank's own reference, as the bank's statement files give it
  * (`AcctSvcrRef`). Not known until it is compared on a real account for a month: until then a line from the link carries
- * no bank reference, so a statement file over the link's days is refused by the import's guards rather than taken for
- * other lines. Set it when that comparison shows they are the same.
+ * no bank reference, so a statement file over the link's days is refused (`../bank/mixed-sources.ts`) rather than taken
+ * for other lines. Set it when that comparison shows they are the same; files stored before keep the choice they were
+ * read with (`envelope.ts`).
  */
 export const PONTO_REFERENCE_IS_BANKS = false;
 
@@ -75,9 +77,31 @@ export function readLines(
   return { lines: lines.sort(byBooking), unreadable };
 }
 
+/** By booking time, then Ponto's id: plain code-unit order, the same on every box whatever its locale. */
+const plain = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 function byBooking(a: LinkLine, b: LinkLine): number {
-  const at = (a.tx.executionDate ?? '').localeCompare(b.tx.executionDate ?? '');
-  return at !== 0 ? at : a.tx.id.localeCompare(b.tx.id);
+  return plain(a.tx.executionDate ?? '', b.tx.executionDate ?? '') || plain(a.tx.id, b.tx.id);
+}
+
+/**
+ * The sum of Ponto's lines not booked yet, each once, in the account's currency: they may have no day yet, so none is
+ * needed. Null when one can't be read so (another currency, an amount it can't read): then the sum isn't known.
+ */
+export function pendingSum(transactions: readonly PontoTransaction[], currency: string): number | null {
+  const exponent = knownCurrencyExponent(currency);
+  if (exponent === null) return null;
+  const ids = new Set<string>();
+  const amounts: { amount: number }[] = [];
+  for (const tx of transactions) {
+    if (ids.has(tx.id)) continue;
+    ids.add(tx.id);
+    const amount =
+      tx.amount !== null && tx.currency === currency ? decimalToMinor(tx.amount, exponent) : null;
+    if (amount === null) return null;
+    amounts.push({ amount });
+  }
+  return sumOf(amounts);
 }
 
 /** The sum of some lines, or null past what Whombat counts to the cent. */
@@ -99,6 +123,7 @@ function entryOf(
   currency: string,
   seen: { lines: Map<string, number>; movements: Map<string, number> },
   position: number,
+  referenceIsBanks: boolean,
 ): CamtEntry {
   const t = l.tx;
   const counterparty = normalizeIban(t.counterpartReference);
@@ -107,7 +132,7 @@ function entryOf(
     bookingDate: l.day,
     valueDate: l.valueDay,
     amount: l.amount,
-    bankReference: PONTO_REFERENCE_IS_BANKS ? clip(t.internalReference, 80) : null,
+    bankReference: referenceIsBanks ? clip(t.internalReference, 80) : null,
     endToEndId: e2e,
     counterpartyIban: counterparty && isValidIban(counterparty) ? counterparty : null,
     description: clip(t.remittanceInformation ?? t.description ?? t.additionalInformation ?? '', 500) ?? '',
@@ -136,7 +161,8 @@ function entryOf(
 
 /**
  * The statements of the days `from`…`through` (only days with lines), each opening at the closing of the one before,
- * the first at `opening`; null when a sum goes past what Whombat counts to the cent.
+ * the first at `opening`; null when a sum goes past what Whombat counts to the cent. `referenceIsBanks` says whether
+ * Ponto's `internalReference` is taken as the bank's own reference (the switch's value when the days were read).
  */
 export function dayStatements(
   iban: string,
@@ -145,6 +171,7 @@ export function dayStatements(
   from: FinanceDate,
   through: FinanceDate,
   opening: number,
+  referenceIsBanks: boolean,
 ): CamtStatement[] | null {
   const byDay = new Map<FinanceDate, LinkLine[]>();
   for (const l of lines)
@@ -154,7 +181,7 @@ export function dayStatements(
   for (const day of [...byDay.keys()].sort()) {
     const own = byDay.get(day) as LinkLine[];
     const seen = { lines: new Map<string, number>(), movements: new Map<string, number>() };
-    const entries = own.map((l, i) => entryOf(l, iban, currency, seen, i + 1));
+    const entries = own.map((l, i) => entryOf(l, iban, currency, seen, i + 1, referenceIsBanks));
     const total = sumOf([{ amount: running }, ...entries]);
     if (total === null) return null;
     statements.push({

@@ -20,8 +20,9 @@ export type BankLinkProvider = z.infer<typeof BankLinkProvider>;
 
 /**
  * What keeps a whole link from reading: `refused`, the provider refused the client ID and secret (the integration was
- * deleted or its secret made again); `can_pay`, the integration may also start payments, so the box doesn't use it;
- * `unavailable`, the provider didn't answer (tried again at its next read).
+ * deleted or its secret made again); `can_pay`, the integration isn't proven to only read (it may also start payments),
+ * so the box doesn't use it; `unavailable`, the provider didn't answer (tried again 30 minutes on; after a day it needs
+ * the owner).
  */
 export const BankLinkProblem = z.enum(['refused', 'can_pay', 'unavailable']);
 export type BankLinkProblem = z.infer<typeof BankLinkProblem>;
@@ -38,9 +39,20 @@ export type BankLinkAccountStatus = z.infer<typeof BankLinkAccountStatus>;
  * Why an account is behind: `balance`, the bank's balance and the lines didn't add up, so a line is missing (a statement
  * file fills the days); `overlap`, the days overlap a statement imported before in a way Whombat can't tell apart;
  * `unreadable`, the provider's answer had a line Whombat can't read as the account's (another currency, a missing day);
- * `consent`, the bank's consent ended and the provider stopped reading the bank.
+ * `consent`, the bank's consent ended and the provider stopped reading the bank; `stale`, the provider hasn't fetched
+ * from the bank for over two days, or its last fetch failed; `gone`, the provider stopped giving an account the link
+ * brought days for; `unfinished`, the last statement imported for the account didn't finish, so the link can't start
+ * after it.
  */
-export const BankLinkBehind = z.enum(['balance', 'overlap', 'unreadable', 'consent']);
+export const BankLinkBehind = z.enum([
+  'balance',
+  'overlap',
+  'unreadable',
+  'consent',
+  'stale',
+  'gone',
+  'unfinished',
+]);
 export type BankLinkBehind = z.infer<typeof BankLinkBehind>;
 
 /** The bank's consent for one account: `ending` from 15 days before its end, `ended` after it, `unknown` unsaid. */
@@ -63,11 +75,21 @@ export const FinanceBankLinkAccount = z.object({
   behind: BankLinkBehind.nullable(),
   /** When it went behind and stayed so (the To do and Inbox item waits a day before it shows). */
   behindSince: z.string().datetime().nullable(),
-  /** When the bank's consent ends, as the provider expects it. */
+  /**
+   * When the bank's consent ends, as the provider expects it. A consent the bank ended earlier is `ended` while this
+   * still lies ahead, and one can end without a date: the apps then say it ended without one.
+   */
   consentEndsAt: z.string().datetime().nullable(),
   consent: BankLinkConsent,
   /** The last settled day the link read for it: its lines up to this day are in the books. */
   through: FinanceDate.nullable(),
+  /**
+   * The first day the link brings in, when it started without a statement before it (the bank's balance proved the
+   * day before); the days before it come from a statement file. Null when a statement comes before the link's days.
+   */
+  from: FinanceDate.nullable(),
+  /** The provider's last successful fetch from the bank for this account (not the box's last read of the provider). */
+  fetchedAt: z.string().datetime().nullable(),
 });
 export type FinanceBankLinkAccount = z.infer<typeof FinanceBankLinkAccount>;
 
@@ -83,8 +105,10 @@ export const FinanceBankLink = z.object({
   /** When it reads next: after the provider's own next fetch from the bank. */
   nextReadAt: z.string().datetime().nullable(),
   problem: BankLinkProblem.nullable(),
+  /** Since when `problem` has kept it from reading. */
+  problemSince: z.string().datetime().nullable(),
   accounts: z.array(FinanceBankLinkAccount).max(50),
-  /** What the last read that stored something brought in (counts only). */
+  /** What the last read that stored something brought in, over all its accounts (counts only). */
   lastStored: z
     .object({
       at: z.string().datetime(),
@@ -98,11 +122,19 @@ export type FinanceBankLink = z.infer<typeof FinanceBankLink>;
 /** The most links a box keeps: one per Ponto organisation, so one per business. */
 export const FINANCE_BANK_LINKS_MAX = 20;
 
-/** Every link, with whether the disk the sealed credentials are on is encrypted (the link warns when it isn't). */
+/**
+ * Every link, whether the storage that holds the sealed credentials and the key that opens them is encrypted (the link
+ * warns unless it is known to be), and whether this box may make a new link.
+ */
 export const FinanceBankLinks = z.object({
   links: z.array(FinanceBankLink).max(FINANCE_BANK_LINKS_MAX),
-  /** `true` encrypted, `false` not, `null` can't tell (as `finance.status` says it). */
+  /** `true` encrypted, `false` not, `null` can't tell: the apps warn unless it is `true`. */
   diskEncrypted: z.boolean().nullable(),
+  /**
+   * Whether this box is in the bank link's pilot, which support turns on: only then is a new link made. Links made
+   * already keep reading either way.
+   */
+  pilot: z.boolean(),
 });
 export type FinanceBankLinks = z.infer<typeof FinanceBankLinks>;
 
@@ -115,15 +147,20 @@ export const FinanceTodoBankLink = z.object({
   provider: BankLinkProvider,
   /** The businesses whose bank accounts it covers. */
   administrationIds: z.array(FinanceAdministrationId).max(50),
+  /** What keeps it from reading; `unavailable` only once the provider hasn't answered for over a day. */
   problem: BankLinkProblem.nullable(),
+  problemSince: z.string().datetime().nullable(),
   /** The earliest consent end of its accounts that is `ending` or `ended`; null when none is. */
   consent: z.enum(['ending', 'ended']).nullable(),
+  /** When it ends or ended; null when an ended consent has no date, or the bank ended it before its date. */
   consentEndsAt: z.string().datetime().nullable(),
   /** Accounts in the books that have been behind for over a day. */
   behind: z
     .array(
       z.object({
         bankAccountId: FinanceBankAccountId,
+        /** The business whose bank account it is: a statement imported for it goes to that business. */
+        administrationId: FinanceAdministrationId,
         iban: Iban,
         name: z.string().max(120),
         behind: BankLinkBehind,

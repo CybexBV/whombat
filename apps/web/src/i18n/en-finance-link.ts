@@ -7,7 +7,10 @@ export const EN_FINANCE_LINK = {
   // Refusals
   'fin.err.bank_link_refused': 'Ponto didn’t accept this client ID and secret. Copy them again from Ponto.',
   'fin.err.bank_link_can_pay':
-    'This integration may also make payments, so Whombat won’t use it. Make one with “AIS only” in Ponto.',
+    'Whombat can’t be sure this integration only reads, so it won’t use it. Make one with “AIS only” in Ponto.',
+  'fin.err.bank_link_pilot_off': 'Linking a bank isn’t open on this Whombat yet.',
+  'fin.err.bank_link_twice': 'This integration is linked already.',
+  'fin.err.bank_link_behind_month': 'The bank link hasn’t brought in every line of this month yet.',
   // Settings → Finance
   'fin.link.title': 'Bank link',
   'fin.link.line':
@@ -17,24 +20,33 @@ export const EN_FINANCE_LINK = {
   'fin.link.read': 'Read {ago}',
   'fin.link.notRead': 'Not read yet',
   'fin.link.problem.refused': 'Ponto doesn’t accept the client ID and secret any more',
-  'fin.link.problem.can_pay': 'The integration may also pay, so Whombat doesn’t use it',
-  'fin.link.problem.unavailable': 'Ponto didn’t answer. Whombat tries again at the next read.',
+  'fin.link.problem.can_pay': 'Whombat can’t be sure the integration only reads, so it doesn’t use it',
+  'fin.link.problem.unavailable': 'Ponto didn’t answer. Whombat tries again in half an hour.',
   'fin.link.noAccounts': 'Ponto gives no accounts yet. Choose them for the integration in Ponto.',
   'fin.link.acct.current': 'In the books up to {date}',
   'fin.link.acct.currentSoon': 'Comes in after the bank’s next days settle',
   'fin.link.acct.waiting': 'Not read yet',
   'fin.link.acct.not_in_books': 'Not one of your bank accounts here, so Whombat leaves it alone',
   'fin.link.acct.behind': 'Behind',
+  'fin.link.acct.from': 'Comes in from {date}. Import a statement for the days before.',
   'fin.link.consentEnds': 'The bank’s consent ends {date}',
   'fin.link.consentEnded': 'The bank’s consent ended {date}',
+  'fin.link.consentEndedNoDate': 'The bank ended its consent',
   'fin.link.why.balance': 'The lines and the bank’s balance don’t add up, so a line is missing.',
   'fin.link.why.overlap': 'Its days overlap a statement you imported.',
   'fin.link.why.unreadable': 'Ponto gave a line Whombat can’t read.',
   'fin.link.why.consent': 'The bank’s consent ended. Renew it in Ponto.',
+  'fin.link.why.stale':
+    'Ponto hasn’t read your bank for over two days. Check the bank’s connection in Ponto.',
+  'fin.link.why.gone': 'Ponto doesn’t give this account any more.',
+  'fin.link.why.unfinished':
+    'The last statement imported for it hasn’t finished. Once it has, the link carries on after it.',
   'fin.link.fix': 'Import a statement for the days after {date}.',
   'fin.link.fixNoDate': 'Import a statement to fill the days.',
   'fin.link.disk':
     'This Whombat’s disk isn’t encrypted. Someone who copies it could read your bank lines through this link, but never pay. If the box goes missing, delete the integration in Ponto under Integrations.',
+  'fin.link.diskUnknown':
+    'Whombat can’t tell whether this box’s disk is encrypted. If it isn’t, someone who copies it could read your bank lines through this link, but never pay. If the box goes missing, delete the integration in Ponto under Integrations.',
   // Linking
   'fin.link.setupTitle': 'Link your bank through Ponto',
   'fin.link.setupLine':
@@ -73,16 +85,25 @@ export const EN_FINANCE_LINK = {
   'fin.todo.link.line': 'Your bank lines come in through Ponto.',
   'fin.todo.link.refused': 'Ponto doesn’t accept Whombat’s key any more',
   'fin.todo.link.refusedLine': 'Give the bank link a new secret, or link your bank again.',
-  'fin.todo.link.can_pay': 'Ponto’s integration may also pay',
+  'fin.todo.link.can_pay': 'Ponto’s integration may do more than read',
   'fin.todo.link.can_payLine':
     'Whombat only reads. Make an integration with “AIS only” and give Whombat its key.',
   'fin.todo.link.ended': 'Renew your bank’s consent in Ponto',
   'fin.todo.link.endedLine': 'It ended {date}. Your bank lines come in again once you renew it.',
+  'fin.todo.link.endedLineNoDate': 'The bank ended it. Your bank lines come in again once you renew it.',
   'fin.todo.link.ending': 'Your bank’s consent ends {date}',
   'fin.todo.link.endingLine': 'Renew it in Ponto before then. Ponto emails you about it too.',
   'fin.todo.link.behind': 'Bank link behind · {account}',
+  'fin.todo.link.unavailable': 'Ponto hasn’t answered for a day',
+  'fin.todo.link.unavailableLine':
+    'Whombat keeps trying. Check in Ponto that it works; your bank lines come in once it answers.',
   // Bank tab
   'fin.bank.link': 'Comes in through Ponto · in the books up to {date}',
   'fin.bank.linkSoon': 'Comes in through Ponto',
   'fin.bank.linkBehind': 'Bank link behind',
+  // Settings → Finance → Months
+  'fin.set.closeLinkBehind':
+    'The bank link hasn’t brought in every line of {month} yet. Lines it brings in later can’t go in a closed month.',
+  'fin.set.closeLinkWait': 'Wait',
+  'fin.set.closeLinkAnyway': 'Close anyway',
 } as const;

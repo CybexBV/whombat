@@ -180,6 +180,11 @@ export const FINANCE_ERROR_CODES = [
   // A bank link's provider refused its client ID and secret, or the integration may start payments (session minor 53).
   'bank_link_refused',
   'bank_link_can_pay',
+  // A box links another integration only in the bank link's pilot, and the same integration only once (session minor 53).
+  'bank_link_pilot_off',
+  'bank_link_twice',
+  // Closing a month whose last days a bank link hasn't brought in yet waits for the owner to confirm (session minor 53).
+  'bank_link_behind_month',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
 
@@ -359,6 +364,12 @@ export const FinancePeriodsList = z.object({
 export type FinancePeriodsList = z.infer<typeof FinancePeriodsList>;
 
 export const FinancePeriodReopenBody = z.strictObject({ reason: z.string().trim().min(1).max(300) });
+/**
+ * Closing a month (body optional; from session minor 53): `evenIfLinkBehind` closes it although a bank link hasn't
+ * brought in its last days yet, after the owner saw that (`bank_link_behind_month`).
+ */
+export const FinancePeriodCloseBody = z.strictObject({ evenIfLinkBehind: z.boolean().optional() });
+export type FinancePeriodCloseBody = z.infer<typeof FinancePeriodCloseBody>;
 export const FinancePeriodAnswer = z.object({
   period: FinancePeriod,
   /** Proposals dated in the month that went back to draft (reopening only). */
@@ -1091,8 +1102,10 @@ export const financeEndpoints = {
     id: 'finance.periodsClose',
     method: 'POST',
     path: `${P}/administrations/:administrationId/periods/:period/close`,
-    summary: 'Close a month: nothing is booked in it any more until it is reopened.',
+    summary:
+      'Close a month: nothing is booked in it any more until it is reopened. Refused (`bank_link_behind_month`) while a bank link hasn’t brought in its last days, unless `evenIfLinkBehind`.',
     params: PER,
+    body: FinancePeriodCloseBody.optional(),
     response: FinancePeriodAnswer,
   }),
   periodsReopen: endpoint({

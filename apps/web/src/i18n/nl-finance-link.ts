@@ -10,7 +10,11 @@ export const NL_FINANCE_LINK = {
   'fin.err.bank_link_refused':
     'Ponto accepteerde deze client-ID en dit geheim niet. Kopieer ze nog eens uit Ponto.',
   'fin.err.bank_link_can_pay':
-    'Deze integratie mag ook betalingen doen, dus Whombat gebruikt hem niet. Maak er een met “AIS only” in Ponto.',
+    'Whombat weet niet zeker dat deze integratie alleen leest, dus gebruikt hem niet. Maak er een met “AIS only” in Ponto.',
+  'fin.err.bank_link_pilot_off': 'Een bank koppelen kan nog niet op deze Whombat.',
+  'fin.err.bank_link_twice': 'Deze integratie is al gekoppeld.',
+  'fin.err.bank_link_behind_month':
+    'De bankkoppeling heeft nog niet elke regel van deze maand binnengebracht.',
   // Instellingen → Financiën
   'fin.link.title': 'Bankkoppeling',
   'fin.link.line':
@@ -20,25 +24,33 @@ export const NL_FINANCE_LINK = {
   'fin.link.read': 'Gelezen {ago}',
   'fin.link.notRead': 'Nog niet gelezen',
   'fin.link.problem.refused': 'Ponto accepteert de client-ID en het geheim niet meer',
-  'fin.link.problem.can_pay': 'De integratie mag ook betalen, dus Whombat gebruikt hem niet',
-  'fin.link.problem.unavailable':
-    'Ponto gaf geen antwoord. Whombat probeert het bij de volgende keer lezen opnieuw.',
+  'fin.link.problem.can_pay': 'Whombat weet niet zeker dat de integratie alleen leest, dus gebruikt hem niet',
+  'fin.link.problem.unavailable': 'Ponto gaf geen antwoord. Whombat probeert het over een halfuur opnieuw.',
   'fin.link.noAccounts': 'Ponto geeft nog geen rekeningen. Kies ze voor de integratie in Ponto.',
   'fin.link.acct.current': 'In de boeken tot en met {date}',
   'fin.link.acct.currentSoon': 'Komt binnen zodra de volgende dagen bij de bank vastliggen',
   'fin.link.acct.waiting': 'Nog niet gelezen',
   'fin.link.acct.not_in_books': 'Niet een van je bankrekeningen hier, dus Whombat laat hem met rust',
   'fin.link.acct.behind': 'Loopt achter',
+  'fin.link.acct.from': 'Komt binnen vanaf {date}. Importeer een afschrift voor de dagen ervoor.',
   'fin.link.consentEnds': 'De toestemming van de bank loopt af op {date}',
   'fin.link.consentEnded': 'De toestemming van de bank is afgelopen op {date}',
+  'fin.link.consentEndedNoDate': 'De bank heeft de toestemming beëindigd',
   'fin.link.why.balance': 'De regels en het saldo van de bank kloppen niet, dus er ontbreekt een regel.',
   'fin.link.why.overlap': 'De dagen overlappen een afschrift dat je hebt geïmporteerd.',
   'fin.link.why.unreadable': 'Ponto gaf een regel die Whombat niet kan lezen.',
   'fin.link.why.consent': 'De toestemming van de bank is afgelopen. Vernieuw hem in Ponto.',
+  'fin.link.why.stale':
+    'Ponto heeft je bank al meer dan twee dagen niet gelezen. Kijk in Ponto naar de verbinding met de bank.',
+  'fin.link.why.gone': 'Ponto geeft deze rekening niet meer.',
+  'fin.link.why.unfinished':
+    'Het laatste afschrift dat ervoor is geïmporteerd, is nog niet klaar. Daarna gaat de koppeling verder.',
   'fin.link.fix': 'Importeer een afschrift voor de dagen na {date}.',
   'fin.link.fixNoDate': 'Importeer een afschrift om de dagen aan te vullen.',
   'fin.link.disk':
     'De schijf van deze Whombat is niet versleuteld. Wie hem kopieert, kan via deze koppeling je bankregels lezen, maar nooit betalen. Raakt de box kwijt, verwijder dan de integratie in Ponto bij Integrations.',
+  'fin.link.diskUnknown':
+    'Whombat kan niet zien of de schijf van deze box versleuteld is. Is hij dat niet, dan kan wie hem kopieert via deze koppeling je bankregels lezen, maar nooit betalen. Raakt de box kwijt, verwijder dan de integratie in Ponto bij Integrations.',
   // Koppelen
   'fin.link.setupTitle': 'Koppel je bank via Ponto',
   'fin.link.setupLine':
@@ -78,17 +90,27 @@ export const NL_FINANCE_LINK = {
   'fin.todo.link.line': 'Je bankregels komen binnen via Ponto.',
   'fin.todo.link.refused': 'Ponto accepteert de sleutel van Whombat niet meer',
   'fin.todo.link.refusedLine': 'Geef de bankkoppeling een nieuw geheim, of koppel je bank opnieuw.',
-  'fin.todo.link.can_pay': 'De integratie in Ponto mag ook betalen',
+  'fin.todo.link.can_pay': 'De integratie in Ponto mag meer dan lezen',
   'fin.todo.link.can_payLine':
     'Whombat leest alleen. Maak een integratie met “AIS only” en geef Whombat de sleutel.',
   'fin.todo.link.ended': 'Vernieuw de toestemming van je bank in Ponto',
   'fin.todo.link.endedLine':
     'Hij is afgelopen op {date}. Je bankregels komen weer binnen zodra je hem vernieuwt.',
+  'fin.todo.link.endedLineNoDate':
+    'De bank heeft hem beëindigd. Je bankregels komen weer binnen zodra je hem vernieuwt.',
   'fin.todo.link.ending': 'De toestemming van je bank loopt af op {date}',
   'fin.todo.link.endingLine': 'Vernieuw hem vóór die tijd in Ponto. Ponto mailt je er ook over.',
   'fin.todo.link.behind': 'Bankkoppeling loopt achter · {account}',
+  'fin.todo.link.unavailable': 'Ponto geeft al een dag geen antwoord',
+  'fin.todo.link.unavailableLine':
+    'Whombat blijft het proberen. Kijk in Ponto of het werkt; je bankregels komen binnen zodra het antwoordt.',
   // Tabblad Bank
   'fin.bank.link': 'Komt binnen via Ponto · in de boeken tot en met {date}',
   'fin.bank.linkSoon': 'Komt binnen via Ponto',
   'fin.bank.linkBehind': 'Bankkoppeling loopt achter',
+  // Instellingen → Financiën → Maanden
+  'fin.set.closeLinkBehind':
+    'De bankkoppeling heeft nog niet elke regel van {month} binnengebracht. Regels die later binnenkomen, kunnen niet in een afgesloten maand.',
+  'fin.set.closeLinkWait': 'Wachten',
+  'fin.set.closeLinkAnyway': 'Toch afsluiten',
 } as const satisfies Record<keyof typeof EN_FINANCE_LINK, MessageEntry>;

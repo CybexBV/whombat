@@ -22,19 +22,23 @@ const answer52 = {
   strips: [],
 };
 
+const administrationId = newId('financeAdministration');
+
 const answer53 = {
   ...answer52,
   bankLinks: [
     {
       linkId: newId('financeBankLink'),
       provider: 'ponto',
-      administrationIds: [newId('financeAdministration')],
+      administrationIds: [administrationId],
       problem: null,
+      problemSince: null,
       consent: 'ending',
       consentEndsAt: '2026-12-12T09:00:00.000Z',
       behind: [
         {
           bankAccountId: newId('financeBankAccount'),
+          administrationId,
           iban: 'NL91ABNA0417164300',
           name: 'Zakelijke rekening',
           behind: 'balance',

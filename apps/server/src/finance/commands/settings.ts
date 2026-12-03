@@ -61,6 +61,7 @@ import {
   askUpdateAdministration,
 } from '../assistant/cards';
 import { closeOwnAccountQuestionsNow } from '../bank/own-accounts';
+import { linkBehindMonth } from '../bank-link/close';
 import {
   LEFT_BEHIND_BALANCE_ROLES,
   leftBehindAccountBalances,
@@ -1292,7 +1293,10 @@ const PeriodInput = z.object({ administrationId: FinanceAdministrationId, period
 
 export const financeClosePeriod = financeCommand({
   name: 'finance_close_period',
-  schema: PeriodInput,
+  schema: PeriodInput.extend({
+    /** The owner confirmed closing while the bank link may still bring lines into the month. */
+    evenIfLinkBehind: z.boolean().optional(),
+  }),
   assistant: askCloseMonth,
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
@@ -1302,6 +1306,16 @@ export const financeClosePeriod = financeCommand({
       .from(financePeriods)
       .where(and(eq(financePeriods.adminId, admin.id), eq(financePeriods.startsOn, month.startsOn)));
     if (before?.status === 'closed') return { month, row: before };
+    // Late lines the bank link may still bring would land in a closed month: the owner confirms first.
+    if (!input.evenIfLinkBehind) {
+      const through = await linkBehindMonth(tx, ctx.burrow.id, admin.id, month.endsOn);
+      if (through !== undefined)
+        throw financeError(
+          'bank_link_behind_month',
+          'The bank link hasn’t brought in every line of this month yet.',
+          { through },
+        );
+    }
     // A closed month keeps what it shows. While an opening balance is half imported, every month would keep half of it
     // (the opening month its lines, the later ones what they carry), and the rest could no longer be posted.
     await refuseWhileOpeningUnfinished(tx, admin.id);

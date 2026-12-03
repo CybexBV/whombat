@@ -18,8 +18,10 @@
  *   GET  /finance/bank-links                    the bank link: each link's state, its accounts' status, settled day and
  *                                               consent, what its last read stored (counts), and per month the link's
  *                                               lines, booked, and paid before their invoice was booked; never an
- *                                               amount, a name, an IBAN or a credential; `?burrowId=` when the box has
- *                                               several
+ *                                               amount, a name, an IBAN or a credential; and whether the box is in
+ *                                               its pilot; `?burrowId=` when the box has several
+ *   POST /finance/bank-links/pilot              `{on: true|false}`: put the box in the bank link's pilot (Settings
+ *                                               then offers a new link) or take it out, as the owner; `?burrowId=`
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -29,7 +31,7 @@ import { FINANCE_MAIL_TRIAL_FOLDERS_MAX, FinanceMailTrialBody } from '@whombat/c
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { financeAdministrations, financeMailSources } from '../db/schema/index';
-import { bankLinkReport } from '../finance/bank-link/report';
+import { bankLinkRootAnswer } from '../finance/bank-link/pilot';
 import { financeMailTrialsFor } from '../finance/mail/trial';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
@@ -102,11 +104,9 @@ export async function rootAnswer(
   const { pathname, searchParams } = new URL(url, 'http://root');
   const parts = pathname.split('/').filter(Boolean);
   const trials = financeMailTrialsFor(services);
-  if (parts[0] === 'finance' && parts[1] === 'bank-links' && parts.length === 2) {
-    if (method !== 'GET') return problem(405, 'method_not_allowed', 'GET.');
+  if (parts[0] === 'finance' && parts[1] === 'bank-links') {
     const burrowId = searchParams.get('burrowId') ?? (await financeBurrow(services));
-    services.log.info({}, 'root socket: read the bank link’s state');
-    return ok(await bankLinkReport(services.db, burrowId, services.clock()));
+    return bankLinkRootAnswer(services, method, parts.slice(2), burrowId, body);
   }
   if (parts[0] !== 'finance' || parts[1] !== 'mail-trials') return problem(404, 'not_found', 'No such path.');
   const [, , id, what, n, ...extra] = parts;

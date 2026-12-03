@@ -26,6 +26,11 @@ const Envelope = z.object({
     opening: z.number().int(),
     /** Whether the bank's balance agreed as it is, or less its pending lines. */
     balance: z.enum(['booked', 'with_pending']),
+    /**
+     * Whether Ponto's `internalReference` was taken as the bank's own reference when the days were read
+     * (`PONTO_REFERENCE_IS_BANKS` then); a file without it was read with it off.
+     */
+    referenceIsBanks: z.boolean().optional(),
   }),
   /** Ponto's answers, each as the text it sent: the account, and the pages of its booked and pending lines. */
   answers: z.object({
@@ -69,13 +74,21 @@ export function readBankLinkFile(bytes: Uint8Array): CamtFile | null {
   const { statements: s, answers } = read.data;
   const account = readAccount(answers.account);
   if (!account) return null;
-  const pages = answers.transactions.map(readTransactions);
+  const pages = answers.transactions.map((raw) => readTransactions(raw));
   if (pages.some((p) => p === null)) return null;
   const { lines } = readLines(
     pages.flatMap((p) => p?.transactions ?? []),
     s.currency,
   );
-  const statements = dayStatements(s.iban, s.currency, lines, s.from, s.through, s.opening);
+  const statements = dayStatements(
+    s.iban,
+    s.currency,
+    lines,
+    s.from,
+    s.through,
+    s.opening,
+    s.referenceIsBanks ?? false,
+  );
   if (!statements) return null;
   return { messageId: `ponto:${account.id}:${read.data.readAt}`, statements };
 }

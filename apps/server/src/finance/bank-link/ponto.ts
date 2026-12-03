@@ -7,10 +7,9 @@
  * `https://api.myponto.com`; a token from `POST /oauth2/token` with the client ID and secret as Basic authentication
  * and `grant_type=client_credentials`, whose `scope` always holds `ai` and holds `pi` when the integration may start
  * payments; `GET /accounts`, `GET /accounts/{id}`, `GET /accounts/{id}/transactions` and
- * `GET /accounts/{id}/pending-transactions`, paged with `page[limit]` (at most 100) and `links.next`.
+ * `GET /accounts/{id}/pending-transactions`, paged with `page[limit]` (at most 100) and `links.next`. The reference
+ * doesn't say in which order a list comes, so every list is read to its last page.
  */
-import type { FinanceDate } from '@whombat/core';
-import { addDays } from '@whombat/core/finance';
 import {
   type PontoAccount,
   type PontoTransactionPage,
@@ -38,6 +37,19 @@ const CALL_MS = 30_000;
 const PAGES_MAX = 200;
 const PAGE = 100;
 
+/**
+ * The scopes a token may hold and still only read: `ai` (account information, which it must hold), and the two OAuth
+ * words Ponto's authorization answers can carry beside it (`name`, `offline_access`). Anything else, `pi` (payment
+ * initiation) and every scope starting with it above all, means the token can do more than read.
+ */
+const READ_ONLY_SCOPES: ReadonlySet<string> = new Set(['ai', 'name', 'offline_access']);
+
+/** Whether a token's scopes prove it may only read: `ai` among them, nothing outside the read-only words. */
+export function readOnlyScopes(scopes: readonly string[] | null): boolean {
+  if (!scopes?.includes('ai')) return false;
+  return scopes.every((s) => READ_ONLY_SCOPES.has(s) && !s.startsWith('pi'));
+}
+
 async function call(fetchImpl: FetchLike, url: string, init: RequestInit): Promise<Response> {
   try {
     return await fetchImpl(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(CALL_MS) });
@@ -47,8 +59,9 @@ async function call(fetchImpl: FetchLike, url: string, init: RequestInit): Promi
 }
 
 /**
- * A token for the owner's own integration. Refused credentials are `refused`; a token that may start payments is
- * `can_pay` (the box never uses one); anything else that goes wrong is `unavailable`.
+ * A token for the owner's own integration. Refused credentials are `refused`; a token that isn't proven to only read
+ * (no scope named, no `ai`, `pi` or a scope outside the read-only words) is `can_pay`: the box never uses one. Anything
+ * else that goes wrong is `unavailable`.
  */
 export async function pontoToken(
   fetchImpl: FetchLike,
@@ -69,7 +82,7 @@ export async function pontoToken(
   if (!res.ok) throw new BankLinkError('unavailable');
   const granted = readTokenScopes(await res.json().catch(() => null));
   if (!granted) throw new BankLinkError('unavailable');
-  if (granted.scopes.includes('pi')) throw new BankLinkError('can_pay');
+  if (!readOnlyScopes(granted.scopes)) throw new BankLinkError('can_pay');
   return { token: granted.token, expiresAt: Date.now() + granted.expiresIn * 1000 };
 }
 
@@ -88,8 +101,15 @@ export class PontoReader {
   ) {}
 
   private async get(url: string): Promise<string> {
-    // A page's next address is followed only on Ponto's own API, never wherever an answer points.
-    if (new URL(url).origin !== new URL(this.base).origin) throw new BankLinkError('unavailable');
+    // A page's next address is followed only on Ponto's own API, never wherever an answer points; one that isn't an
+    // address at all is an answer the box can't follow.
+    let origin: string;
+    try {
+      origin = new URL(url).origin;
+    } catch {
+      throw new BankLinkError('unavailable');
+    }
+    if (origin !== new URL(this.base).origin) throw new BankLinkError('unavailable');
     const res = await call(this.fetchImpl, url, {
       method: 'GET',
       headers: { authorization: `Bearer ${this.token}`, accept: 'application/vnd.api+json' },
@@ -99,17 +119,20 @@ export class PontoReader {
     return res.text();
   }
 
-  /** Every account the integration gives, each with its answer as Ponto sent it. */
+  /**
+   * Every account the integration gives, each read from its own answer, which is also the one kept as it came: the
+   * account the box weighs and the answer it archives are one.
+   */
   async accounts(): Promise<{ account: PontoAccount; raw: string }[]> {
     const out: { account: PontoAccount; raw: string }[] = [];
     let url: string | null = `${this.base}/accounts?page[limit]=${PAGE}`;
     for (let n = 0; url && n < PAGES_MAX; n++) {
       const list = readAccounts(await this.get(url));
       if (!list) throw new BankLinkError('unavailable');
-      for (const account of list.accounts)
-        out.push({ account, raw: await this.get(`${this.base}/accounts/${encodeURIComponent(account.id)}`) });
+      for (const { id } of list.accounts) out.push(await this.account(id));
       url = list.next;
     }
+    if (url) throw new BankLinkError('unavailable');
     return out;
   }
 
@@ -122,49 +145,38 @@ export class PontoReader {
   }
 
   /**
-   * An account's booked lines from the newest back to `from`. Ponto doesn't say in which order it lists them: while
-   * every page goes from newer to older, reading stops at a page that ends well before `from`; otherwise every page is
-   * read. `complete` is false when the list was longer than the box reads.
+   * Every booked line of an account, page after page to the last: Ponto doesn't say in which order it lists them, so
+   * no page can tell that the rest are older. `complete` is false when the list was longer than the box reads, or a
+   * page held an entry Whombat can't name.
    */
-  transactions(id: string, from: FinanceDate): Promise<{ pages: PontoPage[]; complete: boolean }> {
+  transactions(id: string): Promise<{ pages: PontoPage[]; complete: boolean }> {
     return this.list(
       `${this.base}/accounts/${encodeURIComponent(id)}/transactions?page[limit]=${PAGE}`,
-      from,
+      'booked',
     );
   }
 
-  /** An account's lines not booked yet: only their sum is weighed, against the bank's balance. */
+  /** An account's lines not booked yet: only their sum is weighed, and only for a bank whose balance counts them. */
   pending(id: string): Promise<{ pages: PontoPage[]; complete: boolean }> {
     return this.list(
       `${this.base}/accounts/${encodeURIComponent(id)}/pending-transactions?page[limit]=${PAGE}`,
-      null,
+      'pending',
     );
   }
 
   private async list(
     first: string,
-    from: FinanceDate | null,
+    kind: 'booked' | 'pending',
   ): Promise<{ pages: PontoPage[]; complete: boolean }> {
     const pages: PontoPage[] = [];
-    // A margin of a few days: the Brussels day of a line can be a day after its UTC date.
-    const before = from ? addDays(from, -3) : null;
-    let newestFirst = true;
-    let last: string | null = null;
     let url: string | null = first;
     for (let n = 0; url && n < PAGES_MAX; n++) {
       const raw = await this.get(url);
-      const page = readTransactions(raw);
+      const page = readTransactions(raw, kind);
       if (!page) throw new BankLinkError('unavailable');
       pages.push({ raw, page });
-      for (const t of page.transactions) {
-        if (!t.executionDate) continue;
-        if (last !== null && t.executionDate > last) newestFirst = false;
-        last = t.executionDate;
-      }
-      if (before && newestFirst && last !== null && last.slice(0, 10) < before)
-        return { pages, complete: true };
       url = page.next;
     }
-    return { pages, complete: url === null };
+    return { pages, complete: url === null && pages.every((p) => p.page.nameless === 0) };
   }
 }

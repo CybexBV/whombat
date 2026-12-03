@@ -2,9 +2,11 @@
  * The bank link on the web (Whombat finance.md, “The bank link”; from session minor 53): its group in Settings → Finance
  * with each link and the accounts it gives, the dialog that links a bank (Ponto's own steps first, the client ID and
  * secret after them), one link's dialog (read now, a new secret, remove), To do's rows for a link that needs the owner
- * and the Bank tab's line on an account the link brings in. Owner only, like all of Finance.
+ * and the Bank tab's line on an account the link brings in. Owner only, like all of Finance. A new link is offered only
+ * on a box in the pilot; links made already show either way.
  */
 import { Link } from '@tanstack/react-router';
+import { BrandMark } from '@whombat/brand/react';
 import { useFinanceBankLinks, useFinanceChange } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import type {
@@ -15,7 +17,7 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { FINANCE_BANK_LINK_MINOR, protocolAtLeast } from '@whombat/protocol/session';
-import { ExternalLink as ExternalIcon, Landmark, Link2, Plus } from 'lucide-react';
+import { ExternalLink as ExternalIcon, Landmark, Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -26,10 +28,13 @@ import {
   accountTone,
   accountWords,
   consentWords,
+  diskWarning,
+  fromWords,
   linkedAccount,
   linkTodoRows,
   PONTO_DASHBOARD,
   PONTO_NEW_INTEGRATION,
+  settingsShows,
 } from './bankLinkModel';
 import { type FinanceFormat, ibanGroups } from './format';
 import { Chevron, Dot, FinanceModal, fin, Notice, Refusal, StatusChip, TabLink } from './parts';
@@ -59,9 +64,24 @@ function PontoLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
+/** The warning about the disk that holds the link's sealed key: unless it is known to be encrypted, nothing for a box
+ * that is. */
+function DiskWarning({ links, t }: { links: FinanceBankLinks | undefined; t: FinanceFormat['t'] }) {
+  const words = diskWarning(links?.diskEncrypted);
+  if (!words) return null;
+  return (
+    <Notice warn>
+      <span data-bank-link-disk={words === 'fin.link.disk' ? 'plain' : 'unknown'}>{t(words)}</span>
+    </Notice>
+  );
+}
+
 /* Settings → Finance ---------------------------------------------------------------------------------------------- */
 
-/** Settings → Finance's Bank link group: each link and its accounts, and Link your bank. Nothing on an older box. */
+/**
+ * Settings → Finance's Bank link group: each link and its accounts, and Link your bank on a box in the pilot. Nothing on
+ * an older box, nor on one outside the pilot without a link.
+ */
 export function BankLinkSettings({ burrow, fmt }: { burrow: string; fmt: FinanceFormat }) {
   const { t } = fmt;
   const on = useBankLinkOn();
@@ -70,6 +90,8 @@ export function BankLinkSettings({ burrow, fmt }: { burrow: string; fmt: Finance
   const [open, setOpen] = useState<string | 'new' | null>(null);
   if (!on) return null;
   const list = links.data?.links ?? [];
+  const shows = settingsShows(links.data);
+  if (!shows.group) return null;
   const opened = open && open !== 'new' ? list.find((l) => l.id === open) : null;
   return (
     <div className={fin.sgroup} data-bank-link-settings="">
@@ -86,21 +108,23 @@ export function BankLinkSettings({ burrow, fmt }: { burrow: string; fmt: Finance
             onOpen={() => setOpen(link.id)}
           />
         ))}
-        <div className={cx(fin.row, list.length === 0 && fin.first)}>
-          <button
-            type="button"
-            className={cx(fin.btn, fin.small)}
-            data-bank-link-add=""
-            onClick={() => setOpen('new')}
-          >
-            <Icon icon={Plus} size={16} />
-            {t('fin.link.add')}
-          </button>
-        </div>
+        {shows.add ? (
+          <div className={cx(fin.row, list.length === 0 && fin.first)}>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small)}
+              data-bank-link-add=""
+              onClick={() => setOpen('new')}
+            >
+              <Icon icon={Plus} size={16} />
+              {t('fin.link.add')}
+            </button>
+          </div>
+        ) : null}
       </section>
-      {links.data?.diskEncrypted === false && list.length > 0 ? (
-        <div className={fin.settingsNote} data-bank-link-disk="">
-          <Notice warn>{t('fin.link.disk')}</Notice>
+      {list.length > 0 && diskWarning(links.data?.diskEncrypted) ? (
+        <div className={fin.settingsNote}>
+          <DiskWarning links={links.data} t={t} />
         </div>
       ) : null}
       {open === 'new' ? (
@@ -148,7 +172,7 @@ function LinkRows({
         onClick={onOpen}
       >
         <span className={fin.ic}>
-          <Icon icon={Link2} size={17} />
+          <BrandMark mark="ponto" size={17} />
         </span>
         <span className={fin.tx}>
           <b>{t('fin.link.row', { end: link.clientIdEnd })}</b>
@@ -180,6 +204,7 @@ function LinkRows({
 function AccountRow({ account, fmt }: { account: FinanceBankLinkAccount; fmt: FinanceFormat }) {
   const words = { t: (k: string, v?: Record<string, string | number>) => fmt.t(k as never, v), day: fmt.day };
   const consent = consentWords(account, words);
+  const from = fromWords(account, words);
   const tone = accountTone(account);
   return (
     <div className={fin.row} data-bank-link-account={account.status}>
@@ -191,6 +216,7 @@ function AccountRow({ account, fmt }: { account: FinanceBankLinkAccount; fmt: Fi
         <small>
           {[account.iban ? account.name : null, accountWords(account, words)].filter(Boolean).join(' · ')}
         </small>
+        {from ? <small data-bank-link-from={account.from}>{from}</small> : null}
         {consent ? (
           <small className={fin.warnText} data-bank-link-consent={account.consent}>
             {consent}
@@ -269,7 +295,7 @@ function LinkSetup({
             </ol>
           </>
         )}
-        {links?.diskEncrypted === false ? <Notice warn>{t('fin.link.disk')}</Notice> : null}
+        <DiskWarning links={links} t={t} />
         <div className={s.fields}>
           <div className={fin.fld}>
             <label htmlFor="fin-link-client-id">{t('fin.link.clientId')}</label>
@@ -419,7 +445,9 @@ export function BankLinkTodo({ links, fmt }: { links: readonly FinanceTodoBankLi
   const rows = links.flatMap((link) =>
     linkTodoRows(link, words).map((row) => ({
       row,
-      admin: link.administrationIds.length === 1 ? link.administrationIds[0] : undefined,
+      // A statement goes to the business whose account it is; a link over one business goes to that one.
+      admin:
+        row.administrationId ?? (link.administrationIds.length === 1 ? link.administrationIds[0] : undefined),
     })),
   );
   if (rows.length === 0) return null;
@@ -477,11 +505,12 @@ export function BankLinkLine({
   const { t } = fmt;
   const account = linkedAccount(links, bankAccountId);
   if (!account || account.status === 'not_in_books') return null;
+  const words = {
+    t: (k: string, v?: Record<string, string | number>) => fmt.t(k as never, v),
+    day: fmt.day,
+  };
+  const from = fromWords(account, words);
   if (account.status === 'behind') {
-    const words = {
-      t: (k: string, v?: Record<string, string | number>) => fmt.t(k as never, v),
-      day: fmt.day,
-    };
     return (
       <div className={cx(fin.txt, fin.small13)} data-bank-link-line="behind">
         <StatusChip tone="warn">{t('fin.bank.linkBehind')}</StatusChip> {accountWords(account, words)}
@@ -491,6 +520,7 @@ export function BankLinkLine({
   return (
     <p className={cx(fin.txt, fin.small13, fin.muted)} data-bank-link-line={account.status}>
       {account.through ? t('fin.bank.link', { date: fmt.day(account.through) }) : t('fin.bank.linkSoon')}
+      {from ? ` ${from}` : null}
     </p>
   );
 }

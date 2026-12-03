@@ -1,9 +1,10 @@
 /**
  * What the bank link's first month needs counted (docs/architecture/finance.md, “The bank link”): per month, how many
  * lines the link brought, how many of them are booked, and how many were paid before their invoice was booked: a line
- * whose booking settles an open item that a purchase or sales booking made after the line came in. That last count,
- * against a tenth of the lines, says whether re-matching after bookings (A2) is worth building. Counts only, never an
- * amount, a name or an IBAN. Reads only; the root socket shows it.
+ * whose booking settles an open item whose invoice (a purchase, sales or credit note entry in the journal, not a
+ * reversal) was first posted after the line came in. A draft doesn't count: only what the journal holds dates the
+ * invoice. That last count, against a tenth of the lines, says whether re-matching after bookings (A2) is worth
+ * building. Counts only, never an amount, a name or an IBAN. Reads only; the root socket shows it.
  */
 import { sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
@@ -32,15 +33,15 @@ export async function bankLinkMonths(db: Db, burrowId: string, months = 3): Prom
         where p.bank_line_id = l.id
           and p.status in ('draft', 'approved', 'posted')
           and pl->>'itemRef' is not null
-          and exists (
-            select 1
-            from finance_proposals q, jsonb_array_elements(q.lines) ql
-            where q.admin_id = p.admin_id
-              and q.kind in ('purchase', 'sales', 'credit_note')
-              and q.status in ('draft', 'approved', 'posted')
-              and ql->>'itemRef' = pl->>'itemRef'
-              and q.created_at > l.created_at
-          )
+          and (
+            select min(e.at)
+            from finance_entries e
+            join finance_lines fl on fl.entry_id = e.id
+            where e.admin_id = p.admin_id
+              and e.kind in ('purchase', 'sales', 'credit_note')
+              and e.reverses_entry_id is null
+              and fl.item_ref = pl->>'itemRef'
+          ) > l.created_at
       ))::int as paid_before_booked
     from finance_bank_lines l
     where l.burrow_id = ${burrowId} and l.provider_tx_id is not null

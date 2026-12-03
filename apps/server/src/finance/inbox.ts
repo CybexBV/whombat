@@ -253,10 +253,12 @@ async function bankLinkInboxGroups(db: SourceCtx['db'], burrowId: string, now: D
 
 /**
  * Hourly round: checks every burrow with Finance enabled and notifies its owner's Inbox when a business's waiting-lines
- * count changed (for instance when lines cross the 14-day threshold without any command running).
+ * count changed (for instance when lines cross the 14-day threshold without any command running), and the Inbox and
+ * Finance when what the bank link needs of the owner changed (an account behind for a day, a consent that ends, a
+ * provider that hasn't answered for a day all come with time alone).
  */
 export function createWaitingReminderRefresher(): (services: Services) => Promise<void> {
-  const lastSignatureByBurrow = new Map<string, string>();
+  const lastSignatureByBurrow = new Map<string, { waiting: string; links: string }>();
   return async (services: Services) => {
     const allBurrows = await services.db.select({ id: burrows.id }).from(burrows);
     const now = services.clock();
@@ -265,22 +267,35 @@ export function createWaitingReminderRefresher(): (services: Services) => Promis
         lastSignatureByBurrow.delete(b.id);
         continue;
       }
-      const waiting = await waitingLineGroups(services.db, b.id, now);
-      const sig = waiting.map((w) => `${w.adminId}:${w.count}`).join(',');
+      const [waiting, links] = await Promise.all([
+        waitingLineGroups(services.db, b.id, now),
+        bankLinkInboxGroups(services.db, b.id, now),
+      ]);
+      const sig = {
+        waiting: waiting.map((w) => `${w.adminId}:${w.count}`).join(','),
+        links: links.map((l) => `${l.adminId}:${l.reason}:${l.count}`).join(','),
+      };
       const prev = lastSignatureByBurrow.get(b.id);
       lastSignatureByBurrow.set(b.id, sig);
-      if (prev !== undefined && prev !== sig) {
-        const owner = await thePerson(services.db, b.id);
-        if (owner) {
-          services.bus.publish({
-            topic: topics.me(owner.id),
-            event: { type: 'home.changed', parts: ['needsYou'] },
-            eventId: null,
-            at: now.toISOString(),
-            outboxId: null,
-          });
-        }
-      }
+      if (prev === undefined || (prev.waiting === sig.waiting && prev.links === sig.links)) continue;
+      const owner = await thePerson(services.db, b.id);
+      if (!owner) continue;
+      const at = now.toISOString();
+      services.bus.publish({
+        topic: topics.me(owner.id),
+        event: { type: 'home.changed', parts: ['needsYou'] },
+        eventId: null,
+        at,
+        outboxId: null,
+      });
+      if (prev.links !== sig.links)
+        services.bus.publish({
+          topic: topics.me(owner.id),
+          event: { type: 'finance.changed', administrationId: null, areas: ['bank'] },
+          eventId: null,
+          at,
+          outboxId: null,
+        });
     }
   };
 }

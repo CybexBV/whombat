@@ -2,8 +2,10 @@
  * Ponto's API as the bank link reads it, by URL, for the bank link's tests (docs/architecture/finance.md, “The bank
  * link”): the token answer, the accounts and their booked and pending lines, each made from the answers recorded in
  * `finance/bank-link/fixtures` (Ponto's own shape, field for field) with the test's accounts and lines in them. Amounts
- * go out as JSON numbers written as the test gives them (`-121.00`), as Ponto writes them. Lines are listed newest
- * first and paged by `page[limit]` and `links.next`; every request is kept in `calls`.
+ * go out as JSON numbers written as the test gives them (`-121.00`), as Ponto writes them. Lines are paged by
+ * `page[limit]` and `links.next`, newest first unless a test lists them in another order (Ponto doesn't promise one);
+ * the account's details and its lines can carry fetches of their own (Ponto refreshes them apart). Every request is kept
+ * in `calls`.
  */
 import { readFileSync } from 'node:fs';
 import type { FetchLike } from '../finance/bank-link/ponto';
@@ -27,6 +29,12 @@ export interface FakePontoAccount {
   consentEndsAt?: string | null;
   /** The newest fetch failed with these codes (`authorizationExpired`). */
   syncErrors?: string[];
+  /** The lines' own last fetch, when Ponto refreshed them apart from the account (default: the account's). */
+  linesSynchronizedAt?: string;
+  /** The lines' own last fetch failed with these codes. */
+  linesSyncErrors?: string[];
+  /** Entries in the booked list without an id (Whombat can't name them). */
+  nameless?: number;
   subtype?: string;
 }
 
@@ -41,6 +49,8 @@ export interface FakePontoLine {
   counterpartReference?: string | null;
   remittance?: string;
   internalReference?: string | null;
+  /** A pending line Ponto gives no execution date. */
+  noDate?: boolean;
 }
 
 const instant = (at: string) => (/^\d{4}-\d{2}-\d{2}$/.test(at) ? `${at}T11:00:00.000Z` : at);
@@ -54,9 +64,16 @@ export class FakePonto {
   readonly base = PONTO_API;
   /** Valid client ID and secret. */
   readonly clients = new Map<string, string>([['client-0001', 'secret-0001']]);
-  scope = 'ai';
+  /** The token's scope; null leaves it out. */
+  scope: string | null = 'ai';
   /** Answer every call after the token with this status instead (an outage). */
   failWith: number | null = null;
+  /** Answer calls whose address contains this with `failWith`'s status (or 503) instead: an outage mid-read. */
+  failOn: string | null = null;
+  /** The order of a list's lines across its pages. */
+  order: 'newest' | 'oldest' | 'mixed' = 'newest';
+  /** Runs before each answer after the token (a test's hook into the middle of a read). */
+  onCall: ((url: string) => Promise<void> | void) | null = null;
   readonly accounts: FakePontoAccount[] = [];
   readonly lines = new Map<string, FakePontoLine[]>();
   readonly pending = new Map<string, FakePontoLine[]>();
@@ -77,6 +94,8 @@ export class FakePonto {
     this.calls.push(`${init.method ?? 'GET'} ${url}`);
     const u = new URL(url);
     if (u.pathname === '/oauth2/token') return this.token(init);
+    await this.onCall?.(url);
+    if (this.failOn && url.includes(this.failOn)) return new Response('{}', { status: this.failWith ?? 503 });
     if (this.failWith) return new Response('{}', { status: this.failWith });
     const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
     if (parts[0] !== 'accounts') return new Response('{}', { status: 404 });
@@ -85,17 +104,35 @@ export class FakePonto {
     const account = this.accounts.find((a) => a.id === id);
     if (!account) return new Response('{}', { status: 404 });
     if (!list) return this.json({ data: this.accountData(account) });
-    const all = (list === 'pending-transactions' ? this.pending : this.lines).get(id) ?? [];
-    const sorted = [...all].sort(
-      (a, b) => instant(b.booked).localeCompare(instant(a.booked)) || b.id.localeCompare(a.id),
+    const pending = list === 'pending-transactions';
+    const all = (pending ? this.pending : this.lines).get(id) ?? [];
+    const newest = [...all].sort((a, b) =>
+      instant(b.booked) !== instant(a.booked)
+        ? instant(b.booked) > instant(a.booked)
+          ? 1
+          : -1
+        : b.id > a.id
+          ? 1
+          : -1,
     );
+    const sorted =
+      this.order === 'oldest'
+        ? newest.reverse()
+        : this.order === 'mixed'
+          ? [...newest.filter((_, i) => i % 2 === 1), ...newest.filter((_, i) => i % 2 === 0)]
+          : newest;
     const after = u.searchParams.get('page[after]');
     const start = after ? sorted.findIndex((l) => l.id === after) + 1 : 0;
     const page = sorted.slice(start, start + this.pageSize);
     const last = page.at(-1);
     const more = start + this.pageSize < sorted.length && last;
+    const unnamed =
+      !pending && start === 0
+        ? Array.from({ length: account.nameless ?? 0 }, () => ({ type: 'transaction', attributes: {} }))
+        : [];
+    const linesAt = account.linesSynchronizedAt ?? account.synchronizedAt;
     return this.json({
-      data: page.map((l) => this.lineData(account, l)),
+      data: [...page.map((l) => this.lineData(account, l)), ...unnamed],
       links: more
         ? {
             next: `${this.base}/accounts/${id}/${list}?page%5Bafter%5D=${last.id}&page%5Blimit%5D=${this.pageSize}`,
@@ -103,8 +140,13 @@ export class FakePonto {
         : {},
       meta: {
         ...LIST_META,
-        synchronizedAt: account.synchronizedAt,
-        latestSynchronization: this.sync(account, 'accountTransactionsWithUnsettled'),
+        synchronizedAt: linesAt,
+        latestSynchronization: this.sync(
+          account,
+          'accountTransactionsWithUnsettled',
+          account.linesSyncErrors ?? account.syncErrors ?? [],
+          linesAt,
+        ),
       },
     });
   };
@@ -116,7 +158,10 @@ export class FakePonto {
       .split(':');
     if (!id || this.clients.get(id) !== secret)
       return new Response(JSON.stringify({ errors: [{ code: 'invalidClient' }] }), { status: 401 });
-    return new Response(JSON.stringify({ ...TOKEN, scope: this.scope }), { status: 200 });
+    const { scope: _, ...rest } = TOKEN;
+    return new Response(JSON.stringify(this.scope === null ? rest : { ...rest, scope: this.scope }), {
+      status: 200,
+    });
   }
 
   private json(body: unknown): Response {
@@ -126,8 +171,7 @@ export class FakePonto {
     });
   }
 
-  private sync(a: FakePontoAccount, subtype: string) {
-    const errors = a.syncErrors ?? [];
+  private sync(a: FakePontoAccount, subtype: string, errors = a.syncErrors ?? [], at = a.synchronizedAt) {
     return {
       ...ACCOUNT.meta.latestSynchronization,
       attributes: {
@@ -136,7 +180,7 @@ export class FakePonto {
         resourceId: a.id,
         status: errors.length > 0 ? 'error' : 'success',
         errors: errors.map((code) => ({ code, detail: code })),
-        updatedAt: a.synchronizedAt,
+        updatedAt: at,
       },
     };
   }
@@ -173,8 +217,8 @@ export class FakePonto {
         ...TRANSACTION.attributes,
         amount: `__num:${l.amount}`,
         currency: l.currency ?? a.currency ?? 'EUR',
-        executionDate: instant(l.booked),
-        valueDate: instant(l.booked),
+        executionDate: l.noDate ? null : instant(l.booked),
+        valueDate: l.noDate ? null : instant(l.booked),
         counterpartName: l.counterpartName ?? null,
         counterpartReference: l.counterpartReference ?? null,
         remittanceInformation: l.remittance ?? `Betaling ${l.id.slice(0, 8)}`,

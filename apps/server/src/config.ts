@@ -415,6 +415,20 @@ export const ConfigSchema = z
      * tests; nothing else needs to.
      */
     WHOMBAT_FINANCE_DIR: z.string().optional(),
+    /**
+     * The folders that hold the database's own files and the master key's file, `:`-separated absolute paths: the bank
+     * link warns unless each is on an encrypted disk (docs/decisions/finance.md). The appliance names them; unset,
+     * the box can't tell and the link warns.
+     */
+    WHOMBAT_SECRETS_STORAGE: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? '')
+          .split(':')
+          .map((d) => d.trim())
+          .filter((d) => d.length > 0 && isAbsolute(d)),
+      ),
     WHOMBAT_UPLOAD_MAX_BYTES: z.coerce
       .number()
       .int()

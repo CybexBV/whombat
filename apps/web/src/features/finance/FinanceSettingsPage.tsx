@@ -5,6 +5,7 @@
  * Only the owner sees it; the settings list shows it only to them.
  */
 import { Link, useSearch } from '@tanstack/react-router';
+import { financeRefusal } from '@whombat/client/finance';
 import {
   useFinanceAdministrations,
   useFinanceBankAccounts,
@@ -470,8 +471,19 @@ function BusinessMonths({
   const shown = all.filter((p) => p.startsOn <= day);
   const closed = closedThrough ?? (closedThrough === null ? null : lastClosed(all)?.period);
   const next = nextToClose(all, day);
-  const closeMonth = (p: FinancePeriod) =>
-    close.mutate({ params: { administrationId: admin.id, period: p.period } });
+  // The month last asked to close: a bank link that hasn't brought in its last days asks before it closes.
+  const [closing, setClosing] = useState<string | null>(null);
+  const closeMonth = (p: FinancePeriod, evenIfLinkBehind = false) => {
+    setClosing(p.period);
+    close.mutate({
+      params: { administrationId: admin.id, period: p.period },
+      ...(evenIfLinkBehind ? { body: { evenIfLinkBehind: true } } : {}),
+    });
+  };
+  const linkBehind =
+    closing !== null && financeRefusal(close.error)?.code === 'bank_link_behind_month'
+      ? all.find((p) => p.period === closing)
+      : undefined;
   return (
     <>
       <div className={cx(fin.ch, fin.chWrap, !first && fin.chLine)}>
@@ -538,7 +550,24 @@ function BusinessMonths({
             </button>
           </div>
         ))}
-      {close.error ? (
+      {linkBehind ? (
+        <div className={fin.pad} data-close-link-behind={linkBehind.period}>
+          <Notice warn>{t('fin.set.closeLinkBehind', { month: fmt.month(linkBehind.period) })}</Notice>
+          <div className={fin.modalActions}>
+            <button type="button" className={cx(fin.btn, fin.small)} onClick={() => close.reset()}>
+              {t('fin.set.closeLinkWait')}
+            </button>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small, fin.primary)}
+              disabled={close.isPending}
+              onClick={() => closeMonth(linkBehind, true)}
+            >
+              {t('fin.set.closeLinkAnyway')}
+            </button>
+          </div>
+        </div>
+      ) : close.error ? (
         <div className={fin.pad}>
           <Refusal error={close.error} />
         </div>

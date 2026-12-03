@@ -1,8 +1,9 @@
 /**
  * Finance's bank link routes (docs/architecture/finance.md, “The bank link”): the owner's own read-only Ponto
- * integration. Owner only (`financeRoute`). Credentials are tried with the provider before anything is kept: refused
- * ones, and ones whose token could start payments, are refused and forgotten. Kept ones are sealed under the link's id
- * here, before the commit, so no command input, log or event holds them; they never come back.
+ * integration. Owner only (`financeRoute`). A new link only on a box in the pilot (`../bank-link/pilot.ts`), and never
+ * a second one with the same client ID. Credentials are tried with the provider before anything is kept: refused ones,
+ * and ones whose token could start payments, are refused and forgotten. Kept ones are sealed under the link's id here,
+ * before the commit, so no command input, log or event holds them; they never come back.
  */
 import { api, newId } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
@@ -10,13 +11,14 @@ import { financeBankLinks } from '../../db/schema/index';
 import { ApiError, notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
-import { financeDir } from '../archive';
+import type { Services } from '../../services';
 import { financeBankLinkRemove, financeBankLinkSave } from '../bank-link/commands';
+import { bankLinkPilot } from '../bank-link/pilot';
 import { BankLinkError } from '../bank-link/ponto';
-import { openReader, sealCredentials } from '../bank-link/provider';
+import { openCredentials, openReader, sealCredentials } from '../bank-link/provider';
 import { financeBankLinkReaderFor } from '../bank-link/reader';
 import { bankLinkView, bankLinkViews } from '../bank-link/views';
-import { diskEncrypted } from '../disk';
+import { allEncrypted } from '../disk';
 import { financeError, financeRoute } from '../module';
 
 const F = api.finance;
@@ -30,15 +32,41 @@ async function existing(db: Parameters<typeof bankLinkView>[0], burrowId: string
   return row;
 }
 
+/** Whether another link of the box was made with this client ID (one integration, one link). */
+async function linkedAlready(services: Services, burrowId: string, clientId: string, except?: string) {
+  const rows = await services.db
+    .select({
+      id: financeBankLinks.id,
+      clientIdEnc: financeBankLinks.clientIdEnc,
+      clientSecretEnc: financeBankLinks.clientSecretEnc,
+    })
+    .from(financeBankLinks)
+    .where(eq(financeBankLinks.burrowId, burrowId));
+  return rows.some((r) => {
+    if (r.id === except) return false;
+    try {
+      return openCredentials(services, r).clientId === clientId;
+    } catch {
+      return false;
+    }
+  });
+}
+
 export const financeBankLinkRoutes: RouteDef[] = [
   financeRoute(F.bankLinks, async ({ access, services }) => ({
     links: await bankLinkViews(services.db, access.burrow.id, services.clock()),
-    diskEncrypted: await diskEncrypted(financeDir(services.config)),
+    // The storage that holds the sealed credentials (the database) and the key that opens them.
+    diskEncrypted: await allEncrypted(services.config.WHOMBAT_SECRETS_STORAGE),
+    pilot: await bankLinkPilot(services.db, access.burrow.id),
   })),
 
   financeRoute(F.bankLinkSave, async (ctx) => {
     const { services, access, body } = ctx;
     if (body.linkId) await existing(services.db, access.burrow.id, body.linkId);
+    else if (!(await bankLinkPilot(services.db, access.burrow.id)))
+      throw financeError('bank_link_pilot_off', 'Linking a bank isn’t open on this Whombat yet.');
+    if (await linkedAlready(services, access.burrow.id, body.clientId, body.linkId))
+      throw financeError('bank_link_twice', 'This Ponto integration is linked already.');
     const credentials = { clientId: body.clientId, clientSecret: body.clientSecret };
     try {
       await openReader(services, body.provider, credentials);
@@ -61,7 +89,7 @@ export const financeBankLinkRoutes: RouteDef[] = [
       clientIdEnd: body.clientId.slice(-4),
       replace: Boolean(body.linkId),
     });
-    financeBankLinkReaderFor(services).nudge(linkId);
+    financeBankLinkReaderFor(services).nudge(linkId, true);
     const view = await bankLinkView(services.db, access.burrow.id, linkId, services.clock());
     if (!view) throw notFound('Bank link');
     return view;
@@ -69,7 +97,7 @@ export const financeBankLinkRoutes: RouteDef[] = [
 
   financeRoute(F.bankLinkRead, async ({ services, access, params }) => {
     await existing(services.db, access.burrow.id, params.linkId);
-    financeBankLinkReaderFor(services).nudge(params.linkId);
+    financeBankLinkReaderFor(services).nudge(params.linkId, true);
     const view = await bankLinkView(services.db, access.burrow.id, params.linkId, services.clock());
     if (!view) throw notFound('Bank link');
     return view;

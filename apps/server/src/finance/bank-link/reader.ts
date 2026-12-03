@@ -2,39 +2,50 @@
  * The bank link's reader (docs/architecture/finance.md, “The bank link”): in the background, as Finance's own signer,
  * it reads what the owner's provider holds a while after each of Ponto's fetches from the bank, once when a link is
  * made, and whenever the owner asks; never does it ask the bank for new lines. For each account that is one of the
- * businesses' bank accounts it stores the days that are settled (`settle.ts`) through the same import path as a
- * statement file, its preview's guards first, then the chunk's under the lock; and it records where each account stands.
+ * businesses' bank accounts (its IBAN and currency) it stores the days that are settled (`settle.ts`) through the same
+ * import path as a statement file, its preview's guards first, then the chunk's under the lock; and it records where
+ * each account stands, with Ponto's own last fetch from the bank.
  *
- * A box that was off reads what it missed at its next read: the days settle from the last statement in the books, a
- * chunk's worth per pass, as many passes as it takes. Past a consent's end Ponto stops fetching, so the days stop at
- * its last fetch and the account waits for the owner to renew the consent on Ponto's site.
+ * - Each account is read once per read (its answer, every page of its booked lines and its pending lines), and every
+ *   pass weighs that one snapshot, so a balance is never weighed against lines Ponto fetched at another time.
+ * - Past a consent's end (Ponto's date, or its fetch failing on the authorisation) the account's details are still
+ *   read, so a renewal shows, but its lines aren't asked for and nothing is written for it.
+ * - The provider not answering, or refusing, anywhere in a read stops the read for the whole link: it tries again
+ *   30 minutes on (`unavailable`) or waits for the owner (`refused`), and the accounts keep where they stood.
+ * - A read whose credentials the owner replaced while it ran writes nothing more: the store and the state both check
+ *   the credentials' revision under the lock.
+ * - A box that was off reads what it missed at its next read: the days settle from where the feed opens, a chunk's
+ *   worth per pass, as many passes as it takes (and the rest at the next read).
  */
-import type { FinanceDate } from '@whombat/core';
+import { type FinanceDate, topics } from '@whombat/core';
 import { addDays } from '@whombat/core/finance';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import {
   financeAdministrations,
   financeBankAccounts,
+  financeBankLinkAccounts,
   financeBankLinks,
-  financeBankStatements,
   financeModule,
 } from '../../db/schema/index';
+import { thePerson } from '../../domain/the-person';
 import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { financeArchive } from '../archive';
 import { camtChunks, previewStatements, statementFiles } from '../bank/camt';
-import { lastOf, rowBounds } from '../bank/order';
-import type { CamtFile } from '../formats/camt053';
+import { fileEndsOn, linkMeetsFile } from '../bank/mixed-sources';
+import { type CamtFile, ownReference } from '../formats/camt053';
 import { BANK_CHUNK_LINES } from '../imports/work';
 import { loggedError } from '../log';
 import { financeSigner } from '../principal';
 import { type BankLinkAccountState, financeBankLinkState, financeBankLinkStore } from './commands';
+import { PONTO_REFERENCE_IS_BANKS } from './days';
 import { BANK_LINK_FILE, bankLinkFile, bankLinkFileName } from './envelope';
-import { BankLinkError } from './ponto';
-import type { PontoAccount } from './ponto-read';
+import { openingOf } from './opening';
+import { BankLinkError, type PontoPage } from './ponto';
+import type { PontoAccount, PontoSync } from './ponto-read';
 import { type BankLinkReader, openCredentials, openReader } from './provider';
-import { consentAt, RETRY_AFTER_MS, readDue, readSlots, settledThrough } from './schedule';
-import { settle } from './settle';
+import { brusselsDay, consentAt, RETRY_AFTER_MS, readDue, readSlots } from './schedule';
+import { PENDING_IN_BALANCE, settle } from './settle';
 
 /** How often the reader looks whether a link is due. */
 const TICK_MS = 10 * 60_000;
@@ -42,21 +53,40 @@ const TICK_MS = 10 * 60_000;
 const PASSES_MAX = 20;
 /** Problems of an import preview that mean the days overlap a statement the books hold already. */
 const OVERLAP = new Set(['duplicate', 'unclear_repeat']);
+/** How old Ponto's last successful fetch from the bank may be before the account is behind (`stale`). */
+export const FETCH_STALE_MS = 2 * 86_400_000;
+/** How far apart the account's and its lines' fetches may be and still be one of Ponto's runs. */
+const SAME_RUN_MS = 60 * 60_000;
 
 type LinkRow = typeof financeBankLinks.$inferSelect;
 type Behind = NonNullable<BankLinkAccountState['behind']>;
-type Outcome = Pick<BankLinkAccountState, 'status' | 'behind' | 'through'>;
+type Outcome = Pick<BankLinkAccountState, 'status' | 'behind' | 'through' | 'start'>;
+type As = { burrowId: string; actorId: string; now: Date };
+type Bank = { id: string; adminId: string; iban: string; currency: string; startDate: string };
+type Start = { day: FinanceDate; closing: number } | null;
 
 /** What one read of a link did: for tests and the log. */
 export interface LinkReadResult {
   problem: LinkRow['problem'];
+  /** The owner replaced the credentials while it ran: nothing more was written. */
+  superseded?: true;
   accounts: number;
   statements: number;
   lines: number;
 }
 
-const later = (a: FinanceDate | null, b: FinanceDate | null) =>
-  a === null ? b : b === null || a > b ? a : b;
+interface AccountRead {
+  outcome: Outcome;
+  statements: number;
+  lines: number;
+  balance: 'booked' | 'with_pending' | null;
+  /** Ponto's own fetch failed on the consent (on the lines' answer). */
+  consentRefused: boolean;
+  /** Ponto's last successful fetch from the bank of both the account and its lines. */
+  fetchedAt: string | null;
+}
+
+const earlier = (a: string | null, b: string | null) => (a === null ? b : b === null || a < b ? a : b);
 
 function isFinanceOff(err: unknown): boolean {
   return (
@@ -65,13 +95,17 @@ function isFinanceOff(err: unknown): boolean {
 }
 
 /** Ponto's word for a consent the bank no longer honours (its last fetch failed on the authorization). */
-const consentRefused = (a: PontoAccount) =>
-  a.sync.status === 'error' && a.sync.errors.some((e) => /^authorization/i.test(e));
+const consentRefused = (sync: PontoSync | undefined) =>
+  sync?.status === 'error' && sync.errors.some((e) => /^authorization/i.test(e));
+
+/** Ponto's last fetch failed for another reason than the consent (the bank was down, the account blocked, …). */
+const fetchFailed = (sync: PontoSync | undefined) => sync?.status === 'error' && !consentRefused(sync);
 
 export class FinanceBankLinkReader {
   private started = false;
   private readonly inFlight = new Set<string>();
-  private readonly again = new Set<string>();
+  /** Links asked for while a read of them ran, read again after it (and whether to tell the owner's apps then). */
+  private readonly again = new Map<string, boolean>();
 
   constructor(private readonly services: Services) {}
 
@@ -88,10 +122,39 @@ export class FinanceBankLinkReader {
     };
   }
 
-  /** Reads a link soon, without waiting: after the owner linked it or asked for a read. */
-  nudge(linkId: string): void {
+  /**
+   * Reads a link soon, without waiting: after the owner linked it or asked for a read. `announce` tells the owner's
+   * apps when it is done even if nothing they see changed (*Read now* shows when it read). A failure is logged by its
+   * kind only, never its message.
+   */
+  nudge(linkId: string, announce = false): void {
     if (!this.started) return;
-    this.services.background.run('finance bank link', () => this.readLink(linkId).then(() => undefined));
+    this.services.background.run('finance bank link', () => this.readQuietly(linkId, announce));
+  }
+
+  private async readQuietly(linkId: string, announce = false): Promise<void> {
+    try {
+      await this.readLink(linkId, this.services.clock(), announce);
+    } catch (err) {
+      this.services.log.warn({ linkId, err: loggedError(err) }, 'finance bank link: a read failed');
+    }
+  }
+
+  /** Tells the owner's apps that a link was read: its Settings line shows when. */
+  private async announce(linkId: string): Promise<void> {
+    const [link] = await this.services.db
+      .select({ burrowId: financeBankLinks.burrowId })
+      .from(financeBankLinks)
+      .where(eq(financeBankLinks.id, linkId));
+    const owner = link ? await thePerson(this.services.db, link.burrowId) : null;
+    if (!owner) return;
+    this.services.bus.publish({
+      topic: topics.me(owner.id),
+      event: { type: 'finance.changed', administrationId: null, areas: ['bank'] },
+      eventId: null,
+      at: this.services.clock().toISOString(),
+      outboxId: null,
+    });
   }
 
   /** Reads every link that is due, on every box with Finance on. Returns how many it read. */
@@ -121,10 +184,17 @@ export class FinanceBankLinkReader {
     return due.length;
   }
 
-  /** Reads one link, one read at a time per link. */
-  async readLink(linkId: string, now = this.services.clock()): Promise<LinkReadResult | null> {
+  /**
+   * Reads one link, one read at a time per link. `announce` tells the owner's apps when the read is done, also when
+   * nothing they see changed.
+   */
+  async readLink(
+    linkId: string,
+    now = this.services.clock(),
+    announce = false,
+  ): Promise<LinkReadResult | null> {
     if (this.inFlight.has(linkId)) {
-      this.again.add(linkId);
+      this.again.set(linkId, (this.again.get(linkId) ?? false) || announce);
       return null;
     }
     this.inFlight.add(linkId);
@@ -135,41 +205,54 @@ export class FinanceBankLinkReader {
         .innerJoin(financeModule, eq(financeModule.burrowId, financeBankLinks.burrowId))
         .where(eq(financeBankLinks.id, linkId));
       if (!found?.enabled) return null;
-      return await this.readOne(found.link, now);
+      const result = await this.readOne(found.link, now);
+      if (announce) await this.announce(linkId);
+      return result;
     } catch (err) {
       if (isFinanceOff(err)) return null;
       throw err;
     } finally {
       this.inFlight.delete(linkId);
-      if (this.again.delete(linkId) && this.started)
-        this.services.background.run('finance bank link again', () =>
-          this.readLink(linkId).then(() => undefined),
-        );
+      const more = this.again.get(linkId);
+      this.again.delete(linkId);
+      if (more !== undefined && this.started)
+        this.services.background.run('finance bank link again', () => this.readQuietly(linkId, more));
     }
   }
 
   private async readOne(link: LinkRow, now: Date): Promise<LinkReadResult> {
     const services = this.services;
     const actorId = await financeSigner(services, link.burrowId);
-    const as = { burrowId: link.burrowId, actorId, now };
+    const as: As = { burrowId: link.burrowId, actorId, now };
     const base = { linkId: link.id, basedOn: link.updatedAt.toISOString() };
     const next = readSlots(now, link.id).next.toISOString();
     const done: LinkReadResult = { problem: null, accounts: 0, statements: 0, lines: 0 };
+    let balance: 'booked' | 'with_pending' = 'booked';
+    const stored = () =>
+      done.statements > 0 || done.lines > 0
+        ? { stored: { statements: done.statements, lines: done.lines, balance } }
+        : {};
+    // The provider refusing or not answering anywhere in the read is the link's problem: the accounts keep where they
+    // stood, and what was stored before it stays (and is counted).
+    const failed = async (err: unknown): Promise<LinkReadResult> => {
+      if (!(err instanceof BankLinkError)) throw err;
+      const retry =
+        err.code === 'unavailable' ? new Date(now.getTime() + RETRY_AFTER_MS).toISOString() : next;
+      const res = await services.pipeline.commit(
+        financeBankLinkState,
+        { ...base, problem: err.code, nextReadAt: retry, ...stored() },
+        as,
+      );
+      if (res.status === 'ok' && res.result.status === 'stale') return { ...done, superseded: true };
+      return { ...done, problem: err.code };
+    };
     let reader: BankLinkReader;
     let accounts: { account: PontoAccount; raw: string }[];
     try {
       reader = await openReader(services, link.provider, openCredentials(services, link));
       accounts = await reader.accounts();
     } catch (err) {
-      if (!(err instanceof BankLinkError)) throw err;
-      const retry =
-        err.code === 'unavailable' ? new Date(now.getTime() + RETRY_AFTER_MS).toISOString() : next;
-      await services.pipeline.commit(
-        financeBankLinkState,
-        { ...base, problem: err.code, nextReadAt: retry },
-        as,
-      );
-      return { ...done, problem: err.code };
+      return failed(err);
     }
     const ibans = accounts.flatMap((a) => (a.account.iban ? [a.account.iban] : []));
     const books =
@@ -188,23 +271,60 @@ export class FinanceBankLinkReader {
             .where(
               and(eq(financeBankAccounts.burrowId, link.burrowId), inArray(financeBankAccounts.iban, ibans)),
             );
-    const byIban = new Map(books.map((b) => [b.iban, b]));
+    const rows = await services.db
+      .select({
+        providerAccountId: financeBankLinkAccounts.providerAccountId,
+        startDay: financeBankLinkAccounts.startDay,
+        startClosing: financeBankLinkAccounts.startClosing,
+        consentInvalid: financeBankLinkAccounts.consentInvalid,
+        consentEndsAt: financeBankLinkAccounts.consentEndsAt,
+      })
+      .from(financeBankLinkAccounts)
+      .where(eq(financeBankLinkAccounts.linkId, link.id));
+    // A consent Ponto's fetch of the lines found ended stays ended until it is renewed, which gives it a new end.
+    const ended = new Set(
+      rows.flatMap((r) =>
+        r.consentInvalid ? [`${r.providerAccountId}|${r.consentEndsAt?.toISOString() ?? ''}`] : [],
+      ),
+    );
+    const starts = new Map(
+      rows.flatMap((r) =>
+        r.startDay && r.startClosing !== null
+          ? [[r.providerAccountId, { day: r.startDay as FinanceDate, closing: r.startClosing }] as const]
+          : [],
+      ),
+    );
     const states: BankLinkAccountState[] = [];
     for (const { account, raw } of accounts.slice(0, 50)) {
-      const invalid = consentRefused(account);
+      let invalid = consentRefused(account.sync) || ended.has(`${account.id}|${account.consentEndsAt ?? ''}`);
       const consent = consentAt(now, account.consentEndsAt ? new Date(account.consentEndsAt) : null, invalid);
-      const bank = account.iban ? byIban.get(account.iban) : undefined;
+      // Another currency on one of the books' IBANs is another account (a currency pocket the books don't keep).
+      const bank = books.find((b) => b.iban === account.iban && b.currency === account.currency);
       let outcome: Outcome = { status: 'not_in_books', behind: null };
+      let fetchedAt = account.sync.synchronizedAt;
       if (bank) {
+        let read: AccountRead | 'superseded';
         try {
-          const read = await this.readAccount(link, reader, account, raw, bank, consent === 'ended', as);
-          outcome = read.outcome;
-          done.statements += read.statements;
-          done.lines += read.lines;
+          read = await this.readAccount(
+            link,
+            reader,
+            { account, raw },
+            bank,
+            starts.get(account.id) ?? null,
+            consent === 'ended',
+            as,
+            base.basedOn,
+          );
         } catch (err) {
-          if (!(err instanceof BankLinkError)) throw err;
-          outcome = { status: 'behind', behind: 'unreadable' };
+          return failed(err);
         }
+        if (read === 'superseded') return { ...done, superseded: true };
+        outcome = read.outcome;
+        done.statements += read.statements;
+        done.lines += read.lines;
+        if (read.balance === 'with_pending') balance = 'with_pending';
+        invalid ||= read.consentRefused;
+        fetchedAt = read.fetchedAt;
       }
       states.push({
         providerAccountId: account.id,
@@ -214,80 +334,145 @@ export class FinanceBankLinkReader {
         currency: account.currency,
         consentEndsAt: account.consentEndsAt,
         consentInvalid: invalid,
+        fetchedAt,
         ...outcome,
       });
     }
     done.accounts = states.length;
-    await services.pipeline.commit(
+    const res = await services.pipeline.commit(
       financeBankLinkState,
-      { ...base, problem: null, nextReadAt: next, accounts: states },
+      { ...base, problem: null, nextReadAt: next, accounts: states, ...stored() },
       as,
     );
+    if (res.status === 'ok' && res.result.status === 'stale') return { ...done, superseded: true };
     return done;
   }
 
-  /** Reads one account in the books and stores its settled days, pass after pass. */
+  /** Reads one account in the books and stores its settled days, pass after pass, from one snapshot. */
   private async readAccount(
     link: LinkRow,
     reader: BankLinkReader,
-    account: PontoAccount,
-    accountRaw: string,
-    bank: { id: string; adminId: string; iban: string; currency: string; startDate: string },
+    answer: { account: PontoAccount; raw: string },
+    bank: Bank,
+    start: Start,
     consentEnded: boolean,
-    as: { burrowId: string; actorId: string; now: Date },
-  ): Promise<{ outcome: Outcome; statements: number; lines: number }> {
-    const services = this.services;
-    let statements = 0;
-    let lines = 0;
-    const behind = (why: Behind) => ({
-      outcome: { status: 'behind' as const, behind: why },
-      statements,
-      lines,
+    as: As,
+    basedOn: string,
+  ): Promise<AccountRead | 'superseded'> {
+    const { account } = answer;
+    const read: AccountRead = {
+      outcome: { status: 'current', behind: null },
+      statements: 0,
+      lines: 0,
+      balance: null,
+      consentRefused: false,
+      fetchedAt: account.sync.synchronizedAt,
+    };
+    const behind = (why: Behind, through?: FinanceDate | null): AccountRead => ({
+      ...read,
+      outcome: { status: 'behind', behind: why, ...(through !== undefined ? { through } : {}) },
     });
-    if (account.currency !== bank.currency) return behind('unreadable');
-    // Past the consent's end nothing new can come: what is settled still goes in, then it waits for the owner.
-    const settledOr = (through: FinanceDate | null) => ({
-      outcome: consentEnded
-        ? { status: 'behind' as const, behind: 'consent' as const, through }
-        : { status: 'current' as const, behind: null, through },
-      statements,
-      lines,
+    // Past the consent's end nothing is asked for its lines and nothing is written: it waits for the owner to renew.
+    if (consentEnded) return behind('consent');
+    const booked = await reader.transactions(account.id);
+    const linesSync = booked.pages[0]?.page.sync;
+    if (consentRefused(linesSync)) return { ...behind('consent'), consentRefused: true };
+    const pending = await reader.pending(account.id).catch((err) => {
+      // The pending lines only ever weigh the balance: without them it is weighed as it is.
+      if (err instanceof BankLinkError && err.code === 'unavailable') return null;
+      throw err;
     });
+    read.fetchedAt = earlier(account.sync.synchronizedAt, linesSync?.synchronizedAt ?? null);
+    // Ponto's fetches stopped (too long ago, or the last one failed): what is settled still goes in, then it is behind.
+    const fetched = read.fetchedAt ? Date.parse(read.fetchedAt) : null;
+    const stale =
+      fetched === null ||
+      as.now.getTime() - fetched > FETCH_STALE_MS ||
+      fetchFailed(account.sync) ||
+      fetchFailed(linesSync);
+    // The balance and the lines from two different fetches can't be weighed against each other: wait for one run.
+    const apart =
+      account.sync.synchronizedAt !== null &&
+      linesSync?.synchronizedAt != null &&
+      Math.abs(Date.parse(account.sync.synchronizedAt) - Date.parse(linesSync.synchronizedAt)) > SAME_RUN_MS;
+    const settledOr = (through: FinanceDate | null | undefined): AccountRead =>
+      stale
+        ? behind('stale', through)
+        : {
+            ...read,
+            outcome: { status: 'current', behind: null, ...(through !== undefined ? { through } : {}) },
+          };
+    if (!booked.complete) return behind('unreadable');
+    if (apart) return settledOr(undefined);
+    const transactions = booked.pages.flatMap((p) => p.page.transactions);
+    const pendingLines =
+      pending?.complete === true ? pending.pages.flatMap((p) => p.page.transactions) : null;
+    let reached: FinanceDate | null | undefined;
     let lastFrom: FinanceDate | null = null;
     for (let pass = 0; pass < PASSES_MAX; pass++) {
-      const previous = await this.lastStatement(bank.id);
-      if (previous === 'unknown') return behind('overlap');
-      const from = previous ? addDays(previous.toDate, 1) : bank.startDate;
-      // Ponto hasn't fetched since what the books hold: there is nothing to read.
-      const synced = account.sync.synchronizedAt;
-      if (!synced || settledThrough(synced) < from) return settledOr(later(previous?.toDate ?? null, null));
-      if (from === lastFrom) return behind('overlap');
-      lastFrom = from;
-      const booked = await reader.transactions(account.id, from);
-      if (!booked.complete) return behind('unreadable');
-      const pending = await reader.pending(account.id).catch(() => null);
-      const linesSynced = booked.pages[0]?.page.sync.synchronizedAt ?? synced;
-      const syncedAt = linesSynced < synced ? linesSynced : synced;
+      const opening = await openingOf(this.services.db, bank.id, start);
+      if (opening === 'unknown') return behind('overlap');
+      if (opening === 'unfinished') return behind('unfinished');
       const result = settle({
         iban: bank.iban,
         account,
-        transactions: booked.pages.flatMap((p) => p.page.transactions),
-        pending: pending?.complete ? pending.pages.flatMap((p) => p.page.transactions) : null,
-        syncedAt,
+        transactions,
+        pending: pendingLines,
+        balanceCountsPending: account.institution !== null && PENDING_IN_BALANCE.has(account.institution),
+        syncedAt: read.fetchedAt,
         now: as.now,
-        previous,
+        opening,
         startDate: bank.startDate,
+        referenceIsBanks: PONTO_REFERENCE_IS_BANKS,
       });
       if (result.kind === 'behind') return behind(result.behind);
-      if (result.kind === 'current') return settledOr(later(previous?.toDate ?? null, result.settled));
+      if (result.kind === 'start')
+        return {
+          ...settledOr(null),
+          outcome: {
+            ...settledOr(null).outcome,
+            through: null,
+            start: { day: result.day, closing: result.closing },
+          },
+        };
+      if (result.kind === 'current') {
+        // Days the check covered are in; without a check, as far as the statement the feed opens after.
+        const checked = opening && result.settled && addDays(opening.toDate, 1) <= result.settled;
+        return settledOr(
+          checked ? result.settled : opening?.kind === 'statement' ? opening.toDate : (reached ?? undefined),
+        );
+      }
+      if (!opening || result.from === lastFrom) return behind('overlap');
+      lastFrom = result.from;
+      // The link's first day after a statement file may hold a line the file has on its last day, a day apart.
+      const firstDay = result.statements[0]?.entries ?? [];
+      if (
+        opening.kind === 'statement' &&
+        result.statements[0]?.fromDate === result.from &&
+        (await fileEndsOn(this.services.db, bank.id, opening.toDate)) &&
+        (await linkMeetsFile(
+          this.services.db,
+          bank.id,
+          opening.toDate,
+          firstDay.map((e) => ({
+            day: e.bookingDate ?? result.from,
+            amount: e.amount,
+            bankRef: ownReference(e.bankReference),
+            counterpartyIban: e.counterpartyIban,
+          })),
+        ))
+      )
+        return behind('overlap');
       const file: CamtFile = { messageId: `ponto:${account.id}`, statements: result.statements };
       const { preview, decided } = await previewStatements(
-        services.db,
+        this.services.db,
         link.burrowId,
         bank.adminId,
         '',
         file,
-        statementFiles(services, link.burrowId),
+        statementFiles(this.services, link.burrowId),
+        'times',
+        false,
       );
       const blocking = preview.problems.filter((p) => p.blocking);
       if (blocking.length > 0)
@@ -295,87 +480,106 @@ export class FinanceBankLinkReader {
       const chunks = camtChunks(file, BANK_CHUNK_LINES, decided);
       const [chunk] = chunks;
       if (!chunk || chunks.length !== 1 || chunk.work.type !== 'bank') return behind('unreadable');
-      // The original keeps the pages that can hold the stored days' lines (a line's Brussels day is at most a day after
-      // its UTC date), and the account and pending answers as they came.
-      const keepFrom = addDays(result.from, -2);
-      const bytes = bankLinkFile({
-        format: BANK_LINK_FILE,
-        provider: 'ponto',
-        readAt: as.now.toISOString(),
-        statements: {
-          iban: bank.iban,
-          currency: bank.currency,
-          from: result.from,
-          through: result.through,
-          opening: result.opening,
-          balance: result.balance,
-        },
-        answers: {
-          account: accountRaw,
-          transactions: booked.pages
-            .filter(
-              (p, i) =>
-                i === 0 || p.page.transactions.some((t) => (t.executionDate ?? '').slice(0, 10) >= keepFrom),
-            )
-            .map((p) => p.raw),
-          pending: pending?.pages.map((p) => p.raw) ?? [],
-        },
+      const stored = await this.store(link, answer, booked.pages, pending?.pages ?? [], bank, {
+        chunk: chunk.work,
+        result,
+        opening,
+        as,
+        basedOn,
       });
-      const archive = financeArchive(services);
-      const staged = await archive.stage([bytes], bankLinkFileName(result.from, result.through));
-      try {
-        const res = await services.pipeline.commit(
-          financeBankLinkStore,
-          {
-            linkId: link.id,
-            providerAccountId: account.id,
-            administrationId: bank.adminId,
-            bankAccountId: bank.id,
-            document: { staged: staged.staged, mediaType: 'application/json', name: staged.name },
-            work: chunk.work,
-            through: result.through,
-            balance: result.balance,
-          },
-          as,
-        );
-        if (res.status === 'ok') {
-          statements += res.result.statements;
-          lines += res.result.bankLines;
-        }
-      } catch (err) {
-        await archive.discard(staged);
-        const code = (err as { extra?: { details?: { code?: string } } }).extra?.details?.code;
-        if (code === 'import_problems') return behind('overlap');
-        throw err;
-      }
-      if (!result.more) return settledOr(later(previous?.toDate ?? null, result.through));
+      if (stored === 'superseded') return 'superseded';
+      if (stored === 'moved') return settledOr(reached);
+      if (stored === 'overlap') return behind('overlap');
+      read.statements += stored.statements;
+      read.lines += stored.lines;
+      if (result.balance === 'with_pending') read.balance = 'with_pending';
+      else read.balance ??= 'booked';
+      reached = result.through;
+      if (!result.more) return settledOr(result.through);
     }
-    return { outcome: { status: 'current', behind: null }, statements, lines };
+    // Passes left over go in at the next read; the account is in up to the furthest day reached.
+    return settledOr(reached);
   }
 
-  /** The account's last statement in the books, by the import's own order; `unknown` when that can't be told. */
-  private async lastStatement(
-    bankAccountId: string,
-  ): Promise<{ toDate: FinanceDate; closing: number } | null | 'unknown'> {
-    const [top] = await this.services.db
-      .select({ toDate: financeBankStatements.toDate })
-      .from(financeBankStatements)
-      .where(eq(financeBankStatements.bankAccountId, bankAccountId))
-      .orderBy(desc(financeBankStatements.toDate))
-      .limit(1);
-    if (!top) return null;
-    const rows = await this.services.db
-      .select()
-      .from(financeBankStatements)
-      .where(
-        and(
-          eq(financeBankStatements.bankAccountId, bankAccountId),
-          eq(financeBankStatements.toDate, top.toDate),
-        ),
+  /** Archives one pass's answers and stores its days under the lock; what the store said when it stored nothing. */
+  private async store(
+    link: LinkRow,
+    answer: { account: PontoAccount; raw: string },
+    pages: readonly PontoPage[],
+    pendingPages: readonly PontoPage[],
+    bank: Bank,
+    pass: {
+      chunk: Parameters<typeof financeBankLinkStore.apply>[2]['work'];
+      result: Extract<ReturnType<typeof settle>, { kind: 'store' }>;
+      opening: NonNullable<Exclude<Awaited<ReturnType<typeof openingOf>>, string>>;
+      as: As;
+      basedOn: string;
+    },
+  ): Promise<{ statements: number; lines: number } | 'superseded' | 'moved' | 'overlap'> {
+    const { result, as } = pass;
+    // The original keeps every page that can hold the stored days' lines, the first one, and the account and pending
+    // answers as they came.
+    const keepFrom = addDays(result.from, -1);
+    const bytes = bankLinkFile({
+      format: BANK_LINK_FILE,
+      provider: 'ponto',
+      readAt: as.now.toISOString(),
+      statements: {
+        iban: bank.iban,
+        currency: bank.currency,
+        from: result.from,
+        through: result.through,
+        opening: result.opening,
+        balance: result.balance,
+        referenceIsBanks: PONTO_REFERENCE_IS_BANKS,
+      },
+      answers: {
+        account: answer.raw,
+        transactions: pages
+          .filter(
+            (p, i) =>
+              i === 0 ||
+              p.page.transactions.some((t) => t.executionDate && brusselsDay(t.executionDate) >= keepFrom),
+          )
+          .map((p) => p.raw),
+        pending: pendingPages.map((p) => p.raw),
+      },
+    });
+    const archive = financeArchive(this.services);
+    const staged = await archive.stage([bytes], bankLinkFileName(result.from, result.through));
+    try {
+      const res = await this.services.pipeline.commit(
+        financeBankLinkStore,
+        {
+          linkId: link.id,
+          basedOn: pass.basedOn,
+          providerAccountId: answer.account.id,
+          administrationId: bank.adminId,
+          bankAccountId: bank.id,
+          document: { staged: staged.staged, mediaType: 'application/json', name: staged.name },
+          work: pass.chunk,
+          after: {
+            kind: pass.opening.kind,
+            toDate: pass.opening.toDate,
+            closing: pass.opening.closing,
+            statementId: pass.opening.statementId,
+          },
+          through: result.through,
+        },
+        as,
       );
-    const { item, known } = lastOf(rows.map(rowBounds));
-    if (!item || !known) return 'unknown';
-    return { toDate: item.toDate, closing: item.row.closingBalance };
+      if (res.status !== 'ok') throw new Error(`bank link store ${res.status}`);
+      if (res.result.status !== 'ok') {
+        await archive.discard(staged);
+        return res.result.status === 'stale' ? 'superseded' : res.result.status;
+      }
+      return { statements: res.result.statements, lines: res.result.bankLines };
+    } catch (err) {
+      await archive.discard(staged).catch(() => {});
+      const code = (err as { extra?: { details?: { code?: string } } }).extra?.details?.code;
+      if (code === 'import_problems') return 'overlap';
+      throw err;
+    }
   }
 }
 

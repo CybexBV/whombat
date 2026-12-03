@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readLines } from './days';
-import { BankLinkError, pontoToken } from './ponto';
+import { BankLinkError, PontoReader, pontoToken, readOnlyScopes } from './ponto';
 import { readAccount, readTokenScopes, readTransactions } from './ponto-read';
 
 const recorded = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -54,8 +54,72 @@ describe('Ponto’s answers', () => {
     const credentials = { clientId: 'client', clientSecret: 'secret' };
     await expect(pontoToken(answer('ai'), credentials)).resolves.toMatchObject({ token: expect.any(String) });
     await expect(pontoToken(answer('ai pi'), credentials)).rejects.toEqual(new BankLinkError('can_pay'));
+    await expect(pontoToken(answer('AI Offline_Access'), credentials)).resolves.toMatchObject({
+      token: expect.any(String),
+    });
+    const { scope: _scope, ...unscoped } = JSON.parse(recorded('ponto-token.json'));
+    const noScope = async () => new Response(JSON.stringify(unscoped), { status: 200 });
+    await expect(pontoToken(noScope, credentials)).rejects.toEqual(new BankLinkError('can_pay'));
     await expect(pontoToken(async () => new Response('{}', { status: 401 }), credentials)).rejects.toEqual(
       new BankLinkError('refused'),
     );
+  });
+
+  it('proves read-only only by naming `ai` and nothing outside the read-only words', () => {
+    expect(readOnlyScopes(['ai'])).toBe(true);
+    expect(readOnlyScopes(['ai', 'name', 'offline_access'])).toBe(true);
+    expect(readOnlyScopes(null)).toBe(false);
+    expect(readOnlyScopes([])).toBe(false);
+    expect(readOnlyScopes(['name'])).toBe(false);
+    expect(readOnlyScopes(['ai', 'pi'])).toBe(false);
+    expect(readOnlyScopes(['ai', 'pis'])).toBe(false);
+    expect(readOnlyScopes(['ai', 'bulk_payments'])).toBe(false);
+  });
+
+  it('counts a booked line it can’t name or date as unread, and a pending one needs no date', () => {
+    const body = JSON.stringify({
+      data: [
+        {
+          type: 'transaction',
+          attributes: { amount: 1, currency: 'EUR', executionDate: '2026-11-24T23:00:00Z' },
+        },
+        { type: 'transaction', id: 'no-date', attributes: { amount: 2, currency: 'EUR' } },
+      ],
+      links: {},
+      meta: {},
+    });
+    expect(readTransactions(body)).toMatchObject({ transactions: [], nameless: 2 });
+    expect(readTransactions(body, 'pending')).toMatchObject({
+      nameless: 1,
+      transactions: [{ id: 'no-date' }],
+    });
+  });
+
+  it('reads a currency whole before it checks it', () => {
+    const answer = (currency: string) =>
+      readAccount(
+        JSON.stringify({ data: { id: 'acc', attributes: { reference: 'NL04VOOR0123456789', currency } } }),
+      );
+    expect(answer('eur')?.currency).toBe('EUR');
+    // Not cut down to `EUR`.
+    expect(answer('EURO')?.currency).toBeNull();
+  });
+
+  it.each([
+    ['not text', 42],
+    ['not an address', 'http://[not an address'],
+  ])('stops at a next page it can’t follow (%s) rather than end the list there', async (_, next) => {
+    const base = 'https://api.myponto.com';
+    const fetchFake = async (url: string) =>
+      new Response(
+        JSON.stringify(
+          url.includes('page[after]')
+            ? { data: [], links: { next } }
+            : { data: [], links: { next: `${base}/accounts/acc/transactions?page[after]=1` } },
+        ),
+        { status: 200 },
+      );
+    const reader = new PontoReader(fetchFake, 'token', base);
+    await expect(reader.transactions('acc')).rejects.toEqual(new BankLinkError('unavailable'));
   });
 });

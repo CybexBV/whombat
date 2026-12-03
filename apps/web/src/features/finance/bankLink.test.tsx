@@ -1,8 +1,8 @@
 /**
  * The bank link on the web, against the fixture world (Whombat finance.md, “The bank link”): Settings → Finance shows
  * the link and each account it gives, with the disk warning and how to revoke; linking leads with Ponto's own steps
- * and sends the two fields; a refusal keeps the dialog open; To do and the Bank tab say what the link needs. An older
- * box shows none of it.
+ * and sends the two fields; a refusal keeps the dialog open; To do and the Bank tab say what the link needs; closing a
+ * month the link hasn't brought in yet asks first. An older box shows none of it.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -63,7 +63,12 @@ describe('the bank link in Settings → Finance', () => {
     );
     expect(states).toEqual(['current', 'behind', 'not_in_books']);
     expect(document.querySelector('[data-bank-link-consent="ending"]')).toBeTruthy();
-    expect(document.querySelector('[data-bank-link-disk]')?.textContent).toContain('Integrations');
+    // The fixture box can't tell whether its disk is encrypted, so it warns all the same.
+    const disk = document.querySelector('[data-bank-link-disk]');
+    expect(disk?.getAttribute('data-bank-link-disk')).toBe('unknown');
+    expect(disk?.textContent).toContain('Integrations');
+    // Ponto's own mark on the link's row.
+    expect(link.querySelector('[data-mark]')?.getAttribute('data-mark')).toContain('ponto');
   });
 
   it('leads with Ponto’s steps, then sends the client ID and secret for a read-only link', async () => {
@@ -152,6 +157,9 @@ describe('what the link needs, in To do and the Bank tab', () => {
     );
     expect(actions).toEqual(['ponto', 'import']);
     expect(section.textContent).toContain('NL02 RABO');
+    // The link covers both businesses; the statement for Trading's account goes to Trading.
+    const importLink = section.querySelector('[data-bank-link-todo="import"] a') as HTMLAnchorElement;
+    expect(importLink.getAttribute('href')).toContain('admin=fad_fxtrading');
     // It comes before the other sections.
     const first = document.querySelector('[data-todo-group]');
     expect(first?.getAttribute('data-todo-group')).toBe('bank_link');
@@ -177,5 +185,50 @@ describe('what the link needs, in To do and the Bank tab', () => {
     );
     expect(holding?.getAttribute('data-bank-link-line')).toBe('current');
     expect(trading?.getAttribute('data-bank-link-line')).toBe('behind');
+  });
+});
+
+describe('closing a month the bank link hasn’t brought in yet', () => {
+  it('asks first, and closes it anyway only when the owner says so', async () => {
+    const services = fixtureServices({ finance: 'seeded' });
+    const closes: { evenIfLinkBehind?: boolean }[] = [];
+    const request = services.client.request.bind(services.client);
+    services.client.request = (async (at: unknown, call: { body?: { evenIfLinkBehind?: boolean } }) => {
+      if (at === f.periodsClose) {
+        closes.push(call.body ?? {});
+        if (!call.body?.evenIfLinkBehind)
+          throw new ApiError(
+            409,
+            'conflict',
+            'behind',
+            null,
+            'finance.periodsClose',
+            {},
+            { code: 'bank_link_behind_month', through: '2026-11-20' },
+          );
+      }
+      return request(at as never, call as never);
+    }) as typeof services.client.request;
+    const user = userEvent.setup();
+    renderApp('/settings?tab=finance', services);
+    // Months' own Close button for the next month (“Close November”).
+    const close = await waitFor(() => {
+      const el = [...document.querySelectorAll('button')].find((b) =>
+        /^Close \p{Lu}\p{Ll}+$/u.test(b.textContent ?? ''),
+      );
+      if (!el) throw new Error('no month to close yet');
+      return el;
+    });
+    await user.click(close);
+    const ask = await waitFor(() => {
+      const el = document.querySelector('[data-close-link-behind]');
+      if (!el) throw new Error('not asked yet');
+      return el as HTMLElement;
+    });
+    expect(closes).toEqual([{}]);
+    await user.click(within(ask).getByRole('button', { name: 'Close anyway' }));
+    await waitFor(() => expect(closes).toHaveLength(2));
+    expect(closes[1]).toEqual({ evenIfLinkBehind: true });
+    await waitFor(() => expect(document.querySelector('[data-close-link-behind]')).toBeNull());
   });
 });

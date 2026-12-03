@@ -488,7 +488,7 @@
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "Whombat Finance's bank link (docs/decisions/finance.md): finance_bank_links (the owner's sealed read-only provider credentials) and finance_bank_link_accounts (each account the provider gives and how far its settled days are in), and nullable finance_bank_lines.provider_tx_id and provider_ref. The release before it never reads or writes the two tables and reads and writes past the two columns. Floors stay at the baseline: a rollback stays read-write."
+      "note": "Whombat Finance's bank link (docs/decisions/finance.md): finance_bank_links (the owner's sealed read-only provider credentials) and finance_bank_link_accounts (each account the provider gives, how far its settled days are in, the provider's last fetch and where the link started), nullable finance_bank_lines.provider_tx_id and provider_ref, and finance_module.bank_link_pilot (not null, default false). The link writes no finance_imports row, so the release before it lists only imports it can read. The release before it never reads or writes the two tables, reads and writes past the two columns, and inserts finance_module rows that take the pilot column's default. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

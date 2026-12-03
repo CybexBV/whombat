@@ -71,6 +71,12 @@ export const financeModule = pgTable('finance_module', {
   enabled: boolean('enabled').notNull().default(false),
   changedAt: ts('changed_at').notNull(),
   changedBy: text('changed_by').references(() => principals.id, { onDelete: 'set null' }),
+  /**
+   * Whether this box is in the bank link's pilot (the owner's own Ponto integration until Ponto Connect): only then
+   * does Settings offer a new link. Support turns it on through the runtime's root socket; links already made keep
+   * reading either way.
+   */
+  bankLinkPilot: boolean('bank_link_pilot').notNull().default(false),
 });
 
 /** The books of one legal entity, with the entity's facts. */
@@ -758,11 +764,13 @@ export const financeBankLinks = pgTable('finance_bank_links', {
   clientIdEnd: text('client_id_end').notNull(),
   /** What keeps the whole link from reading (`refused`, `can_pay`, `unavailable`), or null. */
   problem: text('problem').$type<'refused' | 'can_pay' | 'unavailable'>(),
+  /** Since when that problem has kept it from reading (a provider that doesn't answer for a day needs the owner). */
+  problemSince: ts('problem_since'),
   lastReadAt: ts('last_read_at'),
   nextReadAt: ts('next_read_at'),
   /**
-   * What the last read that stored something brought in, counts only, and whether the bank's balance agreed as it is
-   * or less its pending lines (which the bank's balance counts isn't said until it is seen on a real account).
+   * What the last read that stored something brought in, over all its accounts and passes, counts only, and whether
+   * the bank's balance agreed as it is or less its pending lines (`with_pending` when any store took them off).
    */
   lastStored: jsonb('last_stored').$type<{
     at: string;
@@ -793,10 +801,21 @@ export const financeBankLinkAccounts = pgTable(
     /** The provider's last fetch from the bank said the consent is no longer valid. */
     consentInvalid: boolean('consent_invalid').notNull().default(false),
     status: text('status').$type<'current' | 'behind' | 'waiting' | 'not_in_books'>().notNull(),
-    behind: text('behind').$type<'balance' | 'overlap' | 'unreadable' | 'consent'>(),
+    behind: text('behind').$type<
+      'balance' | 'overlap' | 'unreadable' | 'consent' | 'stale' | 'gone' | 'unfinished'
+    >(),
     behindSince: ts('behind_since'),
     /** The last settled day read: its lines up to this day are in the books. */
     through: day('through'),
+    /** The provider's last successful fetch from the bank for it (not the box's last read of the provider). */
+    fetchedAt: ts('fetched_at'),
+    /**
+     * Where the link started without a statement before it: the bank's balance proved `start_closing` (minor units) at
+     * the end of `start_day`, and the link's days begin the day after. The reader opens from it only while the account
+     * has no statement; the apps say the link's days begin there while no statement ends on or before it.
+     */
+    startDay: day('start_day'),
+    startClosing: amount('start_closing'),
     lastReadAt: ts('last_read_at'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),

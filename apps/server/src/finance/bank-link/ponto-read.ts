@@ -7,8 +7,8 @@
  *
  * Field names as Ponto's API reference gives them (https://documentation.myponto.com/api, read 3 December 2026):
  * an account's `reference` (its IBAN when `referenceType` is `IBAN`), `currency`, `currentBalance`, `subtype`,
- * `description`, `product`, `authorizationExpirationExpectedAt`, and `meta.synchronizedAt` and
- * `meta.latestSynchronization`; a transaction's `id`, `amount`, `currency`, `executionDate`, `valueDate`,
+ * `description`, `product`, `authorizationExpirationExpectedAt`, its `financialInstitution` relationship, and
+ * `meta.synchronizedAt` and `meta.latestSynchronization`; a transaction's `id`, `amount`, `currency`, `executionDate`, `valueDate`,
  * `counterpartName`, `counterpartReference`, `remittanceInformation`, `description`, `additionalInformation`,
  * `endToEndId` and `internalReference`; a list's `links.next` and `meta.synchronizedAt`.
  */
@@ -46,6 +46,12 @@ const instant = (v: unknown): string | null => {
   return t && Number.isFinite(Date.parse(t)) ? new Date(Date.parse(t)).toISOString() : null;
 };
 
+/** A currency code read whole: `EURO` is no currency, never `EUR`. */
+const currencyOf = (v: unknown): string | null => {
+  const t = text(v, 10)?.toUpperCase() ?? null;
+  return t && /^[A-Z]{3}$/.test(t) ? t : null;
+};
+
 /** The last fetch Ponto made from the bank for an account or its lines, as its `meta` says. */
 export interface PontoSync {
   /** When Ponto last fetched from the bank successfully. */
@@ -71,6 +77,8 @@ function syncOf(meta: unknown): PontoSync {
 
 export interface PontoAccount {
   id: string;
+  /** Ponto's id of the bank, which says how that bank's balance counts lines not booked yet (`settle.ts`). */
+  institution: string | null;
   iban: string | null;
   currency: string | null;
   /** The bank's own name for it: its description, else its product. */
@@ -91,11 +99,11 @@ function accountOf(data: unknown): PontoAccount | null {
   const a = obj(d.attributes);
   const reference = normalizeIban(text(a.reference, 60));
   const isIban = (text(a.referenceType, 20) ?? 'IBAN').toUpperCase() === 'IBAN';
-  const currency = text(a.currency, 3)?.toUpperCase() ?? null;
   return {
     id,
+    institution: text(obj(obj(obj(d.relationships).financialInstitution).data).id, 80),
     iban: isIban && reference && isValidIban(reference) ? reference : null,
-    currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : null,
+    currency: currencyOf(a.currency),
     name: text(a.description, 120) ?? text(a.product, 120) ?? '',
     subtype: text(a.subtype, 40),
     currentBalance: decimal(a.currentBalance),
@@ -105,14 +113,23 @@ function accountOf(data: unknown): PontoAccount | null {
   };
 }
 
+/**
+ * A page's next address: null on the last page; undefined when it names one that can't be read (not text, or too long
+ * to be Ponto's), so the page can't be followed and the read stops rather than end there.
+ */
+function nextOf(links: unknown): string | null | undefined {
+  const v = obj(links).next;
+  if (v === undefined || v === null) return null;
+  return typeof v === 'string' && v.trim() && v.trim().length <= 4096 ? v.trim() : undefined;
+}
+
 /** The accounts of a `GET /accounts` page, and the next page's address. */
 export function readAccounts(body: string): { accounts: PontoAccount[]; next: string | null } | null {
   const json = obj(pontoJson(body));
   if (!Array.isArray(json.data)) return null;
-  return {
-    accounts: json.data.flatMap((d) => accountOf(d) ?? []),
-    next: text(obj(json.links).next, 2048),
-  };
+  const next = nextOf(json.links);
+  if (next === undefined) return null;
+  return { accounts: json.data.flatMap((d) => accountOf(d) ?? []), next };
 }
 
 /** One account's `GET /accounts/{id}`. */
@@ -142,11 +159,10 @@ function transactionOf(data: unknown): PontoTransaction | null {
   const id = text(d.id, 80);
   if (!id) return null;
   const a = obj(d.attributes);
-  const currency = text(a.currency, 3)?.toUpperCase() ?? null;
   return {
     id,
     amount: decimal(a.amount),
-    currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : null,
+    currency: currencyOf(a.currency),
     executionDate: instant(a.executionDate),
     valueDate: instant(a.valueDate),
     counterpartName: text(a.counterpartName, 200),
@@ -161,34 +177,54 @@ function transactionOf(data: unknown): PontoTransaction | null {
 
 export interface PontoTransactionPage {
   transactions: PontoTransaction[];
-  /** Entries without an id: something Ponto sent that isn't a transaction Whombat can name. */
+  /**
+   * Entries Whombat can't name: without an id, or (a booked line) without a day it can read. A page with one is
+   * incomplete: a line is there that Whombat can't place, so nothing on it is weighed as all there is.
+   */
   nameless: number;
   next: string | null;
   sync: PontoSync;
 }
 
-/** A `GET /accounts/{id}/transactions` (or pending-transactions) page; null when the answer isn't such a page. */
-export function readTransactions(body: string): PontoTransactionPage | null {
+/**
+ * A `GET /accounts/{id}/transactions` page (`booked`) or a `pending-transactions` page (`pending`, whose lines may have
+ * no day yet); null when the answer isn't such a page.
+ */
+export function readTransactions(
+  body: string,
+  kind: 'booked' | 'pending' = 'booked',
+): PontoTransactionPage | null {
   const json = obj(pontoJson(body));
   if (!Array.isArray(json.data)) return null;
   const transactions: PontoTransaction[] = [];
   let nameless = 0;
   for (const d of json.data) {
     const t = transactionOf(d);
-    if (t) transactions.push(t);
+    if (t && (kind === 'pending' || t.executionDate)) transactions.push(t);
     else nameless++;
   }
-  return { transactions, nameless, next: text(obj(json.links).next, 2048), sync: syncOf(json.meta) };
+  const next = nextOf(json.links);
+  if (next === undefined) return null;
+  return { transactions, nameless, next, sync: syncOf(json.meta) };
 }
 
-/** What the token answer grants: its scopes (`ai` reads accounts, `pi` starts payments). */
+/**
+ * What the token answer grants: its scopes, lower case (`ai` reads accounts, `pi` starts payments), or null when the
+ * answer names none (then nothing proves the token only reads).
+ */
 export function readTokenScopes(
   body: unknown,
-): { token: string; expiresIn: number; scopes: string[] } | null {
+): { token: string; expiresIn: number; scopes: string[] | null } | null {
   const b = obj(body);
   const token = typeof b.access_token === 'string' && b.access_token ? b.access_token : null;
   if (!token) return null;
   const expiresIn = typeof b.expires_in === 'number' && b.expires_in > 0 ? b.expires_in : 1800;
-  const scopes = typeof b.scope === 'string' ? b.scope.split(/\s+/).filter(Boolean) : [];
-  return { token, expiresIn, scopes };
+  const scopes =
+    typeof b.scope === 'string'
+      ? b.scope
+          .toLowerCase()
+          .split(/[\s,]+/)
+          .filter(Boolean)
+      : [];
+  return { token, expiresIn, scopes: scopes.length > 0 ? scopes : null };
 }

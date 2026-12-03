@@ -237,7 +237,8 @@ export const FINANCE_ANSWERS_MINOR = 40;
  * Session protocol minor (major 5) whose box links the owner's bank through their own read-only Ponto integration
  * (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`, `finance.bankLinkRemove`) and puts a link that
  * needs the owner on To do (`bankLinks`). The web offers the bank link only there; below it To do leaves `bankLinks`
- * out and a bank-link Inbox item opens the Bank tab.
+ * out and a bank-link Inbox item, which such an app has nowhere to show, comes without *Open* and with the words for
+ * an older app.
  */
 export const FINANCE_BANK_LINK_MINOR = 53;
 

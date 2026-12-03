@@ -606,9 +606,7 @@ export async function financeTodo(
     // place for them).
     const links =
       readsBankLink(protocolMinor) && !query.staging && !query.cursor
-        ? (await bankLinkNeeds(snapshot, burrowId, now)).filter(
-            (l) => !query.administrationId || l.administrationIds.includes(query.administrationId),
-          )
+        ? await bankLinkNeeds(snapshot, burrowId, now, query.administrationId)
         : undefined;
     return {
       items,

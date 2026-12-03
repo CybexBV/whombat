@@ -2,11 +2,17 @@
  * The bank link in fixture mode (Whombat finance.md, “The bank link”, session minor 53): one Ponto link for both
  * businesses' current accounts and a savings account that isn't in the books. Holding's account is in the books up to
  * its last settled day; Trading's is behind (its lines and the bank's balance don't add up) and its bank's consent ends
- * soon, so To do, the Bank tab and Settings → Finance each show the link's every state. A link made here reads at once.
+ * soon, so To do, the Bank tab and Settings → Finance each show the link's every state. The box is in the pilot and
+ * can't tell whether its disk is encrypted. A link made here reads at once.
  *
  * i18n-ignore-file: the fixture world's own made-up accounts, like packages/fixtures.
  */
-import type { FinanceBankLink, FinanceBankLinkAccount, FinanceTodoBankLink } from '@whombat/core';
+import type {
+  FinanceBankLink,
+  FinanceBankLinkAccount,
+  FinanceBankLinks,
+  FinanceTodoBankLink,
+} from '@whombat/core';
 import { addDays } from '@whombat/core/finance';
 import type { World } from './financeFixtureWorld';
 
@@ -16,6 +22,11 @@ const HOUR = 3_600_000;
 /** The link's state in the fixture world: the links, beside the rest of the world. */
 export interface FixtureBankLinks {
   links: FinanceBankLink[];
+}
+
+/** Settings' answer: the links, on a box in the pilot whose disk can't be told encrypted. */
+export function fixtureLinksAnswer(state: FixtureBankLinks): FinanceBankLinks {
+  return { links: state.links, diskEncrypted: null, pilot: true };
 }
 
 /** The seeded world's link; none in a new one. */
@@ -40,6 +51,8 @@ export function seedBankLinks(world: World, now: number, seeded: boolean): Fixtu
       consentEndsAt: new Date(now + 120 * DAY).toISOString(),
       consent: 'ok',
       through: day(5),
+      from: null,
+      fetchedAt: at(3 * HOUR),
     });
   if (trading)
     accounts.push({
@@ -54,6 +67,8 @@ export function seedBankLinks(world: World, now: number, seeded: boolean): Fixtu
       consentEndsAt: new Date(now + 9 * DAY).toISOString(),
       consent: 'ending',
       through: day(8),
+      from: null,
+      fetchedAt: at(3 * HOUR),
     });
   accounts.push({
     iban: 'NL20INGB0001234567',
@@ -67,6 +82,8 @@ export function seedBankLinks(world: World, now: number, seeded: boolean): Fixtu
     consentEndsAt: new Date(now + 120 * DAY).toISOString(),
     consent: 'ok',
     through: null,
+    from: null,
+    fetchedAt: at(3 * HOUR),
   });
   return {
     links: [
@@ -78,6 +95,7 @@ export function seedBankLinks(world: World, now: number, seeded: boolean): Fixtu
         lastReadAt: at(2 * HOUR),
         nextReadAt: new Date(now + 4 * HOUR).toISOString(),
         problem: null,
+        problemSince: null,
         accounts,
         lastStored: { at: at(2 * HOUR), statements: 1, lines: 4 },
       },
@@ -102,6 +120,7 @@ export function fixtureSaveLink(
     lastReadAt: at,
     nextReadAt: new Date(now + 4 * HOUR).toISOString(),
     problem: null,
+    problemSince: null,
     accounts: world.banks.map((b) => ({
       iban: b.iban,
       name: b.name,
@@ -114,6 +133,8 @@ export function fixtureSaveLink(
       consentEndsAt: new Date(now + 180 * DAY).toISOString(),
       consent: 'ok',
       through: addDays(at.slice(0, 10), -5),
+      from: null,
+      fetchedAt: at,
     })),
     lastStored: kept?.lastStored ?? null,
   };
@@ -121,31 +142,43 @@ export function fixtureSaveLink(
   return link;
 }
 
-/** To do's links that need the owner, for one business or all, as the box gives them. */
-export function fixtureTodoLinks(state: FixtureBankLinks, adminId: string | null): FinanceTodoBankLink[] {
+/**
+ * To do's links that need the owner, for one business or all, as the box gives them: Ponto not answering only after a
+ * day, an ended consent without a date when the bank ended it before the date Ponto expected.
+ */
+export function fixtureTodoLinks(
+  state: FixtureBankLinks,
+  adminId: string | null,
+  now = Date.now(),
+): FinanceTodoBankLink[] {
   return state.links.flatMap((link): FinanceTodoBankLink[] => {
     const inBooks = link.accounts.filter(
       (a) => a.bankAccountId && a.administrationId && (!adminId || a.administrationId === adminId),
     );
     const ending = inBooks.filter((a) => a.consent === 'ending' || a.consent === 'ended');
     const behind = inBooks.filter((a) => a.status === 'behind' && a.behind !== 'consent');
-    const problem = link.problem === 'unavailable' ? null : link.problem;
+    const longDown = link.problemSince !== null && now - Date.parse(link.problemSince) > DAY;
+    const problem = link.problem === 'unavailable' && !longDown ? null : link.problem;
     if (inBooks.length === 0 || (!problem && ending.length === 0 && behind.length === 0)) return [];
-    const ended = ending.some((a) => a.consent === 'ended');
+    const ended = ending.filter((a) => a.consent === 'ended');
+    const dateless = ended.some((a) => !a.consentEndsAt || Date.parse(a.consentEndsAt) > now);
     return [
       {
         linkId: link.id,
         provider: link.provider,
         administrationIds: [...new Set(inBooks.map((a) => a.administrationId as string))],
         problem,
-        consent: ending.length === 0 ? null : ended ? 'ended' : 'ending',
-        consentEndsAt:
-          ending
-            .map((a) => a.consentEndsAt)
-            .filter((d): d is string => d !== null)
-            .sort()[0] ?? null,
+        problemSince: problem ? link.problemSince : null,
+        consent: ending.length === 0 ? null : ended.length > 0 ? 'ended' : 'ending',
+        consentEndsAt: dateless
+          ? null
+          : ((ended.length > 0 ? ended : ending)
+              .map((a) => a.consentEndsAt)
+              .filter((d): d is string => d !== null)
+              .sort()[0] ?? null),
         behind: behind.map((a) => ({
           bankAccountId: a.bankAccountId as string,
+          administrationId: a.administrationId as string,
           iban: a.iban as string,
           name: a.name,
           behind: a.behind ?? 'balance',
