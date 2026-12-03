@@ -52,6 +52,7 @@ import {
   type FinanceDeadlineReminder,
   type FinanceDeadlineSummary,
   type FinanceObligation,
+  VAT_RETURN_PERIODS_MAX,
 } from '../domain/finance-deadlines.js';
 import { previousVatPeriod } from './answers.js';
 import { vatDueDate } from './overview.js';
@@ -88,6 +89,11 @@ export interface VatPeriodChange {
   effectiveFrom: FinanceDate | null;
   from: VatPeriod;
   to: VatPeriod;
+  /**
+   * Saved with the first answer to how the business files VAT: the cadence it replaced was only the default, so this
+   * one holds from the books' first day, whatever day it was saved on.
+   */
+  firstAnswer?: boolean;
 }
 
 /** One dated change of how a business files VAT (`vatFiling`, from `finance_admin_changes`). */
@@ -96,6 +102,8 @@ export interface VatFilingChange {
   effectiveFrom: FinanceDate | null;
   from: VatFiling | null;
   to: VatFiling | null;
+  /** A change from “not set”: the first answer, which holds from the books' first day, whatever day it was saved on. */
+  firstAnswer?: boolean;
 }
 
 /**
@@ -149,7 +157,16 @@ const isVatFiling = (value: unknown): value is VatFiling | null =>
 
 type ChangeRecord = { version: number; effectiveFrom: string | null; changed: Record<string, unknown> };
 
-/** Extracts dated `vatPeriod` changes from `finance_admin_changes` records. */
+/** Whether a record answers how the business files VAT for the first time (its `vatFiling` was not set). */
+const answersVatFilingFirst = (c: ChangeRecord): boolean => {
+  const diff = c.changed.vatFiling as { from?: unknown } | undefined;
+  return diff !== undefined && (diff.from ?? null) === null;
+};
+
+/**
+ * Extracts dated `vatPeriod` changes from `finance_admin_changes` records. A cadence saved with the first answer to
+ * how the business files VAT (the strip's answer) replaced only the default and holds from the books' first day.
+ */
 export function vatPeriodChangesFrom(changes: readonly ChangeRecord[]): VatPeriodChange[] {
   const out: VatPeriodChange[] = [];
   for (const c of changes) {
@@ -160,12 +177,17 @@ export function vatPeriodChangesFrom(changes: readonly ChangeRecord[]): VatPerio
       effectiveFrom: isCalendarDate(c.effectiveFrom) ? c.effectiveFrom : null,
       from: diff.from,
       to: diff.to,
+      ...(answersVatFilingFirst(c) ? { firstAnswer: true } : {}),
     });
   }
   return out;
 }
 
-/** Extracts dated `vatFiling` changes from `finance_admin_changes` records. */
+/**
+ * Extracts dated `vatFiling` changes from `finance_admin_changes` records. A change from “not set” is the first answer
+ * and holds from the books' first day, as the dated VAT schemes read the same history: the strip saves it with the day
+ * it was pressed, not the day it became so.
+ */
 export function vatFilingChangesFrom(changes: readonly ChangeRecord[]): VatFilingChange[] {
   const out: VatFilingChange[] = [];
   for (const c of changes) {
@@ -179,6 +201,7 @@ export function vatFilingChangesFrom(changes: readonly ChangeRecord[]): VatFilin
       effectiveFrom: isCalendarDate(c.effectiveFrom) ? c.effectiveFrom : null,
       from,
       to,
+      ...(from === null ? { firstAnswer: true } : {}),
     });
   }
   return out;
@@ -189,37 +212,62 @@ export function vatHistoryFrom(changes: readonly ChangeRecord[]): Required<VatHi
   return { vatPeriodChanges: vatPeriodChangesFrom(changes), vatFilingChanges: vatFilingChangesFrom(changes) };
 }
 
+type DatedChange<T> = {
+  version: number;
+  effectiveFrom: FinanceDate | null;
+  from: T;
+  to: T;
+  firstAnswer?: boolean;
+};
+
 /**
  * A dated setting's value on `day`: the `from` of its first dated change before it, then the `to` of each dated
- * change (in the order they were saved) that counts from that day or earlier. Without a dated change, `current`.
+ * change (in the order they were saved) that counts from that day or earlier; a first answer counts from every day.
+ * Without a dated change, `current`.
  */
-function datedValueOn<T>(
-  current: T,
-  changes: readonly { version: number; effectiveFrom: FinanceDate | null; from: T; to: T }[],
-  day: FinanceDate,
-): T {
+function datedValueOn<T>(current: T, changes: readonly DatedChange<T>[], day: FinanceDate): T {
   const saved = changes
-    .filter((c): c is (typeof changes)[number] & { effectiveFrom: FinanceDate } => c.effectiveFrom !== null)
+    .filter((c) => c.firstAnswer || c.effectiveFrom !== null)
     .sort((a, b) => a.version - b.version);
   const first = saved[0];
   if (!first) return current;
   let value = first.from;
   for (const c of saved) {
-    if (c.effectiveFrom <= day) value = c.to;
+    if (c.firstAnswer || (c.effectiveFrom !== null && c.effectiveFrom <= day)) value = c.to;
   }
   return value;
 }
 
+const CADENCE_RANK: Record<VatPeriod, number> = { month: 0, quarter: 1, year: 2 };
+
 /**
- * VAT filing cadence in force on `day`, derived from dated `vatPeriod` changes in `finance_admin_changes`,
- * falling back to `current` when no dated cadence change exists.
+ * The day a cadence change starts: the day it counts from when that starts a period of both cadences, else the start
+ * of the next period of the coarser one. The form saves a change on the day it is entered, often in the middle of a
+ * period; starting it there would move the whole period into the new cadence, losing the return really due and making
+ * one up. Yearly to quarterly saved on 4 December starts on 1 January; quarterly to monthly from 1 October starts then.
+ */
+export function vatCadenceChangeStart(
+  change: Pick<VatPeriodChange, 'effectiveFrom' | 'from' | 'to'>,
+): FinanceDate | null {
+  if (change.effectiveFrom === null) return null;
+  const coarser = CADENCE_RANK[change.from] >= CADENCE_RANK[change.to] ? change.from : change.to;
+  const period = vatPeriodOf(change.effectiveFrom, coarser);
+  const { from } = periodRange(period);
+  return from === change.effectiveFrom ? from : periodRange(nextVatPeriod(period)).from;
+}
+
+/**
+ * VAT filing cadence in force on `day`, derived from dated `vatPeriod` changes in `finance_admin_changes` (each from
+ * the day it starts, `vatCadenceChangeStart`; one saved with the first VAT answer from the books' first day), falling
+ * back to `current` when no dated cadence change exists.
  */
 export function vatCadenceOnDay(
   current: VatPeriod,
   changes: readonly VatPeriodChange[],
   day: FinanceDate,
 ): VatPeriod {
-  return datedValueOn(current, changes, day);
+  const started = changes.map((c) => (c.firstAnswer ? c : { ...c, effectiveFrom: vatCadenceChangeStart(c) }));
+  return datedValueOn(current, started, day);
 }
 
 /** VAT filing cadence in force for `period` (evaluated on the period's closing day). */
@@ -240,7 +288,7 @@ function vatFilingsDuring(
 ): Set<VatFiling | null> {
   const out = new Set<VatFiling | null>([datedValueOn(current, changes, from)]);
   for (const c of changes) {
-    if (c.effectiveFrom !== null && c.effectiveFrom > from && c.effectiveFrom <= to) {
+    if (!c.firstAnswer && c.effectiveFrom !== null && c.effectiveFrom > from && c.effectiveFrom <= to) {
       out.add(datedValueOn(current, changes, c.effectiveFrom));
     }
   }
@@ -252,24 +300,32 @@ function vatFilingsDuring(
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Whether `admin` files its own Dutch VAT return for `period`, decided for that period alone: some day of it was
- * under a filing with returns (`kor`, `exempt` and fiscal `unity` have none; non-EUR books have none), read from the
- * dated `vatFiling` history when the caller has it, else today's `vatFiling`. So the last return before KOR or an
- * exemption keeps its date and reminder. Filing cadence (`vatPeriod`) is checked by `standardVatDueDate`, not here,
- * so a notice date saved before a cadence change remains visible and reminds.
+ * Whether `admin` files its own Dutch VAT return for `period`, decided for that period alone: some day of it from the
+ * books' first day on was under a filing with returns (`kor`, `exempt` and fiscal `unity` have none; non-EUR books
+ * have none; a period wholly before the books has none), read from the dated `vatFiling` history when the caller has
+ * it, else today's `vatFiling`. So the last return before KOR or an exemption keeps its date and reminder, and a first
+ * answer of KOR leaves no return for the days before it was given. Filing cadence (`vatPeriod`) is checked by
+ * `standardVatDueDate`, not here, so a notice date saved before a cadence change remains visible and reminds.
  *
  * Single seam for dated VAT schemes: when dated `kor` / `exempt` periods land, adding the period-scheme check
  * here suppresses VAT due dates and reminders for every period without VAT returns across Overview, Settings,
  * VAT return, To do and Inbox.
  */
 export function vatReturnAppliesForPeriod(
-  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling'> & VatHistoryFacts,
+  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'startDate'> & VatHistoryFacts,
   period: PeriodKey,
 ): boolean {
   if (periodKind(period) === null) return false;
   if (admin.baseCurrency !== 'EUR') return false;
-  const { from, to } = periodRange(period);
-  for (const filing of vatFilingsDuring(admin.vatFiling ?? null, admin.vatFilingChanges ?? [], from, to)) {
+  const range = periodRange(period);
+  if (range.to < admin.startDate) return false;
+  const from = range.from < admin.startDate ? admin.startDate : range.from;
+  for (const filing of vatFilingsDuring(
+    admin.vatFiling ?? null,
+    admin.vatFilingChanges ?? [],
+    from,
+    range.to,
+  )) {
     if (!hidesVatDueDate(filing)) return true;
   }
   return false;
@@ -282,7 +338,8 @@ export function vatReturnAppliesForPeriod(
  * a year; treated as not moving for a weekend.
  */
 export function standardVatDueDate(
-  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'vatPeriod'> & VatHistoryFacts,
+  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'vatPeriod' | 'startDate'> &
+    VatHistoryFacts,
   period: PeriodKey,
 ): FinanceDate | null {
   if (!vatReturnAppliesForPeriod(admin, period)) return null;
@@ -318,35 +375,59 @@ export function standardVatPeriods(
 }
 
 /**
- * Valid VAT return periods that the Settings editor offers when adding a new VAT notice date:
- * every period overlapping the books (up to 3 years back through next year) that has a VAT return
- * (`vatReturnAppliesForPeriod`) and whose kind matches the cadence in force for that period.
+ * Every VAT return period of a business, newest first: each period from the end of next year back to the books'
+ * first day whose kind is the cadence in force for it and that has a return (`standardVatDueDate`), at most `max`.
+ * The VAT report offers those begun by today, Settings the recent ones for a notice date (`noticeVatPeriods`), and the
+ * box sends the list with its deadlines, so both read the business's whole dated history.
+ */
+export function vatReturnPeriods(
+  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'vatPeriod' | 'startDate'> &
+    VatHistoryFacts,
+  today: FinanceDate,
+  max = VAT_RETURN_PERIODS_MAX,
+): PeriodKey[] {
+  const lastYear = Math.min(
+    DEADLINE_YEAR_MAX,
+    Math.max(Number(today.slice(0, 4)), Number(admin.startDate.slice(0, 4))) + 1,
+  );
+  const end = `${String(lastYear).padStart(4, '0')}-12-31`;
+  const out: PeriodKey[] = [];
+  for (const cadence of ['month', 'quarter', 'year'] as const) {
+    let cursor: PeriodKey = vatPeriodOf(end, cadence);
+    for (let steps = 0; steps < max; steps++) {
+      if (periodRange(cursor).to < admin.startDate) break;
+      if (standardVatDueDate(admin, cursor) !== null) out.push(cursor);
+      if (Number(cursor.slice(0, 4)) <= DEADLINE_YEAR_MIN) break;
+      cursor = previousVatPeriod(cursor);
+    }
+  }
+  return out
+    .sort((a, b) => compareText(periodRange(b).to, periodRange(a).to) || compareText(a, b))
+    .slice(0, max);
+}
+
+/**
+ * Of a business's VAT return periods (`vatReturnPeriods`), the ones the Settings editor offers when adding a VAT
+ * notice date: those of three years before today's on, oldest first.
+ */
+export function noticeVatPeriods(returnPeriods: readonly PeriodKey[], today: FinanceDate): PeriodKey[] {
+  const fromYear = Number(today.slice(0, 4)) - 3;
+  return returnPeriods
+    .filter((p) => Number(p.slice(0, 4)) >= fromYear)
+    .sort((a, b) => compareText(periodRange(a).from, periodRange(b).from) || compareText(a, b));
+}
+
+/**
+ * Valid VAT return periods that the Settings editor offers when adding a new VAT notice date: every period
+ * overlapping the books (up to 3 years back through next year) that has a VAT return and whose kind is the cadence in
+ * force for it (`vatReturnPeriods`, `noticeVatPeriods`).
  */
 export function allowedVatPeriods(
   admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'vatPeriod' | 'startDate'> &
     VatHistoryFacts,
   today: FinanceDate,
 ): PeriodKey[] {
-  const changes = admin.vatPeriodChanges ?? [];
-  const todayYear = Number(today.slice(0, 4));
-  const startYear = Number(admin.startDate.slice(0, 4));
-  const fromYear = Math.max(DEADLINE_YEAR_MIN, Math.max(startYear, todayYear - 3));
-  const toYear = Math.min(DEADLINE_YEAR_MAX, Math.max(todayYear, startYear) + 1);
-  const periods: PeriodKey[] = [];
-  const tryAdd = (p: PeriodKey) => {
-    if (periodRange(p).to < admin.startDate) return;
-    if (!vatReturnAppliesForPeriod(admin, p)) return;
-    if (periodKind(p) !== vatCadenceForPeriod(admin.vatPeriod, changes, p)) return;
-    periods.push(p);
-  };
-  for (let year = fromYear; year <= toYear; year++) {
-    const yyyy = String(year).padStart(4, '0');
-    tryAdd(yyyy);
-    for (let q = 1; q <= 4; q++) tryAdd(`${yyyy}-Q${q}`);
-    for (let m = 1; m <= 12; m++) tryAdd(`${yyyy}-${String(m).padStart(2, '0')}`);
-  }
-  periods.sort((a, b) => compareText(periodRange(a).from, periodRange(b).from) || compareText(a, b));
-  return periods;
+  return noticeVatPeriods(vatReturnPeriods(admin, today), today);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

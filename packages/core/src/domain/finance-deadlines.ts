@@ -21,6 +21,9 @@ const Name = z.string().trim().min(1).max(200);
 /** Maximum deadlines returned per business in `finance.deadlinesList`. */
 export const FINANCE_DEADLINES_MAX = 200;
 
+/** The most VAT return periods a business's list holds (`vatReturnPeriods`): 33 years of monthly returns. */
+export const VAT_RETURN_PERIODS_MAX = 400;
+
 /**
  * Obligation kinds in display order: VAT and the accountant's handover dates first, followed by income tax (IB),
  * corporate tax (VPB) and KVK annual accounts filing.

@@ -20,11 +20,14 @@ import {
   resolveBusinessDeadlines,
   standardVatDueDate,
   standardVatPeriods,
+  vatCadenceChangeStart,
   vatCadenceForPeriod,
   vatHistoryFrom,
   vatPeriodChangesFrom,
   vatReturnAppliesForPeriod,
+  vatReturnPeriods,
 } from './deadlines.js';
+import { VAT_RETURN_PERIODS_MAX } from '../domain/finance-deadlines.js';
 import { placeTodo } from './todo.js';
 
 const BV: DeadlineAdminFacts = {
@@ -230,6 +233,174 @@ describe('each VAT period by the cadence and filing in force for it', () => {
       standardDueDate: '2026-01-31',
       dateSource: 'standard',
     });
+  });
+});
+
+describe('a first VAT answer holds from the books’ first day', () => {
+  // The strip's answer to “How does it file VAT?”, saved on the day it was pressed (one settings record).
+  const answered = (
+    base: DeadlineAdminFacts,
+    day: string,
+    vatFiling: DeadlineAdminFacts['vatFiling'],
+    vatPeriod?: 'month' | 'year',
+  ): DeadlineAdminFacts => ({
+    ...base,
+    vatFiling,
+    ...(vatPeriod ? { vatPeriod } : {}),
+    ...vatHistoryFrom([
+      {
+        version: 4,
+        effectiveFrom: day,
+        changed: {
+          formKind: { from: null, to: base.formKind },
+          vatFiling: { from: null, to: vatFiling },
+          ...(vatPeriod ? { vatPeriod: { from: 'quarter', to: vatPeriod } } : {}),
+        },
+      },
+    ]),
+  });
+  const vatRows = (admin: DeadlineAdminFacts, today: string) =>
+    resolveBusinessDeadlines(admin, [], [], today).deadlines.filter((d) => d.kind === 'vat');
+
+  it('gives a KOR eenmanszaak that answers on 3 December no VAT dates', () => {
+    const kor = answered({ ...EZ, startDate: '2025-01-01' }, '2026-12-03', 'kor');
+    for (const today of ['2026-12-04', '2027-01-20']) {
+      const { obligations, deadlines } = resolveBusinessDeadlines(kor, [], [], today);
+      expect(obligations.find((o) => o.kind === 'vat')?.applicability).toBe('not_applicable');
+      expect(deadlines.filter((d) => d.kind === 'vat')).toEqual([]);
+      expect(pickNextDeadline(deadlines, today)).toBeNull();
+    }
+    expect(vatReturnAppliesForPeriod(kor, '2026-Q4')).toBe(false);
+    expect(allowedVatPeriods(kor, '2026-12-04')).toEqual([]);
+  });
+
+  it('keeps October and November for a monthly filer that answers on 3 December', () => {
+    const monthly = answered(BV, '2026-12-03', 'returns', 'month');
+    expect(vatCadenceForPeriod(monthly.vatPeriod, monthly.vatPeriodChanges ?? [], '2026-10')).toBe('month');
+    expect(vatRows(monthly, '2026-12-04').map((d) => d.period)).toEqual(['2026-10', '2026-11', '2026-12']);
+    const december = vatRows(monthly, '2026-12-20');
+    expect(december.find((d) => d.period === '2026-11')).toMatchObject({
+      dueDate: '2026-12-31',
+      reminded: true,
+    });
+    expect(december.some((d) => d.period === '2026-Q4')).toBe(false);
+    const offered = allowedVatPeriods(monthly, '2026-12-20');
+    expect(offered).toEqual(expect.arrayContaining(['2026-10', '2026-11']));
+    expect(offered).not.toContain('2026-Q4');
+  });
+
+  it('gives a yearly filer that answers after the year end its yearly return, not a fourth quarter', () => {
+    const yearly = answered(BV, '2027-02-10', 'returns', 'year');
+    const periods = vatRows(yearly, '2027-02-10').map((d) => d.period);
+    expect(periods).toContain('2026');
+    expect(periods).not.toContain('2026-Q4');
+    expect(activeDeadlineReminders(vatRows(yearly, '2027-03-10')).map((r) => [r.period, r.dueDate])).toEqual([
+      ['2026', '2027-03-31'],
+    ]);
+  });
+
+  it('makes no return for the days before the books, also for KOR confirmed from their first day', () => {
+    // Books opened 1 February; on 20 April the owner confirms KOR from 1 February (a first answer, or a switch).
+    const books = { ...BV, startDate: '2026-02-01', vatFiling: 'kor' as const };
+    const first = answered(books, '2026-02-01', 'kor');
+    const switched: DeadlineAdminFacts = {
+      ...books,
+      ...vatHistoryFrom([
+        { version: 4, effectiveFrom: '2026-02-01', changed: { vatFiling: { from: 'returns', to: 'kor' } } },
+      ]),
+    };
+    for (const admin of [first, switched]) {
+      expect(vatReturnAppliesForPeriod(admin, '2026-Q1')).toBe(false);
+      expect(vatRows(admin, '2026-04-20')).toEqual([]);
+      expect(allowedVatPeriods(admin, '2026-04-20')).not.toContain('2026-Q1');
+    }
+    // A period wholly before the books has no return, whatever the filing.
+    expect(vatReturnAppliesForPeriod({ ...BV, startDate: '2026-02-01' }, '2026-01')).toBe(false);
+    expect(vatReturnAppliesForPeriod({ ...BV, startDate: '2026-02-01' }, '2026-Q1')).toBe(true);
+  });
+});
+
+describe('a cadence change saved in the middle of a period', () => {
+  const changedOn = (day: string, from: 'year' | 'quarter' | 'month', to: 'year' | 'quarter' | 'month') => ({
+    ...BV,
+    vatPeriod: to,
+    ...vatHistoryFrom([{ version: 3, effectiveFrom: day, changed: { vatPeriod: { from, to } } }]),
+  });
+  const vatRows = (admin: DeadlineAdminFacts, today: string) =>
+    resolveBusinessDeadlines(admin, [], [], today).deadlines.filter((d) => d.kind === 'vat');
+
+  it('starts at the next period start both cadences share', () => {
+    expect(vatCadenceChangeStart({ effectiveFrom: '2026-12-04', from: 'year', to: 'quarter' })).toBe(
+      '2027-01-01',
+    );
+    expect(vatCadenceChangeStart({ effectiveFrom: '2026-11-15', from: 'quarter', to: 'month' })).toBe(
+      '2027-01-01',
+    );
+    expect(vatCadenceChangeStart({ effectiveFrom: '2026-11-15', from: 'month', to: 'quarter' })).toBe(
+      '2027-01-01',
+    );
+    expect(vatCadenceChangeStart({ effectiveFrom: '2026-10-01', from: 'quarter', to: 'month' })).toBe(
+      '2026-10-01',
+    );
+    expect(vatCadenceChangeStart({ effectiveFrom: '2027-01-01', from: 'year', to: 'quarter' })).toBe(
+      '2027-01-01',
+    );
+  });
+
+  it('keeps the yearly 2026 return after yearly → quarterly saved on 4 December', () => {
+    const admin = changedOn('2026-12-04', 'year', 'quarter');
+    expect(vatRows(admin, '2027-01-20').map((d) => d.period)).not.toContain('2026-Q4');
+    expect(activeDeadlineReminders(vatRows(admin, '2027-01-20'))).toEqual([]);
+    expect(activeDeadlineReminders(vatRows(admin, '2027-03-10')).map((r) => [r.period, r.dueDate])).toEqual([
+      ['2026', '2027-03-31'],
+    ]);
+    const offered = allowedVatPeriods(admin, '2027-01-20');
+    expect(offered).toContain('2026');
+    expect(offered).not.toContain('2026-Q4');
+    expect(offered).toContain('2027-Q1');
+  });
+
+  it('keeps the fourth quarter after quarterly → monthly saved on 15 November', () => {
+    const admin = changedOn('2026-11-15', 'quarter', 'month');
+    expect(standardVatDueDate(admin, '2026-Q4')).toBe('2027-01-31');
+    for (const today of ['2026-12-20', '2027-01-20']) {
+      const periods = vatRows(admin, today).map((d) => d.period);
+      expect(periods).toContain('2026-Q4');
+      expect(periods).not.toContain('2026-10');
+      expect(periods).not.toContain('2026-11');
+      expect(periods).not.toContain('2026-12');
+    }
+    expect(activeDeadlineReminders(vatRows(admin, '2027-01-20')).map((r) => r.period)).toEqual(['2026-Q4']);
+  });
+});
+
+describe('the VAT return periods of a business', () => {
+  it('lists each return period by the cadence and filing in force for it, newest first', () => {
+    const admin: DeadlineAdminFacts = {
+      ...BV,
+      startDate: '2025-07-01',
+      vatPeriod: 'quarter',
+      ...vatHistoryFrom([
+        { version: 2, effectiveFrom: '2025-07-01', changed: { vatFiling: { from: null, to: 'returns' } } },
+        { version: 3, effectiveFrom: '2027-01-01', changed: { vatPeriod: { from: 'year', to: 'quarter' } } },
+      ]),
+    };
+    const periods = vatReturnPeriods(admin, '2027-03-10');
+    expect(periods).toEqual([
+      '2028-Q4',
+      '2028-Q3',
+      '2028-Q2',
+      '2028-Q1',
+      '2027-Q4',
+      '2027-Q3',
+      '2027-Q2',
+      '2027-Q1',
+      '2026',
+      '2025',
+    ]);
+    expect(
+      vatReturnPeriods({ ...BV, vatPeriod: 'month', startDate: '1990-01-01' }, '2027-03-10'),
+    ).toHaveLength(VAT_RETURN_PERIODS_MAX);
   });
 });
 
