@@ -237,7 +237,7 @@ export async function haSession(
         },
         onClose: () => done({ success: false, code: 'closed', message: '' }),
       });
-      if (!send(id, type, data)) done({ success: false, code: 'closed', message: '' });
+      if (!send(id, type, data)) done({ success: false, code: 'not_sent', message: '' });
     });
   };
 
@@ -249,12 +249,17 @@ export async function haSession(
   ): Promise<HaSubscription> => {
     const id = nextId++;
     let unsubscribed = false;
+    let sentUnsub = false;
+    const sendUnsubOnce = async (): Promise<void> => {
+      if (sentUnsub || !isOpen) return;
+      sentUnsub = true;
+      await call('unsubscribe_events', { subscription: id }, Math.min(ms, 5_000)).catch(() => undefined);
+    };
     const unsubscribe = async (): Promise<void> => {
       if (unsubscribed) return;
       unsubscribed = true;
       pending.delete(id);
-      if (!isOpen) return;
-      await call('unsubscribe_events', { subscription: id }, Math.min(ms, 5_000)).catch(() => undefined);
+      await sendUnsubOnce();
     };
     return new Promise<HaSubscription>((resolve) => {
       let answered = false;
@@ -262,7 +267,26 @@ export async function haSession(
         if (answered) return;
         answered = true;
         clearTimeout(timer);
-        if (!r.success || unsubscribed) pending.delete(id);
+        if (!r.success && r.code === 'timeout') {
+          // Timed out on Whombat's side: if HA accepts late, unsubscribe so it doesn't leak events.
+          unsubscribed = true;
+          pending.set(id, {
+            onMessage: (m) => {
+              if (m.type === 'result') {
+                pending.delete(id);
+                if (resultOf(m).success) void sendUnsubOnce();
+              } else if (m.type === 'event') {
+                pending.delete(id);
+                void sendUnsubOnce();
+              }
+            },
+            onClose: () => {
+              pending.delete(id);
+            },
+          });
+        } else if (!r.success || unsubscribed) {
+          pending.delete(id);
+        }
         resolve({ id, result: r, unsubscribe });
       };
       const timer = setTimeout(() => answer({ success: false, code: 'timeout', message: '' }), ms);
@@ -276,7 +300,7 @@ export async function haSession(
         },
         onClose: () => answer({ success: false, code: 'closed', message: '' }),
       });
-      if (!send(id, type, data)) answer({ success: false, code: 'closed', message: '' });
+      if (!send(id, type, data)) answer({ success: false, code: 'not_sent', message: '' });
     });
   };
 

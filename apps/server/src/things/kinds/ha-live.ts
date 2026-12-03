@@ -259,7 +259,8 @@ class SharedHaConnection {
     timeoutMs = this.timing.openMs,
     expectedTarget?: string,
   ): Promise<HaResult> {
-    if (this.#closed) return { success: false, code: 'closed', message: 'Connection closed.' };
+    if (this.#closed)
+      return { success: false, code: 'not_sent', message: 'Home Assistant could not be reached.' };
 
     const deadline = Date.now() + timeoutMs;
     let ha = this.#ha?.open ? this.#ha : null;
@@ -280,13 +281,13 @@ class SharedHaConnection {
       const openPromise = this.#opening ?? this.#openNow();
       const waited = await waitWithTimeout(openPromise, deadline - Date.now());
       if (waited.timedOut) {
-        return { success: false, code: 'timeout', message: 'Home Assistant did not answer in time.' };
+        return { success: false, code: 'not_sent', message: 'Home Assistant could not be reached.' };
       }
       ha = waited.value?.open ? waited.value : null;
     }
 
     if (this.#closed || !ha?.open || this.#ha !== ha) {
-      return { success: false, code: 'unreachable', message: 'Home Assistant is not answering.' };
+      return { success: false, code: 'not_sent', message: 'Home Assistant could not be reached.' };
     }
     if (expectedTarget && this.#haTarget !== expectedTarget) {
       return {
@@ -298,7 +299,7 @@ class SharedHaConnection {
 
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
-      return { success: false, code: 'timeout', message: 'Home Assistant did not answer in time.' };
+      return { success: false, code: 'not_sent', message: 'Home Assistant could not be reached.' };
     }
     return ha.call(type, data, remaining);
   }
@@ -395,14 +396,20 @@ class SharedHaConnection {
     }
   }
 
-  async #loadFreshRow(): Promise<CatalogConnectionRow | null> {
+  async #loadFreshRow(openGen: number): Promise<CatalogConnectionRow | null> {
     if (typeof this.services.db?.select === 'function') {
       try {
         const [fresh] = await this.services.db
           .select()
           .from(catalogConnections)
           .where(eq(catalogConnections.id, this.#row.id));
+        // Check generation before touching cached row or target so an out-of-order DB read never overwrites newer state.
+        if (this.#closed || this.#connectGen !== openGen) return null;
         if (fresh?.catalogId !== 'homeassistant' || fresh.status !== 'active') {
+          if (fresh) {
+            this.#row = fresh;
+            this.#target = callTarget(fresh);
+          }
           return null;
         }
         this.#row = fresh;
@@ -410,8 +417,10 @@ class SharedHaConnection {
         return fresh;
       } catch {
         // Fall through to cached row only if DB query itself failed transiently.
+        if (this.#closed || this.#connectGen !== openGen) return null;
       }
     }
+    if (this.#closed || this.#connectGen !== openGen) return null;
     if (this.#row.status !== 'active') return null;
     return this.#row;
   }
@@ -432,21 +441,40 @@ class SharedHaConnection {
     void this.#openNow();
   }
 
+  #recoverIfStranded(isCurrentOpening: () => boolean): void {
+    if (isCurrentOpening()) this.#opening = null;
+    if (
+      !this.#closed &&
+      !this.idle &&
+      this.#row.status === 'active' &&
+      !this.#ha?.open &&
+      !this.#opening &&
+      !this.#timer
+    ) {
+      this.#scheduleReconnect();
+    }
+  }
+
   async #openNow(): Promise<HaLive | null> {
     if (this.#closed) return null;
     if (this.#ha?.open) return this.#ha;
     if (this.#opening) return this.#opening;
-    const run = this.#doOpen().finally(() => {
+    let run: Promise<HaLive | null> | null = null;
+    run = this.#doOpen(() => this.#opening === run).finally(() => {
       if (this.#opening === run) this.#opening = null;
     });
     this.#opening = run;
     return run;
   }
 
-  async #doOpen(): Promise<HaLive | null> {
+  async #doOpen(isCurrentOpening: () => boolean): Promise<HaLive | null> {
     const openGen = this.#connectGen;
-    const rowForOpen = await this.#loadFreshRow();
-    if (this.#closed || this.#connectGen !== openGen) return null;
+    const rowForOpen = await this.#loadFreshRow(openGen);
+    if (this.#closed) return null;
+    if (this.#connectGen !== openGen) {
+      this.#recoverIfStranded(isCurrentOpening);
+      return null;
+    }
     if (!rowForOpen) {
       this.#markDown();
       const since = this.#downSince ?? this.services.clock();
@@ -462,15 +490,20 @@ class SharedHaConnection {
         maxPayload: KIND_MAX_BYTES,
       });
     } catch {
-      if (this.#closed || this.#connectGen !== openGen) return null;
+      if (this.#closed) return null;
+      if (this.#connectGen !== openGen) {
+        this.#recoverIfStranded(isCurrentOpening);
+        return null;
+      }
       this.#markDown();
       this.#scheduleReconnect();
       return null;
     }
 
-    // Abandon any open that completed after a newer row update, reconnect, or close.
+    // Abandon any open that completed after a newer row update, reconnect, or close, without stranding the connection.
     if (this.#closed || this.#connectGen !== openGen || this.#target !== targetForOpen) {
       ha.close();
+      this.#recoverIfStranded(isCurrentOpening);
       return null;
     }
 
@@ -737,16 +770,16 @@ export class HaLivePool {
       const opened = await waitWithTimeout(openPromise, timeoutMs);
       if (opened.timedOut) {
         timedOut = true;
-        return { success: false, code: 'timeout', message: 'Home Assistant did not answer in time.' };
+        return { success: false, code: 'not_sent', message: 'Home Assistant could not be reached.' };
       }
       ha = opened.value;
     } catch {
-      return { success: false, code: 'unreachable', message: 'Home Assistant is not answering.' };
+      return { success: false, code: 'not_sent', message: 'Home Assistant could not be reached.' };
     }
     try {
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        return { success: false, code: 'timeout', message: 'Home Assistant did not answer in time.' };
+        return { success: false, code: 'not_sent', message: 'Home Assistant could not be reached.' };
       }
       return await ha.call(type, data, remaining);
     } finally {

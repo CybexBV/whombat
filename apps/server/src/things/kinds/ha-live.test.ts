@@ -614,6 +614,211 @@ describe('shared Home Assistant live socket pool', () => {
     await waitFor(() => signed.length === 3);
     expect(signed[2]?.changes).toMatchObject([{ entity: 'binary_sensor.water_leak', from: 'off', to: 'on' }]);
   });
+
+  it('keeps triggers firing when two DB reads finish out of order during a credential change and never strands an outdated open', async () => {
+    const fake = await startFakeHaWs();
+    cleanups.push(() => fake.close());
+
+    const row1 = makeConnectionRow({ secretEnc: 'enc-1', credentialVersion: 1 });
+    const row2 = makeConnectionRow({ secretEnc: 'enc-2', credentialVersion: 2 });
+
+    // Hold DB read #1 (from open 1) until AFTER DB read #2 (from credential-change open 2) resolves!
+    // Remember SmartHomeTriggers.tick() reads catalogConnections first, then SharedHaConnection.#loadFreshRow reads it.
+    const loadFreshResolvers: Array<(row: CatalogConnectionRow) => void> = [];
+    let tickDone = false;
+    const triggerDefs = [
+      {
+        triggers: [
+          {
+            kind: 'home_state',
+            connectionId: row1.id,
+            entity: 'binary_sensor.door_sensor',
+            to: 'on',
+          },
+        ],
+      },
+    ];
+    const services = {
+      clock: () => new Date('2026-12-03T18:00:00Z'),
+      schemaAccess: 'read-write',
+      maintenance: { paused: false },
+      newerAutomations: { directReady: async () => true },
+      db: {
+        select: () => ({
+          from: (table: unknown) => {
+            if (table === automations) {
+              return {
+                innerJoin: () => ({
+                  where: async () => triggerDefs.map((definition) => ({ definition })),
+                }),
+              };
+            }
+            return {
+              where: () => {
+                // First query is SmartHomeTriggers.tick(); let that return row1 immediately.
+                if (!tickDone) {
+                  tickDone = true;
+                  return Promise.resolve([row1]);
+                }
+                return new Promise<CatalogConnectionRow[]>((resolve) => {
+                  if (loadFreshResolvers.length < 2) {
+                    loadFreshResolvers.push((r) => resolve([r]));
+                  } else {
+                    resolve([row2]);
+                  }
+                });
+              },
+            };
+          },
+        }),
+      },
+      log: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
+    } as unknown as Services;
+
+    // Also hold open 2's WebSocket open until AFTER stale DB read #1 finishes, reproducing the exact overwrite race!
+    let releaseOpen2!: () => void;
+    const open2Gate = new Promise<void>((r) => {
+      releaseOpen2 = r;
+    });
+    const openedSecrets: string[] = [];
+    const pool = new HaLivePool(
+      services,
+      async (_s, row, _deadline, options) => {
+        openedSecrets.push(row.secretEnc ?? '');
+        if (row.secretEnc === 'enc-2') await open2Gate;
+        return makeWsOpener(fake.port)(_s, row, _deadline, options);
+      },
+      { backoffFirstMs: 25, backoffMaxMs: 60 },
+    );
+    setHaLivePoolForTest(services, pool);
+    cleanups.push(() => pool.close());
+
+    const triggers = new SmartHomeTriggers(services);
+    const signed: { changes: unknown[] }[] = [];
+    triggers.sign = async (_row, what) => {
+      signed.push({ changes: what.changes ?? [] });
+    };
+    cleanups.push(() => triggers.close());
+
+    // Start triggers -> tick reads row1, then SharedHaConnection starts open 1 -> queues DB read #1 (openGen = 1).
+    await triggers.tick();
+    await waitFor(() => loadFreshResolvers.length === 1);
+
+    // Credential change triggers reconnectNow -> bumps connectGen to 2 and queues DB read #2.
+    emitConnectionLifecycle(services, { type: 'credential', connectionId: row1.id });
+    await waitFor(() => loadFreshResolvers.length === 2);
+
+    // Finish DB read #2 FIRST with the new credential (enc-2), then finish stale DB read #1 with old credential (enc-1)!
+    loadFreshResolvers[1]?.(row2);
+    await waitFor(() => openedSecrets.includes('enc-2'));
+    loadFreshResolvers[0]?.(row1);
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Now let open 2 finish opening: stale DB read #1 must NOT have overwritten target back to enc-1!
+    releaseOpen2();
+    await waitFor(() => triggers.current(row1.id, 'binary_sensor.door_sensor') !== null);
+
+    // Push a real state change and verify the trigger fires!
+    fake.pushChange('binary_sensor.door_sensor', 'on');
+    await waitFor(() => signed.length === 1);
+    expect(signed[0]?.changes).toHaveLength(1);
+    expect(openedSecrets).toEqual(['enc-2']);
+  });
+
+  it('unsubscribes a timed-out subscription when Home Assistant accepts it late, and reports not_sent when socket never opened', async () => {
+    const server = createServer();
+    const wss = new WebSocketServer({ server, path: '/api/websocket' });
+    const unsubscribedIds: number[] = [];
+    let delayedSubId: number | null = null;
+    let delayedWs: WebSocket | null = null;
+
+    wss.on('connection', (ws) => {
+      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (m.type === 'auth') {
+          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
+          return;
+        }
+        if (m.type === 'subscribe_entities') {
+          // Hold the reply so Whombat's subscribeHandle times out first, then accept late!
+          delayedSubId = m.id as number;
+          delayedWs = ws;
+          return;
+        }
+        if (m.type === 'unsubscribe_events') {
+          unsubscribedIds.push(m.subscription as number);
+          ws.send(JSON.stringify({ id: m.id, type: 'result', success: true, result: null }));
+        }
+      });
+    });
+
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('bad address');
+    const port = addr.port;
+    cleanups.push(async () => {
+      for (const c of wss.clients) c.terminate();
+      await new Promise<void>((r) => wss.close(() => r()));
+      await new Promise<void>((r) => server.close(() => r()));
+    });
+
+    // 1. Timed-out subscription accepted late -> automatically unsubscribed, onEvent never called.
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/websocket`);
+    const buf = bufferMessages(ws);
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    const session = await haSession(buf, 'test-token');
+    cleanups.push(() => session.close());
+
+    const receivedEvents: unknown[] = [];
+    const sub = await session.subscribeHandle(
+      'subscribe_entities',
+      { entity_ids: ['light.keuken'] },
+      (ev) => receivedEvents.push(ev),
+      40,
+    );
+    expect(sub.result).toMatchObject({ success: false, code: 'timeout' });
+    expect(delayedSubId).toBe(sub.id);
+
+    // Now HA accepts that timed-out subscription late!
+    (delayedWs as WebSocket | null)?.send(
+      JSON.stringify({ id: delayedSubId, type: 'result', success: true, result: null }),
+    );
+    await waitFor(() => unsubscribedIds.includes(sub.id));
+    expect(receivedEvents).toHaveLength(0);
+
+    // 2. call() on a socket that never opened returns `not_sent` (never `timeout`), both on shared and ad-hoc paths.
+    const services = stubServices();
+    let rejectNeverOpen!: (err: Error) => void;
+    const neverOpen = new Promise<never>((_resolve, reject) => {
+      rejectNeverOpen = reject;
+    });
+    // Prevent unhandled rejection when cancelled during cleanup.
+    neverOpen.catch(() => undefined);
+    const hangingPool = new HaLivePool(services, () => neverOpen, { openMs: 2_000 });
+    cleanups.push(() => {
+      hangingPool.close();
+      rejectNeverOpen(new Error('cancelled'));
+    });
+
+    const row = makeConnectionRow();
+    // Ad-hoc call (no shared lease) timing out while opening -> `not_sent`.
+    const adhocRes = await hangingPool.call(row, 'call_service', { domain: 'light', service: 'turn_on' }, 40);
+    expect(adhocRes).toMatchObject({ success: false, code: 'not_sent' });
+
+    // Shared connection whose open never completes -> `not_sent`.
+    hangingPool.acquire(row, 'house:src_hang');
+    const sharedRes = await hangingPool.call(
+      row,
+      'call_service',
+      { domain: 'light', service: 'turn_on' },
+      40,
+    );
+    expect(sharedRes).toMatchObject({ success: false, code: 'not_sent' });
+  });
 });
 
 describe('shared Home Assistant service planner', () => {
