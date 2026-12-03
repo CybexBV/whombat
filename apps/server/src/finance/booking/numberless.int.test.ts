@@ -689,10 +689,12 @@ describe('4 & 5. Twins checked at approval + pending pre-A1b drafts', () => {
     expect(evaluateDraftLook(photoRow, snap)).toEqual({
       refuses: false,
       reasons: [{ code: 'pending_twin', twinDossierId: pdfId }],
+      readyNotes: [],
     });
     expect(evaluateDraftLook(pdfRow, snap)).toEqual({
       refuses: false,
       reasons: [{ code: 'pending_twin', twinDossierId: photoId }],
+      readyNotes: [],
     });
 
     // Book all refuses both with needs_look (`pending_twin`).
@@ -726,6 +728,7 @@ describe('4 & 5. Twins checked at approval + pending pre-A1b drafts', () => {
     expect(evaluateDraftLook(pdfRow, snapAfter)).toEqual({
       refuses: true,
       reasons: [{ code: 'draft_outdated' }],
+      readyNotes: [],
     });
   });
 
