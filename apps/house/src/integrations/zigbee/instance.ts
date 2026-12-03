@@ -319,7 +319,9 @@ export async function startZigbeeInstance(
     const { importedDatabase: _imported, ...rest } = config;
     const next: ZigbeeConfig = {
       ...rest,
-      ...(config.coordinatorBackup ? { coordinatorBackup: { ...config.coordinatorBackup, devices: [] } } : {}),
+      ...(config.coordinatorBackup
+        ? { coordinatorBackup: { ...config.coordinatorBackup, devices: [] } }
+        : {}),
     };
     config = next;
     events.config?.(next);
@@ -1098,7 +1100,13 @@ export async function startZigbeeInstance(
 
       if (signal.aborted || stopped) {
         finishWaiting(null);
-        return { kind: 'error', errorCode: 'timed_out', detail: 'Pairing cancelled.', step: null, state: null };
+        return {
+          kind: 'error',
+          errorCode: 'timed_out',
+          detail: 'Pairing cancelled.',
+          step: null,
+          state: null,
+        };
       }
 
       const entry = await paired;

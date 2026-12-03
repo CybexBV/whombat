@@ -66,9 +66,7 @@ export function backupForHerdsman(
   adapter: ZigbeeAdapterKind,
 ): OpenCoordinatorBackup {
   const ready = ensureAdapterBackupFields(backup, adapter);
-  return adapter === 'ember'
-    ? { ...ready, extended_pan_id: reverseHexBytes(ready.extended_pan_id) }
-    : ready;
+  return adapter === 'ember' ? { ...ready, extended_pan_id: reverseHexBytes(ready.extended_pan_id) } : ready;
 }
 
 /**
