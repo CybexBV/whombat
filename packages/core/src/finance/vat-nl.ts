@@ -9,7 +9,14 @@
  * different rounding shows up as a difference to explain.
  */
 
-import type { AccountRole, AccountType, VatCode, VatRubric, VatRubricRow } from '../domain/finance.js';
+import type {
+  AccountRole,
+  AccountType,
+  VatCode,
+  VatFiling,
+  VatRubric,
+  VatRubricRow,
+} from '../domain/finance.js';
 import { addMinor, sumMinor, wholeUnits } from './money.js';
 
 export type VatSide = 'sale' | 'purchase';
@@ -312,18 +319,24 @@ const VAT_ACCOUNT_ROLES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Role names the next Finance release brings that are never a purchase base or reverse-charge purchase. Kept as text
- * here before `AccountRole` carries them so a box rolled back to this runtime reads them the same way.
+ * Account roles shipped in release B that are never a purchase base or reverse-charge purchase.
  */
-export const FUTURE_NON_PURCHASE_ROLES = [
+export const NON_PURCHASE_ACCOUNT_ROLES = [
   'transit',
   'vat_settlement',
   'vpb_payable',
-  'private_withdrawals',
-  'private_deposits',
-] as const;
+] as const satisfies readonly AccountRole[];
 
-const FUTURE_NON_PURCHASE_ROLE_SET: ReadonlySet<string> = new Set(FUTURE_NON_PURCHASE_ROLES);
+/**
+ * Role names a future release brings that are never a purchase base or reverse-charge purchase. Kept as text here
+ * before `AccountRole` carries them so a box rolled back to this runtime reads them the same way.
+ */
+export const FUTURE_NON_PURCHASE_ROLES = ['private_withdrawals', 'private_deposits'] as const;
+
+/** Every non-purchase role (both shipped in `AccountRole` and reserved for later releases). */
+export const ALL_NON_PURCHASE_ROLES = [...NON_PURCHASE_ACCOUNT_ROLES, ...FUTURE_NON_PURCHASE_ROLES] as const;
+
+const NON_PURCHASE_ROLE_SET: ReadonlySet<string> = new Set(ALL_NON_PURCHASE_ROLES);
 
 /**
  * Whether the return counts a line with a VAT code on this account as a purchase's base: an expense or asset account
@@ -336,8 +349,49 @@ export function isPurchaseBaseAccount(account: VatAccountFacts): boolean {
     (account.type === 'expense' || account.type === 'asset') &&
     account.role !== 'bank' &&
     !(account.role && VAT_ACCOUNT_ROLES.has(account.role)) &&
-    !(account.role && FUTURE_NON_PURCHASE_ROLE_SET.has(account.role))
+    !(account.role && NON_PURCHASE_ROLE_SET.has(account.role))
   );
+}
+
+/** Whether a business with this `vatFiling` files no Dutch VAT returns (`kor` or wholly `exempt`). */
+export function isNoVatReturns(vatFiling: VatFiling | null | undefined): vatFiling is 'kor' | 'exempt' {
+  return vatFiling === 'kor' || vatFiling === 'exempt';
+}
+
+/** Whether VAT due dates are hidden for this `vatFiling` (`kor`, `exempt` or fiscal `unity`). */
+export function hidesVatDueDate(vatFiling: VatFiling | null | undefined): boolean {
+  return vatFiling === 'kor' || vatFiling === 'exempt' || vatFiling === 'unity';
+}
+
+/**
+ * Whether a draft's lines touch the Dutch VAT return: a line on a VAT account (other than a `none` settlement line),
+ * or a line whose code touches the return on its side (`vatTreatment(code, side)` has a base, VAT due, input VAT or
+ * needs review), read on coded lines and on uncoded revenue lines (as `vatItemFromLedgerLine` reads them).
+ * `none`, `nl_exempt`, a 0% purchase, payments, payroll drafts and uncoded bank fees return false.
+ */
+export function draftTouchesVatReturn<Line extends { vatCode: VatCode | null }>(
+  lines: readonly Line[],
+  accountOf: (line: Line) => VatAccountFacts | null | undefined,
+): boolean {
+  for (const line of lines) {
+    const account = accountOf(line);
+    if (!account) continue;
+    if (account.role && VAT_ACCOUNT_ROLES.has(account.role)) {
+      if (line.vatCode !== 'none') return true;
+      continue;
+    }
+    if (account.role === 'bank') continue;
+    if (account.type === 'revenue') {
+      const t = vatTreatment(line.vatCode, 'sale');
+      if (t.base !== null || t.vatDue !== null || t.inputVat || t.review) return true;
+      continue;
+    }
+    if (line.vatCode !== null) {
+      const t = vatTreatment(line.vatCode, 'purchase');
+      if (t.base !== null || t.vatDue !== null || t.inputVat || t.review) return true;
+    }
+  }
+  return false;
 }
 
 /**

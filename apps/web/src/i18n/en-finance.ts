@@ -74,6 +74,15 @@ export const EN_FINANCE = {
   'fin.err.role_taken': 'Another account plays that role already.',
   'fin.err.role_hidden':
     'This account has a role this version can’t change. Update Whombat or the app first.',
+  'fin.err.vat_role_in_use':
+    'Something with VAT is booked on this account, so it can’t take or leave this role: the VAT return counts those bookings. Choose another account, or make a new one.',
+  'fin.err.roles_not_ready': 'These roles come with the next update.',
+  'fin.err.form_unconfirmed': 'Confirm this business’s legal form first.',
+  'fin.err.role_account_type': 'This role doesn’t fit this kind of account.',
+  'fin.err.role_not_for_form': 'This role isn’t used for this legal form.',
+  'fin.err.other_business_account': 'This bank account belongs to another business on this Whombat.',
+  'fin.err.missing_transit_role':
+    'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts first.',
   'fin.err.in_use': 'That can’t change any more: something is booked already.',
   'fin.err.has_draft': 'This invoice has a booking draft. Reject the draft first.',
   'fin.err.account_in_closed_month':
@@ -797,6 +806,14 @@ export const EN_FINANCE = {
   'fin.acc.role.wages': 'Wages',
   'fin.acc.role.employer_charges': 'Employer charges',
   'fin.acc.role.pension_costs': 'Pension costs',
+  'fin.acc.role.transit': 'Transfers between own accounts',
+  'fin.acc.role.vat_settlement': 'VAT to settle',
+  'fin.acc.role.vpb_payable': 'Corporate tax (VPB)',
+  'fin.acc.leftBehind': '{code} {name} still has a balance of {balance}.',
+  'fin.acc.freedDrafts': {
+    one: '1 waiting draft was freed so you can choose again.',
+    other: '{n} waiting drafts were freed so you can choose again.',
+  },
   // Bank account form
   'fin.bka.title': 'Bank account',
   'fin.bka.business': 'Business',
@@ -1120,4 +1137,84 @@ export const EN_FINANCE = {
   'fin.edit.item.pays': 'Pays invoice {number}',
   'fin.edit.item.of': 'Pays an invoice of {party}',
   'fin.edit.item.notInBooks': 'Its invoice isn’t in the books yet',
+  // Legal form, VAT filing, roles and own transfers
+  'fin.biz.formKind': 'Legal form type',
+  'fin.biz.formKind.bv': 'BV',
+  'fin.biz.formKind.eenmanszaak': 'Eenmanszaak',
+  'fin.biz.formKind.other': 'Other (a vof, a foundation, …)',
+  'fin.biz.formChangeNote':
+    'Changing the form corrects a mistake: a business that becomes a BV is a new administration.',
+  'fin.biz.vatFiling': 'It files VAT returns',
+  'fin.biz.vatFiling.returns': 'yes',
+  'fin.biz.vatFiling.mixed': 'yes, but part of its sales are exempt',
+  'fin.biz.vatFiling.unity': 'yes, in a fiscal unity (fiscale eenheid)',
+  'fin.biz.vatFiling.kor': 'no, KOR',
+  'fin.biz.vatFiling.exempt': 'no, wholly exempt',
+  'fin.biz.vatFilingHint':
+    'A business with some taxed sales, 0 % exports, EU supplies or only reverse-charged sales files returns (yes). KOR means registered for KOR.',
+  'fin.biz.vatNoDueDates': 'Whombat will stop showing VAT due dates for this business.',
+  'fin.biz.vatKorWarning':
+    'Whombat can’t keep these books right yet: it handles KOR and exemption later. Your accountant corrects them until then, so book a purchase from its KOR or exempt months at its full amount: in Edit draft, set its VAT to none and add the VAT to the cost, or leave it to your accountant’s answer. When this business leaves KOR or the exemption, change it here at once.',
+  'fin.biz.vatMixedNote':
+    'Part of this business’s sales are exempt: input VAT is shown in full and your accountant applies the split.',
+  'fin.biz.vatCashScheme': 'Count VAT by payment date (kasstelsel)',
+  'fin.biz.vatCashSchemeHint':
+    'Only for a business the tax office lets count VAT by payment date (kasstelsel).',
+  'fin.biz.vatChangedOn': 'It changed on',
+  'fin.biz.vatAlwaysSo': 'It was always so',
+  'fin.biz.skippedRoles': 'Skipped roles',
+  'fin.biz.missingFormVat': 'Choose the legal form and how this business files VAT.',
+  'fin.fig.vatNoReturns':
+    'You told Whombat this business doesn’t file VAT returns, so its result can still change, and a return from before KOR or the exemption can still be due: see the note in Reports.',
+  'fin.fig.vatKorLimit':
+    'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+  'fin.fig.vatUnity': 'The fiscal unity files VAT for this business.',
+  'fin.fig.vatCashNote': 'Counted by invoice date',
+  'fin.fig.toPayNoDue': 'To pay so far',
+  'fin.fig.toClaimNoDue': 'To claim back so far',
+  'fin.rep.vatNoReturnsNote':
+    'Drafts that split off VAT wait for you, since this business can’t deduct it. A purchase from abroad can still need an occasional return, EU supplies and their listing aren’t covered, and a period before KOR or the exemption may still need its return: your accountant handles these until Whombat does.',
+  'fin.strip.isA': '{business} is a',
+  'fin.strip.filesVat': 'It files VAT returns:',
+  'fin.strip.howOften': 'How often does it file?',
+  'fin.strip.every.month': 'every month',
+  'fin.strip.every.quarter': 'every quarter',
+  'fin.strip.every.year': 'every year',
+  'fin.strip.confirm': 'Confirm',
+  'fin.strip.balance0700':
+    'Account 0700 still has a balance of {balance}: ask your accountant how to move it.',
+  'fin.strip.rolesTitle': 'Accounts for {business}',
+  'fin.strip.rolesLine': 'Pick which account each role uses, add the standard one, or skip it for now.',
+  'fin.strip.rolesNextUpdate': 'These roles come with the next update.',
+  'fin.strip.rolePick': 'Use {code} {name}',
+  'fin.strip.roleAddTemplate': 'Add {code} {name}',
+  'fin.strip.roleAddNew': 'Make new account {code} {name}',
+  'fin.strip.roleSkip': 'Skip for now',
+  'fin.strip.rolesSave': 'Save roles',
+  'fin.strip.vatHeld': {
+    one: '1 draft waits until you confirm how this business files VAT.',
+    other: '{n} drafts wait until you confirm how these businesses file VAT.',
+  },
+  'fin.strip.goStrip': 'Confirm above',
+  'fin.strip.goSettings': 'Confirm in Settings',
+  'fin.todo.ownTransfer': 'Own transfer',
+  'fin.look.vat_unconfirmed':
+    'Confirm how this business files VAT first, or book it yourself. Your assistant can set it too.',
+  'fin.look.vat_no_returns': 'This business doesn’t file VAT returns: check this VAT with your accountant.',
+  'fin.look.vat_before_returns':
+    'This is from before this business filed VAT returns: check this VAT with your accountant.',
+  'fin.look.vat_unity': 'The fiscal unity files VAT: check this payment with your accountant.',
+  'fin.look.vat_cash_scheme':
+    'This business uses the cash scheme (kasstelsel): check this VAT payment against your accountant’s return.',
+  'fin.look.transfer_already_booked': 'This transfer seems already booked from {account} (entry {entry}).',
+  'fin.look.transfer_other_leg_booked':
+    'The other side of this transfer is booked already: use Own transfer.',
+  'fin.lineNote.own_account_transfer': 'Transfer with your own {account} account.',
+  'fin.lineNote.transfer_already_booked':
+    'This transfer seems already booked from {account} (entry {entry}).',
+  'fin.lineNote.other_business_account': 'This account belongs to {business}.',
+  'fin.lineNote.missing_transit_role':
+    'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts to book own transfers.',
+  'fin.lineNote.missing_transit_role.skipped':
+    'You skipped “Transfers between own accounts”: set it in Settings → Finance → Accounts to book own transfers.',
 } as const;

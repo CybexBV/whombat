@@ -29,7 +29,7 @@ let mainBank = '';
 /** A bank account booked on a role-less asset nothing is booked on, as settings allow. */
 let cashBank = '';
 /** The role-less asset `cashBank` books on. */
-const CASH = '1190';
+const CASH = '1400';
 
 const call = (method: string, path: string, payload?: unknown) =>
   t.api.inject({

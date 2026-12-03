@@ -23,6 +23,7 @@ import type {
   ProposalLine,
   QuestionReason,
   VatCode,
+  VatFiling,
   VatPeriod,
   VatRubric,
   VatRubricRow,
@@ -35,6 +36,7 @@ import {
   currencyExponent,
   decimalToMinor,
   fiscalYearOf,
+  hidesVatDueDate,
   isReverseCharge,
   minorToDecimal,
   parseAmount,
@@ -1010,11 +1012,11 @@ export function comparisonSources(
 
 /**
  * The last day a return for this period is due, by core's rule (the end of the month after a month or a quarter,
- * 31 March after a year), or null when the period isn't a return period of the cadence the business files now: a
- * year kept on a quarterly filer has no due date of its own, and a period from before a change of cadence shows none
- * rather than a wrong one.
+ * 31 March after a year), or null when the period isn't a return period of the cadence the business files now or when
+ * the business files in a fiscal unity, is on KOR or is wholly exempt.
  */
-export function vatDueOf(period: string, cadence: VatPeriod): string | null {
+export function vatDueOf(period: string, cadence: VatPeriod, vatFiling?: VatFiling | null): string | null {
+  if (hidesVatDueDate(vatFiling)) return null;
   return periodKind(period) === cadence ? vatDueDate(period) : null;
 }
 
@@ -1037,13 +1039,33 @@ export type RefusalKey =
   | 'fin.err.look_timeout'
   | 'fin.err.before_start'
   | 'fin.err.closed_month'
+  | 'fin.err.vat_role_in_use'
+  | 'fin.err.roles_not_ready'
+  | 'fin.err.form_unconfirmed'
+  | 'fin.err.role_account_type'
+  | 'fin.err.role_not_for_form'
+  | 'fin.err.other_business_account'
+  | 'fin.err.missing_transit_role'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
   | 'fin.err.failed';
 
+const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
+  vat_role_in_use: 'fin.err.vat_role_in_use',
+  roles_not_ready: 'fin.err.roles_not_ready',
+  form_unconfirmed: 'fin.err.form_unconfirmed',
+  role_account_type: 'fin.err.role_account_type',
+  role_not_for_form: 'fin.err.role_not_for_form',
+  other_business_account: 'fin.err.other_business_account',
+  missing_transit_role: 'fin.err.missing_transit_role',
+};
+
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */
 export function refusalKey(refusal: Pick<FinanceRefusal, 'code' | 'status' | 'reason'> | null): RefusalKey {
   if (!refusal) return 'fin.err.failed';
+  if (typeof refusal.reason === 'string' && refusal.reason in REASON_REFUSAL_KEYS) {
+    return REASON_REFUSAL_KEYS[refusal.reason] as RefusalKey;
+  }
   if (refusal.code === 'look_timeout') return 'fin.err.look_timeout';
   if (refusal.code === 'proposal_problems' && refusal.reason === 'before_start')
     return 'fin.err.before_start';

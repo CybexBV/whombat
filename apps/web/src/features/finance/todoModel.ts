@@ -37,6 +37,7 @@ export type TodoAction =
   | { kind: 'not_duplicate'; dossierId: string }
   | { kind: 'ready'; dossierId: string }
   | { kind: 'propose'; bankLineId: string }
+  | { kind: 'own_transfer'; bankLineId: string; expectedDraft: { id: string; version: number } | null }
   | { kind: 'ignore'; bankLineId: string }
   | { kind: 'open'; target: TodoTarget };
 
@@ -51,6 +52,8 @@ export interface TodoRow {
   actions: TodoAction[];
   /** Where the title leads; null when the row has no page of its own. */
   target: TodoTarget | null;
+  /** Set when this row waits on confirming how this business files VAT, so To do can link to its strip or Settings. */
+  vatUnconfirmedAdminId?: string;
 }
 
 /** What the rows need from the screen: words, dates and amounts in the page's language, the businesses, a chart. */
@@ -70,6 +73,8 @@ export interface TodoContext {
   guardsOn?: boolean;
   /** Whether the box offers *Pays an invoice* (session minor 37+): false hides the tap and its notes. */
   paysItemOn?: boolean;
+  /** Whether the box speaks legal form, VAT filing, roles and Own transfer (session minor 39+). */
+  formsOn?: boolean;
 }
 
 const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
@@ -149,6 +154,33 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ? { kind: 'pays_item', bankLine: item.bankLine, relatedDossier: item.related?.dossier ?? null }
         : null;
     if (item.group === 'look') {
+      const fallbackOwnTransfer = (): TodoAction[] => {
+        if (!ctx.formsOn || !item.bankLine) return [];
+        const uneditedFallback = !p.edited && p.version === 1 && p.origin?.kind === 'fallback';
+        if (!uneditedFallback) return [];
+        const lineNotes = item.bankLine.notes ?? [];
+        const foreign = admin(item.bankLine.administrationId)?.baseCurrency !== item.bankLine.currency;
+        if (
+          foreign ||
+          lineNotes.some(
+            (n) =>
+              n.code === 'before_start' ||
+              n.code === 'closed_period' ||
+              n.code === 'other_business_account' ||
+              n.code === 'missing_transit_role',
+          )
+        ) {
+          return [];
+        }
+        return [
+          {
+            kind: 'own_transfer',
+            bankLineId: item.bankLine.id,
+            expectedDraft: { id: p.id, version: p.version },
+          },
+        ];
+      };
+      const paysActions: TodoAction[] = paysAction ? [paysAction] : [];
       const reasons = p.lookReasons ?? [];
       const problem = p.problems[0];
       if (problem) {
@@ -156,20 +188,25 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         const text = overpay
           ? reasons.map((r) => lookReasonText(r, t)).join(' · ')
           : t('fin.todo.cantBook', { problem: t(`fin.problem.${problem}`) });
-        return row(text, [...(paysAction ? [paysAction] : []), ...openAction]);
+        return row(text, [...paysActions, ...fallbackOwnTransfer(), ...openAction]);
       }
       if (reasons.length > 0) {
         const reasonLine = reasons.map((r) => lookReasonText(r, t)).join(' · ');
-        // A non-refusal note (reservation, batch, fee naming a party, other supplier's IBAN) keeps Book usable.
+        // A non-refusal note keeps Book usable; an unedited fallback bank line can also take Own transfer.
         const canBook = p.refuses !== true && item.checksOk !== false;
         const actions: TodoAction[] = [
-          ...(paysAction ? [paysAction] : []),
+          ...paysActions,
           ...(canBook ? [{ kind: 'book' as const, proposal: { id: p.id, version: p.version } }] : []),
+          ...fallbackOwnTransfer(),
           ...openAction,
         ];
-        return row(reasonLine, actions);
+        const built = row(reasonLine, actions);
+        if (reasons.some((r) => r.code === 'vat_unconfirmed')) {
+          built.vatUnconfirmedAdminId = p.administrationId;
+        }
+        return built;
       }
-      return row(t('fin.todo.checkFails'), [...(paysAction ? [paysAction] : []), ...openAction]);
+      return row(t('fin.todo.checkFails'), [...paysActions, ...fallbackOwnTransfer(), ...openAction]);
     }
     let line: string;
     if (item.bankLine) {
@@ -288,8 +325,18 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         openAction,
       );
     }
+    const alreadyBooked = notes.find((n) => n.code === 'transfer_already_booked');
+    const ownTransfer = notes.find((n) => n.code === 'own_account_transfer');
+    const otherBiz = notes.find((n) => n.code === 'other_business_account');
+    const missingTransit = notes.find((n) => n.code === 'missing_transit_role');
     const extraNotes = notes
-      .filter((n) => n.code === 'settled_reference' || n.code === 'batch_line')
+      .filter((n) => {
+        if (n.code === 'settled_reference' || n.code === 'batch_line') return true;
+        if (n.code === 'transfer_already_booked' || n.code === 'other_business_account') return true;
+        if (n.code === 'own_account_transfer') return !alreadyBooked;
+        if (n.code === 'missing_transit_role') return ctx.formsOn === true;
+        return false;
+      })
       .map((n) => bankLineNoteText(n, line.amount, t));
     const invoice = item.related?.dossier;
     const paysAction: TodoAction | null =
@@ -305,15 +352,25 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     }
     // A line in another currency than the books' is booked at a rate, which the Bank tab asks for.
     const foreign = admin(line.administrationId)?.baseCurrency !== line.currency;
+    const canOwnTransfer = Boolean(ctx.formsOn && !foreign && !otherBiz && !missingTransit);
+    const ownAction: TodoAction[] = canOwnTransfer
+      ? [{ kind: 'own_transfer', bankLineId: line.id, expectedDraft: null }]
+      : [];
+    const proposeAction: TodoAction[] = foreign ? openAction : [{ kind: 'propose', bankLineId: line.id }];
+    const ignoreAction: TodoAction = { kind: 'ignore', bankLineId: line.id };
     const text =
       extraNotes.length > 0
         ? [day(line.bookingDate), ...extraNotes].filter(Boolean).join(' · ')
         : t('fin.todo.noMatch', { day: day(line.bookingDate) });
-    return row(text, [
-      ...(paysAction ? [paysAction] : []),
-      ...(foreign ? openAction : [{ kind: 'propose' as const, bankLineId: line.id }]),
-      { kind: 'ignore', bankLineId: line.id },
-    ]);
+    // *Pays an invoice* comes first where the line can pay one; own-account lines never can.
+    const paysActions: TodoAction[] = paysAction ? [paysAction] : [];
+    if (alreadyBooked) {
+      return row(text, [ignoreAction, ...ownAction, ...paysActions, ...proposeAction]);
+    }
+    if (ownTransfer) {
+      return row(text, [...ownAction, ignoreAction, ...paysActions, ...proposeAction]);
+    }
+    return row(text, [...paysActions, ...proposeAction, ...ownAction, ignoreAction]);
   }
   if (item.difference) {
     const d = item.difference;

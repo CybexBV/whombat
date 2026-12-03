@@ -9,74 +9,44 @@
  */
 
 import { z } from 'zod';
-import { isKnownCurrency } from '../finance/money.js';
-import { idSchema } from '../ids.js';
+import {
+  CountryCode,
+  CurrencyCode,
+  FinanceAccountId,
+  FinanceAdministrationId,
+  FinanceBankAccountId,
+  FinanceBankLineId,
+  FinanceCounterpartyId,
+  FinanceDate,
+  FinanceDifferenceId,
+  FinanceDocumentId,
+  FinanceDossierId,
+  FinanceEntryId,
+  FinanceImportId,
+  FinanceLineId,
+  FinanceMailSourceId,
+  FinancePayrollRunId,
+  FinanceProposalId,
+  FinanceQuestionId,
+  FinanceStatementId,
+  FormerName,
+  FormKind,
+  FxRate,
+  FxSource,
+  Iban,
+  KnownCurrencyCode,
+  LedgerOfRecord,
+  MinorAmount,
+  NonNegativeAmount,
+  OfficialFiler,
+  PeriodKey,
+  PostalAddress,
+  VatFiling,
+  VatPeriod,
+  VatRate,
+} from './finance-types.js';
 
-// ---------------------------------------------------------------------------------------------------------------
-// Ids
-// ---------------------------------------------------------------------------------------------------------------
-
-export const FinanceAdministrationId = idSchema('fad');
-export const FinanceAccountId = idSchema('fac');
-export const FinanceBankAccountId = idSchema('fbk');
-export const FinanceCounterpartyId = idSchema('fcp');
-export const FinanceDocumentId = idSchema('fdc');
-export const FinanceDossierId = idSchema('fds');
-export const FinanceQuestionId = idSchema('fqs');
-export const FinanceProposalId = idSchema('fpp');
-export const FinancePostingId = idSchema('fps');
-export const FinanceEntryId = idSchema('fen');
-export const FinanceLineId = idSchema('fln');
-export const FinanceStatementId = idSchema('fsm');
-export const FinanceBankLineId = idSchema('fbn');
-export const FinanceImportId = idSchema('fim');
-export const FinanceDifferenceId = idSchema('fdf');
-export const FinancePayrollRunId = idSchema('fpr');
-export const FinanceMailSourceId = idSchema('fml');
-
-// ---------------------------------------------------------------------------------------------------------------
-// Values
-// ---------------------------------------------------------------------------------------------------------------
-
-/** An amount in the currency's minor unit (cents for EUR), signed where the field says so. */
-export const MinorAmount = z.number().int().safe();
-export type MinorAmount = z.infer<typeof MinorAmount>;
-
-/** An amount that is never negative (a debit or a credit on a line). */
-export const NonNegativeAmount = MinorAmount.min(0);
-
-/** ISO 4217 currency code. */
-export const CurrencyCode = z.string().regex(/^[A-Z]{3}$/);
-export type CurrencyCode = z.infer<typeof CurrencyCode>;
-
-/**
- * A currency whose decimals Whombat knows (`CURRENCY_EXPONENTS`): what a person may set for books or a bank account.
- * Amounts are read and shown with a currency's own decimals, so a code without known decimals can't hold money.
- */
-export const KnownCurrencyCode = CurrencyCode.refine(isKnownCurrency, 'unknown currency');
-
-/** ISO 3166-1 alpha-2 country code. */
-export const CountryCode = z.string().regex(/^[A-Z]{2}$/);
-
-/** A calendar date, `YYYY-MM-DD`. */
-export const FinanceDate = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
-export type FinanceDate = z.infer<typeof FinanceDate>;
-
-/** A month (`2027-01`), a quarter (`2027-Q1`) or a year (`2027`). */
-export const PeriodKey = z.string().regex(/^\d{4}(-(0[1-9]|1[0-2]|Q[1-4]))?$/);
-export type PeriodKey = z.infer<typeof PeriodKey>;
-
-/** An exchange rate as a decimal string (base currency per unit of the source currency), up to 10 decimals. */
-export const FxRate = z.string().regex(/^\d{1,9}(\.\d{1,10})?$/);
-
-/** Where an exchange rate came from; a rate is never fetched again later. */
-export const FxSource = z.enum(['document', 'bank', 'manual', 'ecb']);
-
-/** A VAT percentage as written (`21`, `9`, `0`, `5.5`). */
-export const VatRate = z.string().regex(/^\d{1,2}(\.\d{1,2})?$/);
-
-/** The owner's IBAN or a counterparty's, upper case without spaces. */
-export const Iban = z.string().regex(/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/);
+export * from './finance-types.js';
 
 const Name = z.string().trim().min(1).max(200);
 const Text = (max: number) => z.string().max(max);
@@ -84,33 +54,6 @@ const Text = (max: number) => z.string().max(max);
 // ---------------------------------------------------------------------------------------------------------------
 // The module
 // ---------------------------------------------------------------------------------------------------------------
-
-/** How often VAT is filed for an administration. */
-export const VatPeriod = z.enum(['month', 'quarter', 'year']);
-export type VatPeriod = z.infer<typeof VatPeriod>;
-
-/** Who files the official returns for an administration while Whombat keeps its books in shadow. */
-export const OfficialFiler = z.enum(['accountant', 'whombat', 'other']);
-export type OfficialFiler = z.infer<typeof OfficialFiler>;
-
-/**
- * Which books are the official ones. Only Whombat's own ledger exists today; an outside package (a later variant
- * with its connection) will post through the same ledger port. An older app skips an administration whose variant it
- * doesn't know (tolerant decoding).
- */
-export const LedgerOfRecord = z.discriminatedUnion('kind', [z.object({ kind: z.literal('whombat') })]);
-export type LedgerOfRecord = z.infer<typeof LedgerOfRecord>;
-
-/** A name an entity had until a date, so an invoice to its old name still finds it. */
-export const FormerName = z.object({ name: Name, until: FinanceDate });
-
-export const PostalAddress = z.object({
-  street: Text(200).nullable(),
-  postcode: Text(20).nullable(),
-  city: Text(100).nullable(),
-  country: CountryCode.nullable(),
-});
-export type PostalAddress = z.infer<typeof PostalAddress>;
 
 /** The books of one legal entity, with the entity's facts. */
 export const FinanceAdministration = z.object({
@@ -143,6 +86,17 @@ export const FinanceAdministration = z.object({
    * box doesn't know. Free text, so an app knows a template a newer box adds by its code.
    */
   chartTemplate: Text(40).nullable().optional(),
+  /** Confirmed legal form; null while not confirmed yet (omitted below FINANCE_FORMS_MINOR). */
+  formKind: FormKind.nullable().optional(),
+  /** Confirmed VAT filing status; null while not confirmed yet (omitted below FINANCE_FORMS_MINOR). */
+  vatFiling: VatFiling.nullable().optional(),
+  /** Counts VAT by payment date (kasstelsel); false by default (omitted below FINANCE_FORMS_MINOR). */
+  vatCashScheme: z.boolean().optional(),
+  /** Roles the owner chose to skip on the setup strip (omitted below FINANCE_FORMS_MINOR). */
+  skippedRoles: z
+    .array(z.lazy(() => AccountRole))
+    .max(20)
+    .optional(),
   version: z.number().int().min(1),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -221,6 +175,10 @@ export const AccountRole = z.enum([
   'wages',
   'employer_charges',
   'pension_costs',
+  // Release B roles (from FINANCE_FORMS_MINOR): own transfers in transit, VAT settlement and corporate tax payable.
+  'transit',
+  'vat_settlement',
+  'vpb_payable',
 ]);
 export type AccountRole = z.infer<typeof AccountRole>;
 
@@ -734,6 +692,28 @@ export const DraftLookReason = z.discriminatedUnion('code', [
   z.object({ code: z.literal('same_amount_other_item') }),
   z.object({ code: z.literal('part_payment_unlinked') }),
   z.object({ code: z.literal('overpayment_suspense') }),
+  // Release B VAT-filing and own-transfer live `look` reasons (from FINANCE_FORMS_MINOR).
+  z.object({ code: z.literal('vat_unconfirmed') }),
+  z.object({
+    code: z.literal('vat_no_returns'),
+    vatFiling: z.enum(['kor', 'exempt']),
+  }),
+  z.object({
+    code: z.literal('vat_before_returns'),
+    effectiveFrom: FinanceDate,
+  }),
+  z.object({ code: z.literal('vat_unity') }),
+  z.object({ code: z.literal('vat_cash_scheme') }),
+  z.object({
+    code: z.literal('transfer_already_booked'),
+    bankAccountName: Text(80),
+    entryNumber: z.number().int().min(1),
+  }),
+  z.object({
+    code: z.literal('transfer_other_leg_booked'),
+    bankAccountName: Text(80),
+    entryNumber: z.number().int().min(1),
+  }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
@@ -935,6 +915,27 @@ export const BankLineNote = z.discriminatedUnion('code', [
   z.object({
     code: z.literal('batch_line'),
     transactionCount: z.number().int().min(2),
+  }),
+  // Release B bank-line notes (from FINANCE_FORMS_MINOR).
+  z.object({
+    code: z.literal('own_account_transfer'),
+    bankAccountId: FinanceBankAccountId,
+    bankAccountName: Text(80),
+    hasStatements: z.boolean(),
+  }),
+  z.object({
+    code: z.literal('transfer_already_booked'),
+    bankAccountId: FinanceBankAccountId,
+    bankAccountName: Text(80),
+    entryNumber: z.number().int().min(1),
+  }),
+  z.object({
+    code: z.literal('other_business_account'),
+    administrationName: Name.max(60),
+  }),
+  z.object({
+    code: z.literal('missing_transit_role'),
+    skipped: z.boolean(),
   }),
 ]);
 export type BankLineNote = z.infer<typeof BankLineNote>;
@@ -1432,6 +1433,36 @@ export const FinanceTodoCounts = z.object({
 });
 export type FinanceTodoCounts = z.infer<typeof FinanceTodoCounts>;
 
+/** A business setup strip shown at the top of To do while form, VAT filing or strip roles still wait (from FINANCE_FORMS_MINOR). */
+export const FinanceTodoStrip = z.object({
+  administrationId: FinanceAdministrationId,
+  name: Name.max(60),
+  /** Needs formKind and/or vatFiling confirmed. */
+  needsForm: z.boolean(),
+  /** Pending drafts of this business held in `look` because `vatFiling` isn't confirmed yet. */
+  vatHeldCount: z.number().int().min(0),
+  /** Roles from `stripRolesFor(formKind)` that are neither set on an account nor skipped (empty while `needsForm`). */
+  missingRoles: z.array(AccountRole).max(20),
+  /** Whether the release gate permits writing release B's new roles. */
+  rolesReady: z.boolean(),
+  /** Asset account codes holding posted VAT-coded lines (cannot take transit/vat_settlement/current_account). */
+  vatBlockedCodes: z.array(AccountCode).max(200),
+  /** Account codes a bank account books on (cannot take non-bank roles). */
+  bankMappedCodes: z.array(AccountCode).max(200),
+  /** Non-zero posted balance on code `0700` to name for the accountant when confirming an eenmanszaak, if any. */
+  balance0700: MinorAmount.nullable().optional(),
+});
+export type FinanceTodoStrip = z.infer<typeof FinanceTodoStrip>;
+
+/** A non-zero balance left behind on an account when `current_account`, `vat_settlement` or `transit` moved off it. */
+export const FinanceLeftBehindBalance = z.object({
+  role: AccountRole,
+  accountCode: AccountCode,
+  accountName: Name,
+  balance: MinorAmount,
+});
+export type FinanceLeftBehindBalance = z.infer<typeof FinanceLeftBehindBalance>;
+
 /** Money owed on a day: the open amount, how many invoices and how many parties. */
 export const FinanceOwed = z.object({
   amount: MinorAmount,
@@ -1468,14 +1499,14 @@ export const FinanceBusinessFigures = z.object({
     /** The same days a year earlier; null when the books don't go back that far. */
     lastYear: MinorAmount.nullable(),
   }),
-  /** The VAT period that holds today. Null for books not kept in euros. */
+  /** The VAT period that holds today. Null for books not kept in euros, or businesses that don't file returns (and fiscal unity below FINANCE_FORMS_MINOR). */
   vat: z
     .object({
       period: PeriodKey,
       /** VAT to pay so far (box 5g, in cents); negative is VAT to claim back. */
       amount: MinorAmount,
-      /** The last day to file and pay. */
-      due: FinanceDate,
+      /** The last day to file and pay; omitted for a business in a fiscal unity. */
+      due: FinanceDate.optional(),
       /** Lines the return still waits on. */
       toReview: z.number().int().min(0),
     })

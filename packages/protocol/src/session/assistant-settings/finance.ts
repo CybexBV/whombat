@@ -53,6 +53,7 @@ export const FINANCE_SETTINGS = {
   'finance.bankAct': NONE,
   'finance.bankPayItems': NONE,
   'finance.bankPayItem': NONE,
+  'finance.bankAnswer': NONE,
   'finance.importsList': NONE,
   'finance.importsGet': NONE,
   'finance.importsPreview': NONE,

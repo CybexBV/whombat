@@ -8,7 +8,13 @@
 import { financeRefusal } from '@whombat/client/finance';
 import { useFinancePeriods, useFinanceTrialBalance } from '@whombat/client/finance/react';
 import type { FinanceAdministration } from '@whombat/core';
-import { fiscalYearOf, monthOf, type ProfitLossRow, profitAndLoss } from '@whombat/core/finance';
+import {
+  fiscalYearOf,
+  isNoVatReturns,
+  monthOf,
+  type ProfitLossRow,
+  profitAndLoss,
+} from '@whombat/core/finance';
 import { Info } from 'lucide-react';
 import { Fragment } from 'react';
 import { cx } from '../../components/cx';
@@ -16,7 +22,7 @@ import { Icon } from '../../components/Icon';
 import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
 import { Ledger } from './Ledger';
-import { EmptyCard, fin, useRefusalWords } from './parts';
+import { EmptyCard, fin, Notice, useRefusalWords } from './parts';
 
 export function ProfitLoss({
   burrow,
@@ -108,6 +114,14 @@ export function ProfitLoss({
   );
   return (
     <>
+      {isNoVatReturns(admin.vatFiling) ? (
+        <Notice warn>
+          <span data-pl-no-returns-note={admin.vatFiling}>
+            {t('fin.rep.vatNoReturnsNote')}
+            {admin.vatFiling === 'kor' ? ` ${t('fin.fig.vatKorLimit')}` : ''}
+          </span>
+        </Notice>
+      ) : null}
       <section className={fin.card} data-profit-loss={pl.result}>
         <div className={fin.tableWrap}>
           <table className={fin.tbl}>

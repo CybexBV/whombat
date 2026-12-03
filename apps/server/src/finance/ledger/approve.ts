@@ -22,6 +22,7 @@ import {
 } from '../../db/schema/index';
 import { ApiError, conflict, notFound } from '../../lib/errors';
 import { otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
+import { answerDraftStillFits, isChartBoundAnswerDraft } from '../booking/answers';
 import { isManualHandWork } from '../booking/drafts';
 import { creditItem } from '../booking/facts';
 import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
@@ -246,6 +247,31 @@ export async function checkDraftFits(
   // Its lines still point only into its business. An import's lines are Whombat's own reading of the business's file.
   if (row.madeBy !== 'import' && (await lineLinkMisfit(db, row)))
     throw financeError('draft_outdated', OUTDATED);
+  // Unedited quick-answer and paired own-transfer drafts still fit the form and chart (edited drafts are the owner's work).
+  if (isChartBoundAnswerDraft(row)) {
+    const [[adminRow], chart] = await Promise.all([
+      db
+        .select({ formKind: financeAdministrations.formKind })
+        .from(financeAdministrations)
+        .where(eq(financeAdministrations.id, row.adminId)),
+      db
+        .select({
+          code: financeAccounts.code,
+          name: financeAccounts.name,
+          type: financeAccounts.type,
+          role: financeAccounts.role,
+          activeFrom: financeAccounts.activeFrom,
+          activeUntil: financeAccounts.activeUntil,
+        })
+        .from(financeAccounts)
+        .where(eq(financeAccounts.adminId, row.adminId)),
+    ]);
+    if (
+      !answerDraftStillFits(row, (adminRow?.formKind as 'bv' | 'eenmanszaak' | 'other' | null) ?? null, chart)
+    ) {
+      throw financeError('draft_outdated', OUTDATED);
+    }
+  }
 }
 
 /**

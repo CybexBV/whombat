@@ -122,7 +122,8 @@ export function PaysItemModal({
               ? t('fin.pays.due', { date: fmt.dayShort(item.dueDate) })
               : fmt.dayShort(item.documentDate ?? item.entryDate);
             // A document without a number is named by its kind, as Reports' open items do.
-            const docLabel = item.invoiceNumber ?? (item.documentKind ? t(`fin.kind.${item.documentKind}`) : null);
+            const docLabel =
+              item.invoiceNumber ?? (item.documentKind ? t(`fin.kind.${item.documentKind}`) : null);
             const subParts = [docLabel, dateMeta].filter(Boolean).join(' · ');
             const hasPartyWarning = item.lookReasons.some(
               (r) => r.code === 'other_counterparty_iban' || r.code === 'other_counterparty_name',

@@ -50,6 +50,23 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate): st
       return t('fin.look.other_counterparty_iban', { party: reason.counterpartyName });
     case 'pending_twin':
       return t('fin.look.pending_twin');
+    case 'vat_unconfirmed':
+      return t('fin.look.vat_unconfirmed');
+    case 'vat_no_returns':
+      return t('fin.look.vat_no_returns');
+    case 'vat_before_returns':
+      return t('fin.look.vat_before_returns');
+    case 'vat_unity':
+      return t('fin.look.vat_unity');
+    case 'vat_cash_scheme':
+      return t('fin.look.vat_cash_scheme');
+    case 'transfer_already_booked':
+      return t('fin.look.transfer_already_booked', {
+        account: reason.bankAccountName,
+        entry: reason.entryNumber,
+      });
+    case 'transfer_other_leg_booked':
+      return t('fin.look.transfer_other_leg_booked');
     case 'other_counterparty_name':
       return t('fin.look.other_counterparty_name', { party: reason.counterpartyName });
     case 'same_amount_other_item':
@@ -87,6 +104,19 @@ export function bankLineNoteText(note: BankLineNote, lineAmount: number, t: Fina
       return t(lineAmount < 0 ? 'fin.lineNote.settled_out' : 'fin.lineNote.settled_in');
     case 'batch_line':
       return t('fin.lineNote.batch_line', { count: note.transactionCount });
+    case 'own_account_transfer':
+      return t('fin.lineNote.own_account_transfer', { account: note.bankAccountName });
+    case 'transfer_already_booked':
+      return t('fin.lineNote.transfer_already_booked', {
+        account: note.bankAccountName,
+        entry: note.entryNumber,
+      });
+    case 'other_business_account':
+      return t('fin.lineNote.other_business_account', { business: note.administrationName });
+    case 'missing_transit_role':
+      return t(
+        note.skipped ? 'fin.lineNote.missing_transit_role.skipped' : 'fin.lineNote.missing_transit_role',
+      );
   }
 }
 
@@ -146,6 +176,13 @@ export function draftOriginSubtitle(
     case 'fallback':
       return place === 'todo' ? t('fin.todo.origin.fallback', { day }) : t('fin.bank.origin.fallback');
     case 'answer':
+      if (origin.answer === 'own_transfer') {
+        return place === 'todo'
+          ? accountName
+            ? t('fin.todo.origin.account', { day, account: accountName })
+            : t('fin.todo.origin.own_transfer', { day })
+          : t('fin.bank.origin.own_transfer');
+      }
       return place === 'todo'
         ? accountName
           ? t('fin.todo.origin.account', { day, account: accountName })

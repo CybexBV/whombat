@@ -1,0 +1,137 @@
+/*
+ * To do's business setup strip (legal form, VAT filing and chart roles): uses Finance's card, choice and button tokens
+ * so it sits naturally above Book all in both light and dark themes. Tokens only.
+ */
+
+.strip {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.head small {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.group {
+  display: grid;
+  gap: 8px;
+}
+
+.label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-small);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 13.5px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.choice:hover {
+  background: var(--sel);
+}
+
+.choice[aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--sel);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.choice:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.hint {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.warn {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--sf2);
+  color: var(--warn-text);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.note {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.roleRow {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.roleErr {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 13px;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .roleRow {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}

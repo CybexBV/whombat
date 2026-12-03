@@ -38,6 +38,7 @@ import {
   FinancePeriod,
   FinanceProposal,
   FinanceProposalId,
+  FormKind,
   FxRate,
   FxSource,
   MinorAmount,
@@ -49,6 +50,7 @@ import {
   QuestionReason,
   TrialBalance,
   VatCode,
+  VatFiling,
   VatPeriod,
   VatRate,
   VatReport,
@@ -241,7 +243,14 @@ export const FinanceReportOutput = z.discriminatedUnion('report', [
     /** Present when open receipts are included: explain them as receipts without a payment yet, not unpaid bills. */
     note: z.string().optional(),
   }),
-  z.object({ report: z.literal('vat'), vat: VatReport }),
+  z.object({
+    report: z.literal('vat'),
+    vat: VatReport,
+    /** How this business files VAT returns (null while unconfirmed). */
+    vatFiling: VatFiling.nullable().optional(),
+    /** Present when `vatFiling` is kor/exempt/unity/mixed or cash scheme is on: carry this note when explaining the return. */
+    note: z.string().optional(),
+  }),
   z.object({ report: z.literal('comparison'), comparison: FinanceComparison }),
 ]);
 export type FinanceReportOutput = z.infer<typeof FinanceReportOutput>;
@@ -378,6 +387,9 @@ export const FinanceAdministrationFacts = z.object({
   fiscalYearStartMonth: z.number().int().min(1).max(12).optional().describe('1 is January (the default)'),
   startDate: Day.optional().describe('First day Whombat keeps these books; today when left out'),
   vatPeriod: VatPeriod.optional().describe('quarter when left out'),
+  formKind: FormKind.nullable().optional(),
+  vatFiling: VatFiling.nullable().optional().describe('unity = fiscale eenheid'),
+  vatCashScheme: z.boolean().optional().describe('kasstelsel (VAT by payment date)'),
   officialFiler: OfficialFiler.optional().describe('Who files: accountant when left out'),
 });
 export type FinanceAdministrationFacts = z.infer<typeof FinanceAdministrationFacts>;

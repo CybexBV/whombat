@@ -1068,6 +1068,49 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         l.proposalId = proposal.id;
         return json({ line: { ...l, canPaysItem: false }, proposal });
       }
+      case f.bankAnswer.id: {
+        const l = world.lines.find((x) => x.id === params.bankLineId);
+        if (!l) return notFound();
+        const b = await body<{
+          answer: 'own_transfer';
+          expectedDraft: { id: string; version: number } | null;
+        }>(req);
+        const current = l.proposalId ? (proposalOf(l.proposalId) ?? null) : null;
+        const currentDraft = current?.status === 'draft' ? current : null;
+        if (b.expectedDraft === null && currentDraft !== null)
+          return stale({ line: l, proposal: currentDraft });
+        if (
+          b.expectedDraft !== null &&
+          (!currentDraft ||
+            currentDraft.id !== b.expectedDraft.id ||
+            currentDraft.version !== b.expectedDraft.version)
+        ) {
+          return stale({ line: l, proposal: currentDraft });
+        }
+        const transit = world.accounts.find(
+          (a) => a.administrationId === l.administrationId && a.role === 'transit',
+        );
+        if (!transit) return refuse(409, 'conflict', 'in_use', { reason: 'missing_transit_role' });
+        if (currentDraft) {
+          currentDraft.status = 'rejected';
+          currentDraft.version += 1;
+        }
+        const bankAcc = world.banks.find((x) => x.id === l.bankAccountId)?.accountCode ?? '1100';
+        const proposal = addProposal(
+          world,
+          l.administrationId,
+          'bank',
+          l.bookingDate,
+          `${l.counterpartyName ?? ''} · ${l.description}`,
+          [{ ...line(bankAcc, l.amount, 'none'), bankLineId: l.id }, line(transit.code, -l.amount, 'none')],
+        );
+        proposal.bankLineId = l.id;
+        proposal.madeBy = 'person';
+        proposal.origin = { kind: 'answer', answer: 'own_transfer' };
+        l.status = 'proposed';
+        l.proposalId = proposal.id;
+        return json({ line: l, proposal });
+      }
       case f.importsList.id: {
         const only = q('administrationId');
         const imports = world.imports

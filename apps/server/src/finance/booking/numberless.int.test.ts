@@ -335,6 +335,7 @@ beforeAll(async () => {
       name,
       legalName,
       legalForm: 'B.V.',
+      formKind: 'bv',
       country: 'NL',
       registrationId: null,
       vatId,
@@ -346,6 +347,7 @@ beforeAll(async () => {
       fiscalYearStartMonth: 1,
       startDate: '2026-01-01',
       vatPeriod: 'quarter',
+      vatFiling: 'returns',
       officialFiler: 'accountant',
       officialFilerNote: null,
     });

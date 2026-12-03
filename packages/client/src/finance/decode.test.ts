@@ -10,8 +10,12 @@
  */
 import {
   DraftLookReason,
+  FinanceAccount,
+  FinanceAdministration,
   FinanceBankAccountId,
   FinanceBankLine,
+  FinanceBusinessFigures,
+  FinanceDate,
   FinanceDossier,
   FinanceDossierSummary,
   FinanceEntry,
@@ -759,5 +763,147 @@ describe('Finance minor 37 answers decoded with minor 36 schemas', () => {
     expect(decoded.data.items).toHaveLength(1);
     expect(decoded.data.items[0]?.lookReasons).toHaveLength(1);
     expect(decoded.data.items[0]?.readyNotes).toHaveLength(1);
+  });
+});
+
+// Minor 38's schemas (before Finance release B added formKind, vatFiling, vatCashScheme, skippedRoles,
+// optional Overview vat.due, strips, freedAnswerDrafts, leftBehindBalances, and release B look/note variants).
+const FinanceAdministration38 = FinanceAdministration.omit({
+  formKind: true,
+  vatFiling: true,
+  vatCashScheme: true,
+  skippedRoles: true,
+});
+const FinanceAdministrationAnswer38 = z.object({ administration: FinanceAdministration38 });
+const FinanceAccountsAnswer38 = z.object({
+  administrationVersion: z.number().int().positive(),
+  accounts: z.array(FinanceAccount),
+});
+const FinanceTodoList38 = z.object({
+  items: z.array(FinanceTodoItem),
+  nextCursor: z.string().nullable(),
+  counts: FinanceTodoCounts,
+});
+const FinanceBusinessFigures38 = FinanceBusinessFigures.extend({
+  vat: z
+    .object({
+      period: z.string(),
+      amount: z.number().int(),
+      due: FinanceDate,
+      toReview: z.number().int().min(0),
+    })
+    .nullable(),
+});
+const FinanceOverview38 = z.object({ businesses: z.array(FinanceBusinessFigures38) });
+
+describe('Finance release B (minor 38 → 39) tolerant decoding', () => {
+  const admin39 = {
+    id: ADMIN_ID,
+    name: 'Voorbeeld',
+    legalName: 'Voorbeeld B.V.',
+    legalForm: 'B.V.',
+    formKind: 'bv' as const,
+    country: 'NL',
+    registrationId: '12345678',
+    vatId: 'NL000099998B57',
+    vatTaxNumber: null,
+    tradeNames: [],
+    addresses: [],
+    formerNames: [],
+    baseCurrency: 'EUR',
+    fiscalYearStartMonth: 1,
+    startDate: '2026-01-01',
+    vatPeriod: 'quarter' as const,
+    vatFiling: 'returns' as const,
+    vatCashScheme: false,
+    skippedRoles: ['transit' as const],
+    ledgerOfRecord: { kind: 'whombat' as const },
+    chartTemplate: 'nl_small_business',
+    officialFiler: 'accountant' as const,
+    officialFilerNote: null,
+    version: 2,
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+
+  const account39 = {
+    id: ACCOUNT_ID_1,
+    administrationId: ADMIN_ID,
+    code: '1190',
+    name: 'Kruisposten',
+    type: 'asset' as const,
+    rgsCode: null,
+    defaultVatCode: null,
+    role: 'transit' as const,
+    activeFrom: null,
+    activeUntil: null,
+  };
+
+  const figuresBase = {
+    administrationId: ADMIN_ID,
+    currency: 'EUR',
+    bank: null,
+    result: { from: '2026-01-01', to: '2026-11-30', amount: 10000, lastYear: null },
+    receivable: { amount: 0, invoices: 0, counterparties: 0 },
+    payable: { amount: 0, invoices: 0, counterparties: 0 },
+  };
+
+  it('decodes minor-39 administration, accounts, and todo payloads with minor-38 schemas cleanly', () => {
+    const adminPayload = { administration: admin39, freedAnswerDrafts: 2 };
+    expect(F.administrationsUpdate.response.safeParse(adminPayload).success).toBe(true);
+    const decodedAdmin = decodeTolerant(FinanceAdministrationAnswer38, adminPayload);
+    expect(decodedAdmin.ok).toBe(true);
+    if (decodedAdmin.ok) expect(decodedAdmin.skipped).toEqual([]);
+
+    const accountsPayload = {
+      administrationVersion: 3,
+      accounts: [{ ...account39, role: null }],
+      freedAnswerDrafts: 1,
+      leftBehindBalances: [
+        { role: 'transit' as const, accountCode: '1190', accountName: 'Kruisposten', balance: 5000 },
+      ],
+    };
+    expect(F.accountsUpsert.response.safeParse(accountsPayload).success).toBe(true);
+    const decodedAcc = decodeTolerant(FinanceAccountsAnswer38, accountsPayload);
+    expect(decodedAcc.ok).toBe(true);
+    if (decodedAcc.ok) expect(decodedAcc.skipped).toEqual([]);
+
+    const todoPayload = {
+      items: [],
+      nextCursor: null,
+      counts: { ready: 0, choice: 0, look: 1, reading: 0 },
+      strips: [
+        {
+          administrationId: ADMIN_ID,
+          name: 'Voorbeeld',
+          needsForm: true,
+          vatHeldCount: 1,
+          missingRoles: [],
+          rolesReady: true,
+          vatBlockedCodes: [],
+          bankMappedCodes: ['1100'],
+        },
+      ],
+    };
+    expect(F.todo.response.safeParse(todoPayload).success).toBe(true);
+    const decodedTodo = decodeTolerant(FinanceTodoList38, todoPayload);
+    expect(decodedTodo.ok).toBe(true);
+    if (decodedTodo.ok) expect(decodedTodo.skipped).toEqual([]);
+  });
+
+  it('keeps overview valid at minor 38 (vat: null for unity/kor/exempt) and optional vat.due at minor 39', () => {
+    const unityAt39 = {
+      businesses: [{ ...figuresBase, vat: { period: '2026-Q4', amount: 4200, toReview: 0 } }],
+    };
+    expect(F.overview.response.safeParse(unityAt39).success).toBe(true);
+    // Below minor 39 the server sends vat: null for unity, kor, and exempt, which minor 38 decodes cleanly.
+    const unityAt38 = { businesses: [{ ...figuresBase, vat: null }] };
+    expect(F.overview.response.safeParse(unityAt38).success).toBe(true);
+    const decoded38 = decodeTolerant(FinanceOverview38, unityAt38);
+    expect(decoded38.ok).toBe(true);
+    if (decoded38.ok) {
+      expect(decoded38.skipped).toEqual([]);
+      expect(decoded38.data.businesses[0]?.vat).toBeNull();
+    }
   });
 });

@@ -6,6 +6,7 @@
  * an earlier day: never a later one). Events carry ids, counts and versions only.
  */
 import {
+  type AccountRole,
   FINANCE_ADMINISTRATIONS_MAX,
   FinanceAccountInput,
   FinanceAdministrationCreateBody,
@@ -14,12 +15,23 @@ import {
   FinanceBankAccountUpsertBody,
   FinanceChartTemplateId,
   FinanceDate,
+  type FinanceLeftBehindBalance,
+  type FormKind,
   type JsonObject,
   type JsonValue,
   MonthKey,
   newId,
 } from '@whombat/core';
-import { addDays, chartTemplate, MULTI_ROLES, templateAccountsToAdd } from '@whombat/core/finance';
+import {
+  addDays,
+  chartTemplate,
+  FORM_SPECIFIC_ROLES,
+  MULTI_ROLES,
+  ROLE_ACCOUNT_TYPES,
+  roleFitsAccountType,
+  rolesFor,
+  templateAccountsToAdd,
+} from '@whombat/core/finance';
 import { and, count, eq, gte, inArray, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -38,7 +50,7 @@ import {
   financePeriods,
   financeProposals,
 } from '../../db/schema/index';
-import { badRequest, conflict, notFound } from '../../lib/errors';
+import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
 import {
   askAccounts,
   askAddAdministration,
@@ -48,6 +60,11 @@ import {
   askUpdateAdministration,
 } from '../assistant/cards';
 import { closeOwnAccountQuestionsNow } from '../bank/own-accounts';
+import {
+  LEFT_BEHIND_BALANCE_ROLES,
+  leftBehindAccountBalances,
+  supersedeUnfittingAnswerDrafts,
+} from '../booking/answers';
 import { reopenBankLinesForMatching } from '../booking/bank-lines';
 import { draftStrandedDossiers } from '../booking/dossiers';
 import { normalizeIban } from '../counterparties';
@@ -61,7 +78,7 @@ import {
   stopFinanceDownloads,
 } from '../module';
 import { fiscalYearStart } from '../reports/balances';
-import { resolveAccountSave } from '../roles';
+import { allowedTemplateRoles, NEW_RELEASE_B_ROLES, resolveAccountSave, roleVisibleTo } from '../roles';
 import {
   type AccountRow,
   type AdministrationRow,
@@ -70,7 +87,50 @@ import {
 } from '../views';
 
 /** The fields of an administration whose change counts from a day: they decide how bookings and returns are made. */
-const DATED_FIELDS = new Set(['vatPeriod', 'vatId', 'vatTaxNumber']);
+const DATED_FIELDS = new Set(['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling']);
+
+const UNTOUCHED_LEGAL_FORMS = new Set(['', 'B.V.', 'Eenmanszaak']);
+
+/** Standard free-text legal form for a confirmed `formKind` (empty for `other`, where the owner types their own). */
+export function defaultLegalFormFor(formKind: FormKind): string | null {
+  if (formKind === 'bv') return 'B.V.';
+  if (formKind === 'eenmanszaak') return 'Eenmanszaak';
+  return null;
+}
+
+/**
+ * Resolves free-text `legalForm` when `formKind` is confirmed or changed without an explicit `legalForm`:
+ * custom text (like `V.O.F.`) stays as typed; empty or an untouched standard default takes the confirmed form's words
+ * (and clears for `other`).
+ */
+export function resolveLegalFormForKind(
+  currentLegalForm: string | null | undefined,
+  nextFormKind: FormKind | null | undefined,
+  explicitLegalForm: string | null | undefined,
+): string | null | undefined {
+  if (explicitLegalForm !== undefined || !nextFormKind) return explicitLegalForm;
+  const trimmed = (currentLegalForm ?? '').trim();
+  return UNTOUCHED_LEGAL_FORMS.has(trimmed) ? defaultLegalFormFor(nextFormKind) : undefined;
+}
+
+/** Asset roles that cannot move onto or off an asset account carrying posted VAT-coded lines. */
+const ASSET_VAT_GUARD_ROLES: ReadonlySet<string> = new Set(['transit', 'vat_settlement', 'current_account']);
+
+/** Roles that may be given from no role to an account a closed month carries (once the VAT check passes). */
+const CLOSED_MONTH_ASSIGNABLE_ROLES: ReadonlySet<string> = new Set([
+  'transit',
+  'vat_settlement',
+  'vpb_payable',
+  'private_withdrawals',
+  'private_deposits',
+  'current_account',
+]);
+
+const CLOSED_MONTH_PAYROLL_ROLES: ReadonlySet<string> = new Set([
+  'payroll_payable',
+  'wage_tax_payable',
+  'pension_payable',
+]);
 
 /** The fields of an administration that stay as they are once something is booked. */
 const BOOKED_FIELDS = new Set(['baseCurrency', 'fiscalYearStartMonth', 'startDate']);
@@ -144,8 +204,9 @@ export async function lockAdministration(tx: Tx, burrowId: string, id: string): 
   return row;
 }
 
-function checkVersion(row: AdministrationRow, expected: number): void {
-  if (row.version !== expected) throw staleError(toFinanceAdministration(row) as unknown as JsonObject);
+function checkVersion(row: AdministrationRow, expected: number, protocolMinor?: number): void {
+  if (row.version !== expected)
+    throw staleError(toFinanceAdministration(row, protocolMinor) as unknown as JsonObject);
 }
 
 async function recordChange(
@@ -172,7 +233,7 @@ async function bumpVersion(
   tx: Tx,
   ctx: ApplyContext,
   row: AdministrationRow,
-  also: { chartTemplate?: string } = {},
+  also: { chartTemplate?: string; skippedRoles?: string[] } = {},
 ): Promise<AdministrationRow> {
   const [updated] = await tx
     .update(financeAdministrations)
@@ -216,10 +277,12 @@ async function insertAccounts(
 const templateInputs = (
   id: z.output<typeof FinanceChartTemplateId>,
   existing: Pick<AccountRow, 'code' | 'role'>[],
+  allowedRoles: ReadonlySet<AccountRole>,
 ) =>
   templateAccountsToAdd(
     existing.map((a) => ({ code: a.code, role: a.role as never })),
     chartTemplate(id),
+    allowedRoles,
   ).map((a) => ({
     code: a.code,
     name: a.name,
@@ -316,12 +379,20 @@ export const financeCreateAdministration = financeCommand({
     if (await nameTaken(tx, burrowId, input.name, null))
       throw financeError('name_taken', 'Another administration has that name.');
     const { chart, ...facts } = input;
+    const formKind = facts.formKind ?? null;
+    const adjustedLegalForm = resolveLegalFormForKind(facts.legalForm, formKind, undefined);
+    const legalForm = adjustedLegalForm !== undefined ? adjustedLegalForm : facts.legalForm;
     const [row] = await tx
       .insert(financeAdministrations)
       .values({
         id: newId('financeAdministration'),
         burrowId,
         ...facts,
+        legalForm,
+        formKind,
+        vatFiling: facts.vatFiling ?? null,
+        vatCashScheme: facts.vatCashScheme ?? false,
+        skippedRoles: facts.skippedRoles ?? [],
         ledgerOfRecord: { kind: 'whombat' },
         chartTemplate: chart === 'empty' ? null : chart,
         status: 'active',
@@ -331,8 +402,16 @@ export const financeCreateAdministration = financeCommand({
       })
       .returning();
     if (!row) throw new Error('administration not stored');
+    const rolesReady = await ctx.services.newerAutomations.financeRolesReady();
     const accounts =
-      chart === 'empty' ? [] : await insertAccounts(tx, ctx, row.id, templateInputs(chart, []));
+      chart === 'empty'
+        ? []
+        : await insertAccounts(
+            tx,
+            ctx,
+            row.id,
+            templateInputs(chart, [], allowedTemplateRoles(formKind, rolesReady)),
+          );
     await ctx.emit({
       type: 'finance.administration_saved',
       kind: 'System',
@@ -352,20 +431,46 @@ export const financeUpdateAdministration = financeCommand({
     expectedVersion: z.number().int().min(1),
     changes: FinanceAdministrationInput.partial(),
     effectiveFrom: FinanceDate.optional(),
+    /** The saving app's session minor (absent for the assistant or tests). */
+    protocolMinor: z.number().int().min(0).optional(),
   }),
   assistant: askUpdateAdministration,
   async apply(tx, ctx, input, { ownerId }) {
     const row = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    checkVersion(row, input.expectedVersion);
+    checkVersion(row, input.expectedVersion, input.protocolMinor);
+    const nextChanges = { ...input.changes };
+    // Free-text legalForm rule: untouched default or empty takes the confirmed form's words (cleared for Other).
+    if (nextChanges.formKind !== undefined && nextChanges.formKind !== row.formKind) {
+      const autoLegalForm = resolveLegalFormForKind(
+        row.legalForm,
+        nextChanges.formKind,
+        nextChanges.legalForm,
+      );
+      if (autoLegalForm !== undefined) nextChanges.legalForm = autoLegalForm;
+      // Changing the legal form clears skipped roles unless this update explicitly supplied a new list.
+      if (nextChanges.skippedRoles === undefined && (row.skippedRoles?.length ?? 0) > 0) {
+        nextChanges.skippedRoles = [];
+      }
+    }
+    // Preserve any hidden future roles stored in skippedRoles when updating skippedRoles without changing the form.
+    if (nextChanges.skippedRoles !== undefined) {
+      const hidden =
+        nextChanges.formKind !== undefined && nextChanges.formKind !== row.formKind
+          ? []
+          : (row.skippedRoles ?? []).filter((r) => !roleVisibleTo(r, input.protocolMinor));
+      nextChanges.skippedRoles = [...new Set([...hidden, ...nextChanges.skippedRoles])] as AccountRole[];
+    }
     const current = toFinanceAdministration(row) as unknown as Record<string, JsonValue>;
+    // Compare against the full stored skippedRoles (including hidden ones) so no spurious diff appears.
+    current.skippedRoles = (row.skippedRoles ?? []) as JsonValue;
     const changed: Record<string, { from: JsonValue; to: JsonValue }> = {};
-    for (const [field, to] of Object.entries(input.changes)) {
+    for (const [field, to] of Object.entries(nextChanges)) {
       if (to === undefined) continue;
       const from = current[field] ?? null;
       if (JSON.stringify(from) !== JSON.stringify(to)) changed[field] = { from, to: to as JsonValue };
     }
-    if (Object.keys(changed).length === 0) return row;
-    if (changed.name && (await nameTaken(tx, ctx.burrow.id, input.changes.name as string, row.id)))
+    if (Object.keys(changed).length === 0) return { administration: row, freedAnswerDrafts: 0 };
+    if (changed.name && (await nameTaken(tx, ctx.burrow.id, nextChanges.name as string, row.id)))
       throw financeError('name_taken', 'Another administration has that name.');
     // The books' currency, their years and their first day are what every entry was booked in: an opening balance is
     // posted on the first day, and a new first day would let a second one be posted beside it.
@@ -392,7 +497,7 @@ export const financeUpdateAdministration = financeCommand({
     const from = dated ? countsFrom(ctx, input.effectiveFrom) : null;
     const [updated] = await tx
       .update(financeAdministrations)
-      .set({ ...input.changes, version: row.version + 1, updatedAt: ctx.now })
+      .set({ ...nextChanges, version: row.version + 1, updatedAt: ctx.now })
       .where(eq(financeAdministrations.id, row.id))
       .returning();
     if (!updated) throw notFound('Administration');
@@ -404,15 +509,36 @@ export const financeUpdateAdministration = financeCommand({
         to: addDays(row.startDate, -1),
       });
     }
+    // Changing the form supersedes unedited pending answer drafts that no longer fit.
+    let freedAnswerDrafts = 0;
+    if (changed.formKind) {
+      const adminAccounts = await tx
+        .select()
+        .from(financeAccounts)
+        .where(eq(financeAccounts.adminId, row.id));
+      freedAnswerDrafts = await supersedeUnfittingAnswerDrafts(
+        tx,
+        ctx,
+        row.id,
+        ownerId,
+        (updated.formKind as FormKind | null) ?? null,
+        adminAccounts,
+      );
+    }
     await ctx.emit({
       type: 'finance.administration_saved',
       kind: 'System',
       text: null,
       where: null,
-      payload: { administrationId: row.id, version: updated.version, fields: Object.keys(changed).length },
+      payload: {
+        administrationId: row.id,
+        version: updated.version,
+        fields: Object.keys(changed).length,
+        ...(freedAnswerDrafts > 0 ? { freedAnswerDrafts } : {}),
+      },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
-    return updated;
+    return { administration: updated, freedAnswerDrafts };
   },
 });
 
@@ -619,6 +745,70 @@ async function earlierYearResult(
 }
 
 /**
+ * Giving or taking `transit`, `vat_settlement` or `current_account` on an asset account is refused in any month when
+ * that account carries a posted line with a VAT code other than `none` or a non-null VAT base, so no posted line
+ * leaves or enters the VAT return.
+ */
+async function refuseRoleVatAccounts(tx: Tx, adminId: string, edits: readonly AccountEdit[]): Promise<void> {
+  const candidates: { account: AccountRow; role: string; giving: boolean }[] = [];
+  for (const edit of edits) {
+    if (edit.role === edit.before.role) continue;
+    const giving = edit.role !== null && ASSET_VAT_GUARD_ROLES.has(edit.role) && edit.type === 'asset';
+    const taking =
+      edit.before.role !== null &&
+      ASSET_VAT_GUARD_ROLES.has(edit.before.role) &&
+      edit.before.type === 'asset';
+    if (giving) candidates.push({ account: edit.before, role: edit.role as string, giving: true });
+    else if (taking)
+      candidates.push({ account: edit.before, role: edit.before.role as string, giving: false });
+  }
+  if (candidates.length === 0) return;
+  const [hit] = await tx
+    .select({ accountId: financeLines.accountId })
+    .from(financeLines)
+    .where(
+      and(
+        eq(financeLines.adminId, adminId),
+        inArray(
+          financeLines.accountId,
+          candidates.map((c) => c.account.id),
+        ),
+        or(
+          and(isNotNull(financeLines.vatCode), ne(financeLines.vatCode, 'none')),
+          isNotNull(financeLines.vatBase),
+        ),
+      ),
+    )
+    .limit(1);
+  if (!hit) return;
+  const match = candidates.find((c) => c.account.id === hit.accountId);
+  if (!match) return;
+  throw financeError(
+    'in_use',
+    match.giving
+      ? 'Something with VAT is booked on this account, so it can’t take this role: the VAT return counts those bookings. Choose or make another account.'
+      : 'Something with VAT is booked on this account, so this role stays where it is: the VAT return would start counting those bookings. Make a new account instead.',
+    {
+      reason: 'vat_role_in_use',
+      accountCode: match.account.code,
+      field: 'role',
+      role: match.role,
+      vatBooked: true,
+      giving: match.giving,
+    },
+  );
+}
+
+/** Whether a chart edit may assign a role from no role to an account carried by a closed month. */
+function mayAssignInClosedMonth(edit: { before: AccountRow; type: string; role: string | null }): boolean {
+  if (edit.type !== edit.before.type) return false;
+  if (edit.before.role !== null || edit.role === null) return false;
+  if (CLOSED_MONTH_ASSIGNABLE_ROLES.has(edit.role)) return true;
+  if (CLOSED_MONTH_PAYROLL_ROLES.has(edit.role) && edit.type === 'liability') return true;
+  return false;
+}
+
+/**
  * Refuses a change of role to an account whose bookings a closed month shows: lines in it, or before it, which its
  * trial balance carries as opening balances. The owner reopens those months first, or makes a new account.
  */
@@ -696,7 +886,7 @@ export const financeUpsertAccounts = financeCommand({
   assistant: askAccounts,
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    checkVersion(admin, input.expectedVersion);
+    checkVersion(admin, input.expectedVersion, input.protocolMinor);
     const from = countsFrom(ctx, input.effectiveFrom);
     const codes = input.accounts.map((a) => a.code);
     if (new Set(codes).size !== codes.length) throw badRequest('Each account code may appear once.');
@@ -711,6 +901,57 @@ export const financeUpsertAccounts = financeCommand({
       raw: a,
       ...resolveAccountSave(a, byCode.get(a.code), input.protocolMinor),
     }));
+    // Check release gate, account type and legal form whenever a role is being given/changed or an account's type changes.
+    // Renaming or closing an existing account that already holds an odd role is never refused.
+    let rolesReady: boolean | null = null;
+    const adminFormKind = (admin.formKind as FormKind | null) ?? null;
+    const allowedForForm = new Set(rolesFor(adminFormKind));
+    for (const { account: a } of accounts) {
+      const before = byCode.get(a.code);
+      const roleChanged = !before || before.role !== a.role;
+      const typeChanged = Boolean(before && before.type !== a.type);
+      if (a.role === null || (!roleChanged && !typeChanged)) continue;
+      if (roleChanged && NEW_RELEASE_B_ROLES.has(a.role)) {
+        rolesReady ??= await ctx.services.newerAutomations.financeRolesReady();
+        if (!rolesReady) {
+          throw financeError('not_built', 'This role comes with the next update.', {
+            reason: 'roles_not_ready',
+            accountCode: a.code,
+            role: a.role,
+          });
+        }
+      }
+      if (!roleFitsAccountType(a.role as AccountRole, a.type)) {
+        throw new ApiError('bad_request', `An account of kind ${a.type} can’t hold the ${a.role} role.`, {
+          details: {
+            code: 'invalid_role',
+            reason: 'role_account_type',
+            accountCode: a.code,
+            role: a.role,
+            type: a.type,
+            allowedTypes: [...(ROLE_ACCOUNT_TYPES[a.role as AccountRole] ?? [])],
+          },
+        });
+      }
+      if (adminFormKind === null && FORM_SPECIFIC_ROLES.has(a.role as AccountRole)) {
+        throw financeError('in_use', 'Confirm this business’s legal form first before setting this role.', {
+          reason: 'form_unconfirmed',
+          accountCode: a.code,
+          role: a.role,
+        });
+      }
+      if (!allowedForForm.has(a.role as AccountRole)) {
+        throw new ApiError('bad_request', 'This role isn’t used for this business’s legal form.', {
+          details: {
+            code: 'invalid_role',
+            reason: 'role_not_for_form',
+            accountCode: a.code,
+            role: a.role,
+            formKind: adminFormKind,
+          },
+        });
+      }
+    }
     // One account per role (a bank account may be several): the chart as it will be, checked before writing.
     const roleOf = new Map(existing.map((a) => [a.code, a.role]));
     for (const { account } of accounts) roleOf.set(account.code, account.role);
@@ -738,17 +979,13 @@ export const financeUpsertAccounts = financeCommand({
       return diff.length === 0 ? [] : [{ a, before, diff }];
     });
     const reclassified = edits.filter((e) => e.diff.includes('type') || e.diff.includes('role'));
-    await refuseUnbankingMappedAccounts(
-      tx,
-      admin.id,
-      reclassified.map((e) => ({ before: e.before, type: e.a.type, role: e.a.role ?? null })),
-    );
-    await refuseRewritingReports(
-      tx,
-      ctx,
-      admin,
-      reclassified.map((e) => ({ before: e.before, type: e.a.type, role: e.a.role ?? null })),
-    );
+    const reclassifiedEdits = reclassified.map((e) => ({
+      before: e.before,
+      type: e.a.type,
+      role: e.a.role ?? null,
+    }));
+    await refuseUnbankingMappedAccounts(tx, admin.id, reclassifiedEdits);
+    await refuseRewritingReports(tx, ctx, admin, reclassifiedEdits);
     // An account given the bank role becomes the bank, and one losing it stops being the bank, unless a bank account is
     // booked on it either way.
     const bankMoves = reclassified.filter((e) => (e.a.role === 'bank') !== (e.before.role === 'bank'));
@@ -771,11 +1008,18 @@ export const financeUpsertAccounts = financeCommand({
       'role',
       false,
     );
+    await refuseRoleVatAccounts(tx, admin.id, reclassifiedEdits);
     await refuseReclassifyingClosedMonths(
       tx,
       admin.id,
-      reclassified.map((e) => e.before),
+      reclassifiedEdits.filter((e) => !mayAssignInClosedMonth(e)).map((e) => e.before),
     );
+    const losingBalanceWatch = edits.flatMap(({ a, before }) =>
+      before.role && LEFT_BEHIND_BALANCE_ROLES.has(before.role as AccountRole) && a.role !== before.role
+        ? [{ accountId: before.id, code: before.code, name: a.name, role: before.role as AccountRole }]
+        : [],
+    );
+    const leftBehindBalances = await leftBehindAccountBalances(tx, admin.id, losingBalanceWatch);
     // Roles are unique per administration, so two accounts swapping one in a single save let go of theirs first.
     const roleMoves = edits.filter((e) => e.diff.includes('role') && e.before.role !== null);
     if (roleMoves.length > 0)
@@ -803,9 +1047,34 @@ export const financeUpsertAccounts = financeCommand({
       };
     }
     saved.push(...(await insertAccounts(tx, ctx, admin.id, added)));
-    if (saved.length === 0) return { administration: admin, accounts: [] as AccountRow[] };
-    const updated = await bumpVersion(tx, ctx, admin);
+    if (saved.length === 0)
+      return {
+        administration: admin,
+        accounts: [] as AccountRow[],
+        freedAnswerDrafts: 0,
+        leftBehindBalances: [] as FinanceLeftBehindBalance[],
+      };
+    // Setting a skipped role on an account clears its skip.
+    const newlySetRoles = new Set(saved.flatMap((a) => (a.role ? [a.role] : [])));
+    const beforeSkipped = admin.skippedRoles ?? [];
+    const nextSkipped = beforeSkipped.filter((r) => !newlySetRoles.has(r));
+    const skippedChanged = nextSkipped.length !== beforeSkipped.length;
+    const updated = await bumpVersion(tx, ctx, admin, skippedChanged ? { skippedRoles: nextSkipped } : {});
+    if (skippedChanged) changed.skippedRoles = { from: beforeSkipped, to: nextSkipped };
     await recordChange(tx, ctx, admin, updated.version, changed, from);
+    // Answers follow the chart: supersede unedited pending answer / own-transfer drafts that no longer fit.
+    const allAccountsNow = await tx
+      .select()
+      .from(financeAccounts)
+      .where(eq(financeAccounts.adminId, admin.id));
+    const freedAnswerDrafts = await supersedeUnfittingAnswerDrafts(
+      tx,
+      ctx,
+      admin.id,
+      ownerId,
+      adminFormKind,
+      allAccountsNow,
+    );
     await ctx.emit({
       type: 'finance.account_saved',
       kind: 'System',
@@ -816,10 +1085,16 @@ export const financeUpsertAccounts = financeCommand({
         version: updated.version,
         added: added.length,
         changed: saved.length - added.length,
+        ...(freedAnswerDrafts > 0 ? { freedAnswerDrafts } : {}),
       },
     });
     publishFinanceChanged(ctx, ownerId, admin.id, ['accounts', 'administrations']);
-    return { administration: updated, accounts: saved.sort((x, y) => x.code.localeCompare(y.code)) };
+    return {
+      administration: updated,
+      accounts: saved.sort((x, y) => x.code.localeCompare(y.code)),
+      freedAnswerDrafts,
+      leftBehindBalances,
+    };
   },
 });
 
@@ -839,15 +1114,24 @@ export const financeApplyTemplate = financeCommand({
       .select({ code: financeAccounts.code, role: financeAccounts.role })
       .from(financeAccounts)
       .where(eq(financeAccounts.adminId, admin.id));
-    const accounts = await insertAccounts(tx, ctx, admin.id, templateInputs(input.template, existing));
-    if (accounts.length === 0) return { administration: admin, accounts };
-    // A chart that started empty is now this template's; one that started from a template keeps that name.
-    const updated = await bumpVersion(
+    const rolesReady = await ctx.services.newerAutomations.financeRolesReady();
+    const allowed = allowedTemplateRoles((admin.formKind as FormKind | null) ?? null, rolesReady);
+    const accounts = await insertAccounts(
       tx,
       ctx,
-      admin,
-      admin.chartTemplate ? {} : { chartTemplate: input.template },
+      admin.id,
+      templateInputs(input.template, existing, allowed),
     );
+    if (accounts.length === 0) return { administration: admin, accounts };
+    const addedRoles = new Set(accounts.flatMap((a) => (a.role ? [a.role] : [])));
+    const beforeSkipped = admin.skippedRoles ?? [];
+    const nextSkipped = beforeSkipped.filter((r) => !addedRoles.has(r));
+    const skippedChanged = nextSkipped.length !== beforeSkipped.length;
+    // A chart that started empty is now this template's; one that started from a template keeps that name.
+    const updated = await bumpVersion(tx, ctx, admin, {
+      ...(admin.chartTemplate ? {} : { chartTemplate: input.template }),
+      ...(skippedChanged ? { skippedRoles: nextSkipped } : {}),
+    });
     await recordChange(
       tx,
       ctx,

@@ -15,6 +15,7 @@ import type {
   ProposalProblem,
   VatCode,
 } from '@whombat/core';
+import { isNoVatReturns } from '@whombat/core/finance';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -681,7 +682,17 @@ async function learnDefaults(tx: Tx, ctx: Pick<ApplyContext, 'now'>, proposal: P
     .where(eq(financeCounterparties.id, proposal.counterpartyId))
     .for('update');
   if (!party) return;
-  const vat: VatCode | null = main.vatCode && main.vatCode !== 'review' ? main.vatCode : null;
+  const [admin] = await tx
+    .select({ vatFiling: financeAdministrations.vatFiling })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.id, proposal.adminId));
+  // On KOR or wholly exempt, `none` is a temporary booking workaround: never save it as the supplier's VAT default so
+  // the next invoice doesn't wait for review once the business leaves KOR/exemption.
+  const rawVat: VatCode | null = main.vatCode && main.vatCode !== 'review' ? main.vatCode : null;
+  const vat: VatCode | null =
+    rawVat === 'none' && isNoVatReturns((admin?.vatFiling as 'kor' | 'exempt' | null) ?? null)
+      ? null
+      : rawVat;
   const account = { ...party.defaultAccountCode, [proposal.adminId]: main.accountCode };
   const vatCodes = { ...party.defaultVatCode };
   if (vat) vatCodes[proposal.adminId] = vat;

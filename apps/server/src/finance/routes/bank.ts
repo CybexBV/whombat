@@ -22,12 +22,13 @@ import type { RouteDef } from '../../routes/define';
 import { computeBankLineNotes } from '../bank/notes';
 import { type Bounds, lastBefore, lastOf } from '../bank/order';
 import { ownBankAccounts } from '../bank/own-accounts';
+import { loadOwnTransferSnapshot } from '../bank/own-transfers';
 import { type StatementRow, toFinanceBankLine, toFinanceBankStatement } from '../bank/views';
 import { openItems, postingBounds } from '../booking/facts';
 import { loadLookSnapshot } from '../booking/look';
 import { computeCanPaysItem, readBankPayItems } from '../booking/pays-item';
 import { proposalView, withProblems } from '../booking/proposals';
-import { financeBankAct, financeBankPayItem } from '../commands/booking';
+import { financeBankAct, financeBankAnswer, financeBankPayItem } from '../commands/booking';
 import { afterPage, encodePage } from '../imports/paging';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeRoute } from '../module';
@@ -272,33 +273,32 @@ export const financeBankRoutes: RouteDef[] = [
         };
       }
 
-      // One batched pass over this snapshot: open items, own accounts and posting bounds loaded once for both
-      // draft `look` reasons, bank-line notes and *Pays an invoice* eligibility.
+      // One batched pass over this snapshot: open items, own accounts, own transfers and posting bounds loaded once
+      // for draft `look` reasons, bank-line notes and *Pays an invoice* eligibility.
       const paysItem = readsFinancePaysItem(protocolMinor);
-      const newLines = page.filter((l) => l.status === 'new' && !l.proposalId);
-      const newAdminIds = [...new Set(newLines.map((l) => l.adminId))];
-      const paysAdminIds = paysItem
-        ? [
-            ...new Set(
-              page.filter((l) => l.status === 'new' || l.status === 'proposed').map((l) => l.adminId),
-            ),
-          ]
-        : [];
-      const lineBoundsAdminIds = [...new Set([...newAdminIds, ...paysAdminIds])];
+      const openLines = page.filter((l) => l.status === 'new' || l.status === 'proposed');
+      const openLineAdminIds = [...new Set(openLines.map((l) => l.adminId))];
       const draftAdminIds = [...new Set(drafts.map((d) => d.adminId))];
-      const allOpenAdminIds = [...new Set([...newAdminIds, ...draftAdminIds])];
-      const [ownAccounts, boundsByAdmin, allOpenItems] = await Promise.all([
-        lineBoundsAdminIds.length > 0 ? ownBankAccounts(snap, lineBoundsAdminIds) : new Map(),
-        lineBoundsAdminIds.length > 0 ? postingBounds(snap, lineBoundsAdminIds) : new Map(),
+      const allOpenAdminIds = [...new Set([...openLineAdminIds, ...draftAdminIds])];
+      const [ownAccounts, boundsByAdmin, allOpenItems, ownTransfers] = await Promise.all([
+        openLineAdminIds.length > 0 ? ownBankAccounts(snap, openLineAdminIds) : new Map(),
+        openLineAdminIds.length > 0 ? postingBounds(snap, openLineAdminIds) : new Map(),
         allOpenAdminIds.length > 0 ? openItems(snap, allOpenAdminIds) : [],
+        allOpenAdminIds.length > 0
+          ? loadOwnTransferSnapshot(snap, access.burrow.id, allOpenAdminIds)
+          : undefined,
       ]);
       const lookSnap =
         drafts.length > 0
-          ? await loadLookSnapshot(snap, access.burrow.id, drafts, { openItems: allOpenItems })
+          ? await loadLookSnapshot(snap, access.burrow.id, drafts, {
+              openItems: allOpenItems,
+              ownTransfers,
+            })
           : undefined;
       const [notesByLine, canPaysByLine, proposals] = await Promise.all([
         computeBankLineNotes(snap, access.burrow.id, page, {
           ownAccounts,
+          ownTransfers,
           boundsByAdmin,
           openItems: allOpenItems,
           openItemAdminIds: new Set(allOpenAdminIds),
@@ -363,6 +363,24 @@ export const financeBankRoutes: RouteDef[] = [
           notesByLine?.get(out.line.id),
           canPaysByLine?.get(out.line.id),
         ),
+        proposal,
+      };
+    });
+  }),
+
+  financeRoute(F.bankAnswer, async (ctx) => {
+    const out = await commitAs(ctx, financeBankAnswer, {
+      bankLineId: ctx.params.bankLineId,
+      body: ctx.body,
+    });
+    return inSnapshot(ctx.services.db, async (snap) => {
+      const guards = readsFinanceGuards(ctx.protocolMinor);
+      const [notesByLine, proposal] = await Promise.all([
+        guards ? computeBankLineNotes(snap, ctx.access.burrow.id, [out.line]) : null,
+        proposalView(snap, out.proposal, ctx.protocolMinor),
+      ]);
+      return {
+        line: toFinanceBankLine(out.line, ctx.protocolMinor, notesByLine?.get(out.line.id)),
         proposal,
       };
     });

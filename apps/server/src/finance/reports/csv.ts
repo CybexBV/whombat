@@ -10,7 +10,7 @@
  * or in none), a ledger is read page after page to its end, the VAT return holds every line it waits on, and a file
  * with more lines than one file holds is refused (`too_large`) rather than cut off.
  */
-import { type PeriodKey, toCsv } from '@whombat/core';
+import { type PeriodKey, toCsv, type VatFiling } from '@whombat/core';
 import { currencyExponent, isDossierItemRef, minorToDecimal, profitAndLoss } from '@whombat/core/finance';
 import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -63,6 +63,34 @@ const LIMITS: CsvLimits = { pageRows: 10_000, maxRows: 250_000 };
 
 function tooManyLines(): never {
   throw financeError('too_large', 'This has more lines than one file holds. Export a shorter span.');
+}
+
+/** Plain-English VAT filing note shared by the VAT CSV export and the assistant's `finance_report` (`vat`) read. */
+export function vatFilingReportNote(
+  vatFiling: VatFiling | null | undefined,
+  vatCashScheme: boolean | null | undefined,
+): string | null {
+  const parts: string[] = [];
+  if (vatFiling === 'kor' || vatFiling === 'exempt') {
+    parts.push(
+      'Drafts that split off VAT wait for you, since this business can’t deduct it. A purchase from abroad can still need an occasional return, EU supplies and their listing aren’t covered, and a period before KOR or the exemption may still need its return: your accountant handles these until Whombat does.',
+    );
+    if (vatFiling === 'kor') {
+      parts.push(
+        'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+      );
+    }
+  } else if (vatFiling === 'unity') {
+    parts.push('The fiscal unity files VAT for this business.');
+  } else if (vatFiling === 'mixed') {
+    parts.push(
+      'Part of this business’s sales are exempt: input VAT is shown in full and your accountant applies the split.',
+    );
+  }
+  if (vatCashScheme) {
+    parts.push('VAT is counted by invoice date, not payment date (cash scheme).');
+  }
+  return parts.length > 0 ? parts.join(' ') : null;
 }
 
 export async function financeCsv(
@@ -325,8 +353,14 @@ async function csvOf(
       // a return with fewer to decide.
       const { report: vat, review } = await vatReturnWhole(db, administration, period);
       if (review.length > limits.maxRows) tooManyLines();
+      const filing = (administration.vatFiling as VatFiling | null) ?? null;
+      const filingNote = vatFilingReportNote(filing, administration.vatCashScheme);
+      const filingRow: Cell[][] = filingNote
+        ? [['vat filing', filing ?? null, null, null, null, null, filingNote]]
+        : [];
       rows = [
         ['rubric', 'base', 'vat', 'base whole euros', 'vat whole euros', 'lines', 'coverage'],
+        ...filingRow,
         ...vat.rubrics.map((r) => [
           r.rubric,
           money(r.base),

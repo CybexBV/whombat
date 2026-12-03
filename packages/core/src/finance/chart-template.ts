@@ -5,7 +5,13 @@
  * accounts. Names are Dutch, as the accountant and the tax office read them. The Dutch reference chart's codes (RGS)
  * stay empty: the owner or an import sets them, Whombat never guesses one. Pure.
  */
-import { AccountRole, type AccountType, type FinanceAccount, type VatCode } from '../domain/finance.js';
+import {
+  AccountRole,
+  type AccountType,
+  type FinanceAccount,
+  type FormKind,
+  type VatCode,
+} from '../domain/finance.js';
 
 /** The templates Whombat offers. */
 export const CHART_TEMPLATE_IDS = ['nl_small_business'] as const;
@@ -44,20 +50,20 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   // Cash, bank, receivables and short-term debt.
   a('1000', 'Kas', 'asset'),
   a('1100', 'Bank', 'asset', 'bank'),
-  a('1190', 'Kruisposten', 'asset'),
+  a('1190', 'Kruisposten', 'asset', 'transit'),
   a('1300', 'Debiteuren', 'asset', 'receivables'),
   a('1400', 'Vooruitbetaalde kosten', 'asset'),
   a('1450', 'Nog te ontvangen bedragen', 'asset'),
   a('1500', 'Te betalen btw', 'liability', 'vat_payable'),
   a('1520', 'Voorbelasting', 'asset', 'vat_receivable'),
   a('1530', 'Btw verlegd', 'liability', 'vat_reverse_charge'),
-  a('1540', 'Afdracht btw', 'liability'),
+  a('1540', 'Afdracht btw', 'liability', 'vat_settlement'),
   a('1600', 'Crediteuren', 'liability', 'payables'),
   a('1700', 'Nog te betalen kosten', 'liability'),
   a('1750', 'Te betalen nettolonen', 'liability', 'payroll_payable'),
   a('1760', 'Te betalen loonheffing', 'liability', 'wage_tax_payable'),
   a('1770', 'Te betalen pensioenpremies', 'liability', 'pension_payable'),
-  a('1800', 'Te betalen vennootschapsbelasting', 'liability'),
+  a('1800', 'Te betalen vennootschapsbelasting', 'liability', 'vpb_payable'),
   a('1990', 'Vraagposten', 'asset', 'suspense'),
   // Costs.
   a('4000', 'Lonen en salarissen', 'expense', 'wages'),
@@ -108,29 +114,122 @@ export function chartTemplate(id: ChartTemplateId): readonly ChartTemplateAccoun
 export const MULTI_ROLES: ReadonlySet<AccountRole> = new Set<AccountRole>(['bank']);
 
 /**
+ * Roles tied to a business's legal form: refused when the form isn't confirmed yet and left off when a template runs
+ * for a form that doesn't hold them. Private roles for an eenmanszaak join here once its template ships.
+ */
+export const FORM_SPECIFIC_ROLES: ReadonlySet<AccountRole> = new Set<AccountRole>([
+  'current_account',
+  'vpb_payable',
+]);
+
+/** Roles every legal form shares (today's roles without `current_account`, plus `transit` and `vat_settlement`). */
+const FORM_NEUTRAL_ROLES: readonly AccountRole[] = AccountRole.options.filter(
+  (r) => !FORM_SPECIFIC_ROLES.has(r),
+);
+
+/**
+ * The allowed account types for roles that carry a type constraint when assigned or when an account's type changes.
+ * Roles not listed keep today's rules (`bank` may sit on an imported revenue account, `suspense` on any type).
+ */
+export const ROLE_ACCOUNT_TYPES: Partial<Record<AccountRole, readonly AccountType[]>> = {
+  transit: ['asset'],
+  vat_settlement: ['asset', 'liability'],
+  vpb_payable: ['liability'],
+  current_account: ['asset', 'liability'],
+  payroll_payable: ['liability'],
+  wage_tax_payable: ['liability'],
+  pension_payable: ['liability'],
+};
+
+/** Whether an account of `type` may take `role`. */
+export function roleFitsAccountType(role: AccountRole, type: AccountType): boolean {
+  const allowed = ROLE_ACCOUNT_TYPES[role];
+  return !allowed || allowed.includes(type);
+}
+
+/**
+ * Every role valid for a business's legal form (or form-neutral roles only while `formKind` is unconfirmed).
+ * When an eenmanszaak template and private roles ship later, add them here and in `stripRolesFor` / `templateForForm`.
+ */
+export function rolesFor(formKind: FormKind | null | undefined): readonly AccountRole[] {
+  if (formKind === 'bv' || formKind === 'other') return AccountRole.options;
+  return FORM_NEUTRAL_ROLES;
+}
+
+/**
+ * Roles the To do setup strip prompts for once a business's legal form is confirmed (`other` sets `vpb_payable` and
+ * `current_account` in the account editor only, never on the strip).
+ */
+export function stripRolesFor(formKind: FormKind | null | undefined): readonly AccountRole[] {
+  if (formKind === 'bv') return ['transit', 'vat_settlement', 'vpb_payable', 'current_account'];
+  if (formKind === 'eenmanszaak' || formKind === 'other') return ['transit', 'vat_settlement'];
+  return [];
+}
+
+/**
+ * The chart template for a legal form. Until an eenmanszaak template is added, every form starts from
+ * `nl_small_business` with roles outside `rolesFor(formKind)` stripped off.
+ */
+export function templateForForm(_formKind: FormKind | null | undefined): ChartTemplateId {
+  return 'nl_small_business';
+}
+
+/**
+ * Next unused numeric account code after a template account's code (`1190` → `1191`, `1192`, …), keeping the same
+ * zero-padding width as the template code (`0700` → `0701`). Used when the template's own code is taken or blocked.
+ */
+export function nextFreeCodeAfter(templateCode: string, existingCodes: ReadonlySet<string>): string {
+  const parsed = /^\d+$/.test(templateCode) ? Number(templateCode) : null;
+  if (parsed !== null) {
+    const width = templateCode.length;
+    for (let n = parsed + 1; n < parsed + 1000; n += 1) {
+      const candidate = String(n).padStart(width, '0');
+      if (!existingCodes.has(candidate)) return candidate;
+    }
+  }
+  for (let i = 1; i < 1000; i += 1) {
+    const candidate = `${templateCode}-${i}`;
+    if (!existingCodes.has(candidate)) return candidate;
+  }
+  return `${templateCode}-new`;
+}
+
+/**
  * What applying a template to an existing chart adds: the template's accounts whose code the chart doesn't have yet.
- * An account the owner already has is never changed, and a role another account already plays stays with that
- * account (the template's account comes in without it), so applying twice adds nothing.
+ * An account the owner already has is never changed, a role another account already plays stays with that account
+ * (the template's account comes in without it), and any role outside `allowedRoles` is left off (e.g. form-specific
+ * roles for an eenmanszaak or unconfirmed form, or roles held back by the release gate).
  */
 export function templateAccountsToAdd(
   existing: readonly Pick<FinanceAccount, 'code' | 'role'>[],
   template: readonly ChartTemplateAccount[],
+  allowedRoles?: ReadonlySet<AccountRole>,
 ): ChartTemplateAccount[] {
   const codes = new Set(existing.map((x) => x.code));
   const roles = new Set(existing.flatMap((x) => (x.role ? [x.role] : [])));
   const out: ChartTemplateAccount[] = [];
   for (const account of template) {
     if (codes.has(account.code)) continue;
-    const taken = account.role !== null && !MULTI_ROLES.has(account.role) && roles.has(account.role);
-    out.push(taken ? { ...account, role: null } : account);
+    const roleAllowed = account.role !== null && (!allowedRoles || allowedRoles.has(account.role));
+    const taken =
+      roleAllowed && !MULTI_ROLES.has(account.role as AccountRole) && roles.has(account.role as AccountRole);
+    const role = roleAllowed && !taken ? account.role : null;
+    out.push(role === account.role ? account : { ...account, role });
     codes.add(account.code);
-    if (account.role && !taken) roles.add(account.role);
+    if (role) roles.add(role);
   }
   return out;
 }
 
-/** The roles that have no account in a chart: bookings that need one can't be made until it has one. */
-export function missingRoles(accounts: readonly Pick<FinanceAccount, 'role'>[]): AccountRole[] {
+/**
+ * The roles that have no account in a chart, for the given legal form (or explicit list of expected roles; defaults to
+ * every role of `AccountRole` when omitted, as for a BV).
+ */
+export function missingRoles(
+  accounts: readonly Pick<FinanceAccount, 'role'>[],
+  expected: FormKind | null | readonly AccountRole[] = AccountRole.options,
+): AccountRole[] {
   const have = new Set(accounts.flatMap((x) => (x.role ? [x.role] : [])));
-  return AccountRole.options.filter((role) => !have.has(role));
+  const roles = Array.isArray(expected) ? expected : rolesFor(expected as FormKind | null);
+  return roles.filter((role) => !have.has(role));
 }

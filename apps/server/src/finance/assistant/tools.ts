@@ -17,7 +17,9 @@ import {
   type JsonValue,
   type MCP_TOOLS,
   type McpToolOutput,
+  type VatFiling,
 } from '@whombat/core';
+import { templateForForm } from '@whombat/core/finance';
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { CommandDef, CommitOptions, CommitResult } from '../../commit/types';
@@ -68,6 +70,7 @@ import {
   storedDifferences,
   toFinanceDifference,
 } from '../reports/comparison';
+import { vatFilingReportNote } from '../reports/csv';
 import { vatReport } from '../reports/vat';
 import { financeStatus } from '../status';
 import { toFinanceAdministration, toFinanceProposal } from '../views';
@@ -335,7 +338,14 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
     }
     case 'vat': {
       if (!input.period) throw badRequest('A VAT return needs period.');
-      return { report: 'vat', vat: await vatReport(db, admin, input.period, input.cursor) };
+      const filing = (admin.vatFiling as VatFiling | null) ?? null;
+      const note = vatFilingReportNote(filing, admin.vatCashScheme);
+      return {
+        report: 'vat',
+        vat: await vatReport(db, admin, input.period, input.cursor),
+        vatFiling: filing,
+        ...(note ? { note } : {}),
+      };
     }
     case 'comparison': {
       const period = input.period;
@@ -579,9 +589,12 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
           fiscalYearStartMonth: a.fiscalYearStartMonth ?? 1,
           startDate: a.startDate ?? today(ctx, await burrowTimeZone(ctx)),
           vatPeriod: a.vatPeriod ?? 'quarter',
+          formKind: a.formKind ?? null,
+          vatFiling: a.vatFiling ?? null,
+          vatCashScheme: a.vatCashScheme ?? false,
           officialFiler: a.officialFiler ?? 'accountant',
           officialFilerNote: null,
-          chart: 'nl_small_business',
+          chart: templateForForm(a.formKind ?? null),
         }),
         (row) => id(row.id),
       );
@@ -595,7 +608,7 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
           changes: Object.fromEntries(Object.entries(s.changes).filter(([, v]) => v !== undefined)),
           ...(s.effectiveFrom ? { effectiveFrom: s.effectiveFrom } : {}),
         }),
-        (row) => id(row.id),
+        (out) => id(out.administration.id),
       );
       break;
     case 'upsert_accounts': {

@@ -8,6 +8,7 @@
 import {
   BookAllPressId,
   FinanceBankActBody,
+  FinanceBankAnswerBody,
   FinanceBankLineId,
   FinanceBankPayItemBody,
   FinanceDate,
@@ -20,14 +21,24 @@ import {
   type JsonObject,
   VatCode,
 } from '@whombat/core';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { normalizeIban, proposalLine } from '@whombat/core/finance';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
-import { financeBankLines, financeEntries, financeProposals } from '../../db/schema/index';
+import {
+  financeAccounts,
+  financeAdministrations,
+  financeBankAccounts,
+  financeBankLines,
+  financeEntries,
+  financeProposals,
+  financeQuestions,
+} from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
-import { conflict, notFound } from '../../lib/errors';
+import { badRequest, conflict, notFound } from '../../lib/errors';
 import { askBankLine, askPost, askReject, askReverse } from '../assistant/cards';
 import { toFinanceBankLine } from '../bank/views';
+import { uniqueOpenRoleAccount } from '../booking/answers';
 import {
   type BankLineRow,
   financeMatchBankLines,
@@ -35,6 +46,7 @@ import {
   settleBankLineQuestions,
 } from '../booking/bank-lines';
 import { financeDraftDossiers } from '../booking/dossiers';
+import { isUnedited, storeDraftProposal } from '../booking/drafts';
 import { dayBlockedReason, postingBounds } from '../booking/facts';
 import { payBankLineItem } from '../booking/pays-item';
 import {
@@ -236,14 +248,14 @@ export const financeBankAct = financeCommand({
           .where(and(eq(financeProposals.bankLineId, line.id), eq(financeProposals.status, 'draft')));
         await tx
           .update(financeBankLines)
-          .set({ status: 'ignored', proposalId: null, updatedAt: ctx.now })
+          .set({ status: 'ignored', proposalId: null, ignoredAt: ctx.now, updatedAt: ctx.now })
           .where(eq(financeBankLines.id, line.id));
         await settledQuestions(ctx, ownerId, () => settleBankLineQuestions(tx, ctx, line.id, 'ignored'));
       }
     } else if (line.status === 'ignored') {
       await tx
         .update(financeBankLines)
-        .set({ status: 'new', updatedAt: ctx.now })
+        .set({ status: 'new', ignoredAt: null, updatedAt: ctx.now })
         .where(eq(financeBankLines.id, line.id));
     }
     const [now] = await tx.select().from(financeBankLines).where(eq(financeBankLines.id, line.id));
@@ -284,6 +296,179 @@ export const financeBankPayItem = financeCommand({
   },
 });
 
+/**
+ * Quick answers on a bank line (owner only, no assistant form; release B starts with `own_transfer`, C1 extends it):
+ * makes a balanced draft with VAT code `none` and `origin: { kind: 'answer', answer }`, checking `expectedDraft` under
+ * the bank line's write lock and superseding an unedited `fallback` placeholder in the same transaction.
+ */
+export const financeBankAnswer = financeCommand({
+  name: 'finance_bank_answer',
+  schema: z.object({ bankLineId: FinanceBankLineId, body: FinanceBankAnswerBody }),
+  async apply(tx, ctx, input, { ownerId }): Promise<{ line: BankLineRow; proposal: ProposalRow }> {
+    const [line] = await tx
+      .select()
+      .from(financeBankLines)
+      .where(and(eq(financeBankLines.id, input.bankLineId), eq(financeBankLines.burrowId, ctx.burrow.id)))
+      .for('update');
+    if (!line) throw notFound('Bank line');
+    if (line.status === 'booked') throw conflict('That bank line is booked already.');
+    if (line.status === 'ignored') throw conflict('Bring the line back before answering it.');
+
+    const [current] = await tx
+      .select()
+      .from(financeProposals)
+      .where(
+        and(
+          eq(financeProposals.bankLineId, line.id),
+          inArray(financeProposals.status, ['draft', 'approved']),
+        ),
+      );
+    const expected = input.body.expectedDraft;
+    const matches =
+      expected === null
+        ? !current
+        : current !== undefined && current.id === expected.id && current.version === expected.version;
+    if (!matches) {
+      throw staleError({
+        line: toFinanceBankLine(line),
+        proposal: current ? ((await withProblems(tx, [current]))[0] ?? null) : null,
+      } as unknown as JsonObject);
+    }
+    if (current && !(isUnedited(current) && current.origin?.kind === 'fallback')) {
+      throw conflict('This bank line already has a booking draft.');
+    }
+
+    const [openQuestion] = await tx
+      .select({ id: financeQuestions.id })
+      .from(financeQuestions)
+      .where(and(eq(financeQuestions.bankLineId, line.id), eq(financeQuestions.status, 'open')))
+      .limit(1);
+    if (openQuestion) throw conflict('Answer the open question on this bank line first.');
+
+    const [[admin], [bankAccount]] = await Promise.all([
+      tx.select().from(financeAdministrations).where(eq(financeAdministrations.id, line.adminId)),
+      tx
+        .select({
+          id: financeBankAccounts.id,
+          iban: financeBankAccounts.iban,
+          accountCode: financeAccounts.code,
+        })
+        .from(financeBankAccounts)
+        .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
+        .where(eq(financeBankAccounts.id, line.bankAccountId)),
+    ]);
+    if (!admin) throw notFound('Administration');
+    if (!bankAccount) throw notFound('Bank account');
+    if (line.currency !== admin.baseCurrency) {
+      throw badRequest('Quick answers are only for bank lines in this business’s currency.');
+    }
+    if (line.amount === 0) throw badRequest('A zero bank line has nothing to book.');
+
+    const bounds = (await postingBounds(tx, [line.adminId])).get(line.adminId);
+    const blocked = bounds ? dayBlockedReason(line.bookingDate, bounds) : null;
+    if (blocked === 'before_start') {
+      throw financeError('proposal_problems', 'Before this business’s first day.', {
+        reason: 'before_start',
+        problems: ['before_start'],
+      });
+    }
+    if (blocked === 'closed_period') {
+      throw financeError('closed_period', 'Month closed.', {
+        reason: 'closed_period',
+        problems: ['closed_period'],
+      });
+    }
+
+    // Release B supports `own_transfer`; C1 extends the discriminated union here.
+    const counterpartyIban = normalizeIban(line.counterpartyIban);
+    if (counterpartyIban) {
+      const [otherBiz] = await tx
+        .select({ adminId: financeBankAccounts.adminId })
+        .from(financeBankAccounts)
+        .where(
+          and(
+            eq(financeBankAccounts.burrowId, ctx.burrow.id),
+            ne(financeBankAccounts.adminId, line.adminId),
+            eq(financeBankAccounts.iban, counterpartyIban),
+          ),
+        )
+        .limit(1);
+      if (otherBiz) {
+        throw financeError('in_use', 'That bank account belongs to another business on this Whombat.', {
+          reason: 'other_business_account',
+          bankLineId: line.id,
+        });
+      }
+    }
+
+    const chart = await tx.select().from(financeAccounts).where(eq(financeAccounts.adminId, line.adminId));
+    const transit = uniqueOpenRoleAccount(chart, 'transit', line.bookingDate);
+    if (!transit) {
+      throw financeError('proposal_problems', 'Set the transit role on one open account first.', {
+        reason: 'missing_transit_role',
+        role: 'transit',
+        problems: [],
+      });
+    }
+
+    const rawDesc = [line.counterpartyName?.trim(), line.description.trim()].filter(Boolean).join(' · ');
+    const description = rawDesc.slice(0, 200);
+    const lines = [
+      proposalLine(bankAccount.accountCode, line.amount, {
+        description,
+        vatCode: 'none',
+        bankLineId: line.id,
+      }),
+      proposalLine(transit.code, -line.amount, {
+        description,
+        vatCode: 'none',
+      }),
+    ];
+
+    const proposal = await storeDraftProposal(
+      tx,
+      {
+        burrowId: ctx.burrow.id,
+        adminId: line.adminId,
+        kind: 'bank',
+        entryDate: line.bookingDate,
+        description,
+        lines,
+        madeBy: 'person',
+        origin: { kind: 'answer', answer: input.body.answer },
+        linesBy: 'rule',
+        bankLineId: line.id,
+      },
+      ctx.now,
+    );
+    const [updatedLine] = await tx
+      .update(financeBankLines)
+      .set({ status: 'proposed', proposalId: proposal.id, updatedAt: ctx.now })
+      .where(eq(financeBankLines.id, line.id))
+      .returning();
+    if (!updatedLine) throw notFound('Bank line');
+
+    await ctx.emit({
+      type: 'finance.proposal_saved',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: {
+        administrationId: line.adminId,
+        proposalId: proposal.id,
+        version: proposal.version,
+        kind: proposal.kind,
+        madeBy: proposal.madeBy,
+        lineCount: proposal.lines.length,
+        bankLineId: line.id,
+      },
+    });
+    publishFinanceChanged(ctx, ownerId, line.adminId, ['bank', 'proposals']);
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    return { line: updatedLine, proposal };
+  },
+});
+
 export const FINANCE_BOOKING_COMMANDS = [
   financeCreateProposal,
   financeUpdateProposal,
@@ -293,6 +478,7 @@ export const FINANCE_BOOKING_COMMANDS = [
   financeSetEntryVat,
   financeBankAct,
   financeBankPayItem,
+  financeBankAnswer,
   financeDraftDossiers,
   financeMatchBankLines,
 ];

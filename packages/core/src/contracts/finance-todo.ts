@@ -12,6 +12,7 @@ import {
   FinanceBusinessFigures,
   FinanceTodoCounts,
   FinanceTodoItem,
+  FinanceTodoStrip,
   QuestionReason,
   TodoGroup,
 } from '../domain/finance.js';
@@ -38,6 +39,8 @@ export const FinanceTodoList = z.object({
   nextCursor: NextCursor,
   /** Over every page and every group, for the same business filter. */
   counts: FinanceTodoCounts,
+  /** Business setup strips for form/VAT filing confirmation and missing strip roles (from FINANCE_FORMS_MINOR). */
+  strips: z.array(FinanceTodoStrip).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
 

@@ -35,9 +35,9 @@ import {
 } from './money.js';
 import { isInClosedMonths } from './periods.js';
 import {
+  ALL_NON_PURCHASE_ROLES,
   dutchRateCode,
   dutchVatMisfits,
-  FUTURE_NON_PURCHASE_ROLES,
   isPurchaseBaseAccount,
   isReverseCharge,
   partyCountry,
@@ -1068,7 +1068,7 @@ const NOT_A_PURCHASE: readonly (string | null)[] = [
   'bank',
   'receivables',
   'payables',
-  ...FUTURE_NON_PURCHASE_ROLES,
+  ...ALL_NON_PURCHASE_ROLES,
 ];
 
 /**

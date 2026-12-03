@@ -73,6 +73,15 @@ export const NL_FINANCE = {
   'fin.err.role_taken': 'Een andere rekening heeft die rol al.',
   'fin.err.role_hidden':
     'Deze rekening heeft een rol die deze versie niet kan wijzigen. Werk Whombat of de app eerst bij.',
+  'fin.err.vat_role_in_use':
+    'Op deze rekening is iets met btw geboekt, dus die kan deze rol niet krijgen of verliezen: de btw-aangifte telt die boekingen. Kies een andere rekening, of maak een nieuwe.',
+  'fin.err.roles_not_ready': 'Deze rollen komen met de volgende update.',
+  'fin.err.form_unconfirmed': 'Bevestig eerst de rechtsvorm van dit bedrijf.',
+  'fin.err.role_account_type': 'Deze rol past niet bij dit soort rekening.',
+  'fin.err.role_not_for_form': 'Deze rol hoort niet bij deze rechtsvorm.',
+  'fin.err.other_business_account': 'Deze bankrekening hoort bij een ander bedrijf op deze Whombat.',
+  'fin.err.missing_transit_role':
+    'Geef eerst een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
   'fin.err.has_draft': 'Er staat een conceptboeking voor deze factuur. Wijs het concept eerst af.',
   'fin.err.account_in_closed_month':
@@ -811,6 +820,14 @@ export const NL_FINANCE = {
   'fin.acc.role.wages': 'Lonen en salarissen',
   'fin.acc.role.employer_charges': 'Sociale lasten',
   'fin.acc.role.pension_costs': 'Pensioenlasten',
+  'fin.acc.role.transit': 'Kruisposten',
+  'fin.acc.role.vat_settlement': 'Af te dragen btw',
+  'fin.acc.role.vpb_payable': 'Vennootschapsbelasting (vpb)',
+  'fin.acc.leftBehind': '{code} {name} heeft nog een saldo van {balance}.',
+  'fin.acc.freedDrafts': {
+    one: '1 wachtend concept is vrijgegeven zodat je opnieuw kunt kiezen.',
+    other: '{n} wachtende concepten zijn vrijgegeven zodat je opnieuw kunt kiezen.',
+  },
   // Bankrekening
   'fin.bka.title': 'Bankrekening',
   'fin.bka.business': 'Bedrijf',
@@ -1148,4 +1165,85 @@ export const NL_FINANCE = {
   'fin.edit.item.pays': 'Betaalt factuur {number}',
   'fin.edit.item.of': 'Betaalt een factuur van {party}',
   'fin.edit.item.notInBooks': 'De factuur staat nog niet in de boekhouding',
+  // Rechtsvorm, btw-aangifte, rollen en eigen overboekingen
+  'fin.biz.formKind': 'Soort rechtsvorm',
+  'fin.biz.formKind.bv': 'BV',
+  'fin.biz.formKind.eenmanszaak': 'Eenmanszaak',
+  'fin.biz.formKind.other': 'Anders (een vof, stichting, …)',
+  'fin.biz.formChangeNote':
+    'De rechtsvorm aanpassen corrigeert een fout: een bedrijf dat een BV wordt, is een nieuwe administratie.',
+  'fin.biz.vatFiling': 'Doet btw-aangifte',
+  'fin.biz.vatFiling.returns': 'ja',
+  'fin.biz.vatFiling.mixed': 'ja, maar een deel van de verkopen is vrijgesteld',
+  'fin.biz.vatFiling.unity': 'ja, in een fiscale eenheid',
+  'fin.biz.vatFiling.kor': 'nee, KOR',
+  'fin.biz.vatFiling.exempt': 'nee, volledig vrijgesteld',
+  'fin.biz.vatFilingHint':
+    'Een bedrijf met deels belaste verkopen, 0 %-export, EU-leveringen of alleen verlegde btw doet aangifte (ja). KOR betekent aangemeld voor de KOR.',
+  'fin.biz.vatNoDueDates': 'Whombat toont geen vervaldatums voor de btw-aangifte meer voor dit bedrijf.',
+  'fin.biz.vatKorWarning':
+    'Whombat kan deze boekhouding nog niet goed bijhouden: KOR en vrijstelling komen later. Je accountant corrigeert dit tot die tijd, dus boek een inkoop uit de KOR- of vrijgestelde maanden op het volledige bedrag: zet in Boeking wijzigen de btw op geen btw en tel de btw bij de kosten op, of laat het over aan het antwoord van je accountant. Verlaat dit bedrijf de KOR of vrijstelling, pas dat hier dan direct aan.',
+  'fin.biz.vatMixedNote':
+    'Een deel van de verkopen van dit bedrijf is vrijgesteld: voorbelasting staat er volledig op en je accountant past de verdeling toe.',
+  'fin.biz.vatCashScheme': 'Btw rekenen op betaaldatum (kasstelsel)',
+  'fin.biz.vatCashSchemeHint':
+    'Alleen voor een bedrijf dat van de Belastingdienst btw mag rekenen op betaaldatum (kasstelsel).',
+  'fin.biz.vatChangedOn': 'Dit veranderde op',
+  'fin.biz.vatAlwaysSo': 'Dit was altijd al zo',
+  'fin.biz.skippedRoles': 'Overgeslagen rollen',
+  'fin.biz.missingFormVat': 'Kies de rechtsvorm en hoe dit bedrijf btw-aangifte doet.',
+  'fin.fig.vatNoReturns':
+    'Je hebt aangegeven dat dit bedrijf geen btw-aangifte doet, dus het resultaat kan nog veranderen en een aangifte van vóór de KOR of vrijstelling kan nog openstaan: zie de toelichting bij Rapporten.',
+  'fin.fig.vatKorLimit':
+    'De KOR stopt zodra de omzet dit jaar, zoals de Belastingdienst die telt, boven €20.000 komt. Whombat telt dat nog niet: houd het zelf in de gaten en geef het door aan je accountant.',
+  'fin.fig.vatUnity': 'De fiscale eenheid doet btw-aangifte voor dit bedrijf.',
+  'fin.fig.vatCashNote': 'Geteld op factuurdatum',
+  'fin.fig.toPayNoDue': 'Tot nu toe te betalen',
+  'fin.fig.toClaimNoDue': 'Tot nu toe terug te vragen',
+  'fin.rep.vatNoReturnsNote':
+    'Concepten die btw uitsplitsen wachten op je, omdat dit bedrijf geen btw mag aftrekken. Een inkoop uit het buitenland kan nog een incidentele aangifte vragen, EU-leveringen en de ICP-opgaaf zitten er niet in, en een tijdvak van vóór de KOR of vrijstelling kan nog een aangifte nodig hebben: je accountant regelt dit tot Whombat het doet.',
+  'fin.strip.isA': '{business} is een',
+  'fin.strip.filesVat': 'Doet btw-aangifte:',
+  'fin.strip.howOften': 'Hoe vaak doet het aangifte?',
+  'fin.strip.every.month': 'elke maand',
+  'fin.strip.every.quarter': 'elk kwartaal',
+  'fin.strip.every.year': 'elk jaar',
+  'fin.strip.confirm': 'Bevestigen',
+  'fin.strip.balance0700':
+    'Rekening 0700 heeft nog een saldo van {balance}: vraag je accountant hoe je dit overboekt.',
+  'fin.strip.rolesTitle': 'Rekeningen voor {business}',
+  'fin.strip.rolesLine':
+    'Kies welke rekening elke rol krijgt, voeg de standaardrekening toe, of sla hem even over.',
+  'fin.strip.rolesNextUpdate': 'Deze rollen komen met de volgende update.',
+  'fin.strip.rolePick': 'Gebruik {code} {name}',
+  'fin.strip.roleAddTemplate': 'Voeg {code} {name} toe',
+  'fin.strip.roleAddNew': 'Maak nieuwe rekening {code} {name}',
+  'fin.strip.roleSkip': 'Even overslaan',
+  'fin.strip.rolesSave': 'Rollen opslaan',
+  'fin.strip.vatHeld': {
+    one: '1 concept wacht tot je bevestigt hoe dit bedrijf btw-aangifte doet.',
+    other: '{n} concepten wachten tot je bevestigt hoe deze bedrijven btw-aangifte doen.',
+  },
+  'fin.strip.goStrip': 'Bevestig hierboven',
+  'fin.strip.goSettings': 'Bevestig bij Instellingen',
+  'fin.todo.ownTransfer': 'Eigen overboeking',
+  'fin.look.vat_unconfirmed':
+    'Bevestig eerst hoe dit bedrijf btw-aangifte doet, of boek het zelf. Je assistent kan dit ook instellen.',
+  'fin.look.vat_no_returns': 'Dit bedrijf doet geen btw-aangifte: controleer deze btw met je accountant.',
+  'fin.look.vat_before_returns':
+    'Dit is van voordat dit bedrijf btw-aangifte deed: controleer deze btw met je accountant.',
+  'fin.look.vat_unity': 'De fiscale eenheid doet btw-aangifte: controleer deze betaling met je accountant.',
+  'fin.look.vat_cash_scheme':
+    'Dit bedrijf gebruikt het kasstelsel: controleer deze btw-betaling met de aangifte van je accountant.',
+  'fin.look.transfer_already_booked': 'Deze overboeking lijkt al geboekt vanaf {account} (boeking {entry}).',
+  'fin.look.transfer_other_leg_booked':
+    'De andere kant van deze overboeking is al geboekt: gebruik Eigen overboeking.',
+  'fin.lineNote.own_account_transfer': 'Overboeking met je eigen rekening {account}.',
+  'fin.lineNote.transfer_already_booked':
+    'Deze overboeking lijkt al geboekt vanaf {account} (boeking {entry}).',
+  'fin.lineNote.other_business_account': 'Deze rekening hoort bij {business}.',
+  'fin.lineNote.missing_transit_role':
+    'Geef een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
+  'fin.lineNote.missing_transit_role.skipped':
+    'Je hebt “Kruisposten” overgeslagen: stel hem in bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

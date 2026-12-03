@@ -8,7 +8,7 @@
  * through To do's documents and approving opens the next one. A change refused because the document changed elsewhere
  * shows the document as it is now, and says so.
  */
-import { useSearch } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { financeRefusal } from '@whombat/client/finance';
 import {
   useApproveProposal,
@@ -263,6 +263,18 @@ export function DossierScreen({
           <Notice warn>
             <span data-look-reasons="">
               {lookReasons.map((r) => lookReasonText(r, (k, v) => t(k as never, v))).join(' ')}
+              {dossier.administrationId && lookReasons.some((r) => r.code === 'vat_unconfirmed') ? (
+                <>
+                  {' '}
+                  <Link
+                    to="/settings"
+                    search={{ tab: 'finance', admin: dossier.administrationId } as never}
+                    className={fin.linkish}
+                  >
+                    {t('fin.strip.goSettings')}
+                  </Link>
+                </>
+              ) : null}
             </span>
           </Notice>
         ) : null}

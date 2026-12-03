@@ -135,7 +135,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 37 is *Pays an invoice* (`finance.bankPayItems`, `finance.bankPayItem`, `canPaysItem`, `readyNotes`, and the
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 38 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 39 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -209,6 +209,15 @@ export const FINANCE_PAYS_ITEM_MINOR = 37;
  * drafts carry the `pending_twin` `look` reason. Below it new optional fields and `pending_twin` are left out.
  */
 export const FINANCE_NUMBERLESS_MINOR = 38;
+
+/**
+ * Session protocol minor (major 5) for Finance legal form, VAT filing, roles and own transfers: `formKind`,
+ * `vatFiling`, `vatCashScheme`, `skippedRoles`, the `transit`, `vat_settlement` and `vpb_payable` roles, optional
+ * `vat.due` on Overview, the To do business setup strip, the owner-only `finance.bankAnswer` op (`own_transfer`), and
+ * release B's `look` reasons and bank-line notes. Below it new fields, roles, reasons and notes are left out and
+ * `kor`/`exempt`/`unity` businesses get `vat: null` on Overview.
+ */
+export const FINANCE_FORMS_MINOR = 39;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
