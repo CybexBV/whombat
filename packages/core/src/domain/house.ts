@@ -72,8 +72,12 @@ export const FULL_HOUSE_PERMISSIONS: HouseMemberPermissions = {
 };
 
 export const HouseViewer = z.discriminatedUnion('role', [
-  z.object({ role: z.literal('owner') }),
-  z.object({ role: z.literal('member'), permissions: HouseMemberPermissions }),
+  z.object({ role: z.literal('owner'), roomScreen: z.boolean().optional() }),
+  z.object({
+    role: z.literal('member'),
+    permissions: HouseMemberPermissions,
+    roomScreen: z.boolean().optional(),
+  }),
 ]);
 export type HouseViewer = z.infer<typeof HouseViewer>;
 
@@ -366,19 +370,34 @@ export type HousePresenceSnapshotEntry = z.infer<typeof HousePresenceSnapshotEnt
 export const HouseColdWatchKind = z.enum(['freezer', 'fridge']);
 export type HouseColdWatchKind = z.infer<typeof HouseColdWatchKind>;
 
-/** Owner-marked freezer or fridge temperature sensor with its upper alert limit. */
-export const HouseColdWatch = z.object({
-  kind: HouseColdWatchKind,
-  /** Upper temperature limit above which the freezer or fridge is considered warm. */
-  maxTemp: z.number().min(-40).max(40),
-  unit: HouseTempUnit,
-});
+export const HOUSE_COLD_WATCH_MIN_C = -40;
+export const HOUSE_COLD_WATCH_MAX_C = 40;
+
+/** Owner-marked freezer or fridge temperature sensor with its upper alert limit (validated in °C). */
+export const HouseColdWatch = z
+  .object({
+    kind: HouseColdWatchKind,
+    /** Upper temperature limit above which the freezer or fridge is considered warm. */
+    maxTemp: z.number().finite(),
+    unit: HouseTempUnit,
+  })
+  .superRefine((val, ctx) => {
+    const tempC = val.unit === 'F' ? ((val.maxTemp - 32) * 5) / 9 : val.maxTemp;
+    if (tempC < HOUSE_COLD_WATCH_MIN_C || tempC > HOUSE_COLD_WATCH_MAX_C) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['maxTemp'],
+        message: `Temperature limit must be between ${HOUSE_COLD_WATCH_MIN_C}°C and ${HOUSE_COLD_WATCH_MAX_C}°C.`,
+      });
+    }
+  });
 export type HouseColdWatch = z.infer<typeof HouseColdWatch>;
 
 export const HOUSE_WATCH_CHECK_IDS = [
   'house.leak',
   'house.smoke',
   'house.carbon_monoxide',
+  'house.gas_heat',
   'house.cold_warm',
   'house.source_down',
   'house.low_battery',
@@ -392,6 +411,9 @@ export type HouseWatchCheckId = z.infer<typeof HouseWatchCheckId>;
 export const HouseAlertTone = z.enum(['bad', 'warn']);
 export type HouseAlertTone = z.infer<typeof HouseAlertTone>;
 
+export const HouseGasHeatHazard = z.enum(['gas', 'heat']);
+export type HouseGasHeatHazard = z.infer<typeof HouseGasHeatHazard>;
+
 /** Structured active house alert projected for viewers with `alerts` (phrased in EN / NL by apps and pushes). */
 export const HouseAlert = z.object({
   /** Stable identifier across refreshes (`${check}:${subjectId}`). */
@@ -400,7 +422,7 @@ export const HouseAlert = z.object({
   subjectId: z.string().min(1).max(160),
   subjectName: z.string().min(1).max(120),
   tone: HouseAlertTone,
-  /** True for life-safety alerts (water leak, smoke, carbon monoxide) that bypass quiet hours. */
+  /** True for life-safety alerts (water leak, smoke, carbon monoxide, gas/heat) that bypass quiet hours. */
   urgent: z.boolean(),
   roomId: HouseRoomId.nullable(),
   roomName: z.string().max(80).nullable(),
@@ -412,6 +434,7 @@ export const HouseAlert = z.object({
   limitTemp: z.number().nullable().optional(),
   tempUnit: HouseTempUnit.nullable().optional(),
   coldKind: HouseColdWatchKind.nullable().optional(),
+  hazard: HouseGasHeatHazard.nullable().optional(),
   batteryPct: z.number().min(0).max(100).nullable().optional(),
 });
 export type HouseAlert = z.infer<typeof HouseAlert>;
@@ -1157,6 +1180,10 @@ export const HouseSnapshot = z.object({
   alerts: z.array(HouseAlert).optional(),
   /** Server clock timestamp used for 12-hour presence staleness calculation during projection. */
   now: Timestamp.optional(),
+  /** Enabled source ids currently attached to this house (used for alert resolution checks). */
+  sourceIds: z.array(HouseSourceId).optional(),
+  /** Sources still awaiting their first connect/read since server start (readings unknown, not down). */
+  startingSourceIds: z.array(HouseSourceId).optional(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseSnapshot = z.infer<typeof HouseSnapshot>;

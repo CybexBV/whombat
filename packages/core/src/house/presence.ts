@@ -288,7 +288,7 @@ export function projectPeoplePresence(
   viewer: HouseViewer,
   opts?: { now?: string | number | Date; roomScreen?: boolean },
 ): HousePersonPresence[] | null {
-  if (opts?.roomScreen) return null;
+  if (opts?.roomScreen || viewer.roomScreen) return null;
   if (viewer.role !== 'owner' && !viewer.permissions.see) return null;
 
   return entries.map((entry) => {

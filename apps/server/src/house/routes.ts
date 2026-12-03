@@ -50,8 +50,8 @@ export const houseRoutes: RouteDef[] = [
     return readHouseStatus(services, access, protocolMinor);
   }),
 
-  route(api.house.overview, async ({ services, access, protocolMinor }) => {
-    return readHouseOverview(services, access, protocolMinor);
+  route(api.house.overview, async ({ services, access, protocolMinor, roomScreen }) => {
+    return readHouseOverview(services, access, protocolMinor, { roomScreen });
   }),
 
   route(api.house.room, async ({ services, access, params, query, protocolMinor }) => {
@@ -210,12 +210,12 @@ export const houseRoutes: RouteDef[] = [
     );
   }),
 
-  route(api.house.presence, async ({ services, access, protocolMinor }) => {
-    return readHousePresence(services, access, { protocolMinor });
+  route(api.house.presence, async ({ services, access, protocolMinor, roomScreen }) => {
+    return readHousePresence(services, access, { protocolMinor, roomScreen });
   }),
 
-  route(api.house['presence.set'], async ({ services, access, body, protocolMinor }) => {
-    if (!protocolKnowsHousePresenceAlerts(protocolMinor)) throw notFound('House');
+  route(api.house['presence.set'], async ({ services, access, body, protocolMinor, roomScreen }) => {
+    if (roomScreen || !protocolKnowsHousePresenceAlerts(protocolMinor)) throw notFound('House');
     return ok(
       await services.pipeline.commit(housePresenceSet, body, {
         burrowId: access.burrow.id,

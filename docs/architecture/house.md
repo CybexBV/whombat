@@ -1,12 +1,14 @@
 # Whombat House
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today. Plan: [house/plan.md](../house/plan.md).
-Decisions and their reasons: [house.md](../decisions/house.md).
+Decisions and their reasons: [house.md](../decisions/house.md) and
+[house-presence-alerts.md](../decisions/house-presence-alerts.md).
 
 Whombat House lets a household view and control its home from Whombat. The server's database owns what people decide
-(house, temperature unit, groups, rooms, devices, capability ids, classes, limits, source mappings, For you tiles,
-confirmed user mappings, and the action record); each engine owns its devices' live state in memory. Live device state
-never enters Postgres.
+(house, temperature unit, spot and geofence radius, groups, rooms, devices, capability ids, classes, limits, cold
+watches, source mappings, For you tiles, confirmed user mappings, member permissions, presence sharing/state, alert
+episodes, and the action record); each engine owns its devices' live state in memory. Live device state and people's
+coordinates never enter Postgres.
 
 ## Where it lives
 
@@ -14,8 +16,10 @@ never enters Postgres.
   structured `HouseStatus` discriminated union including `{ kind: 'pressed', at }` for buttons, typed
   `HouseActionErrorCode` + source-only `detail`, unambiguous `HouseNameKey` values plus optional `nameNumber` and
   `HousePhase` (`L1`–`L3`) for Whombat-named Victron devices and readings, int4-bounded `HousePosition`,
-  `HouseLiveVersion`, `serverStartId`, door tile metadata, and ids) and `packages/core/src/house/` (`classify.ts`,
-  `doors.ts`, `project.ts`). Every capability has its own id, availability, read-only flag, ranges/steps, `seenWith`
+  `HouseLiveVersion`, `serverStartId`, door tile metadata, `HouseSpot`, `HouseColdWatch`, presence and alert shapes, and
+  ids) and `packages/core/src/house/` (`classify.ts`, `doors.ts`, `project.ts`, `presence.ts`, `alerts.ts`) plus EN/NL
+  copy in `packages/core/src/i18n/messages/house.ts`. Every capability has its own id, availability, read-only flag,
+  ranges/steps, `seenWith`
   (and optional `alsoSeenWith`) and `actedWith` rules, and door actions by kind. Door classes and `HA_SENSITIVE_WORDS`
   run before everyday defaults (including door contacts checking the room name); unmapped Home Assistant domains stay
   owner-only; an explicit owner device class applies to every capability of that device (readings included); inferred
@@ -32,15 +36,17 @@ never enters Postgres.
   Room devices sort stably by owner `position`, `name`, and `id` with a keyset cursor naming the last device, and every
   House read reply (`overview`, `room`, `device`) carries the server's `serverStartId` and monotonic per-house
   `liveVersion`.
-- Contracts and session protocol (session minor 42): `packages/core/src/contracts/house.ts` (`api.house`:
-  `house.status`, `house.overview`, `house.room` with cursor/limit paging, `house.device` with cursor/limit paging,
-  `house.act`, `house.door`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`,
-  `house.devices`, `house.setup`, `house.remove`, `house.rooms.set`, `house.devices.set`, `house.people.set`, plus
-  declared `HOUSE_ERROR_CODES` returned in `details.code` on pre-commit refusals),
-  `packages/core/src/contracts/realtime.ts` (ephemeral `house` topic carrying compact diffed `house.update` and
-  `house.reset`, both with `serverStartId`), `packages/protocol/src/session/house.ts` (ephemeral `house.watch`),
-  `operation-safety.ts` (`house.door` and `house.remove` never resent; `house.act` uses receipts; `house.watch` is
-  ephemeral), and `assistant-settings/house.ts` (all House ops excluded from Dusty's settings tools).
+- Contracts and session protocol (session minor 42 for core House, minor 48 for presence, alerts, and stills):
+  `packages/core/src/contracts/house.ts` (`api.house`: `house.status`, `house.overview`, `house.room` with cursor/limit
+  paging, `house.device` with cursor/limit paging, `house.act`, `house.door`, `house.forYou.set`, `house.settings`
+  including owner-only `excludedEntities`, `spot`, and `houseThingId`, `house.devices`, `house.setup`, `house.remove`,
+  `house.rooms.set`, `house.devices.set` including `coldWatch`, `house.people.set`, `house.presence`,
+  `house.presence.set`, and `house.image` listed in `EXPORT_READ_OPS`, plus declared `HOUSE_ERROR_CODES` returned in
+  `details.code` on pre-commit refusals), `packages/core/src/contracts/realtime.ts` (ephemeral `house` topic carrying
+  compact diffed `house.update` and `house.reset`, both with `serverStartId`), `packages/protocol/src/session/house.ts`
+  (ephemeral `house.watch`), `operation-safety.ts` (`house.door` and `house.remove` never resent; `house.act` uses
+  receipts; `house.watch` is ephemeral), and `assistant-settings/house.ts` (all House ops excluded from Dusty's settings
+  tools).
 - Shared Home Assistant live socket and typed service planner:
   - `apps/server/src/things/kinds/ha-live.ts` (`HaLivePool`, built on `ha-socket.ts` with explicit `unsubscribe_events`
     handles, late-accept unsubscribe cleanup for timed-out subscriptions, `maxPayload` close detection with send-order
@@ -82,6 +88,23 @@ never enters Postgres.
   - `victron-engine.ts`: read-only Victron engine wrapping `loadVictron` for Technical devices (carrying distinct
     `nameKey` values per reading path, `nameNumber` for numbered GX devices like "Solar charger 1", and `phase` for
     `L1`–`L3` readings until renamed by the owner) and the status line's grid power figure.
+  - `protect-engine.ts`: read-only UniFi Protect engine wrapping the Protect integration for cameras (with still
+    snapshots via `/v1/cameras/<id>/snapshot?highQuality=false`) and door/temperature/humidity/light/battery sensors
+    (reporting `lastChanged: null` from polls and skipping `mountType === 'leak'` sensors until Protect's leak flag is
+    read).
+  - `presence.ts`: per-person opt-in Home/Away reporting (`house.presence`, `house.presence.set` with strict schema
+    rejecting coordinates, allowing `sharing: false` even without `see`, recording only sharing on/off without state in
+    `events`, deleting rows on opt-out or member removal, and checking 12-hour `unknown` transitions every 30 seconds).
+  - `alerts.ts`: 10 house checks registered in What Whombat watches under `house:<houseId>` (6 ON, 4 OFF), 30-second
+    alert evaluation with 5-minute What Whombat watches pass writes, 3-minute `house.source_down` grace (never firing
+    before first connect), 30-minute sustained `house.cold_warm`, definite-clear resolution that holds alerts open
+    across unknown/unavailable readings, `house_alert_events` episode tracking with plain-text `house.alert` audit
+    events, localized EN/NL `house_alert` pushes over both Control push and web/device push (per-recipient time zone,
+    quiet hours with post-quiet delivery and life-safety bypass, and tap-time `alerts` permission re-check in
+    `push.resolve`).
+  - `stills.ts`: `house.image` camera still loader enforcing `cameras` permission and device/capability visibility
+    before an in-memory 5 s / 16 MiB LRU single-flight cache, sizing JPEG/PNG/WebP bytes to at most 480 px (or 1280 px
+    when requested) and fetching from Home Assistant `camera_proxy`, UniFi Protect, or registered native engines.
   - `why-on.ts`: pure "why it's on" resolver (Whombat action record matched by HA `last_changed` context id, else a
     context-filtered HA logbook entry within the 10-day recorder window naming an automation/script via
     `context_domain`/`context_entity_id`/`context_name` or a person via `context_user_id` through the owner-confirmed
@@ -98,10 +121,11 @@ never enters Postgres.
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
   - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `routes.ts`, `watch.ts`,
     `access.ts`, `index.ts`.
-- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0080_house`: `houses`,
-  `house_sources` (including `excluded_entities` with timestamps), `house_groups`, `house_rooms`, `house_devices`
-  (including `name_number`), `house_capabilities` (including `phase`), `house_for_you`, `house_people_map`,
-  `house_permissions`, and `house_actions`.
+- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migrations `0080_house` and
+  `0085_house_presence_alerts`: `houses` (including `spot`), `house_sources` (including `excluded_entities` with
+  timestamps), `house_groups`, `house_rooms`, `house_devices` (including `name_number`), `house_capabilities`
+  (including `phase` and `cold_watch`), `house_for_you`, `house_people_map`, `house_permissions`, `house_actions`,
+  `house_presence`, and `house_alert_events`.
 
 ## Discovery, mapping, and outages
 
@@ -156,14 +180,48 @@ commit pipeline in commit-then-act form:
    before `startedAt` into `not_confirmed` (`errorCode: 'restarted'`) without resending. A daily housekeeping pass
    (`pruneOldHouseActions`) deletes action records older than 30 days.
 
+## Presence, house alerts, and camera stills
+
+- **Presence**: the owner sets the house's circle (`spot: { lat, lon, radiusM, label? }`, 50–2,000 m, default 150 m)
+  in `house.rooms.set`, separate from the burrow's weather place. Each person with `see` reads their own sharing state
+  and the house circle through `house.presence`, evaluates fixes locally on their phone via `decidePresenceFromFix`
+  (Haversine distance with 20–100 m outward hysteresis and accuracy gating), and reports only `home` or `away` through
+  `house.presence.set` (strictly rejecting coordinate fields). Turning sharing off deletes the row (always allowed,
+  even without `see`), removing a member deletes their row, and only toggling sharing on/off writes a
+  `house.presence_updated` event without state. Effective status turns `unknown` after 12 hours without a report, when
+  background location is denied, or before a first report; the 30-second housekeeping tick broadcasts a live
+  `house.update` when a person turns `unknown`. `HouseOverview.people` is shown to viewers with `see` and always omitted
+  on room screens (`HouseViewer.roomScreen`).
+- **House alerts and pushes**: ten checks register in What Whombat watches under `house:<houseId>` (`house.leak`,
+  `house.smoke`, `house.carbon_monoxide`, `house.gas_heat`, `house.cold_warm`, and `house.source_down` start ON;
+  `house.low_battery`, `house.device_offline`, `house.door_open`, and `house.warning` start OFF). The owner marks
+  freezer or fridge temperature sensors via `house.devices.set` (`coldWatch`, validated in °C between −40 °C and
+  40 °C). Every 30 seconds, `syncHouseAlertsPass` evaluates live alerts, applies What Whombat watches settings (writing
+  quiet pass state on the 5-minute rhythm so Ignore lasts ~60 minutes), enforces the 3-minute `house.source_down` grace
+  (skipping sources still awaiting their first connect after startup) and 30-minute sustained `house.cold_warm` window,
+  and closes an open `house_alert_events` episode only on a clearly fine reading, device/source removal, or quiet/off
+  change (keeping it open while readings are unknown or unavailable). Opening and closing commit plain-text
+  `house.alert` audit events. Pushes go out over both Control push (`generic` kind with `HouseLink`, falling back to
+  `houseRoomHref(roomId)` below minor 48) and web/device push in each recipient's EN/NL locale and time zone, with
+  life-safety alerts (`leak`, `smoke`, `carbon_monoxide`, `gas_heat`) bypassing quiet hours and held non-urgent alerts
+  pushing on the first pass after quiet hours or Do Not Disturb end. `push.resolve` and `memberPushTarget` re-check
+  `see && alerts` at tap time.
+- **Camera stills**: `house.image` runs on the session export-read path (`EXPORT_READ_OPS`), keeping members'
+  `openDownload` closed. It enforces `cameras` permission and capability/device visibility before checking the 5 s /
+  16 MiB LRU single-flight cache, fetches from Home Assistant `camera_proxy`, UniFi Protect, or a native engine's
+  `still()`, sniffs JPEG/PNG/WebP bytes, and resizes to at most 480 px (or 1280 px when requested).
+
 ## Access, older apps, and live updates
 
-- Only the box owner accesses House today, enforced by one check (`houseViewerFor` verifying `thePerson`) across House
-  reads, `house:` topic subscriptions, live frame delivery, and `house.watch`; apps below session minor 42
+- Viewer access is enforced by one check (`houseViewerFor` verifying `thePerson` or active `house_permissions`, with
+  `roomScreen: true` for room-screen sessions so People is always omitted) across House reads, `house:` topic
+  subscriptions, live frame delivery, `house.watch`, `house.presence`, and `house.image`; apps below session minor 42
   (`HOUSE_MINOR`) receive `{ exists: false }` from `house.status`, `not_found` from other House ops, and `not_found`
-  when subscribing to `house:<burrowId>`. Read cursors on `house.room`, `house.device`, and `house.devices` are
-  validated before loading snapshots or device rows, and every pre-commit House refusal carries a declared
-  `HouseErrorCode` in `details.code`.
+  when subscribing to `house:<burrowId>`; apps below minor 48 (`HOUSE_PRESENCE_ALERTS_MINOR`) receive no `people` or
+  `alerts` fields, receive `{ type: 'external', url: houseRoomHref(roomId) }` on `push.resolve`, and cannot call
+  `house.presence`, `house.presence.set`, or `house.image`. Read cursors on `house.room`, `house.device`, and
+  `house.devices` are validated before loading snapshots or device rows, and every pre-commit House refusal carries a
+  declared `HouseErrorCode` in `details.code`.
 - `house.update` and `house.reset` are listed in `EPHEMERAL_EVENTS` (`managed/events.ts`): they never write to
   `session_events` and carry no cursor. `SessionEventLog` resolves each subscription's House viewer once (invalidated
   only when people events arrive on the bus) and skips ephemeral House frames on transient DB errors rather than

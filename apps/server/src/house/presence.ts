@@ -6,6 +6,7 @@
  * - Find My and Home Assistant `person.*` entities never feed this table.
  */
 import {
+  effectivePresenceStatus,
   HOUSE_PRESENCE_MAX_FUTURE_SKEW_MS,
   type HousePresenceResponse,
   HousePresenceSetBody,
@@ -107,10 +108,10 @@ export async function readHousePresence(
     roomScreen?: boolean;
   } = {},
 ): Promise<HousePresenceResponse> {
-  if (opts.roomScreen) throw notFound('House');
+  if (opts.roomScreen || opts.viewer?.roomScreen) throw notFound('House');
   if (!protocolKnowsHousePresenceAlerts(opts.protocolMinor)) throw notFound('House');
   const viewer = opts.viewer ?? (await houseViewerFor(services.db, access, opts.protocolMinor));
-  if (!viewer || !viewerHasHouse(viewer)) throw notFound('House');
+  if (!viewer || viewer.roomScreen || !viewerHasHouse(viewer)) throw notFound('House');
 
   const [house] = await services.db
     .select({ id: houses.id, spot: houses.spot })
@@ -144,28 +145,64 @@ export const housePresenceSet = defineCommand({
         id: principals.id,
         kind: principals.kind,
         memberAccess: principals.memberAccess,
+        memberRemovedAt: principals.memberRemovedAt,
         system: principals.system,
       })
       .from(principals)
       .where(and(eq(principals.id, ctx.actor.id), eq(principals.burrowId, ctx.burrow.id)));
-    if (!actorRow) throw notFound('House');
+    if (actorRow?.kind !== 'person' || actorRow.system !== null || actorRow.memberRemovedAt) {
+      throw notFound('House');
+    }
+
     const viewer = await houseViewerFor(tx, {
       burrow: { id: ctx.burrow.id },
       principal: actorRow,
     });
-    if (!viewer || !viewerHasHouse(viewer)) {
+    const hasSee = Boolean(viewer && viewerHasHouse(viewer));
+    const turningOffOnly = input.sharing === false && input.state === undefined;
+
+    if (!hasSee && !turningOffOnly) {
       throw notFound('House');
     }
 
     const [house] = await tx.select({ id: houses.id }).from(houses).where(eq(houses.burrowId, ctx.burrow.id));
-    if (!house) throw notFound('House');
+    if (!house) {
+      if (turningOffOnly) return { me: projectMyPresence(null, ctx.now) };
+      throw notFound('House');
+    }
 
     const [existing] = await tx
       .select()
       .from(housePresence)
       .where(and(eq(housePresence.houseId, house.id), eq(housePresence.principalId, ctx.actor.id)));
 
-    const nextSharing = input.sharing ?? existing?.sharing ?? false;
+    const prevSharing = existing?.sharing ?? false;
+
+    // A person whose `see` permission was revoked can always turn sharing off and clear their row.
+    if (!hasSee && turningOffOnly) {
+      if (existing) {
+        await tx
+          .delete(housePresence)
+          .where(and(eq(housePresence.houseId, house.id), eq(housePresence.principalId, ctx.actor.id)));
+      }
+      if (prevSharing) {
+        await ctx.emit({
+          type: 'house.presence_updated',
+          kind: 'System',
+          text: null,
+          where: 'House',
+          payload: { houseId: house.id, sharing: false },
+        });
+        const services = ctx.services;
+        const burrowId = ctx.burrow.id;
+        ctx.after(async () => {
+          houseServiceFor(services).scheduleUpdate(burrowId);
+        });
+      }
+      return { me: projectMyPresence(null, ctx.now) };
+    }
+
+    const nextSharing = input.sharing ?? prevSharing;
     const nextBackgroundAllowed =
       input.backgroundAllowed !== undefined ? input.backgroundAllowed : (existing?.backgroundAllowed ?? true);
 
@@ -228,18 +265,20 @@ export const housePresenceSet = defineCommand({
         },
       });
 
-    await ctx.emit({
-      type: 'house.presence_updated',
-      kind: 'System',
-      text: null,
-      where: 'House',
-      payload: {
-        houseId: house.id,
-        sharing: nextSharing,
-        state: nextState,
-        backgroundAllowed: nextBackgroundAllowed,
-      },
-    });
+    // Privacy: never record individual Home/Away reports as signed events (they would form a permanent
+    // presence timeline in events and backups). Record only when sharing is switched on or off.
+    if (nextSharing !== prevSharing) {
+      await ctx.emit({
+        type: 'house.presence_updated',
+        kind: 'System',
+        text: null,
+        where: 'House',
+        payload: {
+          houseId: house.id,
+          sharing: nextSharing,
+        },
+      });
+    }
 
     const services = ctx.services;
     const burrowId = ctx.burrow.id;
@@ -261,3 +300,43 @@ export const housePresenceSet = defineCommand({
     };
   },
 });
+
+const presenceDigests = new WeakMap<Services, Map<string, string>>();
+
+/**
+ * Checks whether any household person's effective presence status has changed since the last tick
+ * (such as flipping to `unknown` after 12 hours without a report) and schedules a live House update.
+ */
+export async function checkHousePresenceTransitions(services: Services): Promise<number> {
+  let map = presenceDigests.get(services);
+  if (!map) {
+    map = new Map();
+    presenceDigests.set(services, map);
+  }
+  const allHouses = await services.db.select({ id: houses.id, burrowId: houses.burrowId }).from(houses);
+  const now = services.clock();
+  const svc = houseServiceFor(services);
+  let changed = 0;
+
+  const activeHouseIds = new Set(allHouses.map((h) => h.id));
+  for (const id of map.keys()) {
+    if (!activeHouseIds.has(id)) map.delete(id);
+  }
+
+  for (const h of allHouses) {
+    const entries = await loadHousePeoplePresence(services.db, h.burrowId, h.id);
+    const digest = entries
+      .map((e) => {
+        const eff = effectivePresenceStatus(e, now);
+        return `${e.principalId}:${eff.status}:${eff.unknownReason ?? ''}`;
+      })
+      .join('|');
+    const prev = map.get(h.id);
+    map.set(h.id, digest);
+    if (prev !== undefined && prev !== digest) {
+      svc.scheduleUpdate(h.burrowId);
+      changed += 1;
+    }
+  }
+  return changed;
+}

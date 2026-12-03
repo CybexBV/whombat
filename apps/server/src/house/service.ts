@@ -379,14 +379,16 @@ export class HouseService {
                 dc === 'leak' ||
                 dc === 'smoke' ||
                 dc === 'carbon_monoxide' ||
-                dc === 'co')) ||
+                dc === 'co' ||
+                dc === 'gas' ||
+                dc === 'heat')) ||
             (cap.kind === 'sensor' && (dc === 'carbon_monoxide' || dc === 'co')) ||
             cap.coldWatch != null;
           const isOptionalAlertSensor =
             (watchBattery && (cap.kind === 'sensor' || cap.kind === 'binary') && dc === 'battery') ||
             (watchWarning &&
               cap.kind === 'binary' &&
-              (dc === 'problem' || dc === 'safety' || dc === 'gas' || dc === 'heat' || dc === 'tamper'));
+              (dc === 'problem' || dc === 'safety' || dc === 'tamper'));
 
           const isBase =
             cap.kind === 'light' ||
@@ -922,7 +924,8 @@ export class HouseService {
     const sessionKey = typeof target === 'string' ? target : target?.sessionKey;
     const subKey = typeof target === 'string' ? target : target?.subKey;
     const protocolMinor = typeof target === 'string' ? undefined : target?.protocolMinor;
-    const roomScreen = typeof target === 'string' ? false : Boolean(target?.roomScreen);
+    const roomScreen =
+      Boolean(viewer.roomScreen) || (typeof target === 'string' ? false : Boolean(target?.roomScreen));
     const knowsV48 = protocolKnowsHousePresenceAlerts(protocolMinor);
     if (subKey && sessionKey) this.trackSubscription(subKey, sessionKey);
 

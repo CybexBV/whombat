@@ -1,16 +1,19 @@
 /**
  * Whombat House alerts, What Whombat watches integration, and `house_alert` pushes:
- * - Declares the 9 house watch checks (`HOUSE_CHECKS`: 5 ON, 4 OFF) and registers them in `things/quiet/defaults.ts`.
- * - Evaluates live alerts from a `HouseSnapshot`, applies What Whombat watches (quiet / offs / ons / windows),
- *   and tracks open/resolved episodes in `house_alert_events` through the commit pipeline.
- * - Sends `house_alert` pushes (mapped to Control's existing `generic` kind) in EN or NL to the owner and
- *   members who hold `alerts` (and can see the underlying capability/device/source), respecting previews and
- *   quiet hours (urgent life-safety alerts bypass quiet hours).
+ * - Declares the 10 house watch checks (`HOUSE_CHECKS`: 6 ON, 4 OFF) and registers them in `things/quiet/defaults.ts`.
+ * - Evaluates live alerts from a `HouseSnapshot`, applies What Whombat watches (quiet / offs / ons / windows)
+ *   on its 5-minute pass rhythm, sustains warm-cold readings for 30 minutes, keeps open alerts open across
+ *   unknown/unavailable readings, and tracks episodes in `house_alert_events` through the commit pipeline.
+ * - Sends `house_alert` pushes (both Control push and web/device push) in EN or NL to the owner and members
+ *   who hold `alerts` (and can see the underlying capability/device/source), respecting previews, each
+ *   recipient's time zone, and quiet hours (urgent life-safety alerts bypass quiet hours; held alerts push
+ *   on the first pass after quiet hours end).
  * - Resolves `house_alert` push taps to `HouseLink` after re-checking current owner or `alerts` permission.
  */
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   evaluateHouseAlerts,
+  filterSustainedColdWarmAlerts,
   formatHouseAlert,
   formatHouseAlertCheckName,
   formatHouseAlertIgnoreWords,
@@ -20,6 +23,7 @@ import {
   type HouseSnapshot,
   type HouseViewer,
   houseThingId,
+  isHouseAlertClearlyResolved,
   isQuietNow,
   type LinkRef,
   linkPath,
@@ -46,6 +50,8 @@ import {
   houses,
   principals,
 } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
+import { zoneOf } from '../domain/notify';
 import { GENERIC_PUSH_TITLE, genericPushText, previewBody, previewTitle } from '../domain/push-preview';
 import { thePerson } from '../domain/the-person';
 import { notFound } from '../lib/errors';
@@ -59,7 +65,7 @@ import { thingQuiet, thingStates, writePass } from '../things/quiet/store';
 import type { KindCheck, KindNotice } from '../things/quiet/types';
 import { memberHousePermissions } from './access';
 
-/** Every check in What Whombat watches for a house (5 start ON, 4 start OFF). */
+/** Every check in What Whombat watches for a house (6 start ON, 4 start OFF). */
 export const HOUSE_CHECKS: readonly KindCheck[] = HOUSE_WATCH_CHECKS.map((spec) => ({
   check: spec.check,
   name: formatHouseAlertCheckName(spec.check, 'en'),
@@ -70,13 +76,28 @@ export const HOUSE_CHECKS: readonly KindCheck[] = HOUSE_WATCH_CHECKS.map((spec) 
 
 registerChecks(HOUSE_CHECKS);
 
+/** Cadence for writing What Whombat watches quiet pass state (matches the 5-minute rhythm assumed by `FIXED_PASSES`). */
+export const HOUSE_WATCH_PASS_MS = 5 * 60_000;
+
 const ALERT_RESOLVE_WINDOW = 200;
+
+const lastWatchPassByServices = new WeakMap<Services, Map<string, number>>();
+
+function watchPassMapFor(services: Services): Map<string, number> {
+  let map = lastWatchPassByServices.get(services);
+  if (!map) {
+    map = new Map();
+    lastWatchPassByServices.set(services, map);
+  }
+  return map;
+}
 
 function iconForAlert(check: HouseAlert['check']): ThingNoticeIcon {
   switch (check) {
     case 'house.leak':
     case 'house.smoke':
     case 'house.carbon_monoxide':
+    case 'house.gas_heat':
     case 'house.cold_warm':
     case 'house.warning':
       return 'warn';
@@ -116,7 +137,8 @@ export function houseAlertToKindNotice(alert: HouseAlert, timeZone?: string): Ki
 
 /**
  * Filters evaluated house alerts through the house's What Whombat watches settings (`watch_offs`,
- * `watch_ons`, `notice_quiets`, `quiet_windows`). Read-only: used during snapshot loading.
+ * `watch_ons`, `notice_quiets`, `quiet_windows`) and the 30-minute `house.cold_warm` sustain window.
+ * Read-only: used during snapshot loading.
  */
 export async function filterHouseAlertsByWatch(
   services: Services,
@@ -128,9 +150,13 @@ export async function filterHouseAlertsByWatch(
 ): Promise<HouseAlert[]> {
   if (evaluated.length === 0) return [];
   const thingId = houseThingId(houseId);
-  const [quiet, states] = await Promise.all([
+  const [quiet, states, openRows] = await Promise.all([
     thingQuiet(services.db, burrowId, thingId),
     thingStates(services.db, thingId),
+    services.db
+      .select({ alertKey: houseAlertEvents.alertKey })
+      .from(houseAlertEvents)
+      .where(and(eq(houseAlertEvents.houseId, houseId), isNull(houseAlertEvents.resolvedAt))),
   ]);
   const lines = evaluated.map((a) => houseAlertToKindNotice(a, timeZone));
   const applied = applyQuiet({
@@ -142,7 +168,15 @@ export async function filterHouseAlertsByWatch(
     pass: false,
   });
   const activeIds = new Set(applied.active.map((l) => l.id));
-  return evaluated.filter((a) => activeIds.has(a.id));
+  const quietActive = evaluated.filter((a) => activeIds.has(a.id));
+  const firstSeenBySubject = new Map<string, Date>();
+  for (const st of states) {
+    if (st.checkId === 'house.cold_warm') {
+      firstSeenBySubject.set(st.subject, st.firstSeen);
+    }
+  }
+  const alreadyOpenIds = new Set(openRows.map((r) => r.alertKey));
+  return filterSustainedColdWarmAlerts(quietActive, firstSeenBySubject, now, { alreadyOpenIds });
 }
 
 const PassStateRowSchema = z.object({
@@ -173,7 +207,9 @@ export const houseSyncAlerts = defineCommand({
   name: 'house.sync_alerts',
   schema: z.object({
     houseId: z.string().min(1),
+    timeZone: z.string().optional(),
     activeAlerts: z.array(HouseAlert),
+    resolveEventIds: z.array(z.string().min(1)),
     pass: z
       .object({
         lift: z.array(PassKeySchema),
@@ -210,7 +246,7 @@ export const houseSyncAlerts = defineCommand({
       .where(and(eq(houseAlertEvents.houseId, house.id), isNull(houseAlertEvents.resolvedAt)));
 
     const openByKey = new Map(existingOpen.map((row) => [row.alertKey, row]));
-    const activeByKey = new Map(input.activeAlerts.map((alert) => [alert.id, alert]));
+    const resolveIdSet = new Set(input.resolveEventIds);
 
     const opened: Array<{ eventId: string; pushGroup: string; alert: HouseAlert }> = [];
     const resolved: Array<{
@@ -222,6 +258,7 @@ export const houseSyncAlerts = defineCommand({
       deviceId: string | null;
       capabilityId: string | null;
       sourceId: string | null;
+      pushedPrincipalIds: string[];
     }> = [];
 
     for (const alert of input.activeAlerts) {
@@ -243,13 +280,15 @@ export const houseSyncAlerts = defineCommand({
         urgent: alert.urgent,
         openedAt: ctx.now,
         resolvedAt: null,
-        lastPushedAt: ctx.now,
+        lastPushedAt: null,
+        pushedPrincipalIds: [],
         pushGroup,
       });
+      const formatted = formatHouseAlert(alert, 'en', { timeZone: input.timeZone });
       await ctx.emit({
         type: 'house.alert',
         kind: 'System',
-        text: null,
+        text: formatted.title,
         where: 'House',
         payload: {
           houseId: house.id,
@@ -263,12 +302,12 @@ export const houseSyncAlerts = defineCommand({
     }
 
     for (const row of existingOpen) {
-      if (activeByKey.has(row.alertKey)) continue;
+      if (!resolveIdSet.has(row.id)) continue;
       await tx.update(houseAlertEvents).set({ resolvedAt: ctx.now }).where(eq(houseAlertEvents.id, row.id));
       await ctx.emit({
         type: 'house.alert',
         kind: 'System',
-        text: null,
+        text: `${row.subjectName} cleared`,
         where: 'House',
         payload: {
           houseId: house.id,
@@ -287,6 +326,7 @@ export const houseSyncAlerts = defineCommand({
         deviceId: row.deviceId,
         capabilityId: row.capabilityId,
         sourceId: row.sourceId,
+        pushedPrincipalIds: row.pushedPrincipalIds ?? [],
       });
     }
 
@@ -408,12 +448,16 @@ async function deliverHouseAlertPush(
   const rawPrefs = notificationPreferencesOf(recipient.preferences ?? {});
   const parsedPrefs = NotificationPreferences.safeParse(rawPrefs);
   const prefs = parsedPrefs.success ? parsedPrefs.data : DEFAULT_NOTIFICATION_PREFERENCES;
-  if (!event.alert.urgent && isQuietNow(prefs, now, burrowTimeZone)) {
+  const recipientZone = zoneOf(
+    (recipient.preferences as { timeZone?: string | null } | null)?.timeZone,
+    burrowTimeZone,
+  );
+  if (!event.alert.urgent && isQuietNow(prefs, now, recipientZone)) {
     return false;
   }
 
   const locale = localeOfPrefs(recipient.preferences);
-  const formatted = formatHouseAlert(event.alert, locale, { timeZone: burrowTimeZone });
+  const formatted = formatHouseAlert(event.alert, locale, { timeZone: recipientZone });
   const link: LinkRef = {
     type: 'house',
     ...(event.alert.roomId ? { roomId: event.alert.roomId } : {}),
@@ -433,29 +477,53 @@ async function deliverHouseAlertPush(
     path,
     ...(previewsOff ? { preview: false } : {}),
   };
+  const options = {
+    group: event.pushGroup,
+    ...(previewsOff ? {} : { preview: { title, body } }),
+  };
 
+  let sent = false;
   if (services.push.control) {
-    await services.push.control([recipient.principalId], payload, {
-      group: event.pushGroup,
-      ...(previewsOff ? {} : { preview: { title, body } }),
-    });
-    return true;
+    try {
+      await services.push.control([recipient.principalId], payload, options);
+      sent = true;
+    } catch (err) {
+      services.log.warn(
+        { principalId: recipient.principalId, err: String(err) },
+        'house push: control push failed',
+      );
+    }
   }
 
-  const devices = await devicesForPrincipal(services.db, recipient.principalId);
-  if (devices.length === 0) return false;
-  await services.push.sendAll(devices, payload);
-  return true;
+  try {
+    const devices = await devicesForPrincipal(services.db, recipient.principalId);
+    if (devices.length > 0) {
+      const outcomes = await services.push.sendAll(devices, payload);
+      if (outcomes.some((o) => o === 'sent')) {
+        sent = true;
+      }
+    }
+  } catch (err) {
+    services.log.warn(
+      { principalId: recipient.principalId, err: String(err) },
+      'house push: device push failed',
+    );
+  }
+
+  return sent;
 }
 
 /**
- * Evaluates a house's active alerts, commits opened/resolved alert episodes and quiet pass updates,
- * and sends localized `house_alert` pushes (or clears resolved pushes).
+ * Evaluates a house's active alerts, commits opened/resolved alert episodes and quiet pass updates
+ * (keeping What Whombat watches' quiet pass writes on a 5-minute rhythm), and sends localized
+ * `house_alert` pushes (including delayed pushes once quiet hours or Do Not Disturb end) or clears
+ * resolved pushes.
  */
 export async function syncHouseAlertsPass(
   services: Services,
   burrowId: string,
   snapshot: HouseSnapshot,
+  opts?: { watchPass?: boolean },
 ): Promise<{ openedCount: number; resolvedCount: number; pushedCount: number }> {
   if (services.schemaAccess === 'read-only') {
     return { openedCount: 0, resolvedCount: 0, pushedCount: 0 };
@@ -470,7 +538,17 @@ export async function syncHouseAlertsPass(
     thingQuiet(services.db, burrowId, thingId),
     thingStates(services.db, thingId),
     services.db
-      .select({ id: houseAlertEvents.id, alertKey: houseAlertEvents.alertKey })
+      .select({
+        id: houseAlertEvents.id,
+        alertKey: houseAlertEvents.alertKey,
+        checkId: houseAlertEvents.checkId,
+        subjectId: houseAlertEvents.subjectId,
+        deviceId: houseAlertEvents.deviceId,
+        capabilityId: houseAlertEvents.capabilityId,
+        sourceId: houseAlertEvents.sourceId,
+        pushGroup: houseAlertEvents.pushGroup,
+        pushedPrincipalIds: houseAlertEvents.pushedPrincipalIds,
+      })
       .from(houseAlertEvents)
       .where(and(eq(houseAlertEvents.houseId, snapshot.houseId), isNull(houseAlertEvents.resolvedAt))),
     services.db
@@ -482,38 +560,133 @@ export async function syncHouseAlertsPass(
   const burrow = burrowRows[0];
   if (!burrow) return { openedCount: 0, resolvedCount: 0, pushedCount: 0 };
 
+  const watchPasses = watchPassMapFor(services);
+  const lastWatchPass = watchPasses.get(snapshot.houseId);
+  const isWatchPass =
+    opts?.watchPass ?? (lastWatchPass === undefined || now.getTime() - lastWatchPass >= HOUSE_WATCH_PASS_MS);
+
+  const anySourceStarting = (snapshot.startingSourceIds?.length ?? 0) > 0;
+  const anySourceNotAnswering = snapshot.sourcesNotAnswering.length > 0 || anySourceStarting;
+  const skipped = anySourceNotAnswering
+    ? (check: string) => (check === 'house.source_down' ? anySourceStarting : true)
+    : undefined;
+
+  const watchFilter = notWatched(quiet);
   const lines = evaluated.map((a) => houseAlertToKindNotice(a, timeZone));
   const applied = applyQuiet({
     lines,
     quiets: quiet.quiets,
-    ...notWatched(quiet),
+    ...watchFilter,
     states,
     now,
-    pass: true,
+    pass: isWatchPass,
+    skipped,
   });
-  const activeIds = new Set(applied.active.map((l) => l.id));
-  const activeAlerts = evaluated.filter((a) => activeIds.has(a.id));
 
-  const openKeys = new Set(existingOpen.map((r) => r.alertKey));
-  const hasNewOpen = activeAlerts.some((a) => !openKeys.has(a.id));
-  const hasResolved = existingOpen.some((r) => !activeIds.has(r.alertKey));
-  const hasPassWrites =
-    applied.lift.length > 0 ||
-    applied.cleared.length > 0 ||
-    applied.gone.length > 0 ||
-    applied.states.length > 0;
+  const activeLineIds = new Set(applied.active.map((l) => l.id));
+  const quietActiveAlerts = evaluated.filter((a) => activeLineIds.has(a.id));
+  const droppedColdSubjects = new Set(
+    applied.dropped
+      .filter((l) => l.check === 'house.cold_warm')
+      .map((l) => l.subject?.id ?? '')
+      .filter(Boolean),
+  );
 
-  if (!hasNewOpen && !hasResolved && !hasPassWrites) {
-    return { openedCount: 0, resolvedCount: 0, pushedCount: 0 };
+  // Track `house.cold_warm` firstSeen in What Whombat watches state promptly on 30-second checks
+  // without advancing `clearPasses` or lifting Ignores off the 5-minute rhythm.
+  const firstSeenBySubject = new Map<string, Date>();
+  for (const st of states) {
+    if (st.checkId === 'house.cold_warm') {
+      firstSeenBySubject.set(st.subject, st.firstSeen);
+    }
   }
 
-  const actorId = await smartHomePrincipal.ensure(services, burrowId);
-  const committed = await services.pipeline.commit(
-    houseSyncAlerts,
-    {
-      houseId: snapshot.houseId,
-      activeAlerts,
-      pass: {
+  const warmColdSubjects = new Set<string>();
+  const coldWarmNewStates: Array<{
+    checkId: string;
+    subject: string;
+    firstSeen: string;
+    lastSeen: string;
+    seenPasses: number;
+    tone: 'bad' | 'warn' | 'info';
+  }> = [];
+  for (const alert of quietActiveAlerts) {
+    if (alert.check !== 'house.cold_warm') continue;
+    warmColdSubjects.add(alert.subjectId);
+    if (!firstSeenBySubject.has(alert.subjectId)) {
+      firstSeenBySubject.set(alert.subjectId, now);
+      coldWarmNewStates.push({
+        checkId: 'house.cold_warm',
+        subject: alert.subjectId,
+        firstSeen: now.toISOString(),
+        lastSeen: now.toISOString(),
+        seenPasses: 1,
+        tone: alert.tone,
+      });
+    }
+  }
+
+  const coldWarmClearedSubjects = new Set<string>();
+  const coldWarmClearedStates: Array<{ checkId: string; subject: string }> = [];
+  for (const st of states) {
+    if (st.checkId !== 'house.cold_warm') continue;
+    if (warmColdSubjects.has(st.subject)) continue;
+    const capId = st.subject.startsWith('cap:') ? st.subject.slice('cap:'.length) : null;
+    const clearlyCold =
+      droppedColdSubjects.has(st.subject) ||
+      isHouseAlertClearlyResolved(
+        {
+          checkId: 'house.cold_warm',
+          subjectId: st.subject,
+          deviceId: null,
+          capabilityId: capId,
+          sourceId: null,
+        },
+        snapshot,
+      );
+    if (clearlyCold) {
+      coldWarmClearedSubjects.add(st.subject);
+      coldWarmClearedStates.push({ checkId: 'house.cold_warm', subject: st.subject });
+    }
+  }
+
+  const alreadyOpenIds = new Set(existingOpen.map((r) => r.alertKey));
+  const activeAlerts = filterSustainedColdWarmAlerts(quietActiveAlerts, firstSeenBySubject, now, {
+    alreadyOpenIds,
+  });
+
+  const activeByKey = new Map(activeAlerts.map((a) => [a.id, a]));
+  const evaluatedByKey = new Map(evaluated.map((a) => [a.id, a]));
+
+  const resolveEventIds: string[] = [];
+  for (const row of existingOpen) {
+    if (activeByKey.has(row.alertKey)) continue;
+    const turnedOff =
+      watchFilter.unwatched(row.checkId) ||
+      watchFilter.offs.some(
+        (o) => o.checkId === row.checkId && (o.subject === '' || o.subject === row.subjectId),
+      );
+    const quietedNow = evaluatedByKey.has(row.alertKey);
+    if (
+      quietedNow ||
+      turnedOff ||
+      isHouseAlertClearlyResolved(
+        {
+          checkId: row.checkId,
+          subjectId: row.subjectId,
+          deviceId: row.deviceId,
+          capabilityId: row.capabilityId,
+          sourceId: row.sourceId,
+        },
+        snapshot,
+      )
+    ) {
+      resolveEventIds.push(row.id);
+    }
+  }
+
+  const passPayload = isWatchPass
+    ? {
         lift: applied.lift.map((r) => ({ checkId: r.checkId, subject: r.subject })),
         cleared: applied.cleared.map((r) => ({
           checkId: r.checkId,
@@ -528,27 +701,107 @@ export async function syncHouseAlertsPass(
           seenPasses: s.seenPasses,
           tone: s.tone,
         })),
-        gone: applied.gone.map((g) => ({ checkId: g.checkId, subject: g.subject })),
-      },
-    },
-    { burrowId, actorId },
+        gone: applied.gone
+          .filter(
+            (g) =>
+              Boolean(applied.held) ||
+              g.checkId !== 'house.cold_warm' ||
+              coldWarmClearedSubjects.has(g.subject),
+          )
+          .map((g) => ({ checkId: g.checkId, subject: g.subject })),
+      }
+    : coldWarmNewStates.length > 0 || coldWarmClearedStates.length > 0
+      ? {
+          lift: [] as Array<{ checkId: string; subject: string }>,
+          cleared: [] as Array<{ checkId: string; subject: string; clearPasses: number }>,
+          states: coldWarmNewStates,
+          gone: coldWarmClearedStates,
+        }
+      : undefined;
+
+  const hasNewOpen = activeAlerts.some((a) => !alreadyOpenIds.has(a.id));
+  const hasResolved = resolveEventIds.length > 0;
+  const hasPassWrites = Boolean(
+    passPayload &&
+      (passPayload.lift.length > 0 ||
+        passPayload.cleared.length > 0 ||
+        passPayload.states.length > 0 ||
+        passPayload.gone.length > 0),
   );
 
-  if (committed.status !== 'ok') {
-    return { openedCount: 0, resolvedCount: 0, pushedCount: 0 };
+  let opened: Array<{ eventId: string; pushGroup: string; alert: HouseAlert }> = [];
+  let resolved: Array<{
+    eventId: string;
+    pushGroup: string;
+    alertKey: string;
+    checkId: string;
+    roomId: string | null;
+    deviceId: string | null;
+    capabilityId: string | null;
+    sourceId: string | null;
+    pushedPrincipalIds: string[];
+  }> = [];
+
+  if (hasNewOpen || hasResolved || hasPassWrites) {
+    const actorId = await smartHomePrincipal.ensure(services, burrowId);
+    const committed = await services.pipeline.commit(
+      houseSyncAlerts,
+      {
+        houseId: snapshot.houseId,
+        timeZone: burrow.timeZone || timeZone,
+        activeAlerts,
+        resolveEventIds,
+        ...(passPayload ? { pass: passPayload } : {}),
+      },
+      { burrowId, actorId },
+    );
+    if (committed.status !== 'ok') {
+      return { openedCount: 0, resolvedCount: 0, pushedCount: 0 };
+    }
+    opened = committed.result.opened;
+    resolved = committed.result.resolved;
   }
 
-  const { opened, resolved } = committed.result;
+  if (isWatchPass) {
+    watchPasses.set(snapshot.houseId, now.getTime());
+  }
+
+  // Push both newly opened alerts and still-open active alerts that haven't yet reached an eligible
+  // recipient (for example, after that person's quiet hours or Do Not Disturb ended).
+  const openActiveEvents: Array<{
+    eventId: string;
+    pushGroup: string;
+    alert: HouseAlert;
+    pushedPrincipalIds: string[];
+  }> = [
+    ...opened.map((item) => ({ ...item, pushedPrincipalIds: [] })),
+    ...existingOpen.flatMap((row) => {
+      const alert = activeByKey.get(row.alertKey);
+      if (!alert) return [];
+      return [
+        {
+          eventId: row.id,
+          pushGroup: row.pushGroup,
+          alert,
+          pushedPrincipalIds: row.pushedPrincipalIds ?? [],
+        },
+      ];
+    }),
+  ];
+
   let pushedCount = 0;
 
-  if (opened.length > 0 || resolved.length > 0) {
+  if (openActiveEvents.length > 0 || resolved.length > 0) {
     const recipients = await loadAlertRecipients(services, burrowId, snapshot.houseId);
     const visByPrincipal = new Map(
       recipients.map((r) => [r.principalId, visibilityForViewer(snapshot, r.viewer)]),
     );
 
-    for (const item of opened) {
+    for (const item of openActiveEvents) {
+      const alreadyPushed = new Set(item.pushedPrincipalIds);
+      const newlyPushed: string[] = [];
       for (const recipient of recipients) {
+        if (alreadyPushed.has(recipient.principalId)) continue;
         const vis = visByPrincipal.get(recipient.principalId);
         if (!vis) continue;
         const allowed = projectHouseAlerts([item.alert], recipient.viewer, vis);
@@ -561,30 +814,50 @@ export async function syncHouseAlertsPass(
           item,
           now,
         );
-        if (sent) pushedCount += 1;
+        if (sent) {
+          newlyPushed.push(recipient.principalId);
+          pushedCount += 1;
+        }
+      }
+      if (newlyPushed.length > 0) {
+        const nextPushed = [...new Set([...item.pushedPrincipalIds, ...newlyPushed])];
+        await dbWrite(services.db, (w) =>
+          w
+            .update(houseAlertEvents)
+            .set({ lastPushedAt: now, pushedPrincipalIds: nextPushed })
+            .where(eq(houseAlertEvents.id, item.eventId)),
+        );
       }
     }
 
     if (resolved.length > 0 && services.push.control) {
-      const recipientIds = recipients.map((r) => r.principalId);
-      if (recipientIds.length > 0) {
-        for (const item of resolved) {
-          const payload: PushPayload = {
-            burrow: burrow.slug,
-            notificationId: null,
-            houseAlertId: item.eventId,
-            kind: 'house_alert',
-            title: GENERIC_PUSH_TITLE,
-            body: genericPushText('house_alert', 'en'),
-            path: linkPath(burrow.slug, {
-              type: 'house',
-              ...(item.roomId ? { roomId: item.roomId } : {}),
-            }),
-          };
-          await services.push.control(recipientIds, payload, {
-            group: item.pushGroup,
-            clear: true,
-          });
+      for (const item of resolved) {
+        const targets = item.pushedPrincipalIds;
+        if (targets.length === 0) continue;
+        const payload: PushPayload = {
+          burrow: burrow.slug,
+          notificationId: null,
+          houseAlertId: item.eventId,
+          kind: 'house_alert',
+          title: GENERIC_PUSH_TITLE,
+          body: genericPushText('house_alert', 'en'),
+          path: linkPath(burrow.slug, {
+            type: 'house',
+            ...(item.roomId ? { roomId: item.roomId } : {}),
+          }),
+        };
+        for (const principalId of targets) {
+          try {
+            await services.push.control([principalId], payload, {
+              group: item.pushGroup,
+              clear: true,
+            });
+          } catch (err) {
+            services.log.warn(
+              { principalId, eventId: item.eventId, err: String(err) },
+              'house push: clear push failed',
+            );
+          }
         }
       }
     }

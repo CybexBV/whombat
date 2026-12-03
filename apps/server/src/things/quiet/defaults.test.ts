@@ -49,6 +49,7 @@ describe('checks that start off (watch-defaults.md)', () => {
     expect(checkStartsOn('house.leak')).toBe(true);
     expect(checkStartsOn('house.smoke')).toBe(true);
     expect(checkStartsOn('house.carbon_monoxide')).toBe(true);
+    expect(checkStartsOn('house.gas_heat')).toBe(true);
     expect(checkStartsOn('house.cold_warm')).toBe(true);
     expect(checkStartsOn('house.source_down')).toBe(true);
     expect(checkStartsOn('house.low_battery')).toBe(false);

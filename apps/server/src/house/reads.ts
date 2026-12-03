@@ -97,7 +97,7 @@ export async function readHouseOverview(
   protocolMinor?: number,
   opts?: { roomScreen?: boolean },
 ): Promise<HouseOverview> {
-  const viewer = await houseViewerFor(services.db, access, protocolMinor);
+  const viewer = await houseViewerFor(services.db, access, protocolMinor, opts);
   if (!viewer) throw notFound('House');
 
   const snapshot = await loadHouseSnapshot(services, access.burrow.id);

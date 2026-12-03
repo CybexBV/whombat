@@ -72,25 +72,37 @@ export async function requireHouseOwner(db: Db | Tx, access: HouseAccessSubject)
 }
 
 /**
+ * Builds a room-screen `HouseViewer`: always carries `roomScreen: true` so People presence is never
+ * projected onto a room screen. Part C passes a room screen's own permissions here.
+ */
+export function roomScreenHouseViewer(permissions?: HouseMemberPermissions): HouseViewer {
+  if (!permissions) return { role: 'owner', roomScreen: true };
+  return { role: 'member', permissions: normalizeHousePermissions(permissions), roomScreen: true };
+}
+
+/**
  * Resolves a viewer for House reads, topic subscriptions, live frames, and `house.watch`:
  * - box owner -> `{ role: 'owner' }`;
  * - active member with `see: true` in `house_permissions` -> `{ role: 'member', permissions }`;
  * - any other person row (extra non-member, removed member, member without `see`, system signer) -> `null`.
+ * When `opts.roomScreen` is true, tags the viewer with `roomScreen: true` so People is always omitted.
  */
 export async function houseViewerFor(
   db: Db | Tx,
   access: HouseAccessSubject,
   protocolMinor?: number,
+  opts?: { roomScreen?: boolean },
 ): Promise<HouseViewer | null> {
   if (!protocolKnowsHouse(protocolMinor)) return null;
   const p = access.principal;
   if (p.kind !== 'person' || p.system !== null) return null;
+  const screenFlag = opts?.roomScreen ? { roomScreen: true as const } : {};
   if (p.memberAccess === null) {
     const owner = await thePerson(db, access.burrow.id);
     if (owner?.id !== p.id) return null;
-    return { role: 'owner' };
+    return { role: 'owner', ...screenFlag };
   }
   const permissions = await memberHousePermissions(db, access.burrow.id, p.id);
   if (!permissions.see) return null;
-  return { role: 'member', permissions };
+  return { role: 'member', permissions, ...screenFlag };
 }

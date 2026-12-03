@@ -216,6 +216,8 @@ describe('House presence status, projection, contract and copy', () => {
     expect(projectPeoplePresence(entries, memberSee, { now: NOW })?.length).toBe(4);
     expect(projectPeoplePresence(entries, memberNoSee, { now: NOW })).toBeNull();
     expect(projectPeoplePresence(entries, owner, { now: NOW, roomScreen: true })).toBeNull();
+    expect(projectPeoplePresence(entries, { role: 'owner', roomScreen: true }, { now: NOW })).toBeNull();
+    expect(projectPeoplePresence(entries, { ...memberSee, roomScreen: true }, { now: NOW })).toBeNull();
   });
 
   it('strictly refuses coordinates in HousePresenceSetBody and renders EN/NL labels', () => {

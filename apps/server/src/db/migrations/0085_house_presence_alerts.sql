@@ -28,6 +28,7 @@ CREATE TABLE "house_alert_events" (
 	"opened_at" timestamp with time zone NOT NULL,
 	"resolved_at" timestamp with time zone,
 	"last_pushed_at" timestamp with time zone,
+	"pushed_principal_ids" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"push_group" text NOT NULL
 );
 --> statement-breakpoint

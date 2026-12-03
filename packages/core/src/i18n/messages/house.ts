@@ -15,6 +15,7 @@ export const HOUSE_MESSAGES = splitPairs({
   'house.watch.name.house.leak': ['Water leaks', 'Waterlekken'],
   'house.watch.name.house.smoke': ['Smoke', 'Rook'],
   'house.watch.name.house.carbon_monoxide': ['Carbon monoxide', 'Koolmonoxide'],
+  'house.watch.name.house.gas_heat': ['Gas or high heat', 'Gas of hitte'],
   'house.watch.name.house.cold_warm': ['Warm freezer or fridge', 'Warme vriezer of koelkast'],
   'house.watch.name.house.source_down': ['A house source stopping', 'Een huisbron die niet meer werkt'],
   'house.watch.name.house.low_battery': ['Low batteries', 'Lege batterijen'],
@@ -26,6 +27,7 @@ export const HOUSE_MESSAGES = splitPairs({
   'house.watch.words.house.leak': ['Until it’s dry again.', 'Tot het weer droog is.'],
   'house.watch.words.house.smoke': ['Until it’s clear again.', 'Tot de rook weg is.'],
   'house.watch.words.house.carbon_monoxide': ['Until it’s clear again.', 'Tot het weer veilig is.'],
+  'house.watch.words.house.gas_heat': ['Until it’s clear again.', 'Tot het weer veilig is.'],
   'house.watch.words.house.cold_warm': ['Until it’s cold again.', 'Tot hij weer koud is.'],
   'house.watch.words.house.source_down': ['Until it answers again.', 'Tot hij weer reageert.'],
   'house.watch.words.house.low_battery': ['Until its battery is replaced.', 'Tot de batterij vervangen is.'],
@@ -50,6 +52,16 @@ export const HOUSE_MESSAGES = splitPairs({
   'house.alert.carbon_monoxide.titleNoRoom': ['Carbon monoxide at {name}', 'Koolmonoxide bij {name}'],
   'house.alert.carbon_monoxide.detail': ['{name} noticed carbon monoxide.', '{name} merkt koolmonoxide op.'],
   'house.alert.carbon_monoxide.note': ['Carbon monoxide', 'Koolmonoxide'],
+
+  // Alert copy — gas & heat detectors
+  'house.alert.gas.title': ['Gas in {where}', 'Gas in {where}'],
+  'house.alert.gas.titleNoRoom': ['Gas at {name}', 'Gas bij {name}'],
+  'house.alert.gas.detail': ['{name} noticed gas.', '{name} merkt gas op.'],
+  'house.alert.gas.note': ['Gas detected', 'Gas gedetecteerd'],
+  'house.alert.heat.title': ['High heat in {where}', 'Hitte in {where}'],
+  'house.alert.heat.titleNoRoom': ['High heat at {name}', 'Hitte bij {name}'],
+  'house.alert.heat.detail': ['{name} noticed high heat.', '{name} merkt hoge hitte op.'],
+  'house.alert.heat.note': ['High heat', 'Hitte'],
 
   // Alert copy — warm freezer or fridge
   'house.alert.cold_warm.title': ['{name} is warm', '{name} is warm'],

@@ -12,31 +12,37 @@
 import { createServer } from 'node:http';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
+  HOUSE_COLD_WARM_SUSTAIN_MS,
   HOUSE_PRESENCE_STALE_MS,
+  HOUSE_SOURCE_DOWN_GRACE_MS,
   type HouseCameraImage,
   type HouseOverview,
   type HousePresenceResponse,
   type HousePresenceSetResponse,
   type HouseSettingsResponse,
+  houseRoomHref,
   houseThingId,
   newId,
   type Preferences,
   WEEKDAY_KEYS,
 } from '@whombat/core';
 import { EXPORT_READ_OPS, HOUSE_PRESENCE_ALERTS_MINOR } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { PNG } from 'pngjs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   accounts,
   burrows,
+  devices,
+  events,
   houseAlertEvents,
   houseCapabilities,
   houseDevices,
   housePermissions,
   housePresence,
   houseSources,
+  noticeQuiets,
   principals,
 } from '../db/schema/index';
 import { pushKind } from '../domain/push-preview';
@@ -48,15 +54,26 @@ import { useManagedRuntime } from '../test/managed';
 import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds/ha-live';
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
 import type { ProtectSnapshot } from '../things/kinds/home/protect';
-import { syncHouseAlertsPass } from './alerts';
+import { houseViewerFor, roomScreenHouseViewer } from './access';
+import { HOUSE_WATCH_PASS_MS, syncHouseAlertsPass } from './alerts';
 import type { HouseEngine } from './engine';
 import type { RawHaArea, RawHaDevice, RawHaEntity, RawHaExtendedEntity, RawHaFullState } from './ha-mapper';
 import { bindHouseService, closeHouseService } from './index';
-import { housePresenceSet, readHousePresence } from './presence';
+import { checkHousePresenceTransitions, housePresenceSet, readHousePresence } from './presence';
 import { readHouseDevice, readHouseOverview, readHouseRoom } from './reads';
 import { HouseService, setHouseServiceForTest } from './service';
 import { loadHouseSnapshot } from './snapshot';
 import { clearHouseStillCache, HOUSE_STILL_TTL_MS, readHouseCameraImage } from './stills';
+
+async function waitFor<T>(check: () => Promise<T | null | undefined | false>, timeoutMs = 2_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const val = await check();
+    if (val) return val;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error(`waitFor timed out after ${timeoutMs}ms`);
+}
 
 const B = { burrow: 'burrow-hq' };
 
@@ -130,6 +147,15 @@ async function startFakeHaServer() {
       unique_id: 'nest_smoke',
     },
     {
+      id: 'reg_gas',
+      entity_id: 'binary_sensor.hall_gas',
+      device_id: 'ha_dev_hall',
+      area_id: null,
+      name: 'Hall gas',
+      platform: 'zigbee',
+      unique_id: 'zig_gas',
+    },
+    {
       id: 'reg_door_contact',
       entity_id: 'binary_sensor.front_door',
       device_id: 'ha_dev_door',
@@ -183,6 +209,11 @@ async function startFakeHaServer() {
       entity_id: 'binary_sensor.hall_smoke',
       original_device_class: 'smoke',
     },
+    'binary_sensor.hall_gas': {
+      id: 'reg_gas',
+      entity_id: 'binary_sensor.hall_gas',
+      original_device_class: 'gas',
+    },
     'binary_sensor.front_door': {
       id: 'reg_door_contact',
       entity_id: 'binary_sensor.front_door',
@@ -215,6 +246,12 @@ async function startFakeHaServer() {
       a: { friendly_name: 'Hall smoke', device_class: 'smoke' },
       lc: baseSec,
       c: { id: 'c4' },
+    },
+    'binary_sensor.hall_gas': {
+      s: 'off',
+      a: { friendly_name: 'Hall gas', device_class: 'gas' },
+      lc: baseSec,
+      c: { id: 'c4b' },
     },
     'binary_sensor.front_door': {
       s: 'off',
@@ -383,7 +420,24 @@ function fakeProtectSnapshot(now: Date): ProtectSnapshot {
         doorbell: false,
       },
     ],
-    sensors: [],
+    sensors: [
+      {
+        id: 'sens_leak_skip',
+        name: 'Basement Leak',
+        state: 'CONNECTED',
+        mountType: 'leak',
+        opened: true,
+        lowBattery: false,
+      },
+      {
+        id: 'sens_side_door',
+        name: 'Side Door Sensor',
+        state: 'CONNECTED',
+        mountType: 'door',
+        opened: false,
+        lowBattery: false,
+      },
+    ],
     lights: [],
   };
 }
@@ -430,10 +484,11 @@ let outsider: MemberFixture; // EN, active member with NO house_permissions row
 function makePrefs(
   locale: string,
   notifications: Partial<typeof DEFAULT_NOTIFICATION_PREFERENCES> = {},
+  timeZone: string | null = null,
 ): Preferences {
   return {
     theme: 'system',
-    timeZone: null,
+    timeZone,
     locale,
     notifications: { ...DEFAULT_NOTIFICATION_PREFERENCES, ...notifications },
   };
@@ -797,6 +852,20 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         code: 'not_found',
       });
 
+      // Protect skips `mountType === 'leak'` sensors until Protect's leak flag is read,
+      // and reports `lastChanged: null` for polled sensor readings.
+      const capsAll = await m.t.services.db
+        .select()
+        .from(houseCapabilities)
+        .where(eq(houseCapabilities.houseId, houseId));
+      expect(capsAll.some((c) => c.externalId.includes('sens_leak_skip'))).toBe(false);
+      const sideDoorContact = capsAll.find((c) => c.externalId === 'protect:sensor:sens_side_door:state');
+      expect(sideDoorContact).toBeDefined();
+      const protectLive = houseSvc.protect.stateOf(sideDoorContact?.sourceId as string, {
+        externalId: 'protect:sensor:sens_side_door:state',
+      });
+      expect(protectLive?.state.lastChanged).toBeNull();
+
       // HA `person.sam` never feeds `house_presence`!
       const presenceRowsBefore = await m.t.services.db
         .select()
@@ -840,6 +909,15 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
       });
       expect(setRes.me).toMatchObject({ sharing: true, status: 'home', unknownReason: null });
 
+      // Privacy check: switching sharing ON emits one event without `state`, and reporting Away
+      // emits ZERO `house.presence_updated` events so no movement timeline accumulates in `events`.
+      const presenceEventsAfterOn = await m.t.services.db
+        .select()
+        .from(events)
+        .where(and(eq(events.burrowId, TEST_BURROW_ID), eq(events.type, 'house.presence_updated')));
+      expect(presenceEventsAfterOn).toHaveLength(1);
+      expect(presenceEventsAfterOn[0]?.payload).toEqual({ houseId, sharing: true });
+
       // Older out-of-order report does NOT overwrite newer state.
       const earlierIso = new Date(Date.parse(nowIso) - 60_000).toISOString();
       const outOfOrder = await okResult<HousePresenceSetResponse>(owner, 'house.presence.set', {
@@ -847,6 +925,24 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         body: { state: 'away', seenAt: earlierIso },
       });
       expect(outOfOrder.me.status).toBe('home');
+
+      // Newer Away report updates state without emitting any signed event.
+      const laterIso = new Date(Date.parse(nowIso) + 5_000).toISOString();
+      const awayRes = await okResult<HousePresenceSetResponse>(owner, 'house.presence.set', {
+        params: B,
+        body: { state: 'away', seenAt: laterIso },
+      });
+      expect(awayRes.me.status).toBe('away');
+      const backHomeIso = new Date(Date.parse(nowIso) + 10_000).toISOString();
+      await okResult<HousePresenceSetResponse>(owner, 'house.presence.set', {
+        params: B,
+        body: { state: 'home', seenAt: backHomeIso },
+      });
+      const presenceEventsAfterMoves = await m.t.services.db
+        .select()
+        .from(events)
+        .where(and(eq(events.burrowId, TEST_BURROW_ID), eq(events.type, 'house.presence_updated')));
+      expect(presenceEventsAfterMoves).toHaveLength(1);
 
       // Member Noor (has `see`) turns sharing on and reports Away through commit pipeline.
       const noorRes = await m.t.services.pipeline.commit(
@@ -880,13 +976,84 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
           roomScreen: true,
         }),
       ).rejects.toThrow();
+      // Room screens never see People — enforced in viewer resolution, reads, AND live frames.
+      const maraAccess = await accessFor(IDS.mara);
+      const roomScreenViewer = await houseViewerFor(
+        m.t.services.db,
+        maraAccess,
+        HOUSE_PRESENCE_ALERTS_MINOR,
+        { roomScreen: true },
+      );
+      expect(roomScreenViewer?.roomScreen).toBe(true);
+      expect(roomScreenHouseViewer().roomScreen).toBe(true);
       const roomScreenOverview = await readHouseOverview(
         m.t.services,
-        await accessFor(IDS.mara),
+        maraAccess,
         HOUSE_PRESENCE_ALERTS_MINOR,
         { roomScreen: true },
       );
       expect(roomScreenOverview.people).toBeUndefined();
+
+      const ownerFrame = await houseSvc.prepareLiveFrame(
+        TEST_BURROW_ID,
+        { role: 'owner' },
+        { subKey: 'sub_owner_live', protocolMinor: HOUSE_PRESENCE_ALERTS_MINOR },
+      );
+      const screenFrame = await houseSvc.prepareLiveFrame(TEST_BURROW_ID, roomScreenHouseViewer(), {
+        subKey: 'sub_screen_live',
+        protocolMinor: HOUSE_PRESENCE_ALERTS_MINOR,
+      });
+      expect(ownerFrame?.event.type === 'house.update' && Array.isArray(ownerFrame.event.people)).toBe(true);
+      expect(screenFrame?.event.type === 'house.update' && screenFrame.event.people).toBeUndefined();
+      houseSvc.resetSubscription('sub_owner_live');
+      houseSvc.resetSubscription('sub_screen_live');
+
+      // Member without `see` (outsider) can still send `sharing: false` to clear their row!
+      await m.t.services.db.insert(housePresence).values({
+        houseId,
+        principalId: outsider.principalId,
+        sharing: true,
+        reportedState: 'home',
+        reportedAt: new Date(nowIso),
+        stateChangedAt: new Date(nowIso),
+        backgroundAllowed: true,
+        updatedAt: new Date(nowIso),
+      });
+      const outsiderOff = await m.t.services.pipeline.commit(
+        housePresenceSet,
+        { sharing: false },
+        { burrowId: TEST_BURROW_ID, actorId: outsider.principalId },
+      );
+      expect(outsiderOff.status).toBe('ok');
+      const outsiderRowsAfterOff = await m.t.services.db
+        .select()
+        .from(housePresence)
+        .where(eq(housePresence.principalId, outsider.principalId));
+      expect(outsiderRowsAfterOff).toHaveLength(0);
+
+      // Removing a member clears their `house_presence` row automatically.
+      const tempMember = await createMember(
+        'Temp Member',
+        'temp_member_house',
+        makePrefs('en'),
+        'push-handle-temp-house',
+      );
+      await m.t.services.db.insert(housePresence).values({
+        houseId,
+        principalId: tempMember.principalId,
+        sharing: true,
+        reportedState: 'home',
+        reportedAt: new Date(nowIso),
+        stateChangedAt: new Date(nowIso),
+        backgroundAllowed: true,
+        updatedAt: new Date(nowIso),
+      });
+      await okResult(owner, 'members.remove', { principalId: tempMember.principalId });
+      const removedPresenceRows = await m.t.services.db
+        .select()
+        .from(housePresence)
+        .where(eq(housePresence.principalId, tempMember.principalId));
+      expect(removedPresenceRows).toHaveLength(0);
 
       // Background location denied turns state to unknown (`background_denied`).
       const bgDenied = await okResult<HousePresenceSetResponse>(owner, 'house.presence.set', {
@@ -904,10 +1071,18 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         body: { backgroundAllowed: true },
       });
 
-      // 12 hours + 1 second without a fresh report makes state Unknown (`stale`).
+      // 12 hours + 1 second without a fresh report makes state Unknown (`stale`) and triggers a live transition.
       const realClock = m.t.services.clock;
       try {
-        m.t.services.clock = () => new Date(Date.parse(nowIso) + HOUSE_PRESENCE_STALE_MS + 1_000);
+        m.t.services.clock = () => new Date(Date.parse(backHomeIso) + 60_000);
+        await checkHousePresenceTransitions(m.t.services);
+        const scheduleSpy = vi.spyOn(houseSvc, 'scheduleUpdate');
+        m.t.services.clock = () => new Date(Date.parse(backHomeIso) + HOUSE_PRESENCE_STALE_MS + 1_000);
+        const transitioned = await checkHousePresenceTransitions(m.t.services);
+        expect(transitioned).toBeGreaterThanOrEqual(1);
+        expect(scheduleSpy).toHaveBeenCalledWith(TEST_BURROW_ID);
+        scheduleSpy.mockRestore();
+
         const stalePresence = await okResult<HousePresenceResponse>(owner, 'house.presence', { params: B });
         expect(stalePresence.me).toMatchObject({ status: 'unknown', unknownReason: 'stale' });
         expect(stalePresence.people.find((p) => p.principalId === noor.principalId)?.status).toBe('unknown');
@@ -915,32 +1090,86 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         m.t.services.clock = realClock;
       }
 
-      // Turning sharing off clears state back to not_sharing.
+      // Turning sharing off clears state back to not_sharing and records sharing: false (no state) in events.
       const offRes = await okResult<HousePresenceSetResponse>(owner, 'house.presence.set', {
         params: B,
         body: { sharing: false },
       });
       expect(offRes.me).toMatchObject({ sharing: false, status: 'not_sharing', seenAt: null });
+      const offEvents = await m.t.services.db
+        .select()
+        .from(events)
+        .where(and(eq(events.burrowId, TEST_BURROW_ID), eq(events.type, 'house.presence_updated')));
+      expect(offEvents.some((e) => (e.payload as { sharing?: boolean }).sharing === false)).toBe(true);
+      expect(offEvents.every((e) => !('state' in (e.payload as Record<string, unknown>)))).toBe(true);
     } finally {
       owner.close();
       older.close();
     }
   });
 
-  it('registers calm watch checks, evaluates coldWatch & alerts, filters by permissions/watch/quiet, sends EN/NL pushes with room links, bypasses quiet hours for leaks, clears on resolve, and revokes push.resolve when alerts is removed', async () => {
+  it('registers calm watch checks (including gas/heat), enforces 30m cold_warm sustain, anti-flapping, 5m quiet pass rhythm, web+control pushes with recipient time zones and post-quiet delivery, room links, clear on resolve, and push.resolve revocation', async () => {
     const owner = await m.client(mara);
+    const realClock = m.t.services.clock;
+    // Start on a deterministic UTC instant: 2026-12-04T04:00:00Z
+    // = 23:00 in America/New_York (inside 22:00..07:00 quiet hours) and 05:00 in Europe/Amsterdam.
+    let fakeNowMs = Date.parse('2026-12-04T04:00:00.000Z');
+    m.t.services.clock = () => new Date(fakeNowMs);
+
+    // Register a browser web-push device for Noor so we verify BOTH control push and web push fire!
+    await m.t.services.db
+      .insert(devices)
+      .values({
+        id: newId('device'),
+        accountId: noor.accountId,
+        platform: 'web',
+        provider: 'webpush',
+        token: 'https://fcm.googleapis.com/fcm/send/fake-noor-webpush',
+        webPush: { p256dh: 'fake-p256dh', auth: 'fake-auth' },
+        createdAt: new Date(fakeNowMs),
+      })
+      .onConflictDoNothing();
+    const webPushSpy = vi.spyOn(m.t.services.push, 'sendAll').mockResolvedValue(['sent']);
+
+    const waitForCap = async (
+      capId: string,
+      pred: (
+        cap: NonNullable<
+          Awaited<ReturnType<typeof loadHouseSnapshot>>
+        >['devices'][number]['capabilities'][number],
+      ) => boolean,
+    ) =>
+      waitFor(async () => {
+        const snap = await loadHouseSnapshot(m.t.services, TEST_BURROW_ID, { includeAlerts: false });
+        const cap = snap?.devices.flatMap((d) => d.capabilities).find((c) => c.id === capId);
+        return cap && pred(cap) ? cap : null;
+      });
+
+    const runAlertsPass = async () => {
+      const snap = await loadHouseSnapshot(m.t.services, TEST_BURROW_ID, { includeAlerts: false });
+      if (!snap) throw new Error('Expected house snapshot');
+      return syncHouseAlertsPass(m.t.services, TEST_BURROW_ID, snap);
+    };
+
     try {
-      // 1. What Whombat watches lists all 9 house checks: 5 ON, 4 OFF.
+      // Set burrow time zone to Europe/Amsterdam (distinct from Mara's America/New_York below).
+      await m.t.services.db
+        .update(burrows)
+        .set({ timeZone: 'Europe/Amsterdam' })
+        .where(eq(burrows.id, TEST_BURROW_ID));
+
+      // 1. What Whombat watches lists all 10 house checks: 6 ON (including house.gas_heat), 4 OFF.
       const thingId = houseThingId(houseId);
       const watchList = await okResult<{
         checks: Array<{ check: string; on: boolean }>;
       }>(owner, 'things.watch', { params: { burrow: 'burrow-hq', thing: thingId } });
-      expect(watchList.checks).toHaveLength(9);
+      expect(watchList.checks).toHaveLength(10);
       const onIds = watchList.checks.filter((c) => c.on).map((c) => c.check);
       const offIds = watchList.checks.filter((c) => !c.on).map((c) => c.check);
       expect(onIds.sort()).toEqual([
         'house.carbon_monoxide',
         'house.cold_warm',
+        'house.gas_heat',
         'house.leak',
         'house.smoke',
         'house.source_down',
@@ -952,7 +1181,7 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         'house.warning',
       ]);
 
-      // 2. Non-temperature capability cannot be marked with coldWatch.
+      // 2. Non-temperature capability cannot be marked with coldWatch, while a 46 °F fridge limit IS valid!
       const badCold = await owner.request('house.devices.set', {
         params: B,
         body: {
@@ -965,7 +1194,15 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         details: { code: 'not_temperature_sensor' },
       });
 
-      // Mark freezer temperature sensor as a freezer watch (limit -12 °C).
+      await okResult(owner, 'house.devices.set', {
+        params: B,
+        body: {
+          deviceId: freezerDeviceId,
+          coldWatch: { capabilityId: freezerCapId, watch: { kind: 'fridge', maxTemp: 46, unit: 'F' } },
+        },
+      });
+
+      // Now mark freezer temperature sensor as a freezer watch (limit -12 °C).
       await okResult(owner, 'house.devices.set', {
         params: B,
         body: {
@@ -974,31 +1211,67 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         },
       });
 
-      // 3. Trigger warm freezer (-5 °C) and open front door (open for 30 min).
-      const thirtyMinAgoSec = Math.floor(Date.now() / 1000) - 30 * 60;
+      const capsNow = await m.t.services.db
+        .select()
+        .from(houseCapabilities)
+        .where(eq(houseCapabilities.houseId, houseId));
+      const leakCapId = capsNow.find((c) => c.entityId === 'binary_sensor.kitchen_leak')?.id as string;
+      const smokeCapId = capsNow.find((c) => c.entityId === 'binary_sensor.hall_smoke')?.id as string;
+      const gasCapId = capsNow.find((c) => c.entityId === 'binary_sensor.hall_gas')?.id as string;
+      const doorCapId = capsNow.find((c) => c.entityId === 'binary_sensor.front_door')?.id as string;
+
+      // 3. Trigger warm freezer (-5 °C) and open front door (open for 30 min). Wait on live state (no sleep!).
+      const thirtyMinAgoSec = Math.floor(fakeNowMs / 1000) - 30 * 60;
       fakeHa.pushEntityUpdate('sensor.freezer_temp', { s: '-5.0' });
       fakeHa.pushEntityUpdate('binary_sensor.front_door', { s: 'on', lc: thirtyMinAgoSec });
+      await waitForCap(freezerCapId, (c) => c.state.value === -5);
+      await waitForCap(doorCapId, (c) => c.state.on === true);
 
-      // Wait briefly for HA live state event to land in memory.
-      await new Promise((r) => setTimeout(r, 80));
+      // Put owner into quiet hours 22:00..07:00 in America/New_York (burrow is Europe/Amsterdam!).
+      // At 04:00 UTC it is 23:00 in New York -> Mara IS in quiet hours in her own time zone!
+      await m.t.services.db
+        .update(accounts)
+        .set({
+          preferences: makePrefs(
+            'en',
+            {
+              previews: true,
+              schedule: { enabled: true, start: '22:00', end: '07:00', days: [...WEEKDAY_KEYS] },
+            },
+            'America/New_York',
+          ),
+        })
+        .where(eq(accounts.id, mara.accountId));
 
-      // `house.cold_warm` starts ON; `house.door_open` starts OFF so it is suppressed!
+      // `house.cold_warm` must sustain for 30 minutes before opening or appearing on overview!
       const maraAccess = await accessFor(IDS.mara);
       const noorAccess = await accessFor(noor.principalId);
       const bramAccess = await accessFor(bram.principalId);
 
+      // t = 0: first sighting records firstSeen in notice_states, does NOT open or push yet.
+      const pass0 = await runAlertsPass();
+      expect(pass0.openedCount).toBe(0);
+      const ovBefore30m = await readHouseOverview(m.t.services, maraAccess, HOUSE_PRESENCE_ALERTS_MINOR);
+      expect(ovBefore30m.alerts).toEqual([]);
+
+      // t = +15 min: still under 30 min -> still does NOT open.
+      fakeNowMs += 15 * 60_000;
+      const pass15m = await runAlertsPass();
+      expect(pass15m.openedCount).toBe(0);
+
+      // t = +31 min (04:31 UTC = 23:31 NY): sustained >= 30 min -> now visible on overview/room/device/tiles!
+      fakeNowMs += HOUSE_COLD_WARM_SUSTAIN_MS - 14 * 60_000;
       const ownerOv1 = await readHouseOverview(m.t.services, maraAccess, HOUSE_PRESENCE_ALERTS_MINOR);
       expect(ownerOv1.alerts?.map((a) => a.check)).toEqual(['house.cold_warm']);
       expect(ownerOv1.summary.needsLookCount).toBe(1);
 
-      // Member Noor (has `alerts`, no `doors`) sees cold_warm; member Bram (no `alerts`) gets null.
       const noorOv1 = await readHouseOverview(m.t.services, noorAccess, HOUSE_PRESENCE_ALERTS_MINOR);
       expect(noorOv1.alerts?.map((a) => a.check)).toEqual(['house.cold_warm']);
       const bramOv1 = await readHouseOverview(m.t.services, bramAccess, HOUSE_PRESENCE_ALERTS_MINOR);
       expect(bramOv1.alerts).toBeNull();
       expect(bramOv1.summary.needsLookCount).toBeNull();
 
-      // Pin the freezer device in For You so we also verify tile alert notes on overview tiles.
+      // Pin the freezer device in For You and verify tile/room/device alert projections.
       await okResult(owner, 'house.forYou.set', {
         params: B,
         body: { tiles: [{ kind: 'device', deviceId: freezerDeviceId }] },
@@ -1011,7 +1284,6 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         ),
       ).toBe(true);
 
-      // Room and device views carry alert notes for viewers with `alerts`, and omit them for viewers without.
       const kitchenOwner = await readHouseRoom(
         m.t.services,
         maraAccess,
@@ -1020,10 +1292,6 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         HOUSE_PRESENCE_ALERTS_MINOR,
       );
       expect(kitchenOwner.alerts?.map((a) => a.check)).toEqual(['house.cold_warm']);
-      const freezerDevice = kitchenOwner.devices.find((d) =>
-        d.capabilities.some((c) => c.id === freezerCapId),
-      );
-      expect(freezerDevice).toBeDefined();
       const kitchenBram = await readHouseRoom(
         m.t.services,
         bramAccess,
@@ -1035,7 +1303,7 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
       const freezerDetailOwner = await readHouseDevice(
         m.t.services,
         maraAccess,
-        freezerDevice?.id as string,
+        freezerDeviceId,
         {},
         HOUSE_PRESENCE_ALERTS_MINOR,
       );
@@ -1051,47 +1319,40 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
       const noorOv2 = await readHouseOverview(m.t.services, noorAccess, HOUSE_PRESENCE_ALERTS_MINOR);
       expect(noorOv2.alerts?.map((a) => a.check)).toEqual(['house.cold_warm']);
 
-      // 5. Put owner into quiet hours covering the full day (00:00..00:00) so routine cold_warm is held back
-      //    for owner, while Noor (no quiet hours, Dutch locale) receives the Dutch push!
-      await m.t.services.db
-        .update(accounts)
-        .set({
-          preferences: makePrefs('en', {
-            previews: true,
-            schedule: { enabled: true, start: '00:00', end: '00:00', days: [...WEEKDAY_KEYS] },
-          }),
-        })
-        .where(eq(accounts.id, mara.accountId));
-
-      const runAlertsPass = async () => {
-        const snap = await loadHouseSnapshot(m.t.services, TEST_BURROW_ID);
-        if (!snap) throw new Error('Expected house snapshot');
-        return syncHouseAlertsPass(m.t.services, TEST_BURROW_ID, snap);
-      };
-
+      // 5. Run alerts pass at 04:31 UTC (23:31 NY -> Mara in quiet hours; Noor NOT in quiet hours).
+      //    Verify BOTH Control push AND web push (`sendAll`) fire for Noor, while Mara's door_open stays unpushed (`lastPushedAt === null`)!
       const pushesBefore = m.manager.pushes.length;
+      webPushSpy.mockClear();
       await runAlertsPass();
       await m.t.services.background.settle();
       const round1Pushes = m.manager.pushes.slice(pushesBefore);
 
-      // Control always receives `kind: 'generic'` for house_alert pushes (zero changes in Control!).
       expect(pushKind('house_alert')).toBe('generic');
       expect(round1Pushes.every((p) => p.kind === 'generic')).toBe(true);
 
-      // Owner was in quiet hours so routine cold_warm & door_open were skipped; Bram has alerts: false so never pushed.
       const maraPushes1 = round1Pushes.filter((p) => p.handles.includes('push-handle-mara-house'));
       const bramPushes1 = round1Pushes.filter((p) => p.handles.includes('push-handle-bram-house'));
       const noorPushes1 = round1Pushes.filter((p) => p.handles.includes('push-handle-noor-house'));
       expect(maraPushes1).toHaveLength(0);
       expect(bramPushes1).toHaveLength(0);
-      // Noor gets ONLY cold_warm (not door_open because doors: false), in Dutch!
       expect(noorPushes1).toHaveLength(1);
       expect(noorPushes1[0]?.preview?.title.toLowerCase()).toContain('garage freezer');
       expect(noorPushes1[0]?.preview?.body.toLowerCase()).toContain('boven');
+      // Web push ALSO fired for Noor's browser subscription!
+      expect(webPushSpy).toHaveBeenCalledTimes(1);
 
-      // 6. Now trigger an urgent LEAK in Kitchen! Leak bypasses owner's quiet hours and pushes to BOTH owner (EN) and Noor (NL)!
+      // `house.door_open` is visible only to Mara (currently in quiet hours) -> `lastPushedAt` stays NULL!
+      const [doorEventHeld] = await m.t.services.db
+        .select()
+        .from(houseAlertEvents)
+        .where(eq(houseAlertEvents.checkId, 'house.door_open'));
+      expect(doorEventHeld?.lastPushedAt).toBeNull();
+      expect(doorEventHeld?.pushedPrincipalIds).toEqual([]);
+
+      // 6. Trigger urgent LEAK & GAS while Mara is STILL in quiet hours -> BOTH bypass quiet hours!
+      //    Also verify per-person try/catch: if Mara's control push throws on gas, Noor STILL receives hers!
       fakeHa.pushEntityUpdate('binary_sensor.kitchen_leak', { s: 'on' });
-      await new Promise((r) => setTimeout(r, 80));
+      await waitForCap(leakCapId, (c) => c.state.on === true);
 
       const pushesBeforeLeak = m.manager.pushes.length;
       await runAlertsPass();
@@ -1108,7 +1369,34 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
       expect(maraLeakPush?.preview?.title.toLowerCase()).toContain('leak');
       expect(noorLeakPush?.preview?.title.toLowerCase()).toContain('lek');
 
-      // 7. Verify `push.resolve` for owner AND `memberPushTarget` for Noor resolve to the Kitchen room link!
+      // Urgent gas detector bypasses quiet hours, and one failing recipient never blocks the other!
+      fakeHa.pushEntityUpdate('binary_sensor.hall_gas', { s: 'on' });
+      await waitForCap(gasCapId, (c) => c.state.on === true);
+      const realControl = m.t.services.push.control;
+      let threwForMara = false;
+      m.t.services.push.control = async (principalIds, payload, options) => {
+        if (!threwForMara && principalIds.includes(IDS.mara)) {
+          threwForMara = true;
+          throw new Error('simulated control push failure');
+        }
+        await realControl?.(principalIds, payload, options);
+      };
+      const pushesBeforeGas = m.manager.pushes.length;
+      try {
+        await runAlertsPass();
+      } finally {
+        m.t.services.push.control = realControl;
+      }
+      await m.t.services.background.settle();
+      const gasPushes = m.manager.pushes.slice(pushesBeforeGas);
+      expect(threwForMara).toBe(true);
+      expect(gasPushes.some((p) => p.handles.includes('push-handle-noor-house'))).toBe(true);
+      // Clear gas detector cleanly.
+      fakeHa.pushEntityUpdate('binary_sensor.hall_gas', { s: 'off' });
+      await waitForCap(gasCapId, (c) => c.state.on === false);
+      await runAlertsPass();
+
+      // 7. Verify `push.resolve` for owner, `< 48` `houseRoomHref` fallback (no burrow slug!), and Noor revocation!
       const ownerResolved = await okResult<{ burrow: string; link: { type: string; roomId?: string } }>(
         owner,
         'push.resolve',
@@ -1119,18 +1407,18 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         link: { type: 'house', roomId: kitchenRoomId },
       });
 
-      // Older app (< 48) tapping a house_alert push gets an ExternalLink fallback so it never crashes.
       const olderOwner = await m.client(mara, { minor: HOUSE_PRESENCE_ALERTS_MINOR - 1 });
       const olderResolved = await okResult<{ burrow: string; link: { type: string; url?: string } }>(
         olderOwner,
         'push.resolve',
         { ref: maraLeakPush?.ref },
       );
-      expect(olderResolved.link.type).toBe('external');
-      expect(olderResolved.link.url).toContain(kitchenRoomId);
+      expect(olderResolved.link).toEqual({
+        type: 'external',
+        url: houseRoomHref(kitchenRoomId),
+      });
       olderOwner.close();
 
-      // Member Noor taps her push over her real member session -> resolves to Kitchen HouseLink!
       const noorClient = await m.client(noor.identity);
       const noorSessionResolved = await okResult<{ burrow: string; link: { type: string; roomId?: string } }>(
         noorClient,
@@ -1155,7 +1443,6 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         ),
       ).resolves.toEqual(noorResolved);
 
-      // Revoke Noor's `alerts` permission -> tapping the SAME push ref is IMMEDIATELY refused!
       await m.t.services.db
         .update(housePermissions)
         .set({
@@ -1187,7 +1474,7 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         resolvePushRef(m.t.services, noor.accountId, noorLeakPush?.ref as string),
       ).rejects.toThrow();
 
-      // Restore Noor's `alerts` permission for the rest of the test.
+      // Restore Noor's `alerts` permission.
       await m.t.services.db
         .update(housePermissions)
         .set({
@@ -1202,9 +1489,31 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         })
         .where(eq(housePermissions.principalId, noor.principalId));
 
-      // 8. Resolving the leak marks the alert event resolved and sends a `clear: true` push with the same collapseKey!
+      // 8. Anti-flapping: if leak sensor goes `'unavailable'` (HA restart / dropout), the open leak
+      //    alert MUST stay open (no clear push, no resolve), and returning to `'on'` sends NO duplicate push!
+      fakeHa.pushEntityUpdate('binary_sensor.kitchen_leak', { s: 'unavailable' });
+      await waitForCap(leakCapId, (c) => c.available === false);
+
+      const pushesBeforeDropout = m.manager.pushes.length;
+      const dropoutPass = await runAlertsPass();
+      expect(dropoutPass.resolvedCount).toBe(0);
+      expect(m.manager.pushes.slice(pushesBeforeDropout)).toHaveLength(0);
+      const [leakDuringDropout] = await m.t.services.db
+        .select()
+        .from(houseAlertEvents)
+        .where(eq(houseAlertEvents.checkId, 'house.leak'));
+      expect(leakDuringDropout?.resolvedAt).toBeNull();
+
+      fakeHa.pushEntityUpdate('binary_sensor.kitchen_leak', { s: 'on' });
+      await waitForCap(leakCapId, (c) => c.available === true && c.state.on === true);
+      const pushesBeforeReturn = m.manager.pushes.length;
+      const returnPass = await runAlertsPass();
+      expect(returnPass.openedCount).toBe(0);
+      expect(m.manager.pushes.slice(pushesBeforeReturn)).toHaveLength(0);
+
+      // Only a clearly dry (`'off'`) reading resolves the leak and sends `clear: true`!
       fakeHa.pushEntityUpdate('binary_sensor.kitchen_leak', { s: 'off' });
-      await new Promise((r) => setTimeout(r, 80));
+      await waitForCap(leakCapId, (c) => c.available === true && c.state.on === false);
 
       const pushesBeforeClear = m.manager.pushes.length;
       await runAlertsPass();
@@ -1222,7 +1531,37 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         .where(eq(houseAlertEvents.checkId, 'house.leak'));
       expect(leakEventRow?.resolvedAt).not.toBeNull();
 
-      // 9. Quieting (`things.quiet`) the warm freezer suppresses it from overview alerts!
+      // Verify `house.alert` audit events carry non-empty plain text (both opened and resolved).
+      const alertAuditRows = await m.t.services.db
+        .select()
+        .from(events)
+        .where(and(eq(events.burrowId, TEST_BURROW_ID), eq(events.type, 'house.alert')));
+      expect(alertAuditRows.length).toBeGreaterThanOrEqual(2);
+      expect(alertAuditRows.every((e) => typeof e.text === 'string' && e.text.trim().length > 0)).toBe(true);
+
+      // 9. Post-quiet-hours delayed push: advance clock to 13:00 UTC (= 08:00 in America/New_York,
+      //    after Mara's 07:00 NY quiet hours end!). Mara NOW receives her held cold_warm & door_open pushes,
+      //    `lastPushedAt` updates, and Noor does NOT get a duplicate cold_warm push!
+      fakeNowMs = Date.parse('2026-12-04T13:00:00.000Z');
+      const pushesBeforePostQuiet = m.manager.pushes.length;
+      await runAlertsPass();
+      await m.t.services.background.settle();
+      const postQuietPushes = m.manager.pushes.slice(pushesBeforePostQuiet);
+      const maraPostQuiet = postQuietPushes.filter((p) => p.handles.includes('push-handle-mara-house'));
+      const noorPostQuiet = postQuietPushes.filter((p) => p.handles.includes('push-handle-noor-house'));
+      expect(maraPostQuiet).toHaveLength(2); // cold_warm + door_open!
+      expect(noorPostQuiet).toHaveLength(0); // Noor already got cold_warm earlier!
+
+      const [doorEventAfterQuiet] = await m.t.services.db
+        .select()
+        .from(houseAlertEvents)
+        .where(eq(houseAlertEvents.checkId, 'house.door_open'));
+      expect(doorEventAfterQuiet?.lastPushedAt).not.toBeNull();
+      expect(doorEventAfterQuiet?.pushedPrincipalIds).toContain(IDS.mara);
+
+      // 10. 30-second vs 5-minute What Whombat watches pass rhythm:
+      //     Ignore cold_warm, cool freezer to -18 °C, run 6 checks 30s apart -> clearPasses MUST stay 0!
+      //     Then advance past 5 minutes -> clearPasses increments to 1!
       await okResult(owner, 'things.quiet', {
         params: { burrow: 'burrow-hq', thing: thingId },
         body: {
@@ -1237,13 +1576,69 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
       );
       expect(ownerOvAfterQuiet.alerts?.some((a) => a.check === 'house.cold_warm')).toBe(false);
 
-      // 10. Verify `previews: false` suppresses preview text on house_alert push.
+      fakeHa.pushEntityUpdate('sensor.freezer_temp', { s: '-18.0' });
+      await waitForCap(freezerCapId, (c) => c.state.value === -18);
+
+      for (let i = 0; i < 6; i++) {
+        fakeNowMs += 30_000;
+        await runAlertsPass();
+      }
+      const [quietMid] = await m.t.services.db
+        .select()
+        .from(noticeQuiets)
+        .where(and(eq(noticeQuiets.thingId, thingId), eq(noticeQuiets.checkId, 'house.cold_warm')));
+      expect(quietMid?.clearPasses).toBe(0);
+
+      fakeNowMs += HOUSE_WATCH_PASS_MS;
+      await runAlertsPass();
+      const [quietAfter5m] = await m.t.services.db
+        .select()
+        .from(noticeQuiets)
+        .where(and(eq(noticeQuiets.thingId, thingId), eq(noticeQuiets.checkId, 'house.cold_warm')));
+      expect(quietAfter5m?.clearPasses).toBe(1);
+
+      // 11. Verify `house.source_down` grace period (3 min) in syncHouseAlertsPass.
+      const baseSnapForSourceDown = await loadHouseSnapshot(m.t.services, TEST_BURROW_ID, {
+        includeAlerts: false,
+      });
+      if (!baseSnapForSourceDown) throw new Error('Expected house snapshot');
+      const realSourceId = baseSnapForSourceDown.sourceIds?.[0] as string;
+      const shortOutagePass = await syncHouseAlertsPass(m.t.services, TEST_BURROW_ID, {
+        ...baseSnapForSourceDown,
+        sourcesNotAnswering: [
+          {
+            sourceId: realSourceId,
+            engine: 'homeassistant',
+            connectionId: haConnId,
+            name: 'Home Assistant',
+            since: new Date(fakeNowMs - 60_000).toISOString(),
+          },
+        ],
+      });
+      expect(shortOutagePass.openedCount).toBe(0);
+      const longOutagePass = await syncHouseAlertsPass(m.t.services, TEST_BURROW_ID, {
+        ...baseSnapForSourceDown,
+        sourcesNotAnswering: [
+          {
+            sourceId: realSourceId,
+            engine: 'homeassistant',
+            connectionId: haConnId,
+            name: 'Home Assistant',
+            since: new Date(fakeNowMs - HOUSE_SOURCE_DOWN_GRACE_MS - 1_000).toISOString(),
+          },
+        ],
+      });
+      expect(longOutagePass.openedCount).toBe(1);
+      // Cleanly resolve synthetic source_down.
+      await syncHouseAlertsPass(m.t.services, TEST_BURROW_ID, baseSnapForSourceDown);
+
+      // 12. Verify `previews: false` suppresses preview text on house_alert push.
       await m.t.services.db
         .update(accounts)
         .set({ preferences: makePrefs('en', { previews: false }) })
         .where(eq(accounts.id, mara.accountId));
       fakeHa.pushEntityUpdate('binary_sensor.hall_smoke', { s: 'on' });
-      await new Promise((r) => setTimeout(r, 80));
+      await waitForCap(smokeCapId, (c) => c.state.on === true);
       const pushesBeforeNoPreview = m.manager.pushes.length;
       await runAlertsPass();
       await m.t.services.background.settle();
@@ -1253,6 +1648,8 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
       expect(smokePush).toBeDefined();
       expect(smokePush?.preview).toBeUndefined();
     } finally {
+      webPushSpy.mockRestore();
+      m.t.services.clock = realClock;
       // Reset owner preferences cleanly.
       await m.t.services.db
         .update(accounts)

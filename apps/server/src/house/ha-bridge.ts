@@ -312,7 +312,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         excludedOversizedEntities: new Map(),
         testHealthOverride: false,
         answering: false,
-        downSince: this.services.clock(),
+        downSince: null,
         syncOnNextConnect: false,
         weatherEntityId: null,
         debounceTimer: null,
@@ -342,7 +342,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
   #recomputeAnswering(rt: SourceRuntime, downSinceHint?: Date | null): void {
     if (rt.testHealthOverride) return;
     const nextAnswering = rt.socketConnected;
-    const nextDownSince = nextAnswering ? null : (rt.downSince ?? downSinceHint ?? this.services.clock());
+    const nextDownSince = nextAnswering ? null : (rt.downSince ?? downSinceHint ?? null);
     const changed = rt.answering !== nextAnswering || rt.downSince?.getTime() !== nextDownSince?.getTime();
     rt.answering = nextAnswering;
     rt.downSince = nextDownSince;
@@ -667,7 +667,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         } else {
           this.#clearSplitGrace(rt);
           rt.syncOnNextConnect = true;
-          this.#recomputeAnswering(rt, h.downSince);
+          this.#recomputeAnswering(rt, h.downSince ?? this.services.clock());
         }
       }
     });

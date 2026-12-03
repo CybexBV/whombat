@@ -101,23 +101,39 @@ export async function loadHouseSnapshot(
   const liveVersion = svc.nextLiveVersion(burrowId);
   const gridPower = svc.gridPowerFor(enabledSources);
 
-  // Source outage lines (includes removed or switched-off connections for HA and Victron).
+  // Source outage lines (includes removed or switched-off connections for HA, Victron, and Protect).
+  // Sources still awaiting their first connect since server start (`downSince === null`) are tracked
+  // separately in `startingSourceIds` so they never raise a false outage on startup.
   const sourcesNotAnswering: HouseSourceNotAnswering[] = [];
   const downSourceIds = new Set<string>();
+  const startingSourceIds: string[] = [];
   for (const src of enabledSources) {
     const h = svc.sourceHealthFor(src.id, src.engine);
     const needsConn = src.engine === 'homeassistant' || src.engine === 'victron' || src.engine === 'protect';
     const connInactive =
       needsConn && (!src.connectionId || connStatusById.get(src.connectionId) !== 'active');
-    if (connInactive || (h && !h.answering)) {
+    if (connInactive) {
       downSourceIds.add(src.id);
       sourcesNotAnswering.push({
         sourceId: src.id,
         engine: src.engine,
         connectionId: src.connectionId,
         name: src.name,
-        since: (h?.downSince ?? src.updatedAt ?? services.clock()).toISOString(),
+        since: (h?.downSince ?? services.clock()).toISOString(),
       });
+    } else if (h && !h.answering) {
+      if (h.downSince === null) {
+        startingSourceIds.push(src.id);
+      } else {
+        downSourceIds.add(src.id);
+        sourcesNotAnswering.push({
+          sourceId: src.id,
+          engine: src.engine,
+          connectionId: src.connectionId,
+          name: src.name,
+          since: h.downSince.toISOString(),
+        });
+      }
     }
   }
 
@@ -339,6 +355,8 @@ export async function loadHouseSnapshot(
     needsLookCount: 0,
     people,
     now: now.toISOString(),
+    sourceIds: enabledSources.map((s) => s.id),
+    ...(startingSourceIds.length > 0 ? { startingSourceIds } : {}),
     sourcesNotAnswering,
   };
 

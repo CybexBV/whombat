@@ -335,6 +335,7 @@ export const houseAlertEvents = pgTable(
     openedAt: ts('opened_at').notNull(),
     resolvedAt: ts('resolved_at'),
     lastPushedAt: ts('last_pushed_at'),
+    pushedPrincipalIds: jsonb('pushed_principal_ids').$type<string[]>().notNull().default([]),
     pushGroup: text('push_group').notNull(),
   },
   (t) => [

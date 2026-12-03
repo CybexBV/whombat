@@ -1,7 +1,8 @@
 /**
  * House alerts & What Whombat watches definitions:
- * - Declares the 9 house watch checks with calm defaults (5 ON, 4 OFF).
+ * - Declares the 10 house watch checks with calm defaults (6 ON, 4 OFF).
  * - Evaluates active alerts purely from a `HouseSnapshot` (no I/O).
+ * - Applies sustained warm-cold filtering and definite-clear checks to avoid flapping.
  * - Projects alerts per viewer (`alerts` permission + device/capability/source visibility).
  * - Formats short, plain EN / NL titles, details, and tile notes for apps and pushes.
  */
@@ -55,6 +56,12 @@ export const HOUSE_DOOR_OPEN_MS = 15 * 60_000;
 /** Numeric carbon monoxide sensor reading (ppm) at or above which `house.carbon_monoxide` triggers. */
 export const HOUSE_CO_PPM_THRESHOLD = 50;
 
+/** How long a source must stay unresponsive before `house.source_down` alerts (avoids brief reconnect flaps). */
+export const HOUSE_SOURCE_DOWN_GRACE_MS = 3 * 60_000;
+
+/** How long a freezer or fridge sensor must stay above its limit before `house.cold_warm` triggers. */
+export const HOUSE_COLD_WARM_SUSTAIN_MS = 30 * 60_000;
+
 export interface HouseWatchCheckSpec {
   readonly check: HouseWatchCheckId;
   readonly nature: 'problem' | 'you' | 'fyi';
@@ -66,12 +73,13 @@ export interface HouseWatchCheckSpec {
 
 /**
  * Every house check in What Whombat watches, in display/priority order.
- * Only high-stakes checks start on (5 ON, 4 OFF), matching calm watch defaults.
+ * Only high-stakes checks start on (6 ON, 4 OFF), matching calm watch defaults.
  */
 export const HOUSE_WATCH_CHECKS: readonly HouseWatchCheckSpec[] = [
   { check: 'house.leak', nature: 'you', perItem: true, startsOn: true, urgent: true, tone: 'bad' },
   { check: 'house.smoke', nature: 'you', perItem: true, startsOn: true, urgent: true, tone: 'bad' },
   { check: 'house.carbon_monoxide', nature: 'you', perItem: true, startsOn: true, urgent: true, tone: 'bad' },
+  { check: 'house.gas_heat', nature: 'you', perItem: true, startsOn: true, urgent: true, tone: 'bad' },
   { check: 'house.cold_warm', nature: 'you', perItem: true, startsOn: true, urgent: false, tone: 'bad' },
   {
     check: 'house.source_down',
@@ -108,7 +116,8 @@ export function houseWatchCheckSpec(check: HouseWatchCheckId): HouseWatchCheckSp
 
 const LEAK_CLASSES = new Set(['moisture', 'water', 'leak']);
 const CO_CLASSES = new Set(['carbon_monoxide', 'co']);
-const WARNING_BINARY_CLASSES = new Set(['problem', 'safety', 'gas', 'heat', 'tamper']);
+const GAS_HEAT_CLASSES = new Set(['gas', 'heat']);
+const WARNING_BINARY_CLASSES = new Set(['problem', 'safety', 'tamper']);
 
 function toEpochMs(value: string | number | Date | undefined): number {
   if (value === undefined) return Date.now();
@@ -145,18 +154,25 @@ function alertId(check: HouseWatchCheckId, subjectId: string): string {
 }
 
 /**
- * Evaluates every active house alert from `snapshot` across all 9 house checks (before What Whombat
- * watches quiet/off filtering and before viewer permission projection).
+ * Evaluates every active house alert from `snapshot` across all 10 house checks (before What Whombat
+ * watches quiet/off filtering, cold-warm sustain window, and viewer permission projection).
  */
 export function evaluateHouseAlerts(
-  snapshot: Pick<HouseSnapshot, 'rooms' | 'devices' | 'sourcesNotAnswering' | 'temperatureUnit'>,
+  snapshot: Pick<
+    HouseSnapshot,
+    'rooms' | 'devices' | 'sourcesNotAnswering' | 'startingSourceIds' | 'temperatureUnit'
+  >,
   now?: string | number | Date,
 ): HouseAlert[] {
   const alerts: HouseAlert[] = [];
   const nowMs = toEpochMs(now);
   const houseTempUnit: HouseTempUnit = snapshot.temperatureUnit ?? 'C';
   const roomNames = new Map(snapshot.rooms.map((r) => [r.id, r.name]));
-  const downSourceIds = new Set(snapshot.sourcesNotAnswering.map((s) => s.sourceId));
+  const startingSourceIds = new Set(snapshot.startingSourceIds ?? []);
+  const downSourceIds = new Set<string>([
+    ...snapshot.sourcesNotAnswering.map((s) => s.sourceId),
+    ...startingSourceIds,
+  ]);
 
   const allCapsById = new Map<string, HouseCapability>();
   const pairedContactIds = new Set<string>();
@@ -169,8 +185,12 @@ export function evaluateHouseAlerts(
     }
   }
 
-  // 1. Sources stopped answering
+  // 1. Sources stopped answering (after the brief grace period, and never while starting up)
   for (const src of snapshot.sourcesNotAnswering) {
+    if (startingSourceIds.has(src.sourceId)) continue;
+    const sinceMs = Date.parse(src.since);
+    if (!Number.isFinite(sinceMs) || !Number.isFinite(nowMs)) continue;
+    if (nowMs - sinceMs < HOUSE_SOURCE_DOWN_GRACE_MS) continue;
     const subjectId = `source:${src.sourceId}`;
     alerts.push({
       id: alertId('house.source_down', subjectId),
@@ -282,6 +302,25 @@ export function evaluateHouseAlerts(
         });
       }
 
+      // Gas or high-heat detector (urgent life-safety)
+      if (cap.kind === 'binary' && dc && GAS_HEAT_CLASSES.has(dc) && cap.state.on === true) {
+        alerts.push({
+          id: alertId('house.gas_heat', capSubjectId),
+          check: 'house.gas_heat',
+          subjectId: capSubjectId,
+          subjectName: device.name,
+          tone: 'bad',
+          urgent: true,
+          roomId,
+          roomName,
+          deviceId: device.id,
+          capabilityId: cap.id,
+          sourceId: device.source.sourceId,
+          since: cap.state.lastChanged ?? null,
+          hazard: dc === 'gas' ? 'gas' : 'heat',
+        });
+      }
+
       // Warm freezer or fridge (owner-marked temperature sensor with limit)
       const coldWatch = cap.meta.coldWatch;
       if (coldWatch && isColdWatchCapableSensor(cap)) {
@@ -382,7 +421,7 @@ export function evaluateHouseAlerts(
         });
       }
 
-      // House device warning (problem / safety / gas / heat / tamper)
+      // House device warning (problem / safety / tamper)
       if (cap.kind === 'binary' && dc && WARNING_BINARY_CLASSES.has(dc) && cap.state.on === true) {
         alerts.push({
           id: alertId('house.warning', capSubjectId),
@@ -446,6 +485,187 @@ function detectDoorOpen(
   if (!Number.isFinite(sinceMs) || !Number.isFinite(nowMs)) return null;
   if (nowMs - sinceMs < HOUSE_DOOR_OPEN_MS) return null;
   return { since };
+}
+
+/**
+ * Keeps `house.cold_warm` alerts only once the sensor has stayed over its limit for at least
+ * `sustainMs` (default 30 minutes) according to What Whombat watches state (`firstSeen`), or when
+ * the alert is already open. Every other check passes through unchanged.
+ */
+export function filterSustainedColdWarmAlerts(
+  alerts: readonly HouseAlert[],
+  firstSeenBySubject: ReadonlyMap<string, Date | string | number>,
+  now?: string | number | Date,
+  opts?: { alreadyOpenIds?: ReadonlySet<string>; sustainMs?: number },
+): HouseAlert[] {
+  const nowMs = toEpochMs(now);
+  const sustainMs = opts?.sustainMs ?? HOUSE_COLD_WARM_SUSTAIN_MS;
+  const out: HouseAlert[] = [];
+  for (const alert of alerts) {
+    if (alert.check !== 'house.cold_warm') {
+      out.push(alert);
+      continue;
+    }
+    const first = firstSeenBySubject.get(alert.subjectId);
+    const firstMs = first !== undefined ? toEpochMs(first) : Number.NaN;
+    if (opts?.alreadyOpenIds?.has(alert.id)) {
+      out.push(
+        alert.since === null && Number.isFinite(firstMs)
+          ? { ...alert, since: new Date(firstMs).toISOString() }
+          : alert,
+      );
+      continue;
+    }
+    if (!Number.isFinite(firstMs) || !Number.isFinite(nowMs)) continue;
+    if (nowMs - firstMs < sustainMs) continue;
+    out.push(alert.since === null ? { ...alert, since: new Date(firstMs).toISOString() } : alert);
+  }
+  return out;
+}
+
+export interface OpenHouseAlertRef {
+  checkId: HouseWatchCheckId;
+  subjectId: string;
+  deviceId: string | null;
+  capabilityId: string | null;
+  sourceId: string | null;
+}
+
+/**
+ * Returns true only when `snapshot` shows a clearly fine reading for `openAlert` (or the watched
+ * source, device, capability, or cold watch was removed or hidden). Returns false when the source
+ * is starting or down, or the sensor is unavailable or reports an unknown value, so an open alert
+ * stays open across reconnects and restarts instead of flapping.
+ */
+export function isHouseAlertClearlyResolved(
+  openAlert: OpenHouseAlertRef,
+  snapshot: Pick<
+    HouseSnapshot,
+    'devices' | 'sourcesNotAnswering' | 'startingSourceIds' | 'sourceIds' | 'temperatureUnit'
+  >,
+): boolean {
+  const startingSourceIds = new Set(snapshot.startingSourceIds ?? []);
+  const downSourceIds = new Set(snapshot.sourcesNotAnswering.map((s) => s.sourceId));
+  const houseTempUnit: HouseTempUnit = snapshot.temperatureUnit ?? 'C';
+
+  if (openAlert.checkId === 'house.source_down') {
+    const sourceId =
+      openAlert.sourceId ??
+      (openAlert.subjectId.startsWith('source:') ? openAlert.subjectId.slice('source:'.length) : null);
+    if (!sourceId) return true;
+    if (startingSourceIds.has(sourceId) || downSourceIds.has(sourceId)) return false;
+    return true;
+  }
+
+  const deviceId =
+    openAlert.deviceId ??
+    (openAlert.subjectId.startsWith('device:') ? openAlert.subjectId.slice('device:'.length) : null);
+  const capId =
+    openAlert.capabilityId ??
+    (openAlert.subjectId.startsWith('cap:') ? openAlert.subjectId.slice('cap:'.length) : null);
+
+  let device: HouseDevice | undefined;
+  let cap: HouseCapability | undefined;
+  const allCapsById = new Map<string, HouseCapability>();
+  for (const d of snapshot.devices) {
+    if (deviceId && d.id === deviceId) device = d;
+    for (const c of d.capabilities) {
+      allCapsById.set(c.id, c);
+      if (capId && c.id === capId) {
+        cap = c;
+        device = d;
+      }
+    }
+  }
+
+  if (!device || device.hidden || device.gone) return true;
+  if (startingSourceIds.has(device.source.sourceId) || downSourceIds.has(device.source.sourceId)) {
+    return false;
+  }
+
+  if (openAlert.checkId === 'house.device_offline') {
+    return device.available === true;
+  }
+
+  if (openAlert.checkId === 'house.low_battery') {
+    const batteryCaps = device.capabilities.filter(
+      (c) => (c.meta.deviceClass?.toLowerCase() ?? null) === 'battery',
+    );
+    if (batteryCaps.length === 0) return true;
+    const numeric = batteryCaps.filter((c) => c.kind === 'sensor');
+    for (const c of numeric) {
+      if (!c.available) continue;
+      if (typeof c.state.value === 'number' && Number.isFinite(c.state.value)) {
+        return c.state.value > HOUSE_LOW_BATTERY_PCT;
+      }
+    }
+    const binary = batteryCaps.filter((c) => c.kind === 'binary');
+    for (const c of binary) {
+      if (!c.available) continue;
+      if (typeof c.state.on === 'boolean') {
+        return c.state.on === false;
+      }
+    }
+    return false;
+  }
+
+  if (!cap) return true;
+  if (!cap.available) return false;
+
+  switch (openAlert.checkId) {
+    case 'house.leak':
+    case 'house.smoke':
+    case 'house.gas_heat':
+    case 'house.warning':
+      return cap.state.on === false;
+
+    case 'house.carbon_monoxide':
+      if (cap.kind === 'binary') return cap.state.on === false;
+      if (cap.kind === 'sensor') {
+        return (
+          typeof cap.state.value === 'number' &&
+          Number.isFinite(cap.state.value) &&
+          cap.state.value < HOUSE_CO_PPM_THRESHOLD
+        );
+      }
+      return false;
+
+    case 'house.cold_warm': {
+      const coldWatch = cap.meta.coldWatch;
+      if (!coldWatch || !isColdWatchCapableSensor(cap)) return true;
+      const rawTemp =
+        typeof cap.state.value === 'number'
+          ? cap.state.value
+          : typeof cap.state.temperature === 'number'
+            ? cap.state.temperature
+            : null;
+      if (rawTemp === null || !Number.isFinite(rawTemp)) return false;
+      const capUnit =
+        parseTempUnit(cap.state.unit ?? cap.meta.unit) ?? cap.source.temperatureUnit ?? houseTempUnit;
+      const readingC = convertTempExact(rawTemp, capUnit, 'C');
+      const limitC = convertTempExact(coldWatch.maxTemp, coldWatch.unit, 'C');
+      return readingC <= limitC;
+    }
+
+    case 'house.door_open': {
+      if (cap.meta.doorKind === 'cover') {
+        if (cap.state.coverState === 'closed') return true;
+        if (typeof cap.state.position === 'number' && cap.state.position === 0) {
+          return cap.state.coverState !== 'open';
+        }
+        return false;
+      }
+      if (cap.meta.doorKind === 'pulse') {
+        const contact = cap.meta.pairedContactId ? allCapsById.get(cap.meta.pairedContactId) : undefined;
+        if (!contact) return true;
+        if (!contact.available) return false;
+        if (contact.state.contactOpen === true || contact.state.on === true) return false;
+        return contact.state.contactOpen === false || contact.state.on === false;
+      }
+      if (cap.state.contactOpen === true || cap.state.on === true) return false;
+      return cap.state.contactOpen === false || cap.state.on === false;
+    }
+  }
 }
 
 export interface HouseAlertVisibility {
@@ -577,6 +797,16 @@ export function formatHouseAlert(
         detail: tCore(locale, 'house.alert.carbon_monoxide.detail', { name }),
         note: tCore(locale, 'house.alert.carbon_monoxide.note'),
       };
+    case 'house.gas_heat': {
+      const kind = alert.hazard === 'heat' ? 'heat' : 'gas';
+      return {
+        title: where
+          ? tCore(locale, `house.alert.${kind}.title`, { where })
+          : tCore(locale, `house.alert.${kind}.titleNoRoom`, { name }),
+        detail: tCore(locale, `house.alert.${kind}.detail`, { name }),
+        note: tCore(locale, `house.alert.${kind}.note`),
+      };
+    }
     case 'house.cold_warm': {
       const unit: HouseTempUnit = alert.tempUnit ?? 'C';
       const temp =

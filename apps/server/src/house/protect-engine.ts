@@ -139,6 +139,8 @@ export function mapProtectSnapshot(snapshot: ProtectSnapshot): DiscoveredDevice[
   }
 
   for (const sensor of snapshot.sensors ?? []) {
+    // Skip leak-mounted sensors until Protect's leak flag is read (ProtectSensor currently exposes opened/battery only).
+    if (sensor.mountType?.toLowerCase() === 'leak') continue;
     const devExt = `${PROTECT_SENSOR_PREFIX}${sensor.id}`;
     const caps: DiscoveredCapability[] = [
       {
@@ -368,7 +370,8 @@ export class ProtectHouseEngine implements HouseEngine {
     const st = this.#sources.get(sourceId);
     if (!st?.lastRead) return null;
     const stale = !st.answering;
-    const lastChanged = st.lastRead.readAt instanceof Date ? st.lastRead.readAt.toISOString() : null;
+    // Polled Protect snapshots do not report when a state changed; never substitute the poll timestamp.
+    const lastChanged = null;
 
     if (lookup.externalId.startsWith(PROTECT_CAMERA_PREFIX)) {
       const camId = lookup.externalId.slice(PROTECT_CAMERA_PREFIX.length);

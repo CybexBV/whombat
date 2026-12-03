@@ -15,6 +15,7 @@ import {
   houseSyncSource,
 } from './commands';
 import type { ExcludedEntityRecord } from './ha-bridge';
+import { checkHousePresenceTransitions } from './presence';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
@@ -364,6 +365,7 @@ export function startHouseService(services: Services): void {
   });
 
   services.housekeeping.add('house alerts check', ALERTS_CHECK_MS, async () => {
+    await checkHousePresenceTransitions(services);
     const allHouses = await services.db.select({ burrowId: houses.burrowId }).from(houses);
     for (const h of allHouses) {
       const snapshot = await loadHouseSnapshot(services, h.burrowId, { includeAlerts: false });
