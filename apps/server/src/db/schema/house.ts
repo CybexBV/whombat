@@ -17,6 +17,7 @@ import type {
   HouseEngineKind,
   HouseGroupKind,
   HouseMemberPermissions,
+  HouseTempUnit,
   HouseTileRef,
 } from '@whombat/core';
 import { isNotNull, sql } from 'drizzle-orm';
@@ -34,6 +35,7 @@ export const houses = pgTable('houses', {
     .references(() => burrows.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   revision: integer('revision').notNull().default(1),
+  temperatureUnit: text('temperature_unit').$type<HouseTempUnit>().notNull().default('C'),
   insideSensorIds: jsonb('inside_sensor_ids').$type<string[]>().notNull().default([]),
   climateLimits: jsonb('climate_limits').$type<HouseClimateLimits | null>(),
   createdAt: ts('created_at').notNull(),
@@ -55,6 +57,8 @@ export const houseSources = pgTable(
     name: text('name').notNull(),
     readOnly: boolean('read_only').notNull().default(false),
     enabled: boolean('enabled').notNull().default(true),
+    temperatureUnit: text('temperature_unit').$type<HouseTempUnit>().notNull().default('C'),
+    weatherEntityId: text('weather_entity_id'),
     discoveredAreas: jsonb('discovered_areas').$type<HouseDiscoveredArea[]>().notNull().default([]),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),

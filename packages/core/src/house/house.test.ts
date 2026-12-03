@@ -3,12 +3,17 @@ import {
   EMPTY_HOUSE_PERMISSIONS,
   FULL_HOUSE_PERMISSIONS,
   type HouseCapability,
+  HouseClimateLimits,
   type HouseDevice,
+  HouseEverydayAction,
   type HouseSnapshot,
   type HouseViewer,
 } from '../domain/house.js';
+import { utf8ByteLength } from '../text/utf8.js';
 import {
+  type ClassifyCapabilityInput,
   classifyCapability,
+  convertTemp,
   effectiveClimateLimits,
   isReadingThatMatters,
   matchesDoorWords,
@@ -16,6 +21,7 @@ import {
 } from './classify.js';
 import { doorActionsFor } from './doors.js';
 import {
+  MAX_PRIMARY_CONTROLS,
   normalizeHousePermissions,
   projectDevice,
   projectDeviceDetail,
@@ -609,5 +615,840 @@ describe('projection and viewer permissions', () => {
     expect(
       viewerCanActCapability(owner, climateCap, { kind: 'set_temperature', temperature: 25 }, limits),
     ).toBe(true);
+  });
+});
+
+describe('classification + projection together on mixed devices (fixes 1–10, 29–30)', () => {
+  function classifiedCap(
+    input: ClassifyCapabilityInput & {
+      id: string;
+      deviceId: string;
+      name: string;
+      sourceId?: string;
+      sourceTempUnit?: 'C' | 'F';
+      meta?: Partial<HouseCapability['meta']>;
+      state?: Partial<HouseCapability['state']>;
+    },
+  ): HouseCapability {
+    const cls = classifyCapability(input);
+    return {
+      id: input.id,
+      deviceId: input.deviceId,
+      kind: input.kind,
+      name: input.name,
+      available: true,
+      readOnly: cls.readOnly,
+      seenWith: cls.seenWith,
+      ...(cls.alsoSeenWith ? { alsoSeenWith: cls.alsoSeenWith } : {}),
+      actedWith: cls.actedWith,
+      ...(cls.modeActedWith ? { modeActedWith: cls.modeActedWith } : {}),
+      meta: {
+        deviceClass: input.entityDeviceClass ?? null,
+        unit: null,
+        min: null,
+        max: null,
+        step: null,
+        haDomain: input.haDomain ?? null,
+        doorKind: cls.doorKind,
+        isContact: cls.isContact,
+        needsClass: cls.needsClass,
+        needsCode: input.needsCode,
+        matter: true,
+        ...input.meta,
+      },
+      source: {
+        ...baseSource(input.id, input.entityId ?? null),
+        engine: input.engine,
+        sourceId: input.sourceId ?? 'hsr_ha1',
+        ...(input.sourceTempUnit ? { temperatureUnit: input.sourceTempUnit } : {}),
+      },
+      state: {
+        available: true,
+        stale: false,
+        lastChanged: NOW,
+        ...input.state,
+      },
+    };
+  }
+
+  it('enforces Technical intersection, owner device classes on all capabilities including readings, and room-name door contacts', () => {
+    const owner: HouseViewer = { role: 'owner' };
+    const techOnly: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, technical: true },
+    };
+    const doorsOnly: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, use: true, doors: true },
+    };
+    const techAndDoors: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, use: true, doors: true, technical: true },
+    };
+    const fullMember: HouseViewer = { role: 'member', permissions: { ...FULL_HOUSE_PERMISSIONS } };
+    const seeOnly: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true },
+    };
+
+    // 1. Mixed Technical device: sensor (technical), lock (technical+doors, owner act), camera (technical+cameras),
+    //    valve (owner), pulse switch (technical+doors, owner act).
+    const techDev: HouseDevice = {
+      id: 'hdv_tech_mixed',
+      placement: 'technical',
+      roomId: null,
+      name: 'Technical panel',
+      deviceClass: 'owner',
+      ownerSetClass: false,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: baseSource('dev_tech'),
+      capabilities: [
+        classifiedCap({
+          id: 'hcp_t_temp',
+          deviceId: 'hdv_tech_mixed',
+          kind: 'sensor',
+          haDomain: 'sensor',
+          entityDeviceClass: 'temperature',
+          engine: 'homeassistant',
+          placement: 'technical',
+          deviceClass: 'owner',
+          ownerSetClass: false,
+          name: 'Flow temp',
+          meta: { unit: '°C' },
+          state: { value: 34, unit: '°C' },
+        }),
+        classifiedCap({
+          id: 'hcp_t_lock',
+          deviceId: 'hdv_tech_mixed',
+          kind: 'lock',
+          haDomain: 'lock',
+          engine: 'homeassistant',
+          placement: 'technical',
+          deviceClass: 'owner',
+          ownerSetClass: false,
+          name: 'Cabinet lock',
+          state: { lockState: 'locked' },
+        }),
+        classifiedCap({
+          id: 'hcp_t_cam',
+          deviceId: 'hdv_tech_mixed',
+          kind: 'camera',
+          haDomain: 'camera',
+          engine: 'homeassistant',
+          placement: 'technical',
+          deviceClass: 'owner',
+          ownerSetClass: false,
+          name: 'Plant room cam',
+        }),
+        classifiedCap({
+          id: 'hcp_t_valve',
+          deviceId: 'hdv_tech_mixed',
+          kind: 'valve',
+          haDomain: 'valve',
+          engine: 'homeassistant',
+          placement: 'technical',
+          deviceClass: 'owner',
+          ownerSetClass: false,
+          name: 'Main shutoff',
+          state: { on: true },
+        }),
+        classifiedCap({
+          id: 'hcp_t_gate',
+          deviceId: 'hdv_tech_mixed',
+          kind: 'switch',
+          haDomain: 'switch',
+          entityId: 'switch.poort_relais',
+          engine: 'homeassistant',
+          placement: 'technical',
+          deviceClass: 'owner',
+          ownerSetClass: false,
+          name: 'Poort relais',
+        }),
+      ],
+    };
+
+    // 2. Room device explicitly marked "only me" (owner): even its temperature reading is owner-only.
+    const ownerMarked: HouseDevice = {
+      id: 'hdv_private',
+      placement: 'room',
+      roomId: 'hrm_garage',
+      name: 'Private safe sensor',
+      deviceClass: 'owner',
+      ownerSetClass: true,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: baseSource('dev_priv'),
+      capabilities: [
+        classifiedCap({
+          id: 'hcp_priv_temp',
+          deviceId: 'hdv_private',
+          kind: 'sensor',
+          haDomain: 'sensor',
+          entityDeviceClass: 'temperature',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'owner',
+          ownerSetClass: true,
+          name: 'Safe temp',
+          meta: { unit: '°C' },
+          state: { value: 19, unit: '°C' },
+        }),
+        classifiedCap({
+          id: 'hcp_priv_light',
+          deviceId: 'hdv_private',
+          kind: 'light',
+          haDomain: 'light',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'owner',
+          ownerSetClass: true,
+          name: 'Safe light',
+          state: { on: true },
+        }),
+      ],
+    };
+
+    // 3. Room device explicitly marked "door": every capability including readings requires `doors`.
+    const doorMarked: HouseDevice = {
+      id: 'hdv_door_marked',
+      placement: 'room',
+      roomId: 'hrm_hal',
+      name: 'Side entrance',
+      deviceClass: 'door',
+      ownerSetClass: true,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: baseSource('dev_door_marked'),
+      capabilities: [
+        classifiedCap({
+          id: 'hcp_dm_switch',
+          deviceId: 'hdv_door_marked',
+          kind: 'switch',
+          haDomain: 'switch',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'door',
+          ownerSetClass: true,
+          name: 'Side relay',
+        }),
+        classifiedCap({
+          id: 'hcp_dm_temp',
+          deviceId: 'hdv_door_marked',
+          kind: 'sensor',
+          haDomain: 'sensor',
+          entityDeviceClass: 'temperature',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'door',
+          ownerSetClass: true,
+          name: 'Side temp',
+          meta: { unit: '°C' },
+          state: { value: 16, unit: '°C' },
+        }),
+      ],
+    };
+
+    // 4. `opening` binary sensor in a room named Garage -> door contact (requires `doors`).
+    const openingInGarage: HouseDevice = {
+      id: 'hdv_garage_opening',
+      placement: 'room',
+      roomId: 'hrm_garage',
+      name: 'Side sensor',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: baseSource('dev_open'),
+      capabilities: [
+        classifiedCap({
+          id: 'hcp_garage_open',
+          deviceId: 'hdv_garage_opening',
+          kind: 'binary',
+          haDomain: 'binary_sensor',
+          entityDeviceClass: 'opening',
+          entityId: 'binary_sensor.contact_1',
+          roomName: 'Garage',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          name: 'Contact 1',
+          state: { contactOpen: false, on: false },
+        }),
+      ],
+    };
+
+    const snap: HouseSnapshot = {
+      houseId: 'hse_mix',
+      name: 'Thuis',
+      revision: 1,
+      temperatureUnit: 'C',
+      climateLimits: { minTemp: 17, maxTemp: 23 },
+      insideSensorIds: [],
+      groups: [
+        { id: 'hgp_1', name: 'Rooms', kind: 'rooms', position: 0, externalFloorId: null },
+        { id: 'hgp_t', name: 'Technical', kind: 'technical', position: 1, externalFloorId: null },
+      ],
+      rooms: [
+        { id: 'hrm_hal', groupId: 'hgp_1', name: 'Hal', icon: null, position: 0, externalAreaId: null },
+        { id: 'hrm_garage', groupId: 'hgp_1', name: 'Garage', icon: null, position: 1, externalAreaId: null },
+      ],
+      devices: [techDev, ownerMarked, doorMarked, openingInGarage],
+      scenes: [],
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [
+        {
+          sourceId: 'hsr_ha1',
+          engine: 'homeassistant',
+          connectionId: 'con_ha_secret',
+          name: 'Home Assistant',
+          since: NOW,
+        },
+        {
+          sourceId: 'hsr_victron_only',
+          engine: 'victron',
+          connectionId: 'con_vic_secret',
+          name: 'Victron GX',
+          since: NOW,
+        },
+      ],
+    };
+
+    // Technical-only member sees ONLY flow temp on techDev (not lock, camera, valve, or pulse gate).
+    const techForTechOnly = projectDevice(techDev, techOnly, { houseLimits: null });
+    expect(techForTechOnly?.allCapabilities.map((c) => c.id)).toEqual(['hcp_t_temp']);
+
+    // Doors-only member cannot see techDev at all (not found: no name, no class).
+    expect(projectDeviceDetail(snap, 'hdv_tech_mixed', doorsOnly)).toBeNull();
+    expect(projectOverview(snap, doorsOnly)?.doors?.some((d) => d.deviceId === 'hdv_tech_mixed')).toBe(false);
+
+    // Member with both technical + doors sees temp, lock, pulse gate — but acting stays owner-only!
+    const techForTechDoors = projectDevice(techDev, techAndDoors, { houseLimits: null });
+    expect(techForTechDoors?.allCapabilities.map((c) => c.id)).toEqual([
+      'hcp_t_temp',
+      'hcp_t_lock',
+      'hcp_t_gate',
+    ]);
+    expect(techForTechDoors?.allCapabilities.every((c) => !c.canAct)).toBe(true);
+
+    // Full member sees camera too, still not valve, and cannot act on any Technical control.
+    const techForFull = projectDevice(techDev, fullMember, { houseLimits: null });
+    expect(techForFull?.allCapabilities.map((c) => c.id)).toEqual([
+      'hcp_t_temp',
+      'hcp_t_lock',
+      'hcp_t_cam',
+      'hcp_t_gate',
+    ]);
+    expect(techForFull?.allCapabilities.every((c) => !c.canAct)).toBe(true);
+
+    // Owner sees all 5 and lock/pulse keep doorKind so they stay on house.door.
+    const techForOwner = projectDevice(techDev, owner, { houseLimits: null });
+    expect(techForOwner?.allCapabilities).toHaveLength(5);
+    expect(techForOwner?.allCapabilities.find((c) => c.id === 'hcp_t_lock')?.meta.doorKind).toBe('lock');
+    expect(techForOwner?.allCapabilities.find((c) => c.id === 'hcp_t_gate')?.meta.doorKind).toBe('pulse');
+    expect(techForOwner?.allCapabilities.find((c) => c.id === 'hcp_t_lock')?.canAct).toBe(true);
+
+    // Owner-marked device is "not found" even to a member with every permission (readings included).
+    expect(projectDeviceDetail(snap, 'hdv_private', fullMember)).toBeNull();
+    expect(projectRoom(snap, 'hrm_garage', fullMember)?.devices.some((d) => d.id === 'hdv_private')).toBe(
+      false,
+    );
+    expect(projectDeviceDetail(snap, 'hdv_private', owner)?.allReadings).toHaveLength(2);
+
+    // Door-marked device is "not found" without `doors` (even its temperature reading), visible with `doors`.
+    expect(projectDeviceDetail(snap, 'hdv_door_marked', seeOnly)).toBeNull();
+    expect(projectDeviceDetail(snap, 'hdv_door_marked', doorsOnly)?.allReadings.map((c) => c.id)).toEqual([
+      'hcp_dm_switch',
+      'hcp_dm_temp',
+    ]);
+
+    // Opening contact in Garage room requires `doors`.
+    expect(projectDeviceDetail(snap, 'hdv_garage_opening', seeOnly)).toBeNull();
+    expect(projectDeviceDetail(snap, 'hdv_garage_opening', doorsOnly)?.allReadings[0]?.meta.isContact).toBe(
+      true,
+    );
+
+    // Sources not answering projection: seeOnly sees NO devices on either source -> empty list!
+    expect(projectOverview(snap, seeOnly)?.sourcesNotAnswering).toEqual([]);
+    // doorsOnly sees HA devices -> hears about HA only, with connectionId stripped (null)!
+    expect(projectOverview(snap, doorsOnly)?.sourcesNotAnswering).toEqual([
+      {
+        sourceId: 'hsr_ha1',
+        engine: 'homeassistant',
+        connectionId: null,
+        name: 'Home Assistant',
+        since: NOW,
+      },
+    ]);
+    // Owner sees HA devices -> gets HA with its connectionId; still doesn't see source with 0 devices.
+    expect(projectOverview(snap, owner)?.sourcesNotAnswering).toEqual([
+      {
+        sourceId: 'hsr_ha1',
+        engine: 'homeassistant',
+        connectionId: 'con_ha_secret',
+        name: 'Home Assistant',
+        since: NOW,
+      },
+    ]);
+  });
+
+  it('enforces read-only Victron in rooms, owner-only HA domains (including unmapped), and refuses target change for see-only members (fix 5, 30)', () => {
+    const owner: HouseViewer = { role: 'owner' };
+    const fullMember: HouseViewer = { role: 'member', permissions: { ...FULL_HOUSE_PERMISSIONS } };
+    const noor: HouseViewer = { role: 'member', permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true } };
+
+    // Victron control placed in a room acts for nobody (not even owner!).
+    const victronRoomSwitch = classifiedCap({
+      id: 'hcp_vic_sw',
+      deviceId: 'hdv_vic',
+      kind: 'switch',
+      engine: 'victron',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: true,
+      name: 'Inverter switch',
+    });
+    expect(victronRoomSwitch.readOnly).toBe(true);
+    expect(victronRoomSwitch.actedWith).toBe('none');
+    expect(viewerCanActCapability(owner, victronRoomSwitch, { kind: 'turn_on' })).toBe(false);
+    expect(viewerCanActCapability(fullMember, victronRoomSwitch, { kind: 'turn_on' })).toBe(false);
+
+    // HA script, number, select, input_button, and unmapped domains stay owner-only.
+    for (const domain of [
+      'script',
+      'number',
+      'select',
+      'input_button',
+      'automation',
+      'remote',
+      'update',
+      'lawn_mower',
+      'vacuum',
+      'water_heater',
+      'humidifier',
+    ]) {
+      const cls = classifyCapability({
+        kind: domain === 'script' ? 'scene' : 'switch',
+        haDomain: domain,
+        engine: 'homeassistant',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: true,
+        name: `Test ${domain}`,
+      });
+      expect(cls.seenWith, `domain ${domain} seenWith`).toBe('owner');
+      expect(cls.actedWith, `domain ${domain} actedWith`).toBe('owner');
+    }
+
+    // Member with only `see` is refused a climate target change even within limits.
+    const therm = classifiedCap({
+      id: 'hcp_therm',
+      deviceId: 'hdv_therm',
+      kind: 'climate',
+      haDomain: 'climate',
+      engine: 'homeassistant',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Thermostat',
+      meta: { min: 10, max: 28, unit: '°C' },
+    });
+    const limits = effectiveClimateLimits(null, { minTemp: 17, maxTemp: 23 }, 10, 28);
+    expect(viewerCanActCapability(noor, therm, { kind: 'set_temperature', temperature: 20 }, limits)).toBe(
+      false,
+    );
+  });
+
+  it('keeps config/diagnostic/hidden controls out of rooms and pages huge rooms under 64 KiB (fix 6)', () => {
+    const owner: HouseViewer = { role: 'owner' };
+    // Build a room with 60 devices, each with 6 primary switches + 15 config/diagnostic switches & sensors.
+    const devices: HouseDevice[] = Array.from({ length: 60 }, (_, d) => {
+      const devId = `hdv_r_d${d}`;
+      const caps: HouseCapability[] = [];
+      for (let c = 0; c < 6; c++) {
+        caps.push(
+          classifiedCap({
+            id: `hcp_${d}_c${c}`,
+            deviceId: devId,
+            kind: 'switch',
+            haDomain: 'switch',
+            entityDeviceClass: 'outlet',
+            engine: 'homeassistant',
+            placement: 'room',
+            deviceClass: 'everyday',
+            ownerSetClass: false,
+            name: `Outlet ${c}`,
+            meta: { matter: true },
+          }),
+        );
+      }
+      for (let cfg = 0; cfg < 15; cfg++) {
+        caps.push(
+          classifiedCap({
+            id: `hcp_${d}_cfg${cfg}`,
+            deviceId: devId,
+            kind: 'button',
+            haDomain: 'number',
+            engine: 'homeassistant',
+            placement: 'room',
+            deviceClass: 'everyday',
+            ownerSetClass: false,
+            name: `Config register ${cfg}`,
+            meta: {
+              matter: isReadingThatMatters({
+                kind: 'button',
+                entityCategory: cfg % 2 === 0 ? 'config' : 'diagnostic',
+              }),
+            },
+          }),
+        );
+      }
+      return {
+        id: devId,
+        placement: 'room',
+        roomId: 'hrm_big',
+        name: `Switch bank ${d}`,
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        hidden: false,
+        available: true,
+        stale: false,
+        ambiguous: false,
+        missingSince: null,
+        gone: false,
+        climateLimits: null,
+        source: baseSource(`dev_${d}`),
+        capabilities: caps,
+      };
+    });
+
+    const snap: HouseSnapshot = {
+      houseId: 'hse_big_room',
+      name: 'Thuis',
+      revision: 1,
+      temperatureUnit: 'C',
+      climateLimits: null,
+      insideSensorIds: [],
+      groups: [{ id: 'hgp_1', name: 'Rooms', kind: 'rooms', position: 0, externalFloorId: null }],
+      rooms: [
+        { id: 'hrm_big', groupId: 'hgp_1', name: 'Big Room', icon: null, position: 0, externalAreaId: null },
+      ],
+      devices,
+      scenes: [],
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [],
+    };
+
+    const page1 = projectRoom(snap, 'hrm_big', owner);
+    expect(page1).not.toBeNull();
+    // Every device shows at most MAX_PRIMARY_CONTROLS (4), keeping config/diagnostic settings in extraReadingCount!
+    for (const dev of page1?.devices ?? []) {
+      expect(dev.capabilities.length).toBeLessThanOrEqual(MAX_PRIMARY_CONTROLS);
+      expect(dev.capabilities.every((c) => c.meta.matter !== false)).toBe(true);
+      expect(dev.extraReadingCount).toBe(17); // 2 overflow primary controls + 15 config/diagnostic
+    }
+    expect(page1?.totalDevices).toBe(60);
+    expect(page1?.nextCursor).toBeTruthy();
+    const page1Bytes = utf8ByteLength(JSON.stringify(page1));
+    expect(page1Bytes).toBeLessThan(64 * 1024);
+
+    // More detail (`house.device`) still exposes all 21 capabilities (controls + config/diagnostic).
+    const detail = projectDeviceDetail(snap, 'hdv_r_d0', owner);
+    expect(detail?.totalReadings).toBe(21);
+  });
+
+  it('handles Fahrenheit schemas, unit-safe climate limits, cross-unit conversion, room/technical status lines, and door device tiles (fixes 8–10)', () => {
+    // Fahrenheit schemas validate cleanly.
+    expect(HouseClimateLimits.parse({ minTemp: 64, maxTemp: 75 })).toEqual({ minTemp: 64, maxTemp: 75 });
+    expect(HouseEverydayAction.parse({ kind: 'set_temperature', temperature: 72 })).toEqual({
+      kind: 'set_temperature',
+      temperature: 72,
+    });
+
+    // effectiveClimateLimits converts Celsius device bounds (10..28°C -> 50..82.4°F) before merging with 64..74°F.
+    const mergedF = effectiveClimateLimits(null, { minTemp: 64, maxTemp: 74 }, 10, 28, {
+      houseUnit: 'F',
+      capabilityUnit: 'C',
+    });
+    expect(mergedF).toEqual({ minTemp: 64, maxTemp: 74 });
+    expect(convertTemp(20, 'C', 'F')).toBe(68);
+    expect(convertTemp(68, 'F', 'C')).toBe(20);
+
+    const owner: HouseViewer = { role: 'owner' };
+    const snap: HouseSnapshot = {
+      houseId: 'hse_f',
+      name: 'Lake House',
+      revision: 1,
+      temperatureUnit: 'F',
+      timeZone: 'UTC',
+      climateLimits: { minTemp: 64, maxTemp: 74 },
+      insideSensorIds: ['hcp_c_temp'],
+      groups: [
+        { id: 'hgp_1', name: 'Rooms', kind: 'rooms', position: 0, externalFloorId: null },
+        { id: 'hgp_t', name: 'Technical', kind: 'technical', position: 1, externalFloorId: null },
+      ],
+      rooms: [
+        { id: 'hrm_ev', groupId: 'hgp_1', name: 'Laadpaal', icon: null, position: 0, externalAreaId: null },
+        { id: 'hrm_irr', groupId: 'hgp_1', name: 'Irrigatie', icon: null, position: 1, externalAreaId: null },
+        { id: 'hrm_hal', groupId: 'hgp_1', name: 'Hal', icon: null, position: 2, externalAreaId: null },
+      ],
+      devices: [
+        // Celsius source sensor inside a Fahrenheit house -> converted to 68°F!
+        {
+          id: 'hdv_ev',
+          placement: 'room',
+          roomId: 'hrm_ev',
+          name: 'Charger',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('ev'), temperatureUnit: 'C' },
+          capabilities: [
+            classifiedCap({
+              id: 'hcp_ev_state',
+              deviceId: 'hdv_ev',
+              kind: 'sensor',
+              haDomain: 'sensor',
+              engine: 'homeassistant',
+              placement: 'room',
+              deviceClass: 'everyday',
+              ownerSetClass: false,
+              name: 'Status',
+              state: { value: 'Charging' },
+            }),
+            classifiedCap({
+              id: 'hcp_ev_power',
+              deviceId: 'hdv_ev',
+              kind: 'energy',
+              haDomain: 'sensor',
+              entityDeviceClass: 'power',
+              engine: 'homeassistant',
+              placement: 'room',
+              deviceClass: 'everyday',
+              ownerSetClass: false,
+              name: 'Power',
+              meta: { unit: 'W' },
+              state: { value: 7400, powerW: 7400, unit: 'W' },
+            }),
+            classifiedCap({
+              id: 'hcp_c_temp',
+              deviceId: 'hdv_ev',
+              kind: 'sensor',
+              haDomain: 'sensor',
+              entityDeviceClass: 'temperature',
+              engine: 'homeassistant',
+              placement: 'room',
+              deviceClass: 'everyday',
+              ownerSetClass: false,
+              name: 'Sensor C',
+              sourceTempUnit: 'C',
+              meta: { unit: '°C' },
+              state: { value: 20, unit: '°C' },
+            }),
+          ],
+        },
+        // Watering room with no lights -> "Off since 06:35"
+        {
+          id: 'hdv_irr',
+          placement: 'room',
+          roomId: 'hrm_irr',
+          name: 'Watering',
+          deviceClass: 'owner',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: baseSource('irr'),
+          capabilities: [
+            classifiedCap({
+              id: 'hcp_irr_valve',
+              deviceId: 'hdv_irr',
+              kind: 'valve',
+              haDomain: 'valve',
+              engine: 'homeassistant',
+              placement: 'room',
+              deviceClass: 'owner',
+              ownerSetClass: false,
+              name: 'Main valve',
+              state: { on: false, lastChanged: '2026-12-03T06:35:00.000Z' },
+            }),
+          ],
+        },
+        // Door device pinned as a `device` tile in For you -> carries doorKind + doorActions!
+        {
+          id: 'hdv_lock_hal',
+          placement: 'room',
+          roomId: 'hrm_hal',
+          name: 'Voordeur',
+          deviceClass: 'door',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: baseSource('lock'),
+          capabilities: [
+            classifiedCap({
+              id: 'hcp_lock_hal',
+              deviceId: 'hdv_lock_hal',
+              kind: 'lock',
+              haDomain: 'lock',
+              engine: 'homeassistant',
+              placement: 'room',
+              deviceClass: 'door',
+              ownerSetClass: false,
+              name: 'Voordeur',
+              state: { lockState: 'locked' },
+            }),
+          ],
+        },
+        // Technical devices -> short statuses ("Heat pump on", "Floor heating 93.2°")
+        {
+          id: 'hdv_hp',
+          placement: 'technical',
+          roomId: null,
+          name: 'Heat pump',
+          deviceClass: 'owner',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: baseSource('hp'),
+          capabilities: [
+            classifiedCap({
+              id: 'hcp_hp_run',
+              deviceId: 'hdv_hp',
+              kind: 'binary',
+              haDomain: 'binary_sensor',
+              entityDeviceClass: 'running',
+              engine: 'homeassistant',
+              placement: 'technical',
+              deviceClass: 'owner',
+              ownerSetClass: false,
+              name: 'Compressor',
+              state: { on: true },
+            }),
+          ],
+        },
+        {
+          id: 'hdv_floor',
+          placement: 'technical',
+          roomId: null,
+          name: 'Floor heating',
+          deviceClass: 'owner',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('floor'), temperatureUnit: 'F' },
+          capabilities: [
+            classifiedCap({
+              id: 'hcp_floor_temp',
+              deviceId: 'hdv_floor',
+              kind: 'sensor',
+              haDomain: 'sensor',
+              entityDeviceClass: 'temperature',
+              engine: 'homeassistant',
+              placement: 'technical',
+              deviceClass: 'owner',
+              ownerSetClass: false,
+              name: 'Supply',
+              sourceTempUnit: 'F',
+              meta: { unit: '°F' },
+              state: { value: 94, unit: '°F' },
+            }),
+          ],
+        },
+      ],
+      scenes: [],
+      outsideWeather: { temp: 10, unit: 'C', condition: 'Clear', source: 'whombat' },
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [],
+    };
+
+    const overview = projectOverview(snap, owner, [
+      { kind: 'room', roomId: 'hrm_ev' },
+      { kind: 'device', deviceId: 'hdv_lock_hal' },
+      { kind: 'technical' },
+    ]);
+    expect(overview?.temperatureUnit).toBe('F');
+    expect(overview?.summary.insideTemp).toEqual({ value: 68, unit: 'F', stale: false });
+    expect(overview?.summary.outsideWeather?.temp).toBe(50);
+    expect(overview?.summary.outsideWeather?.unit).toBe('F');
+
+    const evRoom = overview?.groups[0]?.rooms.find((r) => r.id === 'hrm_ev');
+    expect(evRoom?.statusText).toBe('Charging · 7.4 kW');
+    expect(evRoom?.temperature).toBe(68);
+    expect(evRoom?.tempUnit).toBe('F');
+
+    const irrRoom = overview?.groups[0]?.rooms.find((r) => r.id === 'hrm_irr');
+    expect(irrRoom?.statusText).toBe('Off since 06:35');
+
+    // Technical section + tile carry short statuses.
+    expect(overview?.technical?.map((t) => t.statusText)).toEqual(['Heat pump on', 'Floor heating 94°']);
+    const techTile = overview?.forYou.find((t) => t.kind === 'technical');
+    expect(techTile?.kind === 'technical' && techTile.statuses?.map((s) => s.statusText)).toEqual([
+      'Heat pump on',
+      'Floor heating 94°',
+    ]);
+
+    // Device tile for a door capability carries doorKind and doorActions!
+    const doorDeviceTile = overview?.forYou.find((t) => t.kind === 'device');
+    expect(doorDeviceTile).toMatchObject({
+      kind: 'device',
+      deviceId: 'hdv_lock_hal',
+      doorKind: 'lock',
+      doorActions: [
+        { kind: 'lock', asksFirst: false },
+        { kind: 'unlock', asksFirst: true },
+      ],
+    });
   });
 });

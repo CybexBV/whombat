@@ -1,22 +1,30 @@
 /**
  * Central coordinator for Whombat House on one server instance (`houseServiceFor(services)`):
  * - owns the Home Assistant bridge engine and the read-only Victron engine;
+ * - subscribes to connection lifecycle events so removed or disabled HA/Victron connections immediately
+ *   mark their sources not answering and refresh House;
  * - tracks per-session watched rooms (`house.watch`), attaching/detaching per-room HA subscriptions
- *   on the shared live socket without disturbing triggers or base subscriptions;
- * - throttles and projects live `house.update` frames (~1 frame/sec) and emits `house.reset` frames
- *   on the ephemeral `house:<burrowId>` topic;
+ *   on the shared live socket without disturbing triggers or base subscriptions, and guarding against
+ *   sessions closing mid-watch;
+ * - shares ONE snapshot load per update trigger across all subscribed sessions, emitting compact
+ *   diffed `house.update` frames (~1 frame/sec, well under 64 KiB) and `house.reset` frames on
+ *   `house:<burrowId>`;
  * - triggers debounced registry syncs via a registered sync handler.
  */
 import {
   type HouseOverview,
+  type HouseSnapshot,
   type HouseSummaryLine,
   type HouseViewer,
+  type HouseWatchedRoomUpdate,
   projectOverview,
   projectRoom,
   type RealtimeEventOf,
   topics,
+  utf8ByteLength,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
+import { onConnectionLifecycle } from '../connections/lifecycle';
 import {
   catalogConnections,
   houseCapabilities,
@@ -32,17 +40,31 @@ import { VictronHouseEngine, type VictronReader } from './victron-engine';
 
 /** Minimum interval between live `house.update` frames per burrow / session (~1 frame/sec). */
 export const HOUSE_FRAME_THROTTLE_MS = 1_000;
+/** Soft byte budget for a live `house.update` frame (safely below the 64 KiB session frame limit). */
+const HOUSE_LIVE_FRAME_MAX_BYTES = 52 * 1024;
 
 interface WatchEntry {
   burrowId: string;
   roomId: string;
 }
 
+interface SessionFrameState {
+  revision: number;
+  watchedRoomId: string | null;
+  watchedDeviceHashes: Map<string, string>;
+  doorsHash: string;
+  technicalHash: string;
+  sourcesHash: string;
+}
+
 export type SnapshotLoader = (
   services: Services,
   burrowId: string,
-  options?: { resolveCausesForRoomId?: string | null },
-) => Promise<import('@whombat/core').HouseSnapshot | null>;
+  options?: {
+    resolveCausesForRoomId?: string | null;
+    resolveCausesForRoomIds?: readonly string[];
+  },
+) => Promise<HouseSnapshot | null>;
 
 export class HouseService {
   readonly ha: HomeAssistantBridgeEngine;
@@ -57,9 +79,16 @@ export class HouseService {
   >();
   /** sessionKey → timestamp of last delivered `house.update` frame (per-session throttle). */
   readonly #sessionLastFrame = new Map<string, number>();
+  /** sessionKey → digests of last delivered sections for compact live frames. */
+  readonly #sessionFrameState = new Map<string, SessionFrameState>();
+  /** Trigger event object → shared snapshot load promise (one DB read per update trigger across all sessions). */
+  readonly #triggerSnapshots = new WeakMap<object, Promise<HouseSnapshot | null>>();
+  /** In-memory sourceId → burrowId cache so live HA state updates need zero DB queries to schedule frames. */
+  readonly #sourceBurrows = new Map<string, string>();
 
   #syncHandler: ((sourceId: string) => Promise<void>) | null = null;
   #snapshotLoader: SnapshotLoader | null = null;
+  #stopConnLifecycle: (() => void) | null = null;
   #closed = false;
 
   constructor(
@@ -69,7 +98,7 @@ export class HouseService {
     this.ha = new HomeAssistantBridgeEngine(services, {
       debounceMs: options.debounceMs,
       onStateChanged: (sourceId) => {
-        void this.#onSourceStateChanged(sourceId);
+        void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
         if (this.#closed || !this.#syncHandler) return;
@@ -81,10 +110,20 @@ export class HouseService {
         });
       },
       onHealthChanged: (sourceId) => {
-        void this.#onSourceStateChanged(sourceId);
+        void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
     });
     this.victron = new VictronHouseEngine(services, options.victronReader);
+
+    this.#stopConnLifecycle = onConnectionLifecycle(services, (event) => {
+      if (event.type === 'tiers' || this.#closed) return;
+      void this.#onConnectionLifecycle(event.type, event.connectionId).catch((err) => {
+        this.services.log.warn(
+          { connectionId: event.connectionId, err: err instanceof Error ? err.message : String(err) },
+          'house connection lifecycle handler failed',
+        );
+      });
+    });
   }
 
   /** Registers the commit-pipeline sync handler and snapshot builder (wired once by `house/index.ts`). */
@@ -97,6 +136,54 @@ export class HouseService {
     if (kind === 'homeassistant') return this.ha;
     if (kind === 'victron') return this.victron;
     return null;
+  }
+
+  async #onConnectionLifecycle(type: 'removed' | 'credential', connectionId: string): Promise<void> {
+    if (this.#closed) return;
+    // Check both DB and in-memory engines because ON DELETE SET NULL may already have cleared `connection_id`.
+    const haTracked = this.ha.sourcesByConnectionId(connectionId);
+    const vicTracked = this.victron.sourcesByConnectionId(connectionId);
+    const trackedIds = [...new Set([...haTracked, ...vicTracked])];
+
+    const dbRowsByConn = await this.services.db
+      .select()
+      .from(houseSources)
+      .where(eq(houseSources.connectionId, connectionId));
+    const dbRowsByTracked =
+      trackedIds.length > 0
+        ? await this.services.db.select().from(houseSources).where(inArray(houseSources.id, trackedIds))
+        : [];
+
+    const affected = new Map<string, (typeof dbRowsByConn)[number]>();
+    for (const r of [...dbRowsByConn, ...dbRowsByTracked]) affected.set(r.id, r);
+    if (affected.size === 0 && trackedIds.length === 0) return;
+
+    let active = false;
+    if (type !== 'removed') {
+      const [conn] = await this.services.db
+        .select({ status: catalogConnections.status })
+        .from(catalogConnections)
+        .where(eq(catalogConnections.id, connectionId));
+      active = conn?.status === 'active';
+    }
+
+    if (!active) {
+      for (const sid of haTracked) this.ha.markDisconnected(sid);
+      for (const sid of vicTracked) this.victron.markDisconnected(sid);
+      for (const src of affected.values()) {
+        if (src.engine === 'homeassistant') {
+          this.ha.markDisconnected(src.id, src.name, src.connectionId);
+        } else if (src.engine === 'victron') {
+          this.victron.markDisconnected(src.id, src.name, src.connectionId);
+        }
+      }
+    }
+
+    const burrows = new Set([...affected.values()].map((s) => s.burrowId));
+    for (const burrowId of burrows) {
+      await this.refreshBurrow(burrowId);
+      this.scheduleUpdate(burrowId);
+    }
   }
 
   /** Attaches all active sources for a burrow and refreshes base + watched-room subscriptions. */
@@ -142,22 +229,30 @@ export class HouseService {
     }
 
     for (const src of sources) {
-      if (src.engine === 'homeassistant' && src.connectionId) {
+      this.#sourceBurrows.set(src.id, burrowId);
+      if (src.engine === 'homeassistant') {
+        if (!src.connectionId) {
+          this.ha.markDisconnected(src.id, src.name, null);
+          continue;
+        }
         const [conn] = await this.services.db
           .select()
           .from(catalogConnections)
           .where(eq(catalogConnections.id, src.connectionId));
         if (conn?.status !== 'active') {
-          this.ha.detachSource(src.id);
+          this.ha.markDisconnected(src.id, src.name, src.connectionId);
           continue;
         }
-        this.ha.attachSource(src.id, conn, src.name);
+        this.ha.attachSource(src.id, conn, src.name, {
+          weatherEntityId: src.weatherEntityId,
+          temperatureUnit: src.temperatureUnit,
+        });
 
         // Compute base subscription entities: lights, room summary temps/humidity, doors + contacts,
         // Technical entities, inside sensors, For you device entities, and HA weather fallback.
         const baseEntities: string[] = [];
         const roomEntityMap = new Map<string, string[]>();
-        const weatherEid = this.ha.weatherEntityIdOf(src.id);
+        const weatherEid = this.ha.weatherEntityIdOf(src.id) ?? src.weatherEntityId;
         if (weatherEid) baseEntities.push(weatherEid);
 
         for (const cap of caps) {
@@ -195,7 +290,19 @@ export class HouseService {
           if (entities.length > 0) this.ha.watchRoom(src.id, conn, roomId, entities);
           else this.ha.unwatchRoom(src.id, roomId);
         }
-      } else if (src.engine === 'victron' && src.connectionId) {
+      } else if (src.engine === 'victron') {
+        if (!src.connectionId) {
+          this.victron.markDisconnected(src.id, src.name, null);
+          continue;
+        }
+        const [conn] = await this.services.db
+          .select({ status: catalogConnections.status })
+          .from(catalogConnections)
+          .where(eq(catalogConnections.id, src.connectionId));
+        if (conn?.status !== 'active') {
+          this.victron.markDisconnected(src.id, src.name, src.connectionId);
+          continue;
+        }
         void this.victron.refresh(src.id, src.connectionId);
       }
     }
@@ -208,18 +315,32 @@ export class HouseService {
       .from(houseSources)
       .where(eq(houseSources.burrowId, burrowId));
     for (const s of sources) {
+      this.#sourceBurrows.delete(s.id);
       if (s.engine === 'homeassistant') this.ha.detachSource(s.id);
       else if (s.engine === 'victron') this.victron.detachSource(s.id);
     }
   }
 
-  /** Updates which room a session currently watches (`house.watch`). */
-  async setWatch(sessionKey: string, burrowId: string, roomId: string | null): Promise<void> {
+  /** Updates which room a session currently watches (`house.watch`), guarding against mid-watch disconnects. */
+  async setWatch(
+    sessionKey: string,
+    burrowId: string,
+    roomId: string | null,
+    opts?: { isClosed?: () => boolean },
+  ): Promise<void> {
+    if (this.#closed || opts?.isClosed?.()) {
+      this.clearSession(sessionKey);
+      return;
+    }
     const prev = this.#watches.get(sessionKey);
     if (!roomId) {
       this.#watches.delete(sessionKey);
     } else {
       this.#watches.set(sessionKey, { burrowId, roomId });
+    }
+    // Switching rooms resets per-session throttle so the newly watched room updates promptly.
+    if (prev?.roomId !== roomId) {
+      this.#sessionLastFrame.delete(sessionKey);
     }
 
     // Release previous room subscription if no remaining session watches it.
@@ -231,13 +352,21 @@ export class HouseService {
     }
 
     if (roomId) {
+      if (this.#closed || opts?.isClosed?.()) {
+        this.clearSession(sessionKey);
+        return;
+      }
       await this.#watchRoomInBurrow(burrowId, roomId);
+      if (this.#closed || opts?.isClosed?.()) {
+        this.clearSession(sessionKey);
+      }
     }
   }
 
-  /** Clears a disconnecting session's watched room and throttle bookkeeping. */
+  /** Clears a disconnecting session's watched room, compact frame cache, and throttle bookkeeping. */
   clearSession(sessionKey: string): void {
     this.#sessionLastFrame.delete(sessionKey);
+    this.#sessionFrameState.delete(sessionKey);
     const prev = this.#watches.get(sessionKey);
     if (!prev) return;
     this.#watches.delete(sessionKey);
@@ -255,12 +384,21 @@ export class HouseService {
     return entry && entry.burrowId === burrowId ? entry.roomId : null;
   }
 
+  #isRoomWatched(burrowId: string, roomId: string): boolean {
+    if (this.#closed) return false;
+    for (const w of this.#watches.values()) {
+      if (w.burrowId === burrowId && w.roomId === roomId) return true;
+    }
+    return false;
+  }
+
   async #watchRoomInBurrow(burrowId: string, roomId: string): Promise<void> {
+    if (!this.#isRoomWatched(burrowId, roomId)) return;
     const [house] = await this.services.db
       .select({ id: houses.id })
       .from(houses)
       .where(eq(houses.burrowId, burrowId));
-    if (!house) return;
+    if (!house || !this.#isRoomWatched(burrowId, roomId)) return;
     const sources = await this.services.db
       .select()
       .from(houseSources)
@@ -271,7 +409,7 @@ export class HouseService {
           eq(houseSources.enabled, true),
         ),
       );
-    if (sources.length === 0) return;
+    if (sources.length === 0 || !this.#isRoomWatched(burrowId, roomId)) return;
 
     const roomDevices = await this.services.db
       .select()
@@ -284,12 +422,13 @@ export class HouseService {
         ),
       );
     const activeIds = new Set(roomDevices.filter((d) => !d.hidden && !d.goneAt).map((d) => d.id));
-    if (activeIds.size === 0) return;
+    if (activeIds.size === 0 || !this.#isRoomWatched(burrowId, roomId)) return;
 
     const caps = await this.services.db
       .select()
       .from(houseCapabilities)
       .where(eq(houseCapabilities.houseId, house.id));
+    if (!this.#isRoomWatched(burrowId, roomId)) return;
 
     for (const src of sources) {
       if (!src.connectionId) continue;
@@ -297,6 +436,11 @@ export class HouseService {
         .select()
         .from(catalogConnections)
         .where(eq(catalogConnections.id, src.connectionId));
+      // Final check right before subscribing so a session closing during DB awaits leaves no subscription.
+      if (!this.#isRoomWatched(burrowId, roomId)) {
+        this.ha.unwatchRoom(src.id, roomId);
+        return;
+      }
       if (conn?.status !== 'active') continue;
       const entities = caps
         .filter((c) => c.sourceId === src.id && activeIds.has(c.deviceId) && c.entityId)
@@ -345,8 +489,9 @@ export class HouseService {
   /** Emits an ephemeral `house.reset` frame on the `house:<burrowId>` topic when house structure changes. */
   emitReset(burrowId: string, revision: number): void {
     if (this.#closed) return;
-    // Resetting clears per-session throttle so the next update after reset goes out promptly.
+    // Resetting clears per-session throttle and compact diff baselines so the next frame sends a clean state.
     this.#sessionLastFrame.clear();
+    this.#sessionFrameState.clear();
     this.services.bus.publish({
       topic: topics.house(burrowId),
       event: { type: 'house.reset', revision },
@@ -389,7 +534,8 @@ export class HouseService {
   }
 
   #publishUpdateTrigger(burrowId: string): void {
-    // Placeholder event on the bus: `SessionEventLog` replaces it with a per-session projected frame at send time.
+    // Placeholder event on the bus: `SessionEventLog` passes this exact event object to `projectLiveFrame`
+    // so every subscribed session shares ONE snapshot load and projects its own compact frame.
     const empty: RealtimeEventOf<'house.update'> = {
       type: 'house.update',
       revision: 1,
@@ -402,10 +548,6 @@ export class HouseService {
         needsLookCount: null,
       },
       rooms: [],
-      watchedRoom: null,
-      doors: null,
-      technical: null,
-      sourcesNotAnswering: [],
     };
     this.services.bus.publish({
       topic: topics.house(burrowId),
@@ -416,14 +558,45 @@ export class HouseService {
     });
   }
 
+  #loadSharedSnapshot(
+    burrowId: string,
+    watchedRoomId: string | null,
+    triggerEvent?: object,
+  ): Promise<HouseSnapshot | null> {
+    if (!this.#snapshotLoader) return Promise.resolve(null);
+    if (triggerEvent) {
+      let cached = this.#triggerSnapshots.get(triggerEvent);
+      if (!cached) {
+        const allWatched = new Set<string>();
+        if (watchedRoomId) allWatched.add(watchedRoomId);
+        for (const w of this.#watches.values()) {
+          if (w.burrowId === burrowId) allWatched.add(w.roomId);
+        }
+        cached = this.#snapshotLoader(this.services, burrowId, {
+          resolveCausesForRoomIds: [...allWatched],
+        });
+        this.#triggerSnapshots.set(triggerEvent, cached);
+      }
+      return cached;
+    }
+    return this.#snapshotLoader(this.services, burrowId, {
+      resolveCausesForRoomId: watchedRoomId,
+    });
+  }
+
   /**
-   * Projects a `house.update` frame for one receiving session at send time using the viewer's current
-   * permissions and that session's currently watched room (`house.watch`).
+   * Projects a compact `house.update` frame for one receiving session at send time using the viewer's
+   * current permissions and that session's currently watched room (`house.watch`).
+   *
+   * When `triggerEvent` is supplied (the bus event object shared across every session in `deliver()`),
+   * all sessions share a single `loadHouseSnapshot` read. Unchanged `doors`, `technical`, and
+   * `sourcesNotAnswering` sections are omitted, and `watchedRoom` carries only changed/removed devices.
    */
   async projectLiveFrame(
     burrowId: string,
     viewer: HouseViewer,
     sessionKey?: string,
+    triggerEvent?: object,
   ): Promise<RealtimeEventOf<'house.update'> | null> {
     if (this.#closed || !this.#snapshotLoader) return null;
     if (sessionKey) {
@@ -434,47 +607,126 @@ export class HouseService {
     }
 
     const watchedRoomId = this.watchedRoomFor(sessionKey, burrowId);
-    const snapshot = await this.#snapshotLoader(this.services, burrowId, {
-      resolveCausesForRoomId: watchedRoomId,
-    });
+    const snapshot = await this.#loadSharedSnapshot(burrowId, watchedRoomId, triggerEvent);
     if (!snapshot) return null;
 
     const overview: HouseOverview | null = projectOverview(snapshot, viewer, []);
     if (!overview) return null;
 
     const rooms = overview.groups.flatMap((g) => g.rooms);
-    const watchedRoom = watchedRoomId ? projectRoom(snapshot, watchedRoomId, viewer) : null;
+    const prevRaw = sessionKey ? this.#sessionFrameState.get(sessionKey) : undefined;
+    const prev = prevRaw && prevRaw.revision === overview.revision ? prevRaw : undefined;
 
-    return {
+    const doorsHash = JSON.stringify(overview.doors);
+    const technicalHash = JSON.stringify(overview.technical);
+    const sourcesHash = JSON.stringify(overview.sourcesNotAnswering);
+
+    const includeDoors = !prev || prev.doorsHash !== doorsHash;
+    const includeTechnical = !prev || prev.technicalHash !== technicalHash;
+    const includeSources = !prev || prev.sourcesHash !== sourcesHash;
+
+    let watchedRoom: HouseWatchedRoomUpdate | null | undefined;
+    let nextWatchedHashes = new Map<string, string>();
+    let nextWatchedRoomId: string | null = null;
+
+    if (watchedRoomId) {
+      const detail = projectRoom(snapshot, watchedRoomId, viewer);
+      if (detail) {
+        nextWatchedRoomId = detail.room.id;
+        nextWatchedHashes = new Map(detail.devices.map((d) => [d.id, JSON.stringify(d)]));
+        if (!prev || prev.watchedRoomId !== detail.room.id) {
+          watchedRoom = {
+            room: detail.room,
+            devices: detail.devices,
+            full: true,
+          };
+        } else {
+          const changedDevices = detail.devices.filter(
+            (d) => prev.watchedDeviceHashes.get(d.id) !== nextWatchedHashes.get(d.id),
+          );
+          const removedDeviceIds = [...prev.watchedDeviceHashes.keys()].filter(
+            (id) => !nextWatchedHashes.has(id),
+          );
+          watchedRoom = {
+            room: detail.room,
+            devices: changedDevices,
+            ...(removedDeviceIds.length > 0 ? { removedDeviceIds } : {}),
+          };
+        }
+      } else {
+        watchedRoom = null;
+      }
+    } else if (prev?.watchedRoomId !== null && prev !== undefined) {
+      watchedRoom = null;
+    }
+
+    const frame: RealtimeEventOf<'house.update'> = {
       type: 'house.update',
       revision: overview.revision,
       summary: overview.summary,
       rooms,
-      watchedRoom,
-      doors: overview.doors,
-      technical: overview.technical,
-      sourcesNotAnswering: overview.sourcesNotAnswering,
+      ...(watchedRoom !== undefined ? { watchedRoom } : {}),
+      ...(includeDoors ? { doors: overview.doors } : {}),
+      ...(includeTechnical ? { technical: overview.technical } : {}),
+      ...(includeSources ? { sourcesNotAnswering: overview.sourcesNotAnswering } : {}),
     };
+
+    // Guard total encoded frame size well below the 64 KiB control message limit.
+    if (frame.watchedRoom && frame.watchedRoom.devices.length > 0) {
+      while (
+        frame.watchedRoom.devices.length > 0 &&
+        utf8ByteLength(JSON.stringify(frame)) > HOUSE_LIVE_FRAME_MAX_BYTES
+      ) {
+        const dropped = frame.watchedRoom.devices.pop();
+        if (dropped) nextWatchedHashes.delete(dropped.id);
+        frame.watchedRoom.full = false;
+      }
+    }
+
+    if (sessionKey) {
+      this.#sessionFrameState.set(sessionKey, {
+        revision: overview.revision,
+        watchedRoomId: nextWatchedRoomId,
+        watchedDeviceHashes: nextWatchedHashes,
+        doorsHash,
+        technicalHash,
+        sourcesHash,
+      });
+    }
+
+    return frame;
   }
 
   async #onSourceStateChanged(sourceId: string): Promise<void> {
     if (this.#closed) return;
+    const cached = this.#sourceBurrows.get(sourceId);
+    if (cached) {
+      this.scheduleUpdate(cached);
+      return;
+    }
     const [src] = await this.services.db
       .select({ burrowId: houseSources.burrowId })
       .from(houseSources)
       .where(eq(houseSources.id, sourceId));
-    if (src) this.scheduleUpdate(src.burrowId);
+    if (src && !this.#closed) {
+      this.#sourceBurrows.set(sourceId, src.burrowId);
+      this.scheduleUpdate(src.burrowId);
+    }
   }
 
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#stopConnLifecycle?.();
+    this.#stopConnLifecycle = null;
     for (const st of this.#emitState.values()) {
       if (st.timer) clearTimeout(st.timer);
     }
     this.#emitState.clear();
     this.#watches.clear();
     this.#sessionLastFrame.clear();
+    this.#sessionFrameState.clear();
+    this.#sourceBurrows.clear();
     this.ha.close();
     this.victron.close();
   }

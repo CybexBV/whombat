@@ -1,5 +1,5 @@
 {
-  "id": "64be1854-0085-4a00-a715-e3265926b94d",
+  "id": "c6aaefe1-3b65-40e2-abaa-161c4f9c629b",
   "prevId": "4d9fd5ab-7780-4d42-922b-1c695f6d6c94",
   "version": "7",
   "dialect": "postgresql",
@@ -22640,6 +22640,19 @@
           "notNull": true,
           "default": true
         },
+        "temperature_unit": {
+          "name": "temperature_unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'C'"
+        },
+        "weather_entity_id": {
+          "name": "weather_entity_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "discovered_areas": {
           "name": "discovered_areas",
           "type": "jsonb",
@@ -22774,6 +22787,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 1
+        },
+        "temperature_unit": {
+          "name": "temperature_unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'C'"
         },
         "inside_sensor_ids": {
           "name": "inside_sensor_ids",

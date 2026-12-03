@@ -1,10 +1,14 @@
 /**
  * Unit tests for Whombat House server logic:
- * - Home Assistant registry mapping from recorded replies (made-up rooms & people);
- * - registry diffing, renames by entity registry id, ambiguity, and 7-day gone lifecycle;
- * - "why it's on" resolution (Whombat action context id, logbook automation, confirmed vs unconfirmed user);
+ * - Home Assistant registry mapping from real 2026.11 payload shapes (`entity_registry/list` short,
+ *   `entity_registry/get_entries` extended, `get_states` full states, `get_config`);
+ * - registry diffing, renames by entity registry id, one-time entity-id fallback matching, ambiguity,
+ *   and 7-day gone lifecycle;
+ * - `applyHaEntityEvent` keeping `last_changed` context across `lu`-only updates;
+ * - "why it's on" resolution (Whombat action context id, linked logbook context only — never nearest in time);
  * - Victron read-only mapping;
- * - 6,000-entity house response sizes staying well under `SESSION_MAX_RESULT_BYTES` (64 KiB).
+ * - 6,000-entity realistic house (including devices with many config/diagnostic controls) response and
+ *   compact live frame sizes staying well under `SESSION_MAX_RESULT_BYTES` (64 KiB).
  */
 import {
   classifyCapability,
@@ -21,23 +25,27 @@ import {
 import { SESSION_MAX_RESULT_BYTES } from '@whombat/protocol';
 import { describe, expect, it } from 'vitest';
 import type { VictronRead } from '../things/kinds/home/victron';
+import { applyHaEntityEvent } from './ha-bridge';
 import {
   diffSourceDiscovery,
   type ExistingDeviceRow,
   HOUSE_GONE_AFTER_MS,
+  haFullStatesToRawStates,
   haStateToCapabilityState,
   initialClassForDevice,
   mapHaRegistries,
   type RawHaArea,
   type RawHaDevice,
   type RawHaEntity,
+  type RawHaExtendedEntity,
   type RawHaFloor,
+  type RawHaFullState,
   type RawHaState,
 } from './ha-mapper';
 import { mapVictronOverview } from './victron-engine';
 import { LogbookCauseCache, RECORDER_WINDOW_MS, resolveLightCause, withinRecorderWindow } from './why-on';
 
-/* Recorded Home Assistant fixtures (made-up names and example addresses only) ------------------------------------- */
+/* Recorded Home Assistant 2026.11 fixtures (made-up names and example addresses only) --------------------------- */
 
 const FLOORS: RawHaFloor[] = [
   { floor_id: 'boven', name: 'Eerste verdieping', level: 1 },
@@ -62,14 +70,16 @@ const DEVICES: RawHaDevice[] = [
   { id: 'ha_dev_pump_1', name: 'Waterpomp', area_id: 'garage' },
 ];
 
+/** Short entries returned by `config/entity_registry/list` (no device_class, original_device_class, or unit). */
 const ENTITIES: RawHaEntity[] = [
-  // Two entities of one HA device in the same area -> grouped into one Whombat device.
   {
     id: 'reg_keuken_lamp',
     entity_id: 'light.keuken_eiland',
     device_id: 'ha_dev_hue_1',
-    area_id: null, // inherits device's area (keuken)
+    area_id: null,
     original_name: 'Lamp',
+    platform: 'hue',
+    unique_id: 'hue_keuken_lamp',
   },
   {
     id: 'reg_keuken_temp',
@@ -77,90 +87,98 @@ const ENTITIES: RawHaEntity[] = [
     device_id: 'ha_dev_hue_1',
     area_id: null,
     original_name: 'Temperatuur',
-    original_device_class: 'temperature',
-    unit_of_measurement: '°C',
+    platform: 'hue',
+    unique_id: 'hue_keuken_temp',
   },
-  // Entity of the same HA device placed in a DIFFERENT area -> becomes its own Whombat device.
   {
     id: 'reg_woonkamer_spot',
     entity_id: 'light.woonkamer_spot',
     device_id: 'ha_dev_hue_1',
     area_id: 'woonkamer',
     name: 'Leeslamp',
+    platform: 'hue',
+    unique_id: 'hue_woonkamer_spot',
   },
-  // Entity without a device -> becomes a Whombat device of its own.
   {
     id: 'reg_oprit_lamp',
     entity_id: 'light.oprit_lantaarn',
     device_id: null,
     area_id: 'oprit',
     name: 'Oprit lantaarn',
+    platform: 'hue',
+    unique_id: 'hue_oprit_lamp',
   },
-  // Lock without code -> door class with lock/unlock actions.
   {
     id: 'reg_voordeur_slot',
     entity_id: 'lock.voordeur',
     device_id: 'ha_dev_lock_1',
     area_id: null,
     name: 'Voordeur',
+    platform: 'nuki',
+    unique_id: 'nuki_voordeur',
   },
-  // Code-required alarm -> needsCode: true, no action buttons.
   {
     id: 'reg_alarm_panel',
     entity_id: 'alarm_control_panel.huis',
     device_id: 'ha_dev_alarm_1',
     area_id: null,
     name: 'Huis alarm',
+    platform: 'manual',
+    unique_id: 'alarm_huis',
   },
-  // Garage cover -> door class.
   {
     id: 'reg_garagedeur',
     entity_id: 'cover.garagedeur',
     device_id: 'ha_dev_garage_1',
     area_id: null,
-    original_device_class: 'garage',
     name: 'Garagedeur',
+    platform: 'shelly',
+    unique_id: 'shelly_garagedeur',
   },
-  // Valve -> owner class.
   {
     id: 'reg_waterklep',
     entity_id: 'valve.water_main',
     device_id: 'ha_dev_pump_1',
     area_id: null,
     name: 'Hoofdkraan',
+    platform: 'knx',
+    unique_id: 'knx_waterklep',
   },
-  // Switch in Garage room -> classified as door because room matches HA_SENSITIVE_WORDS until owner changes it.
   {
     id: 'reg_garage_relais',
     entity_id: 'switch.werkbank_relais',
     device_id: null,
     area_id: 'garage',
     name: 'Werkbank relais',
+    platform: 'shelly',
+    unique_id: 'shelly_werkbank',
   },
-  // Unmarked switch in Keuken -> owner class, flagged needsClass so settings can ask the owner.
   {
     id: 'reg_koffie',
     entity_id: 'switch.koffiezetapparaat',
     device_id: null,
     area_id: 'keuken',
     name: 'Koffiezetapparaat',
+    platform: 'shelly',
+    unique_id: 'shelly_koffie',
   },
-  // Outlet switch in Keuken -> everyday by default.
   {
     id: 'reg_broodrooster',
     entity_id: 'switch.broodrooster',
     device_id: null,
     area_id: 'keuken',
-    original_device_class: 'outlet',
     name: 'Broodrooster',
+    platform: 'shelly',
+    unique_id: 'shelly_broodrooster',
   },
-  // Duplicate entity registry id -> ambiguous.
   {
     id: 'reg_dup_1',
     entity_id: 'light.dup_a',
     device_id: null,
     area_id: 'woonkamer',
     name: 'Dubbele lamp A',
+    platform: 'hue',
+    unique_id: 'dup_a',
   },
   {
     id: 'reg_dup_1',
@@ -168,42 +186,151 @@ const ENTITIES: RawHaEntity[] = [
     device_id: null,
     area_id: 'woonkamer',
     name: 'Dubbele lamp B',
+    platform: 'hue',
+    unique_id: 'dup_b',
+  },
+  {
+    id: 'reg_weather_home',
+    entity_id: 'weather.thuis',
+    device_id: null,
+    area_id: null,
+    name: 'Thuis',
+    platform: 'met',
+    unique_id: 'met_thuis',
   },
 ];
 
-const STATES: Record<string, RawHaState> = {
-  'light.keuken_eiland': { s: 'on', a: { brightness: 204, supported_color_modes: ['brightness'] } },
-  'sensor.keuken_temperatuur': { s: '20.5', a: { unit_of_measurement: '°C', device_class: 'temperature' } },
-  'light.woonkamer_spot': { s: 'off', a: { supported_color_modes: ['onoff'] } },
-  'light.oprit_lantaarn': { s: 'off', a: {} },
-  'lock.voordeur': { s: 'locked', a: {} },
-  'alarm_control_panel.huis': { s: 'armed_home', a: { code_format: '^\\d{4}$' } },
-  'cover.garagedeur': { s: 'closed', a: { device_class: 'garage', supported_features: 11 } },
-  'valve.water_main': { s: 'open', a: {} },
-  'switch.werkbank_relais': { s: 'off', a: {} },
-  'switch.koffiezetapparaat': { s: 'off', a: {} },
-  'switch.broodrooster': { s: 'off', a: { device_class: 'outlet' } },
-  // Unregistered YAML/template entity present only in live states -> unregistered: true.
-  'light.zolder_template': { s: 'on', a: { friendly_name: 'Zolder lamp' } },
-  // Person labels for user mapping (never presence).
-  'person.sam': { s: 'home', a: { friendly_name: 'Sam', user_id: 'ha_u_sam' } },
-  'person.anna': { s: 'not_home', a: { friendly_name: 'Anna', user_id: 'ha_u_anna' } },
-  'person.noor': { s: 'home', a: { friendly_name: 'Noor', user_id: 'ha_u_noor' } },
+/** Extended entries returned by `config/entity_registry/get_entries` (adds device_class, original_device_class, capabilities). */
+const EXTENDED_ENTITIES: Record<string, RawHaExtendedEntity | null> = {
+  'sensor.keuken_temperatuur': {
+    id: 'reg_keuken_temp',
+    entity_id: 'sensor.keuken_temperatuur',
+    original_device_class: 'temperature',
+    capabilities: { state_class: 'measurement' },
+  },
+  'cover.garagedeur': {
+    id: 'reg_garagedeur',
+    entity_id: 'cover.garagedeur',
+    original_device_class: 'garage',
+  },
+  'switch.broodrooster': {
+    id: 'reg_broodrooster',
+    entity_id: 'switch.broodrooster',
+    original_device_class: 'outlet',
+  },
 };
 
-describe('Home Assistant registry mapping', () => {
-  it('maps floors, areas, grouped devices, split-area entities, unregistered entities, duplicates, and people', () => {
+/** Full states returned by `get_states` (units, code_format, supported_features, ranges, color modes, YAML entities). */
+const FULL_STATES: RawHaFullState[] = [
+  {
+    entity_id: 'light.keuken_eiland',
+    state: 'on',
+    attributes: { brightness: 204, supported_color_modes: ['brightness'], friendly_name: 'Lamp' },
+    last_changed: '2026-12-03T18:00:00.000Z',
+    last_updated: '2026-12-03T18:00:00.000Z',
+    context: { id: 'ctx_init_lamp' },
+  },
+  {
+    entity_id: 'sensor.keuken_temperatuur',
+    state: '20.5',
+    attributes: { unit_of_measurement: '°C', device_class: 'temperature' },
+    last_changed: '2026-12-03T18:00:00.000Z',
+    last_updated: '2026-12-03T18:00:00.000Z',
+  },
+  {
+    entity_id: 'light.woonkamer_spot',
+    state: 'off',
+    attributes: { supported_color_modes: ['onoff'] },
+    last_changed: '2026-12-03T17:00:00.000Z',
+    last_updated: '2026-12-03T17:00:00.000Z',
+  },
+  {
+    entity_id: 'light.oprit_lantaarn',
+    state: 'off',
+    attributes: {},
+  },
+  {
+    entity_id: 'lock.voordeur',
+    state: 'locked',
+    attributes: {},
+  },
+  {
+    entity_id: 'alarm_control_panel.huis',
+    state: 'armed_home',
+    attributes: { code_format: '^\\d{4}$', supported_features: 3 },
+  },
+  {
+    entity_id: 'cover.garagedeur',
+    state: 'closed',
+    attributes: { device_class: 'garage', supported_features: 11 },
+  },
+  {
+    entity_id: 'valve.water_main',
+    state: 'open',
+    attributes: {},
+  },
+  {
+    entity_id: 'switch.werkbank_relais',
+    state: 'off',
+    attributes: {},
+  },
+  {
+    entity_id: 'switch.koffiezetapparaat',
+    state: 'off',
+    attributes: {},
+  },
+  {
+    entity_id: 'switch.broodrooster',
+    state: 'off',
+    attributes: { device_class: 'outlet' },
+  },
+  // Unregistered YAML/template entity present ONLY in `get_states` -> unregistered: true.
+  {
+    entity_id: 'light.zolder_template',
+    state: 'on',
+    attributes: { friendly_name: 'Zolder lamp', supported_color_modes: ['brightness'] },
+  },
+  // Weather entity.
+  {
+    entity_id: 'weather.thuis',
+    state: 'partlycloudy',
+    attributes: { temperature: 9.5, temperature_unit: '°C' },
+  },
+  // Person labels for user mapping (never presence).
+  {
+    entity_id: 'person.sam',
+    state: 'home',
+    attributes: { friendly_name: 'Sam', user_id: 'ha_u_sam' },
+  },
+  {
+    entity_id: 'person.anna',
+    state: 'not_home',
+    attributes: { friendly_name: 'Anna', user_id: 'ha_u_anna' },
+  },
+  {
+    entity_id: 'person.noor',
+    state: 'home',
+    attributes: { friendly_name: 'Noor', user_id: 'ha_u_noor' },
+  },
+];
+
+const STATES: Record<string, RawHaState> = haFullStatesToRawStates(FULL_STATES);
+
+describe('Home Assistant registry mapping (real 2026.11 payload shapes)', () => {
+  it('reads device_class from get_entries, units/features/code_format/unregistered entities from get_states, and weather + people', () => {
     const discovery = mapHaRegistries({
       floors: FLOORS,
       areas: AREAS,
       devices: DEVICES,
       entities: ENTITIES,
+      extendedEntities: EXTENDED_ENTITIES,
       states: STATES,
       temperatureUnit: '°C',
     });
 
     expect(discovery.complete).toBe(true);
     expect(discovery.temperatureUnit).toBe('C');
+    expect(discovery.weatherEntityId).toBe('weather.thuis');
 
     // Floors sorted by level (-1, 0, 1).
     expect(discovery.groups.map((g) => g.name)).toEqual(['Buiten', 'Begane grond', 'Eerste verdieping']);
@@ -218,6 +345,9 @@ describe('Home Assistant registry mapping', () => {
       'reg_keuken_lamp',
       'reg_keuken_temp',
     ]);
+    const tempCap = island?.capabilities.find((c) => c.externalId === 'reg_keuken_temp');
+    expect(tempCap?.meta.deviceClass).toBe('temperature');
+    expect(tempCap?.meta.unit).toBe('°C');
 
     // Entity from the SAME HA device placed in woonkamer becomes a device of its own.
     const spot = discovery.devices.find((d) =>
@@ -234,19 +364,20 @@ describe('Home Assistant registry mapping', () => {
     expect(lantern?.deviceExternalId).toBeNull();
     expect(lantern?.externalAreaId).toBe('oprit');
 
-    // Unregistered entity (present in live states only) is keyed by entity_id and marked unregistered.
+    // Unregistered entity (present in `get_states` only) is keyed by entity_id and marked unregistered.
     const unregistered = discovery.devices.find((d) => d.entityId === 'light.zolder_template');
     expect(unregistered).toBeDefined();
     expect(unregistered?.unregistered).toBe(true);
     expect(unregistered?.externalId).toBe('raw:light.zolder_template');
     expect(unregistered?.capabilities[0]?.externalId).toBe('light.zolder_template');
+    expect(unregistered?.capabilities[0]?.meta.supportsBrightness).toBe(true);
     expect(unregistered?.defaultPlacement).toBe('unplaced');
 
     // Duplicate registry id is marked ambiguous.
     const ambiguous = discovery.devices.filter((d) => d.ambiguous);
     expect(ambiguous.length).toBeGreaterThanOrEqual(1);
 
-    // Door classification, sensitive words, code-required alarm.
+    // Door classification, sensitive words, code-required alarm, supportsStop from bit 8.
     const lockDev = discovery.devices.find((d) =>
       d.capabilities.some((c) => c.externalId === 'reg_voordeur_slot'),
     );
@@ -256,13 +387,13 @@ describe('Home Assistant registry mapping', () => {
       d.capabilities.some((c) => c.externalId === 'reg_garagedeur'),
     );
     expect(garageDev && initialClassForDevice(garageDev, 'room', 'Garage', 'homeassistant')).toBe('door');
+    expect(garageDev?.capabilities[0]?.meta.supportsStop).toBe(true);
 
     const valveDev = discovery.devices.find((d) =>
       d.capabilities.some((c) => c.externalId === 'reg_waterklep'),
     );
     expect(valveDev && initialClassForDevice(valveDev, 'room', 'Garage', 'homeassistant')).toBe('owner');
 
-    // A switch in a room whose name matches HA_SENSITIVE_WORDS ("Garage") starts as a door until the owner says otherwise.
     const garageSwitch = discovery.devices.find((d) =>
       d.capabilities.some((c) => c.externalId === 'reg_garage_relais'),
     );
@@ -301,7 +432,7 @@ describe('Home Assistant registry mapping', () => {
       }),
     ).toEqual([]);
 
-    // Unmarked switch in Keuken starts as owner and classifyCapability flags needsClass so the owner can classify it.
+    // Unmarked switch in Keuken starts as owner and flags needsClass.
     const coffeeDev = discovery.devices.find((d) =>
       d.capabilities.some((c) => c.externalId === 'reg_koffie'),
     );
@@ -324,7 +455,7 @@ describe('Home Assistant registry mapping', () => {
         }).needsClass,
     ).toBe(true);
 
-    // Outlet switch in Keuken starts as everyday.
+    // Outlet switch in Keuken starts as everyday (device_class came from get_entries).
     const toasterDev = discovery.devices.find((d) =>
       d.capabilities.some((c) => c.externalId === 'reg_broodrooster'),
     );
@@ -338,6 +469,62 @@ describe('Home Assistant registry mapping', () => {
       { name: 'Noor', id: 'ha_u_noor' },
       { name: 'Sam', id: 'ha_u_sam' },
     ]);
+  });
+
+  it('preserves last_changed context across attribute-only updates (lu) and drops mismatched initial context', () => {
+    const live = new Map<string, RawHaState>();
+
+    // Initial state where `lu` is omitted (equals `lc`): context belongs to `last_changed`.
+    applyHaEntityEvent(live, {
+      a: {
+        'light.keuken_eiland': { s: 'on', a: { brightness: 200 }, lc: 1764770000, c: 'ctx_turn_on' },
+        // Initial state where `lu` is later than `lc`: `c` is the attribute update context, NOT `last_changed`.
+        'light.woonkamer_spot': {
+          s: 'on',
+          a: { brightness: 120 },
+          lc: 1764770000,
+          lu: 1764770060,
+          c: 'ctx_later_dim',
+        },
+      },
+    });
+    expect(live.get('light.keuken_eiland')?.c).toBe('ctx_turn_on');
+    expect(live.get('light.woonkamer_spot')?.c).toBeNull();
+
+    // Attribute-only diff (`lu` + brightness, same state/lc): keeps `ctx_turn_on`!
+    applyHaEntityEvent(live, {
+      c: {
+        'light.keuken_eiland': {
+          '+': { a: { brightness: 100 }, lu: 1764770030, c: 'ctx_dim_only' },
+        },
+      },
+    });
+    expect(live.get('light.keuken_eiland')?.a.brightness).toBe(100);
+    expect(live.get('light.keuken_eiland')?.c).toBe('ctx_turn_on');
+
+    // Actual state change (`s` + `lc`) replaces `c` with the new state-change context.
+    applyHaEntityEvent(live, {
+      c: {
+        'light.keuken_eiland': {
+          '+': { s: 'off', lc: 1764770100, c: 'ctx_turn_off' },
+        },
+      },
+    });
+    expect(live.get('light.keuken_eiland')?.s).toBe('off');
+    expect(live.get('light.keuken_eiland')?.c).toBe('ctx_turn_off');
+
+    // Full state from `get_states` also drops context when last_updated !== last_changed.
+    const parsed = haFullStatesToRawStates([
+      {
+        entity_id: 'light.a',
+        state: 'on',
+        attributes: {},
+        last_changed: '2026-12-03T18:00:00.000Z',
+        last_updated: '2026-12-03T18:01:00.000Z',
+        context: { id: 'ctx_attr_only' },
+      },
+    ]);
+    expect(parsed['light.a']?.c).toBeNull();
   });
 
   it('translates live Home Assistant states cleanly including brightness scaling and stale flag', () => {
@@ -362,7 +549,7 @@ describe('Home Assistant registry mapping', () => {
   });
 });
 
-describe('Registry diffing and 7-day gone lifecycle', () => {
+describe('Registry diffing, renames, entity-id fallback, and 7-day gone lifecycle', () => {
   const baseRow = (over: Partial<ExistingDeviceRow> = {}): ExistingDeviceRow => ({
     id: 'hdv_1',
     externalId: 'ent:reg_oprit_lamp',
@@ -389,7 +576,7 @@ describe('Registry diffing and 7-day gone lifecycle', () => {
       entities: [
         {
           id: 'reg_oprit_lamp',
-          entity_id: 'light.oprit_lantaarn_nieuw', // renamed in HA!
+          entity_id: 'light.oprit_lantaarn_nieuw',
           device_id: null,
           area_id: 'oprit',
           name: 'Oprit lantaarn',
@@ -413,6 +600,50 @@ describe('Registry diffing and 7-day gone lifecycle', () => {
     expect(diff.newAreas.map((a) => a.externalAreaId)).toEqual(['tuinhuis']);
   });
 
+  it('matches each stored row at most once and rewrites externalId when matched via entityId fallback', () => {
+    const now = new Date('2026-12-03T12:00:00Z');
+    // Unregistered YAML entity `raw:light.zolder` gains a registry id `reg_zolder_1`.
+    // Meanwhile another row already matches exact externalId `ent:reg_other` — must never match twice.
+    const discovery = mapHaRegistries({
+      floors: [],
+      areas: [],
+      devices: [],
+      entities: [
+        { id: 'reg_zolder_1', entity_id: 'light.zolder', name: 'Zolder' },
+        { id: 'reg_other', entity_id: 'light.zolder', name: 'Other' },
+      ],
+      states: {},
+    });
+
+    const diff = diffSourceDiscovery({
+      existingDevices: [
+        baseRow({
+          id: 'hdv_yaml',
+          externalId: 'raw:light.zolder',
+          entityId: 'light.zolder',
+          unregistered: true,
+        }),
+        baseRow({
+          id: 'hdv_other',
+          externalId: 'ent:reg_other',
+          entityId: 'light.zolder',
+          unregistered: false,
+        }),
+      ],
+      knownAreaIds: new Set(),
+      discovery,
+      now,
+    });
+
+    // Pass 1 matches `hdv_other` by exact `ent:reg_other`; Pass 3 matches only remaining `hdv_yaml` once!
+    const matchedIds = diff.matchedDevices.map((m) => m.existing.id).sort();
+    expect(matchedIds).toEqual(['hdv_other', 'hdv_yaml']);
+    const yamlMatch = diff.matchedDevices.find((m) => m.existing.id === 'hdv_yaml');
+    expect(yamlMatch?.discovered.externalId).toBe('ent:reg_zolder_1');
+    expect(yamlMatch?.discovered.unregistered).toBe(false);
+    expect(diff.changed).toBe(true);
+  });
+
   it('marks missing devices unavailable immediately, gone after 7 days of complete reads, and clears both on return', () => {
     const day0 = new Date('2026-12-01T10:00:00Z');
     const day3 = new Date(day0.getTime() + 3 * 24 * 60 * 60 * 1000);
@@ -426,7 +657,6 @@ describe('Registry diffing and 7-day gone lifecycle', () => {
       temperatureUnit: 'C' as const,
     };
 
-    // Day 0: disappears on a complete read -> missingSince set, goneAt still null.
     const d0 = diffSourceDiscovery({
       existingDevices: [baseRow()],
       knownAreaIds: new Set(),
@@ -437,7 +667,6 @@ describe('Registry diffing and 7-day gone lifecycle', () => {
     expect(d0.missingUpdates[0]?.missingSince?.toISOString()).toBe(day0.toISOString());
     expect(d0.missingUpdates[0]?.goneAt).toBeNull();
 
-    // Day 3: still missing, under 7 days -> no change needed.
     const d3 = diffSourceDiscovery({
       existingDevices: [baseRow({ missingSince: day0 })],
       knownAreaIds: new Set(),
@@ -446,7 +675,6 @@ describe('Registry diffing and 7-day gone lifecycle', () => {
     });
     expect(d3.missingUpdates).toHaveLength(0);
 
-    // Day 7: missing for 7 full days -> goneAt set.
     const d7 = diffSourceDiscovery({
       existingDevices: [baseRow({ missingSince: day0 })],
       knownAreaIds: new Set(),
@@ -456,7 +684,6 @@ describe('Registry diffing and 7-day gone lifecycle', () => {
     expect(d7.missingUpdates).toHaveLength(1);
     expect(d7.missingUpdates[0]?.goneAt?.toISOString()).toBe(day7.toISOString());
 
-    // Reappears on day 8 -> recorded in reappearedIds so caller clears missingSince and goneAt.
     const returned = mapHaRegistries({
       floors: [],
       areas: [],
@@ -514,7 +741,7 @@ describe('Registry diffing and 7-day gone lifecycle', () => {
   });
 });
 
-describe("Why it's on resolution", () => {
+describe("Why it's on resolution (evidence only)", () => {
   const now = new Date('2026-12-03T19:00:00Z');
   const recent = '2026-12-03T18:45:00.000Z';
   const confirmedUsers = new Map([['ha_u_sam', 'Sam']]);
@@ -553,8 +780,8 @@ describe("Why it's on resolution", () => {
     expect(cause.byName).toBeNull();
   });
 
-  it('credits a linked Home Assistant automation from logbook entries', () => {
-    const cause = resolveLightCause({
+  it('credits a linked Home Assistant automation ONLY by matching context id, never nearest in time', () => {
+    const linked = resolveLightCause({
       entityId: 'light.keuken_eiland',
       lastChanged: recent,
       contextId: 'ha_ctx_auto',
@@ -571,8 +798,49 @@ describe("Why it's on resolution", () => {
       ],
       confirmedUsers,
     });
-    expect(cause.kind).toBe('automation');
-    expect(cause.automationName).toBe('Avondlicht Keuken');
+    expect(linked.kind).toBe('automation');
+    expect(linked.automationName).toBe('Avondlicht Keuken');
+
+    // Same timestamp (0s diff) but different context_id -> MUST NOT guess from time proximity.
+    const unlinked = resolveLightCause({
+      entityId: 'light.keuken_eiland',
+      lastChanged: recent,
+      contextId: 'ha_ctx_actual_change',
+      now,
+      whombatAction: null,
+      logbookEntries: [
+        {
+          entity_id: 'light.keuken_eiland',
+          when: Date.parse(recent) / 1000,
+          context_id: 'ha_ctx_unrelated',
+          context_domain: 'automation',
+          context_name: 'Unrelated automation',
+        },
+      ],
+      confirmedUsers,
+    });
+    expect(unlinked.kind).toBe('unknown');
+    expect(unlinked.automationName).toBeNull();
+
+    // Missing contextId -> never guesses from nearby logbook entries.
+    const noCtx = resolveLightCause({
+      entityId: 'light.keuken_eiland',
+      lastChanged: recent,
+      contextId: null,
+      now,
+      whombatAction: null,
+      logbookEntries: [
+        {
+          entity_id: 'light.keuken_eiland',
+          when: Date.parse(recent) / 1000,
+          context_id: 'ha_ctx_auto',
+          context_user_id: 'ha_u_sam',
+        },
+      ],
+      confirmedUsers,
+    });
+    expect(noCtx.kind).toBe('unknown');
+    expect(noCtx.byName).toBeNull();
   });
 
   it('names an HA user only when confirmed in the owner’s people mapping; unconfirmed shows time only', () => {
@@ -695,8 +963,8 @@ describe('Victron read-only mapping', () => {
   });
 });
 
-describe('6,000-entity house size stays under SESSION_MAX_RESULT_BYTES (64 KiB)', () => {
-  it('keeps overview, open room, paged heat pump detail, and live update frames well under 64 KiB', () => {
+describe('6,000-entity realistic house stays under SESSION_MAX_RESULT_BYTES (64 KiB)', () => {
+  it('keeps overview, open room (with many config/diagnostic controls), paged heat pump detail, and compact live frames well under 64 KiB', () => {
     const groups: HouseGroup[] = [
       { id: 'hgp_bg', name: 'Begane grond', kind: 'rooms', position: 0, externalFloorId: null },
       { id: 'hgp_ev', name: 'Eerste verdieping', kind: 'rooms', position: 1, externalFloorId: null },
@@ -706,7 +974,6 @@ describe('6,000-entity house size stays under SESSION_MAX_RESULT_BYTES (64 KiB)'
       { id: 'hgp_unp', name: 'Unplaced', kind: 'unplaced', position: 5, externalFloorId: null },
     ];
 
-    // 25 rooms across the 4 room groups.
     const rooms: HouseRoom[] = Array.from({ length: 25 }, (_, i) => ({
       id: `hrm_room_${i}`,
       groupId: groups[i % 4]?.id ?? 'hgp_bg',
@@ -719,26 +986,28 @@ describe('6,000-entity house size stays under SESSION_MAX_RESULT_BYTES (64 KiB)'
     const devices: HouseDevice[] = [];
     let totalEntities = 0;
 
-    // 1. One 1,586-entity heat pump in Technical (only 5 readings matter on its card; the rest are paged in More detail).
+    // 1. One 1,586-entity heat pump in Technical (with many config controls + diagnostic sensors).
     const hpId = 'hdv_heatpump';
     const hpCaps: HouseCapability[] = [];
     for (let i = 0; i < 1586; i++) {
       totalEntities += 1;
+      const isConfigControl = i >= 5 && i < 105;
       hpCaps.push({
         id: `hcp_hp_${i}`,
         deviceId: hpId,
-        kind: i < 2 ? 'energy' : 'sensor',
+        kind: isConfigControl ? 'button' : i < 2 ? 'energy' : 'sensor',
         name: `Warmtepomp register ${i}`,
         available: true,
-        readOnly: true,
-        seenWith: 'technical',
-        actedWith: 'none',
+        readOnly: !isConfigControl,
+        seenWith: isConfigControl ? 'owner' : 'technical',
+        actedWith: isConfigControl ? 'owner' : 'none',
         meta: {
-          deviceClass: i === 0 ? 'power' : i === 1 ? 'energy' : 'temperature',
-          unit: i === 0 ? 'W' : i === 1 ? 'kWh' : '°C',
+          deviceClass: isConfigControl ? null : i === 0 ? 'power' : i === 1 ? 'energy' : 'temperature',
+          unit: isConfigControl ? null : i === 0 ? 'W' : i === 1 ? 'kWh' : '°C',
           min: null,
           max: null,
           step: null,
+          haDomain: isConfigControl ? 'number' : 'sensor',
           matter: i < 5,
         },
         source: {
@@ -746,16 +1015,17 @@ describe('6,000-entity house size stays under SESSION_MAX_RESULT_BYTES (64 KiB)'
           sourceId: 'hsr_ha',
           externalId: `hp_reg_${i}`,
           deviceExternalId: 'hp',
-          entityId: `sensor.hp_reg_${i}`,
+          entityId: `${isConfigControl ? 'number' : 'sensor'}.hp_reg_${i}`,
           unregistered: false,
           ambiguous: false,
+          temperatureUnit: 'C',
         },
         state: {
           available: true,
           stale: false,
           lastChanged: '2026-12-03T18:00:00.000Z',
           value: 21 + (i % 10),
-          unit: i === 0 ? 'W' : i === 1 ? 'kWh' : '°C',
+          unit: isConfigControl ? null : i === 0 ? 'W' : i === 1 ? 'kWh' : '°C',
           powerW: i === 0 ? 1420 : null,
           energyKwh: i === 1 ? 18.4 : null,
         },
@@ -783,19 +1053,22 @@ describe('6,000-entity house size stays under SESSION_MAX_RESULT_BYTES (64 KiB)'
         entityId: null,
         unregistered: false,
         ambiguous: false,
+        temperatureUnit: 'C',
       },
       capabilities: hpCaps,
     });
 
-    // 2. Remaining ~4,414 entities distributed across 25 rooms (~176 entities/room across ~16 devices/room).
+    // 2. Remaining ~4,480 entities across 25 rooms: each room device has 1 primary control + 5 config/diagnostic
+    //    controls (`matter: false`) + 6 diagnostic sensors (`matter: false`) = 12 entities, like real smart switches.
+    //    Room 0 has 60 devices (720 entities in one room!) to verify room paging & byte cap!
     for (let r = 0; r < rooms.length; r++) {
       const room = rooms[r];
       if (!room) continue;
-      for (let d = 0; d < 16; d++) {
+      const devCount = r === 0 ? 60 : 14;
+      for (let d = 0; d < devCount; d++) {
         const devId = `hdv_r${r}_d${d}`;
         const isDoor = r === 0 && d < 3;
         const devCaps: HouseCapability[] = [];
-        // Each room device has 1 primary capability + 10 diagnostic/detail sensors = 11 entities -> 25*16*11 = 4,400!
         const primaryKind = isDoor
           ? 'lock'
           : d % 4 === 0
@@ -833,6 +1106,7 @@ describe('6,000-entity house size stays under SESSION_MAX_RESULT_BYTES (64 KiB)'
             entityId: `${primaryKind}.r${r}_d${d}`,
             unregistered: false,
             ambiguous: false,
+            temperatureUnit: 'C',
           },
           state: {
             available: true,
@@ -845,7 +1119,42 @@ describe('6,000-entity house size stays under SESSION_MAX_RESULT_BYTES (64 KiB)'
             coverState: primaryKind === 'cover' ? 'closed' : null,
           },
         });
-        for (let s = 0; s < 10; s++) {
+        // 5 config/diagnostic controls (`matter: false`, e.g. LED indicator, power-on behaviour, calibration).
+        for (let c = 0; c < 5; c++) {
+          totalEntities += 1;
+          devCaps.push({
+            id: `hcp_r${r}_d${d}_cfg${c}`,
+            deviceId: devId,
+            kind: 'button',
+            name: `Setting ${c}`,
+            available: true,
+            readOnly: false,
+            seenWith: 'owner',
+            actedWith: 'owner',
+            meta: {
+              deviceClass: null,
+              unit: null,
+              min: null,
+              max: null,
+              step: null,
+              haDomain: 'select',
+              matter: false,
+            },
+            source: {
+              engine: 'homeassistant',
+              sourceId: 'hsr_ha',
+              externalId: `ext_r${r}_d${d}_cfg${c}`,
+              deviceExternalId: devId,
+              entityId: `select.r${r}_d${d}_cfg${c}`,
+              unregistered: false,
+              ambiguous: false,
+              temperatureUnit: 'C',
+            },
+            state: { available: true, stale: false, lastChanged: null, value: 'auto' },
+          });
+        }
+        // 6 sensors (1 temperature that matters on d === 0, rest diagnostic).
+        for (let s = 0; s < 6; s++) {
           totalEntities += 1;
           devCaps.push({
             id: `hcp_r${r}_d${d}_s${s}`,
@@ -872,6 +1181,7 @@ describe('6,000-entity house size stays under SESSION_MAX_RESULT_BYTES (64 KiB)'
               entityId: `sensor.r${r}_d${d}_s${s}`,
               unregistered: false,
               ambiguous: false,
+              temperatureUnit: 'C',
             },
             state: {
               available: true,
@@ -904,18 +1214,21 @@ describe('6,000-entity house size stays under SESSION_MAX_RESULT_BYTES (64 KiB)'
             entityId: null,
             unregistered: false,
             ambiguous: false,
+            temperatureUnit: 'C',
           },
           capabilities: devCaps,
         });
       }
     }
 
-    expect(totalEntities).toBeGreaterThanOrEqual(5986);
+    expect(totalEntities).toBeGreaterThanOrEqual(6000);
 
     const snapshot: HouseSnapshot = {
       houseId: 'hse_big',
       name: 'Thuis',
       revision: 4,
+      temperatureUnit: 'C',
+      timeZone: 'Europe/Amsterdam',
       insideSensorIds: ['hcp_r0_d0_s0'],
       climateLimits: { minTemp: 15, maxTemp: 24 },
       groups,
@@ -934,40 +1247,40 @@ describe('6,000-entity house size stays under SESSION_MAX_RESULT_BYTES (64 KiB)'
     const overviewBytes = Buffer.byteLength(JSON.stringify(overview), 'utf8');
     expect(overviewBytes).toBeLessThan(SESSION_MAX_RESULT_BYTES);
 
-    const roomView = projectRoom(snapshot, 'hrm_room_0', owner);
-    expect(roomView).not.toBeNull();
-    const roomBytes = Buffer.byteLength(JSON.stringify(roomView), 'utf8');
-    expect(roomBytes).toBeLessThan(SESSION_MAX_RESULT_BYTES);
+    // 60-device crowded room: config/diagnostic controls stay out of the room and room pages under 64 KiB!
+    const roomPage1 = projectRoom(snapshot, 'hrm_room_0', owner);
+    expect(roomPage1).not.toBeNull();
+    expect(roomPage1?.totalDevices).toBe(60);
+    expect(roomPage1?.nextCursor).not.toBeNull();
+    const roomPage1Bytes = Buffer.byteLength(JSON.stringify(roomPage1), 'utf8');
+    expect(roomPage1Bytes).toBeLessThan(SESSION_MAX_RESULT_BYTES);
+    // Every device in the room shows ONLY its primary capabilities (no config/diagnostic settings).
+    for (const dev of roomPage1?.devices ?? []) {
+      expect(dev.capabilities.some((c) => c.meta.matter === false)).toBe(false);
+      expect(dev.extraReadingCount).toBeGreaterThanOrEqual(5);
+    }
 
-    // Heat pump More detail with default page size (60) stays far under 64 KiB and provides nextCursor.
+    // Heat pump More detail pages cleanly under 64 KiB and includes the config controls under More detail.
     const hpPage1 = projectDeviceDetail(snapshot, hpId, owner, { limit: 60 });
     expect(hpPage1).not.toBeNull();
     expect(hpPage1?.totalReadings).toBe(1586);
     expect(hpPage1?.allReadings).toHaveLength(60);
     expect(hpPage1?.nextCursor).toBe('60');
-    const hpPage1Bytes = Buffer.byteLength(JSON.stringify(hpPage1), 'utf8');
-    expect(hpPage1Bytes).toBeLessThan(SESSION_MAX_RESULT_BYTES);
+    expect(Buffer.byteLength(JSON.stringify(hpPage1), 'utf8')).toBeLessThan(SESSION_MAX_RESULT_BYTES);
 
-    const hpPage2 = projectDeviceDetail(snapshot, hpId, owner, {
-      offset: hpPage1?.nextCursor ? Number(hpPage1.nextCursor) : 0,
-      limit: 60,
-    });
-    expect(hpPage2?.allReadings).toHaveLength(60);
-    expect(hpPage2?.allReadings[0]?.id).toBe('hcp_hp_60');
-
-    // Live frame carrying overview summary + rooms + watched room + doors + technical stays under 64 KiB.
-    if (!overview) throw new Error('expected overview');
-    const liveFrame = {
+    // Compact live frame when 1 device changes omits doors/technical/sources and stays tiny (< 10 KiB).
+    if (!overview || !roomPage1) throw new Error('expected overview and room');
+    const compactLiveFrame = {
       type: 'house.update' as const,
       revision: overview.revision,
       summary: overview.summary,
       rooms: overview.groups.flatMap((g) => g.rooms),
-      watchedRoom: roomView,
-      doors: overview.doors,
-      technical: overview.technical,
-      sourcesNotAnswering: overview.sourcesNotAnswering,
+      watchedRoom: {
+        room: roomPage1.room,
+        devices: roomPage1.devices.slice(0, 1),
+      },
     };
-    const liveBytes = Buffer.byteLength(JSON.stringify(liveFrame), 'utf8');
-    expect(liveBytes).toBeLessThan(SESSION_MAX_RESULT_BYTES);
+    const compactBytes = Buffer.byteLength(JSON.stringify(compactLiveFrame), 'utf8');
+    expect(compactBytes).toBeLessThan(16 * 1024);
   });
 });

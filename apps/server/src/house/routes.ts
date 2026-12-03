@@ -28,6 +28,20 @@ import {
   readHouseStatus,
 } from './reads';
 
+import { houseServiceFor } from './service';
+
+function detachPreDiscovered(
+  services: import('../services').Services,
+  sources: readonly { sourceId: string; engine: string }[] | undefined,
+): void {
+  if (!sources?.length) return;
+  const svc = houseServiceFor(services);
+  for (const s of sources) {
+    if (s.engine === 'homeassistant') svc.ha.detachSource(s.sourceId);
+    else if (s.engine === 'victron') svc.victron.detachSource(s.sourceId);
+  }
+}
+
 export const houseRoutes: RouteDef[] = [
   route(api.house.status, async ({ services, access, protocolMinor }) => {
     return readHouseStatus(services, access, protocolMinor);
@@ -37,8 +51,8 @@ export const houseRoutes: RouteDef[] = [
     return readHouseOverview(services, access, protocolMinor);
   }),
 
-  route(api.house.room, async ({ services, access, params, protocolMinor }) => {
-    return readHouseRoom(services, access, params.roomId, protocolMinor);
+  route(api.house.room, async ({ services, access, params, query, protocolMinor }) => {
+    return readHouseRoom(services, access, params.roomId, query, protocolMinor);
   }),
 
   route(api.house.device, async ({ services, access, params, query, protocolMinor }) => {
@@ -93,13 +107,18 @@ export const houseRoutes: RouteDef[] = [
     await requireHouseOwner(services.db, access);
     // Pre-discover selected connections outside the burrow write lock.
     const sources = await discoverConnectionsForHouse(services, access.burrow.id, body.connectionIds);
-    ok(
-      await services.pipeline.commit(
-        houseSetup,
-        { name: body.name, sources },
-        { burrowId: access.burrow.id, actorId: access.principal.id },
-      ),
-    );
+    try {
+      ok(
+        await services.pipeline.commit(
+          houseSetup,
+          { name: body.name, sources },
+          { burrowId: access.burrow.id, actorId: access.principal.id },
+        ),
+      );
+    } catch (err) {
+      detachPreDiscovered(services, sources);
+      throw err;
+    }
     const settings = await readHouseSettings(services, access, protocolMinor);
     return {
       houseId: settings.houseId,
@@ -129,26 +148,33 @@ export const houseRoutes: RouteDef[] = [
     const addSources = body.addConnectionIds?.length
       ? await discoverConnectionsForHouse(services, access.burrow.id, body.addConnectionIds)
       : undefined;
-    ok(
-      await services.pipeline.commit(
-        houseRoomsSet,
-        {
-          revision: body.revision,
-          name: body.name,
-          groups: body.groups,
-          rooms: body.rooms,
-          insideSensorIds: body.insideSensorIds,
-          climateLimits: body.climateLimits,
-          addSources,
-          removeSourceIds: body.removeSourceIds,
-        },
-        { burrowId: access.burrow.id, actorId: access.principal.id },
-      ),
-    );
+    try {
+      ok(
+        await services.pipeline.commit(
+          houseRoomsSet,
+          {
+            revision: body.revision,
+            name: body.name,
+            temperatureUnit: body.temperatureUnit,
+            groups: body.groups,
+            rooms: body.rooms,
+            insideSensorIds: body.insideSensorIds,
+            climateLimits: body.climateLimits,
+            addSources,
+            removeSourceIds: body.removeSourceIds,
+          },
+          { burrowId: access.burrow.id, actorId: access.principal.id },
+        ),
+      );
+    } catch (err) {
+      detachPreDiscovered(services, addSources);
+      throw err;
+    }
     const settings = await readHouseSettings(services, access, protocolMinor);
     return {
       revision: settings.revision,
       name: settings.name,
+      temperatureUnit: settings.temperatureUnit,
       groups: settings.groups,
       rooms: settings.rooms,
       insideSensorIds: settings.insideSensorIds,

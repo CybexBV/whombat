@@ -25,6 +25,7 @@ import {
   HouseRoom,
   HouseRoomDetail,
   HouseSourceSummary,
+  HouseTempUnit,
   HouseTile,
   HouseTileRef,
 } from '../domain/house.js';
@@ -43,6 +44,8 @@ import { BurrowParam, endpoint, limitQuery } from './endpoint.js';
 
 export const HOUSE_DEVICES_DEFAULT_LIMIT = 30;
 export const HOUSE_DEVICES_MAX_LIMIT = 60;
+export const HOUSE_ROOM_DEVICES_DEFAULT_LIMIT = 40;
+export const HOUSE_ROOM_DEVICES_MAX_LIMIT = 60;
 export const HOUSE_READINGS_DEFAULT_LIMIT = 60;
 export const HOUSE_READINGS_MAX_LIMIT = 100;
 
@@ -104,6 +107,7 @@ export const HouseSettingsResponse = z.object({
   houseId: HouseId,
   name: z.string().min(1).max(80),
   revision: z.number().int().min(1),
+  temperatureUnit: HouseTempUnit.optional(),
   sources: z.array(HouseSourceSummary),
   availableSources: z.array(HouseAvailableSource),
   groups: z.array(HouseGroup),
@@ -192,6 +196,7 @@ export const HouseRoomsSetBody = z.object({
   /** Revision the owner last read; a mismatch refuses with conflict (`details.code: 'stale'`). */
   revision: z.number().int().min(1),
   name: z.string().trim().min(1).max(80).optional(),
+  temperatureUnit: HouseTempUnit.optional(),
   groups: z.array(HouseGroupDraft).max(50),
   rooms: z.array(HouseRoomDraft).max(200),
   insideSensorIds: z.array(HouseCapabilityId).max(20).optional(),
@@ -204,6 +209,7 @@ export type HouseRoomsSetBody = z.infer<typeof HouseRoomsSetBody>;
 export const HouseRoomsSetResponse = z.object({
   revision: z.number().int().min(1),
   name: z.string().min(1).max(80),
+  temperatureUnit: HouseTempUnit.optional(),
   groups: z.array(HouseGroup),
   rooms: z.array(HouseRoom),
   insideSensorIds: z.array(HouseCapabilityId),
@@ -269,8 +275,12 @@ export const houseEndpoints = {
     id: 'house.room',
     method: 'GET',
     path: '/burrows/:burrow/house/rooms/:roomId',
-    summary: 'One room with the devices and causes this viewer may see',
+    summary: 'One room with the devices and causes this viewer may see (paged for large rooms)',
     params: z.object({ burrow: BurrowParam, roomId: HouseRoomId }),
+    query: z.object({
+      cursor: Cursor.optional(),
+      limit: limitQuery(HOUSE_ROOM_DEVICES_DEFAULT_LIMIT, HOUSE_ROOM_DEVICES_MAX_LIMIT),
+    }),
     response: HouseRoomDetail,
   }),
 

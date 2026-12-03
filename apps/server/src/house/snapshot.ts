@@ -19,6 +19,7 @@ import {
 import { and, eq, inArray } from 'drizzle-orm';
 import {
   burrows,
+  catalogConnections,
   houseActions,
   houseCapabilities,
   houseDevices,
@@ -37,7 +38,10 @@ import { resolveLightCause, type WhombatActionCause } from './why-on';
 export async function loadHouseSnapshot(
   services: Services,
   burrowId: string,
-  options: { resolveCausesForRoomId?: string | null } = {},
+  options: {
+    resolveCausesForRoomId?: string | null;
+    resolveCausesForRoomIds?: readonly string[];
+  } = {},
 ): Promise<HouseSnapshot | null> {
   const [house] = await services.db.select().from(houses).where(eq(houses.burrowId, burrowId));
   if (!house) return null;
@@ -60,21 +64,47 @@ export async function loadHouseSnapshot(
   const sourceById = new Map(sources.map((s) => [s.id, s]));
   const roomById = new Map(roomRows.map((r) => [r.id, r]));
 
-  // Source outage lines.
+  const connIds = [
+    ...new Set(
+      enabledSources
+        .filter((s) => s.engine === 'homeassistant' || s.engine === 'victron')
+        .map((s) => s.connectionId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const connRows =
+    connIds.length > 0
+      ? await services.db
+          .select({ id: catalogConnections.id, status: catalogConnections.status })
+          .from(catalogConnections)
+          .where(inArray(catalogConnections.id, connIds))
+      : [];
+  const connStatusById = new Map(connRows.map((c) => [c.id, c.status]));
+
+  // Source outage lines (includes removed or switched-off connections for HA and Victron).
   const sourcesNotAnswering: HouseSourceNotAnswering[] = [];
   const downSourceIds = new Set<string>();
   for (const src of enabledSources) {
     const h = svc.sourceHealthFor(src.id, src.engine);
-    if (h && !h.answering) {
+    const needsConn = src.engine === 'homeassistant' || src.engine === 'victron';
+    const connInactive =
+      needsConn && (!src.connectionId || connStatusById.get(src.connectionId) !== 'active');
+    if (connInactive || (h && !h.answering)) {
       downSourceIds.add(src.id);
       sourcesNotAnswering.push({
         sourceId: src.id,
         engine: src.engine,
         connectionId: src.connectionId,
         name: src.name,
-        since: (h.downSince ?? services.clock()).toISOString(),
+        since: (h?.downSince ?? src.updatedAt ?? services.clock()).toISOString(),
       });
     }
+  }
+
+  const causeRoomIds = new Set<string>();
+  if (options.resolveCausesForRoomId) causeRoomIds.add(options.resolveCausesForRoomId);
+  if (options.resolveCausesForRoomIds) {
+    for (const rid of options.resolveCausesForRoomIds) causeRoomIds.add(rid);
   }
 
   // Group capabilities by deviceId.
@@ -158,6 +188,7 @@ export async function loadHouseSnapshot(
         available: capAvailable,
         readOnly: classification.readOnly,
         seenWith: classification.seenWith,
+        ...(classification.alsoSeenWith?.length ? { alsoSeenWith: classification.alsoSeenWith } : {}),
         actedWith: classification.actedWith,
         ...(classification.modeActedWith ? { modeActedWith: classification.modeActedWith } : {}),
         meta,
@@ -169,14 +200,16 @@ export async function loadHouseSnapshot(
           entityId: cap.entityId,
           unregistered: cap.unregistered,
           ambiguous: cap.ambiguous,
+          temperatureUnit: src.temperatureUnit,
         },
         state,
       };
 
       if (
-        options.resolveCausesForRoomId &&
+        causeRoomIds.size > 0 &&
         dev.placement === 'room' &&
-        dev.roomId === options.resolveCausesForRoomId &&
+        dev.roomId &&
+        causeRoomIds.has(dev.roomId) &&
         cap.kind === 'light' &&
         built.state.on === true &&
         built.state.lastChanged &&
@@ -220,6 +253,7 @@ export async function loadHouseSnapshot(
         entityId: dev.entityId,
         unregistered: dev.unregistered,
         ambiguous: dev.ambiguous,
+        temperatureUnit: src.temperatureUnit,
       },
       capabilities: builtCaps,
     });
@@ -262,6 +296,8 @@ export async function loadHouseSnapshot(
     houseId: house.id,
     name: house.name,
     revision: house.revision,
+    temperatureUnit: house.temperatureUnit,
+    timeZone: burrow?.timeZone ?? 'UTC',
     climateLimits: house.climateLimits ?? null,
     insideSensorIds: house.insideSensorIds,
     groups,
@@ -332,9 +368,16 @@ async function attachLightCauses(
   await Promise.all(
     lights.map(async (light) => {
       const whombatAction = light.contextId ? (actionByCtx.get(light.contextId) ?? null) : null;
-      const logbookEntries = whombatAction
-        ? []
-        : await svc.ha.fetchLogbook(light.sourceId, light.connectionId, light.entityId, light.lastChanged);
+      const logbookEntries =
+        whombatAction || !light.contextId
+          ? []
+          : await svc.ha.fetchLogbook(
+              light.sourceId,
+              light.connectionId,
+              light.entityId,
+              light.lastChanged,
+              light.contextId,
+            );
       light.capability.state.cause = resolveLightCause({
         entityId: light.entityId,
         lastChanged: light.lastChanged,

@@ -21,11 +21,11 @@ import { HostAlert, HostGuestState, HostServer } from '../domain/hosts.js';
 import { HostInstallState, HostRepointState } from '../domain/hosts-enroll.js';
 import {
   HouseDoorSummary,
-  HouseRoomDetail,
   HouseRoomSummary,
   HouseSourceNotAnswering,
   HouseSummaryLine,
   HouseTechnicalDevice,
+  HouseWatchedRoomUpdate,
 } from '../domain/house.js';
 import { Message } from '../domain/message.js';
 import { Plan } from '../domain/plan.js';
@@ -328,16 +328,17 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
   }),
   /**
    * Short-lived live house frame projected per session at send time (session minor 37; topic `house`). Never stored
-   * in the session event log: carries room summaries and the session's watched room, throttled to about once a second.
+   * in the session event log: carries room summaries and the watched room's changed devices; doors, Technical and
+   * sources are included only when they changed, throttled to about once a second.
    */
   ev('house.update', {
     revision: z.number().int().min(1),
     summary: HouseSummaryLine,
     rooms: z.array(HouseRoomSummary),
-    watchedRoom: HouseRoomDetail.nullable(),
-    doors: z.array(HouseDoorSummary).nullable(),
-    technical: z.array(HouseTechnicalDevice).nullable(),
-    sourcesNotAnswering: z.array(HouseSourceNotAnswering),
+    watchedRoom: HouseWatchedRoomUpdate.nullable().optional(),
+    doors: z.array(HouseDoorSummary).nullable().optional(),
+    technical: z.array(HouseTechnicalDevice).nullable().optional(),
+    sourcesNotAnswering: z.array(HouseSourceNotAnswering).optional(),
   }),
   /**
    * Short-lived house reset frame when house structure changes (session minor 37; topic `house`). Clients re-read

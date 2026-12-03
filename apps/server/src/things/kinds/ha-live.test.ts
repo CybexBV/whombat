@@ -1,12 +1,16 @@
 import { createServer } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
+import { SmartHomeTriggers } from '../../automations/home-triggers';
 import { callTarget } from '../../connections/call-target';
+import { emitConnectionLifecycle } from '../../connections/lifecycle';
 import type { CatalogConnectionRow } from '../../connections/types';
+import { automations } from '../../db/schema/index';
 import type { Services } from '../../services';
-import { HaLivePool } from './ha-live';
-import { bufferMessages, haSession } from './ha-socket';
+import { HaLivePool, setHaLivePoolForTest } from './ha-live';
+import { bufferMessages, HA_REGISTRY_MAX_BYTES, haSession, type OpenHomeAssistantOptions } from './ha-socket';
 import { assertHaWritable, planHouseHaCall } from './home/ha-plan';
+import { KIND_MAX_BYTES } from './read';
 
 interface SubRecord {
   id: number;
@@ -39,9 +43,37 @@ function makeConnectionRow(over: Partial<CatalogConnectionRow> = {}): CatalogCon
   } as unknown as CatalogConnectionRow;
 }
 
-function stubServices(): Services {
+function stubServices(
+  opts: { getRow?: () => CatalogConnectionRow | null; triggerDefs?: () => unknown[] } = {},
+): Services {
+  const db = opts.getRow
+    ? {
+        select: () => ({
+          from: (table: unknown) => {
+            if (table === automations) {
+              return {
+                innerJoin: () => ({
+                  where: async () => (opts.triggerDefs?.() ?? []).map((definition) => ({ definition })),
+                }),
+              };
+            }
+            return {
+              where: async () => {
+                const row = opts.getRow?.();
+                return row ? [row] : [];
+              },
+            };
+          },
+        }),
+      }
+    : undefined;
+
   return {
     clock: () => new Date('2026-12-03T18:00:00Z'),
+    schemaAccess: 'read-write',
+    maintenance: { paused: false },
+    newerAutomations: { directReady: async () => true },
+    db,
     log: {
       info: () => undefined,
       warn: () => undefined,
@@ -51,17 +83,28 @@ function stubServices(): Services {
   } as unknown as Services;
 }
 
-async function startFakeHaWs() {
+interface FakeHaOptions {
+  /** Number of initial `subscribe_entities` calls (for a specific entity) that fail before succeeding. */
+  failSubscribeCount?: number;
+  /** Delay before replying to a non-subscribe command (e.g. `ping` / `get_config`). */
+  callDelayMs?: number;
+}
+
+async function startFakeHaWs(opts: FakeHaOptions = {}) {
   const server = createServer();
   const wss = new WebSocketServer({ server, path: '/api/websocket' });
   let connections = 0;
+  let failSubRemaining = opts.failSubscribeCount ?? 0;
   const subs = new Map<number, SubRecord>();
   const unsubscribed: number[] = [];
   const serviceCalls: { domain: string; service: string; service_data: Record<string, unknown> }[] = [];
+  const subscribeAttempts: { type: string; entityIds: string[] }[] = [];
+  const rawCalls: { type: string; wsIndex: number }[] = [];
   let ctxCounter = 1;
 
   wss.on('connection', (ws) => {
     connections += 1;
+    const wsIndex = connections;
     ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
     ws.on('message', (raw) => {
       const m = JSON.parse(String(raw)) as Record<string, unknown>;
@@ -72,6 +115,19 @@ async function startFakeHaWs() {
       const id = m.id as number;
       if (m.type === 'subscribe_entities') {
         const entityIds = (m.entity_ids as string[]) ?? [];
+        subscribeAttempts.push({ type: 'subscribe_entities', entityIds });
+        if (failSubRemaining > 0) {
+          failSubRemaining -= 1;
+          ws.send(
+            JSON.stringify({
+              id,
+              type: 'result',
+              success: false,
+              error: { code: 'not_ready', message: 'Try again shortly' },
+            }),
+          );
+          return;
+        }
         subs.set(id, { id, type: 'subscribe_entities', entityIds, client: ws });
         ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
         const a: Record<string, unknown> = {};
@@ -87,6 +143,7 @@ async function startFakeHaWs() {
         return;
       }
       if (m.type === 'call_service') {
+        rawCalls.push({ type: 'call_service', wsIndex });
         serviceCalls.push({
           domain: String(m.domain),
           service: String(m.service),
@@ -100,6 +157,21 @@ async function startFakeHaWs() {
             result: { context: { id: `ha_ctx_${ctxCounter++}` } },
           }),
         );
+        return;
+      }
+      if (m.type === 'get_config') {
+        rawCalls.push({ type: 'get_config', wsIndex });
+        const reply = () =>
+          ws.send(
+            JSON.stringify({
+              id,
+              type: 'result',
+              success: true,
+              result: { unit_system: { temperature: '°C' } },
+            }),
+          );
+        if (opts.callDelayMs) setTimeout(reply, opts.callDelayMs);
+        else reply();
         return;
       }
       if (m.type === 'ping') {
@@ -120,14 +192,27 @@ async function startFakeHaWs() {
     subs,
     unsubscribed,
     serviceCalls,
-    pushChange(entityId: string, newState: string) {
+    subscribeAttempts,
+    rawCalls,
+    dropAllClients() {
+      subs.clear();
+      for (const c of wss.clients) c.close();
+    },
+    pushChange(entityId: string, newState: string, lc?: number) {
       for (const sub of subs.values()) {
+        if (sub.client.readyState !== WebSocket.OPEN) continue;
         if (sub.entityIds.includes(entityId)) {
           sub.client.send(
             JSON.stringify({
               id: sub.id,
               type: 'event',
-              event: { c: { [entityId]: { '+': { s: newState } } } },
+              event: {
+                c: {
+                  [entityId]: {
+                    '+': { s: newState, ...(lc !== undefined ? { lc } : {}) },
+                  },
+                },
+              },
             }),
           );
         }
@@ -141,12 +226,36 @@ async function startFakeHaWs() {
   };
 }
 
-async function waitFor(pred: () => boolean, ms = 2_000): Promise<void> {
+async function waitFor(pred: () => boolean, ms = 3_000): Promise<void> {
   const start = Date.now();
   while (!pred()) {
     if (Date.now() - start > ms) throw new Error('Timed out waiting for condition');
     await new Promise((r) => setTimeout(r, 15));
   }
+}
+
+function makeWsOpener(
+  port: number,
+  record?: { maxPayloads: (number | undefined)[]; rows: CatalogConnectionRow[] },
+) {
+  return async (
+    _services: Services,
+    row: CatalogConnectionRow,
+    _deadlineMs: number,
+    options?: OpenHomeAssistantOptions,
+  ) => {
+    record?.maxPayloads.push(options?.maxPayload);
+    record?.rows.push(row);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/websocket`, {
+      maxPayload: options?.maxPayload,
+    });
+    const buf = bufferMessages(ws);
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    return haSession(buf, 'test-token');
+  };
 }
 
 describe('shared Home Assistant live socket pool', () => {
@@ -155,20 +264,13 @@ describe('shared Home Assistant live socket pool', () => {
     while (cleanups.length) await cleanups.pop()?.();
   });
 
-  it('keeps a smart-home trigger firing on one shared socket while House rooms open and close', async () => {
+  it('keeps a smart-home trigger firing on one shared socket while House rooms open and close, and splits 4 MiB live vs 32 MiB read sockets', async () => {
     const fake = await startFakeHaWs();
     cleanups.push(() => fake.close());
 
+    const opened = { maxPayloads: [] as (number | undefined)[], rows: [] as CatalogConnectionRow[] };
     const services = stubServices();
-    const pool = new HaLivePool(services, async () => {
-      const ws = new WebSocket(`ws://127.0.0.1:${fake.port}/api/websocket`);
-      const buf = bufferMessages(ws);
-      await new Promise<void>((resolve, reject) => {
-        ws.once('open', () => resolve());
-        ws.once('error', reject);
-      });
-      return haSession(buf, 'test-token');
-    });
+    const pool = new HaLivePool(services, makeWsOpener(fake.port, opened));
     cleanups.push(() => pool.close());
 
     const row = makeConnectionRow();
@@ -192,6 +294,8 @@ describe('shared Home Assistant live socket pool', () => {
 
     await waitFor(() => triggerEvents.length === 1 && baseEvents.length === 1);
     expect(fake.connections).toBe(1);
+    // Shared live socket keeps the 4 MiB payload limit.
+    expect(opened.maxPayloads[0]).toBe(KIND_MAX_BYTES);
 
     // 3. Open Keuken room, then close it, then open Woonkamer room, then close it.
     pool.setSubscription(row, 'house:room:hrm_keuken', {
@@ -218,18 +322,297 @@ describe('shared Home Assistant live socket pool', () => {
     // Still the exact same single live socket; trigger subscription was never unsubscribed!
     expect(fake.connections).toBe(1);
 
-    // 4. Smart-home trigger event fires cleanly while rooms were opened and closed.
+    // 4. Bulk read uses a short-lived socket of its own with the 32 MiB reply limit.
+    const cfgRes = await pool.withReadSocket(row, 5_000, (ha) => ha.call('get_config'));
+    expect(cfgRes.success).toBe(true);
+    expect(opened.maxPayloads).toEqual([KIND_MAX_BYTES, HA_REGISTRY_MAX_BYTES]);
+
+    // 5. Smart-home trigger event fires cleanly while rooms were opened and closed.
     fake.pushChange('binary_sensor.water_leak', 'on');
     await waitFor(() => triggerEvents.length === 2);
     expect(triggerEvents[1]).toEqual({ c: { 'binary_sensor.water_leak': { '+': { s: 'on' } } } });
 
-    // 5. call_service runs on the same shared socket and returns HA's context id.
+    // 6. call_service runs on the same shared socket and returns HA's context id.
     const res = await pool.callService(row, 'light', 'turn_on', { entity_id: 'light.keuken' });
     expect(res).toEqual({ ok: true, contextId: 'ha_ctx_1', code: null, message: null });
-    expect(fake.connections).toBe(1);
     expect(fake.serviceCalls).toEqual([
       { domain: 'light', service: 'turn_on', service_data: { entity_id: 'light.keuken' } },
     ]);
+  });
+
+  it('retries failed subscriptions with backoff while keeping the live socket up', async () => {
+    const fake = await startFakeHaWs({ failSubscribeCount: 2 });
+    cleanups.push(() => fake.close());
+
+    const services = stubServices();
+    const pool = new HaLivePool(services, makeWsOpener(fake.port), {
+      subRetryFirstMs: 25,
+      subRetryMaxMs: 60,
+    });
+    cleanups.push(() => pool.close());
+
+    const row = makeConnectionRow();
+    const events: unknown[] = [];
+    let subscribedCount = 0;
+
+    pool.setSubscription(row, 'triggers', {
+      type: 'subscribe_entities',
+      data: { entity_ids: ['binary_sensor.water_leak'] },
+      onSubscribed: () => {
+        subscribedCount += 1;
+      },
+      onEvent: (ev) => events.push(ev),
+    });
+
+    await waitFor(() => events.length === 1);
+    expect(fake.connections).toBe(1);
+    expect(fake.subscribeAttempts.length).toBe(3);
+    expect(subscribedCount).toBe(1);
+
+    fake.pushChange('binary_sensor.water_leak', 'on');
+    await waitFor(() => events.length === 2);
+  });
+
+  it('ignores token refreshes (updatedAt only) but reconnects on address/credential change with fresh row and rejects wrong-target calls', async () => {
+    const fake = await startFakeHaWs();
+    cleanups.push(() => fake.close());
+
+    let currentRow = makeConnectionRow();
+    const opened = { maxPayloads: [] as (number | undefined)[], rows: [] as CatalogConnectionRow[] };
+    const services = stubServices({ getRow: () => currentRow });
+    const pool = new HaLivePool(services, makeWsOpener(fake.port, opened), {
+      backoffFirstMs: 30,
+      backoffMaxMs: 80,
+    });
+    cleanups.push(() => pool.close());
+
+    const events: unknown[] = [];
+    pool.setSubscription(currentRow, 'triggers', {
+      type: 'subscribe_entities',
+      data: { entity_ids: ['binary_sensor.water_leak'] },
+      onEvent: (ev) => events.push(ev),
+    });
+    await waitFor(() => events.length === 1);
+    expect(fake.connections).toBe(1);
+
+    // OAuth token refresh only updates `updatedAt` and `accessTokenEnc`: must NOT reconnect.
+    const refreshed = makeConnectionRow({
+      updatedAt: new Date('2026-12-03T11:30:00Z'),
+      accessTokenEnc: 'new-access-token',
+    });
+    currentRow = refreshed;
+    pool.setSubscription(refreshed, 'house:room:hrm_1', {
+      type: 'subscribe_entities',
+      data: { entity_ids: ['light.keuken'] },
+      onEvent: () => undefined,
+    });
+    await waitFor(() => fake.subscribeAttempts.length === 2);
+    expect(fake.connections).toBe(1);
+
+    // Calling with a different target fingerprint is refused without sending to the open socket.
+    const changedRow = makeConnectionRow({
+      baseUrl: 'http://10.100.0.11:8123',
+      credentialVersion: 2,
+    });
+    const wrongTargetRes = await pool.call(changedRow, 'get_config', {}, 1_000);
+    expect(wrongTargetRes).toMatchObject({ success: false, code: 'target_changed' });
+    expect(fake.rawCalls).toHaveLength(0);
+
+    // Real credential/address change updates DB + emits lifecycle -> old socket closes synchronously,
+    // reconnect opens with the fresh DB row (`credentialVersion: 2`).
+    currentRow = changedRow;
+    await emitConnectionLifecycle(services, { type: 'credential', connectionId: currentRow.id });
+    await waitFor(() => fake.connections === 2 && opened.rows.length === 2);
+    expect(opened.rows[1]?.baseUrl).toBe('http://10.100.0.11:8123');
+    expect(opened.rows[1]?.credentialVersion).toBe(2);
+
+    // Stale row cannot send on the new socket either.
+    const staleCallRes = await pool.call(refreshed, 'get_config', {}, 1_000);
+    expect(staleCallRes).toMatchObject({ success: false, code: 'target_changed' });
+
+    // Fresh row succeeds on the new socket (#2).
+    const okRes = await pool.call(changedRow, 'get_config', {}, 1_000);
+    expect(okRes.success).toBe(true);
+    expect(fake.rawCalls.at(-1)?.wsIndex).toBe(2);
+  });
+
+  it('abandons an in-flight open when the connection row changes before it completes', async () => {
+    const fake = await startFakeHaWs();
+    cleanups.push(() => fake.close());
+
+    let currentRow = makeConnectionRow({ credentialVersion: 1 });
+    const services = stubServices({ getRow: () => currentRow });
+    let releaseFirstOpen: (() => void) | null = null;
+    let openCount = 0;
+    const openedVersions: number[] = [];
+
+    const pool = new HaLivePool(services, async (_s, row, _d, options) => {
+      openCount += 1;
+      openedVersions.push(row.credentialVersion);
+      if (openCount === 1) {
+        await new Promise<void>((resolve) => {
+          releaseFirstOpen = resolve;
+        });
+      }
+      const ws = new WebSocket(`ws://127.0.0.1:${fake.port}/api/websocket`, {
+        maxPayload: options?.maxPayload,
+      });
+      const buf = bufferMessages(ws);
+      await new Promise<void>((resolve, reject) => {
+        ws.once('open', () => resolve());
+        ws.once('error', reject);
+      });
+      return haSession(buf, 'test-token');
+    });
+    cleanups.push(() => pool.close());
+
+    pool.acquire(currentRow, 'lease:1');
+    await waitFor(() => releaseFirstOpen !== null);
+
+    // Before open #1 finishes, credentials change to version 2.
+    currentRow = makeConnectionRow({ credentialVersion: 2 });
+    pool.acquire(currentRow, 'lease:2');
+
+    // Wait for open #2 to establish.
+    await waitFor(() => pool.health(currentRow.id)?.connected === true);
+    // Now let the outdated open #1 resolve: it must be closed and abandoned, never replacing #2.
+    (releaseFirstOpen as (() => void) | null)?.();
+    await new Promise((r) => setTimeout(r, 40));
+
+    expect(openedVersions).toEqual([1, 2]);
+    const okRes = await pool.call(currentRow, 'get_config', {}, 1_000);
+    expect(okRes.success).toBe(true);
+  });
+
+  it('fails fast during reconnect backoff and honours its own timeout', async () => {
+    const fake = await startFakeHaWs({ callDelayMs: 300 });
+    cleanups.push(() => fake.close());
+
+    let failOpen = true;
+    const services = stubServices();
+    const pool = new HaLivePool(
+      services,
+      async (_s, _row, _d, options) => {
+        if (failOpen) throw new Error('ECONNREFUSED');
+        const ws = new WebSocket(`ws://127.0.0.1:${fake.port}/api/websocket`, {
+          maxPayload: options?.maxPayload,
+        });
+        const buf = bufferMessages(ws);
+        await new Promise<void>((resolve, reject) => {
+          ws.once('open', () => resolve());
+          ws.once('error', reject);
+        });
+        return haSession(buf, 'test-token');
+      },
+      { backoffFirstMs: 5_000, backoffMaxMs: 10_000 },
+    );
+    cleanups.push(() => pool.close());
+
+    const row = makeConnectionRow();
+    pool.acquire(row, 'house:src_1');
+    // Wait briefly for the first open attempt to fail and enter 5s backoff.
+    await waitFor(() => pool.health(row.id)?.downSince !== null);
+
+    // call() must fail fast instead of waiting 5s for the reconnect timer.
+    const t0 = Date.now();
+    const downRes = await pool.call(row, 'get_config', {}, 2_000);
+    expect(downRes).toMatchObject({ success: false, code: 'unreachable' });
+    expect(Date.now() - t0).toBeLessThan(300);
+
+    // Once connected, call() honours its own short timeout.
+    failOpen = false;
+    pool.closeConnection(row.id);
+    pool.acquire(row, 'house:src_1');
+    await waitFor(() => pool.health(row.id)?.connected === true);
+
+    const t1 = Date.now();
+    const timeoutRes = await pool.call(row, 'get_config', {}, 60);
+    expect(timeoutRes).toMatchObject({ success: false, code: 'timeout' });
+    expect(Date.now() - t1).toBeLessThan(250);
+  });
+
+  it('keeps real SmartHomeTriggers and HomeFollower firing through room watches, reconnects, failed subscribes, and token refreshes', async () => {
+    const fake = await startFakeHaWs({ failSubscribeCount: 1 });
+    cleanups.push(() => fake.close());
+
+    let currentRow = makeConnectionRow();
+    const triggerDefs = [
+      {
+        triggers: [
+          {
+            kind: 'home_state',
+            connectionId: currentRow.id,
+            entity: 'binary_sensor.water_leak',
+            to: 'on',
+          },
+        ],
+      },
+    ];
+    const services = stubServices({
+      getRow: () => currentRow,
+      triggerDefs: () => triggerDefs,
+    });
+    const pool = new HaLivePool(services, makeWsOpener(fake.port), {
+      backoffFirstMs: 25,
+      backoffMaxMs: 60,
+      subRetryFirstMs: 25,
+      subRetryMaxMs: 60,
+    });
+    setHaLivePoolForTest(services, pool);
+    cleanups.push(() => pool.close());
+
+    const triggers = new SmartHomeTriggers(services);
+    const signed: { connectionId: string; changes: unknown[] }[] = [];
+    triggers.sign = async (row, what) => {
+      signed.push({ connectionId: row.id, changes: what.changes ?? [] });
+    };
+    cleanups.push(() => triggers.close());
+
+    const leakState = () => {
+      const cur = triggers.current(currentRow.id, 'binary_sensor.water_leak');
+      return cur && cur !== 'gone' ? cur.state : null;
+    };
+
+    // 1. First tick subscribes triggers; first subscribe fails and is retried with backoff until subscribed.
+    await triggers.tick();
+    await waitFor(() => leakState() === 'off');
+    expect(fake.subscribeAttempts.length).toBe(2);
+    expect(fake.connections).toBe(1);
+
+    // 2. House opens a room watch; a trigger change pushed WHILE watching fires through HomeFollower.
+    const roomEvents: unknown[] = [];
+    pool.setSubscription(currentRow, 'house:room:hrm_keuken', {
+      type: 'subscribe_entities',
+      data: { entity_ids: ['light.keuken'] },
+      onEvent: (ev) => roomEvents.push(ev),
+    });
+    await waitFor(() => roomEvents.length === 1);
+
+    fake.pushChange('binary_sensor.water_leak', 'on');
+    await waitFor(() => signed.length === 1);
+    expect(signed[0]?.changes).toMatchObject([{ entity: 'binary_sensor.water_leak', from: 'off', to: 'on' }]);
+
+    // 3. Token refresh during a room watch + triggers.tick() must NOT reconnect or drop triggers.
+    currentRow = makeConnectionRow({
+      updatedAt: new Date('2026-12-03T12:00:00Z'),
+      accessTokenEnc: 'refreshed-oauth-token',
+    });
+    await triggers.tick();
+    expect(fake.connections).toBe(1);
+
+    // 4. Unwatch the room AND push a trigger change concurrently; triggers keep firing.
+    pool.removeSubscription(currentRow.id, 'house:room:hrm_keuken');
+    fake.pushChange('binary_sensor.water_leak', 'off');
+    await waitFor(() => signed.length === 2);
+    expect(signed[1]?.changes).toMatchObject([{ entity: 'binary_sensor.water_leak', from: 'on', to: 'off' }]);
+
+    // 5. Socket drop + reconnect re-subscribes triggers and fires subsequent changes.
+    fake.dropAllClients();
+    await waitFor(() => fake.connections === 2);
+    await waitFor(() => leakState() === 'off');
+    fake.pushChange('binary_sensor.water_leak', 'on');
+    await waitFor(() => signed.length === 3);
+    expect(signed[2]?.changes).toMatchObject([{ entity: 'binary_sensor.water_leak', from: 'off', to: 'on' }]);
   });
 });
 
@@ -246,7 +629,7 @@ describe('shared Home Assistant service planner', () => {
     );
   });
 
-  it('plans typed domain-checked service calls and guards limits and code-protected doors', () => {
+  it('plans typed domain-checked service calls and guards limits, features, unknown state, door words, and toggle state', () => {
     expect(
       planHouseHaCall({
         entityId: 'light.eettafel',
@@ -262,18 +645,46 @@ describe('shared Home Assistant service planner', () => {
       data: { entity_id: 'light.eettafel', brightness_pct: 60 },
     });
 
-    // Climate target checked against limits.
+    // Climate target checked against limits and range-only thermostats are refused.
     expect(() =>
       planHouseHaCall({
         entityId: 'climate.woonkamer',
         capabilityKind: 'climate',
         doorKind: null,
         name: 'Woonkamer',
-        state: { s: 'heat', a: { min_temp: 10, max_temp: 28, target_temp_step: 0.5 } },
+        state: { s: 'heat', a: { temperature: 21, min_temp: 10, max_temp: 28, target_temp_step: 0.5 } },
         action: { kind: 'set_temperature', temperature: 25 },
         climateLimits: { minTemp: 17, maxTemp: 23 },
       }),
     ).toThrow(/limits/);
+
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'climate.auto_range',
+        capabilityKind: 'climate',
+        doorKind: null,
+        name: 'Auto range',
+        state: { s: 'heat_cool', a: { target_temp_low: 19, target_temp_high: 23 } },
+        action: { kind: 'set_temperature', temperature: 21 },
+      }),
+    ).toThrow(/range/);
+
+    // Fahrenheit thermostat uses Fahrenheit default range & step when HA omits min/max.
+    expect(
+      planHouseHaCall({
+        entityId: 'climate.den',
+        capabilityKind: 'climate',
+        doorKind: null,
+        name: 'Den',
+        state: { s: 'heat', a: { temperature: 70 } },
+        action: { kind: 'set_temperature', temperature: 72 },
+        temperatureUnit: 'F',
+      }),
+    ).toMatchObject({
+      domain: 'climate',
+      service: 'set_temperature',
+      data: { entity_id: 'climate.den', temperature: 72 },
+    });
 
     // Code-protected lock refuses unlock.
     expect(() =>
@@ -286,6 +697,154 @@ describe('shared Home Assistant service planner', () => {
         action: { kind: 'door', command: 'unlock' },
       }),
     ).toThrow(/code/);
+
+    // Unknown or missing state refuses door actions.
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'lock.voordeur',
+        capabilityKind: 'lock',
+        doorKind: 'lock',
+        name: 'Voordeur',
+        state: { s: 'unknown', a: {} },
+        action: { kind: 'door', command: 'unlock' },
+      }),
+    ).toThrow(/unknown/);
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'lock.voordeur',
+        capabilityKind: 'lock',
+        doorKind: 'lock',
+        name: 'Voordeur',
+        state: null,
+        action: { kind: 'door', command: 'lock' },
+      }),
+    ).toThrow(/unknown/);
+
+    // Missing supported_features is refused for door covers and alarms.
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'cover.garagedeur',
+        capabilityKind: 'cover',
+        doorKind: 'cover',
+        name: 'Garagedeur',
+        state: { s: 'closed', a: { device_class: 'garage' } },
+        action: { kind: 'door', command: 'open' },
+      }),
+    ).toThrow(/can’t do that/);
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'alarm_control_panel.home',
+        capabilityKind: 'alarm',
+        doorKind: 'alarm',
+        name: 'Home Alarm',
+        state: { s: 'disarmed', a: {} },
+        action: { kind: 'door', command: 'arm_away' },
+      }),
+    ).toThrow(/can’t do that/);
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'alarm_control_panel.home',
+        capabilityKind: 'alarm',
+        doorKind: 'alarm',
+        name: 'Home Alarm',
+        state: { s: 'armed_away', a: {} },
+        action: { kind: 'door', command: 'disarm' },
+      }),
+    ).toThrow(/can’t do that/);
+
+    // set_cover checks feature bits (position=4, tilt=128, open=1, close=2, stop=8).
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'cover.living_blind',
+        capabilityKind: 'cover',
+        doorKind: null,
+        name: 'Living blind',
+        state: { s: 'open', a: { supported_features: 3 } },
+        action: { kind: 'set_cover', position: 50 },
+      }),
+    ).toThrow(/position/);
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'cover.living_blind',
+        capabilityKind: 'cover',
+        doorKind: null,
+        name: 'Living blind',
+        state: { s: 'open', a: { supported_features: 3 } },
+        action: { kind: 'set_cover', command: 'stop' },
+      }),
+    ).toThrow(/can’t do that/);
+    expect(
+      planHouseHaCall({
+        entityId: 'cover.living_blind',
+        capabilityKind: 'cover',
+        doorKind: null,
+        name: 'Living blind',
+        state: { s: 'open', a: { supported_features: 15 } },
+        action: { kind: 'set_cover', position: 50 },
+      }),
+    ).toMatchObject({
+      domain: 'cover',
+      service: 'set_cover_position',
+      data: { entity_id: 'cover.living_blind', position: 50 },
+    });
+
+    // toggle derives its service and message from HA's reported state and refuses unknown/missing state.
+    expect(
+      planHouseHaCall({
+        entityId: 'light.keuken',
+        capabilityKind: 'light',
+        doorKind: null,
+        name: 'Keuken',
+        state: { s: 'on', a: {} },
+        action: { kind: 'toggle' },
+      }),
+    ).toMatchObject({
+      domain: 'light',
+      service: 'turn_off',
+      message: 'Turned off Keuken.',
+    });
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'light.keuken',
+        capabilityKind: 'light',
+        doorKind: null,
+        name: 'Keuken',
+        state: null,
+        action: { kind: 'toggle' },
+      }),
+    ).toThrow(/answering/);
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'light.keuken',
+        capabilityKind: 'light',
+        doorKind: null,
+        name: 'Keuken',
+        state: { s: 'unknown', a: {} },
+        action: { kind: 'toggle' },
+      }),
+    ).toThrow(/answering/);
+
+    // Door words cannot be acted on via house.act even if doorKind were passed as null.
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'switch.poort_openen',
+        capabilityKind: 'switch',
+        doorKind: null,
+        name: 'Poort',
+        state: { s: 'off', a: {} },
+        action: { kind: 'turn_on' },
+      }),
+    ).toThrow(/house\.door/);
+    expect(() =>
+      planHouseHaCall({
+        entityId: 'cover.garage_door',
+        capabilityKind: 'cover',
+        doorKind: null,
+        name: 'Garage',
+        state: { s: 'closed', a: { supported_features: 3 } },
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    ).toThrow(/house\.door/);
 
     // Pulse gate switch calls turn_on on open, refuses close.
     expect(

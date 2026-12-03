@@ -1,6 +1,7 @@
 /**
  * Lifecycle entrypoints for Whombat House: startup sweep for open actions, 30-day action pruning,
- * debounced registry syncs, and clean shutdown.
+ * serialized per-source registry syncs with backoff retry on incomplete reads, hourly scheduled syncs,
+ * and clean shutdown.
  */
 import { and, eq } from 'drizzle-orm';
 import { smartHomePrincipal } from '../automations/home-triggers';
@@ -12,21 +13,67 @@ import { loadHouseSnapshot } from './snapshot';
 
 const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000;
 const VICTRON_REFRESH_MS = 30_000;
+const SYNC_EVERY_MS = 60 * 60 * 1000;
+const SYNC_RETRY_FIRST_MS = 5_000;
+const SYNC_RETRY_MAX_MS = 5 * 60 * 1000;
 
-/** Re-reads one source outside the burrow lock and commits any registry differences as `smart_home`. */
-export async function syncHouseSource(services: Services, sourceId: string): Promise<boolean> {
-  if (services.schemaAccess === 'read-only') return false;
+interface SourceSyncSlot {
+  running: Promise<boolean> | null;
+  rerun: boolean;
+  nextWaiters: Array<(changed: boolean) => void>;
+  retryTimer: NodeJS.Timeout | null;
+  retryBackoffMs: number | null;
+}
+
+interface SyncRegistry {
+  closed: boolean;
+  retryFirstMs: number;
+  retryMaxMs: number;
+  slots: Map<string, SourceSyncSlot>;
+}
+
+const syncRegistries = new WeakMap<Services, SyncRegistry>();
+
+function syncRegistryFor(services: Services): SyncRegistry {
+  let reg = syncRegistries.get(services);
+  if (!reg) {
+    reg = {
+      closed: false,
+      retryFirstMs: SYNC_RETRY_FIRST_MS,
+      retryMaxMs: SYNC_RETRY_MAX_MS,
+      slots: new Map(),
+    };
+    syncRegistries.set(services, reg);
+  }
+  return reg;
+}
+
+/** Tests only: shortens the incomplete-sync retry backoff for a `Services` instance. */
+export function setHouseSyncRetryTimingForTest(
+  services: Services,
+  timing: { firstMs: number; maxMs: number },
+): void {
+  const reg = syncRegistryFor(services);
+  reg.retryFirstMs = timing.firstMs;
+  reg.retryMaxMs = timing.maxMs;
+}
+
+async function runOneSyncPass(
+  services: Services,
+  sourceId: string,
+): Promise<{ complete: boolean; changed: boolean }> {
+  if (services.schemaAccess === 'read-only') return { complete: true, changed: false };
   const [src] = await services.db
     .select()
     .from(houseSources)
     .where(and(eq(houseSources.id, sourceId), eq(houseSources.enabled, true)));
-  if (!src) return false;
+  if (!src) return { complete: true, changed: false };
   const svc = houseServiceFor(services);
   const engine = svc.engineFor(src.engine);
-  if (!engine) return false;
+  if (!engine) return { complete: true, changed: false };
 
   const discovery = await engine.discover(src.id, src.connectionId);
-  if (!discovery.complete) return false;
+  if (!discovery.complete) return { complete: false, changed: false };
 
   const actorId = await smartHomePrincipal.ensure(services, src.burrowId);
   const res = await services.pipeline.commit(
@@ -34,7 +81,93 @@ export async function syncHouseSource(services: Services, sourceId: string): Pro
     { sourceId: src.id, discovery },
     { burrowId: src.burrowId, actorId },
   );
-  return res.status === 'ok' ? res.result.changed : false;
+  return { complete: true, changed: res.status === 'ok' ? res.result.changed : false };
+}
+
+/**
+ * Re-reads one source outside the burrow lock and commits any registry differences as `smart_home`.
+ *
+ * Serialized per source: at most one sync runs per source at a time; a newer request waits until the
+ * current pass finishes and runs a fresh pass afterwards so an older read never commits after a newer one.
+ * An incomplete read commits nothing and schedules a retry with exponential backoff.
+ */
+export function syncHouseSource(services: Services, sourceId: string): Promise<boolean> {
+  const reg = syncRegistryFor(services);
+  if (reg.closed || services.schemaAccess === 'read-only') return Promise.resolve(false);
+
+  let slot = reg.slots.get(sourceId);
+  if (!slot) {
+    slot = { running: null, rerun: false, nextWaiters: [], retryTimer: null, retryBackoffMs: null };
+    reg.slots.set(sourceId, slot);
+  }
+
+  if (slot.running) {
+    slot.rerun = true;
+    return new Promise<boolean>((resolve) => {
+      slot.nextWaiters.push(resolve);
+    });
+  }
+
+  if (slot.retryTimer) {
+    clearTimeout(slot.retryTimer);
+    slot.retryTimer = null;
+  }
+
+  const startPass = (waiters: Array<(changed: boolean) => void>): Promise<boolean> => {
+    const pass = runOneSyncPass(services, sourceId)
+      .catch(() => ({ complete: false, changed: false }))
+      .then((outcome) => {
+        for (const w of waiters) w(outcome.changed);
+
+        if (reg.closed) {
+          slot.running = null;
+          const pending = slot.nextWaiters.splice(0);
+          for (const w of pending) w(false);
+          return outcome.changed;
+        }
+
+        if (outcome.complete) {
+          slot.retryBackoffMs = null;
+        }
+
+        if (slot.rerun) {
+          slot.rerun = false;
+          const next = slot.nextWaiters.splice(0);
+          slot.running = startPass(next);
+          return outcome.changed;
+        }
+
+        slot.running = null;
+        if (!outcome.complete) {
+          slot.retryBackoffMs =
+            slot.retryBackoffMs === null
+              ? reg.retryFirstMs
+              : Math.min(reg.retryMaxMs, slot.retryBackoffMs * 2);
+          slot.retryTimer = setTimeout(() => {
+            slot.retryTimer = null;
+            if (!reg.closed) void syncHouseSource(services, sourceId);
+          }, slot.retryBackoffMs);
+          slot.retryTimer.unref?.();
+        }
+        return outcome.changed;
+      });
+    return pass;
+  };
+
+  slot.running = startPass([]);
+  return slot.running;
+}
+
+/** Syncs every enabled Home Assistant source across all houses. */
+export async function syncAllHaSources(services: Services): Promise<void> {
+  if (services.schemaAccess === 'read-only') return;
+  const haSources = await services.db
+    .select({ id: houseSources.id })
+    .from(houseSources)
+    .where(and(eq(houseSources.engine, 'homeassistant'), eq(houseSources.enabled, true)));
+  for (const s of haSources) {
+    await syncHouseSource(services, s.id);
+  }
 }
 
 /** Start-up sweep: turns every pending house action into `not_confirmed` without resending. */
@@ -69,6 +202,8 @@ export async function pruneOldHouseActions(services: Services): Promise<number> 
 
 /** Binds the House service's snapshot loader and sync handler (called in server startup and tests). */
 export function bindHouseService(services: Services): void {
+  const reg = syncRegistryFor(services);
+  reg.closed = false;
   const svc = houseServiceFor(services);
   svc.bind({
     syncSource: async (sourceId) => {
@@ -78,7 +213,10 @@ export function bindHouseService(services: Services): void {
   });
 }
 
-/** Starts Whombat House on the running server: sweeps pending actions, attaches sources, schedules pruning. */
+/**
+ * Starts Whombat House on the running server: sweeps pending actions, attaches sources, runs an
+ * initial startup sync for Home Assistant sources, and schedules hourly syncs, Victron polling, and pruning.
+ */
 export function startHouseService(services: Services): void {
   bindHouseService(services);
   const svc = houseServiceFor(services);
@@ -90,17 +228,22 @@ export function startHouseService(services: Services): void {
     );
   });
 
-  // Attach live bridges for any existing houses.
+  // Attach live bridges for any existing houses and run an initial startup registry sync.
   void (async () => {
     const existing = await services.db.select({ burrowId: houses.burrowId }).from(houses);
     for (const h of existing) {
       await svc.refreshBurrow(h.burrowId);
     }
+    await syncAllHaSources(services);
   })().catch((err) => {
     services.log.warn(
       { err: err instanceof Error ? err.message : String(err) },
       'house startup attach failed',
     );
+  });
+
+  services.housekeeping.add('house sync sources', SYNC_EVERY_MS, async () => {
+    await syncAllHaSources(services);
   });
 
   services.housekeeping.add('house prune actions', PRUNE_EVERY_MS, async () => {
@@ -124,6 +267,19 @@ export function startHouseService(services: Services): void {
 }
 
 export function closeHouseService(services: Services): void {
+  const reg = syncRegistries.get(services);
+  if (reg) {
+    reg.closed = true;
+    for (const slot of reg.slots.values()) {
+      if (slot.retryTimer) {
+        clearTimeout(slot.retryTimer);
+        slot.retryTimer = null;
+      }
+      const pending = slot.nextWaiters.splice(0);
+      for (const w of pending) w(false);
+    }
+    reg.slots.clear();
+  }
   houseServiceFor(services).close();
 }
 

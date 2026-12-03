@@ -1,10 +1,12 @@
 /**
- * Capability classification, permission rules, reading selection, and climate target limits.
+ * Capability classification, permission rules, reading selection, temperature conversion, and climate target limits.
  *
  * Each capability is judged on its own so a mixed device (for example an outlet paired with a door contact)
  * exposes each capability only to viewers who hold its required permission. Door classes and door words
  * (`HA_SENSITIVE_WORDS`) run before everyday defaults so a relay named "Poort" starts as a door until the
- * owner decides otherwise.
+ * owner decides otherwise. Unmapped Home Assistant domains stay owner-only, the owner's device class
+ * applies to every capability of that device (readings included), and Technical placement only tightens
+ * visibility without loosening a capability's own gate.
  */
 import { HA_SENSITIVE_WORDS } from '../domain/connections-catalog/homeassistant.js';
 import type {
@@ -15,6 +17,7 @@ import type {
   HouseDevicePlacement,
   HouseDoorKind,
   HouseEngineKind,
+  HouseTempUnit,
 } from '../domain/house.js';
 
 const DOOR_WORD_RE = new RegExp(HA_SENSITIVE_WORDS, 'i');
@@ -34,7 +37,27 @@ export const DOOR_CONTACT_CLASSES: ReadonlySet<string> = new Set(['door', 'garag
 
 export const READ_ONLY_ENGINES: ReadonlySet<HouseEngineKind> = new Set(['victron', 'protect', 'device']);
 
-/** Home Assistant domains that represent owner-only settings or safety actuators. */
+/**
+ * Home Assistant domains explicitly mapped to everyday, door, camera, or reading rules.
+ * Any other Home Assistant domain (helpers, settings, appliances, scenes, scripts, unmapped domains)
+ * stays owner-only.
+ */
+export const MAPPED_HA_DOMAINS: ReadonlySet<string> = new Set([
+  'light',
+  'switch',
+  'fan',
+  'cover',
+  'climate',
+  'lock',
+  'alarm_control_panel',
+  'sensor',
+  'binary_sensor',
+  'camera',
+  'media_player',
+  'button',
+]);
+
+/** Known Home Assistant domains that are always owner-only (in addition to any domain outside `MAPPED_HA_DOMAINS`). */
 export const OWNER_ONLY_HA_DOMAINS: ReadonlySet<string> = new Set([
   'valve',
   'siren',
@@ -47,7 +70,21 @@ export const OWNER_ONLY_HA_DOMAINS: ReadonlySet<string> = new Set([
   'input_select',
   'input_text',
   'input_boolean',
+  'input_button',
   'input_datetime',
+  'automation',
+  'remote',
+  'update',
+  'lawn_mower',
+  'vacuum',
+  'water_heater',
+  'humidifier',
+  'timer',
+  'counter',
+  'schedule',
+  'date',
+  'time',
+  'datetime',
 ]);
 
 /** Sensor device classes that matter for room and technical summaries. */
@@ -104,6 +141,13 @@ export function matchesDoorWords(...values: readonly (string | null | undefined)
   return false;
 }
 
+/** True when `haDomain` is set and not explicitly mapped to an everyday, door, camera or reading domain. */
+export function isOwnerOnlyHaDomain(haDomain: string | null | undefined): boolean {
+  if (!haDomain) return false;
+  const d = haDomain.toLowerCase();
+  return OWNER_ONLY_HA_DOMAINS.has(d) || !MAPPED_HA_DOMAINS.has(d);
+}
+
 export interface ClassifyCapabilityInput {
   kind: HouseCapabilityKind;
   engine: HouseEngineKind;
@@ -124,6 +168,7 @@ export interface ClassifyCapabilityInput {
 
 export interface CapabilityClassification {
   seenWith: HouseCapabilityGate;
+  alsoSeenWith?: HouseCapabilityGate[];
   actedWith: HouseCapabilityGate;
   modeActedWith?: HouseCapabilityGate;
   doorKind: HouseDoorKind | null;
@@ -132,234 +177,165 @@ export interface CapabilityClassification {
   readOnly: boolean;
 }
 
+interface SeenGates {
+  seenWith: HouseCapabilityGate;
+  alsoSeenWith: HouseCapabilityGate[];
+}
+
+/** Tightens visibility by requiring `extra` in addition to `current` without loosening any existing gate. */
+function tightenSeen(current: SeenGates, extra: HouseCapabilityGate): SeenGates {
+  if (current.seenWith === 'none' || extra === 'none') {
+    return { seenWith: 'none', alsoSeenWith: [] };
+  }
+  if (current.seenWith === 'owner' || extra === 'owner') {
+    return { seenWith: 'owner', alsoSeenWith: [] };
+  }
+  if (extra === 'see') {
+    return current;
+  }
+  if (current.seenWith === 'see') {
+    return {
+      seenWith: extra,
+      alsoSeenWith: current.alsoSeenWith.filter((g) => g !== extra),
+    };
+  }
+  if (current.seenWith === extra || current.alsoSeenWith.includes(extra)) {
+    return current;
+  }
+  return {
+    seenWith: current.seenWith,
+    alsoSeenWith: [...current.alsoSeenWith, extra],
+  };
+}
+
 /**
- * Classifies one capability into its `seenWith` and `actedWith` permission gates, door kind, and whether
- * it still waits on the owner to mark it everyday, door, or owner.
+ * Classifies one capability into its `seenWith` (and optional `alsoSeenWith`) and `actedWith` permission
+ * gates, door kind, and whether it still waits on the owner to mark it everyday, door, or owner.
  */
 export function classifyCapability(input: ClassifyCapabilityInput): CapabilityClassification {
   const dc = input.entityDeviceClass?.toLowerCase() ?? null;
   const haDomain = input.haDomain?.toLowerCase() ?? null;
   const engineReadOnly = READ_ONLY_ENGINES.has(input.engine);
-  const readOnly = Boolean(input.readOnly) || engineReadOnly;
+  const isReading = isReadingKind(input.kind);
+  const baseReadOnly = Boolean(input.readOnly) || engineReadOnly || isReading;
+  const ownerDomain = isOwnerOnlyHaDomain(haDomain);
 
+  // Door contacts check the room name for door words just like switches, buttons and covers.
   const isDoorContact =
     input.kind === 'binary' &&
     (Boolean(dc && DOOR_CONTACT_CLASSES.has(dc)) ||
-      (dc === 'opening' && matchesDoorWords(input.name, input.entityId)));
+      (dc === 'opening' && matchesDoorWords(input.name, input.entityId, input.roomName)));
 
-  // Unplaced devices stay owner-only until placed in a room or Technical.
-  if (input.placement === 'unplaced') {
-    const doorKind = inferDoorKind(input, dc);
-    const needsClass =
-      !input.ownerSetClass &&
-      isClassifiableKind(input.kind, haDomain) &&
-      !doorKind &&
-      !isEverydayByDefault(input.kind, dc);
-    return {
-      seenWith: 'owner',
-      actedWith: readOnly || isReadingKind(input.kind) || input.needsCode ? 'none' : 'owner',
-      ...(input.kind === 'climate' ? { modeActedWith: readOnly ? 'none' : 'owner' } : {}),
-      doorKind,
-      isContact: isDoorContact,
-      needsClass,
-      readOnly: readOnly || isReadingKind(input.kind),
-    };
-  }
+  // Step 1: Intrinsic capability classification (before explicit owner device class and placement).
+  let seen: SeenGates = { seenWith: 'see', alsoSeenWith: [] };
+  let actedWith: HouseCapabilityGate = 'none';
+  let modeActedWith: HouseCapabilityGate | undefined;
+  let doorKind: HouseDoorKind | null = null;
+  let needsClass = false;
+  let effectiveReadOnly = baseReadOnly;
 
-  // Devices placed in Technical are visible to `technical`, acted on by owner only (or nobody for read-only engines).
-  if (input.placement === 'technical') {
-    const isReading = isReadingKind(input.kind);
-    return {
-      seenWith: 'technical',
-      actedWith: readOnly || isReading ? 'none' : 'owner',
-      ...(input.kind === 'climate' ? { modeActedWith: readOnly ? 'none' : 'owner' } : {}),
-      doorKind: null,
-      isContact: isDoorContact,
-      needsClass: false,
-      readOnly: readOnly || isReading,
-    };
-  }
-
-  // Room placement: evaluate each capability on its own.
-  if (input.kind === 'camera') {
-    return {
-      seenWith: 'cameras',
-      actedWith: 'none',
-      doorKind: null,
-      isContact: false,
-      needsClass: false,
-      readOnly: true,
-    };
-  }
-
-  if (input.kind === 'lock') {
-    const cantAct = readOnly || Boolean(input.needsCode);
-    return {
-      seenWith: 'doors',
-      actedWith: cantAct ? 'none' : 'doors',
-      doorKind: 'lock',
-      isContact: false,
-      needsClass: false,
-      readOnly: cantAct,
-    };
-  }
-
-  if (input.kind === 'alarm') {
-    const cantAct = readOnly || Boolean(input.needsCode);
-    return {
-      seenWith: 'doors',
-      actedWith: cantAct ? 'none' : 'doors',
-      doorKind: 'alarm',
-      isContact: false,
-      needsClass: false,
-      readOnly: cantAct,
-    };
-  }
-
-  if (input.kind === 'binary') {
-    return {
-      seenWith: isDoorContact ? 'doors' : 'see',
-      actedWith: 'none',
-      doorKind: null,
-      isContact: isDoorContact,
-      needsClass: false,
-      readOnly: true,
-    };
-  }
-
-  if (input.kind === 'sensor' || input.kind === 'energy') {
-    return {
-      seenWith: 'see',
-      actedWith: 'none',
-      doorKind: null,
-      isContact: false,
-      needsClass: false,
-      readOnly: true,
-    };
-  }
-
-  if (input.kind === 'valve' || input.kind === 'scene' || (haDomain && OWNER_ONLY_HA_DOMAINS.has(haDomain))) {
-    return {
-      seenWith: 'owner',
-      actedWith: readOnly ? 'none' : 'owner',
-      doorKind: null,
-      isContact: false,
-      needsClass: false,
-      readOnly,
-    };
-  }
-
-  // Switches, buttons and covers: door classes and door words run BEFORE everyday defaults.
-  if (input.kind === 'switch' || input.kind === 'button' || input.kind === 'cover') {
+  if (ownerDomain || input.kind === 'valve' || input.kind === 'scene') {
+    seen = { seenWith: 'owner', alsoSeenWith: [] };
+    actedWith = baseReadOnly ? 'none' : 'owner';
+    if (input.kind === 'climate') modeActedWith = baseReadOnly ? 'none' : 'owner';
+  } else if (input.kind === 'camera') {
+    seen = { seenWith: 'cameras', alsoSeenWith: [] };
+    actedWith = 'none';
+    effectiveReadOnly = true;
+  } else if (input.kind === 'lock') {
+    const cantAct = baseReadOnly || Boolean(input.needsCode);
+    seen = { seenWith: 'doors', alsoSeenWith: [] };
+    actedWith = cantAct ? 'none' : 'doors';
+    doorKind = 'lock';
+    effectiveReadOnly = cantAct;
+  } else if (input.kind === 'alarm') {
+    const cantAct = baseReadOnly || Boolean(input.needsCode);
+    seen = { seenWith: 'doors', alsoSeenWith: [] };
+    actedWith = cantAct ? 'none' : 'doors';
+    doorKind = 'alarm';
+    effectiveReadOnly = cantAct;
+  } else if (input.kind === 'binary') {
+    seen = { seenWith: isDoorContact ? 'doors' : 'see', alsoSeenWith: [] };
+    actedWith = 'none';
+    effectiveReadOnly = true;
+  } else if (input.kind === 'sensor' || input.kind === 'energy') {
+    seen = { seenWith: 'see', alsoSeenWith: [] };
+    actedWith = 'none';
+    effectiveReadOnly = true;
+  } else if (input.kind === 'switch' || input.kind === 'button' || input.kind === 'cover') {
     const doorByClass = input.kind === 'cover' && Boolean(dc && DOOR_COVER_CLASSES.has(dc));
     const doorByWords = matchesDoorWords(input.name, input.entityId, input.roomName);
-
-    if (input.ownerSetClass) {
-      if (input.deviceClass === 'door') {
-        return {
-          seenWith: 'doors',
-          actedWith: readOnly ? 'none' : 'doors',
-          doorKind: input.kind === 'cover' ? 'cover' : 'pulse',
-          isContact: false,
-          needsClass: false,
-          readOnly,
-        };
-      }
-      if (input.deviceClass === 'everyday') {
-        return {
-          seenWith: 'see',
-          actedWith: readOnly ? 'none' : 'use',
-          doorKind: null,
-          isContact: false,
-          needsClass: false,
-          readOnly,
-        };
-      }
-      return {
-        seenWith: 'owner',
-        actedWith: readOnly ? 'none' : 'owner',
-        doorKind: null,
-        isContact: false,
-        needsClass: false,
-        readOnly,
-      };
-    }
-
     if (doorByClass || doorByWords) {
-      return {
-        seenWith: 'doors',
-        actedWith: readOnly ? 'none' : 'doors',
-        doorKind: input.kind === 'cover' ? 'cover' : 'pulse',
-        isContact: false,
-        needsClass: false,
-        readOnly,
-      };
+      seen = { seenWith: 'doors', alsoSeenWith: [] };
+      actedWith = baseReadOnly ? 'none' : 'doors';
+      doorKind = input.kind === 'cover' ? 'cover' : 'pulse';
+    } else if (isEverydayByDefault(input.kind, dc)) {
+      seen = { seenWith: 'see', alsoSeenWith: [] };
+      actedWith = baseReadOnly ? 'none' : 'use';
+    } else {
+      seen = { seenWith: 'owner', alsoSeenWith: [] };
+      actedWith = baseReadOnly ? 'none' : 'owner';
+      needsClass = true;
     }
-
-    if (isEverydayByDefault(input.kind, dc)) {
-      return {
-        seenWith: 'see',
-        actedWith: readOnly ? 'none' : 'use',
-        doorKind: null,
-        isContact: false,
-        needsClass: false,
-        readOnly,
-      };
-    }
-
-    // Unclassified switch, button or cover waits for the owner.
-    return {
-      seenWith: 'owner',
-      actedWith: readOnly ? 'none' : 'owner',
-      doorKind: null,
-      isContact: false,
-      needsClass: true,
-      readOnly,
-    };
+  } else if (input.kind === 'climate') {
+    seen = { seenWith: 'see', alsoSeenWith: [] };
+    actedWith = baseReadOnly ? 'none' : 'use';
+    modeActedWith = baseReadOnly ? 'none' : 'owner';
+  } else {
+    // Lights, fans, media.
+    seen = { seenWith: 'see', alsoSeenWith: [] };
+    actedWith = baseReadOnly ? 'none' : 'use';
   }
 
-  // Climate: visible with `see`, target temperature acted on with `use` within limits, mode is owner-only.
-  if (input.kind === 'climate') {
-    if (input.ownerSetClass && input.deviceClass === 'owner') {
-      return {
-        seenWith: 'owner',
-        actedWith: readOnly ? 'none' : 'owner',
-        modeActedWith: readOnly ? 'none' : 'owner',
-        doorKind: null,
-        isContact: false,
-        needsClass: false,
-        readOnly,
-      };
+  // Step 2: Explicit owner device class applies across every capability on the device (readings included).
+  if (input.ownerSetClass) {
+    const classifiable = !ownerDomain && isClassifiableKind(input.kind);
+    if (input.deviceClass === 'owner') {
+      seen = { seenWith: 'owner', alsoSeenWith: [] };
+      actedWith = actedWith === 'none' ? 'none' : 'owner';
+      if (modeActedWith !== undefined) modeActedWith = baseReadOnly ? 'none' : 'owner';
+      needsClass = false;
+    } else if (input.deviceClass === 'door') {
+      seen = tightenSeen(seen, 'doors');
+      if (classifiable) {
+        doorKind = input.kind === 'cover' ? 'cover' : 'pulse';
+        seen = { seenWith: 'doors', alsoSeenWith: [] };
+        actedWith = baseReadOnly ? 'none' : 'doors';
+      } else if (actedWith === 'use') {
+        actedWith = 'doors';
+      }
+      needsClass = false;
+    } else if (input.deviceClass === 'everyday') {
+      if (classifiable) {
+        seen = { seenWith: 'see', alsoSeenWith: [] };
+        actedWith = baseReadOnly ? 'none' : 'use';
+        doorKind = null;
+        needsClass = false;
+      }
     }
-    return {
-      seenWith: 'see',
-      actedWith: readOnly ? 'none' : 'use',
-      modeActedWith: readOnly ? 'none' : 'owner',
-      doorKind: null,
-      isContact: false,
-      needsClass: false,
-      readOnly,
-    };
   }
 
-  // Lights, fans, media.
-  if (input.ownerSetClass && input.deviceClass === 'owner') {
-    return {
-      seenWith: 'owner',
-      actedWith: readOnly ? 'none' : 'owner',
-      doorKind: null,
-      isContact: false,
-      needsClass: false,
-      readOnly,
-    };
+  // Step 3: Placement only tightens a capability's own rule (never loosens it).
+  if (input.placement === 'unplaced') {
+    seen = { seenWith: 'owner', alsoSeenWith: [] };
+    actedWith = actedWith === 'none' ? 'none' : 'owner';
+    if (modeActedWith !== undefined) modeActedWith = baseReadOnly ? 'none' : 'owner';
+  } else if (input.placement === 'technical') {
+    seen = tightenSeen(seen, 'technical');
+    actedWith = actedWith === 'none' ? 'none' : 'owner';
+    if (modeActedWith !== undefined) modeActedWith = baseReadOnly ? 'none' : 'owner';
+    needsClass = false;
   }
+
   return {
-    seenWith: 'see',
-    actedWith: readOnly ? 'none' : 'use',
-    doorKind: null,
-    isContact: false,
-    needsClass: false,
-    readOnly,
+    seenWith: seen.seenWith,
+    ...(seen.alsoSeenWith.length > 0 ? { alsoSeenWith: seen.alsoSeenWith } : {}),
+    actedWith,
+    ...(modeActedWith !== undefined ? { modeActedWith } : {}),
+    doorKind,
+    isContact: isDoorContact,
+    needsClass,
+    readOnly: effectiveReadOnly,
   };
 }
 
@@ -367,8 +343,7 @@ function isReadingKind(kind: HouseCapabilityKind): boolean {
   return kind === 'sensor' || kind === 'binary' || kind === 'energy' || kind === 'camera';
 }
 
-function isClassifiableKind(kind: HouseCapabilityKind, haDomain: string | null): boolean {
-  if (haDomain && OWNER_ONLY_HA_DOMAINS.has(haDomain)) return false;
+function isClassifiableKind(kind: HouseCapabilityKind): boolean {
   return kind === 'switch' || kind === 'button' || kind === 'cover';
 }
 
@@ -376,25 +351,6 @@ function isEverydayByDefault(kind: HouseCapabilityKind, dc: string | null): bool
   if (kind === 'switch') return dc === 'outlet';
   if (kind === 'cover') return Boolean(dc && EVERYDAY_COVER_CLASSES.has(dc));
   return false;
-}
-
-function inferDoorKind(input: ClassifyCapabilityInput, dc: string | null): HouseDoorKind | null {
-  if (input.kind === 'lock') return 'lock';
-  if (input.kind === 'alarm') return 'alarm';
-  if (
-    input.kind === 'cover' &&
-    (Boolean(dc && DOOR_COVER_CLASSES.has(dc)) ||
-      matchesDoorWords(input.name, input.entityId, input.roomName))
-  ) {
-    return 'cover';
-  }
-  if (
-    (input.kind === 'switch' || input.kind === 'button') &&
-    matchesDoorWords(input.name, input.entityId, input.roomName)
-  ) {
-    return 'pulse';
-  }
-  return null;
 }
 
 /**
@@ -409,8 +365,8 @@ export function inferDeviceClass(classifications: readonly CapabilityClassificat
 }
 
 /**
- * Decides whether a bridged reading entity counts among "the few readings that matter" shown on cards
- * (as opposed to More detail only): no entity_category, not hidden or disabled, and a recognised device class.
+ * Decides whether a bridged entity belongs on room / technical cards rather than only under More detail:
+ * no entity_category (config/diagnostic), not hidden or disabled, and for readings a recognised device class.
  */
 export function isReadingThatMatters(input: {
   kind: HouseCapabilityKind;
@@ -427,22 +383,83 @@ export function isReadingThatMatters(input: {
   return true;
 }
 
-/** Merges device-level and house-level climate limits with device min/max bounds. */
+// ---------------------------------------------------------------------------------------------------------------
+// Temperature units & climate limits
+// ---------------------------------------------------------------------------------------------------------------
+
+export function parseTempUnit(unit: string | null | undefined): HouseTempUnit | null {
+  if (!unit) return null;
+  const u = unit.trim();
+  if (u === '°F' || u === 'F') return 'F';
+  if (u === '°C' || u === 'C') return 'C';
+  return null;
+}
+
+export function formatTempUnit(unit: HouseTempUnit): '°C' | '°F' {
+  return unit === 'F' ? '°F' : '°C';
+}
+
+/** Converts a temperature reading or setpoint between Celsius and Fahrenheit, rounded to 0.1°. */
+export function convertTemp(value: number, from: HouseTempUnit, to: HouseTempUnit): number {
+  if (from === to) return value;
+  if (from === 'C' && to === 'F') return Math.round(((value * 9) / 5 + 32) * 10) / 10;
+  return Math.round((((value - 32) * 5) / 9) * 10) / 10;
+}
+
+/** Converts a temperature step size between Celsius and Fahrenheit. */
+export function convertTempStep(step: number, from: HouseTempUnit, to: HouseTempUnit): number {
+  if (from === to) return step;
+  if (from === 'C' && to === 'F') return Math.round(((step * 9) / 5) * 10) / 10;
+  return Math.round(((step * 5) / 9) * 10) / 10;
+}
+
+/** Converts climate min/max limits between Celsius and Fahrenheit. */
+export function convertClimateLimits(
+  limits: HouseClimateLimits | null,
+  from: HouseTempUnit,
+  to: HouseTempUnit,
+): HouseClimateLimits | null {
+  if (!limits || from === to) return limits;
+  return {
+    minTemp: limits.minTemp !== null ? convertTemp(limits.minTemp, from, to) : null,
+    maxTemp: limits.maxTemp !== null ? convertTemp(limits.maxTemp, from, to) : null,
+  };
+}
+
+/**
+ * Merges device-level and house-level climate limits (in `houseUnit`) with the capability's own min/max
+ * bounds (in `capabilityUnit`), converting bounds when the capability uses a different temperature unit so
+ * Celsius and Fahrenheit values are never mixed.
+ */
 export function effectiveClimateLimits(
   deviceLimits: HouseClimateLimits | null,
   houseLimits: HouseClimateLimits | null,
   capMin: number | null,
   capMax: number | null,
+  units?: {
+    houseUnit: HouseTempUnit;
+    capabilityUnit: HouseTempUnit;
+  },
 ): HouseClimateLimits | null {
-  const minCandidates = [deviceLimits?.minTemp ?? houseLimits?.minTemp, capMin].filter(
+  const fromUnit = units?.capabilityUnit ?? 'C';
+  const toUnit = units?.houseUnit ?? fromUnit;
+  const convertedMin =
+    typeof capMin === 'number' && Number.isFinite(capMin) ? convertTemp(capMin, fromUnit, toUnit) : null;
+  const convertedMax =
+    typeof capMax === 'number' && Number.isFinite(capMax) ? convertTemp(capMax, fromUnit, toUnit) : null;
+
+  const minCandidates = [deviceLimits?.minTemp ?? houseLimits?.minTemp, convertedMin].filter(
     (n): n is number => typeof n === 'number' && Number.isFinite(n),
   );
-  const maxCandidates = [deviceLimits?.maxTemp ?? houseLimits?.maxTemp, capMax].filter(
+  const maxCandidates = [deviceLimits?.maxTemp ?? houseLimits?.maxTemp, convertedMax].filter(
     (n): n is number => typeof n === 'number' && Number.isFinite(n),
   );
   const minTemp = minCandidates.length > 0 ? Math.max(...minCandidates) : null;
   const maxTemp = maxCandidates.length > 0 ? Math.min(...maxCandidates) : null;
   if (minTemp === null && maxTemp === null) return null;
+  if (minTemp !== null && maxTemp !== null && minTemp > maxTemp) {
+    return { minTemp: maxTemp, maxTemp };
+  }
   return { minTemp, maxTemp };
 }
 

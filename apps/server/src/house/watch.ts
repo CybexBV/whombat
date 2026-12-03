@@ -19,11 +19,12 @@ export const HOUSE_SESSION_HANDLERS = {
       throw new ApiError('forbidden', 'House is for the owner of this Whombat only.');
     }
     const sessionKey = c.session?.presenceKey;
-    if (!sessionKey || !protocolKnowsHouse(c.principal.protocolMinor)) {
+    if (!sessionKey || c.session?.closed || !protocolKnowsHouse(c.principal.protocolMinor)) {
       return { ok: true, roomId: null };
     }
 
     const svc = houseServiceFor(c.services);
+    const isClosed = () => Boolean(c.session?.closed);
 
     if (!input.roomId) {
       // Clear watched room for this session.
@@ -33,7 +34,11 @@ export const HOUSE_SESSION_HANDLERS = {
         .innerJoin(principals, eq(principals.burrowId, houses.burrowId))
         .where(and(eq(principals.accountId, account.id), eq(principals.kind, 'person')))
         .limit(1);
-      if (houseRow) await svc.setWatch(sessionKey, houseRow.burrowId, null);
+      if (isClosed()) {
+        svc.clearSession(sessionKey);
+        return { ok: true, roomId: null };
+      }
+      if (houseRow) await svc.setWatch(sessionKey, houseRow.burrowId, null, { isClosed });
       else svc.clearSession(sessionKey);
       return { ok: true, roomId: null };
     }
@@ -53,12 +58,16 @@ export const HOUSE_SESSION_HANDLERS = {
       )
       .limit(1);
 
-    if (!row) {
+    if (isClosed() || !row) {
       svc.clearSession(sessionKey);
       return { ok: true, roomId: null };
     }
 
-    await svc.setWatch(sessionKey, row.burrowId, row.roomId);
+    await svc.setWatch(sessionKey, row.burrowId, row.roomId, { isClosed });
+    if (isClosed()) {
+      svc.clearSession(sessionKey);
+      return { ok: true, roomId: null };
+    }
     return { ok: true, roomId: row.roomId };
   },
 };

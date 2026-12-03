@@ -24,6 +24,7 @@ import {
   type HouseRgb,
   inferDeviceClass,
   isReadingThatMatters,
+  parseTempUnit,
 } from '@whombat/core';
 import type {
   DiscoveredCapability,
@@ -58,19 +59,44 @@ export interface RawHaDevice {
   disabled_by?: unknown;
 }
 
+/** Short entity entry returned by Home Assistant's `config/entity_registry/list` (no device_class, capabilities, or unit). */
 export interface RawHaEntity {
   id?: unknown;
   entity_id?: unknown;
   device_id?: unknown;
   area_id?: unknown;
+  categories?: unknown;
+  config_entry_id?: unknown;
   name?: unknown;
   original_name?: unknown;
-  device_class?: unknown;
-  original_device_class?: unknown;
-  unit_of_measurement?: unknown;
   entity_category?: unknown;
   hidden_by?: unknown;
   disabled_by?: unknown;
+  icon?: unknown;
+  labels?: unknown;
+  options?: unknown;
+  platform?: unknown;
+  translation_key?: unknown;
+  unique_id?: unknown;
+}
+
+/** Extended entity entry returned by Home Assistant's `config/entity_registry/get_entries`. */
+export interface RawHaExtendedEntity extends RawHaEntity {
+  device_class?: unknown;
+  original_device_class?: unknown;
+  capabilities?: unknown;
+  aliases?: unknown;
+  original_icon?: unknown;
+}
+
+/** Full state item returned by Home Assistant's `get_states`. */
+export interface RawHaFullState {
+  entity_id?: unknown;
+  state?: unknown;
+  attributes?: unknown;
+  last_changed?: unknown;
+  last_updated?: unknown;
+  context?: unknown;
 }
 
 export interface RawHaState {
@@ -99,6 +125,36 @@ const IGNORED_DOMAINS = new Set([
   'group',
   'weather',
 ]);
+
+export function isIgnoredHaDomain(domain: string): boolean {
+  return !domain || IGNORED_DOMAINS.has(domain.toLowerCase());
+}
+
+/** Converts Home Assistant's `get_states` result array into `Record<entity_id, RawHaState>`. */
+export function haFullStatesToRawStates(raw: unknown): Record<string, RawHaState> {
+  const out: Record<string, RawHaState> = {};
+  if (!Array.isArray(raw)) return out;
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as RawHaFullState;
+    const entityId = str(rec.entity_id);
+    if (!entityId) continue;
+    const s = typeof rec.state === 'string' ? rec.state : 'unknown';
+    const a =
+      rec.attributes && typeof rec.attributes === 'object'
+        ? { ...(rec.attributes as Record<string, unknown>) }
+        : {};
+    const lcMs = typeof rec.last_changed === 'string' ? Date.parse(rec.last_changed) : Number.NaN;
+    const luMs = typeof rec.last_updated === 'string' ? Date.parse(rec.last_updated) : Number.NaN;
+    const lc = Number.isFinite(lcMs) ? lcMs / 1000 : null;
+    const lu = Number.isFinite(luMs) ? luMs / 1000 : null;
+    // Context on a full state belongs to `last_updated`; keep it for `last_changed` only when both match.
+    const cForLastChanged = lu === null || lc === null || Math.abs(lu - lc) <= 0.001;
+    const c = cForLastChanged ? extractHaContextId(rec.context) : null;
+    out[entityId] = { s, a, lc, lu, c };
+  }
+  return out;
+}
 
 const ENERGY_CLASSES = new Set(['power', 'energy', 'apparent_power', 'reactive_power']);
 
@@ -171,22 +227,27 @@ function buildCapabilityMeta(input: {
   entityCategory: string | null;
   hiddenBy: string | null;
   disabledBy: string | null;
+  capabilities?: Record<string, unknown> | null;
   state?: RawHaState | null;
 }): HouseCapabilityMeta {
   const a = input.state?.a ?? {};
+  const caps = input.capabilities ?? {};
   const dc = input.deviceClass ?? str(a.device_class);
   const unit = input.unit ?? str(a.unit_of_measurement);
   const features = num(a.supported_features) ?? 0;
-  const colorModes = Array.isArray(a.supported_color_modes)
-    ? a.supported_color_modes.filter((x): x is string => typeof x === 'string')
-    : [];
+  const rawColorModes = Array.isArray(a.supported_color_modes)
+    ? a.supported_color_modes
+    : Array.isArray(caps.supported_color_modes)
+      ? caps.supported_color_modes
+      : [];
+  const colorModes = rawColorModes.filter((x): x is string => typeof x === 'string');
 
   const meta: HouseCapabilityMeta = {
     deviceClass: dc,
     unit,
-    min: num(a.min_temp) ?? num(a.min) ?? null,
-    max: num(a.max_temp) ?? num(a.max) ?? null,
-    step: num(a.target_temp_step) ?? num(a.step) ?? null,
+    min: num(a.min_temp) ?? num(a.min) ?? num(caps.min_temp) ?? num(caps.min) ?? null,
+    max: num(a.max_temp) ?? num(a.max) ?? num(caps.max_temp) ?? num(caps.max) ?? null,
+    step: num(a.target_temp_step) ?? num(a.step) ?? num(caps.target_temp_step) ?? num(caps.step) ?? null,
     haDomain: input.domain,
     matter: isReadingThatMatters({
       kind: input.kind,
@@ -207,9 +268,11 @@ function buildCapabilityMeta(input: {
     meta.supportsColor = supportsColor;
     const minK =
       num(a.min_color_temp_kelvin) ??
+      num(caps.min_color_temp_kelvin) ??
       (num(a.max_mireds) ? Math.round(1_000_000 / (num(a.max_mireds) as number)) : null);
     const maxK =
       num(a.max_color_temp_kelvin) ??
+      num(caps.max_color_temp_kelvin) ??
       (num(a.min_mireds) ? Math.round(1_000_000 / (num(a.min_mireds) as number)) : null);
     if (minK) meta.minColorTempK = minK;
     if (maxK) meta.maxColorTempK = maxK;
@@ -218,12 +281,17 @@ function buildCapabilityMeta(input: {
   if (input.kind === 'cover') {
     meta.supportsPosition = Boolean(features & 4) || num(a.current_position) !== null;
     meta.supportsTilt = Boolean(features & 128) || num(a.current_tilt_position) !== null;
-    meta.supportsStop = features === 0 ? true : Boolean(features & 8);
+    meta.supportsStop = Boolean(features & 8);
   }
 
   if (input.kind === 'climate') {
-    if (Array.isArray(a.hvac_modes)) {
-      meta.hvacModes = a.hvac_modes.filter((m): m is string => typeof m === 'string');
+    const modesRaw = Array.isArray(a.hvac_modes)
+      ? a.hvac_modes
+      : Array.isArray(caps.hvac_modes)
+        ? caps.hvac_modes
+        : null;
+    if (modesRaw) {
+      meta.hvacModes = modesRaw.filter((m): m is string => typeof m === 'string');
     }
   }
 
@@ -231,8 +299,11 @@ function buildCapabilityMeta(input: {
     meta.needsCode = Boolean(str(a.code_format));
   }
 
-  if ((input.domain === 'select' || input.domain === 'input_select') && Array.isArray(a.options)) {
-    meta.options = a.options.filter((o): o is string => typeof o === 'string').slice(0, 64);
+  if (input.domain === 'select' || input.domain === 'input_select') {
+    const optsRaw = Array.isArray(a.options) ? a.options : Array.isArray(caps.options) ? caps.options : null;
+    if (optsRaw) {
+      meta.options = optsRaw.filter((o): o is string => typeof o === 'string').slice(0, 64);
+    }
   }
 
   return meta;
@@ -252,19 +323,21 @@ export function extractHaPeople(states: Readonly<Record<string, RawHaState>>): D
 }
 
 /**
- * Maps Home Assistant's 4 registries (plus optional live states for unregistered entities, people, and
- * state attributes) into an `EngineDiscovery`. Pure.
+ * Maps Home Assistant's 4 registries, extended entity entries (`config/entity_registry/get_entries`), and
+ * full states (`get_states`) into an `EngineDiscovery`. Pure.
  */
 export function mapHaRegistries(input: {
   floors: readonly RawHaFloor[];
   areas: readonly RawHaArea[];
   devices: readonly RawHaDevice[];
   entities: readonly RawHaEntity[];
+  extendedEntities?: Readonly<Record<string, RawHaExtendedEntity | null>>;
   states?: Readonly<Record<string, RawHaState>>;
   temperatureUnit?: string | null;
 }): EngineDiscovery {
   const states = input.states ?? {};
-  const tempUnit: 'C' | 'F' = input.temperatureUnit === '°F' || input.temperatureUnit === 'F' ? 'F' : 'C';
+  const extendedEntities = input.extendedEntities ?? {};
+  const tempUnit = parseTempUnit(input.temperatureUnit) ?? 'C';
 
   // Floors → groups ordered by level then name.
   const rawFloors = input.floors
@@ -338,6 +411,8 @@ export function mapHaRegistries(input: {
   }
   const buckets = new Map<string, Bucket>();
 
+  let weatherEntityId: string | null = null;
+
   for (const raw of input.entities) {
     const entityId = str(raw.entity_id);
     if (!entityId) continue;
@@ -345,11 +420,17 @@ export function mapHaRegistries(input: {
     if (raw.disabled_by !== null && raw.disabled_by !== undefined) continue;
 
     const domain = haDomainOf(entityId);
+    if (domain === 'weather' && !weatherEntityId) weatherEntityId = entityId;
     if (!domain || IGNORED_DOMAINS.has(domain)) continue;
 
     const liveState = states[entityId] ?? null;
+    const ext = extendedEntities[entityId] ?? null;
+    const extCaps =
+      ext?.capabilities && typeof ext.capabilities === 'object'
+        ? (ext.capabilities as Record<string, unknown>)
+        : null;
     const deviceClass =
-      str(raw.device_class) ?? str(raw.original_device_class) ?? str(liveState?.a.device_class);
+      str(ext?.device_class) ?? str(ext?.original_device_class) ?? str(liveState?.a.device_class);
     const kind = mapHaDomainToKind(domain, deviceClass);
     if (!kind) continue;
 
@@ -377,10 +458,11 @@ export function mapHaRegistries(input: {
       domain,
       kind,
       deviceClass,
-      unit: str(raw.unit_of_measurement),
+      unit: str(liveState?.a.unit_of_measurement),
       entityCategory: str(raw.entity_category),
       hiddenBy: str(raw.hidden_by),
       disabledBy: str(raw.disabled_by),
+      capabilities: extCaps,
       state: liveState,
     });
 
@@ -444,6 +526,7 @@ export function mapHaRegistries(input: {
   for (const [entityId, liveState] of Object.entries(states)) {
     if (registeredEntityIds.has(entityId)) continue;
     const domain = haDomainOf(entityId);
+    if (domain === 'weather' && !weatherEntityId) weatherEntityId = entityId;
     if (!domain || IGNORED_DOMAINS.has(domain)) continue;
     const deviceClass = str(liveState.a.device_class);
     const kind = mapHaDomainToKind(domain, deviceClass);
@@ -490,10 +573,18 @@ export function mapHaRegistries(input: {
   const devices: DiscoveredDevice[] = [];
   for (const b of buckets.values()) {
     if (b.capabilities.length === 0) continue;
-    // Order controls before readings so primary capabilities come first.
+    // Order primary controls, primary readings, then category/hidden controls and extra readings.
+    const capRank = (c: DiscoveredCapability): number => {
+      const reading = c.kind === 'sensor' || c.kind === 'binary' || c.kind === 'energy';
+      const secondary = c.meta.matter === false;
+      if (!secondary && !reading) return 0;
+      if (!secondary && reading) return 1;
+      if (secondary && !reading) return 2;
+      return 3;
+    };
     b.capabilities.sort((x, y) => {
-      const rx = x.kind === 'sensor' || x.kind === 'binary' || x.kind === 'energy' ? 1 : 0;
-      const ry = y.kind === 'sensor' || y.kind === 'binary' || y.kind === 'energy' ? 1 : 0;
+      const rx = capRank(x);
+      const ry = capRank(y);
       if (rx !== ry) return rx - ry;
       return x.position - y.position;
     });
@@ -520,6 +611,7 @@ export function mapHaRegistries(input: {
     devices,
     people: extractHaPeople(states),
     temperatureUnit: tempUnit,
+    weatherEntityId,
   };
 }
 
@@ -706,6 +798,14 @@ export interface ExistingDeviceRow {
   goneAt: Date | null;
 }
 
+export interface ExistingCapabilityRef {
+  id: string;
+  deviceId: string;
+  externalId: string;
+  entityId: string | null;
+  unregistered: boolean;
+}
+
 export interface DeviceLifecycleChange {
   id: string;
   missingSince: Date | null;
@@ -724,15 +824,20 @@ export interface DiffResult {
 
 /**
  * Pure diff between stored source devices/rooms and a freshly read `EngineDiscovery`.
+ * Matches in three passes so every stored device is matched at most once:
+ * 1. Exact device `externalId` match.
+ * 2. Registered capability registry `id` match (keeps a renamed entity on its device even if grouping changed).
+ * 3. Entity id fallback match (rewrites the stored row's external ids when unambiguous, or marks ambiguous).
  * When `discovery.complete` is false, nothing is marked missing or gone ("a source that doesn't answer proves nothing").
  */
 export function diffSourceDiscovery(input: {
   existingDevices: readonly ExistingDeviceRow[];
+  existingCapabilities?: readonly ExistingCapabilityRef[];
   knownAreaIds: ReadonlySet<string>;
   discovery: EngineDiscovery;
   now: Date;
 }): DiffResult {
-  const { existingDevices, knownAreaIds, discovery, now } = input;
+  const { existingDevices, existingCapabilities = [], knownAreaIds, discovery, now } = input;
   if (!discovery.complete) {
     return {
       changed: false,
@@ -744,41 +849,99 @@ export function diffSourceDiscovery(input: {
     };
   }
 
+  const existingById = new Map(existingDevices.map((d) => [d.id, d]));
   const byExternalId = new Map(existingDevices.map((d) => [d.externalId, d]));
+  const byCapRegId = new Map<string, ExistingDeviceRow[]>();
   const byEntityId = new Map<string, ExistingDeviceRow[]>();
+
+  const addUnique = (map: Map<string, ExistingDeviceRow[]>, key: string, dev: ExistingDeviceRow) => {
+    const list = map.get(key) ?? [];
+    if (!list.some((x) => x.id === dev.id)) list.push(dev);
+    map.set(key, list);
+  };
+
   for (const d of existingDevices) {
-    if (d.entityId) {
-      const list = byEntityId.get(d.entityId) ?? [];
-      list.push(d);
-      byEntityId.set(d.entityId, list);
-    }
+    if (d.entityId) addUnique(byEntityId, d.entityId, d);
+  }
+  for (const cap of existingCapabilities) {
+    const dev = existingById.get(cap.deviceId);
+    if (!dev) continue;
+    if (!cap.unregistered && cap.externalId) addUnique(byCapRegId, cap.externalId, dev);
+    if (cap.entityId) addUnique(byEntityId, cap.entityId, dev);
   }
 
   const matchedExistingIds = new Set<string>();
+  const matchedDiscIndexes = new Set<number>();
   const matchedDevices: { existing: ExistingDeviceRow; discovered: DiscoveredDevice }[] = [];
   const newDevices: DiscoveredDevice[] = [];
   const reappearedIds: string[] = [];
 
-  for (const disc of discovery.devices) {
-    let existing = byExternalId.get(disc.externalId);
-    if (!existing && disc.entityId) {
-      const candidates = byEntityId.get(disc.entityId) ?? [];
-      const firstCandidate = candidates[0];
-      if (candidates.length === 1 && firstCandidate && !matchedExistingIds.has(firstCandidate.id)) {
-        existing = firstCandidate;
-      } else if (candidates.length > 1) {
-        // Ambiguous match across multiple stored devices.
-        for (const c of candidates) {
-          matchedExistingIds.add(c.id);
-          matchedDevices.push({ existing: c, discovered: { ...disc, ambiguous: true } });
-        }
-        continue;
+  const recordMatch = (existing: ExistingDeviceRow, disc: DiscoveredDevice, discIdx: number) => {
+    matchedExistingIds.add(existing.id);
+    matchedDiscIndexes.add(discIdx);
+    if (existing.missingSince !== null || existing.goneAt !== null) reappearedIds.push(existing.id);
+    matchedDevices.push({ existing, discovered: disc });
+  };
+
+  // Pass 1: exact `externalId` match (always takes priority over fallback matching).
+  for (let i = 0; i < discovery.devices.length; i += 1) {
+    const disc = discovery.devices[i];
+    if (!disc) continue;
+    const existing = byExternalId.get(disc.externalId);
+    if (existing && !matchedExistingIds.has(existing.id)) {
+      recordMatch(existing, disc, i);
+    }
+  }
+
+  // Pass 2: match by registered capability registry `id` among remaining unmatched rows.
+  for (let i = 0; i < discovery.devices.length; i += 1) {
+    if (matchedDiscIndexes.has(i)) continue;
+    const disc = discovery.devices[i];
+    if (!disc) continue;
+    const candidateMap = new Map<string, ExistingDeviceRow>();
+    for (const cap of disc.capabilities) {
+      if (cap.unregistered || !cap.externalId) continue;
+      for (const dev of byCapRegId.get(cap.externalId) ?? []) {
+        if (!matchedExistingIds.has(dev.id)) candidateMap.set(dev.id, dev);
       }
     }
-    if (existing) {
-      matchedExistingIds.add(existing.id);
-      if (existing.missingSince !== null || existing.goneAt !== null) reappearedIds.push(existing.id);
-      matchedDevices.push({ existing, discovered: disc });
+    const candidates = [...candidateMap.values()];
+    if (candidates.length === 1 && candidates[0]) {
+      recordMatch(candidates[0], disc, i);
+    } else if (candidates.length > 1) {
+      matchedDiscIndexes.add(i);
+      for (const c of candidates) {
+        matchedExistingIds.add(c.id);
+        matchedDevices.push({ existing: c, discovered: { ...disc, ambiguous: true } });
+      }
+    }
+  }
+
+  // Pass 3: entity id fallback match among remaining unmatched rows only (each row matched at most once).
+  for (let i = 0; i < discovery.devices.length; i += 1) {
+    if (matchedDiscIndexes.has(i)) continue;
+    const disc = discovery.devices[i];
+    if (!disc) continue;
+    const candidateMap = new Map<string, ExistingDeviceRow>();
+    const entityIds = new Set<string>();
+    if (disc.entityId) entityIds.add(disc.entityId);
+    for (const cap of disc.capabilities) {
+      if (cap.entityId) entityIds.add(cap.entityId);
+    }
+    for (const eid of entityIds) {
+      for (const dev of byEntityId.get(eid) ?? []) {
+        if (!matchedExistingIds.has(dev.id)) candidateMap.set(dev.id, dev);
+      }
+    }
+    const candidates = [...candidateMap.values()];
+    if (candidates.length === 1 && candidates[0]) {
+      recordMatch(candidates[0], disc, i);
+    } else if (candidates.length > 1) {
+      matchedDiscIndexes.add(i);
+      for (const c of candidates) {
+        matchedExistingIds.add(c.id);
+        matchedDevices.push({ existing: c, discovered: { ...disc, ambiguous: true } });
+      }
     } else {
       newDevices.push(disc);
     }
@@ -807,6 +970,8 @@ export function diffSourceDiscovery(input: {
     newAreas.length > 0 ||
     matchedDevices.some(
       ({ existing, discovered }) =>
+        existing.externalId !== discovered.externalId ||
+        existing.deviceExternalId !== discovered.deviceExternalId ||
         existing.ambiguous !== discovered.ambiguous ||
         existing.unregistered !== discovered.unregistered ||
         existing.entityId !== discovered.entityId,

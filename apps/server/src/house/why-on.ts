@@ -69,8 +69,8 @@ export function resolveLightCause(input: {
     };
   }
 
-  // 2. Linked Home Assistant logbook entry for this entity/change.
-  const matching = findLinkedLogbookEntry(input.entityId, input.contextId, sinceMs, input.logbookEntries);
+  // 2. Linked Home Assistant logbook entry for this entity/change (context match only; never nearest in time).
+  const matching = findLinkedLogbookEntry(input.entityId, input.contextId, input.logbookEntries);
   if (matching) {
     const ctxDomain = str(matching.context_domain);
     const ctxName = str(matching.context_name);
@@ -115,42 +115,16 @@ export function resolveLightCause(input: {
 function findLinkedLogbookEntry(
   entityId: string,
   contextId: string | null,
-  sinceMs: number,
   entries: readonly HaLogbookEntry[],
 ): HaLogbookEntry | null {
-  // Prefer an entry for this entity whose context_id or context_parent_id matches the light's context id.
-  if (contextId) {
-    const exact = entries.find(
+  if (!contextId) return null;
+  return (
+    entries.find(
       (e) =>
         str(e.entity_id) === entityId &&
         (str(e.context_id) === contextId || str(e.context_parent_id) === contextId),
-    );
-    if (exact) return exact;
-  }
-
-  // Otherwise match an entry for this exact entity within ±5s of last_changed that carries a linked context cause.
-  if (!Number.isFinite(sinceMs)) return null;
-  let best: { entry: HaLogbookEntry; diff: number } | null = null;
-  for (const e of entries) {
-    if (str(e.entity_id) !== entityId) continue;
-    const whenRaw = e.when;
-    const whenMs =
-      typeof whenRaw === 'number'
-        ? whenRaw * 1000
-        : typeof whenRaw === 'string'
-          ? Date.parse(whenRaw)
-          : Number.NaN;
-    if (!Number.isFinite(whenMs)) continue;
-    const diff = Math.abs(whenMs - sinceMs);
-    if (diff > LOGBOOK_PAD_MS) continue;
-    const hasLink =
-      str(e.context_domain) === 'automation' ||
-      Boolean(str(e.context_user_id)) ||
-      (contextId !== null && (str(e.context_id) === contextId || str(e.context_parent_id) === contextId));
-    if (!hasLink) continue;
-    if (!best || diff < best.diff) best = { entry: e, diff };
-  }
-  return best?.entry ?? null;
+    ) ?? null
+  );
 }
 
 /** True when `lastChanged` falls within Home Assistant's recorder retention window. */

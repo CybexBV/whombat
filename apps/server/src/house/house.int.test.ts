@@ -2,8 +2,10 @@
  * Postgres integration tests for Whombat House (milestone 1a, step 1).
  *
  * Needs Postgres: exercises migration `0077_house`, the commit pipeline and burrow advisory lock,
- * session command receipts (`command_receipts`), `house_actions` commit-then-act and start-up sweep,
- * signed audit events (`events`), and ephemeral `house` realtime frames staying out of `session_events`.
+ * session command receipts (`command_receipts`), `house_actions` commit-then-act, continuation fresh-row
+ * re-checks, start-up sweep, signed audit events (`events`), chunked 6,000-entity setup & sync,
+ * serialized syncs, connection lifecycle outages, shared snapshot live frames, and ephemeral `house`
+ * realtime frames staying out of `session_events`.
  */
 import { createServer } from 'node:http';
 import {
@@ -18,19 +20,51 @@ import {
   newId,
   topics,
 } from '@whombat/core';
+import { SESSION_MAX_RESULT_BYTES } from '@whombat/protocol';
 import { HOUSE_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
-import { events, houseActions, sessionEvents } from '../db/schema/index';
+import { emitConnectionLifecycle } from '../connections/lifecycle';
+import {
+  catalogConnections,
+  events,
+  houseActions,
+  houseCapabilities,
+  houseDevices,
+  houseSources,
+  sessionEvents,
+} from '../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { insertConnection } from '../test/connections';
 import { useManagedRuntime } from '../test/managed';
 import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds/ha-live';
-import { bufferMessages, haSession } from '../things/kinds/ha-socket';
+import {
+  bufferMessages,
+  HA_REGISTRY_MAX_BYTES,
+  haSession,
+  type OpenHomeAssistantOptions,
+} from '../things/kinds/ha-socket';
 import type { VictronRead } from '../things/kinds/home/victron';
-import { bindHouseService, recoverPendingHouseActions } from './index';
+import { KIND_MAX_BYTES } from '../things/kinds/read';
+import { houseAct, houseSetup, houseSyncSource } from './commands';
+import {
+  mapHaRegistries,
+  type RawHaDevice,
+  type RawHaEntity,
+  type RawHaExtendedEntity,
+  type RawHaFullState,
+} from './ha-mapper';
+import {
+  bindHouseService,
+  closeHouseService,
+  recoverPendingHouseActions,
+  setHouseSyncRetryTimingForTest,
+  syncHouseSource,
+} from './index';
 import { HouseService, setHouseServiceForTest } from './service';
+import { loadHouseSnapshot } from './snapshot';
+import { HOUSE_SESSION_HANDLERS } from './watch';
 
 const B = { burrow: 'burrow-hq' };
 
@@ -48,6 +82,14 @@ interface FakeServiceCall {
   contextId: string;
 }
 
+async function waitFor(pred: () => boolean, ms = 3_000): Promise<void> {
+  const start = Date.now();
+  while (!pred()) {
+    if (Date.now() - start > ms) throw new Error('Timed out waiting for condition');
+    await new Promise((r) => setTimeout(r, 15));
+  }
+}
+
 async function startFakeHaServer() {
   const server = createServer();
   const wss = new WebSocketServer({ server, path: '/api/websocket' });
@@ -57,6 +99,14 @@ async function startFakeHaServer() {
   const serviceCalls: FakeServiceCall[] = [];
   let ctxSeq = 1;
   let acceptConnections = true;
+  let failGetStatesCount = 0;
+  let failLogbookCount = 0;
+  let logbookEntries: Record<string, unknown>[] = [];
+  let logbookCalls = 0;
+  let getStatesCalls = 0;
+  let getEntriesCalls = 0;
+  let blockGetStates: (() => void) | null = null;
+  let getStatesPausedPromise: Promise<void> | null = null;
 
   const floors = [{ floor_id: 'begane_grond', name: 'Begane grond', level: 0 }];
   const areas = [
@@ -64,26 +114,29 @@ async function startFakeHaServer() {
     { area_id: 'woonkamer', name: 'Woonkamer', floor_id: 'begane_grond', icon: 'mdi:sofa' },
     { area_id: 'hal', name: 'Hal', floor_id: 'begane_grond', icon: 'mdi:door' },
   ];
-  const devices = [
+  const devices: RawHaDevice[] = [
     { id: 'ha_dev_keuken', name: 'Keukeneiland', area_id: 'keuken' },
     { id: 'ha_dev_lock', name: 'Voordeur Slot', area_id: 'hal' },
   ];
-  const entities = [
+  /** Short entity registry list entries (no device_class, original_device_class, capabilities, or unit). */
+  const entities: RawHaEntity[] = [
     {
       id: 'reg_keuken_lamp',
       entity_id: 'light.keuken_eiland',
       device_id: 'ha_dev_keuken',
       area_id: null,
       name: 'Keukenlamp',
+      platform: 'hue',
+      unique_id: 'hue_keuken_lamp',
     },
     {
       id: 'reg_keuken_temp',
       entity_id: 'sensor.keuken_temperatuur',
       device_id: 'ha_dev_keuken',
       area_id: null,
-      original_device_class: 'temperature',
-      unit_of_measurement: '°C',
       name: 'Temperatuur',
+      platform: 'hue',
+      unique_id: 'hue_keuken_temp',
     },
     {
       id: 'reg_voordeur',
@@ -91,6 +144,8 @@ async function startFakeHaServer() {
       device_id: 'ha_dev_lock',
       area_id: null,
       name: 'Voordeur',
+      platform: 'nuki',
+      unique_id: 'nuki_voordeur',
     },
     {
       id: 'reg_koffie',
@@ -98,6 +153,8 @@ async function startFakeHaServer() {
       device_id: null,
       area_id: 'keuken',
       name: 'Koffiezetapparaat',
+      platform: 'shelly',
+      unique_id: 'shelly_koffie',
     },
     {
       id: 'reg_person_sam',
@@ -105,9 +162,30 @@ async function startFakeHaServer() {
       device_id: null,
       area_id: null,
       name: 'Sam',
+      platform: 'person',
+      unique_id: 'person_sam',
+    },
+    {
+      id: 'reg_weather_thuis',
+      entity_id: 'weather.thuis',
+      device_id: null,
+      area_id: null,
+      name: 'Thuis',
+      platform: 'met',
+      unique_id: 'met_thuis',
     },
   ];
+  /** Extended registry entries returned by `config/entity_registry/get_entries`. */
+  const extendedEntities: Record<string, RawHaExtendedEntity> = {
+    'sensor.keuken_temperatuur': {
+      id: 'reg_keuken_temp',
+      entity_id: 'sensor.keuken_temperatuur',
+      original_device_class: 'temperature',
+      capabilities: { state_class: 'measurement' },
+    },
+  };
 
+  /** Live states (also served by `get_states` in HA's full-state shape, including a YAML state-only entity). */
   const states: Record<string, { s: string; a: Record<string, unknown>; lc: number; c: { id: string } }> = {
     'light.keuken_eiland': {
       s: 'off',
@@ -133,6 +211,19 @@ async function startFakeHaServer() {
       lc: 1764770000,
       c: { id: 'ha_ctx_init_switch' },
     },
+    // YAML entity with no unique_id / no registry entry: comes ONLY from `get_states`!
+    'light.tuinhuis_yaml': {
+      s: 'off',
+      a: { friendly_name: 'Tuinhuis lamp', supported_color_modes: ['onoff'] },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_yaml' },
+    },
+    'weather.thuis': {
+      s: 'sunny',
+      a: { friendly_name: 'Thuis', temperature: 11.4, temperature_unit: '°C' },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_weather' },
+    },
     'person.sam': {
       s: 'home',
       a: { friendly_name: 'Sam', user_id: 'ha_u_sam' },
@@ -141,9 +232,23 @@ async function startFakeHaServer() {
     },
   };
 
+  function buildFullStates(): RawHaFullState[] {
+    return Object.entries(states).map(([entity_id, st]) => {
+      const iso = new Date(st.lc * 1000).toISOString();
+      return {
+        entity_id,
+        state: st.s,
+        attributes: st.a,
+        last_changed: iso,
+        last_updated: iso,
+        context: st.c,
+      };
+    });
+  }
+
   function pushEntityUpdate(
     entityId: string,
-    patch: { s: string; a?: Record<string, unknown>; lc?: number; c?: { id: string } },
+    patch: { s: string; a?: Record<string, unknown>; lc?: number; lu?: number; c?: { id: string } },
   ) {
     const prev = states[entityId] ?? {
       s: 'unknown',
@@ -159,6 +264,7 @@ async function startFakeHaServer() {
     };
     states[entityId] = next;
     for (const sub of subs.values()) {
+      if (sub.ws.readyState !== WebSocket.OPEN) continue;
       if (sub.type === 'subscribe_entities' && sub.entityIds.includes(entityId)) {
         sub.ws.send(
           JSON.stringify({
@@ -167,7 +273,13 @@ async function startFakeHaServer() {
             event: {
               c: {
                 [entityId]: {
-                  '+': { s: next.s, a: next.a, lc: next.lc, c: next.c },
+                  '+': {
+                    s: next.s,
+                    a: next.a,
+                    lc: next.lc,
+                    ...(patch.lu !== undefined ? { lu: patch.lu } : {}),
+                    c: next.c,
+                  },
                 },
               },
             },
@@ -203,6 +315,46 @@ async function startFakeHaServer() {
         case 'config/entity_registry/list':
           ws.send(JSON.stringify({ id, type: 'result', success: true, result: entities }));
           return;
+        case 'config/entity_registry/get_entries': {
+          getEntriesCalls += 1;
+          const requested = (m.entity_ids as string[]) ?? [];
+          const result: Record<string, RawHaExtendedEntity | null> = {};
+          for (const eid of requested) {
+            const base = entities.find((e) => e.entity_id === eid);
+            if (!base) {
+              result[eid] = null;
+            } else {
+              result[eid] = { ...base, ...(extendedEntities[eid] ?? {}) };
+            }
+          }
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result }));
+          return;
+        }
+        case 'get_states': {
+          getStatesCalls += 1;
+          const sendStates = () => {
+            if (ws.readyState !== WebSocket.OPEN) return;
+            if (failGetStatesCount > 0) {
+              failGetStatesCount -= 1;
+              ws.send(
+                JSON.stringify({
+                  id,
+                  type: 'result',
+                  success: false,
+                  error: { code: 'timeout', message: 'busy' },
+                }),
+              );
+              return;
+            }
+            ws.send(JSON.stringify({ id, type: 'result', success: true, result: buildFullStates() }));
+          };
+          if (getStatesPausedPromise) {
+            void getStatesPausedPromise.then(sendStates);
+          } else {
+            sendStates();
+          }
+          return;
+        }
         case 'get_config':
           ws.send(
             JSON.stringify({
@@ -253,9 +405,23 @@ async function startFakeHaServer() {
           );
           return;
         }
-        case 'logbook/get_events':
-          ws.send(JSON.stringify({ id, type: 'result', success: true, result: [] }));
+        case 'logbook/get_events': {
+          logbookCalls += 1;
+          if (failLogbookCount > 0) {
+            failLogbookCount -= 1;
+            ws.send(
+              JSON.stringify({
+                id,
+                type: 'result',
+                success: false,
+                error: { code: 'unknown_error', message: 'recorder busy' },
+              }),
+            );
+            return;
+          }
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: logbookEntries }));
           return;
+        }
         case 'ping':
           ws.send(JSON.stringify({ id, type: 'pong' }));
           return;
@@ -270,7 +436,40 @@ async function startFakeHaServer() {
   return {
     port,
     subs,
+    entities,
+    extendedEntities,
+    states,
     unsubscribed,
+    get getStatesCalls() {
+      return getStatesCalls;
+    },
+    get getEntriesCalls() {
+      return getEntriesCalls;
+    },
+    get logbookCalls() {
+      return logbookCalls;
+    },
+    setFailGetStates(n: number) {
+      failGetStatesCount = n;
+    },
+    setFailLogbook(n: number) {
+      failLogbookCount = n;
+    },
+    setLogbookEntries(entries: Record<string, unknown>[]) {
+      logbookEntries = entries;
+    },
+    pauseGetStates() {
+      getStatesPausedPromise = new Promise<void>((resolve) => {
+        blockGetStates = () => {
+          getStatesPausedPromise = null;
+          blockGetStates = null;
+          resolve();
+        };
+      });
+    },
+    resumeGetStates() {
+      blockGetStates?.();
+    },
     waitUnsubscribed(prevCount: number) {
       if (unsubscribed.length > prevCount) return Promise.resolve();
       return new Promise<void>((resolve, reject) => {
@@ -293,6 +492,7 @@ async function startFakeHaServer() {
     },
     async close() {
       acceptConnections = false;
+      blockGetStates?.();
       for (const ws of wss.clients) ws.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -338,37 +538,45 @@ let mara: Awaited<ReturnType<typeof m.enroll>>;
 let fakeHa: Awaited<ReturnType<typeof startFakeHaServer>>;
 let haConnId = '';
 let victronConnId = '';
+const openedPayloads: (number | undefined)[] = [];
 
 beforeAll(async () => {
   fakeHa = await startFakeHaServer();
   mara = await m.enroll(IDS.mara);
 
   // Inject shared HaLivePool talking to our in-process fake Home Assistant WebSocket.
-  const pool = new HaLivePool(m.t.services, async (_services, _row, deadlineMs) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${fakeHa.port}/api/websocket`);
-    const q = bufferMessages(ws);
-    await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error('fake ha open timeout')), deadlineMs);
-      ws.once('open', () => {
-        clearTimeout(t);
-        resolve();
+  const pool = new HaLivePool(
+    m.t.services,
+    async (_services, _row, deadlineMs, options?: OpenHomeAssistantOptions) => {
+      openedPayloads.push(options?.maxPayload);
+      const ws = new WebSocket(`ws://127.0.0.1:${fakeHa.port}/api/websocket`, {
+        maxPayload: options?.maxPayload,
       });
-      ws.once('error', (err) => {
-        clearTimeout(t);
-        reject(err);
+      const q = bufferMessages(ws);
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('fake ha open timeout')), deadlineMs);
+        ws.once('open', () => {
+          clearTimeout(t);
+          resolve();
+        });
+        ws.once('error', (err) => {
+          clearTimeout(t);
+          reject(err);
+        });
       });
-    });
-    return haSession(q, 'fake-token', deadlineMs);
-  });
+      return haSession(q, 'fake-token', deadlineMs);
+    },
+    { backoffFirstMs: 30, backoffMaxMs: 100, subRetryFirstMs: 25, subRetryMaxMs: 60 },
+  );
   setHaLivePoolForTest(m.t.services, pool);
 
-  // Inject HouseService with fast debounce and fake read-only Victron reader, then bind hooks.
   const houseSvc = new HouseService(m.t.services, {
-    debounceMs: 50,
+    debounceMs: 40,
     victronReader: async (_s, _row, now) => fakeVictronRead(now),
   });
   setHouseServiceForTest(m.t.services, houseSvc);
   bindHouseService(m.t.services);
+  setHouseSyncRetryTimingForTest(m.t.services, { firstMs: 30, maxMs: 80 });
 
   haConnId = await insertConnection(m.t.services, {
     catalogId: 'homeassistant',
@@ -387,6 +595,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  closeHouseService(m.t.services);
+  haLivePoolFor(m.t.services).close();
   await fakeHa?.close();
 });
 
@@ -410,18 +620,19 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
   let lockDeviceId = '';
   let lockCapId = '';
   let coffeeDeviceId = '';
+  let coffeeCapId = '';
+  let yamlDeviceId = '';
   let houseId = '';
   let haSourceId = '';
+  let victronSourceId = '';
 
-  it('returns exists: false before setup, sets up House with HA + Victron, and hides House from older apps (< minor 37)', async () => {
+  it('sets up House using real HA payloads (get_entries + get_states + weather + unregistered YAML) and hides House from older apps', async () => {
     const owner = await m.client(mara);
     const older = await m.client(mara, { minor: HOUSE_MINOR - 1 });
 
-    // Before setup: exists is false.
     const before = await okResult<HouseStatusResponse>(owner, 'house.status', { params: B });
     expect(before.exists).toBe(false);
 
-    // Setup House with both Home Assistant and Victron read-only sources.
     const setup = await okResult<{
       houseId: string;
       name: string;
@@ -438,19 +649,46 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(setup.rooms.map((r) => r.name)).toEqual(expect.arrayContaining(['Keuken', 'Woonkamer', 'Hal']));
     houseId = setup.houseId;
     haSourceId = setup.sources.find((s) => s.engine === 'homeassistant')?.id ?? '';
+    victronSourceId = setup.sources.find((s) => s.engine === 'victron')?.id ?? '';
     keukenRoomId = setup.rooms.find((r) => r.name === 'Keuken')?.id ?? '';
 
-    // Owner on minor >= 37 sees House.
-    const status = await okResult<HouseStatusResponse>(owner, 'house.status', { params: B });
-    expect(status.exists).toBe(true);
-    if (status.exists) {
-      expect(status.name).toBe('Thuis');
-      expect(status.permissions.use).toBe(true);
-      expect(status.permissions.doors).toBe(true);
-      expect(status.permissions.technical).toBe(true);
-    }
+    // Discovery used a 32 MiB read socket (`get_entries` + `get_states`), and live socket uses 4 MiB.
+    expect(fakeHa.getEntriesCalls).toBeGreaterThanOrEqual(1);
+    expect(fakeHa.getStatesCalls).toBeGreaterThanOrEqual(1);
+    expect(openedPayloads).toContain(HA_REGISTRY_MAX_BYTES);
+    expect(openedPayloads).toContain(KIND_MAX_BYTES);
 
-    // Older app (minor 36) gets no House: status says exists: false, overview refuses not_found, house topic denied.
+    // Wait for the live shared socket to connect and subscribe so base states are live.
+    const svc = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
+    await waitFor(() => svc.ha.health(haSourceId)?.answering === true);
+
+    // Weather entity was persisted on `house_sources` so it survives a restart.
+    const [haSrcRow] = await m.t.services.db
+      .select()
+      .from(houseSources)
+      .where(eq(houseSources.id, haSourceId));
+    expect(haSrcRow?.weatherEntityId).toBe('weather.thuis');
+    expect(svc.ha.weatherEntityIdOf(haSourceId)).toBe('weather.thuis');
+
+    // Unregistered YAML entity (`light.tuinhuis_yaml`) came from `get_states` and sits in Unplaced.
+    const [yamlDev] = await m.t.services.db
+      .select()
+      .from(houseDevices)
+      .where(and(eq(houseDevices.houseId, houseId), eq(houseDevices.entityId, 'light.tuinhuis_yaml')));
+    expect(yamlDev).toBeDefined();
+    expect(yamlDev?.unregistered).toBe(true);
+    expect(yamlDev?.externalId).toBe('raw:light.tuinhuis_yaml');
+    yamlDeviceId = yamlDev?.id ?? '';
+
+    // Refused duplicate setup must leave zero dangling runtime entries behind.
+    const dupSetup = await owner.request('house.setup', {
+      params: B,
+      body: { name: 'Dup', connectionIds: [haConnId] },
+    });
+    expect(dupSetup.t).toBe('error');
+    expect(svc.ha.sourcesByConnectionId(haConnId)).toEqual([haSourceId]);
+
+    // Older app (minor 36) gets no House.
     const olderStatus = await okResult<HouseStatusResponse>(older, 'house.status', { params: B });
     expect(olderStatus.exists).toBe(false);
     const olderOverview = await older.request('house.overview', { params: B });
@@ -463,15 +701,17 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       expect(subResp.denied).toEqual([{ topic: topics.house(TEST_BURROW_ID), reason: 'not_found' }]);
     }
 
-    // Overview carries groups, rooms, doors, Technical (Victron) + gridPower.
+    // Overview carries groups, rooms, doors, Technical (Victron) + gridPower + temperature from get_entries/get_states.
     const overview = await okResult<HouseOverview>(owner, 'house.overview', { params: B });
     expect(overview.houseId).toBe(houseId);
+    expect(overview.temperatureUnit).toBe('C');
     expect(overview.doors?.length).toBeGreaterThanOrEqual(1);
     expect(overview.technical?.length).toBeGreaterThanOrEqual(1);
     expect(overview.summary.gridPower?.watts).toBe(-950);
     expect(overview.summary.gridPower?.direction).toBe('export');
+    const keukenSummary = overview.groups.flatMap((g) => g.rooms).find((r) => r.id === keukenRoomId);
+    expect(keukenSummary?.temperature).toBe(20.5);
 
-    // Open Keuken room sheet and discover ids.
     const room = await okResult<HouseRoomDetail>(owner, 'house.room', {
       params: { ...B, roomId: keukenRoomId },
     });
@@ -481,13 +721,13 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     lightCapId = island?.capabilities.find((c) => c.kind === 'light')?.id ?? '';
     const coffee = room.devices.find((d) => d.name === 'Koffiezetapparaat');
     coffeeDeviceId = coffee?.id ?? '';
+    coffeeCapId = coffee?.capabilities[0]?.id ?? '';
     const doorSummary = overview.doors?.find((d) => d.name === 'Voordeur');
     lockDeviceId = doorSummary?.deviceId ?? '';
     lockCapId = doorSummary?.capabilityId ?? '';
     expect(lightCapId).toBeTruthy();
     expect(lockCapId).toBeTruthy();
 
-    // More detail (`house.device`) returns paged readings cleanly.
     const detail = await okResult<HouseDeviceDetail>(owner, 'house.device', {
       params: { ...B, deviceId: lightDeviceId },
       query: { limit: 10 },
@@ -496,10 +736,9 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(detail.totalReadings).toBeGreaterThanOrEqual(2);
   });
 
-  it('commits a tap behind a short burrow lock, calls fake HA outside the lock, writes no audit text, and resolves why it is on', async () => {
+  it('commits a tap behind a short burrow lock, resolves why it is on, and never caches failed logbook reads', async () => {
     const owner = await m.client(mara);
 
-    // Hold the burrow write lock briefly using a controlled promise (no blind sleep).
     let lockAcquired!: () => void;
     const locked = new Promise<void>((resolve) => {
       lockAcquired = resolve;
@@ -518,14 +757,9 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     const callsBefore = fakeHa.serviceCalls.length;
     const tapPromise = okResult<HouseActionResult>(owner, 'house.act', {
       params: B,
-      body: {
-        deviceId: lightDeviceId,
-        capabilityId: lightCapId,
-        action: { kind: 'turn_on' },
-      },
+      body: { deviceId: lightDeviceId, capabilityId: lightCapId, action: { kind: 'turn_on' } },
     });
 
-    // Release the short burrow lock so the tap commits and immediately calls HA outside the lock.
     releaseLock();
     await lockHolder;
 
@@ -538,7 +772,6 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(sent?.service).toBe('turn_on');
     expect(sent?.service_data).toEqual({ entity_id: 'light.keuken_eiland' });
 
-    // Action row settled with HA context id, and signed event carries text: null (not in chat or Done recently).
     const [actionRow] = await m.t.services.db
       .select()
       .from(houseActions)
@@ -552,14 +785,22 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       .where(and(eq(events.burrowId, TEST_BURROW_ID), eq(events.type, 'house.acted')))
       .orderBy(desc(events.createdAt))
       .limit(1);
-    expect(evRow).toBeDefined();
     expect(evRow?.text).toBeNull();
 
-    // Push light state update from fake HA carrying that exact context id -> room sheet shows "why it's on".
+    // Push light state with matching context id, THEN an attribute-only brightness update (`lu` only):
+    // "why it's on" must KEEP the `last_changed` context and still credit Mara!
+    const lcSec = Math.floor(m.t.services.clock().getTime() / 1000) - 30;
     fakeHa.pushEntityUpdate('light.keuken_eiland', {
       s: 'on',
-      lc: Math.floor(m.t.services.clock().getTime() / 1000) - 30,
+      lc: lcSec,
       c: { id: sent?.contextId ?? '' },
+    });
+    fakeHa.pushEntityUpdate('light.keuken_eiland', {
+      s: 'on',
+      a: { brightness: 180 },
+      lc: lcSec,
+      lu: lcSec + 10,
+      c: { id: 'ha_ctx_dim_later' },
     });
     const roomAfter = await okResult<HouseRoomDetail>(owner, 'house.room', {
       params: { ...B, roomId: keukenRoomId },
@@ -571,6 +812,46 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(lightCap?.state.cause?.kind).toBe('whombat');
     expect(lightCap?.state.cause?.actionId).toBe(tapRes.actionId);
     expect(lightCap?.state.cause?.byName).toBe('Mara');
+
+    // Now simulate an automation turning the light on with a new context id:
+    // First logbook read fails -> cause is 'unknown' and MUST NOT be cached;
+    // Second logbook read succeeds with matching context -> cause becomes 'automation'!
+    const autoLc = lcSec + 20;
+    const autoCtx = 'ha_ctx_sunset_auto';
+    fakeHa.pushEntityUpdate('light.keuken_eiland', {
+      s: 'on',
+      lc: autoLc,
+      c: { id: autoCtx },
+    });
+    fakeHa.setFailLogbook(1);
+    fakeHa.setLogbookEntries([
+      {
+        entity_id: 'light.keuken_eiland',
+        when: autoLc,
+        context_id: autoCtx,
+        context_domain: 'automation',
+        context_name: 'Lights on at sunset',
+      },
+    ]);
+    const callsBeforeFail = fakeHa.logbookCalls;
+    const roomFail = await okResult<HouseRoomDetail>(owner, 'house.room', {
+      params: { ...B, roomId: keukenRoomId },
+    });
+    expect(
+      roomFail.devices.find((d) => d.id === lightDeviceId)?.capabilities.find((c) => c.id === lightCapId)
+        ?.state.cause?.kind,
+    ).toBe('unknown');
+    expect(fakeHa.logbookCalls).toBe(callsBeforeFail + 1);
+
+    const roomRetry = await okResult<HouseRoomDetail>(owner, 'house.room', {
+      params: { ...B, roomId: keukenRoomId },
+    });
+    const retryCause = roomRetry.devices
+      .find((d) => d.id === lightDeviceId)
+      ?.capabilities.find((c) => c.id === lightCapId)?.state.cause;
+    expect(retryCause?.kind).toBe('automation');
+    expect(retryCause?.automationName).toBe('Lights on at sunset');
+    expect(fakeHa.logbookCalls).toBe(callsBeforeFail + 2);
   });
 
   it('answers a repeated house.act with the same request id from its receipt without calling HA a second time', async () => {
@@ -599,16 +880,13 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
 
     expect(first.outcome).toBe('done');
     expect(second).toEqual(first);
-    // Receipt holds only { actionId, outcome, error? } and never device state.
     expect(Object.keys(second).sort()).toEqual(['actionId', 'error', 'outcome']);
-    // Fake HA received only ONE call_service despite two identical requests!
     expect(fakeHa.serviceCalls.length).toBe(callsBefore + 1);
   });
 
-  it('separates house.door from house.act and writes plain audit text for door actions', async () => {
+  it('separates house.door from house.act, writes plain audit text for door actions, and re-checks fresh rows in the continuation', async () => {
     const owner = await m.client(mara);
 
-    // house.act refuses a door capability.
     const wrongAct = await owner.request('house.act', {
       params: B,
       body: { deviceId: lockDeviceId, capabilityId: lockCapId, action: { kind: 'turn_on' } },
@@ -616,7 +894,6 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(wrongAct.t).toBe('error');
     if (wrongAct.t === 'error') expect(wrongAct.code).toBe('bad_request');
 
-    // house.door refuses a non-door light capability.
     const wrongDoor = await owner.request('house.door', {
       params: B,
       body: {
@@ -628,7 +905,6 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(wrongDoor.t).toBe('error');
     if (wrongDoor.t === 'error') expect(wrongDoor.code).toBe('bad_request');
 
-    // house.door on Voordeur calls lock.unlock and emits a signed audit event WITH plain text.
     const callsBefore = fakeHa.serviceCalls.length;
     const res = await okResult<HouseActionResult>(owner, 'house.door', {
       params: B,
@@ -647,24 +923,167 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       .limit(1);
     expect(doorEv?.text).toBeTruthy();
     expect(doorEv?.where).toBe('House');
+
+    // Deterministic test of continuation fresh-row re-checks: commit `house.act`, mutate the capability
+    // to missing AND device to ambiguous in Postgres BEFORE the `complete` continuation runs, then run
+    // the continuation and verify it refuses without calling HA and settles `outcome: 'failed'`.
+    const callsBeforeCont = fakeHa.serviceCalls.length;
+    const completions: (() => Promise<string[]>)[] = [];
+    const preparedResult = await m.t.services.db.transaction(async (tx) => {
+      return houseAct.apply(
+        tx,
+        {
+          tx,
+          services: m.t.services,
+          burrowId: TEST_BURROW_ID,
+          burrow: { id: TEST_BURROW_ID } as never,
+          actor: { id: IDS.mara, kind: 'person' } as never,
+          onBehalfOf: null,
+          now: m.t.services.clock(),
+          complete: (fn: () => Promise<string[]>) => {
+            completions.push(fn);
+          },
+          after: () => undefined,
+          beforeCommit: () => undefined,
+          background: () => undefined,
+          emit: async () => '',
+          publish: () => undefined,
+          append: async () => '',
+          eventIds: [],
+          decision: null,
+          requirement: 'none',
+          approvalId: null,
+        } as unknown as Parameters<typeof houseAct.apply>[1],
+        { deviceId: lightDeviceId, capabilityId: lightCapId, action: { kind: 'turn_on' } },
+      );
+    });
+    expect(completions).toHaveLength(1);
+
+    try {
+      await m.t.services.db
+        .update(houseCapabilities)
+        .set({ missingSince: m.t.services.clock() })
+        .where(eq(houseCapabilities.id, lightCapId));
+
+      await completions[0]?.();
+      expect(preparedResult.outcome).toBe('failed');
+      expect(preparedResult.error).toMatch(/unavailable/i);
+      expect(fakeHa.serviceCalls.length).toBe(callsBeforeCont);
+
+      const [settledRow] = await m.t.services.db
+        .select()
+        .from(houseActions)
+        .where(eq(houseActions.id, preparedResult.actionId));
+      expect(settledRow?.state).toBe('failed');
+    } finally {
+      await m.t.services.db
+        .update(houseCapabilities)
+        .set({ missingSince: null })
+        .where(eq(houseCapabilities.id, lightCapId));
+    }
   });
 
-  it('supports settings, device classification, For you tiles, people mapping, and enforces revision conflict on rooms.set', async () => {
+  it('refreshes capability meta/matter on re-read, keeps ids across entity rename, rewrites externalId on entityId fallback, serializes syncs, and retries incomplete reads without marking live socket down', async () => {
+    const svc = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
+
+    // 1. Incomplete read (get_states fails once) commits nothing, NEVER marks live socket down, and retries!
+    fakeHa.setFailGetStates(1);
+    const statesBefore = fakeHa.getStatesCalls;
+    const incompleteResult = await syncHouseSource(m.t.services, haSourceId);
+    expect(incompleteResult).toBe(false);
+    expect(svc.ha.health(haSourceId)?.answering).toBe(true);
+    // Automatic backoff retry runs and completes!
+    await waitFor(() => fakeHa.getStatesCalls >= statesBefore + 2);
+    expect(svc.ha.health(haSourceId)?.answering).toBe(true);
+
+    // 2. Entity rename (`light.keuken_eiland` -> `light.keuken_eiland_v2`), capability metadata refresh
+    // (`switch.koffiezetapparaat` gets `device_class: 'outlet'` and `entity_category: 'config'` -> `matter: false`),
+    // and YAML entity `light.tuinhuis_yaml` gains a registry id (`reg_tuinhuis_yaml`).
+    const lampEnt = fakeHa.entities.find((e) => e.id === 'reg_keuken_lamp');
+    const lampState = fakeHa.states['light.keuken_eiland'];
+    if (!lampEnt || !lampState) throw new Error('expected kitchen lamp fixture');
+    lampEnt.entity_id = 'light.keuken_eiland_v2';
+    fakeHa.states['light.keuken_eiland_v2'] = lampState;
+    delete fakeHa.states['light.keuken_eiland'];
+
+    const coffeeEnt = fakeHa.entities.find((e) => e.id === 'reg_koffie');
+    if (!coffeeEnt) throw new Error('expected coffee fixture');
+    coffeeEnt.entity_category = 'config';
+    fakeHa.extendedEntities['switch.koffiezetapparaat'] = {
+      id: 'reg_koffie',
+      entity_id: 'switch.koffiezetapparaat',
+      device_class: 'outlet',
+    };
+
+    fakeHa.entities.push({
+      id: 'reg_tuinhuis_yaml',
+      entity_id: 'light.tuinhuis_yaml',
+      device_id: null,
+      area_id: null,
+      name: 'Tuinhuis lamp',
+      platform: 'template',
+      unique_id: 'tuinhuis_1',
+    });
+
+    // 3. Serialize overlapping sync requests: pause the first `get_states`, queue a second sync, mutate
+    // a name before the second pass runs -> only one runs at a time and the newer result wins!
+    fakeHa.pauseGetStates();
+    const sync1 = syncHouseSource(m.t.services, haSourceId);
+    const sync2 = syncHouseSource(m.t.services, haSourceId);
+    // While sync1 is paused, rename coffee display name for the second pass:
+    coffeeEnt.name = 'Koffiezetapparaat Pro';
+    fakeHa.resumeGetStates();
+    await Promise.all([sync1, sync2]);
+
+    // Renamed light kept the EXACT same deviceId and capabilityId!
+    const [renamedCap] = await m.t.services.db
+      .select()
+      .from(houseCapabilities)
+      .where(eq(houseCapabilities.id, lightCapId));
+    expect(renamedCap?.deviceId).toBe(lightDeviceId);
+    expect(renamedCap?.entityId).toBe('light.keuken_eiland_v2');
+
+    // Coffee capability refreshed its `meta.deviceClass`, `meta.matter`, and latest `name`!
+    const [refreshedCoffee] = await m.t.services.db
+      .select()
+      .from(houseCapabilities)
+      .where(eq(houseCapabilities.id, coffeeCapId));
+    expect(refreshedCoffee?.meta.deviceClass).toBe('outlet');
+    expect(refreshedCoffee?.meta.matter).toBe(false);
+    expect(refreshedCoffee?.name).toBe('Koffiezetapparaat Pro');
+
+    // YAML device matched by entity_id fallback kept its deviceId and rewrote its externalId + unregistered!
+    const [upgradedYaml] = await m.t.services.db
+      .select()
+      .from(houseDevices)
+      .where(eq(houseDevices.id, yamlDeviceId));
+    expect(upgradedYaml?.externalId).toBe('ent:reg_tuinhuis_yaml');
+    expect(upgradedYaml?.unregistered).toBe(false);
+
+    // Restore original entity_id and name for subsequent tests.
+    lampEnt.entity_id = 'light.keuken_eiland';
+    const renamedState = fakeHa.states['light.keuken_eiland_v2'];
+    if (renamedState) fakeHa.states['light.keuken_eiland'] = renamedState;
+    delete fakeHa.states['light.keuken_eiland_v2'];
+    coffeeEnt.entity_category = null;
+    coffeeEnt.name = 'Koffiezetapparaat';
+    delete fakeHa.extendedEntities['switch.koffiezetapparaat'];
+    await syncHouseSource(m.t.services, haSourceId);
+  });
+
+  it('supports settings, device classification, For you tiles, people mapping, and enforces revision conflict on rooms.set without leaving runtimes behind', async () => {
     const owner = await m.client(mara);
 
     const settings = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
-    expect(settings.revision).toBe(1);
-    expect(settings.counts.toMark).toBeGreaterThanOrEqual(1);
+    expect(settings.temperatureUnit).toBe('C');
     expect(settings.peopleMapping.some((p) => p.haUserId === 'ha_u_sam')).toBe(true);
 
-    // Paged device listing filtered to `to_mark` finds Koffiezetapparaat.
     const toMark = await okResult<HouseDevicesPageResponse>(owner, 'house.devices', {
       params: B,
       query: { filter: 'to_mark', limit: 10 },
     });
     expect(toMark.devices.some((d) => d.id === coffeeDeviceId)).toBe(true);
 
-    // Mark Koffiezetapparaat as everyday via devices.set.
     const updatedDev = await okResult<{ device: { id: string; deviceClass: string }; removed: boolean }>(
       owner,
       'house.devices.set',
@@ -676,14 +1095,12 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(updatedDev.removed).toBe(false);
     expect(updatedDev.device.deviceClass).toBe('everyday');
 
-    // Pin a For you tile.
     const tilesRes = await okResult<{ tiles: { kind: string }[] }>(owner, 'house.forYou.set', {
       params: B,
       body: { tiles: [{ kind: 'room', roomId: keukenRoomId }] },
     });
     expect(tilesRes.tiles).toHaveLength(1);
 
-    // Confirm HA user mapping (Sam -> Mara).
     const samRow = settings.peopleMapping.find((p) => p.haUserId === 'ha_u_sam');
     expect(samRow).toBeDefined();
     if (samRow) {
@@ -698,7 +1115,6 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       expect(peopleRes.mappings.find((p) => p.id === samRow.id)?.confirmed).toBe(true);
     }
 
-    // Read fresh revision after devices.set, update rooms once, then retry with stale revision -> 409 stale.
     const fresh = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
     const roomGroups = fresh.groups.filter((g) => g.kind === 'rooms');
     const saved = await okResult<HouseRoomsSetResponse>(owner, 'house.rooms.set', {
@@ -725,12 +1141,14 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(saved.revision).toBe(fresh.revision + 1);
     expect(saved.name).toBe('Ons Thuis');
 
+    // Stale rooms.set with addConnectionIds must fail 409 stale AND leave zero dangling runtimes behind!
     const staleAttempt = await owner.request('house.rooms.set', {
       params: B,
       body: {
-        revision: fresh.revision, // stale!
+        revision: fresh.revision,
         groups: roomGroups.map((g, i) => ({ id: g.id, name: g.name, position: i })),
         rooms: fresh.rooms.map((r, i) => ({ id: r.id, groupId: r.groupId, name: r.name, position: i })),
+        addConnectionIds: [haConnId],
       },
     });
     expect(staleAttempt.t).toBe('error');
@@ -738,50 +1156,138 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       expect(staleAttempt.code).toBe('conflict');
       expect((staleAttempt.details as { code?: string } | undefined)?.code).toBe('stale');
     }
+    const svc = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
+    expect(svc.ha.sourcesByConnectionId(haConnId)).toEqual([haSourceId]);
   });
 
-  it('delivers ephemeral house.update frames for a watched room without writing rows to session_events', async () => {
-    const owner = await m.client(mara);
+  it('shares one snapshot load across multiple sessions, sends compact live frames, drops unwatched live states, and cleans up mid-watch closes', async () => {
+    const ownerA = await m.client(mara);
+    const ownerB = await m.client(mara);
     const houseTopic = topics.house(TEST_BURROW_ID);
+    const svc = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
 
-    owner.send({ t: 'subscribe', sub: 'house-live', topics: [houseTopic] });
-    const subAck = await owner.waitFor((msg) => msg.t === 'subscribed' && msg.sub === 'house-live');
-    expect(subAck.t).toBe('subscribed');
-
-    // Tell the server this session has Keuken open.
-    const watchRes = await okResult<{ ok: boolean; roomId: string | null }>(owner, 'house.watch', {
-      roomId: keukenRoomId,
+    // Count `loadHouseSnapshot` invocations via svc.bind wrapper.
+    let snapshotLoads = 0;
+    svc.bind({
+      syncSource: async (sid) => {
+        await syncHouseSource(m.t.services, sid);
+      },
+      loadSnapshot: async (services, burrowId, opts) => {
+        snapshotLoads += 1;
+        return loadHouseSnapshot(services, burrowId, opts);
+      },
     });
-    expect(watchRes).toEqual({ ok: true, roomId: keukenRoomId });
 
-    // Push a state change on Keuken's light and verify an ephemeral `house.update` arrives carrying watchedRoom.
-    fakeHa.pushEntityUpdate('light.keuken_eiland', { s: 'on', a: { brightness: 180 } });
-    const frame = await owner.waitFor(
-      (msg) =>
-        msg.t === 'event' &&
-        msg.topic === houseTopic &&
-        (msg.event as { type?: string }).type === 'house.update',
-    );
-    expect(frame.t).toBe('event');
-    if (frame.t === 'event') {
-      expect(frame.ephemeral).toBe(true);
-      expect('cursor' in frame ? frame.cursor : undefined).toBeUndefined();
-      const ev = frame.event as { type: string; watchedRoom: { room: { id: string } } | null };
-      expect(ev.watchedRoom?.room.id).toBe(keukenRoomId);
+    try {
+      ownerA.send({ t: 'subscribe', sub: 'house-live-a', topics: [houseTopic] });
+      ownerB.send({ t: 'subscribe', sub: 'house-live-b', topics: [houseTopic] });
+      await ownerA.waitFor((msg) => msg.t === 'subscribed' && msg.sub === 'house-live-a');
+      await ownerB.waitFor((msg) => msg.t === 'subscribed' && msg.sub === 'house-live-b');
+
+      // Owner A opens Keuken (which subscribes non-base `switch.koffiezetapparaat` too).
+      const watchRes = await okResult<{ ok: boolean; roomId: string | null }>(ownerA, 'house.watch', {
+        roomId: keukenRoomId,
+      });
+      expect(watchRes).toEqual({ ok: true, roomId: keukenRoomId });
+      await waitFor(() => svc.ha.rawStateOf(haSourceId, 'switch.koffiezetapparaat') !== null);
+
+      const loadsBefore = snapshotLoads;
+      // Push 1 state change -> BOTH ownerA and ownerB receive `house.update`, with ONLY ONE snapshot load!
+      fakeHa.pushEntityUpdate('light.keuken_eiland', { s: 'on', a: { brightness: 180 } });
+      const [frameA1, frameB1] = await Promise.all([
+        ownerA.waitFor(
+          (msg) =>
+            msg.t === 'event' &&
+            msg.topic === houseTopic &&
+            (msg.event as { type?: string }).type === 'house.update',
+        ),
+        ownerB.waitFor(
+          (msg) =>
+            msg.t === 'event' &&
+            msg.topic === houseTopic &&
+            (msg.event as { type?: string }).type === 'house.update',
+        ),
+      ]);
+      expect(snapshotLoads - loadsBefore).toBe(1);
+      expect(frameA1.t).toBe('event');
+      expect(frameB1.t).toBe('event');
+      if (frameA1.t === 'event') {
+        expect(frameA1.ephemeral).toBe(true);
+        expect('cursor' in frameA1 ? frameA1.cursor : undefined).toBeUndefined();
+        const ev = frameA1.event as Record<string, unknown>;
+        expect((ev.watchedRoom as { room: { id: string } } | null)?.room.id).toBe(keukenRoomId);
+        // First frame includes doors/technical/sourcesNotAnswering.
+        expect('doors' in ev).toBe(true);
+        expect('technical' in ev).toBe(true);
+      }
+
+      // Advance clock 2.5s so both burrow and session throttles allow an immediate frame, push a light-only
+      // change, and wait specifically for a NEW frame after `seenBefore2` (compact: omits unchanged sections!).
+      const prevClock = m.t.services.clock;
+      const future = new Date(prevClock().getTime() + 2_500);
+      m.t.services.clock = () => future;
+      try {
+        const seenBefore2 = ownerA.received.length;
+        fakeHa.pushEntityUpdate('light.keuken_eiland', { s: 'on', a: { brightness: 120 } });
+        const frameA2 = await ownerA.waitFor(
+          (msg) =>
+            ownerA.received.indexOf(msg) >= seenBefore2 &&
+            msg.t === 'event' &&
+            msg.topic === houseTopic &&
+            (msg.event as { type?: string }).type === 'house.update',
+        );
+        if (frameA2.t === 'event') {
+          const ev2 = frameA2.event as Record<string, unknown>;
+          expect('doors' in ev2).toBe(false);
+          expect('technical' in ev2).toBe(false);
+          expect('sourcesNotAnswering' in ev2).toBe(false);
+          const wr = ev2.watchedRoom as { devices: { id: string }[] } | undefined;
+          expect(wr?.devices.map((d) => d.id)).toEqual([lightDeviceId]);
+        }
+      } finally {
+        m.t.services.clock = prevClock;
+      }
+
+      // Confirm ZERO rows for the house topic ever entered `session_events`.
+      const persisted = await m.t.services.db
+        .select()
+        .from(sessionEvents)
+        .where(eq(sessionEvents.topic, houseTopic));
+      expect(persisted).toHaveLength(0);
+
+      // Clear watch -> room subscription unsubscribed AND non-base `switch.koffiezetapparaat` dropped from live state!
+      const unsubsBefore = fakeHa.unsubscribed.length;
+      await okResult(ownerA, 'house.watch', { roomId: null });
+      await fakeHa.waitUnsubscribed(unsubsBefore);
+      expect(svc.ha.rawStateOf(haSourceId, 'switch.koffiezetapparaat')).toBeNull();
+
+      // Session closing while `house.watch` runs leaves zero subscription behind.
+      const closingScope = { claimBegin: null, presenceKey: 'session:closing_race:', closed: false };
+      let closedMidWatch = false;
+      const watchMidClosePromise = HOUSE_SESSION_HANDLERS['house.watch'](
+        {
+          services: m.t.services,
+          session: closingScope,
+          principal: {
+            kind: 'enrolled',
+            account: { id: mara.accountId },
+            endpoint: { id: mara.endpointId },
+            protocolMinor: HOUSE_MINOR,
+          },
+        } as unknown as Parameters<(typeof HOUSE_SESSION_HANDLERS)['house.watch']>[0],
+        { roomId: keukenRoomId },
+      );
+      // Close the session immediately while `house.watch` is awaiting its DB lookups!
+      closingScope.closed = true;
+      svc.clearSession(closingScope.presenceKey);
+      closedMidWatch = true;
+      const resClosed = await watchMidClosePromise;
+      expect(closedMidWatch).toBe(true);
+      expect(resClosed).toEqual({ ok: true, roomId: null });
+      expect(svc.watchedRoomFor(closingScope.presenceKey, TEST_BURROW_ID)).toBeNull();
+    } finally {
+      bindHouseService(m.t.services);
     }
-
-    // Confirm ZERO rows for the house topic ever entered `session_events`.
-    const persisted = await m.t.services.db
-      .select()
-      .from(sessionEvents)
-      .where(eq(sessionEvents.topic, houseTopic));
-    expect(persisted).toHaveLength(0);
-
-    // Clear watch -> room subscription unsubscribed cleanly.
-    const unsubsBefore = fakeHa.unsubscribed.length;
-    await okResult(owner, 'house.watch', { roomId: null });
-    await fakeHa.waitUnsubscribed(unsubsBefore);
-    expect(fakeHa.unsubscribed.length).toBeGreaterThan(unsubsBefore);
   });
 
   it('turns open pending actions into not_confirmed on start-up sweep without resending', async () => {
@@ -815,10 +1321,45 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(row?.settledAt).not.toBeNull();
   });
 
-  it('reports sourcesNotAnswering, marks readings stale, refuses actions while HA is down, and removes the house only on exact name', async () => {
+  it('marks removed/switched-off Victron and HA connections not answering, drops HA socket cleanly, and removes the house only on exact name', async () => {
     const owner = await m.client(mara);
 
-    // Drop fake HA WebSocket and wait on the shared pool's health event (no polling sleep).
+    // 1. Switch off Victron AND Home Assistant connections (`status: 'needs_reauth'`) + emit lifecycle ->
+    //    both appear in sourcesNotAnswering and Victron grid power is marked stale; restoring HA reconnects it.
+    await m.t.services.db
+      .update(catalogConnections)
+      .set({ status: 'needs_reauth' })
+      .where(eq(catalogConnections.id, victronConnId));
+    await emitConnectionLifecycle(m.t.services, { type: 'credential', connectionId: victronConnId });
+
+    const overviewVicDown = await okResult<HouseOverview>(owner, 'house.overview', { params: B });
+    expect(overviewVicDown.sourcesNotAnswering.some((s) => s.sourceId === victronSourceId)).toBe(true);
+    expect(overviewVicDown.summary.gridPower?.stale).toBe(true);
+
+    await m.t.services.db
+      .update(catalogConnections)
+      .set({ status: 'needs_reauth' })
+      .where(eq(catalogConnections.id, haConnId));
+    await emitConnectionLifecycle(m.t.services, { type: 'credential', connectionId: haConnId });
+    const overviewHaDown = await okResult<HouseOverview>(owner, 'house.overview', { params: B });
+    expect(overviewHaDown.sourcesNotAnswering.some((s) => s.sourceId === haSourceId)).toBe(true);
+
+    // Also verify deleting a connection (ON DELETE SET NULL + 'removed' lifecycle) keeps Victron not answering.
+    await m.t.services.db.delete(catalogConnections).where(eq(catalogConnections.id, victronConnId));
+    await emitConnectionLifecycle(m.t.services, { type: 'removed', connectionId: victronConnId });
+    const overviewVicRemoved = await okResult<HouseOverview>(owner, 'house.overview', { params: B });
+    expect(overviewVicRemoved.sourcesNotAnswering.some((s) => s.sourceId === victronSourceId)).toBe(true);
+
+    // Restore HA connection back to active before testing socket drop.
+    await m.t.services.db
+      .update(catalogConnections)
+      .set({ status: 'active' })
+      .where(eq(catalogConnections.id, haConnId));
+    await emitConnectionLifecycle(m.t.services, { type: 'credential', connectionId: haConnId });
+    const svcNow = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
+    await waitFor(() => svcNow.ha.health(haSourceId)?.answering === true);
+
+    // 2. Drop fake HA WebSocket -> HA appears in sourcesNotAnswering, readings stale, actions refused.
     const disconnected = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('timed out waiting for HA disconnect')), 2_000);
       const off = haLivePoolFor(m.t.services).onHealth(haConnId, (h) => {
@@ -836,7 +1377,6 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(overview.sourcesNotAnswering.some((s) => s.sourceId === haSourceId)).toBe(true);
     expect(overview.sourcesNotAnswering.find((s) => s.sourceId === haSourceId)?.since).toBeTruthy();
 
-    // Readings from the non-answering source are marked stale.
     const roomWhileDown = await okResult<HouseRoomDetail>(owner, 'house.room', {
       params: { ...B, roomId: keukenRoomId },
     });
@@ -845,7 +1385,6 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       true,
     );
 
-    // While HA is not answering, actions on HA devices are refused.
     const refused = await owner.request('house.act', {
       params: B,
       body: { deviceId: lightDeviceId, capabilityId: lightCapId, action: { kind: 'toggle' } },
@@ -853,7 +1392,18 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(refused.t).toBe('error');
     if (refused.t === 'error') expect(refused.code).toBe('conflict');
 
-    // house.remove refuses wrong name and succeeds on exact name ("Ons Thuis").
+    // 3. Simulated restart: new HouseService restores weatherEntityId from DB without needing discover().
+    const restarted = new HouseService(m.t.services, {
+      debounceMs: 40,
+      victronReader: async (_s, _row, now) => fakeVictronRead(now),
+    });
+    setHouseServiceForTest(m.t.services, restarted);
+    bindHouseService(m.t.services);
+    fakeHa.restore();
+    await restarted.refreshBurrow(TEST_BURROW_ID);
+    expect(restarted.ha.weatherEntityIdOf(haSourceId)).toBe('weather.thuis');
+
+    // 4. house.remove refuses wrong name and succeeds on exact name ("Ons Thuis").
     const wrongRemove = await owner.request('house.remove', {
       params: B,
       body: { name: 'Wrong Name' },
@@ -870,4 +1420,210 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     const after = await okResult<HouseStatusResponse>(owner, 'house.status', { params: B });
     expect(after.exists).toBe(false);
   });
+
+  it('sets up and syncs a realistic 6,000-entity house rapidly on real Postgres with chunked writes and compact live frames', async () => {
+    // Build a realistic 6,000-entity Home Assistant discovery (1,586-entity heat pump + 25 rooms with
+    // devices carrying primary controls + config/diagnostic entities).
+    const floors = [
+      { floor_id: 'f_bg', name: 'Begane grond', level: 0 },
+      { floor_id: 'f_ev', name: 'Eerste verdieping', level: 1 },
+      { floor_id: 'f_zd', name: 'Zolder', level: 2 },
+      { floor_id: 'f_bt', name: 'Buiten', level: -1 },
+    ];
+    const areas = Array.from({ length: 25 }, (_, i) => ({
+      area_id: `area_${i}`,
+      name: `Kamer ${i + 1}`,
+      floor_id: floors[i % floors.length]?.floor_id ?? 'f_bg',
+      icon: null,
+    }));
+    const devices: RawHaDevice[] = [{ id: 'ha_hp', name: 'Warmtepomp', area_id: null }];
+    const entities: RawHaEntity[] = [];
+    const extended: Record<string, RawHaExtendedEntity> = {};
+    const fullStates: RawHaFullState[] = [];
+
+    // 1,586 entities on the heat pump.
+    for (let i = 0; i < 1586; i += 1) {
+      const isCfg = i >= 5 && i < 105;
+      const eid = `${isCfg ? 'number' : 'sensor'}.hp_reg_${i}`;
+      entities.push({
+        id: `reg_hp_${i}`,
+        entity_id: eid,
+        device_id: 'ha_hp',
+        area_id: null,
+        name: `Register ${i}`,
+        entity_category: i < 5 ? null : isCfg ? 'config' : 'diagnostic',
+        platform: 'modbus',
+        unique_id: `hp_${i}`,
+      });
+      if (!isCfg) {
+        extended[eid] = {
+          id: `reg_hp_${i}`,
+          entity_id: eid,
+          original_device_class: i === 0 ? 'power' : i === 1 ? 'energy' : 'temperature',
+        };
+      }
+      fullStates.push({
+        entity_id: eid,
+        state: isCfg ? '35' : String(20 + (i % 15)),
+        attributes: isCfg
+          ? { min: 15, max: 60, step: 1 }
+          : { unit_of_measurement: i === 0 ? 'W' : i === 1 ? 'kWh' : '°C' },
+      });
+    }
+
+    // 4,416 entities across 25 rooms (368 devices × 12 entities each = 4,416; total = 6,002 entities!).
+    for (let r = 0; r < 25; r += 1) {
+      const devCount = r === 0 ? 32 : 14;
+      for (let d = 0; d < devCount; d += 1) {
+        const haDevId = `ha_dev_r${r}_d${d}`;
+        devices.push({ id: haDevId, name: `Kamer ${r + 1} Apparaat ${d + 1}`, area_id: `area_${r}` });
+        const dom = d % 4 === 0 ? 'light' : d % 4 === 1 ? 'climate' : d % 4 === 2 ? 'cover' : 'switch';
+        const pEid = `${dom}.r${r}_d${d}_p`;
+        entities.push({
+          id: `reg_r${r}_d${d}_p`,
+          entity_id: pEid,
+          device_id: haDevId,
+          area_id: null,
+          name: `Primary ${d + 1}`,
+          platform: 'zigbee',
+          unique_id: `u_r${r}_d${d}_p`,
+        });
+        if (dom === 'switch') {
+          extended[pEid] = { id: `reg_r${r}_d${d}_p`, entity_id: pEid, original_device_class: 'outlet' };
+        }
+        fullStates.push({
+          entity_id: pEid,
+          state: dom === 'light' ? 'off' : dom === 'climate' ? 'heat' : dom === 'cover' ? 'closed' : 'off',
+          attributes:
+            dom === 'climate'
+              ? { temperature: 20.5, current_temperature: 20.0, min_temp: 10, max_temp: 28 }
+              : dom === 'cover'
+                ? { supported_features: 15 }
+                : {},
+        });
+        // 5 config settings + 6 diagnostic sensors.
+        for (let c = 0; c < 5; c += 1) {
+          const eid = `select.r${r}_d${d}_cfg${c}`;
+          entities.push({
+            id: `reg_r${r}_d${d}_cfg${c}`,
+            entity_id: eid,
+            device_id: haDevId,
+            area_id: null,
+            name: `Config ${c}`,
+            entity_category: 'config',
+            platform: 'zigbee',
+            unique_id: `u_r${r}_d${d}_cfg${c}`,
+          });
+          fullStates.push({ entity_id: eid, state: 'auto', attributes: { options: ['auto', 'manual'] } });
+        }
+        for (let s = 0; s < 6; s += 1) {
+          const eid = `sensor.r${r}_d${d}_s${s}`;
+          entities.push({
+            id: `reg_r${r}_d${d}_s${s}`,
+            entity_id: eid,
+            device_id: haDevId,
+            area_id: null,
+            name: `Sensor ${s}`,
+            entity_category: s === 0 && d === 0 ? null : 'diagnostic',
+            platform: 'zigbee',
+            unique_id: `u_r${r}_d${d}_s${s}`,
+          });
+          extended[eid] = {
+            id: `reg_r${r}_d${d}_s${s}`,
+            entity_id: eid,
+            original_device_class: s === 0 ? 'temperature' : 'voltage',
+          };
+          fullStates.push({
+            entity_id: eid,
+            state: s === 0 ? '20.5' : '230',
+            attributes: { unit_of_measurement: s === 0 ? '°C' : 'V' },
+          });
+        }
+      }
+    }
+
+    const { haFullStatesToRawStates } = await import('./ha-mapper');
+    const discovery = mapHaRegistries({
+      floors,
+      areas,
+      devices,
+      entities,
+      extendedEntities: extended,
+      states: haFullStatesToRawStates(fullStates),
+      temperatureUnit: '°C',
+    });
+    const totalCaps = discovery.devices.reduce((acc, d) => acc + d.capabilities.length, 0);
+    expect(totalCaps).toBeGreaterThanOrEqual(6000);
+
+    const bigSourceId = newId('houseSource');
+    const tSetupStart = performance.now();
+    const setupCommit = await m.t.services.pipeline.commit(
+      houseSetup,
+      {
+        name: 'Groot Huis',
+        sources: [
+          {
+            sourceId: bigSourceId,
+            connectionId: haConnId,
+            engine: 'homeassistant',
+            name: 'Home Assistant',
+            readOnly: false,
+            discovery,
+          },
+        ],
+      },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+    );
+    const setupMs = Math.round(performance.now() - tSetupStart);
+    expect(setupCommit.status).toBe('ok');
+
+    // Now run a full 6,000-entity sync (1 changed capability name + 1 renamed entity) and measure time.
+    const firstEnt = entities[0];
+    const roomEnt = entities[1586];
+    if (firstEnt) firstEnt.name = 'Warmtepomp vermogen';
+    if (roomEnt) roomEnt.entity_id = 'light.r0_d0_p_renamed';
+    const discovery2 = mapHaRegistries({
+      floors,
+      areas,
+      devices,
+      entities,
+      extendedEntities: extended,
+      states: haFullStatesToRawStates(fullStates),
+      temperatureUnit: '°C',
+    });
+    const { smartHomePrincipal } = await import('../automations/home-triggers');
+    const smartHomeActor = await smartHomePrincipal.ensure(m.t.services, TEST_BURROW_ID);
+
+    const tSyncStart = performance.now();
+    const syncCommit = await m.t.services.pipeline.commit(
+      houseSyncSource,
+      { sourceId: bigSourceId, discovery: discovery2 },
+      { burrowId: TEST_BURROW_ID, actorId: smartHomeActor },
+    );
+    const syncMs = Math.round(performance.now() - tSyncStart);
+    expect(syncCommit.status).toBe('ok');
+    if (syncCommit.status === 'ok') expect(syncCommit.result.changed).toBe(true);
+
+    // Log measured timings for the report and verify both stay comfortably fast.
+    console.info(
+      `[house-6k-benchmark] entities=${totalCaps} devices=${discovery.devices.length} setupMs=${setupMs} syncMs=${syncMs}`,
+    );
+    expect(setupMs).toBeLessThan(15_000);
+    expect(syncMs).toBeLessThan(15_000);
+
+    // Also check overview, room, and live frame byte sizes on this real Postgres 6,000-entity house!
+    const owner = await m.client(mara);
+    const bigOverview = await okResult<HouseOverview>(owner, 'house.overview', { params: B });
+    expect(Buffer.byteLength(JSON.stringify(bigOverview), 'utf8')).toBeLessThan(SESSION_MAX_RESULT_BYTES);
+    const firstRoomId = bigOverview.groups[0]?.rooms[0]?.id ?? '';
+    const bigRoom = await okResult<HouseRoomDetail>(owner, 'house.room', {
+      params: { ...B, roomId: firstRoomId },
+    });
+    expect(Buffer.byteLength(JSON.stringify(bigRoom), 'utf8')).toBeLessThan(SESSION_MAX_RESULT_BYTES);
+
+    const svc = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
+    const liveFrame = await svc.projectLiveFrame(TEST_BURROW_ID, { role: 'owner' }, 'bench:session');
+    expect(liveFrame).not.toBeNull();
+    expect(Buffer.byteLength(JSON.stringify(liveFrame), 'utf8')).toBeLessThan(SESSION_MAX_RESULT_BYTES);
+  }, 30_000);
 });

@@ -106,6 +106,7 @@ export async function readHouseRoom(
   services: Services,
   access: BurrowAccess,
   roomId: string,
+  page: { cursor?: string; limit?: number } = {},
   protocolMinor?: number,
 ): Promise<HouseRoomDetail> {
   const viewer = await houseViewerFor(services.db, access, protocolMinor);
@@ -116,7 +117,11 @@ export async function readHouseRoom(
   });
   if (!snapshot) throw notFound('Room');
 
-  const detail = projectRoom(snapshot, roomId, viewer);
+  const offset = page.cursor ? Number.parseInt(page.cursor, 10) : 0;
+  const detail = projectRoom(snapshot, roomId, viewer, {
+    offset: Number.isFinite(offset) && offset >= 0 ? offset : 0,
+    limit: page.limit,
+  });
   if (!detail) throw notFound('Room');
   return detail;
 }
@@ -234,16 +239,28 @@ export async function readHouseSettings(
     if (!d.goneAt) deviceCountsBySource.set(d.sourceId, (deviceCountsBySource.get(d.sourceId) ?? 0) + 1);
   }
 
+  const activeConnIds = new Set(connRows.map((c) => c.id));
   const sources: HouseSourceSummary[] = sourceRows.map((s) => {
     const h = svc.sourceHealthFor(s.id, s.engine);
+    const needsConn = s.engine === 'homeassistant' || s.engine === 'victron';
+    const connInactive = needsConn && (!s.connectionId || !activeConnIds.has(s.connectionId));
+    const answering = connInactive ? false : h ? h.answering : true;
+    const downSince = answering
+      ? null
+      : h?.downSince
+        ? h.downSince.toISOString()
+        : connInactive
+          ? s.updatedAt.toISOString()
+          : null;
     return {
       id: s.id,
       engine: s.engine,
       connectionId: s.connectionId,
       name: s.name,
       readOnly: s.readOnly,
-      answering: h ? h.answering : true,
-      downSince: h && !h.answering && h.downSince ? h.downSince.toISOString() : null,
+      temperatureUnit: s.temperatureUnit,
+      answering,
+      downSince,
       deviceCount: deviceCountsBySource.get(s.id) ?? 0,
     };
   });
@@ -328,6 +345,7 @@ export async function readHouseSettings(
     houseId: house.id,
     name: house.name,
     revision: house.revision,
+    temperatureUnit: house.temperatureUnit,
     sources,
     availableSources,
     groups: groupRows

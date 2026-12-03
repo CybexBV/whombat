@@ -277,6 +277,7 @@ export class SessionEventLog {
               t.principal.burrowId,
               { role: 'owner' },
               sub.subscriber.sessionKey,
+              row.event,
             )
           : row.event;
       if (!event || sub.closed || !sub.topics.has(row.topic)) return;

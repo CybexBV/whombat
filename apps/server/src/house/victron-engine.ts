@@ -196,7 +196,10 @@ export class VictronHouseEngine implements HouseEngine {
       .select()
       .from(catalogConnections)
       .where(eq(catalogConnections.id, connectionId));
-    if (row?.catalogId !== 'victron' || row.status !== 'active') return null;
+    if (row?.catalogId !== 'victron' || row.status !== 'active') {
+      if (this.#sources.has(sourceId)) this.markDisconnected(sourceId);
+      return null;
+    }
 
     let st = this.#sources.get(sourceId);
     if (!st) {
@@ -211,6 +214,7 @@ export class VictronHouseEngine implements HouseEngine {
       };
       this.#sources.set(sourceId, st);
     } else {
+      st.connectionId = row.id;
       st.name = row.label;
     }
 
@@ -233,26 +237,84 @@ export class VictronHouseEngine implements HouseEngine {
   }
 
   async refresh(sourceId: string, connectionId: string | null): Promise<void> {
-    if (!connectionId) return;
+    if (!connectionId) {
+      if (this.#sources.has(sourceId)) this.markDisconnected(sourceId);
+      return;
+    }
     await this.#readFresh(sourceId, connectionId, false);
   }
 
+  /** Marks a Victron source not answering (e.g. connection removed or switched off) while keeping last read stale. */
+  markDisconnected(sourceId: string, name?: string, connectionId?: string | null): void {
+    const st = this.#sources.get(sourceId);
+    if (!st) {
+      if (!name) return;
+      this.#sources.set(sourceId, {
+        sourceId,
+        connectionId: connectionId ?? '',
+        name,
+        lastRead: null,
+        lastTriedAt: 0,
+        answering: false,
+        downSince: this.services.clock(),
+      });
+      return;
+    }
+    if (name) st.name = name;
+    st.answering = false;
+    st.downSince ??= this.services.clock();
+  }
+
+  /** Returns all tracked Victron source ids associated with a connection id. */
+  sourcesByConnectionId(connectionId: string): string[] {
+    const out: string[] = [];
+    for (const st of this.#sources.values()) {
+      if (st.connectionId === connectionId) out.push(st.sourceId);
+    }
+    return out;
+  }
+
   async discover(sourceId: string, connectionId: string | null): Promise<EngineDiscovery> {
-    if (!connectionId) {
-      return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
-    }
-    const st = await this.#readFresh(sourceId, connectionId, true);
-    if (!st?.answering || !st.lastRead) {
-      return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
-    }
-    return {
-      complete: true,
+    const empty: EngineDiscovery = {
+      complete: false,
       groups: [],
       rooms: [],
-      devices: mapVictronOverview(st.lastRead),
+      devices: [],
       people: [],
       temperatureUnit: 'C',
     };
+    if (!connectionId) return empty;
+    // If already attached, refresh in place; otherwise read without leaving a runtime entry behind on refused setup.
+    if (this.#sources.has(sourceId)) {
+      const st = await this.#readFresh(sourceId, connectionId, true);
+      if (!st?.answering || !st.lastRead) return empty;
+      return {
+        complete: true,
+        groups: [],
+        rooms: [],
+        devices: mapVictronOverview(st.lastRead),
+        people: [],
+        temperatureUnit: 'C',
+      };
+    }
+    const [row] = await this.services.db
+      .select()
+      .from(catalogConnections)
+      .where(eq(catalogConnections.id, connectionId));
+    if (row?.catalogId !== 'victron' || row.status !== 'active') return empty;
+    try {
+      const read = await this.reader(this.services, row, this.services.clock());
+      return {
+        complete: true,
+        groups: [],
+        rooms: [],
+        devices: mapVictronOverview(read),
+        people: [],
+        temperatureUnit: 'C',
+      };
+    } catch {
+      return empty;
+    }
   }
 
   health(sourceId: string): EngineHealth | null {

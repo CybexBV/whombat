@@ -7,10 +7,13 @@
  * entity's domain and supported features.
  */
 import {
+  DOOR_COVER_CLASSES,
   type HouseActionCommand,
   type HouseCapabilityKind,
   type HouseClimateLimits,
   type HouseDoorKind,
+  type HouseTempUnit,
+  matchesDoorWords,
   withinClimateLimits,
 } from '@whombat/core';
 import { keepTarget } from '../../../connections/call-target';
@@ -35,6 +38,17 @@ export interface HaEntityStateSnapshot {
 }
 
 const SWITCH_DOMAINS = new Set(['light', 'switch', 'fan', 'input_boolean']);
+
+/** Domains whose entities matching door/lock/gate words cannot be acted on via `house.act`. */
+const DOOR_WORD_GUARD_DOMAINS = new Set([
+  'switch',
+  'input_boolean',
+  'button',
+  'input_button',
+  'cover',
+  'script',
+  'scene',
+]);
 
 const PRESS_DOMAINS: Record<string, { service: string; label: string; done: string }> = {
   scene: { service: 'turn_on', label: 'Activate', done: 'Activated' },
@@ -192,13 +206,15 @@ export interface PlanHouseCallInput {
   name: string;
   state: HaEntityStateSnapshot | null;
   action: HouseActionCommand;
-  /** Effective climate target temperature limits for this viewer. */
+  /** Effective climate target temperature limits for this viewer (in the entity's temperature unit). */
   climateLimits?: HouseClimateLimits | null;
+  /** Source temperature unit (`C` or `F`) used for thermostat default min/max/step when HA omits them. */
+  temperatureUnit?: HouseTempUnit;
 }
 
 /**
  * Plans a typed Home Assistant `call_service` call for a Whombat House action, checking domain fit,
- * availability, supported features, climate limits, and code-protected locks/alarms.
+ * availability, door-word safety, supported features, climate range/limits, and code-protected locks/alarms.
  */
 export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
   const { entityId, capabilityKind, doorKind, name, state, action } = input;
@@ -211,6 +227,9 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
   // Door commands (via `house.door`).
   if (action.kind === 'door') {
     if (!doorKind) throw badRequest(`${name} is not a door control.`);
+    if (!state || state.s === 'unknown') {
+      throw conflict(`${name}’s state is unknown just now; try again once Home Assistant reports it.`);
+    }
     if (doorKind === 'lock') {
       if (domain !== 'lock') throw badRequest(`${name} cannot run lock commands.`);
       if (str(attrs.code_format)) throw conflict(`${name} needs its code in Home Assistant.`);
@@ -233,8 +252,8 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         stop: { service: 'stop_cover', bit: 8, doing: 'Stopping', done: 'Stopped' },
       };
       const spec = mapping[action.command];
-      const features = num(attrs.supported_features);
-      if (!spec || (features !== null && !(features & spec.bit))) throw badRequest(`${name} can’t do that.`);
+      const features = num(attrs.supported_features) ?? 0;
+      if (!spec || !(features & spec.bit)) throw badRequest(`${name} can’t do that.`);
       return {
         domain: 'cover',
         service: spec.service,
@@ -278,7 +297,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
       const spec = alarmMap[action.command];
       const features = num(attrs.supported_features);
-      if (!spec || (spec.bit && features !== null && !(features & spec.bit)))
+      if (!spec || features === null || (spec.bit && !(features & spec.bit)))
         throw badRequest(`${name} can’t do that.`);
       return {
         domain: 'alarm_control_panel',
@@ -292,14 +311,29 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     throw badRequest(`${name} is not a supported door control.`);
   }
 
-  // Everyday and owner actions (via `house.act`).
+  // Everyday and owner actions (via `house.act`): never allow door entities or door-word matches here.
+  const entityDeviceClass = str(attrs.device_class)?.toLowerCase() ?? '';
+  if (
+    doorKind !== null ||
+    domain === 'lock' ||
+    domain === 'alarm_control_panel' ||
+    (domain === 'cover' && DOOR_COVER_CLASSES.has(entityDeviceClass)) ||
+    (DOOR_WORD_GUARD_DOMAINS.has(domain) && matchesDoorWords(entityId, name, str(attrs.friendly_name)))
+  ) {
+    throw badRequest('Door, lock and gate controls must use house.door.');
+  }
+  if (state?.s === 'unknown' && !PRESS_DOMAINS[domain]) {
+    throw conflict(`${name} isn’t answering Home Assistant just now.`);
+  }
+
   switch (action.kind) {
     case 'toggle': {
       if (!SWITCH_DOMAINS.has(domain)) throw badRequest(`${name} can’t be toggled.`);
-      const on = state ? state.s !== 'on' : true;
+      if (!state) throw conflict(`${name} isn’t answering Home Assistant just now.`);
+      const on = state.s !== 'on';
       return {
         domain,
-        service: state ? (on ? 'turn_on' : 'turn_off') : 'toggle',
+        service: on ? 'turn_on' : 'turn_off',
         data: baseData,
         message: `Turned ${on ? 'on' : 'off'} ${name}.`,
         title: `Turned ${on ? 'on' : 'off'} ${name}`,
@@ -372,7 +406,9 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     }
     case 'set_cover': {
       if (domain !== 'cover') throw badRequest(`${name} is not a cover.`);
+      const features = num(attrs.supported_features) ?? 0;
       if (action.position !== undefined) {
+        if (!(features & 4)) throw badRequest(`${name} can’t set a position.`);
         const pos = Math.round(Math.min(100, Math.max(0, action.position)));
         return {
           domain: 'cover',
@@ -384,6 +420,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         };
       }
       if (action.tilt !== undefined) {
+        if (!(features & 128)) throw badRequest(`${name} can’t set a tilt.`);
         const tilt = Math.round(Math.min(100, Math.max(0, action.tilt)));
         return {
           domain: 'cover',
@@ -396,6 +433,8 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       }
       const cmd = action.command;
       if (!cmd) throw badRequest('Say how to move this cover.');
+      const bit = { open: 1, close: 2, stop: 8 }[cmd];
+      if (!bit || !(features & bit)) throw badRequest(`${name} can’t do that.`);
       const service = cmd === 'open' ? 'open_cover' : cmd === 'close' ? 'close_cover' : 'stop_cover';
       return {
         domain: 'cover',
@@ -408,9 +447,12 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     }
     case 'set_temperature': {
       if (domain !== 'climate') throw badRequest(`${name} is not a thermostat.`);
-      const min = num(attrs.min_temp) ?? 7;
-      const max = num(attrs.max_temp) ?? 35;
-      const step = num(attrs.target_temp_step) ?? 0.5;
+      if (!state) throw conflict(`${name} isn’t answering Home Assistant just now.`);
+      if (num(attrs.temperature) === null) throw conflict(`${name} keeps a range, not one temperature.`);
+      const isF = input.temperatureUnit === 'F';
+      const min = num(attrs.min_temp) ?? (isF ? 45 : 7);
+      const max = num(attrs.max_temp) ?? (isF ? 95 : 35);
+      const step = num(attrs.target_temp_step) ?? (isF ? 1 : 0.5);
       if (!Number.isFinite(action.temperature) || action.temperature < min || action.temperature > max) {
         throw badRequest(`Choose a temperature from ${reading(min)} to ${reading(max)}.`);
       }

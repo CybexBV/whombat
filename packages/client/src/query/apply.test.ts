@@ -2228,3 +2228,151 @@ describe('the needs-you count reads alone (web-efficiency.md WE-07)', () => {
     expect(qc.getQueryState(bootKey)?.isInvalidated).toBe(false);
   });
 });
+
+describe('compact house.update frames', () => {
+  it('preserves omitted doors/technical/sources and patches only changed devices in the watched room', () => {
+    const qc = new QueryClient();
+    const overviewKey = endpointKey(api.house.overview, { params: B });
+    const roomKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+    const roomSummary = {
+      id: 'hrm_keuken',
+      groupId: 'hgp_1',
+      name: 'Keuken',
+      icon: null,
+      position: 0,
+      lightsOn: 1,
+      lightsTotal: 2,
+      temperature: 20.5,
+      tempUnit: 'C' as const,
+      humidity: null,
+      statusText: null,
+      deviceCount: 2,
+      stale: false,
+    };
+    qc.setQueryData(overviewKey, {
+      houseId: 'hse_1',
+      name: 'Thuis',
+      revision: 1,
+      summary: {
+        lightsOn: 1,
+        lightsTotal: 2,
+        insideTemp: null,
+        outsideWeather: null,
+        gridPower: null,
+        needsLookCount: 0,
+      },
+      forYou: [],
+      groups: [{ id: 'hgp_1', name: 'Begane grond', position: 0, rooms: [roomSummary] }],
+      doors: [
+        {
+          deviceId: 'hdv_lock',
+          capabilityId: 'hcp_lock',
+          roomId: 'hrm_hal',
+          roomName: 'Hal',
+          name: 'Voordeur',
+          doorKind: 'lock',
+          open: null,
+          locked: true,
+          alarmState: null,
+          needsCode: false,
+          available: true,
+          stale: false,
+          canAct: true,
+          actions: [],
+        },
+      ],
+      technical: [
+        {
+          deviceId: 'hdv_hp',
+          name: 'Warmtepomp',
+          engine: 'homeassistant',
+          available: true,
+          stale: false,
+          statusText: 'Warmtepomp on',
+          readings: [],
+          extraReadingCount: 0,
+        },
+      ],
+      sourcesNotAnswering: [],
+    });
+    qc.setQueryData(roomKey, {
+      room: roomSummary,
+      devices: [
+        {
+          id: 'hdv_1',
+          placement: 'room',
+          roomId: 'hrm_keuken',
+          name: 'Eettafel',
+          deviceClass: 'everyday',
+          available: true,
+          stale: false,
+          capabilities: [],
+          extraReadingCount: 0,
+        },
+        {
+          id: 'hdv_2',
+          placement: 'room',
+          roomId: 'hrm_keuken',
+          name: 'Spots',
+          deviceClass: 'everyday',
+          available: true,
+          stale: false,
+          capabilities: [],
+          extraReadingCount: 0,
+        },
+      ],
+      totalDevices: 2,
+      nextCursor: null,
+      sourcesNotAnswering: [],
+    });
+
+    applyRealtimeEvent(
+      qc,
+      {
+        type: 'house.update',
+        revision: 1,
+        summary: {
+          lightsOn: 2,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        rooms: [{ ...roomSummary, lightsOn: 2 }],
+        watchedRoom: {
+          room: { ...roomSummary, lightsOn: 2 },
+          devices: [
+            {
+              id: 'hdv_1',
+              placement: 'room',
+              roomId: 'hrm_keuken',
+              name: 'Eettafel (lit)',
+              deviceClass: 'everyday',
+              available: true,
+              stale: false,
+              capabilities: [],
+              extraReadingCount: 0,
+            },
+          ],
+        },
+      },
+      { at: t(1), burrowId: BURROW_ID },
+    );
+
+    const overview = qc.getQueryData<{
+      doors: { deviceId: string }[] | null;
+      technical: { deviceId: string }[] | null;
+      summary: { lightsOn: number };
+    }>(overviewKey);
+    expect(overview?.summary.lightsOn).toBe(2);
+    expect(overview?.doors).toHaveLength(1);
+    expect(overview?.technical).toHaveLength(1);
+
+    const room = qc.getQueryData<{ devices: { id: string; name: string }[] }>(roomKey);
+    expect(room?.devices.map((d) => [d.id, d.name])).toEqual([
+      ['hdv_1', 'Eettafel (lit)'],
+      ['hdv_2', 'Spots'],
+    ]);
+  });
+});

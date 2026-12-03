@@ -1,15 +1,24 @@
 /**
  * Home Assistant bridge engine for Whombat House, built on the shared live WebSocket pool (`ha-live.ts`).
  *
- * Keeps one shared socket per Home Assistant connection alongside smart-home triggers:
- * - reads the area, floor, device and entity registries (up to 32 MiB, non-admin allowed);
+ * Keeps one shared 4 MiB live socket per Home Assistant connection alongside smart-home triggers:
+ * - reads the 4 registries, `config/entity_registry/get_entries`, `get_states`, and `get_config` on a
+ *   short-lived 32 MiB read socket (`withReadSocket`), never stalling triggers or marking the live socket down;
  * - follows `area_registry_updated`, `device_registry_updated` and `entity_registry_updated`, debouncing
- *   before triggering a registry re-read;
- * - maintains separate `subscribe_entities` subscriptions for House's base set and each watched room;
+ *   before triggering a registry re-read, and schedules a re-read after every socket reconnect;
+ * - maintains separate `subscribe_entities` subscriptions for House's base set and each watched room,
+ *   dropping unwatched room entries from live state when a room is no longer watched;
  * - executes commands via `call_service` through the shared typed planner (`ha-plan.ts`);
- * - fetches cached `logbook/get_events` ±5s around a light's last change for open rooms only.
+ * - fetches cached `logbook/get_events` ±5s around a light's last change for open rooms only when a
+ *   `last_changed` context id exists, and never caches failed reads.
  */
-import type { HouseSummaryLine } from '@whombat/core';
+import {
+  convertClimateLimits,
+  convertTemp,
+  type HouseSummaryLine,
+  type HouseTempUnit,
+  parseTempUnit,
+} from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections } from '../db/schema/index';
@@ -25,11 +34,15 @@ import type {
   LiveCapabilityReading,
 } from './engine';
 import {
+  haDomainOf,
+  haFullStatesToRawStates,
   haStateToCapabilityState,
+  isIgnoredHaDomain,
   mapHaRegistries,
   type RawHaArea,
   type RawHaDevice,
   type RawHaEntity,
+  type RawHaExtendedEntity,
   type RawHaFloor,
   type RawHaState,
 } from './ha-mapper';
@@ -37,8 +50,7 @@ import { type HaLogbookEntry, LOGBOOK_PAD_MS, LogbookCauseCache, withinRecorderW
 
 const REGISTRY_DEBOUNCE_MS = 2_000;
 const REGISTRY_CALL_TIMEOUT_MS = 20_000;
-const WEATHER_DOMAINS_LIMIT = 5;
-const PERSON_DOMAINS_LIMIT = 50;
+const GET_ENTRIES_BATCH_SIZE = 500;
 
 const REGISTRY_EVENTS = [
   { key: 'house:reg:area', eventType: 'area_registry_updated' },
@@ -51,16 +63,26 @@ interface SourceRuntime {
   connectionId: string;
   name: string;
   states: Map<string, RawHaState>;
-  temperatureUnit: 'C' | 'F';
+  temperatureUnit: HouseTempUnit;
+  socketConnected: boolean;
+  regSubscribed: boolean;
+  baseSubscribed: boolean;
+  baseEntities: Set<string>;
+  roomSubs: Map<string, Set<string>>;
+  testHealthOverride: boolean;
   answering: boolean;
   downSince: Date | null;
+  syncOnNextConnect: boolean;
   weatherEntityId: string | null;
   debounceTimer: NodeJS.Timeout | null;
-  roomSubs: Set<string>;
   unsubHealth: (() => void) | null;
 }
 
-/** Applies one Home Assistant `subscribe_entities` payload (`a`, `c`, `r`) into `states`. Returns changed entity ids. */
+/**
+ * Applies one Home Assistant `subscribe_entities` payload (`a`, `c`, `r`) into `states`.
+ * Preserves the context id of `last_changed` across attribute-only (`lu`) updates so "why it's on"
+ * never attributes a light's state change to a later brightness/attribute update.
+ */
 export function applyHaEntityEvent(states: Map<string, RawHaState>, event: unknown): string[] {
   const e = (event ?? {}) as Record<string, unknown>;
   const changed: string[] = [];
@@ -73,7 +95,10 @@ export function applyHaEntityEvent(states: Map<string, RawHaState>, event: unkno
       const a = r.a && typeof r.a === 'object' ? { ...(r.a as Record<string, unknown>) } : {};
       const lc = typeof r.lc === 'number' ? r.lc : null;
       const lu = typeof r.lu === 'number' ? r.lu : null;
-      const c = (r.c ?? null) as RawHaState['c'];
+      // HA omits `lu` when `last_updated == last_changed`. When `lu` differs from `lc`, `c` belongs
+      // to the attribute update rather than the last state change.
+      const cForLastChanged = lu === null || lc === null || Math.abs(lu - lc) <= 0.001;
+      const c = cForLastChanged ? ((r.c ?? null) as RawHaState['c']) : null;
       states.set(eid, { s, a, lc, lu, c });
       changed.push(eid);
     }
@@ -93,10 +118,14 @@ export function applyHaEntityEvent(states: Map<string, RawHaState>, event: unkno
       };
       const plus = diff['+'] as Record<string, unknown> | undefined;
       if (plus && typeof plus === 'object') {
+        const stateChanged = typeof plus.s === 'string' && plus.s !== prev.s;
+        const lcChanged = typeof plus.lc === 'number' && plus.lc !== prev.lc;
         if (typeof plus.s === 'string') next.s = plus.s;
         if (typeof plus.lc === 'number') next.lc = plus.lc;
         if (typeof plus.lu === 'number') next.lu = plus.lu;
-        if ('c' in plus) next.c = (plus.c ?? null) as RawHaState['c'];
+        if (stateChanged || lcChanged) {
+          next.c = 'c' in plus ? ((plus.c ?? null) as RawHaState['c']) : null;
+        }
         if (plus.a && typeof plus.a === 'object') {
           Object.assign(next.a, plus.a as Record<string, unknown>);
         }
@@ -162,11 +191,17 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         name,
         states: new Map(),
         temperatureUnit: 'C',
-        answering: true,
-        downSince: null,
+        socketConnected: false,
+        regSubscribed: false,
+        baseSubscribed: false,
+        baseEntities: new Set(),
+        roomSubs: new Map(),
+        testHealthOverride: false,
+        answering: false,
+        downSince: this.services.clock(),
+        syncOnNextConnect: false,
         weatherEntityId: null,
         debounceTimer: null,
-        roomSubs: new Set(),
         unsubHealth: null,
       };
       this.#sources.set(sourceId, rt);
@@ -177,20 +212,76 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     return rt;
   }
 
+  #recomputeAnswering(rt: SourceRuntime, downSinceHint?: Date | null): void {
+    if (rt.testHealthOverride) return;
+    const needsBase = rt.baseEntities.size > 0;
+    const subscribed = needsBase ? rt.baseSubscribed : rt.regSubscribed;
+    const nextAnswering = rt.socketConnected && subscribed;
+    const nextDownSince = nextAnswering ? null : (rt.downSince ?? downSinceHint ?? this.services.clock());
+    const changed = rt.answering !== nextAnswering || rt.downSince?.getTime() !== nextDownSince?.getTime();
+    rt.answering = nextAnswering;
+    rt.downSince = nextDownSince;
+    if (changed) {
+      this.callbacks.onHealthChanged?.(rt.sourceId, this.#healthOf(rt));
+    }
+  }
+
+  #isEntitySubscribed(rt: SourceRuntime, entityId: string): boolean {
+    if (rt.baseEntities.has(entityId)) return true;
+    for (const set of rt.roomSubs.values()) {
+      if (set.has(entityId)) return true;
+    }
+    return false;
+  }
+
+  #pruneUnsubscribedStates(rt: SourceRuntime, candidates: Iterable<string>): void {
+    for (const eid of candidates) {
+      if (!this.#isEntitySubscribed(rt, eid)) {
+        rt.states.delete(eid);
+      }
+    }
+  }
+
   /** Starts holding a shared socket lease + registry update subscriptions for one HA house source. */
-  attachSource(sourceId: string, row: CatalogConnectionRow, name: string): void {
+  attachSource(
+    sourceId: string,
+    row: CatalogConnectionRow,
+    name: string,
+    opts?: { weatherEntityId?: string | null; temperatureUnit?: HouseTempUnit },
+  ): void {
+    const existing = this.#sources.get(sourceId);
+    const sameConn = existing?.connectionId === row.id;
     const rt = this.#ensureRuntime(sourceId, row.id, name);
+    rt.testHealthOverride = false;
+    if (opts?.weatherEntityId !== undefined) rt.weatherEntityId = opts.weatherEntityId;
+    if (opts?.temperatureUnit !== undefined) rt.temperatureUnit = opts.temperatureUnit;
+
     const pool = haLivePoolFor(this.services);
     pool.acquire(row, `house:${sourceId}`);
 
+    if (!sameConn) {
+      const h = pool.health(row.id);
+      rt.socketConnected = Boolean(h?.connected);
+      rt.regSubscribed = false;
+      rt.baseSubscribed = false;
+      this.#recomputeAnswering(rt, h?.downSince ?? null);
+    }
+
     rt.unsubHealth?.();
     rt.unsubHealth = pool.onHealth(row.id, (h) => {
-      const answering = h.connected || h.downSince === null;
-      const changed = rt.answering !== answering || rt.downSince?.getTime() !== h.downSince?.getTime();
-      rt.answering = answering;
-      rt.downSince = answering ? null : (h.downSince ?? this.services.clock());
-      if (changed) {
-        this.callbacks.onHealthChanged?.(sourceId, this.#healthOf(rt));
+      if (h.connected) {
+        rt.socketConnected = true;
+        if (rt.syncOnNextConnect) {
+          rt.syncOnNextConnect = false;
+          this.#scheduleRegistrySync(rt);
+        }
+        this.#recomputeAnswering(rt);
+      } else {
+        rt.socketConnected = false;
+        rt.regSubscribed = false;
+        rt.baseSubscribed = false;
+        rt.syncOnNextConnect = true;
+        this.#recomputeAnswering(rt, h.downSince);
       }
     });
 
@@ -200,18 +291,83 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         data: { event_type: reg.eventType },
         onEvent: () => this.#scheduleRegistrySync(rt),
         onDisconnected: (downSince) => {
-          rt.answering = false;
-          rt.downSince ??= downSince;
-          this.callbacks.onHealthChanged?.(sourceId, this.#healthOf(rt));
+          rt.socketConnected = false;
+          rt.regSubscribed = false;
+          rt.baseSubscribed = false;
+          rt.syncOnNextConnect = true;
+          this.#recomputeAnswering(rt, downSince);
         },
         onSubscribed: () => {
-          const wasDown = !rt.answering;
-          rt.answering = true;
-          rt.downSince = null;
-          if (wasDown) this.callbacks.onHealthChanged?.(sourceId, this.#healthOf(rt));
+          rt.socketConnected = true;
+          rt.regSubscribed = true;
+          if (rt.syncOnNextConnect) {
+            rt.syncOnNextConnect = false;
+            this.#scheduleRegistrySync(rt);
+          }
+          this.#recomputeAnswering(rt);
         },
       });
     }
+  }
+
+  /**
+   * Marks a source disconnected and not answering (for example when its connection was removed or
+   * switched off), releasing its live socket subscriptions while keeping last-heard base states dimmed.
+   */
+  markDisconnected(sourceId: string, name?: string, connectionId?: string | null): void {
+    const rt = this.#sources.get(sourceId);
+    if (!rt) {
+      if (!name) return;
+      const created = this.#ensureRuntime(sourceId, connectionId ?? '', name);
+      created.socketConnected = false;
+      created.regSubscribed = false;
+      created.baseSubscribed = false;
+      created.answering = false;
+      created.downSince = this.services.clock();
+      this.callbacks.onHealthChanged?.(sourceId, this.#healthOf(created));
+      return;
+    }
+    if (rt.debounceTimer) {
+      clearTimeout(rt.debounceTimer);
+      rt.debounceTimer = null;
+    }
+    rt.unsubHealth?.();
+    rt.unsubHealth = null;
+    if (rt.connectionId) {
+      const pool = haLivePoolFor(this.services);
+      for (const reg of REGISTRY_EVENTS) pool.removeSubscription(rt.connectionId, reg.key);
+      pool.removeSubscription(rt.connectionId, 'house:base');
+      for (const roomId of rt.roomSubs.keys()) {
+        pool.removeSubscription(rt.connectionId, `house:room:${roomId}`);
+      }
+      pool.release(rt.connectionId, `house:${sourceId}`);
+    }
+    const droppedRoomEntities = new Set<string>();
+    for (const set of rt.roomSubs.values()) {
+      for (const eid of set) droppedRoomEntities.add(eid);
+    }
+    rt.roomSubs.clear();
+    this.#pruneUnsubscribedStates(rt, droppedRoomEntities);
+    if (name) rt.name = name;
+    rt.socketConnected = false;
+    rt.regSubscribed = false;
+    rt.baseSubscribed = false;
+    rt.testHealthOverride = false;
+    const wasAnswering = rt.answering;
+    rt.answering = false;
+    rt.downSince ??= this.services.clock();
+    if (wasAnswering) {
+      this.callbacks.onHealthChanged?.(sourceId, this.#healthOf(rt));
+    }
+  }
+
+  /** Returns all tracked source ids associated with a Home Assistant connection id. */
+  sourcesByConnectionId(connectionId: string): string[] {
+    const out: string[] = [];
+    for (const rt of this.#sources.values()) {
+      if (rt.connectionId === connectionId) out.push(rt.sourceId);
+    }
+    return out;
   }
 
   /** Stops all House subscriptions and leases for `sourceId` without affecting smart-home triggers. */
@@ -220,13 +376,15 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     if (!rt) return;
     if (rt.debounceTimer) clearTimeout(rt.debounceTimer);
     rt.unsubHealth?.();
-    const pool = haLivePoolFor(this.services);
-    for (const reg of REGISTRY_EVENTS) pool.removeSubscription(rt.connectionId, reg.key);
-    pool.removeSubscription(rt.connectionId, 'house:base');
-    for (const roomId of rt.roomSubs) {
-      pool.removeSubscription(rt.connectionId, `house:room:${roomId}`);
+    if (rt.connectionId) {
+      const pool = haLivePoolFor(this.services);
+      for (const reg of REGISTRY_EVENTS) pool.removeSubscription(rt.connectionId, reg.key);
+      pool.removeSubscription(rt.connectionId, 'house:base');
+      for (const roomId of rt.roomSubs.keys()) {
+        pool.removeSubscription(rt.connectionId, `house:room:${roomId}`);
+      }
+      pool.release(rt.connectionId, `house:${sourceId}`);
     }
-    pool.release(rt.connectionId, `house:${sourceId}`);
     this.#sources.delete(sourceId);
   }
 
@@ -235,14 +393,40 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     const rt = this.#ensureRuntime(sourceId, row.id, row.label);
     const pool = haLivePoolFor(this.services);
     const unique = [...new Set(entityIds.filter((e) => e.includes('.')))].sort();
+    const nextSet = new Set(unique);
+    const prevSet = rt.baseEntities;
+    const sameSet = prevSet.size === nextSet.size && unique.every((id) => prevSet.has(id));
+    rt.baseEntities = nextSet;
+    if (!sameSet) {
+      this.#pruneUnsubscribedStates(rt, prevSet);
+    }
     if (unique.length === 0) {
+      rt.baseSubscribed = false;
       pool.removeSubscription(row.id, 'house:base');
+      this.#recomputeAnswering(rt);
       return;
+    }
+    if (!sameSet) {
+      rt.baseSubscribed = false;
     }
     pool.setSubscription(row, 'house:base', {
       type: 'subscribe_entities',
       data: { entity_ids: unique },
+      onSubscribed: () => {
+        rt.socketConnected = true;
+        rt.baseSubscribed = true;
+        this.#recomputeAnswering(rt);
+      },
+      onDisconnected: (downSince) => {
+        rt.socketConnected = false;
+        rt.baseSubscribed = false;
+        rt.syncOnNextConnect = true;
+        this.#recomputeAnswering(rt, downSince);
+      },
       onEvent: (ev) => {
+        rt.socketConnected = true;
+        rt.baseSubscribed = true;
+        this.#recomputeAnswering(rt);
         const changed = applyHaEntityEvent(rt.states, ev);
         if (changed.length > 0) this.callbacks.onStateChanged?.(sourceId, changed);
       },
@@ -258,7 +442,9 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       this.unwatchRoom(sourceId, roomId);
       return;
     }
-    rt.roomSubs.add(roomId);
+    const prev = rt.roomSubs.get(roomId);
+    rt.roomSubs.set(roomId, new Set(unique));
+    if (prev) this.#pruneUnsubscribedStates(rt, prev);
     pool.setSubscription(row, `house:room:${roomId}`, {
       type: 'subscribe_entities',
       data: { entity_ids: unique },
@@ -269,122 +455,119 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     });
   }
 
-  /** Removes a watched-room subscription without touching base or trigger subscriptions. */
+  /** Removes a watched-room subscription and drops its non-base live entries so old values never read current. */
   unwatchRoom(sourceId: string, roomId: string): void {
     const rt = this.#sources.get(sourceId);
-    if (!rt?.roomSubs.has(roomId)) return;
+    if (!rt) return;
+    const prev = rt.roomSubs.get(roomId);
+    if (!prev) return;
     rt.roomSubs.delete(roomId);
     haLivePoolFor(this.services).removeSubscription(rt.connectionId, `house:room:${roomId}`);
+    this.#pruneUnsubscribedStates(rt, prev);
   }
 
-  /** Reads the 4 HA registries over the 32 MiB socket (non-admin allowed). */
+  /**
+   * Reads the 4 HA registries, `config/entity_registry/get_entries`, `get_states`, and `get_config`
+   * on a short-lived 32 MiB read socket of its own.
+   *
+   * Never creates a live runtime for an unattached source and never marks an answering source down on
+   * failure/timeout: a failed read simply returns `{ complete: false }` for retry.
+   */
   async discover(sourceId: string, connectionId: string | null): Promise<EngineDiscovery> {
-    if (!connectionId) {
-      return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
-    }
+    const existingRt = this.#sources.get(sourceId);
+    const incomplete = (): EngineDiscovery => ({
+      complete: false,
+      groups: [],
+      rooms: [],
+      devices: [],
+      people: [],
+      temperatureUnit: existingRt?.temperatureUnit ?? 'C',
+      weatherEntityId: existingRt?.weatherEntityId ?? null,
+    });
+    if (!connectionId) return incomplete();
     const row = await this.#loadConnection(connectionId);
-    if (row?.catalogId !== 'homeassistant' || row.status !== 'active') {
-      return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
-    }
-    const rt = this.#ensureRuntime(sourceId, row.id, row.label);
+    if (row?.catalogId !== 'homeassistant' || row.status !== 'active') return incomplete();
+
     const pool = haLivePoolFor(this.services);
+    try {
+      return await pool.withReadSocket(row, REGISTRY_CALL_TIMEOUT_MS, async (ha) => {
+        const [areasRes, floorsRes, devicesRes, entitiesRes, configRes, statesRes] = await Promise.all([
+          ha.call('config/area_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
+          ha.call('config/floor_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
+          ha.call('config/device_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
+          ha.call('config/entity_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
+          ha.call('get_config', {}, REGISTRY_CALL_TIMEOUT_MS),
+          ha.call('get_states', {}, REGISTRY_CALL_TIMEOUT_MS),
+        ]);
 
-    const [areasRes, floorsRes, devicesRes, entitiesRes, configRes] = await Promise.all([
-      pool.call(row, 'config/area_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
-      pool.call(row, 'config/floor_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
-      pool.call(row, 'config/device_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
-      pool.call(row, 'config/entity_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
-      pool.call(row, 'get_config', {}, REGISTRY_CALL_TIMEOUT_MS),
-    ]);
+        if (
+          !areasRes.success ||
+          !devicesRes.success ||
+          !entitiesRes.success ||
+          !statesRes.success ||
+          !configRes.success
+        ) {
+          return incomplete();
+        }
+        if (!floorsRes.success && floorsRes.code !== 'unknown_command') {
+          return incomplete();
+        }
 
-    if (!areasRes.success || !devicesRes.success || !entitiesRes.success) {
-      rt.answering = false;
-      rt.downSince ??= this.services.clock();
-      this.callbacks.onHealthChanged?.(sourceId, this.#healthOf(rt));
-      return {
-        complete: false,
-        groups: [],
-        rooms: [],
-        devices: [],
-        people: [],
-        temperatureUnit: rt.temperatureUnit,
-      };
-    }
+        const areas = Array.isArray(areasRes.result) ? (areasRes.result as RawHaArea[]) : [];
+        const floors =
+          floorsRes.success && Array.isArray(floorsRes.result) ? (floorsRes.result as RawHaFloor[]) : [];
+        const devices = Array.isArray(devicesRes.result) ? (devicesRes.result as RawHaDevice[]) : [];
+        const entities = Array.isArray(entitiesRes.result) ? (entitiesRes.result as RawHaEntity[]) : [];
 
-    rt.answering = true;
-    rt.downSince = null;
+        // Fetch extended registry entries (device_class, original_device_class, capabilities) in batches.
+        const entryIds: string[] = [];
+        for (const ent of entities) {
+          const eid = typeof ent.entity_id === 'string' ? ent.entity_id : null;
+          if (!eid || (ent.disabled_by !== null && ent.disabled_by !== undefined)) continue;
+          if (isIgnoredHaDomain(haDomainOf(eid))) continue;
+          entryIds.push(eid);
+        }
 
-    const areas = Array.isArray(areasRes.result) ? (areasRes.result as RawHaArea[]) : [];
-    const floors =
-      floorsRes.success && Array.isArray(floorsRes.result) ? (floorsRes.result as RawHaFloor[]) : [];
-    const devices = Array.isArray(devicesRes.result) ? (devicesRes.result as RawHaDevice[]) : [];
-    const entities = Array.isArray(entitiesRes.result) ? (entitiesRes.result as RawHaEntity[]) : [];
-    const unitRaw = configRes.success
-      ? ((configRes.result as { unit_system?: { temperature?: unknown } } | null)?.unit_system?.temperature ??
-        null)
-      : null;
-    const tempUnit = typeof unitRaw === 'string' && unitRaw.includes('F') ? 'F' : 'C';
-    rt.temperatureUnit = tempUnit;
+        const extendedEntities: Record<string, RawHaExtendedEntity | null> = {};
+        for (let i = 0; i < entryIds.length; i += GET_ENTRIES_BATCH_SIZE) {
+          const chunk = entryIds.slice(i, i + GET_ENTRIES_BATCH_SIZE);
+          const extRes = await ha.call(
+            'config/entity_registry/get_entries',
+            { entity_ids: chunk },
+            REGISTRY_CALL_TIMEOUT_MS,
+          );
+          if (!extRes.success) return incomplete();
+          if (extRes.result && typeof extRes.result === 'object') {
+            Object.assign(extendedEntities, extRes.result as Record<string, RawHaExtendedEntity | null>);
+          }
+        }
 
-    // Collect person.* and weather.* entity ids for user_id labels and outside weather fallback.
-    const personIds: string[] = [];
-    const weatherIds: string[] = [];
-    for (const ent of entities) {
-      const eid = typeof ent.entity_id === 'string' ? ent.entity_id : null;
-      if (!eid || ent.disabled_by) continue;
-      if (eid.startsWith('person.') && personIds.length < PERSON_DOMAINS_LIMIT) personIds.push(eid);
-      if (eid.startsWith('weather.') && weatherIds.length < WEATHER_DOMAINS_LIMIT) weatherIds.push(eid);
-    }
-    rt.weatherEntityId = weatherIds[0] ?? null;
+        const rawStates = haFullStatesToRawStates(statesRes.result);
+        const unitRaw =
+          (configRes.result as { unit_system?: { temperature?: unknown } } | null)?.unit_system
+            ?.temperature ?? null;
+        const tempUnit = parseTempUnit(typeof unitRaw === 'string' ? unitRaw : null) ?? 'C';
 
-    // Read current states for person.* and weather.* entities via targeted subscription snapshot if any exist.
-    const auxIds = [...personIds, ...weatherIds];
-    if (auxIds.length > 0) {
-      await this.#snapshotEntities(rt, row, auxIds);
-    }
+        const discovery = mapHaRegistries({
+          floors,
+          areas,
+          devices,
+          entities,
+          extendedEntities,
+          states: rawStates,
+          temperatureUnit: tempUnit,
+        });
 
-    const statesObj: Record<string, RawHaState> = {};
-    for (const [k, v] of rt.states.entries()) statesObj[k] = v;
-
-    return mapHaRegistries({
-      floors,
-      areas,
-      devices,
-      entities,
-      states: statesObj,
-      temperatureUnit: tempUnit,
-    });
-  }
-
-  /** Captures one snapshot of specific entity ids via a short-lived subscription on the shared socket. */
-  async #snapshotEntities(
-    rt: SourceRuntime,
-    row: CatalogConnectionRow,
-    entityIds: readonly string[],
-  ): Promise<void> {
-    if (entityIds.length === 0) return;
-    const pool = haLivePoolFor(this.services);
-    const subKey = `house:snap:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`;
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        pool.removeSubscription(row.id, subKey);
-        resolve();
-      };
-      const timer = setTimeout(done, 4_000);
-      pool.setSubscription(row, subKey, {
-        type: 'subscribe_entities',
-        data: { entity_ids: [...entityIds] },
-        onEvent: (ev) => {
-          applyHaEntityEvent(rt.states, ev);
-          done();
-        },
-        onDisconnected: done,
+        // Update metadata on already-attached runtimes without creating new ones for tentative setups.
+        if (existingRt) {
+          existingRt.temperatureUnit = discovery.temperatureUnit;
+          existingRt.weatherEntityId = discovery.weatherEntityId ?? null;
+        }
+        return discovery;
       });
-    });
+    } catch {
+      return incomplete();
+    }
   }
 
   health(sourceId: string): EngineHealth | null {
@@ -396,11 +579,17 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     return {
       sourceId: rt.sourceId,
       engine: 'homeassistant',
-      connectionId: rt.connectionId,
+      connectionId: rt.connectionId || null,
       name: rt.name,
       answering: rt.answering,
       downSince: rt.downSince,
     };
+  }
+
+  /** Returns the raw live HA state snapshot for one entity (used by action planning & continuation). */
+  rawStateOf(sourceId: string, entityId: string | null): RawHaState | null {
+    if (!entityId) return null;
+    return this.#sources.get(sourceId)?.states.get(entityId) ?? null;
   }
 
   stateOf(
@@ -433,7 +622,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       typeof raw.a.temperature === 'number' && Number.isFinite(raw.a.temperature) ? raw.a.temperature : null;
     if (temp === null) return null;
     const unitRaw = typeof raw.a.temperature_unit === 'string' ? raw.a.temperature_unit : rt.temperatureUnit;
-    const unit: 'C' | 'F' = unitRaw.includes('F') ? 'F' : 'C';
+    const unit = parseTempUnit(unitRaw) ?? rt.temperatureUnit;
     const condition = raw.s.replace(/[-_]/g, ' ');
     return {
       temp: Math.round(temp * 10) / 10,
@@ -443,19 +632,24 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     };
   }
 
-  /** Fetches cached `logbook/get_events` entries ±5s around `lastChanged` (within recorder window only). */
+  /**
+   * Fetches cached `logbook/get_events` entries ±5s around `lastChanged` (within recorder window only).
+   * Requires a non-null `contextId` and never caches failed reads.
+   */
   async fetchLogbook(
     sourceId: string,
     connectionId: string,
     entityId: string,
     lastChanged: string,
+    contextId: string | null,
   ): Promise<HaLogbookEntry[]> {
+    if (!contextId) return [];
     const now = this.services.clock();
     if (!withinRecorderWindow(lastChanged, now)) return [];
     const rt = this.#sources.get(sourceId);
     if (rt && !rt.answering) return [];
 
-    const cacheKey = `${sourceId}:${entityId}:${lastChanged}`;
+    const cacheKey = `${sourceId}:${entityId}:${lastChanged}:${contextId}`;
     const cached = this.#logbookCache.get(cacheKey, now.getTime());
     if (cached) return cached;
 
@@ -477,7 +671,10 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       },
       5_000,
     );
-    const entries = res.success && Array.isArray(res.result) ? (res.result as HaLogbookEntry[]) : [];
+    if (!res.success || !Array.isArray(res.result)) {
+      return [];
+    }
+    const entries = res.result as HaLogbookEntry[];
     this.#logbookCache.set(cacheKey, entries, now.getTime());
     return entries;
   }
@@ -497,14 +694,27 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       const writable = assertHaWritable(row, req.expectedCallTarget ?? undefined);
 
       const rawState = rt?.states.get(req.entityId) ?? null;
+      const sourceUnit: HouseTempUnit = req.sourceTempUnit ?? rt?.temperatureUnit ?? 'C';
+      const houseUnit: HouseTempUnit = req.houseTempUnit ?? sourceUnit;
+      let action = req.action;
+      let climateLimits = req.climateLimits;
+      if (action.kind === 'set_temperature' && houseUnit !== sourceUnit) {
+        action = {
+          ...action,
+          temperature: convertTemp(action.temperature, houseUnit, sourceUnit),
+        };
+        climateLimits = convertClimateLimits(climateLimits, houseUnit, sourceUnit);
+      }
+
       const planned = planHouseHaCall({
         entityId: req.entityId,
         capabilityKind: req.capabilityKind,
         doorKind: req.doorKind,
         name: req.name,
         state: rawState ? { s: rawState.s, a: rawState.a } : null,
-        action: req.action,
-        climateLimits: req.climateLimits,
+        action,
+        climateLimits,
+        temperatureUnit: sourceUnit,
       });
 
       const res = await haLivePoolFor(this.services).callService(
@@ -555,6 +765,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     downSince: Date | null,
   ): void {
     const rt = this.#ensureRuntime(sourceId, connectionId, name);
+    rt.testHealthOverride = true;
     rt.answering = answering;
     rt.downSince = answering ? null : (downSince ?? this.services.clock());
   }

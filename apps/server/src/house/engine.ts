@@ -12,6 +12,7 @@ import type {
   HouseDoorKind,
   HouseEngineKind,
   HouseSummaryLine,
+  HouseTempUnit,
 } from '@whombat/core';
 
 export interface DiscoveredGroup {
@@ -67,7 +68,9 @@ export interface EngineDiscovery {
   rooms: DiscoveredRoom[];
   devices: DiscoveredDevice[];
   people: DiscoveredPerson[];
-  temperatureUnit: 'C' | 'F';
+  temperatureUnit: HouseTempUnit;
+  /** Primary Home Assistant `weather.*` entity id when present, persisted across restarts. */
+  weatherEntityId?: string | null;
 }
 
 export interface EngineHealth {
@@ -90,6 +93,10 @@ export interface EngineActionRequest {
   name: string;
   action: HouseActionCommand;
   climateLimits: HouseClimateLimits | null;
+  /** House display temperature unit (the unit `action.temperature` and `climateLimits` are expressed in). */
+  houseTempUnit?: HouseTempUnit;
+  /** Source native temperature unit (converted to before sending `set_temperature` when it differs). */
+  sourceTempUnit?: HouseTempUnit;
 }
 
 export interface EngineActionResult {

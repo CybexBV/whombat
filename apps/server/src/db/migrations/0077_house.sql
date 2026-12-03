@@ -122,6 +122,8 @@ CREATE TABLE "house_sources" (
 	"name" text NOT NULL,
 	"read_only" boolean DEFAULT false NOT NULL,
 	"enabled" boolean DEFAULT true NOT NULL,
+	"temperature_unit" text DEFAULT 'C' NOT NULL,
+	"weather_entity_id" text,
 	"discovered_areas" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
 	"updated_at" timestamp with time zone NOT NULL
@@ -132,6 +134,7 @@ CREATE TABLE "houses" (
 	"burrow_id" text NOT NULL,
 	"name" text NOT NULL,
 	"revision" integer DEFAULT 1 NOT NULL,
+	"temperature_unit" text DEFAULT 'C' NOT NULL,
 	"inside_sensor_ids" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"climate_limits" jsonb,
 	"created_at" timestamp with time zone NOT NULL,
