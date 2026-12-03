@@ -19,12 +19,12 @@ import {
   financeImports,
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
-import { forbidden, notFound } from '../../lib/errors';
+import { conflict, forbidden, notFound } from '../../lib/errors';
 import { loadPrincipalRow } from '../../read/principals';
 import { storeDocument } from '../archive';
 import { applyBankChunk } from '../bank/camt';
 import { BankChunkWork } from '../imports/work';
-import { financeCommand, financeError, publishFinanceChanged } from '../module';
+import { financeCommand, publishFinanceChanged } from '../module';
 import { financePrincipal } from '../principal';
 
 /** The kind of the import a stored pass makes: not a file the owner imported, so the Imports list leaves it out. */
@@ -91,7 +91,7 @@ export const financeBankLinkSave = financeCommand({
         .from(financeBankLinks)
         .where(eq(financeBankLinks.burrowId, burrowId));
       if (links.length >= FINANCE_BANK_LINKS_MAX)
-        throw financeError('bank_link_refused', 'This box has as many bank links as it keeps.');
+        throw conflict(`Finance keeps at most ${FINANCE_BANK_LINKS_MAX} bank links.`);
       [row] = await tx
         .insert(financeBankLinks)
         .values({
