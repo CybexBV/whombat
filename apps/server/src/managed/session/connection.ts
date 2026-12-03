@@ -53,7 +53,7 @@ import type { ManagedRuntime } from '../runtime';
 import { isMemberSession, isScreenSession, type SessionPrincipal } from '../trust';
 import { CollabBudget } from './collab-decoder';
 import type { SessionWay } from './registry';
-import { SendBudget, SessionStream } from './streams';
+import { CONNECTION_SEND_BUDGET, SendBudget, SessionStream } from './streams';
 
 export type CloseReason =
   | 'endpoint_revoked'
@@ -96,6 +96,10 @@ export interface SessionConnectionOptions {
   /** Through the box's own address: the visitor's address as the door saw it, which its unenrolled sessions count under. */
   doorPeer?: string;
 }
+
+/** Per-stream receive window granted for bulk file uploads (lets uploads pipeline across fsync and DB commits). */
+export const UPLOAD_STREAM_WINDOW_BYTES = 2 * 1024 * 1024;
+const UPLOAD_CREDIT_BATCH_BYTES = 256 * 1024;
 
 /** Sessions opened so far in this process: each gets its own presence key. */
 let presenceSessions = 0;
@@ -421,6 +425,7 @@ export class SessionConnection {
         maxOpenStreams: SESSION_MAX_OPEN_STREAMS,
         maxInflightRequests: SESSION_MAX_INFLIGHT_REQUESTS,
         initialStreamCredit: SESSION_INITIAL_STREAM_CREDIT,
+        connectionSendBudget: CONNECTION_SEND_BUDGET,
       },
       serverTime: this.runtime.services.clock().toISOString(),
       // How to reach the box without the relay (HE-50, DC-12): for enrolled devices only.
@@ -947,11 +952,15 @@ export class SessionConnection {
       await refuse('Too many open streams.');
       return;
     }
+    const isFileUpload = msg.spec.kind === 'upload' && msg.spec.target.type !== 'dictation';
     // Count pending opens and remember cancellation while permissions and resources are still being read.
     const stream = new SessionStream(
       msg.stream,
       (f) => this.sendFrame(f),
-      { budget: this.budget },
+      {
+        budget: this.budget,
+        ...(isFileUpload ? { creditBatchBytes: UPLOAD_CREDIT_BATCH_BYTES } : {}),
+      },
       (id) => {
         if (this.streams.get(id) !== stream) return;
         this.streams.delete(id);
@@ -1002,6 +1011,10 @@ export class SessionConnection {
       if (this.closed || stream.closed) return;
       if (opened.onChunk) this.uploadChunks.set(msg.stream, opened.onChunk);
       await this.send({ t: 'opened', stream: msg.stream, meta: opened.meta });
+      if (isFileUpload && msg.spec.kind === 'upload' && msg.spec.size > SESSION_INITIAL_STREAM_CREDIT) {
+        const extra = Math.min(UPLOAD_STREAM_WINDOW_BYTES, msg.spec.size) - SESSION_INITIAL_STREAM_CREDIT;
+        if (extra > 0) await stream.grant(extra);
+      }
       ready = true;
       if (opened.run)
         void opened.run().catch(async (err) => {

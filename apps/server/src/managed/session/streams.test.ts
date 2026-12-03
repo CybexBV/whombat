@@ -1,7 +1,9 @@
+import { FRAME_HEADER_BYTES } from '@whombat/protocol';
+import { MAX_MESSAGE_BYTES } from '@whombat/secure-channel';
 import { describe, expect, it, vi } from 'vitest';
 import type { Frame } from '../ports';
 import { STREAM_RESET } from '../ports';
-import { LengthFramer, SendBudget, SessionStream, StreamReset } from './streams';
+import { LengthFramer, SendBudget, SessionStream, STREAM_DATA_CHUNK_BYTES, StreamReset } from './streams';
 
 function harness(options: ConstructorParameters<typeof SessionStream>[2] = {}) {
   const sent: Frame[] = [];
@@ -84,6 +86,51 @@ describe('session streams', () => {
       expect(cleanup).toHaveBeenCalledExactlyOnceWith(STREAM_RESET.cancelled);
     },
   );
+
+  it('caps DATA frame payloads so every encoded frame fits in one Noise transport record', async () => {
+    const { stream, sent } = harness({ initialSendCredit: 262_144 });
+    await stream.write(new Uint8Array(150_000));
+    const dataFrames = sent.filter((f): f is Extract<Frame, { type: 'data' }> => f.type === 'data');
+    expect(dataFrames.length).toBe(3);
+    expect(dataFrames.every((f) => f.payload.length <= STREAM_DATA_CHUNK_BYTES)).toBe(true);
+    expect(dataFrames.every((f) => f.payload.length + FRAME_HEADER_BYTES <= MAX_MESSAGE_BYTES)).toBe(true);
+  });
+
+  it('expands the receive window with grant() and batches inbound CREDIT replies when configured', async () => {
+    const { stream, sent } = harness({ window: 1_000, creditBatchBytes: 500 });
+    await stream.grant(1_000);
+    expect(sent).toEqual([{ type: 'credit', streamId: 1, credit: 1_000 }]);
+    stream.onData(() => {});
+    // Four 200-byte chunks within the 2,000-byte window batch into one 600-byte CREDIT reply once >= 500 bytes.
+    for (let i = 0; i < 3; i += 1)
+      expect(stream.receive({ type: 'data', streamId: 1, payload: new Uint8Array(200) })).toBeNull();
+    await tick();
+    expect(sent.filter((f) => f.type === 'credit')).toEqual([
+      { type: 'credit', streamId: 1, credit: 1_000 },
+      { type: 'credit', streamId: 1, credit: 600 },
+    ]);
+  });
+
+  it('flushes batched upload CREDIT once creditFlushMs elapses so slow uploads keep liveness alive', async () => {
+    let t = 1_000;
+    const { stream, sent } = harness({
+      window: 2_000,
+      creditBatchBytes: 500,
+      creditFlushMs: 1_000,
+      now: () => t,
+    });
+    stream.onData(() => {});
+    // First 200-byte chunk at t=1100 stays batched (< 500 bytes, < 1000 ms).
+    t = 1_100;
+    expect(stream.receive({ type: 'data', streamId: 1, payload: new Uint8Array(200) })).toBeNull();
+    await tick();
+    expect(sent.filter((f) => f.type === 'credit')).toEqual([]);
+    // Next 200-byte chunk arrives 1.1 s after the last credit: flushes immediately even below 500 bytes.
+    t = 2_100;
+    expect(stream.receive({ type: 'data', streamId: 1, payload: new Uint8Array(200) })).toBeNull();
+    await tick();
+    expect(sent.filter((f) => f.type === 'credit')).toEqual([{ type: 'credit', streamId: 1, credit: 400 }]);
+  });
 
   it('frames messages that span DATA frames', () => {
     const framer = new LengthFramer(10);

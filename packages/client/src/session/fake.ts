@@ -106,6 +106,8 @@ export interface FakeApplianceOptions {
   clientFloor?: Partial<Record<'web' | 'android' | 'ios' | 'desktop' | 'cli', number>>;
   /** Largest DATA payload (default 16 KiB, so tests cross frame boundaries). */
   maxDataBytes?: number;
+  /** Shared per-connection send budget advertised in `welcome.limits` (default 4 MiB; null simulates an older box). */
+  connectionSendBudget?: number | null;
   /** Events kept for resuming (older cursors get `snapshot_required`). Default 500. */
   retention?: number;
   resources?: (ref: ResourceRef) => Promise<{ meta: ResourceMeta; bytes: Uint8Array } | null>;
@@ -507,6 +509,13 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
     controls = new Map<number, (m: ClientMessage) => void>();
     /** Credit the client granted us per stream (bytes of DATA we may still send). */
     credit = new Map<number, number>();
+    /** Shared per-connection send budget (mirrors `SendBudget` on the real box: 2 MiB old / 4 MiB new). */
+    readonly sendBudget =
+      options.connectionSendBudget === null
+        ? 2 * 1024 * 1024
+        : (options.connectionSendBudget ?? 4 * 1024 * 1024);
+    outstanding = new Map<number, number>();
+    totalOutstanding = 0;
     outbox = new Map<number, Uint8Array[]>();
     afterDrain = new Map<number, () => void>();
     closed = false;
@@ -543,13 +552,34 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
       this.pump(stream);
     }
 
+    releaseStream(stream: number) {
+      this.outbox.delete(stream);
+      const held = this.outstanding.get(stream) ?? 0;
+      if (held > 0) {
+        this.totalOutstanding -= held;
+        this.outstanding.delete(stream);
+        this.pumpAll();
+      }
+    }
+
+    pumpAll() {
+      for (const id of [...this.outbox.keys()]) this.pump(id);
+    }
+
     pump(stream: number) {
       const box = this.outbox.get(stream);
       if (!box) return;
       let credit = this.credit.get(stream) ?? SESSION_INITIAL_STREAM_CREDIT;
-      while (box.length && (box[0]?.byteLength ?? 0) <= credit && !this.closed) {
+      while (
+        box.length &&
+        (box[0]?.byteLength ?? 0) <= credit &&
+        this.totalOutstanding + (box[0]?.byteLength ?? 0) <= this.sendBudget &&
+        !this.closed
+      ) {
         const p = box.shift() as Uint8Array;
         credit -= p.byteLength;
+        this.outstanding.set(stream, (this.outstanding.get(stream) ?? 0) + p.byteLength);
+        this.totalOutstanding += p.byteLength;
         this.deliver({ type: 'data', streamId: stream, payload: p });
       }
       this.credit.set(stream, credit);
@@ -563,11 +593,21 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
       if (this.closed) return;
       if (frame.type !== 'control') {
         if (frame.type === 'credit') {
+          const held = this.outstanding.get(frame.streamId) ?? 0;
+          const back = Math.min(frame.credit, held);
+          if (back > 0) {
+            this.outstanding.set(frame.streamId, held - back);
+            this.totalOutstanding -= back;
+          }
           this.credit.set(
             frame.streamId,
             (this.credit.get(frame.streamId) ?? SESSION_INITIAL_STREAM_CREDIT) + frame.credit,
           );
-          this.pump(frame.streamId);
+          this.pumpAll();
+        } else if (frame.type === 'reset') {
+          this.streams.get(frame.streamId)?.(frame);
+          this.releaseStream(frame.streamId);
+          return;
         }
         this.streams.get(frame.streamId)?.(frame);
         return;
@@ -676,6 +716,9 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
           maxOpenStreams: 32,
           maxInflightRequests: 64,
           initialStreamCredit: SESSION_INITIAL_STREAM_CREDIT,
+          ...(options.connectionSendBudget === null
+            ? {}
+            : { connectionSendBudget: options.connectionSendBudget ?? 4 * 1024 * 1024 }),
         },
         serverTime: new Date().toISOString(),
         direct: channel === 'app' ? direct : null,
@@ -1008,6 +1051,7 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
         this.send({ t: 'stream_done', stream, size: bytes.byteLength, sha256: bytesToHex(sha256(bytes)) });
         this.deliver({ type: 'end', streamId: stream });
         this.streams.delete(stream);
+        this.releaseStream(stream);
       });
       if (bytes.byteLength === 0) {
         this.afterDrain.get(stream)?.();
@@ -1083,6 +1127,7 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
         this.send({ t: 'stream_done', stream, size: bytes.byteLength, sha256: bytesToHex(sha256(bytes)) });
         this.deliver({ type: 'end', streamId: stream });
         this.streams.delete(stream);
+        this.releaseStream(stream);
       });
       const box: Uint8Array[] = [];
       for (let at = 0; at < bytes.byteLength; at += maxDataBytes)

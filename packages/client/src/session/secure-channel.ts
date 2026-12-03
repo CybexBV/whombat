@@ -22,7 +22,7 @@ export type { Identity } from '@whombat/secure-channel';
  * ChaCha20-Poly1305 on Android (AP-26). Default: the library's pure-JS primitives.
  */
 export function secureChannelPort(
-  options: { crypto?: InitiatorOptions['crypto'] } = {},
+  options: { crypto?: InitiatorOptions['crypto']; receiveWindowBytes?: number } = {},
 ): SecureChannelPort<Identity> {
   return {
     byteStream: (socket, options) =>
@@ -40,6 +40,9 @@ export function secureChannelPort(
           expectedApplianceFingerprint: o.expectedApplianceFingerprint,
         }),
         ...(options.crypto && { crypto: options.crypto }),
+        ...(options.receiveWindowBytes !== undefined && {
+          limits: { receiveWindowBytes: options.receiveWindowBytes },
+        }),
       }),
     secureByteStream: (connection) => secureByteStream(connection as SecureConnection),
   };

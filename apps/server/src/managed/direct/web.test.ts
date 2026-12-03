@@ -4,11 +4,20 @@
 
 import { once } from 'node:events';
 import type * as fs from 'node:fs';
-import { mkdirSync, mkdtempSync, type ReadStream, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  type ReadStream,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { brotliCompressSync, brotliDecompressSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { directWeb } from './web';
 
@@ -79,5 +88,105 @@ describe('a page file on the direct listener', () => {
     if (!second || second === stream) throw new Error('no second file opened');
     await closed(second);
     expect(second.closed).toBe(true);
+  });
+
+  it('serves precompressed index.html with content-hash ETags safe across Nix mtime=1 updates', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wb-direct-index-'));
+    const nixEpoch = new Date(1000);
+    // Identical byte lengths and identical mtime (1 s, as NixOS normalizes store paths).
+    const html1 = '<!doctype html><script src="/assets/app-1111aaaa.js"></script>';
+    const html2 = '<!doctype html><script src="/assets/app-2222bbbb.js"></script>';
+    expect(html1.length).toBe(html2.length);
+    const sw1 = 'self.__v = "1111";';
+    const sw2 = 'self.__v = "2222";';
+    expect(sw1.length).toBe(sw2.length);
+    const writeFixed = (name: string, content: string | Buffer) => {
+      const tmp = join(dir, `.${name}.tmp`);
+      writeFileSync(tmp, content);
+      utimesSync(tmp, nixEpoch, nixEpoch);
+      renameSync(tmp, join(dir, name));
+    };
+    writeFixed('index.html', html1);
+    writeFixed('index.html.br', brotliCompressSync(html1));
+    writeFixed('index.html.gz', gzipSync(html1));
+    writeFixed('sw.js', sw1);
+    const idxWeb = directWeb(dir);
+    if (!idxWeb) throw new Error('no web build');
+    const srv = createServer((req, res) =>
+      idxWeb.serve(req, res, new URL(req.url ?? '/', 'http://box').pathname),
+    );
+    srv.listen(0, '127.0.0.1');
+    await once(srv, 'listening');
+    const idxPort = (srv.address() as AddressInfo).port;
+    const get = (path: string, headers: Record<string, string> = {}) =>
+      new Promise<{ status: number; headers: Record<string, unknown>; body: Buffer }>((resolve, reject) => {
+        const req = request({ host: '127.0.0.1', port: idxPort, path, headers, agent: false }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () =>
+            resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }),
+          );
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    try {
+      const raw1 = await get('/');
+      expect(raw1.status).toBe(200);
+      expect(raw1.body.toString()).toBe(html1);
+      const br1 = await get('/', { 'accept-encoding': 'gzip, br' });
+      expect(br1.status).toBe(200);
+      expect(br1.headers['content-encoding']).toBe('br');
+      expect(br1.headers['cache-control']).toBe('no-cache');
+      expect(br1.headers.vary).toBe('Accept-Encoding');
+      expect(brotliDecompressSync(br1.body).toString()).toBe(html1);
+      expect(br1.headers.etag).not.toBe(raw1.headers.etag);
+
+      const cached = await get('/', {
+        'accept-encoding': 'gzip, br',
+        'if-none-match': String(br1.headers.etag),
+      });
+      expect(cached.status).toBe(304);
+      expect(cached.body.length).toBe(0);
+
+      const swFirst = await get('/sw.js');
+      expect(swFirst.status).toBe(200);
+
+      // Atomic replace with identical size and identical Nix epoch (mtime = 1 s): ETag must change and return 200.
+      writeFixed('index.html', html2);
+      writeFixed('index.html.br', brotliCompressSync(html2));
+      writeFixed('sw.js', sw2);
+
+      const raw2 = await get('/', { 'if-none-match': String(raw1.headers.etag) });
+      expect(raw2.status).toBe(200);
+      expect(raw2.headers.etag).not.toBe(raw1.headers.etag);
+      expect(raw2.body.toString()).toBe(html2);
+
+      const br2 = await get('/', { 'accept-encoding': 'br', 'if-none-match': String(br1.headers.etag) });
+      expect(br2.status).toBe(200);
+      expect(br2.headers.etag).not.toBe(br1.headers.etag);
+      expect(brotliDecompressSync(br2.body).toString()).toBe(html2);
+
+      const swSecond = await get('/sw.js', { 'if-none-match': String(swFirst.headers.etag) });
+      expect(swSecond.status).toBe(200);
+      expect(swSecond.headers.etag).not.toBe(swFirst.headers.etag);
+      expect(swSecond.body.toString()).toBe(sw2);
+
+      // Updating only the .br sibling still invalidates the cached index representation.
+      const html3 = '<!doctype html><script src="/assets/app-3333cccc.js"></script>';
+      writeFixed('index.html.br', brotliCompressSync(html3));
+      const br3 = await get('/', { 'accept-encoding': 'br', 'if-none-match': String(br2.headers.etag) });
+      expect(br3.status).toBe(200);
+      expect(brotliDecompressSync(br3.body).toString()).toBe(html3);
+
+      // An explicitly excluded encoding (q=0) is never re-enabled by a wildcard (*;q=1).
+      const noBr = await get('/', { 'accept-encoding': 'br;q=0, *;q=1' });
+      expect(noBr.status).toBe(200);
+      expect(noBr.headers['content-encoding']).toBe('gzip');
+    } finally {
+      srv.closeAllConnections();
+      srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

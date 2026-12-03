@@ -284,6 +284,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
           },
           maxDataBytes: Math.min(m.limits.maxDataBytes, SESSION_MAX_DATA_BYTES),
           initialCredit: m.limits.initialStreamCredit ?? SESSION_INITIAL_STREAM_CREDIT,
+          sendBudget: m.limits.connectionSendBudget ?? 2 * 1024 * 1024,
           lastInbound: now(),
           heartbeat: null,
           beatAt: 0,

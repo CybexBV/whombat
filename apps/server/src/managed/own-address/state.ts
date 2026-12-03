@@ -60,7 +60,7 @@ export const OWN_ADDRESS_WAITING_POLL_MS = 30_000;
  * (the manager's probe of the path needs it). Reads of the manager are local and cheap; after the first minutes the
  * 30-second pace returns, so a certificate that fails for hours isn't asked about every few seconds.
  */
-export const OWN_ADDRESS_SOON_POLL_MS = 3_000;
+export const OWN_ADDRESS_SOON_POLL_MS = 1_000;
 export const OWN_ADDRESS_SOON_FOR_MS = 10 * 60_000;
 
 /** Whether the manager's state is due to be read now (`at` and the others in epoch ms). */

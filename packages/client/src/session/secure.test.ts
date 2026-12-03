@@ -1275,12 +1275,15 @@ describe('secure session: streams', () => {
     return bytes;
   };
 
-  function recordingSession(fake: Partial<FakeApplianceOptions> = {}) {
+  function recordingSession(
+    fake: Partial<FakeApplianceOptions> = {},
+    sessionOpts: { maxBulkStreams?: number } = {},
+  ) {
     const appliance = createFakeAppliance({ handle: async () => ({ status: 200, body: null }), ...fake });
     const sent: Frame[] = [];
     const { session } = track({
       session: createSecureSession({
-        maxBulkStreams: 1,
+        maxBulkStreams: sessionOpts.maxBulkStreams ?? 1,
         connector: {
           async connect(request) {
             const wire = await appliance.connector.connect(request);
@@ -1684,6 +1687,120 @@ describe('secure session: streams', () => {
     expect(bytesRead).toBeLessThanOrEqual(2 * data.byteLength + 2 * 64 * 1024);
     expect(progress).toContain(64 * 1024);
     expect(progress.at(-1)).toBe(data.byteLength);
+  });
+
+  it('grants an expanded bulk window on large downloads, batches CREDIT frames, and avoids 31-byte upload overhangs', async () => {
+    const big = file(1_200_000);
+    const { session, sent } = recordingSession({
+      resources: async () => ({
+        meta: { contentType: 'application/octet-stream', size: big.length, name: 'big.bin', sha256: null },
+        bytes: big,
+      }),
+      completeUpload: async () => ({ attachment: { id: 'att_big' } }),
+    });
+    const dl = await session.openResource({ kind: 'attachment', burrow: 'b', attachmentId: 'att_big' });
+    let total = 0;
+    for await (const chunk of dl.chunks) total += chunk.byteLength;
+    expect(total).toBe(big.length);
+    const dlCredits = sent.filter((f) => f.type === 'credit');
+    // After chunk 0 is accepted, the client expands the 256 KiB baseline to cover the 1.2 MB download in one grant,
+    // and batches subsequent credits (~256 KiB each) instead of sending one per 64 KiB chunk.
+    expect(dlCredits[0]?.type === 'credit' && dlCredits[0].credit).toBeGreaterThanOrEqual(
+      big.length - 256 * 1024,
+    );
+    expect(dlCredits.length).toBeLessThanOrEqual(6);
+
+    sent.length = 0;
+    const up = file(300_000);
+    await session.upload(
+      { burrow: 'b', attachmentId: 'att_big' },
+      {
+        name: 'big.bin',
+        type: 'application/octet-stream',
+        size: up.byteLength,
+        read: async (offset, length) => up.slice(offset, offset + length),
+      },
+    );
+    const upData = sent.filter((f) => f.type === 'data');
+    expect(upData.length).toBeGreaterThan(0);
+    // Every DATA frame payload <= 65,504 so with its 9-byte header it fits in one 65,514-byte Noise record.
+    expect(upData.every((f) => f.type === 'data' && f.payload.byteLength <= 65_504)).toBe(true);
+  });
+
+  it('bounds extra download credit across concurrent streams and flushes partial credit when the queue empties', async () => {
+    const big = file(2 * 1024 * 1024);
+    const { session, sent } = recordingSession(
+      {
+        resources: async () => ({
+          meta: { contentType: 'application/octet-stream', size: big.length, name: 'big.bin', sha256: null },
+          bytes: big,
+        }),
+      },
+      { maxBulkStreams: 4 },
+    );
+    const s1 = await session.openResource({ kind: 'attachment', burrow: 'b', attachmentId: 'att_1' });
+    const s2 = await session.openResource({ kind: 'attachment', burrow: 'b', attachmentId: 'att_2' });
+    const it1 = s1.chunks[Symbol.asyncIterator]();
+    const it2 = s2.chunks[Symbol.asyncIterator]();
+    // Advance stream 1 across chunk 0 -> chunk 1 so chunk 0's post-yield expansion claims its 1.75 MiB extra
+    // window on the 4 MiB box while stream 1 stays open, then pause stream 1.
+    expect((await it1.next()).done).toBe(false);
+    expect((await it1.next()).done).toBe(false);
+    // Stream 2 runs to completion while stream 1 stays paused using the remaining shared connection budget.
+    let s2Bytes = 0;
+    for (;;) {
+      const n = await it2.next();
+      if (n.done) break;
+      s2Bytes += n.value.byteLength;
+    }
+    expect(s2Bytes).toBe(big.length);
+    const s1Credits = sent.filter((f) => f.type === 'credit' && f.streamId === 1);
+    const s2Credits = sent.filter((f) => f.type === 'credit' && f.streamId === 3);
+    // Stream 1 claimed its 1.75 MiB extra grant on the 4 MiB box; stream 2 still completed with remaining credit.
+    expect(s1Credits[0]?.type === 'credit' && s1Credits[0].credit).toBeGreaterThanOrEqual(1536 * 1024);
+    expect(s2Credits.length).toBeGreaterThan(0);
+    await it1.return?.();
+
+    // Older box (no connectionSendBudget in welcome.limits -> 2 MiB send budget) with default concurrency (6 streams)
+    // caps total extra credit to 512 KiB so 5 paused downloads still leave >= 256 KiB for a 6th active download.
+    const oldBudget = 2 * 1024 * 1024;
+    const oldBox = recordingSession(
+      {
+        connectionSendBudget: null,
+        resources: async () => ({
+          meta: { contentType: 'application/octet-stream', size: big.length, name: 'big.bin', sha256: null },
+          bytes: big,
+        }),
+      },
+      { maxBulkStreams: 6 },
+    );
+    const paused: AsyncIterator<Uint8Array>[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const s = await oldBox.session.openResource({
+        kind: 'attachment',
+        burrow: 'b',
+        attachmentId: `att_p${i}`,
+      });
+      const it = s.chunks[Symbol.asyncIterator]();
+      expect((await it.next()).done).toBe(false);
+      expect((await it.next()).done).toBe(false);
+      paused.push(it);
+    }
+    const pausedCredits = oldBox.sent
+      .filter((f): f is Extract<Frame, { type: 'credit' }> => f.type === 'credit')
+      .reduce((acc, f) => acc + f.credit, 0);
+    // Initial credit for 5 streams (1.25 MiB) + extra grants (<= 512 KiB) + consumed chunk-0 refills (5 * 16 KiB)
+    // still leaves at least 256 KiB of the old 2 MiB send budget for the 6th stream.
+    expect(5 * 256 * 1024 + pausedCredits - 5 * 16 * 1024).toBeLessThanOrEqual(oldBudget - 256 * 1024);
+    const active = await oldBox.session.openResource({
+      kind: 'attachment',
+      burrow: 'b',
+      attachmentId: 'att_active6',
+    });
+    let activeBytes = 0;
+    for await (const chunk of active.chunks) activeBytes += chunk.byteLength;
+    expect(activeBytes).toBe(big.length);
+    for (const it of paused) await it.return?.();
   });
 
   it('reads a backup file once: a box at minor 7 takes it without the whole sha256 (CT-1695)', async () => {

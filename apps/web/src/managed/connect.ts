@@ -65,7 +65,7 @@ export function realEnvironment(controlUrl: string): ManagedEnvironment {
   // Local storage is reached when a token is read or written: reaching it may throw (storage turned off, a sandboxed
   // frame), and the page must still start; the control client keeps a token it can't store for this page (AP-594).
   const control = createHttpControl(controlUrl, { tokens: storageTokenStore(() => window.localStorage) });
-  const secure = secureChannelPort();
+  const secure = secureChannelPort({ receiveWindowBytes: 4 * 1024 * 1024 });
   return {
     control,
     connector: (t) => {

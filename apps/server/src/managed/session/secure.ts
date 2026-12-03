@@ -11,6 +11,8 @@ import { nodeNoiseCrypto } from '@whombat/secure-channel/node';
 import type { SecureMessageChannel, SecureResponder } from '../ports';
 
 export const HANDSHAKE_TIMEOUT_MS = 10_000;
+/** Server-side Noise receive window: Node ws supports pause/resume, so 4 MiB keeps high-RTT uploads full. */
+const SERVER_NOISE_RECEIVE_WINDOW_BYTES = 4 * 1024 * 1024;
 
 export function secureResponder(identity: Identity): SecureResponder {
   return async (stream: ByteStream): Promise<SecureMessageChannel> => {
@@ -23,7 +25,12 @@ export function secureResponder(identity: Identity): SecureResponder {
       timer.unref?.();
     });
     const connection = await Promise.race([
-      acceptResponder({ stream, identity, crypto: nodeNoiseCrypto }),
+      acceptResponder({
+        stream,
+        identity,
+        crypto: nodeNoiseCrypto,
+        limits: { receiveWindowBytes: SERVER_NOISE_RECEIVE_WINDOW_BYTES },
+      }),
       timeout,
     ]).finally(() => clearTimeout(timer));
     const bytes = secureByteStream(connection);

@@ -76,6 +76,8 @@ function constants(pkg: GoPackage): string {
     block('The direct listener (HE-50, CT-1250).');
     str('DirectPath', protocol.DIRECT_PATH);
     str('DirectSubprotocol', protocol.DIRECT_SUBPROTOCOL);
+    str('DirectSubprotocolV2Interactive', protocol.DIRECT_SUBPROTOCOL_V2_INTERACTIVE);
+    str('DirectSubprotocolV2Bulk', protocol.DIRECT_SUBPROTOCOL_V2_BULK);
     for (const [k, v] of Object.entries(protocol.DIRECT_CLOSE)) num(`DirectClose${goName(k)}`, v);
     block('Admission tickets.');
     str('AdmissionTyp', protocol.ADMISSION_TYP);

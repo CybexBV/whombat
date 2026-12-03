@@ -125,7 +125,7 @@ decision gets a row in the section it belongs to.
 | LUN-01…LUN-07 | A Link box sends its channel with its check-in, and control nudges it to read a newer release at once. (`link-update-nudge.md`) | `docs/decisions/link-update-nudge.md` |
 | HE-50, HE-51 | **The direct connection**: the same Noise session over the local network or Tailscale; the box serves its own page there, only over HTTPS (DC-20). (`direct-connection.md`) |
 | TN-01…TN-07 | The agent reaches everything on the person's tailnet. (`tailnet-reach.md`) |
-| OS-01…OS-08 | Opening the app stays bounded and starts on intent. (`open-speed.md`, `docs/app/decisions/open-speed.md`) |
+| OS-01…OS-14 | Opening stays bounded, resumes door/relay TLS, skips direct hello via v2, prefers LAN on mobile, and aligns bulk frames/windows. (`open-speed.md`, `docs/app/decisions/open-speed.md`) |
 | BX-01…BX-10 | **No recovery kit at the claim; the box's screen lets a device in** with six letters and the claim's CPace exchange. (`signin-at-box.md`) |
 | PK-* | **Passkeys** open a Whombat on a new device, verified by the Whombat itself. (`passkeys.md`) |
 | OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box. (`own-address.md`) |

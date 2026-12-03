@@ -181,6 +181,8 @@ export class SessionEndpoint {
     const identity = await this.runtime.trust.identify(
       channel.remotePeerId,
       bytesToHex(channel.remotePublicKey),
+      undefined,
+      { recordSeen: false },
     );
     const unenrolled = !identity.endpoint && !identity.revoked;
     const door = meta.network === 'door';

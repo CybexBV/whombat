@@ -1,4 +1,9 @@
-import { DIRECT_CLOSE, DIRECT_SUBPROTOCOL } from '@whombat/protocol/direct';
+import {
+  DIRECT_CLOSE,
+  DIRECT_SUBPROTOCOL,
+  DIRECT_SUBPROTOCOL_V2_BULK,
+  DIRECT_SUBPROTOCOL_V2_INTERACTIVE,
+} from '@whombat/protocol/direct';
 import type { DirectRoute } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { ByteStreamLike, RelaySocket, SecureChannelPort, SecureConnectionLike } from './connector';
@@ -23,22 +28,37 @@ const tailnet: DirectRoute = {
 };
 
 /** What answers at each socket URL: the box (with its PeerId), a close code, or nothing at all. */
-type Answer = { peer: string } | { close: number } | 'silent';
+type Answer = { peer: string; v2?: boolean } | { close: number } | 'silent';
 
 /** A direct listener per URL, scripted. */
 function network(answers: Record<string, Answer>) {
-  const opened: { url: string; protocol: string; sent: string[]; closed: () => boolean }[] = [];
+  const opened: {
+    url: string;
+    protocols: string[];
+    protocol: string;
+    sent: string[];
+    closed: () => boolean;
+  }[] = [];
   class Socket implements RelaySocket {
     readyState = 0;
     binaryType = 'blob';
+    protocol = '';
     listeners = new Map<string, Set<(e: unknown) => void>>();
     sent: string[] = [];
     constructor(
       readonly url: string,
-      readonly protocol: string,
+      offered: string | string[],
     ) {
-      opened.push({ url, protocol, sent: this.sent, closed: () => this.readyState === 3 });
+      const protocols = Array.isArray(offered) ? offered : [offered];
       const answer = answers[url] ?? 'silent';
+      const chosen =
+        answer !== 'silent' && 'peer' in answer && answer.v2
+          ? (protocols.find((p) => p.startsWith('whombat-direct.v2.')) ?? DIRECT_SUBPROTOCOL)
+          : protocols.includes(DIRECT_SUBPROTOCOL)
+            ? DIRECT_SUBPROTOCOL
+            : '';
+      this.protocol = chosen;
+      opened.push({ url, protocols, protocol: chosen, sent: this.sent, closed: () => this.readyState === 3 });
       if (answer === 'silent') return;
       queueMicrotask(() => {
         if ('close' in answer) return this.emit('close', { code: answer.close });
@@ -111,7 +131,7 @@ function network(answers: Record<string, Answer>) {
     },
     secureByteStream: () => plain,
   };
-  return { opened, secure, socket: (url: string, protocol: string) => new Socket(url, protocol) };
+  return { opened, secure, socket: (url: string, protocol: string | string[]) => new Socket(url, protocol) };
 }
 
 const request = () => ({ class: 'interactive' as const, signal: new AbortController().signal });
@@ -131,7 +151,7 @@ function until(check: () => boolean, ms = 2000): Promise<void> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('the direct connector (AP-5302)', () => {
-  it('says hello on the direct subprotocol and opens the session with the box pinned', async () => {
+  it('offers v2 and falls back to v1 hello/welcome on an older box, with the box pinned', async () => {
     const net = network({ [lan.socket]: { peer: BOX } });
     const used: DirectRoute[] = [];
     const c = createDirectConnector({
@@ -143,9 +163,31 @@ describe('the direct connector (AP-5302)', () => {
       onRoute: (r) => used.push(r),
     });
     await expect(c.connect(request())).resolves.toBeDefined();
-    expect(net.opened[0]).toMatchObject({ url: lan.socket, protocol: DIRECT_SUBPROTOCOL });
+    expect(net.opened[0]).toMatchObject({
+      url: lan.socket,
+      protocols: [DIRECT_SUBPROTOCOL_V2_INTERACTIVE, DIRECT_SUBPROTOCOL],
+      protocol: DIRECT_SUBPROTOCOL,
+    });
     expect(JSON.parse(net.opened[0]?.sent[0] ?? '{}')).toEqual({ t: 'hello', v: 1, class: 'interactive' });
     expect(used).toEqual([lan]);
+  });
+
+  it('skips DirectHello/DirectWelcome when the box negotiates v2', async () => {
+    const net = network({ [lan.socket]: { peer: BOX, v2: true } });
+    const c = createDirectConnector({
+      routes: () => [lan],
+      secure: net.secure,
+      identity: async () => 'me',
+      appliance: { peerId: BOX },
+      socket: net.socket,
+    });
+    await expect(c.connect({ class: 'bulk', signal: new AbortController().signal })).resolves.toBeDefined();
+    expect(net.opened[0]).toMatchObject({
+      url: lan.socket,
+      protocols: [DIRECT_SUBPROTOCOL_V2_BULK, DIRECT_SUBPROTOCOL],
+      protocol: DIRECT_SUBPROTOCOL_V2_BULK,
+      sent: [],
+    });
   });
 
   it('moves on from an address that is silent, refuses, or has another box; then remembers the one that worked', async () => {
@@ -210,6 +252,63 @@ describe('the direct connector (AP-5302)', () => {
       socket: net.socket,
     });
     await expect(none.connect(request())).rejects.toMatchObject({ reason: 'offline' });
+  });
+
+  it('surfaces identity_mismatch when strictIdentity is enabled (box’s own page)', async () => {
+    const net = network({ [tailnet.socket]: { peer: '12D3KooWanother' } });
+    const c = createDirectConnector({
+      routes: () => [tailnet],
+      secure: net.secure,
+      identity: async () => 'me',
+      appliance: { peerId: BOX },
+      socket: net.socket,
+      strictIdentity: true,
+    });
+    await expect(c.connect(request())).rejects.toMatchObject({ reason: 'identity_mismatch' });
+  });
+
+  it('clears the remembered last-working route when networkKey changes', async () => {
+    const net = network({ [lan.socket]: 'silent', [tailnet.socket]: { peer: BOX } });
+    let currentNet = 'cellular|';
+    const c = createDirectConnector({
+      routes: () => (currentNet.startsWith('cellular') ? [tailnet] : [lan, tailnet]),
+      secure: net.secure,
+      identity: async () => 'me',
+      appliance: { peerId: BOX },
+      socket: net.socket,
+      staggerMs: 10,
+      networkKey: () => currentNet,
+    });
+    // On cellular, tailnet works and is remembered.
+    await c.connect(request());
+    expect(net.opened.map((o) => o.url)).toEqual([tailnet.socket]);
+    // Moving to Wi-Fi clears the remembered route so LAN is tried first again.
+    currentNet = 'wifi|192.168.1.42';
+    await c.connect(request());
+    expect(net.opened.slice(1).map((o) => o.url)).toEqual([lan.socket, tailnet.socket]);
+  });
+
+  it('maps v2 post-upgrade rate-limit close (4429) to busy instead of lost', async () => {
+    const net = network({ [tailnet.socket]: { peer: BOX, v2: true } });
+    let openedSocket: (RelaySocket & { emit: (type: string, event: unknown) => void }) | null = null;
+    const c = createDirectConnector({
+      routes: () => [tailnet],
+      secure: {
+        ...net.secure,
+        openInitiator: async () => {
+          openedSocket?.emit('close', { code: DIRECT_CLOSE.rateLimited, reason: 'busy' });
+          throw new Error('stream closed');
+        },
+      },
+      identity: async () => 'me',
+      appliance: { peerId: BOX },
+      socket: (url, protocols) => {
+        const s = net.socket(url, protocols);
+        openedSocket = s as RelaySocket & { emit: (type: string, event: unknown) => void };
+        return s;
+      },
+    });
+    await expect(c.connect(request())).rejects.toMatchObject({ reason: 'busy' });
   });
 });
 
@@ -335,5 +434,32 @@ describe('direct first, the relay after (HE-50)', () => {
     relay.attempts[2]?.fail(new ConnectError('appliance_offline'));
     direct.attempts[2]?.fail(new ConnectError('offline'));
     await expect(third).rejects.toMatchObject({ reason: 'appliance_offline' });
+  });
+
+  it('clears the direct pause immediately when networkKey changes', async () => {
+    let t = 0;
+    let currentNet = 'cellular|';
+    const direct = scripted([new ConnectError('offline'), wire]);
+    const relay = scripted([wire]);
+    const ways: string[] = [];
+    const c = createRoutedConnector({
+      direct,
+      relay,
+      now: () => t,
+      networkKey: () => currentNet,
+      onWay: (w) => ways.push(w),
+    });
+    await c.connect(request());
+    expect(ways).toEqual(['relay']);
+    // Same network inside the 60 s pause: direct is skipped.
+    t = 5_000;
+    await c.connect(request());
+    expect(direct.calls()).toBe(1);
+    // Switching to home Wi-Fi clears the pause immediately.
+    currentNet = 'wifi|192.168.1.42';
+    t = 6_000;
+    await c.connect(request());
+    expect(direct.calls()).toBe(2);
+    expect(ways).toEqual(['relay', 'relay', 'direct']);
   });
 });

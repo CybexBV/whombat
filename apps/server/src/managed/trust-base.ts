@@ -150,6 +150,7 @@ export abstract class TrustBase {
     peerId: string,
     publicKey: string,
     client?: { build: string },
+    options?: { recordSeen?: boolean },
   ): Promise<SessionPrincipal & { revoked: boolean }> {
     const none = { peerId, publicKey, endpoint: null, account: null, authzGeneration: 0 };
     const [endpoint] = await this.db
@@ -163,7 +164,7 @@ export abstract class TrustBase {
     // A removed member's devices were revoked with the removal; one that somehow wasn't is refused all the same.
     const member = isScreenEndpoint(endpoint) ? null : await memberSessionOf(this.db, account.id);
     if (member === 'removed') return { ...none, revoked: true };
-    this.markSeen(endpoint.id, this.now(), client?.build);
+    if (options?.recordSeen !== false) this.markSeen(endpoint.id, this.now(), client?.build);
     return {
       peerId,
       publicKey,
