@@ -1,3 +1,4 @@
+// i18n-ignore-file: Finance fixture model names and test data
 /**
  * Fixture handlers for Finance AI reading (`finance.aiReadingModels`, `finance.aiReadingSet`,
  * `finance.dossiersReadWithAi`), kept in a separate file so `financeFixtures.ts` stays under the line cap.

@@ -327,6 +327,7 @@ describe('the assistant’s tools (AG-18)', () => {
       // The owner's books, in their own turns while Finance is on; every act on their card (Whombat finance.md).
       'finance_bank_act',
       'finance_bank_lines',
+      'finance_document_report',
       'finance_document_text',
       'finance_dossier',
       'finance_dossier_act',
