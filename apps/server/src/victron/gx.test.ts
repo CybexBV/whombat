@@ -504,13 +504,47 @@ describe('controls', () => {
       setControl(reverting, list, { control: 'relay', which: 2 }, false, { settleMs: 20 }),
     ).rejects.toThrow(WENT_BACK_TEXT);
     expect(gx.word(100, 'system', at)).toBe(1);
+    // Unread a moment later, it may have gone back unseen: not reported as switched.
+    put(system, '/Relay/1/State', 1);
+    let readsAfter = -1;
+    const dropping: ModbusLink = {
+      read: async (unit, address, count) => {
+        if (readsAfter >= 0 && unit === 100 && address === at && ++readsAfter === 2)
+          throw new ModbusError('closed', 'gone');
+        return link.read(unit, address, count);
+      },
+      write: async (unit, address, values) => {
+        await link.write(unit, address, values);
+        if (unit === 100 && address === at) readsAfter = 0;
+      },
+    };
+    expect(
+      await setControl(dropping, list, { control: 'relay', which: 2 }, false, { settleMs: 20 }),
+    ).toMatchObject({ taken: false, after: null });
     // One that stays as switched is reported so.
+    put(system, '/Relay/1/State', 1);
     expect(
       await setControl(link, list, { control: 'relay', which: 2 }, false, { settleMs: 20 }),
     ).toMatchObject({
       taken: true,
       after: false,
     });
+  });
+
+  it('leaves relay 1 alone while a connected genset the GX lost is still listed', async () => {
+    gx.devices.splice(gx.devices.indexOf(deviceOf('generator')), 1);
+    // Its link dropped: unit 1 no longer answers as a generator, but relay 1 may still be wired to start it.
+    const lost = {
+      ...list,
+      devices: [
+        ...list.devices.filter((d) => d.service !== 'generator'),
+        { unit: 1, service: 'generator', name: 'Genset' },
+      ],
+    };
+    await expect(setControl(link, lost, { control: 'relay', which: 1 }, true)).rejects.toThrow(
+      RELAY_GENERATOR_TEXT,
+    );
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
   });
 
   it('acts on a device the call doesn’t name only while no other of its kind is listed', async () => {
@@ -521,6 +555,14 @@ describe('controls', () => {
     await expect(
       setControl(link, more, { control: 'ev_charging', unit: charger.unit }, false, { settleMs: 0 }),
     ).resolves.toMatchObject({ taken: true });
+    // The GX's own generator start/stop too, while a connected genset's is listed at unit 1.
+    const gensets = {
+      ...list,
+      devices: [...list.devices, { unit: 1, service: 'generator', name: 'Genset' }],
+    };
+    const wrote = gx.requests.filter((r) => r.fc === 6 || r.fc === 16).length;
+    await expect(setControl(link, gensets, { control: 'generator' }, true)).rejects.toThrow(/unit 1\b/);
+    expect(gx.requests.filter((r) => r.fc === 6 || r.fc === 16).length).toBe(wrote);
   });
 
   it('asks again just before writing whether ESS is still its to change, and once more after', async () => {

@@ -418,8 +418,8 @@ export const PHRASES = splitPairs({
   'phrase.victronLockUntold': ['Look again in a moment', 'Kijk zo nog eens'],
   'phrase.victronLockManual': ['Only in Manual mode', 'Alleen in handmatige modus'],
   'phrase.victronWentBack': [
-    'It switched back by itself straight away, so something else switches it (a relay set to work by temperature, tank level or an alarm, for example). Set it to Manual in its settings to switch it by hand.',
-    'Hij schakelde meteen vanzelf terug, dus iets anders schakelt hem (bijvoorbeeld een relais dat op temperatuur, tankniveau of een alarm werkt). Zet hem in zijn instellingen op handmatig om hem zelf te schakelen.',
+    'It switched straight back by itself: something switches it on its own (a rule for temperature, tank level or an alarm, for example). Check what the relay is set to do before changing it.',
+    'Hij schakelde meteen vanzelf terug: iets schakelt hem zelf (bijvoorbeeld een regel voor temperatuur, tankniveau of een alarm). Kijk eerst waarvoor het relais is ingesteld voordat je het verandert.',
   ],
   'phrase.victronChargerManual': [
     'The charger sets its own current outside Manual mode: switch it to Manual to change the current.',

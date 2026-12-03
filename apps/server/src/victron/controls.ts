@@ -462,7 +462,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     ).catch(() => new Map<VictronRegister, number[]>());
     const relays = [1, 2].filter((which) => regOf('system', `/Relay/${which - 1}/State`, words));
     // Asked now, not from the kept list: relay 1 may have been given to the generator since the last scan.
-    const relayOne = relays.includes(1) ? await relayOneLock(link) : null;
+    const relayOne = relays.includes(1) ? await relayOneLock(link, list) : null;
     for (const which of relays) {
       const path = `/Relay/${which - 1}/State`;
       const reg = regOf('system', path, words);
@@ -591,7 +591,7 @@ function deviceEssLock(mode: number | null): string | null {
 }
 
 /** Why relay 1 can't be switched by hand now, asked of the GX, or null. */
-async function relayOneLock(link: ModbusLink): Promise<string | null> {
+async function relayOneLock(link: ModbusLink, list: GxDevices): Promise<string | null> {
   // The GX's own generator start/stop (unit 100) exists only while relay 1 is set to start the generator, and a
   // connected genset's start/stop (unit 1) may use relay 1 as its helper relay: switching that relay by hand could start
   // or stop it, so it goes through the generator control instead.
@@ -603,6 +603,10 @@ async function relayOneLock(link: ModbusLink): Promise<string | null> {
   );
   if (genset === true) return RELAY_GENERATOR_TEXT;
   if (genset === 'failed') return RELAY_UNKNOWN_TEXT;
+  // A connected genset the GX lost (its link dropped) leaves unit 1, but relay 1 may still be wired to start it: while
+  // the list holds its start/stop, missing or not, the relay stays alone (a new scan forgets one that is gone).
+  if (list.devices.some((d) => d.service === 'generator' && d.unit === GENSET_UNIT))
+    return RELAY_GENERATOR_TEXT;
   const generator = await answersAs(link, GX_UNIT, 'generator').catch(() => null);
   if (generator === false) return null;
   return generator ? RELAY_GENERATOR_TEXT : RELAY_UNKNOWN_TEXT;
@@ -614,7 +618,7 @@ const TAKEN_OVER_TEXT =
 
 /** Said of a relay that switched back by itself straight after the change. */
 export const WENT_BACK_TEXT =
-  'It switched back by itself straight away, so something else switches it (a relay set to work by temperature, tank level or an alarm, for example). Set it to Manual in its settings to switch it by hand.';
+  'It switched straight back by itself: something switches it on its own (a rule for temperature, tank level or an alarm, for example). Check what the relay is set to do before changing it.';
 
 /**
  * How long a relay's change must stay before it counts. A relay's function isn't readable over Modbus, and one the GX
@@ -896,9 +900,7 @@ export async function setControl(
   // A call that names no device acts on the only one of its kind, and only while the list holds no other: one missing
   // now (or without this control) may be the one the call was asked about.
   const others =
-    target.unit === undefined && c.unit !== GX_UNIT
-      ? list.devices.filter((d) => d.service === c.service && d.unit !== c.unit)
-      : [];
+    target.unit === undefined ? list.devices.filter((d) => d.service === c.service && d.unit !== c.unit) : [];
   if (others.length > 0)
     throw new ConnectionArgumentError(
       `Say which: ${where(c)}; ${others.map((d) => `${d.name} (unit ${d.unit}, ${d.service})`).join('; ')} (pass unit).`,
@@ -952,7 +954,7 @@ export async function setControl(
   // asked again just before the write.
   const lockNow =
     (await writeLock(link, c.unit, c.service, c.path)) ??
-    (c.control === 'relay' && c.which === 1 ? await relayOneLock(link) : null) ??
+    (c.control === 'relay' && c.which === 1 ? await relayOneLock(link, list) : null) ??
     (c.service === 'evcharger' ? await chargerLock(link, c.unit, c.control) : null);
   if (lockNow) throw new VictronError('refused', lockNow);
   // Already so, read exactly in this session: nothing is written.

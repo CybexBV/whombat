@@ -297,7 +297,8 @@ async function held(
 ): Promise<WriteCheck> {
   await new Promise((resolve) => setTimeout(resolve, holdMs));
   const again = await link.read(unit, address, now.length).catch(() => null);
-  // Unread then, what showed the change stands.
-  if (!again || taken(again)) return { now: again ?? now, taken: true };
+  // Unread then, it may have gone back unseen: the outcome isn't known.
+  if (!again) return { now: null, taken: false };
+  if (taken(again)) return { now: again, taken: true };
   return { now: again, taken: false, wentBack: true };
 }
