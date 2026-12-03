@@ -387,14 +387,9 @@ export const FinanceAdministrationFacts = z.object({
   fiscalYearStartMonth: z.number().int().min(1).max(12).optional().describe('1 is January (the default)'),
   startDate: Day.optional().describe('First day Whombat keeps these books; today when left out'),
   vatPeriod: VatPeriod.optional().describe('quarter when left out'),
-  formKind: FormKind.nullable().optional().describe('Legal form: bv, eenmanszaak or other'),
-  vatFiling: VatFiling.nullable()
-    .optional()
-    .describe('How it files VAT: returns, mixed, unity (fiscale eenheid), kor or exempt'),
-  vatCashScheme: z
-    .boolean()
-    .optional()
-    .describe('Only true when the tax office lets this business count VAT by payment date (kasstelsel)'),
+  formKind: FormKind.nullable().optional(),
+  vatFiling: VatFiling.nullable().optional().describe('unity = fiscale eenheid'),
+  vatCashScheme: z.boolean().optional().describe('kasstelsel (VAT by payment date)'),
   officialFiler: OfficialFiler.optional().describe('Who files: accountant when left out'),
 });
 export type FinanceAdministrationFacts = z.infer<typeof FinanceAdministrationFacts>;
