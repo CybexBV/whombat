@@ -6,6 +6,7 @@
  */
 import {
   type DossierKind,
+  type DossierStatus,
   type FieldEvidence,
   FinanceAdministrationId,
   FinanceDossierActBody,
@@ -50,6 +51,7 @@ import {
 } from './plan';
 import { closeQuestions, openQuestionsOf } from './questions';
 import { saveDossier } from './save';
+import { areTwins, isSameKindNumberedTwin, NOT_LIVE_DOSSIER_STATUSES, recordAcceptedTwinPair } from './twins';
 import { type DossierRow, isSetAside, toFinanceDossier } from './views';
 
 /** The dossier, locked for this change, or not found. */
@@ -501,8 +503,24 @@ export const financeActOnDossier = financeCommand({
           return toFinanceDossier(tx, saved.row);
         }
         await letDraftGo(tx, ctx, row, ownerId);
+        // Record the accepted twin pair before re-checking twins or planning again (also when *Duplicate* already
+        // closed the question, or on *Reopen*). Never overrides two numbered documents of the same kind.
+        if (row.status === 'duplicate' && row.duplicateOf) {
+          const [target] = await tx
+            .select()
+            .from(financeDossiers)
+            .where(and(eq(financeDossiers.id, row.duplicateOf), eq(financeDossiers.burrowId, ctx.burrow.id)));
+          if (
+            target &&
+            !NOT_LIVE_DOSSIER_STATUSES.includes(target.status as DossierStatus) &&
+            areTwins(row, target) &&
+            !isSameKindNumberedTwin(row, target)
+          ) {
+            await recordAcceptedTwinPair(tx, ctx, row, target);
+          }
+        }
         const twin = row.status === 'duplicate' ? await liveTwin(tx, row) : null;
-        if (twin)
+        if (twin && isSameKindNumberedTwin(row, twin))
           throw financeError(
             'duplicate_number',
             'Another invoice here has the same supplier and number. Change the number first.',
@@ -515,6 +533,7 @@ export const financeActOnDossier = financeCommand({
           { promote: input.action === 'not_duplicate', duplicates: 'recheck' },
           null,
         );
+        if (saved.row.status !== 'duplicate') await linkWaitingCreditNotes(tx, ctx, saved.row);
         return toFinanceDossier(tx, saved.row);
       }
       case 'link': {

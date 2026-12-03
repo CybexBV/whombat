@@ -60,6 +60,7 @@ import { fiscalYearMonths, fiscalYearOf } from './dates';
 import { SALES_KINDS, toFinanceDossierSummary, toFinanceQuestion } from './documents/views';
 import { afterPage, encodePage } from './imports/paging';
 import { generalLedger, inSnapshot } from './reports/balances';
+import { maskAccount } from './roles';
 import { type AdministrationRow, toFinanceAccount, toFinanceBankAccount, toFinancePeriod } from './views';
 
 /** An administration of the burrow, or `not_found`. */
@@ -614,6 +615,7 @@ export async function listAccounts(
   admin: AdministrationRow,
   today: string,
   query: { active?: boolean | undefined; cursor?: string | undefined; limit: number },
+  protocolMinor?: number,
 ): Promise<{ accounts: FinanceAccount[]; nextCursor: string | null }> {
   const open = and(
     or(isNull(financeAccounts.activeFrom), lte(financeAccounts.activeFrom, today)),
@@ -633,7 +635,7 @@ export async function listAccounts(
     .limit(query.limit + 1);
   const page = rows.slice(0, query.limit);
   return {
-    accounts: page.map(toFinanceAccount),
+    accounts: page.map((a) => maskAccount(toFinanceAccount(a), protocolMinor)),
     nextCursor: rows.length > query.limit ? (page.at(-1)?.code ?? null) : null,
   };
 }
@@ -695,6 +697,7 @@ export async function ledgerOf(
   db: Db,
   admin: AdministrationRow,
   query: { accountCode: string; from: string; to: string; cursor?: string | undefined; limit: number },
+  protocolMinor?: number,
 ) {
   const span = {
     from: query.from,
@@ -711,7 +714,7 @@ export async function ledgerOf(
     return generalLedger(snapshot, admin, account, span, dossiersOfEntries);
   });
   return {
-    account: page.account,
+    account: maskAccount(page.account, protocolMinor),
     opening: page.opening,
     rows: page.rows.map(({ entryDescription: _, ...row }) => row),
     nextCursor: page.nextCursor,

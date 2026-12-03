@@ -8,6 +8,7 @@ import {
   type FinanceProposal,
   type ProposalItemInfo,
 } from '@whombat/core';
+import { invoiceNumberOfRef } from '@whombat/core/finance';
 
 export type FinanceTranslate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -46,6 +47,8 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate): st
       return t('fin.look.fee_names_party', { party: reason.partyName });
     case 'other_counterparty_iban':
       return t('fin.look.other_counterparty_iban', { party: reason.counterpartyName });
+    case 'pending_twin':
+      return t('fin.look.pending_twin');
   }
 }
 
@@ -66,8 +69,8 @@ export function bankLineNoteText(note: BankLineNote, lineAmount: number, t: Fina
 /** The invoice number a draft's lines settle: the draft's own, else the open item one of its lines names. */
 export function draftPaidInvoice(proposal: Pick<FinanceProposal, 'invoiceNumber' | 'lines'>): string | null {
   if (proposal.invoiceNumber) return proposal.invoiceNumber;
-  const ref = proposal.lines.find((l) => l.itemRef)?.itemRef;
-  return ref ? ref.slice(ref.indexOf(':') + 1) || null : null;
+  // A document without a number has a `~` key, which names no number.
+  return invoiceNumberOfRef(proposal.lines.find((l) => l.itemRef)?.itemRef);
 }
 
 /**

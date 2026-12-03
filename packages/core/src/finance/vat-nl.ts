@@ -302,25 +302,41 @@ export function vatItemsFromAmount<Ref>(input: {
 /** What the return needs to know of a ledger line's account. */
 export interface VatAccountFacts {
   type: AccountType;
-  role: AccountRole | null;
+  role: AccountRole | (string & {}) | null;
 }
 
-const VAT_ACCOUNT_ROLES: ReadonlySet<AccountRole> = new Set([
+const VAT_ACCOUNT_ROLES: ReadonlySet<string> = new Set([
   'vat_receivable',
   'vat_payable',
   'vat_reverse_charge',
 ]);
 
 /**
+ * Role names the next Finance release brings that are never a purchase base or reverse-charge purchase. Kept as text
+ * here before `AccountRole` carries them so a box rolled back to this runtime reads them the same way.
+ */
+export const FUTURE_NON_PURCHASE_ROLES = [
+  'transit',
+  'vat_settlement',
+  'vpb_payable',
+  'private_withdrawals',
+  'private_deposits',
+] as const;
+
+const FUTURE_NON_PURCHASE_ROLE_SET: ReadonlySet<string> = new Set(FUTURE_NON_PURCHASE_ROLES);
+
+/**
  * Whether the return counts a line with a VAT code on this account as a purchase's base: an expense or asset account
- * that isn't a VAT account or the bank, debit or credit alike (money back lowers the base). Posting holds a line under
- * reverse charge to this same rule (`reverseChargeMisfits`), so whatever moves 2a, 4a or 4b carries its own VAT.
+ * that isn't a VAT account, the bank or one of the non-purchase roles, debit or credit alike (money back lowers the
+ * base). Posting holds a line under reverse charge to this same rule (`reverseChargeMisfits`), so whatever moves 2a,
+ * 4a or 4b carries its own VAT.
  */
 export function isPurchaseBaseAccount(account: VatAccountFacts): boolean {
   return (
     (account.type === 'expense' || account.type === 'asset') &&
     account.role !== 'bank' &&
-    !(account.role && VAT_ACCOUNT_ROLES.has(account.role))
+    !(account.role && VAT_ACCOUNT_ROLES.has(account.role)) &&
+    !(account.role && FUTURE_NON_PURCHASE_ROLE_SET.has(account.role))
   );
 }
 

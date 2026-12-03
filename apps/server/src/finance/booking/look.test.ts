@@ -13,6 +13,7 @@ import { isBankBooking } from '../ledger/problems';
 import { isManualHandWork } from './drafts';
 import {
   evaluateDraftLook,
+  filterDraftLookReasons,
   type LookBankAccount,
   type LookBankLine,
   type LookDraft,
@@ -399,6 +400,57 @@ describe('evaluateDraftLook', () => {
       refuses: true,
       reasons: [{ code: 'draft_outdated' }],
     });
+
+    const withBookedTwin = makeSnapshot({
+      dossiers: new Map([
+        [
+          DOSSIER_1,
+          {
+            id: DOSSIER_1,
+            adminId: ADMIN,
+            status: 'proposed',
+            kind: 'receipt',
+            counterpartyId: CP_1,
+            relatedDossierId: null,
+            hasOpenQuestion: false,
+            creditItem: null,
+            bookedTwinId: 'fds_booked_twin',
+            pendingTwinId: null,
+          },
+        ],
+      ]),
+    });
+    expect(evaluateDraftLook(dossierDraft, withBookedTwin)).toEqual({
+      refuses: true,
+      reasons: [{ code: 'draft_outdated' }],
+    });
+
+    const withPendingTwin = makeSnapshot({
+      dossiers: new Map([
+        [
+          DOSSIER_1,
+          {
+            id: DOSSIER_1,
+            adminId: ADMIN,
+            status: 'proposed',
+            kind: 'receipt',
+            counterpartyId: CP_1,
+            relatedDossierId: null,
+            hasOpenQuestion: false,
+            creditItem: null,
+            bookedTwinId: null,
+            pendingTwinId: 'fds_pending_twin',
+          },
+        ],
+      ]),
+    });
+    const pendingOut = evaluateDraftLook(dossierDraft, withPendingTwin);
+    expect(pendingOut).toEqual({
+      refuses: false,
+      reasons: [{ code: 'pending_twin', twinDossierId: 'fds_pending_twin' }],
+    });
+    expect(filterDraftLookReasons(pendingOut.reasons, 37)).toEqual([]);
+    expect(filterDraftLookReasons(pendingOut.reasons, 38)).toEqual(pendingOut.reasons);
   });
 
   it('property: `refuses` matches `checkDraftFits` across 400 generated drafts and items (reservation note excluded)', () => {

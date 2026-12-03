@@ -15,7 +15,7 @@ import type {
   ProposalItemInfo,
   ProposalProblem,
 } from '@whombat/core';
-import { FINANCE_GUARDS_MINOR } from '@whombat/protocol/session';
+import { FINANCE_GUARDS_MINOR, FINANCE_NUMBERLESS_MINOR } from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
@@ -148,7 +148,11 @@ export function toFinanceProposal(
           edited: row.edited,
           ...(look
             ? {
-                lookReasons: [...look.reasons],
+                // A twin still waiting is a reason only apps that know numberless documents can read.
+                lookReasons:
+                  protocolMinor === undefined || protocolMinor >= FINANCE_NUMBERLESS_MINOR
+                    ? [...look.reasons]
+                    : look.reasons.filter((r) => r.code !== 'pending_twin'),
                 refuses: look.refuses,
                 ...(look.items && look.items.length > 0 ? { items: [...look.items] } : {}),
               }

@@ -216,10 +216,16 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     }
     if (q.reason === 'possible_duplicate' && item.duplicateOf) {
       const of = item.duplicateOf;
-      return row(t('fin.todo.dupLine', { day: day(of.issueDate ?? of.createdAt) }), [
-        { kind: 'duplicate', dossierId: d.id, of: of.id },
-        { kind: 'not_duplicate', dossierId: d.id },
-      ]);
+      const noNumber = !d.invoiceNumber || !of.invoiceNumber;
+      return row(
+        t(noNumber ? 'fin.todo.dupLineNoNumber' : 'fin.todo.dupLine', {
+          day: day(of.issueDate ?? of.createdAt),
+        }),
+        [
+          { kind: 'duplicate', dossierId: d.id, of: of.id },
+          { kind: 'not_duplicate', dossierId: d.id },
+        ],
+      );
     }
   }
   if (q) {

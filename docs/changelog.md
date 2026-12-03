@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Finance: receipts and documents without a number can be paid from the bank too, and a photo and the mailed invoice
+  of the same purchase are caught as one.
 - Finance books bank payments more carefully: it no longer puts a payment on the wrong invoice because of a short
   number, an invoice that is already paid, a move between your own accounts, a payment that bundles several, or a
   shop payment that just says “kosten”. A payment made before its invoice waits for that invoice, and Book all skips

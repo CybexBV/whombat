@@ -395,8 +395,40 @@ function OpenItems({
   if (items.error && !items.data) return <EmptyCard title={t('fin.loadFailed')} />;
   const list = items.data?.items ?? [];
   const day = today();
+  const renderRows = (rows: OpenItem[]) =>
+    rows.map((i) => {
+      const docDate = i.documentDate ?? i.entryDate;
+      const docLabel = i.invoiceNumber ?? (i.documentKind ? t(`fin.kind.${i.documentKind}`) : null);
+      return (
+        <div key={i.itemRef} className={fin.row}>
+          <div className={fin.tx}>
+            <b>{i.counterpartyName ?? t('fin.bank.unknownWho')}</b>
+            <small>{[docLabel, fmt.day(docDate)].filter(Boolean).join(' · ')}</small>
+          </div>
+          <div className={fin.fg}>
+            <b>{fmt.money(i.open, admin.baseCurrency)}</b>
+            {/* What was paid of it, and still when it is due: part paid, the rest is due all the same. */}
+            {i.open !== i.original ? (
+              <small data-part-paid="">
+                {t('fin.rep.partPaid', {
+                  paid: fmt.money(i.original - i.open, admin.baseCurrency),
+                  original: fmt.money(i.original, admin.baseCurrency),
+                })}
+              </small>
+            ) : null}
+            {i.dueDate && daysLate(i.dueDate, day) > 0 ? (
+              <small className={fin.warnText} data-late="">
+                {fmt.tp('fin.rep.late', daysLate(i.dueDate, day))}
+              </small>
+            ) : i.dueDate ? (
+              <small>{t('fin.rep.due', { date: fmt.dayShort(i.dueDate) })}</small>
+            ) : null}
+          </div>
+        </div>
+      );
+    });
   const group = (side: OpenItem['side'], title: string) => {
-    const rows = list.filter((i) => i.side === side);
+    const rows = list.filter((i) => i.side === side && i.documentKind !== 'receipt');
     const total = exactTotal(rows.map((i) => i.open));
     return (
       <section className={fin.card} data-open-items={side}>
@@ -411,36 +443,12 @@ function OpenItems({
         {rows.length === 0 ? (
           <p className={cx(fin.txt, fin.pad, fin.muted)}>{t('fin.rep.noneOpen')}</p>
         ) : null}
-        {rows.map((i) => (
-          <div key={i.itemRef} className={fin.row}>
-            <div className={fin.tx}>
-              <b>{i.counterpartyName ?? t('fin.bank.unknownWho')}</b>
-              <small>{[i.invoiceNumber, fmt.day(i.entryDate)].filter(Boolean).join(' · ')}</small>
-            </div>
-            <div className={fin.fg}>
-              <b>{fmt.money(i.open, admin.baseCurrency)}</b>
-              {/* What was paid of it, and still when it is due: part paid, the rest is due all the same. */}
-              {i.open !== i.original ? (
-                <small data-part-paid="">
-                  {t('fin.rep.partPaid', {
-                    paid: fmt.money(i.original - i.open, admin.baseCurrency),
-                    original: fmt.money(i.original, admin.baseCurrency),
-                  })}
-                </small>
-              ) : null}
-              {i.dueDate && daysLate(i.dueDate, day) > 0 ? (
-                <small className={fin.warnText} data-late="">
-                  {fmt.tp('fin.rep.late', daysLate(i.dueDate, day))}
-                </small>
-              ) : i.dueDate ? (
-                <small>{t('fin.rep.due', { date: fmt.dayShort(i.dueDate) })}</small>
-              ) : null}
-            </div>
-          </div>
-        ))}
+        {renderRows(rows)}
       </section>
     );
   };
+  const receipts = list.filter((i) => i.documentKind === 'receipt');
+  const receiptsTotal = exactTotal(receipts.map((i) => i.open));
   return (
     <>
       {items.data?.truncated ? (
@@ -452,6 +460,20 @@ function OpenItems({
         {group('receivable', t('fin.rep.owedToYou'))}
         {group('payable', t('fin.rep.youOwe'))}
       </div>
+      {receipts.length > 0 ? (
+        <section className={fin.card} data-open-items="receipts">
+          <div className={fin.ch}>
+            <h3>{t('fin.rep.openReceipts')}</h3>
+            <div className={fin.chRight}>
+              <span>
+                {receipts.length} ·{' '}
+                {receiptsTotal === null ? '—' : fmt.money(receiptsTotal, admin.baseCurrency)}
+              </span>
+            </div>
+          </div>
+          {renderRows(receipts)}
+        </section>
+      ) : null}
     </>
   );
 }

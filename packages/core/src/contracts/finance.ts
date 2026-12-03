@@ -143,6 +143,8 @@ export const FINANCE_ERROR_CODES = [
   'name_taken',
   // A role (other than `bank`) another account of the administration plays already.
   'role_taken',
+  // An account holds a role this version can't see or change: its role and type stay until updated.
+  'role_hidden',
   // A setting that can't change once something is booked (the base currency).
   'in_use',
   // A dossier with a booking draft the owner or the assistant made: reject the draft before changing the dossier.

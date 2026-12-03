@@ -7,6 +7,7 @@ import {
   CHANNEL_ACCESS_SCHEMA,
   DIRECT_AUTOMATIONS_LATER,
   DIRECT_SCHEMA,
+  FINANCE_ROLES_SCHEMA,
   FIND_MY_AUTOMATIONS_LATER,
   FIND_MY_SCHEMA,
   HELPDESK_AUTOMATIONS_LATER,
@@ -20,6 +21,7 @@ import {
   schemaKnowsCareSteps,
   schemaKnowsChannelAccess,
   schemaKnowsDirect,
+  schemaKnowsFinanceRoles,
   schemaKnowsFindMy,
   schemaKnowsHelpdesk,
   schemaKnowsThings,
@@ -408,5 +410,33 @@ describe('help desk automations', () => {
     expect(await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).helpdeskReady()).toBe(
       true,
     );
+  });
+});
+
+describe('Finance’s release-B account roles', () => {
+  const production = { NODE_ENV: 'production' as const, WHOMBAT_RELEASE_ID: NEXT };
+  const update = facts({
+    current: NEXT,
+    lastUpdate: { release: NEXT, from: ME, at: '2026-12-03T06:00:00Z' },
+  });
+  const gate = (schema: string | null) => {
+    const g = new NewerAutomationsGate(production, releases([ME]).lookup, async () => schema);
+    g.follow(() => update);
+    return g;
+  };
+
+  it('wait until the release a box would go back to recorded FINANCE_ROLES_SCHEMA', async () => {
+    expect(FINANCE_ROLES_SCHEMA).toBe('0075_finance_roles_marker');
+    expect(schemaKnowsFinanceRoles('0074_finance_draft_origin')).toBe(false);
+    expect(schemaKnowsFinanceRoles(null)).toBe(false);
+    expect(schemaKnowsFinanceRoles(FINANCE_ROLES_SCHEMA)).toBe(true);
+    expect(schemaKnowsFinanceRoles('0076_later')).toBe(true);
+    expect(await gate('0074_finance_draft_origin').financeRolesReady()).toBe(false);
+    expect(await gate(null).financeRolesReady()).toBe(false);
+    expect(await gate(FINANCE_ROLES_SCHEMA).financeRolesReady()).toBe(true);
+    expect(await gate('0076_later').financeRolesReady()).toBe(true);
+    expect(
+      await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).financeRolesReady(),
+    ).toBe(true);
   });
 });

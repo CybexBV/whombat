@@ -37,6 +37,7 @@ import { isInClosedMonths } from './periods.js';
 import {
   dutchRateCode,
   dutchVatMisfits,
+  FUTURE_NON_PURCHASE_ROLES,
   isPurchaseBaseAccount,
   isReverseCharge,
   partyCountry,
@@ -49,7 +50,7 @@ import {
 export interface BookingAccount {
   code: string;
   type: AccountType;
-  role: AccountRole | null;
+  role: AccountRole | (string & {}) | null;
   activeFrom: FinanceDate | null;
   activeUntil: FinanceDate | null;
 }
@@ -149,12 +150,65 @@ export function signedAmount(line: Pick<ProposalLine, 'debit' | 'credit'>): numb
   return line.debit - line.credit;
 }
 
-/** The key of an open item: the counterparty and the invoice number as compared (`fcp_…:INV2027001`). */
-export function itemRefFor(counterpartyId: string | null, invoiceNumber: string | null): string | null {
+/** Extra inputs for `itemRefFor` when building the key of a dossier's open item. */
+export interface ItemRefOptions {
+  /** The dossier id, used for `<counterpartyId>:~<dossierId>` when the document has no number or `useDossierKey` is set. */
+  dossierId?: string | null;
+  /** True for the side of an accepted cross-kind numbered twin pair that doesn't keep the ordinary key. */
+  useDossierKey?: boolean;
+  /**
+   * A kept `~` key from a reversed posting of this dossier in its current business (when its counterparty is unchanged
+   * and something besides its own booking and reversal is still on the item). Wins even if the document gained a number.
+   */
+  keptTildeKey?: string | null;
+}
+
+/** Whether an item key is a dossier-based `~` key (`<counterpartyId>:~<dossierId>`). */
+export function isDossierItemRef(itemRef: string | null | undefined): boolean {
+  if (!itemRef) return false;
+  const at = itemRef.indexOf(':');
+  return at > 0 && itemRef[at + 1] === '~';
+}
+
+/** The invoice number part of an item key (`fcp_…:INV2027001`), as compared; null for `~` keys and malformed keys. */
+export function invoiceNumberOfRef(itemRef: string | null | undefined): string | null {
+  if (!itemRef) return null;
+  const at = itemRef.indexOf(':');
+  if (at < 0 || at >= itemRef.length - 1) return null;
+  const suffix = itemRef.slice(at + 1);
+  return suffix.startsWith('~') ? null : suffix;
+}
+
+/**
+ * The one key function for every open item:
+ * - No counterparty: null.
+ * - A kept `~` key belonging to `counterpartyId` (rebooking a paid `~` item with the same party): keeps that key.
+ * - `useDossierKey` (secondary side of an accepted cross-kind numbered pair): `<counterpartyId>:~<dossierId>`.
+ * - A normalized invoice number: `<counterpartyId>:<number>`.
+ * - No number, with `dossierId`: `<counterpartyId>:~<dossierId>` (`~` is never kept by `normalizeInvoiceNumber`).
+ * - Always at most 140 characters; opening imports pass no `dossierId` and get null without a number.
+ */
+export function itemRefFor(
+  counterpartyId: string | null,
+  invoiceNumber: string | null,
+  options?: ItemRefOptions,
+): string | null {
+  if (!counterpartyId) return null;
+  const kept = options?.keptTildeKey ?? null;
+  if (kept && kept.length <= 140 && kept.startsWith(`${counterpartyId}:~`)) return kept;
+  const dossierRef = () => {
+    const id = options?.dossierId;
+    if (!id) return null;
+    const ref = `${counterpartyId}:~${id}`;
+    return ref.length <= 140 ? ref : null;
+  };
+  if (options?.useDossierKey) return dossierRef();
   const number = normalizeInvoiceNumber(invoiceNumber);
-  if (!counterpartyId || !number) return null;
-  const ref = `${counterpartyId}:${number}`;
-  return ref.length <= 140 ? ref : null;
+  if (number) {
+    const ref = `${counterpartyId}:${number}`;
+    return ref.length <= 140 ? ref : null;
+  }
+  return dossierRef();
 }
 
 /**
@@ -205,6 +259,12 @@ export interface InvoiceBookingInput {
    * credit note names (that number stays on it as what the document says). Left out, the number decides.
    */
   creditedItemRef?: string | null;
+  /** The dossier id, passed to `itemRefFor` so numberless documents and secondary cross-kind twins open a `~` item. */
+  dossierId?: string | null;
+  /** True for the side of an accepted cross-kind numbered twin pair that opens on its `~` key instead of the number's. */
+  useDossierKey?: boolean;
+  /** A kept `~` key from a reversed posting with a payment still on the item in this business. */
+  keptTildeKey?: string | null;
 }
 
 interface VatGroup {
@@ -287,7 +347,9 @@ function evidencedCountry(
 /**
  * A counterparty's defaults as they apply to one side. A business can buy from and sell to the same counterparty, and
  * it keeps one learned account: an expense account its purchases taught isn't where its sales go, nor a revenue account
- * where its purchases go. Such an account is no default here, and the VAT code learned with it neither.
+ * where its purchases go. An account that plays a role (such as bank, suspense or transit) is never a learned default
+ * either, as `learnDefaults` never learns one. Such an account is no default here, and the VAT code learned with it
+ * neither.
  */
 function defaultsFor(
   counterparty: BookingCounterparty | null,
@@ -296,8 +358,11 @@ function defaultsFor(
 ): BookingCounterparty | null {
   const code = counterparty?.defaultAccountCode;
   if (!counterparty || !code) return counterparty;
-  const type = accounts.find((a) => a.code === code)?.type;
-  const fits = side === 'sale' ? type === 'revenue' : type === 'expense' || type === 'asset';
+  const account = accounts.find((a) => a.code === code);
+  const fits =
+    !!account &&
+    account.role === null &&
+    (side === 'sale' ? account.type === 'revenue' : account.type === 'expense' || account.type === 'asset');
   return fits ? counterparty : { ...counterparty, defaultAccountCode: null, defaultVatCode: null };
 }
 
@@ -370,10 +435,16 @@ export function buildInvoiceProposal(given: InvoiceBookingInput): BookingResult 
   const counterpartyId = input.counterparty?.id ?? null;
   const partyName = input.counterparty?.name ?? (side === 'sale' ? fields.buyer.name : fields.supplier.name);
   const description = describe(partyName, fields.invoiceNumber);
-  const itemNumber =
-    credit && fields.creditedInvoiceNumber ? fields.creditedInvoiceNumber : fields.invoiceNumber;
+  const creditedNumber = credit ? normalizeInvoiceNumber(fields.creditedInvoiceNumber) : null;
+  const itemNumber = creditedNumber ? fields.creditedInvoiceNumber : fields.invoiceNumber;
   const itemRef =
-    credit && input.creditedItemRef ? input.creditedItemRef : itemRefFor(counterpartyId, itemNumber);
+    credit && input.creditedItemRef
+      ? input.creditedItemRef
+      : itemRefFor(counterpartyId, itemNumber, {
+          dossierId: input.dossierId ?? null,
+          useDossierKey: input.useDossierKey ?? false,
+          keptTildeKey: input.keptTildeKey ?? null,
+        });
   if (!itemRef) notes.add('no_item_ref');
   const documentId = input.documentId ?? null;
   // Revenue and VAT due are credits on a sale; expense and input VAT are debits on a purchase.
@@ -988,11 +1059,26 @@ export function buildMemorialLines(lines: readonly MemorialLineInput[], descript
 /** Why the VAT under reverse charge couldn't be added: no rate above 0%, or an account the chart lacks. */
 export type ReverseChargeMissing = 'rate' | 'role:vat_receivable' | 'role:vat_reverse_charge';
 
-const VAT_ROLES: readonly (AccountRole | null)[] = ['vat_receivable', 'vat_payable', 'vat_reverse_charge'];
+const VAT_ROLES: readonly (string | null)[] = ['vat_receivable', 'vat_payable', 'vat_reverse_charge'];
 /** Where the VAT a buyer owes under reverse charge is booked: its own account, else the VAT payable. */
-const DUE_ROLES: readonly (AccountRole | null)[] = ['vat_reverse_charge', 'vat_payable'];
+const DUE_ROLES: readonly (string | null)[] = ['vat_reverse_charge', 'vat_payable'];
 /** Accounts whose lines are never the purchase itself, even on the asset side. */
-const NOT_A_PURCHASE: readonly (AccountRole | null)[] = [...VAT_ROLES, 'bank', 'receivables', 'payables'];
+const NOT_A_PURCHASE: readonly (string | null)[] = [
+  ...VAT_ROLES,
+  'bank',
+  'receivables',
+  'payables',
+  ...FUTURE_NON_PURCHASE_ROLES,
+];
+
+/**
+ * Whether an account is left out of reverse-charge purchase drafting and pairing: the non-purchase roles on every
+ * account type, and `current_account` on any account that isn't an expense.
+ */
+function notAPurchase(account: Pick<BookingAccount, 'type' | 'role'> | undefined): boolean {
+  const role = account?.role ?? null;
+  return NOT_A_PURCHASE.includes(role) || (role === 'current_account' && account?.type !== 'expense');
+}
 
 /** A line's base: the one it keeps, else its own amount. */
 const baseOf = (line: ProposalLine): number => Math.abs(line.vatBase ?? signedAmount(line));
@@ -1006,12 +1092,13 @@ function reverseChargePairs(
   lines: readonly ProposalLine[],
   code: VatCode | null,
   base: number,
-  role: ReadonlyMap<string, AccountRole | null>,
+  accounts: ReadonlyMap<string, Pick<BookingAccount, 'type' | 'role'>>,
 ): { mains: number[]; pairs: { input: number; due: number }[] } {
-  const roleOf = (l: ProposalLine) => role.get(l.accountCode) ?? null;
+  const accountOf = (l: ProposalLine) => accounts.get(l.accountCode);
+  const roleOf = (l: ProposalLine) => accountOf(l)?.role ?? null;
   const vatOf = (l: ProposalLine) => l.vatCode === code && l.vatBase !== null && Math.abs(l.vatBase) === base;
   const at = (keep: (l: ProposalLine) => boolean) => lines.flatMap((l, i) => (keep(l) ? [i] : []));
-  const mains = at((l) => !NOT_A_PURCHASE.includes(roleOf(l)) && l.vatCode === code && baseOf(l) === base);
+  const mains = at((l) => !notAPurchase(accountOf(l)) && l.vatCode === code && baseOf(l) === base);
   const dues = at((l) => DUE_ROLES.includes(roleOf(l)) && vatOf(l));
   const pairs: { input: number; due: number }[] = [];
   for (const input of at((l) => roleOf(l) === 'vat_receivable' && vatOf(l))) {
@@ -1031,12 +1118,12 @@ function reverseChargePairs(
 export function reverseChargePair(
   lines: readonly ProposalLine[],
   index: number,
-  accounts: readonly Pick<BookingAccount, 'code' | 'role'>[],
+  accounts: readonly Pick<BookingAccount, 'code' | 'type' | 'role'>[],
 ): { input: number; due: number } | null {
   const target = lines[index];
   if (!target || !isReverseCharge(target.vatCode)) return null;
-  const role = new Map(accounts.map((a) => [a.code, a.role]));
-  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, baseOf(target), role);
+  const byCode = new Map(accounts.map((a) => [a.code, a]));
+  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, baseOf(target), byCode);
   return pairs[mains.indexOf(index)] ?? null;
 }
 
@@ -1051,7 +1138,7 @@ function isPurchaseLine(
 ): boolean {
   const target = lines[index];
   const account = accounts.find((a) => a.code === target?.accountCode);
-  if (!target || !account || NOT_A_PURCHASE.includes(account.role)) return false;
+  if (!target || !account || notAPurchase(account)) return false;
   const role = new Map(accounts.map((a) => [a.code, a.role]));
   const has = (r: AccountRole) => lines.some((l) => role.get(l.accountCode) === r);
   return (
@@ -1167,28 +1254,28 @@ export function withReverseChargeVat(
   options: { accounts: readonly Pick<BookingAccount, 'code' | 'type' | 'role'>[]; rate?: string | null },
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
   const target = lines[index];
-  const role = new Map(options.accounts.map((a) => [a.code, a.role]));
+  const byCode = new Map(options.accounts.map((a) => [a.code, a]));
   const signed = target ? signedAmount(target) : 0;
   if (!target || !isReverseCharge(target.vatCode) || !isPurchaseLine(lines, index, options.accounts))
     return { ok: true, lines: [...lines] };
   const base = target.vatBase ?? signed;
-  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, Math.abs(base), role);
+  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, Math.abs(base), byCode);
   // Input VAT of this base belongs to a pair of its own code, or to another purchase line of its (domestic) code;
   // anything else is VAT the supplier charged.
   const accounted = (l: ProposalLine, i: number) =>
     isReverseCharge(l.vatCode)
-      ? reverseChargePairs(lines, l.vatCode, Math.abs(base), role).pairs.some((p) => p.input === i)
+      ? reverseChargePairs(lines, l.vatCode, Math.abs(base), byCode).pairs.some((p) => p.input === i)
       : l.vatCode !== null &&
         lines.some(
           (m, j) =>
             j !== index &&
-            !NOT_A_PURCHASE.includes(role.get(m.accountCode) ?? null) &&
+            !notAPurchase(byCode.get(m.accountCode)) &&
             m.vatCode === l.vatCode &&
             baseOf(m) === Math.abs(base),
         );
   const checked = lines.map((l, i) =>
     i !== index &&
-    role.get(l.accountCode) === 'vat_receivable' &&
+    byCode.get(l.accountCode)?.role === 'vat_receivable' &&
     l.vatBase !== null &&
     Math.abs(l.vatBase) === Math.abs(base) &&
     l.vatCode !== 'none' &&

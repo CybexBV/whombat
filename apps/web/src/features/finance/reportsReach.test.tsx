@@ -348,6 +348,53 @@ describe('an open invoice', () => {
     expect(owed.textContent).not.toMatch(/Part paid/);
     expect(owed.textContent).toMatch(/Due /);
   });
+
+  it('puts receipts in their own section and shows numberless documents by kind and date', async () => {
+    const services = fixtureServices({ finance: 'seeded' });
+    const receipt = item({
+      itemRef: 'fcp_shop:~fds_rcpt1',
+      side: 'payable',
+      counterpartyName: 'Coffee Corner',
+      invoiceNumber: null,
+      entryDate: '2026-01-12',
+      documentKind: 'receipt',
+      documentDate: '2026-01-11',
+      original: 1210,
+      open: 1210,
+      dueDate: null,
+    });
+    const bill = item({
+      itemRef: 'fcp_vendor:~fds_inv1',
+      side: 'payable',
+      counterpartyName: 'Vendor B.V.',
+      invoiceNumber: null,
+      entryDate: '2026-01-10',
+      documentKind: 'purchase_invoice',
+      documentDate: '2026-01-09',
+      original: 5000,
+      open: 5000,
+      dueDate: null,
+    });
+    answer(services, {
+      [f.reportsOpenItems.id]: () => ({ items: [bill, receipt], nextCursor: null }),
+    });
+    renderApp(`/finance/reports?report=open&admin=${HOLD}`, services);
+    const payable = await waitFor(() => {
+      const card = document.querySelector('[data-open-items="payable"]');
+      expect(card?.textContent).toContain('Vendor B.V.');
+      return card as HTMLElement;
+    });
+    expect(payable.textContent).toContain('Purchase invoice');
+    expect(payable.textContent).not.toContain('Coffee Corner');
+    expect(payable.textContent).not.toContain('~fds_');
+
+    const receiptsCard = document.querySelector('[data-open-items="receipts"]') as HTMLElement;
+    expect(receiptsCard).not.toBeNull();
+    expect(receiptsCard.textContent).toContain('Receipts without a payment yet');
+    expect(receiptsCard.textContent).toContain('Coffee Corner');
+    expect(receiptsCard.textContent).toContain('Receipt');
+    expect(receiptsCard.textContent).not.toContain('~fds_');
+  });
 });
 
 describe('the comparison’s header', () => {

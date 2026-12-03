@@ -194,6 +194,13 @@ export const FINANCE_MAIL_TRIAL_MINOR = 35;
 export const FINANCE_GUARDS_MINOR = 36;
 
 /**
+ * Session protocol minor (major 5) where documents without a number (receipts and numberless invoices) open items under
+ * `<counterpartyId>:~<dossierId>`, numberless and cross-kind twins are caught and accepted in pairs, and pending twin
+ * drafts carry the `pending_twin` `look` reason. Below it new optional fields and `pending_twin` are left out.
+ */
+export const FINANCE_NUMBERLESS_MINOR = 38;
+
+/**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
  * is on screen (`viewing.set`) and offers what someone hears about a channel (`channels.setNotify`, a channel's
  * `notify`).

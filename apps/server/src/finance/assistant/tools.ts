@@ -315,16 +315,24 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
         }),
       };
     }
-    case 'open_items':
+    case 'open_items': {
+      const openItems = await openItemsOf(db, admin, {
+        at: input.at ?? day,
+        limit,
+        ...(input.side ? { side: input.side } : {}),
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+      });
+      const hasReceipts = openItems.items.some((i) => i.documentKind === 'receipt');
       return {
         report: 'open_items',
-        openItems: await openItemsOf(db, admin, {
-          at: input.at ?? day,
-          limit,
-          ...(input.side ? { side: input.side } : {}),
-          ...(input.cursor ? { cursor: input.cursor } : {}),
-        }),
+        openItems,
+        ...(hasReceipts
+          ? {
+              note: 'Items with documentKind "receipt" are receipts without a payment yet (they may already have been paid in cash or privately), not unpaid bills.',
+            }
+          : {}),
       };
+    }
     case 'vat': {
       if (!input.period) throw badRequest('A VAT return needs period.');
       return { report: 'vat', vat: await vatReport(db, admin, input.period, input.cursor) };

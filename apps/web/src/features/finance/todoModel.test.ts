@@ -128,6 +128,17 @@ describe('a To do row', () => {
       { kind: 'duplicate', dossierId: 'fds_1', of: 'fds_0' },
       { kind: 'not_duplicate', dossierId: 'fds_1' },
     ]);
+    expect(copy.line).toContain('fin.todo.dupLine ');
+    const numberlessCopy = todoRow(
+      item({
+        group: 'choice',
+        question: question('possible_duplicate'),
+        dossier: { ...dossier, kind: 'receipt', invoiceNumber: null },
+        duplicateOf: { ...dossier, id: 'fds_0' },
+      }),
+      ctx,
+    );
+    expect(numberlessCopy.line).toContain('fin.todo.dupLineNoNumber');
     const unnamed = todoRow(
       item({ group: 'choice', question: question('possible_duplicate'), dossier }),
       ctx,
@@ -170,6 +181,23 @@ describe('a To do row', () => {
     expect(row.actions).toEqual([{ kind: 'book', proposal: { id: 'fpp_1', version: 3 } }]);
     expect(row.line).toContain('fin.todo.paysInvoice');
     expect(row.line).toContain('2027-0412');
+    // A ~ key on a payment draft is never displayed as an invoice number.
+    const tildePayment = todoRow(
+      item({
+        group: 'ready',
+        kind: 'draft',
+        bankLine: line({ description: 'Coffee Corner PIN' }),
+        proposal: {
+          ...proposal,
+          invoiceNumber: null,
+          madeBy: 'person',
+          lines: [{ accountCode: '1600', debit: 139150, credit: 0, itemRef: 'fcp_1:~fds_rcpt1' }],
+        } as unknown as FinanceProposal,
+      }),
+      ctx,
+    );
+    expect(tildePayment.line).not.toContain('~fds_rcpt1');
+    expect(tildePayment.line).not.toContain('fin.todo.paysInvoice');
     const held = todoRow(
       item({
         group: 'look',

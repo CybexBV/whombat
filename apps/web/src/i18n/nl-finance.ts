@@ -71,6 +71,8 @@ export const NL_FINANCE = {
   'fin.err.iban_taken': 'Een ander bedrijf heeft deze IBAN al.',
   'fin.err.name_taken': 'Een ander bedrijf heeft deze korte naam al.',
   'fin.err.role_taken': 'Een andere rekening heeft die rol al.',
+  'fin.err.role_hidden':
+    'Deze rekening heeft een rol die deze versie niet kan wijzigen. Werk Whombat of de app eerst bij.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
   'fin.err.has_draft': 'Er staat een conceptboeking voor deze factuur. Wijs het concept eerst af.',
   'fin.err.account_in_closed_month':
@@ -333,6 +335,8 @@ export const NL_FINANCE = {
     'De regels en het totaal op de factuur verschillen. Controleer de bedragen en verbeter ze.',
   'fin.q.possible_duplicate': 'Is dit dubbel?',
   'fin.q.possible_duplicate.line': 'Zelfde leverancier, nummer en bedrag als een factuur die er al is.',
+  'fin.q.possible_duplicate.lineNoNumber':
+    'Zelfde leverancier, bedrag en datum als een document dat er al is.',
   'fin.q.unreadable': 'Dit document is niet te lezen',
   'fin.q.unreadable.line': 'Er staat geen tekst in de pdf. Vul de velden zelf in, of vraag het {assistant}.',
   'fin.q.unknown_vat': 'Welke btw hoort hierbij?',
@@ -344,7 +348,7 @@ export const NL_FINANCE = {
   'fin.q.paid_by_other.lineFrom': '{business} heeft dit betaald. De factuur blijft waar hij is.',
   'fin.q.credit_link': 'Welke factuur verlaagt hij?',
   'fin.q.credit_link.line':
-    'Deze creditnota kan de gekoppelde factuur niet verlagen, of die is al betaald. Vraag {assistant} de juiste te koppelen.',
+    'Deze creditnota kan de gekoppelde factuur niet verlagen, die is al betaald, of het nummer past op twee documenten. Vraag {assistant} de juiste te koppelen, of maak het gecrediteerde nummer leeg in de velden om hem zonder koppeling te boeken.',
   'fin.q.linesTotal': 'regels {lines}, totaal {total}',
   'fin.q.likeOne': 'net als die van {date}',
   'fin.q.emptyTitle': 'Geen vragen',
@@ -453,6 +457,7 @@ export const NL_FINANCE = {
   'fin.rep.ledgerTrail': 'Waar boeking {n} vandaan komt',
   'fin.rep.owedToYou': 'Klanten moeten jou betalen',
   'fin.rep.youOwe': 'Jij moet betalen',
+  'fin.rep.openReceipts': 'Bonnen nog zonder betaling',
   'fin.rep.partPaid': 'Deels betaald · {paid} van {original}',
   'fin.rep.due': 'Vervalt {date}',
   'fin.rep.late': { one: '1 dag te laat', other: '{n} dagen te laat' },
@@ -985,6 +990,9 @@ export const NL_FINANCE = {
   'fin.todo.chooseMenu': 'Kiezen…',
   'fin.todo.private': 'Privé',
   'fin.todo.dupLine': 'Zelfde leverancier, nummer en bedrag als die van {day}. Een kopie?',
+  'fin.todo.dupLineNoNumber': 'Zelfde leverancier, bedrag en datum als die van {day}. Een kopie?',
+  'fin.look.pending_twin':
+    'Er staat nog een document voor deze aankoop klaar om te boeken. Controleer of er één dubbel is.',
   'fin.todo.dupYes': 'Ja, een kopie',
   'fin.todo.dupNo': 'Nee, allebei houden',
   'fin.todo.fieldsLine': 'Kloppen de velden die eruit gelezen zijn?',

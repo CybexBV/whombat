@@ -29,6 +29,7 @@ the web app.
     `financeCommand` and `financeError`;
   - `reads.ts`: the reads the routes and the assistant's tools share (dossiers, a document's text, bank lines,
     accounts, months, the ledger, open items);
+  - `roles.ts`: masking account roles a caller's session minor or this runtime doesn't know, and keeping them on saves;
   - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
   - `archive.ts` and `uploads.ts`, and `shelf.ts`: the archive as Files shows it;
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
@@ -55,6 +56,8 @@ the web app.
   import posted only partly (`finance_opening_gaps`), filled from what earlier imports kept.
   `0074_finance_draft_origin` adds a proposal's `origin`, `edited` and `lines_by` and a bank line's `transaction_count`,
   all expand-only with floors at the baseline.
+  `0075_finance_roles_marker` adds nullable legal-form, VAT-filing, skipped-roles and bank-line `ignored_at` columns
+  and serves as the `runtime_releases` marker (`FINANCE_ROLES_SCHEMA`) for the release gate guarding new account roles.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -92,7 +95,7 @@ A refusal is an `ApiError` with its reason in `details.code`, from `FINANCE_ERRO
 
 | Status | Codes |
 |---|---|
-| 409 | `stale`, `finance_off`, `proposal_problems`, `draft_outdated`, `needs_look`, `bank_line_mismatch`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `in_use`, `has_draft`, `account_in_closed_month`, `no_retained_earnings`, `vat_not_eur`, `import_unfinished` |
+| 409 | `stale`, `finance_off`, `proposal_problems`, `draft_outdated`, `needs_look`, `bank_line_mismatch`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `role_hidden`, `in_use`, `has_draft`, `account_in_closed_month`, `no_retained_earnings`, `vat_not_eur`, `import_unfinished` |
 | 403 | `owner_only` |
 | 413 | `too_large` |
 | 400 | `upload_mismatch` |
@@ -140,7 +143,12 @@ months.
   closed month carries the account's balance: a line on or before the last closed day finds the first closed month
   from it (`account_in_closed_month`, with the `month`). An account a bank account is booked on stays an asset with
   the `bank` role or none, whether or not anything is booked on it (`in_use`, with the `field` and the
-  `bankAccountId`). The VAT return counts none of the bank's lines, so the `bank` role comes to an account no bank
+  `bankAccountId`). Every computation reads each account's stored role; where accounts leave the server (the chart
+  routes, `listAccounts`, `ledgerOf`, `finance_overview` and `finance_report`), `maskAccount` (`roles.ts`) sends as
+  none any role the caller's session minor or this runtime doesn't know (`ACCOUNT_ROLE_MINOR`). On a chart save the
+  route passes the caller's session minor, and `resolveAccountSave` runs before any diff or check: a save sending none
+  keeps a stored role the caller or runtime can't see, while replacing such a role or changing that account's type is
+  refused (`role_hidden`, with `accountCode` and `field`); visible roles clear as normal. The VAT return counts none of the bank's lines, so the `bank` role comes to an account no bank
   account is booked on, or leaves one, only while it holds no posted line the return would read: one with a VAT code
   other than `none` or a VAT base, or any line of revenue (`in_use`, `field` `role`, `vatBooked`, and `bank` saying
   what the change would make it).
@@ -308,24 +316,34 @@ the pages' text and works out the dossier:
    without it (a scan, an invoice without a number) they pair only when the mail holds no other document. The UBL file's fields win
    unless a person set them. When booking already drafted from the PDF's text and that draft is the only proposal,
    the draft is superseded and booking drafts again from the UBL file.
-5. A **credit note's invoice**: the live invoice of the same supplier with the number it names, linked through
-   `related_dossier_id` when exactly one fits. A credit note that came first is linked when its invoice arrives. A
-   dossier that moves to another business keeps its link only while the invoice is in the same one, else takes the
-   invoice its number names there; credit notes in another business stop pointing to an invoice that moved
-   (`documents/save.ts`).
+5. A **credit note's document**: the live invoice (or receipt, for a purchase credit note) of the same supplier with
+   the number it names, linked through `related_dossier_id` when exactly one fits (using the shared candidate query
+   `creditedInvoiceCandidates` in `booking/facts.ts`). A credit note that came first is linked when its invoice or
+   receipt arrives. A dossier that moves to another business keeps its link only while the linked document is in the
+   same one, else takes the document its number names there; credit notes in another business stop pointing to one that
+   moved (`documents/save.ts`).
 
 Each save goes through `documents/save.ts`, which plans the dossier first (`documents/plan.ts`):
 
 - A dossier with a problem is `error` (`needs_review` for a scan) and asks `unreadable`.
-- The oldest live dossier with the same administration, supplier, kind and number is the original. A later one becomes
-  `duplicate`, points to it with `duplicate_of`, and asks `possible_duplicate`. The status is planned before the row
-  is written, so the unique index that keeps one live invoice per number never refuses.
+- **Twins** (`documents/twins.ts`). Live dossiers in the same business and counterparty are compared within a kind
+  group (`purchase_invoice` and `receipt` together; `sales_invoice` and each credit note kind apart): two numbered
+  documents match by normalized number (same-kind or cross-kind); a numbered and a numberless document match when
+  currency, gross total (`totalGross`, else `amountDue`) and issue date all match; two numberless documents are never
+  held as twins. Candidates walk same-kind numbered twins first, then others, oldest first. A match becomes `duplicate`,
+  points to the twin with `duplicate_of`, and asks `possible_duplicate` (a booked document is never marked). The status
+  is planned before the row is written, so the unique index that keeps one live invoice per kind and number never
+  refuses. *Not a duplicate* and *Reopen* on a numberless or cross-kind numbered pair record the accepted pair in
+  `finance_accepted_twin_pairs` (both dossier ids, each one's kind, the compared fields and, for cross-kind numbered
+  pairs, `ordinary_dossier_id`: the side already booked or with a live draft, else stored first) before re-checking
+  twins, so additional look-alikes are answered one by one without rolling back; changing a kind or compared field ends
+  the pair, and same-kind numbered twins still refuse with `duplicate_number`.
 - Otherwise it asks `choose_administration` while it has no administration (it waits in **staging**) or its routing
   asks while it is in one (below), and
   `amounts_mismatch` or `check_fields` when core's checks fail, unless the owner accepted these exact fields. It also
   asks `check_fields` while it has no supplier or customer (a sale whose buyer has no name).
-- A credit note in a business whose link can't settle its invoice safely asks `credit_link` (see *Credit notes* under
-  Drafts from dossiers).
+- A credit note in a business whose link can't settle its document safely, or whose credited number fits two or more
+  live documents of its credited kinds, asks `credit_link` (see *Credit notes* under Drafts from dossiers).
 - With nothing to ask, an administration and a supplier or customer, it becomes `ready`, and `dossiersReady` tells
   booking. After *Reopen* it waits for the owner's *Ready*.
 
@@ -534,8 +552,10 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
   that is its foreign amount at that rate (core's `fxMisfits`); otherwise `unbalanced`. A booking is a bank line's when its
   proposal has a bank line or is of kind `bank`, or a line names a bank line (`isBankBooking`); every check that
   treats a payment differently asks this. It holds back as `vat_review` too what core's `reverseChargeMisfits` finds,
-  for every line the VAT return counts as a purchase's base (an expense or asset account that isn't a VAT account or
-  the bank, debit or credit: core's `isPurchaseBaseAccount`): a purchase line under reverse charge without its input VAT
+  for every line the VAT return counts as a purchase's base (an expense or asset account that isn't a VAT account,
+  the bank or one of core's non-purchase role names `FUTURE_NON_PURCHASE_ROLES`, debit or credit: core's
+  `isPurchaseBaseAccount`; reverse-charge drafting and pairing also leave out `receivables` and `payables` on every
+  type and `current_account` on any account that isn't an expense): a purchase line under reverse charge without its input VAT
   and VAT due pair, with a pair that isn't its Dutch rate of its base (21% or 9% when it names no rate above 0%; in the
   source currency when the pair is kept in it), with a foreign rate, or with a base that is no longer its own amount;
   and VAT under a reverse-charge code that no purchase's pair holds. A foreign purchase's pair that names a foreign
@@ -912,9 +932,9 @@ Finance's parts hand work to each other through `hooks.ts`. After a commit, `dos
 **Drafts from dossiers** (`booking/dossiers.ts`). A ready dossier with an administration gets a draft from core's
 `buildInvoiceProposal`:
 
-- the account is the counterparty's default in that administration, when it fits the side: a revenue account for a
-  sale, an expense or asset account for a purchase. One that doesn't (a supplier the business now sells to) is no
-  default, and neither is the VAT code learned with it;
+- the account is the counterparty's default in that administration, when it fits the side and has no role: a revenue
+  account for a sale, an expense or asset account for a purchase. One that doesn't (a supplier the business now sells
+  to, or an account that took a role) is no default, and neither is the VAT code learned with it;
 - the VAT code is the one the invoice reads, else the code of the Dutch rate it names (or its totals work out to), else
   the counterparty's default there, else that account's own; a stated rate that differs from the counterparty's
   default is `review`, and so is a default that doesn't fit the invoice: a code that charges VAT on an invoice without
@@ -929,15 +949,27 @@ Finance's parts hand work to each other through `hooks.ts`. After a commit, `dos
   Whombat's guess (`placeholder`), so the draft can't be approved until the owner chooses an account and the VAT. A
   difference between the totals too big for rounding goes to suspense marked the same way;
 - a credit note with a negative amount gets no draft: booking turns a credit note's amounts round itself;
-- **credit notes**: a credit note linked to an invoice books its payables or receivables line on that invoice's item
-  (`booking/facts.ts` `creditItem`, core's `creditedItemRef`): the item the invoice's posting opened, or while it isn't
-  booked, the one its number will open. The owner's link wins over the number the credit note names, which stays on it
-  as what the document said; one without a link books on that number. The link must fit: an invoice of the same
-  supplier or customer, kind (bought or sold), business and currency, not set aside (`duplicate`, `not_invoice`,
-  `error`), with one item, and when booked, with at least the credit note open (in the books' currency; in another,
-  anything open) unless the owner's *Ready* answered `credit_link` for that very invoice. Otherwise the documents
-  planner asks `credit_link` and no draft is made. Booking checks again as it drafts: a link that stopped fitting
-  since the credit note was ready plans it again (`saveDossier`), so it asks rather than sit ready without a draft.
+- **open-item keys and rebooking**: every booked invoice or receipt with a counterparty opens an item via core's
+  `itemRefFor` (at most 140 characters). A document without an invoice number, or the non-ordinary side of an accepted
+  cross-kind numbered twin pair, opens `<counterpartyId>:~<dossierId>` (`isDossierItemRef`; `invoiceNumberOfRef` and the
+  web's `paidInvoice` read no number from `~` keys). When a document is reversed and booked again, `keptTildeKey`
+  (`booking/facts.ts`) reads its last reversed posting in its current business and keeps that `~` key only if its
+  counterparty is unchanged and something besides its own postings and their reversals still leaves a non-zero balance
+  on that item in that business (such as a payment), even if the document gains a number; otherwise the key follows the
+  normal rule. `dossierPayment` and `bookedItem` read only the dossier's live draft or unreversed posting in its own
+  business; opening imports pass no dossier id and open no item without a number;
+- **credit notes**: a credit note linked to a document (an invoice, or a receipt for a purchase credit note) books its
+  payables or receivables line on that document's item (`booking/facts.ts` `creditItem`, core's `creditedItemRef`): the
+  item its active posting in this business opened (`bookedItem`), or while unbooked, what `dossierItemRef` will open.
+  The owner's link wins over the number the credit note names, which stays on it as what the document said; an unlinked
+  credit note whose credited number fits two or more live documents (same shared query `creditedInvoiceCandidates`) asks
+  `credit_link` (clearing the credited number lets it book on its own item); one without a link and with fewer than two
+  fits books on the number it names, or on its own number or `~` key when it names nothing. The link must fit: a live
+  document of the same supplier or customer, credited kind, business and currency, with one item, and when booked, with
+  at least the credit note open (in the books' currency; in another, anything open) unless the owner's *Ready* answered
+  `credit_link` for that very document. Otherwise the documents planner asks `credit_link` and no draft is made. Booking
+  checks again as it drafts: a link that stopped fitting plans it again (`saveDossier`), so it asks rather than sit
+  ready without a draft.
 
 The draft is stored with `storeDraftProposal`, made by `rule`, and the dossier becomes `proposed`. A dossier that isn't
 `ready`, or that has a draft the owner or the assistant made, is left alone, so a second run drafts nothing. A ready
@@ -964,14 +996,14 @@ line, in date order:
 2. **Its own administration's item (strong reference or corroborated match).** Core's `bestBankMatch` must be sure: a
    strong reference that names the open item (end-to-end id, payment reference, invoice number; 4-character references
    need the counterparty's IBAN and 5–6-character references need the IBAN or exact amount; uncorroborated references
-   score `weak`), or the counterparty's IBAN with exactly the open amount (numbered receipts, `documentKind === 'receipt'`,
-   match by strong reference only). Before checking IBAN-only matches, other businesses or bank fees, if the line's
+   score `weak`), or the counterparty's IBAN with exactly the open amount (receipts, `documentKind === 'receipt'`,
+   numbered or numberless, match by strong reference only). Before checking IBAN-only matches, other businesses or bank fees, if the line's
    reference hits only a settled item in the last two years on the line's side (`settledItemHit`), matching drafts
    nothing so a duplicate payment never spills onto another invoice. The draft books what the line pays against the
    receivable or payable with the item's `item_ref`; a part payment leaves the rest open. Matching hands on the very
    item that scored, with its administration and side, since two businesses can each have an item with the same
    reference.
-3. **Another administration's item,** on a sure match only (never numbered receipts). The invoice stays where it was
+3. **Another administration's item,** on a sure match only (never receipts). The invoice stays where it was
    booked and the line stays `new` at its own administration. The owner gets the question `paid_by_other` at the
    invoice's administration, naming the bank line (`bankLineId`): on the invoice's dossier when it has one, once while
    it is open, else one open question per bank line. Booking or setting the line aside answers it. This comes before a
@@ -1015,7 +1047,7 @@ the draft's business (`ledger/links.ts`), or the save is `bad_request`:
 
 - its counterparty is one of this box's;
 - its open item (`itemRef`) names a counterparty of this box, the line's own when it has one, and is this business's,
-  in no business's books yet, or the draft's own invoice (its counterparty and number);
+  in no business's books yet, or the draft's own document item (from `itemRefFor`, including `~` keys);
 - its document is one of the draft's dossier's. The owner's own entry without a dossier may also cite a statement or
   an import file of the business.
 
@@ -1074,13 +1106,16 @@ it. The event is `finance.proposal_posted` with `corrects`. It has no assistant 
 `look` reasons and whether approval would refuse it (`refuses`, agreeing with `checkDraftFits` and unaffected by
 reservation notes), and `proposalItemInfo` computes the read-only item labels for *Edit draft*, from a single batched
 snapshot (`loadLookSnapshot`, run in `inSnapshot`) or an indexed single-draft snapshot (`loadSingleDraftLookSnapshot` /
-`checkDraftLookForApproval`, used under approval's write lock with a 2 s budget). Structured `DraftLookReason`s report
-approval refusals first (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
-`dossier_not_ready`, `own_account_line`), followed by non-refusal notes (`another_draft_first` from `reservations.ts`,
-`two_documents` from `openItems`'s opening-direction dossier count `>= 2`, `batch_line` from `financeDraftOnBatchLine`,
-`fee_names_party` from `bankFeeOtherParty` and `other_counterparty_iban` from `matchDraftOtherCounterpartyIban`). To do,
-`finance.bankLines`, `finance.proposalsList`, `finance.proposalsGet`, *Book all*'s approval check and the assistant's
-`askPost` card all share this one module.
+`checkDraftLookForApproval`, used under approval's write lock with a 2 s budget). Approval (`checkDraftFits`) also
+re-checks non-accepted live twins under the write lock and refuses with `draft_outdated` (`reason: 'twin_booked'`) when
+a twin is already booked. Structured `DraftLookReason`s report approval refusals first (`item_not_in_books`,
+`item_not_open`, `bank_line_mismatch`, `draft_outdated`, `dossier_not_ready`, `own_account_line`), followed by
+non-refusal notes (`pending_twin` when a live twin is still pending, sent from `FINANCE_NUMBERLESS_MINOR` 38 through
+`filterDraftLookReasons`; `another_draft_first` from `reservations.ts`, `two_documents` from `openItems`'s
+opening-direction dossier count `>= 2`, `batch_line` from `financeDraftOnBatchLine`, `fee_names_party` from
+`bankFeeOtherParty` and `other_counterparty_iban` from `matchDraftOtherCounterpartyIban`). To do, `finance.bankLines`,
+`finance.proposalsList`, `finance.proposalsGet`, *Book all*'s approval check and the assistant's `askPost` card all
+share this one module.
 
 ## To do and the overview
 
@@ -1118,12 +1153,14 @@ fits.
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
   of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
   and the sum of the gaps between statements (none when there are no gaps). No bank accounts, no bank figure;
-- what is owed to the business and what it owes (open items today), with how many items and parties.
+- what is owed to the business and what it owes (open items today, excluding `receipt` items), with how many items and
+  parties.
 
 **A document's payment** (`finance.dossiersGet`'s `payment`, `booking/payment.ts`): the bank line a proposal of a
-proposed or booked line settles on the document's item (on receivables or payables, draft or posted), with that proposal;
-else a `new` bank line without a draft that does not name another of the business's own bank accounts (`ownBankAccounts`)
-and is the document's one fit (as To do relates them), with no proposal; else none.
+proposed or booked line settles on the document's item (from its live draft or unreversed posting in this business, or
+`dossierItemRef`), with that proposal; else a `new` bank line without a draft that does not name another of the
+business's own bank accounts (`ownBankAccounts`) and is the document's one fit (as To do relates them), with no
+proposal; else none.
 
 ## Reports
 
@@ -1151,7 +1188,10 @@ and is the document's one fit (as To do relates them), with no proposal; else no
   day left out), ranked by document in the opening direction, then any document, then opening direction, then earliest
   line. Sums
   are exact or refused (`too_large`). A page at a time, in day, item and side order compared code unit by code unit
-  (cursor `date|side|item`), so the same item open on both sides is never lost at a page's edge.
+  (cursor `date|side|item`), so the same item open on both sides is never lost at a page's edge. Receipt items stay
+  apart from unpaid bills: Reports' open items lists them under “Receipts without a payment yet”, the open-items CSV
+  places them in their own section and shows numberless documents by kind and date without `~` keys, and the
+  assistant's `finance_report` (`open_items`) adds a note when receipt items are present.
 - **VAT return** (`vat.ts`), for books kept in euros only: in another base currency it, the comparison and their
   exports are refused (`vat_not_eur`). Every line of the period counted by core's Dutch rules (`vat-nl.ts`), except
   opening entries an import posted (and their reversals) and lines on the VAT accounts marked `none` (a settlement with
@@ -1256,7 +1296,9 @@ values: “Put this document in this business?”, “Close this month?”), and
 currency (with its amount in another currency and the rate, when it has one), the date, the draft's version that the
 yes posts, the business, the dossier's party and number. A settings card shows the whole change: every account in the
 save, a new one with its kind and whatever else it is given, a changed one field by field from what it is to what it
-becomes (a field the save leaves out is emptied, so that shows too); a bank account with its currency, and a change to
+becomes (a field the save leaves out is emptied, so that shows too, except a stored role the runtime doesn't know,
+which stays unchanged with a note and refuses a type change up front; `accountValue` falls back for unknown roles); a
+bank account with its currency, and a change to
 one field by field.
 
 Those words stay on the card (`approvals/finance-card.ts`, a card whose action carries `data.finance`). The action the
@@ -1791,7 +1833,10 @@ round after a restart, abandoned uploads and one whose reservation ran out while
 VAT return or an earlier year's result read, a role whose balance a closed month carries, the start date (also while
 an opening import is unfinished), no month closed while an opening import is half done, a bank account booked only on
 a bank asset, a stale bank account change, and a bank account's IBAN, currency and ledger account once a statement is
-in. `reports/snapshots.int.test.ts` lands a write between two of a report's reads (`test/after-first.ts`) and checks
+in. `roles-hidden.int.test.ts` checks the contract-schema inventory of every route and assistant read carrying
+`AccountRole`, VAT return and balance parity across minors after future roles are stored, hidden-role preservation
+and `role_hidden` refusals on chart saves and assistant cards, and `FINANCE_ROLES_SCHEMA` in `runtime_releases`
+(with `roles.test.ts` beside it). `reports/snapshots.int.test.ts` lands a write between two of a report's reads (`test/after-first.ts`) and checks
 that the trial balance, a ledger page (its account too), the chart with its version and a CSV file each read one
 moment, that a ledger
 file holds every line past one page, and that a file past its line limit is refused. `switch-off.int.test.ts` checks
