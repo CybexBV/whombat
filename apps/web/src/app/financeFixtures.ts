@@ -945,6 +945,12 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         for (const item of allCandidates) {
           const settles = item.side === 'receivable' ? l.amount : -l.amount;
           if (settles === 0 || Math.sign(settles) !== Math.sign(item.open)) continue;
+          // *Add receipt* lists only receipts of the line's amount, as the box does.
+          if (
+            q('receipts') === 'true' &&
+            (item.documentKind !== 'receipt' || Math.abs(item.open) !== Math.abs(l.amount))
+          )
+            continue;
           // Check pending proposals on other bank lines reserving this item.
           const holder = world.proposals.find(
             (p) =>
