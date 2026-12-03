@@ -28,15 +28,15 @@ import { loadEntries, toFinanceProposal } from '../views';
 const F = api.finance;
 
 export const financeBookingRoutes: RouteDef[] = [
-  financeRoute(F.proposalsList, async ({ access, services, query }) => {
-    const list = await listProposals(services.db, access.burrow.id, query);
+  financeRoute(F.proposalsList, async ({ access, services, query, protocolMinor }) => {
+    const list = await listProposals(services.db, access.burrow.id, query, protocolMinor);
     // The first page says how many there are in all, so a screen never counts only what it has read.
     return query.cursor
       ? list
       : { ...list, total: await countProposals(services.db, access.burrow.id, query) };
   }),
 
-  financeRoute(F.proposalsGet, async ({ access, services, params }) => {
+  financeRoute(F.proposalsGet, async ({ access, services, params, protocolMinor }) => {
     const [row] = await services.db
       .select()
       .from(financeProposals)
@@ -44,12 +44,12 @@ export const financeBookingRoutes: RouteDef[] = [
         and(eq(financeProposals.id, params.proposalId), eq(financeProposals.burrowId, access.burrow.id)),
       );
     if (!row) throw notFound('Proposal');
-    return { proposal: await proposalView(services.db, row) };
+    return { proposal: await proposalView(services.db, row, protocolMinor) };
   }),
 
   financeRoute(F.proposalsCreate, async (ctx) => {
     const row = await commitAs(ctx, financeCreateProposal, ctx.body);
-    return { proposal: await proposalView(ctx.services.db, row) };
+    return { proposal: await proposalView(ctx.services.db, row, ctx.protocolMinor) };
   }),
 
   financeRoute(F.proposalsUpdate, async (ctx) => {
@@ -57,7 +57,7 @@ export const financeBookingRoutes: RouteDef[] = [
       ...ctx.body,
       proposalId: ctx.params.proposalId,
     });
-    return { proposal: await proposalView(ctx.services.db, row) };
+    return { proposal: await proposalView(ctx.services.db, row, ctx.protocolMinor) };
   }),
 
   financeRoute(F.proposalsApprove, async (ctx) => {
@@ -65,11 +65,12 @@ export const financeBookingRoutes: RouteDef[] = [
       proposalId: ctx.params.proposalId,
       expectedVersion: ctx.body.expectedVersion,
       idempotencyKey: ctx.body.idempotencyKey,
+      ...(ctx.body.bookAll ? { bookAll: ctx.body.bookAll } : {}),
     });
     const [entry] = await loadEntries(ctx.services.db, [out.entryId]);
     if (!entry) throw notFound('Entry');
     // A posted proposal has nothing left in its way.
-    return { proposal: toFinanceProposal(out.proposal, []), entry };
+    return { proposal: toFinanceProposal(out.proposal, [], ctx.protocolMinor), entry };
   }),
 
   financeRoute(F.proposalsReject, async (ctx) => {
@@ -77,7 +78,7 @@ export const financeBookingRoutes: RouteDef[] = [
       ...ctx.body,
       proposalId: ctx.params.proposalId,
     });
-    return { proposal: await proposalView(ctx.services.db, row) };
+    return { proposal: await proposalView(ctx.services.db, row, ctx.protocolMinor) };
   }),
 
   financeRoute(F.entriesList, async ({ access, services, query }) => {
@@ -85,8 +86,8 @@ export const financeBookingRoutes: RouteDef[] = [
     return query.cursor ? list : { ...list, total: await countEntries(services.db, access.burrow.id, query) };
   }),
 
-  financeRoute(F.entriesGet, async ({ access, services, params }) =>
-    entryWithTrail(services.db, access.burrow.id, params.entryId),
+  financeRoute(F.entriesGet, async ({ access, services, params, protocolMinor }) =>
+    entryWithTrail(services.db, access.burrow.id, params.entryId, protocolMinor),
   ),
 
   financeRoute(F.entriesReverse, async (ctx) => {

@@ -6,6 +6,7 @@
  * (`booking/dossiers.ts`, `booking/bank-lines.ts`).
  */
 import {
+  BookAllPressId,
   FinanceBankActBody,
   FinanceBankLineId,
   FinanceDate,
@@ -91,6 +92,7 @@ export const financeApproveProposal = financeCommand({
     expectedVersion: z.number().int().min(1),
     idempotencyKey: IdempotencyKey,
     decisionRef: z.string().max(80).nullable().optional(),
+    bookAll: z.strictObject({ pressId: BookAllPressId }).optional(),
   }),
   assistant: askPost,
   async apply(tx, ctx, input, { ownerId }) {

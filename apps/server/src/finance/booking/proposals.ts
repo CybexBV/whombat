@@ -43,12 +43,16 @@ import { type ProblemAccount, proposalProblems } from '../ledger/problems';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { type ProposalRow, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
-import { storeDraftProposal } from './drafts';
+import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
 
 type Reader = Db | Tx;
 
 /** What keeps each proposal from being approved; nothing for one that is no longer a draft. Reads per administration. */
-export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Promise<FinanceProposal[]> {
+export async function withProblems(
+  db: Reader,
+  rows: readonly ProposalRow[],
+  protocolMinor?: number,
+): Promise<FinanceProposal[]> {
   const open = rows.filter((r) => r.status === 'draft' || r.status === 'approved');
   const adminIds = [...new Set(open.map((r) => r.adminId))];
   const [admins, accounts, closed, bank, invoiceLines] =
@@ -100,7 +104,7 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
     charts.set(a.adminId, chart);
   }
   return rows.map((row) => {
-    if (row.status !== 'draft' && row.status !== 'approved') return toFinanceProposal(row, []);
+    if (row.status !== 'draft' && row.status !== 'approved') return toFinanceProposal(row, [], protocolMinor);
     const problems: ProposalProblem[] = proposalProblems(
       row.lines,
       {
@@ -115,12 +119,16 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
       },
       row,
     );
-    return toFinanceProposal(row, problems);
+    return toFinanceProposal(row, problems, protocolMinor);
   });
 }
 
-export async function proposalView(db: Reader, row: ProposalRow): Promise<FinanceProposal> {
-  return (await withProblems(db, [row]))[0] as FinanceProposal;
+export async function proposalView(
+  db: Reader,
+  row: ProposalRow,
+  protocolMinor?: number,
+): Promise<FinanceProposal> {
+  return (await withProblems(db, [row], protocolMinor))[0] as FinanceProposal;
 }
 
 async function lockedProposal(tx: Tx, burrowId: string, id: string): Promise<ProposalRow> {
@@ -281,7 +289,7 @@ export async function createProposal(
           input.lines,
         )
       : input.lines;
-  const lines = await withBankLine(tx, line?.id ?? null, kept);
+  const lines = await dropNonItemRefs(tx, admin.id, await withBankLine(tx, line?.id ?? null, kept));
   await checkLineLinks(tx, {
     burrowId,
     adminId: admin.id,
@@ -301,6 +309,8 @@ export async function createProposal(
       description: input.description,
       lines,
       madeBy,
+      origin: line ? { kind: 'manual' } : null,
+      linesBy: madeBy,
       dossierId: dossier?.id ?? null,
       bankLineId: line?.id ?? null,
       counterpartyId: input.counterpartyId,
@@ -379,22 +389,40 @@ export async function updateProposal(
   const lines =
     input.lines === undefined
       ? undefined
-      : await withBankLine(
+      : await dropNonItemRefs(
           tx,
-          row.bankLineId,
-          madeBy === 'assistant'
-            ? await keepPlaceholders(tx, row.adminId, row.lines, input.lines)
-            : input.lines,
+          row.adminId,
+          await withBankLine(
+            tx,
+            row.bankLineId,
+            madeBy === 'assistant'
+              ? await keepPlaceholders(tx, row.adminId, row.lines, input.lines)
+              : input.lines,
+          ),
         );
+  const nextEntryDate = input.entryDate ?? row.entryDate;
+  const nextCounterpartyId = input.counterpartyId !== undefined ? input.counterpartyId : row.counterpartyId;
+  const nextInvoiceNumber = input.invoiceNumber !== undefined ? input.invoiceNumber : row.invoiceNumber;
+  const nextLines = lines ?? row.lines;
   await checkLineLinks(tx, {
     burrowId: row.burrowId,
     adminId: row.adminId,
     dossierId: row.dossierId,
     madeBy,
-    counterpartyId: input.counterpartyId !== undefined ? input.counterpartyId : row.counterpartyId,
-    invoiceNumber: input.invoiceNumber !== undefined ? input.invoiceNumber : row.invoiceNumber,
-    lines: lines ?? row.lines,
+    counterpartyId: nextCounterpartyId,
+    invoiceNumber: nextInvoiceNumber,
+    lines: nextLines,
   });
+  const authorship = nextDraftAuthorship(
+    row,
+    {
+      entryDate: nextEntryDate,
+      counterpartyId: nextCounterpartyId,
+      invoiceNumber: nextInvoiceNumber,
+      lines: nextLines,
+    },
+    madeBy,
+  );
   const [updated] = await tx
     .update(financeProposals)
     .set({
@@ -404,6 +432,8 @@ export async function updateProposal(
       ...(input.invoiceNumber !== undefined ? { invoiceNumber: input.invoiceNumber } : {}),
       ...(lines !== undefined ? { lines } : {}),
       madeBy,
+      edited: authorship.edited,
+      linesBy: authorship.linesBy,
       version: row.version + 1,
       updatedAt: ctx.now,
     })
@@ -656,6 +686,7 @@ export async function listProposals(
     cursor?: string;
     limit: number;
   },
+  protocolMinor?: number,
 ): Promise<{ proposals: FinanceProposal[]; nextCursor: string | null }> {
   const [at, id] = query.cursor ? query.cursor.split('|') : [];
   const when = at ? new Date(at) : null;
@@ -685,7 +716,7 @@ export async function listProposals(
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   return {
-    proposals: await withProblems(db, page),
+    proposals: await withProblems(db, page, protocolMinor),
     nextCursor: rows.length > query.limit && last ? `${last.createdAt.toISOString()}|${last.id}` : null,
   };
 }

@@ -61,6 +61,7 @@ export const NL_FINANCE = {
   'fin.err.proposal_problems': 'Deze boeking kan nog niet worden goedgekeurd.',
   'fin.err.draft_outdated':
     'Dit concept klopt niet meer: de factuur of wat nog openstaat is veranderd. Maak het concept opnieuw.',
+  'fin.err.needs_look': 'Kijk eerst even naar dit concept voordat je het boekt.',
   'fin.err.bank_line_mismatch':
     'Dit concept boekt de bankregel niet zoals het afschrift hem heeft. Zet de regel op de bankrekening terug, of maak het concept opnieuw.',
   'fin.err.closed_period': 'Die maand is afgesloten. Heropen hem eerst bij Instellingen → Financiën.',

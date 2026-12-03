@@ -79,6 +79,7 @@ export async function entryWithTrail(
   db: Db,
   burrowId: string,
   entryId: string,
+  protocolMinor?: number,
 ): Promise<{ entry: FinanceEntry; trail: FinanceEntryTrail }> {
   const [head] = await db
     .select({ id: financeEntries.id, proposalId: financePostings.proposalId })
@@ -115,7 +116,7 @@ export async function entryWithTrail(
   return {
     entry,
     trail: {
-      proposal: proposal ? await proposalView(db, proposal) : null,
+      proposal: proposal ? await proposalView(db, proposal, protocolMinor) : null,
       dossierId: proposal?.dossierId ?? null,
       documentIds: [...documentIds],
       bankLineIds: [...bankLineIds],

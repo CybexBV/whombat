@@ -163,15 +163,19 @@ export async function setEntryVat(
     throw financeError('proposal_problems', refused.message, { problems: [refused.problem] });
   }
 
-  // What the entry booked: its proposal's dossier, bank line, counterparty and invoice number go with the copy.
+  // What the entry booked: its proposal's dossier, bank line, counterparty and invoice number go with the copy. Its
+  // origin stays only when the original was posted unedited at its first version (read from the posting, since approval
+  // bumps the draft's version), so a draft edited onto something else and then corrected isn't listed under its old origin.
   const [source] = entry.postingId
     ? await tx
-        .select({ proposal: financeProposals })
+        .select({ proposal: financeProposals, proposalVersion: financePostings.proposalVersion })
         .from(financePostings)
         .innerJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
         .where(eq(financePostings.id, entry.postingId))
     : [];
   const original = source?.proposal ?? null;
+  const copyOrigin =
+    original?.origin && source?.proposalVersion === 1 && !original.edited ? original.origin : null;
 
   const reversal = await reverseEntry(
     tx,
@@ -211,6 +215,9 @@ export async function setEntryVat(
     invoiceNumber: snapshot.invoiceNumber,
     lines: changed.lines,
     madeBy: 'person',
+    origin: copyOrigin,
+    edited: false,
+    linesBy: 'person',
     approvedSnapshot: snapshot as unknown as JsonObject,
     approvedAt: ctx.now,
     approvedBy: ownerId,

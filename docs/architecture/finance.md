@@ -552,10 +552,12 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
 2. It locks the proposal and checks `expectedVersion` and that the proposal is a draft.
 3. A draft for a dossier posts only while that dossier is `proposed` in the draft's administration, and refuses with
    `not_ready` while a question about the dossier is open (a booked dossier takes no answer). A payment's draft
-   posts only while what it settles of each open item is still open: an item that is settled, or has less left than
-   the draft takes, refuses it. A payment is any booking of a bank line (`isBankBooking`), whatever kind it was saved
-   as. Both refusals are `draft_outdated`, and the owner drafts again. An item the journal
-   doesn't know yet (paid before its invoice is booked) isn't checked; its sums are exact or refused (`too_large`). The
+   posts only while every item it names on receivables or payables exists in the journal in that business and side
+   (`draft_outdated`, `details.reason: 'item_not_in_books'`: a payment before its invoice waits for the invoice), while
+   what it settles of each open item does not exceed what is open, and — for every bank-line draft except `manual` hand
+   work — while the item still has something open in the payment's direction (`draft_outdated`,
+   `details.reason: 'item_not_open'`). A payment is any booking of a bank line (`isBankBooking`), whatever kind it was
+   saved as; its sums are exact or refused (`too_large`). The
    proposal's bank line is a booking's one link to a statement: a line naming another one is `bank_line_mismatch`. The
    bank line is read under lock, and the draft posts only while that line is its administration's and waits on this
    very draft (`proposed`, pointing to it); otherwise `draft_outdated`. A
@@ -567,10 +569,16 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
    (`role:bank` missing). A draft whose line links no longer stay in its business (as saving checks them) is
    `draft_outdated`; an import's draft isn't checked again. A draft of a credit note linked to an invoice posts only
    while the link still fits (as drafting checks it) and every line of the draft on a payables or receivables account
-   names that invoice's item, whoever made the draft; otherwise `draft_outdated`. These checks are `checkDraftFits`,
-   which the assistant's post card runs too.
-4. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
-5. It marks the proposal posted with its entry.
+   names that invoice's item, whoever made the draft; otherwise `draft_outdated`. These checks are `checkDraftFits`
+   (sharing pure fit helpers in `ledger/fits.ts` and `ledger/links.ts`), which the assistant's post card runs too.
+4. When *Book all* sends `bookAll: { pressId }`, approval checks `proposalProblems` before running the live `look`
+   check (`checkDraftLookForApproval`, 2 s budget, indexed single-draft snapshot) under the write lock: hard refusals
+   (`draft_outdated`, `proposal_problems`) and timeouts (`unavailable`, `details.code: 'look_timeout'`) stop *Book all*,
+   while any live `look` reason refuses with `needs_look` (`details.reason`, `details.reasons`) so *Book all* can move
+   on. Explicit approval without `bookAll` skips this check.
+5. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
+6. It marks the proposal posted with its entry and emits `finance.proposal_posted` (with `bookAllPressId` when
+   `bookAll` was sent, ids only).
 
 `finance.entriesReverse` reverses a posted entry the same way, once per entry and once per key. Both emit their
 event and tell the owner's apps.
@@ -937,12 +945,15 @@ line points to the dossier's evidence document: the original first, then the UBL
 **Drafts from bank lines** (`booking/bank-lines.ts`, the pure part in `booking/match.ts`, settled items in
 `booking/settled.ts`, own accounts in `bank/own-accounts.ts`). The open items are the lines on the receivables and
 payables accounts, summed per `item_ref` where the sum isn't zero (`booking/facts.ts`), read in one snapshot and in
-their books' currency. What draft payments (drafts of a bank line, whatever their kind, whose day can still post: on or
-after the business's start date and not in a closed month) already take of an item is counted off first, exactly: drafts
-adding up past what a number holds leave the item settled. Settled items from the last two years (active non-reversed
-items summing to zero, plus open items pending drafts take in full) are read in one batched snapshot per run. An amount
-counts towards a match only when the line and the item are in the same currency. Lines dated before the business's first
-day or in a closed month are skipped and marked looked-at. For each remaining new line, in date order:
+their books' currency. Pending drafts (stored drafts not posted, rejected or superseded) reserve each open item per
+business, side and item key in stored order (`createdAt`, `id`), clamped toward zero so open less pending never flips
+sign (`booking/reservations.ts`); drafts moving an item away from zero or unable to post (before `startDate` or in a
+closed month) reserve nothing. Both own-business and other-business matching read the reserved open amounts. Settled
+items from the last two years (active non-reversed items summing to zero, plus open items pending drafts take in full)
+are read in one batched snapshot per run. An amount counts towards a match only when the line and the item are in the
+same currency. Lines dated before the business's first day or in a closed month are skipped and marked looked-at.
+Bank-line drafts store their `origin` (`match`, `bank_fee`, `fallback`) and `linesBy: 'rule'`. For each remaining new
+line, in date order:
 
 1. **Own-account line.** A line whose counterparty IBAN names another of the same business's own bank accounts in
    Finance (`isOwnAccountLine`) never matches an invoice and never asks `paid_by_other`; it stays `new`.
@@ -974,18 +985,25 @@ and `counterpartiesByIbans` / `otherCounterpartyForIban` (`booking/facts.ts`).
 
 A drafted line becomes `proposed` with its proposal. A line that has a live draft already keeps it.
 
-**Proposals** (`booking/proposals.ts`, `commands/booking.ts`). The owner lists, reads, makes, changes and rejects
-proposals. A proposal is read with its `problems`, worked out from the chart, the closed months and the start date. A
-proposal made by hand is the owner's (`person`), or the assistant's in the owner's turn. A draft for a dossier is made
-only while the dossier is `ready` or `proposed` with no question open, by the route and the assistant's tool alike
+**Proposals** (`booking/proposals.ts`, `booking/drafts.ts`, `commands/booking.ts`). The owner lists, reads, makes,
+changes and rejects proposals. A proposal is read with its `problems`, worked out from the chart, the closed months and
+the start date; `origin` and `edited` are included from session minor 36 (`FINANCE_GUARDS_MINOR`) and omitted below it.
+A proposal made by hand is the owner's (`person`), or the assistant's in the owner's turn; on a bank line it gets
+`origin: { kind: 'manual' }` and `linesBy: madeBy`, while non-bank drafts have `origin: null`. A draft for a dossier is
+made only while the dossier is `ready` or `proposed` with no question open, by the route and the assistant's tool alike
 (`not_ready` otherwise): a dossier the owner still has to check waits for their answers. A change needs
 `expectedVersion` and keeps the draft a draft; it may carry the whole set of lines. A changed draft becomes the
-changer's, so a later draft run leaves it alone. The assistant's lines carry no placeholder mark, so while the draft
+changer's (`madeBy`), so a later draft run leaves it alone; `edited` is set when lines (compared as stored), entry
+date, counterparty or invoice number change, and `linesBy` changes only when the lines themselves change (a description
+change alone leaves both untouched while bumping `version`). `booking/drafts.ts` exports `isHandWork`,
+`isManualHandWork` and `isUnedited`. The assistant's lines carry no placeholder mark, so while the draft
 holds Whombat's guess, a line it leaves on the account that has the suspense role now keeps the mark; only the owner's
 save drops it. A new draft of the assistant's for a dossier or bank line with a live draft keeps that draft's guess the
 same way. A bank line's draft, made or changed, has the bank line stamped on its lines on the statement's bank
-account (`bankLineId`); a line naming any other bank line loses it. A line's other links must stay in the draft's
-business (`ledger/links.ts`), or the save is `bad_request`:
+account (`bankLineId`); a line naming any other bank line loses it. Both `createProposal` and `updateProposal` strip
+`itemRef` off any line that is not on a receivables or payables account (`dropNonItemRefs`), and the dossier payment
+lookup (`booking/payment.ts`) reads `itemRef` only on receivables and payables lines. A line's other links must stay in
+the draft's business (`ledger/links.ts`), or the save is `bad_request`:
 
 - its counterparty is one of this box's;
 - its open item (`itemRef`) names a counterparty of this box, the line's own when it has one, and is this business's,
@@ -1036,12 +1054,22 @@ it (a line on a VAT account, or one still to review, with the same base and rate
 what was VAT becomes cost or turnover. A code at another rate than the VAT booked beside the line is refused as
 `proposal_problems` (`vat_review`): the owner books that one again by hand. A fold that leaves nothing on the line, or
 has no line to fold into, is refused as `unbalanced`; a change that changes nothing is a conflict, and so are a reversal
-and an entry already reversed. The entry's month must be open (`closed_period`). The copy is a proposal of the owner's
-(`person`), posted at once under the key `<key>.copy` (a key the apps can't send) and keeping the entry's import; the
+and an entry already reversed. The entry's month must be open (`closed_period`). The copy is a proposal of the owner's (`person`, `edited: false`, `linesBy: 'person'`), keeping the original's `origin`
+only when the original was posted unedited at version 1 (`finance_postings.proposal_version`), posted at once under the
+key `<key>.copy` (a key the apps can't send) and keeping the entry's import; the
 reversal posts under the key itself, so the same key again answers the first correction and writes nothing. The
 dossier and the bank line stay booked, the bank line now by the copy, so the trail and the document's payment lead to
 it. The event is `finance.proposal_posted` with `corrects`. It has no assistant form: an agent is refused as for
 `entriesReverse`.
+
+**Live `look` evaluation** (`booking/look.ts`). One pure function (`evaluateDraftLook`) evaluates every draft's live
+`look` reasons and whether approval would refuse it (`refuses`, agreeing with `checkDraftFits` and unaffected by
+reservation notes) from a single batched snapshot (`loadLookSnapshot`, run in `inSnapshot`) or an indexed single-draft
+snapshot (`loadSingleDraftLookSnapshot` / `checkDraftLookForApproval`, used under approval's write lock with a 2 s
+budget). Structured `DraftLookReason`s report approval refusals first (`item_not_in_books`, `item_not_open`,
+`bank_line_mismatch`, `draft_outdated`, `dossier_not_ready`, `own_account_line`), followed by non-refusal notes
+(`another_draft_first` from `reservations.ts`, `two_documents` from per-item opening-direction dossier count `>= 2`,
+and the bank-line predicate slots `batchLine`, `feeNamesParty` and `otherCounterpartyIban`).
 
 ## To do and the overview
 

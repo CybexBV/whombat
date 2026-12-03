@@ -18,16 +18,14 @@
  * The owner can also ask for a draft (`bank.act` `propose`): the same match, and the suspense account when nothing is
  * sure, for the owner to change before approving.
  */
-import { type AccountRole, newId, type ProposalLine } from '@whombat/core';
+import { type AccountRole, type DraftOrigin, newId, type ProposalLine } from '@whombat/core';
 import {
-  addMinor,
   type BankLineFacts,
   type BookingMissing,
   buildPaymentProposal,
   canHoldBankAccount,
   type FxChoice,
   isFxRate,
-  MoneyRangeError,
 } from '@whombat/core/finance';
 import { and, asc, eq, gte, inArray, isNull, lte, ne, not, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -49,7 +47,6 @@ import type { Services } from '../../services';
 import { isOwnAccountLine, type OwnBankAccount, ownBankAccounts } from '../bank/own-accounts';
 import { closeQuestions } from '../documents/questions';
 import { emitFinanceHook, onFinanceHook } from '../hooks';
-import { isBankBooking } from '../ledger/problems';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import type { ProposalRow } from '../views';
@@ -58,13 +55,13 @@ import {
   type BookingChart,
   bookingChart,
   dayBlockedReason,
-  draftDayCanPost,
   type OpenItemRow,
   openItems,
   type PostingBounds,
   postingBounds,
 } from './facts';
-import { bankCostsLines, decideBankLine, lessPending } from './match';
+import { bankCostsLines, decideBankLine } from './match';
+import { applyReservations, clampTowardZero, loadItemReservations } from './reservations';
 import { fullyReservedSettledItems, type SettledItemFacts, settledItems, twoYearsBefore } from './settled';
 
 export type BankLineRow = typeof financeBankLines.$inferSelect;
@@ -84,53 +81,6 @@ export function bankLineFacts(row: BankLineRow): BankLineFacts {
     endToEndId: row.endToEndId,
     transactionCount: row.transactionCount,
   };
-}
-
-/**
- * What draft payments of an administration already take of each item, in the item's direction. A payment is a bank
- * line's draft, whatever kind it was saved as (the same rule approving checks open items by). Drafts dated before the
- * business's first day or in a closed month can never post and reserve nothing. The drafts of `exceptBankLineId` don't
- * count: a line drafted again is matched against what is open without the draft it replaces.
- */
-async function pendingPayments(
-  tx: Tx,
-  adminId: string,
-  items: readonly OpenItemRow[],
-  exceptBankLineId: string | null,
-  bounds?: PostingBounds,
-): Promise<Map<string, number>> {
-  const sides = new Map(items.map((i) => [i.itemRef, i.side]));
-  const drafts = await tx
-    .select({
-      kind: financeProposals.kind,
-      bankLineId: financeProposals.bankLineId,
-      entryDate: financeProposals.entryDate,
-      lines: financeProposals.lines,
-    })
-    .from(financeProposals)
-    .where(and(eq(financeProposals.adminId, adminId), eq(financeProposals.status, 'draft')));
-  const pending = new Map<string, number>();
-  const settled = new Set<string>();
-  for (const draft of drafts) {
-    if (exceptBankLineId && draft.bankLineId === exceptBankLineId) continue;
-    if (bounds && !draftDayCanPost(draft.entryDate, bounds)) continue;
-    if (!isBankBooking(draft, draft.lines)) continue;
-    for (const l of draft.lines) {
-      const side = l.itemRef ? sides.get(l.itemRef) : undefined;
-      if (!side || !l.itemRef) continue;
-      const settles = side === 'receivable' ? l.credit - l.debit : l.debit - l.credit;
-      // Drafts past what a number holds to the cent can't say what is left open: the item is taken as settled, so
-      // matching proposes nothing more against it.
-      try {
-        pending.set(l.itemRef, addMinor(pending.get(l.itemRef) ?? 0, settles));
-      } catch (error) {
-        if (!(error instanceof MoneyRangeError)) throw error;
-        settled.add(l.itemRef);
-      }
-    }
-  }
-  for (const ref of settled) pending.set(ref, items.find((i) => i.itemRef === ref)?.open ?? 0);
-  return pending;
 }
 
 /**
@@ -189,7 +139,12 @@ async function bookLine(
   const decision = decideBankLine(facts, own.items, others, { settled: own.settled, ownAccount });
   const store = (
     lines: ProposalLine[],
-    extra: { counterpartyId: string | null; invoiceNumber: string | null; description: string },
+    extra: {
+      counterpartyId: string | null;
+      invoiceNumber: string | null;
+      description: string;
+      origin: DraftOrigin;
+    },
   ) =>
     storeDraftProposal(
       tx,
@@ -201,6 +156,8 @@ async function bookLine(
         description: extra.description,
         lines,
         madeBy: options.madeBy,
+        origin: extra.origin,
+        linesBy: 'rule',
         bankLineId: line.id,
         counterpartyId: extra.counterpartyId,
         invoiceNumber: extra.invoiceNumber,
@@ -221,7 +178,12 @@ async function bookLine(
       const description = (line.description || line.counterpartyName || '').slice(0, 200);
       return {
         kind: 'draft',
-        proposal: await store(lines, { counterpartyId: null, invoiceNumber: null, description }),
+        proposal: await store(lines, {
+          counterpartyId: null,
+          invoiceNumber: null,
+          description,
+          origin: { kind: 'bank_fee' },
+        }),
       };
     }
   }
@@ -243,7 +205,7 @@ async function bookLine(
   if (!built.ok) return { kind: 'none', missing: built.missing };
   if (item) {
     const before = item.open;
-    item.open -= built.applied;
+    item.open = clampTowardZero(item.open, built.applied);
     if (before !== 0 && item.open === 0) {
       own.settled.push({
         administrationId: item.administrationId,
@@ -266,6 +228,7 @@ async function bookLine(
       counterpartyId: built.counterpartyId,
       invoiceNumber: built.invoiceNumber,
       description: built.description,
+      origin: item ? { kind: 'match' } : { kind: 'fallback' },
     }),
   };
 }
@@ -355,7 +318,7 @@ async function matchingFacts(
     .select({ id: financeAdministrations.id })
     .from(financeAdministrations)
     .where(eq(financeAdministrations.burrowId, burrowId));
-  const [all, ownAccountsByAdmin, boundsByAdmin, settledAll] = await Promise.all([
+  const [raw, ownAccountsByAdmin, boundsByAdmin, settledAll] = await Promise.all([
     openItems(
       tx,
       admins.map((a) => a.id),
@@ -364,6 +327,9 @@ async function matchingFacts(
     postingBounds(tx, uniqueAdmins),
     settledItems(tx, uniqueAdmins, minDate ? { since: twoYearsBefore(minDate) } : {}),
   ]);
+  // What pending drafts already take is left out of every business's items, the other-business search's included.
+  const reservations = await loadItemReservations(tx, burrowId, raw, { exceptBankLineId });
+  const all = applyReservations(raw, reservations);
   const byAdmin = new Map<string, AdminMatching>();
   for (const adminId of uniqueAdmins) {
     const chart = await bookingChart(tx, burrowId, adminId);
@@ -371,11 +337,13 @@ async function matchingFacts(
       startDate: chart.administration.startDate,
       closedMonths: new Set<string>(),
     };
-    const mine = all.filter((i) => i.administrationId === adminId);
-    const items = lessPending(mine, await pendingPayments(tx, adminId, mine, exceptBankLineId, bounds));
+    const items = all.filter((i) => i.administrationId === adminId);
     const settled = [
       ...settledAll.filter((s) => s.administrationId === adminId),
-      ...fullyReservedSettledItems(mine, items),
+      ...fullyReservedSettledItems(
+        raw.filter((i) => i.administrationId === adminId),
+        items,
+      ),
     ];
     const ownAccounts = ownAccountsByAdmin.get(adminId) ?? [];
     const bankCodes = new Map<string, string | null>(

@@ -1,0 +1,1080 @@
+/**
+ * Shared live-`look` evaluation for Finance drafts (docs/architecture/finance.md): one pure function
+ * (`evaluateDraftLook`) over a batched snapshot (`loadLookSnapshot`, or `loadSingleDraftLookSnapshot` under approval's
+ * write lock) that To do, `finance.bankLines`, `finance.proposalsGet`, `finance.proposalsList`, *Book all*'s check and
+ * the assistant's card all call.
+ *
+ * Output per draft:
+ * - `refuses`: whether approval (`checkDraftFits`) would refuse the draft now (reservation notes excluded);
+ * - `reasons`: structured reason codes with the facts the apps' words need (refusal reasons first, then `look` notes).
+ *
+ * Reasons implemented here:
+ * - approval refusals: `item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`, `dossier_not_ready`;
+ * - `another_draft_first` (reservation note from `reservations.ts`, not a refusal);
+ * - `two_documents` (from per-item opening-direction document count >= 2, not a refusal).
+ *
+ * Four predicate slots (`LookPredicates`, `DEFAULT_LOOK_PREDICATES`) are left for Builder Z to wire Builder X's
+ * predicates: `ownAccountLine`, `batchLine`, `feeNamesParty`, `otherCounterpartyIban`.
+ */
+import type { AccountRole, AccountType, DraftLookReason } from '@whombat/core';
+import { MoneyRangeError } from '@whombat/core/finance';
+import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import type { Db, Tx } from '../../db/client';
+import {
+  financeAccounts,
+  financeAdministrations,
+  financeBankAccounts,
+  financeBankLines,
+  financeBankStatements,
+  financeCounterparties,
+  financeDossierDocuments,
+  financeDossiers,
+  financeEntries,
+  financeImports,
+  financeLines,
+  financePeriods,
+  financePostings,
+  financeProposals,
+  financeQuestions,
+} from '../../db/schema/index';
+import { normalizeIban } from '../counterparties';
+import {
+  bankDraftItemSettlements,
+  checkBankDraftItem,
+  checkBankLineFits,
+  checkCreditLinkFits,
+  checkDossierFits,
+} from '../ledger/fits';
+import { checkLineLinksPure, partyOfItemRef } from '../ledger/links';
+import { isBankBooking } from '../ledger/problems';
+import { inSnapshot } from '../ledger/snapshot';
+import { exactCents } from '../reports/balances';
+import type { ProposalRow } from '../views';
+import { isManualHandWork } from './drafts';
+import { type CreditItem, creditItem } from './facts';
+import {
+  type ItemSide,
+  itemReservationKey,
+  PENDING_PROPOSAL_STATUSES,
+  type ReservableItem,
+  type ReservationDraft,
+  type ReservationResult,
+  reserveOpenItems,
+} from './reservations';
+
+type Reader = Db | Tx;
+
+/** Maximum time approval's live `look` check may hold the write lock before refusing that approval. */
+export const LOOK_CHECK_BUDGET_MS = 2_000;
+
+/** Thrown when approval's live `look` check exceeds its time budget under the write lock. */
+export class LookTimeoutError extends Error {
+  constructor() {
+    super('Checking this draft took too long. Try again.');
+    this.name = 'LookTimeoutError';
+  }
+}
+
+/** What `evaluateDraftLook` needs of a draft (`ProposalRow` satisfies this directly). */
+export type LookDraft = Pick<
+  ProposalRow,
+  | 'id'
+  | 'burrowId'
+  | 'adminId'
+  | 'dossierId'
+  | 'bankLineId'
+  | 'kind'
+  | 'status'
+  | 'version'
+  | 'entryDate'
+  | 'counterpartyId'
+  | 'invoiceNumber'
+  | 'lines'
+  | 'madeBy'
+  | 'origin'
+  | 'edited'
+  | 'linesBy'
+>;
+
+export interface LookBankLine {
+  id: string;
+  adminId: string;
+  bankAccountId: string;
+  bookingDate: string;
+  amount: number;
+  currency: string;
+  counterpartyName: string | null;
+  counterpartyIban: string | null;
+  description: string;
+  endToEndId: string | null;
+  transactionCount: number | null;
+  status: 'new' | 'proposed' | 'booked' | 'ignored';
+  proposalId: string | null;
+}
+
+export interface LookBankAccount {
+  id: string;
+  adminId: string;
+  iban: string;
+  name: string;
+  currency: string;
+  accountId: string;
+  accountCode: string;
+  accountType: AccountType;
+  accountRole: AccountRole | null;
+  hasStatements: boolean;
+}
+
+/** One item in the journal (including items whose balance is now 0, so exists vs open === 0 is preserved). */
+export interface LookJournalItem {
+  adminId: string;
+  side: ItemSide;
+  itemRef: string;
+  /** Signed open amount in the item's own direction (0 when settled or reversed). */
+  open: number;
+  counterpartyId: string | null;
+  /** Distinct non-reversed opening-direction documents booked on this item (`>= 2` triggers `two_documents`). */
+  documentCount?: number | undefined;
+}
+
+/** Optional open-item facts passed in from a caller that already called `openItems()` (including X's `documentCount`). */
+export interface LookOpenItemInput {
+  administrationId: string;
+  side: ItemSide;
+  itemRef: string;
+  open: number;
+  counterpartyId: string | null;
+  documentCount?: number | undefined;
+}
+
+/** Shape of settled-item facts from `booking/settled.ts`, carried on the snapshot for callers and predicates. */
+export interface LookSettledItem {
+  adminId: string;
+  side: ItemSide;
+  itemRef: string;
+  invoiceNumber: string | null;
+  paymentReference: string | null;
+  counterpartyId: string | null;
+  counterpartyName: string | null;
+  counterpartyIbans: readonly string[];
+  original: number;
+  lastDate: string;
+}
+
+export interface LookDossier {
+  id: string;
+  adminId: string | null;
+  status: string;
+  kind: string;
+  counterpartyId: string | null;
+  relatedDossierId: string | null;
+  hasOpenQuestion: boolean;
+  /** Pre-computed `creditItem` result for credit notes with a `relatedDossierId`. */
+  creditItem: CreditItem | null;
+}
+
+export interface LookCounterparty {
+  id: string;
+  name: string;
+  ibans: readonly string[];
+}
+
+export interface LookLinkFacts {
+  knownCounterpartyIds: ReadonlySet<string>;
+  itemAdminIds: ReadonlyMap<string, ReadonlySet<string>>;
+  dossierDocumentIds: ReadonlyMap<string, ReadonlySet<string>>;
+  businessDocumentIds: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/**
+ * Batched snapshot loaded once per read (never per draft) and passed to `evaluateDraftLook` for every draft on the
+ * page or list.
+ */
+export interface LookSnapshot {
+  baseCurrencyByAdmin: ReadonlyMap<string, string>;
+  accountRolesByAdmin: ReadonlyMap<string, ReadonlyMap<string, string | null>>;
+  bankLines: ReadonlyMap<string, LookBankLine>;
+  bankAccounts: ReadonlyMap<string, LookBankAccount>;
+  /** Normalized IBAN -> own bank account, per `adminId`. */
+  ownIbansByAdmin: ReadonlyMap<string, ReadonlyMap<string, LookBankAccount>>;
+  /** Keyed by `itemReservationKey(adminId, side, itemRef)`. Includes settled items (open === 0) present in journal. */
+  journalItems: ReadonlyMap<string, LookJournalItem>;
+  /** Open-item reservations computed by `reservations.ts`. */
+  reservations: ReservationResult;
+  /** Settled items loaded once by caller (empty until wired with `booking/settled.ts`). */
+  settledItems: readonly LookSettledItem[];
+  /** Known counterparties on the box indexed by normalized IBAN. */
+  counterpartiesByIban: ReadonlyMap<string, readonly LookCounterparty[]>;
+  /** Known counterparties on the box by id. */
+  counterpartiesById: ReadonlyMap<string, LookCounterparty>;
+  dossiers: ReadonlyMap<string, LookDossier>;
+  links: LookLinkFacts;
+}
+
+/**
+ * Slots for Builder X's predicates (wired by Builder Z into `DEFAULT_LOOK_PREDICATES` or passed explicitly):
+ * - `ownAccountLine`: bank line names another of the business's own bank accounts (on a draft that settles an item -> `refuses: true`);
+ * - `batchLine`: Finance's own draft on a batch bank line (`transactionCount > 1`);
+ * - `feeNamesParty`: `bank_fee` draft whose line names a party other than the account's own bank;
+ * - `otherCounterpartyIban`: `match` (or `pays_item`) draft whose line IBAN belongs to another counterparty on the box.
+ */
+export interface LookPredicates {
+  ownAccountLine?:
+    | ((
+        draft: LookDraft,
+        line: LookBankLine,
+        snapshot: LookSnapshot,
+      ) => { bankAccountId: string; bankAccountName: string; hasStatements: boolean } | null)
+    | undefined;
+  batchLine?:
+    | ((draft: LookDraft, line: LookBankLine, snapshot: LookSnapshot) => { transactionCount: number } | null)
+    | undefined;
+  feeNamesParty?:
+    | ((draft: LookDraft, line: LookBankLine, snapshot: LookSnapshot) => { partyName: string } | null)
+    | undefined;
+  otherCounterpartyIban?:
+    | ((
+        draft: LookDraft,
+        line: LookBankLine,
+        snapshot: LookSnapshot,
+      ) => { counterpartyId: string; counterpartyName: string } | null)
+    | undefined;
+}
+
+/**
+ * Default predicate slots used by `evaluateDraftLook` and `checkDraftLookForApproval`.
+ * Builder Z wires Builder X's four predicates here once both branches are merged.
+ */
+export const DEFAULT_LOOK_PREDICATES: LookPredicates = {
+  ownAccountLine: undefined,
+  batchLine: undefined,
+  feeNamesParty: undefined,
+  otherCounterpartyIban: undefined,
+};
+
+export interface DraftLookResult {
+  /** Whether approval (`checkDraftFits`) would refuse this draft right now (reservation notes never set this). */
+  refuses: boolean;
+  /** Structured `look` reasons, refusal reasons first, then non-refusal notes. Empty when the draft is clean. */
+  reasons: DraftLookReason[];
+}
+
+const EMPTY_SET: ReadonlySet<string> = new Set();
+const EMPTY_ROLE_MAP: ReadonlyMap<string, string | null> = new Map();
+
+/**
+ * Evaluates live `look` reasons and whether approval would refuse `draft` right now, purely from `snapshot`.
+ * `refuses` matches `checkDraftFits` (reservation notes and non-blocking checks leave `refuses` false).
+ */
+export function evaluateDraftLook(
+  draft: LookDraft,
+  snapshot: LookSnapshot,
+  predicates: LookPredicates = DEFAULT_LOOK_PREDICATES,
+): DraftLookResult {
+  const refusalReasons: DraftLookReason[] = [];
+  const noteReasons: DraftLookReason[] = [];
+  const roleOf = snapshot.accountRolesByAdmin.get(draft.adminId) ?? EMPTY_ROLE_MAP;
+  let hasDraftOutdated = false;
+  let hasBankLineMismatch = false;
+  const refusedItemKeys = new Set<string>();
+
+  const addDraftOutdated = () => {
+    if (hasDraftOutdated) return;
+    hasDraftOutdated = true;
+    refusalReasons.push({ code: 'draft_outdated' });
+  };
+
+  const addBankLineMismatch = () => {
+    if (hasBankLineMismatch) return;
+    hasBankLineMismatch = true;
+    refusalReasons.push({ code: 'bank_line_mismatch' });
+  };
+
+  // 1. Dossier check (mirrors `checkDossier` in `ledger/approve.ts`).
+  const dossier = draft.dossierId ? (snapshot.dossiers.get(draft.dossierId) ?? null) : null;
+  const dossierProblem = checkDossierFits(draft, dossier);
+  if (dossierProblem === 'draft_outdated') addDraftOutdated();
+  else if (dossierProblem === 'dossier_not_ready') refusalReasons.push({ code: 'dossier_not_ready' });
+
+  // 2. Credit note link check (mirrors `checkCreditLink`).
+  if (dossier && checkCreditLinkFits(draft, dossier.creditItem, roleOf)) addDraftOutdated();
+
+  // 3. Bank line check (mirrors `checkBankLine`).
+  const line = draft.bankLineId ? (snapshot.bankLines.get(draft.bankLineId) ?? null) : null;
+  const bankAccount = line ? (snapshot.bankAccounts.get(line.bankAccountId) ?? null) : null;
+  const baseCurrency = snapshot.baseCurrencyByAdmin.get(draft.adminId) ?? 'EUR';
+  const bankProblem = checkBankLineFits(
+    draft,
+    line,
+    bankAccount
+      ? {
+          adminId: bankAccount.adminId,
+          code: bankAccount.accountCode,
+          type: bankAccount.accountType,
+          role: bankAccount.accountRole,
+        }
+      : null,
+    baseCurrency,
+  );
+  if (bankProblem === 'draft_outdated') addDraftOutdated();
+  else if (bankProblem === 'bank_line_mismatch' || bankProblem === 'bank_account_not_bank') {
+    addBankLineMismatch();
+  }
+
+  // 4. Open-item checks on bank bookings (mirrors `checkOpenItems`, plus `two_documents` and `own_account_line`).
+  if (isBankBooking(draft, draft.lines)) {
+    let settles: ReturnType<typeof bankDraftItemSettlements> | null = null;
+    try {
+      settles = bankDraftItemSettlements(draft.lines, roleOf);
+    } catch (error) {
+      if (error instanceof MoneyRangeError) addDraftOutdated();
+      else throw error;
+    }
+    if (settles && settles.size > 0) {
+      const manualHandWork = isManualHandWork(draft);
+      for (const settled of settles.values()) {
+        const key = itemReservationKey(draft.adminId, settled.side, settled.itemRef);
+        const journal = snapshot.journalItems.get(key);
+        const problem = checkBankDraftItem(
+          journal ? { exists: true, open: journal.open } : { exists: false, open: 0 },
+          settled.take,
+          manualHandWork,
+        );
+        if (problem === 'item_not_in_books') {
+          refusedItemKeys.add(key);
+          refusalReasons.push({
+            code: 'item_not_in_books',
+            itemRef: settled.itemRef,
+            side: settled.side,
+          });
+        } else if (problem === 'item_not_open') {
+          refusedItemKeys.add(key);
+          refusalReasons.push({
+            code: 'item_not_open',
+            itemRef: settled.itemRef,
+            side: settled.side,
+          });
+        }
+        if (journal && (journal.documentCount ?? 0) >= 2) {
+          noteReasons.push({
+            code: 'two_documents',
+            itemRef: settled.itemRef,
+            side: settled.side,
+            documentCount: journal.documentCount as number,
+          });
+        }
+      }
+
+      if (line && predicates.ownAccountLine) {
+        const own = predicates.ownAccountLine(draft, line, snapshot);
+        if (own) {
+          refusalReasons.push({
+            code: 'own_account_line',
+            bankAccountId: own.bankAccountId,
+            bankAccountName: own.bankAccountName,
+            hasStatements: own.hasStatements,
+          });
+        }
+      }
+    }
+  }
+
+  // 5. Line links check (mirrors `lineLinkMisfit`).
+  if (draft.madeBy !== 'import') {
+    const allowedDocuments = draft.dossierId
+      ? (snapshot.links.dossierDocumentIds.get(draft.dossierId) ?? EMPTY_SET)
+      : draft.madeBy === 'person'
+        ? (snapshot.links.businessDocumentIds.get(draft.adminId) ?? EMPTY_SET)
+        : EMPTY_SET;
+    const misfit = checkLineLinksPure(draft, {
+      knownCounterpartyIds: snapshot.links.knownCounterpartyIds,
+      itemAdminIds: snapshot.links.itemAdminIds,
+      allowedDocuments,
+    });
+    if (misfit) addDraftOutdated();
+  }
+
+  // 6. Reservation note (“Another draft takes this amount first”, never a refusal).
+  const takenList = snapshot.reservations.takenByOlder.get(draft.id);
+  if (takenList) {
+    for (const taken of takenList) {
+      const key = itemReservationKey(taken.adminId, taken.side, taken.itemRef);
+      if (refusedItemKeys.has(key)) continue;
+      const firstHolder = taken.by[0];
+      if (!firstHolder) continue;
+      noteReasons.push({
+        code: 'another_draft_first',
+        itemRef: taken.itemRef,
+        side: taken.side,
+        byProposalId: firstHolder.proposalId,
+        byEntryDate: firstHolder.entryDate,
+      });
+    }
+  }
+
+  // 7. Non-refusal bank-line predicate slots (X items 6, 7, 8).
+  if (line) {
+    if (predicates.batchLine) {
+      const batch = predicates.batchLine(draft, line, snapshot);
+      if (batch) noteReasons.push({ code: 'batch_line', transactionCount: batch.transactionCount });
+    }
+    if (predicates.feeNamesParty) {
+      const fee = predicates.feeNamesParty(draft, line, snapshot);
+      if (fee) noteReasons.push({ code: 'fee_names_party', partyName: fee.partyName });
+    }
+    if (predicates.otherCounterpartyIban) {
+      const otherIban = predicates.otherCounterpartyIban(draft, line, snapshot);
+      if (otherIban) {
+        noteReasons.push({
+          code: 'other_counterparty_iban',
+          counterpartyId: otherIban.counterpartyId,
+          counterpartyName: otherIban.counterpartyName,
+        });
+      }
+    }
+  }
+
+  return {
+    refuses: refusalReasons.length > 0,
+    reasons: [...refusalReasons, ...noteReasons],
+  };
+}
+
+export interface LoadLookSnapshotOptions {
+  /** Pre-loaded open items (e.g. from `openItems()`), merged into `journalItems` with their `documentCount`. */
+  openItems?: readonly LookOpenItemInput[] | undefined;
+  /** Pre-loaded settled items (from `booking/settled.ts`), carried on the snapshot. */
+  settledItems?: readonly LookSettledItem[] | undefined;
+  /** Exclude drafts of this bank line from reservations. */
+  exceptBankLineId?: string | null | undefined;
+  /** Exclude these proposal ids from reservations. */
+  exceptProposalIds?: ReadonlySet<string> | undefined;
+  /** Optional extra predicate for drafts that cannot reserve. */
+  canReserve?: ((draft: ReservationDraft) => boolean) | undefined;
+  /**
+   * Internal optimization for `loadSingleDraftLookSnapshot`: restricts pending-draft and account reads strictly
+   * to the draft's own referenced items and accounts.
+   */
+  narrowToDraftItems?: boolean | undefined;
+}
+
+/**
+ * Loads one batched `LookSnapshot` for all `drafts` inside a repeatable-read snapshot (or the caller's existing
+ * transaction). Never queries per draft.
+ */
+export async function loadLookSnapshot(
+  db: Reader,
+  burrowId: string,
+  drafts: readonly LookDraft[],
+  options: LoadLookSnapshotOptions = {},
+): Promise<LookSnapshot> {
+  if (drafts.length === 0) {
+    return emptyLookSnapshot(options.settledItems ?? []);
+  }
+  return inSnapshot(db, (snap) => readLookSnapshot(snap, burrowId, drafts, options));
+}
+
+/**
+ * Loads a targeted `LookSnapshot` for a single draft (used by *Book all*'s check under the write lock): reads only
+ * that draft's own administration, line, bank accounts, item(s), competing pending drafts on those item(s), dossier
+ * and counterparty by index.
+ */
+export async function loadSingleDraftLookSnapshot(
+  db: Reader,
+  row: LookDraft,
+  options: Omit<LoadLookSnapshotOptions, 'narrowToDraftItems'> = {},
+): Promise<LookSnapshot> {
+  return readLookSnapshot(db, row.burrowId, [row], { ...options, narrowToDraftItems: true });
+}
+
+function emptyLookSnapshot(settledItems: readonly LookSettledItem[]): LookSnapshot {
+  return {
+    baseCurrencyByAdmin: new Map(),
+    accountRolesByAdmin: new Map(),
+    bankLines: new Map(),
+    bankAccounts: new Map(),
+    ownIbansByAdmin: new Map(),
+    journalItems: new Map(),
+    reservations: { byItem: new Map(), takenByOlder: new Map() },
+    settledItems,
+    counterpartiesByIban: new Map(),
+    counterpartiesById: new Map(),
+    dossiers: new Map(),
+    links: {
+      knownCounterpartyIds: new Set(),
+      itemAdminIds: new Map(),
+      dossierDocumentIds: new Map(),
+      businessDocumentIds: new Map(),
+    },
+  };
+}
+
+async function readLookSnapshot(
+  db: Reader,
+  burrowId: string,
+  drafts: readonly LookDraft[],
+  options: LoadLookSnapshotOptions,
+): Promise<LookSnapshot> {
+  const adminIds = [...new Set(drafts.map((d) => d.adminId))];
+  const bankLineIds = [...new Set(drafts.flatMap((d) => (d.bankLineId ? [d.bankLineId] : [])))];
+  const dossierIds = [...new Set(drafts.flatMap((d) => (d.dossierId ? [d.dossierId] : [])))];
+  const narrow = Boolean(options.narrowToDraftItems);
+
+  const allItemRefs = new Set<string>();
+  const linkItemRefs = new Set<string>();
+  const linkCounterpartyIds = new Set<string>();
+  const dossierDocPairs = new Map<string, Set<string>>();
+  const personDocIdsByAdmin = new Map<string, Set<string>>();
+  const referencedAccountCodes = new Set<string>();
+
+  for (const d of drafts) {
+    if (d.counterpartyId) linkCounterpartyIds.add(d.counterpartyId);
+    for (const l of d.lines) {
+      if (narrow) referencedAccountCodes.add(l.accountCode);
+      if (l.itemRef) {
+        allItemRefs.add(l.itemRef);
+        if (d.madeBy !== 'import') {
+          linkItemRefs.add(l.itemRef);
+          const party = partyOfItemRef(l.itemRef);
+          if (party) linkCounterpartyIds.add(party);
+        }
+      }
+      if (l.counterpartyId) linkCounterpartyIds.add(l.counterpartyId);
+      if (l.documentId && d.madeBy !== 'import') {
+        if (d.dossierId) {
+          const set = dossierDocPairs.get(d.dossierId) ?? new Set<string>();
+          set.add(l.documentId);
+          dossierDocPairs.set(d.dossierId, set);
+        } else if (d.madeBy === 'person') {
+          const set = personDocIdsByAdmin.get(d.adminId) ?? new Set<string>();
+          set.add(l.documentId);
+          personDocIdsByAdmin.set(d.adminId, set);
+        }
+      }
+    }
+  }
+  const itemRefList = [...allItemRefs];
+  const linkItemRefList = [...linkItemRefs];
+
+  // Wave 1: all independent batched reads in parallel (each indexed by PK, adminId or itemRef).
+  const [
+    admins,
+    allBurrowAdmins,
+    accounts,
+    closedPeriods,
+    bankAccountRows,
+    bankLineRows,
+    dossierRows,
+    openQuestionDossiers,
+    journalRows,
+    pendingDraftRows,
+  ] = await Promise.all([
+    db
+      .select({
+        id: financeAdministrations.id,
+        startDate: financeAdministrations.startDate,
+        baseCurrency: financeAdministrations.baseCurrency,
+      })
+      .from(financeAdministrations)
+      .where(
+        and(eq(financeAdministrations.burrowId, burrowId), inArray(financeAdministrations.id, adminIds)),
+      ),
+    linkItemRefList.length === 0
+      ? []
+      : db
+          .select({ id: financeAdministrations.id })
+          .from(financeAdministrations)
+          .where(eq(financeAdministrations.burrowId, burrowId)),
+    db
+      .select({
+        adminId: financeAccounts.adminId,
+        code: financeAccounts.code,
+        role: financeAccounts.role,
+      })
+      .from(financeAccounts)
+      .where(
+        narrow
+          ? and(
+              inArray(financeAccounts.adminId, adminIds),
+              or(
+                inArray(financeAccounts.role, ['receivables', 'payables']),
+                ...(referencedAccountCodes.size > 0
+                  ? [inArray(financeAccounts.code, [...referencedAccountCodes])]
+                  : []),
+              ),
+            )
+          : inArray(financeAccounts.adminId, adminIds),
+      ),
+    itemRefList.length === 0 && (options.openItems?.length ?? 0) === 0
+      ? []
+      : db
+          .select({
+            adminId: financePeriods.adminId,
+            startsOn: financePeriods.startsOn,
+            endsOn: financePeriods.endsOn,
+          })
+          .from(financePeriods)
+          .where(and(inArray(financePeriods.adminId, adminIds), eq(financePeriods.status, 'closed'))),
+    bankLineIds.length === 0
+      ? []
+      : db
+          .select({
+            id: financeBankAccounts.id,
+            adminId: financeBankAccounts.adminId,
+            iban: financeBankAccounts.iban,
+            name: financeBankAccounts.name,
+            currency: financeBankAccounts.currency,
+            accountId: financeBankAccounts.accountId,
+            accountCode: financeAccounts.code,
+            accountType: financeAccounts.type,
+            accountRole: financeAccounts.role,
+            hasStatements: sql<boolean>`exists (select 1 from ${financeBankStatements} s where s.bank_account_id = ${financeBankAccounts.id})`,
+          })
+          .from(financeBankAccounts)
+          .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
+          .where(
+            and(eq(financeBankAccounts.burrowId, burrowId), inArray(financeBankAccounts.adminId, adminIds)),
+          ),
+    bankLineIds.length === 0
+      ? []
+      : db
+          .select({
+            id: financeBankLines.id,
+            adminId: financeBankLines.adminId,
+            bankAccountId: financeBankLines.bankAccountId,
+            bookingDate: financeBankLines.bookingDate,
+            amount: financeBankLines.amount,
+            currency: financeBankLines.currency,
+            counterpartyName: financeBankLines.counterpartyName,
+            counterpartyIban: financeBankLines.counterpartyIban,
+            description: financeBankLines.description,
+            endToEndId: financeBankLines.endToEndId,
+            transactionCount: financeBankLines.transactionCount,
+            status: financeBankLines.status,
+            proposalId: financeBankLines.proposalId,
+          })
+          .from(financeBankLines)
+          .where(and(eq(financeBankLines.burrowId, burrowId), inArray(financeBankLines.id, bankLineIds))),
+    dossierIds.length === 0
+      ? []
+      : db
+          .select({
+            id: financeDossiers.id,
+            adminId: financeDossiers.adminId,
+            status: financeDossiers.status,
+            kind: financeDossiers.kind,
+            counterpartyId: financeDossiers.counterpartyId,
+            fields: financeDossiers.fields,
+            relatedDossierId: financeDossiers.relatedDossierId,
+          })
+          .from(financeDossiers)
+          .where(and(eq(financeDossiers.burrowId, burrowId), inArray(financeDossiers.id, dossierIds))),
+    dossierIds.length === 0
+      ? []
+      : db
+          .selectDistinct({ dossierId: financeQuestions.dossierId })
+          .from(financeQuestions)
+          .where(and(inArray(financeQuestions.dossierId, dossierIds), eq(financeQuestions.status, 'open'))),
+    itemRefList.length === 0
+      ? []
+      : db
+          .select({
+            adminId: financeLines.adminId,
+            itemRef: sql<string>`${financeLines.itemRef}`,
+            role: sql<string>`${financeAccounts.role}`,
+            balance: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)`.mapWith(
+              exactCents,
+            ),
+            counterpartyId: sql<string | null>`max(${financeLines.counterpartyId})`,
+            // Distinct non-reversed documents in the side's opening direction (invoice + receipt on one key = 2;
+            // an invoice + its credit note or payment stays 1).
+            documentCount: sql<number>`count(distinct ${financeProposals.dossierId}) filter (
+              where ${financeEntries.reversesEntryId} is null
+                and not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeEntries.id})
+                and (
+                  (${financeAccounts.role} = 'receivables' and ${financeLines.debit} > 0)
+                  or (${financeAccounts.role} = 'payables' and ${financeLines.credit} > 0)
+                )
+            )::int`,
+          })
+          .from(financeLines)
+          .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+          .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+          .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+          .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+          .where(
+            and(
+              inArray(financeLines.adminId, adminIds),
+              isNotNull(financeLines.itemRef),
+              inArray(financeLines.itemRef, itemRefList),
+              inArray(financeAccounts.role, ['receivables', 'payables']),
+            ),
+          )
+          .groupBy(financeLines.adminId, financeLines.itemRef, financeAccounts.role),
+    itemRefList.length === 0 && (options.openItems?.length ?? 0) === 0
+      ? []
+      : db
+          .select({
+            id: financeProposals.id,
+            adminId: financeProposals.adminId,
+            status: financeProposals.status,
+            entryDate: financeProposals.entryDate,
+            bankLineId: financeProposals.bankLineId,
+            dossierId: financeProposals.dossierId,
+            lines: financeProposals.lines,
+            createdAt: financeProposals.createdAt,
+          })
+          .from(financeProposals)
+          .where(
+            and(
+              eq(financeProposals.burrowId, burrowId),
+              inArray(financeProposals.adminId, adminIds),
+              inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
+              ...(narrow && itemRefList.length > 0
+                ? [
+                    sql`exists (select 1 from jsonb_array_elements(${financeProposals.lines}) l where l->>'itemRef' in (${sql.join(
+                      itemRefList.map((r) => sql`${r}`),
+                      sql`, `,
+                    )}))`,
+                  ]
+                : []),
+            ),
+          )
+          .orderBy(asc(financeProposals.createdAt), asc(financeProposals.id)),
+  ]);
+
+  // Build journal items map (merging any caller-provided openItems for documentCount and open amounts).
+  const journalItems = new Map<string, LookJournalItem>();
+  for (const row of journalRows) {
+    const side: ItemSide = row.role === 'receivables' ? 'receivable' : 'payable';
+    const key = itemReservationKey(row.adminId, side, row.itemRef);
+    journalItems.set(key, {
+      adminId: row.adminId,
+      side,
+      itemRef: row.itemRef,
+      open: side === 'receivable' ? row.balance : -row.balance,
+      counterpartyId: row.counterpartyId,
+      documentCount: row.documentCount,
+    });
+    if (row.counterpartyId) linkCounterpartyIds.add(row.counterpartyId);
+  }
+  if (options.openItems) {
+    for (const item of options.openItems) {
+      const key = itemReservationKey(item.administrationId, item.side, item.itemRef);
+      const existing = journalItems.get(key);
+      if (!existing) {
+        journalItems.set(key, {
+          adminId: item.administrationId,
+          side: item.side,
+          itemRef: item.itemRef,
+          open: item.open,
+          counterpartyId: item.counterpartyId,
+          ...(item.documentCount !== undefined ? { documentCount: item.documentCount } : {}),
+        });
+      } else if (item.documentCount !== undefined) {
+        existing.documentCount = Math.max(existing.documentCount ?? 0, item.documentCount);
+      }
+      if (item.counterpartyId) linkCounterpartyIds.add(item.counterpartyId);
+    }
+  }
+
+  // Distinct normalized IBANs from bank lines for counterparty IBAN lookup.
+  const lineIbans = [
+    ...new Set(bankLineRows.flatMap((l) => (l.counterpartyIban ? [normalizeIban(l.counterpartyIban)] : []))),
+  ];
+  const counterpartyIdList = [...linkCounterpartyIds];
+  const allBurrowAdminIds = allBurrowAdmins.map((a) => a.id);
+
+  // Wave 2: counterparty lookups, cross-business item refs, document links and linked credit notes.
+  const linkedCreditDossiers = dossierRows.filter(
+    (d) => (d.kind === 'purchase_credit_note' || d.kind === 'sales_credit_note') && d.relatedDossierId,
+  );
+  const [
+    counterpartiesByIbanRows,
+    counterpartiesByIdRows,
+    itemAdminRows,
+    dossierDocRows,
+    businessDocsMap,
+    creditItems,
+  ] = await Promise.all([
+    lineIbans.length === 0
+      ? []
+      : lineIbans.length <= 50
+        ? db
+            .select({
+              id: financeCounterparties.id,
+              name: financeCounterparties.name,
+              ibans: financeCounterparties.ibans,
+            })
+            .from(financeCounterparties)
+            .where(
+              and(
+                eq(financeCounterparties.burrowId, burrowId),
+                or(
+                  ...lineIbans.map(
+                    (iban) => sql`${financeCounterparties.ibans} @> ${JSON.stringify([iban])}::jsonb`,
+                  ),
+                ),
+              ),
+            )
+        : db
+            .select({
+              id: financeCounterparties.id,
+              name: financeCounterparties.name,
+              ibans: financeCounterparties.ibans,
+            })
+            .from(financeCounterparties)
+            .where(
+              and(
+                eq(financeCounterparties.burrowId, burrowId),
+                sql`jsonb_array_length(${financeCounterparties.ibans}) > 0`,
+              ),
+            ),
+    counterpartyIdList.length === 0
+      ? []
+      : db
+          .select({
+            id: financeCounterparties.id,
+            name: financeCounterparties.name,
+            ibans: financeCounterparties.ibans,
+          })
+          .from(financeCounterparties)
+          .where(
+            and(
+              eq(financeCounterparties.burrowId, burrowId),
+              inArray(financeCounterparties.id, counterpartyIdList),
+            ),
+          ),
+    linkItemRefList.length === 0 || allBurrowAdminIds.length === 0
+      ? []
+      : db
+          .selectDistinct({ adminId: financeLines.adminId, itemRef: financeLines.itemRef })
+          .from(financeLines)
+          .where(
+            and(
+              inArray(financeLines.adminId, allBurrowAdminIds),
+              isNotNull(financeLines.itemRef),
+              inArray(financeLines.itemRef, linkItemRefList),
+            ),
+          ),
+    dossierDocPairs.size === 0
+      ? []
+      : db
+          .select({
+            dossierId: financeDossierDocuments.dossierId,
+            documentId: financeDossierDocuments.documentId,
+          })
+          .from(financeDossierDocuments)
+          .where(inArray(financeDossierDocuments.dossierId, [...dossierDocPairs.keys()])),
+    loadBusinessDocuments(db, personDocIdsByAdmin),
+    Promise.all(linkedCreditDossiers.map(async (d) => [d.id, await creditItem(db, d)] as const)),
+  ]);
+
+  const baseCurrencyByAdmin = new Map(admins.map((a) => [a.id, a.baseCurrency]));
+  const startDateByAdmin = new Map(admins.map((a) => [a.id, a.startDate]));
+  const accountRolesByAdmin = new Map<string, Map<string, string | null>>();
+  const itemSidesByAdmin = new Map<string, Map<string, ItemSide>>();
+  for (const a of accounts) {
+    const roles = accountRolesByAdmin.get(a.adminId) ?? new Map<string, string | null>();
+    roles.set(a.code, a.role);
+    accountRolesByAdmin.set(a.adminId, roles);
+    if (a.role === 'receivables' || a.role === 'payables') {
+      const sides = itemSidesByAdmin.get(a.adminId) ?? new Map<string, ItemSide>();
+      sides.set(a.code, a.role === 'receivables' ? 'receivable' : 'payable');
+      itemSidesByAdmin.set(a.adminId, sides);
+    }
+  }
+
+  const bankAccounts = new Map<string, LookBankAccount>();
+  const ownIbansByAdmin = new Map<string, Map<string, LookBankAccount>>();
+  for (const row of bankAccountRows) {
+    const account: LookBankAccount = {
+      id: row.id,
+      adminId: row.adminId,
+      iban: row.iban,
+      name: row.name,
+      currency: row.currency,
+      accountId: row.accountId,
+      accountCode: row.accountCode,
+      accountType: row.accountType,
+      accountRole: row.accountRole as AccountRole | null,
+      hasStatements: Boolean(row.hasStatements),
+    };
+    bankAccounts.set(account.id, account);
+    const byIban = ownIbansByAdmin.get(account.adminId) ?? new Map<string, LookBankAccount>();
+    byIban.set(normalizeIban(account.iban), account);
+    ownIbansByAdmin.set(account.adminId, byIban);
+  }
+
+  const bankLines = new Map<string, LookBankLine>(bankLineRows.map((l) => [l.id, l]));
+
+  const counterpartiesById = new Map<string, LookCounterparty>();
+  const counterpartiesByIban = new Map<string, LookCounterparty[]>();
+  const seenIbanParty = new Set<string>();
+  const indexCounterparty = (cp: LookCounterparty) => {
+    if (!counterpartiesById.has(cp.id)) counterpartiesById.set(cp.id, cp);
+    for (const rawIban of cp.ibans) {
+      const norm = normalizeIban(rawIban);
+      const dedupe = `${norm}\0${cp.id}`;
+      if (seenIbanParty.has(dedupe)) continue;
+      seenIbanParty.add(dedupe);
+      const list = counterpartiesByIban.get(norm) ?? [];
+      list.push(cp);
+      counterpartiesByIban.set(norm, list);
+    }
+  };
+  for (const cp of counterpartiesByIdRows) indexCounterparty(cp);
+  for (const cp of counterpartiesByIbanRows) indexCounterparty(cp);
+
+  const openDossierSet = new Set(openQuestionDossiers.flatMap((q) => (q.dossierId ? [q.dossierId] : [])));
+  const creditByDossier = new Map<string, CreditItem>(creditItems);
+  const dossiers = new Map<string, LookDossier>(
+    dossierRows.map((d) => [
+      d.id,
+      {
+        id: d.id,
+        adminId: d.adminId,
+        status: d.status,
+        kind: d.kind,
+        counterpartyId: d.counterpartyId,
+        relatedDossierId: d.relatedDossierId,
+        hasOpenQuestion: openDossierSet.has(d.id),
+        creditItem: creditByDossier.get(d.id) ?? null,
+      },
+    ]),
+  );
+
+  const itemAdminIds = new Map<string, Set<string>>();
+  for (const row of itemAdminRows) {
+    if (!row.itemRef) continue;
+    const set = itemAdminIds.get(row.itemRef) ?? new Set<string>();
+    set.add(row.adminId);
+    itemAdminIds.set(row.itemRef, set);
+  }
+  const dossierDocumentIds = new Map<string, Set<string>>();
+  for (const row of dossierDocRows) {
+    const set = dossierDocumentIds.get(row.dossierId) ?? new Set<string>();
+    set.add(row.documentId);
+    dossierDocumentIds.set(row.dossierId, set);
+  }
+
+  // Reservations across all open (non-zero) journal items in the snapshot.
+  const reservable: ReservableItem[] = [];
+  for (const item of journalItems.values()) {
+    if (item.open !== 0) {
+      reservable.push({
+        administrationId: item.adminId,
+        side: item.side,
+        itemRef: item.itemRef,
+        open: item.open,
+      });
+    }
+  }
+  const reservations = reserveOpenItems(
+    reservable,
+    pendingDraftRows,
+    { startDateByAdmin, closedPeriods, itemSidesByAdmin },
+    {
+      exceptBankLineId: options.exceptBankLineId,
+      exceptProposalIds: options.exceptProposalIds,
+      canReserve: options.canReserve,
+    },
+  );
+
+  return {
+    baseCurrencyByAdmin,
+    accountRolesByAdmin,
+    bankLines,
+    bankAccounts,
+    ownIbansByAdmin,
+    journalItems,
+    reservations,
+    settledItems: options.settledItems ?? [],
+    counterpartiesByIban,
+    counterpartiesById,
+    dossiers,
+    links: {
+      knownCounterpartyIds: new Set(counterpartiesByIdRows.map((c) => c.id)),
+      itemAdminIds,
+      dossierDocumentIds,
+      businessDocumentIds: businessDocsMap,
+    },
+  };
+}
+
+/** Loads business-owned document ids for person-made non-dossier drafts that reference `documentId`. */
+async function loadBusinessDocuments(
+  db: Reader,
+  byAdmin: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  if (byAdmin.size === 0) return out;
+  const adminIds = [...byAdmin.keys()];
+  const docIds = [...new Set([...byAdmin.values()].flatMap((s) => [...s]))];
+  if (docIds.length === 0) return out;
+  const [dossiers, statements, imports] = await Promise.all([
+    db
+      .select({ adminId: financeDossiers.adminId, id: financeDossierDocuments.documentId })
+      .from(financeDossierDocuments)
+      .innerJoin(financeDossiers, eq(financeDossiers.id, financeDossierDocuments.dossierId))
+      .where(
+        and(inArray(financeDossiers.adminId, adminIds), inArray(financeDossierDocuments.documentId, docIds)),
+      ),
+    db
+      .select({ adminId: financeBankStatements.adminId, id: financeBankStatements.documentId })
+      .from(financeBankStatements)
+      .where(
+        and(
+          inArray(financeBankStatements.adminId, adminIds),
+          inArray(financeBankStatements.documentId, docIds),
+        ),
+      ),
+    db
+      .select({ adminId: financeImports.adminId, id: financeImports.documentId })
+      .from(financeImports)
+      .where(and(inArray(financeImports.adminId, adminIds), inArray(financeImports.documentId, docIds))),
+  ]);
+  for (const r of [...dossiers, ...statements, ...imports]) {
+    if (!r.adminId) continue;
+    const set = out.get(r.adminId) ?? new Set<string>();
+    set.add(r.id);
+    out.set(r.adminId, set);
+  }
+  return out;
+}
+
+function isStatementTimeout(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { code?: unknown; cause?: unknown };
+  if (e.code === '57014') return true;
+  return Boolean(e.cause && typeof e.cause === 'object' && (e.cause as { code?: unknown }).code === '57014');
+}
+
+/**
+ * Checks a single draft's live `look` reasons inside approval's write-lock transaction, enforcing a time budget
+ * (default `LOOK_CHECK_BUDGET_MS` = 2 s) via both Postgres `statement_timeout` and wall-clock elapsed time.
+ */
+export async function checkDraftLookForApproval(
+  tx: Tx,
+  row: LookDraft,
+  options: { budgetMs?: number | undefined; predicates?: LookPredicates | undefined } = {},
+): Promise<DraftLookResult> {
+  const budgetMs = options.budgetMs ?? LOOK_CHECK_BUDGET_MS;
+  if (budgetMs <= 0) throw new LookTimeoutError();
+  const started = performance.now();
+  const [prev] = await tx.execute<{ t: string }>(sql`select current_setting('statement_timeout') as t`);
+  const previousTimeout = prev?.t ?? '0';
+  const limit = `${Math.max(1, Math.ceil(budgetMs))}ms`;
+  await tx.execute(sql`select set_config('statement_timeout', ${limit}, true)`);
+  let snapshot: LookSnapshot;
+  try {
+    snapshot = await loadSingleDraftLookSnapshot(tx, row);
+  } catch (error) {
+    if (isStatementTimeout(error)) throw new LookTimeoutError();
+    throw error;
+  }
+  await tx.execute(sql`select set_config('statement_timeout', ${previousTimeout}, true)`);
+  const result = evaluateDraftLook(row, snapshot, options.predicates ?? DEFAULT_LOOK_PREDICATES);
+  if (performance.now() - started > budgetMs) throw new LookTimeoutError();
+  return result;
+}

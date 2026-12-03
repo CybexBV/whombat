@@ -6,7 +6,6 @@ import {
   decideBankLine,
   financeDraftOnBatchLine,
   isBatchBankLine,
-  lessPending,
   looksLikeBankCosts,
   matchDraftOtherCounterpartyIban,
 } from './match';
@@ -337,15 +336,5 @@ describe('look predicates for Z', () => {
         holders,
       ),
     ).toBeNull();
-  });
-});
-
-describe('items while drafts wait', () => {
-  it('takes off what drafts already settle, and leaves the read figures alone', () => {
-    const read = [item({}), item({ itemRef: 'fcp_acme:2027-002', open: 500 })];
-    const seen = lessPending(read, new Map([['fcp_acme:2027-001', 2100]]));
-    expect(seen.map((i) => i.open)).toEqual([10000, 500]);
-    expect(read[0]?.open).toBe(12100);
-    expect(seen[1]).not.toBe(read[1]);
   });
 });
