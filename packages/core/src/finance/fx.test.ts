@@ -294,6 +294,37 @@ describe('linesAtFxRate', () => {
     });
   });
 
+  it('makes a reverse-charge pair again that came to nothing at the old rate and is worth a cent at the new one', () => {
+    // $0.03 under reverse charge at 0.40: its VAT of $0.01 is 0.4 of a cent, so choosing the VAT made no pair.
+    const tiny = draft({
+      fields: usdInvoice({ totalNet: 3, totalVat: 0, totalGross: 3, vat: [] }),
+      fx: { rate: '0.4', source: 'manual' },
+    });
+    const index = tiny.findIndex((l) => l.accountCode === '4500');
+    const chosen = tiny.map((l, i) => (i === index ? { ...l, vatCode: 'non_eu_services' as const } : l));
+    const paired = withReverseChargeVat(chosen, index, {
+      accounts: ACCOUNTS,
+      rate: '21',
+      baseCurrency: 'EUR',
+    });
+    if (!paired.ok) throw new Error(paired.missing.join(','));
+    expect(paired.lines.some((l) => l.accountCode === '1520')).toBe(false);
+    expect(reverseChargeMisfits(paired.lines, ACCOUNTS, 'EUR')).toEqual([]);
+    // At 0.60 the $0.01 is a cent: without its pair the purchase would go in the return with no VAT.
+    const missing = paired.lines.map((l) => (l.sourceAmount === null ? l : { ...l, fxRate: '0.6' }));
+    expect(reverseChargeMisfits(missing, ACCOUNTS, 'EUR')).toEqual([index]);
+    const out = at(paired.lines, '0.6', { accounts: ACCOUNTS });
+    if (!out.ok) throw new Error(out.refusal);
+    expect(out.lines.find((l) => l.accountCode === '1520')).toMatchObject({ debit: 1, sourceAmount: 1 });
+    expect(out.lines.find((l) => l.accountCode === '1530')).toMatchObject({ credit: 1, sourceAmount: 1 });
+    expect(reverseChargeMisfits(out.lines, ACCOUNTS, 'EUR')).toEqual([]);
+    expect(sum(out.lines)).toBe(0);
+    // Back at 0.40 it comes to nothing again, as drafting leaves it out.
+    const back = at(out.lines, '0.4', { accounts: ACCOUNTS });
+    if (!back.ok) throw new Error(back.refusal);
+    expect(back.lines.some((l) => l.accountCode === '1520' || l.accountCode === '1530')).toBe(false);
+  });
+
   it('refuses a rate whose amounts pass what a number holds, without throwing', () => {
     const big = draft({
       fields: usdInvoice({

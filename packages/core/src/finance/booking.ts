@@ -1172,6 +1172,24 @@ function pairAtRateOf(
 }
 
 /**
+ * The VAT a reverse-charge pair of a purchase kept in another currency carries, as `withReverseChargeVat` makes it: on
+ * its foreign amount (`amount`), and that at the purchase's rate in the books' currency (`booked`). Null for a purchase
+ * in the books' currency, or one whose currencies' decimals aren't known: its VAT is on what it books.
+ */
+function foreignReverseChargeVat(
+  line: ProposalLine,
+  rate: string,
+  baseCurrency: string | null | undefined,
+): { amount: number; booked: number } | null {
+  const from = knownCurrencyExponent(line.sourceCurrency);
+  const to = baseCurrency ? knownCurrencyExponent(baseCurrency) : null;
+  if (line.sourceAmount === null || line.fxRate === null || line.fxSource === null) return null;
+  if (line.sourceCurrency === baseCurrency || from === null || to === null) return null;
+  const amount = percentOf(line.sourceAmount, rate);
+  return { amount, booked: Math.abs(convertMinor(amount, line.fxRate, { from, to })) };
+}
+
+/**
  * The lines under reverse charge whose VAT doesn't fit: a purchase line without an input VAT and VAT due pair of its
  * code and base beside it, with a pair that isn't its Dutch rate of that base (21% or 9% when it names no rate above
  * 0%), at a foreign rate, or with a base that is no longer its own amount (a changed amount whose VAT stayed behind);
@@ -1210,8 +1228,11 @@ export function reverseChargeMisfits(
     // The amount the purchase books, which the return counts as its base: a pair kept in the books' currency is VAT
     // on that, never on a base the lines name (a foreign purchase's named base isn't held to its euros).
     const booked = Math.abs(signedAmount(line));
-    // A purchase so small its VAT rounds to nothing has no pair to carry it.
-    if (!pair) return rates.some((rate) => percentOf(booked, rate) === 0) ? [] : [index];
+    // A purchase so small its VAT rounds to nothing has no pair to carry it. Kept in another currency, its VAT is reckoned
+    // as its pair would be made: on the foreign amount, at its rate.
+    const vatOf = (rate: string) =>
+      foreignReverseChargeVat(line, rate, baseCurrency)?.booked ?? percentOf(booked, rate);
+    if (!pair) return rates.some((rate) => vatOf(rate) === 0) ? [] : [index];
     const input = lines[pair.input] as ProposalLine;
     const due = lines[pair.due] as ProposalLine;
     const sign = Math.sign(signedAmount(line));
@@ -1305,20 +1326,8 @@ export function withReverseChargeVat(
   // A credit note's line is a credit, and so its VAT goes the other way round. The VAT is on what the line books, as
   // `reverseChargeMisfits` checks it: a foreign line's named base may differ from its euros.
   const sign = signed > 0 ? 1 : -1;
-  const from = knownCurrencyExponent(target.sourceCurrency);
-  const to = options.baseCurrency ? knownCurrencyExponent(options.baseCurrency) : null;
-  const foreign =
-    target.sourceAmount !== null &&
-    target.fxRate !== null &&
-    target.fxSource !== null &&
-    target.sourceCurrency !== options.baseCurrency &&
-    from !== null &&
-    to !== null
-      ? { amount: percentOf(target.sourceAmount, rate), rate: target.fxRate }
-      : null;
-  const vat = foreign
-    ? Math.abs(convertMinor(foreign.amount, foreign.rate, { from: from as number, to: to as number }))
-    : percentOf(Math.abs(signed), rate);
+  const foreign = foreignReverseChargeVat(target, rate, options.baseCurrency);
+  const vat = foreign ? foreign.booked : percentOf(Math.abs(signed), rate);
   const shared = {
     description: target.description,
     vatCode: target.vatCode,

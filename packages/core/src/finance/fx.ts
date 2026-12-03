@@ -13,7 +13,14 @@
  * way the day before's rate would be the wrong one, so the owner is asked as before.
  */
 import type { ProposalLine } from '../domain/finance.js';
-import { type BookingAccount, proposalLine, reverseChargeMisfits, signedAmount } from './booking.js';
+import {
+  type BookingAccount,
+  proposalLine,
+  reverseChargeMisfits,
+  reverseChargePair,
+  signedAmount,
+  withReverseChargeVat,
+} from './booking.js';
 import {
   convertMinor,
   currencyExponent,
@@ -143,6 +150,10 @@ const refuse = (refusal: FxChangeRefusal): FxChange => ({ ok: false, refusal });
  * as drafting leaves it out (it is worth less than half a cent); its VAT base follows its group's main line; and the
  * rounding is made again, so a balanced draft stays balanced.
  *
+ * With `accounts`, a reverse-charge purchase whose pair came to nothing at the old rate gets it back when its VAT on
+ * the foreign amount is worth a cent at the new one (`withReverseChargeVat`): the pair nets to nothing, so the lines
+ * balancing in their own currency would never show it missing.
+ *
  * Anything else is `not_faithful`, never converted: an amount the owner changed in the books' currency (its foreign
  * amount is gone), a line an earlier rate left out that would be worth something now, or a reverse-charge pair that
  * would no longer fit its purchase (checked when `accounts` are given). Converting those would put real cost or VAT
@@ -218,7 +229,7 @@ export function linesAtFxRate(
       );
     };
 
-    const out: ProposalLine[] = lines.flatMap((l, i) => {
+    let out: ProposalLine[] = lines.flatMap((l, i) => {
       const amount = converted.get(i);
       if (amount === undefined || amount === 0) return [];
       const base =
@@ -259,8 +270,16 @@ export function linesAtFxRate(
       }
     }
     if (options.accounts) {
-      const before = reverseChargeMisfits(lines, options.accounts, options.baseCurrency).length;
-      if (reverseChargeMisfits(out, options.accounts, options.baseCurrency).length > before)
+      const accounts = options.accounts;
+      // A reverse-charge purchase whose VAT came to nothing at the old rate may be worth a cent at this one: its pair is
+      // made again, as choosing the VAT makes it (last first, so each pair goes in beside its own line).
+      for (const i of reverseChargeMisfits(out, accounts, options.baseCurrency).reverse()) {
+        if (reverseChargePair(out, i, accounts)) continue;
+        const made = withReverseChargeVat(out, i, { accounts, baseCurrency: options.baseCurrency });
+        if (made.ok) out = made.lines;
+      }
+      const before = reverseChargeMisfits(lines, accounts, options.baseCurrency).length;
+      if (reverseChargeMisfits(out, accounts, options.baseCurrency).length > before)
         return refuse('not_faithful');
     }
     return { ok: true, lines: out };
