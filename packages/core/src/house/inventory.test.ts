@@ -12,6 +12,7 @@ import {
   computeInventorySummary,
   decodeInventoryCursor,
   EMPTY_INVENTORY_MOVED_CONTEXT,
+  findIndirectTargetsInSnapshot,
   HOUSE_INVENTORY_INLINE_DEVICES_MAX,
   HOUSE_INVENTORY_MAX_BYTES,
   type HouseInventoryMovedContext,
@@ -524,7 +525,7 @@ describe('Home Assistant inventory classification and mapping', () => {
     });
   });
 
-  it('classifies custom integrations as none with custom: true even when iot_class is cloud', () => {
+  it('classifies custom integrations as none with custom: true, except HACS Victron which maps to server/victron, and treats domains missing a manifest as custom', () => {
     expect(classifyHaIntegration({ domain: 'hue', custom: true, iotClass: 'local_push' })).toEqual({
       takeover: 'none',
       nativeIntegration: null,
@@ -535,6 +536,50 @@ describe('Home Assistant inventory classification and mapping', () => {
     expect(
       classifyHaIntegration({ domain: 'my_cloud_hacs', custom: true, iotClass: 'cloud_polling' }),
     ).toEqual({ takeover: 'none', nativeIntegration: null, serverKind: null, custom: true });
+
+    // Real Home Assistant Victron setups are HACS custom integrations (`victron`, `victron_gx`):
+    // map them to server kind `victron` while preserving `custom: true`.
+    expect(classifyHaIntegration({ domain: 'victron', custom: true, iotClass: 'local_polling' })).toEqual({
+      takeover: 'server',
+      nativeIntegration: null,
+      serverKind: 'victron',
+      custom: true,
+    });
+
+    // A domain without a manifest when manifests were read counts as custom.
+    const raw = recordedMapleHouseInput();
+    raw.configEntries = [
+      {
+        entry_id: 'ce_nomani',
+        domain: 'unlisted_hacs_component',
+        title: 'Unlisted',
+        state: 'loaded',
+        source: 'user',
+      },
+      { entry_id: 'ce_vic_hacs', domain: 'victron', title: 'Victron HACS', state: 'loaded', source: 'user' },
+    ];
+    raw.manifests = [{ domain: 'victron', name: 'Victron', is_built_in: false, iot_class: 'local_polling' }];
+    raw.devices = [];
+    raw.entities = [];
+    raw.states = [];
+    const withManifests = mapHaInventoryReplies(raw);
+    expect(withManifests.integrations.find((i) => i.domain === 'unlisted_hacs_component')).toMatchObject({
+      custom: true,
+      takeover: 'none',
+    });
+    expect(withManifests.integrations.find((i) => i.domain === 'victron')).toMatchObject({
+      custom: true,
+      takeover: 'server',
+      serverKind: 'victron',
+    });
+
+    // When manifests were NOT read (`null`), missing manifests stay non-custom (unknown).
+    raw.manifests = null;
+    const withoutManifests = mapHaInventoryReplies(raw);
+    expect(withoutManifests.integrations.find((i) => i.domain === 'unlisted_hacs_component')).toMatchObject({
+      custom: false,
+      takeover: 'none',
+    });
   });
 
   it('maps a recorded made-up house across native, server, cloud, custom, mixed MQTT/Zigbee2MQTT, automations, scripts, scenes, helpers, notifications, and Apple Home', () => {
@@ -712,13 +757,146 @@ describe('Home Assistant inventory classification and mapping', () => {
     expect(matchHomeKitFilter('sensor.other', mixed)).toBe(false);
   });
 
-  it('extracts entity and device refs from both legacy and modern HA automation configs', () => {
+  it('extracts entity, device, area, floor, and label refs from target: and legacy data: HA configs', () => {
     const rawConfig = JSON.parse(
-      '{"trigger":[{"platform":"state","entity_id":"binary_sensor.front_door, binary_sensor.back_door"}],"action":[{"if":[{"condition":"device","device_id":"dev_abc12345678"}],"then":[{"service":"light.turn_on","target":{"entity_id":["light.hall"]}}]}]}',
+      '{"trigger":[{"platform":"state","entity_id":"binary_sensor.front_door, binary_sensor.back_door"}],"action":[{"if":[{"condition":"device","device_id":"dev_abc12345678"}],"then":[{"service":"light.turn_on","target":{"entity_id":["light.hall"],"area_id":"living","floor_id":["downstairs"]}},{"service":"light.turn_off","data":{"area_id":"kitchen, utility","label_id":"night_lights"}}]}]}',
     ) as Record<string, unknown>;
     const refs = extractRefsFromHaConfig(rawConfig);
     expect(refs.entityIds).toEqual(['binary_sensor.back_door', 'binary_sensor.front_door', 'light.hall']);
     expect(refs.deviceIds).toEqual(['dev_abc12345678']);
+    expect(refs.areaIds).toEqual(['kitchen', 'living', 'utility']);
+    expect(refs.floorIds).toEqual(['downstairs']);
+    expect(refs.labelIds).toEqual(['night_lights']);
+  });
+
+  it('matches area, floor, and label targets against a device, its entities, and its area floor', () => {
+    const snap = mapHaInventoryReplies({
+      haVersion: '2026.11.2',
+      readWithAdminToken: true,
+      missingParts: [],
+      configEntries: [{ entry_id: 'ce_hue', domain: 'hue', title: 'Hue', state: 'loaded', source: 'user' }],
+      manifests: [{ domain: 'hue', name: 'Hue', is_built_in: true, iot_class: 'local_push' }],
+      areas: [
+        { area_id: 'living', name: 'Living room', floor_id: 'ground_floor', labels: ['downstairs_zone'] },
+        { area_id: 'hall', name: 'Hallway', floor_id: 'ground_floor' },
+        { area_id: 'attic', name: 'Attic', floor_id: 'top_floor' },
+      ],
+      devices: [
+        {
+          id: 'dev_living_lamp',
+          name: 'Living floor lamp',
+          area_id: 'living',
+          labels: ['cozy'],
+          primary_config_entry: 'ce_hue',
+          config_entries: ['ce_hue'],
+        },
+        {
+          id: 'dev_attic_lamp',
+          name: 'Attic lamp',
+          area_id: 'attic',
+          primary_config_entry: 'ce_hue',
+          config_entries: ['ce_hue'],
+        },
+      ],
+      entities: [
+        {
+          entity_id: 'light.living_floor_lamp',
+          device_id: 'dev_living_lamp',
+          config_entry_id: 'ce_hue',
+          platform: 'hue',
+          labels: ['night_lights'],
+        },
+        {
+          entity_id: 'sensor.living_lamp_hall_override',
+          device_id: 'dev_living_lamp',
+          area_id: 'hall',
+          config_entry_id: 'ce_hue',
+          platform: 'hue',
+        },
+        {
+          entity_id: 'light.attic_lamp',
+          device_id: 'dev_attic_lamp',
+          config_entry_id: 'ce_hue',
+          platform: 'hue',
+        },
+      ],
+      states: [
+        {
+          entity_id: 'light.living_floor_lamp',
+          state: 'on',
+          attributes: { friendly_name: 'Living floor lamp' },
+        },
+        { entity_id: 'light.attic_lamp', state: 'off', attributes: { friendly_name: 'Attic lamp' } },
+        {
+          entity_id: 'automation.living_lights_off',
+          state: 'on',
+          attributes: { friendly_name: 'Turn off all lights in the living room' },
+        },
+        {
+          entity_id: 'automation.hall_night',
+          state: 'on',
+          attributes: { friendly_name: 'Hallway entity area rule' },
+        },
+        {
+          entity_id: 'script.ground_floor_all_off',
+          state: 'off',
+          attributes: { friendly_name: 'Ground floor all off' },
+        },
+        {
+          entity_id: 'automation.night_label_dim',
+          state: 'on',
+          attributes: { friendly_name: 'Dim night lights' },
+        },
+        {
+          entity_id: 'automation.attic_only',
+          state: 'on',
+          attributes: { friendly_name: 'Attic only' },
+        },
+      ],
+      services: null,
+      automationConfigs: {
+        'automation.living_lights_off': {
+          alias: 'Turn off all lights in the living room',
+          actions: [{ action: 'light.turn_off', target: { area_id: 'living' } }],
+        },
+        'automation.hall_night': {
+          alias: 'Hallway entity area rule',
+          action: [{ service: 'light.turn_off', data: { area_id: 'hall' } }],
+        },
+        'automation.night_label_dim': {
+          alias: 'Dim night lights',
+          actions: [{ action: 'light.turn_on', target: { label_id: 'night_lights' } }],
+        },
+        'automation.attic_only': {
+          alias: 'Attic only',
+          actions: [{ action: 'light.turn_off', target: { area_id: 'attic' } }],
+        },
+      },
+      scriptConfigs: {
+        'script.ground_floor_all_off': {
+          alias: 'Ground floor all off',
+          sequence: [{ action: 'light.turn_off', target: { floor_id: 'ground_floor' } }],
+        },
+      },
+    });
+
+    const livingMatches = findIndirectTargetsInSnapshot(snap, {
+      haDeviceId: 'dev_living_lamp',
+      entityIds: ['light.living_floor_lamp', 'sensor.living_lamp_hall_override'],
+    });
+    expect(livingMatches.automations.sort()).toEqual([
+      'automation.hall_night',
+      'automation.living_lights_off',
+      'automation.night_label_dim',
+    ]);
+    expect(livingMatches.scripts).toEqual(['script.ground_floor_all_off']);
+
+    const atticMatches = findIndirectTargetsInSnapshot(snap, {
+      haDeviceId: 'dev_attic_lamp',
+      entityIds: ['light.attic_lamp'],
+    });
+    expect(atticMatches.automations).toEqual(['automation.attic_only']);
+    expect(atticMatches.scripts).toEqual([]);
   });
 });
 

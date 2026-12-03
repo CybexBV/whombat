@@ -73,6 +73,9 @@ export const HouseInventoryStatusFilter = z.enum(HOUSE_INVENTORY_STATUS_FILTERS)
 export type HouseInventoryStatusFilter = z.infer<typeof HouseInventoryStatusFilter>;
 
 export const HOUSE_INVENTORY_MISSING_PARTS = [
+  'devices',
+  'entities',
+  'areas',
   'config_entries',
   'manifests',
   'automation_configs',
@@ -124,7 +127,9 @@ export const HouseInventoryDevice = z.object({
   name: z.string().min(1).max(160),
   manufacturer: z.string().max(120).nullable(),
   model: z.string().max(120).nullable(),
+  areaId: z.string().max(160).nullable().default(null),
   areaName: z.string().max(120).nullable(),
+  labels: z.array(z.string().min(1).max(160)).default([]),
   /** Entity ids belonging to this device (capped for storage compactness, full count in `entityCount`). */
   entityIds: z.array(z.string().min(1).max(256)),
   entityCount: Count,
@@ -167,6 +172,9 @@ export const HouseInventoryAutomation = z.object({
   configReadable: z.boolean(),
   deviceRefs: z.array(HouseInventoryDeviceRef),
   entityIds: z.array(z.string().min(1).max(256)),
+  areaIds: z.array(z.string().min(1).max(160)).default([]),
+  floorIds: z.array(z.string().min(1).max(160)).default([]),
+  labelIds: z.array(z.string().min(1).max(160)).default([]),
 });
 export type HouseInventoryAutomation = z.infer<typeof HouseInventoryAutomation>;
 
@@ -177,6 +185,9 @@ export const HouseInventoryScript = z.object({
   configReadable: z.boolean(),
   deviceRefs: z.array(HouseInventoryDeviceRef),
   entityIds: z.array(z.string().min(1).max(256)),
+  areaIds: z.array(z.string().min(1).max(160)).default([]),
+  floorIds: z.array(z.string().min(1).max(160)).default([]),
+  labelIds: z.array(z.string().min(1).max(160)).default([]),
 });
 export type HouseInventoryScript = z.infer<typeof HouseInventoryScript>;
 
@@ -187,6 +198,9 @@ export const HouseInventoryScene = z.object({
   configReadable: z.boolean(),
   deviceRefs: z.array(HouseInventoryDeviceRef),
   entityIds: z.array(z.string().min(1).max(256)),
+  areaIds: z.array(z.string().min(1).max(160)).default([]),
+  floorIds: z.array(z.string().min(1).max(160)).default([]),
+  labelIds: z.array(z.string().min(1).max(160)).default([]),
 });
 export type HouseInventoryScene = z.infer<typeof HouseInventoryScene>;
 
@@ -246,9 +260,13 @@ export const HouseInventoryStoredSnapshot = z.object({
   helpers: z.array(HouseInventoryHelper),
   notifications: z.array(HouseInventoryNotification),
   appleHomeBridges: z.array(HouseInventoryAppleHomeBridge),
-  /** Lookup tables (area id -> name, entity id -> friendly name) for resolving `search/related` replies. */
+  /** Lookup tables (area id -> name/floor/labels, entity id -> name/area/labels) for `search/related` & indirect target matching. */
   areaNames: z.record(z.string(), z.string()).default({}),
+  areaFloorIds: z.record(z.string(), z.string()).default({}),
+  areaLabels: z.record(z.string(), z.array(z.string())).default({}),
   entityNames: z.record(z.string(), z.string()).default({}),
+  entityAreaIds: z.record(z.string(), z.string()).default({}),
+  entityLabels: z.record(z.string(), z.array(z.string())).default({}),
 });
 export type HouseInventoryStoredSnapshot = z.infer<typeof HouseInventoryStoredSnapshot>;
 

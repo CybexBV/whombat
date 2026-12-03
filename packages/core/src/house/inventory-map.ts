@@ -183,14 +183,22 @@ export interface HaIntegrationClassification {
 
 /**
  * Classifies one Home Assistant integration into how Whombat can take it over:
- * - custom integrations (`is_built_in: false`) are always `none` with `custom: true`;
- * - native integrations (`HOUSE_INTEGRATIONS`, including MQTT Zigbee2MQTT -> `zigbee`) are `native`;
- * - server kinds (Victron, UniFi Protect, device descriptions) are `server`;
+ * - Victron domains (`victron`, `victron_gx`, etc.) map to `server` (`victron`) even when installed
+ *   as a HACS custom integration (preserving `custom: true`), since Home Assistant's usual Victron
+ *   setups are custom integrations covered by Whombat's built-in Victron connector;
+ * - all other custom integrations (`is_built_in: false` or missing manifest when manifests were read)
+ *   are `none` with `custom: true`;
+ * - native integrations (`HOUSE_INTEGRATIONS`, including `deconz` and MQTT Zigbee2MQTT -> `zigbee`) are `native`;
+ * - remaining server kinds (UniFi Protect, matched device descriptions) are `server`;
  * - built-in cloud makers (`cloud_push`/`cloud_polling` or known cloud makers) are `cloud`;
  * - everything else is `none`.
  */
 export function classifyHaIntegration(input: HaIntegrationClassificationInput): HaIntegrationClassification {
   const domain = input.domain.trim().toLowerCase();
+  const serverKind = HA_DOMAIN_TO_SERVER[domain];
+  if (serverKind === 'victron') {
+    return { takeover: 'server', nativeIntegration: null, serverKind: 'victron', custom: input.custom };
+  }
   if (input.custom) {
     return { takeover: 'none', nativeIntegration: null, serverKind: null, custom: true };
   }
@@ -201,7 +209,6 @@ export function classifyHaIntegration(input: HaIntegrationClassificationInput): 
   if (native) {
     return { takeover: 'native', nativeIntegration: native, serverKind: null, custom: false };
   }
-  const serverKind = HA_DOMAIN_TO_SERVER[domain];
   if (serverKind) {
     return { takeover: 'server', nativeIntegration: null, serverKind, custom: false };
   }
@@ -242,6 +249,8 @@ export interface RawHaManifest {
 export interface RawHaInventoryArea {
   area_id: string;
   name?: string;
+  floor_id?: string | null;
+  labels?: string[];
 }
 
 export interface RawHaInventoryDevice {
@@ -252,6 +261,7 @@ export interface RawHaInventoryDevice {
   model?: string | null;
   sw_version?: string | null;
   area_id?: string | null;
+  labels?: string[];
   primary_config_entry?: string | null;
   config_entries?: string[];
   identifiers?: unknown[];
@@ -267,6 +277,7 @@ export interface RawHaInventoryEntity {
   original_name?: string | null;
   device_id?: string | null;
   area_id?: string | null;
+  labels?: string[];
   config_entry_id?: string | null;
   platform?: string | null;
   disabled_by?: string | null;
@@ -512,12 +523,22 @@ export function parseHomeKitDiagnostics(json: unknown): RawHaHomeKitDiagnostic |
 }
 
 /**
- * Recursively extracts Home Assistant `entity_id` and `device_id` references from an
- * automation, script, or scene configuration object.
+ * Recursively extracts Home Assistant `entity_id`, `device_id`, `area_id`, `floor_id`, and `label_id`
+ * references from an automation, script, or scene configuration object (covering modern `target:` and
+ * legacy `data:` forms as well as nested `choose` / `if` / `then` / `repeat` / `parallel` blocks).
  */
-export function extractRefsFromHaConfig(config: unknown): { entityIds: string[]; deviceIds: string[] } {
+export function extractRefsFromHaConfig(config: unknown): {
+  entityIds: string[];
+  deviceIds: string[];
+  areaIds: string[];
+  floorIds: string[];
+  labelIds: string[];
+} {
   const entityIds = new Set<string>();
   const deviceIds = new Set<string>();
+  const areaIds = new Set<string>();
+  const floorIds = new Set<string>();
+  const labelIds = new Set<string>();
 
   const addEntity = (v: unknown) => {
     if (typeof v === 'string') {
@@ -539,6 +560,19 @@ export function extractRefsFromHaConfig(config: unknown): { entityIds: string[];
     }
   };
 
+  const addTargetId = (v: unknown, out: Set<string>) => {
+    if (typeof v === 'string') {
+      for (const part of v.split(',')) {
+        const clean = part.trim();
+        if (clean.length > 0 && clean.length <= 160 && clean !== 'none' && clean !== 'all') {
+          out.add(clean);
+        }
+      }
+    } else if (Array.isArray(v)) {
+      for (const item of v) addTargetId(item, out);
+    }
+  };
+
   const walk = (node: unknown, depth: number) => {
     if (depth > 24 || node === null || node === undefined) return;
     if (Array.isArray(node)) {
@@ -549,12 +583,17 @@ export function extractRefsFromHaConfig(config: unknown): { entityIds: string[];
     const rec = node as Record<string, unknown>;
     if ('entity_id' in rec) addEntity(rec.entity_id);
     if ('device_id' in rec) addDevice(rec.device_id);
+    if ('area_id' in rec) addTargetId(rec.area_id, areaIds);
+    if ('floor_id' in rec) addTargetId(rec.floor_id, floorIds);
+    if ('label_id' in rec) addTargetId(rec.label_id, labelIds);
     // Scene configs carry `entities: { "light.kitchen": { state: "on" }, ... }`.
     if (rec.entities && typeof rec.entities === 'object' && !Array.isArray(rec.entities)) {
       for (const k of Object.keys(rec.entities as Record<string, unknown>)) addEntity(k);
     }
     for (const [k, v] of Object.entries(rec)) {
-      if (k === 'entity_id' || k === 'device_id') continue;
+      if (k === 'entity_id' || k === 'device_id' || k === 'area_id' || k === 'floor_id' || k === 'label_id') {
+        continue;
+      }
       if (typeof v === 'object' && v !== null) walk(v, depth + 1);
     }
   };
@@ -563,6 +602,9 @@ export function extractRefsFromHaConfig(config: unknown): { entityIds: string[];
   return {
     entityIds: [...entityIds].sort().slice(0, MAX_REFS_PER_AUTOMATION),
     deviceIds: [...deviceIds].sort().slice(0, MAX_REFS_PER_AUTOMATION),
+    areaIds: [...areaIds].sort().slice(0, MAX_REFS_PER_AUTOMATION),
+    floorIds: [...floorIds].sort().slice(0, MAX_REFS_PER_AUTOMATION),
+    labelIds: [...labelIds].sort().slice(0, MAX_REFS_PER_AUTOMATION),
   };
 }
 
@@ -624,10 +666,17 @@ function buildDeviceRefs(
  */
 export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventoryStoredSnapshot {
   const areaNames: Record<string, string> = {};
+  const areaFloorIds: Record<string, string> = {};
+  const areaLabels: Record<string, string[]> = {};
   for (const area of input.areas) {
     const id = str(area.area_id, 256);
+    if (!id) continue;
     const name = str(area.name, 120);
-    if (id && name) areaNames[id] = name;
+    if (name) areaNames[id] = name;
+    const floorId = str(area.floor_id, 160);
+    if (floorId) areaFloorIds[id] = floorId;
+    const labels = strList(area.labels, 50, 160);
+    if (labels.length > 0) areaLabels[id] = labels;
   }
 
   const stateByEntity = new Map<string, RawHaInventoryState>();
@@ -645,6 +694,8 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
   const entitiesByDeviceId = new Map<string, RawHaInventoryEntity[]>();
   const standaloneEntitiesByEntryId = new Map<string, RawHaInventoryEntity[]>();
   const standaloneEntitiesByPlatform = new Map<string, RawHaInventoryEntity[]>();
+  const entityAreaIds: Record<string, string> = {};
+  const entityLabels: Record<string, string[]> = {};
 
   for (const ent of input.entities) {
     const eid = str(ent.entity_id, 256);
@@ -654,6 +705,10 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
       const n = str(ent.name, 160) ?? str(ent.original_name, 160);
       if (n) entityNames[eid] = n;
     }
+    const entAreaId = str(ent.area_id, 160);
+    if (entAreaId) entityAreaIds[eid] = entAreaId;
+    const entLabels = strList(ent.labels, 50, 160);
+    if (entLabels.length > 0) entityLabels[eid] = entLabels;
     if (ent.device_id) {
       entityToDeviceId.set(eid, ent.device_id);
       let list = entitiesByDeviceId.get(ent.device_id);
@@ -700,6 +755,7 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
   const toInventoryDevice = (dev: RawHaInventoryDevice): HouseInventoryDevice => {
     const ents = entitiesByDeviceId.get(dev.id) ?? [];
     const eids = ents.map((e) => e.entity_id).sort();
+    const areaId = str(dev.area_id, 160);
     return {
       key: `dev:${dev.id}`,
       haDeviceId: dev.id,
@@ -707,7 +763,9 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
       name: (deviceNameById.get(dev.id) ?? dev.id).slice(0, 160),
       manufacturer: str(dev.manufacturer, 120),
       model: str(dev.model, 120),
-      areaName: dev.area_id ? (areaNames[dev.area_id] ?? null) : null,
+      areaId,
+      areaName: areaId ? (areaNames[areaId] ?? null) : null,
+      labels: strList(dev.labels, 50, 160),
       entityIds: eids.slice(0, MAX_ENTITY_IDS_PER_DEVICE),
       entityCount: eids.length,
       disabled: dev.disabled_by !== null && dev.disabled_by !== undefined,
@@ -717,6 +775,7 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
   const toStandaloneDevice = (ent: RawHaInventoryEntity): HouseInventoryDevice => {
     const eid = ent.entity_id;
     const name = entityNames[eid] ?? str(ent.name, 160) ?? str(ent.original_name, 160) ?? eid;
+    const areaId = str(ent.area_id, 160);
     return {
       key: `ent:${eid}`,
       haDeviceId: null,
@@ -724,7 +783,9 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
       name: name.slice(0, 160),
       manufacturer: null,
       model: null,
-      areaName: ent.area_id ? (areaNames[ent.area_id] ?? null) : null,
+      areaId,
+      areaName: areaId ? (areaNames[areaId] ?? null) : null,
+      labels: strList(ent.labels, 50, 160),
       entityIds: [eid],
       entityCount: 1,
       disabled: ent.disabled_by !== null && ent.disabled_by !== undefined,
@@ -874,8 +935,9 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
         continue;
       }
 
+      const manifestsRead = input.manifests !== null;
       const manifest = manifestByDomain.get(domain);
-      const custom = manifest ? manifest.is_built_in === false : false;
+      const custom = manifest ? manifest.is_built_in === false : manifestsRead;
       const iotClass = str(manifest?.iot_class, 64);
 
       const rawDevs = devicesByEntryId.get(entry.entry_id) ?? [];
@@ -1051,8 +1113,9 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
       );
       if (rawDevs.length === 0 && standalone.length === 0) continue;
 
+      const manifestsRead = input.manifests !== null;
       const manifest = manifestByDomain.get(plat);
-      const custom = manifest ? manifest.is_built_in === false : false;
+      const custom = manifest ? manifest.is_built_in === false : manifestsRead;
       const iotClass = str(manifest?.iot_class, 64);
       const title = manifest?.name ?? humanizeDomain(plat);
 
@@ -1181,7 +1244,9 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
   for (const eid of [...allAutomationIds].sort()) {
     const st = stateByEntity.get(eid);
     const cfg = input.automationConfigs[eid] ?? null;
-    const refs = cfg ? extractRefsFromHaConfig(cfg) : { entityIds: [], deviceIds: [] };
+    const refs = cfg
+      ? extractRefsFromHaConfig(cfg)
+      : { entityIds: [], deviceIds: [], areaIds: [], floorIds: [], labelIds: [] };
     const alias =
       str(cfg?.alias, 160) ?? str(st?.attributes?.friendly_name, 160) ?? entityNameMap.get(eid) ?? eid;
     automations.push({
@@ -1198,13 +1263,18 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
         entityNameMap,
       ),
       entityIds: refs.entityIds,
+      areaIds: refs.areaIds,
+      floorIds: refs.floorIds,
+      labelIds: refs.labelIds,
     });
   }
 
   for (const eid of [...allScriptIds].sort()) {
     const st = stateByEntity.get(eid);
     const cfg = input.scriptConfigs[eid] ?? null;
-    const refs = cfg ? extractRefsFromHaConfig(cfg) : { entityIds: [], deviceIds: [] };
+    const refs = cfg
+      ? extractRefsFromHaConfig(cfg)
+      : { entityIds: [], deviceIds: [], areaIds: [], floorIds: [], labelIds: [] };
     const alias =
       str(cfg?.alias, 160) ?? str(st?.attributes?.friendly_name, 160) ?? entityNameMap.get(eid) ?? eid;
     scripts.push({
@@ -1220,6 +1290,9 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
         entityNameMap,
       ),
       entityIds: refs.entityIds,
+      areaIds: refs.areaIds,
+      floorIds: refs.floorIds,
+      labelIds: refs.labelIds,
     });
   }
 
@@ -1227,7 +1300,9 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
     const st = stateByEntity.get(eid);
     const cfg = input.sceneConfigs?.[eid] ?? null;
     const stateEntityIds = strList(st?.attributes?.entity_id, MAX_REFS_PER_AUTOMATION, 256);
-    const cfgRefs = cfg ? extractRefsFromHaConfig(cfg) : { entityIds: [], deviceIds: [] };
+    const cfgRefs = cfg
+      ? extractRefsFromHaConfig(cfg)
+      : { entityIds: [], deviceIds: [], areaIds: [], floorIds: [], labelIds: [] };
     const mergedEntityIds = [...new Set([...stateEntityIds, ...cfgRefs.entityIds])]
       .sort()
       .slice(0, MAX_REFS_PER_AUTOMATION);
@@ -1247,6 +1322,9 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
         entityNameMap,
       ),
       entityIds: mergedEntityIds,
+      areaIds: cfgRefs.areaIds,
+      floorIds: cfgRefs.floorIds,
+      labelIds: cfgRefs.labelIds,
     });
   }
 
@@ -1350,6 +1428,10 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
     notifications,
     appleHomeBridges,
     areaNames,
+    areaFloorIds,
+    areaLabels,
     entityNames,
+    entityAreaIds,
+    entityLabels,
   };
 }

@@ -137,6 +137,80 @@ export function appleHomeBridgesForEntities(
   return out;
 }
 
+/**
+ * Matches automations, scripts, and scenes stored in `snapshot` that target a device or entity
+ * indirectly via its area, its entities' areas, those areas' floors, or labels on the device, its
+ * entities, or its areas. Complements Home Assistant's `search/related`, which does not expand
+ * area/floor/label targets when searching a device.
+ */
+export function findIndirectTargetsInSnapshot(
+  snapshot: HouseInventoryStoredSnapshot,
+  target: {
+    haDeviceId?: string | null;
+    entityIds: readonly string[];
+    relatedAreaIds?: readonly string[];
+  },
+): { automations: string[]; scripts: string[]; scenes: string[] } {
+  const matchedAreas = new Set<string>();
+  const matchedFloors = new Set<string>();
+  const matchedLabels = new Set<string>();
+  const allEntityIds = new Set<string>();
+
+  for (const eid of target.entityIds) {
+    allEntityIds.add(eid);
+    allEntityIds.add(eid.toLowerCase());
+  }
+  for (const aid of target.relatedAreaIds ?? []) {
+    if (aid) matchedAreas.add(aid);
+  }
+
+  for (const integ of snapshot.integrations) {
+    for (const dev of integ.devices) {
+      const hitDevice =
+        (target.haDeviceId && dev.haDeviceId === target.haDeviceId) ||
+        (!target.haDeviceId && dev.primaryEntityId && allEntityIds.has(dev.primaryEntityId));
+      if (!hitDevice) continue;
+      if (dev.areaId) matchedAreas.add(dev.areaId);
+      for (const lbl of dev.labels ?? []) matchedLabels.add(lbl);
+      for (const eid of dev.entityIds) {
+        allEntityIds.add(eid);
+        allEntityIds.add(eid.toLowerCase());
+      }
+    }
+  }
+
+  const entityAreaIds = snapshot.entityAreaIds ?? {};
+  const entityLabels = snapshot.entityLabels ?? {};
+  for (const eid of allEntityIds) {
+    const aid = entityAreaIds[eid];
+    if (aid) matchedAreas.add(aid);
+    for (const lbl of entityLabels[eid] ?? []) matchedLabels.add(lbl);
+  }
+
+  const areaFloorIds = snapshot.areaFloorIds ?? {};
+  const areaLabels = snapshot.areaLabels ?? {};
+  for (const aid of matchedAreas) {
+    const fid = areaFloorIds[aid];
+    if (fid) matchedFloors.add(fid);
+    for (const lbl of areaLabels[aid] ?? []) matchedLabels.add(lbl);
+  }
+
+  if (matchedAreas.size === 0 && matchedFloors.size === 0 && matchedLabels.size === 0) {
+    return { automations: [], scripts: [], scenes: [] };
+  }
+
+  const matches = (item: { areaIds?: string[]; floorIds?: string[]; labelIds?: string[] }) =>
+    (item.areaIds?.some((a) => matchedAreas.has(a)) ?? false) ||
+    (item.floorIds?.some((f) => matchedFloors.has(f)) ?? false) ||
+    (item.labelIds?.some((l) => matchedLabels.has(l)) ?? false);
+
+  return {
+    automations: snapshot.automations.filter(matches).map((a) => a.entityId),
+    scripts: snapshot.scripts.filter(matches).map((s) => s.entityId),
+    scenes: snapshot.scenes.filter(matches).map((sc) => sc.entityId),
+  };
+}
+
 function isDeviceMoved(device: HouseInventoryDevice, moved: HouseInventoryMovedContext): boolean {
   if (device.haDeviceId && moved.movedHaDeviceIds.has(device.haDeviceId)) return true;
   if (device.entityIds.length > 0 && device.entityIds.every((eid) => moved.movedEntityIds.has(eid))) {

@@ -183,16 +183,18 @@ export function useDecideHouseInventory(burrow: string) {
 /**
  * Drops any held Home Assistant admin token automatically when the inventory view actually closes,
  * enforcing the "dropped when the owner closes the inventory or after 24 hours" rule while ignoring
- * React Strict Mode's simulated mount -> unmount -> remount cycle.
+ * React Strict Mode's simulated mount -> unmount -> remount cycle. Always sends the idempotent drop
+ * on real close (harmless when no token is held, avoiding any race if the owner closes right after
+ * submitting a token).
  */
 export function useDropInventoryTokenOnClose(
   burrow: string | null | undefined,
-  sourceId: string | null | undefined,
-  hasAdminToken: boolean,
+  sourceId?: string | null,
+  _hasAdminToken?: boolean,
 ): void {
   const { client } = useWhombat();
-  const stateRef = useRef({ burrow, sourceId, hasAdminToken });
-  stateRef.current = { burrow, sourceId, hasAdminToken };
+  const stateRef = useRef({ burrow, sourceId });
+  stateRef.current = { burrow, sourceId };
   const dropTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -202,7 +204,7 @@ export function useDropInventoryTokenOnClose(
     }
     return () => {
       const cur = stateRef.current;
-      if (!cur.burrow || !cur.hasAdminToken) return;
+      if (!cur.burrow) return;
       const targetBurrow = cur.burrow;
       const targetSourceId = cur.sourceId;
       dropTimerRef.current = setTimeout(() => {

@@ -44,6 +44,8 @@ const RELATED_SOCKET_TIMEOUT_MS = 15_000;
 const RELATED_CALL_TIMEOUT_MS = 10_000;
 const CONFIG_CONCURRENCY = 8;
 const MAX_REST_BYTES = 2 * 1024 * 1024;
+/** HomeKit diagnostics JSON can be several MiB on large bridges; allow up to 8 MiB for that download only. */
+export const HOMEKIT_DIAGNOSTICS_MAX_BYTES = 8 * 1024 * 1024;
 
 export function houseInventoryTokenAad(houseId: string, sourceId: string): string {
   return `house_inventory_token:${houseId}:${sourceId}`;
@@ -75,6 +77,7 @@ export type InventoryRestFetcher = (
   row: CatalogConnectionRow,
   path: string,
   bearerToken: string,
+  options?: { deadlineMs?: number; maxBytes?: number },
 ) => Promise<{ ok: boolean; status: number; json: unknown }>;
 
 const restFetchers = new WeakMap<Services, InventoryRestFetcher>();
@@ -101,6 +104,7 @@ async function fetchHaRestJson(
   path: string,
   bearerToken: string,
   deadlineMs = 10_000,
+  maxBytes = MAX_REST_BYTES,
 ): Promise<{ ok: boolean; status: number; json: unknown }> {
   const cappedDeadline = Math.max(1, deadlineMs);
   const custom = restFetchers.get(services);
@@ -108,7 +112,7 @@ async function fetchHaRestJson(
     let timer: NodeJS.Timeout | undefined;
     try {
       return await Promise.race([
-        custom(row, path, bearerToken),
+        custom(row, path, bearerToken, { deadlineMs: cappedDeadline, maxBytes }),
         new Promise<{ ok: boolean; status: number; json: unknown }>((resolve) => {
           timer = setTimeout(() => resolve({ ok: false, status: 0, json: null }), cappedDeadline);
           timer.unref?.();
@@ -135,7 +139,7 @@ async function fetchHaRestJson(
       {
         ...pinOf(row),
         deadlineMs: cappedDeadline,
-        maxBytes: MAX_REST_BYTES,
+        maxBytes,
         effect: 'house.inventory.read',
       },
     );
@@ -167,6 +171,38 @@ function isAccessDenied(res: HaResult): boolean {
   if (res.success) return false;
   const code = res.code.toLowerCase();
   return code === 'unauthorized' || code === 'forbidden' || code === 'admin_required';
+}
+
+function isConfigNotFound(res: HaResult): boolean {
+  if (res.success) return false;
+  return res.code.toLowerCase() === 'not_found';
+}
+
+function isSocketLost(res: HaResult): boolean {
+  if (res.success) return false;
+  const code = res.code.toLowerCase();
+  return code === 'closed' || code === 'not_sent';
+}
+
+function fallbackAreasFromSnapshot(
+  prev: HouseInventoryStoredSnapshot | null | undefined,
+): RawHaInventoryArea[] {
+  if (!prev) return [];
+  const ids = new Set<string>([
+    ...Object.keys(prev.areaNames ?? {}),
+    ...Object.keys(prev.areaFloorIds ?? {}),
+    ...Object.keys(prev.areaLabels ?? {}),
+  ]);
+  const out: RawHaInventoryArea[] = [];
+  for (const areaId of ids) {
+    out.push({
+      area_id: areaId,
+      name: prev.areaNames?.[areaId],
+      floor_id: prev.areaFloorIds?.[areaId] ?? null,
+      labels: prev.areaLabels?.[areaId] ?? [],
+    });
+  }
+  return out;
 }
 
 function asArray<T>(v: unknown): T[] {
@@ -269,21 +305,26 @@ async function readPerEntityConfigs(
   if (isAccessDenied(firstRes)) {
     return { configs, denied: true, incomplete };
   }
-  if (!firstRes.success && (firstRes.code === 'timeout' || pastDeadline())) {
-    return { configs, denied: false, incomplete: true };
-  }
   if (firstRes.success) {
     const rec = asRecord(firstRes.result);
     configs[firstId] = asRecord(rec?.config) ?? rec;
+  } else if (isConfigNotFound(firstRes)) {
+    configs[firstId] = null;
   } else {
+    // Any non-`not_found` failure (`timeout`, `closed`, `not_sent`, etc.) marks this config section incomplete.
+    if (isSocketLost(firstRes) || pastDeadline()) {
+      return { configs, denied: false, incomplete: true };
+    }
+    incomplete = true;
     configs[firstId] = null;
   }
 
   let denied = false;
+  let socketLost = false;
   await mapBounded(
     capped.slice(1),
     CONFIG_CONCURRENCY,
-    () => denied || pastDeadline(),
+    () => denied || socketLost || pastDeadline(),
     async (eid) => {
       const rem = deadlineAt - Date.now();
       if (rem <= 0) {
@@ -299,14 +340,17 @@ async function readPerEntityConfigs(
         denied = true;
         return;
       }
-      if (!res.success && (res.code === 'timeout' || pastDeadline())) {
-        incomplete = true;
-        return;
-      }
       if (res.success) {
         const rec = asRecord(res.result);
         configs[eid] = asRecord(rec?.config) ?? rec;
+      } else if (isConfigNotFound(res)) {
+        configs[eid] = null;
       } else {
+        incomplete = true;
+        if (isSocketLost(res)) {
+          socketLost = true;
+          return;
+        }
         configs[eid] = null;
       }
     },
@@ -329,6 +373,7 @@ export async function readHaInventory(
   options: {
     adminToken: string | null;
     deviceDescriptionNames?: readonly string[];
+    previousSnapshot?: HouseInventoryStoredSnapshot | null;
     deadlineMs?: number;
   },
 ): Promise<ReadHaInventoryOutcome> {
@@ -365,8 +410,8 @@ export async function readHaInventory(
           ha.call('config_entries/get', {}, phase1Timeout),
         ]);
 
-        // If core non-admin reads failed, Home Assistant did not answer cleanly.
-        if (!statesRes.success && !entitiesRes.success) {
+        // Never overwrite a good stored snapshot if device, entity, or state reads failed.
+        if (!devicesRes.success || !entitiesRes.success || !statesRes.success) {
           return { ok: false as const, reason: 'unreachable' as const };
         }
 
@@ -374,13 +419,16 @@ export async function readHaInventory(
         const hasAdminAccess = currentUser?.is_admin === true;
 
         const missingParts: HouseInventoryMissingPart[] = [];
+        if (!areasRes.success) missingParts.push('areas');
         if (!entriesRes.success) missingParts.push('config_entries');
         if (!servicesRes.success) missingParts.push('services');
 
         const cfgRec = asRecord(configRes.success ? configRes.result : null);
         const haVersion =
           (typeof cfgRec?.version === 'string' ? cfgRec.version : null) ?? ha.haVersion ?? null;
-        const areas = asArray<RawHaInventoryArea>(areasRes.success ? areasRes.result : null);
+        const areas = areasRes.success
+          ? asArray<RawHaInventoryArea>(areasRes.result)
+          : fallbackAreasFromSnapshot(options.previousSnapshot);
         const devices = asArray<RawHaInventoryDevice>(devicesRes.success ? devicesRes.result : null);
         const entities = asArray<RawHaInventoryEntity>(entitiesRes.success ? entitiesRes.result : null);
         const states = asArray<RawHaInventoryState>(statesRes.success ? statesRes.result : null);
@@ -491,6 +539,7 @@ export async function readHaInventory(
               `/api/diagnostics/config_entry/${encodeURIComponent(hk.entry_id)}`,
               restToken,
               Math.max(1, remainingMs(10_000)),
+              HOMEKIT_DIAGNOSTICS_MAX_BYTES,
             );
             if (diagRes.ok) {
               const extracted = parseHomeKitDiagnostics(diagRes.json);

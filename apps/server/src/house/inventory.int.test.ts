@@ -43,13 +43,14 @@ import {
   type OpenHomeAssistantOptions,
 } from '../things/kinds/ha-socket';
 import {
+  HOMEKIT_DIAGNOSTICS_MAX_BYTES,
   HOUSE_INVENTORY_TOKEN_TTL_MS,
   openInventoryAdminToken,
   setInventoryRefreshDeadlineForTest,
   setInventoryRestFetcherForTest,
 } from './ha-inventory';
 import { bindHouseService, closeHouseService } from './index';
-import { pruneExpiredInventoryTokens } from './inventory-reads';
+import { pruneExpiredInventoryTokens, setInventoryRefreshJoinListenerForTest } from './inventory-reads';
 import { HouseService, setHouseServiceForTest } from './service';
 
 const B = { burrow: 'burrow-hq' };
@@ -63,7 +64,9 @@ async function startInventoryFakeHa() {
   let adminTokenAccepted = true;
   let largeMode = false;
   let extraAutomationCount = 0;
-  let automationConfigDelayMs = 0;
+  let automationConfigGate: Promise<void> | null = null;
+  let scriptConfigErrorCode: string | null = null;
+  let failRegistry: 'devices' | 'entities' | 'areas' | null = null;
   let rejectManifestIntegrationsParam = false;
   let denySearchRelated = false;
   let statesGate: Promise<void> | null = null;
@@ -111,6 +114,16 @@ async function startInventoryFakeHa() {
         config_entries: ['ce_hue'],
       },
       {
+        id: 'ha_dev_living_light',
+        name: 'Living ceiling',
+        manufacturer: 'Signify',
+        model: 'LCT015',
+        area_id: 'area_living',
+        labels: ['label_night'],
+        primary_config_entry: 'ce_hue',
+        config_entries: ['ce_hue'],
+      },
+      {
         id: 'ha_dev_z2m_sensor',
         name: 'Garden temp',
         manufacturer: 'Aqara',
@@ -141,6 +154,13 @@ async function startInventoryFakeHa() {
         area_id: 'area_kitchen',
       },
       {
+        id: 'er_living_light',
+        entity_id: 'light.living_ceiling',
+        device_id: 'ha_dev_living_light',
+        config_entry_id: 'ce_hue',
+        platform: 'hue',
+      },
+      {
         id: 'er_garden_temp',
         entity_id: 'sensor.garden_temp',
         device_id: 'ha_dev_z2m_sensor',
@@ -160,6 +180,7 @@ async function startInventoryFakeHa() {
 
     const states: Record<string, unknown>[] = [
       { entity_id: 'light.kitchen_ceiling', state: 'on', attributes: { friendly_name: 'Kitchen ceiling' } },
+      { entity_id: 'light.living_ceiling', state: 'off', attributes: { friendly_name: 'Living ceiling' } },
       { entity_id: 'sensor.garden_temp', state: '11.4', attributes: { friendly_name: 'Garden temp' } },
       {
         entity_id: 'climate.living_radiator',
@@ -171,7 +192,22 @@ async function startInventoryFakeHa() {
         state: 'on',
         attributes: { friendly_name: 'Evening lights' },
       },
+      {
+        entity_id: 'automation.living_lights_off',
+        state: 'on',
+        attributes: { friendly_name: 'Turn off all lights in the living room' },
+      },
+      {
+        entity_id: 'automation.night_label',
+        state: 'on',
+        attributes: { friendly_name: 'Dim night lights' },
+      },
       { entity_id: 'script.goodnight', state: 'off', attributes: { friendly_name: 'Goodnight' } },
+      {
+        entity_id: 'script.ground_floor_off',
+        state: 'off',
+        attributes: { friendly_name: 'Turn off ground floor' },
+      },
       {
         entity_id: 'scene.dinner',
         state: '2026-12-01T18:00:00Z',
@@ -317,14 +353,17 @@ async function startInventoryFakeHa() {
         case 'config/floor_registry/list':
           return ok([]);
         case 'config/area_registry/list':
+          if (failRegistry === 'areas') return fail('unknown_error');
           return ok([
             { area_id: 'area_kitchen', name: 'Kitchen' },
-            { area_id: 'area_living', name: 'Living room' },
+            { area_id: 'area_living', name: 'Living room', floor_id: 'floor_ground' },
             { area_id: 'area_garden', name: 'Garden' },
           ]);
         case 'config/device_registry/list':
+          if (failRegistry === 'devices') return fail('unknown_error');
           return ok(data.devices);
         case 'config/entity_registry/list':
+          if (failRegistry === 'entities') return fail('unknown_error');
           return ok(data.entities);
         case 'config/entity_registry/get_entries':
           return ok({});
@@ -367,6 +406,24 @@ async function startInventoryFakeHa() {
                 },
               });
             }
+            if (msg.entity_id === 'automation.living_lights_off') {
+              return ok({
+                config: {
+                  alias: 'Turn off all lights in the living room',
+                  triggers: [{ trigger: 'time', at: '23:00:00' }],
+                  actions: [{ action: 'light.turn_off', target: { area_id: 'area_living' } }],
+                },
+              });
+            }
+            if (msg.entity_id === 'automation.night_label') {
+              return ok({
+                config: {
+                  alias: 'Dim night lights',
+                  triggers: [{ trigger: 'time', at: '22:00:00' }],
+                  actions: [{ action: 'light.turn_on', target: { label_id: 'label_night' } }],
+                },
+              });
+            }
             if (typeof msg.entity_id === 'string' && msg.entity_id.startsWith('automation.extra_')) {
               return ok({
                 config: {
@@ -378,19 +435,29 @@ async function startInventoryFakeHa() {
             }
             return fail('not_found');
           };
-          if (automationConfigDelayMs > 0) {
-            setTimeout(reply, automationConfigDelayMs);
+          const gate = automationConfigGate;
+          if (gate) {
+            void gate.then(reply);
             return;
           }
           return reply();
         }
         case 'script/config':
           if (!isAdmin) return fail('unauthorized');
+          if (scriptConfigErrorCode) return fail(scriptConfigErrorCode);
           if (msg.entity_id === 'script.goodnight') {
             return ok({
               config: {
                 alias: 'Goodnight',
                 sequence: [{ action: 'light.turn_off', target: { entity_id: 'light.kitchen_ceiling' } }],
+              },
+            });
+          }
+          if (msg.entity_id === 'script.ground_floor_off') {
+            return ok({
+              config: {
+                alias: 'Turn off ground floor',
+                sequence: [{ service: 'light.turn_off', data: { floor_id: 'floor_ground' } }],
               },
             });
           }
@@ -405,6 +472,14 @@ async function startInventoryFakeHa() {
               area: ['area_kitchen'],
               config_entry: ['ce_hue'],
               entity: ['light.kitchen_ceiling'],
+            });
+          }
+          // Real HA `_async_search_device` does NOT return automations/scripts targeting via area/floor/label.
+          if (msg.item_type === 'device' && msg.item_id === 'ha_dev_living_light') {
+            return ok({
+              area: ['area_living'],
+              config_entry: ['ce_hue'],
+              entity: ['light.living_ceiling'],
             });
           }
           return ok({});
@@ -437,8 +512,14 @@ async function startInventoryFakeHa() {
     setExtraAutomationCount(n: number) {
       extraAutomationCount = n;
     },
-    setAutomationConfigDelayMs(ms: number) {
-      automationConfigDelayMs = ms;
+    setAutomationConfigGate(p: Promise<void> | null) {
+      automationConfigGate = p;
+    },
+    setScriptConfigErrorCode(code: string | null) {
+      scriptConfigErrorCode = code;
+    },
+    setFailRegistry(which: 'devices' | 'entities' | 'areas' | null) {
+      failRegistry = which;
     },
     setRejectManifestIntegrationsParam(v: boolean) {
       rejectManifestIntegrationsParam = v;
@@ -464,6 +545,7 @@ let haConnId = '';
 let houseId = '';
 let haSourceId = '';
 const openedPayloads: (number | undefined)[] = [];
+const restFetchCalls: { path: string; maxBytes?: number }[] = [];
 const capturedLogEntries: string[] = [];
 let nowMs = Date.parse('2026-12-03T18:00:00.000Z');
 
@@ -536,7 +618,8 @@ beforeAll(async () => {
 
   // Stub HomeKit diagnostics REST endpoint in Home Assistant's real download shape (`data["config-entry"].options`,
   // `data.bridge[<aid>].entity_id`, `data.accessory.entity_id`, and raw pyhap `data.accessories` that must be ignored).
-  setInventoryRestFetcherForTest(m.t.services, async (_row, path, bearer) => {
+  setInventoryRestFetcherForTest(m.t.services, async (_row, path, bearer, opts) => {
+    restFetchCalls.push({ path, maxBytes: opts?.maxBytes });
     if (path === '/api/diagnostics/config_entry/ce_hk_bridge' && bearer === ADMIN_TOKEN) {
       return {
         ok: true,
@@ -1003,6 +1086,28 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
     ]);
     expect(rel.appleHomeBridges).toEqual([{ id: 'ce_hk_bridge', name: 'Maple HomeKit Bridge' }]);
 
+    // Area, floor, and label targets (not returned by HA's `search/related`) still match the living-room light.
+    const livingRel = await okResult<HouseInventoryRelatedResponse>(owner, 'house.inventory.related', {
+      params: B,
+      query: { haDeviceId: 'ha_dev_living_light' },
+    });
+    expect(livingRel.haAccessDenied).toBe(false);
+    expect(livingRel.targetName).toBe('Living ceiling');
+    expect(livingRel.automations).toEqual([
+      { id: 'automation.night_label', name: 'Dim night lights' },
+      { id: 'automation.living_lights_off', name: 'Turn off all lights in the living room' },
+    ]);
+    expect(livingRel.scripts).toEqual([{ id: 'script.ground_floor_off', name: 'Turn off ground floor' }]);
+
+    // HomeKit diagnostics download used the 8 MiB cap.
+    expect(
+      restFetchCalls.some(
+        (c) =>
+          c.path === '/api/diagnostics/config_entry/ce_hk_bridge' &&
+          c.maxBytes === HOMEKIT_DIAGNOSTICS_MAX_BYTES,
+      ),
+    ).toBe(true);
+
     // Without admin token, `search/related` still succeeds on real Home Assistant.
     await okResult<HouseInventoryTokenResponse>(owner, 'house.inventory.token', {
       params: B,
@@ -1222,13 +1327,14 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
     }
   });
 
-  it('enforces single-flight per source, overall refresh deadline, 300-cap missing part, and manifest/list fallback', async () => {
+  it('enforces single-flight per source, overall refresh deadline, registry failure protection, non-not_found config errors, 300-cap, and manifest/list fallback', async () => {
     const owner = await m.client(mara);
     await okResult<HouseInventoryTokenResponse>(owner, 'house.inventory.token', {
       params: B,
       body: { token: ADMIN_TOKEN },
     });
 
+    let releaseAutomationGate: () => void = () => undefined;
     try {
       // 1. `manifest/list` falls back to plain call when `{ integrations }` is rejected.
       fakeHa.seenCommands.length = 0;
@@ -1244,13 +1350,19 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
       expect(manifestCalls[1]?.payload?.integrations).toBeUndefined();
       fakeHa.setRejectManifestIntegrationsParam(false);
 
-      // 2. Single-flight per source: two concurrent refreshes share one Home Assistant read.
+      // 2. Single-flight per source: await the second request actually joining via observer (no sleep).
       fakeHa.seenCommands.length = 0;
       let releaseStates: () => void = () => undefined;
       const gate = new Promise<void>((resolve) => {
         releaseStates = resolve;
       });
+      let notifySecondJoined: () => void = () => undefined;
+      const secondJoined = new Promise<void>((resolve) => {
+        notifySecondJoined = resolve;
+      });
+      setInventoryRefreshJoinListenerForTest(m.t.services, () => notifySecondJoined());
       fakeHa.setStatesGate(gate);
+
       const p1 = okResult<HouseInventoryRefreshResponse>(owner, 'house.inventory.refresh', {
         params: B,
         body: {},
@@ -1259,33 +1371,90 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
         params: B,
         body: {},
       });
-      // Release once the single in-flight read has hit `get_states`.
-      const waitStart = Date.now();
-      while (!fakeHa.seenCommands.some((c) => c.type === 'get_states')) {
-        if (Date.now() - waitStart > 2_000) throw new Error('timed out waiting for get_states');
-        await new Promise((r) => setTimeout(r, 5));
-      }
-      // Give the second request a moment to join the in-flight map before releasing the gate.
-      await new Promise((r) => setTimeout(r, 20));
+      await secondJoined;
       releaseStates();
       fakeHa.setStatesGate(null);
+      setInventoryRefreshJoinListenerForTest(m.t.services, null);
 
       const [r1, r2] = await Promise.all([p1, p2]);
       expect(r1.readAt).toBe(r2.readAt);
       expect(fakeHa.seenCommands.filter((c) => c.type === 'get_states')).toHaveLength(1);
 
-      // 3. Overall refresh deadline marks unfinished parts as missing instead of stalling.
-      setInventoryRefreshDeadlineForTest(m.t.services, 120);
-      fakeHa.setAutomationConfigDelayMs(300);
+      // 3. Failed device or entity registry read refuses with `source_unavailable` and preserves the good last read.
+      const goodRead = await okResult<HouseInventoryReadResponse>(owner, 'house.inventory.read', {
+        params: B,
+        query: { section: 'devices' },
+      });
+      expect(goodRead.page.section).toBe('devices');
+      if (goodRead.page.section !== 'devices') throw new Error('expected devices');
+      const goodDeviceCount = goodRead.page.total;
+      expect(goodDeviceCount).toBeGreaterThanOrEqual(4);
+
+      for (const which of ['devices', 'entities'] as const) {
+        fakeHa.setFailRegistry(which);
+        const failed = await owner.request('house.inventory.refresh', { params: B, body: {} });
+        expect(failed.t, which).toBe('error');
+        if (failed.t === 'error') {
+          expect((failed.details as Record<string, unknown> | undefined)?.code, which).toBe(
+            'source_unavailable',
+          );
+        }
+        const stillGood = await okResult<HouseInventoryReadResponse>(owner, 'house.inventory.read', {
+          params: B,
+          query: { section: 'devices' },
+        });
+        expect(stillGood.readAt).toBe(goodRead.readAt);
+        expect(stillGood.page.total).toBe(goodDeviceCount);
+      }
+
+      // Failed area registry read marks `areas` missing while preserving area names from the previous snapshot.
+      fakeHa.setFailRegistry('areas');
+      const noAreasRes = await okResult<HouseInventoryRefreshResponse>(owner, 'house.inventory.refresh', {
+        params: B,
+        body: {},
+      });
+      expect(noAreasRes.missingParts).toContain('areas');
+      const afterAreaFail = await okResult<HouseInventoryReadResponse>(owner, 'house.inventory.read', {
+        params: B,
+        query: { section: 'devices' },
+      });
+      expect(afterAreaFail.page.section).toBe('devices');
+      if (afterAreaFail.page.section === 'devices') {
+        expect(
+          afterAreaFail.page.devices.find((d) => d.haDeviceId === 'ha_dev_kitchen_light')?.areaName,
+        ).toBe('Kitchen');
+        expect(afterAreaFail.page.devices.find((d) => d.haDeviceId === 'ha_dev_living_light')?.areaName).toBe(
+          'Living room',
+        );
+      }
+      fakeHa.setFailRegistry(null);
+
+      // 4. Non-`not_found` per-entity config failure (`unknown_error`) marks `script_configs` missing.
+      fakeHa.setScriptConfigErrorCode('unknown_error');
+      const errScriptRes = await okResult<HouseInventoryRefreshResponse>(owner, 'house.inventory.refresh', {
+        params: B,
+        body: {},
+      });
+      expect(errScriptRes.missingParts).toContain('script_configs');
+      fakeHa.setScriptConfigErrorCode(null);
+
+      // 5. Overall refresh deadline: hold `automation/config` on a gate unreleased during the test (1.5 s deadline).
+      const blockedGate = new Promise<void>((resolve) => {
+        releaseAutomationGate = resolve;
+      });
+      setInventoryRefreshDeadlineForTest(m.t.services, 1_500);
+      fakeHa.setAutomationConfigGate(blockedGate);
       const timed = await okResult<HouseInventoryRefreshResponse>(owner, 'house.inventory.refresh', {
         params: B,
         body: {},
       });
       expect(timed.missingParts).toContain('automation_configs');
+      expect(timed.missingParts).not.toContain('config_entries');
       setInventoryRefreshDeadlineForTest(m.t.services, null);
-      fakeHa.setAutomationConfigDelayMs(0);
+      fakeHa.setAutomationConfigGate(null);
+      releaseAutomationGate();
 
-      // 4. Passing the 300-automation cap marks `automation_configs` as missing.
+      // 6. Passing the 300-automation cap marks `automation_configs` as missing.
       fakeHa.setExtraAutomationCount(305);
       const capped = await okResult<HouseInventoryRefreshResponse>(owner, 'house.inventory.refresh', {
         params: B,
@@ -1293,10 +1462,14 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
       });
       expect(capped.missingParts).toContain('automation_configs');
     } finally {
+      releaseAutomationGate();
       fakeHa.setRejectManifestIntegrationsParam(false);
       fakeHa.setStatesGate(null);
-      fakeHa.setAutomationConfigDelayMs(0);
+      fakeHa.setAutomationConfigGate(null);
+      fakeHa.setScriptConfigErrorCode(null);
+      fakeHa.setFailRegistry(null);
       fakeHa.setExtraAutomationCount(0);
+      setInventoryRefreshJoinListenerForTest(m.t.services, null);
       setInventoryRefreshDeadlineForTest(m.t.services, null);
       await okResult<HouseInventoryTokenResponse>(owner, 'house.inventory.token', {
         params: B,

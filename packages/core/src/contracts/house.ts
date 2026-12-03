@@ -89,6 +89,7 @@ export const HOUSE_ERROR_CODES = [
   'room_required',
   'invalid_cursor',
   'no_ha_source',
+  'source_unavailable',
   'admin_token_rejected',
   'admin_token_not_admin',
   'invalid_target',

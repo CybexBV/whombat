@@ -132,6 +132,19 @@ describe('house-inventory pure helpers', () => {
     expect(houseInventoryRefusal(err)).toBe('admin_token_not_admin');
     expect(
       houseInventoryRefusal(
+        new ApiError(
+          400,
+          'bad_request',
+          'Unavailable',
+          {},
+          'house.inventory.refresh',
+          {},
+          { code: 'source_unavailable' },
+        ),
+      ),
+    ).toBe('source_unavailable');
+    expect(
+      houseInventoryRefusal(
         new ApiError(400, 'bad_request', 'Other', {}, 'house.inventory.token', {}, { code: 'unknown' }),
       ),
     ).toBeNull();
@@ -293,7 +306,7 @@ describe('house-inventory React hooks', () => {
     );
   });
 
-  it('does not drop the admin token during React Strict Mode double-mount, and drops it once on real close', async () => {
+  it('does not drop the admin token during React Strict Mode double-mount, and always drops on real close even if hasAdminToken has not updated yet', async () => {
     const tokenCalls: { token: string | null }[] = [];
     const client = fakeClient(async (url, init) => {
       const parsed = new URL(url, 'http://box');
@@ -321,9 +334,10 @@ describe('house-inventory React hooks', () => {
       </StrictMode>
     );
 
+    // Pass hasAdminToken: false (e.g. closed right after submitting a token before read query refetched).
     const { unmount } = renderHook(
       () => {
-        useDropInventoryTokenOnClose(BURROW, SOURCE_ID, true);
+        useDropInventoryTokenOnClose(BURROW, SOURCE_ID, false);
       },
       { wrapper },
     );
@@ -334,7 +348,7 @@ describe('house-inventory React hooks', () => {
     });
     expect(tokenCalls).toEqual([]);
 
-    // Real unmount drops the held admin token exactly once.
+    // Real unmount drops the token exactly once.
     unmount();
     await waitFor(() => expect(tokenCalls).toEqual([{ sourceId: SOURCE_ID, token: null }]));
   });

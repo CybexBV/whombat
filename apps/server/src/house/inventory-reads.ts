@@ -11,6 +11,7 @@ import {
   appleHomeBridgesForEntities,
   computeInventorySummary,
   decodeInventoryCursor,
+  findIndirectTargetsInSnapshot,
   type HouseInventoryDecideBody,
   type HouseInventoryDecideResponse,
   type HouseInventoryDecisionRecord,
@@ -70,6 +71,16 @@ const MAX_RELATED_PER_KIND = 100;
 
 /** One in-flight refresh per `(houseId, sourceId)` so concurrent refreshes join rather than pile onto HA. */
 const inFlightRefreshes = new WeakMap<Services, Map<string, Promise<HouseInventoryRefreshResponse>>>();
+const refreshJoinListeners = new WeakMap<Services, (flightKey: string) => void>();
+
+/** Tests only: notifies when a concurrent `house.inventory.refresh` joins an in-flight refresh. */
+export function setInventoryRefreshJoinListenerForTest(
+  services: Services,
+  listener: ((flightKey: string) => void) | null,
+): void {
+  if (listener === null) refreshJoinListeners.delete(services);
+  else refreshJoinListeners.set(services, listener);
+}
 
 function refreshMapFor(services: Services): Map<string, Promise<HouseInventoryRefreshResponse>> {
   let map = inFlightRefreshes.get(services);
@@ -506,6 +517,7 @@ async function runHouseInventoryRefresh(
   const outcome = await readHaInventory(services, connRow, {
     adminToken: tok.token,
     deviceDescriptionNames,
+    previousSnapshot: invRow?.snapshot ?? null,
   });
 
   if (!outcome.ok) {
@@ -563,6 +575,7 @@ export async function refreshHouseInventory(
   const flightKey = `${houseId}:${selected.id}`;
   const existing = inFlight.get(flightKey);
   if (existing) {
+    refreshJoinListeners.get(services)?.(flightKey);
     return existing;
   }
 
@@ -797,6 +810,13 @@ export async function readHouseInventoryRelated(
     deviceEntityIds,
   );
   const appleHomeBridges = snapshot ? appleHomeBridgesForEntities(snapshot, [...deviceEntityIds]) : [];
+  const indirect = snapshot
+    ? findIndirectTargetsInSnapshot(snapshot, {
+        haDeviceId,
+        entityIds: [...deviceEntityIds],
+        relatedAreaIds: outcome.related.area,
+      })
+    : { automations: [], scripts: [], scenes: [] };
 
   return {
     sourceId: selected.id,
@@ -804,9 +824,9 @@ export async function readHouseInventoryRelated(
     targetId,
     targetName: targetName.slice(0, 160),
     haAccessDenied: outcome.accessDenied,
-    automations: mapRefs(outcome.related.automation, autoNames),
-    scripts: mapRefs(outcome.related.script, scriptNames),
-    scenes: mapRefs(outcome.related.scene, sceneNames),
+    automations: mapRefs([...(outcome.related.automation ?? []), ...indirect.automations], autoNames),
+    scripts: mapRefs([...(outcome.related.script ?? []), ...indirect.scripts], scriptNames),
+    scenes: mapRefs([...(outcome.related.scene ?? []), ...indirect.scenes], sceneNames),
     groups: mapRefs(outcome.related.group, entityNames),
     areas: mapRefs(outcome.related.area, areaNames),
     configEntries: mapRefs(outcome.related.config_entry, entryNames),
