@@ -228,12 +228,160 @@ describe('the period package’s periods and differences', () => {
     const entries = readZipEntries((await downloadPackage(half, '2027-Q1')).bytes);
     const rows = differences(entries);
     expect(rows.filter((r) => r.status === 'open')).toEqual([]);
-    expect(rows.find((r) => r.period === '2027-Q1')?.status).toBe('waiting');
+    expect(rows.map((r) => [r.period, r.status])).toEqual([['2027-Q1', 'waiting']]);
     const source = must(
       manifestOf(entries).files.find((f) => f.path === 'accountant/differences.csv'),
       'differences',
     ).source as { waitingPeriods?: string[] };
-    expect(source.waitingPeriods).toContain('2027-Q1');
+    expect(source.waitingPeriods).toEqual(['2027-Q1']);
+
+    // A full-year waiting import reports each quarter once, never duplicating Q4 on the 2027 wrapper or on months.
+    await m.t.services.db
+      .update(financeImports)
+      .set({ preview: { from: '2027-01-01', to: '2027-12-31' } as never })
+      .where(eq(financeImports.id, importId));
+    const yearEntries = readZipEntries((await downloadPackage(half, '2027')).bytes);
+    const yearSource = must(
+      manifestOf(yearEntries).files.find((f) => f.path === 'accountant/differences.csv'),
+      'year differences',
+    ).source as { waitingPeriods?: string[] };
+    expect(yearSource.waitingPeriods).toEqual(['2027-Q1', '2027-Q2', '2027-Q3', '2027-Q4']);
+  });
+
+  it('lists balance differences once at Compare’s cadence, without repeating them on months or the year wrapper', async () => {
+    const cad = await createAdmin('Cadence');
+    await post(cad, '2027-01-15', sale(100_000), 'sales', 'Q1 sale');
+    await post(cad, '2027-11-15', sale(50_000), 'sales', 'Q4 sale');
+    const at = new Date('2028-01-05T10:00:00Z');
+    // Reference balances on mid-quarter Jan 31, quarter-end Mar 31, and year-end Dec 31 (as a full-year XAF leaves).
+    await m.t.services.db.insert(financeReferenceBalances).values([
+      {
+        burrowId: TEST_BURROW_ID,
+        adminId: cad,
+        periodEnd: '2027-01-31',
+        accountCode: '1300',
+        balance: 120_000,
+        createdAt: at,
+      },
+      {
+        burrowId: TEST_BURROW_ID,
+        adminId: cad,
+        periodEnd: '2027-03-31',
+        accountCode: '1300',
+        balance: 116_000,
+        createdAt: at,
+      },
+      {
+        burrowId: TEST_BURROW_ID,
+        adminId: cad,
+        periodEnd: '2027-03-31',
+        accountCode: '8000',
+        balance: -100_000,
+        createdAt: at,
+      },
+      {
+        burrowId: TEST_BURROW_ID,
+        adminId: cad,
+        periodEnd: '2027-03-31',
+        accountCode: '1500',
+        balance: -21_000,
+        createdAt: at,
+      },
+      {
+        burrowId: TEST_BURROW_ID,
+        adminId: cad,
+        periodEnd: '2027-12-31',
+        accountCode: '1300',
+        balance: 175_500,
+        createdAt: at,
+      },
+      {
+        burrowId: TEST_BURROW_ID,
+        adminId: cad,
+        periodEnd: '2027-12-31',
+        accountCode: '8000',
+        balance: -150_000,
+        createdAt: at,
+      },
+      {
+        burrowId: TEST_BURROW_ID,
+        adminId: cad,
+        periodEnd: '2027-12-31',
+        accountCode: '1500',
+        balance: -31_500,
+        createdAt: at,
+      },
+    ]);
+    // Explain 1300 on 2027-Q1 and 2027-Q4 (the only periods Compare offers a quarterly filer).
+    for (const [period, reason] of [
+      ['2027-Q1', 'Timing on 31 March'],
+      ['2027-Q4', 'Timing on 31 December'],
+    ] as const) {
+      const cmp = await compare(cad, period);
+      const acc = must(
+        cmp.find((r) => r.scope === 'account' && r.key === '1300'),
+        `${period} 1300`,
+      );
+      expect(
+        await owner.request('finance.differencesExplain', {
+          params: { ...B, differenceId: must(acc.differenceId, `${period} id`) },
+          body: { ours: acc.ours, theirs: must(acc.theirs, `${period} theirs`), explanation: reason },
+        }),
+      ).toMatchObject({ t: 'result' });
+    }
+
+    const q1Entries = readZipEntries((await downloadPackage(cad, '2027-Q1')).bytes);
+    const q1Rows = differences(q1Entries);
+    const q1Manifest = manifestOf(q1Entries);
+    expect(q1Manifest.summary.openDifferences).toBe(0);
+    expect(q1Manifest.summary.explainedDifferences).toBe(1);
+    expect(q1Rows.map((r) => [r.period, r.scope, r.key, r.status, r.explanation])).toEqual([
+      ['2027-Q1', 'account', '1300', 'explained', 'Timing on 31 March'],
+    ]);
+
+    const yEntries = readZipEntries((await downloadPackage(cad, '2027')).bytes);
+    const yRows = differences(yEntries);
+    const yManifest = manifestOf(yEntries);
+    expect(yManifest.summary.openDifferences).toBe(0);
+    expect(yManifest.summary.explainedDifferences).toBe(2);
+    expect(yRows.map((r) => [r.period, r.scope, r.key, r.status, r.explanation])).toEqual([
+      ['2027-Q1', 'account', '1300', 'explained', 'Timing on 31 March'],
+      ['2027-Q4', 'account', '1300', 'explained', 'Timing on 31 December'],
+    ]);
+
+    // An annual filer exporting a past quarter gets its Q1 wrapper once (never duplicated for 2027-03).
+    const jaar = await createAdmin('Jaar', { vatPeriod: 'year' });
+    await post(jaar, '2027-01-15', sale(100_000), 'sales', 'Annual Q1 sale');
+    await m.t.services.db.insert(financeReferenceBalances).values([
+      {
+        burrowId: TEST_BURROW_ID,
+        adminId: jaar,
+        periodEnd: '2027-03-31',
+        accountCode: '1300',
+        balance: 116_000,
+        createdAt: at,
+      },
+      {
+        burrowId: TEST_BURROW_ID,
+        adminId: jaar,
+        periodEnd: '2027-03-31',
+        accountCode: '8000',
+        balance: -100_000,
+        createdAt: at,
+      },
+      {
+        burrowId: TEST_BURROW_ID,
+        adminId: jaar,
+        periodEnd: '2027-03-31',
+        accountCode: '1500',
+        balance: -21_000,
+        createdAt: at,
+      },
+    ]);
+    const jaarEntries = readZipEntries((await downloadPackage(jaar, '2027-Q1')).bytes);
+    expect(differences(jaarEntries).map((r) => [r.period, r.scope, r.key, r.status])).toEqual([
+      ['2027-Q1', 'account', '1300', 'open'],
+    ]);
   });
 });
 
