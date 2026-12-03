@@ -1249,6 +1249,9 @@ describe('HouseHost and HouseSocketServer', () => {
     cleanups.push(() => client.close());
     await client.call('hello', { token: `whh_${'m'.repeat(40)}`, quarantined: false });
 
+    // The apps learn which integrations add devices to one running instance.
+    expect(host.integrationsInfo()).toEqual([expect.objectContaining({ id: 'matter', single: true })]);
+
     // A second definition-level setup while the first runs is refused with `already_set_up`.
     const defStep1 = await client.call('setup.begin', { integration: 'matter', found: null, host: null });
     expect(defStep1).toMatchObject({ ok: true, result: { kind: 'step' } });

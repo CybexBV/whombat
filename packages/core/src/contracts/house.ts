@@ -34,6 +34,7 @@ import {
   HousePosition,
   HouseRoom,
   HouseRoomDetail,
+  HouseSourceDownReason,
   HouseSourceSummary,
   HouseTempUnit,
   HouseTile,
@@ -408,6 +409,8 @@ export const HouseNativeIntegrationSummary = z.object({
   sharing: HouseIntegrationSharing,
   textKeys: z.array(HouseTextKey),
   canDiscover: z.boolean(),
+  /** One instance per box that adds devices while it runs (Matter, Zigbee, Z-Wave); absent from older boxes. */
+  single: z.boolean().optional(),
 });
 export type HouseNativeIntegrationSummary = z.infer<typeof HouseNativeIntegrationSummary>;
 
@@ -419,6 +422,8 @@ export const HouseNativeInstanceSummary = z.object({
   enabled: z.boolean(),
   answering: z.boolean(),
   downSince: Timestamp.nullable(),
+  /** Why it stopped answering, when known: `auth_revoked` means the hub refused the saved key (set it up again). */
+  reason: HouseSourceDownReason.nullable().optional(),
   deviceCount: Count,
   /** House source id if this instance is already joined to the house, else null. */
   sourceId: HouseSourceId.nullable(),
@@ -463,6 +468,23 @@ export const HouseNativeInstanceRemoveBody = z.object({
   instanceId: HouseNativeInstanceId,
 });
 export type HouseNativeInstanceRemoveBody = z.infer<typeof HouseNativeInstanceRemoveBody>;
+
+export const HouseNativeDeviceRemoveBody = z.object({
+  /** The House device to unpair; its source must be a native integration instance. */
+  deviceId: HouseDeviceId,
+});
+export type HouseNativeDeviceRemoveBody = z.infer<typeof HouseNativeDeviceRemoveBody>;
+
+/**
+ * What removing one native device came to. `unpaired`: the device let go of Whombat and is gone from House.
+ * `forgotten`: gone from Whombat, but the device may still list it (the person resets the device too). `refused`:
+ * nothing changed; `detail` holds the integration's reason (a light behind a bridge goes with its bridge).
+ */
+export const HouseNativeDeviceRemoveResponse = z.object({
+  outcome: HouseDeviceRemoveOutcome,
+  detail: z.string().max(300).nullable(),
+});
+export type HouseNativeDeviceRemoveResponse = z.infer<typeof HouseNativeDeviceRemoveResponse>;
 
 export const houseEndpoints = {
   status: endpoint({
@@ -567,6 +589,8 @@ export const houseEndpoints = {
     query: z.object({
       filter: HouseDevicesFilter.default('all'),
       q: z.string().trim().max(80).optional(),
+      /** Only the devices of this source (an integration's page lists its own devices). */
+      sourceId: HouseSourceId.optional(),
       cursor: Cursor.optional(),
       limit: limitQuery(HOUSE_DEVICES_DEFAULT_LIMIT, HOUSE_DEVICES_MAX_LIMIT),
     }),
@@ -696,6 +720,17 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HouseNativeInstanceRemoveBody,
     response: z.object({ removed: z.boolean() }),
+  }),
+
+  'native.deviceRemove': endpoint({
+    id: 'house.native.deviceRemove',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/devices/remove',
+    summary:
+      'Unpair one native device and take it out of the house once the integration lets go (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseNativeDeviceRemoveBody,
+    response: HouseNativeDeviceRemoveResponse,
   }),
 } as const;
 

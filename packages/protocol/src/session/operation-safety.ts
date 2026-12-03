@@ -1045,6 +1045,7 @@ const TABLE = {
   'house.native.setupCancel': NEVER,
   'house.native.instances': READ,
   'house.native.instanceRemove': DESTRUCTIVE_NEVER,
+  'house.native.deviceRemove': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

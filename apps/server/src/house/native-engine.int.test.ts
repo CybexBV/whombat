@@ -43,7 +43,7 @@ import {
   topics,
 } from '@whombat/core';
 import { requestUnixHttp } from '@whombat/node-io/http';
-import { HOUSE_NATIVE_MINOR } from '@whombat/protocol/session';
+import { HOUSE_NATIVE_DEVICES_MINOR, HOUSE_NATIVE_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NewerAutomationsGate } from '../automations/release-gate';
@@ -607,6 +607,7 @@ let workDir: string;
 let fakeSocketPath: string;
 let fakeHouse: FakeHouseSocketServer;
 let owner: TestSessionClient;
+let ownerDevicesApp: TestSessionClient;
 let oldApp: TestSessionClient;
 let member: TestSessionClient;
 let adminSocket: AdminSocket;
@@ -636,6 +637,7 @@ beforeAll(async () => {
   m.runtime.trust.ways = () => TEST_WAYS;
   const ownerId = await m.enroll(IDS.mara);
   owner = await m.client(ownerId, { minor: HOUSE_NATIVE_MINOR });
+  ownerDevicesApp = await m.client(ownerId, { minor: HOUSE_NATIVE_DEVICES_MINOR });
   oldApp = await m.client(ownerId, { minor: HOUSE_NATIVE_MINOR - 1 });
 
   // Invite a member to check owner-only access on native ops and setup file upload stream.
@@ -945,6 +947,67 @@ describe('Whombat House native engine & session ops', () => {
     const tempAct = fakeHouse.acts.find((a) => a.action.kind === 'set_temperature');
     // 70 °F = 21.111... °C -> rounded to nearest 0.5 °C step = 21 °C.
     expect(tempAct?.action).toEqual({ kind: 'set_temperature', temperature: 21 });
+  });
+
+  it('lists an integration’s own devices and unpairs one only after the house service lets go (house.native.deviceRemove)', async () => {
+    // Older apps don't know the op; members never see it.
+    expect(
+      await owner.request('house.native.deviceRemove', { params: B, body: { deviceId: thermoDeviceId } }),
+    ).toMatchObject({ t: 'error', code: 'not_found' });
+    expect(
+      await member.request('house.native.deviceRemove', { params: B, body: { deviceId: thermoDeviceId } }),
+    ).toMatchObject({ t: 'error', code: 'unknown_op' });
+
+    type Page = { devices: { id: string; sourceId: string }[]; total: number };
+    const ownList = okOut<Page>(
+      await ownerDevicesApp.request('house.devices', { params: B, query: { sourceId: hueSourceId } }),
+    );
+    expect(ownList.devices.map((d) => d.id)).toEqual(expect.arrayContaining([lampDeviceId, thermoDeviceId]));
+    expect(ownList.devices.every((d) => d.sourceId === hueSourceId)).toBe(true);
+    const otherSource = okOut<Page>(
+      await ownerDevicesApp.request('house.devices', { params: B, query: { sourceId: 'hsr_nosuchsource1' } }),
+    );
+    expect(otherSource.total).toBe(0);
+
+    // Refused: nothing changes, the integration's reason comes back.
+    fakeHouse.nextDeviceRemoveResult = { removed: false, outcome: 'refused', detail: 'Remove the bridge instead.' };
+    const refused = await ownerDevicesApp.request('house.native.deviceRemove', {
+      params: B,
+      body: { deviceId: thermoDeviceId },
+    });
+    expect(refused, JSON.stringify(refused)).toMatchObject({
+      t: 'result',
+      output: { outcome: 'refused', detail: 'Remove the bridge instead.' },
+    });
+    const stillThere = okOut<Page>(
+      await ownerDevicesApp.request('house.devices', { params: B, query: { sourceId: hueSourceId } }),
+    );
+    expect(stillThere.devices.some((d) => d.id === thermoDeviceId)).toBe(true);
+
+    // Unpaired: the house service let go first, then the device leaves House.
+    const removedBefore = fakeHouse.removedDevices.length;
+    const unpaired = await ownerDevicesApp.request('house.native.deviceRemove', {
+      params: B,
+      body: { deviceId: thermoDeviceId },
+    });
+    expect(unpaired, JSON.stringify(unpaired)).toMatchObject({
+      t: 'result',
+      output: { outcome: 'unpaired', detail: null },
+    });
+    expect(fakeHouse.removedDevices.slice(removedBefore)).toEqual([
+      { instanceId: hueInstanceId, deviceKey: expect.any(String) },
+    ]);
+    const after = okOut<Page>(
+      await ownerDevicesApp.request('house.devices', { params: B, query: { sourceId: hueSourceId } }),
+    );
+    expect(after.devices.some((d) => d.id === thermoDeviceId)).toBe(false);
+    expect(after.devices.some((d) => d.id === lampDeviceId)).toBe(true);
+
+    // A device that is gone answers not_found rather than asking the house service again.
+    expect(
+      await ownerDevicesApp.request('house.native.deviceRemove', { params: B, body: { deviceId: thermoDeviceId } }),
+    ).toMatchObject({ t: 'error', code: 'not_found' });
+    expect(fakeHouse.removedDevices.length).toBe(removedBefore + 1);
   });
 
   it('refuses oversized inline setup files with use_upload_stream and accepts large files over house-setup-file upload stream', async () => {

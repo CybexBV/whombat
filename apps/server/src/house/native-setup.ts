@@ -15,6 +15,7 @@ import {
   HOUSE_SETUP_INLINE_FILE_MAX_BYTES,
   type HouseIntegrationId,
   type HouseNativeFound,
+  type HouseNativeDeviceRemoveResponse,
   type HouseNativeFoundResponse,
   type HouseNativeInstancesResponse,
   type HouseSetupAnswer,
@@ -23,14 +24,14 @@ import {
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
-import { houseSources, houses, sessionUploads } from '../db/schema/index';
+import { houseDevices, houseSources, houses, sessionUploads } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { filesDir } from '../files/service';
 import { ApiError, badRequest, notFound } from '../lib/errors';
 import type { SessionPrincipal } from '../managed/trust';
 import type { Services } from '../services';
-import { protocolKnowsHouseNative, requireHouseOwner } from './access';
-import { houseDetachNativeSource } from './commands';
+import { protocolKnowsHouseNative, protocolKnowsHouseNativeDevices, requireHouseOwner } from './access';
+import { houseDetachNativeSource, houseDevicesSet } from './commands';
 import { HouseServiceRpcError } from './native-engine';
 import { houseServiceFor } from './service';
 
@@ -338,6 +339,59 @@ export async function removeHouseNativeInstance(
     });
   }
   return { removed: true };
+}
+
+/**
+ * Unpairs one native device: the house service asks its integration first and only `unpaired` or `forgotten` takes the
+ * device out of House (through the commit pipeline); `refused` changes nothing and carries the integration's reason.
+ * Never retried by the session (the device may have been paired again meanwhile).
+ */
+export async function removeHouseNativeDevice(
+  services: Services,
+  access: BurrowAccess,
+  deviceId: string,
+  protocolMinor?: number,
+): Promise<HouseNativeDeviceRemoveResponse> {
+  if (!protocolKnowsHouseNativeDevices(protocolMinor)) throw notFound('House');
+  await requireHouseOwner(services.db, access);
+
+  const [house] = await services.db
+    .select({ id: houses.id })
+    .from(houses)
+    .where(eq(houses.burrowId, access.burrow.id));
+  if (!house) throw notFound('House');
+  const [dev] = await services.db
+    .select({ id: houseDevices.id, sourceId: houseDevices.sourceId, externalId: houseDevices.externalId })
+    .from(houseDevices)
+    .where(and(eq(houseDevices.id, deviceId), eq(houseDevices.houseId, house.id)));
+  if (!dev) throw notFound('Device');
+  const [src] = await services.db
+    .select({ engine: houseSources.engine, nativeInstanceId: houseSources.nativeInstanceId })
+    .from(houseSources)
+    .where(eq(houseSources.id, dev.sourceId));
+  if (src?.engine !== 'native' || !src.nativeInstanceId) {
+    throw new ApiError('not_found', 'That device isn’t connected directly to Whombat.', {
+      details: { code: 'native_instance_not_found' },
+    });
+  }
+
+  const svc = houseServiceFor(services);
+  let res: Awaited<ReturnType<typeof svc.native.removeDevice>>;
+  try {
+    res = await svc.native.removeDevice(src.nativeInstanceId, dev.externalId);
+  } catch (err) {
+    mapHouseRpcError(err);
+  }
+  if (!res.removed || res.outcome === 'refused') {
+    return { outcome: 'refused', detail: res.detail ?? null };
+  }
+
+  await services.pipeline.commit(
+    houseDevicesSet,
+    { deviceId: dev.id, remove: true },
+    { burrowId: access.burrow.id, actorId: access.principal.id },
+  );
+  return { outcome: res.outcome, detail: null };
 }
 
 /**

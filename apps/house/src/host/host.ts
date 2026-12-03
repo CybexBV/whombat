@@ -734,6 +734,8 @@ export class HouseHost {
       sharing: def.sharing,
       textKeys: [...def.textKeys],
       canDiscover: typeof def.discover === 'function',
+      // The apps offer "Add a device" on a single integration's page instead of a second setup.
+      single: this.#isSingleIntegration(def),
     }));
   }
 

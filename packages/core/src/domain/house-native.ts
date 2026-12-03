@@ -64,6 +64,8 @@ export const HouseSetupField = z.object({
   options: z.array(z.string().min(1).max(80)).max(50).optional(),
   /** Prefilled value; never set for `secret`. */
   value: z.union([z.string().max(255), z.number(), z.boolean()]).optional(),
+  /** True when the field shows a value for the person to copy rather than edit. */
+  readOnly: z.boolean().optional(),
 });
 export type HouseSetupField = z.infer<typeof HouseSetupField>;
 
@@ -137,6 +139,7 @@ export type HouseSetupAnswer = z.infer<typeof HouseSetupAnswer>;
 
 export const HOUSE_SETUP_ERROR_CODES = [
   'not_reached',
+  'thread_not_reached',
   'not_found',
   'refused',
   'wrong_code',
@@ -150,13 +153,31 @@ export const HOUSE_SETUP_ERROR_CODES = [
 export const HouseSetupErrorCode = z.enum(HOUSE_SETUP_ERROR_CODES);
 export type HouseSetupErrorCode = z.infer<typeof HouseSetupErrorCode>;
 
+/**
+ * English words an integration may send for its own keys (step, field, option and hint keys), so an app older than the
+ * integration still shows something readable. Apps use them only for a key their own catalogs lack.
+ */
+export const HouseSetupWords = z.record(HouseTextKey, z.string().min(1).max(400)).refine(
+  (words) => Object.keys(words).length <= 120,
+  'At most 120 words per turn',
+);
+export type HouseSetupWords = z.infer<typeof HouseSetupWords>;
+
 /** What a setup turn answers: the next step, done, or a refusal with the step to try again. */
 export const HouseSetupTurn = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('step'), setupId: z.string().min(1).max(64), step: HouseSetupStep }),
+  z.object({
+    kind: z.literal('step'),
+    setupId: z.string().min(1).max(64),
+    step: HouseSetupStep,
+    words: HouseSetupWords.optional(),
+  }),
   z.object({
     kind: z.literal('error'),
     setupId: z.string().min(1).max(64),
     errorCode: HouseSetupErrorCode,
+    /** Optional catalog key giving specific guidance for this error (such as using ETS group address export). */
+    hintKey: HouseTextKey.optional(),
+    words: HouseSetupWords.optional(),
     /** The device's or hub's own words, shown under More detail. */
     detail: z.string().max(300).nullable(),
     step: HouseSetupStep.nullable(),

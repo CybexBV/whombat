@@ -451,7 +451,7 @@ export async function readHouseSettings(
 export async function readHouseDevices(
   services: Services,
   access: BurrowAccess,
-  query: { filter: HouseDevicesFilter; q?: string; cursor?: string; limit: number },
+  query: { filter: HouseDevicesFilter; q?: string; sourceId?: string; cursor?: string; limit: number },
   protocolMinor?: number,
 ): Promise<HouseDevicesPageResponse> {
   if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
@@ -501,6 +501,7 @@ export async function readHouseDevices(
     if (query.filter === 'to_place' && !(item.placement === 'unplaced' || item.ambiguous)) continue;
     if (query.filter === 'to_mark' && !item.needsClass) continue;
     if (query.filter === 'gone' && !item.gone) continue;
+    if (query.sourceId && dev.sourceId !== query.sourceId) continue;
     if (search && !item.name.toLowerCase().includes(search) && !roomName?.toLowerCase().includes(search)) {
       continue;
     }
