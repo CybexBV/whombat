@@ -587,6 +587,12 @@ a.todoTitle:focus-visible {
   outline-offset: 2px;
 }
 
+/* The item To do opened the picker for: marked as the one meant. */
+.paysItemChosen {
+  border-color: var(--brand);
+  background: var(--sel);
+}
+
 .paysItemTaken {
   background: var(--sf2);
   color: var(--mut);

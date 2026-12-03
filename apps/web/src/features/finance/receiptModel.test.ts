@@ -3,8 +3,9 @@
  * which payments Book all books right after their receipt. Facts (kinds, keys, ids, cents), not sentences.
  */
 import type { FinanceItemAsk, FinanceProposal, FinanceTodoItem } from '@whombat/core';
-import { receiptParts } from '@whombat/core/finance';
+import { emptyInvoiceFields, receiptParts } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
+import { runBookAll } from './bookAll';
 import {
   bookAllCount,
   bookAllFollowers,
@@ -34,7 +35,9 @@ const form = (over: Partial<ReceiptForm> = {}): ReceiptForm => ({
   ...receiptFormFrom({}),
   shop: 'Kantoorhandel Voorbeeld',
   date: '2027-03-05',
+  currency: 'EUR',
   total: '48,40',
+  rate: '21',
   vat: '8,40',
   shopAddress: true,
   ...over,
@@ -62,11 +65,73 @@ const ask = (over: Partial<FinanceItemAsk> = {}): FinanceItemAsk => ({
 describe('the receipt form', () => {
   it('starts from the bank line it pays: its amount and day', () => {
     const start = receiptFormFrom({
-      bankLine: { amount: -2420, bookingDate: '2027-03-06', counterpartyName: 'Tankstation Voorbeeld' },
+      bankLine: {
+        amount: -2420,
+        bookingDate: '2027-03-06',
+        counterpartyName: 'Tankstation Voorbeeld',
+        currency: 'EUR',
+      },
     });
     expect(start).toMatchObject({ total: '24.20', date: '2027-03-06', shop: 'Tankstation Voorbeeld' });
-    // Without the shop's address its VAT can't be deducted: the owner ticks it when the receipt shows it.
-    expect(start).toMatchObject({ shopAddress: false, abroad: false, vatKind: 'amounts', rate: '21' });
+    // Without the shop's address its VAT can't be deducted: the owner ticks it when the receipt shows it. The line's
+    // euros don't say what the receipt is printed in, nor its rate: the owner picks both.
+    expect(start).toMatchObject({
+      shopAddress: false,
+      abroad: false,
+      vatKind: 'amounts',
+      rate: null,
+      currency: '',
+    });
+    expect(readReceiptForm({ ...start, rate: '21' }, 1)).toEqual({ ok: false, problem: 'currency' });
+    expect(readReceiptForm({ ...start, currency: 'EUR' }, 1)).toEqual({ ok: false, problem: 'rate' });
+  });
+
+  it('keeps each printed rate with its own amount, and leaves the rate to the owner when only a total was read', () => {
+    const fields = (vat: { rate: string | null; vat: number }[], totalVat: number) => ({
+      ...emptyInvoiceFields(),
+      currency: 'EUR',
+      totalGross: 10900,
+      totalVat,
+      vat: vat.map((g) => ({ vatCode: null, base: 0, ...g })),
+    });
+    const nine = receiptFormFrom({ dossier: { fields: fields([{ rate: '9.00', vat: 900 }], 900) } });
+    expect(nine).toMatchObject({ rate: '9', vat: '9.00', second: null, currency: 'EUR', total: '109.00' });
+    expect(readReceiptForm({ ...nine, shop: 'Bakkerij Voorbeeld', date: '2027-03-05' }, 1)).toMatchObject({
+      ok: true,
+      receipt: { currency: 'EUR', vat: { kind: 'amounts', parts: [{ rate: '9', vat: 900 }] } },
+    });
+    const two = receiptFormFrom({
+      dossier: {
+        fields: fields(
+          [
+            { rate: '21', vat: 1050 },
+            { rate: '9', vat: 450 },
+          ],
+          1500,
+        ),
+      },
+    });
+    expect(two).toMatchObject({ rate: '21', vat: '10.50', second: { rate: '9', vat: '4.50' } });
+    const onlyTotal = receiptFormFrom({ dossier: { fields: fields([], 1890) } });
+    expect(onlyTotal).toMatchObject({ rate: null, vat: '18.90', second: null });
+    expect(readReceiptForm({ ...onlyTotal, shop: 'Winkel Voorbeeld', date: '2027-03-05' }, 1)).toEqual({
+      ok: false,
+      problem: 'rate',
+    });
+  });
+
+  it('types amounts in the receipt’s own currency’s decimals', () => {
+    const yen = receiptFormFrom({
+      dossier: { fields: { ...emptyInvoiceFields(), currency: 'JPY', totalGross: 5500 } },
+    });
+    expect(yen).toMatchObject({ currency: 'JPY', total: '5500' });
+    const read = readReceiptForm(
+      { ...yen, shop: 'Shop Example Tokyo', date: '2027-03-05', vatKind: 'none', abroad: true },
+      1,
+    );
+    expect(read.ok && read.receipt).toMatchObject({ currency: 'JPY', total: 5500 });
+    const dinar = readReceiptForm(form({ currency: 'KWD', total: '1.250', vatKind: 'none' }), 1);
+    expect(dinar.ok && dinar.receipt).toMatchObject({ currency: 'KWD', total: 1250 });
   });
 
   it('sends what was typed, with the seconds it took and only the chosen kind’s questions', () => {
@@ -256,6 +321,37 @@ describe('how an open receipt was paid', () => {
     expect(row.line).toContain('fin.item.paidByLine');
     expect(row.actions.map((a) => a.kind)).toEqual(['add_receipt', 'open']);
     expect(row.actions[0]).toMatchObject({ bankLine: { id: 'fbn_pay' } });
+
+    // An invoice is paid from that line through *Pays an invoice*, with the invoice chosen.
+    const invoice = todoRow(
+      {
+        key: 'i:fds_inv',
+        group: 'choice',
+        kind: 'item',
+        administrationId: 'fad_hold',
+        date: '2027-03-01',
+        question: null,
+        dossier: null,
+        bankLine: null,
+        proposal: null,
+        difference: null,
+        checksOk: null,
+        suggestedAdministrationId: null,
+        duplicateOf: null,
+        related: null,
+        itemAsk: ask({
+          documentKind: 'purchase_invoice',
+          dossierId: 'fds_inv',
+          itemRef: 'cp_1:F-12',
+          canNotReceipt: false,
+          paidBy,
+        }),
+      },
+      ctx,
+    );
+    expect(invoice.line).toContain('fin.item.paidByInvoice');
+    expect(invoice.actions.map((a) => a.kind)).toEqual(['pays_item', 'open']);
+    expect(invoice.actions[0]).toMatchObject({ bankLine: { id: 'fbn_pay' }, itemRef: 'cp_1:F-12' });
   });
 
   it('is a To do row of its own, leading to its document', () => {
@@ -346,5 +442,32 @@ describe('Book all and a receipt’s payment', () => {
     expect(followers.get('fpr_bon')).toEqual([{ id: 'fpr_pay', version: 2, description: 'Payment fpr_pay' }]);
     expect(followers.size).toBe(1);
     expect(waitsOnlyFor(null)).toBeNull();
+  });
+
+  it('names a payment that needs a look once its receipt is booked, and goes on to the next draft', async () => {
+    const booked: string[] = [];
+    const look = new Error('needs a look');
+    const out = await runBookAll(
+      [
+        { key: 'p:fpr_bon', name: 'Bakkerij Voorbeeld', proposal: { id: 'fpr_bon', version: 2 } },
+        { key: 'p:fpr_rent', name: 'Huur', proposal: { id: 'fpr_rent', version: 1 } },
+      ],
+      (id) => (id === 'fpr_bon' ? [{ id: 'fpr_pay', version: 3, description: 'Betaalautomaat' }] : []),
+      {
+        approve: async (p) => {
+          if (p.id === 'fpr_pay') throw look;
+          booked.push(p.id);
+        },
+        lookWords: (error) => (error === look ? 'the VAT rate is unsure' : null),
+        words: () => 'refused',
+      },
+    );
+    expect(booked).toEqual(['fpr_bon', 'fpr_rent']);
+    expect(out).toEqual({
+      booked: 2,
+      failed: [],
+      skipped: [],
+      looked: [{ name: 'Betaalautomaat', reason: 'the VAT rate is unsure' }],
+    });
   });
 });

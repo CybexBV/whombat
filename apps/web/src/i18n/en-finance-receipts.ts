@@ -75,6 +75,11 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.rc.badAmount': 'That amount doesn’t read as money.',
   'fin.rc.foodNeeded': 'Fill in the food and drink on the bill, or tick that there is none.',
   'fin.rc.sameRate': 'Each VAT rate once: change or remove the second.',
+  'fin.rc.pick': 'Pick…',
+  'fin.rc.currencyNeeded': 'Pick the currency the receipt is printed in.',
+  'fin.rc.rateNeeded': 'Pick the VAT rate the receipt shows.',
+  'fin.rc.typeFirst': 'Type this receipt first: what it shows decides its VAT.',
+  'fin.rc.typedAmounts': 'This receipt was typed: its amounts change with Type receipt.',
   'fin.rc.paymentFollows':
     'Receipt saved. Its payment is drafted on this bank line once the receipt is ready to book.',
 
@@ -90,6 +95,7 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.item.fuelVat':
     'Fuel paid with your own money is often for a private car: its VAT ({vat}) stays out of your return unless you keep it. Your accountant can split off the business share.',
   'fin.item.paidByLine': 'The bank shows a payment of this amount on {date}. Add this receipt to it.',
+  'fin.item.paidByInvoice': 'The bank shows a payment of this amount on {date}. Pay this invoice with it.',
   'fin.item.blocked.form_unconfirmed':
     'For “paid with my own money”, first say whether this business is a BV or an eenmanszaak.',
   'fin.item.blocked.form_other': 'For own money in this kind of business, ask your accountant.',
@@ -102,6 +108,26 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.bank.origin.item_answer.cash': 'Paid from the business’s cash',
   'fin.acc.role.cash': 'Cash box',
   'fin.err.unsupported_photo': 'Whombat can’t read this photo’s format. Save it as JPEG and add it again.',
+  'fin.err.receipt_typed': 'This receipt was typed: change its amounts with Type receipt.',
+  'fin.err.already_in_finance':
+    'This file is in Finance already, as a receipt that was typed or paid. Open it there.',
+  'fin.err.not_a_receipt': 'This document isn’t a receipt. Change its kind first, or book it as an invoice.',
+  'fin.err.untyped_receipt': 'Type this receipt first: what it shows decides its VAT.',
+  'fin.err.line_has_receipt': 'Another receipt is on this bank line already. Open that one first.',
+  'fin.err.receipt_on_other_line': 'This receipt is on another bank line already. Open it from that line.',
+  'fin.err.line_other_business': 'That bank line is in another business.',
+  'fin.err.line_money_in': 'Only money going out pays a receipt.',
+  'fin.err.no_payment': 'Whombat can’t make a booking from this line by itself.',
+  'fin.err.vat_over_total': 'The VAT is more than the total allows. Check the amounts on the receipt.',
+  'fin.err.food_over_total': 'The food and drink is more than the whole bill. Check the amounts on the bill.',
+  'fin.err.currency_needed': 'Pick the currency the receipt is printed in.',
+  'fin.err.paid_by_line':
+    'The bank shows a payment of this amount around that day. Pair it with that payment instead.',
+  'fin.err.not_receipt_paid': 'Only a receipt with nothing paid on it can be taken back.',
+  'fin.err.form_other': 'For own money in this kind of business, ask your accountant.',
+  'fin.err.no_own_money_account': 'First set an account for money you put in, in the chart.',
+  'fin.err.cash_box_closed': 'This business has no cash box open on that day. Set one in the chart first.',
+  'fin.todo.followerLooks': '{name} needs a look first: {reason}',
   'fin.todo.notBooked': '{name} couldn’t be booked: {reason}',
 
   // For your accountant

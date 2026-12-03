@@ -7,13 +7,18 @@
  * (docs/decisions/finance.md, receipts with their payment, and own money).
  */
 import { randomBytes } from 'node:crypto';
-import { type DraftOrigin, FinanceItemAnswerBody, type FormKind, type ProposalLine } from '@whombat/core';
+import {
+  type DraftOrigin,
+  FinanceItemAnswerBody,
+  type FormKind,
+  type OwnMoneyBlocked,
+  type ProposalLine,
+} from '@whombat/core';
 import { itemLaterUntil, openReceiptDay } from '@whombat/core/finance';
 import { and, desc, eq, isNull, notExists, sql } from 'drizzle-orm';
 import type { Tx } from '../../db/client';
 import { financeEntries, financeItemWaits, financePostings, financeProposals } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
-import { conflict } from '../../lib/errors';
 import { storeDraftProposal } from '../booking/drafts';
 import { bookingChart, openItems, postingBounds } from '../booking/facts';
 import { afterReversal } from '../booking/proposals';
@@ -25,6 +30,7 @@ import { financeCommand, financeError, publishFinanceChanged, staleError } from 
 import type { ProposalRow } from '../views';
 import { cashAccount, ownMoneyAccount } from './accounts';
 import { ASKING_KINDS, loadItemAsks, notReceiptAllowed } from './asks';
+import { receiptRefusal } from './refusals';
 
 /** The posted, unreversed entry that booked a dossier. */
 export async function bookedEntryOf(tx: Tx, dossierId: string) {
@@ -54,8 +60,6 @@ export async function bookedEntryOf(tx: Tx, dossierId: string) {
 export const ownKey = () => `ia${randomBytes(12).toString('hex')}`;
 
 const OUTDATED = 'What is open on this changed. Look at it again.';
-const PAID_BY_LINE =
-  'The bank shows a payment of this amount around that day. Add the receipt to that payment instead.';
 
 export const financeItemAnswer = financeCommand({
   name: 'finance_item_answer',
@@ -66,9 +70,13 @@ export const financeItemAnswer = financeCommand({
     if (dossier.adminId !== adminId || dossier.status !== 'booked' || !ASKING_KINDS.has(dossier.kind))
       throw financeError('stale', OUTDATED);
     // The same question To do showed, read again now: statements, put-offs, pending drafts and bank lines included.
-    const [found] = await loadItemAsks(tx, ctx.burrow.id, { adminId, itemRef: input.itemRef });
+    const [found] = await loadItemAsks(tx, ctx.burrow.id, {
+      adminId,
+      itemRef: input.itemRef,
+      today: dayIn(ctx.now, ctx.burrow.timeZone),
+    });
     if (!found || found.ask.dossierId !== dossier.id) throw financeError('stale', OUTDATED);
-    if (found.ask.paidBy) throw financeError('stale', PAID_BY_LINE);
+    if (found.ask.paidBy) throw receiptRefusal('paid_by_line');
     const { ask, entryDate } = found;
     if (ask.open !== input.open) throw staleError({ open: ask.open });
     const open = ask.open;
@@ -117,8 +125,7 @@ export const financeItemAnswer = financeCommand({
         side: 'payable',
         itemRefs: [ask.itemRef],
       });
-      if (!item || !notReceiptAllowed(item, open))
-        throw conflict('Only a receipt with nothing paid on it can be taken back.');
+      if (!item || !notReceiptAllowed(item, open)) throw receiptRefusal('not_receipt_paid');
       const entry = await bookedEntryOf(tx, dossier.id);
       if (!entry) throw financeError('stale', OUTDATED);
       const bounds = (await postingBounds(tx, [adminId])).get(adminId);
@@ -159,7 +166,7 @@ export const financeItemAnswer = financeCommand({
         chart.accounts,
         entryDate,
       );
-      if (!own.ok) throw conflict(OWN_MONEY_BLOCKED[own.blocked]);
+      if (!own.ok) throw ownMoneyBlocked(own.blocked);
       counter = own.account;
     } else {
       counter = (await cashAccount(tx, ctx, chart, entryDate, ownerId)).account;
@@ -219,8 +226,11 @@ export const financeItemAnswer = financeCommand({
   },
 });
 
-const OWN_MONEY_BLOCKED = {
-  form_unconfirmed: 'Say first whether this business is a BV or an eenmanszaak (Settings → Finance).',
-  form_other: 'For this kind of business, ask your accountant how to book money you paid yourself.',
-  no_account: 'This business has no single account for money you put in. Set one in the chart first.',
-} as const;
+/** Why own money can't be answered: confirming the form has its words already, the rest are the receipts'. */
+function ownMoneyBlocked(blocked: OwnMoneyBlocked) {
+  if (blocked === 'form_unconfirmed')
+    return financeError('not_ready', 'Say first whether this business is a BV or an eenmanszaak.', {
+      reason: 'form_unconfirmed',
+    });
+  return receiptRefusal(blocked === 'form_other' ? 'form_other' : 'no_own_money_account');
+}

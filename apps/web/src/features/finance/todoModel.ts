@@ -33,7 +33,13 @@ export type TodoTarget =
 
 /** A button in the row; each answers the item with one call, or opens its page. */
 export type TodoAction =
-  | { kind: 'pays_item'; bankLine: FinanceBankLine; relatedDossier?: FinanceDossierSummary | null }
+  | {
+      kind: 'pays_item';
+      bankLine: ReceiptBankLine;
+      relatedDossier?: FinanceDossierSummary | null;
+      /** The item the picker shows first: an open invoice whose payment this line may be. */
+      itemRef?: string;
+    }
   | { kind: 'add_receipt'; bankLine: ReceiptBankLine }
   | { kind: 'type_receipt'; dossierId: string }
   | ItemAnswerAction
@@ -222,7 +228,13 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     return row(
       itemAskLine(asked, ctx),
       asked.paidBy
-        ? [{ kind: 'add_receipt', bankLine: asked.paidBy }, ...openAction]
+        ? [
+            // A receipt is added to the line; an invoice is paid from it, itself first in the picker.
+            asked.documentKind === 'receipt'
+              ? { kind: 'add_receipt', bankLine: asked.paidBy }
+              : { kind: 'pays_item', bankLine: asked.paidBy, itemRef: asked.itemRef },
+            ...openAction,
+          ]
         : [...itemAnswerActions(asked, item.administrationId), ...openAction],
     );
   // *Add receipt* sits beside *Pays an invoice* on money going out.

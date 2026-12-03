@@ -119,12 +119,16 @@ describe('photo metadata', () => {
       ...chunk('tEXt', ascii('Author\0Someone')),
       ...chunk('eXIf', ascii('MM\0*GPS')),
       ...chunk('tIME', [7, 234, 12, 3, 10, 0, 0]),
+      // Content credentials nobody listed, carrying an Exif record with a place: only listed chunks stay.
+      ...chunk('caBX', ascii('c2pa Exif GPS 52.37')),
+      ...chunk('sRGB', [0]),
       ...chunk('IDAT', [1, 2, 3]),
       ...chunk('IEND', []),
     ]);
     const t = text(stripPhotoMetadata(png));
-    for (const gone of ['tEXt', 'Someone', 'eXIf', 'GPS', 'tIME']) expect(t).not.toContain(gone);
-    for (const kept of ['IHDR', 'IDAT', 'IEND']) expect(t).toContain(kept);
+    for (const gone of ['tEXt', 'Someone', 'eXIf', 'GPS', 'tIME', 'caBX', 'c2pa'])
+      expect(t).not.toContain(gone);
+    for (const kept of ['IHDR', 'sRGB', 'IDAT', 'IEND']) expect(t).toContain(kept);
   });
 
   it('leaves other files and broken pictures as they are', () => {
@@ -176,6 +180,8 @@ function webp(): Uint8Array {
     ...chunk('VP8L', [0x2f, 1, 2, 3, 4]),
     ...chunk('EXIF', exif(6).slice(6)),
     ...chunk('XMP ', ascii('<x:xmpmeta>Camera Model</x:xmpmeta>')),
+    // Content credentials nobody listed: they go too.
+    ...chunk('C2PA', ascii('Exif GPS 52.37')),
   ];
   const size = body.length;
   return Uint8Array.from([...ascii('RIFF'), size & 0xff, (size >> 8) & 0xff, 0, 0, ...body]);
@@ -217,7 +223,7 @@ describe('every picture by its contents', () => {
   it('takes a WebP’s Exif and XMP out and says so in its header', () => {
     const clean = stripPhotoMetadata(webp());
     const t = text(clean);
-    for (const gone of ['EXIF', 'GPS', 'XMP', 'xmpmeta']) expect(t).not.toContain(gone);
+    for (const gone of ['EXIF', 'GPS', 'XMP', 'xmpmeta', 'C2PA']) expect(t).not.toContain(gone);
     expect(t).toContain('VP8L');
     expect((clean[20] ?? 0) & 0x0c).toBe(0);
     expect((clean[20] ?? 0) & 0x10).toBe(0x10);

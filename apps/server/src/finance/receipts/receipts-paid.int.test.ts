@@ -1,20 +1,26 @@
 /**
- * How a receipt was paid, asked only when the bank really didn't pay it: a money-out line of its amount in its days is
- * pointed to instead; a day counts only when the statements cover it without a gap; *Later* waits past what the
- * statements cover and the question comes back after the next one; an answer is read again under the write lock; own
- * money follows the business's form; an unedited own-money draft goes when its account closes; the cash box's role
- * waits for this release's own marker; and a chart change a receipt makes is recorded like any other. Needs Postgres:
- * statements, bank lines, open items, put-offs and drafts are rows the question and its answers read together.
+ * How a receipt was paid, asked only when the bank really didn't pay it: a money-out line of its amount in its days that
+ * could pay it is pointed to instead (an invoice's past its due day); a day counts only when the statements of each
+ * account open on it cover it without a gap; *Later* waits past what the statements cover and the question comes back
+ * after the next one, or on its day once every account closed; an answer is read again under the write lock; own money
+ * follows the business's form; an unedited own-money draft goes when its account closes; the cash box's role waits for
+ * this release's own marker and reuses `Kas` only as the chart editor would; fuel of a closed month keeps its VAT; and a
+ * chart change a receipt makes is recorded like any other. Needs Postgres: statements, bank lines, open items, put-offs
+ * and drafts are rows the question and its answers read together.
  */
-import { newId } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { newId, type VatCode } from '@whombat/core';
+import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { NewerAutomationsGate } from '../../automations/release-gate';
 import {
   financeAccounts,
   financeAdminChanges,
+  financeDossiers,
+  financeEntries,
   financeItemWaits,
+  financeLines,
   financeProposals,
+  financeQuestions,
 } from '../../db/schema/index';
 import { TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
@@ -22,8 +28,20 @@ import { startFinance } from '../start';
 import { receiptsWorld, typed } from './receipts-world';
 
 const t = useTestServer({ seed: true, app: true });
-const { w, call, setup, typeReceipt, approve, seedBankLine, statement, accountByCode, askOf, answer, book } =
-  receiptsWorld(t);
+const {
+  w,
+  call,
+  setup,
+  typeReceipt,
+  approve,
+  seedBankLine,
+  statement,
+  accountByCode,
+  askOf,
+  answer,
+  book,
+  bookedLines,
+} = receiptsWorld(t);
 const db = () => t.services.db;
 let stop: () => void = () => {};
 
@@ -43,6 +61,59 @@ async function beforeReceiptsRelease<R>(fn: () => Promise<R>): Promise<R> {
   } finally {
     (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = real;
   }
+}
+
+/** A purchase invoice due on `dueDate`: booked from a receipt's form, then the dossier reads as the invoice it is. */
+async function purchaseInvoice(over: Parameters<typeof book>[0], dueDate: string) {
+  const id = await book(over);
+  const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, id));
+  await db()
+    .update(financeDossiers)
+    .set({ kind: 'purchase_invoice', fields: { ...(row?.fields as object), dueDate } as never })
+    .where(eq(financeDossiers.id, id));
+  return id;
+}
+
+/** Posts an entry straight into the journal (one transaction: an entry is checked for its lines when it commits). */
+async function postEntry(
+  day: string,
+  lines: { code: string; debit: number; credit: number; vatCode?: VatCode }[],
+) {
+  const entryId = newId('financeEntry');
+  const accounts = await Promise.all(lines.map((l) => accountByCode(l.code)));
+  const [last] = await db()
+    .select({ number: financeEntries.number })
+    .from(financeEntries)
+    .where(eq(financeEntries.adminId, w.adminId))
+    .orderBy(desc(financeEntries.number))
+    .limit(1);
+  await db().transaction(async (tx) => {
+    await tx.insert(financeEntries).values({
+      id: entryId,
+      burrowId: TEST_BURROW_ID,
+      adminId: w.adminId,
+      number: (last?.number ?? 0) + 1,
+      entryDate: day,
+      kind: 'memorial',
+      description: 'Test',
+      lineCount: lines.length,
+      at: new Date(),
+    });
+    await tx.insert(financeLines).values(
+      lines.map((l, i) => ({
+        id: newId('financeLine'),
+        burrowId: TEST_BURROW_ID,
+        entryId,
+        adminId: w.adminId,
+        lineNo: i + 1,
+        accountId: accounts[i]?.id ?? '',
+        debit: l.debit,
+        credit: l.credit,
+        description: 'Test',
+        vatCode: l.vatCode ?? null,
+      })),
+    );
+  });
 }
 
 async function upsertAccount(code: string, change: Record<string, unknown>) {
@@ -74,6 +145,40 @@ describe('asking only when the bank didn’t pay', () => {
     const notPaid = await book({ shop: 'Inkt Voorbeeld', date: '2026-02-03', total: 1331 });
     await seedBankLine(-1331, '2026-02-20');
     expect((await askOf(notPaid))?.paidBy).toBeNull();
+  });
+
+  it('points only to a line that could pay it now', async () => {
+    const receipt = await book({ shop: 'Kaart Voorbeeld', date: '2026-02-16', total: 1573 });
+    const lineId = await seedBankLine(-1573, '2026-02-17');
+    // The line has a question of its own open: neither picker offers it, so the row doesn't point to it either.
+    await db()
+      .insert(financeQuestions)
+      .values({
+        id: newId('financeQuestion'),
+        burrowId: TEST_BURROW_ID,
+        adminId: w.adminId,
+        dossierId: null,
+        reason: 'paid_by_other',
+        status: 'open',
+        bankLineId: lineId,
+        createdAt: new Date(),
+      });
+    expect((await askOf(receipt))?.paidBy).toBeNull();
+    const res = await answer(receipt, { answer: 'own_money' });
+    expect(res.statusCode, res.body).toBe(200);
+  });
+
+  it('points a purchase invoice to a payment made after its due day', async () => {
+    const invoice = await purchaseInvoice(
+      { shop: 'Leverancier Voorbeeld', date: '2026-02-02', total: 2904 },
+      '2026-02-09',
+    );
+    const lineId = await seedBankLine(-2904, '2026-03-20');
+    const ask = await askOf(invoice);
+    expect(ask).toMatchObject({ documentKind: 'purchase_invoice', paidBy: { id: lineId } });
+    const res = await answer(invoice, { answer: 'own_money' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.details).toMatchObject({ reason: 'paid_by_line' });
   });
 
   it('counts only days the statements cover without a gap', async () => {
@@ -175,7 +280,10 @@ describe('the cash box', () => {
         and(
           eq(financeProposals.adminId, w.adminId),
           eq(financeProposals.status, 'draft'),
-          eq(financeProposals.id, pending.find((p) => p.origin?.kind === 'item_answer')?.id ?? ''),
+          eq(
+            financeProposals.id,
+            pending.find((p) => p.origin?.kind === 'item_answer' && p.origin.answer === 'cash')?.id ?? '',
+          ),
         ),
       );
     expect(still).toHaveLength(0);
@@ -183,7 +291,7 @@ describe('the cash box', () => {
     const receipt = await book({ shop: 'Vaas Voorbeeld', date: '2026-02-18', total: 1694 });
     const res = await answer(receipt, { answer: 'cash' });
     expect(res.statusCode).toBe(409);
-    expect(res.json().error.details).toMatchObject({ code: 'proposal_problems', missing: ['role:cash'] });
+    expect(res.json().error.details).toMatchObject({ reason: 'cash_box_closed', missing: ['role:cash'] });
     const cashAccounts = await db()
       .select()
       .from(financeAccounts)
@@ -277,5 +385,119 @@ describe('own money by the business’s form', () => {
     const [row] = await db().select().from(financeProposals).where(eq(financeProposals.id, draft.id));
     expect(row?.status).toBe('superseded');
     expect(await askOf(receipt)).toMatchObject({ ownMoneyBlocked: 'no_account' });
+  });
+});
+
+describe('each bank account’s own days', () => {
+  it('counts a second account only from the day it opened', async () => {
+    await setup({ name: 'TweeCo', iban: 'NL21TRIO0123456701' });
+    await statement('2026-05-01', '2026-08-31');
+    expect((await upsertAccount('1110', { name: 'Spaarrekening', type: 'asset' })).statusCode).toBe(200);
+    const savings = await call('PUT', `/administrations/${w.adminId}/bank-accounts`, {
+      name: 'Savings',
+      iban: 'NL02RABO0123456789',
+      currency: 'EUR',
+      accountCode: '1110',
+    });
+    expect(savings.statusCode, savings.body).toBe(200);
+    // Its first statement opens at zero in September: it was opened then, and has nothing to say about August.
+    await statement('2026-09-01', '2026-09-30', savings.json().bankAccount.id);
+    const august = await book({ shop: 'Tafel Voorbeeld', date: '2026-08-10', total: 1089 });
+    expect(await askOf(august)).toBeTruthy();
+  });
+
+  it('asks once every account closed with its statements, and *Later* puts it off to a real day', async () => {
+    await setup({ name: 'DichtCo', iban: 'NL91TRIO0123456702' });
+    // Their last days (3 May) run past the last statement: only the account's closing says nothing more comes.
+    const receipt = await book({ shop: 'Kast Voorbeeld', date: '2026-04-29', total: 2662 });
+    const invoice = await purchaseInvoice(
+      { shop: 'Leverancier Voorbeeld', date: '2026-04-03', total: 3388 },
+      '2026-05-03',
+    );
+    expect(await askOf(receipt)).toBeUndefined();
+    expect(await askOf(invoice)).toBeUndefined();
+    await db()
+      .update(financeAccounts)
+      .set({ activeUntil: '2026-04-30' })
+      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.code, '1100')));
+    expect(await askOf(receipt)).toBeTruthy();
+    expect(await askOf(invoice)).toBeTruthy();
+    for (const dossierId of [receipt, invoice]) {
+      const res = await answer(dossierId, { answer: 'later' });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    const waits = await db().select().from(financeItemWaits).where(eq(financeItemWaits.adminId, w.adminId));
+    // Real days past the last statement (the receipt's card month, the invoice's two weeks), never one far ahead.
+    expect(waits.map((x) => x.until).sort()).toEqual(['2026-05-14', '2026-06-03']);
+    // No statement comes any more: the day itself brings the question back (both have passed).
+    expect(await askOf(receipt)).toMatchObject({ putOff: true });
+    expect(await askOf(invoice)).toMatchObject({ putOff: true });
+  });
+});
+
+describe('the first cash box and closed months', () => {
+  it('leaves a Kas a closed month shows as it is, as Settings does, and adds a Kas of its own', async () => {
+    await setup({ name: 'KasCo', iban: 'NL62KNAB0123456703' });
+    // Cash counted into Kas in January, then January closed.
+    await postEntry('2026-01-15', [
+      { code: '1000', debit: 5000, credit: 0 },
+      { code: '1100', debit: 0, credit: 5000 },
+    ]);
+    const closed = await call('POST', `/administrations/${w.adminId}/periods/2026-01/close`);
+    expect(closed.statusCode, closed.body).toBe(200);
+
+    const settings = await upsertAccount('1000', { role: 'cash' });
+    expect(settings.statusCode).toBe(409);
+    expect(settings.json().error.details).toMatchObject({
+      code: 'account_in_closed_month',
+      accountCode: '1000',
+    });
+
+    const receipt = await book({ shop: 'Bloemist Voorbeeld', date: '2026-02-12', total: 1452 });
+    const res = await answer(receipt, { answer: 'cash' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await accountByCode('1000'))?.role).toBeNull();
+    const [added] = await db()
+      .select()
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.role, 'cash')));
+    expect(added?.code).not.toBe('1000');
+  });
+
+  it('leaves a Kas with VAT booked on it as it is, as Settings does', async () => {
+    await setup({ name: 'BtwKasCo', iban: 'NL35KNAB0123456704' });
+    await postEntry('2026-02-03', [
+      { code: '1000', debit: 1210, credit: 0, vatCode: 'nl_high' },
+      { code: '1100', debit: 0, credit: 1210 },
+    ]);
+    const settings = await upsertAccount('1000', { role: 'cash' });
+    expect(settings.statusCode).toBe(409);
+    expect(settings.json().error.details).toMatchObject({ reason: 'vat_role_in_use', accountCode: '1000' });
+    const receipt = await book({ shop: 'Bakkerij Voorbeeld', date: '2026-02-12', total: 968 });
+    expect((await answer(receipt, { answer: 'cash' })).statusCode).toBe(200);
+    expect((await accountByCode('1000'))?.role).toBeNull();
+  });
+
+  it('keeps fuel’s VAT of a closed month as booked, and lists it for the accountant, when own money paid it', async () => {
+    await setup({ name: 'BrandCo', iban: 'NL08KNAB0123456705' });
+    const fuel = await book({
+      shop: 'Tankstation Voorbeeld',
+      date: '2026-02-10',
+      total: 6050,
+      vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+      bought: 'fuel',
+    });
+    expect((await call('POST', `/administrations/${w.adminId}/periods/2026-02/close`)).statusCode).toBe(200);
+    const entries = async () =>
+      (await db().select().from(financeEntries).where(eq(financeEntries.adminId, w.adminId))).length;
+    const before = await entries();
+    const tap = await answer(fuel, { answer: 'own_money' });
+    expect(tap.statusCode, tap.body).toBe(200);
+    await approve(tap.json().proposal);
+    // Only the payment is booked, in March: February's booking keeps its VAT.
+    expect(await entries()).toBe(before + 1);
+    expect((await bookedLines(fuel)).some((l) => l.vatCode === 'nl_high')).toBe(true);
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, fuel));
+    expect(row?.receipt?.checks).toContain('vat_kept_own_money');
   });
 });

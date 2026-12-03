@@ -45,6 +45,7 @@ import { type ProblemAccount, proposalProblems } from '../ledger/problems';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { followingReceipts, followReceiptPayment, forgetLineOfReceipts } from '../receipts/follow';
+import { originAfterEdit } from '../receipts/fuel-terms';
 import { type ProposalRow, readsFinanceGuards, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
 import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
@@ -469,6 +470,8 @@ export async function updateProposal(
     },
     madeBy,
   );
+  // An own-money payment of fuel edited onto other terms is another payment: its fuel VAT step goes.
+  const origin = originAfterEdit(row.origin, row.lines, nextLines);
   const [updated] = await tx
     .update(financeProposals)
     .set({
@@ -477,6 +480,7 @@ export async function updateProposal(
       ...(input.counterpartyId !== undefined ? { counterpartyId: input.counterpartyId } : {}),
       ...(input.invoiceNumber !== undefined ? { invoiceNumber: input.invoiceNumber } : {}),
       ...(lines !== undefined ? { lines } : {}),
+      ...(origin !== row.origin ? { origin } : {}),
       madeBy,
       edited: authorship.edited,
       linesBy: authorship.linesBy,
