@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import v8 from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { crc32 } from 'node:zlib';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
@@ -623,6 +625,70 @@ describe('exif-strip', () => {
     expect(shortPhoto.ok).toBe(true);
     if (!shortPhoto.ok) throw new Error('expected photo copy');
     await expect(collect(shortPhoto.data({ stripped: false }))).rejects.toThrow(/expected/);
+  });
+
+  it('streams a 50 MiB original with a signal holding one chunk at a time, and cancel still wakes a waiting read', async () => {
+    // A garbage collection on demand, so what stays reachable is measured rather than what wasn't collected yet.
+    v8.setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    const held = () => {
+      gc();
+      const m = process.memoryUsage();
+      return (m.heapUsed + m.arrayBuffers) / 1024 / 1024;
+    };
+    const CHUNK = 64 * 1024;
+    const COUNT = 800; // 50 MiB, Finance's largest document
+    const open = async () =>
+      (function* () {
+        const head = Buffer.alloc(CHUNK, 0x41);
+        head.write('%PDF-1.4\n');
+        yield head;
+        for (let i = 1; i < COUNT; i++) yield Buffer.alloc(CHUNK, i & 0xff);
+      })();
+    const ac = new AbortController();
+    const before = held();
+    const copy = await preparePackageCopy('application/pdf', open, {
+      expectedSize: CHUNK * COUNT,
+      signal: ac.signal,
+    });
+    if (!copy.ok) throw new Error(copy.reason);
+    let chunks = 0;
+    let bytes = 0;
+    let peak = 0;
+    for await (const chunk of copy.data({ stripped: false })) {
+      bytes += chunk.byteLength;
+      if (++chunks % 100 === 0) peak = Math.max(peak, held() - before);
+    }
+    expect(bytes).toBe(CHUNK * COUNT);
+    // Holding every chunk read so far would be 50 MiB by the end.
+    expect(peak).toBeLessThan(16);
+
+    // A read still waiting for the disk wakes on cancel, and the file is let go.
+    const ac2 = new AbortController();
+    let destroyed = false;
+    let waiting = () => {};
+    const blocked = new Promise<void>((r) => {
+      waiting = r;
+    });
+    const slow = Object.assign(
+      (async function* () {
+        yield Buffer.from('%PDF-1.4\n'.padEnd(64, '%'));
+        waiting();
+        await new Promise(() => {});
+      })(),
+      {
+        destroy: () => {
+          destroyed = true;
+        },
+      },
+    );
+    const plain = await preparePackageCopy('application/pdf', async () => slow, { signal: ac2.signal });
+    if (!plain.ok) throw new Error(plain.reason);
+    const pending = collect(plain.data({ stripped: false }));
+    await blocked;
+    ac2.abort();
+    await expect(pending).rejects.toThrow(/aborted/i);
+    expect(destroyed).toBe(true);
   });
 
   it('aborts a photo’s first read and second read immediately when the signal fires', async () => {
