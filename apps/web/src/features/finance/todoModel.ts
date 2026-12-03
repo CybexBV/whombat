@@ -18,6 +18,7 @@ import {
   lookReasonText,
   readyNoteText,
 } from './lookWords';
+import { type ItemAnswerAction, itemAnswerActions, itemAskLine } from './receiptModel';
 import type { FinanceReport, FinanceSearch } from './search';
 
 /** The kind chip at a row's left. */
@@ -31,6 +32,9 @@ export type TodoTarget =
 /** A button in the row; each answers the item with one call, or opens its page. */
 export type TodoAction =
   | { kind: 'pays_item'; bankLine: FinanceBankLine; relatedDossier?: FinanceDossierSummary | null }
+  | { kind: 'add_receipt'; bankLine: FinanceBankLine }
+  | { kind: 'type_receipt'; dossierId: string }
+  | ItemAnswerAction
   | { kind: 'quick_answer'; bankLine: FinanceBankLine }
   | {
       kind: 'suspense_answer';
@@ -89,6 +93,8 @@ export interface TodoContext {
   formsOn?: boolean;
   /** Whether the box speaks quick answers and For your accountant (session minor 40+). */
   answersOn?: boolean;
+  /** Whether the box takes receipts with their payment and asks how open ones were paid (session minor 45+). */
+  receiptsOn?: boolean;
 }
 
 const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
@@ -102,6 +108,7 @@ const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
 
 export function todoChip(item: FinanceTodoItem): TodoChip {
   if (item.difference) return 'accountant';
+  if (item.itemAsk) return item.itemAsk.documentKind === 'receipt' ? 'receipt' : 'invoice';
   if (item.dossier) return KIND_CHIP[item.dossier.kind] ?? 'document';
   if (item.bankLine) return 'bank';
   return 'booking';
@@ -109,6 +116,7 @@ export function todoChip(item: FinanceTodoItem): TodoChip {
 
 function target(item: FinanceTodoItem): TodoTarget | null {
   if (item.dossier) return { dossierId: item.dossier.id };
+  if (item.itemAsk) return { dossierId: item.itemAsk.dossierId };
   if (item.related?.dossier && item.kind === 'bank_line') return { dossierId: item.related.dossier.id };
   if (item.bankLine) return { tab: 'bank', search: { admin: item.bankLine.administrationId } };
   if (item.difference)
@@ -123,6 +131,7 @@ function target(item: FinanceTodoItem): TodoTarget | null {
 
 function amountOf(item: FinanceTodoItem): TodoRow['amount'] {
   if (item.difference) return { cents: item.difference.ours - item.difference.theirs, currency: 'EUR' };
+  if (item.itemAsk) return { cents: item.itemAsk.open, currency: item.itemAsk.currency };
   if (item.dossier && item.dossier.totalGross !== null)
     return { cents: item.dossier.totalGross, currency: item.dossier.currency };
   if (item.bankLine) return { cents: item.bankLine.amount, currency: item.bankLine.currency };
@@ -143,13 +152,25 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   const open = target(item);
   const openAction: TodoAction[] = open ? [{ kind: 'open', target: open }] : [];
   const p = item.proposal;
+  const asked = item.itemAsk;
   const title = item.dossier
     ? dossierTitle(item.dossier)
-    : item.bankLine
-      ? lineTitle(item.bankLine)
-      : item.difference
-        ? t('fin.todo.differs', { period: ctx.period(item.difference.period) })
-        : (p?.description ?? '');
+    : asked
+      ? [asked.counterpartyName ?? t('fin.docs.unnamed'), asked.invoiceNumber].filter(Boolean).join(' · ')
+      : item.bankLine
+        ? lineTitle(item.bankLine)
+        : item.difference
+          ? t('fin.todo.differs', { period: ctx.period(item.difference.period) })
+          : (p?.description ?? '');
+  // A receipt waiting for its fields (or a question) is typed from the row.
+  const receipt = item.dossier?.kind === 'receipt' ? item.dossier : null;
+  const typeReceipt: TodoAction[] =
+    ctx.receiptsOn &&
+    receipt &&
+    item.kind !== 'draft' &&
+    !['booked', 'not_invoice', 'duplicate'].includes(receipt.status)
+      ? [{ kind: 'type_receipt', dossierId: receipt.id }]
+      : [];
   const row = (line: string, actions: TodoAction[]): TodoRow => ({
     key: item.key,
     group: item.group,
@@ -157,9 +178,23 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     title,
     line,
     amount: amountOf(item),
-    actions,
+    actions: [...typeReceipt, ...actions],
     target: open,
   });
+
+  // An open receipt or invoice the bank shows no payment of: how was it paid?
+  if (item.kind === 'item' && asked && item.administrationId)
+    return row(itemAskLine(asked, ctx), [...itemAnswerActions(asked, item.administrationId), ...openAction]);
+  // *Add receipt* sits beside *Pays an invoice* on money going out.
+  const withReceipt = (pays: TodoAction | null): TodoAction[] =>
+    pays?.kind === 'pays_item'
+      ? [
+          pays,
+          ...(ctx.receiptsOn && pays.bankLine.amount < 0
+            ? [{ kind: 'add_receipt' as const, bankLine: pays.bankLine }]
+            : []),
+        ]
+      : [];
 
   // A draft: ready to book in one press, or held by its problems or live `look` reasons.
   const wordFmt = { money: ctx.money, period: ctx.period };
@@ -203,7 +238,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
           },
         ];
       };
-      const paysActions: TodoAction[] = paysAction ? [paysAction] : [];
+      const paysActions = withReceipt(paysAction);
       const reasons = p.lookReasons ?? [];
       const problem = p.problems[0];
       if (problem) {
@@ -440,7 +475,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ? [day(line.bookingDate), ...extraNotes].filter(Boolean).join(' · ')
         : t('fin.todo.noMatch', { day: day(line.bookingDate) });
     // *Pays an invoice* comes first where the line can pay one; own-account lines never can.
-    const paysActions: TodoAction[] = paysAction ? [paysAction] : [];
+    const paysActions = withReceipt(paysAction);
 
     // From C1 (minor 40+): quick answers + For my accountant / Decide later replace Make a booking on eligible lines.
     if (ctx.answersOn && line.canAnswer) {

@@ -26,6 +26,7 @@ import {
   FINANCE_GUARDS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PRIVATE_MINOR,
+  FINANCE_RECEIPTS_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { type ReactNode, useState } from 'react';
@@ -37,6 +38,8 @@ import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, parseDraftLookReason } from './lookWords';
 import { PaysItemModal } from './PaysItemModal';
 import { DossierLink, EmptyCard, fin, Notice, TabLink, useRefusalWords } from './parts';
+import { ReceiptModal } from './ReceiptModal';
+import { bookAllFollowers, itemAnswerBody, itemAnswerLabel } from './receiptModel';
 import { type FinanceSearch, STAGING } from './search';
 import { type TodoAction, type TodoContext, type TodoRow, type TodoTarget, todoRow } from './todoModel';
 
@@ -120,6 +123,8 @@ export function TodoTab({
       </div>
     );
   const empty = loaded && GROUPS.every(({ group }) => items(group).length === 0);
+  // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.
+  const followers = bookAllFollowers(items('look'));
 
   return (
     <div className={fin.body} data-finance-todo="">
@@ -194,6 +199,7 @@ export function TodoTab({
               onStopped={setStopped}
               skipped={skipped}
               onSkipped={setSkipped}
+              followers={group === 'ready' ? followers : undefined}
               more={
                 pages.hasMore ? (
                   <div className={cx(fin.row, fin.center)}>
@@ -235,6 +241,7 @@ function TodoSection({
   skipped,
   onSkipped,
   more,
+  followers,
   fmt,
 }: {
   burrow: string;
@@ -253,6 +260,8 @@ function TodoSection({
     next: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>),
   ) => void;
   more: ReactNode;
+  /** Payments Book all books right after the draft each waits for, by that draft's id. */
+  followers?: ReturnType<typeof bookAllFollowers> | undefined;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -266,8 +275,11 @@ function TodoSection({
     relatedDossier?: FinanceDossierSummary | null;
   } | null>(null);
   const [answering, setAnswering] = useState<FinanceBankLine | null>(null);
+  const [receipting, setReceipting] = useState<FinanceBankLine | null>(null);
+  const [typing, setTyping] = useState<string | null>(null);
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
+  const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   // From the Finance guards minor, To do carries each draft's account code and name from the server.
   const charts = useCharts(burrow, guardsOn ? [] : items);
   const ctx: TodoContext = {
@@ -283,6 +295,7 @@ function TodoSection({
     paysItemOn,
     formsOn,
     answersOn,
+    receiptsOn,
   };
   const rows = items.map((i) => todoRow(i, ctx));
   return (
@@ -290,10 +303,11 @@ function TodoSection({
       <div className={fin.sec}>
         <h2>{title}</h2>
         <span>{line}</span>
-        {group === 'ready' && rows.length > 1 ? (
+        {group === 'ready' && (rows.length > 1 || (followers?.size ?? 0) > 0) ? (
           <BookAll
             burrow={burrow}
             rows={rows}
+            followers={followers}
             guardsOn={guardsOn}
             onStopped={onStopped}
             onSkip={(key, reason) => onSkipped((prev) => ({ ...prev, [key]: reason }))}
@@ -318,6 +332,8 @@ function TodoSection({
             skippedReason={skipped[r.key]}
             onPay={setPaying}
             onAnswer={setAnswering}
+            onReceipt={setReceipting}
+            onType={setTyping}
             fmt={fmt}
           />
         ))}
@@ -334,6 +350,24 @@ function TodoSection({
       ) : null}
       {answering ? (
         <BankAnswerModal burrow={burrow} bankLine={answering} fmt={fmt} onClose={() => setAnswering(null)} />
+      ) : null}
+      {receipting ? (
+        <ReceiptModal
+          burrow={burrow}
+          bankLine={receipting}
+          admin={admins.find((a) => a.id === receipting.administrationId)}
+          fmt={fmt}
+          onClose={() => setReceipting(null)}
+        />
+      ) : null}
+      {typing ? (
+        <ReceiptModal
+          burrow={burrow}
+          dossierId={typing}
+          admins={admins}
+          fmt={fmt}
+          onClose={() => setTyping(null)}
+        />
       ) : null}
     </section>
   );
@@ -365,6 +399,7 @@ function useCharts(burrow: string, items: readonly FinanceTodoItem[]) {
 function BookAll({
   burrow,
   rows,
+  followers,
   guardsOn,
   onStopped,
   onSkip,
@@ -373,6 +408,7 @@ function BookAll({
 }: {
   burrow: string;
   rows: TodoRow[];
+  followers?: ReturnType<typeof bookAllFollowers> | undefined;
   guardsOn: boolean;
   onStopped: (words: string | null) => void;
   onSkip: (rowKey: string, reason: string) => void;
@@ -385,6 +421,8 @@ function BookAll({
   const [busy, setBusy] = useState(false);
   const setStopped = onStopped;
   const books = rows.flatMap((r) => r.actions.flatMap((a) => (a.kind === 'book' ? [{ row: r, a }] : [])));
+  const after = (id: string) => followers?.get(id) ?? [];
+  const total = books.reduce((n, b) => n + 1 + after(b.a.proposal.id).length, 0);
   const run = async () => {
     setBusy(true);
     setStopped(null);
@@ -395,6 +433,15 @@ function BookAll({
       try {
         await approve.mutateAsync(pressId ? { ...a.proposal, bookAll: { pressId } } : a.proposal);
         k += 1;
+        // A payment of what was just booked goes right after it; one that still needs a look stays for the owner.
+        for (const next of after(a.proposal.id)) {
+          try {
+            await approve.mutateAsync(pressId ? { ...next, bookAll: { pressId } } : next);
+            k += 1;
+          } catch (error) {
+            if (financeRefusal(error)?.code !== 'needs_look') throw error;
+          }
+        }
       } catch (error) {
         const refusal = financeRefusal(error);
         if (refusal?.code === 'needs_look') {
@@ -408,7 +455,7 @@ function BookAll({
           onSkip(row.key, reason);
           continue;
         }
-        setStopped(t('fin.todo.bookedSome', { k, n: books.length, name: row.title, reason: words(error) }));
+        setStopped(t('fin.todo.bookedSome', { k, n: total, name: row.title, reason: words(error) }));
         break;
       }
     }
@@ -419,10 +466,10 @@ function BookAll({
       type="button"
       className={cx(fin.btn, fin.small, fin.primary, fin.secAct)}
       disabled={busy || books.length === 0}
-      data-book-all={books.length}
+      data-book-all={total}
       onClick={() => void run()}
     >
-      {t('fin.todo.bookAll', { n: books.length })}
+      {t('fin.todo.bookAll', { n: total })}
     </button>
   );
 }
@@ -537,7 +584,12 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
           }),
         );
         return;
+      case 'item_answer':
+        ok(await client.request(f.itemAnswer, { params: { burrow }, body: itemAnswerBody(a) }));
+        return;
       case 'pays_item':
+      case 'add_receipt':
+      case 'type_receipt':
       case 'quick_answer':
       case 'open':
         return;
@@ -569,6 +621,8 @@ function TodoRowView({
   skippedReason,
   onPay,
   onAnswer,
+  onReceipt,
+  onType,
   fmt,
 }: {
   burrow: string;
@@ -578,6 +632,8 @@ function TodoRowView({
   skippedReason?: string | undefined;
   onPay: (target: { bankLine: FinanceBankLine; relatedDossier?: FinanceDossierSummary | null }) => void;
   onAnswer: (bankLine: FinanceBankLine) => void;
+  onReceipt: (bankLine: FinanceBankLine) => void;
+  onType: (dossierId: string) => void;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -588,6 +644,12 @@ function TodoRowView({
     switch (a.kind) {
       case 'pays_item':
         return t('fin.pays.action');
+      case 'add_receipt':
+        return t('fin.rc.add');
+      case 'type_receipt':
+        return t('fin.rc.type');
+      case 'item_answer':
+        return t(itemAnswerLabel(a) as never);
       case 'quick_answer':
         return t('fin.ans.action');
       case 'suspense_answer':
@@ -640,12 +702,17 @@ function TodoRowView({
         )}
         disabled={pending}
         data-todo-action={a.kind}
+        {...(a.kind === 'item_answer' ? { 'data-answer': a.answer } : {})}
         {...(a.kind === 'route'
           ? { 'data-business': a.administrationId, ...(a.suggested ? { 'data-suggested': '' } : {}) }
           : {})}
         onClick={() => {
           if (a.kind === 'pays_item') {
             onPay({ bankLine: a.bankLine, relatedDossier: a.relatedDossier });
+          } else if (a.kind === 'add_receipt') {
+            onReceipt(a.bankLine);
+          } else if (a.kind === 'type_receipt') {
+            onType(a.dossierId);
           } else if (a.kind === 'quick_answer') {
             onAnswer(a.bankLine);
           } else {

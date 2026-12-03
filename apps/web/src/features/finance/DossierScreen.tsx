@@ -27,7 +27,7 @@ import type {
 } from '@whombat/core';
 import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
-import { FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_PRIVATE_MINOR, FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -59,6 +59,7 @@ import {
   SourceMarker,
   StatusChip,
 } from './parts';
+import { ReceiptModal } from './ReceiptModal';
 import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
 import { WhatGetsBooked } from './WhatGetsBooked';
@@ -95,7 +96,10 @@ export function DossierScreen({
   const act = useFinanceChange(burrow, f.dossiersAct);
   const route = useFinanceChange(burrow, f.dossiersRoute);
   const approve = useApproveProposal(burrow);
-  const privateOn = protocolAtLeast(useSessionProtocol(), FINANCE_PRIVATE_MINOR);
+  const protocol = useSessionProtocol();
+  const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
+  const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
+  const [typing, setTyping] = useState(false);
   const error = act.error ?? route.error ?? approve.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
@@ -204,6 +208,19 @@ export function DossierScreen({
                   onClick={() => doAct({ action: 'not_invoice', expectedVersion: dossier.version })}
                 >
                   {t('fin.dos.notInvoice')}
+                </button>
+              ) : null}
+              {receiptsOn &&
+              dossier.kind === 'receipt' &&
+              !['booked', 'not_invoice', 'duplicate'].includes(dossier.status) &&
+              (!proposal || proposal.madeBy === 'rule') ? (
+                <button
+                  type="button"
+                  className={cx(fin.btn, canApprove ? pg.ghost : fin.primary)}
+                  data-type-receipt=""
+                  onClick={() => setTyping(true)}
+                >
+                  {t('fin.rc.type')}
                 </button>
               ) : null}
               <MoreChoices
@@ -363,6 +380,16 @@ export function DossierScreen({
       ) : null}
       {rejecting && proposal ? (
         <RejectProposal burrow={burrow} proposal={proposal} onClose={() => setRejecting(false)} />
+      ) : null}
+      {typing ? (
+        <ReceiptModal
+          burrow={burrow}
+          dossierId={dossier.id}
+          admin={admin ?? undefined}
+          admins={admins}
+          fmt={fmt}
+          onClose={() => setTyping(false)}
+        />
       ) : null}
     </div>
   );
