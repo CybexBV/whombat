@@ -189,3 +189,11 @@ commit pipeline in commit-then-act form:
   sequence gaps and reconnects keep `cancelRefetch: false`. `HouseWatchReporter` flushes again whenever an in-flight
   watch ends unsent while the session is open and the wanted room differs from what the server was told, and every
   session ready (new or resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
+- The owner's screens (`apps/web/src/features/house/`, `apps/mobile/src/screens/house/`) subscribe to the `house`
+  topic only while a House screen is open and re-read on opening. `packages/client/src/house/sheet.ts` decides for
+  both what a room sheet shows (lights, blinds and windows, temperature, controls, then each reading device under its
+  own name), how a reading reads, and what “Add to For you” offers; `format.ts` words every status in English and
+  Dutch. Setting up reads `house.preview` once (a `GET`, every eligible source) and filters rooms and switches in the
+  app as sources are toggled. Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
+  lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
+  (`filterHaHousePanels`).
