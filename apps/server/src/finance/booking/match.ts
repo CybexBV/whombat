@@ -79,15 +79,3 @@ export function bankCostsLines(input: {
     }),
   ];
 }
-
-/**
- * Items as matching should see them while drafts wait: what the journal says is open, less what draft payments
- * already take of it, so two lines of one import can't both settle the same euro.
- */
-export function lessPending<Item extends OpenItemFacts>(
-  items: readonly Item[],
-  pending: ReadonlyMap<string, number>,
-): Item[] {
-  // Always copies: matching counts down what each draft it makes takes, and the journal's figures stay as read.
-  return items.map((item) => ({ ...item, open: item.open - (pending.get(item.itemRef) ?? 0) }));
-}

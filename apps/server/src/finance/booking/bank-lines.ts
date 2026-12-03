@@ -20,14 +20,12 @@
  */
 import { type AccountRole, type DraftOrigin, newId, type ProposalLine } from '@whombat/core';
 import {
-  addMinor,
   type BankLineFacts,
   type BookingMissing,
   buildPaymentProposal,
   canHoldBankAccount,
   type FxChoice,
   isFxRate,
-  MoneyRangeError,
 } from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -47,13 +45,13 @@ import { badRequest } from '../../lib/errors';
 import type { Services } from '../../services';
 import { closeQuestions } from '../documents/questions';
 import { onFinanceHook } from '../hooks';
-import { isBankBooking } from '../ledger/problems';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import type { ProposalRow } from '../views';
 import { storeDraftProposal } from './drafts';
 import { type BookingChart, bookingChart, type OpenItemRow, openItems } from './facts';
-import { bankCostsLines, decideBankLine, lessPending } from './match';
+import { bankCostsLines, decideBankLine } from './match';
+import { applyReservations, clampTowardZero, loadItemReservations } from './reservations';
 
 export type BankLineRow = typeof financeBankLines.$inferSelect;
 
@@ -71,49 +69,6 @@ export function bankLineFacts(row: BankLineRow): BankLineFacts {
     description: row.description,
     endToEndId: row.endToEndId,
   };
-}
-
-/**
- * What draft payments of an administration already take of each item, in the item's direction. A payment is a bank
- * line's draft, whatever kind it was saved as (the same rule approving checks open items by). The drafts of
- * `exceptBankLineId` don't count: a line drafted again is matched against what is open without the draft it replaces.
- */
-async function pendingPayments(
-  tx: Tx,
-  adminId: string,
-  items: readonly OpenItemRow[],
-  exceptBankLineId: string | null,
-): Promise<Map<string, number>> {
-  const sides = new Map(items.map((i) => [i.itemRef, i.side]));
-  const drafts = await tx
-    .select({
-      kind: financeProposals.kind,
-      bankLineId: financeProposals.bankLineId,
-      lines: financeProposals.lines,
-    })
-    .from(financeProposals)
-    .where(and(eq(financeProposals.adminId, adminId), eq(financeProposals.status, 'draft')));
-  const pending = new Map<string, number>();
-  const settled = new Set<string>();
-  for (const draft of drafts) {
-    if (exceptBankLineId && draft.bankLineId === exceptBankLineId) continue;
-    if (!isBankBooking(draft, draft.lines)) continue;
-    for (const l of draft.lines) {
-      const side = l.itemRef ? sides.get(l.itemRef) : undefined;
-      if (!side || !l.itemRef) continue;
-      const settles = side === 'receivable' ? l.credit - l.debit : l.debit - l.credit;
-      // Drafts past what a number holds to the cent can't say what is left open: the item is taken as settled, so
-      // matching proposes nothing more against it.
-      try {
-        pending.set(l.itemRef, addMinor(pending.get(l.itemRef) ?? 0, settles));
-      } catch (error) {
-        if (!(error instanceof MoneyRangeError)) throw error;
-        settled.add(l.itemRef);
-      }
-    }
-  }
-  for (const ref of settled) pending.set(ref, items.find((i) => i.itemRef === ref)?.open ?? 0);
-  return pending;
 }
 
 /**
@@ -225,7 +180,7 @@ async function bookLine(
     fx: options.fx ?? null,
   });
   if (!built.ok) return { kind: 'none', missing: built.missing };
-  if (item) item.open -= built.applied;
+  if (item) item.open = clampTowardZero(item.open, built.applied);
   return {
     kind: 'draft',
     proposal: await store(built.lines, {
@@ -320,16 +275,16 @@ async function matchingFacts(
     .select({ id: financeAdministrations.id })
     .from(financeAdministrations)
     .where(eq(financeAdministrations.burrowId, burrowId));
-  const all = await openItems(
+  const raw = await openItems(
     tx,
     admins.map((a) => a.id),
   );
+  const reservations = await loadItemReservations(tx, burrowId, raw, { exceptBankLineId });
+  const all = applyReservations(raw, reservations);
   const byAdmin = new Map<string, AdminMatching>();
   for (const adminId of new Set(adminIds)) {
     const chart = await bookingChart(tx, burrowId, adminId);
-    const mine = all.filter((i) => i.administrationId === adminId);
-    const items = lessPending(mine, await pendingPayments(tx, adminId, mine, exceptBankLineId));
-    byAdmin.set(adminId, { chart, items });
+    byAdmin.set(adminId, { chart, items: all.filter((i) => i.administrationId === adminId) });
   }
   return { byAdmin, all };
 }

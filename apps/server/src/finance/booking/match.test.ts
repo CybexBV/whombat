@@ -1,6 +1,6 @@
 import type { BankLineFacts, OpenItemFacts } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
-import { bankCostsLines, decideBankLine, lessPending, looksLikeBankCosts } from './match';
+import { bankCostsLines, decideBankLine, looksLikeBankCosts } from './match';
 
 const line = (over: Partial<BankLineFacts>): BankLineFacts => ({
   id: 'fbl_line',
@@ -132,15 +132,5 @@ describe('what to do with a line', () => {
     ]);
     expect(decided).toMatchObject({ kind: 'none' });
     if (decided.kind === 'none') expect(decided.candidates).toHaveLength(2);
-  });
-});
-
-describe('items while drafts wait', () => {
-  it('takes off what drafts already settle, and leaves the read figures alone', () => {
-    const read = [item({}), item({ itemRef: 'fcp_acme:2027-002', open: 500 })];
-    const seen = lessPending(read, new Map([['fcp_acme:2027-001', 2100]]));
-    expect(seen.map((i) => i.open)).toEqual([10000, 500]);
-    expect(read[0]?.open).toBe(12100);
-    expect(seen[1]).not.toBe(read[1]);
   });
 });
