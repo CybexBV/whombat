@@ -207,6 +207,9 @@ export const SECRET_OPS = [
   'finance.proposalsUpdate',
   'finance.referenceSetVat',
   'finance.setEnabled',
+  'finance.taxAssessmentSet',
+  'finance.vatFile',
+  'finance.vatFilingUndo',
   'guides.act',
   // The person's mail server's password (1.1, CT-1308).
   'host.mail.set',

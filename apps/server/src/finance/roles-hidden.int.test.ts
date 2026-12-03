@@ -12,7 +12,12 @@
  */
 import { randomBytes } from 'node:crypto';
 import { AccountRole, api, MCP_TOOLS, newId } from '@whombat/core';
-import { FINANCE_ANSWERS_MINOR, FINANCE_FORMS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
+import {
+  FINANCE_ANSWERS_MINOR,
+  FINANCE_FORMS_MINOR,
+  FINANCE_MINOR,
+  FINANCE_VAT_FILED_MINOR,
+} from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
@@ -44,6 +49,7 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { agentTokenFor } from '../test/tokens';
 import { financeCreateAdministration, financeSetEnabled } from './commands/settings';
+import { ACCOUNT_ROLE_MINOR } from './roles';
 
 /** An app from before release B: it knows none of B's roles. */
 const PRE_B_MINOR = FINANCE_FORMS_MINOR - 1;
@@ -652,6 +658,60 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         );
         expect(left).toBeDefined();
         expect(left?.role).toBeNull();
+      },
+      'finance.vatFiling': async () => {
+        // A route from its own minor on: every role a settlement can ask for is known from before it, so no caller
+        // of the route has one to hide, and the role it asks for is named as it is.
+        for (const role of ['vat_settlement', 'suspense', 'rounding']) {
+          expect(ACCOUNT_ROLE_MINOR[role], role).not.toBeNull();
+          expect(ACCOUNT_ROLE_MINOR[role] ?? Number.POSITIVE_INFINITY, role).toBeLessThanOrEqual(
+            FINANCE_VAT_FILED_MINOR,
+          );
+        }
+        const created = await apiCall(
+          'finance.administrationsCreate',
+          {
+            body: {
+              name: 'InventoryVatFiled',
+              legalName: 'InventoryVatFiled B.V.',
+              legalForm: 'B.V.',
+              formKind: 'bv',
+              vatFiling: 'returns',
+              country: 'NL',
+              registrationId: null,
+              vatId: null,
+              vatTaxNumber: null,
+              tradeNames: [],
+              addresses: [],
+              formerNames: [],
+              baseCurrency: 'EUR',
+              fiscalYearStartMonth: 1,
+              startDate: '2025-01-01',
+              vatPeriod: 'quarter',
+              officialFiler: 'accountant',
+              officialFilerNote: null,
+              chart: 'nl_small_business',
+            },
+          },
+          FINANCE_VAT_FILED_MINOR,
+        );
+        const filedId = created.administration.id as string;
+        await postJournal(filedId, '2025-02-10', [
+          { code: '1300', debit: 12_100, credit: 0 },
+          { code: '8000', debit: 0, credit: 10_000, vatCode: 'nl_high', vatRate: '21', vatBase: 10_000 },
+          { code: '1500', debit: 0, credit: 2_100, vatCode: 'nl_high', vatRate: '21', vatBase: 10_000 },
+        ]);
+        await db()
+          .update(financeAccounts)
+          .set({ role: null })
+          .where(and(eq(financeAccounts.adminId, filedId), eq(financeAccounts.role, 'vat_settlement')));
+        const view = await apiCall(
+          'finance.vatFiling',
+          { query: { administrationId: filedId, period: '2025-Q1' } },
+          FINANCE_VAT_FILED_MINOR,
+        );
+        expect(view.blocks).toContainEqual({ kind: 'role', role: 'vat_settlement' });
+        expect(view.preview).toEqual({ kind: 'missing', role: 'vat_settlement' });
       },
       'finance.todo': async () => {
         const preB = await apiCall('finance.todo', { query: { limit: 20 } }, PRE_B_MINOR);

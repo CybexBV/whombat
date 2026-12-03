@@ -184,6 +184,7 @@ async function filingBlocks(
   }
   if (documents > 0) blocks.push({ kind: 'documents', count: documents });
   if (facts.review.length > 0) blocks.push({ kind: 'review', count: facts.review.length });
+  // Named as it is: every role a settlement asks for is known to any app that knows this panel.
   if (plan.kind === 'missing') blocks.push({ kind: 'role', role: plan.role });
   return blocks.slice(0, 60);
 }
