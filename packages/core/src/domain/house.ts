@@ -199,75 +199,6 @@ export const HOUSE_NAME_KEYS = [
   'wind_speed',
   'count',
   'total',
-  // Native integration generic capability and device labels
-  'motion',
-  'illuminance',
-  'button',
-  'relay',
-  'light',
-  'cover',
-  'smoke',
-  'water_leak',
-  'contact',
-  'tilt',
-  'device_temperature',
-  'external_power',
-  'energy',
-  'outlet',
-  'gas',
-  'water',
-  'flow',
-  'power_factor',
-  'apparent_power',
-  'reactive_power',
-  'tariff',
-  'average_power',
-  'peak_power',
-  'cycles',
-  'target_power',
-  'keep_on',
-  'led_brightness',
-  'identify',
-  'battery_mode',
-  'co2',
-  'pressure',
-  'occupancy',
-  'blind',
-  'shade',
-  'curtain',
-  'shutter',
-  'awning',
-  'gate',
-  'garage_door',
-  'top',
-  'bottom',
-  'top_battery',
-  'bottom_battery',
-  'signal_strength',
-  'doorbell',
-  'camera',
-  'ir_light',
-  'switch',
-  'thermostat',
-  'lock',
-  'door',
-  'fan',
-  'rain',
-  'freeze',
-  'co',
-  'battery_alert',
-  'hardware_fault',
-  'valve',
-  'water_valve',
-  'air_quality',
-  'pm25',
-  'pm10',
-  'pm1',
-  'tvoc',
-  'no2',
-  'ozone',
-  'formaldehyde',
-  'radon',
 ] as const;
 export const HouseNameKey = z.enum(HOUSE_NAME_KEYS);
 export type HouseNameKey = z.infer<typeof HouseNameKey>;
@@ -294,9 +225,6 @@ export const HouseSourceMapping = z.object({
 });
 export type HouseSourceMapping = z.infer<typeof HouseSourceMapping>;
 
-export const HouseSourceDownReason = z.enum(['unreachable', 'auth_revoked']);
-export type HouseSourceDownReason = z.infer<typeof HouseSourceDownReason>;
-
 export const HouseSourceSummary = z.object({
   id: HouseSourceId,
   engine: HouseEngineKind,
@@ -313,12 +241,13 @@ export const HouseSourceSummary = z.object({
   readOnly: z.boolean(),
   answering: z.boolean(),
   downSince: Timestamp.nullable(),
-  /** Why the source stopped answering when known (`auth_revoked` means set it up again). */
-  reason: HouseSourceDownReason.nullable().optional(),
   deviceCount: z.number().int().min(0),
   temperatureUnit: HouseTempUnit.default('C'),
 });
 export type HouseSourceSummary = z.infer<typeof HouseSourceSummary>;
+
+export const HouseSourceDownReason = z.enum(['unreachable', 'auth_revoked']);
+export type HouseSourceDownReason = z.infer<typeof HouseSourceDownReason>;
 
 export const HouseSourceNotAnswering = z.object({
   sourceId: HouseSourceId,

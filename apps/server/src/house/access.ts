@@ -4,7 +4,7 @@
  * In milestone 1a only the box's owner uses House and apps below `HOUSE_MINOR` (42) receive no House.
  */
 import type { HouseViewer } from '@whombat/core';
-import { HOUSE_MINOR, HOUSE_NATIVE_MINOR, HOUSE_NATIVE_SETUP_UI_MINOR } from '@whombat/protocol/session';
+import { HOUSE_MINOR, HOUSE_NATIVE_MINOR } from '@whombat/protocol/session';
 import type { BurrowAccess } from '../auth/request';
 import type { Db, Tx } from '../db/client';
 import { ownerOnlyError } from '../domain/people-on-whombat';
@@ -28,11 +28,6 @@ export function protocolKnowsHouse(protocolMinor?: number): boolean {
 /** True when the asking app knows native House integrations (`HOUSE_NATIVE_MINOR`, 46). */
 export function protocolKnowsHouseNative(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_NATIVE_MINOR;
-}
-
-/** True when the asking app knows native integration device management (`HOUSE_NATIVE_SETUP_UI_MINOR`, 54). */
-export function protocolKnowsHouseNativeSetupUi(protocolMinor?: number): boolean {
-  return protocolMinor === undefined || protocolMinor >= HOUSE_NATIVE_SETUP_UI_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

@@ -11,17 +11,11 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  HOUSE_DEVICES_DEFAULT_LIMIT,
-  HOUSE_DEVICES_MAX_LIMIT,
   HOUSE_SETUP_FILE_MAX_BYTES,
   HOUSE_SETUP_INLINE_FILE_MAX_BYTES,
-  type HouseDeviceRemoveOutcome,
   type HouseIntegrationId,
-  type HouseNativeDeviceRemoveResponse,
   type HouseNativeFound,
   type HouseNativeFoundResponse,
-  type HouseNativeInstanceDeviceItem,
-  type HouseNativeInstanceDevicesResponse,
   type HouseNativeInstancesResponse,
   type HouseSetupAnswer,
   type HouseSetupStep,
@@ -29,14 +23,14 @@ import {
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
-import { houseDevices, houseRooms, houseSources, houses, sessionUploads } from '../db/schema/index';
+import { houseSources, houses, sessionUploads } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { filesDir } from '../files/service';
 import { ApiError, badRequest, notFound } from '../lib/errors';
 import type { SessionPrincipal } from '../managed/trust';
 import type { Services } from '../services';
-import { protocolKnowsHouseNative, protocolKnowsHouseNativeSetupUi, requireHouseOwner } from './access';
-import { houseDetachNativeSource, houseRemoveNativeDevice } from './commands';
+import { protocolKnowsHouseNative, requireHouseOwner } from './access';
+import { houseDetachNativeSource } from './commands';
 import { HouseServiceRpcError } from './native-engine';
 import { houseServiceFor } from './service';
 
@@ -214,12 +208,7 @@ export async function readHouseNativeInstances(
 export async function beginHouseNativeSetup(
   services: Services,
   access: BurrowAccess,
-  input: {
-    integration: HouseIntegrationId;
-    found?: HouseNativeFound | null;
-    host?: string | null;
-    repairInstanceId?: string | null;
-  },
+  input: { integration: HouseIntegrationId; found?: HouseNativeFound | null; host?: string | null },
   protocolMinor?: number,
 ): Promise<HouseSetupTurn> {
   if (!protocolKnowsHouseNative(protocolMinor)) throw notFound('House');
@@ -349,183 +338,6 @@ export async function removeHouseNativeInstance(
     });
   }
   return { removed: true };
-}
-
-function encodeNativeDeviceOffset(offset: number): string {
-  return Buffer.from(JSON.stringify({ o: offset }), 'utf8').toString('base64url');
-}
-
-function decodeNativeDeviceOffset(cursor: string): number | null {
-  try {
-    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as { o?: unknown };
-    if (typeof parsed.o !== 'number' || !Number.isInteger(parsed.o) || parsed.o < 0) return null;
-    return parsed.o;
-  } catch {
-    return null;
-  }
-}
-
-/** Lists devices of one native integration instance with health and room placement (owner only). */
-export async function readHouseNativeInstanceDevices(
-  services: Services,
-  access: BurrowAccess,
-  instanceId: string,
-  page: { cursor?: string; limit?: number } = {},
-  protocolMinor?: number,
-): Promise<HouseNativeInstanceDevicesResponse> {
-  if (!protocolKnowsHouseNativeSetupUi(protocolMinor)) throw notFound('House');
-  await requireHouseOwner(services.db, access);
-
-  const offset = page.cursor !== undefined ? decodeNativeDeviceOffset(page.cursor) : 0;
-  if (offset === null) {
-    throw new ApiError('bad_request', 'Invalid device list cursor.', {
-      details: { code: 'invalid_cursor' },
-    });
-  }
-  const limit = Math.min(Math.max(page.limit ?? HOUSE_DEVICES_DEFAULT_LIMIT, 1), HOUSE_DEVICES_MAX_LIMIT);
-
-  const svc = houseServiceFor(services);
-  let status: Awaited<ReturnType<typeof svc.native.status>>;
-  let liveDevices: Awaited<ReturnType<typeof svc.native.instanceDevices>>;
-  try {
-    [status, liveDevices] = await Promise.all([svc.native.status(), svc.native.instanceDevices(instanceId)]);
-  } catch (err) {
-    mapHouseRpcError(err);
-  }
-
-  const inst = status.instances.find((i) => i.id === instanceId);
-  if (!inst) {
-    throw new ApiError('not_found', 'That smart home device or hub was not found.', {
-      details: { code: 'native_instance_not_found' },
-    });
-  }
-
-  const [house] = await services.db
-    .select({ id: houses.id })
-    .from(houses)
-    .where(eq(houses.burrowId, access.burrow.id));
-
-  let sourceId: string | null = null;
-  const dbDeviceByKey = new Map<
-    string,
-    {
-      id: string;
-      roomId: string | null;
-      roomName: string | null;
-      placement: 'room' | 'technical' | 'unplaced';
-    }
-  >();
-
-  if (house) {
-    const [src] = await services.db
-      .select({ id: houseSources.id })
-      .from(houseSources)
-      .where(and(eq(houseSources.houseId, house.id), eq(houseSources.nativeInstanceId, instanceId)));
-    if (src) {
-      sourceId = src.id;
-      const [roomRows, devRows] = await Promise.all([
-        services.db
-          .select({ id: houseRooms.id, name: houseRooms.name })
-          .from(houseRooms)
-          .where(eq(houseRooms.houseId, house.id)),
-        services.db
-          .select({
-            id: houseDevices.id,
-            externalId: houseDevices.externalId,
-            roomId: houseDevices.roomId,
-            placement: houseDevices.placement,
-          })
-          .from(houseDevices)
-          .where(and(eq(houseDevices.houseId, house.id), eq(houseDevices.sourceId, src.id))),
-      ]);
-      const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
-      for (const d of devRows) {
-        dbDeviceByKey.set(d.externalId, {
-          id: d.id,
-          roomId: d.roomId,
-          roomName: d.roomId ? (roomNameById.get(d.roomId) ?? null) : null,
-          placement: d.placement,
-        });
-      }
-    }
-  }
-
-  const all: HouseNativeInstanceDeviceItem[] = [...(liveDevices?.devices ?? [])]
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-    .map((d) => {
-      const mapped = dbDeviceByKey.get(d.key);
-      return {
-        deviceKey: d.key,
-        name: d.name,
-        manufacturer: d.manufacturer,
-        model: d.model,
-        suggestedRoom: d.suggestedRoom,
-        capabilityCount: d.capabilities.length,
-        houseDeviceId: mapped?.id ?? null,
-        roomId: mapped?.roomId ?? null,
-        roomName: mapped?.roomName ?? null,
-        placement: mapped?.placement ?? null,
-      };
-    });
-
-  const slice = all.slice(offset, offset + limit);
-  const nextCursor =
-    offset + slice.length < all.length ? encodeNativeDeviceOffset(offset + slice.length) : null;
-
-  return {
-    instance: {
-      ...inst,
-      sourceId,
-    },
-    devices: slice,
-    nextCursor,
-    total: all.length,
-  };
-}
-
-/**
- * Removes one device from a native integration instance: asks `@whombat/house` first and leaves Postgres
- * untouched when the integration refuses; removes the House device row when unpaired or forgotten.
- */
-export async function removeHouseNativeDevice(
-  services: Services,
-  access: BurrowAccess,
-  instanceId: string,
-  deviceKey: string,
-  protocolMinor?: number,
-): Promise<HouseNativeDeviceRemoveResponse> {
-  if (!protocolKnowsHouseNativeSetupUi(protocolMinor)) throw notFound('House');
-  await requireHouseOwner(services.db, access);
-  await requireHouseServiceReleaseGate(services);
-
-  const svc = houseServiceFor(services);
-  let res: Awaited<ReturnType<typeof svc.native.removeDevice>>;
-  try {
-    res = await svc.native.removeDevice(instanceId, deviceKey);
-  } catch (err) {
-    mapHouseRpcError(err);
-  }
-
-  const outcome: HouseDeviceRemoveOutcome = res.outcome ?? (res.removed ? 'unpaired' : 'refused');
-  if (outcome === 'refused' || !res.removed) {
-    return {
-      removed: false,
-      outcome: 'refused',
-      detail: res.detail ?? null,
-    };
-  }
-
-  await services.pipeline.commit(
-    houseRemoveNativeDevice,
-    { instanceId, deviceKey },
-    { burrowId: access.burrow.id, actorId: access.principal.id },
-  );
-
-  return {
-    removed: true,
-    outcome,
-    detail: null,
-  };
 }
 
 /**

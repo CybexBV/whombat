@@ -58,14 +58,8 @@ export const HouseSetupField = z.object({
   key: z.string().min(1).max(64),
   kind: HouseSetupFieldKind,
   labelKey: HouseTextKey,
-  /** Optional English fallback when a future integration sends a labelKey an older app does not recognise. */
-  labelFallback: z.string().max(160).optional(),
   hintKey: HouseTextKey.optional(),
-  /** Optional English fallback when a future integration sends a hintKey an older app does not recognise. */
-  hintFallback: z.string().max(300).optional(),
   optional: z.boolean().default(false),
-  /** Read-only info shown to the person (e.g. an address or port to copy into another device's settings). */
-  readOnly: z.boolean().optional(),
   /** For `select`: the values to choose from (their labels are `${labelKey}.${value}` in the catalogs). */
   options: z.array(z.string().min(1).max(80)).max(50).optional(),
   /** Prefilled value; never set for `secret`. */
@@ -79,28 +73,20 @@ export const HouseSetupStep = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('form'),
     stepKey: HouseTextKey,
-    fallbackText: z.string().max(400).optional(),
     fields: z.array(HouseSetupField).min(1).max(12),
   }),
   /** Press a button on the hub, then continue (Hue's link button); the service keeps trying until `seconds` pass. */
   z.object({
     kind: z.literal('press_button'),
     stepKey: HouseTextKey,
-    fallbackText: z.string().max(400).optional(),
     seconds: z.number().int().min(5).max(600),
   }),
   /** A code shown on or printed on the device. */
-  z.object({
-    kind: z.literal('pin'),
-    stepKey: HouseTextKey,
-    fallbackText: z.string().max(400).optional(),
-    length: z.number().int().min(4).max(64),
-  }),
+  z.object({ kind: z.literal('pin'), stepKey: HouseTextKey, length: z.number().int().min(4).max(64) }),
   /** A file to import (a KNX project, Nibe's register export). */
   z.object({
     kind: z.literal('file'),
     stepKey: HouseTextKey,
-    fallbackText: z.string().max(400).optional(),
     accept: z.array(z.string().min(1).max(40)).min(1).max(8),
     maxBytes: z
       .number()
@@ -112,14 +98,12 @@ export const HouseSetupStep = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('pairing_window'),
     stepKey: HouseTextKey,
-    fallbackText: z.string().max(400).optional(),
     seconds: z.number().int().min(5).max(600),
   }),
   /** Choose some of what the integration found behind the hub (which KNX group addresses, which Nibe registers). */
   z.object({
     kind: z.literal('choose'),
     stepKey: HouseTextKey,
-    fallbackText: z.string().max(400).optional(),
     choices: z
       .array(
         z.object({ key: z.string().min(1).max(200), name: z.string().min(1).max(160), chosen: z.boolean() }),
@@ -152,17 +136,11 @@ export const HOUSE_SETUP_ERROR_CODES = [
   'bad_file',
   'already_set_up',
   'unsupported_model',
-  'thread_not_reached',
   'timed_out',
   'failed',
 ] as const;
 export const HouseSetupErrorCode = z.enum(HOUSE_SETUP_ERROR_CODES);
 export type HouseSetupErrorCode = z.infer<typeof HouseSetupErrorCode>;
-
-/** What removing one device from a native integration resulted in. */
-export const HOUSE_DEVICE_REMOVE_OUTCOMES = ['unpaired', 'forgotten', 'refused'] as const;
-export const HouseDeviceRemoveOutcome = z.enum(HOUSE_DEVICE_REMOVE_OUTCOMES);
-export type HouseDeviceRemoveOutcome = z.infer<typeof HouseDeviceRemoveOutcome>;
 
 /** What a setup turn answers: the next step, done, or a refusal with the step to try again. */
 export const HouseSetupTurn = z.discriminatedUnion('kind', [
@@ -171,10 +149,6 @@ export const HouseSetupTurn = z.discriminatedUnion('kind', [
     kind: z.literal('error'),
     setupId: z.string().min(1).max(64),
     errorCode: HouseSetupErrorCode,
-    /** Optional catalog key with integration-specific guidance on how to recover. */
-    hintKey: HouseTextKey.optional(),
-    /** Optional English fallback when an older app does not recognise `hintKey`. */
-    fallbackText: z.string().max(400).optional(),
     /** The device's or hub's own words, shown under More detail. */
     detail: z.string().max(300).nullable(),
     step: HouseSetupStep.nullable(),

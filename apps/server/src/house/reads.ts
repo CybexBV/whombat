@@ -285,7 +285,6 @@ export async function readHouseSettings(
       temperatureUnit: s.temperatureUnit,
       answering,
       downSince,
-      ...(h?.reason && !answering ? { reason: h.reason } : {}),
       deviceCount: deviceCountsBySource.get(s.id) ?? 0,
     };
   });

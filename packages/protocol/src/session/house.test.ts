@@ -4,7 +4,7 @@ import { HouseWatchInput, HouseWatchOutput } from './house.js';
 import { UploadTarget } from './messages.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { HOUSE_MINOR, HOUSE_NATIVE_MINOR, HOUSE_NATIVE_SETUP_UI_MINOR, SESSION_PROTOCOL } from './version.js';
+import { HOUSE_MINOR, HOUSE_NATIVE_MINOR, SESSION_PROTOCOL } from './version.js';
 
 const HOUSE_API_OPS = [
   'house.status',
@@ -30,8 +30,6 @@ const HOUSE_NATIVE_API_OPS = [
   'house.native.setupCancel',
   'house.native.instances',
   'house.native.instanceRemove',
-  'house.native.instanceDevices',
-  'house.native.deviceRemove',
 ] as const;
 
 describe('Whombat House protocol surface (minor 42)', () => {
@@ -79,10 +77,9 @@ describe('Whombat House protocol surface (minor 42)', () => {
     }
   });
 
-  it('registers native House setup ops (provisional minor 46 / 54), safety rules, secret flag, and upload target', () => {
+  it('registers native House setup ops (provisional minor 46), safety rules, secret flag, and upload target', () => {
     expect(HOUSE_NATIVE_MINOR).toBe(46);
-    expect(HOUSE_NATIVE_SETUP_UI_MINOR).toBe(54);
-    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_NATIVE_SETUP_UI_MINOR);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_NATIVE_MINOR);
 
     for (const op of HOUSE_NATIVE_API_OPS) {
       expect(API_OPERATIONS.has(op), op).toBe(true);
@@ -90,14 +87,11 @@ describe('Whombat House protocol surface (minor 42)', () => {
 
     expect(OPERATION_SAFETY['house.native.found']).toEqual({ destructive: false, retry: 'safe' });
     expect(OPERATION_SAFETY['house.native.instances']).toEqual({ destructive: false, retry: 'safe' });
-    expect(OPERATION_SAFETY['house.native.instanceDevices']).toEqual({ destructive: false, retry: 'safe' });
     expect(OPERATION_SAFETY['house.native.setupBegin']).toEqual({ destructive: false, retry: 'never' });
     expect(OPERATION_SAFETY['house.native.setupContinue']).toEqual({ destructive: false, retry: 'never' });
     expect(OPERATION_SAFETY['house.native.setupCancel']).toEqual({ destructive: false, retry: 'never' });
     expect(OPERATION_SAFETY['house.native.instanceRemove']).toEqual({ destructive: true, retry: 'never' });
     expect(resendAfterNotFound('house.native.instanceRemove')).toBe(false);
-    expect(OPERATION_SAFETY['house.native.deviceRemove']).toEqual({ destructive: true, retry: 'never' });
-    expect(resendAfterNotFound('house.native.deviceRemove')).toBe(false);
     expect(API_OPERATIONS.get('house.native.setupContinue')?.secret).toBe(true);
 
     expect(
