@@ -54,6 +54,7 @@ import {
   PackageTooLargeForBrowser,
   packageDownloadFileName,
   packagePeriodFor,
+  packageRange,
   packageSaveMethod,
   sweepPackageCopies,
 } from './periodPackage';
@@ -153,6 +154,12 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const csvName = CSV_NAMES[report];
   const canCsv = !!csvName && (report !== 'profit_loss' || plCsv);
   const pkgPeriod = packagePeriodFor(period, report, day, admin);
+  // The package names the days it covers, the year beside the first one when they're in different years.
+  const packageDays = (p: PackagePeriodKey) => {
+    const r = packageRange(p, admin.fiscalYearStartMonth);
+    const from = r.from.slice(0, 4) === r.to.slice(0, 4) ? fmt.dayShort(r.from) : fmt.day(r.from);
+    return `${from} – ${fmt.day(r.to)}`;
+  };
   const showMenu = canCsv || packageOn;
   // All bookings keeps months of its own: crossing into it or out of it starts with no period.
   const choose = (r: FinanceReport) =>
@@ -298,7 +305,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
                       onClick={() => void exportPackage()}
                       data-export-package={pkgPeriod}
                     >
-                      {t('fin.rep.package', { period: fmt.period(pkgPeriod) })}
+                      {t('fin.rep.package', { dates: packageDays(pkgPeriod) })}
                     </button>
                   ) : null}
                 </span>
@@ -310,7 +317,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       {csvFailed ? <p className={fin.formError}>{t('fin.rep.exportFailed')}</p> : null}
       {pkgBusy ? (
         <div className={rt.packageStatus} role="status" data-package-busy={pkgBusy}>
-          <span>{t('fin.rep.packageBusy', { period: fmt.period(pkgBusy) })}</span>
+          <span>{t('fin.rep.packageBusy', { dates: packageDays(pkgBusy) })}</span>
           <button
             type="button"
             className={cx(fin.btn, fin.small)}
