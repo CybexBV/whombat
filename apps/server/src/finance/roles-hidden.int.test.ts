@@ -818,9 +818,11 @@ describe('the release gate marker for release B roles', () => {
         firstStartedAt: new Date('2026-12-02T06:00:00Z'),
       })
       .onConflictDoNothing();
-    // B0 records itself with the current build's newest migration (0075_finance_roles_marker).
+    // B0 and later builds record their newest migration (>= 0075_finance_roles_marker).
     await recordRuntimeRelease(db(), { WHOMBAT_RELEASE_ID: b0 }, new Date('2026-12-03T06:00:00Z'));
-    expect(await releaseSchema(db(), b0)).toBe(FINANCE_ROLES_SCHEMA);
+    const recorded = await releaseSchema(db(), b0);
+    expect(recorded).not.toBeNull();
+    expect((recorded as string) >= FINANCE_ROLES_SCHEMA).toBe(true);
 
     const gateFor = (from: string) => {
       const g = new NewerAutomationsGate(

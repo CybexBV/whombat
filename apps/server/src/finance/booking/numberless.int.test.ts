@@ -1163,7 +1163,7 @@ describe('6. Numberless & cross-kind twins, accepted pairs, ordering and ordinar
       createdAt: new Date('2026-05-15T08:00:00Z'),
       fields: docFields({
         documentType: 'invoice',
-        invoiceNumber: 'HW-2026-9',
+        invoiceNumber: 'SHOP-2026-9',
         totalGross: 5000,
         issueDate: '2026-05-15',
         supplier: {
@@ -1185,7 +1185,7 @@ describe('6. Numberless & cross-kind twins, accepted pairs, ordering and ordinar
       createdAt: new Date('2026-05-15T10:00:00Z'),
       fields: docFields({
         documentType: 'receipt',
-        invoiceNumber: 'HW-2026-9',
+        invoiceNumber: 'SHOP-2026-9',
         totalGross: 5000,
         issueDate: '2026-05-15',
         supplier: {
@@ -1199,7 +1199,7 @@ describe('6. Numberless & cross-kind twins, accepted pairs, ordering and ordinar
       }),
     });
     const rcptPosted = await draftAndApprove(rcptId);
-    expect(rcptPosted.itemRef).toBe(`${party}:HW20269`);
+    expect(rcptPosted.itemRef).toBe(`${party}:SHOP20269`);
 
     // Route the earlier-stored invoice into holding -> marked duplicate of the booked receipt.
     const routed = await t.commit(IDS.mara, financeRouteDossier, {
@@ -1224,16 +1224,16 @@ describe('6. Numberless & cross-kind twins, accepted pairs, ordering and ordinar
     expect(invPosted.itemRef).toBe(`${party}:~${invId}`);
 
     // Pay the receipt (ordinary key), reverse the receipt, and rebook it: ordinary side NEVER swaps to ~ key!
-    const paid = await payItem({ amount: 5000, itemRef: `${party}:HW20269`, counterpartyId: party });
+    const paid = await payItem({ amount: 5000, itemRef: `${party}:SHOP20269`, counterpartyId: party });
     await reverseBooking(rcptPosted.entryId);
     const rebooked = await draftAndApprove(rcptId);
-    expect(rebooked.itemRef).toBe(`${party}:HW20269`);
+    expect(rebooked.itemRef).toBe(`${party}:SHOP20269`);
 
     // Receipt's payment stays attached; invoice's separate ~ item is still open for 5000.
     const payment = await dossierPayment(db(), await getDossier(rcptId));
     expect(payment?.bankLine.id).toBe(paid.bankLineId);
     const open = await openItems(db(), [holding], { side: 'payable' });
-    expect(open.find((i) => i.itemRef === `${party}:HW20269`)).toBeUndefined();
+    expect(open.find((i) => i.itemRef === `${party}:SHOP20269`)).toBeUndefined();
     expect(open.find((i) => i.itemRef === `${party}:~${invId}`)?.open).toBe(5000);
   });
 });
