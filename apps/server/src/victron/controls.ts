@@ -658,10 +658,10 @@ export const EV_WENT_BACK_TEXT =
  * How long a change must stay before it counts; tests shorten them. A relay's function isn't readable over Modbus,
  * and one the GX switches by itself (by temperature, for example) is put back within a second; the GX takes the write
  * all the same. The GX's Modbus client shows an EV charger's value asked for at once, before the charger has taken
- * it, and keeps it until its next read of the charger (about every second), also when the charger never got it (its
- * Wi-Fi dropped, or it refused).
+ * it, also when the charger never got it (its Wi-Fi dropped, or it refused), and reads the charger's settings again
+ * only once its copy is 4 seconds old, on a loop of its own: 6 seconds covers both.
  */
-export const HOLD_MS = { relay: 2500, evCharger: 3000 };
+export const HOLD_MS = { relay: 2500, evCharger: 6000 };
 
 function holdFor(c: Pick<Control, 'path' | 'service'>, settleMs: number | undefined): number {
   const hold = /^\/Relay\/\d+\/State$/.test(c.path)
