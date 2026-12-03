@@ -45,6 +45,24 @@ const input = (over: Partial<SettleInput>): SettleInput => ({
 });
 
 describe('settling the link’s days', () => {
+  it('names a first day that may repeat the file’s last day as an overlap, before the balance is weighed', () => {
+    // The file ends on the 20th with a €5 debit; the link has one on the 21st, the same movement a day on.
+    const fileLastDay = [
+      { day: '2026-11-20' as const, amount: -500, bankRef: 'F-1', counterpartyIban: null },
+    ];
+    const twice = input({
+      account: { currency: 'EUR', currentBalance: '1000.00' },
+      transactions: [line('a', '2026-11-21', '-5.00')],
+      fileLastDay,
+    });
+    expect(settle(twice)).toMatchObject({ kind: 'behind', behind: 'overlap' });
+    // Without the file's lines it is the balance that doesn't add up; another amount isn't the same movement.
+    expect(settle({ ...twice, fileLastDay: null })).toMatchObject({ kind: 'behind', behind: 'balance' });
+    expect(
+      settle({ ...twice, fileLastDay: [{ ...fileLastDay[0], amount: -700 }] as typeof fileLastDay }),
+    ).toMatchObject({ kind: 'behind', behind: 'balance' });
+  });
+
   it('stores each settled day with lines as a statement, after the late-booking window only', () => {
     const result = settle(
       input({
@@ -190,7 +208,10 @@ describe('settling the link’s days', () => {
     });
     // A balance without a time, or lines fetched in another run, prove nothing.
     expect(settle(input({ balanceAt: null }))).toMatchObject({ kind: 'wait', wait: 'cutoff' });
-    expect(settle(input({ linesAt: '2026-11-30T01:30:00.000Z' }))).toMatchObject({ kind: 'wait', wait: 'cutoff' });
+    expect(settle(input({ linesAt: '2026-11-30T01:30:00.000Z' }))).toMatchObject({
+      kind: 'wait',
+      wait: 'cutoff',
+    });
   });
 
   it('never joins after a statement that stops partway through its last day', () => {
@@ -205,7 +226,12 @@ describe('settling the link’s days', () => {
       ],
     };
     expect(
-      settle(input({ ...afternoon, opening: { kind: 'statement', toDate: '2026-11-24', toAt: noon, closing: 100_000 } })),
+      settle(
+        input({
+          ...afternoon,
+          opening: { kind: 'statement', toDate: '2026-11-24', toAt: noon, closing: 100_000 },
+        }),
+      ),
     ).toEqual({ kind: 'behind', behind: 'partial', settled: '2026-11-25' });
     // One that runs to the day's end (its 23:59:59, with or without a zone) is whole.
     for (const end of ['2026-11-24T23:59:59.000Z', '2026-11-24T22:59:59.000Z'])

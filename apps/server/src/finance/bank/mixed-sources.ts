@@ -16,7 +16,7 @@
  */
 import type { FinanceDate } from '@whombat/core';
 import { addDays } from '@whombat/core/finance';
-import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeBankLines, financeBankLinkAccounts, financeBankStatements } from '../../db/schema/index';
 import { ownReference } from '../formats/camt053';
@@ -68,9 +68,10 @@ async function statementsOf(db: Reader, bankAccountId: string) {
 }
 
 /**
- * The days the link covers for a bank account: null when it brought no day in. From the day after the last statement
- * a file brought before the link's first day (or the day after the link's start, or its first day), through the last
- * day it brought or proved settled.
+ * The days the link covers for a bank account: null when it brought no day in. From the day after the later of the
+ * last statement a file brought before the link's first day and the day the link started from (or its first day
+ * without either), through the last day it brought or proved settled. A file of older days imported after a start
+ * leaves the start where it was: the days between come from a file too.
  */
 export async function linkCover(
   db: Reader,
@@ -99,7 +100,8 @@ export async function linkCover(
   const start = rows
     .flatMap((r) => (r.startDay && r.startDay < first.fromDate ? [r.startDay] : []))
     .sort()[0];
-  const from = before ? addDays(before, 1) : start ? addDays(start, 1) : first.fromDate;
+  const after = before && start ? (before > start ? before : start) : (before ?? start);
+  const from = after ? addDays(after, 1) : first.fromDate;
   const lastLinked = linked
     .map((s) => s.toDate)
     .sort()
@@ -111,14 +113,15 @@ export async function linkCover(
   return { from, to: proved && proved > lastLinked ? proved : lastLinked };
 }
 
-/** The link's lines (or a file's) stored for an account on some days. */
+/** The link's lines (or a file's) stored for an account on the days `from`…`to`. */
 export async function storedLinesOn(
   db: Reader,
   bankAccountId: string,
-  days: readonly FinanceDate[],
+  from: FinanceDate,
+  to: FinanceDate,
   source: 'link' | 'file',
 ): Promise<MixedLine[]> {
-  if (days.length === 0) return [];
+  if (from > to) return [];
   const rows = await db
     .select({
       day: financeBankLines.bookingDate,
@@ -130,18 +133,13 @@ export async function storedLinesOn(
     .where(
       and(
         eq(financeBankLines.bankAccountId, bankAccountId),
-        inArray(financeBankLines.bookingDate, [...days]),
+        gte(financeBankLines.bookingDate, from),
+        lte(financeBankLines.bookingDate, to),
         source === 'link' ? isNotNull(financeBankLines.providerTxId) : isNull(financeBankLines.providerTxId),
       ),
     );
   return rows.map((r) => ({ ...r, bankRef: ownReference(r.bankRef) }));
 }
-
-const daysFrom = (from: FinanceDate, to: FinanceDate): FinanceDate[] => {
-  const out: FinanceDate[] = [];
-  for (let d = from; d <= to && out.length < 400; d = addDays(d, 1)) out.push(d);
-  return out;
-};
 
 /** Two lines a day apart that may be one movement: the same amount, and no counterparty that tells them apart. */
 function mayBeOne(a: MixedLine, b: MixedLine): boolean {
@@ -195,13 +193,14 @@ export async function fileMeetsLink(
   const lo = addDays(file.fromDate, -1) > cover.from ? addDays(file.fromDate, -1) : cover.from;
   const hi = addDays(file.toDate, 1) < cover.to ? addDays(file.toDate, 1) : cover.to;
   if (lo > hi) return false;
-  const linkLines = await storedLinesOn(db, account.id, daysFrom(lo, hi), 'link');
+  const linkLines = await storedLinesOn(db, account.id, lo, hi, 'link');
   return fileAgainstLink(file, cover, linkLines);
 }
 
 /**
  * The guard for the link's first day after a statement file: true when a line on that day may be one the file holds
- * on its last day (`meetUnclear`). Run by the reader before it stores and again under the lock.
+ * on its last day (`meetUnclear`). The reader weighs it before the bank's balance (`../bank-link/settle.ts`), and the
+ * store again under the lock.
  */
 export async function linkMeetsFile(
   db: Reader,
@@ -210,7 +209,7 @@ export async function linkMeetsFile(
   linkFirstDay: readonly MixedLine[],
 ): Promise<boolean> {
   if (linkFirstDay.length === 0) return false;
-  const fileLines = await storedLinesOn(db, bankAccountId, [fileLastDay], 'file');
+  const fileLines = await storedLinesOn(db, bankAccountId, fileLastDay, fileLastDay, 'file');
   return meetUnclear(fileLines, linkFirstDay);
 }
 

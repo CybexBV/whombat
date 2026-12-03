@@ -19,7 +19,15 @@ import {
   normalizeIban,
   sumMinor,
 } from '@whombat/core/finance';
-import { type CamtEntry, type CamtStatement, lineHashOf, lineKey, movementKey } from '../formats/camt053';
+import type { MixedLine } from '../bank/mixed-sources';
+import {
+  type CamtEntry,
+  type CamtStatement,
+  lineHashOf,
+  lineKey,
+  movementKey,
+  ownReference,
+} from '../formats/camt053';
 import type { PontoTransaction } from './ponto-read';
 import { brusselsDay } from './schedule';
 
@@ -116,6 +124,17 @@ export function sumOf(lines: readonly { amount: number }[]): number | null {
 
 const clip = (value: string | null, max: number): string | null =>
   value === null ? null : value.length > max ? value.slice(0, max) : value;
+
+/** A line as the guard between a statement file and the link weighs it (`../bank/mixed-sources.ts`). */
+export function mixedLineOf(l: LinkLine, referenceIsBanks: boolean): MixedLine {
+  const counterparty = normalizeIban(l.tx.counterpartReference);
+  return {
+    day: l.day,
+    amount: l.amount,
+    bankRef: referenceIsBanks ? ownReference(clip(l.tx.internalReference, 80)) : null,
+    counterpartyIban: counterparty && isValidIban(counterparty) ? counterparty : null,
+  };
+}
 
 function entryOf(
   l: LinkLine,

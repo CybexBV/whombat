@@ -38,8 +38,8 @@ import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { financeArchive } from '../archive';
 import { camtChunks, previewStatements, statementFiles } from '../bank/camt';
-import { fileEndsOn, linkMeetsFile } from '../bank/mixed-sources';
-import { type CamtFile, ownReference } from '../formats/camt053';
+import { fileEndsOn, storedLinesOn } from '../bank/mixed-sources';
+import type { CamtFile } from '../formats/camt053';
 import { BANK_CHUNK_LINES } from '../imports/work';
 import { loggedError } from '../log';
 import { financeSigner } from '../principal';
@@ -464,6 +464,11 @@ export class FinanceBankLinkReader {
       const opening = await openingOf(this.services.db, bank.id, start);
       if (opening === 'unknown') return behind('overlap');
       if (opening === 'unfinished') return behind('unfinished');
+      // What the statement file the feed opens after holds on its last day, for the feed's first-day check.
+      const fileLastDay =
+        opening?.kind === 'statement' && (await fileEndsOn(this.services.db, bank.id, opening.toDate))
+          ? await storedLinesOn(this.services.db, bank.id, opening.toDate, opening.toDate, 'file')
+          : null;
       const result = settle({
         iban: bank.iban,
         account,
@@ -477,6 +482,7 @@ export class FinanceBankLinkReader {
         opening,
         startDate: bank.startDate,
         referenceIsBanks: PONTO_REFERENCE_IS_BANKS,
+        fileLastDay,
       });
       if (result.kind === 'behind') return behind(result.behind);
       // Nothing proved yet: the days stay where they were, and a wait that goes on says so (`views.ts`).
@@ -499,25 +505,6 @@ export class FinanceBankLinkReader {
       }
       if (!opening || result.from === lastFrom) return behind('overlap');
       lastFrom = result.from;
-      // The link's first day after a statement file may hold a line the file has on its last day, a day apart.
-      const firstDay = result.statements[0]?.entries ?? [];
-      if (
-        opening.kind === 'statement' &&
-        result.statements[0]?.fromDate === result.from &&
-        (await fileEndsOn(this.services.db, bank.id, opening.toDate)) &&
-        (await linkMeetsFile(
-          this.services.db,
-          bank.id,
-          opening.toDate,
-          firstDay.map((e) => ({
-            day: e.bookingDate ?? result.from,
-            amount: e.amount,
-            bankRef: ownReference(e.bankReference),
-            counterpartyIban: e.counterpartyIban,
-          })),
-        ))
-      )
-        return behind('overlap');
       const file: CamtFile = { messageId: `ponto:${account.id}`, statements: result.statements };
       const { preview, decided } = await previewStatements(
         this.services.db,

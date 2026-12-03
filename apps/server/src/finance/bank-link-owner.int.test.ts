@@ -29,7 +29,7 @@ import { useTestServer } from '../test/harness';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { financeBankLinkReaderFor } from './bank-link/reader';
 import { financeApproveProposal, financeCreateProposal } from './commands/booking';
-import { financeRunImport } from './commands/imports';
+import { financeImportChunk, financeRunImport } from './commands/imports';
 import { normalizeCounterpartyName } from './counterparties';
 import { runImport } from './imports/runner';
 import { createWaitingReminderRefresher, financeAnswerFor } from './inbox';
@@ -479,6 +479,77 @@ describe('the bank link for the owner', () => {
     expect(events.some((e) => e.type === 'home.changed')).toBe(true);
   });
 
+  it('weighs a file again under the lock when the link stored the day after it while the file was being imported', async () => {
+    const s = await w.setup('Meet at run', {}, { statement: false });
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    // A file up to the day the link started from, previewed and planned while the link has stored no day yet.
+    const imp = await w.previewCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Meet at run-F',
+        ['2026-11-21', '2026-11-25'],
+        ['1005.00', '1000.00'],
+        entry('5.00', 'DBIT', '2026-11-25', 'MR-1', 'Parkeren'),
+      ),
+    );
+    expect(imp.preview.problems.filter((p) => p.blocking)).toEqual([]);
+    // The link stores its first day, with a line of the same amount a day on, just before the file's lines go in.
+    s.ponto.book(s.account.id, line('tx-p', '2026-11-26', '-5.00'));
+    s.account.balance = '995.00';
+    s.account.synchronizedAt = '2026-12-01T07:31:00.000Z';
+    let stored: unknown;
+    const pipeline = Object.create(t.services.pipeline) as typeof t.services.pipeline;
+    pipeline.commit = (async (cmd: { name: string }, ...rest: unknown[]) => {
+      if (cmd.name === financeImportChunk.name && stored === undefined)
+        stored = await w.read(s, '2026-12-01T09:00:00.000Z');
+      return (t.services.pipeline.commit as (...a: unknown[]) => unknown).call(
+        t.services.pipeline,
+        cmd,
+        ...rest,
+      );
+    }) as typeof pipeline.commit;
+    await t.services.pipeline.commit(financeRunImport, { importId: imp.id, start: false }, AS_OWNER);
+    expect(await runImport({ ...t.services, pipeline }, TEST_BURROW_ID, imp.id)).toBe('failed');
+    expect(stored).toMatchObject({ lines: 1 });
+    expect(await w.linkLines(s.bankAccountId)).toEqual(['tx-p']);
+    expect(await w.statementsOf(s.bankAccountId)).toHaveLength(1);
+  });
+
+  it('keeps the link’s first day where it started when an older month is imported after it', async () => {
+    const s = await w.setup('Older month', {}, { statement: false });
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    s.ponto.book(s.account.id, line('tx-p', '2026-11-26', '-5.00'));
+    s.account.balance = '995.00';
+    s.account.synchronizedAt = '2026-12-01T07:31:00.000Z';
+    await w.read(s, '2026-12-01T09:00:00.000Z');
+    const at = '2026-12-01T09:00:00.000Z';
+    expect(await w.accountOf(s, at)).toMatchObject({ from: '2026-11-26' });
+    await w.importCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Older month-OCT',
+        ['2026-10-01', '2026-10-31'],
+        ['800.00', '900.00'],
+        entry('100.00', 'CRDT', '2026-10-15', 'OM-1', 'Oktober'),
+      ),
+    );
+    // The days between October and the link's start still come from a file, and the screens still ask for them.
+    expect(await w.accountOf(s, at)).toMatchObject({ from: '2026-11-26' });
+    await w.importCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Older month-NOV',
+        ['2026-11-01', '2026-11-25'],
+        ['900.00', '1000.00'],
+        entry('100.00', 'CRDT', '2026-11-25', 'OM-2', 'November'),
+      ),
+    );
+    expect(await w.accountOf(s, at)).toMatchObject({ from: null });
+  });
+
   it('never holds the 23:05 UTC transfer twice, whichever source came first', async () => {
     // The link first: Ponto has it on the 25th (Brussels), a statement file on the 24th as the bank wrote it.
     const s = await w.setup('Transfer link first');
@@ -515,7 +586,10 @@ describe('the bank link for the owner', () => {
     f.account.balance = '950.00';
     expect(await w.read(f, '2026-11-30T09:00:00.000Z')).toMatchObject({ lines: 0 });
     expect(await w.linkLines(f.bankAccountId)).toEqual([]);
-    expect(await w.accountOf(f, '2026-11-30T09:00:00.000Z')).toMatchObject({ status: 'behind' });
+    expect(await w.accountOf(f, '2026-11-30T09:00:00.000Z')).toMatchObject({
+      status: 'behind',
+      behind: 'overlap',
+    });
 
     // A file over days the link brought: refused with its own code.
     const o = await w.setup('Transfer overlap');

@@ -19,6 +19,9 @@
  * - A statement file that ends partway through its last day (its end time before that day's end) leaves the rest of
  *   that day to nobody: the link doesn't join after it, and the account is behind (`partial`) until a statement that
  *   runs to the end of a day is in.
+ * - The feed's first day after a statement file can't hold a line that may be one the file has on its last day, a day
+ *   apart (`../bank/mixed-sources.ts`): weighed before the balance, so the account says its days overlap the file
+ *   (`overlap`) rather than that a line is missing.
  * - Without an opening the link invents none: the bank's balance proves the closing of the last settled day, so that
  *   day is where the feed starts (`start`), and only the days after it come in, checked at a later read against a
  *   later balance. Days before it come from a statement file.
@@ -29,9 +32,10 @@
 import type { FinanceDate } from '@whombat/core';
 import { zonedInstant } from '@whombat/core';
 import { addDays, decimalToMinor, knownCurrencyExponent } from '@whombat/core/finance';
+import { type MixedLine, meetUnclear } from '../bank/mixed-sources';
 import type { CamtStatement } from '../formats/camt053';
 import { BANK_CHUNK_LINES, BANK_CHUNK_STATEMENTS } from '../imports/work';
-import { dayStatements, type LinkLine, pendingSum, readLines, sumOf } from './days';
+import { dayStatements, type LinkLine, mixedLineOf, pendingSum, readLines, sumOf } from './days';
 import type { PontoAccount, PontoTransaction } from './ponto-read';
 import { BRUSSELS, brusselsDay, settledThrough } from './schedule';
 
@@ -98,10 +102,15 @@ export interface SettleInput {
   startDate: FinanceDate;
   /** Whether Ponto's `internalReference` counts as the bank's own reference (`PONTO_REFERENCE_IS_BANKS`). */
   referenceIsBanks: boolean;
+  /**
+   * The lines the statement file the feed opens after holds on its last day; null or absent when the feed doesn't open
+   * after a file's statement.
+   */
+  fileLastDay?: readonly MixedLine[] | null;
   limits?: { lines: number; statements: number };
 }
 
-export type BehindReason = 'balance' | 'unreadable' | 'partial';
+export type BehindReason = 'balance' | 'unreadable' | 'partial' | 'overlap';
 
 /**
  * Why nothing can be proved yet, though nothing is wrong: the balance and the lines don't meet at one time (`cutoff`),
@@ -156,6 +165,11 @@ export function settle(input: SettleInput): Settled {
   // A line Whombat can't read on a day it needs (the feed's days, or after them for the balance) keeps it all out.
   if (unreadable.some((t) => !t.executionDate || brusselsDay(t.executionDate) >= needs))
     return { kind: 'behind', behind: 'unreadable', settled };
+  // A line on the feed's first day that may be one the file before it has on its last: weighed before the balance.
+  if (opening && input.fileLastDay) {
+    const firstDay = lines.filter((l) => l.day === needs).map((l) => mixedLineOf(l, input.referenceIsBanks));
+    if (meetUnclear(input.fileLastDay, firstDay)) return { kind: 'behind', behind: 'overlap', settled };
+  }
   const current = input.account.currentBalance
     ? decimalToMinor(input.account.currentBalance, exponent)
     : null;

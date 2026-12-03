@@ -9,10 +9,10 @@
  * have moved it (the link waiting every read, a read that keeps failing, no read at all) is behind (`stalled`).
  */
 import type { FinanceBankLink, FinanceDate, FinanceTodoBankLink } from '@whombat/core';
-import { addDays } from '@whombat/core/finance';
 import { zonedInstant } from '@whombat/core';
+import { addDays } from '@whombat/core/finance';
 import { FINANCE_BANK_LINK_MINOR } from '@whombat/protocol/session';
-import { and, asc, eq, inArray, max, min } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte, max } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import {
   financeAdministrations,
@@ -39,9 +39,10 @@ export const STALL_MS = 2 * 86_400_000;
 type Bank = {
   id: string;
   adminId: string;
-  firstEnds: string | null;
   lastEnds: string | null;
   startDate: string;
+  /** Its statements around the days links started from: `[from, to]`. */
+  spans: [string, string][];
 };
 
 /** The key a bank account of the books goes by for the link: its IBAN and currency (one IBAN can hold two currencies). */
@@ -84,7 +85,6 @@ async function rowsOf(db: Db, burrowId: string, linkIds?: readonly string[]) {
             adminId: financeBankAccounts.adminId,
             iban: financeBankAccounts.iban,
             currency: financeBankAccounts.currency,
-            firstEnds: min(financeBankStatements.toDate),
             lastEnds: max(financeBankStatements.toDate),
             startDate: financeAdministrations.startDate,
           })
@@ -93,7 +93,39 @@ async function rowsOf(db: Db, burrowId: string, linkIds?: readonly string[]) {
           .leftJoin(financeBankStatements, eq(financeBankStatements.bankAccountId, financeBankAccounts.id))
           .where(and(eq(financeBankAccounts.burrowId, burrowId), inArray(financeBankAccounts.iban, ibans)))
           .groupBy(financeBankAccounts.id, financeAdministrations.startDate);
-  const books = new Map<string, Bank>(bankRows.map((b) => [bookKey(b.iban, b.currency), b]));
+  // The statements that hold a day a link started from, if any: only then do the days before it come from a file.
+  const starts = accounts.flatMap((a) => (a.startDay ? [a.startDay] : [])).sort();
+  const spans =
+    starts.length === 0 || bankRows.length === 0
+      ? []
+      : await db
+          .select({
+            bankAccountId: financeBankStatements.bankAccountId,
+            fromDate: financeBankStatements.fromDate,
+            toDate: financeBankStatements.toDate,
+          })
+          .from(financeBankStatements)
+          .where(
+            and(
+              inArray(
+                financeBankStatements.bankAccountId,
+                bankRows.map((b) => b.id),
+              ),
+              lte(financeBankStatements.fromDate, starts.at(-1) as string),
+              gte(financeBankStatements.toDate, starts[0] as string),
+            ),
+          );
+  const books = new Map<string, Bank>(
+    bankRows.map((b) => [
+      bookKey(b.iban, b.currency),
+      {
+        ...b,
+        spans: spans
+          .filter((s) => s.bankAccountId === b.id)
+          .map((s): [string, string] => [s.fromDate, s.toDate]),
+      },
+    ]),
+  );
   return { links, accounts, books };
 }
 
@@ -139,15 +171,12 @@ function accountView(a: AccountRow, bank: Bank | undefined, now: Date): FinanceB
   const status = stall ? 'behind' : stored;
   const behind = stored === 'behind' ? a.behind : stall ? 'stalled' : null;
   const since =
-    stored === 'behind' && a.behindSince
-      ? stall && stall < a.behindSince
-        ? stall
-        : a.behindSince
-      : stall;
-  // The link's first day, while no statement comes before it: the days before it come from a statement file.
+    stored === 'behind' && a.behindSince ? (stall && stall < a.behindSince ? stall : a.behindSince) : stall;
+  // The link's first day, until a statement holds the day it started from: the days up to it come from a file.
+  const start = a.startDay;
   const from =
-    bank && a.startDay && !(bank.firstEnds !== null && bank.firstEnds <= a.startDay)
-      ? addDays(a.startDay as FinanceDate, 1)
+    bank && start && !bank.spans.some(([lo, hi]) => lo <= start && hi >= start)
+      ? addDays(start as FinanceDate, 1)
       : null;
   return {
     iban: a.iban,
@@ -210,7 +239,8 @@ export async function bankLinkView(
 }
 
 /** A problem that may pass by itself: the provider not answering, or a read failing on an error of Whombat's own. */
-export const passing = (problem: FinanceBankLink['problem']) => problem === 'unavailable' || problem === 'failed';
+export const passing = (problem: FinanceBankLink['problem']) =>
+  problem === 'unavailable' || problem === 'failed';
 
 /** Whether a problem that may pass by itself has kept a link from reading long enough to need the owner. */
 export const unavailableTooLong = (link: Pick<FinanceBankLink, 'problem' | 'problemSince'>, now: Date) =>
