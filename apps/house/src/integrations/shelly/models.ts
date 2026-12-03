@@ -90,6 +90,12 @@ export function defaultWakeIntervalSec(model: string, app?: string | null): numb
 /** Default wake interval (seconds) for Shelly BLU sensors bridged over a Gen2+/3/4 gateway. */
 export const DEFAULT_BLU_WAKE_INTERVAL_SEC = 24 * 3600;
 
+/**
+ * Grace multiplier applied to a sleeping battery device's wake interval before marking it unavailable
+ * (matches Home Assistant's 2.2× margin for missed wakeups and clock drift).
+ */
+export const SLEEP_EXPIRY_MARGIN = 2.2;
+
 /** Known model codes mapped to readable fallback names when the device has no user-configured name. */
 const MODEL_NAMES: Readonly<Record<string, string>> = {
   'SHSW-1': 'Shelly 1',

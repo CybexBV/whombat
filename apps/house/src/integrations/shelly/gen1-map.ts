@@ -225,7 +225,8 @@ export function mapGen1Device(
   const settings = asObj(settingsRaw);
   const status = asObj(statusRaw) ?? {};
   const nowIso = new Date(nowMs).toISOString();
-  const deviceName = asStr(settings?.name) ?? config.name ?? defaultDeviceName(config.model, config.mac);
+  const customDeviceName = asStr(settings?.name);
+  const deviceName = customDeviceName ?? config.name ?? defaultDeviceName(config.model, config.mac);
   const capabilities: NativeCapability[] = [];
   const states = new Map<string, HouseCapabilityState>();
   const channels = new Map<string, Gen1ChannelInfo>();
@@ -250,7 +251,15 @@ export function mapGen1Device(
       if (!roller) return;
       const key = `cover:${idx}`;
       const rSet = asObj(settingsRollers[idx]);
-      const name = asStr(rSet?.name) ?? (rollers.length === 1 ? deviceName : `Cover ${idx + 1}`);
+      const customName = asStr(rSet?.name);
+      const name = customName ?? (rollers.length === 1 ? deviceName : `Cover ${idx + 1}`);
+      const coverNaming = customName
+        ? {}
+        : rollers.length > 1
+          ? { nameKey: 'cover' as const, nameNumber: idx + 1 }
+          : customDeviceName
+            ? {}
+            : { nameKey: 'cover' as const };
       const mapped = mapGen1RollerState(roller);
       capabilities.push({
         key,
@@ -263,6 +272,7 @@ export function mapGen1Device(
           supportsTilt: false,
           supportsStop: true,
           matter: true,
+          ...coverNaming,
         },
       });
       states.set(key, {
@@ -308,7 +318,15 @@ export function mapGen1Device(
       if (!relay) return;
       const key = `switch:${idx}`;
       const rSet = asObj(settingsRelays[idx]);
-      const name = asStr(rSet?.name) ?? (relays.length === 1 ? deviceName : `Switch ${idx + 1}`);
+      const customName = asStr(rSet?.name);
+      const name = customName ?? (relays.length === 1 ? deviceName : `Relay ${idx + 1}`);
+      const relayNaming = customName
+        ? {}
+        : relays.length > 1
+          ? { nameKey: 'relay' as const, nameNumber: idx + 1 }
+          : customDeviceName
+            ? {}
+            : { nameKey: 'relay' as const };
       capabilities.push({
         key,
         kind: 'switch',
@@ -317,6 +335,7 @@ export function mapGen1Device(
         meta: {
           deviceClass: isPlug ? 'outlet' : null,
           matter: true,
+          ...relayNaming,
         },
       });
       states.set(key, {
@@ -335,7 +354,15 @@ export function mapGen1Device(
     if (!light) return;
     const key = `light:${idx}`;
     const lSet = asObj(settingsLights[idx]);
-    const name = asStr(lSet?.name) ?? (lights.length === 1 ? deviceName : `Light ${idx + 1}`);
+    const customName = asStr(lSet?.name);
+    const name = customName ?? (lights.length === 1 ? deviceName : `Light ${idx + 1}`);
+    const lightNaming = customName
+      ? {}
+      : lights.length > 1
+        ? { nameKey: 'light' as const, nameNumber: idx + 1 }
+        : customDeviceName
+          ? {}
+          : { nameKey: 'light' as const };
     const spec = gen1LightSpec(config.model, settings, light);
     capabilities.push({
       key,
@@ -350,6 +377,7 @@ export function mapGen1Device(
         ...(spec.minColorTempK !== undefined ? { minColorTempK: spec.minColorTempK } : {}),
         ...(spec.maxColorTempK !== undefined ? { maxColorTempK: spec.maxColorTempK } : {}),
         matter: true,
+        ...lightNaming,
       },
     });
     states.set(key, gen1LightState(light, spec, nowIso));
@@ -386,7 +414,11 @@ export function mapGen1Device(
         kind: 'button',
         name: inputs.length === 1 ? 'Button' : `Button ${idx + 1}`,
         readOnly: true,
-        meta: { matter: !hasPrimaryControl },
+        meta: {
+          matter: !hasPrimaryControl,
+          nameKey: 'button',
+          ...(inputs.length > 1 ? { nameNumber: idx + 1 } : {}),
+        },
       });
       states.set(key, { available: true, stale: false, lastChanged: nowIso });
     } else {
@@ -454,7 +486,7 @@ export function mapGen1Device(
             deviceClass: 'energy',
             unit: 'kWh',
             matter: meters.length === 1,
-            nameKey: 'energy_in',
+            nameKey: 'energy',
             ...numOpt,
           }),
         });
@@ -658,7 +690,7 @@ export function mapGen1Device(
           deviceClass: 'temperature',
           unit: '°C',
           matter: isAmbientTemp,
-          nameKey: 'temperature',
+          nameKey: isAmbientTemp ? 'temperature' : 'device_temperature',
         }),
       });
       states.set(key, {
@@ -684,7 +716,7 @@ export function mapGen1Device(
         deviceClass: 'temperature',
         unit: '°C',
         matter: false,
-        nameKey: 'temperature',
+        nameKey: 'device_temperature',
       }),
     });
     states.set('device:temperature', {
@@ -784,7 +816,7 @@ export function mapGen1Device(
       kind: 'binary',
       name: 'Smoke',
       readOnly: true,
-      meta: readingMeta({ deviceClass: 'smoke', unit: null, matter: true }),
+      meta: readingMeta({ deviceClass: 'smoke', unit: null, matter: true, nameKey: 'smoke' }),
     });
     states.set('smoke:0', {
       available: true,
@@ -799,9 +831,9 @@ export function mapGen1Device(
     capabilities.push({
       key: 'flood:0',
       kind: 'binary',
-      name: 'Flood',
+      name: 'Water leak',
       readOnly: true,
-      meta: readingMeta({ deviceClass: 'moisture', unit: null, matter: true }),
+      meta: readingMeta({ deviceClass: 'moisture', unit: null, matter: true, nameKey: 'water_leak' }),
     });
     states.set('flood:0', {
       available: true,
@@ -822,7 +854,13 @@ export function mapGen1Device(
         kind: 'binary',
         name: 'Contact',
         readOnly: true,
-        meta: readingMeta({ deviceClass: 'door', unit: null, isContact: true, matter: true }),
+        meta: readingMeta({
+          deviceClass: 'door',
+          unit: null,
+          isContact: true,
+          matter: true,
+          nameKey: 'contact',
+        }),
       });
       states.set('door:0', {
         available: true,
@@ -839,7 +877,7 @@ export function mapGen1Device(
         kind: 'binary',
         name: 'Motion',
         readOnly: true,
-        meta: readingMeta({ deviceClass: 'motion', unit: null, matter: true }),
+        meta: readingMeta({ deviceClass: 'motion', unit: null, matter: true, nameKey: 'motion' }),
       });
       states.set('motion:0', {
         available: true,
@@ -860,7 +898,12 @@ export function mapGen1Device(
         kind: 'sensor',
         name: 'Illuminance',
         readOnly: true,
-        meta: readingMeta({ deviceClass: 'illuminance', unit: 'lx', matter: false }),
+        meta: readingMeta({
+          deviceClass: 'illuminance',
+          unit: 'lx',
+          matter: false,
+          nameKey: 'illuminance',
+        }),
       });
       states.set('illuminance:0', {
         available: true,
@@ -937,9 +980,9 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
       {
         key: 'flood:0',
         kind: 'binary',
-        name: 'Flood',
+        name: 'Water leak',
         readOnly: true,
-        meta: readingMeta({ deviceClass: 'moisture', unit: null, matter: true }),
+        meta: readingMeta({ deviceClass: 'moisture', unit: null, matter: true, nameKey: 'water_leak' }),
       },
       {
         key: 'temperature:0',
@@ -955,7 +998,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
       kind: 'binary',
       name: 'Smoke',
       readOnly: true,
-      meta: readingMeta({ deviceClass: 'smoke', unit: null, matter: true }),
+      meta: readingMeta({ deviceClass: 'smoke', unit: null, matter: true, nameKey: 'smoke' }),
     });
   } else if (m.startsWith('SHDW-')) {
     caps.push({
@@ -963,17 +1006,29 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
       kind: 'binary',
       name: 'Contact',
       readOnly: true,
-      meta: readingMeta({ deviceClass: 'door', unit: null, isContact: true, matter: true }),
+      meta: readingMeta({
+        deviceClass: 'door',
+        unit: null,
+        isContact: true,
+        matter: true,
+        nameKey: 'contact',
+      }),
     });
   } else if (m.startsWith('SHBTN-')) {
-    caps.push({ key: 'input:0', kind: 'button', name: 'Button', readOnly: true, meta: { matter: true } });
+    caps.push({
+      key: 'input:0',
+      kind: 'button',
+      name: 'Button',
+      readOnly: true,
+      meta: { matter: true, nameKey: 'button' },
+    });
   } else if (m.startsWith('SHMOS-')) {
     caps.push({
       key: 'motion:0',
       kind: 'binary',
       name: 'Motion',
       readOnly: true,
-      meta: readingMeta({ deviceClass: 'motion', unit: null, matter: true }),
+      meta: readingMeta({ deviceClass: 'motion', unit: null, matter: true, nameKey: 'motion' }),
     });
   }
   caps.push({

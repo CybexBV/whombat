@@ -15,6 +15,7 @@ const COAP_CODE_CONTENT = 0x45; // CoAP Content response (2.05)
 const COIOT_OPT_GLOBAL_DEVID = 3332;
 const COIOT_OPT_STATUS_VALIDITY = 3412;
 const COIOT_OPT_STATUS_SERIAL = 3420;
+const COIOT_MAC_RE = /^([0-9A-F]{6}|[0-9A-F]{12})$/;
 
 function readUintBE(buf: Uint8Array, offset: number, length: number): number | null {
   if (length <= 0 || length > 4 || offset + length > buf.length) return null;
@@ -27,9 +28,10 @@ function readUintBE(buf: Uint8Array, offset: number, length: number): number | n
 
 /**
  * Parses a raw CoAP/CoIoT UDP datagram from a Shelly Gen1 device.
+ * Accepts both full 12-hex MACs (`longid: 1`) and 6-hex short ids (`longid: 0`, e.g. `SHSEN-1#4B3F9E#1`).
  * Returns null for non-CoIoT, truncated, or malformed packets without throwing.
  */
-export function parseCoIotPacket(buf: Uint8Array): CoIotPacket | null {
+export function parseCoIotPacket(buf: Uint8Array, remoteAddress?: string): CoIotPacket | null {
   if (buf.length < 4) return null;
   const first = buf[0] ?? 0;
   const version = (first >> 6) & 0x03;
@@ -98,7 +100,8 @@ export function parseCoIotPacket(buf: Uint8Array): CoIotPacket | null {
   const parts = devIdRaw.split('#');
   if (parts.length < 3) return null;
   const deviceType = parts[0]?.trim() ?? '';
-  const mac = normalizeMac(parts[1] ?? '');
+  const rawId = (parts[1] ?? '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+  const mac = COIOT_MAC_RE.test(rawId) ? rawId : null;
   const protocolVersion = Number.parseInt(parts[2] ?? '', 10);
   if (!deviceType || !mac || !Number.isFinite(protocolVersion)) return null;
 
@@ -129,7 +132,15 @@ export function parseCoIotPacket(buf: Uint8Array): CoIotPacket | null {
     }
   }
 
-  return { deviceType, mac, protocolVersion, validity, serial, values };
+  return {
+    deviceType,
+    mac,
+    protocolVersion,
+    validity,
+    serial,
+    values,
+    ...(remoteAddress ? { remoteAddress } : {}),
+  };
 }
 
 /** Converts a CoIoT status validity option value into seconds (LSB 0: value / 10 s; LSB 1: value * 4 s). */
@@ -169,9 +180,44 @@ export function homeNetworkIpv4Addresses(
   return [...seen];
 }
 
+export interface CoIotSubscriberEntry {
+  mac: string;
+  getHost?: () => string;
+  onPacket: (packet: CoIotPacket) => void;
+}
+
+/**
+ * Matches a parsed CoIoT packet against subscribed Gen1 instances.
+ * Full 12-hex MACs match exactly; 6-hex short ids (`longid: 0`) match on the MAC's last six hex digits
+ * (disambiguating by sender IPv4 address if needed, or falling back to sender address when unmatched).
+ */
+export function matchCoIotSubscribers(
+  subscribers: Iterable<CoIotSubscriberEntry>,
+  packet: CoIotPacket,
+): CoIotSubscriberEntry[] {
+  const pktMac = packet.mac.toUpperCase();
+  const all = [...subscribers];
+  if (pktMac.length === 12) {
+    return all.filter((s) => s.mac === pktMac);
+  }
+  if (pktMac.length === 6) {
+    const suffixMatches = all.filter((s) => s.mac.endsWith(pktMac));
+    if (suffixMatches.length === 1) return suffixMatches;
+    if (suffixMatches.length > 1 && packet.remoteAddress) {
+      const byAddr = suffixMatches.filter((s) => s.getHost?.() === packet.remoteAddress);
+      if (byAddr.length > 0) return byAddr;
+    }
+    if (suffixMatches.length > 0) return suffixMatches;
+    if (packet.remoteAddress) {
+      return all.filter((s) => s.getHost?.() === packet.remoteAddress);
+    }
+  }
+  return [];
+}
+
 interface SharedHubState {
   socket: dgram.Socket | null;
-  subscribers: Map<string, Set<(packet: CoIotPacket) => void>>;
+  subscribers: Set<CoIotSubscriberEntry>;
   /** Interface IPv4 addresses joined to `COIOT_MULTICAST_ADDR` (`''` denotes OS default interface). */
   joinedInterfaces: string[];
   failed: boolean;
@@ -179,7 +225,7 @@ interface SharedHubState {
 
 const sharedState: SharedHubState = {
   socket: null,
-  subscribers: new Map(),
+  subscribers: new Set(),
   joinedInterfaces: [],
   failed: false,
 };
@@ -217,18 +263,17 @@ function ensureSharedSocket(log: IntegrationContext['log']): void {
       sharedState.failed = true;
       closeSharedSocket();
     });
-    sock.on('message', (msg) => {
+    sock.on('message', (msg, rinfo) => {
       try {
-        const packet = parseCoIotPacket(msg);
+        const packet = parseCoIotPacket(msg, rinfo.address);
         if (!packet) return;
-        const listeners = sharedState.subscribers.get(packet.mac);
-        if (!listeners) return;
-        for (const fn of listeners) {
+        const matches = matchCoIotSubscribers(sharedState.subscribers, packet);
+        for (const sub of matches) {
           try {
-            fn(packet);
+            sub.onPacket(packet);
           } catch (err) {
             log.warn('Shelly CoIoT subscriber failed', {
-              mac: packet.mac,
+              mac: sub.mac,
               error: err instanceof Error ? err.message : String(err),
             });
           }
@@ -277,21 +322,16 @@ function ensureSharedSocket(log: IntegrationContext['log']): void {
 /** Returns the process-wide ref-counted Gen1 CoIoT multicast hub. */
 export function getSharedCoIotHub(log: IntegrationContext['log']): ShellyCoIotHub {
   return {
-    subscribe(mac, onPacket) {
-      const key = normalizeMac(mac) ?? mac.toUpperCase();
-      let set = sharedState.subscribers.get(key);
-      if (!set) {
-        set = new Set();
-        sharedState.subscribers.set(key, set);
-      }
-      set.add(onPacket);
+    subscribe(mac, onPacket, opts) {
+      const entry: CoIotSubscriberEntry = {
+        mac: normalizeMac(mac) ?? mac.toUpperCase(),
+        getHost: opts?.getHost,
+        onPacket,
+      };
+      sharedState.subscribers.add(entry);
       ensureSharedSocket(log);
       return () => {
-        const current = sharedState.subscribers.get(key);
-        if (current) {
-          current.delete(onPacket);
-          if (current.size === 0) sharedState.subscribers.delete(key);
-        }
+        sharedState.subscribers.delete(entry);
         if (sharedState.subscribers.size === 0) {
           closeSharedSocket();
           sharedState.failed = false;

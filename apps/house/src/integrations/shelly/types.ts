@@ -26,6 +26,8 @@ export const ShellyConfigSchema = z.object({
   wakeIntervalSec: z.number().int().positive().nullable().default(null),
   /** Per-device secret path token configured on sleeping Gen2+ devices for outbound WebSocket pushes. */
   outboundWsToken: z.string().min(16).max(128).nullable().default(null),
+  /** Full outbound WebSocket push URL written into a sleeping Gen2+ device during setup. */
+  outboundWsUrl: z.string().max(300).nullable().default(null),
 });
 export type ShellyConfig = z.infer<typeof ShellyConfigSchema>;
 
@@ -47,12 +49,15 @@ export interface ShellyDeviceInfo {
 /** Parsed CoIoT v2 multicast status frame from a Gen1 device (`224.0.1.187:5683`). */
 export interface CoIotPacket {
   deviceType: string;
+  /** Normalized 12-hex MAC (`longid: 1`) or 6-hex short MAC suffix (`longid: 0`). */
   mac: string;
   protocolVersion: number;
   validity: number | null;
   serial: number | null;
   /** Tuples of `[channel, sensorId, value]` from the CoIoT `G` payload. */
   values: [number, number, number | string][];
+  /** Optional sender IPv4 address from the UDP datagram (`rinfo.address`), used to disambiguate short ids. */
+  remoteAddress?: string;
 }
 
 /** Minimal WebSocket shape so production uses Node's built-in `WebSocket` and tests pass a fake socket. */
@@ -70,7 +75,11 @@ export const WS_OPEN = 1;
 
 /** Ref-counted CoIoT multicast listener shared across Gen1 instances in the same process. */
 export interface ShellyCoIotHub {
-  subscribe(mac: string, onPacket: (packet: CoIotPacket) => void): () => void;
+  subscribe(
+    mac: string,
+    onPacket: (packet: CoIotPacket) => void,
+    opts?: { getHost?: () => string },
+  ): () => void;
 }
 
 /** Registration for one sleeping Gen2+ device pushing over Shelly's outbound WebSocket. */
@@ -79,6 +88,8 @@ export interface OutboundWsRegistration {
   deviceId: string;
   mac: string;
   onFrame: (frame: Record<string, unknown>) => void;
+  /** Called if the shared outbound WebSocket listener fails to bind asynchronously (e.g. EADDRINUSE). */
+  onListenError?: (err: Error) => void;
 }
 
 /** Ref-counted outbound WebSocket listener shared across sleeping Gen2+ Shelly instances. */

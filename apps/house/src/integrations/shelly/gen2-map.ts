@@ -131,6 +131,7 @@ function addMeteringSubCaps(
     customLabel: string | null;
     nameNumber?: number;
     energyMatters: boolean;
+    energyNameKey: 'energy' | 'energy_in';
   },
   st: Record<string, unknown>,
   nowIso: string,
@@ -180,7 +181,7 @@ function addMeteringSubCaps(
         deviceClass: 'energy',
         unit: 'kWh',
         matter: opts.energyMatters,
-        ...keyOpt('energy_in'),
+        ...keyOpt(opts.energyNameKey),
       }),
     });
     states.set(key, {
@@ -263,7 +264,12 @@ function addMeteringSubCaps(
       kind: 'sensor',
       name: labelText('Device temperature'),
       readOnly: true,
-      meta: readingMeta({ deviceClass: 'temperature', unit: '°C', matter: false, ...keyOpt('temperature') }),
+      meta: readingMeta({
+        deviceClass: 'temperature',
+        unit: '°C',
+        matter: false,
+        ...keyOpt('device_temperature'),
+      }),
     });
     states.set(key, {
       available: true,
@@ -320,15 +326,67 @@ const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
     nameKey: 'humidity',
     matter: true,
   },
-  5: { kind: 'sensor', name: 'Illuminance', deviceClass: 'illuminance', unit: 'lx', matter: false },
-  17: { kind: 'binary', name: 'Opening', deviceClass: 'opening', unit: null, isContact: true, matter: true },
-  26: { kind: 'binary', name: 'Door', deviceClass: 'door', unit: null, isContact: true, matter: true },
-  32: { kind: 'binary', name: 'Moisture', deviceClass: 'moisture', unit: null, matter: true },
-  33: { kind: 'binary', name: 'Motion', deviceClass: 'motion', unit: null, matter: true },
-  41: { kind: 'binary', name: 'Smoke', deviceClass: 'smoke', unit: null, matter: true },
-  45: { kind: 'binary', name: 'Window', deviceClass: 'window', unit: null, isContact: true, matter: true },
-  58: { kind: 'button', name: 'Button', deviceClass: null, unit: null, matter: true },
-  63: { kind: 'sensor', name: 'Tilt', deviceClass: null, unit: '°', matter: false },
+  5: {
+    kind: 'sensor',
+    name: 'Illuminance',
+    deviceClass: 'illuminance',
+    unit: 'lx',
+    nameKey: 'illuminance',
+    matter: false,
+  },
+  17: {
+    kind: 'binary',
+    name: 'Contact',
+    deviceClass: 'opening',
+    unit: null,
+    nameKey: 'contact',
+    isContact: true,
+    matter: true,
+  },
+  26: {
+    kind: 'binary',
+    name: 'Door',
+    deviceClass: 'door',
+    unit: null,
+    nameKey: 'contact',
+    isContact: true,
+    matter: true,
+  },
+  32: {
+    kind: 'binary',
+    name: 'Water leak',
+    deviceClass: 'moisture',
+    unit: null,
+    nameKey: 'water_leak',
+    matter: true,
+  },
+  33: {
+    kind: 'binary',
+    name: 'Motion',
+    deviceClass: 'motion',
+    unit: null,
+    nameKey: 'motion',
+    matter: true,
+  },
+  41: {
+    kind: 'binary',
+    name: 'Smoke',
+    deviceClass: 'smoke',
+    unit: null,
+    nameKey: 'smoke',
+    matter: true,
+  },
+  45: {
+    kind: 'binary',
+    name: 'Window',
+    deviceClass: 'window',
+    unit: null,
+    nameKey: 'contact',
+    isContact: true,
+    matter: true,
+  },
+  58: { kind: 'button', name: 'Button', deviceClass: null, unit: null, nameKey: 'button', matter: true },
+  63: { kind: 'sensor', name: 'Tilt', deviceClass: null, unit: '°', nameKey: 'tilt', matter: false },
 };
 
 const LIGHT_PREFIXES: Readonly<Record<string, Gen2LightPrefix>> = {
@@ -353,8 +411,9 @@ export function mapGen2Devices(
   const sysDev = asObj(sysCfg?.device);
   const sysStatus = asObj(statusMap.sys);
 
+  const customDeviceName = asStr(sysDev?.name);
   const primaryName =
-    asStr(sysDev?.name) ?? config.name ?? defaultDeviceName(config.model, config.mac, config.app);
+    customDeviceName ?? config.name ?? defaultDeviceName(config.model, config.mac, config.app);
   const isPlug = isPlugModel(config.model, config.app);
 
   const capabilities: NativeCapability[] = [];
@@ -388,13 +447,20 @@ export function mapGen2Devices(
     const cfg = asObj(configMap[key]);
     if (!st) continue;
     const customName = asStr(cfg?.name);
-    const label = customName ?? (switchKeys.length === 1 ? primaryName : `Switch ${parsed.id + 1}`);
+    const label = customName ?? (switchKeys.length === 1 ? primaryName : `Relay ${parsed.id + 1}`);
+    const relayNaming = customName
+      ? {}
+      : switchKeys.length > 1
+        ? { nameKey: 'relay' as const, nameNumber: parsed.id + 1 }
+        : customDeviceName
+          ? {}
+          : { nameKey: 'relay' as const };
     capabilities.push({
       key,
       kind: 'switch',
       name: label,
       readOnly: false,
-      meta: { deviceClass: isPlug ? 'outlet' : null, matter: true },
+      meta: { deviceClass: isPlug ? 'outlet' : null, matter: true, ...relayNaming },
     });
     primaryStates.set(key, {
       available: true,
@@ -409,6 +475,7 @@ export function mapGen2Devices(
         customLabel: switchKeys.length > 1 ? customName : null,
         nameNumber: switchKeys.length > 1 ? parsed.id + 1 : undefined,
         energyMatters: switchKeys.length <= 2,
+        energyNameKey: 'energy',
       },
       st,
       nowIso,
@@ -424,6 +491,13 @@ export function mapGen2Devices(
     if (!st) continue;
     const customName = asStr(cfg?.name);
     const label = customName ?? (coverKeys.length === 1 ? primaryName : `Cover ${parsed.id + 1}`);
+    const coverNaming = customName
+      ? {}
+      : coverKeys.length > 1
+        ? { nameKey: 'cover' as const, nameNumber: parsed.id + 1 }
+        : customDeviceName
+          ? {}
+          : { nameKey: 'cover' as const };
     const supportsPosition = Boolean(st.pos_control);
     const slatCfg = asObj(cfg?.slat);
     const supportsTilt = Boolean(slatCfg?.enable) || asNum(st.slat_pos) !== null;
@@ -438,6 +512,7 @@ export function mapGen2Devices(
         supportsTilt,
         supportsStop: true,
         matter: true,
+        ...coverNaming,
       },
     });
     const rawPos = asNum(st.current_pos);
@@ -457,6 +532,7 @@ export function mapGen2Devices(
         customLabel: coverKeys.length > 1 ? customName : null,
         nameNumber: coverKeys.length > 1 ? parsed.id + 1 : undefined,
         energyMatters: false,
+        energyNameKey: 'energy',
       },
       st,
       nowIso,
@@ -473,6 +549,13 @@ export function mapGen2Devices(
     const prefix = LIGHT_PREFIXES[parsed.type] as Gen2LightPrefix;
     const customName = asStr(cfg?.name);
     const label = customName ?? (lightKeys.length === 1 ? primaryName : `Light ${parsed.id + 1}`);
+    const lightNaming = customName
+      ? {}
+      : lightKeys.length > 1
+        ? { nameKey: 'light' as const, nameNumber: parsed.id + 1 }
+        : customDeviceName
+          ? {}
+          : { nameKey: 'light' as const };
     const supportsColor = prefix === 'RGB' || prefix === 'RGBW' || prefix === 'RGBCCT';
     const supportsColorTemp = prefix === 'CCT' || prefix === 'RGBCCT';
     const ctRange = supportsColorTemp ? extractCtRange(cfg) : {};
@@ -490,6 +573,7 @@ export function mapGen2Devices(
         ...(ctRange.min !== undefined ? { minColorTempK: ctRange.min } : {}),
         ...(ctRange.max !== undefined ? { maxColorTempK: ctRange.max } : {}),
         matter: true,
+        ...lightNaming,
       },
     });
     const br = asNum(st.brightness);
@@ -518,6 +602,7 @@ export function mapGen2Devices(
         customLabel: lightKeys.length > 1 ? customName : null,
         nameNumber: lightKeys.length > 1 ? parsed.id + 1 : undefined,
         energyMatters: false,
+        energyNameKey: 'energy',
       },
       st,
       nowIso,
@@ -544,7 +629,12 @@ export function mapGen2Devices(
         kind: 'button',
         name: label,
         readOnly: true,
-        meta: { matter: !hasPrimaryControl },
+        meta: {
+          matter: !hasPrimaryControl,
+          ...(customName
+            ? {}
+            : { nameKey: 'button', ...(inputKeys.length > 1 ? { nameNumber: parsed.id + 1 } : {}) }),
+        },
       });
       primaryStates.set(key, {
         available: true,
@@ -607,12 +697,14 @@ export function mapGen2Devices(
     const st = asObj(statusMap[key]);
     const cfg = asObj(configMap[key]);
     if (!st) continue;
+    const hasReturned = asObj(st.ret_aenergy) !== null;
     addMeteringSubCaps(
       key,
       {
         customLabel: asStr(cfg?.name),
         nameNumber: pm1Keys.length > 1 ? parsed.id + 1 : undefined,
         energyMatters: true,
+        energyNameKey: hasReturned ? 'energy_in' : 'energy',
       },
       st,
       nowIso,
@@ -989,13 +1081,21 @@ export function mapGen2Devices(
     const cfg = asObj(configMap[key]);
     if (!st) continue;
     const alarm = Boolean(st.alarm);
-    const label = asStr(cfg?.name) ?? (smokeKeys.length === 1 ? 'Smoke' : `Smoke ${parsed.id + 1}`);
+    const customName = asStr(cfg?.name);
+    const label = customName ?? (smokeKeys.length === 1 ? 'Smoke' : `Smoke ${parsed.id + 1}`);
     capabilities.push({
       key,
       kind: 'binary',
       name: label,
       readOnly: true,
-      meta: readingMeta({ deviceClass: 'smoke', unit: null, matter: true }),
+      meta: readingMeta({
+        deviceClass: 'smoke',
+        unit: null,
+        matter: true,
+        ...(customName
+          ? {}
+          : { nameKey: 'smoke', ...(smokeKeys.length > 1 ? { nameNumber: parsed.id + 1 } : {}) }),
+      }),
     });
     primaryStates.set(key, { available: true, stale: false, lastChanged: nowIso, on: alarm, value: alarm });
   }
@@ -1005,13 +1105,21 @@ export function mapGen2Devices(
     const cfg = asObj(configMap[key]);
     if (!st) continue;
     const alarm = Boolean(st.alarm);
-    const label = asStr(cfg?.name) ?? (floodKeys.length === 1 ? 'Flood' : `Flood ${parsed.id + 1}`);
+    const customName = asStr(cfg?.name);
+    const label = customName ?? (floodKeys.length === 1 ? 'Water leak' : `Water leak ${parsed.id + 1}`);
     capabilities.push({
       key,
       kind: 'binary',
       name: label,
       readOnly: true,
-      meta: readingMeta({ deviceClass: 'moisture', unit: null, matter: true }),
+      meta: readingMeta({
+        deviceClass: 'moisture',
+        unit: null,
+        matter: true,
+        ...(customName
+          ? {}
+          : { nameKey: 'water_leak', ...(floodKeys.length > 1 ? { nameNumber: parsed.id + 1 } : {}) }),
+      }),
     });
     primaryStates.set(key, { available: true, stale: false, lastChanged: nowIso, on: alarm, value: alarm });
   }
@@ -1046,7 +1154,7 @@ export function mapGen2Devices(
         kind: 'binary',
         name: 'External power',
         readOnly: true,
-        meta: readingMeta({ deviceClass: 'plug', unit: null, matter: false }),
+        meta: readingMeta({ deviceClass: 'plug', unit: null, matter: false, nameKey: 'external_power' }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -1102,6 +1210,13 @@ export function mapGen2Devices(
 
     let hasBatterySensor = false;
     let firstButtonCapKey: string | null = null;
+    const objIdCounts = new Map<number, number>();
+    for (const btSen of btSensors) {
+      if (normalizeMac(btSen.config.addr) !== addr) continue;
+      const oid = asNum(btSen.config.obj_id);
+      if (oid !== null && oid in BTHOME_SPECS) objIdCounts.set(oid, (objIdCounts.get(oid) ?? 0) + 1);
+    }
+    const objIdSeen = new Map<number, number>();
 
     for (const btSen of btSensors) {
       const senAddr = normalizeMac(btSen.config.addr);
@@ -1110,13 +1225,18 @@ export function mapGen2Devices(
       if (objId === null) continue;
       const spec = BTHOME_SPECS[objId];
       if (!spec) continue;
+      const occ = objIdSeen.get(objId) ?? 0;
+      objIdSeen.set(objId, occ + 1);
+      const multipleOfKind = (objIdCounts.get(objId) ?? 1) > 1;
+      const senIdx = asNum(btSen.config.idx);
+      const numForKind = multipleOfKind ? (senIdx !== null && senIdx >= 0 ? senIdx + 1 : occ + 1) : undefined;
 
       const senStatus = asObj(statusMap[btSen.key]) ?? btSen.status;
       const senTs = asNum(senStatus.last_updated_ts);
       if (senTs !== null && senTs > 0) lastSeenMs = Math.max(lastSeenMs, Math.round(senTs * 1000));
 
       const customSenName = asStr(btSen.config.name);
-      const capName = customSenName ?? spec.name;
+      const capName = customSenName ?? (numForKind !== undefined ? `${spec.name} ${numForKind}` : spec.name);
       if (objId === 1) hasBatterySensor = true;
       if (spec.kind === 'button' && !firstButtonCapKey) firstButtonCapKey = btSen.key;
 
@@ -1130,7 +1250,12 @@ export function mapGen2Devices(
           unit: spec.unit,
           isContact: spec.isContact,
           matter: spec.matter,
-          ...(customSenName ? {} : { nameKey: spec.nameKey }),
+          ...(customSenName
+            ? {}
+            : {
+                nameKey: spec.nameKey,
+                ...(numForKind !== undefined ? { nameNumber: numForKind } : {}),
+              }),
         }),
       });
 

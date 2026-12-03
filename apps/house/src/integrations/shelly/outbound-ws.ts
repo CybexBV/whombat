@@ -3,6 +3,7 @@
 // token and every JSON-RPC frame's `src` device id before dispatching to the matching Shelly instance.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { IntegrationContext } from '../integration.js';
 import type { OutboundWsRegistration, ShellyOutboundWsHub } from './types.js';
@@ -10,6 +11,8 @@ import type { OutboundWsRegistration, ShellyOutboundWsHub } from './types.js';
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_FRAME_BYTES = 256 * 1024;
 const TOKEN_PATH_RE = /^\/shelly\/([a-zA-Z0-9_-]{16,128})$/;
+const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
+const TCP_KEEPALIVE_DELAY_MS = 30_000;
 
 export const WS_OP_CONTINUATION = 0x0;
 export const WS_OP_TEXT = 0x1;
@@ -34,6 +37,35 @@ export function formatOutboundWsUrl(localAddress: string, port: number, token: s
   const bare =
     localAddress.includes(':') && !localAddress.startsWith('[') ? `[${localAddress}]` : localAddress;
   return `ws://${bare}:${port}/shelly/${token}`;
+}
+
+/** Replaces any `/shelly/<token>` path token with `***` so logs never expose a device's secret token. */
+export function maskOutboundWsUrl(url: string): string {
+  return url.replace(/(\/shelly\/)[a-zA-Z0-9_-]+/, '$1***');
+}
+
+/**
+ * True when `currentServer` points to this box's own `/shelly/...` outbound WebSocket endpoint
+ * (matching `localAddress` regardless of port or previous token), so re-pairing updates it silently.
+ */
+export function isOwnOutboundWsServer(currentServer: string, localAddress: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(currentServer.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') return false;
+  const serverHost = parsed.hostname
+    .replace(/^\[|\]$/g, '')
+    .trim()
+    .toLowerCase();
+  const boxHost = localAddress
+    .trim()
+    .replace(/^\[|\]$/g, '')
+    .toLowerCase();
+  if (!serverHost || !boxHost || serverHost !== boxHost) return false;
+  return parsed.pathname.startsWith('/shelly/');
 }
 
 /** Extracts the secret token from an HTTP upgrade request path `/shelly/<token>`, or null if invalid. */
@@ -158,13 +190,23 @@ export function decodeWsFrames(buf: Buffer): DecodeWsResult {
   return { frames, remaining: buf.subarray(offset), protocolError: false };
 }
 
-interface PortServerState {
-  server: http.Server;
-  entries: Map<string, OutboundWsRegistration>;
+interface StoredEntry {
+  key: string;
+  entry: OutboundWsRegistration;
   sockets: Set<Duplex>;
 }
 
-const serversByPort = new Map<number, PortServerState>();
+interface PortServerState {
+  port: number;
+  server: http.Server;
+  entries: Map<string, StoredEntry>;
+  sockets: Set<Duplex>;
+  listening: boolean;
+  closed: boolean;
+  ready: Promise<number>;
+}
+
+const sharedServersByPort = new Map<number, PortServerState>();
 
 function rejectUpgrade(socket: Duplex, status: string): void {
   try {
@@ -175,41 +217,95 @@ function rejectUpgrade(socket: Duplex, status: string): void {
   socket.destroy();
 }
 
-function findEntryByToken(
-  entries: ReadonlyMap<string, OutboundWsRegistration>,
-  token: string,
-): OutboundWsRegistration | null {
-  for (const entry of entries.values()) {
-    if (tokensEqual(entry.token, token)) return entry;
+function findEntryByToken(entries: ReadonlyMap<string, StoredEntry>, token: string): StoredEntry | null {
+  for (const stored of entries.values()) {
+    if (tokensEqual(stored.entry.token, token)) return stored;
   }
   return null;
+}
+
+function closeSocketGracefully(socket: Duplex, code: number): void {
+  try {
+    socket.write(encodeWsClose(code));
+  } catch {
+    // Ignore write error while closing.
+  }
+  try {
+    socket.destroy();
+  } catch {
+    // Ignore destroy error.
+  }
+}
+
+function teardownPortServer(map: Map<number, PortServerState>, port: number, state: PortServerState): void {
+  if (map.get(port) === state) {
+    map.delete(port);
+  }
+  if (state.closed) return;
+  state.closed = true;
+  for (const sock of state.sockets) {
+    try {
+      sock.destroy();
+    } catch {
+      // Ignore close errors.
+    }
+  }
+  state.sockets.clear();
+  for (const stored of state.entries.values()) {
+    stored.sockets.clear();
+  }
+  try {
+    state.server.close();
+  } catch {
+    // Ignore double-close.
+  }
 }
 
 function attachOutboundSocket(
   socket: Duplex,
   initialHead: Buffer,
-  entry: OutboundWsRegistration,
+  stored: StoredEntry,
   portState: PortServerState,
+  idleTimeoutMs: number,
   log: IntegrationContext['log'],
 ): void {
   portState.sockets.add(socket);
+  stored.sockets.add(socket);
+
+  // Enable TCP keepalive and an idle timeout so dead half-open sockets from sleeping sensors are reclaimed.
+  if ('setKeepAlive' in socket && typeof socket.setKeepAlive === 'function') {
+    socket.setKeepAlive(true, TCP_KEEPALIVE_DELAY_MS);
+  }
+
   let pending: Buffer<ArrayBufferLike> = initialHead.length > 0 ? Buffer.from(initialHead) : Buffer.alloc(0);
   let textChunks: Buffer[] = [];
   let textBytes = 0;
   let closed = false;
 
-  const failClose = (code: number) => {
-    if (closed) return;
+  const detach = () => {
     closed = true;
-    try {
-      socket.write(encodeWsClose(code));
-    } catch {
-      // Ignore write error while closing.
-    }
-    socket.destroy();
+    portState.sockets.delete(socket);
+    stored.sockets.delete(socket);
   };
 
+  const failClose = (code: number) => {
+    if (closed) return;
+    detach();
+    closeSocketGracefully(socket, code);
+  };
+
+  if (idleTimeoutMs > 0 && 'setTimeout' in socket && typeof socket.setTimeout === 'function') {
+    socket.setTimeout(idleTimeoutMs, () => {
+      failClose(1001);
+    });
+  }
+
   const handleText = (raw: string) => {
+    // Refuse frames if this registration has since been unregistered or superseded.
+    if (portState.entries.get(stored.key) !== stored) {
+      failClose(1001);
+      return;
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
@@ -218,19 +314,19 @@ function attachOutboundSocket(
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
     const frame = parsed as Record<string, unknown>;
-    if (!matchesRegisteredDevice(entry, frame)) {
+    if (!matchesRegisteredDevice(stored.entry, frame)) {
       log.warn('Rejected Shelly outbound WebSocket frame with mismatched device id', {
-        expected: entry.deviceId,
+        expected: stored.entry.deviceId,
         got: typeof frame.src === 'string' ? frame.src : null,
       });
       failClose(1008);
       return;
     }
     try {
-      entry.onFrame(frame);
+      stored.entry.onFrame(frame);
     } catch (err) {
       log.warn('Shelly outbound WebSocket frame handler failed', {
-        deviceId: entry.deviceId,
+        deviceId: stored.entry.deviceId,
         error: err instanceof Error ? err.message : String(err),
       });
     }
@@ -283,19 +379,17 @@ function attachOutboundSocket(
       processData(chunk);
     } catch (err) {
       log.warn('Shelly outbound WebSocket socket error', {
-        deviceId: entry.deviceId,
+        deviceId: stored.entry.deviceId,
         error: err instanceof Error ? err.message : String(err),
       });
       failClose(1011);
     }
   });
   socket.on('error', () => {
-    closed = true;
-    portState.sockets.delete(socket);
+    detach();
   });
   socket.on('close', () => {
-    closed = true;
-    portState.sockets.delete(socket);
+    detach();
   });
 
   if (pending.length > 0) {
@@ -305,17 +399,53 @@ function attachOutboundSocket(
   }
 }
 
-function ensurePortServer(port: number, log: IntegrationContext['log']): PortServerState | null {
-  const existing = serversByPort.get(port);
-  if (existing) return existing;
+interface HubOptions {
+  host?: string;
+  idleTimeoutMs?: number;
+}
 
-  const entries = new Map<string, OutboundWsRegistration>();
+function ensurePortServer(
+  serversByPort: Map<number, PortServerState>,
+  port: number,
+  log: IntegrationContext['log'],
+  opts?: HubOptions,
+): PortServerState | null {
+  const existing = serversByPort.get(port);
+  if (existing && !existing.closed) return existing;
+
+  const idleTimeoutMs = opts?.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+  const entries = new Map<string, StoredEntry>();
   const sockets = new Set<Duplex>();
   const server = http.createServer((_req, res) => {
     res.writeHead(404);
     res.end();
   });
-  const portState: PortServerState = { server, entries, sockets };
+
+  let resolveReady!: (boundPort: number) => void;
+  let rejectReady!: (err: Error) => void;
+  const ready = new Promise<number>((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  // Prevent unhandled rejection if no caller awaits `ready` (e.g. fire-and-forget production startup).
+  ready.catch(() => {});
+
+  const portState: PortServerState = {
+    port,
+    server,
+    entries,
+    sockets,
+    listening: false,
+    closed: false,
+    ready,
+  };
+
+  server.on('listening', () => {
+    portState.listening = true;
+    const addr = server.address();
+    const boundPort = addr && typeof addr === 'object' ? (addr as AddressInfo).port : port;
+    resolveReady(boundPort);
+  });
 
   server.on('upgrade', (req, socket, head) => {
     try {
@@ -329,8 +459,8 @@ function ensurePortServer(port: number, log: IntegrationContext['log']): PortSer
         rejectUpgrade(socket, '400 Bad Request');
         return;
       }
-      const entry = findEntryByToken(entries, token);
-      if (!entry) {
+      const stored = findEntryByToken(entries, token);
+      if (!stored) {
         rejectUpgrade(socket, '401 Unauthorized');
         return;
       }
@@ -341,7 +471,7 @@ function ensurePortServer(port: number, log: IntegrationContext['log']): PortSer
           'Connection: Upgrade\r\n' +
           `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
       );
-      attachOutboundSocket(socket, head, entry, portState, log);
+      attachOutboundSocket(socket, head, stored, portState, idleTimeoutMs, log);
     } catch (err) {
       log.warn('Shelly outbound WebSocket upgrade failed', {
         port,
@@ -356,15 +486,35 @@ function ensurePortServer(port: number, log: IntegrationContext['log']): PortSer
       port,
       error: err.message,
     });
+    if (!portState.listening) {
+      // Late listen failure (e.g. EADDRINUSE): drop the broken server from the map so future registrations
+      // can retry, and notify any currently registered instances so they report health false.
+      const registered = [...portState.entries.values()];
+      teardownPortServer(serversByPort, port, portState);
+      rejectReady(err);
+      for (const stored of registered) {
+        try {
+          stored.entry.onListenError?.(err);
+        } catch {
+          // Ignore callback error.
+        }
+      }
+    }
   });
 
   try {
-    server.listen(port);
+    if (opts?.host) {
+      server.listen(port, opts.host);
+    } else {
+      server.listen(port);
+    }
   } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err));
     log.warn('Shelly outbound WebSocket listen threw', {
       port,
-      error: err instanceof Error ? err.message : String(err),
+      error: error.message,
     });
+    rejectReady(error);
     return null;
   }
 
@@ -372,33 +522,60 @@ function ensurePortServer(port: number, log: IntegrationContext['log']): PortSer
   return portState;
 }
 
-/** Returns the process-wide ref-counted outbound WebSocket hub for sleeping Gen2+ devices. */
-export function getSharedOutboundWsHub(log: IntegrationContext['log']): ShellyOutboundWsHub {
+export interface ManagedOutboundWsHub extends ShellyOutboundWsHub {
+  /** Resolves with the actual bound port once the server for `port` is listening. */
+  waitForPort(port: number): Promise<number>;
+  /** Number of currently open port servers managed by this hub. */
+  activeServerCount(): number;
+}
+
+function createHubOverMap(
+  serversByPort: Map<number, PortServerState>,
+  log: IntegrationContext['log'],
+  opts?: HubOptions,
+): ManagedOutboundWsHub {
   return {
     register(port, entry) {
-      const state = ensurePortServer(port, log);
-      if (!state) return () => {};
+      const state = ensurePortServer(serversByPort, port, log, opts);
+      if (!state) {
+        entry.onListenError?.(new Error(`Unable to listen on port ${port}`));
+        return () => {};
+      }
       const key = `${entry.mac}:${entry.token}`;
-      state.entries.set(key, entry);
+      const stored: StoredEntry = { key, entry, sockets: new Set() };
+      state.entries.set(key, stored);
       return () => {
-        state.entries.delete(key);
-        if (state.entries.size === 0) {
-          serversByPort.delete(port);
-          for (const sock of state.sockets) {
-            try {
-              sock.destroy();
-            } catch {
-              // Ignore close errors.
-            }
-          }
-          state.sockets.clear();
-          try {
-            state.server.close();
-          } catch {
-            // Ignore double-close.
-          }
+        // Close open sockets belonging to this registration immediately.
+        for (const sock of [...stored.sockets]) {
+          closeSocketGracefully(sock, 1001);
+        }
+        stored.sockets.clear();
+        // Delete the entry ONLY when the map still holds this exact registration.
+        if (state.entries.get(key) === stored) {
+          state.entries.delete(key);
+        }
+        if (state.entries.size === 0 && serversByPort.get(port) === state) {
+          teardownPortServer(serversByPort, port, state);
         }
       };
     },
+    waitForPort(port) {
+      const state = serversByPort.get(port);
+      if (!state) return Promise.reject(new Error(`No listener active for port ${port}`));
+      return state.ready;
+    },
+    activeServerCount() {
+      return serversByPort.size;
+    },
   };
+}
+
+/** Creates an isolated outbound WebSocket hub (used by local-port server tests). */
+export function createOutboundWsHub(log: IntegrationContext['log'], opts?: HubOptions): ManagedOutboundWsHub {
+  return createHubOverMap(new Map<number, PortServerState>(), log, opts);
+}
+
+/** Returns the process-wide ref-counted outbound WebSocket hub for sleeping Gen2+ devices. */
+export function getSharedOutboundWsHub(log: IntegrationContext['log']): ShellyOutboundWsHub {
+  return createHubOverMap(sharedServersByPort, log);
 }

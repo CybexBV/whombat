@@ -23,7 +23,7 @@ import {
   mapGen1RollerState,
   sleepyGen1Skeleton,
 } from './gen1-map.js';
-import { defaultWakeIntervalSec, isGen1AmbientTempModel } from './models.js';
+import { defaultWakeIntervalSec, isGen1AmbientTempModel, SLEEP_EXPIRY_MARGIN } from './models.js';
 import type { ShellyConfig, ShellyTransports } from './types.js';
 
 const DEFAULT_GEN1_POLL_MS = 15_000;
@@ -212,7 +212,11 @@ export async function startGen1Instance(
       const data = await res.json();
       return { ok: true, data };
     } catch (err) {
-      return { ok: false, status: 0, detail: err instanceof Error ? err.message : String(err) };
+      return {
+        ok: false,
+        status: 0,
+        detail: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+      };
     }
   }
 
@@ -232,12 +236,16 @@ export async function startGen1Instance(
   }
 
   function applyMapped(mapped: Gen1Mapped, emitDevices: boolean): void {
-    const prevCaps = device?.capabilities
-      .map((c) => `${c.key}:${c.kind}:${Boolean(c.meta.supportsPosition)}`)
-      .join(',');
-    const nextCaps = mapped.device.capabilities
-      .map((c) => `${c.key}:${c.kind}:${Boolean(c.meta.supportsPosition)}`)
-      .join(',');
+    const prevCaps = device
+      ? `${device.name}|${device.capabilities
+          .map(
+            (c) => `${c.key}:${c.kind}:${c.name}:${c.meta.nameKey ?? ''}:${Boolean(c.meta.supportsPosition)}`,
+          )
+          .join(',')}`
+      : undefined;
+    const nextCaps = `${mapped.device.name}|${mapped.device.capabilities
+      .map((c) => `${c.key}:${c.kind}:${c.name}:${c.meta.nameKey ?? ''}:${Boolean(c.meta.supportsPosition)}`)
+      .join(',')}`;
     device = mapped.device;
     channels = mapped.channels;
     if (mapped.wakeIntervalSec !== null) {
@@ -272,7 +280,7 @@ export async function startGen1Instance(
 
   function checkSleepExpiry(): void {
     if (!sleepy || stopped) return;
-    if (ctx.now() - lastReportAt > wakeIntervalMs) {
+    if (ctx.now() - lastReportAt > wakeIntervalMs * SLEEP_EXPIRY_MARGIN) {
       setHealth(false);
     }
   }
@@ -357,57 +365,61 @@ export async function startGen1Instance(
 
   const hub = transports?.coiotHub === undefined ? getSharedCoIotHub(ctx.log) : transports.coiotHub;
   const unsubCoIot = hub
-    ? hub.subscribe(config.mac, (packet) => {
-        try {
-          if (stopped || ctx.signal.aborted) return;
-          // Refresh liveness before skipping unchanged serials so CoIoT heartbeats keep sleeping devices alive.
-          lastReportAt = ctx.now();
-          if (sleepy && !config.wakeIntervalSec) {
-            const validSec = parseCoIotValiditySec(packet.validity);
-            if (validSec !== null && validSec >= 60) wakeIntervalMs = validSec * 1000;
-          }
-          if (!answering) {
-            answering = true;
-            events.health(true);
-            if (device) {
-              for (const [capKey, st] of states) {
-                if (!st.available || st.stale) {
-                  const recovered: HouseCapabilityState = { ...st, available: true, stale: false };
-                  states.set(capKey, recovered);
-                  events.state(device.key, capKey, recovered);
+    ? hub.subscribe(
+        config.mac,
+        (packet) => {
+          try {
+            if (stopped || ctx.signal.aborted) return;
+            // Refresh liveness before skipping unchanged serials so CoIoT heartbeats keep sleeping devices alive.
+            lastReportAt = ctx.now();
+            if (sleepy && !config.wakeIntervalSec) {
+              const validSec = parseCoIotValiditySec(packet.validity);
+              if (validSec !== null && validSec >= 60) wakeIntervalMs = validSec * 1000;
+            }
+            if (!answering) {
+              answering = true;
+              events.health(true);
+              if (device) {
+                for (const [capKey, st] of states) {
+                  if (!st.available || st.stale) {
+                    const recovered: HouseCapabilityState = { ...st, available: true, stale: false };
+                    states.set(capKey, recovered);
+                    events.state(device.key, capKey, recovered);
+                  }
                 }
               }
             }
-          }
-          if (packet.serial !== null && packet.serial === lastCoIotSerial) return;
-          lastCoIotSerial = packet.serial;
+            if (packet.serial !== null && packet.serial === lastCoIotSerial) return;
+            lastCoIotSerial = packet.serial;
 
-          const result = applyCoIotValues(
-            packet,
-            states,
-            inputEventCounts,
-            ctx.now(),
-            (capKey, kind, at) => {
-              if (device) events.event?.(device.key, capKey, { kind, at });
-            },
-            { isAmbientTempModel: isAmbientTemp },
-          );
-          if (device) {
-            for (const capKey of result.changed) {
-              const st = states.get(capKey);
-              if (st) events.state(device.key, capKey, st);
+            const result = applyCoIotValues(
+              packet,
+              states,
+              inputEventCounts,
+              ctx.now(),
+              (capKey, kind, at) => {
+                if (device) events.event?.(device.key, capKey, { kind, at });
+              },
+              { isAmbientTempModel: isAmbientTemp },
+            );
+            if (device) {
+              for (const capKey of result.changed) {
+                const st = states.get(capKey);
+                if (st) events.state(device.key, capKey, st);
+              }
             }
+            if (result.needsHttpRefresh && !sleepy) {
+              void pollOnce(false);
+            }
+          } catch (err) {
+            ctx.log.warn('Shelly Gen1 CoIoT update failed', {
+              mac: config.mac,
+              error: err instanceof Error ? err.message : String(err),
+            });
           }
-          if (result.needsHttpRefresh && !sleepy) {
-            void pollOnce(false);
-          }
-        } catch (err) {
-          ctx.log.warn('Shelly Gen1 CoIoT update failed', {
-            mac: config.mac,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-      })
+        },
+        { getHost: () => activeHost },
+      )
     : () => {};
 
   const pollTimer = sleepy

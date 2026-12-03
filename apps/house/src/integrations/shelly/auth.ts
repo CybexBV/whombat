@@ -14,7 +14,7 @@ export interface HttpDigestChallenge {
 export interface RpcAuthChallenge {
   realm: string;
   nonce: string | number;
-  nc: number | string;
+  nc?: number | string;
   algorithm: string;
 }
 
@@ -23,7 +23,7 @@ export interface RpcAuthPayload {
   username: string;
   nonce: string | number;
   cnonce: number;
-  nc: number | string;
+  nc: string;
   response: string;
   algorithm: string;
 }
@@ -132,14 +132,15 @@ export function parseRpcAuthChallenge(errorMessage: unknown): RpcAuthChallenge |
   const realm = typeof obj.realm === 'string' && obj.realm ? obj.realm : null;
   const nonce = typeof obj.nonce === 'string' || typeof obj.nonce === 'number' ? obj.nonce : null;
   if (!realm || nonce === null) return null;
-  const nc = typeof obj.nc === 'number' || typeof obj.nc === 'string' ? obj.nc : 1;
+  const nc = typeof obj.nc === 'number' || typeof obj.nc === 'string' ? obj.nc : undefined;
   const algorithm = typeof obj.algorithm === 'string' && obj.algorithm ? obj.algorithm : 'SHA-256';
-  return { realm, nonce, nc, algorithm };
+  return { realm, nonce, ...(nc !== undefined ? { nc } : {}), algorithm };
 }
 
 /**
  * Builds the `auth` object carried inside a Shelly Gen2+ WebSocket JSON-RPC request frame.
- * Per Shelly's Gen2+ RPC spec, non-HTTP transports fix `HA2 = SHA256("dummy_method:dummy_uri")`.
+ * Per Shelly's Gen2+ RPC spec, non-HTTP transports fix `HA2 = SHA256("dummy_method:dummy_uri")`
+ * and send/hash `nc` as an 8-hex-digit string (e.g. `"00000001"`).
  */
 export function buildRpcAuthObject(
   challenge: RpcAuthChallenge,
@@ -152,22 +153,24 @@ export function buildRpcAuthObject(
 ): RpcAuthPayload {
   const alg = challenge.algorithm || 'SHA-256';
   const cnonce = opts.cnonce ?? randomCnonce();
-  // Preserve whether the device sent numeric `nc` (Gen2 1.x) or padded hex string `nc` (firmware 2.0+).
-  const ncValue: number | string =
+  const challengeNcNum =
     typeof challenge.nc === 'string'
-      ? formatNcHex(opts.nc ?? (Number.parseInt(challenge.nc, 16) || 1))
-      : (opts.nc ?? (typeof challenge.nc === 'number' ? challenge.nc : 1));
+      ? Number.parseInt(challenge.nc, 16) || 1
+      : typeof challenge.nc === 'number' && Number.isFinite(challenge.nc) && challenge.nc > 0
+        ? Math.floor(challenge.nc)
+        : 1;
+  const ncHex = formatNcHex(opts.nc ?? challengeNcNum);
 
   const ha1 = hashHex(alg, `${opts.username}:${challenge.realm}:${opts.password}`);
   const ha2 = hashHex(alg, 'dummy_method:dummy_uri');
-  const response = hashHex(alg, `${ha1}:${challenge.nonce}:${ncValue}:${cnonce}:auth:${ha2}`);
+  const response = hashHex(alg, `${ha1}:${challenge.nonce}:${ncHex}:${cnonce}:auth:${ha2}`);
 
   return {
     realm: challenge.realm,
     username: opts.username,
     nonce: challenge.nonce,
     cnonce,
-    nc: ncValue,
+    nc: ncHex,
     response,
     algorithm: alg,
   };

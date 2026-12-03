@@ -1,5 +1,5 @@
 // Shelly setup flow: from an mDNS-discovered device or a typed address, with password prompt when protected
-// and outbound WebSocket configuration (with Home Assistant takeover confirmation) for sleeping Gen2+ devices.
+// and outbound WebSocket configuration (with takeover confirmation) for sleeping Gen2+ devices.
 import { randomBytes } from 'node:crypto';
 import type { HouseNativeFound, HouseSetupAnswer, HouseSetupStep } from '@whombat/core';
 import type { IntegrationContext, SetupResult } from '../integration.js';
@@ -8,7 +8,7 @@ import { probeShelly } from './discovery.js';
 import { formatHostUrl } from './gen1.js';
 import { createGen2HttpClient } from './gen2.js';
 import { defaultDeviceName, defaultWakeIntervalSec, parseGen1SleepPeriodSec } from './models.js';
-import { formatOutboundWsUrl } from './outbound-ws.js';
+import { formatOutboundWsUrl, isOwnOutboundWsServer } from './outbound-ws.js';
 import type { ShellyConfig, ShellyDeviceInfo, ShellyGeneration } from './types.js';
 
 export const SHELLY_TEXT_KEYS = [
@@ -20,6 +20,7 @@ export const SHELLY_TEXT_KEYS = [
   'shelly.password',
   'shelly.password_hint',
   'shelly.outbound_ws_takeover',
+  'shelly.outbound_ws_wake',
 ] as const;
 
 const OUTBOUND_MOVE_CHOICE_KEY = 'move_outbound_ws';
@@ -100,10 +101,14 @@ function authStep(generation: ShellyGeneration): HouseSetupStep {
   };
 }
 
-function outboundTakeoverStep(deviceName: string, currentServer: string): HouseSetupStep {
+function outboundTakeoverStep(
+  deviceName: string,
+  currentServer: string,
+  stepKey: 'shelly.outbound_ws_takeover' | 'shelly.outbound_ws_wake' = 'shelly.outbound_ws_takeover',
+): HouseSetupStep {
   return {
     kind: 'choose',
-    stepKey: 'shelly.outbound_ws_takeover',
+    stepKey,
     choices: [
       {
         key: OUTBOUND_MOVE_CHOICE_KEY,
@@ -277,6 +282,7 @@ function buildConfig(
   meta: VerifiedMeta,
   creds: { username: string; password: string } | null,
   outboundWsToken: string | null = null,
+  outboundWsUrl: string | null = null,
 ): ShellyConfig {
   return {
     host,
@@ -293,6 +299,7 @@ function buildConfig(
     sleepy: meta.sleepy,
     wakeIntervalSec: meta.wakeIntervalSec,
     outboundWsToken,
+    outboundWsUrl,
   };
 }
 
@@ -392,9 +399,9 @@ async function finishGen2Setup(
   const token = randomBytes(16).toString('hex');
   const targetUrl = formatOutboundWsUrl(localAddress, listenerPort, token);
 
-  // If another controller (such as Home Assistant) currently receives this sensor's outbound WS reports,
-  // ask the person before replacing it.
-  if (currentServer) {
+  // If another system currently receives this sensor's outbound WS reports, ask before replacing it.
+  // When it already points to this box's own `/shelly/` address, re-point silently without exposing the old token.
+  if (currentServer && !isOwnOutboundWsServer(currentServer, localAddress)) {
     return {
       kind: 'step',
       step: outboundTakeoverStep(meta.name, currentServer),
@@ -417,13 +424,13 @@ async function finishGen2Setup(
     return {
       kind: 'error',
       errorCode: applied.errorCode,
-      detail: applied.detail,
+      detail: applied.detail ? applied.detail.slice(0, 300) : null,
       step: retryStep,
       state: retryState,
     };
   }
 
-  const config = buildConfig(host, port, info, meta, creds, token);
+  const config = buildConfig(host, port, info, meta, creds, token, targetUrl);
   return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
 }
 
@@ -602,23 +609,36 @@ export async function continueSetup(
       return {
         kind: 'error',
         errorCode: 'refused',
-        detail: state.currentServer,
+        detail: state.currentServer.slice(0, 300),
         step: null,
         state: { stage: 'connect' } satisfies SetupState,
       };
     }
     const applied = await applyOutboundWsConfig(ctx, state.host, state.port, state.password, state.targetUrl);
     if (!applied.ok) {
+      const fellAsleep = applied.errorCode === 'not_reached' || applied.errorCode === 'timed_out';
       return {
         kind: 'error',
         errorCode: applied.errorCode,
-        detail: applied.detail,
-        step: outboundTakeoverStep(state.meta.name, state.currentServer),
+        detail: applied.detail ? applied.detail.slice(0, 300) : null,
+        step: outboundTakeoverStep(
+          state.meta.name,
+          state.currentServer,
+          fellAsleep ? 'shelly.outbound_ws_wake' : 'shelly.outbound_ws_takeover',
+        ),
         state,
       };
     }
     const creds = state.password !== null ? { username: 'admin', password: state.password } : null;
-    const config = buildConfig(state.host, state.port, state.info, state.meta, creds, state.token);
+    const config = buildConfig(
+      state.host,
+      state.port,
+      state.info,
+      state.meta,
+      creds,
+      state.token,
+      state.targetUrl,
+    );
     return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
   }
 

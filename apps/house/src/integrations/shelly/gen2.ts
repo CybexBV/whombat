@@ -34,8 +34,9 @@ import {
   defaultWakeIntervalSec,
   friendlyModelName,
   normalizeMac,
+  SLEEP_EXPIRY_MARGIN,
 } from './models.js';
-import { getSharedOutboundWsHub } from './outbound-ws.js';
+import { formatOutboundWsUrl, getSharedOutboundWsHub, maskOutboundWsUrl } from './outbound-ws.js';
 import { type ShellyConfig, type ShellyTransports, type ShellyWebSocket, WS_OPEN } from './types.js';
 
 const HTTP_TIMEOUT_MS = 5_000;
@@ -474,15 +475,15 @@ function sleepyGen2Skeleton(config: ShellyConfig): NativeDevice {
       kind: 'binary',
       name: 'Smoke',
       readOnly: true,
-      meta: { deviceClass: 'smoke', matter: true },
+      meta: { deviceClass: 'smoke', matter: true, nameKey: 'smoke' },
     });
   } else if (a.includes('flood') || m === 'S4SN-0071A') {
     caps.push({
       key: 'flood:0',
       kind: 'binary',
-      name: 'Flood',
+      name: 'Water leak',
       readOnly: true,
-      meta: { deviceClass: 'moisture', matter: true },
+      meta: { deviceClass: 'moisture', matter: true, nameKey: 'water_leak' },
     });
   }
   caps.push({
@@ -568,14 +569,15 @@ export async function startGen2Instance(
     return list
       .map(
         (d) =>
-          `${d.key}|${d.name}|${d.capabilities.map((c) => `${c.key}:${c.kind}:${Boolean(c.meta.supportsPosition)}:${Boolean(c.meta.supportsTilt)}`).join(',')}`,
+          `${d.key}|${d.name}|${d.capabilities.map((c) => `${c.key}:${c.kind}:${c.name}:${c.meta.nameKey ?? ''}:${Boolean(c.meta.supportsPosition)}:${Boolean(c.meta.supportsTilt)}`).join(',')}`,
       )
       .join(';');
   }
 
-  function hasCapability(deviceKey: string, capabilityKey: string): boolean {
+  function isButtonCapability(deviceKey: string, capabilityKey: string): boolean {
     const dev = devices.find((d) => d.key === deviceKey);
-    return Boolean(dev?.capabilities.some((c) => c.key === capabilityKey));
+    const cap = dev?.capabilities.find((c) => c.key === capabilityKey);
+    return cap?.kind === 'button';
   }
 
   function applyMapped(mapped: Gen2Mapped, forceEmitDevices: boolean): void {
@@ -599,7 +601,7 @@ export async function startGen2Instance(
     }
 
     const now = ctx.now();
-    const bluWakeMs = DEFAULT_BLU_WAKE_INTERVAL_SEC * 1000;
+    const bluExpiryMs = DEFAULT_BLU_WAKE_INTERVAL_SEC * 1000 * SLEEP_EXPIRY_MARGIN;
     for (const [devKey, capMap] of mapped.states) {
       let prevDevMap = states.get(devKey);
       if (!prevDevMap) {
@@ -607,7 +609,7 @@ export async function startGen2Instance(
         states.set(devKey, prevDevMap);
       }
       const bluLast = devKey.startsWith('blu:') ? bluLastSeenMs.get(devKey) : undefined;
-      const bluExpired = bluLast !== undefined && now - bluLast > bluWakeMs;
+      const bluExpired = bluLast !== undefined && now - bluLast > bluExpiryMs;
       for (const [capKey, rawNext] of capMap) {
         const nextState: HouseCapabilityState = bluExpired
           ? { ...rawNext, available: false, stale: true }
@@ -642,12 +644,12 @@ export async function startGen2Instance(
   function checkSleepAndBluExpiry(): void {
     if (stopped) return;
     const now = ctx.now();
-    if (sleepy && now - lastReportAt > wakeIntervalMs) {
+    if (sleepy && now - lastReportAt > wakeIntervalMs * SLEEP_EXPIRY_MARGIN) {
       setHealth(false);
     }
-    const bluWakeMs = DEFAULT_BLU_WAKE_INTERVAL_SEC * 1000;
+    const bluExpiryMs = DEFAULT_BLU_WAKE_INTERVAL_SEC * 1000 * SLEEP_EXPIRY_MARGIN;
     for (const [bluKey, lastSeen] of bluLastSeenMs) {
-      if (now - lastSeen <= bluWakeMs) continue;
+      if (now - lastSeen <= bluExpiryMs) continue;
       const capMap = states.get(bluKey);
       if (!capMap) continue;
       for (const [capKey, st] of capMap) {
@@ -822,14 +824,15 @@ export async function startGen2Instance(
 
         if (evKind === 'config_changed') {
           shouldRefreshConfig = true;
+          continue;
         }
 
         const bluTarget = bluEventTargets.get(comp);
         const deviceKey = bluTarget ? bluTarget.deviceKey : config.mac;
         const capKey = bluTarget ? bluTarget.capabilityKey : comp;
 
-        // Ignore events for system/non-capability components (e.g. `sys`, `wifi`, `cloud`, `ota`).
-        if (!hasCapability(deviceKey, capKey)) continue;
+        // Emit press events and `lastPressedAt` only for button capabilities and BLU button targets.
+        if (!isButtonCapability(deviceKey, capKey)) continue;
 
         const evTsSec = typeof ev.ts === 'number' && Number.isFinite(ev.ts) ? ev.ts : null;
         const atMs = evTsSec !== null && evTsSec > 1_000_000_000 ? Math.round(evTsSec * 1000) : ctx.now();
@@ -858,6 +861,28 @@ export async function startGen2Instance(
     }
   }
 
+  function closeAuthFailedWsAndFallback(): void {
+    const dead = socket;
+    socket = null;
+    wsConnected = false;
+    wsChallenge = null;
+    wsAuthNc = 0;
+    cancelKeepaliveDeadline();
+    if (dead) {
+      try {
+        dead.close(1008, 'auth failed');
+      } catch {
+        // Ignore close errors.
+      }
+    }
+    if (stopped || ctx.signal.aborted) return;
+    ctx.log.warn('Shelly Gen2+ WebSocket authentication failed; falling back to HTTP polling', {
+      mac: config.mac,
+    });
+    scheduleReconnect();
+    void refreshViaHttp(false);
+  }
+
   function handleWsMessage(raw: string): void {
     try {
       if (stopped || ctx.signal.aborted) return;
@@ -869,22 +894,28 @@ export async function startGen2Instance(
       }
       const frame = asObj(parsed);
       if (!frame) return;
-      lastWsFrameAt = ctx.now();
-      cancelKeepaliveDeadline();
 
       const errObj = asObj(frame.error);
-      if (errObj && errObj.code === 401 && config.authEnabled && config.password !== null && !wsAuthTried) {
-        const challenge = parseRpcAuthChallenge(errObj.message);
-        if (challenge) {
-          wsChallenge = challenge;
-          wsAuthNc = 0;
-          wsAuthTried = true;
-          const retryMethod = lastPendingWsMethod?.method ?? 'Shelly.GetStatus';
-          const retryParams = lastPendingWsMethod?.params;
-          sendWsRequest(retryMethod, retryParams);
-          return;
+      if (errObj && errObj.code === 401) {
+        // A 401 must never count as alive or cancel keepalive tracking.
+        if (config.authEnabled && config.password !== null && !wsAuthTried) {
+          const challenge = parseRpcAuthChallenge(errObj.message);
+          if (challenge) {
+            wsChallenge = challenge;
+            wsAuthNc = 0;
+            wsAuthTried = true;
+            const retryMethod = lastPendingWsMethod?.method ?? 'Shelly.GetStatus';
+            const retryParams = lastPendingWsMethod?.params;
+            sendWsRequest(retryMethod, retryParams);
+            return;
+          }
         }
+        closeAuthFailedWsAndFallback();
+        return;
       }
+
+      lastWsFrameAt = ctx.now();
+      cancelKeepaliveDeadline();
 
       if (frame.result !== undefined && typeof frame.id === 'number') {
         wsAuthTried = false;
@@ -1065,11 +1096,42 @@ export async function startGen2Instance(
   } else {
     // Sleeping Gen2+ devices push to our shared outbound WebSocket listener on `ctx.listenerPorts[0]`.
     const listenerPort = ctx.listenerPorts?.[0];
-    if (config.outboundWsToken && listenerPort && listenerPort >= 1 && listenerPort <= 65535) {
+    const validPort = Boolean(listenerPort && listenerPort >= 1 && listenerPort <= 65535);
+    const localAddress = ctx.localAddress?.trim() || null;
+
+    if (config.outboundWsUrl) {
+      if (!validPort || !localAddress || !config.outboundWsToken) {
+        ctx.log.warn(
+          'Shelly sleeping device has a stored outbound WebSocket URL, but no listener port or local address is available now',
+          {
+            mac: config.mac,
+            configured: maskOutboundWsUrl(config.outboundWsUrl),
+            listenerPort: listenerPort ?? null,
+            localAddress,
+          },
+        );
+        setHealth(false);
+      } else {
+        const currentUrl = formatOutboundWsUrl(localAddress, listenerPort as number, config.outboundWsToken);
+        if (config.outboundWsUrl !== currentUrl) {
+          ctx.log.warn(
+            'Shelly sleeping device outbound WebSocket URL does not match current box address or listener port',
+            {
+              mac: config.mac,
+              configured: maskOutboundWsUrl(config.outboundWsUrl),
+              current: maskOutboundWsUrl(currentUrl),
+            },
+          );
+          setHealth(false);
+        }
+      }
+    }
+
+    if (config.outboundWsToken && validPort) {
       const outboundHub =
         transports?.outboundWsHub === undefined ? getSharedOutboundWsHub(ctx.log) : transports.outboundWsHub;
       if (outboundHub) {
-        unsubOutboundWs = outboundHub.register(listenerPort, {
+        unsubOutboundWs = outboundHub.register(listenerPort as number, {
           token: config.outboundWsToken,
           deviceId: config.deviceId,
           mac: config.mac,
@@ -1083,6 +1145,14 @@ export async function startGen2Instance(
                 error: err instanceof Error ? err.message : String(err),
               });
             }
+          },
+          onListenError(err) {
+            ctx.log.warn('Shelly Gen2+ outbound WebSocket listener failed to bind', {
+              mac: config.mac,
+              port: listenerPort,
+              error: err.message,
+            });
+            setHealth(false);
           },
         });
       }
