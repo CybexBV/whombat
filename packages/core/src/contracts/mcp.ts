@@ -34,14 +34,6 @@ import { ConversationKind } from '../domain/conversation.js';
 import { FindMyPersonId } from '../domain/hosts-findmy.js';
 import { HouseCapabilityKind, HouseDeviceClass, HouseEngineKind } from '../domain/house.js';
 import {
-  HouseHelperDefinition,
-  HouseHelperState,
-  HousePresenceState,
-  HouseSequenceDefinition,
-  HouseSpot,
-} from '../house/automations/model.js';
-import { HouseCapabilityId, HouseDeviceId, HouseSceneId } from '../ids.js';
-import {
   LOOK_FIX_LABEL_MAX,
   LOOK_FIX_STEP_MAX,
   LOOK_PLAN_STEP_MAX,
@@ -68,11 +60,21 @@ import { RunStatus } from '../domain/run.js';
 import { AnswerAction, SearchFilter, SearchResult } from '../domain/search.js';
 import { UpdateNoteInput } from '../domain/update-note.js';
 import {
+  HouseHelperDefinition,
+  HouseHelperState,
+  HousePresenceState,
+  HouseSequenceDefinition,
+  HouseSpot,
+} from '../house/automations/model.js';
+import {
   AnswerId,
   AttachmentId,
   AutomationPlanId,
   ConnectionId,
   ConversationId,
+  HouseCapabilityId,
+  HouseDeviceId,
+  HouseSceneId,
   MessageId,
   PlanId,
   PrincipalId,

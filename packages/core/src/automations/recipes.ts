@@ -29,9 +29,9 @@ import {
 import { T3_HANDOFFS_HEADING } from '../domain/handoff.js';
 import { type TrackerItemKind, type TrackerRecipeWords, UNKNOWN_TRACKER_WORDS } from '../domain/tracker.js';
 import { type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
+import { houseTriggerSummary } from './house.js';
 import { mailRecipeName, mailTriggerProblems, mailWhenText } from './mail.js';
 import { describeSchedule } from './schedule.js';
-import { houseTriggerSummary } from './house.js';
 import { trackerItemKind, triggerSummary } from './validate.js';
 
 // The words the server adds to an assessment, for cards and pull requests, live beside it.

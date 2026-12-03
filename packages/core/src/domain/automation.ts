@@ -8,6 +8,7 @@
  * change them.
  */
 import { z } from 'zod';
+import { HouseAutomationProgram } from '../house/automations/model.js';
 import { coreWords, tCore } from '../i18n/catalog.js';
 import {
   ApprovalId,
@@ -21,7 +22,6 @@ import {
   MessageId,
   PrincipalId,
 } from '../ids.js';
-import { HouseAutomationProgram } from '../house/automations/model.js';
 import { MergeMethod } from './approval.js';
 import { DstPolicy, HelpdeskTrigger, HomeStateTrigger, ProtectTrigger } from './automation-triggers.js';
 import { JsonObject, Timestamp } from './common.js';
