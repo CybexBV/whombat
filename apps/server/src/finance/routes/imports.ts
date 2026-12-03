@@ -4,13 +4,12 @@
  * what it would do; running it hands it to the runner, which commits it in chunks. Owner only (`financeRoute`).
  */
 import { api } from '@whombat/core';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { financeImports, financePayrollRuns } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { statementFiles } from '../bank/camt';
-import { BANK_LINK_IMPORT } from '../bank-link/commands';
 import {
   financeRunImport,
   financeStoreImportPreview,
@@ -36,8 +35,6 @@ export const financeImportRoutes: RouteDef[] = [
       .where(
         and(
           eq(financeImports.burrowId, access.burrow.id),
-          // The bank link's own imports aren't files the owner imported: its Settings section says what it brought.
-          ne(financeImports.kind, BANK_LINK_IMPORT),
           ...(query.administrationId ? [eq(financeImports.adminId, query.administrationId)] : []),
           ...(query.kind ? [eq(financeImports.kind, query.kind)] : []),
           ...afterPage(query.cursor, financeImports.createdAt, financeImports.id, (v) => new Date(v)),
@@ -58,13 +55,7 @@ export const financeImportRoutes: RouteDef[] = [
     const [row] = await services.db
       .select()
       .from(financeImports)
-      .where(
-        and(
-          eq(financeImports.id, params.importId),
-          eq(financeImports.burrowId, access.burrow.id),
-          ne(financeImports.kind, BANK_LINK_IMPORT),
-        ),
-      );
+      .where(and(eq(financeImports.id, params.importId), eq(financeImports.burrowId, access.burrow.id)));
     if (!row) throw notFound('Import');
     return { import: toFinanceImport(row) };
   }),
