@@ -77,6 +77,7 @@ import {
   initialHelperState,
   MAX_SEQUENCE_DEPTH,
   MISSED_SCHEDULE_GRACE_MS,
+  SIREN_MAX_RUN_SECONDS,
 } from './model.js';
 
 export * from './engine-types.js';
@@ -291,6 +292,63 @@ export class HouseAutomationEngine {
   setAlarmStatus(status: HouseAlarmStatus | null): void {
     this.explicitAlarmStatus = status;
     if (status && !status.armed) this.trackTask(this.deadlines.shutOffActiveSirens('alarm_disarmed'));
+  }
+
+  /**
+   * Sounds a configured siren for the house alarm mode through this engine's crash-surviving deadline
+   * tracker (strictly capped at `SIREN_MAX_RUN_SECONDS` = 5 minutes and permitted only while firing).
+   */
+  async soundAlarmSiren(req: {
+    deviceId: string;
+    capabilityId: string;
+    durationSeconds?: number;
+    runId?: string;
+  }): Promise<HouseActionOutcome> {
+    const status = deriveAlarmStatus(this.explicitAlarmStatus, this.capabilities, this.capabilityStates);
+    if (!status.armed || !status.firing) return 'failed';
+    const raw = req.durationSeconds ?? SIREN_MAX_RUN_SECONDS;
+    const durationSeconds = Math.min(SIREN_MAX_RUN_SECONDS, Math.max(1, Math.trunc(raw)));
+    const runId = req.runId ?? this.nextId('alm');
+    const contextId = this.registerContext(null, null);
+    const created = await this.deadlines.registerBeforeTurnOn({
+      kind: 'siren',
+      deviceId: req.deviceId,
+      capabilityId: req.capabilityId,
+      automationId: null,
+      runId,
+      durationSeconds,
+      maxCapSeconds: SIREN_MAX_RUN_SECONDS,
+    });
+    const res = await this.safeExecuteCapability({
+      deviceId: req.deviceId,
+      capabilityId: req.capabilityId,
+      command: { kind: 'turn_on' },
+      context: {
+        contextId,
+        automationId: null,
+        sequenceId: null,
+        runId,
+        version: 0,
+        stepIndex: 0,
+        deadlineAt: created.deadlineAt,
+        durationSeconds,
+      },
+    });
+    if (res.sourceContextId) {
+      this.contexts.register(res.sourceContextId, null, null, this.clock.now());
+    }
+    const cap = this.capabilities.get(capKey(req.deviceId, req.capabilityId));
+    await this.deadlines.reconcileStart(
+      created,
+      res.outcome,
+      Boolean(res.deviceEnforcedTimeLimit || cap?.deviceEnforcesTimeLimit),
+    );
+    return res.outcome;
+  }
+
+  /** Immediately switches off every active siren tracked by this engine's deadlines. */
+  async silenceAlarmSirens(): Promise<void> {
+    await this.deadlines.shutOffActiveSirens('alarm_disarmed');
   }
 
   setServerConnected(connected: boolean): void {

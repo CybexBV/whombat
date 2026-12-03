@@ -49,6 +49,12 @@ import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import {
+  HOUSE_ALARM_COMMANDS,
+  houseAlarmPersistDeadlines,
+  houseAlarmPersistState,
+  houseAlarmSet,
+} from './alarm-commands';
+import {
   HOUSE_ACTION_COMMANDS,
   HOUSE_ACTION_RETENTION_MS,
   houseAct,
@@ -74,7 +80,11 @@ import { houseServiceFor } from './service';
 
 export {
   HOUSE_ACTION_RETENTION_MS,
+  HOUSE_ALARM_COMMANDS,
   houseAct,
+  houseAlarmPersistDeadlines,
+  houseAlarmPersistState,
+  houseAlarmSet,
   houseDoor,
   housePruneActions,
   houseRecoverActions,
@@ -338,6 +348,7 @@ export const houseRemove = defineCommand({
     const nextRev = house.revision + 1;
     ctx.after(async () => {
       const svc = houseServiceFor(services);
+      svc.alarm.stopBurrow(burrowId);
       for (const s of sources) {
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
@@ -891,4 +902,5 @@ export const HOUSE_COMMANDS = [
   houseSyncSource,
   houseSetExcludedEntities,
   ...HOUSE_ACTION_COMMANDS,
+  ...HOUSE_ALARM_COMMANDS,
 ];

@@ -38,6 +38,8 @@
     "./finance/files": "./src/finance/files.ts",
     "./finance/react": "./src/finance/react.ts",
     "./finance/status": "./src/finance/status.ts",
+    "./house": "./src/house/index.ts",
+    "./house/react": "./src/house/react.ts",
     "./hosts": "./src/hosts/index.ts",
     "./hosts/react": "./src/hosts/react.ts",
     "./hosts/status": "./src/hosts/status.ts",

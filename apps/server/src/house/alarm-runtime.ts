@@ -1,0 +1,793 @@
+/**
+ * Runtime manager for Whombat House alarm mode (`HouseAlarmManager`), owned by `HouseService`.
+ *
+ * Runs one pure `HouseAlarmMachine` per house alongside a `HouseAutomationEngine` (used as the
+ * crash-surviving siren deadline controller and alarm-status port). Persists every state
+ * transition and siren deadline through the server's commit pipeline, enforces overdue siren
+ * deadlines first on restart, resumes stored `arming`/`pending`/`triggered` deadlines without
+ * resetting them to zero, and sends breakthrough alerts to people holding `alerts`.
+ */
+import {
+  alarmRuntimeToCapabilityState,
+  alarmStatusOf,
+  armCommandToMode,
+  type HouseActionBypassedSensor,
+  type HouseActionCommand,
+  type HouseActionErrorCode,
+  type HouseActionOutcome,
+  type HouseAlarmActorRef,
+  type HouseAlarmCommand,
+  type HouseAlarmConfig,
+  type HouseAlarmFiredAlert,
+  HouseAlarmMachine,
+  type HouseAlarmRuntimeState,
+  type HouseAlarmSensorInfo,
+  type HouseAlarmStartReport,
+  type HouseAlarmTimers,
+  type HouseAlarmTransition,
+  type HouseAutomationCapabilityInfo,
+  HouseAutomationEngine,
+  type HouseAutomationExecuteResult,
+  type HouseCapabilityState,
+  isAlarmSirenCapability,
+  safetyKindForCapability,
+} from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
+import { smartHomePrincipal } from '../automations/home-triggers';
+import { externalEffect } from '../commit/scope';
+import { callTarget } from '../connections/call-target';
+import {
+  catalogConnections,
+  houseAlarms,
+  houseCapabilities,
+  houseDevices,
+  houseRooms,
+  houseSources,
+} from '../db/schema/index';
+import type { Services } from '../services';
+import { assertHaWritable, houseActionErrorCodeOf } from '../things/kinds/home/ha-plan';
+import { houseAlarmPersistDeadlines, houseAlarmPersistState } from './alarm-commands';
+import { type HouseAlarmStillFetcher, sendAlarmFiredNotifications } from './alarm-notify';
+import type { HouseEngine } from './engine';
+
+export type HouseAlarmSirenExecutor = (req: {
+  burrowId: string;
+  deviceId: string;
+  capabilityId: string;
+  command: HouseActionCommand;
+}) => Promise<HouseAutomationExecuteResult>;
+
+interface SensorMetaRow {
+  deviceId: string;
+  capabilityId: string;
+  sourceId: string;
+  engine: string;
+  externalId: string;
+  entityId: string | null;
+  kind: 'binary' | 'switch';
+  meta: typeof houseCapabilities.$inferSelect.meta;
+  info: HouseAlarmSensorInfo;
+}
+
+interface BurrowAlarmSlot {
+  burrowId: string;
+  houseId: string;
+  deviceId: string;
+  capabilityId: string;
+  sourceId: string;
+  machine: HouseAlarmMachine;
+  engine: HouseAutomationEngine;
+  sensorsByKey: Map<string, SensorMetaRow>;
+  sirensByKey: Map<string, SensorMetaRow>;
+}
+
+const DEFAULT_TIMERS: HouseAlarmTimers = {
+  setTimeout(fn, ms) {
+    const handle = setTimeout(fn, ms);
+    handle.unref?.();
+    return {
+      cancel() {
+        clearTimeout(handle);
+      },
+    };
+  },
+};
+
+function capKey(deviceId: string, capabilityId: string): string {
+  return `${deviceId}:${capabilityId}`;
+}
+
+export class HouseAlarmManager {
+  readonly #slots = new Map<string, BurrowAlarmSlot>();
+  readonly #loading = new Map<string, Promise<HouseAlarmStartReport | null>>();
+  #stillFetcher: HouseAlarmStillFetcher | null = null;
+  #sirenExecutor: HouseAlarmSirenExecutor | null = null;
+  #timers: HouseAlarmTimers;
+  #closed = false;
+
+  constructor(
+    private readonly services: Services,
+    private readonly deps: {
+      engineFor: (kind: string) => HouseEngine | null;
+      onStateUpdated: (burrowId: string) => void;
+      timers?: HouseAlarmTimers;
+      stillFetcher?: HouseAlarmStillFetcher | null;
+      sirenExecutor?: HouseAlarmSirenExecutor | null;
+    },
+  ) {
+    this.#timers = deps.timers ?? DEFAULT_TIMERS;
+    this.#stillFetcher = deps.stillFetcher ?? null;
+    this.#sirenExecutor = deps.sirenExecutor ?? null;
+  }
+
+  /** Registers or clears the camera still fetcher hook (milestone 3 integration point). */
+  setStillFetcher(fetcher: HouseAlarmStillFetcher | null): void {
+    this.#stillFetcher = fetcher;
+  }
+
+  /** Tests only: overrides the siren command executor or timer scheduler. */
+  setTestHooks(hooks: { sirenExecutor?: HouseAlarmSirenExecutor | null; timers?: HouseAlarmTimers }): void {
+    if (hooks.sirenExecutor !== undefined) this.#sirenExecutor = hooks.sirenExecutor;
+    if (hooks.timers !== undefined) this.#timers = hooks.timers;
+  }
+
+  /** Current live runtime state for `burrowId` if loaded in memory, or null. */
+  runtimeStateFor(burrowId: string): HouseAlarmRuntimeState | null {
+    return this.#slots.get(burrowId)?.machine.getState() ?? null;
+  }
+
+  /** Returns the entity ids on `sourceId` that must stay in HA's base live subscription for this house's alarm. */
+  async subscribedEntityIdsForSource(houseId: string, sourceId: string): Promise<string[]> {
+    const [row] = await this.services.db
+      .select({ config: houseAlarms.config })
+      .from(houseAlarms)
+      .where(eq(houseAlarms.houseId, houseId));
+    if (!row?.config.enabled) return [];
+
+    const cfg = row.config;
+    const wantedCapIds = new Set<string>([
+      ...cfg.sensors.map((s) => s.capabilityId),
+      ...cfg.sirens.map((s) => s.capabilityId),
+      ...cfg.safetySensors.extraSensorIds,
+    ]);
+    const caps = await this.services.db
+      .select({
+        id: houseCapabilities.id,
+        kind: houseCapabilities.kind,
+        entityId: houseCapabilities.entityId,
+        meta: houseCapabilities.meta,
+      })
+      .from(houseCapabilities)
+      .where(and(eq(houseCapabilities.houseId, houseId), eq(houseCapabilities.sourceId, sourceId)));
+
+    const out: string[] = [];
+    for (const c of caps) {
+      if (!c.entityId) continue;
+      if (wantedCapIds.has(c.id)) {
+        out.push(c.entityId);
+        continue;
+      }
+      if (c.kind === 'binary') {
+        const safety = safetyKindForCapability({ kind: c.kind, deviceClass: c.meta.deviceClass });
+        if (
+          (safety === 'smoke' && cfg.safetySensors.smoke) ||
+          (safety === 'carbon_monoxide' && cfg.safetySensors.carbonMonoxide) ||
+          (safety === 'water_leak' && cfg.safetySensors.waterLeak)
+        ) {
+          out.push(c.entityId);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Loads and starts (or restarts after crash) the alarm runtime for `burrowId`. */
+  async startBurrow(burrowId: string): Promise<HouseAlarmStartReport | null> {
+    if (this.#closed) return null;
+    const inflight = this.#loading.get(burrowId);
+    if (inflight) return inflight;
+    const task = this.#startBurrowInner(burrowId).finally(() => {
+      if (this.#loading.get(burrowId) === task) this.#loading.delete(burrowId);
+    });
+    this.#loading.set(burrowId, task);
+    return task;
+  }
+
+  /** Reloads alarm configuration & sensor metadata after `house.alarm.set` or device/room edits. */
+  async reloadBurrow(burrowId: string): Promise<void> {
+    if (this.#closed) return;
+    const existing = this.#slots.get(burrowId);
+    const [row] = await this.services.db.select().from(houseAlarms).where(eq(houseAlarms.burrowId, burrowId));
+    if (!row) {
+      this.stopBurrow(burrowId);
+      return;
+    }
+    if (!existing) {
+      await this.startBurrow(burrowId);
+      return;
+    }
+
+    const { sensorsByKey, sirensByKey, sensorEntries, engineCapEntries } = await this.#loadWorldForHouse(
+      row.houseId,
+      row,
+    );
+    existing.sensorsByKey = sensorsByKey;
+    existing.sirensByKey = sirensByKey;
+    existing.engine.syncCapabilities(engineCapEntries);
+    existing.machine.syncSensors(sensorEntries);
+    existing.machine.updateConfig(row.config);
+    await existing.machine.flush();
+    await existing.engine.flush();
+  }
+
+  stopBurrow(burrowId: string): void {
+    const slot = this.#slots.get(burrowId);
+    if (!slot) return;
+    slot.machine.stop();
+    slot.engine.stop();
+    this.#slots.delete(burrowId);
+  }
+
+  close(): void {
+    this.#closed = true;
+    for (const burrowId of [...this.#slots.keys()]) {
+      this.stopBurrow(burrowId);
+    }
+  }
+
+  /** Feeds live state updates from a source (e.g. Home Assistant) into the alarm state machine. */
+  async onSourceStateChanged(
+    burrowId: string,
+    sourceId: string,
+    changedEntityIds?: readonly string[],
+  ): Promise<void> {
+    if (this.#closed) return;
+    const slot = this.#slots.get(burrowId);
+    if (!slot) return;
+    const filter = changedEntityIds?.length ? new Set(changedEntityIds) : null;
+
+    for (const row of slot.sensorsByKey.values()) {
+      if (row.sourceId !== sourceId) continue;
+      if (filter && row.entityId && !filter.has(row.entityId)) continue;
+      const engine = this.deps.engineFor(row.engine);
+      const live = engine?.stateOf(row.sourceId, {
+        externalId: row.externalId,
+        entityId: row.entityId,
+        kind: row.kind,
+        meta: row.meta,
+      });
+      if (!live) continue;
+      slot.machine.onSensorStateChange(row.deviceId, row.capabilityId, live.state);
+    }
+
+    for (const siren of slot.sirensByKey.values()) {
+      if (siren.sourceId !== sourceId) continue;
+      if (filter && siren.entityId && !filter.has(siren.entityId)) continue;
+      const engine = this.deps.engineFor(siren.engine);
+      const live = engine?.stateOf(siren.sourceId, {
+        externalId: siren.externalId,
+        entityId: siren.entityId,
+        kind: siren.kind,
+        meta: siren.meta,
+      });
+      if (!live) continue;
+      slot.engine.onStateChange({
+        deviceId: siren.deviceId,
+        capabilityId: siren.capabilityId,
+        state: live.state,
+        contextId: live.contextId,
+      });
+    }
+
+    await slot.machine.flush();
+    await slot.engine.flush();
+  }
+
+  /** Directly feeds a sensor reading (used by native engines and tests). */
+  async pushSensorState(
+    burrowId: string,
+    deviceId: string,
+    capabilityId: string,
+    state: HouseCapabilityState,
+  ): Promise<void> {
+    const slot = this.#slots.get(burrowId);
+    if (!slot) return;
+    slot.machine.onSensorStateChange(deviceId, capabilityId, state);
+    await slot.machine.flush();
+    await slot.engine.flush();
+  }
+
+  /** Executes an `arm_home`, `arm_away`, `arm_night`, or `disarm` command on this house's alarm. */
+  async applyDoorCommand(
+    burrowId: string,
+    command: HouseAlarmCommand,
+    actor: HouseAlarmActorRef,
+  ): Promise<{
+    outcome: HouseActionOutcome;
+    errorCode: HouseActionErrorCode | null;
+    state: HouseAlarmRuntimeState | null;
+    bypassedSensors: HouseActionBypassedSensor[];
+  }> {
+    if (!this.#slots.has(burrowId)) {
+      await this.startBurrow(burrowId);
+    }
+    const slot = this.#slots.get(burrowId);
+    if (!slot) {
+      return { outcome: 'failed', errorCode: 'unavailable', state: null, bypassedSensors: [] };
+    }
+
+    // Refresh sensor live states before arming so open-at-arming bypass sees fresh readings.
+    if (command !== 'disarm') {
+      const fresh: { info: HouseAlarmSensorInfo; state: HouseCapabilityState | null }[] = [];
+      for (const row of slot.sensorsByKey.values()) {
+        const engine = this.deps.engineFor(row.engine);
+        const live = engine?.stateOf(row.sourceId, {
+          externalId: row.externalId,
+          entityId: row.entityId,
+          kind: row.kind,
+          meta: row.meta,
+        });
+        fresh.push({ info: row.info, state: live?.state ?? null });
+      }
+      slot.machine.syncSensors(fresh);
+    }
+
+    if (command === 'disarm') {
+      const res = slot.machine.disarm(actor);
+      await slot.machine.flush();
+      await slot.engine.flush();
+      if (!res.ok) {
+        return {
+          outcome: 'failed',
+          errorCode: res.code,
+          state: slot.machine.getState(),
+          bypassedSensors: [],
+        };
+      }
+      return { outcome: 'done', errorCode: null, state: res.state, bypassedSensors: [] };
+    }
+
+    const mode = armCommandToMode(command);
+    const res = slot.machine.arm(mode, actor);
+    await slot.machine.flush();
+    await slot.engine.flush();
+    if (!res.ok) {
+      return { outcome: 'failed', errorCode: res.code, state: slot.machine.getState(), bypassedSensors: [] };
+    }
+    return {
+      outcome: 'done',
+      errorCode: null,
+      state: res.state,
+      bypassedSensors: res.bypassedSensors.map((s) => ({
+        deviceId: s.deviceId,
+        capabilityId: s.capabilityId,
+        name: s.name,
+        roomName: s.roomName,
+      })),
+    };
+  }
+
+  /** Tests only: triggers a clock tick on the alarm machine and siren deadline engine. */
+  async tickForTest(burrowId: string): Promise<void> {
+    const slot = this.#slots.get(burrowId);
+    if (!slot) return;
+    slot.machine.tick();
+    slot.engine.tick();
+    await slot.machine.flush();
+    await slot.engine.flush();
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Internals
+  // -------------------------------------------------------------------------------------------------------------
+
+  async #startBurrowInner(burrowId: string): Promise<HouseAlarmStartReport | null> {
+    const [row] = await this.services.db.select().from(houseAlarms).where(eq(houseAlarms.burrowId, burrowId));
+    if (!row) {
+      this.stopBurrow(burrowId);
+      return null;
+    }
+
+    this.stopBurrow(burrowId);
+
+    const { sensorsByKey, sirensByKey, sensorEntries, engineCapEntries } = await this.#loadWorldForHouse(
+      row.houseId,
+      row,
+    );
+
+    const clock = { now: () => this.services.clock().getTime() };
+    const timers = this.#timers;
+
+    const persistDeadlines = async () => {
+      if (this.#closed || this.services.schemaAccess === 'read-only') return;
+      const currentSlot = this.#slots.get(burrowId);
+      const deadlines = currentSlot ? currentSlot.engine.snapshotDeadlines() : [];
+      try {
+        const actorId = await smartHomePrincipal.ensure(this.services, burrowId);
+        await this.services.pipeline.commit(
+          houseAlarmPersistDeadlines,
+          { houseId: row.houseId, deadlines },
+          { burrowId, actorId },
+        );
+      } catch (err) {
+        this.services.log.warn(
+          { houseId: row.houseId, err: err instanceof Error ? err.message : String(err) },
+          'house alarm deadline persist failed',
+        );
+      }
+    };
+
+    const automationEngine = new HouseAutomationEngine({
+      clock,
+      timers,
+      host: {
+        executeCapabilityAction: async (req) =>
+          this.#executeSirenAction(burrowId, req.deviceId, req.capabilityId, req.command),
+        emitNotice: () => undefined,
+        onDeadlineSet: async () => {
+          await persistDeadlines();
+        },
+        onDeadlineCleared: async () => {
+          await persistDeadlines();
+        },
+      },
+    });
+
+    const persistedRuntime: HouseAlarmRuntimeState = {
+      state: row.state,
+      targetMode: row.targetMode,
+      previousArmedMode: row.previousArmedMode,
+      stateChangedAt: row.stateChangedAt.toISOString(),
+      deadlineAt: row.deadlineAt?.toISOString() ?? null,
+      bypassedSensors: row.bypassedSensors ?? [],
+      trigger: row.triggerInfo ?? null,
+      changedBy: row.changedBy ?? null,
+    };
+
+    automationEngine.syncCapabilities(engineCapEntries);
+    automationEngine.setAlarmStatus(alarmStatusOf(persistedRuntime.state));
+
+    const machine = new HouseAlarmMachine({
+      houseId: row.houseId,
+      config: row.config,
+      clock,
+      timers,
+      host: {
+        onStateChanged: async (transition: HouseAlarmTransition) => {
+          // Keep BOTH host alarm status and live alarm capability state synchronized synchronously
+          // before any siren action or async DB commit runs.
+          automationEngine.setAlarmStatus(alarmStatusOf(transition.to));
+          automationEngine.onStateChange({
+            deviceId: row.deviceId,
+            capabilityId: row.capabilityId,
+            state: alarmRuntimeToCapabilityState(transition.state),
+          });
+          await this.#persistTransition(burrowId, row.houseId, transition);
+          this.deps.onStateUpdated(burrowId);
+        },
+        onSoundSirens: async ({ sirens }) => {
+          for (const siren of sirens) {
+            await automationEngine.soundAlarmSiren({
+              deviceId: siren.deviceId,
+              capabilityId: siren.capabilityId,
+              durationSeconds: siren.durationSeconds,
+            });
+          }
+        },
+        onSilenceSirens: async () => {
+          const hadDeadline = new Set(
+            automationEngine.snapshotDeadlines().map((d) => capKey(d.deviceId, d.capabilityId)),
+          );
+          await automationEngine.silenceAlarmSirens();
+          // Also switch off every configured siren that was sounding without an active deadline.
+          const activeSlot = this.#slots.get(burrowId);
+          const cfgSirens = activeSlot?.machine.getConfig().sirens ?? [];
+          for (const siren of cfgSirens) {
+            if (hadDeadline.has(capKey(siren.deviceId, siren.capabilityId))) continue;
+            const meta = activeSlot?.sirensByKey.get(capKey(siren.deviceId, siren.capabilityId));
+            if (!meta) continue;
+            const eng = this.deps.engineFor(meta.engine);
+            const live = eng?.stateOf(meta.sourceId, {
+              externalId: meta.externalId,
+              entityId: meta.entityId,
+              kind: meta.kind,
+              meta: meta.meta,
+            });
+            if (live?.state.on === true) {
+              await this.#executeSirenAction(burrowId, siren.deviceId, siren.capabilityId, {
+                kind: 'turn_off',
+              });
+            }
+          }
+        },
+        onAlarmFired: async (alert: HouseAlarmFiredAlert) => {
+          await sendAlarmFiredNotifications(this.services, burrowId, alert, this.#stillFetcher);
+        },
+      },
+    });
+
+    const slot: BurrowAlarmSlot = {
+      burrowId,
+      houseId: row.houseId,
+      deviceId: row.deviceId,
+      capabilityId: row.capabilityId,
+      sourceId: row.sourceId,
+      machine,
+      engine: automationEngine,
+      sensorsByKey,
+      sirensByKey,
+    };
+    this.#slots.set(burrowId, slot);
+
+    // 1. Enforce any overdue siren deadlines FIRST before resuming alarm transitions.
+    await automationEngine.start({ deadlines: row.sirenDeadlines ?? [] });
+
+    // 2. Seed baseline sensor readings and restore stored alarm state & deadline without resetting to zero.
+    machine.syncSensors(sensorEntries);
+    const report = await machine.start(persistedRuntime);
+    return report;
+  }
+
+  async #persistTransition(
+    burrowId: string,
+    houseId: string,
+    transition: HouseAlarmTransition,
+  ): Promise<void> {
+    if (this.#closed || this.services.schemaAccess === 'read-only') return;
+    try {
+      const actorId = await smartHomePrincipal.ensure(this.services, burrowId);
+      await this.services.pipeline.commit(
+        houseAlarmPersistState,
+        {
+          houseId,
+          from: transition.from,
+          reason: transition.reason,
+          runtime: transition.state,
+        },
+        { burrowId, actorId },
+      );
+    } catch (err) {
+      this.services.log.warn(
+        {
+          houseId,
+          from: transition.from,
+          to: transition.to,
+          err: err instanceof Error ? err.message : String(err),
+        },
+        'house alarm state persist failed',
+      );
+    }
+  }
+
+  async #executeSirenAction(
+    burrowId: string,
+    deviceId: string,
+    capabilityId: string,
+    command: HouseActionCommand,
+  ): Promise<HouseAutomationExecuteResult> {
+    if (this.#sirenExecutor) {
+      return this.#sirenExecutor({ burrowId, deviceId, capabilityId, command });
+    }
+    try {
+      const [dev] = await this.services.db.select().from(houseDevices).where(eq(houseDevices.id, deviceId));
+      const [cap] = await this.services.db
+        .select()
+        .from(houseCapabilities)
+        .where(and(eq(houseCapabilities.id, capabilityId), eq(houseCapabilities.deviceId, deviceId)));
+      if (!dev || !cap) return { outcome: 'failed', errorCode: 'no_entity' };
+
+      const [src] = await this.services.db
+        .select()
+        .from(houseSources)
+        .where(eq(houseSources.id, dev.sourceId));
+      if (!src?.enabled || src.readOnly) return { outcome: 'failed', errorCode: 'read_only' };
+
+      const engine = this.deps.engineFor(dev.engine);
+      if (!engine) return { outcome: 'failed', errorCode: 'no_engine' };
+
+      let boundCallTarget: string | null = null;
+      if (src.engine === 'homeassistant' && src.connectionId) {
+        const [conn] = await this.services.db
+          .select()
+          .from(catalogConnections)
+          .where(eq(catalogConnections.id, src.connectionId));
+        const writable = assertHaWritable(conn);
+        boundCallTarget = callTarget(writable);
+      }
+
+      const res = await externalEffect('house.alarm.siren', () =>
+        engine.act({
+          sourceId: src.id,
+          connectionId: src.connectionId,
+          expectedCallTarget: boundCallTarget,
+          entityId: cap.entityId,
+          externalId: cap.externalId,
+          capabilityKind: cap.kind,
+          doorKind: null,
+          name: cap.name,
+          action: command,
+          isOwner: true,
+        }),
+      );
+      return {
+        outcome: res.outcome,
+        errorCode: res.errorCode,
+        sourceContextId: res.haContextId,
+      };
+    } catch (err) {
+      return { outcome: 'failed', errorCode: houseActionErrorCodeOf(err) };
+    }
+  }
+
+  async #loadWorldForHouse(
+    houseId: string,
+    alarmRow: typeof houseAlarms.$inferSelect,
+  ): Promise<{
+    sensorsByKey: Map<string, SensorMetaRow>;
+    sirensByKey: Map<string, SensorMetaRow>;
+    sensorEntries: { info: HouseAlarmSensorInfo; state: HouseCapabilityState | null }[];
+    engineCapEntries: { info: HouseAutomationCapabilityInfo; state: HouseCapabilityState }[];
+  }> {
+    const [sources, rooms, devices, caps] = await Promise.all([
+      this.services.db.select().from(houseSources).where(eq(houseSources.houseId, houseId)),
+      this.services.db.select().from(houseRooms).where(eq(houseRooms.houseId, houseId)),
+      this.services.db.select().from(houseDevices).where(eq(houseDevices.houseId, houseId)),
+      this.services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, houseId)),
+    ]);
+
+    const enabledSources = new Map(sources.filter((s) => s.enabled).map((s) => [s.id, s]));
+    const roomById = new Map(rooms.map((r) => [r.id, r]));
+    const deviceById = new Map(devices.map((d) => [d.id, d]));
+
+    // Map each roomId to its first available camera capability (hook for milestone 3 stills).
+    const cameraByRoom = new Map<string, { deviceId: string; capabilityId: string }>();
+    for (const cap of caps) {
+      if (cap.kind !== 'camera') continue;
+      const dev = deviceById.get(cap.deviceId);
+      if (!dev || dev.hidden || dev.goneAt !== null || !dev.roomId) continue;
+      if (!enabledSources.has(dev.sourceId)) continue;
+      if (!cameraByRoom.has(dev.roomId)) {
+        cameraByRoom.set(dev.roomId, { deviceId: dev.id, capabilityId: cap.id });
+      }
+    }
+
+    const sensorsByKey = new Map<string, SensorMetaRow>();
+    const sirensByKey = new Map<string, SensorMetaRow>();
+    const sensorEntries: { info: HouseAlarmSensorInfo; state: HouseCapabilityState | null }[] = [];
+    const engineCapEntries: { info: HouseAutomationCapabilityInfo; state: HouseCapabilityState }[] = [];
+
+    // Register Whombat's built-in alarm capability with the automation engine.
+    const alarmState = alarmRuntimeToCapabilityState({
+      state: alarmRow.state,
+      targetMode: alarmRow.targetMode,
+      previousArmedMode: alarmRow.previousArmedMode,
+      stateChangedAt: alarmRow.stateChangedAt.toISOString(),
+      deadlineAt: alarmRow.deadlineAt?.toISOString() ?? null,
+      bypassedSensors: alarmRow.bypassedSensors ?? [],
+      trigger: alarmRow.triggerInfo ?? null,
+      changedBy: alarmRow.changedBy ?? null,
+    });
+    engineCapEntries.push({
+      info: {
+        deviceId: alarmRow.deviceId,
+        capabilityId: alarmRow.capabilityId,
+        kind: 'alarm',
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'door',
+        ownerSetClass: true,
+        readOnly: false,
+        available: true,
+        seenWith: 'doors',
+        actedWith: 'doors',
+        deviceName: alarmRow.config.name,
+        capabilityName: alarmRow.config.name,
+        meta: {
+          deviceClass: 'alarm',
+          unit: null,
+          min: null,
+          max: null,
+          step: null,
+          doorKind: 'alarm',
+          needsCode: false,
+          supportsArmNight: true,
+          isWhombatAlarm: true,
+        },
+      },
+      state: alarmState,
+    });
+
+    for (const cap of caps) {
+      const dev = deviceById.get(cap.deviceId);
+      if (!dev || dev.hidden || dev.goneAt !== null) continue;
+      const src = enabledSources.get(dev.sourceId);
+      if (!src) continue;
+
+      const roomName = dev.roomId ? (roomById.get(dev.roomId)?.name ?? null) : null;
+      const eng = this.deps.engineFor(dev.engine);
+      const live = eng?.stateOf(dev.sourceId, {
+        externalId: cap.externalId,
+        entityId: cap.entityId,
+        kind: cap.kind,
+        meta: cap.meta,
+      });
+
+      if (cap.kind === 'binary') {
+        const cam = dev.roomId ? (cameraByRoom.get(dev.roomId) ?? null) : null;
+        const info: HouseAlarmSensorInfo = {
+          deviceId: dev.id,
+          capabilityId: cap.id,
+          kind: cap.kind,
+          name: cap.name,
+          roomId: dev.roomId,
+          roomName,
+          deviceClass: cap.meta.deviceClass ?? null,
+          ...(cam ? { cameraDeviceId: cam.deviceId, cameraCapabilityId: cam.capabilityId } : {}),
+        };
+        sensorsByKey.set(capKey(dev.id, cap.id), {
+          deviceId: dev.id,
+          capabilityId: cap.id,
+          sourceId: dev.sourceId,
+          engine: dev.engine,
+          externalId: cap.externalId,
+          entityId: cap.entityId,
+          kind: 'binary',
+          meta: cap.meta,
+          info,
+        });
+        sensorEntries.push({ info, state: live?.state ?? null });
+      } else if (
+        !cap.readOnly &&
+        !src.readOnly &&
+        isAlarmSirenCapability({ entityId: cap.entityId, meta: cap.meta })
+      ) {
+        const info: HouseAlarmSensorInfo = {
+          deviceId: dev.id,
+          capabilityId: cap.id,
+          kind: cap.kind,
+          name: cap.name,
+          roomId: dev.roomId,
+          roomName,
+          deviceClass: cap.meta.deviceClass ?? null,
+        };
+        sirensByKey.set(capKey(dev.id, cap.id), {
+          deviceId: dev.id,
+          capabilityId: cap.id,
+          sourceId: dev.sourceId,
+          engine: dev.engine,
+          externalId: cap.externalId,
+          entityId: cap.entityId,
+          kind: 'switch',
+          meta: cap.meta,
+          info,
+        });
+        engineCapEntries.push({
+          info: {
+            deviceId: dev.id,
+            capabilityId: cap.id,
+            kind: cap.kind,
+            engine: dev.engine,
+            placement: dev.placement,
+            deviceClass: dev.deviceClass,
+            ownerSetClass: dev.ownerSetClass,
+            readOnly: false,
+            available: !dev.ambiguous && dev.missingSince === null && (live?.state.available ?? true),
+            seenWith: 'see',
+            actedWith: 'owner',
+            deviceName: dev.name,
+            capabilityName: cap.name,
+            roomName,
+            entityId: cap.entityId,
+            isSiren: true,
+            meta: cap.meta,
+          },
+          state: live?.state ?? { available: true, stale: false, lastChanged: null, on: false },
+        });
+      }
+    }
+
+    return { sensorsByKey, sirensByKey, sensorEntries, engineCapEntries };
+  }
+}
+
+export type HouseAlarmManagerConfig = HouseAlarmConfig;

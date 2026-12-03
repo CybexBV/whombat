@@ -88,6 +88,7 @@ import { DEPLOY_MCP_TOOLS } from './mcp-deploy.js';
 import { FEEDBACK_MCP_TOOLS } from './mcp-feedback.js';
 import { FINANCE_MCP_TOOLS } from './mcp-finance.js';
 import { GUIDE_MCP_TOOLS } from './mcp-guides.js';
+import { HOUSE_ALARM_MCP_TOOLS } from './mcp-house-alarm.js';
 import { NEWS_MCP_TOOLS } from './mcp-news.js';
 import { ONE_MCP_TOOLS } from './mcp-one.js';
 import { PAGES_MCP_TOOLS } from './mcp-pages.js';
@@ -1025,6 +1026,8 @@ export const MCP_TOOLS = {
   ...ONE_MCP_TOOLS,
   // A change made outside connection_call, for Done recently (0.91, CT-402; Whombat home-redesign.md HR-03): every agent.
   ...CHANGE_MCP_TOOLS,
+  // Whombat House alarm mode (provisional session minor 52): status and arming only (never disarming).
+  ...HOUSE_ALARM_MCP_TOOLS,
 } as const;
 
 export type McpToolName = keyof typeof MCP_TOOLS;

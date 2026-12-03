@@ -233,7 +233,7 @@ function buildCapabilityMeta(input: {
 }): HouseCapabilityMeta {
   const a = input.state?.a ?? {};
   const caps = input.capabilities ?? {};
-  const dc = input.deviceClass ?? str(a.device_class);
+  const dc = input.deviceClass ?? str(a.device_class) ?? (input.domain === 'siren' ? 'siren' : null);
   const unit = input.unit ?? str(a.unit_of_measurement);
   const features = num(a.supported_features) ?? 0;
   const rawColorModes = Array.isArray(a.supported_color_modes)
@@ -298,6 +298,9 @@ function buildCapabilityMeta(input: {
 
   if (input.kind === 'lock' || input.kind === 'alarm') {
     meta.needsCode = Boolean(str(a.code_format));
+  }
+  if (input.kind === 'alarm' && features & 4) {
+    meta.supportsArmNight = true;
   }
 
   if (input.domain === 'select' || input.domain === 'input_select') {

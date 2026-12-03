@@ -268,7 +268,10 @@ export function checkCapabilityActionAllowed(
     if (command.kind === 'door' && command.command === 'disarm') {
       return { allowed: false, code: 'disarm_not_allowed' };
     }
-    if (command.kind !== 'door' || (command.command !== 'arm_home' && command.command !== 'arm_away')) {
+    if (
+      command.kind !== 'door' ||
+      (command.command !== 'arm_home' && command.command !== 'arm_away' && command.command !== 'arm_night')
+    ) {
       return { allowed: false, code: 'command_not_allowed' };
     }
     if (cap.meta.needsCode) return { allowed: false, code: 'needs_code' };
@@ -594,7 +597,12 @@ export function isHouseActionIdempotent(
     return false;
   }
   if (command.kind === 'door') {
-    return command.command === 'lock' || command.command === 'arm_home' || command.command === 'arm_away';
+    return (
+      command.command === 'lock' ||
+      command.command === 'arm_home' ||
+      command.command === 'arm_away' ||
+      command.command === 'arm_night'
+    );
   }
   if (command.kind === 'turn_on') {
     if (capabilityKind === 'valve' || opts?.isSiren) return false;

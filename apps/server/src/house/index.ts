@@ -314,11 +314,12 @@ export function startHouseService(services: Services): void {
     );
   });
 
-  // Attach live bridges for any existing houses and run an initial startup registry sync.
+  // Attach live bridges for any existing houses, recover alarm state/siren deadlines, and run startup sync.
   void (async () => {
     const existing = await services.db.select({ burrowId: houses.burrowId }).from(houses);
     for (const h of existing) {
       await svc.refreshBurrow(h.burrowId);
+      await svc.alarm.startBurrow(h.burrowId);
     }
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
@@ -372,6 +373,11 @@ export function closeHouseService(services: Services): void {
 }
 
 export * from './access';
+export * from './alarm-commands';
+export * from './alarm-notify';
+export * from './alarm-reads';
+export * from './alarm-runtime';
+export * from './alarm-tools';
 export * from './commands';
 export * from './engine';
 export * from './ha-bridge';

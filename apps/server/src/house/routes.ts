@@ -5,12 +5,20 @@
  * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op.
  */
 import { api } from '@whombat/core';
+import { ownerOnlyError } from '../domain/people-on-whombat';
 import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
-import { protocolKnowsHouse, requireHouseOwner } from './access';
+import {
+  houseViewerWithPermissions,
+  protocolKnowsHouse,
+  protocolKnowsHouseAlarm,
+  requireHouseOwner,
+} from './access';
+import { readHouseAlarmSettings } from './alarm-reads';
 import {
   discoverConnectionsForHouse,
   houseAct,
+  houseAlarmSet,
   houseDevicesSet,
   houseDoor,
   houseForYouSet,
@@ -72,7 +80,8 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house.door, async ({ services, access, body, protocolMinor }) => {
     if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
-    await requireHouseOwner(services.db, access);
+    const viewer = await houseViewerWithPermissions(services.db, access.burrow.id, access.principal.id);
+    if (!viewer) throw ownerOnlyError('House is for the owner of this Whombat only.');
     return ok(
       await services.pipeline.commit(houseDoor, body, {
         burrowId: access.burrow.id,
@@ -203,5 +212,21 @@ export const houseRoutes: RouteDef[] = [
         actorId: access.principal.id,
       }),
     );
+  }),
+
+  route(api.house['alarm.get'], async ({ services, access, protocolMinor }) => {
+    return readHouseAlarmSettings(services, access, protocolMinor);
+  }),
+
+  route(api.house['alarm.set'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseAlarm(protocolMinor)) throw notFound('House alarm');
+    await requireHouseOwner(services.db, access);
+    ok(
+      await services.pipeline.commit(houseAlarmSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+    return readHouseAlarmSettings(services, access, protocolMinor);
   }),
 ];

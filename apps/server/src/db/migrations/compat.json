@@ -495,6 +495,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House (docs/decisions/house.md): new tables for the household (houses, house_sources, house_groups, house_rooms, house_devices, house_capabilities, house_for_you, house_people_map, house_permissions, house_actions). Live device state never enters these tables. The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0089_house_alarm": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House alarm mode (docs/decisions/house-alarm.md): new house_alarms table storing one alarm mode per house (owner configuration, persisted alarm state and deadlines, and crash-surviving siren deadlines). The release before it never reads or writes this table. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

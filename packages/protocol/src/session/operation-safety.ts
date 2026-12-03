@@ -1035,6 +1035,9 @@ const TABLE = {
   'house.rooms.set': RECEIPT,
   'house.devices.set': RECEIPT,
   'house.people.set': RECEIPT,
+  // Whombat House alarm mode (provisional session minor 52): owner settings ops; arming/disarming uses `house.door`.
+  'house.alarm.get': READ,
+  'house.alarm.set': RECEIPT,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

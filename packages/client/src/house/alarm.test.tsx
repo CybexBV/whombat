@@ -1,0 +1,316 @@
+// @vitest-environment jsdom
+import { QueryClient } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { type HouseAlarmSettingsResponse, newId } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
+import { HOUSE_ALARM_MINOR } from '@whombat/protocol/session';
+import type { ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../http/errors';
+import { endpointKey } from '../query/keys';
+import { WhombatClientProvider } from '../react/context';
+import { fakeClient } from '../test/session';
+import {
+  alarmActionKey,
+  alarmErrorKey,
+  alarmRemainingSeconds,
+  alarmSensorIdsForMode,
+  alarmStateKey,
+  findAlarmDoor,
+  houseAlarmSettingsAvailable,
+  houseAlarmWords,
+  isAlarmDisarmCommand,
+} from './index';
+import { useHouseAlarmCommand, useHouseAlarmSave, useHouseAlarmSettings } from './react';
+
+const BURROW = 'burrow-hq';
+const HOUSE_ID = newId('house');
+const ALARM_DEV_ID = newId('houseDevice');
+const ALARM_CAP_ID = newId('houseCapability');
+const SENSOR_DEV_ID = newId('houseDevice');
+const SENSOR_CAP_ID = newId('houseCapability');
+
+function sampleSettings(): HouseAlarmSettingsResponse {
+  return {
+    houseId: HOUSE_ID,
+    deviceId: ALARM_DEV_ID,
+    capabilityId: ALARM_CAP_ID,
+    revision: 1,
+    config: {
+      enabled: true,
+      name: 'House alarm',
+      sensors: [
+        {
+          deviceId: SENSOR_DEV_ID,
+          capabilityId: SENSOR_CAP_ID,
+          modes: ['armed_away', 'armed_night'],
+          instant: false,
+        },
+      ],
+      sirens: [],
+      exitDelaySeconds: { armed_home: 0, armed_away: 30, armed_night: 0 },
+      entryDelaySeconds: { armed_home: 30, armed_away: 30, armed_night: 15 },
+      triggerDurationSeconds: 300,
+      disarmAfterTrigger: false,
+      safetySensors: { smoke: true, carbonMonoxide: true, waterLeak: true, extraSensorIds: [] },
+      notifyPrincipalIds: null,
+    },
+    runtime: {
+      state: 'disarmed',
+      targetMode: null,
+      previousArmedMode: null,
+      stateChangedAt: '2026-12-03T10:00:00.000Z',
+      deadlineAt: null,
+      bypassedSensors: [],
+      trigger: null,
+      changedBy: null,
+    },
+    sensorOptions: [
+      {
+        deviceId: SENSOR_DEV_ID,
+        capabilityId: SENSOR_CAP_ID,
+        deviceName: 'Front door',
+        name: 'Front door',
+        roomId: null,
+        roomName: 'Hallway',
+        deviceClass: 'door',
+        engine: 'homeassistant',
+        safetyKind: null,
+        available: true,
+        active: false,
+      },
+    ],
+    sirenOptions: [],
+    recipientOptions: [],
+  };
+}
+
+function seedMe(queryClient: QueryClient, role: 'owner' | 'member') {
+  const meId = newId('principal');
+  queryClient.setQueryData(endpointKey(api.me.get, {}), {
+    account: { id: newId('account'), email: 'mara@example.com', name: 'Mara' },
+    memberships: [
+      {
+        burrowId: newId('burrow'),
+        burrowSlug: BURROW,
+        burrowName: 'Home',
+        principalId: meId,
+        role,
+        ...(role === 'member' ? { access: 'use' as const, admin: false } : {}),
+      },
+    ],
+  });
+}
+
+describe('house alarm pure helpers and EN/NL i18n copy', () => {
+  it('checks minor gating, locates built-in alarm door, computes countdown, and maps error codes', () => {
+    expect(
+      houseAlarmSettingsAvailable({ protocol: { major: 5, minor: HOUSE_ALARM_MINOR - 1 }, owner: true }),
+    ).toBe(false);
+    expect(
+      houseAlarmSettingsAvailable({ protocol: { major: 5, minor: HOUSE_ALARM_MINOR }, owner: false }),
+    ).toBe(false);
+    expect(
+      houseAlarmSettingsAvailable({ protocol: { major: 5, minor: HOUSE_ALARM_MINOR }, owner: true }),
+    ).toBe(true);
+
+    const door = findAlarmDoor({
+      doors: [
+        {
+          deviceId: ALARM_DEV_ID,
+          capabilityId: ALARM_CAP_ID,
+          name: 'House alarm',
+          roomName: null,
+          doorKind: 'alarm',
+          isWhombatAlarm: true,
+          open: false,
+          locked: null,
+          alarmState: 'disarmed',
+          available: true,
+          readOnly: false,
+          needsCode: false,
+          actions: [
+            { kind: 'arm_home', asksFirst: false },
+            { kind: 'arm_away', asksFirst: false },
+            { kind: 'arm_night', asksFirst: false },
+            { kind: 'disarm', asksFirst: true },
+          ],
+        },
+      ],
+    });
+    expect(door?.deviceId).toBe(ALARM_DEV_ID);
+    expect(alarmRemainingSeconds('2026-12-03T10:00:30.000Z', Date.parse('2026-12-03T10:00:11.400Z'))).toBe(
+      19,
+    );
+    expect(alarmRemainingSeconds(null, Date.now())).toBeNull();
+    expect(isAlarmDisarmCommand('disarm')).toBe(true);
+    expect(isAlarmDisarmCommand('arm_away')).toBe(false);
+    expect(alarmStateKey('armed_night')).toBe('houseAlarm.states.armed_night');
+    expect(alarmActionKey('arm_night')).toBe('houseAlarm.actions.arm_night');
+    expect(alarmSensorIdsForMode(sampleSettings().config, 'armed_night')).toEqual([SENSOR_CAP_ID]);
+    expect(alarmSensorIdsForMode(sampleSettings().config, 'armed_home')).toEqual([]);
+
+    const apiErr = new ApiError(
+      400,
+      'bad_request',
+      'Invalid sensor',
+      {},
+      'house.alarm.set',
+      {},
+      {
+        code: 'invalid_sensor',
+      },
+    );
+    expect(alarmErrorKey(apiErr)).toBe('houseAlarm.errors.invalid_sensor');
+    expect(alarmErrorKey(new Error('network'))).toBe('houseAlarm.errors.failed');
+  });
+
+  it('resolves EN and NL translations cleanly', () => {
+    const en = houseAlarmWords('en');
+    const nl = houseAlarmWords('nl');
+    expect(en.states.armed_away).toBe('Armed away');
+    expect(nl.states.armed_away).toBe('Ingeschakeld weg');
+    expect(en.confirmDisarm.title).toContain('Disarm');
+    expect(nl.confirmDisarm.title).toContain('uitschakelen');
+    expect(en.bypassed(1, { names: 'Kitchen window' })).toContain('Kitchen window');
+    expect(nl.bypassed(2, { names: 'Keukenraam, Voordeur' })).toContain('Keukenraam');
+  });
+});
+
+async function openSession(client: ReturnType<typeof fakeClient>) {
+  if (client.session.state().status === 'open') return;
+  await new Promise<void>((resolve) => {
+    const off = client.session.onState((s) => {
+      if (s.status === 'open') {
+        off();
+        resolve();
+      }
+    });
+    client.session.connect();
+  });
+}
+
+describe('house alarm React hooks', () => {
+  it('gates useHouseAlarmSettings on minor 52 and owner role', async () => {
+    const alarmUrls: string[] = [];
+    const fetchFn = vi.fn(async (url: string) => {
+      if (String(url).includes('/house/alarm')) alarmUrls.push(String(url));
+      return new Response(JSON.stringify(sampleSettings()), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    // 1. Below HOUSE_ALARM_MINOR: does not fetch alarm settings.
+    const olderClient = fakeClient(fetchFn, { fake: { protocolMinor: HOUSE_ALARM_MINOR - 1 } });
+    await openSession(olderClient);
+    const qcOld = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    seedMe(qcOld, 'owner');
+    const wrapOld = ({ children }: { children: ReactNode }) => (
+      <WhombatClientProvider client={olderClient} queryClient={qcOld} connect={false}>
+        {children}
+      </WhombatClientProvider>
+    );
+    const oldHook = renderHook(() => useHouseAlarmSettings(BURROW), { wrapper: wrapOld });
+    expect(oldHook.result.current.available).toBe(false);
+    expect(alarmUrls).toEqual([]);
+
+    // 2. Member on minor 52: does not fetch owner settings.
+    const memberClient = fakeClient(fetchFn, { fake: { protocolMinor: HOUSE_ALARM_MINOR } });
+    await openSession(memberClient);
+    const qcMember = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    seedMe(qcMember, 'member');
+    const wrapMember = ({ children }: { children: ReactNode }) => (
+      <WhombatClientProvider client={memberClient} queryClient={qcMember} connect={false}>
+        {children}
+      </WhombatClientProvider>
+    );
+    const memberHook = renderHook(() => useHouseAlarmSettings(BURROW), { wrapper: wrapMember });
+    expect(memberHook.result.current.available).toBe(false);
+    expect(alarmUrls).toEqual([]);
+
+    // 3. Owner on minor 52: loads alarm settings cleanly.
+    const ownerClient = fakeClient(fetchFn, { fake: { protocolMinor: HOUSE_ALARM_MINOR } });
+    await openSession(ownerClient);
+    const qcOwner = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    seedMe(qcOwner, 'owner');
+    const wrapOwner = ({ children }: { children: ReactNode }) => (
+      <WhombatClientProvider client={ownerClient} queryClient={qcOwner} connect={false}>
+        {children}
+      </WhombatClientProvider>
+    );
+    const ownerHook = renderHook(() => useHouseAlarmSettings(BURROW), { wrapper: wrapOwner });
+    expect(ownerHook.result.current.available).toBe(true);
+    await waitFor(() => expect(ownerHook.result.current.data?.houseId).toBe(HOUSE_ID));
+    expect(alarmUrls).toHaveLength(1);
+  });
+
+  it('saves settings via house.alarm.set and sends arm/disarm via house.door without retry', async () => {
+    const requests: Array<{ url: string; method: string; body: unknown }> = [];
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      requests.push({ url: String(url), method: init?.method ?? 'GET', body });
+      if (String(url).includes('/house/alarm')) {
+        return new Response(JSON.stringify({ ...sampleSettings(), revision: 2 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          actionId: newId('houseAction'),
+          outcome: 'done',
+          bypassedSensors: [
+            { deviceId: SENSOR_DEV_ID, capabilityId: SENSOR_CAP_ID, name: 'Front door', roomName: 'Hallway' },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    const client = fakeClient(fetchFn, { fake: { protocolMinor: HOUSE_ALARM_MINOR } });
+    await openSession(client);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    seedMe(qc, 'owner');
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WhombatClientProvider client={client} queryClient={qc} connect={false}>
+        {children}
+      </WhombatClientProvider>
+    );
+
+    const saveHook = renderHook(() => useHouseAlarmSave(BURROW), { wrapper });
+    await act(async () => {
+      const res = await saveHook.result.current.mutateAsync({
+        revision: 1,
+        config: sampleSettings().config,
+      });
+      expect(res.status).toBe('ok');
+      if (res.status === 'ok') expect(res.data.revision).toBe(2);
+    });
+
+    const cached = qc.getQueryData<HouseAlarmSettingsResponse>(
+      endpointKey(api.house['alarm.get'], { params: { burrow: BURROW } }),
+    );
+    expect(cached?.revision).toBe(2);
+
+    const cmdHook = renderHook(() => useHouseAlarmCommand(BURROW), { wrapper });
+    await act(async () => {
+      const res = await cmdHook.result.current.mutateAsync({
+        deviceId: ALARM_DEV_ID,
+        capabilityId: ALARM_CAP_ID,
+        command: 'arm_away',
+      });
+      expect(res.status).toBe('ok');
+      if (res.status === 'ok') {
+        expect(res.data.bypassedSensors?.[0]?.name).toBe('Front door');
+      }
+    });
+
+    expect(requests.at(-1)?.url).toContain('/house/door');
+    expect(requests.at(-1)?.body).toEqual({
+      deviceId: ALARM_DEV_ID,
+      capabilityId: ALARM_CAP_ID,
+      action: { kind: 'door', command: 'arm_away' },
+    });
+  });
+});

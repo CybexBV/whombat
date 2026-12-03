@@ -1,0 +1,445 @@
+/**
+ * Commit-pipeline commands for Whombat House alarm mode:
+ * - `house.alarm.set`: owner configures alarm sensors, delays, sirens, recipients, and 24-hour safety toggles.
+ * - `house.alarm.persist_state`: smart-home signer persists state machine transitions and writes signed audit events.
+ * - `house.alarm.persist_deadlines`: smart-home signer persists active crash-surviving siren deadlines.
+ */
+import {
+  HouseAlarmConfig,
+  HouseAlarmRuntimeState,
+  type HouseAlarmTransitionReason,
+  type HouseAutomationDeadline,
+  isAlarmSirenCapability,
+  newId,
+  normalizeHousePermissions,
+} from '@whombat/core';
+import { and, eq, inArray } from 'drizzle-orm';
+import { z } from 'zod';
+import { smartHomePrincipal } from '../automations/home-triggers';
+import { type ApplyContext, defineCommand } from '../commit/types';
+import type { Tx } from '../db/client';
+import {
+  houseAlarms,
+  houseCapabilities,
+  houseDevices,
+  housePermissions,
+  houses,
+  principals,
+} from '../db/schema/index';
+import { ownerOnlyError } from '../domain/people-on-whombat';
+import { thePerson } from '../domain/the-person';
+import { ApiError, notFound } from '../lib/errors';
+import { loadPrincipalRow } from '../read/principals';
+import { houseServiceFor } from './service';
+
+async function requireOwnerActor(tx: Tx, ctx: ApplyContext): Promise<string> {
+  const owner = await thePerson(tx, ctx.burrow.id);
+  if (!owner || ctx.actor.kind !== 'person' || ctx.actor.id !== owner.id) {
+    throw ownerOnlyError('Alarm settings are for the owner of this Whombat only.');
+  }
+  return owner.id;
+}
+
+async function requireSmartHomeSigner(tx: Tx, actorId: string): Promise<void> {
+  const row = await loadPrincipalRow(tx, actorId);
+  if (!smartHomePrincipal.is(row)) {
+    throw new ApiError('forbidden', 'Only Whombat’s smart home signer persists house alarm state.', {
+      details: { code: 'not_allowed' },
+    });
+  }
+}
+
+const TRANSITION_REASON = z.enum([
+  'armed',
+  'arming_started',
+  'arming_completed',
+  'disarmed',
+  'sensor_pending',
+  'sensor_triggered',
+  'safety_triggered',
+  'entry_delay_expired',
+  'trigger_expired',
+  'bypass_cleared',
+  'disabled',
+]);
+
+function modeWords(mode: string | null | undefined): string {
+  switch (mode) {
+    case 'armed_home':
+      return 'armed home';
+    case 'armed_away':
+      return 'armed away';
+    case 'armed_night':
+      return 'armed night';
+    default:
+      return 'armed';
+  }
+}
+
+function alarmAuditText(
+  alarmName: string,
+  reason: HouseAlarmTransitionReason,
+  runtime: z.output<typeof HouseAlarmRuntimeState>,
+): string | null {
+  switch (reason) {
+    case 'arming_started':
+      return `${alarmName} arming (${modeWords(runtime.targetMode)})`;
+    case 'armed':
+    case 'arming_completed':
+      return `${alarmName} ${modeWords(runtime.state)}`;
+    case 'disarmed':
+      return `${alarmName} disarmed`;
+    case 'sensor_pending': {
+      const s = runtime.trigger?.sensorName ?? 'A sensor';
+      const r = runtime.trigger?.roomName ? ` in ${runtime.trigger.roomName}` : '';
+      return `${alarmName} entry delay started by ${s}${r}`;
+    }
+    case 'sensor_triggered':
+    case 'entry_delay_expired': {
+      const s = runtime.trigger?.sensorName ?? 'A sensor';
+      const r = runtime.trigger?.roomName ? ` in ${runtime.trigger.roomName}` : '';
+      return `${alarmName} triggered by ${s}${r}`;
+    }
+    case 'safety_triggered': {
+      const s = runtime.trigger?.sensorName ?? 'A safety sensor';
+      const r = runtime.trigger?.roomName ? ` in ${runtime.trigger.roomName}` : '';
+      return `${alarmName} triggered by ${s}${r}`;
+    }
+    case 'trigger_expired':
+      return `${alarmName} trigger ended (${runtime.state === 'disarmed' ? 'disarmed' : modeWords(runtime.state)})`;
+    case 'disabled':
+      return `${alarmName} disabled`;
+    case 'bypass_cleared':
+      return null;
+  }
+}
+
+/** Owner updates Whombat's house alarm mode configuration. */
+export const houseAlarmSet = defineCommand({
+  name: 'house.alarm.set',
+  schema: z.object({
+    revision: z.number().int().min(0).optional(),
+    config: HouseAlarmConfig,
+  }),
+  async apply(tx, ctx, input) {
+    await requireOwnerActor(tx, ctx);
+    const [house] = await tx.select().from(houses).where(eq(houses.burrowId, ctx.burrow.id));
+    if (!house) throw notFound('House');
+
+    const [existing] = await tx.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id));
+    const currentRevision = existing?.revision ?? 0;
+    if (input.revision !== undefined && input.revision !== currentRevision) {
+      throw new ApiError('conflict', 'Alarm settings changed meanwhile; reload and try again.', {
+        details: { code: 'stale' },
+      });
+    }
+
+    // Validate configured sensors and extra 24-hour safety sensors exist and are binary capabilities.
+    const sensorCapIds = [
+      ...new Set([
+        ...input.config.sensors.map((s) => s.capabilityId),
+        ...input.config.safetySensors.extraSensorIds,
+      ]),
+    ];
+    if (sensorCapIds.length > 0) {
+      const capRows = await tx
+        .select({
+          id: houseCapabilities.id,
+          deviceId: houseCapabilities.deviceId,
+          kind: houseCapabilities.kind,
+        })
+        .from(houseCapabilities)
+        .innerJoin(houseDevices, eq(houseDevices.id, houseCapabilities.deviceId))
+        .where(and(eq(houseCapabilities.houseId, house.id), inArray(houseCapabilities.id, sensorCapIds)));
+      const capById = new Map(capRows.map((c) => [c.id, c]));
+      for (const sensor of input.config.sensors) {
+        const found = capById.get(sensor.capabilityId);
+        if (!found || found.deviceId !== sensor.deviceId || found.kind !== 'binary') {
+          throw new ApiError('bad_request', 'Choose binary sensors that belong to this house.', {
+            details: { code: 'invalid_sensor' },
+          });
+        }
+      }
+      for (const extraId of input.config.safetySensors.extraSensorIds) {
+        const found = capById.get(extraId);
+        if (found?.kind !== 'binary') {
+          throw new ApiError('bad_request', 'Choose binary safety sensors that belong to this house.', {
+            details: { code: 'invalid_sensor' },
+          });
+        }
+      }
+    }
+
+    // Validate configured sirens exist in this house and are siren capabilities.
+    const sirenCapIds = [...new Set(input.config.sirens.map((s) => s.capabilityId))];
+    if (sirenCapIds.length > 0) {
+      const capRows = await tx
+        .select({
+          id: houseCapabilities.id,
+          deviceId: houseCapabilities.deviceId,
+          meta: houseCapabilities.meta,
+          readOnly: houseCapabilities.readOnly,
+        })
+        .from(houseCapabilities)
+        .where(and(eq(houseCapabilities.houseId, house.id), inArray(houseCapabilities.id, sirenCapIds)));
+      const capById = new Map(capRows.map((c) => [c.id, c]));
+      for (const siren of input.config.sirens) {
+        const found = capById.get(siren.capabilityId);
+        if (
+          !found ||
+          found.deviceId !== siren.deviceId ||
+          found.readOnly ||
+          !isAlarmSirenCapability({ entityId: found.entityId, meta: found.meta })
+        ) {
+          throw new ApiError('bad_request', 'Choose writable siren devices that belong to this house.', {
+            details: { code: 'invalid_siren' },
+          });
+        }
+      }
+    }
+
+    // Validate configured notification recipients are people in this house who hold `alerts` permission.
+    if (input.config.notifyPrincipalIds && input.config.notifyPrincipalIds.length > 0) {
+      const ids = [...new Set(input.config.notifyPrincipalIds)];
+      const owner = await thePerson(tx, ctx.burrow.id);
+      const found = await tx
+        .select({
+          id: principals.id,
+          memberAccess: principals.memberAccess,
+          system: principals.system,
+        })
+        .from(principals)
+        .where(
+          and(
+            eq(principals.burrowId, ctx.burrow.id),
+            eq(principals.kind, 'person'),
+            inArray(principals.id, ids),
+          ),
+        );
+      if (found.length !== ids.length) {
+        throw new ApiError('bad_request', 'Choose people from this household with Alerts permission.', {
+          details: { code: 'invalid_recipient' },
+        });
+      }
+      const permRows = await tx
+        .select({
+          principalId: housePermissions.principalId,
+          permissions: housePermissions.permissions,
+        })
+        .from(housePermissions)
+        .where(and(eq(housePermissions.houseId, house.id), inArray(housePermissions.principalId, ids)));
+      const permById = new Map(
+        permRows.map((r) => [r.principalId, normalizeHousePermissions(r.permissions)]),
+      );
+      for (const p of found) {
+        if (p.system !== null) {
+          throw new ApiError('bad_request', 'Choose people from this household with Alerts permission.', {
+            details: { code: 'invalid_recipient' },
+          });
+        }
+        const isOwner = owner?.id === p.id && p.memberAccess === null;
+        if (!isOwner) {
+          const perms = permById.get(p.id);
+          if (p.memberAccess === null || !perms?.see || !perms.alerts) {
+            throw new ApiError('bad_request', 'Choose people from this household with Alerts permission.', {
+              details: { code: 'invalid_recipient' },
+            });
+          }
+        }
+      }
+    }
+
+    const enabledChanged = (existing?.config.enabled ?? false) !== input.config.enabled;
+    const nameChanged = (existing?.config.name ?? 'Alarm') !== input.config.name;
+    const disabling = !input.config.enabled && (existing?.state ?? 'disarmed') !== 'disarmed';
+
+    let deviceId: string;
+    let capabilityId: string;
+    let nextRevision: number;
+    if (!existing) {
+      deviceId = newId('houseDevice');
+      capabilityId = newId('houseCapability');
+      const sourceId = newId('houseSource');
+      nextRevision = 1;
+      await tx.insert(houseAlarms).values({
+        houseId: house.id,
+        burrowId: ctx.burrow.id,
+        deviceId,
+        capabilityId,
+        sourceId,
+        revision: nextRevision,
+        config: input.config,
+        state: 'disarmed',
+        targetMode: null,
+        previousArmedMode: null,
+        stateChangedAt: ctx.now,
+        deadlineAt: null,
+        bypassedSensors: [],
+        triggerInfo: null,
+        changedBy: null,
+        sirenDeadlines: [],
+        createdAt: ctx.now,
+        updatedAt: ctx.now,
+      });
+    } else {
+      deviceId = existing.deviceId;
+      capabilityId = existing.capabilityId;
+      nextRevision = existing.revision + 1;
+      await tx
+        .update(houseAlarms)
+        .set({
+          revision: nextRevision,
+          config: input.config,
+          ...(disabling
+            ? {
+                state: 'disarmed',
+                targetMode: null,
+                previousArmedMode: null,
+                stateChangedAt: ctx.now,
+                deadlineAt: null,
+                bypassedSensors: [],
+                triggerInfo: null,
+                changedBy: null,
+              }
+            : {}),
+          updatedAt: ctx.now,
+        })
+        .where(eq(houseAlarms.houseId, house.id));
+    }
+
+    let nextHouseRevision = house.revision;
+    if (enabledChanged || nameChanged) {
+      nextHouseRevision = house.revision + 1;
+      await tx
+        .update(houses)
+        .set({ revision: nextHouseRevision, updatedAt: ctx.now })
+        .where(eq(houses.id, house.id));
+    }
+
+    const auditText = enabledChanged
+      ? input.config.enabled
+        ? `Enabled alarm mode “${input.config.name}”`
+        : `Disabled alarm mode “${input.config.name}”`
+      : `Updated alarm settings for “${input.config.name}”`;
+
+    await ctx.emit({
+      type: 'house.alarm_configured',
+      kind: 'System',
+      text: auditText,
+      where: 'House',
+      payload: {
+        houseId: house.id,
+        deviceId,
+        capabilityId,
+        enabled: input.config.enabled,
+        sensorCount: input.config.sensors.length,
+        sirenCount: input.config.sirens.length,
+      },
+    });
+
+    const services = ctx.services;
+    const burrowId = ctx.burrow.id;
+    const houseId = house.id;
+    const structuralChange = enabledChanged || nameChanged;
+    ctx.after(async () => {
+      const svc = houseServiceFor(services);
+      await svc.alarm.reloadBurrow(burrowId);
+      await svc.refreshBurrow(burrowId);
+      if (structuralChange) svc.emitReset(burrowId, nextHouseRevision, houseId);
+      else svc.scheduleUpdate(burrowId, { immediate: true });
+    });
+
+    return { houseId: house.id, deviceId, capabilityId, revision: nextRevision };
+  },
+});
+
+/** Internal commit command persisting state machine transitions and writing signed audit events. */
+export const houseAlarmPersistState = defineCommand({
+  name: 'house.alarm.persist_state',
+  schema: z.object({
+    houseId: z.string().min(1).max(64),
+    from: z.string().min(1).max(40),
+    reason: TRANSITION_REASON,
+    runtime: HouseAlarmRuntimeState,
+  }),
+  async apply(tx, ctx, input) {
+    await requireSmartHomeSigner(tx, ctx.actor.id);
+    const [existing] = await tx
+      .select()
+      .from(houseAlarms)
+      .where(and(eq(houseAlarms.houseId, input.houseId), eq(houseAlarms.burrowId, ctx.burrow.id)));
+    if (!existing) return { persisted: false };
+
+    await tx
+      .update(houseAlarms)
+      .set({
+        state: input.runtime.state,
+        targetMode: input.runtime.targetMode,
+        previousArmedMode: input.runtime.previousArmedMode,
+        stateChangedAt: new Date(input.runtime.stateChangedAt),
+        deadlineAt: input.runtime.deadlineAt ? new Date(input.runtime.deadlineAt) : null,
+        bypassedSensors: input.runtime.bypassedSensors,
+        triggerInfo: input.runtime.trigger,
+        changedBy: input.runtime.changedBy,
+        updatedAt: ctx.now,
+      })
+      .where(eq(houseAlarms.houseId, existing.houseId));
+
+    const auditText = alarmAuditText(existing.config.name, input.reason, input.runtime);
+    await ctx.emit({
+      type: 'house.alarm_changed',
+      kind: 'System',
+      text: auditText,
+      where: auditText ? 'House' : null,
+      payload: {
+        houseId: existing.houseId,
+        deviceId: existing.deviceId,
+        capabilityId: existing.capabilityId,
+        from: input.from,
+        to: input.runtime.state,
+        reason: input.reason,
+        ...(input.runtime.trigger
+          ? {
+              sensorName: input.runtime.trigger.sensorName,
+              roomName: input.runtime.trigger.roomName,
+              safetyKind: input.runtime.trigger.safetyKind,
+            }
+          : {}),
+        ...(input.runtime.bypassedSensors.length > 0
+          ? { bypassedCount: input.runtime.bypassedSensors.length }
+          : {}),
+      },
+    });
+
+    return { persisted: true };
+  },
+});
+
+/** Internal commit command persisting crash-surviving siren deadlines for the house alarm. */
+export const houseAlarmPersistDeadlines = defineCommand({
+  name: 'house.alarm.persist_deadlines',
+  schema: z.object({
+    houseId: z.string().min(1).max(64),
+    deadlines: z.array(z.unknown()).max(64),
+  }),
+  async apply(tx, ctx, input) {
+    await requireSmartHomeSigner(tx, ctx.actor.id);
+    const [existing] = await tx
+      .select({ houseId: houseAlarms.houseId })
+      .from(houseAlarms)
+      .where(and(eq(houseAlarms.houseId, input.houseId), eq(houseAlarms.burrowId, ctx.burrow.id)));
+    if (!existing) return { persisted: false };
+
+    await tx
+      .update(houseAlarms)
+      .set({
+        sirenDeadlines: input.deadlines as HouseAutomationDeadline[],
+        updatedAt: ctx.now,
+      })
+      .where(eq(houseAlarms.houseId, existing.houseId));
+
+    return { persisted: true };
+  },
+});
+
+export const HOUSE_ALARM_COMMANDS = [houseAlarmSet, houseAlarmPersistState, houseAlarmPersistDeadlines];
