@@ -2,24 +2,26 @@
  * Saving the owner's year-end checklist (`finance.yearEndSave`; docs/architecture/finance.md, plan item 18). Owner only,
  * with no assistant form: these are facts only the owner can state. A save carries the fields the owner changed and
  * keeps the others; null clears one. Only the legal form's own fields are taken from it, and stored answers outside
- * them stay as they are. It is checked against the version the owner read, so two screens never overwrite each other
- * unseen. The signed event carries ids and counts only, never an answer.
+ * them stay as they are. It is checked against the version and the legal form the owner read, so two screens never
+ * overwrite each other unseen and a form changed in Settings never drops an answer being typed. The owner's own figure
+ * for 31 December is taken only once that day has ended. The signed event carries ids and counts only, never an answer.
  */
 import { FinanceYearEndSaveBody, type JsonObject, type YearEndAnswers } from '@whombat/core';
 import {
   cleanYearEndAnswers,
   mergeYearEndAnswers,
   yearEndBeforeBooks,
+  yearEndDecember31Ended,
   yearEndOpenFor,
   yearEndProgress,
   yearEndWindow,
 } from '@whombat/core/finance';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull, or, sql } from 'drizzle-orm';
 import type { Tx } from '../../db/client';
 import { financeAdministrations, financeYearEnds } from '../../db/schema/index';
 import { badRequest, notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
-import { financeCommand, publishFinanceChanged, staleError } from '../module';
+import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { yearEndCurrentAccount, yearEndFormOf, yearEndView } from '../reports/year-end';
 import type { AdministrationRow } from '../views';
 
@@ -54,7 +56,10 @@ export const financeYearEndSave = financeCommand({
       .from(financeYearEnds)
       .where(and(eq(financeYearEnds.adminId, admin.id), eq(financeYearEnds.fiscalYear, input.fiscalYear)))
       .for('update');
-    if ((row?.version ?? 0) !== input.expectedVersion) {
+    const formKind = yearEndFormOf(admin);
+    // Another version, or another legal form than the questions the owner answered: refused with the checklist as it is
+    // now, so their typing is kept and they save again knowingly.
+    if ((row?.version ?? 0) !== input.expectedVersion || formKind !== input.expectedFormKind) {
       const current = yearEndView(
         admin,
         input.fiscalYear,
@@ -64,7 +69,10 @@ export const financeYearEndSave = financeCommand({
       );
       throw staleError(current as unknown as JsonObject);
     }
-    const formKind = yearEndFormOf(admin);
+    // No figure for a day that hasn't ended: what the account stands at on 31 December is known only after it.
+    const typed = input.answers.currentAccountEnd ?? input.answers.currentAccountEndAmount ?? null;
+    if (typed !== null && !yearEndDecember31Ended(input.fiscalYear, today))
+      throw badRequest('The current account on 31 December can be given once that day has passed.');
     // The form's own fields sent replace theirs and null clears one, then they are cleaned (a follow-up only under its
     // answer); stored answers outside the form (another form's, a newer app's) stay as they were for the day they
     // count again, and a field outside the form is never taken from the save.
@@ -123,5 +131,46 @@ export const financeYearEndSave = financeCommand({
     };
   },
 });
+
+/**
+ * A settings change that would move saved year-end answers is refused: the answers are stored per fiscal year (named by
+ * the year it starts in) and their amounts in the books' currency, so another currency or another month the year starts
+ * in would put them on other days or in other money, and a later first day would leave their year before the books.
+ * Answers count while any are stored, or the year went to the accountant.
+ */
+export async function refuseWhileYearEndSaved(
+  tx: Tx,
+  admin: Pick<AdministrationRow, 'id' | 'fiscalYearStartMonth'>,
+  changed: { baseCurrency?: boolean; fiscalYearStartMonth?: boolean; startDate?: string | undefined },
+): Promise<void> {
+  const saved = await tx
+    .select({ fiscalYear: financeYearEnds.fiscalYear })
+    .from(financeYearEnds)
+    .where(
+      and(
+        eq(financeYearEnds.adminId, admin.id),
+        or(isNotNull(financeYearEnds.handedOverAt), sql`${financeYearEnds.answers} <> '{}'::jsonb`),
+      ),
+    );
+  if (saved.length === 0) return;
+  const first = Math.min(...saved.map((r) => r.fiscalYear));
+  const field = changed.baseCurrency
+    ? 'baseCurrency'
+    : changed.fiscalYearStartMonth
+      ? 'fiscalYearStartMonth'
+      : changed.startDate !== undefined &&
+          yearEndBeforeBooks(first, {
+            fiscalYearStartMonth: admin.fiscalYearStartMonth,
+            startDate: changed.startDate,
+          })
+        ? 'startDate'
+        : null;
+  if (field)
+    throw financeError(
+      'in_use',
+      'Year-end answers are saved for this business’s years and currency as they are, so this can’t change while they are there.',
+      { field, reason: 'year_end_saved' },
+    );
+}
 
 export const FINANCE_YEAR_END_COMMANDS = [financeYearEndSave];

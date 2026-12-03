@@ -1,17 +1,20 @@
 /**
  * Finance's year-end checklist (docs/architecture/finance.md, session minor 48): it opens in a fiscal year's last
  * quarter with the questions of the business's legal form, keeps the owner's answers (merged, cleared with null, a
- * stale save refused, answers outside the form untouched across a form switch), refuses a year not open, a member, the
- * assistant and an app from before it, reads a BV's current account from the books entry by entry (reversed entries
- * left out, the balance so far until 31 December has ended) with its two notes, or from the owner's own figure when
- * the chart has no account for it, keeps a year not handed over after the year rolls over, and goes on the
- * accountant's CSV as the screen shows it; its signed event carries counts only. Needs Postgres: the answers are a
- * stored row written through the commit pipeline, and the current account's figures are sums over the posted journal.
+ * save made against another version or legal form refused as stale, answers outside the form untouched across a form
+ * switch), refuses a year not open, a member, the assistant and an app from before it, reads a BV's current account
+ * from the books entry by entry (an opening balance first on its day, reversed entries left out, the balance so far
+ * until 31 December has ended) with its two notes, or from the owner's own figure once 31 December has ended when the
+ * chart has no account for it, keeps a year not handed over after the year rolls over and a saved year however old,
+ * keeps the settings its saved answers belong to, and goes on the accountant's CSV as the screen shows it, for an app
+ * that shows it; its signed event carries counts only. Needs Postgres: the answers are a stored row written through the
+ * commit pipeline, and the current account's figures are sums over the posted journal.
  */
-import { api } from '@whombat/core';
+import { api, newId, type ProposalLine } from '@whombat/core';
 import { FINANCE_YEAR_END_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { addTestMember } from '../channels/testing';
 import { accounts as authAccounts, events, financeYearEnds, principals } from '../db/schema/index';
 import { runApiHandler } from '../managed/dispatcher';
@@ -19,7 +22,10 @@ import { ROUTES } from '../routes/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
+import { storeDraftProposal } from './booking/drafts';
 import { financeYearEndSave } from './commands/year-end';
+import { approveAndPost } from './ledger/approve';
+import { financeCommand } from './module';
 import { financeTodo } from './todo';
 
 const t = useTestServer({ seed: true, app: true });
@@ -111,6 +117,39 @@ async function currentAccount(entryDate: string, cents: number, administrationId
   return approved.json().entry.id as string;
 }
 
+/** Posts an opening balance as an import does (only for this test): the books' start, numbered after what came first. */
+const postOpening = financeCommand({
+  name: 'test_year_end_opening',
+  schema: z.object({ adminId: z.string(), entryDate: z.string(), lines: z.array(z.custom<ProposalLine>()) }),
+  async apply(tx, ctx, input, finance) {
+    const draft = await storeDraftProposal(
+      tx,
+      {
+        burrowId: ctx.burrow.id,
+        adminId: input.adminId,
+        kind: 'opening',
+        entryDate: input.entryDate,
+        description: 'Opening balance',
+        lines: input.lines,
+        madeBy: 'import',
+      },
+      ctx.now,
+    );
+    const posted = await approveAndPost(
+      tx,
+      ctx,
+      {
+        proposalId: draft.id,
+        expectedVersion: draft.version,
+        idempotencyKey: `opening-${draft.id}`,
+        importId: newId('financeImport'),
+      },
+      finance.ownerId,
+    );
+    return posted.entryId;
+  },
+});
+
 /** Undoes a posted entry with a reversal on a later day. */
 async function reverse(entryId: string, entryDate: string) {
   const res = await call('POST', `/entries/${entryId}/reverse`, {
@@ -121,13 +160,18 @@ async function reverse(entryId: string, entryDate: string) {
   expect(res.statusCode, res.body).toBe(200);
 }
 
+/** Changes a business's settings, as Settings does. */
+async function patchAdmin(administrationId: string, changes: Record<string, unknown>) {
+  const got = await call('GET', `/administrations/${administrationId}`);
+  return call('PATCH', `/administrations/${administrationId}`, {
+    expectedVersion: got.json().administration.version,
+    changes,
+  });
+}
+
 /** Changes a business's legal form, as Settings does. */
 async function setForm(administrationId: string, formKind: 'bv' | 'eenmanszaak') {
-  const got = await call('GET', `/administrations/${administrationId}`);
-  const res = await call('PATCH', `/administrations/${administrationId}`, {
-    expectedVersion: got.json().administration.version,
-    changes: { formKind, vatFiling: 'returns' },
-  });
+  const res = await patchAdmin(administrationId, { formKind, vatFiling: 'returns' });
   expect(res.statusCode, res.body).toBe(200);
 }
 
@@ -145,6 +189,7 @@ const list = async (administrationId: string, range = '') => {
     version: number;
     handedOverAt: string | null;
     handedOverOn: string | null;
+    december31Ended: boolean;
     currentAccount: {
       balance: number;
       largestOwedByYou: number;
@@ -169,7 +214,7 @@ const csvRows = async (administrationId: string, from: string, to: string) => {
 };
 
 const save = (body: Record<string, unknown>, who = owner) =>
-  call('POST', '/year-end', { administrationId: holding, ...body }, who);
+  call('POST', '/year-end', { administrationId: holding, expectedFormKind: 'bv', ...body }, who);
 
 beforeAll(async () => {
   realClock = t.services.clock;
@@ -270,6 +315,18 @@ describe('the year-end checklist', () => {
     expect(stale.statusCode).toBe(409);
     expect(stale.json().error.details.code).toBe('stale');
     expect(stale.json().error.details.current.version).toBe(2);
+    // The right version, but the questions of another legal form than the business has now: stale as well.
+    const otherForm = await save({
+      fiscalYear: 2026,
+      answers: { dgaSalary: 100 },
+      expectedVersion: 2,
+      expectedFormKind: 'eenmanszaak',
+    });
+    expect(otherForm.statusCode, otherForm.body).toBe(409);
+    expect(otherForm.json().error.details).toMatchObject({
+      code: 'stale',
+      current: { version: 2, formKind: 'bv' },
+    });
     const unknown = await save({ fiscalYear: 2026, answers: { cat: true }, expectedVersion: 2 });
     expect(unknown.statusCode).toBe(400);
     const [now] = await list(holding);
@@ -310,7 +367,13 @@ describe('the year-end checklist', () => {
     };
     const read = { query: { administrationId: holding } };
     const write = {
-      body: { administrationId: holding, fiscalYear: 2026, answers: { car: 'none' }, expectedVersion: 99 },
+      body: {
+        administrationId: holding,
+        fiscalYear: 2026,
+        answers: { car: 'none' },
+        expectedVersion: 99,
+        expectedFormKind: 'bv',
+      },
     };
     await expect(run('finance.yearEnd', read, FINANCE_YEAR_END_MINOR - 1)).rejects.toMatchObject({
       code: 'unavailable',
@@ -336,7 +399,13 @@ describe('the year-end checklist', () => {
       t.commit(
         IDS.dusty,
         financeYearEndSave,
-        { administrationId: holding, fiscalYear: 2026, answers: { car: 'none' }, expectedVersion: 2 },
+        {
+          administrationId: holding,
+          fiscalYear: 2026,
+          answers: { car: 'none' },
+          expectedVersion: 2,
+          expectedFormKind: 'bv',
+        },
         { onBehalfOf: { principalId: IDS.mara } },
       ),
     ).rejects.toMatchObject({ extra: { details: { code: 'owner_only' } } });
@@ -365,6 +434,21 @@ describe('the year-end checklist', () => {
   });
 
   it('follows each entry in order and leaves reversed entries out, also across a year end', async () => {
+    // In October, before November's draw: March's €25,000 and its reversal in April count nowhere, so the most owed is
+    // the €10,000 the year started with, below the interest threshold.
+    at('2026-10-15T10:00:00Z');
+    try {
+      const [october] = await list(ventures);
+      expect(october?.fiscalYear).toBe(2026);
+      expect(october?.currentAccount).toMatchObject({
+        balance: 1_000_000,
+        largestOwedByYou: 1_000_000,
+        largestOwedToYou: 0,
+      });
+      expect(october?.notes).toEqual([]);
+    } finally {
+      onToday();
+    }
     const [now, last] = await list(ventures);
     // 2025: the same-day draw and repayment pass €17,500; the €600,000 reversed in January counts nowhere.
     expect(last?.currentAccount).toMatchObject({
@@ -422,6 +506,7 @@ describe('the year-end checklist', () => {
         answers: {},
         handedOver: true,
         expectedVersion: 0,
+        expectedFormKind: 'bv',
       });
       expect(handed.statusCode, handed.body).toBe(200);
       expect(await years()).toEqual({ reports: [2026], todo: [2026] });
@@ -431,8 +516,18 @@ describe('the year-end checklist', () => {
   });
 
   it('keeps answers outside the legal form untouched in the database across a form switch', async () => {
-    const saveStudio = (answers: Record<string, unknown>, expectedVersion: number) =>
-      call('POST', '/year-end', { administrationId: studio, fiscalYear: 2026, answers, expectedVersion });
+    const saveStudio = (
+      answers: Record<string, unknown>,
+      expectedVersion: number,
+      expectedFormKind: 'bv' | 'eenmanszaak' = 'bv',
+    ) =>
+      call('POST', '/year-end', {
+        administrationId: studio,
+        fiscalYear: 2026,
+        answers,
+        expectedVersion,
+        expectedFormKind,
+      });
     const stored = async () => {
       const [row] = await t.services.db
         .select({ answers: financeYearEnds.answers })
@@ -440,7 +535,7 @@ describe('the year-end checklist', () => {
         .where(and(eq(financeYearEnds.adminId, studio), eq(financeYearEnds.fiscalYear, 2026)));
       return row?.answers;
     };
-    expect((await saveStudio({ hours: 1_400, car: 'none' }, 0)).statusCode).toBe(200);
+    expect((await saveStudio({ hours: 1_400, car: 'none' }, 0, 'eenmanszaak')).statusCode).toBe(200);
     await setForm(studio, 'bv');
     try {
       // As a BV, hours aren't its question: neither clearing them nor a new figure reaches the stored row.
@@ -455,25 +550,43 @@ describe('the year-end checklist', () => {
     expect(back?.answers).toEqual({ hours: 1_400, car: 'none' });
   });
 
-  it('lets a BV without a current-account account give its 31 December figure, with the same notes', async () => {
+  it('lets a BV without a current-account account give its 31 December figure once that day has ended', async () => {
     await setForm(unconfirmed, 'bv');
     const [open] = await list(unconfirmed);
     expect(open?.topics).toContain('current_account');
     expect(open?.currentAccount).toBeNull();
-    const typed = await call('POST', '/year-end', {
-      administrationId: unconfirmed,
-      fiscalYear: 2026,
-      answers: { currentAccountEnd: 'owner_owes', currentAccountEndAmount: 60_000_000 },
-      expectedVersion: 0,
-    });
-    expect(typed.statusCode, typed.body).toBe(200);
-    expect(typed.json().checklist.answers).toMatchObject({ currentAccountEndAmount: 60_000_000 });
-    // 31 December hasn't ended yet: no note from the owner's figure.
-    expect(typed.json().checklist.notes).toEqual([]);
+    const give = (answers: Record<string, unknown>, expectedVersion: number) =>
+      call('POST', '/year-end', {
+        administrationId: unconfirmed,
+        fiscalYear: 2026,
+        answers,
+        expectedVersion,
+        expectedFormKind: 'bv',
+      });
+    // In November there is no 31 December figure yet: the screen doesn't ask it, a save is refused, and the CSV has no
+    // row for it.
+    expect(open?.december31Ended).toBe(false);
+    const early = await give({ currentAccountEnd: 'owner_owes', currentAccountEndAmount: 60_000_000 }, 0);
+    expect(early.statusCode, early.body).toBe(400);
+    expect(early.json().error.message).toContain('31 December');
+    expect((await give({ currentAccountEndAmount: 60_000_000 }, 0)).statusCode).toBe(400);
+    // 2026's rows: last year's 31 December has passed, so 2025 has the question.
+    const before = await csvRows(unconfirmed, '2026-01-01', '2026-12-31');
+    const of = (rows: string[], year: number) => rows.filter((r) => r.includes(`,${year},`));
+    expect(of(before, 2026).length).toBeGreaterThan(0);
+    expect(of(before, 2026).some((r) => r.includes('as you gave it'))).toBe(false);
+    expect(of(before, 2025).some((r) => r.includes('as you gave it'))).toBe(true);
     at('2027-01-02T10:00:00Z');
     try {
-      const [after] = await list(unconfirmed);
-      expect(after?.notes.map((n) => n.code)).toEqual(['current_account_limit', 'current_account_interest']);
+      const [ended] = await list(unconfirmed);
+      expect(ended?.december31Ended).toBe(true);
+      const typed = await give({ currentAccountEnd: 'owner_owes', currentAccountEndAmount: 60_000_000 }, 0);
+      expect(typed.statusCode, typed.body).toBe(200);
+      expect(typed.json().checklist.answers).toMatchObject({ currentAccountEndAmount: 60_000_000 });
+      expect(typed.json().checklist.notes.map((n: { code: string }) => n.code)).toEqual([
+        'current_account_limit',
+        'current_account_interest',
+      ]);
       const rows = await csvRows(unconfirmed, '2026-01-01', '2026-12-31');
       expect(rows.some((r) => r.includes('600000.00') && r.includes('you owe the BV'))).toBe(true);
     } finally {
@@ -558,6 +671,137 @@ describe('the year-end checklist', () => {
     } finally {
       onToday();
     }
+  });
+
+  it('keeps a year with saved answers on To do and Reports, however long before the business came in', async () => {
+    // Added in November 2026 with books from 2022: To do starts with last year, Reports reaches 2023 by its period.
+    const archive = (
+      await call('POST', '/administrations', { ...ADMINISTRATION, name: 'Archive', startDate: '2022-01-01' })
+    ).json().administration.id as string;
+    const years = async () => ({
+      reports: (await list(archive)).map((c) => c.fiscalYear),
+      todo: (await call('GET', `/todo?administrationId=${archive}`))
+        .json()
+        .yearEnd.map((r: { fiscalYear: number }) => r.fiscalYear),
+    });
+    expect(await years()).toEqual({ reports: [2026, 2025], todo: [2026, 2025] });
+    expect((await list(archive, '&from=2023-01-01&to=2023-12-31')).map((c) => c.fiscalYear)).toContain(2023);
+    const saved = await call('POST', '/year-end', {
+      administrationId: archive,
+      fiscalYear: 2023,
+      answers: { car: 'none' },
+      expectedVersion: 0,
+      expectedFormKind: 'bv',
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    // Started, not handed over: it stays whatever period Reports shows, and on To do.
+    expect(await years()).toEqual({ reports: [2026, 2025, 2023], todo: [2026, 2025, 2023] });
+    const handed = await call('POST', '/year-end', {
+      administrationId: archive,
+      fiscalYear: 2023,
+      answers: {},
+      handedOver: true,
+      expectedVersion: 1,
+      expectedFormKind: 'bv',
+    });
+    expect(handed.statusCode, handed.body).toBe(200);
+    expect(await years()).toEqual({ reports: [2026, 2025], todo: [2026, 2025] });
+  });
+
+  it('counts the day a business came in on the box’s day, not UTC’s', async () => {
+    // Half past midnight on 1 January 2027 in Amsterdam, still 31 December in UTC: last year is 2026, not 2025.
+    at('2026-12-31T23:30:00Z');
+    let late = '';
+    try {
+      late = (await call('POST', '/administrations', { ...ADMINISTRATION, name: 'New Year' })).json()
+        .administration.id;
+    } finally {
+      onToday();
+    }
+    at('2027-01-02T10:00:00Z');
+    try {
+      expect((await list(late)).map((c) => c.fiscalYear)).toEqual([2026]);
+    } finally {
+      onToday();
+    }
+  });
+
+  it('counts an opening balance before anything else posted on its day', async () => {
+    // A €25,000 repayment booked on the first day, and the opening balance it repays imported afterwards.
+    const opened = (
+      await call('POST', '/administrations', { ...ADMINISTRATION, name: 'Opened', startDate: '2026-01-01' })
+    ).json().administration.id as string;
+    await currentAccount('2026-01-01', -2_500_000, opened);
+    const posted = await t.commit(IDS.mara, postOpening, {
+      adminId: opened,
+      entryDate: '2026-01-01',
+      lines: [line('0700', 2_500_000, 0), line('0999', 0, 2_500_000)],
+    });
+    expect(posted.status).toBe('ok');
+    const [now] = await list(opened);
+    expect(now?.currentAccount).toMatchObject({
+      balance: 0,
+      largestOwedByYou: 2_500_000,
+      largestOwedToYou: 0,
+    });
+  });
+
+  it('keeps the years and currency saved answers belong to: Settings refuses to move them, saying why', async () => {
+    // Studio has nothing booked, only its saved checklist for 2026.
+    for (const changes of [
+      { fiscalYearStartMonth: 7 },
+      { baseCurrency: 'USD' },
+      { startDate: '2027-01-01' },
+    ]) {
+      const refused = await patchAdmin(studio, changes);
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json().error.details).toMatchObject({
+        code: 'in_use',
+        reason: 'year_end_saved',
+        field: Object.keys(changes)[0],
+      });
+    }
+    // An earlier first day leaves the saved year where it is.
+    const earlier = await patchAdmin(studio, { startDate: '2026-01-01' });
+    expect(earlier.statusCode, earlier.body).toBe(200);
+    const back = await patchAdmin(studio, { startDate: '2026-02-01' });
+    expect(back.statusCode, back.body).toBe(200);
+    // A business without saved answers changes as before.
+    const fresh = (
+      await call('POST', '/administrations', { ...ADMINISTRATION, name: 'Fresh', startDate: '2026-01-01' })
+    ).json().administration.id as string;
+    expect((await patchAdmin(fresh, { fiscalYearStartMonth: 7 })).statusCode).toBe(200);
+  });
+
+  it('puts the checklist rows in the accountant’s CSV only for an app that shows the checklist', async () => {
+    const [mara] = await t.services.db
+      .select({ accountId: principals.accountId })
+      .from(principals)
+      .where(eq(principals.id, IDS.mara));
+    const [account] = await t.services.db
+      .select()
+      .from(authAccounts)
+      .where(eq(authAccounts.id, mara?.accountId ?? ''));
+    const def = ROUTES.find((r) => r.endpoint.id === 'finance.exportsCsv');
+    if (!def) throw new Error('missing route finance.exportsCsv');
+    const csvAt = async (minor: number) => {
+      const out = await runApiHandler(
+        t.services,
+        def,
+        'finance.exportsCsv',
+        account ?? null,
+        {
+          params: { burrow: 'burrow-hq' },
+          query: { administrationId: holding, report: 'accountant', from: '2026-01-01', to: '2026-12-31' },
+        },
+        minor,
+      );
+      return String(out.body)
+        .split('\r\n')
+        .filter((r) => r.startsWith('year end,'));
+    };
+    expect((await csvAt(FINANCE_YEAR_END_MINOR)).length).toBeGreaterThan(0);
+    expect(await csvAt(FINANCE_YEAR_END_MINOR - 1)).toEqual([]);
   });
 
   it('signs each save with counts only, never an amount or the owner’s words', async () => {

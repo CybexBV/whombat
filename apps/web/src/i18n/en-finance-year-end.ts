@@ -9,6 +9,8 @@ export const EN_FINANCE_YEAR_END = {
   'fin.ye.progress': '{answered} of {total} answered',
   'fin.ye.handedOn': 'Handed to your accountant on {date}',
   'fin.ye.formUnknown': 'Confirm the legal form in Settings to see all its questions.',
+  'fin.ye.formChanged':
+    'The legal form changed in Settings. Save to see its questions: what you typed here stays.',
   'fin.ye.yes': 'Yes',
   'fin.ye.no': 'No',
   'fin.ye.save': 'Save',
@@ -69,6 +71,8 @@ export const EN_FINANCE_YEAR_END = {
   'fin.ye.ca.largest': 'Most this year: {byYou} you owed the BV, {toYou} the BV owed you',
   'fin.ye.ca.none':
     'This business’s chart has no current account with you, so Whombat can’t read its size. You can give it below.',
+  'fin.ye.ca.noneLater':
+    'This business’s chart has no current account with you, so Whombat can’t read its size. Once 31 December has passed, you can give it here.',
   'fin.ye.note.limit':
     'On 31 December you owed the BV more than {limit} (the standard limit; yours can be higher). The limit counts every debt to all your and your partner’s BVs together, not netted, less a home loan (one from 2023 on only with a mortgage right), so this figure only prompts the question: your accountant decides.',
   'fin.ye.note.interest':
@@ -79,4 +83,6 @@ export const EN_FINANCE_YEAR_END = {
   'fin.ye.todo.chip': 'Year end',
   'fin.ye.todo.row': 'Questions for your accountant about {year}',
   'fin.ye.todo.count': '{business} · {answered} of {total} answered',
+  'fin.err.year_end_saved':
+    'Year-end answers are saved for this business’s years and currency as they are, so this can’t change while they are there.',
 } as const;

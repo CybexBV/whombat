@@ -18,6 +18,7 @@ import type {
   FinanceAdministration,
   FinanceDossier,
   FinanceProposal,
+  FinanceYearEnd,
   ImportKind,
   VatCode,
 } from '@whombat/core';
@@ -32,7 +33,7 @@ import {
 import { useMemo, useRef } from 'react';
 import type { CallInput, CommitResult, ResponseData } from '../http/types';
 import { invalidateFinance } from '../query/finance';
-import { endpointKey } from '../query/keys';
+import { endpointKey, parseKey } from '../query/keys';
 import { useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
 import type { ChunkSource, UploadProgress } from '../session/types';
@@ -337,6 +338,34 @@ export function putFinanceCurrent(
         old ? { ...old, administration: current as FinanceAdministration } : old,
     );
   }
+}
+
+/**
+ * A year-end checklist as the box has it now (a save's answer, a stale refusal's), put in every list of its business
+ * that holds its year: the card shows it at once instead of the list from before while that is read again.
+ */
+export function putFinanceYearEnd(qc: QueryClient, burrow: string, checklist: FinanceYearEnd): void {
+  qc.setQueriesData<ResponseData<typeof f.yearEnd>>(
+    {
+      predicate: (q) => {
+        const key = parseKey(q.queryKey);
+        return (
+          key?.endpointId === f.yearEnd.id &&
+          key.params.burrow === burrow &&
+          key.query.administrationId === checklist.administrationId
+        );
+      },
+    },
+    (old) =>
+      old && {
+        ...old,
+        checklists: old.checklists.map((c) =>
+          c.administrationId === checklist.administrationId && c.fiscalYear === checklist.fiscalYear
+            ? checklist
+            : c,
+        ),
+      },
+  );
 }
 
 /** The changes a screen makes: any Finance endpoint that changes something. */

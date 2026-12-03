@@ -17,6 +17,7 @@ import {
   mergeYearEndAnswers,
   yearEndBalances,
   yearEndBeforeBooks,
+  yearEndDecember31Ended,
   yearEndInRange,
   yearEndMeasure,
   yearEndNotes,
@@ -48,7 +49,10 @@ function storeOf(world: World): Map<string, Stored> {
 
 const key = (admin: string, year: number) => `${admin}|${year}`;
 
-/** As the box reads it: posted entries one by one in order, a reversed entry and its reversal left out. */
+/**
+ * As the box reads it: posted entries one by one in order (an opening balance first on its day), a reversed entry and
+ * its reversal left out.
+ */
 function currentAccountOf(
   world: World,
   admin: FinanceAdministration,
@@ -60,16 +64,16 @@ function currentAccountOf(
   if (!account) return null;
   const m = yearEndMeasure(year, admin.fiscalYearStartMonth, today);
   let opening = 0;
-  const steps: { day: string; number: number; net: number }[] = [];
+  const steps: { day: string; opening: number; number: number; net: number }[] = [];
   for (const e of world.entries) {
     if (e.administrationId !== admin.id || e.entryDate > m.upTo) continue;
     if (e.reversesEntryId || e.reversedByEntryId) continue;
     let net = 0;
     for (const l of e.lines) if (l.accountCode === account.code) net += l.debit - l.credit;
     if (e.entryDate < m.from) opening += net;
-    else steps.push({ day: e.entryDate, number: e.number, net });
+    else steps.push({ day: e.entryDate, opening: e.kind === 'opening' ? 0 : 1, number: e.number, net });
   }
-  steps.sort((a, b) => a.day.localeCompare(b.day) || a.number - b.number);
+  steps.sort((a, b) => a.day.localeCompare(b.day) || a.opening - b.opening || a.number - b.number);
   return {
     accountCode: account.code,
     accountName: account.name,
@@ -102,6 +106,7 @@ function viewOf(world: World, admin: FinanceAdministration, year: number, today:
     version: row?.version ?? 0,
     updatedAt: row?.updatedAt ?? null,
     currency: admin.baseCurrency,
+    december31Ended: yearEndDecember31Ended(year, today),
     currentAccount,
     notes: yearEndNotes({
       formKind,
@@ -114,12 +119,15 @@ function viewOf(world: World, admin: FinanceAdministration, year: number, today:
   };
 }
 
-/** The open years of a business not yet handed to the accountant, however old. */
+/** The open years of a business not yet handed to the accountant, however old, saved ones included. */
 function openYears(world: World, admin: FinanceAdministration, today: string): number[] {
   const handed = new Set<number>();
+  const saved: number[] = [];
   for (const [k, row] of storeOf(world)) {
     const [id, year] = k.split('|');
-    if (id === admin.id && row.handedOverAt) handed.add(Number(year));
+    if (id !== admin.id) continue;
+    if (row.handedOverAt) handed.add(Number(year));
+    else saved.push(Number(year));
   }
   return yearEndYearsOpen(
     today,
@@ -129,6 +137,7 @@ function openYears(world: World, admin: FinanceAdministration, today: string): n
       addedOn: admin.createdAt.slice(0, 10),
     },
     handed,
+    saved,
   );
 }
 
@@ -186,12 +195,15 @@ export async function fixtureYearEnd(
   if (!yearEndOpenFor(b.fiscalYear, today, admin)) return refuse(400, 'bad_request', 'not_open');
   const store = storeOf(world);
   const row = store.get(key(admin.id, b.fiscalYear));
-  if ((row?.version ?? 0) !== b.expectedVersion) {
+  if ((row?.version ?? 0) !== b.expectedVersion || (admin.formKind ?? null) !== b.expectedFormKind) {
     return refuse(409, 'conflict', 'stale', {
       code: 'stale',
       current: viewOf(world, admin, b.fiscalYear, today),
     });
   }
+  const typed = b.answers.currentAccountEnd ?? b.answers.currentAccountEndAmount ?? null;
+  if (typed !== null && !yearEndDecember31Ended(b.fiscalYear, today))
+    return refuse(400, 'bad_request', 'december31_not_ended');
   const now = new Date().toISOString();
   store.set(key(admin.id, b.fiscalYear), {
     answers: mergeYearEndAnswers(row?.answers ?? {}, b.answers, admin.formKind ?? null),

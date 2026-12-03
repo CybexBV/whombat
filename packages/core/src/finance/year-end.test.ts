@@ -11,6 +11,7 @@ import {
   mergeYearEndAnswers,
   yearEndBalances,
   yearEndBeforeBooks,
+  yearEndDecember31Ended,
   yearEndFieldsFor,
   yearEndInRange,
   yearEndMeasure,
@@ -176,6 +177,18 @@ describe('when a checklist shows', () => {
     expect(yearEndYearsOpen('2026-11-20', longAgo)[0]).toBe(2026);
   });
 
+  it('keeps a year with saved answers however old, until it is handed over, within the newest ten', () => {
+    const old = { fiscalYearStartMonth: 1, startDate: '2010-01-01', addedOn: '2026-11-20' };
+    expect(yearEndYearsOpen('2026-11-20', old, new Set(), [2023])).toEqual([2026, 2025, 2023]);
+    expect(yearEndYearsOpen('2026-11-20', old, new Set([2023]), [2023])).toEqual([2026, 2025]);
+    // Never a year that hasn't opened or comes before the books, and never more than ten.
+    expect(yearEndYearsOpen('2026-11-20', old, new Set(), [2027, 2009])).toEqual([2026, 2025]);
+    const many = Array.from({ length: 12 }, (_, i) => 2012 + i);
+    const kept = yearEndYearsOpen('2026-11-20', old, new Set(), many);
+    expect(kept).toHaveLength(YEAR_END_OPEN_MAX);
+    expect(kept.slice(0, 3)).toEqual([2026, 2025, 2023]);
+  });
+
   it('never lists a year before the books start', () => {
     expect(yearEndYearsOpen('2025-03-01', calendar)).toEqual([2024]);
     expect(yearEndYearsOpen('2024-09-30', calendar)).toEqual([]);
@@ -198,6 +211,13 @@ describe('when a checklist shows', () => {
     expect(yearEndInRange(2026, 1, { from: '2027-01-01', to: '2027-03-31' })).toBe(false);
     // A period turned round reaches nothing.
     expect(yearEndInRange(2026, 1, { from: '2026-12-31', to: '2026-10-01' })).toBe(false);
+  });
+
+  it('says 31 December has ended only from the next day on', () => {
+    expect(yearEndDecember31Ended(2026, '2026-12-31')).toBe(false);
+    expect(yearEndDecember31Ended(2026, '2027-01-01')).toBe(true);
+    // A broken year holds its starting year's 31 December.
+    expect(yearEndDecember31Ended(2025, '2026-04-01')).toBe(true);
   });
 
   it('measures a year so far until it ends, and 31 December once that day has ended', () => {
@@ -369,6 +389,7 @@ describe('year-end shapes', () => {
       version: 0,
       updatedAt: null,
       currency: 'EUR',
+      december31Ended: false,
       currentAccount: null,
       notes: [],
     };

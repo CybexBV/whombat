@@ -172,22 +172,33 @@ export function yearEndWindow(
 /**
  * The fiscal years whose checklist is open on `today` and not yet handed over, newest first and at most
  * `YEAR_END_OPEN_MAX`: this one once its last quarter started, and every earlier one until the owner hands it over.
- * They go back to the fiscal year before the one the business came into Whombat in (`addedOn`), so a business added
- * in October still gets last year's, and never before the books' first fiscal year. Handed-over years stay readable in
- * Reports by their period.
+ * They go back to the fiscal year before the one the business came into Whombat in (`addedOn`, the box's day), so a
+ * business added in October still gets last year's, and never before the books' first fiscal year. A year the owner
+ * saved answers for (`saved`) stays too, however old, as long as it isn't handed over: what they started never
+ * disappears. Handed-over years stay readable in Reports by their period.
  */
 export function yearEndYearsOpen(
   today: string,
   admin: { fiscalYearStartMonth: number; startDate: string; addedOn: string },
   handedOver: ReadonlySet<number> = new Set(),
+  saved: Iterable<number> = [],
 ): number[] {
   const m = admin.fiscalYearStartMonth;
   const first = Math.max(fiscalYearOf(admin.startDate, m), fiscalYearOf(admin.addedOn, m) - 1);
-  const years: number[] = [];
-  for (let y = fiscalYearOf(today, m); y >= first && years.length < YEAR_END_OPEN_MAX; y--) {
-    if (today >= yearEndWindow(y, m).opensOn && !handedOver.has(y)) years.push(y);
+  const years = new Set<number>();
+  for (let y = fiscalYearOf(today, m); y >= first && years.size < YEAR_END_OPEN_MAX; y--) {
+    if (today >= yearEndWindow(y, m).opensOn && !handedOver.has(y)) years.add(y);
   }
-  return years;
+  for (const y of saved) if (!handedOver.has(y) && yearEndOpenFor(y, today, admin)) years.add(y);
+  return [...years].sort((a, b) => b - a).slice(0, YEAR_END_OPEN_MAX);
+}
+
+/**
+ * Whether the 31 December inside a fiscal year has ended on the box's `today`: until then no figure for that day exists,
+ * neither from the books nor from the owner.
+ */
+export function yearEndDecember31Ended(fiscalYear: number, today: string): boolean {
+  return today > `${String(fiscalYear).padStart(4, '0')}-12-31`;
 }
 
 /**
@@ -242,7 +253,7 @@ export function yearEndNotes(input: {
 }): YearEndNote[] {
   if (input.formKind !== 'bv' || input.currency.toUpperCase() !== 'EUR') return [];
   const ca = input.currentAccount;
-  const ended = input.today > `${String(input.fiscalYear).padStart(4, '0')}-12-31`;
+  const ended = yearEndDecember31Ended(input.fiscalYear, input.today);
   const typed = ca ? null : yearEndTypedBalance(input.answers);
   const figures = ca
     ? { balance: ca.final ? ca.balance : null, peak: Math.max(ca.largestOwedByYou, ca.largestOwedToYou) }

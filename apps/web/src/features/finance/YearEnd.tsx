@@ -6,31 +6,35 @@
  * fiscal year's last quarter until the owner says it went to the accountant, and with any period that reaches into
  * that quarter afterwards.
  */
-import { financeRefusal } from '@whombat/client/finance';
-import { useFinanceChange, useFinanceYearEnd } from '@whombat/client/finance/react';
-import {
-  type FinanceAdministration,
+import { useQueryClient } from '@tanstack/react-query';
+import { financeRefusal, yearEndOfRefusal } from '@whombat/client/finance';
+import { putFinanceYearEnd, useFinanceChange, useFinanceYearEnd } from '@whombat/client/finance/react';
+import type {
+  FinanceAdministration,
   FinanceYearEnd,
-  type YearEndAnswers,
-  type YearEndCar,
-  type YearEndCurrentAccountEnd,
+  YearEndAnswers,
+  YearEndCar,
+  YearEndCurrentAccountEnd,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { currencyExponent, yearEndFieldsFor } from '@whombat/core/finance';
+import { formatLocaleNumber } from '@whombat/core/i18n';
 import { type ReactNode, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import strip from './BusinessStrip.module.css';
 import type { FinanceFormat } from './format';
 import { fin, Notice, Refusal } from './parts';
 import {
+  afterYearEndSave,
   editedAnswers,
+  newerYearEnd,
   readNumbers,
   rebaseYearEnd,
+  startYearEnd,
   visibleNumbers,
   YEAR_END_COUNT_MAX,
+  type YearEndForm,
   type YearEndNumber,
-  type YearEndTexts,
-  yearEndTexts,
 } from './yearEndForm';
 
 const f = api.finance;
@@ -73,7 +77,7 @@ export function yearEndLabel(c: Pick<FinanceYearEnd, 'from' | 'to'>): string {
 
 function YearEndCard({
   burrow,
-  checklist: c,
+  checklist,
   fmt,
 }: {
   burrow: string;
@@ -81,60 +85,64 @@ function YearEndCard({
   fmt: FinanceFormat;
 }) {
   const { t, locale } = fmt;
-  const exp = currencyExponent(c.currency);
-  const [draft, setDraft] = useState<YearEndAnswers>(c.answers);
-  const [texts, setTexts] = useState<YearEndTexts>(() => yearEndTexts(c.answers, locale, exp));
-  // The checklist the form started from (its version and legal form): a save is checked against it.
-  const [seen, setSeen] = useState({ version: c.version, formKind: c.formKind });
-  // The fields the owner changed since then: only these are sent, and only these survive a newer checklist.
-  const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
+  const qc = useQueryClient();
+  const exp = currencyExponent(checklist.currency);
+  const [form, setForm] = useState<YearEndForm>(() => startYearEnd(checklist, locale, exp));
   const [saved, setSaved] = useState(false);
   const [stale, setStale] = useState(false);
   const [bad, setBad] = useState<ReadonlySet<YearEndNumber>>(new Set());
   const save = useFinanceChange(burrow, f.yearEndSave);
-  const dirty = edited.size > 0;
-  const adopt = (next: FinanceYearEnd) => {
-    setSeen({ version: next.version, formKind: next.formKind });
-    setDraft(next.answers);
-    setTexts(yearEndTexts(next.answers, locale, exp));
-    setEdited(new Set());
-    setBad(new Set());
-  };
+  const { draft, texts } = form;
+  const dirty = form.edited.size > 0;
   // The box's checklist moved on (another device, a legal form changed in Settings): show it, unless the owner is
   // typing; then their save is refused as stale and the form follows it with their edits kept.
-  if ((c.version !== seen.version || c.formKind !== seen.formKind) && !dirty) adopt(c);
+  if (!dirty && newerYearEnd(checklist, form.base)) {
+    setForm(startYearEnd(checklist, locale, exp));
+    if (bad.size > 0) setBad(new Set());
+  }
+  // What the card shows: the box's checklist while it holds the form's legal form and is no older, else the one the
+  // form is based on, so the questions never change under the owner's typing.
+  const c =
+    checklist.formKind === form.base.formKind && checklist.version >= form.base.version
+      ? checklist
+      : form.base;
   const topics = new Set(c.topics);
   const handedOver = c.handedOverAt !== null;
-  const touch = (key: string) => {
-    setEdited((e) => (e.has(key) ? e : new Set([...e, key])));
+  const edit = (patch: (x: YearEndForm) => Partial<YearEndForm>, keys: readonly string[]) => {
+    setForm((x) => ({
+      ...x,
+      ...patch(x),
+      edited: keys.every((k) => x.edited.has(k)) ? x.edited : new Set([...x.edited, ...keys]),
+    }));
     setSaved(false);
   };
-  const set = (patch: Partial<YearEndAnswers>) => {
-    setDraft((d) => ({ ...d, ...patch }));
-    for (const key of Object.keys(patch)) touch(key);
-  };
+  const set = (patch: Partial<YearEndAnswers>) =>
+    edit((x) => ({ draft: { ...x.draft, ...patch } }), Object.keys(patch));
   const setText = (key: YearEndNumber, value: string) => {
-    setTexts((x) => ({ ...x, [key]: value }));
-    touch(key);
+    edit((x) => ({ texts: { ...x.texts, [key]: value } }), [key]);
     setBad((b) => (b.has(key) ? new Set([...b].filter((k) => k !== key)) : b));
   };
 
   const submit = async (handOver?: boolean) => {
-    const { values, bad: wrong } = readNumbers(texts, visibleNumbers(c, draft), locale, exp);
+    // The form as it goes: what the owner types while the save is on its way stays theirs.
+    const sent = form;
+    const { values, bad: wrong } = readNumbers(sent.texts, visibleNumbers(c, sent.draft), locale, exp);
     setBad(wrong);
     if (wrong.size > 0) return;
-    const answers = editedAnswers(edited, yearEndFieldsFor(c.formKind), draft, values);
+    const answers = editedAnswers(sent.edited, yearEndFieldsFor(sent.base.formKind), sent.draft, values);
     try {
       const res = await save.mutateAsync({
         body: {
           administrationId: c.administrationId,
           fiscalYear: c.fiscalYear,
           answers,
-          expectedVersion: seen.version,
+          expectedVersion: sent.base.version,
+          expectedFormKind: sent.base.formKind,
           ...(handOver === undefined ? {} : { handedOver: handOver }),
         },
       });
-      adopt(res.checklist);
+      putFinanceYearEnd(qc, burrow, res.checklist);
+      setForm((now) => afterYearEndSave(res.checklist, now, sent, locale, exp));
       setStale(false);
       setSaved(true);
     } catch (e) {
@@ -142,14 +150,12 @@ function YearEndCard({
       if (refusal?.code !== 'stale') return;
       // Changed elsewhere first: say so, keep what the owner typed over the checklist as it is now, and let them save
       // again knowingly.
-      const parsed = FinanceYearEnd.safeParse(refusal.current);
-      const next = parsed.success ? parsed.data : c.version !== seen.version ? c : null;
+      const current = yearEndOfRefusal(refusal);
+      const next = current ?? (newerYearEnd(checklist, sent.base) ? checklist : null);
       setStale(true);
       if (!next) return;
-      const rebased = rebaseYearEnd(next, edited, draft, texts, locale, exp);
-      setSeen({ version: next.version, formKind: next.formKind });
-      setDraft(rebased.draft);
-      setTexts(rebased.texts);
+      if (current) putFinanceYearEnd(qc, burrow, current);
+      setForm((now) => rebaseYearEnd(next, now, locale, exp));
     }
   };
 
@@ -176,7 +182,7 @@ function YearEndCard({
           bad.has(key)
             ? max === undefined
               ? t('fin.ye.badAmount')
-              : t('fin.ye.badCount', { max: fmt.whole(max) })
+              : t('fin.ye.badCount', { max: formatLocaleNumber(max, locale) })
             : undefined
         }
         errorKey={key}
@@ -243,6 +249,12 @@ function YearEndCard({
         {c.formKind === null ? (
           <div className={fin.full}>
             <Notice>{t('fin.ye.formUnknown')}</Notice>
+          </div>
+        ) : null}
+        {checklist.formKind !== form.base.formKind ? (
+          // The legal form changed in Settings while the owner is typing: their save is refused and the form follows.
+          <div className={fin.full} data-year-end-form-changed="">
+            <Notice warn>{t('fin.ye.formChanged')}</Notice>
           </div>
         ) : null}
         {topics.has('hours') ? (
@@ -328,10 +340,13 @@ function YearEndCard({
                   {ca.final ? null : <div className={fin.hint}>{t('fin.ye.ca.soFarHint')}</div>}
                 </>
               ) : (
-                <div className={fin.hint}>{t('fin.ye.ca.none')}</div>
+                // The owner's own figure for 31 December, asked once that day has ended.
+                <div className={fin.hint}>
+                  {t(c.december31Ended ? 'fin.ye.ca.none' : 'fin.ye.ca.noneLater')}
+                </div>
               )}
             </div>
-            {ca ? null : (
+            {ca || !c.december31Ended ? null : (
               <>
                 <Choice<YearEndCurrentAccountEnd>
                   label={t('fin.ye.q.caEnd')}

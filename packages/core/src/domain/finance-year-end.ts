@@ -80,7 +80,7 @@ const answerFields = {
   currentAccountLoan: z.boolean().nullable().optional(),
   /** When the chart has no current-account account: which way it stood on 31 December, in the owner's words. */
   currentAccountEnd: YearEndCurrentAccountEnd.nullable().optional(),
-  /** With `owner_owes` or `bv_owes`: how much, in the books' minor unit. */
+  /** With `owner_owes` or `bv_owes`: how much, in the books' minor unit. Both only once 31 December has ended. */
   currentAccountEndAmount: NonNegativeAmount.nullable().optional(),
   /** Anything else for the accountant. */
   note: Text.nullable().optional(),
@@ -147,7 +147,13 @@ export const FinanceYearEnd = z.object({
   /** 0 while nothing is stored. */
   version: z.number().int().min(0),
   updatedAt: z.string().nullable(),
+  /** The books' currency, which the amounts are in. */
   currency: CurrencyCode,
+  /**
+   * Whether the 31 December inside the fiscal year has ended on the box: the owner's own figure for that day (when the
+   * chart has no current-account account) is asked only then.
+   */
+  december31Ended: z.boolean(),
   /** Null when the chart has no current-account account, or for another form than a BV. */
   currentAccount: YearEndCurrentAccount.nullable(),
   notes: z.array(YearEndNote).max(10),

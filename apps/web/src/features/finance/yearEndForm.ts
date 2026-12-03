@@ -1,7 +1,8 @@
 /**
  * The year-end checklist's form logic (Reports → For your accountant, `YearEnd.tsx`), kept apart from the card so it
- * stays small: which number fields show, reading what the owner typed in the page's notation, and starting again from
- * a newer checklist while keeping the owner's own edits.
+ * stays small: which number fields show, reading what the owner typed in the page's notation, starting again from a
+ * newer checklist while keeping the owner's own edits, and taking a save's answer without losing what was typed while
+ * it was on its way.
  */
 import type { FinanceYearEnd, YearEndAnswers } from '@whombat/core';
 import { decimalText, typedAmount } from './model';
@@ -17,6 +18,16 @@ export const YEAR_END_NUMBERS = [
 ] as const;
 export type YearEndNumber = (typeof YEAR_END_NUMBERS)[number];
 export type YearEndTexts = Record<YearEndNumber, string>;
+
+/** The form of one checklist: the checklist it is based on and what the owner changed on it since. */
+export interface YearEndForm {
+  /** The checklist the form started from or was last based on: a save is checked against its version and legal form. */
+  base: FinanceYearEnd;
+  draft: YearEndAnswers;
+  texts: YearEndTexts;
+  /** The fields the owner changed since `base`: only these are sent, and only these survive a newer checklist. */
+  edited: ReadonlySet<string>;
+}
 
 /** The largest count each counting field takes (the contract's): more is a typo, shown as one. */
 export const YEAR_END_COUNT_MAX: Partial<Record<YearEndNumber, number>> = {
@@ -38,7 +49,27 @@ export function yearEndTexts(a: YearEndAnswers, locale: string, exp: number): Ye
   return out;
 }
 
-/** The number fields on screen for these answers: a hidden one is neither checked nor sent. */
+/** A form on a checklist with nothing changed yet. */
+export function startYearEnd(c: FinanceYearEnd, locale: string, exp: number): YearEndForm {
+  return { base: c, draft: c.answers, texts: yearEndTexts(c.answers, locale, exp), edited: new Set() };
+}
+
+/**
+ * Whether the box's checklist is newer than the one a form is based on: a later version, or the same version under
+ * another legal form (a form changed in Settings leaves the checklist's version as it is). Never an older one, such as
+ * the list from before a save while it is read again.
+ */
+export function newerYearEnd(
+  c: Pick<FinanceYearEnd, 'version' | 'formKind'>,
+  base: Pick<FinanceYearEnd, 'version' | 'formKind'>,
+): boolean {
+  return c.version > base.version || (c.version === base.version && c.formKind !== base.formKind);
+}
+
+/**
+ * The number fields on screen for these answers: a hidden one is neither checked nor sent. The owner's own 31 December
+ * figure shows only once that day has ended.
+ */
 export function visibleNumbers(c: FinanceYearEnd, draft: YearEndAnswers): Set<YearEndNumber> {
   const topics = new Set(c.topics);
   const shown = new Set<YearEndNumber>();
@@ -50,6 +81,7 @@ export function visibleNumbers(c: FinanceYearEnd, draft: YearEndAnswers): Set<Ye
   if (
     topics.has('current_account') &&
     c.currentAccount === null &&
+    c.december31Ended &&
     (draft.currentAccountEnd === 'owner_owes' || draft.currentAccountEnd === 'bv_owes')
   )
     shown.add('currentAccountEndAmount');
@@ -106,17 +138,36 @@ export function editedAnswers(
 /** A newer checklist under the owner's edits: what they changed stays as typed, the rest is the box's now. */
 export function rebaseYearEnd(
   next: FinanceYearEnd,
-  edited: ReadonlySet<string>,
-  draft: YearEndAnswers,
-  texts: YearEndTexts,
+  form: YearEndForm,
   locale: string,
   exp: number,
-): { draft: YearEndAnswers; texts: YearEndTexts } {
-  const nextDraft: Record<string, unknown> = { ...next.answers };
-  const nextTexts = yearEndTexts(next.answers, locale, exp);
-  for (const key of edited) {
-    if (isNumber(key)) nextTexts[key] = texts[key];
-    else nextDraft[key] = (draft as Record<string, unknown>)[key];
+): YearEndForm {
+  const draft: Record<string, unknown> = { ...next.answers };
+  const texts = yearEndTexts(next.answers, locale, exp);
+  for (const key of form.edited) {
+    if (isNumber(key)) texts[key] = form.texts[key];
+    else draft[key] = (form.draft as Record<string, unknown>)[key];
   }
-  return { draft: nextDraft as YearEndAnswers, texts: nextTexts };
+  return { base: next, draft: draft as YearEndAnswers, texts, edited: form.edited };
+}
+
+/** A field's value in a form as the owner sees it: a number as typed, an answer as chosen. */
+const valueIn = (form: YearEndForm, key: string): unknown =>
+  isNumber(key) ? form.texts[key] : ((form.draft as Record<string, unknown>)[key] ?? null);
+
+/**
+ * The form once a save is answered: the saved checklist, with every field the owner changed while the save was on its
+ * way (`now` against `sent`, the form as it was sent) kept as typed on top of it, still to be saved.
+ */
+export function afterYearEndSave(
+  saved: FinanceYearEnd,
+  now: YearEndForm,
+  sent: YearEndForm,
+  locale: string,
+  exp: number,
+): YearEndForm {
+  const still = new Set(
+    [...now.edited].filter((key) => !sent.edited.has(key) || valueIn(now, key) !== valueIn(sent, key)),
+  );
+  return rebaseYearEnd(saved, { ...now, edited: still }, locale, exp);
 }

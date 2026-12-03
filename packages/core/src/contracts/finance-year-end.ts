@@ -3,7 +3,7 @@
  * and saving the owner's answers. Owner only, with no assistant form: the owner states these facts themselves.
  */
 import { z } from 'zod';
-import { FinanceAdministrationId, FinanceDate } from '../domain/finance.js';
+import { FinanceAdministrationId, FinanceDate, FormKind } from '../domain/finance.js';
 import {
   FinanceYearEnd,
   FinanceYearEndList,
@@ -32,6 +32,11 @@ export const FinanceYearEndSaveBody = z.strictObject({
   handedOver: z.boolean().optional(),
   /** The checklist's version as read; 0 when nothing was stored yet. */
   expectedVersion: z.number().int().min(0),
+  /**
+   * The legal form whose questions the owner saw (the checklist's `formKind` as read): a form changed in Settings since
+   * then refuses the save as stale, as a newer version does, so an answer that no longer fits is never dropped unseen.
+   */
+  expectedFormKind: FormKind.nullable(),
 });
 export type FinanceYearEndSaveBody = z.infer<typeof FinanceYearEndSaveBody>;
 

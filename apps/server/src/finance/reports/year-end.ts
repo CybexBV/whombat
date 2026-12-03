@@ -14,6 +14,7 @@ import type {
 import {
   cleanYearEndAnswers,
   yearEndBalances,
+  yearEndDecember31Ended,
   yearEndInRange,
   yearEndMeasure,
   yearEndNotes,
@@ -55,12 +56,29 @@ export function yearEndFormOf(admin: Pick<AdministrationRow, 'formKind'>): FormK
   return (admin.formKind as FormKind | null) ?? null;
 }
 
-/** What `yearEndYearsOpen` reads of a business: its fiscal year, its books' first day and the day it was added. */
-const yearsOf = (admin: AdministrationRow) => ({
+/**
+ * What `yearEndYearsOpen` reads of a business: its fiscal year, its books' first day and the day it was added, in the
+ * box's time zone.
+ */
+const yearsOf = (admin: AdministrationRow, timeZone: string) => ({
   fiscalYearStartMonth: admin.fiscalYearStartMonth,
   startDate: admin.startDate,
-  addedOn: admin.createdAt.toISOString().slice(0, 10),
+  addedOn: dayIn(admin.createdAt, timeZone),
 });
+
+/**
+ * A business's open checklists from its stored rows: the years `yearEndYearsOpen` keeps, with every year the owner saved
+ * answers for and didn't hand over.
+ */
+function openYearsOf(
+  admin: AdministrationRow,
+  at: YearEndAt,
+  stored: readonly Pick<YearEndRow, 'fiscalYear' | 'handedOverAt'>[],
+): number[] {
+  const handed = new Set(stored.filter((r) => r.handedOverAt).map((r) => r.fiscalYear));
+  const saved = stored.filter((r) => !r.handedOverAt).map((r) => r.fiscalYear);
+  return yearEndYearsOpen(at.today, yearsOf(admin, at.timeZone), handed, saved);
+}
 
 /** The stored checklist of one business and fiscal year, if any. */
 export async function yearEndRow(
@@ -76,8 +94,9 @@ export async function yearEndRow(
 }
 
 /**
- * A BV's current account in a fiscal year, from posted lines (an imported opening is where the books start), entry by
- * entry in posting order: null for another form or a chart without the account. A reversed entry and its reversal are
+ * A BV's current account in a fiscal year, from posted lines (an opening balance is where the books start, so it goes
+ * before anything else posted on its day), entry by entry in posting order: null for another form or a chart without the
+ * account. A reversed entry and its reversal are
  * both left out, as on the list for your accountant, so a mistake undone on a later day (or in the next year) never
  * shows as money owed. Until the year's end only entries to today count, and until 31 December has ended the balance
  * is the balance so far.
@@ -113,8 +132,12 @@ export async function yearEndCurrentAccount(
       .from(financeLines)
       .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
       .where(and(counted, gte(financeEntries.entryDate, m.from), lte(financeEntries.entryDate, m.upTo)))
-      .groupBy(financeEntries.id, financeEntries.entryDate, financeEntries.number)
-      .orderBy(asc(financeEntries.entryDate), asc(financeEntries.number)),
+      .groupBy(financeEntries.id, financeEntries.entryDate, financeEntries.kind, financeEntries.number)
+      .orderBy(
+        asc(financeEntries.entryDate),
+        sql`case when ${financeEntries.kind} = 'opening' then 0 else 1 end`,
+        asc(financeEntries.number),
+      ),
   ]);
   const figures = yearEndBalances(
     exactCents(before?.net ?? '0'),
@@ -157,6 +180,7 @@ export function yearEndView(
     version: row?.version ?? 0,
     updatedAt: row?.updatedAt?.toISOString() ?? null,
     currency: admin.baseCurrency,
+    december31Ended: yearEndDecember31Ended(fiscalYear, at.today),
     currentAccount,
     notes: yearEndNotes({
       formKind,
@@ -171,8 +195,8 @@ export function yearEndView(
 
 /**
  * The checklists Reports shows for a business, newest first: the open ones not yet handed to the accountant (however
- * old), and those whose fiscal year's last quarter `[from, to]` reaches into (handed over or not, once opened). One
- * snapshot.
+ * old, those with saved answers included), and those whose fiscal year's last quarter `[from, to]` reaches into (handed
+ * over or not, once opened). One snapshot.
  */
 export async function yearEndList(
   db: Reader,
@@ -184,8 +208,7 @@ export async function yearEndList(
   return inSnapshot(db, async (snapshot) => {
     const stored = await snapshot.select().from(financeYearEnds).where(eq(financeYearEnds.adminId, admin.id));
     const byYear = new Map(stored.map((r) => [r.fiscalYear, r]));
-    const handed = new Set(stored.filter((r) => r.handedOverAt).map((r) => r.fiscalYear));
-    const years = new Set(yearEndYearsOpen(today, yearsOf(admin), handed));
+    const years = new Set(openYearsOf(admin, at, stored));
     const { from, to } = range;
     if (from && to && from <= to) {
       const last = Number(to.slice(0, 4));
@@ -212,8 +235,8 @@ export async function yearEndList(
 }
 
 /**
- * To do's year-end rows: each business's open checklists not yet handed to the accountant, however old, with counts
- * only.
+ * To do's year-end rows: each business's open checklists not yet handed to the accountant, however old (those with
+ * saved answers included), with counts only.
  */
 export async function yearEndTodo(
   db: Reader,
@@ -231,6 +254,7 @@ export async function yearEndTodo(
     )
     .orderBy(asc(financeAdministrations.name), asc(financeAdministrations.id));
   if (admins.length === 0) return [];
+  const at = { today, timeZone: await timeZoneOf(db, burrowId) };
   const stored = await db
     .select()
     .from(financeYearEnds)
@@ -241,12 +265,13 @@ export async function yearEndTodo(
       ),
     );
   const rowOf = new Map(stored.map((r) => [`${r.adminId}|${r.fiscalYear}`, r]));
-  const wanted = admins.flatMap((admin) => {
-    const handed = new Set(
-      stored.filter((r) => r.adminId === admin.id && r.handedOverAt).map((r) => r.fiscalYear),
-    );
-    return yearEndYearsOpen(today, yearsOf(admin), handed).map((year) => ({ admin, year }));
-  });
+  const wanted = admins.flatMap((admin) =>
+    openYearsOf(
+      admin,
+      at,
+      stored.filter((r) => r.adminId === admin.id),
+    ).map((year) => ({ admin, year })),
+  );
   return wanted.flatMap(({ admin, year }) => {
     const row = rowOf.get(`${admin.id}|${year}`);
     const formKind = yearEndFormOf(admin);
@@ -361,8 +386,8 @@ export async function yearEndCsvRows(
         );
         row('Most you owed the BV this year', null, money(ca.largestOwedByYou), ca.accountCode);
         row('Most the BV owed you this year', null, money(ca.largestOwedToYou), ca.accountCode);
-      } else {
-        // The chart has no current-account account: the owner's own figure, when they gave one.
+      } else if (c.december31Ended) {
+        // The chart has no current-account account: the owner's own figure, when they gave one, once that day has ended.
         const typed = yearEndTypedBalance(a);
         row(
           `Current account on ${yearEndWindow(c.fiscalYear, admin.fiscalYearStartMonth).december31}, as you gave it (above zero: you owe the BV)`,

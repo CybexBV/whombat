@@ -3,13 +3,15 @@
  * - To do's answer with `yearEnd` parses under its endpoint schema and decodes cleanly through the previous minor's
  *   schema (`yearEnd` left out), the path `packages/client/src/http/client.ts` uses.
  * - A checklist from a newer box with a question, a follow-up field or a note this app doesn't know still decodes:
- *   the unknown list items are dropped and the answers the app knows stay.
+ *   the unknown list items are dropped and the answers the app knows stay, also when a stale save's refusal carries it.
  */
 import { FinanceTodoList, newId } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { decodeTolerant } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
+import { ApiError } from '../http/errors';
 import { decodeForUi } from '../tolerant';
+import { financeRefusal, yearEndOfRefusal } from './index';
 
 const F = api.finance;
 const ADMIN_ID = newId('financeAdministration');
@@ -33,6 +35,7 @@ const checklist = {
   version: 3,
   updatedAt: '2026-11-15T10:00:00.000Z',
   currency: 'EUR',
+  december31Ended: false,
   currentAccount: {
     accountCode: '0700',
     accountName: 'Rekening-courant directie',
@@ -87,5 +90,23 @@ describe('Finance year end (minor 47 → 48) tolerant decoding', () => {
     expect(decoded.skipped.map((s) => s.value)).toEqual(
       expect.arrayContaining(['future_topic', 'future_note']),
     );
+  });
+
+  it('reads a newer box’s checklist on a stale save’s refusal the same way', () => {
+    const current = {
+      ...checklist,
+      version: 4,
+      topics: [...checklist.topics, 'future_topic'],
+      notes: [...checklist.notes, { code: 'future_note', extra: 1 }],
+    };
+    const stale = (details: unknown) =>
+      new ApiError(409, 'conflict', 'Changed.', null, 'finance.yearEndSave', {}, details);
+    const refused = stale({ code: 'stale', current });
+    const read = yearEndOfRefusal(financeRefusal(refused));
+    expect(read?.version).toBe(4);
+    expect(read?.topics).toEqual(checklist.topics);
+    expect(read?.answers.dgaSalary).toBe(5_800_000);
+    expect(yearEndOfRefusal(financeRefusal(stale({ code: 'stale' })))).toBeNull();
+    expect(yearEndOfRefusal(financeRefusal(stale({ code: 'stale', current: { version: 'x' } })))).toBeNull();
   });
 });

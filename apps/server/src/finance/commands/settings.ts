@@ -86,6 +86,7 @@ import {
   toFinanceAdministration,
   toFinanceBankAccount,
 } from '../views';
+import { refuseWhileYearEndSaved } from './year-end';
 
 /** The fields of an administration whose change counts from a day: they decide how bookings and returns are made. */
 const DATED_FIELDS = new Set(['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling']);
@@ -493,6 +494,12 @@ export const financeUpdateAdministration = financeCommand({
         );
       // An opening import that runs posts on the first day it was planned with.
       if (changed.startDate) await refuseWhileOpeningUnfinished(tx, row.id);
+      // Saved year-end answers belong to the years and the currency as they are.
+      await refuseWhileYearEndSaved(tx, row, {
+        baseCurrency: changed.baseCurrency !== undefined,
+        fiscalYearStartMonth: changed.fiscalYearStartMonth !== undefined,
+        startDate: changed.startDate ? (nextChanges.startDate as string) : undefined,
+      });
     }
     const dated = Object.keys(changed).some((f) => DATED_FIELDS.has(f));
     const from = dated ? countsFrom(ctx, input.effectiveFrom) : null;

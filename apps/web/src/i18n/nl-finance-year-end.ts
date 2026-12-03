@@ -12,6 +12,8 @@ export const NL_FINANCE_YEAR_END = {
   'fin.ye.progress': '{answered} van {total} beantwoord',
   'fin.ye.handedOn': 'Op {date} aan je accountant gegeven',
   'fin.ye.formUnknown': 'Bevestig de rechtsvorm in Instellingen om alle vragen te zien.',
+  'fin.ye.formChanged':
+    'De rechtsvorm is in Instellingen gewijzigd. Sla op om de vragen daarvan te zien: wat je hier typte blijft staan.',
   'fin.ye.yes': 'Ja',
   'fin.ye.no': 'Nee',
   'fin.ye.save': 'Opslaan',
@@ -74,6 +76,8 @@ export const NL_FINANCE_YEAR_END = {
   'fin.ye.ca.largest': 'Hoogst dit jaar: {byYou} schuld aan de bv, {toYou} tegoed van de bv',
   'fin.ye.ca.none':
     'Het rekeningschema van dit bedrijf heeft geen rekening-courant met jou, dus Whombat kan de omvang niet lezen. Je kunt die hieronder invullen.',
+  'fin.ye.ca.noneLater':
+    'Het rekeningschema van dit bedrijf heeft geen rekening-courant met jou, dus Whombat kan de omvang niet lezen. Zodra 31 december voorbij is, kun je die hier invullen.',
   'fin.ye.note.limit':
     'Op 31 december had je meer dan {limit} schuld aan de bv (de standaardgrens; die van jou kan hoger zijn). De grens telt alle schulden aan al jouw bv’s en die van je partner samen, niet verrekend, min een eigenwoningschuld (een van 2023 of later alleen met recht van hypotheek), dus dit bedrag is alleen een aanleiding voor de vraag: je accountant beslist.',
   'fin.ye.note.interest':
@@ -84,4 +88,6 @@ export const NL_FINANCE_YEAR_END = {
   'fin.ye.todo.chip': 'Jaarafsluiting',
   'fin.ye.todo.row': 'Vragen van je accountant over {year}',
   'fin.ye.todo.count': '{business} · {answered} van {total} beantwoord',
+  'fin.err.year_end_saved':
+    'Er zijn antwoorden voor de jaarafsluiting opgeslagen bij de jaren en de valuta van dit bedrijf zoals ze nu zijn, dus dit kan niet veranderen zolang die er zijn.',
 } as const satisfies Record<keyof typeof EN_FINANCE_YEAR_END, MessageEntry>;

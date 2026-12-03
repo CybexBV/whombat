@@ -1,9 +1,11 @@
 /**
  * Finance's year-end checklist on the web (session minor 48): To do names each business's open year with how much is
  * answered and opens Reports → For your accountant for that year; the checklist there asks a BV's questions, saves
- * only the owner's changes with the version it started from, keeps the owner's typing and says so when another device
- * saved first, reads numbers as typed (and checks only those on screen), and goes to the accountant with one button;
- * an older box (minor 47) shows neither and is never asked.
+ * only the owner's changes with the version and legal form it started from, never goes back to the answers from before
+ * a save while the list is read again, keeps what is typed while a save is on its way, keeps the owner's typing and
+ * says so when another device saved first or the legal form changed, reads numbers as typed (and checks only those on
+ * screen), asks the owner's own 31 December figure only once that day has passed, and goes to the accountant with one
+ * button; an older box (minor 47) shows neither and is never asked.
  */
 import { waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -54,19 +56,26 @@ function withProtocolMinor(services: AppServices, minor: number): AppServices {
   return services;
 }
 
-function open(url: string, minor = FINANCE_YEAR_END_MINOR) {
+/** What a test does around the fixture box: hold a call back, or change what it answers. */
+interface Around {
+  before?: (method: string, path: string) => Promise<void>;
+  answer?: (method: string, path: string, body: unknown) => unknown;
+}
+
+function open(url: string, minor = FINANCE_YEAR_END_MINOR, around: Around = {}) {
   const world = createWebFixtureFetch({ finance: 'seeded' });
   const calls: RecordedCall[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const parsed = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
     const req = input instanceof Request ? input : new Request(parsed, init);
     const text = req.method === 'GET' ? '' : await req.clone().text();
-    calls.push({
-      method: req.method,
-      path: parsed.pathname.replace('/api/v1', ''),
-      body: text ? JSON.parse(text) : undefined,
-    });
-    return world(req);
+    const path = parsed.pathname.replace('/api/v1', '');
+    calls.push({ method: req.method, path, body: text ? JSON.parse(text) : undefined });
+    await around.before?.(req.method, path);
+    const res = await world(req);
+    if (!around.answer || !res.ok) return res;
+    const changed = around.answer(req.method, path, await res.clone().json());
+    return new Response(JSON.stringify(changed), { status: res.status, headers: res.headers });
   });
   const services = withProtocolMinor(mockedServices(fetch, { protocolMinor: minor }), minor);
   const app = renderApp(url, services);
@@ -78,11 +87,38 @@ type SaveBody = {
   fiscalYear: number;
   answers: Record<string, unknown>;
   expectedVersion: number;
+  expectedFormKind: string | null;
   handedOver?: boolean;
 };
-const saves = (calls: RecordedCall[]) =>
-  calls.filter((c) => c.method === 'POST' && c.path.endsWith('/finance/year-end'));
+const isYearEnd = (path: string) => path.endsWith('/finance/year-end');
+const saves = (calls: RecordedCall[]) => calls.filter((c) => c.method === 'POST' && isYearEnd(c.path));
+const reads = (calls: RecordedCall[]) => calls.filter((c) => c.method === 'GET' && isYearEnd(c.path)).length;
 const sent = (calls: RecordedCall[], n: number) => saves(calls)[n]?.body as SaveBody;
+
+/** A promise a test lets go of when it wants. */
+function held() {
+  let release: () => void = () => {};
+  const promise = new Promise<void>((r) => {
+    release = r;
+  });
+  return { promise, release };
+}
+
+/** Changes the fixture business's legal form from another device, as Settings there does. */
+async function setFormElsewhere(services: AppServices, formKind: 'bv' | 'eenmanszaak') {
+  const request = (endpoint: unknown, input: unknown) =>
+    services.client.request(endpoint as never, input as never);
+  const got = await request(api.finance.administrationsGet, {
+    params: { burrow: BURROW, administrationId: HOLD },
+  });
+  if (got.status !== 'ok') throw new Error('no administration');
+  const { version } = (got.data as { administration: { version: number } }).administration;
+  const changed = await request(api.finance.administrationsUpdate, {
+    params: { burrow: BURROW, administrationId: HOLD },
+    body: { expectedVersion: version, changes: { formKind } },
+  });
+  expect(changed.status).toBe('ok');
+}
 
 async function card2026(): Promise<HTMLElement> {
   return waitFor(() => {
@@ -95,6 +131,11 @@ const field = (card: HTMLElement, key: string) =>
   card.querySelector(`[data-year-end-field="${key}"]`) as HTMLElement;
 const choose = (card: HTMLElement, key: string, value: string) =>
   field(card, key).querySelector(`[data-choice="${value}"]`) as HTMLElement;
+const value = (card: HTMLElement, key: string) =>
+  (field(card, key) as HTMLInputElement | HTMLTextAreaElement | null)?.value;
+const progress = (card: HTMLElement) =>
+  card.querySelector('[data-year-end-progress]')?.getAttribute('data-year-end-progress');
+const saveButton = (card: HTMLElement) => card.querySelector('[data-year-end-save]') as HTMLElement;
 
 describe('the year-end checklist', () => {
   it('names each business’s open year on To do and opens it in Reports', async () => {
@@ -135,7 +176,12 @@ describe('the year-end checklist', () => {
 
     await waitFor(() => expect(saves(calls)).toHaveLength(1));
     const body = sent(calls, 0);
-    expect(body).toMatchObject({ administrationId: HOLD, fiscalYear: 2026, expectedVersion: 0 });
+    expect(body).toMatchObject({
+      administrationId: HOLD,
+      fiscalYear: 2026,
+      expectedVersion: 0,
+      expectedFormKind: 'bv',
+    });
     // Only what the owner changed goes: not the questions left alone, and not hours, which a BV isn't asked.
     expect(body.answers).toEqual({ car: 'none', dgaSalary: 5_800_000 });
     expect(body.handedOver).toBeUndefined();
@@ -165,6 +211,7 @@ describe('the year-end checklist', () => {
         fiscalYear: 2026,
         answers: { dividend: true, dividendDate: '2026-06-01', dividendAmount: 1_000_000 },
         expectedVersion: 0,
+        expectedFormKind: 'bv',
       },
     } as never);
     expect(other.status).toBe('ok');
@@ -196,31 +243,19 @@ describe('the year-end checklist', () => {
   it('follows a legal form changed elsewhere while nobody is typing', async () => {
     const { services } = open(REPORTS);
     const card = await card2026();
-    const request = (endpoint: unknown, input: unknown) =>
-      services.client.request(endpoint as never, input as never);
-    const setForm = async (formKind: 'bv' | 'eenmanszaak') => {
-      const got = await request(api.finance.administrationsGet, {
-        params: { burrow: BURROW, administrationId: HOLD },
-      });
-      if (got.status !== 'ok') throw new Error('no administration');
-      const { version } = (got.data as { administration: { version: number } }).administration;
-      const changed = await request(api.finance.administrationsUpdate, {
-        params: { burrow: BURROW, administrationId: HOLD },
-        body: { expectedVersion: version, changes: { formKind } },
-      });
-      expect(changed.status).toBe('ok');
-    };
+    const setForm = (formKind: 'bv' | 'eenmanszaak') => setFormElsewhere(services, formKind);
     // Elsewhere, as an eenmanszaak for a while, the owner gave their hours and car; then the business was a BV again.
     await setForm('eenmanszaak');
-    const saved = await request(api.finance.yearEndSave, {
+    const saved = await services.client.request(api.finance.yearEndSave, {
       params: { burrow: BURROW },
       body: {
         administrationId: HOLD,
         fiscalYear: 2026,
         answers: { hours: 1400, car: 'none' },
         expectedVersion: 0,
+        expectedFormKind: 'eenmanszaak',
       },
-    });
+    } as never);
     expect(saved.status).toBe('ok');
     await setForm('bv');
     await services.queryClient.invalidateQueries();
@@ -256,7 +291,14 @@ describe('the year-end checklist', () => {
     await user.click(choose(card, 'car', 'business'));
     await user.type(field(card, 'carPrivateKm'), '122,5');
     await user.click(card.querySelector('[data-year-end-save]') as HTMLElement);
-    await waitFor(() => expect(card.querySelector('[data-year-end-error="carPrivateKm"]')).not.toBeNull());
+    const error = await waitFor(() => {
+      const el = card.querySelector('[data-year-end-error="carPrivateKm"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    // Kilometres, written as a Dutch page writes numbers, never as euros.
+    expect(error.textContent).toContain('1.000.000');
+    expect(error.textContent).not.toContain('€');
     expect((field(card, 'carPrivateKm') as HTMLInputElement).value).toBe('122,5');
     expect(saves(calls)).toHaveLength(0);
     await user.clear(field(card, 'carPrivateKm'));
@@ -269,6 +311,116 @@ describe('the year-end checklist', () => {
     await user.click(card.querySelector('[data-year-end-save]') as HTMLElement);
     await waitFor(() => expect(saves(calls)).toHaveLength(1));
     expect(sent(calls, 0).answers).toEqual({ car: 'business', carPrivateKm: 1225, dividend: false });
+  });
+
+  it('keeps the saved answers and what is typed while the save is on its way, before the list is read again', async () => {
+    const user = userEvent.setup();
+    const saving = held();
+    const reading = held();
+    let holdReads = false;
+    const { calls } = open(REPORTS, FINANCE_YEAR_END_MINOR, {
+      before: async (method, path) => {
+        if (!isYearEnd(path)) return;
+        if (method === 'POST') await saving.promise;
+        if (method === 'GET' && holdReads) await reading.promise;
+      },
+    });
+    const card = await card2026();
+    await user.type(field(card, 'dgaSalary'), '58000');
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(1));
+    // While the save is on its way the owner writes a note, and the list read after it is held back.
+    await user.type(field(card, 'note'), 'Moved office in May');
+    const readsBefore = reads(calls);
+    holdReads = true;
+    saving.release();
+    await waitFor(() => expect(reads(calls)).toBeGreaterThan(readsBefore));
+    // Saved: the salary shows as saved and counts, the note stays as typed, the list from before never comes back.
+    await waitFor(() => expect(progress(card)).toBe('1/6'));
+    expect(value(card, 'dgaSalary')).toBe('58000.00');
+    expect(value(card, 'note')).toBe('Moved office in May');
+
+    // Saving again goes from the saved version with the note only, and isn't refused as changed elsewhere.
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(2));
+    expect(sent(calls, 1)).toMatchObject({ expectedVersion: 1, expectedFormKind: 'bv' });
+    expect(sent(calls, 1).answers).toEqual({ note: 'Moved office in May' });
+    await waitFor(() => expect(progress(card)).toBe('1/6'));
+    reading.release();
+    await waitFor(() =>
+      expect(card.querySelector('[data-year-end-save]')?.hasAttribute('disabled')).toBe(false),
+    );
+    expect(card.querySelector('[data-year-end-stale]')).toBeNull();
+    expect(value(card, 'dgaSalary')).toBe('58000.00');
+  });
+
+  it('refuses a save under a legal form changed elsewhere as stale and keeps the typing, without a refresh', async () => {
+    const user = userEvent.setup();
+    const { calls, services } = open(REPORTS);
+    const card = await card2026();
+    await user.type(field(card, 'dgaSalary'), '58000');
+    await setFormElsewhere(services, 'eenmanszaak');
+    await user.click(saveButton(card));
+    await waitFor(() => expect(card.querySelector('[data-year-end-stale]')).not.toBeNull());
+    expect(sent(calls, 0)).toMatchObject({ expectedFormKind: 'bv', answers: { dgaSalary: 5_800_000 } });
+    // The eenmanszaak's questions now, and the salary typed for the BV kept for when it is one again.
+    await waitFor(() => expect(field(card, 'hours')).not.toBeNull());
+    await setFormElsewhere(services, 'bv');
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(2));
+    await waitFor(() => expect(value(card, 'dgaSalary')).toBe('58000'));
+  });
+
+  it('keeps the questions the owner is typing in when the legal form changes elsewhere and the list is read again', async () => {
+    const user = userEvent.setup();
+    const { calls, services } = open(REPORTS);
+    const card = await card2026();
+    await user.type(field(card, 'dgaSalary'), '58000');
+    await setFormElsewhere(services, 'eenmanszaak');
+    await services.queryClient.invalidateQueries();
+    // Read again as an eenmanszaak, but the owner is typing: the card says so, the BV's questions and the salary stay.
+    await waitFor(() => expect(card.querySelector('[data-year-end-form-changed]')).not.toBeNull());
+    expect(value(card, 'dgaSalary')).toBe('58000');
+    expect(field(card, 'hours')).toBeNull();
+    await user.click(saveButton(card));
+    await waitFor(() => expect(card.querySelector('[data-year-end-stale]')).not.toBeNull());
+    expect(sent(calls, 0)).toMatchObject({ expectedVersion: 0, expectedFormKind: 'bv' });
+    await waitFor(() => expect(field(card, 'hours')).not.toBeNull());
+    expect(card.querySelector('[data-year-end-form-changed]')).toBeNull();
+  });
+
+  it('asks the owner’s own 31 December figure only once that day has passed, and sends it', async () => {
+    // A BV whose chart has no current-account account: the box has no figures from the books for it.
+    const withoutAccount: Around = {
+      answer: (_method, path, body) => {
+        if (!isYearEnd(path)) return body;
+        const strip = (c: Record<string, unknown>) => ({ ...c, currentAccount: null, notes: [] });
+        const b = body as { checklists?: Record<string, unknown>[]; checklist?: Record<string, unknown> };
+        return b.checklists
+          ? { ...b, checklists: b.checklists.map(strip) }
+          : b.checklist
+            ? { ...b, checklist: strip(b.checklist) }
+            : b;
+      },
+    };
+    const november = open(REPORTS, FINANCE_YEAR_END_MINOR, withoutAccount);
+    let card = await card2026();
+    expect(card.querySelector('[data-year-end-current-account]')).not.toBeNull();
+    expect(field(card, 'currentAccountEnd')).toBeNull();
+    november.app.unmount();
+
+    vi.setSystemTime(new Date('2027-01-10T10:00:00.000Z'));
+    const user = userEvent.setup();
+    const { calls } = open(REPORTS, FINANCE_YEAR_END_MINOR, withoutAccount);
+    card = await card2026();
+    await user.click(choose(card, 'currentAccountEnd', 'owner_owes'));
+    await user.type(field(card, 'currentAccountEndAmount'), '600000');
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(1));
+    expect(sent(calls, 0).answers).toEqual({
+      currentAccountEnd: 'owner_owes',
+      currentAccountEndAmount: 60_000_000,
+    });
   });
 
   it('shows neither on an older box, and never asks it', async () => {

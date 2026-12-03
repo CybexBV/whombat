@@ -1,12 +1,23 @@
 /**
  * The year-end form's logic (`yearEndForm.ts`): numbers are read as typed in the page's notation and checked, never
- * rounded or capped; only fields on screen are checked and sent; a save carries only what the owner changed; and a
- * newer checklist keeps the owner's edits over the box's answers.
+ * rounded or capped; only fields on screen are checked and sent (the owner's 31 December figure only once that day has
+ * ended); a save carries only what the owner changed; a newer checklist keeps the owner's edits over the box's answers,
+ * and an older one is never taken; a save's answer keeps what was typed while it was on its way.
  */
 import type { FinanceYearEnd } from '@whombat/core';
 import { yearEndTopicsFor } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
-import { editedAnswers, readNumbers, rebaseYearEnd, visibleNumbers, yearEndTexts } from './yearEndForm';
+import {
+  afterYearEndSave,
+  editedAnswers,
+  newerYearEnd,
+  readNumbers,
+  rebaseYearEnd,
+  startYearEnd,
+  visibleNumbers,
+  type YearEndForm,
+  yearEndTexts,
+} from './yearEndForm';
 
 const texts = (patch: Partial<ReturnType<typeof yearEndTexts>>) => ({
   ...yearEndTexts({}, 'en-GB', 2),
@@ -29,6 +40,7 @@ const checklist = (patch: Partial<FinanceYearEnd> = {}): FinanceYearEnd => ({
   version: 1,
   updatedAt: null,
   currency: 'EUR',
+  december31Ended: true,
   currentAccount: null,
   notes: [],
   ...patch,
@@ -68,6 +80,11 @@ describe('reading what the owner typed', () => {
     expect(visibleNumbers(checklist(), { currentAccountEnd: 'zero' }).has('currentAccountEndAmount')).toBe(
       false,
     );
+    // Not before 31 December has ended: there is no figure for that day yet.
+    const early = checklist({ december31Ended: false });
+    expect(visibleNumbers(early, { currentAccountEnd: 'bv_owes' }).has('currentAccountEndAmount')).toBe(
+      false,
+    );
     const withAccount = checklist({
       currentAccount: {
         accountCode: '0700',
@@ -99,6 +116,11 @@ describe('what a save sends', () => {
   });
 });
 
+const formOn = (base: FinanceYearEnd, patch: Partial<YearEndForm>): YearEndForm => ({
+  ...startYearEnd(base, 'en-GB', 2),
+  ...patch,
+});
+
 describe('a newer checklist under the owner’s edits', () => {
   it('keeps what the owner changed and takes the rest from the box', () => {
     const next = checklist({
@@ -107,14 +129,58 @@ describe('a newer checklist under the owner’s edits', () => {
     });
     const out = rebaseYearEnd(
       next,
-      new Set(['note', 'dgaSalary']),
-      { note: 'Mine', dividend: false },
-      texts({ dgaSalary: '58000', dividendAmount: '' }),
+      formOn(checklist(), {
+        edited: new Set(['note', 'dgaSalary']),
+        draft: { note: 'Mine', dividend: false },
+        texts: texts({ dgaSalary: '58000', dividendAmount: '' }),
+      }),
       'en-GB',
       2,
     );
+    expect(out.base).toBe(next);
     expect(out.draft).toEqual({ dividend: true, dividendAmount: 100_000, note: 'Mine' });
     expect(out.texts.dgaSalary).toBe('58000');
     expect(out.texts.dividendAmount).toBe('1000.00');
+  });
+
+  it('takes only a later version, or the same one under another legal form; never an older one', () => {
+    const base = { version: 2, formKind: 'bv' as const };
+    expect(newerYearEnd({ version: 3, formKind: 'bv' }, base)).toBe(true);
+    expect(newerYearEnd({ version: 2, formKind: 'eenmanszaak' }, base)).toBe(true);
+    expect(newerYearEnd({ version: 2, formKind: 'bv' }, base)).toBe(false);
+    // The list from before a save, still in the cache: never taken over the saved answers.
+    expect(newerYearEnd({ version: 1, formKind: 'bv' }, base)).toBe(false);
+    expect(newerYearEnd({ version: 1, formKind: 'eenmanszaak' }, base)).toBe(false);
+  });
+});
+
+describe('a save’s answer', () => {
+  it('keeps what was typed while the save was on its way, and counts what was sent as saved', () => {
+    const before = checklist({ version: 0 });
+    const sent = formOn(before, {
+      edited: new Set(['dgaSalary', 'note']),
+      draft: { note: 'Moved' },
+      texts: texts({ dgaSalary: '58000' }),
+    });
+    // Meanwhile the note grew, the car was answered and the salary stayed as sent.
+    const now: YearEndForm = {
+      ...sent,
+      edited: new Set(['dgaSalary', 'note', 'car']),
+      draft: { note: 'Moved in May', car: 'none' },
+    };
+    const saved = checklist({ version: 1, answers: { dgaSalary: 5_800_000, note: 'Moved' } });
+    const out = afterYearEndSave(saved, now, sent, 'en-GB', 2);
+    expect(out.base).toBe(saved);
+    expect(out.edited).toEqual(new Set(['note', 'car']));
+    expect(out.draft).toEqual({ dgaSalary: 5_800_000, note: 'Moved in May', car: 'none' });
+    expect(out.texts.dgaSalary).toBe('58000.00');
+  });
+
+  it('is clean when nothing was typed meanwhile', () => {
+    const sent = formOn(checklist({ version: 0 }), { edited: new Set(['car']), draft: { car: 'own' } });
+    const saved = checklist({ version: 1, answers: { car: 'own' } });
+    const out = afterYearEndSave(saved, sent, sent, 'en-GB', 2);
+    expect(out.edited.size).toBe(0);
+    expect(out.draft).toEqual({ car: 'own' });
   });
 });
