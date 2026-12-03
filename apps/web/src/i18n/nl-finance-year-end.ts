@@ -19,6 +19,7 @@ export const NL_FINANCE_YEAR_END = {
   'fin.ye.handOver': 'Aan mijn accountant gegeven',
   'fin.ye.reopen': 'Nog niet aan mijn accountant gegeven',
   'fin.ye.badAmount': 'Typ een bedrag, zoals 1250,00.',
+  'fin.ye.badCount': 'Typ een heel getal van 0 tot en met {max}.',
 
   'fin.ye.q.hours': 'Hoeveel uur heb je dit jaar voor het bedrijf gewerkt?',
   'fin.ye.q.hours.hint':
@@ -39,9 +40,9 @@ export const NL_FINANCE_YEAR_END = {
   'fin.ye.q.homeOfficeSelfContained.hint':
     'Alleen zo’n ruimte kan als kosten tellen, en alleen met genoeg inkomen dat je er verdient: je accountant kijkt het na.',
   'fin.ye.q.assets':
-    'Heb je dit jaar iets gekocht dat langer dan een jaar meegaat en €450 of meer kostte zonder btw?',
+    'Heb je dit jaar iets gekocht dat langer dan een jaar meegaat en €450 of meer kostte, zonder de btw die het bedrijf kan terugvragen?',
   'fin.ye.q.assets.hint':
-    'Zo’n aankoop wordt soms verdeeld over de jaren dat hij meegaat. Wat bij elkaar hoort telt als één, zoals een computer met zijn scherm.',
+    'Met de KOR of vrijgesteld werk telt de btw mee. Zo’n aankoop wordt soms verdeeld over de jaren dat hij meegaat. Wat bij elkaar hoort telt als één, zoals een computer met zijn scherm.',
   'fin.ye.q.assetsList': 'Wat, wanneer en voor hoeveel?',
   'fin.ye.q.dgaSalary': 'Welk brutoloon heeft de bv je dit jaar betaald?',
   'fin.ye.q.dgaSalary.hint':
@@ -54,6 +55,11 @@ export const NL_FINANCE_YEAR_END = {
     'Die doe en betaal je binnen een maand na de dag dat het dividend beschikbaar kwam.',
   'fin.ye.q.currentAccountLoan': 'Is er een schriftelijke leningsovereenkomst tussen jou en de bv?',
   'fin.ye.q.currentAccountLoan.hint': 'Over een schriftelijke lening reken je altijd rente, hoe klein ook.',
+  'fin.ye.q.caEnd': 'Hoe stond de rekening-courant op 31 december?',
+  'fin.ye.q.caEnd.owner_owes': 'Ik had schuld aan de bv',
+  'fin.ye.q.caEnd.bv_owes': 'De bv had schuld aan mij',
+  'fin.ye.q.caEnd.zero': 'Op nul',
+  'fin.ye.q.caEndAmount': 'Hoeveel?',
   'fin.ye.q.note': 'Moet je accountant nog iets anders weten?',
 
   'fin.ye.ca.title': 'Je rekening-courant met de bv',
@@ -61,11 +67,15 @@ export const NL_FINANCE_YEAR_END = {
   'fin.ye.ca.owe': 'Op {date}: {amount} schuld aan de bv',
   'fin.ye.ca.owed': 'Op {date}: {amount} tegoed van de bv',
   'fin.ye.ca.zero': 'Op {date}: {amount}',
+  'fin.ye.ca.soFar.owe': 'Tot nu toe, op {date}: {amount} schuld aan de bv',
+  'fin.ye.ca.soFar.owed': 'Tot nu toe, op {date}: {amount} tegoed van de bv',
+  'fin.ye.ca.soFar.zero': 'Tot nu toe, op {date}: {amount}',
+  'fin.ye.ca.soFarHint': 'Whombat kijkt naar 31 december zodra die dag voorbij is.',
   'fin.ye.ca.largest': 'Hoogst dit jaar: {byYou} schuld aan de bv, {toYou} tegoed van de bv',
   'fin.ye.ca.none':
-    'Het rekeningschema van dit bedrijf heeft geen rekening-courant met jou, dus Whombat kan de omvang niet laten zien.',
+    'Het rekeningschema van dit bedrijf heeft geen rekening-courant met jou, dus Whombat kan de omvang niet lezen. Je kunt die hieronder invullen.',
   'fin.ye.note.limit':
-    'Op 31 december had je meer dan {limit} schuld aan de bv (de standaardgrens; die van jou kan hoger zijn). De grens telt alle schulden aan al jouw bv’s en die van je partner samen, min een eigenwoningschuld, dus dit bedrag is alleen een aanleiding voor de vraag: je accountant beslist.',
+    'Op 31 december had je meer dan {limit} schuld aan de bv (de standaardgrens; die van jou kan hoger zijn). De grens telt alle schulden aan al jouw bv’s en die van je partner samen, niet verrekend, min een eigenwoningschuld (een van 2023 of later alleen met recht van hypotheek), dus dit bedrag is alleen een aanleiding voor de vraag: je accountant beslist.',
   'fin.ye.note.interest':
     'De rekening-courant tussen jou en de bv stond dit jaar ergens boven {threshold}. De Belastingdienst verwacht dan zakelijke rente over het hele jaar, en over een schriftelijke lening altijd: overleg met je accountant.',
 

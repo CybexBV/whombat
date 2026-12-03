@@ -16,6 +16,7 @@ export const EN_FINANCE_YEAR_END = {
   'fin.ye.handOver': 'Handed to my accountant',
   'fin.ye.reopen': 'Not handed over yet',
   'fin.ye.badAmount': 'Type an amount, such as 1250.00.',
+  'fin.ye.badCount': 'Type a whole number from 0 to {max}.',
 
   'fin.ye.q.hours': 'How many hours did you work for the business this year?',
   'fin.ye.q.hours.hint':
@@ -35,9 +36,9 @@ export const EN_FINANCE_YEAR_END = {
   'fin.ye.q.homeOfficeSelfContained.hint':
     'Only such a room can count as costs, and only with enough income earned there: your accountant checks.',
   'fin.ye.q.assets':
-    'Did you buy something this year that lasts longer than a year and cost €450 or more without VAT?',
+    'Did you buy something this year that lasts longer than a year and cost €450 or more, not counting VAT the business can reclaim?',
   'fin.ye.q.assets.hint':
-    'Such a purchase may be spread over the years it lasts. Parts that belong together count as one, such as a computer with its screen.',
+    'With the KOR or exempt work the VAT counts too. Such a purchase may be spread over the years it lasts. Parts that belong together count as one, such as a computer with its screen.',
   'fin.ye.q.assetsList': 'What, when and for how much?',
   'fin.ye.q.dgaSalary': 'What gross salary did the BV pay you this year?',
   'fin.ye.q.dgaSalary.hint': 'Your accountant compares it with the customary salary the tax office expects.',
@@ -49,6 +50,11 @@ export const EN_FINANCE_YEAR_END = {
     'It is filed and paid within a month of the day the dividend was made available.',
   'fin.ye.q.currentAccountLoan': 'Is there a written loan agreement between you and the BV?',
   'fin.ye.q.currentAccountLoan.hint': 'A written loan needs interest at any size.',
+  'fin.ye.q.caEnd': 'How did the current account stand on 31 December?',
+  'fin.ye.q.caEnd.owner_owes': 'I owed the BV',
+  'fin.ye.q.caEnd.bv_owes': 'The BV owed me',
+  'fin.ye.q.caEnd.zero': 'Nothing either way',
+  'fin.ye.q.caEndAmount': 'How much?',
   'fin.ye.q.note': 'Anything else your accountant should know?',
 
   'fin.ye.ca.title': 'Your current account with the BV',
@@ -56,10 +62,15 @@ export const EN_FINANCE_YEAR_END = {
   'fin.ye.ca.owe': 'On {date}: {amount} you owe the BV',
   'fin.ye.ca.owed': 'On {date}: {amount} the BV owes you',
   'fin.ye.ca.zero': 'On {date}: {amount}',
+  'fin.ye.ca.soFar.owe': 'So far, on {date}: {amount} you owe the BV',
+  'fin.ye.ca.soFar.owed': 'So far, on {date}: {amount} the BV owes you',
+  'fin.ye.ca.soFar.zero': 'So far, on {date}: {amount}',
+  'fin.ye.ca.soFarHint': 'Whombat looks at 31 December once that day has passed.',
   'fin.ye.ca.largest': 'Most this year: {byYou} you owed the BV, {toYou} the BV owed you',
-  'fin.ye.ca.none': 'This business’s chart has no current account with you, so Whombat can’t show its size.',
+  'fin.ye.ca.none':
+    'This business’s chart has no current account with you, so Whombat can’t read its size. You can give it below.',
   'fin.ye.note.limit':
-    'On 31 December you owed the BV more than {limit} (the standard limit; yours can be higher). The limit counts every debt to all your and your partner’s BVs together, less a home loan, so this figure only prompts the question: your accountant decides.',
+    'On 31 December you owed the BV more than {limit} (the standard limit; yours can be higher). The limit counts every debt to all your and your partner’s BVs together, not netted, less a home loan (one from 2023 on only with a mortgage right), so this figure only prompts the question: your accountant decides.',
   'fin.ye.note.interest':
     'The current account between you and the BV was above {threshold} at some point this year. The tax office then expects arm’s-length interest on it for the whole year, and a written loan needs interest at any size: check with your accountant.',
 

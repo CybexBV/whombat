@@ -109,7 +109,10 @@ export function TodoTab({
   // Year-end checklists still open (from the year-end minor); not while an Inbox item's filter is shown.
   const yearEnd =
     protocolAtLeast(protocol, FINANCE_YEAR_END_MINOR) && !search.reason && !search.only
-      ? (sections.ready.pages[0]?.yearEnd ?? [])
+      ? (sections.ready.pages[0]?.yearEnd ??
+        sections.choice.pages[0]?.yearEnd ??
+        sections.look.pages[0]?.yearEnd ??
+        [])
       : [];
   const stripAdminIds = new Set(strips.map((st) => st.administrationId));
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);

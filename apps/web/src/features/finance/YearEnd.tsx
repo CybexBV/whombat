@@ -8,15 +8,30 @@
  */
 import { financeRefusal } from '@whombat/client/finance';
 import { useFinanceChange, useFinanceYearEnd } from '@whombat/client/finance/react';
-import type { FinanceAdministration, FinanceYearEnd, YearEndAnswers, YearEndCar } from '@whombat/core';
+import {
+  type FinanceAdministration,
+  FinanceYearEnd,
+  type YearEndAnswers,
+  type YearEndCar,
+  type YearEndCurrentAccountEnd,
+} from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { currencyExponent, yearEndFieldsFor } from '@whombat/core/finance';
 import { type ReactNode, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import strip from './BusinessStrip.module.css';
 import type { FinanceFormat } from './format';
-import { decimalText, typedAmount } from './model';
 import { fin, Notice, Refusal } from './parts';
+import {
+  editedAnswers,
+  readNumbers,
+  rebaseYearEnd,
+  visibleNumbers,
+  YEAR_END_COUNT_MAX,
+  type YearEndNumber,
+  type YearEndTexts,
+  yearEndTexts,
+} from './yearEndForm';
 
 const f = api.finance;
 
@@ -56,9 +71,6 @@ export function yearEndLabel(c: Pick<FinanceYearEnd, 'from' | 'to'>): string {
   return a === b ? a : `${a}–${b}`;
 }
 
-/** Amounts the form keeps as typed text until they are saved. */
-type Texts = { dgaSalary: string; dividendAmount: string };
-
 function YearEndCard({
   burrow,
   checklist: c,
@@ -70,69 +82,74 @@ function YearEndCard({
 }) {
   const { t, locale } = fmt;
   const exp = currencyExponent(c.currency);
-  const textsOf = (a: YearEndAnswers): Texts => ({
-    dgaSalary: a.dgaSalary != null ? decimalText(a.dgaSalary, locale, exp) : '',
-    dividendAmount: a.dividendAmount != null ? decimalText(a.dividendAmount, locale, exp) : '',
-  });
   const [draft, setDraft] = useState<YearEndAnswers>(c.answers);
-  const [texts, setTexts] = useState<Texts>(() => textsOf(c.answers));
-  const [seen, setSeen] = useState(c.version);
-  const [dirty, setDirty] = useState(false);
+  const [texts, setTexts] = useState<YearEndTexts>(() => yearEndTexts(c.answers, locale, exp));
+  // The checklist the form started from (its version and legal form): a save is checked against it.
+  const [seen, setSeen] = useState({ version: c.version, formKind: c.formKind });
+  // The fields the owner changed since then: only these are sent, and only these survive a newer checklist.
+  const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
   const [saved, setSaved] = useState(false);
-  const [badAmount, setBadAmount] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [bad, setBad] = useState<ReadonlySet<YearEndNumber>>(new Set());
   const save = useFinanceChange(burrow, f.yearEndSave);
-  // The box's checklist moved on (another device, or a refusal read it again): show it, unless the owner is typing.
-  if (c.version !== seen && !dirty) {
-    setSeen(c.version);
-    setDraft(c.answers);
-    setTexts(textsOf(c.answers));
-  }
+  const dirty = edited.size > 0;
+  const adopt = (next: FinanceYearEnd) => {
+    setSeen({ version: next.version, formKind: next.formKind });
+    setDraft(next.answers);
+    setTexts(yearEndTexts(next.answers, locale, exp));
+    setEdited(new Set());
+    setBad(new Set());
+  };
+  // The box's checklist moved on (another device, a legal form changed in Settings): show it, unless the owner is
+  // typing; then their save is refused as stale and the form follows it with their edits kept.
+  if ((c.version !== seen.version || c.formKind !== seen.formKind) && !dirty) adopt(c);
   const topics = new Set(c.topics);
   const handedOver = c.handedOverAt !== null;
-  const set = (patch: Partial<YearEndAnswers>) => {
-    setDraft((d) => ({ ...d, ...patch }));
-    setDirty(true);
+  const touch = (key: string) => {
+    setEdited((e) => (e.has(key) ? e : new Set([...e, key])));
     setSaved(false);
   };
-  const setText = (key: keyof Texts, value: string) => {
+  const set = (patch: Partial<YearEndAnswers>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    for (const key of Object.keys(patch)) touch(key);
+  };
+  const setText = (key: YearEndNumber, value: string) => {
     setTexts((x) => ({ ...x, [key]: value }));
-    setDirty(true);
-    setSaved(false);
-    setBadAmount(false);
+    touch(key);
+    setBad((b) => (b.has(key) ? new Set([...b].filter((k) => k !== key)) : b));
   };
 
   const submit = async (handOver?: boolean) => {
-    const amount = (text: string) => (text.trim() === '' ? null : typedAmount(text, locale, exp));
-    const dgaSalary = amount(texts.dgaSalary);
-    const dividendAmount = amount(texts.dividendAmount);
-    if (
-      (texts.dgaSalary.trim() && dgaSalary === null) ||
-      (texts.dividendAmount.trim() && dividendAmount === null)
-    ) {
-      setBadAmount(true);
-      return;
-    }
-    const all: Record<string, unknown> = { ...draft, dgaSalary, dividendAmount };
-    // Every field this form shows goes, empty ones as null, so clearing an answer clears it on the box too.
-    const answers = Object.fromEntries([...yearEndFieldsFor(c.formKind)].map((k) => [k, all[k] ?? null]));
+    const { values, bad: wrong } = readNumbers(texts, visibleNumbers(c, draft), locale, exp);
+    setBad(wrong);
+    if (wrong.size > 0) return;
+    const answers = editedAnswers(edited, yearEndFieldsFor(c.formKind), draft, values);
     try {
       const res = await save.mutateAsync({
         body: {
           administrationId: c.administrationId,
           fiscalYear: c.fiscalYear,
           answers,
-          expectedVersion: c.version,
+          expectedVersion: seen.version,
           ...(handOver === undefined ? {} : { handedOver: handOver }),
         },
       });
-      setSeen(res.checklist.version);
-      setDraft(res.checklist.answers);
-      setTexts(textsOf(res.checklist.answers));
-      setDirty(false);
+      adopt(res.checklist);
+      setStale(false);
       setSaved(true);
     } catch (e) {
-      // Changed elsewhere: the read comes again, and the form follows it once it is no longer the owner's to finish.
-      if (financeRefusal(e)?.code === 'stale') setDirty(false);
+      const refusal = financeRefusal(e);
+      if (refusal?.code !== 'stale') return;
+      // Changed elsewhere first: say so, keep what the owner typed over the checklist as it is now, and let them save
+      // again knowingly.
+      const parsed = FinanceYearEnd.safeParse(refusal.current);
+      const next = parsed.success ? parsed.data : c.version !== seen.version ? c : null;
+      setStale(true);
+      if (!next) return;
+      const rebased = rebaseYearEnd(next, edited, draft, texts, locale, exp);
+      setSeen({ version: next.version, formKind: next.formKind });
+      setDraft(rebased.draft);
+      setTexts(rebased.texts);
     }
   };
 
@@ -149,42 +166,35 @@ function YearEndCard({
       name={key}
     />
   );
-  const count = (
-    key: 'hours' | 'carPrivateKm' | 'carBusinessKm',
-    label: string,
-    hint?: string,
-    max = 1_000_000,
-  ) => (
-    <Field label={label} hint={hint}>
-      {(id) => (
-        <input
-          id={id}
-          className={cx(fin.inp, fin.inpNum)}
-          inputMode="numeric"
-          data-year-end-field={key}
-          value={draft[key] ?? ''}
-          onChange={(e) => {
-            const digits = e.target.value.replace(/\D/g, '');
-            set({ [key]: digits === '' ? null : Math.min(Number(digits), max) });
-          }}
-        />
-      )}
-    </Field>
-  );
-  const money = (key: keyof Texts, label: string, hint?: string) => (
-    <Field label={label} hint={hint}>
-      {(id) => (
-        <input
-          id={id}
-          className={cx(fin.inp, fin.inpNum)}
-          inputMode="decimal"
-          data-year-end-field={key}
-          value={texts[key]}
-          onChange={(e) => setText(key, e.target.value)}
-        />
-      )}
-    </Field>
-  );
+  const number = (key: YearEndNumber, label: string, hint?: string) => {
+    const max = YEAR_END_COUNT_MAX[key];
+    return (
+      <Field
+        label={label}
+        hint={hint}
+        error={
+          bad.has(key)
+            ? max === undefined
+              ? t('fin.ye.badAmount')
+              : t('fin.ye.badCount', { max: fmt.whole(max) })
+            : undefined
+        }
+        errorKey={key}
+      >
+        {(id) => (
+          <input
+            id={id}
+            className={cx(fin.inp, fin.inpNum)}
+            inputMode={max === undefined ? 'decimal' : 'numeric'}
+            data-year-end-field={key}
+            aria-invalid={bad.has(key) || undefined}
+            value={texts[key]}
+            onChange={(e) => setText(key, e.target.value)}
+          />
+        )}
+      </Field>
+    );
+  };
   const text = (key: 'assetsList' | 'note', label: string) => (
     <Field label={label} full>
       {(id) => (
@@ -204,9 +214,10 @@ function YearEndCard({
   const caLine = (() => {
     if (!ca) return null;
     const amount = fmt.money(Math.abs(ca.balance), c.currency);
-    const date = fmt.day(ca.december31);
-    const key = ca.balance > 0 ? 'fin.ye.ca.owe' : ca.balance < 0 ? 'fin.ye.ca.owed' : 'fin.ye.ca.zero';
-    return t(key, { date, amount });
+    const date = fmt.day(ca.balanceOn);
+    // Until 31 December has ended the balance is the one so far, worded so.
+    const way = ca.balance > 0 ? 'owe' : ca.balance < 0 ? 'owed' : 'zero';
+    return t(ca.final ? `fin.ye.ca.${way}` : `fin.ye.ca.soFar.${way}`, { date, amount });
   })();
 
   return (
@@ -222,8 +233,8 @@ function YearEndCard({
         </div>
         <span className={fin.chRight}>
           <span data-year-end-progress={`${c.answered}/${c.total}`}>
-            {handedOver && c.handedOverAt
-              ? t('fin.ye.handedOn', { date: fmt.day(c.handedOverAt.slice(0, 10)) })
+            {handedOver && c.handedOverOn
+              ? t('fin.ye.handedOn', { date: fmt.day(c.handedOverOn) })
               : t('fin.ye.progress', { answered: c.answered, total: c.total })}
           </span>
         </span>
@@ -236,7 +247,7 @@ function YearEndCard({
         ) : null}
         {topics.has('hours') ? (
           <>
-            {count('hours', t('fin.ye.q.hours'), t('fin.ye.q.hours.hint'), 8784)}
+            {number('hours', t('fin.ye.q.hours'), t('fin.ye.q.hours.hint'))}
             {yesNo('moreThanOtherWork', t('fin.ye.q.moreThanOtherWork'))}
           </>
         ) : null}
@@ -252,11 +263,11 @@ function YearEndCard({
         />
         {draft.car === 'business' ? (
           <>
-            {count('carPrivateKm', t('fin.ye.q.carPrivateKm'), t('fin.ye.q.carPrivateKm.hint'))}
+            {number('carPrivateKm', t('fin.ye.q.carPrivateKm'), t('fin.ye.q.carPrivateKm.hint'))}
             {yesNo('carTripLog', t('fin.ye.q.carTripLog'))}
           </>
         ) : null}
-        {draft.car === 'own' ? count('carBusinessKm', t('fin.ye.q.carBusinessKm')) : null}
+        {draft.car === 'own' ? number('carBusinessKm', t('fin.ye.q.carBusinessKm')) : null}
         {yesNo('homeOffice', t('fin.ye.q.homeOffice'))}
         {draft.homeOffice
           ? yesNo(
@@ -268,7 +279,7 @@ function YearEndCard({
         {yesNo('assets', t('fin.ye.q.assets'), t('fin.ye.q.assets.hint'))}
         {draft.assets ? text('assetsList', t('fin.ye.q.assetsList')) : null}
         {topics.has('dga_salary')
-          ? money('dgaSalary', t('fin.ye.q.dgaSalary'), t('fin.ye.q.dgaSalary.hint'))
+          ? number('dgaSalary', t('fin.ye.q.dgaSalary'), t('fin.ye.q.dgaSalary.hint'))
           : null}
         {topics.has('dividend') ? (
           <>
@@ -287,7 +298,7 @@ function YearEndCard({
                     />
                   )}
                 </Field>
-                {money('dividendAmount', t('fin.ye.q.dividendAmount'))}
+                {number('dividendAmount', t('fin.ye.q.dividendAmount'))}
                 {yesNo(
                   'dividendReturnFiled',
                   t('fin.ye.q.dividendReturnFiled'),
@@ -303,7 +314,9 @@ function YearEndCard({
               <span className={fin.fldLabel}>{t('fin.ye.ca.title')}</span>
               {ca ? (
                 <>
-                  <div data-year-end-balance={ca.balance}>{caLine}</div>
+                  <div data-year-end-balance={ca.balance} data-year-end-final={ca.final ? '' : undefined}>
+                    {caLine}
+                  </div>
                   <div className={fin.hint}>
                     {t('fin.ye.ca.largest', {
                       byYou: fmt.money(ca.largestOwedByYou, c.currency),
@@ -312,11 +325,29 @@ function YearEndCard({
                     {' · '}
                     {t('fin.ye.ca.account', { code: ca.accountCode, name: ca.accountName })}
                   </div>
+                  {ca.final ? null : <div className={fin.hint}>{t('fin.ye.ca.soFarHint')}</div>}
                 </>
               ) : (
                 <div className={fin.hint}>{t('fin.ye.ca.none')}</div>
               )}
             </div>
+            {ca ? null : (
+              <>
+                <Choice<YearEndCurrentAccountEnd>
+                  label={t('fin.ye.q.caEnd')}
+                  value={draft.currentAccountEnd}
+                  options={(['owner_owes', 'bv_owes', 'zero'] as const).map((v) => ({
+                    value: v,
+                    label: t(`fin.ye.q.caEnd.${v}`),
+                  }))}
+                  onChange={(v) => set({ currentAccountEnd: v })}
+                  name="currentAccountEnd"
+                />
+                {draft.currentAccountEnd === 'owner_owes' || draft.currentAccountEnd === 'bv_owes'
+                  ? number('currentAccountEndAmount', t('fin.ye.q.caEndAmount'))
+                  : null}
+              </>
+            )}
             {c.notes.map((n) => (
               <div className={fin.full} key={n.code} data-year-end-note={n.code}>
                 <Notice warn>
@@ -335,7 +366,11 @@ function YearEndCard({
         ) : null}
         {text('note', t('fin.ye.q.note'))}
         <div className={fin.full}>
-          {badAmount ? <p className={fin.formError}>{t('fin.ye.badAmount')}</p> : null}
+          {stale ? (
+            <div data-year-end-stale="">
+              <Notice warn>{t('fin.err.stale')}</Notice>
+            </div>
+          ) : null}
           {save.error && financeRefusal(save.error)?.code !== 'stale' ? <Refusal error={save.error} /> : null}
           <div className={fin.formActions}>
             <button
@@ -367,11 +402,16 @@ function YearEndCard({
 function Field({
   label,
   hint,
+  error,
+  errorKey,
   full = false,
   children,
 }: {
   label: string;
   hint?: string | undefined;
+  /** What is wrong with what was typed, shown under the field until it changes. */
+  error?: string | undefined;
+  errorKey?: string;
   full?: boolean;
   children: (id: string) => ReactNode;
 }) {
@@ -380,6 +420,11 @@ function Field({
     <div className={cx(fin.fld, full && fin.full)}>
       <label htmlFor={id}>{label}</label>
       {children(id)}
+      {error ? (
+        <p className={fin.formError} data-year-end-error={errorKey}>
+          {error}
+        </p>
+      ) : null}
       {hint ? <div className={fin.hint}>{hint}</div> : null}
     </div>
   );
