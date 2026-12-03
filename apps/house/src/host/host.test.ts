@@ -1,0 +1,604 @@
+import { randomBytes } from 'node:crypto';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { createConnection, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { HouseCapabilityState, HouseServicePush, HouseServiceResponse } from '@whombat/core';
+import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import {
+  type AnyIntegration,
+  defineIntegration,
+  type InstanceEvents,
+  type IntegrationInstance,
+  type NativeActionRequest,
+  type NativeDevice,
+} from '../integrations/integration.js';
+import { fakeContext } from '../integrations/testing.js';
+import { HouseSocketServer } from '../socket/server.js';
+import { loadSealingKey } from '../store/seal.js';
+import { HouseStore } from '../store/store.js';
+import { HouseHost } from './host.js';
+
+const cleanups: (() => Promise<void> | void)[] = [];
+
+afterEach(async () => {
+  for (const fn of cleanups.splice(0).reverse()) {
+    await fn();
+  }
+});
+
+function makeTempDir(prefix = 'house-host-'): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+interface TestClient {
+  call(method: string, params?: unknown, v?: number): Promise<HouseServiceResponse>;
+  pushes: HouseServicePush[];
+  waitForPush(predicate: (p: HouseServicePush) => boolean, timeoutMs?: number): Promise<HouseServicePush>;
+  close(): Promise<void>;
+}
+
+async function connectSocket(socketPath: string): Promise<TestClient> {
+  const socket: Socket = createConnection(socketPath);
+  await new Promise<void>((resolve, reject) => {
+    socket.once('connect', resolve);
+    socket.once('error', reject);
+  });
+
+  const pending = new Map<string, (res: HouseServiceResponse) => void>();
+  const pushes: HouseServicePush[] = [];
+  const pushWaiters: Array<{
+    pred: (p: HouseServicePush) => boolean;
+    resolve: (p: HouseServicePush) => void;
+  }> = [];
+
+  let buf = '';
+  let seq = 0;
+
+  socket.on('data', (chunk) => {
+    buf += chunk.toString('utf8');
+    let nl = buf.indexOf('\n');
+    while (nl !== -1) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (line) {
+        const msg = JSON.parse(line) as HouseServiceResponse | HouseServicePush;
+        if (msg.kind === 'res') {
+          const r = pending.get(msg.id);
+          if (r) {
+            pending.delete(msg.id);
+            r(msg);
+          }
+        } else if (msg.kind === 'push') {
+          pushes.push(msg);
+          for (let i = pushWaiters.length - 1; i >= 0; i -= 1) {
+            const w = pushWaiters[i];
+            if (w?.pred(msg)) {
+              pushWaiters.splice(i, 1);
+              w.resolve(msg);
+            }
+          }
+        }
+      }
+      nl = buf.indexOf('\n');
+    }
+  });
+
+  const client: TestClient = {
+    pushes,
+    call(method, params = {}, v = 1) {
+      const id = `r-${++seq}`;
+      return new Promise<HouseServiceResponse>((resolve, reject) => {
+        const onClose = () => {
+          pending.delete(id);
+          reject(new Error('socket closed'));
+        };
+        socket.once('close', onClose);
+        pending.set(id, (res) => {
+          socket.off('close', onClose);
+          resolve(res);
+        });
+        socket.write(`${JSON.stringify({ kind: 'req', id, v, method, params })}\n`);
+      });
+    },
+    waitForPush(pred, timeoutMs = 2_000) {
+      const hit = pushes.find(pred);
+      if (hit) return Promise.resolve(hit);
+      return new Promise<HouseServicePush>((resolve, reject) => {
+        const entry = {
+          pred,
+          resolve: (p: HouseServicePush) => {
+            clearTimeout(t);
+            resolve(p);
+          },
+        };
+        const t = setTimeout(() => {
+          const i = pushWaiters.indexOf(entry);
+          if (i >= 0) pushWaiters.splice(i, 1);
+          reject(new Error('timed out waiting for push'));
+        }, timeoutMs);
+        pushWaiters.push(entry);
+      });
+    },
+    close() {
+      return new Promise<void>((resolve) => {
+        if (socket.destroyed) return resolve();
+        socket.once('close', () => resolve());
+        socket.end();
+      });
+    },
+  };
+  cleanups.push(() => client.close());
+  return client;
+}
+
+function makeFakeHueIntegration(
+  hooks: {
+    onStart?: (config: { host: string; appKey: string }, events: InstanceEvents) => void;
+    onAct?: (req: NativeActionRequest) => void;
+    failStart?: () => boolean;
+  } = {},
+): {
+  integration: AnyIntegration;
+  emitters: InstanceEvents[];
+  actions: NativeActionRequest[];
+  stopped: number[];
+} {
+  const emitters: InstanceEvents[] = [];
+  const actions: NativeActionRequest[] = [];
+  const stopped: number[] = [];
+
+  const devices: NativeDevice[] = [
+    {
+      key: 'lamp-1',
+      name: 'Reading Lamp',
+      manufacturer: 'Signify',
+      model: 'LCT015',
+      suggestedRoom: 'Living Room',
+      capabilities: [
+        {
+          key: 'light',
+          kind: 'light',
+          name: 'Reading Lamp',
+          readOnly: false,
+          meta: { supportsBrightness: true },
+        },
+        {
+          key: 'cam',
+          kind: 'camera',
+          name: 'Porch Camera',
+          readOnly: true,
+          meta: {},
+        },
+      ],
+    },
+  ];
+  const stateMap = new Map<string, HouseCapabilityState>([
+    [
+      'lamp-1:light',
+      { available: true, stale: false, lastChanged: '2026-12-03T20:00:00.000Z', on: false, brightness: 50 },
+    ],
+  ]);
+
+  const integration = defineIntegration({
+    id: 'hue',
+    configVersion: 2,
+    sharing: 'shared',
+    network: { mdns: ['_hue._tcp'], homePorts: [443] },
+    configSchema: z.object({ host: z.string(), appKey: z.string() }),
+    migrateConfig(fromVersion, raw) {
+      if (fromVersion === 1 && raw && typeof raw === 'object') {
+        const old = raw as { host: string; token: string };
+        return { host: old.host, appKey: old.token };
+      }
+      return raw as { host: string; appKey: string };
+    },
+    async discover() {
+      return [
+        {
+          integration: 'hue',
+          key: 'bridge-1',
+          name: 'Hue Bridge 1',
+          model: 'BSB002',
+          host: '192.0.2.10',
+          port: 443,
+          alreadySetUp: false,
+        },
+      ];
+    },
+    async beginSetup(_ctx, from) {
+      const host = from.found?.host ?? from.host;
+      if (!host) {
+        return {
+          kind: 'error',
+          errorCode: 'not_found',
+          detail: 'Host address required.',
+          step: null,
+          state: null,
+        };
+      }
+      return {
+        kind: 'step',
+        step: { kind: 'press_button', stepKey: 'hue.press_link', seconds: 30 },
+        state: { host, uniqueKey: from.found?.key ?? `host:${host}` },
+      };
+    },
+    async continueSetup(_ctx, state, answer) {
+      const s = state as { host: string; uniqueKey: string };
+      if (answer.kind !== 'pressed') {
+        return {
+          kind: 'error',
+          errorCode: 'button_not_pressed',
+          detail: 'Press the link button first.',
+          step: { kind: 'press_button', stepKey: 'hue.press_link', seconds: 30 },
+          state,
+        };
+      }
+      return {
+        kind: 'done',
+        config: { host: s.host, appKey: 'hue-app-secret-key' },
+        title: 'Hue Bridge 1',
+        uniqueKey: s.uniqueKey,
+      };
+    },
+    async start(_ctx, config, events): Promise<IntegrationInstance> {
+      if (hooks.failStart?.()) throw new Error('bridge unreachable');
+      emitters.push(events);
+      const idx = emitters.length - 1;
+      hooks.onStart?.(config, events);
+      return {
+        devices: () => devices,
+        stateOf: (d, c) => stateMap.get(`${d}:${c}`) ?? null,
+        async act(req) {
+          actions.push(req);
+          hooks.onAct?.(req);
+          if (req.action.kind === 'turn_on') {
+            const next: HouseCapabilityState = {
+              available: true,
+              stale: false,
+              lastChanged: '2026-12-03T20:05:00.000Z',
+              on: true,
+              brightness: req.action.brightness ?? 100,
+            };
+            stateMap.set(`${req.deviceKey}:${req.capabilityKey}`, next);
+            events.state(req.deviceKey, req.capabilityKey, next);
+          }
+          return { outcome: 'done', errorCode: null, detail: null };
+        },
+        async still(d, c) {
+          if (d === 'lamp-1' && c === 'cam') {
+            return { contentType: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]) };
+          }
+          return null;
+        },
+        async stop() {
+          stopped.push(idx);
+        },
+      };
+    },
+    textKeys: ['hue.press_link'],
+  });
+
+  return { integration, emitters, actions, stopped };
+}
+
+describe('HouseHost and HouseSocketServer', () => {
+  it('binds service token on first hello, rejects wrong/missing auth, accepts previous protocol version, and runs full setup + live pushes + act + still', async () => {
+    const dir = makeTempDir();
+    const stateDir = join(dir, 'state');
+    const backupDir = join(dir, 'backup');
+    const sock = join(dir, 'api.sock');
+    const key = randomBytes(32);
+
+    const fake = makeFakeHueIntegration();
+    const store = new HouseStore({ stateDir, sealingKey: key });
+    const host = new HouseHost({
+      store,
+      integrations: [fake.integration],
+      backupDir,
+      createContext: () => fakeContext(),
+    });
+    // Pretend server speaks v2 so we prove it accepts both v2 and v1 (previous version).
+    const server = new HouseSocketServer({ host, protocolVersion: 2 });
+    await server.listen(sock);
+    host.setReady(true);
+    await host.start();
+    cleanups.push(async () => {
+      await server.close();
+      await host.stop();
+      store.close();
+    });
+
+    const token = `whh_${'x'.repeat(40)}`;
+
+    // 1. Unauthenticated request before hello is refused.
+    const cUnauth = await connectSocket(sock);
+    const noAuth = await cUnauth.call('status', {}, 2);
+    expect(noAuth.ok).toBe(false);
+    if (!noAuth.ok) expect(noAuth.error.code).toBe('unauthorized');
+
+    // 2. Unsupported version is refused.
+    const cBadVer = await connectSocket(sock);
+    const badVer = await cBadVer.call('hello', { token, quarantined: false }, 99);
+    expect(badVer.ok).toBe(false);
+    if (!badVer.ok) expect(badVer.error.code).toBe('unsupported_version');
+
+    // 3. First hello on fresh store binds the token hash and accepts v1 (previous version of v2).
+    const client = await connectSocket(sock);
+    const hello = await client.call('hello', { token, quarantined: false }, 1);
+    expect(hello.ok).toBe(true);
+    if (hello.ok) {
+      expect(hello.result).toMatchObject({
+        v: 1,
+        ready: true,
+        paused: false,
+        storeVersion: 1,
+        storeFloor: 1,
+      });
+    }
+
+    // 4. Wrong token on another connection is refused.
+    const cWrong = await connectSocket(sock);
+    const wrong = await cWrong.call('hello', { token: `whh_${'y'.repeat(40)}`, quarantined: false }, 2);
+    expect(wrong.ok).toBe(false);
+    if (!wrong.ok) expect(wrong.error.code).toBe('unauthorized');
+
+    // 5. Discover returns found bridge with alreadySetUp: false.
+    const disc1 = await client.call('discover', {}, 1);
+    expect(disc1.ok).toBe(true);
+    if (disc1.ok) {
+      const found = (disc1.result as { found: { key: string; alreadySetUp: boolean }[] }).found;
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ key: 'bridge-1', alreadySetUp: false });
+    }
+
+    // 6. Setup begin -> error retry -> continue done.
+    const begin = await client.call(
+      'setup.begin',
+      {
+        integration: 'hue',
+        found: {
+          integration: 'hue',
+          key: 'bridge-1',
+          name: 'Hue Bridge 1',
+          model: 'BSB002',
+          host: '192.0.2.10',
+          port: 443,
+          alreadySetUp: false,
+        },
+        host: null,
+      },
+      1,
+    );
+    expect(begin.ok).toBe(true);
+    const setupId = (begin as { ok: true; result: { setupId: string } }).result.setupId;
+
+    // Cancel a separate setup session cleanly.
+    const beginCancel = await client.call(
+      'setup.begin',
+      { integration: 'hue', found: null, host: '192.0.2.11' },
+      1,
+    );
+    expect(beginCancel.ok).toBe(true);
+    const cancelId = (beginCancel as { ok: true; result: { setupId: string } }).result.setupId;
+    const cancelled = await client.call('setup.cancel', { setupId: cancelId }, 1);
+    expect(cancelled).toMatchObject({ ok: true, result: { cancelled: true } });
+
+    // Retryable error keeps setup alive.
+    const retryErr = await client.call(
+      'setup.continue',
+      { setupId, answer: { kind: 'pin', pin: '1234' } },
+      1,
+    );
+    expect(retryErr.ok).toBe(true);
+    if (retryErr.ok)
+      expect(retryErr.result).toMatchObject({ kind: 'error', errorCode: 'button_not_pressed' });
+
+    // Finish setup.
+    const done = await client.call('setup.continue', { setupId, answer: { kind: 'pressed' } }, 1);
+    expect(done.ok).toBe(true);
+    const instanceId = (done as { ok: true; result: { kind: string; instanceId: string } }).result.instanceId;
+    expect(instanceId).toMatch(/^hin_/);
+
+    // Discovery now marks bridge-1 as alreadySetUp: true.
+    const disc2 = await client.call('discover', {}, 1);
+    expect(disc2.ok).toBe(true);
+    if (disc2.ok) {
+      expect((disc2.result as { found: { alreadySetUp: boolean }[] }).found[0]?.alreadySetUp).toBe(true);
+    }
+
+    // Devices RPC returns the live device and state.
+    const devs = await client.call('devices', {}, 1);
+    expect(devs.ok).toBe(true);
+    if (devs.ok) {
+      const insts = (
+        devs.result as { instances: { instanceId: string; answering: boolean; devices: unknown[] }[] }
+      ).instances;
+      expect(insts).toHaveLength(1);
+      expect(insts[0]).toMatchObject({ instanceId, answering: true });
+      expect(insts[0]?.devices).toHaveLength(1);
+    }
+
+    // Act triggers the integration and pushes state_changed.
+    const actRes = await client.call(
+      'act',
+      {
+        instanceId,
+        deviceKey: 'lamp-1',
+        capabilityKey: 'light',
+        kind: 'light',
+        action: { kind: 'turn_on', brightness: 80 },
+      },
+      1,
+    );
+    expect(actRes).toMatchObject({ ok: true, result: { outcome: 'done', errorCode: null } });
+    const statePush = await client.waitForPush(
+      (p) => p.event === 'state_changed' && p.instanceId === instanceId && p.state.on === true,
+    );
+    expect(statePush.event).toBe('state_changed');
+
+    // Event push & health push propagate over the socket.
+    fake.emitters[0]?.event?.('lamp-1', 'light', { kind: 'pressed', at: 1_700_000_000_000 });
+    const evPush = await client.waitForPush((p) => p.event === 'event' && p.instanceId === instanceId);
+    expect(evPush).toMatchObject({ deviceKey: 'lamp-1', deviceEvent: { kind: 'pressed' } });
+
+    // Still picture returns base64 bytes.
+    const stillRes = await client.call('still', { instanceId, deviceKey: 'lamp-1', capabilityKey: 'cam' }, 1);
+    expect(stillRes).toMatchObject({
+      ok: true,
+      result: {
+        still: {
+          contentType: 'image/jpeg',
+          bytesBase64: Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64'),
+        },
+      },
+    });
+
+    // Disable & enable instance.
+    const disabled = await client.call('instance.disable', { instanceId }, 1);
+    expect(disabled).toMatchObject({ ok: true, result: { instance: { enabled: false, answering: false } } });
+    const actWhileDisabled = await client.call(
+      'act',
+      {
+        instanceId,
+        deviceKey: 'lamp-1',
+        capabilityKey: 'light',
+        kind: 'light',
+        action: { kind: 'turn_off' },
+      },
+      1,
+    );
+    expect(actWhileDisabled).toMatchObject({
+      ok: true,
+      result: { outcome: 'failed', errorCode: 'not_answering' },
+    });
+
+    const enabled = await client.call('instance.enable', { instanceId }, 1);
+    expect(enabled).toMatchObject({ ok: true, result: { instance: { enabled: true, answering: true } } });
+
+    // Remove instance.
+    const removed = await client.call('instance.remove', { instanceId }, 1);
+    expect(removed).toMatchObject({ ok: true, result: { removed: true } });
+    const statusAfter = await client.call('status', {}, 1);
+    expect(statusAfter).toMatchObject({ ok: true, result: { instances: [] } });
+  });
+
+  it('migrates older instance configs on start, keeps cached devices before hub answers, and enforces restore pause until server clears quarantine', async () => {
+    const dir = makeTempDir();
+    const liveState = join(dir, 'live');
+    const backupDir = join(dir, 'backup');
+    const restoredState = join(dir, 'restored');
+    const sock = join(dir, 'restored.sock');
+    const key = randomBytes(32);
+    const token = `whh_${'z'.repeat(40)}`;
+
+    // Seed a store with a v1 config and cached device, then export it for restore.
+    const seedStore = new HouseStore({ stateDir: liveState, sealingKey: key });
+    seedStore.verifyOrBindServiceToken(token);
+    seedStore.createInstance({
+      id: 'hin_old',
+      integration: 'hue',
+      configVersion: 1,
+      config: { host: '192.0.2.15', token: 'legacy-token' },
+      title: 'Old Bridge',
+      uniqueKey: 'bridge-old',
+    });
+    seedStore.saveInstanceDevices('hin_old', [
+      {
+        key: 'lamp-1',
+        name: 'Cached Lamp',
+        manufacturer: 'Signify',
+        model: 'LCT015',
+        suggestedRoom: 'Hall',
+        capabilities: [
+          {
+            key: 'light',
+            kind: 'light',
+            name: 'Cached Lamp',
+            readOnly: false,
+            meta: { deviceClass: null, unit: null, min: null, max: null, step: null },
+          },
+        ],
+      },
+    ]);
+    seedStore.exportBackup(backupDir);
+    seedStore.close();
+
+    // Restore exported house.db + house.key onto a new state folder.
+    mkdtempSync(join(dir, 'pad-'));
+    const restoredKey = loadSealingKey(join(backupDir, 'house.key'));
+    const migratedConfigs: { host: string; appKey: string }[] = [];
+    const fake = makeFakeHueIntegration({
+      onStart: (cfg) => migratedConfigs.push(cfg),
+    });
+
+    const restoredStore = new HouseStore({ stateDir: restoredState, sealingKey: restoredKey });
+    restoredStore.close();
+    copyFileSync(join(backupDir, 'house.db'), join(restoredState, 'house.db'));
+
+    const store2 = new HouseStore({ stateDir: restoredState, sealingKey: restoredKey });
+    const host = new HouseHost({
+      store: store2,
+      integrations: [fake.integration],
+      backupDir: null,
+      createContext: () => fakeContext(),
+    });
+    const server = new HouseSocketServer({ host });
+    await server.listen(sock);
+    host.setReady(true);
+    await host.start();
+    cleanups.push(async () => {
+      await server.close();
+      await host.stop();
+      store2.close();
+    });
+
+    // Starts paused after restore: integration did NOT start yet!
+    expect(host.paused).toBe(true);
+    expect(migratedConfigs).toHaveLength(0);
+
+    // Server connects while still quarantined: house service stays paused, shows cached devices, refuses act.
+    const client = await connectSocket(sock);
+    const helloQ = await client.call('hello', { token, quarantined: true });
+    expect(helloQ).toMatchObject({ ok: true, result: { paused: true } });
+    expect(migratedConfigs).toHaveLength(0);
+
+    const devsWhilePaused = await client.call('devices', {});
+    expect(devsWhilePaused.ok).toBe(true);
+    if (devsWhilePaused.ok) {
+      const insts = (
+        devsWhilePaused.result as { instances: { answering: boolean; devices: { name: string }[] }[] }
+      ).instances;
+      expect(insts[0]?.answering).toBe(false);
+      expect(insts[0]?.devices[0]?.name).toBe('Cached Lamp');
+    }
+
+    const actPaused = await client.call('act', {
+      instanceId: 'hin_old',
+      deviceKey: 'lamp-1',
+      capabilityKey: 'light',
+      kind: 'light',
+      action: { kind: 'turn_on' },
+    });
+    expect(actPaused).toMatchObject({ ok: true, result: { outcome: 'failed', errorCode: 'not_allowed' } });
+    expect(fake.actions).toHaveLength(0);
+
+    // Server tells house service quarantine is released -> migrates v1 config to v2, starts instance, allows act!
+    const unpaused = await client.call('quarantine', { paused: false });
+    expect(unpaused).toMatchObject({ ok: true, result: { paused: false } });
+    expect(migratedConfigs).toEqual([{ host: '192.0.2.15', appKey: 'legacy-token' }]);
+    expect(store2.getInstance('hin_old')?.configVersion).toBe(2);
+
+    const actLive = await client.call('act', {
+      instanceId: 'hin_old',
+      deviceKey: 'lamp-1',
+      capabilityKey: 'light',
+      kind: 'light',
+      action: { kind: 'turn_on' },
+    });
+    expect(actLive).toMatchObject({ ok: true, result: { outcome: 'done', errorCode: null } });
+  });
+});

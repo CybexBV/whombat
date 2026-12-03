@@ -1,0 +1,927 @@
+// HouseHost: owns integration definitions, runs enabled instances, tracks cached/live devices, state,
+// health, discovery, setup sessions, actions, stills, restore/quarantine pausing, and backup export.
+import { randomBytes } from 'node:crypto';
+import {
+  type HouseActionCommand,
+  type HouseCapabilityKind,
+  HouseCapabilityMeta,
+  type HouseCapabilityState,
+  type HouseIntegrationId,
+  type HouseNativeFound,
+  type HouseServiceActResult,
+  type HouseServiceDevicesResult,
+  type HouseServiceErrorCode,
+  type HouseServiceExportResult,
+  type HouseServiceInstanceDevices,
+  type HouseServiceInstanceInfo,
+  type HouseServiceIntegrationInfo,
+  HouseServiceNativeDevice,
+  type HouseServicePush,
+  type HouseServiceStatusResult,
+  type HouseSetupAnswer,
+  type HouseSetupTurn,
+} from '@whombat/core';
+import type {
+  AnyIntegration,
+  InstanceEvents,
+  IntegrationContext,
+  IntegrationInstance,
+  NativeDevice,
+  SetupResult,
+} from '../integrations/integration.js';
+import { createHouseFetch } from '../net/fetch.js';
+import { browseMdns } from '../net/mdns.js';
+import { searchSsdp } from '../net/ssdp.js';
+import type { HouseStore, StoredInstance } from '../store/store.js';
+
+const SETUP_TTL_MS = 15 * 60 * 1000;
+const MAX_ACTIVE_SETUPS = 32;
+const DEFAULT_DISCOVER_TIMEOUT_MS = 5_000;
+const INSTANCE_RETRY_FIRST_MS = 2_000;
+const INSTANCE_RETRY_MAX_MS = 60_000;
+const STOP_INSTANCE_TIMEOUT_MS = 5_000;
+
+export class HouseHostError extends Error {
+  constructor(
+    readonly code: HouseServiceErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'HouseHostError';
+  }
+}
+
+export interface HouseLogger {
+  info(msg: string, fields?: Record<string, unknown>): void;
+  warn(msg: string, fields?: Record<string, unknown>): void;
+  error(msg: string, fields?: Record<string, unknown>): void;
+}
+
+export interface HouseHostOptions {
+  store: HouseStore;
+  integrations: readonly AnyIntegration[];
+  backupDir: string | null;
+  initialPaused?: boolean;
+  now?: () => number;
+  log?: HouseLogger;
+  /** Injectable context factory for tests (replaces live fetch/mDNS/SSDP). */
+  createContext?: (signal: AbortSignal, scope: string) => IntegrationContext;
+  /** Short retry timing override for tests. */
+  retryTiming?: { firstMs: number; maxMs: number };
+}
+
+interface InstanceRuntime {
+  stored: StoredInstance;
+  generation: number;
+  controller: AbortController | null;
+  instance: IntegrationInstance | null;
+  devices: HouseServiceNativeDevice[];
+  states: Map<string, Map<string, HouseCapabilityState>>;
+  answering: boolean;
+  downSince: number | null;
+  retryTimer: NodeJS.Timeout | null;
+  retryBackoffMs: number | null;
+}
+
+interface ActiveSetup {
+  setupId: string;
+  integration: AnyIntegration;
+  state: unknown;
+  controller: AbortController;
+  expiresAt: number;
+  busy: boolean;
+}
+
+type DistributeOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+export type HousePushPayload = DistributeOmit<HouseServicePush, 'v'>;
+export type PushListener = (push: HousePushPayload) => void;
+
+function defaultLogger(): HouseLogger {
+  const write = (level: string, msg: string, fields?: Record<string, unknown>) => {
+    const entry = fields ? { level, msg, ...fields } : { level, msg };
+    process.stderr.write(`${JSON.stringify(entry)}\n`);
+  };
+  return {
+    info: (msg, fields) => write('info', msg, fields),
+    warn: (msg, fields) => write('warn', msg, fields),
+    error: (msg, fields) => write('error', msg, fields),
+  };
+}
+
+function normalizeDevice(dev: NativeDevice): HouseServiceNativeDevice {
+  return HouseServiceNativeDevice.parse({
+    key: dev.key,
+    name: dev.name,
+    manufacturer: dev.manufacturer ?? null,
+    model: dev.model ?? null,
+    suggestedRoom: dev.suggestedRoom ?? null,
+    capabilities: dev.capabilities.map((cap) => {
+      const parsedMeta = HouseCapabilityMeta.parse(cap.meta ?? {});
+      return {
+        key: cap.key,
+        kind: cap.kind,
+        name: cap.name,
+        readOnly: cap.readOnly,
+        meta: { ...parsedMeta, matter: parsedMeta.matter ?? true },
+      };
+    }),
+  });
+}
+
+function cloneState(s: HouseCapabilityState): HouseCapabilityState {
+  return { ...s };
+}
+
+export class HouseHost {
+  readonly store: HouseStore;
+  readonly #integrations = new Map<HouseIntegrationId, AnyIntegration>();
+  readonly #runtimes = new Map<string, InstanceRuntime>();
+  readonly #setups = new Map<string, ActiveSetup>();
+  readonly #pushListeners = new Set<PushListener>();
+  readonly #backupDir: string | null;
+  readonly #now: () => number;
+  readonly #log: HouseLogger;
+  readonly #createContext?: (signal: AbortSignal, scope: string) => IntegrationContext;
+  readonly #retryFirstMs: number;
+  readonly #retryMaxMs: number;
+
+  #paused: boolean;
+  #ready = false;
+  #started = false;
+  #closed = false;
+
+  constructor(options: HouseHostOptions) {
+    this.store = options.store;
+    this.#backupDir = options.backupDir;
+    this.#now = options.now ?? (() => Date.now());
+    this.#log = options.log ?? defaultLogger();
+    this.#createContext = options.createContext;
+    this.#retryFirstMs = options.retryTiming?.firstMs ?? INSTANCE_RETRY_FIRST_MS;
+    this.#retryMaxMs = options.retryTiming?.maxMs ?? INSTANCE_RETRY_MAX_MS;
+    this.#paused = Boolean(options.initialPaused) || this.store.isPaused();
+
+    for (const def of options.integrations) {
+      this.#integrations.set(def.id, def);
+    }
+
+    // Hydrate every persisted instance's cached devices and last-heard states before hubs answer.
+    for (const stored of this.store.listInstances()) {
+      this.#hydrateRuntime(stored);
+    }
+  }
+
+  get paused(): boolean {
+    return this.#paused;
+  }
+
+  get ready(): boolean {
+    return this.#ready;
+  }
+
+  setReady(ready: boolean): void {
+    this.#ready = ready;
+  }
+
+  onPush(listener: PushListener): () => void {
+    this.#pushListeners.add(listener);
+    return () => this.#pushListeners.delete(listener);
+  }
+
+  #emitPush(push: HousePushPayload): void {
+    if (this.#closed) return;
+    for (const listener of this.#pushListeners) {
+      try {
+        listener(push);
+      } catch (err) {
+        this.#log.warn('house push listener failed', { err: String(err) });
+      }
+    }
+  }
+
+  #hydrateRuntime(stored: StoredInstance): InstanceRuntime {
+    const cachedDevices = this.store.loadInstanceDevices(stored.id);
+    const cachedStates = this.store.loadInstanceStates(stored.id);
+    // Hydrated states stay marked stale until the live instance reports fresh readings.
+    for (const capMap of cachedStates.values()) {
+      for (const [capKey, st] of capMap) {
+        capMap.set(capKey, { ...st, stale: true });
+      }
+    }
+    const rt: InstanceRuntime = {
+      stored,
+      generation: 0,
+      controller: null,
+      instance: null,
+      devices: cachedDevices,
+      states: cachedStates,
+      answering: false,
+      downSince: stored.enabled ? this.#now() : null,
+      retryTimer: null,
+      retryBackoffMs: null,
+    };
+    this.#runtimes.set(stored.id, rt);
+    return rt;
+  }
+
+  #buildContext(signal: AbortSignal, scope: string): IntegrationContext {
+    if (this.#createContext) return this.#createContext(signal, scope);
+    const timers = new Set<NodeJS.Timeout>();
+    const clearAll = () => {
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+    };
+    signal.addEventListener('abort', clearAll, { once: true });
+
+    const fetchFn = createHouseFetch(signal);
+    return {
+      log: {
+        info: (msg, fields) => this.#log.info(msg, { scope, ...fields }),
+        warn: (msg, fields) => this.#log.warn(msg, { scope, ...fields }),
+        error: (msg, fields) => this.#log.error(msg, { scope, ...fields }),
+      },
+      now: () => this.#now(),
+      setTimeout: (fn, ms) => {
+        if (signal.aborted) return { cancel() {} };
+        const t = setTimeout(() => {
+          timers.delete(t);
+          if (!signal.aborted) fn();
+        }, ms);
+        t.unref?.();
+        timers.add(t);
+        return {
+          cancel: () => {
+            timers.delete(t);
+            clearTimeout(t);
+          },
+        };
+      },
+      setInterval: (fn, ms) => {
+        if (signal.aborted) return { cancel() {} };
+        const t = setInterval(() => {
+          if (!signal.aborted) fn();
+        }, ms);
+        t.unref?.();
+        timers.add(t);
+        return {
+          cancel: () => {
+            timers.delete(t);
+            clearInterval(t);
+          },
+        };
+      },
+      fetch: fetchFn,
+      signal,
+      mdns: (serviceType, waitMs) => browseMdns(serviceType, waitMs, signal),
+      ssdp: (searchTarget, waitMs) => searchSsdp(searchTarget, waitMs, signal),
+    };
+  }
+
+  /** Starts all enabled instances unless paused after restore or in quarantine. */
+  async start(): Promise<void> {
+    if (this.#closed || this.#started) return;
+    this.#started = true;
+    if (this.#paused) {
+      this.#log.info('house service starting paused (waiting for quarantine release)');
+      return;
+    }
+    const enabled = [...this.#runtimes.values()].filter((rt) => rt.stored.enabled);
+    await Promise.allSettled(enabled.map((rt) => this.#startRuntime(rt)));
+  }
+
+  /**
+   * Updates the quarantine/restore pause flag. While paused, all running instances are stopped and
+   * no actions are permitted; clearing pause starts enabled instances.
+   */
+  async setPaused(paused: boolean): Promise<boolean> {
+    if (this.#closed) return this.#paused;
+    const prev = this.#paused;
+    this.#paused = paused;
+    this.store.setPaused(paused, 'quarantine');
+
+    if (paused && !prev) {
+      this.#log.info('house service paused');
+      await Promise.allSettled([...this.#runtimes.values()].map((rt) => this.#stopRuntime(rt, true)));
+    } else if (!paused && prev && this.#started) {
+      this.#log.info('house service resumed');
+      const enabled = [...this.#runtimes.values()].filter((rt) => rt.stored.enabled);
+      await Promise.allSettled(enabled.map((rt) => this.#startRuntime(rt)));
+    }
+    return this.#paused;
+  }
+
+  async #startRuntime(rt: InstanceRuntime): Promise<void> {
+    if (this.#closed || this.#paused || !rt.stored.enabled) return;
+    if (rt.retryTimer) {
+      clearTimeout(rt.retryTimer);
+      rt.retryTimer = null;
+    }
+    const def = this.#integrations.get(rt.stored.integration);
+    if (!def) {
+      this.#log.warn('integration not compiled into this house service build', {
+        instanceId: rt.stored.id,
+        integration: rt.stored.integration,
+      });
+      this.#setRuntimeHealth(rt, false);
+      return;
+    }
+
+    const gen = ++rt.generation;
+    const unsealed = this.store.unsealInstanceConfig(rt.stored.id);
+    if (!unsealed) return;
+
+    let rawConfig = unsealed.config;
+    if (unsealed.instance.configVersion < def.configVersion && def.migrateConfig) {
+      rawConfig = def.migrateConfig(unsealed.instance.configVersion, rawConfig);
+      const migrated = def.configSchema.parse(rawConfig);
+      this.store.updateInstanceConfig(rt.stored.id, def.configVersion, migrated);
+      rt.stored = { ...rt.stored, configVersion: def.configVersion, updatedAt: this.#now() };
+      rawConfig = migrated;
+    } else {
+      rawConfig = def.configSchema.parse(rawConfig);
+    }
+
+    const controller = new AbortController();
+    rt.controller = controller;
+    const ctx = this.#buildContext(controller.signal, `instance:${rt.stored.id}`);
+    let healthExplicitlyReported = false;
+
+    const events: InstanceEvents = {
+      devices: (devs) => {
+        if (rt.generation !== gen || this.#closed) return;
+        this.#applyDevices(rt, devs);
+      },
+      state: (deviceKey, capabilityKey, state) => {
+        if (rt.generation !== gen || this.#closed) return;
+        this.#applyState(rt, deviceKey, capabilityKey, state);
+      },
+      health: (answering) => {
+        if (rt.generation !== gen || this.#closed) return;
+        healthExplicitlyReported = true;
+        this.#setRuntimeHealth(rt, answering);
+      },
+      event: (deviceKey, capabilityKey, ev) => {
+        if (rt.generation !== gen || this.#closed) return;
+        this.#emitPush({
+          kind: 'push',
+          event: 'event',
+          instanceId: rt.stored.id,
+          deviceKey,
+          capabilityKey,
+          deviceEvent: { kind: ev.kind, at: ev.at },
+        });
+      },
+    };
+
+    try {
+      const instance = await def.start(ctx, rawConfig, events);
+      if (rt.generation !== gen || this.#closed || this.#paused || !rt.stored.enabled) {
+        controller.abort();
+        await this.#stopInstanceWithTimeout(instance);
+        return;
+      }
+      rt.instance = instance;
+      rt.retryBackoffMs = null;
+
+      // Capture synchronous initial device list and states if the integration populated them during start().
+      const initialDevices = instance.devices();
+      if (initialDevices.length > 0 || rt.devices.length === 0) {
+        this.#applyDevices(rt, initialDevices);
+      }
+      for (const dev of rt.devices) {
+        for (const cap of dev.capabilities) {
+          const st = instance.stateOf(dev.key, cap.key);
+          if (st) this.#applyState(rt, dev.key, cap.key, st);
+        }
+      }
+      if (!healthExplicitlyReported) {
+        this.#setRuntimeHealth(rt, true);
+      }
+    } catch (err) {
+      if (rt.generation !== gen || this.#closed) return;
+      controller.abort();
+      rt.controller = null;
+      rt.instance = null;
+      this.#setRuntimeHealth(rt, false);
+      this.#log.warn('integration instance failed to start; scheduling retry', {
+        instanceId: rt.stored.id,
+        integration: rt.stored.integration,
+        err: err instanceof Error ? err.message : String(err),
+      });
+      this.#scheduleRetry(rt, gen);
+    }
+  }
+
+  #scheduleRetry(rt: InstanceRuntime, expectedGen: number): void {
+    if (this.#closed || this.#paused || !rt.stored.enabled) return;
+    if (rt.retryTimer) clearTimeout(rt.retryTimer);
+    rt.retryBackoffMs =
+      rt.retryBackoffMs === null ? this.#retryFirstMs : Math.min(this.#retryMaxMs, rt.retryBackoffMs * 2);
+    rt.retryTimer = setTimeout(() => {
+      rt.retryTimer = null;
+      if (rt.generation === expectedGen && !this.#closed && !this.#paused && rt.stored.enabled) {
+        void this.#startRuntime(rt);
+      }
+    }, rt.retryBackoffMs);
+    rt.retryTimer.unref?.();
+  }
+
+  async #stopRuntime(rt: InstanceRuntime, emitHealth: boolean): Promise<void> {
+    rt.generation += 1;
+    if (rt.retryTimer) {
+      clearTimeout(rt.retryTimer);
+      rt.retryTimer = null;
+    }
+    rt.retryBackoffMs = null;
+    const ctrl = rt.controller;
+    const inst = rt.instance;
+    rt.controller = null;
+    rt.instance = null;
+    ctrl?.abort();
+    if (inst) {
+      await this.#stopInstanceWithTimeout(inst);
+    }
+    if (emitHealth) {
+      this.#setRuntimeHealth(rt, false);
+    } else {
+      rt.answering = false;
+    }
+  }
+
+  async #stopInstanceWithTimeout(instance: IntegrationInstance): Promise<void> {
+    let timer: NodeJS.Timeout | null = null;
+    try {
+      await Promise.race([
+        instance.stop().catch(() => undefined),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, STOP_INSTANCE_TIMEOUT_MS);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  #applyDevices(rt: InstanceRuntime, rawDevices: readonly NativeDevice[]): void {
+    const normalized = rawDevices.map(normalizeDevice);
+    rt.devices = normalized;
+    this.store.saveInstanceDevices(rt.stored.id, normalized);
+    // Prune in-memory state entries for removed devices/capabilities.
+    const valid = new Set<string>();
+    for (const dev of normalized) {
+      for (const cap of dev.capabilities) valid.add(`${dev.key}\0${cap.key}`);
+    }
+    for (const [devKey, capMap] of rt.states) {
+      for (const capKey of capMap.keys()) {
+        if (!valid.has(`${devKey}\0${capKey}`)) capMap.delete(capKey);
+      }
+      if (capMap.size === 0) rt.states.delete(devKey);
+    }
+    this.#emitPush({
+      kind: 'push',
+      event: 'devices_changed',
+      instanceId: rt.stored.id,
+      devices: normalized,
+    });
+  }
+
+  #applyState(
+    rt: InstanceRuntime,
+    deviceKey: string,
+    capabilityKey: string,
+    state: HouseCapabilityState,
+  ): void {
+    const stamped: HouseCapabilityState = {
+      ...state,
+      lastChanged: state.lastChanged ?? new Date(this.#now()).toISOString(),
+    };
+    let capMap = rt.states.get(deviceKey);
+    if (!capMap) {
+      capMap = new Map();
+      rt.states.set(deviceKey, capMap);
+    }
+    capMap.set(capabilityKey, stamped);
+    this.store.saveCapabilityState(rt.stored.id, deviceKey, capabilityKey, stamped);
+    this.#emitPush({
+      kind: 'push',
+      event: 'state_changed',
+      instanceId: rt.stored.id,
+      deviceKey,
+      capabilityKey,
+      state: stamped,
+    });
+  }
+
+  #setRuntimeHealth(rt: InstanceRuntime, answering: boolean): void {
+    const prev = rt.answering;
+    const prevDownSince = rt.downSince;
+    rt.answering = answering;
+    if (answering) {
+      rt.downSince = null;
+    } else if (rt.downSince === null) {
+      rt.downSince = this.#now();
+    }
+    if (prev !== answering || prevDownSince !== rt.downSince) {
+      this.#emitPush({
+        kind: 'push',
+        event: 'health_changed',
+        instanceId: rt.stored.id,
+        answering: rt.answering,
+        downSince: rt.downSince !== null ? new Date(rt.downSince).toISOString() : null,
+      });
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // RPC handlers
+  // -------------------------------------------------------------------------------------------------------------
+
+  integrationsInfo(): HouseServiceIntegrationInfo[] {
+    return [...this.#integrations.values()].map((def) => ({
+      id: def.id,
+      sharing: def.sharing,
+      textKeys: [...def.textKeys],
+      canDiscover: typeof def.discover === 'function',
+    }));
+  }
+
+  #instanceInfo(rt: InstanceRuntime): HouseServiceInstanceInfo {
+    const answering = rt.stored.enabled && !this.#paused && rt.answering;
+    return {
+      id: rt.stored.id,
+      integration: rt.stored.integration,
+      title: rt.stored.title,
+      uniqueKey: rt.stored.uniqueKey,
+      enabled: rt.stored.enabled,
+      answering,
+      downSince: answering ? null : rt.downSince !== null ? new Date(rt.downSince).toISOString() : null,
+      deviceCount: rt.devices.length,
+    };
+  }
+
+  status(): HouseServiceStatusResult {
+    return {
+      ready: this.#ready,
+      paused: this.#paused,
+      storeVersion: this.store.storeVersion,
+      storeFloor: this.store.storeFloor,
+      integrations: this.integrationsInfo(),
+      instances: [...this.#runtimes.values()].map((rt) => this.#instanceInfo(rt)),
+    };
+  }
+
+  async discover(params: { integration?: HouseIntegrationId; timeoutMs?: number } = {}): Promise<{
+    found: HouseNativeFound[];
+  }> {
+    const targets = params.integration
+      ? (() => {
+          const def = this.#integrations.get(params.integration);
+          if (!def) {
+            throw new HouseHostError('integration_not_found', `Unknown integration: ${params.integration}`);
+          }
+          return [def];
+        })()
+      : [...this.#integrations.values()];
+
+    const discoverable = targets.filter((d) => typeof d.discover === 'function');
+    const timeoutMs = params.timeoutMs ?? DEFAULT_DISCOVER_TIMEOUT_MS;
+
+    const results = await Promise.all(
+      discoverable.map(async (def) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        timer.unref?.();
+        try {
+          const ctx = this.#buildContext(controller.signal, `discover:${def.id}`);
+          const found = await def.discover?.(ctx);
+          return found ?? [];
+        } catch (err) {
+          this.#log.warn('integration discovery failed', {
+            integration: def.id,
+            err: err instanceof Error ? err.message : String(err),
+          });
+          return [];
+        } finally {
+          clearTimeout(timer);
+          controller.abort();
+        }
+      }),
+    );
+
+    const dedup = new Map<string, HouseNativeFound>();
+    for (const list of results) {
+      for (const item of list) {
+        const id = `${item.integration}:${item.key}`;
+        if (dedup.has(id)) continue;
+        const alreadySetUp = this.store.getInstanceByUniqueKey(item.integration, item.key) !== null;
+        dedup.set(id, { ...item, alreadySetUp });
+      }
+    }
+    return { found: [...dedup.values()] };
+  }
+
+  #pruneExpiredSetups(): void {
+    const now = this.#now();
+    for (const [id, s] of this.#setups) {
+      if (s.expiresAt <= now) {
+        s.controller.abort();
+        this.#setups.delete(id);
+      }
+    }
+  }
+
+  async beginSetup(params: {
+    integration: HouseIntegrationId;
+    found: HouseNativeFound | null;
+    host: string | null;
+  }): Promise<HouseSetupTurn> {
+    this.#pruneExpiredSetups();
+    const def = this.#integrations.get(params.integration);
+    if (!def) {
+      throw new HouseHostError('integration_not_found', `Unknown integration: ${params.integration}`);
+    }
+    if (this.#setups.size >= MAX_ACTIVE_SETUPS) {
+      // Evict the oldest expired/idle setup session to keep memory bounded.
+      const oldest = [...this.#setups.values()].sort((a, b) => a.expiresAt - b.expiresAt)[0];
+      if (oldest) {
+        oldest.controller.abort();
+        this.#setups.delete(oldest.setupId);
+      }
+    }
+
+    const setupId = `hst_${randomBytes(9).toString('base64url')}`;
+    const controller = new AbortController();
+    const ctx = this.#buildContext(controller.signal, `setup:${def.id}:${setupId}`);
+    const result = await def.beginSetup(ctx, { found: params.found, host: params.host });
+    return this.#finishSetupTurn(setupId, def, controller, result);
+  }
+
+  async continueSetup(params: { setupId: string; answer: HouseSetupAnswer }): Promise<HouseSetupTurn> {
+    this.#pruneExpiredSetups();
+    const active = this.#setups.get(params.setupId);
+    if (!active) {
+      throw new HouseHostError('setup_not_found', 'That setup session expired or was cancelled.');
+    }
+    if (active.busy) {
+      throw new HouseHostError('bad_request', 'That setup turn is already in progress.');
+    }
+    active.busy = true;
+    active.expiresAt = this.#now() + SETUP_TTL_MS;
+    try {
+      const ctx = this.#buildContext(
+        active.controller.signal,
+        `setup:${active.integration.id}:${active.setupId}`,
+      );
+      const result = await active.integration.continueSetup(ctx, active.state, params.answer);
+      return await this.#finishSetupTurn(active.setupId, active.integration, active.controller, result);
+    } finally {
+      active.busy = false;
+    }
+  }
+
+  async #finishSetupTurn(
+    setupId: string,
+    def: AnyIntegration,
+    controller: AbortController,
+    result: SetupResult<unknown>,
+  ): Promise<HouseSetupTurn> {
+    if (result.kind === 'step') {
+      this.#setups.set(setupId, {
+        setupId,
+        integration: def,
+        state: result.state,
+        controller,
+        expiresAt: this.#now() + SETUP_TTL_MS,
+        busy: false,
+      });
+      return { kind: 'step', setupId, step: result.step };
+    }
+
+    if (result.kind === 'error') {
+      if (result.step !== null) {
+        this.#setups.set(setupId, {
+          setupId,
+          integration: def,
+          state: result.state,
+          controller,
+          expiresAt: this.#now() + SETUP_TTL_MS,
+          busy: false,
+        });
+      } else {
+        controller.abort();
+        this.#setups.delete(setupId);
+      }
+      return {
+        kind: 'error',
+        setupId,
+        errorCode: result.errorCode,
+        detail: result.detail ? result.detail.slice(0, 300) : null,
+        step: result.step,
+      };
+    }
+
+    // Finished: validate config, check duplicate uniqueKey, persist sealed config, and start instance.
+    controller.abort();
+    this.#setups.delete(setupId);
+
+    const validatedConfig = def.configSchema.parse(result.config);
+    const existing = this.store.getInstanceByUniqueKey(def.id, result.uniqueKey);
+    if (existing) {
+      return {
+        kind: 'error',
+        setupId,
+        errorCode: 'already_set_up',
+        detail: null,
+        step: null,
+      };
+    }
+
+    const instanceId = `hin_${randomBytes(9).toString('base64url')}`;
+    const stored = this.store.createInstance({
+      id: instanceId,
+      integration: def.id,
+      configVersion: def.configVersion,
+      config: validatedConfig,
+      title: result.title.slice(0, 120),
+      uniqueKey: result.uniqueKey.slice(0, 200),
+      enabled: true,
+    });
+    const rt = this.#hydrateRuntime(stored);
+    if (this.#started && !this.#paused) {
+      await this.#startRuntime(rt);
+    }
+
+    return {
+      kind: 'done',
+      setupId,
+      instanceId: stored.id,
+      title: stored.title,
+    };
+  }
+
+  cancelSetup(setupId: string): { cancelled: boolean } {
+    const active = this.#setups.get(setupId);
+    if (!active) return { cancelled: false };
+    active.controller.abort();
+    this.#setups.delete(setupId);
+    return { cancelled: true };
+  }
+
+  async removeInstance(instanceId: string): Promise<{ removed: boolean }> {
+    const rt = this.#runtimes.get(instanceId);
+    if (rt) {
+      await this.#stopRuntime(rt, false);
+      this.#runtimes.delete(instanceId);
+    }
+    const removed = this.store.removeInstance(instanceId);
+    return { removed };
+  }
+
+  async enableInstance(instanceId: string): Promise<{ instance: HouseServiceInstanceInfo }> {
+    const updated = this.store.setInstanceEnabled(instanceId, true);
+    if (!updated) {
+      throw new HouseHostError('instance_not_found', `Unknown instance: ${instanceId}`);
+    }
+    const rt = this.#runtimes.get(instanceId) ?? this.#hydrateRuntime(updated);
+    rt.stored = updated;
+    if (this.#started && !this.#paused && !rt.instance) {
+      await this.#startRuntime(rt);
+    }
+    return { instance: this.#instanceInfo(rt) };
+  }
+
+  async disableInstance(instanceId: string): Promise<{ instance: HouseServiceInstanceInfo }> {
+    const updated = this.store.setInstanceEnabled(instanceId, false);
+    if (!updated) {
+      throw new HouseHostError('instance_not_found', `Unknown instance: ${instanceId}`);
+    }
+    const rt = this.#runtimes.get(instanceId) ?? this.#hydrateRuntime(updated);
+    rt.stored = updated;
+    await this.#stopRuntime(rt, true);
+    return { instance: this.#instanceInfo(rt) };
+  }
+
+  devices(instanceId?: string): HouseServiceDevicesResult {
+    const runtimes = instanceId
+      ? (() => {
+          const rt = this.#runtimes.get(instanceId);
+          return rt ? [rt] : [];
+        })()
+      : [...this.#runtimes.values()];
+
+    const instances: HouseServiceInstanceDevices[] = runtimes.map((rt) => {
+      const info = this.#instanceInfo(rt);
+      const devices = rt.devices.map((dev) => {
+        const states: Record<string, HouseCapabilityState> = {};
+        const cachedCapMap = rt.states.get(dev.key);
+        for (const cap of dev.capabilities) {
+          const live = rt.instance?.stateOf(dev.key, cap.key) ?? null;
+          const cached = cachedCapMap?.get(cap.key) ?? null;
+          const picked = live ?? cached;
+          if (picked) {
+            states[cap.key] = {
+              ...cloneState(picked),
+              stale: !info.answering ? true : picked.stale,
+            };
+          }
+        }
+        return { ...dev, states };
+      });
+      return {
+        instanceId: info.id,
+        integration: info.integration,
+        title: info.title,
+        enabled: info.enabled,
+        answering: info.answering,
+        downSince: info.downSince,
+        devices,
+      };
+    });
+
+    return { instances };
+  }
+
+  async act(params: {
+    instanceId: string;
+    deviceKey: string;
+    capabilityKey: string;
+    kind: HouseCapabilityKind;
+    action: HouseActionCommand;
+  }): Promise<HouseServiceActResult> {
+    if (this.#paused) {
+      return { outcome: 'failed', errorCode: 'not_allowed', detail: null };
+    }
+    const rt = this.#runtimes.get(params.instanceId);
+    if (!rt) {
+      return { outcome: 'failed', errorCode: 'unavailable', detail: null };
+    }
+    if (!rt.stored.enabled || !rt.instance || !rt.answering) {
+      return { outcome: 'failed', errorCode: 'not_answering', detail: null };
+    }
+    try {
+      const res = await rt.instance.act({
+        deviceKey: params.deviceKey,
+        capabilityKey: params.capabilityKey,
+        kind: params.kind,
+        action: params.action,
+      });
+      return {
+        outcome: res.outcome,
+        errorCode: res.errorCode ?? null,
+        detail: res.detail ? res.detail.slice(0, 300) : null,
+      };
+    } catch (err) {
+      this.#log.warn('integration act threw', {
+        instanceId: params.instanceId,
+        deviceKey: params.deviceKey,
+        err: err instanceof Error ? err.message : String(err),
+      });
+      return { outcome: 'failed', errorCode: 'failed', detail: null };
+    }
+  }
+
+  async still(params: {
+    instanceId: string;
+    deviceKey: string;
+    capabilityKey: string;
+  }): Promise<{ still: { contentType: string; bytesBase64: string } | null }> {
+    const rt = this.#runtimes.get(params.instanceId);
+    if (!rt?.stored.enabled || !rt.instance?.still || this.#paused) {
+      return { still: null };
+    }
+    const got = await rt.instance.still(params.deviceKey, params.capabilityKey);
+    if (!got) return { still: null };
+    return {
+      still: {
+        contentType: got.contentType,
+        bytesBase64: Buffer.from(got.bytes).toString('base64'),
+      },
+    };
+  }
+
+  exportBackup(): HouseServiceExportResult {
+    if (!this.#backupDir) {
+      throw new HouseHostError('export_failed', 'WHOMBAT_HOUSE_BACKUP is not configured.');
+    }
+    try {
+      return this.store.exportBackup(this.#backupDir);
+    } catch (err) {
+      throw new HouseHostError(
+        'export_failed',
+        err instanceof Error ? err.message.slice(0, 300) : 'Backup export failed.',
+      );
+    }
+  }
+
+  async stop(): Promise<void> {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#ready = false;
+    for (const active of this.#setups.values()) {
+      active.controller.abort();
+    }
+    this.#setups.clear();
+    await Promise.allSettled([...this.#runtimes.values()].map((rt) => this.#stopRuntime(rt, false)));
+    this.#pushListeners.clear();
+  }
+}
