@@ -603,17 +603,92 @@ export type HouseStatus = z.infer<typeof HouseStatus>;
 // ---------------------------------------------------------------------------------------------------------------
 
 export const HOUSE_FOR_YOU_MAX = 8;
+export const HOUSE_SCENES_MAX = 100;
+export const HOUSE_SCENE_ACTIONS_MAX = 60;
+
+export const HouseSceneBuiltIn = z.enum(['all_off']);
+export type HouseSceneBuiltIn = z.infer<typeof HouseSceneBuiltIn>;
+
+/**
+ * Typed action stored inside a Whombat scene: lights (on with brightness / colour temperature / colour, or off),
+ * fans, media, everyday switches, everyday covers (position, tilt, or command), and climate target temperatures
+ * (carrying their own unit so a house °C/°F switch never drifts the target).
+ */
+export const HouseSceneActionCommand = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('turn_on'),
+    brightness: z.number().min(0).max(100).optional(),
+    colorTempK: z.number().int().min(1000).max(20000).optional(),
+    rgb: HouseRgb.optional(),
+  }),
+  z.object({ kind: z.literal('turn_off') }),
+  z.object({ kind: z.literal('set_brightness'), brightness: z.number().min(0).max(100) }),
+  z.object({ kind: z.literal('set_color_temp'), colorTempK: z.number().int().min(1000).max(20000) }),
+  z.object({ kind: z.literal('set_color'), rgb: HouseRgb }),
+  z.object({
+    kind: z.literal('set_cover'),
+    position: z.number().min(0).max(100).optional(),
+    tilt: z.number().min(0).max(100).optional(),
+    command: z.enum(['open', 'close', 'stop']).optional(),
+  }),
+  z.object({
+    kind: z.literal('set_temperature'),
+    temperature: z.number().min(-40).max(150),
+    /** Unit this target was saved in; converted on evaluation and execution. */
+    unit: HouseTempUnit.optional(),
+  }),
+]);
+export type HouseSceneActionCommand = z.infer<typeof HouseSceneActionCommand>;
+
+export const HouseSceneAction = z.object({
+  deviceId: HouseDeviceId,
+  capabilityId: HouseCapabilityId,
+  action: HouseSceneActionCommand,
+});
+export type HouseSceneAction = z.infer<typeof HouseSceneAction>;
 
 export const HouseScene = z.object({
   id: HouseSceneId,
   name: z.string().min(1).max(120),
   roomId: HouseRoomId.nullable(),
+  icon: z.string().min(1).max(40).nullable().optional(),
+  position: HousePosition.optional(),
+  /** Present on built-in scenes such as each room's All off (phrased by apps in EN / NL). */
+  builtIn: HouseSceneBuiltIn.optional(),
+  /** Actions this scene runs when activated (absent only on legacy snapshot fixtures). */
+  actions: z.array(HouseSceneAction).max(HOUSE_SCENE_ACTIONS_MAX).optional(),
   seenWith: HouseCapabilityGate,
   /** Extra permission gates that must also be satisfied alongside `seenWith` (e.g. `technical` on a Technical door). */
   alsoSeenWith: z.array(HouseCapabilityGate).optional(),
   actedWith: HouseCapabilityGate,
 });
 export type HouseScene = z.infer<typeof HouseScene>;
+
+export const ProjectedHouseSceneAction = z.object({
+  deviceId: HouseDeviceId,
+  deviceName: z.string().min(1).max(120),
+  capabilityId: HouseCapabilityId,
+  capabilityKind: HouseCapabilityKind,
+  capabilityName: z.string().min(1).max(120),
+  action: HouseSceneActionCommand,
+});
+export type ProjectedHouseSceneAction = z.infer<typeof ProjectedHouseSceneAction>;
+
+/** A scene projected for a viewer (only returned to members who may see and act on every action in it). */
+export const ProjectedHouseScene = z.object({
+  id: HouseSceneId,
+  name: z.string().min(1).max(120),
+  roomId: HouseRoomId.nullable(),
+  roomName: z.string().max(80).nullable(),
+  icon: z.string().min(1).max(40).nullable(),
+  position: HousePosition,
+  builtIn: HouseSceneBuiltIn.optional(),
+  actionCount: z.number().int().min(0),
+  actions: z.array(ProjectedHouseSceneAction),
+  canAct: z.boolean(),
+  stale: z.boolean(),
+});
+export type ProjectedHouseScene = z.infer<typeof ProjectedHouseScene>;
 
 /** A pinned tile reference stored per person (at most 8). */
 export const HouseTileRef = z.discriminatedUnion('kind', [
@@ -671,7 +746,13 @@ export const HouseTile = z.discriminatedUnion('kind', [
     kind: z.literal('scene'),
     sceneId: HouseSceneId,
     name: z.string().min(1).max(120),
+    roomId: HouseRoomId.nullable().optional(),
+    roomName: z.string().max(80).nullable().optional(),
+    icon: z.string().min(1).max(40).nullable().optional(),
+    builtIn: HouseSceneBuiltIn.optional(),
+    actionCount: z.number().int().min(0).optional(),
     canAct: z.boolean(),
+    stale: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('door'),
@@ -719,7 +800,12 @@ export const HouseEverydayAction = z.discriminatedUnion('kind', [
     tilt: z.number().min(0).max(100).optional(),
     command: z.enum(['open', 'close', 'stop']).optional(),
   }),
-  z.object({ kind: z.literal('set_temperature'), temperature: z.number().min(-40).max(150) }),
+  z.object({
+    kind: z.literal('set_temperature'),
+    temperature: z.number().min(-40).max(150),
+    /** Optional explicit temperature unit; defaults to the house's unit when omitted. */
+    unit: HouseTempUnit.optional(),
+  }),
   z.object({ kind: z.literal('set_climate_mode'), mode: z.string().min(1).max(40) }),
   z.object({ kind: z.literal('press') }),
   z.object({ kind: z.literal('activate_scene') }),
@@ -768,7 +854,8 @@ export const HouseActionRecord = z.object({
   id: HouseActionId,
   houseId: HouseId,
   requestId: z.string().max(128).nullable(),
-  op: z.enum(['house.act', 'house.door']),
+  op: z.enum(['house.act', 'house.door', 'house.scene.run']),
+  sceneId: HouseSceneId.nullable().optional(),
   actorId: PrincipalId,
   deviceId: HouseDeviceId,
   capabilityId: HouseCapabilityId,
@@ -793,6 +880,27 @@ export const HouseActionResult = z.object({
   detail: z.string().max(300).nullable().optional(),
 });
 export type HouseActionResult = z.infer<typeof HouseActionResult>;
+
+export const HouseSceneRunOutcome = z.enum(['done', 'partial', 'failed', 'not_confirmed']);
+export type HouseSceneRunOutcome = z.infer<typeof HouseSceneRunOutcome>;
+
+export const HouseSceneActionOutcome = z.object({
+  actionId: HouseActionId,
+  deviceId: HouseDeviceId,
+  capabilityId: HouseCapabilityId,
+  outcome: HouseActionOutcome,
+  errorCode: HouseActionErrorCode.nullable().optional(),
+  detail: z.string().max(300).nullable().optional(),
+});
+export type HouseSceneActionOutcome = z.infer<typeof HouseSceneActionOutcome>;
+
+/** Receipt payload for `house.scene.run`: outcome and per-action records only, never device state. */
+export const HouseSceneRunResult = z.object({
+  sceneId: HouseSceneId,
+  outcome: HouseSceneRunOutcome,
+  results: z.array(HouseSceneActionOutcome),
+});
+export type HouseSceneRunResult = z.infer<typeof HouseSceneRunResult>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Overview, Room, Device, People Mapping & Live Frames
@@ -932,6 +1040,8 @@ export const HouseRoomDetail = z.object({
   devices: z.array(ProjectedHouseDevice),
   totalDevices: z.number().int().min(0).optional(),
   nextCursor: Cursor.nullable().optional(),
+  /** Room scenes visible to this viewer, including the room's built-in All off when applicable. */
+  scenes: z.array(ProjectedHouseScene).optional(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseRoomDetail = z.infer<typeof HouseRoomDetail>;
