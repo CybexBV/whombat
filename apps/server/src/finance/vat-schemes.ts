@@ -1,0 +1,648 @@
+/**
+ * Server persistence, batched loading, settings sync, credit-note lookup and live `look` evaluation for dated VAT
+ * schemes (`finance_vat_schemes`, docs/architecture/finance.md).
+ *
+ * `finance_vat_schemes` is the authoritative source of which scheme (`standard`, `kor`, `exempt`) applies on any day.
+ * `finance_administrations.vat_filing` mirrors today's active scheme so older runtimes stay read-write compatible; when
+ * an administration has no `finance_vat_schemes` rows yet (or an older runtime updated `vat_filing` after the last
+ * scheme edit), its periods are reconstructed deterministically from `vat_filing` and `finance_admin_changes`.
+ */
+import type {
+  AccountRole,
+  DossierKind,
+  DraftLookReason,
+  DraftReadyNote,
+  FinanceDate,
+  ProposalKind,
+  VatFiling,
+  VatScheme,
+  VatSchemePeriod,
+} from '@whombat/core';
+import {
+  applyVatFilingRecords,
+  applyVatSchemeChange,
+  classifyNoReturnsVatDraft,
+  classifyPurchaseBooking,
+  documentVatTotal,
+  draftTouchesVatReturn,
+  isGrossDraftOfTaxedPurchase,
+  isNoVatScheme,
+  type PurchaseBookingMode,
+  periodRange,
+  reconstructVatSchemesFromChanges,
+  type VatAccountFacts,
+  type VatFilingChangeRecord,
+  type VatSchemesValidationError,
+  validateVatSchemes,
+  vatFilingForScheme,
+  vatSchemeForRange,
+  vatSchemeOfFiling,
+  vatSchemeOn,
+  vatSchemePeriodOn,
+  vatSchemeRefDay,
+} from '@whombat/core/finance';
+import { FINANCE_FORMS_MINOR, FINANCE_VAT_SCHEME_MINOR } from '@whombat/protocol/session';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, min, or, sql } from 'drizzle-orm';
+import type { Db, Tx } from '../db/client';
+import {
+  financeAccounts,
+  financeAdminChanges,
+  financeDossiers,
+  financeEntries,
+  financeLines,
+  financePostings,
+  financeProposals,
+  financeVatSchemes,
+} from '../db/schema/index';
+import { badRequest } from '../lib/errors';
+import { creditedInvoiceCandidates } from './booking/facts';
+import type { LookDraft, LookSnapshot } from './booking/look-types';
+import { bankLedgerAccountIds, checkedRole } from './ledger/bank-accounts';
+
+type Reader = Db | Tx;
+
+export interface VatSchemeAdminRef {
+  id: string;
+  startDate: string;
+  vatFiling?: string | null | undefined;
+}
+
+const VALID_FILINGS = new Set<string>(['returns', 'mixed', 'unity', 'kor', 'exempt']);
+const asFiling = (v: unknown): VatFiling | null =>
+  typeof v === 'string' && VALID_FILINGS.has(v) ? (v as VatFiling) : null;
+
+/**
+ * Batch-loads dated VAT scheme periods for `admins`, reconstructing from `vat_filing` + `finance_admin_changes` when
+ * no `finance_vat_schemes` rows exist yet and reconciling any `vatFiling`-only change written by an older runtime.
+ */
+export async function loadVatSchemes(
+  db: Reader,
+  admins: readonly VatSchemeAdminRef[],
+): Promise<Map<string, VatSchemePeriod[]>> {
+  const out = new Map<string, VatSchemePeriod[]>();
+  if (admins.length === 0) return out;
+  const adminIds = [...new Set(admins.map((a) => a.id))];
+
+  const [schemeRows, changeRows] = await Promise.all([
+    db
+      .select({
+        adminId: financeVatSchemes.adminId,
+        startsOn: financeVatSchemes.startsOn,
+        endsOn: financeVatSchemes.endsOn,
+        scheme: financeVatSchemes.scheme,
+        updatedAt: financeVatSchemes.updatedAt,
+      })
+      .from(financeVatSchemes)
+      .where(inArray(financeVatSchemes.adminId, adminIds))
+      .orderBy(asc(financeVatSchemes.adminId), asc(financeVatSchemes.startsOn)),
+    db
+      .select({
+        adminId: financeAdminChanges.adminId,
+        effectiveFrom: financeAdminChanges.effectiveFrom,
+        changed: financeAdminChanges.changed,
+        at: financeAdminChanges.at,
+      })
+      .from(financeAdminChanges)
+      .where(
+        and(
+          inArray(financeAdminChanges.adminId, adminIds),
+          sql`${financeAdminChanges.changed} ? 'vatFiling'`,
+        ),
+      )
+      .orderBy(asc(financeAdminChanges.version), asc(financeAdminChanges.at)),
+  ]);
+
+  const rowsByAdmin = new Map<string, typeof schemeRows>();
+  for (const r of schemeRows) {
+    const list = rowsByAdmin.get(r.adminId) ?? [];
+    list.push(r);
+    rowsByAdmin.set(r.adminId, list);
+  }
+  const changesByAdmin = new Map<string, typeof changeRows>();
+  for (const c of changeRows) {
+    const list = changesByAdmin.get(c.adminId) ?? [];
+    list.push(c);
+    changesByAdmin.set(c.adminId, list);
+  }
+  // When a first KOR or exempt answer was saved matters only for administrations whose periods are rebuilt.
+  const firstPurchaseAt = await firstPostedPurchaseAt(
+    db,
+    adminIds.filter((id) => (changesByAdmin.get(id)?.length ?? 0) > 0),
+  );
+
+  const recordsOf = (adminId: string, rows: typeof changeRows, startDate: string): VatFilingChangeRecord[] =>
+    rows.flatMap((ch) => {
+      const diff = ch.changed as Record<string, { from?: unknown; to?: unknown }>;
+      if (!('vatFiling' in diff)) return [];
+      const firstPurchase = firstPurchaseAt.get(adminId);
+      return [
+        {
+          effectiveFrom: ch.effectiveFrom ?? startDate,
+          oldFiling: asFiling(diff.vatFiling?.from),
+          newFiling: asFiling(diff.vatFiling?.to),
+          purchasePostedBefore: firstPurchase !== undefined && firstPurchase < ch.at,
+        },
+      ];
+    });
+
+  for (const admin of admins) {
+    const stored = rowsByAdmin.get(admin.id) ?? [];
+    const rawChanges = changesByAdmin.get(admin.id) ?? [];
+    const currentFiling = asFiling(admin.vatFiling);
+
+    if (stored.length > 0) {
+      const periods: VatSchemePeriod[] = stored.map((r) => ({
+        startsOn: r.startsOn,
+        endsOn: r.endsOn,
+        scheme: r.scheme,
+      }));
+      const latestSchemeAt = stored.reduce(
+        (max, r) => (r.updatedAt > max ? r.updatedAt : max),
+        stored[0]?.updatedAt as Date,
+      );
+      // Reconcile any `vatFiling`-only edits made after a rollback to an older runtime that didn't touch
+      // `finance_vat_schemes`.
+      const later = rawChanges.filter(
+        (ch) => !('vatSchemes' in (ch.changed as object)) && ch.at > latestSchemeAt,
+      );
+      out.set(
+        admin.id,
+        applyVatFilingRecords(periods, admin.startDate, recordsOf(admin.id, later, admin.startDate)),
+      );
+      continue;
+    }
+
+    out.set(
+      admin.id,
+      reconstructVatSchemesFromChanges(
+        admin.startDate,
+        currentFiling,
+        recordsOf(admin.id, rawChanges, admin.startDate),
+      ),
+    );
+  }
+
+  return out;
+}
+
+/** Convenience wrapper for loading one administration's dated VAT scheme periods. */
+export async function loadAdminVatSchemes(db: Reader, admin: VatSchemeAdminRef): Promise<VatSchemePeriod[]> {
+  return (await loadVatSchemes(db, [admin])).get(admin.id) ?? [];
+}
+
+/** Replaces all stored `finance_vat_schemes` rows for `adminId` inside the caller's transaction. */
+export async function replaceVatSchemes(
+  tx: Tx,
+  burrowId: string,
+  adminId: string,
+  periods: readonly VatSchemePeriod[],
+  now: Date,
+): Promise<void> {
+  await tx.delete(financeVatSchemes).where(eq(financeVatSchemes.adminId, adminId));
+  if (periods.length === 0) return;
+  await tx.insert(financeVatSchemes).values(
+    periods.map((p) => ({
+      burrowId,
+      adminId,
+      startsOn: p.startsOn,
+      endsOn: p.endsOn,
+      scheme: p.scheme,
+      createdAt: now,
+      updatedAt: now,
+    })),
+  );
+}
+
+/** Active (non-reversed) posted purchase documents: a purchase invoice, credit note or receipt, or a purchase entry. */
+const postedPurchase = and(
+  isNull(financeEntries.reversesEntryId),
+  sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeEntries.id})`,
+  or(
+    inArray(financeDossiers.kind, ['purchase_invoice', 'purchase_credit_note', 'receipt']),
+    and(isNull(financeProposals.dossierId), eq(financeEntries.kind, 'purchase')),
+  ),
+);
+
+/**
+ * Whether this business already has any active (non-reversed) posted purchase document (`purchase_invoice`,
+ * `purchase_credit_note`, `receipt`, or a direct `purchase` journal entry). Confirming `kor` or `exempt` before any
+ * purchase document is posted starts the scheme on the business's `startDate`.
+ */
+export async function hasPostedPurchaseDocument(db: Reader, adminId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: financeEntries.id })
+    .from(financeEntries)
+    .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+    .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+    .leftJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
+    .where(and(eq(financeEntries.adminId, adminId), postedPurchase))
+    .limit(1);
+  return Boolean(row);
+}
+
+/** When each business's first active purchase document was posted (absent when none is). */
+async function firstPostedPurchaseAt(db: Reader, adminIds: readonly string[]): Promise<Map<string, Date>> {
+  if (adminIds.length === 0) return new Map();
+  const rows = await db
+    .select({ adminId: financeEntries.adminId, at: min(financeEntries.at) })
+    .from(financeEntries)
+    .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+    .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+    .leftJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
+    .where(and(inArray(financeEntries.adminId, [...adminIds]), postedPurchase))
+    .groupBy(financeEntries.adminId);
+  return new Map(rows.flatMap((r) => (r.at ? [[r.adminId, r.at] as const] : [])));
+}
+
+/** Said when a change would count from a day after today (as a dated settings change says it). */
+export const AFTER_TODAY = 'A change counts from today or an earlier day. Save it on the day it starts.';
+
+function throwInvalidVatSchemes(error: VatSchemesValidationError): never {
+  if (error === 'invalid_date') throw badRequest('Enter a real calendar date for each VAT scheme period.');
+  if (error === 'end_before_start')
+    throw badRequest('A VAT scheme period’s end date can’t be before its start.');
+  if (error === 'future') throw badRequest(AFTER_TODAY);
+  throw badRequest('VAT scheme periods can’t overlap.');
+}
+
+/** Resolves and validates dated VAT schemes when creating a new administration. */
+export function resolveVatSchemesOnCreate(input: {
+  startDate: FinanceDate;
+  vatFiling: VatFiling | null;
+  vatSchemes: readonly VatSchemePeriod[] | undefined;
+  today: FinanceDate;
+}): { periods: VatSchemePeriod[]; vatFiling: VatFiling | null } {
+  if (input.vatSchemes !== undefined) {
+    const validated = validateVatSchemes(input.vatSchemes, {
+      today: input.today,
+      startDate: input.startDate,
+    });
+    if (!validated.ok) throwInvalidVatSchemes(validated.error);
+    if (validated.periods.length === 0) {
+      if (input.vatFiling) {
+        const scheme = vatSchemeOfFiling(input.vatFiling) as VatScheme;
+        return {
+          periods: [{ startsOn: input.startDate, endsOn: null, scheme }],
+          vatFiling: input.vatFiling,
+        };
+      }
+      return { periods: [], vatFiling: null };
+    }
+    const refDay = vatSchemeRefDay(input.today, input.startDate);
+    const todayScheme = vatSchemeOn(validated.periods, refDay, input.vatFiling) ?? 'standard';
+    if (input.vatFiling && vatSchemeOfFiling(input.vatFiling) !== todayScheme) {
+      throw badRequest('VAT filing must match the VAT scheme active today.');
+    }
+    return {
+      periods: validated.periods,
+      vatFiling: input.vatFiling ?? vatFilingForScheme(todayScheme, null),
+    };
+  }
+  if (input.vatFiling) {
+    const scheme = vatSchemeOfFiling(input.vatFiling) as VatScheme;
+    return {
+      periods: [{ startsOn: input.startDate, endsOn: null, scheme }],
+      vatFiling: input.vatFiling,
+    };
+  }
+  return { periods: [], vatFiling: null };
+}
+
+/** Whether a saving app reads VAT filing but can't ask when a scheme starts (minors 39–42). */
+const cannotAskSchemeStart = (minor: number | undefined): boolean =>
+  minor !== undefined && minor >= FINANCE_FORMS_MINOR && minor < FINANCE_VAT_SCHEME_MINOR;
+
+/** Resolves, validates and syncs dated VAT schemes and `vatFiling` when updating an administration. */
+export async function resolveVatSchemesOnUpdate(
+  tx: Tx,
+  row: { id: string; startDate: string; vatFiling: string | null },
+  existing: readonly VatSchemePeriod[],
+  input: {
+    nextStartDate: string;
+    nextVatFiling: VatFiling | null | undefined;
+    nextVatSchemes: readonly VatSchemePeriod[] | undefined;
+    explicitEffectiveFrom: FinanceDate | undefined;
+    today: FinanceDate;
+    protocolMinor?: number | undefined;
+  },
+): Promise<{
+  periods: VatSchemePeriod[] | null;
+  syncedVatFiling: VatFiling | null | undefined;
+  schemeEffectiveFrom: FinanceDate | null;
+}> {
+  const prevFiling = asFiling(row.vatFiling);
+  const refDay = vatSchemeRefDay(input.today, input.nextStartDate);
+
+  if (input.nextVatSchemes !== undefined) {
+    const validated = validateVatSchemes(input.nextVatSchemes, {
+      today: input.today,
+      startDate: input.nextStartDate,
+    });
+    if (!validated.ok) throwInvalidVatSchemes(validated.error);
+    const periods = validated.periods;
+    if (periods.length === 0) {
+      if (input.nextVatFiling !== undefined && input.nextVatFiling !== null) {
+        const scheme = vatSchemeOfFiling(input.nextVatFiling) as VatScheme;
+        return {
+          periods: [{ startsOn: input.nextStartDate, endsOn: null, scheme }],
+          syncedVatFiling: input.nextVatFiling,
+          schemeEffectiveFrom: input.explicitEffectiveFrom ?? input.nextStartDate,
+        };
+      }
+      return { periods: [], syncedVatFiling: input.nextVatFiling, schemeEffectiveFrom: null };
+    }
+    const todayScheme = vatSchemeOn(periods, refDay, prevFiling) ?? 'standard';
+    if (input.nextVatFiling === null) {
+      throw badRequest('Clear dated VAT scheme periods before clearing VAT filing.');
+    }
+    if (input.nextVatFiling !== undefined && vatSchemeOfFiling(input.nextVatFiling) !== todayScheme) {
+      throw badRequest('VAT filing must match the VAT scheme active today.');
+    }
+    const synced =
+      input.nextVatFiling !== undefined ? input.nextVatFiling : vatFilingForScheme(todayScheme, prevFiling);
+    return { periods, syncedVatFiling: synced, schemeEffectiveFrom: null };
+  }
+
+  if (input.nextVatFiling !== undefined && input.nextVatFiling !== prevFiling) {
+    if (input.nextVatFiling === null) {
+      return { periods: [], syncedVatFiling: null, schemeEffectiveFrom: null };
+    }
+    const nextScheme = vatSchemeOfFiling(input.nextVatFiling) as VatScheme;
+    // `returns`, `mixed` and `unity` are all standard VAT: switching between them keeps every dated period.
+    if (prevFiling !== null && vatSchemeOfFiling(prevFiling) === nextScheme && existing.length > 0) {
+      return { periods: null, syncedVatFiling: input.nextVatFiling, schemeEffectiveFrom: null };
+    }
+    let effectiveDay: FinanceDate;
+    if (input.explicitEffectiveFrom !== undefined) {
+      effectiveDay = input.explicitEffectiveFrom;
+    } else if (prevFiling === null) {
+      // A first KOR or exempt answer covers the books from their first day unless a purchase was booked already:
+      // then the owner says from when, as an app at this minor asks. An app that can't ask keeps the first day.
+      if (
+        isNoVatScheme(nextScheme) &&
+        !cannotAskSchemeStart(input.protocolMinor) &&
+        (await hasPostedPurchaseDocument(tx, row.id))
+      ) {
+        throw badRequest(
+          'Something is booked already: say from which day this counts, since the books’ first day or a later day.',
+        );
+      }
+      effectiveDay = input.nextStartDate;
+    } else {
+      effectiveDay = input.today;
+    }
+    if (effectiveDay > refDay) throw badRequest(AFTER_TODAY);
+    const periods = applyVatSchemeChange(existing, {
+      startDate: input.nextStartDate,
+      nextScheme,
+      effectiveFrom: effectiveDay < input.nextStartDate ? input.nextStartDate : effectiveDay,
+      previousFiling: prevFiling,
+    });
+    return { periods, syncedVatFiling: input.nextVatFiling, schemeEffectiveFrom: effectiveDay };
+  }
+
+  // Shifting `startDate` (only allowed before anything is booked) aligns a single initial open period.
+  if (
+    input.nextStartDate !== row.startDate &&
+    existing.length === 1 &&
+    existing[0]?.startsOn === row.startDate &&
+    existing[0]?.endsOn === null
+  ) {
+    return {
+      periods: [{ startsOn: input.nextStartDate, endsOn: null, scheme: existing[0].scheme }],
+      syncedVatFiling: undefined,
+      schemeEffectiveFrom: null,
+    };
+  }
+
+  return { periods: null, syncedVatFiling: undefined, schemeEffectiveFrom: null };
+}
+
+export interface CreditNoteLookupRow {
+  id: string;
+  burrowId: string;
+  adminId: string | null;
+  kind: string;
+  counterpartyId: string | null;
+  relatedDossierId: string | null;
+  fields: { creditedInvoiceNumber: string | null };
+}
+
+/**
+ * Batch-classifies how each `purchase_credit_note` dossier's credited invoice was booked (`gross`, `standard`,
+ * `reverse_charge_no_input`, or `unknown` when unlinked, ambiguous, or the credited invoice isn't booked yet).
+ */
+export async function creditedInvoiceBookings(
+  db: Reader,
+  dossiers: readonly CreditNoteLookupRow[],
+): Promise<Map<string, PurchaseBookingMode>> {
+  const out = new Map<string, PurchaseBookingMode>();
+  const creditNotes = dossiers.filter((d) => d.kind === 'purchase_credit_note' && d.adminId);
+  if (creditNotes.length === 0) return out;
+
+  const targetInvoiceByNote = new Map<string, { adminId: string; invoiceDossierId: string }>();
+  await Promise.all(
+    creditNotes.map(async (note) => {
+      const adminId = note.adminId as string;
+      if (note.relatedDossierId) {
+        targetInvoiceByNote.set(note.id, { adminId, invoiceDossierId: note.relatedDossierId });
+        return;
+      }
+      const candidates = await creditedInvoiceCandidates(db, note);
+      if (candidates.length === 1 && candidates[0]) {
+        targetInvoiceByNote.set(note.id, { adminId, invoiceDossierId: candidates[0] });
+      } else {
+        out.set(note.id, 'unknown');
+      }
+    }),
+  );
+
+  if (targetInvoiceByNote.size === 0) return out;
+
+  const invoiceIds = [...new Set([...targetInvoiceByNote.values()].map((t) => t.invoiceDossierId))];
+  const adminIds = [...new Set([...targetInvoiceByNote.values()].map((t) => t.adminId))];
+
+  const [invoiceRows, postedRows, bankAccounts] = await Promise.all([
+    db
+      .select({ id: financeDossiers.id, adminId: financeDossiers.adminId, kind: financeDossiers.kind })
+      .from(financeDossiers)
+      .where(inArray(financeDossiers.id, invoiceIds)),
+    db
+      .select({
+        dossierId: financeProposals.dossierId,
+        adminId: financeProposals.adminId,
+        entryId: financeProposals.entryId,
+        approvedAt: financeProposals.approvedAt,
+        createdAt: financeProposals.createdAt,
+        id: financeProposals.id,
+      })
+      .from(financeProposals)
+      .where(
+        and(
+          inArray(financeProposals.dossierId, invoiceIds),
+          inArray(financeProposals.adminId, adminIds),
+          eq(financeProposals.status, 'posted'),
+          isNotNull(financeProposals.entryId),
+          sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeProposals.entryId})`,
+        ),
+      )
+      .orderBy(
+        desc(financeProposals.approvedAt),
+        desc(financeProposals.createdAt),
+        desc(financeProposals.id),
+      ),
+    bankLedgerAccountIds(db, adminIds),
+  ]);
+
+  const invoiceById = new Map(invoiceRows.map((r) => [r.id, r]));
+  const latestEntryByDossierAdmin = new Map<string, string>();
+  for (const p of postedRows) {
+    if (!p.dossierId || !p.entryId) continue;
+    const key = `${p.adminId}\0${p.dossierId}`;
+    if (!latestEntryByDossierAdmin.has(key)) latestEntryByDossierAdmin.set(key, p.entryId);
+  }
+
+  const entryIds = [...new Set(latestEntryByDossierAdmin.values())];
+  const lineRows =
+    entryIds.length === 0
+      ? []
+      : await db
+          .select({
+            entryId: financeLines.entryId,
+            vatCode: financeLines.vatCode,
+            debit: financeLines.debit,
+            credit: financeLines.credit,
+            accountId: financeAccounts.id,
+            type: financeAccounts.type,
+            role: financeAccounts.role,
+          })
+          .from(financeLines)
+          .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+          .where(inArray(financeLines.entryId, entryIds));
+
+  const linesByEntry = new Map<string, typeof lineRows>();
+  for (const l of lineRows) {
+    const list = linesByEntry.get(l.entryId) ?? [];
+    list.push(l);
+    linesByEntry.set(l.entryId, list);
+  }
+
+  for (const [noteId, target] of targetInvoiceByNote) {
+    const inv = invoiceById.get(target.invoiceDossierId);
+    if (
+      !inv ||
+      inv.adminId !== target.adminId ||
+      (inv.kind !== 'purchase_invoice' && inv.kind !== 'receipt')
+    ) {
+      out.set(noteId, 'unknown');
+      continue;
+    }
+    const entryId = latestEntryByDossierAdmin.get(`${target.adminId}\0${inv.id}`);
+    if (!entryId) {
+      out.set(noteId, 'unknown');
+      continue;
+    }
+    const lines = linesByEntry.get(entryId) ?? [];
+    const mode = classifyPurchaseBooking(
+      lines,
+      (l): VatAccountFacts => ({
+        type: l.type,
+        role: checkedRole({ id: l.accountId, role: l.role as AccountRole | null }, bankAccounts),
+      }),
+    );
+    out.set(noteId, mode);
+  }
+
+  return out;
+}
+
+/** Single-dossier helper for `creditedInvoiceBookings`. */
+export async function creditedInvoiceBooking(
+  db: Reader,
+  dossier: CreditNoteLookupRow,
+): Promise<PurchaseBookingMode> {
+  if (dossier.kind !== 'purchase_credit_note' || !dossier.adminId) return 'unknown';
+  return (await creditedInvoiceBookings(db, [dossier])).get(dossier.id) ?? 'unknown';
+}
+
+/**
+ * Evaluates step 9 of live `look` for one draft against the administration's dated VAT schemes and `vatFiling`:
+ * unconfirmed VAT, KOR/exempt purchases/sales/credit notes/reverse charge, a purchase drafted at the full amount on a
+ * standard day, fiscal unity and cash scheme.
+ */
+export function evaluateVatSchemeLook(
+  draft: LookDraft,
+  snapshot: LookSnapshot,
+): { notes: DraftLookReason[]; readyNotes: DraftReadyNote[] } {
+  const notes: DraftLookReason[] = [];
+  const readyNotes: DraftReadyNote[] = [];
+  const adminVat = snapshot.adminVatByAdmin?.get(draft.adminId);
+  if (!adminVat) return { notes, readyNotes };
+
+  const schemes = adminVat.vatSchemes ?? [];
+  const adminAccounts = snapshot.accountsByAdmin?.get(draft.adminId);
+  if (adminAccounts) {
+    const accountByCode = new Map(adminAccounts.map((a) => [a.code, a]));
+    const accountOf = (l: { accountCode: string }): VatAccountFacts | undefined => {
+      const acc = accountByCode.get(l.accountCode);
+      return acc ? { type: acc.type, role: acc.role } : undefined;
+    };
+    const schemeOnDay = vatSchemeOn(schemes, draft.entryDate, adminVat.vatFiling);
+    const dossier = draft.dossierId ? snapshot.dossiers.get(draft.dossierId) : undefined;
+    if (schemeOnDay === null) {
+      if (draftTouchesVatReturn(draft.lines, accountOf)) {
+        notes.push({ code: 'vat_unconfirmed' });
+      }
+    } else if (isNoVatScheme(schemeOnDay)) {
+      const period = vatSchemePeriodOn(schemes, draft.entryDate);
+      const out = classifyNoReturnsVatDraft({
+        scheme: schemeOnDay,
+        draftKind: draft.kind as ProposalKind,
+        dossierKind: (dossier?.kind as DossierKind | undefined) ?? null,
+        creditedBooking: dossier?.creditedBooking ?? null,
+        lines: draft.lines,
+        accountOf,
+        periodEndedAt: period?.endsOn ?? null,
+        currentScheme: vatSchemeOfFiling(adminVat.vatFiling),
+      });
+      notes.push(...out.lookReasons);
+      readyNotes.push(...out.readyNotes);
+    } else if (
+      isGrossDraftOfTaxedPurchase({
+        dossierKind: (dossier?.kind as DossierKind | undefined) ?? null,
+        creditedBooking: dossier?.creditedBooking ?? null,
+        documentVat: dossier?.documentVat ?? 0,
+        lines: draft.lines,
+        accountOf,
+      })
+    ) {
+      // A draft made while this day was under KOR or exempt (or edited to book the VAT as cost) would lose the input
+      // VAT this business may deduct now.
+      notes.push({ code: 'vat_gross_in_returns' });
+    }
+  }
+
+  if (draft.origin?.kind === 'answer' && draft.origin.answer === 'vat') {
+    const period = draft.origin.vatPeriod;
+    const span = period ? periodRange(period) : null;
+    const periodScheme = span
+      ? vatSchemeForRange(schemes, span.from, span.to, adminVat.vatFiling, adminVat.startDate)
+      : vatSchemeOfFiling(adminVat.vatFiling);
+    // A KOR or exempt period has no regular return, so neither the fiscal unity's nor the cash scheme's applies.
+    if (!isNoVatScheme(periodScheme)) {
+      if (adminVat.vatFiling === 'unity') {
+        notes.push({ code: 'vat_unity' });
+      } else if (adminVat.vatCashScheme) {
+        if (!period || !snapshot.referenceVat5g?.has(`${draft.adminId}\0${period}`)) {
+          notes.push({ code: 'vat_cash_scheme' });
+        }
+      }
+    }
+  }
+
+  return { notes, readyNotes };
+}
+
+/** The VAT a dossier's document shows, for `look`'s check of a gross draft on a standard day. */
+export const dossierDocumentVat = (fields: unknown): number =>
+  documentVatTotal(fields as { totalVat: number | null; vat: readonly { vat: number }[] } | null);

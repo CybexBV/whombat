@@ -603,3 +603,43 @@ describe('the owner’s own businesses on an invoice', () => {
     expect(guess.fields.supplier.vatId).toBeNull();
   });
 });
+
+describe('an invoice under reverse charge', () => {
+  const invoice = (supplier: string[], payTo: string) => [
+    [
+      ...supplier,
+      'Factuur aan:',
+      'Voorbeeld Holding B.V.',
+      'Voorbeeldlaan 10',
+      '1011 AA Amsterdam',
+      'Factuurnummer: RC-1',
+      'Factuurdatum: 01-12-2026',
+    ].join('\n'),
+    ['Subtotaal EUR 1.000,00', 'Btw 21% verlegd EUR 0,00', 'Totaal te betalen EUR 1.000,00', payTo].join(
+      '\n',
+    ),
+  ];
+
+  it('keeps “btw verlegd” from a Dutch supplier as domestic reverse charge', () => {
+    const { fields, evidence } = guessPdfFields(
+      invoice(
+        ['Voorbeeld Bouw B.V.', 'Bouwweg 3'],
+        'Gelieve te betalen op NL13 TEST 0123 4567 89 t.n.v. Voorbeeld Bouw B.V.',
+      ),
+    );
+    expect(fields.vat).toEqual([
+      expect.objectContaining({ vatCode: 'nl_reverse_charge', rate: '21', vat: 0 }),
+    ]);
+    expect(evidence['vat.0.vatCode']?.text).toContain('verlegd');
+  });
+
+  it('leaves the code to the owner for a foreign supplier', () => {
+    const { fields } = guessPdfFields(
+      invoice(
+        ['Example Bau GmbH', 'BTW-nummer DE123456789'],
+        'Zahlbar auf DE89 3704 0044 0532 0130 00 t.n.v. Example Bau GmbH',
+      ),
+    );
+    expect(fields.vat.every((g) => g.vatCode === null)).toBe(true);
+  });
+});

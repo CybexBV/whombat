@@ -25,6 +25,7 @@ import type {
   VatCode,
   VatFiling,
   VatPeriod,
+  VatPeriodScheme,
   VatRubric,
   VatRubricRow,
 } from '@whombat/core';
@@ -37,6 +38,7 @@ import {
   decimalToMinor,
   fiscalYearOf,
   hidesVatDueDate,
+  isNoVatScheme,
   isReverseCharge,
   minorToDecimal,
   parseAmount,
@@ -45,7 +47,7 @@ import {
   periodRange,
   proposalLine,
   type ReverseChargeMissing,
-  reverseChargePair,
+  reverseChargeRelatedLines,
   vatDueDate,
   vatPeriodOf,
   withReverseChargeVat,
@@ -489,8 +491,9 @@ export function chooseVatLines(
   code: VatCode,
   accounts: readonly FinanceAccount[],
   rate: string | null,
+  noInputVat = false,
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: VatChoiceMissing[] } {
-  const out = chosenVatLines(lines, index, code, accounts, rate);
+  const out = chosenVatLines(lines, index, code, accounts, rate, noInputVat);
   if (out.ok && JSON.stringify(out.lines) === JSON.stringify(lines))
     return { ok: false, missing: ['unchanged'] };
   return out;
@@ -502,10 +505,11 @@ function chosenVatLines(
   code: VatCode,
   accounts: readonly FinanceAccount[],
   rate: string | null,
+  noInputVat = false,
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
   const target = lines[index];
   if (!target || !isReverseCharge(code))
-    return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate });
+    return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate, noInputVat });
   const roles = new Map(accounts.map((a) => [a.code, a.role]));
   const onVat = (l: ProposalLine) => VAT_ACCOUNT_ROLES.includes(roles.get(l.accountCode));
   const base = (l: ProposalLine) => (l.vatBase === null ? null : Math.abs(l.vatBase));
@@ -519,7 +523,7 @@ function chosenVatLines(
   const chosen = lines.map((l, i) =>
     i === main ? { ...l, vatCode: code, vatRate: rateFor(code, l.vatRate) } : l,
   );
-  return withReverseChargeVat(chosen, main, { accounts, rate });
+  return withReverseChargeVat(chosen, main, { accounts, rate, noInputVat });
 }
 
 /* A draft's lines, changed by the owner --------------------------------------------------------------------------- */
@@ -743,16 +747,15 @@ function vatPairKeys(rows: readonly DraftRow[], key: number, accounts: readonly 
   const index = known.findIndex((r) => r.key === key);
   if (index < 0) return [];
   const lines = known.map((r) => ({ ...r.line, vatCode: r.vatCode || null }));
-  const pair = reverseChargePair(lines, index, accounts);
-  return pair ? [known[pair.input]?.key ?? -1, known[pair.due]?.key ?? -1] : [];
+  return reverseChargeRelatedLines(lines, index, accounts).map((i) => known[i]?.key ?? -1);
 }
 
 /**
- * The rows once the owner gave one a VAT code. Under reverse charge on a purchase, the VAT due and input VAT come in
- * as rows right after it, at the line's rate or else the general 21%, for the owner to see and change; the VAT the
- * supplier charged on it goes to review. The rows of an earlier reverse-charge code go: another such code makes them
- * again from the line as it is now, any other code leaves them out. A row that can't be read yet (a blank one, an
- * amount half typed) takes no part and keeps nothing out.
+ * The rows once the owner gave one a VAT code. Under reverse charge on a purchase, the VAT due and input VAT (or
+ * non-deductible VAT cost line under KOR/exempt) come in as rows right after it, at the line's rate or else the
+ * general 21%, for the owner to see and change; the VAT the supplier charged on it goes to review. The rows of an
+ * earlier reverse-charge code go: another such code makes them again from the line as it is now, any other code leaves
+ * them out. A row that can't be read yet (a blank one, an amount half typed) takes no part and keeps nothing out.
  */
 export function rowsWithVat(
   rows: readonly DraftRow[],
@@ -761,6 +764,7 @@ export function rowsWithVat(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  noInputVat = false,
 ): DraftRow[] {
   const pair = vatPairKeys(rows, key, accounts);
   const next = rows
@@ -776,7 +780,7 @@ export function rowsWithVat(
   const out = withReverseChargeVat(
     readable.map((x) => x.line),
     index,
-    { accounts, rate: '21' },
+    { accounts, rate: '21', noInputVat },
   );
   if (!out.ok) return next;
   const added = out.lines.length - readable.length;
@@ -813,6 +817,7 @@ export function rowsWithAmount(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  noInputVat = false,
 ): DraftRow[] {
   return rowsWithVatAgain(
     rows.map((r) => (r.key === key ? { ...r, ...amount } : r)),
@@ -820,6 +825,7 @@ export function rowsWithAmount(
     accounts,
     locale,
     exponent,
+    noInputVat,
   );
 }
 
@@ -835,6 +841,7 @@ export function rowsWithAccount(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  noInputVat = false,
 ): DraftRow[] {
   return rowsWithVatAgain(
     rows.map((r) => (r.key === key ? { ...r, account } : r)),
@@ -842,6 +849,7 @@ export function rowsWithAccount(
     accounts,
     locale,
     exponent,
+    noInputVat,
   );
 }
 
@@ -851,9 +859,12 @@ function rowsWithVatAgain(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent: number,
+  noInputVat: boolean,
 ): DraftRow[] {
   const code = rows.find((r) => r.key === key)?.vatCode;
-  return code && isReverseCharge(code) ? rowsWithVat(rows, key, code, accounts, locale, exponent) : rows;
+  return code && isReverseCharge(code)
+    ? rowsWithVat(rows, key, code, accounts, locale, exponent, noInputVat)
+    : rows;
 }
 
 /* Reports --------------------------------------------------------------------------------------------------------- */
@@ -1015,7 +1026,17 @@ export function comparisonSources(
  * 31 March after a year), or null when the period isn't a return period of the cadence the business files now or when
  * the business files in a fiscal unity, is on KOR or is wholly exempt.
  */
-export function vatDueOf(period: string, cadence: VatPeriod, vatFiling?: VatFiling | null): string | null {
+export function vatDueOf(
+  period: string,
+  cadence: VatPeriod,
+  vatFiling?: VatFiling | null,
+  periodScheme?: VatPeriodScheme | null,
+): string | null {
+  if (periodScheme) {
+    if (isNoVatScheme(periodScheme)) return null;
+    if (vatFiling === 'unity') return null;
+    return periodKind(period) === cadence ? vatDueDate(period) : null;
+  }
   if (hidesVatDueDate(vatFiling)) return null;
   return periodKind(period) === cadence ? vatDueDate(period) : null;
 }

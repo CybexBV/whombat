@@ -19,7 +19,7 @@ import {
   type McpToolOutput,
   type VatFiling,
 } from '@whombat/core';
-import { periodRange, templateForForm } from '@whombat/core/finance';
+import { periodRange, rangeIncludesKor, templateForForm, vatSchemeForRange } from '@whombat/core/finance';
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { CommandDef, CommitOptions, CommitResult } from '../../commit/types';
@@ -74,6 +74,7 @@ import {
 import { vatFilingReportNote } from '../reports/csv';
 import { vatReport } from '../reports/vat';
 import { financeStatus } from '../status';
+import { loadAdminVatSchemes } from '../vat-schemes';
 import { toFinanceAdministration, toFinanceProposal } from '../views';
 import { testMailbox } from './mail-test';
 
@@ -176,13 +177,14 @@ async function overview(ctx: ToolContext, input: In<'finance_overview'>): Promis
   if (input.administrationId) {
     const admin = await administrationOf(db, ctx.burrowId, input.administrationId);
     const day = today(ctx, await burrowTimeZone(ctx));
-    const [accounts, bankAccounts, periods] = await Promise.all([
+    const [accounts, bankAccounts, periods, schemes] = await Promise.all([
       listAccounts(db, admin, day, { active: true, limit: FINANCE_LIST_MAX }),
       listBankAccounts(db, ctx.burrowId, admin.id),
       listPeriods(db, admin, day),
+      loadAdminVatSchemes(db, admin),
     ]);
     administration = {
-      administration: toFinanceAdministration(admin),
+      administration: toFinanceAdministration(admin, undefined, schemes),
       accounts: accounts.accounts,
       bankAccounts,
       periods: periods.periods,
@@ -340,11 +342,18 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
     case 'vat': {
       if (!input.period) throw badRequest('A VAT return needs period.');
       const filing = (admin.vatFiling as VatFiling | null) ?? null;
-      const note = vatFilingReportNote(filing, admin.vatCashScheme);
+      const [vat, schemes] = await Promise.all([
+        vatReport(db, admin, input.period, input.cursor),
+        loadAdminVatSchemes(db, admin),
+      ]);
+      const periodScheme = vatSchemeForRange(schemes, vat.from, vat.to, filing, admin.startDate);
+      const hasKor = rangeIncludesKor(schemes, vat.from, vat.to, filing, admin.startDate);
+      const note = vatFilingReportNote(filing, admin.vatCashScheme, periodScheme, hasKor);
       return {
         report: 'vat',
-        vat: await vatReport(db, admin, input.period, input.cursor),
+        vat,
         vatFiling: filing,
+        vatScheme: periodScheme,
         ...(note ? { note } : {}),
       };
     }
@@ -599,6 +608,7 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
           vatPeriod: a.vatPeriod ?? 'quarter',
           formKind: a.formKind ?? null,
           vatFiling: a.vatFiling ?? null,
+          ...(a.vatSchemes !== undefined ? { vatSchemes: a.vatSchemes } : {}),
           vatCashScheme: a.vatCashScheme ?? false,
           officialFiler: a.officialFiler ?? 'accountant',
           officialFilerNote: null,

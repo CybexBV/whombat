@@ -9,7 +9,7 @@
  * marked `none`) carry VAT an earlier return counted, so they stay out; what makes an entry an opening balance is the
  * import that posted it, never the label alone.
  */
-import type { AccountRole, PeriodKey, VatReport } from '@whombat/core';
+import type { AccountRole, PeriodKey, VatFiling, VatReport } from '@whombat/core';
 import {
   dutchVatMisfits,
   MoneyRangeError,
@@ -20,6 +20,7 @@ import {
   vatItemFromLedgerLine,
   vatLineMisfits,
   vatReturn,
+  vatSchemeForRange,
 } from '@whombat/core/finance';
 import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -29,7 +30,8 @@ import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
 import { entryInvoiceLines, type InvoiceLines } from '../ledger/invoice-lines';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeError } from '../module';
-import { type AdministrationRow, readsFinanceAnswers } from '../views';
+import { loadAdminVatSchemes } from '../vat-schemes';
+import { type AdministrationRow, readsFinanceAnswers, readsFinanceVatScheme } from '../views';
 
 type Reader = Db | Tx;
 
@@ -118,7 +120,10 @@ export function reversalPairs<Entry>(
  */
 export async function vatReport(
   db: Reader,
-  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & { startDate?: string | undefined },
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & {
+    startDate?: string | undefined;
+    vatFiling?: string | null | undefined;
+  },
   period: PeriodKey,
   cursor?: string,
   protocolMinor?: number,
@@ -138,7 +143,10 @@ export async function vatReport(
 /** The return with every line it waits on, for a file that holds them all. Read in one snapshot. */
 export async function vatReturnWhole(
   db: Reader,
-  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & { startDate?: string | undefined },
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & {
+    startDate?: string | undefined;
+    vatFiling?: string | null | undefined;
+  },
   period: PeriodKey,
   protocolMinor?: number,
 ): Promise<{ report: Omit<VatReport, 'toReview'>; review: VatReviewLine[] }> {
@@ -148,7 +156,10 @@ export async function vatReturnWhole(
 
 async function readVatReport(
   db: Reader,
-  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & { startDate?: string | undefined },
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & {
+    startDate?: string | undefined;
+    vatFiling?: string | null | undefined;
+  },
   period: PeriodKey,
   protocolMinor?: number,
 ): Promise<{ report: Omit<VatReport, 'toReview'>; review: VatReviewLine[] }> {
@@ -269,15 +280,27 @@ async function readVatReport(
         a.entryNumber - b.entryNumber ||
         a.lineNo - b.lineNo,
     );
-  const incoming =
+  const [incoming, schemes] = await Promise.all([
     readsFinanceAnswers(protocolMinor) && administration.startDate
-      ? await vatIncomingPaymentCounts(
-          db,
-          { id: administration.id, startDate: administration.startDate },
-          from,
-          to,
-        )
-      : null;
+      ? vatIncomingPaymentCounts(db, { id: administration.id, startDate: administration.startDate }, from, to)
+      : Promise.resolve(null),
+    readsFinanceVatScheme(protocolMinor)
+      ? loadAdminVatSchemes(db, {
+          id: administration.id,
+          startDate: administration.startDate ?? from,
+          vatFiling: administration.vatFiling ?? null,
+        })
+      : Promise.resolve(null),
+  ]);
+  const periodScheme = schemes
+    ? vatSchemeForRange(
+        schemes,
+        from,
+        to,
+        (administration.vatFiling as VatFiling | null) ?? null,
+        administration.startDate,
+      )
+    : undefined;
   return {
     report: {
       administrationId: administration.id,
@@ -292,6 +315,7 @@ async function readVatReport(
             incomingOtherAnswers: incoming.incomingOtherAnswers,
           }
         : {}),
+      ...(periodScheme !== undefined ? { vatScheme: periodScheme } : {}),
     },
     review,
   };

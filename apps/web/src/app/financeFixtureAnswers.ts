@@ -17,6 +17,7 @@ import type {
   PayrollPart,
 } from '@whombat/core';
 import {
+  applyVatSchemeChange,
   currentAccountLimitForYear,
   currentAccountLimitTriggerCents,
   defaultPayrollPeriod,
@@ -27,8 +28,12 @@ import {
   normalizeIban,
   orderBankAnswers,
   payrollMonthChoices,
+  rangeIncludesKor,
   suspenseAnswerFor,
   vatAnswerPeriodChoices,
+  vatFilingForScheme,
+  vatSchemeOfFiling,
+  vatSchemeOn,
   vpbFiscalYearChoices,
 } from '@whombat/core/finance';
 import { addProposal, line, openQuestions, type World } from './financeFixtureWorld';
@@ -399,7 +404,31 @@ export function fixtureAccountantReport(
     officialFiler: admin.officialFiler,
     suspenseZeroHint: false,
     suspensePairedByAmount: false,
-    korTurnoverNote: admin.vatFiling === 'kor',
+    korTurnoverNote: rangeIncludesKor(admin.vatSchemes, from, to, admin.vatFiling),
     items,
   };
+}
+
+/** Syncs `vatSchemes` and `vatFiling` when fixture mode updates an administration. */
+export function syncFixtureAdminVatSchemes(
+  a: World['admins'][number],
+  changes: Partial<World['admins'][number]>,
+  prevFiling: World['admins'][number]['vatFiling'],
+  effectiveFrom: string | undefined,
+  day: string,
+): void {
+  if (changes.vatSchemes) {
+    const active = vatSchemeOn(changes.vatSchemes, day, a.vatFiling) ?? 'standard';
+    a.vatFiling = vatFilingForScheme(active, a.vatFiling ?? null);
+  } else if (changes.vatFiling) {
+    const nextScheme = vatSchemeOfFiling(changes.vatFiling);
+    if (nextScheme) {
+      a.vatSchemes = applyVatSchemeChange(a.vatSchemes ?? [], {
+        startDate: a.startDate,
+        nextScheme,
+        effectiveFrom: effectiveFrom ?? a.startDate,
+        previousFiling: prevFiling ?? null,
+      });
+    }
+  }
 }

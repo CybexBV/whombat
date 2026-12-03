@@ -24,14 +24,13 @@ import type {
   ProposalItemInfo,
   VatFiling,
 } from '@whombat/core';
-import { draftTouchesVatReturn, itemRefFor, MoneyRangeError, normalizeIban } from '@whombat/core/finance';
+import { itemRefFor, MoneyRangeError, normalizeIban } from '@whombat/core/finance';
 import { FINANCE_NUMBERLESS_MINOR } from '@whombat/protocol/session';
-import { and, asc, desc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAcceptedTwinPairs,
   financeAccounts,
-  financeAdminChanges,
   financeAdministrations,
   financeBankAccounts,
   financeBankLines,
@@ -64,6 +63,12 @@ import { checkLineLinksPure, partyOfItemRef } from '../ledger/links';
 import { isBankBooking } from '../ledger/problems';
 import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
+import {
+  creditedInvoiceBookings,
+  dossierDocumentVat,
+  evaluateVatSchemeLook,
+  loadVatSchemes,
+} from '../vat-schemes';
 import { filterLookReasonsForMinor } from '../views';
 import { type AnswerChartAccount, answerDraftStillFits, isChartBoundAnswerDraft } from './answers';
 import type { PayrollChartAccount } from './answers-payroll';
@@ -475,36 +480,10 @@ export function evaluateDraftLook(
     }
   }
 
-  // 9. VAT filing live `look` reasons (never refusals: owner can book on row, *Book all* skips).
-  const adminVat = snapshot.adminVatByAdmin?.get(draft.adminId);
-  if (adminVat) {
-    const adminAccounts = snapshot.accountsByAdmin?.get(draft.adminId);
-    if (adminAccounts) {
-      const accountByCode = new Map(adminAccounts.map((a) => [a.code, a]));
-      if (draftTouchesVatReturn(draft.lines, (l) => accountByCode.get(l.accountCode))) {
-        if (adminVat.vatFiling === null) {
-          noteReasons.push({ code: 'vat_unconfirmed' });
-        } else if (adminVat.vatFiling === 'kor' || adminVat.vatFiling === 'exempt') {
-          noteReasons.push({ code: 'vat_no_returns', vatFiling: adminVat.vatFiling });
-        } else if (adminVat.returnedFromNoReturnsOn && draft.entryDate < adminVat.returnedFromNoReturnsOn) {
-          noteReasons.push({
-            code: 'vat_before_returns',
-            effectiveFrom: adminVat.returnedFromNoReturnsOn,
-          });
-        }
-      }
-    }
-    if (draft.origin?.kind === 'answer' && draft.origin.answer === 'vat') {
-      if (adminVat.vatFiling === 'unity') {
-        noteReasons.push({ code: 'vat_unity' });
-      } else if (adminVat.vatCashScheme) {
-        const period = draft.origin.vatPeriod;
-        if (!period || !snapshot.referenceVat5g?.has(`${draft.adminId}\0${period}`)) {
-          noteReasons.push({ code: 'vat_cash_scheme' });
-        }
-      }
-    }
-  }
+  // 9. Dated VAT scheme & VAT filing live `look` reasons and ready notes (never refusals: owner can book on row, *Book all* skips).
+  const vatOut = evaluateVatSchemeLook(draft, snapshot);
+  noteReasons.push(...vatOut.notes);
+  readyNotes.push(...vatOut.readyNotes);
 
   // 10. Own-transfer live `look` reasons both ways (never refusals).
   if (snapshot.ownTransfers) {
@@ -948,9 +927,6 @@ async function readLookSnapshot(
   const ownKeyDossiers = [...new Set(ownKeyDrafts.map((d) => d.dossierId as string))].map(
     (id) => dossierById.get(id) as (typeof dossierRows)[number],
   );
-  const filingReturnAdmins = admins
-    .filter((a) => a.vatFiling === 'returns' || a.vatFiling === 'mixed' || a.vatFiling === 'unity')
-    .map((a) => a.id);
   const cashSchemeAdminIds = new Set(admins.filter((a) => a.vatCashScheme).map((a) => a.id));
   const vatAnswerPeriods = [
     ...new Set(
@@ -975,11 +951,12 @@ async function readLookSnapshot(
     dossierDocRows,
     businessDocsMap,
     creditItems,
+    creditedBookingMap,
     twinCandidateRows,
     acceptedTwinPairRows,
     useDossierKeySet,
     keptTildeMap,
-    vatFilingChangeRows,
+    vatSchemesByAdmin,
     referenceVat5gRows,
     loadedOwnTransfers,
   ] = await Promise.all([
@@ -1090,6 +1067,7 @@ async function readLookSnapshot(
           .where(inArray(financeDossierDocuments.dossierId, [...dossierDocPairs.keys()])),
     loadBusinessDocuments(db, personDocIdsByAdmin),
     Promise.all(creditDossiers.map(async (d) => [d.id, await creditItem(db, d)] as const)),
+    creditedInvoiceBookings(db, creditDossiers),
     twinEligibleDossiers.length === 0
       ? []
       : db
@@ -1139,22 +1117,7 @@ async function readLookSnapshot(
             kind: (dossierById.get(d.dossierId as string) as (typeof dossierRows)[number]).kind,
           })),
         ),
-    filingReturnAdmins.length === 0
-      ? []
-      : db
-          .select({
-            adminId: financeAdminChanges.adminId,
-            effectiveFrom: financeAdminChanges.effectiveFrom,
-            changed: financeAdminChanges.changed,
-          })
-          .from(financeAdminChanges)
-          .where(
-            and(
-              inArray(financeAdminChanges.adminId, filingReturnAdmins),
-              sql`${financeAdminChanges.changed} ? 'vatFiling'`,
-            ),
-          )
-          .orderBy(desc(financeAdminChanges.version), desc(financeAdminChanges.at)),
+    loadVatSchemes(db, admins),
     vatAnswerPeriods.length === 0 || cashSchemeAdminIds.size === 0
       ? []
       : db
@@ -1192,18 +1155,6 @@ async function readLookSnapshot(
   const baseCurrencyByAdmin = new Map(admins.map((a) => [a.id, a.baseCurrency]));
   const startDateByAdmin = new Map(admins.map((a) => [a.id, a.startDate]));
 
-  // Latest change out of `kor` or `exempt` into `returns`, `mixed` or `unity`: later edits between return kinds keep it.
-  const returnedFromNoReturnsByAdmin = new Map<string, string>();
-  for (const row of vatFilingChangeRows) {
-    if (returnedFromNoReturnsByAdmin.has(row.adminId) || !row.effectiveFrom) continue;
-    const delta = (row.changed as Record<string, { from?: unknown; to?: unknown }>).vatFiling;
-    if (
-      (delta?.from === 'kor' || delta?.from === 'exempt') &&
-      (delta?.to === 'returns' || delta?.to === 'mixed' || delta?.to === 'unity')
-    ) {
-      returnedFromNoReturnsByAdmin.set(row.adminId, row.effectiveFrom);
-    }
-  }
   const adminVatByAdmin = new Map<string, LookAdminVatFacts>(
     admins.map((a) => [
       a.id,
@@ -1211,7 +1162,8 @@ async function readLookSnapshot(
         formKind: (a.formKind as FormKind | null) ?? null,
         vatFiling: (a.vatFiling as VatFiling | null) ?? null,
         vatCashScheme: a.vatCashScheme ?? false,
-        returnedFromNoReturnsOn: returnedFromNoReturnsByAdmin.get(a.id) ?? null,
+        vatSchemes: vatSchemesByAdmin.get(a.id) ?? [],
+        startDate: a.startDate,
       },
     ]),
   );
@@ -1284,6 +1236,8 @@ async function readLookSnapshot(
           relatedDossierId: d.relatedDossierId,
           hasOpenQuestion: openDossierSet.has(d.id),
           creditItem: creditByDossier.get(d.id) ?? null,
+          creditedBooking: creditedBookingMap.get(d.id) ?? null,
+          documentVat: dossierDocumentVat(d.fields),
           bookedTwinId: bookedTwin?.id ?? null,
           pendingTwinId: pendingTwin?.id ?? null,
         },

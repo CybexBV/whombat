@@ -35,7 +35,7 @@ import { Icon } from '../../components/Icon';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { lookReasonText } from './lookWords';
+import { lookReasonText, readyNoteText } from './lookWords';
 import {
   bookingTotals,
   checkLines,
@@ -102,6 +102,7 @@ export function DossierScreen({
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
   const totals = proposal ? bookingTotals(proposal.lines) : null;
   const lookReasons = proposal?.status === 'draft' ? (proposal.lookReasons ?? []) : [];
+  const readyNotes = proposal?.status === 'draft' ? (proposal.readyNotes ?? []) : [];
   const canApprove =
     !!proposal &&
     proposal.status === 'draft' &&
@@ -278,6 +279,13 @@ export function DossierScreen({
             </span>
           </Notice>
         ) : null}
+        {readyNotes.length > 0 ? (
+          <Notice>
+            <span data-ready-notes="">
+              {readyNotes.map((n) => readyNoteText(n, (k, v) => t(k as never, v))).join(' ')}
+            </span>
+          </Notice>
+        ) : null}
       </div>
       <div className={fin.dossier}>
         {doc ? (
@@ -298,6 +306,7 @@ export function DossierScreen({
               dossier={dossier}
               proposal={proposal}
               payment={query.data?.payment ?? null}
+              admin={admin}
               currency={admin?.baseCurrency}
               startMonth={admin?.fiscalYearStartMonth}
               assistant={words.name}

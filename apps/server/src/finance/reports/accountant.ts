@@ -28,6 +28,7 @@ import {
   documentFitsBankLine,
   extractTaxPaymentReference,
   maskPaymentReference,
+  rangeIncludesKor,
 } from '@whombat/core/finance';
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -52,6 +53,7 @@ import {
 import { openItems } from '../booking/facts';
 import { isSuspenseUnclearedAsOf, loadSuspenseClearing } from '../booking/suspense-clearing';
 import { inSnapshot } from '../ledger/snapshot';
+import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import {
   checkAccountantBalances,
@@ -118,13 +120,15 @@ async function readAccountantReport(
     activeUntil: a.activeUntil,
   }));
 
-  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems] = await Promise.all([
-    loadSuspenseClearing(db, admin.id),
-    classifyBankLineEntries(db, admin, chart, from, to),
-    checkAccountantBalances(db, admin, chart, from, to, protocolMinor),
-    checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
-    checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
-  ]);
+  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, vatSchemes] =
+    await Promise.all([
+      loadSuspenseClearing(db, admin.id),
+      classifyBankLineEntries(db, admin, chart, from, to),
+      checkAccountantBalances(db, admin, chart, from, to, protocolMinor),
+      checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
+      checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
+      loadAdminVatSchemes(db, admin),
+    ]);
 
   const items: AccountantReportItem[] = [];
 
@@ -216,7 +220,13 @@ async function readAccountantReport(
     officialFiler: admin.officialFiler as OfficialFiler,
     suspenseZeroHint,
     suspensePairedByAmount,
-    korTurnoverNote: admin.vatFiling === 'kor',
+    korTurnoverNote: rangeIncludesKor(
+      vatSchemes,
+      from,
+      to,
+      (admin.vatFiling as VatFiling | null) ?? null,
+      admin.startDate,
+    ),
     items,
   };
 }

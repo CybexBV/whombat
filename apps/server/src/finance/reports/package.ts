@@ -41,7 +41,9 @@ import {
   monthsOfPeriod,
   periodKind,
   periodRange,
+  rangeIncludesKor,
   vatPeriodOf,
+  vatSchemeForRange,
 } from '@whombat/core/finance';
 import { and, asc, eq, gt, gte, inArray, lte, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -56,6 +58,7 @@ import {
 import { ApiError, badRequest } from '../../lib/errors';
 import type { FinanceArchive } from '../archive';
 import { openItems } from '../booking/facts';
+import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import { accountantReport } from './accountant';
 import { fiscalYearStart, inSnapshot, trialBalance } from './balances';
@@ -69,6 +72,7 @@ import {
   formatVatCsv,
   JOURNAL_CSV_HEADER,
   journalCsvRow,
+  type VatCsvScheme,
 } from './csv';
 import { type ExifStripResult, preparePackageCopy } from './exif-strip';
 import {
@@ -602,16 +606,24 @@ export async function* streamPeriodPackage(
       vat: PackageVatPeriod;
       data: Awaited<ReturnType<typeof vatReturnWhole>>;
       comparison: FinanceComparison;
+      scheme: VatCsvScheme;
     }[] = [];
     let differences: DifferenceExportRow[] = [];
     let waitingPeriods: string[] = [];
     if (admin.baseCurrency === 'EUR') {
       const live = await liveComparisons(tx, admin, bounds, stop);
+      const schemes = await loadAdminVatSchemes(tx, admin);
+      const filing = (admin.vatFiling as VatFiling | null) ?? null;
       for (const vat of bounds.vatPeriods) {
         stop();
         const comparison = live.views.get(vat.period);
         if (!comparison) throw new Error(`No comparison read for ${vat.period}.`);
-        vatReturns.push({ vat, data: await vatReturnWhole(tx, admin, vat.period), comparison });
+        // The package's VAT file says what the CSV export says: the scheme over that period, not today's filing.
+        const scheme: VatCsvScheme = {
+          periodScheme: vatSchemeForRange(schemes, vat.from, vat.to, filing, admin.startDate),
+          includesKor: rangeIncludesKor(schemes, vat.from, vat.to, filing, admin.startDate),
+        };
+        vatReturns.push({ vat, data: await vatReturnWhole(tx, admin, vat.period), comparison, scheme });
       }
       differences = differenceRows(live);
       waitingPeriods = differences.filter((d) => d.status === 'waiting').map((d) => d.period);
@@ -740,10 +752,10 @@ export async function* streamPeriodPackage(
     } else {
       const filing = (admin.vatFiling as VatFiling | null) ?? null;
       const several = snapshot.vatReturns.length > 1;
-      for (const { vat, data, comparison } of snapshot.vatReturns) {
+      for (const { vat, data, comparison, scheme } of snapshot.vatReturns) {
         const suffix = several ? `-${vat.period}` : '';
         const dates = { period: vat.period, from: vat.from, to: vat.to };
-        const vatCsv = formatVatCsv(data.report, data.review, filing, admin.vatCashScheme, exp);
+        const vatCsv = formatVatCsv(data.report, data.review, filing, admin.vatCashScheme, exp, scheme);
         yield csvEntry(`reports/vat${suffix}.csv`, 'reports', vatCsv, {
           kind: 'report',
           report: 'vat',

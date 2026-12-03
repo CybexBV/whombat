@@ -3,6 +3,7 @@ import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
+import { NL_FINANCE_VAT_SCHEME } from './nl-finance-vat-scheme';
 
 export const NL_FINANCE = {
   // De plek, de kop en de tabbladen
@@ -1250,4 +1251,5 @@ export const NL_FINANCE = {
     'Je hebt “Kruisposten” overgeslagen: stel hem in bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
   ...NL_FINANCE_ANSWERS,
   ...NL_FINANCE_PACKAGE,
+  ...NL_FINANCE_VAT_SCHEME,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

@@ -18,12 +18,14 @@ import type {
 import {
   fiscalYearOf,
   fiscalYearRange,
-  isNoVatReturns,
+  isNoVatScheme,
+  periodRange,
   placeTodo,
   profitAndLoss,
   stripRolesFor,
   vatDueDate,
   vatPeriodOf,
+  vatSchemeForRange,
 } from '@whombat/core/finance';
 import { fixtureCanAnswer } from './financeFixtureAnswers';
 import {
@@ -306,6 +308,9 @@ export function businessFigures(
   const from = year.from < a.startDate ? a.startDate : year.from;
   const result = profitAndLoss(trialBalance(world, a.id, from, today)).result;
   const period = vatPeriodOf(today, a.vatPeriod);
+  const span = periodRange(period);
+  const periodScheme = vatSchemeForRange(a.vatSchemes, span.from, span.to, a.vatFiling);
+  const omitDue = a.vatFiling === 'unity' || isNoVatScheme(periodScheme);
   const side = (s: OpenItem['side']) => {
     const items = answers.items.filter((i) => i.side === s);
     return {
@@ -340,12 +345,13 @@ export function businessFigures(
       beforeCorporateTax: a.formKind === 'bv',
     },
     vat:
-      a.baseCurrency === 'EUR' && !isNoVatReturns(a.vatFiling)
+      a.baseCurrency === 'EUR'
         ? {
             period,
             amount: answers.vat5g,
-            ...(a.vatFiling === 'unity' ? {} : { due: vatDueDate(period) }),
+            ...(omitDue ? {} : { due: vatDueDate(period) }),
             toReview: answers.toReview,
+            ...(periodScheme ? { scheme: periodScheme } : {}),
           }
         : null,
     receivable: side('receivable'),

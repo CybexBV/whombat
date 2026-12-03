@@ -5,6 +5,7 @@
  */
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
+import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 
 export const EN_FINANCE = {
   // The place, its header and tabs
@@ -1222,4 +1223,5 @@ export const EN_FINANCE = {
     'You skipped “Transfers between own accounts”: set it in Settings → Finance → Accounts to book own transfers.',
   ...EN_FINANCE_ANSWERS,
   ...EN_FINANCE_PACKAGE,
+  ...EN_FINANCE_VAT_SCHEME,
 } as const;

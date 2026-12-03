@@ -1,0 +1,119 @@
+/**
+ * Drafts follow the VAT scheme (docs/architecture/finance.md, “Dated VAT schemes”). A rule drafts a purchase from its
+ * document by the scheme of the document's day, and a purchase credit note by how the invoice it credits was booked.
+ * When either changes after the draft was made (the owner corrects the scheme's dates, the credited invoice is booked,
+ * or reversed and booked again), the drafts nobody edited are made again, as answer drafts are when the legal form
+ * changes. A draft the owner or the assistant made or changed stays theirs: live `look` holds one that no longer fits.
+ */
+import type { FinanceDate, ProposalLine, VatFiling, VatSchemePeriod } from '@whombat/core';
+import { isNoVatScheme, vatSchemeOn } from '@whombat/core/finance';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import type { ApplyContext } from '../../commit/types';
+import type { Tx } from '../../db/client';
+import { financeDossiers, financeProposals } from '../../db/schema/index';
+import { publishFinanceChanged } from '../module';
+import { buildDossierDraft, type DossierRow } from './dossiers';
+import { storeDraftProposal } from './drafts';
+import { creditedInvoiceCandidates } from './facts';
+
+const PURCHASE_KINDS = ['purchase_invoice', 'receipt'] as const;
+
+/** The pending drafts a rule made from documents of these kinds that nobody changed since, with their dossiers. */
+async function untouchedDocumentDrafts(
+  tx: Tx,
+  adminId: string,
+  kinds: readonly DossierRow['kind'][],
+): Promise<{ proposal: { id: string; lines: ProposalLine[]; entryDate: string }; dossier: DossierRow }[]> {
+  const rows = await tx
+    .select({
+      id: financeProposals.id,
+      lines: financeProposals.lines,
+      entryDate: financeProposals.entryDate,
+      dossier: financeDossiers,
+    })
+    .from(financeProposals)
+    .innerJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
+    .where(
+      and(
+        eq(financeProposals.adminId, adminId),
+        eq(financeProposals.status, 'draft'),
+        eq(financeProposals.madeBy, 'rule'),
+        eq(financeProposals.edited, false),
+        isNotNull(financeProposals.dossierId),
+        inArray(financeDossiers.kind, [...kinds]),
+      ),
+    );
+  return rows.map((r) => ({
+    proposal: { id: r.id, lines: r.lines, entryDate: r.entryDate },
+    dossier: r.dossier,
+  }));
+}
+
+/** Makes one draft again at the rate it has; true when its lines came out different and the new draft replaced it. */
+async function redraft(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  item: { proposal: { lines: ProposalLine[]; entryDate: string }; dossier: DossierRow },
+): Promise<boolean> {
+  const rated = item.proposal.lines.find((l) => l.fxRate !== null && l.fxSource !== null);
+  const fx = rated
+    ? { rate: rated.fxRate as string, source: rated.fxSource as NonNullable<ProposalLine['fxSource']> }
+    : null;
+  const out = await buildDossierDraft(tx, ctx, item.dossier, 'rule', fx);
+  if ('missing' in out) return false;
+  if (
+    out.draft.entryDate === item.proposal.entryDate &&
+    JSON.stringify(out.draft.lines) === JSON.stringify(item.proposal.lines)
+  )
+    return false;
+  await storeDraftProposal(tx, out.draft, ctx.now);
+  return true;
+}
+
+/**
+ * After the dated schemes (or `vatFiling`) of a business changed: makes again every untouched purchase draft whose
+ * document's day changed between a standard day and a KOR or exempt day. Returns how many were made again.
+ */
+export async function redraftForSchemeChange(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'publish'>,
+  ownerId: string,
+  adminId: string,
+  before: { schemes: readonly VatSchemePeriod[]; vatFiling: VatFiling | null },
+  after: { schemes: readonly VatSchemePeriod[]; vatFiling: VatFiling | null },
+): Promise<number> {
+  const noReturnsOn = (side: typeof before, day: FinanceDate) =>
+    isNoVatScheme(vatSchemeOn(side.schemes, day, side.vatFiling));
+  let made = 0;
+  for (const item of await untouchedDocumentDrafts(tx, adminId, PURCHASE_KINDS)) {
+    const day = item.dossier.fields.issueDate;
+    if (!day || noReturnsOn(before, day) === noReturnsOn(after, day)) continue;
+    if (await redraft(tx, ctx, item)) made++;
+  }
+  if (made > 0) publishFinanceChanged(ctx, ownerId, adminId, ['proposals']);
+  return made;
+}
+
+/**
+ * After a purchase invoice (or receipt) was booked or its booking reversed: makes again the untouched drafts of the
+ * purchase credit notes that credit it, as their drafting follows how it was booked. Returns how many were made again.
+ */
+export async function redraftCreditNotesOf(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'publish'>,
+  ownerId: string,
+  invoice: { id: string; adminId: string | null; kind: string },
+): Promise<number> {
+  if (!invoice.adminId || (invoice.kind !== 'purchase_invoice' && invoice.kind !== 'receipt')) return 0;
+  let made = 0;
+  for (const item of await untouchedDocumentDrafts(tx, invoice.adminId, ['purchase_credit_note'])) {
+    const credits =
+      item.dossier.relatedDossierId !== null
+        ? item.dossier.relatedDossierId === invoice.id
+        : (await creditedInvoiceCandidates(tx, item.dossier)).includes(invoice.id);
+    if (!credits) continue;
+    if (await redraft(tx, ctx, item)) made++;
+  }
+  if (made > 0) publishFinanceChanged(ctx, ownerId, invoice.adminId, ['proposals']);
+  return made;
+}

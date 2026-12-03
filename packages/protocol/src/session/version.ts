@@ -135,8 +135,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 37 is *Pays an invoice* (`finance.bankPayItems`, `finance.bankPayItem`, `canPaysItem`, `readyNotes`, and the
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
- * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 46 is the
- * streamed period package for the accountant (`finance.exportsPackage`).
+ * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 43 is dated VAT
+ * schemes (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT
+ * reporting; minor 46 is the streamed period package for the accountant (`finance.exportsPackage`).
  */
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 46 };
 
@@ -231,6 +232,15 @@ export const FINANCE_FORMS_MINOR = 39;
  * notes are left out and Inbox rewrites `<business>:waiting_lines` to the Bank tab (minors 30–39).
  */
 export const FINANCE_ANSWERS_MINOR = 40;
+
+/**
+ * Session protocol minor (major 5) for Finance dated VAT schemes (`standard`, `kor`, `exempt`), gross drafting for KOR
+ * and exempt purchases, reverse-charged purchases booked without input VAT for incidental returns, dated-scheme VAT
+ * notes on Overview and the VAT report, and dated-scheme live `look` reasons and ready notes. Below it new optional
+ * fields and ready notes are left out, `vat` stays null on Overview for current `kor`/`exempt` businesses, and new
+ * scheme `look` reasons map to `vat_no_returns` (minors 39–42).
+ */
+export const FINANCE_VAT_SCHEME_MINOR = 43;
 
 /**
  * Session protocol minor (major 5) for Finance's streamed period package for the accountant (`finance.exportsPackage`,
