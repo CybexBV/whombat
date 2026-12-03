@@ -398,7 +398,8 @@ them once they have been tried on Beta.
 ---
 
 **Keeping this page up to date.** A change people can notice adds one line here, in the same pull request, under
-the date it lands on `main` (a new date heading when there is none yet). Write it for the person who uses Whombat,
+the date it lands on `main` (a new date heading when there is none yet), or puts it in a file of its own in
+`docs/changelog.d/`, which landing moves here under that day. Write it for the person who uses Whombat,
 not for a developer: what they will see or can do now, in one plain sentence, with no version numbers, commit
 hashes or file names. Changes nobody can notice (refactors, tests, internal tools) don't get a line. Everything
 above the line is what the apps show as What’s new.
