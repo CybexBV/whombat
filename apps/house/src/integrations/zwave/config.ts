@@ -11,6 +11,11 @@ export const ZWAVE_SERIAL_BAUD_RATE = 115_200;
 /** Common TCP serial bridge ports (ser2net, PoE Z-Wave adapters) declared in network needs. */
 export const ZWAVE_DEFAULT_TCP_PORTS = [3333, 4001, 6638, 20108] as const;
 
+/** The box's firewall lets the house service reach only the ports it declared, so a bridge must use one. */
+export function isDeclaredBridgePort(port: number): boolean {
+  return (ZWAVE_DEFAULT_TCP_PORTS as readonly number[]).includes(port);
+}
+
 const HEX_KEY_RE = /^[0-9a-fA-F]{32}$/;
 const ALL_ZERO_KEY = '00000000000000000000000000000000';
 const HOME_ID_RE = /^[0-9a-fA-F]{8}$/;
@@ -27,8 +32,12 @@ export const ZWAVE_KEY_FIELD_NAMES = [
 
 export type ZwaveKeyFieldName = (typeof ZWAVE_KEY_FIELD_NAMES)[number];
 
-/** Required keys when moving an existing network from Home Assistant (older sticks may omit S0 or Long Range). */
+/**
+ * Required keys when moving an existing network from Home Assistant. S0 is required: without it every S0 device
+ * (most older locks) stops answering. Long Range keys are optional; missing ones are made new.
+ */
 export const REQUIRED_MIGRATION_KEYS: ReadonlySet<ZwaveKeyFieldName> = new Set([
+  's0_legacy_key',
   's2_unauthenticated_key',
   's2_authenticated_key',
   's2_access_control_key',
@@ -81,15 +90,7 @@ export type ZwaveConfig = z.infer<typeof ZwaveConfigSchema>;
 /** Generates six distinct cryptographically random 16-byte Z-Wave security keys (Classic + Long Range). */
 export function generateSecurityKeys(): Required<ZwaveSecurityKeys> {
   const seen = new Set<string>([ALL_ZERO_KEY]);
-  const next = (): string => {
-    for (;;) {
-      const hex = randomBytes(16).toString('hex');
-      if (!seen.has(hex)) {
-        seen.add(hex);
-        return hex;
-      }
-    }
-  };
+  const next = randomKeySource(seen);
   return {
     s0Legacy: next(),
     s2Unauthenticated: next(),
@@ -97,6 +98,33 @@ export function generateSecurityKeys(): Required<ZwaveSecurityKeys> {
     s2AccessControl: next(),
     lrS2Authenticated: next(),
     lrS2AccessControl: next(),
+  };
+}
+
+/**
+ * Fills in the Long Range keys a moved network didn't have (Home Assistant only shows them on sticks and
+ * versions that support Long Range). No device uses them yet, so new random ones lose nothing.
+ */
+export function withGeneratedLongRangeKeys(keys: ZwaveSecurityKeys): ZwaveSecurityKeys {
+  const seen = new Set<string>([ALL_ZERO_KEY, ...Object.values(keys).filter((k): k is string => Boolean(k))]);
+  const next = randomKeySource(seen);
+  return {
+    ...keys,
+    lrS2Authenticated: keys.lrS2Authenticated ?? next(),
+    lrS2AccessControl: keys.lrS2AccessControl ?? next(),
+  };
+}
+
+/** Random 32-hex keys, each different from every key in `seen` (zwave-js refuses duplicate keys). */
+function randomKeySource(seen: Set<string>): () => string {
+  return (): string => {
+    for (;;) {
+      const hex = randomBytes(16).toString('hex');
+      if (!seen.has(hex)) {
+        seen.add(hex);
+        return hex;
+      }
+    }
   };
 }
 
@@ -341,6 +369,8 @@ export function identifyZwaveStick(dev: SerialDeviceInfo): RecognizedZwaveStick 
   }
 
   // Silicon Labs CP210x UART bridges (Aeotec Z-Stick 7, Zooz ZST10 700, Zooz ZST39 800 LR, HomeSeer SmartStick G8).
+  // The same chip sits in Zigbee sticks, smart-meter cables and serial adapters, so only one that says it is
+  // Z-Wave is listed; the owner can still type the path of a bare one.
   if (vid === '10c4' && pid === 'ea60') {
     if (NON_ZWAVE_HINT_RE.test(combined)) return null;
     const product = dev.product?.trim();
@@ -352,11 +382,7 @@ export function identifyZwaveStick(dev: SerialDeviceInfo): RecognizedZwaveStick 
       const label = product || 'Z-Wave USB Controller';
       return { name: label.slice(0, 120), model: label.slice(0, 120) };
     }
-    // Many 700/800 Z-Wave sticks ship with the default Silicon Labs CP2102N USB descriptor.
-    return {
-      name: product ? `Z-Wave USB Controller (${product})`.slice(0, 120) : 'Z-Wave USB Controller (CP210x)',
-      model: product?.slice(0, 120) || 'CP210x Z-Wave Controller',
-    };
+    return null;
   }
 
   // WCH CH9102 / CH340 or FTDI bridges only match when they carry an explicit Z-Wave product/path hint.

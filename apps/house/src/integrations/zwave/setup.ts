@@ -6,9 +6,12 @@ import type { IntegrationContext, SetupResult } from '../integration.js';
 import {
   discoverZwaveSticks,
   generateSecurityKeys,
+  isDeclaredBridgePort,
   parseMigrationKeys,
   parseTypedTarget,
   REQUIRED_MIGRATION_KEYS,
+  withGeneratedLongRangeKeys,
+  ZWAVE_DEFAULT_TCP_PORTS,
   ZWAVE_KEY_FIELD_NAMES,
   type ZwaveConfig,
   type ZwaveSecurityKeys,
@@ -40,12 +43,47 @@ export const ZWAVE_TEXT_KEYS = [
   'zwave.step.exclude_window',
   'zwave.step.s2_classes',
   'zwave.step.s2_pin',
+  'zwave.step.confirm_new_network',
+  'zwave.field.confirm_new_network',
+  'zwave.field.confirm_new_network.move',
+  'zwave.field.confirm_new_network.new_network',
 ] as const;
 
 interface SetupState {
-  stage: 'mode' | 'keys';
+  /** `confirm_new`: a new network was asked for on a stick that already holds devices. */
+  stage: 'mode' | 'keys' | 'confirm_new';
   transport: ZwaveTransport | null;
   stickName: string | null;
+}
+
+function undeclaredPortError(
+  step: HouseSetupStep | null,
+  state: SetupState | null,
+): SetupResult<ZwaveConfig> {
+  return {
+    kind: 'error',
+    errorCode: 'refused',
+    detail: `Whombat can reach a Z-Wave network bridge only on port ${ZWAVE_DEFAULT_TCP_PORTS.join(', ')}; set the bridge to one of these`,
+    step,
+    state,
+  };
+}
+
+function buildConfirmNewNetworkStep(): HouseSetupStep {
+  return {
+    kind: 'form',
+    stepKey: 'zwave.step.confirm_new_network',
+    fields: [
+      {
+        key: 'choice',
+        kind: 'select',
+        labelKey: 'zwave.field.confirm_new_network',
+        optional: false,
+        options: ['move', 'new_network'],
+        value: 'move',
+      },
+    ],
+  };
 }
 
 function buildModeStep(needsTarget: boolean, prefillTarget?: string): HouseSetupStep {
@@ -139,6 +177,7 @@ export async function beginZwaveSetup(
   if (from.found) {
     stickName = from.found.name;
     if (from.found.host && from.found.port !== null) {
+      if (!isDeclaredBridgePort(from.found.port)) return undeclaredPortError(null, null);
       transport = { kind: 'tcp', host: from.found.host, port: from.found.port };
     } else if (from.found.host) {
       const parsed = parseTypedTarget(from.found.host);
@@ -163,6 +202,13 @@ export async function beginZwaveSetup(
         step: buildModeStep(true, from.host.trim().slice(0, 255)),
         state: { stage: 'mode', transport: null, stickName: null } satisfies SetupState,
       };
+    }
+    if (parsed.kind === 'tcp' && !isDeclaredBridgePort(parsed.port)) {
+      return undeclaredPortError(buildModeStep(true, from.host.trim().slice(0, 255)), {
+        stage: 'mode',
+        transport: null,
+        stickName: null,
+      });
     }
     transport = parsed;
   }
@@ -190,6 +236,7 @@ async function finishSetupWithProbe(
   retryStep: HouseSetupStep,
   retryState: SetupState,
   probe: ZwaveProbeFn,
+  askIfStickHasDevices = false,
 ): Promise<SetupResult<ZwaveConfig>> {
   const hostErr = checkHostCapabilities(ctx, transport);
   if (hostErr) return hostErr;
@@ -202,6 +249,16 @@ async function finishSetupWithProbe(
       detail: probed.detail,
       step: retryStep,
       state: retryState,
+    };
+  }
+
+  // New keys on a stick that already holds devices leave every secure device unable to answer: ask first,
+  // and offer moving the network instead.
+  if (askIfStickHasDevices && probed.nodeCount > 0) {
+    return {
+      kind: 'step',
+      step: buildConfirmNewNetworkStep(),
+      state: { stage: 'confirm_new', transport, stickName } satisfies SetupState,
     };
   }
 
@@ -226,7 +283,11 @@ export async function continueZwaveSetup(
   probe: ZwaveProbeFn = probeZwaveController,
 ): Promise<SetupResult<ZwaveConfig>> {
   const state = rawState as SetupState | null;
-  if (!state || typeof state !== 'object' || (state.stage !== 'mode' && state.stage !== 'keys')) {
+  if (
+    !state ||
+    typeof state !== 'object' ||
+    (state.stage !== 'mode' && state.stage !== 'keys' && state.stage !== 'confirm_new')
+  ) {
     return {
       kind: 'error',
       errorCode: 'failed',
@@ -241,7 +302,50 @@ export async function continueZwaveSetup(
       kind: 'error',
       errorCode: 'refused',
       detail: 'Expected form answers',
-      step: state.stage === 'keys' ? buildKeysStep() : buildModeStep(state.transport === null),
+      step:
+        state.stage === 'keys'
+          ? buildKeysStep()
+          : state.stage === 'confirm_new'
+            ? buildConfirmNewNetworkStep()
+            : buildModeStep(state.transport === null),
+      state,
+    };
+  }
+
+  if (state.stage === 'confirm_new') {
+    if (!state.transport) {
+      return {
+        kind: 'error',
+        errorCode: 'failed',
+        detail: 'Missing Z-Wave controller address',
+        step: null,
+        state: null,
+      };
+    }
+    const choice = answer.values.choice;
+    if (choice === 'move') {
+      return {
+        kind: 'step',
+        step: buildKeysStep(),
+        state: { stage: 'keys', transport: state.transport, stickName: state.stickName } satisfies SetupState,
+      };
+    }
+    if (choice === 'new_network') {
+      return finishSetupWithProbe(
+        ctx,
+        state.transport,
+        state.stickName,
+        generateSecurityKeys(),
+        buildConfirmNewNetworkStep(),
+        state,
+        probe,
+      );
+    }
+    return {
+      kind: 'error',
+      errorCode: 'refused',
+      detail: 'Choose moving the network or starting a new one',
+      step: buildConfirmNewNetworkStep(),
       state,
     };
   }
@@ -259,6 +363,9 @@ export async function continueZwaveSetup(
           step: buildModeStep(true, rawTarget.trim().slice(0, 255)),
           state,
         };
+      }
+      if (parsed.kind === 'tcp' && !isDeclaredBridgePort(parsed.port)) {
+        return undeclaredPortError(buildModeStep(true, rawTarget.trim().slice(0, 255)), state);
       }
       transport = parsed;
     }
@@ -295,6 +402,7 @@ export async function continueZwaveSetup(
         buildModeStep(state.transport === null),
         nextState,
         probe,
+        true,
       );
     }
 
@@ -333,7 +441,7 @@ export async function continueZwaveSetup(
     ctx,
     state.transport,
     state.stickName,
-    parsedKeys.keys,
+    withGeneratedLongRangeKeys(parsedKeys.keys),
     buildKeysStep(),
     state,
     probe,

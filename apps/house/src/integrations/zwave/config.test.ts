@@ -11,6 +11,7 @@ import {
   parseMigrationKeys,
   parseTypedTarget,
   sanitizeDetail,
+  withGeneratedLongRangeKeys,
   ZwaveConfigSchema,
 } from './config.js';
 import { createRedactingLogFactory } from './driver.js';
@@ -51,21 +52,39 @@ describe('zwave config, keys, and USB stick discovery', () => {
       expect(res.keys.lrS2AccessControl).toBe(KEY_6);
     }
 
-    // Allows omitting optional S0 and Long Range keys when migrating older sticks.
+    // S0 is required: without it every S0 device of the moved network stops answering.
+    const noS0 = parseMigrationKeys({
+      s2_unauthenticated_key: KEY_2,
+      s2_authenticated_key: KEY_3,
+      s2_access_control_key: KEY_4,
+    });
+    expect(noS0).toMatchObject({ ok: false, field: 's0_legacy_key' });
+
+    // Long Range keys may be missing (older sticks); they are made new, distinct from the moved keys.
     const minimal = parseMigrationKeys({
+      s0_legacy_key: KEY_1,
       s2_unauthenticated_key: KEY_2,
       s2_authenticated_key: KEY_3,
       s2_access_control_key: KEY_4,
     });
     expect(minimal.ok).toBe(true);
     if (minimal.ok) {
-      expect(minimal.keys.s0Legacy).toBeUndefined();
       expect(minimal.keys.lrS2Authenticated).toBeUndefined();
+      const filled = withGeneratedLongRangeKeys(minimal.keys);
+      expect(filled).toMatchObject({ s0Legacy: KEY_1, s2Unauthenticated: KEY_2, s2Authenticated: KEY_3 });
+      expect(filled.lrS2Authenticated).toMatch(/^[0-9a-f]{32}$/);
+      expect(filled.lrS2AccessControl).toMatch(/^[0-9a-f]{32}$/);
+      expect(new Set(Object.values(filled)).size).toBe(6);
+      // Keys the owner gave are kept as they are.
+      expect(
+        withGeneratedLongRangeKeys({ ...minimal.keys, lrS2Authenticated: KEY_5 }).lrS2Authenticated,
+      ).toBe(KEY_5);
     }
 
     // Rejects malformed key without echoing any characters of the typed secret.
     const secretAttempt = 'NOT_A_VALID_SECRET_VALUE_9999';
     const bad = parseMigrationKeys({
+      s0_legacy_key: KEY_1,
       s2_unauthenticated_key: secretAttempt,
       s2_authenticated_key: KEY_3,
       s2_access_control_key: KEY_4,
@@ -78,6 +97,7 @@ describe('zwave config, keys, and USB stick discovery', () => {
 
     // Rejects all-zero key.
     const zeros = parseMigrationKeys({
+      s0_legacy_key: KEY_1,
       s2_unauthenticated_key: '00000000000000000000000000000000',
       s2_authenticated_key: KEY_3,
       s2_access_control_key: KEY_4,
@@ -86,6 +106,7 @@ describe('zwave config, keys, and USB stick discovery', () => {
 
     // Rejects duplicate keys across Classic or Long Range classes.
     const dup = parseMigrationKeys({
+      s0_legacy_key: KEY_1,
       s2_unauthenticated_key: KEY_2,
       s2_authenticated_key: KEY_3,
       s2_access_control_key: KEY_4,
@@ -98,6 +119,7 @@ describe('zwave config, keys, and USB stick discovery', () => {
     }
 
     const dupClassic = parseMigrationKeys({
+      s0_legacy_key: KEY_1,
       s2_unauthenticated_key: KEY_2,
       s2_authenticated_key: KEY_2,
       s2_access_control_key: KEY_4,
@@ -248,13 +270,23 @@ describe('zwave config, keys, and USB stick discovery', () => {
       },
     ];
 
+    // A bare CP210x (the chip of many Zigbee sticks and serial cables) isn't listed; the owner can type its path.
     const found = discoverZwaveSticks(devices);
     expect(found.map((f) => f.model)).toEqual([
       'Connect ZWA-2',
       'ZST39',
-      'CP2102N USB to UART Bridge Controller',
       'Z-Wave USB Controller (500 series)',
     ]);
+    expect(
+      identifyZwaveStick({
+        path: '/dev/serial/by-id/usb-Silicon_Labs_Z-Wave_USB_Controller-if00-port0',
+        vendorId: '10c4',
+        productId: 'ea60',
+        manufacturer: 'Silicon Labs',
+        product: 'Z-Wave USB Controller',
+        serialNumber: 'ZW-1',
+      }),
+    ).toEqual({ name: 'Z-Wave USB Controller', model: 'Z-Wave USB Controller' });
     expect(found[0]?.key).toBe('usb:303a:4001:ZWA2-0001');
     expect(found[0]?.host).toBe('/dev/serial/by-id/usb-Nabu_Casa_Connect_ZWA-2_0001-if00');
 

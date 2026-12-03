@@ -40,6 +40,17 @@ const okProbe: ZwaveProbeFn = async () => ({
   ok: true,
   homeId: 'a1b2c3d4',
   ownNodeId: 1,
+  nodeCount: 0,
+  firmwareVersion: '7.22.0',
+  chipType: 'EFR32ZG23',
+});
+
+/** A stick that already holds three devices (a network Home Assistant ran). */
+const populatedProbe: ZwaveProbeFn = async () => ({
+  ok: true,
+  homeId: 'a1b2c3d4',
+  ownNodeId: 1,
+  nodeCount: 3,
   firmwareVersion: '7.22.0',
   chipType: 'EFR32ZG23',
 });
@@ -169,6 +180,123 @@ describe('zwave discovery and setup flow', () => {
       expect(done.config.transport).toEqual({ kind: 'tcp', host: '192.0.2.50', port: 3333 });
       expect(Object.keys(done.config.securityKeys)).toHaveLength(6);
       expect(new Set(Object.values(done.config.securityKeys)).size).toBe(6);
+    }
+  });
+
+  it('moving needs the S0 key and makes missing Long Range keys new', async () => {
+    const ctx = makeSerialCtx({ withBridge: false });
+    const step1 = await beginZwaveSetup(ctx, { found: null, host: '192.0.2.50:3333' });
+    if (step1.kind !== 'step') throw new Error('expected step');
+    const keysStep = await continueZwaveSetup(
+      ctx,
+      step1.state,
+      { kind: 'form', values: { mode: 'migrate_ha' } },
+      okProbe,
+    );
+    if (keysStep.kind !== 'step' || keysStep.step.kind !== 'form') throw new Error('expected the keys step');
+    expect(keysStep.step.fields.find((f) => f.key === 's0_legacy_key')?.optional).toBe(false);
+    expect(keysStep.step.fields.find((f) => f.key === 'lr_s2_authenticated_key')?.optional).toBe(true);
+
+    const { s0_legacy_key: _s0, ...withoutS0 } = VALID_KEYS;
+    const noS0 = await continueZwaveSetup(ctx, keysStep.state, { kind: 'form', values: withoutS0 }, okProbe);
+    expect(noS0).toMatchObject({ kind: 'error', errorCode: 'wrong_code', step: { kind: 'form' } });
+
+    const { lr_s2_authenticated_key: _lr1, lr_s2_access_control_key: _lr2, ...classicOnly } = VALID_KEYS;
+    const done = await continueZwaveSetup(
+      ctx,
+      keysStep.state,
+      { kind: 'form', values: classicOnly },
+      okProbe,
+    );
+    if (done.kind !== 'done') throw new Error(`expected done, got ${JSON.stringify(done)}`);
+    expect(done.config.securityKeys).toMatchObject({
+      s0Legacy: VALID_KEYS.s0_legacy_key,
+      s2AccessControl: VALID_KEYS.s2_access_control_key,
+    });
+    expect(done.config.securityKeys.lrS2Authenticated).toMatch(/^[0-9a-f]{32}$/);
+    expect(done.config.securityKeys.lrS2AccessControl).toMatch(/^[0-9a-f]{32}$/);
+    expect(new Set(Object.values(done.config.securityKeys)).size).toBe(6);
+  });
+
+  it('asks before a new network on a stick that already has devices, and offers moving instead', async () => {
+    const ctx = makeSerialCtx({ withBridge: false });
+    const step1 = await beginZwaveSetup(ctx, { found: null, host: '192.0.2.50:3333' });
+    if (step1.kind !== 'step') throw new Error('expected step');
+
+    const ask = await continueZwaveSetup(
+      ctx,
+      step1.state,
+      { kind: 'form', values: { mode: 'new_network' } },
+      populatedProbe,
+    );
+    if (ask.kind !== 'step' || ask.step.kind !== 'form')
+      throw new Error(`expected a question, got ${JSON.stringify(ask)}`);
+    expect(HouseSetupStep.safeParse(ask.step).success).toBe(true);
+    expect(ask.step.stepKey).toBe('zwave.step.confirm_new_network');
+    expect(ask.step.fields[0]).toMatchObject({
+      key: 'choice',
+      options: ['move', 'new_network'],
+      value: 'move',
+    });
+
+    // "Move it instead" goes to the keys.
+    const move = await continueZwaveSetup(
+      ctx,
+      ask.state,
+      { kind: 'form', values: { choice: 'move' } },
+      populatedProbe,
+    );
+    expect(move).toMatchObject({ kind: 'step', step: { stepKey: 'zwave.step.keys' } });
+
+    // An explicit yes makes the new network.
+    const yes = await continueZwaveSetup(
+      ctx,
+      ask.state,
+      { kind: 'form', values: { choice: 'new_network' } },
+      populatedProbe,
+    );
+    if (yes.kind !== 'done') throw new Error(`expected done, got ${JSON.stringify(yes)}`);
+    expect(Object.keys(yes.config.securityKeys)).toHaveLength(6);
+
+    // An empty stick doesn't ask.
+    expect(
+      (await continueZwaveSetup(ctx, step1.state, { kind: 'form', values: { mode: 'new_network' } }, okProbe))
+        .kind,
+    ).toBe('done');
+  });
+
+  it('refuses a network bridge on a port the box does not open for Z-Wave', async () => {
+    const ctx = makeSerialCtx({ withBridge: false });
+    const typed = await beginZwaveSetup(ctx, { found: null, host: '192.0.2.50:2000' });
+    expect(typed).toMatchObject({ kind: 'error', errorCode: 'refused', step: { kind: 'form' } });
+    if (typed.kind === 'error') expect(typed.detail).toContain('3333');
+
+    const step1 = await beginZwaveSetup(ctx, { found: null, host: null });
+    if (step1.kind !== 'step') throw new Error('expected step');
+    const inForm = await continueZwaveSetup(
+      ctx,
+      step1.state,
+      { kind: 'form', values: { target: 'tcp://192.0.2.50:8080', mode: 'new_network' } },
+      okProbe,
+    );
+    expect(inForm).toMatchObject({ kind: 'error', errorCode: 'refused', step: { kind: 'form' } });
+
+    const found = await beginZwaveSetup(ctx, {
+      found: {
+        integration: 'zwave',
+        key: 'tcp:192.0.2.51',
+        name: 'Z-Wave bridge',
+        model: null,
+        host: '192.0.2.51',
+        port: 23,
+        alreadySetUp: false,
+      },
+      host: null,
+    });
+    expect(found).toMatchObject({ kind: 'error', errorCode: 'refused' });
+
+    for (const port of [3333, 4001, 6638, 20108]) {
+      expect((await beginZwaveSetup(ctx, { found: null, host: `192.0.2.50:${port}` })).kind).toBe('step');
     }
   });
 
