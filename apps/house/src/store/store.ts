@@ -305,13 +305,23 @@ export class HouseStore {
   }
 
   updateInstanceConfig(id: string, configVersion: number, config: unknown): boolean {
-    const existing = this.getInstance(id);
-    if (!existing) return false;
-    const sealed = sealJson(this.#sealingKey, instanceAad(existing.id, existing.integration), config);
-    const res = this.#db
-      .prepare('UPDATE instances SET config_version = ?, sealed_config = ?, updated_at = ? WHERE id = ?')
-      .run(configVersion, sealed, this.#now(), id);
-    return Number(res.changes) > 0;
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = this.getInstance(id);
+      if (!existing) {
+        this.#db.exec('ROLLBACK');
+        return false;
+      }
+      const sealed = sealJson(this.#sealingKey, instanceAad(existing.id, existing.integration), config);
+      const res = this.#db
+        .prepare('UPDATE instances SET config_version = ?, sealed_config = ?, updated_at = ? WHERE id = ?')
+        .run(configVersion, sealed, this.#now(), id);
+      this.#db.exec('COMMIT');
+      return Number(res.changes) > 0;
+    } catch (err) {
+      this.#db.exec('ROLLBACK');
+      throw err;
+    }
   }
 
   setInstanceEnabled(id: string, enabled: boolean): StoredInstance | null {

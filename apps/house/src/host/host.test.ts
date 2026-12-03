@@ -1046,4 +1046,128 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(seenRemoveDataDirs).toEqual([expectedDir]);
     expect(existsSync(expectedDir)).toBe(false);
   });
+
+  it('validates, re-seals, stores, and rate-limits live events.config updates without restarting the instance', async () => {
+    const dir = makeTempDir();
+    const stateDir = join(dir, 'state');
+    const key = randomBytes(32);
+    let clock = Date.UTC(2026, 11, 3, 20, 0, 0);
+    let starts = 0;
+    let stops = 0;
+    const liveEvents: InstanceEvents[] = [];
+    const seenStartHosts: string[] = [];
+    const warnings: string[] = [];
+
+    const motionDef = defineIntegration({
+      id: 'motionblinds',
+      configVersion: 1,
+      sharing: 'shared',
+      network: { homePorts: [32100], udpListen: [{ port: 32101, multicast: '238.0.0.18' }] },
+      configSchema: z.object({ host: z.string().min(1), key: z.string().min(1) }),
+      async beginSetup() {
+        return {
+          kind: 'done',
+          config: { host: '192.0.2.40', key: 'mb-secret-key' },
+          title: 'Motion Blinds Gateway',
+          uniqueKey: 'mb-gw-1',
+        };
+      },
+      async continueSetup() {
+        return { kind: 'error', errorCode: 'failed', detail: null, step: null, state: null };
+      },
+      async start(_ctx, config, events) {
+        starts += 1;
+        seenStartHosts.push(config.host);
+        liveEvents.push(events);
+        events.health(true);
+        return {
+          devices: () => [],
+          stateOf: () => null,
+          act: async () => ({ outcome: 'done', errorCode: null, detail: null }),
+          stop: async () => {
+            stops += 1;
+          },
+        };
+      },
+      textKeys: [],
+    });
+
+    const store1 = new HouseStore({ stateDir, sealingKey: key, now: () => clock });
+    const host1 = new HouseHost({
+      store: store1,
+      integrations: [motionDef],
+      backupDir: null,
+      now: () => clock,
+      log: {
+        info() {},
+        warn(msg) {
+          warnings.push(msg);
+        },
+        error() {},
+      },
+      createContext: () => fakeContext(),
+    });
+    await host1.start();
+
+    const turn = await host1.beginSetup({ integration: 'motionblinds', found: null, host: null });
+    expect(turn.kind).toBe('done');
+    const instId = (turn as { kind: 'done'; instanceId: string }).instanceId;
+    expect(starts).toBe(1);
+    expect(stops).toBe(0);
+
+    // Invalid config is dropped and logged without altering stored config or consuming the rate limit.
+    liveEvents[0]?.config?.({ host: '', key: 123 });
+    expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
+      host: '192.0.2.40',
+      key: 'mb-secret-key',
+    });
+    expect(warnings.some((w) => w.includes('failed validation'))).toBe(true);
+
+    // First valid DHCP host change is re-sealed and persisted without restarting the running instance.
+    liveEvents[0]?.config?.({ host: '192.0.2.41', key: 'mb-secret-key' });
+    expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
+      host: '192.0.2.41',
+      key: 'mb-secret-key',
+    });
+    expect(starts).toBe(1);
+    expect(stops).toBe(0);
+
+    // A second update within 60 s is rate-limited and dropped.
+    clock += 30_000;
+    liveEvents[0]?.config?.({ host: '192.0.2.42', key: 'mb-secret-key' });
+    expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
+      host: '192.0.2.41',
+      key: 'mb-secret-key',
+    });
+    expect(warnings.some((w) => w.includes('rate-limited'))).toBe(true);
+
+    // After 60 s elapses, the next valid update is stored cleanly without restarting.
+    clock += 30_000;
+    liveEvents[0]?.config?.({ host: '192.0.2.43', key: 'mb-secret-key' });
+    expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
+      host: '192.0.2.43',
+      key: 'mb-secret-key',
+    });
+    expect(starts).toBe(1);
+    expect(stops).toBe(0);
+
+    // Restarting the host boots the instance with the persisted updated config.
+    await host1.stop();
+    store1.close();
+
+    const store2 = new HouseStore({ stateDir, sealingKey: key, now: () => clock });
+    const host2 = new HouseHost({
+      store: store2,
+      integrations: [motionDef],
+      backupDir: null,
+      now: () => clock,
+      createContext: () => fakeContext(),
+    });
+    await host2.start();
+    cleanups.push(async () => {
+      await host2.stop();
+      store2.close();
+    });
+    expect(seenStartHosts).toEqual(['192.0.2.40', '192.0.2.43']);
+  });
 });

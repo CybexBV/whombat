@@ -160,6 +160,8 @@ export interface InstanceEvents {
   health(answering: boolean): void;
   /** A button or event was pressed (a Hue dimmer, a DoorBird ring): the trigger for house automations later. */
   event?(deviceKey: string, capabilityKey: string, event: { kind: string; at: number }): void;
+  /** The instance's config changed on its own (a hub got a new address over DHCP) so the host can store it. */
+  config?(config: unknown): void;
 }
 
 export interface NativeActionRequest {

@@ -51,6 +51,7 @@ const INSTANCE_RETRY_FIRST_MS = 2_000;
 const INSTANCE_RETRY_MAX_MS = 60_000;
 const STOP_INSTANCE_TIMEOUT_MS = 5_000;
 const REMOVE_INSTANCE_TIMEOUT_MS = 10_000;
+const CONFIG_UPDATE_MIN_INTERVAL_MS = 60_000;
 
 /**
  * Integrations whose controller binds a single box-wide fixed port (Matter binds UDP 5541) and therefore allow at
@@ -138,6 +139,7 @@ interface InstanceRuntime {
   downSince: number | null;
   retryTimer: NodeJS.Timeout | null;
   retryBackoffMs: number | null;
+  lastConfigSavedAt: number | null;
 }
 
 interface ActiveSetup {
@@ -315,6 +317,7 @@ export class HouseHost {
       downSince: stored.enabled ? this.#now() : null,
       retryTimer: null,
       retryBackoffMs: null,
+      lastConfigSavedAt: null,
     };
     this.#runtimes.set(stored.id, rt);
     return rt;
@@ -531,6 +534,10 @@ export class HouseHost {
           deviceEvent: { kind: ev.kind, at: ev.at },
         });
       },
+      config: (nextConfig) => {
+        if (rt.generation !== gen || this.#closed || this.#paused) return;
+        this.#applyConfigUpdate(rt, def, nextConfig);
+      },
     };
 
     try {
@@ -671,6 +678,44 @@ export class HouseHost {
       capabilityKey,
       state: stamped,
     });
+  }
+
+  #applyConfigUpdate(rt: InstanceRuntime, def: AnyIntegration, rawConfig: unknown): void {
+    const parsed = def.configSchema.safeParse(rawConfig);
+    if (!parsed.success) {
+      this.#log.warn('integration config update failed validation; dropping', {
+        instanceId: rt.stored.id,
+        integration: rt.stored.integration,
+        issue: parsed.error.issues[0]?.message ?? 'invalid config',
+      });
+      return;
+    }
+
+    const now = this.#now();
+    if (rt.lastConfigSavedAt !== null && now - rt.lastConfigSavedAt < CONFIG_UPDATE_MIN_INTERVAL_MS) {
+      this.#log.warn('integration config update rate-limited; dropping', {
+        instanceId: rt.stored.id,
+        integration: rt.stored.integration,
+      });
+      return;
+    }
+
+    try {
+      const updated = this.store.updateInstanceConfig(rt.stored.id, def.configVersion, parsed.data);
+      if (!updated) return;
+      rt.stored = { ...rt.stored, configVersion: def.configVersion, updatedAt: now };
+      rt.lastConfigSavedAt = now;
+      this.#log.info('integration config updated and re-sealed', {
+        instanceId: rt.stored.id,
+        integration: rt.stored.integration,
+      });
+    } catch (err) {
+      this.#log.warn('integration config update failed to persist', {
+        instanceId: rt.stored.id,
+        integration: rt.stored.integration,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   #setRuntimeHealth(rt: InstanceRuntime, answering: boolean): void {
