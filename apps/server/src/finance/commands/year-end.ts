@@ -180,7 +180,7 @@ export async function refuseWhileYearEndSaved(
   if (field)
     throw financeError(
       'in_use',
-      'Year-end answers are saved for this business’s years and currency as they are, so this can’t change while they are there.',
+      'Year-end answers are saved for this business. Clear them in Reports → For your accountant first (reopen a year handed over), then change this.',
       { field, reason: 'year_end_saved' },
     );
 }

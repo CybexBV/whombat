@@ -97,5 +97,5 @@ export const EN_FINANCE_YEAR_END = {
   'fin.ye.todo.row': 'Questions for your accountant about {year}',
   'fin.ye.todo.count': '{business} · {answered} of {total} answered',
   'fin.err.year_end_saved':
-    'Year-end answers are saved for this business’s years and currency as they are, so this can’t change while they are there.',
+    'Year-end answers are saved for this business. Clear them in Reports → For your accountant first (reopen a year handed over), then change this.',
 } as const;

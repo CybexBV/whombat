@@ -102,5 +102,5 @@ export const NL_FINANCE_YEAR_END = {
   'fin.ye.todo.row': 'Vragen van je accountant over {year}',
   'fin.ye.todo.count': '{business} · {answered} van {total} beantwoord',
   'fin.err.year_end_saved':
-    'Er zijn antwoorden voor de jaarafsluiting opgeslagen bij de jaren en de valuta van dit bedrijf zoals ze nu zijn, dus dit kan niet veranderen zolang die er zijn.',
+    'Er zijn antwoorden voor de jaarafsluiting opgeslagen bij dit bedrijf. Wis ze eerst in Rapporten → Voor je accountant (heropen een jaar dat al aan je accountant is gegeven), en verander dit daarna.',
 } as const satisfies Record<keyof typeof EN_FINANCE_YEAR_END, MessageEntry>;
