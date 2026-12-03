@@ -244,8 +244,8 @@ export function fuseboxToolName(provider: string): string {
 }
 
 /**
- * A Fusebox provider's mark: its brand's (`claude`, `openai`, `meta`), or its own id, which a screen draws as its first
- * letter when there's no mark by that name (Antigravity's is drawn with blurs a mark can't hold).
+ * A Fusebox provider's mark: its brand's (`claude`, `openai`, `meta`, `antigravity`), or its own id, which a screen
+ * draws as its first letter when there's no mark by that name.
  */
 export function fuseboxProviderMark(provider: string): string | undefined {
   const mark = FUSEBOX_MARKS[provider] ?? provider;
@@ -268,14 +268,97 @@ export interface FuseboxOtherSubscription {
    * Fusebox never sends a request to it. It reads as not switched off, yet takes no requests.
    */
   watchOnly?: boolean;
+  /** Why a watch-only subscription's numbers may be old, as Fusebox's dashboard says it; absent while they are fresh. */
+  watchProblem?: FuseboxWatchProblem;
   status: GatewayAccountStatus;
   until: string | null;
   windows: UsageWindow[];
 }
 
+/**
+ * What can keep a watch-only subscription's numbers old (Fusebox's dashboard: “Collector revoked”, “agy signed out”,
+ * “No reading”, “Stale”).
+ */
+export type FuseboxWatchProblem = 'revoked' | 'signed_out' | 'no_reading' | 'stale';
+
+/** Fusebox's dashboard calls a watch-only reading stale after this long. */
+const WATCH_STALE_MS = 20 * 60 * 1000;
+
+/** Why a watch-only account's numbers may be old, or undefined while they are fresh (or not read yet). */
+function watchProblem(watch: Record<string, unknown>, now: Date): FuseboxWatchProblem | undefined {
+  if (watch.revoked === true) return 'revoked';
+  const state = str(watch.state);
+  if (!state) return undefined;
+  if (state === 'signed_out') return 'signed_out';
+  if (state === 'unavailable') return 'no_reading';
+  const read = timeOf(watch.read_at);
+  return read && now.getTime() - Date.parse(read) > WATCH_STALE_MS ? 'stale' : undefined;
+}
+
+/** A group limit's window (`5h`, `weekly`) as the usage meters' kinds. */
+const GROUP_WINDOW_KINDS: Readonly<Record<string, 'five_hour' | 'seven_day'>> = {
+  '5h': 'five_hour',
+  week: 'seven_day',
+  weekly: 'seven_day',
+};
+
+/**
+ * Antigravity's limits per group of models (`Gemini Models · 5h`, `Claude and GPT models · weekly`), as Fusebox's
+ * dashboard draws them: the Gemini group's are the account's own 5 hours and week, every other group's a window named
+ * after it (“Claude & GPT 5-hour”). None when the account reports windows of its own or no group limits.
+ */
+function fuseboxGroupWindows(
+  quota: Record<string, unknown> | null,
+  now: Date,
+): { windows: UsageWindow[]; taken: Set<unknown> } {
+  const taken = new Set<unknown>();
+  if (!quota || (Array.isArray(quota.windows) && quota.windows.length) || !Array.isArray(quota.limits))
+    return { windows: [], taken };
+  const found: { group: string; kind: 'five_hour' | 'seven_day'; raw: Record<string, unknown> }[] = [];
+  for (const raw of quota.limits) {
+    const l = obj(raw);
+    const m = /^(.+) · (\S+)$/.exec(str(l?.name) ?? '');
+    const kind = m?.[2] ? GROUP_WINDOW_KINDS[m[2].toLowerCase()] : undefined;
+    const scope = str(obj(l?.scope)?.kind);
+    if (!l || !m?.[1] || !kind || !['model_families', 'models'].includes(scope ?? '')) continue;
+    taken.add(raw);
+    if (l.enabled === false || typeof l.used_percent !== 'number') continue;
+    const group = m[1]
+      .replace(/\s+models$/i, '')
+      .replace(/\s+and\s+/gi, ' & ')
+      .trim()
+      .slice(0, 60);
+    found.push({ group, kind, raw: l });
+  }
+  const groups = [...new Set(found.map((f) => f.group))];
+  const main = groups.find((g) => /^gemini$/i.test(g)) ?? groups.find((g) => /gemini/i.test(g)) ?? groups[0];
+  // The account's own first, then each other group in Fusebox's order, its 5 hours before its week.
+  const order = (f: (typeof found)[number]) => (f.group === main ? -1 : groups.indexOf(f.group));
+  found.sort(
+    (a, b) => order(a) - order(b) || (a.kind === 'five_hour' ? 0 : 1) - (b.kind === 'five_hour' ? 0 : 1),
+  );
+  const windows = found.flatMap(({ group, kind, raw }) => {
+    const own = group === main;
+    const w = fuseboxWindow(
+      { name: kind === 'five_hour' ? '5h' : 'week', used: raw.used_percent, resets_at: raw.resets_at },
+      now,
+    );
+    if (!w) return [];
+    if (own) return [w];
+    const label = `${group} ${USAGE_WINDOW_LABELS[kind]}`;
+    return [{ ...w, kind: 'other' as const, label, windowMinutes: kind === 'five_hour' ? 300 : 10_080 }];
+  });
+  return { windows, taken };
+}
+
 /** Of Fusebox's limits beyond windows (credits, a model's own), the ones its dashboard's list shows: two at most. */
-function fuseboxLimits(quota: Record<string, unknown> | null, now: Date): UsageWindow[] {
+function fuseboxLimits(
+  quota: Record<string, unknown> | null,
+  now: Date,
+  taken: ReadonlySet<unknown> = new Set(),
+): UsageWindow[] {
   const all = (Array.isArray(quota?.limits) ? quota.limits : [])
+    .filter((l) => !taken.has(l))
     .map(obj)
     .filter(
       (l): l is Record<string, unknown> => !!l && l.enabled !== false && typeof l.used_percent === 'number',
@@ -314,7 +397,8 @@ export function mapFuseboxOtherSubscriptions(
     const windows = (Array.isArray(quota?.windows) ? quota.windows : [])
       .map((w) => fuseboxWindow(w, now))
       .filter((w): w is UsageWindow => w !== null && !(noFiveHourLimit && w.kind === 'five_hour'));
-    const limits = fuseboxLimits(quota, now);
+    const groups = fuseboxGroupWindows(quota, now);
+    const limits = fuseboxLimits(quota, now, groups.taken);
     const signedIn = str(a.kind) === 'oauth' && provider === 'meta';
     const hasLimits =
       (Array.isArray(quota?.windows) && quota.windows.length > 0) ||
@@ -325,17 +409,19 @@ export function mapFuseboxOtherSubscriptions(
       faults.filter((f) => f.accountId === id),
     );
     const planName = str(quota?.plan_name)?.replace(/^Google AI\s+/i, '') ?? planWords(str(quota?.plan));
-    const watchOnly = obj(a.watch) !== null;
+    const watch = obj(a.watch);
+    const problem = watch ? watchProblem(watch, now) : undefined;
     out.push({
       key: gatewayAccountKey(connectionId, id),
       label: (str(a.email) ?? str(a.label) ?? `${fuseboxToolName(provider)} account`).slice(0, 256),
       provider,
       plan: planName ? planName.slice(0, USAGE_PLAN_MAX) : null,
       noFiveHourLimit,
-      ...(watchOnly ? { watchOnly } : {}),
+      ...(watch ? { watchOnly: true } : {}),
+      ...(problem ? { watchProblem: problem } : {}),
       status,
       until,
-      windows: [...sortUsageWindows(windows), ...limits].slice(0, USAGE_WINDOWS_MAX),
+      windows: [...sortUsageWindows([...windows, ...groups.windows]), ...limits].slice(0, USAGE_WINDOWS_MAX),
     });
     if (out.length >= GATEWAY_ACCOUNTS_MAX) break;
   }

@@ -427,8 +427,10 @@ describe('limits and bars as blocks', () => {
       expect(html, words).toContain(words);
     expect(html).toContain('4 of 6 working');
     expect(html).toContain('Used up until Fri 09:00');
-    // Six rows, Meta's with two meters: seven lines of blocks.
-    expect(html.match(/role="img" aria-label="(5H|WEEK) /g)).toHaveLength(7);
+    // Seven rows, Meta's and Antigravity's with two meters: nine lines of blocks.
+    expect(html.match(/role="img" aria-label="(5H|WEEK) /g)).toHaveLength(9);
+    // Antigravity's own logo, not its letter.
+    expect(html).toContain('data-mark="antigravity"');
     // Wide, the reset stands beside the blocks only.
     expect(html).not.toContain('Claude · Max · Resets');
   });

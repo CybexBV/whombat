@@ -657,6 +657,17 @@ describe('the page (FP-06…FP-11), in slots', () => {
     expect(subs.rows).toHaveLength(5);
     expect(subs.meta).toBe('All 4 working');
     expect(subs.rows.find((r) => r.id === WATCH)?.cells.status).toEqual({ text: 'Watch only' });
+    // Its numbers from a collector whose agy lost its sign-in: said, in Fusebox's words, still not counted.
+    const signedOut = fuseboxView(
+      input({ snapshot: { ...SNAPSHOT, others: [{ ...watched, watchProblem: 'signed_out' as const }] } }),
+    );
+    const stale = panel(signedOut, 'subscriptions');
+    if (stale?.kind !== 'table') throw new Error('no subscriptions');
+    expect(stale.rows.find((r) => r.id === WATCH)?.cells.status).toEqual({
+      text: 'agy signed out',
+      dot: 'bad',
+    });
+    expect(stale.meta).toBe('All 4 working');
     const inv = panel(v, 'gateway');
     const line = inv?.kind === 'list' ? inv.items.find((i) => i.id === 'subscriptions') : undefined;
     expect(line).toMatchObject({ detail: '1 watch only', figure: { value: '5', note: 'All working' } });

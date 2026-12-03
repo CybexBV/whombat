@@ -22,6 +22,7 @@ implies no endorsement.
 | `airtable.svg` | Airtable | Simple Icons `airtable` (<https://airtable.com/newsroom>) | CC0-1.0 |
 | `almalinux.svg` | AlmaLinux | Simple Icons `almalinux` (<https://almalinux.org>) | CC0-1.0 |
 | `alpinelinux.svg` | Alpine Linux | Simple Icons `alpinelinux` (<https://alpinelinux.org>) | CC0-1.0 |
+| `antigravity.svg` | Antigravity | LobeHub Icons `antigravity` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blurred colours sampled into flat pieces of its arch | MIT (LobeHub) |
 | `archlinux.svg` | Arch Linux | Simple Icons `archlinux` (<https://www.archlinux.org/art>) | CC0-1.0 |
 | `artixlinux.svg` | Artix Linux | Simple Icons `artixlinux` (<https://gitea.artixlinux.org/artix/artwork/src/commit/256432e3d06b3e9024bfd6912768e80281ea3746/icons/logo-gray.svg>) | CC0-1.0 |
 | `asahilinux.svg` | Asahi Linux | Simple Icons `asahilinux` (<https://github.com/AsahiLinux/artwork/blob/292637c9658c1491ddc1128fb6134aec01d904dd/logos/svg/AsahiLinux_logomark_mono.svg>) | CC0-1.0 |

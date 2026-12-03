@@ -864,6 +864,17 @@ export const FIXTURE_LIMITS_VIEWS: DeskWidgetView[] = [
           { key: 'WEEK', pct: 1, text: '1 % used', reset: 'resets 30 Nov' },
         ],
       },
+      {
+        title: 'agy@example.com',
+        detail: 'Antigravity · Ultra',
+        meta: 'Watch only',
+        mark: 'antigravity',
+        progress: 20,
+        meters: [
+          { key: '5H', pct: 5, text: '5 % used' },
+          { key: 'WEEK', pct: 20, text: '20 % used', reset: 'resets 7 Dec' },
+        ],
+      },
     ],
     at,
   },
