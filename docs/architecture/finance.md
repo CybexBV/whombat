@@ -528,6 +528,13 @@ It never sends, marks, moves or labels anything.
   messages are the gaps the owner sees in the source's counts (`counts.gone`: messages Finance couldn't read) until
   they mark them dealt with. A broken connection shows `needs_reconnect`, a deleted label
   `folder_gone`, a provider failure `unavailable`.
+- **A busy mailbox is waited for, not failed** (`mail/busy.ts`, shared with the test run). While Gmail says it is busy
+  (a rate limit, a 408 or a 5xx), each call is asked again after 1, 2, 4, 8, 16, 32 and 64 seconds, or at the later time
+  Gmail names (at most two minutes away), at most three minutes of waiting in all per run. A rate limit that outlasts
+  that ends the run where it is: the message being read gets no record and the place doesn't move, so the next run
+  reads it. The source shows `unavailable` only when the rate limit lasted half an hour without the reading moving on.
+  A fault (408, 5xx) that outlasts the waits is a failed read of that message, so one message can't hold up the
+  folder.
 - **Quiet polls write nothing.** When Gmail's history only moved, the place is saved at most once an hour.
 - **The owner's change wins.** A write of the reader names the source's `updatedAt` as it read it. When the owner
   changed the source meanwhile (a backfill, another folder), the write is refused and the reader starts again from the
@@ -1739,8 +1746,9 @@ at, or the one on screen when a new account's first field was filled, so a chang
 refused as stale rather than overwritten; from `FINANCE_FORMS_MINOR` (39) its role picker takes `rolesFor(formKind)`,
 keeps an account's stored role selectable even when `rolesFor` omits it, and reports any left-behind balance or freed
 answer drafts after saving. A business's form opens on the same page
-(`?tab=finance&admin=<id|new>`); from minor 39 it asks `formKind`, `vatFiling` (hiding cadence on `kor`/`exempt`) and
-`vatCashScheme`, syncs untouched `legalForm`, and when leaving `kor`/`exempt` offers “It changed on <day>” vs “It was
+(`?tab=finance&admin=<id|new>`); from minor 39 its one legal form choice also sets `formKind` (`formKindOf`: B.V. and
+N.V. `bv`, Eenmanszaak `eenmanszaak`, any other form `other`; an unconfirmed business takes it from the form it shows),
+it asks `vatFiling` (hiding cadence on `kor`/`exempt`) and `vatCashScheme`, and when leaving `kor`/`exempt` offers “It changed on <day>” vs “It was
 always so” (sending the start date) before saving. A change that touches VAT asks from which day it counts. It shows the business's first
 address; one cleared is left out when saved and the others stay (`savedDraft`, which also trims what was typed and
 makes an empty short name from the legal name, `shortNameOf`). On a
