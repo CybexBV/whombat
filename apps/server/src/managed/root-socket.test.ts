@@ -1,0 +1,66 @@
+/**
+ * The runtime's root socket over a real unix socket: only its own user and root may open it, and it answers JSON for
+ * the paths it has and nothing else. What its finance paths do is in `finance/mail/trial.int.test.ts`.
+ */
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Services } from '../services';
+import { RootSocket } from './root-socket';
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+});
+
+/** Enough of the services for paths that never reach the database. */
+const services = {
+  clock: () => new Date(),
+  log: { info() {}, warn() {}, error() {} },
+} as unknown as Services;
+
+async function open(): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'wb-root-'));
+  const path = join(dir, 'root.sock');
+  const socket = new RootSocket(services);
+  await socket.listen(path);
+  cleanups.push(async () => {
+    await socket.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return path;
+}
+
+function ask(socketPath: string, method: string, path: string, body?: string) {
+  return new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+    const req = request({ socketPath, method, path }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () =>
+        resolve({ status: res.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) }),
+      );
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+describe('the root socket', () => {
+  it('opens only to the runtime’s own user and root', async () => {
+    const path = await open();
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+
+  it('answers its own paths in JSON and refuses everything else', async () => {
+    const path = await open();
+    expect(await ask(path, 'GET', '/finance/mail-trials')).toEqual({ status: 200, body: { trials: [] } });
+    expect((await ask(path, 'GET', '/finance/mail-trials/fmt_nobody')).status).toBe(404);
+    expect((await ask(path, 'POST', '/finance/mail-trials', '{"like":"fmt_nobody"}')).status).toBe(404);
+    expect((await ask(path, 'POST', '/finance/mail-trials', '{not json')).status).toBe(400);
+    expect((await ask(path, 'POST', '/finance/mail-trials', '{"connectionId":1}')).status).toBe(400);
+    expect((await ask(path, 'DELETE', '/finance/mail-trials')).status).toBe(405);
+    expect((await ask(path, 'GET', '/vault/items')).status).toBe(404);
+  });
+});

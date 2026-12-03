@@ -554,7 +554,11 @@ minutes away), never past the run's end; a run whose mailbox stayed busy through
 it answers again. Finance's log line for a file it couldn't fetch carries the provider's status and kind of refusal,
 and for a rate limit Google's own reason, the quota that ran out and its retry time, never its message. Nothing is written: no document, supplier, dossier, message record or event; only
 counts are logged. A run is kept in memory for 30 minutes after it ends (at most 3 per box; a restart forgets them),
-stops by itself after 10 minutes, and lists at most 200 documents (`more` counts the rest).
+stops by itself after 10 minutes, and lists at most 200 documents (`more` counts the rest). Beside its view a run keeps
+its settings and where each listed file came from, for root on the box: the root socket (`managed/root-socket.ts`)
+lists the runs, starts one the same way as another, as the newest or with the saved folders, and reads one file of a
+run again from the mailbox, answering everything Finance reads from it (fields, evidence, pages, the rows the field
+reader takes), its kind, routing and whether it would be left alone, and the file itself only when asked.
 
 The dialog offers **Test run** beside its buttons (only on a box at minor 35): it reads the folders ticked (or the
 source's one) with the businesses chosen, then shows the run in place of the form: progress and counts while it reads,
