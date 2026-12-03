@@ -22,6 +22,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeAccounts,
   financeAdministrations,
+  financeDifferences,
   financeDocumentSources,
   financeDocuments,
   financeEntries,
@@ -249,6 +250,54 @@ describe('the period package’s periods and differences', () => {
     expect(reopened['earlier explanation']).toBe('Rounding at €208');
     expect(reopened['earlier whombat']).toBe('210.00');
     expect(reopened['earlier accountant']).toBe('208.00');
+  });
+
+  it('keeps an explanation the release before writes beside its own figures (€208 → €207 → €206)', async () => {
+    const back = await createAdmin('Terug');
+    await post(back, '2027-01-10', sale(100_000), 'sales', 'Q1 sale');
+    // This release explains Whombat's €210 against the accountant's €208.
+    await setReferenceVat(back, '2027-Q1', [{ rubric: '1a', base: 100_000, vat: 20_800 }]);
+    const oneA = must(
+      (await compare(back, '2027-Q1')).find((r) => r.key === '1a'),
+      '1a',
+    );
+    const id = must(oneA.differenceId, '1a id');
+    expect(
+      await owner.request('finance.differencesExplain', {
+        params: { ...B, differenceId: id },
+        body: { ours: 21_000, theirs: 20_800, explanation: 'At €208' },
+      }),
+    ).toMatchObject({ t: 'result' });
+    const rowOf = async () =>
+      must((await m.t.services.db.select().from(financeDifferences).where(eq(financeDifferences.id, id)))[0]);
+    const by = (await rowOf()).explainedBy;
+
+    // The accountant moves to €207, and Compare opens the difference again.
+    await setReferenceVat(back, '2027-Q1', [{ rubric: '1a', base: 100_000, vat: 20_700 }]);
+    await compare(back, '2027-Q1');
+    expect(await rowOf()).toMatchObject({ status: 'open', ours: 21_000, theirs: 20_700 });
+
+    // Rolled back, the release before this one explains it with its own update, which names none of the new columns.
+    const at = '2027-04-20T10:00:00.000Z';
+    await m.t.services.db.execute(sql`
+      update "finance_differences"
+      set "status" = 'explained', "explanation" = ${'At €207'}, "explained_at" = ${at}::timestamptz,
+        "explained_by" = ${by}, "updated_at" = ${at}::timestamptz
+      where "finance_differences"."id" = ${id}`);
+    expect(await rowOf()).toMatchObject({ explainedOurs: 21_000, explainedTheirs: 20_700 });
+
+    // Upgraded again, the accountant moves to €206 and Compare reopens it: the €207 words keep their €207.
+    await setReferenceVat(back, '2027-Q1', [{ rubric: '1a', base: 100_000, vat: 20_600 }]);
+    await compare(back, '2027-Q1');
+    const row = must(
+      differences(readZipEntries((await downloadPackage(back, '2027-Q1')).bytes)).find((r) => r.key === '1a'),
+      '1a',
+    );
+    expect(row.status).toBe('open');
+    expect(row.accountant).toBe('206.00');
+    expect(row['earlier explanation']).toBe('At €207');
+    expect(row['earlier whombat']).toBe('210.00');
+    expect(row['earlier accountant']).toBe('207.00');
   });
 
   it('shows a period whose accountant’s figures are half imported as waiting, not its old differences', async () => {

@@ -488,7 +488,7 @@
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_differences.explained_ours and explained_theirs recording the exact figures the owner saved an explanation for (filled for existing explained rows whose amounts still differ, so Compare refreshing through agreement can never rewrite them). The release before it never reads or writes them and its inserts leave them null. Floors stay at the baseline: a rollback stays read-write."
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_differences.explained_ours and explained_theirs recording the exact figures the owner saved an explanation for (filled for existing explained rows whose amounts still differ, so Compare refreshing through agreement can never rewrite them), and the trigger finance_difference_explained_figures that fills them from the row's figures whenever an explanation is written, so an explanation the release before it writes after a rollback carries its own figures too. That release never names the columns: its inserts and updates work as before. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }
