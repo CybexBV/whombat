@@ -25,6 +25,11 @@ export type PdfReply =
       text: string;
       /** The text of each page read (page 1 first, empty for a page without text), within the same `maxChars`. */
       pageTexts: string[];
+      /**
+       * Each page's text again, line by line as it looks on the page: what stands on one height, left to right
+       * (`pageRows`). Some invoices draw a column of values apart from their labels, so the text above has them apart.
+       */
+      pageRows?: string[];
       truncated: boolean;
     }
   | { ok: false; why: 'password' | 'broken' };
@@ -143,6 +148,7 @@ export async function pdfText(bytes: Uint8Array, maxPages: number, maxChars: num
   try {
     const pages: string[] = [];
     const pageTexts: string[] = [];
+    const pageRows: string[] = [];
     let used = 0;
     let length = 0;
     let truncated = doc.numPages > maxPages;
@@ -154,6 +160,7 @@ export async function pdfText(bytes: Uint8Array, maxPages: number, maxChars: num
       page.cleanup();
       text = tidy(text);
       pageTexts.push(text.slice(0, Math.max(0, maxChars - used)));
+      pageRows.push(rowsOf(content.items).slice(0, Math.max(0, maxChars - used)));
       used += text.length;
       if (!text) continue;
       pages.push(text);
@@ -169,11 +176,64 @@ export async function pdfText(bytes: Uint8Array, maxPages: number, maxChars: num
       pages: doc.numPages,
       text: text.length > maxChars ? text.slice(0, maxChars) : text,
       pageTexts,
+      pageRows,
       truncated: truncated || text.length > maxChars,
     };
   } finally {
     await doc.destroy().catch(() => {});
   }
+}
+
+/** A piece of text where it stands: its left edge, its baseline (up is more), its width and its height. */
+interface Placed {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text: string;
+}
+
+/**
+ * A page's text as it looks: pieces on one baseline make one line, left to right, lines top to bottom. Pieces count as
+ * one line when their baselines are within a third of the smaller one's height (a total drawn a little higher than its
+ * label). Pieces that touch join as one word (a file may set each letter apart); a gap is a space. Dotted leaders
+ * between a label and its value are left out. Text set at an angle keeps its own line.
+ */
+function rowsOf(items: readonly unknown[]): string {
+  const placed: Placed[] = [];
+  for (const item of items) {
+    const it = item as { str?: unknown; transform?: unknown; width?: unknown; height?: unknown };
+    if (typeof it.str !== 'string' || !it.str.trim() || !Array.isArray(it.transform)) continue;
+    const [a, b, , d, x, y] = it.transform as number[];
+    if (![a, b, d, x, y].every((n) => typeof n === 'number' && Number.isFinite(n))) continue;
+    const height = typeof it.height === 'number' && it.height > 0 ? it.height : Math.abs(d as number) || 1;
+    const width = typeof it.width === 'number' && it.width > 0 ? it.width : 0;
+    placed.push({ x: x as number, y: b ? Number.NaN : (y as number), width, height, text: it.str });
+  }
+  const rows: Placed[][] = [];
+  // Top to bottom, angled text last; the sort keeps the file's order within one height.
+  const level = [...placed].sort((m, n) => {
+    if (Number.isNaN(m.y) || Number.isNaN(n.y)) return Number(Number.isNaN(m.y)) - Number(Number.isNaN(n.y));
+    return n.y - m.y;
+  });
+  for (const p of level) {
+    const row = rows.at(-1);
+    const first = row?.[0];
+    if (row && first && Math.abs(first.y - p.y) <= Math.min(first.height, p.height) / 3) row.push(p);
+    else rows.push([p]);
+  }
+  const line = (row: readonly Placed[]) => {
+    let text = '';
+    let end = Number.NaN;
+    for (const p of [...row].sort((m, n) => m.x - n.x)) {
+      const gap = p.x - end;
+      text +=
+        (gap >= -0.5 && gap < p.height * 0.1 ? '' : ' ') + p.text.replace(/(?:\.\s?){4,}|…{2,}|_{4,}/g, ' ');
+      end = p.x + p.width;
+    }
+    return text;
+  };
+  return tidy(rows.map(line).join('\n'));
 }
 
 /** Spaces run together, lines trimmed, at most one blank line in a row. */

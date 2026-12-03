@@ -5,8 +5,12 @@
  *
  * Whose an identifier is (a VAT id, a KVK number, an IBAN) is decided only when the text says so: the words on its
  * line ("uw btw-nummer", "our VAT number", "betalen op", "incasso") or the block it stands in ("Factuur aan:",
- * "Supplier:"), the words first. Otherwise it is listed as unassigned and the field stays empty; a wrong buyer VAT id would route the
- * invoice to the wrong books.
+ * "Factuuradres", "Supplier:"), the words first. Otherwise it is listed as unassigned and the field stays empty; a
+ * wrong buyer VAT id would route the invoice to the wrong books. One step further only for the supplier: once the
+ * buyer's VAT id is read, the one other VAT id after a VAT label is the supplier's (an invoice has two parties).
+ *
+ * Labels are looked up in the text as the file stores it, then in the page's lines as they look (`rows`): some invoices
+ * (Google's) draw a column of values apart from their labels.
  */
 
 import type { FieldEvidence, FinanceDate, InvoiceFields, InvoiceVatAmount } from '@whombat/core';
@@ -15,6 +19,7 @@ import {
   DATE_PATTERN,
   decimalToMinor,
   emptyInvoiceFields,
+  hasLegalForm,
   isKnownCurrency,
   isValidIban,
   isVatIdFormat,
@@ -49,7 +54,7 @@ const KVK_LABEL =
 const BLOCK_LINES = 8;
 
 const BUYER_HEADING =
-  /^(factuur\s*aan|aan|klant|afnemer|geadresseerde|bill(?:ed)?\s*to|invoice\s*to|customer|sold\s*to)\b\s*:?/i;
+  /^(factuur\s*aan|factuuradres|factureren\s*aan|gefactureerd\s*aan|aan|klant|afnemer|geadresseerde|bill(?:ed)?\s*to|billing\s*address|invoice\s*(?:to|address)|customer|sold\s*to)\b\s*:?/i;
 const SUPPLIER_HEADING = /^(van|leverancier|verkoper|afzender|from|supplier|seller|vendor)\b\s*:/i;
 /** A word right before a label (`uw btw-nummer`, `our VAT number`) or inside it (`btw-nummer afnemer`). */
 const BUYER_LEAD = /\b(uw|your|klant|customer|afnemer|buyer|client)(?:['’]s)?[\s:-]*$/i;
@@ -104,9 +109,19 @@ function moneyOf(raw: string, exponent: number): number | null {
 
 const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
 
-/** Guess an invoice's fields from the text of its pages (page 1 first). */
-export function guessPdfFields(pages: readonly string[]): PdfFieldGuess {
+/** Lines the supplier's name may stand above its VAT id, in a block without a heading. */
+const NAME_ABOVE_LINES = 6;
+
+/**
+ * Guess an invoice's fields from the text of its pages (page 1 first), and the same pages' lines as they look (`rows`,
+ * from the PDF reader) for a label whose value the text has elsewhere.
+ */
+export function guessPdfFields(pages: readonly string[], rows: readonly string[] = []): PdfFieldGuess {
   const lines = toLines(pages.slice(0, PAGES_MAX));
+  const looks = toLines(rows.slice(0, PAGES_MAX));
+  // A label's value from the text as stored, else from the lines as they look.
+  const find = <T>(label: RegExp, read: (rest: string) => T | null, accept?: (value: T) => boolean) =>
+    labelled(lines, label, read, accept) ?? labelled(looks, label, read, accept);
   const all = lines.map((l) => l.text).join('\n');
   const fields = emptyInvoiceFields();
   const evidence: Record<string, FieldEvidence> = {};
@@ -137,8 +152,7 @@ export function guessPdfFields(pages: readonly string[]): PdfFieldGuess {
   if (typed) note('documentType', typed);
 
   // The invoice number: the first token with a digit after its label.
-  const numberHit = labelled(
-    lines,
+  const numberHit = find(
     /\b(factuurnummer|factuurnr\.?|factuur\s*(?:nr\.?|nummer)|creditnota\s*(?:nr\.?|nummer)|invoice\s*(?:number|no\.?|nr\.?|#)|credit\s*note\s*(?:number|no\.?))\s*[:.#]?\s*/i,
     (rest) => /^[#:]?\s*([A-Za-z0-9][A-Za-z0-9\-/.]{0,40})/.exec(rest)?.[1]?.replace(/[.]$/, '') ?? null,
     (value) => /\d/.test(value),
@@ -153,14 +167,13 @@ export function guessPdfFields(pages: readonly string[]): PdfFieldGuess {
     return match ? parseDateText(match[0]) : null;
   };
   const issue =
-    labelled(lines, /\b(factuurdatum|invoice\s*date|date\s*of\s*invoice)\b\s*[:.]?\s*/i, dateOf) ??
-    labelled(lines, /(?<!verval|due\s)\b(datum|date)\b\s*[:.]?\s*/i, dateOf);
+    find(/\b(factuurdatum|invoice\s*date|date\s*of\s*invoice)\b\s*[:.]?\s*/i, dateOf) ??
+    find(/(?<!verval|due\s)\b(datum|date)\b\s*[:.]?\s*/i, dateOf);
   if (issue) {
     fields.issueDate = issue.value as FinanceDate;
     note('issueDate', issue.line);
   }
-  const due = labelled(
-    lines,
+  const due = find(
     /\b(vervaldatum|uiterste\s*betaaldatum|betalen\s*v[óo]{1,2}r|due\s*date|payment\s*due|pay\s*before|payable\s*before)\b\s*[:.]?\s*/i,
     dateOf,
   );
@@ -181,19 +194,16 @@ export function guessPdfFields(pages: readonly string[]): PdfFieldGuess {
 
   // Totals: the last amount on the label's line, or the first on the next line.
   const lastAmount = (rest: string) => amountsOn(rest, exponent).at(-1)?.value ?? null;
-  const net = labelled(
-    lines,
+  const net = find(
     /\b(subtota(?:al|l)|totaal\s*excl(?:\.|usief)?\s*btw|total\s*excl(?:\.|uding)?\s*vat|net\s*(?:amount|total)|netto(?:bedrag)?)\b/i,
     lastAmount,
   );
   const gross =
-    labelled(
-      lines,
+    find(
       /\b(totaal\s*incl(?:\.|usief)?\s*btw|totaal\s*te\s*betalen|te\s*betalen|total\s*incl(?:\.|uding)?\s*vat|amount\s*due|total\s*due|balance\s*due|totaalbedrag|total\s*amount)\b/i,
       lastAmount,
-    ) ?? labelled(lines, /(?<![a-z])(totaal|total)\b(?!\s*(?:excl|btw|vat))/i, lastAmount);
-  const totalVat = labelled(
-    lines,
+    ) ?? find(/(?<![a-z])(totaal|total)\b(?!\s*(?:excl|btw|vat))/i, lastAmount);
+  const totalVat = find(
     /\b(totaal\s*btw|btw\s*totaal|total\s*vat|vat\s*total|btw[-\s]?bedrag|vat\s*amount)\b/i,
     lastAmount,
   );
@@ -207,21 +217,30 @@ export function guessPdfFields(pages: readonly string[]): PdfFieldGuess {
     note('totalGross', gross.line);
   }
 
-  // VAT per rate: a line naming btw or VAT and a percentage; two amounts on it are the base and the VAT.
+  // VAT per rate: a line naming btw or VAT and a percentage; two amounts on it are the base and the VAT. From the
+  // lines as they look when no stored line has its amount.
+  const ratesOn = (source: readonly Line[]) => {
+    const found: { group: InvoiceVatAmount; line: Line }[] = [];
+    for (const line of source) {
+      const rate =
+        /\b(?:btw|vat|omzetbelasting)\b[^%\n]*?(\d{1,2}(?:[.,]\d{1,2})?)\s*%|(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*(?:btw|vat)\b/i.exec(
+          line.text,
+        );
+      if (!rate) continue;
+      const rateText = (rate[1] ?? rate[2] ?? '').replace(',', '.').replace(/\.0+$/, '');
+      if (found.some((f) => f.group.rate === rateText) || found.length >= 10) continue;
+      const amounts = amountsOn(line.text, exponent);
+      const vat = amounts.at(-1)?.value;
+      if (vat === undefined) continue;
+      const base = amounts.length >= 2 ? amounts[0]?.value : undefined;
+      found.push({ group: { vatCode: null, rate: rateText, base: base ?? Number.NaN, vat }, line });
+    }
+    return found;
+  };
+  const rates = ratesOn(lines);
   const groups: InvoiceVatAmount[] = [];
-  for (const line of lines) {
-    const rate =
-      /\b(?:btw|vat|omzetbelasting)\b[^%\n]*?(\d{1,2}(?:[.,]\d{1,2})?)\s*%|(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*(?:btw|vat)\b/i.exec(
-        line.text,
-      );
-    if (!rate) continue;
-    const rateText = (rate[1] ?? rate[2] ?? '').replace(',', '.').replace(/\.0+$/, '');
-    if (groups.some((g) => g.rate === rateText) || groups.length >= 10) continue;
-    const amounts = amountsOn(line.text, exponent);
-    const vat = amounts.at(-1)?.value;
-    if (vat === undefined) continue;
-    const base = amounts.length >= 2 ? amounts[0]?.value : undefined;
-    groups.push({ vatCode: null, rate: rateText, base: base ?? Number.NaN, vat });
+  for (const { group, line } of rates.length > 0 ? rates : ratesOn(looks)) {
+    groups.push(group);
     note(`vat.${groups.length - 1}.vat`, line);
   }
   // One rate without a base on its line: the net total is its base.
@@ -325,6 +344,8 @@ function parties(
     seen.add(`${kind}:${value}`);
   };
   const ibanSpans: string[] = [];
+  /** VAT ids after a VAT label that nothing says whose they are, with the line each stands on. */
+  const loose: { value: string; line: Line }[] = [];
   for (const line of lines) {
     // IBANs: the payee's (the supplier's) when the line asks to pay to it, the payer's when it is debited.
     for (const match of line.text.matchAll(
@@ -353,7 +374,7 @@ function parties(
     // VAT ids: after a VAT label, or the Dutch shape anywhere.
     let text = line.text;
     for (const span of ibanSpans) text = text.replace(span, ' ');
-    const candidates: { value: string; start: number; end: number }[] = [];
+    const candidates: { value: string; start: number; end: number; labelled: boolean }[] = [];
     for (const label of text.matchAll(VAT_LABEL)) {
       const after = (label.index ?? 0) + label[0].length;
       const rest = text.slice(after);
@@ -362,21 +383,24 @@ function parties(
       if (at < 0 || at > 25) continue;
       const id = vatIdAtStart(rest.slice(at));
       if (id && !candidates.some((c) => c.value === id)) {
-        candidates.push({ value: id, start: label.index ?? 0, end: after + at });
+        candidates.push({ value: id, start: label.index ?? 0, end: after + at, labelled: true });
       }
     }
     for (const match of text.matchAll(/\bNL\s?\d{4}\.?\d{2}\.?\d{3}\s?\.?B\.?\s?\d{2}\b/gi)) {
       const id = normalizeVatId(match[0]);
       if (id && isVatIdFormat(id) && !candidates.some((c) => c.value === id)) {
-        candidates.push({ value: id, start: match.index ?? 0, end: match.index ?? 0 });
+        candidates.push({ value: id, start: match.index ?? 0, end: match.index ?? 0, labelled: false });
       }
     }
-    for (const { value, start, end } of candidates) {
+    for (const { value, start, end, labelled } of candidates) {
       const owner = ownerOf(line, text, start, end);
       if (owner && !fields[owner].vatId) {
         fields[owner].vatId = value;
         note(`${owner}.vatId`, line);
-      } else if (!owner) remember('vatId', value, line.page);
+      } else if (!owner) {
+        remember('vatId', value, line.page);
+        if (labelled && !loose.some((l) => l.value === value)) loose.push({ value, line });
+      }
     }
 
     // KVK numbers.
@@ -399,20 +423,32 @@ function parties(
     if (item && assigned(item.kind, item.value)) unassigned.splice(i, 1);
   }
 
-  // Names and addresses from the blocks a heading opens.
+  // Names and addresses from the blocks a heading opens. The name is the first line with a legal form before the street
+  // (`KernelPanic BV` under the contact `John Pals`), else the first line.
   for (const owner of ['buyer', 'supplier'] as const) {
     const block = lines.filter((l) => l.block === owner);
     const heading = block[0];
     if (!heading) continue;
     const pattern = owner === 'buyer' ? BUYER_HEADING : SUPPLIER_HEADING;
     const inline = heading.text.replace(pattern, '').trim();
-    const nameLine = inline ? heading : block[1];
-    const name = inline || block[1]?.text;
+    const postcodeIndex = block.findIndex((l) => /\b\d{4}\s?[A-Z]{2}\b/.test(l.text));
+    const named = [
+      ...(inline ? [{ text: inline, line: heading }] : []),
+      ...block.slice(1, postcodeIndex > 0 ? postcodeIndex - 1 : 4).map((line) => ({ text: line.text, line })),
+    ];
+    const second = block[1];
+    const first = inline
+      ? { text: inline, line: heading }
+      : second
+        ? { text: second.text, line: second }
+        : null;
+    const chosen = named.find((n) => hasLegalForm(n.text)) ?? first;
+    const nameLine = chosen?.line;
+    const name = chosen?.text;
     if (name && nameLine && !fields[owner].name && !/\d{4}\s?[A-Z]{2}\b/.test(name)) {
       fields[owner].name = clip(name, 200);
       note(`${owner}.name`, nameLine);
     }
-    const postcodeIndex = block.findIndex((l) => /\b\d{4}\s?[A-Z]{2}\b/.test(l.text));
     const postcodeLine = block[postcodeIndex];
     if (postcodeLine && !fields[owner].address) {
       const m = /\b(\d{4}\s?[A-Z]{2})\b\s*(.*)$/.exec(postcodeLine.text);
@@ -425,6 +461,26 @@ function parties(
         country: 'NL',
       };
       note(`${owner}.address`, postcodeLine);
+    }
+  }
+
+  // The supplier's VAT id once the buyer's is read: an invoice has two parties, so the one other VAT id after a VAT
+  // label is the supplier's (Google prints its own under its address, without a heading). Its name is the nearest line
+  // above it with a legal form. Never the other way round: a wrong buyer VAT id would route to the wrong books.
+  const otherVat = unassigned.filter((u) => u.kind === 'vatId');
+  const other = otherVat.length === 1 ? loose.find((l) => l.value === otherVat[0]?.value) : undefined;
+  if (other && fields.buyer.vatId && !fields.supplier.vatId) {
+    fields.supplier.vatId = other.value;
+    note('supplier.vatId', other.line);
+    unassigned.splice(unassigned.indexOf(otherVat[0] as PdfFieldGuess['unassigned'][number]), 1);
+    const at = lines.indexOf(other.line);
+    for (let i = at - 1; !fields.supplier.name && i >= Math.max(0, at - NAME_ABOVE_LINES); i--) {
+      const above = lines[i];
+      if (!above || above.page !== other.line.page || above.block) break;
+      if (hasLegalForm(above.text) && !/\b(?:btw|vat)\b/i.test(above.text)) {
+        fields.supplier.name = clip(above.text, 200);
+        note('supplier.name', above);
+      }
     }
   }
 }

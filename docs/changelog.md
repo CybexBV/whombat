@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Finance reads Google’s invoices properly: it finds which of your businesses one is for, by its VAT number even when
+  you filled that in as the VAT tax number, and reads Google as the supplier, the invoice date and the VAT.
 - Finance: pay an invoice with one tap from a bank line in To do or on the Bank tab. Whombat lists open invoices
   (credit notes and receipts included) with what stays open, warns when a name, account or amount looks off, and puts
   the draft straight into Ready to book.

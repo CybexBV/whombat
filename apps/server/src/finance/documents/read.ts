@@ -24,7 +24,7 @@ import { guessPdfFields } from '../formats/pdf-fields';
 import { parseUbl, UblError } from '../formats/ubl';
 
 /** Which reader made a dossier's fields, kept on the dossier so a later, better reader knows what to read again. */
-export const EXTRACTORS = { ubl: 'ubl-1', pdf: 'pdf-text-1', none: 'none-1' } as const;
+export const EXTRACTORS = { ubl: 'ubl-1', pdf: 'pdf-text-2', none: 'none-1' } as const;
 
 /** The most text kept of one PDF, all pages together. */
 export const PDF_TEXT_MAX_CHARS = 400_000;
@@ -171,7 +171,7 @@ export async function readPdfDocument(
   let fields: InvoiceFields;
   let evidence: Record<string, FieldEvidence> = {};
   try {
-    const guess = guessPdfFields(pages);
+    const guess = guessPdfFields(pages, reply.pageRows ?? []);
     fields = cleanFields(guess.fields);
     evidence = cleanEvidence(guess.evidence, documentId);
   } catch {
