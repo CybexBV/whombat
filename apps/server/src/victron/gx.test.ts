@@ -773,6 +773,54 @@ describe('controls', () => {
     ).rejects.toThrow(DESS_SETPOINT_TEXT);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     expect(localizePhrase(DESS_SETPOINT_TEXT, 'nl')).toMatch(/Dynamic ESS uit/);
+    // Its mode unread just before the write: it may run, so nothing is written.
+    put(settings, '/Settings/DynamicEss/Mode', 0);
+    const dessAt = addressOf('settings', '/Settings/DynamicEss/Mode');
+    let last = false;
+    const flaky: ModbusLink = {
+      read: async (unit, address, count) => {
+        if (last && address <= dessAt && dessAt < address + count) throw new ModbusError('timeout', 'slow');
+        return link.read(unit, address, count);
+      },
+      write: link.write,
+    };
+    await expect(
+      setControl(flaky, list, { control: 'grid_setpoint' }, 0, {
+        settleMs: 0,
+        beforeWrite: async () => {
+          last = true;
+        },
+      }),
+    ).rejects.toThrow(/couldn’t read whether Dynamic ESS runs/);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    // A GX without Dynamic ESS has no such register: its setpoint stays settable.
+    gx.knobs.missing.add(dessAt);
+    await expect(
+      setControl(link, list, { control: 'grid_setpoint' }, 0, { settleMs: 0 }),
+    ).resolves.toMatchObject({ taken: true });
+  });
+
+  it('offers no controls on an energy meter in the EV charger role, and says only its power', async () => {
+    // The GX reads the charger settings a meter doesn't have as 0.
+    const meter = deviceOf('evcharger');
+    for (const path of ['/MaxCurrent', '/Mode', '/StartStop', '/SetCurrent', '/Status']) put(meter, path, 0);
+    expect((await listControls(link, list)).filter((c) => c.service === 'evcharger')).toEqual([]);
+    const o = await readOverview(link, list);
+    const values = o.devices.find((d) => d.service === 'evcharger')?.values ?? {};
+    expect(values['/StartStop']).toBeUndefined();
+    expect(values['/Status']).toBeUndefined();
+    expect(values['/Ac/Power']?.value).toBe(2300);
+  });
+
+  it('never says a GX’s EV charger is “already” so: the GX’s copy may be one it never took', async () => {
+    put(deviceOf('evcharger'), '/StartStop', 0);
+    const change = await setControl(link, list, { control: 'ev_charging' }, false, {
+      settleMs: 0,
+      leaveIfSame: true,
+    });
+    expect(change.unchanged).toBeUndefined();
+    expect(change).toMatchObject({ taken: false, relayed: true });
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(true);
   });
 
   it('locks a limit an older GX can’t say is off', async () => {

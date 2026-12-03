@@ -77,6 +77,9 @@ export interface GxOverview {
   alarms: VictronAlarm[];
 }
 
+/** An EV charger's own settings and state, which an energy meter in that role doesn't have. */
+const EV_SETTINGS = ['/Status', '/Mode', '/StartStop', '/SetCurrent', '/MaxCurrent'] as const;
+
 const sum = (values: Readonly<Record<string, VictronValue>>, paths: readonly string[]): number | null => {
   const nums = paths.map((p) => num(values, p)).filter((n): n is number => n !== null);
   return nums.length ? nums.reduce((a, b) => a + b, 0) : null;
@@ -181,6 +184,9 @@ export async function readOverview(link: ModbusLink, list: GxDevices): Promise<G
     const kind = victronKind(d.service).name;
     try {
       const values = await readValues(link, d.unit, d.service, summaryPaths(d.service));
+      // An energy meter in the EV charger role has no charger settings, which the GX reads as 0: only its power is said.
+      if (d.service === 'evcharger' && values['/MaxCurrent']?.value === 0)
+        for (const path of EV_SETTINGS) delete values[path];
       // A name set on the device that isn't the one listed there: another device is at that unit now (plugged into
       // another port) or it was renamed. Its own name is shown, and the list is made again at the next look.
       const seen = list.seen?.[deviceKey(d)];

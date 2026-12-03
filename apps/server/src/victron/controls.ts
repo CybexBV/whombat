@@ -484,7 +484,9 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       const auto = at('generator_autostart', '/AutoStartEnabled');
       if (auto) add(auto, rawIn(auto.reg, words));
     }
-    if (d.service === 'evcharger') {
+    // An energy meter in the EV charger role (a VM-3P75CT measuring another make's charger) is listed as an EV charger
+    // too, and the GX reads the settings it doesn't have as 0: only a charger that says its maximum current gets controls.
+    if (d.service === 'evcharger' && evChargerControlled(words)) {
       const max = regOf(d.service, '/MaxCurrent', words);
       const maxA = max ? rawIn(max, words) : null;
       // Welded contacts may not open: nothing on that charger is changed, and each of its tiles says why.
@@ -639,6 +641,13 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     }
   }
   return out;
+}
+
+/** Whether an EV charger on the GX is one Whombat can change: it says its maximum current (a meter reads 0 there). */
+export function evChargerControlled(words: ReadonlyMap<VictronRegister, number[]>): boolean {
+  const max = regOf('evcharger', '/MaxCurrent', words);
+  const maxA = max ? rawIn(max, words) : null;
+  return maxA !== null && maxA > 0;
 }
 
 /** Why ESS on the GX can't be changed: external control (Hub4 mode 3), or a mode Whombat doesn't know (only 1 and 2). */
@@ -1051,7 +1060,14 @@ export async function setControl(
     (c.service === 'evcharger' ? await chargerLock(link, c.unit, c.control) : null);
   if (lockNow) throw new VictronError('refused', lockNow);
   // Already so, read exactly in this session: nothing is written.
-  if (leaveIfSame && expect === undefined && !shown.rounded && sameValue(shown.value, value))
+  // The GX's copy of an EV charger's setting can be one the charger never took: never “already so” from it.
+  if (
+    leaveIfSame &&
+    c.service !== 'evcharger' &&
+    expect === undefined &&
+    !shown.rounded &&
+    sameValue(shown.value, value)
+  )
     return {
       control: c,
       before: shown.value,
@@ -1146,10 +1162,14 @@ async function writeLock(
   if (service === SETTINGS && /^\/Settings\/(CGwacs|DynamicEss)\//.test(path)) {
     const lock = gxEssLock(await settingNow(link, P.hub4Mode));
     if (lock) return lock;
-    // Dynamic ESS sets the live target itself while it runs (a GX without it doesn't say it: null).
+    // Dynamic ESS sets the live target itself while it runs. A GX without it has no such register (exception 2);
+    // one that doesn't answer may have it on.
     if (path === P.setpoint) {
-      const dess = await settingNow(link, P.dess);
-      if (dess !== null && dess !== 0) return DESS_SETPOINT_TEXT;
+      const dess = await readValues(link, GX_UNIT, SETTINGS, [P.dess]).catch(() => null);
+      if (dess === null)
+        return 'Whombat couldn’t read whether Dynamic ESS runs just now, so it left the grid setpoint alone. Try again in a moment.';
+      const mode = dess[P.dess];
+      if (mode && mode.value !== 0) return DESS_SETPOINT_TEXT;
     }
     if (path.startsWith('/Settings/DynamicEss/')) {
       const dess = await settingNow(link, P.dess);

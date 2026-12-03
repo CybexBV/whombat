@@ -450,6 +450,10 @@ export const PHRASES = splitPairs({
     'Dynamic ESS stelt het net-setpoint zelf in zolang het draait. Zet Dynamic ESS uit om het zelf in te stellen.',
   ],
   'phrase.victronLockDess': ['Set by Dynamic ESS', 'Ingesteld door Dynamic ESS'],
+  'phrase.victronDessUnread': [
+    'Whombat couldn’t read whether Dynamic ESS runs just now, so it left the grid setpoint alone. Try again in a moment.',
+    'Whombat kon net niet lezen of Dynamic ESS draait, dus liet het het net-setpoint met rust. Probeer het zo nog eens.',
+  ],
   'phrase.victronNoteDcdcOff': [
     'It stops charging, and if it runs as a power supply, whatever it powers loses power until you turn it on again.',
     'Hij stopt met laden, en als hij als voeding werkt, zit alles wat hij van stroom voorziet zonder stroom tot je hem weer aanzet.',
