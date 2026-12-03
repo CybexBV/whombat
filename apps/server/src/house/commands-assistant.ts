@@ -13,6 +13,7 @@
 import {
   conversationLabel,
   type Grant,
+  HOUSE_ALL_OFF_MAX_ACTIONS,
   HouseCapabilityId,
   HouseDeviceId,
   HouseDoorCommand,
@@ -25,7 +26,9 @@ import { answerAfterApproval, grantedResult } from '../approvals/result';
 import { approvalThread } from '../approvals/wake';
 import { defineCommand, type KeyRequirement } from '../commit/types';
 import { thePerson } from '../domain/the-person';
-import { ApiError, conflict, notFound, UnknownOutcomeError } from '../lib/errors';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
+import { conflict, notFound, UnknownOutcomeError } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants } from '../read/principals';
 import { houseActionErrorCodeOf } from '../things/kinds/home/ha-plan';
@@ -127,6 +130,7 @@ const AssistantDoorInput = BaseAssistantHouseInput.extend({
 
 const AssistantSceneRunInput = z.object({
   sceneId: HouseSceneId,
+  capabilityIds: z.array(HouseCapabilityId).min(1).max(HOUSE_ALL_OFF_MAX_ACTIONS).optional(),
   conversationId: z.string().min(1).max(64).nullable(),
   title: z.string().min(1).max(160),
   whereLabel: z.string().min(1).max(120),
@@ -219,6 +223,20 @@ export const houseAssistantAct = defineCommand({
       const threadRootId = input.conversationId
         ? await approvalThread(services.db, approvalId, input.conversationId).catch(() => null)
         : null;
+      let told = false;
+      const tell = async (outcome: 'done' | 'failed', plainMsg: string) => {
+        if (!input.conversationId) return;
+        await answerAfterApproval(services, {
+          burrowId,
+          agentId,
+          approvalId,
+          postIn: input.conversationId,
+          threadRootId,
+          result: grantedResult(outcome, plainMsg),
+          fallback: plainMsg,
+        });
+        told = true;
+      };
 
       try {
         const res = await services.pipeline.commit(
@@ -233,67 +251,25 @@ export const houseAssistantAct = defineCommand({
         );
         if (res.status !== 'ok') {
           const plainMsg = 'That control couldn’t run right now.';
-          if (input.conversationId) {
-            await answerAfterApproval(services, {
-              burrowId,
-              agentId,
-              approvalId,
-              postIn: input.conversationId,
-              threadRootId,
-              result: grantedResult('failed', plainMsg),
-              fallback: plainMsg,
-            });
-          }
+          await tell('failed', plainMsg);
           throw conflict(plainMsg);
         }
         if (res.result.outcome !== 'done') {
           const plainMsg = plainHouseErrorLine(res.result.outcome, res.result.errorCode ?? null, 'control');
           const detailErr = cardExecutionError(plainMsg, res.result.detail ?? null);
-          if (input.conversationId) {
-            await answerAfterApproval(services, {
-              burrowId,
-              agentId,
-              approvalId,
-              postIn: input.conversationId,
-              threadRootId,
-              result: grantedResult('failed', plainMsg),
-              fallback: plainMsg,
-            });
-          }
+          await tell('failed', plainMsg);
           if (res.result.outcome === 'not_confirmed') throw new UnknownOutcomeError(detailErr);
           throw conflict(detailErr);
         }
-        if (input.conversationId) {
-          const doneLine = `${input.title} — done.`;
-          await answerAfterApproval(services, {
-            burrowId,
-            agentId,
-            approvalId,
-            postIn: input.conversationId,
-            threadRootId,
-            result: grantedResult('done', doneLine),
-            fallback: doneLine,
-          });
-        }
+        await tell('done', `${input.title} — done.`);
         return res.eventIds;
       } catch (err) {
-        if (err instanceof UnknownOutcomeError || (err instanceof ApiError && err.code === 'conflict')) {
-          throw err;
+        if (!told) {
+          const code = houseActionErrorCodeOf(err);
+          const plainMsg = plainHouseErrorLine('failed', code, 'control');
+          await tell('failed', plainMsg);
         }
-        const code = houseActionErrorCodeOf(err);
-        const plainMsg = plainHouseErrorLine('failed', code, 'control');
-        if (input.conversationId) {
-          await answerAfterApproval(services, {
-            burrowId,
-            agentId,
-            approvalId,
-            postIn: input.conversationId,
-            threadRootId,
-            result: grantedResult('failed', plainMsg),
-            fallback: plainMsg,
-          });
-        }
-        throw conflict(plainMsg);
+        throw err;
       }
     });
 
@@ -367,6 +343,20 @@ export const houseAssistantDoor = defineCommand({
       const threadRootId = input.conversationId
         ? await approvalThread(services.db, approvalId, input.conversationId).catch(() => null)
         : null;
+      let told = false;
+      const tell = async (outcome: 'done' | 'failed', plainMsg: string) => {
+        if (!input.conversationId) return;
+        await answerAfterApproval(services, {
+          burrowId,
+          agentId,
+          approvalId,
+          postIn: input.conversationId,
+          threadRootId,
+          result: grantedResult(outcome, plainMsg),
+          fallback: plainMsg,
+        });
+        told = true;
+      };
 
       try {
         const res = await services.pipeline.commit(
@@ -381,67 +371,25 @@ export const houseAssistantDoor = defineCommand({
         );
         if (res.status !== 'ok') {
           const plainMsg = 'That door control couldn’t run right now.';
-          if (input.conversationId) {
-            await answerAfterApproval(services, {
-              burrowId,
-              agentId,
-              approvalId,
-              postIn: input.conversationId,
-              threadRootId,
-              result: grantedResult('failed', plainMsg),
-              fallback: plainMsg,
-            });
-          }
+          await tell('failed', plainMsg);
           throw conflict(plainMsg);
         }
         if (res.result.outcome !== 'done') {
           const plainMsg = plainHouseErrorLine(res.result.outcome, res.result.errorCode ?? null, 'door');
           const detailErr = cardExecutionError(plainMsg, res.result.detail ?? null);
-          if (input.conversationId) {
-            await answerAfterApproval(services, {
-              burrowId,
-              agentId,
-              approvalId,
-              postIn: input.conversationId,
-              threadRootId,
-              result: grantedResult('failed', plainMsg),
-              fallback: plainMsg,
-            });
-          }
+          await tell('failed', plainMsg);
           if (res.result.outcome === 'not_confirmed') throw new UnknownOutcomeError(detailErr);
           throw conflict(detailErr);
         }
-        if (input.conversationId) {
-          const doneLine = `${input.title} — done.`;
-          await answerAfterApproval(services, {
-            burrowId,
-            agentId,
-            approvalId,
-            postIn: input.conversationId,
-            threadRootId,
-            result: grantedResult('done', doneLine),
-            fallback: doneLine,
-          });
-        }
+        await tell('done', `${input.title} — done.`);
         return res.eventIds;
       } catch (err) {
-        if (err instanceof UnknownOutcomeError || (err instanceof ApiError && err.code === 'conflict')) {
-          throw err;
+        if (!told) {
+          const code = houseActionErrorCodeOf(err);
+          const plainMsg = plainHouseErrorLine('failed', code, 'door');
+          await tell('failed', plainMsg);
         }
-        const code = houseActionErrorCodeOf(err);
-        const plainMsg = plainHouseErrorLine('failed', code, 'door');
-        if (input.conversationId) {
-          await answerAfterApproval(services, {
-            burrowId,
-            agentId,
-            approvalId,
-            postIn: input.conversationId,
-            threadRootId,
-            result: grantedResult('failed', plainMsg),
-            fallback: plainMsg,
-          });
-        }
-        throw conflict(plainMsg);
+        throw err;
       }
     });
 
@@ -468,6 +416,7 @@ export const houseAssistantSceneRun = defineCommand({
           keyId: HOUSE_APPROVAL_KEY,
           data: {
             sceneId: input.sceneId,
+            ...(input.capabilityIds ? { capabilityIds: input.capabilityIds } : {}),
           },
         },
       },
@@ -510,26 +459,33 @@ export const houseAssistantSceneRun = defineCommand({
       const threadRootId = input.conversationId
         ? await approvalThread(services.db, approvalId, input.conversationId).catch(() => null)
         : null;
+      let told = false;
+      const tell = async (outcome: 'done' | 'failed', plainMsg: string) => {
+        if (!input.conversationId) return;
+        await answerAfterApproval(services, {
+          burrowId,
+          agentId,
+          approvalId,
+          postIn: input.conversationId,
+          threadRootId,
+          result: grantedResult(outcome, plainMsg),
+          fallback: plainMsg,
+        });
+        told = true;
+      };
 
       try {
         const res = await services.pipeline.commit(
           houseSceneRun,
-          { sceneId: input.sceneId },
+          {
+            sceneId: input.sceneId,
+            ...(input.capabilityIds ? { onlyCapabilityIds: input.capabilityIds } : {}),
+          },
           { burrowId, actorId: ownerId, onBehalfOf },
         );
         if (res.status !== 'ok') {
           const plainMsg = 'That scene couldn’t run right now.';
-          if (input.conversationId) {
-            await answerAfterApproval(services, {
-              burrowId,
-              agentId,
-              approvalId,
-              postIn: input.conversationId,
-              threadRootId,
-              result: grantedResult('failed', plainMsg),
-              fallback: plainMsg,
-            });
-          }
+          await tell('failed', plainMsg);
           throw conflict(plainMsg);
         }
         if (res.result.outcome === 'failed' || res.result.outcome === 'not_confirmed') {
@@ -537,54 +493,23 @@ export const houseAssistantSceneRun = defineCommand({
           const firstDetail = res.result.results.find((r) => r.detail)?.detail ?? null;
           const plainMsg = plainHouseErrorLine(res.result.outcome, firstCode, 'scene');
           const detailErr = cardExecutionError(plainMsg, firstDetail);
-          if (input.conversationId) {
-            await answerAfterApproval(services, {
-              burrowId,
-              agentId,
-              approvalId,
-              postIn: input.conversationId,
-              threadRootId,
-              result: grantedResult('failed', plainMsg),
-              fallback: plainMsg,
-            });
-          }
+          await tell('failed', plainMsg);
           if (res.result.outcome === 'not_confirmed') throw new UnknownOutcomeError(detailErr);
           throw conflict(detailErr);
         }
-        if (input.conversationId) {
-          const doneLine =
-            res.result.outcome === 'partial'
-              ? `${input.title} — most controls ran, but one or more devices couldn’t be reached.`
-              : `${input.title} — done.`;
-          await answerAfterApproval(services, {
-            burrowId,
-            agentId,
-            approvalId,
-            postIn: input.conversationId,
-            threadRootId,
-            result: grantedResult('done', doneLine),
-            fallback: doneLine,
-          });
-        }
+        const doneLine =
+          res.result.outcome === 'partial'
+            ? tServer(await burrowLocale(services), 'chat.house.scenePartial', { title: input.title })
+            : `${input.title} — done.`;
+        await tell('done', doneLine);
         return res.eventIds;
       } catch (err) {
-        if (err instanceof UnknownOutcomeError || (err instanceof ApiError && err.code === 'conflict')) {
-          throw err;
+        if (!told) {
+          const code = houseActionErrorCodeOf(err);
+          const plainMsg = plainHouseErrorLine('failed', code, 'scene');
+          await tell('failed', plainMsg);
         }
-        const code = houseActionErrorCodeOf(err);
-        const plainMsg = plainHouseErrorLine('failed', code, 'scene');
-        if (input.conversationId) {
-          await answerAfterApproval(services, {
-            burrowId,
-            agentId,
-            approvalId,
-            postIn: input.conversationId,
-            threadRootId,
-            result: grantedResult('failed', plainMsg),
-            fallback: plainMsg,
-          });
-        }
-        throw conflict(plainMsg);
+        throw err;
       }
     });
 

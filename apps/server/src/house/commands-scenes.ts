@@ -18,6 +18,7 @@ import {
   HouseActionErrorCode as HouseActionErrorCodeSchema,
   type HouseActionOutcome,
   HouseActionOutcome as HouseActionOutcomeSchema,
+  HouseCapabilityId,
   type HouseClimateLimits,
   type HouseSceneAction,
   type HouseSceneActionCommand,
@@ -38,6 +39,7 @@ import {
   resolveClimateTarget,
   roomIdForAllOffSceneId,
   sceneActionFitsCapability,
+  utf8ByteLength,
   viewerCanActCapability,
   viewerCanPass,
   viewerCanSeeCapability,
@@ -70,6 +72,50 @@ import { type HouseService, houseServiceFor } from './service';
 
 const SCENE_RUN_CONCURRENCY = 6;
 const SCENE_SETTLE_CHUNK_SIZE = 200;
+/** Maximum total UTF-8 bytes of per-action `detail` text carried inside one `house.scene.run` receipt. */
+export const HOUSE_SCENE_RECEIPT_DETAIL_MAX_BYTES = 4 * 1024;
+/** Safe UTF-8 byte ceiling for one `house.scene.run` receipt (well below the 64 KiB session limit). */
+export const HOUSE_SCENE_RECEIPT_MAX_BYTES = 48 * 1024;
+
+/**
+ * Bounds total per-action `detail` text in a `house.scene.run` receipt so even a 200-control All off
+ * where every control returns a 300-character detail stays safely below the 64 KiB session message limit.
+ */
+export function boundSceneReceiptResults(
+  sceneId: string,
+  outcome: HouseSceneRunOutcome,
+  entries: readonly HouseSceneActionOutcome[],
+  detailBudgetBytes: number = HOUSE_SCENE_RECEIPT_DETAIL_MAX_BYTES,
+  maxReceiptBytes: number = HOUSE_SCENE_RECEIPT_MAX_BYTES,
+): HouseSceneActionOutcome[] {
+  let usedDetailBytes = 0;
+  const bounded: HouseSceneActionOutcome[] = entries.map((e) => {
+    const rawDetail = e.detail ? e.detail.slice(0, 300) : null;
+    if (!rawDetail) {
+      return { ...e, detail: null };
+    }
+    const cost = utf8ByteLength(JSON.stringify(rawDetail));
+    if (usedDetailBytes + cost <= detailBudgetBytes) {
+      usedDetailBytes += cost;
+      return { ...e, detail: rawDetail };
+    }
+    return { ...e, detail: null };
+  });
+
+  // Also guarantee the full serialized receipt fits under `maxReceiptBytes`.
+  if (utf8ByteLength(JSON.stringify({ sceneId, outcome, results: bounded })) > maxReceiptBytes) {
+    for (let i = bounded.length - 1; i >= 0; i--) {
+      const entry = bounded[i];
+      if (!entry || entry.detail === null) continue;
+      entry.detail = null;
+      if (utf8ByteLength(JSON.stringify({ sceneId, outcome, results: bounded })) <= maxReceiptBytes) {
+        break;
+      }
+    }
+  }
+
+  return bounded;
+}
 
 function normalizeLimits(
   limits: HouseClimateLimits | null | undefined,
@@ -470,7 +516,9 @@ async function planSceneRunForViewer(
   viewer: HouseViewer,
   sceneId: string,
   svc: HouseService,
+  onlyCapabilityIds?: readonly string[],
 ): Promise<PlannedSceneRun> {
+  const allowedCapabilities = onlyCapabilityIds ? new Set(onlyCapabilityIds) : null;
   const [house] = await db.select().from(houses).where(eq(houses.burrowId, burrowId));
   if (!house) throw notFound('House');
 
@@ -543,6 +591,7 @@ async function planSceneRunForViewer(
       const devCaps = (capsByDevice.get(dev.id) ?? []).sort((a, b) => a.position - b.position);
       for (const cap of devCaps) {
         if (steps.length >= HOUSE_ALL_OFF_MAX_ACTIONS) break;
+        if (allowedCapabilities && !allowedCapabilities.has(cap.id)) continue;
         if (!HOUSE_ALL_OFF_CAPABILITY_KINDS.has(cap.kind)) continue;
         const classification = classifyCapability({
           kind: cap.kind,
@@ -604,7 +653,16 @@ async function planSceneRunForViewer(
       }
     }
 
-    if (steps.length === 0) throw notFound('Scene');
+    if (steps.length === 0) {
+      if (allowedCapabilities) {
+        throw sceneError(
+          'conflict',
+          'unavailable',
+          'No approved devices in that scene are available right now.',
+        );
+      }
+      throw notFound('Scene');
+    }
     return { houseId: house.id, sceneId, steps };
   }
 
@@ -642,6 +700,7 @@ async function planSceneRunForViewer(
   };
 
   for (const item of sceneRow.actions) {
+    if (allowedCapabilities && !allowedCapabilities.has(item.capabilityId)) continue;
     const dev = devById.get(item.deviceId);
     const cap = capById.get(item.capabilityId);
     const src = dev ? srcById.get(dev.sourceId) : undefined;
@@ -772,6 +831,10 @@ async function planSceneRunForViewer(
       capabilityUnit,
       unavailableCode,
     });
+  }
+
+  if (steps.length === 0) {
+    deny('conflict', 'unavailable', 'A device in this scene is no longer available.');
   }
 
   return { houseId: house.id, sceneId: sceneRow.id, steps };
@@ -915,13 +978,22 @@ export const houseSceneRun = defineCommand({
   name: 'house.scene.run',
   schema: z.object({
     sceneId: HouseSceneId,
+    /** When approved via an assistant card, restrict execution strictly to these capability ids. */
+    onlyCapabilityIds: z.array(HouseCapabilityId).min(1).max(HOUSE_ALL_OFF_MAX_ACTIONS).optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseSceneRunResult> {
     const viewer = await viewerForActor(tx, ctx.burrow.id, ctx.actor.id);
     if (!viewer) throw ownerOnlyError('House is for the owner of this Whombat only.');
 
     const svc = houseServiceFor(ctx.services);
-    const planned = await planSceneRunForViewer(tx, ctx.burrow.id, viewer, input.sceneId, svc);
+    const planned = await planSceneRunForViewer(
+      tx,
+      ctx.burrow.id,
+      viewer,
+      input.sceneId,
+      svc,
+      input.onlyCapabilityIds,
+    );
 
     const scope = currentCommandScope();
     const baseRequestId = scope?.requestId ?? null;
@@ -976,6 +1048,7 @@ export const houseSceneRun = defineCommand({
     const actorId = ctx.actor.id;
     const onBehalfOf = ctx.onBehalfOf;
     const sceneId = planned.sceneId;
+    const onlyCapabilityIds = input.onlyCapabilityIds;
 
     ctx.complete(async () => {
       const runtimeSvc = houseServiceFor(services);
@@ -1004,6 +1077,7 @@ export const houseSceneRun = defineCommand({
           freshViewer,
           sceneId,
           runtimeSvc,
+          onlyCapabilityIds,
         );
         const activeViewer = freshViewer;
         const freshByKey = new Map(rechecked.steps.map((s) => [`${s.deviceId}:${s.capabilityId}`, s]));
@@ -1117,16 +1191,17 @@ export const houseSceneRun = defineCommand({
         }));
       }
 
-      const publicActions: HouseSceneActionOutcome[] = settledEntries.map((e) => ({
+      const rawPublicActions: HouseSceneActionOutcome[] = settledEntries.map((e) => ({
         actionId: e.actionId,
         deviceId: e.deviceId,
         capabilityId: e.capabilityId,
         outcome: e.outcome,
         errorCode: e.errorCode,
-        detail: e.detail,
+        detail: e.detail ? e.detail.slice(0, 300) : null,
       }));
-      result.results = publicActions;
-      result.outcome = summarizeSceneOutcome(publicActions.map((a) => a.outcome));
+      const overallOutcome = summarizeSceneOutcome(rawPublicActions.map((a) => a.outcome));
+      result.outcome = overallOutcome;
+      result.results = boundSceneReceiptResults(sceneId, overallOutcome, rawPublicActions);
 
       try {
         const allOutcomes = settledEntries.map((e) => ({
@@ -1134,7 +1209,7 @@ export const houseSceneRun = defineCommand({
           outcome: e.outcome,
           haContextId: e.haContextId,
           errorCode: e.errorCode,
-          detail: e.detail,
+          detail: e.detail ? e.detail.slice(0, 300) : null,
         }));
         const summary = {
           outcome: result.outcome,
