@@ -1,0 +1,393 @@
+/**
+ * The house's own integrations in the apps (House settings → Add a source, a setup's steps, an integration's page):
+ * names and marks, ordering, protocol gating, the words for keys the integrations send, form values, health, device
+ * removal outcomes and setup files. Pure, so web and mobile follow the same rules; the hooks are in `./react`.
+ */
+import type { BrandMarkName } from '@whombat/brand';
+import {
+  HOUSE_INTEGRATIONS,
+  HOUSE_SETUP_INLINE_FILE_MAX_BYTES,
+  type HouseDeviceRemoveOutcome,
+  type HouseIntegrationId,
+  type HouseNativeFound,
+  type HouseNativeInstanceSummary,
+  type HouseNativeIntegrationSummary,
+  type HouseSetupAnswer,
+  type HouseSetupErrorCode,
+  type HouseSetupField,
+  type HouseSetupStep,
+  type HouseSetupTurn,
+  HouseSetupTurn as HouseSetupTurnSchema,
+  type HouseSetupWords,
+} from '@whombat/core';
+import { api } from '@whombat/core/contracts';
+import { interpolate } from '@whombat/core/i18n';
+import { formatBytes } from '@whombat/core/text';
+import {
+  HOUSE_NATIVE_DEVICES_MINOR,
+  HOUSE_NATIVE_MINOR,
+  type ProtocolVersion,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
+import { houseRefusal } from '../house/index';
+import type { WhombatClient } from '../http/client';
+import { clientTree } from '../i18n/catalog';
+import { HOUSE_NATIVE_WORDS } from '../i18n/messages/houseNative';
+import { HOUSE_SETUP_WORDS } from '../i18n/messages/houseSetup';
+import type { ChunkSource } from '../session/types';
+
+/** How each integration is named and drawn: the maker's own name and real mark, the same in every language. */
+export interface HouseIntegrationMeta {
+  id: HouseIntegrationId;
+  name: string;
+  mark: BrandMarkName;
+  /** Whether the integration runs one instance per box that adds devices, for boxes that don't say so yet. */
+  single: boolean;
+}
+
+export const HOUSE_INTEGRATION_META: Readonly<Record<HouseIntegrationId, HouseIntegrationMeta>> = {
+  doorbird: { id: 'doorbird', name: 'DoorBird', mark: 'doorbird', single: false },
+  esphome: { id: 'esphome', name: 'ESPHome', mark: 'esphome', single: false },
+  homewizard: { id: 'homewizard', name: 'HomeWizard', mark: 'homewizard', single: false },
+  hue: { id: 'hue', name: 'Philips Hue', mark: 'hue', single: false },
+  knx: { id: 'knx', name: 'KNX', mark: 'knx', single: false },
+  matter: { id: 'matter', name: 'Matter', mark: 'matter', single: true },
+  motionblinds: { id: 'motionblinds', name: 'Motion Blinds', mark: 'motionblinds', single: false },
+  nibe: { id: 'nibe', name: 'Nibe', mark: 'nibe', single: false },
+  shelly: { id: 'shelly', name: 'Shelly', mark: 'shelly', single: false },
+  sonos: { id: 'sonos', name: 'Sonos', mark: 'sonos', single: false },
+  zigbee: { id: 'zigbee', name: 'Zigbee', mark: 'zigbee', single: true },
+  zwave: { id: 'zwave', name: 'Z-Wave', mark: 'zwave', single: true },
+};
+
+export function integrationName(id: HouseIntegrationId): string {
+  return HOUSE_INTEGRATION_META[id].name;
+}
+
+export function integrationMark(id: HouseIntegrationId): BrandMarkName {
+  return HOUSE_INTEGRATION_META[id].mark;
+}
+
+/** A `single` integration pairs devices to its one running instance: its page offers “Add a device”. */
+export function isSingleIntegration(
+  id: HouseIntegrationId,
+  summary?: Pick<HouseNativeIntegrationSummary, 'single'> | null,
+): boolean {
+  return summary?.single ?? HOUSE_INTEGRATION_META[id].single;
+}
+
+/** True when the box speaks the native setup ops (`house.native.*`). */
+export function houseNativeAvailable(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, HOUSE_NATIVE_MINOR);
+}
+
+/** True when the box unpairs single devices and lists an integration's own devices. */
+export function houseNativeDevicesAvailable(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, HOUSE_NATIVE_DEVICES_MINOR);
+}
+
+export interface HouseIntegrationListItem {
+  id: HouseIntegrationId;
+  name: string;
+  mark: BrandMarkName;
+  single: boolean;
+}
+
+/**
+ * Every integration Whombat can set up, by name. The box's own list decides which exist (an older box lacks a newer
+ * integration); before it answers, the app's list stands in.
+ */
+export function integrationsByName(
+  summaries?: readonly HouseNativeIntegrationSummary[] | null,
+): HouseIntegrationListItem[] {
+  const known = new Set<string>(HOUSE_INTEGRATIONS);
+  const ids = summaries ? summaries.map((s) => s.id).filter((id) => known.has(id)) : [...HOUSE_INTEGRATIONS];
+  const byId = new Map((summaries ?? []).map((s) => [s.id, s]));
+  return [...new Set(ids)]
+    .map((id) => ({
+      id,
+      name: integrationName(id),
+      mark: integrationMark(id),
+      single: isSingleIntegration(id, byId.get(id)),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+}
+
+/** What Whombat found: new things first, then by name. */
+export function foundInOrder(found: readonly HouseNativeFound[]): HouseNativeFound[] {
+  return [...found].sort((a, b) => {
+    if (a.alreadySetUp !== b.alreadySetUp) return a.alreadySetUp ? 1 : -1;
+    return (
+      a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) ||
+      integrationName(a.integration).localeCompare(integrationName(b.integration), 'en')
+    );
+  });
+}
+
+/** The words of these screens in the viewer's language. */
+export function houseNativeWords(locale?: string | null) {
+  return clientTree(locale, HOUSE_NATIVE_WORDS);
+}
+
+/**
+ * Phrases a key an integration sends (`hue.press_link`): the app's own catalog first, then the English words the
+ * integration sent with the turn (an integration newer than the app), else null so the screen can show a plain line.
+ * Never the raw key.
+ */
+export function houseSetupText(
+  key: string | null | undefined,
+  locale?: string | null,
+  words?: HouseSetupWords | null,
+  vars?: Record<string, string | number>,
+): string | null {
+  if (!key) return null;
+  const at = `${HOUSE_SETUP_WORDS.prefix}.${key}`;
+  const nl = locale?.toLowerCase().startsWith('nl');
+  const own = (nl ? HOUSE_SETUP_WORDS.nl[at] : undefined) ?? HOUSE_SETUP_WORDS.en[at];
+  const template = typeof own === 'string' ? own : (words?.[key] ?? null);
+  if (!template) return null;
+  return vars ? interpolate(template, vars) : template;
+}
+
+/** A setup step's own sentence, or the plain line that asks for what the integration needs. */
+export function stepText(
+  step: HouseSetupStep,
+  integration: HouseIntegrationId,
+  locale?: string | null,
+  words?: HouseSetupWords | null,
+): string {
+  const vars = step.kind === 'confirm' ? { title: step.title } : undefined;
+  return (
+    houseSetupText(step.stepKey, locale, words, vars) ??
+    interpolate(houseNativeWords(locale).setup.genericStep, { integration: integrationName(integration) })
+  );
+}
+
+/** A field's label, falling back to a plain “Value”. */
+export function fieldLabel(
+  field: HouseSetupField,
+  locale?: string | null,
+  words?: HouseSetupWords | null,
+): string {
+  return houseSetupText(field.labelKey, locale, words) ?? houseNativeWords(locale).setup.genericField;
+}
+
+/** A select option's label (`${labelKey}.${value}`), falling back to the value itself. */
+export function optionLabel(
+  field: HouseSetupField,
+  value: string,
+  locale?: string | null,
+  words?: HouseSetupWords | null,
+): string {
+  return houseSetupText(`${field.labelKey}.${value}`, locale, words) ?? value;
+}
+
+/** Phrases a setup error code; `hintKey` adds the integration's own advice where it has one. */
+export function setupErrorText(code: HouseSetupErrorCode, locale?: string | null): string {
+  const w = houseNativeWords(locale).error as Record<string, string>;
+  return w[code] ?? w.failed ?? '';
+}
+
+export type FormValue = string | boolean;
+
+/** Starting values of a form step: what the integration prefilled (never a secret), else empty. */
+export function initialFormValues(fields: readonly HouseSetupField[]): Record<string, FormValue> {
+  const values: Record<string, FormValue> = {};
+  for (const f of fields) {
+    if (f.kind === 'toggle') values[f.key] = typeof f.value === 'boolean' ? f.value : false;
+    else if (f.kind === 'select') {
+      const v = typeof f.value === 'string' ? f.value : undefined;
+      values[f.key] = v !== undefined && (!f.options || f.options.includes(v)) ? v : (f.options?.[0] ?? '');
+    } else if (f.kind !== 'secret' && f.value !== undefined) values[f.key] = String(f.value);
+    else values[f.key] = '';
+  }
+  return values;
+}
+
+export type FormProblem = 'required' | 'number';
+
+/** What keeps a form step from continuing, per field; fields to copy (read only) never do. */
+export function formProblems(
+  fields: readonly HouseSetupField[],
+  values: Readonly<Record<string, FormValue>>,
+): Record<string, FormProblem> {
+  const out: Record<string, FormProblem> = {};
+  for (const f of fields) {
+    if (f.readOnly || f.kind === 'toggle') continue;
+    const raw = values[f.key];
+    const text = typeof raw === 'string' ? raw.trim() : '';
+    if (!text) {
+      if (!f.optional) out[f.key] = 'required';
+      continue;
+    }
+    if (f.kind === 'number' && !Number.isFinite(Number(text))) out[f.key] = 'number';
+  }
+  return out;
+}
+
+/** The answer to a form step: read-only fields and empty optional fields stay out. */
+export function formAnswer(
+  fields: readonly HouseSetupField[],
+  values: Readonly<Record<string, FormValue>>,
+): Extract<HouseSetupAnswer, { kind: 'form' }> {
+  const out: Record<string, string | number | boolean> = {};
+  for (const f of fields) {
+    if (f.readOnly) continue;
+    const raw = values[f.key];
+    if (f.kind === 'toggle') {
+      out[f.key] = Boolean(raw);
+      continue;
+    }
+    const text = typeof raw === 'string' ? raw.trim() : '';
+    if (!text && f.optional) continue;
+    out[f.key] = f.kind === 'number' ? Number(text) : text;
+  }
+  return { kind: 'form', values: out };
+}
+
+/** `0:42` or `2:05` for the time a button press or a pairing window has left. */
+export function formatCountdown(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Whether a file's name fits a file step's `accept` (`.knxproj`, `.csv`; a MIME type or `*` takes anything). */
+export function fileAccepted(name: string, accept: readonly string[]): boolean {
+  const lower = name.toLowerCase();
+  return (
+    accept.length === 0 ||
+    accept.some((raw) => {
+      const p = raw.trim().toLowerCase();
+      return !p.startsWith('.') || lower.endsWith(p);
+    })
+  );
+}
+
+export type FileProblem = 'empty' | 'too_large' | 'wrong_type';
+
+/** What's wrong with a picked file for this step, or null. */
+export function fileProblem(
+  file: { name: string; size: number },
+  step: Extract<HouseSetupStep, { kind: 'file' }>,
+): FileProblem | null {
+  if (file.size <= 0) return 'empty';
+  if (!fileAccepted(file.name, step.accept)) return 'wrong_type';
+  if (file.size > step.maxBytes) return 'too_large';
+  return null;
+}
+
+/** The step's accepted types and size as the person reads them (`.knxproj, .xml`, `64 MB`). */
+export function fileLimits(step: Extract<HouseSetupStep, { kind: 'file' }>, locale?: string | null) {
+  return { types: step.accept.join(', '), size: formatBytes(step.maxBytes, locale ?? undefined) };
+}
+
+export type HouseNativeHealth = 'answering' | 'auth_revoked' | 'not_answering' | 'off';
+
+/** An instance's health for its page and its row: off, answering, refused the key (set up again) or not answering. */
+export function instanceHealth(
+  instance: Pick<HouseNativeInstanceSummary, 'enabled' | 'answering' | 'reason'>,
+): HouseNativeHealth {
+  if (!instance.enabled) return 'off';
+  if (instance.answering) return 'answering';
+  return instance.reason === 'auth_revoked' ? 'auth_revoked' : 'not_answering';
+}
+
+/** The health word: “Answering”, “Not answering”, “The key was refused: set it up again”, “Switched off”. */
+export function instanceHealthText(health: HouseNativeHealth, locale?: string | null): string {
+  const w = houseNativeWords(locale).instance;
+  switch (health) {
+    case 'answering':
+      return w.answering;
+    case 'auth_revoked':
+      return w.authRevoked;
+    case 'off':
+      return w.off;
+    default:
+      return w.notAnswering;
+  }
+}
+
+/** What the person reads after removing one device. `forgotten` tells them to reset the device too. */
+export function deviceRemoveText(
+  result: { outcome: HouseDeviceRemoveOutcome; detail: string | null },
+  names: { device: string; integration: HouseIntegrationId },
+  locale?: string | null,
+): string {
+  const w = houseNativeWords(locale).instance;
+  const vars = { name: names.device, integration: integrationName(names.integration) };
+  if (result.outcome === 'unpaired') return interpolate(w.unpaired, vars);
+  if (result.outcome === 'forgotten') return interpolate(w.forgotten, vars);
+  const reason = result.detail?.trim();
+  return reason ? interpolate(w.refused, { ...vars, reason }) : interpolate(w.refusedNoReason, vars);
+}
+
+/** The house service is still starting (the first Add a source on a box): wait and ask again, it's no error. */
+export function houseServiceStarting(err: unknown): boolean {
+  return houseRefusal(err)?.code === 'house_service_unavailable';
+}
+
+/** The box can't take native setups until the next update (release gate). */
+export function houseNativeGateClosed(err: unknown): boolean {
+  return houseRefusal(err)?.code === 'release_gate_closed';
+}
+
+/** A setup that expired or that the house service forgot (a restart). */
+export function setupGone(err: unknown): boolean {
+  return houseRefusal(err)?.code === 'setup_not_found';
+}
+
+/** Base64 without `Buffer`, for the browser and React Native alike. */
+export function toBase64(bytes: Uint8Array): string {
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i] ?? 0;
+    const b1 = bytes[i + 1] ?? 0;
+    const b2 = bytes[i + 2] ?? 0;
+    const n = (b0 << 16) | (b1 << 8) | b2;
+    out += abc[(n >> 18) & 63];
+    out += abc[(n >> 12) & 63];
+    out += i + 1 < bytes.length ? abc[(n >> 6) & 63] : '=';
+    out += i + 2 < bytes.length ? abc[n & 63] : '=';
+  }
+  return out;
+}
+
+export interface SendSetupFileInput {
+  client: WhombatClient;
+  burrow: string;
+  setupId: string;
+  file: ChunkSource;
+  onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Sends a file step's file: small files inside `house.native.setupContinue`, larger ones over the session's
+ * `house-setup-file` upload stream (the server forwards it to the integration and answers with the next turn).
+ */
+export async function sendSetupFile(input: SendSetupFileInput): Promise<HouseSetupTurn> {
+  const { client, burrow, setupId, file, onProgress, signal } = input;
+  if (file.size > HOUSE_SETUP_INLINE_FILE_MAX_BYTES) {
+    const done = await client.session.upload(
+      { type: 'house-setup-file', burrow, setupId, name: file.name },
+      file,
+      {
+        ...(signal ? { signal } : {}),
+        onProgress: (p) => {
+          if (p.total > 0) onProgress?.(Math.min(1, p.sent / p.total));
+        },
+      },
+    );
+    return HouseSetupTurnSchema.parse((done as { turn?: unknown } | null)?.turn);
+  }
+  const bytes = await file.read(0, file.size);
+  const res = await client.request(api.house['native.setupContinue'], {
+    params: { burrow },
+    body: { setupId, answer: { kind: 'file', name: file.name, contentBase64: toBase64(bytes) } },
+    ...(signal ? { signal } : {}),
+  });
+  if (res.status !== 'ok') throw new Error(res.status === 'blocked' ? res.message : 'setup_continue_failed');
+  onProgress?.(1);
+  return res.data;
+}
