@@ -47,12 +47,11 @@ export function inferDeviceClass(reg: Pick<NibeRegister, 'unit' | 'title'>): str
 }
 
 /**
- * Writable registers map to owner settings only when the export defines explicit bounds or discrete options.
- * Unbounded writable rows stay read-only so Whombat never writes outside a documented safe range.
+ * Writable registers map to owner settings only when the export defines explicit Min/Max bounds.
+ * Rows without Min/Max stay read-only so Whombat never invents a writable range from Info text alone.
  */
 export function isWritableOwnerSetting(reg: NibeRegister): boolean {
   if (!reg.writable) return false;
-  if (reg.options && reg.options.length >= 2) return true;
   return reg.rawMin !== null && reg.rawMax !== null && reg.rawMin < reg.rawMax;
 }
 
@@ -233,8 +232,11 @@ export function rawToCapabilityState(
   const lastChanged = new Date(nowMs).toISOString();
   const deviceClass = inferDeviceClass(reg);
   const isTemp = deviceClass === 'temperature';
+  const writableSetting = isWritableOwnerSetting(reg);
+  const sentinelAllowedBySettingBounds =
+    writableSetting && reg.rawMin !== null && reg.rawMax !== null && raw >= reg.rawMin && raw <= reg.rawMax;
 
-  if (isDisconnectedSentinel(raw, reg.size, isTemp)) {
+  if (!sentinelAllowedBySettingBounds && isDisconnectedSentinel(raw, reg.size)) {
     return {
       available: false,
       stale,

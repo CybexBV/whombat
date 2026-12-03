@@ -10,7 +10,13 @@ import type {
 } from '../integration.js';
 import { buildNibeDevice, rawToCapabilityState, validateSettingWrite } from './mapping.js';
 import { ModbusError, ModbusTcpClient, type TcpConnector } from './modbus.js';
-import { type NibeDataEntry, NibeGwClient, NibeGwError, type UdpSocketFactory } from './nibegw.js';
+import {
+  type HostResolver,
+  type NibeDataEntry,
+  NibeGwClient,
+  NibeGwError,
+  type UdpSocketFactory,
+} from './nibegw.js';
 import {
   MODBUS_DEFAULT_TIMEOUT_MS,
   NIBEGW_DEFAULT_REQUEST_GAP_MS,
@@ -21,19 +27,29 @@ import {
   type NibeRegister,
   registerKey,
 } from './schema.js';
-import { decodeModbusWords, decodeRawUnsigned32, encodeModbusWords, wordsForSize } from './value.js';
+import {
+  decodeModbusWords,
+  decodeNibeGwRaw32,
+  decodeRawUnsigned32,
+  encodeModbusWords,
+  wordsForSize,
+} from './value.js';
 
 export interface NibeRuntimeDeps {
   udpSocketFactory?: UdpSocketFactory;
   tcpConnector?: TcpConnector;
+  resolveHost?: HostResolver;
   requestTimeoutMs?: number;
   requestGapMs?: number;
   reconnectBaseMs?: number;
   reconnectMaxMs?: number;
+  /** Consecutive Modbus TCP read timeouts or transport failures before dropping the socket and health. */
+  maxConsecutiveFailures?: number;
 }
 
 const DEFAULT_RECONNECT_BASE_MS = 2_000;
 const DEFAULT_RECONNECT_MAX_MS = 30_000;
+const DEFAULT_MAX_CONSECUTIVE_FAILURES = 3;
 
 interface CancellableSleeper {
   sleep(ms: number): Promise<boolean>;
@@ -117,9 +133,8 @@ async function startNibeGwInstance(
     events.health(next);
   };
 
-  const applyRawReading = (reg: NibeRegister, rawUnsigned32: number) => {
+  const applyDecodedRaw = (reg: NibeRegister, raw: number) => {
     if (stopped) return;
-    const raw = decodeRawUnsigned32(rawUnsigned32, reg.size);
     const key = registerKey('nibegw', reg);
     const state = rawToCapabilityState(reg, raw, ctx.now(), false);
     states.set(key, state);
@@ -137,15 +152,17 @@ async function startNibeGwInstance(
       const reg = regById.get(e.id);
       if (!reg) continue;
       if (reg.size === 's32' || reg.size === 'u32') {
-        const high = byId.get(reg.id + 1);
-        // Only apply a 32-bit register from 0x68 when both low and high words arrived; otherwise let 0x69 read all 4 bytes.
-        if (high === undefined) continue;
+        const nextWord = byId.get(reg.id + 1);
+        // Only apply a 32-bit register from 0x68 when both consecutive words arrived; otherwise let 0x69 read all 4 bytes.
+        if (nextWord === undefined) continue;
         pushedIds.add(reg.id);
-        const combined = (((high & 0xffff) << 16) | (e.raw16 & 0xffff)) >>> 0;
-        applyRawReading(reg, combined);
+        const combined = config.wordSwap
+          ? (((e.raw16 & 0xffff) << 16) | (nextWord & 0xffff)) >>> 0
+          : (((nextWord & 0xffff) << 16) | (e.raw16 & 0xffff)) >>> 0;
+        applyDecodedRaw(reg, decodeRawUnsigned32(combined, reg.size));
       } else {
         pushedIds.add(reg.id);
-        applyRawReading(reg, e.raw16);
+        applyDecodedRaw(reg, decodeRawUnsigned32(e.raw16, reg.size));
       }
     }
   };
@@ -157,6 +174,7 @@ async function startNibeGwInstance(
     writePort: config.writePort,
     ctx,
     socketFactory: deps.udpSocketFactory,
+    resolveHost: deps.resolveHost,
     onValidFrame: () => {
       lastFrameAt = ctx.now();
       setHealth(true);
@@ -184,7 +202,7 @@ async function startNibeGwInstance(
         try {
           const raw32 = await client.readRegister(reg.id, requestTimeoutMs);
           if (stopped) break;
-          applyRawReading(reg, raw32);
+          applyDecodedRaw(reg, decodeNibeGwRaw32(raw32, reg.size, config.wordSwap));
         } catch (err) {
           if (stopped) break;
           ctx.log.warn('NibeGW register read failed', {
@@ -260,11 +278,7 @@ async function startNibeGwInstance(
       try {
         const reply = await client.writeRegister(reg.id, checked.raw, reg.size, requestTimeoutMs);
         if (!reply.accepted) {
-          return {
-            outcome: 'failed',
-            errorCode: 'refused',
-            detail: `Heat pump rejected write (code ${reply.code}).`,
-          };
+          return { outcome: 'failed', errorCode: 'refused', detail: null };
         }
         const updated = rawToCapabilityState(reg, checked.raw, ctx.now(), false);
         states.set(req.capabilityKey, updated);
@@ -277,7 +291,7 @@ async function startNibeGwInstance(
         return {
           outcome: 'failed',
           errorCode: 'not_reached',
-          detail: err instanceof Error ? err.message : null,
+          detail: err instanceof NibeGwError && err.reason === 'send_failed' ? err.message || null : null,
         };
       }
     },
@@ -303,12 +317,14 @@ async function startModbusTcpInstance(
   const requestTimeoutMs = deps.requestTimeoutMs ?? MODBUS_DEFAULT_TIMEOUT_MS;
   const reconnectBaseMs = deps.reconnectBaseMs ?? DEFAULT_RECONNECT_BASE_MS;
   const reconnectMaxMs = deps.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS;
+  const maxConsecutiveFailures = Math.max(1, deps.maxConsecutiveFailures ?? DEFAULT_MAX_CONSECUTIVE_FAILURES);
 
   let client: ModbusTcpClient | null = null;
   let answering = false;
   let hasReportedHealth = false;
   let stopped = false;
   let backoffMs = reconnectBaseMs;
+  let consecutiveFailures = 0;
 
   const setHealth = (next: boolean) => {
     if (stopped) return;
@@ -318,11 +334,15 @@ async function startModbusTcpInstance(
     events.health(next);
   };
 
-  const dropConnection = () => {
+  const closeClient = () => {
     if (client) {
       client.close();
       client = null;
     }
+  };
+
+  const dropConnection = () => {
+    closeClient();
     setHealth(false);
   };
 
@@ -361,7 +381,7 @@ async function startModbusTcpInstance(
   const readOneRegister = async (
     conn: ModbusTcpClient,
     reg: NibeRegister,
-  ): Promise<'ok' | 'exception' | 'down'> => {
+  ): Promise<'ok' | 'exception' | 'timeout' | 'closed'> => {
     const key = registerKey('modbus_tcp', reg);
     try {
       let raw: number;
@@ -370,7 +390,7 @@ async function startModbusTcpInstance(
         raw = bits[0] ? 1 : 0;
       } else {
         const words = await conn.read(reg.registerType, reg.id, wordsForSize(reg.size));
-        raw = decodeModbusWords(words, reg.size, config.wordOrder);
+        raw = decodeModbusWords(words, reg.size, config.readWordOrder);
       }
       if (stopped) return 'ok';
       const state = rawToCapabilityState(reg, raw, ctx.now(), false);
@@ -378,7 +398,7 @@ async function startModbusTcpInstance(
       events.state(config.deviceKey, key, state);
       return 'ok';
     } catch (err) {
-      if (stopped) return 'down';
+      if (stopped) return 'closed';
       if (err instanceof ModbusError && err.reason === 'exception') {
         // One unsupported or invalid register proves the pump is reachable; keep polling the rest.
         ctx.log.warn('Nibe Modbus register exception', {
@@ -396,11 +416,18 @@ async function startModbusTcpInstance(
         events.state(config.deviceKey, key, unavailable);
         return 'exception';
       }
+      if (err instanceof ModbusError && err.reason === 'timeout') {
+        ctx.log.warn('Nibe Modbus TCP register read timed out', {
+          register: reg.id,
+          table: reg.registerType,
+        });
+        return 'timeout';
+      }
       ctx.log.warn('Nibe Modbus TCP poll failed', {
         register: reg.id,
         error: err instanceof Error ? err.message : String(err),
       });
-      return 'down';
+      return 'closed';
     }
   };
 
@@ -416,8 +443,8 @@ async function startModbusTcpInstance(
         continue;
       }
 
-      let failedTransport = false;
-      let anyReply = false;
+      let dropped = false;
+      let reconnectImmediately = false;
 
       for (let i = 0; i < config.registers.length; i++) {
         if (stopped) break;
@@ -425,13 +452,28 @@ async function startModbusTcpInstance(
         if (!reg) continue;
         const res = await readOneRegister(conn, reg);
         if (stopped) break;
-        if (res === 'down') {
-          failedTransport = true;
+
+        if (res === 'ok' || res === 'exception') {
+          consecutiveFailures = 0;
+          setHealth(true);
+          backoffMs = reconnectBaseMs;
+        } else if (res === 'timeout') {
+          consecutiveFailures++;
+          if (consecutiveFailures >= maxConsecutiveFailures) {
+            dropped = true;
+            break;
+          }
+        } else {
+          // Socket closed/broken: close our handle and reconnect (without flapping health unless connect fails or threshold hits).
+          closeClient();
+          consecutiveFailures++;
+          if (consecutiveFailures >= maxConsecutiveFailures) {
+            dropped = true;
+          } else {
+            reconnectImmediately = true;
+          }
           break;
         }
-        anyReply = true;
-        setHealth(true);
-        backoffMs = reconnectBaseMs;
 
         if (i + 1 < config.registers.length) {
           const keepGoing = await sleeper.sleep(config.registerDelayMs);
@@ -440,12 +482,15 @@ async function startModbusTcpInstance(
       }
 
       if (stopped) break;
-      if (failedTransport || !anyReply) {
+      if (dropped) {
         dropConnection();
         const wait = backoffMs;
         backoffMs = Math.min(reconnectMaxMs, backoffMs * 2);
         const keepGoing = await sleeper.sleep(wait);
         if (!keepGoing) break;
+        continue;
+      }
+      if (reconnectImmediately) {
         continue;
       }
 
@@ -462,10 +507,7 @@ async function startModbusTcpInstance(
     stopped = true;
     ctx.signal.removeEventListener('abort', onAbort);
     sleeper.cancelAll();
-    if (client) {
-      client.close();
-      client = null;
-    }
+    closeClient();
   };
 
   const onAbort = () => {
@@ -509,7 +551,7 @@ async function startModbusTcpInstance(
         if (reg.registerType === 'coil') {
           await activeClient.writeSingleCoil(reg.id, checked.raw !== 0);
         } else if (reg.registerType === 'holding') {
-          const words = encodeModbusWords(checked.raw, reg.size, config.wordOrder);
+          const words = encodeModbusWords(checked.raw, reg.size, config.writeWordOrder);
           if (words.length === 1) {
             await activeClient.writeSingleRegister(reg.id, words[0] ?? 0);
           } else {
@@ -529,7 +571,7 @@ async function startModbusTcpInstance(
             return {
               outcome: 'failed',
               errorCode: modbusExceptionActionCode(err.code),
-              detail: err.message,
+              detail: err.message || null,
             };
           }
           if (err.reason === 'timeout' || err.reason === 'closed') {
@@ -537,19 +579,19 @@ async function startModbusTcpInstance(
             return {
               outcome: 'not_confirmed',
               errorCode: 'not_confirmed',
-              detail: err.message,
+              detail: null,
             };
           }
           return {
             outcome: 'failed',
             errorCode: 'not_reached',
-            detail: err.message,
+            detail: err.reason === 'unreachable' ? err.message || null : null,
           };
         }
         return {
           outcome: 'failed',
           errorCode: 'failed',
-          detail: err instanceof Error ? err.message : null,
+          detail: null,
         };
       }
     },

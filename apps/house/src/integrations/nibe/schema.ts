@@ -61,8 +61,6 @@ export const MODBUS_DEFAULT_TIMEOUT_MS = 3_000;
 export const NIBE_CSV_MAX_BYTES = 8 * 1024 * 1024;
 export const NIBE_MAX_SETUP_CHOICES = 2_000;
 
-const PortSchema = z.number().int().min(1).max(65535);
-
 const BaseConfigFields = {
   deviceKey: z.string().min(1).max(200),
   name: z.string().min(1).max(120),
@@ -74,9 +72,12 @@ const BaseConfigFields = {
 export const NibeGwConfig = z.object({
   ...BaseConfigFields,
   transport: z.literal('nibegw'),
-  listenPort: PortSchema.default(NIBEGW_DEFAULT_LISTEN_PORT),
-  readPort: PortSchema.default(NIBEGW_DEFAULT_READ_PORT),
-  writePort: PortSchema.default(NIBEGW_DEFAULT_WRITE_PORT),
+  // Ports are constrained to those opened by the house firewall in `network`.
+  listenPort: z.literal(NIBEGW_DEFAULT_LISTEN_PORT).default(NIBEGW_DEFAULT_LISTEN_PORT),
+  readPort: z.literal(NIBEGW_DEFAULT_READ_PORT).default(NIBEGW_DEFAULT_READ_PORT),
+  writePort: z.literal(NIBEGW_DEFAULT_WRITE_PORT).default(NIBEGW_DEFAULT_WRITE_PORT),
+  /** True when the F-series pump's MODBUS40 Word Swap setting (register 48852) is enabled. */
+  wordSwap: z.boolean().default(false),
   pollIntervalMs: z.number().int().min(5_000).max(300_000).default(NIBEGW_DEFAULT_POLL_INTERVAL_MS),
   staleAfterMs: z.number().int().min(10_000).max(600_000).default(NIBEGW_DEFAULT_STALE_AFTER_MS),
 });
@@ -85,9 +86,12 @@ export type NibeGwConfig = z.infer<typeof NibeGwConfig>;
 export const NibeModbusTcpConfig = z.object({
   ...BaseConfigFields,
   transport: z.literal('modbus_tcp'),
-  port: PortSchema.default(MODBUS_DEFAULT_PORT),
+  port: z.literal(MODBUS_DEFAULT_PORT).default(MODBUS_DEFAULT_PORT),
   unitId: z.number().int().min(0).max(255).default(MODBUS_DEFAULT_UNIT_ID),
-  wordOrder: NibeWordOrder.default('high_first'),
+  /** S-series 32-bit Modbus TCP reads return the low word first by default. */
+  readWordOrder: NibeWordOrder.default('low_first'),
+  /** S-series 32-bit Modbus TCP writes expect the high word first by default. */
+  writeWordOrder: NibeWordOrder.default('high_first'),
   pollIntervalMs: z.number().int().min(5_000).max(300_000).default(MODBUS_DEFAULT_POLL_INTERVAL_MS),
   /** Minimum gap between Modbus TCP register requests so polling stays at a few registers per second at most. */
   registerDelayMs: z.number().int().min(100).max(5_000).default(MODBUS_DEFAULT_REGISTER_DELAY_MS),

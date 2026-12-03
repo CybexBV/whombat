@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeContext } from '../testing.js';
 import {
   buildIncomingNibeGwFrame,
+  createNodeUdpSocket,
   encodeNibeChecksum,
   encodeNibeGwReadRequest,
   encodeNibeGwWriteRequest,
@@ -57,62 +58,73 @@ function makeFakeUdpSocket() {
 
 describe('NibeGW frame codec', () => {
   it('encodes 0x69 read requests and 0x6B write requests with documented XOR checksum', () => {
-    // Register 40004 = 0x9C44 -> LE: 0x44, 0x9C
     const read = encodeNibeGwReadRequest(40004);
     expect([...read]).toEqual([0xc0, 0x69, 0x02, 0x44, 0x9c, 0xc0 ^ 0x69 ^ 0x02 ^ 0x44 ^ 0x9c]);
 
-    // Register 47011 = 0xB7A3 -> LE: 0xA3, 0xB7; value -2 (s8) -> 0xFFFFFFFE LE
     const write = encodeNibeGwWriteRequest(47011, -2, 's8');
     expect([...write.subarray(0, 9)]).toEqual([0xc0, 0x6b, 0x06, 0xa3, 0xb7, 0xfe, 0xff, 0xff, 0xff]);
     expect(write[9]).toBe(encodeNibeChecksum(write, 0, 9));
   });
 
   it('substitutes 0x5C checksum with 0xC5 and rejects false 0xC5 matches', () => {
-    // Find a register whose read-request XOR evaluates to 0x5C:
-    // 0xC0 ^ 0x69 ^ 0x02 = 0xAB. We want 0xAB ^ lo ^ hi = 0x5C => lo ^ hi = 0xF7 (e.g. lo=0xF7, hi=0x00 => reg 247)
     const read5c = encodeNibeGwReadRequest(247);
     expect(read5c[5]).toBe(NIBE_CHECKSUM_ESCAPE);
 
     expect(verifyNibeChecksum(0x5c, 0xc5)).toBe(true);
     expect(verifyNibeChecksum(0x5c, 0x5c)).toBe(true);
-    // Strict AND rule: 0xC5 is ONLY valid when calculated is 0x5C (or 0xC5 itself).
     expect(verifyNibeChecksum(0x12, 0xc5)).toBe(false);
     expect(verifyNibeChecksum(0xc5, 0xc5)).toBe(true);
   });
 
-  it('parses 0x68 data frames, skips 0xFFFF padding, and unescapes 0x5C 0x5C bytes', () => {
-    // Entry 1: reg 40004 (0x9C44) = 0x005C (92 => 9.2 °C, contains 0x5C!)
-    // Entry 2: padding 0xFFFF
-    const payload = Uint8Array.from([0x44, 0x9c, 0x5c, 0x00, 0xff, 0xff, 0x00, 0x00]);
-    const escaped = buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, payload, { escape: true });
-    // Payload had one 0x5C, so escaped wire frame is 1 byte longer than 6 + payload.length.
-    expect(escaped.length).toBe(6 + payload.length + 1);
+  it('parses wire-escaped 0x68 and 0x6A frames containing 0x5C (outdoor 9.2 °C) without shifting', () => {
+    // Bus wire model: payload has 0x5C doubled, LEN counts the doubled wire bytes, and CHK XORs the wire bytes.
+    // Entry 1: reg 40004 (0x9C44) = 0x005C (92 => 9.2 °C)
+    // Entry 2: reg 40008 (0x9C48) = 0x016D (365 => 36.5 °C)
+    // Entry 3: padding 0xFFFF
+    const logical = Uint8Array.from([0x44, 0x9c, 0x5c, 0x00, 0x48, 0x9c, 0x6d, 0x01, 0xff, 0xff, 0x00, 0x00]);
+    const wire = buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, logical);
+    // One 0x5C byte doubled -> wire payload is 13 bytes (not 12), LEN byte equals 13.
+    expect(wire[4]).toBe(logical.length + 1);
+    expect(wire.length).toBe(6 + logical.length + 1);
 
-    const parsed = parseNibeGwFrame(escaped);
-    expect(parsed).toEqual({
+    expect(parseNibeGwFrame(wire)).toEqual({
       kind: 'data',
       addr: NIBE_MODBUS40_ADDR,
-      entries: [{ id: 40004, raw16: 0x005c }],
+      entries: [
+        { id: 40004, raw16: 92 },
+        { id: 40008, raw16: 365 },
+      ],
     });
 
-    // Also accepts already-unescaped UDP frames from ESPHome/classic gateways.
-    const unescaped = buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, payload, { escape: false });
-    expect(parseNibeGwFrame(unescaped)).toEqual(parsed);
-  });
-
-  it('parses 0x6A read response, 0x6C write response and 0x6D product info', () => {
-    const readResp = buildIncomingNibeGwFrame(
+    // Same wire-length doubling on a 0x6A read reply containing 0x005C (and double 0x5C5C).
+    const readResp5c = buildIncomingNibeGwFrame(
       NIBE_MODBUS40_ADDR,
       NIBE_CMD_READ_RESP,
-      Uint8Array.from([0x44, 0x9c, 0xd7, 0x00, 0x00, 0x00]),
+      Uint8Array.from([0x44, 0x9c, 0x5c, 0x00, 0x00, 0x00]),
     );
-    expect(parseNibeGwFrame(readResp)).toEqual({
+    expect(readResp5c[4]).toBe(7);
+    expect(parseNibeGwFrame(readResp5c)).toEqual({
       kind: 'read_response',
       addr: NIBE_MODBUS40_ADDR,
       id: 40004,
-      raw32: 215,
+      raw32: 0x005c,
     });
 
+    const readResp5c5c = buildIncomingNibeGwFrame(
+      NIBE_MODBUS40_ADDR,
+      NIBE_CMD_READ_RESP,
+      Uint8Array.from([0x44, 0x9c, 0x5c, 0x5c, 0x00, 0x00]),
+    );
+    expect(readResp5c5c[4]).toBe(8);
+    expect(parseNibeGwFrame(readResp5c5c)).toEqual({
+      kind: 'read_response',
+      addr: NIBE_MODBUS40_ADDR,
+      id: 40004,
+      raw32: 0x5c5c,
+    });
+  });
+
+  it('parses 0x6C write responses and 0x6D product info', () => {
     const writeOk = buildIncomingNibeGwFrame(
       NIBE_MODBUS40_ADDR,
       NIBE_CMD_WRITE_RESP,
@@ -165,43 +177,123 @@ describe('NibeGW frame codec', () => {
   });
 });
 
-describe('NibeGwClient', () => {
-  it('sends reads and writes to their respective ports and times out cleanly on fake clock', async () => {
+describe('NibeGwClient security, cooldown and socket binding', () => {
+  it('binds production UDP socket exclusively so a second socket on the same port fails with EADDRINUSE', async () => {
+    const first = createNodeUdpSocket();
+    const second = createNodeUdpSocket();
+    try {
+      await first.bind(0);
+      const port = first.localPort?.();
+      expect(port).toBeGreaterThan(0);
+      await expect(second.bind(port ?? 0)).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    } finally {
+      await second.close();
+      await first.close();
+    }
+  });
+
+  it('resolves gateway hostname once and drops datagrams from any other sender IP', async () => {
+    const ctx = fakeContext();
+    const fake = makeFakeUdpSocket();
+    let resolveCalls = 0;
+    const seenData: number[] = [];
+
+    const client = await NibeGwClient.open({
+      host: 'nibegw.example.com',
+      listenPort: 9999,
+      readPort: 9999,
+      writePort: 10000,
+      ctx,
+      socketFactory: () => fake.socket,
+      resolveHost: async (host) => {
+        resolveCalls++;
+        expect(host).toBe('nibegw.example.com');
+        return ['192.0.2.20'];
+      },
+      onData: (entries) => {
+        for (const e of entries) seenData.push(e.raw16);
+      },
+    });
+    expect(resolveCalls).toBe(1);
+
+    // Spoofed 0x68 data frame from another LAN host must be dropped.
+    fake.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, Uint8Array.from([0x44, 0x9c, 0x99, 0x09])),
+      '192.0.2.99',
+    );
+    expect(seenData).toEqual([]);
+
+    // Real gateway frame is accepted.
+    fake.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, Uint8Array.from([0x44, 0x9c, 0xd7, 0x00])),
+      '192.0.2.20',
+    );
+    expect(seenData).toEqual([215]);
+
+    // Spoofed 0x6C write confirmation from another IP must NOT confirm a pending write.
+    const writeP = client.writeRegister(47011, 2, 's8', 2_000);
+    await Promise.resolve();
+    expect(fake.sent[0]?.host).toBe('192.0.2.20');
+    fake.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '192.0.2.99',
+    );
+    // Real gateway rejects the write (0x00): write must receive false, not spoofed true.
+    fake.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x00])),
+      '192.0.2.20',
+    );
+    expect(await writeP).toEqual({ accepted: false, code: 0 });
+
+    await client.close();
+  });
+
+  it('enforces a full cooldown after a write timeout so a late 0x6C cannot confirm the next write', async () => {
     const ctx = fakeContext();
     const fake = makeFakeUdpSocket();
     const client = await NibeGwClient.open({
       host: '192.0.2.20',
       listenPort: 9999,
-      readPort: 10000,
-      writePort: 10001,
+      readPort: 9999,
+      writePort: 10000,
       ctx,
       socketFactory: () => fake.socket,
     });
 
-    expect(fake.boundPort).toBe(9999);
-
-    const readPromise = client.readRegister(40004, 3_000);
+    // Write #1 times out after 2,000 ms.
+    const write1 = client.writeRegister(47011, 1, 's8', 2_000);
     await Promise.resolve();
     expect(fake.sent).toHaveLength(1);
-    expect(fake.sent[0]?.port).toBe(10000);
+    ctx.advance(2_000);
+    await expect(write1).rejects.toMatchObject({ reason: 'timeout' });
+    await expect(write1).rejects.toBeInstanceOf(NibeGwError);
 
+    // Start Write #2 immediately: it must wait one more timeout window (2,000 ms) before sending 0x6B.
+    const write2 = client.writeRegister(47011, 2, 's8', 2_000);
+    await Promise.resolve();
+    expect(fake.sent).toHaveLength(1);
+
+    // Late 0x6C 0x01 from Write #1 arrives during cooldown (+500 ms): must be ignored!
+    ctx.advance(500);
     fake.emit(
-      buildIncomingNibeGwFrame(
-        NIBE_MODBUS40_ADDR,
-        NIBE_CMD_READ_RESP,
-        Uint8Array.from([0x44, 0x9c, 0x10, 0x01, 0x00, 0x00]),
-      ),
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '192.0.2.20',
     );
-    expect(await readPromise).toBe(0x0110);
+    await Promise.resolve();
+    expect(fake.sent).toHaveLength(1);
 
-    const writePromise = client.writeRegister(47011, 2, 's8', 3_000);
+    // After the remaining 1,500 ms cooldown elapses, Write #2 is sent.
+    ctx.advance(1_500);
     await Promise.resolve();
     expect(fake.sent).toHaveLength(2);
-    expect(fake.sent[1]?.port).toBe(10001);
+    expect(fake.sent[1]?.port).toBe(10000);
 
-    ctx.advance(3_000);
-    await expect(writePromise).rejects.toMatchObject({ reason: 'timeout' });
-    await expect(writePromise).rejects.toBeInstanceOf(NibeGwError);
+    // Write #2's actual 0x6C 0x00 rejection settles Write #2 accurately.
+    fake.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x00])),
+      '192.0.2.20',
+    );
+    expect(await write2).toEqual({ accepted: false, code: 0 });
 
     await client.close();
     expect(fake.closed).toBe(true);

@@ -45,6 +45,19 @@ export function decodeRawUnsigned32(rawUnsigned: number, size: NibeValueSize): n
   }
 }
 
+/**
+ * Decodes a 32-bit unsigned payload from a NibeGW 0x6A read reply, applying the F-series MODBUS40
+ * Word Swap setting (register 48852) to 32-bit values when enabled.
+ */
+export function decodeNibeGwRaw32(rawUnsigned: number, size: NibeValueSize, wordSwap = false): number {
+  const u32 = rawUnsigned >>> 0;
+  if (wordSwap && (size === 's32' || size === 'u32')) {
+    const swapped = (((u32 & 0xffff) << 16) | ((u32 >>> 16) & 0xffff)) >>> 0;
+    return decodeRawUnsigned32(swapped, size);
+  }
+  return decodeRawUnsigned32(u32, size);
+}
+
 /** Encodes a signed/unsigned raw register value as an unsigned 32-bit two's-complement bit pattern. */
 export function encodeRawToUnsigned32(raw: number, size: NibeValueSize): number {
   if (!fitsSize(raw, size)) {
@@ -57,7 +70,7 @@ export function encodeRawToUnsigned32(raw: number, size: NibeValueSize): number 
 export function decodeModbusWords(
   words: readonly number[],
   size: NibeValueSize,
-  wordOrder: NibeWordOrder = 'high_first',
+  wordOrder: NibeWordOrder = 'low_first',
 ): number {
   const needed = wordsForSize(size);
   if (words.length < needed) {
@@ -110,9 +123,23 @@ export function unscaleValue(scaled: number, factor: number): number {
 }
 
 /**
- * Nibe F-series and S-series pumps report -32768 (0x8000) on s16 temperature sensors when the probe is
- * uninstalled or disconnected (commonly optional room or auxiliary sensors such as BT50).
+ * Documented Nibe "sensor not connected / unavailable" sentinel values by integer type:
+ * s8 -> -128 (0x80), s16 -> -32768 (0x8000), s32 -> -2147483648 (0x80000000),
+ * u16 -> 65535 (0xFFFF), u32 -> 4294967295 (0xFFFFFFFF).
  */
-export function isDisconnectedSentinel(raw: number, size: NibeValueSize, isTemperature: boolean): boolean {
-  return size === 's16' && isTemperature && raw === -32_768;
+export function isDisconnectedSentinel(raw: number, size: NibeValueSize): boolean {
+  switch (size) {
+    case 's8':
+      return raw === -128;
+    case 's16':
+      return raw === -32_768;
+    case 's32':
+      return raw === -2_147_483_648;
+    case 'u16':
+      return raw === 0xffff;
+    case 'u32':
+      return raw === 0xffff_ffff;
+    case 'u8':
+      return false;
+  }
 }

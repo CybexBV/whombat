@@ -15,6 +15,14 @@ export type CsvParseResult =
   | { ok: false; reason: string };
 
 const SIZE_ALIASES: Readonly<Record<string, NibeValueSize>> = {
+  // Nibe S-series USB export numeric "Size of variable" codes
+  '1': 's8',
+  '2': 's16',
+  '3': 's32',
+  '4': 'u8',
+  '5': 'u16',
+  '6': 'u32',
+  // Named data type aliases (ModbusManager F-series and documented exports)
   s8: 's8',
   int8: 's8',
   sint: 's8',
@@ -70,6 +78,9 @@ const REGISTER_TYPE_ALIASES: Readonly<Record<string, NibeModbusRegisterType>> = 
   fc2: 'discrete',
 };
 
+/** Untitled internal placeholders in S-series exports (e.g. `id:40004`). */
+const UNTITLED_ID_RE = /^id:\s*\d+$/i;
+
 /** Decodes CSV bytes as UTF-8 first, falling back to Windows-1252 (common for ModbusManager's °C byte 0xB0). */
 export function decodeCsvBytes(bytes: Uint8Array): string {
   let text: string;
@@ -81,7 +92,7 @@ export function decodeCsvBytes(bytes: Uint8Array): string {
   return text.startsWith('\uFEFF') ? text.slice(1) : text;
 }
 
-/** RFC 4180 CSV parser supporting quoted fields, doubled quotes and embedded newlines. */
+/** RFC 4180 CSV/TSV parser supporting quoted fields, doubled quotes and embedded newlines. */
 function parseCsvRows(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -253,7 +264,8 @@ function mapColumns(headerRow: readonly string[]): ColumnMap | null {
 function detectHeader(
   text: string,
 ): { delimiter: string; headerIndex: number; columns: ColumnMap; rows: string[][] } | null {
-  for (const delimiter of [';', ',', '\t']) {
+  // Check tab first so tab-separated S-series exports are never mis-split on commas/semicolons inside Info.
+  for (const delimiter of ['\t', ';', ',']) {
     const rows = parseCsvRows(text, delimiter);
     const limit = Math.min(rows.length, 30);
     for (let i = 0; i < limit; i++) {
@@ -335,9 +347,64 @@ function parseModeWritable(
   return false;
 }
 
+function parseOptionsCandidate(
+  rawCandidate: string,
+  size: NibeValueSize,
+  rawMin: number,
+  rawMax: number,
+): NibeRegisterOption[] | undefined {
+  // Strip a leading prose header ending with ":" (e.g. "Menu 4: 0=Auto, 1=Manual") when it contains letters.
+  const candidate = rawCandidate
+    .trim()
+    .replace(/^(?=[^:=]*[a-zA-Z])[^=]*?:\s*(?=-?\d+\s*[=:])/, '')
+    .trim();
+
+  const useEquals = candidate.includes('=');
+  if (!useEquals && !candidate.includes(':')) return undefined;
+
+  let segments = candidate
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  // Support space-separated `0=Off 1=On` lists inside a single segment when `=` is used.
+  if (useEquals && segments.length === 1 && segments[0]) {
+    const spaced = segments[0]
+      .split(/(?=\s+-?\d+\s*=)/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (spaced.length >= 2) segments = spaced;
+  }
+
+  if (segments.length < 2 || segments.length > 64) return undefined;
+
+  const entryRe = useEquals ? /^(-?\d+)\s*=\s*([^=]+)$/ : /^(-?\d+)\s*:\s*([^:=]+)$/;
+  const options: NibeRegisterOption[] = [];
+  const seenRaw = new Set<number>();
+  const seenLabels = new Set<string>();
+
+  for (const seg of segments) {
+    const match = seg.match(entryRe);
+    if (!match?.[1] || !match[2]) return undefined;
+    const raw = Number.parseInt(match[1], 10);
+    const label = match[2].replace(/\.$/, '').trim().slice(0, 120);
+    if (!Number.isSafeInteger(raw) || !label) return undefined;
+    if (/^\d+(?:\.\d+)?$/.test(label)) return undefined;
+    if (!fitsSize(raw, size) || raw < rawMin || raw > rawMax) return undefined;
+    if (seenRaw.has(raw)) return undefined;
+    const uniqueLabel = seenLabels.has(label.toLowerCase()) ? `${label} (${raw})` : label;
+    seenRaw.add(raw);
+    seenLabels.add(uniqueLabel.toLowerCase());
+    options.push({ raw, label: uniqueLabel });
+  }
+
+  return options.length >= 2 ? options : undefined;
+}
+
 /**
- * Extracts discrete enum choices from Nibe's Info descriptions such as
- * "Setting in menu 2.2 (0=Economy, 1=Normal, 2=Luxury, 4=Smart Control)" or "0: Off; 1: On".
+ * Extracts discrete enum choices from Nibe's Info descriptions only when the export provides explicit
+ * Min/Max bounds and every choice fits inside them. Uses one consistent separator (`=` or `:`) after
+ * stripping any prose prefix such as `"Menu 4: "` so menu numbers can never be mistaken for option codes.
  */
 export function parseInfoOptions(
   info: string,
@@ -347,37 +414,17 @@ export function parseInfoOptions(
   rawMax: number | null,
 ): NibeRegisterOption[] | undefined {
   if (!info || factor !== 1) return undefined;
+  if (rawMin === null || rawMax === null || rawMin >= rawMax) return undefined;
 
-  // Prefer a parenthesised option list when present so surrounding prose does not interfere.
-  const parenMatch = info.match(/\(([^()]*-?\d+\s*[=:]\s*[^()]+)\)/);
-  const candidate = parenMatch?.[1] ?? info;
-
-  const pairRe = /(?:^|[,;/\n]|\s)(-?\d+)\s*[=:]\s*([^,;()\n]+?)(?=(?:\s*[,;/\n]|\s+-?\d+\s*[=:]|$))/g;
-  const options: NibeRegisterOption[] = [];
-  const seenRaw = new Set<number>();
-  const seenLabels = new Set<string>();
-
-  for (const match of candidate.matchAll(pairRe)) {
-    const rawStr = match[1];
-    const labelRaw = match[2];
-    if (!rawStr || !labelRaw) continue;
-    const raw = Number.parseInt(rawStr, 10);
-    const label = labelRaw.replace(/\.$/, '').trim().slice(0, 120);
-    if (!Number.isSafeInteger(raw) || !label) continue;
-    if (!fitsSize(raw, size)) return undefined;
-    if (rawMin !== null && raw < rawMin) return undefined;
-    if (rawMax !== null && raw > rawMax) return undefined;
-    if (seenRaw.has(raw)) return undefined;
-    // Reject obvious numeric prose fragments (e.g. a bare number as label).
-    if (/^\d+(?:\.\d+)?$/.test(label)) continue;
-    const uniqueLabel = seenLabels.has(label.toLowerCase()) ? `${label} (${raw})` : label;
-    seenRaw.add(raw);
-    seenLabels.add(uniqueLabel.toLowerCase());
-    options.push({ raw, label: uniqueLabel });
+  // Try any parenthesised option list first so surrounding prose does not interfere, then fall back to the full text.
+  for (const match of info.matchAll(/\(([^()]+)\)/g)) {
+    const inner = match[1];
+    if (!inner) continue;
+    const parsed = parseOptionsCandidate(inner, size, rawMin, rawMax);
+    if (parsed) return parsed;
   }
 
-  if (options.length < 2 || options.length > 64) return undefined;
-  return options;
+  return parseOptionsCandidate(info, size, rawMin, rawMax);
 }
 
 function cleanUnit(raw: string | undefined): string | null {
@@ -390,7 +437,7 @@ function cleanUnit(raw: string | undefined): string | null {
 }
 
 /**
- * Parses a Nibe ModbusManager (F-series) or S-series USB Modbus CSV export into normalized registers.
+ * Parses a Nibe ModbusManager (F-series) or S-series USB Modbus CSV/TSV export into normalized registers.
  */
 export function parseNibeCsv(
   input: Uint8Array | string,
@@ -426,7 +473,7 @@ export function parseNibeCsv(
 
     const id = parseIntCell(row[columns.id]);
     const title = (row[columns.title] ?? '').trim().slice(0, 120);
-    if (id === null || id < 0 || id > 0xffff || !title) {
+    if (id === null || id < 0 || id > 0xffff || !title || UNTITLED_ID_RE.test(title)) {
       skippedRows++;
       continue;
     }
@@ -455,11 +502,6 @@ export function parseNibeCsv(
     }
     if (rawMin !== null && !fitsSize(rawMin, size)) rawMin = null;
     if (rawMax !== null && !fitsSize(rawMax, size)) rawMax = null;
-    // A writable Modbus coil is intrinsically 1-bit (0 or 1) even when the CSV leaves Min/Max blank.
-    if (registerType === 'coil' && writable && rawMin === null && rawMax === null) {
-      rawMin = 0;
-      rawMax = 1;
-    }
 
     const info = columns.info >= 0 ? (row[columns.info] ?? '').trim().slice(0, 400) : '';
     const unit = cleanUnit(columns.unit >= 0 ? row[columns.unit] : undefined);

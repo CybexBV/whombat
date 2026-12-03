@@ -1,10 +1,18 @@
-// Discovery and multi-step setup flow (connection form -> CSV export upload -> register selection) for Nibe heat pumps.
+// Discovery and multi-step setup flow for Nibe heat pumps (connection -> point gateway for NibeGW -> CSV -> choose).
+import { networkInterfaces } from 'node:os';
 import type { HouseNativeFound, HouseSetupAnswer, HouseSetupErrorCode, HouseSetupStep } from '@whombat/core';
 import type { IntegrationContext, SetupResult } from '../integration.js';
 import { parseNibeCsv } from './csv.js';
 import { isPreselectedRegister, isWritableOwnerSetting } from './mapping.js';
 import { ModbusError, ModbusTcpClient, type TcpConnector } from './modbus.js';
-import { NibeGwClient, type UdpSocketFactory } from './nibegw.js';
+import {
+  type HostResolver,
+  NIBE_WORD_SWAP_REGISTER,
+  NibeGwClient,
+  NibeGwError,
+  resolveHostIpv4,
+  type UdpSocketFactory,
+} from './nibegw.js';
 import {
   MODBUS_DEFAULT_POLL_INTERVAL_MS,
   MODBUS_DEFAULT_PORT,
@@ -33,14 +41,13 @@ export const NIBE_TEXT_KEYS = [
   'nibe.connection.host',
   'nibe.connection.host_hint',
   'nibe.connection.name',
-  'nibe.connection.port',
-  'nibe.connection.port_hint',
-  'nibe.connection.read_port',
-  'nibe.connection.read_port_hint',
-  'nibe.connection.write_port',
-  'nibe.connection.write_port_hint',
   'nibe.connection.unit_id',
   'nibe.connection.unit_id_hint',
+  'nibe.point_gateway',
+  'nibe.point_gateway.box_address',
+  'nibe.point_gateway.box_address_hint',
+  'nibe.point_gateway.listen_port',
+  'nibe.point_gateway.listen_port_hint',
   'nibe.register_export',
   'nibe.choose_registers',
 ] as const;
@@ -48,11 +55,15 @@ export const NIBE_TEXT_KEYS = [
 export interface NibeSetupDeps {
   udpSocketFactory?: UdpSocketFactory;
   tcpConnector?: TcpConnector;
+  resolveHost?: HostResolver;
+  localAddress?: () => string | null;
   probeTimeoutMs?: number;
+  wordSwapProbeTimeoutMs?: number;
   mdnsWaitMs?: number;
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
+const DEFAULT_WORD_SWAP_PROBE_TIMEOUT_MS = 1_500;
 const DEFAULT_MDNS_WAIT_MS = 2_000;
 const VALID_HOST_RE = /^[a-zA-Z0-9._:-]+$/;
 const NIBE_NAME_RE = /nibe/i;
@@ -60,6 +71,20 @@ const NIBE_NAME_RE = /nibe/i;
 function firstIpv4(addresses: readonly string[], fallback: string): string {
   const v4 = addresses.find((a) => /^\d+\.\d+\.\d+\.\d+$/.test(a));
   return v4 ?? addresses[0] ?? fallback;
+}
+
+/** Finds this box's primary non-internal IPv4 address so setup can tell the owner where to point NibeGW. */
+export function detectLocalIpv4(): string | null {
+  const ifaces = networkInterfaces();
+  for (const entries of Object.values(ifaces)) {
+    if (!entries) continue;
+    for (const entry of entries) {
+      if (entry.family === 'IPv4' && !entry.internal && entry.address) {
+        return entry.address;
+      }
+    }
+  }
+  return null;
 }
 
 /** Discovers ESPHome NibeGW gateways and Modbus-advertised Nibe pumps via mDNS when available. */
@@ -110,7 +135,7 @@ export async function discoverNibe(
       name: (svc.name || 'Nibe heat pump').slice(0, 120),
       model: (svc.txt.model || svc.txt.product || 'Nibe S-series').slice(0, 120),
       host: host.slice(0, 255),
-      port: svc.port > 0 && svc.port <= 65535 ? svc.port : MODBUS_DEFAULT_PORT,
+      port: MODBUS_DEFAULT_PORT,
       alreadySetUp: false,
     });
   }
@@ -122,9 +147,6 @@ interface ConnectionDefaults {
   transport: NibeTransportKind;
   host?: string;
   name?: string;
-  port?: number;
-  readPort?: number;
-  writePort?: number;
   unitId?: number;
 }
 
@@ -136,17 +158,22 @@ type SetupState =
       defaults: ConnectionDefaults;
     }
   | {
+      phase: 'point_gateway';
+      foundKey: string | null;
+      foundModel: string | null;
+      host: string;
+      name: string | null;
+      boxAddress: string | null;
+    }
+  | {
       phase: 'register_export';
       foundKey: string | null;
       transport: NibeTransportKind;
       host: string;
       name: string | null;
       model: string | null;
-      listenPort: number;
-      readPort: number;
-      writePort: number;
-      modbusPort: number;
       unitId: number;
+      wordSwap: boolean;
     }
   | {
       phase: 'choose_registers';
@@ -155,11 +182,8 @@ type SetupState =
       host: string;
       name: string | null;
       model: string | null;
-      listenPort: number;
-      readPort: number;
-      writePort: number;
-      modbusPort: number;
       unitId: number;
+      wordSwap: boolean;
       registers: NibeRegister[];
     };
 
@@ -193,30 +217,6 @@ function connectionStep(defaults: ConnectionDefaults): HouseSetupStep {
         ...(defaults.name ? { value: defaults.name } : {}),
       },
       {
-        key: 'port',
-        kind: 'number',
-        labelKey: 'nibe.connection.port',
-        hintKey: 'nibe.connection.port_hint',
-        optional: true,
-        ...(defaults.port !== undefined ? { value: defaults.port } : {}),
-      },
-      {
-        key: 'readPort',
-        kind: 'number',
-        labelKey: 'nibe.connection.read_port',
-        hintKey: 'nibe.connection.read_port_hint',
-        optional: true,
-        ...(defaults.readPort !== undefined ? { value: defaults.readPort } : {}),
-      },
-      {
-        key: 'writePort',
-        kind: 'number',
-        labelKey: 'nibe.connection.write_port',
-        hintKey: 'nibe.connection.write_port_hint',
-        optional: true,
-        ...(defaults.writePort !== undefined ? { value: defaults.writePort } : {}),
-      },
-      {
         key: 'unitId',
         kind: 'number',
         labelKey: 'nibe.connection.unit_id',
@@ -228,11 +228,36 @@ function connectionStep(defaults: ConnectionDefaults): HouseSetupStep {
   };
 }
 
+function pointGatewayStep(boxAddress: string | null): HouseSetupStep {
+  return {
+    kind: 'form',
+    stepKey: 'nibe.point_gateway',
+    fields: [
+      {
+        key: 'boxAddress',
+        kind: 'host',
+        labelKey: 'nibe.point_gateway.box_address',
+        hintKey: 'nibe.point_gateway.box_address_hint',
+        optional: true,
+        ...(boxAddress ? { value: boxAddress } : {}),
+      },
+      {
+        key: 'listenPort',
+        kind: 'number',
+        labelKey: 'nibe.point_gateway.listen_port',
+        hintKey: 'nibe.point_gateway.listen_port_hint',
+        optional: true,
+        value: NIBEGW_DEFAULT_LISTEN_PORT,
+      },
+    ],
+  };
+}
+
 function registerExportStep(): HouseSetupStep {
   return {
     kind: 'file',
     stepKey: 'nibe.register_export',
-    accept: ['.csv', 'text/csv'],
+    accept: ['.csv', '.tsv', 'text/csv', 'text/tab-separated-values'],
     maxBytes: NIBE_CSV_MAX_BYTES,
   };
 }
@@ -298,19 +323,26 @@ function decodeBase64Strict(input: string): Uint8Array | null {
   return buf;
 }
 
+/** Extracts an OS/socket error string (e.g. `ECONNREFUSED`, `EADDRINUSE`) or returns null. */
+function systemErrorDetail(err: unknown): string | null {
+  if (!(err instanceof Error)) return null;
+  const msg = err.message.trim();
+  return msg ? msg.slice(0, 300) : null;
+}
+
 async function probeModbusTcp(
   ctx: IntegrationContext,
-  opts: { host: string; port: number; unitId: number },
+  opts: { host: string; unitId: number },
   deps: NibeSetupDeps,
 ): Promise<
-  { ok: true; model: string | null } | { ok: false; errorCode: HouseSetupErrorCode; detail: string }
+  { ok: true; model: string | null } | { ok: false; errorCode: HouseSetupErrorCode; detail: string | null }
 > {
   const timeoutMs = deps.probeTimeoutMs ?? MODBUS_DEFAULT_TIMEOUT_MS;
   let client: ModbusTcpClient | null = null;
   try {
     client = await ModbusTcpClient.connect({
       host: opts.host,
-      port: opts.port,
+      port: MODBUS_DEFAULT_PORT,
       unitId: opts.unitId,
       timeoutMs,
       connectTimeoutMs: timeoutMs,
@@ -323,18 +355,20 @@ async function probeModbusTcp(
   } catch (err) {
     if (err instanceof ModbusError) {
       if (err.reason === 'timeout') {
-        return { ok: false, errorCode: 'timed_out', detail: err.message };
+        return { ok: false, errorCode: 'timed_out', detail: null };
       }
-      if (err.reason === 'unreachable' || err.reason === 'closed') {
-        return { ok: false, errorCode: 'not_reached', detail: err.message };
+      if (err.reason === 'unreachable') {
+        return { ok: false, errorCode: 'not_reached', detail: err.message || null };
       }
-      return { ok: false, errorCode: 'refused', detail: err.message };
+      if (err.reason === 'closed') {
+        return { ok: false, errorCode: 'not_reached', detail: null };
+      }
+      if (err.reason === 'exception') {
+        return { ok: false, errorCode: 'refused', detail: err.message || null };
+      }
+      return { ok: false, errorCode: 'refused', detail: null };
     }
-    return {
-      ok: false,
-      errorCode: 'not_reached',
-      detail: err instanceof Error ? err.message : 'Could not reach heat pump over Modbus TCP.',
-    };
+    return { ok: false, errorCode: 'not_reached', detail: systemErrorDetail(err) };
   } finally {
     client?.close();
   }
@@ -342,72 +376,98 @@ async function probeModbusTcp(
 
 async function probeNibeGw(
   ctx: IntegrationContext,
-  opts: { host: string; listenPort: number; readPort: number; writePort: number },
+  opts: { host: string },
   deps: NibeSetupDeps,
 ): Promise<
-  { ok: true; model: string | null } | { ok: false; errorCode: HouseSetupErrorCode; detail: string }
+  | { ok: true; model: string | null; wordSwap: boolean }
+  | { ok: false; errorCode: HouseSetupErrorCode; detail: string | null }
 > {
   const timeoutMs = deps.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
-  const holder: { client: NibeGwClient | null } = { client: null };
+  const wordSwapTimeoutMs =
+    deps.wordSwapProbeTimeoutMs ?? Math.min(DEFAULT_WORD_SWAP_PROBE_TIMEOUT_MS, timeoutMs);
+  let client: NibeGwClient | null = null;
+  let earlyFrame: { model: string | null } | null = null;
+  let resolveFrame: ((result: { ok: true; model: string | null }) => void) | null = null;
+
   try {
-    return await new Promise((resolve) => {
-      let settled = false;
-      let timer: { cancel(): void } | null = null;
-      const finish = (
-        result:
-          | { ok: true; model: string | null }
-          | { ok: false; errorCode: HouseSetupErrorCode; detail: string },
-      ) => {
-        if (settled) return;
-        settled = true;
-        timer?.cancel();
-        ctx.signal.removeEventListener('abort', onAbort);
-        resolve(result);
-      };
-
-      const onAbort = () => finish({ ok: false, errorCode: 'timed_out', detail: 'Setup cancelled.' });
-      ctx.signal.addEventListener('abort', onAbort, { once: true });
-
-      NibeGwClient.open({
+    try {
+      client = await NibeGwClient.open({
         host: opts.host,
-        listenPort: opts.listenPort,
-        readPort: opts.readPort,
-        writePort: opts.writePort,
+        listenPort: NIBEGW_DEFAULT_LISTEN_PORT,
+        readPort: NIBEGW_DEFAULT_READ_PORT,
+        writePort: NIBEGW_DEFAULT_WRITE_PORT,
         ctx,
         socketFactory: deps.udpSocketFactory,
+        resolveHost: deps.resolveHost,
         onValidFrame: (frame) => {
+          let matched: { model: string | null } | null = null;
           if (frame.kind === 'product_info') {
-            finish({ ok: true, model: frame.model });
+            matched = { model: frame.model };
           } else if (
             frame.kind === 'data' ||
             frame.kind === 'read_response' ||
             frame.kind === 'write_response'
           ) {
-            finish({ ok: true, model: null });
+            matched = { model: null };
+          }
+          if (!matched) return;
+          if (resolveFrame) {
+            resolveFrame({ ok: true, model: matched.model });
+          } else if (!earlyFrame) {
+            earlyFrame = matched;
           }
         },
-      })
-        .then((opened) => {
-          holder.client = opened;
-          if (settled) return;
-          timer = ctx.setTimeout(() => {
-            finish({
-              ok: false,
-              errorCode: 'timed_out',
-              detail: `No NibeGW frames received on UDP port ${opts.listenPort}.`,
-            });
+      });
+    } catch (err) {
+      if (err instanceof NibeGwError && err.reason === 'resolve_failed') {
+        return { ok: false, errorCode: 'not_reached', detail: null };
+      }
+      return { ok: false, errorCode: 'refused', detail: systemErrorDetail(err) };
+    }
+
+    const heard = earlyFrame
+      ? { ok: true as const, model: (earlyFrame as { model: string | null }).model }
+      : await new Promise<
+          | { ok: true; model: string | null }
+          | { ok: false; errorCode: HouseSetupErrorCode; detail: string | null }
+        >((resolve) => {
+          let settled = false;
+          const finish = (
+            result:
+              | { ok: true; model: string | null }
+              | { ok: false; errorCode: HouseSetupErrorCode; detail: string | null },
+          ) => {
+            if (settled) return;
+            settled = true;
+            resolveFrame = null;
+            timer.cancel();
+            ctx.signal.removeEventListener('abort', onAbort);
+            resolve(result);
+          };
+          const onAbort = () => finish({ ok: false, errorCode: 'timed_out', detail: null });
+          const timer = ctx.setTimeout(() => {
+            finish({ ok: false, errorCode: 'timed_out', detail: null });
           }, timeoutMs);
-        })
-        .catch((err: unknown) => {
-          finish({
-            ok: false,
-            errorCode: 'refused',
-            detail: err instanceof Error ? err.message : `Could not bind UDP port ${opts.listenPort}.`,
-          });
+          resolveFrame = (res) => finish(res);
+          ctx.signal.addEventListener('abort', onAbort, { once: true });
         });
-    });
+
+    if (!heard.ok) return heard;
+
+    // Best-effort read of MODBUS40 Word Swap (register 48852) so F-series 32-bit values decode accurately.
+    let wordSwap = false;
+    if (!ctx.signal.aborted) {
+      try {
+        const raw32 = await client.readRegister(NIBE_WORD_SWAP_REGISTER, wordSwapTimeoutMs);
+        wordSwap = (raw32 & 0xff) !== 0;
+      } catch {
+        wordSwap = false;
+      }
+    }
+
+    return { ok: true, model: heard.model, wordSwap };
   } finally {
-    await holder.client?.close().catch(() => undefined);
+    await client?.close().catch(() => undefined);
   }
 }
 
@@ -416,7 +476,6 @@ export async function beginNibeSetup(
   from: { found: HouseNativeFound | null; host: string | null },
 ): Promise<SetupResult<NibeConfig>> {
   const isFoundModbus = Boolean(from.found?.key.startsWith('modbus:'));
-  const isFoundGw = Boolean(from.found?.key.startsWith('nibegw:'));
   const transport: NibeTransportKind = isFoundModbus ? 'modbus_tcp' : 'nibegw';
   const host = from.found?.host ?? from.host ?? undefined;
 
@@ -424,8 +483,6 @@ export async function beginNibeSetup(
     transport,
     ...(host ? { host } : {}),
     ...(from.found?.name ? { name: from.found.name } : {}),
-    ...(isFoundModbus && from.found?.port ? { port: from.found.port } : {}),
-    ...(isFoundGw && from.found?.port ? { port: from.found.port } : {}),
   };
 
   const state: SetupState = {
@@ -448,7 +505,7 @@ export async function continueNibeSetup(
     return {
       kind: 'error',
       errorCode: 'failed',
-      detail: 'Setup state is missing.',
+      detail: null,
       step: null,
       state: null,
     };
@@ -456,57 +513,73 @@ export async function continueNibeSetup(
 
   if (state.phase === 'connection') {
     if (answer.kind !== 'form') {
-      return errorResult('refused', 'Expected connection details.', connectionStep(state.defaults), state);
+      return errorResult('refused', null, connectionStep(state.defaults), state);
     }
 
     const transportRaw = answer.values.transport;
     const transport: NibeTransportKind | null =
       transportRaw === 'nibegw' || transportRaw === 'modbus_tcp' ? transportRaw : null;
     if (!transport) {
-      return errorResult('refused', 'Choose NibeGW or Modbus TCP.', connectionStep(state.defaults), state);
+      return errorResult('refused', null, connectionStep(state.defaults), state);
     }
 
     const hostRaw = typeof answer.values.host === 'string' ? answer.values.host.trim() : '';
     if (!hostRaw || hostRaw.length > 255 || !VALID_HOST_RE.test(hostRaw)) {
       return errorResult(
         'refused',
-        'Enter a valid IP address or hostname.',
+        null,
         connectionStep({ ...state.defaults, transport, host: hostRaw || undefined }),
         state,
       );
     }
 
     const nameRaw = typeof answer.values.name === 'string' ? answer.values.name.trim().slice(0, 120) : '';
-    const defaultPort = transport === 'modbus_tcp' ? MODBUS_DEFAULT_PORT : NIBEGW_DEFAULT_LISTEN_PORT;
-    const port = parseOptionalInt(answer.values.port, 1, 65535, defaultPort);
-    const readPort = parseOptionalInt(answer.values.readPort, 1, 65535, NIBEGW_DEFAULT_READ_PORT);
-    const writePort = parseOptionalInt(answer.values.writePort, 1, 65535, NIBEGW_DEFAULT_WRITE_PORT);
     const unitId = parseOptionalInt(answer.values.unitId, 0, 255, MODBUS_DEFAULT_UNIT_ID);
-
     const retryDefaults: ConnectionDefaults = {
       transport,
       host: hostRaw,
       ...(nameRaw ? { name: nameRaw } : {}),
-      ...(port !== null ? { port } : {}),
-      ...(readPort !== null ? { readPort } : {}),
-      ...(writePort !== null ? { writePort } : {}),
       ...(unitId !== null ? { unitId } : {}),
     };
 
-    if (port === null || readPort === null || writePort === null || unitId === null) {
-      return errorResult(
-        'refused',
-        'Port numbers must be 1–65535 and Modbus unit id 0–255.',
-        connectionStep(retryDefaults),
-        { ...state, defaults: retryDefaults },
-      );
+    if (unitId === null) {
+      return errorResult('refused', null, connectionStep(retryDefaults), {
+        ...state,
+        defaults: retryDefaults,
+      });
     }
 
-    const probe =
-      transport === 'modbus_tcp'
-        ? await probeModbusTcp(ctx, { host: hostRaw, port, unitId }, deps)
-        : await probeNibeGw(ctx, { host: hostRaw, listenPort: port, readPort, writePort }, deps);
+    if (transport === 'nibegw') {
+      // Verify the gateway hostname resolves before asking the owner to point it at this box.
+      const resolver = deps.resolveHost ?? resolveHostIpv4;
+      try {
+        const addrs = await resolver(hostRaw);
+        if (addrs.length === 0) {
+          return errorResult('not_reached', null, connectionStep(retryDefaults), {
+            ...state,
+            defaults: retryDefaults,
+          });
+        }
+      } catch (err) {
+        return errorResult('not_reached', systemErrorDetail(err), connectionStep(retryDefaults), {
+          ...state,
+          defaults: retryDefaults,
+        });
+      }
 
+      const boxAddress = (deps.localAddress ?? detectLocalIpv4)();
+      const nextState: SetupState = {
+        phase: 'point_gateway',
+        foundKey: state.foundKey,
+        foundModel: state.foundModel,
+        host: hostRaw,
+        name: nameRaw || null,
+        boxAddress,
+      };
+      return { kind: 'step', step: pointGatewayStep(boxAddress), state: nextState };
+    }
+
+    const probe = await probeModbusTcp(ctx, { host: hostRaw, unitId }, deps);
     if (!probe.ok) {
       return errorResult(probe.errorCode, probe.detail, connectionStep(retryDefaults), {
         ...state,
@@ -517,35 +590,50 @@ export async function continueNibeSetup(
     const nextState: SetupState = {
       phase: 'register_export',
       foundKey: state.foundKey,
-      transport,
+      transport: 'modbus_tcp',
       host: hostRaw,
       name: nameRaw || null,
       model: probe.model ?? state.foundModel,
-      listenPort: transport === 'nibegw' ? port : NIBEGW_DEFAULT_LISTEN_PORT,
-      readPort,
-      writePort,
-      modbusPort: transport === 'modbus_tcp' ? port : MODBUS_DEFAULT_PORT,
       unitId,
+      wordSwap: false,
+    };
+    return { kind: 'step', step: registerExportStep(), state: nextState };
+  }
+
+  if (state.phase === 'point_gateway') {
+    if (answer.kind !== 'form') {
+      return errorResult('refused', null, pointGatewayStep(state.boxAddress), state);
+    }
+
+    const probe = await probeNibeGw(ctx, { host: state.host }, deps);
+    if (!probe.ok) {
+      return errorResult(probe.errorCode, probe.detail, pointGatewayStep(state.boxAddress), state);
+    }
+
+    const nextState: SetupState = {
+      phase: 'register_export',
+      foundKey: state.foundKey,
+      transport: 'nibegw',
+      host: state.host,
+      name: state.name,
+      model: probe.model ?? state.foundModel,
+      unitId: MODBUS_DEFAULT_UNIT_ID,
+      wordSwap: probe.wordSwap,
     };
     return { kind: 'step', step: registerExportStep(), state: nextState };
   }
 
   if (state.phase === 'register_export') {
     if (answer.kind !== 'file') {
-      return errorResult('bad_file', 'Upload a Nibe CSV register export.', registerExportStep(), state);
+      return errorResult('bad_file', null, registerExportStep(), state);
     }
     const bytes = decodeBase64Strict(answer.contentBase64);
     if (!bytes) {
-      return errorResult(
-        'bad_file',
-        'The uploaded CSV file is empty or unreadable.',
-        registerExportStep(),
-        state,
-      );
+      return errorResult('bad_file', null, registerExportStep(), state);
     }
     const parsed = parseNibeCsv(bytes, { transport: state.transport });
     if (!parsed.ok) {
-      return errorResult('bad_file', parsed.reason, registerExportStep(), state);
+      return errorResult('bad_file', null, registerExportStep(), state);
     }
 
     // Put preselected registers first so the 2,000-choice setup cap always preserves them.
@@ -561,11 +649,8 @@ export async function continueNibeSetup(
       host: state.host,
       name: state.name,
       model: state.model ?? parsed.model,
-      listenPort: state.listenPort,
-      readPort: state.readPort,
-      writePort: state.writePort,
-      modbusPort: state.modbusPort,
       unitId: state.unitId,
+      wordSwap: state.wordSwap,
       registers: ordered,
     };
     return { kind: 'step', step: chooseRegistersStep(state.transport, ordered), state: nextState };
@@ -573,31 +658,21 @@ export async function continueNibeSetup(
 
   if (state.phase === 'choose_registers') {
     if (answer.kind !== 'choose') {
-      return errorResult(
-        'refused',
-        'Choose at least one register to bring in.',
-        chooseRegistersStep(state.transport, state.registers),
-        state,
-      );
+      return errorResult('refused', null, chooseRegistersStep(state.transport, state.registers), state);
     }
 
     const wanted = new Set(answer.keys);
     const chosen = state.registers.filter((r) => wanted.has(registerKey(state.transport, r)));
     if (chosen.length === 0) {
-      return errorResult(
-        'refused',
-        'Choose at least one register to bring in.',
-        chooseRegistersStep(state.transport, state.registers),
-        state,
-      );
+      return errorResult('refused', null, chooseRegistersStep(state.transport, state.registers), state);
     }
 
     const expectedPrefix = state.transport === 'nibegw' ? 'nibegw:' : 'modbus:';
     const uniqueKey = state.foundKey?.startsWith(expectedPrefix)
       ? state.foundKey
       : state.transport === 'nibegw'
-        ? `nibegw:${state.host.toLowerCase()}:${state.listenPort}`
-        : `modbus:${state.host.toLowerCase()}:${state.modbusPort}:${state.unitId}`;
+        ? `nibegw:${state.host.toLowerCase()}:${NIBEGW_DEFAULT_LISTEN_PORT}`
+        : `modbus:${state.host.toLowerCase()}:${MODBUS_DEFAULT_PORT}:${state.unitId}`;
 
     const modelLabel = state.model ? state.model.replace(/^nibe\s+/i, '').trim() : null;
     const title = (state.name || (modelLabel ? `Nibe ${modelLabel}` : 'Nibe heat pump')).slice(0, 120);
@@ -611,9 +686,10 @@ export async function continueNibeSetup(
             name: title,
             model: state.model,
             host: state.host,
-            listenPort: state.listenPort,
-            readPort: state.readPort,
-            writePort: state.writePort,
+            listenPort: NIBEGW_DEFAULT_LISTEN_PORT,
+            readPort: NIBEGW_DEFAULT_READ_PORT,
+            writePort: NIBEGW_DEFAULT_WRITE_PORT,
+            wordSwap: state.wordSwap,
             pollIntervalMs: NIBEGW_DEFAULT_POLL_INTERVAL_MS,
             staleAfterMs: NIBEGW_DEFAULT_STALE_AFTER_MS,
             registers: chosen,
@@ -624,9 +700,10 @@ export async function continueNibeSetup(
             name: title,
             model: state.model,
             host: state.host,
-            port: state.modbusPort,
+            port: MODBUS_DEFAULT_PORT,
             unitId: state.unitId,
-            wordOrder: 'high_first',
+            readWordOrder: 'low_first',
+            writeWordOrder: 'high_first',
             pollIntervalMs: MODBUS_DEFAULT_POLL_INTERVAL_MS,
             registerDelayMs: MODBUS_DEFAULT_REGISTER_DELAY_MS,
             registers: chosen,
@@ -638,7 +715,7 @@ export async function continueNibeSetup(
   return {
     kind: 'error',
     errorCode: 'failed',
-    detail: 'Unknown setup phase.',
+    detail: null,
     step: null,
     state: null,
   };

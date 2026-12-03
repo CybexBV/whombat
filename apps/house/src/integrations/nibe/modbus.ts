@@ -113,7 +113,7 @@ export const connectNodeTcp: TcpConnector = ({ host, port, timeoutMs, ctx }) =>
       settled = true;
       cleanup();
       socket.destroy();
-      reject(new ModbusError('unreachable', err.message || 'Could not connect to heat pump.'));
+      reject(new ModbusError('unreachable', err.message || ''));
     });
   });
 

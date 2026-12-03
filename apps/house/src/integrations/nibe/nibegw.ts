@@ -1,5 +1,7 @@
 // NibeGW UDP protocol framing and client for Nibe F-series heat pumps (MODBUS40 over RS-485 gateway).
 import { createSocket } from 'node:dgram';
+import { lookup } from 'node:dns/promises';
+import { isIPv4 } from 'node:net';
 import type { IntegrationContext } from '../integration.js';
 import type { NibeValueSize } from './schema.js';
 import { encodeRawToUnsigned32 } from './value.js';
@@ -15,6 +17,8 @@ export const NIBE_CMD_WRITE_RESP = 0x6c;
 export const NIBE_CMD_PRODUCT_INFO = 0x6d;
 export const NIBE_REQ_START = 0xc0;
 export const NIBE_CHECKSUM_ESCAPE = 0xc5;
+/** MODBUS40 register holding the F-series 32-bit word-swap setting (0 = normal, 1 = swapped). */
+export const NIBE_WORD_SWAP_REGISTER = 48852;
 
 export interface NibeDataEntry {
   id: number;
@@ -113,27 +117,31 @@ export function encodeNibeGwWriteRequest(
   return frame;
 }
 
-/** Builds a pump-to-host NibeGW frame (used by tests to fabricate documented replies). */
+/**
+ * Builds a pump-to-host NibeGW frame the way the RS-485 bus does: 0x5C bytes in the payload are doubled,
+ * LEN counts the wire bytes after doubling, and the XOR checksum covers those wire bytes.
+ */
 export function buildIncomingNibeGwFrame(
   addr: number,
   cmd: number,
   payload: Uint8Array,
   opts?: { escape?: boolean },
 ): Uint8Array {
-  const wirePayload = opts?.escape ? escapeNibePayload(payload) : payload;
-  const headerAndUnescaped = new Uint8Array(3 + payload.length);
-  headerAndUnescaped[0] = addr & 0xff;
-  headerAndUnescaped[1] = cmd & 0xff;
-  headerAndUnescaped[2] = payload.length & 0xff;
-  headerAndUnescaped.set(payload, 3);
-  const chk = encodeNibeChecksum(headerAndUnescaped, 0, headerAndUnescaped.length);
+  const wirePayload = opts?.escape === false ? payload : escapeNibePayload(payload);
+  const wireLen = wirePayload.length & 0xff;
+  const headerAndWire = new Uint8Array(3 + wirePayload.length);
+  headerAndWire[0] = addr & 0xff;
+  headerAndWire[1] = cmd & 0xff;
+  headerAndWire[2] = wireLen;
+  headerAndWire.set(wirePayload, 3);
+  const chk = encodeNibeChecksum(headerAndWire, 0, headerAndWire.length);
 
   const frame = new Uint8Array(6 + wirePayload.length);
   frame[0] = NIBE_START_BYTE;
   frame[1] = NIBE_HEADER_ZERO;
   frame[2] = addr & 0xff;
   frame[3] = cmd & 0xff;
-  frame[4] = payload.length & 0xff;
+  frame[4] = wireLen;
   frame.set(wirePayload, 5);
   frame[frame.length - 1] = chk;
   return frame;
@@ -147,7 +155,10 @@ function xorHeaderAndPayload(addr: number, cmd: number, len: number, data: Uint8
   return acc & 0xff;
 }
 
-/** Parses one incoming NibeGW UDP datagram into a typed frame or an invalid reason. */
+/**
+ * Parses one incoming NibeGW UDP datagram: validates wire length and XOR checksum on the wire bytes,
+ * then unescapes doubled 0x5C 0x5C sequences before decoding the MODBUS40 payload.
+ */
 export function parseNibeGwFrame(packet: Uint8Array): ParsedNibeGwFrame {
   if (packet.length < 6) return { kind: 'invalid', reason: 'too_short' };
   if (packet[0] !== NIBE_START_BYTE || packet[1] !== NIBE_HEADER_ZERO) {
@@ -160,36 +171,15 @@ export function parseNibeGwFrame(packet: Uint8Array): ParsedNibeGwFrame {
   const receivedChk = packet[packet.length - 1] ?? 0;
   const rawBody = packet.subarray(5, packet.length - 1);
 
-  let data: Uint8Array;
-  if (rawBody.length === declaredLen) {
-    const calc = xorHeaderAndPayload(addr, cmd, declaredLen, rawBody);
-    if (verifyNibeChecksum(calc, receivedChk)) {
-      data = rawBody;
-    } else {
-      // Some gateways count escaped bytes in LEN while keeping the unescaped XOR checksum.
-      const unescaped = unescapeNibePayload(rawBody);
-      if (
-        unescaped.length < rawBody.length &&
-        verifyNibeChecksum(xorHeaderAndPayload(addr, cmd, declaredLen, unescaped), receivedChk)
-      ) {
-        data = unescaped;
-      } else {
-        return { kind: 'invalid', reason: 'checksum_mismatch' };
-      }
-    }
-  } else if (rawBody.length > declaredLen) {
-    const unescaped = unescapeNibePayload(rawBody);
-    if (unescaped.length !== declaredLen) {
-      return { kind: 'invalid', reason: 'length_mismatch' };
-    }
-    const calc = xorHeaderAndPayload(addr, cmd, declaredLen, unescaped);
-    if (!verifyNibeChecksum(calc, receivedChk)) {
-      return { kind: 'invalid', reason: 'checksum_mismatch' };
-    }
-    data = unescaped;
-  } else {
+  if (rawBody.length !== declaredLen) {
     return { kind: 'invalid', reason: 'length_mismatch' };
   }
+  const calc = xorHeaderAndPayload(addr, cmd, declaredLen, rawBody);
+  if (!verifyNibeChecksum(calc, receivedChk)) {
+    return { kind: 'invalid', reason: 'checksum_mismatch' };
+  }
+
+  const data = unescapeNibePayload(rawBody);
 
   if (addr !== NIBE_MODBUS40_ADDR) {
     return { kind: 'ignored', addr, cmd };
@@ -244,13 +234,28 @@ export interface UdpSocketLike {
   onMessage(handler: (msg: Uint8Array, rinfo: { address: string; port: number }) => void): void;
   onError(handler: (err: Error) => void): void;
   close(): Promise<void>;
+  localPort?(): number;
 }
 
 export type UdpSocketFactory = () => UdpSocketLike;
+export type HostResolver = (host: string) => Promise<string[]>;
 
-/** Real UDPv4 socket wrapper for production use on the box. */
+export function normalizeIpv4(address: string): string {
+  const trimmed = address.trim().toLowerCase();
+  return trimmed.startsWith('::ffff:') ? trimmed.slice(7) : trimmed;
+}
+
+/** Resolves a gateway hostname to IPv4 addresses once, short-circuiting IPv4 literals. */
+export async function resolveHostIpv4(host: string): Promise<string[]> {
+  const trimmed = normalizeIpv4(host);
+  if (isIPv4(trimmed)) return [trimmed];
+  const entries = await lookup(trimmed, { family: 4, all: true });
+  return [...new Set(entries.map((e) => normalizeIpv4(e.address)).filter((a) => isIPv4(a)))];
+}
+
+/** Real UDPv4 socket wrapper for production use on the box (binds exclusively so no other process shares the port). */
 export function createNodeUdpSocket(): UdpSocketLike {
-  const socket = createSocket({ type: 'udp4', reuseAddr: true });
+  const socket = createSocket('udp4');
   let closed = false;
   return {
     bind(port) {
@@ -267,6 +272,9 @@ export function createNodeUdpSocket(): UdpSocketLike {
         socket.once('listening', onListening);
         socket.bind(port);
       });
+    },
+    localPort() {
+      return socket.address().port;
     },
     send(data, port, host) {
       return new Promise((resolve, reject) => {
@@ -300,7 +308,7 @@ export function createNodeUdpSocket(): UdpSocketLike {
   };
 }
 
-export type NibeGwFailure = 'timeout' | 'closed' | 'send_failed';
+export type NibeGwFailure = 'timeout' | 'closed' | 'send_failed' | 'resolve_failed';
 
 export class NibeGwError extends Error {
   constructor(
@@ -317,8 +325,9 @@ export interface NibeGwClientOptions {
   listenPort: number;
   readPort: number;
   writePort: number;
-  ctx: Pick<IntegrationContext, 'setTimeout' | 'log'>;
+  ctx: Pick<IntegrationContext, 'setTimeout' | 'now' | 'log'>;
   socketFactory?: UdpSocketFactory;
+  resolveHost?: HostResolver;
   onData?: (entries: readonly NibeDataEntry[]) => void;
   onProductInfo?: (info: { version: number; model: string | null }) => void;
   onValidFrame?: (frame: ParsedNibeGwFrame, fromAddress: string) => void;
@@ -340,19 +349,31 @@ type PendingWait =
     };
 
 /**
- * UDP client talking to an ESPHome or classic NibeGW gateway: listens on one port for incoming
- * MODBUS40 frames and serializes read (`0x69`) and write (`0x6B`) requests onto their respective ports.
+ * UDP client talking to an ESPHome or classic NibeGW gateway: accepts datagrams only from the gateway's
+ * resolved IPv4 address(es), serializes read (`0x69`) and write (`0x6B`) requests, and enforces a full
+ * cooldown window after any write timeout so a late `0x6C` reply can never confirm the next write.
  */
 export class NibeGwClient {
   private readonly socket: UdpSocketLike;
   private readonly opts: NibeGwClientOptions;
+  private readonly targetHost: string;
+  private readonly allowedSources: ReadonlySet<string>;
   private queue: Promise<unknown> = Promise.resolve();
   private pending: PendingWait | null = null;
+  private cooldownWaiter: { cancel(): void } | null = null;
+  private writeCooldownUntil = 0;
   private closed = false;
 
-  private constructor(socket: UdpSocketLike, opts: NibeGwClientOptions) {
+  private constructor(
+    socket: UdpSocketLike,
+    opts: NibeGwClientOptions,
+    targetHost: string,
+    allowedSources: ReadonlySet<string>,
+  ) {
     this.socket = socket;
     this.opts = opts;
+    this.targetHost = targetHost;
+    this.allowedSources = allowedSources;
     socket.onMessage((msg, rinfo) => this.handleDatagram(msg, rinfo.address));
     socket.onError((err) => {
       this.opts.ctx.log.warn('NibeGW UDP socket error', { error: err.message });
@@ -360,6 +381,21 @@ export class NibeGwClient {
   }
 
   static async open(opts: NibeGwClientOptions): Promise<NibeGwClient> {
+    const resolver = opts.resolveHost ?? resolveHostIpv4;
+    let addresses: string[];
+    try {
+      addresses = (await resolver(opts.host)).map(normalizeIpv4).filter(Boolean);
+    } catch (err) {
+      throw new NibeGwError(
+        'resolve_failed',
+        err instanceof Error ? err.message : `Could not resolve ${opts.host}.`,
+      );
+    }
+    const targetHost = addresses[0];
+    if (!targetHost) {
+      throw new NibeGwError('resolve_failed', `No IPv4 address found for ${opts.host}.`);
+    }
+
     const factory = opts.socketFactory ?? createNodeUdpSocket;
     const socket = factory();
     try {
@@ -368,7 +404,7 @@ export class NibeGwClient {
       await socket.close().catch(() => undefined);
       throw err;
     }
-    return new NibeGwClient(socket, opts);
+    return new NibeGwClient(socket, opts, targetHost, new Set(addresses));
   }
 
   /** Sends one `0x69` read request and waits for the matching `0x6A` reply. */
@@ -389,6 +425,11 @@ export class NibeGwClient {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    const w = this.cooldownWaiter;
+    if (w) {
+      this.cooldownWaiter = null;
+      w.cancel();
+    }
     const p = this.pending;
     if (p) {
       this.pending = null;
@@ -404,6 +445,22 @@ export class NibeGwClient {
     return run;
   }
 
+  private waitCooldown(waitMs: number): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const timer = this.opts.ctx.setTimeout(() => {
+        this.cooldownWaiter = null;
+        if (this.closed) reject(new NibeGwError('closed', 'NibeGW connection was closed.'));
+        else resolve();
+      }, waitMs);
+      this.cooldownWaiter = {
+        cancel() {
+          timer.cancel();
+          reject(new NibeGwError('closed', 'NibeGW connection was closed.'));
+        },
+      };
+    });
+  }
+
   private async sendRead(registerId: number, timeoutMs: number): Promise<number> {
     if (this.closed) throw new NibeGwError('closed', 'NibeGW connection is closed.');
     const frame = encodeNibeGwReadRequest(registerId);
@@ -415,16 +472,11 @@ export class NibeGwClient {
         }
       }, timeoutMs);
       this.pending = { kind: 'read', registerId, resolve, reject, timer };
-      this.socket.send(frame, this.opts.readPort, this.opts.host).catch((err: unknown) => {
+      this.socket.send(frame, this.opts.readPort, this.targetHost).catch((err: unknown) => {
         if (this.pending?.kind === 'read' && this.pending.registerId === registerId) {
           this.pending = null;
           timer.cancel();
-          reject(
-            new NibeGwError(
-              'send_failed',
-              err instanceof Error ? err.message : 'Failed to send read request to NibeGW.',
-            ),
-          );
+          reject(new NibeGwError('send_failed', err instanceof Error ? err.message : ''));
         }
       });
     });
@@ -437,25 +489,29 @@ export class NibeGwClient {
     timeoutMs: number,
   ): Promise<{ accepted: boolean; code: number }> {
     if (this.closed) throw new NibeGwError('closed', 'NibeGW connection is closed.');
+
+    // Wait out any cooldown from a previous timed-out write so a late 0x6C cannot confirm this write.
+    const remainingCooldown = this.writeCooldownUntil - this.opts.ctx.now();
+    if (remainingCooldown > 0) {
+      await this.waitCooldown(remainingCooldown);
+      if (this.closed) throw new NibeGwError('closed', 'NibeGW connection is closed.');
+    }
+
     const frame = encodeNibeGwWriteRequest(registerId, rawValue, size);
     return new Promise<{ accepted: boolean; code: number }>((resolve, reject) => {
       const timer = this.opts.ctx.setTimeout(() => {
         if (this.pending?.kind === 'write') {
           this.pending = null;
+          this.writeCooldownUntil = this.opts.ctx.now() + timeoutMs;
           reject(new NibeGwError('timeout', 'NibeGW did not confirm the write request in time.'));
         }
       }, timeoutMs);
       this.pending = { kind: 'write', resolve, reject, timer };
-      this.socket.send(frame, this.opts.writePort, this.opts.host).catch((err: unknown) => {
+      this.socket.send(frame, this.opts.writePort, this.targetHost).catch((err: unknown) => {
         if (this.pending?.kind === 'write') {
           this.pending = null;
           timer.cancel();
-          reject(
-            new NibeGwError(
-              'send_failed',
-              err instanceof Error ? err.message : 'Failed to send write request to NibeGW.',
-            ),
-          );
+          reject(new NibeGwError('send_failed', err instanceof Error ? err.message : ''));
         }
       });
     });
@@ -463,10 +519,13 @@ export class NibeGwClient {
 
   private handleDatagram(msg: Uint8Array, fromAddress: string): void {
     if (this.closed) return;
+    const normalizedFrom = normalizeIpv4(fromAddress);
+    if (!this.allowedSources.has(normalizedFrom)) return;
+
     const frame = parseNibeGwFrame(msg);
     if (frame.kind === 'invalid') return;
 
-    this.opts.onValidFrame?.(frame, fromAddress);
+    this.opts.onValidFrame?.(frame, normalizedFrom);
 
     if (frame.kind === 'data') {
       this.opts.onData?.(frame.entries);
@@ -480,6 +539,7 @@ export class NibeGwClient {
         p.resolve(frame.raw32);
       }
     } else if (frame.kind === 'write_response') {
+      if (this.opts.ctx.now() < this.writeCooldownUntil) return;
       if (this.pending?.kind === 'write') {
         const p = this.pending;
         this.pending = null;
