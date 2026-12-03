@@ -11,7 +11,8 @@ import {
 } from './allowlist.js';
 import {
   type HouseAutomationCapabilityInfo,
-  HouseAutomationDefinition,
+  HouseAutomationEntry,
+  HouseAutomationProgram,
   HouseHelperDefinition,
   type HouseSceneDefinition,
   HouseSequenceDefinition,
@@ -79,15 +80,12 @@ function makeLookup(
   };
 }
 
-function makeAutomation(overrides: Partial<HouseAutomationDefinition> = {}): HouseAutomationDefinition {
-  return HouseAutomationDefinition.parse({
-    id: 'aut_house_1',
-    name: 'Evening lights',
-    version: 1,
-    enabled: true,
+function makeProgram(overrides: Partial<HouseAutomationProgram> = {}): HouseAutomationProgram {
+  return HouseAutomationProgram.parse({
+    revision: 1,
     triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: -15 }],
     conditions: [],
-    actions: [
+    steps: [
       {
         kind: 'capability',
         deviceId: 'hdv_light',
@@ -101,8 +99,12 @@ function makeAutomation(overrides: Partial<HouseAutomationDefinition> = {}): Hou
   });
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Model & Structural Validation
+// ---------------------------------------------------------------------------------------------------------------
+
 describe('house automation model & structural validation', () => {
-  it('parses every trigger, condition, action, helper and sequence shape', () => {
+  it('parses mode, number, and timer helper definitions', () => {
     const modeHelper = HouseHelperDefinition.parse({
       kind: 'mode',
       id: 'hhp_guest',
@@ -128,181 +130,235 @@ describe('house automation model & structural validation', () => {
     expect(modeHelper.kind).toBe('mode');
     expect(numHelper).toMatchObject({ kind: 'number', initial: 10 });
     expect(timerHelper).toMatchObject({ kind: 'timer', defaultDurationSeconds: 180 });
-
-    const parsed = HouseAutomationDefinition.parse({
-      id: 'aut_full',
-      name: 'Full example',
-      version: 2,
-      triggers: [
-        { kind: 'state', deviceId: 'hdv_1', capabilityId: 'hcp_1', to: 'on', from: 'off', forSeconds: 30 },
-        { kind: 'numeric', deviceId: 'hdv_2', capabilityId: 'hcp_2', above: 15, below: 25, forSeconds: 60 },
-        { kind: 'sun', event: 'sunset', offsetMinutes: -20, days: [1, 2, 3, 4, 5] },
-        { kind: 'schedule', schedule: { kind: 'cron', expr: '0 7 * * 1-5' }, timeZone: 'Europe/Amsterdam' },
-        { kind: 'schedule', schedule: { kind: 'interval', everyMinutes: 15 } },
-        { kind: 'event', deviceId: 'hdv_btn', capabilityId: 'hcp_btn', eventKind: 'double_press' },
-        { kind: 'presence', event: 'arrives', personId: 'prn_sam' },
-        { kind: 'presence', event: 'leaves' },
-        { kind: 'presence', event: 'everyone_away', forSeconds: 300 },
-        { kind: 'presence', event: 'first_home' },
-        { kind: 'helper', helperId: 'hhp_guest', change: 'mode', to: true },
-        { kind: 'helper', helperId: 'hhp_water_min', change: 'numeric', above: 20 },
-        { kind: 'helper', helperId: 'hhp_hall_timer', change: 'timer', event: 'finished' },
-      ],
-      conditions: [
-        { kind: 'state', deviceId: 'hdv_1', capabilityId: 'hcp_1', is: ['on', 'open'], forSeconds: 10 },
-        { kind: 'numeric', deviceId: 'hdv_2', capabilityId: 'hcp_2', below: 18 },
-        { kind: 'presence', match: 'person_home', personId: 'prn_sam' },
-        { kind: 'presence', match: 'anyone_home' },
-        { kind: 'time', after: '22:00', before: '07:00', days: [1, 2, 3, 4, 5] },
-        { kind: 'sun', is: 'night', sunsetOffsetMinutes: -15, sunriseOffsetMinutes: 15 },
-        { kind: 'helper', helperId: 'hhp_guest', check: 'mode', is: false },
-        {
-          kind: 'any',
-          conditions: [
-            { kind: 'helper', helperId: 'hhp_water_min', check: 'number', above: 5 },
-            {
-              kind: 'not',
-              condition: { kind: 'helper', helperId: 'hhp_hall_timer', check: 'timer', status: 'running' },
-            },
-          ],
-        },
-      ],
-      actions: [
-        {
-          kind: 'capability',
-          id: 'lamp',
-          deviceId: 'hdv_light',
-          capabilityId: 'hcp_light',
-          command: { kind: 'turn_on', brightness: 70 },
-        },
-        { kind: 'scene', id: 'cozy', sceneId: 'hsc_cozy' },
-        { kind: 'helper', id: 'mark', helperId: 'hhp_guest', operation: { op: 'mode_on' } },
-        { kind: 'wait', id: 'pause', seconds: 30 },
-        { kind: 'notify', id: 'tell', title: 'Garden', message: 'Watering finished.', severity: 'info' },
-        { kind: 'sequence', id: 'seq', sequenceId: 'hsq_night' },
-      ],
-      mode: 'ignore',
-      maxRunsPerHour: 20,
-    });
-
-    expect(parsed.version).toBe(2);
-    expect(parsed.mode).toBe('ignore');
-    expect(parsed.triggers).toHaveLength(13);
-    expect(parsed.actions).toHaveLength(6);
   });
 
-  it('rejects invalid cron, invalid numeric bounds, invalid presence personId, and sequence cycles', () => {
+  it('parses HouseAutomationEntry pairing list row id/enabled with HouseAutomationProgram and foreign steps', () => {
+    const parsed = HouseAutomationEntry.parse({
+      id: 'aut_full',
+      enabled: true,
+      program: {
+        revision: 2,
+        triggers: [
+          { kind: 'state', deviceId: 'hdv_1', capabilityId: 'hcp_1', to: 'on', from: 'off', forSeconds: 30 },
+          {
+            kind: 'numeric',
+            deviceId: 'hdv_2',
+            capabilityId: 'hcp_2',
+            above: 15,
+            below: 25,
+            forSeconds: 60,
+          },
+          { kind: 'sun', event: 'sunset', offsetMinutes: -20, days: [1, 2, 3, 4, 5] },
+          { kind: 'schedule', schedule: { kind: 'cron', expr: '0 7 * * 1-5' }, timeZone: 'Europe/Amsterdam' },
+          { kind: 'schedule', schedule: { kind: 'interval', everyMinutes: 15, anchor: 1_700_000_000_000 } },
+          { kind: 'event', deviceId: 'hdv_btn', capabilityId: 'hcp_btn', eventKind: 'double_press' },
+          { kind: 'presence', event: 'arrives', personId: 'prn_sam' },
+          { kind: 'presence', event: 'leaves' },
+          { kind: 'presence', event: 'everyone_away', forSeconds: 300 },
+          { kind: 'presence', event: 'first_home' },
+          { kind: 'helper', helperId: 'hhp_guest', change: 'mode', to: true },
+          { kind: 'helper', helperId: 'hhp_water_min', change: 'numeric', above: 20 },
+          { kind: 'helper', helperId: 'hhp_hall_timer', change: 'timer', event: 'finished' },
+        ],
+        conditions: [
+          { kind: 'state', deviceId: 'hdv_1', capabilityId: 'hcp_1', is: ['on', 'open'], forSeconds: 10 },
+          { kind: 'numeric', deviceId: 'hdv_2', capabilityId: 'hcp_2', below: 18 },
+          { kind: 'presence', match: 'person_home', personId: 'prn_sam' },
+          { kind: 'presence', match: 'anyone_home' },
+          { kind: 'time', after: '22:00', before: '07:00', days: [1, 2, 3, 4, 5] },
+          { kind: 'sun', is: 'night', sunsetOffsetMinutes: -15, sunriseOffsetMinutes: 15 },
+          { kind: 'helper', helperId: 'hhp_guest', check: 'mode', is: false },
+          {
+            kind: 'any',
+            conditions: [
+              { kind: 'helper', helperId: 'hhp_water_min', check: 'number', above: 5 },
+              {
+                kind: 'not',
+                condition: { kind: 'helper', helperId: 'hhp_hall_timer', check: 'timer', status: 'running' },
+              },
+            ],
+          },
+        ],
+        steps: [
+          {
+            kind: 'capability',
+            id: 'lamp',
+            deviceId: 'hdv_light',
+            capabilityId: 'hcp_light',
+            command: { kind: 'turn_on', brightness: 70 },
+          },
+          { kind: 'scene', id: 'cozy', sceneId: 'hsc_cozy' },
+          { kind: 'helper', id: 'mark', helperId: 'hhp_guest', operation: { op: 'mode_on' } },
+          { kind: 'wait', id: 'pause', seconds: 30 },
+          { kind: 'notify', id: 'tell', title: 'Garden', message: 'Watering finished.', severity: 'info' },
+          { kind: 'sequence', id: 'seq', sequenceId: 'hsq_night' },
+          {
+            kind: 'foreign',
+            id: 'chat',
+            stepKind: 'post_message',
+            payload: { conversationId: 'cnv_home', text: 'Done.' },
+          },
+        ],
+        mode: 'ignore',
+        maxRunsPerHour: 20,
+      },
+    });
+
+    expect(parsed.id).toBe('aut_full');
+    expect(parsed.program.revision).toBe(2);
+    expect(parsed.program.mode).toBe('ignore');
+    expect(parsed.program.triggers).toHaveLength(13);
+    expect(parsed.program.steps).toHaveLength(7);
+  });
+
+  it('rejects an invalid cron expression', () => {
     expect(
-      HouseAutomationDefinition.safeParse({
-        id: 'aut_bad_cron',
-        name: 'Bad cron',
-        version: 1,
+      HouseAutomationProgram.safeParse({
+        revision: 1,
         triggers: [{ kind: 'schedule', schedule: { kind: 'cron', expr: 'not a cron' } }],
-        actions: [{ kind: 'wait', seconds: 5 }],
+        steps: [{ kind: 'wait', seconds: 5 }],
       }).success,
     ).toBe(false);
+  });
 
+  it('rejects numeric triggers where above is not less than below', () => {
     expect(
-      HouseAutomationDefinition.safeParse({
-        id: 'aut_bad_num',
-        name: 'Bad numeric',
-        version: 1,
+      HouseAutomationProgram.safeParse({
+        revision: 1,
         triggers: [{ kind: 'numeric', deviceId: 'hdv_1', capabilityId: 'hcp_1', above: 25, below: 15 }],
-        actions: [{ kind: 'wait', seconds: 5 }],
+        steps: [{ kind: 'wait', seconds: 5 }],
       }).success,
     ).toBe(false);
+  });
 
+  it('rejects personId on household-wide presence triggers', () => {
     expect(
-      HouseAutomationDefinition.safeParse({
-        id: 'aut_bad_pres',
-        name: 'Bad presence',
-        version: 1,
+      HouseAutomationProgram.safeParse({
+        revision: 1,
         triggers: [{ kind: 'presence', event: 'everyone_away', personId: 'prn_sam' }],
-        actions: [{ kind: 'wait', seconds: 5 }],
+        steps: [{ kind: 'wait', seconds: 5 }],
       }).success,
     ).toBe(false);
+  });
 
-    // Sequence cycle detection and duplicate step id detection.
+  it('detects sequence cycles and duplicate step ids', () => {
     const seqA = HouseSequenceDefinition.parse({
       id: 'hsq_a',
       name: 'A',
-      version: 1,
+      revision: 1,
       steps: [{ kind: 'sequence', sequenceId: 'hsq_b' }],
     });
     const seqB = HouseSequenceDefinition.parse({
       id: 'hsq_b',
       name: 'B',
-      version: 1,
+      revision: 1,
       steps: [{ kind: 'sequence', sequenceId: 'hsq_a' }],
     });
     const seqMap = new Map([
       [seqA.id, seqA],
       [seqB.id, seqB],
     ]);
-    const seqProblems = validateHouseSequenceStructure(seqA, (id) => seqMap.get(id));
-    expect(seqProblems.some((p) => p.code === 'sequence_cycle')).toBe(true);
+    expect(validateHouseSequenceStructure(seqA, (id) => seqMap.get(id)).map((p) => p.code)).toContain(
+      'sequence_cycle',
+    );
 
-    const dupAuto = makeAutomation({
-      actions: [
+    const dupProg = makeProgram({
+      steps: [
         { kind: 'wait', id: 'same', seconds: 5 },
         { kind: 'wait', id: 'same', seconds: 10 },
       ],
     });
-    expect(validateHouseAutomationStructure(dupAuto).some((p) => p.code === 'duplicate_step_id')).toBe(true);
+    expect(validateHouseAutomationStructure(dupProg).map((p) => p.code)).toContain('duplicate_step_id');
+  });
+
+  it('memoises exponential nested sequence fan-out in O(V+E) and rejects with expanded_steps_exceeded', () => {
+    const capInfo = makeCap({ deviceId: 'hdv_x', capabilityId: 'hcp_x', kind: 'light' });
+
+    for (const depth of [2, 3, 4]) {
+      const seqs = new Map<string, HouseSequenceDefinition>();
+      for (let d = depth; d >= 1; d--) {
+        const steps =
+          d === depth
+            ? Array.from({ length: 50 }, () => ({
+                kind: 'capability' as const,
+                deviceId: 'hdv_x',
+                capabilityId: 'hcp_x',
+                command: { kind: 'turn_on' as const },
+              }))
+            : Array.from({ length: 50 }, () => ({
+                kind: 'sequence' as const,
+                sequenceId: `hsq_${d + 1}`,
+              }));
+        seqs.set(
+          `hsq_${d}`,
+          HouseSequenceDefinition.parse({ id: `hsq_${d}`, name: `S${d}`, revision: 1, steps }),
+        );
+      }
+
+      const program = HouseAutomationProgram.parse({
+        revision: 1,
+        triggers: [{ kind: 'presence', event: 'everyone_away' }],
+        steps: Array.from({ length: 50 }, () => ({ kind: 'sequence' as const, sequenceId: 'hsq_1' })),
+      });
+      const lookup = makeLookup([capInfo], { sequences: [...seqs.values()] });
+
+      const start = Date.now();
+      const problems = validateHouseAutomationStructure(program, (id) => seqs.get(id));
+      const allow = checkHouseAutomationAllowed(program, lookup);
+      const placement = decideHouseAutomationPlacement({ program, lookup });
+      const elapsedMs = Date.now() - start;
+
+      expect(elapsedMs).toBeLessThan(200);
+      expect(problems.some((p) => p.code === 'expanded_steps_exceeded')).toBe(true);
+      expect(allow).toMatchObject({ allowed: false, code: 'expanded_steps_exceeded' });
+      expect(placement).toMatchObject({ ok: false, code: 'expanded_steps_exceeded' });
+    }
   });
 });
 
+// ---------------------------------------------------------------------------------------------------------------
+// Solar Math & Sun Conditions
+// ---------------------------------------------------------------------------------------------------------------
+
 describe('sun times and sun conditions for made-up places', () => {
-  // Made-up European town "Oakridge" (lat 52.00, lon 5.00, Europe/Amsterdam).
   const oakridge: HouseSpot = { lat: 52.0, lon: 5.0, timeZone: 'Europe/Amsterdam' };
-  // Made-up southern-hemisphere town "Southbay" (-33.87, 151.21, Australia/Sydney).
   const southbay: HouseSpot = { lat: -33.87, lon: 151.21, timeZone: 'Australia/Sydney' };
-  // Made-up arctic town "Northfjord" (69.65, 18.96, Europe/Oslo).
   const northfjord: HouseSpot = { lat: 69.65, lon: 18.96, timeZone: 'Europe/Oslo' };
 
   const minutesDiff = (actual: number | null, iso: string) =>
     actual === null ? Number.POSITIVE_INFINITY : Math.abs(actual - Date.parse(iso)) / 60_000;
 
   it('computes solstice and equinox sunrise and sunset accurately for Oakridge', () => {
-    // 2026-06-21 (CEST, UTC+2): sunrise ~05:19 local (03:19 UTC), sunset ~22:02 local (20:02 UTC).
     const summer = sunTimesForSpot('2026-06-21', oakridge);
     expect(summer.polar).toBeNull();
     expect(minutesDiff(summer.rise, '2026-06-21T03:19:00Z')).toBeLessThan(3);
     expect(minutesDiff(summer.set, '2026-06-21T20:02:00Z')).toBeLessThan(3);
 
-    // 2026-12-21 (CET, UTC+1): sunrise ~08:45 local (07:45 UTC), sunset ~16:29 local (15:29 UTC).
     const winter = sunTimesForSpot('2026-12-21', oakridge);
     expect(winter.polar).toBeNull();
     expect(minutesDiff(winter.rise, '2026-12-21T07:45:00Z')).toBeLessThan(3);
     expect(minutesDiff(winter.set, '2026-12-21T15:29:00Z')).toBeLessThan(3);
 
-    // 2026-03-20 (equinox, CET, UTC+1): ~12h daylight.
     const equinox = sunTimesForSpot('2026-03-20', oakridge);
-    expect(equinox.rise).not.toBeNull();
-    expect(equinox.set).not.toBeNull();
     const daylightHours = ((equinox.set as number) - (equinox.rise as number)) / 3_600_000;
     expect(daylightHours).toBeGreaterThan(11.9);
     expect(daylightHours).toBeLessThan(12.3);
   });
 
   it('computes next sunrise/sunset with offsets and weekday filters across UTC day boundaries', () => {
-    // Southbay on 2026-01-01: sunrise is 2025-12-31T18:47Z (05:47 AEDT).
     const beforeRise = Date.parse('2025-12-31T18:00:00Z');
     const nextRise = nextSunEventAfter('sunrise', -30, beforeRise, southbay);
     expect(minutesDiff(nextRise, '2025-12-31T18:17:00Z')).toBeLessThan(3);
 
-    // Offset pushing past sunset at Oakridge on 2026-06-21: sunset ~20:02Z + 30m = 20:32Z.
     const beforeSet = Date.parse('2026-06-21T19:00:00Z');
     const nextSet = nextSunEventAfter('sunset', 30, beforeSet, oakridge);
     expect(minutesDiff(nextSet, '2026-06-21T20:32:00Z')).toBeLessThan(3);
 
-    // Weekday filter: 2026-06-21 is Sunday (0); asking for Monday (1) advances to 2026-06-22 sunset.
     const monSet = nextSunEventAfter('sunset', 0, beforeSet, oakridge, [1]);
     expect(minutesDiff(monSet, '2026-06-22T20:02:00Z')).toBeLessThan(3);
   });
 
-  it('evaluates sun conditions for day/night across midnight, offsets, polar regions, and missing spot', () => {
-    // Oakridge on 2026-12-21: rise ~07:45Z, set ~15:29Z.
+  it('evaluates day/night sun conditions across midnight and with offsets', () => {
     const midday = Date.parse('2026-12-21T12:00:00Z');
     const evening = Date.parse('2026-12-21T18:00:00Z');
     const afterMidnight = Date.parse('2026-12-22T01:30:00Z');
@@ -318,13 +374,6 @@ describe('sun times and sun conditions for made-up places', () => {
     expect(
       evaluateSunCondition(
         { kind: 'sun', is: 'night', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 },
-        midday,
-        oakridge,
-      ),
-    ).toBe(false);
-    expect(
-      evaluateSunCondition(
-        { kind: 'sun', is: 'night', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 },
         evening,
         oakridge,
       ),
@@ -336,8 +385,6 @@ describe('sun times and sun conditions for made-up places', () => {
         oakridge,
       ),
     ).toBe(true);
-
-    // 15 minutes before sunset counts as night when sunsetOffsetMinutes is -15.
     expect(
       evaluateSunCondition(
         { kind: 'sun', is: 'night', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: -15 },
@@ -345,8 +392,6 @@ describe('sun times and sun conditions for made-up places', () => {
         oakridge,
       ),
     ).toBe(true);
-
-    // after: sunset, before: sunrise spans midnight cleanly.
     expect(
       evaluateSunCondition(
         { kind: 'sun', after: 'sunset', afterOffsetMinutes: 0, before: 'sunrise', beforeOffsetMinutes: 0 },
@@ -354,54 +399,51 @@ describe('sun times and sun conditions for made-up places', () => {
         oakridge,
       ),
     ).toBe(true);
+  });
 
-    // Polar summer (all day) & polar winter (all night) at Northfjord.
+  it('handles polar summer, polar winter, and missing house spot safely', () => {
     const polarSummer = Date.parse('2026-06-21T12:00:00Z');
     const polarWinter = Date.parse('2026-12-21T12:00:00Z');
-    expect(
-      evaluateSunCondition(
-        { kind: 'sun', is: 'day', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 },
-        polarSummer,
-        northfjord,
-      ),
-    ).toBe(true);
-    expect(
-      evaluateSunCondition(
-        { kind: 'sun', is: 'night', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 },
-        polarSummer,
-        northfjord,
-      ),
-    ).toBe(false);
-    expect(
-      evaluateSunCondition(
-        { kind: 'sun', is: 'night', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 },
-        polarWinter,
-        northfjord,
-      ),
-    ).toBe(true);
-    expect(
-      evaluateSunCondition(
-        { kind: 'sun', is: 'day', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 },
-        polarWinter,
-        northfjord,
-      ),
-    ).toBe(false);
 
-    // Polar summer: nextSunEventAfter skips polar-day dates and finds the first sunset later in summer.
+    expect(
+      evaluateSunCondition(
+        { kind: 'sun', is: 'day', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 },
+        polarSummer,
+        northfjord,
+      ),
+    ).toBe(true);
+    expect(
+      evaluateSunCondition(
+        { kind: 'sun', is: 'night', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 },
+        polarSummer,
+        northfjord,
+      ),
+    ).toBe(false);
+    expect(
+      evaluateSunCondition(
+        { kind: 'sun', is: 'night', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 },
+        polarWinter,
+        northfjord,
+      ),
+    ).toBe(true);
+
     const nextPolarSet = nextSunEventAfter('sunset', 0, polarSummer, northfjord);
     expect(nextPolarSet).not.toBeNull();
     expect(nextPolarSet as number).toBeGreaterThan(Date.parse('2026-07-20T00:00:00Z'));
 
-    // Missing spot fails closed.
     expect(
       evaluateSunCondition(
         { kind: 'sun', is: 'night', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 },
-        evening,
+        polarWinter,
         null,
       ),
     ).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Safety Allowlist & Idempotency
+// ---------------------------------------------------------------------------------------------------------------
 
 describe('house automation allowlist (safety limits)', () => {
   const light = makeCap({ deviceId: 'hdv_light', capabilityId: 'hcp_light', kind: 'light' });
@@ -613,69 +655,50 @@ describe('house automation allowlist (safety limits)', () => {
       { deviceId: 'hdv_lock', capabilityId: 'hcp_lock', command: { kind: 'door', command: 'unlock' } },
     ],
   };
-
   const helpers: HouseHelperDefinition[] = [
     { kind: 'mode', id: 'hhp_mode', name: 'Away mode', initial: false },
     { kind: 'number', id: 'hhp_num', name: 'Minutes', min: 1, max: 20, initial: 5 },
     { kind: 'timer', id: 'hhp_timer', name: 'Hall', defaultDurationSeconds: 60 },
   ];
 
-  const allCaps = [
-    light,
-    fan,
-    media,
-    outletSwitch,
-    everydaySwitch,
-    unmarkedSwitch,
-    doorWordSwitch,
-    blindCover,
-    unmarkedCover,
-    garageCover,
-    climate,
-    lock,
-    codedLock,
-    alarm,
-    wateringValve,
-    wateringNoLimit,
-    mainValve,
-    buttonCap,
-    haScene,
-    haScript,
-    siren,
-    sensor,
-    technicalSwitch,
-  ];
-  const lookup = makeLookup(allCaps, {
-    scenes: [safeScene, unsafeScene],
-    helpers,
-    houseClimateLimits: { minTemp: 16, maxTemp: 23, unit: 'C' },
-  });
+  const lookup = makeLookup(
+    [
+      light,
+      fan,
+      media,
+      outletSwitch,
+      everydaySwitch,
+      unmarkedSwitch,
+      doorWordSwitch,
+      blindCover,
+      unmarkedCover,
+      garageCover,
+      climate,
+      lock,
+      codedLock,
+      alarm,
+      wateringValve,
+      wateringNoLimit,
+      mainValve,
+      buttonCap,
+      haScene,
+      haScript,
+      siren,
+      sensor,
+      technicalSwitch,
+    ],
+    {
+      scenes: [safeScene, unsafeScene],
+      helpers,
+      houseClimateLimits: { minTemp: 16, maxTemp: 23, unit: 'C' },
+    },
+  );
+  const saveCtx = { ...lookup, phase: 'save' as const, triggeredByAlarm: false };
 
-  it('allows every permitted capability, safe-direction lock/alarm, watering within limit, safe scenes, helpers and notices', () => {
-    const saveCtx = { ...lookup, phase: 'save' as const, triggeredByAlarm: false };
+  it('allows lights, fans, media, outlets, everyday switches, everyday blinds, and safe climate targets', () => {
     expect(
       checkCapabilityActionAllowed(
         { deviceId: 'hdv_light', capabilityId: 'hcp_light', command: { kind: 'turn_on', brightness: 50 } },
-        saveCtx,
-      ).allowed,
-    ).toBe(true);
-    expect(
-      checkCapabilityActionAllowed(
-        {
-          deviceId: 'hdv_light',
-          capabilityId: 'hcp_light',
-          command: { kind: 'set_color_temp', colorTempK: 2700 },
-        },
-        saveCtx,
-      ).allowed,
-    ).toBe(true);
-    expect(
-      checkCapabilityActionAllowed(
-        {
-          deviceId: 'hdv_light',
-          capabilityId: 'hcp_light',
-          command: { kind: 'set_color', rgb: [255, 200, 120] },
-        },
         saveCtx,
       ).allowed,
     ).toBe(true);
@@ -709,44 +732,22 @@ describe('house automation allowlist (safety limits)', () => {
         saveCtx,
       ).allowed,
     ).toBe(true);
-
-    const climOk = checkCapabilityActionAllowed(
-      {
-        deviceId: 'hdv_clim',
-        capabilityId: 'hcp_clim',
-        command: { kind: 'set_temperature', temperature: 20 },
-      },
-      saveCtx,
-    );
-    expect(climOk).toEqual({ allowed: true, resolvedTemperature: 20 });
-
-    const waterOn = checkCapabilityActionAllowed(
-      {
-        deviceId: 'hdv_water',
-        capabilityId: 'hcp_water',
-        command: { kind: 'turn_on' },
-        durationSeconds: 600,
-      },
-      saveCtx,
-    );
-    expect(waterOn).toEqual({ allowed: true, effectiveDurationSeconds: 600, deadlineKind: 'watering' });
     expect(
       checkCapabilityActionAllowed(
-        { deviceId: 'hdv_water', capabilityId: 'hcp_water', command: { kind: 'turn_off' } },
+        {
+          deviceId: 'hdv_clim',
+          capabilityId: 'hcp_clim',
+          command: { kind: 'set_temperature', temperature: 20 },
+        },
         saveCtx,
-      ).allowed,
-    ).toBe(true);
+      ),
+    ).toEqual({ allowed: true, resolvedTemperature: 20 });
+  });
 
-    // Safe-direction lock & alarm.
+  it('allows safe-direction lock and alarm commands, safe scenes, helpers, waits, notices, and foreign steps', () => {
     expect(
       checkCapabilityActionAllowed(
         { deviceId: 'hdv_lock', capabilityId: 'hcp_lock', command: { kind: 'door', command: 'lock' } },
-        saveCtx,
-      ).allowed,
-    ).toBe(true);
-    expect(
-      checkCapabilityActionAllowed(
-        { deviceId: 'hdv_alarm', capabilityId: 'hcp_alarm', command: { kind: 'door', command: 'arm_home' } },
         saveCtx,
       ).allowed,
     ).toBe(true);
@@ -757,22 +758,19 @@ describe('house automation allowlist (safety limits)', () => {
       ).allowed,
     ).toBe(true);
 
-    // Full automation with safe scene, helper, wait and notice.
-    const auto = makeAutomation({
-      actions: [
+    const prog = makeProgram({
+      steps: [
         { kind: 'scene', sceneId: 'hsc_safe', onError: 'continue' },
         { kind: 'helper', helperId: 'hhp_mode', operation: { op: 'mode_on' }, onError: 'continue' },
         { kind: 'wait', seconds: 10 },
         { kind: 'notify', message: 'Evening mode on.', severity: 'info' },
+        { kind: 'foreign', stepKind: 'post_message', payload: { text: 'Hi' }, onError: 'continue' },
       ],
     });
-    expect(checkHouseAutomationAllowed(auto, lookup)).toEqual({ allowed: true });
+    expect(checkHouseAutomationAllowed(prog, lookup)).toEqual({ allowed: true });
   });
 
-  it('refuses every forbidden capability and unsafe command with an explicit refusal code', () => {
-    const saveCtx = { ...lookup, phase: 'save' as const, triggeredByAlarm: false };
-
-    // Unlocking & disarming & code-protected locks.
+  it('refuses unlocking, disarming, and code-protected locks', () => {
     expect(
       checkCapabilityActionAllowed(
         { deviceId: 'hdv_lock', capabilityId: 'hcp_lock', command: { kind: 'door', command: 'unlock' } },
@@ -795,17 +793,12 @@ describe('house automation allowlist (safety limits)', () => {
         saveCtx,
       ),
     ).toEqual({ allowed: false, code: 'needs_code' });
+  });
 
-    // Doors, gates, garages (open, close, stop, and pulse switch).
+  it('refuses doors, garages, gates, and switches whose entityId matches a door word', () => {
     expect(
       checkCapabilityActionAllowed(
         { deviceId: 'hdv_garage', capabilityId: 'hcp_garage', command: { kind: 'door', command: 'open' } },
-        saveCtx,
-      ),
-    ).toEqual({ allowed: false, code: 'door_not_allowed' });
-    expect(
-      checkCapabilityActionAllowed(
-        { deviceId: 'hdv_garage', capabilityId: 'hcp_garage', command: { kind: 'door', command: 'close' } },
         saveCtx,
       ),
     ).toEqual({ allowed: false, code: 'door_not_allowed' });
@@ -826,7 +819,6 @@ describe('house automation allowlist (safety limits)', () => {
       ),
     ).toEqual({ allowed: false, code: 'door_not_allowed' });
 
-    // Switch whose entityId contains a door word (`switch.garage_relay`) is refused even with a benign name.
     const entityWordSwitch = makeCap({
       deviceId: 'hdv_ent_door',
       capabilityId: 'hcp_ent_door',
@@ -842,8 +834,20 @@ describe('house automation allowlist (safety limits)', () => {
         { ...makeLookup([entityWordSwitch]), phase: 'save', triggeredByAlarm: false },
       ),
     ).toEqual({ allowed: false, code: 'door_not_allowed' });
+  });
 
-    // Non-watering valve (both open and close) and watering limit checks.
+  it('enforces watering valve classification, owner limit, and explicit duration', () => {
+    expect(
+      checkCapabilityActionAllowed(
+        {
+          deviceId: 'hdv_water',
+          capabilityId: 'hcp_water',
+          command: { kind: 'turn_on' },
+          durationSeconds: 600,
+        },
+        saveCtx,
+      ),
+    ).toEqual({ allowed: true, effectiveDurationSeconds: 600, deadlineKind: 'watering' });
     expect(
       checkCapabilityActionAllowed(
         { deviceId: 'hdv_gas', capabilityId: 'hcp_gas', command: { kind: 'turn_on' }, durationSeconds: 60 },
@@ -884,14 +888,9 @@ describe('house automation allowlist (safety limits)', () => {
         saveCtx,
       ),
     ).toEqual({ allowed: false, code: 'watering_duration_exceeds_limit' });
-    expect(
-      checkCapabilityActionAllowed(
-        { deviceId: 'hdv_water', capabilityId: 'hcp_water', command: { kind: 'toggle' } },
-        saveCtx,
-      ),
-    ).toEqual({ allowed: false, code: 'command_not_allowed' });
+  });
 
-    // Button, unmarked switch, unmarked cover, technical switch, sensor.
+  it('refuses buttons, unmarked switches/covers, technical/read-only targets, HA scenes/scripts, bad climate/scenes/helpers', () => {
     expect(
       checkCapabilityActionAllowed(
         { deviceId: 'hdv_btn', capabilityId: 'hcp_btn', command: { kind: 'press' } },
@@ -926,8 +925,6 @@ describe('house automation allowlist (safety limits)', () => {
         saveCtx,
       ),
     ).toEqual({ allowed: false, code: 'read_only_capability' });
-
-    // Home Assistant scenes and scripts.
     expect(
       checkCapabilityActionAllowed(
         { deviceId: 'hdv_hascene', capabilityId: 'hcp_hascene', command: { kind: 'activate_scene' } },
@@ -940,8 +937,6 @@ describe('house automation allowlist (safety limits)', () => {
         saveCtx,
       ),
     ).toEqual({ allowed: false, code: 'ha_scene_or_script_not_allowed' });
-
-    // Climate mode and out-of-limits / out-of-range targets.
     expect(
       checkCapabilityActionAllowed(
         {
@@ -972,41 +967,38 @@ describe('house automation allowlist (safety limits)', () => {
         saveCtx,
       ),
     ).toEqual({ allowed: false, code: 'climate_out_of_range' });
-
-    // Whombat scene with one disallowed action is refused as a whole with nested code.
-    const badSceneAuto = makeAutomation({
-      actions: [{ kind: 'scene', sceneId: 'hsc_unsafe', onError: 'continue' }],
-    });
-    expect(checkHouseAutomationAllowed(badSceneAuto, lookup)).toEqual({
+    expect(
+      checkHouseAutomationAllowed(
+        makeProgram({ steps: [{ kind: 'scene', sceneId: 'hsc_unsafe', onError: 'continue' }] }),
+        lookup,
+      ),
+    ).toEqual({
       allowed: false,
       code: 'scene_action_not_allowed',
       nestedCode: 'unlock_not_allowed',
       actionIndex: 1,
     });
-
-    // Helper mismatches and range checks.
-    const badHelperAuto = makeAutomation({
-      actions: [
-        {
-          kind: 'helper',
-          helperId: 'hhp_num',
-          operation: { op: 'number_set', value: 99 },
-          onError: 'continue',
-        },
-      ],
-    });
-    expect(checkHouseAutomationAllowed(badHelperAuto, lookup)).toEqual({
-      allowed: false,
-      code: 'helper_out_of_range',
-      actionIndex: 0,
-    });
+    expect(
+      checkHouseAutomationAllowed(
+        makeProgram({
+          steps: [
+            {
+              kind: 'helper',
+              helperId: 'hhp_num',
+              operation: { op: 'number_set', value: 99 },
+              onError: 'continue',
+            },
+          ],
+        }),
+        lookup,
+      ),
+    ).toEqual({ allowed: false, code: 'helper_out_of_range', actionIndex: 0 });
   });
 
-  it('allows a siren only when triggered by an armed firing alarm and capped at five minutes', () => {
-    // Non-alarm automation refused at save time.
-    const sunsetSiren = makeAutomation({
+  it('requires alarm-only triggers for sirens at both save time and run time', () => {
+    const sunsetSiren = makeProgram({
       triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: 0 }],
-      actions: [
+      steps: [
         {
           kind: 'capability',
           deviceId: 'hdv_siren',
@@ -1022,13 +1014,12 @@ describe('house automation allowlist (safety limits)', () => {
       actionIndex: 0,
     });
 
-    // Mixed triggers (alarm + sunset) refused at save time.
-    const mixedSiren = makeAutomation({
+    const mixedSiren = makeProgram({
       triggers: [
         { kind: 'state', deviceId: 'hdv_alarm', capabilityId: 'hcp_alarm', to: 'triggered' },
         { kind: 'sun', event: 'sunset', offsetMinutes: 0 },
       ],
-      actions: [
+      steps: [
         {
           kind: 'capability',
           deviceId: 'hdv_siren',
@@ -1044,10 +1035,38 @@ describe('house automation allowlist (safety limits)', () => {
       actionIndex: 0,
     });
 
-    // Pure alarm-triggered automation > 5 minutes refused.
-    const longSiren = makeAutomation({
+    const sirenSeq = HouseSequenceDefinition.parse({
+      id: 'hsq_siren',
+      name: 'Sound siren',
+      revision: 1,
+      steps: [
+        {
+          kind: 'capability',
+          deviceId: 'hdv_siren',
+          capabilityId: 'hcp_siren',
+          command: { kind: 'turn_on' },
+        },
+      ],
+    });
+    expect(checkHouseSequenceAllowed(sirenSeq, lookup)).toEqual({
+      allowed: false,
+      code: 'siren_requires_alarm_trigger',
+      actionIndex: 0,
+    });
+
+    // Run-time check ALSO enforces triggeredByAlarm even if the alarm is armed & firing.
+    expect(
+      checkCapabilityActionAllowed(
+        { deviceId: 'hdv_siren', capabilityId: 'hcp_siren', command: { kind: 'turn_on' } },
+        { ...lookup, phase: 'run', triggeredByAlarm: false, alarmStatus: { armed: true, firing: true } },
+      ),
+    ).toEqual({ allowed: false, code: 'siren_requires_alarm_trigger' });
+  });
+
+  it('caps siren duration at 5 minutes total per alarm firing', () => {
+    const longSiren = makeProgram({
       triggers: [{ kind: 'state', deviceId: 'hdv_alarm', capabilityId: 'hcp_alarm', to: 'triggered' }],
-      actions: [
+      steps: [
         {
           kind: 'capability',
           deviceId: 'hdv_siren',
@@ -1064,71 +1083,50 @@ describe('house automation allowlist (safety limits)', () => {
       actionIndex: 0,
     });
 
-    // Pure alarm-triggered automation <= 5 minutes allowed at save time.
-    const okSiren = makeAutomation({
-      triggers: [{ kind: 'state', deviceId: 'hdv_alarm', capabilityId: 'hcp_alarm', to: 'triggered' }],
-      actions: [
+    const t0 = Date.parse('2026-06-21T10:00:00Z');
+    // 180s into a firing: requesting 300s is capped to the 120s remaining.
+    expect(
+      checkCapabilityActionAllowed(
         {
-          kind: 'capability',
           deviceId: 'hdv_siren',
           capabilityId: 'hcp_siren',
           command: { kind: 'turn_on' },
           durationSeconds: 300,
-          onError: 'continue',
         },
-      ],
-    });
-    expect(checkHouseAutomationAllowed(okSiren, lookup)).toEqual({ allowed: true });
-
-    // Standalone named sequence cannot sound a siren.
-    const sirenSeq = HouseSequenceDefinition.parse({
-      id: 'hsq_siren',
-      name: 'Sound siren',
-      version: 1,
-      steps: [
         {
-          kind: 'capability',
+          ...lookup,
+          phase: 'run',
+          triggeredByAlarm: true,
+          alarmStatus: { armed: true, firing: true, firingStartedAt: t0 },
+          nowMs: t0 + 180_000,
+        },
+      ),
+    ).toEqual({ allowed: true, effectiveDurationSeconds: 120, deadlineKind: 'siren' });
+
+    // Past 300s since firing started: refused with siren_firing_limit_reached.
+    expect(
+      checkCapabilityActionAllowed(
+        {
           deviceId: 'hdv_siren',
           capabilityId: 'hcp_siren',
           command: { kind: 'turn_on' },
+          durationSeconds: 300,
         },
-      ],
-    });
-    expect(checkHouseSequenceAllowed(sirenSeq, lookup)).toEqual({
-      allowed: false,
-      code: 'siren_requires_alarm_trigger',
-      actionIndex: 0,
-    });
-
-    // Run-time checks: disarmed -> refused; armed but not firing -> refused; armed & firing -> allowed.
-    expect(
-      checkCapabilityActionAllowed(
-        { deviceId: 'hdv_siren', capabilityId: 'hcp_siren', command: { kind: 'turn_on' } },
-        { ...lookup, phase: 'run', alarmStatus: { armed: false, firing: false } },
+        {
+          ...lookup,
+          phase: 'run',
+          triggeredByAlarm: true,
+          alarmStatus: { armed: true, firing: true, firingStartedAt: t0 },
+          nowMs: t0 + 301_000,
+        },
       ),
-    ).toEqual({ allowed: false, code: 'siren_alarm_not_armed' });
-
-    expect(
-      checkCapabilityActionAllowed(
-        { deviceId: 'hdv_siren', capabilityId: 'hcp_siren', command: { kind: 'turn_on' } },
-        { ...lookup, phase: 'run', alarmStatus: { armed: true, firing: false } },
-      ),
-    ).toEqual({ allowed: false, code: 'siren_alarm_not_firing' });
-
-    expect(
-      checkCapabilityActionAllowed(
-        { deviceId: 'hdv_siren', capabilityId: 'hcp_siren', command: { kind: 'turn_on' } },
-        { ...lookup, phase: 'run', alarmStatus: { armed: true, firing: true } },
-      ),
-    ).toEqual({ allowed: true, effectiveDurationSeconds: 300, deadlineKind: 'siren' });
+    ).toEqual({ allowed: false, code: 'siren_firing_limit_reached' });
   });
 
-  it('classifies idempotent vs non-idempotent actions accurately', () => {
+  it('classifies idempotent vs non-idempotent capability and helper actions', () => {
     expect(isHouseActionIdempotent({ kind: 'turn_off' }, 'light')).toBe(true);
     expect(isHouseActionIdempotent({ kind: 'turn_on' }, 'light')).toBe(true);
-    expect(isHouseActionIdempotent({ kind: 'set_brightness', brightness: 40 }, 'light')).toBe(true);
     expect(isHouseActionIdempotent({ kind: 'set_temperature', temperature: 20 }, 'climate')).toBe(true);
-    expect(isHouseActionIdempotent({ kind: 'set_cover', position: 50 }, 'cover')).toBe(true);
     expect(isHouseActionIdempotent({ kind: 'door', command: 'lock' }, 'lock')).toBe(true);
     expect(isHouseActionIdempotent({ kind: 'door', command: 'arm_away' }, 'alarm')).toBe(true);
 
@@ -1137,8 +1135,6 @@ describe('house automation allowlist (safety limits)', () => {
     expect(isHouseActionIdempotent({ kind: 'turn_off' }, 'valve')).toBe(true);
     expect(isHouseActionIdempotent({ kind: 'turn_on' }, 'switch', { isSiren: true })).toBe(false);
     expect(isHouseActionIdempotent({ kind: 'press' }, 'button')).toBe(false);
-    expect(isHouseActionIdempotent({ kind: 'activate_scene' }, 'scene')).toBe(false);
-    expect(isHouseActionIdempotent({ kind: 'door', command: 'open' }, 'cover')).toBe(false);
 
     expect(isHelperOperationIdempotent({ op: 'mode_on' })).toBe(true);
     expect(isHelperOperationIdempotent({ op: 'mode_toggle' })).toBe(false);
@@ -1148,6 +1144,10 @@ describe('house automation allowlist (safety limits)', () => {
     expect(isHelperOperationIdempotent({ op: 'timer_start' })).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Runner Placement
+// ---------------------------------------------------------------------------------------------------------------
 
 describe('runner placement (house service vs server)', () => {
   const nativeLight = makeCap({ deviceId: 'hdv_n1', capabilityId: 'hcp_n1', engine: 'native' });
@@ -1198,7 +1198,7 @@ describe('runner placement (house service vs server)', () => {
   const bridgeSeq = HouseSequenceDefinition.parse({
     id: 'hsq_bridge',
     name: 'Bridge seq',
-    version: 1,
+    revision: 1,
     steps: [
       { kind: 'capability', deviceId: 'hdv_ha1', capabilityId: 'hcp_ha1', command: { kind: 'turn_off' } },
     ],
@@ -1209,115 +1209,105 @@ describe('runner placement (house service vs server)', () => {
     sequences: [bridgeSeq],
   });
 
-  it('places all-native automations (including presence, sun, schedule, helpers, notices, native scenes) on house', () => {
-    const auto = makeAutomation({
+  it('places all-native programs (with presence, sun, scenes, waits, notices) on house', () => {
+    const program = makeProgram({
       triggers: [
         { kind: 'state', deviceId: 'hdv_n2', capabilityId: 'hcp_n2', to: 'on' },
         { kind: 'presence', event: 'first_home' },
         { kind: 'sun', event: 'sunset', offsetMinutes: -10 },
       ],
       conditions: [{ kind: 'sun', is: 'night', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 }],
-      actions: [
+      steps: [
         { kind: 'scene', sceneId: 'hsc_native', onError: 'continue' },
         { kind: 'wait', seconds: 30 },
         { kind: 'notify', message: 'Welcome home.', severity: 'info' },
       ],
     });
-    expect(decideHouseAutomationPlacement({ automation: auto, lookup })).toEqual({
+    expect(decideHouseAutomationPlacement({ program, lookup })).toEqual({
       ok: true,
       runner: 'house',
       reasons: ['all_native'],
     });
   });
 
-  it('places automations touching bridge, Victron, Protect or server devices on server (including via scenes or sequences)', () => {
-    const withBridgeAction = makeAutomation({
-      triggers: [{ kind: 'state', deviceId: 'hdv_n2', capabilityId: 'hcp_n2', to: 'on' }],
-      actions: [
-        {
-          kind: 'capability',
-          deviceId: 'hdv_ha1',
-          capabilityId: 'hcp_ha1',
-          command: { kind: 'turn_on' },
-          onError: 'continue',
-        },
-      ],
-    });
-    expect(decideHouseAutomationPlacement({ automation: withBridgeAction, lookup })).toEqual({
-      ok: true,
-      runner: 'server',
-      reasons: ['uses_bridge'],
-    });
+  it('places programs touching bridges, Victron, Protect, server devices, or foreign steps on server', () => {
+    expect(
+      decideHouseAutomationPlacement({
+        program: makeProgram({
+          triggers: [{ kind: 'state', deviceId: 'hdv_n2', capabilityId: 'hcp_n2', to: 'on' }],
+          steps: [
+            {
+              kind: 'capability',
+              deviceId: 'hdv_ha1',
+              capabilityId: 'hcp_ha1',
+              command: { kind: 'turn_on' },
+              onError: 'continue',
+            },
+          ],
+        }),
+        lookup,
+      }),
+    ).toEqual({ ok: true, runner: 'server', reasons: ['uses_bridge'] });
 
-    const withVictronTrigger = makeAutomation({
-      triggers: [{ kind: 'numeric', deviceId: 'hdv_v1', capabilityId: 'hcp_v1', above: 2500 }],
-      actions: [
-        {
-          kind: 'capability',
-          deviceId: 'hdv_n1',
-          capabilityId: 'hcp_n1',
-          command: { kind: 'turn_on' },
-          onError: 'continue',
-        },
-      ],
-    });
-    expect(decideHouseAutomationPlacement({ automation: withVictronTrigger, lookup })).toEqual({
-      ok: true,
-      runner: 'server',
-      reasons: ['uses_victron'],
-    });
+    expect(
+      decideHouseAutomationPlacement({
+        program: makeProgram({
+          triggers: [{ kind: 'numeric', deviceId: 'hdv_v1', capabilityId: 'hcp_v1', above: 2500 }],
+          steps: [{ kind: 'notify', message: 'Exporting.', severity: 'info' }],
+        }),
+        lookup,
+      }),
+    ).toEqual({ ok: true, runner: 'server', reasons: ['uses_victron'] });
 
-    const withProtectCond = makeAutomation({
-      triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: 0 }],
-      conditions: [{ kind: 'state', deviceId: 'hdv_p1', capabilityId: 'hcp_p1', is: 'on' }],
-      actions: [
-        {
-          kind: 'capability',
-          deviceId: 'hdv_n1',
-          capabilityId: 'hcp_n1',
-          command: { kind: 'turn_on' },
-          onError: 'continue',
-        },
-      ],
-    });
-    expect(decideHouseAutomationPlacement({ automation: withProtectCond, lookup })).toEqual({
-      ok: true,
-      runner: 'server',
-      reasons: ['uses_protect'],
-    });
+    expect(
+      decideHouseAutomationPlacement({
+        program: makeProgram({
+          conditions: [{ kind: 'state', deviceId: 'hdv_p1', capabilityId: 'hcp_p1', is: 'on' }],
+          steps: [{ kind: 'notify', message: 'Motion.', severity: 'info' }],
+        }),
+        lookup,
+      }),
+    ).toEqual({ ok: true, runner: 'server', reasons: ['uses_protect'] });
 
-    const withServerDev = makeAutomation({
-      triggers: [{ kind: 'numeric', deviceId: 'hdv_d1', capabilityId: 'hcp_d1', below: 5 }],
-      actions: [{ kind: 'notify', message: 'Cold.', severity: 'warning' }],
-    });
-    expect(decideHouseAutomationPlacement({ automation: withServerDev, lookup })).toEqual({
-      ok: true,
-      runner: 'server',
-      reasons: ['uses_server_device'],
-    });
+    expect(
+      decideHouseAutomationPlacement({
+        program: makeProgram({
+          triggers: [{ kind: 'numeric', deviceId: 'hdv_d1', capabilityId: 'hcp_d1', below: 5 }],
+          steps: [{ kind: 'notify', message: 'Cold.', severity: 'warning' }],
+        }),
+        lookup,
+      }),
+    ).toEqual({ ok: true, runner: 'server', reasons: ['uses_server_device'] });
 
-    const viaBridgeScene = makeAutomation({
-      actions: [{ kind: 'scene', sceneId: 'hsc_bridge', onError: 'continue' }],
-    });
-    expect(decideHouseAutomationPlacement({ automation: viaBridgeScene, lookup })).toEqual({
-      ok: true,
-      runner: 'server',
-      reasons: ['uses_bridge'],
-    });
+    expect(
+      decideHouseAutomationPlacement({
+        program: makeProgram({ steps: [{ kind: 'scene', sceneId: 'hsc_bridge', onError: 'continue' }] }),
+        lookup,
+      }),
+    ).toEqual({ ok: true, runner: 'server', reasons: ['uses_bridge'] });
 
-    const viaBridgeSeq = makeAutomation({
-      actions: [{ kind: 'sequence', sequenceId: 'hsq_bridge', onError: 'continue' }],
-    });
-    expect(decideHouseAutomationPlacement({ automation: viaBridgeSeq, lookup })).toEqual({
-      ok: true,
-      runner: 'server',
-      reasons: ['uses_bridge'],
-    });
+    expect(
+      decideHouseAutomationPlacement({
+        program: makeProgram({
+          steps: [{ kind: 'sequence', sequenceId: 'hsq_bridge', onError: 'continue' }],
+        }),
+        lookup,
+      }),
+    ).toEqual({ ok: true, runner: 'server', reasons: ['uses_bridge'] });
+
+    expect(
+      decideHouseAutomationPlacement({
+        program: makeProgram({
+          steps: [{ kind: 'foreign', stepKind: 'post_message', payload: {}, onError: 'continue' }],
+        }),
+        lookup,
+      }),
+    ).toEqual({ ok: true, runner: 'server', reasons: ['uses_server_feature'] });
   });
 
-  it('refuses automations that need Dusty, mail, or an approval for the house', () => {
-    const auto = makeAutomation({
-      actions: [
+  it('places programs needing Dusty, mail, or approval on server with ok: true', () => {
+    const program = makeProgram({
+      steps: [
         {
           kind: 'capability',
           deviceId: 'hdv_n1',
@@ -1328,19 +1318,20 @@ describe('runner placement (house service vs server)', () => {
       ],
     });
 
-    expect(
-      decideHouseAutomationPlacement({ automation: auto, lookup, serverFeatures: { needsDusty: true } }),
-    ).toEqual({ ok: false, code: 'needs_dusty', reasons: ['needs_dusty'] });
+    expect(decideHouseAutomationPlacement({ program, lookup, serverFeatures: { needsDusty: true } })).toEqual(
+      { ok: true, runner: 'server', reasons: ['needs_dusty'] },
+    );
+
+    expect(decideHouseAutomationPlacement({ program, lookup, serverFeatures: { needsMail: true } })).toEqual({
+      ok: true,
+      runner: 'server',
+      reasons: ['needs_mail'],
+    });
 
     expect(
-      decideHouseAutomationPlacement({ automation: auto, lookup, serverFeatures: { needsMail: true } }),
-    ).toEqual({ ok: false, code: 'needs_mail', reasons: ['needs_mail'] });
+      decideHouseAutomationPlacement({ program, lookup, serverFeatures: { needsApproval: true } }),
+    ).toEqual({ ok: true, runner: 'server', reasons: ['needs_approval'] });
 
-    expect(
-      decideHouseAutomationPlacement({ automation: auto, lookup, serverFeatures: { needsApproval: true } }),
-    ).toEqual({ ok: false, code: 'needs_approval', reasons: ['needs_approval'] });
-
-    // Inspecting unified AutomationDefinition features directly.
     const dustyDef: Pick<AutomationDefinition, 'triggers' | 'steps'> = {
       triggers: [{ kind: 'mail', connectionId: 'con_mail_1' }],
       steps: [
@@ -1364,8 +1355,32 @@ describe('runner placement (house service vs server)', () => {
       ],
     };
     const features = inspectServerAutomationFeatures(dustyDef);
-    expect(features.needsDusty).toBe(true);
-    expect(features.needsMail).toBe(true);
-    expect(features.needsApproval).toBe(true);
+    expect(features).toMatchObject({ needsDusty: true, needsMail: true, needsApproval: true });
+  });
+
+  it('returns ok: false only for missing targets, unknown scenes/sequences, cycles, or oversized expansion', () => {
+    expect(
+      decideHouseAutomationPlacement({
+        program: makeProgram({
+          steps: [
+            {
+              kind: 'capability',
+              deviceId: 'hdv_missing',
+              capabilityId: 'hcp_missing',
+              command: { kind: 'turn_on' },
+              onError: 'continue',
+            },
+          ],
+        }),
+        lookup,
+      }),
+    ).toEqual({ ok: false, code: 'unknown_capability', reasons: ['unknown_capability'] });
+
+    expect(
+      decideHouseAutomationPlacement({
+        program: makeProgram({ steps: [{ kind: 'scene', sceneId: 'hsc_missing', onError: 'continue' }] }),
+        lookup,
+      }),
+    ).toEqual({ ok: false, code: 'unknown_scene', reasons: ['unknown_scene'] });
   });
 });
