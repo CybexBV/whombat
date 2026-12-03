@@ -443,7 +443,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 758 | permissive |
+| MIT | 767 | permissive |
 | ISC | 64 | permissive |
 | Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
@@ -623,6 +623,7 @@ Corrected from the package's own files:
 | @noble/ciphers | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
 | @noble/curves | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
 | @noble/hashes | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
+| @nodable/entities | 3.1.0 | MIT | <https://github.com/nodable/val-parsers#readme> |
 | @novnc/novnc | 1.7.0 | MPL-2.0 | <https://github.com/novnc/noVNC> |
 | @opentelemetry/api | 1.10.0 | Apache-2.0 | <https://github.com/open-telemetry/opentelemetry-js/tree/main/api> |
 | @peculiar/asn1-android | 2.10.0 | MIT | <https://github.com/PeculiarVentures/asn1-schema/tree/master/packages/android#readme> |
@@ -771,6 +772,7 @@ Corrected from the package's own files:
 | ansi-regex | 4.1.1, 5.0.1 | MIT | <https://github.com/chalk/ansi-regex#readme> |
 | ansi-styles | 3.2.1, 4.3.0, 5.2.0 | MIT | <https://github.com/chalk/ansi-styles#readme> |
 | any-signal | 4.2.0 | Apache-2.0 OR MIT | <https://github.com/jacobheun/any-signal#readme> |
+| anynum | 1.0.1 | MIT | <https://github.com/NaturalIntelligence/anynum#readme> |
 | arg | 5.0.2 | MIT | <https://github.com/vercel/arg#readme> |
 | argparse | 2.0.1 | Python-2.0 | <https://github.com/nodeca/argparse#readme> |
 | aria-hidden | 1.2.6 | MIT | <https://github.com/theKashey/aria-hidden#readme> |
@@ -966,6 +968,8 @@ Corrected from the package's own files:
 | fast-querystring | 1.1.2 | MIT | <https://github.com/anonrig/fast-querystring#readme> |
 | fast-sha256 | 1.3.0 | Unlicense | <https://github.com/dchest/fast-sha256-js#readme> |
 | fast-uri | 3.1.8, 4.2.1 | BSD-3-Clause | <https://github.com/fastify/fast-uri> |
+| fast-xml-builder | 1.3.2 | MIT | <https://github.com/NaturalIntelligence/fast-xml-builder#readme> |
+| fast-xml-parser | 5.12.1 | MIT | <https://github.com/NaturalIntelligence/fast-xml-parser#readme> |
 | fastdom | 1.0.12 | MIT | <https://github.com/wilsonpage/fastdom> |
 | fastify | 5.12.5 | MIT | <https://fastify.dev/> |
 | fastq | 1.20.3 | ISC | <https://github.com/mcollina/fastq#readme> |
@@ -973,6 +977,7 @@ Corrected from the package's own files:
 | fb-watchman | 2.0.2 | Apache-2.0 | <https://facebook.github.io/watchman/> |
 | fdir | 6.5.0 | MIT | <https://github.com/thecodrr/fdir#readme> |
 | fetch-nodeshim | 0.4.10 | MIT | <https://github.com/kitten/fetch-nodeshim#readme> |
+| fflate | 0.8.3 | MIT | <https://101arrowz.github.io/fflate> |
 | fill-range | 7.1.1 | MIT | <https://github.com/jonschlinkert/fill-range> |
 | finalhandler | 1.1.2, 2.1.1 | MIT | <https://github.com/pillarjs/finalhandler#readme> |
 | find-my-way | 9.9.0 | MIT | <https://github.com/delvedor/find-my-way#readme> |
@@ -1027,6 +1032,7 @@ Corrected from the package's own files:
 | is-loopback-addr | 2.1.0 | MIT | <https://github.com/vasco-santos/is-loopback-addr#readme> |
 | is-number | 7.0.0 | MIT | <https://github.com/jonschlinkert/is-number> |
 | is-promise | 4.0.0 | MIT | <https://github.com/then/is-promise#readme> |
+| is-unsafe | 2.0.3 | MIT | <https://github.com/NaturalIntelligence/is-unsafe#readme> |
 | is-wsl | 2.2.0 | MIT | <https://github.com/sindresorhus/is-wsl#readme> |
 | isbot | 5.2.2 | Unlicense | <https://isbot.js.org> |
 | isexe | 2.0.0 | ISC | <https://github.com/isaacs/isexe#readme> |
@@ -1152,6 +1158,7 @@ Corrected from the package's own files:
 | parseley | 0.13.1 | MIT | <https://github.com/mxxii/parseley> |
 | parseurl | 1.3.3 | MIT | <https://github.com/pillarjs/parseurl#readme> |
 | path-data-parser | 0.1.0 | MIT | <https://github.com/pshihn/path-data-parser#readme> |
+| path-expression-matcher | 1.6.2 | MIT | <https://github.com/NaturalIntelligence/path-expression-matcher#readme> |
 | path-key | 3.1.1 | MIT | <https://github.com/sindresorhus/path-key#readme> |
 | path-parse | 1.0.7 | MIT | <https://github.com/jbgutierrez/path-parse#readme> |
 | path-scurry | 2.0.2 | BlueOak-1.0.0 | <https://github.com/isaacs/path-scurry#readme> |
@@ -1292,6 +1299,7 @@ Corrected from the package's own files:
 | strictdom | 1.0.1 | MIT | <https://github.com/wilsonpage/strictdom> |
 | string-width | 4.2.3 | MIT | <https://github.com/sindresorhus/string-width#readme> |
 | strip-ansi | 5.2.0, 6.0.1 | MIT | <https://github.com/chalk/strip-ansi#readme> |
+| strnum | 2.5.1 | MIT | <https://github.com/NaturalIntelligence/strnum#readme> |
 | structured-headers | 0.4.1 | MIT | <https://github.com/evert/structured-header#readme> |
 | stylis | 4.4.0 | MIT | <https://github.com/thysultan/stylis.js> |
 | supports-color | 5.5.0, 7.2.0, 8.1.1, 10.2.2 | MIT | <https://github.com/chalk/supports-color#readme> |
@@ -1360,6 +1368,7 @@ Corrected from the package's own files:
 | wrappy | 1.0.2 | ISC | <https://github.com/npm/wrappy> |
 | ws | 7.5.13, 8.21.3 | MIT | <https://github.com/websockets/ws> |
 | xcode | 3.0.1 | Apache-2.0 | <https://github.com/apache/cordova-node-xcode#readme> |
+| xml-naming | 0.3.1 | MIT | <https://github.com/NaturalIntelligence/xml-naming#readme> |
 | xml2js | 0.6.0 | MIT | <https://github.com/Leonidas-from-XIV/node-xml2js> |
 | xmlbuilder | 11.0.1, 15.1.1 | MIT | <http://github.com/oozcitak/xmlbuilder-js> |
 | y-protocols | 1.0.7 | MIT | <https://github.com/yjs/y-protocols#readme> |
