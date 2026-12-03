@@ -153,7 +153,10 @@ async function figuresOf(
                 }
               : {}),
             ...(knowsVatScheme && periodScheme ? { scheme: periodScheme } : {}),
-            ...(knowsVatScheme ? { inputVat: report.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0 } : {}),
+            // What a period without returns deducts: bookings to check, not an incidental return.
+            ...(knowsVatScheme && isNoVatScheme(periodScheme)
+              ? { inputVat: report.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0 }
+              : {}),
           };
         })(),
   ]);

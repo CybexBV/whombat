@@ -1816,7 +1816,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   claim back with its due day, lines to decide, and incoming-payment notes (not for books outside euros; at minor 43+
   `kor` and `exempt` periods show the VAT tile with `scheme`, replacing the due date with a KOR/exempt or incidental
   return note and the €20,000 KOR turnover reminder (wherever the period holds a KOR day, `rangeIncludesKor`), while
-  sessions below 43 omit the tile for `kor`/`exempt`; when such a period deducts input VAT (`vat.inputVat`, 5b, not 0)
+  sessions below 43 omit the tile for `kor`/`exempt`; when such a period deducts input VAT (`vat.inputVat`, its 5b, sent only for such a period, not 0)
   the tile says no incidental return but that some bookings deduct VAT although the business didn't file returns then,
   to check with the accountant, as Reports → VAT does; a business set up ahead shows the period its books open with,
   and a range wholly before the books has no scheme and no due date; a period is `changed` when it holds standard days

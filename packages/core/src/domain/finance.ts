@@ -1450,7 +1450,7 @@ export const FinanceBusinessFigures = z.object({
       incomingOtherAnswers: z.number().int().min(0).optional(),
       /** Dated VAT scheme covering this VAT period (`standard`, `kor`, `exempt`, `changed`, or null while unconfirmed; omitted below FINANCE_VAT_SCHEME_MINOR). */
       scheme: VatPeriodScheme.nullable().optional(),
-      /** Input VAT deducted in this period (rubric 5b), so a KOR or exempt period's figure isn't read as an incidental return when bookings deduct VAT (omitted below FINANCE_VAT_SCHEME_MINOR). */
+      /** Input VAT deducted in a `kor` or `exempt` period (rubric 5b), so its figure isn't read as an incidental return when bookings deduct VAT (only for such a period; omitted below FINANCE_VAT_SCHEME_MINOR). */
       inputVat: MinorAmount.optional(),
     })
     .nullable(),
