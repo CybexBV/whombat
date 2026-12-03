@@ -902,14 +902,15 @@ export function asksFirst(c: Pick<Control, 'control' | 'service'>, v: unknown): 
 }
 
 /**
- * Whether a change may get a one-tap Undo to `before`. Not when putting it back asks first (`asksFirst`): one tap
- * would cut power, switch a relay, start a generator or raise a limit without the warning; the person changes it back through the control, which asks.
- * Nor for a manual generator run either way: putting a stopped run back would start it again without its timer
- * (ending a run clears it, and Whombat can't set it back); stopping a started one could end a later run someone asked
- * for on the GX, which shows the same.
+ * Whether a change may get a one-tap Undo to `before`. Not when putting it back asks first (`asksFirst`): one tap would
+ * cut power, switch a relay, start a generator or reach both of a Quattro's inputs without the warning; the person
+ * changes it back through the control, which asks. Nor for any AC input limit: the supply may have changed since (a
+ * weaker shore hook-up), and a limit put back above what it takes trips its breaker. Nor for a manual generator run
+ * either way: putting a stopped run back would start it again without its timer (ending a run clears it, and Whombat
+ * can't set it back); stopping a started one could end a later run someone asked for on the GX, which shows the same.
  */
 export function undoOffered(c: Pick<Control, 'control' | 'service'>, before: unknown): boolean {
-  return c.control !== 'generator' && !asksFirst(c, before);
+  return c.control !== 'generator' && c.control !== 'input_limit' && !asksFirst(c, before);
 }
 
 /** Called just before a write is sent, after every check: what the change needs to know of the hardware then. */

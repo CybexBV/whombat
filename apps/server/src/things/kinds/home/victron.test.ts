@@ -684,6 +684,22 @@ describe('the Victron controls', () => {
           { gx: 'c0619ab1d2e3' },
         ),
     ).toBe(false);
+    // Nor any other input limit: the supply may have changed since, and a higher limit put back trips its breaker.
+    expect(
+      'undo' in
+        setResult(
+          {
+            control: { ...limit, unit: 289, service: 'multi', device: 'Multi RS' },
+            before: 32,
+            value: 10,
+            after: 10,
+            taken: true,
+            exact: true,
+          },
+          'input_limit@289/multi',
+          { gx: 'c0619ab1d2e3' },
+        ),
+    ).toBe(false);
     const relay: Control = {
       control: 'relay',
       unit: 100,
