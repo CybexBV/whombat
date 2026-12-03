@@ -83,7 +83,7 @@ implies no endorsement.
 | `nixos.svg` | NixOS | Simple Icons `nixos` (<https://brand.nixos.org/logos/nixos-logomark-black-flat-minimal.svg>) | CC-BY-4.0 |
 | `nobaralinux.svg` | Nobara Linux | Simple Icons `nobaralinux` (<https://wiki.nobaraproject.org>) | CC0-1.0 |
 | `notion.svg` | Notion | Simple Icons `notion` (<https://www.notion.so>) | CC0-1.0 |
-| `nzbhydra.svg` | NZBHydra2 | NZBHydra2's `core/src/main/resources/static/img/favicon.svg` (<https://github.com/theotherp/nzbhydra2>, commit 4f8685dd2429), its green gradient drawn as its green and its clipped highlights as drawn | GPL-3.0 (theotherp; carried under Whombat's AGPL-3.0) |
+| `nzbhydra.svg` | NZBHydra2 | NZBHydra2's `core/src/main/resources/static/img/favicon.svg` (<https://github.com/theotherp/nzbhydra2>, commit 4f8685dd2429), its green gradient drawn as its green and its clipped highlights as drawn | GPL-3.0 (theotherp) |
 | `onepassword.svg` | 1Password | Simple Icons `1password` (<https://1password.com/press>) | CC0-1.0 |
 | `openai.svg` | OpenAI | Simple Icons `openai` (an earlier release; since removed there) | CC0-1.0 |
 | `openbsd.svg` | OpenBSD | Simple Icons `openbsd` (<https://en.wikipedia.org/wiki/OpenBSD>) | CC0-1.0 |
@@ -113,7 +113,7 @@ implies no endorsement.
 | `raspberrypi.svg` | Raspberry Pi | Simple Icons `raspberrypi` (<https://www.raspberrypi.org/trademark-rules>) | CC0-1.0 |
 | `redhat.svg` | Red Hat | Simple Icons `redhat` (<https://www.redhat.com/en/about/brand/new-brand/details>) | CC0-1.0 |
 | `rockylinux.svg` | Rocky Linux | Simple Icons `rockylinux` (<https://github.com/rocky-linux/branding/blob/94e97dd30b87d909cc4f6a6838a2926f77f9ac47/logo/src/icon-black.svg>) | CC-BY-SA-4.0 |
-| `sabnzbd.svg` | SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later (the SABnzbd team; carried under Whombat's AGPL-3.0) |
+| `sabnzbd.svg` | SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later (the SABnzbd team) |
 | `slackware.svg` | Slackware | Simple Icons `slackware` (<https://en.wikipedia.org/wiki/Slackware>) | CC0-1.0 |
 | `solus.svg` | Solus | Simple Icons `solus` (<https://getsol.us/branding/>) | CC0-1.0 |
 | `sonarr.svg` | Sonarr | Sonarr's logo (<https://github.com/Sonarr/Sonarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Sonarr, and where the path data came from isn't recorded | unverified |
