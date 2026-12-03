@@ -1148,7 +1148,9 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
             ? `dictation:${++dictations}`
             : spec.target.type === 'finance-document'
               ? spec.target.uploadId
-              : spec.target.attachmentId;
+              : spec.target.type === 'house-setup-file'
+                ? `hsetup_${spec.target.setupId}`
+                : spec.target.attachmentId;
       const target = spec.target;
       if (completed.has(attachmentId)) return this.refuse(stream, 'forbidden');
       // A recording over five minutes is refused before its bytes come.

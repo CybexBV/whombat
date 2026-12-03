@@ -240,6 +240,145 @@ describe('classification rules', () => {
     expect(matchesDoorWords('switch.clock_radio', 'switch.doorbell_chime')).toBe(false);
   });
 
+  it('treats capabilities with explicit doorKind or door/gate/garage deviceClass as doors regardless of name or kind', () => {
+    // A native button with doorKind 'pulse' named "Relay 1" (no door words) is a door.
+    const relayButton = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      doorKind: 'pulse',
+      name: 'Relay 1',
+      roomName: 'Hallway',
+    });
+    expect(relayButton).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'doors',
+      doorKind: 'pulse',
+      needsClass: false,
+      readOnly: false,
+    });
+    expect(inferDeviceClass([relayButton])).toBe('door');
+
+    // A native switch named "Relay 1" on a device named "Front gate" (no entityId, no doorKind) classifies as a door.
+    const gateRelay = classifyCapability({
+      kind: 'switch',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Relay 1',
+      entityId: null,
+      deviceName: 'Front gate',
+      roomName: 'Utility',
+    });
+    expect(gateRelay).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'doors',
+      doorKind: 'pulse',
+      needsClass: false,
+      readOnly: false,
+    });
+    expect(inferDeviceClass([gateRelay])).toBe('door');
+
+    // Without door words on the device, capability, or room, a generic native switch still waits for classification.
+    const deskRelay = classifyCapability({
+      kind: 'switch',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Relay 1',
+      entityId: null,
+      deviceName: 'Desk',
+      roomName: 'Study',
+    });
+    expect(deskRelay).toMatchObject({
+      seenWith: 'owner',
+      actedWith: 'owner',
+      doorKind: null,
+      needsClass: true,
+    });
+
+    // A switch or button with deviceClass door, gate, or garage is also a door without door words.
+    for (const kind of ['switch', 'button'] as const) {
+      for (const entityDeviceClass of ['door', 'gate', 'garage'] as const) {
+        expect(
+          classifyCapability({
+            kind,
+            engine: 'native',
+            placement: 'room',
+            deviceClass: 'everyday',
+            ownerSetClass: false,
+            entityDeviceClass,
+            name: 'Relay 1',
+            roomName: 'Utility',
+          }),
+        ).toMatchObject({
+          seenWith: 'doors',
+          actedWith: 'doors',
+          doorKind: 'pulse',
+          needsClass: false,
+        });
+      }
+    }
+
+    // Explicit lock / cover / alarm doorKind preserves the declared kind and honours needsCode.
+    expect(
+      classifyCapability({
+        kind: 'switch',
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        doorKind: 'lock',
+        needsCode: true,
+        name: 'Output 2',
+      }),
+    ).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: 'lock',
+      readOnly: true,
+      needsClass: false,
+    });
+
+    expect(
+      classifyCapability({
+        kind: 'cover',
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        doorKind: 'cover',
+        name: 'Motor 1',
+      }),
+    ).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'doors',
+      doorKind: 'cover',
+      needsClass: false,
+    });
+
+    expect(
+      classifyCapability({
+        kind: 'button',
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        doorKind: 'alarm',
+        name: 'Panel',
+      }),
+    ).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'doors',
+      doorKind: 'alarm',
+      needsClass: false,
+    });
+  });
+
   it('selects readings that matter vs More detail', () => {
     expect(isReadingThatMatters({ kind: 'sensor', deviceClass: 'temperature' })).toBe(true);
     expect(

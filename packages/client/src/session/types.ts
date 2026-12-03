@@ -327,6 +327,17 @@ export type UploadTarget =
       type: 'finance-document';
       burrow: string;
       uploadId: string;
+    }
+  | {
+      /**
+       * A setup file for a native House integration (e.g. KNX `.knxproj` up to 64 MiB; session minor `HOUSE_NATIVE_MINOR`),
+       * reserved by `house.native.setupBegin`'s `setupId`. Resumable, optional whole-file sha256; `stream_done.output`
+       * carries `{ turn: HouseSetupTurn, sha256 }`.
+       */
+      type: 'house-setup-file';
+      burrow: string;
+      setupId: string;
+      name: string;
     };
 
 export interface UploadProgress {

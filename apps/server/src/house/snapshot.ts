@@ -112,6 +112,7 @@ export async function loadHouseSnapshot(
         connectionId: src.connectionId,
         name: src.name,
         since: (h?.downSince ?? src.updatedAt ?? services.clock()).toISOString(),
+        ...(!connInactive && h?.reason ? { reason: h.reason } : {}),
       });
     }
   }
@@ -179,9 +180,11 @@ export async function loadHouseSnapshot(
         deviceClass: dev.deviceClass,
         ownerSetClass: dev.ownerSetClass,
         entityDeviceClass: cap.meta.deviceClass,
+        doorKind: cap.meta.doorKind,
         haDomain: cap.meta.haDomain,
         name: cap.name,
         entityId: cap.entityId,
+        deviceName: dev.engine === 'native' ? dev.name : null,
         roomName,
         readOnly: cap.readOnly || src.readOnly,
         needsCode: cap.meta.needsCode,

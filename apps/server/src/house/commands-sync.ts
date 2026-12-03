@@ -16,8 +16,10 @@ import {
   type HouseDeviceClass,
   HouseDevicePlacement,
   HouseEngineKind,
+  HouseIntegrationId,
   HouseNameKey,
   HouseNameNumber,
+  HouseNativeInstanceId,
   HouseSourceId,
   HouseTempUnit,
   newId,
@@ -105,7 +107,9 @@ export const DiscoverySchema = z.object({
 
 export const SetupSourceInput = z.object({
   sourceId: HouseSourceId,
-  connectionId: ConnectionId,
+  connectionId: ConnectionId.nullable(),
+  nativeInstanceId: HouseNativeInstanceId.nullable().optional(),
+  nativeIntegration: HouseIntegrationId.nullable().optional(),
   engine: HouseEngineKind,
   name: z.string().min(1).max(120),
   readOnly: z.boolean(),

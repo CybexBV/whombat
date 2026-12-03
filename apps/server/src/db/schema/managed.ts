@@ -167,6 +167,8 @@ export const applianceState = pgTable('appliance_state', {
    */
   linkMailOffline: boolean('link_mail_offline').notNull().default(true),
   linkMailNotifications: boolean('link_mail_notifications').notNull().default(false),
+  /** Sealed hello token shared with the local `@whombat/house` service (house-service.md). */
+  houseServiceTokenEnc: text('house_service_token_enc'),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 

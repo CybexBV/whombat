@@ -33,7 +33,13 @@ export const EVERYDAY_COVER_CLASSES: ReadonlySet<string> = new Set([
   'window',
 ]);
 
-export const DOOR_CONTACT_CLASSES: ReadonlySet<string> = new Set(['door', 'garage_door', 'lock']);
+export const DOOR_CONTACT_CLASSES: ReadonlySet<string> = new Set([
+  'door',
+  'garage_door',
+  'garage',
+  'gate',
+  'lock',
+]);
 
 export const READ_ONLY_ENGINES: ReadonlySet<HouseEngineKind> = new Set(['victron', 'protect', 'device']);
 
@@ -157,10 +163,14 @@ export interface ClassifyCapabilityInput {
   ownerSetClass: boolean;
   /** Entity device_class from Home Assistant or native driver (e.g. `outlet`, `blind`, `garage`, `door`). */
   entityDeviceClass?: string | null;
+  /** Source-declared door kind (e.g. `lock`, `cover`, `pulse`, `alarm` on a native capability). */
+  doorKind?: HouseDoorKind | null;
   /** Original Home Assistant domain when bridged (e.g. `switch`, `siren`, `number`, `script`). */
   haDomain?: string | null;
   name?: string | null;
   entityId?: string | null;
+  /** Device name when the capability has no entity id (native integrations), counted in door-word checks. */
+  deviceName?: string | null;
   roomName?: string | null;
   readOnly?: boolean;
   needsCode?: boolean;
@@ -220,11 +230,11 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
   const baseReadOnly = Boolean(input.readOnly) || engineReadOnly || isReading;
   const ownerDomain = isOwnerOnlyHaDomain(haDomain);
 
-  // Door contacts check the room name for door words just like switches, buttons and covers.
+  // Door contacts check the device and room names for door words just like switches, buttons and covers.
   const isDoorContact =
     input.kind === 'binary' &&
     (Boolean(dc && DOOR_CONTACT_CLASSES.has(dc)) ||
-      (dc === 'opening' && matchesDoorWords(input.name, input.entityId, input.roomName)));
+      (dc === 'opening' && matchesDoorWords(input.name, input.entityId, input.deviceName, input.roomName)));
 
   // Step 1: Intrinsic capability classification (before explicit owner device class and placement).
   let seen: SeenGates = { seenWith: 'see', alsoSeenWith: [] };
@@ -263,12 +273,18 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
     actedWith = 'none';
     effectiveReadOnly = true;
   } else if (input.kind === 'switch' || input.kind === 'button' || input.kind === 'cover') {
-    const doorByClass = input.kind === 'cover' && Boolean(dc && DOOR_COVER_CLASSES.has(dc));
-    const doorByWords = matchesDoorWords(input.name, input.entityId, input.roomName);
-    if (doorByClass || doorByWords) {
+    const explicitDoorKind = input.doorKind ?? null;
+    const doorByClass = Boolean(dc && DOOR_COVER_CLASSES.has(dc));
+    const doorByWords = matchesDoorWords(input.name, input.entityId, input.deviceName, input.roomName);
+    if (explicitDoorKind !== null || doorByClass || doorByWords) {
+      const resolvedDoorKind = explicitDoorKind ?? (input.kind === 'cover' ? 'cover' : 'pulse');
+      const cantAct =
+        baseReadOnly ||
+        ((resolvedDoorKind === 'lock' || resolvedDoorKind === 'alarm') && Boolean(input.needsCode));
       seen = { seenWith: 'doors', alsoSeenWith: [] };
-      actedWith = baseReadOnly ? 'none' : 'doors';
-      doorKind = input.kind === 'cover' ? 'cover' : 'pulse';
+      actedWith = cantAct ? 'none' : 'doors';
+      doorKind = resolvedDoorKind;
+      effectiveReadOnly = cantAct;
     } else if (isEverydayByDefault(input.kind, dc)) {
       seen = { seenWith: 'see', alsoSeenWith: [] };
       actedWith = baseReadOnly ? 'none' : 'use';
@@ -298,9 +314,14 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
     } else if (input.deviceClass === 'door') {
       seen = tightenSeen(seen, 'doors');
       if (classifiable) {
-        doorKind = input.kind === 'cover' ? 'cover' : 'pulse';
+        const resolvedDoorKind = input.doorKind ?? (input.kind === 'cover' ? 'cover' : 'pulse');
+        const cantAct =
+          baseReadOnly ||
+          ((resolvedDoorKind === 'lock' || resolvedDoorKind === 'alarm') && Boolean(input.needsCode));
+        doorKind = resolvedDoorKind;
         seen = { seenWith: 'doors', alsoSeenWith: [] };
-        actedWith = baseReadOnly ? 'none' : 'doors';
+        actedWith = cantAct ? 'none' : 'doors';
+        effectiveReadOnly = cantAct;
       } else if (actedWith === 'use') {
         actedWith = 'doors';
       }

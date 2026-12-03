@@ -1,0 +1,175 @@
+// Native integrations of the house service (`apps/house`): what crosses between the house service, the server and
+// the apps while a person finds and sets up a hub or device on the home network. Device state and actions reuse the
+// house model in `house.ts`; nothing here is prose: apps phrase every key from their own EN and NL catalogs.
+import { z } from 'zod';
+
+/** Every integration the house service knows. A new one is added here first, then in `apps/house`. */
+export const HOUSE_INTEGRATIONS = [
+  'hue',
+  'shelly',
+  'homewizard',
+  'esphome',
+  'knx',
+  'nibe',
+  'sonos',
+  'motionblinds',
+  'doorbird',
+  'matter',
+  'zigbee',
+  'zwave',
+] as const;
+export const HouseIntegrationId = z.enum(HOUSE_INTEGRATIONS);
+export type HouseIntegrationId = z.infer<typeof HouseIntegrationId>;
+
+/**
+ * Shared: Home Assistant may keep talking to the same device while it moves over, so devices move one by one.
+ * Takeover: the device talks to one controller only (NibeGW's UDP target, a pairing, a radio network), so the whole
+ * integration moves at once.
+ */
+export const HouseIntegrationSharing = z.enum(['shared', 'takeover']);
+export type HouseIntegrationSharing = z.infer<typeof HouseIntegrationSharing>;
+
+/** A catalog key the apps phrase, such as `hue.press_link` or `knx.project_file`. */
+export const HouseTextKey = z
+  .string()
+  .min(3)
+  .max(80)
+  .regex(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/);
+export type HouseTextKey = z.infer<typeof HouseTextKey>;
+
+/** Something an integration found on the home network that could be set up. */
+export const HouseNativeFound = z.object({
+  integration: HouseIntegrationId,
+  /** Stable per thing (a bridge id, a MAC address, a serial number), so a thing found twice is one entry. */
+  key: z.string().min(1).max(200),
+  name: z.string().min(1).max(120),
+  model: z.string().max(120).nullable(),
+  host: z.string().max(255).nullable(),
+  port: z.number().int().min(1).max(65535).nullable(),
+  /** True when an instance of this integration already runs for this key. */
+  alreadySetUp: z.boolean(),
+});
+export type HouseNativeFound = z.infer<typeof HouseNativeFound>;
+
+export const HouseSetupFieldKind = z.enum(['text', 'secret', 'number', 'host', 'select', 'toggle']);
+export type HouseSetupFieldKind = z.infer<typeof HouseSetupFieldKind>;
+
+export const HouseSetupField = z.object({
+  key: z.string().min(1).max(64),
+  kind: HouseSetupFieldKind,
+  labelKey: HouseTextKey,
+  hintKey: HouseTextKey.optional(),
+  optional: z.boolean().default(false),
+  /** For `select`: the values to choose from (their labels are `${labelKey}.${value}` in the catalogs). */
+  options: z.array(z.string().min(1).max(80)).max(50).optional(),
+  /** Prefilled value; never set for `secret`. */
+  value: z.union([z.string().max(255), z.number(), z.boolean()]).optional(),
+});
+export type HouseSetupField = z.infer<typeof HouseSetupField>;
+
+/** One step of setting up an integration instance, shown as a card in the apps and filled by a person or Dusty. */
+export const HouseSetupStep = z.discriminatedUnion('kind', [
+  /** A few fields to fill in (an address, a key printed on the device). */
+  z.object({
+    kind: z.literal('form'),
+    stepKey: HouseTextKey,
+    fields: z.array(HouseSetupField).min(1).max(12),
+  }),
+  /** Press a button on the hub, then continue (Hue's link button); the service keeps trying until `seconds` pass. */
+  z.object({
+    kind: z.literal('press_button'),
+    stepKey: HouseTextKey,
+    seconds: z.number().int().min(5).max(600),
+  }),
+  /** A code shown on or printed on the device. */
+  z.object({ kind: z.literal('pin'), stepKey: HouseTextKey, length: z.number().int().min(4).max(64) }),
+  /** A file to import (a KNX project, Nibe's register export). */
+  z.object({
+    kind: z.literal('file'),
+    stepKey: HouseTextKey,
+    accept: z.array(z.string().min(1).max(40)).min(1).max(8),
+    maxBytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(64 * 1024 * 1024),
+  }),
+  /** A pairing window the person opens on the device, while the service listens. */
+  z.object({
+    kind: z.literal('pairing_window'),
+    stepKey: HouseTextKey,
+    seconds: z.number().int().min(5).max(600),
+  }),
+  /** Choose some of what the integration found behind the hub (which KNX group addresses, which Nibe registers). */
+  z.object({
+    kind: z.literal('choose'),
+    stepKey: HouseTextKey,
+    choices: z
+      .array(
+        z.object({ key: z.string().min(1).max(200), name: z.string().min(1).max(160), chosen: z.boolean() }),
+      )
+      .max(2000),
+  }),
+  /** Ask the owner to confirm repairing an already-set-up instance with the newly entered settings. */
+  z.object({
+    kind: z.literal('confirm'),
+    stepKey: HouseTextKey,
+    title: z.string().min(1).max(120),
+    instanceId: z.string().min(1).max(64),
+  }),
+]);
+export type HouseSetupStep = z.infer<typeof HouseSetupStep>;
+
+/** A person's (or Dusty's) answer to the current step. Files travel as base64 inside the session's own encryption. */
+export const HouseSetupAnswer = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('form'),
+    values: z.record(z.string().max(64), z.union([z.string().max(4096), z.number(), z.boolean()])),
+  }),
+  z.object({ kind: z.literal('pressed') }),
+  z.object({ kind: z.literal('pin'), pin: z.string().min(4).max(64) }),
+  z.object({ kind: z.literal('file'), name: z.string().min(1).max(255), contentBase64: z.string() }),
+  z.object({ kind: z.literal('pairing_open') }),
+  z.object({ kind: z.literal('choose'), keys: z.array(z.string().min(1).max(200)).max(2000) }),
+  z.object({ kind: z.literal('confirm'), confirmed: z.boolean() }),
+]);
+export type HouseSetupAnswer = z.infer<typeof HouseSetupAnswer>;
+
+export const HOUSE_SETUP_ERROR_CODES = [
+  'not_reached',
+  'not_found',
+  'refused',
+  'wrong_code',
+  'button_not_pressed',
+  'bad_file',
+  'already_set_up',
+  'unsupported_model',
+  'timed_out',
+  'failed',
+] as const;
+export const HouseSetupErrorCode = z.enum(HOUSE_SETUP_ERROR_CODES);
+export type HouseSetupErrorCode = z.infer<typeof HouseSetupErrorCode>;
+
+/** What a setup turn answers: the next step, done, or a refusal with the step to try again. */
+export const HouseSetupTurn = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('step'), setupId: z.string().min(1).max(64), step: HouseSetupStep }),
+  z.object({
+    kind: z.literal('error'),
+    setupId: z.string().min(1).max(64),
+    errorCode: HouseSetupErrorCode,
+    /** The device's or hub's own words, shown under More detail. */
+    detail: z.string().max(300).nullable(),
+    step: HouseSetupStep.nullable(),
+  }),
+  z.object({
+    kind: z.literal('done'),
+    setupId: z.string().min(1).max(64),
+    instanceId: z.string().min(1).max(64),
+    title: z.string().min(1).max(120),
+  }),
+]);
+export type HouseSetupTurn = z.infer<typeof HouseSetupTurn>;
+
+/** Outcome of removing one device from a native integration (`unpaired`, `forgotten`, or `refused`). */
+export const HouseDeviceRemoveOutcome = z.enum(['unpaired', 'forgotten', 'refused']);
+export type HouseDeviceRemoveOutcome = z.infer<typeof HouseDeviceRemoveOutcome>;

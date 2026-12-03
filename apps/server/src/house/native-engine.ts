@@ -1,0 +1,1055 @@
+/**
+ * Server-side native House engine (`engine: 'native'`): talks to the separate `@whombat/house` service
+ * over its Unix domain socket using the versioned JSON-lines contract in `@whombat/core`.
+ *
+ * - Authenticates with the box's house service token on `hello` and forwards quarantine state.
+ * - Maintains live device/capability states and per-instance health in memory (never in Postgres),
+ *   translating pushes (`devices_changed`, `state_changed`, `health_changed`, `event`) into House
+ *   registry syncs and live update frames.
+ * - Reports a socket disconnect once across its native sources (`sourcesNotAnswering` with a stable
+ *   `downSince`) and reconnects with exponential backoff.
+ * - Resolves climate targets against device/house limits and source units before forwarding `act`.
+ * - Coordinates `export` at the server database checkpoint moment (`AdminSocket` `POST /drain`).
+ */
+import { createConnection, type Socket } from 'node:net';
+import {
+  decodeNativeCapabilityId,
+  encodeNativeCapabilityId,
+  HOUSE_SERVICE_AUTH_MAX_LINE_BYTES,
+  HOUSE_SERVICE_PROTOCOL_VERSION,
+  HOUSE_SERVICE_RESULT_SCHEMAS,
+  type HouseActionCommand,
+  type HouseCapabilityState,
+  type HouseIntegrationId,
+  type HouseNativeFound,
+  type HouseServiceDeviceWithStates,
+  type HouseServiceInstanceDevices,
+  type HouseServiceMethod,
+  type HouseServiceNativeDevice,
+  type HouseServicePush,
+  HouseServicePush as HouseServicePushSchema,
+  type HouseServiceResponse,
+  HouseServiceResponse as HouseServiceResponseSchema,
+  type HouseServiceResultMap,
+  type HouseSetupAnswer,
+  type HouseSourceDownReason,
+  type HouseTempUnit,
+  nativeRoomAreaId,
+  parseTempUnit,
+  resolveClimateTarget,
+} from '@whombat/core';
+import type { Services } from '../services';
+import type {
+  DiscoveredDevice,
+  DiscoveredRoom,
+  EngineActionRequest,
+  EngineActionResult,
+  EngineDiscovery,
+  EngineHealth,
+  HouseEngine,
+  LiveCapabilityReading,
+} from './engine';
+import { ensureHouseServiceToken } from './native-token';
+
+const DEFAULT_RECONNECT_FIRST_MS = 500;
+const DEFAULT_RECONNECT_MAX_MS = 30_000;
+const DEFAULT_RPC_TIMEOUT_MS = 15_000;
+const CONNECT_WAIT_MS = 3_000;
+const CHECKPOINT_EXPORT_TIMEOUT_MS = 15_000;
+const MAX_CHECKPOINT_TRACKED = 32;
+
+export class HouseServiceRpcError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'HouseServiceRpcError';
+  }
+}
+
+export interface NativeEngineOptions {
+  socketPath?: string | null;
+  reconnectFirstMs?: number;
+  reconnectMaxMs?: number;
+  onStateChanged?: (sourceId: string) => void;
+  onRegistryChanged?: (sourceId: string) => void;
+  onHealthChanged?: (sourceId: string) => void;
+}
+
+interface PendingRpc {
+  resolve: (value: unknown) => void;
+  reject: (err: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+interface AttachedSource {
+  sourceId: string;
+  instanceId: string;
+  name: string;
+}
+
+interface InstanceHealthCache {
+  answering: boolean;
+  downSince: Date | null;
+  reason: HouseSourceDownReason | null;
+}
+
+function mapNativeDevicesToDiscovery(devices: readonly HouseServiceDeviceWithStates[]): EngineDiscovery {
+  const roomIndex = new Map<string, DiscoveredRoom>();
+  const discoveredDevices: DiscoveredDevice[] = [];
+  let tempUnit: HouseTempUnit = 'C';
+  let pickedUnit = false;
+
+  for (const dev of devices) {
+    let externalAreaId: string | null = null;
+    if (dev.suggestedRoom?.trim()) {
+      const hint = dev.suggestedRoom.trim();
+      const areaId = nativeRoomAreaId(hint);
+      if (areaId) {
+        externalAreaId = areaId;
+        if (!roomIndex.has(areaId)) {
+          roomIndex.set(areaId, {
+            externalAreaId: areaId,
+            externalFloorId: null,
+            name: hint,
+            icon: null,
+            position: roomIndex.size,
+          });
+        }
+      }
+    }
+
+    const capabilities = dev.capabilities.map((cap, position) => {
+      if (!pickedUnit && (cap.kind === 'climate' || cap.meta.deviceClass === 'temperature')) {
+        const parsed = parseTempUnit(cap.meta.unit);
+        if (parsed) {
+          tempUnit = parsed;
+          pickedUnit = true;
+        }
+      }
+      return {
+        externalId: encodeNativeCapabilityId(dev.key, cap.key),
+        deviceExternalId: dev.key,
+        entityId: null,
+        unregistered: false,
+        ambiguous: false,
+        kind: cap.kind,
+        name: cap.name,
+        readOnly: cap.readOnly,
+        meta: cap.meta,
+        position,
+      };
+    });
+
+    if (!pickedUnit) {
+      for (const st of Object.values(dev.states)) {
+        const parsed = parseTempUnit(st.unit);
+        if (parsed) {
+          tempUnit = parsed;
+          pickedUnit = true;
+          break;
+        }
+      }
+    }
+
+    discoveredDevices.push({
+      externalId: dev.key,
+      deviceExternalId: dev.key,
+      entityId: null,
+      unregistered: false,
+      ambiguous: false,
+      name: dev.name,
+      externalAreaId,
+      defaultPlacement: externalAreaId ? 'room' : 'unplaced',
+      capabilities,
+    });
+  }
+
+  return {
+    complete: true,
+    groups: [],
+    rooms: [...roomIndex.values()],
+    devices: discoveredDevices,
+    people: [],
+    temperatureUnit: tempUnit,
+  };
+}
+
+export class NativeHouseEngine implements HouseEngine {
+  readonly kind = 'native' as const;
+  readonly readOnly = false;
+
+  readonly #socketPathOverride: string | null | undefined;
+  readonly #reconnectFirstMs: number;
+  readonly #reconnectMaxMs: number;
+  readonly #onStateChanged?: (sourceId: string) => void;
+  readonly #onRegistryChanged?: (sourceId: string) => void;
+  readonly #onHealthChanged?: (sourceId: string) => void;
+
+  /** Attached House sources: sourceId -> metadata. */
+  readonly #sources = new Map<string, AttachedSource>();
+  /** Reverse lookup: native instanceId -> attached sourceIds (usually 0 or 1). */
+  readonly #instanceSources = new Map<string, Set<string>>();
+  /** Cached live states per instanceId: encodeNativeCapabilityId(deviceKey, capKey) -> state. */
+  readonly #states = new Map<string, Map<string, HouseCapabilityState>>();
+  /** Cached device descriptors per instanceId. */
+  readonly #devices = new Map<string, HouseServiceNativeDevice[]>();
+  /** Per-instance health reported by `@whombat/house`. */
+  readonly #instanceHealth = new Map<string, InstanceHealthCache>();
+
+  #socket: Socket | null = null;
+  #buffer = '';
+  #authenticated = false;
+  #paused = false;
+  #localAddress: string | null | undefined = undefined;
+  #sentLocalAddress: string | null | undefined = undefined;
+  #started = false;
+  #closed = false;
+  #connecting: Promise<boolean> | null = null;
+  #reconnectTimer: NodeJS.Timeout | null = null;
+  #reconnectBackoffMs: number;
+  #socketDownSince: Date | null = null;
+  #outageNotified = false;
+  #hadAuthenticatedOnce = false;
+  #reqSeq = 0;
+  readonly #pending = new Map<string, PendingRpc>();
+  readonly #stopQuarantineWatch: () => void;
+
+  /** Tracks checkpoint exports by `AdminSocket` drain `requestId`. */
+  readonly #checkpointExports = new Map<string, { state: 'running' | 'done'; promise: Promise<void> }>();
+
+  constructor(
+    private readonly services: Services,
+    options: NativeEngineOptions = {},
+  ) {
+    this.#socketPathOverride = options.socketPath;
+    this.#reconnectFirstMs = options.reconnectFirstMs ?? DEFAULT_RECONNECT_FIRST_MS;
+    this.#reconnectMaxMs = options.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS;
+    this.#reconnectBackoffMs = this.#reconnectFirstMs;
+    this.#onStateChanged = options.onStateChanged;
+    this.#onRegistryChanged = options.onRegistryChanged;
+    this.#onHealthChanged = options.onHealthChanged;
+
+    this.#stopQuarantineWatch =
+      services.maintenance?.onQuarantineChange?.((quarantined) => {
+        if (this.#closed || !this.#authenticated) return;
+        void this.#sendQuarantine(quarantined).catch((err) => {
+          this.services.log?.warn(
+            { err: err instanceof Error ? err.message : String(err), quarantined },
+            'house service quarantine update failed',
+          );
+        });
+      }) ?? (() => {});
+  }
+
+  get socketPath(): string | null {
+    if (this.#socketPathOverride !== undefined) return this.#socketPathOverride;
+    return this.services.config?.WHOMBAT_HOUSE_SOCKET?.trim() || null;
+  }
+
+  get isConfigured(): boolean {
+    return this.socketPath !== null;
+  }
+
+  get connected(): boolean {
+    return this.#authenticated && this.#socket !== null && !this.#socket.destroyed;
+  }
+
+  get paused(): boolean {
+    return this.#paused;
+  }
+
+  /** Updates the box's home-network address and notifies `@whombat/house` when it changes. */
+  async setLocalAddress(address: string | null): Promise<void> {
+    const next = address?.trim() || null;
+    if (next === this.#localAddress && (!this.connected || this.#sentLocalAddress === next)) return;
+    this.#localAddress = next;
+    if (!this.connected || this.#closed) return;
+    try {
+      await this.request('network', { localAddress: next }, DEFAULT_RPC_TIMEOUT_MS);
+      this.#sentLocalAddress = next;
+    } catch (err) {
+      this.services.log?.warn(
+        { err: err instanceof Error ? err.message : String(err), localAddress: next },
+        'house service local address update failed',
+      );
+    }
+  }
+
+  /** Starts the background connection loop when `WHOMBAT_HOUSE_SOCKET` is configured. */
+  start(): void {
+    if (this.#closed || !this.isConfigured) return;
+    if (this.#started) return;
+    this.#started = true;
+    void this.#connectNow();
+  }
+
+  /** Binds a `house_sources` row (`engine: 'native'`) to its `@whombat/house` instance id. */
+  attachSource(sourceId: string, instanceId: string, name: string): void {
+    const prev = this.#sources.get(sourceId);
+    if (prev && prev.instanceId !== instanceId) {
+      this.#removeInstanceSource(prev.instanceId, sourceId);
+    }
+    this.#sources.set(sourceId, { sourceId, instanceId, name });
+    let set = this.#instanceSources.get(instanceId);
+    if (!set) {
+      set = new Set();
+      this.#instanceSources.set(instanceId, set);
+    }
+    set.add(sourceId);
+    if (!this.#started && this.isConfigured) {
+      this.start();
+    }
+  }
+
+  /** Unbinds a removed `house_sources` row. */
+  detachSource(sourceId: string): void {
+    const prev = this.#sources.get(sourceId);
+    if (!prev) return;
+    this.#sources.delete(sourceId);
+    this.#removeInstanceSource(prev.instanceId, sourceId);
+  }
+
+  #removeInstanceSource(instanceId: string, sourceId: string): void {
+    const set = this.#instanceSources.get(instanceId);
+    if (!set) return;
+    set.delete(sourceId);
+    if (set.size === 0) this.#instanceSources.delete(instanceId);
+  }
+
+  /** Returns all currently attached sourceIds mapped to `instanceId`. */
+  sourcesForInstance(instanceId: string): string[] {
+    return [...(this.#instanceSources.get(instanceId) ?? [])];
+  }
+
+  /* HouseEngine interface ------------------------------------------------------------------------- */
+
+  async discover(sourceId: string, _connectionId: string | null): Promise<EngineDiscovery> {
+    const attached = this.#sources.get(sourceId);
+    if (!attached) {
+      return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
+    }
+    return this.discoverInstance(attached.instanceId);
+  }
+
+  /** Reads devices and current states for one native instance from `@whombat/house`. */
+  async discoverInstance(instanceId: string): Promise<EngineDiscovery> {
+    if (!this.isConfigured || this.#closed) {
+      return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
+    }
+    try {
+      const res = await this.request('devices', { instanceId }, DEFAULT_RPC_TIMEOUT_MS);
+      const entry = res.instances.find((i) => i.instanceId === instanceId);
+      if (!entry) {
+        return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
+      }
+      this.#cacheInstanceDevices(entry);
+      return mapNativeDevicesToDiscovery(entry.devices);
+    } catch {
+      return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
+    }
+  }
+
+  health(sourceId: string): EngineHealth | null {
+    const meta = this.#sources.get(sourceId);
+    if (!meta) return null;
+    if (!this.connected) {
+      return {
+        sourceId,
+        engine: 'native',
+        connectionId: null,
+        name: meta.name,
+        answering: false,
+        downSince: this.#socketDownSince ?? this.services.clock(),
+      };
+    }
+    if (this.#paused) {
+      return {
+        sourceId,
+        engine: 'native',
+        connectionId: null,
+        name: meta.name,
+        answering: false,
+        downSince: this.#socketDownSince ?? this.services.clock(),
+      };
+    }
+    const inst = this.#instanceHealth.get(meta.instanceId);
+    if (inst && !inst.answering) {
+      return {
+        sourceId,
+        engine: 'native',
+        connectionId: null,
+        name: meta.name,
+        answering: false,
+        downSince: inst.downSince ?? this.services.clock(),
+        ...(inst.reason ? { reason: inst.reason } : {}),
+      };
+    }
+    return {
+      sourceId,
+      engine: 'native',
+      connectionId: null,
+      name: meta.name,
+      answering: true,
+      downSince: null,
+    };
+  }
+
+  stateOf(
+    sourceId: string,
+    lookup: {
+      externalId: string;
+    },
+  ): LiveCapabilityReading | null {
+    const meta = this.#sources.get(sourceId);
+    if (!meta) return null;
+    const state = this.#states.get(meta.instanceId)?.get(lookup.externalId);
+    if (!state) return null;
+    return { state: { ...state }, contextId: null };
+  }
+
+  async act(req: EngineActionRequest): Promise<EngineActionResult> {
+    const meta = this.#sources.get(req.sourceId);
+    if (!meta) {
+      return { outcome: 'failed', haContextId: null, errorCode: 'source_changed', detail: null };
+    }
+    const decoded = decodeNativeCapabilityId(req.externalId);
+    if (!decoded) {
+      return { outcome: 'failed', haContextId: null, errorCode: 'no_entity', detail: null };
+    }
+
+    let actionToSend: HouseActionCommand = req.action;
+    if (req.action.kind === 'set_temperature') {
+      const sourceUnit = req.sourceTempUnit ?? 'C';
+      const resolved = resolveClimateTarget({
+        target: req.action.temperature,
+        targetUnit: req.houseTempUnit ?? sourceUnit,
+        sourceUnit,
+        deviceMin: req.capabilityMeta?.min ?? (sourceUnit === 'F' ? 45 : 7),
+        deviceMax: req.capabilityMeta?.max ?? (sourceUnit === 'F' ? 95 : 35),
+        step: req.capabilityMeta?.step ?? (sourceUnit === 'F' ? 1 : 0.5),
+        deviceLimits: req.deviceClimateLimits ?? null,
+        houseLimits: req.houseClimateLimits ?? null,
+        isOwner: req.isOwner ?? false,
+      });
+      if (!resolved.ok) {
+        return { outcome: 'failed', haContextId: null, errorCode: 'out_of_range', detail: null };
+      }
+      actionToSend = { kind: 'set_temperature', temperature: resolved.temperature };
+    }
+
+    try {
+      const res = await this.request(
+        'act',
+        {
+          instanceId: meta.instanceId,
+          deviceKey: decoded.deviceKey,
+          capabilityKey: decoded.capabilityKey,
+          kind: req.capabilityKind,
+          action: actionToSend,
+        },
+        20_000,
+      );
+      return {
+        outcome: res.outcome,
+        haContextId: null,
+        errorCode: res.errorCode ?? null,
+        detail: res.detail ?? null,
+      };
+    } catch (err) {
+      if (err instanceof HouseServiceRpcError) {
+        if (
+          err.code === 'house_service_unavailable' ||
+          err.code === 'paused' ||
+          err.code === 'instance_disabled'
+        ) {
+          return { outcome: 'failed', haContextId: null, errorCode: 'not_answering', detail: err.message };
+        }
+        if (err.code === 'timeout') {
+          return { outcome: 'not_confirmed', haContextId: null, errorCode: 'not_confirmed', detail: null };
+        }
+        if (err.code === 'not_found' || err.code === 'instance_not_found') {
+          return { outcome: 'failed', haContextId: null, errorCode: 'no_entity', detail: err.message };
+        }
+        return { outcome: 'failed', haContextId: null, errorCode: 'failed', detail: err.message };
+      }
+      return {
+        outcome: 'failed',
+        haContextId: null,
+        errorCode: 'failed',
+        detail: err instanceof Error ? err.message : null,
+      };
+    }
+  }
+
+  /* High-level RPC wrappers ----------------------------------------------------------------------- */
+
+  status(): Promise<HouseServiceResultMap['status']> {
+    return this.request('status', {}, DEFAULT_RPC_TIMEOUT_MS);
+  }
+
+  discoverNetwork(
+    integration?: HouseIntegrationId,
+    timeoutMs?: number,
+  ): Promise<HouseServiceResultMap['discover']> {
+    return this.request(
+      'discover',
+      {
+        ...(integration ? { integration } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      },
+      Math.max(DEFAULT_RPC_TIMEOUT_MS, (timeoutMs ?? 0) + 5_000),
+    );
+  }
+
+  setupBegin(params: {
+    integration: HouseIntegrationId;
+    found?: HouseNativeFound | null;
+    host?: string | null;
+  }): Promise<HouseServiceResultMap['setup.begin']> {
+    return this.request(
+      'setup.begin',
+      {
+        integration: params.integration,
+        found: params.found ?? null,
+        host: params.host ?? null,
+      },
+      20_000,
+    );
+  }
+
+  setupContinue(setupId: string, answer: HouseSetupAnswer): Promise<HouseServiceResultMap['setup.continue']> {
+    return this.request('setup.continue', { setupId, answer }, 60_000);
+  }
+
+  setupCancel(setupId: string): Promise<HouseServiceResultMap['setup.cancel']> {
+    return this.request('setup.cancel', { setupId }, DEFAULT_RPC_TIMEOUT_MS);
+  }
+
+  async removeInstance(instanceId: string): Promise<HouseServiceResultMap['instance.remove']> {
+    const res = await this.request('instance.remove', { instanceId }, 40_000);
+    this.#devices.delete(instanceId);
+    this.#states.delete(instanceId);
+    this.#instanceHealth.delete(instanceId);
+    return res;
+  }
+
+  /** Asks `@whombat/house` to remove (and unpair where supported) one device from an instance. */
+  async removeDevice(instanceId: string, deviceKey: string): Promise<HouseServiceResultMap['device.remove']> {
+    const res = await this.request('device.remove', { instanceId, deviceKey }, 40_000);
+    if (res.removed) {
+      const cached = this.#devices.get(instanceId);
+      if (cached) {
+        this.#devices.set(
+          instanceId,
+          cached.filter((d) => d.key !== deviceKey),
+        );
+      }
+      const states = this.#states.get(instanceId);
+      if (states) {
+        const prefix = `${encodeURIComponent(deviceKey)}/`;
+        for (const key of [...states.keys()]) {
+          if (key.startsWith(prefix)) states.delete(key);
+        }
+      }
+    }
+    return res;
+  }
+
+  enableInstance(instanceId: string): Promise<HouseServiceResultMap['instance.enable']> {
+    return this.request('instance.enable', { instanceId }, DEFAULT_RPC_TIMEOUT_MS);
+  }
+
+  disableInstance(instanceId: string): Promise<HouseServiceResultMap['instance.disable']> {
+    return this.request('instance.disable', { instanceId }, DEFAULT_RPC_TIMEOUT_MS);
+  }
+
+  still(
+    instanceId: string,
+    deviceKey: string,
+    capabilityKey: string,
+  ): Promise<HouseServiceResultMap['still']> {
+    return this.request('still', { instanceId, deviceKey, capabilityKey }, DEFAULT_RPC_TIMEOUT_MS);
+  }
+
+  exportBackup(checkpointId?: string | null): Promise<HouseServiceResultMap['export']> {
+    return this.request('export', checkpointId ? { checkpointId } : {}, CHECKPOINT_EXPORT_TIMEOUT_MS);
+  }
+
+  /* Checkpoint export coordination (AdminSocket POST /drain) -------------------------------------- */
+
+  /**
+   * Starts at most one house SQLite checkpoint export for `requestId` when `WHOMBAT_HOUSE_SOCKET` is set.
+   * Failures are logged and never deadlock the server database backup drain.
+   */
+  ensureCheckpointExport(requestId: string): Promise<void> {
+    if (!this.isConfigured || this.#closed) return Promise.resolve();
+    const existing = this.#checkpointExports.get(requestId);
+    if (existing) return existing.promise;
+
+    if (this.#checkpointExports.size >= MAX_CHECKPOINT_TRACKED) {
+      const oldest = this.#checkpointExports.keys().next().value;
+      if (oldest) this.#checkpointExports.delete(oldest);
+    }
+
+    const entry = { state: 'running' as 'running' | 'done', promise: Promise.resolve() };
+    entry.promise = (async () => {
+      try {
+        await this.exportBackup(requestId);
+      } catch (err) {
+        this.services.log.warn(
+          { requestId, err: err instanceof Error ? err.message : String(err) },
+          'house service checkpoint export skipped (service unavailable or failed)',
+        );
+      } finally {
+        entry.state = 'done';
+      }
+    })();
+    this.#checkpointExports.set(requestId, entry);
+    return entry.promise;
+  }
+
+  checkpointExportPending(requestId: string): boolean {
+    return this.#checkpointExports.get(requestId)?.state === 'running';
+  }
+
+  clearCheckpointExport(requestId: string): void {
+    this.#checkpointExports.delete(requestId);
+  }
+
+  /* Transport & protocol internals ---------------------------------------------------------------- */
+
+  async #sendQuarantine(paused: boolean): Promise<void> {
+    const res = await this.request('quarantine', { paused }, DEFAULT_RPC_TIMEOUT_MS);
+    this.#paused = res.paused;
+    if (!paused) {
+      void this.#hydrateOnSocket().catch(() => undefined);
+    }
+    this.#notifyAllAttachedHealth();
+  }
+
+  async request<M extends HouseServiceMethod>(
+    method: M,
+    params: unknown,
+    timeoutMs = DEFAULT_RPC_TIMEOUT_MS,
+  ): Promise<HouseServiceResultMap[M]> {
+    if (this.#closed) {
+      throw new HouseServiceRpcError('house_service_unavailable', 'The house service client is closed.');
+    }
+    if (!this.isConfigured) {
+      throw new HouseServiceRpcError(
+        'house_service_unavailable',
+        'The house service is not configured on this Whombat.',
+      );
+    }
+    if (!this.connected) {
+      const ok = await this.#ensureConnected(Math.min(timeoutMs, CONNECT_WAIT_MS));
+      if (!ok || !this.connected) {
+        throw new HouseServiceRpcError(
+          'house_service_unavailable',
+          'The house service is not answering just now.',
+        );
+      }
+    }
+    return this.#sendRawRequest(method, params, timeoutMs);
+  }
+
+  async #sendRawRequest<M extends HouseServiceMethod>(
+    method: M,
+    params: unknown,
+    timeoutMs: number,
+  ): Promise<HouseServiceResultMap[M]> {
+    const socket = this.#socket;
+    if (!socket || socket.destroyed) {
+      throw new HouseServiceRpcError(
+        'house_service_unavailable',
+        'The house service is not answering just now.',
+      );
+    }
+    const id = `r_${++this.#reqSeq}`;
+    const line = `${JSON.stringify({
+      kind: 'req',
+      id,
+      v: HOUSE_SERVICE_PROTOCOL_VERSION,
+      method,
+      params,
+    })}\n`;
+
+    const raw = await new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#pending.delete(id);
+        reject(new HouseServiceRpcError('timeout', `House service ${method} timed out.`));
+      }, timeoutMs);
+      timer.unref?.();
+      this.#pending.set(id, { resolve, reject, timer });
+      socket.write(line, 'utf8', (err) => {
+        if (!err) return;
+        const p = this.#pending.get(id);
+        if (!p) return;
+        this.#pending.delete(id);
+        clearTimeout(p.timer);
+        reject(new HouseServiceRpcError('house_service_unavailable', err.message));
+      });
+    });
+
+    const schema = HOUSE_SERVICE_RESULT_SCHEMAS[method];
+    return schema.parse(raw) as HouseServiceResultMap[M];
+  }
+
+  async #ensureConnected(waitMs: number): Promise<boolean> {
+    if (this.connected) return true;
+    if (!this.isConfigured || this.#closed) return false;
+    this.#started = true;
+    if (this.#reconnectTimer) {
+      clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = null;
+    }
+    const attempt = this.#connectNow();
+    if (waitMs <= 0) return attempt;
+    return Promise.race([
+      attempt,
+      new Promise<boolean>((resolve) => {
+        const t = setTimeout(() => resolve(this.connected), waitMs);
+        t.unref?.();
+      }),
+    ]);
+  }
+
+  #connectNow(): Promise<boolean> {
+    if (this.#connecting) return this.#connecting;
+    const p = this.#doConnect().finally(() => {
+      if (this.#connecting === p) this.#connecting = null;
+    });
+    this.#connecting = p;
+    return p;
+  }
+
+  async #doConnect(): Promise<boolean> {
+    const path = this.socketPath;
+    if (!path || this.#closed) return false;
+
+    let token: string;
+    try {
+      token = await ensureHouseServiceToken(this.services);
+    } catch (err) {
+      this.services.log.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        'house service token could not be loaded',
+      );
+      this.#markDisconnectedAndRetry();
+      return false;
+    }
+
+    const socket = createConnection(path);
+    socket.setEncoding('utf8');
+
+    const connected = await new Promise<boolean>((resolve) => {
+      const onConnect = () => {
+        socket.off('error', onError);
+        resolve(true);
+      };
+      const onError = () => {
+        socket.off('connect', onConnect);
+        resolve(false);
+      };
+      socket.once('connect', onConnect);
+      socket.once('error', onError);
+    });
+
+    if (!connected || this.#closed) {
+      socket.destroy();
+      if (!this.#closed) this.#markDisconnectedAndRetry();
+      return false;
+    }
+
+    this.#socket = socket;
+    this.#buffer = '';
+    this.#authenticated = false;
+
+    socket.on('data', (chunk: string) => {
+      this.#onSocketData(chunk);
+    });
+    socket.on('error', () => {
+      // Handled on `close`.
+    });
+    socket.on('close', () => {
+      if (this.#socket === socket) {
+        this.#handleSocketClosed();
+      }
+    });
+
+    try {
+      const hello = await this.#sendRawRequest(
+        'hello',
+        {
+          token,
+          quarantined: this.services.maintenance?.quarantined ?? false,
+          ...(this.#localAddress !== undefined ? { localAddress: this.#localAddress } : {}),
+        },
+        DEFAULT_RPC_TIMEOUT_MS,
+      );
+      this.#sentLocalAddress = this.#localAddress;
+
+      if (this.#closed || this.#socket !== socket) {
+        socket.destroy();
+        return false;
+      }
+
+      this.#authenticated = true;
+      this.#paused = hello.paused;
+      const wasDown = this.#socketDownSince !== null;
+      const firstConnect = !this.#hadAuthenticatedOnce;
+      this.#hadAuthenticatedOnce = true;
+      this.#socketDownSince = null;
+      this.#outageNotified = false;
+      this.#reconnectBackoffMs = this.#reconnectFirstMs;
+
+      await this.#hydrateOnSocket().catch((err) => {
+        this.services.log.warn(
+          { err: err instanceof Error ? err.message : String(err) },
+          'house service initial hydrate failed',
+        );
+      });
+
+      if (wasDown || firstConnect) {
+        this.#notifyAllAttachedHealth();
+        for (const src of this.#sources.values()) {
+          this.#onRegistryChanged?.(src.sourceId);
+        }
+      }
+      return true;
+    } catch (err) {
+      this.services.log.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        'house service hello failed',
+      );
+      socket.destroy();
+      if (this.#socket === socket) {
+        this.#handleSocketClosed();
+      } else if (!this.#closed) {
+        this.#markDisconnectedAndRetry();
+      }
+      return false;
+    }
+  }
+
+  async #hydrateOnSocket(): Promise<void> {
+    if (!this.connected) return;
+    const [st, devs] = await Promise.all([
+      this.#sendRawRequest('status', {}, DEFAULT_RPC_TIMEOUT_MS),
+      this.#sendRawRequest('devices', {}, DEFAULT_RPC_TIMEOUT_MS),
+    ]);
+    this.#paused = st.paused;
+    this.#instanceHealth.clear();
+    for (const inst of st.instances) {
+      const answering = inst.enabled && inst.answering && !st.paused;
+      this.#instanceHealth.set(inst.id, {
+        answering,
+        downSince: inst.downSince ? new Date(inst.downSince) : null,
+        reason: answering ? null : (inst.reason ?? null),
+      });
+    }
+    for (const entry of devs.instances) {
+      this.#cacheInstanceDevices(entry);
+    }
+    for (const src of this.#sources.values()) {
+      this.#onStateChanged?.(src.sourceId);
+    }
+  }
+
+  #cacheInstanceDevices(entry: HouseServiceInstanceDevices): void {
+    this.#devices.set(
+      entry.instanceId,
+      entry.devices.map(({ states: _states, ...rest }) => rest),
+    );
+    const answering = entry.enabled && entry.answering && !this.#paused;
+    this.#instanceHealth.set(entry.instanceId, {
+      answering,
+      downSince: entry.downSince ? new Date(entry.downSince) : null,
+      reason: answering ? null : (entry.reason ?? null),
+    });
+    let stateMap = this.#states.get(entry.instanceId);
+    if (!stateMap) {
+      stateMap = new Map();
+      this.#states.set(entry.instanceId, stateMap);
+    }
+    for (const dev of entry.devices) {
+      for (const [capKey, st] of Object.entries(dev.states)) {
+        stateMap.set(encodeNativeCapabilityId(dev.key, capKey), st);
+      }
+    }
+  }
+
+  #onSocketData(chunk: string): void {
+    this.#buffer += chunk;
+    if (Buffer.byteLength(this.#buffer, 'utf8') > HOUSE_SERVICE_AUTH_MAX_LINE_BYTES) {
+      this.services.log.warn({}, 'house service sent an oversized line; reconnecting');
+      this.#socket?.destroy();
+      return;
+    }
+    while (true) {
+      const nl = this.#buffer.indexOf('\n');
+      if (nl === -1) break;
+      const line = this.#buffer.slice(0, nl).trim();
+      this.#buffer = this.#buffer.slice(nl + 1);
+      if (!line) continue;
+      this.#handleLine(line);
+    }
+  }
+
+  #handleLine(line: string): void {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (!raw || typeof raw !== 'object') return;
+    const kind = (raw as { kind?: unknown }).kind;
+
+    if (kind === 'res') {
+      const parsed = HouseServiceResponseSchema.safeParse(raw);
+      if (!parsed.success) return;
+      this.#handleResponse(parsed.data);
+      return;
+    }
+    if (kind === 'push') {
+      const parsed = HouseServicePushSchema.safeParse(raw);
+      if (!parsed.success) return;
+      this.#handlePush(parsed.data);
+    }
+  }
+
+  #handleResponse(res: HouseServiceResponse): void {
+    const pending = this.#pending.get(res.id);
+    if (!pending) return;
+    this.#pending.delete(res.id);
+    clearTimeout(pending.timer);
+    if (res.ok) {
+      pending.resolve(res.result);
+    } else {
+      pending.reject(new HouseServiceRpcError(res.error.code, res.error.message));
+    }
+  }
+
+  #handlePush(push: HouseServicePush): void {
+    switch (push.event) {
+      case 'devices_changed': {
+        this.#devices.set(push.instanceId, push.devices);
+        for (const sourceId of this.sourcesForInstance(push.instanceId)) {
+          this.#onRegistryChanged?.(sourceId);
+        }
+        return;
+      }
+      case 'state_changed': {
+        let stateMap = this.#states.get(push.instanceId);
+        if (!stateMap) {
+          stateMap = new Map();
+          this.#states.set(push.instanceId, stateMap);
+        }
+        stateMap.set(encodeNativeCapabilityId(push.deviceKey, push.capabilityKey), push.state);
+        for (const sourceId of this.sourcesForInstance(push.instanceId)) {
+          this.#onStateChanged?.(sourceId);
+        }
+        return;
+      }
+      case 'health_changed': {
+        this.#instanceHealth.set(push.instanceId, {
+          answering: push.answering,
+          downSince: push.downSince ? new Date(push.downSince) : null,
+          reason: push.answering ? null : (push.reason ?? null),
+        });
+        for (const sourceId of this.sourcesForInstance(push.instanceId)) {
+          this.#onHealthChanged?.(sourceId);
+        }
+        return;
+      }
+      case 'event': {
+        const extId = encodeNativeCapabilityId(push.deviceKey, push.capabilityKey);
+        let stateMap = this.#states.get(push.instanceId);
+        if (!stateMap) {
+          stateMap = new Map();
+          this.#states.set(push.instanceId, stateMap);
+        }
+        const prev = stateMap.get(extId);
+        const iso = new Date(push.deviceEvent.at).toISOString();
+        stateMap.set(extId, {
+          ...(prev ?? { available: true, stale: false }),
+          lastChanged: iso,
+          lastPressedAt: iso,
+        });
+        for (const sourceId of this.sourcesForInstance(push.instanceId)) {
+          this.#onStateChanged?.(sourceId);
+        }
+      }
+    }
+  }
+
+  #handleSocketClosed(): void {
+    this.#socket = null;
+    this.#authenticated = false;
+    this.#buffer = '';
+
+    for (const [id, p] of this.#pending) {
+      this.#pending.delete(id);
+      clearTimeout(p.timer);
+      p.reject(new HouseServiceRpcError('house_service_unavailable', 'The house service connection closed.'));
+    }
+
+    if (!this.#closed) {
+      this.#markDisconnectedAndRetry();
+    }
+  }
+
+  #markDisconnectedAndRetry(): void {
+    if (!this.#socketDownSince) {
+      this.#socketDownSince = this.services.clock();
+    }
+    // Report a socket outage once across its native sources instead of repeating on every backoff tick.
+    if (!this.#outageNotified) {
+      this.#outageNotified = true;
+      this.#notifyAllAttachedHealth();
+    }
+    this.#scheduleReconnect();
+  }
+
+  #notifyAllAttachedHealth(): void {
+    for (const src of this.#sources.values()) {
+      this.#onHealthChanged?.(src.sourceId);
+    }
+  }
+
+  #scheduleReconnect(): void {
+    if (this.#closed || !this.#started || !this.isConfigured || this.#reconnectTimer) return;
+    const delay = this.#reconnectBackoffMs;
+    this.#reconnectBackoffMs = Math.min(this.#reconnectMaxMs, Math.max(delay * 2, this.#reconnectFirstMs));
+    this.#reconnectTimer = setTimeout(() => {
+      this.#reconnectTimer = null;
+      if (!this.#closed && this.#started) {
+        void this.#connectNow();
+      }
+    }, delay);
+    this.#reconnectTimer.unref?.();
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#started = false;
+    this.#stopQuarantineWatch();
+    if (this.#reconnectTimer) {
+      clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = null;
+    }
+    for (const [id, p] of this.#pending) {
+      this.#pending.delete(id);
+      clearTimeout(p.timer);
+      p.reject(new HouseServiceRpcError('house_service_unavailable', 'The house service client closed.'));
+    }
+    if (this.#socket) {
+      this.#socket.destroy();
+      this.#socket = null;
+    }
+    this.#authenticated = false;
+  }
+}

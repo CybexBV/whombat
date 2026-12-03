@@ -17,6 +17,7 @@ import {
   PrincipalId,
 } from '../ids.js';
 import { Cursor, Timestamp } from './common.js';
+import { HouseIntegrationId } from './house-native.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Permissions & Viewer
@@ -228,6 +229,14 @@ export const HouseSourceSummary = z.object({
   id: HouseSourceId,
   engine: HouseEngineKind,
   connectionId: ConnectionId.nullable(),
+  nativeInstanceId: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .nullable()
+    .optional(),
+  nativeIntegration: HouseIntegrationId.nullable().optional(),
   name: z.string().min(1).max(120),
   readOnly: z.boolean(),
   answering: z.boolean(),
@@ -237,12 +246,17 @@ export const HouseSourceSummary = z.object({
 });
 export type HouseSourceSummary = z.infer<typeof HouseSourceSummary>;
 
+export const HouseSourceDownReason = z.enum(['unreachable', 'auth_revoked']);
+export type HouseSourceDownReason = z.infer<typeof HouseSourceDownReason>;
+
 export const HouseSourceNotAnswering = z.object({
   sourceId: HouseSourceId,
   engine: HouseEngineKind,
   connectionId: ConnectionId.nullable(),
   name: z.string().min(1).max(120),
   since: Timestamp,
+  /** Why the source stopped answering when known (`auth_revoked` means pair again); older apps ignore it. */
+  reason: HouseSourceDownReason.optional(),
 });
 export type HouseSourceNotAnswering = z.infer<typeof HouseSourceNotAnswering>;
 

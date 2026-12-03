@@ -14,6 +14,7 @@ import {
   houseSyncSource,
 } from './commands';
 import type { ExcludedEntityRecord } from './ha-bridge';
+import { syncHouseNativeMarker } from './native-marker';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
@@ -214,6 +215,18 @@ export async function syncAllHaSources(services: Services): Promise<void> {
   }
 }
 
+/** Syncs every enabled native house-service source across all houses. */
+export async function syncAllNativeSources(services: Services): Promise<void> {
+  if (services.schemaAccess === 'read-only') return;
+  const nativeSources = await services.db
+    .select({ id: houseSources.id })
+    .from(houseSources)
+    .where(and(eq(houseSources.engine, 'native'), eq(houseSources.enabled, true)));
+  for (const s of nativeSources) {
+    await syncHouseSource(services, s.id);
+  }
+}
+
 /** Start-up sweep: turns open `pending` actions created before `before` into `not_confirmed` without resending. */
 export async function recoverPendingHouseActions(
   services: Services,
@@ -306,6 +319,7 @@ export function startHouseService(services: Services): void {
   const startedAt = services.clock();
   bindHouseService(services);
   const svc = houseServiceFor(services);
+  svc.native.start();
 
   void recoverPendingHouseActions(services, startedAt).catch((err) => {
     services.log.warn(
@@ -314,14 +328,17 @@ export function startHouseService(services: Services): void {
     );
   });
 
-  // Attach live bridges for any existing houses and run an initial startup registry sync.
+  // Reconcile `/var/lib/whombat/house-native` at every server start before syncing native sources so
+  // `whombat-house.service` starts (or stops) right away after a boot or backup restore.
   void (async () => {
+    await syncHouseNativeMarker(services);
     const existing = await services.db.select({ burrowId: houses.burrowId }).from(houses);
     for (const h of existing) {
       await svc.refreshBurrow(h.burrowId);
     }
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
+    await syncAllNativeSources(services);
   })().catch((err) => {
     services.log.warn(
       { err: err instanceof Error ? err.message : String(err) },
@@ -330,8 +347,10 @@ export function startHouseService(services: Services): void {
   });
 
   services.housekeeping.add('house sync sources', SYNC_EVERY_MS, async () => {
+    await syncHouseNativeMarker(services);
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
+    await syncAllNativeSources(services);
   });
 
   services.housekeeping.add('house prune actions', PRUNE_EVERY_MS, async () => {
@@ -376,6 +395,10 @@ export * from './commands';
 export * from './engine';
 export * from './ha-bridge';
 export * from './ha-mapper';
+export * from './native-engine';
+export * from './native-marker';
+export * from './native-setup';
+export * from './native-token';
 export * from './reads';
 export * from './routes';
 export * from './service';

@@ -1,6 +1,6 @@
 /**
- * `pnpm dev` (hermes-engine.md HE-49): the server, the runner and the commands' network (`whombat-agent-net`,
- * one-person.md OP-S106) as one development box, in the one runtime
+ * `pnpm dev` (hermes-engine.md HE-49): the server, the runner, the commands' network (`whombat-agent-net`,
+ * one-person.md OP-S106) and the house service (`@whombat/house`) as one development box, in the one runtime
  * mode, with development's stand-ins. What this adds to the root `.env` and the environment (each only when neither sets
  * it): the scripted Hermes as the engine (`WHOMBAT_HERMES_BIN`; `pnpm hermes:install` and `WHOMBAT_HERMES_BIN` for the
  * real one) and `WHOMBAT_ALLOW_SCRIPTED=1`, so its turns run without anyone's sign-in. The rest stands in by itself
@@ -42,6 +42,13 @@ if (!isSet('WHOMBAT_HERMES_BIN')) {
   env.WHOMBAT_HERMES_BIN = SCRIPTED_HERMES;
   if (!isSet('WHOMBAT_ALLOW_SCRIPTED')) env.WHOMBAT_ALLOW_SCRIPTED = '1';
 }
+const whombatHome = env.WHOMBAT_HOME?.trim() || join(homedir(), '.whombat');
+const houseRoot = join(whombatHome, 'house');
+if (!isSet('WHOMBAT_HOUSE_STATE')) env.WHOMBAT_HOUSE_STATE = join(houseRoot, 'state');
+if (!isSet('WHOMBAT_HOUSE_SOCKET')) env.WHOMBAT_HOUSE_SOCKET = join(houseRoot, 'api.sock');
+if (!isSet('WHOMBAT_HOUSE_BACKUP')) env.WHOMBAT_HOUSE_BACKUP = join(houseRoot, 'backup');
+if (!isSet('WHOMBAT_HOUSE_KEY_FILE')) env.WHOMBAT_HOUSE_KEY_FILE = join(houseRoot, 'house.key');
+if (!isSet('WHOMBAT_HOUSE_LISTEN_PORTS')) env.WHOMBAT_HOUSE_LISTEN_PORTS = '21000-21049';
 const forceScriptedDigger = env.WHOMBAT_DIGGER_SCRIPTED === '1' || dotEnv.WHOMBAT_DIGGER_SCRIPTED === '1';
 if (!forceScriptedDigger && !isSet('WHOMBAT_DEV_CLAUDE_CONFIG_DIR') && env.NODE_ENV !== 'production') {
   const localClaude = findLocalClaudeSignIn(env);
@@ -70,12 +77,13 @@ const child = spawn(
     'concurrently',
     '-k',
     '-n',
-    'server,runner,agent-net',
+    'server,runner,agent-net,house',
     '-c',
-    'blue,green,magenta',
+    'blue,green,magenta,cyan',
     'pnpm --filter @whombat/server dev',
     'pnpm --filter @whombat/runner dev',
     'pnpm --filter @whombat/agent-net dev',
+    'pnpm --filter @whombat/house dev',
   ],
   { cwd: root, env, stdio: 'inherit' },
 );
