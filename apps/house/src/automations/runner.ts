@@ -13,6 +13,7 @@ import {
   type HouseAutomationPendingAction,
   type HouseAutomationRecoveryState,
   type HouseAutomationRunEvent,
+  HouseRunRecorder,
   type HouseAutomationStartupReport,
   type HouseCapabilityKind,
   type HouseCapabilityState,
@@ -112,7 +113,7 @@ export class HouseServiceAutomations {
   readonly #byHouse = new Map<string, HouseServiceCapabilityMapping>();
   readonly #recentContexts = new Map<string, { contextId: string; expiresAt: number }>();
   readonly #activeRunsByAutomation = new Map<string, Set<string>>();
-  readonly #inFlightRuns = new Map<string, HouseServiceAutomationRunRecord>();
+  readonly #runs = new HouseRunRecorder();
   readonly #deadlinesById = new Map<string, HouseAutomationDeadline>();
   readonly #failedDeadlines = new Map<
     string,
@@ -314,7 +315,7 @@ export class HouseServiceAutomations {
     await this.#engine.flush();
     this.#started = false;
     this.#activeRunsByAutomation.clear();
-    this.#inFlightRuns.clear();
+    this.#runs.clear();
     this.#queuedNativeInputs.length = 0;
   }
 
@@ -784,91 +785,40 @@ export class HouseServiceAutomations {
   }
 
   #handleRunEvent(event: HouseAutomationRunEvent): void {
+    const run = this.#runs.apply(event);
+    if (run) {
+      const { record, finished } = run;
+      if (event.kind === 'run_started' && record.automationId) {
+        let set = this.#activeRunsByAutomation.get(record.automationId);
+        if (!set) {
+          set = new Set();
+          this.#activeRunsByAutomation.set(record.automationId, set);
+        }
+        set.add(record.runId);
+      }
+      if (finished) {
+        this.#clearActiveRun(record.automationId, record.runId);
+        this.#persistAndPushRun(record);
+      } else if (event.kind === 'run_started') {
+        this.#store.saveAutomationRun(record, false);
+      }
+      return;
+    }
     switch (event.kind) {
-      case 'run_started': {
-        if (event.automationId) {
-          let set = this.#activeRunsByAutomation.get(event.automationId);
-          if (!set) {
-            set = new Set();
-            this.#activeRunsByAutomation.set(event.automationId, set);
-          }
-          set.add(event.runId);
-        }
-        const rec: HouseServiceAutomationRunRecord = {
-          runId: event.runId,
-          automationId: event.automationId,
-          sequenceId: event.sequenceId,
-          revision: event.revision,
-          triggerKind: event.triggerKind,
-          status: 'running',
-          stopReason: null,
-          refusalCode: null,
-          startedAt: event.at,
-          finishedAt: null,
-          steps: [],
-        };
-        this.#inFlightRuns.set(event.runId, rec);
-        this.#store.saveAutomationRun(rec, false);
-        break;
-      }
-      case 'step_executed': {
-        const rec = this.#inFlightRuns.get(event.runId);
-        if (rec) {
-          rec.steps.push({
-            stepIndex: event.stepIndex,
-            actionKind: event.actionKind,
-            outcome: event.outcome === 'done' ? 'succeeded' : event.outcome === 'not_confirmed' ? 'uncertain' : 'failed',
-            refusalCode: null,
-            at: event.at,
-          });
-          if (event.outcome === 'failed') {
-            rec.status = 'failed';
-          }
-        }
-        break;
-      }
-      case 'step_refused': {
-        const rec = this.#inFlightRuns.get(event.runId);
-        if (rec) {
-          rec.steps.push({
-            stepIndex: event.stepIndex,
-            actionKind: 'capability',
-            outcome: 'refused',
-            refusalCode: event.code,
-            at: event.at,
-          });
-          rec.refusalCode = event.code;
-          rec.status = 'failed';
-        }
-        break;
-      }
-      case 'run_completed': {
-        this.#clearActiveRun(event.automationId, event.runId);
-        const rec = this.#inFlightRuns.get(event.runId);
-        if (rec) {
-          this.#inFlightRuns.delete(event.runId);
-          const hasFailure = rec.steps.some((s) => s.outcome === 'failed' || s.outcome === 'refused');
-          rec.status = hasFailure ? 'failed' : 'succeeded';
-          rec.finishedAt = event.at;
-          this.#persistAndPushRun(rec);
-        }
-        break;
-      }
-      case 'run_stopped': {
-        this.#clearActiveRun(event.automationId, event.runId);
-        const rec = this.#inFlightRuns.get(event.runId);
-        if (rec) {
-          this.#inFlightRuns.delete(event.runId);
-          rec.status = event.reason === 'step_error' ? 'failed' : 'stopped';
-          rec.stopReason = event.reason;
-          rec.finishedAt = event.at;
-          this.#persistAndPushRun(rec);
-        }
-        break;
-      }
       case 'deadline_enforced': {
         if (event.outcome === 'done') {
+          // A valve or siren that is off at last: Whombat's line about it can go.
+          const failed = this.#failedDeadlines.get(event.deadlineId);
           this.#failedDeadlines.delete(event.deadlineId);
+          if (failed && this.#serverConnected) {
+            this.#emitPush({
+              kind: 'push',
+              event: 'automation_deadline_failed',
+              ...failed,
+              at: event.at,
+              resolved: true,
+            });
+          }
         } else {
           const dl = this.#deadlinesById.get(event.deadlineId);
           const payload = {

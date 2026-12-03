@@ -1045,13 +1045,12 @@ const TABLE = {
   'house.native.instances': READ,
   'house.native.instanceRemove': DESTRUCTIVE_NEVER,
   // Whombat House automations supporting ops (provisional session minor 50): reads are safe; helper, sequence,
-  // presence, spot, and watch updates commit cleanly through receipts.
+  // presence and watch updates commit cleanly through receipts.
   'house.automations.helpers': READ,
   'house.automations.helperSet': RECEIPT,
   'house.automations.sequences': READ,
   'house.automations.sequenceSet': RECEIPT,
   'house.automations.presenceSet': RECEIPT,
-  'house.automations.spotSet': RECEIPT,
   'house.automations.watch': READ,
   'house.automations.setWatch': RECEIPT,
 } satisfies Record<OperationName, OperationSafety>;

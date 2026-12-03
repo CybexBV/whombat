@@ -142,7 +142,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `house-setup-file` upload target for large setup file imports; owner only);
  * minor 50 (provisional) wires house automations into Whombat's one Automations list (`AutomationDefinition.house`,
  * `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for helpers, sequences,
- * presence, house spot, and house automation watch checks; owner only).
+ * presence and house automation watch checks; owner only).
  */
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 50 };
 
@@ -262,7 +262,7 @@ export const HOUSE_NATIVE_MINOR = 46;
 /**
  * Session protocol minor (major 5, provisional 50) with wired house automations (`AutomationDefinition.house`,
  * `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for helpers, sequences,
- * presence, spot, and house automation watch checks). Older apps below this minor do not receive house definitions.
+ * presence and house automation watch checks). Older apps below this minor do not receive house definitions.
  */
 export const HOUSE_AUTOMATIONS_MINOR = 50;
 

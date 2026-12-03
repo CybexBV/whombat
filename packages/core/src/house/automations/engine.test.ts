@@ -1176,6 +1176,35 @@ describe('house automation engine: modes, limits, revisions, foreign steps, and 
     ).toBe(true);
   });
 
+  it('records a foreign step the server refuses at run time as refused and stops before the house step', async () => {
+    const prog = makeEntry('aut_mixed', {
+      triggers: [{ kind: 'event', deviceId: 'hdv_btn', capabilityId: 'hcp_btn' }],
+      steps: [
+        { kind: 'foreign', id: 'post', stepKind: 'post_message', payload: { text: 'Hi.' }, onError: 'stop' },
+        {
+          kind: 'capability',
+          deviceId: 'hdv_light',
+          capabilityId: 'hcp_light',
+          command: { kind: 'turn_on' },
+        },
+      ],
+    });
+    const h = createHarness('2026-06-21T10:00:00Z', { withForeignHandler: true });
+    h.setForeignHandler(async () => ({ outcome: 'failed', refusalCode: 'foreign_house_action_refused' }));
+    h.engine.syncCapabilities([
+      { info: cap({ deviceId: 'hdv_btn', capabilityId: 'hcp_btn', kind: 'button' }), state: stateOf() },
+      { info: cap({}), state: stateOf({ on: false }) },
+    ]);
+    h.engine.syncAutomations([prog]);
+    await h.engine.start();
+    h.engine.onEvent({ deviceId: 'hdv_btn', capabilityId: 'hcp_btn', eventKind: 'press', at: h.clock.now() });
+    await h.engine.flush();
+    expect(h.calls).toHaveLength(0);
+    expect(h.events.some((e) => e.kind === 'step_refused' && e.code === 'foreign_house_action_refused')).toBe(
+      true,
+    );
+  });
+
   it('runs named sequences and helper timer pause/resume/finish lifecycle', async () => {
     const h = createHarness();
     h.engine.syncCapabilities([{ info: cap({}), state: stateOf({ on: false }) }]);

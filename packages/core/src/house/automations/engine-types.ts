@@ -71,6 +71,8 @@ export interface HouseForeignStepRequest {
 
 export interface HouseForeignStepResult {
   outcome: HouseActionOutcome;
+  /** The server refused the step when it was about to run it (it reaches for a house device, or isn't allowed). */
+  refusalCode?: HouseAllowlistRefusalCode;
 }
 
 export interface HouseAutomationNotice {

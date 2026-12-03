@@ -294,6 +294,17 @@ export async function executeAutomationStep(
       stepKind: step.stepKind,
       payload: step.payload,
     });
+    if (res.refusalCode) {
+      deps.emitEvent({
+        kind: 'step_refused',
+        runId: run.runId,
+        automationId: run.automationId,
+        stepIndex,
+        code: res.refusalCode,
+        at: deps.clock.now(),
+      });
+      return step.onError !== 'stop';
+    }
     deps.emitEvent({
       kind: 'step_executed',
       runId: run.runId,

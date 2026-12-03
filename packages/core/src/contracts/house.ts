@@ -55,7 +55,6 @@ import {
   HousePresenceState,
   HouseSequenceDefinition,
   HouseSequenceId,
-  HouseSpot,
 } from '../house/automations/model.js';
 import { HouseServiceId } from '../house/service-contract.js';
 import {
@@ -399,7 +398,7 @@ export const HouseNativeInstanceRemoveBody = z.object({
 export type HouseNativeInstanceRemoveBody = z.infer<typeof HouseNativeInstanceRemoveBody>;
 
 // ---------------------------------------------------------------------------------------------------------------
-// House automations supporting state: helpers, sequences, presence, spot, watch checks (provisional minor 50)
+// House automations supporting state: helpers, sequences, presence, watch checks (provisional minor 50)
 // ---------------------------------------------------------------------------------------------------------------
 
 export const HOUSE_AUTOMATION_WATCH_CHECK_IDS = [
@@ -469,16 +468,6 @@ export const HouseAutomationsPresenceSetResponse = z.object({
   updatedAt: Timestamp,
 });
 export type HouseAutomationsPresenceSetResponse = z.infer<typeof HouseAutomationsPresenceSetResponse>;
-
-export const HouseAutomationsSpotSetBody = z.object({
-  spot: HouseSpot.nullable(),
-});
-export type HouseAutomationsSpotSetBody = z.infer<typeof HouseAutomationsSpotSetBody>;
-
-export const HouseAutomationsSpotSetResponse = z.object({
-  spot: HouseSpot.nullable(),
-});
-export type HouseAutomationsSpotSetResponse = z.infer<typeof HouseAutomationsSpotSetResponse>;
 
 export const HouseAutomationWatchCheckView = z.object({
   id: HouseAutomationWatchCheckId,
@@ -775,16 +764,6 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HouseAutomationsPresenceSetBody,
     response: HouseAutomationsPresenceSetResponse,
-  }),
-
-  'automations.spotSet': endpoint({
-    id: 'house.automations.spotSet',
-    method: 'POST',
-    path: '/burrows/:burrow/house/automations/spot',
-    summary: 'Set or clear the house geographic spot for sunrise and sunset automations (owner only)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseAutomationsSpotSetBody,
-    response: HouseAutomationsSpotSetResponse,
   }),
 
   'automations.watch': endpoint({

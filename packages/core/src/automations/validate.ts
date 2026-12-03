@@ -129,6 +129,11 @@ export function definitionProblems(def: AutomationDefinition, now = Date.now()):
     if (def.triggers.length < 1) problems.push('triggers: choose at least one trigger.');
     if (def.steps.length < 1) problems.push('steps: add at least one step.');
   } else {
+    // One place for what it starts on and does: a house automation's triggers and steps live in its program, so
+    // where it runs is decided by the program alone (server-only parts are foreign steps there).
+    if (def.triggers.length > 0)
+      problems.push('triggers: a house automation keeps its triggers in house.triggers.');
+    if (def.steps.length > 0) problems.push('steps: a house automation keeps its steps in house.steps.');
     problems.push(...houseProgramProblems(def.house));
   }
   const ids = new Map<string, number>();

@@ -28,13 +28,7 @@ import {
   HouseSetupTurn,
   HouseTextKey,
 } from '../domain/house-native.js';
-import {
-  AutomationId,
-  HouseCapabilityId,
-  HouseDeviceId,
-  HouseRoomId,
-  PrincipalId,
-} from '../ids.js';
+import { AutomationId, HouseCapabilityId, HouseDeviceId, HouseRoomId, PrincipalId } from '../ids.js';
 import {
   HouseAlarmStatus,
   HouseAutomationCapabilityInfo,
@@ -503,9 +497,7 @@ export type HouseServiceAutomationsAckResult = z.infer<typeof HouseServiceAutoma
 export const HouseServiceAutomationsAckNoticesParams = z.object({
   ownerKeys: z.array(z.string().min(1).max(120)).max(200),
 });
-export type HouseServiceAutomationsAckNoticesParams = z.infer<
-  typeof HouseServiceAutomationsAckNoticesParams
->;
+export type HouseServiceAutomationsAckNoticesParams = z.infer<typeof HouseServiceAutomationsAckNoticesParams>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Wire frames: Requests, Responses, and Pushes
@@ -658,6 +650,8 @@ export const HouseServicePush = z.discriminatedUnion('event', [
     capabilityId: HouseCapabilityId,
     automationId: AutomationId.nullable(),
     at: z.number().int().nonnegative(),
+    /** It is off after all (a later try worked). */
+    resolved: z.boolean().optional(),
   }),
 ]);
 export type HouseServicePush = z.infer<typeof HouseServicePush>;
