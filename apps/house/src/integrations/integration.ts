@@ -59,6 +59,10 @@ export interface IntegrationContext {
   mdns(serviceType: string, waitMs: number): Promise<MdnsService[]>;
   /** Sends an SSDP search and collects the replies for `waitMs`. */
   ssdp(searchTarget: string, waitMs: number): Promise<SsdpReply[]>;
+  /** Listener ports allocated from the house service's listener block (matching `network.listenerPorts`). */
+  readonly listenerPorts?: readonly number[];
+  /** Home-network address devices can reach the house service on, for HTTP callbacks. */
+  readonly localAddress?: string | null;
 }
 
 export interface MdnsService {
@@ -135,7 +139,10 @@ export interface IntegrationInstance {
   stateOf(deviceKey: string, capabilityKey: string): HouseCapabilityState | null;
   act(req: NativeActionRequest): Promise<NativeActionResult>;
   /** A camera capability's still picture (a DoorBird's camera), or null when the device has none right now. */
-  still?(deviceKey: string, capabilityKey: string): Promise<{ contentType: string; bytes: Uint8Array } | null>;
+  still?(
+    deviceKey: string,
+    capabilityKey: string,
+  ): Promise<{ contentType: string; bytes: Uint8Array } | null>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
   stop(): Promise<void>;
 }
@@ -175,6 +182,11 @@ export interface IntegrationDefinition<Config> {
     answer: HouseSetupAnswer,
   ): Promise<SetupResult<Config>>;
   start(ctx: IntegrationContext, config: Config, events: InstanceEvents): Promise<IntegrationInstance>;
+  /**
+   * Cleans up device-side registrations when the owner removes an instance. Not called on a normal restart
+   * (`stop()` leaves device-side registrations in place so they are reused).
+   */
+  remove?(ctx: IntegrationContext, config: Config): Promise<void>;
   /** Every catalog key its setup steps use (`hue.press_link`…), so the apps' catalogs can be checked against it. */
   textKeys: readonly string[];
 }
