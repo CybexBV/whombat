@@ -11,9 +11,9 @@ import {
   type CredentialOwner,
   type EgressAllowance,
   type EgressPolicy,
-  isOutsideTurn,
   joinPolicies,
   type PodNeeds,
+  runsApart,
   SANDBOX_BROWSER_ORIGIN,
   type SandboxTask,
   SandboxUnavailable,
@@ -162,7 +162,8 @@ export function runsInPod(
   provider: Pick<AgentProvider, 'podNeeds'>,
   ctx: Pick<TurnScope['ctx'], 'outside' | 'dispatch'>,
 ): boolean {
-  return Boolean(deps.pods && provider.podNeeds) && !isOutsideTurn(ctx);
+  // Outsiders' turns and Finance document reads never run in the person's pod.
+  return Boolean(deps.pods && provider.podNeeds) && !runsApart(ctx);
 }
 
 /**

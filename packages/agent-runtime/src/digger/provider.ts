@@ -47,9 +47,11 @@ import { HERMES_MCP_BRIDGE, personPodNeeds } from '../hermes/pod-needs';
 import { cappedTurn, financeTurn, hermesPolicy } from '../hermes/policy';
 import {
   clearLentLogin,
+  emptyFinanceProfile,
   HERMES_PRIVATE_DIRS,
   hermesBin,
   hermesFeedbackProfile,
+  hermesFinanceProfile,
   hermesPersonProfile,
   hermesPythonBeside,
   hermesRoot,
@@ -69,7 +71,7 @@ import { disabledSkills, hermesSkillsDir } from '../hermes/skills';
 import type { ProviderKind } from '../index';
 import { turnEffortOf } from '../models/effort';
 import { claudeApiModel } from '../models/list';
-import { isOutsideTurn } from '../outside';
+import { isFinanceReadTurn, runsApart } from '../outside';
 import { languageLines, notesMd, soulMd, whombatMd } from '../persona/prompt';
 import { replyLanguageOf } from '../persona/voices';
 import { CLAUDE_KEY_FILE } from '../providers/credential-home';
@@ -309,13 +311,12 @@ export class DiggerProvider implements AgentProvider {
   }
 
   /**
-   * Profile folder (`HERMES_HOME`) for a turn: the person's own profile, or the isolated outsiders' profile
-   * (`profiles/_feedback`) for turns started by outside input.
+   * Profile folder (`HERMES_HOME`) for a turn: the person's own profile, the isolated outsiders' profile
+   * (`profiles/_feedback`) for turns started by outside input, or the emptied Finance reads' (`profiles/_finance`).
    */
   profileOf(input: Pick<TurnInput, 'context'>): string {
-    return isOutsideTurn(input.context)
-      ? hermesFeedbackProfile(this.#root())
-      : hermesPersonProfile(this.#root());
+    if (isFinanceReadTurn(input.context)) return hermesFinanceProfile(this.#root());
+    return runsApart(input.context) ? hermesFeedbackProfile(this.#root()) : hermesPersonProfile(this.#root());
   }
 
   #privateDirs(profile: string): string[] {
@@ -411,7 +412,9 @@ export class DiggerProvider implements AgentProvider {
   /** Builds the data-only `turn.start` wire payload from a runner `TurnInput`. */
   async buildTurnStart(input: TurnInput, attemptRef: string): Promise<DiggerTurnStart> {
     const ctx = input.context;
-    const outside = isOutsideTurn(ctx);
+    const outside = runsApart(ctx);
+    // A Finance document read: no tool but Whombat's report tool, no persona, no notes, no memory or skills.
+    const reading = isFinanceReadTurn(ctx);
     const assessment = ctx.dispatch.trigger === 'feedback';
     const profile = this.profileOf(input);
     const ownerProfile = hermesPersonProfile(this.#root());
@@ -438,7 +441,7 @@ export class DiggerProvider implements AgentProvider {
           }
         : {}),
     });
-    const notes = notesMd(ctx);
+    const notes = reading ? '' : notesMd(ctx);
     // The runner's prompt carries the language lines on most turns; a prompt written for the turn alone (the answer
     // recovery) doesn't, and Digger then says it itself.
     const language = languageLines(ctx);
@@ -446,10 +449,12 @@ export class DiggerProvider implements AgentProvider {
     const disabled = outside
       ? []
       : await disabledSkills(hermesSkillsDir(profile)).catch(() => [] as string[]);
-    const browser = diggerBrowserOf(input.browser, !outside || assessment);
-    const disabledToolsets = assessment
-      ? HERMES_TOOLSETS.filter((t) => !(Boolean(browser) && t === 'browser'))
-      : undefined;
+    const browser = reading ? undefined : diggerBrowserOf(input.browser, !outside || assessment);
+    const disabledToolsets = reading
+      ? [...HERMES_TOOLSETS]
+      : assessment
+        ? HERMES_TOOLSETS.filter((t) => !(Boolean(browser) && t === 'browser'))
+        : undefined;
     const env = boundedTurnEnv(input.host?.env);
     const useAttemptRef = Boolean(input.pod || this.#options.connect);
     return {
@@ -482,8 +487,8 @@ export class DiggerProvider implements AgentProvider {
       ...(vaultServers.length ? { vaultMcpServers: vaultServers } : {}),
       policy,
       persona: {
-        soul: soulMd(ctx),
-        whombat: whombatMd(ctx),
+        soul: reading ? '' : soulMd(ctx),
+        whombat: reading ? '' : whombatMd(ctx),
         ...(notes ? { notes } : {}),
       },
       replyLanguage: replyLanguageOf(ctx),
@@ -653,7 +658,8 @@ export class DiggerProvider implements AgentProvider {
 
   async *runTurn(input: TurnInput, signal: AbortSignal): AsyncGenerator<TurnEvent> {
     if (signal.aborted) return;
-    const outside = isOutsideTurn(input.context);
+    const outside = runsApart(input.context);
+    const reading = isFinanceReadTurn(input.context);
     const profile = this.profileOf(input);
 
     if (this.kind === 'local' && !input.context.localModel) {
@@ -695,7 +701,8 @@ export class DiggerProvider implements AgentProvider {
       ? (cwd: string, sig?: AbortSignal) => podConnect(cwd, sig)
       : this.#options.connect;
 
-    if (directConnect) {
+    // A Finance read never runs in the person's pod or a shared engine: only in an engine of its own, below.
+    if (directConnect && !reading) {
       let wroteKey = false;
       try {
         wroteKey = await writeLocalKey();
@@ -751,6 +758,8 @@ export class DiggerProvider implements AgentProvider {
     let wroteKey = false;
     let ephemeralCleanup: (() => Promise<void>) | null = null;
     try {
+      // A Finance read starts from an empty profile: nothing an earlier turn left there is loaded.
+      if (reading) await emptyFinanceProfile(this.#root());
       if (lend) {
         const refused = await this.#lendChatgpt(profile, signal);
         if (refused) {
@@ -779,6 +788,8 @@ export class DiggerProvider implements AgentProvider {
       if (wroteKey && outside) await rm(join(profile, LOCAL_MODEL_KEY_FILE), { force: true }).catch(() => {});
       await clearHermesLogins(profile).catch(() => {});
       if (lend) await clearLentLogin(this.#root()).catch(() => {});
+      // …and leaves nothing behind: no session, no memory, no write record of what it read.
+      if (reading) await emptyFinanceProfile(this.#root()).catch(() => {});
       await lock.release();
     }
   }

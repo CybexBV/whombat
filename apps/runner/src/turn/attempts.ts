@@ -57,7 +57,10 @@ export async function runProvider(
   const { input, live, model, credential, activity } = ready;
   // The model a refused one falls back to: none named (the CLI's own default), or on Hermes's own loop the list's
   // default or the configured Custom default, which has to be named (HE-S48); null: no other model to run on.
-  const canFallback = live !== null || ready.provider.kind === 'local';
+  // A Finance document read runs only on the model the owner picked for the business: when that one refuses, the read
+  // fails and says so.
+  const canFallback =
+    ctx.dispatch.trigger !== 'finance_read' && (live !== null || ready.provider.kind === 'local');
   const fallbackModel = (): string | null | undefined => {
     const fallback = loopDefault(input, ready.provider.kind, deps.registry);
     return fallback === input.model?.trim() ? null : fallback;

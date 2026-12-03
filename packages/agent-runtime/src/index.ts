@@ -61,7 +61,7 @@ export * from './hermes/index';
 export { defaultWhombatHome, defaultWorkspaceRoot } from './host';
 export { connectWhombatMcp, type McpTarget, type WhombatMcp } from './mcp-client';
 export * from './models/index';
-export { isOutsideTurn } from './outside';
+export { isFinanceReadTurn, isOutsideTurn, runsApart } from './outside';
 export * from './persona/index';
 export { type CliKind, cliAvailability, listCliModels } from './providers/cli-check';
 export * from './usage/index';

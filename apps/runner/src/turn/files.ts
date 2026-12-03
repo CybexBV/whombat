@@ -52,13 +52,13 @@ export async function placeFiles(
   if (lines.length) built.input.prompt += `\n${lines.join('\n')}`;
 
   // The dispatch's attachments, as this provider can take them (attachments.ts); a person's turn finds one that is in
-  // the conversation's Files at ~/files (FS-10). Quiet Finance reads never store document bytes in the shared cache.
+  // the conversation's Files at ~/files (FS-10). A Finance document read gets only what fetches its one document into
+  // the turn's own folder, removed when the turn ends: never the shared cache, which would keep a copy after the turn.
   resources.turnFiles = await prepareTurnFiles(
     ctx,
-    {
-      ...deps,
-      ...(ctx.dispatch.trigger === 'finance_read' ? {} : { filesCache: filesCacheOf(deps) }),
-    },
+    ctx.dispatch.trigger === 'finance_read'
+      ? { api: deps.api, workspacesRoot: deps.workspacesRoot, log: deps.log }
+      : { ...deps, filesCache: filesCacheOf(deps) },
     plan.provider.capabilities(),
     stop.signal,
     new Map([...(conversationFiles?.paths ?? [])].map(([id, rel]) => [id, `${FILES_IN_HOME}/${rel}`])),

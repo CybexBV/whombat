@@ -4,18 +4,22 @@
  * The owner's turns use the person's profile (`HERMES_HOME`) with memory, skills and sessions stored there.
  * Outsiders' turns (`outside: true` — Feedback assessments, tracker customer reports, incoming mail) must use the
  * outsiders' own profile folder (`profiles/_feedback`) with memory, user profile, owner skills and post-answer review
- * turned off, and are refused if pointed at the owner's profile.
+ * turned off, and are refused if pointed at the owner's profile. A Finance document read runs the same way in a profile
+ * of its own (`profiles/_finance`), which the runner empties before and after it.
  */
 import { realpathSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { type DiggerTurnStart, HERMES_HOME_PROFILES } from '@whombat/core';
+import { type DiggerTurnStart, HERMES_FINANCE_READ_PROFILE, HERMES_HOME_PROFILES } from '@whombat/core';
 import { MemoryStore } from './memory/store.ts';
 import { SessionStore } from './session/store.js';
 import { compileToolPolicy } from './tools/policy.js';
 import type { CompiledToolPolicy } from './tools/types.js';
 import { WriteRecordStore } from './writes/store.js';
 
-const OUTSIDE_PROFILE_SUFFIX = `${sep}profiles${sep}${HERMES_HOME_PROFILES.outside}`;
+/** The profile folders a turn apart from the owner may use: the outsiders' and the Finance reads'. */
+const APART_PROFILE_SUFFIXES = [HERMES_HOME_PROFILES.outside, HERMES_FINANCE_READ_PROFILE].map(
+  (name) => `${sep}profiles${sep}${name}`,
+);
 
 export class OutsiderProfileError extends Error {
   constructor(message: string) {
@@ -43,9 +47,10 @@ export interface ResolvedTurnProfile {
   reviewEnabled: boolean;
 }
 
-function isOutsideProfilePath(profileDir: string): boolean {
+/** Whether a profile folder is one a turn apart from the owner runs in (never the owner's own). */
+export function isOutsideProfilePath(profileDir: string): boolean {
   const normalized = resolve(profileDir);
-  return normalized.endsWith(OUTSIDE_PROFILE_SUFFIX);
+  return APART_PROFILE_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
 }
 
 function canonicalOrResolved(dir: string): string {
@@ -88,7 +93,7 @@ export function resolveTurnProfile(
     }
     if (!isOutsideProfilePath(profileDir) || !isOutsideProfilePath(realProfileDir)) {
       throw new OutsiderProfileError(
-        `An outsider turn must use the ${HERMES_HOME_PROFILES.outside} profile directory.`,
+        `An outsider turn must use the ${HERMES_HOME_PROFILES.outside} or ${HERMES_FINANCE_READ_PROFILE} profile directory.`,
       );
     }
   }
