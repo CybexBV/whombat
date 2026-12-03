@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { api } from '../contracts/index.js';
 import type {
   HouseCapability,
   HouseDevice,
@@ -7,10 +8,13 @@ import type {
   HouseSnapshot,
   HouseViewer,
 } from '../domain/house.js';
+import { utf8ByteLength } from '../text/utf8.js';
 import {
   allOffSceneId,
   buildRoomAllOffScene,
   evaluateSceneActionForViewer,
+  HOUSE_ALL_OFF_MAX_ACTIONS,
+  HOUSE_ROOM_MAX_BYTES,
   hasDuplicateSceneActions,
   isBuiltInAllOffSceneId,
   isCapabilityAllowedInScene,
@@ -563,5 +567,114 @@ describe('Whombat House scenes (pure core)', () => {
     });
     expect(res.allowed).toBe(false);
     expect(res.reason).toBe('hidden');
+  });
+
+  it('treats light/fan/media/climate controls on an owner-marked door device (actedWith === doors) as doors', () => {
+    const snap = makeSnapshot();
+    const doorLampCap = makeCap({
+      id: 'hcp_door_lamp',
+      deviceId: 'hdv_door_lamp',
+      kind: 'light',
+      name: 'Porch door lamp',
+      seenWith: 'doors',
+      actedWith: 'doors',
+    });
+    const doorLampDev = makeDevice({
+      id: 'hdv_door_lamp',
+      name: 'Porch door',
+      deviceClass: 'door',
+      ownerSetClass: true,
+      capabilities: [doorLampCap],
+    });
+    const withDoorLamp = makeSnapshot({ devices: [...snap.devices, doorLampDev] });
+
+    expect(isCapabilityAllowedInScene(doorLampCap)).toBe(false);
+    const evalRes = evaluateSceneActionForViewer({
+      device: doorLampDev,
+      capability: doorLampCap,
+      action: { kind: 'turn_off' },
+      viewer: OWNER,
+      houseLimits: snap.climateLimits,
+      houseTempUnit: 'C',
+    });
+    expect(evalRes.allowed).toBe(false);
+    expect(evalRes.reason).toBe('door');
+
+    // Excluded from built-in All off even for the owner.
+    const living = must(withDoorLamp.rooms[0], 'living room');
+    const allOff = buildRoomAllOffScene(withDoorLamp, living, OWNER);
+    expect(allOff?.actions.some((a) => a.capabilityId === 'hcp_door_lamp')).toBe(false);
+  });
+
+  it('keeps room replies with many scenes under 48 KiB using short summaries on the first page only and caps All off at 200', () => {
+    const base = makeSnapshot();
+    const living = must(base.rooms[0], 'living room');
+    const manyDevices: HouseDevice[] = Array.from({ length: 215 }, (_, i) => {
+      const devId = `hdv_bulk_${i}`;
+      const capId = `hcp_bulk_${i}`;
+      return makeDevice({
+        id: devId,
+        name: `Living lamp ${String(i).padStart(3, '0')}`,
+        position: i,
+        capabilities: [
+          makeCap({
+            id: capId,
+            deviceId: devId,
+            kind: 'light',
+            name: `Living lamp ${String(i).padStart(3, '0')}`,
+          }),
+        ],
+      });
+    });
+
+    const manyScenes: HouseScene[] = Array.from({ length: 60 }, (_, i) => ({
+      id: `hsc_bulk_${i}`,
+      name: `Room atmosphere preset number ${String(i).padStart(2, '0')}`,
+      roomId: living.id,
+      icon: 'sparkles',
+      position: i,
+      actions: Array.from({ length: 12 }, (_, j) => ({
+        deviceId: `hdv_bulk_${j}`,
+        capabilityId: `hcp_bulk_${j}`,
+        action: { kind: 'turn_on' as const, brightness: 50 },
+      })),
+      seenWith: 'use',
+      actedWith: 'use',
+    }));
+
+    const bigSnap = makeSnapshot({ devices: manyDevices, scenes: manyScenes });
+
+    // All off caps cleanly at HOUSE_ALL_OFF_MAX_ACTIONS (200).
+    const allOff = buildRoomAllOffScene(bigSnap, living, OWNER);
+    expect(allOff?.actionCount).toBe(HOUSE_ALL_OFF_MAX_ACTIONS);
+    expect(allOff?.actions).toHaveLength(HOUSE_ALL_OFF_MAX_ACTIONS);
+
+    // First room page stays <= 48 KiB, includes compact scene summaries (no `actions`), and includes devices.
+    const page1 = projectRoom(bigSnap, living.id, OWNER, { includeScenes: true });
+    expect(page1).not.toBeNull();
+    const bytes1 = utf8ByteLength(JSON.stringify(page1));
+    expect(bytes1).toBeLessThanOrEqual(HOUSE_ROOM_MAX_BYTES);
+    expect(page1?.devices.length).toBeGreaterThanOrEqual(1);
+    expect(page1?.scenes?.length).toBeGreaterThan(0);
+    for (const s of page1?.scenes ?? []) {
+      expect('actions' in s).toBe(false);
+    }
+
+    // Cursor page 2 omits `scenes` (first page only) and stays <= 48 KiB.
+    expect(page1?.nextCursor).toBeTruthy();
+    const page2 = projectRoom(bigSnap, living.id, OWNER, {
+      includeScenes: true,
+      cursor: page1?.nextCursor ?? undefined,
+    });
+    expect(page2).not.toBeNull();
+    expect(page2?.scenes).toBeUndefined();
+    expect(utf8ByteLength(JSON.stringify(page2))).toBeLessThanOrEqual(HOUSE_ROOM_MAX_BYTES);
+  });
+
+  it('parses house.scenes query includeBuiltIn false string as boolean false', () => {
+    expect(api.house.scenes.query.parse({ includeBuiltIn: 'false' }).includeBuiltIn).toBe(false);
+    expect(api.house.scenes.query.parse({ includeBuiltIn: 'true' }).includeBuiltIn).toBe(true);
+    expect(api.house.scenes.query.parse({ includeBuiltIn: false }).includeBuiltIn).toBe(false);
+    expect(api.house.scenes.query.parse({}).includeBuiltIn).toBeUndefined();
   });
 });

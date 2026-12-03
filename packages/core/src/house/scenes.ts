@@ -14,6 +14,7 @@ import type {
   HouseClimateLimits,
   HouseDevice,
   HouseRoom,
+  HouseRoomSceneSummary,
   HouseScene,
   HouseSceneAction,
   HouseSceneActionCommand,
@@ -42,6 +43,9 @@ export const HOUSE_SCENES_PAGE_DEFAULT = 40;
 
 /** Safe byte budget for a `house.scenes` reply, well below the 64 KiB session message limit. */
 export const HOUSE_SCENES_MAX_BYTES = 48 * 1024;
+
+/** Maximum capabilities switched off by a single room's built-in All off run (keeps receipts and settle batches bounded). */
+export const HOUSE_ALL_OFF_MAX_ACTIONS = 200;
 
 /** Capability kinds that may appear in a Whombat scene. */
 export const HOUSE_SCENE_CAPABILITY_KINDS: ReadonlySet<HouseCapabilityKind> = new Set([
@@ -97,7 +101,7 @@ export function isCapabilityAllowedInScene(
   cap: Pick<HouseCapability, 'kind' | 'readOnly' | 'actedWith' | 'meta'>,
 ): boolean {
   if (cap.readOnly) return false;
-  if (cap.meta.doorKind != null) return false;
+  if (cap.meta.doorKind != null || cap.actedWith === 'doors') return false;
   if (cap.meta.needsClass) return false;
   const haDomain = cap.meta.haDomain?.toLowerCase();
   if (haDomain === 'scene' || haDomain === 'script') return false;
@@ -200,7 +204,11 @@ export function evaluateSceneActionForViewer(input: {
   if (device.hidden || device.gone) {
     return { allowed: false, reason: 'hidden', available: false, stale };
   }
-  if (cap.meta.doorKind != null) {
+  if (
+    cap.meta.doorKind != null ||
+    cap.actedWith === 'doors' ||
+    (device.ownerSetClass && device.deviceClass === 'door')
+  ) {
     return { allowed: false, reason: 'door', available, stale };
   }
   if (cap.readOnly) {
@@ -274,10 +282,13 @@ export function buildRoomAllOffScene(
   let anyStale = false;
 
   for (const dev of roomDevices) {
+    if (actions.length >= HOUSE_ALL_OFF_MAX_ACTIONS) break;
+    if (dev.ownerSetClass && dev.deviceClass === 'door') continue;
     if (viewer.role !== 'owner' && dev.ownerSetClass && dev.deviceClass !== 'everyday') continue;
     for (const cap of dev.capabilities) {
+      if (actions.length >= HOUSE_ALL_OFF_MAX_ACTIONS) break;
       if (!HOUSE_ALL_OFF_CAPABILITY_KINDS.has(cap.kind)) continue;
-      if (cap.readOnly || cap.meta.doorKind != null) continue;
+      if (!isCapabilityAllowedInScene(cap)) continue;
       if (!viewerCanSeeCapability(viewer, cap)) continue;
       if (!viewerCanActCapability(viewer, cap, { kind: 'turn_off' })) continue;
 
@@ -454,6 +465,22 @@ export function projectSceneById(
   return projectStoredScene(snapshot, stored, viewer, index);
 }
 
+/** Strips the full actions list from a projected scene for compact room-sheet summaries. */
+export function toHouseRoomSceneSummary(scene: ProjectedHouseScene): HouseRoomSceneSummary {
+  return {
+    id: scene.id,
+    name: scene.name,
+    roomId: scene.roomId,
+    roomName: scene.roomName,
+    icon: scene.icon,
+    position: scene.position,
+    ...(scene.builtIn ? { builtIn: scene.builtIn } : {}),
+    actionCount: scene.actionCount,
+    canAct: scene.canAct,
+    stale: scene.stale,
+  };
+}
+
 /** Projects all scenes visible to `viewer` for one room (room's stored scenes plus its built-in All off). */
 export function projectRoomScenes(
   snapshot: HouseSnapshot,
@@ -475,6 +502,16 @@ export function projectRoomScenes(
     if (projected) out.push(projected);
   }
   return out;
+}
+
+/** Projects compact scene summaries visible to `viewer` for one room (for `house.room` first page). */
+export function projectRoomSceneSummaries(
+  snapshot: HouseSnapshot,
+  roomId: string,
+  viewer: HouseViewer,
+  index: SceneProjectionIndex = indexSnapshotForScenes(snapshot),
+): HouseRoomSceneSummary[] {
+  return projectRoomScenes(snapshot, roomId, viewer, index).map(toHouseRoomSceneSummary);
 }
 
 function compareScenes(

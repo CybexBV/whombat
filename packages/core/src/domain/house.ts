@@ -674,8 +674,8 @@ export const ProjectedHouseSceneAction = z.object({
 });
 export type ProjectedHouseSceneAction = z.infer<typeof ProjectedHouseSceneAction>;
 
-/** A scene projected for a viewer (only returned to members who may see and act on every action in it). */
-export const ProjectedHouseScene = z.object({
+/** Compact scene summary carried on the first page of `house.room` (without the full actions list). */
+export const HouseRoomSceneSummary = z.object({
   id: HouseSceneId,
   name: z.string().min(1).max(120),
   roomId: HouseRoomId.nullable(),
@@ -684,9 +684,14 @@ export const ProjectedHouseScene = z.object({
   position: HousePosition,
   builtIn: HouseSceneBuiltIn.optional(),
   actionCount: z.number().int().min(0),
-  actions: z.array(ProjectedHouseSceneAction),
   canAct: z.boolean(),
   stale: z.boolean(),
+});
+export type HouseRoomSceneSummary = z.infer<typeof HouseRoomSceneSummary>;
+
+/** A scene projected for a viewer (only returned to members who may see and act on every action in it). */
+export const ProjectedHouseScene = HouseRoomSceneSummary.extend({
+  actions: z.array(ProjectedHouseSceneAction),
 });
 export type ProjectedHouseScene = z.infer<typeof ProjectedHouseScene>;
 
@@ -1040,8 +1045,8 @@ export const HouseRoomDetail = z.object({
   devices: z.array(ProjectedHouseDevice),
   totalDevices: z.number().int().min(0).optional(),
   nextCursor: Cursor.nullable().optional(),
-  /** Room scenes visible to this viewer, including the room's built-in All off when applicable. */
-  scenes: z.array(ProjectedHouseScene).optional(),
+  /** Compact room scene summaries visible to this viewer on the first page (including built-in All off). */
+  scenes: z.array(HouseRoomSceneSummary).optional(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseRoomDetail = z.infer<typeof HouseRoomDetail>;
