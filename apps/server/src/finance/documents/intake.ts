@@ -96,7 +96,11 @@ export const financeStoreExtraction = financeCommand({
       .from(financeDossierDocuments)
       .where(eq(financeDossierDocuments.documentId, document.id))
       .limit(1);
-    if (inDossier) return { dossierId: inDossier.id, joined: false, skipped: true };
+    if (inDossier) {
+      // Typed before Finance read it (a receipt): its text is still kept, to search and to show.
+      if (!document.textExtracted) await keepPages(tx, ctx, document.id, input);
+      return { dossierId: inDossier.id, joined: false, skipped: true };
+    }
     const sources = (
       await tx
         .select({ source: financeDocumentSources.source, sourceRef: financeDocumentSources.sourceRef })
@@ -118,7 +122,12 @@ export const financeStoreExtraction = financeCommand({
     }
     if (sources.some(isReceiptUpload)) {
       const next = await receiptUploadDossier(tx, ctx, input, sources);
-      const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
+      const saved = await saveDossier(tx, ctx, next, {
+        ownerId,
+        plan: { ...plan, receiptUpload: true },
+        settled,
+        create: true,
+      });
       await attach(tx, ctx, saved.row.id, document.id, role);
       return { dossierId: saved.row.id, joined: false, skipped: false };
     }

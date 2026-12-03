@@ -79,7 +79,13 @@ import {
   stopFinanceDownloads,
 } from '../module';
 import { fiscalYearStart } from '../reports/balances';
-import { allowedTemplateRoles, NEW_RELEASE_B_ROLES, resolveAccountSave, roleVisibleTo } from '../roles';
+import {
+  allowedTemplateRoles,
+  NEW_RELEASE_B_ROLES,
+  RECEIPT_ROLES,
+  resolveAccountSave,
+  roleVisibleTo,
+} from '../roles';
 import {
   type AccountRow,
   type AdministrationRow,
@@ -115,7 +121,12 @@ export function resolveLegalFormForKind(
 }
 
 /** Asset roles that cannot move onto or off an asset account carrying posted VAT-coded lines. */
-const ASSET_VAT_GUARD_ROLES: ReadonlySet<string> = new Set(['transit', 'vat_settlement', 'current_account']);
+const ASSET_VAT_GUARD_ROLES: ReadonlySet<string> = new Set([
+  'transit',
+  'vat_settlement',
+  'current_account',
+  'cash',
+]);
 
 /** Roles that may be given from no role to an account a closed month carries (once the VAT check passes). */
 const CLOSED_MONTH_ASSIGNABLE_ROLES: ReadonlySet<string> = new Set([
@@ -242,6 +253,22 @@ async function bumpVersion(
     .where(eq(financeAdministrations.id, row.id))
     .returning();
   if (!updated) throw notFound('Administration');
+  return updated;
+}
+
+/**
+ * A chart change Finance makes while doing what the owner asked (a receipt's account added, the cash box's role given):
+ * the business's version goes up and the change is in its history, as for the owner's own chart changes.
+ */
+export async function recordChartChange(
+  tx: Tx,
+  ctx: ApplyContext,
+  adminId: string,
+  changed: Record<string, { from: JsonValue; to: JsonValue }>,
+): Promise<AdministrationRow> {
+  const admin = await lockAdministration(tx, ctx.burrow.id, adminId);
+  const updated = await bumpVersion(tx, ctx, admin);
+  await recordChange(tx, ctx, admin, updated.version, changed, today(ctx));
   return updated;
 }
 
@@ -906,6 +933,7 @@ export const financeUpsertAccounts = financeCommand({
     // Check release gate, account type and legal form whenever a role is being given/changed or an account's type changes.
     // Renaming or closing an existing account that already holds an odd role is never refused.
     let rolesReady: boolean | null = null;
+    let receiptsReady: boolean | null = null;
     const adminFormKind = (admin.formKind as FormKind | null) ?? null;
     const allowedForForm = new Set(rolesFor(adminFormKind));
     for (const { account: a } of accounts) {
@@ -913,6 +941,17 @@ export const financeUpsertAccounts = financeCommand({
       const roleChanged = !before || before.role !== a.role;
       const typeChanged = Boolean(before && before.type !== a.type);
       if (a.role === null || (!roleChanged && !typeChanged)) continue;
+      if (roleChanged && RECEIPT_ROLES.has(a.role)) {
+        // The cash box's role waits for its own release's marker, not release B's.
+        receiptsReady ??= await ctx.services.newerAutomations.financeReceiptsReady();
+        if (!receiptsReady) {
+          throw financeError('not_built', 'This role comes with the next update.', {
+            reason: 'roles_not_ready',
+            accountCode: a.code,
+            role: a.role,
+          });
+        }
+      }
       if (roleChanged && NEW_RELEASE_B_ROLES.has(a.role)) {
         rolesReady ??= await ctx.services.newerAutomations.financeRolesReady();
         if (!rolesReady) {

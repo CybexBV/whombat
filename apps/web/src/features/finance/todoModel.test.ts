@@ -211,6 +211,44 @@ describe('a To do row', () => {
     expect(held.line).toContain('fin.problem.unbalanced');
   });
 
+  it('offers Add receipt beside Pays an invoice on a ready payment, and names a paid-how answer’s draft', () => {
+    const proposal = {
+      id: 'fpp_fee',
+      version: 1,
+      administrationId: 'fad_hold',
+      invoiceNumber: null,
+      madeBy: 'rule',
+      lines: [],
+      problems: [],
+      entryDate: '2027-04-10',
+      description: 'Bank fee',
+    } as unknown as FinanceProposal;
+    const on = { ...ctx, paysItemOn: true, receiptsOn: true };
+    const ready = todoRow(
+      item({ group: 'ready', kind: 'draft', bankLine: line({ canPaysItem: true }), proposal }),
+      on,
+    );
+    expect(ready.actions.map((a) => a.kind)).toEqual(['pays_item', 'add_receipt', 'book']);
+    const memorial = todoRow(
+      item({
+        group: 'ready',
+        kind: 'draft',
+        draftAccount: { code: '0700', name: 'Rekening-courant directie' },
+        proposal: {
+          ...proposal,
+          id: 'fpp_own',
+          madeBy: 'person',
+          edited: false,
+          origin: { kind: 'item_answer', answer: 'own_money' },
+        } as unknown as FinanceProposal,
+      }),
+      on,
+    );
+    expect(memorial.line).toContain('fin.todo.origin.item_answer.own_money');
+    expect(memorial.line).toContain('Rekening-courant directie');
+    expect(memorial.line).not.toContain('fin.todo.madeBy');
+  });
+
   it('shows live look reasons on look drafts, keeping Book usable only for non-refusal notes', () => {
     const base = {
       id: 'fpp_2',

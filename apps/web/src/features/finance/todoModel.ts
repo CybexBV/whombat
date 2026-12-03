@@ -18,7 +18,7 @@ import {
   lookReasonText,
   readyNoteText,
 } from './lookWords';
-import { type ItemAnswerAction, itemAnswerActions, itemAskLine } from './receiptModel';
+import { type ItemAnswerAction, itemAnswerActions, itemAskLine, type ReceiptBankLine } from './receiptModel';
 import type { FinanceReport, FinanceSearch } from './search';
 
 /** The kind chip at a row's left. */
@@ -32,7 +32,7 @@ export type TodoTarget =
 /** A button in the row; each answers the item with one call, or opens its page. */
 export type TodoAction =
   | { kind: 'pays_item'; bankLine: FinanceBankLine; relatedDossier?: FinanceDossierSummary | null }
-  | { kind: 'add_receipt'; bankLine: FinanceBankLine }
+  | { kind: 'add_receipt'; bankLine: ReceiptBankLine }
   | { kind: 'type_receipt'; dossierId: string }
   | ItemAnswerAction
   | { kind: 'quick_answer'; bankLine: FinanceBankLine }
@@ -182,9 +182,14 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     target: open,
   });
 
-  // An open receipt or invoice the bank shows no payment of: how was it paid?
+  // An open receipt or invoice the bank shows no payment of: how was it paid? A line of its amount may be the payment.
   if (item.kind === 'item' && asked && item.administrationId)
-    return row(itemAskLine(asked, ctx), [...itemAnswerActions(asked, item.administrationId), ...openAction]);
+    return row(
+      itemAskLine(asked, ctx),
+      asked.paidBy
+        ? [{ kind: 'add_receipt', bankLine: asked.paidBy }, ...openAction]
+        : [...itemAnswerActions(asked, item.administrationId), ...openAction],
+    );
   // *Add receipt* sits beside *Pays an invoice* on money going out.
   const withReceipt = (pays: TodoAction | null): TodoAction[] =>
     pays?.kind === 'pays_item'
@@ -316,6 +321,15 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       line = [accountName, t('fin.todo.checksPass'), admin(p.administrationId)?.name]
         .filter(Boolean)
         .join(' · ');
+    } else if (p.origin?.kind === 'item_answer') {
+      // A payment booked from an answer to how a receipt or invoice was paid: what the answer was, on its day.
+      line = [
+        draftOriginSubtitle(p, { place: 'todo', day: day(p.entryDate), period: ctx.period, t }) ??
+          day(p.entryDate),
+        item.draftAccount?.name,
+      ]
+        .filter(Boolean)
+        .join(' · ');
     } else {
       const by =
         p.madeBy === 'person'
@@ -327,7 +341,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     }
     const fullLine = [line, ...readyNotes].filter(Boolean).join(' · ');
     return row(fullLine, [
-      ...(paysAction ? [paysAction] : []),
+      ...withReceipt(paysAction),
       { kind: 'book', proposal: { id: p.id, version: p.version } },
     ]);
   }
@@ -416,8 +430,12 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     return row(line, openAction);
   }
   if (item.kind === 'dossier' && item.dossier) {
+    // A receipt's fields are checked by typing it (*Type receipt*): its VAT follows what the owner typed.
     if (item.group === 'choice')
-      return row(t('fin.todo.fieldsLine'), [{ kind: 'ready', dossierId: item.dossier.id }, ...openAction]);
+      return row(t('fin.todo.fieldsLine'), [
+        ...(typeReceipt.length ? [] : [{ kind: 'ready' as const, dossierId: item.dossier.id }]),
+        ...openAction,
+      ]);
     return row(item.dossier.status === 'error' ? t('fin.todo.unread') : t('fin.todo.checkFails'), openAction);
   }
   if (item.kind === 'bank_line' && item.bankLine) {

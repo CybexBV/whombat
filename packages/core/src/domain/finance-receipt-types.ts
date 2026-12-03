@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import {
   CurrencyCode,
+  FinanceBankLineId,
   FinanceDate,
   FinanceDossierId,
   MinorAmount,
@@ -25,8 +26,8 @@ export const ReceiptRate = z.enum(['21', '9']);
 export type ReceiptRate = z.infer<typeof ReceiptRate>;
 
 /**
- * The VAT a receipt prints: per rate the VAT amount (at most two rates), only the rate, or *No deductible VAT* (none
- * printed, or the owner doesn't deduct it).
+ * The VAT a receipt prints: per rate the VAT amount (at most two rates, each once), only the rate, or *No deductible
+ * VAT* (none printed, or the owner doesn't deduct it).
  */
 export const ReceiptVat = z.discriminatedUnion('kind', [
   z.object({
@@ -34,14 +35,20 @@ export const ReceiptVat = z.discriminatedUnion('kind', [
     parts: z
       .array(z.object({ rate: ReceiptRate, vat: NonNegativeAmount }))
       .min(1)
-      .max(2),
+      .max(2)
+      .refine((parts) => new Set(parts.map((p) => p.rate)).size === parts.length, {
+        message: 'Each rate once',
+      }),
   }),
   z.object({ kind: z.literal('rate'), rate: ReceiptRate }),
   z.object({ kind: z.literal('none') }),
 ]);
 export type ReceiptVat = z.infer<typeof ReceiptVat>;
 
-/** What the owner types from a receipt (`finance.receiptType`). Amounts in the books' currency. */
+/**
+ * What the owner types from a receipt (`finance.receiptType`). Amounts in the receipt's currency: the books' own, or the
+ * one reading found on its document (booked with its rate as any document in another currency).
+ */
 export const FinanceReceiptTyped = z.object({
   /** The shop's name as printed: its supplier is found or made by it. */
   shop: z.string().trim().min(1).max(200),
@@ -81,11 +88,16 @@ export const ReceiptCheck = z.enum([
 ]);
 export type ReceiptCheck = z.infer<typeof ReceiptCheck>;
 
-/** What Finance keeps of a typed receipt on its dossier: what was typed, whether its VAT is deducted, and its checks. */
+/**
+ * What Finance keeps of a typed receipt on its dossier: what was typed, whether its VAT is deducted, and its checks.
+ * Kept only while the dossier is a receipt; its date, shop and total are read from the dossier's own fields.
+ */
 export const FinanceReceiptFacts = FinanceReceiptTyped.extend({
   /** Whether the booking deducts the VAT (else the VAT is cost, code `none`). */
   deductible: z.boolean(),
   checks: z.array(ReceiptCheck).max(10),
+  /** The bank line the owner added it to (*Add receipt*): its payment follows the receipt's draft. */
+  bankLineId: FinanceBankLineId.optional(),
 });
 export type FinanceReceiptFacts = z.infer<typeof FinanceReceiptFacts>;
 
@@ -96,6 +108,18 @@ export type ItemAnswer = z.infer<typeof ItemAnswer>;
 /** Why *Paid with my own money* can't be given yet. */
 export const OwnMoneyBlocked = z.enum(['form_unconfirmed', 'form_other', 'no_account']);
 export type OwnMoneyBlocked = z.infer<typeof OwnMoneyBlocked>;
+
+/** A bank line that may pay an open item (`FinanceItemAsk.paidBy`): what *Add receipt* on it needs. */
+export const FinanceItemPaidBy = z.object({
+  id: FinanceBankLineId,
+  administrationId: z.string(),
+  bookingDate: FinanceDate,
+  amount: MinorAmount,
+  currency: CurrencyCode,
+  counterpartyName: Text(200).nullable(),
+  description: Text(500).nullable(),
+});
+export type FinanceItemPaidBy = z.infer<typeof FinanceItemPaidBy>;
 
 /**
  * An open receipt or purchase invoice the bank's statements show no payment of (To do kind `item`): what the row names
@@ -129,6 +153,11 @@ export const FinanceItemAsk = z.object({
   fuelVat: MinorAmount.nullable(),
   /** It was put off once and asks again. */
   putOff: z.boolean(),
+  /**
+   * A money-out bank line of exactly the open amount, not paired with anything, from the document's day to the day the
+   * question would ask: it may be the payment, so the row points to it instead of asking.
+   */
+  paidBy: FinanceItemPaidBy.nullable().optional(),
 });
 export type FinanceItemAsk = z.infer<typeof FinanceItemAsk>;
 

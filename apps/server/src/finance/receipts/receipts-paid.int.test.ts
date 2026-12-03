@@ -1,0 +1,281 @@
+/**
+ * How a receipt was paid, asked only when the bank really didn't pay it: a money-out line of its amount in its days is
+ * pointed to instead; a day counts only when the statements cover it without a gap; *Later* waits past what the
+ * statements cover and the question comes back after the next one; an answer is read again under the write lock; own
+ * money follows the business's form; an unedited own-money draft goes when its account closes; the cash box's role
+ * waits for this release's own marker; and a chart change a receipt makes is recorded like any other. Needs Postgres:
+ * statements, bank lines, open items, put-offs and drafts are rows the question and its answers read together.
+ */
+import { newId } from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { NewerAutomationsGate } from '../../automations/release-gate';
+import {
+  financeAccounts,
+  financeAdminChanges,
+  financeItemWaits,
+  financeProposals,
+} from '../../db/schema/index';
+import { TEST_BURROW_ID } from '../../seed/test-world';
+import { useTestServer } from '../../test/harness';
+import { startFinance } from '../start';
+import { receiptsWorld, typed } from './receipts-world';
+
+const t = useTestServer({ seed: true, app: true });
+const { w, call, setup, typeReceipt, approve, seedBankLine, statement, accountByCode, askOf, answer, book } =
+  receiptsWorld(t);
+const db = () => t.services.db;
+let stop: () => void = () => {};
+
+/** Runs `fn` on a box whose release gate says this release's schema isn't known yet. */
+async function beforeReceiptsRelease<R>(fn: () => Promise<R>): Promise<R> {
+  const real = t.services.newerAutomations;
+  const gated = new Proxy(real, {
+    get(target, prop) {
+      if (prop === 'financeReceiptsReady') return async () => false;
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = gated;
+  try {
+    return await fn();
+  } finally {
+    (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = real;
+  }
+}
+
+async function upsertAccount(code: string, change: Record<string, unknown>) {
+  const account = await accountByCode(code);
+  const admin = await call('GET', `/administrations/${w.adminId}`);
+  return call('PUT', `/administrations/${w.adminId}/accounts`, {
+    expectedVersion: admin.json().administration.version,
+    accounts: [{ code, name: account?.name ?? 'Kas', type: account?.type ?? 'asset', ...change }],
+  });
+}
+
+beforeAll(async () => {
+  await setup({ name: 'PaidCo' });
+  stop = startFinance(t.services);
+});
+
+afterAll(() => stop());
+
+describe('asking only when the bank didn’t pay', () => {
+  it('points to a money-out line of its amount in its days instead of asking', async () => {
+    const paid = await book({ shop: 'Papier Voorbeeld', date: '2026-02-10', total: 1452 });
+    const lineId = await seedBankLine(-1452, '2026-02-12');
+    const ask = await askOf(paid);
+    expect(ask?.paidBy).toMatchObject({ id: lineId, amount: -1452, bookingDate: '2026-02-12' });
+    const res = await answer(paid, { answer: 'own_money' });
+    expect(res.statusCode).toBe(409);
+
+    // A line after the receipt's days is another payment.
+    const notPaid = await book({ shop: 'Inkt Voorbeeld', date: '2026-02-03', total: 1331 });
+    await seedBankLine(-1331, '2026-02-20');
+    expect((await askOf(notPaid))?.paidBy).toBeNull();
+  });
+
+  it('counts only days the statements cover without a gap', async () => {
+    await statement('2026-05-01', '2026-05-10');
+    await statement('2026-05-20', '2026-05-31');
+    const covered = await book({ shop: 'Lamp Voorbeeld', date: '2026-05-05', total: 605 });
+    const inGap = await book({ shop: 'Stoel Voorbeeld', date: '2026-05-08', total: 2420 });
+    expect(await askOf(covered)).toBeTruthy();
+    // Its last day to be paid (the 11th) is in the gap: the statement that may show the payment isn't in yet.
+    expect(await askOf(inGap)).toBeUndefined();
+    await statement('2026-05-11', '2026-05-19');
+    expect(await askOf(inGap)).toBeTruthy();
+  });
+
+  it('puts the question off past what the statements cover, and asks again after the next one', async () => {
+    await statement('2026-06-01', '2026-06-30');
+    const putOff = await book({ shop: 'Plant Voorbeeld', date: '2026-06-03', total: 847 });
+    const res = await answer(putOff, { answer: 'later' });
+    expect(res.statusCode, res.body).toBe(200);
+    const [wait] = await db().select().from(financeItemWaits).where(eq(financeItemWaits.adminId, w.adminId));
+    // A card paid monthly: the end of the month after, plus three days, and past what June's statement covers.
+    expect(wait?.until).toBe('2026-08-03');
+    expect(await askOf(putOff)).toBeUndefined();
+    await statement('2026-07-01', '2026-07-31');
+    expect(await askOf(putOff)).toBeUndefined();
+    await statement('2026-08-01', '2026-08-31');
+    const again = await askOf(putOff);
+    expect(again).toMatchObject({ putOff: true });
+
+    // Booked by an answer: its put-off row goes.
+    const own = await answer(putOff, { answer: 'own_money' });
+    await approve(own.json().proposal);
+    const left = await db()
+      .select()
+      .from(financeItemWaits)
+      .where(
+        and(eq(financeItemWaits.adminId, w.adminId), eq(financeItemWaits.itemRef, again?.itemRef ?? '')),
+      );
+    expect(left).toHaveLength(0);
+  });
+
+  it('refuses another tab’s answer once the question was put off', async () => {
+    const receipt = await book({ shop: 'Klok Voorbeeld', date: '2026-02-14', total: 2299 });
+    const ask = await askOf(receipt);
+    expect((await answer(receipt, { answer: 'later' })).statusCode).toBe(200);
+    const stale = await call('POST', '/items/answer', {
+      administrationId: w.adminId,
+      dossierId: receipt,
+      itemRef: ask?.itemRef,
+      open: ask?.open,
+      answer: 'cash',
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(await accountByCode('1000')).toMatchObject({ role: null });
+  });
+});
+
+describe('the cash box', () => {
+  it('waits for this release’s own marker before giving the role', async () => {
+    const receipt = await book({ shop: 'Bloem Voorbeeld', date: '2026-02-16', total: 1089 });
+    await beforeReceiptsRelease(async () => {
+      const res = await answer(receipt, { answer: 'cash' });
+      expect(res.statusCode).toBe(501);
+      expect(res.json().error.details).toMatchObject({ code: 'not_built' });
+      const saved = await upsertAccount('1000', { role: 'cash' });
+      expect(saved.statusCode).toBe(501);
+      expect(saved.json().error.details).toMatchObject({ reason: 'roles_not_ready', role: 'cash' });
+    });
+    expect((await accountByCode('1000'))?.role).toBeNull();
+
+    const res = await answer(receipt, { answer: 'cash' });
+    expect(res.statusCode, res.body).toBe(200);
+    const [change] = await db()
+      .select()
+      .from(financeAdminChanges)
+      .where(eq(financeAdminChanges.adminId, w.adminId))
+      .orderBy(financeAdminChanges.version);
+    const history = await db()
+      .select()
+      .from(financeAdminChanges)
+      .where(eq(financeAdminChanges.adminId, w.adminId));
+    expect(change).toBeTruthy();
+    expect(history.some((h) => JSON.stringify(h.changed).includes('accounts.1000'))).toBe(true);
+  });
+
+  it('refuses when the cash box isn’t open on the payment’s day', async () => {
+    const pending = await db()
+      .select()
+      .from(financeProposals)
+      .where(and(eq(financeProposals.adminId, w.adminId), eq(financeProposals.status, 'draft')));
+    const closed = await upsertAccount('1000', { role: 'cash', activeUntil: '2026-01-31' });
+    expect(closed.statusCode, closed.body).toBe(200);
+    // The pending cash draft no longer fits the chart: it went.
+    expect(closed.json().freedAnswerDrafts).toBeGreaterThanOrEqual(1);
+    const still = await db()
+      .select()
+      .from(financeProposals)
+      .where(
+        and(
+          eq(financeProposals.adminId, w.adminId),
+          eq(financeProposals.status, 'draft'),
+          eq(financeProposals.id, pending.find((p) => p.origin?.kind === 'item_answer')?.id ?? ''),
+        ),
+      );
+    expect(still).toHaveLength(0);
+
+    const receipt = await book({ shop: 'Vaas Voorbeeld', date: '2026-02-18', total: 1694 });
+    const res = await answer(receipt, { answer: 'cash' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.details).toMatchObject({ code: 'proposal_problems', missing: ['role:cash'] });
+    const cashAccounts = await db()
+      .select()
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.role, 'cash')));
+    expect(cashAccounts).toHaveLength(1);
+  });
+
+  it('records an account a receipt adds as a chart change', async () => {
+    await db()
+      .update(financeAccounts)
+      .set({ name: 'Diverse kosten' })
+      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.code, '4410')));
+    const before = (await call('GET', `/administrations/${w.adminId}`)).json().administration.version;
+    await typeReceipt(
+      typed({
+        shop: 'Eetcafe Voorbeeld',
+        date: '2026-02-20',
+        total: 6050,
+        vat: { kind: 'amounts', parts: [{ rate: '9', vat: 500 }] },
+        bought: 'food_drink',
+        horeca: true,
+      }),
+    );
+    const after = (await call('GET', `/administrations/${w.adminId}`)).json().administration.version;
+    expect(after).toBe(before + 1);
+    const [added] = await db()
+      .select()
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.name, 'Representatiekosten')));
+    const history = await db()
+      .select()
+      .from(financeAdminChanges)
+      .where(eq(financeAdminChanges.adminId, w.adminId));
+    expect(history.some((h) => h.version === after && `accounts.${added?.code}` in h.changed)).toBe(true);
+  });
+});
+
+describe('own money by the business’s form', () => {
+  it('drafts an eenmanszaak’s own money against its private deposits', async () => {
+    await setup({ name: 'EenCo', formKind: 'eenmanszaak', iban: 'NL20INGB0001234567' });
+    // The eenmanszaak release brings the role; until then it is stubbed on an account of its own.
+    await db()
+      .insert(financeAccounts)
+      .values({
+        id: newId('financeAccount'),
+        burrowId: TEST_BURROW_ID,
+        adminId: w.adminId,
+        code: '0610',
+        name: 'Privéstortingen',
+        type: 'equity',
+        rgsCode: null,
+        defaultVatCode: null,
+        role: 'private_deposits',
+        activeFrom: null,
+        activeUntil: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    const receipt = await book({ shop: 'Gereedschap Voorbeeld', date: '2026-03-02', total: 2904 });
+    const ask = await askOf(receipt);
+    expect(ask?.ownMoney).toMatchObject({ role: 'private_deposits' });
+    const res = await answer(receipt, { answer: 'own_money' });
+    expect(res.statusCode, res.body).toBe(200);
+    const deposits = await db()
+      .select()
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.role, 'private_deposits')));
+    expect(deposits.map((d) => d.code)).toEqual(['0610']);
+    expect(res.json().proposal.lines.map((l: { accountCode: string }) => l.accountCode)).toContain('0610');
+  });
+
+  it('asks the form first while it isn’t confirmed, and sends “other” to the accountant', async () => {
+    await setup({ name: 'OnbekendCo', formKind: null, iban: 'NL39RABO0300065264' });
+    const unconfirmed = await book({ shop: 'Kabel Voorbeeld', date: '2026-03-03', total: 363 });
+    expect((await askOf(unconfirmed))?.ownMoneyBlocked).toBe('form_unconfirmed');
+    expect((await answer(unconfirmed, { answer: 'own_money' })).statusCode).toBe(409);
+
+    await setup({ name: 'AndersCo', formKind: 'other', iban: 'NL02ABNA0123456789' });
+    const other = await book({ shop: 'Stekker Voorbeeld', date: '2026-03-04', total: 242 });
+    expect((await askOf(other))?.ownMoneyBlocked).toBe('form_other');
+    expect((await answer(other, { answer: 'own_money' })).statusCode).toBe(409);
+  });
+
+  it('lets an unedited own-money draft go when its account closes, and asks again', async () => {
+    await setup({ name: 'SluitCo', iban: 'NL44RABO0123456788' });
+    const receipt = await book({ shop: 'Map Voorbeeld', date: '2026-03-09', total: 484 });
+    const draft = (await answer(receipt, { answer: 'own_money' })).json().proposal;
+    const closed = await upsertAccount('0700', { role: 'current_account', activeUntil: '2026-01-31' });
+    expect(closed.statusCode, closed.body).toBe(200);
+    expect(closed.json().freedAnswerDrafts).toBe(1);
+    const [row] = await db().select().from(financeProposals).where(eq(financeProposals.id, draft.id));
+    expect(row?.status).toBe('superseded');
+    expect(await askOf(receipt)).toMatchObject({ ownMoneyBlocked: 'no_account' });
+  });
+});

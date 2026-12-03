@@ -3,13 +3,18 @@
  * which payments Book all books right after their receipt. Facts (kinds, keys, ids, cents), not sentences.
  */
 import type { FinanceItemAsk, FinanceProposal, FinanceTodoItem } from '@whombat/core';
+import { receiptParts } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
+  bookAllCount,
   bookAllFollowers,
+  changeReceiptForm,
+  editorRoles,
   itemAnswerActions,
   itemAnswerBody,
   itemAnswerLabel,
   itemAskLine,
+  type ReceiptForm,
   readReceiptForm,
   receiptFormFrom,
   receiptOutcomeKey,
@@ -25,12 +30,13 @@ const words = {
   money: (c: number) => String(c),
 };
 
-const form = (over: Partial<ReturnType<typeof receiptFormFrom>> = {}) => ({
+const form = (over: Partial<ReceiptForm> = {}): ReceiptForm => ({
   ...receiptFormFrom({}),
   shop: 'Kantoorhandel Voorbeeld',
   date: '2027-03-05',
   total: '48,40',
   vat: '8,40',
+  shopAddress: true,
   ...over,
 });
 
@@ -59,7 +65,8 @@ describe('the receipt form', () => {
       bankLine: { amount: -2420, bookingDate: '2027-03-06', counterpartyName: 'Tankstation Voorbeeld' },
     });
     expect(start).toMatchObject({ total: '24.20', date: '2027-03-06', shop: 'Tankstation Voorbeeld' });
-    expect(start).toMatchObject({ shopAddress: true, abroad: false, vatKind: 'amounts', rate: '21' });
+    // Without the shop's address its VAT can't be deducted: the owner ticks it when the receipt shows it.
+    expect(start).toMatchObject({ shopAddress: false, abroad: false, vatKind: 'amounts', rate: '21' });
   });
 
   it('sends what was typed, with the seconds it took and only the chosen kind’s questions', () => {
@@ -122,6 +129,55 @@ describe('the receipt form', () => {
   });
 });
 
+describe('a hotel bill in the form', () => {
+  // The form as the screen changes it, one field at a time.
+  const typedIn = (...patches: Parameters<typeof changeReceiptForm>[1][]) =>
+    patches.reduce<ReceiptForm>((f, patch) => changeReceiptForm(f, patch), form({ vatKind: 'rate' }));
+
+  it('starts the room’s rate from the bill’s day, until the owner picks one', () => {
+    expect(typedIn({ bought: 'hotel' }, { date: '2025-12-20' }).rate).toBe('9');
+    expect(typedIn({ date: '2025-12-20' }, { bought: 'hotel' }).rate).toBe('9');
+    expect(typedIn({ bought: 'hotel' }, { date: '2026-01-10' }).rate).toBe('21');
+    expect(typedIn({ bought: 'hotel' }, { rate: '21' }, { date: '2025-12-20' }).rate).toBe('21');
+  });
+
+  it('wants the food and drink typed or confirmed as none, and books only the room’s VAT', () => {
+    const hotel = typedIn({ bought: 'hotel' }, { date: '2026-03-05', total: '72,60' });
+    expect(readReceiptForm(hotel, 1)).toEqual({ ok: false, problem: 'food' });
+    const food = readReceiptForm(changeReceiptForm(hotel, { hotelFood: '12,10' }), 1);
+    expect(food.ok && food.receipt).toMatchObject({ hotelFood: 1210, vat: { kind: 'rate', rate: '21' } });
+    // The room's VAT is 21/121 of €60.50, never of the food too.
+    const parts = food.ok ? receiptParts(food.receipt) : null;
+    expect(parts?.ok && parts.parts.reduce((n, p) => n + p.vat, 0)).toBe(1050);
+    const none = readReceiptForm(changeReceiptForm(hotel, { hotelFoodNone: true }), 1);
+    expect(none.ok && none.receipt.hotelFood).toBe(0);
+    // Typing an amount again takes back the *none*.
+    expect(
+      changeReceiptForm(changeReceiptForm(hotel, { hotelFoodNone: true }), { hotelFood: '5' }),
+    ).toMatchObject({
+      hotelFoodNone: false,
+      hotelFood: '5',
+    });
+  });
+
+  it('books a bill that is all food and drink as one part without VAT', () => {
+    const all = typedIn({ bought: 'hotel' }, { date: '2026-03-05', total: '30,00', hotelFood: '30,00' });
+    const read = readReceiptForm(all, 1);
+    const parts = read.ok ? receiptParts(read.receipt) : null;
+    expect(parts?.ok && parts.parts).toEqual([{ rate: null, base: 3000, vat: 0 }]);
+  });
+
+  it('keeps each rate once: the second follows the first', () => {
+    const two = changeReceiptForm(form(), { second: { rate: '9', vat: '0,50' } });
+    expect(changeReceiptForm(two, { rate: '9' }).second?.rate).toBe('21');
+    expect(changeReceiptForm(two, { second: { rate: '21', vat: '0,50' } }).rate).toBe('9');
+    expect(readReceiptForm({ ...two, second: { rate: '21', vat: '0,50' } }, 1)).toEqual({
+      ok: false,
+      problem: 'same_rate',
+    });
+  });
+});
+
 describe('how an open receipt was paid', () => {
   it('offers own money, the cash box, not a receipt and later; own money twice for fuel', () => {
     expect(itemAnswerActions(ask(), 'fad_hold').map((a) => a.answer)).toEqual([
@@ -166,6 +222,42 @@ describe('how an open receipt was paid', () => {
     );
   });
 
+  it('points to a bank line of the amount instead of asking', () => {
+    const ctx: TodoContext = { ...words, period: (p) => p, admins: [], assistant: 'Dusty', receiptsOn: true };
+    const paidBy = {
+      id: 'fbn_pay',
+      administrationId: 'fad_hold',
+      bookingDate: '2027-03-22',
+      amount: -1815,
+      currency: 'EUR',
+      counterpartyName: 'Bakkerij Voorbeeld',
+      description: null,
+    };
+    const row = todoRow(
+      {
+        key: 'i:fds_bon',
+        group: 'choice',
+        kind: 'item',
+        administrationId: 'fad_hold',
+        date: '2027-03-21',
+        question: null,
+        dossier: null,
+        bankLine: null,
+        proposal: null,
+        difference: null,
+        checksOk: null,
+        suggestedAdministrationId: null,
+        duplicateOf: null,
+        related: null,
+        itemAsk: ask({ paidBy }),
+      },
+      ctx,
+    );
+    expect(row.line).toContain('fin.item.paidByLine');
+    expect(row.actions.map((a) => a.kind)).toEqual(['add_receipt', 'open']);
+    expect(row.actions[0]).toMatchObject({ bankLine: { id: 'fbn_pay' } });
+  });
+
   it('is a To do row of its own, leading to its document', () => {
     const ctx: TodoContext = { ...words, period: (p) => p, admins: [], assistant: 'Dusty', receiptsOn: true };
     const row = todoRow(
@@ -200,13 +292,46 @@ describe('how an open receipt was paid', () => {
 });
 
 describe('Book all and a receipt’s payment', () => {
-  const draft = (id: string, reasons: FinanceProposal['lookReasons']): FinanceTodoItem =>
+  const draft = (
+    id: string,
+    reasons: FinanceProposal['lookReasons'],
+    over: Partial<FinanceTodoItem> = {},
+  ): FinanceTodoItem =>
     ({
       key: `p:${id}`,
       group: 'look',
       kind: 'draft',
-      proposal: { id, version: 2, problems: [], lookReasons: reasons },
+      proposal: { id, version: 2, problems: [], lookReasons: reasons, description: `Payment ${id}` },
+      ...over,
     }) as unknown as FinanceTodoItem;
+
+  it('books the payments the box names with the receipt, even when they aren’t on a loaded page', () => {
+    const ready = draft('fpr_bon', [], {
+      group: 'ready',
+      bookAfter: [{ id: 'fpr_pay', version: 3, description: 'Betaalautomaat' }],
+    });
+    const followers = bookAllFollowers([ready]);
+    expect(followers.get('fpr_bon')).toEqual([{ id: 'fpr_pay', version: 3, description: 'Betaalautomaat' }]);
+    // The same payment loaded in Look too is booked once.
+    const item = { itemRef: 'cp_1:bon', side: 'payable' } as const;
+    const both = bookAllFollowers([
+      ready,
+      draft('fpr_pay', [{ code: 'item_not_in_books', ...item, waitsFor: 'fpr_bon' }]),
+    ]);
+    expect(both.get('fpr_bon')?.map((f) => f.id)).toEqual(['fpr_pay']);
+  });
+
+  it('counts the drafts it books: shown only for two or more', () => {
+    const followers = new Map([['fpr_bon', [{ id: 'fpr_pay', version: 3, description: 'x' }]]]);
+    expect(bookAllCount(['fpr_bon'], followers)).toBe(2);
+    expect(bookAllCount(['fpr_other'], followers)).toBe(1);
+    expect(bookAllCount(['fpr_a', 'fpr_b'], undefined)).toBe(2);
+  });
+
+  it('offers the cash box’s role only to a box that takes receipts', () => {
+    expect(editorRoles(['bank', 'cash', 'payables'], false)).toEqual(['bank', 'payables']);
+    expect(editorRoles(['bank', 'cash'], true)).toEqual(['bank', 'cash']);
+  });
 
   it('books a payment right after the receipt it alone waits for', () => {
     const item = { itemRef: 'cp_1:bon', side: 'payable' } as const;
@@ -218,7 +343,7 @@ describe('Book all and a receipt’s payment', () => {
       ]),
       draft('fpr_none', [{ code: 'item_not_in_books', ...item }]),
     ]);
-    expect(followers.get('fpr_bon')).toEqual([{ id: 'fpr_pay', version: 2 }]);
+    expect(followers.get('fpr_bon')).toEqual([{ id: 'fpr_pay', version: 2, description: 'Payment fpr_pay' }]);
     expect(followers.size).toBe(1);
     expect(waitsOnlyFor(null)).toBeNull();
   });
