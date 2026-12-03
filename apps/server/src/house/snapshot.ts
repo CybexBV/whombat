@@ -312,6 +312,8 @@ export async function loadHouseSnapshot(
     externalAreaId: r.externalAreaId,
   }));
 
+  const scenes = await svc.loadScenesForHouse(house.id);
+
   return {
     houseId: house.id,
     serverStartId: svc.serverStartId,
@@ -325,7 +327,7 @@ export async function loadHouseSnapshot(
     groups,
     rooms,
     devices: assembledDevices,
-    scenes: [],
+    scenes,
     outsideWeather,
     gridPower,
     needsLookCount: 0,

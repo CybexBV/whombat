@@ -14,11 +14,13 @@
 import { randomBytes } from 'node:crypto';
 import {
   type HouseOverview,
+  type HouseScene,
   type HouseSnapshot,
   type HouseSummaryLine,
   type HouseViewer,
   type HouseWatchedRoomUpdate,
   projectOverview,
+  projectRoomScreenLiveSection,
   projectWatchedRoom,
   type RealtimeEventOf,
   topics,
@@ -77,6 +79,9 @@ export type SnapshotLoader = (
   },
 ) => Promise<HouseSnapshot | null>;
 
+/** Optional hook returning inspectable Whombat scenes for a house (used to check room-screen scene safety). */
+export type SceneLoader = (services: Services, houseId: string) => Promise<HouseScene[]>;
+
 export class HouseService {
   /** Fresh id per server start so clients clear their live version store across clock-behind restarts. */
   readonly serverStartId: string = `srv_${randomBytes(6).toString('base64url')}`;
@@ -116,6 +121,7 @@ export class HouseService {
   #cancelSyncRetry: ((sourceId: string) => void) | null = null;
   #saveExclusions: ((sourceId: string, excluded: ExcludedEntityRecord[]) => Promise<void>) | null = null;
   #snapshotLoader: SnapshotLoader | null = null;
+  #sceneLoader: SceneLoader | null = null;
   #stopConnLifecycle: (() => void) | null = null;
   #closed = false;
 
@@ -177,6 +183,17 @@ export class HouseService {
     this.#cancelSyncRetry = hooks.cancelSyncRetry ?? null;
     this.#saveExclusions = hooks.saveExclusions ?? null;
     this.#snapshotLoader = hooks.loadSnapshot;
+  }
+
+  /** Registers an optional loader supplying inspectable Whombat scenes for a house. */
+  setSceneLoader(loader: SceneLoader | null): void {
+    this.#sceneLoader = loader;
+  }
+
+  /** Loads inspectable Whombat scenes for `houseId` (empty until a scene loader is registered). */
+  async loadScenesForHouse(houseId: string): Promise<HouseScene[]> {
+    if (!this.#sceneLoader) return [];
+    return this.#sceneLoader(this.services, houseId);
   }
 
   #triggerSync(sourceId: string): void {
@@ -990,6 +1007,159 @@ export class HouseService {
     if (!prepared) return null;
     prepared.commit();
     return prepared.event;
+  }
+
+  /**
+   * Prepares a strictly room-scoped `house.update` frame for one room screen's read-only `house` subscription:
+   * carries only that room's lights, everyday non-door blinds, room temp/humidity, outside weather, and
+   * outages for sources visible on that screen. Doors, locks, alarms, other rooms, Technical, and causes are
+   * always omitted (`doors: null`, `technical: null`).
+   */
+  async prepareRoomScreenLiveFrame(
+    screen: {
+      burrowId: string;
+      roomId: string | null;
+      cameraSourceId?: string | null;
+    },
+    target?: HouseLiveFrameTarget,
+    triggerEvent?: object,
+  ): Promise<PreparedLiveFrame | null> {
+    if (this.#closed || !this.#snapshotLoader) return null;
+    const { burrowId, roomId } = screen;
+    const sessionKey = typeof target === 'string' ? target : target?.sessionKey;
+    const subKey = typeof target === 'string' ? target : target?.subKey;
+    if (subKey && sessionKey) this.trackSubscription(subKey, sessionKey);
+
+    const startedAt = this.services.clock().getTime();
+    const minSubInterval = Math.floor(this.#frameThrottleMs / 2);
+    if (subKey && minSubInterval > 0) {
+      const last = this.#subLastFrame.get(subKey) ?? 0;
+      const elapsed = startedAt - last;
+      if (last > 0 && elapsed < minSubInterval) {
+        this.#scheduleSubTrailing(subKey, burrowId, Math.max(1, minSubInterval - elapsed));
+        return null;
+      }
+    }
+
+    const snapshot = await this.#loadSharedSnapshot(burrowId, null, triggerEvent);
+    if (!snapshot || this.#closed) return null;
+
+    const extraSources = screen.cameraSourceId ? [screen.cameraSourceId] : [];
+    const section = projectRoomScreenLiveSection(snapshot, roomId, extraSources);
+    const liveVersion = snapshot.liveVersion ?? this.nextLiveVersion(burrowId);
+    const serverStartId = snapshot.serverStartId ?? this.serverStartId;
+
+    const prevRaw = subKey ? this.#subFrameState.get(subKey) : undefined;
+    const prev =
+      prevRaw && prevRaw.burrowId === burrowId && prevRaw.revision === snapshot.revision
+        ? prevRaw
+        : undefined;
+
+    const doorsHash = 'null';
+    const technicalHash = 'null';
+    const sourcesHash = JSON.stringify(section.sourcesNotAnswering);
+
+    const includeDoors = !prev || prev.doorsHash !== doorsHash;
+    const includeTechnical = !prev || prev.technicalHash !== technicalHash;
+    const includeSources = !prev || prev.sourcesHash !== sourcesHash;
+
+    let watchedRoom: HouseWatchedRoomUpdate | null | undefined;
+    let nextWatchedHashes = new Map<string, string>();
+    let nextWatchedRoomId: string | null = null;
+    let nextWatchedSourcesHash: string | null = null;
+
+    if (section.watchedRoom) {
+      nextWatchedRoomId = section.watchedRoom.room.id;
+      nextWatchedHashes = new Map(section.watchedRoom.devices.map((d) => [d.id, JSON.stringify(d)]));
+      nextWatchedSourcesHash = JSON.stringify(section.watchedRoom.sourcesNotAnswering ?? []);
+      const baselineHashes =
+        prev?.watchedRoomId === section.watchedRoom.room.id ? prev.watchedDeviceHashes : undefined;
+      const baselineSourcesHash =
+        prev?.watchedRoomId === section.watchedRoom.room.id ? prev.watchedSourcesHash : undefined;
+      const hasBaseline = baselineHashes !== undefined;
+      const changedDevices = hasBaseline
+        ? section.watchedRoom.devices.filter((d) => baselineHashes.get(d.id) !== nextWatchedHashes.get(d.id))
+        : section.watchedRoom.devices;
+      const includeWatchedSources = !hasBaseline || baselineSourcesHash !== nextWatchedSourcesHash;
+      watchedRoom = {
+        room: section.watchedRoom.room,
+        devices: changedDevices,
+        ...(includeWatchedSources ? { sourcesNotAnswering: section.sourcesNotAnswering } : {}),
+      };
+    } else if (prev?.watchedRoomId !== null && prev !== undefined) {
+      watchedRoom = null;
+    }
+
+    const nextSeq = subKey ? (this.#subSeq.get(subKey) ?? 0) + 1 : 1;
+    const frame: RealtimeEventOf<'house.update'> = {
+      type: 'house.update',
+      houseId: snapshot.houseId,
+      serverStartId,
+      seq: nextSeq,
+      revision: snapshot.revision,
+      liveVersion,
+      summary: section.summary,
+      rooms: section.rooms,
+      ...(watchedRoom !== undefined ? { watchedRoom } : {}),
+      ...(includeDoors ? { doors: null } : {}),
+      ...(includeTechnical ? { technical: null } : {}),
+      ...(includeSources ? { sourcesNotAnswering: section.sourcesNotAnswering } : {}),
+    };
+
+    let hasDeferred = false;
+    let keptCount = 0;
+    if (frame.watchedRoom && frame.watchedRoom.devices.length > 0) {
+      const candidates = frame.watchedRoom.devices;
+      frame.watchedRoom.devices = [];
+      let totalBytes = utf8ByteLength(JSON.stringify(frame));
+      const kept: typeof candidates = [];
+      const priorHashes = prev?.watchedRoomId === nextWatchedRoomId ? prev.watchedDeviceHashes : undefined;
+      for (const dev of candidates) {
+        const devJson = nextWatchedHashes.get(dev.id) ?? JSON.stringify(dev);
+        const addBytes = utf8ByteLength(devJson) + (kept.length > 0 ? 1 : 0);
+        if (totalBytes + addBytes <= HOUSE_LIVE_FRAME_MAX_BYTES) {
+          kept.push(dev);
+          totalBytes += addBytes;
+        } else {
+          hasDeferred = true;
+          const priorHash = priorHashes?.get(dev.id);
+          if (priorHash !== undefined) nextWatchedHashes.set(dev.id, priorHash);
+          else nextWatchedHashes.delete(dev.id);
+        }
+      }
+      keptCount = kept.length;
+      frame.watchedRoom.devices = kept;
+    }
+
+    const canMakeProgress = keptCount > 0 || includeDoors || includeTechnical || includeSources;
+    let committed = false;
+    return {
+      event: frame,
+      commit: () => {
+        if (committed || this.#closed) return;
+        committed = true;
+        if (subKey) {
+          this.#subSeq.set(subKey, nextSeq);
+          this.#subLastFrame.set(subKey, startedAt);
+          this.#clearSubTrailingTimer(subKey, { schedule: false });
+          this.#subFrameState.set(subKey, {
+            burrowId,
+            revision: snapshot.revision,
+            watchedRoomId: nextWatchedRoomId,
+            watchedDeviceHashes: nextWatchedHashes,
+            watchedSourcesHash: nextWatchedSourcesHash,
+            doorsHash,
+            technicalHash,
+            sourcesHash,
+          });
+          if (hasDeferred && canMakeProgress) {
+            this.#scheduleSubTrailing(subKey, burrowId, Math.max(1, minSubInterval));
+          }
+        } else if (hasDeferred && canMakeProgress) {
+          this.scheduleUpdate(burrowId);
+        }
+      },
+    };
   }
 
   async #onSourceStateChanged(sourceId: string): Promise<void> {

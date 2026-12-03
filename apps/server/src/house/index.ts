@@ -377,6 +377,7 @@ export * from './engine';
 export * from './ha-bridge';
 export * from './ha-mapper';
 export * from './reads';
+export * from './room-screens';
 export * from './routes';
 export * from './service';
 export * from './snapshot';

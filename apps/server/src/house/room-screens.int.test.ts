@@ -1,0 +1,1151 @@
+/**
+ * Postgres integration tests for Whombat House room screens:
+ * - 6-letter display enrollment as `room_screen` with dedicated `system: 'room_screen'` principal;
+ * - always-showing room-scoped `screen.house.state` (ignoring `desk_screens.locked_view` and never unlocking);
+ * - strict allowlist and read-only scoped `house:<burrowId>` subscription isolation;
+ * - signed `screen.house.act` for lights, everyday blinds, and safe inspectable scenes (and refusal of doors/other rooms/unsafe scenes);
+ * - optional owner-picked camera still (`screen.house.image`);
+ * - rename, room move, deleted-room unassigned state, backup credential exclusion, and immediate revocation on removal.
+ */
+import { createServer } from 'node:http';
+import { rm } from 'node:fs/promises';
+import {
+  type HouseRoomDetail,
+  type HouseRoomScreen,
+  type HouseRoomScreenActResult,
+  type HouseRoomScreenState,
+  type HouseScene,
+  type HouseSetupResponse,
+  verifyEvent,
+} from '@whombat/core';
+import { HOUSE_ROOM_SCREENS_MINOR } from '@whombat/protocol/session';
+import { and, desc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { WebSocket, WebSocketServer } from 'ws';
+import { rowToSignedEvent } from '../audit/events';
+import { readBackupBody } from '../backups/body';
+import { makeBackupFile } from '../backups/make';
+import {
+  applianceEndpoints,
+  applianceState,
+  burrows,
+  deskScreens,
+  events,
+  houseActions,
+  houseRoomScreens,
+  principals,
+} from '../db/schema/index';
+import { hashPin } from '../desk/pin';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { insertConnection } from '../test/connections';
+import { useManagedRuntime } from '../test/managed';
+import { testIdentity } from '../managed/testing';
+import { useImageFetcherForTests } from '../things/images';
+import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds/ha-live';
+import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
+import type { RawHaArea, RawHaDevice, RawHaEntity, RawHaExtendedEntity } from './ha-mapper';
+import { bindHouseService, closeHouseService } from './index';
+import { houseRoomScreenAct } from './room-screens';
+import { HouseService, setHouseServiceForTest } from './service';
+
+const m = useManagedRuntime({ seed: true, env: { WHOMBAT_OUTBOUND_ALLOW_PRIVATE: 'true' } });
+const B = { burrow: 'burrow-hq' };
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+interface MockHa {
+  url: string;
+  port: number;
+  close(): Promise<void>;
+  calls: Array<{ domain: string; service: string; data: Record<string, unknown> }>;
+  watchedEntities(): Set<string>;
+  pushState(entityId: string, state: string, attrs?: Record<string, unknown>, contextId?: string): void;
+}
+
+async function startMockHa(): Promise<MockHa> {
+  const calls: Array<{ domain: string; service: string; data: Record<string, unknown> }> = [];
+  const subs = new Map<WebSocket, Map<number, Set<string>>>();
+
+  const floors = [{ floor_id: 'ground', name: 'Ground floor', level: 0 }];
+  const areas: RawHaArea[] = [
+    { area_id: 'kitchen', name: 'Kitchen', floor_id: 'ground', icon: null },
+    { area_id: 'bedroom', name: 'Bedroom', floor_id: 'ground', icon: null },
+    { area_id: 'hall', name: 'Hall', floor_id: 'ground', icon: null },
+  ];
+  const devices: RawHaDevice[] = [
+    { id: 'dev_klight', name: 'Kitchen ceiling', area_id: 'kitchen' },
+    { id: 'dev_kblind', name: 'Kitchen blind', area_id: 'kitchen' },
+    { id: 'dev_klock', name: 'Back door lock', area_id: 'kitchen' },
+    { id: 'dev_kgarage', name: 'Side garage door', area_id: 'kitchen' },
+    { id: 'dev_kswitch', name: 'Coffee plug', area_id: 'kitchen' },
+    { id: 'dev_ktherm', name: 'Kitchen thermostat', area_id: 'kitchen' },
+    { id: 'dev_blight', name: 'Bedroom lamp', area_id: 'bedroom' },
+    { id: 'dev_cam_front', name: 'Front door camera', area_id: 'hall' },
+    { id: 'dev_cam_garden', name: 'Garden camera', area_id: 'hall' },
+  ];
+  const entities: RawHaEntity[] = [
+    {
+      id: 'ent_klight',
+      entity_id: 'light.kitchen_ceiling',
+      device_id: 'dev_klight',
+      area_id: null,
+      name: 'Ceiling',
+      platform: 'hue',
+      unique_id: 'u_klight',
+    },
+    {
+      id: 'ent_kblind',
+      entity_id: 'cover.kitchen_blind',
+      device_id: 'dev_kblind',
+      area_id: null,
+      name: 'Blind',
+      platform: 'somfy',
+      unique_id: 'u_kblind',
+    },
+    {
+      id: 'ent_klock',
+      entity_id: 'lock.back_door',
+      device_id: 'dev_klock',
+      area_id: null,
+      name: 'Back door',
+      platform: 'nuki',
+      unique_id: 'u_klock',
+    },
+    {
+      id: 'ent_kgarage',
+      entity_id: 'cover.side_garage',
+      device_id: 'dev_kgarage',
+      area_id: null,
+      name: 'Side garage',
+      platform: 'myq',
+      unique_id: 'u_kgarage',
+    },
+    {
+      id: 'ent_kswitch',
+      entity_id: 'switch.coffee_plug',
+      device_id: 'dev_kswitch',
+      area_id: null,
+      name: 'Coffee plug',
+      platform: 'shelly',
+      unique_id: 'u_kswitch',
+    },
+    {
+      id: 'ent_ktherm',
+      entity_id: 'climate.kitchen',
+      device_id: 'dev_ktherm',
+      area_id: null,
+      name: 'Thermostat',
+      platform: 'tado',
+      unique_id: 'u_ktherm',
+    },
+    {
+      id: 'ent_ktemp',
+      entity_id: 'sensor.kitchen_temp',
+      device_id: 'dev_ktherm',
+      area_id: null,
+      name: 'Temperature',
+      platform: 'tado',
+      unique_id: 'u_ktemp',
+    },
+    {
+      id: 'ent_blight',
+      entity_id: 'light.bedroom_lamp',
+      device_id: 'dev_blight',
+      area_id: null,
+      name: 'Bedroom lamp',
+      platform: 'hue',
+      unique_id: 'u_blight',
+    },
+    {
+      id: 'ent_cam_front',
+      entity_id: 'camera.front_door',
+      device_id: 'dev_cam_front',
+      area_id: null,
+      name: 'Front door',
+      platform: 'generic',
+      unique_id: 'u_cam_front',
+    },
+    {
+      id: 'ent_cam_garden',
+      entity_id: 'camera.garden',
+      device_id: 'dev_cam_garden',
+      area_id: null,
+      name: 'Garden',
+      platform: 'generic',
+      unique_id: 'u_cam_garden',
+    },
+    {
+      id: 'ent_weather',
+      entity_id: 'weather.home',
+      device_id: null,
+      area_id: null,
+      name: 'Home',
+      platform: 'met',
+      unique_id: 'u_weather',
+    },
+  ];
+  const extended: Record<string, RawHaExtendedEntity> = {
+    'cover.kitchen_blind': {
+      id: 'ent_kblind',
+      entity_id: 'cover.kitchen_blind',
+      original_device_class: 'blind',
+    },
+    'cover.side_garage': {
+      id: 'ent_kgarage',
+      entity_id: 'cover.side_garage',
+      original_device_class: 'garage',
+    },
+    'sensor.kitchen_temp': {
+      id: 'ent_ktemp',
+      entity_id: 'sensor.kitchen_temp',
+      original_device_class: 'temperature',
+    },
+  };
+
+  let callSeq = 1;
+  const states: Record<string, { s: string; a: Record<string, unknown>; lc: number; c: { id: string } }> = {
+    'light.kitchen_ceiling': {
+      s: 'off',
+      a: { friendly_name: 'Ceiling', supported_color_modes: ['brightness'] },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_kl' },
+    },
+    'cover.kitchen_blind': {
+      s: 'open',
+      a: {
+        friendly_name: 'Blind',
+        device_class: 'blind',
+        current_position: 100,
+        supported_features: 15,
+      },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_kb' },
+    },
+    'lock.back_door': {
+      s: 'locked',
+      a: { friendly_name: 'Back door' },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_lock' },
+    },
+    'cover.side_garage': {
+      s: 'closed',
+      a: { friendly_name: 'Side garage', device_class: 'garage', supported_features: 3 },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_garage' },
+    },
+    'switch.coffee_plug': {
+      s: 'off',
+      a: { friendly_name: 'Coffee plug' },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_sw' },
+    },
+    'climate.kitchen': {
+      s: 'heat',
+      a: { friendly_name: 'Thermostat', current_temperature: 21, temperature: 20.5 },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_th' },
+    },
+    'sensor.kitchen_temp': {
+      s: '21.0',
+      a: { friendly_name: 'Temperature', device_class: 'temperature', unit_of_measurement: '°C' },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_tmp' },
+    },
+    'light.bedroom_lamp': {
+      s: 'on',
+      a: { friendly_name: 'Bedroom lamp', supported_color_modes: ['onoff'] },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_bl' },
+    },
+    'camera.front_door': {
+      s: 'idle',
+      a: { friendly_name: 'Front door' },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_cam1' },
+    },
+    'camera.garden': {
+      s: 'idle',
+      a: { friendly_name: 'Garden' },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_cam2' },
+    },
+    'weather.home': {
+      s: 'partlycloudy',
+      a: { friendly_name: 'Home', temperature: 16, temperature_unit: '°C' },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_w' },
+    },
+  };
+
+  function broadcastChange(entityId: string, prev: { s: string; a: Record<string, unknown>; lc: number; c: { id: string } } | undefined) {
+    const cur = states[entityId];
+    if (!cur) return;
+    for (const [ws, map] of subs) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      for (const [subId, set] of map) {
+        if (!set.has(entityId)) continue;
+        ws.send(
+          JSON.stringify({
+            id: subId,
+            type: 'event',
+            event: {
+              c: {
+                [entityId]: {
+                  '+': { s: cur.s, a: cur.a, lc: cur.lc, c: cur.c.id },
+                  ...(prev ? { '-': {} } : {}),
+                },
+              },
+            },
+          }),
+        );
+      }
+    }
+  }
+
+  const httpServer = createServer((req, res) => {
+    if (req.url?.startsWith('/api/camera_proxy/camera.front_door')) {
+      res.writeHead(200, { 'content-type': 'image/png' });
+      res.end(TINY_PNG);
+      return;
+    }
+    if (req.url?.startsWith('/api/camera_proxy/camera.garden')) {
+      res.writeHead(200, { 'content-type': 'image/png' });
+      res.end(TINY_PNG);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  const wss = new WebSocketServer({ server: httpServer, path: '/api/websocket' });
+  wss.on('connection', (ws) => {
+    const wsSubs = new Map<number, Set<string>>();
+    subs.set(ws, wsSubs);
+    ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.5.0' }));
+    ws.on('close', () => {
+      subs.delete(ws);
+    });
+    ws.on('message', (raw) => {
+      const msg = JSON.parse(String(raw)) as Record<string, unknown>;
+      if (msg.type === 'auth') {
+        ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.5.0' }));
+        return;
+      }
+      const id = msg.id as number;
+      if (msg.type === 'get_config') {
+        ws.send(
+          JSON.stringify({
+            id,
+            type: 'result',
+            success: true,
+            result: { state: 'RUNNING', unit_system: { temperature: '°C' } },
+          }),
+        );
+      } else if (msg.type === 'config/floor_registry/list') {
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: floors }));
+      } else if (msg.type === 'config/area_registry/list') {
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: areas }));
+      } else if (msg.type === 'config/device_registry/list') {
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: devices }));
+      } else if (msg.type === 'config/entity_registry/list') {
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: entities }));
+      } else if (msg.type === 'config/entity_registry/get_entries') {
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: extended }));
+      } else if (msg.type === 'person/list') {
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: { storage: [], config: [] } }));
+      } else if (msg.type === 'get_states') {
+        const result = Object.entries(states).map(([entity_id, st]) => ({
+          entity_id,
+          state: st.s,
+          attributes: st.a,
+          last_changed: new Date(st.lc * 1000).toISOString(),
+          last_updated: new Date(st.lc * 1000).toISOString(),
+          context: { id: st.c.id, parent_id: null, user_id: null },
+        }));
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result }));
+      } else if (msg.type === 'subscribe_entities') {
+        const entityIds = (msg.entity_ids as string[] | undefined) ?? [];
+        wsSubs.set(id, new Set(entityIds));
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+        const initial: Record<string, { s: string; a: Record<string, unknown>; lc: number; c: string }> = {};
+        for (const eid of entityIds) {
+          const st = states[eid];
+          if (st) initial[eid] = { s: st.s, a: st.a, lc: st.lc, c: st.c.id };
+        }
+        ws.send(JSON.stringify({ id, type: 'event', event: { a: initial } }));
+      } else if (msg.type === 'unsubscribe_events') {
+        wsSubs.delete(msg.subscription as number);
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+      } else if (msg.type === 'call_service') {
+        const domain = msg.domain as string;
+        const service = msg.service as string;
+        const data = (msg.service_data as Record<string, unknown>) ?? {};
+        calls.push({ domain, service, data });
+        const ctxId = `ha_ctx_call_${callSeq++}`;
+        const eid = data.entity_id as string | undefined;
+        if (eid && states[eid]) {
+          const prev = { ...states[eid] };
+          const nowSec = Math.floor(Date.now() / 1000);
+          if (domain === 'light') {
+            if (service === 'turn_on') {
+              const brightness = typeof data.brightness_pct === 'number' ? Math.round((data.brightness_pct / 100) * 255) : 255;
+              states[eid] = { s: 'on', a: { ...prev.a, brightness }, lc: nowSec, c: { id: ctxId } };
+            } else if (service === 'turn_off') {
+              states[eid] = { s: 'off', a: { ...prev.a }, lc: nowSec, c: { id: ctxId } };
+            } else if (service === 'toggle') {
+              states[eid] = { s: prev.s === 'on' ? 'off' : 'on', a: { ...prev.a }, lc: nowSec, c: { id: ctxId } };
+            }
+          } else if (domain === 'cover') {
+            if (service === 'close_cover') {
+              states[eid] = { s: 'closed', a: { ...prev.a, current_position: 0 }, lc: nowSec, c: { id: ctxId } };
+            } else if (service === 'open_cover') {
+              states[eid] = { s: 'open', a: { ...prev.a, current_position: 100 }, lc: nowSec, c: { id: ctxId } };
+            } else if (service === 'set_cover_position') {
+              const pos = Number(data.position ?? 50);
+              states[eid] = {
+                s: pos === 0 ? 'closed' : 'open',
+                a: { ...prev.a, current_position: pos },
+                lc: nowSec,
+                c: { id: ctxId },
+              };
+            }
+          }
+          broadcastChange(eid, prev);
+        }
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: { context: { id: ctxId } } }));
+      } else {
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+      }
+    });
+  });
+
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const addr = httpServer.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+  return {
+    url: `http://127.0.0.1:${port}`,
+    port,
+    calls,
+    watchedEntities() {
+      const all = new Set<string>();
+      for (const map of subs.values()) {
+        for (const set of map.values()) for (const eid of set) all.add(eid);
+      }
+      return all;
+    },
+    pushState(entityId, state, attrs = {}, contextId = `ha_ctx_push_${callSeq++}`) {
+      const prev = states[entityId];
+      states[entityId] = {
+        s: state,
+        a: { ...(prev?.a ?? {}), ...attrs },
+        lc: Math.floor(Date.now() / 1000),
+        c: { id: contextId },
+      };
+      broadcastChange(entityId, prev);
+    },
+    async close() {
+      for (const ws of subs.keys()) ws.terminate();
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    },
+  };
+}
+
+async function waitFor<T>(fn: () => T | undefined | false, timeoutMs = 4000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const val = fn();
+    if (val) return val;
+    if (Date.now() >= deadline) throw new Error('timed out waiting for condition');
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+let mockHa: MockHa;
+let haConnId: string;
+let ownerId: Awaited<ReturnType<typeof m.enroll>>;
+let kitchenRoomId: string;
+let bedroomRoomId: string;
+let kitchenLightDevId: string;
+let kitchenLightCapId: string;
+let kitchenBlindDevId: string;
+let kitchenBlindCapId: string;
+let kitchenLockDevId: string;
+let kitchenLockCapId: string;
+let kitchenGarageDevId: string;
+let kitchenGarageCapId: string;
+let kitchenSwitchDevId: string;
+let kitchenSwitchCapId: string;
+let bedroomLightDevId: string;
+let bedroomLightCapId: string;
+let frontCamDevId: string;
+let gardenCamDevId: string;
+let testScenes: HouseScene[] = [];
+
+beforeAll(async () => {
+  mockHa = await startMockHa();
+  ownerId = await m.enroll(IDS.mara);
+  await m.t.services.db
+    .insert(applianceState)
+    .values({ id: 1, claimConsumedAt: m.t.services.clock(), claimedByAccountId: ownerId.accountId })
+    .onConflictDoUpdate({
+      target: applianceState.id,
+      set: { claimConsumedAt: m.t.services.clock(), claimedByAccountId: ownerId.accountId },
+    });
+
+  const pool = new HaLivePool(
+    m.t.services,
+    async (_services, _row, deadlineMs, options?: OpenHomeAssistantOptions) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${mockHa.port}/api/websocket`, {
+        maxPayload: options?.maxPayload,
+      });
+      const q = bufferMessages(ws);
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('mock ha open timeout')), deadlineMs);
+        ws.once('open', () => {
+          clearTimeout(t);
+          resolve();
+        });
+        ws.once('error', (err) => {
+          clearTimeout(t);
+          reject(err);
+        });
+      });
+      return haSession(q, 'ha-room-screen-token', deadlineMs);
+    },
+    { backoffFirstMs: 25, backoffMaxMs: 80, subRetryFirstMs: 25, subRetryMaxMs: 60 },
+  );
+  setHaLivePoolForTest(m.t.services, pool);
+  useImageFetcherForTests(m.t.services, async (_s, _row, payload) => {
+    if (payload.p === '/api/camera_proxy/camera.front_door' || payload.p === '/api/camera_proxy/camera.garden') {
+      return TINY_PNG;
+    }
+    return null;
+  });
+  const svc = new HouseService(m.t.services, { debounceMs: 10, frameThrottleMs: 10 });
+  svc.setSceneLoader(async () => testScenes);
+  setHouseServiceForTest(m.t.services, svc);
+  bindHouseService(m.t.services);
+
+  // Set desk_screens to the strictest locked view ("Only the time" + PIN) to prove room screens ignore it.
+  const pinHash = await hashPin('123456');
+  await m.t.services.db
+    .insert(deskScreens)
+    .values({
+      id: 1,
+      burrowId: TEST_BURROW_ID,
+      personId: IDS.mara,
+      pinHash,
+      pinDigits: 6,
+      lockedView: 'time',
+      pairedAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: deskScreens.id,
+      set: { lockedView: 'time', pinHash, updatedAt: new Date() },
+    });
+
+  haConnId = await insertConnection(m.t.services, {
+    catalogId: 'homeassistant',
+    burrowId: TEST_BURROW_ID,
+    label: 'Home Assistant',
+    handle: 'homeassistant',
+    fields: { url: mockHa.url },
+    secret: 'ha-room-screen-token',
+    access: 'manage',
+  });
+
+  const owner = await m.client(ownerId);
+  const setupRes = await owner.request('house.setup', {
+    params: B,
+    body: { name: 'Maple House', connectionIds: [haConnId] },
+  });
+  expect(setupRes.t, JSON.stringify(setupRes)).toBe('result');
+  const setup = (setupRes as { output: HouseSetupResponse }).output;
+  kitchenRoomId = setup.rooms.find((r) => r.name === 'Kitchen')!.id;
+  bedroomRoomId = setup.rooms.find((r) => r.name === 'Bedroom')!.id;
+
+  // Wait for HA live socket to seed initial states.
+  await waitFor(() => svc.ha.rawStateOf(setup.sources[0]!.id, 'light.kitchen_ceiling'));
+
+  const devsRes = await owner.request('house.devices', {
+    params: B,
+    query: { limit: 60 },
+  });
+  const devs = (devsRes as { output: { devices: Array<{ id: string; name: string; roomId: string | null }> } })
+    .output.devices;
+  const findDev = (name: string) => devs.find((d) => d.name === name)!.id;
+  kitchenLightDevId = findDev('Kitchen ceiling');
+  kitchenBlindDevId = findDev('Kitchen blind');
+  kitchenLockDevId = findDev('Back door lock');
+  kitchenGarageDevId = findDev('Side garage door');
+  kitchenSwitchDevId = findDev('Coffee plug');
+  bedroomLightDevId = findDev('Bedroom lamp');
+  frontCamDevId = findDev('Front door camera');
+  gardenCamDevId = findDev('Garden camera');
+
+  const capOf = async (deviceId: string) => {
+    const d = await owner.request('house.device', {
+      params: { ...B, deviceId },
+    });
+    return (d as { output: { device: { capabilities: Array<{ id: string }> } } }).output.device.capabilities[0]!
+      .id;
+  };
+  kitchenLightCapId = await capOf(kitchenLightDevId);
+  kitchenBlindCapId = await capOf(kitchenBlindDevId);
+  kitchenLockCapId = await capOf(kitchenLockDevId);
+  kitchenGarageCapId = await capOf(kitchenGarageDevId);
+  kitchenSwitchCapId = await capOf(kitchenSwitchDevId);
+  bedroomLightCapId = await capOf(bedroomLightDevId);
+
+  testScenes = [
+    {
+      id: 'hsc_kitchen_cozy',
+      name: 'Kitchen cozy',
+      roomId: kitchenRoomId,
+      seenWith: 'see',
+      actedWith: 'use',
+      actions: [
+        { deviceId: kitchenLightDevId, capabilityId: kitchenLightCapId, action: { kind: 'turn_on', brightness: 50 } },
+        { deviceId: kitchenBlindDevId, capabilityId: kitchenBlindCapId, action: { kind: 'set_cover', command: 'close' } },
+      ],
+    },
+    {
+      id: 'hsc_kitchen_unsafe_lock',
+      name: 'Lockup',
+      roomId: kitchenRoomId,
+      seenWith: 'see',
+      actedWith: 'use',
+      actions: [
+        { deviceId: kitchenLightDevId, capabilityId: kitchenLightCapId, action: { kind: 'turn_off' } },
+        { deviceId: kitchenLockDevId, capabilityId: kitchenLockCapId, action: { kind: 'door', command: 'lock' } },
+      ],
+    },
+    {
+      id: 'hsc_cross_room',
+      name: 'All lights off',
+      roomId: null,
+      seenWith: 'see',
+      actedWith: 'use',
+      actions: [
+        { deviceId: kitchenLightDevId, capabilityId: kitchenLightCapId, action: { kind: 'turn_off' } },
+        { deviceId: bedroomLightDevId, capabilityId: bedroomLightCapId, action: { kind: 'turn_off' } },
+      ],
+    },
+    {
+      id: 'hsc_opaque_ha',
+      name: 'Opaque external scene',
+      roomId: kitchenRoomId,
+      seenWith: 'see',
+      actedWith: 'use',
+    },
+  ];
+
+  await owner.close();
+});
+
+afterAll(async () => {
+  useImageFetcherForTests(m.t.services, null);
+  closeHouseService(m.t.services);
+  haLivePoolFor(m.t.services).close();
+  await mockHa.close();
+});
+
+async function enrollRoomScreen(
+  owner: Awaited<ReturnType<typeof m.client>>,
+  seed: string,
+  opts: { name: string; roomId: string; cameraDeviceId?: string | null },
+) {
+  const tabletId = testIdentity(seed);
+  const waiting = await m.client(tabletId);
+  const reqRes = await waiting.request('enroll.display.request', {
+    endpoint: { label: 'Safari on Wall iPad', platform: 'web' },
+  });
+  expect(reqRes.t).toBe('result');
+  const req = (reqRes as { output: { requestId: string; code: string } }).output;
+
+  const addRes = await owner.request('house.roomScreens.add', {
+    code: req.code,
+    name: opts.name,
+    roomId: opts.roomId,
+    ...(opts.cameraDeviceId !== undefined ? { cameraDeviceId: opts.cameraDeviceId } : {}),
+  });
+  expect(addRes.t).toBe('result');
+  const screen = (addRes as { output: HouseRoomScreen }).output;
+
+  const statusRes = await waiting.request('enroll.display.status', { requestId: req.requestId });
+  expect(statusRes.t).toBe('result');
+  expect((statusRes as { output: unknown }).output).toEqual({
+    state: 'added',
+    screen: { id: screen.id, name: opts.name, kind: 'room', roomId: opts.roomId },
+  });
+  await waiting.close();
+  return { tabletId, screen };
+}
+
+describe('Whombat House room screens (integration)', () => {
+  it('enrolls with a dedicated principal, ignores desk lock, isolates ops/subscriptions, acts signed, serves optional camera, excludes backup credentials, and revokes on remove', async () => {
+    const owner = await m.client(ownerId);
+
+    // 1. Enroll kitchen room screen with optional Front door camera (note: no desk screen service attached!).
+    expect(m.runtime.dispatcher.screens).toBeUndefined();
+    const { tabletId, screen } = await enrollRoomScreen(owner, 'tablet-kitchen-1', {
+      name: 'Kitchen tablet',
+      roomId: kitchenRoomId,
+      cameraDeviceId: frontCamDevId,
+    });
+    expect(screen.roomName).toBe('Kitchen');
+    expect(screen.cameraDeviceId).toBe(frontCamDevId);
+    expect(screen.cameraName).toBe('Front door camera');
+    expect(screen.device).toBe('Wall iPad · Safari');
+
+    // Room screen is listed under house.roomScreens.list, never under endpoints.list.
+    const listRes = await owner.request('house.roomScreens.list', {});
+    expect(listRes.t).toBe('result');
+    const listOut = (listRes as { output: { screens: HouseRoomScreen[]; canAdd: boolean; cameras: Array<{ deviceId: string }> } }).output;
+    expect(listOut.screens.map((s) => s.id)).toEqual([screen.id]);
+    expect(listOut.canAdd).toBe(true);
+    expect(listOut.cameras.map((c) => c.deviceId).sort()).toEqual([frontCamDevId, gardenCamDevId].sort());
+
+    const epListRes = await owner.request('endpoints.list', {});
+    const epPeerIds = (epListRes as { output: { endpoints: Array<{ peerId: string }> } }).output.endpoints.map(
+      (e) => e.peerId,
+    );
+    expect(epPeerIds).not.toContain(tabletId.peerId);
+
+    // DB check: dedicated system principal created with system='room_screen' and revokedAt=null.
+    const [screenDb] = await m.t.services.db
+      .select()
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.id, screen.id));
+    expect(screenDb).toBeDefined();
+    const [screenPrincipal] = await m.t.services.db
+      .select()
+      .from(principals)
+      .where(eq(principals.id, screenDb!.principalId));
+    expect(screenPrincipal).toMatchObject({
+      kind: 'system',
+      system: 'room_screen',
+      name: 'Kitchen tablet',
+      revokedAt: null,
+    });
+    const [screenEndpoint] = await m.t.services.db
+      .select()
+      .from(applianceEndpoints)
+      .where(eq(applianceEndpoints.id, screenDb!.endpointId));
+    expect(screenEndpoint?.enrolledVia).toBe('room_screen');
+
+    // 2. Reconnect as room screen: welcome carries screenKind: 'room' and principal: null.
+    const roomClient = await m.client(tabletId);
+    expect(roomClient.received[0]).toMatchObject({
+      t: 'welcome',
+      channel: 'app',
+      principal: null,
+      screenKind: 'room',
+    });
+    expect((roomClient.received[0] as { version: { minor: number } }).version.minor).toBe(
+      HOUSE_ROOM_SCREENS_MINOR,
+    );
+
+    // 3. Always showing: ignores desk_screens.locked_view='time', returns only Kitchen lights, blinds, safe scene, weather, camera.
+    const stateRes = await roomClient.request('screen.house.state', { size: { width: 1024, height: 768 } });
+    expect(stateRes.t).toBe('result');
+    const state = (stateRes as { output: HouseRoomScreenState }).output;
+    expect(state.screen).toEqual({
+      id: screen.id,
+      name: 'Kitchen tablet',
+      roomId: kitchenRoomId,
+      roomName: 'Kitchen',
+    });
+    expect(state.devices.map((d) => d.id).sort()).toEqual([kitchenLightDevId, kitchenBlindDevId].sort());
+    expect(state.scenes).toEqual([
+      { id: 'hsc_kitchen_cozy', name: 'Kitchen cozy', roomId: kitchenRoomId, actionCount: 2 },
+    ]);
+    expect(state.room).toMatchObject({ id: kitchenRoomId, name: 'Kitchen', temperature: 21 });
+    expect(state.weather?.temp).toBe(16);
+    expect(state.camera?.deviceId).toBe(frontCamDevId);
+    expect(state.camera?.imageRef).toBeTruthy();
+
+    // 4. Op isolation: refuses desk screen ops (unlock/lock/state/image) and app/House ops.
+    for (const op of ['screen.state', 'screen.unlock', 'screen.lock', 'screen.image', 'house.overview', 'house.door', 'house.watch', 'burrows.list']) {
+      const denied = await roomClient.request(op, {});
+      expect(denied, op).toMatchObject({ t: 'error', code: 'unknown_op' });
+    }
+
+    // 5. Optional camera still: succeeds for picked camera, refuses other camera or forged ref.
+    const imgRes = await roomClient.request('screen.house.image', {
+      deviceId: frontCamDevId,
+      ref: state.camera!.imageRef!,
+    });
+    expect(imgRes.t).toBe('result');
+    expect((imgRes as { output: { type: string; data: string } }).output.type).toBe('image/png');
+
+    const wrongCamRes = await roomClient.request('screen.house.image', {
+      deviceId: gardenCamDevId,
+      ref: state.camera!.imageRef!,
+    });
+    expect(wrongCamRes).toMatchObject({ t: 'error', code: 'not_found' });
+
+    // 6. Scoped read-only `house:<burrowId>` subscription: denies burrow/me, delivers live light AND blind updates.
+    roomClient.send({
+      t: 'subscribe',
+      sub: 's1',
+      topics: [`house:${TEST_BURROW_ID}`, `burrow:${TEST_BURROW_ID}`, `me:${IDS.mara}`],
+    });
+    const subRes = await roomClient.waitFor((msg) => msg.t === 'subscribed' && msg.sub === 's1');
+    expect(subRes.t).toBe('subscribed');
+    if (subRes.t !== 'subscribed') throw new Error('expected subscribed');
+    expect(subRes.denied.map((d) => d.topic).sort()).toEqual(
+      [`burrow:${TEST_BURROW_ID}`, `me:${IDS.mara}`].sort(),
+    );
+    expect(subRes.denied.every((d) => d.reason === 'forbidden')).toBe(true);
+
+    // Subscribing automatically watched Kitchen on HA so the blind entity is subscribed live!
+    await waitFor(() => mockHa.watchedEntities().has('cover.kitchen_blind'));
+
+    // Push a live blind position update AND a bedroom light update; room screen sees ONLY Kitchen blind.
+    const beforeEvCount = roomClient.received.length;
+    mockHa.pushState('cover.kitchen_blind', 'open', { current_position: 42 });
+    mockHa.pushState('light.bedroom_lamp', 'off');
+
+    const liveFrame = await waitFor(() => {
+      for (let i = beforeEvCount; i < roomClient.received.length; i++) {
+        const msg = roomClient.received[i] as {
+          t?: string;
+          event?: {
+            type?: string;
+            rooms?: Array<{ id: string }>;
+            doors?: unknown;
+            technical?: unknown;
+            watchedRoom?: { devices: Array<{ id: string; capabilities: Array<{ state: { position?: number | null } }> }> } | null;
+          };
+        };
+        if (msg.t !== 'event' || msg.event?.type !== 'house.update') continue;
+        const blind = msg.event.watchedRoom?.devices.find((d) => d.id === kitchenBlindDevId);
+        if (blind?.capabilities[0]?.state.position === 42) return msg.event;
+      }
+      return undefined;
+    });
+    expect(liveFrame.rooms?.map((r) => r.id)).toEqual([kitchenRoomId]);
+    expect(liveFrame.doors ?? null).toBeNull();
+    expect(liveFrame.technical ?? null).toBeNull();
+    expect(liveFrame.watchedRoom?.devices.some((d) => d.id === bedroomLightDevId)).toBe(false);
+
+    // 7. Signed actions via `screen.house.act` (light + safe scene) and strict refusals.
+    const actLightRes = await roomClient.request('screen.house.act', {
+      kind: 'capability',
+      deviceId: kitchenLightDevId,
+      capabilityId: kitchenLightCapId,
+      action: { kind: 'turn_on', brightness: 80 },
+    });
+    expect(actLightRes.t).toBe('result');
+    const actLight = (actLightRes as { output: HouseRoomScreenActResult }).output;
+    expect(actLight.outcome).toBe('done');
+    expect(actLight.actionIds).toHaveLength(1);
+
+    // Verify action record & Ed25519 signature of event signed by room screen's dedicated principal!
+    const [actionRow] = await m.t.services.db
+      .select()
+      .from(houseActions)
+      .where(eq(houseActions.id, actLight.actionIds[0]!));
+    expect(actionRow).toMatchObject({
+      op: 'screen.house.act',
+      actorId: screenPrincipal!.id,
+      state: 'done',
+    });
+    expect(actionRow?.haContextId).toBeTruthy();
+
+    const [signedEv] = await m.t.services.db
+      .select()
+      .from(events)
+      .where(and(eq(events.actorId, screenPrincipal!.id), eq(events.type, 'house.room_screen_acted')))
+      .orderBy(desc(events.seq))
+      .limit(1);
+    expect(signedEv).toBeDefined();
+    expect(verifyEvent(rowToSignedEvent(signedEv!), screenPrincipal!.publicKey)).toEqual({ ok: true });
+
+    // Owner's room detail attributes "Why it's on" to "Kitchen tablet", while room screen scrubs `cause`.
+    const ownerRoomRes = await owner.request('house.room', {
+      params: { ...B, roomId: kitchenRoomId },
+    });
+    const ownerRoom = (ownerRoomRes as { output: HouseRoomDetail }).output;
+    const ownerLight = ownerRoom.devices.find((d) => d.id === kitchenLightDevId);
+    expect(ownerLight?.capabilities[0]?.state.cause).toMatchObject({
+      kind: 'whombat',
+      byName: 'Kitchen tablet',
+      actionId: actLight.actionIds[0],
+    });
+    const rsAfter = (
+      (await roomClient.request('screen.house.state', {})) as { output: HouseRoomScreenState }
+    ).output;
+    expect(rsAfter.devices.find((d) => d.id === kitchenLightDevId)?.capabilities[0]?.state.cause).toBeUndefined();
+
+    // Safe scene runs both light and blind steps signed as room screen principal.
+    const actSceneRes = await roomClient.request('screen.house.act', {
+      kind: 'scene',
+      sceneId: 'hsc_kitchen_cozy',
+    });
+    expect(actSceneRes.t).toBe('result');
+    expect((actSceneRes as { output: HouseRoomScreenActResult }).output).toMatchObject({
+      outcome: 'done',
+    });
+    expect((actSceneRes as { output: HouseRoomScreenActResult }).output.actionIds).toHaveLength(2);
+
+    // Refusals: other room, lock, garage door, switch, unsafe lock scene, cross-room scene, opaque scene.
+    for (const bad of [
+      { kind: 'capability', deviceId: bedroomLightDevId, capabilityId: bedroomLightCapId, action: { kind: 'toggle' } },
+      { kind: 'capability', deviceId: kitchenGarageDevId, capabilityId: kitchenGarageCapId, action: { kind: 'set_cover', command: 'open' } },
+      { kind: 'capability', deviceId: kitchenSwitchDevId, capabilityId: kitchenSwitchCapId, action: { kind: 'toggle' } },
+      { kind: 'scene', sceneId: 'hsc_kitchen_unsafe_lock' },
+      { kind: 'scene', sceneId: 'hsc_cross_room' },
+      { kind: 'scene', sceneId: 'hsc_opaque_ha' },
+    ]) {
+      const refused = await roomClient.request('screen.house.act', bad);
+      expect(refused, JSON.stringify(bad)).toMatchObject({ t: 'error', code: 'forbidden' });
+    }
+    // Schema itself rejects door action on lock.
+    const doorSchemaRefused = await roomClient.request('screen.house.act', {
+      kind: 'capability',
+      deviceId: kitchenLockDevId,
+      capabilityId: kitchenLockCapId,
+      action: { kind: 'door', command: 'unlock' },
+    });
+    expect(doorSchemaRefused).toMatchObject({ t: 'error', code: 'validation_failed' });
+
+    // 8. Backup file NEVER contains any room screen credentials (endpointId, peerId, publicKey, principalId, secretKeyEnc, screenId).
+    const [burrowRow] = await m.t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+    const [maraRow] = await m.t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+    const made = await makeBackupFile(m.t.services, {
+      id: 'bkf_roomscreen_check',
+      burrow: burrowRow!,
+      maker: maraRow!,
+      makerEmail: maraRow!.email ?? 'mara@example.com',
+      categories: ['settings', 'connections', 'agents', 'messages', 'vault'],
+      password: 'test-backup-password-123',
+      expected: 10,
+      progress: () => {},
+    });
+    const dumped: string[] = [];
+    try {
+      await readBackupBody(made.path, 'test-backup-password-123', {
+        manifest: (raw) => {
+          dumped.push(raw.toString('utf8'));
+        },
+        record: (_kind, rec) => {
+          dumped.push(JSON.stringify(rec));
+        },
+      });
+    } finally {
+      await rm(made.path, { force: true });
+    }
+    const allBackupText = dumped.join('\n');
+    for (const secret of [
+      screen.id,
+      screenDb!.endpointId,
+      screenDb!.principalId,
+      tabletId.peerId,
+      tabletId.publicKey,
+      screenPrincipal!.publicKey,
+      screenPrincipal!.secretKeyEnc,
+    ]) {
+      expect(allBackupText).not.toContain(secret);
+    }
+
+    // 9. Owner renames, moves to Bedroom, and clears camera: updates principal name, emits reset, shifts scope.
+    const beforeResetCount = roomClient.received.length;
+    const updRes = await owner.request('house.roomScreens.update', {
+      screenId: screen.id,
+      name: 'Bedroom wall',
+      roomId: bedroomRoomId,
+      cameraDeviceId: null,
+    });
+    expect(updRes.t).toBe('result');
+    expect((updRes as { output: HouseRoomScreen }).output).toMatchObject({
+      name: 'Bedroom wall',
+      roomId: bedroomRoomId,
+      roomName: 'Bedroom',
+      cameraDeviceId: null,
+      cameraName: null,
+    });
+
+    const [renamedPrincipal] = await m.t.services.db
+      .select({ name: principals.name })
+      .from(principals)
+      .where(eq(principals.id, screenPrincipal!.id));
+    expect(renamedPrincipal?.name).toBe('Bedroom wall');
+
+    await waitFor(() =>
+      roomClient.received
+        .slice(beforeResetCount)
+        .find((msg) => (msg as { t?: string; event?: { type?: string } }).event?.type === 'house.reset'),
+    );
+
+    const movedState = (
+      (await roomClient.request('screen.house.state', {})) as { output: HouseRoomScreenState }
+    ).output;
+    expect(movedState.room?.id).toBe(bedroomRoomId);
+    expect(movedState.devices.map((d) => d.id)).toEqual([bedroomLightDevId]);
+    expect(movedState.camera).toBeNull();
+
+    // Camera still is refused once cleared, kitchen light is now refused, bedroom light is now allowed!
+    expect(
+      await roomClient.request('screen.house.image', {
+        deviceId: frontCamDevId,
+        ref: state.camera!.imageRef!,
+      }),
+    ).toMatchObject({ t: 'error', code: 'not_found' });
+    expect(
+      await roomClient.request('screen.house.act', {
+        kind: 'capability',
+        deviceId: kitchenLightDevId,
+        capabilityId: kitchenLightCapId,
+        action: { kind: 'toggle' },
+      }),
+    ).toMatchObject({ t: 'error', code: 'forbidden' });
+    expect(
+      await roomClient.request('screen.house.act', {
+        kind: 'capability',
+        deviceId: bedroomLightDevId,
+        capabilityId: bedroomLightCapId,
+        action: { kind: 'toggle' },
+      }),
+    ).toMatchObject({ t: 'result', output: { outcome: 'done' } });
+
+    // 10. Remove room screen: immediately closes session, revokes endpoint AND principal, blocks pipeline commit.
+    const remRes = await owner.request('house.roomScreens.remove', { screenId: screen.id });
+    expect(remRes).toMatchObject({ t: 'result', output: { ok: true } });
+
+    await waitFor(() =>
+      roomClient.received.find((msg) => (msg as { t?: string }).t === 'revoked'),
+    );
+
+    const [revokedPrincipal] = await m.t.services.db
+      .select({ revokedAt: principals.revokedAt })
+      .from(principals)
+      .where(eq(principals.id, screenPrincipal!.id));
+    expect(revokedPrincipal?.revokedAt).not.toBeNull();
+
+    const [revokedEp] = await m.t.services.db
+      .select({ revokedAt: applianceEndpoints.revokedAt })
+      .from(applianceEndpoints)
+      .where(eq(applianceEndpoints.id, screenDb!.endpointId));
+    expect(revokedEp?.revokedAt).not.toBeNull();
+
+    // Revoked principal can no longer commit through the pipeline.
+    await expect(
+      m.t.services.pipeline.commit(
+        houseRoomScreenAct,
+        { kind: 'capability', deviceId: bedroomLightDevId, capabilityId: bedroomLightCapId, action: { kind: 'toggle' } },
+        { burrowId: TEST_BURROW_ID, actorId: screenPrincipal!.id },
+      ),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+
+    // Reconnecting with the revoked tablet key fails with `revoked`.
+    await expect(m.client(tabletId)).rejects.toThrow();
+
+    await roomClient.close();
+    await owner.close();
+  });
+
+  it('keeps an enrolled room screen unassigned when its room is deleted and revokes all room screens on house.remove', async () => {
+    const owner = await m.client(ownerId);
+    const { tabletId, screen } = await enrollRoomScreen(owner, 'tablet-temp-room', {
+      name: 'Bedroom tablet',
+      roomId: bedroomRoomId,
+    });
+    const [screenDb] = await m.t.services.db
+      .select()
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.id, screen.id));
+
+    const roomClient = await m.client(tabletId);
+
+    // Delete Bedroom via house.rooms.set (keep Kitchen).
+    const settingsRes = await owner.request('house.settings', { params: B });
+    const settings = (
+      settingsRes as {
+        output: {
+          revision: number;
+          groups: Array<{ id: string; name: string; kind: string; position: number }>;
+          rooms: Array<{ id: string; groupId: string; name: string; icon: string | null; position: number }>;
+        };
+      }
+    ).output;
+    const roomGroups = settings.groups.filter((g) => g.kind === 'rooms');
+    const keptRooms = settings.rooms.filter((r) => r.id !== bedroomRoomId);
+    const roomsSetRes = await owner.request('house.rooms.set', {
+      params: B,
+      body: {
+        revision: settings.revision,
+        groups: roomGroups.map((g) => ({ id: g.id, name: g.name, position: g.position })),
+        rooms: keptRooms.map((r) => ({
+          id: r.id,
+          groupId: r.groupId,
+          name: r.name,
+          icon: r.icon,
+          position: r.position,
+        })),
+      },
+    });
+    expect(roomsSetRes.t).toBe('result');
+
+    // Room screen stays enrolled, shows room: null with empty devices/scenes, and refuses actions with room_not_assigned.
+    const orphanState = (
+      (await roomClient.request('screen.house.state', {})) as { output: HouseRoomScreenState }
+    ).output;
+    expect(orphanState.room).toBeNull();
+    expect(orphanState.screen.roomId).toBeNull();
+    expect(orphanState.devices).toEqual([]);
+    expect(orphanState.scenes).toEqual([]);
+
+    const actUnassigned = await roomClient.request('screen.house.act', {
+      kind: 'capability',
+      deviceId: kitchenLightDevId,
+      capabilityId: kitchenLightCapId,
+      action: { kind: 'toggle' },
+    });
+    expect(actUnassigned).toMatchObject({
+      t: 'error',
+      code: 'conflict',
+      details: { code: 'room_not_assigned' },
+    });
+
+    // Owner reassigns to Kitchen without re-pairing!
+    const reassignRes = await owner.request('house.roomScreens.update', {
+      screenId: screen.id,
+      roomId: kitchenRoomId,
+    });
+    expect(reassignRes.t).toBe('result');
+    const assignedState = (
+      (await roomClient.request('screen.house.state', {})) as { output: HouseRoomScreenState }
+    ).output;
+    expect(assignedState.room?.id).toBe(kitchenRoomId);
+
+    // Removing the entire house revokes the room screen's endpoint AND principal immediately.
+    const rmHouseRes = await owner.request('house.remove', {
+      params: B,
+      body: { name: 'Maple House' },
+    });
+    expect(rmHouseRes.t).toBe('result');
+
+    await waitFor(() => roomClient.received.find((msg) => (msg as { t?: string }).t === 'revoked'));
+    const [revokedPrincipal] = await m.t.services.db
+      .select({ revokedAt: principals.revokedAt })
+      .from(principals)
+      .where(eq(principals.id, screenDb!.principalId));
+    expect(revokedPrincipal?.revokedAt).not.toBeNull();
+
+    const [revokedEp] = await m.t.services.db
+      .select({ revokedAt: applianceEndpoints.revokedAt })
+      .from(applianceEndpoints)
+      .where(eq(applianceEndpoints.id, screenDb!.endpointId));
+    expect(revokedEp?.revokedAt).not.toBeNull();
+
+    await roomClient.close();
+    await owner.close();
+  });
+});
