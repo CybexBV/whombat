@@ -471,13 +471,52 @@ export async function financeNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
   ];
 }
 
+/** Per business, what its Inbox items and its open Finance screens show of the time-driven reminders. */
+interface ReminderSignatures {
+  /** The Inbox items' content (counts, which dates and whether overdue): the Inbox changes only when this does. */
+  inbox: Map<string, string>;
+  /** The same plus the local day while an age shows (“3 days overdue”, “due in 5 days”): To do and Overview. */
+  screens: Map<string, string>;
+}
+
+function reminderSignatures(
+  today: FinanceDate,
+  waiting: readonly { adminId: string; count: number }[],
+  overdue: readonly OverdueSalesGroup[],
+  deadlines: readonly DeadlineReminderGroup[],
+): ReminderSignatures {
+  const parts = new Map<string, string[]>();
+  const aging = new Set<string>();
+  const addPart = (adminId: string, part: string) =>
+    parts.set(adminId, [...(parts.get(adminId) ?? []), part]);
+  for (const w of waiting) addPart(w.adminId, `w:${w.count}`);
+  for (const o of overdue) {
+    addPart(o.adminId, `o:${o.count}`);
+    aging.add(o.adminId);
+  }
+  for (const d of deadlines) {
+    addPart(d.adminId, `d:${d.reminders.map((r) => `${r.kind}:${r.period}:${r.overdue}`).join(';')}`);
+    aging.add(d.adminId);
+  }
+  const inbox = new Map([...parts].map(([id, list]) => [id, list.join('|')] as const));
+  const screens = new Map(
+    [...inbox].map(([id, sig]) => [id, aging.has(id) ? `${sig}@${today}` : sig] as const),
+  );
+  return { inbox, screens };
+}
+
+const changedIds = (prev: ReadonlyMap<string, string>, next: ReadonlyMap<string, string>): string[] =>
+  [...new Set([...prev.keys(), ...next.keys()])].filter((id) => prev.get(id) !== next.get(id)).sort();
+
 /**
- * Hourly round: checks every burrow with Finance enabled and notifies its owner's Inbox and open Finance screens
- * (To do, Overview, Settings) when time-driven Finance reminders change (bank lines crossing 14 days, sales invoices
- * passing their due date, or filing dates entering their reminder window without any command running).
+ * Hourly round: checks every burrow with Finance enabled and tells its owner when time-driven Finance reminders change
+ * (bank lines crossing 14 days, sales invoices passing their due date, filing dates entering their reminder window)
+ * without any command running. The Inbox hears only when its items' content changes; open Finance screens (To do,
+ * Overview, Settings) also hear once per local day while an overdue age or a countdown shows, so a row never keeps
+ * yesterday's “1 day overdue”.
  */
 export function createWaitingReminderRefresher(): (services: Services) => Promise<void> {
-  const lastByBurrow = new Map<string, { sig: string; byAdmin: Map<string, string> }>();
+  const lastByBurrow = new Map<string, ReminderSignatures>();
   return async (services: Services) => {
     const allBurrows = await services.db.select({ id: burrows.id, timeZone: burrows.timeZone }).from(burrows);
     const now = services.clock();
@@ -492,50 +531,36 @@ export function createWaitingReminderRefresher(): (services: Services) => Promis
         overdueSalesGroups(services.db, b.id, today),
         deadlineReminderGroups(services.db, b.id, today),
       ]);
-      const byAdmin = new Map<string, string[]>();
-      const addPart = (adminId: string, part: string) => {
-        const list = byAdmin.get(adminId) ?? [];
-        list.push(part);
-        byAdmin.set(adminId, list);
-      };
-      for (const w of waiting) addPart(w.adminId, `w:${w.count}`);
-      for (const o of overdue) addPart(o.adminId, `o:${o.count}`);
-      for (const d of deadlines) {
-        addPart(d.adminId, `d:${d.reminders.map((r) => `${r.kind}:${r.period}:${r.overdue}`).join(';')}`);
-      }
-      const adminSigs = new Map<string, string>(
-        [...byAdmin.entries()].map(([id, parts]) => [id, parts.join('|')]),
-      );
-      const sig = [...adminSigs.entries()]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([id, s]) => `${id}=${s}`)
-        .join(',');
+      const next = reminderSignatures(today, waiting, overdue, deadlines);
       const prev = lastByBurrow.get(b.id);
-      lastByBurrow.set(b.id, { sig, byAdmin: adminSigs });
-      if (prev !== undefined && prev.sig !== sig) {
-        const owner = await thePerson(services.db, b.id);
-        if (owner) {
-          const allAdminIds = new Set([...prev.byAdmin.keys(), ...adminSigs.keys()]);
-          const changedAdmins = [...allAdminIds].filter((id) => prev.byAdmin.get(id) !== adminSigs.get(id));
-          services.bus.publish({
-            topic: topics.me(owner.id),
-            event: { type: 'home.changed', parts: ['needsYou'] },
-            eventId: null,
-            at: now.toISOString(),
-            outboxId: null,
-          });
-          services.bus.publish({
-            topic: topics.me(owner.id),
-            event: {
-              type: 'finance.changed',
-              administrationId: changedAdmins.length === 1 ? (changedAdmins[0] as never) : null,
-              areas: ['administrations', 'reports'],
-            },
-            eventId: null,
-            at: now.toISOString(),
-            outboxId: null,
-          });
-        }
+      lastByBurrow.set(b.id, next);
+      if (prev === undefined) continue;
+      const inboxChanged = changedIds(prev.inbox, next.inbox);
+      const screensChanged = changedIds(prev.screens, next.screens);
+      if (inboxChanged.length === 0 && screensChanged.length === 0) continue;
+      const owner = await thePerson(services.db, b.id);
+      if (!owner) continue;
+      if (inboxChanged.length > 0) {
+        services.bus.publish({
+          topic: topics.me(owner.id),
+          event: { type: 'home.changed', parts: ['needsYou'] },
+          eventId: null,
+          at: now.toISOString(),
+          outboxId: null,
+        });
+      }
+      if (screensChanged.length > 0) {
+        services.bus.publish({
+          topic: topics.me(owner.id),
+          event: {
+            type: 'finance.changed',
+            administrationId: screensChanged.length === 1 ? (screensChanged[0] as never) : null,
+            areas: ['administrations', 'reports'],
+          },
+          eventId: null,
+          at: now.toISOString(),
+          outboxId: null,
+        });
       }
     }
   };
