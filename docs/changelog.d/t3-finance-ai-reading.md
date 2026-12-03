@@ -1,3 +1,3 @@
-- Finance can now read receipt photos and unreadable PDFs with AI when you turn it on per business in Settings →
-  Finance: pick any of your Whombat’s models (seeing whether it runs on your own network or in the cloud), only that
-  single document is sent, and every AI-filled field stays marked for you to confirm before anything drafts.
+- Finance can read receipt photos and scanned PDFs with AI when you turn it on per business in Settings → Finance:
+  you pick the model and see where your documents go, only that one document is sent, and nothing it read counts until
+  you confirm it. Add receipt on a bank line fills in the receipt for you while you type.

@@ -37,8 +37,8 @@ the web app.
   - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
   - `archive.ts` and `uploads.ts`, and `shelf.ts`: the archive as Files shows it;
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
-  - `ai-reading/`: opt-in per-business AI reading (`models.ts`, `pdf-images.ts`, `turn.ts`, `commands.ts`, `watch.ts`,
-    `routes.ts`);
+  - `ai-reading/`: opt-in per-business AI reading (`models.ts`, `consent.ts`, `scan-read.ts` and `scan-worker.ts`,
+    `turn.ts`, `commands.ts`, `watch.ts`, `routes.ts`);
   - `routing/`: the administrations' facts as routing reads them, and a document's kind;
   - `inbox.ts`: Finance's Inbox items;
   - `todo.ts` and `overview.ts`: To do and each business's figures (served by `routes/todo.ts`);
@@ -1336,35 +1336,57 @@ the item is no longer open for its amount. *For your accountant* lists posted re
 
 From session minor 54 (`FINANCE_AI_READING_MINOR`), each business has an opt-in switch in Settings → Finance
 (`AiReadingSection.tsx`, `finance.aiReadingSet`, owner only, no assistant form, off by default) picking one of the
-box's own models (`claude`, `codex`, or `local`, listed by `finance.aiReadingModels` with where each model runs: local
-network with host, cloud directly, or cloud via an AI gateway). All new fields on the wire are optional and omitted
-below minor 54 (with `'ai'` evidence mapped to `'assistant'`).
+box's own models (`claude`, `codex` or `local`, listed by `finance.aiReadingModels`; providers set up without a model
+list yet come back as `unlisted`). Each model says where it takes a document (`FinanceAiModelWhere`, classified by
+`currentAiRoute`): `local` for a private address on the owner's network, `internet` for a public one, `cloud` for the
+vendor, `gateway` for the AI gateway and vendor, or nothing when Whombat can't reach it. Switching on saves that route
+as what the owner agreed to (`aiReading.where`); switching off keeps the pick and its agreement, and a model picked
+while off is saved unagreed. A saved model that is no longer listed shows as unavailable; one whose route moved asks the
+owner to agree again. All new fields on the wire are optional and omitted below minor 54 (`dossierForMinor`, also for
+`finance.receiptType`'s answer and a 409's dossier), and reads start only while the release gate says the rollback
+target knows them (`financeAiReadingReady`).
 
-**Isolated quiet turn.** When a receipt photo or a PDF the deterministic reader could not read arrives in (or is routed
-to) a business with AI reading on — or when the owner clicks *Read with AI* (`finance.dossiersReadWithAi`) —
-`finance_start_ai_read` records a `finance_ai_reads` row and queues a quiet turn (`trigger: 'finance_read'`) pinned to
-that business's chosen provider and model. If that provider is not ready, the turn is not queued and the dossier records
-`problem: 'provider_not_ready'` without falling back to another provider (`gateway/claim.ts` also blocks cross-provider
-gateway fallback for `finance_read`). Turning the business off cancels its queued reading turns immediately.
+**Starting a read.** When a receipt photo or a PDF the deterministic reader could not read arrives in (or is routed
+to) a business with AI reading on, or the owner clicks *Read with AI* (`finance.dossiersReadWithAi`),
+`finance_start_ai_read` records a `finance_ai_reads` row with the route it may go to and queues a private quiet turn
+(`trigger: 'finance_read'`) pinned to the business's provider and model. A model that isn't ready fails the read
+(`provider_not_ready`); no other model is tried, by the runner (no fallback for `finance_read`) or the gateway (never
+the vendor directly).
 
-The turn's `DispatchContext` carries only that single document — an empty message window, no thread, no notes, no memory
-writes, no past sessions, no vault, no files, no connections — and its runner attachment fetch (`financeReadAttachment`)
-serves only that document's bytes (bypassing the runner's shared file cache) and stops if Finance or the business switch
-turns off. For scanned PDFs without a text layer, `ai-reading/pdf-images.ts` extracts embedded JPEG (`DCTDecode`) and
-`FlateDecode` RGB/Gray bitmap images (up to four pages, capped at 3.5 MiB each) so vision models inspect the scan without
-local OCR. MCP serves only `finance_document_report` and refuses every other tool; on turn end the engine session is
-dropped (`forgetAheadSession`).
+**Consent at every step** (`consent.ts`, `aiReadRefusal`). The turn's context, its attachment fetch
+(`financeReadAttachment`) and its report each check that the read is still the business's choice (on, same model, same
+route) and that the document is still in that business, not private and not put aside; a refusal fails the read
+(`stopped`, `route_changed`) and the turn ends without running. Switching off, another model, another route, a move to
+another business, *Private* or putting the dossier aside stop its queued and running reads (`stopAiReads`).
 
-**Verification and owner confirmation.** `finance_document_report` commits `finance_apply_ai_read`, which runs core's
-`applyFinanceAiReport` (`packages/core/src/finance/ai-reading.ts`): it checks net + VAT = gross, line sums, European VAT
-rates (`rateOf`, shared with `formats/pdf-totals.ts`), receipt VAT bounds and hotel food bounds; marks every filled
-field `evidence.source = 'ai'` without overwriting `person` or `ubl` fields; keeps receipt form suggestions in
-`aiRead.receipt` without writing `dossier.receipt`; and plans with `promote: false`. Both `planDossier` and
-`draftFromDossier` refuse to promote or draft while any unconfirmed AI field exists. The Documents review screen,
-`EditFields` and `ReceiptModal` mark AI-read fields with an AI badge until the owner confirms them via
-`finance.receiptType`, `finance.dossiersUpdateFields` (`confirmAi: true`), or `finance.dossiersAct` (`ready`), which
-flips their evidence to `person` and lets booking draft normally. A minute-interval tidy pass (`finance_tidy_ai_reads`)
-marks ended or timed-out reading turns failed so no dossier stays stuck in `reading`.
+**What the model sees.** The turn's context carries only that one document and an empty window. The runner runs it apart
+(`runsApart`) in an empty scratch folder removed after the turn, without the shared files cache, on the provider's own
+credential and model (`canFallback` is false). Hermes runs it in the `profiles/_finance` profile, emptied before and
+after each read under the profile lock, in assessment mode (all toolsets off, memory off, blank soul and notes, no MCP
+servers, no session to resume); Digger runs it on its ephemeral engine only, outside, with an empty persona, no
+toolsets, browser, search key or Vault, in the same emptied profile. A photo goes as it is when a model can take it
+(JPEG, PNG, WebP or GIF up to 3.75 MB), else the read fails `unsupported_file`. A scanned PDF's page pictures are found
+by `scan-read.ts` in a worker thread (`scan-worker.ts`, memory limits, 20 s, one at a time): it follows the page tree in
+page order with inherited resources, `/Length` held in another object and nested dictionaries; sends JPEGs as they are
+and deflated bitmaps as PNG (predictors undone) within the runtime's image budgets; leaves out pictures under 300 px;
+and sends the PDF itself too when it fits. When it shows fewer pages than the PDF has, the turn and the page say which
+(`coverage`). MCP serves only `finance_document_report`; the engine session is dropped when the turn ends.
+
+**Suggestions, then confirmation.** `finance_document_report` commits `finance_apply_ai_read`, which runs core's
+`applyFinanceAiReport` (`packages/core/src/finance/ai-reading.ts`) and stores the result on `aiRead` only: values for the
+empty fields the page shows and labels (`suggested`, `AI_SUGGESTED_PATHS`), VAT rows while the dossier has none
+(`suggestedVat`, same rates summed), a receipt's form (`receipt`), and the totals check (`totalsCheck`: European rates as
+the PDF reader checks them, a 9%–21% receipt split without a breakdown left alone). The dossier's fields, evidence,
+counterparty, supplier and status stay as they are, so nothing plans, drafts or matches from a suggestion. The document
+page lays the suggestions over the empty fields, marked AI (`withAiShown`); *Confirm fields* (`ready`, from minor 54)
+takes in exactly those values as the owner's, and *Confirm and save* (`finance.dossiersUpdateFields` with `confirmAi`)
+takes the form as saved. A receipt's suggestion is confirmed only in *Type receipt* (`finance.receiptType`): `ready`
+refuses it, and an older app's `ready` drops the suggestions. *Add receipt* on a bank line uploads the photo when picked
+for a business with AI reading on and fills the form in from the reading when it arrives, in the fields not typed in.
+A form that opened with AI's reading sends `aiPrefilled`, and `/finance/receipt-typing` counts those apart
+(`checkedAi`). On the web a HEIC photo, or one over 3.75 MB, goes up as a JPEG of at most 2048 px
+(`financePhotoFile`). A tidy pass each minute (`finance_tidy_ai_reads`) fails reads whose turn ended or ran over
+10 minutes, and every failed read sends `finance.ai_read_failed`.
 
 ## To do and the overview
 
