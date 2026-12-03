@@ -79,9 +79,10 @@ Read before changing anything:
 ## Documentation
 
 - **What’s new is part of the change.** A change people can notice (a new thing, a fix they would see, copy in a new
-  language) adds its line in the same branch, written as the note at the end of `docs/changelog.md` says: in a file of
-  its own, `docs/changelog.d/<branch, each / as ->.md`, which landing on `main` moves into `docs/changelog.md` under
-  that day (`docs/changelog.d/README.md`). The apps' What’s new page and the assistant's note after an update read only
+  language) adds its line in the same branch, written as the note at the end of `docs/changelog.md` says. A pull
+  request writes it in `docs/changelog.md`; a maintainer's branch in a file of its own,
+  `docs/changelog.d/<branch, each / as ->.md`, which landing on `main` moves into `docs/changelog.md` under that day
+  (`docs/changelog.d/README.md`). The apps' What’s new page and the assistant's note after an update read only
   `docs/changelog.md`, built into each release: a line added later reaches nobody who already took the release.
   Refactors, tests and internal tools get no line.
 - `ARCHITECTURE.md` and its pages in `docs/architecture/` describe the present. When you change how something works,
