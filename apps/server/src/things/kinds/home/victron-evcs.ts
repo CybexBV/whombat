@@ -8,7 +8,7 @@ import type { ThingControl } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { badRequest } from '../../../lib/errors';
 import type { Services } from '../../../services';
-import { chargerUnsafe, EVCS_EARTH, EVCS_WELDED } from '../../../victron/controls';
+import { chargerUnsafe, EV_STOPPING_NOTE, EVCS_EARTH, EVCS_WELDED } from '../../../victron/controls';
 import {
   EVCS_FAULTS,
   EVCS_MODES,
@@ -129,7 +129,8 @@ export function evcsControls(r: EvcsReading, buttons: ButtonCtx): ThingControl[]
       id: 'charging',
       label: 'Charging',
       icon: 'plug',
-      state: r.charging ? 'On' : 'Stopped',
+      // Switched off, it lowers its current and opens its contactor a moment later: until then it still draws power.
+      state: r.charging ? 'On' : r.power > 0 ? 'Stopping' : 'Off',
       on: r.charging,
       toggle: btn({
         action: SET,
@@ -356,7 +357,8 @@ export function evcsResult(change: EvcsChange) {
           expect: change.after,
         }
       : undefined;
-  return { message: `${title}.`, title, ...(detail ? { detail } : {}), ...(undo ? { undo } : {}) };
+  const stopping = change.setting === 'charging' && change.value === false ? ` ${EV_STOPPING_NOTE}` : '';
+  return { message: `${title}.${stopping}`, title, ...(detail ? { detail } : {}), ...(undo ? { undo } : {}) };
 }
 
 const evcsSet: KindAction = async ({ services, row }, { target, value, expect }) => {

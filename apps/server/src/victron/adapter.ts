@@ -22,6 +22,7 @@ import {
 import {
   type ControlChange,
   EV_RELAYED_TEXT,
+  EV_STOPPING_NOTE,
   GENERATOR_NO_RUN_TEXT,
   listControls,
   normalValue,
@@ -326,6 +327,8 @@ function evcsWords(c: EvcsChange): Record<string, unknown> {
     before: c.before,
     now: c.after,
     confirmed: true,
+    // The switch is off; the station lowers its current and opens its contactor a moment later.
+    ...(c.setting === 'charging' && c.value === false ? { note: EV_STOPPING_NOTE } : {}),
   };
 }
 

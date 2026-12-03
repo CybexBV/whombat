@@ -58,14 +58,15 @@ describe('the words of a Victron change', () => {
     expect(note?.('victron_set', { control: 'mode', value: 'inverter_only', unit: 227 })).toMatch(
       /battery alone/,
     );
-    // Charger only keeps passing the grid through: the output stays live, only the battery's backup stops.
+    // Charger only passes the grid through only while it takes it in: on the battery now, the output goes dark at once.
     const chargerOnly = note?.('victron_set', {
       control: 'mode',
       value: 'charger_only',
       unit: 227,
       service: 'vebus',
     });
-    expect(chargerOnly).toMatch(/still powers/);
+    expect(chargerOnly).toMatch(/only while/);
+    expect(chargerOnly).toMatch(/right away/);
     expect(chargerOnly).not.toMatch(/until it is switched back on/);
     // A Lynx Smart BMS opens its contactor in standby: whatever runs on the battery can go dark.
     expect(

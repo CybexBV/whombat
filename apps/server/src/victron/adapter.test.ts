@@ -4,7 +4,7 @@ import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../conne
 import { ModbusError } from '../devices/modbus';
 import type { Services } from '../services';
 import { EVCS_ADAPTER, VICTRON_ADAPTER } from './adapter';
-import { GENERATOR_NO_RUN_TEXT, HOLD_MS } from './controls';
+import { EV_STOPPING_NOTE, GENERATOR_NO_RUN_TEXT, HOLD_MS } from './controls';
 import { forgetDevices, keptDevices } from './scan';
 import type { ModbusLink } from './session';
 import type { FakeGx } from './testing/fake-gx';
@@ -348,8 +348,11 @@ describe('the charging station on its own', () => {
     await expect(EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'current', value: 40 })).rejects.toThrow(
       ConnectionArgumentError,
     );
-    await EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'charging', value: false });
+    const stop = json(
+      (await EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'charging', value: false })) as never,
+    );
     expect(words.get(5010)).toBe(0);
+    expect(stop).toMatchObject({ now: false, note: EV_STOPPING_NOTE });
     await EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'mode', value: 'auto' });
     expect(words.get(5009)).toBe(1);
   });

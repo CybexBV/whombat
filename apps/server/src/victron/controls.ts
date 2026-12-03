@@ -140,11 +140,17 @@ export const GENERATOR_REMOTE_OFF_TEXT =
 export const BOTH_INPUTS_NOTE =
   'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
 /**
- * Said before an inverter/charger goes to charger only: it still passes the grid or generator through to its output, so
- * that output stays live; only the battery's backup stops.
+ * Said before an inverter/charger goes to charger only: it passes the grid or generator through only while it takes
+ * them in, so its output may stay live; running on the battery (no supply, or one outside the range it accepts), its
+ * output goes dark at once.
  */
 export const CHARGER_ONLY_NOTE =
-  'The battery no longer backs up what the inverter powers: the grid or generator still powers it, and when they go away it loses power.';
+  'The battery stops backing up what the inverter powers: it keeps power only while the inverter takes in the grid or generator, so if it runs on the battery now, it loses power right away.';
+/**
+ * Said after a charging station's charging is switched off: it lowers its current first and opens its contactor about
+ * two seconds later, so it may still draw power just after.
+ */
+export const EV_STOPPING_NOTE = 'It may draw power for a few more seconds while it stops.';
 /**
  * Said when a stop finds no manual run: the GX's own start conditions (a low battery, a load) may run the generator
  * anyway, and that run isn't the manual one.
@@ -248,8 +254,9 @@ export function controlValueWords(
       return v === 'auto' ? 'On' : v === 'node_red' ? 'Run by Node-RED' : 'Off';
     case 'generator':
       return v ? 'Started by hand' : 'Off';
+    // The start/stop switch, not whether power flows: a charger stopping still draws for a moment.
     case 'ev_charging':
-      return v ? 'On' : 'Stopped';
+      return v ? 'On' : 'Off';
     default:
       if (v === 'none') return 'No limit';
       if (typeof v === 'number') return amountWords(v, c.unit_label ?? '');

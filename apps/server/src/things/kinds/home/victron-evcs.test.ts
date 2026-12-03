@@ -218,5 +218,23 @@ describe('the charging station’s page', () => {
       uncertain: true,
     });
     expect(describeEvcs({ target: 'charging', value: false })?.title).toBe('Turn car charging off');
+    // Switched off, it lowers its current and opens its contactor a moment later: never said as stopped at once.
+    const off = evcsResult({
+      setting: 'charging',
+      serial: 'HQ0000EXAMPLE',
+      before: true,
+      value: false,
+      after: false,
+      taken: true,
+      undoable: true,
+    });
+    expect(off.message).toMatch(/few more seconds/);
+  });
+
+  it('shows charging switched off but still drawing power as stopping', () => {
+    const tile = (over: Partial<EvcsReading>) => evcsControls(reading(over), { row: ROW })[0]?.state;
+    expect(tile({})).toBe('On');
+    expect(tile({ charging: false, power: 2300 })).toBe('Stopping');
+    expect(tile({ charging: false, power: 0 })).toBe('Off');
   });
 });
