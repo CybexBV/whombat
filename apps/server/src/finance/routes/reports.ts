@@ -29,8 +29,12 @@ import {
   toFinanceDifference,
 } from '../reports/comparison';
 import { financeCsv } from '../reports/csv';
+import { icpReport } from '../reports/icp';
+import { icpPackageSection } from '../reports/icp-package';
 import { packageFileName, packagePeriodBounds, streamPeriodPackage } from '../reports/package';
+import { vatThresholdsReport } from '../reports/thresholds';
 import { vatReport } from '../reports/vat';
+import { readsFinanceIcp } from '../views';
 
 const F = api.finance;
 
@@ -54,6 +58,20 @@ export const financeReportRoutes: RouteDef[] = [
   financeRoute(F.reportsVat, async ({ access, services, query, protocolMinor }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     return vatReport(services.db, admin, query.period, query.cursor, protocolMinor);
+  }),
+
+  financeRoute(F.reportsIcp, async ({ access, services, query, protocolMinor }) => {
+    const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
+    return icpReport(services.db, admin, query.period, protocolMinor);
+  }),
+
+  financeRoute(F.reportsThresholds, async ({ access, services, query }) => {
+    const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
+    return vatThresholdsReport(services.db, admin, {
+      ...(query.year !== undefined ? { year: query.year } : {}),
+      ...(query.quarter !== undefined ? { quarter: query.quarter } : {}),
+      today: dayIn(services.clock(), access.burrow.timeZone),
+    });
   }),
 
   financeRoute(F.reportsComparison, async (ctx) => {
@@ -135,7 +153,12 @@ export const financeReportRoutes: RouteDef[] = [
           today,
           access.burrow.timeZone,
           // Pieces the size of one session DATA frame, so none is split in two.
-          { now: services.clock(), signal, pieceBytes: STREAM_DATA_CHUNK_BYTES },
+          {
+            now: services.clock(),
+            signal,
+            pieceBytes: STREAM_DATA_CHUNK_BYTES,
+            extraSections: readsFinanceIcp(protocolMinor) ? [icpPackageSection] : [],
+          },
         ),
       {
         onStart: (stop) => whenFinanceOff(services, burrowId, stop),

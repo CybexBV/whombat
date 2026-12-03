@@ -20,6 +20,7 @@ import {
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
+import { publishHomeChanged } from '../../home/notify';
 import { ApiError, conflict, notFound } from '../../lib/errors';
 import { otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
 import { answerDraftStillFits, isChartBoundAnswerDraft } from '../booking/answers';
@@ -224,6 +225,7 @@ export async function approveAndPost(
     ...(row.dossierId ? (['dossiers'] as const) : []),
     ...(row.bankLineId ? (['bank'] as const) : []),
   ]);
+  if (admin.baseCurrency === 'EUR') publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return { proposal, entryId: posted.entryId, replay: false };
 }
 
@@ -541,7 +543,11 @@ export async function reverseEntry(
   ownerId: string,
 ): Promise<{ entryId: string; reversedEntryId: string; replay: boolean }> {
   const [admin] = await tx
-    .select({ id: financeAdministrations.id, ledgerOfRecord: financeAdministrations.ledgerOfRecord })
+    .select({
+      id: financeAdministrations.id,
+      ledgerOfRecord: financeAdministrations.ledgerOfRecord,
+      baseCurrency: financeAdministrations.baseCurrency,
+    })
     .from(financeAdministrations)
     .where(
       and(
@@ -565,6 +571,7 @@ export async function reverseEntry(
       },
     });
     publishFinanceChanged(ctx, ownerId, admin.id, ['entries', 'reports']);
+    if (admin.baseCurrency === 'EUR') publishHomeChanged(ctx, [ownerId], ['needsYou']);
   }
   return { entryId: done.entryId, reversedEntryId: done.reversedEntryId, replay: done.replay };
 }

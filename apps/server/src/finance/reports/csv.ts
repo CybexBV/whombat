@@ -27,6 +27,7 @@ import {
   formatFiscalYearLabel,
   isDossierItemRef,
   minorToDecimal,
+  periodKind,
   periodRange,
   profitAndLoss,
   rangeIncludesKor,
@@ -43,6 +44,8 @@ import type { AdministrationRow } from '../views';
 import { accountantReport } from './accountant';
 import { generalLedger, inSnapshot, type LedgerPage, trialBalance } from './balances';
 import { compareFigures, comparisonView, storedDifferences } from './comparison';
+import { formatIcpCsv, readIcpReport } from './icp';
+import { formatEuKorCsv, readVatThresholdsReport } from './thresholds';
 import { vatReturnWhole } from './vat';
 
 export type FinanceCsvReport =
@@ -53,7 +56,9 @@ export type FinanceCsvReport =
   | 'open_items'
   | 'vat'
   | 'comparison'
-  | 'accountant';
+  | 'accountant'
+  | 'icp'
+  | 'eu_kor';
 
 export interface CsvQuery {
   report: FinanceCsvReport;
@@ -323,7 +328,7 @@ export function formatAccountantCsv(rep: FinanceAccountantReport, exp: number): 
       null,
       null,
       null,
-      'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+      'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Check the VAT report’s KOR turnover figures and confirm ending KOR from the crossing sale.',
     ]);
   }
   return toCsv([header, ...noteRows, ...rep.items.map((item) => accountantItemCsvRow(item, money))]);
@@ -372,7 +377,7 @@ export function vatFilingReportNote(
     );
     if (effectiveScheme === 'kor') {
       parts.push(
-        'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+        'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Check the VAT report’s KOR turnover figures and confirm ending KOR from the crossing sale.',
       );
     }
   } else if (effectiveScheme === 'changed') {
@@ -381,7 +386,7 @@ export function vatFilingReportNote(
     );
     if (includesKor) {
       parts.push(
-        'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+        'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Check the VAT report’s KOR turnover figures and confirm ending KOR from the crossing sale.',
       );
     }
   } else if (vatFiling === 'unity') {
@@ -594,6 +599,25 @@ async function csvOf(
       return {
         csv: formatAccountantCsv(rep, exp),
         fileName: `finance-for-your-accountant-${range.from}_${range.to}.csv`,
+      };
+    }
+    case 'icp': {
+      const period = needPeriod();
+      const rep = await readIcpReport(db, administration, period);
+      return {
+        csv: formatIcpCsv(rep, exp),
+        fileName: `finance-icp-${period}.csv`,
+      };
+    }
+    case 'eu_kor': {
+      const period = needPeriod();
+      if (periodKind(period) !== 'quarter') {
+        throw badRequest('The EU-KOR turnover report covers one quarter (for example 2026-Q1).');
+      }
+      const rep = await readVatThresholdsReport(db, administration, { quarter: period, today });
+      return {
+        csv: formatEuKorCsv(rep, exp),
+        fileName: `finance-eu-kor-${period}.csv`,
       };
     }
   }

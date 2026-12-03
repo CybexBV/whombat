@@ -108,6 +108,18 @@ export const financeAdministrations = pgTable(
     vatCashScheme: boolean('vat_cash_scheme'),
     /** Roles the owner skipped on the chart setup strip; null until set. */
     skippedRoles: jsonb('skipped_roles').$type<string[]>(),
+    /** ICP filing cadence (`month`, `quarter`, `year`); null uses quarterly until changed or €50,000 goods forces monthly. */
+    icpPeriod: text('icp_period').$type<'month' | 'quarter' | 'year'>(),
+    /** Whether the Belastingdienst granted a written permit for yearly Opgaaf ICP; null treated as false. */
+    icpYearlyPermit: boolean('icp_yearly_permit'),
+    /** Custom filing due date named on the yearly ICP permit (`YYYY-MM-DD`); null uses 31 January of next year. */
+    icpYearlyPermitDue: day('icp_yearly_permit_due'),
+    /** Whether this business takes part in the EU-wide small-business VAT scheme (EU-KOR, since 1 Jan 2025); null treated as false. */
+    euKor: boolean('eu_kor'),
+    /** Other EU member states in which this business applies EU-KOR (ISO codes, excluding `NL`); null treated as []. */
+    euKorCountries: jsonb('eu_kor_countries').$type<string[]>(),
+    /** Whether this business voluntarily opted into foreign EU VAT / OSS for B2C distance sales below €10,000. */
+    distanceSalesOptedForeign: boolean('distance_sales_opted_foreign'),
     status: text('status').$type<'active'>().notNull().default('active'),
     /** Goes up with every change to the administration or its chart of accounts. */
     version: integer('version').notNull().default(1),

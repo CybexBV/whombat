@@ -52,6 +52,10 @@ export const FINANCE = splitPairs({
     { one: '1 payment is waiting for you', other: '{count} payments are waiting for you' },
     { one: 'Er wacht 1 betaling op je', other: 'Er wachten {count} betalingen op je' },
   ],
+  'finance.inbox.vat_threshold': [
+    { one: '1 VAT threshold needs your look', other: '{count} VAT thresholds need your look' },
+    { one: '1 btw-grens vraagt om je blik', other: '{count} btw-grenzen vragen om je blik' },
+  ],
   'finance.inbox.forBusiness': ['For {business}.', 'Voor {business}.'],
   'finance.inbox.whichBusiness': [
     'Whombat can’t tell which business they’re for.',
@@ -239,6 +243,14 @@ export const FINANCE = splitPairs({
   'finance.card.look.vat_credit_note_unknown': [
     'Whombat can’t tell how the credited invoice was booked: check whether this credit note should be gross or with VAT.',
     'Whombat kan niet zien hoe de gecrediteerde factuur is geboekt: check of deze creditnota bruto of met btw moet.',
+  ],
+  'finance.card.look.kor_threshold_crossed.taxed': [
+    'This sale pushes this year’s KOR turnover past {limit}: end KOR from {date} first, then book this taxed sale.',
+    'Deze verkoop brengt je jaaromzet voor de KOR boven {limit}: beëindig eerst de KOR vanaf {date} en boek deze belaste verkoop daarna.',
+  ],
+  'finance.card.look.kor_threshold_crossed.untaxed': [
+    'This sale pushes this year’s KOR turnover past {limit}: this sale itself must be taxed with VAT and KOR ends from {date}.',
+    'Deze verkoop brengt je jaaromzet voor de KOR boven {limit}: deze verkoop zelf moet met btw worden belast en de KOR eindigt vanaf {date}.',
   ],
   'finance.card.reject.title': [
     'Reject a draft booking for {business}',
@@ -454,6 +466,18 @@ export const FINANCE = splitPairs({
   'finance.card.field.fiscalYearStartMonth': ['Fiscal year starts in month', 'Boekjaar begint in maand'],
   'finance.card.field.startDate': ['Books start on', 'Boekhouding begint op'],
   'finance.card.field.vatPeriod': ['VAT return', 'Btw-aangifte'],
+  'finance.card.field.icpPeriod': ['ICP listing cadence', 'Tijdvak Opgaaf ICP'],
+  'finance.card.field.icpYearlyPermit': ['Yearly ICP permit', 'Vergunning jaaropgaaf ICP'],
+  'finance.card.field.icpYearlyPermitDue': ['Yearly ICP permit due date', 'Indiendatum jaaropgaaf ICP'],
+  'finance.card.field.euKor': ['EU-wide KOR (EU-KOR)', 'EU-KOR'],
+  'finance.card.field.euKorCountries': ['EU-KOR countries', 'EU-KOR-landen'],
+  'finance.card.field.distanceSalesOptedForeign': [
+    'Voluntary foreign EU VAT below €10,000',
+    'Vrijwillig buitenlandse EU-btw onder € 10.000',
+  ],
+  'finance.card.period.month': ['Monthly', 'Per maand'],
+  'finance.card.period.quarter': ['Quarterly', 'Per kwartaal'],
+  'finance.card.period.year': ['Yearly', 'Per jaar'],
   'finance.card.field.officialFiler': ['Who files', 'Wie aangifte doet'],
   'finance.card.field.officialFilerNote': ['Filing note', 'Notitie bij de aangifte'],
   'finance.card.field.empty': ['empty', 'leeg'],

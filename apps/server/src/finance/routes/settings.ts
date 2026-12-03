@@ -20,6 +20,7 @@ import {
   financeUpsertBankAccount,
 } from '../commands/settings';
 import { dayIn, monthRange } from '../dates';
+import { stripIcpHistoryFields } from '../icp-settings';
 import { financeRoute } from '../module';
 import { administrationOf, listAccounts, listBankAccounts, listPeriods } from '../reads';
 import { inSnapshot } from '../reports/balances';
@@ -88,6 +89,7 @@ export const financeSettingsRoutes: RouteDef[] = [
       changes: changes.flatMap((c): FinanceAdministrationChange[] => {
         const changed = { ...(c.changed as Record<string, { from: JsonValue; to: JsonValue }>) };
         if (!knowsSchemes) delete changed.vatSchemes;
+        stripIcpHistoryFields(changed, protocolMinor);
         if (Object.keys(changed).length === 0) return [];
         return [
           {

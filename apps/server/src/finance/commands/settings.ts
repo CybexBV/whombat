@@ -83,6 +83,7 @@ import {
 } from '../module';
 import { fiscalYearStart } from '../reports/balances';
 import { allowedTemplateRoles, NEW_RELEASE_B_ROLES, resolveAccountSave, roleVisibleTo } from '../roles';
+import { defaultIcpKorColumns, HOME_REFRESH_ADMIN_FIELDS, resolveIcpKorSettings } from '../icp-settings';
 import {
   loadAdminVatSchemes,
   replaceVatSchemes,
@@ -97,7 +98,7 @@ import {
 } from '../views';
 
 /** The fields of an administration whose change counts from a day: they decide how bookings and returns are made. */
-const DATED_FIELDS = new Set(['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling']);
+const DATED_FIELDS = new Set(['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling', 'icpPeriod', 'icpYearlyPermit', 'euKor', 'distanceSalesOptedForeign']);
 
 const UNTOUCHED_LEGAL_FORMS = new Set(['', 'B.V.', 'Eenmanszaak']);
 
@@ -411,6 +412,7 @@ export const financeCreateAdministration = financeCommand({
         id: newId('financeAdministration'),
         burrowId,
         ...facts,
+        ...defaultIcpKorColumns(facts),
         legalForm,
         formKind,
         vatFiling: resolvedSchemes.vatFiling,
@@ -466,7 +468,7 @@ export const financeUpdateAdministration = financeCommand({
     await checkVersion(tx, row, input.expectedVersion, input.protocolMinor);
     const existingSchemes = await loadAdminVatSchemes(tx, row);
     const { vatSchemes: inputVatSchemes, ...restChanges } = input.changes;
-    const nextChanges = { ...restChanges };
+    const nextChanges = { ...restChanges, ...resolveIcpKorSettings(row, restChanges) };
     // Free-text legalForm rule: untouched default or empty takes the confirmed form's words (cleared for Other).
     if (nextChanges.formKind !== undefined && nextChanges.formKind !== row.formKind) {
       const autoLegalForm = resolveLegalFormForKind(
@@ -621,7 +623,9 @@ export const financeUpdateAdministration = financeCommand({
       },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
-    if (changed.startDate) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    if (Object.keys(changed).some((f) => HOME_REFRESH_ADMIN_FIELDS.has(f))) {
+      publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    }
     return { administration: updated, vatSchemes: finalSchemes, freedAnswerDrafts };
   },
 });

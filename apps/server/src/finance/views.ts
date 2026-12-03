@@ -18,6 +18,7 @@ import type {
   ProposalItemInfo,
   ProposalProblem,
   VatFiling,
+  VatPeriod,
   VatSchemePeriod,
 } from '@whombat/core';
 import { vatFilingFromSchemes } from '@whombat/core/finance';
@@ -25,6 +26,7 @@ import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
+  FINANCE_ICP_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
@@ -59,6 +61,10 @@ export const readsFinanceAnswers = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads dated VAT schemes, Overview scheme notes and minor-43 VAT look/ready notes. */
 export const readsFinanceVatScheme = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_VAT_SCHEME_MINOR;
+
+/** Whether a session at `minor` reads ICP listing, EU-KOR / distance-sales settings, Overview threshold notes and `kor_threshold_crossed`. */
+export const readsFinanceIcp = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ICP_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
@@ -109,14 +115,34 @@ export function filterLookReasonsForMinor(
   const knowsPaysItem = readsFinancePaysItem(protocolMinor);
   const knowsAnswers = readsFinanceAnswers(protocolMinor);
   const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
-  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsVatScheme) return [...reasons];
+  const knowsIcp = readsFinanceIcp(protocolMinor);
+  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsVatScheme && knowsIcp) {
+    return [...reasons];
+  }
   const out: DraftLookReason[] = [];
   let hasVatNoReturns = false;
+  let hasVatSaleInNoReturns = false;
   for (const r of reasons) {
     if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) continue;
     if (!knowsNumberless && r.code === 'pending_twin') continue;
     if (!knowsForms && (RELEASE_B_LOOK_REASONS.has(r.code) || VAT_SCHEME_LOOK_REASONS.has(r.code))) continue;
     if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) continue;
+    // Older apps know no words for a KOR threshold crossing: taxed sales fall back to `vat_sale_in_no_returns` /
+    // `vat_no_returns`; untaxed crossing sales are omitted while *Book all* still skips them.
+    if (!knowsIcp && r.code === 'kor_threshold_crossed') {
+      if (r.taxed) {
+        if (knowsVatScheme) {
+          if (!hasVatSaleInNoReturns) {
+            out.push({ code: 'vat_sale_in_no_returns', vatScheme: 'kor' });
+            hasVatSaleInNoReturns = true;
+          }
+        } else if (knowsForms && !hasVatNoReturns) {
+          out.push({ code: 'vat_no_returns', vatFiling: 'kor' });
+          hasVatNoReturns = true;
+        }
+      }
+      continue;
+    }
     // Older apps know no words for a full-amount draft on a standard VAT day: *Book all* still skips it.
     if (!knowsVatScheme && r.code === 'vat_gross_in_returns') continue;
     if (!knowsVatScheme && VAT_SCHEME_LOOK_REASONS.has(r.code)) {
@@ -127,6 +153,7 @@ export function filterLookReasonsForMinor(
       continue;
     }
     if (r.code === 'vat_no_returns') hasVatNoReturns = true;
+    if (r.code === 'vat_sale_in_no_returns') hasVatSaleInNoReturns = true;
     out.push(r);
   }
   return out;
@@ -187,6 +214,16 @@ export function toFinanceAdministration(
       : {}),
     ...(readsFinanceVatScheme(protocolMinor) && vatSchemes !== undefined
       ? { vatSchemes: [...vatSchemes] }
+      : {}),
+    ...(readsFinanceIcp(protocolMinor)
+      ? {
+          icpPeriod: (row.icpPeriod as VatPeriod | null) ?? null,
+          icpYearlyPermit: row.icpYearlyPermit ?? false,
+          icpYearlyPermitDue: row.icpYearlyPermitDue ?? null,
+          euKor: row.euKor ?? false,
+          euKorCountries: row.euKorCountries ?? [],
+          distanceSalesOptedForeign: row.distanceSalesOptedForeign ?? false,
+        }
       : {}),
     version: row.version,
     createdAt: row.createdAt.toISOString(),

@@ -325,6 +325,15 @@ function lookCardLine(reason: DraftLookReason, t: Words): string[] {
             : 'finance.card.look.vat_credit_note_unknown',
         ),
       ];
+    case 'kor_threshold_crossed':
+      return [
+        t(
+          reason.taxed
+            ? 'finance.card.look.kor_threshold_crossed.taxed'
+            : 'finance.card.look.kor_threshold_crossed.untaxed',
+          { limit: cardMoney(reason.limit, 'EUR'), date: reason.effectiveFrom },
+        ),
+      ];
     default:
       return [];
   }
@@ -711,6 +720,12 @@ const FIELD_LABELS = [
   'fiscalYearStartMonth',
   'startDate',
   'vatPeriod',
+  'icpPeriod',
+  'icpYearlyPermit',
+  'icpYearlyPermitDue',
+  'euKor',
+  'euKorCountries',
+  'distanceSalesOptedForeign',
   'officialFiler',
   'officialFilerNote',
 ] as const;
@@ -754,8 +769,23 @@ function fieldValue(
       });
     return formatted.length > 0 ? formatted.join(', ') : t('finance.card.field.empty');
   }
-  if (field === 'vatCashScheme' && typeof value === 'boolean') {
+  if (
+    (field === 'vatCashScheme' ||
+      field === 'icpYearlyPermit' ||
+      field === 'euKor' ||
+      field === 'distanceSalesOptedForeign') &&
+    typeof value === 'boolean'
+  ) {
     return t(value ? 'finance.card.yes' : 'finance.card.no');
+  }
+  if (field === 'icpPeriod' && typeof value === 'string') {
+    return t(`finance.card.period.${value}` as ServerMessageKey);
+  }
+  if (field === 'icpYearlyPermitDue' && typeof value === 'string') {
+    return cardDay(value, locale);
+  }
+  if (field === 'euKorCountries' && Array.isArray(value)) {
+    return value.length > 0 ? value.join(', ') : t('finance.card.field.empty');
   }
   return plain(value, t);
 }

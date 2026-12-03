@@ -15,6 +15,7 @@ import {
   QuestionReason as Reasons,
   topics,
 } from '@whombat/core';
+import { unaddressedExceededThresholdCount } from '@whombat/core/finance';
 import { FINANCE_ANSWERS_MINOR, FINANCE_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
 import { and, count, eq, gte, inArray, min, sql } from 'drizzle-orm';
 import {
@@ -30,12 +31,17 @@ import { registerAnswerOnly, registerNeedsYouSource, type SourceCtx, sourceLocal
 import { type ServerMessageKey, tpServer, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
+import { dayIn } from './dates';
 import { financeEnabled } from './module';
+import { overviewThresholdsForAdmins } from './reports/thresholds';
+import { loadVatSchemes } from './vat-schemes';
 
-/** The Inbox ref kind of Finance's items (`finance`, id `<administration id | staging>:<reason>` or `<adminId>:waiting_lines`). */
+/** The Inbox ref kind of Finance's items (`finance`, id `<administration id | staging>:<reason>`, `<adminId>:waiting_lines` or `<adminId>:vat_threshold`). */
 export const FINANCE_REF_KIND = 'finance';
 /** Suffix of the 14-day waiting bank-line reminder's ref id (`<adminId>:waiting_lines`). */
 export const WAITING_LINES_SUFFIX = ':waiting_lines';
+/** Suffix of the exceeded VAT threshold alert's ref id (`<adminId>:vat_threshold`). */
+export const VAT_THRESHOLD_SUFFIX = ':vat_threshold';
 /** Days a bank line must wait (from `greatest(coalesce(waitingSince, createdAt), c1At)`) before joining the reminder. */
 export const WAITING_REMINDER_DAYS = 14;
 const WAITING_REMINDER_MS = WAITING_REMINDER_DAYS * 86_400_000;
@@ -53,6 +59,11 @@ export function financeWaitingHref(adminId: string): string {
 /** What a waiting-lines reminder opens on apps from minor 30 below minor 40: the Bank tab for that business. */
 export function financeBankHref(adminId: string): string {
   return `/finance/bank?admin=${adminId}`;
+}
+
+/** What a VAT threshold alert opens: Finance Overview for that business (no amounts in Inbox). */
+export function financeOverviewHref(adminId: string): string {
+  return `/finance?admin=${adminId}`;
 }
 
 /** The same page on an app from before To do, which has the Questions page instead. */
@@ -219,20 +230,82 @@ export async function waitingLineGroups(
     .sort((a, b) => a.since.getTime() - b.since.getTime() || a.adminId.localeCompare(b.adminId));
 }
 
+/** Exceeded & unaddressed VAT thresholds of one EUR business (count only; never amounts, FIN-04). */
+export interface VatThresholdGroup {
+  adminId: string;
+  business: string;
+  count: number;
+  since: Date;
+}
+
+/** The Inbox item for one business's exceeded VAT thresholds (pure, count only — zero amounts). */
+export function financeVatThresholdInboxItem(group: VatThresholdGroup, locale?: string | null): NeedsYouItem {
+  const href = financeOverviewHref(group.adminId);
+  return {
+    id: `finance:${group.adminId}:vat_threshold`,
+    ref: { kind: FINANCE_REF_KIND, id: `${group.adminId}:vat_threshold` },
+    kind: 'alert',
+    severity: 'info',
+    nature: 'you',
+    title: tpServer(locale, 'finance.inbox.vat_threshold', group.count),
+    body: tServer(locale, 'finance.inbox.forBusiness', { business: group.business }),
+    at: group.since.toISOString(),
+    actions: [
+      { id: 'open', label: tServer(locale, 'finance.inbox.open'), style: 'primary', kind: 'open', href },
+    ],
+    href,
+  };
+}
+
+/** Counts exceeded, still-unaddressed VAT thresholds per EUR business (for Finance's Inbox alert, count only). */
+export async function vatThresholdGroups(
+  db: SourceCtx['db'],
+  burrowId: string,
+  now: Date,
+): Promise<VatThresholdGroup[]> {
+  const [burrowRow, admins] = await Promise.all([
+    db.select({ timeZone: burrows.timeZone }).from(burrows).where(eq(burrows.id, burrowId)).limit(1),
+    db
+      .select()
+      .from(financeAdministrations)
+      .where(and(eq(financeAdministrations.burrowId, burrowId), eq(financeAdministrations.baseCurrency, 'EUR'))),
+  ]);
+  if (admins.length === 0) return [];
+  const today = dayIn(now, burrowRow[0]?.timeZone ?? 'Europe/Amsterdam');
+  const schemesByAdmin = await loadVatSchemes(db, admins);
+  const thresholdsByAdmin = await overviewThresholdsForAdmins(db, admins, schemesByAdmin, today);
+  const groups: VatThresholdGroup[] = [];
+  for (const admin of admins) {
+    const notes = thresholdsByAdmin.get(admin.id);
+    if (!notes || notes.length === 0) continue;
+    const n = unaddressedExceededThresholdCount(notes);
+    if (n <= 0) continue;
+    const crossingDays = notes
+      .flatMap((item) => (item.status === 'exceeded' && item.crossingDay ? [item.crossingDay] : []))
+      .sort();
+    const earliestDay = crossingDays[0];
+    const since = earliestDay ? new Date(`${earliestDay}T00:00:00Z`) : admin.updatedAt;
+    groups.push({ adminId: admin.id, business: admin.name, count: n, since });
+  }
+  return groups.sort((a, b) => a.since.getTime() - b.since.getTime() || a.adminId.localeCompare(b.adminId));
+}
+
 /** Finance's items for the person reading the Inbox: the owner's, while Finance is on. */
 export async function financeNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
   const owner = await thePerson(ctx.db, ctx.burrowId);
   if (!owner || owner.id !== ctx.personId) return [];
   if (!(await financeEnabled(ctx.db, ctx.burrowId))) return [];
-  const [groups, waiting] = await Promise.all([
+  const [groups, waiting, thresholds] = await Promise.all([
     questionGroups(ctx.db, ctx.burrowId),
     waitingLineGroups(ctx.db, ctx.burrowId, ctx.now),
+    vatThresholdGroups(ctx.db, ctx.burrowId, ctx.now),
   ]);
-  if (groups.length === 0 && waiting.length === 0) return [];
+  if (groups.length === 0 && waiting.length === 0 && thresholds.length === 0) return [];
   const locale = await sourceLocale(ctx);
   return [
     ...groups.map((g) => financeInboxItem(g, locale)),
     ...waiting.map((w) => financeWaitingInboxItem(w, locale)),
+    ...thresholds.map((t) => financeVatThresholdInboxItem(t, locale)),
   ];
 }
 

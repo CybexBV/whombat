@@ -105,6 +105,7 @@ export interface PeriodPackageSectionContext {
 export interface PeriodPackageSection {
   id: FinancePackageSectionId;
   note?: string;
+  sectionNote?(snapshotData: unknown, ctx: PeriodPackageSectionContext): string | undefined;
   readSnapshot(tx: Db | Tx, ctx: PeriodPackageSectionContext): Promise<unknown>;
   entries(
     snapshotData: unknown,
@@ -877,7 +878,8 @@ export async function* streamPeriodPackage(
     };
     for (const sec of extraSections) {
       const n = countSection(sec.id);
-      sections[sec.id] = { included: n > 0, fileCount: n, ...(sec.note ? { note: sec.note } : {}) };
+      const note = sec.sectionNote?.(snapshot.extraData.get(sec.id), sectionCtx) ?? sec.note;
+      sections[sec.id] = { included: n > 0, fileCount: n, ...(note ? { note } : {}) };
     }
 
     const manifest: FinancePackageManifest = {

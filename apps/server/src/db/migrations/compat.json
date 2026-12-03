@@ -489,6 +489,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): new table finance_vat_schemes storing dated VAT scheme periods (standard, kor, exempt) per business, kept in sync with finance_administrations.vat_filing for the current day. The release before it never reads or writes finance_vat_schemes, and a business without rows or edited on an older runtime reconstructs its periods from vat_filing and finance_admin_changes. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0088_finance_icp_kor": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): six nullable columns on finance_administrations for Dutch ICP cadence and yearly permit (icp_period, icp_yearly_permit, icp_yearly_permit_due), EU-KOR participation and countries (eu_kor, eu_kor_countries) and voluntary foreign distance-sales VAT opt-in (distance_sales_opted_foreign). The release before it reads and writes past them, leaving them null, which this release reads as quarterly ICP without a yearly permit, EU-KOR off and no foreign distance-sales opt-in. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

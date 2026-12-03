@@ -561,6 +561,13 @@
       "when": 1796323912104,
       "tag": "0081_finance_vat_schemes",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796334166359,
+      "tag": "0088_finance_icp_kor",
+      "breakpoints": true
     }
   ]
 }

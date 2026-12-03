@@ -5,7 +5,13 @@
  * in), the result of the fiscal year so far beside the same days a year earlier, the VAT of the period that holds today
  * and what is owed both ways. Reads only.
  */
-import type { FinanceBusinessFigures, FinanceOwed, VatFiling, VatSchemePeriod } from '@whombat/core';
+import type {
+  FinanceBusinessFigures,
+  FinanceOwed,
+  OverviewThresholdNote,
+  VatFiling,
+  VatSchemePeriod,
+} from '@whombat/core';
 import {
   dateOf,
   isCalendarDate,
@@ -26,6 +32,7 @@ import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
 import { overviewResultNotes } from './booking/suspense-clearing';
 import { accountMovements, exact, fiscalYearStart, toRow } from './reports/balances';
+import { overviewThresholdsForAdmins } from './reports/thresholds';
 import { vatReport } from './reports/vat';
 import { latestStatements, statementViews } from './routes/bank';
 import { loadVatSchemes } from './vat-schemes';
@@ -33,6 +40,7 @@ import {
   type AdministrationRow,
   readsFinanceAnswers,
   readsFinanceForms,
+  readsFinanceIcp,
   readsFinanceVatScheme,
 } from './views';
 
@@ -109,6 +117,7 @@ async function figuresOf(
   today: string,
   open: readonly OpenItemRow[],
   schemes: readonly VatSchemePeriod[],
+  thresholds: readonly OverviewThresholdNote[] | undefined,
   protocolMinor?: number,
 ): Promise<FinanceBusinessFigures> {
   // The fiscal year that holds today, from its first day or the books' first day when that is later.
@@ -181,6 +190,7 @@ async function figuresOf(
         (i) => i.administrationId === admin.id && i.side === 'payable' && i.documentKind !== 'receipt',
       ),
     ),
+    ...(thresholds && thresholds.length > 0 ? { thresholds: [...thresholds] } : {}),
   };
 }
 
@@ -213,10 +223,22 @@ export async function financeOverview(
     ),
     loadVatSchemes(db, admins),
   ]);
+  const thresholdsByAdmin = readsFinanceIcp(protocolMinor)
+    ? await overviewThresholdsForAdmins(db, admins, schemesByAdmin, today)
+    : new Map<string, OverviewThresholdNote[]>();
   const businesses: FinanceBusinessFigures[] = [];
   for (const admin of admins)
     businesses.push(
-      await figuresOf(db, burrowId, admin, today, open, schemesByAdmin.get(admin.id) ?? [], protocolMinor),
+      await figuresOf(
+        db,
+        burrowId,
+        admin,
+        today,
+        open,
+        schemesByAdmin.get(admin.id) ?? [],
+        thresholdsByAdmin.get(admin.id),
+        protocolMinor,
+      ),
     );
   return { businesses };
 }
