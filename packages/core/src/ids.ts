@@ -189,6 +189,7 @@ export const ID_PREFIXES = {
   houseAction: 'hac',
   housePersonMap: 'hpm',
   houseMove: 'hmv',
+  houseBridgeHidden: 'hbh',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

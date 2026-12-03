@@ -422,6 +422,21 @@ export const AUTOMATION_VIEWS = splitPairs({
   'houseStep.didTurnOff': ['Turned off {device}', '{device} uitgezet'],
   'houseStep.didControl': ['Controlled {device}', '{device} bediend'],
   'houseStep.detail': ['In House, without AI', 'In Huis, zonder AI'],
+  'houseStep.try': [
+    'This is a try, so {device} was left as it is.',
+    'Dit is een proefrun, dus {device} bleef zoals het was.',
+  ],
+  'houseStep.gone': ['{device} isn’t in House any more.', '{device} staat niet meer in Huis.'],
+  'houseStep.notAnswering': ['{device} didn’t answer.', '{device} reageerde niet.'],
+  'houseStep.ownerOnly': [
+    'Only the owner’s automations switch devices in House.',
+    'Alleen automatiseringen van de eigenaar schakelen apparaten in Huis.',
+  ],
+  'houseStep.notConfirmed': [
+    '{device} didn’t confirm it switched.',
+    '{device} heeft niet bevestigd dat het is geschakeld.',
+  ],
+  'houseStep.failed': ['Couldn’t switch {device}.', 'Kon {device} niet schakelen.'],
 
   // A UniFi Protect trigger
   'protectWhen.camera': ['a camera', 'een camera'],

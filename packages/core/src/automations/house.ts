@@ -105,6 +105,28 @@ export function houseStepDoneText(
   return tr.t('houseStep.didControl', { device });
 }
 
+/** Why a house step didn't switch its device: a try, the device left House, it didn't answer or confirm, the publisher. */
+export type HouseStepProblem = 'try' | 'gone' | 'not_answering' | 'owner_only' | 'not_confirmed' | 'failed';
+
+const PROBLEM_KEYS = {
+  try: 'houseStep.try',
+  gone: 'houseStep.gone',
+  not_answering: 'houseStep.notAnswering',
+  owner_only: 'houseStep.ownerOnly',
+  not_confirmed: 'houseStep.notConfirmed',
+  failed: 'houseStep.failed',
+} as const;
+
+/** “Living room lamp didn’t answer.”: the run page's line for a house step that didn't switch. */
+export function houseStepProblemText(
+  problem: HouseStepProblem,
+  step: Pick<HouseStep, 'deviceName'>,
+  locale?: string | null,
+): string {
+  const tr = coreTranslator(locale);
+  return tr.t(PROBLEM_KEYS[problem], { device: step.deviceName ?? tr.t('houseWhen.aDevice') });
+}
+
 /** Under the plan card's line of a house step. */
 export function houseStepDetail(locale?: string | null): string {
   return coreTranslator(locale).t('houseStep.detail');

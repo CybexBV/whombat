@@ -68,6 +68,7 @@ export const HOUSE_MOVE_BLOCK_CODES = [
   'move_already_in_progress',
   'device_already_moved',
   'no_devices_to_move',
+  'release_gate_closed',
 ] as const;
 export const HouseMoveBlockCode = z.enum(HOUSE_MOVE_BLOCK_CODES);
 export type HouseMoveBlockCode = z.infer<typeof HouseMoveBlockCode>;

@@ -172,7 +172,12 @@ describe('Whombat House protocol surface (minor 42)', () => {
       expect(assistantSetting(op), op).toEqual({ access: 'none' });
     }
 
-    for (const op of ['house.move.matches', 'house.move.preview', 'house.move.list', 'house.move.get'] as const) {
+    for (const op of [
+      'house.move.matches',
+      'house.move.preview',
+      'house.move.list',
+      'house.move.get',
+    ] as const) {
       expect(OPERATION_SAFETY[op], op).toEqual({ destructive: false, retry: 'safe' });
     }
     for (const op of ['house.move.prepare', 'house.move.check'] as const) {

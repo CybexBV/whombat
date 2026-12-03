@@ -275,6 +275,16 @@ export function definitionProblems(def: AutomationDefinition, now = Date.now()):
     def.triggers.some((t) => t.kind === 'home_state' && t.from && t.from.toLowerCase() === t.to.toLowerCase())
   )
     problems.push('triggers: a change of state goes from one state to another.');
+  // The server follows a device's own state for these (what a moved `home_state` trigger read), not one attribute.
+  if (def.triggers.some((t) => t.kind === 'house' && t.trigger.attribute !== undefined))
+    problems.push('triggers: a house trigger follows the device’s own state, without an attribute.');
+  if (
+    def.triggers.some(
+      (t) =>
+        t.kind === 'house' && t.trigger.from && t.trigger.from.toLowerCase() === t.trigger.to.toLowerCase(),
+    )
+  )
+    problems.push('triggers: a change of state goes from one state to another.');
   problems.push(...outsiderDefinitionProblems(def));
   return problems;
 }

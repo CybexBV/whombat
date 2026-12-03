@@ -42,10 +42,10 @@ import {
 } from './direct.js';
 import { findMyTriggerDetail, findMyWhenText } from './findmy.js';
 import { helpdeskTriggerDetail, helpdeskWhenText } from './helpdesk.js';
+import { houseStepDetail, houseStepText, houseTriggerDetail, houseWhenText } from './house.js';
 import { mailTriggerDetail, mailWhenText } from './mail.js';
 import { recipeOf } from './recipes.js';
 import { describeSchedule } from './schedule.js';
-import { houseStepDetail, houseStepText, houseTriggerDetail, houseWhenText } from './house.js';
 import { thingWhenText } from './thing.js';
 import { trackerItemKind } from './validate.js';
 
