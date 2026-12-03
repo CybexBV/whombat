@@ -10,7 +10,7 @@ are stored on it. One box holds up to 50 administrations.
 
 Built: the switch and who may use it, settings, the archive, document uploads and downloads, mail intake, dossiers
 with their routing, questions and Inbox items, imports (opening balances, audit files, bank statements, payroll runs,
-the accountant's VAT return), the ledger and the database's guards, booking proposals and bank matching, the
+the accountant's VAT return), the bank link (the bank's lines through the owner's own Ponto integration), the ledger and the database's guards, booking proposals and bank matching, the
 journal's trail, the reports with the VAT return and the comparison with the accountant, the assistant's tools, the
 web screens, and the archive shown in Files on web and phone. The phone has no other Finance screens: its links open
 the web app.
@@ -20,7 +20,8 @@ the web app.
 - Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits, with quick-answer and accountant-report shapes in
   `finance-answers.ts`) and `packages/core/src/contracts/finance.ts`
   (`api.finance`, one endpoint per operation, To do's and the overview's in `finance-todo.ts`, quick answers and the
-  accountant's list in `finance-answers.ts`, and
+  accountant's list in `finance-answers.ts`, the bank link's in `finance-bank-link.ts` with its shapes in
+  `domain/finance-bank-link.ts`, and
   `FINANCE_ERROR_CODES`). Pure helpers are in `packages/core/src/finance/`, including the chart template
   `chart-template.ts` and quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and current-account
   thresholds). The assistant's tools are in
@@ -52,6 +53,9 @@ the web app.
   - `reports/`: balances, the VAT return, the comparison, the list for the accountant (`accountant.ts`,
     `accountant-checks.ts`) and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
+  - `bank-link/`: the bank link (see The bank link): Ponto's API (`ponto.ts`, `ponto-read.ts`), the provider seam
+    (`provider.ts`), when it reads (`schedule.ts`), which days settle (`settle.ts`, `days.ts`), the archived answers
+    (`envelope.ts`), the reader (`reader.ts`), its commands, views, Inbox items, counts and report;
   - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
 - The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0062_finance`. That migration also adds the
   journal's triggers in hand-written SQL. `0063_finance_dossier_problem` adds a dossier's `problem`.
@@ -67,12 +71,16 @@ the web app.
   `0077_finance_accepted_twin_pairs` records accepted twin pairs for numberless and cross-kind documents.
   `0078_finance_quick_answers` adds nullable `waiting_since` on `finance_bank_lines` and `finance_milestones` (seeding
   `c1_answers`), expand-only at baseline floors.
+  `0090_finance_bank_link` adds the bank links (`finance_bank_links`, with the sealed client ID and secret) and the
+  accounts each gives (`finance_bank_link_accounts`), and a bank line's `provider_tx_id` and `provider_ref`, all
+  expand-only.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
 - The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts`,
-  `financeFixtureAnswers.ts` and `financeFixtureWorld.ts`, and its words in `apps/web/src/i18n/en-finance.ts`,
-  `en-finance-answers.ts`, `nl-finance.ts` and `nl-finance-answers.ts`.
+  `financeFixtureAnswers.ts`, `financeFixtureBankLink.ts` and `financeFixtureWorld.ts`, and its words in
+  `apps/web/src/i18n/en-finance.ts`, `en-finance-answers.ts`, `en-finance-link.ts`, `nl-finance.ts`,
+  `nl-finance-answers.ts` and `nl-finance-link.ts`.
 
 ## The switch and the owner
 
@@ -451,7 +459,8 @@ business (`counts`). `proposalsList` and `entriesList` give their total on the f
 staging) and reason with open questions, staging first, and one waiting-lines reminder (`<administrationId>:waiting_lines`)
 per business that has eligible `new` or `proposed` bank lines (in an open month on or after the books' first day, any
 currency, with no open `paid_by_other` question) waiting more than 14 days since
-`max(coalesce(waiting_since, created_at), c1_answers)`. Each item:
+`max(coalesce(waiting_since, created_at), c1_answers)`, and from minor 53 one bank link item per business whose link
+needs the owner (see The bank link). Each item:
 
 - is an `alert` with fixed words: how many and why, and the business's short name;
 - never shows an amount, a supplier or a number;
@@ -986,6 +995,81 @@ replaces the earlier import of that period, in one chunk. The period must be one
 month, quarter or year as it files) that ends on or after its books' first day, and the books must be in euros
 (`imports/reference-vat.ts`); figures typed in by hand are held to the same. A file that names its period or the VAT id
 it was filed under must name that period and one of the business's VAT ids in it.
+
+## The bank link
+
+From session minor 53 (`FINANCE_BANK_LINK_MINOR`) the bank's lines come in by themselves through the owner's own
+Ponto integration, as statements through the same import path as a CAMT file. The owner links the banks on Ponto's
+site and makes a custom integration there (“AIS only”, so it may only read), then gives the box its client ID and
+secret. Nothing else is registered: no redirect, no client certificate and no public address; the box only calls
+`https://api.myponto.com`.
+
+**Linking.** `finance.bankLinkSave` (`routes/bank-link.ts`) asks Ponto for a token first: credentials Ponto refuses
+are `bank_link_refused`, and a token whose scope holds `pi` (it may start payments) is `bank_link_can_pay`; nothing is
+kept then. Otherwise the client ID and secret are sealed with the link (`provider.ts`, `sealCredentials`, each bound
+to its link and part, as every connection the box signs into is sealed; never in the Vault), the command
+`finance_bank_link_save` stores them, at most 20 links a box, and the reader reads the link at once. The secret never
+comes back: the apps see a link as its provider, the last four characters of its client ID, when it read and reads
+next, what keeps it from reading (`refused`, `can_pay`, `unavailable`) and each account Ponto gives
+(`finance.bankLinks`). Saving with a link's id gives it new credentials. `finance.bankLinkRemove` forgets the link and
+its sealed credentials; what it brought in stays. The box can't revoke on Ponto's site: the screens say how (delete
+the integration under Integrations, or make its secret again).
+
+**The provider seam.** `provider.ts` is the one place that knows who reads the bank: `openReader` gives a reader of
+accounts and lines from the provider and its credentials. Ponto Connect through a Whombat Link add-on reads the same
+data API with a token it holds, so it plugs in there without new screens.
+
+**When it reads.** Ponto fetches from each bank by itself at 02:00, 08:00, 14:00 and 20:00 Brussels time; a fetch
+the box would start needs the person at the bank, so the box never starts one. The reader (`reader.ts`, started by
+`start.ts`) looks every 10 minutes whether a link is due: each link reads 75 minutes after a run plus 0 to 30 minutes
+of its own (a hash of its id), once when it is made and whenever the owner presses *Read now*
+(`finance.bankLinkRead`). When Ponto doesn't answer, it tries again after 30 minutes. A box that was off reads at its
+next slot what it missed. It reads as Finance's own signer (`finance_bank_link_state` and `finance_bank_link_store`
+are on its list in `module.ts`).
+
+**Which days settle.** Ponto looks back four days for lines a bank books late, so a day is settled once Ponto's last
+successful fetch is five days after it (Brussels days; `schedule.ts`, `settledThrough`). For each account whose IBAN
+is one of the businesses' bank accounts (`settle.ts`):
+
+- the feed starts the day after the last statement in the books (a file's or the link's) at its closing; an account
+  without any starts at the business's first day, or Ponto's first line when that is later, at the balance its lines
+  lead back to;
+- only booked lines count; each day with lines is one statement with the fixed reference `ponto:<day>`, its lines in
+  Ponto's execution-date order, each with Ponto's transaction id (`provider_tx_id`) and Ponto's `internalReference`
+  (`provider_ref`), not the bank's reference, since whether it is the bank's `AcctSvcrRef` isn't known yet
+  (`PONTO_REFERENCE_IS_BANKS` in `days.ts`);
+- the closing of the last settled day must be the bank's own figure: its current balance less every line booked after
+  that day, or that less Ponto's pending lines, and which of the two it was is kept. Anything else stores nothing and
+  the account is behind (`balance`);
+- a line in another currency, or with more decimals than the currency has, makes the account behind (`unreadable`);
+- one pass stores at most a chunk's worth of whole days; the reader passes again, at most 20 times a read.
+
+The statements then take the import's way: the preview's guards (`previewStatements` in `bank/camt.ts`) and the
+chunk's under the lock (`applyBankChunk`). Days that overlap a statement imported before in a way the guards can't
+tell apart make the account behind (`overlap`), and so does a statement file over days the link stored. A CAMT file
+for the link's days can join them only once Ponto's reference is known to be the bank's. Each store archives Ponto's
+answers as they came as the statements' original (`envelope.ts`, `whombat-bank-link/1`): a JSON file read again only
+by the link's own reader (`readStored` in `bank/camt.ts`), never by the CAMT reader, which gives the same statements
+line for line. The link's imports are left out of the Imports list.
+
+**Consent and staleness.** Each account carries the date Ponto expects its bank's consent to end. From 15 days before
+(when Ponto emails the owner) it is `ending`, after it `ended`; past it Ponto stops fetching, so what is settled goes
+in and the account is behind (`consent`) until the owner renews it on Ponto's site. A link that can't read, a consent
+that ends or ended, or an account in the books behind for more than a day (`BEHIND_SAYS_AFTER_MS`) needs the owner:
+To do's list carries it from minor 53 on its first page (`bankLinks`, `linkNeeds` in `views.ts`), and the Inbox has one
+owner-only item per business (`finance:<administration id>:bank_link`, opening `/finance/todo?admin=<id>&only=bank`;
+`inbox.ts` in `bank-link/`), with the business's short name and no amount, IBAN or account name. An app below minor 53 gets it without *Open*, with words
+saying to update the app. A link's changes refresh the apps through `finance.changed`'s `bank` area.
+
+**What it counts.** The root socket's `GET /finance/bank-links` shows each link's state, its accounts' state and the
+last store's counts, and per month the lines the link brought, how many are booked, and how many were paid before
+their invoice was booked (`counts.ts`): counts only, never an amount.
+
+**On the web.** Settings → Finance has a Bank link group (`BankLink.tsx`): each link and the accounts it gives with
+where each stands, the disk warning with how to revoke when the disk isn't encrypted, and the dialog that links a bank,
+leading with Ponto's own steps (with Ponto's link that opens the integration form with its name filled in) before the
+two fields. To do shows what a link needs first, in a section of its own; the Bank tab says on each account whether
+it comes in by itself and whether it is behind. The words are in `bankLinkModel.ts`.
 
 ## Booking
 
