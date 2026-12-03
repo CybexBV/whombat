@@ -19,6 +19,7 @@ import {
   HouseSourceDownReason,
 } from '../domain/house.js';
 import {
+  HouseDeviceRemoveOutcome,
   HouseIntegrationId,
   HouseIntegrationSharing,
   HouseNativeFound,
@@ -232,7 +233,10 @@ export const HouseServiceDeviceRemoveParams = z.object({
 });
 export const HouseServiceDeviceRemoveResult = z.object({
   removed: z.boolean(),
+  outcome: HouseDeviceRemoveOutcome,
+  detail: z.string().max(300).nullable(),
 });
+export type HouseServiceDeviceRemoveResult = z.infer<typeof HouseServiceDeviceRemoveResult>;
 export const HouseServiceInstanceToggleResult = z.object({
   instance: HouseServiceInstanceInfo,
 });
@@ -279,6 +283,7 @@ export const HouseServiceExportParams = z.object({
 });
 export const HouseServiceExportResult = z.object({
   path: z.string().min(1),
+  dir: z.string().regex(/^[0-9a-f]{16}$/),
   storeVersion: z.number().int().min(1),
   storeFloor: z.number().int().min(1),
   writtenAt: Timestamp,

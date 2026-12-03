@@ -78,6 +78,15 @@ describe('house service socket contract', () => {
     });
     expect(removeDev.method).toBe('device.remove');
 
+    const confirmRepair = HouseServiceRequest.parse({
+      kind: 'req',
+      id: 'req-4',
+      v: 1,
+      method: 'setup.continue',
+      params: { setupId: 'hst_1', answer: { kind: 'confirm', confirmed: true } },
+    });
+    expect(confirmRepair.method).toBe('setup.continue');
+
     const res = HouseServiceResponse.parse({
       kind: 'res',
       id: 'req-1',

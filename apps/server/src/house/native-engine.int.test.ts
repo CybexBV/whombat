@@ -109,6 +109,11 @@ class FakeHouseSocketServer {
   exportDelayMs = 0;
   acts: RecordedAct[] = [];
   removedDevices: { instanceId: string; deviceKey: string }[] = [];
+  nextDeviceRemoveResult: {
+    removed: boolean;
+    outcome: 'unpaired' | 'forgotten' | 'refused';
+    detail: string | null;
+  } | null = null;
   receivedFiles: { setupId: string; name: string; bytes: Buffer }[] = [];
   foundItems: HouseNativeFound[] = [
     {
@@ -414,6 +419,36 @@ class FakeHouseSocketServer {
                   },
                 },
               },
+              {
+                key: 'gate-1',
+                name: 'Front gate',
+                manufacturer: 'Example',
+                model: 'ESP1',
+                suggestedRoom: 'Living room',
+                capabilities: [
+                  {
+                    key: 'relay1',
+                    kind: 'switch',
+                    name: 'Relay 1',
+                    readOnly: false,
+                    meta: {
+                      deviceClass: null,
+                      unit: null,
+                      min: null,
+                      max: null,
+                      step: null,
+                    },
+                  },
+                ],
+                states: {
+                  relay1: {
+                    available: true,
+                    stale: false,
+                    on: false,
+                    lastChanged: '2026-12-03T10:00:00.000Z',
+                  },
+                },
+              },
             ],
           });
           this.sendOk(socket, req.id, {
@@ -520,11 +555,16 @@ class FakeHouseSocketServer {
           instanceId: req.params.instanceId,
           deviceKey: req.params.deviceKey,
         });
-        const inst = this.instances.get(req.params.instanceId);
-        if (inst) {
-          inst.devices = inst.devices.filter((d) => d.key !== req.params.deviceKey);
+        const override = this.nextDeviceRemoveResult;
+        this.nextDeviceRemoveResult = null;
+        const result = override ?? { removed: true, outcome: 'unpaired' as const, detail: null };
+        if (result.removed) {
+          const inst = this.instances.get(req.params.instanceId);
+          if (inst) {
+            inst.devices = inst.devices.filter((d) => d.key !== req.params.deviceKey);
+          }
         }
-        this.sendOk(socket, req.id, { removed: true });
+        this.sendOk(socket, req.id, result);
         return;
       }
       case 'quarantine': {
@@ -545,6 +585,7 @@ class FakeHouseSocketServer {
         const nowIso = new Date().toISOString();
         this.sendOk(socket, req.id, {
           path: '/tmp/fake-backup',
+          dir: '0123456789abcdef',
           storeVersion: 1,
           storeFloor: 1,
           writtenAt: nowIso,
@@ -761,17 +802,37 @@ describe('Whombat House native engine & session ops', () => {
     const lamp = roomDevs.find((d) => d.name === 'Reading lamp');
     const thermo = roomDevs.find((d) => d.name === 'Hall thermostat');
     const relay = roomDevs.find((d) => d.name === 'Relay 1');
+    const frontGate = roomDevs.find((d) => d.name === 'Front gate');
     expect(lamp).toBeTruthy();
     expect(thermo).toBeTruthy();
     expect(relay).toBeTruthy();
+    expect(frontGate).toBeTruthy();
     expect(relay?.deviceClass).toBe('door');
     expect(relay?.capabilities[0]?.meta.doorKind).toBe('pulse');
+    expect(frontGate?.deviceClass).toBe('door');
+    expect(frontGate?.capabilities[0]?.meta.doorKind).toBe('pulse');
     lampDeviceId = lamp?.id as string;
     lampCapId = lamp?.capabilities[0]?.id as string;
     thermoDeviceId = thermo?.id as string;
     thermoCapId = thermo?.capabilities[0]?.id as string;
     const relayDeviceId = relay?.id as string;
     const relayCapId = relay?.capabilities[0]?.id as string;
+    const gateDeviceId = frontGate?.id as string;
+    const gateCapId = frontGate?.capabilities[0]?.id as string;
+
+    // A native switch "Relay 1" on device "Front gate" (no doorKind/entityId) classifies as a door through deviceName.
+    expect(
+      await owner.request('house.act', {
+        params: B,
+        body: { deviceId: gateDeviceId, capabilityId: gateCapId, action: { kind: 'turn_on' } },
+      }),
+    ).toMatchObject({ t: 'error', code: 'bad_request' });
+    expect(
+      await owner.request('house.door', {
+        params: B,
+        body: { deviceId: gateDeviceId, capabilityId: gateCapId, action: { kind: 'door', command: 'open' } },
+      }),
+    ).toMatchObject({ t: 'result', output: { outcome: 'done' } satisfies Partial<HouseActionResult> });
 
     // A native button with meta.doorKind='pulse' named "Relay 1" is classified as a door: house.act refuses it, house.door sends it.
     const actRelay = await owner.request('house.act', {
@@ -789,12 +850,31 @@ describe('Whombat House native engine & session ops', () => {
       output: { outcome: 'done' } satisfies Partial<HouseActionResult>,
     });
 
-    // Removing one native device via house.devices.set forwards device.remove to @whombat/house.
+    // Removing one native device via house.devices.set forwards device.remove to @whombat/house and surfaces
+    // its outcome (`refused` + detail keeps the device; `unpaired` / `forgotten` deletes it from House).
+    fakeHouse.nextDeviceRemoveResult = {
+      removed: false,
+      outcome: 'refused',
+      detail: 'Remove the Hue bridge instead.',
+    };
+    const rmRefused = await owner.request('house.devices.set', {
+      params: B,
+      body: { deviceId: relayDeviceId, remove: true },
+    });
+    expect(rmRefused, JSON.stringify(rmRefused)).toMatchObject({
+      t: 'result',
+      output: { removed: false, outcome: 'refused', detail: 'Remove the Hue bridge instead.' },
+    });
+
+    fakeHouse.nextDeviceRemoveResult = { removed: true, outcome: 'forgotten', detail: null };
     const rmRelay = await owner.request('house.devices.set', {
       params: B,
       body: { deviceId: relayDeviceId, remove: true },
     });
-    expect(rmRelay, JSON.stringify(rmRelay)).toMatchObject({ t: 'result', output: { removed: true } });
+    expect(rmRelay, JSON.stringify(rmRelay)).toMatchObject({
+      t: 'result',
+      output: { removed: true, outcome: 'forgotten', detail: null },
+    });
     expect(fakeHouse.removedDevices).toContainEqual({ instanceId: hueInstanceId, deviceKey: 'relay-1' });
 
     // Subscribe to live House frames, then act on the lamp -> house service receives act and pushes live state.
@@ -1229,27 +1309,31 @@ describe('Whombat House native engine & session ops', () => {
         maxResponseBytes: 64 * 1024,
       });
       expect(drainRes.status).toBe(200);
-      expect(existsSync(join(backup1, 'house.db'))).toBe(true);
-      expect(existsSync(join(backup1, 'house.key'))).toBe(true);
       expect(existsSync(join(backup1, 'manifest.json'))).toBe(true);
       const exportedManifest = JSON.parse(readFileSync(join(backup1, 'manifest.json'), 'utf8')) as {
         format: string;
+        dir: string;
         storeVersion: number;
         dbSha256: string;
         keySha256: string;
         writtenAt: string;
         checkpointId: string | null;
       };
+      // The appliance's backup reads only the folder the manifest names.
+      expect(exportedManifest.dir).toMatch(/^[0-9a-f]{16}$/);
+      const exported1 = join(backup1, exportedManifest.dir);
+      expect(existsSync(join(exported1, 'house.db'))).toBe(true);
+      expect(existsSync(join(exported1, 'house.key'))).toBe(true);
       expect(exportedManifest.format).toBe('whombat.house-backup/1');
       expect(exportedManifest.checkpointId).toBe('real-bkp-1');
       expect(exportedManifest.dbSha256).toBe(
         createHash('sha256')
-          .update(readFileSync(join(backup1, 'house.db')))
+          .update(readFileSync(join(exported1, 'house.db')))
           .digest('hex'),
       );
       expect(exportedManifest.keySha256).toBe(
         createHash('sha256')
-          .update(readFileSync(join(backup1, 'house.key')))
+          .update(readFileSync(join(exported1, 'house.key')))
           .digest('hex'),
       );
       expect(Number.isNaN(Date.parse(exportedManifest.writtenAt))).toBe(false);
@@ -1272,8 +1356,8 @@ describe('Whombat House native engine & session ops', () => {
       const sock2 = join(realDir, 'house2.sock');
       const key2 = join(realDir, 'house2.key');
       mkdirSync(state2, { recursive: true });
-      copyFileSync(join(backup1, 'house.db'), join(state2, 'house.db'));
-      copyFileSync(join(backup1, 'house.key'), key2);
+      copyFileSync(join(exported1, 'house.db'), join(state2, 'house.db'));
+      copyFileSync(join(exported1, 'house.key'), key2);
 
       m.t.services.maintenance.quarantined = true;
       const child2 = spawn(process.execPath, [bundlePath], {

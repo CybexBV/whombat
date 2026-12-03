@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -185,14 +186,14 @@ describe('HouseStore (node:sqlite)', () => {
     expect(store.isPaused()).toBe(false);
 
     const exported = store.exportBackup(backupDir, 'ck_store_1');
-    expect(existsSync(join(backupDir, 'house.db'))).toBe(true);
-    expect(existsSync(join(backupDir, 'house.key'))).toBe(true);
-    expect(existsSync(join(backupDir, 'manifest.json'))).toBe(true);
-    expect(existsSync(join(backupDir, 'data.tar'))).toBe(false);
-    expect(readFileSync(join(backupDir, 'house.key'))).toEqual(key);
+    expect(exported.dir).toMatch(/^[0-9a-f]{16}$/);
+    const folder = join(backupDir, exported.dir);
+    expect(readdirSync(backupDir).sort()).toEqual([exported.dir, 'manifest.json'].sort());
+    expect(readdirSync(folder).sort()).toEqual(['house.db', 'house.key']);
+    expect(readFileSync(join(folder, 'house.key'))).toEqual(key);
     expect(exported.dbSha256).toBe(
       createHash('sha256')
-        .update(readFileSync(join(backupDir, 'house.db')))
+        .update(readFileSync(join(folder, 'house.db')))
         .digest('hex'),
     );
     expect(exported.keySha256).toBe(createHash('sha256').update(key).digest('hex'));
@@ -204,21 +205,22 @@ describe('HouseStore (node:sqlite)', () => {
     >;
     expect(manifest).toEqual({
       format: 'whombat.house-backup/1',
+      dir: exported.dir,
       storeVersion: store.storeVersion,
       dbSha256: exported.dbSha256,
       keySha256: exported.keySha256,
       writtenAt: exported.writtenAt,
       checkpointId: 'ck_store_1',
     });
-    // No temporary export folder left behind in backupDir.
-    expect(readdirSync(backupDir).sort()).toEqual(['house.db', 'house.key', 'manifest.json']);
+    // RFC 3339 in UTC, as the backup reads it.
+    expect(manifest.writtenAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
     // Live store stays unpaused!
     expect(store.isPaused()).toBe(false);
     store.close();
 
     // Restoring the exported DB + key onto a fresh state folder starts paused until cleared.
-    copyFileSync(join(backupDir, 'house.db'), join(restoreDir, 'house.db'));
-    const restoredKey = loadSealingKey(join(backupDir, 'house.key'));
+    copyFileSync(join(folder, 'house.db'), join(restoreDir, 'house.db'));
+    const restoredKey = loadSealingKey(join(folder, 'house.key'));
     const restored = new HouseStore({ stateDir: restoreDir, sealingKey: restoredKey });
     expect(restored.isPaused()).toBe(true);
     expect(restored.verifyOrBindServiceToken(token)).toEqual({ ok: true, bound: false });
@@ -228,10 +230,10 @@ describe('HouseStore (node:sqlite)', () => {
     });
 
     // Ensure the raw exported SQLite file does not contain the plaintext secret.
-    const exportedRaw = readFileSync(join(backupDir, 'house.db'));
+    const exportedRaw = readFileSync(join(folder, 'house.db'));
     expect(exportedRaw.includes(Buffer.from('"password":"pw"'))).toBe(false);
     // And verify schema_meta in exported DB has journal_mode DELETE (clean single file).
-    const inspect = new DatabaseSync(join(backupDir, 'house.db'), { readOnly: true });
+    const inspect = new DatabaseSync(join(folder, 'house.db'), { readOnly: true });
     const jm = inspect.prepare('PRAGMA journal_mode').get() as { journal_mode: string };
     expect(jm.journal_mode.toLowerCase()).toBe('delete');
     inspect.close();
@@ -323,7 +325,7 @@ describe('HouseStore (node:sqlite)', () => {
 
     // An empty dataDir with no files produces no data.tar and omits dataSha256.
     const emptyExport = store.exportBackup(backupDir, null);
-    expect(existsSync(join(backupDir, 'data.tar'))).toBe(false);
+    expect(existsSync(join(backupDir, emptyExport.dir, 'data.tar'))).toBe(false);
     expect(emptyExport.dataSha256).toBeUndefined();
     const emptyManifest = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as Record<
       string,
@@ -339,7 +341,9 @@ describe('HouseStore (node:sqlite)', () => {
     symlinkSync('/etc/hostname', join(dataDir, 'skip-me-link'));
 
     const exported = store.exportBackup(backupDir, 'ck_data_2');
-    const tarPath = join(backupDir, 'data.tar');
+    const tarPath = join(backupDir, exported.dir, 'data.tar');
+    // The older export's folder went once the manifest named the new one.
+    expect(readdirSync(backupDir).sort()).toEqual([exported.dir, 'manifest.json'].sort());
     expect(existsSync(tarPath)).toBe(true);
     const tarSha = createHash('sha256').update(readFileSync(tarPath)).digest('hex');
     expect(exported.dataSha256).toBe(tarSha);
@@ -350,6 +354,7 @@ describe('HouseStore (node:sqlite)', () => {
     >;
     expect(manifest).toEqual({
       format: 'whombat.house-backup/1',
+      dir: exported.dir,
       storeVersion: store.storeVersion,
       dbSha256: exported.dbSha256,
       keySha256: exported.keySha256,
@@ -369,6 +374,7 @@ describe('HouseStore (node:sqlite)', () => {
     expect(existsSync(dataDir)).toBe(false);
     const afterRemove = store.exportBackup(backupDir, 'ck_data_3');
     expect(existsSync(tarPath)).toBe(false);
+    expect(existsSync(join(backupDir, afterRemove.dir, 'data.tar'))).toBe(false);
     expect(afterRemove.dataSha256).toBeUndefined();
     const afterManifest = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as Record<
       string,
@@ -376,6 +382,78 @@ describe('HouseStore (node:sqlite)', () => {
     >;
     expect('dataSha256' in afterManifest).toBe(false);
     expect(afterManifest.checkpointId).toBe('ck_data_3');
+    store.close();
+  });
+
+  it('keeps the previous export whole when the box loses power between the new folder and the manifest swap', () => {
+    const stateDir = makeDir('house-crash-');
+    const backupDir = makeDir('house-crash-backup-');
+    const snapshotDir = makeDir('house-crash-snapshot-');
+    const key = randomBytes(32);
+    let crashAt: ((exportDir: string) => void) | undefined;
+    const store = new HouseStore({
+      stateDir,
+      sealingKey: key,
+      onExportFolderWritten: (dir) => crashAt?.(dir),
+    });
+    store.createInstance({
+      id: 'hin_a',
+      integration: 'hue',
+      configVersion: 1,
+      config: { host: '192.0.2.30' },
+      title: 'Hue',
+      uniqueKey: 'hue-a',
+    });
+    const first = store.exportBackup(backupDir, 'ck_first');
+
+    // A filesystem snapshot taken at that moment (what the backup's checkpoint sees), then the power cut.
+    let newFolder = '';
+    crashAt = (dir) => {
+      newFolder = dir;
+      cpSync(backupDir, snapshotDir, { recursive: true });
+      throw new Error('power cut');
+    };
+    expect(() => store.exportBackup(backupDir, 'ck_second')).toThrow('power cut');
+
+    // The snapshot holds both folders and a manifest still naming the first export, whole and matching its sums.
+    const seen = JSON.parse(readFileSync(join(snapshotDir, 'manifest.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(seen.dir).toBe(first.dir);
+    expect(seen.checkpointId).toBe('ck_first');
+    expect(readdirSync(snapshotDir)).toContain(basename(newFolder));
+    const sum = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex');
+    expect(sum(join(snapshotDir, first.dir, 'house.db'))).toBe(seen.dbSha256);
+    expect(sum(join(snapshotDir, first.dir, 'house.key'))).toBe(seen.keySha256);
+
+    // A real crash leaves the half-made folder behind; the next export clears it once its own manifest is in.
+    cpSync(join(snapshotDir, basename(newFolder)), newFolder, { recursive: true });
+    writeFileSync(join(backupDir, '.manifest.json.tmp-leftover'), '{}');
+    crashAt = undefined;
+    const third = store.exportBackup(backupDir, 'ck_third');
+    expect(readdirSync(backupDir).sort()).toEqual([third.dir, 'manifest.json'].sort());
+    const now = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as Record<string, unknown>;
+    expect(now.dir).toBe(third.dir);
+    expect(now.checkpointId).toBe('ck_third');
+    store.close();
+  });
+
+  it('persists integration_ports permanently per integration and never reuses a port another integration had', () => {
+    const stateDir = makeDir('house-int-ports-');
+    const key = randomBytes(32);
+    const range = { first: 21001, last: 21004 };
+    const store = new HouseStore({ stateDir, sealingKey: key });
+
+    expect(store.ensureIntegrationPorts('shelly', 1, range)).toEqual([21001]);
+    expect(store.ensureIntegrationPorts('doorbird', 2, range)).toEqual([21002, 21003]);
+    // Lowering doorbird's count to 1 keeps 21003 permanently reserved so no other integration steals it.
+    expect(store.ensureIntegrationPorts('doorbird', 1, range)).toEqual([21002]);
+    expect(store.ensureIntegrationPorts('sonos', 1, range)).toEqual([21004]);
+    // Growing doorbird back to 2 returns its original [21002, 21003] without needing a free port.
+    expect(store.ensureIntegrationPorts('doorbird', 2, range)).toEqual([21002, 21003]);
+    // Range is now exhausted for a fourth integration.
+    expect(() => store.ensureIntegrationPorts('hue', 1, range)).toThrow(/Not enough free listener ports/);
     store.close();
   });
 });

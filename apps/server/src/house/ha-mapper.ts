@@ -635,6 +635,7 @@ export function initialClassForDevice(
       haDomain: cap.meta.haDomain,
       name: cap.name,
       entityId: cap.entityId,
+      deviceName: engine === 'native' ? device.name : null,
       roomName,
       readOnly: cap.readOnly,
       needsCode: cap.meta.needsCode,
