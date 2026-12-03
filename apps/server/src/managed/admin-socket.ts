@@ -51,6 +51,7 @@ import { stepsInFlight } from '../automations/store';
 import { aiClients, clientAdapters, ManagerClients } from '../clients/service';
 import { checkSchema } from '../db/migrate';
 import { dispatches } from '../db/schema/index';
+import { houseServiceFor } from '../house/service';
 import { describeStale } from '../lib/housekeeping';
 import { onePasswordSyncFor } from '../vault/onepassword/sync';
 import { buildInfo } from '../version';
@@ -201,6 +202,18 @@ export class AdminSocket {
           send(res, 409, { error: { code: 'busy', message: 'another drain holds the runtime' } });
           return;
         }
+        if (input.reason === 'backup' || (input.reason === 'update' && input.scope === 'all')) {
+          const exportPromise = houseServiceFor(runtime.services).native.ensureCheckpointExport(
+            input.requestId,
+          );
+          await Promise.race([
+            exportPromise,
+            new Promise<void>((resolve) => {
+              const t = setTimeout(resolve, 250);
+              t.unref?.();
+            }),
+          ]);
+        }
         send(res, 200, await this.drainStatus(input.requestId, input.scope));
         return;
       }
@@ -211,6 +224,7 @@ export class AdminSocket {
           send(res, 409, { error: { code: 'busy', message: 'another drain holds the runtime' } });
           return;
         }
+        houseServiceFor(runtime.services).native.clearCheckpointExport(input.requestId);
         // Approved actions that waited are re-evaluated; the engines pick up the rest on their own ticks.
         void runtime.services.approvals.recover().catch(() => {});
         void runtime.services.automations.tick().catch(() => {});
@@ -412,6 +426,15 @@ export class AdminSocket {
         description: ascii('the 1Password sync is writing a change'),
         since: now.toISOString(),
         estimatedMs: 5_000,
+      });
+    // The house service writes a consistent SQLite backup copy at the same checkpoint as Postgres.
+    if (houseServiceFor(services).native.checkpointExportPending(requestId))
+      blockers.push({
+        kind: 'backup',
+        id: 'house-export',
+        description: 'the house service is writing a backup copy',
+        since: now.toISOString(),
+        estimatedMs: 2_000,
       });
     if (services.maintenance.activeWrites > 0)
       blockers.push({

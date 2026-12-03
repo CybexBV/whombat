@@ -1,15 +1,17 @@
 /**
- * Route handlers for all 14 `api.house.*` endpoints (session minor 42).
+ * Route handlers for all `api.house.*` endpoints (session minor 42 for House, minor 46 for native setup).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
- * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op.
+ * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op;
+ * apps below `HOUSE_NATIVE_MINOR` get `not_found` from `house.native.*` ops.
  */
 import { api } from '@whombat/core';
 import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
-import { protocolKnowsHouse, requireHouseOwner } from './access';
+import { protocolKnowsHouse, protocolKnowsHouseNative, requireHouseOwner } from './access';
 import {
   discoverConnectionsForHouse,
+  discoverNativeInstancesForHouse,
   houseAct,
   houseDevicesSet,
   houseDoor,
@@ -19,6 +21,15 @@ import {
   houseRoomsSet,
   houseSetup,
 } from './commands';
+import {
+  beginHouseNativeSetup,
+  cancelHouseNativeSetup,
+  continueHouseNativeSetup,
+  readHouseNativeFound,
+  readHouseNativeInstances,
+  removeHouseNativeInstance,
+  requireHouseServiceReleaseGate,
+} from './native-setup';
 import {
   readHouseDevice,
   readHouseDevices,
@@ -39,6 +50,7 @@ function detachPreDiscovered(
   for (const s of sources) {
     if (s.engine === 'homeassistant') svc.ha.detachSource(s.sourceId);
     else if (s.engine === 'victron') svc.victron.detachSource(s.sourceId);
+    else if (s.engine === 'native') svc.native.detachSource(s.sourceId);
   }
 }
 
@@ -105,8 +117,18 @@ export const houseRoutes: RouteDef[] = [
   route(api.house.setup, async ({ services, access, body, protocolMinor }) => {
     if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
     await requireHouseOwner(services.db, access);
-    // Pre-discover selected connections outside the burrow write lock.
-    const sources = await discoverConnectionsForHouse(services, access.burrow.id, body.connectionIds);
+    if (body.nativeInstanceIds?.length) {
+      if (!protocolKnowsHouseNative(protocolMinor)) throw notFound('House');
+      await requireHouseServiceReleaseGate(services);
+    }
+    // Pre-discover selected connections and native instances outside the burrow write lock.
+    const [connSources, nativeSources] = await Promise.all([
+      discoverConnectionsForHouse(services, access.burrow.id, body.connectionIds),
+      body.nativeInstanceIds?.length
+        ? discoverNativeInstancesForHouse(services, body.nativeInstanceIds)
+        : Promise.resolve([]),
+    ]);
+    const sources = [...connSources, ...nativeSources];
     try {
       ok(
         await services.pipeline.commit(
@@ -145,9 +167,20 @@ export const houseRoutes: RouteDef[] = [
   route(api.house['rooms.set'], async ({ services, access, body, protocolMinor }) => {
     if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
     await requireHouseOwner(services.db, access);
-    const addSources = body.addConnectionIds?.length
-      ? await discoverConnectionsForHouse(services, access.burrow.id, body.addConnectionIds)
-      : undefined;
+    if (body.addNativeInstanceIds?.length) {
+      if (!protocolKnowsHouseNative(protocolMinor)) throw notFound('House');
+      await requireHouseServiceReleaseGate(services);
+    }
+    const [addedConns, addedNative] = await Promise.all([
+      body.addConnectionIds?.length
+        ? discoverConnectionsForHouse(services, access.burrow.id, body.addConnectionIds)
+        : Promise.resolve([]),
+      body.addNativeInstanceIds?.length
+        ? discoverNativeInstancesForHouse(services, body.addNativeInstanceIds)
+        : Promise.resolve([]),
+    ]);
+    const combinedAdded = [...addedConns, ...addedNative];
+    const addSources = combinedAdded.length > 0 ? combinedAdded : undefined;
     try {
       ok(
         await services.pipeline.commit(
@@ -203,5 +236,29 @@ export const houseRoutes: RouteDef[] = [
         actorId: access.principal.id,
       }),
     );
+  }),
+
+  route(api.house['native.found'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseNativeFound(services, access, query.integration, protocolMinor);
+  }),
+
+  route(api.house['native.setupBegin'], async ({ services, access, body, protocolMinor }) => {
+    return beginHouseNativeSetup(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['native.setupContinue'], async ({ services, access, body, protocolMinor }) => {
+    return continueHouseNativeSetup(services, access, body.setupId, body.answer, protocolMinor);
+  }),
+
+  route(api.house['native.setupCancel'], async ({ services, access, body, protocolMinor }) => {
+    return cancelHouseNativeSetup(services, access, body.setupId, protocolMinor);
+  }),
+
+  route(api.house['native.instances'], async ({ services, access, protocolMinor }) => {
+    return readHouseNativeInstances(services, access, protocolMinor);
+  }),
+
+  route(api.house['native.instanceRemove'], async ({ services, access, body, protocolMinor }) => {
+    return removeHouseNativeInstance(services, access, body.instanceId, protocolMinor);
   }),
 ];

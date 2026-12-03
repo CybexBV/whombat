@@ -277,6 +277,8 @@ export async function readHouseSettings(
       id: s.id,
       engine: s.engine,
       connectionId: s.connectionId,
+      ...(s.nativeInstanceId ? { nativeInstanceId: s.nativeInstanceId } : {}),
+      ...(s.nativeIntegration ? { nativeIntegration: s.nativeIntegration } : {}),
       name: s.name,
       readOnly: s.readOnly,
       temperatureUnit: s.temperatureUnit,

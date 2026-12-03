@@ -37,6 +37,7 @@ import {
 import type { Services } from '../services';
 import type { EngineHealth, HouseEngine } from './engine';
 import { type ExcludedEntityRecord, HomeAssistantBridgeEngine } from './ha-bridge';
+import { NativeHouseEngine } from './native-engine';
 import { VictronHouseEngine, type VictronReader } from './victron-engine';
 
 /** Minimum interval between live `house.update` frames per burrow / session (~1 frame/sec). */
@@ -82,6 +83,7 @@ export class HouseService {
   readonly serverStartId: string = `srv_${randomBytes(6).toString('base64url')}`;
   readonly ha: HomeAssistantBridgeEngine;
   readonly victron: VictronHouseEngine;
+  readonly native: NativeHouseEngine;
 
   /** sessionKey → currently watched room. */
   readonly #watches = new Map<string, WatchEntry>();
@@ -127,6 +129,9 @@ export class HouseService {
       splitGraceMs?: number;
       exclusionRetryMs?: number;
       victronReader?: VictronReader;
+      nativeSocketPath?: string | null;
+      nativeReconnectFirstMs?: number;
+      nativeReconnectMaxMs?: number;
     } = {},
   ) {
     this.#frameThrottleMs = options.frameThrottleMs ?? HOUSE_FRAME_THROTTLE_MS;
@@ -154,6 +159,20 @@ export class HouseService {
       },
     });
     this.victron = new VictronHouseEngine(services, options.victronReader);
+    this.native = new NativeHouseEngine(services, {
+      socketPath: options.nativeSocketPath,
+      reconnectFirstMs: options.nativeReconnectFirstMs,
+      reconnectMaxMs: options.nativeReconnectMaxMs,
+      onStateChanged: (sourceId) => {
+        void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+      },
+      onRegistryChanged: (sourceId) => {
+        this.#triggerSync(sourceId);
+      },
+      onHealthChanged: (sourceId) => {
+        void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+      },
+    });
 
     this.#stopConnLifecycle = onConnectionLifecycle(services, (event) => {
       if (event.type === 'tiers' || this.#closed) return;
@@ -192,6 +211,7 @@ export class HouseService {
   engineFor(kind: string): HouseEngine | null {
     if (kind === 'homeassistant') return this.ha;
     if (kind === 'victron') return this.victron;
+    if (kind === 'native') return this.native;
     return null;
   }
 
@@ -381,11 +401,13 @@ export class HouseService {
         const wasDisconnected = this.#disconnectedSources.delete(src.id);
         void this.victron.refresh(src.id, src.connectionId);
         if (wasDisconnected) this.#triggerSync(src.id);
+      } else if (src.engine === 'native' && src.nativeInstanceId) {
+        this.native.attachSource(src.id, src.nativeInstanceId, src.name);
       }
     }
   }
 
-  /** Detaches all HA/Victron runtime subscriptions for sources belonging to a removed house. */
+  /** Detaches all HA/Victron/native runtime subscriptions for sources belonging to a removed house. */
   async detachBurrowSources(burrowId: string): Promise<void> {
     const sources = await this.services.db
       .select({ id: houseSources.id, engine: houseSources.engine })
@@ -397,6 +419,7 @@ export class HouseService {
       this.#cancelSyncRetry?.(s.id);
       if (s.engine === 'homeassistant') this.ha.detachSource(s.id);
       else if (s.engine === 'victron') this.victron.detachSource(s.id);
+      else if (s.engine === 'native') this.native.detachSource(s.id);
     }
   }
 
@@ -1031,6 +1054,7 @@ export class HouseService {
     this.#disconnectedSources.clear();
     this.ha.close();
     this.victron.close();
+    this.native.close();
   }
 }
 

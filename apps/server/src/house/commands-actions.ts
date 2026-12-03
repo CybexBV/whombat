@@ -416,6 +416,7 @@ async function prepareAndRunHouseAction(
               entityId: rechecked.cap.entityId,
               externalId: rechecked.cap.externalId,
               capabilityKind: rechecked.cap.kind,
+              capabilityMeta: rechecked.cap.meta,
               doorKind: rechecked.classification.doorKind,
               name: rechecked.cap.name,
               action: actionPayload,

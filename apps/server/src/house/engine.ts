@@ -95,6 +95,7 @@ export interface EngineActionRequest {
   entityId: string | null;
   externalId: string;
   capabilityKind: HouseCapabilityKind;
+  capabilityMeta?: HouseCapabilityMeta;
   doorKind: HouseDoorKind | null;
   name: string;
   action: HouseActionCommand;
