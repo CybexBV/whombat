@@ -214,6 +214,17 @@ describe('the year-end checklist', () => {
     await waitFor(() => expect(card.querySelector('[data-year-end-hand="reopen"]')).not.toBeNull());
   });
 
+  it('saves nothing while nothing changed', async () => {
+    const user = userEvent.setup();
+    const { calls } = open(REPORTS);
+    const card = await card2026();
+    expect(saveButton(card).hasAttribute('disabled')).toBe(true);
+    await user.click(saveButton(card));
+    await user.click(choose(card, 'car', 'none'));
+    expect(saveButton(card).hasAttribute('disabled')).toBe(false);
+    expect(saves(calls)).toHaveLength(0);
+  });
+
   it('keeps the owner’s typing when another device saved first, says so, and saves only their change', async () => {
     const user = userEvent.setup();
     const { calls, services } = open(REPORTS);
@@ -371,9 +382,7 @@ describe('the year-end checklist', () => {
     expect(sent(calls, 1).answers).toEqual({ note: 'Moved office in May' });
     await waitFor(() => expect(progress(card)).toBe('1/6'));
     reading.release();
-    await waitFor(() =>
-      expect(card.querySelector('[data-year-end-save]')?.hasAttribute('disabled')).toBe(false),
-    );
+    await waitFor(() => expect(handButton(card).hasAttribute('disabled')).toBe(false));
     expect(card.querySelector('[data-year-end-stale]')).toBeNull();
     expect(value(card, 'dgaSalary')).toBe('58000.00');
   });

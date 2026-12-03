@@ -200,6 +200,15 @@ export function yearEndYearsOpen(
 }
 
 /**
+ * Whether a stored checklist holds any of the owner's answers (another form's too). Only such a checklist, or one handed
+ * over, counts as saved: it stays open however old, and Settings keeps its year and currency. A save that leaves no
+ * answers (nothing typed, or all cleared) pins nothing.
+ */
+export function yearEndHasAnswers(answers: Readonly<Record<string, unknown>> | null | undefined): boolean {
+  return Object.keys(answers ?? {}).length > 0;
+}
+
+/**
  * Whether the 31 December inside a fiscal year has ended on the box's `today`: until then no figure for that day exists,
  * neither from the books nor from the owner.
  */

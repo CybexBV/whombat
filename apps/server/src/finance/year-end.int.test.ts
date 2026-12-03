@@ -819,6 +819,40 @@ describe('the year-end checklist', () => {
     expect(await years()).toEqual({ reports: [2026, 2025], todo: [2026, 2025] });
   });
 
+  it('keeps an old year open only with answers or a handover: an empty save or cleared answers pin nothing', async () => {
+    const id = (
+      await call('POST', '/administrations', {
+        ...ADMINISTRATION,
+        name: 'Old books',
+        startDate: '2022-01-01',
+      })
+    ).json().administration.id as string;
+    const years = async () => ({
+      reports: (await list(id)).map((c) => c.fiscalYear),
+      todo: (await call('GET', `/todo?administrationId=${id}`))
+        .json()
+        .yearEnd.map((r: { fiscalYear: number }) => r.fiscalYear),
+    });
+    const save2023 = (answers: Record<string, unknown>, expectedVersion: number) =>
+      call('POST', '/year-end', {
+        administrationId: id,
+        fiscalYear: 2023,
+        answers,
+        expectedVersion,
+        expectedFormKind: 'bv',
+        ...seen(2023),
+      });
+    const usual = { reports: [2026, 2025], todo: [2026, 2025] };
+    expect((await save2023({}, 0)).statusCode).toBe(200);
+    expect(await years()).toEqual(usual);
+    expect((await save2023({ car: 'none' }, 1)).statusCode).toBe(200);
+    expect(await years()).toEqual({ reports: [2026, 2025, 2023], todo: [2026, 2025, 2023] });
+    expect((await save2023({ car: null }, 2)).statusCode).toBe(200);
+    expect(await years()).toEqual(usual);
+    // Settings counts the same way: nothing is saved, so the currency can still change.
+    expect((await patchAdmin(id, { baseCurrency: 'USD' })).statusCode).toBe(200);
+  });
+
   it('counts the day a business came in on the box’s day, not UTC’s', async () => {
     // Half past midnight on 1 January 2027 in Amsterdam, still 31 December in UTC: last year is 2026, not 2025.
     at('2026-12-31T23:30:00Z');

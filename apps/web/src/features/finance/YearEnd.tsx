@@ -147,6 +147,8 @@ function YearEndCard({
     setBad(wrong);
     if (wrong.size > 0) return;
     const answers = editedAnswers(sent.edited, yearEndFieldsFor(sent.base.formKind), sent.draft, values);
+    // Nothing changed: nothing to send (an empty save would only make a row).
+    if (handOver === undefined && sent.edited.size === 0) return;
     if (handOver !== undefined) setHanding(true);
     try {
       await send(sent, answers, handOver);
@@ -456,7 +458,7 @@ function YearEndCard({
             <button
               type="button"
               className={cx(fin.btn, fin.primary)}
-              disabled={save.isPending}
+              disabled={save.isPending || !dirty}
               data-year-end-save=""
               onClick={() => void submit()}
             >

@@ -15,6 +15,7 @@ import {
   cleanYearEndAnswers,
   yearEndBalances,
   yearEndDecember31Ended,
+  yearEndHasAnswers,
   yearEndInRange,
   yearEndMeasure,
   yearEndNotes,
@@ -68,15 +69,17 @@ const yearsOf = (admin: AdministrationRow, timeZone: string) => ({
 
 /**
  * A business's open checklists from its stored rows: the years `yearEndYearsOpen` keeps, with every year the owner saved
- * answers for and didn't hand over.
+ * answers for and didn't hand over (a row without answers counts as nothing saved, as in Settings).
  */
 function openYearsOf(
   admin: AdministrationRow,
   at: YearEndAt,
-  stored: readonly Pick<YearEndRow, 'fiscalYear' | 'handedOverAt'>[],
+  stored: readonly Pick<YearEndRow, 'fiscalYear' | 'handedOverAt' | 'answers'>[],
 ): number[] {
   const handed = new Set(stored.filter((r) => r.handedOverAt).map((r) => r.fiscalYear));
-  const saved = stored.filter((r) => !r.handedOverAt).map((r) => r.fiscalYear);
+  const saved = stored
+    .filter((r) => !r.handedOverAt && yearEndHasAnswers(r.answers))
+    .map((r) => r.fiscalYear);
   return yearEndYearsOpen(at.today, yearsOf(admin, at.timeZone), handed, saved);
 }
 

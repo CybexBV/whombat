@@ -147,7 +147,8 @@ export const financeYearEndSave = financeCommand({
  * A settings change that would move saved year-end answers is refused: the answers are stored per fiscal year (named by
  * the year it starts in) and their amounts in the books' currency, so another currency or another month the year starts
  * in would put them on other days or in other money, and a later first day would leave their year before the books.
- * Answers count while any are stored, or the year went to the accountant.
+ * Answers count while any are stored, or the year went to the accountant (`yearEndHasAnswers`, the rule the open years
+ * follow too).
  */
 export async function refuseWhileYearEndSaved(
   tx: Tx,

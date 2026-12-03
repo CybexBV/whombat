@@ -18,6 +18,7 @@ import {
   yearEndBalances,
   yearEndBeforeBooks,
   yearEndDecember31Ended,
+  yearEndHasAnswers,
   yearEndInRange,
   yearEndMeasure,
   yearEndNotes,
@@ -121,7 +122,7 @@ function viewOf(world: World, admin: FinanceAdministration, year: number, today:
   };
 }
 
-/** The open years of a business not yet handed to the accountant, however old, saved ones included. */
+/** The open years of a business not yet handed to the accountant, however old, those with saved answers included. */
 function openYears(world: World, admin: FinanceAdministration, today: string): number[] {
   const handed = new Set<number>();
   const saved: number[] = [];
@@ -129,7 +130,7 @@ function openYears(world: World, admin: FinanceAdministration, today: string): n
     const [id, year] = k.split('|');
     if (id !== admin.id) continue;
     if (row.handedOverAt) handed.add(Number(year));
-    else saved.push(Number(year));
+    else if (yearEndHasAnswers(row.answers)) saved.push(Number(year));
   }
   return yearEndYearsOpen(
     today,

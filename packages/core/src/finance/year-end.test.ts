@@ -13,6 +13,7 @@ import {
   yearEndBeforeBooks,
   yearEndDecember31Ended,
   yearEndFieldsFor,
+  yearEndHasAnswers,
   yearEndInRange,
   yearEndMeasure,
   yearEndNotes,
@@ -196,6 +197,12 @@ describe('when a checklist shows', () => {
     const kept = yearEndYearsOpen('2026-11-20', old, new Set(), many);
     expect(kept).toHaveLength(YEAR_END_OPEN_MAX);
     expect(kept.slice(0, 3)).toEqual([2026, 2025, 2023]);
+  });
+
+  it('counts a stored checklist as saved only with an answer in it', () => {
+    expect(yearEndHasAnswers({})).toBe(false);
+    expect(yearEndHasAnswers(null)).toBe(false);
+    expect(yearEndHasAnswers({ hours: 1400 })).toBe(true);
   });
 
   it('never lists a year before the books start', () => {
