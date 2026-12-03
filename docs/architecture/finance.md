@@ -1384,11 +1384,14 @@ proposal; else none.
   `FINANCE_ANSWERS_MINOR` 40): lists every item in the chosen date range that needs the accountant's attention, in one
   snapshot — uncleared `for_accountant` / `decide_later` suspense payments and unpaired clearing memorials (with
   `suspenseZeroHint` when suspense nets to zero), tax (`vat`, `vpb`), payroll rounding/anomalies, current-account and
-  private (`money_to_you`, `money_from_you`) movements (preferring an assigned private role over code `0700` — `0700`
-  counts as `current_account` only on `nl_small_business` when unroled or when carrying `current_account` — and taking
-  role-classified direction from the bank movement's sign when the entry has a bank line, else from the private line's
-  debit/credit flow, keeping debit and credit as booked), VPB debit balances, balances on BV accounts (`0500`, `1800`, `9000` on `nl_small_business`,
-  and `0700` on `nl_small_business` or holding `current_account`) in an eenmanszaak (`bv_account_on_eenmanszaak`), non-bank `transit` entries since B's day (earliest
+  private (`money_to_you`, `money_from_you`) movements on non-bank lines of entries posted from a bank line (preferring
+  an assigned private role over code `0700` — `0700` counts as `current_account` only on `nl_small_business` when
+  unroled or when carrying `current_account` — and taking role-classified direction from the private line's debit or
+  credit (`debit > credit` → `to_you`, else `from_you`), keeping debit and credit as booked), VPB debit balances,
+  balances on BV accounts (`0500` and `1800` on `nl_small_business`, `0700` on `nl_small_business` or holding
+  `current_account`) and any eligible posting activity on `9000` on `nl_small_business` (with its net amount beside it,
+  even when netting to zero, excluding reversal pairs and imported opening balances) in an eenmanszaak
+  (`bv_account_on_eenmanszaak`), non-bank `transit` entries since B's day (earliest
   `transit` role placement in `finance_admin_changes`, else `c1_answers`), uncovered ignored own transfers, closed-month
   or stale foreign `new` lines, posted answers whose matching invoice was booked later, and statement gaps. Posted
   entries are classified by
@@ -1792,9 +1795,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
 - **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, live copy from `lookWords.ts`): at minor 39+
   renders any business setup `strips` above the list (Step 1 confirms legal form, VAT filing and cadence with nothing
   preselected; Step 2 sets or skips missing `stripRolesFor` accounts one save per role, prefilling exact template
-  matches, removing an account picked in one row from the other rows' choices, reserving generated `add_new` codes
-  across rows while keeping a chosen `add_new` code across refreshes if it is still free (otherwise clearing invalid
-  selections before saving), noting on an eenmanszaak when a private role is on the strip that private accounts run on until the
+  matches once when each role first loads, removing an account picked in one row from the other rows' choices, reserving
+  generated `add_new` codes across rows while keeping a chosen `add_new` code across refreshes if it is still free
+  (otherwise clearing invalid selections to blank without auto-picking another account until the owner chooses again),
+  noting on an eenmanszaak when a private role is on the strip that private accounts run on until the
   accountant closes them into equity and naming any `0700` balance, or noting roles come with the next update while
   gated) and a held-drafts warning above *Book all*
   when `vat_unconfirmed` holds drafts; then everything that waits, one row per
