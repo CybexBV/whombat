@@ -24,6 +24,7 @@ import { DUTCH_TAX_OFFICE_IBANS, emptyInvoiceFields } from '@whombat/core/financ
 import { FINANCE_ANSWERS_MINOR, FINANCE_EENMANSZAAK_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { AgentAuth } from '../auth/agent-tokens';
 import {
   FINANCE_ROLES_SCHEMA,
@@ -56,11 +57,18 @@ import { ROUTES } from '../routes/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { agentTokenFor } from '../test/tokens';
-import { financeApproveProposal, financeCreateProposal, financeUpdateProposal } from './commands/booking';
+import { storeDraftProposal } from './booking/drafts';
+import {
+  financeApproveProposal,
+  financeCreateProposal,
+  financeReverseEntry,
+  financeUpdateProposal,
+} from './commands/booking';
 import { financeClosePeriod, financeSetEnabled } from './commands/settings';
 import { normalizeCounterpartyName } from './counterparties';
 import { dayIn } from './dates';
-import { cardFactsDigest } from './module';
+import { approveAndPost } from './ledger/approve';
+import { cardFactsDigest, financeCommand } from './module';
 import { financeCsv } from './reports/csv';
 
 const t = useTestServer({ seed: true });
@@ -267,6 +275,42 @@ async function seedBankLine(opts: {
     });
   return id;
 }
+
+const postImportedOpening = financeCommand({
+  name: 'test_post_imported_opening',
+  schema: z.object({
+    adminId: z.string(),
+    entryDate: z.string(),
+    lines: z.array(z.custom<ProposalLine>()),
+  }),
+  async apply(tx, ctx, input, finance) {
+    const draft = await storeDraftProposal(
+      tx,
+      {
+        burrowId: ctx.burrow.id,
+        adminId: input.adminId,
+        kind: 'opening',
+        entryDate: input.entryDate,
+        description: 'Imported opening balance',
+        lines: input.lines,
+        madeBy: 'import',
+      },
+      ctx.now,
+    );
+    const posted = await approveAndPost(
+      tx,
+      ctx,
+      {
+        proposalId: draft.id,
+        expectedVersion: draft.version,
+        idempotencyKey: `opening-${draft.id}`,
+        importId: newId('financeImport'),
+      },
+      finance.ownerId,
+    );
+    return posted.entryId;
+  },
+});
 
 async function postJournal(
   adminId: string,
@@ -956,6 +1000,76 @@ describe('2. Pre-B eenmanszaak, odd-role edits, role rules, closed-month assignm
         i.kind === 'left_behind_balance' && i.reason === 'bv_account_on_eenmanszaak',
     );
     expect(bvItems.map((i: { accountCode: string }) => i.accountCode).sort()).toEqual(['0700', '1800']);
+
+    // Activity on 9000 on a pre-B eenmanszaak (BV chart):
+    // - Imported opening balance and reversal pairs stay excluded.
+    const impOpen9000 = await t.commit(IDS.mara, postImportedOpening, {
+      adminId: ezId,
+      entryDate: '2026-02-01',
+      lines: [line('9000', 10_000, 0), line('1100', 0, 10_000)],
+    });
+    expect(impOpen9000.status).toBe('ok');
+    const revTarget9000 = await postJournal(ezId, '2026-02-05', [
+      line('9000', 10_000, 0),
+      line('1100', 0, 10_000),
+    ]);
+    const reversed9000 = await t.commit(IDS.mara, financeReverseEntry, {
+      entryId: revTarget9000.entryId,
+      entryDate: '2026-02-06',
+      reason: 'Wrong account',
+      idempotencyKey: key(),
+    });
+    expect(reversed9000.status).toBe('ok');
+    const reportExcl9000 = await apiCall('finance.reportsAccountant', {
+      query: { administrationId: ezId, from: '2026-01-01', to: '2026-12-31' },
+    });
+    expect(
+      reportExcl9000.items.some(
+        (i: { kind: string; reason?: string; accountCode?: string }) =>
+          i.kind === 'left_behind_balance' &&
+          i.reason === 'bv_account_on_eenmanszaak' &&
+          i.accountCode === '9000',
+      ),
+    ).toBe(false);
+
+    // - Two independent offsetting postings on 9000 netting to €0 are still flagged, with net balance 0.
+    await postJournal(ezId, '2026-02-10', [line('9000', 10_000, 0), line('1100', 0, 10_000)]);
+    await postJournal(ezId, '2026-02-12', [line('1100', 10_000, 0), line('9000', 0, 10_000)]);
+    const reportZeroNet9000 = await apiCall('finance.reportsAccountant', {
+      query: { administrationId: ezId, from: '2026-01-01', to: '2026-12-31' },
+    });
+    expect(
+      reportZeroNet9000.items.find(
+        (i: { kind: string; reason?: string; accountCode?: string }) =>
+          i.kind === 'left_behind_balance' &&
+          i.reason === 'bv_account_on_eenmanszaak' &&
+          i.accountCode === '9000',
+      ),
+    ).toMatchObject({
+      kind: 'left_behind_balance',
+      reason: 'bv_account_on_eenmanszaak',
+      role: null,
+      accountCode: '9000',
+      balance: 0,
+      asOf: '2026-12-31',
+    });
+
+    // - A further eligible posting updates the net amount alongside the 9000 warning.
+    await postJournal(ezId, '2026-02-14', [line('9000', 4_000, 0), line('1100', 0, 4_000)]);
+    const reportNet9000 = await apiCall('finance.reportsAccountant', {
+      query: { administrationId: ezId, from: '2026-01-01', to: '2026-12-31' },
+    });
+    expect(
+      reportNet9000.items.find(
+        (i: { kind: string; reason?: string; accountCode?: string }) =>
+          i.kind === 'left_behind_balance' &&
+          i.reason === 'bv_account_on_eenmanszaak' &&
+          i.accountCode === '9000',
+      ),
+    ).toMatchObject({
+      accountCode: '9000',
+      balance: 4_000,
+    });
 
     // An imported-chart eenmanszaak (`chartTemplate: null`) with 0500/0700/1800/9000 (none carrying current_account)
     // must NOT be flagged as `bv_account_on_eenmanszaak`.
@@ -1963,8 +2077,9 @@ describe('4. For your accountant (private_movement, CSV, later-booked invoice) a
       credit: 0,
     });
 
-    // 4b. Split entry with incoming bank movement (+€100), revenue credit (€120) and private debit (€20):
-    //     direction follows the bank movement's sign (`from_you`), keeping debit and credit as booked.
+    // 4b. Split entries take private direction from the private line's own debit/credit flow:
+    //     €120 sale, €100 to the bank, €20 kept by the owner (debit on 0560) -> Money to you (`to_you`);
+    //     €120 bill, €100 from the bank, €20 paid privately (credit on 0570) -> Money from you (`from_you`).
     const splitInId = await seedBankLine({
       adminId: ezId,
       bankAccountId: bank.id,
@@ -1997,6 +2112,38 @@ describe('4. For your accountant (private_movement, CSV, later-booked invoice) a
       params: { proposalId: splitProp.result.id },
       body: { expectedVersion: splitProp.result.version, idempotencyKey: key() },
     });
+    const splitOutId = await seedBankLine({
+      adminId: ezId,
+      bankAccountId: bank.id,
+      amount: -10_000,
+      bookingDate: `${currentYear}-01-22`,
+      counterpartyName: 'Leverancier BV',
+      description: 'Uitgaande split',
+    });
+    const splitOutProp = await t.commit(IDS.mara, financeCreateProposal, {
+      administrationId: ezId,
+      kind: 'bank',
+      entryDate: `${currentYear}-01-22`,
+      description: 'Split outgoing with private credit',
+      counterpartyId: null,
+      invoiceNumber: null,
+      bankLineId: splitOutId,
+      lines: [
+        line('1100', 0, 10_000, { bankLineId: splitOutId }),
+        line('4200', 12_000, 0),
+        line('0570', 0, 2_000),
+      ],
+    });
+    expect(splitOutProp.status).toBe('ok');
+    if (splitOutProp.status !== 'ok') return;
+    await db()
+      .update(financeBankLines)
+      .set({ status: 'proposed', proposalId: splitOutProp.result.id })
+      .where(eq(financeBankLines.id, splitOutId));
+    await apiCall('finance.proposalsApprove', {
+      params: { proposalId: splitOutProp.result.id },
+      body: { expectedVersion: splitOutProp.result.version, idempotencyKey: key() },
+    });
     const reportAfterSplit = await apiCall('finance.reportsAccountant', {
       query: { administrationId: ezId, from: `${currentYear}-01-01`, to: `${currentYear}-12-31` },
     });
@@ -2006,9 +2153,19 @@ describe('4. For your accountant (private_movement, CSV, later-booked invoice) a
     );
     expect(splitItem).toMatchObject({
       accountCode: '0560',
-      direction: 'from_you',
+      direction: 'to_you',
       debit: 2_000,
       credit: 0,
+    });
+    const splitOutItem = reportAfterSplit.items.find(
+      (i: { kind: string; bankLineId?: string | null }) =>
+        i.kind === 'private_movement' && i.bankLineId === splitOutId,
+    );
+    expect(splitOutItem).toMatchObject({
+      accountCode: '0570',
+      direction: 'from_you',
+      debit: 0,
+      credit: 2_000,
     });
 
     // 4c. Imported-chart eenmanszaak reusing code 0700 for `private_withdrawals` classifies a hand-booked

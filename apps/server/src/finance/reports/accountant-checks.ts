@@ -123,6 +123,7 @@ export async function checkAccountantBalances(
           .select({
             accountId: financeLines.accountId,
             balance: sql<string>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)::text`,
+            lineCount: sql<number>`count(*)::int`,
           })
           .from(financeLines)
           .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
@@ -262,7 +263,7 @@ export async function checkAccountantBalances(
       const acc9000 = chartByCode.get('9000');
       if (acc9000) {
         const moved = vpb9000Rows.find((r) => r.accountId === acc9000.id);
-        if (moved && exactCents(moved.balance) !== 0) {
+        if (moved && moved.lineCount > 0) {
           items.push({
             kind: 'left_behind_balance',
             reason: 'bv_account_on_eenmanszaak',

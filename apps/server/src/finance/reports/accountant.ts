@@ -503,14 +503,7 @@ async function classifyBankLineEntries(
             description: first.entryDescription,
           });
         } else if (cl.accountRole === 'private_withdrawals' || cl.accountRole === 'private_deposits') {
-          const dir: 'to_you' | 'from_you' =
-            bankRow.blAmount !== null && bankRow.blAmount !== 0
-              ? bankRow.blAmount < 0
-                ? 'to_you'
-                : 'from_you'
-              : cl.debit > cl.credit
-                ? 'to_you'
-                : 'from_you';
+          const dir: 'to_you' | 'from_you' = cl.debit > cl.credit ? 'to_you' : 'from_you';
           checkDocFitAnswer = dir === 'to_you' ? 'money_to_you' : 'money_from_you';
           items.push({
             kind: 'private_movement',

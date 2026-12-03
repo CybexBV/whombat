@@ -530,7 +530,7 @@ async function checkOpenItems(db: Reader, row: ProposalRow, line: CheckedBankLin
     if (own) {
       throw financeError(
         'draft_outdated',
-        `This payment is to your own ${own.name} account: reject this draft, then choose Make a booking or Not to book.`,
+        `This payment is to your own ${own.name} account: reject this draft, then choose Own transfer or Not to book.`,
         {
           reason: 'own_account_line',
           bankAccountId: own.id,
