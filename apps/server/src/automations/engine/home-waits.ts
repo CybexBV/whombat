@@ -11,7 +11,10 @@ import {
   cooldownOf,
   type HomeStateFacts,
   type HomeStateTrigger,
+  type HouseStateFacts,
+  type HouseTrigger,
   homeStateTriggerMatches,
+  houseStateTriggerMatches,
 } from '@whombat/core';
 import { and, asc, eq, gt, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -160,6 +163,112 @@ export function heldAtItsTime(
       !!t.forMinutes &&
       homeStateTriggerMatches(t, facts) &&
       t.to.trim().toLowerCase() === heard.state.trim().toLowerCase(),
+  );
+}
+
+/* Devices in House ----------------------------------------------------------------------------------------------------- */
+
+/**
+ * A house capability's state now, as House reads it, and the source's time of its last change (ms since 1970; null when
+ * it didn't say); `gone` when the device or capability left House; null when Whombat can't tell now (its source isn't
+ * answering).
+ */
+export type HouseNow = (
+  deviceId: string,
+  capabilityId: string,
+) => { state: string; changedAt: number | null } | 'gone' | null;
+
+const houseKeyOf = (facts: Pick<HouseStateFacts, 'deviceId' | 'capabilityId'>) =>
+  `house:${facts.deviceId}:${facts.capabilityId}`;
+
+const sameState = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+const houseTriggersOn = (definition: Pick<AutomationDefinition, 'triggers'>, facts: HouseStateFacts) =>
+  definition.triggers.filter(
+    (t): t is HouseTrigger =>
+      t.kind === 'house' &&
+      t.trigger.deviceId === facts.deviceId &&
+      t.trigger.capabilityId === facts.capabilityId,
+  );
+
+/** As `claimHomeChange`, for a device in House: a trigger that holds its state (`forSeconds`) waits that long. */
+export async function claimHouseChange(
+  tx: Tx,
+  automationId: string,
+  version: number,
+  definition: Pick<AutomationDefinition, 'triggers'>,
+  facts: HouseStateFacts,
+  event: Event,
+): Promise<boolean> {
+  const triggers = houseTriggersOn(definition, facts);
+  if (!triggers.length) return false;
+  const key = houseKeyOf(facts);
+  await dropHomeWait(tx, automationId, key);
+  const matching = triggers.filter((t) => houseStateTriggerMatches(t, facts));
+  if (!matching.length) return false;
+  if (matching.some((t) => !t.trigger.forSeconds)) return true;
+  const seconds = Math.min(...matching.map((t) => t.trigger.forSeconds ?? 0));
+  const dueAt = new Date(event.createdAt.getTime() + seconds * 1000);
+  await tx.insert(automationWaits).values({
+    automationId,
+    key,
+    burrowId: event.burrowId,
+    version,
+    eventId: event.id,
+    dueAt,
+    firstDueAt: dueAt,
+  });
+  return false;
+}
+
+/** As `claimDueHomeWait`, for a device in House: its state now must still be the trigger's, from the same change. */
+export async function claimDueHouseWait(
+  tx: Tx,
+  wait: Wait,
+  version: number,
+  definition: Pick<AutomationDefinition, 'triggers'>,
+  facts: HouseStateFacts,
+  now: Date,
+  current: HouseNow,
+): Promise<boolean> {
+  if (wait.version !== version) {
+    await dropHomeWait(tx, wait.automationId, wait.key);
+    return false;
+  }
+  const heard = current(facts.deviceId, facts.capabilityId);
+  if (heard === 'gone') {
+    await dropHomeWait(tx, wait.automationId, wait.key);
+    return false;
+  }
+  if (heard === null) {
+    const limit = wait.firstDueAt.getTime() + RETRY_LIMIT_MS;
+    if (now.getTime() >= limit) await dropHomeWait(tx, wait.automationId, wait.key);
+    else
+      await tx
+        .update(automationWaits)
+        .set({ dueAt: new Date(Math.min(now.getTime() + RETRY_MS, limit)) })
+        .where(and(eq(automationWaits.automationId, wait.automationId), eq(automationWaits.key, wait.key)));
+    return false;
+  }
+  await dropHomeWait(tx, wait.automationId, wait.key);
+  return houseHeldAtItsTime(definition, facts, heard);
+}
+
+/** As `heldAtItsTime`, for a device in House (pure). Both times are the source's own (milliseconds). */
+export function houseHeldAtItsTime(
+  definition: Pick<AutomationDefinition, 'triggers'>,
+  facts: HouseStateFacts,
+  heard: { state: string; changedAt: number | null },
+): boolean {
+  if (
+    typeof facts.changedAt === 'number' &&
+    heard.changedAt !== null &&
+    Math.abs(heard.changedAt - facts.changedAt) > 1
+  )
+    return false;
+  return houseTriggersOn(definition, facts).some(
+    (t) =>
+      !!t.trigger.forSeconds && houseStateTriggerMatches(t, facts) && sameState(t.trigger.to, heard.state),
   );
 }
 

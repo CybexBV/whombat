@@ -44,6 +44,7 @@ import { executeConnectionActions } from './steps/connection-actions';
 import { executeCondition, executeRequestApproval, executeWait } from './steps/control';
 import { executeDispatchAgent, resumeDispatchAgent } from './steps/dispatch-agent';
 import { executeGitHubComment } from './steps/github-comment';
+import { executeHouseStep } from './steps/house';
 import { executeHttpCallback } from './steps/http-callback';
 import { executeMergePullRequest } from './steps/merge-pull-request';
 import {
@@ -605,22 +606,8 @@ export async function executeStep(
       return executeConnectionActions({ ...execution, step, ...(names ? { names } : {}) });
     case 'run_action':
       return executeRunAction({ ...execution, step });
-    case 'house': {
-      await updateStep(
-        tx,
-        run.id,
-        idx,
-        {
-          ...base,
-          state: 'succeeded',
-          finishedAt: ctx.now,
-          inputSummary: `House step (${step.step.kind})`,
-          output: { ran: true, kind: step.step.kind },
-        },
-        ctx.now,
-      );
-      return;
-    }
+    case 'house':
+      return executeHouseStep({ ...execution, step });
   }
 }
 

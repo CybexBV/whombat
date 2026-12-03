@@ -23,6 +23,7 @@ import { ApiError } from '../../lib/errors';
 import { OutboundError, outboundRequest } from '../../lib/outbound';
 import { githubScope } from '../../managed/providers/github-adapter';
 import { runDirectAction } from '../direct-action';
+import { runHouseStep } from '../house-step';
 import { MERGE_WORDS, mergeOutputOf } from '../merge';
 import { githubRetriesOf, openedPr, openPrStep } from '../steps';
 import { shotsBranch, shotsSection } from '../steps/shots';
@@ -84,6 +85,10 @@ export async function runExternal(
     await runDirectAction(lease, row, step);
     return true;
   }
+  if (step.kind === 'house') {
+    await runHouseStep(lease, row, step);
+    return true;
+  }
   return false;
 }
 
@@ -120,6 +125,11 @@ async function recoverExternal(
       from: ['running'],
     });
     return false;
+  }
+  // Switching a device on or off comes out the same done twice: done now.
+  if (step.kind === 'house') {
+    await runHouseStep(lease, row, step);
+    return true;
   }
   // Recovery: a step this process didn't start is from a crashed one, or one an update restarted. Reconcile from the
   // mirror, else from GitHub, else a person decides.
