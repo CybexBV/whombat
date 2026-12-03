@@ -457,10 +457,10 @@ export function mapSwitchEvent(
       return 'long';
     case 'multiPressComplete': {
       const count = num(payload?.totalNumberOfPressesCounted);
+      if (count === null || count <= 0) return null;
       if (count === 1) return 'single';
       if (count === 2) return 'double';
-      if (count !== null && count >= 3) return `multi_${count}`;
-      return 'multi';
+      return `multi_${count}`;
     }
     case 'initialPress':
       return driver.hasRelease || driver.hasMultiPress ? null : 'single';

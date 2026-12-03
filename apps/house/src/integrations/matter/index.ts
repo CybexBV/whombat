@@ -2,10 +2,12 @@
 // (`single: true`, one fabric, fixed UDP 5541) using `@matter/main` with no BLE or native addons.
 import './bootstrap.js';
 import { randomBytes } from 'node:crypto';
+import { AbortedError, TimeoutError } from '@matter/main';
 import type { HouseCapabilityState, HouseNativeFound, HouseSetupAnswer, HouseSetupStep } from '@whombat/core';
 import {
   type AnyIntegration,
   defineIntegration,
+  type InstanceSetupResult,
   type IntegrationContext,
   type IntegrationInstance,
   type NativeActionRequest,
@@ -30,10 +32,12 @@ import {
   type MatterConfig,
   MatterConfigSchema,
   type MatterControllerBackend,
+  type MatterEventTimestampKind,
   MatterFabricMismatchError,
   type MatterPeerRecord,
   type MatterRuntimeSession,
   matterJsBackend,
+  SEALED_CONFIG_DEBOUNCE_MS,
 } from './controller.js';
 import {
   type CommissionableMdnsRecord,
@@ -44,14 +48,18 @@ import {
   type ParsedPairingCode,
   parseCommissionableMdns,
   parseMatterPairingCode,
-  stripIpv6Decorations,
 } from './pairing.js';
+import { hasFabricStorageHeadroom } from './storage.js';
 
 const MDNS_DISCOVER_WAIT_MS = 3000;
 const MDNS_THREAD_PROBE_WAIT_MS = 600;
 const COMMISSION_TIMEOUT_MS = 90_000;
 const RECONNECT_INITIAL_MS = 5_000;
 const RECONNECT_MAX_MS = 60_000;
+/** Short hard deadline for door/lock commands; past this we abort and answer `not_confirmed`. */
+export const DOOR_ACTION_DEADLINE_MS = 10_000;
+/** Epoch events older than 30 s are dropped to prevent replaying stale button presses. */
+export const MAX_EPOCH_EVENT_AGE_MS = 30_000;
 
 export const MATTER_TEXT_KEYS = [
   'matter.pairing_code',
@@ -78,6 +86,9 @@ interface MatterSetupState {
   host: string | null;
 }
 
+const BRIDGED_DEVICE_KEY_RE = /^node:[^:]+:bridge:.+$/;
+const STANDALONE_DEVICE_KEY_RE = /^node:([^:]+)$/;
+
 function preferredAddress(addresses: readonly string[]): string | null {
   const ipv4 = addresses.find(isIpv4Address);
   return ipv4 ?? addresses[0] ?? null;
@@ -95,7 +106,6 @@ function parseTypedHostPort(rawHost: string | null): { host: string | null; port
   if (!rawHost) return { host: null, port: null };
   const trimmed = rawHost.trim();
   if (!trimmed) return { host: null, port: null };
-  // Bracketed IPv6 with optional port: `[fd00:db8::1]:5540`
   const bracketed = /^\[([^\]]+)\](?::(\d+))?$/.exec(trimmed);
   if (bracketed) {
     const port = bracketed[2] ? Number.parseInt(bracketed[2], 10) : null;
@@ -104,7 +114,6 @@ function parseTypedHostPort(rawHost: string | null): { host: string | null; port
       port: port && port >= 1 && port <= 65535 ? port : null,
     };
   }
-  // Single colon -> IPv4 or hostname with port; multiple colons -> bare IPv6 literal.
   const firstColon = trimmed.indexOf(':');
   if (firstColon >= 0 && firstColon === trimmed.lastIndexOf(':')) {
     const hostPart = trimmed.slice(0, firstColon).trim();
@@ -125,9 +134,49 @@ function extractPairingCodeFromAnswer(answer: HouseSetupAnswer): string | null {
   return typeof raw === 'string' ? raw : null;
 }
 
-function parseNodeIdFromDeviceKey(deviceKey: string): string | null {
-  const match = /^node:([^:]+)(?::bridge:.+)?$/.exec(deviceKey);
-  return match?.[1] ?? null;
+function combineSignals(
+  first: AbortSignal,
+  second: AbortSignal,
+): { signal: AbortSignal; dispose: () => void } {
+  const controller = new AbortController();
+  if (first.aborted || second.aborted) {
+    controller.abort(first.aborted ? first.reason : second.reason);
+    return { signal: controller.signal, dispose: () => {} };
+  }
+  const onFirst = () => controller.abort(first.reason);
+  const onSecond = () => controller.abort(second.reason);
+  first.addEventListener('abort', onFirst, { once: true });
+  second.addEventListener('abort', onSecond, { once: true });
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      first.removeEventListener('abort', onFirst);
+      second.removeEventListener('abort', onSecond);
+    },
+  };
+}
+
+function racePromiseWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(
+      signal.reason instanceof Error ? signal.reason : new AbortedError('Operation aborted.'),
+    );
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () =>
+      reject(signal.reason instanceof Error ? signal.reason : new AbortedError('Operation aborted.'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
 }
 
 function stableDeviceKeySignature(devices: readonly NativeDevice[]): string {
@@ -183,84 +232,27 @@ function isFoundAlreadyCommissioned(
 }
 
 /**
- * Checks BEFORE starting PASE / commissioning whether the device being set up is already a peer on this
- * controller, preventing orphan pairings from being left on an already-commissioned device.
+ * Resolves a Matter event's timestamp:
+ * - Uses `resolvedTimestamp` ONLY for epoch kinds (`'epoch' | 'epoch-delta'`), dropping events older than
+ *   `MAX_EPOCH_EVENT_AGE_MS` (~30 s) so replayed history cannot fire automations.
+ * - Uses `ctx.now()` for system/uptime clocks (`'system' | 'system-delta'`, typical on battery buttons) or
+ *   when `resolvedTimestamp` is unavailable.
  */
-function isDuplicatePeerBeforePairing(input: {
-  state: MatterSetupState;
-  parsed: ParsedPairingCode;
-  matchingRecords: readonly CommissionableMdnsRecord[];
-  directHost: string | null;
-  peers: readonly MatterPeerRecord[];
-  session: MatterRuntimeSession;
-}): boolean {
-  if (isFoundAlreadyCommissioned(input.state.found, input.peers)) return true;
-
-  // Match commissionable mDNS keys (rotatingId / vendor+product+discriminator) against recorded peers.
-  for (const rec of input.matchingRecords) {
-    const key = stableFoundKey(rec);
-    if (input.peers.some((p) => p.foundKey === key)) return true;
-  }
-
-  // Collect normalized IP addresses already owned by commissioned peers on our fabric.
-  const peerIpMap = new Map<string, Set<string>>();
-  for (const peer of input.peers) {
-    const ips = new Set<string>();
-    for (const addr of peer.addresses ?? []) {
-      const norm = stripIpv6Decorations(addr);
-      if (norm) ips.add(norm);
+function resolveLiveEventTimestamp(
+  timestampKind: MatterEventTimestampKind,
+  resolvedTimestamp: number | undefined,
+  nowMs: number,
+): number | null {
+  if (timestampKind === 'epoch' || timestampKind === 'epoch-delta') {
+    if (typeof resolvedTimestamp === 'number' && Number.isFinite(resolvedTimestamp)) {
+      if (nowMs - resolvedTimestamp > MAX_EPOCH_EVENT_AGE_MS) {
+        return null;
+      }
+      return resolvedTimestamp;
     }
-    for (const addr of input.session.peerAddresses?.(peer.nodeId) ?? []) {
-      const norm = stripIpv6Decorations(addr);
-      if (norm) ips.add(norm);
-    }
-    if (ips.size > 0) peerIpMap.set(peer.nodeId, ips);
+    return nowMs;
   }
-
-  const candidateIps = new Set<string>();
-  if (input.directHost) {
-    const norm = stripIpv6Decorations(input.directHost);
-    if (norm) candidateIps.add(norm);
-  }
-  if (input.state.found?.host) {
-    const norm = stripIpv6Decorations(input.state.found.host);
-    if (norm) candidateIps.add(norm);
-  }
-  for (const rec of input.matchingRecords) {
-    for (const addr of rec.addresses) {
-      const norm = stripIpv6Decorations(addr);
-      if (norm) candidateIps.add(norm);
-    }
-  }
-
-  if (candidateIps.size === 0) return false;
-
-  for (const peer of input.peers) {
-    const knownIps = peerIpMap.get(peer.nodeId);
-    if (!knownIps) continue;
-    const sharesIp = [...candidateIps].some((ip) => knownIps.has(ip));
-    if (!sharesIp) continue;
-    // If vendor/product IDs are present on both sides and disagree, it is a different device reusing an IP.
-    if (
-      input.parsed.vendorId !== undefined &&
-      peer.vendorId !== undefined &&
-      peer.vendorId !== null &&
-      input.parsed.vendorId !== peer.vendorId
-    ) {
-      continue;
-    }
-    if (
-      input.parsed.productId !== undefined &&
-      peer.productId !== undefined &&
-      peer.productId !== null &&
-      input.parsed.productId !== peer.productId
-    ) {
-      continue;
-    }
-    return true;
-  }
-
-  return false;
+  return nowMs;
 }
 
 /**
@@ -411,7 +403,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           kind: 'error',
           errorCode: classified.errorCode,
           detail: classified.detail,
-          step: PAIRING_CODE_STEP,
+          step: classified.errorCode === 'already_set_up' ? null : PAIRING_CODE_STEP,
           state,
         };
       }
@@ -425,6 +417,9 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
       let stopped = false;
       let lastHealth: boolean | null = null;
       let lastDeviceSig = '';
+      let activeConfigOps = 0;
+      let pendingConfigEmit = false;
+      let configDebounceTimer: { cancel(): void } | null = null;
       let currentConfig: MatterConfig = {
         ...config,
         peers: config.peers.map((p) => ({ ...p })),
@@ -439,6 +434,32 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
       const inFlightReconnects = new Set<string>();
 
       let session: MatterRuntimeSession | null = null;
+
+      const cancelConfigDebounce = (): void => {
+        if (configDebounceTimer) {
+          configDebounceTimer.cancel();
+          configDebounceTimer = null;
+        }
+        pendingConfigEmit = false;
+      };
+
+      const emitConfigNow = (): void => {
+        cancelConfigDebounce();
+        events.config?.(currentConfig);
+      };
+
+      const scheduleBackgroundConfigEmit = (): void => {
+        if (stopped || activeConfigOps > 0 || !events.config) return;
+        pendingConfigEmit = true;
+        if (configDebounceTimer) configDebounceTimer.cancel();
+        configDebounceTimer = ctx.setTimeout(() => {
+          configDebounceTimer = null;
+          if (!stopped && pendingConfigEmit && activeConfigOps === 0) {
+            pendingConfigEmit = false;
+            events.config?.(currentConfig);
+          }
+        }, SEALED_CONFIG_DEBOUNCE_MS);
+      };
 
       const cancelReconnect = (nodeId: string): void => {
         const entry = reconnectTimers.get(nodeId);
@@ -500,7 +521,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           nodeSnapshots.size === 0 ? true : [...nodeSnapshots.values()].some((n) => n.connected);
         if (lastHealth !== healthy) {
           lastHealth = healthy;
-          events.health(healthy);
+          events.health(healthy, healthy ? undefined : 'unreachable');
         }
       };
 
@@ -596,9 +617,16 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           cluster: string;
           eventName: string;
           payload: Record<string, unknown> | undefined;
-          timestampMs: number;
+          timestampKind: MatterEventTimestampKind;
+          resolvedTimestamp?: number;
+          subscriptionActive: boolean;
         }): void {
           if (stopped || ev.cluster !== 'switch') return;
+          // Drop events arriving before the peer's subscription is live (first priming report / initial read).
+          if (!ev.subscriptionActive || !nodeSnapshots.get(ev.nodeId)?.connected) return;
+          const at = resolveLiveEventTimestamp(ev.timestampKind, ev.resolvedTimestamp, ctx.now());
+          if (at === null) return;
+
           for (const [id, binding] of bindings) {
             if (
               bindingToNodeId.get(id) === ev.nodeId &&
@@ -607,7 +635,6 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
             ) {
               const kind = mapSwitchEvent(ev.eventName, ev.payload, binding.driver);
               if (!kind) continue;
-              const at = ev.timestampMs || ctx.now();
               const iso = new Date(at).toISOString();
               const prev = states.get(id);
               const nextState: HouseCapabilityState = {
@@ -627,7 +654,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
         onFabricStorageChange(fabricStorage: MatterConfig['fabricStorage']): void {
           if (stopped) return;
           currentConfig = { ...currentConfig, fabricStorage };
-          events.config?.(currentConfig);
+          scheduleBackgroundConfigEmit();
         },
       };
 
@@ -639,7 +666,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
             actualFabricId,
           },
         );
-        events.health(false);
+        events.health(false, 'auth_revoked');
         return {
           devices: () => [],
           stateOf: () => null,
@@ -650,7 +677,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
               detail: 'Matter fabric credentials do not match sealed configuration.',
             };
           },
-          async beginSetup(from): Promise<SetupResult<unknown>> {
+          async beginSetup(from): Promise<InstanceSetupResult> {
             return {
               kind: 'error',
               errorCode: 'failed',
@@ -659,7 +686,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
               state: { found: from.found, host: from.host },
             };
           },
-          async continueSetup(state): Promise<SetupResult<unknown>> {
+          async continueSetup(state): Promise<InstanceSetupResult> {
             return {
               kind: 'error',
               errorCode: 'failed',
@@ -668,7 +695,9 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
               state,
             };
           },
-          async removeDevice(): Promise<void> {},
+          async removeDevice(): Promise<{ outcome: 'unpaired' | 'forgotten' }> {
+            return { outcome: 'forgotten' };
+          },
           async stop(): Promise<void> {},
         };
       };
@@ -707,6 +736,11 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
 
       const stop = async (): Promise<void> => {
         if (stopped) return;
+        if (pendingConfigEmit) {
+          emitConfigNow();
+        } else {
+          cancelConfigDebounce();
+        }
         stopped = true;
         for (const id of [...reconnectTimers.keys()]) cancelReconnect(id);
         inFlightReconnects.clear();
@@ -735,9 +769,27 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
 
         stateOf: (deviceKey, capabilityKey) => states.get(bindingId(deviceKey, capabilityKey)) ?? null,
 
-        async beginSetup(from): Promise<SetupResult<unknown>> {
+        async beginSetup(from, _signal): Promise<InstanceSetupResult> {
           const host = from.host?.trim() ? from.host.trim() : null;
           const state: MatterSetupState = { found: from.found, host };
+          if (!events.config) {
+            return {
+              kind: 'error',
+              errorCode: 'failed',
+              detail: 'Controller cannot save new devices without config persistence.',
+              step: null,
+              state,
+            };
+          }
+          if (!hasFabricStorageHeadroom(currentConfig.fabricStorage)) {
+            return {
+              kind: 'error',
+              errorCode: 'refused',
+              detail: 'Matter controller fabric storage is full.',
+              step: null,
+              state,
+            };
+          }
           if (isFoundAlreadyCommissioned(from.found, currentConfig.peers)) {
             return {
               kind: 'error',
@@ -754,7 +806,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           };
         },
 
-        async continueSetup(rawState, answer): Promise<SetupResult<unknown>> {
+        async continueSetup(rawState, answer, signal): Promise<InstanceSetupResult> {
           const state: MatterSetupState =
             rawState && typeof rawState === 'object'
               ? (rawState as MatterSetupState)
@@ -765,6 +817,36 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
               kind: 'error',
               errorCode: 'failed',
               detail: 'Matter controller is not running.',
+              step: null,
+              state,
+            };
+          }
+
+          if (!events.config) {
+            return {
+              kind: 'error',
+              errorCode: 'failed',
+              detail: 'Controller cannot save new devices without config persistence.',
+              step: null,
+              state,
+            };
+          }
+
+          if (!hasFabricStorageHeadroom(currentConfig.fabricStorage)) {
+            return {
+              kind: 'error',
+              errorCode: 'refused',
+              detail: 'Matter controller fabric storage is full.',
+              step: null,
+              state,
+            };
+          }
+
+          if (isFoundAlreadyCommissioned(state.found, currentConfig.peers)) {
+            return {
+              kind: 'error',
+              errorCode: 'already_set_up',
+              detail: null,
               step: null,
               state,
             };
@@ -795,27 +877,6 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           const { matchingRecords, hasThreadBorderRouter } = await probeMdnsForPairing(ctx, parsed.parsed);
           const { host: directHost, port: directPort } = parseTypedHostPort(state.host);
 
-          // Check BEFORE pairing whether this device is already a peer on our fabric so no leftover
-          // pairing is created on the device.
-          if (
-            isDuplicatePeerBeforePairing({
-              state,
-              parsed: parsed.parsed,
-              matchingRecords,
-              directHost,
-              peers: currentConfig.peers,
-              session,
-            })
-          ) {
-            return {
-              kind: 'error',
-              errorCode: 'already_set_up',
-              detail: null,
-              step: null,
-              state,
-            };
-          }
-
           const candidateAddresses: string[] = [];
           if (directHost) candidateAddresses.push(directHost);
           if (state.found?.host) candidateAddresses.push(state.found.host);
@@ -830,6 +891,9 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           const foundKey =
             state.found?.key ?? (matchingRecords[0] ? stableFoundKey(matchingRecords[0]) : null);
 
+          const combined = combineSignals(ctx.signal, signal);
+          activeConfigOps += 1;
+          cancelConfigDebounce();
           try {
             const outcome = await session.commissionPeer(ctx, {
               pairing: parsed.parsed,
@@ -837,26 +901,8 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
               directPort,
               foundKey,
               timeoutMs: COMMISSION_TIMEOUT_MS,
-              signal: ctx.signal,
+              signal: combined.signal,
             });
-
-            // Belt-and-suspenders: if an 11-digit manual code with no pre-pairing match still revealed an
-            // already-commissioned uniqueKey, immediately unpair the duplicate so no orphan fabric remains.
-            const dupExisting = currentConfig.peers.find(
-              (p) => p.uniqueKey === outcome.peer.uniqueKey && p.nodeId !== outcome.peer.nodeId,
-            );
-            if (dupExisting) {
-              const cleanedStorage = await session.decommissionPeer(ctx, outcome.peer.nodeId);
-              currentConfig = { ...currentConfig, fabricStorage: cleanedStorage };
-              events.config?.(currentConfig);
-              return {
-                kind: 'error',
-                errorCode: 'already_set_up',
-                detail: null,
-                step: null,
-                state,
-              };
-            }
 
             const nextPeers = [
               ...currentConfig.peers.filter((p) => p.nodeId !== outcome.peer.nodeId),
@@ -871,13 +917,14 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
             if (outcome.snapshot.connected) cancelReconnect(outcome.snapshot.nodeId);
             else scheduleReconnect(outcome.snapshot.nodeId);
             rebuildFromSnapshots(true);
-            events.config?.(currentConfig);
+            // Emit exactly ONE `events.config` for the completed pairing and also return the whole new
+            // config in `done.config` so the host stores it before answering "done".
+            emitConfigNow();
 
             return {
               kind: 'done',
               config: currentConfig,
               title: outcome.peer.deviceName,
-              uniqueKey: 'matter',
             };
           } catch (err) {
             const classified = classifyCommissionError(err, { likelyThread, foundCandidate });
@@ -894,26 +941,49 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
               step: classified.errorCode === 'already_set_up' ? null : PAIRING_CODE_STEP,
               state,
             };
+          } finally {
+            activeConfigOps -= 1;
+            combined.dispose();
           }
         },
 
-        async removeDevice(deviceKey: string): Promise<void> {
-          if (stopped || !session) return;
-          const nodeId = parseNodeIdFromDeviceKey(deviceKey);
-          if (!nodeId) return;
+        async removeDevice(
+          deviceKey: string,
+          signal: AbortSignal,
+        ): Promise<{ outcome: 'unpaired' | 'forgotten' } | { outcome: 'refused'; detail: string | null }> {
+          // A bridged device shares its Matter fabric with its bridge and cannot be unpaired on its own.
+          if (BRIDGED_DEVICE_KEY_RE.test(deviceKey)) {
+            return {
+              outcome: 'refused',
+              detail: 'Remove the bridge to unpair its bridged devices.',
+            };
+          }
+          if (stopped || !session) return { outcome: 'forgotten' };
+          const match = STANDALONE_DEVICE_KEY_RE.exec(deviceKey);
+          const nodeId = match?.[1] ?? null;
+          if (!nodeId) return { outcome: 'forgotten' };
           const exists = nodeSnapshots.has(nodeId) || currentConfig.peers.some((p) => p.nodeId === nodeId);
-          if (!exists) return;
+          if (!exists) return { outcome: 'forgotten' };
 
           cancelReconnect(nodeId);
-          const fabricStorage = await session.decommissionPeer(ctx, nodeId);
-          nodeSnapshots.delete(nodeId);
-          currentConfig = {
-            ...currentConfig,
-            peers: currentConfig.peers.filter((p) => p.nodeId !== nodeId),
-            fabricStorage,
-          };
-          rebuildFromSnapshots(true);
-          events.config?.(currentConfig);
+          const combined = combineSignals(ctx.signal, signal);
+          activeConfigOps += 1;
+          cancelConfigDebounce();
+          try {
+            const { outcome, fabricStorage } = await session.decommissionPeer(ctx, nodeId, combined.signal);
+            nodeSnapshots.delete(nodeId);
+            currentConfig = {
+              ...currentConfig,
+              peers: currentConfig.peers.filter((p) => p.nodeId !== nodeId),
+              fabricStorage,
+            };
+            rebuildFromSnapshots(true);
+            emitConfigNow();
+            return { outcome };
+          } finally {
+            activeConfigOps -= 1;
+            combined.dispose();
+          }
         },
 
         async act(req: NativeActionRequest): Promise<NativeActionResult> {
@@ -936,7 +1006,37 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
             return { outcome: 'failed', errorCode: plan.errorCode, detail: plan.detail ?? null };
           }
 
-          // Never resend commands automatically (especially door/lock commands).
+          if (plan.isDoor) {
+            // Door commands run under a hard ~10 s abort deadline, at most once, on an existing session
+            // only — past the deadline we abort immediately and answer `not_confirmed`.
+            const doorAbort = new AbortController();
+            const onStop = () => doorAbort.abort(new AbortedError('Controller stopped.'));
+            ctx.signal.addEventListener('abort', onStop, { once: true });
+            const deadline = ctx.setTimeout(() => {
+              doorAbort.abort(new TimeoutError('Door command deadline exceeded.'));
+            }, DOOR_ACTION_DEADLINE_MS);
+            try {
+              for (const op of plan.operations) {
+                await racePromiseWithAbort(
+                  session.execute(nodeId, op, { isDoor: true, signal: doorAbort.signal }),
+                  doorAbort.signal,
+                );
+              }
+              return { outcome: 'done', errorCode: null, detail: null };
+            } catch (err) {
+              const classified = classifyActionError(err);
+              return {
+                outcome: classified.outcome,
+                errorCode: classified.errorCode,
+                detail: classified.detail,
+              };
+            } finally {
+              deadline.cancel();
+              ctx.signal.removeEventListener('abort', onStop);
+            }
+          }
+
+          // Never resend commands automatically.
           try {
             for (const op of plan.operations) {
               await session.execute(nodeId, op);

@@ -32,7 +32,7 @@ Generic capability name keys added to `HOUSE_NAME_KEYS` in `packages/core/src/do
 | `fan` | Fan | Ventilator |
 | `occupancy` | Occupancy | Aanwezigheid |
 | `illuminance` | Illuminance | Verlichtingssterkte |
-| `pressure` | Pressure | Luchtdruk |
+| `pressure` | Pressure | Druk |
 | `contact` | Contact | Contactsensor |
 | `water_leak` | Water leak | Waterlek |
 | `rain` | Rain | Regen |

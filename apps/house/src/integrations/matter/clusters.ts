@@ -350,6 +350,7 @@ export function mapNodeToDevices(
 
   if (bridgedEps.length > 0) {
     const claimed = new Set<number>();
+    const bridgedDevices: NativeDevice[] = [];
     for (const bridgeEp of bridgedEps) {
       claimed.add(bridgeEp.number);
       const groupEps: MatterEndpointSnapshot[] = [bridgeEp];
@@ -382,11 +383,29 @@ export function mapNodeToDevices(
         previousStates,
       });
       if (built.device.capabilities.length > 0) {
-        devices.push(built.device);
+        bridgedDevices.push(built.device);
         for (const [k, b] of built.bindings) bindings.set(k, b);
         for (const [k, s] of built.states) states.set(k, s);
       }
     }
+
+    // Emit the bridge node itself as its own removable device entry (`node:<nodeId>`) so removing the bridge
+    // unpairs the entire bridge while individual bridged entries refuse standalone removal.
+    const bridgeOwnEndpoints = node.endpoints.filter((ep) => !claimed.has(ep.number));
+    const bridgeBuilt = mapEndpointGroup({
+      deviceKey: `node:${node.nodeId}`,
+      deviceName: nodeName.slice(0, 120),
+      manufacturer: nodeManufacturer,
+      model: nodeModel,
+      endpoints: bridgeOwnEndpoints,
+      connected: node.connected,
+      reachable: rootBasic.reachable !== false,
+      nowIso,
+      previousStates,
+    });
+    devices.push(bridgeBuilt.device, ...bridgedDevices);
+    for (const [k, b] of bridgeBuilt.bindings) bindings.set(k, b);
+    for (const [k, s] of bridgeBuilt.states) states.set(k, s);
     return { devices, bindings, states };
   }
 

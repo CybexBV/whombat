@@ -1,7 +1,11 @@
-// Matter.js storage adapter that separates sealed fabric & peer-address state from unsealed runtime caches:
-// - Sealed contexts (`certificates`, `fabrics`, `root.controller`, `nodes.<peer>.endpoints.0.commissioning`)
-//   always load exclusively from the sealed instance config and are never written to `ctx.store`.
-// - Session resumption tickets (`sessions`) stay volatile in memory so shared session secrets never land
+// Matter.js storage adapter that separates sealed fabric & peer-address state, durable counters,
+// volatile session tickets, and unsealed runtime caches:
+// - Sealed contexts (`certificates`, `fabrics`, `root.controller`, `root.operationalCredentials`,
+//   `root.groupKeyManagement`, `root.accessControl`, `nodes.<peer>.endpoints.0.commissioning`) always load
+//   exclusively from the sealed instance config and are never written to `ctx.store`.
+// - Durable protocol counters (`events/lastEventNumber`, `sessions/groupDataCounter`, per-peer
+//   `maxEventNumber`) write straight to `ctx.store` immediately (never delayed by the 30 s cache buffer).
+// - Session resumption tickets (`sessions.*`) stay volatile in memory so shared session secrets never land
 //   unsealed in `ctx.store` or bloat the sealed config.
 // - Attribute/subscription caches persist in `ctx.store` with 30-second write coalescing and are never
 //   exported into the sealed config.
@@ -28,22 +32,22 @@ export type MatterStorageSnapshot = z.infer<typeof MatterStorageSnapshotSchema>;
 
 /** Upper bound on serialized `fabricStorage` inside the sealed instance config (fabric + peer addresses only). */
 export const MAX_FABRIC_STORAGE_BYTES = 256 * 1024;
+/** Minimum free headroom required in `fabricStorage` before allowing a new peer to be commissioned. */
+export const MAX_FABRIC_STORAGE_PAIRING_HEADROOM_BYTES = 8 * 1024;
 /** Coalescing window for non-secret runtime cache writes into `ctx.store`. */
 export const MATTER_STORE_COALESCE_MS = 30_000;
 
-export type MatterStoragePartition = 'sealed' | 'volatile' | 'cache';
+export type MatterStoragePartition = 'sealed' | 'counter' | 'volatile' | 'cache';
 
 const STORE_PREFIX = 'matter:kv:';
 const PEER_COMMISSIONING_CONTEXT_RE = /^nodes\.[^.]+\.endpoints\.0\.commissioning$/;
+const PEER_NETWORK_CONTEXT_RE = /^nodes\.[^.]+\.endpoints\.0\.network$/;
 
 /**
- * Classifies a dot-joined matter.js storage context path into:
- * - `sealed`: CA keys/certs, fabric keys/NOC/IPK, operational credentials, group keys, ACLs, sequential
- *   node-id counter, and peer operational addresses.
- * - `volatile`: in-memory only CASE session resumption tickets and disabled server commissioning passcode.
- * - `cache`: non-secret remote cluster attribute caches and runtime metadata kept in `ctx.store`.
+ * Classifies a dot-joined matter.js storage context path (without key-level counter overrides) into
+ * `sealed`, `volatile`, or `cache`.
  */
-export function classifyMatterStorageContext(contextKey: string): MatterStoragePartition {
+export function classifyMatterStorageContext(contextKey: string): Exclude<MatterStoragePartition, 'counter'> {
   if (
     contextKey === 'certificates' ||
     contextKey.startsWith('certificates.') ||
@@ -71,9 +75,35 @@ export function classifyMatterStorageContext(contextKey: string): MatterStorageP
   return 'cache';
 }
 
+/**
+ * Classifies one `(contextKey, key)` entry:
+ * - `counter`: `events/lastEventNumber`, `sessions/groupDataCounter`, and per-peer `maxEventNumber` write
+ *   immediately straight to `ctx.store` (never delayed by the 30 s cache buffer).
+ * - `sealed`: fabric keys, operational certs, group keys, ACLs, and peer addresses (sealed config only).
+ * - `volatile`: session resumption tickets and disabled server commissioning passcode (memory only).
+ * - `cache`: remote cluster attribute caches and runtime metadata (coalesced 30 s writes to `ctx.store`).
+ */
+export function classifyMatterStorageEntry(contextKey: string, key: string): MatterStoragePartition {
+  if (
+    (contextKey === 'events' && key === 'lastEventNumber') ||
+    (contextKey === 'sessions' && key === 'groupDataCounter') ||
+    (PEER_NETWORK_CONTEXT_RE.test(contextKey) && key === 'maxEventNumber')
+  ) {
+    return 'counter';
+  }
+  return classifyMatterStorageContext(contextKey);
+}
+
 /** Measures the serialized UTF-8 byte size of a `MatterStorageSnapshot`. */
 export function estimateSnapshotBytes(snapshot: MatterStorageSnapshot): number {
   return Buffer.byteLength(JSON.stringify(snapshot), 'utf8');
+}
+
+/** True when `snapshot` has enough room below `MAX_FABRIC_STORAGE_BYTES` to safely add another peer. */
+export function hasFabricStorageHeadroom(snapshot: MatterStorageSnapshot): boolean {
+  return (
+    estimateSnapshotBytes(snapshot) + MAX_FABRIC_STORAGE_PAIRING_HEADROOM_BYTES <= MAX_FABRIC_STORAGE_BYTES
+  );
 }
 
 function validateContextPath(contexts: readonly string[]): string {
@@ -117,10 +147,13 @@ export interface WhombatMatterStorageOptions {
 }
 
 /**
- * Custom matter.js `StorageDriver` with strict separation between sealed fabric keys and unsealed caches:
+ * Custom matter.js `StorageDriver` with strict separation between sealed fabric keys, immediate counters,
+ * volatile session tickets, and coalesced runtime caches:
  *
  * - Sealed contexts ALWAYS load from `sealedSnapshot` (never from `ctx.store`), and mutations to sealed
  *   contexts are NEVER written into `ctx.store`.
+ * - Durable protocol counters (`events/lastEventNumber`, `sessions/groupDataCounter`, per-peer `maxEventNumber`)
+ *   write immediately straight to `ctx.store`.
  * - Cache contexts load from `ctx.store` and flush back through a coalesced 30-second buffer (and on `close()`),
  *   matching matter.js's own `writeCoalescingInterval` (`Seconds(30)`).
  * - `exportFabricSnapshot()` exports ONLY sealed contexts and enforces `MAX_FABRIC_STORAGE_BYTES`.
@@ -165,13 +198,14 @@ export class WhombatMatterStorageDriver extends StorageDriver {
   override async initialize(): Promise<void> {
     if (this.#initialized) return;
 
-    // 1. Load non-secret runtime caches from `ctx.store` — never trust or read sealed keys from it.
+    // 1. Load non-secret runtime caches and durable counters from `ctx.store` — never read sealed keys from it.
     if (this.#store) {
       const storeKeys = await this.#store.list(STORE_PREFIX);
       for (const storeKey of storeKeys) {
         const parsed = decodeStoreKey(storeKey);
         if (!parsed) continue;
-        if (classifyMatterStorageContext(parsed.contextKey) !== 'cache') continue;
+        const partition = classifyMatterStorageEntry(parsed.contextKey, parsed.key);
+        if (partition !== 'cache' && partition !== 'counter') continue;
         const raw = await this.#store.get(storeKey);
         if (raw === null) continue;
         this.#putLocal(parsed.contextKey, parsed.key, fromJson(raw));
@@ -226,27 +260,26 @@ export class WhombatMatterStorageDriver extends StorageDriver {
   ): Promise<void> {
     this.#assertInitialized();
     const contextKey = validateContextPath(contexts);
-    const partition = classifyMatterStorageContext(contextKey);
     if (typeof keyOrValues === 'string') {
       if (!keyOrValues.length) throw new StorageError('Key must not be empty.');
       this.#putLocal(contextKey, keyOrValues, value);
-      if (partition === 'cache') {
-        this.#queueStoreOp(encodeStoreKey(contextKey, keyOrValues), toJson(value));
-      } else if (partition === 'sealed') {
-        this.#onSealedChange?.();
-      }
+      await this.#persistEntry(contextKey, keyOrValues, value);
       return;
     }
-    let changed = false;
+    let sealedChanged = false;
     for (const [key, entryValue] of Object.entries(keyOrValues)) {
       if (!key.length) throw new StorageError('Key must not be empty.');
       this.#putLocal(contextKey, key, entryValue);
-      changed = true;
-      if (partition === 'cache') {
+      const partition = classifyMatterStorageEntry(contextKey, key);
+      if (partition === 'counter') {
+        await this.#writeCounterImmediate(encodeStoreKey(contextKey, key), toJson(entryValue));
+      } else if (partition === 'cache') {
         this.#queueStoreOp(encodeStoreKey(contextKey, key), toJson(entryValue));
+      } else if (partition === 'sealed') {
+        sealedChanged = true;
       }
     }
-    if (changed && partition === 'sealed') {
+    if (sealedChanged) {
       this.#onSealedChange?.();
     }
   }
@@ -255,14 +288,16 @@ export class WhombatMatterStorageDriver extends StorageDriver {
     this.#assertInitialized();
     if (!key.length) throw new StorageError('Key must not be empty.');
     const contextKey = validateContextPath(contexts);
-    const partition = classifyMatterStorageContext(contextKey);
+    const partition = classifyMatterStorageEntry(contextKey, key);
     const bucket = this.#data.get(contextKey);
     let existed = false;
     if (bucket) {
       existed = bucket.delete(key);
       if (bucket.size === 0) this.#data.delete(contextKey);
     }
-    if (partition === 'cache') {
+    if (partition === 'counter') {
+      await this.#writeCounterImmediate(encodeStoreKey(contextKey, key), null);
+    } else if (partition === 'cache') {
       this.#queueStoreOp(encodeStoreKey(contextKey, key), null);
     } else if (partition === 'sealed' && existed) {
       this.#onSealedChange?.();
@@ -313,13 +348,15 @@ export class WhombatMatterStorageDriver extends StorageDriver {
     let sealedChanged = false;
     for (const item of toRemove) {
       this.#data.delete(item.contextKey);
-      const partition = classifyMatterStorageContext(item.contextKey);
-      if (partition === 'cache') {
-        for (const k of item.keys) {
+      for (const k of item.keys) {
+        const partition = classifyMatterStorageEntry(item.contextKey, k);
+        if (partition === 'counter') {
+          await this.#writeCounterImmediate(encodeStoreKey(item.contextKey, k), null);
+        } else if (partition === 'cache') {
           this.#queueStoreOp(encodeStoreKey(item.contextKey, k), null);
+        } else if (partition === 'sealed') {
+          sealedChanged = true;
         }
-      } else if (partition === 'sealed' && item.keys.length > 0) {
-        sealedChanged = true;
       }
     }
     if (sealedChanged) {
@@ -328,8 +365,9 @@ export class WhombatMatterStorageDriver extends StorageDriver {
   }
 
   /**
-   * Exports ONLY the sealed fabric, CA, controller counter, and peer-address contexts for storage inside the
-   * sealed instance config (excluding all attribute caches and session tickets), enforcing `MAX_FABRIC_STORAGE_BYTES`.
+   * Exports ONLY the sealed fabric, CA, operational credentials, group keys, ACLs, controller, and
+   * peer-address contexts for storage inside the sealed instance config (excluding all attribute caches,
+   * counters, and session tickets), enforcing `MAX_FABRIC_STORAGE_BYTES`.
    */
   exportFabricSnapshot(): MatterStorageSnapshot {
     const out: MatterStorageSnapshot = {};
@@ -349,6 +387,28 @@ export class WhombatMatterStorageDriver extends StorageDriver {
       );
     }
     return out;
+  }
+
+  async #persistEntry(contextKey: string, key: string, value: SupportedStorageTypes): Promise<void> {
+    const partition = classifyMatterStorageEntry(contextKey, key);
+    if (partition === 'counter') {
+      await this.#writeCounterImmediate(encodeStoreKey(contextKey, key), toJson(value));
+    } else if (partition === 'cache') {
+      this.#queueStoreOp(encodeStoreKey(contextKey, key), toJson(value));
+    } else if (partition === 'sealed') {
+      this.#onSealedChange?.();
+    }
+  }
+
+  async #writeCounterImmediate(storeKey: string, serialized: string | null): Promise<void> {
+    if (!this.#store) return;
+    // Remove any stale buffered op for the same key and write straight to `ctx.store`.
+    this.#pendingStoreOps.delete(storeKey);
+    if (serialized === null) {
+      await this.#store.delete(storeKey);
+    } else {
+      await this.#store.set(storeKey, serialized);
+    }
   }
 
   #queueStoreOp(storeKey: string, serialized: string | null): void {
@@ -378,7 +438,6 @@ export class WhombatMatterStorageDriver extends StorageDriver {
         }
       })
       .catch(() => {
-        // Re-queue failed writes on the next flush rather than dropping them silently.
         for (const [storeKey, serialized] of batch) {
           if (!this.#pendingStoreOps.has(storeKey)) {
             this.#pendingStoreOps.set(storeKey, serialized);
@@ -415,8 +474,6 @@ export function createMatterEnvironment(
   parent: Environment = Environment.default,
 ): Environment {
   const env = new Environment(name, parent);
-  // Install StorageService first so the child environment allocates its own service map before `delete(Filesystem)`
-  // records the null tombstone that blocks inheriting Filesystem even if a custom parent environment had one.
   const storageService = new StorageService(env);
   env.delete(Filesystem);
   storageService.registerDriver({

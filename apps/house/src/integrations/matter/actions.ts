@@ -21,6 +21,7 @@ import {
   PeerUnreachableError,
   PeerUnresponsiveError,
   RetransmissionLimitReachedError,
+  SessionClosedError,
 } from '@matter/main/protocol';
 import { Status, StatusResponseError } from '@matter/main/types';
 import type { HouseActionErrorCode, HouseRgb } from '@whombat/core';
@@ -710,6 +711,7 @@ export function classifyActionError(error: unknown): {
     if (
       item instanceof PeerUnreachableError ||
       item instanceof PeerLeftError ||
+      item instanceof SessionClosedError ||
       item instanceof NetworkUnreachableError ||
       item instanceof AddressUnreachableError ||
       item instanceof NoAddressAvailableError ||

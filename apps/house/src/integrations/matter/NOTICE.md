@@ -18,4 +18,4 @@
 
 ## Test fixtures
 
-All test fixtures in `matter.test.ts` are constructed from the CSA Matter specifications above using made-up device names and RFC 5737 / RFC 3849 / ULA example addresses (`192.0.2.0/24`, `fd00:db8::/32`). No Home Assistant test fixtures were copied.
+All test fixtures in `matter.test.ts` are constructed from the CSA Matter specifications above using made-up device names and RFC 5737 (`192.0.2.0/24`), RFC 3849 (`2001:db8::/32`), and IPv6 ULA (`fd00::/8`) example addresses. No Home Assistant test fixtures were copied.
