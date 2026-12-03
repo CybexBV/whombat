@@ -357,6 +357,9 @@ export const PHRASES = splitPairs({
   'phrase.nothingInOrOut': ['Nothing in or out', 'Niets erin of eruit'],
   'phrase.acInputLimit': ['AC input limit', 'Limiet AC-ingang'],
   'phrase.acInputNLimit': ['AC input {n} limit', 'Limiet AC-ingang {n}'],
+  'phrase.changeAcInputLimit': ['Change the AC input limit?', 'Limiet van de AC-ingang veranderen?'],
+  'phrase.changeAcInputNLimit': ['Change the AC input {n} limit?', 'Limiet van AC-ingang {n} veranderen?'],
+  'phrase.changeIt': ['Change it', 'Veranderen'],
   'phrase.essMode': ['ESS mode', 'ESS-modus'],
   'phrase.essLimits': ['ESS limits', 'ESS-limieten'],
   'phrase.lowestBatteryCharge': ['Lowest battery charge', 'Laagste acculading'],
@@ -479,8 +482,8 @@ export const PHRASES = splitPairs({
     'Relais 1 kan een aggregaat starten, een pomp laten lopen of alarm geven, en de GX zegt niet wat het hier doet, dus Whombat laat het aan de GX over.',
   ],
   'phrase.victronGeneratorRemoteOff': [
-    'Remote start is off on the generator, so the GX can’t start it: turn remote start on at the generator first.',
-    'Starten op afstand staat uit op het aggregaat, dus de GX kan het niet starten: zet dat eerst aan op het aggregaat.',
+    'Remote start is off on the generator, so the GX can’t start it. It may be off on purpose, for service: check why before turning it on.',
+    'Starten op afstand staat uit op het aggregaat, dus de GX kan het niet starten. Dat kan expres zijn, voor onderhoud: kijk eerst waarom voordat je het aanzet.',
   ],
   'phrase.victronGeneratorUnsaid': [
     'The generator didn’t say just now whether it can start, so Whombat didn’t ask it to. Try again in a moment.',
@@ -519,6 +522,10 @@ export const PHRASES = splitPairs({
     'De accu geeft en neemt geen stroom meer tot je hem weer aanzet.',
   ],
   'phrase.victronNoteOff': ['It stops until you turn it on again.', 'Hij stopt tot je hem weer aanzet.'],
+  'phrase.victronNoteBothInputs': [
+    'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.',
+    'Op een Quattro waarvan beide AC-ingangen hun limiet van de GX krijgen, geldt dit voor allebei: zorg dat elke aansluiting dat aankan.',
+  ],
   'phrase.victronNoteRelay': [
     'Whatever is wired to that relay switches with it.',
     'Wat op dat relais is aangesloten, schakelt mee.',

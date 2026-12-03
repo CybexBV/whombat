@@ -2,7 +2,7 @@ import { ThingPageNotice, ThingPagePanel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { localizePhrase } from '../../../i18n/phrases';
-import { RELAY_ONE_TEXT, WENT_BACK_TEXT } from '../../../victron/controls';
+import { GENERATOR_REMOTE_OFF_TEXT, RELAY_ONE_TEXT, WENT_BACK_TEXT } from '../../../victron/controls';
 import type { EvcsReading } from '../../../victron/evcs';
 import { slotProblems } from '../slots';
 import {
@@ -93,6 +93,10 @@ describe('the charging station’s page', () => {
     expect(localizePhrase(fault[0]?.detail ?? '', 'nl')).toMatch(/^Het is gestopt met laden/);
     expect(localizePhrase(RELAY_ONE_TEXT, 'nl')).toMatch(/^Relais 1 kan een aggregaat starten/);
     expect(localizePhrase(WENT_BACK_TEXT, 'nl')).toMatch(/waarvoor het relais/);
+    // Remote start may be off for service: never told to turn it on, only to check why.
+    expect(GENERATOR_REMOTE_OFF_TEXT).toMatch(/check why/);
+    expect(GENERATOR_REMOTE_OFF_TEXT).not.toMatch(/turn remote start on/);
+    expect(localizePhrase(GENERATOR_REMOTE_OFF_TEXT, 'nl')).toMatch(/kijk eerst waarom/);
     // Welded contacts may not open: it isn't said to have stopped, and only an installer looks.
     const welded = evcsNotices(reading({ status: 9, statusText: 'Welded contacts', charging: false }))[0];
     expect(welded?.detail).toMatch(/installer/);

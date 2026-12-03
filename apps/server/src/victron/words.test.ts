@@ -42,5 +42,7 @@ describe('the words of a Victron change', () => {
     const note = VICTRON_CALL_WORDS.note;
     expect(note?.('victron_set', { control: 'mode', value: 'Off', service: 'vebus' })).toMatch(/loses power/);
     expect(note?.('victron_set', { control: 'mode', value: 'off', service: 'solarcharger' })).toBeNull();
+    // A VE.Bus limit can reach both of a Quattro's inputs.
+    expect(note?.('victron_set', { control: 'input_limit', value: 25, unit: 227, which: 1 })).toMatch(/both/);
   });
 });

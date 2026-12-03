@@ -377,6 +377,15 @@ describe('the Victron controls', () => {
     ]);
   });
 
+  it('says before an inverter/charger’s input limit is set that a Quattro can take it on both inputs', () => {
+    const limit = tiles(liveControlsPanel(CONTROLS, { buttons: { row: ROW } })).find(
+      (t) => t.id === 'input_limit@227/vebus',
+    );
+    expect(limit?.stepper?.button.confirm?.body).toMatch(/both/);
+    expect(localizePhrase(limit?.stepper?.button.confirm?.body ?? '', 'nl')).toMatch(/allebei/);
+    expect(localizePhrase(limit?.stepper?.button.confirm?.title ?? '', 'nl')).toMatch(/veranderen/);
+  });
+
   it('keeps the rarer ESS limits on their own tab, a lifted limit as a switch', () => {
     const live = tiles(liveControlsPanel(CONTROLS, { buttons: { row: ROW } })).map((t) => t.id);
     expect(live).toContain('minimum_soc@100/settings');

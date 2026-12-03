@@ -14,6 +14,7 @@ import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../../..
 import { ApiError, badRequest, conflict, UnknownOutcomeError } from '../../../lib/errors';
 import {
   amountWords,
+  BOTH_INPUTS_NOTE,
   COARSE_TEXT,
   type Control,
   type ControlChange,
@@ -153,6 +154,7 @@ export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlVa
     if (v === 'off') return 'It stops until you turn it on again.';
   }
   if (c.control === 'relay') return 'Whatever is wired to that relay switches with it.';
+  if (c.control === 'input_limit' && c.service === 'vebus') return BOTH_INPUTS_NOTE;
   if (c.control === 'generator' && v === true) return 'It runs until you stop it or the GX ends it itself.';
   if (c.control === 'minimum_soc') return 'The battery keeps this much charge for when the grid fails.';
   return null;
@@ -391,6 +393,16 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
           action: VICTRON_SET,
           target: press,
           label: clip(`Set ${controlLabel(c).toLowerCase()}`, 30),
+          // A VE.Bus limit can reach both of a Quattro's inputs: said before it is set.
+          ...(c.control === 'input_limit' && c.service === 'vebus'
+            ? {
+                confirm: {
+                  title: c.which ? `Change the AC input ${c.which} limit?` : 'Change the AC input limit?',
+                  body: BOTH_INPUTS_NOTE,
+                  button: 'Change it',
+                },
+              }
+            : {}),
         }),
       },
     };

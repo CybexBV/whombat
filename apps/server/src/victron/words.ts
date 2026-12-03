@@ -228,6 +228,13 @@ export const VICTRON_CALL_WORDS: CallWords = {
       return 'Whatever it powers loses power until it is switched back on.';
     if (tool === 'victron_set' && args.control === 'relay')
       return 'Whatever is wired to that relay switches with it.';
+    // The VE.Bus system's one limit register: a Quattro can take it on both inputs.
+    if (
+      tool === 'victron_set' &&
+      args.control === 'input_limit' &&
+      (typeof args.service !== 'string' || args.service === 'vebus')
+    )
+      return 'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
     if (tool === 'victron_set' && args.control === 'generator' && boolValue(args.value) === true)
       return 'It runs until you stop it or the GX ends it itself.';
     if (tool === 'victron_write') return 'This writes straight to the GX.';

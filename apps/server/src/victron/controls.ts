@@ -131,7 +131,11 @@ export const RELAY_ONE_TEXT =
 
 /** Said of a generator start the GX would only hold until the generator can take it. */
 export const GENERATOR_REMOTE_OFF_TEXT =
-  'Remote start is off on the generator, so the GX can’t start it: turn remote start on at the generator first.';
+  'Remote start is off on the generator, so the GX can’t start it. It may be off on purpose, for service: check why before turning it on.';
+
+/** Said before a VE.Bus input limit change: a Quattro can take it on both inputs. */
+export const BOTH_INPUTS_NOTE =
+  'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
 export const GENERATOR_UNSAID_TEXT =
   'The generator didn’t say just now whether it can start, so Whombat didn’t ask it to. Try again in a moment.';
 export const GENERATOR_FAULT_TEXT =
@@ -1075,6 +1079,30 @@ const NEVER: readonly { service: string; path: RegExp; why: string }[] = [
     why: 'it belongs to external control',
   },
   { service: 'hub4', path: /.*/, why: 'it belongs to external control' },
+  // How the inverter/charger takes over and helps a weak supply: wrong, it trips a breaker or the power goes.
+  {
+    service: 'vebus',
+    path: /^\/Settings\/(AssistCurrentBoostFactor|PowerAssistEnabled|UpsFunction|WeakAcInput)$/,
+    why: 'it changes how the inverter/charger helps or takes over from the grid or generator, which can trip a breaker or cut the power',
+  },
+  // ESS's own setup and the limits Whombat's controls set (they say what they do and read back what they did).
+  {
+    service: 'settings',
+    path: /^\/Settings\/CGwacs\/(MaxChargePercentage|MaxDischargePercentage|AcExportLimit|AcInputLimit|RunWithoutGridMeter)$/,
+    why: 'it changes how ESS is set up or limits what the system draws and gives, which the GX’s own setup or Whombat’s controls do',
+  },
+  {
+    service: 'settings',
+    path: /^\/Settings\/SystemSetup\/MaxChargeVoltage$/,
+    why: 'a wrong charge voltage can damage the battery',
+  },
+  // The tank pump runs on relay 1 from these: a new start level can start it at once.
+  { service: 'settings', path: /^\/Settings\/Pump0\//, why: 'it runs the tank pump' },
+  {
+    service: 'settings',
+    path: /^\/Settings\/SystemSetup\/SystemName$/,
+    why: 'a name is the GX’s own to set',
+  },
   // What an AC input is (grid, generator, shore) is the GX's setup: changed mid-run, the GX can leave the generator's
   // input ignored after its cool-down.
   {

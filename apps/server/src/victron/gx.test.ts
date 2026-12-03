@@ -888,7 +888,23 @@ describe('other registers', () => {
   it('never writes external control, resets, schedules or text', async () => {
     expect(neverWrites('vebus', '/Hub4/L1/AcPowerSetpoint')).toMatch(/external control/);
     expect(neverWrites('settings', '/Settings/CGwacs/Hub4Mode', 3)).toMatch(/external control/);
-    expect(neverWrites('settings', '/Settings/CGwacs/Hub4Mode', 1)).toBeNull();
+    // What can start equipment or cut the power without its card saying so: PowerAssist and the UPS function, ESS's
+    // setup and its own limits, the charge voltage, the tank pump and the GX's name.
+    for (const [service, path] of [
+      ['vebus', '/Settings/PowerAssistEnabled'],
+      ['vebus', '/Settings/UpsFunction'],
+      ['vebus', '/Settings/WeakAcInput'],
+      ['settings', '/Settings/CGwacs/RunWithoutGridMeter'],
+      ['settings', '/Settings/CGwacs/AcInputLimit'],
+      ['settings', '/Settings/SystemSetup/MaxChargeVoltage'],
+      ['settings', '/Settings/Pump0/StartValue'],
+      ['settings', '/Settings/Pump0/Mode'],
+      ['settings', '/Settings/SystemSetup/SystemName'],
+    ] as const)
+      expect(neverWrites(service, path, 1)).not.toBeNull();
+    // Preferences that change no equipment stay writable.
+    expect(neverWrites('settings', '/Settings/CGwacs/AlwaysPeakShave', 1)).toBeNull();
+    expect(neverWrites('vebus', '/Dc/0/PreferRenewableEnergy', 1)).toBeNull();
     await expect(
       writeRegister(link, list, { unit: 227, service: 'vebus', path: '/SystemReset', value: 1 }),
     ).rejects.toMatchObject({ reason: 'refused' });
