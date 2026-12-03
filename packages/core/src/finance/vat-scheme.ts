@@ -30,6 +30,7 @@ import {
   isPurchaseBaseAccount,
   isReverseCharge,
   type VatAccountFacts,
+  vatTreatment,
 } from './vat-nl.js';
 
 /** Dutch national KOR calendar-year turnover threshold in euro cents (€20,000). */
@@ -39,6 +40,10 @@ export const NL_KOR_TURNOVER_LIMIT_CENTS = 2_000_000;
 export const NL_EU_GOODS_ACQUISITION_THRESHOLD_CENTS = 1_000_000;
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A rate above 0% (`21`, `9`, `19.5`). */
+const positiveRate = (rate: string | null | undefined): boolean =>
+  !!rate && /^\d{1,2}(\.\d{1,2})?$/.test(rate) && Number(rate) > 0;
 
 /** Whether `day` is a real calendar date (`YYYY-MM-DD`, rejecting dates like `2026-02-30`). */
 export function isValidFinanceDate(day: string): day is FinanceDate {
@@ -89,14 +94,41 @@ export function vatFilingForScheme(
   return 'returns';
 }
 
-export type VatSchemesValidationError = 'invalid_date' | 'end_before_start' | 'overlap';
+/**
+ * The `vatFiling` the dated schemes give from today on, keeping `mixed` or `unity` for standard VAT. A scheme changes no
+ * later than today (or the books' first day, for a business set up ahead of it), so the scheme of the last period (or
+ * standard after a period that ended) is today's. Null while VAT filing isn't confirmed.
+ */
+export function vatFilingFromSchemes(
+  filing: VatFiling | null | undefined,
+  schemes: readonly VatSchemePeriod[] | null | undefined,
+): VatFiling | null {
+  if (!filing) return null;
+  if (!schemes || schemes.length === 0) return filing;
+  const last = [...schemes].sort((a, b) => a.startsOn.localeCompare(b.startsOn)).at(-1) as VatSchemePeriod;
+  return vatFilingForScheme(last.endsOn === null ? last.scheme : 'standard', filing);
+}
+
+export type VatSchemesValidationError = 'invalid_date' | 'end_before_start' | 'overlap' | 'future';
+
+/**
+ * The day "today's scheme" is read on: today, or the books' first day when the business is set up ahead of it (its
+ * first period may start on that day).
+ */
+export function vatSchemeRefDay(today: FinanceDate, startDate: FinanceDate | null | undefined): FinanceDate {
+  return startDate && startDate > today ? startDate : today;
+}
 
 /**
  * Validates and orders a business's dated VAT scheme periods: every date must be a real calendar date, every non-null
- * `endsOn` must be on or after `startsOn`, and no two periods may overlap.
+ * `endsOn` must be on or after `startsOn`, and no two periods may overlap. With `bounds`, no scheme may change after
+ * today (a start after today, or an end on or after today, which changes it tomorrow), as a change in Settings counts
+ * from today or an earlier day; only a business set up ahead of its first day may start a period on that day. That
+ * keeps today's scheme the scheme of every later day, so `vatFiling` never falls behind the dated schemes.
  */
 export function validateVatSchemes(
   schemes: readonly VatSchemePeriod[],
+  bounds?: { today: FinanceDate; startDate: FinanceDate | null | undefined },
 ): { ok: true; periods: VatSchemePeriod[] } | { ok: false; error: VatSchemesValidationError } {
   for (const p of schemes) {
     if (!isValidFinanceDate(p.startsOn)) return { ok: false, error: 'invalid_date' };
@@ -111,6 +143,13 @@ export function validateVatSchemes(
     const curr = sorted[i] as VatSchemePeriod;
     if (prev.endsOn === null || prev.endsOn >= curr.startsOn) {
       return { ok: false, error: 'overlap' };
+    }
+  }
+  if (bounds) {
+    const refDay = vatSchemeRefDay(bounds.today, bounds.startDate);
+    for (const p of sorted) {
+      if (p.startsOn > refDay) return { ok: false, error: 'future' };
+      if (p.endsOn !== null && p.endsOn >= refDay) return { ok: false, error: 'future' };
     }
   }
   return { ok: true, periods: sorted };
@@ -142,22 +181,27 @@ export function vatSchemeOn(
   return vatSchemePeriodOn(schemes, day)?.scheme ?? 'standard';
 }
 
-/** Collects the distinct VAT schemes that apply on at least one day in `[from, to]`. */
+/**
+ * Collects the distinct VAT schemes that apply on at least one day in `[from, to]`, counting only the books' own days
+ * when `booksStart` is given (days before the books started belong to no return of these books).
+ */
 function schemesInRange(
   schemes: readonly VatSchemePeriod[] | null | undefined,
   from: FinanceDate,
   to: FinanceDate,
   fallbackFiling?: VatFiling | null,
+  booksStart?: FinanceDate | null,
 ): Set<VatScheme> {
   const found = new Set<VatScheme>();
-  if (to < from) return found;
+  const first = booksStart && booksStart > from ? (booksStart > to ? to : booksStart) : from;
+  if (to < first) return found;
   if (!schemes || schemes.length === 0) {
     const fallback = vatSchemeOfFiling(fallbackFiling);
     if (fallback) found.add(fallback);
     return found;
   }
   const sorted = [...schemes].sort((a, b) => a.startsOn.localeCompare(b.startsOn));
-  let cursor = from;
+  let cursor = first;
   for (const p of sorted) {
     if (p.endsOn !== null && p.endsOn < cursor) continue;
     if (p.startsOn > to) break;
@@ -175,19 +219,28 @@ function schemesInRange(
 }
 
 /**
- * Which VAT scheme covers the multi-day range `[from, to]`: a single scheme when every day shares it, `mixed` when the
- * range crosses a scheme transition, or `null` when VAT filing is not confirmed yet.
+ * Which VAT scheme covers the multi-day range `[from, to]` (only the books' own days when `booksStart` is given): a
+ * single scheme when every day shares it, `changed` when standard days and KOR or exempt days meet in it (a regular
+ * return covers its standard days), or `null` when VAT filing is not confirmed yet. A range that goes from KOR
+ * straight to exempt has no standard day and so no regular return: it reads as the scheme of its last day.
  */
 export function vatSchemeForRange(
   schemes: readonly VatSchemePeriod[] | null | undefined,
   from: FinanceDate,
   to: FinanceDate,
   fallbackFiling?: VatFiling | null,
+  booksStart?: FinanceDate | null,
 ): VatPeriodScheme | null {
-  const found = schemesInRange(schemes, from, to, fallbackFiling);
+  const found = schemesInRange(schemes, from, to, fallbackFiling, booksStart);
   if (found.size === 0) return null;
   if (found.size === 1) return [...found][0] as VatScheme;
-  return 'mixed';
+  if (found.has('standard')) return 'changed';
+  return vatSchemeOn(schemes, to, fallbackFiling) === 'exempt' ? 'exempt' : 'kor';
+}
+
+/** Whether a range's scheme has a regular VAT return (some standard days): `standard` or `changed`. */
+export function rangeFilesRegularReturn(scheme: VatPeriodScheme | null | undefined): boolean {
+  return scheme === 'standard' || scheme === 'changed';
 }
 
 /** Whether at least one day in `[from, to]` is covered by `target` (e.g. `'kor'` or `'exempt'`). */
@@ -197,8 +250,9 @@ export function rangeIncludesScheme(
   to: FinanceDate,
   target: VatScheme,
   fallbackFiling?: VatFiling | null,
+  booksStart?: FinanceDate | null,
 ): boolean {
-  return schemesInRange(schemes, from, to, fallbackFiling).has(target);
+  return schemesInRange(schemes, from, to, fallbackFiling, booksStart).has(target);
 }
 
 /** Whether at least one day in `[from, to]` is under KOR. */
@@ -207,8 +261,9 @@ export function rangeIncludesKor(
   from: FinanceDate,
   to: FinanceDate,
   fallbackFiling?: VatFiling | null,
+  booksStart?: FinanceDate | null,
 ): boolean {
-  return rangeIncludesScheme(schemes, from, to, 'kor', fallbackFiling);
+  return rangeIncludesScheme(schemes, from, to, 'kor', fallbackFiling, booksStart);
 }
 
 /**
@@ -257,6 +312,50 @@ export interface VatFilingChangeRecord {
   effectiveFrom: FinanceDate;
   oldFiling: VatFiling | null;
   newFiling: VatFiling | null;
+  /** Whether a purchase document was already posted when this change was saved. */
+  purchasePostedBefore?: boolean;
+}
+
+/**
+ * Applies recorded `vatFiling` changes (oldest to newest) to dated periods:
+ * - clearing `vatFiling` is a reset: the dated periods go with it, as the save that cleared it removed them;
+ * - a change that keeps the scheme (`returns`, `mixed` and `unity` are all `standard`) leaves the periods alone;
+ * - a first `kor` or `exempt` confirmation made before any purchase was posted covers every day from the books' first
+ *   day, as the live rule did when the strip saved it with the day it was pressed;
+ * - anything else changes the scheme from its effective day.
+ */
+export function applyVatFilingRecords(
+  existing: readonly VatSchemePeriod[],
+  startDate: FinanceDate,
+  records: readonly VatFilingChangeRecord[],
+): VatSchemePeriod[] {
+  let periods: VatSchemePeriod[] = [...existing];
+  for (const ch of records) {
+    const nextScheme = vatSchemeOfFiling(ch.newFiling);
+    if (!nextScheme) {
+      periods = [];
+      continue;
+    }
+    const oldScheme = vatSchemeOfFiling(ch.oldFiling);
+    if (periods.length > 0 && oldScheme === nextScheme) continue;
+    let effective = ch.effectiveFrom < startDate ? startDate : ch.effectiveFrom;
+    if (periods.length === 0 && oldScheme) {
+      if (oldScheme === nextScheme) {
+        periods = [{ startsOn: startDate, endsOn: null, scheme: nextScheme }];
+        continue;
+      }
+      periods = [{ startsOn: startDate, endsOn: null, scheme: oldScheme }];
+    } else if (periods.length === 0 && isNoVatScheme(nextScheme) && !ch.purchasePostedBefore) {
+      effective = startDate;
+    }
+    periods = applyVatSchemeChange(periods, {
+      startDate,
+      nextScheme,
+      effectiveFrom: effective,
+      previousFiling: ch.oldFiling,
+    });
+  }
+  return periods;
 }
 
 /**
@@ -269,47 +368,42 @@ export function reconstructVatSchemesFromChanges(
   currentFiling: VatFiling | null,
   changes: readonly VatFilingChangeRecord[],
 ): VatSchemePeriod[] {
-  let periods: VatSchemePeriod[] = [];
-  for (const ch of changes) {
-    const nextScheme = vatSchemeOfFiling(ch.newFiling);
-    if (!nextScheme) continue;
-    if (periods.length === 0 && ch.oldFiling) {
-      const oldScheme = vatSchemeOfFiling(ch.oldFiling);
-      if (oldScheme) periods = [{ startsOn: startDate, endsOn: null, scheme: oldScheme }];
-    }
-    const effective = ch.effectiveFrom < startDate ? startDate : ch.effectiveFrom;
-    periods = applyVatSchemeChange(periods, {
-      startDate,
-      nextScheme,
-      effectiveFrom: effective,
-      previousFiling: ch.oldFiling,
-    });
-  }
-  if (periods.length === 0 && currentFiling) {
+  if (!currentFiling) return [];
+  let periods = applyVatFilingRecords([], startDate, changes);
+  if (periods.length === 0) {
     const scheme = vatSchemeOfFiling(currentFiling);
     if (scheme) periods = [{ startsOn: startDate, endsOn: null, scheme }];
   }
   return periods;
 }
 
-/** How a purchase invoice was booked in the ledger, read when drafting or checking a credit note against it. */
-export type PurchaseBookingMode = 'gross' | 'standard' | 'reverse_charge_no_input' | 'unknown';
+/**
+ * How a purchase invoice was booked in the ledger, read when drafting or checking a credit note against it: `no_vat`
+ * when it carried no VAT at all (only `nl_exempt`, `nl_zero` or `none` with nothing on a VAT account).
+ */
+export type PurchaseBookingMode = 'gross' | 'standard' | 'reverse_charge_no_input' | 'no_vat' | 'unknown';
+
+/** Purchase codes that carry no VAT to deduct and nothing for the return. */
+const NO_VAT_CODES: ReadonlySet<VatCode | null> = new Set<VatCode | null>(['none', 'nl_exempt', 'nl_zero']);
 
 /**
  * Classifies how a booked purchase entry was posted:
- * - `standard`: deducted input VAT on `vat_receivable` or booked with a standard/exempt/zero purchase VAT code;
+ * - `standard`: deducted input VAT on `vat_receivable`, or booked with a code that splits VAT;
  * - `reverse_charge_no_input`: booked reverse-charge VAT owed on `vat_reverse_charge` / `vat_payable` with no input VAT;
- * - `gross`: no VAT-account lines and purchase base coded `none` (VAT folded into cost).
+ * - `gross`: no VAT-account lines and purchase base coded `none` (VAT folded into cost);
+ * - `no_vat`: no VAT-account lines and purchase base coded `nl_exempt` or `nl_zero` (with or without `none`): no VAT
+ *   was split off, so it isn't "split VAT".
  */
 export function classifyPurchaseBooking<
   Line extends { vatCode: VatCode | null; debit: number; credit: number },
 >(
   lines: readonly Line[],
   accountOf: (line: Line) => VatAccountFacts | null | undefined,
-): 'gross' | 'standard' | 'reverse_charge_no_input' {
+): 'gross' | 'standard' | 'reverse_charge_no_input' | 'no_vat' {
   let hasInputVat = false;
   let hasReverseChargeDue = false;
   let hasNonePurchaseBase = false;
+  let hasNoVatPurchaseBase = false;
   let hasOtherCodedPurchaseBase = false;
   for (const line of lines) {
     const account = accountOf(line);
@@ -324,12 +418,15 @@ export function classifyPurchaseBooking<
     }
     if (isPurchaseBaseAccount(account)) {
       if (line.vatCode === 'none') hasNonePurchaseBase = true;
+      else if (NO_VAT_CODES.has(line.vatCode)) hasNoVatPurchaseBase = true;
       else if (line.vatCode !== null && line.vatCode !== 'review') hasOtherCodedPurchaseBase = true;
     }
   }
   if (hasInputVat) return 'standard';
   if (hasReverseChargeDue) return 'reverse_charge_no_input';
-  if (hasNonePurchaseBase && !hasOtherCodedPurchaseBase) return 'gross';
+  if (hasOtherCodedPurchaseBase) return 'standard';
+  if (hasNoVatPurchaseBase) return 'no_vat';
+  if (hasNonePurchaseBase) return 'gross';
   return 'standard';
 }
 
@@ -340,23 +437,24 @@ export type GrossPurchaseResolution =
 
 /**
  * Dedicated VAT resolution for purchases drafted in a `kor` or `exempt` period (or credit notes of gross / no-input
- * reverse-charge invoices): folds ordinary supplier VAT into cost with code `none`, preserves reverse-charge groups so
- * VAT owed is booked without input VAT, and leaves 0%-VAT foreign B2B invoices without a learned non-RC code for review
- * so an incidental return isn't silently missed.
+ * reverse-charge invoices): folds the supplier's VAT into cost with code `none`, keeps reverse-charge groups so VAT
+ * owed is booked without input VAT, and asks about a group without VAT that nothing places. As `resolveCode` does in a
+ * standard period, a group without VAT is VAT-free only when the document says so with a Dutch VAT-free code, or the
+ * supplier taught `none`, `nl_exempt` or `nl_zero`: an invoice from abroad that shows no VAT, or from a supplier
+ * nothing places, may be reverse-charged, which always needs an incidental return.
  */
 export function resolveGrossPurchaseCode(
   group: { vatCode: VatCode | null; rate: string | null; vat: number },
   options: {
-    kind: DossierKind;
     otherCountry: string | null;
     learnedVatCode: VatCode | null;
     purchaseMode: 'gross' | 'reverse_charge_no_input';
-    hasExplicitZeroVat: boolean;
   },
 ): GrossPurchaseResolution {
   if (group.vatCode === 'review') return { mode: 'review' };
-  const posRate = !!group.rate && /^\d{1,2}(\.\d{1,2})?$/.test(group.rate) && Number(group.rate) > 0;
+  const posRate = positiveRate(group.rate);
   if (isReverseCharge(group.vatCode)) {
+    // Reverse charge means the supplier charged no VAT: VAT on such an invoice is the owner's to decide.
     if (group.vat !== 0) return { mode: 'review' };
     return { mode: 'reverse_charge', vatCode: group.vatCode as VatCode };
   }
@@ -373,20 +471,13 @@ export function resolveGrossPurchaseCode(
   if (options.purchaseMode === 'reverse_charge_no_input') {
     return { mode: 'review' };
   }
-  if (
-    group.vatCode === null &&
-    options.kind === 'purchase_invoice' &&
-    options.otherCountry !== null &&
-    options.otherCountry !== 'NL' &&
-    group.vat === 0 &&
-    !posRate &&
-    options.hasExplicitZeroVat &&
-    learned !== 'nl_exempt' &&
-    learned !== 'nl_zero' &&
-    learned !== 'none'
-  ) {
-    return { mode: 'review' };
+  if (group.vat === 0) {
+    if (group.vatCode !== null)
+      return NO_VAT_CODES.has(group.vatCode) ? { mode: 'gross' } : { mode: 'review' };
+    return learned !== null && NO_VAT_CODES.has(learned) ? { mode: 'gross' } : { mode: 'review' };
   }
+  // VAT on the invoice where its own code says there is none is the owner's to decide.
+  if (group.vatCode !== null && NO_VAT_CODES.has(group.vatCode)) return { mode: 'review' };
   return { mode: 'gross' };
 }
 
@@ -395,7 +486,7 @@ export function resolveGrossPurchaseCode(
  * non-blocking `readyNotes`.
  */
 export function classifyNoReturnsVatDraft<
-  Line extends { vatCode: VatCode | null; debit: number; credit: number },
+  Line extends { vatCode: VatCode | null; debit: number; credit: number; vatRate?: string | null },
 >(input: {
   scheme: 'kor' | 'exempt';
   draftKind: ProposalKind;
@@ -412,9 +503,10 @@ export function classifyNoReturnsVatDraft<
   const readyNotes: DraftReadyNote[] = [];
 
   // A purchase credit note in a KOR/exempt period is gross only when its credited invoice was booked gross; crediting
-  // an invoice booked with VAT or an unknown/unbooked invoice lands in `look`.
+  // an invoice booked with VAT or an unknown/unbooked invoice lands in `look`. When neither the invoice nor the credit
+  // note touches the return (an invoice booked gross or without any VAT), there is nothing to check.
   if (dossierKind === 'purchase_credit_note') {
-    if (creditedBooking === 'gross') {
+    if (creditedBooking === 'gross' || creditedBooking === 'no_vat') {
       if (!draftTouchesVatReturn(lines, accountOf)) return { lookReasons, readyNotes };
     } else if (creditedBooking === 'standard') {
       lookReasons.push({ code: 'vat_credit_note_scheme', vatScheme: scheme, why: 'booked_with_vat' });
@@ -445,13 +537,15 @@ export function classifyNoReturnsVatDraft<
       if (isReverseCharge(line.vatCode)) {
         if (line.vatCode === 'eu_goods') hasEuGoodsPurchase = true;
         else hasOtherReverseChargePurchase = true;
-      } else {
+      } else if (line.debit !== 0 || line.credit !== 0) {
         hasSaleVat = true;
       }
       continue;
     }
     if (account.type === 'revenue') {
-      if (line.vatCode !== 'none' && line.vatCode !== 'nl_exempt') hasSaleVat = true;
+      // Only VAT actually charged makes a sale one that shouldn't have been: a sale without VAT (no code yet, 0%, an
+      // EU or export code) is checked as any other draft that touches the return.
+      if (vatTreatment(line.vatCode, 'sale').vatDue !== null && positiveRate(line.vatRate)) hasSaleVat = true;
       continue;
     }
     if (
@@ -499,4 +593,47 @@ export function classifyNoReturnsVatDraft<
     lookReasons.push({ code: 'vat_no_returns', vatFiling: scheme });
   }
   return { lookReasons, readyNotes };
+}
+
+/** The VAT a document shows: its total VAT, else the sum of its groups (0 when it shows none). */
+export function documentVatTotal(
+  fields: { totalVat: number | null; vat: readonly { vat: number }[] } | null | undefined,
+): number {
+  if (!fields) return 0;
+  if (fields.totalVat !== null && fields.totalVat !== 0) return fields.totalVat;
+  return fields.vat.reduce((sum, g) => sum + g.vat, 0);
+}
+
+/**
+ * Whether a purchase draft books the VAT its document shows as cost (gross, `none`), as drafts in a KOR or exempt
+ * period do. On a standard day such a draft would lose deductible input VAT, so it waits for a look. A credit note of an
+ * invoice booked gross follows that invoice, so it is gross on any day.
+ */
+export function isGrossDraftOfTaxedPurchase<
+  Line extends { vatCode: VatCode | null; debit: number; credit: number },
+>(input: {
+  dossierKind: DossierKind | null;
+  creditedBooking?: PurchaseBookingMode | null;
+  documentVat: number;
+  lines: readonly Line[];
+  accountOf: (line: Line) => VatAccountFacts | null | undefined;
+}): boolean {
+  const { dossierKind, creditedBooking, documentVat, lines, accountOf } = input;
+  if (
+    dossierKind !== 'purchase_invoice' &&
+    dossierKind !== 'receipt' &&
+    dossierKind !== 'purchase_credit_note'
+  )
+    return false;
+  if (dossierKind === 'purchase_credit_note' && creditedBooking === 'gross') return false;
+  if (documentVat === 0 || draftTouchesVatReturn(lines, accountOf)) return false;
+  return lines.some((line) => {
+    const account = accountOf(line);
+    return (
+      !!account &&
+      isPurchaseBaseAccount(account) &&
+      line.vatCode === 'none' &&
+      (line.debit !== 0 || line.credit !== 0)
+    );
+  });
 }

@@ -7,6 +7,7 @@
 import type { FieldCheck, FinanceDate, InvoiceFields } from '../domain/finance.js';
 import { isKnownCurrency, percentOf, sumMinor } from './money.js';
 import { addDays, isCalendarDate } from './periods.js';
+import { isReverseCharge } from './vat-nl.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Normalizers
@@ -433,6 +434,8 @@ function vatPerRateFailing(f: InvoiceFields): string[] {
   const failing: string[] = [];
   f.vat.forEach((v, i) => {
     if (v.rate === null || !/^\d{1,2}(\.\d{1,2})?$/.test(v.rate)) return;
+    // Under reverse charge the rate is the buyer's to charge (“btw 21% verlegd”): the invoice itself carries no VAT.
+    if (isReverseCharge(v.vatCode) && v.vat === 0) return;
     if (Math.abs(percentOf(v.base, v.rate) - v.vat) > 1) failing.push(`vat.${i}.vat`);
   });
   return failing;

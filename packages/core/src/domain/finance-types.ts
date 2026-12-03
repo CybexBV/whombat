@@ -95,8 +95,11 @@ export const VatSchemePeriod = z.object({
 });
 export type VatSchemePeriod = z.infer<typeof VatSchemePeriod>;
 
-/** Which VAT scheme covers a multi-day range (a VAT return period, Overview period or profit & loss span). */
-export const VatPeriodScheme = z.enum(['standard', 'kor', 'exempt', 'mixed']);
+/**
+ * Which VAT scheme covers a multi-day range (a VAT return period, Overview period or profit & loss span): `changed`
+ * when standard days and KOR or exempt days meet in it (not to be confused with `VatFiling`'s `mixed`).
+ */
+export const VatPeriodScheme = z.enum(['standard', 'kor', 'exempt', 'changed']);
 export type VatPeriodScheme = z.infer<typeof VatPeriodScheme>;
 
 /** Who files the official returns for an administration while Whombat keeps its books in shadow. */

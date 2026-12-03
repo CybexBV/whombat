@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { InvoiceFields, ProposalLine } from '../domain/finance.js';
 import {
   type BookingAccount,
+  booksReverseChargeWithoutInput,
   buildInvoiceProposal,
   proposalLine,
   proposalProblems,
@@ -12,17 +13,23 @@ import {
 import { emptyInvoiceFields } from './fields.js';
 import { vatItemFromLedgerLine, vatReturn } from './vat-nl.js';
 import {
+  applyVatFilingRecords,
   applyVatSchemeChange,
   classifyNoReturnsVatDraft,
   classifyPurchaseBooking,
+  isGrossDraftOfTaxedPurchase,
   NL_EU_GOODS_ACQUISITION_THRESHOLD_CENTS,
   NL_KOR_TURNOVER_LIMIT_CENTS,
+  rangeFilesRegularReturn,
   rangeIncludesKor,
   reconstructVatSchemesFromChanges,
+  resolveGrossPurchaseCode,
   validateVatSchemes,
   vatFilingForScheme,
+  vatFilingFromSchemes,
   vatSchemeForRange,
   vatSchemeOn,
+  vatSchemeRefDay,
 } from './vat-scheme.js';
 
 const ACCOUNTS: BookingAccount[] = [
@@ -112,7 +119,7 @@ describe('dated VAT schemes: validation, resolution, transitions and reconstruct
 
     expect(vatSchemeForRange(schemes, '2026-01-01', '2026-03-31')).toBe('kor');
     expect(vatSchemeForRange(schemes, '2026-04-01', '2026-06-30')).toBe('standard');
-    expect(vatSchemeForRange(schemes, '2026-01-01', '2026-06-30')).toBe('mixed');
+    expect(vatSchemeForRange(schemes, '2026-01-01', '2026-06-30')).toBe('changed');
     expect(vatSchemeForRange(schemes, '2026-10-01', '2026-12-31')).toBe('exempt');
     expect(rangeIncludesKor(schemes, '2026-01-01', '2026-06-30')).toBe(true);
     expect(rangeIncludesKor(schemes, '2026-04-01', '2026-12-31')).toBe(false);
@@ -147,12 +154,119 @@ describe('dated VAT schemes: validation, resolution, transitions and reconstruct
     expect(vatFilingForScheme('standard', 'unity')).toBe('unity');
     expect(vatFilingForScheme('standard', 'kor')).toBe('returns');
 
-    // Legacy reconstruction matches the exact timeline.
+    // Release B dated the strip's first answer with the day it was pressed, and its KOR covered every day: with no
+    // purchase posted before it, the rebuilt KOR starts on the books' first day.
     const reconstructed = reconstructVatSchemesFromChanges('2026-01-01', 'returns', [
-      { effectiveFrom: '2026-01-01', oldFiling: null, newFiling: 'kor' },
+      { effectiveFrom: '2026-03-10', oldFiling: null, newFiling: 'kor' },
       { effectiveFrom: '2026-04-01', oldFiling: 'kor', newFiling: 'returns' },
     ]);
     expect(reconstructed).toEqual(left);
+  });
+
+  it('dates a first KOR answer given after a posted purchase from that day', () => {
+    expect(
+      reconstructVatSchemesFromChanges('2026-01-01', 'kor', [
+        { effectiveFrom: '2026-03-10', oldFiling: null, newFiling: 'kor', purchasePostedBefore: true },
+      ]),
+    ).toEqual([
+      { startsOn: '2026-01-01', endsOn: '2026-03-09', scheme: 'standard' },
+      { startsOn: '2026-03-10', endsOn: null, scheme: 'kor' },
+    ]);
+    expect(
+      reconstructVatSchemesFromChanges('2026-01-01', 'exempt', [
+        { effectiveFrom: '2026-03-10', oldFiling: null, newFiling: 'exempt', purchasePostedBefore: false },
+      ]),
+    ).toEqual([{ startsOn: '2026-01-01', endsOn: null, scheme: 'exempt' }]);
+  });
+
+  it('treats a cleared confirmation as a reset and keeps periods when only the way of filing changes', () => {
+    const kor = [
+      { startsOn: '2026-01-01', endsOn: '2026-03-31', scheme: 'kor' as const },
+      { startsOn: '2026-04-01', endsOn: null, scheme: 'standard' as const },
+    ];
+    expect(
+      applyVatFilingRecords(kor, '2026-01-01', [
+        { effectiveFrom: '2026-05-01', oldFiling: 'returns', newFiling: null },
+      ]),
+    ).toEqual([]);
+    expect(
+      reconstructVatSchemesFromChanges('2026-01-01', null, [
+        { effectiveFrom: '2026-02-01', oldFiling: null, newFiling: 'kor' },
+        { effectiveFrom: '2026-05-01', oldFiling: 'kor', newFiling: null },
+      ]),
+    ).toEqual([]);
+    // Cleared and confirmed again: nothing of the history before the clear comes back.
+    expect(
+      reconstructVatSchemesFromChanges('2026-01-01', 'returns', [
+        { effectiveFrom: '2026-02-01', oldFiling: null, newFiling: 'kor' },
+        { effectiveFrom: '2026-05-01', oldFiling: 'kor', newFiling: null },
+        { effectiveFrom: '2026-05-02', oldFiling: null, newFiling: 'returns' },
+      ]).some((p) => p.scheme === 'kor'),
+    ).toBe(false);
+    for (const next of ['mixed', 'unity', 'returns'] as const) {
+      expect(
+        applyVatFilingRecords(kor, '2026-01-01', [
+          { effectiveFrom: '2026-06-01', oldFiling: 'returns', newFiling: next },
+        ]),
+      ).toEqual(kor);
+    }
+  });
+
+  it('refuses scheme days after today, except a first period on the books’ own first day', () => {
+    const bounds = { today: '2026-12-03', startDate: '2026-01-01' };
+    expect(validateVatSchemes([{ startsOn: '2026-12-10', endsOn: null, scheme: 'kor' }], bounds)).toEqual({
+      ok: false,
+      error: 'future',
+    });
+    expect(
+      validateVatSchemes(
+        [
+          { startsOn: '2026-01-01', endsOn: '2026-12-03', scheme: 'kor' },
+          { startsOn: '2026-12-04', endsOn: null, scheme: 'standard' },
+        ],
+        bounds,
+      ),
+    ).toEqual({ ok: false, error: 'future' });
+    expect(validateVatSchemes([{ startsOn: '2026-12-03', endsOn: null, scheme: 'kor' }], bounds).ok).toBe(
+      true,
+    );
+    const ahead = { today: '2026-12-03', startDate: '2027-01-01' };
+    expect(validateVatSchemes([{ startsOn: '2027-01-01', endsOn: null, scheme: 'kor' }], ahead).ok).toBe(
+      true,
+    );
+    expect(validateVatSchemes([{ startsOn: '2027-02-01', endsOn: null, scheme: 'kor' }], ahead).ok).toBe(
+      false,
+    );
+    expect(vatSchemeRefDay('2026-12-03', '2027-01-01')).toBe('2027-01-01');
+    expect(vatSchemeRefDay('2026-12-03', '2026-01-01')).toBe('2026-12-03');
+    // Today's `vatFiling` follows the last period.
+    expect(vatFilingFromSchemes('returns', [{ startsOn: '2026-01-01', endsOn: null, scheme: 'kor' }])).toBe(
+      'kor',
+    );
+    expect(
+      vatFilingFromSchemes('kor', [
+        { startsOn: '2026-01-01', endsOn: '2026-03-31', scheme: 'kor' },
+        { startsOn: '2026-04-01', endsOn: null, scheme: 'standard' },
+      ]),
+    ).toBe('returns');
+    expect(
+      vatFilingFromSchemes('unity', [{ startsOn: '2026-01-01', endsOn: '2026-03-31', scheme: 'kor' }]),
+    ).toBe('unity');
+  });
+
+  it('gives a quarter a regular return only when its books’ days hold standard days', () => {
+    const korThenExempt = [
+      { startsOn: '2026-01-01', endsOn: '2026-02-14', scheme: 'kor' as const },
+      { startsOn: '2026-02-15', endsOn: null, scheme: 'exempt' as const },
+    ];
+    expect(vatSchemeForRange(korThenExempt, '2026-01-01', '2026-03-31')).toBe('exempt');
+    expect(rangeFilesRegularReturn(vatSchemeForRange(korThenExempt, '2026-01-01', '2026-03-31'))).toBe(false);
+    // Books that start mid-quarter on KOR: the days before they started are no part of it.
+    const lateStart = [{ startsOn: '2026-02-15', endsOn: null, scheme: 'kor' as const }];
+    expect(vatSchemeForRange(lateStart, '2026-01-01', '2026-03-31')).toBe('changed');
+    expect(vatSchemeForRange(lateStart, '2026-01-01', '2026-03-31', null, '2026-02-15')).toBe('kor');
+    expect(rangeFilesRegularReturn('changed')).toBe(true);
+    expect(rangeFilesRegularReturn('standard')).toBe(true);
   });
 });
 
@@ -342,6 +456,15 @@ describe('gross purchase drafting, credit notes and no-input-VAT reverse charge'
     expect(classifyPurchaseBooking(grossBooking, accountOf)).toBe('gross');
     expect(classifyPurchaseBooking(stdBooking, accountOf)).toBe('standard');
     expect(classifyPurchaseBooking(rcNoInputBooking, accountOf)).toBe('reverse_charge_no_input');
+    // No input VAT is no split VAT.
+    for (const code of ['nl_exempt', 'nl_zero'] as const) {
+      expect(
+        classifyPurchaseBooking(
+          [proposalLine('4100', 10000, { vatCode: code }), proposalLine('1600', -10000)],
+          accountOf,
+        ),
+      ).toBe('no_vat');
+    }
 
     // Without explicit `purchaseMode: 'gross'`, a purchase credit note in KOR stays standard (never silently gross).
     const stdCredit = buildInvoiceProposal({
@@ -461,5 +584,122 @@ describe('gross purchase drafting, credit notes and no-input-VAT reverse charge'
       lookReasons: [{ code: 'vat_credit_note_scheme', vatScheme: 'kor', why: 'booked_with_vat' }],
       readyNotes: [],
     });
+
+    // A credit note on an invoice booked without VAT, which touches no return on either side: nothing to check.
+    expect(
+      classifyNoReturnsVatDraft({
+        scheme: 'kor',
+        draftKind: 'credit_note',
+        dossierKind: 'purchase_credit_note',
+        creditedBooking: 'no_vat',
+        lines: [proposalLine('4100', -10000, { vatCode: 'none' }), proposalLine('1600', 10000)],
+        accountOf,
+      }),
+    ).toEqual({ lookReasons: [], readyNotes: [] });
+  });
+
+  it('flags a KOR sale only when it charges VAT', () => {
+    const freeSale = classifyNoReturnsVatDraft({
+      scheme: 'kor',
+      draftKind: 'sales',
+      dossierKind: 'sales_invoice',
+      lines: [
+        proposalLine('1300', 10000),
+        proposalLine('8000', -10000, { vatCode: 'nl_high', vatRate: '0' }),
+      ],
+      accountOf,
+    });
+    expect(freeSale.lookReasons.map((r) => r.code)).not.toContain('vat_sale_in_no_returns');
+    const charged = classifyNoReturnsVatDraft({
+      scheme: 'kor',
+      draftKind: 'sales',
+      dossierKind: 'sales_invoice',
+      lines: [
+        proposalLine('1300', 12100),
+        proposalLine('8000', -12100, { vatCode: 'nl_high', vatRate: '21' }),
+      ],
+      accountOf,
+    });
+    expect(charged.lookReasons.map((r) => r.code)).toContain('vat_sale_in_no_returns');
+  });
+});
+
+describe('VAT-free purchases Whombat can’t place', () => {
+  const zero = { vatCode: null, rate: null, vat: 0 };
+  it('drafts a zero-VAT group gross only with a learned or explicit no-VAT code', () => {
+    const gross = { otherCountry: 'NL', learnedVatCode: null, purchaseMode: 'gross' as const };
+    expect(resolveGrossPurchaseCode(zero, gross).mode).toBe('review');
+    expect(resolveGrossPurchaseCode(zero, { ...gross, otherCountry: 'US' }).mode).toBe('review');
+    expect(resolveGrossPurchaseCode(zero, { ...gross, otherCountry: null }).mode).toBe('review');
+    for (const learned of ['none', 'nl_exempt', 'nl_zero'] as const)
+      expect(resolveGrossPurchaseCode(zero, { ...gross, learnedVatCode: learned }).mode).toBe('gross');
+    expect(resolveGrossPurchaseCode({ ...zero, vatCode: 'nl_exempt' }, gross).mode).toBe('gross');
+    expect(resolveGrossPurchaseCode({ ...zero, vatCode: 'nl_exempt', vat: 900 }, gross).mode).toBe('review');
+    expect(resolveGrossPurchaseCode({ ...zero, vatCode: 'nl_reverse_charge', rate: '0' }, gross)).toEqual({
+      mode: 'reverse_charge',
+      vatCode: 'nl_reverse_charge',
+    });
+  });
+
+  for (const [label, supplier] of [
+    [
+      'a US supplier',
+      { name: 'Example Tools Inc.', address: { street: null, postcode: null, city: null, country: 'US' } },
+    ],
+    ['a supplier with no country', { name: 'Example Supplies' }],
+  ] as const) {
+    it(`asks about ${label} with no VAT rows in a KOR period`, () => {
+      const built = buildInvoiceProposal({
+        kind: 'purchase_invoice',
+        fields: purchaseFields({
+          supplier: { ...emptyInvoiceFields().supplier, ...supplier },
+          totalNet: 10000,
+          totalVat: null,
+          totalGross: 10000,
+          amountDue: 10000,
+          vat: [],
+        }),
+        accounts: ACCOUNTS,
+        baseCurrency: 'EUR',
+        counterparty: { id: 'fcp_x', name: supplier.name, defaultAccountCode: '4100', defaultVatCode: null },
+        vatScheme: 'kor',
+      });
+      expect(built.ok).toBe(true);
+      if (!built.ok) return;
+      expect(built.notes).toContain('vat_review');
+      expect(built.lines.some((l) => l.vatCode === 'review')).toBe(true);
+      expect(built.lines.some((l) => l.vatCode === 'none')).toBe(false);
+    });
+  }
+
+  it('holds a full-amount draft on a standard day when its document shows VAT', () => {
+    const gross = [proposalLine('4100', 12100, { vatCode: 'none' }), proposalLine('1600', -12100)];
+    const facts = { dossierKind: 'purchase_invoice' as const, documentVat: 2100, lines: gross, accountOf };
+    expect(isGrossDraftOfTaxedPurchase(facts)).toBe(true);
+    expect(isGrossDraftOfTaxedPurchase({ ...facts, documentVat: 0 })).toBe(false);
+    expect(
+      isGrossDraftOfTaxedPurchase({
+        ...facts,
+        dossierKind: 'purchase_credit_note',
+        creditedBooking: 'gross',
+      }),
+    ).toBe(false);
+  });
+
+  it('tells a credit note drafted without input VAT, so editing it keeps that way', () => {
+    const noInput = [
+      proposalLine('4100', -10000, { vatCode: 'eu_services', vatRate: '21', vatBase: -10000 }),
+      proposalLine('4100', -2100, { vatCode: 'none' }),
+      proposalLine('1530', 2100, { vatCode: 'eu_services', vatRate: '21', vatBase: -10000 }),
+      proposalLine('1600', 10000),
+    ];
+    expect(booksReverseChargeWithoutInput(noInput, ACCOUNTS)).toBe(true);
+    const paired = [
+      proposalLine('4100', -10000, { vatCode: 'eu_services', vatRate: '21', vatBase: -10000 }),
+      proposalLine('1520', -2100, { vatCode: 'eu_services', vatRate: '21', vatBase: -10000 }),
+      proposalLine('1530', 2100, { vatCode: 'eu_services', vatRate: '21', vatBase: -10000 }),
+      proposalLine('1600', 10000),
+    ];
+    expect(booksReverseChargeWithoutInput(paired, ACCOUNTS)).toBe(false);
   });
 });

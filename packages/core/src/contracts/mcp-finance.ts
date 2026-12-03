@@ -258,9 +258,9 @@ export const FinanceReportOutput = z.discriminatedUnion('report', [
     vat: VatReport,
     /** How this business files VAT returns (null while unconfirmed). */
     vatFiling: VatFiling.nullable().optional(),
-    /** Dated VAT scheme covering this period (`standard`, `kor`, `exempt`, `mixed`, or null while unconfirmed). */
+    /** Dated VAT scheme covering this period (`standard`, `kor`, `exempt`, `changed`, or null while unconfirmed). */
     vatScheme: VatPeriodScheme.nullable().optional(),
-    /** Present when `vatFiling` or `vatScheme` is kor/exempt/mixed/unity or cash scheme is on: carry this note when explaining the return. */
+    /** Present when `vatFiling` is kor/exempt/mixed/unity, `vatScheme` is kor/exempt/changed, or cash scheme is on: carry this note when explaining the return. */
     note: z.string().optional(),
   }),
   z.object({ report: z.literal('comparison'), comparison: FinanceComparison }),

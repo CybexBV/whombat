@@ -150,6 +150,23 @@ export function reverseChargeRelatedLines(
 }
 
 /**
+ * Whether the lines book reverse-charge VAT without input VAT: a VAT due line under a reverse-charge code and no input
+ * VAT beside it. A draft of a purchase credit note follows how the invoice it credits was booked, so on a standard day
+ * it still books no input VAT when that invoice had none; editing it keeps that way.
+ */
+export function booksReverseChargeWithoutInput(
+  lines: readonly ProposalLine[],
+  accounts: readonly ReverseChargeAccount[],
+): boolean {
+  const role = new Map(accounts.map((a) => [a.code, a.role]));
+  const rc = lines.filter((l) => isReverseCharge(l.vatCode));
+  return (
+    rc.some((l) => DUE_ROLES.includes(role.get(l.accountCode) ?? null)) &&
+    !rc.some((l) => role.get(l.accountCode) === 'vat_receivable')
+  );
+}
+
+/**
  * Whether line `index` is a purchase, as `withReverseChargeVat` tells one: what reverse charge self-charges VAT on. Money
  * back from a purchase (a credit on the expense or asset, without a receivable) is one too, its VAT the other way round.
  */
@@ -197,8 +214,15 @@ function pairAtRateOf(
  * The lines under reverse charge whose VAT doesn't fit: a purchase line without an input VAT and VAT due pair of its
  * code and base beside it (or, when `allowNoInputVat` is true in a KOR/exempt period, a VAT due line without input
  * VAT), with a pair that isn't its Dutch rate of that base (21% or 9% when it names no rate above 0%), at a foreign
- * rate, or with a base that is no longer its own amount; and VAT under a reverse-charge code that no purchase line
- * holds.
+ * rate, or with a base that is no longer its own amount (a changed amount whose VAT stayed behind); and VAT under a
+ * reverse-charge code that no purchase line's pair holds (the supplier's VAT, or a pair left behind). Posting one would
+ * put the purchase in the return with the VAT of another amount, or none, or deduct VAT the buyer can't.
+ *
+ * A purchase kept in another currency is checked in that currency when its pair names its amount there too, so a
+ * conversion's cent never counts against it. Such a pair is in the purchase's currency at the purchase's own rate, and
+ * its amount in the books' currency (`baseCurrency`, when given) is that foreign amount at that rate: the return counts
+ * the books' amounts, and a pair at another rate would put other VAT in it than the purchase's. A pair kept in the
+ * books' currency alone is checked there, against the purchase's amount in the books.
  */
 export function reverseChargeMisfits(
   lines: readonly ProposalLine[],
@@ -212,6 +236,8 @@ export function reverseChargeMisfits(
   const paired = new Set<number>();
   const misfits = lines.flatMap((line, index) => {
     if (!isReverseCharge(line.vatCode)) return [];
+    // Every line the return counts as a purchase's base under this code is checked, whichever side it is on (an asset
+    // credited in a sale too): one the drafts don't pair has no pair, so it waits for the owner.
     const account = byCode.get(line.accountCode);
     if (!isPurchaseLine(lines, index, accounts) && !(account && isPurchaseBaseAccount(account))) return [];
     const { mains, pairs, dueOnly } = reverseChargePairs(lines, line.vatCode, baseOf(line), byCode);
@@ -221,10 +247,14 @@ export function reverseChargeMisfits(
       !pair && allowNoInputVat && slot >= pairs.length ? (dueOnly[slot - pairs.length] ?? null) : null;
     if (pair) paired.add(pair.input).add(pair.due);
     else if (dueOnlyIdx !== null) paired.add(dueOnlyIdx);
+    // The line's own rate when it names a Dutch one; a line that names none above 0% (an EU invoice shows 0%) may
+    // carry either Dutch rate; a foreign rate is none the buyer charges.
     const rates = dutchRate(line.vatRate) ? [line.vatRate] : positiveRate(line.vatRate) ? [] : ['21', '9'];
     const foreign = line.sourceCurrency !== null && line.sourceAmount !== null;
     const ownBase = foreign || line.vatBase === null || Math.abs(line.vatBase) === Math.abs(signedAmt(line));
     if (rates.length === 0 || !ownBase) return [index];
+    // The amount the purchase books, which the return counts as its base: a pair kept in the books' currency is VAT
+    // on that, never on a base the lines name (a foreign purchase's named base isn't held to its euros).
     const booked = Math.abs(signedAmt(line));
     const sign = Math.sign(signedAmt(line));
     const namesForeign = (l: ProposalLine) =>
@@ -241,6 +271,7 @@ export function reverseChargeMisfits(
       );
       return fits ? [] : [index];
     }
+    // A purchase so small its VAT rounds to nothing has no pair to carry it.
     if (!pair) return rates.some((rate) => percentOf(booked, rate) === 0) ? [] : [index];
     const input = lines[pair.input] as ProposalLine;
     const due = lines[pair.due] as ProposalLine;
@@ -265,8 +296,17 @@ export function reverseChargeMisfits(
 
 /**
  * A draft's lines once the owner gave line `index` a VAT code. Under reverse charge on a purchase the buyer owes the
- * VAT, booked as VAT due and input VAT at once (or, when `noInputVat` is true in a KOR/exempt period, as non-deductible
- * cost with code `none` plus VAT due). Any other code, or a sale, leaves the lines as they are.
+ * VAT, booked as VAT due and as input VAT at once, as `buildInvoiceProposal` books it: without those two lines the
+ * return would show the purchase and no VAT. When `noInputVat` is true (a KOR or exempt day, or a credit note on a
+ * purchase booked that way) the buyer deducts nothing, so the VAT is cost with code `none` plus VAT due. Unless such
+ * lines of the same code and base are beside it already (`reverseChargePair`), they are added at the line's own rate
+ * when it is a Dutch one, or `rate` when it isn't (an invoice under reverse charge shows 0%, or the supplier's own
+ * country's rate). Input VAT of the same base outside such a pair is VAT the supplier charged, which the buyer can't
+ * deduct under reverse charge: it goes to `review` for the owner. Any other code, or a sale, leaves the lines as they
+ * are.
+ *
+ * A purchase is a line on an expense account, or on an asset or the suspense account in a booking with a payable, or,
+ * without a receivable or payable, money that goes out to it (a debit). A sale parked on suspense has its receivable.
  */
 export function withReverseChargeVat(
   lines: readonly ProposalLine[],
@@ -285,6 +325,8 @@ export function withReverseChargeVat(
     return { ok: true, lines: [...lines] };
   const base = target.vatBase ?? signed;
   const { mains, pairs, dueOnly } = reverseChargePairs(lines, target.vatCode, Math.abs(base), byCode);
+  // Input VAT of this base belongs to a pair of its own code, or to another purchase line of its (domestic) code;
+  // anything else is VAT the supplier charged.
   const accounted = (l: ProposalLine, i: number) =>
     isReverseCharge(l.vatCode)
       ? reverseChargePairs(lines, l.vatCode, Math.abs(base), byCode).pairs.some((p) => p.input === i)
@@ -320,6 +362,8 @@ export function withReverseChargeVat(
   if (!options.noInputVat && !input) missing.push('role:vat_receivable');
   if (!due) missing.push('role:vat_reverse_charge');
   if (!rate || (!options.noInputVat && !input) || !due) return { ok: false, missing };
+  // A credit note's line is a credit, and so its VAT goes the other way round. The VAT is on what the line books, as
+  // `reverseChargeMisfits` checks it: a foreign line's named base may differ from its euros.
   const sign = signed > 0 ? 1 : -1;
   const vat = percentOf(Math.abs(signed), rate);
   const shared = {

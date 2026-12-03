@@ -25,6 +25,7 @@ import type {
   VatScheme,
 } from '../domain/finance.js';
 import {
+  booksReverseChargeWithoutInput,
   type ReverseChargeMissing,
   reverseChargeMisfits,
   reverseChargePair,
@@ -54,6 +55,7 @@ import {
 import { isNoVatScheme, resolveGrossPurchaseCode } from './vat-scheme.js';
 
 export {
+  booksReverseChargeWithoutInput,
   type ReverseChargeMissing,
   reverseChargeMisfits,
   reverseChargePair,
@@ -450,11 +452,9 @@ export function buildInvoiceProposal(given: InvoiceBookingInput): BookingResult 
     ? raw.map((g) => ({
         ...g,
         res: resolveGrossPurchaseCode(g, {
-          kind,
           otherCountry: evidencedCountry(fields.supplier, input.counterparty),
           learnedVatCode: input.counterparty?.defaultVatCode ?? null,
           purchaseMode: effectivePurchaseMode,
-          hasExplicitZeroVat: fields.vat.length > 0 || fields.totalVat === 0,
         }),
       }))
     : null;

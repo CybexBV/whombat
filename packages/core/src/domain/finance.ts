@@ -801,6 +801,9 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     vatScheme: z.enum(['kor', 'exempt']),
     why: z.enum(['booked_with_vat', 'unknown_invoice']),
   }),
+  // A purchase drafted at the full amount (VAT as cost) dated on a standard VAT day (left out below
+  // FINANCE_VAT_SCHEME_MINOR).
+  z.object({ code: z.literal('vat_gross_in_returns') }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
@@ -833,7 +836,7 @@ export const DraftReadyNote = z.discriminatedUnion('code', [
   z.object({
     code: z.literal('incidental_vat_return'),
     vatScheme: z.enum(['kor', 'exempt']),
-    kind: z.enum(['reverse_charge', 'eu_goods']),
+    kind: z.enum(['reverse_charge']),
   }),
 ]);
 export type DraftReadyNote = z.infer<typeof DraftReadyNote>;
@@ -1217,7 +1220,7 @@ export const VatReport = z.object({
   incomingWaiting: z.number().int().min(0).optional(),
   /** Incoming bank lines in this period booked as private, current account or external own transfer (omitted below FINANCE_ANSWERS_MINOR). */
   incomingOtherAnswers: z.number().int().min(0).optional(),
-  /** Dated VAT scheme covering this period (`standard`, `kor`, `exempt`, `mixed`, or null while unconfirmed; omitted below FINANCE_VAT_SCHEME_MINOR). */
+  /** Dated VAT scheme covering this period (`standard`, `kor`, `exempt`, `changed`, or null while unconfirmed; omitted below FINANCE_VAT_SCHEME_MINOR). */
   vatScheme: VatPeriodScheme.nullable().optional(),
 });
 export type VatReport = z.infer<typeof VatReport>;
@@ -1429,7 +1432,7 @@ export const FinanceBusinessFigures = z.object({
       incomingWaiting: z.number().int().min(0).optional(),
       /** Incoming bank lines in this VAT period booked as private, current account or external own transfer (omitted below FINANCE_ANSWERS_MINOR). */
       incomingOtherAnswers: z.number().int().min(0).optional(),
-      /** Dated VAT scheme covering this VAT period (`standard`, `kor`, `exempt`, `mixed`, or null while unconfirmed; omitted below FINANCE_VAT_SCHEME_MINOR). */
+      /** Dated VAT scheme covering this VAT period (`standard`, `kor`, `exempt`, `changed`, or null while unconfirmed; omitted below FINANCE_VAT_SCHEME_MINOR). */
       scheme: VatPeriodScheme.nullable().optional(),
     })
     .nullable(),

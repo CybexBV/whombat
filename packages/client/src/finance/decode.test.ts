@@ -1071,6 +1071,7 @@ const MINOR_43_LOOK_CODES = new Set([
   'vat_sale_in_no_returns',
   'vat_eu_goods_threshold',
   'vat_credit_note_scheme',
+  'vat_gross_in_returns',
 ]);
 const DraftLookReason42 = z.discriminatedUnion(
   'code',
@@ -1167,6 +1168,7 @@ describe('Finance dated VAT scheme (minor 42 → 43) tolerant decoding', () => {
           vatScheme: 'kor' as const,
           why: 'booked_with_vat' as const,
         },
+        { code: 'vat_gross_in_returns' as const },
       ],
       readyNotes: [
         {
