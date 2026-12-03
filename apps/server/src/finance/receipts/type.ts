@@ -14,7 +14,9 @@ import {
   receiptDecision,
   receiptFields,
   receiptParts,
+  receiptShopCountry,
   receiptVatGroups,
+  shopAbroadByEvidence,
 } from '@whombat/core/finance';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
@@ -149,7 +151,10 @@ export const financeReceiptType = financeCommand({
     const parts = receiptParts(typed);
     if (!parts.ok) throw receiptRefusal(parts.reason);
     const base = chart.administration.baseCurrency;
-    const decision = receiptDecision(typed, chart.administration.vatFiling ?? null, currency !== base);
+    // A shop the receipt itself places abroad (its VAT id or address) charged no Dutch VAT, whatever was ticked; the
+    // owner corrects what was read on the receipt's page when that is wrong.
+    const abroad = currency !== base || shopAbroadByEvidence(receiptShopCountry(row.fields));
+    const decision = receiptDecision(typed, chart.administration.vatFiling ?? null, abroad);
     const fields = receiptFields(
       row.fields,
       typed,

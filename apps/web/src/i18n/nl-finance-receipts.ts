@@ -68,6 +68,8 @@ export const NL_FINANCE_RECEIPTS = {
   'fin.rc.outcome.no_vat': 'Er is geen btw om af te trekken.',
   'fin.rc.outcome.no_returns': 'Dit bedrijf trekt geen btw af.',
   'fin.rc.outcome.abroad': 'Btw die je in het buitenland betaalde, trek je hier niet af.',
+  'fin.rc.outcome.shop_abroad':
+    'Op het bonnetje staat een winkel buiten Nederland, dus je trekt de btw hier niet af. Klopt dat niet? Verbeter dan het btw-nummer of het adres van de winkel op de pagina van het bonnetje.',
   'fin.rc.outcome.over_100':
     'Boven € 100 is een bonnetje niet genoeg om btw af te trekken: voeg de volledige factuur toe bij Documenten.',
   'fin.rc.outcome.no_address': 'Zonder het adres van de winkel kun je de btw niet aftrekken.',

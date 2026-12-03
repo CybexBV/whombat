@@ -396,6 +396,35 @@ describe('a receipt’s fields', () => {
     expect(out.payment).toMatchObject({ bankLineId: lineId });
   });
 
+  it('deducts no Dutch VAT on a euro receipt the receipt itself places abroad', async () => {
+    const dossierId = await readReceipt({
+      issueDate: '2026-03-24',
+      currency: 'EUR',
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Librairie Exemple', vatId: 'BE0123456789' },
+      totalNet: 5000,
+      totalVat: 1050,
+      totalGross: 6050,
+      amountDue: 6050,
+      vat: [{ vatCode: 'nl_high', rate: '21', base: 5000, vat: 1050 }],
+    });
+    const read = await dossier(dossierId);
+    // The owner left *abroad* unticked: the shop's Belgian VAT id decides.
+    const out = await typeReceipt(
+      typed({
+        shop: 'Librairie Exemple',
+        date: '2026-03-24',
+        total: 6050,
+        vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+        abroad: false,
+      }),
+      { dossierId, expectedVersion: read?.version },
+    );
+    expect(out.dossier.receipt).toMatchObject({ deductible: false });
+    expect(out.dossier.fields.totalVat).toBe(0);
+    const lines = out.proposal.lines as { vatCode: string | null }[];
+    expect(lines.some((l) => l.vatCode === 'nl_high' || l.vatCode === 'nl_low')).toBe(false);
+  });
+
   it('keeps a yen receipt in whole yen, and waits for its rate', async () => {
     const out = await typeReceipt(
       typed({

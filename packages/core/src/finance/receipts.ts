@@ -27,6 +27,7 @@ import type {
   ReceiptRate,
   VatFiling,
 } from '../domain/finance.js';
+import { evidencedCountry } from './booking.js';
 import { addDays, addMonths, daysInMonth } from './periods.js';
 
 /** The most a simplified invoice may come to, VAT included, for its VAT to be deductible (€100). */
@@ -135,6 +136,20 @@ export function receiptParts(
   return kept([...parts, ...(rest > 0 ? [{ rate: null, base: rest, vat: 0 }] : []), ...foodPart]);
 }
 
+/**
+ * Where the receipt's own evidence places its shop: the VAT id read or typed on it, else its address's country, as
+ * for any supplier (`evidencedCountry`); null when it says nothing. A shop saved under the same name doesn't count: a
+ * receipt's shop is found by its name alone, so another shop's record would decide.
+ */
+export function receiptShopCountry(fields: Pick<InvoiceFields, 'supplier'>): string | null {
+  return evidencedCountry(fields.supplier, null);
+}
+
+/** The receipt's own evidence places its shop outside the Netherlands. */
+export function shopAbroadByEvidence(country: string | null): boolean {
+  return country !== null && country !== 'NL';
+}
+
 /** What decides whether a receipt's VAT is deducted. */
 export interface ReceiptDecision {
   deductible: boolean;
@@ -146,7 +161,8 @@ export interface ReceiptDecision {
 /**
  * Whether the receipt's VAT is deducted, and what it leaves to the accountant. `vatFiling` null (not confirmed yet)
  * drafts with VAT, as for any document, and waits for the owner to confirm. `foreign`: the receipt is in another
- * currency than the books', so its shop is abroad.
+ * currency than the books', or its own evidence places the shop abroad (`receiptShopCountry`), so its VAT isn't Dutch
+ * whatever the owner ticked.
  *
  * The accountant's checks are recorded apart from the deduction: a receipt over €100, a gift and a staff stay are listed
  * whatever the owner chose, since the safe default may leave out VAT the accountant can still claim; none is listed

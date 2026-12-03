@@ -192,6 +192,29 @@ describe('the receipt form', () => {
     );
     expect(receiptOutcomeKey(form({ shop: '' }), 'returns')).toBeNull();
   });
+
+  it('starts a shop the receipt places abroad as abroad, and never deducts its VAT as Dutch', () => {
+    const fields = (vatId: string | null, country: string | null) => ({
+      ...emptyInvoiceFields(),
+      currency: 'EUR',
+      supplier: {
+        ...emptyInvoiceFields().supplier,
+        name: 'Boekhandel Voorbeeld',
+        vatId,
+        address: country ? { street: null, postcode: null, city: null, country } : null,
+      },
+      totalGross: 6050,
+      vat: [{ vatCode: null, rate: '21', base: 5000, vat: 1050 }],
+    });
+    const belgian = receiptFormFrom({ dossier: { fields: fields('BE0123456789', null) } });
+    expect(belgian).toMatchObject({ abroad: true, shopCountry: 'BE' });
+    const typedIn = { ...belgian, shop: 'Boekhandel Voorbeeld', date: '2026-03-05', shopAddress: true };
+    expect(receiptOutcomeKey(typedIn, 'returns')).toBe('fin.rc.outcome.abroad');
+    // Unticked, the receipt still says Belgium: its VAT stays out, and the words say what to correct.
+    expect(receiptOutcomeKey({ ...typedIn, abroad: false }, 'returns')).toBe('fin.rc.outcome.shop_abroad');
+    expect(receiptFormFrom({ dossier: { fields: fields(null, 'DE') } }).abroad).toBe(true);
+    expect(receiptFormFrom({ dossier: { fields: fields('NL000099998B57', null) } }).abroad).toBe(false);
+  });
 });
 
 describe('a hotel bill in the form', () => {

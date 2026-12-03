@@ -64,6 +64,8 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.rc.outcome.no_vat': 'There is no VAT to deduct.',
   'fin.rc.outcome.no_returns': 'This business doesn’t deduct VAT.',
   'fin.rc.outcome.abroad': 'VAT paid abroad isn’t deducted here.',
+  'fin.rc.outcome.shop_abroad':
+    'The receipt shows a shop outside the Netherlands, so its VAT isn’t deducted here. If that’s wrong, correct the shop’s VAT number or address on the receipt’s page.',
   'fin.rc.outcome.over_100':
     'Above €100 a receipt isn’t enough to deduct VAT: add the full invoice in Documents.',
   'fin.rc.outcome.no_address': 'Without the shop’s address its VAT can’t be deducted.',

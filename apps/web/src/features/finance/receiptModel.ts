@@ -23,6 +23,8 @@ import {
   minorToDecimal,
   parseAmount,
   receiptDecision,
+  receiptShopCountry,
+  shopAbroadByEvidence,
 } from '@whombat/core/finance';
 
 export const RECEIPT_BOUGHT: readonly ReceiptBought[] = [
@@ -65,6 +67,8 @@ export interface ReceiptForm {
   stay: 'own' | 'staff';
   shopAddress: boolean;
   abroad: boolean;
+  /** Where what was read on the receipt places its shop (its VAT id, else its address), or null when it doesn't say. */
+  shopCountry: string | null;
   /** The owner picked the rate: a hotel room's rate stops following the date. */
   rateChosen: boolean;
   /**
@@ -115,6 +119,7 @@ export function receiptFormFrom(input: {
   const typed = input.dossier?.receipt;
   const fields = input.dossier?.fields;
   const line = input.bankLine;
+  const shopCountry = fields ? receiptShopCountry(fields) : null;
   const currency = typed?.currency ?? fields?.currency ?? '';
   const exponent = currencyExponent(currency || null);
   const amounts = typed?.vat.kind === 'amounts' ? typed.vat.parts : null;
@@ -147,7 +152,9 @@ export function receiptFormFrom(input: {
     stay: typed?.stay ?? 'own',
     // Without the shop's address the VAT can't be deducted: the owner ticks it when the receipt shows it.
     shopAddress: typed?.shopAddress ?? false,
-    abroad: typed?.abroad ?? false,
+    // A shop what was read places abroad starts as abroad: its VAT isn't Dutch.
+    abroad: (typed?.abroad ?? false) || shopAbroadByEvidence(shopCountry),
+    shopCountry,
     rateChosen: Boolean(typed && typed.vat.kind !== 'none') || Boolean(readParts),
     vatWholeBill: typed ? typed.bought !== 'hotel' && typed.vat.kind === 'amounts' : vat !== '',
   };
@@ -276,7 +283,8 @@ export function readReceiptForm(
 
 /**
  * The words key saying what happens to the receipt's VAT, as the box will decide it; null while the form is unread.
- * `foreign`: the receipt is in another currency than the books'.
+ * `foreign`: the receipt is in another currency than the books'. A shop the receipt places abroad isn't deducted even
+ * when the owner unticks *abroad*: the words then say what to correct.
  */
 export function receiptOutcomeKey(
   form: ReceiptForm,
@@ -285,7 +293,10 @@ export function receiptOutcomeKey(
 ): string | null {
   const read = readReceiptForm(form, 0);
   if (!read.ok) return null;
-  const decision = receiptDecision(read.receipt, vatFiling ?? null, foreign);
+  const byEvidence = shopAbroadByEvidence(form.shopCountry);
+  const decision = receiptDecision(read.receipt, vatFiling ?? null, foreign || byEvidence);
+  if (decision.why === 'abroad' && byEvidence && !foreign && !read.receipt.abroad)
+    return 'fin.rc.outcome.shop_abroad';
   return decision.deductible ? 'fin.rc.outcome.yes' : `fin.rc.outcome.${decision.why ?? 'by_choice'}`;
 }
 
