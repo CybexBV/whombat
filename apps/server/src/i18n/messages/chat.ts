@@ -39,6 +39,11 @@ export const CHAT = splitPairs({
     'Whombat refused to connect an agent to one of the servers of your SSH keys: its host key changed. In the Vault the server shows “This server’s host key changed.” Check it there before agents use it again.',
     'Whombat liet een agent niet verbinden met een van de servers van je SSH-sleutels: de hostsleutel is veranderd. In de Kluis staat bij die server “De hostsleutel van deze server is veranderd.” Controleer hem daar voordat agents hem weer gebruiken.',
   ],
+  // A T3 Code launch that never had an answer and whose turn is over (`t3code/launches.ts`).
+  'chat.t3LaunchUnanswered': [
+    'I may not have started “{title}” in T3 Code: it didn’t answer when I handed it over. Ask me again if it isn’t there.',
+    'Ik heb “{title}” mogelijk niet gestart in T3 Code: het reageerde niet toen ik het doorgaf. Vraag het me opnieuw als het er niet staat.',
+  ],
 
   // A backup look that can't open or stopped (`backups/look/peek.ts`).
   'look.busy': [
