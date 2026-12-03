@@ -9,6 +9,7 @@ import {
   BookAllPressId,
   FinanceBankActBody,
   FinanceBankLineId,
+  FinanceBankPayItemBody,
   FinanceDate,
   FinanceEntryId,
   FinanceLineId,
@@ -35,6 +36,7 @@ import {
 } from '../booking/bank-lines';
 import { financeDraftDossiers } from '../booking/dossiers';
 import { dayBlockedReason, postingBounds } from '../booking/facts';
+import { payBankLineItem } from '../booking/pays-item';
 import {
   afterPosting,
   afterReversal,
@@ -270,6 +272,18 @@ export const financeBankAct = financeCommand({
   },
 });
 
+/**
+ * Pays an open item from an eligible bank line in one tap (`booking/pays-item.ts`). Only the owner: no assistant
+ * form is offered, and an agent calling it is refused (`owner_only`).
+ */
+export const financeBankPayItem = financeCommand({
+  name: 'finance_bank_pay_item',
+  schema: FinanceBankPayItemBody.extend({ bankLineId: FinanceBankLineId }),
+  async apply(tx, ctx, input, { ownerId }) {
+    return payBankLineItem(tx, ctx, input, ownerId);
+  },
+});
+
 export const FINANCE_BOOKING_COMMANDS = [
   financeCreateProposal,
   financeUpdateProposal,
@@ -278,6 +292,7 @@ export const FINANCE_BOOKING_COMMANDS = [
   financeReverseEntry,
   financeSetEntryVat,
   financeBankAct,
+  financeBankPayItem,
   financeDraftDossiers,
   financeMatchBankLines,
 ];

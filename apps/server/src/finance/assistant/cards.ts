@@ -239,6 +239,14 @@ function lookCardLine(reason: DraftLookReason, t: Words): string[] {
       return [t('finance.card.look.fee_names_party', { party: shortName(reason.partyName) })];
     case 'other_counterparty_iban':
       return [t('finance.card.look.other_counterparty_iban', { party: shortName(reason.counterpartyName) })];
+    case 'other_counterparty_name':
+      return [t('finance.card.look.other_counterparty_name', { party: shortName(reason.counterpartyName) })];
+    case 'same_amount_other_item':
+      return [t('finance.card.look.same_amount_other_item')];
+    case 'part_payment_unlinked':
+      return [t('finance.card.look.part_payment_unlinked')];
+    case 'overpayment_suspense':
+      return [t('finance.card.look.overpayment_suspense')];
     default:
       return [];
   }

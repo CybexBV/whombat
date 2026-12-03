@@ -107,6 +107,7 @@ export const useFinanceEntries = read(f.entriesList);
 export const useFinanceEntry = read(f.entriesGet);
 export const useFinanceStatements = read(f.bankStatements);
 export const useFinanceBankLines = read(f.bankLines);
+export const useFinanceBankPayItems = read(f.bankPayItems);
 export const useFinanceImports = read(f.importsList);
 export const useFinancePayrollRuns = read(f.payrollRuns);
 export const useFinanceTrialBalance = read(f.reportsTrialBalance);

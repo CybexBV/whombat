@@ -5,17 +5,23 @@
  * administration, ask the owner; else book the bank's own costs on the costs account. Anything less sure is left for
  * the owner. Pure.
  */
-import type { DraftOrigin, ProposalLine, VatCode } from '@whombat/core';
+import type { DraftLookReason, DraftOrigin, DraftReadyNote, ProposalLine, VatCode } from '@whombat/core';
 import {
   BANK_COST_WORDS,
   type BankLineFacts,
   type BankMatch,
   bankFeeNamedParty,
   bestBankMatch,
+  counterpartyNamesMatch,
+  mentionsReference,
+  normalizeIban,
+  normalizeInvoiceNumber,
+  normalizeName,
   type OpenItemFacts,
   proposalLine,
 } from '@whombat/core/finance';
 import { type CounterpartyIbanHolder, counterpartyIdOfRef, otherCounterpartyForIban } from './facts';
+import type { ItemSide } from './reservations';
 import { type SettledItemFacts, settledItemHit } from './settled';
 
 export type BankLineDecision<Item extends OpenItemFacts> =
@@ -170,6 +176,157 @@ export function matchDraftOtherCounterpartyIban(
   const itemCounterpartyId =
     itemLine.counterpartyId ?? counterpartyIdOfRef(itemLine.itemRef) ?? draft.counterpartyId ?? null;
   return otherCounterpartyForIban(line.counterpartyIban, itemCounterpartyId, holdersByIban);
+}
+
+/**
+ * Returns another known counterparty on the box whose name matches `lineName` (as `paysInvoice` matches names),
+ * when `lineName` does not match the item's own counterparty; returns null for unknown names (payment providers,
+ * collectors) or when `lineName` matches the item's counterparty.
+ */
+export function otherCounterpartyForName(
+  lineName: string | null | undefined,
+  itemCounterpartyId: string | null | undefined,
+  itemCounterpartyName: string | null | undefined,
+  allCounterparties: readonly { id: string; name: string }[],
+): { id: string; name: string } | null {
+  if (!normalizeName(lineName)) return null;
+  if (counterpartyNamesMatch(lineName, itemCounterpartyName)) return null;
+  if (
+    itemCounterpartyId &&
+    allCounterparties.some((cp) => cp.id === itemCounterpartyId && counterpartyNamesMatch(lineName, cp.name))
+  ) {
+    return null;
+  }
+  return (
+    allCounterparties.find(
+      (cp) => cp.id !== itemCounterpartyId && counterpartyNamesMatch(lineName, cp.name),
+    ) ?? null
+  );
+}
+
+export interface PaysItemEvalInput {
+  line: Pick<
+    BankLineFacts,
+    'amount' | 'currency' | 'counterpartyName' | 'counterpartyIban' | 'description' | 'endToEndId'
+  >;
+  item: {
+    itemRef: string;
+    side: ItemSide;
+    counterpartyId: string | null;
+    counterpartyName: string | null;
+    counterpartyIbans?: readonly string[] | undefined;
+    invoiceNumber: string | null;
+    paymentReference?: string | null | undefined;
+    endToEndId?: string | null | undefined;
+    documentCount?: number | undefined;
+  };
+  /** Signed open amount available to this line/draft in the item's direction (after older pending drafts). */
+  availableOpen: number;
+  /** True when another open item in the same business (moving toward zero) also fits `Math.abs(line.amount)` exactly. */
+  hasOtherExactAmountItem: boolean;
+  /** Counterparty IBAN holders across the box. */
+  holdersByIban: ReadonlyMap<string, readonly CounterpartyIbanHolder[]>;
+  /** All known counterparties on the box, for matching `line.counterpartyName`. */
+  allCounterparties: readonly { id: string; name: string }[];
+  /** True when an overpayment puts the excess on suspense as a placeholder. */
+  hasOverpaymentPlaceholder: boolean;
+  /**
+   * Include `two_documents` and `other_counterparty_iban` (true in the picker; false in `look.ts`, which evaluates
+   * those two through its existing step-1 checks).
+   */
+  includeSharedReasons?: boolean | undefined;
+}
+
+/**
+ * Evaluates every *Pays an invoice* `look` reason and `ready` note for `(line, item)`. Shared by the picker read and
+ * `booking/look.ts` so pre-tap warnings and post-tap live `look` evaluation always agree.
+ */
+export function evaluatePaysItemChoice(input: PaysItemEvalInput): {
+  lookReasons: DraftLookReason[];
+  readyNotes: DraftReadyNote[];
+} {
+  const { line, item, availableOpen } = input;
+  const lookReasons: DraftLookReason[] = [];
+  const readyNotes: DraftReadyNote[] = [];
+
+  const lineIban = normalizeIban(line.counterpartyIban);
+  const knownIban =
+    lineIban !== null && (item.counterpartyIbans ?? []).some((iban) => normalizeIban(iban) === lineIban);
+  const otherIban = otherCounterpartyForIban(line.counterpartyIban, item.counterpartyId, input.holdersByIban);
+
+  const text = `${line.description} ${line.endToEndId ?? ''}`;
+  const e2e = normalizeInvoiceNumber(line.endToEndId);
+  const itemE2e = normalizeInvoiceNumber(item.endToEndId);
+  const hitsAnyRef =
+    (e2e !== null && e2e !== 'NOTPROVIDED' && e2e === itemE2e) ||
+    mentionsReference(text, item.paymentReference, 6) ||
+    mentionsReference(text, item.invoiceNumber, 4);
+  const hitsLongRef =
+    (e2e !== null && e2e !== 'NOTPROVIDED' && e2e.length >= 7 && e2e === itemE2e) ||
+    mentionsReference(text, item.paymentReference, 7) ||
+    mentionsReference(text, item.invoiceNumber, 7);
+
+  if (input.includeSharedReasons && (item.documentCount ?? 0) >= 2) {
+    lookReasons.push({
+      code: 'two_documents',
+      itemRef: item.itemRef,
+      side: item.side,
+      documentCount: item.documentCount as number,
+    });
+  }
+
+  if (input.includeSharedReasons && otherIban) {
+    lookReasons.push({
+      code: 'other_counterparty_iban',
+      counterpartyId: otherIban.id,
+      counterpartyName: otherIban.name,
+    });
+  }
+
+  const otherName = otherCounterpartyForName(
+    line.counterpartyName,
+    item.counterpartyId,
+    item.counterpartyName,
+    input.allCounterparties,
+  );
+  if (otherName && !hitsLongRef && (!otherIban || otherIban.id !== otherName.id)) {
+    lookReasons.push({
+      code: 'other_counterparty_name',
+      counterpartyId: otherName.id,
+      counterpartyName: otherName.name,
+    });
+  }
+
+  if (!knownIban && !otherIban) {
+    readyNotes.push({
+      code: 'unseen_account',
+      side: item.side,
+      direction: line.amount < 0 ? 'to' : 'from',
+    });
+  }
+
+  const settles = item.side === 'receivable' ? line.amount : -line.amount;
+  const sameDir = availableOpen !== 0 && settles !== 0 && Math.sign(settles) === Math.sign(availableOpen);
+
+  if (
+    !knownIban &&
+    sameDir &&
+    Math.abs(settles) === Math.abs(availableOpen) &&
+    !hitsAnyRef &&
+    input.hasOtherExactAmountItem
+  ) {
+    lookReasons.push({ code: 'same_amount_other_item' });
+  }
+
+  if (!knownIban && !hitsAnyRef && sameDir && Math.abs(settles) < Math.abs(availableOpen)) {
+    lookReasons.push({ code: 'part_payment_unlinked' });
+  }
+
+  if (input.hasOverpaymentPlaceholder) {
+    lookReasons.push({ code: 'overpayment_suspense' });
+  }
+
+  return { lookReasons, readyNotes };
 }
 
 /**

@@ -1102,18 +1102,44 @@ dossier and the bank line stay booked, the bank line now by the copy, so the tra
 it. The event is `finance.proposal_posted` with `corrects`. It has no assistant form: an agent is refused as for
 `entriesReverse`.
 
+**`finance.bankPayItems` and `finance.bankPayItem`** (*Pays an invoice*, session minor 37 `FINANCE_PAYS_ITEM_MINOR`,
+`booking/pays-item.ts`). An eligible bank line (`canPaysItem`, computed in one batched pass per page on `finance.todo`,
+`finance.bankLines` and `finance.bankAct` and omitted below minor 37) is a `new` line in the books' currency, in an open
+month, on or after the business's first day, without a draft or an open question, never naming another of the business's
+own bank accounts; or one whose only live draft is Finance's own unedited `fallback` placeholder (or a pre-origin
+version-1 owner-made 2-line bank-plus-placeholder-suspense draft), or an unedited quick answer. `finance.bankPayItems`
+reads the business's open items that the line moves toward zero (credit notes waiting for a refund and receipts
+included) in one `inSnapshot`, subtracts what pending drafts already take (`reservations.ts`, excluding the line's own
+draft), ranks by the matcher's own score, then equal amounts, then pickable before greyed, then due date, and returns at
+most 20 with search (`q` over supplier/customer, invoice number, payment reference or amount). Items pending drafts take
+in full appear greyed with `takenByDraft` (`{ proposalId, entryDate }`) and can't be picked. Each pickable row carries
+its pre-tap `lookReasons` and `readyNotes` from the shared pure evaluator `evaluatePaysItemChoice` (`booking/match.ts`).
+`finance.bankPayItem` is owner-only with no assistant form (`owner_only` for agents): inside the burrow's write lock it
+re-reads the line, any replaced draft (`replacesDraft`), the item, its dossier, remaining open amount and applied amount,
+refusing as `stale` if any changed; drafts today's payment (`buildPaymentProposal`) with `origin: { kind: 'pays_item' }`,
+`madeBy: 'person'` and `linesBy: 'rule'` (so moving only the date sets `edited` without making it hand work); supersedes
+any replaced draft in the same transaction; and marks the line `proposed`.
+
 **Live `look` evaluation** (`booking/look.ts`). One pure function (`evaluateDraftLook`) evaluates every draft's live
-`look` reasons and whether approval would refuse it (`refuses`, agreeing with `checkDraftFits` and unaffected by
-reservation notes), and `proposalItemInfo` computes the read-only item labels for *Edit draft*, from a single batched
-snapshot (`loadLookSnapshot`, run in `inSnapshot`) or an indexed single-draft snapshot (`loadSingleDraftLookSnapshot` /
-`checkDraftLookForApproval`, used under approval's write lock with a 2 s budget). Approval (`checkDraftFits`) also
-re-checks non-accepted live twins under the write lock and refuses with `draft_outdated` (`reason: 'twin_booked'`) when
-a twin is already booked. Structured `DraftLookReason`s report approval refusals first (`item_not_in_books`,
-`item_not_open`, `bank_line_mismatch`, `draft_outdated`, `dossier_not_ready`, `own_account_line`), followed by
-non-refusal notes (`pending_twin` when a live twin is still pending, sent from `FINANCE_NUMBERLESS_MINOR` 38 through
-`filterDraftLookReasons`; `another_draft_first` from `reservations.ts`, `two_documents` from `openItems`'s
-opening-direction dossier count `>= 2`, `batch_line` from `financeDraftOnBatchLine`, `fee_names_party` from
-`bankFeeOtherParty` and `other_counterparty_iban` from `matchDraftOtherCounterpartyIban`). To do, `finance.bankLines`,
+`look` reasons, non-blocking `readyNotes` and whether approval would refuse it (`refuses`, agreeing with
+`checkDraftFits` and unaffected by reservation notes), and `proposalItemInfo` computes the read-only item labels for
+*Edit draft*, from a single batched snapshot (`loadLookSnapshot`, run in `inSnapshot`) or an indexed single-draft
+snapshot (`loadSingleDraftLookSnapshot` / `checkDraftLookForApproval`, used under approval's write lock with a 2 s
+budget). Approval (`checkDraftFits`) also re-checks non-accepted live twins under the write lock and refuses with
+`draft_outdated` (`reason: 'twin_booked'`) when a twin is already booked. Structured `DraftLookReason`s report approval
+refusals first (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`, `dossier_not_ready`,
+`own_account_line`), followed by non-refusal notes (`pending_twin` when a live twin is still pending, sent from
+`FINANCE_NUMBERLESS_MINOR` 38 through `filterDraftLookReasons`; `another_draft_first` from `reservations.ts`,
+`two_documents` from `openItems`'s opening-direction dossier count `>= 2`, `batch_line` from `financeDraftOnBatchLine`,
+`fee_names_party` from `bankFeeOtherParty`, `other_counterparty_iban` from `matchDraftOtherCounterpartyIban`, and on
+`pays_item` drafts via `evaluatePaysItemChoice`: `other_counterparty_name` when the line names another known
+counterparty without a hitting reference longer than 6 characters, `same_amount_other_item` when an unseen account
+matches another open item's exact remaining amount without a reference, `part_payment_unlinked` when a part payment has
+neither a known IBAN nor a hitting reference, and `overpayment_suspense` when the excess sits on suspense as a
+placeholder). `readyNotes` carries `unseen_account` (`{ code: 'unseen_account', side, direction }`) so a `pays_item`
+draft from an unseen account stays `ready` for *Book all* while carrying the note on its row. Sessions below minor 37
+omit `readyNotes` and the four minor-37 `lookReasons` codes on the wire while keeping placement accurate. To do,
+`finance.bankLines`,
 `finance.proposalsList`, `finance.proposalsGet`, *Book all*'s approval check and the assistant's `askPost` card all
 share this one module.
 
@@ -1139,8 +1165,9 @@ A `new` dossier without a problem is still being read: it only counts as `readin
 undated last, then by key. The counts are of the scope; the group and `reason` filters apply after counting, then a page
 by the cursor `group|date|key`. Only the page's items are filled in: the dossier's summary, the business routing leans to
 (`suggestedAdministrationId`: a routing that asks with one candidate it had evidence for), the dossier a possible
-duplicate copies, what is related, each bank line's live `notes` (`bank/notes.ts`), and (from session minor 36) each
-draft's main account (`draftAccount`: code and name) so the web doesn't load charts for To do. A bank line and a document
+duplicate copies, what is related, each bank line's live `notes` (`bank/notes.ts`) and (from session minor 37)
+`canPaysItem` (`booking/pays-item.ts`), and (from session minor 36) each draft's main account (`draftAccount`: code and
+name) so the web doesn't load charts for To do. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
 amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
 fits.
@@ -1594,12 +1621,17 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   36 with one press id per press, passes over any draft refused with `needs_look` showing its reason on that row, and
   stops at any other refusal such as `look_timeout` or `draft_outdated`, saying how many were booked, which stopped and
   why), *Your choice* (the business as a button per business, the suggested one outlined, or a *Choose…* menu past three,
-  then *Private* on a box at session minor 34; a possible copy; fields to confirm; a bank line to book — sending
-  `expectedDraft: null` from minor 36 — or not, showing any `settled_reference` or `batch_line` note) and *Needs a look*
-  (*Open*, plus *Book* for non-refusal `look` drafts and *Not to book* for `before_start` lines). A bank-line draft's
-  subtitle reads `origin` while unedited (`!edited && version === 1`) and “changed by hand” once edited (an app below
-  minor 36 keeps the earlier subtitle); from minor 36 To do reads each draft's account from `draftAccount` without
-  loading charts. A row's kind chip, title, line and amount come from its item; its title and *Open* lead to the
+  then *Private* on a box at session minor 34; a possible copy; fields to confirm; a bank line to book — offering *Pays
+  an invoice* first from session minor 37 when `canPaysItem` is true, sending `expectedDraft: null` on *Make a booking*
+  from minor 36, or *Not to book*, showing any `settled_reference` or `batch_line` note) and *Needs a look* (*Open*,
+  plus *Pays an invoice* first on a replaceable fallback draft from minor 37, *Book* for non-refusal `look` drafts,
+  `overpayment_suspense` words on overpayment drafts, and *Not to book* for `before_start` lines; a bank line with a
+  fitting unbooked document says “book this document first, then pay it here”). A bank-line draft's subtitle reads
+  `origin` while unedited (`!edited && version === 1`) and “changed by hand” once edited (an app below minor 36 keeps
+  the earlier subtitle), with any `readyNotes` (`unseen_account`) appended on `ready` rows from minor 37; from minor 36
+  To do reads each draft's account from `draftAccount` without loading charts. *Pays an invoice* opens
+  `PaysItemModal.tsx` with search, part-payment stays-open breakdown, greyed fully-reserved items naming the draft,
+  pre-tap warnings and notes, and one-tap drafting. A row's kind chip, title, line and amount come from its item; its title and *Open* lead to the
   document's page (`?from=todo`), Bank, All bookings or the comparison. An answer about a dossier reads its version
   first; a refusal shows in the row, and every answer reads Finance again, so the row leaves. The Inbox links here with
   `?admin=<id|staging>&reason=…`: only that reason's questions show, with *Show everything*.
@@ -1655,19 +1687,21 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   latest statement the box chose for its account (`latest`); when which statement of the last day ends last can't be
   told, the card says so instead of a balance, and when the statement before it can't be told, it says a missing
   statement isn't checked. The lines are those not booked yet, a page at a time with *Show more*; the counts (on each
-  card and above the lines) are the box's, over every page, and each line's draft comes with its page. A line whose draft
-  waits or is refused (`refuses`) has *Change the booking*, *Reject the booking* and *Not something to book* under
-  *Choose…*; a ready line has *Book* alone, and the same *Choose…* beside it when it carries non-refusal `look` notes
-  (keeping *Book* usable) or once *Book* was refused. A draft's subtitle reads `origin` while unedited and “Changed by
-  hand” once edited (below minor 36 it keeps the earlier subtitle), with any live `look` reasons and bank-line `notes`
-  (`before_start`, `closed_period`, `settled_reference`, `batch_line`) underneath. Lines before the business's first day
-  or in a closed month hide *Propose a booking* in *Choose…*; *Propose a booking* sends `expectedDraft` from minor 36.
-  In the form, a bank draft's line on the bank
+  card and above the lines) are the box's, over every page, and each line's draft comes with its page. From session
+  minor 37, eligible lines (`canPaysItem`) show *Pays an invoice* first (opening `PaysItemModal.tsx`), beside *Book* or
+  *Choose…*. A line whose draft waits or is refused (`refuses`) has *Change the booking*, *Reject the booking* and *Not
+  something to book* under *Choose…*; a ready line has *Book* alone, and the same *Choose…* beside it when it carries
+  non-refusal `look` notes (keeping *Book* usable) or once *Book* was refused. A draft's subtitle reads `origin` while
+  unedited and “Changed by hand” once edited (below minor 36 it keeps the earlier subtitle), with any live `look`
+  reasons, `readyNotes` (from minor 37) and bank-line `notes` (`before_start`, `closed_period`, `settled_reference`,
+  `batch_line`) underneath. Lines before the business's first day or in a closed month hide *Propose a booking* in
+  *Choose…*; *Propose a booking* sends `expectedDraft` from minor 36. In the form, a bank draft's line on the bank
   account (the one on a bank account that names the statement line, else the first on one of the business's bank
   accounts) is shown but can't be changed or taken out. *Propose a booking* on a line in another currency than the
   business's asks the exchange rate first and sends it (`fxRate`). A line's draft is named so it reads apart from the
   invoice it pays (“Paid {party} · {number}”, “From {party}”; `draftTitle`); a line without one whose invoice waits in
-  To do says “Probably invoice {number}, which waits for you”, linked to it. Settings' bank account form shows and keeps the
+  To do says “Probably invoice {number}: book this document first, then pay it here” (below minor 37: “Probably invoice
+  {number}, which waits for you”), linked to it. Settings' bank account form shows and keeps the
   account's currency (a new one starts in the business's own).
 - **Reports → All bookings** (`report=bookings`, `JournalTab` inside Reports, without a picker of its own):
   entries, a reversal with the owner's reason, and drafts that wait, each with *Change* (the same form), keeping

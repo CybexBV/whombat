@@ -5,6 +5,8 @@
 import type {
   AccountRole,
   DraftLookReason,
+  DraftLookReasonCode,
+  DraftReadyNote,
   FinanceAccount,
   FinanceAdministration,
   FinanceBankAccount,
@@ -15,7 +17,11 @@ import type {
   ProposalItemInfo,
   ProposalProblem,
 } from '@whombat/core';
-import { FINANCE_GUARDS_MINOR, FINANCE_NUMBERLESS_MINOR } from '@whombat/protocol/session';
+import {
+  FINANCE_GUARDS_MINOR,
+  FINANCE_NUMBERLESS_MINOR,
+  FINANCE_PAYS_ITEM_MINOR,
+} from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
@@ -114,9 +120,22 @@ export function toFinancePeriod(
 export const readsFinanceGuards = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_GUARDS_MINOR;
 
+/** Whether a session at `minor` reads *Pays an invoice* fields (`canPaysItem`, `readyNotes`, minor-37 `lookReasons`). */
+export const readsFinancePaysItem = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_PAYS_ITEM_MINOR;
+
+/** `DraftLookReason` codes added in session minor 37 (*Pays an invoice*); omitted for sessions below minor 37. */
+export const MINOR_37_LOOK_CODES: ReadonlySet<DraftLookReasonCode> = new Set([
+  'other_counterparty_name',
+  'same_amount_other_item',
+  'part_payment_unlinked',
+  'overpayment_suspense',
+]);
+
 /** Live `look` fields attached to a draft proposal at or above the Finance guards minor. */
 export interface ProposalLookFields {
   reasons: readonly DraftLookReason[];
+  readyNotes?: readonly DraftReadyNote[] | undefined;
   refuses: boolean;
   items?: readonly ProposalItemInfo[] | undefined;
 }
@@ -128,6 +147,16 @@ export function toFinanceProposal(
   look?: ProposalLookFields,
 ): FinanceProposal {
   const guards = readsFinanceGuards(protocolMinor);
+  const paysItem = readsFinancePaysItem(protocolMinor);
+  // A twin still waiting is a reason only apps that know numberless documents can read.
+  const numberless = protocolMinor === undefined || protocolMinor >= FINANCE_NUMBERLESS_MINOR;
+  const lookReasons = look
+    ? look.reasons.filter(
+        (r) => (paysItem || !MINOR_37_LOOK_CODES.has(r.code)) && (numberless || r.code !== 'pending_twin'),
+      )
+    : undefined;
+  const readyNotes =
+    paysItem && look?.readyNotes && look.readyNotes.length > 0 ? [...look.readyNotes] : undefined;
   return {
     id: row.id,
     administrationId: row.adminId,
@@ -148,11 +177,8 @@ export function toFinanceProposal(
           edited: row.edited,
           ...(look
             ? {
-                // A twin still waiting is a reason only apps that know numberless documents can read.
-                lookReasons:
-                  protocolMinor === undefined || protocolMinor >= FINANCE_NUMBERLESS_MINOR
-                    ? [...look.reasons]
-                    : look.reasons.filter((r) => r.code !== 'pending_twin'),
+                lookReasons: lookReasons as DraftLookReason[],
+                ...(readyNotes ? { readyNotes } : {}),
                 refuses: look.refuses,
                 ...(look.items && look.items.length > 0 ? { items: [...look.items] } : {}),
               }

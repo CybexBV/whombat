@@ -12,14 +12,26 @@ import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
 import { useApproveProposal, useFinanceChart, useFinancePages } from '@whombat/client/finance/react';
 import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
-import type { FinanceAdministration, FinanceTodoItem, TodoGroup } from '@whombat/core';
+import type {
+  FinanceAdministration,
+  FinanceBankLine,
+  FinanceDossierSummary,
+  FinanceTodoItem,
+  TodoGroup,
+} from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { FINANCE_GUARDS_MINOR, FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_GUARDS_MINOR,
+  FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_PRIVATE_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, parseDraftLookReason } from './lookWords';
+import { PaysItemModal } from './PaysItemModal';
 import { DossierLink, EmptyCard, fin, TabLink, useRefusalWords } from './parts';
 import { type FinanceSearch, STAGING } from './search';
 import { type TodoAction, type TodoContext, type TodoRow, type TodoTarget, todoRow } from './todoModel';
@@ -194,6 +206,11 @@ function TodoSection({
   const protocol = useSessionProtocol();
   const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
   const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
+  const paysItemOn = protocolAtLeast(protocol, FINANCE_PAYS_ITEM_MINOR);
+  const [paying, setPaying] = useState<{
+    bankLine: FinanceBankLine;
+    relatedDossier?: FinanceDossierSummary | null;
+  } | null>(null);
   // From the Finance guards minor, To do carries each draft's account code and name from the server.
   const charts = useCharts(burrow, guardsOn ? [] : items);
   const ctx: TodoContext = {
@@ -206,6 +223,7 @@ function TodoSection({
     account: (admin, code) => charts(admin)?.find((a) => a.code === code) ?? null,
     privateOn,
     guardsOn,
+    paysItemOn,
   };
   const rows = items.map((i) => todoRow(i, ctx));
   return (
@@ -238,11 +256,21 @@ function TodoSection({
             row={r}
             guardsOn={guardsOn}
             skippedReason={skipped[r.key]}
+            onPay={setPaying}
             fmt={fmt}
           />
         ))}
         {more}
       </div>
+      {paying ? (
+        <PaysItemModal
+          burrow={burrow}
+          bankLine={paying.bankLine}
+          relatedDossier={paying.relatedDossier}
+          fmt={fmt}
+          onClose={() => setPaying(null)}
+        />
+      ) : null}
     </section>
   );
 }
@@ -418,6 +446,7 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
           }),
         );
         return;
+      case 'pays_item':
       case 'open':
         return;
     }
@@ -445,12 +474,14 @@ function TodoRowView({
   row,
   guardsOn,
   skippedReason,
+  onPay,
   fmt,
 }: {
   burrow: string;
   row: TodoRow;
   guardsOn: boolean;
   skippedReason?: string | undefined;
+  onPay: (target: { bankLine: FinanceBankLine; relatedDossier?: FinanceDossierSummary | null }) => void;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -459,6 +490,8 @@ function TodoRowView({
   const routes = row.actions.filter((a) => a.kind === 'route');
   const label = (a: TodoAction): string => {
     switch (a.kind) {
+      case 'pays_item':
+        return t('fin.pays.action');
       case 'book':
         return t('fin.todo.book');
       case 'route':
@@ -500,7 +533,13 @@ function TodoRowView({
         {...(a.kind === 'route'
           ? { 'data-business': a.administrationId, ...(a.suggested ? { 'data-suggested': '' } : {}) }
           : {})}
-        onClick={() => void answer(a)}
+        onClick={() => {
+          if (a.kind === 'pays_item') {
+            onPay({ bankLine: a.bankLine, relatedDossier: a.relatedDossier });
+          } else {
+            void answer(a);
+          }
+        }}
       >
         {label(a)}
       </button>

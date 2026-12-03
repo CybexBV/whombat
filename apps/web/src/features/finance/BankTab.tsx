@@ -31,7 +31,12 @@ import {
   type FinanceProposal,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { FINANCE_GUARDS_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_GUARDS_MINOR,
+  FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_TODO_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { Landmark } from 'lucide-react';
 import { useState } from 'react';
 import type { z } from 'zod';
@@ -39,8 +44,9 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EditDraft } from './EditDraft';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
-import { bankLineNoteText, draftOriginSubtitle, lookReasonText } from './lookWords';
+import { bankLineNoteText, draftOriginSubtitle, lookReasonText, readyNoteText } from './lookWords';
 import { fxRateOf } from './model';
+import { PaysItemModal } from './PaysItemModal';
 import { draftTitle, titleWords } from './pageModel';
 import { DossierLink, EmptyCard, fin, Refusal, StatusChip, TabLink } from './parts';
 import { type FinanceSearch, STAGING } from './search';
@@ -74,6 +80,7 @@ export function BankTab({
   const protocol = useSessionProtocol();
   const todoOn = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
+  const paysItemOn = protocolAtLeast(protocol, FINANCE_PAYS_ITEM_MINOR);
   const { words: agentWords } = useTheAgent(burrow);
   const todo = useFinanceTodo(
     todoOn ? { params: { burrow }, query: { ...scope, group: 'look', limit: FINANCE_LIST_MAX } } : null,
@@ -88,7 +95,16 @@ export function BankTab({
   const pages = lines.pages;
   const waiting = pages[0]?.waiting ?? [];
   const adminName = (id: string) => admins.find((a) => a.id === id)?.name ?? '';
-  const rowProps = { burrow, admins, adminName, invoiceOf, guardsOn, assistant: agentWords.name, fmt };
+  const rowProps = {
+    burrow,
+    admins,
+    adminName,
+    invoiceOf,
+    guardsOn,
+    paysItemOn,
+    assistant: agentWords.name,
+    fmt,
+  };
 
   if (accounts.data && accounts.data.bankAccounts.length === 0)
     return (
@@ -174,6 +190,7 @@ type RowProps = {
   /** The invoice each line probably pays, by line, when it waits for the owner. */
   invoiceOf: ReadonlyMap<string, FinanceDossierSummary>;
   guardsOn: boolean;
+  paysItemOn: boolean;
   assistant: string;
   fmt: FinanceFormat;
 };
@@ -185,6 +202,7 @@ function BankRows({
   adminName,
   invoiceOf,
   guardsOn,
+  paysItemOn,
   assistant,
   fmt,
   pages,
@@ -204,6 +222,7 @@ function BankRows({
             business={adminName(l.administrationId)}
             currency={admins.find((a) => a.id === l.administrationId)?.baseCurrency}
             guardsOn={guardsOn}
+            paysItemOn={paysItemOn}
             assistant={assistant}
             fmt={fmt}
           />
@@ -310,6 +329,7 @@ function BankRow({
   business,
   currency,
   guardsOn,
+  paysItemOn,
   assistant,
   fmt,
 }: {
@@ -322,6 +342,7 @@ function BankRow({
   /** The business's own currency, which a booking's amounts are in. */
   currency: string | undefined;
   guardsOn: boolean;
+  paysItemOn: boolean;
   assistant: string;
   fmt: FinanceFormat;
 }) {
@@ -332,10 +353,13 @@ function BankRow({
   const reject = useFinanceChange(burrow, api.finance.proposalsReject);
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState<FinanceProposal | null>(null);
+  const [paying, setPaying] = useState(false);
   const ignored = line.status === 'ignored';
   const refused = proposal?.refuses === true;
   const ready = !!proposal && proposal.status === 'draft' && proposal.problems.length === 0 && !refused;
   const lookReasons = proposal?.status === 'draft' ? (proposal.lookReasons ?? []) : [];
+  const readyNotes = paysItemOn && proposal?.status === 'draft' ? (proposal.readyNotes ?? []) : [];
+  const hasOverpaymentLook = lookReasons.some((r) => r.code === 'overpayment_suspense');
   const lineNotes = (line.notes ?? []).filter(
     (n) => !(n.code === 'batch_line' && lookReasons.some((r) => r.code === 'batch_line')),
   );
@@ -385,7 +409,7 @@ function BankRow({
             <b data-draft-title="">
               {titleWords(draftTitle(proposal, { party: line.counterpartyName, amount: line.amount }), t)}
             </b>
-            {proposal.problems.length ? (
+            {proposal.problems.length && !hasOverpaymentLook ? (
               <small className={fin.warnText}>{t('fin.bank.waits')}</small>
             ) : originSub ? (
               <small data-draft-origin="">{originSub}</small>
@@ -397,12 +421,19 @@ function BankRow({
                 {lookReasonText(r, tr)}
               </small>
             ))}
+            {readyNotes.map((n) => (
+              <small key={n.code} data-ready-note={n.code}>
+                {readyNoteText(n, tr)}
+              </small>
+            ))}
             {notesView}
           </div>
         ) : invoice ? (
           <div className={fin.match} data-probably={invoice.id}>
             <DossierLink id={invoice.id} className={fin.linkish}>
-              {t('fin.bank.probably', { number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '' })}
+              {t(paysItemOn ? 'fin.bank.probablyPays' : 'fin.bank.probably', {
+                number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '',
+              })}
             </DossierLink>
             {notesView}
           </div>
@@ -463,6 +494,16 @@ function BankRow({
           </button>
         ) : (
           <span className={fin.lineActs}>
+            {paysItemOn && line.canPaysItem ? (
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                data-pays-open=""
+                onClick={() => setPaying(true)}
+              >
+                {t('fin.pays.action')}
+              </button>
+            ) : null}
             {ready && proposal ? (
               <button
                 type="button"
@@ -549,6 +590,15 @@ function BankRow({
             proposal={editing}
             currency={currency}
             onClose={() => setEditing(null)}
+          />
+        ) : null}
+        {paying ? (
+          <PaysItemModal
+            burrow={burrow}
+            bankLine={line}
+            relatedDossier={invoice}
+            fmt={fmt}
+            onClose={() => setPaying(false)}
           />
         ) : null}
       </td>

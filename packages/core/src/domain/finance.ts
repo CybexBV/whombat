@@ -726,9 +726,31 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     code: z.literal('pending_twin'),
     twinDossierId: FinanceDossierId,
   }),
+  z.object({
+    code: z.literal('other_counterparty_name'),
+    counterpartyId: FinanceCounterpartyId,
+    counterpartyName: Text(200),
+  }),
+  z.object({ code: z.literal('same_amount_other_item') }),
+  z.object({ code: z.literal('part_payment_unlinked') }),
+  z.object({ code: z.literal('overpayment_suspense') }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
+
+/**
+ * Non-blocking informational note on a bank-line draft that keeps the draft `ready` (session minor 37, *Pays an
+ * invoice*): the payment used an account the supplier or customer hasn't used before (`unseen_account`).
+ */
+export const DraftReadyNote = z.discriminatedUnion('code', [
+  z.object({
+    code: z.literal('unseen_account'),
+    side: z.enum(['receivable', 'payable']),
+    /** `'to'` for money out (`amount < 0`), `'from'` for money in (`amount > 0`). */
+    direction: z.enum(['to', 'from']),
+  }),
+]);
+export type DraftReadyNote = z.infer<typeof DraftReadyNote>;
 
 /** Display facts for an open item named on a draft's receivables or payables line (from the Finance guards minor). */
 export const ProposalItemInfo = z.object({
@@ -783,6 +805,8 @@ export const FinanceProposal = z.object({
   edited: z.boolean().optional(),
   /** Live `look` reasons for a draft, refusal reasons first (from the Finance guards minor). */
   lookReasons: z.array(DraftLookReason).optional(),
+  /** Non-blocking notes on a draft that keep it `ready` (from the *Pays an invoice* minor). */
+  readyNotes: z.array(DraftReadyNote).optional(),
   /** Whether approval would refuse this draft right now (from the Finance guards minor). */
   refuses: z.boolean().optional(),
   /** Display facts for open items named on this draft's receivables/payables lines (from the Finance guards minor). */
@@ -935,8 +959,49 @@ export const FinanceBankLine = z.object({
   transactionCount: z.number().int().min(1).nullable().optional(),
   /** Live notes for this bank line (before first day, closed month, settled reference, batch; from the Finance guards minor). */
   notes: z.array(BankLineNote).optional(),
+  /** Whether this line offers *Pays an invoice* (from the *Pays an invoice* minor; absent below it). */
+  canPaysItem: z.boolean().optional(),
 });
 export type FinanceBankLine = z.infer<typeof FinanceBankLine>;
+
+/**
+ * One open item offered in the *Pays an invoice* picker for a bank line (session minor 37): carries its remaining open
+ * amount after pending drafts, what this line would apply, any greyed-out reservation holder and pre-tap warnings/notes.
+ */
+export const BankPayItemChoice = z.object({
+  itemRef: Text(140),
+  side: z.enum(['receivable', 'payable']),
+  counterpartyId: FinanceCounterpartyId.nullable(),
+  counterpartyName: Text(200).nullable(),
+  invoiceNumber: Text(80).nullable(),
+  dossierId: FinanceDossierId.nullable(),
+  documentKind: DossierKind.nullable(),
+  documentDate: FinanceDate.nullable(),
+  entryDate: FinanceDate,
+  dueDate: FinanceDate.nullable(),
+  /** Open amount in the journal before pending drafts reserve, signed in the item's direction. */
+  journalOpen: MinorAmount,
+  /** Open amount remaining after pending drafts reserve (0 when taken in full), signed in the item's direction. */
+  open: MinorAmount,
+  /** Amount this bank line would apply to the item (0 when taken in full), signed in the item's direction. */
+  applied: MinorAmount,
+  /** Amount left on suspense if the line pays above `open` (0 otherwise), positive minor units. */
+  overpayment: NonNegativeAmount,
+  /** Distinct active opening documents sharing this item (`>= 2` shows `two_documents`). */
+  documentCount: z.number().int().min(0),
+  /** Non-null when pending drafts take this item in full: shown greyed and can't be picked. */
+  takenByDraft: z
+    .object({
+      proposalId: FinanceProposalId,
+      entryDate: FinanceDate,
+    })
+    .nullable(),
+  /** Live `look` reasons the draft would carry if tapped. */
+  lookReasons: z.array(DraftLookReason),
+  /** Non-blocking notes that keep the draft `ready` (e.g. `unseen_account`). */
+  readyNotes: z.array(DraftReadyNote),
+});
+export type BankPayItemChoice = z.infer<typeof BankPayItemChoice>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Imports

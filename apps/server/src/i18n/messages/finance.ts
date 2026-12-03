@@ -116,6 +116,22 @@ export const FINANCE = splitPairs({
     'This account belongs to {party}: check that this is the right invoice.',
     'Deze rekening hoort bij {party}: kijk of dit de juiste factuur is.',
   ],
+  'finance.card.look.other_counterparty_name': [
+    'This payment names {party}: check that this is the right invoice.',
+    'Deze betaling noemt {party}: kijk of dit de juiste factuur is.',
+  ],
+  'finance.card.look.same_amount_other_item': [
+    'Another open invoice has this amount too: check it’s this one.',
+    'Een andere openstaande factuur heeft dit bedrag ook: kijk of het deze is.',
+  ],
+  'finance.card.look.part_payment_unlinked': [
+    'This pays part of the invoice and names nothing that links it: check it’s this one.',
+    'Dit betaalt een deel van de factuur en noemt niets wat ze verbindt: kijk of het deze is.',
+  ],
+  'finance.card.look.overpayment_suspense': [
+    'This payment is more than what is open: the rest goes on suspense.',
+    'Deze betaling is hoger dan wat nog openstaat: de rest komt op Nog uit te zoeken.',
+  ],
   'finance.card.reject.title': [
     'Reject a draft booking for {business}',
     'Een conceptboeking voor {business} afwijzen',

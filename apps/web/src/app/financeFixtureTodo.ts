@@ -73,6 +73,24 @@ function lineFor(world: World, d: FinanceDossier): FinanceBankLine | null {
   return found.length === 1 ? (found[0] as FinanceBankLine) : null;
 }
 
+/** Whether a fixture bank line offers *Pays an invoice* (mirrors the server's eligibility rule). */
+export function fixtureCanPaysItem(world: World, l: FinanceBankLine): boolean {
+  if ((l.status !== 'new' && l.status !== 'proposed') || l.amount === 0) return false;
+  const admin = world.admins.find((a) => a.id === l.administrationId);
+  if (!admin || l.currency.toUpperCase() !== admin.baseCurrency.toUpperCase()) return false;
+  if (l.bookingDate < admin.startDate) return false;
+  if (openQuestions(world).some((q) => q.bankLineId === l.id)) return false;
+  const ownIbans = world.banks
+    .filter((b) => b.administrationId === l.administrationId && b.id !== l.bankAccountId)
+    .map((b) => b.iban.replace(/\s+/g, '').toUpperCase());
+  const lineIban = l.counterpartyIban?.replace(/\s+/g, '').toUpperCase();
+  if (lineIban && ownIbans.includes(lineIban)) return false;
+  if (l.status === 'new' && !l.proposalId) return true;
+  const p = l.proposalId ? world.proposals.find((x) => x.id === l.proposalId && x.status === 'draft') : null;
+  if (!p || p.edited || p.version !== 1) return false;
+  return p.origin?.kind === 'fallback' || p.origin?.kind === 'answer';
+}
+
 /**
  * Everything that waits, one item per subject, in To do's order: the box's own placing (core's `placeTodo`) over the
  * fixture world, with each item's objects filled in as the box fills them.
@@ -156,7 +174,7 @@ export function todoItems(world: World): FinanceTodoItem[] {
       date: place.date,
       question: q,
       dossier: d ? summary(d) : null,
-      bankLine: line,
+      bankLine: line ? { ...line, canPaysItem: fixtureCanPaysItem(world, line) } : null,
       proposal,
       difference: differences.find((x) => x.id === place.differenceId) ?? null,
       checksOk: d ? d.checks.every((c) => c.ok) : null,
