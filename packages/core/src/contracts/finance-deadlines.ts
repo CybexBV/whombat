@@ -14,7 +14,12 @@ import {
   OfficialFiler,
   PeriodKey,
 } from '../domain/finance.js';
-import { DeadlineKind, FinanceDeadlineItem, FinanceObligation } from '../domain/finance-deadlines.js';
+import {
+  DeadlineKind,
+  FINANCE_DEADLINES_MAX,
+  FinanceDeadlineItem,
+  FinanceObligation,
+} from '../domain/finance-deadlines.js';
 import { BurrowParam, endpoint } from './endpoint.js';
 
 const B = z.object({ burrow: BurrowParam });
@@ -30,8 +35,8 @@ export const FinanceBusinessDeadlines = z.object({
   administrationId: FinanceAdministrationId,
   /** What applies and who files each obligation (VAT and accountant handover first). */
   obligations: z.array(FinanceObligation).max(10),
-  /** Active standard VAT periods plus all owner-entered deadlines for this business. */
-  deadlines: z.array(FinanceDeadlineItem).max(200),
+  /** Active standard VAT periods plus open and recent completed deadlines for this business. */
+  deadlines: z.array(FinanceDeadlineItem).max(FINANCE_DEADLINES_MAX),
 });
 export type FinanceBusinessDeadlines = z.infer<typeof FinanceBusinessDeadlines>;
 

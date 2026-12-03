@@ -18,6 +18,9 @@ import {
 const Text = (max: number) => z.string().min(1).max(max);
 const Name = z.string().trim().min(1).max(200);
 
+/** Maximum deadlines returned per business in `finance.deadlinesList`. */
+export const FINANCE_DEADLINES_MAX = 200;
+
 /**
  * Obligation kinds in display order: VAT and the accountant's handover dates first, followed by income tax (IB),
  * corporate tax (VPB) and KVK annual accounts filing.
