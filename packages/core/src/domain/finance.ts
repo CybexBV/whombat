@@ -667,6 +667,62 @@ export const DraftOrigin = z.discriminatedUnion('kind', [
 ]);
 export type DraftOrigin = z.infer<typeof DraftOrigin>;
 
+/**
+ * Why a live draft needs the owner's look before booking (from the Finance guards minor). Carries a code and the facts
+ * the apps' words need; refusal reasons (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
+ * `dossier_not_ready`, `own_account_line`) also mean approval would refuse the draft now, while the rest are `look`
+ * notes where explicit *Book* posts and *Book all* skips with `needs_look`.
+ */
+export const DraftLookReason = z.discriminatedUnion('code', [
+  z.object({
+    code: z.literal('item_not_in_books'),
+    itemRef: Text(140),
+    side: z.enum(['receivable', 'payable']),
+  }),
+  z.object({
+    code: z.literal('item_not_open'),
+    itemRef: Text(140),
+    side: z.enum(['receivable', 'payable']),
+  }),
+  z.object({ code: z.literal('bank_line_mismatch') }),
+  z.object({ code: z.literal('draft_outdated') }),
+  z.object({ code: z.literal('dossier_not_ready') }),
+  z.object({
+    code: z.literal('own_account_line'),
+    bankAccountId: FinanceBankAccountId,
+    bankAccountName: Text(80),
+    hasStatements: z.boolean(),
+  }),
+  z.object({
+    code: z.literal('another_draft_first'),
+    itemRef: Text(140),
+    side: z.enum(['receivable', 'payable']),
+    byProposalId: FinanceProposalId,
+    byEntryDate: FinanceDate,
+  }),
+  z.object({
+    code: z.literal('two_documents'),
+    itemRef: Text(140),
+    side: z.enum(['receivable', 'payable']),
+    documentCount: z.number().int().min(2),
+  }),
+  z.object({
+    code: z.literal('batch_line'),
+    transactionCount: z.number().int().min(2),
+  }),
+  z.object({
+    code: z.literal('fee_names_party'),
+    partyName: Text(200),
+  }),
+  z.object({
+    code: z.literal('other_counterparty_iban'),
+    counterpartyId: FinanceCounterpartyId,
+    counterpartyName: Text(200),
+  }),
+]);
+export type DraftLookReason = z.infer<typeof DraftLookReason>;
+export type DraftLookReasonCode = DraftLookReason['code'];
+
 export const FinanceProposal = z.object({
   id: FinanceProposalId,
   administrationId: FinanceAdministrationId,

@@ -5,8 +5,8 @@
  * result and writes nothing; a stale version is refused with the proposal as it is now. Reversing a posted entry is the
  * only way to undo one. Both emit their event (ids and versions only) and tell the owner's apps.
  */
-import type { AccountRole, JsonObject, ProposalLine } from '@whombat/core';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { AccountRole, JsonObject, JsonValue, ProposalLine } from '@whombat/core';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -20,9 +20,10 @@ import {
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
-import { conflict, notFound } from '../../lib/errors';
+import { ApiError, conflict, notFound } from '../../lib/errors';
 import { isManualHandWork } from '../booking/drafts';
 import { creditItem } from '../booking/facts';
+import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
 import { type ProposalRow, toFinanceProposal } from '../views';
@@ -45,6 +46,10 @@ export interface ApproveInput {
   decisionRef?: string | null;
   /** The import whose booking this is (an opening balance), kept on the entry. */
   importId?: string | null;
+  /** Sent by *Book all*: re-checks live `look` reasons under the write lock and keeps `pressId` in the signed event. */
+  bookAll?: { pressId: string } | undefined;
+  /** Server-internal override for the live `look` check time budget (defaults to `LOOK_CHECK_BUDGET_MS`). */
+  lookBudgetMs?: number | undefined;
 }
 
 export interface ApproveResult {
@@ -123,6 +128,34 @@ export async function approveAndPost(
   }
   if (row.status !== 'draft') throw conflict('Only a draft can be approved.');
   await checkDraftFits(tx, row, admin.baseCurrency, true);
+  if (input.bookAll) {
+    // Hard draft problems refuse before live `look` reasons, so a draft that wouldn't post stops *Book all*.
+    const facts = await problemFacts(
+      tx,
+      admin,
+      row.entryDate,
+      row.lines.map((l) => l.accountCode),
+      row.dossierId,
+    );
+    const problems = proposalProblems(row.lines, facts, row);
+    if (problems.length > 0)
+      throw financeError('proposal_problems', 'This booking can’t be posted yet.', { problems });
+    let look: DraftLookResult;
+    try {
+      look = await checkDraftLookForApproval(tx, row, { budgetMs: input.lookBudgetMs });
+    } catch (error) {
+      if (error instanceof LookTimeoutError) {
+        throw new ApiError('unavailable', error.message, { details: { code: 'look_timeout' } });
+      }
+      throw error;
+    }
+    if (look.reasons.length > 0) {
+      throw financeError('needs_look', 'This draft needs a look before booking.', {
+        reason: look.reasons[0] as unknown as JsonObject,
+        reasons: look.reasons as unknown as JsonValue,
+      });
+    }
+  }
   const snapshot: ApprovedSnapshot = {
     version: row.version,
     kind: row.kind,
@@ -172,6 +205,7 @@ export async function approveAndPost(
       entryId: posted.entryId,
       entryNumber: posted.entryNumber,
       lineCount: snapshot.lines.length,
+      ...(input.bookAll ? { bookAllPressId: input.bookAll.pressId } : {}),
     },
   });
   publishFinanceChanged(ctx, ownerId, admin.id, [
@@ -381,6 +415,7 @@ async function checkOpenItems(db: Reader, row: ProposalRow): Promise<void> {
     .where(
       and(
         eq(financeLines.adminId, row.adminId),
+        isNotNull(financeLines.itemRef),
         inArray(financeLines.itemRef, [...new Set(withItem.map((l) => l.itemRef as string))]),
         inArray(financeAccounts.role, ['receivables', 'payables']),
       ),

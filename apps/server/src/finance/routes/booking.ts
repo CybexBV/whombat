@@ -65,6 +65,7 @@ export const financeBookingRoutes: RouteDef[] = [
       proposalId: ctx.params.proposalId,
       expectedVersion: ctx.body.expectedVersion,
       idempotencyKey: ctx.body.idempotencyKey,
+      ...(ctx.body.bookAll ? { bookAll: ctx.body.bookAll } : {}),
     });
     const [entry] = await loadEntries(ctx.services.db, [out.entryId]);
     if (!entry) throw notFound('Entry');

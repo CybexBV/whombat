@@ -6,9 +6,10 @@
  * draft and again when it is posted, so a link that changed in between is caught too.
  */
 import { itemRefFor } from '@whombat/core/finance';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
+  financeAdministrations,
   financeBankStatements,
   financeCounterparties,
   financeDossierDocuments,
@@ -122,9 +123,26 @@ export async function lineLinkMisfit(db: Reader, draft: LinkedDraft): Promise<Li
     refs.size === 0
       ? []
       : db
-          .selectDistinct({ adminId: financeLines.adminId, itemRef: financeLines.itemRef })
-          .from(financeLines)
-          .where(and(eq(financeLines.burrowId, draft.burrowId), inArray(financeLines.itemRef, [...refs]))),
+          .select({ id: financeAdministrations.id })
+          .from(financeAdministrations)
+          .where(eq(financeAdministrations.burrowId, draft.burrowId))
+          .then((admins) =>
+            admins.length === 0
+              ? []
+              : db
+                  .selectDistinct({ adminId: financeLines.adminId, itemRef: financeLines.itemRef })
+                  .from(financeLines)
+                  .where(
+                    and(
+                      inArray(
+                        financeLines.adminId,
+                        admins.map((a) => a.id),
+                      ),
+                      isNotNull(financeLines.itemRef),
+                      inArray(financeLines.itemRef, [...refs]),
+                    ),
+                  ),
+          ),
     ids.length === 0
       ? new Set<string>()
       : draft.dossierId
