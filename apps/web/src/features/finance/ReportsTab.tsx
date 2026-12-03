@@ -18,7 +18,13 @@ import {
   useFinanceTrialBalance,
 } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
-import type { ComparisonRow, FinanceAdministration, OpenItem, VatRubric } from '@whombat/core';
+import type {
+  ComparisonRow,
+  FinanceAdministration,
+  OpenItem,
+  PackagePeriodKey,
+  VatRubric,
+} from '@whombat/core';
 import { api, type FinanceCsvReport as CsvReports } from '@whombat/core/contracts';
 import { fiscalYearOf, fiscalYearRange, periodRange, rubricColumns } from '@whombat/core/finance';
 import { formatLocaleNumber } from '@whombat/core/i18n';
@@ -45,10 +51,13 @@ import { ProfitLoss } from './ProfitLoss';
 import { Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
 import {
   openPackageSink,
+  PackageTooLargeForBrowser,
   packageDownloadFileName,
   packagePeriodFor,
   packageSaveMethod,
+  sweepPackageCopies,
 } from './periodPackage';
+import rt from './ReportsTab.module.css';
 import { FINANCE_REPORTS, type FinanceReport, type FinanceSearch, STAGING } from './search';
 import { notEuro, VatReturn } from './VatReturn';
 
@@ -92,7 +101,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     admins[0] ??
     null;
   const protocol = useSessionProtocol();
-  // Profit and loss as CSV is a newer box's; For your accountant is C1 (minor 40+); Period package is minor 46+.
+  // Profit and loss as CSV is a newer box's; so are For your accountant and the period package (their own minors).
   const plCsv = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   const packageOn = protocolAtLeast(protocol, FINANCE_PERIOD_PACKAGE_MINOR);
@@ -103,10 +112,15 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const downloadPackage = useFinancePeriodPackage(burrow);
   const [menu, setMenu] = useState(false);
   const [csvFailed, setCsvFailed] = useState(false);
-  const [pkgBusy, setPkgBusy] = useState(false);
-  const [pkgFailed, setPkgFailed] = useState(false);
+  // The period being downloaded (the picker can move on meanwhile), and why the last one failed.
+  const [pkgBusy, setPkgBusy] = useState<PackagePeriodKey | null>(null);
+  const [pkgFailed, setPkgFailed] = useState<'failed' | 'too_large' | null>(null);
   const pkgAbortRef = useRef<AbortController | null>(null);
+  // Set from the click on, through the save dialog: a second click before the download shows does nothing.
+  const pkgStarted = useRef(false);
   useEffect(() => () => pkgAbortRef.current?.abort(), []);
+  // A copy of an earlier package a closed tab left in the browser's own storage goes when Reports opens.
+  useEffect(() => void sweepPackageCopies(), []);
   if (!admin) return <div className={fin.body} />;
   const day = today();
   // Every period since the books' first day, so an older quarter or year opens from the picker too.
@@ -169,29 +183,35 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
 
   const exportPackage = async () => {
     setMenu(false);
-    setPkgFailed(false);
-    if (pkgBusy) return;
-    const fileName = packageDownloadFileName(admin.name, pkgPeriod);
-    let sink: Awaited<ReturnType<typeof openPackageSink>>;
-    try {
-      sink = await openPackageSink(packageSaveMethod(), fileName, t('fin.rep.packageFileDescription'));
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') return;
-      setPkgFailed(true);
-      return;
-    }
+    if (pkgStarted.current) return;
+    pkgStarted.current = true;
+    setPkgFailed(null);
+    const target = pkgPeriod;
     const ac = new AbortController();
-    pkgAbortRef.current = ac;
-    setPkgBusy(true);
     try {
-      await downloadPackage({ administrationId: admin.id, period: pkgPeriod }, sink, { signal: ac.signal });
-    } catch (err) {
-      if (!ac.signal.aborted && (err as { name?: string })?.name !== 'AbortError') {
-        setPkgFailed(true);
+      // The save dialog opens first, straight from the click, as the browser asks.
+      let sink: Awaited<ReturnType<typeof openPackageSink>>;
+      try {
+        sink = await openPackageSink(
+          packageSaveMethod(),
+          packageDownloadFileName(admin.name, target),
+          t('fin.rep.packageFileDescription'),
+        );
+      } catch (err) {
+        if ((err as { name?: string })?.name !== 'AbortError') setPkgFailed('failed');
+        return;
       }
+      pkgAbortRef.current = ac;
+      setPkgBusy(target);
+      await downloadPackage({ administrationId: admin.id, period: target }, sink, { signal: ac.signal });
+    } catch (err) {
+      if (err instanceof PackageTooLargeForBrowser) setPkgFailed('too_large');
+      else if (!ac.signal.aborted && (err as { name?: string })?.name !== 'AbortError')
+        setPkgFailed('failed');
     } finally {
       if (pkgAbortRef.current === ac) pkgAbortRef.current = null;
-      setPkgBusy(false);
+      pkgStarted.current = false;
+      setPkgBusy(null);
     }
   };
 
@@ -268,7 +288,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
                     <button
                       type="button"
                       role="menuitem"
-                      disabled={pkgBusy}
+                      disabled={pkgBusy !== null}
                       onClick={() => void exportPackage()}
                       data-export-package={pkgPeriod}
                     >
@@ -283,8 +303,8 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       </div>
       {csvFailed ? <p className={fin.formError}>{t('fin.rep.exportFailed')}</p> : null}
       {pkgBusy ? (
-        <div className={ans.packageStatus} role="status" data-package-busy="">
-          <span>{t('fin.rep.packageBusy', { period: fmt.period(pkgPeriod) })}</span>
+        <div className={rt.packageStatus} role="status" data-package-busy={pkgBusy}>
+          <span>{t('fin.rep.packageBusy', { period: fmt.period(pkgBusy) })}</span>
           <button
             type="button"
             className={cx(fin.btn, fin.small)}
@@ -295,8 +315,8 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
         </div>
       ) : null}
       {pkgFailed ? (
-        <p className={fin.formError} data-package-error="">
-          {t('fin.rep.packageFailed')}
+        <p className={fin.formError} data-package-error={pkgFailed}>
+          {t(pkgFailed === 'too_large' ? 'fin.rep.packageTooLarge' : 'fin.rep.packageFailed')}
         </p>
       ) : null}
       {report === 'profit_loss' ? (

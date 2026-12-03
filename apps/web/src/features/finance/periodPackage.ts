@@ -1,7 +1,12 @@
 /**
  * Period package helpers for Finance → Reports: resolving the Reports period picker into a quarter or year
  * (`PackagePeriodKey`), naming the ZIP file, and streaming incoming ZIP chunks to disk without buffering the
- * whole archive in browser memory (using File System Access API when available, OPFS otherwise, Blob fallback).
+ * whole archive in browser memory (using File System Access API when available, OPFS otherwise, and in memory up to
+ * `MEMORY_PACKAGE_MAX_BYTES` where neither is there).
+ *
+ * The OPFS copy is the whole package unencrypted, so it doesn't stay: it is removed a minute after the browser was
+ * handed it to save (as `saveBlob` keeps its link), when the download fails, and, for a copy a closed tab left, when
+ * Reports next opens.
  */
 import type { FinancePackageSink } from '@whombat/client/finance/react';
 import type { FinanceAdministration, PackagePeriodKey } from '@whombat/core';
@@ -12,6 +17,20 @@ import type { FinanceReport } from './search';
 
 const ZIP_CONTENT_TYPE = 'application/zip';
 const PRIVATE_PREFIX = 'whombat-finance-package-';
+/** How long the browser has to read a saved OPFS copy before it is removed (as `saveBlob` keeps its link). */
+const PRIVATE_KEEP_MS = 60_000;
+/** A copy older than this is one no download in another tab still writes. */
+const PRIVATE_STALE_MS = 60 * 60_000;
+/** The most a browser without a disk to write to keeps in memory for one package. */
+export const MEMORY_PACKAGE_MAX_BYTES = 256 * 1024 * 1024;
+
+/** A package larger than this browser can hold in memory (`MEMORY_PACKAGE_MAX_BYTES`). */
+export class PackageTooLargeForBrowser extends Error {
+  constructor() {
+    super('The period package is too large to save in this browser.');
+    this.name = 'PackageTooLargeForBrowser';
+  }
+}
 
 export type PackageSaveMethod = 'picker' | 'private' | 'memory';
 
@@ -83,6 +102,36 @@ export function packageSaveMethod(win: Window = window): PackageSaveMethod {
   return 'memory';
 }
 
+async function privateDirectory(win: Window): Promise<Directory | null> {
+  const storage = win.navigator?.storage as unknown as
+    | { getDirectory?: () => Promise<Directory> }
+    | undefined;
+  if (typeof storage?.getDirectory !== 'function') return null;
+  return storage.getDirectory();
+}
+
+/** When a private copy was made, from its name; null for a name this file didn't make. */
+function madeAt(key: string): number | null {
+  const m = new RegExp(`^${PRIVATE_PREFIX}(\\d+)(?:-[a-z0-9]+)?\\.zip$`).exec(key);
+  return m ? Number(m[1]) : null;
+}
+
+/** Removes private copies an earlier download left (older than an hour, so another tab's download stays). */
+export async function sweepPackageCopies(win: Window = window, now = Date.now()): Promise<void> {
+  try {
+    const dir = await privateDirectory(win);
+    if (!dir?.keys) return;
+    const stale: string[] = [];
+    for await (const key of dir.keys()) {
+      const at = madeAt(key);
+      if (at !== null && now - at > PRIVATE_STALE_MS) stale.push(key);
+    }
+    for (const key of stale) await dir.removeEntry(key).catch(() => {});
+  } catch {
+    // The browser's own storage isn't there (a private window): nothing was left in it.
+  }
+}
+
 /**
  * Opens a streaming sink for one period package download. For `'picker'`, call straight from the click handler
  * before awaiting anything else so the browser accepts the user gesture; cancelling the picker throws `AbortError`.
@@ -109,30 +158,35 @@ export async function openPackageSink(
     };
   }
   if (method === 'private') {
-    const dir = await (
-      win.navigator.storage as unknown as { getDirectory(): Promise<Directory> }
-    ).getDirectory();
-    if (dir.keys)
-      for await (const key of dir.keys())
-        if (key.startsWith(PRIVATE_PREFIX)) await dir.removeEntry(key).catch(() => {});
-    const entry = `${PRIVATE_PREFIX}${Date.now()}.zip`;
+    const dir = await privateDirectory(win);
+    if (!dir) throw new Error('This browser has no storage of its own.');
+    await sweepPackageCopies(win);
+    const entry = `${PRIVATE_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}.zip`;
     const handle = await dir.getFileHandle(entry, { create: true });
     const out = await handle.createWritable();
+    const remove = () => dir.removeEntry(entry).catch(() => {});
     return {
       write: (chunk) => out.write(chunk),
       close: async () => {
         await out.close();
         saveBlob(await handle.getFile(), name, win.document);
+        win.setTimeout(() => void remove(), PRIVATE_KEEP_MS);
       },
       abort: async () => {
         await out.abort().catch(() => {});
-        await dir.removeEntry(entry).catch(() => {});
+        await remove();
       },
     };
   }
   const parts: Uint8Array[] = [];
+  let held = 0;
   return {
     write: (chunk) => {
+      held += chunk.byteLength;
+      if (held > MEMORY_PACKAGE_MAX_BYTES) {
+        parts.length = 0;
+        throw new PackageTooLargeForBrowser();
+      }
       parts.push(chunk.slice());
     },
     close: () => saveBlob(new Blob(parts as BlobPart[], { type: ZIP_CONTENT_TYPE }), name, win.document),

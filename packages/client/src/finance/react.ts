@@ -585,8 +585,10 @@ export interface FinancePackageDownloadResult {
 }
 
 /**
- * Streams a period package ZIP (`finance.exportsPackage`, session minor 46) directly into `sink` without
- * buffering the whole archive in memory or hitting the 64 MiB single-call export cap.
+ * Streams a period package ZIP (`finance.exportsPackage`, from `FINANCE_PERIOD_PACKAGE_MINOR`) directly into `sink`
+ * without buffering the whole archive in memory or hitting the 64 MiB single-call export cap. The sink is saved only
+ * once the box said the package is whole (`stream_done`, every byte's hash checked as it came); anything else,
+ * opening the stream included, aborts it.
  */
 export function useFinancePeriodPackage(burrow: string) {
   const { client } = useWhombat();
@@ -597,36 +599,31 @@ export function useFinancePeriodPackage(burrow: string) {
         sink: FinancePackageSink,
         options: { signal?: AbortSignal; onProgress?: (bytes: number) => void } = {},
       ): Promise<FinancePackageDownloadResult> => {
-        const stream = await client.session.openResource(
-          {
-            kind: 'export',
-            op: f.exportsPackage.id,
-            input: { params: { burrow }, query },
-          },
-          options.signal ? { signal: options.signal } : {},
-        );
+        let stream: Awaited<ReturnType<typeof client.session.openResource>> | null = null;
         let total = 0;
-        let finished = false;
         try {
+          stream = await client.session.openResource(
+            {
+              kind: 'export',
+              op: f.exportsPackage.id,
+              input: { params: { burrow }, query },
+            },
+            options.signal ? { signal: options.signal } : {},
+          );
           for await (const chunk of stream.chunks) {
             await sink.write(chunk);
             total += chunk.byteLength;
             options.onProgress?.(total);
           }
           const done = stream.summary();
-          if (done && done.size !== total) {
+          if (!done || done.size !== total) {
             throw new StreamError('integrity', 'The period package wasn’t complete.');
           }
           await sink.close();
-          finished = true;
-          return {
-            name: stream.meta.name,
-            size: total,
-            sha256: done?.sha256 ?? null,
-          };
+          return { name: stream.meta.name, size: total, sha256: done.sha256 };
         } catch (err) {
-          stream.cancel();
-          if (!finished) await Promise.resolve(sink.abort()).catch(() => {});
+          stream?.cancel();
+          await Promise.resolve(sink.abort()).catch(() => {});
           throw err;
         }
       },

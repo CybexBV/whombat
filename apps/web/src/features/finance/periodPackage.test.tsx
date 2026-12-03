@@ -1,11 +1,12 @@
 /**
- * Web unit and component tests for Finance's period package for the accountant (session minor 46):
+ * Web unit and component tests for Finance's period package for the accountant (`FINANCE_PERIOD_PACKAGE_MINOR`):
  * - Period resolution (`packagePeriodFor`), file naming (`packageDownloadFileName`), and streaming sinks
- *   (`openPackageSink`: File System Access API picker, OPFS, Blob fallback);
- * - Reports tab `⋯` export menu: shows `Period package (<period>)` beside `Export as CSV` at
- *   `FINANCE_PERIOD_PACKAGE_MINOR`, follows the Reports period picker, stays hidden below minor 46;
+ *   (`openPackageSink`: File System Access API picker, OPFS with its copy removed, memory up to a limit);
+ * - Reports tab `⋯` export menu: shows `Period package (<period>)` beside `Export as CSV` from the package's minor,
+ *   follows the Reports period picker, stays hidden below it;
  * - Streaming download through `session.openResource({ kind: 'export', op: 'finance.exportsPackage' })`,
- *   in-flight busy status + Cancel abort without error, error state on failure, and Dutch locale labels.
+ *   in-flight busy status (naming the period being downloaded) + Cancel abort without error, one download at a time,
+ *   the sink aborted and never saved when the stream can't open or ends without its summary, and Dutch labels.
  */
 import { waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -16,7 +17,15 @@ import { LOCALE_OVERRIDE_KEY } from '../../app/theme/noFlash';
 import * as saveBlobMod from '../../lib/saveBlob';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
-import { openPackageSink, packageDownloadFileName, packagePeriodFor } from './periodPackage';
+import * as periodPackageMod from './periodPackage';
+import {
+  MEMORY_PACKAGE_MAX_BYTES,
+  openPackageSink,
+  PackageTooLargeForBrowser,
+  packageDownloadFileName,
+  packagePeriodFor,
+  sweepPackageCopies,
+} from './periodPackage';
 
 pinMockDate();
 
@@ -98,6 +107,71 @@ describe('period package helpers', () => {
     expect(close).toHaveBeenCalledTimes(1);
     expect(abort).not.toHaveBeenCalled();
   });
+
+  it('holds at most MEMORY_PACKAGE_MAX_BYTES in memory, with its own error past that', async () => {
+    const sink = await openPackageSink('memory', 'pkg.zip', 'Period package', window);
+    await sink.write(new Uint8Array([0x50, 0x4b]));
+    // A chunk as large as the limit, without allocating it: only its length is counted before it is kept.
+    const huge = {
+      byteLength: MEMORY_PACKAGE_MAX_BYTES,
+      slice: () => new Uint8Array(0),
+    } as unknown as Uint8Array;
+    expect(() => sink.write(huge)).toThrow(PackageTooLargeForBrowser);
+  });
+
+  it('removes the private storage copy after the save, on abort, and when an old one was left', async () => {
+    vi.spyOn(saveBlobMod, 'saveBlob').mockImplementation(() => undefined);
+    const files = new Map<string, Uint8Array[]>();
+    const now = Date.now();
+    files.set(`whombat-finance-package-${now - 2 * 3_600_000}.zip`, []);
+    files.set(`whombat-finance-package-${now - 60_000}-other.zip`, []);
+    files.set('someone-else.zip', []);
+    const dir = {
+      getFileHandle: async (name: string) => {
+        files.set(name, []);
+        return {
+          createWritable: async () => ({
+            write: async (c: Uint8Array) => void files.get(name)?.push(c),
+            close: async () => undefined,
+            abort: async () => undefined,
+          }),
+          getFile: async () => new File((files.get(name) ?? []) as BlobPart[], name),
+        };
+      },
+      removeEntry: async (name: string) => void files.delete(name),
+      keys: async function* () {
+        yield* [...files.keys()];
+      },
+    };
+    const later: (() => void)[] = [];
+    const fakeWin = {
+      navigator: { storage: { getDirectory: async () => dir } },
+      document,
+      setTimeout: (fn: () => void) => later.push(fn),
+    } as unknown as Window;
+
+    const saved = await openPackageSink('private', 'pkg.zip', 'Period package', fakeWin);
+    // The copy a closed tab left an hour ago is gone; another tab's fresh one and other files stay.
+    expect([...files.keys()].filter((k) => k.includes(`${now - 2 * 3_600_000}`))).toEqual([]);
+    expect(files.has(`whombat-finance-package-${now - 60_000}-other.zip`)).toBe(true);
+    expect(files.has('someone-else.zip')).toBe(true);
+    await saved.write(new Uint8Array([1, 2]));
+    const ours = [...files.keys()].filter((k) => !k.includes('other') && k !== 'someone-else.zip');
+    expect(ours).toHaveLength(1);
+    await saved.close();
+    expect(saveBlobMod.saveBlob).toHaveBeenCalledTimes(1);
+    expect(later).toHaveLength(1);
+    for (const fn of later) fn();
+    await waitFor(() => expect(files.has(ours[0] ?? '')).toBe(false));
+
+    const dropped = await openPackageSink('private', 'pkg.zip', 'Period package', fakeWin);
+    const before = files.size;
+    await dropped.abort();
+    expect(files.size).toBe(before - 1);
+
+    await sweepPackageCopies(fakeWin, now + 2 * 3_600_000);
+    expect([...files.keys()]).toEqual(['someone-else.zip']);
+  });
 });
 
 async function findReportBody(): Promise<HTMLElement> {
@@ -111,7 +185,7 @@ async function findReportBody(): Promise<HTMLElement> {
 }
 
 describe('ReportsTab period package menu', () => {
-  it('shows Period package beside Export as CSV at minor 46, tracks the period picker, and streams ZIP', async () => {
+  it('shows Period package beside Export as CSV from its minor, tracks the period picker, and streams ZIP', async () => {
     const user = userEvent.setup();
     const saveSpy = vi.spyOn(saveBlobMod, 'saveBlob').mockImplementation(() => undefined);
     const services = withProtocolMinor(fixtureServices({ finance: 'seeded' }), FINANCE_PERIOD_PACKAGE_MINOR);
@@ -160,7 +234,7 @@ describe('ReportsTab period package menu', () => {
     expect(savedBlob.size).toBeGreaterThan(0);
   });
 
-  it('hides Period package below minor 46 while keeping Export as CSV', async () => {
+  it('hides Period package below its minor while keeping Export as CSV', async () => {
     const user = userEvent.setup();
     const services = withProtocolMinor(fixtureServices({ finance: 'seeded' }), FINANCE_ANSWERS_MINOR);
     renderApp(`/finance/reports?admin=${HOLD}`, services);
@@ -227,6 +301,81 @@ describe('ReportsTab period package menu', () => {
 
     await waitFor(() => expect(reportBody.querySelector('[data-package-error]')).not.toBeNull());
     expect(within(reportBody).queryByRole('status')).toBeNull();
+  });
+
+  it('aborts the sink and never saves when the stream can’t open or ends without its summary', async () => {
+    const user = userEvent.setup();
+    const sink = { write: vi.fn(), close: vi.fn(), abort: vi.fn() };
+    vi.spyOn(periodPackageMod, 'openPackageSink').mockResolvedValue(sink);
+    const services = withProtocolMinor(fixtureServices({ finance: 'seeded' }), FINANCE_PERIOD_PACKAGE_MINOR);
+    const openSpy = vi.spyOn(services.client.session, 'openResource');
+    renderApp(`/finance/reports?admin=${HOLD}`, services);
+    const reportBody = await findReportBody();
+    const moreBtn = await within(reportBody).findByRole('button', { name: /more/i });
+
+    openSpy.mockRejectedValueOnce(new Error('offline'));
+    await user.click(moreBtn);
+    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
+    await waitFor(() => expect(sink.abort).toHaveBeenCalledTimes(1));
+    expect(sink.close).not.toHaveBeenCalled();
+    await waitFor(() => expect(reportBody.querySelector('[data-package-error="failed"]')).not.toBeNull());
+
+    openSpy.mockResolvedValueOnce({
+      meta: { contentType: 'application/zip', size: null, name: 'pkg.zip', sha256: null },
+      chunks: (async function* () {
+        yield new Uint8Array([0x50, 0x4b]);
+      })(),
+      summary: () => null,
+      cancel: () => undefined,
+    });
+    await user.click(moreBtn);
+    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
+    await waitFor(() => expect(sink.abort).toHaveBeenCalledTimes(2));
+    expect(sink.write).toHaveBeenCalledTimes(1);
+    expect(sink.close).not.toHaveBeenCalled();
+  });
+
+  it('starts one download at a time and names the period it downloads', async () => {
+    const user = userEvent.setup();
+    let openSink: (s: { write: () => void; close: () => void; abort: () => void }) => void = () => {};
+    const sinkSpy = vi
+      .spyOn(periodPackageMod, 'openPackageSink')
+      .mockImplementation(() => new Promise((resolve) => (openSink = resolve)));
+    const services = withProtocolMinor(fixtureServices({ finance: 'seeded' }), FINANCE_PERIOD_PACKAGE_MINOR);
+    vi.spyOn(services.client.session, 'openResource').mockImplementation(async (_ref, opts) => ({
+      meta: { contentType: 'application/zip', size: null, name: 'pkg.zip', sha256: null },
+      chunks: (async function* () {
+        await new Promise<void>((_, reject) =>
+          opts?.signal?.addEventListener('abort', () =>
+            reject(Object.assign(new Error('x'), { name: 'AbortError' })),
+          ),
+        );
+      })(),
+      summary: () => null,
+      cancel: () => undefined,
+    }));
+    renderApp(`/finance/reports?admin=${HOLD}`, services);
+    const reportBody = await findReportBody();
+    const moreBtn = await within(reportBody).findByRole('button', { name: /more/i });
+    const periodSelect = within(reportBody).getByRole('combobox', { name: /period/i });
+    await user.selectOptions(periodSelect, '2026-Q1');
+
+    // The save dialog is still open: a second click starts nothing.
+    await user.click(moreBtn);
+    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
+    await user.click(moreBtn);
+    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
+    expect(sinkSpy).toHaveBeenCalledTimes(1);
+
+    openSink({ write: () => undefined, close: () => undefined, abort: () => undefined });
+    const busy = () => reportBody.querySelector('[data-package-busy]');
+    await waitFor(() => expect(busy()?.getAttribute('data-package-busy')).toBe('2026-Q1'));
+    // Moving the picker on doesn't change what the status says is downloading.
+    await user.selectOptions(periodSelect, '2026');
+    expect(busy()?.getAttribute('data-package-busy')).toBe('2026-Q1');
+    expect(busy()?.textContent).toMatch(/q1 2026/i);
+    await user.click(within(reportBody).getByRole('button', { name: /cancel/i }));
+    await waitFor(() => expect(busy()).toBeNull());
   });
 
   it('renders Dutch copy when the locale is nl-NL', async () => {

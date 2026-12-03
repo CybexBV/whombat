@@ -1,6 +1,5 @@
 /**
- * Contract and backward-compatibility decode tests for Finance's period package (`FINANCE_PERIOD_PACKAGE_MINOR`,
- * session minor 46):
+ * Contract and backward-compatibility decode tests for Finance's period package (`FINANCE_PERIOD_PACKAGE_MINOR`):
  * - Validates `PackagePeriodKey`, `FinancePackageQuery` and `FinancePackageManifest` (including the reserved
  *   `vat_filing` section and future `vat_filing` files);
  * - Confirms forward-tolerant decoding of future manifest sections/fields via `decodeForUi`;
@@ -25,7 +24,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { decodeForUi } from '../tolerant';
 
-describe('Finance period package contracts (minor 46)', () => {
+describe('Finance period package contracts', () => {
   it('accepts quarters and years only in PackagePeriodKey and FinancePackageQuery', () => {
     const adminId = newId('financeAdministration');
     expect(PackagePeriodKey.safeParse('2027-Q1').success).toBe(true);
@@ -159,5 +158,33 @@ describe('Finance period package contracts (minor 46)', () => {
     const decoded = decodeForUi(FinancePackageManifest, withFutureExtra);
     expect(decoded.ok).toBe(true);
     if (decoded.ok) expect(decoded.data.period).toBe('2027-Q1');
+
+    // What was left out says why, and differences name the periods still waiting on an import.
+    const leftOut = {
+      ...manifest,
+      files: [
+        {
+          path: 'accountant/differences.csv',
+          section: 'accountant' as const,
+          mediaType: 'text/csv; charset=utf-8',
+          size: 10,
+          sha256: sha,
+          source: {
+            kind: 'differences' as const,
+            period: '2027-Q1',
+            subPeriods: ['2027-01'],
+            waitingPeriods: ['2027-Q1'],
+          },
+        },
+      ],
+      omitted: (['missing_file', 'unreadable', 'photo_metadata'] as const).map((reason) => ({
+        path: `originals/receipts/${reason}.heic`,
+        section: 'originals' as const,
+        reason,
+        documentId: docId,
+        message: 'Left out.',
+      })),
+    };
+    expect(FinancePackageManifest.parse(leftOut)).toEqual(leftOut);
   });
 });

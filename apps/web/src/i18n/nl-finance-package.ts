@@ -10,4 +10,6 @@ export const NL_FINANCE_PACKAGE = {
   'fin.rep.packageFileDescription': 'Periodepakket voor je accountant (ZIP)',
   'fin.rep.packageBusy': 'Periodepakket voor {period} wordt gemaakt…',
   'fin.rep.packageFailed': 'Het periodepakket kon niet worden gemaakt. Probeer het nog eens.',
+  'fin.rep.packageTooLarge':
+    'Dit pakket is te groot om in deze browser op te slaan. Probeer Chrome of Edge, of een kwartaal in plaats van een jaar.',
 } as const satisfies Record<keyof typeof EN_FINANCE_PACKAGE, MessageEntry>;
