@@ -10,7 +10,7 @@
  */
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import type { JsonObject, NeedsYouItem } from '@whombat/core';
+import { type JsonObject, type NeedsYouItem, newId } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
 import { and, eq, like } from 'drizzle-orm';
@@ -20,6 +20,7 @@ import { addTestMember } from '../../channels/testing';
 import {
   burrows,
   events,
+  financeCounterparties,
   financeDossierDocuments,
   financeProposals,
   financeUploads,
@@ -33,6 +34,7 @@ import { minimalPdfPages } from '../../test/pdf';
 import { sessionFor } from '../../test/tokens';
 import { financeArchive, storeDocument } from '../archive';
 import { financeStoreUpload } from '../commands/documents';
+import { normalizeCounterpartyName } from '../counterparties';
 import { onFinanceHook } from '../hooks';
 import { financeAnswerFor, financeNeedsYou } from '../inbox';
 import { financeCommand } from '../module';
@@ -838,6 +840,96 @@ describe('who sees what', () => {
       '1428',
     ])
       expect(said, secret).not.toContain(secret);
+  });
+});
+
+describe('an invoice under reverse charge in a KOR period', () => {
+  type Line = { accountCode: string; vatCode: string | null; debit: number; credit: number };
+  const proposalOf = async (dossierId: string) => {
+    const [live] = await liveProposals(dossierId);
+    if (!live) throw new Error('no draft');
+    const got = await call('GET', `/proposals/${live.id}`);
+    expect(got.statusCode, got.body).toBe(200);
+    return got.json().proposal as { lines: Line[] };
+  };
+
+  beforeAll(async () => {
+    const got = await call('GET', `/administrations/${holding}`);
+    const changed = await call('PATCH', `/administrations/${holding}`, {
+      expectedVersion: got.json().administration.version,
+      changes: {
+        formKind: 'bv',
+        vatFiling: 'kor',
+        vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'kor' }],
+      },
+    });
+    expect(changed.statusCode, changed.body).toBe(200);
+    // A supplier booked before, so its invoices go to its own account rather than waiting on suspense.
+    await t.services.db.insert(financeCounterparties).values({
+      id: newId('financeCounterparty'),
+      burrowId: TEST_BURROW_ID,
+      name: 'Voorbeeld Bouw B.V.',
+      nameNorm: normalizeCounterpartyName('Voorbeeld Bouw B.V.'),
+      country: 'NL',
+      vatId: null,
+      ibans: ['NL62TEST0987654321'],
+      defaultAccountCode: { [holding]: '4100' },
+      defaultVatCode: {},
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  });
+
+  it('keeps “btw verlegd” on a Dutch supplier’s PDF to the draft: cost, VAT due and no input VAT', async () => {
+    const pdf = minimalPdfPages([
+      [
+        'Voorbeeld Bouw B.V.',
+        'Bouwweg 3',
+        '1234 AB Utrecht',
+        'Factuur aan:',
+        ...TO_HOLDING,
+        'Factuur',
+        'Factuurnummer: RC-2026-0001',
+        'Factuurdatum: 01-12-2026',
+      ],
+      [
+        'Subtotaal EUR 1.000,00',
+        'Btw 21% verlegd EUR 0,00',
+        'Totaal te betalen EUR 1.000,00',
+        'Gelieve te betalen op NL62 TEST 0987 6543 21 t.n.v. Voorbeeld Bouw B.V.',
+      ],
+    ]);
+    const ref = { connectionId: 'con_mailtest0091', messageId: 'msg-0091', adminIds: [holding] };
+    const dossier = await dossierOf(await mailed('RC-2026-0001.pdf', pdf, ref));
+    expect(dossier).toMatchObject({ administrationId: holding, kind: 'purchase_invoice' });
+    expect(dossier.fields.vat).toEqual([expect.objectContaining({ vatCode: 'nl_reverse_charge', vat: 0 })]);
+    const draft = await proposalOf(dossier.id);
+    const codes = draft.lines.map((l) => l.vatCode);
+    expect(codes).toContain('nl_reverse_charge');
+    expect(codes).toContain('none');
+    expect(draft.lines.some((l) => l.accountCode === '1520')).toBe(false);
+    const [live] = await liveProposals(dossier.id);
+    const todo = await call('GET', `/todo?administrationId=${holding}&limit=50`);
+    expect(todo.statusCode, todo.body).toBe(200);
+    const row = todo.json().items.find((i: { proposal?: { id: string } }) => i.proposal?.id === live?.id) as
+      | { proposal: { readyNotes?: { code: string }[] } }
+      | undefined;
+    expect(row?.proposal.readyNotes).toContainEqual(
+      expect.objectContaining({ code: 'incidental_vat_return' }),
+    );
+  });
+
+  it('asks the rate of a UBL invoice under reverse charge at 0% rather than booking it VAT-free', async () => {
+    const ref = { connectionId: 'con_mailtest0092', messageId: 'msg-0092', adminIds: [holding] };
+    const dossier = await dossierOf(
+      await mailed('RC-2026-0007.xml', await readBytes('ubl-reverse-charge.xml'), ref),
+    );
+    expect(dossier.fields.vat).toEqual([
+      expect.objectContaining({ vatCode: 'nl_reverse_charge', rate: '0' }),
+    ]);
+    const draft = await proposalOf(dossier.id);
+    expect(draft.lines.map((l) => l.vatCode)).toContain('review');
+    expect(draft.lines.map((l) => l.vatCode)).not.toContain('none');
   });
 });
 

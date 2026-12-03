@@ -34,6 +34,7 @@ import {
   parseAmount,
   parseDateText,
   parseDecimalText,
+  vatIdCountry,
 } from '@whombat/core/finance';
 import { type AmountLine, settleTotals } from './pdf-totals';
 
@@ -355,7 +356,43 @@ export function guessPdfFields(
 
   parties(lines, fields, note, unassigned);
   ownParties(lines, looks, fields, note, unassigned, known);
+  reverseChargeWords(lines, fields, note);
   return { fields, evidence, unassigned };
+}
+
+/** “Btw verlegd” (also “Btw 21% verlegd”) and its kin: the buyer owes the VAT, which the invoice leaves out for that reason. */
+const REVERSE_CHARGE_WORDS =
+  /\b(btw\b[^\n]{0,24}?\bverlegd|verlegde\s*btw|omzetbelasting\s*verlegd|verlegd\s*naar|reverse[-\s]?charged?)\b/i;
+
+/**
+ * Keeps an invoice's reverse-charge words with its VAT. On a Dutch supplier's invoice that charges no VAT, “btw
+ * verlegd” means the buyer owes it (domestic reverse charge): each rate without VAT carries that code to the draft
+ * rather than reading as VAT-free, and an invoice that names no rate gets one over its net total. A foreign supplier's
+ * words stay for the owner, as whether it sold services or goods decides the code.
+ */
+function reverseChargeWords(
+  lines: readonly Line[],
+  fields: InvoiceFields,
+  note: (field: string, line: Line) => void,
+): void {
+  const line = lines.find((l) => REVERSE_CHARGE_WORDS.test(l.text));
+  if (!line) return;
+  // Where the supplier is: its VAT id, else its address, else the country of the account it is paid on.
+  const supplier = fields.supplier;
+  const country = supplier.vatId
+    ? vatIdCountry(supplier.vatId)
+    : (supplier.address?.country ?? (supplier.iban ? supplier.iban.slice(0, 2).toUpperCase() : null));
+  if (country !== 'NL' || (fields.totalVat ?? 0) !== 0 || fields.vat.some((g) => g.vat !== 0)) return;
+  if (fields.vat.length === 0) {
+    const base = fields.totalNet ?? fields.totalGross;
+    if (base === null) return;
+    fields.vat = [{ vatCode: 'nl_reverse_charge', rate: null, base, vat: 0 }];
+  } else {
+    fields.vat = fields.vat.map((g) => ({ ...g, vatCode: 'nl_reverse_charge' }));
+  }
+  fields.vat.forEach((_, i) => {
+    note(`vat.${i}.vatCode`, line);
+  });
 }
 
 function toLines(pages: readonly string[]): Line[] {
