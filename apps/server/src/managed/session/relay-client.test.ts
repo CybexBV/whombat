@@ -703,7 +703,7 @@ describe('outbound relay dial efficiency', () => {
     const relay = new Relay();
     const relayUrl = await relay.listen();
     let call = 0;
-    let releaseStuckManager: (() => void) | null = null;
+    let releaseStuckManager = () => {};
     const manager = {
       async ticket() {
         call += 1;
@@ -754,7 +754,7 @@ describe('outbound relay dial efficiency', () => {
       await until(() => relay.dataHellos.includes('sess-join-fast'));
       expect(relay.dataHellos).toContain('sess-join-fast');
     } finally {
-      releaseStuckManager?.();
+      releaseStuckManager();
       rc.stop();
       await relay.close();
     }
