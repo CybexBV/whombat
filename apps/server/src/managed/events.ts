@@ -165,6 +165,13 @@ export type SubscribeResult = {
   close(opts?: { replacing?: boolean }): void;
 };
 
+export type HouseViewerLookupHook = (info: {
+  phase: 'subscribe' | 'deliver';
+  topic: string;
+  principalId: string;
+  eventType?: 'house.update' | 'house.reset';
+}) => Promise<void> | void;
+
 export class SessionEventLog {
   readonly epoch = randomBytes(6).toString('base64url');
   /** A cursor below this can't resume (rows after it were pruned, or predate this process's epoch). */
@@ -175,6 +182,9 @@ export class SessionEventLog {
   private readonly off: (() => void)[] = [];
   private timer: NodeJS.Timeout | null = null;
   private started = false;
+  /** Rises on every `house.changed`, member reset, or people event so stale viewer lookups never enter the cache. */
+  private houseAuthVersion = 0;
+  private houseViewerLookupHook: HouseViewerLookupHook | null = null;
 
   constructor(
     private readonly services: Services,
@@ -219,6 +229,11 @@ export class SessionEventLog {
     return formatCursor({ epoch: this.epoch, generation, id });
   }
 
+  /** Test hook fired right after a `houseViewerFor` lookup, before the result would be cached. */
+  setHouseViewerLookupHookForTest(hook: HouseViewerLookupHook | null): void {
+    this.houseViewerLookupHook = hook;
+  }
+
   private subscriptionIsForPrincipal(sub: Subscription, principalId: string): boolean {
     for (const entry of sub.topics.values()) {
       if (entry.principal.id === principalId) return true;
@@ -227,6 +242,7 @@ export class SessionEventLog {
   }
 
   private resetHouseForMember(ev: HouseMemberResetEvent): void {
+    this.houseAuthVersion += 1;
     const houseTopic = `house:${ev.burrowId}`;
     const houseSvc = houseServiceFor(this.services);
     for (const sub of this.subs) {
@@ -267,6 +283,7 @@ export class SessionEventLog {
 
   private onFrame(frame: BusFrame): void {
     if (frame.event.type === 'house.changed') {
+      this.houseAuthVersion += 1;
       const parsed = parseTopic(frame.topic);
       const targetPrincipalId = parsed?.kind === 'me' ? parsed.id : null;
       for (const sub of this.subs) {
@@ -276,6 +293,7 @@ export class SessionEventLog {
         if (sub.buffer) sub.buffer = sub.buffer.filter((r) => r.event.type !== 'house.update');
       }
     } else if (HOUSE_VIEWER_INVALIDATING_EVENTS.has(frame.event.type)) {
+      this.houseAuthVersion += 1;
       const changedBurrow = burrowOfTopic(frame.topic);
       for (const sub of this.subs) {
         if (changedBurrow) sub.houseViewers.delete(`house:${changedBurrow}`);
@@ -417,22 +435,34 @@ export class SessionEventLog {
         }
         let houseViewer = sub.houseViewers.get(row.topic);
         if (houseViewer === undefined) {
+          const authVersionBefore = this.houseAuthVersion;
           const freshPrincipal = (await loadPrincipalRow(this.services.db, t.principal.id)) ?? t.principal;
           houseViewer = await houseViewerFor(
             this.services.db,
             { burrow: { id: freshPrincipal.burrowId }, principal: freshPrincipal },
             sub.subscriber.protocolMinor,
           );
+          if (this.houseViewerLookupHook) {
+            await this.houseViewerLookupHook({
+              phase: 'deliver',
+              topic: row.topic,
+              principalId: t.principal.id,
+              eventType: row.event.type,
+            });
+          }
           if (sub.closed || !sub.topics.has(row.topic)) return;
           if (
             row.event.type === 'house.update' &&
-            row.houseEpoch !== undefined &&
-            row.houseEpoch !== sub.houseEpoch
+            ((row.houseEpoch !== undefined && row.houseEpoch !== sub.houseEpoch) ||
+              this.houseAuthVersion !== authVersionBefore)
           ) {
             return;
           }
-          t.principal = freshPrincipal;
-          sub.houseViewers.set(row.topic, houseViewer);
+          // Only cache the lookup when no permission change or member reset ran while it was in flight.
+          if (this.houseAuthVersion === authVersionBefore) {
+            t.principal = freshPrincipal;
+            sub.houseViewers.set(row.topic, houseViewer);
+          }
         }
         if (!houseViewer || sub.closed || !sub.topics.has(row.topic)) return;
         if (row.event.type === 'house.update') {
@@ -567,6 +597,7 @@ export class SessionEventLog {
       else denied.push({ topic, reason: denialOf(authz.reason) });
     }
     const houseViewers = new Map<string, HouseViewer | null>();
+    const houseAuthBefore = this.houseAuthVersion;
     for (const [topic, { principal }] of topics) {
       if (parseTopic(topic)?.kind !== 'house') continue;
       const viewer = await houseViewerFor(
@@ -574,7 +605,19 @@ export class SessionEventLog {
         { burrow: { id: principal.burrowId }, principal },
         subscriber.protocolMinor,
       );
-      houseViewers.set(topic, viewer);
+      if (this.houseViewerLookupHook) {
+        await this.houseViewerLookupHook({
+          phase: 'subscribe',
+          topic,
+          principalId: principal.id,
+        });
+      }
+      if (this.houseAuthVersion === houseAuthBefore) {
+        houseViewers.set(topic, viewer);
+      }
+    }
+    if (this.houseAuthVersion !== houseAuthBefore) {
+      houseViewers.clear();
     }
     const sub: Subscription = {
       id: input.id,

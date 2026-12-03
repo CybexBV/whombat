@@ -1683,4 +1683,160 @@ describe('Whombat House members (milestone 1b)', () => {
       ),
     ).toBe(false);
   });
+
+  it('never caches stale member permissions when lowered during a non-forced house.reset deliver or during subscribe', async () => {
+    const houseTopic = topics.house(TEST_BURROW_ID);
+    const svc = houseServiceFor(m.t.services);
+
+    try {
+      // Window 1: non-forced `house.reset` in `deliver` looks up old `{ see: true, doors: true }`,
+      // and the owner lowers `doors` to `false` before `deliver` resumes.
+      await ok(owner, 'house.permissions.set', {
+        params: B,
+        body: {
+          principalId: noorPrincipalId,
+          permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, doors: true },
+        },
+      });
+      const noorDeliverRace = await m.client(noorIdentity);
+      noorDeliverRace.send({
+        t: 'subscribe',
+        sub: 'race-deliver',
+        topics: [topics.me(noorPrincipalId), houseTopic],
+      });
+      const ack1 = await noorDeliverRace.waitFor((x) => x.t === 'subscribed' && x.sub === 'race-deliver');
+      expect(ack1.t === 'subscribed' && ack1.denied).toEqual([]);
+
+      // Clear `sub.houseViewers` via a forced member reset (which skips the viewer lookup cache) so the
+      // next non-forced `house.reset` must hit `houseViewerFor` inside `deliver`.
+      await ok(owner, 'house.permissions.set', {
+        params: B,
+        body: {
+          principalId: noorPrincipalId,
+          permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, doors: true },
+        },
+      });
+      await m.runtime.events.flushed();
+
+      let deliverPaused!: () => void;
+      const deliverLookupReady = new Promise<void>((resolve) => {
+        deliverPaused = resolve;
+      });
+      let releaseDeliver!: () => void;
+      const deliverGate = new Promise<void>((resolve) => {
+        releaseDeliver = resolve;
+      });
+      let deliverHookHits = 0;
+      m.runtime.events.setHouseViewerLookupHookForTest(async (info) => {
+        if (
+          info.phase === 'deliver' &&
+          info.principalId === noorPrincipalId &&
+          info.eventType === 'house.reset' &&
+          deliverHookHits === 0
+        ) {
+          deliverHookHits += 1;
+          deliverPaused();
+          await deliverGate;
+        }
+      });
+
+      // Trigger a non-forced `house.reset` (as `house.rooms.set` does) and wait until `deliver` has read
+      // `{ see: true, doors: true }` and paused right before caching it.
+      svc.emitReset(TEST_BURROW_ID, 99, houseId);
+      await deliverLookupReady;
+
+      // Lower Noor's permissions while `deliver` is paused.
+      await ok(owner, 'house.permissions.set', {
+        params: B,
+        body: {
+          principalId: noorPrincipalId,
+          permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, doors: false },
+        },
+      });
+      releaseDeliver();
+      m.runtime.events.setHouseViewerLookupHookForTest(null);
+      await m.runtime.events.flushed();
+
+      // The next live update must re-read fresh permissions (`doors: null`), never use the stale cached viewer.
+      noorDeliverRace.received.length = 0;
+      fakeHa.pushState('light.living_lamp', 'on');
+      const frameAfterDeliverRace = await noorDeliverRace.waitFor(
+        (x) =>
+          x.t === 'event' && x.topic === houseTopic && (x.event as RealtimeEvent).type === 'house.update',
+      );
+      expect(deliverHookHits).toBe(1);
+      expect(
+        frameAfterDeliverRace.t === 'event' &&
+          (frameAfterDeliverRace.event as RealtimeEvent).type === 'house.update' &&
+          (frameAfterDeliverRace.event as Extract<RealtimeEvent, { type: 'house.update' }>).doors,
+      ).toBeNull();
+
+      // Window 2: `subscribe` looks up `{ see: true, doors: true }` before `this.subs.add(sub)`,
+      // and the owner lowers `doors` to `false` before `subscribe` finishes registering the subscription.
+      await ok(owner, 'house.permissions.set', {
+        params: B,
+        body: {
+          principalId: noorPrincipalId,
+          permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, doors: true },
+        },
+      });
+      await m.runtime.events.flushed();
+
+      let subPaused!: () => void;
+      const subLookupReady = new Promise<void>((resolve) => {
+        subPaused = resolve;
+      });
+      let releaseSub!: () => void;
+      const subGate = new Promise<void>((resolve) => {
+        releaseSub = resolve;
+      });
+      let subHookHits = 0;
+      m.runtime.events.setHouseViewerLookupHookForTest(async (info) => {
+        if (info.phase === 'subscribe' && info.principalId === noorPrincipalId && subHookHits === 0) {
+          subHookHits += 1;
+          subPaused();
+          await subGate;
+        }
+      });
+
+      const noorSubRace = await m.client(noorIdentity);
+      noorSubRace.send({
+        t: 'subscribe',
+        sub: 'race-sub',
+        topics: [topics.me(noorPrincipalId), houseTopic],
+      });
+      await subLookupReady;
+
+      // Lower Noor's permissions while `subscribe` is paused before `this.subs.add(sub)`.
+      await ok(owner, 'house.permissions.set', {
+        params: B,
+        body: {
+          principalId: noorPrincipalId,
+          permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, doors: false },
+        },
+      });
+      releaseSub();
+      m.runtime.events.setHouseViewerLookupHookForTest(null);
+
+      const ack2 = await noorSubRace.waitFor((x) => x.t === 'subscribed' && x.sub === 'race-sub');
+      expect(ack2.t === 'subscribed' && ack2.denied).toEqual([]);
+      await m.runtime.events.flushed();
+
+      // The next live update on this newly registered subscription must see `doors: null`, never the stale viewer.
+      noorSubRace.received.length = 0;
+      fakeHa.pushState('light.living_lamp', 'off');
+      const frameAfterSubRace = await noorSubRace.waitFor(
+        (x) =>
+          x.t === 'event' && x.topic === houseTopic && (x.event as RealtimeEvent).type === 'house.update',
+      );
+      expect(subHookHits).toBe(1);
+      expect(
+        frameAfterSubRace.t === 'event' &&
+          (frameAfterSubRace.event as RealtimeEvent).type === 'house.update' &&
+          (frameAfterSubRace.event as Extract<RealtimeEvent, { type: 'house.update' }>).doors,
+      ).toBeNull();
+    } finally {
+      m.runtime.events.setHouseViewerLookupHookForTest(null);
+    }
+  });
 });

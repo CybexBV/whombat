@@ -2,8 +2,8 @@
  * Restores the `house` backup category (`house.jsonl`):
  * - matches sources by catalog connection (an unmatched source stays disconnected and its devices and
  *   capabilities are marked `missingSince` so they remain unavailable until reconnected);
- * - matches people by member (the owner maps to the restorer; active members match by email/id, else
- *   unique handle, else unique display name on this Whombat; unmatched or removed people get nothing);
+ * - matches people by member (the owner maps to the restorer; active members match by same-box id or email
+ *   only; unmatched or removed people get nothing);
  * - resolves cross-capability links (`insideSensorIds` and `pairedContactId`) in the `later` phase.
  */
 import {
@@ -51,8 +51,7 @@ async function targetHouse(run: RestoreRun) {
 /**
  * Matches a source principal id from the backup to an active person on this Whombat:
  * - source owner (`member === null` and `email === makerEmail`) maps to `run.restorer.id` when `!memberOnly`;
- * - active source members match an active (non-removed) member on this Whombat by same-burrow id or email,
- *   else unique case-insensitive handle, else unique case-insensitive display name;
+ * - active source members match an active (non-removed) member on this Whombat by same-box id or email only;
  * - removed or unmatched people always return `null` (and receive nothing).
  */
 async function resolveHousePerson(
