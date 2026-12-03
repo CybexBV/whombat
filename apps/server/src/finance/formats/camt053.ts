@@ -57,6 +57,12 @@ export interface CamtEntry {
   endToEndId: string | null;
   /** The bank's own reference for the entry. */
   bankReference: string | null;
+  /**
+   * How many payments the entry holds (summed over every `NtryDtls` of the larger of `Btch/NbOfTxs` and its `TxDtls`),
+   * when more than one; null for a single payment or no details. Kept out of the line's identity (`lineKey`,
+   * `lineHashOf`, statement fingerprint).
+   */
+  transactionCount: number | null;
   /** Stable over re-imports and overlapping statements: what the line says, plus its count among identical lines. */
   lineHash: string;
   /** Its count among the statement's identical lines before it, from 0: the count in its hash. */
@@ -393,6 +399,27 @@ function rangeEnd(range: XmlElement | null, end: 'Fr' | 'To'): Moment | null | '
   return momentOf(text, time ? 'time' : 'date') ?? 'unreadable';
 }
 
+/** Upper bound for Postgres `integer` (`transaction_count`). */
+const MAX_TRANSACTION_COUNT = 2_147_483_647;
+
+/**
+ * How many payments an entry holds: summed over every `NtryDtls` of the larger of its declared count (`Btch/NbOfTxs`)
+ * and its `TxDtls` count. Null when 0 or 1 (a single payment or no details).
+ */
+function entryTransactionCount(ntry: XmlElement): number | null {
+  let total = 0;
+  for (const detail of kids(ntry, 'NtryDtls')) {
+    const txCount = kids(detail, 'TxDtls').length;
+    const declaredText = textAt(detail, 'Btch', 'NbOfTxs');
+    const declared = declaredText && /^\d+$/.test(declaredText) ? Number(declaredText) : 0;
+    const validDeclared =
+      Number.isSafeInteger(declared) && declared > 0 && declared <= MAX_TRANSACTION_COUNT ? declared : 0;
+    total += Math.max(validDeclared, txCount);
+    if (total > MAX_TRANSACTION_COUNT) return MAX_TRANSACTION_COUNT;
+  }
+  return total > 1 ? total : null;
+}
+
 function entryOf(
   ntry: XmlElement,
   amount: number,
@@ -402,6 +429,7 @@ function entryOf(
   position: number,
 ): CamtEntry {
   const details = kidsAt(ntry, 'NtryDtls', 'TxDtls');
+  const transactionCount = entryTransactionCount(ntry);
   // A batch carries several transactions under one entry; only a single one names its counterparty.
   const single = details.length === 1 ? (details[0] ?? null) : null;
   const related = kid(single, 'RltdPties');
@@ -447,6 +475,7 @@ function entryOf(
     description,
     endToEndId,
     bankReference,
+    transactionCount,
     lineHash: lineHashOf(key, occurrence),
     occurrence,
     movementOccurrence,

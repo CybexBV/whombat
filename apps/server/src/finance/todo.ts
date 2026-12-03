@@ -39,6 +39,7 @@ import {
   financeProposals,
   financeQuestions,
 } from '../db/schema/index';
+import { ownAccountIbansMap, ownBankAccounts } from './bank/own-accounts';
 import { toFinanceBankLine } from './bank/views';
 import { withProblems } from './booking/proposals';
 import { SALES_KINDS, toFinanceQuestion } from './documents/views';
@@ -198,8 +199,13 @@ function leansTo(routing: FinanceRouting | null): string | null {
 export async function financeTodo(db: Db, burrowId: string, query: TodoQuery): Promise<FinanceTodoList> {
   return inSnapshot(db, async (snapshot) => {
     const facts = await gather(snapshot, burrowId);
-    // A bank line to book pays an invoice that waits when exactly one fits: the invoice is opened first.
+    // A bank line to book pays an invoice that waits when exactly one fits: the invoice is opened first. Lines naming
+    // another of the business's own bank accounts are never shown beside an unbooked document.
     const toBook = facts.lines.filter((l) => l.status === 'new' && !l.proposalId);
+    const ownAccounts = await ownBankAccounts(snapshot, [...new Set(toBook.map((l) => l.administrationId))]);
+    const ownIbansByAdmin = new Map(
+      [...ownAccounts.keys()].map((adminId) => [adminId, ownAccountIbansMap(ownAccounts, adminId)]),
+    );
     const invoicesByAmount = byAmount(facts.dossiers, (d) =>
       d.totalGross === null ? null : amountKey(d.administrationId, d.totalGross, d.currency),
     );
@@ -208,6 +214,7 @@ export async function financeTodo(db: Db, burrowId: string, query: TodoQuery): P
       const id = relatedInvoice(
         line,
         invoicesByAmount.get(amountKey(line.administrationId, line.amount, line.currency)) ?? [],
+        ownIbansByAdmin.get(line.administrationId),
       );
       if (id) relatedDossierOf.set(line.id, id);
     }
@@ -235,7 +242,7 @@ export async function financeTodo(db: Db, burrowId: string, query: TodoQuery): P
     );
     const page = todoPage(shown, query.cursor, query.limit);
     return {
-      items: await fill(snapshot, burrowId, page.items, facts, toBook),
+      items: await fill(snapshot, burrowId, page.items, facts, toBook, ownIbansByAdmin),
       nextCursor: page.nextCursor,
       counts: todoCounts(scoped, reading),
     };
@@ -249,6 +256,7 @@ async function fill(
   places: readonly TodoPlace[],
   facts: Awaited<ReturnType<typeof gather>>,
   toBook: readonly FinanceBankLine[],
+  ownIbansByAdmin: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): Promise<FinanceTodoItem[]> {
   const dossierOf = new Map(facts.dossiers.map((d) => [d.id, d]));
   const questionOf = new Map(facts.questions.map((q) => [q.id, q]));
@@ -265,6 +273,7 @@ async function fill(
       dossier,
       linesByAmount.get(amountKey(dossier.administrationId, dossier.totalGross, dossier.currency)) ??
         ([] as TodoPaymentFacts[]),
+      dossier.administrationId ? ownIbansByAdmin.get(dossier.administrationId) : undefined,
     );
     if (pays) paymentOf.set(dossier.id, pays);
   }

@@ -781,8 +781,14 @@ export const FinanceBankActBody = z.discriminatedUnion('action', [
   /**
    * Make a draft booking proposal from the line. A line in another currency than the books' is booked only at a rate:
    * `fxRate` (books' currency per unit of the line's), as the owner gives it.
+   * `expectedDraft` checks the line's current draft under the lock: `null` refuses when a draft appeared, `{ id,
+   * version }` refuses when another draft or version is there, and absent skips the check.
    */
-  z.strictObject({ action: z.literal('propose'), fxRate: FxRate.optional() }),
+  z.strictObject({
+    action: z.literal('propose'),
+    fxRate: FxRate.optional(),
+    expectedDraft: z.strictObject({ id: FinanceProposalId, version: ExpectedVersion }).nullable().optional(),
+  }),
 ]);
 export type FinanceBankActBody = z.infer<typeof FinanceBankActBody>;
 export const FinanceBankActAnswer = z.object({

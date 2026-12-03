@@ -116,6 +116,8 @@ export const BankLineIn = z.object({
   position: z.number().int().min(1).optional(),
   /** The preview found another statement brought this movement already: it is skipped, never stored twice. */
   repeat: z.boolean().optional(),
+  /** How many payments the statement entry holds (>1 for a known batch); absent or null otherwise. */
+  transactionCount: z.number().int().min(2).nullable().optional(),
 });
 
 export const PayrollRunIn = z.object({

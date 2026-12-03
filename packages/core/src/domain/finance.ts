@@ -1073,6 +1073,10 @@ export const OpenItem = z.object({
   dossierId: FinanceDossierId.nullable(),
   /** The day it is due, from its invoice (the dossier's fields), when there is one. */
   dueDate: FinanceDate.nullable().optional(),
+  /** The kind of the document the item came from (`receipt`, `purchase_invoice`, …), when there is one. */
+  documentKind: DossierKind.nullable().optional(),
+  /** The date on that document (the dossier's `issueDate`), when there is one. */
+  documentDate: FinanceDate.nullable().optional(),
 });
 export type OpenItem = z.infer<typeof OpenItem>;
 
