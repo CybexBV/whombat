@@ -58,7 +58,7 @@ const RECONNECT_INITIAL_MS = 5_000;
 const RECONNECT_MAX_MS = 60_000;
 /** Short hard deadline for door/lock commands; past this we abort and answer `not_confirmed`. */
 export const DOOR_ACTION_DEADLINE_MS = 10_000;
-/** Epoch events older than 30 s are dropped to prevent replaying stale button presses. */
+/** Epoch event timestamps skewed more than 30 s from `ctx.now()` are stamped with `ctx.now()` instead. */
 export const MAX_EPOCH_EVENT_AGE_MS = 30_000;
 
 export const MATTER_TEXT_KEYS = [
@@ -204,6 +204,33 @@ function capabilityStateChanged(prev: HouseCapabilityState | undefined, next: Ho
   return JSON.stringify(prevRest) !== JSON.stringify(nextRest);
 }
 
+function canonicalStorageString(storage: MatterConfig['fabricStorage']): string {
+  const ordered: Record<string, Record<string, string>> = {};
+  for (const contextKey of Object.keys(storage).sort()) {
+    const bucket = storage[contextKey];
+    if (!bucket) continue;
+    const sortedBucket: Record<string, string> = {};
+    for (const key of Object.keys(bucket).sort()) {
+      const value = bucket[key];
+      if (value !== undefined) sortedBucket[key] = value;
+    }
+    ordered[contextKey] = sortedBucket;
+  }
+  return JSON.stringify(ordered);
+}
+
+function configFingerprint(cfg: MatterConfig): string {
+  return JSON.stringify({
+    controllerId: cfg.controllerId,
+    adminFabricLabel: cfg.adminFabricLabel,
+    controllerPort: cfg.controllerPort,
+    fabricId: cfg.fabricId,
+    adminNodeId: cfg.adminNodeId,
+    peers: cfg.peers,
+    fabricStorage: canonicalStorageString(cfg.fabricStorage),
+  });
+}
+
 async function probeMdnsForPairing(
   ctx: IntegrationContext,
   parsed: ParsedPairingCode,
@@ -232,22 +259,25 @@ function isFoundAlreadyCommissioned(
 }
 
 /**
- * Resolves a Matter event's timestamp:
- * - Uses `resolvedTimestamp` ONLY for epoch kinds (`'epoch' | 'epoch-delta'`), dropping events older than
- *   `MAX_EPOCH_EVENT_AGE_MS` (~30 s) so replayed history cannot fire automations.
- * - Uses `ctx.now()` for system/uptime clocks (`'system' | 'system-delta'`, typical on battery buttons) or
- *   when `resolvedTimestamp` is unavailable.
+ * Resolves a live Matter event's timestamp (priming reports are already dropped before this runs):
+ * - Uses `resolvedTimestamp` for epoch kinds (`'epoch' | 'epoch-delta'`) when it is within
+ *   `MAX_EPOCH_EVENT_AGE_MS` (30 s) of `nowMs`.
+ * - Falls back to `nowMs` (`ctx.now()`) when a device's epoch clock is skewed by more than 30 s
+ *   (so a device whose clock runs behind still fires presses instead of being dropped), for
+ *   system/uptime clocks (`'system' | 'system-delta'`, typical on battery buttons), or when
+ *   `resolvedTimestamp` is unavailable.
  */
 function resolveLiveEventTimestamp(
   timestampKind: MatterEventTimestampKind,
   resolvedTimestamp: number | undefined,
   nowMs: number,
-): number | null {
+): number {
   if (timestampKind === 'epoch' || timestampKind === 'epoch-delta') {
-    if (typeof resolvedTimestamp === 'number' && Number.isFinite(resolvedTimestamp)) {
-      if (nowMs - resolvedTimestamp > MAX_EPOCH_EVENT_AGE_MS) {
-        return null;
-      }
+    if (
+      typeof resolvedTimestamp === 'number' &&
+      Number.isFinite(resolvedTimestamp) &&
+      Math.abs(nowMs - resolvedTimestamp) <= MAX_EPOCH_EVENT_AGE_MS
+    ) {
       return resolvedTimestamp;
     }
     return nowMs;
@@ -415,6 +445,8 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
 
     async start(ctx, config, events): Promise<IntegrationInstance> {
       let stopped = false;
+      let stopping = false;
+      let stopPromise: Promise<void> | null = null;
       let lastHealth: boolean | null = null;
       let lastDeviceSig = '';
       let activeConfigOps = 0;
@@ -424,6 +456,8 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
         ...config,
         peers: config.peers.map((p) => ({ ...p })),
       };
+      let lastEmittedStorage = canonicalStorageString(currentConfig.fabricStorage);
+      let lastEmittedConfig = configFingerprint(currentConfig);
 
       const nodeSnapshots = new Map<string, MatterNodeSnapshot>();
       let currentDevices: NativeDevice[] = [];
@@ -435,30 +469,55 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
 
       let session: MatterRuntimeSession | null = null;
 
-      const cancelConfigDebounce = (): void => {
+      const cancelConfigTimer = (): void => {
         if (configDebounceTimer) {
           configDebounceTimer.cancel();
           configDebounceTimer = null;
         }
-        pendingConfigEmit = false;
       };
 
       const emitConfigNow = (): void => {
-        cancelConfigDebounce();
+        cancelConfigTimer();
+        pendingConfigEmit = false;
+        lastEmittedStorage = canonicalStorageString(currentConfig.fabricStorage);
+        lastEmittedConfig = configFingerprint(currentConfig);
         events.config?.(currentConfig);
       };
 
       const scheduleBackgroundConfigEmit = (): void => {
-        if (stopped || activeConfigOps > 0 || !events.config) return;
+        if (stopped || !events.config) return;
         pendingConfigEmit = true;
-        if (configDebounceTimer) configDebounceTimer.cancel();
+        if (stopping || activeConfigOps > 0) return;
+        cancelConfigTimer();
         configDebounceTimer = ctx.setTimeout(() => {
           configDebounceTimer = null;
-          if (!stopped && pendingConfigEmit && activeConfigOps === 0) {
-            pendingConfigEmit = false;
-            events.config?.(currentConfig);
+          if (!stopped && !stopping && pendingConfigEmit && activeConfigOps === 0) {
+            emitConfigNow();
           }
         }, SEALED_CONFIG_DEBOUNCE_MS);
+      };
+
+      const syncExportedStorage = (s: MatterRuntimeSession | null, context: string): void => {
+        if (!s) return;
+        try {
+          const exported = s.exportFabricStorage();
+          if (Object.keys(exported).length > 0 && canonicalStorageString(exported) !== lastEmittedStorage) {
+            currentConfig = { ...currentConfig, fabricStorage: exported };
+            pendingConfigEmit = true;
+          }
+        } catch (err) {
+          ctx.log.warn(`Failed to export Matter fabric storage ${context}`, {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      };
+
+      const flushPendingAfterFailedOp = (s: MatterRuntimeSession | null): void => {
+        if (stopped || stopping || activeConfigOps > 0) return;
+        syncExportedStorage(s, 'after failed operation');
+        if (pendingConfigEmit || configFingerprint(currentConfig) !== lastEmittedConfig) {
+          emitConfigNow();
+        }
       };
 
       const cancelReconnect = (nodeId: string): void => {
@@ -470,12 +529,19 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
       };
 
       const scheduleReconnect = (nodeId: string): void => {
-        if (stopped || ctx.signal.aborted || reconnectTimers.has(nodeId) || inFlightReconnects.has(nodeId)) {
+        if (
+          stopped ||
+          stopping ||
+          ctx.signal.aborted ||
+          reconnectTimers.has(nodeId) ||
+          inFlightReconnects.has(nodeId)
+        ) {
           return;
         }
         const scheduleAttempt = (delayMs: number): void => {
           if (
             stopped ||
+            stopping ||
             ctx.signal.aborted ||
             reconnectTimers.has(nodeId) ||
             inFlightReconnects.has(nodeId)
@@ -484,7 +550,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           }
           const timer = ctx.setTimeout(() => {
             reconnectTimers.delete(nodeId);
-            if (stopped || ctx.signal.aborted || inFlightReconnects.has(nodeId)) return;
+            if (stopped || stopping || ctx.signal.aborted || inFlightReconnects.has(nodeId)) return;
             const current = nodeSnapshots.get(nodeId);
             if (!current || current.connected) return;
             inFlightReconnects.add(nodeId);
@@ -500,6 +566,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
                 inFlightReconnects.delete(nodeId);
                 if (
                   !stopped &&
+                  !stopping &&
                   !ctx.signal.aborted &&
                   nodeSnapshots.has(nodeId) &&
                   !nodeSnapshots.get(nodeId)?.connected &&
@@ -516,7 +583,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
       };
 
       const updateHealth = (): void => {
-        if (stopped) return;
+        if (stopped || stopping) return;
         const healthy =
           nodeSnapshots.size === 0 ? true : [...nodeSnapshots.values()].some((n) => n.connected);
         if (lastHealth !== healthy) {
@@ -526,7 +593,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
       };
 
       const rebuildFromSnapshots = (emitChanges: boolean): void => {
-        if (stopped) return;
+        if (stopped || stopping) return;
         const nowIso = new Date(ctx.now()).toISOString();
         const nextDevices: NativeDevice[] = [];
         const nextBindings = new Map<string, MappedCapabilityBinding>();
@@ -591,7 +658,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
 
       const callbacks = {
         onNodeSnapshot(snapshot: MatterNodeSnapshot): void {
-          if (stopped) return;
+          if (stopped || stopping) return;
           nodeSnapshots.set(snapshot.nodeId, snapshot);
           if (snapshot.connected) cancelReconnect(snapshot.nodeId);
           else scheduleReconnect(snapshot.nodeId);
@@ -599,7 +666,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
         },
 
         onConnectionChange(nodeId: string, connected: boolean): void {
-          if (stopped) return;
+          if (stopped || stopping) return;
           const existing = nodeSnapshots.get(nodeId);
           if (existing) {
             nodeSnapshots.set(nodeId, { ...existing, connected });
@@ -621,11 +688,10 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           resolvedTimestamp?: number;
           subscriptionActive: boolean;
         }): void {
-          if (stopped || ev.cluster !== 'switch') return;
+          if (stopped || stopping || ev.cluster !== 'switch') return;
           // Drop events arriving before the peer's subscription is live (first priming report / initial read).
           if (!ev.subscriptionActive || !nodeSnapshots.get(ev.nodeId)?.connected) return;
           const at = resolveLiveEventTimestamp(ev.timestampKind, ev.resolvedTimestamp, ctx.now());
-          if (at === null) return;
 
           for (const [id, binding] of bindings) {
             if (
@@ -654,6 +720,17 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
         onFabricStorageChange(fabricStorage: MatterConfig['fabricStorage']): void {
           if (stopped) return;
           currentConfig = { ...currentConfig, fabricStorage };
+          if (canonicalStorageString(fabricStorage) === lastEmittedStorage) {
+            if (configFingerprint(currentConfig) === lastEmittedConfig) {
+              pendingConfigEmit = false;
+              cancelConfigTimer();
+            }
+            return;
+          }
+          if (stopping) {
+            pendingConfigEmit = true;
+            return;
+          }
           scheduleBackgroundConfigEmit();
         },
       };
@@ -734,25 +811,35 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
       }
       rebuildFromSnapshots(true);
 
-      const stop = async (): Promise<void> => {
-        if (stopped) return;
-        if (pendingConfigEmit) {
-          emitConfigNow();
-        } else {
-          cancelConfigDebounce();
-        }
-        stopped = true;
-        for (const id of [...reconnectTimers.keys()]) cancelReconnect(id);
-        inFlightReconnects.clear();
-        const s = session;
-        session = null;
-        if (s) {
-          await s.close().catch((err) => {
-            ctx.log.warn('Error closing Matter controller session', {
-              error: err instanceof Error ? err.message : String(err),
+      const stop = (): Promise<void> => {
+        if (stopPromise) return stopPromise;
+        stopPromise = (async () => {
+          if (stopped) return;
+          stopping = true;
+          cancelConfigTimer();
+          for (const id of [...reconnectTimers.keys()]) cancelReconnect(id);
+          inFlightReconnects.clear();
+          const s = session;
+          session = null;
+          // Export fabric storage before closing so any sealed change still waiting in the controller
+          // is sent once; also keep `onFabricStorageChange` open while `s.close()` flushes.
+          syncExportedStorage(s, 'before stop');
+          if (pendingConfigEmit || configFingerprint(currentConfig) !== lastEmittedConfig) {
+            emitConfigNow();
+          }
+          if (s) {
+            await s.close().catch((err) => {
+              ctx.log.warn('Error closing Matter controller session', {
+                error: err instanceof Error ? err.message : String(err),
+              });
             });
-          });
-        }
+          }
+          if (pendingConfigEmit || configFingerprint(currentConfig) !== lastEmittedConfig) {
+            emitConfigNow();
+          }
+          stopped = true;
+        })();
+        return stopPromise;
       };
 
       const onAbort = () => {
@@ -812,7 +899,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
               ? (rawState as MatterSetupState)
               : { found: null, host: null };
 
-          if (stopped || !session) {
+          if (stopped || stopping || !session) {
             return {
               kind: 'error',
               errorCode: 'failed',
@@ -893,7 +980,8 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
 
           const combined = combineSignals(ctx.signal, signal);
           activeConfigOps += 1;
-          cancelConfigDebounce();
+          cancelConfigTimer();
+          let succeeded = false;
           try {
             const outcome = await session.commissionPeer(ctx, {
               pairing: parsed.parsed,
@@ -920,6 +1008,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
             // Emit exactly ONE `events.config` for the completed pairing and also return the whole new
             // config in `done.config` so the host stores it before answering "done".
             emitConfigNow();
+            succeeded = true;
 
             return {
               kind: 'done',
@@ -944,6 +1033,11 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           } finally {
             activeConfigOps -= 1;
             combined.dispose();
+            if (!succeeded) {
+              flushPendingAfterFailedOp(session);
+            } else if (pendingConfigEmit && activeConfigOps === 0 && !stopped && !stopping) {
+              scheduleBackgroundConfigEmit();
+            }
           }
         },
 
@@ -958,7 +1052,7 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
               detail: 'Remove the bridge to unpair its bridged devices.',
             };
           }
-          if (stopped || !session) return { outcome: 'forgotten' };
+          if (stopped || stopping || !session) return { outcome: 'forgotten' };
           const match = STANDALONE_DEVICE_KEY_RE.exec(deviceKey);
           const nodeId = match?.[1] ?? null;
           if (!nodeId) return { outcome: 'forgotten' };
@@ -968,7 +1062,8 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
           cancelReconnect(nodeId);
           const combined = combineSignals(ctx.signal, signal);
           activeConfigOps += 1;
-          cancelConfigDebounce();
+          cancelConfigTimer();
+          let succeeded = false;
           try {
             const { outcome, fabricStorage } = await session.decommissionPeer(ctx, nodeId, combined.signal);
             nodeSnapshots.delete(nodeId);
@@ -979,15 +1074,21 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
             };
             rebuildFromSnapshots(true);
             emitConfigNow();
+            succeeded = true;
             return { outcome };
           } finally {
             activeConfigOps -= 1;
             combined.dispose();
+            if (!succeeded) {
+              flushPendingAfterFailedOp(session);
+            } else if (pendingConfigEmit && activeConfigOps === 0 && !stopped && !stopping) {
+              scheduleBackgroundConfigEmit();
+            }
           }
         },
 
         async act(req: NativeActionRequest): Promise<NativeActionResult> {
-          if (stopped || !session) {
+          if (stopped || stopping || !session) {
             return { outcome: 'failed', errorCode: 'unavailable', detail: null };
           }
           const id = bindingId(req.deviceKey, req.capabilityKey);

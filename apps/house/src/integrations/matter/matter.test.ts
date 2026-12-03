@@ -58,6 +58,7 @@ import {
 } from './color.js';
 import {
   createControllerServer,
+  createMatterJsBackend,
   DEFAULT_FABRIC_LABEL,
   MATTER_CONFIG_VERSION,
   MATTER_CONTROLLER_PORT,
@@ -189,6 +190,8 @@ interface FakeBackendHarness {
   pushConnection(nodeId: string, connected: boolean): void;
   pushEvent(ev: Parameters<MatterRuntimeCallbacks['onClusterEvent']>[0]): void;
   pushFabricStorageChange(fabricStorage: MatterConfig['fabricStorage']): void;
+  /** Queues a sealed storage change buffered in the controller (flushed on `close()` or failed op). */
+  queueControllerSealedChange(fabricStorage: MatterConfig['fabricStorage']): void;
 }
 
 function createFakeBackend(initialSnapshots: MatterNodeSnapshot[] = []): FakeBackendHarness {
@@ -196,6 +199,8 @@ function createFakeBackend(initialSnapshots: MatterNodeSnapshot[] = []): FakeBac
   let callbacks: MatterRuntimeCallbacks | null = null;
   let sessionFabricId: string | null = '1234567890';
   let startError: Error | null = null;
+  let liveFabricStorage: MatterConfig['fabricStorage'] = {};
+  let pendingControllerSealedFlush = false;
 
   let initialCommissionFn: (input: MatterInitialCommissionInput) => Promise<MatterInitialCommissionOutcome> =
     async (input) => {
@@ -308,7 +313,13 @@ function createFakeBackend(initialSnapshots: MatterNodeSnapshot[] = []): FakeBac
       callbacks?.onClusterEvent(ev);
     },
     pushFabricStorageChange(fabricStorage) {
+      liveFabricStorage = { ...fabricStorage };
+      pendingControllerSealedFlush = false;
       callbacks?.onFabricStorageChange?.(fabricStorage);
+    },
+    queueControllerSealedChange(fabricStorage) {
+      liveFabricStorage = { ...fabricStorage };
+      pendingControllerSealedFlush = true;
     },
     backend: {
       async commissionInitial(_ctx, input) {
@@ -318,16 +329,24 @@ function createFakeBackend(initialSnapshots: MatterNodeSnapshot[] = []): FakeBac
       async start(_ctx, config, cb): Promise<MatterRuntimeSession> {
         if (startError) throw startError;
         callbacks = cb;
+        liveFabricStorage = { ...config.fabricStorage };
+        pendingControllerSealedFlush = false;
         return {
           fabricId: sessionFabricId,
           snapshots: () => snapshots,
           async commissionPeer(_setupCtx, input) {
             harness.peerCommissionCalls.push(input);
-            return peerCommissionFn(input, callbacks);
+            const result = await peerCommissionFn(input, callbacks);
+            liveFabricStorage = { ...result.fabricStorage };
+            pendingControllerSealedFlush = false;
+            return result;
           },
           async decommissionPeer(_removeCtx, nodeId, signal) {
             harness.decommissionCalls.push({ nodeId, signal });
-            return decommissionFn(nodeId, signal);
+            const result = await decommissionFn(nodeId, signal);
+            liveFabricStorage = { ...result.fabricStorage };
+            pendingControllerSealedFlush = false;
+            return result;
           },
           async execute(nodeId, operation, options) {
             harness.executedOps.push({ nodeId, operation, options });
@@ -337,8 +356,13 @@ function createFakeBackend(initialSnapshots: MatterNodeSnapshot[] = []): FakeBac
             harness.reconnectCalls.push(nodeId);
             await reconnectFn(nodeId);
           },
-          exportFabricStorage: () => ({ ...config.fabricStorage }),
+          exportFabricStorage: () => ({ ...liveFabricStorage }),
           async close() {
+            // Match the real controller's `close()`, which calls `flushSealedChange()` before tearing down.
+            if (pendingControllerSealedFlush) {
+              pendingControllerSealedFlush = false;
+              callbacks?.onFabricStorageChange?.({ ...liveFabricStorage });
+            }
             harness.closedCount += 1;
             callbacks = null;
           },
@@ -1004,6 +1028,309 @@ describe('Matter discovery, single-controller setup, config coalescing, and unpa
     await nearFullInstance.stop();
   });
 
+  it('persists a sealed change still waiting in the controller when the instance stops', async () => {
+    // 1. Reviewer repro: backend whose close() flushes a pending change through onFabricStorageChange
+    // (even when exportFabricStorage() returns an empty object).
+    const reproCfg: MatterConfig = {
+      controllerId: 'matter-test-01',
+      adminFabricLabel: 'Whombat',
+      controllerPort: MATTER_CONTROLLER_PORT,
+      fabricId: '1',
+      adminNodeId: '1',
+      peers: [
+        {
+          nodeId: '2',
+          uniqueKey: 'k',
+          deviceName: 'Lamp',
+          vendorName: null,
+          productName: null,
+          serialNumber: null,
+          uniqueId: null,
+        },
+      ],
+      fabricStorage: { fabrics: { a: '"old"' } },
+    };
+    const reproBackend: MatterControllerBackend = {
+      async commissionInitial() {
+        throw new Error('n/a');
+      },
+      async removeAll() {},
+      async start(_ctx, _config, callbacks) {
+        return {
+          fabricId: '1',
+          snapshots: () => [{ nodeId: '2', connected: true, endpoints: [] }],
+          async commissionPeer() {
+            throw new Error('n/a');
+          },
+          async decommissionPeer() {
+            throw new Error('n/a');
+          },
+          async execute() {},
+          async reconnect() {},
+          exportFabricStorage: () => ({}),
+          async close() {
+            callbacks.onFabricStorageChange?.({ fabrics: { a: '"new"' } });
+          },
+        };
+      },
+    };
+    const reproEv = recordEvents();
+    const reproInst = await createMatterIntegration(reproBackend).start(fakeContext(), reproCfg, reproEv);
+    await reproInst.stop();
+    expect(reproEv.configs).toHaveLength(1);
+    expect((reproEv.configs[0] as MatterConfig).fabricStorage).toEqual({ fabrics: { a: '"new"' } });
+
+    // 2. Fake backend matching the real controller: queued sealed change flushes once on stop() with no duplicate.
+    const harness = createFakeBackend();
+    const ev = recordEvents();
+    const inst = await createMatterIntegration(harness.backend).start(fakeContext(), makeSampleConfig(), ev);
+    harness.queueControllerSealedChange({
+      ...makeSampleConfig().fabricStorage,
+      'root.controller': { pending: '"on-stop"' },
+    });
+    expect(ev.configs).toHaveLength(0);
+    await inst.stop();
+    expect(ev.configs).toHaveLength(1);
+    expect((ev.configs[0] as MatterConfig).fabricStorage['root.controller']).toEqual({
+      pending: '"on-stop"',
+    });
+  });
+
+  it('preserves pending and partial fabric storage changes across failed or cancelled pairing and removal', async () => {
+    const setupSignal = new AbortController().signal;
+
+    // 1. Reviewer repro: a change pending before a failed pairing (and updated during it) is not lost.
+    const ctx1 = fakeContext();
+    let cbRef: MatterRuntimeCallbacks | null = null;
+    const reproBackend: MatterControllerBackend = {
+      async commissionInitial() {
+        throw new Error('n/a');
+      },
+      async removeAll() {},
+      async start(_ctx, _config, callbacks) {
+        cbRef = callbacks;
+        return {
+          fabricId: '1',
+          snapshots: () => [{ nodeId: '2', connected: true, endpoints: [] }],
+          async commissionPeer() {
+            callbacks.onFabricStorageChange?.({ fabrics: { a: '"during-pairing"' } });
+            throw new Error('wrong passcode');
+          },
+          async decommissionPeer() {
+            throw new Error('n/a');
+          },
+          async execute() {},
+          async reconnect() {},
+          exportFabricStorage: () => ({}),
+          async close() {},
+        };
+      },
+    };
+    const reproCfg: MatterConfig = {
+      controllerId: 'matter-test-01',
+      adminFabricLabel: 'Whombat',
+      controllerPort: MATTER_CONTROLLER_PORT,
+      fabricId: '1',
+      adminNodeId: '1',
+      peers: [
+        {
+          nodeId: '2',
+          uniqueKey: 'k',
+          deviceName: 'Lamp',
+          vendorName: null,
+          productName: null,
+          serialNumber: null,
+          uniqueId: null,
+        },
+      ],
+      fabricStorage: { fabrics: { a: '"old"' } },
+    };
+    const ev1 = recordEvents();
+    const inst1 = await createMatterIntegration(reproBackend).start(ctx1, reproCfg, ev1);
+    (cbRef as MatterRuntimeCallbacks | null)?.onFabricStorageChange?.({
+      fabrics: { a: '"before-pairing"' },
+    });
+    const step1 = await inst1.beginSetup?.({ found: null, host: null }, setupSignal);
+    if (step1?.kind !== 'step') throw new Error('expected step');
+    const res1 = await inst1.continueSetup?.(
+      step1.state,
+      { kind: 'form', values: { code: VALID_MANUAL_11 } },
+      setupSignal,
+    );
+    expect(res1).toMatchObject({ kind: 'error', detail: expect.stringContaining('wrong passcode') });
+    expect(ev1.configs).toHaveLength(1);
+    expect((ev1.configs[0] as MatterConfig).fabricStorage).toEqual({ fabrics: { a: '"during-pairing"' } });
+    ctx1.advance(10_000);
+    await inst1.stop();
+    expect(ev1.configs).toHaveLength(1);
+
+    // 2. Cancelled pairing after the device accepted Whombat's fabric (storage mutated without callback):
+    // exported fabricStorage is still persisted so a restart does not forget the device.
+    const harness2 = createFakeBackend();
+    const cancelAc = new AbortController();
+    harness2.setPeerCommissionBehavior(async () => {
+      harness2.queueControllerSealedChange({
+        ...makeSampleConfig().fabricStorage,
+        'nodes.peer9.endpoints.0.commissioning': { peerAddress: '{"fabricIndex":1,"nodeId":9}' },
+      });
+      cancelAc.abort();
+      throw new CommissioningTimeoutError('Cancelled after AddNOC');
+    });
+    const ev2 = recordEvents();
+    const inst2 = await createMatterIntegration(harness2.backend).start(
+      fakeContext(),
+      makeSampleConfig(),
+      ev2,
+    );
+    const step2 = await inst2.beginSetup?.({ found: null, host: null }, cancelAc.signal);
+    if (step2?.kind !== 'step') throw new Error('expected step');
+    const res2 = await inst2.continueSetup?.(
+      step2.state,
+      { kind: 'form', values: { code: VALID_MANUAL_11 } },
+      cancelAc.signal,
+    );
+    expect(res2?.kind).toBe('error');
+    expect(ev2.configs).toHaveLength(1);
+    expect((ev2.configs[0] as MatterConfig).fabricStorage['nodes.peer9.endpoints.0.commissioning']).toEqual({
+      peerAddress: '{"fabricIndex":1,"nodeId":9}',
+    });
+    await inst2.stop();
+
+    // 3. removeDevice when decommissionPeer throws still flushes pending/updated fabric storage.
+    const harness3 = createFakeBackend([{ nodeId: '2', connected: true, endpoints: [makeRootEndpoint()] }]);
+    harness3.setDecommissionBehavior(async () => {
+      throw new Error('storage export interrupted');
+    });
+    const ev3 = recordEvents();
+    const inst3 = await createMatterIntegration(harness3.backend).start(
+      fakeContext(),
+      makeSampleConfig(),
+      ev3,
+    );
+    harness3.pushFabricStorageChange({
+      ...makeSampleConfig().fabricStorage,
+      'root.controller': { rev: '"before-remove"' },
+    });
+    expect(ev3.configs).toHaveLength(0);
+    await expect(inst3.removeDevice?.('node:2', setupSignal)).rejects.toThrow('storage export interrupted');
+    expect(ev3.configs).toHaveLength(1);
+    expect((ev3.configs[0] as MatterConfig).fabricStorage['root.controller']).toEqual({
+      rev: '"before-remove"',
+    });
+    await inst3.stop();
+  });
+
+  it('real matterJsBackend flushes sealed changes made during start, before stop(), and across failed pairings', async () => {
+    const boundSockets: UdpSocketOptions[] = [];
+    const testRoot = new Environment('test-matter-flush-root');
+    const crypto = new StandardCrypto();
+    testRoot.set(Crypto, crypto);
+    testRoot.set(Entropy, crypto);
+    testRoot.set(Network, makeNoopNetwork(boundSockets));
+
+    // Seed a valid fabric snapshot once using createControllerServer (zero OS sockets).
+    const seeded = await createControllerServer({
+      controllerId: 'ctrl-flush-test',
+      adminFabricLabel: DEFAULT_FABRIC_LABEL,
+      store: createMemoryStore(),
+      parentEnvironment: testRoot,
+      autoStartCommissionedPeers: false,
+    });
+    const authority = await seeded.server.env.load(FabricAuthority);
+    const fabric = await authority.defaultFabric({ adminFabricLabel: DEFAULT_FABRIC_LABEL });
+    const fabricId = String(fabric.fabricId);
+    const adminNodeId = String(fabric.nodeId);
+    await seeded.server.close();
+    const baseConfig: MatterConfig = {
+      controllerId: 'ctrl-flush-test',
+      adminFabricLabel: DEFAULT_FABRIC_LABEL,
+      controllerPort: MATTER_CONTROLLER_PORT,
+      fabricId,
+      adminNodeId,
+      peers: [],
+      fabricStorage: seeded.driver.exportFabricSnapshot(),
+    };
+
+    // 1. Sealed write during startup (before ready=true) is marked dirty and flushed once ready.
+    let activeDriver: WhombatMatterStorageDriver | null = null;
+    const startupBackend = createMatterJsBackend({
+      parentEnvironment: testRoot,
+      onStartServer({ driver }) {
+        activeDriver = driver;
+        void driver.set(['root', 'controller'], 'startupNote', 'from-start');
+      },
+    });
+    const ctx1 = fakeContext();
+    const ev1 = recordEvents();
+    const inst1 = await createMatterIntegration(startupBackend).start(ctx1, baseConfig, ev1);
+    expect(ev1.configs).toHaveLength(0);
+    ctx1.advance(SEALED_CONFIG_DEBOUNCE_MS);
+    ctx1.advance(SEALED_CONFIG_DEBOUNCE_MS);
+    expect(ev1.configs).toHaveLength(1);
+    expect((ev1.configs[0] as MatterConfig).fabricStorage['root.controller']?.startupNote).toBe(
+      '"from-start"',
+    );
+
+    // 2. Sealed write waiting in controller debounce timer before failed/cancelled pairing is flushed when op ends.
+    expect(activeDriver).not.toBeNull();
+    await (activeDriver as unknown as WhombatMatterStorageDriver).set(
+      ['root', 'controller'],
+      'beforeFailedPair',
+      'kept',
+    );
+    const step = await inst1.beginSetup?.({ found: null, host: null }, new AbortController().signal);
+    if (step?.kind !== 'step') throw new Error('expected step');
+    const aborted = new AbortController();
+    aborted.abort();
+    const pairRes = await inst1.continueSetup?.(
+      step.state,
+      { kind: 'form', values: { code: VALID_MANUAL_11 } },
+      aborted.signal,
+    );
+    expect(pairRes?.kind).toBe('error');
+    expect(ev1.configs).toHaveLength(2);
+    expect((ev1.configs[1] as MatterConfig).fabricStorage['root.controller']?.beforeFailedPair).toBe(
+      '"kept"',
+    );
+
+    // 3. Sealed write made WHILE commissionPeer is in-flight (activeFabricOps > 0) is marked dirty
+    // instead of ignored, and flushed when the pairing cancels.
+    const inFlightAbort = new AbortController();
+    const inFlightPair = inst1.continueSetup?.(
+      step.state,
+      { kind: 'form', values: { code: VALID_MANUAL_11 } },
+      inFlightAbort.signal,
+    );
+    // Let probeMdnsForPairing settle so commissionPeer is actively running on the real ServerNode.
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    await (activeDriver as unknown as WhombatMatterStorageDriver).set(
+      ['root', 'controller'],
+      'duringCancelledPair',
+      'preserved',
+    );
+    // Still quiet while pairing is active.
+    expect(ev1.configs).toHaveLength(2);
+    inFlightAbort.abort();
+    const cancelledRes = await inFlightPair;
+    expect(cancelledRes?.kind).toBe('error');
+    expect(ev1.configs).toHaveLength(3);
+    expect((ev1.configs[2] as MatterConfig).fabricStorage['root.controller']?.duringCancelledPair).toBe(
+      '"preserved"',
+    );
+
+    // 4. Sealed write waiting in controller debounce timer when stop() runs is flushed once before close finishes.
+    await (activeDriver as unknown as WhombatMatterStorageDriver).set(
+      ['root', 'controller'],
+      'waitingAtStop',
+      'flushed',
+    );
+    await inst1.stop();
+    expect(ev1.configs).toHaveLength(4);
+    expect((ev1.configs[3] as MatterConfig).fabricStorage['root.controller']?.waitingAtStop).toBe(
+      '"flushed"',
+    );
+  });
+
   it('refuses removeDevice on bridged keys, exposes bridge node as removable, reports unpaired/forgotten, and honours abort signals', async () => {
     const bridgeNode: MatterNodeSnapshot = {
       nodeId: '40',
@@ -1503,11 +1830,11 @@ describe('Matter cluster mapping, capability naming, reading cap, and Thermostat
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// 4. Runtime: events (system clocks, priming drops, stale epoch drops, count 0), DoorLock Unbolting & 10 s deadline
+// 4. Runtime: events (system/skewed clocks, priming drops, count 0), DoorLock Unbolting & 10 s deadline
 // ---------------------------------------------------------------------------------------------------------------
 
 describe('Matter runtime: event hygiene, DoorLock Unbolting & 10 s abort deadline, and single-flight reconnect', () => {
-  it('handles battery-button system timestamps, drops priming/stale-epoch/count-0 replays, and suppresses duplicate shortRelease', async () => {
+  it('handles battery-button system and skewed epoch timestamps, drops priming/count-0 replays, and suppresses duplicate shortRelease', async () => {
     const node: MatterNodeSnapshot = {
       nodeId: '2',
       connected: true,
@@ -1562,7 +1889,9 @@ describe('Matter runtime: event hygiene, DoorLock Unbolting & 10 s abort deadlin
     });
     expect(ev.pressed).toHaveLength(0);
 
-    // 2. Stale epoch event older than 30 s (e.g. replayed after pairing) -> DROPPED!
+    // 2. Live event from a device whose epoch clock runs more than 30 s behind (or ahead) is NOT dropped:
+    // priming reports already block replays, so skewed clocks are stamped with ctx.now().
+    const behindNow = ctx.now();
     harness.pushEvent({
       nodeId: '2',
       endpointNumber: 1,
@@ -1570,10 +1899,25 @@ describe('Matter runtime: event hygiene, DoorLock Unbolting & 10 s abort deadlin
       eventName: 'multiPressComplete',
       payload: { previousPosition: 1, totalNumberOfPressesCounted: 1 },
       timestampKind: 'epoch',
-      resolvedTimestamp: ctx.now() - MAX_EPOCH_EVENT_AGE_MS - 1,
+      resolvedTimestamp: behindNow - MAX_EPOCH_EVENT_AGE_MS - 15_000,
       subscriptionActive: true,
     });
-    expect(ev.pressed).toHaveLength(0);
+    expect(ev.pressed).toHaveLength(1);
+    expect(ev.pressed[0]).toMatchObject({ kind: 'single', at: behindNow });
+
+    const aheadNow = ctx.now();
+    harness.pushEvent({
+      nodeId: '2',
+      endpointNumber: 2,
+      cluster: 'switch',
+      eventName: 'shortRelease',
+      payload: { previousPosition: 1 },
+      timestampKind: 'epoch',
+      resolvedTimestamp: aheadNow + MAX_EPOCH_EVENT_AGE_MS + 15_000,
+      subscriptionActive: true,
+    });
+    expect(ev.pressed).toHaveLength(2);
+    expect(ev.pressed[1]).toMatchObject({ kind: 'single', at: aheadNow });
 
     // 3. multiPressComplete with count 0 -> DROPPED!
     harness.pushEvent({
@@ -1586,7 +1930,7 @@ describe('Matter runtime: event hygiene, DoorLock Unbolting & 10 s abort deadlin
       resolvedTimestamp: ctx.now(),
       subscriptionActive: true,
     });
-    expect(ev.pressed).toHaveLength(0);
+    expect(ev.pressed).toHaveLength(2);
 
     // 4. Multi-press button suppresses initialPress and shortRelease.
     harness.pushEvent({
@@ -1609,7 +1953,7 @@ describe('Matter runtime: event hygiene, DoorLock Unbolting & 10 s abort deadlin
       resolvedTimestamp: 12_445,
       subscriptionActive: true,
     });
-    expect(ev.pressed).toHaveLength(0);
+    expect(ev.pressed).toHaveLength(2);
 
     // 5. Battery button sending system (uptime) timestamp uses ctx.now(), NOT 12_500 (1970)!
     const expectedNow = ctx.now();
@@ -1623,8 +1967,8 @@ describe('Matter runtime: event hygiene, DoorLock Unbolting & 10 s abort deadlin
       resolvedTimestamp: 12_500,
       subscriptionActive: true,
     });
-    expect(ev.pressed).toHaveLength(1);
-    expect(ev.pressed[0]).toMatchObject({ kind: 'double', at: expectedNow });
+    expect(ev.pressed).toHaveLength(3);
+    expect(ev.pressed[2]).toMatchObject({ kind: 'double', at: expectedNow });
 
     // 6. Fresh epoch event (5 s old) preserves the device's epoch timestamp.
     const recentEpoch = ctx.now() - 5_000;
@@ -1638,8 +1982,8 @@ describe('Matter runtime: event hygiene, DoorLock Unbolting & 10 s abort deadlin
       resolvedTimestamp: recentEpoch,
       subscriptionActive: true,
     });
-    expect(ev.pressed).toHaveLength(2);
-    expect(ev.pressed[1]).toMatchObject({ kind: 'single', at: recentEpoch });
+    expect(ev.pressed).toHaveLength(4);
+    expect(ev.pressed[3]).toMatchObject({ kind: 'single', at: recentEpoch });
 
     await instance.stop();
   });

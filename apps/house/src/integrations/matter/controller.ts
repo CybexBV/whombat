@@ -9,6 +9,7 @@ import {
   ControllerBehavior,
   DeviceNotDiscoveredError,
   type Endpoint,
+  type Environment,
   NetworkUnreachableError,
   NoAddressAvailableError,
   NodeConnectionState,
@@ -554,386 +555,419 @@ export async function verifyLoadedFabricId(server: ServerNode, expectedFabricId:
   return String(matching.fabricId);
 }
 
-/** Live `@matter/main` controller backend (one controller per box on UDP 5541). */
-export const matterJsBackend: MatterControllerBackend = {
-  async commissionInitial(ctx, input): Promise<MatterInitialCommissionOutcome> {
-    const detachLog = attachMatterLogger(ctx.log);
-    const { server, driver } = await createControllerServer({
-      controllerId: input.controllerId,
-      adminFabricLabel: input.adminFabricLabel,
-      scheduleTimer: (fn, ms) => ctx.setTimeout(fn, ms),
-    });
+export interface MatterJsBackendOptions {
+  /** Optional parent matter.js `Environment` (tests inject a no-socket `Network`). */
+  parentEnvironment?: Environment;
+  /** Optional test hook invoked when `start()` creates the controller server and storage driver. */
+  onStartServer?: (created: { server: ServerNode; driver: WhombatMatterStorageDriver }) => void;
+}
 
-    try {
-      await server.start();
-      const peer = await commissionOnServer(server, input, false);
-      const snapshot = snapshotClientNode(peer);
-      const authority = await server.env.load(FabricAuthority);
-      const fabric = authority.fabrics[0];
-      if (!fabric) {
-        throw new Error('Matter controller failed to initialize a fabric during commissioning.');
-      }
-      const fabricId = String(fabric.fabricId);
-      const adminNodeId = String(fabric.nodeId);
-      const peerRecord = buildPeerRecord(snapshot, fabricId, input.foundKey);
-
-      await server.close();
-      const fabricStorage = driver.exportFabricSnapshot();
-
-      const config: MatterConfig = {
+/** Creates a `@matter/main` controller backend (one controller per box on UDP 5541). */
+export function createMatterJsBackend(options: MatterJsBackendOptions = {}): MatterControllerBackend {
+  return {
+    async commissionInitial(ctx, input): Promise<MatterInitialCommissionOutcome> {
+      const detachLog = attachMatterLogger(ctx.log);
+      const { server, driver } = await createControllerServer({
         controllerId: input.controllerId,
         adminFabricLabel: input.adminFabricLabel,
-        controllerPort: MATTER_CONTROLLER_PORT,
-        fabricId,
-        adminNodeId,
-        peers: [peerRecord],
-        fabricStorage,
-      };
-
-      ctx.log.info('Matter controller fabric initialized and first peer commissioned', {
-        controllerId: input.controllerId,
-        fabricId,
-        peerNodeId: peerRecord.nodeId,
-        deviceName: peerRecord.deviceName,
+        scheduleTimer: (fn, ms) => ctx.setTimeout(fn, ms),
+        parentEnvironment: options.parentEnvironment,
       });
 
-      return { config, peer: peerRecord, snapshot };
-    } catch (err) {
-      await server.close().catch(() => {});
-      throw err;
-    } finally {
-      detachLog();
-    }
-  },
-
-  async start(ctx, config, callbacks): Promise<MatterRuntimeSession> {
-    const detachLog = attachMatterLogger(ctx.log);
-    let ready = false;
-    let activeFabricOps = 0;
-    let sealedDirty = false;
-    let sealedDebounceTimer: { cancel(): void } | null = null;
-    let driverRef: WhombatMatterStorageDriver | null = null;
-
-    const cancelSealedDebounce = (): void => {
-      if (sealedDebounceTimer) {
-        sealedDebounceTimer.cancel();
-        sealedDebounceTimer = null;
-      }
-      sealedDirty = false;
-    };
-
-    const flushSealedChange = (): void => {
-      if (sealedDebounceTimer) {
-        sealedDebounceTimer.cancel();
-        sealedDebounceTimer = null;
-      }
-      if (!sealedDirty || !driverRef || !callbacks.onFabricStorageChange) return;
-      sealedDirty = false;
       try {
-        callbacks.onFabricStorageChange(driverRef.exportFabricSnapshot());
-      } catch (err) {
-        ctx.log.warn('Failed to export updated Matter fabric storage snapshot', {
-          error: err instanceof Error ? err.message : String(err),
+        await server.start();
+        const peer = await commissionOnServer(server, input, false);
+        const snapshot = snapshotClientNode(peer);
+        const authority = await server.env.load(FabricAuthority);
+        const fabric = authority.fabrics[0];
+        if (!fabric) {
+          throw new Error('Matter controller failed to initialize a fabric during commissioning.');
+        }
+        const fabricId = String(fabric.fabricId);
+        const adminNodeId = String(fabric.nodeId);
+        const peerRecord = buildPeerRecord(snapshot, fabricId, input.foundKey);
+
+        await server.close();
+        const fabricStorage = driver.exportFabricSnapshot();
+
+        const config: MatterConfig = {
+          controllerId: input.controllerId,
+          adminFabricLabel: input.adminFabricLabel,
+          controllerPort: MATTER_CONTROLLER_PORT,
+          fabricId,
+          adminNodeId,
+          peers: [peerRecord],
+          fabricStorage,
+        };
+
+        ctx.log.info('Matter controller fabric initialized and first peer commissioned', {
+          controllerId: input.controllerId,
+          fabricId,
+          peerNodeId: peerRecord.nodeId,
+          deviceName: peerRecord.deviceName,
         });
+
+        return { config, peer: peerRecord, snapshot };
+      } catch (err) {
+        await server.close().catch(() => {});
+        throw err;
+      } finally {
+        detachLog();
       }
-    };
+    },
 
-    const scheduleSealedFlush = (): void => {
-      if (!ready || activeFabricOps > 0 || !callbacks.onFabricStorageChange) return;
-      sealedDirty = true;
-      if (sealedDebounceTimer) sealedDebounceTimer.cancel();
-      sealedDebounceTimer = ctx.setTimeout(() => {
-        sealedDebounceTimer = null;
-        flushSealedChange();
-      }, SEALED_CONFIG_DEBOUNCE_MS);
-    };
+    async start(ctx, config, callbacks): Promise<MatterRuntimeSession> {
+      const detachLog = attachMatterLogger(ctx.log);
+      let ready = false;
+      let activeFabricOps = 0;
+      let sealedDirty = false;
+      let sealedDebounceTimer: { cancel(): void } | null = null;
+      let driverRef: WhombatMatterStorageDriver | null = null;
 
-    const { server, driver } = await createControllerServer({
-      controllerId: config.controllerId,
-      adminFabricLabel: config.adminFabricLabel,
-      port: config.controllerPort ?? MATTER_CONTROLLER_PORT,
-      store: ctx.store ?? null,
-      sealedSnapshot: config.fabricStorage,
-      scheduleTimer: (fn, ms) => ctx.setTimeout(fn, ms),
-      onSealedChange: scheduleSealedFlush,
-    });
-    driverRef = driver;
+      const cancelSealedTimer = (): void => {
+        if (sealedDebounceTimer) {
+          sealedDebounceTimer.cancel();
+          sealedDebounceTimer = null;
+        }
+      };
 
-    let loadedFabricId: string;
-    try {
-      loadedFabricId = await verifyLoadedFabricId(server, config.fabricId);
-    } catch (err) {
-      await server.close().catch(() => {});
-      detachLog();
-      throw err;
-    }
+      const flushSealedChange = (): void => {
+        cancelSealedTimer();
+        if (!sealedDirty || !driverRef || !callbacks.onFabricStorageChange) return;
+        sealedDirty = false;
+        try {
+          callbacks.onFabricStorageChange(driverRef.exportFabricSnapshot());
+        } catch (err) {
+          ctx.log.warn('Failed to export updated Matter fabric storage snapshot', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      };
 
-    const cleanups: (() => void)[] = [];
-    const observedPeers = new WeakSet<ClientNode>();
+      const scheduleSealedFlush = (): void => {
+        sealedDirty = true;
+        if (!ready || activeFabricOps > 0 || !callbacks.onFabricStorageChange) return;
+        cancelSealedTimer();
+        sealedDebounceTimer = ctx.setTimeout(() => {
+          sealedDebounceTimer = null;
+          flushSealedChange();
+        }, SEALED_CONFIG_DEBOUNCE_MS);
+      };
 
-    const attachPeer = (peer: ClientNode): void => {
-      if (observedPeers.has(peer)) return;
-      observedPeers.add(peer);
-      const resolveNodeId = (): string =>
-        peer.peerAddress ? String(peer.peerAddress.nodeId) : String(peer.id);
+      const { server, driver } = await createControllerServer({
+        controllerId: config.controllerId,
+        adminFabricLabel: config.adminFabricLabel,
+        port: config.controllerPort ?? MATTER_CONTROLLER_PORT,
+        store: ctx.store ?? null,
+        sealedSnapshot: config.fabricStorage,
+        scheduleTimer: (fn, ms) => ctx.setTimeout(fn, ms),
+        onSealedChange: scheduleSealedFlush,
+        parentEnvironment: options.parentEnvironment,
+      });
+      driverRef = driver;
+      options.onStartServer?.({ server, driver });
 
-      const onConn = (state: NodeConnectionState) => {
-        const nodeId = resolveNodeId();
-        const connected = state === NodeConnectionState.Connected;
-        callbacks.onConnectionChange(nodeId, connected);
-        if (connected) {
+      let loadedFabricId: string;
+      try {
+        loadedFabricId = await verifyLoadedFabricId(server, config.fabricId);
+      } catch (err) {
+        await server.close().catch(() => {});
+        detachLog();
+        throw err;
+      }
+
+      const cleanups: (() => void)[] = [];
+      const observedPeers = new WeakSet<ClientNode>();
+
+      const attachPeer = (peer: ClientNode): void => {
+        if (observedPeers.has(peer)) return;
+        observedPeers.add(peer);
+        const resolveNodeId = (): string =>
+          peer.peerAddress ? String(peer.peerAddress.nodeId) : String(peer.id);
+
+        const onConn = (state: NodeConnectionState) => {
+          const nodeId = resolveNodeId();
+          const connected = state === NodeConnectionState.Connected;
+          callbacks.onConnectionChange(nodeId, connected);
+          if (connected) {
+            callbacks.onNodeSnapshot(snapshotClientNode(peer));
+          }
+        };
+        peer.lifecycle.connectionStateChanged.on(onConn);
+        cleanups.push(() => peer.lifecycle.connectionStateChanged.off(onConn));
+
+        const onSeeded = () => {
+          callbacks.onNodeSnapshot(snapshotClientNode(peer));
+        };
+        peer.lifecycle.seeded.on(onSeeded);
+        cleanups.push(() => peer.lifecycle.seeded.off(onSeeded));
+      };
+
+      const notifications = server.env.get(ChangeNotificationService);
+      const onChange = (change: ChangeNotificationService.Change) => {
+        const peer = findClientNodeForEndpoint(server, change.endpoint);
+        if (!peer) return;
+        const nodeId = peer.peerAddress ? String(peer.peerAddress.nodeId) : String(peer.id);
+        if (change.kind === 'event') {
+          callbacks.onClusterEvent({
+            nodeId,
+            endpointNumber: change.endpoint.number,
+            cluster: change.behavior.id,
+            eventName: change.event.name[0]
+              ? change.event.name[0].toLowerCase() + change.event.name.slice(1)
+              : change.event.name,
+            payload: change.payload ? { ...(change.payload as Record<string, unknown>) } : undefined,
+            timestampKind: change.timestampKind,
+            resolvedTimestamp: change.resolvedTimestamp,
+            // `peer.lifecycle.isConnected` becomes true only AFTER initial reads and the subscription's first
+            // priming report finish (`SustainedSubscription.#setLive(true)`).
+            subscriptionActive: peer.lifecycle.isConnected,
+          });
+          return;
+        }
+        callbacks.onNodeSnapshot(snapshotClientNode(peer));
+      };
+      notifications.change.on(onChange);
+      cleanups.push(() => notifications.change.off(onChange));
+
+      const onPeerAdded = (peer: ClientNode) => {
+        attachPeer(peer);
+        if (peer.lifecycle.isCommissioned) {
           callbacks.onNodeSnapshot(snapshotClientNode(peer));
         }
       };
-      peer.lifecycle.connectionStateChanged.on(onConn);
-      cleanups.push(() => peer.lifecycle.connectionStateChanged.off(onConn));
+      server.peers.added.on(onPeerAdded);
+      cleanups.push(() => server.peers.added.off(onPeerAdded));
 
-      const onSeeded = () => {
-        callbacks.onNodeSnapshot(snapshotClientNode(peer));
-      };
-      peer.lifecycle.seeded.on(onSeeded);
-      cleanups.push(() => peer.lifecycle.seeded.off(onSeeded));
-    };
-
-    const notifications = server.env.get(ChangeNotificationService);
-    const onChange = (change: ChangeNotificationService.Change) => {
-      const peer = findClientNodeForEndpoint(server, change.endpoint);
-      if (!peer) return;
-      const nodeId = peer.peerAddress ? String(peer.peerAddress.nodeId) : String(peer.id);
-      if (change.kind === 'event') {
-        callbacks.onClusterEvent({
-          nodeId,
-          endpointNumber: change.endpoint.number,
-          cluster: change.behavior.id,
-          eventName: change.event.name[0]
-            ? change.event.name[0].toLowerCase() + change.event.name.slice(1)
-            : change.event.name,
-          payload: change.payload ? { ...(change.payload as Record<string, unknown>) } : undefined,
-          timestampKind: change.timestampKind,
-          resolvedTimestamp: change.resolvedTimestamp,
-          // `peer.lifecycle.isConnected` becomes true only AFTER initial reads and the subscription's first
-          // priming report finish (`SustainedSubscription.#setLive(true)`).
-          subscriptionActive: peer.lifecycle.isConnected,
-        });
-        return;
+      for (const peer of server.peers.commissioned) {
+        attachPeer(peer);
       }
-      callbacks.onNodeSnapshot(snapshotClientNode(peer));
-    };
-    notifications.change.on(onChange);
-    cleanups.push(() => notifications.change.off(onChange));
 
-    const onPeerAdded = (peer: ClientNode) => {
-      attachPeer(peer);
-      if (peer.lifecycle.isCommissioned) {
-        callbacks.onNodeSnapshot(snapshotClientNode(peer));
-      }
-    };
-    server.peers.added.on(onPeerAdded);
-    cleanups.push(() => server.peers.added.off(onPeerAdded));
-
-    for (const peer of server.peers.commissioned) {
-      attachPeer(peer);
-    }
-
-    try {
-      await server.start();
-    } catch (err) {
-      for (const fn of cleanups) fn();
-      await server.close().catch(() => {});
-      detachLog();
-      throw err;
-    }
-
-    for (const peer of server.peers.commissioned) {
-      attachPeer(peer);
       try {
-        await peer.setStateOf('network', { autoSubscribe: true, isDisabled: false });
+        await server.start();
       } catch (err) {
-        ctx.log.warn('Failed to enable autoSubscribe for Matter peer', {
-          peer: String(peer.id),
-          error: err instanceof Error ? err.message : String(err),
-        });
+        for (const fn of cleanups) fn();
+        await server.close().catch(() => {});
+        detachLog();
+        throw err;
       }
-    }
 
-    ready = true;
-
-    const findPeer = (nodeId: string): ClientNode | undefined =>
-      server.peers.commissioned.find(
-        (p) => (p.peerAddress ? String(p.peerAddress.nodeId) : String(p.id)) === nodeId,
-      );
-
-    return {
-      fabricId: loadedFabricId,
-
-      snapshots: () => server.peers.commissioned.map(snapshotClientNode),
-
-      async commissionPeer(setupCtx, input): Promise<MatterPeerCommissionOutcome> {
-        activeFabricOps += 1;
-        cancelSealedDebounce();
+      for (const peer of server.peers.commissioned) {
+        attachPeer(peer);
         try {
-          const peer = await commissionOnServer(server, input, true);
-          attachPeer(peer);
-          try {
-            await peer.setStateOf('network', { autoSubscribe: true, isDisabled: false });
-          } catch (err) {
-            setupCtx.log.warn('Failed to enable autoSubscribe for newly commissioned Matter peer', {
-              peer: String(peer.id),
-              error: err instanceof Error ? err.message : String(err),
-            });
-          }
-          const snapshot = snapshotClientNode(peer);
-          const peerRecord = buildPeerRecord(snapshot, loadedFabricId, input.foundKey);
-          const fabricStorage = driver.exportFabricSnapshot();
-          setupCtx.log.info('Matter peer added to controller fabric', {
-            fabricId: loadedFabricId,
-            peerNodeId: peerRecord.nodeId,
-            deviceName: peerRecord.deviceName,
+          await peer.setStateOf('network', { autoSubscribe: true, isDisabled: false });
+        } catch (err) {
+          ctx.log.warn('Failed to enable autoSubscribe for Matter peer', {
+            peer: String(peer.id),
+            error: err instanceof Error ? err.message : String(err),
           });
-          return { peer: peerRecord, snapshot, fabricStorage };
-        } finally {
-          activeFabricOps -= 1;
         }
-      },
+      }
 
-      async decommissionPeer(removeCtx, nodeId, signal): Promise<MatterDecommissionOutcome> {
-        activeFabricOps += 1;
-        cancelSealedDebounce();
-        try {
+      ready = true;
+      if (sealedDirty && activeFabricOps === 0 && callbacks.onFabricStorageChange) {
+        scheduleSealedFlush();
+      }
+
+      const findPeer = (nodeId: string): ClientNode | undefined =>
+        server.peers.commissioned.find(
+          (p) => (p.peerAddress ? String(p.peerAddress.nodeId) : String(p.id)) === nodeId,
+        );
+
+      return {
+        fabricId: loadedFabricId,
+
+        snapshots: () => server.peers.commissioned.map(snapshotClientNode),
+
+        async commissionPeer(setupCtx, input): Promise<MatterPeerCommissionOutcome> {
+          activeFabricOps += 1;
+          cancelSealedTimer();
+          let exported = false;
+          try {
+            const peer = await commissionOnServer(server, input, true);
+            attachPeer(peer);
+            try {
+              await peer.setStateOf('network', { autoSubscribe: true, isDisabled: false });
+            } catch (err) {
+              setupCtx.log.warn('Failed to enable autoSubscribe for newly commissioned Matter peer', {
+                peer: String(peer.id),
+                error: err instanceof Error ? err.message : String(err),
+              });
+            }
+            const snapshot = snapshotClientNode(peer);
+            const peerRecord = buildPeerRecord(snapshot, loadedFabricId, input.foundKey);
+            const fabricStorage = driver.exportFabricSnapshot();
+            exported = true;
+            sealedDirty = false;
+            setupCtx.log.info('Matter peer added to controller fabric', {
+              fabricId: loadedFabricId,
+              peerNodeId: peerRecord.nodeId,
+              deviceName: peerRecord.deviceName,
+            });
+            return { peer: peerRecord, snapshot, fabricStorage };
+          } finally {
+            activeFabricOps -= 1;
+            if (!exported && sealedDirty && activeFabricOps === 0) {
+              flushSealedChange();
+            } else if (exported && sealedDirty && activeFabricOps === 0 && ready) {
+              scheduleSealedFlush();
+            }
+          }
+        },
+
+        async decommissionPeer(removeCtx, nodeId, signal): Promise<MatterDecommissionOutcome> {
+          activeFabricOps += 1;
+          cancelSealedTimer();
+          let exported = false;
+          try {
+            const peer = findPeer(nodeId);
+            const outcome = peer ? await decommissionPeerWithSignal(removeCtx, peer, signal) : 'forgotten';
+            const fabricStorage = driver.exportFabricSnapshot();
+            exported = true;
+            sealedDirty = false;
+            return { outcome, fabricStorage };
+          } finally {
+            activeFabricOps -= 1;
+            if (!exported && sealedDirty && activeFabricOps === 0) {
+              flushSealedChange();
+            } else if (exported && sealedDirty && activeFabricOps === 0 && ready) {
+              scheduleSealedFlush();
+            }
+          }
+        },
+
+        async execute(nodeId, operation, options): Promise<void> {
           const peer = findPeer(nodeId);
-          const outcome = peer ? await decommissionPeerWithSignal(removeCtx, peer, signal) : 'forgotten';
-          return { outcome, fabricStorage: driver.exportFabricSnapshot() };
-        } finally {
-          activeFabricOps -= 1;
-        }
-      },
+          if (!peer) {
+            throw new PeerUnreachableError(Seconds(5));
+          }
+          if (options?.signal?.aborted) {
+            throw new AbortedError('Command aborted before send.');
+          }
+          const ep = peer.endpoints.for(operation.endpointNumber);
 
-      async execute(nodeId, operation, options): Promise<void> {
-        const peer = findPeer(nodeId);
-        if (!peer) {
-          throw new PeerUnreachableError(Seconds(5));
-        }
-        if (options?.signal?.aborted) {
-          throw new AbortedError('Command aborted before send.');
-        }
-        const ep = peer.endpoints.for(operation.endpointNumber);
+          // Door commands must execute immediately on an existing session only, with no batching, no 90 s CASE
+          // reconnect queue, and hard abort on deadline expiry so a lock/door command is never sent late.
+          if (options?.isDoor && operation.kind === 'command') {
+            const supported = ep.behaviors.supported as Record<string, { cluster?: ClusterType.Concrete }>;
+            const cluster = supported[operation.cluster]?.cluster;
+            if (!cluster) {
+              throw new StatusResponseError(
+                `Unsupported cluster ${operation.cluster}`,
+                Status.UnsupportedCluster,
+              );
+            }
+            const command = Invoke.ConcreteCommandRequest({
+              endpoint: ep,
+              cluster,
+              command: operation.command,
+              fields: operation.args,
+            });
+            const invoke = Invoke({ commands: [command] });
+            invoke.batchDuration = false;
+            invoke.requireExistingSession = true;
+            if (options.signal) invoke.abort = options.signal;
+            await InvokeResult.responseOfSingleCommand(peer.interaction.invoke(invoke));
+            return;
+          }
 
-        // Door commands must execute immediately on an existing session only, with no batching, no 90 s CASE
-        // reconnect queue, and hard abort on deadline expiry so a lock/door command is never sent late.
-        if (options?.isDoor && operation.kind === 'command') {
-          const supported = ep.behaviors.supported as Record<string, { cluster?: ClusterType.Concrete }>;
-          const cluster = supported[operation.cluster]?.cluster;
-          if (!cluster) {
+          if (operation.kind === 'write') {
+            await ep.setStateOf(operation.cluster, operation.values as Record<string, never>);
+            return;
+          }
+          const commands = ep.commandsOf(operation.cluster);
+          const fn = commands[operation.command];
+          if (typeof fn !== 'function') {
             throw new StatusResponseError(
-              `Unsupported cluster ${operation.cluster}`,
-              Status.UnsupportedCluster,
+              `Unsupported command ${operation.cluster}.${operation.command}`,
+              Status.UnsupportedCommand,
             );
           }
-          const command = Invoke.ConcreteCommandRequest({
-            endpoint: ep,
-            cluster,
-            command: operation.command,
-            fields: operation.args,
+          await fn(operation.args);
+        },
+
+        async reconnect(nodeId): Promise<void> {
+          const peer = findPeer(nodeId);
+          if (!peer) return;
+          if (peer.lifecycle.connectionState === NodeConnectionState.Disconnected) {
+            await peer.start();
+          }
+        },
+
+        exportFabricStorage: () => driver.exportFabricSnapshot(),
+
+        async close(): Promise<void> {
+          flushSealedChange();
+          ready = false;
+          for (const fn of cleanups) fn();
+          cleanups.length = 0;
+          try {
+            await server.close();
+          } finally {
+            flushSealedChange();
+            detachLog();
+          }
+        },
+      };
+    },
+
+    async removeAll(ctx, config): Promise<void> {
+      if (ctx.signal.aborted) {
+        await ctx.store?.clear?.('matter:');
+        return;
+      }
+
+      const detachLog = attachMatterLogger(ctx.log);
+      const { server } = await createControllerServer({
+        controllerId: config.controllerId,
+        adminFabricLabel: config.adminFabricLabel,
+        port: config.controllerPort ?? MATTER_CONTROLLER_PORT,
+        store: ctx.store ?? null,
+        sealedSnapshot: config.fabricStorage,
+        scheduleTimer: (fn, ms) => ctx.setTimeout(fn, ms),
+        autoStartCommissionedPeers: false,
+        parentEnvironment: options.parentEnvironment,
+      });
+
+      let closePromise: Promise<void> | null = null;
+      const closeServerOnce = (): Promise<void> => {
+        if (!closePromise) {
+          closePromise = server.close().catch(() => {});
+        }
+        return closePromise;
+      };
+
+      const onAbort = () => {
+        void closeServerOnce();
+      };
+      ctx.signal.addEventListener('abort', onAbort, { once: true });
+
+      try {
+        await verifyLoadedFabricId(server, config.fabricId);
+        if (ctx.signal.aborted) return;
+        await raceWithAbort(server.start(), ctx.signal);
+        if (ctx.signal.aborted) return;
+        // Unpair every commissioned peer in parallel within ctx.signal (host aborts after 30 s).
+        const peers = [...server.peers.commissioned];
+        await raceWithAbort(
+          Promise.allSettled(peers.map((peer) => decommissionPeerWithSignal(ctx, peer, ctx.signal))),
+          ctx.signal,
+        );
+      } catch (err) {
+        if (!(err instanceof AbortedError)) {
+          ctx.log.warn('Error while unpairing Matter peers during instance removal', {
+            error: err instanceof Error ? err.message : String(err),
           });
-          const invoke = Invoke({ commands: [command] });
-          invoke.batchDuration = false;
-          invoke.requireExistingSession = true;
-          if (options.signal) invoke.abort = options.signal;
-          await InvokeResult.responseOfSingleCommand(peer.interaction.invoke(invoke));
-          return;
         }
-
-        if (operation.kind === 'write') {
-          await ep.setStateOf(operation.cluster, operation.values as Record<string, never>);
-          return;
-        }
-        const commands = ep.commandsOf(operation.cluster);
-        const fn = commands[operation.command];
-        if (typeof fn !== 'function') {
-          throw new StatusResponseError(
-            `Unsupported command ${operation.cluster}.${operation.command}`,
-            Status.UnsupportedCommand,
-          );
-        }
-        await fn(operation.args);
-      },
-
-      async reconnect(nodeId): Promise<void> {
-        const peer = findPeer(nodeId);
-        if (!peer) return;
-        if (peer.lifecycle.connectionState === NodeConnectionState.Disconnected) {
-          await peer.start();
-        }
-      },
-
-      exportFabricStorage: () => driver.exportFabricSnapshot(),
-
-      async close(): Promise<void> {
-        flushSealedChange();
-        ready = false;
-        for (const fn of cleanups) fn();
-        cleanups.length = 0;
-        try {
-          await server.close();
-        } finally {
-          detachLog();
-        }
-      },
-    };
-  },
-
-  async removeAll(ctx, config): Promise<void> {
-    if (ctx.signal.aborted) {
-      await ctx.store?.clear?.('matter:');
-      return;
-    }
-
-    const detachLog = attachMatterLogger(ctx.log);
-    const { server } = await createControllerServer({
-      controllerId: config.controllerId,
-      adminFabricLabel: config.adminFabricLabel,
-      port: config.controllerPort ?? MATTER_CONTROLLER_PORT,
-      store: ctx.store ?? null,
-      sealedSnapshot: config.fabricStorage,
-      scheduleTimer: (fn, ms) => ctx.setTimeout(fn, ms),
-      autoStartCommissionedPeers: false,
-    });
-
-    let closePromise: Promise<void> | null = null;
-    const closeServerOnce = (): Promise<void> => {
-      if (!closePromise) {
-        closePromise = server.close().catch(() => {});
+      } finally {
+        ctx.signal.removeEventListener('abort', onAbort);
+        await closeServerOnce();
+        await ctx.store?.clear?.('matter:');
+        detachLog();
       }
-      return closePromise;
-    };
+    },
+  };
+}
 
-    const onAbort = () => {
-      void closeServerOnce();
-    };
-    ctx.signal.addEventListener('abort', onAbort, { once: true });
-
-    try {
-      await verifyLoadedFabricId(server, config.fabricId);
-      if (ctx.signal.aborted) return;
-      await raceWithAbort(server.start(), ctx.signal);
-      if (ctx.signal.aborted) return;
-      // Unpair every commissioned peer in parallel within ctx.signal (host aborts after 30 s).
-      const peers = [...server.peers.commissioned];
-      await raceWithAbort(
-        Promise.allSettled(peers.map((peer) => decommissionPeerWithSignal(ctx, peer, ctx.signal))),
-        ctx.signal,
-      );
-    } catch (err) {
-      if (!(err instanceof AbortedError)) {
-        ctx.log.warn('Error while unpairing Matter peers during instance removal', {
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    } finally {
-      ctx.signal.removeEventListener('abort', onAbort);
-      await closeServerOnce();
-      await ctx.store?.clear?.('matter:');
-      detachLog();
-    }
-  },
-};
+/** Live `@matter/main` controller backend (one controller per box on UDP 5541). */
+export const matterJsBackend: MatterControllerBackend = createMatterJsBackend();
