@@ -43,7 +43,16 @@ export function QuickReplies({ suggestions, onPick, disabled, ignore }: QuickRep
  * “Ignore” after a question's quick replies: the person doesn't want to answer. The chips go, nothing waits on the
  * question any more and the agent isn't woken (`messages.ignore`).
  */
-function IgnoreQuestion({ burrow, messageId }: { burrow: string; messageId: string }) {
+export function IgnoreQuestion({
+  burrow,
+  messageId,
+  className,
+}: {
+  burrow: string;
+  messageId: string;
+  /** The look of the place it sits in (the question card's); a quick reply's otherwise. */
+  className?: string;
+}) {
   const { t } = useWebI18n();
   const toast = useToast();
   const failed = () => toast.show(liveT('actionText.ignoreQuestionFailed'));
@@ -56,7 +65,7 @@ function IgnoreQuestion({ burrow, messageId }: { burrow: string; messageId: stri
   return (
     <button
       type="button"
-      className={`${styles.reply} ${styles.ignore}`}
+      className={className ?? `${styles.reply} ${styles.ignore}`}
       disabled={ignore.isPending}
       aria-label={t('messages.ignoreQuestionLabel')}
       onClick={() => ignore.mutate({ messageId })}

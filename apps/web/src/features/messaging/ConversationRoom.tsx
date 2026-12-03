@@ -8,6 +8,7 @@ import {
   canAskForMore,
   type Message,
   memberWakesAssistant,
+  openQuestion,
   type Principal,
   type Reaction,
   replySuggestions,
@@ -36,6 +37,7 @@ import { MessageEditor } from './MessageParts';
 import { MoreDetail } from './MoreDetail';
 import { useMessageUrl } from './messageLink';
 import { leaveConversation, usePendingDeletes } from './pendingDeletes';
+import { QuestionCard } from './QuestionCard';
 import { QuickReplies } from './QuickReplies';
 import { CARD_BUTTON, requestCardFocus, requestReplyFocus } from './replyFocus';
 import { useTypingStop } from './StopTurnButton';
@@ -472,7 +474,24 @@ export function ConversationRoom({
     atBottom.current = true;
     void sender.submit(suggestionMessage(text, author?.name ?? '', ownRoom || !author));
   });
-  const quickId = quick?.messageId;
+  // The assistant's question that still waits here: a card above the message box, in place of the chips under the
+  // message (docs/decisions/inbox.md). A question with replies in its thread waits there instead.
+  const question = useMemo(
+    () => openQuestion(topLevel, me?.id, (id) => lookup(id)?.kind === 'agent', { topLevel: true }),
+    [topLevel, me?.id, lookup],
+  );
+  const asker = question ? lookup(question.authorId) : undefined;
+  const answerQuestion = (text: string) => {
+    atBottom.current = true;
+    void sender.submit(suggestionMessage(text, asker?.name ?? '', ownRoom || !asker));
+  };
+  const showMessage = (id: string) => {
+    const row = document.getElementById(id);
+    if (!row || !scrollRef.current?.contains(row)) return;
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    flash(row);
+  };
+  const quickId = quick?.messageId === question?.messageId ? undefined : quick?.messageId;
   const quickSuggestions = quick?.suggestions;
   const quickAsks = !!quick?.asks && ignoreOffered;
   // Null for a row with nothing under it, so the memoized row isn't rendered again (WX-01).
@@ -694,34 +713,49 @@ export function ConversationRoom({
         {!composer
           ? null
           : (readOnly ?? (
-              <Composer
-                placeholder={placeholder}
-                value={draft}
-                onValueChange={(v) => {
-                  setDraft(v);
-                  if (sender.notice) sender.clearNotice();
-                  if (offer.notice) offer.clearNotice();
-                  if (!skillsAsked && v.startsWith('/')) setSkillsAsked(true);
-                }}
-                onSubmit={(text) => void submit(text)}
-                mentionables={mentionables ?? mentionList}
-                viewerId={me?.id}
-                commandTool={commandTool}
-                onPickFiles={uploads.pick}
-                attachments={uploads.attachments}
-                onRemoveAttachment={uploads.remove}
-                onRetryAttachment={uploads.retry}
-                notice={sender.notice ?? offer.notice ?? draftNote?.(draft) ?? null}
-                focusKey={focusKey}
-                skills={skills}
-                prompts={offer.prompts}
-                hint={composerHint}
-                onEditLast={() => actions.editLast(messages)}
-                variant={look === 'chat' ? 'chat' : 'composer'}
-                runtimeTool={threaded?.runtimeTool ?? null}
-                burrow={burrow}
-                voiceKey={`room:${conversationId}`}
-              />
+              <>
+                {question && !body && (
+                  <div className={styles.questionDock}>
+                    <QuestionCard
+                      burrow={burrow}
+                      question={question}
+                      asker={asker?.name ?? agent?.name ?? ''}
+                      onAnswer={answerQuestion}
+                      onShow={showMessage}
+                      disabled={sender.sending}
+                      ignorable={ignoreOffered}
+                    />
+                  </div>
+                )}
+                <Composer
+                  placeholder={placeholder}
+                  value={draft}
+                  onValueChange={(v) => {
+                    setDraft(v);
+                    if (sender.notice) sender.clearNotice();
+                    if (offer.notice) offer.clearNotice();
+                    if (!skillsAsked && v.startsWith('/')) setSkillsAsked(true);
+                  }}
+                  onSubmit={(text) => void submit(text)}
+                  mentionables={mentionables ?? mentionList}
+                  viewerId={me?.id}
+                  commandTool={commandTool}
+                  onPickFiles={uploads.pick}
+                  attachments={uploads.attachments}
+                  onRemoveAttachment={uploads.remove}
+                  onRetryAttachment={uploads.retry}
+                  notice={sender.notice ?? offer.notice ?? draftNote?.(draft) ?? null}
+                  focusKey={focusKey}
+                  skills={skills}
+                  prompts={offer.prompts}
+                  hint={composerHint}
+                  onEditLast={() => actions.editLast(messages)}
+                  variant={look === 'chat' ? 'chat' : 'composer'}
+                  runtimeTool={threaded?.runtimeTool ?? null}
+                  burrow={burrow}
+                  voiceKey={`room:${conversationId}`}
+                />
+              </>
             ))}
       </section>
     </CardLookContext.Provider>

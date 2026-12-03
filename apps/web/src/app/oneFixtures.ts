@@ -492,31 +492,6 @@ export function createOneFixtures(
       ],
     },
     {
-      // The assistant's question with its quick replies, answered from the row (inbox.md).
-      id: 'ny_question-msg_chat-mail-ask',
-      ref: { kind: 'question', id: 'msg_chat-mail-ask' },
-      kind: 'question',
-      severity: 'info',
-      title:
-        'Shall I put “Confirm your details with the bank” in your calendar for Monday 21 December, 09:00?',
-      body: 'In your Chat with Neo',
-      at: at(0, '09:20'),
-      replies: {
-        conversationId: DEFAULT_CHAT_ID as Conversation['id'],
-        threadRootId: 'msg_chat-mail' as Message['id'],
-        answers: ['Yes, add it', 'Another day', 'No'],
-      },
-      actions: [
-        {
-          id: 'answer',
-          label: 'Answer',
-          style: 'secondary',
-          kind: 'open',
-          href: `/chat?thread=msg_chat-mail`,
-        },
-      ],
-    },
-    {
       id: `ny_skill-${HEAT_PROPOSAL}`,
       ref: { kind: 'device_skill', id: HEAT_PROPOSAL },
       kind: 'device_skill',

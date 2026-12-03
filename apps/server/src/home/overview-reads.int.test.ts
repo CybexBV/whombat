@@ -279,7 +279,7 @@ function approvalNeed(number: number) {
 
 /** Home as `person` sees it (no `working` since contracts 1.0.0: the desk's glance reads it, `workingTask`). */
 function expectedHome(person: string) {
-  const { working: _working, ...home } = expectedParts(person);
+  const { working: _working, asked: _asked, ...home } = expectedParts(person);
   return home;
 }
 
@@ -291,31 +291,33 @@ function expectedParts(person: string) {
   const assistant = assistants[person] as PersonalSetup;
   const question = questions[person] as string;
   return {
-    // The one count (needs-you-list.md NYL-04): Needs you's five and the connection that isn't answering.
-    summary: { needsYou: mara ? 6 : 4, working: mara ? 1 : 0, problems: mara ? 4 : 7, worst: 'bad' },
+    // The one count (needs-you-list.md NYL-04): Needs you's four and the connection that isn't answering; the
+    // assistant's question waits in its thread, not in the Inbox.
+    summary: { needsYou: mara ? 5 : 3, working: mara ? 1 : 0, problems: mara ? 4 : 7, worst: 'bad' },
     needsYou: [
       ...(mara ? ['Shared', 'Expired', personal] : [personal]).map((label) => connectionNeed(label, name)),
       ...[1, ...(mara ? [] : [2])].map(approvalNeed),
-      {
-        id: `question:${question}`,
-        ref: { kind: 'question', id: question },
-        kind: 'question',
-        severity: 'info',
-        title: 'Shall I check?',
-        body: `In your chat with ${name}`,
-        at: TEST_NOW,
-        actions: [
-          {
-            id: 'answer',
-            label: 'Answer',
-            style: 'primary',
-            kind: 'open',
-            href: chatThreadHref('chat', question),
-          },
-        ],
-        group: 'you',
-      },
     ],
+    // What the desk still asks besides: the assistant's question.
+    asked: {
+      id: `question:${question}`,
+      ref: { kind: 'question', id: question },
+      kind: 'question',
+      severity: 'info',
+      title: 'Shall I check?',
+      body: `In your chat with ${name}`,
+      at: TEST_NOW,
+      actions: [
+        {
+          id: 'answer',
+          label: 'Answer',
+          style: 'primary',
+          kind: 'open',
+          href: chatThreadHref('chat', question),
+        },
+      ],
+      group: 'you',
+    },
     working: mara
       ? {
           conversationId: assistant.dmId,
@@ -406,7 +408,7 @@ describe('Home request reads', () => {
         [`connection:${connections.Acknowledged}`]: 'quiet',
         [`connection:${connections.Ignored}`]: 'quiet',
       });
-      expect(await needsYou(t.services, who)).toEqual(expected.needsYou);
+      expect(await needsYou(t.services, who)).toEqual([...expected.needsYou, expectedParts(person).asked]);
       expect(await things(t.services, who)).toEqual(expected.things);
       expect(await workingTask(t.services, who)).toEqual(expectedParts(person).working);
       expect(await watchList(t.services, who)).toEqual(expectedWatch(person));
@@ -458,7 +460,7 @@ describe('Home request reads', () => {
         createdAt: now,
       });
       const after = await homeOverview(t.services, who);
-      expect(after.needsYou.some((i) => i.kind === 'question')).toBe(false);
+      expect((await needsYou(t.services, who)).some((i) => i.kind === 'question')).toBe(false);
       expect(after.chats).toEqual([
         {
           conversationId: assistant.dmId,
@@ -774,9 +776,11 @@ describe('one read of what Home’s parts share', () => {
     const who = await viewer(IDS.mara);
     const together = await homeOverview(withServers().services, who);
     const alone = withServers().services;
-    expect((await needsYou(alone, who)).filter((i) => NEEDS_YOU_FIRST_KINDS.includes(i.kind))).toEqual(
-      together.needsYou,
-    );
+    expect(
+      (await needsYou(alone, who)).filter(
+        (i) => NEEDS_YOU_FIRST_KINDS.includes(i.kind) && i.ref.kind !== 'question',
+      ),
+    ).toEqual(together.needsYou);
     expect(await things(alone, who)).toEqual(together.things);
     const glance = await buildFullGlance(
       withServers().services,

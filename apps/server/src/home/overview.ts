@@ -978,6 +978,9 @@ async function needsYouOf(
   return { items, quiet, waiting, research, failures: others.failures };
 }
 
+/** What the Inbox lists: everything but the assistant's questions in chats, which wait in their thread. */
+const inInbox = (item: NeedsYouItem) => item.ref.kind !== 'question';
+
 /** An item its source already put in Later or Settled: a question waiting a week, a line settled for everyone. */
 const quietAlready = (item: NeedsYouItem) => item.state === 'snoozed' || item.state === 'acknowledged';
 
@@ -1334,9 +1337,12 @@ export async function homeOverview(
     ]);
   // An older app's Watch badge: the open items that aren't heads-ups, worst first.
   const watch = watchAll.items.filter((i) => i.state === 'open' && i.nature !== 'fyi');
+  // The assistant's questions wait in their own thread, as a card above its reply box; the Inbox doesn't list them
+  // (docs/decisions/inbox.md). They still make their chat wait for the person, and the desk still asks them.
+  const open = needs.items.filter(inInbox);
   const all = needsYouListAll({
-    open: needs.items,
-    quiet: needs.quiet,
+    open,
+    quiet: needs.quiet.filter(inInbox),
     watch: watchAll.items,
     names: thingNames(thingList),
     research: needs.research,
@@ -1356,7 +1362,7 @@ export async function homeOverview(
       ...(watch[0] ? { worst: watch[0].severity } : {}),
     },
     // An older app's Needs you: only the kinds it knows (the newer ones are in the list alone, NYL-11).
-    needsYou: needs.items.filter((i) => NEEDS_YOU_FIRST_KINDS.includes(i.kind)).slice(0, 50),
+    needsYou: open.filter((i) => NEEDS_YOU_FIRST_KINDS.includes(i.kind)).slice(0, 50),
     needsYouList: all.slice(0, NEEDS_YOU_LIST_MAX),
     ...(unchecked.length ? { needsYouUnchecked: unchecked } : {}),
     chats: homeChats(mine.lines, {

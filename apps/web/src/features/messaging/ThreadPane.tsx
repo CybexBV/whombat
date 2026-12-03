@@ -29,6 +29,7 @@ import {
   isDeletedMessage,
   type Message,
   memberWakesAssistant,
+  openQuestion,
   replySuggestions,
   shortNameOf,
   suggestionMessage,
@@ -66,6 +67,7 @@ import { channelMentionables } from './mentionList';
 import { useMessageUrl } from './messageLink';
 import { foldMessages } from './model';
 import { usePendingDeletes } from './pendingDeletes';
+import { QuestionCard } from './QuestionCard';
 import { QuickReplies } from './QuickReplies';
 import { takeCardFocus, takeReplyFocus } from './replyFocus';
 import { useTypingStop } from './StopTurnButton';
@@ -373,6 +375,17 @@ export function ThreadPane({
     const author = lookup(quick.authorId);
     void sender.submit(suggestionMessage(text, author?.name ?? '', ownRoom || !author));
   };
+  // The assistant's question that still waits here, however much it said after it: a card above the reply box, in
+  // place of the chips under the message (docs/decisions/inbox.md).
+  const question = useMemo(
+    () => openQuestion(messages, me?.id, (id) => lookup(id)?.kind === 'agent'),
+    [messages, me?.id, lookup],
+  );
+  const asker = question ? lookup(question.authorId) : undefined;
+  const answer = (text: string) => {
+    if (!question) return;
+    void sender.submit(suggestionMessage(text, asker?.name ?? '', ownRoom || !asker));
+  };
 
   return (
     <>
@@ -497,6 +510,21 @@ export function ThreadPane({
             }
             replyHint={settled ? SETTLE_WORDS.replyOpens : (channel?.hint ?? null)}
             focusCard={focusCard}
+            aboveReply={
+              question
+                ? (show) => (
+                    <QuestionCard
+                      burrow={burrow}
+                      question={question}
+                      asker={asker?.name ?? words.name}
+                      onAnswer={answer}
+                      onShow={show}
+                      disabled={sender.sending}
+                      ignorable={ignoreOffered}
+                    />
+                  )
+                : undefined
+            }
             newFrom={newFrom ?? null}
             rootCard={threaded}
             back={back}
@@ -532,7 +560,7 @@ export function ThreadPane({
                 {mayAskMore && canAskForMore(m, lookup(m.authorId), me) && (
                   <MoreDetail burrow={burrow} messageId={m.id} />
                 )}
-                {quick && m.id === quick.messageId && (
+                {quick && m.id === quick.messageId && quick.messageId !== question?.messageId && (
                   <QuickReplies
                     suggestions={quick.suggestions}
                     onPick={pick}

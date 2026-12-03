@@ -45,18 +45,21 @@ function worldWithQuestion() {
   return { fetch, ignored };
 }
 
-describe('Ignore under a question', () => {
-  it('follows the quick replies, ignores the question once and takes the buttons away', async () => {
+describe('The question card above the reply box', () => {
+  it('holds the answers and Ignore, ignores the question once and goes', async () => {
     const { fetch, ignored } = worldWithQuestion();
     renderApp('/chat', mockedServices(fetch));
     await userEvent.setup().click(await screen.findByRole('link', { name: /^Last night’s backups ran/ }));
     const pane = await screen.findByRole('complementary', { name: 'Thread' });
-    const replies = await within(pane).findByRole('group', { name: 'Quick replies' });
+    const card = await within(pane).findByRole('region', { name: /^Question from / });
+    // The answers are on the card only, not under the message as well.
+    expect(within(pane).getAllByRole('group', { name: 'Quick replies' })).toHaveLength(1);
+    const replies = within(card).getByRole('group', { name: 'Quick replies' });
     expect(within(replies).getByRole('button', { name: 'Run it again' })).toBeTruthy();
     const ignore = within(replies).getByRole('button', { name: 'Ignore this question' });
 
     await userEvent.setup().click(ignore);
-    await waitFor(() => expect(within(pane).queryByRole('group', { name: 'Quick replies' })).toBeNull());
+    await waitFor(() => expect(within(pane).queryByRole('region', { name: /^Question from / })).toBeNull());
     expect(ignored).toEqual([QUESTION]);
   });
 });

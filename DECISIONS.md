@@ -165,6 +165,7 @@ decision gets a row in the section it belongs to.
 | NYL-01…NYL-04 | One Inbox list, split by who has to act, with one count. (`needs-you-list.md`) |
 | IBX-01…IBX-11 | The Inbox shows what needs the person in five groups, each row with its way forward. (`inbox.md`) |
 | IBX-12…IBX-23 | The Inbox lists only what the person can move forward; an item leaves when its cause is gone. (`inbox.md`) |
+| IBX-24…IBX-26 | The assistant's questions wait in their thread as a compact card above the reply box, not in the Inbox. (`inbox.md`) |
 | UIR-01…UIR-22 | One status scale and one look for every connection. (`ui-refresh-status.md`) |
 | UIR-30…UIR-43 | Inbox rows read title, description and “source · time”; only what isn't working is tinted and first. (`ui-refresh-inbox.md`) |
 | ACD-01…ACD-15 | One approval card, the same in the thread, its dialog, the Inbox and the phone. (`approval-card.md`) |

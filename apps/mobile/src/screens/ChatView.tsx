@@ -189,6 +189,7 @@ import {
   useLatestHandlers,
 } from './MessageRow';
 import { usePromptsInChat } from './PromptPicker';
+import { QuestionCard, useOpenQuestion } from './questionCard';
 import { scrollToRow } from './scrollToRow';
 
 /** The settled cards open in a row, as the row takes them (its own id and those of the cards inside its run, AP-901). */
@@ -903,18 +904,21 @@ export function ChatView({
   );
   const threadStarted = useRef(threaded?.onThreadStarted);
   threadStarted.current = threaded?.onThreadStarted;
-  // Quick replies on the agent's newest message (RM-05); a tap sends like the composer.
+  // Quick replies on the agent's newest message (RM-05); a tap, or a question card's answer, sends like the composer.
   const quick = useMemo(
     () => replySuggestions(messages, decider.id, (id) => people.get(id)?.kind === 'agent'),
     [messages, decider.id, people],
   );
-  const pick = (text: string) => {
-    if (!quick) return;
+  const answer = (authorId: string, text: string) => {
     haptic('send');
     jumpToEnd();
-    const agent = people.get(quick.authorId);
+    const agent = people.get(authorId);
     send.mutate({ text: suggestionMessage(text, agent?.name ?? '', ownRoom || !agent) });
   };
+  const pick = (text: string) => quick && answer(quick.authorId, text);
+  // The assistant's question that still waits here has its card above the reply box instead of chips (Whombat inbox.md).
+  const question = useOpenQuestion(messages, decider.id, people, !threadRootId);
+  const quickShown = quick && quick.messageId !== question?.messageId ? quick : null;
 
   // Read up to the newest server message (not in the fixture world, which has no read markers).
   const lastId = [...messages].reverse().find((m) => !m.id.startsWith('msg_local-'))?.id;
@@ -1325,7 +1329,7 @@ export function ChatView({
       const offersMore = !!message && canAskForMore(message, author, decider);
       const runNumber = item.card?.runLine?.runNumber ?? item.card?.run?.runNumber ?? null;
       const prNumber = item.card?.run?.prNumber ?? null;
-      const quickHere = quick && item.id === quick.messageId ? quick.suggestions : null;
+      const quickHere = quickShown && item.id === quickShown.messageId ? quickShown.suggestions : null;
       // Work in its thread, asked once: its reply row shows it, and while there is some the thread can't settle (CHS-03).
       const work = threadWorkFor(item.id);
       const row = message
@@ -1417,7 +1421,7 @@ export function ChatView({
       flash,
       beside,
       openCards,
-      quick,
+      quickShown,
       moreBusy,
       sendBusy,
       retryingDispatch,
@@ -1575,6 +1579,15 @@ export function ChatView({
           rootId={threadRootId}
           lastAt={messages.at(-1)?.createdAt ?? null}
           nameOf={people.name}
+        />
+      ) : null}
+      {question && !(inbox && !threadRootId) ? (
+        <QuestionCard
+          question={question}
+          asker={people.name(question.authorId)}
+          onAnswer={(text) => answer(question.authorId, text)}
+          onShow={(id) => setJump((j) => ({ id, tap: (j?.tap ?? 0) + 1, over: anchor }))}
+          disabled={send.isPending}
         />
       ) : null}
       {inbox && !threadRootId ? null : (
