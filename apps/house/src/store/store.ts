@@ -17,10 +17,24 @@ import {
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  type HouseAutomationDeadline,
+  HouseAutomationEntry,
+  type HouseAutomationPendingAction,
   type HouseCapabilityState,
+  type HouseClimateLimits,
+  HouseHelperDefinition,
+  HouseHelperState,
   type HouseIntegrationId,
+  type HousePresenceState,
+  HouseSceneDefinition,
+  HouseSequenceDefinition,
+  type HouseServiceAutomationNoticeRecord,
+  HouseServiceAutomationRunRecord,
+  HouseServiceCapabilityMapping,
   type HouseServiceExportResult,
   HouseServiceNativeDevice,
+  type HouseSpot,
+  type HouseTempUnit,
 } from '@whombat/core';
 import type { InstanceStore } from '../integrations/integration.js';
 import { applyStoreMigrations, STORE_MIGRATIONS, type StoreMigration } from './migrations.js';
@@ -48,6 +62,12 @@ export interface HouseStoreOptions {
 const META_SERVICE_TOKEN_HASH = 'service_token_hash';
 const META_PAUSED = 'paused';
 const META_EXPORTED_AT = 'exported_at';
+const META_AUTO_SPOT = 'automation_spot';
+const META_AUTO_PRESENCE = 'automation_presence';
+const META_AUTO_CLIMATE = 'automation_climate_limits';
+const META_AUTO_ALARM_FIRING = 'automation_alarm_firing_started_at';
+const META_AUTO_LAST_ACTIVE = 'automation_last_active_at';
+const MAX_STORED_SYNCED_RUNS = 500;
 
 function sha256Hex(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex');
@@ -645,6 +665,520 @@ export class HouseStore {
       }
     }
     return byDevice;
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Native house automations persistence (migration 0002_automations)
+  // -------------------------------------------------------------------------------------------------------------
+
+  listAutomations(): HouseAutomationEntry[] {
+    const rows = this.#db
+      .prepare('SELECT entry_json FROM automation_definitions ORDER BY id ASC')
+      .all() as { entry_json: string }[];
+    const out: HouseAutomationEntry[] = [];
+    for (const row of rows) {
+      try {
+        const parsed = HouseAutomationEntry.safeParse(JSON.parse(row.entry_json));
+        if (parsed.success) out.push(parsed.data);
+      } catch {
+        // Skip corrupted row.
+      }
+    }
+    return out;
+  }
+
+  saveAutomation(entry: HouseAutomationEntry): void {
+    this.#db
+      .prepare(
+        `INSERT INTO automation_definitions (id, enabled, revision, entry_json, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           enabled = excluded.enabled,
+           revision = excluded.revision,
+           entry_json = excluded.entry_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run(entry.id, entry.enabled ? 1 : 0, entry.program.revision, JSON.stringify(entry), this.#now());
+  }
+
+  replaceAutomations(entries: readonly HouseAutomationEntry[]): void {
+    const now = this.#now();
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      this.#db.prepare('DELETE FROM automation_definitions').run();
+      const stmt = this.#db.prepare(
+        `INSERT INTO automation_definitions (id, enabled, revision, entry_json, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      );
+      for (const entry of entries) {
+        stmt.run(entry.id, entry.enabled ? 1 : 0, entry.program.revision, JSON.stringify(entry), now);
+      }
+      this.#db.exec('COMMIT');
+    } catch (err) {
+      this.#db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  deleteAutomation(id: string): boolean {
+    const res = this.#db.prepare('DELETE FROM automation_definitions WHERE id = ?').run(id);
+    return Number(res.changes) > 0;
+  }
+
+  listSequences(): HouseSequenceDefinition[] {
+    const rows = this.#db
+      .prepare('SELECT sequence_json FROM automation_sequences ORDER BY id ASC')
+      .all() as { sequence_json: string }[];
+    const out: HouseSequenceDefinition[] = [];
+    for (const row of rows) {
+      try {
+        const parsed = HouseSequenceDefinition.safeParse(JSON.parse(row.sequence_json));
+        if (parsed.success) out.push(parsed.data);
+      } catch {
+        // Skip corrupted row.
+      }
+    }
+    return out;
+  }
+
+  replaceSequences(sequences: readonly HouseSequenceDefinition[]): void {
+    const now = this.#now();
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      this.#db.prepare('DELETE FROM automation_sequences').run();
+      const stmt = this.#db.prepare(
+        'INSERT INTO automation_sequences (id, sequence_json, updated_at) VALUES (?, ?, ?)',
+      );
+      for (const seq of sequences) {
+        stmt.run(seq.id, JSON.stringify(seq), now);
+      }
+      this.#db.exec('COMMIT');
+    } catch (err) {
+      this.#db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  listScenes(): HouseSceneDefinition[] {
+    const rows = this.#db
+      .prepare('SELECT scene_json FROM automation_scenes ORDER BY id ASC')
+      .all() as { scene_json: string }[];
+    const out: HouseSceneDefinition[] = [];
+    for (const row of rows) {
+      try {
+        const parsed = HouseSceneDefinition.safeParse(JSON.parse(row.scene_json));
+        if (parsed.success) out.push(parsed.data);
+      } catch {
+        // Skip corrupted row.
+      }
+    }
+    return out;
+  }
+
+  replaceScenes(scenes: readonly HouseSceneDefinition[]): void {
+    const now = this.#now();
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      this.#db.prepare('DELETE FROM automation_scenes').run();
+      const stmt = this.#db.prepare(
+        'INSERT INTO automation_scenes (id, scene_json, updated_at) VALUES (?, ?, ?)',
+      );
+      for (const scene of scenes) {
+        stmt.run(scene.id, JSON.stringify(scene), now);
+      }
+      this.#db.exec('COMMIT');
+    } catch (err) {
+      this.#db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  listCapabilityMappings(): HouseServiceCapabilityMapping[] {
+    const rows = this.#db
+      .prepare(
+        `SELECT instance_id, device_key, capability_key, info_json
+         FROM automation_capabilities ORDER BY device_id ASC, capability_id ASC`,
+      )
+      .all() as {
+      instance_id: string;
+      device_key: string;
+      capability_key: string;
+      info_json: string;
+    }[];
+    const out: HouseServiceCapabilityMapping[] = [];
+    for (const row of rows) {
+      try {
+        const parsed = HouseServiceCapabilityMapping.safeParse({
+          instanceId: row.instance_id,
+          deviceKey: row.device_key,
+          capabilityKey: row.capability_key,
+          info: JSON.parse(row.info_json),
+        });
+        if (parsed.success) out.push(parsed.data);
+      } catch {
+        // Skip corrupted row.
+      }
+    }
+    return out;
+  }
+
+  upsertCapabilityMappings(mappings: readonly HouseServiceCapabilityMapping[]): void {
+    if (mappings.length === 0) return;
+    const now = this.#now();
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      const stmt = this.#db.prepare(
+        `INSERT INTO automation_capabilities
+           (device_id, capability_id, instance_id, device_key, capability_key, info_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(device_id, capability_id) DO UPDATE SET
+           instance_id = excluded.instance_id,
+           device_key = excluded.device_key,
+           capability_key = excluded.capability_key,
+           info_json = excluded.info_json,
+           updated_at = excluded.updated_at`,
+      );
+      for (const m of mappings) {
+        stmt.run(
+          m.info.deviceId,
+          m.info.capabilityId,
+          m.instanceId,
+          m.deviceKey,
+          m.capabilityKey,
+          JSON.stringify(m.info),
+          now,
+        );
+      }
+      this.#db.exec('COMMIT');
+    } catch (err) {
+      this.#db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  replaceCapabilityMappings(mappings: readonly HouseServiceCapabilityMapping[]): void {
+    const now = this.#now();
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      this.#db.prepare('DELETE FROM automation_capabilities').run();
+      const stmt = this.#db.prepare(
+        `INSERT INTO automation_capabilities
+           (device_id, capability_id, instance_id, device_key, capability_key, info_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const m of mappings) {
+        stmt.run(
+          m.info.deviceId,
+          m.info.capabilityId,
+          m.instanceId,
+          m.deviceKey,
+          m.capabilityKey,
+          JSON.stringify(m.info),
+          now,
+        );
+      }
+      this.#db.exec('COMMIT');
+    } catch (err) {
+      this.#db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  listDeadlines(): HouseAutomationDeadline[] {
+    const rows = this.#db
+      .prepare('SELECT deadline_json FROM automation_deadlines ORDER BY deadline_at ASC')
+      .all() as { deadline_json: string }[];
+    const out: HouseAutomationDeadline[] = [];
+    for (const row of rows) {
+      try {
+        out.push(JSON.parse(row.deadline_json) as HouseAutomationDeadline);
+      } catch {
+        // Skip corrupted row.
+      }
+    }
+    return out;
+  }
+
+  saveDeadline(deadline: HouseAutomationDeadline): void {
+    this.#db
+      .prepare(
+        `INSERT INTO automation_deadlines (id, deadline_json, deadline_at, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           deadline_json = excluded.deadline_json,
+           deadline_at = excluded.deadline_at,
+           updated_at = excluded.updated_at`,
+      )
+      .run(deadline.id, JSON.stringify(deadline), deadline.deadlineAt, this.#now());
+  }
+
+  deleteDeadline(id: string): void {
+    this.#db.prepare('DELETE FROM automation_deadlines WHERE id = ?').run(id);
+  }
+
+  listPendingActions(): HouseAutomationPendingAction[] {
+    const rows = this.#db
+      .prepare('SELECT action_json FROM automation_pending_actions ORDER BY started_at ASC')
+      .all() as { action_json: string }[];
+    const out: HouseAutomationPendingAction[] = [];
+    for (const row of rows) {
+      try {
+        out.push(JSON.parse(row.action_json) as HouseAutomationPendingAction);
+      } catch {
+        // Skip corrupted row.
+      }
+    }
+    return out;
+  }
+
+  savePendingAction(action: HouseAutomationPendingAction): void {
+    this.#db
+      .prepare(
+        `INSERT INTO automation_pending_actions (run_id, step_index, action_json, started_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(run_id, step_index) DO UPDATE SET
+           action_json = excluded.action_json,
+           started_at = excluded.started_at`,
+      )
+      .run(action.runId, action.stepIndex, JSON.stringify(action), action.startedAt);
+  }
+
+  deletePendingAction(runId: string, stepIndex: number): void {
+    this.#db
+      .prepare('DELETE FROM automation_pending_actions WHERE run_id = ? AND step_index = ?')
+      .run(runId, stepIndex);
+  }
+
+  listHelpers(): Array<{ definition: HouseHelperDefinition; state: HouseHelperState }> {
+    const rows = this.#db
+      .prepare('SELECT definition_json, state_json FROM automation_helpers ORDER BY id ASC')
+      .all() as { definition_json: string; state_json: string }[];
+    const out: Array<{ definition: HouseHelperDefinition; state: HouseHelperState }> = [];
+    for (const row of rows) {
+      try {
+        const def = HouseHelperDefinition.safeParse(JSON.parse(row.definition_json));
+        const st = HouseHelperState.safeParse(JSON.parse(row.state_json));
+        if (def.success && st.success) out.push({ definition: def.data, state: st.data });
+      } catch {
+        // Skip corrupted row.
+      }
+    }
+    return out;
+  }
+
+  saveHelper(definition: HouseHelperDefinition, state: HouseHelperState): void {
+    this.#db
+      .prepare(
+        `INSERT INTO automation_helpers (id, definition_json, state_json, changed_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           definition_json = excluded.definition_json,
+           state_json = excluded.state_json,
+           changed_at = excluded.changed_at,
+           updated_at = excluded.updated_at`,
+      )
+      .run(definition.id, JSON.stringify(definition), JSON.stringify(state), state.changedAt, this.#now());
+  }
+
+  updateHelperState(helperId: string, state: HouseHelperState, changedAt: number): void {
+    this.#db
+      .prepare(
+        `UPDATE automation_helpers
+         SET state_json = ?, changed_at = ?, updated_at = ?
+         WHERE id = ? AND changed_at <= ?`,
+      )
+      .run(JSON.stringify(state), changedAt, this.#now(), helperId, changedAt);
+  }
+
+  deleteHelper(helperId: string): void {
+    this.#db.prepare('DELETE FROM automation_helpers WHERE id = ?').run(helperId);
+  }
+
+  listPendingNotices(): HouseServiceAutomationNoticeRecord[] {
+    const rows = this.#db
+      .prepare('SELECT notice_json FROM automation_pending_notices ORDER BY occurred_at ASC')
+      .all() as { notice_json: string }[];
+    const out: HouseServiceAutomationNoticeRecord[] = [];
+    for (const row of rows) {
+      try {
+        out.push(JSON.parse(row.notice_json) as HouseServiceAutomationNoticeRecord);
+      } catch {
+        // Skip corrupted row.
+      }
+    }
+    return out;
+  }
+
+  savePendingNotice(ownerKey: string, notice: HouseServiceAutomationNoticeRecord): void {
+    this.#db
+      .prepare(
+        `INSERT INTO automation_pending_notices (owner_key, notice_json, occurred_at, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(owner_key) DO UPDATE SET
+           notice_json = excluded.notice_json,
+           occurred_at = excluded.occurred_at,
+           updated_at = excluded.updated_at`,
+      )
+      .run(ownerKey, JSON.stringify(notice), notice.occurredAt, this.#now());
+  }
+
+  deletePendingNotice(ownerKey: string): boolean {
+    const res = this.#db
+      .prepare('DELETE FROM automation_pending_notices WHERE owner_key = ?')
+      .run(ownerKey);
+    return Number(res.changes) > 0;
+  }
+
+  loadScheduleAnchors(): Record<string, number> {
+    const rows = this.#db
+      .prepare('SELECT anchor_key, anchor_ms FROM automation_schedule_anchors')
+      .all() as { anchor_key: string; anchor_ms: number }[];
+    const out: Record<string, number> = {};
+    for (const row of rows) out[row.anchor_key] = row.anchor_ms;
+    return out;
+  }
+
+  saveScheduleAnchor(anchorKey: string, anchorMs: number): void {
+    this.#db
+      .prepare(
+        `INSERT INTO automation_schedule_anchors (anchor_key, anchor_ms, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(anchor_key) DO UPDATE SET
+           anchor_ms = excluded.anchor_ms,
+           updated_at = excluded.updated_at`,
+      )
+      .run(anchorKey, anchorMs, this.#now());
+  }
+
+  saveAutomationRun(record: HouseServiceAutomationRunRecord, synced = false): void {
+    this.#db
+      .prepare(
+        `INSERT INTO automation_runs (run_id, automation_id, sequence_id, revision, run_json, started_at, synced)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(run_id) DO UPDATE SET
+           revision = excluded.revision,
+           run_json = excluded.run_json,
+           synced = CASE WHEN automation_runs.synced = 1 AND excluded.synced = 1 THEN 1 ELSE excluded.synced END`,
+      )
+      .run(
+        record.runId,
+        record.automationId,
+        record.sequenceId,
+        record.revision,
+        JSON.stringify(record),
+        record.startedAt,
+        synced ? 1 : 0,
+      );
+  }
+
+  listUnsyncedAutomationRuns(): HouseServiceAutomationRunRecord[] {
+    const rows = this.#db
+      .prepare('SELECT run_json FROM automation_runs WHERE synced = 0 ORDER BY started_at ASC LIMIT 200')
+      .all() as { run_json: string }[];
+    const out: HouseServiceAutomationRunRecord[] = [];
+    for (const row of rows) {
+      try {
+        const parsed = HouseServiceAutomationRunRecord.safeParse(JSON.parse(row.run_json));
+        if (parsed.success) out.push(parsed.data);
+      } catch {
+        // Skip corrupted row.
+      }
+    }
+    return out;
+  }
+
+  markAutomationRunsSynced(runIds: readonly string[]): number {
+    if (runIds.length === 0) return 0;
+    let acked = 0;
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      const stmt = this.#db.prepare('UPDATE automation_runs SET synced = 1 WHERE run_id = ?');
+      for (const id of runIds) {
+        const res = stmt.run(id);
+        acked += Number(res.changes);
+      }
+      // Keep bounded synced history so SQLite cannot grow unbounded.
+      this.#db
+        .prepare(
+          `DELETE FROM automation_runs
+           WHERE synced = 1 AND run_id NOT IN (
+             SELECT run_id FROM automation_runs WHERE synced = 1 ORDER BY started_at DESC LIMIT ?
+           )`,
+        )
+        .run(MAX_STORED_SYNCED_RUNS);
+      this.#db.exec('COMMIT');
+    } catch (err) {
+      this.#db.exec('ROLLBACK');
+      throw err;
+    }
+    return acked;
+  }
+
+  getAutomationSpot(): HouseSpot | null {
+    const raw = this.#getMeta(META_AUTO_SPOT);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as HouseSpot;
+    } catch {
+      return null;
+    }
+  }
+
+  setAutomationSpot(spot: HouseSpot | null): void {
+    if (spot) this.#setMeta(META_AUTO_SPOT, JSON.stringify(spot));
+    else this.#deleteMeta(META_AUTO_SPOT);
+  }
+
+  getAutomationPresence(): Record<string, HousePresenceState> {
+    const raw = this.#getMeta(META_AUTO_PRESENCE);
+    if (!raw) return {};
+    try {
+      return JSON.parse(raw) as Record<string, HousePresenceState>;
+    } catch {
+      return {};
+    }
+  }
+
+  setAutomationPresence(presence: Readonly<Record<string, HousePresenceState>>): void {
+    this.#setMeta(META_AUTO_PRESENCE, JSON.stringify(presence));
+  }
+
+  getAutomationClimateLimits(): { limits: HouseClimateLimits | null; tempUnit: HouseTempUnit } {
+    const raw = this.#getMeta(META_AUTO_CLIMATE);
+    if (!raw) return { limits: null, tempUnit: 'C' };
+    try {
+      const parsed = JSON.parse(raw) as { limits?: HouseClimateLimits | null; tempUnit?: HouseTempUnit };
+      return { limits: parsed.limits ?? null, tempUnit: parsed.tempUnit ?? 'C' };
+    } catch {
+      return { limits: null, tempUnit: 'C' };
+    }
+  }
+
+  setAutomationClimateLimits(limits: HouseClimateLimits | null, tempUnit: HouseTempUnit = 'C'): void {
+    this.#setMeta(META_AUTO_CLIMATE, JSON.stringify({ limits, tempUnit }));
+  }
+
+  getAutomationAlarmFiringStartedAt(): number | null {
+    const raw = this.#getMeta(META_AUTO_ALARM_FIRING);
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+
+  setAutomationAlarmFiringStartedAt(at: number | null): void {
+    if (at === null) this.#deleteMeta(META_AUTO_ALARM_FIRING);
+    else this.#setMeta(META_AUTO_ALARM_FIRING, String(at));
+  }
+
+  getAutomationLastActiveAt(): number | null {
+    const raw = this.#getMeta(META_AUTO_LAST_ACTIVE);
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+
+  setAutomationLastActiveAt(at: number): void {
+    this.#setMeta(META_AUTO_LAST_ACTIVE, String(at));
   }
 
   // -------------------------------------------------------------------------------------------------------------

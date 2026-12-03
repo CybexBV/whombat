@@ -343,7 +343,7 @@ describe('HouseHost and HouseSocketServer', () => {
         v: 1,
         ready: true,
         paused: false,
-        storeVersion: 1,
+        storeVersion: 2,
         storeFloor: 1,
       });
     }

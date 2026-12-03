@@ -93,7 +93,20 @@ export class HouseSocketServer {
 
     let chain = Promise.resolve();
     const cleanup = () => {
+      const wasAuth = peer.authenticated;
       this.#peers.delete(peer);
+      if (wasAuth) {
+        let hasOtherAuth = false;
+        for (const p of this.#peers) {
+          if (p.authenticated && !p.socket.destroyed) {
+            hasOtherAuth = true;
+            break;
+          }
+        }
+        if (!hasOtherAuth) {
+          this.#host.onServerDisconnected();
+        }
+      }
     };
     socket.on('close', cleanup);
     socket.on('error', cleanup);
@@ -193,6 +206,7 @@ export class HouseSocketServer {
       if (req.params.localAddress !== undefined) {
         await this.#host.setLocalAddress(req.params.localAddress);
       }
+      this.#host.onServerHello(Boolean(req.params.syncAutomations));
       this.#sendOk(peer, req.id, {
         v: peer.version,
         ready: this.#host.ready,
@@ -265,6 +279,24 @@ export class HouseSocketServer {
         return { paused: await this.#host.setPaused(req.params.paused) };
       case 'network':
         return { localAddress: await this.#host.setLocalAddress(req.params.localAddress) };
+      case 'automations.sync':
+        return this.#host.syncAutomations(req.params);
+      case 'automations.upsert':
+        return this.#host.upsertAutomation(req.params);
+      case 'automations.remove':
+        return this.#host.removeAutomation(req.params);
+      case 'automations.presence':
+        return this.#host.updateAutomationPresence(req.params);
+      case 'automations.spot':
+        return this.#host.updateAutomationSpot(req.params);
+      case 'automations.helper':
+        return this.#host.updateAutomationHelper(req.params);
+      case 'automations.runNow':
+        return this.#host.runAutomationNow(req.params);
+      case 'automations.ackRuns':
+        return this.#host.ackAutomationRuns(req.params);
+      case 'automations.ackNotices':
+        return this.#host.ackAutomationNotices(req.params);
     }
   }
 

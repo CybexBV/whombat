@@ -7,9 +7,24 @@ import type {
   HouseActionCommand,
   HouseCapabilityKind,
   HouseCapabilityState,
+  HouseEngineTimers,
   HouseIntegrationId,
   HouseNativeFound,
   HouseServiceActResult,
+  HouseServiceAutomationsAckNoticesParams,
+  HouseServiceAutomationsAckRunsParams,
+  HouseServiceAutomationsHelperParams,
+  HouseServiceAutomationsHelperResult,
+  HouseServiceAutomationsPresenceParams,
+  HouseServiceAutomationsRemoveParams,
+  HouseServiceAutomationsRemoveResult,
+  HouseServiceAutomationsRunNowParams,
+  HouseServiceAutomationsRunNowResult,
+  HouseServiceAutomationsSpotParams,
+  HouseServiceAutomationsSyncParams,
+  HouseServiceAutomationsSyncResult,
+  HouseServiceAutomationsUpsertParams,
+  HouseServiceAutomationsUpsertResult,
   HouseServiceDevicesResult,
   HouseServiceExportResult,
   HouseServiceInstanceDevices,
@@ -22,6 +37,7 @@ import type {
   HouseSetupTurn,
   HouseSourceDownReason,
 } from '@whombat/core';
+import { HouseServiceAutomations } from '../automations/runner.js';
 import type {
   AnyIntegration,
   InstanceEvents,
@@ -90,6 +106,8 @@ export interface HouseHostOptions {
   removeTimeoutMs?: number;
   /** Injectable serial device/bridge hooks for tests. */
   serial?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
+  /** Injectable timers for the native automation engine (tests). */
+  automationTimers?: HouseEngineTimers;
 }
 
 interface InstanceRuntime {
@@ -148,6 +166,7 @@ export class HouseHost {
   readonly #serialOptions?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
   readonly #mdns = new MdnsResponder();
   readonly #ssdp: SsdpSearcher;
+  readonly #automations: HouseServiceAutomations;
 
   #localAddress: string | null;
   #paused: boolean;
@@ -186,6 +205,24 @@ export class HouseHost {
     for (const stored of this.store.listInstances()) {
       this.#hydrateRuntime(stored);
     }
+
+    this.#automations = new HouseServiceAutomations({
+      store: this.store,
+      act: (params) => this.act(params),
+      getNativeState: (instanceId, deviceKey, capabilityKey) => {
+        const rt = this.#runtimes.get(instanceId);
+        if (!rt) return null;
+        return rt.instance?.stateOf(deviceKey, capabilityKey) ?? rt.states.get(deviceKey)?.get(capabilityKey) ?? null;
+      },
+      emitPush: (push) => this.#emitPush(push),
+      now: this.#now,
+      ...(options.automationTimers ? { timers: options.automationTimers } : {}),
+      log: this.#log,
+    });
+  }
+
+  get automations(): HouseServiceAutomations {
+    return this.#automations;
   }
 
   get paused(): boolean {
@@ -424,6 +461,7 @@ export class HouseHost {
     }
     const enabled = [...this.#runtimes.values()].filter((rt) => rt.stored.enabled);
     await Promise.allSettled(enabled.map((rt) => this.#startRuntime(rt)));
+    await this.#automations.start();
   }
 
   /**
@@ -438,11 +476,13 @@ export class HouseHost {
 
     if (paused && !prev) {
       this.#log.info('house service paused');
+      await this.#automations.stop();
       await Promise.allSettled([...this.#runtimes.values()].map((rt) => this.#stopRuntime(rt, true)));
     } else if (!paused && prev && this.#started) {
       this.#log.info('house service resumed');
       const enabled = [...this.#runtimes.values()].filter((rt) => rt.stored.enabled);
       await Promise.allSettled(enabled.map((rt) => this.#startRuntime(rt)));
+      await this.#automations.start();
     }
     return this.#paused;
   }
@@ -528,6 +568,7 @@ export class HouseHost {
       },
       event: (deviceKey, capabilityKey, ev) => {
         if (rt.generation !== gen || this.#closed) return;
+        this.#automations.onNativeDeviceEvent(rt.stored.id, deviceKey, capabilityKey, ev.kind, ev.at);
         this.#emitPush({
           kind: 'push',
           event: 'event',
@@ -674,6 +715,7 @@ export class HouseHost {
     }
     capMap.set(capabilityKey, stamped);
     this.store.saveCapabilityState(rt.stored.id, deviceKey, capabilityKey, stamped);
+    this.#automations.onNativeStateChanged(rt.stored.id, deviceKey, capabilityKey, stamped);
     this.#emitPush({
       kind: 'push',
       event: 'state_changed',
@@ -1410,10 +1452,63 @@ export class HouseHost {
     }
   }
 
+  onServerHello(syncAutomations: boolean): void {
+    this.#automations.onServerHello(syncAutomations);
+  }
+
+  onServerDisconnected(): void {
+    this.#automations.onServerDisconnected();
+  }
+
+  syncAutomations(params: HouseServiceAutomationsSyncParams): Promise<HouseServiceAutomationsSyncResult> {
+    return this.#automations.sync(params);
+  }
+
+  upsertAutomation(
+    params: HouseServiceAutomationsUpsertParams,
+  ): Promise<HouseServiceAutomationsUpsertResult> {
+    return this.#automations.upsert(params);
+  }
+
+  removeAutomation(
+    params: HouseServiceAutomationsRemoveParams,
+  ): Promise<HouseServiceAutomationsRemoveResult> {
+    return this.#automations.remove(params);
+  }
+
+  updateAutomationPresence(params: HouseServiceAutomationsPresenceParams): { applied: boolean } {
+    return this.#automations.updatePresence(params);
+  }
+
+  updateAutomationSpot(params: HouseServiceAutomationsSpotParams): { applied: boolean } {
+    return this.#automations.updateSpot(params);
+  }
+
+  updateAutomationHelper(
+    params: HouseServiceAutomationsHelperParams,
+  ): Promise<HouseServiceAutomationsHelperResult> {
+    return this.#automations.applyRemoteHelper(params);
+  }
+
+  runAutomationNow(
+    params: HouseServiceAutomationsRunNowParams,
+  ): Promise<HouseServiceAutomationsRunNowResult> {
+    return this.#automations.runNow(params);
+  }
+
+  ackAutomationRuns(params: HouseServiceAutomationsAckRunsParams): { acked: number } {
+    return this.#automations.ackRuns(params);
+  }
+
+  ackAutomationNotices(params: HouseServiceAutomationsAckNoticesParams): { acked: number } {
+    return this.#automations.ackNotices(params);
+  }
+
   async stop(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
     this.#ready = false;
+    await this.#automations.stop();
     for (const active of this.#setups.values()) {
       active.controller.abort();
       this.#cleanupStagingDir(active.stagingDataDir);

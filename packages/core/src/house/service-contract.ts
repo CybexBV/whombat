@@ -494,13 +494,18 @@ export type HouseServiceAutomationsRunNowResult = z.infer<typeof HouseServiceAut
 export const HouseServiceAutomationsAckRunsParams = z.object({
   runIds: z.array(z.string().min(1).max(80)).max(200),
 });
+export type HouseServiceAutomationsAckRunsParams = z.infer<typeof HouseServiceAutomationsAckRunsParams>;
 export const HouseServiceAutomationsAckResult = z.object({
   acked: z.number().int().min(0),
 });
+export type HouseServiceAutomationsAckResult = z.infer<typeof HouseServiceAutomationsAckResult>;
 
 export const HouseServiceAutomationsAckNoticesParams = z.object({
   ownerKeys: z.array(z.string().min(1).max(120)).max(200),
 });
+export type HouseServiceAutomationsAckNoticesParams = z.infer<
+  typeof HouseServiceAutomationsAckNoticesParams
+>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Wire frames: Requests, Responses, and Pushes

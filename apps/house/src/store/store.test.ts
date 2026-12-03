@@ -78,7 +78,7 @@ describe('HouseStore (node:sqlite)', () => {
     const store = new HouseStore({ stateDir: dir, sealingKey: key });
     expect(store.storeVersion).toBe(HOUSE_STORE_VERSION);
     expect(store.storeFloor).toBe(HOUSE_STORE_FLOOR);
-    expect(store.appliedMigrations).toEqual(['0001_initial']);
+    expect(store.appliedMigrations).toEqual(['0001_initial', '0002_automations']);
 
     // Bind service token on first hello; keep only its SHA-256 hash.
     const token = `whh_${'a'.repeat(40)}`;
@@ -150,16 +150,17 @@ describe('HouseStore (node:sqlite)', () => {
     reopened.close();
 
     // Opening a store migrated with a higher floor than this binary refuses cleanly.
+    const nextVersion = HOUSE_STORE_VERSION + 1;
     const futureStore = new HouseStore({
       stateDir: dir,
       sealingKey: key,
       migrations: [
         ...STORE_MIGRATIONS,
-        { version: 2, name: '0002_future_breaking', floor: 2, sql: 'SELECT 1;' },
+        { version: nextVersion, name: '0003_future_breaking', floor: nextVersion, sql: 'SELECT 1;' },
       ],
     });
-    expect(futureStore.storeVersion).toBe(2);
-    expect(futureStore.storeFloor).toBe(2);
+    expect(futureStore.storeVersion).toBe(nextVersion);
+    expect(futureStore.storeFloor).toBe(nextVersion);
     futureStore.close();
 
     expect(() => new HouseStore({ stateDir: dir, sealingKey: key })).toThrow(IncompatibleStoreError);
