@@ -12,6 +12,7 @@ import {
   FIND_MY_SCHEMA,
   HELPDESK_AUTOMATIONS_LATER,
   HELPDESK_SCHEMA,
+  HOUSE_MOVING_SCHEMA,
   HOUSE_SERVICE_SCHEMA,
   laterWords,
   MAIL_AUTOMATIONS_LATER,
@@ -24,8 +25,10 @@ import {
   schemaKnowsDirect,
   schemaKnowsFinanceRoles,
   schemaKnowsFindMy,
+  schemaKnowsHouseMoving,
   schemaKnowsHelpdesk,
   schemaKnowsHouseService,
+  usesHouse,
   schemaKnowsThings,
   THING_AUTOMATIONS_LATER,
   THING_SCHEMA,
@@ -468,5 +471,55 @@ describe('Whombat House native service gate', () => {
     expect(
       await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).houseServiceReady(),
     ).toBe(true);
+  });
+});
+
+describe('automations on a device moved into House', () => {
+  const production = { NODE_ENV: 'production' as const, WHOMBAT_RELEASE_ID: NEXT };
+  const update = facts({
+    current: NEXT,
+    lastUpdate: { release: NEXT, from: ME, at: '2026-12-04T06:00:00Z' },
+  });
+  const gate = (schema: string | null) => {
+    const g = new NewerAutomationsGate(production, releases([ME]).lookup, async () => schema);
+    g.follow(() => update);
+    return g;
+  };
+  const moved = {
+    triggers: [
+      {
+        kind: 'house',
+        trigger: { kind: 'state', deviceId: 'hdv_lamp01', capabilityId: 'hcp_lamp01', to: 'on' },
+      },
+    ],
+    steps: [],
+  };
+
+  it('are newer definitions and runs', () => {
+    expect(usesHouse(moved)).toBe(true);
+    expect(usesHouse({ triggers: [{ kind: 'manual' }], steps: [{ kind: 'house' }] })).toBe(true);
+    expect(usesHouse({ triggers: [{ kind: 'manual' }], steps: [] })).toBe(false);
+    expect(newerDefinition(moved)).toBe(true);
+    expect(newerRun({ trigger: { kind: 'house' }, definition: { triggers: [], steps: [] } })).toBe(true);
+  });
+
+  it('wait until the release a box would go back to recorded HOUSE_MOVING_SCHEMA', async () => {
+    expect(HOUSE_MOVING_SCHEMA).toBe('0088_house_moving');
+    expect(schemaKnowsHouseMoving(HOUSE_SERVICE_SCHEMA)).toBe(false);
+    expect(schemaKnowsHouseMoving(null)).toBe(false);
+    expect(schemaKnowsHouseMoving('0089_later')).toBe(true);
+    // A release that knows automations acting without AI, but not House ones, holds them.
+    const before = gate(HOUSE_SERVICE_SCHEMA);
+    expect(await before.directReady()).toBe(true);
+    expect(await before.houseMovingReady()).toBe(false);
+    expect(await before.holds(moved)).toBe(true);
+    expect(await before.holdsRun({ trigger: { kind: 'house' }, definition: moved })).toBe(true);
+    const after = gate(HOUSE_MOVING_SCHEMA);
+    expect(await after.houseMovingReady()).toBe(true);
+    expect(await after.holds(moved)).toBe(false);
+    expect(await after.holdsRun({ trigger: { kind: 'house' }, definition: moved })).toBe(false);
+    expect(await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).houseMovingReady()).toBe(
+      true,
+    );
   });
 });
