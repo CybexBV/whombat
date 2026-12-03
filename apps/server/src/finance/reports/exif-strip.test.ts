@@ -304,6 +304,7 @@ describe('exif-strip', () => {
     vp8x[0] = 0x08;
     const body = Buffer.concat([
       riffChunk('VP8X', vp8x),
+      riffChunk('VP8 ', Buffer.from([0x30, 0x01, 0x00, 0x9d, 0x01, 0x2a, 0x04, 0x00, 0x04, 0x00])),
       riffChunk('EXIF', Buffer.from('Exif\0\0MM\0*\0\0\0\x08VP8X-BIG-GPS', 'latin1')),
     ]);
     const riff = Buffer.alloc(12);
@@ -363,13 +364,39 @@ describe('exif-strip', () => {
 
   it('leaves out photos it can’t clean, before their entry starts', async () => {
     const tiff = Buffer.concat([Buffer.from('II*\0\x08\0\0\0', 'latin1'), Buffer.from('TIFF-GPS')]);
+    const bigTiff = Buffer.concat([Buffer.from('II+\0\x08\0\0\0', 'latin1'), Buffer.from('BIGTIFF-GPS')]);
+    const dng = Buffer.concat([Buffer.from('MM\0*\0\0\0\x08', 'latin1'), Buffer.from('DNG-GPS')]);
+    const orf = Buffer.concat([Buffer.from('IIRO\x08\0\0\0', 'latin1'), Buffer.from('ORF-GPS')]);
+    const rw2 = Buffer.concat([Buffer.from('IIU\0\x08\0\0\0', 'latin1'), Buffer.from('RW2-GPS')]);
+    const cr3 = box('ftyp', Buffer.concat([Buffer.from('crx '), u32(1), Buffer.from('crx '), Buffer.from('isom')]));
+    const unlistedFtyp = box('ftyp', Buffer.concat([Buffer.from('mif9'), u32(0), Buffer.from('mif9')]));
     const broken = Buffer.concat([makeJpeg(4, 4).subarray(0, 2), Buffer.from('not a segment')]);
     const byReference = makeHeif('heic', 'REF-GPS', 'REF-XMP', 2).file;
+    // WebP with RIFF size < 4 and WebP without any image chunk (VP8 /VP8L/ANMF).
+    const shortWebp = Buffer.from('RIFF\x00\x00\x00\x00WEBPextra', 'latin1');
+    const noImageWebpBody = Buffer.concat([
+      riffChunk('VP8X', Buffer.alloc(10)),
+      riffChunk('EXIF', Buffer.from('Exif\0\0GPS', 'latin1')),
+    ]);
+    const noImageWebp = Buffer.concat([
+      Buffer.from('RIFF', 'latin1'),
+      Buffer.from(new Uint32Array([4 + noImageWebpBody.length]).buffer),
+      Buffer.from('WEBP', 'latin1'),
+      noImageWebpBody,
+    ]);
     for (const [label, bytes, mediaType] of [
       ['tiff', tiff, 'application/octet-stream'],
+      ['bigtiff without type', bigTiff, ''],
+      ['dng without type', dng, ''],
+      ['olympus orf without type', orf, 'application/octet-stream'],
+      ['panasonic rw2 without type', rw2, ''],
+      ['canon cr3 without type', cr3, 'application/octet-stream'],
+      ['unlisted ftyp brand without type', unlistedFtyp, ''],
       ['gif', GIF, 'image/gif'],
       ['broken jpeg', broken, 'image/jpeg'],
       ['heic by reference', byReference, 'image/heic'],
+      ['webp riff size < 4', shortWebp, 'image/webp'],
+      ['webp without image chunk', noImageWebp, 'image/webp'],
       ['unknown image', Buffer.from('????'), 'image/x-unknown'],
     ] as const) {
       const copy = await preparePackageCopy(mediaType, async () => [bytes]);
@@ -378,6 +405,101 @@ describe('exif-strip', () => {
     await expect(
       collect(streamForPackage('image/tiff', async () => [tiff], { stripped: false })),
     ).rejects.toThrow(CannotClean);
+  });
+
+  it('fails closed on HEIC/AVIF boxes, items, data references and versions that can carry metadata', async () => {
+    const ftyp = box('ftyp', Buffer.concat([Buffer.from('heic'), u32(0), Buffer.from('mif1'), Buffer.from('heic')]));
+    const hdlr = fullBox('hdlr', 0, Buffer.concat([u32(0), Buffer.from('pict'), Buffer.alloc(13)]));
+    const pitm = fullBox('pitm', 0, u16(1));
+    const infe = (id: number, type: string, extra = '', version = 2) =>
+      fullBox('infe', version, Buffer.concat([version === 3 ? u32(id) : u16(id), u16(0), Buffer.from(type), Buffer.from(`\0${extra}`)]));
+    const ilocOne = (dataRef = 0, version = 1) =>
+      fullBox(
+        'iloc',
+        version,
+        Buffer.concat([
+          Buffer.from([0x44, 0x00]),
+          version < 2 ? u16(1) : u32(1),
+          version < 2 ? u16(1) : u32(1),
+          ...(version >= 1 ? [u16(0)] : []),
+          u16(dataRef),
+          u16(1),
+          u32(0),
+          u32(8),
+        ]),
+      );
+    const build = (metaChildren: Buffer[], topExtra: Buffer[] = [], metaVersion = 0) =>
+      Buffer.concat([ftyp, fullBox('meta', metaVersion, Buffer.concat(metaChildren)), box('mdat', Buffer.alloc(32)), ...topExtra]);
+
+    const okIinf = fullBox('iinf', 0, Buffer.concat([u16(1), infe(1, 'hvc1')]));
+    const exifIinf = fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'Exif')]));
+    const exifDref1Iloc = fullBox(
+      'iloc',
+      1,
+      Buffer.concat([
+        Buffer.from([0x44, 0x00]),
+        u16(2),
+        u16(1),
+        u16(0),
+        u16(0),
+        u16(1),
+        u32(0),
+        u32(8),
+        u16(2),
+        u16(0),
+        u16(1), // dataReference = 1 (self-contained dref)
+        u16(1),
+        u32(8),
+        u32(16),
+      ]),
+    );
+    // Final top-level uuid box whose size field is 0 (extends to EOF) carrying XMP GPS.
+    const eofUuid = Buffer.concat([
+      u32(0),
+      Buffer.from('uuid', 'latin1'),
+      Buffer.alloc(16, 0xab),
+      Buffer.from('<x:xmpmeta>EOF-UUID-GPS</x:xmpmeta>'),
+    ]);
+
+    const cases: [string, Buffer][] = [
+      ['iloc dataReference != 0 on Exif', build([hdlr, pitm, exifIinf, exifDref1Iloc])],
+      ['iloc dataReference != 0 on image', build([hdlr, pitm, okIinf, ilocOne(1)])],
+      ['xml inside meta', build([hdlr, pitm, okIinf, ilocOne(), fullBox('xml ', 0, Buffer.from('<gps/>'))])],
+      ['bxml inside meta', build([hdlr, pitm, okIinf, ilocOne(), fullBox('bxml', 0, Buffer.from([1, 2]))])],
+      ['uuid inside meta', build([hdlr, pitm, okIinf, ilocOne(), box('uuid', Buffer.alloc(24))])],
+      ['udta inside meta', build([hdlr, pitm, okIinf, ilocOne(), box('udta', Buffer.from('GPS'))])],
+      ['top-level udta', build([hdlr, pitm, okIinf, ilocOne()], [box('udta', Buffer.from('©xyz+52.3+4.9'))])],
+      ['final uuid box of size 0', Buffer.concat([makeHeif('heic', 'A', 'B').file, eofUuid])],
+      [
+        'non-image mime item (application/xml)',
+        build([hdlr, pitm, fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'mime', 'application/xml\0')])), ilocOne()]),
+      ],
+      [
+        'non-image mime item (text/xml)',
+        build([hdlr, pitm, fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'mime', 'text/xml\0')])), ilocOne()]),
+      ],
+      [
+        'uri item',
+        build([hdlr, pitm, fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'uri ', 'urn:xmp\0')])), ilocOne()]),
+      ],
+      ['unknown meta version', build([hdlr, pitm, okIinf, ilocOne()], [], 1)],
+      ['unknown iinf version', build([hdlr, pitm, fullBox('iinf', 2, Buffer.concat([u32(1), infe(1, 'hvc1')])), ilocOne()])],
+      ['unknown infe version', build([hdlr, pitm, fullBox('iinf', 0, Buffer.concat([u16(1), infe(1, 'hvc1', '', 4)])), ilocOne()])],
+      ['unknown iloc version', build([hdlr, pitm, okIinf, ilocOne(0, 3)])],
+      ['unknown pitm version', build([hdlr, fullBox('pitm', 2, u16(1)), okIinf, ilocOne()])],
+      ['unknown hdlr version', build([fullBox('hdlr', 1, Buffer.alloc(17)), pitm, okIinf, ilocOne()])],
+    ];
+
+    for (const [label, bytes] of cases) {
+      const copy = await preparePackageCopy('image/heic', async () => [bytes]);
+      expect(copy, label).toEqual({ ok: false, reason: 'photo_metadata' });
+    }
+
+    // An image/* mime item (no Exif/XMP) is allowed.
+    const imageMimeIinf = fullBox('iinf', 0, Buffer.concat([u16(2), infe(1, 'hvc1'), infe(2, 'mime', 'image/png\0')]));
+    const allowed = await preparePackageCopy('image/heic', async () => [build([hdlr, pitm, imageMimeIinf, ilocOne()])]);
+    expect(allowed.ok).toBe(true);
+    if (allowed.ok) await allowed.close();
   });
 
   it('opens a file before its entry: missing is left out, a plain file is read once, a photo twice', async () => {

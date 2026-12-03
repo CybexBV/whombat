@@ -76,10 +76,22 @@ export function fileKindOf(head: Buffer, mediaType: string): FileKind {
   if (startsWith(head, [...PNG_SIG])) return 'png';
   if (head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP') return 'webp';
   if (isHeif(head)) return 'heif';
+  const base = mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
+  // Any other ISO-BMFF `ftyp` container (e.g. an unlisted HEIF brand or Canon CR3 raw) fails closed unless it is video/audio.
+  if (head.length >= 12 && head.toString('latin1', 4, 8) === 'ftyp') {
+    if (!base.startsWith('video/') && !base.startsWith('audio/')) return 'uncleanable';
+  }
   const ascii = head.toString('latin1', 0, 12);
   if (
     ascii.startsWith('II*\0') ||
     ascii.startsWith('MM\0*') ||
+    ascii.startsWith('II+\0') ||
+    ascii.startsWith('MM\0+') ||
+    ascii.startsWith('IIRO') ||
+    ascii.startsWith('IIRS') ||
+    ascii.startsWith('MMOR') ||
+    ascii.startsWith('IIU\0') ||
+    head.toString('latin1', 0, 16) === 'FUJIFILMCCD-RAW ' ||
     ascii.startsWith('GIF8') ||
     startsWith(head, [0x00, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20]) ||
     startsWith(head, [0xff, 0x4f, 0xff, 0x51]) ||
@@ -87,7 +99,6 @@ export function fileKindOf(head: Buffer, mediaType: string): FileKind {
     ascii.startsWith('\0\0\0\x0cJXL ')
   )
     return 'uncleanable';
-  const base = mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
   // A bitmap, an icon or a drawing carries no camera metadata.
   if (base === 'image/bmp' || base === 'image/x-icon' || base === 'image/svg+xml') return 'plain';
   if (base.startsWith('image/')) return 'uncleanable';
@@ -368,7 +379,9 @@ async function* webpChunks(reader: ChunkReader): AsyncGenerator<WebpChunk, void>
   const riff = await reader.readExact(12);
   if (riff?.toString('latin1', 0, 4) !== 'RIFF' || riff.toString('latin1', 8, 12) !== 'WEBP')
     throw new CannotClean('Not a WebP.');
-  const end = 8 + riff.readUInt32LE(4);
+  const riffSize = riff.readUInt32LE(4);
+  if (riffSize < 4) throw new CannotClean('A WebP header shorter than WEBP.');
+  const end = 8 + riffSize;
   while (reader.position < end) {
     if (reader.position + 8 > end) throw new CannotClean('A WebP chunk header runs past the RIFF size.');
     const ch = await reader.readExact(8);
@@ -392,6 +405,7 @@ export async function planWebp(source: ByteSource): Promise<WebpPlan> {
   try {
     let riffSize = 4; // 'WEBP'
     let extended = false;
+    let hasImage = false;
     let orientation: Buffer | null = null;
     for await (const ch of webpChunks(reader)) {
       if (ch.fourcc === 'VP8X') {
@@ -405,9 +419,13 @@ export async function planWebp(source: ByteSource): Promise<WebpPlan> {
           if (orientation) riffSize += 8 + orientation.length;
         }
       } else if (WEBP_KEEP.has(ch.fourcc)) {
+        if (ch.fourcc === 'VP8 ' || ch.fourcc === 'VP8L' || ch.fourcc === 'ANMF') hasImage = true;
         riffSize += 8 + ch.padded;
       }
     }
+    if (!hasImage) throw new CannotClean('A WebP without image data.');
+    // Consume trailing bytes after the RIFF container so pass one verifies the full file length too.
+    await reader.skipBytes(Number.MAX_SAFE_INTEGER);
     return { riffSize, orientation };
   } finally {
     await reader.close();
