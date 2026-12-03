@@ -35,11 +35,12 @@ import {
   PrincipalId,
   topics,
 } from '@whombat/core';
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
+  applianceEndpoints,
   catalogConnections,
   houseCapabilities,
   houseDevices,
@@ -47,6 +48,7 @@ import {
   houseGroups,
   housePeopleMap,
   housePermissions,
+  houseRoomScreens,
   houseRooms,
   houseSources,
   houses,
@@ -61,6 +63,7 @@ import {
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
+import { announceRevocation, type Revocation, revokeEndpointIn } from '../managed/trust';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { houseSyncAlerts } from './alerts';
@@ -107,6 +110,7 @@ import {
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
 import { housePresenceSet } from './presence';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
+import { HOUSE_ROOM_SCREEN_COMMANDS } from './room-screens';
 import { houseServiceFor } from './service';
 import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer } from './visibility';
 
@@ -381,6 +385,40 @@ export const houseRemove = defineCommand({
       .filter((p) => normalizeHousePermissions(p.permissions).see)
       .map((p) => p.principalId);
 
+    // Revoke every enrolled room screen's endpoint and dedicated principal atomically before deleting House.
+    const roomScreenRows = await tx
+      .select({
+        id: houseRoomScreens.id,
+        principalId: houseRoomScreens.principalId,
+        endpointId: houseRoomScreens.endpointId,
+      })
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.houseId, house.id));
+    const revocations: Revocation[] = [];
+    if (roomScreenRows.length > 0) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('whombat/endpoints'))`);
+      for (const rs of roomScreenRows) {
+        await tx
+          .update(principals)
+          .set({ revokedAt: ctx.now })
+          .where(and(eq(principals.id, rs.principalId), isNull(principals.revokedAt)));
+        const [ep] = await tx
+          .select()
+          .from(applianceEndpoints)
+          .where(eq(applianceEndpoints.id, rs.endpointId))
+          .for('update');
+        if (ep && !ep.revokedAt) {
+          revocations.push(
+            await revokeEndpointIn(tx, ctx.services, {
+              row: ep,
+              by: { accountId: ep.accountId, endpointId: null },
+              now: ctx.now,
+            }),
+          );
+        }
+      }
+    }
+
     await tx.delete(houses).where(eq(houses.id, house.id));
     const watchThingId = houseThingId(house.id);
     await Promise.all([
@@ -417,6 +455,7 @@ export const houseRemove = defineCommand({
     const removedHouseId = house.id;
     const nextRev = house.revision + 1;
     ctx.after(async () => {
+      for (const rev of revocations) announceRevocation(services, rev);
       const svc = houseServiceFor(services);
       for (const s of sources) {
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
@@ -1155,4 +1194,5 @@ export const HOUSE_COMMANDS = [
   ...HOUSE_INVENTORY_COMMANDS,
   ...HOUSE_SCENE_COMMANDS,
   ...HOUSE_ASSISTANT_COMMANDS,
+  ...HOUSE_ROOM_SCREEN_COMMANDS,
 ];

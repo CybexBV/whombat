@@ -420,6 +420,7 @@ export * from './inventory-reads';
 export * from './presence';
 export * from './protect-engine';
 export * from './reads';
+export * from './room-screens';
 export * from './routes';
 export * from './service';
 export * from './snapshot';

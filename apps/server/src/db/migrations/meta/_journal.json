@@ -589,6 +589,13 @@
       "when": 1796340000000,
       "tag": "0083_house_presence_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796345000000,
+      "tag": "0084_house_room_screens",
+      "breakpoints": true
     }
   ]
 }

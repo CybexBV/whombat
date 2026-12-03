@@ -162,6 +162,11 @@ export const Welcome = z.object({
    * phone push, and claims on its own page (`editionHas`). Absent: `commercial` (a box before contracts 1.1).
    */
   edition: Edition.optional(),
+  /**
+   * Present on `app` sessions belonging to a display endpoint at minor 48+: `desk` for a personal desk screen,
+   * `room` for a Whombat House room screen. Absent for normal person endpoints and older boxes.
+   */
+  screenKind: z.enum(['desk', 'room']).optional(),
 });
 export type Welcome = z.infer<typeof Welcome>;
 

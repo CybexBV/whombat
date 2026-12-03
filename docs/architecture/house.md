@@ -2,7 +2,8 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today. Plan: [house/plan.md](../house/plan.md).
 Decisions and their reasons: [house.md](../decisions/house.md), [house-members.md](../decisions/house-members.md),
-[house-scenes.md](../decisions/house-scenes.md) and [house-presence-alerts.md](../decisions/house-presence-alerts.md).
+[house-scenes.md](../decisions/house-scenes.md), [house-presence-alerts.md](../decisions/house-presence-alerts.md) and
+[house-room-screens.md](../decisions/house-room-screens.md).
 
 Whombat House lets a household view and control its home from Whombat. The server's database owns what people decide
 (house, temperature unit, spot and geofence radius, groups, rooms, devices, capability ids, classes, limits, cold
@@ -17,9 +18,10 @@ state and people's coordinates never enter Postgres.
   `HouseActionErrorCode` + source-only `detail`, unambiguous `HouseNameKey` values plus optional `nameNumber` and
   `HousePhase` (`L1`–`L3`) for Whombat-named Victron devices and readings, int4-bounded `HousePosition`,
   `HouseLiveVersion`, `serverStartId`, door tile metadata, Whombat scene definitions and run outcomes, `HouseSpot`,
-  `HouseColdWatch`, presence and alert shapes, and ids) and `packages/core/src/house/` (`access.ts`, `classify.ts`,
-  `doors.ts`, `scenes.ts`, `project.ts`, `presence.ts`, `alerts.ts`) plus EN/NL copy in
-  `packages/core/src/i18n/messages/house.ts`. Every capability has its own id, availability, read-only flag,
+  `HouseColdWatch`, presence and alert shapes, room-screen shapes `HouseRoomScreen*`, and ids) and
+  `packages/core/src/house/` (`access.ts`, `classify.ts`, `doors.ts`, `scenes.ts`, `project.ts`, `presence.ts`,
+  `alerts.ts`, `room-screen.ts`) plus EN/NL copy in `packages/core/src/i18n/messages/house.ts`. Every capability has its
+  own id, availability, read-only flag,
   ranges/steps, `seenWith`
   (and optional `alsoSeenWith`) and `actedWith` rules, and door actions by kind. Door classes and `HA_SENSITIVE_WORDS`
   run before everyday defaults (including door contacts checking the room name); unmapped Home Assistant domains stay
@@ -39,7 +41,8 @@ state and people's coordinates never enter Postgres.
   `liveVersion`.
 - Contracts and session protocol (owner from session minor 42, `HOUSE_MINOR`; members and backup `house` category from
   session minor 44, `HOUSE_MEMBERS_MINOR`; scenes from session minor 46, `HOUSE_SCENES_MINOR`; presence, alerts, and
-  stills from session minor 47, `HOUSE_PRESENCE_ALERTS_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
+  stills from session minor 47, `HOUSE_PRESENCE_ALERTS_MINOR`; room screens from session minor 48,
+  `HOUSE_ROOM_SCREENS_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 46+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
   `house.scene.run`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`, `spot`, and
@@ -50,13 +53,15 @@ state and people's coordinates never enter Postgres.
   `packages/core/src/contracts/mcp-house.ts` (Dusty's six House tools: `house_overview`, `house_room`, `house_device`,
   `house_act`, `house_scene_run`, `house_door`), `packages/core/src/contracts/realtime.ts` (ephemeral `house` topic
   carrying compact diffed `house.update` and `house.reset`, both with `serverStartId`, and content-free `house.changed`
-  on a member's `me:` topic), `packages/protocol/src/session/house.ts` (ephemeral `house.watch`),
+  on a member's `me:` topic), `packages/protocol/src/session/house.ts` (ephemeral `house.watch`, owner
+  `house.roomScreens.{list,add,update,remove}`, and room-screen-only `screen.house.{state,act,image}`),
   `packages/protocol/src/session/members.ts` (eleven member House ops in `MEMBER_SESSION_OPS`, presence and stills
-  among them; none in `ADMIN_SESSION_OPS`), `operation-safety.ts` (`house.door` and `house.remove` never resent;
-  `house.act`, `house.permissions.set`, `house.scene.set`, and `house.scene.run` use receipts; `house.scene.remove` is
-  destructive; `house.watch` is ephemeral; `house.presence.set` is in `SECRET_API_OPS` with `retry: 'never'` so command
-  receipts keep no presence history), `packages/client/src/paths.ts` (`/house` in `BURROW_ROUTES`), and
-  `assistant-settings/house.ts` (all House ops excluded from Dusty's generic settings tools).
+  among them; none in `ADMIN_SESSION_OPS`), `operation-safety.ts` (`house.door`, `house.remove` and
+  `house.roomScreens.add` never resent; `house.act`, `house.permissions.set`, `house.scene.set`, `house.scene.run`, and
+  `screen.house.act` use receipts; `house.scene.remove` and `house.roomScreens.remove` are destructive; `house.watch` is
+  ephemeral; `house.presence.set` is in `SECRET_API_OPS` with `retry: 'never'` so command receipts keep no presence
+  history), `packages/client/src/paths.ts` (`/house` in `BURROW_ROUTES`), and `assistant-settings/house.ts` (all House
+  and room-screen ops excluded from Dusty's generic settings tools).
 - Shared Home Assistant live socket and typed service planner:
   - `apps/server/src/things/kinds/ha-live.ts` (`HaLivePool`, built on `ha-socket.ts` with explicit `unsubscribe_events`
     handles, late-accept unsubscribe cleanup for timed-out subscriptions, `maxPayload` close detection with send-order
@@ -134,15 +139,24 @@ state and people's coordinates never enter Postgres.
     compact diffed live updates (throttle measured from update start, trailing updates rescheduled on subscription reset
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
   - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
-    `commands-assistant.ts`, `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`, `presence.ts`,
-    `alerts.ts`, `stills.ts`, `index.ts`.
+    `commands-assistant.ts`, `room-screens.ts`, `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`,
+    `presence.ts`, `alerts.ts`, `stills.ts`, `index.ts`.
+- Desk widget bridge: `apps/server/src/desk/widgets/house-ha.ts` (wired through `desk/widgets/things.ts` and
+  `things/kinds/home/ha-controls.ts`) overlays Home Assistant desk widgets (`controls`, `home-now`, `rooms`, `cameras`,
+  and `forecast`'s current reading) from House's live snapshot and routes Home Assistant control actions (`ha-switch`,
+  `ha-cover`, `ha-temp`, `ha-lock`, `ha-alarm`, `ha-press`) through `house.act` / `house.door` whenever the connection
+  is an enabled House source.
+- Screen and client data layer: `packages/screen/src/room-screen.ts` (dependency-free TypeScript mirror of room-screen
+  shapes, `applyRoomScreenLiveUpdate`, `roomScreenWidgets`, and fixtures) and `packages/client/src/session/room-screen.ts`
+  (`RoomScreenController` plus `sessionOps` wrappers for `house.roomScreens.*` and `screen.house.*`).
 - Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migrations `0080_house`,
-  `0081_house_inventory`, `0082_house_scenes` and `0083_house_presence_alerts`: `houses` (including `spot`),
-  `house_sources` (including `excluded_entities` with timestamps), `house_groups`, `house_rooms`, `house_devices`
-  (including `name_number`), `house_capabilities` (including `phase` and `cold_watch`), `house_scenes`, `house_for_you`,
-  `house_people_map`, `house_permissions`, `house_actions` (with nullable `scene_id`), `house_inventories` (last read
-  snapshot and sealed short-lived Home Assistant admin token), `house_inventory_decisions` (owner decisions per
-  inventory part), `house_presence`, and `house_alert_events`.
+  `0081_house_inventory`, `0082_house_scenes`, `0083_house_presence_alerts` and `0084_house_room_screens`: `houses`
+  (including `spot`), `house_sources` (including `excluded_entities` with timestamps), `house_groups`, `house_rooms`,
+  `house_devices` (including `name_number`), `house_capabilities` (including `phase` and `cold_watch`), `house_scenes`,
+  `house_for_you`, `house_people_map`, `house_permissions`, `house_actions` (with nullable `scene_id`),
+  `house_inventories` (last read snapshot and sealed short-lived Home Assistant admin token),
+  `house_inventory_decisions` (owner decisions per inventory part), `house_presence`, `house_alert_events`,
+  `house_room_screens` (with `ON DELETE SET NULL` on `room_id` and `camera_device_id`), and `principals.revoked_at`.
 
 ## Discovery, mapping, and outages
 
@@ -424,3 +438,35 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   those areas' floors, or labels on the device, its entities, or its areas (which HA's `_async_search_device` omits),
   resolves friendly names from the stored inventory, and merges dependent Whombat automations (`home_state` triggers
   and `run_action` steps) and exposing Apple Home bridges.
+
+## Room screens and Home Assistant desk widgets
+
+- **Room screens**: a room screen enrolls through the 6-letter display flow (`enroll.display.request`, which records the
+  requesting app's `protocolMinor`, and `enroll.display.status`) and `house.roomScreens.add` (refusing apps below
+  `HOUSE_ROOM_SCREENS_MINOR` with `screen_update_required`) as `enrolled_via = 'display'`. The session distinguishes room
+  screens from personal desk displays by the presence of a `house_room_screens` vs `screens` row (`Welcome.screenKind`
+  reports `'room'` vs `'desk'`; a `display` endpoint with neither row fails closed, as does an older release after
+  rollback). Each screen gets its own `system: 'room_screen'` signing principal (with both `name` and `shortName` synced
+  to the screen name) bound to a room and optional camera. Room-screen sessions resolve only
+  `screen.house.{state,act,image}` (with export-stream fallback via `too_large` / `use_export_stream` for large camera
+  stills), ignore `desk_screens.locked_view`, cannot unlock or lock desk screens, and subscribe only to a read-only,
+  room-scoped `house:<burrowId>` stream whose room watch is managed automatically by the server. Only lights, everyday
+  non-door blinds, and step-verified safe scenes from `house_scenes` in that room are shown or actionable; light causes
+  are scrubbed on the screen while actions commit intent as the screen's own principal (so people see the screen in "Why
+  it's on") and settle via `smart_home` (so removing a screen mid-tap never leaves `house_actions` stuck in `pending`).
+  People, presence and house alerts never reach a room screen. Removing a screen, revoking its endpoint, or removing the
+  house atomically sets `principals.revoked_at` (blocked in `Pipeline.commit` and `Session.append`), revokes the
+  endpoint, and drops the session. Room-screen credentials and keys never enter backup files.
+- **Home Assistant desk widgets**: when a Home Assistant connection is an enabled House source, `desk/widgets/things.ts`
+  decorates its `ThingPage` via `decorateHaThingPageFromHouse` using the viewer's House permissions
+  (`houseViewerForPrincipal`, `viewerCanSeeCapability`, `viewerCanActCapability`) so `controls`, `home-now`, `rooms`,
+  `cameras`, and `weather` reflect House's live snapshot, names, hidden/technical exclusions, outages, and locked-screen
+  privacy flags (never showing Technical devices, and showing cameras only with `cameras` permission). Favourites
+  (`controls`) keeps the person's pinned items rather than replacing them with the whole house, draws door-marked pulse
+  switches/buttons as doors with a confirmed Open button, omits buttons on code-requiring locks, keeps unclassified
+  controls owner-usable, and keeps climate steppers in the capability's own unit. On writable House sources, Home
+  Assistant control buttons (`things.action` for `ha-switch`, `ha-cover`, `ha-temp`, `ha-lock`, `ha-alarm`, `ha-press`)
+  route through `house.act` or `house.door` with command-verb titles and one signed audit line per door action (devices
+  hidden in House fall back to Home Assistant's direct path from HA's own page, while gone devices are refused).
+  Read-only House sources keep Home Assistant's own working buttons for the owner on desk widgets and keep their direct
+  action path unchanged, as do non-House Home Assistant connections.

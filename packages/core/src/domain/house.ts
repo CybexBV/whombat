@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import {
+  BurrowId,
   ConnectionId,
   HouseActionId,
   HouseCapabilityId,
@@ -12,11 +13,14 @@ import {
   HouseId,
   HousePersonMapId,
   HouseRoomId,
+  HouseRoomScreenId,
   HouseSceneId,
   HouseSourceId,
   PrincipalId,
 } from '../ids.js';
 import { Cursor, Timestamp } from './common.js';
+import { DeskScreenSize } from './desk-screens.js';
+import { displayLine } from './display-text.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Permissions & Viewer
@@ -866,7 +870,6 @@ export const ProjectedHouseScene = HouseRoomSceneSummary.extend({
   actions: z.array(ProjectedHouseSceneAction),
 });
 export type ProjectedHouseScene = z.infer<typeof ProjectedHouseScene>;
-
 /** A pinned tile reference stored per person (at most 8). */
 export const HouseTileRef = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('room'), roomId: HouseRoomId }),
@@ -1005,6 +1008,28 @@ export type HouseDoorCommand = z.infer<typeof HouseDoorCommand>;
 export const HouseActionCommand = z.union([HouseEverydayAction, HouseDoorCommand]);
 export type HouseActionCommand = z.infer<typeof HouseActionCommand>;
 
+/** Subset of everyday actions a room screen may run on lights and everyday blinds in its own room. */
+export const HouseRoomScreenAction = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('toggle') }),
+  z.object({
+    kind: z.literal('turn_on'),
+    brightness: z.number().min(0).max(100).optional(),
+    colorTempK: z.number().int().min(1000).max(20000).optional(),
+    rgb: HouseRgb.optional(),
+  }),
+  z.object({ kind: z.literal('turn_off') }),
+  z.object({ kind: z.literal('set_brightness'), brightness: z.number().min(0).max(100) }),
+  z.object({ kind: z.literal('set_color_temp'), colorTempK: z.number().int().min(1000).max(20000) }),
+  z.object({ kind: z.literal('set_color'), rgb: HouseRgb }),
+  z.object({
+    kind: z.literal('set_cover'),
+    position: z.number().min(0).max(100).optional(),
+    tilt: z.number().min(0).max(100).optional(),
+    command: z.enum(['open', 'close', 'stop']).optional(),
+  }),
+]);
+export type HouseRoomScreenAction = z.infer<typeof HouseRoomScreenAction>;
+
 export const HouseActionState = z.enum(['pending', 'done', 'failed', 'not_confirmed']);
 export type HouseActionState = z.infer<typeof HouseActionState>;
 
@@ -1037,7 +1062,7 @@ export const HouseActionRecord = z.object({
   id: HouseActionId,
   houseId: HouseId,
   requestId: z.string().max(128).nullable(),
-  op: z.enum(['house.act', 'house.door', 'house.scene.run']),
+  op: z.enum(['house.act', 'house.door', 'house.scene.run', 'screen.house.act']),
   sceneId: HouseSceneId.nullable().optional(),
   actorId: PrincipalId,
   deviceId: HouseDeviceId,
@@ -1304,3 +1329,93 @@ export const HouseSnapshot = z.object({
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseSnapshot = z.infer<typeof HouseSnapshot>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Room screens
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HOUSE_ROOM_SCREENS_MAX = 16;
+
+const RoomScreenImageRef = z
+  .string()
+  .min(16)
+  .max(600)
+  .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+
+/** Owner-facing summary of an enrolled room screen. */
+export const HouseRoomScreen = z.object({
+  id: HouseRoomScreenId,
+  houseId: HouseId,
+  roomId: HouseRoomId.nullable(),
+  roomName: z.string().max(80).nullable(),
+  name: displayLine(40),
+  device: displayLine(80).nullable(),
+  cameraDeviceId: HouseDeviceId.nullable(),
+  cameraName: z.string().max(120).nullable(),
+  size: DeskScreenSize.nullable(),
+  online: z.boolean(),
+  lastSeenAt: Timestamp.nullable(),
+  createdAt: Timestamp,
+});
+export type HouseRoomScreen = z.infer<typeof HouseRoomScreen>;
+
+/** Camera option the owner may attach as an optional still on a room screen. */
+export const HouseRoomScreenCameraOption = z.object({
+  deviceId: HouseDeviceId,
+  name: z.string().min(1).max(120),
+  roomId: HouseRoomId.nullable(),
+  roomName: z.string().max(80).nullable(),
+});
+export type HouseRoomScreenCameraOption = z.infer<typeof HouseRoomScreenCameraOption>;
+
+/** Optional camera still explicitly assigned to a room screen by the owner. */
+export const HouseRoomScreenCamera = z.object({
+  deviceId: HouseDeviceId,
+  name: z.string().min(1).max(120),
+  imageRef: RoomScreenImageRef.nullable(),
+  available: z.boolean(),
+});
+export type HouseRoomScreenCamera = z.infer<typeof HouseRoomScreenCamera>;
+
+/** A safe scene shown on a room screen: every action in the scene is allowed on that room screen. */
+export const HouseRoomScreenScene = z.object({
+  id: HouseSceneId,
+  name: z.string().min(1).max(120),
+  roomId: HouseRoomId,
+  actionCount: z.number().int().min(1),
+});
+export type HouseRoomScreenScene = z.infer<typeof HouseRoomScreenScene>;
+
+/** Room-scoped read-only state returned to a room screen (`screen.house.state`). */
+export const HouseRoomScreenState = z.object({
+  screen: z.object({
+    id: HouseRoomScreenId,
+    name: displayLine(40),
+    roomId: HouseRoomId.nullable(),
+    roomName: z.string().max(80).nullable(),
+  }),
+  burrowId: BurrowId,
+  houseId: HouseId,
+  houseName: z.string().min(1).max(80),
+  serverStartId: HouseServerStartId,
+  revision: z.number().int().min(1),
+  liveVersion: HouseLiveVersion,
+  now: Timestamp,
+  timeZone: z.string().min(1).max(64),
+  room: HouseRoomSummary.nullable(),
+  devices: z.array(ProjectedHouseDevice),
+  scenes: z.array(HouseRoomScreenScene),
+  weather: HouseSummaryLine.shape.outsideWeather,
+  camera: HouseRoomScreenCamera.nullable(),
+  sourcesNotAnswering: z.array(HouseSourceNotAnswering),
+});
+export type HouseRoomScreenState = z.infer<typeof HouseRoomScreenState>;
+
+/** Outcome of `screen.house.act` for either a single room capability or a safe room scene. */
+export const HouseRoomScreenActResult = z.object({
+  outcome: HouseActionOutcome,
+  actionIds: z.array(HouseActionId).min(1),
+  errorCode: HouseActionErrorCode.nullable().optional(),
+  detail: z.string().max(300).nullable().optional(),
+});
+export type HouseRoomScreenActResult = z.infer<typeof HouseRoomScreenActResult>;

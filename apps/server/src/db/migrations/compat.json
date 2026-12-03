@@ -513,6 +513,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House presence and alerts (docs/decisions/house-presence-alerts.md): nullable houses.spot (house geofence circle, no person coordinates), nullable house_capabilities.cold_watch (freezer/fridge limit), and new tables house_presence (sharing and Home/Away state only, no coordinates) and house_alert_events (alert episode and push deduplication). The release before it reads and writes past the new columns and never touches the new tables. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0084_house_room_screens": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House room screens (docs/decisions/house-room-screens.md): nullable principals.revoked_at for immediate revocation of dedicated room-screen principals and new table house_room_screens binding a display endpoint and principal to one room. On rollback, an older release sees an enrolled_via='display' endpoint with no screens row and fails closed. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

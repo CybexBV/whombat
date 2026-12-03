@@ -18,12 +18,12 @@ import {
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { tServer } from '../i18n/catalog';
+import { isBaseHouseCapability } from './base-capabilities';
 import {
   boundSceneReceiptResults,
   HOUSE_SCENE_RECEIPT_DETAIL_MAX_BYTES,
   HOUSE_SCENE_RECEIPT_MAX_BYTES,
 } from './commands-scenes';
-import { isBaseHouseCapability } from './service';
 import { trimHouseRoomOutput, trimHouseSceneRunOutput } from './tools';
 
 function makeCap(id: string, deviceId: string, name: string): HouseCapability {

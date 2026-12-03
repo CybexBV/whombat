@@ -13,7 +13,6 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
-  classifyCapability,
   type HouseOverview,
   type HouseSnapshot,
   type HouseSummaryLine,
@@ -21,6 +20,7 @@ import {
   type HouseWatchedRoomUpdate,
   houseThingId,
   projectOverview,
+  projectRoomScreenLiveSection,
   projectWatchedRoom,
   type RealtimeEventOf,
   topics,
@@ -44,6 +44,7 @@ import { checkWatched } from '../things/quiet/defaults';
 import { thingQuiet } from '../things/quiet/store';
 import { protocolKnowsHousePresenceAlerts } from './access';
 import { registerHouseAlertPushResolver } from './alerts';
+import { isBaseHouseCapability } from './base-capabilities';
 import type { EngineHealth, HouseEngine } from './engine';
 import { type ExcludedEntityRecord, type HaCameraStillFetcher, HomeAssistantBridgeEngine } from './ha-bridge';
 import { ProtectHouseEngine, type ProtectReader, type ProtectStillFetcher } from './protect-engine';
@@ -76,95 +77,6 @@ interface SubFrameState {
 export type HouseLiveFrameTarget =
   | string
   | { sessionKey?: string; subKey: string; protocolMinor?: number; roomScreen?: boolean };
-
-const READING_CAPABILITY_KINDS = new Set(['sensor', 'binary', 'energy', 'camera']);
-
-/**
- * Decides whether a Home Assistant capability joins House's always-on base subscription set.
- * Classifies each capability the same way `snapshot.ts` does so contact sensors only subscribe
- * their contact entities (not battery, voltage, or link quality) while doors, contacts, and
- * controls on owner-marked door devices stay subscribed from startup.
- */
-export function isBaseHouseCapability(params: {
-  cap: Pick<
-    typeof houseCapabilities.$inferSelect,
-    'id' | 'kind' | 'name' | 'entityId' | 'readOnly' | 'meta'
-  > &
-    Partial<Pick<typeof houseCapabilities.$inferSelect, 'coldWatch'>>;
-  dev: Pick<
-    typeof houseDevices.$inferSelect,
-    'id' | 'engine' | 'placement' | 'deviceClass' | 'ownerSetClass'
-  >;
-  sourceReadOnly: boolean;
-  roomName: string | null;
-  insideSensorSet: ReadonlySet<string>;
-  forYouDeviceIds: ReadonlySet<string>;
-  sceneCapIds: ReadonlySet<string>;
-  /** Contacts paired with a pulse door, which show whether that door is open. */
-  pairedContactIds?: ReadonlySet<string>;
-  /** The person turned on the low-battery and device-warning alerts, so those sensors need live state too. */
-  watchBattery?: boolean;
-  watchWarning?: boolean;
-}): boolean {
-  const { cap, dev, sourceReadOnly, roomName, insideSensorSet, forYouDeviceIds, sceneCapIds } = params;
-  const classification = classifyCapability({
-    kind: cap.kind,
-    engine: dev.engine,
-    placement: dev.placement,
-    deviceClass: dev.deviceClass,
-    ownerSetClass: dev.ownerSetClass,
-    entityDeviceClass: cap.meta.deviceClass,
-    haDomain: cap.meta.haDomain,
-    name: cap.name,
-    entityId: cap.entityId,
-    roomName,
-    readOnly: cap.readOnly || sourceReadOnly,
-    needsCode: cap.meta.needsCode,
-  });
-  const isOwnerMarkedDoorControl =
-    dev.ownerSetClass && dev.deviceClass === 'door' && !READING_CAPABILITY_KINDS.has(cap.kind);
-  // House alerts read these from the start: leaks, smoke, carbon monoxide, gas, heat, a watched cold sensor, an open
-  // door or window, and the battery and warning sensors once the person turned those alerts on.
-  const dc = cap.meta.deviceClass?.toLowerCase() ?? null;
-  const isSafetySensor =
-    (cap.kind === 'binary' &&
-      (dc === 'moisture' ||
-        dc === 'water' ||
-        dc === 'leak' ||
-        dc === 'smoke' ||
-        dc === 'carbon_monoxide' ||
-        dc === 'co' ||
-        dc === 'gas' ||
-        dc === 'heat')) ||
-    (cap.kind === 'sensor' && (dc === 'carbon_monoxide' || dc === 'co')) ||
-    cap.coldWatch != null;
-  const isOpeningContact =
-    cap.kind === 'binary' && (dc === 'door' || dc === 'garage_door' || dc === 'opening');
-  const isOptionalAlertSensor =
-    (params.watchBattery === true && (cap.kind === 'sensor' || cap.kind === 'binary') && dc === 'battery') ||
-    (params.watchWarning === true &&
-      cap.kind === 'binary' &&
-      (dc === 'problem' || dc === 'safety' || dc === 'tamper'));
-
-  return (
-    cap.kind === 'light' ||
-    cap.kind === 'lock' ||
-    cap.kind === 'alarm' ||
-    classification.doorKind !== null ||
-    classification.isContact ||
-    isOwnerMarkedDoorControl ||
-    params.pairedContactIds?.has(cap.id) === true ||
-    isOpeningContact ||
-    isSafetySensor ||
-    isOptionalAlertSensor ||
-    dev.placement === 'technical' ||
-    insideSensorSet.has(cap.id) ||
-    forYouDeviceIds.has(dev.id) ||
-    sceneCapIds.has(cap.id) ||
-    cap.kind === 'climate' ||
-    (cap.kind === 'sensor' && (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity'))
-  );
-}
 
 export interface PreparedLiveFrame {
   event: RealtimeEventOf<'house.update'>;
@@ -1102,7 +1014,7 @@ export class HouseService {
     const protocolMinor = typeof target === 'string' ? undefined : target?.protocolMinor;
     const roomScreen =
       Boolean(viewer.roomScreen) || (typeof target === 'string' ? false : Boolean(target?.roomScreen));
-    const knowsV48 = protocolKnowsHousePresenceAlerts(protocolMinor);
+    const knowsPresenceAlerts = protocolKnowsHousePresenceAlerts(protocolMinor);
     if (subKey && sessionKey) this.trackSubscription(subKey, sessionKey);
 
     // Throttle counts from when this update started, not from when it finishes sending.
@@ -1127,7 +1039,7 @@ export class HouseService {
     if (!overview) return null;
 
     const rawRooms = overview.groups.flatMap((g) => g.rooms);
-    const rooms = knowsV48 ? rawRooms : rawRooms.map(({ alerts: _ra, ...roomRest }) => roomRest);
+    const rooms = knowsPresenceAlerts ? rawRooms : rawRooms.map(({ alerts: _ra, ...roomRest }) => roomRest);
     const prevRaw = subKey ? this.#subFrameState.get(subKey) : undefined;
     const prev =
       prevRaw && prevRaw.burrowId === burrowId && prevRaw.revision === overview.revision
@@ -1136,16 +1048,18 @@ export class HouseService {
 
     const doorsHash = JSON.stringify(overview.doors);
     const technicalHash = JSON.stringify(overview.technical);
-    const peopleHash = knowsV48 && overview.people !== undefined ? JSON.stringify(overview.people) : null;
-    const alertsHash = knowsV48 && overview.alerts !== undefined ? JSON.stringify(overview.alerts) : null;
+    const peopleHash =
+      knowsPresenceAlerts && overview.people !== undefined ? JSON.stringify(overview.people) : null;
+    const alertsHash =
+      knowsPresenceAlerts && overview.alerts !== undefined ? JSON.stringify(overview.alerts) : null;
     const sourcesHash = JSON.stringify(overview.sourcesNotAnswering);
 
     const includeDoors = !prev || prev.doorsHash !== doorsHash;
     const includeTechnical = !prev || prev.technicalHash !== technicalHash;
     const includePeople =
-      knowsV48 && overview.people !== undefined && (!prev || prev.peopleHash !== peopleHash);
+      knowsPresenceAlerts && overview.people !== undefined && (!prev || prev.peopleHash !== peopleHash);
     const includeAlerts =
-      knowsV48 && overview.alerts !== undefined && (!prev || prev.alertsHash !== alertsHash);
+      knowsPresenceAlerts && overview.alerts !== undefined && (!prev || prev.alertsHash !== alertsHash);
     const includeSources = !prev || prev.sourcesHash !== sourcesHash;
 
     let watchedRoom: HouseWatchedRoomUpdate | null | undefined;
@@ -1167,7 +1081,7 @@ export class HouseService {
           ? watched.devices.filter((d) => baselineHashes.get(d.id) !== nextWatchedHashes.get(d.id))
           : watched.devices;
         const includeWatchedSources = !hasBaseline || baselineSourcesHash !== nextWatchedSourcesHash;
-        const watchedRoomSummary = knowsV48
+        const watchedRoomSummary = knowsPresenceAlerts
           ? watched.room
           : (({ alerts: _ra, ...roomRest }) => roomRest)(watched.room);
         watchedRoom = {
@@ -1278,6 +1192,162 @@ export class HouseService {
     if (!prepared) return null;
     prepared.commit();
     return prepared.event;
+  }
+
+  /**
+   * Prepares a strictly room-scoped `house.update` frame for one room screen's read-only `house` subscription:
+   * carries only that room's lights, everyday non-door blinds, room temp/humidity, outside weather, and
+   * outages for sources visible on that screen. Doors, locks, alarms, other rooms, Technical, and causes are
+   * always omitted (`doors: null`, `technical: null`).
+   */
+  async prepareRoomScreenLiveFrame(
+    screen: {
+      burrowId: string;
+      roomId: string | null;
+      cameraSourceId?: string | null;
+    },
+    target?: HouseLiveFrameTarget,
+    triggerEvent?: object,
+  ): Promise<PreparedLiveFrame | null> {
+    if (this.#closed || !this.#snapshotLoader) return null;
+    const { burrowId, roomId } = screen;
+    const sessionKey = typeof target === 'string' ? target : target?.sessionKey;
+    const subKey = typeof target === 'string' ? target : target?.subKey;
+    if (subKey && sessionKey) this.trackSubscription(subKey, sessionKey);
+
+    const startedAt = this.services.clock().getTime();
+    const minSubInterval = Math.floor(this.#frameThrottleMs / 2);
+    if (subKey && minSubInterval > 0) {
+      const last = this.#subLastFrame.get(subKey) ?? 0;
+      const elapsed = startedAt - last;
+      if (last > 0 && elapsed < minSubInterval) {
+        this.#scheduleSubTrailing(subKey, burrowId, Math.max(1, minSubInterval - elapsed));
+        return null;
+      }
+    }
+
+    const snapshot = await this.#loadSharedSnapshot(burrowId, null, triggerEvent);
+    if (!snapshot || this.#closed) return null;
+
+    const extraSources = screen.cameraSourceId ? [screen.cameraSourceId] : [];
+    const section = projectRoomScreenLiveSection(snapshot, roomId, extraSources);
+    const liveVersion = snapshot.liveVersion ?? this.nextLiveVersion(burrowId);
+    const serverStartId = snapshot.serverStartId ?? this.serverStartId;
+
+    const prevRaw = subKey ? this.#subFrameState.get(subKey) : undefined;
+    const prev =
+      prevRaw && prevRaw.burrowId === burrowId && prevRaw.revision === snapshot.revision
+        ? prevRaw
+        : undefined;
+
+    const doorsHash = 'null';
+    const technicalHash = 'null';
+    const sourcesHash = JSON.stringify(section.sourcesNotAnswering);
+
+    const includeDoors = !prev || prev.doorsHash !== doorsHash;
+    const includeTechnical = !prev || prev.technicalHash !== technicalHash;
+    const includeSources = !prev || prev.sourcesHash !== sourcesHash;
+
+    let watchedRoom: HouseWatchedRoomUpdate | null | undefined;
+    let nextWatchedHashes = new Map<string, string>();
+    let nextWatchedRoomId: string | null = null;
+    let nextWatchedSourcesHash: string | null = null;
+
+    if (section.watchedRoom) {
+      nextWatchedRoomId = section.watchedRoom.room.id;
+      nextWatchedHashes = new Map(section.watchedRoom.devices.map((d) => [d.id, JSON.stringify(d)]));
+      nextWatchedSourcesHash = JSON.stringify(section.watchedRoom.sourcesNotAnswering ?? []);
+      const baselineHashes =
+        prev?.watchedRoomId === section.watchedRoom.room.id ? prev.watchedDeviceHashes : undefined;
+      const baselineSourcesHash =
+        prev?.watchedRoomId === section.watchedRoom.room.id ? prev.watchedSourcesHash : undefined;
+      const hasBaseline = baselineHashes !== undefined;
+      const changedDevices = hasBaseline
+        ? section.watchedRoom.devices.filter((d) => baselineHashes.get(d.id) !== nextWatchedHashes.get(d.id))
+        : section.watchedRoom.devices;
+      const includeWatchedSources = !hasBaseline || baselineSourcesHash !== nextWatchedSourcesHash;
+      watchedRoom = {
+        room: section.watchedRoom.room,
+        devices: changedDevices,
+        ...(includeWatchedSources ? { sourcesNotAnswering: section.sourcesNotAnswering } : {}),
+      };
+    } else if (prev?.watchedRoomId !== null && prev !== undefined) {
+      watchedRoom = null;
+    }
+
+    const nextSeq = subKey ? (this.#subSeq.get(subKey) ?? 0) + 1 : 1;
+    const frame: RealtimeEventOf<'house.update'> = {
+      type: 'house.update',
+      houseId: snapshot.houseId,
+      serverStartId,
+      seq: nextSeq,
+      revision: snapshot.revision,
+      liveVersion,
+      summary: section.summary,
+      rooms: section.rooms,
+      ...(watchedRoom !== undefined ? { watchedRoom } : {}),
+      ...(includeDoors ? { doors: null } : {}),
+      ...(includeTechnical ? { technical: null } : {}),
+      ...(includeSources ? { sourcesNotAnswering: section.sourcesNotAnswering } : {}),
+    };
+
+    let hasDeferred = false;
+    let keptCount = 0;
+    if (frame.watchedRoom && frame.watchedRoom.devices.length > 0) {
+      const candidates = frame.watchedRoom.devices;
+      frame.watchedRoom.devices = [];
+      let totalBytes = utf8ByteLength(JSON.stringify(frame));
+      const kept: typeof candidates = [];
+      const priorHashes = prev?.watchedRoomId === nextWatchedRoomId ? prev.watchedDeviceHashes : undefined;
+      for (const dev of candidates) {
+        const devJson = nextWatchedHashes.get(dev.id) ?? JSON.stringify(dev);
+        const addBytes = utf8ByteLength(devJson) + (kept.length > 0 ? 1 : 0);
+        if (totalBytes + addBytes <= HOUSE_LIVE_FRAME_MAX_BYTES) {
+          kept.push(dev);
+          totalBytes += addBytes;
+        } else {
+          hasDeferred = true;
+          const priorHash = priorHashes?.get(dev.id);
+          if (priorHash !== undefined) nextWatchedHashes.set(dev.id, priorHash);
+          else nextWatchedHashes.delete(dev.id);
+        }
+      }
+      keptCount = kept.length;
+      frame.watchedRoom.devices = kept;
+    }
+
+    const canMakeProgress = keptCount > 0 || includeDoors || includeTechnical || includeSources;
+    let committed = false;
+    return {
+      event: frame,
+      commit: () => {
+        if (committed || this.#closed) return;
+        committed = true;
+        if (subKey) {
+          this.#subSeq.set(subKey, nextSeq);
+          this.#subLastFrame.set(subKey, startedAt);
+          this.#clearSubTrailingTimer(subKey, { schedule: false });
+          this.#subFrameState.set(subKey, {
+            burrowId,
+            revision: snapshot.revision,
+            watchedRoomId: nextWatchedRoomId,
+            watchedDeviceHashes: nextWatchedHashes,
+            watchedSourcesHash: nextWatchedSourcesHash,
+            doorsHash,
+            technicalHash,
+            sourcesHash,
+            // Room screens never receive who is home or house alerts.
+            peopleHash: null,
+            alertsHash: null,
+          });
+          if (hasDeferred && canMakeProgress) {
+            this.#scheduleSubTrailing(subKey, burrowId, Math.max(1, minSubInterval));
+          }
+        } else if (hasDeferred && canMakeProgress) {
+          this.scheduleUpdate(burrowId);
+        }
+      },
+    };
   }
 
   async #onSourceStateChanged(sourceId: string): Promise<void> {

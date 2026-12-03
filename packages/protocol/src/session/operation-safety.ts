@@ -1054,6 +1054,16 @@ const TABLE = {
   'house.presence': READ,
   'house.presence.set': NEVER,
   'house.image': READ,
+
+  // Whombat House room screens (minor 48): adding consumes a one-time code; removing revokes the screen
+  // and its principal at once; room screen actions commit intent with a receipt before acting.
+  'house.roomScreens.list': READ,
+  'house.roomScreens.add': NEVER,
+  'house.roomScreens.update': RECEIPT,
+  'house.roomScreens.remove': DESTRUCTIVE,
+  'screen.house.state': READ,
+  'screen.house.act': RECEIPT,
+  'screen.house.image': READ,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */
