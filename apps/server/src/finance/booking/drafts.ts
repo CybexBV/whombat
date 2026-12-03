@@ -4,7 +4,7 @@
  * "one draft per dossier or bank line at a time" holds in one place: a newer draft for the same dossier or bank line
  * supersedes the older one. Approving and posting is the ledger's (`ledger/approve.ts`).
  */
-import { newId, type ProposalKind, type ProposalLine } from '@whombat/core';
+import { type DraftOrigin, newId, type ProposalKind, type ProposalLine } from '@whombat/core';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Tx } from '../../db/client';
 import { financeProposals } from '../../db/schema/index';
@@ -18,10 +18,109 @@ export interface DraftProposalInput {
   description: string;
   lines: ProposalLine[];
   madeBy: ProposalRow['madeBy'];
+  /** Why Finance built this bank-line draft; null on other drafts (dossiers, payroll, opening, memorials). */
+  origin?: DraftOrigin | null;
+  /**
+   * Who last set the draft's lines. When omitted, a `manual` draft takes `madeBy`, any other origin built by Finance
+   * starts as `'rule'`, and a draft without an origin takes `madeBy`.
+   */
+  linesBy?: ProposalRow['madeBy'] | null;
   dossierId?: string | null;
   bankLineId?: string | null;
   counterpartyId?: string | null;
   invoiceNumber?: string | null;
+}
+
+export type DraftAuthorship = Pick<ProposalRow, 'origin' | 'edited' | 'linesBy' | 'madeBy'>;
+
+/** Who initially set a stored draft's lines: Finance's rule for what Finance builds, the maker for a manual draft. */
+export function initialLinesBy(
+  input: Pick<DraftProposalInput, 'origin' | 'madeBy' | 'linesBy'>,
+): ProposalRow['madeBy'] | null {
+  if (input.linesBy !== undefined) return input.linesBy;
+  if (input.origin) return input.origin.kind === 'manual' ? input.madeBy : 'rule';
+  return input.madeBy;
+}
+
+/**
+ * Whether a draft is the owner's hand work: a draft with origin `manual` or `edited` whose lines were last set by the
+ * owner (`linesBy`) and whose last change of any kind was the owner's (`madeBy`). A draft from before origins were kept
+ * (`origin === null`) is never hand work, nor is a draft Finance built whose date alone was moved, nor one the
+ * assistant changed (even after a rollback where an older runtime left `linesBy` as the owner's).
+ */
+export function isHandWork(draft: DraftAuthorship): boolean {
+  return (
+    draft.origin !== null &&
+    (draft.origin.kind === 'manual' || draft.edited) &&
+    draft.linesBy === 'person' &&
+    draft.madeBy === 'person'
+  );
+}
+
+/**
+ * Whether a draft is `manual` hand work: made by hand on a bank line by the owner, with the owner still the last to set
+ * its lines and the last to change it. Only this stays exempt from approval's direction check on an open item.
+ */
+export function isManualHandWork(draft: DraftAuthorship): boolean {
+  return draft.origin?.kind === 'manual' && isHandWork(draft);
+}
+
+/**
+ * Whether a draft is still as Finance built it: not `edited` and still at version 1. Every save bumps the version, an
+ * older runtime's too, so a draft changed after a rollback is never taken for an unedited answer or fallback.
+ */
+export function isUnedited(draft: Pick<ProposalRow, 'edited' | 'version'>): boolean {
+  return !draft.edited && draft.version === 1;
+}
+
+function sameProposalLine(a: ProposalLine, b: ProposalLine): boolean {
+  return (
+    a.accountCode === b.accountCode &&
+    a.debit === b.debit &&
+    a.credit === b.credit &&
+    a.description === b.description &&
+    a.vatCode === b.vatCode &&
+    a.vatRate === b.vatRate &&
+    a.vatBase === b.vatBase &&
+    a.sourceCurrency === b.sourceCurrency &&
+    a.sourceAmount === b.sourceAmount &&
+    a.fxRate === b.fxRate &&
+    a.fxSource === b.fxSource &&
+    a.counterpartyId === b.counterpartyId &&
+    a.itemRef === b.itemRef &&
+    a.documentId === b.documentId &&
+    a.bankLineId === b.bankLineId &&
+    Boolean(a.placeholder) === Boolean(b.placeholder)
+  );
+}
+
+/** Whether two stored line lists book the exact same lines. */
+export function sameProposalLines(a: readonly ProposalLine[], b: readonly ProposalLine[]): boolean {
+  return a.length === b.length && a.every((line, i) => sameProposalLine(line, b[i] as ProposalLine));
+}
+
+/**
+ * How a save through `updateProposal` updates `edited` and `linesBy`, compared before and after as stored. Changing
+ * what the draft books (lines, booking date, counterparty or invoice number) sets `edited`; `linesBy` changes only when
+ * the lines themselves change. A description change alone leaves both as they were.
+ */
+export function nextDraftAuthorship(
+  before: Pick<ProposalRow, 'entryDate' | 'counterpartyId' | 'invoiceNumber' | 'lines' | 'edited' | 'linesBy'>,
+  after: Pick<ProposalRow, 'entryDate' | 'counterpartyId' | 'invoiceNumber' | 'lines'>,
+  changer: 'person' | 'assistant',
+): { edited: boolean; linesBy: ProposalRow['madeBy'] | null; linesChanged: boolean; bookingChanged: boolean } {
+  const linesChanged = !sameProposalLines(before.lines, after.lines);
+  const bookingChanged =
+    linesChanged ||
+    after.entryDate !== before.entryDate ||
+    after.counterpartyId !== before.counterpartyId ||
+    after.invoiceNumber !== before.invoiceNumber;
+  return {
+    edited: before.edited || bookingChanged,
+    linesBy: linesChanged ? changer : before.linesBy,
+    linesChanged,
+    bookingChanged,
+  };
 }
 
 /** Stores `input` as a new draft, superseding the current draft of the same dossier or bank line. Inside a command. */
@@ -45,6 +144,9 @@ export async function storeDraftProposal(tx: Tx, input: DraftProposalInput, now:
       invoiceNumber: input.invoiceNumber ?? null,
       lines: input.lines,
       madeBy: input.madeBy,
+      origin: input.origin ?? null,
+      edited: false,
+      linesBy: initialLinesBy(input),
       createdAt: now,
       updatedAt: now,
     })

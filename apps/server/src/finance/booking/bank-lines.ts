@@ -18,7 +18,7 @@
  * The owner can also ask for a draft (`bank.act` `propose`): the same match, and the suspense account when nothing is
  * sure, for the owner to change before approving.
  */
-import { type AccountRole, newId, type ProposalLine } from '@whombat/core';
+import { type AccountRole, type DraftOrigin, newId, type ProposalLine } from '@whombat/core';
 import {
   addMinor,
   type BankLineFacts,
@@ -161,7 +161,12 @@ async function bookLine(
   const decision = decideBankLine(facts, own.items, others);
   const store = (
     lines: ProposalLine[],
-    extra: { counterpartyId: string | null; invoiceNumber: string | null; description: string },
+    extra: {
+      counterpartyId: string | null;
+      invoiceNumber: string | null;
+      description: string;
+      origin: DraftOrigin;
+    },
   ) =>
     storeDraftProposal(
       tx,
@@ -173,6 +178,8 @@ async function bookLine(
         description: extra.description,
         lines,
         madeBy: options.madeBy,
+        origin: extra.origin,
+        linesBy: 'rule',
         bankLineId: line.id,
         counterpartyId: extra.counterpartyId,
         invoiceNumber: extra.invoiceNumber,
@@ -193,7 +200,12 @@ async function bookLine(
       const description = (line.description || line.counterpartyName || '').slice(0, 200);
       return {
         kind: 'draft',
-        proposal: await store(lines, { counterpartyId: null, invoiceNumber: null, description }),
+        proposal: await store(lines, {
+          counterpartyId: null,
+          invoiceNumber: null,
+          description,
+          origin: { kind: 'bank_fee' },
+        }),
       };
     }
   }
@@ -220,6 +232,7 @@ async function bookLine(
       counterpartyId: built.counterpartyId,
       invoiceNumber: built.invoiceNumber,
       description: built.description,
+      origin: item ? { kind: 'match' } : { kind: 'fallback' },
     }),
   };
 }

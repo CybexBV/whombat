@@ -18,6 +18,7 @@ const CANDIDATES = 50;
 export async function dossierPayment(
   db: Db,
   dossier: DossierRow,
+  protocolMinor?: number,
 ): Promise<{ bankLine: FinanceBankLine; proposal: FinanceProposal | null } | null> {
   if (!dossier.adminId) return null;
   const f = dossier.fields;
@@ -54,7 +55,7 @@ export async function dossierPayment(
     if (only && settling.length === 1)
       return {
         bankLine: toFinanceBankLine(only.line),
-        proposal: (await withProblems(db, [only.proposal]))[0] ?? null,
+        proposal: (await withProblems(db, [only.proposal], protocolMinor))[0] ?? null,
       };
     if (settling.length > 1) return null;
   }

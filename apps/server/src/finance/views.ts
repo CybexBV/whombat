@@ -13,6 +13,7 @@ import type {
   FinanceProposal,
   ProposalProblem,
 } from '@whombat/core';
+import { FINANCE_GUARDS_MINOR } from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
@@ -107,7 +108,16 @@ export function toFinancePeriod(
   };
 }
 
-export function toFinanceProposal(row: ProposalRow, problems: readonly ProposalProblem[]): FinanceProposal {
+/** Whether a session at `minor` reads the bank-line guards fields (`origin`, `edited`); outside a session, it does. */
+export const readsFinanceGuards = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_GUARDS_MINOR;
+
+export function toFinanceProposal(
+  row: ProposalRow,
+  problems: readonly ProposalProblem[],
+  protocolMinor?: number,
+): FinanceProposal {
+  const guards = readsFinanceGuards(protocolMinor);
   return {
     id: row.id,
     administrationId: row.adminId,
@@ -122,6 +132,7 @@ export function toFinanceProposal(row: ProposalRow, problems: readonly ProposalP
     invoiceNumber: row.invoiceNumber,
     lines: row.lines,
     madeBy: row.madeBy,
+    ...(guards ? { origin: row.origin, edited: row.edited } : {}),
     problems: [...problems],
     rejectReason: row.rejectReason,
     approvedAt: row.approvedAt?.toISOString() ?? null,

@@ -93,11 +93,11 @@ export const financeDocumentRoutes: RouteDef[] = [
       : { ...list, counts: await dossierCounts(services.db, access.burrow.id, query) };
   }),
 
-  financeRoute(F.dossiersGet, async ({ access, services, params }) => {
+  financeRoute(F.dossiersGet, async ({ access, services, params, protocolMinor }) => {
     const row = await dossierOf(services.db, access.burrow.id, params.dossierId);
     return {
       dossier: await toFinanceDossier(services.db, row),
-      payment: await dossierPayment(services.db, row),
+      payment: await dossierPayment(services.db, row, protocolMinor),
     };
   }),
 
