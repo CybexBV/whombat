@@ -1,0 +1,390 @@
+/**
+ * Finance deadlines and overdue invoices, round two (items 11 and 13):
+ * - open screens hear once per local day while an overdue age shows, the Inbox only when its items change;
+ * - after a VAT cadence switch on 1 January each period is judged by the cadence in force for it: the old cadence's
+ *   last return keeps its standard date and reminder, no return of the new cadence is made up for the old days, and
+ *   every row shown takes *Mark done*;
+ * - the VAT report's period reads its own row, also a notice the capped list leaves out;
+ * - two imported invoices with long numbers keep their own To do row, amount and page; a partial credit note leaves
+ *   the imported invoice overdue;
+ * - opening due dates follow the opening import in force (a correction by a release that kept no dates included),
+ *   go with a receivable a definitive file drops, and a date-only correction makes another file's preview stale.
+ *
+ * Needs Postgres: the dated settings history, the journal's open items, opening imports run through the runner and
+ * their previews' staleness checks, Inbox items and bus events.
+ */
+import { newId } from '@whombat/core';
+import { eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { financeDeadlines, financeImports, financeOpeningItemDates } from '../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { financeDeadlinesKit, line } from '../test/finance-deadlines';
+import { useTestServer } from '../test/harness';
+import { financeSetEnabled } from './commands/settings';
+import { createWaitingReminderRefresher, financeNeedsYou, registerFinanceInboxSource } from './inbox';
+
+const t = useTestServer({ seed: true });
+let currentNow = new Date('2026-09-23T10:00:00Z');
+const kit = financeDeadlinesKit(t, () => currentNow);
+const { apiCall, createAdmin } = kit;
+
+interface Row {
+  kind: string;
+  period: string;
+  dueDate: string | null;
+  dateSource: string;
+  reminded: boolean;
+}
+
+async function rowsOf(adminId: string, period?: string): Promise<Row[]> {
+  const list = await apiCall('finance.deadlinesList', {
+    query: { administrationId: adminId, ...(period ? { period } : {}) },
+  });
+  return list.businesses[0].deadlines;
+}
+
+const vatPeriods = (rows: readonly Row[]) => rows.filter((r) => r.kind === 'vat').map((r) => r.period);
+
+async function inboxIds(): Promise<string[]> {
+  const items = await financeNeedsYou({
+    db: t.services.db,
+    burrowId: TEST_BURROW_ID,
+    personId: IDS.mara,
+    now: currentNow,
+  });
+  return items.map((i) => i.ref.id);
+}
+
+/** The VAT reminders To do shows for a business. */
+async function vatTodo(adminId: string): Promise<{ period: string; dueDate: string }[]> {
+  const todo = await apiCall('finance.todo', { query: { administrationId: adminId, only: 'deadlines' } });
+  return (todo.items as { deadline: { kind: string; period: string; dueDate: string } }[])
+    .map((i) => i.deadline)
+    .filter((d) => d.kind === 'vat')
+    .map(({ period, dueDate }) => ({ period, dueDate }));
+}
+
+const setDeadline = (adminId: string, body: Record<string, unknown>) =>
+  apiCall('finance.deadlinesSet', { params: { administrationId: adminId }, body });
+
+async function switchCadence(admin: { id: string; version: number }, vatPeriod: 'quarter' | 'month') {
+  await apiCall('finance.administrationsUpdate', {
+    params: { administrationId: admin.id },
+    body: { expectedVersion: admin.version, changes: { vatPeriod }, effectiveFrom: '2027-01-01' },
+  });
+}
+
+/** Watches the bus while `work` runs: the Inbox's and the Finance screens' change events. */
+async function watchBus(work: () => Promise<void>) {
+  const seen = { home: 0, finance: 0 };
+  const bus = t.services.bus;
+  const spy = Object.create(bus) as typeof bus;
+  spy.publish = (msg) => {
+    if (msg.event.type === 'home.changed') seen.home += 1;
+    if (msg.event.type === 'finance.changed') seen.finance += 1;
+    return bus.publish(msg);
+  };
+  t.services.bus = spy;
+  try {
+    await work();
+  } finally {
+    t.services.bus = bus;
+  }
+  return seen;
+}
+
+beforeAll(async () => {
+  registerFinanceInboxSource();
+  t.services.clock = () => currentNow;
+  const enabled = await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
+  expect(enabled.status).toBe('ok');
+});
+
+describe('open screens follow the calendar', () => {
+  it('sends one Finance change per local day while an overdue age shows, and leaves the Inbox alone', async () => {
+    currentNow = new Date('2026-09-23T10:00:00Z');
+    const biz = await createAdmin('Midnight Ages BV');
+    await kit.bookInvoice({
+      adminId: biz.id,
+      side: 'sales',
+      counterpartyName: 'Example Late Customer B.V.',
+      invoiceNumber: 'AGE-1',
+      issueDate: '2026-08-22',
+      dueDate: '2026-09-22',
+      gross: 12_100,
+    });
+    const refresh = createWaitingReminderRefresher();
+    const services = () => t.services;
+    expect(await watchBus(() => refresh(services()))).toEqual({ home: 0, finance: 0 });
+
+    // The next day the same invoice is still the one overdue: its age moved, the Inbox item didn't.
+    currentNow = new Date('2026-09-24T10:00:00Z');
+    expect(await watchBus(() => refresh(services()))).toEqual({ home: 0, finance: 1 });
+    // Later that day nothing moves again.
+    currentNow = new Date('2026-09-24T15:00:00Z');
+    expect(await watchBus(() => refresh(services()))).toEqual({ home: 0, finance: 0 });
+  });
+});
+
+describe('each VAT period by the cadence in force for it', () => {
+  it('keeps the yearly 2026 return after a switch to quarters on 1 January, with its reminder and actions', async () => {
+    currentNow = new Date('2027-01-02T10:00:00Z');
+    const biz = await createAdmin('Yearly To Quarters BV', { vatPeriod: 'year', startDate: '2026-01-01' });
+    await switchCadence(biz, 'quarter');
+
+    currentNow = new Date('2027-01-20T10:00:00Z');
+    expect(vatPeriods(await rowsOf(biz.id)).sort()).toEqual(['2026', '2027-Q1']);
+    expect(await vatTodo(biz.id)).toEqual([]);
+
+    // 10 March, no notice yet: the 2026 return is due 31 March and reminds everywhere.
+    currentNow = new Date('2027-03-10T10:00:00Z');
+    expect((await rowsOf(biz.id)).find((r) => r.period === '2026')).toMatchObject({
+      dueDate: '2027-03-31',
+      dateSource: 'standard',
+      reminded: true,
+    });
+    expect((await vatTodo(biz.id)).map((d) => d.period)).toEqual(['2026']);
+    expect(await inboxIds()).toContain(`${biz.id}:deadlines`);
+    const overview = await apiCall('finance.overview', { query: { administrationId: biz.id } });
+    expect(overview.businesses[0].nextDeadline).toMatchObject({
+      kind: 'vat',
+      period: '2026',
+      dueDate: '2027-03-31',
+    });
+
+    // A notice date, then *Use standard date*: the standard date and the reminder are back, the note stays.
+    await setDeadline(biz.id, { kind: 'vat', period: '2026', dueDate: '2027-04-15', note: 'Letter kept' });
+    const reverted = await setDeadline(biz.id, { kind: 'vat', period: '2026', dueDate: null });
+    expect(reverted.deadline).toMatchObject({
+      dueDate: '2027-03-31',
+      dateSource: 'standard',
+      note: 'Letter kept',
+      reminded: true,
+    });
+
+    // *Mark done* works on every row Whombat shows, the never-stored current quarter included.
+    for (const period of vatPeriods(await rowsOf(biz.id))) {
+      const done = await setDeadline(biz.id, { kind: 'vat', period, done: true });
+      expect(done.deadline.doneAt).not.toBeNull();
+    }
+    expect(await inboxIds()).not.toContain(`${biz.id}:deadlines`);
+  });
+
+  it('makes no month of the old quarter after a switch to months, and the fourth quarter takes Mark done', async () => {
+    currentNow = new Date('2027-01-02T10:00:00Z');
+    const biz = await createAdmin('Quarters To Months BV', { vatPeriod: 'quarter', startDate: '2026-01-01' });
+    await switchCadence(biz, 'month');
+
+    currentNow = new Date('2027-01-05T10:00:00Z');
+    const early = vatPeriods(await rowsOf(biz.id));
+    expect(early).toContain('2026-Q4');
+    expect(early).not.toContain('2026-11');
+    expect(early).not.toContain('2026-12');
+    expect(await inboxIds()).not.toContain(`${biz.id}:deadlines`);
+
+    currentNow = new Date('2027-01-20T10:00:00Z');
+    const todo = await vatTodo(biz.id);
+    expect(todo).toMatchObject([{ period: '2026-Q4', dueDate: '2027-01-31' }]);
+    for (const { period } of todo) {
+      const done = await setDeadline(biz.id, { kind: 'vat', period, done: true });
+      expect(done.deadline.doneAt).not.toBeNull();
+    }
+    expect(await vatTodo(biz.id)).toEqual([]);
+  });
+
+  it('answers the VAT report for its own period, also a notice the capped list leaves out', async () => {
+    currentNow = new Date('2026-09-23T10:00:00Z');
+    const biz = await createAdmin('Many Rows BV', { startDate: '2005-01-01' });
+    const at = (day: string) => new Date(`${day}T10:00:00Z`);
+    const base = {
+      burrowId: TEST_BURROW_ID,
+      adminId: biz.id,
+      note: null,
+      createdAt: currentNow,
+      updatedAt: currentNow,
+    };
+    await t.services.db.insert(financeDeadlines).values([
+      // A VAT notice handled in May, then more than the list's room of handover dates handled since.
+      {
+        ...base,
+        id: newId('financeDeadline'),
+        kind: 'vat',
+        period: '2026-Q1',
+        dueDate: '2026-05-15',
+        doneAt: at('2026-05-10'),
+      },
+      ...Array.from({ length: 205 }, (_, i) => ({
+        ...base,
+        id: newId('financeDeadline'),
+        kind: 'handover' as const,
+        period: `${2005 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`,
+        dueDate: '2026-06-30',
+        doneAt: at('2026-07-01'),
+      })),
+    ]);
+    expect(vatPeriods(await rowsOf(biz.id))).not.toContain('2026-Q1');
+
+    const own = await rowsOf(biz.id, '2026-Q1');
+    expect(own).toHaveLength(1);
+    expect(own[0]).toMatchObject({
+      kind: 'vat',
+      period: '2026-Q1',
+      dueDate: '2026-05-15',
+      dateSource: 'notice',
+    });
+    // A standard quarter outside the reminder window resolves too; a month of another cadence has no row.
+    expect((await rowsOf(biz.id, '2026-Q2'))[0]).toMatchObject({
+      dueDate: '2026-07-31',
+      dateSource: 'standard',
+    });
+    expect(await rowsOf(biz.id, '2026-05')).toEqual([]);
+  });
+});
+
+describe('overdue imported invoices', () => {
+  it('keeps two long invoice numbers apart, pages them one by one, and survives a partial credit note', async () => {
+    currentNow = new Date('2026-10-20T10:00:00Z');
+    const biz = await createAdmin('Long Numbers BV', { startDate: '2026-10-01' });
+    const imported = await kit.previewOpeningCsv(biz.id, 'long-numbers.csv', [
+      'Example Long Numbers B.V.;EXAMPLE-SALES-INVOICE-2026-10-0001;2026-09-01;2026-10-01;121,00;debiteur',
+      'Example Long Numbers B.V.;EXAMPLE-SALES-INVOICE-2026-10-0002;2026-09-01;2026-10-01;242,00;debiteur',
+    ]);
+    expect(await kit.runPreviewed(imported)).toBe('done');
+
+    type Overdue = { key: string; overdueInvoice: { invoiceNumber: string; itemRef: string; open: number } };
+    const overdue = async (query: Record<string, unknown> = {}) =>
+      apiCall('finance.todo', { query: { administrationId: biz.id, only: 'overdue', ...query } });
+    const all = await overdue();
+    const amounts = Object.fromEntries(
+      (all.items as Overdue[]).map((i) => [i.overdueInvoice.invoiceNumber.slice(-4), i.overdueInvoice.open]),
+    );
+    expect(amounts).toEqual({ '0001': 12_100, '0002': 24_200 });
+    expect(new Set((all.items as Overdue[]).map((i) => i.key)).size).toBe(2);
+
+    const first = await overdue({ limit: '1' });
+    expect(first.items).toHaveLength(1);
+    expect(first.nextCursor).not.toBeNull();
+    const second = await overdue({ limit: '1', cursor: first.nextCursor });
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0].key).not.toBe(first.items[0].key);
+    expect(second.nextCursor).toBeNull();
+
+    // A €21 sales credit note on the first invoice leaves €100 of it open, still overdue.
+    const invoice = (all.items as Overdue[]).find((i) => i.overdueInvoice.invoiceNumber.endsWith('0001'));
+    if (!invoice) throw new Error('missing imported invoice');
+    const { itemRef } = invoice.overdueInvoice;
+    const cpId = itemRef.slice(0, itemRef.indexOf(':'));
+    const creditNote = await kit.seedDossier(biz.id, 'sales_credit_note', {
+      invoiceNumber: 'EXAMPLE-CREDIT-1',
+      creditedInvoiceNumber: 'EXAMPLE-SALES-INVOICE-2026-10-0001',
+      issueDate: '2026-10-10',
+      currency: 'EUR',
+      totalGross: 2_100,
+      totalNet: 2_100,
+      totalVat: 0,
+    });
+    await kit.post({
+      administrationId: biz.id,
+      dossierId: creditNote,
+      kind: 'credit_note',
+      entryDate: '2026-10-10',
+      description: 'Credit note',
+      counterpartyId: cpId,
+      invoiceNumber: 'EXAMPLE-CREDIT-1',
+      lines: [
+        line('8000', 2_100, 0, { vatCode: 'none' }),
+        line('1300', 0, 2_100, { counterpartyId: cpId, itemRef }),
+      ],
+    });
+    const afterCredit = (await overdue()).items as Overdue[];
+    expect(
+      afterCredit.map((i) => [i.overdueInvoice.invoiceNumber.slice(-4), i.overdueInvoice.open]).sort(),
+    ).toEqual([
+      ['0001', 10_000],
+      ['0002', 24_200],
+    ]);
+  });
+});
+
+describe('opening due dates follow the opening in force', () => {
+  const late = (due: string, invoiceDate = '2026-08-11') =>
+    `Example Opening Customer B.V.;OPEN-2026-01;${invoiceDate};${due};121,00;debiteur`;
+
+  async function overdueCount(adminId: string): Promise<number> {
+    return (await apiCall('finance.todo', { query: { administrationId: adminId, only: 'overdue' } })).items
+      .length;
+  }
+
+  it('reads no dates a later opening by a release without them made stale, and drops dates of removed receivables', async () => {
+    currentNow = new Date('2026-09-23T10:00:00Z');
+    const biz = await createAdmin('Opening In Force BV', { startDate: '2026-09-01' });
+    const first = await kit.previewOpeningCsv(biz.id, 'opening-a.csv', [late('2026-09-10')]);
+    expect(await kit.runPreviewed(first)).toBe('done');
+    expect(await overdueCount(biz.id)).toBe(1);
+
+    // An older release ran a corrected file (31 December) after it: same amounts, so no journal entry and no dates.
+    const [ran] = await t.services.db.select().from(financeImports).where(eq(financeImports.id, first));
+    if (!ran) throw new Error('missing import');
+    await t.services.db.insert(financeImports).values({
+      ...ran,
+      id: newId('financeImport'),
+      openingDatesRevision: null,
+      createdAt: new Date('2026-09-23T11:00:00Z'),
+      updatedAt: new Date('2026-09-23T11:00:00Z'),
+      finishedAt: new Date('2026-09-23T11:00:00Z'),
+    });
+    expect(await overdueCount(biz.id)).toBe(0);
+    expect(await inboxIds()).not.toContain(`${biz.id}:overdue_sales`);
+
+    // Later this release runs the file again with the date it gives now: read again from this import.
+    currentNow = new Date('2026-09-23T12:00:00Z');
+    const again = await kit.previewOpeningCsv(biz.id, 'opening-b.csv', [late('2026-09-15')]);
+    expect(await kit.runPreviewed(again)).toBe('done');
+    expect(await overdueCount(biz.id)).toBe(1);
+
+    // A definitive file without that receivable takes its date away and tells the Inbox.
+    const definitive = await kit.previewOpeningCsv(biz.id, 'opening-c.csv', [
+      'Example Supplier B.V.;SUP-1;2026-08-20;2026-12-31;50,00;crediteur',
+    ]);
+    const seen = await watchBus(async () => {
+      expect(await kit.runPreviewed(definitive)).toBe('done');
+    });
+    expect(seen.home).toBeGreaterThan(0);
+    expect(await overdueCount(biz.id)).toBe(0);
+    const dates = await t.services.db
+      .select()
+      .from(financeOpeningItemDates)
+      .where(eq(financeOpeningItemDates.adminId, biz.id));
+    expect(dates).toEqual([]);
+  });
+
+  it('makes another file’s preview stale after a date-only correction, and a no-op leaves it as it was', async () => {
+    currentNow = new Date('2026-09-23T10:00:00Z');
+    const biz = await createAdmin('Opening Dates Race BV', { startDate: '2026-09-01' });
+    expect(
+      await kit.runPreviewed(await kit.previewOpeningCsv(biz.id, 'race-a.csv', [late('2026-09-10')])),
+    ).toBe('done');
+    const dueOf = async () =>
+      (
+        await t.services.db
+          .select({ dueDate: financeOpeningItemDates.dueDate })
+          .from(financeOpeningItemDates)
+          .where(eq(financeOpeningItemDates.adminId, biz.id))
+      ).map((r) => r.dueDate);
+
+    // Two corrections prepared from the same opening, run in the wrong order: the older preview is refused.
+    const december = await kit.previewOpeningCsv(biz.id, 'race-december.csv', [late('2026-12-31')]);
+    const november = await kit.previewOpeningCsv(biz.id, 'race-november.csv', [late('2026-11-30')]);
+    expect(await kit.runPreviewed(november)).toBe('done');
+    expect(await dueOf()).toEqual(['2026-11-30']);
+    expect(await kit.runPreviewed(december)).not.toBe('done');
+    expect(await dueOf()).toEqual(['2026-11-30']);
+
+    // A file that gives the same dates changes nothing, so a preview made beside it still runs.
+    const same = await kit.previewOpeningCsv(biz.id, 'race-same.csv', [late('2026-11-30', '2026-08-12')]);
+    const october = await kit.previewOpeningCsv(biz.id, 'race-october.csv', [late('2026-10-15')]);
+    expect(await kit.runPreviewed(same)).toBe('done');
+    expect(await kit.runPreviewed(october)).toBe('done');
+    expect(await dueOf()).toEqual(['2026-10-15']);
+  });
+});
