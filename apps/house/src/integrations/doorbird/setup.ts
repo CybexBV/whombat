@@ -1,9 +1,11 @@
-// Setup flow for DoorBird: single-step credential form verified against `/bha-api/info.cgi`.
+// Setup flow for DoorBird: single-step local HTTP credential form verified against `/bha-api/info.cgi`.
+// HTTPS is not offered because DoorBird stations use self-signed certificates; `https://` inputs are
+// refused explicitly rather than failing silently as unreachable.
 import { randomBytes } from 'node:crypto';
 import type { HouseNativeFound, HouseSetupAnswer, HouseSetupErrorCode, HouseSetupStep } from '@whombat/core';
 import type { IntegrationContext, SetupResult } from '../integration.js';
 import { type DoorBirdErrorKind, extractDoorbellParams, fetchInfo, fetchSchedules } from './client.js';
-import { deviceKeyFor } from './model.js';
+import { DOORBIRD_CAP_NAME_KEYS, deviceKeyFor } from './model.js';
 import { type DoorBirdConfig, DoorBirdConfigSchema } from './types.js';
 
 export const DOORBIRD_TEXT_KEYS = [
@@ -16,10 +18,14 @@ export const DOORBIRD_TEXT_KEYS = [
   'doorbird.password_hint',
   'doorbird.port',
   'doorbird.port_hint',
+  DOORBIRD_CAP_NAME_KEYS.doorbell,
+  DOORBIRD_CAP_NAME_KEYS.motion,
+  DOORBIRD_CAP_NAME_KEYS.camera,
+  DOORBIRD_CAP_NAME_KEYS.doorRelay,
+  DOORBIRD_CAP_NAME_KEYS.irLight,
 ] as const;
 
 interface DoorBirdSetupState {
-  scheme: 'http' | 'https';
   foundKey: string | null;
   foundName: string | null;
 }
@@ -28,81 +34,66 @@ export interface SetupOptions {
   generateToken?: () => string;
 }
 
-interface ParsedAddress {
-  scheme: 'http' | 'https';
-  host: string;
-  port: number;
-  portExplicit: boolean;
-}
+export type ParsedAddressResult =
+  | { ok: true; host: string; port: number }
+  | { ok: false; reason: 'https_unsupported' | 'invalid' };
 
-/** Parses a typed host, host:port, or http(s):// URL into normalized components, or null if invalid. */
-export function parseAddressInput(
-  raw: string,
-  fallbackScheme: 'http' | 'https' = 'http',
-  explicitPort?: number | null,
-): ParsedAddress | null {
+/**
+ * Parses a typed host, host:port, or http:// URL into normalized components.
+ * Explicitly rejects `https://` so self-signed TLS never degrades into a silent `not_reached` error.
+ */
+export function parseAddressInput(raw: string, explicitPort?: number | null): ParsedAddressResult {
   const trimmed = raw.trim();
-  if (!trimmed || /\s/.test(trimmed)) return null;
+  if (!trimmed || /\s/.test(trimmed)) return { ok: false, reason: 'invalid' };
 
-  let scheme: 'http' | 'https' = fallbackScheme;
+  if (/^https:\/\//i.test(trimmed)) {
+    return { ok: false, reason: 'https_unsupported' };
+  }
+
   let candidate = trimmed;
-  let hasScheme = false;
-
-  if (/^https?:\/\//i.test(candidate)) {
-    hasScheme = true;
-    scheme = candidate.toLowerCase().startsWith('https://') ? 'https' : 'http';
-  } else if (candidate.includes('://')) {
-    return null;
-  } else {
+  if (!/^http:\/\//i.test(candidate)) {
+    if (candidate.includes('://')) return { ok: false, reason: 'invalid' };
     // Wrap bare IPv6 literals (two or more colons without brackets) before URL parsing.
     const colonCount = candidate.split(':').length - 1;
     const wrapped = colonCount >= 2 && !candidate.startsWith('[') ? `[${candidate}]` : candidate;
-    candidate = `${scheme}://${wrapped}`;
+    candidate = `http://${wrapped}`;
   }
 
   let parsed: URL;
   try {
     parsed = new URL(candidate);
   } catch {
-    return null;
+    return { ok: false, reason: 'invalid' };
   }
 
-  if (parsed.username || parsed.password) return null;
-  if (parsed.pathname !== '/' && parsed.pathname !== '') return null;
-  if (parsed.search || parsed.hash) return null;
-  if (!parsed.hostname) return null;
+  if (parsed.username || parsed.password) return { ok: false, reason: 'invalid' };
+  if (parsed.pathname !== '/' && parsed.pathname !== '') return { ok: false, reason: 'invalid' };
+  if (parsed.search || parsed.hash) return { ok: false, reason: 'invalid' };
+  if (!parsed.hostname) return { ok: false, reason: 'invalid' };
 
   const host =
     parsed.hostname.startsWith('[') && parsed.hostname.endsWith(']')
       ? parsed.hostname.slice(1, -1)
       : parsed.hostname;
-  if (!host || host.length > 255) return null;
+  if (!host || host.length > 255) return { ok: false, reason: 'invalid' };
 
-  const defaultPort = scheme === 'https' ? 443 : 80;
-  let port = defaultPort;
-  let portExplicit = false;
-
+  let port = 80;
   if (parsed.port) {
     port = Number(parsed.port);
-    portExplicit = true;
   } else if (
     typeof explicitPort === 'number' &&
     Number.isInteger(explicitPort) &&
     explicitPort >= 1 &&
     explicitPort <= 65535
   ) {
-    // When the person pasted an https:// address without changing the default port field (80), use 443.
-    if (hasScheme && scheme === 'https' && explicitPort === 80) {
-      port = 443;
-    } else {
-      port = explicitPort;
-      portExplicit = true;
-    }
+    port = explicitPort;
   }
 
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return { ok: false, reason: 'invalid' };
+  }
 
-  return { scheme, host, port, portExplicit };
+  return { ok: true, host, port };
 }
 
 function buildCredentialsStep(prefill: { host?: string; username?: string; port?: number }): HouseSetupStep {
@@ -167,12 +158,11 @@ function readState(state: unknown): DoorBirdSetupState {
   if (state && typeof state === 'object') {
     const obj = state as Record<string, unknown>;
     return {
-      scheme: obj.scheme === 'https' ? 'https' : 'http',
       foundKey: typeof obj.foundKey === 'string' ? obj.foundKey : null,
       foundName: typeof obj.foundName === 'string' ? obj.foundName : null,
     };
   }
-  return { scheme: 'http', foundKey: null, foundName: null };
+  return { foundKey: null, foundName: null };
 }
 
 export async function beginDoorBirdSetup(
@@ -181,15 +171,13 @@ export async function beginDoorBirdSetup(
 ): Promise<SetupResult<DoorBirdConfig>> {
   let host: string | undefined;
   let port = 80;
-  let scheme: 'http' | 'https' = 'http';
 
   if (from.found) {
     if (from.found.host) {
-      const parsed = parseAddressInput(from.found.host, 'http', from.found.port);
-      if (parsed) {
+      const parsed = parseAddressInput(from.found.host, from.found.port);
+      if (parsed.ok) {
         host = parsed.host;
         port = parsed.port;
-        scheme = parsed.scheme;
       } else {
         host = from.found.host;
         port = from.found.port ?? 80;
@@ -199,17 +187,15 @@ export async function beginDoorBirdSetup(
     }
   } else if (from.host) {
     const parsed = parseAddressInput(from.host);
-    if (parsed) {
+    if (parsed.ok) {
       host = parsed.host;
       port = parsed.port;
-      scheme = parsed.scheme;
     } else {
       host = from.host.trim() || undefined;
     }
   }
 
   const nextState: DoorBirdSetupState = {
-    scheme,
     foundKey: from.found?.key ?? null,
     foundName: from.found?.name ?? null,
   };
@@ -252,17 +238,19 @@ export async function continueDoorBirdSetup(
 
   const validPort =
     parsedPort === null || (Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535);
-  const address = validPort ? parseAddressInput(rawHost, prev.scheme, parsedPort) : null;
+  const address = validPort ? parseAddressInput(rawHost, parsedPort) : null;
 
-  if (!address || !username || !password) {
+  if (!address?.ok || !username || !password) {
+    const errorCode: HouseSetupErrorCode =
+      address && !address.ok && address.reason === 'https_unsupported' ? 'refused' : 'failed';
     return {
       kind: 'error',
-      errorCode: 'failed',
+      errorCode,
       detail: null,
       step: buildCredentialsStep({
-        host: address?.host ?? (rawHost || undefined),
+        host: address?.ok ? address.host : rawHost || undefined,
         username: username || undefined,
-        port: address?.port ?? (validPort && parsedPort ? parsedPort : 80),
+        port: address?.ok ? address.port : validPort && parsedPort ? parsedPort : 80,
       }),
       state: prev,
     };
@@ -271,7 +259,6 @@ export async function continueDoorBirdSetup(
   const target = {
     host: address.host,
     port: address.port,
-    scheme: address.scheme,
     username,
     password,
   };
@@ -287,11 +274,11 @@ export async function continueDoorBirdSetup(
         username,
         port: address.port,
       }),
-      state: { ...prev, scheme: address.scheme },
+      state: prev,
     };
   }
 
-  // Best-effort read of schedules to detect multi-button stations; single button stays the default.
+  // Best-effort read of schedules to detect multi-button stations (204 means empty -> ['1']).
   const schedulesRes = await fetchSchedules(ctx, target);
   const doorbellParams = schedulesRes.ok ? extractDoorbellParams(schedulesRes.value) : ['1'];
 
@@ -299,7 +286,6 @@ export async function continueDoorBirdSetup(
   const config = DoorBirdConfigSchema.parse({
     host: address.host,
     port: address.port,
-    scheme: address.scheme,
     username,
     password,
     mac: infoRes.value.mac,

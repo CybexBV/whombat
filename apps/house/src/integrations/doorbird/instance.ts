@@ -1,6 +1,13 @@
-// Running DoorBird instance: favorite-based HTTP push callbacks (reused across restarts and
-// cleaned up on removal), monitor.cgi fallback stream, periodic health polling with backoff,
-// camera stills, single-shot door relay pulses (never retried), and IR light control.
+// Running DoorBird instance:
+// - Uses `monitor.cgi` (up to 8 read-only streams on the station) whenever another app (such as Home
+//   Assistant) holds an input's HTTP schedule slot, or when the host does not supply `localAddress`
+//   and `listenerPorts`.
+// - Registers a token-scoped favorite and schedule only when the slot is free, reads `schedule.cgi`
+//   back after every write to confirm Whombat's output is present and no other output changed, and
+//   rechecks the registered URL periodically.
+// - Aborts dead `monitor.cgi` streams immediately on health loss and restarts them on recovery.
+// - Never retries a door relay pulse (`open-door.cgi`) and never deletes a favorite during `remove`
+//   if cleaning its schedule reference failed.
 import type { HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
@@ -24,10 +31,13 @@ import {
   fetchInfo,
   fetchSchedules,
   fetchStill,
+  findOwnFavorite,
   hasAlwaysHttpOutput,
-  isWhombatFavorite,
+  hasForeignHttpOutput,
+  isOwnFavorite,
   MonitorStreamParser,
   mergeHttpScheduleOutput,
+  motionFavoriteTitle,
   openDoor,
   openMonitorStream,
   removeHttpFavorite,
@@ -35,6 +45,7 @@ import {
   saveHttpFavorite,
   saveSchedule,
   turnLightOn,
+  verifyScheduleWrite,
 } from './client.js';
 import {
   buildDoorBirdDevice,
@@ -48,16 +59,14 @@ import {
   relayIdFromCapabilityKey,
 } from './model.js';
 import {
-  DOORBIRD_FAV_MOTION_TITLE,
+  CALLBACK_RECHECK_INTERVAL_MS,
   type DoorBirdCallbackEvent,
   type DoorBirdConfig,
-  type DoorBirdFavorite,
   type DoorBirdScheduleEntry,
   type DoorBirdTarget,
   HEALTH_BACKOFF_INITIAL_MS,
   HEALTH_BACKOFF_MAX_MS,
   HEALTH_POLL_INTERVAL_MS,
-  IR_LIGHT_AUTO_OFF_MS,
   MONITOR_BACKOFF_INITIAL_MS,
   MONITOR_BACKOFF_MAX_MS,
   MONITOR_BUSY_BACKOFF_MS,
@@ -66,14 +75,13 @@ import {
 
 export interface DoorBirdRuntimeDeps {
   startCallbackServer?: CallbackServerFactory;
-  resolveLocalAddress?: (ctx: IntegrationContext, deviceHost: string) => string | null;
+  resolveLocalAddress?: (ctx: IntegrationContext) => string | null;
 }
 
 function targetFromConfig(config: DoorBirdConfig): DoorBirdTarget {
   return {
     host: config.host,
     port: config.port,
-    scheme: config.scheme,
     username: config.username,
     password: config.password,
   };
@@ -97,19 +105,50 @@ function mapActionFailure(kind: DoorBirdErrorKind, detail: string | null): Nativ
   }
 }
 
-function findMatchingFavorite(
-  favorites: readonly DoorBirdFavorite[],
-  title: string,
-  urlPathSuffix: string,
-  callbackToken: string,
-): DoorBirdFavorite | null {
-  const byTitle = favorites.find((f) => f.title === title);
-  if (byTitle) return byTitle;
-  const needle = `/doorbird/${callbackToken}/${urlPathSuffix}`;
-  return favorites.find((f) => f.value.includes(needle)) ?? null;
+interface DesiredTrigger {
+  input: string;
+  param: string;
+  slotKey: string;
+  title: string;
+  suffix: string;
 }
 
-/** Starts a running DoorBird instance with HTTP callback push and automatic `monitor.cgi` fallback. */
+function slotKeyFor(input: string, param: string): string {
+  return input === 'motion' ? 'motion' : `doorbell:${param || '1'}`;
+}
+
+/** Races `reader.read()` with an AbortSignal so a stuck TCP stream exits immediately on abort. */
+async function readChunkWithAbort(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal,
+): Promise<{ aborted: true } | { aborted: false; done: boolean; value: Uint8Array | undefined }> {
+  if (signal.aborted) return { aborted: true };
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      resolve({ aborted: true });
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    reader.read().then(
+      (res) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        resolve({ aborted: false, done: res.done, value: res.value });
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
+/** Starts a running DoorBird instance with slot-safe HTTP callbacks and `monitor.cgi` fallback. */
 export async function startDoorBird(
   ctx: IntegrationContext,
   config: DoorBirdConfig,
@@ -132,8 +171,9 @@ export async function startDoorBird(
   );
 
   let callbackServer: CallbackServer | null = null;
-  let callbacksActive = false;
+  let callbackCoveredInputs = new Set<string>();
   let callbacksUnsupported = false;
+  let lastCallbackCheckAt: number | null = null;
   let monitorActive = false;
   let monitorAbort: AbortController | null = null;
   let healthBackoffMs = HEALTH_BACKOFF_INITIAL_MS;
@@ -143,14 +183,55 @@ export async function startDoorBird(
   let pollTimer: { cancel(): void } | null = null;
   let monitorReconnectTimer: { cancel(): void } | null = null;
   let motionClearTimer: { cancel(): void } | null = null;
-  let irLightOffTimer: { cancel(): void } | null = null;
 
   const nowIso = () => new Date(ctx.now()).toISOString();
+  const isOffline = () => answering === false;
+
+  const desiredTriggers = (): DesiredTrigger[] => [
+    ...doorbellParams.map((param) => ({
+      input: 'doorbell',
+      param,
+      slotKey: slotKeyFor('doorbell', param),
+      title: doorbellFavoriteTitle(config.callbackToken, param),
+      suffix: `doorbell/${encodeURIComponent(param)}`,
+    })),
+    {
+      input: 'motion',
+      param: '',
+      slotKey: slotKeyFor('motion', ''),
+      title: motionFavoriteTitle(config.callbackToken),
+      suffix: 'motion',
+    },
+  ];
+
+  const allTriggersCoveredByCallbacks = (): boolean =>
+    desiredTriggers().every((item) => callbackCoveredInputs.has(item.slotKey));
+
+  const closeCallbackServer = async () => {
+    const server = callbackServer;
+    callbackServer = null;
+    callbackCoveredInputs = new Set<string>();
+    if (server) {
+      await server.close();
+    }
+  };
+
+  const abortMonitorStream = () => {
+    monitorReconnectTimer?.cancel();
+    monitorReconnectTimer = null;
+    monitorAbort?.abort();
+    monitorAbort = null;
+  };
 
   const setHealth = (next: boolean) => {
     if (answering === next) return;
     answering = next;
     events.health(next);
+
+    // Abort any hung or half-open monitor stream on outage so recovery always starts a fresh stream.
+    if (!next) {
+      abortMonitorStream();
+    }
 
     // Reflect station availability on every capability without erasing the last heard readings.
     for (const [capKey, prev] of states) {
@@ -266,189 +347,8 @@ export async function startDoorBird(
     }
   };
 
-  /**
-   * Starts the callback HTTP server and ensures Whombat's favorites and schedules exist on the
-   * DoorBird without creating duplicates or altering Home Assistant's favorites.
-   */
-  const ensureCallbacksRegistered = async (
-    preloadedSchedules?: DoorBirdScheduleEntry[],
-  ): Promise<boolean> => {
-    if (stopped || callbacksUnsupported) return false;
-    const allocatedPort = ctx.listenerPorts?.[0];
-    if (allocatedPort === undefined) return false;
-    const localAddress = pickLocalAddress(ctx, config.host);
-    if (!localAddress) return false;
-
-    let server = callbackServer;
-    if (!server) {
-      try {
-        server = await serverFactory({
-          port: allocatedPort,
-          localAddress,
-          token: config.callbackToken,
-          onEvent: handleCallbackEvent,
-          log: ctx.log,
-        });
-        if (stopped) {
-          await server.close();
-          return false;
-        }
-        callbackServer = server;
-      } catch (err) {
-        ctx.log.warn('doorbird: unable to start callback server, falling back to monitor.cgi', {
-          port: allocatedPort,
-          error: err instanceof Error ? err.message : String(err),
-        });
-        return false;
-      }
-    }
-
-    const abortCallbackServer = async () => {
-      if (callbackServer) {
-        const s = callbackServer;
-        callbackServer = null;
-        await s.close();
-      }
-      callbacksActive = false;
-    };
-
-    const favsRes = await fetchHttpFavorites(ctx, target, instanceAbort.signal);
-    if (!favsRes.ok) {
-      if (favsRes.kind === 'not_allowed' || favsRes.kind === 'not_found') {
-        callbacksUnsupported = true;
-      }
-      ctx.log.warn('doorbird: favorites.cgi failed, falling back to monitor.cgi', {
-        kind: favsRes.kind,
-        status: favsRes.status,
-      });
-      await abortCallbackServer();
-      return false;
-    }
-
-    let favorites = favsRes.value;
-    const desired: {
-      input: string;
-      param: string;
-      title: string;
-      url: string;
-      suffix: string;
-    }[] = [
-      ...doorbellParams.map((param) => ({
-        input: 'doorbell',
-        param,
-        title: doorbellFavoriteTitle(param),
-        url: server.urlForDoorbell(param),
-        suffix: `doorbell/${encodeURIComponent(param)}`,
-      })),
-      {
-        input: 'motion',
-        param: '',
-        title: DOORBIRD_FAV_MOTION_TITLE,
-        url: server.urlForMotion(),
-        suffix: 'motion',
-      },
-    ];
-
-    const favIdByTitle = new Map<string, string>();
-    let createdNew = false;
-
-    for (const item of desired) {
-      const existing = findMatchingFavorite(favorites, item.title, item.suffix, config.callbackToken);
-      if (existing) {
-        if (existing.value !== item.url || existing.title !== item.title) {
-          const saveRes = await saveHttpFavorite(
-            ctx,
-            target,
-            { id: existing.id, title: item.title, value: item.url },
-            instanceAbort.signal,
-          );
-          if (!saveRes.ok) {
-            if (saveRes.kind === 'not_allowed' || saveRes.kind === 'not_found') {
-              callbacksUnsupported = true;
-            }
-            await abortCallbackServer();
-            return false;
-          }
-        }
-        favIdByTitle.set(item.title, existing.id);
-      } else {
-        const saveRes = await saveHttpFavorite(
-          ctx,
-          target,
-          { title: item.title, value: item.url },
-          instanceAbort.signal,
-        );
-        if (!saveRes.ok) {
-          if (saveRes.kind === 'not_allowed' || saveRes.kind === 'not_found') {
-            callbacksUnsupported = true;
-          }
-          await abortCallbackServer();
-          return false;
-        }
-        createdNew = true;
-      }
-    }
-
-    // Re-read favorites once to discover DoorBird-assigned IDs for newly created entries.
-    if (createdNew) {
-      const reloadRes = await fetchHttpFavorites(ctx, target, instanceAbort.signal);
-      if (!reloadRes.ok) {
-        await abortCallbackServer();
-        return false;
-      }
-      favorites = reloadRes.value;
-      for (const item of desired) {
-        if (favIdByTitle.has(item.title)) continue;
-        const found = findMatchingFavorite(favorites, item.title, item.suffix, config.callbackToken);
-        if (!found) {
-          await abortCallbackServer();
-          return false;
-        }
-        favIdByTitle.set(item.title, found.id);
-      }
-    }
-
-    let schedules = preloadedSchedules;
-    if (!schedules) {
-      const schedRes = await fetchSchedules(ctx, target, instanceAbort.signal);
-      if (!schedRes.ok) {
-        if (schedRes.kind === 'not_allowed' || schedRes.kind === 'not_found') {
-          callbacksUnsupported = true;
-        }
-        await abortCallbackServer();
-        return false;
-      }
-      schedules = schedRes.value;
-    }
-
-    for (const item of desired) {
-      const favId = favIdByTitle.get(item.title);
-      if (!favId) continue;
-      const existingEntry = schedules.find((e) => e.input === item.input && (e.param ?? '') === item.param);
-      if (existingEntry && hasAlwaysHttpOutput(existingEntry, favId)) {
-        continue;
-      }
-      const merged = mergeHttpScheduleOutput(existingEntry, item.input, item.param, favId);
-      const postRes = await saveSchedule(ctx, target, merged, instanceAbort.signal);
-      if (!postRes.ok) {
-        if (postRes.kind === 'not_allowed' || postRes.kind === 'not_found') {
-          callbacksUnsupported = true;
-        }
-        await abortCallbackServer();
-        return false;
-      }
-    }
-
-    callbacksActive = true;
-    monitorReconnectTimer?.cancel();
-    monitorReconnectTimer = null;
-    monitorAbort?.abort();
-    monitorAbort = null;
-    return true;
-  };
-
   const scheduleMonitorReconnect = (delayMs: number) => {
-    if (stopped || callbacksActive) return;
+    if (stopped || answering === false || allTriggersCoveredByCallbacks()) return;
     monitorReconnectTimer?.cancel();
     monitorReconnectTimer = ctx.setTimeout(() => {
       monitorReconnectTimer = null;
@@ -457,7 +357,7 @@ export async function startDoorBird(
   };
 
   const runMonitorOnce = async (): Promise<void> => {
-    if (stopped || callbacksActive || monitorActive) return;
+    if (stopped || answering === false || allTriggersCoveredByCallbacks() || monitorActive) return;
     monitorReconnectTimer?.cancel();
     monitorReconnectTimer = null;
     monitorActive = true;
@@ -466,7 +366,7 @@ export async function startDoorBird(
     const signal = AbortSignal.any([instanceAbort.signal, streamAbort.signal]);
     try {
       const streamRes = await openMonitorStream(ctx, target, signal);
-      if (stopped) return;
+      if (stopped || streamAbort.signal.aborted) return;
       if (!streamRes.ok) {
         ctx.log.warn('doorbird: monitor.cgi connection failed', {
           kind: streamRes.kind,
@@ -478,6 +378,7 @@ export async function startDoorBird(
         }
         if (streamRes.kind === 'unreachable' || streamRes.kind === 'timed_out') {
           setHealth(false);
+          return;
         }
         const delay = monitorBackoffMs;
         monitorBackoffMs = Math.min(monitorBackoffMs * 2, MONITOR_BACKOFF_MAX_MS);
@@ -504,15 +405,18 @@ export async function startDoorBird(
       const processParsed = (parsedEvents: ReturnType<MonitorStreamParser['push']>) => {
         for (const ev of parsedEvents) {
           if (ev.kind === 'doorbell') {
-            const key = `doorbell:${ev.param}`;
+            const key = slotKeyFor('doorbell', ev.param);
             const wasHigh = monitorHigh.get(key) === true;
             monitorHigh.set(key, ev.active);
+            // Skip triggers already covered by a verified HTTP callback so events never double-fire.
+            if (callbackCoveredInputs.has(key)) continue;
             if (ev.active && !wasHigh) {
               emitDoorbellRing(ev.param);
             }
           } else {
             const wasHigh = monitorHigh.get('motion') === true;
             monitorHigh.set('motion', ev.active);
+            if (callbackCoveredInputs.has('motion')) continue;
             if (ev.active !== wasHigh || !states.has(MOTION_CAPABILITY_KEY)) {
               emitMotion(ev.active, false);
             }
@@ -522,29 +426,25 @@ export async function startDoorBird(
 
       try {
         for (;;) {
-          const { done, value } = await reader.read();
-          if (stopped) break;
-          if (done) {
+          const step = await readChunkWithAbort(reader, signal);
+          if (stopped || step.aborted) break;
+          if (step.done) {
             processParsed(parser.flush());
             break;
           }
-          if (value) {
-            processParsed(parser.push(decoder.decode(value, { stream: true })));
+          if (step.value) {
+            processParsed(parser.push(decoder.decode(step.value, { stream: true })));
           }
         }
       } finally {
-        try {
-          await reader.cancel();
-        } catch {
-          // stream already closed
-        }
+        void reader.cancel().catch(() => {});
       }
 
-      if (!stopped && !callbacksActive) {
+      if (!stopped && !streamAbort.signal.aborted && !isOffline() && !allTriggersCoveredByCallbacks()) {
         scheduleMonitorReconnect(MONITOR_BACKOFF_INITIAL_MS);
       }
     } catch (err) {
-      if (!stopped) {
+      if (!stopped && !streamAbort.signal.aborted && !isOffline()) {
         ctx.log.warn('doorbird: monitor.cgi stream interrupted', {
           error: err instanceof Error ? err.message : String(err),
         });
@@ -555,6 +455,236 @@ export async function startDoorBird(
     } finally {
       if (monitorAbort === streamAbort) monitorAbort = null;
       monitorActive = false;
+    }
+  };
+
+  /**
+   * Reconciles event delivery:
+   * - Never touches an input's HTTP schedule slot when another app already occupies it (uses `monitor.cgi`).
+   * - Uses HTTP callbacks only when the host supplies both `listenerPorts` and `localAddress`.
+   * - Reads `schedule.cgi` back after every write and falls back to `monitor.cgi` if Whombat's output
+   *   is missing or any pre-existing output changed.
+   */
+  const reconcileEvents = async (preloadedSchedules?: DoorBirdScheduleEntry[]): Promise<void> => {
+    if (stopped) return;
+    lastCallbackCheckAt = ctx.now();
+
+    const allocatedPort = ctx.listenerPorts?.[0];
+    const localAddress = pickLocalAddress(ctx);
+    if (callbacksUnsupported || allocatedPort === undefined || !localAddress) {
+      await closeCallbackServer();
+      if (!stopped && answering !== false && !monitorActive) {
+        void runMonitorOnce();
+      }
+      return;
+    }
+
+    const favsRes = await fetchHttpFavorites(ctx, target, instanceAbort.signal);
+    if (stopped) return;
+    if (!favsRes.ok) {
+      if (favsRes.kind === 'not_allowed' || favsRes.kind === 'not_found') {
+        callbacksUnsupported = true;
+      }
+      ctx.log.warn('doorbird: favorites.cgi failed, using monitor.cgi', {
+        kind: favsRes.kind,
+        status: favsRes.status,
+      });
+      await closeCallbackServer();
+      if (!stopped && answering !== false && !monitorActive) {
+        void runMonitorOnce();
+      }
+      return;
+    }
+
+    let currentSchedules = preloadedSchedules;
+    if (!currentSchedules) {
+      const schedRes = await fetchSchedules(ctx, target, instanceAbort.signal);
+      if (stopped) return;
+      if (!schedRes.ok) {
+        if (schedRes.kind === 'not_allowed' || schedRes.kind === 'not_found') {
+          callbacksUnsupported = true;
+        }
+        ctx.log.warn('doorbird: schedule.cgi failed, using monitor.cgi', {
+          kind: schedRes.kind,
+          status: schedRes.status,
+        });
+        await closeCallbackServer();
+        if (!stopped && answering !== false && !monitorActive) {
+          void runMonitorOnce();
+        }
+        return;
+      }
+      currentSchedules = schedRes.value;
+    }
+
+    let favorites = favsRes.value;
+    const ownFavIds = new Set(
+      favorites.filter((f) => isOwnFavorite(f, config.callbackToken)).map((f) => f.id),
+    );
+
+    const desired = desiredTriggers();
+    const freeTriggers: DesiredTrigger[] = [];
+    for (const item of desired) {
+      const existingEntry = currentSchedules.find(
+        (e) => e.input === item.input && (e.param ?? '') === item.param,
+      );
+      if (hasForeignHttpOutput(existingEntry, ownFavIds)) {
+        // Another app (e.g. Home Assistant or another Whombat) already holds this HTTP slot.
+        continue;
+      }
+      freeTriggers.push(item);
+    }
+
+    if (freeTriggers.length === 0) {
+      await closeCallbackServer();
+      if (!stopped && answering !== false && !monitorActive) {
+        void runMonitorOnce();
+      }
+      return;
+    }
+
+    // If the host changed localAddress, restart the callback server with the new address.
+    if (callbackServer && callbackServer.localAddress !== localAddress) {
+      await closeCallbackServer();
+    }
+
+    let server = callbackServer;
+    if (!server) {
+      try {
+        server = await serverFactory({
+          port: allocatedPort,
+          localAddress,
+          allowedHost: config.host,
+          token: config.callbackToken,
+          onEvent: handleCallbackEvent,
+          log: ctx.log,
+        });
+        if (stopped) {
+          await server.close();
+          return;
+        }
+        callbackServer = server;
+      } catch (err) {
+        ctx.log.warn('doorbird: unable to start callback server, using monitor.cgi', {
+          port: allocatedPort,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        if (!stopped && answering !== false && !monitorActive) {
+          void runMonitorOnce();
+        }
+        return;
+      }
+    }
+
+    const favIdBySlot = new Map<string, string>();
+    let createdNew = false;
+
+    for (const item of freeTriggers) {
+      const desiredUrl = item.input === 'motion' ? server.urlForMotion() : server.urlForDoorbell(item.param);
+      const existing = findOwnFavorite(favorites, config.callbackToken, item.suffix);
+      if (existing) {
+        if (existing.value !== desiredUrl || existing.title !== item.title) {
+          const saveRes = await saveHttpFavorite(
+            ctx,
+            target,
+            { id: existing.id, title: item.title, value: desiredUrl },
+            instanceAbort.signal,
+          );
+          if (stopped) return;
+          if (!saveRes.ok) {
+            if (saveRes.kind === 'not_allowed' || saveRes.kind === 'not_found') {
+              callbacksUnsupported = true;
+            }
+            continue;
+          }
+        }
+        favIdBySlot.set(item.slotKey, existing.id);
+      } else {
+        const saveRes = await saveHttpFavorite(
+          ctx,
+          target,
+          { title: item.title, value: desiredUrl },
+          instanceAbort.signal,
+        );
+        if (stopped) return;
+        if (!saveRes.ok) {
+          if (saveRes.kind === 'not_allowed' || saveRes.kind === 'not_found') {
+            callbacksUnsupported = true;
+          }
+          continue;
+        }
+        createdNew = true;
+      }
+    }
+
+    // Re-read favorites once to discover DoorBird-assigned IDs for newly created entries.
+    if (createdNew) {
+      const reloadRes = await fetchHttpFavorites(ctx, target, instanceAbort.signal);
+      if (stopped) return;
+      if (reloadRes.ok) {
+        favorites = reloadRes.value;
+        for (const item of freeTriggers) {
+          if (favIdBySlot.has(item.slotKey)) continue;
+          const found = findOwnFavorite(favorites, config.callbackToken, item.suffix);
+          if (found) favIdBySlot.set(item.slotKey, found.id);
+        }
+      }
+    }
+
+    const nextCovered = new Set<string>();
+    for (const item of freeTriggers) {
+      const favId = favIdBySlot.get(item.slotKey);
+      if (!favId) continue;
+
+      const beforeEntry = currentSchedules.find(
+        (e) => e.input === item.input && (e.param ?? '') === item.param,
+      );
+      // Re-verify no foreign HTTP output appeared while we saved favorites.
+      const ownIdsWithNew = new Set([...ownFavIds, favId]);
+      if (hasForeignHttpOutput(beforeEntry, ownIdsWithNew)) {
+        continue;
+      }
+
+      if (beforeEntry && hasAlwaysHttpOutput(beforeEntry, favId)) {
+        nextCovered.add(item.slotKey);
+        continue;
+      }
+
+      const merged = mergeHttpScheduleOutput(beforeEntry, item.input, item.param, favId);
+      const postRes = await saveSchedule(ctx, target, merged, instanceAbort.signal);
+      if (stopped) return;
+      if (!postRes.ok) {
+        if (postRes.kind === 'not_allowed' || postRes.kind === 'not_found') {
+          callbacksUnsupported = true;
+        }
+        continue;
+      }
+
+      // Read schedule.cgi back after writing to verify Whombat's output is there and nothing else changed.
+      const readBack = await fetchSchedules(ctx, target, instanceAbort.signal);
+      if (stopped) return;
+      if (!readBack.ok || !verifyScheduleWrite(beforeEntry, readBack.value, item.input, item.param, favId)) {
+        ctx.log.warn(
+          'doorbird: schedule read-back did not confirm Whombat output cleanly; falling back to monitor.cgi',
+          { input: item.input, param: item.param },
+        );
+        continue;
+      }
+
+      currentSchedules = readBack.value;
+      nextCovered.add(item.slotKey);
+    }
+
+    callbackCoveredInputs = nextCovered;
+
+    if (callbackCoveredInputs.size === 0) {
+      await closeCallbackServer();
+    }
+
+    if (allTriggersCoveredByCallbacks()) {
+      abortMonitorStream();
+    } else if (!stopped && answering !== false && !monitorActive) {
+      void runMonitorOnce();
     }
   };
 
@@ -590,12 +720,15 @@ export async function startDoorBird(
       applyDevice(nextDevice, true);
       setHealth(true);
 
-      if (wasDown || (!callbacksActive && !monitorActive)) {
-        const registered = await ensureCallbacksRegistered();
-        if (!registered && !stopped && !monitorActive) {
-          void runMonitorOnce();
-        }
+      const recheckDue =
+        lastCallbackCheckAt === null || ctx.now() - lastCallbackCheckAt >= CALLBACK_RECHECK_INTERVAL_MS;
+
+      if (wasDown || recheckDue) {
+        await reconcileEvents();
+      } else if (!allTriggersCoveredByCallbacks() && !monitorActive) {
+        void runMonitorOnce();
       }
+
       scheduleHealthPoll(HEALTH_POLL_INTERVAL_MS);
     } catch (err) {
       if (stopped) return;
@@ -615,21 +748,11 @@ export async function startDoorBird(
     ctx.signal.removeEventListener('abort', onContextAbort);
     pollTimer?.cancel();
     pollTimer = null;
-    monitorReconnectTimer?.cancel();
-    monitorReconnectTimer = null;
     motionClearTimer?.cancel();
     motionClearTimer = null;
-    irLightOffTimer?.cancel();
-    irLightOffTimer = null;
-    monitorAbort?.abort();
-    monitorAbort = null;
+    abortMonitorStream();
     instanceAbort.abort();
-    const server = callbackServer;
-    callbackServer = null;
-    callbacksActive = false;
-    if (server) {
-      await server.close();
-    }
+    await closeCallbackServer();
   };
 
   const onContextAbort = () => {
@@ -667,10 +790,7 @@ export async function startDoorBird(
     answering = true;
     events.health(true);
 
-    const registered = await ensureCallbacksRegistered(initialSchedules);
-    if (!registered && !stopped) {
-      void runMonitorOnce();
-    }
+    await reconcileEvents(initialSchedules);
     scheduleHealthPoll(HEALTH_POLL_INTERVAL_MS);
   } else {
     device = buildDoorBirdDevice(config, null, doorbellParams);
@@ -707,57 +827,44 @@ export async function startDoorBird(
           return { outcome: 'failed', errorCode: 'read_only', detail: null };
         }
 
-        // Door relay pulse: single HTTP request, zero retries, `not_confirmed` on timeout/transport failure.
+        // Door relay pulse button: single HTTP request, zero retries, `not_confirmed` on timeout/transport error.
         const relayId = relayIdFromCapabilityKey(req.capabilityKey);
         if (relayId !== null) {
           const isOpenCommand =
-            (req.action.kind === 'door' && req.action.command === 'open') ||
-            req.action.kind === 'turn_on' ||
-            req.action.kind === 'press';
+            (req.action.kind === 'door' && req.action.command === 'open') || req.action.kind === 'press';
           if (!isOpenCommand) {
             return { outcome: 'failed', errorCode: 'unsupported', detail: null };
           }
           const res = await openDoor(ctx, target, relayId, instanceAbort.signal);
           if (!res.ok) return mapActionFailure(res.kind, res.detail);
+          const iso = nowIso();
+          const pressedState: HouseCapabilityState = {
+            available: true,
+            stale: false,
+            lastChanged: iso,
+            lastPressedAt: iso,
+          };
+          states.set(req.capabilityKey, pressedState);
+          events.state(device.key, req.capabilityKey, pressedState);
           return { outcome: 'done', errorCode: null, detail: null };
         }
 
-        // IR illuminator: LAN API supports only light-on.cgi (hardware turns it off after ~3 minutes).
+        // IR illuminator momentary button (`light-on.cgi`): no synthetic on/off state.
         if (req.capabilityKey === IR_LIGHT_CAPABILITY_KEY) {
-          const currentlyOn = states.get(IR_LIGHT_CAPABILITY_KEY)?.on === true;
-          const wantsOn =
-            req.action.kind === 'turn_on' ||
-            req.action.kind === 'press' ||
-            (req.action.kind === 'toggle' && !currentlyOn);
-          if (!wantsOn) {
+          if (req.action.kind !== 'press') {
             return { outcome: 'failed', errorCode: 'unsupported', detail: null };
           }
           const res = await turnLightOn(ctx, target, instanceAbort.signal);
           if (!res.ok) return mapActionFailure(res.kind, res.detail);
-
-          irLightOffTimer?.cancel();
-          const onState: HouseCapabilityState = {
+          const iso = nowIso();
+          const pressedState: HouseCapabilityState = {
             available: true,
             stale: false,
-            lastChanged: nowIso(),
-            on: true,
+            lastChanged: iso,
+            lastPressedAt: iso,
           };
-          states.set(IR_LIGHT_CAPABILITY_KEY, onState);
-          events.state(device.key, IR_LIGHT_CAPABILITY_KEY, onState);
-
-          irLightOffTimer = ctx.setTimeout(() => {
-            irLightOffTimer = null;
-            if (stopped) return;
-            const offState: HouseCapabilityState = {
-              available: answering !== false,
-              stale: answering === false,
-              lastChanged: nowIso(),
-              on: false,
-            };
-            states.set(IR_LIGHT_CAPABILITY_KEY, offState);
-            events.state(device.key, IR_LIGHT_CAPABILITY_KEY, offState);
-          }, IR_LIGHT_AUTO_OFF_MS);
-
+          states.set(IR_LIGHT_CAPABILITY_KEY, pressedState);
+          events.state(device.key, IR_LIGHT_CAPABILITY_KEY, pressedState);
           return { outcome: 'done', errorCode: null, detail: null };
         }
 
@@ -790,8 +897,9 @@ function relaysFromDevice(device: NativeDevice): string[] {
 }
 
 /**
- * Cleans up only Whombat's schedule outputs and HTTP favorites when the owner removes an instance.
- * Preserves Home Assistant's favorites, SIP entries, and user schedules untouched.
+ * Cleans up only this instance's schedule outputs and HTTP favorites (matched strictly by token)
+ * when the owner removes an instance. Never deletes a favorite if reading or updating `schedule.cgi`
+ * failed, because deleting a referenced favorite on DoorBird can remove the whole schedule entry.
  */
 export async function removeDoorBird(ctx: IntegrationContext, config: DoorBirdConfig): Promise<void> {
   const target = targetFromConfig(config);
@@ -804,33 +912,43 @@ export async function removeDoorBird(ctx: IntegrationContext, config: DoorBirdCo
     return;
   }
 
-  const whombatFavs = favsRes.value.filter((f) => isWhombatFavorite(f, config.callbackToken));
-  if (whombatFavs.length === 0) return;
+  const ownFavs = favsRes.value.filter((f) => isOwnFavorite(f, config.callbackToken));
+  if (ownFavs.length === 0) return;
 
-  const whombatIds = new Set(whombatFavs.map((f) => f.id));
+  const ownIds = new Set(ownFavs.map((f) => f.id));
 
   const schedRes = await fetchSchedules(ctx, target);
-  if (schedRes.ok) {
-    for (const entry of schedRes.value) {
-      const updated = removeHttpScheduleOutputs(entry, whombatIds);
-      if (!updated.changed) continue;
-      const saveRes = await saveSchedule(ctx, target, updated.entry);
-      if (!saveRes.ok) {
-        ctx.log.warn('doorbird: unable to clean schedule entry while removing instance', {
-          input: entry.input,
-          param: entry.param ?? '',
-          kind: saveRes.kind,
-        });
-      }
-    }
-  } else {
-    ctx.log.warn('doorbird: unable to read schedules while removing instance', {
+  if (!schedRes.ok) {
+    // Refuse to delete any favorite without knowing whether a schedule entry still references it.
+    ctx.log.warn('doorbird: unable to read schedules while removing instance; leaving favorites intact', {
       kind: schedRes.kind,
       status: schedRes.status,
     });
+    return;
   }
 
-  for (const fav of whombatFavs) {
+  const blockedFavIds = new Set<string>();
+  for (const entry of schedRes.value) {
+    const referencedOwnIds = entry.output
+      .filter((o) => o.event === 'http' && ownIds.has(String(o.param ?? '')))
+      .map((o) => String(o.param ?? ''));
+    if (referencedOwnIds.length === 0) continue;
+
+    const updated = removeHttpScheduleOutputs(entry, ownIds);
+    if (!updated.changed) continue;
+
+    const saveRes = await saveSchedule(ctx, target, updated.entry);
+    if (!saveRes.ok) {
+      ctx.log.warn(
+        'doorbird: schedule cleanup failed while removing instance; keeping referenced favorite(s)',
+        { input: entry.input, param: entry.param ?? '', kind: saveRes.kind },
+      );
+      for (const id of referencedOwnIds) blockedFavIds.add(id);
+    }
+  }
+
+  for (const fav of ownFavs) {
+    if (blockedFavIds.has(fav.id)) continue;
     const delRes = await removeHttpFavorite(ctx, target, fav.id);
     if (!delRes.ok) {
       ctx.log.warn('doorbird: unable to remove HTTP favorite while removing instance', {

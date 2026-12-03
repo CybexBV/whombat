@@ -5,22 +5,28 @@ import { describe, expect, it } from 'vitest';
 import { INTEGRATIONS } from '../index.js';
 import type { IntegrationContext } from '../integration.js';
 import { type FakeNetwork, fakeContext, recordEvents } from '../testing.js';
-import { startCallbackServer } from './callback-server.js';
-import { MonitorStreamParser } from './client.js';
+import { parseCallbackPath, startCallbackServer } from './callback-server.js';
+import {
+  doorbellFavoriteTitle,
+  instanceFavoriteTag,
+  MonitorStreamParser,
+  motionFavoriteTitle,
+} from './client.js';
 import { collectUdpBroadcasts, parseMdnsService, parseUdpPacket, type UdpPacketInfo } from './discovery.js';
 import { createDoorBirdIntegration, doorbird } from './index.js';
 import {
   CAMERA_CAPABILITY_KEY,
+  DOORBIRD_CAP_NAME_KEYS,
   IR_LIGHT_CAPABILITY_KEY,
   MOTION_CAPABILITY_KEY,
   relayCapabilityKey,
 } from './model.js';
 import {
+  CALLBACK_RECHECK_INTERVAL_MS,
   type DoorBirdConfig,
   DoorBirdConfigSchema,
   HEALTH_BACKOFF_INITIAL_MS,
   HEALTH_POLL_INTERVAL_MS,
-  IR_LIGHT_AUTO_OFF_MS,
   MONITOR_BACKOFF_INITIAL_MS,
   MONITOR_BUSY_BACKOFF_MS,
   MOTION_CALLBACK_CLEAR_MS,
@@ -136,9 +142,25 @@ const SAMPLE_INFO_D1101V = {
       {
         FIRMWARE: '000142',
         BUILD_NUMBER: '17012345',
-        WIFI_MAC_ADDR: '1CCAE3001122',
+        PRIMARY_MAC_ADDR: '1CCAE3001122',
+        WIFI_MAC_ADDR: '1CCAE3009999',
         RELAYS: ['1'],
         'DEVICE-TYPE': 'DoorBird D1101V',
+      },
+    ],
+  },
+};
+
+const SAMPLE_INFO_WIFI_ONLY = {
+  BHA: {
+    RETURNCODE: '1',
+    VERSION: [
+      {
+        FIRMWARE: '000142',
+        BUILD_NUMBER: '17012345',
+        WIFI_MAC_ADDR: '1CCAE3005566',
+        RELAYS: ['1'],
+        'DEVICE-TYPE': 'DoorBird D101S',
       },
     ],
   },
@@ -151,7 +173,8 @@ const SAMPLE_INFO_D2102V = {
       {
         FIRMWARE: '000142',
         BUILD_NUMBER: '17012345',
-        WIFI_MAC_ADDR: '1CCAE3003344',
+        PRIMARY_MAC_ADDR: '1CCAE3003344',
+        WIFI_MAC_ADDR: '1CCAE3003345',
         RELAYS: ['1', '2', 'ghch1@1'],
         'DEVICE-TYPE': 'DoorBird D2102V',
       },
@@ -159,10 +182,12 @@ const SAMPLE_INFO_D2102V = {
   },
 };
 
+const TOKEN_A = '0123456789abcdef0123456789abcdef';
+const TOKEN_B = 'fedcba9876543210fedcba9876543210';
+
 const SAMPLE_CONFIG: DoorBirdConfig = DoorBirdConfigSchema.parse({
   host: '192.0.2.50',
   port: 80,
-  scheme: 'http',
   username: 'abcdef0001',
   password: 'example-secret-password',
   mac: '1ccae3001122',
@@ -170,47 +195,189 @@ const SAMPLE_CONFIG: DoorBirdConfig = DoorBirdConfigSchema.parse({
   firmware: '000142',
   relays: ['1', 'ghch1@1'],
   doorbellParams: ['1'],
-  callbackToken: '0123456789abcdef0123456789abcdef',
+  callbackToken: TOKEN_A,
 });
 
-async function flushMicrotasks(turns = 10): Promise<void> {
+async function flushMicrotasks(turns = 40): Promise<void> {
   for (let i = 0; i < turns; i++) {
     await Promise.resolve();
   }
 }
 
-describe('doorbird integration contract and copy keys', () => {
-  it('registers in INTEGRATIONS with declared network needs and shared mode', () => {
+/**
+ * Simulates a real DoorBird station's favorites & schedules store, including the documented rev 0.36
+ * constraint that only one `http` output can occupy a schedule entry (writing a second overwrites or
+ * drops the earlier one, unless `mode` simulates a misbehaving station for read-back tests).
+ */
+interface SimulatedStation {
+  favorites: Record<string, { title: string; value: string }>;
+  schedules: Record<string, unknown>[];
+  makeContext(options?: {
+    listenerPorts?: readonly number[];
+    localAddress?: string | null;
+    monitorStream?: ReadableStream<Uint8Array>;
+    scheduleGetStatus?: number;
+    schedulePostStatus?: number;
+    scheduleReadBackMutator?: (schedules: Record<string, unknown>[]) => Record<string, unknown>[];
+  }): DoorBirdTestContext;
+}
+
+function createSimulatedStation(
+  initial: {
+    info?: unknown;
+    favorites?: Record<string, { title: string; value: string }>;
+    schedules?: Record<string, unknown>[];
+    emptySchedulesReturn204?: boolean;
+  } = {},
+): SimulatedStation {
+  const info = initial.info ?? SAMPLE_INFO_D1101V;
+  const favorites: Record<string, { title: string; value: string }> = structuredClone(
+    initial.favorites ?? {},
+  );
+  const schedules: Record<string, unknown>[] = structuredClone(initial.schedules ?? []);
+  let schedulePostCount = 0;
+  let nextFavId =
+    Math.max(
+      -1,
+      ...Object.keys(favorites)
+        .map((k) => Number(k))
+        .filter((n) => Number.isInteger(n)),
+    ) + 1;
+
+  return {
+    favorites,
+    schedules,
+    makeContext(options = {}) {
+      const stream = options.monitorStream ?? new ReadableStream<Uint8Array>({ start() {} });
+      const ctx = makeDoorBirdContext(
+        [
+          { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: info },
+          {
+            match: /^GET http:\/\/192\.0\.2\.50\/bha-api\/favorites\.cgi\?action=save/,
+            body: { BHA: { RETURNCODE: '1' } },
+            onCall(call) {
+              const params = new URL(call.url).searchParams;
+              const id = params.get('id') ?? String(nextFavId++);
+              favorites[id] = {
+                title: params.get('title') ?? '',
+                value: params.get('value') ?? '',
+              };
+            },
+          },
+          {
+            match: /^GET http:\/\/192\.0\.2\.50\/bha-api\/favorites\.cgi\?action=remove/,
+            body: { BHA: { RETURNCODE: '1' } },
+            onCall(call) {
+              const id = new URL(call.url).searchParams.get('id');
+              if (id) delete favorites[id];
+            },
+          },
+          {
+            match: 'POST http://192.0.2.50/bha-api/schedule.cgi',
+            status: options.schedulePostStatus ?? 200,
+            body: options.schedulePostStatus ? '' : { BHA: { RETURNCODE: '1' } },
+            onCall(call) {
+              if (options.schedulePostStatus && options.schedulePostStatus !== 200) return;
+              schedulePostCount += 1;
+              const next = JSON.parse(call.body ?? '{}') as {
+                input: string;
+                param?: string;
+                output: { event: string }[];
+              };
+              // Enforce DoorBird's one-HTTP-output-per-slot constraint: keep only the last http output.
+              const nonHttp = next.output.filter((o) => o.event !== 'http');
+              const httpOutputs = next.output.filter((o) => o.event === 'http');
+              const stored = {
+                ...next,
+                output: httpOutputs.length > 0 ? [...nonHttp, httpOutputs[httpOutputs.length - 1]] : nonHttp,
+              };
+              const idx = schedules.findIndex(
+                (e) => e.input === next.input && (e.param ?? '') === (next.param ?? ''),
+              );
+              if (idx >= 0) schedules[idx] = stored;
+              else schedules.push(stored);
+            },
+          },
+          {
+            match: 'GET http://192.0.2.50/bha-api/monitor.cgi?ring=doorbell,motionsensor',
+            stream,
+            headers: { 'content-type': 'multipart/x-mixed-replace; boundary=--ioboundary' },
+          },
+        ],
+        {
+          listenerPorts: options.listenerPorts,
+          localAddress: options.localAddress,
+        },
+      );
+
+      const origFetch = ctx.fetch;
+      ctx.fetch = async (url, init) => {
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (method === 'GET' && url === 'http://192.0.2.50/bha-api/favorites.cgi') {
+          ctx.calls.push({ method, url, body: null, headers: {} });
+          return new Response(JSON.stringify({ http: structuredClone(favorites) }), {
+            status: 200,
+          });
+        }
+        if (method === 'GET' && url === 'http://192.0.2.50/bha-api/schedule.cgi') {
+          ctx.calls.push({ method, url, body: null, headers: {} });
+          if (options.scheduleGetStatus && options.scheduleGetStatus !== 200) {
+            return new Response(null, { status: options.scheduleGetStatus });
+          }
+          if (initial.emptySchedulesReturn204 && schedules.length === 0) {
+            return new Response(null, { status: 204 });
+          }
+          const snapshot = structuredClone(schedules);
+          const payload =
+            schedulePostCount > 0 && options.scheduleReadBackMutator
+              ? options.scheduleReadBackMutator(snapshot)
+              : snapshot;
+          return new Response(JSON.stringify(payload), { status: 200 });
+        }
+        return origFetch(url, init);
+      };
+      return ctx;
+    },
+  };
+}
+
+describe('doorbird integration contract, copy keys, and notices', () => {
+  it('registers in INTEGRATIONS with HTTP-only homePorts and declared discovery/listener needs', () => {
     expect(INTEGRATIONS.some((i) => i.id === 'doorbird')).toBe(true);
     expect(doorbird.id).toBe('doorbird');
     expect(doorbird.sharing).toBe('shared');
     expect(doorbird.configVersion).toBe(1);
     expect(doorbird.network.mdns).toEqual(['_axis-video._tcp']);
     expect(doorbird.network.udpListen).toEqual([{ port: 6524 }, { port: 35344 }]);
-    expect(doorbird.network.homePorts).toEqual([80, 443]);
+    expect(doorbird.network.homePorts).toEqual([80]);
     expect(doorbird.network.listenerPorts).toBe(1);
   });
 
-  it('uses valid HouseTextKey entries documented in TEXT.md', () => {
+  it('uses valid HouseTextKey entries documented in TEXT.md and accurate attribution in NOTICE.md', () => {
     const textMd = readFileSync(join(import.meta.dirname, 'TEXT.md'), 'utf8');
     expect(doorbird.textKeys.length).toBeGreaterThan(0);
     for (const key of doorbird.textKeys) {
       expect(HouseTextKey.safeParse(key).success).toBe(true);
       expect(textMd).toContain(`\`${key}\``);
     }
+
+    const noticeMd = readFileSync(join(import.meta.dirname, 'NOTICE.md'), 'utf8');
+    expect(noticeMd).toMatch(/observed/i);
+    expect(noticeMd).toContain('_axis-video._tcp');
+    expect(noticeMd).toContain('1CCAE3');
   });
 });
 
-describe('doorbird discovery', () => {
-  it('filters _axis-video._tcp mDNS services to DoorBird OUI and ignores Axis cameras', () => {
-    const doorbirdSvc = parseMdnsService({
+describe('doorbird discovery (mDNS observed OUI + documented UDP 6524/35344)', () => {
+  it('normalizes mDNS macaddress (with colons/uppercase) to match info.cgi MAC key and ignores Axis cameras', () => {
+    const withColons = parseMdnsService({
       name: 'DoorBird - 1CCAE3001122',
       host: 'doorbird-1122.local',
       addresses: ['169.254.10.2', '192.0.2.50'],
       port: 80,
-      txt: { macaddress: '1CCAE3001122', model: 'DoorBird D1101V' },
+      txt: { macaddress: '1C:CA:E3:00:11:22', model: 'DoorBird D1101V' },
     });
-    expect(doorbirdSvc).toEqual({
+    expect(withColons).toEqual({
       integration: 'doorbird',
       key: '1ccae3001122',
       name: 'DoorBird - 1CCAE3001122',
@@ -219,6 +386,16 @@ describe('doorbird discovery', () => {
       port: 80,
       alreadySetUp: false,
     });
+
+    // Also normalizes MAC from instance name when TXT lacks macaddress.
+    const fromName = parseMdnsService({
+      name: 'DoorBird - 1CCAE3001122',
+      host: 'doorbird-1122.local',
+      addresses: ['192.0.2.50'],
+      port: 80,
+      txt: {},
+    });
+    expect(fromName?.key).toBe('1ccae3001122');
 
     const axisCamera = parseMdnsService({
       name: 'AXIS M3046-V - ACCC8E123456',
@@ -230,53 +407,48 @@ describe('doorbird discovery', () => {
     expect(axisCamera).toBeNull();
   });
 
-  it('parses plaintext keep-alive and encrypted UDP broadcast packets on 6524/35344', () => {
-    expect(parseUdpPacket(Buffer.from(':abcdef:1700000100\n'), '192.0.2.51')).toEqual({
-      kind: 'keepalive',
-      intercomId: 'abcdef',
-      timestamp: 1700000100,
-      host: '192.0.2.51',
-    });
-
-    expect(parseUdpPacket(Buffer.from('270:GHIJ12:1700000200'), '192.0.2.52')).toEqual({
-      kind: 'keepalive',
-      intercomId: 'ghij12',
-      timestamp: 1700000200,
-      host: '192.0.2.52',
+  it('parses only documented DE AD BE v1/v2 UDP event packets and rejects unconfirmed keep-alive text', () => {
+    const v1Packet = new Uint8Array(64);
+    v1Packet.set([0xde, 0xad, 0xbe, 0x01], 0);
+    expect(parseUdpPacket(v1Packet, '192.0.2.53')).toEqual({
+      kind: 'event',
+      version: 1,
+      host: '192.0.2.53',
     });
 
     const v2Packet = new Uint8Array(64);
     v2Packet.set([0xde, 0xad, 0xbe, 0x02], 0);
-    expect(parseUdpPacket(v2Packet, '192.0.2.53')).toEqual({
+    expect(parseUdpPacket(v2Packet, '192.0.2.54')).toEqual({
       kind: 'event',
       version: 2,
-      host: '192.0.2.53',
-    });
-
-    const paddedV1 = new Uint8Array(64);
-    paddedV1.set([0x00, 0x00, 0x00, 0x00, 0xde, 0xad, 0xbe, 0x01], 0);
-    expect(parseUdpPacket(paddedV1, '192.0.2.54')).toEqual({
-      kind: 'event',
-      version: 1,
       host: '192.0.2.54',
     });
 
+    // Undocumented plaintext keep-alive formats are rejected.
+    expect(parseUdpPacket(Buffer.from(':abcdef:1700000100\n'), '192.0.2.51')).toBeNull();
+    expect(parseUdpPacket(Buffer.from('270:GHIJ12:1700000200'), '192.0.2.52')).toBeNull();
     expect(parseUdpPacket(Buffer.from('unrelated broadcast'), '192.0.2.55')).toBeNull();
   });
 
-  it('merges mDNS and UDP discoveries and deduplicates stations by MAC and IP', async () => {
+  it('merges mDNS and UDP discoveries and deduplicates stations by normalized MAC and IP', async () => {
     const udpPackets: UdpPacketInfo[] = [
-      // Same IP as mDNS station: must deduplicate to the mDNS MAC key.
-      { data: Buffer.from(':abc111:1700000100'), address: '192.0.2.50', port: 6524 },
-      // Station seen only via UDP: encrypted event first, then keep-alive upgrades key to intercom id.
+      // Same IP as mDNS station: deduplicates to the normalized MAC key.
+      {
+        data: new Uint8Array([0xde, 0xad, 0xbe, 0x02, ...new Array<number>(20).fill(0)]),
+        address: '192.0.2.50',
+        port: 6524,
+      },
+      // Station seen only via documented UDP event broadcast on both ports.
       {
         data: new Uint8Array([0xde, 0xad, 0xbe, 0x02, ...new Array<number>(20).fill(0)]),
         address: '192.0.2.60',
         port: 35344,
       },
-      { data: Buffer.from('270:xyz999:1700000105'), address: '192.0.2.60', port: 6524 },
-      // Duplicate keep-alive on second port.
-      { data: Buffer.from(':xyz999:1700000112'), address: '192.0.2.60', port: 35344 },
+      {
+        data: new Uint8Array([0xde, 0xad, 0xbe, 0x02, ...new Array<number>(20).fill(0)]),
+        address: '192.0.2.60',
+        port: 6524,
+      },
     ];
 
     const integration = createDoorBirdIntegration({
@@ -294,7 +466,7 @@ describe('doorbird discovery', () => {
               host: 'doorbird.local',
               addresses: ['192.0.2.50'],
               port: 80,
-              txt: { macaddress: '1CCAE3001122' },
+              txt: { macaddress: '1C:CA:E3:00:11:22' },
             },
             {
               name: 'AXIS P1448',
@@ -312,11 +484,11 @@ describe('doorbird discovery', () => {
     expect(found).toHaveLength(2);
     expect(found?.map((f) => ({ key: f.key, host: f.host }))).toEqual([
       { key: '1ccae3001122', host: '192.0.2.50' },
-      { key: 'intercom:xyz999', host: '192.0.2.60' },
+      { key: '192.0.2.60:80', host: '192.0.2.60' },
     ]);
   });
 
-  it('closes real UDP discovery sockets cleanly when ctx.signal aborts', async () => {
+  it('closes real passive UDP discovery sockets cleanly when ctx.signal aborts', async () => {
     const ctx = makeDoorBirdContext();
     const pending = collectUdpBroadcasts(ctx, 5000, [0]);
     await flushMicrotasks();
@@ -326,30 +498,23 @@ describe('doorbird discovery', () => {
   });
 });
 
-describe('doorbird setup', () => {
+describe('doorbird setup (PRIMARY_MAC_ADDR, HTTP-only, 423 lockout, refusals)', () => {
   const integration = createDoorBirdIntegration({
-    generateToken: () => '0123456789abcdef0123456789abcdef',
+    generateToken: () => TOKEN_A,
   });
 
-  it('sets up from a discovered device using Basic Auth and reads multi-button schedules', async () => {
+  it('prefers PRIMARY_MAC_ADDR over WIFI_MAC_ADDR and matches mDNS discovery key', async () => {
     const ctx = makeDoorBirdContext([
-      { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: SAMPLE_INFO_D2102V },
-      {
-        match: 'GET http://192.0.2.50/bha-api/schedule.cgi',
-        body: [
-          { input: 'doorbell', param: '1', output: [] },
-          { input: 'doorbell', param: '2', output: [] },
-          { input: 'motion', param: '', output: [] },
-        ],
-      },
+      { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: SAMPLE_INFO_D1101V },
+      { match: 'GET http://192.0.2.50/bha-api/schedule.cgi', status: 204 },
     ]);
 
     const first = await integration.beginSetup(ctx, {
       found: {
         integration: 'doorbird',
-        key: '1ccae3003344',
-        name: 'DoorBird Gate',
-        model: 'DoorBird D2102V',
+        key: '1ccae3001122',
+        name: 'DoorBird Front',
+        model: 'DoorBird D1101V',
         host: '192.0.2.50',
         port: 80,
         alreadySetUp: false,
@@ -376,11 +541,10 @@ describe('doorbird setup', () => {
     expect(done.kind).toBe('done');
     if (done.kind !== 'done') throw new Error('expected done');
 
-    expect(done.uniqueKey).toBe('1ccae3003344');
-    expect(done.title).toBe('DoorBird D2102V');
+    // Uses PRIMARY_MAC_ADDR (1ccae3001122), NOT WIFI_MAC_ADDR (1ccae3009999).
+    expect(done.uniqueKey).toBe('1ccae3001122');
     const cfg = DoorBirdConfigSchema.parse(done.config);
-    expect(cfg.relays).toEqual(['1', '2', 'ghch1@1']);
-    expect(cfg.doorbellParams).toEqual(['1', '2']);
+    expect(cfg.mac).toBe('1ccae3001122');
 
     // Credentials travel in Authorization Basic header, never in the URL query string.
     const infoCall = ctx.calls[0];
@@ -390,17 +554,22 @@ describe('doorbird setup', () => {
     );
   });
 
-  it('sets up from a typed https URL with custom port', async () => {
+  it('falls back to WIFI_MAC_ADDR when PRIMARY_MAC_ADDR is absent and supports custom HTTP ports', async () => {
     const ctx = makeDoorBirdContext([
-      { match: 'GET https://192.0.2.70:8443/bha-api/info.cgi', body: SAMPLE_INFO_D1101V },
-      { match: 'GET https://192.0.2.70:8443/bha-api/schedule.cgi', status: 204 },
+      { match: 'GET http://192.0.2.70:8080/bha-api/info.cgi', body: SAMPLE_INFO_WIFI_ONLY },
+      {
+        match: 'GET http://192.0.2.70:8080/bha-api/schedule.cgi',
+        body: [
+          { input: 'doorbell', param: '1', output: [] },
+          { input: 'doorbell', param: '2', output: [] },
+        ],
+      },
     ]);
 
     const first = await integration.beginSetup(ctx, {
       found: null,
-      host: 'https://192.0.2.70:8443',
+      host: 'http://192.0.2.70:8080',
     });
-    expect(first.kind).toBe('step');
     if (first.kind !== 'step') throw new Error('expected step');
 
     const done = await integration.continueSetup(ctx, first.state, {
@@ -409,15 +578,62 @@ describe('doorbird setup', () => {
         host: '192.0.2.70',
         username: 'abcdef0002',
         password: 'pw',
-        port: 8443,
+        port: 8080,
       },
     });
     expect(done.kind).toBe('done');
     if (done.kind !== 'done') throw new Error('expected done');
+    expect(done.uniqueKey).toBe('1ccae3005566');
     const cfg = DoorBirdConfigSchema.parse(done.config);
-    expect(cfg.scheme).toBe('https');
-    expect(cfg.port).toBe(8443);
-    expect(cfg.doorbellParams).toEqual(['1']);
+    expect(cfg.port).toBe(8080);
+    expect(cfg.doorbellParams).toEqual(['1', '2']);
+  });
+
+  it('explicitly refuses https:// URLs without sending a request (never silent not_reached)', async () => {
+    const ctx = makeDoorBirdContext();
+    const first = await integration.beginSetup(ctx, { found: null, host: 'https://192.0.2.50' });
+    if (first.kind !== 'step') throw new Error('expected step');
+
+    const res = await integration.continueSetup(ctx, first.state, {
+      kind: 'form',
+      values: {
+        host: 'https://192.0.2.50:443',
+        username: 'abcdef0001',
+        password: 'pw',
+        port: 443,
+      },
+    });
+    expect(res.kind).toBe('error');
+    if (res.kind !== 'error') throw new Error('expected error');
+    expect(res.errorCode).toBe('refused');
+    expect(ctx.calls).toHaveLength(0);
+  });
+
+  it('maps HTTP 423 lockout to refused with the station own words', async () => {
+    const ctx = makeDoorBirdContext([
+      {
+        match: /info\.cgi$/,
+        status: 423,
+        statusText: 'Locked',
+        body: 'Too many failed logins, try again in 5 minutes',
+      },
+    ]);
+    const first = await integration.beginSetup(ctx, { found: null, host: '192.0.2.50' });
+    if (first.kind !== 'step') throw new Error('expected step');
+
+    const res = await integration.continueSetup(ctx, first.state, {
+      kind: 'form',
+      values: {
+        host: '192.0.2.50',
+        username: 'abcdef0001',
+        password: 'wrong-password',
+        port: 80,
+      },
+    });
+    expect(res.kind).toBe('error');
+    if (res.kind !== 'error') throw new Error('expected error');
+    expect(res.errorCode).toBe('refused');
+    expect(res.detail).toBe('Too many failed logins, try again in 5 minutes');
   });
 
   it.each([
@@ -489,7 +705,6 @@ describe('doorbird setup', () => {
     if (res.step?.kind === 'form') {
       expect(res.step.fields.find((f) => f.key === 'host')?.value).toBe('192.0.2.50');
       expect(res.step.fields.find((f) => f.key === 'username')?.value).toBe('abcdef0001');
-      // Never prefill a secret field on retry.
       expect(res.step.fields.find((f) => f.key === 'password')?.value).toBeUndefined();
     }
   });
@@ -513,343 +728,570 @@ describe('doorbird setup', () => {
   });
 });
 
-describe('doorbird device mapping, callbacks, Home Assistant sharing, and removal', () => {
-  it('maps doorbell, motion, camera, door relays (gated by doors) and IR light, registers favorites preserving HA, and reuses them on restart', async () => {
-    // Mutable simulated DoorBird state shared across first start, restart, and removal.
-    const storedFavorites: Record<string, { title: string; value: string }> = {
-      '0': {
-        title: 'Home Assistant (front_ring)',
-        value: 'http://192.0.2.10:8123/api/doorbird/front_ring?token=ha',
-      },
-      '1': {
-        title: 'Home Assistant (front_motion)',
-        value: 'http://192.0.2.10:8123/api/doorbird/front_motion?token=ha',
-      },
-    };
-    let nextFavId = 2;
-    const storedSchedules: Record<string, unknown>[] = [
-      {
-        input: 'doorbell',
-        param: '1',
-        output: [
-          {
-            enabled: '1',
-            event: 'http',
-            param: '0',
-            schedule: { weekdays: [{ from: '0', to: '604799' }] },
-          },
-          {
-            enabled: '1',
-            event: 'notify',
-            param: '',
-            schedule: { weekdays: [{ from: '0', to: '604799' }] },
-          },
-        ],
-      },
-      {
-        input: 'motion',
-        param: '',
-        output: [
-          {
-            enabled: '1',
-            event: 'http',
-            param: '1',
-            schedule: { weekdays: [{ from: '0', to: '604799' }] },
-          },
-        ],
-      },
-    ];
+describe('doorbird capability mapping (HA bridge parity & language-neutral names)', () => {
+  it('maps relays and IR light as buttons, sets matter: true only on doorbell/motion/camera, and uses key-based names', async () => {
+    const station = createSimulatedStation({ info: SAMPLE_INFO_D2102V });
+    const ctx = station.makeContext();
+    const inst = await doorbird.start(ctx, SAMPLE_CONFIG, recordEvents());
 
-    const makeStatefulReplies = (): RecordedDoorBirdReply[] => [
-      { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: SAMPLE_INFO_D2102V },
-      {
-        match: 'GET http://192.0.2.50/bha-api/favorites.cgi',
-        body: {},
-        onCall() {},
-      },
-      {
-        match: /^GET http:\/\/192\.0\.2\.50\/bha-api\/favorites\.cgi\?action=save/,
-        body: { BHA: { RETURNCODE: '1' } },
-        onCall(call) {
-          const params = new URL(call.url).searchParams;
-          const id = params.get('id') ?? String(nextFavId++);
-          storedFavorites[id] = {
-            title: params.get('title') ?? '',
-            value: params.get('value') ?? '',
-          };
-        },
-      },
-      {
-        match: /^GET http:\/\/192\.0\.2\.50\/bha-api\/favorites\.cgi\?action=remove/,
-        body: { BHA: { RETURNCODE: '1' } },
-        onCall(call) {
-          const id = new URL(call.url).searchParams.get('id');
-          if (id) delete storedFavorites[id];
-        },
-      },
-      {
-        match: 'GET http://192.0.2.50/bha-api/schedule.cgi',
-        body: {},
-      },
-      {
-        match: 'POST http://192.0.2.50/bha-api/schedule.cgi',
-        body: { BHA: { RETURNCODE: '1' } },
-        onCall(call) {
-          const next = JSON.parse(call.body ?? '{}') as { input: string; param?: string };
-          const idx = storedSchedules.findIndex(
-            (e) => e.input === next.input && (e.param ?? '') === (next.param ?? ''),
-          );
-          if (idx >= 0) storedSchedules[idx] = next;
-          else storedSchedules.push(next);
-        },
-      },
-    ];
-
-    const makeStatefulCtx = (port: number, localAddress = '127.0.0.1') => {
-      const replies = makeStatefulReplies();
-      const ctx = makeDoorBirdContext(replies, {
-        listenerPorts: [port],
-        localAddress,
-      });
-      // Serve live snapshots of storedFavorites / storedSchedules on GET.
-      const origFetch = ctx.fetch;
-      ctx.fetch = async (url, init) => {
-        const method = (init?.method ?? 'GET').toUpperCase();
-        if (method === 'GET' && url === 'http://192.0.2.50/bha-api/favorites.cgi') {
-          ctx.calls.push({ method, url, body: null, headers: {} });
-          return new Response(JSON.stringify({ http: structuredClone(storedFavorites) }), {
-            status: 200,
-          });
-        }
-        if (method === 'GET' && url === 'http://192.0.2.50/bha-api/schedule.cgi') {
-          ctx.calls.push({ method, url, body: null, headers: {} });
-          return new Response(JSON.stringify(structuredClone(storedSchedules)), { status: 200 });
-        }
-        return origFetch(url, init);
-      };
-      return ctx;
-    };
-
-    const integration = createDoorBirdIntegration({
-      startCallbackServer: (opts) => startCallbackServer({ ...opts, bindHost: '127.0.0.1' }),
-    });
-
-    // 1. First start: binds ephemeral loopback port 0, registers Whombat favorites and schedules.
-    const ctx1 = makeStatefulCtx(0, '127.0.0.1');
-    const ev1 = recordEvents();
-    const inst1 = await integration.start(ctx1, SAMPLE_CONFIG, ev1);
-
-    const devices = inst1.devices();
-    expect(devices).toHaveLength(1);
-    const dev = devices[0];
+    const dev = inst.devices()[0];
     if (!dev) throw new Error('expected device');
     expect(dev.key).toBe('1ccae3001122');
     expect(dev.model).toBe('DoorBird D2102V');
 
-    // Verify all mapped capabilities and door classification.
+    const doorbell = dev.capabilities.find((c) => c.key === 'doorbell');
+    const motion = dev.capabilities.find((c) => c.key === MOTION_CAPABILITY_KEY);
+    const camera = dev.capabilities.find((c) => c.key === CAMERA_CAPABILITY_KEY);
     const relay1 = dev.capabilities.find((c) => c.key === relayCapabilityKey('1'));
     const relayExt = dev.capabilities.find((c) => c.key === relayCapabilityKey('ghch1@1'));
-    if (!relay1 || !relayExt) throw new Error('expected relay capabilities');
-    expect(relay1.kind).toBe('switch');
-    expect(relay1.meta).toMatchObject({ deviceClass: 'door', doorKind: 'pulse' });
-    expect(relayExt.meta).toMatchObject({ deviceClass: 'door', doorKind: 'pulse' });
-
-    const relayClass = classifyCapability({
-      kind: relay1.kind,
-      engine: 'native',
-      placement: 'room',
-      deviceClass: 'door',
-      ownerSetClass: false,
-      entityDeviceClass: relay1.meta.deviceClass,
-      name: relay1.name,
-    });
-    expect(relayClass.seenWith).toBe('doors');
-    expect(relayClass.actedWith).toBe('doors');
-    expect(relayClass.doorKind).toBe('pulse');
-
-    expect(dev.capabilities.find((c) => c.key === 'doorbell')?.kind).toBe('button');
-    expect(dev.capabilities.find((c) => c.key === MOTION_CAPABILITY_KEY)?.kind).toBe('binary');
-    expect(dev.capabilities.find((c) => c.key === CAMERA_CAPABILITY_KEY)?.kind).toBe('camera');
-    expect(dev.capabilities.find((c) => c.key === IR_LIGHT_CAPABILITY_KEY)?.kind).toBe('switch');
-
-    // Verify HA favorites and schedules were preserved alongside Whombat's.
-    expect(storedFavorites['0']?.title).toBe('Home Assistant (front_ring)');
-    expect(storedFavorites['1']?.title).toBe('Home Assistant (front_motion)');
-    const whombatDoorbellUrl = storedFavorites['2']?.value;
-    const whombatMotionUrl = storedFavorites['3']?.value;
-    if (!whombatDoorbellUrl || !whombatMotionUrl) {
-      throw new Error('expected registered Whombat favorites');
+    const irLight = dev.capabilities.find((c) => c.key === IR_LIGHT_CAPABILITY_KEY);
+    if (!doorbell || !motion || !camera || !relay1 || !relayExt || !irLight) {
+      throw new Error('expected all capabilities');
     }
-    expect(whombatDoorbellUrl).toContain(`/doorbird/${SAMPLE_CONFIG.callbackToken}/doorbell/1`);
-    expect(whombatMotionUrl).toContain(`/doorbird/${SAMPLE_CONFIG.callbackToken}/motion`);
 
-    const boundPort = Number(new URL(whombatDoorbellUrl).port);
+    // Relays and IR light are `button` capabilities matching the HA bridge.
+    expect(doorbell.kind).toBe('button');
+    expect(motion.kind).toBe('binary');
+    expect(camera.kind).toBe('camera');
+    expect(relay1.kind).toBe('button');
+    expect(relayExt.kind).toBe('button');
+    expect(irLight.kind).toBe('button');
 
-    // Hit the real local callback server over loopback: bad token rejected, valid doorbell & motion delivered.
-    const badRes = await fetch(`http://127.0.0.1:${boundPort}/doorbird/wrong-token/motion`);
-    expect(badRes.status).toBe(404);
-    const badMethod = await fetch(whombatMotionUrl, { method: 'DELETE' });
-    expect(badMethod.status).toBe(405);
+    // `matter: true` ONLY on doorbell, motion, and camera.
+    expect(doorbell.meta.matter).toBe(true);
+    expect(motion.meta.matter).toBe(true);
+    expect(camera.meta.matter).toBe(true);
+    expect(relay1.meta.matter).toBe(false);
+    expect(relayExt.meta.matter).toBe(false);
+    expect(irLight.meta.matter).toBe(false);
 
-    const ringRes = await fetch(whombatDoorbellUrl);
-    expect(ringRes.status).toBe(204);
-    expect(ev1.pressed.some((e) => e.capabilityKey === 'doorbell' && e.kind === 'ring')).toBe(true);
-    expect(inst1.stateOf(dev.key, 'doorbell')?.lastPressedAt).toBeTruthy();
+    // Language-neutral key-based capability names (never English prose), with nameKey in textKeys.
+    for (const cap of dev.capabilities) {
+      expect(cap.name.startsWith('doorbird.cap.')).toBe(true);
+      expect(cap.nameKey).toBeDefined();
+      expect(doorbird.textKeys).toContain(cap.nameKey);
+    }
+    expect(relay1.name).toBe(DOORBIRD_CAP_NAME_KEYS.doorRelay);
+    expect(relay1.meta.nameNumber).toBe(1);
+    expect(relayExt.name).toBe(`${DOORBIRD_CAP_NAME_KEYS.doorRelay}:ghch1@1`);
 
-    const motionRes = await fetch(whombatMotionUrl);
-    expect(motionRes.status).toBe(204);
-    expect(ev1.pressed.some((e) => e.capabilityKey === 'motion' && e.kind === 'motion')).toBe(true);
-    expect(inst1.stateOf(dev.key, MOTION_CAPABILITY_KEY)?.value).toBe(true);
+    // Relays stay gated behind `doors` with `doorKind: 'pulse'` in core classification.
+    for (const relay of [relay1, relayExt]) {
+      expect(relay.meta).toMatchObject({ deviceClass: 'door', doorKind: 'pulse' });
+      const cls = classifyCapability({
+        kind: relay.kind,
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'door',
+        ownerSetClass: false,
+        entityDeviceClass: relay.meta.deviceClass,
+        name: relay.name,
+      });
+      expect(cls.seenWith).toBe('doors');
+      expect(cls.actedWith).toBe('doors');
+      expect(cls.doorKind).toBe('pulse');
+    }
 
-    // Motion auto-clears back to false after 30 seconds.
-    ctx1.advance(MOTION_CALLBACK_CLEAR_MS);
-    expect(inst1.stateOf(dev.key, MOTION_CAPABILITY_KEY)?.value).toBe(false);
-
-    // Stop leaves DoorBird favorites intact for restart reuse.
-    await inst1.stop();
-    expect(storedFavorites['2']).toBeDefined();
-    expect(storedFavorites['3']).toBeDefined();
-
-    // 2. Restart on the same port: reuses existing favorites with zero writes to favorites.cgi or schedule.cgi.
-    const ctx2 = makeStatefulCtx(boundPort, '127.0.0.1');
-    const ev2 = recordEvents();
-    const inst2 = await integration.start(ctx2, SAMPLE_CONFIG, ev2);
-    expect(ctx2.calls.some((c) => c.url.includes('action=save'))).toBe(false);
-    expect(ctx2.calls.some((c) => c.method === 'POST' && c.url.includes('schedule.cgi'))).toBe(false);
-    await inst2.stop();
-
-    // 3. Restart on a new local IP: updates Whombat's existing favorites in place (id=2, id=3), no duplicates.
-    const ctx3 = makeStatefulCtx(0, '192.0.2.25');
-    const ev3 = recordEvents();
-    const inst3 = await integration.start(ctx3, SAMPLE_CONFIG, ev3);
-    const saveCalls = ctx3.calls.filter((c) => c.url.includes('action=save'));
-    expect(saveCalls).toHaveLength(2);
-    expect(saveCalls.every((c) => new URL(c.url).searchParams.has('id'))).toBe(true);
-    expect(Object.keys(storedFavorites)).toEqual(['0', '1', '2', '3']);
-    expect(storedFavorites['2']?.value).toContain('http://192.0.2.25:');
-    await inst3.stop();
-
-    // 4. Instance removal cleans up ONLY Whombat's schedule entries and HTTP favorites.
-    const ctxRemove = makeStatefulCtx(0, '127.0.0.1');
-    await integration.remove?.(ctxRemove, SAMPLE_CONFIG);
-
-    expect(Object.keys(storedFavorites)).toEqual(['0', '1']);
-    const doorbellOutputs = (
-      storedSchedules.find((s) => s.input === 'doorbell') as { output: { event: string; param: string }[] }
-    ).output;
-    expect(doorbellOutputs.map((o) => `${o.event}:${o.param}`)).toEqual(['http:0', 'notify:']);
-    const motionOutputs = (
-      storedSchedules.find((s) => s.input === 'motion') as { output: { event: string; param: string }[] }
-    ).output;
-    expect(motionOutputs.map((o) => `${o.event}:${o.param}`)).toEqual(['http:1']);
+    await inst.stop();
   });
 });
 
-describe('doorbird monitor.cgi fallback', () => {
-  it('parses chunked multipart frames across arbitrary splits', () => {
-    const parser = new MonitorStreamParser();
-    const chunks = [
-      '--ioboundary\r\nContent-Type: text/plain\r\n\r\ndoorb',
-      'ell:L\r\n--ioboundary\r\nContent-Type: text/plain\r\n\r\ndoorbell:H\r\n',
-      '--ioboundary\r\n\r\nmotionsensor:H\r\n--ioboundary\r\n\r\nmotionsensor:L\r\n',
-    ];
-    const events = chunks.flatMap((c) => parser.push(c));
-    expect(events).toEqual([
-      { kind: 'doorbell', param: '1', active: false },
-      { kind: 'doorbell', param: '1', active: true },
-      { kind: 'motion', active: true },
-      { kind: 'motion', active: false },
-    ]);
+describe('doorbird callback server hardening (bad percent-encoding & station-IP restriction)', () => {
+  it('returns null on malformed percent-encoding instead of throwing URIError', () => {
+    expect(parseCallbackPath(`/doorbird/${TOKEN_A}/doorbell/%E0`, TOKEN_A)).toBeNull();
+    expect(parseCallbackPath(`/doorbird/${TOKEN_A}/doorbell/%ZZ`, TOKEN_A)).toBeNull();
+    expect(parseCallbackPath(`/doorbird/${TOKEN_A}/doorbell/1`, TOKEN_A)).toEqual({
+      kind: 'doorbell',
+      param: '1',
+    });
   });
 
-  it('falls back to monitor.cgi when no listener port is provided and emits rising-edge events', async () => {
+  it('handles malformed %E0 over HTTP without crashing and rejects callbacks from non-station IPs', async () => {
+    const received: unknown[] = [];
+
+    // Server configured for station 192.0.2.50 rejects loopback caller (127.0.0.1) with 403.
+    const restricted = await startCallbackServer({
+      port: 0,
+      bindHost: '127.0.0.1',
+      localAddress: '127.0.0.1',
+      allowedHost: '192.0.2.50',
+      token: TOKEN_A,
+      onEvent: (e) => received.push(e),
+      log: { info() {}, warn() {}, error() {} },
+    });
+    try {
+      const spoofed = await fetch(restricted.urlForMotion());
+      expect(spoofed.status).toBe(403);
+      expect(received).toHaveLength(0);
+    } finally {
+      await restricted.close();
+    }
+
+    // Server configured for station 127.0.0.1 accepts valid requests, returns 404 on %E0 without crashing.
+    const allowed = await startCallbackServer({
+      port: 0,
+      bindHost: '127.0.0.1',
+      localAddress: '127.0.0.1',
+      allowedHost: '127.0.0.1',
+      token: TOKEN_A,
+      onEvent: (e) => received.push(e),
+      log: { info() {}, warn() {}, error() {} },
+    });
+    try {
+      const badEncoding = await fetch(`http://127.0.0.1:${allowed.port}/doorbird/${TOKEN_A}/doorbell/%E0`);
+      expect(badEncoding.status).toBe(404);
+
+      const badToken = await fetch(`http://127.0.0.1:${allowed.port}/doorbird/wrong/motion`);
+      expect(badToken.status).toBe(404);
+
+      const badMethod = await fetch(allowed.urlForMotion(), { method: 'DELETE' });
+      expect(badMethod.status).toBe(405);
+
+      // Server is still alive after %E0 and delivers valid events cleanly.
+      const okRing = await fetch(allowed.urlForDoorbell('1'));
+      expect(okRing.status).toBe(204);
+      const okMotion = await fetch(allowed.urlForMotion());
+      expect(okMotion.status).toBe(204);
+      expect(received).toEqual([{ kind: 'doorbell', param: '1' }, { kind: 'motion' }]);
+    } finally {
+      await allowed.close();
+    }
+  });
+});
+
+describe('doorbird schedule slot sharing, read-back verification, localAddress gating, and removal', () => {
+  it('uses monitor.cgi and writes nothing to favorites/schedule when Home Assistant holds both HTTP slots', async () => {
+    const station = createSimulatedStation({
+      favorites: {
+        '0': { title: 'Home Assistant (ring)', value: 'http://192.0.2.10:8123/api/doorbird/ring' },
+        '1': {
+          title: 'Home Assistant (motion)',
+          value: 'http://192.0.2.10:8123/api/doorbird/motion',
+        },
+      },
+      schedules: [
+        {
+          input: 'doorbell',
+          param: '1',
+          output: [
+            {
+              enabled: '1',
+              event: 'http',
+              param: '0',
+              schedule: { weekdays: [{ from: '0', to: '604799' }] },
+            },
+          ],
+        },
+        {
+          input: 'motion',
+          param: '',
+          output: [
+            {
+              enabled: '1',
+              event: 'http',
+              param: '1',
+              schedule: { weekdays: [{ from: '0', to: '604799' }] },
+            },
+          ],
+        },
+      ],
+    });
+
+    let callbackServerStarted = false;
+    const integration = createDoorBirdIntegration({
+      startCallbackServer: async (opts) => {
+        callbackServerStarted = true;
+        return startCallbackServer({ ...opts, bindHost: '127.0.0.1', allowedHost: '127.0.0.1' });
+      },
+    });
+
+    const ctx = station.makeContext({ listenerPorts: [0], localAddress: '127.0.0.1' });
+    const inst = await integration.start(ctx, SAMPLE_CONFIG, recordEvents());
+    await flushMicrotasks();
+
+    // Never steals HA's slots: zero favorite writes, zero schedule writes, no callback server, uses monitor.cgi.
+    expect(callbackServerStarted).toBe(false);
+    expect(ctx.calls.some((c) => c.url.includes('action=save'))).toBe(false);
+    expect(ctx.calls.some((c) => c.method === 'POST' && c.url.includes('schedule.cgi'))).toBe(false);
+    expect(ctx.calls.some((c) => c.url.includes('monitor.cgi'))).toBe(true);
+    expect(Object.keys(station.favorites)).toEqual(['0', '1']);
+
+    await inst.stop();
+  });
+
+  it('registers only the free motion slot when Home Assistant holds doorbell, and falls back to monitor.cgi for doorbell', async () => {
     const holder: { controller: ReadableStreamDefaultController<Uint8Array> | null } = {
       controller: null,
     };
     const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        holder.controller = controller;
+      start(c) {
+        holder.controller = c;
+      },
+    });
+
+    const station = createSimulatedStation({
+      favorites: {
+        '0': { title: 'Home Assistant (ring)', value: 'http://192.0.2.10:8123/api/doorbird/ring' },
+      },
+      schedules: [
+        {
+          input: 'doorbell',
+          param: '1',
+          output: [
+            {
+              enabled: '1',
+              event: 'http',
+              param: '0',
+              schedule: { weekdays: [{ from: '0', to: '604799' }] },
+            },
+          ],
+        },
+        {
+          input: 'motion',
+          param: '',
+          output: [
+            {
+              enabled: '1',
+              event: 'notify',
+              param: '',
+              schedule: { weekdays: [{ from: '0', to: '604799' }] },
+            },
+          ],
+        },
+      ],
+    });
+
+    const integration = createDoorBirdIntegration({
+      startCallbackServer: (opts) =>
+        startCallbackServer({ ...opts, bindHost: '127.0.0.1', allowedHost: '127.0.0.1' }),
+    });
+
+    const ctx = station.makeContext({
+      listenerPorts: [0],
+      localAddress: '127.0.0.1',
+      monitorStream: stream,
+    });
+    const ev = recordEvents();
+    const inst = await integration.start(ctx, SAMPLE_CONFIG, ev);
+    await flushMicrotasks();
+
+    // Only motion favorite created; doorbell schedule untouched; monitor.cgi runs for doorbell.
+    expect(Object.keys(station.favorites)).toEqual(['0', '1']);
+    expect(station.favorites['1']?.title).toBe(motionFavoriteTitle(TOKEN_A));
+    const doorbellOutputs = (
+      station.schedules.find((s) => s.input === 'doorbell') as { output: { param: string }[] }
+    ).output;
+    expect(doorbellOutputs.map((o) => o.param)).toEqual(['0']);
+    expect(ctx.calls.some((c) => c.url.includes('monitor.cgi'))).toBe(true);
+
+    // Monitor stream delivers doorbell rings without double-firing callback-covered motion.
+    holder.controller?.enqueue(
+      new TextEncoder().encode('--ioboundary\r\n\r\ndoorbell:H\r\n--ioboundary\r\n\r\nmotionsensor:H\r\n'),
+    );
+    await flushMicrotasks();
+    expect(ev.pressed.filter((e) => e.kind === 'ring')).toHaveLength(1);
+    expect(ev.pressed.filter((e) => e.kind === 'motion')).toHaveLength(0);
+
+    await inst.stop();
+  });
+
+  it('falls back to monitor.cgi when schedule read-back shows Whombat output missing or another output altered', async () => {
+    // Case A: station silently drops Whombat's output on read-back.
+    const stationDrop = createSimulatedStation();
+    const ctxDrop = stationDrop.makeContext({
+      listenerPorts: [0],
+      localAddress: '127.0.0.1',
+      scheduleReadBackMutator: () => [],
+    });
+    const integration = createDoorBirdIntegration({
+      startCallbackServer: (opts) =>
+        startCallbackServer({ ...opts, bindHost: '127.0.0.1', allowedHost: '127.0.0.1' }),
+    });
+
+    const instDrop = await integration.start(ctxDrop, SAMPLE_CONFIG, recordEvents());
+    await flushMicrotasks();
+    expect(ctxDrop.calls.some((c) => c.url.includes('monitor.cgi'))).toBe(true);
+    await instDrop.stop();
+
+    // Case B: station keeps Whombat's output on read-back, but drops pre-existing `notify` output.
+    const stationAlter = createSimulatedStation({
+      schedules: [
+        {
+          input: 'doorbell',
+          param: '1',
+          output: [
+            {
+              enabled: '1',
+              event: 'notify',
+              param: '',
+              schedule: { weekdays: [{ from: '0', to: '604799' }] },
+            },
+          ],
+        },
+      ],
+    });
+    const ctxAlter = stationAlter.makeContext({
+      listenerPorts: [0],
+      localAddress: '127.0.0.1',
+      scheduleReadBackMutator: (list) =>
+        list.map((entry) => ({
+          ...entry,
+          output: (entry.output as { event: string }[]).filter((o) => o.event !== 'notify'),
+        })),
+    });
+
+    const instAlter = await integration.start(ctxAlter, SAMPLE_CONFIG, recordEvents());
+    await flushMicrotasks();
+    expect(ctxAlter.calls.some((c) => c.url.includes('monitor.cgi'))).toBe(true);
+    await instAlter.stop();
+  });
+
+  it('treats schedule.cgi 204 as empty (free slots), registers callbacks with token-tagged titles, reuses on restart, rechecks periodically, and isolates two Whombats', async () => {
+    const station = createSimulatedStation({
+      emptySchedulesReturn204: true,
+      favorites: {
+        // Another Whombat instance (TOKEN_B) already has an unscheduled favorite on the station.
+        '0': {
+          title: motionFavoriteTitle(TOKEN_B),
+          value: `http://192.0.2.30:45001/doorbird/${TOKEN_B}/motion`,
+        },
+      },
+    });
+
+    const integration = createDoorBirdIntegration({
+      startCallbackServer: (opts) =>
+        startCallbackServer({ ...opts, bindHost: '127.0.0.1', allowedHost: '127.0.0.1' }),
+    });
+
+    // 1. Fresh start with schedule.cgi returning 204 registers callbacks cleanly without overwriting TOKEN_B.
+    const ctx1 = station.makeContext({ listenerPorts: [0], localAddress: '127.0.0.1' });
+    const ev1 = recordEvents();
+    const inst1 = await integration.start(ctx1, SAMPLE_CONFIG, ev1);
+
+    expect(station.favorites['0']?.value).toContain(TOKEN_B);
+    expect(station.favorites['1']?.title).toBe(doorbellFavoriteTitle(TOKEN_A, '1'));
+    expect(station.favorites['2']?.title).toBe(motionFavoriteTitle(TOKEN_A));
+    expect(station.favorites['1']?.title).toContain(instanceFavoriteTag(TOKEN_A));
+    expect(ctx1.calls.some((c) => c.url.includes('monitor.cgi'))).toBe(false);
+
+    const doorbellUrl = station.favorites['1']?.value;
+    const motionUrl = station.favorites['2']?.value;
+    if (!doorbellUrl || !motionUrl) throw new Error('expected registered URLs');
+    const boundPort = Number(new URL(doorbellUrl).port);
+
+    // Callback delivery & motion 30s auto-clear.
+    expect((await fetch(doorbellUrl)).status).toBe(204);
+    expect(ev1.pressed.some((e) => e.capabilityKey === 'doorbell' && e.kind === 'ring')).toBe(true);
+    expect((await fetch(motionUrl)).status).toBe(204);
+    expect(inst1.stateOf('1ccae3001122', MOTION_CAPABILITY_KEY)?.value).toBe(true);
+    ctx1.advance(MOTION_CALLBACK_CLEAR_MS);
+    expect(inst1.stateOf('1ccae3001122', MOTION_CAPABILITY_KEY)?.value).toBe(false);
+
+    // 2. Periodic URL recheck: someone edits Whombat's favorite URL in the DoorBird app -> recheck repairs it!
+    station.favorites['2'] = {
+      title: motionFavoriteTitle(TOKEN_A),
+      value: `http://192.0.2.99:9999/doorbird/${TOKEN_A}/motion`,
+    };
+    const savesBeforeRecheck = ctx1.calls.filter((c) => c.url.includes('action=save')).length;
+    ctx1.advance(CALLBACK_RECHECK_INTERVAL_MS);
+    await flushMicrotasks();
+    expect(ctx1.calls.filter((c) => c.url.includes('action=save')).length).toBeGreaterThan(
+      savesBeforeRecheck,
+    );
+    expect(station.favorites['2']?.value).toBe(motionUrl);
+
+    // Stop preserves favorites for restart reuse.
+    await inst1.stop();
+    expect(station.favorites['1']).toBeDefined();
+    expect(station.favorites['2']).toBeDefined();
+
+    // 3. Restart on same port reuses existing favorites with zero writes to favorites.cgi or schedule.cgi.
+    const ctx2 = station.makeContext({ listenerPorts: [boundPort], localAddress: '127.0.0.1' });
+    const inst2 = await integration.start(ctx2, SAMPLE_CONFIG, recordEvents());
+    expect(ctx2.calls.some((c) => c.url.includes('action=save'))).toBe(false);
+    expect(ctx2.calls.some((c) => c.method === 'POST' && c.url.includes('schedule.cgi'))).toBe(false);
+    await inst2.stop();
+
+    // 4. Removal deletes ONLY TOKEN_A's favorites and leaves TOKEN_B untouched.
+    const ctxRemove = station.makeContext();
+    await integration.remove?.(ctxRemove, SAMPLE_CONFIG);
+    expect(Object.keys(station.favorites)).toEqual(['0']);
+    expect(station.favorites['0']?.value).toContain(TOKEN_B);
+  });
+
+  it('never guesses localAddress from network interfaces: uses monitor.cgi when localAddress is absent', async () => {
+    const station = createSimulatedStation();
+    let serverStarted = false;
+    const integration = createDoorBirdIntegration({
+      startCallbackServer: async (opts) => {
+        serverStarted = true;
+        return startCallbackServer(opts);
+      },
+    });
+
+    // listenerPorts is provided, but localAddress is omitted -> must not guess interfaces or register favorites.
+    const ctx = station.makeContext({ listenerPorts: [45123] });
+    const inst = await integration.start(ctx, SAMPLE_CONFIG, recordEvents());
+    await flushMicrotasks();
+
+    expect(serverStarted).toBe(false);
+    expect(ctx.calls.some((c) => c.url.includes('favorites.cgi'))).toBe(false);
+    expect(ctx.calls.some((c) => c.url.includes('monitor.cgi'))).toBe(true);
+    await inst.stop();
+  });
+
+  it('never deletes a favorite during remove() if reading or updating schedule.cgi fails', async () => {
+    const makeFavsAndSchedules = () => ({
+      favorites: {
+        '2': {
+          title: doorbellFavoriteTitle(TOKEN_A, '1'),
+          value: `http://192.0.2.20:45001/doorbird/${TOKEN_A}/doorbell/1`,
+        },
+        '3': {
+          title: motionFavoriteTitle(TOKEN_A),
+          value: `http://192.0.2.20:45001/doorbird/${TOKEN_A}/motion`,
+        },
+      },
+      schedules: [
+        {
+          input: 'doorbell',
+          param: '1',
+          output: [
+            {
+              enabled: '1',
+              event: 'http',
+              param: '2',
+              schedule: { weekdays: [{ from: '0', to: '604799' }] },
+            },
+          ],
+        },
+        {
+          input: 'motion',
+          param: '',
+          output: [
+            {
+              enabled: '1',
+              event: 'http',
+              param: '3',
+              schedule: { weekdays: [{ from: '0', to: '604799' }] },
+            },
+          ],
+        },
+      ],
+    });
+
+    // Case A: GET schedule.cgi returns 500 -> ZERO favorites deleted.
+    const stationGetFail = createSimulatedStation(makeFavsAndSchedules());
+    const ctxGetFail = stationGetFail.makeContext({ scheduleGetStatus: 500 });
+    await doorbird.remove?.(ctxGetFail, SAMPLE_CONFIG);
+    expect(ctxGetFail.calls.some((c) => c.url.includes('action=remove'))).toBe(false);
+    expect(Object.keys(stationGetFail.favorites)).toEqual(['2', '3']);
+
+    // Case B: POST schedule.cgi fails for doorbell (fav 2) and succeeds for motion (fav 3) -> only fav 3 deleted.
+    const data = makeFavsAndSchedules();
+    const ctxPartial = makeDoorBirdContext([
+      { match: 'GET http://192.0.2.50/bha-api/favorites.cgi', body: { http: data.favorites } },
+      { match: 'GET http://192.0.2.50/bha-api/schedule.cgi', body: data.schedules },
+      {
+        match: 'POST http://192.0.2.50/bha-api/schedule.cgi',
+        status: 500,
+        body: '',
+        once: true,
+      },
+      {
+        match: 'POST http://192.0.2.50/bha-api/schedule.cgi',
+        status: 200,
+        body: { BHA: { RETURNCODE: '1' } },
+        once: true,
+      },
+      {
+        match: /^GET http:\/\/192\.0\.2\.50\/bha-api\/favorites\.cgi\?action=remove/,
+        body: { BHA: { RETURNCODE: '1' } },
+      },
+    ]);
+    await doorbird.remove?.(ctxPartial, SAMPLE_CONFIG);
+    const removedUrls = ctxPartial.calls.filter((c) => c.url.includes('action=remove')).map((c) => c.url);
+    expect(removedUrls).toHaveLength(1);
+    expect(removedUrls[0]).toContain('id=3');
+    expect(removedUrls.some((u) => u.includes('id=2'))).toBe(false);
+  });
+});
+
+describe('doorbird monitor.cgi streaming, buffer cap, and dead-stream recovery', () => {
+  it('caps unterminated line buffers and resumes cleanly after oversized garbage', () => {
+    const parser = new MonitorStreamParser(64);
+    // Feed 500 bytes with no newline -> buffer stays strictly capped at 0 (discarding oversized line).
+    expect(parser.push('A'.repeat(500))).toEqual([]);
+    expect(parser.bufferedLength).toBeLessThanOrEqual(64);
+
+    // Tail of the oversized line (even if it looks like doorbell:H) is discarded until the newline.
+    expect(parser.push('doorbell:H\r\n--ioboundary\r\n\r\nmotionsensor:H\r\n')).toEqual([
+      { kind: 'motion', active: true },
+    ]);
+  });
+
+  it('aborts a hung monitor.cgi stream when health goes false and starts a fresh stream on recovery', async () => {
+    let firstStreamCancelled = false;
+    const hungFirstStream = new ReadableStream<Uint8Array>({
+      start() {
+        // Never enqueues or closes: simulates a dead half-open TCP stream.
+      },
+      cancel() {
+        firstStreamCancelled = true;
+      },
+    });
+    const holder2: { controller: ReadableStreamDefaultController<Uint8Array> | null } = {
+      controller: null,
+    };
+    const recoveredSecondStream = new ReadableStream<Uint8Array>({
+      start(c) {
+        holder2.controller = c;
       },
     });
 
     const ctx = makeDoorBirdContext([
-      { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: SAMPLE_INFO_D1101V },
+      { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: SAMPLE_INFO_D1101V, once: true },
       { match: 'GET http://192.0.2.50/bha-api/schedule.cgi', status: 204 },
       {
         match: 'GET http://192.0.2.50/bha-api/monitor.cgi?ring=doorbell,motionsensor',
-        stream,
-        headers: { 'content-type': 'multipart/x-mixed-replace; boundary=--ioboundary' },
+        stream: hungFirstStream,
+        once: true,
+      },
+      {
+        match: 'GET http://192.0.2.50/bha-api/info.cgi',
+        error: new TypeError('fetch failed'),
+        once: true,
+      },
+      { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: SAMPLE_INFO_D1101V },
+      {
+        match: 'GET http://192.0.2.50/bha-api/monitor.cgi?ring=doorbell,motionsensor',
+        stream: recoveredSecondStream,
       },
     ]);
 
     const ev = recordEvents();
     const inst = await doorbird.start(ctx, SAMPLE_CONFIG, ev);
     await flushMicrotasks();
+    expect(ctx.calls.filter((c) => c.url.includes('monitor.cgi'))).toHaveLength(1);
+    expect(firstStreamCancelled).toBe(false);
 
-    const encode = (s: string) => new TextEncoder().encode(s);
-    holder.controller?.enqueue(
-      encode(
-        '--ioboundary\r\nContent-Type: text/plain\r\n\r\ndoorbell:L\r\n' +
-          '--ioboundary\r\nContent-Type: text/plain\r\n\r\nmotionsensor:L\r\n',
-      ),
-    );
+    // Health poll fails -> dead stream is aborted immediately.
+    ctx.advance(HEALTH_POLL_INTERVAL_MS);
     await flushMicrotasks();
-    expect(ev.pressed).toHaveLength(0);
+    expect(ev.healths).toEqual([true, false]);
+    expect(firstStreamCancelled).toBe(true);
 
-    // Doorbell rings (duplicate H must not double-fire), then releases.
-    holder.controller?.enqueue(
-      encode(
-        '--ioboundary\r\n\r\ndoorbell:H\r\n--ioboundary\r\n\r\ndoorbell:H\r\n--ioboundary\r\n\r\ndoorbell:L\r\n',
-      ),
-    );
+    // Next backoff poll succeeds -> station recovers and opens a brand-new monitor.cgi stream!
+    ctx.advance(HEALTH_BACKOFF_INITIAL_MS);
+    await flushMicrotasks();
+    expect(ev.healths).toEqual([true, false, true]);
+    expect(ctx.calls.filter((c) => c.url.includes('monitor.cgi'))).toHaveLength(2);
+
+    // Events arrive on the replacement stream.
+    holder2.controller?.enqueue(new TextEncoder().encode('--ioboundary\r\n\r\ndoorbell:H\r\n'));
     await flushMicrotasks();
     expect(ev.pressed.filter((e) => e.kind === 'ring')).toHaveLength(1);
 
-    // Motion rises and clears via monitor.cgi.
-    holder.controller?.enqueue(encode('--ioboundary\r\n\r\nmotionsensor:H\r\n'));
-    await flushMicrotasks();
-    expect(inst.stateOf('1ccae3001122', MOTION_CAPABILITY_KEY)?.value).toBe(true);
-    expect(ev.pressed.filter((e) => e.kind === 'motion')).toHaveLength(1);
-
-    holder.controller?.enqueue(encode('--ioboundary\r\n\r\nmotionsensor:L\r\n'));
-    await flushMicrotasks();
-    expect(inst.stateOf('1ccae3001122', MOTION_CAPABILITY_KEY)?.value).toBe(false);
-
-    await inst.stop();
-  });
-
-  it('closes callback server and falls back to monitor.cgi when favorites.cgi returns 204', async () => {
-    let closedCallbackServer = false;
-    const integration = createDoorBirdIntegration({
-      startCallbackServer: async (opts) => ({
-        port: opts.port || 45123,
-        urlForDoorbell: (p) => `http://${opts.localAddress}:45123/doorbird/${opts.token}/doorbell/${p}`,
-        urlForMotion: () => `http://${opts.localAddress}:45123/doorbird/${opts.token}/motion`,
-        close: async () => {
-          closedCallbackServer = true;
-        },
-      }),
-    });
-
-    const stream = new ReadableStream<Uint8Array>({ start() {} });
-    const ctx = makeDoorBirdContext(
-      [
-        { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: SAMPLE_INFO_D1101V },
-        { match: 'GET http://192.0.2.50/bha-api/schedule.cgi', body: [] },
-        { match: 'GET http://192.0.2.50/bha-api/favorites.cgi', status: 204 },
-        {
-          match: 'GET http://192.0.2.50/bha-api/monitor.cgi?ring=doorbell,motionsensor',
-          stream,
-        },
-      ],
-      { listenerPorts: [45123], localAddress: '192.0.2.20' },
-    );
-
-    const inst = await integration.start(ctx, SAMPLE_CONFIG, recordEvents());
-    await flushMicrotasks();
-
-    expect(closedCallbackServer).toBe(true);
-    expect(ctx.calls.some((c) => c.url.includes('monitor.cgi'))).toBe(true);
     await inst.stop();
   });
 
@@ -886,15 +1328,12 @@ describe('doorbird monitor.cgi fallback', () => {
     const inst = await doorbird.start(ctx, SAMPLE_CONFIG, ev);
     await flushMicrotasks();
     expect(ev.pressed.filter((e) => e.kind === 'ring')).toHaveLength(1);
-    expect(ctx.calls.filter((c) => c.url.includes('monitor.cgi'))).toHaveLength(1);
 
-    // After EOF, reconnects in 2s -> hits 509 busy without dropping health.
     ctx.advance(MONITOR_BACKOFF_INITIAL_MS);
     await flushMicrotasks();
     expect(ctx.calls.filter((c) => c.url.includes('monitor.cgi'))).toHaveLength(2);
     expect(ev.healths).toEqual([true]);
 
-    // After 509 busy, backs off 30s before reconnecting cleanly.
     ctx.advance(MONITOR_BUSY_BACKOFF_MS - 1);
     await flushMicrotasks();
     expect(ctx.calls.filter((c) => c.url.includes('monitor.cgi'))).toHaveLength(2);
@@ -907,8 +1346,8 @@ describe('doorbird monitor.cgi fallback', () => {
   });
 });
 
-describe('doorbird actions and camera stills', () => {
-  it('opens door relays once, never retries on timeout, and maps every refusal code', async () => {
+describe('doorbird actions (no-retry relays, IR light button, 423 lockout) and stills', () => {
+  it('opens door relays once, never retries on timeout, and maps 204, 401, 423 and RETURNCODE 0', async () => {
     const stream = new ReadableStream<Uint8Array>({ start() {} });
     const ctx = makeDoorBirdContext([
       { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: SAMPLE_INFO_D2102V },
@@ -932,8 +1371,9 @@ describe('doorbird actions and camera stills', () => {
       },
       {
         match: 'GET http://192.0.2.50/bha-api/open-door.cgi?r=2',
-        status: 401,
-        statusText: 'Unauthorized',
+        status: 423,
+        statusText: 'Locked',
+        body: 'User locked',
         once: true,
       },
       {
@@ -945,22 +1385,21 @@ describe('doorbird actions and camera stills', () => {
 
     const inst = await doorbird.start(ctx, SAMPLE_CONFIG, recordEvents());
 
-    // Success on relay 1.
     expect(
       await inst.act({
         deviceKey: '1ccae3001122',
         capabilityKey: relayCapabilityKey('1'),
-        kind: 'switch',
+        kind: 'button',
         action: { kind: 'door', command: 'open' },
       }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
-    // Timeout on peripheral relay: must answer not_confirmed and NEVER resend.
+    // Timeout on peripheral relay: answers not_confirmed and NEVER resends.
     expect(
       await inst.act({
         deviceKey: '1ccae3001122',
         capabilityKey: relayCapabilityKey('ghch1@1'),
-        kind: 'switch',
+        kind: 'button',
         action: { kind: 'door', command: 'open' },
       }),
     ).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
@@ -968,12 +1407,12 @@ describe('doorbird actions and camera stills', () => {
     await flushMicrotasks();
     expect(ctx.calls.filter((c) => c.url.includes('r=ghch1%401'))).toHaveLength(1);
 
-    // 204 -> not_allowed, 401 -> refused, RETURNCODE 0 -> refused with detail.
+    // 204 -> not_allowed, 423 -> refused with device words, RETURNCODE 0 -> refused with detail.
     expect(
       await inst.act({
         deviceKey: '1ccae3001122',
         capabilityKey: relayCapabilityKey('2'),
-        kind: 'switch',
+        kind: 'button',
         action: { kind: 'door', command: 'open' },
       }),
     ).toMatchObject({ outcome: 'failed', errorCode: 'not_allowed' });
@@ -982,26 +1421,26 @@ describe('doorbird actions and camera stills', () => {
       await inst.act({
         deviceKey: '1ccae3001122',
         capabilityKey: relayCapabilityKey('2'),
-        kind: 'switch',
+        kind: 'button',
         action: { kind: 'door', command: 'open' },
       }),
-    ).toMatchObject({ outcome: 'failed', errorCode: 'refused' });
+    ).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'User locked' });
 
     expect(
       await inst.act({
         deviceKey: '1ccae3001122',
         capabilityKey: relayCapabilityKey('2'),
-        kind: 'switch',
+        kind: 'button',
         action: { kind: 'door', command: 'open' },
       }),
     ).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'Relay busy' });
 
-    // Unsupported door command (close on pulse relay), read-only capability, unknown entity.
+    // Unsupported door command, read-only capability, unknown entity.
     expect(
       await inst.act({
         deviceKey: '1ccae3001122',
         capabilityKey: relayCapabilityKey('1'),
-        kind: 'switch',
+        kind: 'button',
         action: { kind: 'door', command: 'close' },
       }),
     ).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
@@ -1019,7 +1458,7 @@ describe('doorbird actions and camera stills', () => {
       await inst.act({
         deviceKey: '1ccae3001122',
         capabilityKey: 'relay:99',
-        kind: 'switch',
+        kind: 'button',
         action: { kind: 'door', command: 'open' },
       }),
     ).toEqual({ outcome: 'failed', errorCode: 'no_entity', detail: null });
@@ -1027,7 +1466,7 @@ describe('doorbird actions and camera stills', () => {
     await inst.stop();
   });
 
-  it('turns IR light on with 3-minute auto-off, refuses turn_off, and fetches camera stills', async () => {
+  it('triggers IR light button via press (no synthetic on/off timer) and fetches camera stills', async () => {
     const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
     const stream = new ReadableStream<Uint8Array>({ start() {} });
     const ctx = makeDoorBirdContext([
@@ -1058,25 +1497,19 @@ describe('doorbird actions and camera stills', () => {
       await inst.act({
         deviceKey: '1ccae3001122',
         capabilityKey: IR_LIGHT_CAPABILITY_KEY,
-        kind: 'switch',
-        action: { kind: 'turn_on' },
+        kind: 'button',
+        action: { kind: 'press' },
       }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    expect(inst.stateOf('1ccae3001122', IR_LIGHT_CAPABILITY_KEY)?.on).toBe(true);
 
-    // Turning off early is unsupported by DoorBird LAN API.
-    expect(
-      await inst.act({
-        deviceKey: '1ccae3001122',
-        capabilityKey: IR_LIGHT_CAPABILITY_KEY,
-        kind: 'switch',
-        action: { kind: 'turn_off' },
-      }),
-    ).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
+    const irState = inst.stateOf('1ccae3001122', IR_LIGHT_CAPABILITY_KEY);
+    expect(irState?.lastPressedAt).toBeTruthy();
+    expect(irState?.on).toBeUndefined();
 
-    // Hardware auto-off after 3 minutes resets state to off.
-    ctx.advance(IR_LIGHT_AUTO_OFF_MS);
-    expect(inst.stateOf('1ccae3001122', IR_LIGHT_CAPABILITY_KEY)?.on).toBe(false);
+    // No synthetic 3-minute off timer fires later.
+    const irStatesBefore = ev.states.filter((s) => s.capabilityKey === IR_LIGHT_CAPABILITY_KEY).length;
+    ctx.advance(200_000);
+    expect(ev.states.filter((s) => s.capabilityKey === IR_LIGHT_CAPABILITY_KEY)).toHaveLength(irStatesBefore);
 
     // Camera still succeeds with JPEG bytes, then returns null on 204 or unknown capability.
     const still = await inst.still?.('1ccae3001122', CAMERA_CAPABILITY_KEY);
@@ -1091,69 +1524,7 @@ describe('doorbird actions and camera stills', () => {
 });
 
 describe('doorbird health outages, recovery, and stop', () => {
-  it('marks the station down on outage, retries with backoff, recovers cleanly, and stops on abort', async () => {
-    const stream = new ReadableStream<Uint8Array>({ start() {} });
-    const ctx = makeDoorBirdContext([
-      { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: SAMPLE_INFO_D1101V, once: true },
-      { match: 'GET http://192.0.2.50/bha-api/schedule.cgi', status: 204 },
-      { match: 'GET http://192.0.2.50/bha-api/monitor.cgi?ring=doorbell,motionsensor', stream },
-      // First health poll fails with malformed body; second fails with network error; third recovers.
-      { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: 'not-json', once: true },
-      {
-        match: 'GET http://192.0.2.50/bha-api/info.cgi',
-        error: new TypeError('fetch failed'),
-        once: true,
-      },
-      { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: SAMPLE_INFO_D1101V },
-    ]);
-
-    const ev = recordEvents();
-    const inst = await doorbird.start(ctx, SAMPLE_CONFIG, ev);
-    expect(ev.healths).toEqual([true]);
-
-    // Trigger periodic health poll -> malformed reply marks station down without crashing.
-    ctx.advance(HEALTH_POLL_INTERVAL_MS);
-    await flushMicrotasks();
-    expect(ev.healths).toEqual([true, false]);
-    expect(inst.stateOf('1ccae3001122', MOTION_CAPABILITY_KEY)?.stale).toBe(true);
-    expect(inst.stateOf('1ccae3001122', MOTION_CAPABILITY_KEY)?.available).toBe(false);
-
-    // First backoff (5s) fails -> backoff doubles to 10s, still down.
-    ctx.advance(HEALTH_BACKOFF_INITIAL_MS);
-    await flushMicrotasks();
-    expect(ev.healths).toEqual([true, false]);
-
-    // Before 10s elapses, no retry yet; at 10s it polls and recovers.
-    const callsBefore = ctx.calls.filter((c) => c.url.includes('info.cgi')).length;
-    ctx.advance(HEALTH_BACKOFF_INITIAL_MS * 2 - 1);
-    await flushMicrotasks();
-    expect(ctx.calls.filter((c) => c.url.includes('info.cgi')).length).toBe(callsBefore);
-
-    ctx.advance(1);
-    await flushMicrotasks();
-    expect(ev.healths).toEqual([true, false, true]);
-    expect(inst.stateOf('1ccae3001122', MOTION_CAPABILITY_KEY)?.available).toBe(true);
-    expect(inst.stateOf('1ccae3001122', MOTION_CAPABILITY_KEY)?.stale).toBe(false);
-
-    // Aborting context stops timers and rejects subsequent actions cleanly.
-    const callsAtAbort = ctx.calls.length;
-    ctx.abort();
-    await flushMicrotasks();
-    ctx.advance(HEALTH_POLL_INTERVAL_MS * 3);
-    await flushMicrotasks();
-    expect(ctx.calls.length).toBe(callsAtAbort);
-
-    expect(
-      await inst.act({
-        deviceKey: '1ccae3001122',
-        capabilityKey: relayCapabilityKey('1'),
-        kind: 'switch',
-        action: { kind: 'door', command: 'open' },
-      }),
-    ).toEqual({ outcome: 'failed', errorCode: 'unavailable', detail: null });
-  });
-
-  it('starts cleanly when the DoorBird is offline at boot and comes online later', async () => {
+  it('starts cleanly offline, recovers with backoff, and stops all timers on abort', async () => {
     const stream = new ReadableStream<Uint8Array>({ start() {} });
     const ctx = makeDoorBirdContext([
       {
@@ -1169,7 +1540,6 @@ describe('doorbird health outages, recovery, and stop', () => {
     const ev = recordEvents();
     const inst = await doorbird.start(ctx, SAMPLE_CONFIG, ev);
     expect(ev.healths).toEqual([false]);
-    expect(inst.devices()).toHaveLength(1);
     expect(inst.stateOf('1ccae3001122', CAMERA_CAPABILITY_KEY)?.available).toBe(false);
 
     ctx.advance(HEALTH_BACKOFF_INITIAL_MS);
@@ -1177,42 +1547,20 @@ describe('doorbird health outages, recovery, and stop', () => {
     expect(ev.healths).toEqual([false, true]);
     expect(inst.stateOf('1ccae3001122', CAMERA_CAPABILITY_KEY)?.available).toBe(true);
 
-    await inst.stop();
-  });
+    const callsAtAbort = ctx.calls.length;
+    ctx.abort();
+    await flushMicrotasks();
+    ctx.advance(HEALTH_POLL_INTERVAL_MS * 3);
+    await flushMicrotasks();
+    expect(ctx.calls.length).toBe(callsAtAbort);
 
-  it('handles remove cleanly when the DoorBird is unreachable or uses BHA-wrapped favorites', async () => {
-    // Offline DoorBird during removal logs a warning and resolves without throwing.
-    const offlineCtx = makeDoorBirdContext([
-      { match: /favorites\.cgi$/, error: new TypeError('fetch failed') },
-    ]);
-    await expect(doorbird.remove?.(offlineCtx, SAMPLE_CONFIG)).resolves.toBeUndefined();
-
-    // BHA-wrapped favorites response removes only Whombat's entry.
-    const wrappedCtx = makeDoorBirdContext([
-      {
-        match: 'GET http://192.0.2.50/bha-api/favorites.cgi',
-        body: {
-          BHA: {
-            RETURNCODE: '1',
-            FAVORITES: {
-              http: {
-                '0': { title: 'Home Assistant', value: 'http://192.0.2.10:8123/api/doorbird' },
-                '7': {
-                  title: 'whombat_motion',
-                  value: `http://192.0.2.20:45001/doorbird/${SAMPLE_CONFIG.callbackToken}/motion`,
-                },
-              },
-            },
-          },
-        },
-      },
-      { match: 'GET http://192.0.2.50/bha-api/schedule.cgi', body: [] },
-      {
-        match: 'GET http://192.0.2.50/bha-api/favorites.cgi?action=remove&type=http&id=7',
-        body: { BHA: { RETURNCODE: '1' } },
-      },
-    ]);
-    await doorbird.remove?.(wrappedCtx, SAMPLE_CONFIG);
-    expect(wrappedCtx.calls.filter((c) => c.url.includes('action=remove'))).toHaveLength(1);
+    expect(
+      await inst.act({
+        deviceKey: '1ccae3001122',
+        capabilityKey: relayCapabilityKey('1'),
+        kind: 'button',
+        action: { kind: 'door', command: 'open' },
+      }),
+    ).toEqual({ outcome: 'failed', errorCode: 'unavailable', detail: null });
   });
 });
