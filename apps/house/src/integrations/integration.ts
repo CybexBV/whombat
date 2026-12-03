@@ -55,6 +55,29 @@ export interface IntegrationContext {
   fetch(url: string, init?: RequestInit & { timeoutMs?: number; insecureTls?: boolean }): Promise<Response>;
   /** Aborted when the instance (or a setup) stops: close sockets and stop timers then. */
   readonly signal: AbortSignal;
+  /** Browses mDNS for a service type (`_hue._tcp`) for `waitMs`; the host shares one responder between integrations. */
+  mdns(serviceType: string, waitMs: number): Promise<MdnsService[]>;
+  /** Sends an SSDP search and collects the replies for `waitMs`. */
+  ssdp(searchTarget: string, waitMs: number): Promise<SsdpReply[]>;
+}
+
+export interface MdnsService {
+  /** The instance name (`Hue Bridge - 1A2B3C`). */
+  name: string;
+  host: string;
+  addresses: string[];
+  port: number;
+  txt: Record<string, string>;
+}
+
+export interface SsdpReply {
+  /** The device description's URL (`LOCATION`). */
+  location: string;
+  usn: string;
+  st: string;
+  server: string | null;
+  /** The address the reply came from. */
+  address: string;
 }
 
 /** One capability of a native device: the same shape the server's engines report (`apps/server/src/house/engine.ts`). */

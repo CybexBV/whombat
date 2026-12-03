@@ -2,7 +2,13 @@
 // an events recorder. Recorded replies are made up or come from the maker's documentation (or Home Assistant's
 // Apache-licensed test fixtures, credited in the integration's NOTICE.md); never from a real house.
 import type { HouseCapabilityState } from '@whombat/core';
-import type { InstanceEvents, IntegrationContext, NativeDevice } from './integration.js';
+import type {
+  InstanceEvents,
+  IntegrationContext,
+  MdnsService,
+  NativeDevice,
+  SsdpReply,
+} from './integration.js';
 
 export interface RecordedReply {
   /** Method and URL the reply answers, such as `GET https://192.0.2.10/clip/v2/resource/light`. */
@@ -21,9 +27,17 @@ export interface FakeContext extends IntegrationContext {
   abort(): void;
 }
 
+export interface FakeNetwork {
+  /** mDNS answers by service type (`_hue._tcp`). */
+  mdns?: Record<string, MdnsService[]>;
+  /** SSDP replies by search target. */
+  ssdp?: Record<string, SsdpReply[]>;
+}
+
 export function fakeContext(
   replies: RecordedReply[] = [],
   startMs = Date.UTC(2026, 0, 15, 12, 0, 0),
+  network: FakeNetwork = {},
 ): FakeContext {
   let now = startMs;
   const timers: { at: number; every: number | null; fn: () => void; cancelled: boolean }[] = [];
@@ -59,6 +73,8 @@ export function fakeContext(
       return new Response(text, { status: reply.status ?? 200, headers: reply.headers });
     },
     signal: controller.signal,
+    mdns: async (type) => network.mdns?.[type] ?? [],
+    ssdp: async (st) => network.ssdp?.[st] ?? [],
     advance(ms) {
       const until = now + ms;
       for (;;) {
