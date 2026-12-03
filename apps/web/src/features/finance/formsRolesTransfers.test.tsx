@@ -602,11 +602,9 @@ describe('BusinessForm legal form, VAT filing and cash scheme', () => {
     // Missing form & VAT blocks submission.
     expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/administrations'))).toBe(false);
 
-    // Choose eenmanszaak -> legalForm auto-updates to 'Eenmanszaak'; choose KOR -> cadence hidden.
-    await user.click(document.querySelector('[data-form-kind="eenmanszaak"]') as HTMLElement);
-    expect((screen.getByRole('combobox', { name: /Legal form/i }) as HTMLSelectElement).value).toBe(
-      'Eenmanszaak',
-    );
+    // The legal form says the kind too: there is no second question; choose KOR -> cadence hidden.
+    expect(screen.queryByRole('group', { name: 'Legal form type' })).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: /Legal form/i }), 'Eenmanszaak');
     await user.click(document.querySelector('[data-vat-filing="kor"]') as HTMLElement);
     expect(screen.queryByRole('group', { name: 'VAT return' })).toBeNull();
     expect(document.querySelector('[data-biz-kor-warn]')).toBeTruthy();

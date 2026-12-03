@@ -962,6 +962,12 @@ describe('refusals', () => {
     expect(refusalKey({ code: 'closed_period', status: 409, reason: 'closed_period' })).toBe(
       'fin.err.closed_month',
     );
+    expect(refusalKey({ code: 'in_use', status: 409, reason: 'own_account_line' })).toBe(
+      'fin.err.own_account_line_answer',
+    );
+    expect(refusalKey({ code: 'draft_outdated', status: 409, reason: 'own_account_line' })).toBe(
+      'fin.err.own_account_line',
+    );
     expect(refusalKey({ code: 'not_found', status: 404 })).toBe('fin.err.not_found');
     expect(refusalKey({ code: 'validation_failed', status: 400 })).toBe('fin.err.invalid');
     expect(refusalKey({ code: 'internal', status: 500 })).toBe('fin.err.failed');

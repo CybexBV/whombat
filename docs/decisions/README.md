@@ -238,6 +238,7 @@ them. How the split was made: `docs.md`.
 
 - `house.md` — Whombat House replaces Home Assistant: rooms not devices, For you per person, members' house permissions,
   wall screens per room, the house model, the house service `whombat-house`, integrations rebuilt, the build order.
+- `house-broker.md` — the sign-in broker for cloud makers: who may use it, tokens sealed both ways, what control keeps.
 - `connectors.md`, `connectors-foundation.md`, `connectors-connections.md`, `connectors-google-tools.md` — Google
   accounts, the OAuth client, tokens and the 18 connector tools (*in part*: personal agents are gone).
 - `accounts.md` — the person's accounts (Google, Microsoft 365, Email, GitHub) as connections, trashing mail, and

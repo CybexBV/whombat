@@ -9,7 +9,9 @@ import type {
   AccountRole,
   BankAnswerChoice,
   DraftOrigin,
+  FinanceAccount,
   FinanceAccountantReport,
+  FinanceAdministration,
   FinanceBankAnswerBody,
   FinanceBankAnswers,
   FinanceBankLine,
@@ -17,6 +19,8 @@ import type {
   PayrollPart,
 } from '@whombat/core';
 import {
+  type ChartTemplateId,
+  chartTemplate,
   currentAccountLimitForYear,
   currentAccountLimitTriggerCents,
   defaultPayrollPeriod,
@@ -27,7 +31,10 @@ import {
   normalizeIban,
   orderBankAnswers,
   payrollMonthChoices,
+  rolesFor,
   suspenseAnswerFor,
+  templateAccountsToAdd,
+  templateForForm,
   vatAnswerPeriodChoices,
   vpbFiscalYearChoices,
 } from '@whombat/core/finance';
@@ -171,6 +178,32 @@ export function fixtureBankAnswers(world: World, bankLineId: string): FinanceBan
           },
         ];
       }
+      case 'money_to_you': {
+        const acc = findRoleAccount(world, admin.id, 'private_withdrawals');
+        return [
+          {
+            answer: 'money_to_you',
+            available: acc !== null,
+            missingRole: acc ? null : 'private_withdrawals',
+            skippedRole: !acc && skipped.has('private_withdrawals'),
+            accountCode: acc?.code ?? null,
+            accountName: acc?.name ?? null,
+          },
+        ];
+      }
+      case 'money_from_you': {
+        const acc = findRoleAccount(world, admin.id, 'private_deposits');
+        return [
+          {
+            answer: 'money_from_you',
+            available: acc !== null,
+            missingRole: acc ? null : 'private_deposits',
+            skippedRole: !acc && skipped.has('private_deposits'),
+            accountCode: acc?.code ?? null,
+            accountName: acc?.name ?? null,
+          },
+        ];
+      }
       case 'current_account': {
         const acc = findRoleAccount(world, admin.id, 'current_account');
         const before = 1_240_000;
@@ -289,8 +322,21 @@ export function fixtureApplyBankAnswer(
       origin = { kind: 'answer', answer: 'payroll', payroll: { part: b.part, period: b.period } };
       break;
     }
+    case 'money_to_you':
+      counterCode = findRoleAccount(world, l.administrationId, 'private_withdrawals')?.code ?? null;
+      description = isTaxOfficeIban(l.counterpartyIban) ? 'Money to you · personal tax' : 'Money to you';
+      origin = { kind: 'answer', answer: 'money_to_you' };
+      break;
+    case 'money_from_you':
+      counterCode = findRoleAccount(world, l.administrationId, 'private_deposits')?.code ?? null;
+      description = isTaxOfficeIban(l.counterpartyIban) ? 'Money from you · personal tax' : 'Money from you';
+      origin = { kind: 'answer', answer: 'money_from_you' };
+      break;
     case 'current_account':
       counterCode = findRoleAccount(world, l.administrationId, 'current_account')?.code ?? null;
+      description = isTaxOfficeIban(l.counterpartyIban)
+        ? 'Current account · personal tax'
+        : 'Current account';
       origin = { kind: 'answer', answer: 'current_account' };
       break;
     case 'for_accountant':
@@ -333,6 +379,7 @@ export function fixtureAccountantReport(
   for (const e of world.entries) {
     if (e.administrationId !== admin.id || e.reversesEntryId || e.entryDate < from || e.entryDate > to)
       continue;
+    const bankEntryLine = e.lines.find((x) => x.bankLineId != null) ?? null;
     for (const ln of e.lines) {
       const acc = accountsByCode.get(ln.accountCode);
       if (acc?.role === 'suspense') {
@@ -350,6 +397,25 @@ export function fixtureAccountantReport(
           description: e.description,
           answer: 'for_accountant',
           isFallback: false,
+        });
+      } else if (
+        bankEntryLine &&
+        ln.bankLineId == null &&
+        (acc?.role === 'private_withdrawals' || acc?.role === 'private_deposits')
+      ) {
+        const direction: 'to_you' | 'from_you' = ln.debit > ln.credit ? 'to_you' : 'from_you';
+        items.push({
+          kind: 'private_movement',
+          entryId: e.id,
+          entryNumber: e.number,
+          entryDate: e.entryDate,
+          bankLineId: bankEntryLine.bankLineId ?? null,
+          accountCode: acc.code,
+          accountName: acc.name,
+          direction,
+          debit: ln.debit,
+          credit: ln.credit,
+          description: e.description,
         });
       }
     }
@@ -402,4 +468,36 @@ export function fixtureAccountantReport(
     korTurnoverNote: admin.vatFiling === 'kor',
     items,
   };
+}
+
+/** Applies a chart template in fixture mode (respecting `rolesFor(admin.formKind)`). */
+export function fixtureApplyChartTemplate(
+  world: World,
+  admin: FinanceAdministration,
+  templateId?: string,
+): FinanceAccount[] {
+  const id: ChartTemplateId =
+    templateId === 'nl_eenmanszaak' || templateId === 'nl_small_business'
+      ? templateId
+      : templateForForm(admin.formKind ?? null);
+  const existing = world.accounts.filter((x) => x.administrationId === admin.id);
+  const toAdd = templateAccountsToAdd(existing, chartTemplate(id), new Set(rolesFor(admin.formKind ?? null)));
+  const added: FinanceAccount[] = [];
+  for (const acc of toAdd) {
+    const row: FinanceAccount = {
+      id: `fac_fx${world.next++}`,
+      administrationId: admin.id,
+      code: acc.code,
+      name: acc.name,
+      type: acc.type,
+      rgsCode: null,
+      defaultVatCode: acc.defaultVatCode,
+      role: acc.role,
+      activeFrom: null,
+      activeUntil: null,
+    };
+    world.accounts.push(row);
+    added.push(row);
+  }
+  return added;
 }

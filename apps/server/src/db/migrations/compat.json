@@ -484,7 +484,19 @@
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_bank_lines.waiting_since (never backfilled; older runtimes leave it null and the 14-day waiting reminder falls back to created_at floored at C1's day) and finance_milestones table recording C1's migration day ('c1_answers'). The release before it reads and writes past waiting_since and never touches finance_milestones. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0086_finance_year_end": {
+    "0079_finance_address_match": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_administrations.match_by_address, not null with default false (an invoice sent to one of a business's addresses is its own without naming it, once the owner turns it on). The release before it never reads it and its inserts take the default. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0080_house": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House (docs/decisions/house.md): new tables for the household (houses, house_sources, house_groups, house_rooms, house_devices, house_capabilities, house_for_you, house_people_map, house_permissions, house_actions). Live device state never enters these tables. The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0081_finance_year_end": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",

@@ -1,5 +1,5 @@
 /**
- * Finance's year-end checklist (session minor 48, plan item 18): reading the checklists Reports shows for a business,
+ * Finance's year-end checklist (session minor 44, plan item 18): reading the checklists Reports shows for a business,
  * and saving the owner's answers. Owner only, with no assistant form: the owner states these facts themselves.
  */
 import { z } from 'zod';
@@ -58,7 +58,7 @@ export const financeYearEndEndpoints = {
     method: 'GET',
     path: `${P}/year-end`,
     summary:
-      'A business’s year-end checklists: the open ones not yet handed to the accountant, and those whose last quarter the period reaches into (session minor 48).',
+      'A business’s year-end checklists: the open ones not yet handed to the accountant, and those whose last quarter the period reaches into (session minor 44).',
     params: B,
     query: FinanceYearEndQuery,
     response: FinanceYearEndList,
@@ -68,7 +68,7 @@ export const financeYearEndEndpoints = {
     method: 'POST',
     path: `${P}/year-end`,
     summary:
-      'Saves the owner’s year-end answers for a business and fiscal year, and whether it went to the accountant (owner only, session minor 48).',
+      'Saves the owner’s year-end answers for a business and fiscal year, and whether it went to the accountant (owner only, session minor 44).',
     params: B,
     body: FinanceYearEndSaveBody,
     response: FinanceYearEndAnswer,

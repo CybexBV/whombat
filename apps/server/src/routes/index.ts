@@ -28,6 +28,7 @@ import { hermesHomeRoutes } from '../hermes-home/routes';
 import { oneWhombatRoutes } from '../home/routes';
 import { findMyTimelineRoutes } from '../hosts/findmy-timeline-routes';
 import { hostsRoutes } from '../hosts/routes';
+import { houseRoutes } from '../house/routes';
 import { isApplianceLocalPath } from '../lib/local-paths';
 import { looksAheadRoutes } from '../looks-ahead/settings';
 import { signInRoutes } from '../managed/providers/routes';
@@ -132,6 +133,8 @@ export const ROUTES: RouteDef[] = [
   ...thingRoutes,
   // The owner's books (docs/decisions/finance.md).
   ...financeRoutes,
+  // Whombat House (docs/decisions/house.md).
+  ...houseRoutes,
 ];
 
 /**

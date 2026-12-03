@@ -1,5 +1,5 @@
 /**
- * Finance's year-end checklist (session minor 48, plan item 18): the facts an accountant asks once a year, per legal
+ * Finance's year-end checklist (session minor 44, plan item 18): the facts an accountant asks once a year, per legal
  * form, filled in by the owner, stored per business and fiscal year. Whombat computes no tax figure from them; it adds
  * only what its own books say about a BV's current account. Kept in a file of its own so `finance.ts` stays under the
  * file-size cap. The rules (which questions a form gets, when the checklist shows) are in `../finance/year-end.ts`.

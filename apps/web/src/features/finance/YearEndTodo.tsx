@@ -1,5 +1,5 @@
 /**
- * To do → Year end (session minor 48): one row per business and fiscal year whose year-end checklist is open and not
+ * To do → Year end (session minor 44): one row per business and fiscal year whose year-end checklist is open and not
  * yet handed to the accountant, with how many of its questions are answered. Open goes to Reports → For your
  * accountant for that year, where the checklist is.
  */

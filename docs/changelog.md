@@ -5,6 +5,14 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Finance knows the eenmanszaak: a new one gets its own chart of accounts, and a payment to or from you can be answered with *Money to you* or *Money from you*, which go on the list for your accountant.
+- Finance’s first read of your mail no longer stops for a moment with “The mailbox couldn’t be reached” when it runs
+  longer than Google’s sign-in lasts.
+- Finance’s mail reading waits when Gmail asks it to slow down and carries on where it was, so reading a year of mail
+  doesn’t end in “Reading it failed last time”.
+- A business's settings in Finance ask its legal form once: choosing B.V. or Eenmanszaak in the list is enough.
+- Finance can recognise a business by its address: turn on “Recognise invoices by address” for a business, add the
+  other addresses its invoices go to, and invoices sent there go to that business, also when they don’t name it.
 - Finance reads more invoices right by itself: totals that add up, your business on the invoice even when its columns
   run together, the supplier's name, and invoice numbers in two parts.
 - Finance’s mailbox test run now waits up to two minutes when Gmail limits how fast it may read, so a 100-mail run

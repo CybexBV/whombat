@@ -1,5 +1,5 @@
 /**
- * Reports → For your accountant: the year-end checklist (`finance.yearEnd`, session minor 48; plan item 18). The facts
+ * Reports → For your accountant: the year-end checklist (`finance.yearEnd`, session minor 44; plan item 18). The facts
  * an accountant asks once a year, per legal form, filled in by the owner: hours, the car and its private use, a room at
  * home, larger purchases, and for a BV the salary, a dividend and its return, and the current account with what the
  * books say about its size and the notes that gives. Whombat works out no tax from them. A checklist shows from its

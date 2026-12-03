@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { googleScopesFor } from '@whombat/core';
-import { MAIL_FOLDER_INBOX } from '@whombat/core/finance';
+import { MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED } from '@whombat/core/finance';
 import { count, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../../channels/testing';
@@ -417,5 +417,111 @@ describe('a mailbox’s test run', () => {
     expect((await root('POST', '/finance/mail-trials', { like: 'fmt_nobody' })).status).toBe(404);
     expect((await root('GET', '/finance/documents')).status).toBe(404);
     expect(await rows()).toEqual(before);
+  });
+
+  it('lets root on the box let a business be found by its address, which a test run then goes by', async () => {
+    const root = async <T = Record<string, unknown>>(method: string, path: string, body: unknown = {}) =>
+      (await rootAnswer(t.services, method, path, body)) as { status: number; body: T };
+    type Business = { id: string; matchByAddress: boolean; addresses: unknown[] };
+    const home = { street: 'Thuisweg 7', postcode: '1000 AA', city: 'Amsterdam', country: 'NL' };
+    const person = ['J. Jansen', 'Thuisweg 7', '1000 AA Amsterdam'];
+    deliver('m-home', {
+      labels: ['INBOX'],
+      hoursAgo: 0.5,
+      file: { name: 'home.pdf', bytes: bill({ number: 'E-3', ...ENERGY, buyer: person }) },
+    });
+    deliver('m-home-private', {
+      labels: ['INBOX'],
+      hoursAgo: 0.6,
+      file: { name: 'home-private.pdf', bytes: bill({ number: 'V-3', ...VENDOR, buyer: person }) },
+    });
+
+    const listed = await root<{ businesses: Business[] }>('GET', '/finance/businesses');
+    expect(listed.body.businesses).toEqual([expect.objectContaining({ id: holding, matchByAddress: false })]);
+    const was = listed.body.businesses[0] as Business;
+    const changed = await root<Business>('POST', `/finance/businesses/${holding}`, {
+      matchByAddress: true,
+      addresses: [...was.addresses, home],
+    });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    expect(changed.body).toMatchObject({ matchByAddress: true, addresses: [was.addresses[0], home] });
+    expect((await call('GET', `/administrations/${holding}`)).json().administration.matchByAddress).toBe(
+      true,
+    );
+
+    // Sent to the home address without the business's name: in, for the business; from the supplier the owner called
+    // private, still left alone.
+    const started = await root<{ trialId: string }>('POST', '/finance/mail-trials', {
+      connectionId,
+      folders: [{ folderId: MAIL_FOLDER_INBOX, administrationIds: [holding] }],
+    });
+    await t.services.background.settle();
+    type Run = { trial: { items: { fileName: string; outcome: string; administrationIds: string[] }[] } };
+    const run = (await root<Run>('GET', `/finance/mail-trials/${started.body.trialId}`)).body;
+    const item = (name: string) => run.trial.items.find((i) => i.fileName === name);
+    expect(item('home.pdf')).toMatchObject({ outcome: 'in', administrationIds: [holding] });
+    expect(item('home-private.pdf')).toMatchObject({ outcome: 'left_alone' });
+
+    expect((await root('POST', `/finance/businesses/${holding}`, {})).status).toBe(400);
+    expect((await root('POST', '/finance/businesses/fad_nobody', { matchByAddress: true })).status).toBe(404);
+    expect((await root('DELETE', `/finance/businesses/${holding}`)).status).toBe(405);
+    const back = await root<Business>('POST', `/finance/businesses/${holding}`, {
+      matchByAddress: false,
+      addresses: was.addresses,
+    });
+    expect(back.body).toMatchObject({ matchByAddress: false, addresses: was.addresses });
+  });
+
+  it('lets root on the box add a mail folder for Finance as the owner would, and switch it off', async () => {
+    const root = async <T = Record<string, unknown>>(method: string, path: string, body: unknown = {}) =>
+      (await rootAnswer(t.services, method, path, body)) as { status: number; body: T };
+    type Source = {
+      id: string;
+      folderId: string;
+      folderName: string;
+      administrationIds: string[];
+      enabled: boolean;
+    };
+    const settings = {
+      connectionId,
+      folderId: MAIL_FOLDER_RECEIVED,
+      administrationIds: [holding],
+      activeFrom: '2027-01-01',
+    };
+    const added = await root<{ source: Source }>('POST', '/finance/mail-sources', settings);
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    const source = added.body.source;
+    expect(source).toMatchObject({
+      folderId: MAIL_FOLDER_RECEIVED,
+      administrationIds: [holding],
+      enabled: true,
+    });
+    // The owner's own list shows it, named as the provider names the folder.
+    const theirs = (await call('GET', '/mail-sources')).json().sources as Source[];
+    expect(theirs.find((s) => s.id === source.id)).toMatchObject({ folderName: source.folderName });
+    const listed = await root<{ sources: Source[] }>('GET', '/finance/mail-sources');
+    expect(listed.body.sources.map((s) => s.id)).toContain(source.id);
+
+    // Another mailbox, a folder the provider doesn't list or half a source is refused; nothing else was added.
+    await expect(
+      root('POST', '/finance/mail-sources', { ...settings, connectionId: 'con_nobody' }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      root('POST', '/finance/mail-sources', { ...settings, folderId: 'Label_nobody' }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect((await root('POST', '/finance/mail-sources', { connectionId })).status).toBe(400);
+    expect((await root('DELETE', '/finance/mail-sources')).status).toBe(405);
+    expect((await root('GET', `/finance/mail-sources/${source.id}`)).status).toBe(404);
+    expect((await root<{ sources: Source[] }>('GET', '/finance/mail-sources')).body.sources).toHaveLength(
+      listed.body.sources.length,
+    );
+
+    const off = await root<{ source: Source }>('POST', '/finance/mail-sources', {
+      ...settings,
+      id: source.id,
+      enabled: false,
+    });
+    expect(off.body.source).toMatchObject({ id: source.id, enabled: false });
+    expect((await call('DELETE', `/mail-sources/${source.id}`)).statusCode).toBe(200);
   });
 });

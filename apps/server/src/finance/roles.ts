@@ -5,14 +5,22 @@
  * stored role, while replacing it with another role or changing that account's type is refused.
  */
 import { AccountRole, type FinanceAccount, type FormKind } from '@whombat/core';
-import { FUTURE_NON_PURCHASE_ROLES, NON_PURCHASE_ACCOUNT_ROLES, rolesFor } from '@whombat/core/finance';
-import { FINANCE_FORMS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
+import {
+  FUTURE_NON_PURCHASE_ROLES,
+  NON_PURCHASE_ACCOUNT_ROLES,
+  PRIVATE_ACCOUNT_ROLES,
+  rolesFor,
+} from '@whombat/core/finance';
+import { FINANCE_EENMANSZAAK_MINOR, FINANCE_FORMS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
 import { financeError } from './module';
 
 /** Roles this running runtime's contract (`AccountRole`) knows. */
 export const KNOWN_ACCOUNT_ROLES: ReadonlySet<string> = new Set(AccountRole.options);
 
-/** Release B's new roles, guarded by the release gate (`financeRolesReady()`) and visible from `FINANCE_FORMS_MINOR`. */
+/**
+ * Release B's and eenmanszaak's non-purchase roles (`transit`, `vat_settlement`, `vpb_payable`, `private_withdrawals`,
+ * `private_deposits`), all guarded by the rollback release gate (`financeRolesReady()`).
+ */
 export const NEW_RELEASE_B_ROLES: ReadonlySet<string> = new Set(NON_PURCHASE_ACCOUNT_ROLES);
 
 /**
@@ -22,6 +30,7 @@ export const NEW_RELEASE_B_ROLES: ReadonlySet<string> = new Set(NON_PURCHASE_ACC
 export const ACCOUNT_ROLE_MINOR: Readonly<Record<string, number | null>> = {
   ...Object.fromEntries(AccountRole.options.map((r) => [r, FINANCE_MINOR] as const)),
   ...Object.fromEntries(NON_PURCHASE_ACCOUNT_ROLES.map((r) => [r, FINANCE_FORMS_MINOR] as const)),
+  ...Object.fromEntries(PRIVATE_ACCOUNT_ROLES.map((r) => [r, FINANCE_EENMANSZAAK_MINOR] as const)),
   ...Object.fromEntries(FUTURE_NON_PURCHASE_ROLES.map((r) => [r, null] as const)),
 };
 

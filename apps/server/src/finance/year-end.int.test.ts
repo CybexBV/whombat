@@ -1,5 +1,5 @@
 /**
- * Finance's year-end checklist (docs/architecture/finance.md, session minor 48): it opens in a fiscal year's last
+ * Finance's year-end checklist (docs/architecture/finance.md, session minor 44): it opens in a fiscal year's last
  * quarter with the questions of the business's legal form, keeps the owner's answers (merged, cleared with null, a
  * save made against another version, legal form, currency or fiscal year refused as stale, a dividend's day outside the
  * year refused, answers outside the form untouched across a form switch), refuses a year not open, a member, the

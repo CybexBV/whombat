@@ -204,8 +204,18 @@ export interface SubscriptionHandlers {
    * appliance gave by itself, so live events continue (AP-1097); `onReady` follows with `resumed: true`.
    */
   onSnapshotRequired(info: { topics: string[]; reason: string }): void;
-  /** The subscription was (re)established; `resumed` false means events may have been missed. */
-  onReady?(info: { resumed: boolean; denied: readonly { topic: string; reason: string }[] }): void;
+  /**
+   * The subscription was (re)established; `resumed` false means events may have been missed.
+   * `reconnected` is true when this `subscribed` arrived on a new connection after an earlier one (even when
+   * `resumed` is true), and false for `setTopics` updates on the same connection.
+   * `newlyGranted` lists topics granted now that were not already granted on this connection before this reply.
+   */
+  onReady?(info: {
+    resumed: boolean;
+    denied: readonly { topic: string; reason: string }[];
+    reconnected?: boolean;
+    newlyGranted?: readonly string[];
+  }): void;
 }
 
 export interface SessionSubscription {

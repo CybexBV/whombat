@@ -19,6 +19,7 @@ import {
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
+import { callTarget } from '../connections/call-target';
 import { onConnectionLifecycle } from '../connections/lifecycle';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
@@ -27,7 +28,7 @@ import { burrowSystemPrincipal } from '../domain/system-principals';
 import { forbidden } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
-import { type HaLive, openHomeAssistant } from '../things/kinds/ha-socket';
+import { haLivePoolFor } from '../things/kinds/ha-live';
 import type { Detection } from '../things/kinds/home/protect-events';
 
 /** `principals.system` of the smart home signer. */
@@ -282,139 +283,234 @@ export interface HomeEntityNow {
 
 /* Following Home Assistant -------------------------------------------------------------------------------------------- */
 
-const OPEN_MS = 15_000;
-const PING_EVERY_MS = 60_000;
-const BACKOFF_FIRST_MS = 5_000;
-const BACKOFF_MAX_MS = 5 * 60_000;
-const STEADY_MS = 60_000;
 /** A sensor that flaps signs at most this many changes per entity in `FLAP_WINDOW_MS`; the rest only update its state. */
 const FLAP_MAX = 20;
 const FLAP_WINDOW_MS = 10 * 60_000;
+const TRIGGERS_SUB_KEY = 'triggers';
 
-const versionOf = (row: Pick<CatalogConnectionRow, 'credentialVersion' | 'updatedAt'>) =>
-  `${row.credentialVersion}:${row.updatedAt.getTime()}`;
+interface TriggerBatch {
+  key: string;
+  entities: string[];
+  /** True once this batch has received its initial snapshot event on the current socket. */
+  live: boolean;
+}
 
-/** One Home Assistant connection's lasting socket, subscribed to the entities its automations name. */
+/** One Home Assistant connection's trigger subscriptions on the shared live socket pool. */
 class HomeFollower {
-  #ha: HaLive | null = null;
-  #timer: NodeJS.Timeout | null = null;
-  #pinger: NodeJS.Timeout | null = null;
-  #backoff: number | null = null;
-  #openedAt = 0;
   #closed = false;
-  /** Subscribed and given every entity's state once: its states are current. */
-  #live = false;
-  /** How far Home Assistant's clock is ahead of the box's, as this socket's answer said; null when it didn't. */
+  /** How far Home Assistant's clock is ahead of the box's, as the shared socket's answer said; null when it didn't. */
   #clockAhead: number | null = null;
   readonly #known = new Map<string, KnownEntity>();
-  /** Followed entities Home Assistant removed, or didn't list when the subscription started. */
+  /** Followed entities Home Assistant removed, or didn't list when their batch started. */
   readonly #gone = new Set<string>();
   readonly #signedAt = new Map<string, number[]>();
+  /** Single entities proven too large for the 4 MiB live socket on their own. */
+  readonly #excluded = new Set<string>();
+  readonly #batches = new Map<string, TriggerBatch>();
+  #nextBatchId = 1;
   #watched: Map<string, Set<string>>;
   #key: string;
+  #row: CatalogConnectionRow;
 
   constructor(
     private readonly watch: SmartHomeTriggers,
     private readonly services: Services,
-    readonly row: CatalogConnectionRow,
+    row: CatalogConnectionRow,
     readonly version: string,
     watched: Map<string, Set<string>>,
   ) {
+    this.#row = row;
     this.#watched = watched;
     this.#key = [...watched.keys()].sort().join(',');
   }
 
-  start(): void {
-    void this.#open();
+  get row(): CatalogConnectionRow {
+    return this.#row;
   }
 
-  /** Follows these entities now: the same ones keep the socket, others subscribe afresh on a new one. */
+  excludedEntities(): string[] {
+    return [...this.#excluded].sort();
+  }
+
+  /** Updates the cached connection row when only non-target metadata (such as an OAuth token refresh) changed. */
+  updateRow(row: CatalogConnectionRow): void {
+    this.#row = row;
+  }
+
+  start(): void {
+    const entities = [...this.#watched.keys()].filter((e) => !this.#excluded.has(e)).sort();
+    if (entities.length === 0) return;
+    const batch: TriggerBatch = { key: TRIGGERS_SUB_KEY, entities, live: false };
+    this.#batches.set(batch.key, batch);
+    this.#subscribeBatch(batch);
+  }
+
+  /** Follows these entities now: unchanged sets keep their batches; changes update only affected batches. */
   follow(watched: Map<string, Set<string>>): void {
     this.#watched = watched;
     forgetUnwatched(this.#known, watched);
     forgetUnwatched(this.#signedAt, watched);
     forgetUnwatched(this.#gone, watched);
+    for (const eid of [...this.#excluded]) {
+      if (!watched.has(eid)) this.#excluded.delete(eid);
+    }
     const key = [...watched.keys()].sort().join(',');
     if (key === this.#key) return;
     this.#key = key;
-    // Another list of entities subscribes afresh on a new socket, after the shortest wait.
-    this.#backoff = null;
-    this.#openedAt = 0;
-    this.#ha?.close();
+
+    const pool = haLivePoolFor(this.services);
+    const assigned = new Set<string>();
+    const dirty: TriggerBatch[] = [];
+
+    for (const [bKey, batch] of [...this.#batches.entries()]) {
+      const kept = batch.entities.filter((eid) => watched.has(eid) && !this.#excluded.has(eid));
+      if (kept.length === 0) {
+        this.#batches.delete(bKey);
+        pool.removeSubscription(this.row.id, bKey);
+        continue;
+      }
+      if (kept.length !== batch.entities.length) {
+        batch.entities = kept;
+        batch.live = false;
+        dirty.push(batch);
+      }
+      for (const eid of kept) assigned.add(eid);
+    }
+
+    const added = [...watched.keys()].filter((eid) => !this.#excluded.has(eid) && !assigned.has(eid)).sort();
+    if (added.length > 0) {
+      if (this.#batches.size === 0) {
+        const batch: TriggerBatch = { key: TRIGGERS_SUB_KEY, entities: added, live: false };
+        this.#batches.set(batch.key, batch);
+        dirty.push(batch);
+      } else if (this.#batches.size === 1) {
+        const single = this.#batches.values().next().value;
+        if (single) {
+          single.entities = [...single.entities, ...added].sort();
+          single.live = false;
+          if (!dirty.includes(single)) dirty.push(single);
+        }
+      } else {
+        const batch: TriggerBatch = {
+          key: `${TRIGGERS_SUB_KEY}:b${++this.#nextBatchId}`,
+          entities: added,
+          live: false,
+        };
+        this.#batches.set(batch.key, batch);
+        dirty.push(batch);
+      }
+    }
+
+    for (const batch of dirty) this.#subscribeBatch(batch);
   }
 
   /**
    * The entity's state now and when it changed; `gone` when Home Assistant removed it or doesn't have it; null when
-   * Whombat doesn't know it (not connected, or not said).
+   * Whombat doesn't know it (not connected, excluded, or not said).
    */
   current(entity: string): HomeEntityNow | 'gone' | null {
-    if (!this.#live) return null;
+    if (this.#excluded.has(entity)) return null;
+    let batch: TriggerBatch | undefined;
+    for (const b of this.#batches.values()) {
+      if (b.entities.includes(entity)) {
+        batch = b;
+        break;
+      }
+    }
+    if (!batch?.live) return null;
     if (this.#gone.has(entity)) return 'gone';
     const known = this.#known.get(entity);
     return known ? { state: known.state, changedAt: known.changedAt ?? null } : null;
   }
 
   close(): void {
+    if (this.#closed) return;
     this.#closed = true;
-    this.#live = false;
-    if (this.#timer) clearTimeout(this.#timer);
-    if (this.#pinger) clearInterval(this.#pinger);
-    this.#timer = null;
-    this.#pinger = null;
-    this.#ha?.close();
-    this.#ha = null;
+    const pool = haLivePoolFor(this.services);
+    for (const bKey of [...this.#batches.keys()]) {
+      pool.removeSubscription(this.row.id, bKey);
+    }
+    this.#batches.clear();
   }
 
-  async #open(): Promise<void> {
-    if (this.#closed) return;
-    let ha: HaLive;
-    try {
-      ha = await openHomeAssistant(this.services, this.row, OPEN_MS);
-    } catch {
-      this.#again();
-      return;
-    }
-    if (this.#closed) {
-      ha.close();
-      return;
-    }
-    this.#ha = ha;
-    this.#clockAhead = ha.clockAheadMs ?? null;
-    this.#openedAt = Date.now();
-    void ha.closed.then(() => {
-      if (this.#ha === ha) this.#again();
+  #subscribeBatch(batch: TriggerBatch): void {
+    if (this.#closed || batch.entities.length === 0) return;
+    const pool = haLivePoolFor(this.services);
+    const entities = [...batch.entities];
+    pool.setSubscription(this.row, batch.key, {
+      type: 'subscribe_entities',
+      data: { entity_ids: entities },
+      onEvent: (event) => this.#event(batch, event),
+      onSubscribed: (clockAheadMs) => {
+        this.#clockAhead = clockAheadMs;
+        batch.live = false;
+      },
+      onDisconnected: (_downSince, info) => {
+        batch.live = false;
+        if (info?.payloadTooLarge && info.payloadTooLargeKey === batch.key) {
+          this.#splitCulpritBatch(batch);
+        }
+      },
     });
-    const entities = [...this.#watched.keys()];
-    const answer = await ha.subscribe(
-      'subscribe_entities',
-      { entity_ids: entities },
-      (event) => this.#event(event),
-      OPEN_MS,
-    );
-    if (!answer.success) {
-      ha.close();
-      return;
-    }
-    this.#pinger = setInterval(() => {
-      void ha.ping(10_000).then((ok) => {
-        if (!ok) ha.close();
-      });
-    }, PING_EVERY_MS);
-    this.#pinger.unref?.();
   }
 
-  #event(event: unknown): void {
-    if (this.#closed) return;
-    // The first event after subscribing lists every followed entity Home Assistant has.
-    const full = !this.#live;
-    if (full) this.#gone.clear();
-    for (const id of homeGoneOf(this.#known, this.#watched, event, full)) this.#gone.add(id);
+  #splitCulpritBatch(batch: TriggerBatch): void {
+    if (this.#closed || this.#batches.get(batch.key) !== batch) return;
+    const pool = haLivePoolFor(this.services);
+    this.#batches.delete(batch.key);
+    pool.removeSubscription(this.row.id, batch.key);
+
+    if (batch.entities.length <= 1) {
+      const entityId = batch.entities[0];
+      if (entityId) {
+        this.#excluded.add(entityId);
+        this.#known.delete(entityId);
+        this.#gone.delete(entityId);
+        this.services.log.warn(
+          { connectionId: this.row.id, entityId },
+          'excluding Home Assistant trigger entity whose live state exceeds the 4 MiB socket limit',
+        );
+      }
+    } else {
+      const mid = Math.ceil(batch.entities.length / 2);
+      const left: TriggerBatch = {
+        key: `${TRIGGERS_SUB_KEY}:b${++this.#nextBatchId}`,
+        entities: batch.entities.slice(0, mid),
+        live: false,
+      };
+      const right: TriggerBatch = {
+        key: `${TRIGGERS_SUB_KEY}:b${++this.#nextBatchId}`,
+        entities: batch.entities.slice(mid),
+        live: false,
+      };
+      this.#batches.set(left.key, left);
+      this.#batches.set(right.key, right);
+      this.#subscribeBatch(left);
+      this.#subscribeBatch(right);
+    }
+
+    pool.scheduleFastReconnect(this.row.id);
+  }
+
+  #event(batch: TriggerBatch, event: unknown): void {
+    if (this.#closed || this.#batches.get(batch.key) !== batch) return;
+    const batchWatched = new Map<string, Set<string>>();
+    for (const eid of batch.entities) {
+      const states = this.#watched.get(eid);
+      if (states) batchWatched.set(eid, states);
+    }
+    // The first event after subscribing lists every followed entity in this batch that Home Assistant has.
+    const full = !batch.live;
+    if (full) {
+      for (const eid of batch.entities) this.#gone.delete(eid);
+    }
+    for (const id of homeGoneOf(this.#known, batchWatched, event, full)) this.#gone.add(id);
     const added = (event as { a?: unknown } | null)?.a;
     if (added && typeof added === 'object') for (const id of Object.keys(added)) this.#gone.delete(id);
     // Home Assistant's own time now, so its `last_changed` is never judged by another clock.
     const haNow = this.#clockAhead === null ? null : this.services.clock().getTime() + this.#clockAhead;
-    const changes = homeChangesOf(this.#known, this.#watched, event, haNow);
-    this.#live = true;
+    const changes = homeChangesOf(this.#known, batchWatched, event, haNow);
+    batch.live = true;
     const now = Date.now();
     const kept = changes.filter((c) => {
       const recent = (this.#signedAt.get(c.entity) ?? []).filter((t) => now - t < FLAP_WINDOW_MS);
@@ -424,27 +520,6 @@ class HomeFollower {
       return true;
     });
     if (kept.length) this.watch.sign(this.row, { changes: kept });
-  }
-
-  #again(): void {
-    this.#ha = null;
-    this.#live = false;
-    if (this.#pinger) clearInterval(this.#pinger);
-    this.#pinger = null;
-    if (this.#closed || this.#timer) return;
-    const steady = this.#openedAt && Date.now() - this.#openedAt >= STEADY_MS;
-    // A failure waits longer each time, at most five minutes.
-    this.#backoff = steady
-      ? BACKOFF_FIRST_MS
-      : this.#backoff === null
-        ? BACKOFF_FIRST_MS
-        : Math.min(BACKOFF_MAX_MS, this.#backoff * 2);
-    this.#openedAt = 0;
-    this.#timer = setTimeout(() => {
-      this.#timer = null;
-      void this.#open();
-    }, this.#backoff);
-    this.#timer.unref?.();
   }
 }
 
@@ -520,7 +595,7 @@ export class SmartHomeTriggers {
     const wanted = new Map(rows.map((r) => [r.id, r]));
     for (const [id, f] of this.#followers) {
       const row = wanted.get(id);
-      if (!row || f.version !== versionOf(row)) {
+      if (!row || f.version !== callTarget(row)) {
         f.close();
         this.#followers.delete(id);
       }
@@ -529,9 +604,11 @@ export class SmartHomeTriggers {
     for (const row of rows) {
       const watched = this.#listened.home.get(row.id) ?? new Map();
       const f = this.#followers.get(row.id);
-      if (f) f.follow(watched);
-      else {
-        const follower = new HomeFollower(this, services, row, versionOf(row), watched);
+      if (f) {
+        f.updateRow(row);
+        f.follow(watched);
+      } else {
+        const follower = new HomeFollower(this, services, row, callTarget(row), watched);
         this.#followers.set(row.id, follower);
         follower.start();
       }
@@ -545,6 +622,11 @@ export class SmartHomeTriggers {
    */
   current(connectionId: string, entity: string): HomeEntityNow | 'gone' | null {
     return this.#followers.get(connectionId)?.current(entity) ?? null;
+  }
+
+  /** Trigger entities excluded on this connection for exceeding the 4 MiB live socket limit on their own. */
+  excludedEntities(connectionId: string): string[] {
+    return this.#followers.get(connectionId)?.excludedEntities() ?? [];
   }
 
   /**

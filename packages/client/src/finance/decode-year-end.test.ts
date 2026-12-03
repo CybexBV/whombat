@@ -1,5 +1,5 @@
 /**
- * Tolerant decoding for Finance's year-end checklist (session minor 48):
+ * Tolerant decoding for Finance's year-end checklist (session minor 44):
  * - To do's answer with `yearEnd` parses under its endpoint schema and decodes cleanly through the previous minor's
  *   schema (`yearEnd` left out), the path `packages/client/src/http/client.ts` uses.
  * - A checklist from a newer box with a question, a follow-up field or a note this app doesn't know still decodes:
@@ -49,8 +49,8 @@ const checklist = {
   notes: [{ code: 'current_account_interest', threshold: 1_750_000 }],
 };
 
-describe('Finance year end (minor 47 → 48) tolerant decoding', () => {
-  it('decodes a minor-48 To do answer with year-end rows through the minor-47 schema', () => {
+describe('Finance year end (minor 43 → 44) tolerant decoding', () => {
+  it('decodes a minor-44 To do answer with year-end rows through the minor-43 schema', () => {
     const todo = {
       items: [],
       nextCursor: null,

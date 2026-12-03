@@ -44,7 +44,7 @@ export const FinanceTodoList = z.object({
   counts: FinanceTodoCounts,
   /** Business setup strips for form/VAT filing confirmation and missing strip roles (from FINANCE_FORMS_MINOR). */
   strips: z.array(FinanceTodoStrip).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
-  /** Year-end checklists open and not yet handed to the accountant, per business and year (from session minor 48). */
+  /** Year-end checklists open and not yet handed to the accountant, per business and year (from session minor 44). */
   yearEnd: z
     .array(FinanceTodoYearEnd)
     .max(FINANCE_ADMINISTRATIONS_MAX * YEAR_END_OPEN_MAX)

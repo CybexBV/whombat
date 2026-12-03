@@ -90,6 +90,8 @@ export const financeAdministrations = pgTable(
     vatTaxNumber: text('vat_tax_number'),
     tradeNames: jsonb('trade_names').$type<string[]>().notNull().default([]),
     addresses: jsonb('addresses').$type<PostalAddress[]>().notNull().default([]),
+    /** Whether an invoice sent to one of its addresses is its own without naming it (the owner turns it on). */
+    matchByAddress: boolean('match_by_address').notNull().default(false),
     formerNames: jsonb('former_names').$type<{ name: string; until: string }[]>().notNull().default([]),
     baseCurrency: text('base_currency').notNull().default('EUR'),
     fiscalYearStartMonth: integer('fiscal_year_start_month').notNull().default(1),
