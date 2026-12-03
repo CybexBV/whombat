@@ -1,5 +1,5 @@
 /**
- * Ephemeral session-native handler for `house.watch` (session minor 41): records which room this
+ * Ephemeral session-native handler for `house.watch` (session minor 42): records which room this
  * session currently has open (or clears it when null), adding/removing only that room's live Home
  * Assistant subscription without affecting triggers or other rooms.
  */

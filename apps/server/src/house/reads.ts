@@ -3,7 +3,7 @@
  * - `house.status`, `house.overview`, `house.room`, `house.device` (paged), `house.settings`, `house.devices` (paged).
  *
  * Every read applies viewer projection before computing counts/tiles/summaries, stays well within
- * the 64 KiB session result limit (even on a 6,000-entity house), and hides House from apps below minor 41.
+ * the 64 KiB session result limit (even on a 6,000-entity house), and hides House from apps below minor 42.
  */
 import {
   classifyCapability,

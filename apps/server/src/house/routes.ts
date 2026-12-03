@@ -1,5 +1,5 @@
 /**
- * Route handlers for all 14 `api.house.*` endpoints (session minor 41).
+ * Route handlers for all 14 `api.house.*` endpoints (session minor 42).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
  * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op.

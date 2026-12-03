@@ -1,7 +1,7 @@
 /**
  * Access and protocol checks for Whombat House.
  *
- * In milestone 1a only the box's owner uses House and apps below `HOUSE_MINOR` (41) receive no House.
+ * In milestone 1a only the box's owner uses House and apps below `HOUSE_MINOR` (42) receive no House.
  */
 import type { HouseViewer } from '@whombat/core';
 import { HOUSE_MINOR } from '@whombat/protocol/session';

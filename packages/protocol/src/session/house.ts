@@ -1,5 +1,5 @@
 /**
- * Session-native operation for Whombat House (session minor 41): `house.watch` tells the box which room this
+ * Session-native operation for Whombat House (session minor 42): `house.watch` tells the box which room this
  * session currently has open (or null when none), so live `house` topic frames include that room's devices and
  * the bridge subscribes only to watched rooms. Held in memory for this session only; cleared on disconnect.
  *

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guessPdfFields } from './pdf-fields';
+import { guessPdfFields, type KnownBusiness } from './pdf-fields';
 
 const DUTCH_INVOICE = [
   [
@@ -276,5 +276,361 @@ describe('what the guess leaves alone', () => {
     const empty = guessPdfFields(['', '']);
     expect(empty.fields.documentType).toBe('unknown');
     expect(empty.evidence).toEqual({});
+  });
+});
+
+/** The owner's businesses, as Finance gives them to the reader. */
+const KNOWN: KnownBusiness[] = [
+  { vatIds: ['NL000099998B57'], registrationIds: ['00099998'], names: ['Voorbeeld Holding B.V.'] },
+  { vatIds: ['NL000099997B68'], registrationIds: ['00099997'], names: ['Voorbeeld Werkplaats B.V.'] },
+];
+
+describe('totals that add up', () => {
+  it('reads the amount without VAT, the VAT and the total when a table header says “Totaal”', () => {
+    const page = [
+      'Factuur',
+      'Factuurnummer: 1700000042',
+      'Omschrijving Aantal Btw Totaal',
+      'Laadsessies (Periode 01-11-2026 - 30-11-2026) 2 21,00% EUR 28,49',
+      'Subtotaal (excl. btw) EUR 28,49',
+      'Btw 21,00% EUR 5,98',
+      'Totaal (incl. btw) EUR 34,47',
+    ].join('\n');
+    expect(guessPdfFields([page]).fields).toMatchObject({
+      totalNet: 2849,
+      totalVat: 598,
+      totalGross: 3447,
+      amountDue: 3447,
+      vat: [{ rate: '21', base: 2849, vat: 598 }],
+    });
+  });
+
+  it('reads “Totaal” as the amount without VAT when the VAT comes after it', () => {
+    const page = [
+      'Factuur',
+      'Factuurnummer: 20260000005',
+      'Totaal EUR 5,00',
+      'Verkoop BTW hoog 1,05',
+      'Totaal (incl. BTW) EUR 6,05',
+    ].join('\n');
+    expect(guessPdfFields([page]).fields).toMatchObject({ totalNet: 500, totalVat: 105, totalGross: 605 });
+  });
+
+  it('takes the invoice’s totals over a sum of lines that is a little off', () => {
+    const page = [
+      'Factuurbijlage OP1000001',
+      'Totaalbedrag: 307,09 EUR',
+      '21% btw over EUR 307,09: 64,49 EUR',
+      'Totaal factuurbedrag incl. btw: 371,58 EUR 371,63 EUR',
+    ].join('\n');
+    expect(guessPdfFields([page]).fields).toMatchObject({
+      totalNet: 30709,
+      totalVat: 6449,
+      totalGross: 37158,
+    });
+  });
+
+  it('keeps what is still owed apart from the total', () => {
+    const page = [
+      'Invoice',
+      'Invoice number IN 00000042',
+      'Subtotal $0.05',
+      'Total $0.05',
+      'Amount due $0.00',
+    ].join('\n');
+    expect(guessPdfFields([page]).fields).toMatchObject({ totalGross: 5, amountDue: 0 });
+  });
+});
+
+describe('what kind of document it is', () => {
+  it('reads an invoice whose small print mentions credit notes as an invoice', () => {
+    const page = [
+      'Factuur',
+      'Factuurnummer: 20260000005',
+      'Totaal (incl. BTW) EUR 6,05',
+      'Eventuele openstaande creditfacturen worden verrekend met het te incasseren bedrag. In het geval van',
+      'creditnota’s wordt het bedrag eerst verrekend met openstaande facturen voordat een uitbetaling plaatsvindt.',
+    ].join('\n');
+    expect(guessPdfFields([page]).fields.documentType).toBe('invoice');
+  });
+
+  it('reads a receipt that thanks for the purchase', () => {
+    const page = [
+      'Thanks for your purchase!',
+      'Account billed voorbeeld (billing@example.com)',
+      'Total $0.41 USD*',
+      'Voorbeeld Code, Inc. https://example.com/contact',
+    ].join('\n');
+    expect(guessPdfFields([page]).fields).toMatchObject({ documentType: 'receipt', totalGross: 41 });
+  });
+
+  it('reads an invoice’s annex as no invoice of its own', () => {
+    const page = [
+      'Factuurbijlage OP1000001',
+      'Datum Omschrijving Aant. Prijs/stuk BTW',
+      'Totaalbedrag: 307,09 EUR',
+    ];
+    expect(guessPdfFields([page.join('\n')]).fields.documentType).toBe('unknown');
+  });
+});
+
+describe('invoice numbers in two parts', () => {
+  it('keeps both parts, whatever space is drawn between them', () => {
+    for (const page of ['Invoice number 9ABC0000 00000042', 'Invoice number 9ABC0000\u000000000042'])
+      expect(guessPdfFields([`Invoice\n${page}\nDate of issue November 25, 2026`]).fields.invoiceNumber).toBe(
+        '9ABC0000 00000042',
+      );
+    expect(guessPdfFields(['Invoice\nInvoice number IN 00000042']).fields.invoiceNumber).toBe('IN 00000042');
+  });
+
+  it('never joins a date to the number', () => {
+    expect(guessPdfFields(['Factuur\nFactuur: F0000.2611.0008 14-11-2026']).fields.invoiceNumber).toBe(
+      'F0000.2611.0008',
+    );
+  });
+});
+
+describe('the owner’s own businesses on an invoice', () => {
+  it('finds the owner’s business beside the invoice’s labels, and the supplier from its footer', () => {
+    const rows = [
+      'FACTUUR',
+      'Voorbeeld Holding BV Factuurnummer: OP1000001',
+      'J. Jansen Factuurdatum: 2026-11-30',
+      'Voorbeeldlaan 10 Building',
+      'Debiteurnummer: VB000001NL',
+      '1011AAAmsterdam',
+      'BTW-nummer: NL000099998B57',
+      'Totaalbedrag 307,09EUR',
+      '21% VAT on 307.09 64,49EUR',
+      'Totaal factuurbedrag 371,58EUR',
+      'Acmeprovider',
+      'KvK',
+      'Voorbeeld business centre Voorbeeldplein 2 www.example.com',
+      'Rotterdam: 00099995',
+      '3000 AA Rotterdam billing@example.com',
+      'BTW-nummer: NL000099995B12',
+    ].join('\n');
+    const guess = guessPdfFields([rows], [rows], KNOWN);
+    expect(guess.fields.buyer).toMatchObject({ name: 'Voorbeeld Holding BV', vatId: 'NL000099998B57' });
+    expect(guess.fields.supplier.vatId).toBe('NL000099995B12');
+    expect(guess.fields).toMatchObject({ invoiceNumber: 'OP1000001', totalGross: 37158, totalVat: 6449 });
+  });
+
+  it('reads two columns run together: the owner’s name and address, the supplier’s name and numbers', () => {
+    const page = [
+      'Factuur',
+      'Subtotaal € 27,50',
+      '+ BTW ( 21% ) € 5,78',
+      'Totaal: € 33,28',
+      'KvK 00099995 BTW NL000099995B12 support@example.com 1/1',
+      'Voorbeeld Werkplaats BV',
+      'J. Jansen',
+      'Voorbeeldlaan 12',
+      '1011 AA Amsterdam',
+      'NL000099997B68',
+      'Acme Hosting BV',
+      'Hostingweg 47',
+      '2300 AA Leiden',
+      'Factuurdatum: 14-11-2026',
+      'Factuur: F0000.2611.0008.1445',
+    ].join('\n');
+    const rows = [
+      'Voorbeeld Werkplaats BV Acme Hosting BV',
+      'J. Jansen Hostingweg 47',
+      'Voorbeeldlaan 12 2300 AA Leiden',
+      '1011 AA Amsterdam',
+      'NL000099997B68 Factuurdatum: 14-11-2026',
+      'Factuur: F0000.2611.0008.1445',
+      'Subtotaal € 27,50',
+      '+ BTW ( 21% ) € 5,78',
+      'Totaal: € 33,28',
+      'KvK 00099995 BTW NL000099995B12 support@example.com 1/1',
+    ].join('\n');
+    const guess = guessPdfFields([page], [rows], KNOWN);
+    expect(guess.fields.buyer).toMatchObject({
+      name: 'Voorbeeld Werkplaats BV',
+      vatId: 'NL000099997B68',
+      address: { street: 'Voorbeeldlaan 12', postcode: '1011 AA', city: 'Amsterdam' },
+    });
+    expect(guess.fields.supplier).toMatchObject({
+      name: 'Acme Hosting BV',
+      vatId: 'NL000099995B12',
+      registrationId: '00099995',
+    });
+    expect(guess.fields.invoiceNumber).toBe('F0000.2611.0008.1445');
+  });
+
+  it('reads “Company name” and “VAT/GST Number” as the owner’s, beside the supplier’s column', () => {
+    const rows = [
+      'Invoice',
+      'Invoice number IN 00000042',
+      'VAT/GST Number NL000099997B68',
+      'Company name Voorbeeld Werkplaats BV',
+      'Cloudvoorbeeld, Inc. @cloudvoorbeeld Bill to',
+      'J. Jansen',
+      '101 Example Street',
+      'San Francisco, California 94107 Voorbeeldlaan 12',
+      'United States 1011 AA Amsterdam',
+      'billing@example.com Netherlands',
+      'Subtotal $0.05',
+      'Total $0.05',
+    ].join('\n');
+    const guess = guessPdfFields([rows], [rows], KNOWN);
+    expect(guess.fields.buyer).toMatchObject({ name: 'Voorbeeld Werkplaats BV', vatId: 'NL000099997B68' });
+    expect(guess.fields.supplier.name).toBe('Cloudvoorbeeld, Inc.');
+  });
+
+  it('never takes a line that runs into the owner’s name for the supplier’s', () => {
+    const rows = [
+      'Invoice',
+      'Invoice number 9ABC0000 00000042',
+      'Example Services Ireland, Limited Bill to',
+      '6th Floor, Example House Voorbeeld Holding BV',
+      'Example Street Voorbeeldlaan 10',
+      'Dublin 4 1011AA Amsterdam',
+      'Ireland billing@example.com',
+      'support@example.com NL VAT NL000099998B57',
+      'IE VAT IE0000000WA',
+      'Total €180.00',
+    ].join('\n');
+    const guess = guessPdfFields([rows], [rows], KNOWN);
+    expect(guess.fields.buyer.vatId).toBe('NL000099998B57');
+    expect(guess.fields.supplier).toMatchObject({
+      name: 'Example Services Ireland, Limited',
+      vatId: 'IE0000000WA',
+    });
+  });
+
+  it('takes the address under the owner’s name, not a label printed between its lines', () => {
+    const page = [
+      'Factuur',
+      'Factuurnummer: VF45-000000042',
+      'Btw-nummer NL000099995B12',
+      'Uw btw-nummer NL000099998B57',
+      'Voorbeeld Holding B.V.',
+      'Voorbeeldlaan 10',
+      '1011 AA Amsterdam',
+      'Acme Accountancy',
+      'B.V.',
+      'Acme Accountancy B.V., gevestigd te Amsterdam, KvK 00099995.',
+    ].join('\n');
+    const rows = [
+      'Acme Accountancy',
+      'B.V.',
+      'Voorbeeld Holding B.V.',
+      'E-mail finance@example.com',
+      'Voorbeeldlaan 10',
+      'Btw-nummer NL000099995B12',
+      '1011 AA Amsterdam',
+      'Uw btw-nummer NL000099998B57',
+      'Factuurnummer: VF45-000000042',
+      'Acme Accountancy B.V., gevestigd te Amsterdam, KvK 00099995.',
+    ].join('\n');
+    const guess = guessPdfFields([page], [rows], KNOWN);
+    expect(guess.fields.buyer).toMatchObject({
+      name: 'Voorbeeld Holding B.V.',
+      vatId: 'NL000099998B57',
+      address: { street: 'Voorbeeldlaan 10', postcode: '1011 AA', city: 'Amsterdam' },
+    });
+    expect(guess.fields.supplier).toMatchObject({ name: 'Acme Accountancy B.V.', vatId: 'NL000099995B12' });
+  });
+
+  it('gives a Dutch VAT number written without “NL” to the supplier', () => {
+    const page = [
+      'Voorbeeld Holding B.V. LET OP: NIEUW BANKREKENINGNUMMER',
+      'T.a.v. J. Jansen',
+      'Voorbeeldlaan 10',
+      '1011 AA Amsterdam',
+      'Factuurnummer Debiteurennummer',
+      '953626 806713',
+      'Totaalbedrag exclusief BTW € 204,22',
+      '21 % BTW (2) € 42,89',
+      'Totaalbedrag inclusief BTW € 247,11',
+      'Postbus 1, 1000 AA Amsterdam info@example.com KvK : 00099995',
+      'www.example.com BTW nr. : 000099995B12',
+    ].join('\n');
+    const guess = guessPdfFields([page], [], KNOWN);
+    expect(guess.fields.supplier).toMatchObject({ vatId: 'NL000099995B12', registrationId: '00099995' });
+    expect(guess.fields.buyer.name).toBe('Voorbeeld Holding B.V.');
+    expect(guess.fields).toMatchObject({ totalNet: 20422, totalVat: 4289, totalGross: 24711 });
+  });
+
+  it('names the owner’s business when its VAT id is the buyer’s, with no other party named', () => {
+    const page = [
+      'FACTUUR',
+      'Voorbeeld Holding B.V.',
+      'Voorbeeldlaan 10',
+      '1011 AA Amsterdam',
+      'BTW nummer klant: NL000099998B57',
+      'Factuurnummer: 26000042',
+      'Totaal te betalen € 301,28',
+    ].join('\n');
+    expect(guessPdfFields([page], [], KNOWN).fields.buyer).toMatchObject({
+      name: 'Voorbeeld Holding B.V.',
+      vatId: 'NL000099998B57',
+      address: { street: 'Voorbeeldlaan 10', postcode: '1011 AA', city: 'Amsterdam' },
+    });
+  });
+
+  it('leaves the owner’s own sale to a person alone: the owner is its supplier, the person its buyer', () => {
+    const page = [
+      'Voorbeeld Holding B.V.',
+      'Voorbeeldlaan 10',
+      '1011 AA Amsterdam',
+      '',
+      'Factuur aan:',
+      'J. Jansen',
+      'Klantstraat 3',
+      '3000 AA Rotterdam',
+      '',
+      'Factuur',
+      'Factuurnummer: 2026-0042',
+      'Totaal te betalen € 121,00',
+      'Betalen kan ook via Acme Betaal B.V.',
+      '',
+      'IBAN NL91 ABNA 0417 1643 00 · KvK 00099998',
+      'Btw-nummer NL000099998B57',
+    ].join('\n');
+    const guess = guessPdfFields([page], [], KNOWN);
+    expect(guess.fields.supplier.vatId).toBe('NL000099998B57');
+    expect(guess.fields.buyer).toMatchObject({ name: 'J. Jansen', vatId: null });
+  });
+
+  it('reads one of the owner’s addresses under a person’s name as the buyer’s address', () => {
+    const known = KNOWN.map((k, i) =>
+      i === 0
+        ? {
+            ...k,
+            addresses: [{ street: 'Thuisweg 7', postcode: '1000 AA', city: 'Amsterdam', country: 'NL' }],
+          }
+        : k,
+    );
+    const page = [
+      'KvK: 00099995',
+      'Btw: NL000099995B12',
+      'Acme Energie B.V.',
+      'Factuur',
+      'J. JANSEN',
+      'Thuisweg 7',
+      '1000 AA Amsterdam',
+      'NL',
+      'Factuurnummer: 1700000042',
+      'Totaal (incl. btw) EUR 34,47',
+    ].join('\n');
+    expect(guessPdfFields([page], [], known).fields.buyer.address).toEqual({
+      street: 'Thuisweg 7',
+      postcode: '1000 AA',
+      city: 'Amsterdam',
+      country: 'NL',
+    });
+    // An address that is none of the owner's stays unread, as before.
+    expect(guessPdfFields([page], [], KNOWN).fields.buyer.address).toBeNull();
+  });
+
+  it('leaves the owner’s identifiers where they are on an invoice nobody else is named on', () => {
+    const page = ['Factuur', 'Factuurnummer: 2026-0042', 'NL000099998B57', 'Totaal € 12,10'].join('\n');
+    const guess = guessPdfFields([page], [], KNOWN);
+    expect(guess.fields.buyer.vatId).toBeNull();
+    expect(guess.fields.supplier.vatId).toBeNull();
   });
 });

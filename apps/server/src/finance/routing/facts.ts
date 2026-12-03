@@ -68,6 +68,7 @@ export async function routingAdministrations(
         vatTaxNumber: financeAdministrations.vatTaxNumber,
         registrationId: financeAdministrations.registrationId,
         addresses: financeAdministrations.addresses,
+        matchByAddress: financeAdministrations.matchByAddress,
       })
       .from(financeAdministrations)
       .where(eq(financeAdministrations.burrowId, burrowId))

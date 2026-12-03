@@ -235,6 +235,7 @@ export const EN_FINANCE = {
   'fin.dos.why.seller_vat_id': 'Why: the VAT id it’s from, {value}, is {business}’s.',
   'fin.dos.why.seller_registration_id': 'Why: the KVK number it’s from, {value}, is {business}’s.',
   'fin.dos.why.seller_legal_name_and_address': 'Why: the name and address it’s from are {business}’s.',
+  'fin.dos.why.buyer_address': 'Why: it’s sent to {business}’s address.',
   'fin.dos.why.mail_source': 'Why: it came in through a mailbox that reads only for {business}.',
   'fin.dos.why.person': 'Why: you chose {business}.',
   'fin.dos.why.assistant': 'Why: {assistant} chose {business}.',
@@ -736,6 +737,14 @@ export const EN_FINANCE = {
   'fin.biz.addressFailed': 'Couldn’t look up the address just now.',
   'fin.biz.addressByHand': 'Type the address yourself',
   'fin.biz.addressByPostcode': 'Look it up by postcode',
+  'fin.biz.matchByAddress': 'Recognise invoices by address',
+  'fin.biz.matchByAddressHint':
+    'Invoices sent to one of these addresses go to {business}, also when they don’t name it.',
+  'fin.biz.matchByAddressHintNew':
+    'Invoices sent to one of these addresses go to this business, also when they don’t name it.',
+  'fin.biz.otherAddresses': 'Other addresses',
+  'fin.biz.otherAddress': 'Address {n}',
+  'fin.biz.addAddress': 'Add an address',
   'fin.biz.formerNames': 'Former names',
   'fin.biz.until': 'Until {date} · old invoices in this name still come here',
   'fin.biz.addFormer': 'Add a former name',

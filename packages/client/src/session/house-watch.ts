@@ -1,5 +1,5 @@
 /**
- * Keeps the box told which House room this session currently has open (`house.watch`, session minor 41),
+ * Keeps the box told which House room this session currently has open (`house.watch`, session minor 42),
  * clears the client's per-room live buffer on unwatch, and on every session ready (new or resumed) sends
  * `house.watch` again for an open room and re-reads House without cancelling in-flight reads.
  */

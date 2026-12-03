@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Finance can recognise a business by its address: turn on “Recognise invoices by address” for a business, add the
+  other addresses its invoices go to, and invoices sent there go to that business, also when they don’t name it.
+- Finance reads more invoices right by itself: totals that add up, your business on the invoice even when its columns
+  run together, the supplier's name, and invoice numbers in two parts.
 - Finance’s mailbox test run now waits up to two minutes when Gmail limits how fast it may read, so a 100-mail run
   no longer gives up on files as “couldn’t be fetched”.
 - Finance’s mailbox test run waits a moment when Gmail or Outlook asks it to slow down, instead of showing files as

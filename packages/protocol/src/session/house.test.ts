@@ -22,9 +22,9 @@ const HOUSE_API_OPS = [
   'house.people.set',
 ] as const;
 
-describe('Whombat House protocol surface (minor 41)', () => {
+describe('Whombat House protocol surface (minor 42)', () => {
   it('registers all House API ops and the ephemeral house.watch session op', () => {
-    expect(HOUSE_MINOR).toBe(41);
+    expect(HOUSE_MINOR).toBe(42);
     expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_MINOR);
 
     for (const op of HOUSE_API_OPS) {

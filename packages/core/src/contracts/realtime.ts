@@ -328,7 +328,7 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     areas: z.array(FinanceChangeArea).max(FINANCE_CHANGE_AREAS.length),
   }),
   /**
-   * Short-lived live house frame projected per subscription at send time (session minor 41; topic `house`).
+   * Short-lived live house frame projected per subscription at send time (session minor 42; topic `house`).
    * Never stored in the session event log:
    * - `seq` is per subscription: it starts at 1 only when the `house` topic is newly granted to that
    *   subscription and keeps counting when `setTopics` re-subscribes while keeping `house`.
@@ -352,7 +352,7 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     sourcesNotAnswering: z.array(HouseSourceNotAnswering).optional(),
   }),
   /**
-   * Short-lived house reset frame when house structure changes (session minor 41; topic `house`). Clients
+   * Short-lived house reset frame when house structure changes (session minor 42; topic `house`). Clients
    * re-read House queries without cancelling (`cancelRefetch: false`).
    */
   ev('house.reset', {

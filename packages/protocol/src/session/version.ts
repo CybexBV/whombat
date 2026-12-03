@@ -135,11 +135,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 37 is *Pays an invoice* (`finance.bankPayItems`, `finance.bankPayItem`, `canPaysItem`, `readyNotes`, and the
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
- * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 41 is Whombat
- * House for the owner (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 41 get
- * no House).
+ * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 41 is a business
+ * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
+ * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 41 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 42 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -234,11 +234,18 @@ export const FINANCE_FORMS_MINOR = 39;
 export const FINANCE_ANSWERS_MINOR = 40;
 
 /**
+ * Session protocol minor (major 5) whose box recognises a business by its address: a business's `matchByAddress`, which
+ * an app offers only on a box at minor 41 or later, and the routing rule `buyer_address`. Below it the field is left
+ * out and the rule is sent as none.
+ */
+export const FINANCE_ADDRESS_MATCH_MINOR = 41;
+
+/**
  * Session protocol minor (major 5) with Whombat House for the owner (`house.*` API ops, `house.watch`, and the
  * ephemeral `house` realtime topic). Older apps below this minor receive no House and keep the Home Assistant
  * connection page's Controls.
  */
-export const HOUSE_MINOR = 41;
+export const HOUSE_MINOR = 42;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

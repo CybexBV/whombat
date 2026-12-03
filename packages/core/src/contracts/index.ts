@@ -378,7 +378,7 @@ export const api: Api = {
   hosts: hostsEndpoints,
   /** Whombat Finance: the owner's books, owner only (Whombat finance.md, session minor 30). */
   finance: financeEndpoints,
-  /** Whombat House: rooms, controls, doors, Technical and setup (session minor 41). */
+  /** Whombat House: rooms, controls, doors, Technical and setup (session minor 42). */
   house: houseEndpoints,
 };
 

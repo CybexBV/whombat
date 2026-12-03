@@ -29,7 +29,7 @@ never enters Postgres.
   would cross a bound), and checks the exact rounded value sent to the source. Room devices sort stably by owner
   `position`, `name`, and `id` with a keyset cursor naming the last device, and every House read reply (`overview`,
   `room`, `device`) carries the server's monotonic per-house `liveVersion`.
-- Contracts and session protocol (session minor 41): `packages/core/src/contracts/house.ts` (`api.house`:
+- Contracts and session protocol (session minor 42): `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging, `house.device` with cursor/limit paging,
   `house.act`, `house.door`, `house.forYou.set`, `house.settings`, `house.devices`, `house.setup`, `house.remove`,
   `house.rooms.set`, `house.devices.set`, `house.people.set`), `packages/core/src/contracts/realtime.ts` (ephemeral
@@ -87,7 +87,7 @@ never enters Postgres.
     trimming, and post-send state commits), and `house.reset` notifications.
   - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `routes.ts`, `watch.ts`,
     `access.ts`, `index.ts`.
-- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0079_house`: `houses`,
+- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0080_house`: `houses`,
   `house_sources`, `house_groups`, `house_rooms`, `house_devices`, `house_capabilities`, `house_for_you`,
   `house_people_map`, `house_permissions`, and `house_actions`.
 
@@ -143,7 +143,7 @@ commit pipeline in commit-then-act form:
 ## Access, older apps, and live updates
 
 - Only the box owner accesses House today, enforced by one check (`houseViewerFor` verifying `thePerson`) across House
-  reads, `house:` topic subscriptions, live frame delivery, and `house.watch`; apps below session minor 41
+  reads, `house:` topic subscriptions, live frame delivery, and `house.watch`; apps below session minor 42
   (`HOUSE_MINOR`) receive `{ exists: false }` from `house.status`, `not_found` from other House ops, and `not_found`
   when subscribing to `house:<burrowId>`. Read cursors on `house.room`, `house.device`, and `house.devices` are
   validated before loading snapshots or device rows.

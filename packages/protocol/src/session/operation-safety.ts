@@ -1018,7 +1018,7 @@ const TABLE = {
   'finance.mailSourcesTrialGet': READ,
   'finance.mailSourcesTrialStop': NEVER,
 
-  // Whombat House (session minor 41): reads are safe; everyday actions and settings edits use receipts; doors and
+  // Whombat House (session minor 42): reads are safe; everyday actions and settings edits use receipts; doors and
   // removing the house are never resent automatically by an app; `house.watch` is session-ephemeral.
   'house.status': READ,
   'house.overview': READ,

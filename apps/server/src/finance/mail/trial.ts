@@ -40,7 +40,7 @@ import { MAIL_DOCUMENTS_MAX } from '../commands/mail';
 import { findCounterparty } from '../counterparties';
 import { leavesAlone, mailSourceRow, type SourceRow } from '../documents/leave-alone';
 import { liveTwin, theirParty } from '../documents/plan';
-import { type Extraction, type ReadDeps, readDocumentBytes } from '../documents/read';
+import { type Extraction, knownBusinesses, type ReadDeps, readDocumentBytes } from '../documents/read';
 import { loggedError } from '../log';
 import { kindAndRouting, type RoutingAdministration, routingAdministrations } from '../routing/facts';
 import { isDocumentAttachment, SCAN_PAGE } from './cursor';
@@ -368,8 +368,10 @@ export class FinanceMailTrials {
       this.sleep,
     );
     const bytes = Buffer.from(file.contentBase64, 'base64');
+    const admins = await routingAdministrations(this.services.db, run.burrowId);
     let reply: PdfRead | null = null;
     const deps: ReadDeps = {
+      known: knownBusinesses(admins),
       readPdf: async (b, max) => {
         reply = await (this.readDeps.readPdf ?? readPdf)(b, max);
         return reply;
@@ -381,7 +383,6 @@ export class FinanceMailTrials {
       { provider: run.provider, folderId: ref.folder.folderId, adminIds: ref.folder.administrationIds },
       ref.sender,
     );
-    const admins = await routingAdministrations(this.services.db, run.burrowId);
     const facts = read.fields ? kindAndRouting(read.fields, admins, [source]) : null;
     const answered = reply as PdfRead | null;
     const rows = answered?.ok ? (answered.pageRows ?? []) : [];
@@ -641,7 +642,7 @@ export class FinanceMailTrials {
     const read = await readDocumentBytes(
       { mediaType: financeMediaTypeOf(bytes, name), originalName: name },
       bytes,
-      this.readDeps,
+      { ...this.readDeps, known: knownBusinesses(admins) },
     );
     const fields = read.fields;
     const facts = fields ? kindAndRouting(fields, admins, [source]) : null;

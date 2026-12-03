@@ -1,7 +1,7 @@
 /**
  * Postgres integration tests for Whombat House (milestone 1a, step 1).
  *
- * Needs Postgres: exercises migration `0079_house`, the commit pipeline and burrow advisory lock,
+ * Needs Postgres: exercises migration `0080_house`, the commit pipeline and burrow advisory lock,
  * session command receipts (`command_receipts`), `house_actions` commit-then-act, continuation fresh-row
  * re-checks, start-up sweep, signed audit events (`events`), chunked 6,000-entity setup & sync,
  * serialized syncs, connection lifecycle outages, shared snapshot live frames, and ephemeral `house`
