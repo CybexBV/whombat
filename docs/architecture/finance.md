@@ -69,8 +69,9 @@ the web app.
   `0077_finance_accepted_twin_pairs` records accepted twin pairs for numberless and cross-kind documents.
   `0078_finance_quick_answers` adds nullable `waiting_since` on `finance_bank_lines` and `finance_milestones` (seeding
   `c1_answers`), expand-only at baseline floors.
-  `0085_finance_deadlines` adds `finance_deadlines` (owner-entered notice, KVK and handover dates, notes and done marks)
-  and `finance_deadline_filers` (per-obligation filer overrides), expand-only at baseline floors.
+  `0085_finance_deadlines` adds `finance_deadlines` (owner-entered notice, KVK and handover dates, notes and done marks),
+  `finance_deadline_filers` (per-obligation filer overrides) and `finance_opening_item_dates` (due dates carried from
+  CSV and XAF opening receivable imports), expand-only at baseline floors.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -207,16 +208,23 @@ months.
   looked-at mark cleared and are handed to matching (`reopenBankLinesForMatching`).
 - **Tax and filing dates.** `deadlines.ts`, `commands/deadlines.ts` and `routes/deadlines.ts` (`finance.deadlinesList`,
   `finance.deadlinesSet`, `finance.deadlineFilerSet`, owner-only with no assistant tool) track what applies to each
-  business, who files it (`finance_deadline_filers` overriding the business's `officialFiler`) and by when
-  (`finance_deadlines`). Obligations appear with VAT (`vat`) and accountant handover (`handover`) first, followed by
-  income tax (`ib`), corporate tax (`vpb`) and KVK annual accounts (`kvk`). Applicability follows `formKind`,
-  `vatFiling`, `baseCurrency` and filers. Whombat computes only standard Dutch VAT dates (monthly/quarterly last day of
-  the following month; yearly 31 March, gated through `vatReturnAppliesForPeriod`) and treats them as not moving for a
-  weekend (`weekend`, `payByDate`); an owner-entered date from the tax office's notice always wins over the standard
-  date. IB, VPB, KVK and handover dates are entered by the owner or accountant from the notice or agreement. Marking a
-  period done records `done_at` (Whombat files nothing); clearing a date, note and done mark deletes the row. Signed
-  audit events (`finance.deadline_saved`, `finance.deadline_filer_saved`) carry only ids, kind, period, filer and
-  booleans, never free-text notes or amounts.
+  business, who files it (`finance_deadline_filers` overriding the business's `officialFiler`, including on Reports →
+  VAT) and by when (`finance_deadlines`). Obligations appear with VAT (`vat`) and accountant handover (`handover`)
+  first, followed by income tax (`ib`), corporate tax (`vpb`) and KVK annual accounts (`kvk`). Applicability follows
+  `formKind`, the single VAT-return seam `vatReturnAppliesForPeriod` (VAT applies while the current or previous period
+  has a return or an open stored VAT row applies) and filers. Rows of a `not_applicable` obligation stay in storage so
+  Settings can list them with *Remove*, never remind or appear in To do, Inbox or Overview, and refuse new dates.
+  Whombat computes only standard Dutch VAT dates (`standardVatDueDate`: monthly/quarterly last day of the following
+  month, yearly 31 March; walking back from today's period across the 14-day overdue window so monthly filers keep
+  overdue reminders across month boundaries) and treats them as not moving for a weekend (`weekend`, `payByDate`); an
+  owner-entered notice date always wins over the standard date and survives filing-cadence changes. New VAT dates
+  validate against the cadence in force for that period (`finance_admin_changes`, else today's `vatPeriod`), and years
+  outside `1900–2999` are refused. IB, VPB, KVK and handover dates are entered by the owner or accountant from the
+  notice or agreement (broken fiscal years label VPB and KVK periods as `YYYY/YYYY+1`). Marking a period done records
+  `done_at` (Whombat files nothing); clearing a date, note and done mark deletes the row. `deadlinesList` keeps all open
+  rows plus the most recent done rows inside the 200-row contract cap (`capDeadlineList`). Signed audit events
+  (`finance.deadline_saved`, `finance.deadline_filer_saved`) carry only ids, kind, period, filer and booleans, never
+  free-text notes or amounts.
 
 ## The archive and documents
 
@@ -471,16 +479,21 @@ business (`counts`). `proposalsList` and `entriesList` give their total on the f
   bank lines (in an open month on or after the books' first day, any currency, with no open `paid_by_other` question)
   waiting more than 14 days since `max(coalesce(waiting_since, created_at), c1_answers)`;
 - one unpaid-sales reminder (`<administrationId>:overdue_sales`) per business with unpaid sales invoices strictly past
-  their payment term (`isOverdueSalesInvoice`);
+  their payment term (`isOverdueSalesInvoice`, open amount less pending drafts via `booking/reservations.ts`, using
+  dossier due dates or `finance_opening_item_dates` for opening-imported receivables);
 - one filing-date reminder (`<administrationId>:deadlines`) per business with active reminders from
   `resolveBusinessDeadlines` (14-day lead for monthly/quarterly VAT and handover; 30-day lead for yearly VAT, IB, VPB
-  and KVK; untouched standard VAT dates stop reminding 14 days after due so historical quarters stay quiet, while
+  and KVK; untouched standard VAT dates stop reminding 14 days after due so historical periods stay quiet, while
   owner-entered dates stay reminded until marked done or cleared).
 
 Each item:
 
-- is an `alert` with fixed words: how many (or which obligation and its date, with a pay-before-the-weekend note when a
-  VAT date falls on Saturday or Sunday), and the business's short name;
+- is an `alert` with fixed words: how many (or which obligation and its date, keeping the pay-before-the-weekend note
+  and Friday date whenever an upcoming VAT date falls on Saturday or Sunday, single or grouped), and the business's
+  short name;
+- has its `at` set to the burrow-local start of the day the reminder began (for deadlines, the lead day while upcoming
+  or the day after the due date once overdue; for overdue sales, the day after the oldest overdue due date; clamped
+  `<= now` so reminders never jump ahead of fresh questions);
 - never shows an amount, a customer or supplier name, an invoice number or an owner's free-text note;
 - has one action, *Open*, to `/finance/todo?admin=<administration id or staging>&reason=<reason>`,
   `/finance/todo?admin=<administration id>&only=bank`, `/finance/todo?admin=<administration id>&only=overdue` or
@@ -488,10 +501,11 @@ Each item:
 
 The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). Question items
 go when their questions are answered, waiting-line reminders go when no bank line crosses 14 days, overdue-sales items
-go when those invoices are paid, deadline reminders go when marked done or cleared, and the server refuses *Ignore* on
-the `finance` ref kind (`registerAnswerOnly`, while still allowing *Snooze*). An hourly round in `start.ts`
-(`createWaitingReminderRefresher`) refreshes the owner's Inbox as bank lines pass 14 days, sales invoices pass their due
-date or filing dates enter their reminder window. An app below `FINANCE_MINOR` gets the item without *Open*, with words
+go when those invoices are paid or covered by a pending draft, deadline reminders go when marked done or cleared, and
+the server refuses *Ignore* on the `finance` ref kind (`registerAnswerOnly`, while still allowing *Snooze*). An hourly
+round in `start.ts` (`createWaitingReminderRefresher`) refreshes the owner's Inbox (`home.changed`) and open Finance
+screens (`finance.changed`, deduplicated and without amounts) as bank lines pass 14 days, sales invoices pass their due
+date or filing dates enter their reminder window; creating or updating a business refreshes the Inbox as well. An app below `FINANCE_MINOR` gets the item without *Open*, with words
 saying to update the app or use a browser (`financeAnswerFor`, adapted in `managed/dispatcher.ts`). An app from
 `FINANCE_MINOR` up to before `FINANCE_TODO_MINOR` gets question items opening `/finance/questions?…`; apps before
 `FINANCE_ANSWERS_MINOR` get waiting-line reminders opening `/finance/bank?admin=<id>`; apps before
@@ -1338,8 +1352,9 @@ fits.
   of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
   and the sum of the gaps between statements (none when there are no gaps). No bank accounts, no bank figure;
 - what is owed to the business and what it owes (open items today, excluding `receipt` items), with how many items and
-  parties, plus (from `FINANCE_DEADLINES_MINOR`) `overdueSalesCount` and `nextDeadline` (`pickNextDeadline`: reminded
-  dates first, else the earliest upcoming open date, or `null`).
+  parties, plus (from `FINANCE_DEADLINES_MINOR`) `overdueSalesCount` (open receivables less pending drafts via
+  `booking/reservations.ts`) and `nextDeadline` (`pickNextDeadline`: reminded dates first, else the earliest upcoming
+  open date, or `null`).
 
 **A document's payment** (`finance.dossiersGet`'s `payment`, `booking/payment.ts`): the bank line a proposal of a
 proposed or booked line settles on the document's item (from its live draft or unreversed posting in this business, or
