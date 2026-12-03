@@ -20,11 +20,12 @@ import type { z } from 'zod';
 import { type PdfRead, readPdf } from '../../connectors/pdf-read';
 import type { Services } from '../../services';
 import { type FinanceDocumentRow, financeArchive } from '../archive';
-import { guessPdfFields } from '../formats/pdf-fields';
+import { guessPdfFields, type KnownBusiness } from '../formats/pdf-fields';
 import { parseUbl, UblError } from '../formats/ubl';
+import { type RoutingAdministration, routingAdministrations } from '../routing/facts';
 
 /** Which reader made a dossier's fields, kept on the dossier so a later, better reader knows what to read again. */
-export const EXTRACTORS = { ubl: 'ubl-1', pdf: 'pdf-text-2', none: 'none-1' } as const;
+export const EXTRACTORS = { ubl: 'ubl-1', pdf: 'pdf-text-3', none: 'none-1' } as const;
 
 /** The most text kept of one PDF, all pages together. */
 export const PDF_TEXT_MAX_CHARS = 400_000;
@@ -45,6 +46,17 @@ export interface Extraction {
 
 export interface ReadDeps {
   readPdf?: (bytes: Uint8Array, maxChars: number) => Promise<PdfRead>;
+  /** The owner's businesses, so a PDF that names one is read with it as a party (`formats/pdf-fields.ts`). */
+  known?: readonly KnownBusiness[];
+}
+
+/** The owner's businesses as the PDF reader knows them: VAT ids (the VAT tax number too), KvK numbers and names. */
+export function knownBusinesses(admins: readonly RoutingAdministration[]): KnownBusiness[] {
+  return admins.map((a) => ({
+    vatIds: [a.vatId, a.vatTaxNumber].filter((v): v is string => !!v),
+    registrationIds: a.registrationId ? [a.registrationId] : [],
+    names: [a.legalName, ...a.formerNames.map((f) => f.name), ...a.tradeNames],
+  }));
 }
 
 const XML_TYPES = new Set(['application/xml', 'text/xml']);
@@ -107,7 +119,9 @@ export async function readFinanceDocument(
     return failed(format, err instanceof RangeError ? 'too_large' : 'missing_file');
   }
   if (!bytes) return failed(format, 'missing_file');
-  return format === 'ubl' ? readUbl(bytes, row.id) : readPdfDocument(bytes, row.id, deps);
+  if (format === 'ubl') return readUbl(bytes, row.id);
+  const known = deps.known ?? knownBusinesses(await routingAdministrations(services.db, row.burrowId));
+  return readPdfDocument(bytes, row.id, { ...deps, known });
 }
 
 /**
@@ -171,7 +185,7 @@ export async function readPdfDocument(
   let fields: InvoiceFields;
   let evidence: Record<string, FieldEvidence> = {};
   try {
-    const guess = guessPdfFields(pages, reply.pageRows ?? []);
+    const guess = guessPdfFields(pages, reply.pageRows ?? [], deps.known ?? []);
     fields = cleanFields(guess.fields);
     evidence = cleanEvidence(guess.evidence, documentId);
   } catch {

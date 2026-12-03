@@ -7,6 +7,7 @@ import {
   hasLegalForm,
   isValidIban,
   isVatIdFormat,
+  legalNamesIn,
   mod97,
   normalizeIban,
   normalizeInvoiceNumber,
@@ -79,6 +80,23 @@ describe('normalizers', () => {
     expect(hasLegalForm('Jan Voorbeeld')).toBe(false);
     expect(hasLegalForm('B.V.')).toBe(false);
     expect(hasLegalForm(null)).toBe(false);
+  });
+
+  it('finds the company names inside a line, each up to its legal form', () => {
+    expect(legalNamesIn('KvK: 12345678 Voorbeeld Energie B.V.')).toEqual(['Voorbeeld Energie B.V.']);
+    expect(legalNamesIn('Klantvoorbeeld BV Leverancier BV')).toEqual(['Klantvoorbeeld BV', 'Leverancier BV']);
+    expect(legalNamesIn('Cloudvoorbeeld, Inc. @cloudvoorbeeld Bill to')).toEqual(['Cloudvoorbeeld, Inc.']);
+    expect(legalNamesIn('Voorbeeld Ierland, Limited Bill to')).toEqual(['Voorbeeld Ierland, Limited']);
+    expect(legalNamesIn('Company name Klantvoorbeeld BV')).toEqual(['Klantvoorbeeld BV']);
+    expect(legalNamesIn('Voorbeeld Payroll B.V. Rabobank')).toEqual(['Voorbeeld Payroll B.V.']);
+    expect(legalNamesIn('Bakkerij van den Berg B. V., gevestigd te Utrecht')).toEqual([
+      'Bakkerij van den Berg B. V.',
+    ]);
+    expect(legalNamesIn('Voorbeeld B.V., gevestigd te Utrecht, KvK 12345678')).toEqual(['Voorbeeld B.V.']);
+    expect(legalNamesIn('Datum: 12-01-2027 BV')).toEqual([]);
+    expect(legalNamesIn('Stichting Voorbeeld')).toEqual([]);
+    expect(legalNamesIn('Totaal te betalen € 12,10')).toEqual([]);
+    expect(legalNamesIn('wij danken u voor uw bestelling bij Voorbeeld BV')).toEqual(['Voorbeeld BV']);
   });
 
   it('makes postcodes comparable', () => {
