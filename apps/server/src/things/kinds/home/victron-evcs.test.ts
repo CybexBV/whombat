@@ -62,6 +62,8 @@ describe('the charging station’s page', () => {
       '1,835 kWh',
     ]);
     expect(view.verdict).toContain('7.4 kW');
+    // Auto follows the station's own rules: nothing promises charging on solar alone.
+    expect(view.suggestions?.some((q) => /solar|sun/i.test(q))).toBe(false);
   });
 
   it('offers charging, the other modes, the current within the station’s limits and autostart', () => {
@@ -69,7 +71,14 @@ describe('the charging station’s page', () => {
     expect(controls.map((c) => c.id)).toEqual(['charging', 'mode', 'current', 'autostart']);
     expect(controls[0]?.toggle).toMatchObject({ value: false, label: 'Stop', allowed: true });
     expect(controls[1]?.buttons?.map((b) => b.value)).toEqual(['manual', 'scheduled']);
-    expect(controls[2]?.stepper).toMatchObject({ value: 16, min: 6, max: 32, step: 1 });
+    // Auto sets its own current: the tile says it is Manual mode's.
+    expect(controls[2]?.stepper).toBeUndefined();
+    expect(controls[2]?.state).toMatch(/Only in Manual mode/);
+    expect(localizePhrase(controls[2]?.state ?? '', 'nl')).toMatch(/handmatige modus/);
+    const manual = evcsControls(reading({ mode: 'manual' }), { row: ROW });
+    expect(manual[2]?.stepper).toMatchObject({ value: 16, min: 6, max: 32, step: 1 });
+    expect(planEvcs(reading({ mode: 'manual' }), 'current', 20)).toEqual({ setting: 'current', value: 20 });
+    expect(() => planEvcs(reading(), 'current', 20)).toThrow(/Manual/);
     expect(evcsControls(reading(), { row: LOOK }).every((c) => c.toggle?.allowed !== true)).toBe(true);
   });
 
@@ -126,16 +135,18 @@ describe('the charging station’s page', () => {
   });
 
   it('offers no current to a station that doesn’t say its lowest one now', () => {
-    const current = evcsControls(reading({ minUnknown: true }), { row: ROW }).find((c) => c.id === 'current');
+    const current = evcsControls(reading({ mode: 'manual', minUnknown: true }), { row: ROW }).find(
+      (c) => c.id === 'current',
+    );
     expect(current?.stepper).toBeUndefined();
     expect(current?.state).toMatch(/Lowest current not known/);
     expect(localizePhrase(current?.state ?? '', 'nl')).toMatch(/Laagste stroom onbekend/);
   });
 
   it('checks a press against the station in plain words', () => {
-    expect(planEvcs(reading(), 'current', 20)).toEqual({ setting: 'current', value: 20 });
+    expect(planEvcs(reading({ mode: 'manual' }), 'current', 20)).toEqual({ setting: 'current', value: 20 });
     expect(planEvcs(reading(), 'charging', false)).toEqual({ setting: 'charging', value: false });
-    expect(() => planEvcs(reading(), 'current', 40)).toThrow('from 6 to 32 A');
+    expect(() => planEvcs(reading({ mode: 'manual' }), 'current', 40)).toThrow('from 6 to 32 A');
     expect(() => planEvcs(reading(), 'mode', 'turbo')).toThrow('manual, auto or scheduled');
     expect(() => planEvcs(reading(), 'serial', 'x')).toThrow('Say which setting');
   });
@@ -152,7 +163,7 @@ describe('the charging station’s page', () => {
         undoable: true,
       }),
     ).toMatchObject({
-      title: 'Set the car’s charging current to 20 A',
+      title: 'Set the manual charging current to 20 A',
       undo: { target: 'current~HQ2101ABCDE', value: 16, expect: 20 },
     });
     // A current the station no longer takes isn't put back.
@@ -168,7 +179,10 @@ describe('the charging station’s page', () => {
           undoable: false,
         }),
     ).toBe(false);
-    expect(planEvcs(reading(), 'current~HQ2101ABCDE', 16)).toEqual({ setting: 'current', value: 16 });
+    expect(planEvcs(reading({ mode: 'manual' }), 'current~HQ2101ABCDE', 16)).toEqual({
+      setting: 'current',
+      value: 16,
+    });
     expect(
       evcsResult({
         setting: 'charging',

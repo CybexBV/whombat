@@ -416,6 +416,19 @@ export const PHRASES = splitPairs({
     'Vastgelaste contacten: bel je installateur',
   ],
   'phrase.victronLockUntold': ['Look again in a moment', 'Kijk zo nog eens'],
+  'phrase.victronLockManual': ['Only in Manual mode', 'Alleen in handmatige modus'],
+  'phrase.victronChargerManual': [
+    'The charger sets its own current outside Manual mode: switch it to Manual to change the current.',
+    'Buiten de handmatige modus kiest de lader zelf de stroom: zet hem op handmatig om de stroom te veranderen.',
+  ],
+  'phrase.stationManual': [
+    'The station sets its own current outside Manual mode: switch it to Manual to change the current.',
+    'Buiten de handmatige modus kiest het laadstation zelf de stroom: zet het op handmatig om de stroom te veranderen.',
+  ],
+  'phrase.stationManualTile': [
+    '{current} A · Only in Manual mode',
+    '{current} A · Alleen in handmatige modus',
+  ],
   'phrase.victronUntold': [
     'Whombat couldn’t tell just now which device this is, so it leaves it alone. Look again in a moment.',
     'Whombat kon net niet zien welk apparaat dit is, dus het laat het met rust. Kijk zo nog eens.',

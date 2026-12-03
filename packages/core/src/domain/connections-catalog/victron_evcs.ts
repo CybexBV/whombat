@@ -35,7 +35,7 @@ export const entry = {
       name: 'evcs_set',
       title: 'Change charging',
       description:
-        'Set one setting, read back from the station: charging (start or stop, true or false), mode (manual, auto with solar, or scheduled), current (amps, within the station’s minimum and maximum), autostart (true or false).',
+        'Set one setting, read back from the station: charging (start or stop, true or false), mode (manual, auto or scheduled), current (amps, within the station’s minimum and maximum; manual mode only, as auto and scheduled set their own), autostart (true or false).',
       access: 'write',
       sensitive: true,
       inputSchema: z.toJSONSchema(EvcsSetArgs) as JsonObject,
@@ -43,7 +43,7 @@ export const entry = {
   ],
   request: null,
   guide:
-    'A Victron EV Charging Station over its own Modbus TCP. evcs_status first. In manual mode charging starts and stops with evcs_set charging; in auto mode the station follows the solar surplus, and charging false pauses it; scheduled follows the station’s own schedule. current is whole amps between the station’s minimum (usually 6) and its maximum. A change the station doesn’t show yet comes back as unknown: check before trying again. Changes ask first.',
+    'A Victron EV Charging Station over its own Modbus TCP. evcs_status first. In manual mode charging starts and stops with evcs_set charging; in auto mode the station follows its own settings (the solar surplus, and the home battery or the grid when the station allows them for Auto), so never promise solar-only charging, and charging false pauses it; scheduled follows the station’s own schedule. The current only applies in manual mode. current is whole amps between the station’s minimum (usually 6) and its maximum. A change the station doesn’t show yet comes back as unknown: check before trying again. Changes ask first.',
   sensitive: [],
   docsUrl: 'https://www.victronenergy.com/media/pg/EV_Charging_Station/en/index-en.html',
   tokenUrl: null,

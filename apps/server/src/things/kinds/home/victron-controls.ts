@@ -20,6 +20,7 @@ import {
   type ControlId,
   type ControlValue,
   controlValueWords,
+  EV_MANUAL_TEXT,
   EV_MODE_WORDS,
   EXTERNAL_TEXT,
   listControls,
@@ -195,6 +196,8 @@ function lockedState(c: Control): string {
       return 'Welded contacts: call your installer';
     case UNTOLD_TEXT:
       return 'Look again in a moment';
+    case EV_MANUAL_TEXT:
+      return 'Only in Manual mode';
     case COARSE_TEXT:
       return 'Needs newer GX firmware';
     default:

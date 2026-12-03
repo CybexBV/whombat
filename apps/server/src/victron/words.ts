@@ -122,7 +122,7 @@ export function controlPhrase(
     case 'ev_mode':
       return typeof word === 'string' && EV_MODES.has(word) ? `set the EV charger to ${word}` : null;
     case 'ev_current':
-      return n === null ? null : `set the car’s charging current to ${amount(n, 'A')}`;
+      return n === null ? null : `set the manual charging current to ${amount(n, 'A')}`;
     default:
       return null;
   }
@@ -174,7 +174,7 @@ export function evcsPhrase(setting: string, value: unknown): string | null {
       return typeof word === 'string' && EV_MODES.has(word) ? `set the charging station to ${word}` : null;
     case 'current': {
       const n = num(value);
-      return n === null ? null : `set the car’s charging current to ${amount(n, 'A')}`;
+      return n === null ? null : `set the manual charging current to ${amount(n, 'A')}`;
     }
     case 'autostart':
       return onOff(

@@ -21,6 +21,7 @@ import {
   notWelded,
   OTHER_STATION,
   readEvcs,
+  STATION_MANUAL_TEXT,
   setEvcs,
 } from '../../../victron/evcs';
 import { type SessionOptions, VictronError, withModbus } from '../../../victron/session';
@@ -145,13 +146,17 @@ export function evcsControls(r: EvcsReading, buttons: ButtonCtx): ThingControl[]
         btn({ action: SET, target: 'mode', value: m, label: MODE_WORDS[m] ?? m }),
       ),
     },
-    // A station that doesn't say its lowest current now can't be given one: the tile says so.
-    r.minUnknown
+    // The current is the manual mode's (Auto and Scheduled set their own), and a station that doesn't say its lowest
+    // current now can't be given one: the tile says why.
+    r.mode !== 'manual' || r.minUnknown
       ? {
           id: 'current',
           label: 'Charging current',
           icon: 'plug',
-          state: clip(`${r.setCurrent} A · Lowest current not known`, 60),
+          state: clip(
+            `${r.setCurrent} A · ${r.mode !== 'manual' ? 'Only in Manual mode' : 'Lowest current not known'}`,
+            60,
+          ),
         }
       : {
           id: 'current',
@@ -257,7 +262,7 @@ export function evcsView(read: EvcsRead, buttons: ButtonCtx): KindView {
     actions: [],
     readAt: read.readAt,
     refreshS: 15,
-    suggestions: ['How much did I charge this week?', 'Charge the car from solar only'],
+    suggestions: ['How much did I charge this week?', 'When does the car charge?'],
   };
 }
 
@@ -307,6 +312,8 @@ export function planEvcs(
     return { setting, value: value as EvcsValue };
   }
   if (setting === 'current') {
+    // Auto and Scheduled set their own current: only Manual mode's can be changed.
+    if (r.mode !== 'manual') throw new VictronError('refused', STATION_MANUAL_TEXT);
     const n = typeof value === 'number' ? value : Number.NaN;
     if (!Number.isInteger(n) || n < minOf(r) || n > r.maxCurrent)
       throw badRequest(`Choose a current from ${minOf(r)} to ${r.maxCurrent} A.`);
@@ -363,7 +370,7 @@ const evcsSet: KindAction = async ({ services, row }, { target, value, expect })
         const station = evcsTarget(target)?.station;
         if (station !== undefined && station !== before.serial)
           throw new VictronError('refused', OTHER_STATION);
-        await notWelded(link);
+        await notWelded(link, plan.setting);
         if (expect === undefined && evcsValue(before, plan.setting) === plan.value)
           return {
             message: `It is already ${evcsValueWords(plan.setting, plan.value).toLowerCase()}.`,

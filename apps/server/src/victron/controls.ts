@@ -73,9 +73,9 @@ type ModeTable = Readonly<Record<string, number>>;
 const INVERTER_CHARGER: ModeTable = { on: 3, off: 4, charger_only: 1, inverter_only: 2 };
 
 /**
- * Inverter and charger modes by service: the words Whombat uses and the GX's numbers. The `inverter` service is
- * Victron's VE.Direct inverters (Phoenix, Inverter RS), which have no AC input in Victron's list: on is 2, eco 5. A
- * mode only an inverter/charger shows there (1, 3) isn't one Whombat knows, so that device's mode isn't offered.
+ * Inverter and charger modes by service: the words Whombat uses and the GX's numbers. The `inverter` service's table is
+ * the Phoenix inverters' (on 2, off 4, eco 5): an Inverter RS on the same service numbers its modes as an
+ * inverter/charger does (2 is inverter only, 3 on), so its mode is offered only for a Phoenix (`phoenix`).
  */
 export const MODES: Readonly<Record<string, ModeTable>> = {
   vebus: INVERTER_CHARGER,
@@ -87,6 +87,10 @@ export const MODES: Readonly<Record<string, ModeTable>> = {
   dcdc: { on: 1, off: 4 },
   battery: { on: 3, standby: 252 },
 };
+
+/** Victron's VE.Direct Phoenix inverters: product ids 0xA2xx in the VE.Direct protocol's list. */
+const phoenix = (productId: number | null) =>
+  productId !== null && productId >= 0xa200 && productId <= 0xa2ff;
 
 const modeWord = (table: ModeTable | undefined, raw: number): string | null =>
   Object.entries(table ?? {}).find(([, n]) => n === raw)?.[0] ?? null;
@@ -120,6 +124,10 @@ export const COARSE_TEXT =
 
 export const RELAY_GENERATOR_TEXT =
   'Relay 1 starts the generator on this system: use the generator control instead.';
+
+/** Said of an EV charger's current outside Manual: the charger sets its own there. */
+export const EV_MANUAL_TEXT =
+  'The charger sets its own current outside Manual mode: switch it to Manual to change the current.';
 
 /** Said of a control whose GX or device Whombat couldn't tell when it listed it. */
 export const UNTOLD_TEXT =
@@ -359,10 +367,15 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
           }
         : null;
     };
-    const mode = MODES[d.service] ? at('mode', '/Mode') : null;
+    const product = regOf(d.service, '/ProductId', words);
+    // Another inverter than a Phoenix numbers its modes otherwise: its mode isn't offered.
+    const modes =
+      d.service !== 'inverter' || phoenix(product ? rawIn(product, words) : null)
+        ? MODES[d.service]
+        : undefined;
+    const mode = modes ? at('mode', '/Mode') : null;
     // A device without modes reads 0 there (most batteries): only a mode it knows makes it a control.
     const modeRaw = mode ? rawIn(mode.reg, words) : null;
-    const modes = MODES[d.service];
     if (mode && modes && modeRaw !== null && modeWord(modes, modeRaw) !== null)
       add({ ...mode, modes }, modeRaw, { values: Object.keys(modes) });
     if (d.service === 'vebus') {
@@ -419,6 +432,9 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       // Welded contacts may not open: nothing on that charger is changed, and each of its tiles says why.
       const status = regOf(d.service, '/Status', words);
       const welded = status && rawIn(status, words) === EVCS_WELDED ? { locked: WELDED_TEXT } : {};
+      const modeNow = regOf(d.service, '/Mode', words);
+      // The current is the manual mode's: in Auto the charger sets its own, so a change there wouldn't charge at it.
+      const manualOnly = modeNow && rawIn(modeNow, words) === 0 ? {} : { locked: EV_MANUAL_TEXT };
       const go = at('ev_charging', '/StartStop');
       if (go) add(go, rawIn(go.reg, words), welded);
       const evMode = at('ev_mode', '/Mode');
@@ -431,6 +447,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
           max: maxA,
           step: 1,
           unit_label: 'A',
+          ...manualOnly,
           ...welded,
         });
     }
@@ -595,14 +612,20 @@ async function relayOneLock(link: ModbusLink): Promise<string | null> {
 const TAKEN_OVER_TEXT =
   'Something else took over ESS while Whombat changed it, so Whombat can’t say the change holds. Check ESS before trying again.';
 
-/** An EV charger's welded contacts, asked just before a write: its status may have changed since the listing. */
-async function weldedLock(link: ModbusLink, unit: number): Promise<string | null> {
-  const values = await readValues(link, unit, 'evcharger', ['/Status']).catch(() => ({}));
-  const status = (values as Record<string, VictronValue>)['/Status']?.value;
+/**
+ * An EV charger's welded contacts (and, for its current, a mode other than Manual), asked just before a write: they may
+ * have changed since the listing.
+ */
+async function chargerLock(link: ModbusLink, unit: number, control: ControlId): Promise<string | null> {
+  const values = (await readValues(link, unit, 'evcharger', ['/Status', '/Mode']).catch(
+    () => ({}),
+  )) as Record<string, VictronValue>;
+  const status = values['/Status']?.value;
   if (status === EVCS_WELDED) return WELDED_TEXT;
-  return typeof status === 'number'
-    ? null
-    : 'Whombat couldn’t read the EV charger’s status just now, so it left the charger alone.';
+  if (typeof status !== 'number')
+    return 'Whombat couldn’t read the EV charger’s status just now, so it left the charger alone.';
+  if (control === 'ev_current' && values['/Mode']?.value !== 0) return EV_MANUAL_TEXT;
+  return null;
 }
 
 /** Where a connected genset's start/stop answers. */
@@ -612,6 +635,7 @@ const GENSET_UNIT = 1;
 function devicePaths(service: string): string[] {
   const paths: string[] = [];
   if (MODES[service]) paths.push('/Mode');
+  if (service === 'inverter') paths.push('/ProductId');
   if (service === 'vebus') paths.push('/Ac/ActiveIn/CurrentLimit', '/Ac/ActiveIn/ActiveInput');
   for (const [path, which] of inputPaths(service)) {
     paths.push(path);
@@ -906,7 +930,7 @@ export async function setControl(
   const lockNow =
     (await writeLock(link, c.unit, c.service, c.path)) ??
     (c.control === 'relay' && c.which === 1 ? await relayOneLock(link) : null) ??
-    (c.service === 'evcharger' ? await weldedLock(link, c.unit) : null);
+    (c.service === 'evcharger' ? await chargerLock(link, c.unit, c.control) : null);
   if (lockNow) throw new VictronError('refused', lockNow);
   // Already so, read exactly in this session: nothing is written.
   if (leaveIfSame && expect === undefined && !shown.rounded && sameValue(shown.value, value))

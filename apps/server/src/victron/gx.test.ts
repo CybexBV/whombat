@@ -6,6 +6,7 @@ import { probeVictron } from './check';
 import {
   COARSE_TEXT,
   ESS_UNKNOWN_TEXT,
+  EV_MANUAL_TEXT,
   EXTERNAL_TEXT,
   findControl,
   listControls,
@@ -274,6 +275,7 @@ describe('controls', () => {
     expect(get('generator')?.value).toBe(false);
     expect(get('generator_autostart')?.value).toBe(true);
     expect(get('ev_current')).toMatchObject({ value: 10, min: 6, max: 16 });
+    expect(get('ev_current')?.locked).toBeUndefined();
   });
 
   it('switches the inverter/charger off and reads it back', async () => {
@@ -321,6 +323,24 @@ describe('controls', () => {
         beforeWrite: async () => put(deviceOf('evcharger'), '/Status', 9),
       }),
     ).rejects.toThrow(WELDED_TEXT);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+  });
+
+  it('sets the EV charger’s current only in Manual mode, asked again just before the write', async () => {
+    const charger = deviceOf('evcharger');
+    // Auto and Scheduled set their own current: the control says so and nothing is written.
+    put(charger, '/Mode', 1);
+    expect((await listControls(link, list)).find((c) => c.control === 'ev_current')?.locked).toBe(
+      EV_MANUAL_TEXT,
+    );
+    await expect(setControl(link, list, { control: 'ev_current' }, 8)).rejects.toThrow(EV_MANUAL_TEXT);
+    // Switched to Auto after the controls were read: refused before the write.
+    put(charger, '/Mode', 0);
+    await expect(
+      setControl(link, list, { control: 'ev_current' }, 8, {
+        beforeWrite: async () => put(charger, '/Mode', 1),
+      }),
+    ).rejects.toThrow(EV_MANUAL_TEXT);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
   });
 
@@ -648,9 +668,13 @@ describe('controls', () => {
   });
 
   it('switches a VE.Direct inverter on, off and to eco, and leaves a mode it doesn’t know alone', async () => {
-    device(gx, 50, 'inverter', { '/Mode': 4 });
-    device(gx, 51, 'inverter', { '/Mode': 3 });
-    const more = await scanGx(link, { units: [...WORLD_UNITS, 50, 51], now: 1 });
+    // Phoenix inverters (0xA2xx): the mode numbers Victron documents for them.
+    device(gx, 50, 'inverter', { '/Mode': 4, '/ProductId': 0xa231 });
+    device(gx, 51, 'inverter', { '/Mode': 3, '/ProductId': 0xa231 });
+    // An Inverter RS numbers its modes in its own way: no mode is offered for it.
+    device(gx, 52, 'inverter', { '/Mode': 2, '/ProductId': 0xa401 });
+    const more = await scanGx(link, { units: [...WORLD_UNITS, 50, 51, 52], now: 1 });
+    expect(await controlOf('mode', 52, more)).toBeUndefined();
     expect(await controlOf('mode', 50, more)).toMatchObject({ value: 'off', values: ['on', 'off', 'eco'] });
     await setControl(link, more, { control: 'mode', unit: 50 }, 'on', { settleMs: 0 });
     expect(gx.word(50, 'inverter', addressOf('inverter', '/Mode'))).toBe(2);

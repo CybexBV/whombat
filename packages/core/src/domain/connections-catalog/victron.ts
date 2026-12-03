@@ -75,7 +75,7 @@ export const entry = {
     tool(
       'victron_set',
       'Change your energy system',
-      'Set one control from victron_controls, read back from the GX. mode: on, off, charger_only, inverter_only (eco and standby where listed); input_limit: amps; ess_mode: optimized_batterylife, optimized, keep_charged; minimum_soc: %; grid_setpoint: watts, positive draws from the grid; max_charge_current (A), max_discharge_power and max_feed_in (W): a number or "none"; feed_in_dc, feed_in_ac, relay, generator, generator_autostart, ev_charging: true or false; dynamic_ess: off or auto; ev_mode: manual or auto; ev_current: amps. Pass unit and service (and which) when there are several.',
+      'Set one control from victron_controls, read back from the GX. mode: on, off, charger_only, inverter_only (eco and standby where listed); input_limit: amps; ess_mode: optimized_batterylife, optimized, keep_charged; minimum_soc: %; grid_setpoint: watts, positive draws from the grid; max_charge_current (A), max_discharge_power and max_feed_in (W): a number or "none"; feed_in_dc, feed_in_ac, relay, generator, generator_autostart, ev_charging: true or false; dynamic_ess: off or auto; ev_mode: manual or auto; ev_current: amps, manual mode only (in auto the charger sets its own). Pass unit and service (and which) when there are several.',
       VictronSetArgs,
       true,
     ),

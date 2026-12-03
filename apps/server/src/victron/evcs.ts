@@ -206,18 +206,24 @@ export const OTHER_STATION =
 /** Where the station says its state. */
 const STATUS_ADDRESS = 5015;
 
+/** Said of the station's current outside Manual: it sets its own there. */
+export const STATION_MANUAL_TEXT =
+  'The station sets its own current outside Manual mode: switch it to Manual to change the current.';
+
 /**
- * Refuses unless the station says just now that its contacts aren't welded: asked again right before a write or an
- * “already so” answer, since the reads before it can take a few seconds.
+ * Refuses unless the station says just now that its contacts aren't welded (and, for the current, that it is in
+ * Manual): asked again right before a write or an “already so” answer, since the reads before it can take a few seconds.
  */
-export async function notWelded(link: ModbusLink): Promise<void> {
-  const status = (await link.read(EVCS_UNIT, STATUS_ADDRESS, 1).catch(() => null))?.[0];
+export async function notWelded(link: ModbusLink, setting?: EvcsSetting): Promise<void> {
+  const words = await link.read(EVCS_UNIT, ADDRESS.mode, STATUS_ADDRESS - ADDRESS.mode + 1).catch(() => null);
+  const status = words?.[STATUS_ADDRESS - ADDRESS.mode];
   if (status === EVCS_WELDED) throw new VictronError('refused', WELDED_TEXT);
   if (status === undefined)
     throw new VictronError(
       'refused',
       'The charging station didn’t say its state just now, so Whombat left it alone.',
     );
+  if (setting === 'current' && words?.[0] !== 0) throw new VictronError('refused', STATION_MANUAL_TEXT);
 }
 
 /** A setting's value from a call, checked against the station's limits. */
@@ -232,6 +238,8 @@ export function evcsInput(r: EvcsReading, setting: EvcsSetting, value: unknown):
     const n = typeof value === 'string' && value.trim() ? Number(value) : value;
     if (typeof n !== 'number' || !Number.isInteger(n))
       throw new ConnectionArgumentError('value: whole amps.');
+    // The current is the manual mode's: in Auto and Scheduled the station sets its own.
+    if (r.mode !== 'manual') throw new VictronError('refused', STATION_MANUAL_TEXT);
     if (r.minUnknown)
       throw new VictronError(
         'refused',
@@ -289,7 +297,7 @@ export async function setEvcs(
       'refused',
       `It was changed since: it is ${evcsValueWords(setting, now)} now, so Whombat left it.`,
     );
-  await notWelded(link);
+  await notWelded(link, setting);
   const word = wordOf(setting, value);
   const check = await writeAndCheck(link, EVCS_UNIT, ADDRESS[setting], [word], {
     what: 'The charging station',

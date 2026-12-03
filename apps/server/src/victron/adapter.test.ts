@@ -335,7 +335,7 @@ describe('the charging station on its own', () => {
     const { link, words } = station();
     const out = await EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'current', value: 10 });
     expect(out?.change).toMatchObject({
-      title: 'Set the car’s charging current to 10 A',
+      title: 'Set the manual charging current to 10 A',
       undo: { tool: 'evcs_set', args: { setting: 'current', value: 16, expect: 10, station: 'HQ2101ABCDE' } },
     });
     words.set(5001, 'X'.charCodeAt(0) + ('Q'.charCodeAt(0) << 8));
@@ -372,6 +372,32 @@ describe('the charging station on its own', () => {
     expect(words.get(5010)).toBe(1);
   });
 
+  it('sets the current only in Manual mode, asked again just before the write', async () => {
+    const { link, words } = station();
+    words.set(5009, 1);
+    await expect(EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'current', value: 10 })).rejects.toMatchObject(
+      {
+        reason: 'refused',
+        message: expect.stringContaining('Manual'),
+      },
+    );
+    // Switched to Auto while the slower reads ran.
+    words.set(5009, 0);
+    const slow: ModbusLink = {
+      read: async (unit, address, count) => {
+        if (address === 5062) words.set(5009, 1);
+        return link.read(unit, address, count);
+      },
+      write: link.write,
+    };
+    await expect(EVCS_ADAPTER.evcs_set?.(ctx(slow), { setting: 'current', value: 10 })).rejects.toMatchObject(
+      {
+        reason: 'refused',
+      },
+    );
+    expect(words.get(5016)).toBe(16);
+  });
+
   it('leaves the current alone when the station doesn’t say its minimum', async () => {
     const { link, words } = station();
     const blind: ModbusLink = {
@@ -392,7 +418,7 @@ describe('the charging station on its own', () => {
     // 16 A now, but the station's maximum went down to 10 A.
     words.set(5017, 10);
     const out = await EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'current', value: 8 });
-    expect(out?.change).toEqual({ title: 'Set the car’s charging current to 8 A', undo: null });
+    expect(out?.change).toEqual({ title: 'Set the manual charging current to 8 A', undo: null });
   });
 
   it('never takes a value the station already showed for a lost write’s answer', async () => {
