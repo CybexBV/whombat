@@ -54,16 +54,21 @@ export function startYearEnd(c: FinanceYearEnd, locale: string, exp: number): Ye
   return { base: c, draft: c.answers, texts: yearEndTexts(c.answers, locale, exp), edited: new Set() };
 }
 
+/** What Settings decides about a checklist without changing its version: the legal form, the currency and its days. */
+type YearEndFrame = Pick<FinanceYearEnd, 'version' | 'formKind' | 'currency' | 'from'>;
+
+/** Whether two checklists ask the same questions, in the same money, over the same days. */
+export function sameYearEndFrame(a: YearEndFrame, b: YearEndFrame): boolean {
+  return a.formKind === b.formKind && a.currency === b.currency && a.from === b.from;
+}
+
 /**
  * Whether the box's checklist is newer than the one a form is based on: a later version, or the same version under
- * another legal form (a form changed in Settings leaves the checklist's version as it is). Never an older one, such as
- * the list from before a save while it is read again.
+ * another legal form, currency or fiscal year (a change in Settings leaves the checklist's version as it is). Never an
+ * older one, such as the list from before a save while it is read again.
  */
-export function newerYearEnd(
-  c: Pick<FinanceYearEnd, 'version' | 'formKind'>,
-  base: Pick<FinanceYearEnd, 'version' | 'formKind'>,
-): boolean {
-  return c.version > base.version || (c.version === base.version && c.formKind !== base.formKind);
+export function newerYearEnd(c: YearEndFrame, base: YearEndFrame): boolean {
+  return c.version > base.version || (c.version === base.version && !sameYearEndFrame(c, base));
 }
 
 /**

@@ -3,7 +3,7 @@
  * and saving the owner's answers. Owner only, with no assistant form: the owner states these facts themselves.
  */
 import { z } from 'zod';
-import { FinanceAdministrationId, FinanceDate, FormKind } from '../domain/finance.js';
+import { CurrencyCode, FinanceAdministrationId, FinanceDate, FormKind } from '../domain/finance.js';
 import {
   FinanceYearEnd,
   FinanceYearEndList,
@@ -37,6 +37,13 @@ export const FinanceYearEndSaveBody = z.strictObject({
    * then refuses the save as stale, as a newer version does, so an answer that no longer fits is never dropped unseen.
    */
   expectedFormKind: FormKind.nullable(),
+  /**
+   * The currency and the fiscal year's first day the owner saw (the checklist's `currency` and `from` as read): either
+   * changed in Settings since then refuses the save as stale too, so an amount or a date never lands in other money or
+   * another year.
+   */
+  expectedCurrency: CurrencyCode,
+  expectedFrom: FinanceDate,
 });
 export type FinanceYearEndSaveBody = z.infer<typeof FinanceYearEndSaveBody>;
 

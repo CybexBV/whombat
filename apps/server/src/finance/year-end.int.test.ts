@@ -213,8 +213,16 @@ const csvRows = async (administrationId: string, from: string, to: string) => {
     .filter((r) => r.startsWith('year end,'));
 };
 
+/** What a save says the owner saw besides the legal form: the books' currency and the fiscal year's first day. */
+const seen = (fiscalYear: number) => ({ expectedCurrency: 'EUR', expectedFrom: `${fiscalYear}-01-01` });
+
 const save = (body: Record<string, unknown>, who = owner) =>
-  call('POST', '/year-end', { administrationId: holding, expectedFormKind: 'bv', ...body }, who);
+  call(
+    'POST',
+    '/year-end',
+    { administrationId: holding, expectedFormKind: 'bv', ...seen(Number(body.fiscalYear)), ...body },
+    who,
+  );
 
 beforeAll(async () => {
   realClock = t.services.clock;
@@ -333,6 +341,39 @@ describe('the year-end checklist', () => {
     expect(now?.version).toBe(2);
   });
 
+  it('refuses a save under a currency or fiscal year changed in Settings since it was read, as stale', async () => {
+    // Nothing booked and nothing saved yet, so Settings lets both change while the owner is typing.
+    const id = (
+      await call('POST', '/administrations', { ...ADMINISTRATION, name: 'Unsaved', startDate: '2026-01-01' })
+    ).json().administration.id as string;
+    const typed = {
+      administrationId: id,
+      fiscalYear: 2026,
+      answers: { dgaSalary: 5_800_000 },
+      expectedVersion: 0,
+      expectedFormKind: 'bv',
+      ...seen(2026),
+    };
+    expect((await patchAdmin(id, { baseCurrency: 'JPY' })).statusCode).toBe(200);
+    const otherMoney = await call('POST', '/year-end', typed);
+    expect(otherMoney.statusCode, otherMoney.body).toBe(409);
+    expect(otherMoney.json().error.details).toMatchObject({
+      code: 'stale',
+      current: { version: 0, currency: 'JPY' },
+    });
+    expect((await patchAdmin(id, { baseCurrency: 'EUR', fiscalYearStartMonth: 2 })).statusCode).toBe(200);
+    const otherYear = await call('POST', '/year-end', typed);
+    expect(otherYear.statusCode, otherYear.body).toBe(409);
+    expect(otherYear.json().error.details).toMatchObject({
+      code: 'stale',
+      current: { version: 0, from: '2026-02-01' },
+    });
+    // Saved knowingly, as the checklist is now.
+    const again = await call('POST', '/year-end', { ...typed, expectedFrom: '2026-02-01' });
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.json().checklist).toMatchObject({ version: 1, currency: 'EUR', from: '2026-02-01' });
+  });
+
   it('refuses a year that hasn’t opened and a year before the books, saying which', async () => {
     const early = await save({ fiscalYear: 2027, answers: { car: 'none' }, expectedVersion: 0 });
     expect(early.statusCode).toBe(400);
@@ -373,6 +414,7 @@ describe('the year-end checklist', () => {
         answers: { car: 'none' },
         expectedVersion: 99,
         expectedFormKind: 'bv',
+        ...seen(2026),
       },
     };
     await expect(run('finance.yearEnd', read, FINANCE_YEAR_END_MINOR - 1)).rejects.toMatchObject({
@@ -405,6 +447,7 @@ describe('the year-end checklist', () => {
           answers: { car: 'none' },
           expectedVersion: 2,
           expectedFormKind: 'bv',
+          ...seen(2026),
         },
         { onBehalfOf: { principalId: IDS.mara } },
       ),
@@ -507,6 +550,7 @@ describe('the year-end checklist', () => {
         handedOver: true,
         expectedVersion: 0,
         expectedFormKind: 'bv',
+        ...seen(2025),
       });
       expect(handed.statusCode, handed.body).toBe(200);
       expect(await years()).toEqual({ reports: [2026], todo: [2026] });
@@ -527,6 +571,7 @@ describe('the year-end checklist', () => {
         answers,
         expectedVersion,
         expectedFormKind,
+        ...seen(2026),
       });
     const stored = async () => {
       const [row] = await t.services.db
@@ -562,6 +607,7 @@ describe('the year-end checklist', () => {
         answers,
         expectedVersion,
         expectedFormKind: 'bv',
+        ...seen(2026),
       });
     // In November there is no 31 December figure yet: the screen doesn't ask it, a save is refused, and the CSV has no
     // row for it.
@@ -692,6 +738,7 @@ describe('the year-end checklist', () => {
       answers: { car: 'none' },
       expectedVersion: 0,
       expectedFormKind: 'bv',
+      ...seen(2023),
     });
     expect(saved.statusCode, saved.body).toBe(200);
     // Started, not handed over: it stays whatever period Reports shows, and on To do.
@@ -703,6 +750,7 @@ describe('the year-end checklist', () => {
       handedOver: true,
       expectedVersion: 1,
       expectedFormKind: 'bv',
+      ...seen(2023),
     });
     expect(handed.statusCode, handed.body).toBe(200);
     expect(await years()).toEqual({ reports: [2026, 2025], todo: [2026, 2025] });

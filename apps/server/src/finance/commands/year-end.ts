@@ -2,9 +2,10 @@
  * Saving the owner's year-end checklist (`finance.yearEndSave`; docs/architecture/finance.md, plan item 18). Owner only,
  * with no assistant form: these are facts only the owner can state. A save carries the fields the owner changed and
  * keeps the others; null clears one. Only the legal form's own fields are taken from it, and stored answers outside
- * them stay as they are. It is checked against the version and the legal form the owner read, so two screens never
- * overwrite each other unseen and a form changed in Settings never drops an answer being typed. The owner's own figure
- * for 31 December is taken only once that day has ended. The signed event carries ids and counts only, never an answer.
+ * them stay as they are. It is checked against the version, the legal form, the currency and the fiscal year's first
+ * day the owner read, so two screens never overwrite each other unseen and a change in Settings never drops an answer
+ * being typed or puts it in other money or another year. The owner's own figure for 31 December is taken only once
+ * that day has ended. The signed event carries ids and counts only, never an answer.
  */
 import { FinanceYearEndSaveBody, type JsonObject, type YearEndAnswers } from '@whombat/core';
 import {
@@ -57,9 +58,15 @@ export const financeYearEndSave = financeCommand({
       .where(and(eq(financeYearEnds.adminId, admin.id), eq(financeYearEnds.fiscalYear, input.fiscalYear)))
       .for('update');
     const formKind = yearEndFormOf(admin);
-    // Another version, or another legal form than the questions the owner answered: refused with the checklist as it is
-    // now, so their typing is kept and they save again knowingly.
-    if ((row?.version ?? 0) !== input.expectedVersion || formKind !== input.expectedFormKind) {
+    const { from } = yearEndWindow(input.fiscalYear, admin.fiscalYearStartMonth);
+    // Another version, or another legal form, currency or fiscal year than the owner answered under: refused with the
+    // checklist as it is now, so their typing is kept and they save again knowingly.
+    if (
+      (row?.version ?? 0) !== input.expectedVersion ||
+      formKind !== input.expectedFormKind ||
+      admin.baseCurrency !== input.expectedCurrency ||
+      from !== input.expectedFrom
+    ) {
       const current = yearEndView(
         admin,
         input.fiscalYear,

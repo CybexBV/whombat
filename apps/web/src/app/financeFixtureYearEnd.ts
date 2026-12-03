@@ -195,7 +195,12 @@ export async function fixtureYearEnd(
   if (!yearEndOpenFor(b.fiscalYear, today, admin)) return refuse(400, 'bad_request', 'not_open');
   const store = storeOf(world);
   const row = store.get(key(admin.id, b.fiscalYear));
-  if ((row?.version ?? 0) !== b.expectedVersion || (admin.formKind ?? null) !== b.expectedFormKind) {
+  if (
+    (row?.version ?? 0) !== b.expectedVersion ||
+    (admin.formKind ?? null) !== b.expectedFormKind ||
+    admin.baseCurrency !== b.expectedCurrency ||
+    yearEndWindow(b.fiscalYear, admin.fiscalYearStartMonth).from !== b.expectedFrom
+  ) {
     return refuse(409, 'conflict', 'stale', {
       code: 'stale',
       current: viewOf(world, admin, b.fiscalYear, today),

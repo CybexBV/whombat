@@ -88,8 +88,12 @@ type SaveBody = {
   answers: Record<string, unknown>;
   expectedVersion: number;
   expectedFormKind: string | null;
+  expectedCurrency: string;
+  expectedFrom: string;
   handedOver?: boolean;
 };
+/** The fixture business's currency and fiscal year, as a save made elsewhere says it saw them. */
+const SEEN = { expectedCurrency: 'EUR', expectedFrom: '2026-01-01' };
 const isYearEnd = (path: string) => path.endsWith('/finance/year-end');
 const saves = (calls: RecordedCall[]) => calls.filter((c) => c.method === 'POST' && isYearEnd(c.path));
 const reads = (calls: RecordedCall[]) => calls.filter((c) => c.method === 'GET' && isYearEnd(c.path)).length;
@@ -181,6 +185,9 @@ describe('the year-end checklist', () => {
       fiscalYear: 2026,
       expectedVersion: 0,
       expectedFormKind: 'bv',
+      // The currency and the year's first day the owner saw: a change in Settings since makes the save stale.
+      expectedCurrency: 'EUR',
+      expectedFrom: '2026-01-01',
     });
     // Only what the owner changed goes: not the questions left alone, and not hours, which a BV isn't asked.
     expect(body.answers).toEqual({ car: 'none', dgaSalary: 5_800_000 });
@@ -212,6 +219,7 @@ describe('the year-end checklist', () => {
         answers: { dividend: true, dividendDate: '2026-06-01', dividendAmount: 1_000_000 },
         expectedVersion: 0,
         expectedFormKind: 'bv',
+        ...SEEN,
       },
     } as never);
     expect(other.status).toBe('ok');
@@ -254,6 +262,7 @@ describe('the year-end checklist', () => {
         answers: { hours: 1400, car: 'none' },
         expectedVersion: 0,
         expectedFormKind: 'eenmanszaak',
+        ...SEEN,
       },
     } as never);
     expect(saved.status).toBe('ok');

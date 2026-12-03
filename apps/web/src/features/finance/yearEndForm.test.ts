@@ -143,14 +143,16 @@ describe('a newer checklist under the owner’s edits', () => {
     expect(out.texts.dividendAmount).toBe('1000.00');
   });
 
-  it('takes only a later version, or the same one under another legal form; never an older one', () => {
-    const base = { version: 2, formKind: 'bv' as const };
-    expect(newerYearEnd({ version: 3, formKind: 'bv' }, base)).toBe(true);
-    expect(newerYearEnd({ version: 2, formKind: 'eenmanszaak' }, base)).toBe(true);
-    expect(newerYearEnd({ version: 2, formKind: 'bv' }, base)).toBe(false);
+  it('takes only a later version, or the same one under another legal form, currency or year; never an older one', () => {
+    const base = { version: 2, formKind: 'bv' as const, currency: 'EUR', from: '2026-01-01' };
+    expect(newerYearEnd({ ...base, version: 3 }, base)).toBe(true);
+    expect(newerYearEnd({ ...base, formKind: 'eenmanszaak' }, base)).toBe(true);
+    expect(newerYearEnd({ ...base, currency: 'JPY' }, base)).toBe(true);
+    expect(newerYearEnd({ ...base, from: '2026-02-01' }, base)).toBe(true);
+    expect(newerYearEnd(base, base)).toBe(false);
     // The list from before a save, still in the cache: never taken over the saved answers.
-    expect(newerYearEnd({ version: 1, formKind: 'bv' }, base)).toBe(false);
-    expect(newerYearEnd({ version: 1, formKind: 'eenmanszaak' }, base)).toBe(false);
+    expect(newerYearEnd({ ...base, version: 1 }, base)).toBe(false);
+    expect(newerYearEnd({ ...base, version: 1, formKind: 'eenmanszaak' }, base)).toBe(false);
   });
 });
 

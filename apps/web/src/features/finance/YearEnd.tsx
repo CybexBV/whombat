@@ -30,6 +30,7 @@ import {
   newerYearEnd,
   readNumbers,
   rebaseYearEnd,
+  sameYearEndFrame,
   startYearEnd,
   visibleNumbers,
   YEAR_END_COUNT_MAX,
@@ -86,26 +87,26 @@ function YearEndCard({
 }) {
   const { t, locale } = fmt;
   const qc = useQueryClient();
-  const exp = currencyExponent(checklist.currency);
-  const [form, setForm] = useState<YearEndForm>(() => startYearEnd(checklist, locale, exp));
+  // Amounts are typed and shown in the decimals of the currency of the checklist they belong to.
+  const expOf = (x: Pick<FinanceYearEnd, 'currency'>) => currencyExponent(x.currency);
+  const [form, setForm] = useState<YearEndForm>(() => startYearEnd(checklist, locale, expOf(checklist)));
   const [saved, setSaved] = useState(false);
   const [stale, setStale] = useState(false);
   const [bad, setBad] = useState<ReadonlySet<YearEndNumber>>(new Set());
   const save = useFinanceChange(burrow, f.yearEndSave);
   const { draft, texts } = form;
+  const exp = expOf(form.base);
   const dirty = form.edited.size > 0;
   // The box's checklist moved on (another device, a legal form changed in Settings): show it, unless the owner is
   // typing; then their save is refused as stale and the form follows it with their edits kept.
   if (!dirty && newerYearEnd(checklist, form.base)) {
-    setForm(startYearEnd(checklist, locale, exp));
+    setForm(startYearEnd(checklist, locale, expOf(checklist)));
     if (bad.size > 0) setBad(new Set());
   }
-  // What the card shows: the box's checklist while it holds the form's legal form and is no older, else the one the
-  // form is based on, so the questions never change under the owner's typing.
+  // What the card shows: the box's checklist while it holds the form's legal form, currency and days and is no older,
+  // else the one the form is based on, so the questions never change under the owner's typing.
   const c =
-    checklist.formKind === form.base.formKind && checklist.version >= form.base.version
-      ? checklist
-      : form.base;
+    sameYearEndFrame(checklist, form.base) && checklist.version >= form.base.version ? checklist : form.base;
   const topics = new Set(c.topics);
   const handedOver = c.handedOverAt !== null;
   const edit = (patch: (x: YearEndForm) => Partial<YearEndForm>, keys: readonly string[]) => {
@@ -138,11 +139,13 @@ function YearEndCard({
           answers,
           expectedVersion: sent.base.version,
           expectedFormKind: sent.base.formKind,
+          expectedCurrency: sent.base.currency,
+          expectedFrom: sent.base.from,
           ...(handOver === undefined ? {} : { handedOver: handOver }),
         },
       });
       putFinanceYearEnd(qc, burrow, res.checklist);
-      setForm((now) => afterYearEndSave(res.checklist, now, sent, locale, exp));
+      setForm((now) => afterYearEndSave(res.checklist, now, sent, locale, expOf(res.checklist)));
       setStale(false);
       setSaved(true);
     } catch (e) {
@@ -155,7 +158,7 @@ function YearEndCard({
       setStale(true);
       if (!next) return;
       if (current) putFinanceYearEnd(qc, burrow, current);
-      setForm((now) => rebaseYearEnd(next, now, locale, exp));
+      setForm((now) => rebaseYearEnd(next, now, locale, expOf(next)));
     }
   };
 
