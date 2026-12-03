@@ -69,6 +69,15 @@ describe('house service socket contract', () => {
     });
     expect(network.method).toBe('network');
 
+    const removeDev = HouseServiceRequest.parse({
+      kind: 'req',
+      id: 'req-3',
+      v: 1,
+      method: 'device.remove',
+      params: { instanceId: 'hin_1', deviceKey: 'node-42' },
+    });
+    expect(removeDev.method).toBe('device.remove');
+
     const res = HouseServiceResponse.parse({
       kind: 'res',
       id: 'req-1',

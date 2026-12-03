@@ -190,6 +190,11 @@ export interface IntegrationInstance {
     deviceKey: string,
     capabilityKey: string,
   ): Promise<{ contentType: string; bytes: Uint8Array } | null>;
+  /** For a `single` integration: a setup that adds to the running instance (same turns as the definition's). */
+  beginSetup?(from: { found: HouseNativeFound | null; host: string | null }): Promise<SetupResult<unknown>>;
+  continueSetup?(state: unknown, answer: HouseSetupAnswer): Promise<SetupResult<unknown>>;
+  /** Removes one device from the instance (unpairs it where the protocol can). */
+  removeDevice?(deviceKey: string): Promise<void>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
   stop(): Promise<void>;
 }
@@ -212,6 +217,8 @@ export interface IntegrationDefinition<Config> {
   configVersion: number;
   sharing: HouseIntegrationSharing;
   network: NetworkNeeds;
+  /** At most one instance per box; once it runs, later setups go to the running instance. */
+  single?: boolean;
   /** The instance's config as stored (sealed as a whole, since keys and passwords live in it). */
   configSchema: z.ZodType<Config>;
   migrateConfig?(fromVersion: number, config: unknown): Config;

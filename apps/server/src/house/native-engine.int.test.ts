@@ -107,6 +107,7 @@ class FakeHouseSocketServer {
   exportCount = 0;
   exportDelayMs = 0;
   acts: RecordedAct[] = [];
+  removedDevices: { instanceId: string; deviceKey: string }[] = [];
   receivedFiles: { setupId: string; name: string; bytes: Buffer }[] = [];
   foundItems: HouseNativeFound[] = [
     {
@@ -513,6 +514,18 @@ class FakeHouseSocketServer {
         this.sendOk(socket, req.id, { removed: true });
         return;
       }
+      case 'device.remove': {
+        this.removedDevices.push({
+          instanceId: req.params.instanceId,
+          deviceKey: req.params.deviceKey,
+        });
+        const inst = this.instances.get(req.params.instanceId);
+        if (inst) {
+          inst.devices = inst.devices.filter((d) => d.key !== req.params.deviceKey);
+        }
+        this.sendOk(socket, req.id, { removed: true });
+        return;
+      }
       case 'quarantine': {
         this.paused = req.params.paused;
         this.lastQuarantined = req.params.paused;
@@ -770,6 +783,14 @@ describe('Whombat House native engine & session ops', () => {
       t: 'result',
       output: { outcome: 'done' } satisfies Partial<HouseActionResult>,
     });
+
+    // Removing one native device via house.devices.set forwards device.remove to @whombat/house.
+    const rmRelay = await owner.request('house.devices.set', {
+      params: B,
+      body: { deviceId: relayDeviceId, remove: true },
+    });
+    expect(rmRelay, JSON.stringify(rmRelay)).toMatchObject({ t: 'result', output: { removed: true } });
+    expect(fakeHouse.removedDevices).toContainEqual({ instanceId: hueInstanceId, deviceKey: 'relay-1' });
 
     // Subscribe to live House frames, then act on the lamp -> house service receives act and pushes live state.
     owner.send({ t: 'subscribe', sub: 'house-native', topics: [topics.house(TEST_BURROW_ID)] });

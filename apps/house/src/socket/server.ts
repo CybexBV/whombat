@@ -247,6 +247,8 @@ export class HouseSocketServer {
         return this.#host.cancelSetup(req.params.setupId);
       case 'instance.remove':
         return this.#host.removeInstance(req.params.instanceId);
+      case 'device.remove':
+        return this.#host.removeDevice(req.params.instanceId, req.params.deviceKey);
       case 'instance.enable':
         return this.#host.enableInstance(req.params.instanceId);
       case 'instance.disable':

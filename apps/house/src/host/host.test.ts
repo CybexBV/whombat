@@ -1170,4 +1170,206 @@ describe('HouseHost and HouseSocketServer', () => {
     });
     expect(seenStartHosts).toEqual(['192.0.2.40', '192.0.2.43']);
   });
+
+  it('routes setups for a single integration to its running instance, passes meta nameKey/haDomain unchanged, and calls removeDevice on device.remove', async () => {
+    const dir = makeTempDir();
+    const stateDir = join(dir, 'state');
+    const sock = join(dir, 'single.sock');
+    const key = randomBytes(32);
+
+    const pairedNodes: NativeDevice[] = [];
+    const removedDeviceKeys: string[] = [];
+    let instanceSetupBegins = 0;
+    let instanceSetupContinues = 0;
+
+    const matterSingleDef = defineIntegration({
+      id: 'matter',
+      configVersion: 1,
+      sharing: 'shared',
+      single: true,
+      network: { homePorts: [5540], udpListen: [{ port: 5541 }] },
+      configSchema: z.object({ fabricName: z.string() }),
+      async discover() {
+        return [
+          {
+            integration: 'matter',
+            key: 'commissionable-node-2',
+            name: 'Kitchen Plug',
+            model: 'Matter Plug',
+            host: null,
+            port: 5540,
+            alreadySetUp: false,
+          },
+        ];
+      },
+      async beginSetup() {
+        return {
+          kind: 'done',
+          config: { fabricName: 'home' },
+          title: 'Matter',
+          uniqueKey: 'matter-fabric',
+        };
+      },
+      async continueSetup() {
+        return { kind: 'error', errorCode: 'failed', detail: null, step: null, state: null };
+      },
+      async start(_ctx, _config, events) {
+        events.health(true);
+        return {
+          devices: () => [...pairedNodes],
+          stateOf: () => null,
+          act: async () => ({ outcome: 'done', errorCode: null, detail: null }),
+          async beginSetup(from) {
+            instanceSetupBegins += 1;
+            return {
+              kind: 'step',
+              step: { kind: 'pin', stepKey: 'matter.pairing_code', length: 6 },
+              state: { host: from.host, key: from.found?.key ?? 'node-2' },
+            };
+          },
+          async continueSetup(state, answer) {
+            instanceSetupContinues += 1;
+            const s = state as { key: string };
+            if (answer.kind !== 'pin' || answer.pin !== '123456') {
+              return {
+                kind: 'error',
+                errorCode: 'failed',
+                detail: null,
+                step: { kind: 'pin', stepKey: 'matter.pairing_code', length: 6 },
+                state,
+              };
+            }
+            pairedNodes.push({
+              key: s.key,
+              name: 'Kitchen Plug',
+              manufacturer: 'Example',
+              model: 'P1',
+              suggestedRoom: 'Kitchen',
+              capabilities: [
+                {
+                  key: 'power',
+                  kind: 'sensor',
+                  name: 'Power',
+                  readOnly: true,
+                  meta: {
+                    deviceClass: 'power',
+                    unit: 'W',
+                    nameKey: 'power',
+                    nameNumber: 1,
+                    phase: 'L1',
+                  },
+                },
+                {
+                  key: 'led_mode',
+                  kind: 'switch',
+                  name: 'LED mode',
+                  readOnly: false,
+                  meta: { haDomain: 'select', options: ['on', 'off'] },
+                },
+              ],
+            });
+            events.devices([...pairedNodes]);
+            return {
+              kind: 'done',
+              config: {},
+              title: 'Matter',
+              uniqueKey: 'matter-fabric',
+            };
+          },
+          async removeDevice(deviceKey) {
+            removedDeviceKeys.push(deviceKey);
+            const idx = pairedNodes.findIndex((d) => d.key === deviceKey);
+            if (idx >= 0) pairedNodes.splice(idx, 1);
+            events.devices([...pairedNodes]);
+          },
+          stop: async () => undefined,
+        };
+      },
+      textKeys: ['matter.pairing_code'],
+    });
+
+    const store = new HouseStore({ stateDir, sealingKey: key });
+    const host = new HouseHost({
+      store,
+      integrations: [matterSingleDef],
+      backupDir: null,
+      createContext: () => fakeContext(),
+    });
+    const server = new HouseSocketServer({ host });
+    await server.listen(sock);
+    host.setReady(true);
+    await host.start();
+    cleanups.push(async () => {
+      await server.close();
+      await host.stop();
+      store.close();
+    });
+
+    const client = await connectSocket(sock);
+    cleanups.push(() => client.close());
+    await client.call('hello', { token: `whh_${'m'.repeat(40)}`, quarantined: false });
+
+    // First setup creates the single Matter instance.
+    const first = await client.call('setup.begin', { integration: 'matter', found: null, host: null });
+    expect(first).toMatchObject({ ok: true, result: { kind: 'done' } });
+    const instanceId = (first as { ok: true; result: { instanceId: string } }).result.instanceId;
+    expect(host.status().instances).toHaveLength(1);
+
+    // Discovery keeps new uncommissioned Matter devices alreadySetUp: false because the running instance handles setup.
+    const disc = await client.call('discover', { integration: 'matter' });
+    expect(disc).toMatchObject({
+      ok: true,
+      result: { found: [{ key: 'commissionable-node-2', alreadySetUp: false }] },
+    });
+
+    // Second setup routes through the running instance's beginSetup + continueSetup and does NOT create a second instance.
+    const step = await client.call('setup.begin', {
+      integration: 'matter',
+      found: {
+        integration: 'matter',
+        key: 'commissionable-node-2',
+        name: 'Kitchen Plug',
+        model: 'Matter Plug',
+        host: null,
+        port: 5540,
+        alreadySetUp: false,
+      },
+      host: null,
+    });
+    expect(step).toMatchObject({ ok: true, result: { kind: 'step', step: { kind: 'pin' } } });
+    const setupId = (step as { ok: true; result: { setupId: string } }).result.setupId;
+
+    const paired = await client.call('setup.continue', {
+      setupId,
+      answer: { kind: 'pin', pin: '123456' },
+    });
+    expect(paired).toMatchObject({ ok: true, result: { kind: 'done', instanceId } });
+    expect(instanceSetupBegins).toBe(1);
+    expect(instanceSetupContinues).toBe(1);
+    expect(host.status().instances).toHaveLength(1);
+
+    // Capability meta (nameKey, nameNumber, phase, haDomain, options) passes through unchanged.
+    const devs = host.devices(instanceId).instances[0]?.devices ?? [];
+    expect(devs).toHaveLength(1);
+    expect(devs[0]?.capabilities[0]?.meta).toMatchObject({
+      deviceClass: 'power',
+      unit: 'W',
+      nameKey: 'power',
+      nameNumber: 1,
+      phase: 'L1',
+    });
+    expect(devs[0]?.capabilities[1]?.meta).toMatchObject({
+      haDomain: 'select',
+      options: ['on', 'off'],
+    });
+
+    // Removing one device calls instance.removeDevice(deviceKey) and prunes it from the host.
+    const removedDev = await client.call('device.remove', {
+      instanceId,
+      deviceKey: 'commissionable-node-2',
+    });
+    expect(removedDev).toMatchObject({ ok: true, result: { removed: true } });
+    expect(removedDeviceKeys).toEqual(['commissionable-node-2']);
+    expect(host.devices(instanceId).instances[0]?.devices).toEqual([]);
+  });
 });

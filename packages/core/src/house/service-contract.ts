@@ -223,6 +223,13 @@ export const HouseServiceInstanceIdParams = z.object({
 export const HouseServiceInstanceRemoveResult = z.object({
   removed: z.boolean(),
 });
+export const HouseServiceDeviceRemoveParams = z.object({
+  instanceId: HouseServiceId,
+  deviceKey: z.string().min(1).max(200),
+});
+export const HouseServiceDeviceRemoveResult = z.object({
+  removed: z.boolean(),
+});
 export const HouseServiceInstanceToggleResult = z.object({
   instance: HouseServiceInstanceInfo,
 });
@@ -309,6 +316,7 @@ export const HouseServiceRequest = z.discriminatedUnion('method', [
   z.object({ ...reqBase, method: z.literal('setup.continue'), params: HouseServiceSetupContinueParams }),
   z.object({ ...reqBase, method: z.literal('setup.cancel'), params: HouseServiceSetupCancelParams }),
   z.object({ ...reqBase, method: z.literal('instance.remove'), params: HouseServiceInstanceIdParams }),
+  z.object({ ...reqBase, method: z.literal('device.remove'), params: HouseServiceDeviceRemoveParams }),
   z.object({ ...reqBase, method: z.literal('instance.enable'), params: HouseServiceInstanceIdParams }),
   z.object({ ...reqBase, method: z.literal('instance.disable'), params: HouseServiceInstanceIdParams }),
   z.object({ ...reqBase, method: z.literal('devices'), params: HouseServiceDevicesParams }),
@@ -392,6 +400,7 @@ export const HOUSE_SERVICE_RESULT_SCHEMAS = {
   'setup.continue': HouseSetupTurn,
   'setup.cancel': HouseServiceSetupCancelResult,
   'instance.remove': HouseServiceInstanceRemoveResult,
+  'device.remove': HouseServiceDeviceRemoveResult,
   'instance.enable': HouseServiceInstanceToggleResult,
   'instance.disable': HouseServiceInstanceToggleResult,
   devices: HouseServiceDevicesResult,

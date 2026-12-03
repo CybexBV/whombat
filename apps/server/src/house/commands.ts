@@ -641,7 +641,11 @@ export const houseDevicesSet = defineCommand({
     if (!dev) throw notFound('Device');
 
     const [src] = await tx
-      .select({ readOnly: houseSources.readOnly })
+      .select({
+        readOnly: houseSources.readOnly,
+        engine: houseSources.engine,
+        nativeInstanceId: houseSources.nativeInstanceId,
+      })
       .from(houseSources)
       .where(eq(houseSources.id, dev.sourceId));
     const caps = await tx.select().from(houseCapabilities).where(eq(houseCapabilities.deviceId, dev.id));
@@ -670,8 +674,22 @@ export const houseDevicesSet = defineCommand({
       const services = ctx.services;
       const burrowId = ctx.burrow.id;
       const houseId = house.id;
+      const nativeInstanceId = src?.engine === 'native' ? src.nativeInstanceId : null;
+      const nativeDeviceKey = dev.externalId;
       ctx.after(async () => {
         const svc = houseServiceFor(services);
+        if (nativeInstanceId && svc.native.isConfigured) {
+          await svc.native.removeDevice(nativeInstanceId, nativeDeviceKey).catch((err) => {
+            services.log.warn(
+              {
+                err: err instanceof Error ? err.message : String(err),
+                instanceId: nativeInstanceId,
+                deviceKey: nativeDeviceKey,
+              },
+              'house service removeDevice failed after device removal',
+            );
+          });
+        }
         await svc.refreshBurrow(burrowId);
         svc.emitReset(burrowId, nextRevision, houseId);
       });
