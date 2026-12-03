@@ -173,6 +173,8 @@ export const WORK_AREA_WORDS = treeCatalogs(
         hideDetail: 'Hide technical detail',
         rest: 'The rest is in {t3}',
       },
+      /** The report folds under its facts: Dusty says what it means in its own message after it. */
+      report: { show: 'Show report', hide: 'Hide report' },
     },
     uploads: {
       uploading: 'Uploading {percent}%',
@@ -380,6 +382,7 @@ export const WORK_AREA_WORDS = treeCatalogs(
         hideDetail: 'Verberg technische details',
         rest: 'De rest staat in {t3}',
       },
+      report: { show: 'Verslag tonen', hide: 'Verslag verbergen' },
     },
     uploads: {
       uploading: 'Uploaden {percent}%',

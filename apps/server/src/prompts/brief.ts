@@ -39,7 +39,7 @@ export function promptBrief(p: PromptBriefParts): string {
   return [
     `${p.person} chose their saved prompt “${p.title}” for the T3 Code project “${p.project.title}” (projectId ${project}).`,
     `Start a new T3 Code thread in that project: t3_thread_launch through connection_call on ${p.handle}, with projectId ${project}, a short title, a worktree of its own from the project’s default branch, runtimeMode "full-access"${model}, and as its message exactly the words between the two marker lines below: nothing added, removed or reworded, and not the marker lines themselves. ${aiLine}`,
-    `Then tell ${p.person} in one short line only that T3 Code is on it (the thread by its title) and that its report appears in this thread when it is done, with no updates in between; and wait for it as for any T3 Code thread: Whombat wakes you here when it finishes or asks something.`,
+    `Then tell ${p.person} in one short line only that T3 Code is on it (the thread by its title) and that you’ll tell them here what came of it when it is done, with no updates in between; and wait for it as for any T3 Code thread: Whombat wakes you here when it finishes or asks something.`,
     ...(p.merge
       ? [
           `${PROMPT_MERGE_MARK} itself: once the thread is done, Whombat merges its pull request into the default branch when its checks pass, and says so here. Don’t merge it yourself or ask the thread to.`,

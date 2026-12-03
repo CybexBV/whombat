@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- When T3 Code finishes a job, your assistant tells you in a few words what came of it and carries on by itself,
+  with T3 Code’s own report folded above it for when you want the details.
 - When your assistant asks you something, the question waits as a small card just above the reply box in that
   chat, with its answers as buttons, even after it said more. It no longer shows up in your Inbox.
 - Finance’s VAT return shows the right last day for a yearly return: 31 March, not 31 January.

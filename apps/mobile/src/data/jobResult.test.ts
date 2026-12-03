@@ -1,4 +1,4 @@
-import { JOB_RESULT_WORDS, jobResultView, jobSendBar } from '@whombat/client';
+import { JOB_RESULT_WORDS, jobReportFolds, jobResultView, jobSendBar } from '@whombat/client';
 import { JOB_RESULT_REPORT, jobResultFixture } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
@@ -123,5 +123,22 @@ describe('a part written as a plain list', () => {
     expect(plainList('- One\n  - nested')).toBeNull();
     expect(plainList('1. One\n2. Two')).toBeNull();
     expect(plainList('- One\n```\ncode\n```')).toBeNull();
+  });
+});
+
+describe('the report folded under its facts', () => {
+  it('folds the fixture report, and keeps it open while T3 Code works on the answers', () => {
+    expect(jobReportFolds(view())).toBe(true);
+    const pending = view({
+      sends: [
+        {
+          at: ENDED,
+          answers: [{ point: 1, title: 'Keep?', choice: 'Remove', words: null }],
+          doneAt: null,
+          outcome: null,
+        },
+      ],
+    });
+    expect(jobReportFolds(pending)).toBe(false);
   });
 });

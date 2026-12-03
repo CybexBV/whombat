@@ -593,6 +593,9 @@ describe('the job’s result in the thread', () => {
     expect(await toldOf(threadId)).toMatchObject({ event: 'finished', reported: true });
     expect(await watchOf(threadId)).toMatchObject({ resultMessageId: resultId, state: 'idle' });
     expect((await handoffsOf(threadId))?.resultMessageId).toBe(resultId);
+    // The agent tells the person what came of it: the report itself, folded in the apps, notifies nobody.
+    await t.services.background.settle();
+    expect(await db().select().from(notifications).where(eq(notifications.messageId, resultId))).toEqual([]);
     for (const w of await wakes()) await done(w.id);
   });
 
@@ -640,15 +643,14 @@ describe('the job’s result in the thread', () => {
       expect.objectContaining({ outcome: 'completed', doneAt: expect.any(String) }),
     ]);
     expect(await toldOf(threadId)).toMatchObject({ event: 'finished', reported: true });
-    // Mara hears once that the report changed, with a link to the same message.
-    await vi.waitFor(async () => {
-      const notices = await db()
+    // The agent is woken to tell Mara; the updated report itself notifies nobody.
+    await t.services.background.settle();
+    expect(
+      await db()
         .select()
         .from(notifications)
-        .where(and(eq(notifications.messageId, resultId), like(notifications.dedupKey, 'job-result:%')));
-      expect(notices).toEqual([expect.objectContaining({ principalId: IDS.mara })]);
-      expect(notices[0]?.text).toContain('Dusty - Fix the login');
-    });
+        .where(and(eq(notifications.messageId, resultId), like(notifications.dedupKey, 'job-result:%'))),
+    ).toEqual([]);
     for (const w of await wakes()) await done(w.id);
   });
 

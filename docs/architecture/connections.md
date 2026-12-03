@@ -107,10 +107,13 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   nobody is told; the end of the run that follows is the one told. When a hand-over's end is told, the same commit puts T3 Code's last answer in the
   person's thread as the job's result (`t3code/result.ts`): a message in the assistant's name whose text is the report
   as T3 Code wrote it and whose `jobResult` carries the facts (tests, changes, pull request, time, AI) and the person's
-  answers; the wake says it was reported, and the agent posts nothing about it. A report is never lost to a later run:
+  answers. The apps show it folded to its facts line, with “Show report” to open it; it notifies nobody. The wake says
+  it was reported, and the agent tells the person in a few sentences of its own what came of it and what is theirs to
+  decide, and takes the next step their request needs without being asked; only when nobody could be woken does the
+  report itself notify. A report is never lost to a later run:
   the next end updates that message in place only when it goes on with the same work, the run the person's answers on
   it started (when that run completes; else only the sending is marked) or a run T3 Code started by itself while
-  nothing was written after it (the person gets one notification). A run asked for since its end was told (any message
+  nothing was written after it. A run asked for since its end was told (any message
   to the thread, `progress.asked`) and a stopped or failed run post a new one. `messages.jobAnswers` sends the answers the person marked on a result message to the thread
   in one message, records them on the message and watches the thread again. While it works the
   Whombat thread shows it (`conversations.handoffs`, the `conversation.handoffs` frame, `t3code/handoff.ts`): each read

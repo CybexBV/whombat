@@ -1,23 +1,29 @@
 /**
- * A job's result as a message (docs/app/decisions/job-result.md): T3 Code's own report under its name, laid out by its
- * parts (`@whombat/client` `jobResultView`) — the outcome, what changed, what it decided, what its council decided, what
- * is left for the person with the choices to mark and one Send for them all — then the facts in one line, the technical
- * detail folded, and the way to T3 Code. Every word is `JOB_RESULT_WORDS` or the report's; a part without rows is its
- * markdown, so nothing T3 Code wrote is dropped.
+ * A job's result as a message (docs/app/decisions/job-result.md): T3 Code's own report under its name. Dusty says what
+ * came of it in its own message after it, so the report folds to its facts and “Show report” (`jobReportFolds`), opened
+ * for the session wherever it shows (the reply-fold store). Opened, it is laid out by its parts (`@whombat/client`
+ * `jobResultView`) — the outcome, what changed, what it decided, what its council decided, what is left for the person
+ * with the choices to mark and one Send for them all — then the facts in one line, the technical detail folded, and the
+ * way to T3 Code. Every word is `JOB_RESULT_WORDS` or the report's; a part without rows is its markdown, so nothing T3
+ * Code wrote is dropped.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  isReplyOpen,
   type JobReportSection,
   type JobResultFact,
   type JobResultPoint,
   type JobResultView,
   jobAnswersOf,
+  jobReportFolds,
   jobResultWords,
   jobSendBar,
+  setReplyOpen,
+  subscribeReplyFold,
 } from '@whombat/client';
 import { upsertMessageEverywhere } from '@whombat/client/query';
 import { useJobAnswers } from '@whombat/client/react';
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { type AccessibilityActionEvent, AccessibilityInfo, Platform, TextInput, View } from 'react-native';
 import { useBurrowBase, useNowLabel } from '../data/BurrowProvider';
 import {
@@ -40,6 +46,7 @@ import { useI18n } from '../i18n';
 import { useOpenUrl } from '../navigation/hooks';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { CardDisclosure } from './cardFrame';
 import { AuthorLine } from './chat';
 import { CouncilFaces } from './councilFaces';
 import { T3Tile } from './handoff';
@@ -112,6 +119,9 @@ export const JobResultMessage = memo(function JobResultMessage({
   const qc = useQueryClient();
   const { lead, rest } = outcomeParts(view.report.outcome);
   const url = view.url;
+  const folds = jobReportFolds(view);
+  const opened = useSyncExternalStore(subscribeReplyFold, () => isReplyOpen(messageId));
+  const folded = folds && !opened;
 
   const submit = async () => {
     const answers = jobAnswersOf(view.points, marks.marks);
@@ -148,73 +158,87 @@ export const JobResultMessage = memo(function JobResultMessage({
       >
         <AuthorLine avatar={<T3Tile size={24} />} name={jobResultWordsHere.author} time={time} />
       </View>
-      <View style={{ gap: 10, marginTop: 2 }}>
-        {lead ? (
-          <RichText
-            text={lead}
-            color={theme.colors.ink}
-            accentColor={theme.colors.brand}
-            codeBackground={theme.colors.sf2}
-            size={17}
-            lh={wholeLines(17)}
-            selectable
+      {folded ? <Facts view={view} folded /> : null}
+      {folded ? null : (
+        <>
+          <View style={{ gap: 10, marginTop: 2 }}>
+            {lead ? (
+              <RichText
+                text={lead}
+                color={theme.colors.ink}
+                accentColor={theme.colors.brand}
+                codeBackground={theme.colors.sf2}
+                size={17}
+                lh={wholeLines(17)}
+                selectable
+              />
+            ) : null}
+            {rest ? <Body text={rest} size={15.5} color={theme.colors.ink} /> : null}
+          </View>
+          {view.report.sections.map((section, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the report's sections are positional
+            <Section key={i}>
+              {section.kind === 'left' ? (
+                <LeftSection
+                  section={section}
+                  view={view}
+                  marks={marks}
+                  setMarks={setMarks}
+                  sending={send.isPending}
+                  onSend={() => void submit()}
+                  after={pendingLine}
+                />
+              ) : (
+                <ReportSection section={section} />
+              )}
+            </Section>
+          ))}
+          {/* Answers sent while the report has no “Left for you” of its own: the line still says T3 Code has them. */}
+          {!hasLeft && pendingLine ? <View style={{ marginTop: 6 }}>{pendingLine}</View> : null}
+          {view.cut ? (
+            url ? (
+              <LinkText label={jobResultWordsHere.facts.rest} onPress={() => openUrl(url)} brand />
+            ) : (
+              <Text size={14} color={theme.colors.mut}>
+                {jobResultWordsHere.facts.rest}
+              </Text>
+            )
+          ) : null}
+          {done ? (
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 6 }}
+              accessibilityLiveRegion="polite"
+              accessible
+              accessibilityLabel={done.text}
+            >
+              {done.tone === 'ok' ? <Check size={14} color={theme.colors.okText} strokeWidth={2.25} /> : null}
+              <Text
+                size={14}
+                color={
+                  done.tone === 'ok'
+                    ? theme.colors.okText
+                    : done.tone === 'bad'
+                      ? theme.colors.bad
+                      : theme.colors.mut
+                }
+                style={{ flexShrink: 1 }}
+              >
+                {done.text}
+              </Text>
+            </View>
+          ) : null}
+          <Facts view={view} />
+        </>
+      )}
+      {folds ? (
+        <View testID="job-result-fold">
+          <CardDisclosure
+            label={opened ? jobResultWordsHere.report.hide : jobResultWordsHere.report.show}
+            open={opened}
+            onPress={() => setReplyOpen(messageId, !opened)}
           />
-        ) : null}
-        {rest ? <Body text={rest} size={15.5} color={theme.colors.ink} /> : null}
-      </View>
-      {view.report.sections.map((section, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: the report's sections are positional
-        <Section key={i}>
-          {section.kind === 'left' ? (
-            <LeftSection
-              section={section}
-              view={view}
-              marks={marks}
-              setMarks={setMarks}
-              sending={send.isPending}
-              onSend={() => void submit()}
-              after={pendingLine}
-            />
-          ) : (
-            <ReportSection section={section} />
-          )}
-        </Section>
-      ))}
-      {/* Answers sent while the report has no “Left for you” of its own: the line still says T3 Code has them. */}
-      {!hasLeft && pendingLine ? <View style={{ marginTop: 6 }}>{pendingLine}</View> : null}
-      {view.cut ? (
-        url ? (
-          <LinkText label={jobResultWordsHere.facts.rest} onPress={() => openUrl(url)} brand />
-        ) : (
-          <Text size={14} color={theme.colors.mut}>
-            {jobResultWordsHere.facts.rest}
-          </Text>
-        )
-      ) : null}
-      {done ? (
-        <View
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 6 }}
-          accessibilityLiveRegion="polite"
-          accessible
-          accessibilityLabel={done.text}
-        >
-          {done.tone === 'ok' ? <Check size={14} color={theme.colors.okText} strokeWidth={2.25} /> : null}
-          <Text
-            size={14}
-            color={
-              done.tone === 'ok'
-                ? theme.colors.okText
-                : done.tone === 'bad'
-                  ? theme.colors.bad
-                  : theme.colors.mut
-            }
-            style={{ flexShrink: 1 }}
-          >
-            {done.text}
-          </Text>
         </View>
       ) : null}
-      <Facts view={view} />
     </View>
   );
 });
@@ -776,18 +800,24 @@ function FactText({ fact }: { fact: JobResultFact }) {
  * The facts in one group that wraps between whole facts (no `·` to start a line), then Technical detail, which unfolds
  * in place, and Open in T3 Code.
  */
-function Facts({ view }: { view: JobResultView }) {
+function Facts({ view, folded = false }: { view: JobResultView; folded?: boolean }) {
   const { rawLocale } = useI18n();
   const jobResultWordsHere = jobResultWords(rawLocale);
   const theme = useTheme();
   const openUrl = useOpenUrl();
   const [open, setOpen] = useState(false);
-  const detail = view.report.detail;
+  // Folded, the technical detail is part of the report it hides, and the facts stand right under T3 Code's name.
+  const detail = folded ? null : view.report.detail;
   const url = view.url;
   const plain = view.facts.filter((f) => !f.url);
+  if (folded && !view.facts.length && !url) return null;
   return (
     <View
-      style={{ marginTop: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.colors.line }}
+      style={
+        folded
+          ? { marginTop: 2 }
+          : { marginTop: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.colors.line }
+      }
       testID="job-result-facts"
     >
       {view.facts.length ? (
