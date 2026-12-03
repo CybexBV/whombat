@@ -26,6 +26,16 @@ export function runOwnerKey(automationId: string | null, sequenceId: HouseSequen
   return automationId ? `aut:${automationId}` : `seq:${sequenceId ?? ''}`;
 }
 
+/** Runs an optional host persistence hook safely, catching both synchronous throws and rejections. */
+export async function safeHostCall(fn: (() => unknown) | undefined): Promise<void> {
+  if (!fn) return;
+  try {
+    await fn();
+  } catch {
+    // Host persistence failures must never block safety shutoffs, startup, or the wake loop.
+  }
+}
+
 export interface ContextOrigin {
   automationId: string | null;
   sequenceId: HouseSequenceId | null;

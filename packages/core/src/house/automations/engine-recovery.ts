@@ -9,7 +9,7 @@ import {
   isHouseActionIdempotent,
   isSirenCapability,
 } from './allowlist.js';
-import { capKey } from './engine-state.js';
+import { capKey, safeHostCall } from './engine-state.js';
 import type {
   HouseAutomationActionContext,
   HouseAutomationExecuteResult,
@@ -26,7 +26,10 @@ import type {
   HouseSequenceId,
 } from './model.js';
 
-/** Restores persisted helper states, settling running timers past `endsAt` to idle without firing late. */
+/**
+ * Restores persisted helper states using newest-wins (`changedAt`), then settles any running
+ * timers past `endsAt` to idle without firing late. Save hook failures never abort startup.
+ */
 export async function restorePersistedHelpers(input: {
   persisted: Readonly<Record<string, HouseHelperState>> | undefined;
   helperDefs: ReadonlyMap<HouseHelperId, HouseHelperDefinition>;
@@ -34,10 +37,18 @@ export async function restorePersistedHelpers(input: {
   host: HouseAutomationHost;
   now: number;
 }): Promise<void> {
-  if (!input.persisted) return;
-  for (const [id, state] of Object.entries(input.persisted)) {
-    const helperId = id as HouseHelperId;
-    if (!input.helperDefs.has(helperId)) continue;
+  if (input.persisted) {
+    for (const [id, state] of Object.entries(input.persisted)) {
+      const helperId = id as HouseHelperId;
+      const def = input.helperDefs.get(helperId);
+      if (!def || def.kind !== state.kind) continue;
+      const existing = input.helperStates.get(helperId);
+      if (existing && state.changedAt <= existing.changedAt) continue;
+      input.helperStates.set(helperId, state);
+    }
+  }
+
+  for (const [helperId, state] of [...input.helperStates]) {
     if (
       state.kind === 'timer' &&
       state.status === 'running' &&
@@ -53,9 +64,7 @@ export async function restorePersistedHelpers(input: {
         changedAt: input.now,
       };
       input.helperStates.set(helperId, settled);
-      await input.host.onHelperChanged?.(helperId, settled, input.now);
-    } else {
-      input.helperStates.set(helperId, state);
+      await safeHostCall(() => input.host.onHelperChanged?.(helperId, settled, input.now));
     }
   }
 }
@@ -90,7 +99,7 @@ export async function recoverInterruptedAction(input: {
   const { pending, now, maxReplayAgeMs, report } = input;
   const tooOld = now - pending.startedAt > maxReplayAgeMs;
   if (!input.isCurrent || tooOld) {
-    await input.host.onPendingActionSettled?.(pending.runId, pending.stepIndex, 'stale');
+    await safeHostCall(() => input.host.onPendingActionSettled?.(pending.runId, pending.stepIndex, 'stale'));
     report.skippedStaleActions.push({ runId: pending.runId, stepIndex: pending.stepIndex });
     input.emitEvent({
       kind: 'action_recovered',
@@ -107,7 +116,9 @@ export async function recoverInterruptedAction(input: {
     isSiren: cap ? isSirenCapability(cap) : false,
   });
   if (!idempotent) {
-    await input.host.onPendingActionSettled?.(pending.runId, pending.stepIndex, 'uncertain');
+    await safeHostCall(() =>
+      input.host.onPendingActionSettled?.(pending.runId, pending.stepIndex, 'uncertain'),
+    );
     report.uncertainActions.push({
       runId: pending.runId,
       stepIndex: pending.stepIndex,
@@ -133,7 +144,7 @@ export async function recoverInterruptedAction(input: {
     input.allowlistCtx,
   );
   if (!allow.allowed) {
-    await input.host.onPendingActionSettled?.(pending.runId, pending.stepIndex, 'failed');
+    await safeHostCall(() => input.host.onPendingActionSettled?.(pending.runId, pending.stepIndex, 'failed'));
     report.uncertainActions.push({
       runId: pending.runId,
       stepIndex: pending.stepIndex,
@@ -171,7 +182,9 @@ export async function recoverInterruptedAction(input: {
   if (res.sourceContextId) {
     input.registerExternalContext(res.sourceContextId, pending.automationId, pending.sequenceId);
   }
-  await input.host.onPendingActionSettled?.(pending.runId, pending.stepIndex, res.outcome);
+  await safeHostCall(() =>
+    input.host.onPendingActionSettled?.(pending.runId, pending.stepIndex, res.outcome),
+  );
   report.replayedActions.push({ runId: pending.runId, stepIndex: pending.stepIndex, outcome: res.outcome });
   input.emitEvent({
     kind: 'action_recovered',

@@ -4,9 +4,9 @@
  * confirmed shutoff or hardware-enforced limits, silences every siren on alarm disarm, and retries
  * failed shutoffs.
  */
-import type { HouseActionCommand } from '../../domain/house.js';
+import type { HouseActionCommand, HouseCapabilityState } from '../../domain/house.js';
 import { isSirenCapability } from './allowlist.js';
-import { capKey } from './engine-state.js';
+import { capKey, safeHostCall } from './engine-state.js';
 import type {
   HouseAutomationActionContext,
   HouseAutomationDeadline,
@@ -133,7 +133,7 @@ export class DeadlineController {
     this.retryAt.delete(k);
 
     if (replaced && replaced.deadline.id !== created.id) {
-      await this.deps.host.onDeadlineCleared?.(replaced.deadline.id, 'replaced');
+      await safeHostCall(() => this.deps.host.onDeadlineCleared?.(replaced.deadline.id, 'replaced'));
     }
     this.deps.rescheduleWakeup();
     return created;
@@ -157,11 +157,11 @@ export class DeadlineController {
     if (outcome === 'failed') {
       this.deadlines.delete(k);
       this.retryAt.delete(k);
-      await this.deps.host.onDeadlineCleared?.(created.id, 'failed_start');
+      await safeHostCall(() => this.deps.host.onDeadlineCleared?.(created.id, 'failed_start'));
     } else if (outcome === 'done' && deviceEnforced) {
       this.deadlines.delete(k);
       this.retryAt.delete(k);
-      await this.deps.host.onDeadlineCleared?.(created.id, 'device_enforced');
+      await safeHostCall(() => this.deps.host.onDeadlineCleared?.(created.id, 'device_enforced'));
     } else if (outcome === 'done') {
       entry.confirmedAt = this.deps.clock.now();
     }
@@ -193,7 +193,7 @@ export class DeadlineController {
     }
     this.deadlines.delete(k);
     this.retryAt.delete(k);
-    await this.deps.host.onDeadlineCleared?.(entry.deadline.id, 'turned_off');
+    await safeHostCall(() => this.deps.host.onDeadlineCleared?.(entry.deadline.id, 'turned_off'));
   }
 
   /** Unconditionally clears any active deadline for a capability (e.g. after an explicit `turn_off` succeeded). */
@@ -207,7 +207,7 @@ export class DeadlineController {
     if (!entry) return;
     this.deadlines.delete(k);
     this.retryAt.delete(k);
-    await this.deps.host.onDeadlineCleared?.(entry.deadline.id, reason);
+    await safeHostCall(() => this.deps.host.onDeadlineCleared?.(entry.deadline.id, reason));
   }
 
   /** Clears a specific deadline by id if it is still the active entry for its capability. */
@@ -216,7 +216,7 @@ export class DeadlineController {
       if (entry.deadline.id !== deadlineId) continue;
       this.deadlines.delete(k);
       this.retryAt.delete(k);
-      await this.deps.host.onDeadlineCleared?.(deadlineId, reason);
+      await safeHostCall(() => this.deps.host.onDeadlineCleared?.(deadlineId, reason));
       return;
     }
   }
@@ -226,6 +226,52 @@ export class DeadlineController {
       if (entry.deadline.kind === 'siren') return true;
     }
     return false;
+  }
+
+  /**
+   * Startup reconciliation when the alarm is not armed and firing: switches off every siren that
+   * has a saved deadline OR is currently reported `on` (including hardware-timed sirens).
+   */
+  async shutOffActiveOrOnSirens(
+    reason: 'alarm_disarmed' | 'alarm_stopped',
+    capabilities: ReadonlyMap<string, HouseAutomationCapabilityInfo>,
+    capabilityStates: ReadonlyMap<string, HouseCapabilityState>,
+  ): Promise<void> {
+    const handled = new Set<string>();
+    const activeSirens = [...this.deadlines.values()]
+      .map((entry) => entry.deadline)
+      .filter((d) => d.kind === 'siren');
+
+    for (const dl of activeSirens) {
+      handled.add(capKey(dl.deviceId, dl.capabilityId));
+      await this.enforce(dl, reason);
+    }
+
+    for (const [k, cap] of capabilities) {
+      if (handled.has(k) || cap.readOnly || !isSirenCapability(cap)) continue;
+      const st = capabilityStates.get(k);
+      if (!st?.available || st.on !== true) continue;
+      const contextId = this.deps.registerContext(null);
+      const res = await this.deps.safeExecuteCapability({
+        deviceId: cap.deviceId,
+        capabilityId: cap.capabilityId,
+        command: { kind: 'turn_off' },
+        context: {
+          contextId,
+          automationId: null,
+          sequenceId: null,
+          runId: `siren_shutoff_${cap.capabilityId}`,
+          revision: 0,
+          stepIndex: -1,
+          deadlineAt: null,
+          durationSeconds: null,
+          isDeadlineShutoff: true,
+        },
+      });
+      if (res.sourceContextId) {
+        this.deps.registerExternalContext(res.sourceContextId, null);
+      }
+    }
   }
 
   /**
@@ -327,7 +373,7 @@ export class DeadlineController {
         if (this.deadlines.get(k)?.deadline.id === dl.id) {
           this.deadlines.delete(k);
           this.retryAt.delete(k);
-          await this.deps.host.onDeadlineCleared?.(dl.id, reason);
+          await safeHostCall(() => this.deps.host.onDeadlineCleared?.(dl.id, reason));
         }
         return true;
       }
