@@ -123,6 +123,38 @@ describe('one receipt, one payment', () => {
     expect((await proposal(out.proposal.id)).status).toBe('draft');
   });
 
+  it('keeps a line for the receipt added to it while its payment waits, against a second file and a retype', async () => {
+    const line = await seedBankLine(-5000, '2026-03-09');
+    const other = await seedBankLine(-5000, '2026-03-09');
+    // A receipt in pounds waits for its rate: no payment yet, but the line is the receipt's from now on.
+    const pounds = typed({
+      shop: 'Shop Example Ltd',
+      total: 4200,
+      currency: 'GBP',
+      abroad: true,
+      vat: { kind: 'none' },
+    });
+    const first = await typeReceipt(pounds, { bankLineId: line, expectedDraft: null });
+    expect(first.payment).toBeNull();
+    expect(first.dossier.receipt).toMatchObject({ bankLineId: line });
+
+    const second = await typeRaw(typed({ total: 5000 }), { bankLineId: line, expectedDraft: null });
+    expect(second.statusCode).toBe(409);
+    expect(second.json().error.details).toMatchObject({ reason: 'line_has_receipt' });
+    expect(await paymentsOn(line)).toHaveLength(0);
+
+    // Typed again from another line, the receipt stays with the line it was added to.
+    const moved = await typeRaw(pounds, {
+      dossierId: first.dossier.id,
+      expectedVersion: first.dossier.version,
+      bankLineId: other,
+      expectedDraft: null,
+    });
+    expect(moved.statusCode).toBe(409);
+    expect(moved.json().error.details).toMatchObject({ reason: 'receipt_on_other_line' });
+    expect((await dossier(first.dossier.id))?.receipt).toMatchObject({ bankLineId: line });
+  });
+
   it('types a receipt the owner added on its own dossier while nobody typed it yet', async () => {
     const documentId = await uploadReceipt('bon-twee.jpg', jpeg());
     const out = await typeReceipt(
@@ -296,6 +328,47 @@ describe('a receipt’s fields', () => {
     expect(out.dossier.receipt.checks).toContain('over_100');
   });
 
+  it('asks the printed currency of a receipt nobody read, a photo or a bank line’s PDF', async () => {
+    // A photo: nothing was read, so nothing is guessed.
+    const photo = await typeRaw({ ...typed(), currency: undefined });
+    expect(photo.statusCode).toBe(400);
+    expect(photo.json().error.details).toMatchObject({ reason: 'currency_needed' });
+    // A PDF added on a bank line and typed before Finance read it: the line's euros don't decide the receipt's.
+    const lineId = await seedBankLine(-1210, '2026-03-12');
+    const documentId = await photoDocument('application/pdf');
+    const receipt = typed({
+      date: '2026-03-12',
+      total: 1210,
+      vat: { kind: 'amounts', parts: [{ rate: '21', vat: 210 }] },
+    });
+    const unsure = await typeRaw(
+      { ...receipt, currency: undefined },
+      { documentId, bankLineId: lineId, expectedDraft: null },
+    );
+    expect(unsure.statusCode).toBe(400);
+    expect(unsure.json().error.details).toMatchObject({ reason: 'currency_needed' });
+    expect(await paymentsOn(lineId)).toHaveLength(0);
+    const out = await typeReceipt(receipt, { documentId, bankLineId: lineId, expectedDraft: null });
+    expect(out.dossier.fields.currency).toBe('EUR');
+    expect(out.payment).toMatchObject({ bankLineId: lineId });
+  });
+
+  it('keeps a yen receipt in whole yen, and waits for its rate', async () => {
+    const out = await typeReceipt(
+      typed({
+        shop: 'Shop Example Tokyo',
+        date: '2026-03-13',
+        total: 5500,
+        currency: 'JPY',
+        abroad: true,
+        vat: { kind: 'none' },
+      }),
+    );
+    expect(out.dossier.fields).toMatchObject({ currency: 'JPY', totalGross: 5500 });
+    expect(out.dossier.receipt).toMatchObject({ total: 5500, currency: 'JPY', deductible: false });
+    expect(out.proposal).toBeNull();
+  });
+
   it('keeps a receipt’s own currency and drafts it at the owner’s rate', async () => {
     const dossierId = await readReceipt({
       issueDate: '2026-03-19',
@@ -308,7 +381,8 @@ describe('a receipt’s fields', () => {
     });
     const read = await dossier(dossierId);
     const out = await typeReceipt(
-      typed({ shop: 'Shop Example Ltd', date: '2026-03-19', total: 5000, abroad: true }),
+      // Left out: the currency reading found on the receipt.
+      typed({ shop: 'Shop Example Ltd', date: '2026-03-19', total: 5000, abroad: true, currency: undefined }),
       {
         dossierId,
         expectedVersion: read?.version,

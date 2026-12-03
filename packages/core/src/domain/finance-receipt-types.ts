@@ -46,13 +46,18 @@ export const ReceiptVat = z.discriminatedUnion('kind', [
 export type ReceiptVat = z.infer<typeof ReceiptVat>;
 
 /**
- * What the owner types from a receipt (`finance.receiptType`). Amounts in the receipt's currency: the books' own, or the
- * one reading found on its document (booked with its rate as any document in another currency).
+ * What the owner types from a receipt (`finance.receiptType`). Amounts in the receipt's currency, in its own minor units
+ * (none for yen, three for dinars); a currency other than the books' is booked with its rate as any such document.
  */
 export const FinanceReceiptTyped = z.object({
   /** The shop's name as printed: its supplier is found or made by it. */
   shop: z.string().trim().min(1).max(200),
   date: FinanceDate,
+  /**
+   * The currency the receipt is printed in, as the owner confirmed or picked it. Left out, the one Finance read on its
+   * document; with neither, the receipt is refused (`currency_needed`): a currency is never guessed.
+   */
+  currency: CurrencyCode.optional(),
   /** What it comes to, VAT included. */
   total: MinorAmount.min(1),
   vat: ReceiptVat,
