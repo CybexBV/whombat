@@ -392,6 +392,30 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
 
   switch (action.kind) {
     case 'toggle': {
+      if (domain === 'media_player') {
+        if (!state) throw houseConflict('unknown_state', `${name} isn’t answering Home Assistant just now.`);
+        const features = num(attrs.supported_features) ?? 0;
+        if (state.s === 'playing') {
+          if (!(features & 1)) throw houseBadRequest('unsupported', `${name} can’t be paused.`);
+          return {
+            domain: 'media_player',
+            service: 'media_pause',
+            data: baseData,
+            message: `Paused ${name}.`,
+            title: `Paused ${name}`,
+            everyday: true,
+          };
+        }
+        if (!(features & 16384)) throw houseBadRequest('unsupported', `${name} can’t be played.`);
+        return {
+          domain: 'media_player',
+          service: 'media_play',
+          data: baseData,
+          message: `Playing ${name}.`,
+          title: `Played ${name}`,
+          everyday: true,
+        };
+      }
       if (!SWITCH_DOMAINS.has(domain)) throw houseBadRequest('unsupported', `${name} can’t be toggled.`);
       if (!state) throw houseConflict('unknown_state', `${name} isn’t answering Home Assistant just now.`);
       const on = state.s !== 'on';
@@ -638,6 +662,70 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         };
       }
       throw houseBadRequest('unsupported', `${name} does not accept that value.`);
+    }
+    case 'set_media': {
+      if (domain !== 'media_player') {
+        throw houseBadRequest('unsupported', `${name} is not a media player.`);
+      }
+      if ((action.volume !== undefined) === (action.command !== undefined)) {
+        throw houseBadRequest('unsupported', `Say one thing to do with ${name}.`);
+      }
+      const features = num(attrs.supported_features) ?? 0;
+      if (action.volume !== undefined) {
+        if (!(features & 4)) throw houseBadRequest('unsupported', `${name} can’t set volume.`);
+        if (!Number.isFinite(action.volume) || action.volume < 0 || action.volume > 100) {
+          throw houseBadRequest('out_of_range', 'Choose a volume from 0 to 100.');
+        }
+        const pct = Math.round(action.volume);
+        return {
+          domain: 'media_player',
+          service: 'volume_set',
+          data: { ...baseData, volume_level: pct / 100 },
+          message: `Set ${name} volume to ${pct}%.`,
+          title: `Set ${name} volume to ${pct}%`,
+          everyday: true,
+        };
+      }
+      if (action.command === 'mute' || action.command === 'unmute') {
+        if (!(features & 8)) throw houseBadRequest('unsupported', `${name} can’t be muted.`);
+        const isMuted = action.command === 'mute';
+        return {
+          domain: 'media_player',
+          service: 'volume_mute',
+          data: { ...baseData, is_volume_muted: isMuted },
+          message: `${isMuted ? 'Muted' : 'Unmuted'} ${name}.`,
+          title: `${isMuted ? 'Muted' : 'Unmuted'} ${name}`,
+          everyday: true,
+        };
+      }
+      const cmdMap = {
+        play: { service: 'media_play', bit: 16384, doing: 'Playing', done: 'Played' },
+        pause: { service: 'media_pause', bit: 1, doing: 'Paused', done: 'Paused' },
+        next: {
+          service: 'media_next_track',
+          bit: 32,
+          doing: 'Skipped to next track on',
+          done: 'Next track on',
+        },
+        previous: {
+          service: 'media_previous_track',
+          bit: 16,
+          doing: 'Went to previous track on',
+          done: 'Previous track on',
+        },
+      } as const;
+      const spec = action.command ? cmdMap[action.command] : undefined;
+      if (!spec || !(features & spec.bit)) {
+        throw houseBadRequest('unsupported', `${name} can’t do that.`);
+      }
+      return {
+        domain: 'media_player',
+        service: spec.service,
+        data: baseData,
+        message: `${spec.doing} ${name}.`,
+        title: `${spec.done} ${name}`,
+        everyday: true,
+      };
     }
   }
 }

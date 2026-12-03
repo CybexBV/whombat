@@ -471,7 +471,10 @@ export const HouseCapabilityState = z.object({
   energyKwh: z.number().nullable().optional(),
   direction: HouseEnergyDirection.nullable().optional(),
   mediaTitle: z.string().max(160).nullable().optional(),
+  mediaArtist: z.string().max(160).nullable().optional(),
   mediaState: z.string().max(40).nullable().optional(),
+  volume: z.number().min(0).max(100).nullable().optional(),
+  muted: z.boolean().nullable().optional(),
   /** When a button capability was last pressed (structured timestamp, never raw text). */
   lastPressedAt: Timestamp.nullable().optional(),
   cause: HouseCause.nullable().optional(),
@@ -770,6 +773,15 @@ export const HouseEverydayAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('press') }),
   z.object({ kind: z.literal('activate_scene') }),
   z.object({ kind: z.literal('set_value'), value: z.union([z.number(), z.string().max(200)]) }),
+  z
+    .object({
+      kind: z.literal('set_media'),
+      command: z.enum(['play', 'pause', 'next', 'previous', 'mute', 'unmute']).optional(),
+      volume: z.number().min(0).max(100).optional(),
+    })
+    .refine((v) => (v.command !== undefined) !== (v.volume !== undefined), {
+      message: 'Provide either command or volume.',
+    }),
 ]);
 export type HouseEverydayAction = z.infer<typeof HouseEverydayAction>;
 
