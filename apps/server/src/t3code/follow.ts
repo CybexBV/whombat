@@ -55,6 +55,7 @@ import {
   delegations,
   delegationTasks,
   dispatches,
+  type T3WatchFinish,
   type T3WatchRow,
   t3WatchColumns,
   t3Watches,
@@ -382,6 +383,58 @@ export interface T3Moved {
   later: boolean;
 }
 
+/**
+ * A job's finish line moved after its run ended (`finish.ts`): works on an `idle` watch too, keeps the watch's state
+ * and run `seenKey` intact so quiet settling still knows the run that ended, holds while a turn is busy there or an
+ * earlier non-finish wake on this watch is still queued, and records `finish.told` so each state wakes the agent once.
+ */
+async function applyFinishMove(
+  tx: Tx,
+  ctx: ApplyContext,
+  input: { connectionId: string; threadId: string; update: T3ThreadUpdate },
+): Promise<T3Moved> {
+  const finish = input.update.finish;
+  if (!finish) return { dispatchId: null, later: false };
+  const [row] = await tx
+    .select(t3WatchColumns)
+    .from(t3Watches)
+    .where(
+      and(theWatch(ctx.burrow.id, input.connectionId, input.threadId), eq(t3Watches.agentId, ctx.actor.id)),
+    );
+  if (!row?.wakes || !row.runEndedAt || row.goAheadSince) return { dispatchId: null, later: false };
+  if (row.finish?.told === finish.state) return { dispatchId: null, later: false };
+  if (await busyThere(tx, row)) return { dispatchId: null, later: true };
+  // Never overwrite a queued wake on this watch before its turn has run (different watches still coalesce via wakeFor).
+  if (row.dispatchId) {
+    const [pending] = await tx
+      .select({ id: dispatches.id })
+      .from(dispatches)
+      .where(and(eq(dispatches.id, row.dispatchId), eq(dispatches.state, 'queued')))
+      .limit(1);
+    if (pending) return { dispatchId: null, later: true };
+  }
+  const dispatchId = await wakeFor(ctx, row);
+  const commit = finish.commit ?? row.finish?.commit;
+  const nextFinish: T3WatchFinish = {
+    ...(row.finish?.landedAt ? { landedAt: row.finish.landedAt } : {}),
+    state: finish.state,
+    ...(commit ? { commit } : {}),
+    ...(finish.until ? { until: finish.until } : {}),
+    checkedAt: row.finish?.checkedAt ?? ctx.at,
+    told: finish.state,
+  };
+  await tx
+    .update(t3Watches)
+    .set({
+      told: { ...input.update, reported: false },
+      title: input.update.title,
+      ...(dispatchId ? { dispatchId } : {}),
+      finish: nextFinish,
+    })
+    .where(theWatch(ctx.burrow.id, row.connectionId, row.threadId));
+  return { dispatchId, later: false };
+}
+
 export const t3ThreadMoved = defineCommand({
   name: 't3code.thread_moved',
   schema: z.object({
@@ -401,6 +454,7 @@ export const t3ThreadMoved = defineCommand({
       .default(null),
   }),
   async apply(tx, ctx, input): Promise<T3Moved> {
+    if (input.update.event === 'finish') return applyFinishMove(tx, ctx, input);
     const [row] = await tx
       .select(t3WatchColumns)
       .from(t3Watches)
