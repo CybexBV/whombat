@@ -240,30 +240,88 @@ describe('accounts, days and the own-money question', () => {
     // February is missing: a February receipt isn't covered, a January one only to the end of January.
     expect(coveredFrom([jan, mar], '2027-02-10')).toBeNull();
     expect(coveredFrom([jan, mar], '2027-01-10')).toBe('2027-01-31');
-    const open = (ranges: (typeof jan)[]) => ({ ranges, closedAfter: null });
-    expect(statementsCover([open([jan, feb, mar]), open([jan, feb])], '2027-01-10')).toBe('2027-02-28');
+    const open = (ranges: (typeof jan)[], openedFrom: string | null = null) => ({
+      ranges,
+      openedFrom,
+      closedAfter: null,
+    });
+    const upTo = (through: string) => ({ through, unbounded: false });
+    expect(statementsCover([open([jan, feb, mar]), open([jan, feb])], '2027-01-10')).toEqual(
+      upTo('2027-02-28'),
+    );
     expect(statementsCover([open([jan, feb, mar]), open([mar])], '2027-01-10')).toBeNull();
     expect(statementsCover([open([])], '2027-01-10')).toBeNull();
     // An account closed at the end of January holds nothing back after it.
-    const closed = { ranges: [jan], closedAfter: '2027-01-31' };
-    expect(statementsCover([open([jan, feb, mar]), closed], '2027-01-10')).toBe('2027-03-31');
-    expect(statementsCover([open([jan, feb, mar]), closed], '2027-02-10')).toBe('2027-03-31');
+    const closed = { ranges: [jan], openedFrom: null, closedAfter: '2027-01-31' };
+    expect(statementsCover([open([jan, feb, mar]), closed], '2027-01-10')).toEqual(upTo('2027-03-31'));
+    expect(statementsCover([open([jan, feb, mar]), closed], '2027-02-10')).toEqual(upTo('2027-03-31'));
+  });
+
+  it('counts an account only from the day it opened', () => {
+    const aug = { from: '2027-08-01', to: '2027-08-31' };
+    const sep = { from: '2027-09-01', to: '2027-09-30' };
+    const oct = { from: '2027-10-01', to: '2027-10-31' };
+    const first = { ranges: [aug, sep, oct], openedFrom: null, closedAfter: null };
+    // A second account opened in September holds nothing back for an August receipt, and counts from its first day.
+    const second = { ranges: [sep], openedFrom: '2027-09-01', closedAfter: null };
+    expect(statementsCover([first, second], '2027-08-10')).toEqual({
+      through: '2027-09-30',
+      unbounded: false,
+    });
+    // One whose statements don't reach its first day covers nothing from then on.
+    const late = { ranges: [oct], openedFrom: '2027-09-01', closedAfter: null };
+    expect(statementsCover([first, late], '2027-08-10')).toEqual({ through: '2027-08-31', unbounded: false });
+    // An account whose opening day isn't known holds the day back as before.
+    expect(statementsCover([first, { ...second, openedFrom: null }], '2027-08-10')).toBeNull();
+  });
+
+  it('covers every later day once every account closed with its statements, with a real day to put off from', () => {
+    const jan = { from: '2027-01-01', to: '2027-01-31' };
+    const closed = { ranges: [jan], openedFrom: null, closedAfter: '2027-01-31' };
+    const coverage = statementsCover([closed], '2027-01-28');
+    expect(coverage).toEqual({ through: '2027-01-31', unbounded: true });
+    const receipt = { documentKind: 'receipt' as const, documentDate: '2027-01-28', dueDate: null };
+    expect(itemAsksNow(receipt, coverage, null, '2027-02-10')).toBe(true);
+    // *Later* puts it off to a real day past what the statements reach; no statement comes any more, so that day
+    // brings it back.
+    const until = itemLaterUntil({ ...receipt, covered: coverage?.through ?? '' });
+    expect(until).toBe('2027-03-03');
+    expect(itemAsksNow(receipt, coverage, until, '2027-03-02')).toBe(false);
+    expect(itemAsksNow(receipt, coverage, until, '2027-03-03')).toBe(true);
+    const invoice = {
+      documentKind: 'purchase_invoice' as const,
+      documentDate: '2027-01-10',
+      dueDate: '2027-02-09',
+    };
+    expect(itemLaterUntil({ ...invoice, covered: coverage?.through ?? '' })).toBe('2027-02-14');
+    const newAccount = {
+      ranges: [{ from: '2027-02-01', to: '2027-03-31' }],
+      openedFrom: '2027-02-01',
+      closedAfter: null,
+    };
+    expect(statementsCover([closed, newAccount], '2027-01-28')).toEqual({
+      through: '2027-03-31',
+      unbounded: false,
+    });
   });
 
   it('asks once statements cover the day, and again after a put-off', () => {
     const receipt = { documentKind: 'receipt' as const, documentDate: '2027-03-04', dueDate: null };
+    const cover = (through: string) => ({ through, unbounded: false });
     expect(itemAskDay(receipt)).toBe('2027-03-07');
-    expect(itemAsksNow(receipt, '2027-03-06', null)).toBe(false);
-    expect(itemAsksNow(receipt, '2027-03-07', null)).toBe(true);
-    expect(itemAsksNow(receipt, null, null)).toBe(false);
+    expect(itemAsksNow(receipt, cover('2027-03-06'), null, '2027-12-31')).toBe(false);
+    expect(itemAsksNow(receipt, cover('2027-03-07'), null, '2027-12-31')).toBe(true);
+    expect(itemAsksNow(receipt, null, null, '2027-12-31')).toBe(false);
     const until = itemLaterUntil({ ...receipt, covered: '2027-03-10' });
     expect(until).toBe('2027-05-03');
-    expect(itemAsksNow(receipt, '2027-04-30', until)).toBe(false);
-    expect(itemAsksNow(receipt, '2027-05-03', until)).toBe(true);
+    expect(itemAsksNow(receipt, cover('2027-04-30'), until, '2027-12-31')).toBe(false);
+    expect(itemAsksNow(receipt, cover('2027-05-03'), until, '2027-12-31')).toBe(true);
     // Statements imported per quarter already reach past the card's month: *Later* still puts it off.
     const quarterly = itemLaterUntil({ ...receipt, documentDate: '2027-01-10', covered: '2027-03-31' });
     expect(quarterly).toBe('2027-04-01');
-    expect(itemAsksNow({ ...receipt, documentDate: '2027-01-10' }, '2027-03-31', quarterly)).toBe(false);
+    expect(
+      itemAsksNow({ ...receipt, documentDate: '2027-01-10' }, cover('2027-03-31'), quarterly, '2027-12-31'),
+    ).toBe(false);
     const invoice = { documentKind: 'purchase_invoice' as const, documentDate: '2027-03-04', dueDate: null };
     expect(itemAskDay(invoice)).toBe('2027-04-03');
     expect(itemLaterUntil({ ...invoice, covered: '2027-04-05' })).toBe('2027-04-19');

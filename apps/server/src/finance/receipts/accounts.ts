@@ -19,6 +19,7 @@ import { uniqueOpenRoleAccount } from '../booking/answers';
 import type { BookingChart } from '../booking/facts';
 import { recordChartChange } from '../commands/settings';
 import { financeError, publishFinanceChanged } from '../module';
+import { receiptRefusal } from './refusals';
 
 type ChartAccount = BookingChart['accounts'][number];
 
@@ -209,11 +210,7 @@ export async function cashAccount(
   const held = uniqueOpenRoleAccount(chart.accounts, 'cash', day);
   if (held) return { account: held as ChartAccount, added: false };
   if (chart.accounts.some((a) => a.role === 'cash'))
-    throw financeError(
-      'proposal_problems',
-      'This business has no single cash box open on that day. Set it in the chart first.',
-      { problems: [], missing: ['role:cash'] },
-    );
+    throw receiptRefusal('cash_box_closed', { problems: [], missing: ['role:cash'] });
   if (!(await ctx.services.newerAutomations.financeReceiptsReady()))
     throw financeError('not_built', 'Paying from the cash box comes with the next update of this Whombat.');
   const open = (a: ChartAccount) =>
