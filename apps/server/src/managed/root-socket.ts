@@ -20,6 +20,7 @@
  *                                               lines, booked, and paid before their invoice was booked; never an
  *                                               amount, a name, an IBAN or a credential; and whether the box is in
  *                                               its pilot; `?burrowId=` when the box has several
+ *   GET  /finance/bank-links/pilot              whether the box is in the bank link's pilot: `{on}`; `?burrowId=`
  *   POST /finance/bank-links/pilot              `{on: true|false}`: put the box in the bank link's pilot (Settings
  *                                               then offers a new link) or take it out, as the owner; `?burrowId=`
  *

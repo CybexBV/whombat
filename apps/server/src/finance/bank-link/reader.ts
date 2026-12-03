@@ -453,7 +453,8 @@ export class FinanceBankLinkReader {
             ...read,
             outcome: { status: 'current', behind: null, ...(through !== undefined ? { through } : {}) },
           };
-    if (!booked.complete) return behind('unreadable');
+    // More lines than the box reads: statement files fill its days, and it says so rather than that a line is odd.
+    if (!booked.complete) return behind(booked.tooLong ? 'too_many' : 'unreadable');
     if (moved(booked) || moved(pending)) return settledOr(undefined);
     const transactions = booked.pages.flatMap((p) => p.page.transactions);
     const pendingLines =

@@ -33,7 +33,7 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 /** How long one call may take. */
 const CALL_MS = 30_000;
-/** The most pages one list is read to (100 lines each). */
+/** The most pages one list is read to (100 lines each): a longer one is `tooLong`. */
 const PAGES_MAX = 200;
 const PAGE = 100;
 
@@ -92,6 +92,13 @@ export interface PontoPage {
   page: PontoTransactionPage;
 }
 
+/** A list of lines as read: its pages, whether it is whole, and whether it went on past what the box reads. */
+export interface PontoList {
+  pages: PontoPage[];
+  complete: boolean;
+  tooLong: boolean;
+}
+
 /** Reads one link's accounts and lines with a token. */
 export class PontoReader {
   constructor(
@@ -146,10 +153,10 @@ export class PontoReader {
 
   /**
    * Every booked line of an account, page after page to the last: Ponto doesn't say in which order it lists them, so
-   * no page can tell that the rest are older. `complete` is false when the list was longer than the box reads, or a
-   * page held an entry Whombat can't name.
+   * no page can tell that the rest are older. `complete` is false when the list was longer than the box reads
+   * (`tooLong`), or a page held an entry Whombat can't name.
    */
-  transactions(id: string): Promise<{ pages: PontoPage[]; complete: boolean }> {
+  transactions(id: string): Promise<PontoList> {
     return this.list(
       `${this.base}/accounts/${encodeURIComponent(id)}/transactions?page[limit]=${PAGE}`,
       'booked',
@@ -157,17 +164,14 @@ export class PontoReader {
   }
 
   /** An account's lines not booked yet: only their sum is weighed, and only for a bank whose balance counts them. */
-  pending(id: string): Promise<{ pages: PontoPage[]; complete: boolean }> {
+  pending(id: string): Promise<PontoList> {
     return this.list(
       `${this.base}/accounts/${encodeURIComponent(id)}/pending-transactions?page[limit]=${PAGE}`,
       'pending',
     );
   }
 
-  private async list(
-    first: string,
-    kind: 'booked' | 'pending',
-  ): Promise<{ pages: PontoPage[]; complete: boolean }> {
+  private async list(first: string, kind: 'booked' | 'pending'): Promise<PontoList> {
     const pages: PontoPage[] = [];
     let url: string | null = first;
     for (let n = 0; url && n < PAGES_MAX; n++) {
@@ -177,6 +181,10 @@ export class PontoReader {
       pages.push({ raw, page });
       url = page.next;
     }
-    return { pages, complete: url === null && pages.every((p) => p.page.nameless === 0) };
+    return {
+      pages,
+      complete: url === null && pages.every((p) => p.page.nameless === 0),
+      tooLong: url !== null,
+    };
   }
 }

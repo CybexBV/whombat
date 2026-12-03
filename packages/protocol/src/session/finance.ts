@@ -88,6 +88,7 @@ export const FINANCE_EXPORT_READ_OPS = [
   'finance.mailSourcesList',
   'finance.mailSourcesFolders',
   'finance.mailSourcesTrialGet',
+  'finance.bankLinks',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Whether an op is one of Finance's. */

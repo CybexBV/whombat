@@ -79,7 +79,10 @@ export async function bankLinkRootAnswer(
   const parsed = method === 'POST' ? PilotBody.safeParse(body) : null;
   if (parsed && !parsed.success) return problem(400, 'bad_request', 'Send {"on": true} or {"on": false}.');
   const burrowId = await burrowOf();
-  if (!parsed) return { status: 200, body: { on: await bankLinkPilot(services.db, burrowId) } };
+  if (!parsed) {
+    services.log.info({}, 'root socket: read the bank link’s pilot switch');
+    return { status: 200, body: { on: await bankLinkPilot(services.db, burrowId) } };
+  }
   const owner = await thePerson(services.db, burrowId);
   if (!owner) return problem(404, 'not_found', 'This burrow has no owner.');
   const res = await services.pipeline.commit(financeBankLinkPilot, parsed.data, {

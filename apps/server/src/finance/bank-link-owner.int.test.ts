@@ -16,6 +16,7 @@ import { sendMessage } from '../commands/messages';
 import {
   approvals,
   financeBankLines,
+  financeBankLinks,
   financeCounterparties,
   financePeriods,
   financeProposals,
@@ -27,6 +28,8 @@ import type { Services } from '../services';
 import { AS_OWNER, bankLinkWorld, camt, entry, line } from '../test/bank-link';
 import { useTestServer } from '../test/harness';
 import { agentTokenFor, sessionFor } from '../test/tokens';
+import { financeBankLinkSave } from './bank-link/commands';
+import { sealCredentials } from './bank-link/provider';
 import { financeBankLinkReaderFor } from './bank-link/reader';
 import { financeApproveProposal, financeCreateProposal } from './commands/booking';
 import { financeImportChunk, financeRunImport } from './commands/imports';
@@ -477,6 +480,37 @@ describe('the bank link for the owner', () => {
     const events = await published(() => round(at('2026-12-01T16:00:00.000Z')));
     expect(bankChanged(events)).toBe(true);
     expect(events.some((e) => e.type === 'home.changed')).toBe(true);
+  });
+
+  it('tells open screens when a quiet day moves an account on, and forgets an old problem with new credentials', async () => {
+    const s = await w.setup('Link quiet');
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    // Ponto fetched again with no new line: the account's last day moves on, with nothing stored.
+    s.account.synchronizedAt = '2026-12-01T07:31:00.000Z';
+    expect(bankChanged(await published(() => w.read(s, '2026-12-01T09:00:00.000Z')))).toBe(true);
+    expect(await w.accountOf(s, '2026-12-01T09:00:00.000Z')).toMatchObject({ through: '2026-11-26' });
+
+    // Ponto refuses the secret; a new one starts the link afresh, without the old problem's time.
+    s.ponto.clients.delete(s.clientId);
+    expect(await w.read(s, '2026-12-01T10:00:00.000Z')).toMatchObject({ problem: 'refused' });
+    const credentials = { clientId: s.clientId, clientSecret: 'secret-renewed' };
+    const saved = await t.services.pipeline.commit(
+      financeBankLinkSave,
+      {
+        linkId: s.linkId,
+        provider: 'ponto',
+        ...sealCredentials(t.services, s.linkId, credentials),
+        clientIdEnd: s.clientId.slice(-4),
+        replace: true,
+      },
+      AS_OWNER,
+    );
+    expect(saved.status).toBe('ok');
+    const [row] = await t.services.db
+      .select()
+      .from(financeBankLinks)
+      .where(eq(financeBankLinks.id, s.linkId));
+    expect(row).toMatchObject({ problem: null, problemSince: null });
   });
 
   it('weighs a file again under the lock when the link stored the day after it while the file was being imported', async () => {

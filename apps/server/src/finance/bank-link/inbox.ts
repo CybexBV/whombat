@@ -67,13 +67,18 @@ export function bankLinkGroups(
           });
         const ended = own.filter((a) => a.consent === 'ended');
         const ending = own.filter((a) => a.consent === 'ending');
+        // Since the first of them ended.
+        const endedFirst = ended
+          .map((a) => endedOn(a, now))
+          .filter((d): d is string => d !== null)
+          .sort()[0];
         if (ended.length > 0)
           offer({
             adminId,
             business,
             reason: 'ended',
             count: 1,
-            since: at(...ended.map((a) => endedOn(a, now)), ended[0]?.behindSince, link.lastReadAt),
+            since: at(endedFirst, ended[0]?.behindSince, link.lastReadAt),
           });
         const behind = behindTooLong(own, now);
         if (behind.length > 0)

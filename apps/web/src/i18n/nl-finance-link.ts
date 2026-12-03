@@ -47,6 +47,7 @@ export const NL_FINANCE_LINK = {
   'fin.link.why.stalled':
     'Whombat kan de regels van deze rekening al meer dan twee dagen niet met de bank controleren.',
   'fin.link.why.gone': 'Ponto geeft deze rekening niet meer.',
+  'fin.link.why.too_many': 'Ponto heeft meer dan 20.000 regels voor deze rekening, meer dan Whombat leest.',
   'fin.link.why.unfinished':
     'Het laatste afschrift dat ervoor is geïmporteerd, is nog niet klaar. Daarna gaat de koppeling verder.',
   'fin.link.why.partial':
@@ -121,7 +122,7 @@ export const NL_FINANCE_LINK = {
   'fin.bank.linkBehind': 'Bankkoppeling loopt achter',
   // Instellingen → Financiën → Maanden
   'fin.set.closeLinkBehind':
-    'De bankkoppeling heeft nog niet elke regel van {month} binnengebracht. Regels die later binnenkomen, kunnen niet in een afgesloten maand.',
+    'De bankkoppeling heeft nog niet elke regel van {month} binnengebracht. Regels die later binnenkomen, worden bewaard, maar kun je niet boeken in een afgesloten maand.',
   'fin.set.closeLinkWait': 'Wachten',
   'fin.set.closeLinkAnyway': 'Toch afsluiten',
 } as const satisfies Record<keyof typeof EN_FINANCE_LINK, MessageEntry>;

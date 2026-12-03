@@ -42,6 +42,7 @@ export const EN_FINANCE_LINK = {
   'fin.link.why.stalled':
     'Whombat hasn’t been able to check this account’s lines with the bank for over two days.',
   'fin.link.why.gone': 'Ponto doesn’t give this account any more.',
+  'fin.link.why.too_many': 'Ponto holds more than 20,000 lines for this account, more than Whombat reads.',
   'fin.link.why.unfinished':
     'The last statement imported for it hasn’t finished. Once it has, the link carries on after it.',
   'fin.link.why.partial':
@@ -113,7 +114,7 @@ export const EN_FINANCE_LINK = {
   'fin.bank.linkBehind': 'Bank link behind',
   // Settings → Finance → Months
   'fin.set.closeLinkBehind':
-    'The bank link hasn’t brought in every line of {month} yet. Lines it brings in later can’t go in a closed month.',
+    'The bank link hasn’t brought in every line of {month} yet. Lines it brings in later are kept, but can’t be booked in a closed month.',
   'fin.set.closeLinkWait': 'Wait',
   'fin.set.closeLinkAnyway': 'Close anyway',
 } as const;

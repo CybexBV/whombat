@@ -811,6 +811,7 @@ export const financeBankLinkAccounts = pgTable(
       | 'unfinished'
       | 'partial'
       | 'stalled'
+      | 'too_many'
     >(),
     behindSince: ts('behind_since'),
     /** The last settled day read: its lines up to this day are in the books. */

@@ -24,9 +24,9 @@ import { useTestServer } from '../test/harness';
 import { financeArchive } from './archive';
 import { statementFingerprint } from './bank/camt';
 import { readBankLinkFile } from './bank-link/envelope';
-import { bankLinkView } from './bank-link/views';
 import { setBankLinkReach } from './bank-link/provider';
 import { FinanceBankLinkReader } from './bank-link/reader';
+import { bankLinkView } from './bank-link/views';
 
 const t = useTestServer({ seed: true, app: true });
 const w = bankLinkWorld(t);
@@ -364,11 +364,17 @@ describe('the bank link', () => {
   });
 
   it('reads a consent renewed without a date again, and one passing authorisation error locks nothing', async () => {
-    const s = await w.setup('Link renewed', { consentEndsAt: null, linesSyncErrors: ['authorizationInvalid'] });
+    const s = await w.setup('Link renewed', {
+      consentEndsAt: null,
+      linesSyncErrors: ['authorizationInvalid'],
+    });
     s.ponto.book(s.account.id, line('tx-1', '2026-11-22', '5.00'));
     s.account.balance = '1005.00';
     await w.read(s, '2026-11-30T09:00:00.000Z');
-    expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ behind: 'consent', consent: 'ended' });
+    expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z')).toMatchObject({
+      behind: 'consent',
+      consent: 'ended',
+    });
     // The owner renews it in Ponto, which still gives no end; Ponto's next run fetches the account and its lines.
     s.account.linesSyncErrors = undefined;
     s.account.synchronizedAt = '2026-11-30T13:31:00.000Z';
@@ -394,7 +400,12 @@ describe('the bank link', () => {
         entry('10.00', 'CRDT', '2026-11-20', 'RO-1', 'Start'),
       ),
     );
-    s.ponto.account({ id: 'acc-revoked-2', iban: second, balance: '15.00', synchronizedAt: s.account.synchronizedAt });
+    s.ponto.account({
+      id: 'acc-revoked-2',
+      iban: second,
+      balance: '15.00',
+      synchronizedAt: s.account.synchronizedAt,
+    });
     s.ponto.book('acc-revoked-2', line('tx-2', '2026-11-22', '5.00'));
     await w.read(s, '2026-11-30T09:00:00.000Z');
     expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z', secondAccount)).toMatchObject({
@@ -611,12 +622,18 @@ describe('the bank link', () => {
     const pipeline = Object.create(t.services.pipeline) as typeof t.services.pipeline;
     pipeline.commit = ((cmd: { name: string }, ...rest: unknown[]) => {
       if (cmd.name === 'finance_bank_link_store') throw new Error('broken store');
-      return (t.services.pipeline.commit as (...a: unknown[]) => unknown).call(t.services.pipeline, cmd, ...rest);
+      return (t.services.pipeline.commit as (...a: unknown[]) => unknown).call(
+        t.services.pipeline,
+        cmd,
+        ...rest,
+      );
     }) as typeof pipeline.commit;
     const services = { ...t.services, pipeline };
     setBankLinkReach(services, { fetch: s.ponto.fetch, base: s.ponto.base });
     const reader = new FinanceBankLinkReader(services);
-    await expect(reader.readLink(s.linkId, new Date('2026-12-01T09:00:00.000Z'))).rejects.toThrow('broken store');
+    await expect(reader.readLink(s.linkId, new Date('2026-12-01T09:00:00.000Z'))).rejects.toThrow(
+      'broken store',
+    );
     const [link] = await t.services.db
       .select()
       .from(financeBankLinks)
@@ -629,7 +646,9 @@ describe('the bank link', () => {
     expect(s.ponto.calls).toEqual([]);
     // Within the day nobody is asked; after it, To do says so.
     expect(await w.todoLinks(s.adminId, '2026-12-01T15:00:00.000Z')).toEqual([]);
-    expect((await w.todoLinks(s.adminId, '2026-12-02T10:00:00.000Z'))?.[0]).toMatchObject({ problem: 'failed' });
+    expect((await w.todoLinks(s.adminId, '2026-12-02T10:00:00.000Z'))?.[0]).toMatchObject({
+      problem: 'failed',
+    });
   });
 
   it('waits for a provider that doesn’t answer, at the link, and asks the owner after a day', async () => {
@@ -664,6 +683,20 @@ describe('the bank link', () => {
     expect(await w.todoLinks(s.adminId, '2026-12-01T17:00:00.000Z')).toEqual([]);
   });
 
+  it('says an account whose lines run past what Whombat reads has too many, not an odd line', async () => {
+    const s = await w.setup('Link many');
+    // A page per line: 201 lines run past the 200 pages the box reads.
+    s.ponto.pageSize = 1;
+    for (let i = 0; i < 201; i++) s.ponto.book(s.account.id, line(`tx-${i}`, '2026-11-21', '1.00'));
+    s.account.balance = '1201.00';
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z')).toMatchObject({
+      status: 'behind',
+      behind: 'too_many',
+    });
+    expect(await w.linkLines(s.bankAccountId)).toEqual([]);
+  });
+
   it('keeps an account the link brought days for when Ponto stops giving it, behind', async () => {
     const s = await w.setup('Link gone');
     s.ponto.book(s.account.id, line('tx-1', '2026-11-21', '5.00'));
@@ -695,7 +728,12 @@ describe('the bank link', () => {
     s.account.balance = '1005.00';
     expect(await w.read(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ lines: 1 });
     expect(await w.linkLines(s.bankAccountId)).toEqual(['tx-eur']);
-    const view = await bankLinkView(t.services.db, TEST_BURROW_ID, s.linkId, new Date('2026-11-30T09:00:00.000Z'));
+    const view = await bankLinkView(
+      t.services.db,
+      TEST_BURROW_ID,
+      s.linkId,
+      new Date('2026-11-30T09:00:00.000Z'),
+    );
     expect(view?.accounts.map((a: { status: string }) => a.status).sort()).toEqual([
       'current',
       'not_in_books',

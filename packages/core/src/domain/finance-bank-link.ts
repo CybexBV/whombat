@@ -42,10 +42,11 @@ export type BankLinkAccountStatus = z.infer<typeof BankLinkAccountStatus>;
  * `unreadable`, the provider's answer had a line Whombat can't read as the account's (another currency, a missing day);
  * `consent`, the bank's consent ended and the provider stopped reading the bank; `stale`, the provider hasn't fetched
  * from the bank for over two days, or its last fetch failed; `stalled`, its last day in the books hasn't moved on for
- * two days past when a working feed would have moved it, whatever the reason (a statement file fills the days); `gone`, the provider stopped giving an account the link
- * brought days for; `unfinished`, the last statement imported for the account didn't finish, so the link can't start
- * after it; `partial`, the last statement imported for it ends partway through its last day, so the link can't start
- * after it.
+ * two days past when a working feed would have moved it, whatever the reason (a statement file fills the days);
+ * `gone`, the provider stopped giving an account the link brought days for (the owner can take it off the link);
+ * `unfinished`, the last statement imported for the account didn't finish, so the link can't start after it;
+ * `partial`, the last statement imported for it ends partway through its last day, so the link can't start after it;
+ * `too_many`, the provider holds more of its lines than the box reads (over 20,000), so statement files fill its days.
  */
 export const BankLinkBehind = z.enum([
   'balance',
@@ -57,6 +58,7 @@ export const BankLinkBehind = z.enum([
   'unfinished',
   'partial',
   'stalled',
+  'too_many',
 ]);
 export type BankLinkBehind = z.infer<typeof BankLinkBehind>;
 

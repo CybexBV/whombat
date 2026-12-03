@@ -111,7 +111,7 @@ export const financeBankLinkSave = financeCommand({
       if (!(await lockLink(tx, burrowId, input.linkId))) throw notFound('Bank link');
       [row] = await tx
         .update(financeBankLinks)
-        .set({ ...sealed, problem: null, nextReadAt: null, updatedAt: ctx.now })
+        .set({ ...sealed, problem: null, problemSince: null, nextReadAt: null, updatedAt: ctx.now })
         .where(eq(financeBankLinks.id, input.linkId))
         .returning();
     } else {
@@ -224,7 +224,7 @@ const AccountState = z.object({
   fetchedAt: z.string().datetime().nullable(),
   status: z.enum(['current', 'behind', 'waiting', 'not_in_books']),
   behind: z
-    .enum(['balance', 'overlap', 'unreadable', 'consent', 'stale', 'unfinished', 'partial'])
+    .enum(['balance', 'overlap', 'unreadable', 'consent', 'stale', 'unfinished', 'partial', 'too_many'])
     .nullable(),
   /** The last settled day read, when this read moved it (absent: as it was). */
   through: Day.nullable().optional(),
@@ -333,7 +333,9 @@ export const financeBankLinkState = financeCommand({
           was.consentEndsAt?.getTime() !== consentEndsAt?.getTime() ||
           was.iban !== a.iban ||
           was.currency !== a.currency ||
-          (a.start !== undefined && was.startDay !== a.start.day)
+          (a.start !== undefined && was.startDay !== a.start.day) ||
+          // A quiet day moves the account's last day on without storing anything: the screens show it too.
+          (a.through !== undefined && was.through !== a.through)
         )
           changed = true;
         const values = {
