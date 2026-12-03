@@ -201,15 +201,85 @@ export function stripPhotoMetadata(bytes: Uint8Array): Uint8Array {
   return bytes;
 }
 
+/** A photo's longest side once scaled on the web, as the phone app scales Finance photos. */
+export const FINANCE_PHOTO_MAX_EDGE = 2048;
+const FINANCE_PHOTO_QUALITY = 0.8;
+/** The largest photo an AI model is given (the runtime's own image limit): a larger one is scaled before it goes up. */
+export const FINANCE_PHOTO_MAX_BYTES = 3_750_000;
+
+/** A picture made into a JPEG: from its blob, at most `maxEdge` on its longest side. Null when it can't be. */
+export type PhotoToJpeg = (file: Blob, maxEdge: number, quality: number) => Promise<Blob | null>;
+
 /**
- * The upload source for a file added to Finance on the web: a JPEG or PNG is read and sent without its metadata, any
- * other file as it is.
+ * Whether a photo goes up as a scaled JPEG: an iPhone photo (HEIC, which nothing else shows or reads), or a photo
+ * larger than an AI model is given, so a business that reads photos with AI can have it read.
  */
-export async function financeFileSource(file: Blob & { name?: string }): Promise<ChunkSource> {
+export function photoNeedsJpeg(kind: FinancePhotoType | null, size: number): boolean {
+  return kind === 'heic' || ((kind === 'jpeg' || kind === 'png') && size > FINANCE_PHOTO_MAX_BYTES);
+}
+
+/** The browser's own decoding and canvas: upright (the photo's orientation applied), on white, as a JPEG. */
+export const browserPhotoToJpeg: PhotoToJpeg = async (file, maxEdge, quality) => {
+  if (typeof createImageBitmap !== 'function') return null;
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  try {
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const draw = (ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null) => {
+      if (!ctx) return false;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      return true;
+    };
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const canvas = new OffscreenCanvas(width, height);
+      if (!draw(canvas.getContext('2d'))) return null;
+      return await canvas.convertToBlob({ type: 'image/jpeg', quality });
+    }
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    if (!draw(canvas.getContext('2d'))) return null;
+    return await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', quality));
+  } finally {
+    bitmap.close();
+  }
+};
+
+/**
+ * A photo as Finance takes it on the web: a HEIC photo or one larger than an AI model is given becomes a JPEG of at
+ * most 2048px on its longest side (made on a canvas, so no metadata goes with it). Anything else comes back as it is,
+ * and so does a photo this browser can't decode (null for a HEIC it can't: nothing could show it).
+ */
+export async function financePhotoFile(
+  file: Blob & { name?: string },
+  toJpeg: PhotoToJpeg = browserPhotoToJpeg,
+): Promise<{ blob: Blob; name: string } | null> {
   const name = file.name ?? 'file';
   const kind = financePhotoType(name, file.type);
-  if (kind !== 'jpeg' && kind !== 'png') return blobChunkSource(file);
-  const bytes = stripPhotoMetadata(new Uint8Array(await file.arrayBuffer()));
-  const clean = Object.assign(new Blob([bytes as BlobPart], { type: file.type }), { name });
-  return blobChunkSource(clean);
+  if (!photoNeedsJpeg(kind, file.size)) return { blob: file, name };
+  const jpeg = await toJpeg(file, FINANCE_PHOTO_MAX_EDGE, FINANCE_PHOTO_QUALITY).catch(() => null);
+  if (jpeg) return { blob: jpeg, name: `${name.replace(/\.[^./]+$/, '') || 'photo'}.jpg` };
+  return kind === 'heic' ? null : { blob: file, name };
+}
+
+/**
+ * The upload source for a file added to Finance on the web: a HEIC or oversized photo as a scaled JPEG
+ * (`financePhotoFile`), a JPEG or PNG read and sent without its metadata, any other file as it is.
+ */
+export async function financeFileSource(
+  file: Blob & { name?: string },
+  toJpeg: PhotoToJpeg = browserPhotoToJpeg,
+): Promise<ChunkSource> {
+  const photo = (await financePhotoFile(file, toJpeg)) ?? { blob: file, name: file.name ?? 'file' };
+  const kind = financePhotoType(photo.name, photo.blob.type);
+  // A Blob carries no name of its own: the source is made with the photo's.
+  const named = (blob: Blob) => Object.assign(blob.slice(0, blob.size, blob.type), { name: photo.name });
+  if (kind !== 'jpeg' && kind !== 'png')
+    return blobChunkSource(photo.blob === file ? file : named(photo.blob));
+  const bytes = stripPhotoMetadata(new Uint8Array(await photo.blob.arrayBuffer()));
+  return blobChunkSource(named(new Blob([bytes as BlobPart], { type: photo.blob.type || 'image/jpeg' })));
 }

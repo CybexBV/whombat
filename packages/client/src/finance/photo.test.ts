@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { financeFileSource, financePhotoType, receiptFileAllowed, stripPhotoMetadata } from './photo';
+import {
+  FINANCE_PHOTO_MAX_BYTES,
+  FINANCE_PHOTO_MAX_EDGE,
+  financeFileSource,
+  financePhotoFile,
+  financePhotoType,
+  type PhotoToJpeg,
+  receiptFileAllowed,
+  stripPhotoMetadata,
+} from './photo';
 
 const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
 
@@ -132,6 +141,38 @@ describe('photo metadata', () => {
       name: 'bon.pdf',
     });
     expect((await financeFileSource(pdf)).size).toBe(8);
+  });
+
+  it('sends a HEIC photo, or one larger than a model is given, as a scaled JPEG', async () => {
+    const asked: number[] = [];
+    const toJpeg: PhotoToJpeg = async (_file, maxEdge) => {
+      asked.push(maxEdge);
+      return new Blob([jpeg(1) as BlobPart], { type: 'image/jpeg' });
+    };
+    const named = (bytes: number, name: string, type: string) =>
+      Object.assign(new Blob([new Uint8Array(bytes)], { type }), { name });
+
+    const big = await financeFileSource(
+      named(FINANCE_PHOTO_MAX_BYTES + 1, 'IMG_2001.JPG', 'image/jpeg'),
+      toJpeg,
+    );
+    expect([big.name, big.type, big.size < FINANCE_PHOTO_MAX_BYTES]).toEqual([
+      'IMG_2001.jpg',
+      'image/jpeg',
+      true,
+    ]);
+    const heic = await financePhotoFile(named(1000, 'IMG_2002.HEIC', 'image/heic'), toJpeg);
+    expect([heic?.name, heic?.blob.type]).toEqual(['IMG_2002.jpg', 'image/jpeg']);
+    expect(asked).toEqual([FINANCE_PHOTO_MAX_EDGE, FINANCE_PHOTO_MAX_EDGE]);
+
+    // A small photo goes as it is; a HEIC this browser can't decode is refused, a large JPEG goes as it is.
+    asked.length = 0;
+    await financeFileSource(named(1000, 'bon.png', 'image/png'), toJpeg);
+    expect(asked).toEqual([]);
+    const cannot: PhotoToJpeg = async () => null;
+    expect(await financePhotoFile(named(1000, 'IMG_2003.heic', 'image/heic'), cannot)).toBeNull();
+    const kept = await financePhotoFile(named(FINANCE_PHOTO_MAX_BYTES + 1, 'big.jpg', 'image/jpeg'), cannot);
+    expect([kept?.name, kept?.blob.size]).toEqual(['big.jpg', FINANCE_PHOTO_MAX_BYTES + 1]);
   });
 
   it('tells which files may be a receipt', () => {
