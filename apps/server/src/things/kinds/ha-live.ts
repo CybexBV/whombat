@@ -840,8 +840,12 @@ export class HaLivePool {
     row: CatalogConnectionRow,
     timeoutMs: number,
     fn: (ha: HaLive) => Promise<T>,
+    options?: { accessToken?: string },
   ): Promise<T> {
-    const ha = await this.opener(this.services, row, timeoutMs, { maxPayload: HA_REGISTRY_MAX_BYTES });
+    const ha = await this.opener(this.services, row, timeoutMs, {
+      maxPayload: HA_REGISTRY_MAX_BYTES,
+      ...(options?.accessToken !== undefined ? { accessToken: options.accessToken } : {}),
+    });
     try {
       return await fn(ha);
     } finally {

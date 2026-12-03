@@ -403,6 +403,11 @@ async function tokenOf(services: Services, row: CatalogConnectionRow, force: boo
 export interface OpenHomeAssistantOptions {
   /** Maximum WebSocket frame payload in bytes (default `KIND_MAX_BYTES`; registries use up to `HA_REGISTRY_MAX_BYTES`). */
   maxPayload?: number;
+  /**
+   * Optional one-off bearer token override (used by the House inventory admin token step). Never cached,
+   * never triggers OAuth refresh on the connection, and throws `HaAuthInvalid` directly when refused.
+   */
+  accessToken?: string;
 }
 
 /** Opens a socket to `<base>/api/websocket` under the connection's policy (not signed in yet). */
@@ -467,8 +472,9 @@ export async function openHomeAssistant(
     HA_REGISTRY_MAX_BYTES,
     Math.max(KIND_MAX_BYTES, options.maxPayload ?? KIND_MAX_BYTES),
   );
+  const overrideToken = options.accessToken;
   const attempt = async (force: boolean) => {
-    const token = await tokenOf(services, row, force);
+    const token = overrideToken ?? (await tokenOf(services, row, force));
     let buffer: MessageBuffer & { clockAheadMs: number | null };
     try {
       buffer = await openSocket(services, row, deadlineMs, maxPayload);
@@ -486,6 +492,7 @@ export async function openHomeAssistant(
   try {
     return await attempt(false);
   } catch (err) {
+    if (err instanceof HaAuthInvalid && overrideToken !== undefined) throw err;
     if (!(err instanceof HaAuthInvalid)) throw problemOf(err, 'Home Assistant');
     if (!RENEWED.has(row.signIn)) throw new ReadProblem('Home Assistant refused Whombat’s sign-in.', true);
   }

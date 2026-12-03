@@ -138,6 +138,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 41 is a business
  * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
  * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House);
+ * minor 45 (provisional) is the Home Assistant inventory (`house.inventory.*`, owner only);
  * minor 46 (provisional) is Whombat House's native house service setup (`house.native.*` ops and the
  * `house-setup-file` upload target for large setup file imports; owner only).
  */
@@ -248,6 +249,12 @@ export const FINANCE_ADDRESS_MATCH_MINOR = 41;
  * connection page's Controls.
  */
 export const HOUSE_MINOR = 42;
+
+/**
+ * Session protocol minor (major 5, provisional 45) with the owner's Home Assistant inventory (`house.inventory.*`).
+ * Older apps below this minor get `not_found` from inventory ops.
+ */
+export const HOUSE_INVENTORY_MINOR = 45;
 
 /**
  * Session protocol minor (major 5, provisional 46) with Whombat House's native integration setup
