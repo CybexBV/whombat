@@ -26,7 +26,9 @@ import {
   cancelHouseNativeSetup,
   continueHouseNativeSetup,
   readHouseNativeFound,
+  readHouseNativeInstanceDevices,
   readHouseNativeInstances,
+  removeHouseNativeDevice,
   removeHouseNativeInstance,
   requireHouseServiceReleaseGate,
 } from './native-setup';
@@ -260,5 +262,13 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['native.instanceRemove'], async ({ services, access, body, protocolMinor }) => {
     return removeHouseNativeInstance(services, access, body.instanceId, protocolMinor);
+  }),
+
+  route(api.house['native.instanceDevices'], async ({ services, access, params, query, protocolMinor }) => {
+    return readHouseNativeInstanceDevices(services, access, params.instanceId, query, protocolMinor);
+  }),
+
+  route(api.house['native.deviceRemove'], async ({ services, access, body, protocolMinor }) => {
+    return removeHouseNativeDevice(services, access, body.instanceId, body.deviceKey, protocolMinor);
   }),
 ];

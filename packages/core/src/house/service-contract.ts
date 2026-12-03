@@ -19,6 +19,7 @@ import {
   HouseSourceDownReason,
 } from '../domain/house.js';
 import {
+  HouseDeviceRemoveOutcome,
   HouseIntegrationId,
   HouseIntegrationSharing,
   HouseNativeFound,
@@ -131,6 +132,8 @@ export const HouseServiceIntegrationInfo = z.object({
   sharing: HouseIntegrationSharing,
   textKeys: z.array(HouseTextKey),
   canDiscover: z.boolean(),
+  /** True when at most one instance runs per box and later setups add devices to that instance. */
+  single: z.boolean().optional(),
 });
 export type HouseServiceIntegrationInfo = z.infer<typeof HouseServiceIntegrationInfo>;
 
@@ -144,6 +147,8 @@ export const HouseServiceInstanceInfo = z.object({
   downSince: Timestamp.nullable(),
   reason: HouseSourceDownReason.nullable().optional(),
   deviceCount: z.number().int().min(0),
+  /** True when this running instance can remove individual devices (e.g. unpair Matter, Zigbee, or Z-Wave nodes). */
+  canRemoveDevice: z.boolean().optional(),
 });
 export type HouseServiceInstanceInfo = z.infer<typeof HouseServiceInstanceInfo>;
 
@@ -208,6 +213,8 @@ export const HouseServiceSetupBeginParams = z.object({
   integration: HouseIntegrationId,
   found: HouseNativeFound.nullable(),
   host: z.string().trim().max(255).nullable(),
+  /** When set, re-runs setup for this existing instance and updates its sealed config in place. */
+  repairInstanceId: HouseServiceId.nullable().optional(),
 });
 export const HouseServiceSetupContinueParams = z.object({
   setupId: HouseServiceId,
@@ -232,6 +239,8 @@ export const HouseServiceDeviceRemoveParams = z.object({
 });
 export const HouseServiceDeviceRemoveResult = z.object({
   removed: z.boolean(),
+  outcome: HouseDeviceRemoveOutcome.optional(),
+  detail: z.string().max(300).nullable().optional(),
 });
 export const HouseServiceInstanceToggleResult = z.object({
   instance: HouseServiceInstanceInfo,

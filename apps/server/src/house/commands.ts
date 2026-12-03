@@ -950,6 +950,72 @@ export const houseDetachNativeSource = defineCommand({
   },
 });
 
+/** Removes a single device belonging to a native integration instance from Postgres after unpairing or forgetting it. */
+export const houseRemoveNativeDevice = defineCommand({
+  name: 'house.remove_native_device',
+  schema: z.object({
+    instanceId: HouseNativeInstanceId,
+    deviceKey: z.string().min(1).max(200),
+  }),
+  async apply(tx, ctx, input) {
+    await requireOwnerActor(tx, ctx);
+    const [house] = await tx.select().from(houses).where(eq(houses.burrowId, ctx.burrow.id));
+    if (!house) return { removed: false };
+
+    const matchingSources = await tx
+      .select({ id: houseSources.id })
+      .from(houseSources)
+      .where(and(eq(houseSources.houseId, house.id), eq(houseSources.nativeInstanceId, input.instanceId)));
+    if (matchingSources.length === 0) return { removed: false };
+
+    const sourceIds = matchingSources.map((s) => s.id);
+    const matchingDevices = await tx
+      .select({ id: houseDevices.id })
+      .from(houseDevices)
+      .where(
+        and(
+          eq(houseDevices.houseId, house.id),
+          inArray(houseDevices.sourceId, sourceIds),
+          eq(houseDevices.externalId, input.deviceKey),
+        ),
+      );
+    if (matchingDevices.length === 0) return { removed: false };
+
+    const nextRevision = house.revision + 1;
+    await tx.delete(houseDevices).where(
+      inArray(
+        houseDevices.id,
+        matchingDevices.map((d) => d.id),
+      ),
+    );
+    await tx
+      .update(houses)
+      .set({ revision: nextRevision, updatedAt: ctx.now })
+      .where(eq(houses.id, house.id));
+
+    for (const dev of matchingDevices) {
+      await ctx.emit({
+        type: 'house.device_removed',
+        kind: 'System',
+        text: null,
+        where: 'House',
+        payload: { houseId: house.id, deviceId: dev.id },
+      });
+    }
+
+    const services = ctx.services;
+    const burrowId = ctx.burrow.id;
+    const houseId = house.id;
+    ctx.after(async () => {
+      const svc = houseServiceFor(services);
+      await svc.refreshBurrow(burrowId);
+      svc.emitReset(burrowId, nextRevision, houseId);
+    });
+
+    return { removed: true };
+  },
+});
+
 /** Helper used by routes to pre-discover connections outside the burrow write lock before committing. */
 export async function discoverConnectionsForHouse(
   services: Services,
@@ -1043,5 +1109,6 @@ export const HOUSE_COMMANDS = [
   houseSyncSource,
   houseSetExcludedEntities,
   houseDetachNativeSource,
+  houseRemoveNativeDevice,
   ...HOUSE_ACTION_COMMANDS,
 ];

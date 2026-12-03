@@ -507,6 +507,7 @@ export class NativeHouseEngine implements HouseEngine {
     integration: HouseIntegrationId;
     found?: HouseNativeFound | null;
     host?: string | null;
+    repairInstanceId?: string | null;
   }): Promise<HouseServiceResultMap['setup.begin']> {
     return this.request(
       'setup.begin',
@@ -514,6 +515,7 @@ export class NativeHouseEngine implements HouseEngine {
         integration: params.integration,
         found: params.found ?? null,
         host: params.host ?? null,
+        ...(params.repairInstanceId ? { repairInstanceId: params.repairInstanceId } : {}),
       },
       20_000,
     );
@@ -535,21 +537,31 @@ export class NativeHouseEngine implements HouseEngine {
     return res;
   }
 
+  /** Reads the live device list for a single native instance from `@whombat/house`. */
+  async instanceDevices(instanceId: string): Promise<HouseServiceInstanceDevices | null> {
+    const res = await this.request('devices', { instanceId }, DEFAULT_RPC_TIMEOUT_MS);
+    const entry = res.instances.find((i) => i.instanceId === instanceId) ?? null;
+    if (entry) this.#cacheInstanceDevices(entry);
+    return entry;
+  }
+
   /** Asks `@whombat/house` to remove (and unpair where supported) one device from an instance. */
   async removeDevice(instanceId: string, deviceKey: string): Promise<HouseServiceResultMap['device.remove']> {
     const res = await this.request('device.remove', { instanceId, deviceKey }, 20_000);
-    const cached = this.#devices.get(instanceId);
-    if (cached) {
-      this.#devices.set(
-        instanceId,
-        cached.filter((d) => d.key !== deviceKey),
-      );
-    }
-    const states = this.#states.get(instanceId);
-    if (states) {
-      const prefix = `${encodeURIComponent(deviceKey)}/`;
-      for (const key of [...states.keys()]) {
-        if (key.startsWith(prefix)) states.delete(key);
+    if (res.removed && res.outcome !== 'refused') {
+      const cached = this.#devices.get(instanceId);
+      if (cached) {
+        this.#devices.set(
+          instanceId,
+          cached.filter((d) => d.key !== deviceKey),
+        );
+      }
+      const states = this.#states.get(instanceId);
+      if (states) {
+        const prefix = `${encodeURIComponent(deviceKey)}/`;
+        for (const key of [...states.keys()]) {
+          if (key.startsWith(prefix)) states.delete(key);
+        }
       }
     }
     return res;

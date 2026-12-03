@@ -16,6 +16,7 @@ import type {
   HouseSetupAnswer,
   HouseSetupErrorCode,
   HouseSetupStep,
+  HouseTextKey,
 } from '@whombat/core';
 import type { z } from 'zod';
 
@@ -179,6 +180,11 @@ export interface NativeActionResult {
   detail: string | null;
 }
 
+/** What removing one device from a running instance resulted in. */
+export type NativeDeviceRemoveResult =
+  | { outcome: 'unpaired' | 'forgotten' }
+  | { outcome: 'refused'; detail: string };
+
 export interface IntegrationInstance {
   /** The devices as last read; the host asks again after `events.devices`. */
   devices(): NativeDevice[];
@@ -191,10 +197,17 @@ export interface IntegrationInstance {
     capabilityKey: string,
   ): Promise<{ contentType: string; bytes: Uint8Array } | null>;
   /** For a `single` integration: a setup that adds to the running instance (same turns as the definition's). */
-  beginSetup?(from: { found: HouseNativeFound | null; host: string | null }): Promise<SetupResult<unknown>>;
-  continueSetup?(state: unknown, answer: HouseSetupAnswer): Promise<SetupResult<unknown>>;
-  /** Removes one device from the instance (unpairs it where the protocol can). */
-  removeDevice?(deviceKey: string): Promise<void>;
+  beginSetup?(
+    from: { found: HouseNativeFound | null; host: string | null },
+    signal?: AbortSignal,
+  ): Promise<SetupResult<unknown>>;
+  continueSetup?(
+    state: unknown,
+    answer: HouseSetupAnswer,
+    signal?: AbortSignal,
+  ): Promise<SetupResult<unknown>>;
+  /** Removes one device from the instance (unpairs it where the protocol can, or reports forgotten / refused). */
+  removeDevice?(deviceKey: string, signal?: AbortSignal): Promise<NativeDeviceRemoveResult> | Promise<void>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
   stop(): Promise<void>;
 }
@@ -205,6 +218,8 @@ export type SetupResult<Config> =
   | {
       kind: 'error';
       errorCode: HouseSetupErrorCode;
+      hintKey?: HouseTextKey;
+      fallbackText?: string;
       detail: string | null;
       step: HouseSetupStep | null;
       state: unknown;

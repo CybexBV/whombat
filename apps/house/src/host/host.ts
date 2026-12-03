@@ -7,6 +7,7 @@ import type {
   HouseActionCommand,
   HouseCapabilityKind,
   HouseCapabilityState,
+  HouseDeviceRemoveOutcome,
   HouseIntegrationId,
   HouseNativeFound,
   HouseServiceActResult,
@@ -29,6 +30,7 @@ import type {
   IntegrationContext,
   IntegrationInstance,
   NativeDevice,
+  NativeDeviceRemoveResult,
   SetupResult,
 } from '../integrations/integration.js';
 import { createHouseFetch } from '../net/fetch.js';
@@ -117,6 +119,8 @@ interface ActiveSetup {
   /** Non-null when routing setup turns to an already-running `single` instance (does not create a new instance). */
   targetInstanceId: string | null;
   targetGeneration: number | null;
+  /** Non-null when re-running setup to repair an existing instance's sealed config in place. */
+  repairInstanceId: string | null;
   expiresAt: number;
   busy: boolean;
 }
@@ -796,6 +800,7 @@ export class HouseHost {
       sharing: def.sharing,
       textKeys: [...def.textKeys],
       canDiscover: typeof def.discover === 'function',
+      single: this.#isSingleIntegration(def),
     }));
   }
 
@@ -812,6 +817,7 @@ export class HouseHost {
       downSince: answering ? null : rt.downSince !== null ? new Date(rt.downSince).toISOString() : null,
       ...(reason ? { reason } : {}),
       deviceCount: rt.devices.length,
+      canRemoveDevice: typeof rt.instance?.removeDevice === 'function',
     };
   }
 
@@ -919,11 +925,19 @@ export class HouseHost {
     integration: HouseIntegrationId;
     found: HouseNativeFound | null;
     host: string | null;
+    repairInstanceId?: string | null;
   }): Promise<HouseSetupTurn> {
     this.#pruneExpiredSetups();
     const def = this.#integrations.get(params.integration);
     if (!def) {
       throw new HouseHostError('integration_not_found', `Unknown integration: ${params.integration}`);
+    }
+    const repairInstanceId = params.repairInstanceId ?? null;
+    if (repairInstanceId !== null) {
+      const target = this.store.getInstance(repairInstanceId);
+      if (!target || target.integration !== def.id) {
+        throw new HouseHostError('instance_not_found', `Unknown instance: ${repairInstanceId}`);
+      }
     }
     if (this.#setups.size >= MAX_ACTIVE_SETUPS) {
       // Evict the oldest expired/idle setup session to keep memory bounded.
@@ -939,9 +953,9 @@ export class HouseHost {
     const controller = new AbortController();
     const stagingStore = createStagingStore();
 
-    // For a `single` integration that already has an instance, route setup turns to the running instance
-    // (or refuse with `already_set_up` if the instance is not running or lacks `beginSetup`).
-    if (this.#isSingleIntegration(def)) {
+    // For a `single` integration that already has an instance (and is not being repaired), route setup turns
+    // to the running instance (or refuse with `already_set_up` if not running or lacking `beginSetup`).
+    if (repairInstanceId === null && this.#isSingleIntegration(def)) {
       const existing = this.#findInstanceOfIntegration(def.id);
       if (existing) {
         const rt = this.#runtimes.get(existing.id);
@@ -954,7 +968,10 @@ export class HouseHost {
             step: null,
           };
         }
-        const result = await rt.instance.beginSetup({ found: params.found, host: params.host });
+        const result = await rt.instance.beginSetup(
+          { found: params.found, host: params.host },
+          controller.signal,
+        );
         return await this.#finishSetupTurn(
           setupId,
           def,
@@ -963,6 +980,7 @@ export class HouseHost {
           null,
           existing.id,
           rt.generation,
+          null,
           result,
         );
       }
@@ -985,6 +1003,7 @@ export class HouseHost {
         stagingDataDir,
         null,
         null,
+        repairInstanceId,
         result,
       );
     } catch (err) {
@@ -1017,7 +1036,7 @@ export class HouseHost {
             'That integration restarted or stopped while setup was in progress.',
           );
         }
-        result = await rt.instance.continueSetup(active.state, params.answer);
+        result = await rt.instance.continueSetup(active.state, params.answer, active.controller.signal);
       } else {
         const ctx = this.#buildContext(
           active.controller.signal,
@@ -1038,6 +1057,7 @@ export class HouseHost {
         active.stagingDataDir,
         active.targetInstanceId,
         active.targetGeneration,
+        active.repairInstanceId,
         result,
       );
     } finally {
@@ -1053,6 +1073,7 @@ export class HouseHost {
     stagingDataDir: string | null,
     targetInstanceId: string | null,
     targetGeneration: number | null,
+    repairInstanceId: string | null,
     result: SetupResult<unknown>,
   ): Promise<HouseSetupTurn> {
     if (result.kind === 'step') {
@@ -1065,6 +1086,7 @@ export class HouseHost {
         stagingDataDir,
         targetInstanceId,
         targetGeneration,
+        repairInstanceId,
         expiresAt: this.#now() + SETUP_TTL_MS,
         busy: false,
       });
@@ -1082,6 +1104,7 @@ export class HouseHost {
           stagingDataDir,
           targetInstanceId,
           targetGeneration,
+          repairInstanceId,
           expiresAt: this.#now() + SETUP_TTL_MS,
           busy: false,
         });
@@ -1094,6 +1117,8 @@ export class HouseHost {
         kind: 'error',
         setupId,
         errorCode: result.errorCode,
+        ...(result.hintKey ? { hintKey: result.hintKey } : {}),
+        ...(result.fallbackText ? { fallbackText: result.fallbackText } : {}),
         detail: result.detail ? result.detail.slice(0, 300) : null,
         step: result.step,
       };
@@ -1115,6 +1140,55 @@ export class HouseHost {
     }
 
     const validatedConfig = def.configSchema.parse(result.config);
+
+    // Repair flow: update sealed config in place and restart the same instance so device ids and rooms stay intact.
+    if (repairInstanceId !== null) {
+      const target = this.store.getInstance(repairInstanceId);
+      if (!target || target.integration !== def.id) {
+        this.#cleanupStagingDir(stagingDataDir);
+        return {
+          kind: 'error',
+          setupId,
+          errorCode: 'not_found',
+          detail: null,
+          step: null,
+        };
+      }
+      const collision = this.store.getInstanceByUniqueKey(def.id, result.uniqueKey);
+      if (collision && collision.id !== repairInstanceId) {
+        this.#cleanupStagingDir(stagingDataDir);
+        return {
+          kind: 'error',
+          setupId,
+          errorCode: 'already_set_up',
+          detail: null,
+          step: null,
+        };
+      }
+      this.store.updateInstanceConfig(repairInstanceId, def.configVersion, validatedConfig);
+      if (stagingStore.entries.size > 0) {
+        const persistedStore = this.store.instanceStore(repairInstanceId);
+        for (const [k, v] of stagingStore.entries) {
+          await persistedStore.set(k, v);
+        }
+      }
+      this.#cleanupStagingDir(stagingDataDir);
+      const updated = this.store.getInstance(repairInstanceId) ?? target;
+      const rt = this.#runtimes.get(repairInstanceId) ?? this.#hydrateRuntime(updated);
+      await this.#stopRuntime(rt, false);
+      rt.stored = updated;
+      rt.downReason = null;
+      if (this.#started && !this.#paused && rt.stored.enabled) {
+        await this.#startRuntime(rt);
+      }
+      return {
+        kind: 'done',
+        setupId,
+        instanceId: updated.id,
+        title: updated.title,
+      };
+    }
+
     const existing = this.store.getInstanceByUniqueKey(def.id, result.uniqueKey);
     if (existing || (this.#isSingleIntegration(def) && this.#hasInstanceOfIntegration(def.id))) {
       this.#cleanupStagingDir(stagingDataDir);
@@ -1237,40 +1311,72 @@ export class HouseHost {
   }
 
   /**
-   * Removes one device from a running instance when its integration implements `removeDevice(deviceKey)`
+   * Removes one device from a running instance when its integration implements `removeDevice(deviceKey, signal)`
    * (for example unpairing a single Matter, Zigbee, or Z-Wave node) with a time limit.
+   * Returns `unpaired`, `forgotten` (device stayed silent so the person should reset it too), or `refused`.
    */
-  async removeDevice(instanceId: string, deviceKey: string): Promise<{ removed: boolean }> {
+  async removeDevice(
+    instanceId: string,
+    deviceKey: string,
+  ): Promise<{ removed: boolean; outcome: HouseDeviceRemoveOutcome; detail: string | null }> {
     if (this.#paused) {
       throw new HouseHostError('paused', 'House service is paused.');
     }
     const rt = this.#runtimes.get(instanceId);
     const removeFn = rt?.instance?.removeDevice;
     if (!rt || !removeFn) {
-      return { removed: false };
+      return { removed: false, outcome: 'refused', detail: null };
     }
+    const controller = new AbortController();
+    let hookResult: NativeDeviceRemoveResult | undefined;
     try {
       await this.#runWithTimeout(
-        () => removeFn.call(rt.instance, deviceKey),
+        async () => {
+          const out = await removeFn.call(rt.instance, deviceKey, controller.signal);
+          hookResult = out ?? undefined;
+        },
         this.#removeTimeoutMs,
         'removeDevice timed out',
       );
-      if (rt.devices.some((d) => d.key === deviceKey)) {
-        const remaining = rt.devices.filter((d) => d.key !== deviceKey);
-        rt.devices = remaining;
-        rt.states.delete(deviceKey);
-        this.store.saveInstanceDevices(rt.stored.id, remaining);
-      }
-      return { removed: true };
     } catch (err) {
+      controller.abort();
       this.#log.warn('integration removeDevice hook failed', {
         instanceId,
         integration: rt.stored.integration,
         deviceKey,
         err: err instanceof Error ? err.message : String(err),
       });
-      return { removed: false };
+      return {
+        removed: false,
+        outcome: 'refused',
+        detail: err instanceof Error ? err.message.slice(0, 300) : null,
+      };
+    } finally {
+      controller.abort();
     }
+
+    if (hookResult?.outcome === 'refused') {
+      return {
+        removed: false,
+        outcome: 'refused',
+        detail: hookResult.detail ? hookResult.detail.slice(0, 300) : null,
+      };
+    }
+
+    const outcome: HouseDeviceRemoveOutcome = hookResult?.outcome ?? 'unpaired';
+    if (rt.devices.some((d) => d.key === deviceKey)) {
+      const remaining = rt.devices.filter((d) => d.key !== deviceKey);
+      rt.devices = remaining;
+      rt.states.delete(deviceKey);
+      this.store.saveInstanceDevices(rt.stored.id, remaining);
+      this.#emitPush({
+        kind: 'push',
+        event: 'devices_changed',
+        instanceId: rt.stored.id,
+        devices: remaining,
+      });
+    }
+    return { removed: true, outcome, detail: null };
   }
 
   async enableInstance(instanceId: string): Promise<{ instance: HouseServiceInstanceInfo }> {

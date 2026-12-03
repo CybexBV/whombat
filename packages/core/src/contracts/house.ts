@@ -34,12 +34,14 @@ import {
   HousePosition,
   HouseRoom,
   HouseRoomDetail,
+  HouseSourceDownReason,
   HouseSourceSummary,
   HouseTempUnit,
   HouseTile,
   HouseTileRef,
 } from '../domain/house.js';
 import {
+  HouseDeviceRemoveOutcome,
   HouseIntegrationId,
   HouseIntegrationSharing,
   HouseNativeFound,
@@ -329,6 +331,8 @@ export const HouseNativeIntegrationSummary = z.object({
   sharing: HouseIntegrationSharing,
   textKeys: z.array(HouseTextKey),
   canDiscover: z.boolean(),
+  /** True when at most one instance runs per box and later setups add devices to it. */
+  single: z.boolean().optional(),
 });
 export type HouseNativeIntegrationSummary = z.infer<typeof HouseNativeIntegrationSummary>;
 
@@ -340,7 +344,11 @@ export const HouseNativeInstanceSummary = z.object({
   enabled: z.boolean(),
   answering: z.boolean(),
   downSince: Timestamp.nullable(),
+  /** Why this instance stopped answering when known (`auth_revoked` means set it up again). */
+  reason: HouseSourceDownReason.nullable().optional(),
   deviceCount: Count,
+  /** True when this instance supports removing individual devices. */
+  canRemoveDevice: z.boolean().optional(),
   /** House source id if this instance is already joined to the house, else null. */
   sourceId: HouseSourceId.nullable(),
 });
@@ -356,6 +364,8 @@ export const HouseNativeSetupBeginBody = z.object({
   integration: HouseIntegrationId,
   found: HouseNativeFound.nullable().optional(),
   host: z.string().trim().max(255).nullable().optional(),
+  /** When set, re-runs setup for this existing instance and updates its sealed config in place. */
+  repairInstanceId: HouseNativeInstanceId.nullable().optional(),
 });
 export type HouseNativeSetupBeginBody = z.infer<typeof HouseNativeSetupBeginBody>;
 
@@ -384,6 +394,41 @@ export const HouseNativeInstanceRemoveBody = z.object({
   instanceId: HouseNativeInstanceId,
 });
 export type HouseNativeInstanceRemoveBody = z.infer<typeof HouseNativeInstanceRemoveBody>;
+
+export const HouseNativeInstanceDeviceItem = z.object({
+  deviceKey: z.string().min(1).max(200),
+  name: z.string().min(1).max(120),
+  manufacturer: z.string().max(120).nullable(),
+  model: z.string().max(120).nullable(),
+  suggestedRoom: z.string().max(120).nullable(),
+  capabilityCount: Count,
+  houseDeviceId: HouseDeviceId.nullable(),
+  roomId: HouseRoomId.nullable(),
+  roomName: z.string().max(80).nullable(),
+  placement: HouseDevicePlacement.nullable(),
+});
+export type HouseNativeInstanceDeviceItem = z.infer<typeof HouseNativeInstanceDeviceItem>;
+
+export const HouseNativeInstanceDevicesResponse = z.object({
+  instance: HouseNativeInstanceSummary,
+  devices: z.array(HouseNativeInstanceDeviceItem),
+  nextCursor: Cursor.nullable(),
+  total: Count,
+});
+export type HouseNativeInstanceDevicesResponse = z.infer<typeof HouseNativeInstanceDevicesResponse>;
+
+export const HouseNativeDeviceRemoveBody = z.object({
+  instanceId: HouseNativeInstanceId,
+  deviceKey: z.string().min(1).max(200),
+});
+export type HouseNativeDeviceRemoveBody = z.infer<typeof HouseNativeDeviceRemoveBody>;
+
+export const HouseNativeDeviceRemoveResponse = z.object({
+  removed: z.boolean(),
+  outcome: HouseDeviceRemoveOutcome,
+  detail: z.string().max(300).nullable(),
+});
+export type HouseNativeDeviceRemoveResponse = z.infer<typeof HouseNativeDeviceRemoveResponse>;
 
 export const houseEndpoints = {
   status: endpoint({
@@ -607,6 +652,30 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HouseNativeInstanceRemoveBody,
     response: z.object({ removed: z.boolean() }),
+  }),
+
+  'native.instanceDevices': endpoint({
+    id: 'house.native.instanceDevices',
+    method: 'GET',
+    path: '/burrows/:burrow/house/native/instances/:instanceId/devices',
+    summary: 'List devices of one native integration instance with health and room placement (owner only)',
+    params: z.object({ burrow: BurrowParam, instanceId: HouseNativeInstanceId }),
+    query: z.object({
+      cursor: Cursor.optional(),
+      limit: limitQuery(HOUSE_DEVICES_DEFAULT_LIMIT, HOUSE_DEVICES_MAX_LIMIT),
+    }),
+    response: HouseNativeInstanceDevicesResponse,
+  }),
+
+  'native.deviceRemove': endpoint({
+    id: 'house.native.deviceRemove',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/devices/remove',
+    summary:
+      'Remove one device from a native integration instance and return whether it was unpaired, forgotten, or refused (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseNativeDeviceRemoveBody,
+    response: HouseNativeDeviceRemoveResponse,
   }),
 } as const;
 

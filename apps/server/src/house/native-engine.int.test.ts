@@ -30,8 +30,10 @@ import {
   type HouseActionCommand,
   type HouseActionResult,
   type HouseCapabilityState,
+  type HouseNativeDeviceRemoveResponse,
   type HouseNativeFound,
   type HouseNativeFoundResponse,
+  type HouseNativeInstanceDevicesResponse,
   type HouseNativeInstancesResponse,
   type HouseOverview,
   type HouseRoomsSetResponse,
@@ -43,11 +45,11 @@ import {
   topics,
 } from '@whombat/core';
 import { requestUnixHttp } from '@whombat/node-io/http';
-import { HOUSE_NATIVE_MINOR } from '@whombat/protocol/session';
+import { HOUSE_NATIVE_MINOR, HOUSE_NATIVE_SETUP_UI_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NewerAutomationsGate } from '../automations/release-gate';
-import { applianceState, houseSources, principals } from '../db/schema/index';
+import { applianceState, houseDevices, houseSources, principals } from '../db/schema/index';
 import { AdminSocket } from '../managed/admin-socket';
 import { startStandInManager } from '../managed/dev-standins';
 import { ManagerSocketClient } from '../managed/manager-client';
@@ -85,6 +87,8 @@ interface FakeNativeInstance {
   enabled: boolean;
   answering: boolean;
   downSince: string | null;
+  reason?: 'unreachable' | 'auth_revoked' | null;
+  canRemoveDevice?: boolean;
   devices: HouseServiceDeviceWithStates[];
 }
 
@@ -109,6 +113,9 @@ class FakeHouseSocketServer {
   exportDelayMs = 0;
   acts: RecordedAct[] = [];
   removedDevices: { instanceId: string; deviceKey: string }[] = [];
+  nextRemoveOutcome: 'unpaired' | 'forgotten' | 'refused' = 'unpaired';
+  nextRemoveRefusalDetail = 'Bridge refused removal.';
+  repairCalls: { integration: string; repairInstanceId: string }[] = [];
   receivedFiles: { setupId: string; name: string; bytes: Buffer }[] = [];
   foundItems: HouseNativeFound[] = [
     {
@@ -122,7 +129,10 @@ class FakeHouseSocketServer {
     },
   ];
   instances = new Map<string, FakeNativeInstance>();
-  private setups = new Map<string, { integration: 'hue' | 'knx'; step: 'press' | 'file' }>();
+  private setups = new Map<
+    string,
+    { integration: 'hue' | 'knx'; step: 'press' | 'file'; repairInstanceId?: string | null }
+  >();
   private seq = 0;
 
   async listen(socketPath: string): Promise<void> {
@@ -217,7 +227,9 @@ class FakeHouseSocketServer {
       enabled: i.enabled,
       answering: i.answering,
       downSince: i.downSince,
+      ...(i.reason ? { reason: i.reason } : {}),
       deviceCount: i.devices.length,
+      canRemoveDevice: i.canRemoveDevice ?? true,
     }));
   }
 
@@ -274,8 +286,18 @@ class FakeHouseSocketServer {
         return;
       case 'setup.begin': {
         const setupId = `stp_${++this.seq}`;
+        if (req.params.repairInstanceId) {
+          this.repairCalls.push({
+            integration: req.params.integration,
+            repairInstanceId: req.params.repairInstanceId,
+          });
+        }
         if (req.params.integration === 'hue') {
-          this.setups.set(setupId, { integration: 'hue', step: 'press' });
+          this.setups.set(setupId, {
+            integration: 'hue',
+            step: 'press',
+            repairInstanceId: req.params.repairInstanceId ?? null,
+          });
           this.sendOk(socket, req.id, {
             kind: 'step',
             setupId,
@@ -308,6 +330,21 @@ class FakeHouseSocketServer {
         }
         if (s.integration === 'hue' && req.params.answer.kind === 'pressed') {
           this.setups.delete(req.params.setupId);
+          if (s.repairInstanceId) {
+            const existing = this.instances.get(s.repairInstanceId);
+            if (existing) {
+              existing.answering = true;
+              existing.downSince = null;
+              existing.reason = null;
+              this.sendOk(socket, req.id, {
+                kind: 'done',
+                setupId: req.params.setupId,
+                instanceId: existing.id,
+                title: existing.title,
+              } satisfies HouseSetupTurn);
+              return;
+            }
+          }
           const id = `hinst_hue_${++this.seq}`;
           this.instances.set(id, {
             id,
@@ -520,11 +557,21 @@ class FakeHouseSocketServer {
           instanceId: req.params.instanceId,
           deviceKey: req.params.deviceKey,
         });
+        const outcome = this.nextRemoveOutcome;
+        this.nextRemoveOutcome = 'unpaired';
+        if (outcome === 'refused') {
+          this.sendOk(socket, req.id, {
+            removed: false,
+            outcome: 'refused',
+            detail: this.nextRemoveRefusalDetail,
+          });
+          return;
+        }
         const inst = this.instances.get(req.params.instanceId);
         if (inst) {
           inst.devices = inst.devices.filter((d) => d.key !== req.params.deviceKey);
         }
-        this.sendOk(socket, req.id, { removed: true });
+        this.sendOk(socket, req.id, { removed: true, outcome, detail: null });
         return;
       }
       case 'quarantine': {
@@ -594,7 +641,7 @@ beforeAll(async () => {
 
   m.runtime.trust.ways = () => TEST_WAYS;
   const ownerId = await m.enroll(IDS.mara);
-  owner = await m.client(ownerId, { minor: HOUSE_NATIVE_MINOR });
+  owner = await m.client(ownerId, { minor: HOUSE_NATIVE_SETUP_UI_MINOR });
   oldApp = await m.client(ownerId, { minor: HOUSE_NATIVE_MINOR - 1 });
 
   // Invite a member to check owner-only access on native ops and setup file upload stream.
@@ -1117,6 +1164,83 @@ describe('Whombat House native engine & session ops', () => {
     } finally {
       (m.t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = origGate;
     }
+
+    // Native integration page ops (provisional minor 54): list instance devices, repair, and remove device outcomes.
+    expect(HOUSE_NATIVE_SETUP_UI_MINOR).toBe(54);
+    expect(
+      await oldApp.request('house.native.instanceDevices', {
+        params: { ...B, instanceId: hueInstanceId },
+      }),
+    ).toMatchObject({ t: 'error', code: 'not_found' });
+    expect(
+      await member.request('house.native.instanceDevices', {
+        params: { ...B, instanceId: hueInstanceId },
+      }),
+    ).toMatchObject({ t: 'error', code: 'unknown_op' });
+
+    const devList = okOut<HouseNativeInstanceDevicesResponse>(
+      await owner.request('house.native.instanceDevices', {
+        params: { ...B, instanceId: hueInstanceId },
+      }),
+    );
+    expect(devList.instance.id).toBe(hueInstanceId);
+    expect(devList.total).toBe(2);
+    expect(devList.devices.map((d) => d.deviceKey).sort()).toEqual(['lamp-1', 'thermo-1']);
+    expect(devList.devices.find((d) => d.deviceKey === 'lamp-1')?.roomName).toBe('Living room');
+
+    // Repair setup passes repairInstanceId through and keeps the same instance id.
+    const repairBegin = okOut<HouseSetupTurn>(
+      await owner.request('house.native.setupBegin', {
+        params: B,
+        body: { integration: 'hue', repairInstanceId: hueInstanceId },
+      }),
+    );
+    expect(repairBegin.kind).toBe('step');
+    const repairDone = okOut<HouseSetupTurn>(
+      await owner.request('house.native.setupContinue', {
+        params: B,
+        body: { setupId: repairBegin.setupId, answer: { kind: 'pressed' } },
+      }),
+    );
+    expect(repairDone).toMatchObject({ kind: 'done', instanceId: hueInstanceId });
+    expect(fakeHouse.repairCalls).toContainEqual({
+      integration: 'hue',
+      repairInstanceId: hueInstanceId,
+    });
+
+    // Device removal: refused leaves Postgres untouched; forgotten deletes the House device row.
+    fakeHouse.nextRemoveOutcome = 'refused';
+    fakeHouse.nextRemoveRefusalDetail = 'Node did not respond to exclusion.';
+    const refusedRemove = okOut<HouseNativeDeviceRemoveResponse>(
+      await owner.request('house.native.deviceRemove', {
+        params: B,
+        body: { instanceId: hueInstanceId, deviceKey: 'thermo-1' },
+      }),
+    );
+    expect(refusedRemove).toEqual({
+      removed: false,
+      outcome: 'refused',
+      detail: 'Node did not respond to exclusion.',
+    });
+    const stillInDb = await m.t.services.db
+      .select({ externalId: houseDevices.externalId })
+      .from(houseDevices)
+      .where(eq(houseDevices.externalId, 'thermo-1'));
+    expect(stillInDb).toHaveLength(1);
+
+    fakeHouse.nextRemoveOutcome = 'forgotten';
+    const forgottenRemove = okOut<HouseNativeDeviceRemoveResponse>(
+      await owner.request('house.native.deviceRemove', {
+        params: B,
+        body: { instanceId: hueInstanceId, deviceKey: 'thermo-1' },
+      }),
+    );
+    expect(forgottenRemove).toEqual({ removed: true, outcome: 'forgotten', detail: null });
+    const afterForgotten = await m.t.services.db
+      .select({ externalId: houseDevices.externalId })
+      .from(houseDevices)
+      .where(eq(houseDevices.externalId, 'thermo-1'));
+    expect(afterForgotten).toHaveLength(0);
 
     // Remove the KNX instance (unattached) and the Hue instance (attached -> detaches source and clears manager marker).
     expect(
