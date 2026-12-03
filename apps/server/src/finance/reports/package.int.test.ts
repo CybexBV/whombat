@@ -46,6 +46,7 @@ import {
   financeEntries,
   financeLines,
 } from '../../db/schema/index';
+import { tServer } from '../../i18n/catalog';
 import { STREAM_RESET } from '../../managed/ports';
 import { TEST_WAYS, type TestSessionClient } from '../../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
@@ -835,6 +836,36 @@ describe('Finance period package for the accountant', () => {
         }),
       ]),
     );
+
+    // A Dutch box writes every reason in its manifest in Dutch.
+    const [usdRow] = await m.t.services.db
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, usdAdmin));
+    const dutch: Uint8Array[] = [];
+    for await (const c of streamPeriodPackage(
+      m.t.services.db,
+      financeArchive(m.t.services),
+      TEST_BURROW_ID,
+      must(usdRow, 'usdRow'),
+      '2027-Q1',
+      '2027-04-20',
+      'Europe/Amsterdam',
+      { locale: 'nl-NL' },
+    ))
+      dutch.push(c);
+    const nlManifest = FinancePackageManifest.parse(
+      JSON.parse(
+        must(readZip(Buffer.concat(dutch)).get('manifest.json'), 'nl manifest').bytes.toString('utf8'),
+      ),
+    );
+    expect(nlManifest.omitted.length).toBeGreaterThanOrEqual(3);
+    for (const left of nlManifest.omitted) {
+      const key = `finance.package.omitted.${left.reason}` as const;
+      expect(left.message, left.path).toBe(tServer('nl-NL', key));
+      expect(left.message, left.path).not.toBe(tServer('en-GB', key));
+    }
+    expect(nlManifest.sections.vat_filing?.note).toBe(tServer('nl-NL', 'finance.package.section.vat_filing'));
   });
 
   it('streams a realistic 160-document (~40 MiB) and 600-line journal package with bounded memory', async () => {

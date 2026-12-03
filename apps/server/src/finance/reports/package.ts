@@ -629,7 +629,8 @@ function isFinanceCode(err: unknown, code: string): boolean {
 
 const CSV = 'text/csv; charset=utf-8';
 
-function leftOutMessage(locale: string, reason: 'missing_file' | 'unreadable' | 'photo_metadata'): string {
+/** Why a file is left out, in the box's language, for `manifest.json`. */
+function leftOutMessage(locale: string, reason: FinancePackageOmission['reason']): string {
   return tServer(locale, `finance.package.omitted.${reason}`);
 }
 
@@ -685,7 +686,6 @@ export async function* streamPeriodPackage(
       span: { from: FinanceDate; to: FinanceDate; suffix: string };
       tb: Awaited<ReturnType<typeof trialBalance>> | null;
       omissionReason?: 'no_retained_earnings' | 'too_large';
-      omissionMessage?: string;
     }[] = [];
 
     for (const span of bounds.trialSpans) {
@@ -699,14 +699,12 @@ export async function* streamPeriodPackage(
             span,
             tb: null,
             omissionReason: 'no_retained_earnings',
-            omissionMessage: 'No retained earnings account is configured for earlier fiscal years.',
           });
         } else if (isFinanceCode(err, 'too_large')) {
           trialResults.push({
             span,
             tb: null,
             omissionReason: 'too_large',
-            omissionMessage: 'Balances add up past the exact range.',
           });
         } else {
           throw err;
@@ -795,7 +793,7 @@ export async function* streamPeriodPackage(
       const tbPath = `reports/trial-balance${tr.span.suffix}.csv`;
       if (!tr.tb) {
         const reason = tr.omissionReason ?? 'no_retained_earnings';
-        const message = tr.omissionMessage ?? 'Unavailable for this period.';
+        const message = leftOutMessage(locale, reason);
         recordOmission({ path: plPath, section: 'reports', reason, message });
         recordOmission({ path: tbPath, section: 'reports', reason, message });
         continue;
@@ -848,7 +846,7 @@ export async function* streamPeriodPackage(
     // 4. VAT returns and comparisons (EUR books only; recorded in `omitted` otherwise), one per VAT period, each
     // named after its period when there are more.
     if (admin.baseCurrency !== 'EUR') {
-      const msg = 'Dutch VAT return and comparison apply only to books kept in EUR.';
+      const msg = leftOutMessage(locale, 'vat_not_eur');
       recordOmission({ path: 'reports/vat.csv', section: 'reports', reason: 'vat_not_eur', message: msg });
       recordOmission({
         path: 'reports/comparison.csv',
@@ -992,7 +990,7 @@ export async function* streamPeriodPackage(
         included: countSection('vat_filing') > 0,
         fileCount: countSection('vat_filing'),
         ...(countSection('vat_filing') === 0
-          ? { note: 'Reserved for VAT return filing and settlement records.' }
+          ? { note: tServer(locale, 'finance.package.section.vat_filing') }
           : {}),
       },
     };

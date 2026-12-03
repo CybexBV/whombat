@@ -1,3 +1,4 @@
+import { FinancePackageOmission } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { tServer } from '../../i18n/catalog';
 import { readZipEntries } from '../../test/zip';
@@ -167,6 +168,15 @@ describe('period package helpers', () => {
     const cells = (dataLine ?? '').split(',');
     for (const cell of cells) expect(cell.length).toBeLessThan(20_000);
     expect(dataLine).toContain('(+2300 more; see manifest.json)');
+  });
+
+  it('says why any file is left out in English and Dutch', () => {
+    for (const reason of FinancePackageOmission.shape.reason.options) {
+      const key = `finance.package.omitted.${reason}` as const;
+      const en = tServer('en-GB', key);
+      expect(en, reason).not.toBe(key);
+      expect(tServer('nl-NL', key), reason).not.toBe(en);
+    }
   });
 
   it('describes omitted photos generally in English and Dutch, not only as location metadata', () => {
