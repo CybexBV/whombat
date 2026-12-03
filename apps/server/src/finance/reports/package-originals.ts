@@ -225,6 +225,13 @@ interface SourceRow extends Record<string, unknown> {
   seen_at: Date | string;
 }
 
+/** Adds `value` to the list under `key`, in place. */
+function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
 const asDate = (v: Date | string): Date => (v instanceof Date ? v : new Date(v));
 const dateText = (v: unknown): string =>
   v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
@@ -317,7 +324,7 @@ export async function loadPackageOriginals(
       relatedDossierId: row.related_dossier_id,
     });
     dossiersByDoc.set(row.document_id, list);
-    docsByDossier.set(row.dossier_id, [...(docsByDossier.get(row.dossier_id) ?? []), row.document_id]);
+    pushTo(docsByDossier, row.dossier_id, row.document_id);
     const prev = dossierDocMeta.get(row.document_id);
     if (
       !prev ||
@@ -329,14 +336,16 @@ export async function loadPackageOriginals(
     if (day >= from && day <= to) includedDocIds.add(row.document_id);
   }
 
+  // One document can be cited by every entry of a year (an import's file, a statement): links are told apart by key,
+  // not by searching the document's list each time.
   const entriesByDoc = new Map<string, EntryLink[]>();
+  const entryLinkKeys = new Set<string>();
   const addEntryLink = (docId: string, link: EntryLink) => {
     includedDocIds.add(docId);
-    const list = entriesByDoc.get(docId) ?? [];
-    if (!list.some((x) => x.entryId === link.entryId && x.link === link.link)) {
-      list.push(link);
-      entriesByDoc.set(docId, list);
-    }
+    const key = `${docId}\u0000${link.entryId}\u0000${link.link}`;
+    if (entryLinkKeys.has(key)) return;
+    entryLinkKeys.add(key);
+    pushTo(entriesByDoc, docId, link);
   };
 
   // 2. The period's entries that posted a dossier or came from an import: only those, with what links them.
@@ -353,11 +362,7 @@ export async function loadPackageOriginals(
     const link = { entryId: e.entry_id, entryNumber: Number(e.number), entryDate: dateText(e.entry_date) };
     for (const docId of e.dossier_id ? (docsByDossier.get(e.dossier_id) ?? []) : [])
       addEntryLink(docId, { ...link, link: 'dossier' });
-    if (e.import_id)
-      entriesByImport.set(e.import_id, [
-        ...(entriesByImport.get(e.import_id) ?? []),
-        { ...link, link: 'import' },
-      ]);
+    if (e.import_id) pushTo(entriesByImport, e.import_id, { ...link, link: 'import' });
   }
 
   // The period's lines that cite a document or a bank line, with the bank line's statement.
@@ -439,10 +444,7 @@ export async function loadPackageOriginals(
       (imp.status === 'done' && (overlapsSpan || matchesPeriod || matchesStartDate || matchesCreated));
     if (!inPeriod) continue;
     includedDocIds.add(imp.document_id);
-    importsByDoc.set(imp.document_id, [
-      ...(importsByDoc.get(imp.document_id) ?? []),
-      { importId: imp.id, kind: imp.kind, target: imp.target },
-    ]);
+    pushTo(importsByDoc, imp.document_id, { importId: imp.id, kind: imp.kind, target: imp.target });
     if (!importDayByDoc.has(imp.document_id))
       importDayByDoc.set(imp.document_id, pFrom && pFrom >= from && pFrom <= to ? pFrom : createdDay);
     for (const link of cited) addEntryLink(imp.document_id, link);
@@ -463,8 +465,7 @@ export async function loadPackageOriginals(
     order by s.seen_at, s.id`);
   const sourcesByDoc = new Map<string, SourceRow[]>();
   for (const s of sourceRows) {
-    if (includedDocIds.has(s.document_id))
-      sourcesByDoc.set(s.document_id, [...(sourcesByDoc.get(s.document_id) ?? []), s]);
+    if (includedDocIds.has(s.document_id)) pushTo(sourcesByDoc, s.document_id, s);
   }
 
   const drafts = docRows.map((doc) => {
