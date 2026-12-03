@@ -463,8 +463,8 @@ describe('Item 11: unpaid sales invoices past their payment term', () => {
     const csv = Buffer.from(
       [
         'Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Bedrag;Soort',
-        'Opening Late Customer B.V.;OP-2026-01;2026-08-11;2026-09-10;121,00;debiteur',
-        'Opening OnTime Customer B.V.;OP-2026-02;2026-08-25;2026-12-31;50,00;debiteur',
+        'Opening Late Customer B.V.;OPEN-2026-01;2026-08-11;2026-09-10;121,00;debiteur',
+        'Opening OnTime Customer B.V.;OPEN-2026-02;2026-08-25;2026-12-31;50,00;debiteur',
       ].join('\n'),
       'utf8',
     );
@@ -502,7 +502,7 @@ describe('Item 11: unpaid sales invoices past their payment term', () => {
     });
     expect(todo.items).toHaveLength(1);
     expect(todo.items[0].overdueInvoice).toMatchObject({
-      invoiceNumber: 'OP202601',
+      invoiceNumber: 'OPEN202601',
       dueDate: '2026-09-10',
       daysOverdue: 13,
       open: 12_100,
