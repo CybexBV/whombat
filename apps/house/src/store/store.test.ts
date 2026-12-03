@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   HOUSE_STORE_FLOOR,
   HOUSE_STORE_VERSION,
@@ -454,6 +454,57 @@ describe('HouseStore (node:sqlite)', () => {
     expect(store.ensureIntegrationPorts('doorbird', 2, range)).toEqual([21002, 21003]);
     // Range is now exhausted for a fourth integration.
     expect(() => store.ensureIntegrationPorts('hue', 1, range)).toThrow(/Not enough free listener ports/);
+    store.close();
+  });
+
+  it('writes config and keys on disk before returning and the cache of readings without an fsync each', async () => {
+    const store = new HouseStore({ stateDir: makeDir(), sealingKey: randomBytes(32) });
+    const recorded: string[] = [];
+    const original = DatabaseSync.prototype.exec;
+    const watch = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      recorded.push(sql.trim());
+      original.call(this, sql);
+    });
+    const durableAround = (write: () => unknown) => {
+      recorded.length = 0;
+      write();
+      return [recorded[0], recorded[recorded.length - 1]];
+    };
+    try {
+      expect(
+        durableAround(() =>
+          store.createInstance({
+            id: 'hin_sync',
+            integration: 'hue',
+            configVersion: 1,
+            config: { host: '192.0.2.10' },
+            title: 'Hall bridge',
+            uniqueKey: 'hue:sync',
+          }),
+        ),
+      ).toEqual(['PRAGMA synchronous = FULL', 'PRAGMA synchronous = NORMAL']);
+      expect(durableAround(() => store.updateInstanceConfig('hin_sync', 1, { host: '192.0.2.11' }))).toEqual([
+        'PRAGMA synchronous = FULL',
+        'PRAGMA synchronous = NORMAL',
+      ]);
+      recorded.length = 0;
+      await store.instanceStore('hin_sync').set('pairing', 'k');
+      expect(recorded).toEqual(['PRAGMA synchronous = FULL', 'PRAGMA synchronous = NORMAL']);
+
+      // A reading is cached without switching to FULL.
+      recorded.length = 0;
+      store.saveCapabilityState('hin_sync', 'lamp', 'light', {
+        available: true,
+        stale: false,
+        lastChanged: null,
+      });
+      expect(recorded).toEqual([]);
+    } finally {
+      watch.mockRestore();
+    }
     store.close();
   });
 });
