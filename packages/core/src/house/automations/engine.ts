@@ -13,7 +13,6 @@ import {
   automationHasOnlyAlarmTriggers,
   checkHouseAutomationAction,
   type HouseAllowlistCheckContext,
-  isSirenCapability,
 } from './allowlist.js';
 import { DeadlineController } from './engine-deadlines.js';
 import { type ActiveRun, executeAutomationStep, type RunFrame } from './engine-executor.js';
@@ -27,6 +26,7 @@ import {
   OfflineNoticeBuffer,
   RunRateLimiter,
   runOwnerKey,
+  safeHostCall,
 } from './engine-state.js';
 import {
   holdStillValid,
@@ -187,105 +187,129 @@ export class HouseAutomationEngine {
       firedOverdueHolds: 0,
     };
 
-    if (recovery.scheduleAnchors) {
-      for (const [key, anchor] of Object.entries(recovery.scheduleAnchors)) {
-        this.scheduleAnchors.set(key, anchor);
+    try {
+      // 1. Enforce overdue watering/siren deadlines FIRST before any save hook or recovery work.
+      report.enforcedDeadlines = await this.deadlines.restoreAndEnforceOverdue(recovery.deadlines ?? [], now);
+
+      if (recovery.scheduleAnchors) {
+        for (const [key, anchor] of Object.entries(recovery.scheduleAnchors)) {
+          this.scheduleAnchors.set(key, anchor);
+        }
       }
-    }
 
-    if (recovery.pendingNotices) {
-      for (const notice of recovery.pendingNotices) {
-        this.offlineNotices.record(runOwnerKey(notice.automationId, notice.sequenceId), notice);
+      if (recovery.pendingNotices) {
+        for (const notice of recovery.pendingNotices) {
+          this.offlineNotices.record(runOwnerKey(notice.automationId, notice.sequenceId), notice);
+        }
       }
-    }
 
-    // 1. Restore persisted helper states (expired timers settle to idle without firing late).
-    await restorePersistedHelpers({
-      persisted: recovery.helperStates,
-      helperDefs: this.helperDefs,
-      helperStates: this.helperStates,
-      host: this.host,
-      now,
-    });
-
-    // 2. Establish alarm firing start time so total siren time stays bounded across restarts.
-    const initialAlarm = this.currentAlarmStatus();
-    if (initialAlarm.firing) {
-      this.alarmFiringStartedAt =
-        recovery.alarmFiringStartedAt != null
-          ? Math.min(recovery.alarmFiringStartedAt, now)
-          : (this.explicitAlarmStatus?.firingStartedAt ?? now);
-    } else {
-      this.alarmFiringStartedAt = null;
-    }
-
-    // 3. Enforce overdue watering/siren deadlines FIRST before any replay or new automation starts.
-    report.enforcedDeadlines = await this.deadlines.restoreAndEnforceOverdue(recovery.deadlines ?? [], now);
-
-    // 4. Reconcile interrupted actions: replay only recent, current-revision, idempotent, permitted ones.
-    for (const pending of recovery.pendingActions ?? []) {
-      await recoverInterruptedAction({
-        pending,
-        now,
-        maxReplayAgeMs: this.recoveryReplayMaxAgeMs,
-        report,
-        isCurrent: this.isPendingActionStillCurrent(pending),
-        capabilities: this.capabilities,
-        allowlistCtx: this.buildAllowlistContext('run', false),
+      // 2. Restore persisted helper states with newest-wins (settling expired running timers to idle).
+      await restorePersistedHelpers({
+        persisted: recovery.helperStates,
+        helperDefs: this.helperDefs,
+        helperStates: this.helperStates,
         host: this.host,
-        registerContext: (autId, seqId) => this.registerContext(autId, seqId),
-        registerExternalContext: (ctxId, autId, seqId) =>
-          this.contexts.register(ctxId, autId, seqId, this.clock.now()),
-        safeExecuteCapability: (req) => this.safeExecuteCapability(req),
-        emitEvent: (ev) => this.emitEvent(ev),
+        now,
       });
-    }
 
-    // 5. Mark started, flush restored offline notices if connected, and schedule future time triggers.
-    this.started = true;
-    if (this.serverConnected && this.offlineNotices.size > 0) {
-      await this.flushOfflineNoticesSafe();
-    }
+      // 3. Reconcile alarm firing start: prefer the alarm's own start time when newer than saved,
+      //    and persist what start() settles on (or clear a stale saved start when not firing).
+      const initialAlarm = this.currentAlarmStatus();
+      const savedFiringStart =
+        recovery.alarmFiringStartedAt != null ? Math.min(recovery.alarmFiringStartedAt, now) : null;
+      if (initialAlarm.firing) {
+        const ownStart = this.alarmOwnFiringStart(now);
+        if (ownStart !== null && savedFiringStart !== null) {
+          this.alarmFiringStartedAt = Math.max(ownStart, savedFiringStart);
+        } else {
+          this.alarmFiringStartedAt = ownStart ?? savedFiringStart ?? now;
+        }
+        await safeHostCall(() => this.host.onAlarmFiringChanged?.(this.alarmFiringStartedAt));
+      } else {
+        this.alarmFiringStartedAt = null;
+        if (recovery.alarmFiringStartedAt != null) {
+          await safeHostCall(() => this.host.onAlarmFiringChanged?.(null));
+        }
+      }
 
-    for (const entry of this.automations.values()) {
-      if (!entry.enabled) continue;
-      if (recovery.lastActiveAt !== undefined && recovery.lastActiveAt < now) {
-        entry.program.triggers.forEach((trigger, idx) => {
-          const key = `${entry.id}:${idx}`;
-          const dueAt = firstMissedTimeTrigger(
-            trigger,
-            recovery.lastActiveAt as number,
-            now,
-            this.spot,
-            this.scheduleAnchors.get(key),
-          );
-          if (dueAt !== null) {
-            report.missedSchedules.push({ automationId: entry.id, triggerIndex: idx, dueAt });
-            this.emitEvent({
-              kind: 'schedule_missed',
-              automationId: entry.id,
-              triggerIndex: idx,
-              dueAt,
-              at: now,
-            });
-          }
+      // 4. Reconcile interrupted actions: replay only recent, current-revision, idempotent, permitted ones.
+      for (const pending of recovery.pendingActions ?? []) {
+        await recoverInterruptedAction({
+          pending,
+          now,
+          maxReplayAgeMs: this.recoveryReplayMaxAgeMs,
+          report,
+          isCurrent: this.isPendingActionStillCurrent(pending),
+          capabilities: this.capabilities,
+          allowlistCtx: this.buildAllowlistContext('run', false),
+          host: this.host,
+          registerContext: (autId, seqId) => this.registerContext(autId, seqId),
+          registerExternalContext: (ctxId, autId, seqId) =>
+            this.contexts.register(ctxId, autId, seqId, this.clock.now()),
+          safeExecuteCapability: (req) => this.safeExecuteCapability(req),
+          emitEvent: (ev) => this.emitEvent(ev),
         });
       }
-      this.rebuildSchedulesForAutomation(entry);
+
+      // 5. Mark started, silence any sirens that should not be sounding, and flush offline notices.
+      this.started = true;
+      const alarmAtStart = this.currentAlarmStatus();
+      if (!(alarmAtStart.armed && alarmAtStart.firing)) {
+        this.soundedSirens.clear();
+        await this.deadlines.shutOffActiveOrOnSirens(
+          alarmAtStart.armed ? 'alarm_stopped' : 'alarm_disarmed',
+          this.capabilities,
+          this.capabilityStates,
+        );
+      }
+
+      if (this.serverConnected && this.offlineNotices.size > 0) {
+        await this.flushOfflineNoticesSafe();
+      }
+
+      // 6. Report missed schedules and schedule future time triggers.
+      for (const entry of this.automations.values()) {
+        if (!entry.enabled) continue;
+        if (recovery.lastActiveAt !== undefined && recovery.lastActiveAt < now) {
+          entry.program.triggers.forEach((trigger, idx) => {
+            const key = `${entry.id}:${idx}`;
+            const dueAt = firstMissedTimeTrigger(
+              trigger,
+              recovery.lastActiveAt as number,
+              now,
+              this.spot,
+              this.scheduleAnchors.get(key),
+            );
+            if (dueAt !== null) {
+              report.missedSchedules.push({ automationId: entry.id, triggerIndex: idx, dueAt });
+              this.emitEvent({
+                kind: 'schedule_missed',
+                automationId: entry.id,
+                triggerIndex: idx,
+                dueAt,
+                at: now,
+              });
+            }
+          });
+        }
+        this.rebuildSchedulesForAutomation(entry);
+      }
+
+      // 7. Rebuild held triggers (`forSeconds`) from current state `lastChanged` and helper `changedAt`.
+      const holdStats = rebuildHoldsOnStart({
+        automations: this.automations.values(),
+        world: this.worldView(),
+        now,
+        lastActiveAt: recovery.lastActiveAt,
+        cb: this.triggerCallbacks(),
+      });
+      report.rebuiltHolds = holdStats.rebuiltHolds;
+      report.firedOverdueHolds = holdStats.firedOverdueHolds;
+    } finally {
+      this.started = true;
+      this.rescheduleWakeup();
     }
 
-    // 6. Rebuild held triggers (`forSeconds`) from current state `lastChanged` and helper `changedAt`.
-    const holdStats = rebuildHoldsOnStart({
-      automations: this.automations.values(),
-      world: this.worldView(),
-      now,
-      lastActiveAt: recovery.lastActiveAt,
-      cb: this.triggerCallbacks(),
-    });
-    report.rebuiltHolds = holdStats.rebuiltHolds;
-    report.firedOverdueHolds = holdStats.firedOverdueHolds;
-
-    this.rescheduleWakeup();
     return report;
   }
 
@@ -372,11 +396,11 @@ export class HouseAutomationEngine {
   }
 
   upsertCapability(info: HouseAutomationCapabilityInfo, state?: HouseCapabilityState): void {
-    const prevAlarm = this.currentAlarmStatus();
+    const prevAlarm = info.kind === 'alarm' ? this.currentAlarmStatus() : null;
     const k = capKey(info.deviceId, info.capabilityId);
     this.capabilities.set(k, info);
     if (state) this.capabilityStates.set(k, state);
-    this.handleAlarmTransition(prevAlarm, this.clock.now(), this.started);
+    if (prevAlarm) this.handleAlarmTransition(prevAlarm, this.clock.now(), this.started);
   }
 
   syncScenes(scenes: readonly HouseSceneDefinition[]): void {
@@ -689,84 +713,86 @@ export class HouseAutomationEngine {
   tick(): void {
     if (!this.started) return;
     const now = this.clock.now();
-    this.contexts.prune(now);
+    try {
+      this.contexts.prune(now);
 
-    for (const dl of this.deadlines.collectDue(now)) {
-      this.trackTask(this.deadlines.enforce(dl, 'expired'));
-    }
-
-    for (const [helperId, hs] of [...this.helperStates]) {
-      if (hs.kind === 'timer' && hs.status === 'running' && hs.endsAt !== null && hs.endsAt <= now) {
-        const finished: HouseHelperState = {
-          kind: 'timer',
-          status: 'idle',
-          durationSeconds: hs.durationSeconds,
-          endsAt: null,
-          remainingMs: null,
-          changedAt: now,
-        };
-        this.helperStates.set(helperId, finished);
-        this.trackTask(Promise.resolve(this.host.onHelperChanged?.(helperId, finished, now)));
-        processHelperTimerEvent({
-          helperId,
-          event: 'finished',
-          originAutomationId: null,
-          automations: this.automations.values(),
-          startAutomation: (entry, kind) => this.maybeStartAutomation(entry, kind),
-        });
+      for (const dl of this.deadlines.collectDue(now)) {
+        this.trackTask(this.deadlines.enforce(dl, 'expired'));
       }
-    }
 
-    const world = this.worldView();
-    const startedByHold = new Set<string>();
-    for (const [holdKey, hold] of [...this.holds]) {
-      if (hold.dueAt > now) continue;
-      this.holds.delete(holdKey);
-      const entry = this.automations.get(hold.automationId);
-      if (!entry?.enabled || entry.program.revision !== hold.automationRevision) continue;
-      if (!holdStillValid(hold, world)) continue;
-      if (startedByHold.has(entry.id)) continue;
-      startedByHold.add(entry.id);
-      this.maybeStartAutomation(entry, hold.trigger.kind);
-    }
-
-    for (const run of [...this.activeRuns.values()]) {
-      if (run.cancelled || run.running || run.waitUntil === null || run.waitUntil > now) continue;
-      run.waitUntil = null;
-      this.trackTask(this.driveRun(run));
-    }
-
-    const startedBySchedule = new Set<string>();
-    for (const sched of [...this.schedules.values()]) {
-      if (sched.nextFireAt === null || sched.nextFireAt > now) continue;
-      const dueAt = sched.nextFireAt;
-      const entry = this.automations.get(sched.automationId);
-      if (!entry?.enabled || entry.program.revision !== sched.automationRevision) {
-        this.schedules.delete(sched.key);
-        continue;
+      for (const [helperId, hs] of [...this.helperStates]) {
+        if (hs.kind === 'timer' && hs.status === 'running' && hs.endsAt !== null && hs.endsAt <= now) {
+          const finished: HouseHelperState = {
+            kind: 'timer',
+            status: 'idle',
+            durationSeconds: hs.durationSeconds,
+            endsAt: null,
+            remainingMs: null,
+            changedAt: now,
+          };
+          this.helperStates.set(helperId, finished);
+          this.trackSafeCall(() => this.host.onHelperChanged?.(helperId, finished, now));
+          processHelperTimerEvent({
+            helperId,
+            event: 'finished',
+            originAutomationId: null,
+            automations: this.automations.values(),
+            startAutomation: (entry, kind) => this.maybeStartAutomation(entry, kind),
+          });
+        }
       }
-      const trigger = entry.program.triggers[sched.triggerIndex];
-      if (!trigger || (trigger.kind !== 'schedule' && trigger.kind !== 'sun')) {
-        this.schedules.delete(sched.key);
-        continue;
-      }
-      sched.nextFireAt = computeNextTimeTrigger(trigger, now, sched.anchor, this.spot);
-      if (now - dueAt > this.missedScheduleGraceMs) {
-        this.emitEvent({
-          kind: 'schedule_missed',
-          automationId: entry.id,
-          triggerIndex: sched.triggerIndex,
-          dueAt,
-          at: now,
-        });
-        continue;
-      }
-      if (startedBySchedule.has(entry.id)) continue;
-      startedBySchedule.add(entry.id);
-      this.maybeStartAutomation(entry, trigger.kind);
-    }
 
-    this.rescheduleWakeup();
+      const world = this.worldView();
+      const startedByHold = new Set<string>();
+      for (const [holdKey, hold] of [...this.holds]) {
+        if (hold.dueAt > now) continue;
+        this.holds.delete(holdKey);
+        const entry = this.automations.get(hold.automationId);
+        if (!entry?.enabled || entry.program.revision !== hold.automationRevision) continue;
+        if (!holdStillValid(hold, world)) continue;
+        if (startedByHold.has(entry.id)) continue;
+        startedByHold.add(entry.id);
+        this.maybeStartAutomation(entry, hold.trigger.kind);
+      }
+
+      for (const run of [...this.activeRuns.values()]) {
+        if (run.cancelled || run.running || run.waitUntil === null || run.waitUntil > now) continue;
+        run.waitUntil = null;
+        this.trackTask(this.driveRun(run));
+      }
+
+      const startedBySchedule = new Set<string>();
+      for (const sched of [...this.schedules.values()]) {
+        if (sched.nextFireAt === null || sched.nextFireAt > now) continue;
+        const dueAt = sched.nextFireAt;
+        const entry = this.automations.get(sched.automationId);
+        if (!entry?.enabled || entry.program.revision !== sched.automationRevision) {
+          this.schedules.delete(sched.key);
+          continue;
+        }
+        const trigger = entry.program.triggers[sched.triggerIndex];
+        if (!trigger || (trigger.kind !== 'schedule' && trigger.kind !== 'sun')) {
+          this.schedules.delete(sched.key);
+          continue;
+        }
+        sched.nextFireAt = computeNextTimeTrigger(trigger, now, sched.anchor, this.spot);
+        if (now - dueAt > this.missedScheduleGraceMs) {
+          this.emitEvent({
+            kind: 'schedule_missed',
+            automationId: entry.id,
+            triggerIndex: sched.triggerIndex,
+            dueAt,
+            at: now,
+          });
+          continue;
+        }
+        if (startedBySchedule.has(entry.id)) continue;
+        startedBySchedule.add(entry.id);
+        this.maybeStartAutomation(entry, trigger.kind);
+      }
+    } finally {
+      this.rescheduleWakeup();
+    }
   }
 
   snapshotDeadlines(): HouseAutomationDeadline[] {
@@ -803,6 +829,10 @@ export class HouseAutomationEngine {
     this.inflightTasks.add(wrapped);
   }
 
+  private trackSafeCall(fn: () => unknown): void {
+    this.trackTask(safeHostCall(fn));
+  }
+
   private emitEvent(event: HouseAutomationRunEvent): void {
     try {
       this.host.onRunEvent?.(event);
@@ -837,35 +867,44 @@ export class HouseAutomationEngine {
     );
   }
 
-  private anySirenSounding(): boolean {
-    if (this.soundedSirens.size > 0 || this.deadlines.hasActiveSiren()) return true;
-    for (const [k, cap] of this.capabilities) {
-      if (!isSirenCapability(cap)) continue;
-      const st = this.capabilityStates.get(k);
-      if (st?.available && st.on === true) return true;
+  private alarmOwnFiringStart(now: number): number | null {
+    if (this.explicitAlarmStatus?.firing && this.explicitAlarmStatus.firingStartedAt != null) {
+      return Math.min(this.explicitAlarmStatus.firingStartedAt, now);
     }
-    return false;
+    let latest: number | null = null;
+    for (const [k, info] of this.capabilities) {
+      if (info.kind !== 'alarm') continue;
+      const st = this.capabilityStates.get(k);
+      if (!st?.available || st.alarmState?.toLowerCase() !== 'triggered' || !st.lastChanged) continue;
+      const parsed = Date.parse(st.lastChanged);
+      if (!Number.isFinite(parsed)) continue;
+      const clamped = Math.min(parsed, now);
+      if (latest === null || clamped > latest) latest = clamped;
+    }
+    return latest;
   }
 
   private handleAlarmTransition(prev: HouseAlarmStatus, now: number, allowShutoff: boolean): void {
     const next = this.currentAlarmStatus();
     if (!prev.firing && next.firing) {
-      this.alarmFiringStartedAt = this.explicitAlarmStatus?.firingStartedAt ?? now;
+      this.alarmFiringStartedAt = this.alarmOwnFiringStart(now) ?? now;
       if (this.started) {
-        this.trackTask(Promise.resolve(this.host.onAlarmFiringChanged?.(this.alarmFiringStartedAt)));
+        this.trackSafeCall(() => this.host.onAlarmFiringChanged?.(this.alarmFiringStartedAt));
       }
     } else if (prev.firing && !next.firing) {
       this.alarmFiringStartedAt = null;
       if (this.started) {
-        this.trackTask(Promise.resolve(this.host.onAlarmFiringChanged?.(null)));
+        this.trackSafeCall(() => this.host.onAlarmFiringChanged?.(null));
       }
     }
 
     if (!allowShutoff) return;
-    if (!next.armed && (prev.armed || this.anySirenSounding())) {
+    // Switch sirens off only on an actual alarm disarm or stop-firing transition;
+    // startup handles prior states once, and deadline retries handle offline devices.
+    if (prev.armed && !next.armed) {
       this.soundedSirens.clear();
       this.trackTask(this.deadlines.shutOffAllSirens('alarm_disarmed', this.capabilities));
-    } else if (prev.firing && !next.firing && this.anySirenSounding()) {
+    } else if (prev.firing && !next.firing) {
       this.soundedSirens.clear();
       this.trackTask(this.deadlines.shutOffAllSirens('alarm_stopped', this.capabilities));
     }
@@ -879,7 +918,7 @@ export class HouseAutomationEngine {
         await this.host.emitNotice(notice);
         if (this.offlineNotices.get(ownerKey) === notice) {
           this.offlineNotices.delete(ownerKey);
-          await this.host.onPendingNoticeCleared?.(ownerKey);
+          await safeHostCall(() => this.host.onPendingNoticeCleared?.(ownerKey));
         }
       } catch {
         // Leave undelivered notice buffered for the next connection cycle.
@@ -983,7 +1022,7 @@ export class HouseAutomationEngine {
         if (existingAnchor !== anchor) {
           this.scheduleAnchors.set(key, anchor);
           if (this.host.onScheduleAnchorSet) {
-            this.trackTask(Promise.resolve(this.host.onScheduleAnchorSet(key, anchor)));
+            this.trackSafeCall(() => this.host.onScheduleAnchorSet?.(key, anchor));
           }
         }
       }

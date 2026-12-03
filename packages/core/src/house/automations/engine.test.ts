@@ -1275,4 +1275,94 @@ describe('house automation engine: modes, limits, revisions, foreign steps, and 
     expect(h.notices).toHaveLength(2);
     expect(h.helperChanges).toHaveLength(1);
   });
+
+  it('treats a throwing runForeignStep as a failed step and follows its onError policy', async () => {
+    const h = createHarness('2026-06-21T10:00:00Z', { withForeignHandler: true });
+    h.engine.syncCapabilities([
+      { info: cap({ deviceId: 'hdv_btn', capabilityId: 'hcp_btn', kind: 'button' }), state: stateOf() },
+      { info: cap({}), state: stateOf({ on: false }) },
+    ]);
+    h.setForeignHandler(async () => {
+      throw new Error('upstream timeout');
+    });
+    h.engine.syncAutomations([
+      makeEntry('aut_continue', {
+        triggers: [{ kind: 'event', deviceId: 'hdv_btn', capabilityId: 'hcp_btn', eventKind: 'cont' }],
+        steps: [
+          { kind: 'foreign', stepKind: 'post_message', payload: {}, onError: 'continue' },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_light',
+            capabilityId: 'hcp_light',
+            command: { kind: 'turn_on' },
+          },
+        ],
+      }),
+      makeEntry('aut_stop', {
+        triggers: [{ kind: 'event', deviceId: 'hdv_btn', capabilityId: 'hcp_btn', eventKind: 'stop' }],
+        steps: [
+          { kind: 'foreign', stepKind: 'post_message', payload: {}, onError: 'stop' },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_light',
+            capabilityId: 'hcp_light',
+            command: { kind: 'turn_off' },
+          },
+        ],
+      }),
+    ]);
+
+    await h.engine.start();
+
+    // onError: 'continue' logs failed foreign step and still executes turn_on.
+    h.engine.onEvent({ deviceId: 'hdv_btn', capabilityId: 'hcp_btn', eventKind: 'cont', at: h.clock.now() });
+    await h.engine.flush();
+    expect(h.calls.map((c) => c.command.kind)).toEqual(['turn_on']);
+    expect(
+      h.events.some(
+        (e) =>
+          e.kind === 'step_executed' &&
+          e.automationId === 'aut_continue' &&
+          e.actionKind === 'foreign' &&
+          e.outcome === 'failed',
+      ),
+    ).toBe(true);
+
+    // onError: 'stop' logs failed foreign step and stops before turn_off.
+    h.engine.onEvent({ deviceId: 'hdv_btn', capabilityId: 'hcp_btn', eventKind: 'stop', at: h.clock.now() });
+    await h.engine.flush();
+    expect(h.calls.map((c) => c.command.kind)).toEqual(['turn_on']);
+    expect(
+      h.events.some(
+        (e) => e.kind === 'run_stopped' && e.automationId === 'aut_stop' && e.reason === 'step_error',
+      ),
+    ).toBe(true);
+  });
+
+  it('applies newest-wins by changedAt when restoring saved helper states at start()', async () => {
+    const h = createHarness('2026-06-21T10:00:00Z');
+    const tOld = Date.parse('2026-06-21T09:50:00Z');
+    const tNew = Date.parse('2026-06-21T09:58:00Z');
+    h.engine.syncHelpers(
+      [
+        { kind: 'mode', id: 'hhp_keep_synced', name: 'Keep synced', initial: false },
+        { kind: 'mode', id: 'hhp_take_saved', name: 'Take saved', initial: false },
+      ],
+      {
+        hhp_keep_synced: { kind: 'mode', on: true, changedAt: tNew },
+        hhp_take_saved: { kind: 'mode', on: false, changedAt: tOld },
+      },
+    );
+
+    await h.engine.start({
+      helperStates: {
+        hhp_keep_synced: { kind: 'mode', on: false, changedAt: tOld },
+        hhp_take_saved: { kind: 'mode', on: true, changedAt: tNew },
+      },
+    });
+
+    const snap = h.engine.snapshotHelperStates();
+    expect(snap.hhp_keep_synced).toEqual({ kind: 'mode', on: true, changedAt: tNew });
+    expect(snap.hhp_take_saved).toEqual({ kind: 'mode', on: true, changedAt: tNew });
+  });
 });
