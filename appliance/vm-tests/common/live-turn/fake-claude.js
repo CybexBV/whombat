@@ -2,9 +2,10 @@
 // A stand-in for Claude Code in VM tests (runtime-live-turn, NX-75): the runner installs nothing of a real provider
 // there, so the manager's install root gets this file instead. Hermes runs it as its model client (Claude DirectSDK,
 // NX-486), and it speaks just enough of Claude Code's stream-JSON for one turn (Whombat
-// packages/hermes-whombat/tests/native_directsdk.py, reduced): answers the `initialize` control request, and on the user
-// message streams an answer whose text is what it saw of the place it runs in, as the assistant message, `message_stop`
-// and one `result`. Hermes answers with it, and the runner posts that as the agent's reply. No network, no model.
+// packages/hermes-whombat/tests/native_directsdk.py, reduced): answers the `initialize` and `get_usage` control
+// requests, and on the user message streams an answer whose text is what it saw of the place it runs in, as the
+// assistant message, `message_stop` and one `result`. Hermes answers with it, and the runner posts that as the agent's
+// reply. No network, no model.
 'use strict';
 const fs = require('node:fs');
 const os = require('node:os');
@@ -91,6 +92,18 @@ async function handle(line) {
     out({
       type: 'control_response',
       response: { subtype: 'success', request_id: m.request_id, response: { commands: [], models: [] } },
+    });
+  } else if (m.type === 'control_request' && m.request?.subtype === 'get_usage') {
+    // DirectSDK asks before every turn whether the plan has spilled into paid extra usage, and with Whombat's
+    // `extra_usage: stop` refuses the turn when it can't tell: a plan with room left and extra usage off.
+    const limits = { limits: [{ kind: 'session', percent: 0, resets_at: null }], extra_usage: { is_enabled: false } };
+    out({
+      type: 'control_response',
+      response: {
+        subtype: 'success',
+        request_id: m.request_id,
+        response: { rate_limits_available: true, rate_limits: limits },
+      },
     });
   } else if (m.type === 'user' && m.shouldQuery === false) {
     // History Hermes replays into the session: nothing to answer.
