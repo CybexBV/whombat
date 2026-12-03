@@ -48,6 +48,7 @@ import {
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { dossiersUsingDossierKey, type LiveTwinInput } from '../documents/twins';
+import { openingDatesInForce } from '../imports/opening-dates';
 import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import type { AccountRow, AdministrationRow } from '../views';
@@ -226,13 +227,15 @@ async function readOpenItems(
   );
   const openingDir = sql`((${financeAccounts.role} = 'receivables' and ${financeLines.debit} > 0) or (${financeAccounts.role} = 'payables' and ${financeLines.credit} > 0))`;
   // Order: a document's line in the side's opening direction (an invoice beats an earlier credit note or payment),
-  // else another document's line (a standalone credit note), else the earliest line in the opening direction, else
-  // the earliest line.
+  // else an opening balance's line in that direction (an imported invoice: a later partial credit note on it never
+  // takes its place), else another document's line (a standalone credit note), else the earliest line in the opening
+  // direction, else the earliest line.
   const priority = sql<number>`case
     when ${financeProposals.dossierId} is not null and ${openingDir} then 1
-    when ${financeProposals.dossierId} is not null then 2
-    when ${openingDir} then 3
-    else 4
+    when ${financeEntries.kind} = 'opening' and ${openingDir} then 2
+    when ${financeProposals.dossierId} is not null then 3
+    when ${openingDir} then 4
+    else 5
   end`;
   const refs = [...new Set(sums.map((s) => s.itemRef))];
   const itemFilter = and(
@@ -313,6 +316,7 @@ async function readOpenItems(
             and(
               inArray(financeOpeningItemDates.adminId, [...adminIds]),
               inArray(financeOpeningItemDates.itemRef, refs),
+              openingDatesInForce(),
             ),
           )
       : [],

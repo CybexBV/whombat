@@ -410,7 +410,11 @@ export const financeImportChunk = financeCommand({
       },
     });
     publishFinanceChanged(ctx, ownerId, row.adminId, ['imports', ...done.areas]);
-    if (done.areas.includes('bank') || (done.counts.openItems ?? 0) > 0)
+    // An opening chunk that posted or changed a due date can add or settle an overdue invoice, the last one included.
+    if (
+      done.areas.includes('bank') ||
+      (input.work.type === 'opening' && (done.entryIds.length > 0 || done.areas.length > 0))
+    )
       publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return { import: updated ?? row, skipped: false };
   },
@@ -471,7 +475,9 @@ export const financeFinishImport = financeCommand({
         ...(corrects.length > 0 ? { corrects } : {}),
       },
     });
-    publishFinanceChanged(ctx, ownerId, row.adminId, ['imports']);
+    // A finished opening import is the opening in force: its receivables' due dates are the ones read from now on.
+    publishFinanceChanged(ctx, ownerId, row.adminId, isOpening(row) ? ['imports', 'reports'] : ['imports']);
+    if (isOpening(row)) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return done ?? row;
   },
 });

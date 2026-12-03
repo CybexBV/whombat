@@ -14,7 +14,6 @@ import {
   financeEntries,
   financeImports,
   financeOpeningGaps,
-  financeOpeningItemDates,
   financePayrollRuns,
   financeReferenceBalances,
   financeReferenceVat,
@@ -29,6 +28,7 @@ import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
 import { balanceLines, itemLines } from './opening';
+import { syncOpeningItemDates } from './opening-dates';
 import { payrollProposal, payrollRunHash } from './payroll';
 import { changedRunProblem, saidRuns } from './payroll-said';
 import { postedBalances, postedItems } from './posted';
@@ -181,15 +181,24 @@ async function postOpening(
     const posted = await postedBalances(tx, c.admin.id, work.date, chart.opening.id, work.balances);
     lines.push(...balanceLines(work.balances.figures, posted, chart.opening.code, c.imp.documentId));
   }
+  let datesChanged = false;
   if (work.items) {
     const posted = await postedItems(tx, c.admin.id, work.date, work.items);
     lines.push(...itemLines(work.items.figures, posted, c.imp.documentId));
+    datesChanged = await syncOpeningItemDates(
+      tx,
+      ctx,
+      c.admin.id,
+      c.imp.id,
+      chart.receivables?.code ?? null,
+      work,
+      posted,
+    );
   }
-  const updatedDates = await syncOpeningItemDates(tx, ctx, c.admin.id, chart.receivables?.code ?? null, work);
   const openItems = work.items?.figures.length ?? 0;
   if (lines.length === 0) {
     await keepOpeningParts(tx, ctx, work, c, false);
-    return { counts: { openItems }, entryIds: [], areas: updatedDates ? ['reports'] : [] };
+    return { counts: { openItems }, entryIds: [], areas: datesChanged ? ['reports'] : [] };
   }
   const draft = await storeDraftProposal(
     tx,
@@ -227,47 +236,6 @@ async function postOpening(
     entryIds: [posted.entryId],
     areas: ['entries', 'proposals', 'reports'],
   };
-}
-
-async function syncOpeningItemDates(
-  tx: Tx,
-  ctx: ApplyContext,
-  adminId: string,
-  receivablesCode: string | null,
-  work: Extract<ChunkWork, { type: 'opening' }>,
-): Promise<boolean> {
-  if (!work.items || !receivablesCode) return false;
-  const withDue = work.items.figures.filter((f) => f.accountCode === receivablesCode && Boolean(f.dueDate));
-  const withoutDue = work.items.figures.filter((f) => f.accountCode === receivablesCode && !f.dueDate);
-  if (withDue.length > 0) {
-    await tx
-      .insert(financeOpeningItemDates)
-      .values(
-        withDue.map((f) => ({
-          burrowId: ctx.burrow.id,
-          adminId,
-          itemRef: f.itemRef,
-          dueDate: f.dueDate as string,
-          updatedAt: ctx.now,
-        })),
-      )
-      .onConflictDoUpdate({
-        target: [financeOpeningItemDates.adminId, financeOpeningItemDates.itemRef],
-        set: { dueDate: sql`excluded.due_date`, updatedAt: ctx.now },
-      });
-  }
-  if (withoutDue.length > 0) {
-    await tx.delete(financeOpeningItemDates).where(
-      and(
-        eq(financeOpeningItemDates.adminId, adminId),
-        inArray(
-          financeOpeningItemDates.itemRef,
-          withoutDue.map((f) => f.itemRef),
-        ),
-      ),
-    );
-  }
-  return withDue.length > 0 || withoutDue.length > 0;
 }
 
 /**

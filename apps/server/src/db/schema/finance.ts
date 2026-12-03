@@ -765,6 +765,12 @@ export const financeImports = pgTable(
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
     finishedAt: ts('finished_at'),
+    /**
+     * When this import last changed an opening receivable's due date (`finance_opening_item_dates`): one more than the
+     * business's highest so far. Another import's preview keeps the highest of the others', so a date-only correction
+     * in between makes it stale, as a journal entry would. Null: it never changed one.
+     */
+    openingDatesRevision: integer('opening_dates_revision'),
   },
   (t) => [index('finance_imports_admin_idx').on(t.adminId, t.createdAt)],
 );
@@ -998,8 +1004,10 @@ export const financeDeadlineFilers = pgTable(
 );
 
 /**
- * Payment due date carried by an opening-balance receivable import (CSV or XAF), per `(admin_id, item_ref)`.
- * Used by `openItems` when no dossier exists for the item so imported unpaid sales invoices join To do and Inbox.
+ * Payment due date carried by an opening-balance receivable import (CSV or XAF), per `(admin_id, item_ref)`, with the
+ * import it came from. Used by `openItems` when no dossier exists for the item so imported unpaid sales invoices join
+ * To do and Inbox, and only while that import is the opening in force (`openingDatesInForce`): a later opening file
+ * run by a release that kept no dates makes these dates stale, and stale ones are never read.
  */
 export const financeOpeningItemDates = pgTable(
   'finance_opening_item_dates',
@@ -1010,6 +1018,9 @@ export const financeOpeningItemDates = pgTable(
       .references(() => financeAdministrations.id),
     itemRef: text('item_ref').notNull(),
     dueDate: day('due_date').notNull(),
+    importId: text('import_id')
+      .notNull()
+      .references(() => financeImports.id),
     updatedAt: ts('updated_at').notNull(),
   },
   (t) => [primaryKey({ name: 'finance_opening_item_dates_pk', columns: [t.adminId, t.itemRef] })],
