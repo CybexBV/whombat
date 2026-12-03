@@ -68,6 +68,7 @@ import {
   type ZigbeeDeviceLike,
   type ZigbeeEndpointLike,
   type ZigbeeMessageEvent,
+  zigbeeConfigSchema,
 } from './types.js';
 
 const tempDirs: string[] = [];
@@ -2114,6 +2115,93 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       await instance.stop();
     }
     expect(bridgeClosed).toBe(true);
+  });
+
+  it('seeds a moved network’s devices once, so a removed device stays removed after a reconnect or restart', async () => {
+    const parsed = parseCoordinatorBackup(JSON.stringify(SAMPLE_ZHA_ZIGPY_BACKUP));
+    const db = parseZigbee2MqttDatabase(SAMPLE_Z2M_DATABASE_DB);
+    expect(parsed.ok && db.ok).toBe(true);
+    if (!parsed.ok || !db.ok) return;
+
+    const dataDir = makeTempDir();
+    const dbPath = join(dataDir, 'database.db');
+    const ieeesInDatabase = () =>
+      readFileSync(dbPath, 'utf8')
+        .split('\n')
+        .filter((line) => line.trim())
+        .map((line) => (JSON.parse(line) as { ieeeAddr?: string }).ieeeAddr);
+    const removedRouter = '0x00158d0002000001';
+
+    const configs: unknown[] = [];
+    const events = { ...recordEvents(), config: (next: unknown) => configs.push(next) };
+    const controllers: FakeController[] = [];
+    const deps = {
+      createController: (options: ZigbeeControllerOptions) => {
+        const ctrl = new FakeController(options, [
+          new Device({ ieeeAddr: '0x00124b00aabbccdd', type: 'Coordinator', networkAddress: 0 }),
+        ]);
+        controllers.push(ctrl);
+        return ctrl;
+      },
+      findDefinition: async () => undefined,
+    };
+    const moved: ZigbeeConfig = {
+      adapter: 'zstack',
+      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+      network: parsed.network,
+      coordinatorBackup: prepareBackupForAdapter(parsed.backup, 'zstack'),
+      importedDatabase: db.normalizedJsonl,
+      coordinatorIeee: parsed.coordinatorIeee,
+    };
+
+    const ctx = makeTestContext({ dataDir });
+    const instance = await startZigbeeInstance(ctx, moved, events, deps);
+    try {
+      // First start: the moved devices and the imported database are in herdsman's database…
+      expect(ieeesInDatabase()).toEqual(expect.arrayContaining([removedRouter, '0x00158d0001aabbdd']));
+      // …and the config comes back once, without the seeds, keeping the network and its keys.
+      expect(configs).toHaveLength(1);
+      const stored = zigbeeConfigSchema.parse(configs[0]);
+      expect(stored.coordinatorBackup?.devices).toEqual([]);
+      expect(stored.importedDatabase).toBeUndefined();
+      expect(stored.network).toEqual(moved.network);
+      expect(stored.coordinatorBackup?.network_key).toEqual(moved.coordinatorBackup?.network_key);
+
+      // The person removes the moved router: herdsman takes it out of its database.
+      writeFileSync(
+        dbPath,
+        readFileSync(dbPath, 'utf8')
+          .split('\n')
+          .filter((line) => !line.includes(removedRouter))
+          .join('\n'),
+      );
+
+      // A reconnect inside the running instance doesn't bring it back.
+      must(controllers[0], 'first controller').emit('adapterDisconnected');
+      ctx.advance(2000);
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+      expect(controllers).toHaveLength(2);
+      expect(ieeesInDatabase()).not.toContain(removedRouter);
+      expect(configs).toHaveLength(1);
+    } finally {
+      await instance.stop();
+    }
+
+    // Nor does a restart from the config the host stored.
+    const restarted = await startZigbeeInstance(
+      makeTestContext({ dataDir }),
+      zigbeeConfigSchema.parse(configs.at(-1)),
+      events,
+      deps,
+    );
+    try {
+      expect(ieeesInDatabase()).not.toContain(removedRouter);
+      expect(ieeesInDatabase()).toContain('0x00158d0002000002');
+      expect(configs).toHaveLength(1);
+    } finally {
+      await restarted.stop();
+    }
   });
 
   it('tracks health via adapterDisconnected with exponential backoff, cleans up on failed start, and handles abort during connect', async () => {

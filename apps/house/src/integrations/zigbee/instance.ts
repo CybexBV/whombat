@@ -277,7 +277,7 @@ function isPairingSetupState(value: unknown): value is PairingSetupState {
 
 export async function startZigbeeInstance(
   ctx: IntegrationContext,
-  config: ZigbeeConfig,
+  initialConfig: ZigbeeConfig,
   events: InstanceEvents,
   deps: ZigbeeRuntimeDeps = {},
 ): Promise<IntegrationInstance> {
@@ -292,6 +292,8 @@ export async function startZigbeeInstance(
   }
 
   const dataDir = ctx.dataDir;
+  // The instance's current config: it changes once, when the seeds of a moved network have been used.
+  let config = initialConfig;
   const createController = deps.createController ?? defaultCreateController;
   const findDefinition = deps.findDefinition ?? defaultFindDefinition;
 
@@ -305,6 +307,23 @@ export async function startZigbeeInstance(
   let reconnectDelayMs = RECONNECT_INITIAL_MS;
   let reconnectTimer: { cancel(): void } | null = null;
   let coordinatorIeee = config.coordinatorIeee ? normalizeIeeeAddr(config.coordinatorIeee) : null;
+
+  /**
+   * Once herdsman has opened the seeded database, the seeds have done their work: herdsman's own database is the
+   * record from then on. Keeping them would bring back every moved device the person removes, at each start, so the
+   * config is stored again without the moved device list and the imported database.
+   */
+  const forgetSeedsOnce = () => {
+    const movedDevices = config.coordinatorBackup?.devices.length ?? 0;
+    if (movedDevices === 0 && config.importedDatabase === undefined) return;
+    const { importedDatabase: _imported, ...rest } = config;
+    const next: ZigbeeConfig = {
+      ...rest,
+      ...(config.coordinatorBackup ? { coordinatorBackup: { ...config.coordinatorBackup, devices: [] } } : {}),
+    };
+    config = next;
+    events.config?.(next);
+  };
 
   const runtimeDevices = new Map<string, DeviceRuntime>();
   const inFlightInterviews = new Set<string>();
@@ -808,6 +827,8 @@ export async function startZigbeeInstance(
       await teardownActiveTransport();
       return;
     }
+
+    forgetSeedsOnce();
 
     // Ensure coordinator backup file stays 0600 if herdsman wrote/updated it.
     if (existsSync(backupPath)) {
