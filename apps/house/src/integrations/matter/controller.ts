@@ -29,6 +29,10 @@ import {
 
 export const MATTER_CONFIG_VERSION = 1;
 export const DEFAULT_FABRIC_LABEL = 'Whombat';
+/** Fixed UDP port bound by the Matter controller for CASE sessions and inbound subscription reports. */
+export const MATTER_CONTROLLER_PORT = 5541;
+/** Standard mDNS UDP port used by matter.js for operational (`_matter._tcp`) and commissionable discovery. */
+export const MATTER_MDNS_PORT = 5353;
 const DEFAULT_COMMISSION_TIMEOUT_SECONDS = 90;
 const SYSTEM_BEHAVIORS = new Set(['parts', 'index', 'commissioning', 'network', 'icd']);
 
@@ -42,6 +46,8 @@ const SYSTEM_BEHAVIORS = new Set(['parts', 'index', 'commissioning', 'network', 
 export const MatterConfigSchema = z.object({
   controllerId: z.string().min(1).max(120),
   adminFabricLabel: z.string().min(1).max(32).default(DEFAULT_FABRIC_LABEL),
+  /** Fixed UDP port bound by the Matter controller (defaults to `MATTER_CONTROLLER_PORT`, 5541). */
+  controllerPort: z.number().int().min(1024).max(65535).optional(),
   fabricId: z.string().min(1).max(64).nullable(),
   adminNodeId: z.string().min(1).max(64).nullable(),
   peerNodeId: z.string().min(1).max(64),
@@ -231,18 +237,24 @@ export function buildNodeUniqueKey(meta: {
   return `matter:fabric:${meta.fabricId ?? 'local'}:node:${meta.peerNodeId}`;
 }
 
-async function createControllerServer(options: {
+export async function createControllerServer(options: {
   controllerId: string;
   adminFabricLabel: string;
+  port?: number;
   store?: InstanceStore | null;
   seedSnapshot?: MatterStorageSnapshot | null;
+  parentEnvironment?: import('@matter/main').Environment;
+  autoStartCommissionedPeers?: boolean;
 }): Promise<{ server: ServerNode; driver: WhombatMatterStorageDriver }> {
   const driver = new WhombatMatterStorageDriver({
     store: options.store ?? null,
     seedSnapshot: options.seedSnapshot ?? null,
   });
   await driver.initialize();
-  const env = createMatterEnvironment(`matter-${options.controllerId}`, driver);
+  const env = createMatterEnvironment(`matter-${options.controllerId}`, driver, options.parentEnvironment);
+  // Bind the declared fixed controller UDP port (never ephemeral) so inbound device subscription reports
+  // pass the house service firewall.
+  const port = options.port ?? MATTER_CONTROLLER_PORT;
   const server = await ServerNode.create(ControllerRootEndpoint, {
     id: options.controllerId,
     environment: env,
@@ -256,8 +268,9 @@ async function createControllerServer(options: {
       enabled: false,
     },
     network: {
+      port,
       ble: false,
-      autoStartCommissionedPeers: true,
+      autoStartCommissionedPeers: options.autoStartCommissionedPeers ?? true,
     },
   });
   return { server, driver };
@@ -324,6 +337,7 @@ export const matterJsBackend: MatterControllerBackend = {
       const config: MatterConfig = {
         controllerId: input.controllerId,
         adminFabricLabel: input.adminFabricLabel,
+        controllerPort: MATTER_CONTROLLER_PORT,
         fabricId,
         adminNodeId,
         peerNodeId: snapshot.nodeId,
@@ -361,6 +375,7 @@ export const matterJsBackend: MatterControllerBackend = {
     const { server } = await createControllerServer({
       controllerId: config.controllerId,
       adminFabricLabel: config.adminFabricLabel,
+      port: config.controllerPort ?? MATTER_CONTROLLER_PORT,
       store: ctx.store ?? null,
       seedSnapshot: config.fabricStorage,
     });

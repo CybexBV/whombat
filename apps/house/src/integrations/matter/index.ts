@@ -24,6 +24,8 @@ import {
 import {
   DEFAULT_FABRIC_LABEL,
   MATTER_CONFIG_VERSION,
+  MATTER_CONTROLLER_PORT,
+  MATTER_MDNS_PORT,
   type MatterConfig,
   MatterConfigSchema,
   type MatterControllerBackend,
@@ -132,8 +134,12 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
     sharing: 'shared',
     network: {
       mdns: ['_matterc._udp', '_matter._tcp', '_meshcop._udp'],
+      udpListen: [
+        { port: MATTER_MDNS_PORT, multicast: '224.0.0.251' },
+        { port: MATTER_MDNS_PORT, multicast: 'ff02::fb' },
+        { port: MATTER_CONTROLLER_PORT },
+      ],
       homePorts: [5540],
-      listenerPorts: 1,
     },
     configSchema: MatterConfigSchema,
     textKeys: MATTER_TEXT_KEYS,

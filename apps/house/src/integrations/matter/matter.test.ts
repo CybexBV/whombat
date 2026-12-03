@@ -5,7 +5,6 @@ import {
   Environment,
   Filesystem,
   Network,
-  ServerNode,
   StandardCrypto,
   StorageService,
   type UdpSocket,
@@ -36,8 +35,11 @@ import {
   rgbToMatterXy,
 } from './color.js';
 import {
+  createControllerServer,
   DEFAULT_FABRIC_LABEL,
   MATTER_CONFIG_VERSION,
+  MATTER_CONTROLLER_PORT,
+  MATTER_MDNS_PORT,
   type MatterCommissionInput,
   type MatterCommissionOutcome,
   type MatterConfig,
@@ -48,7 +50,7 @@ import {
 } from './controller.js';
 import { createMatterIntegration, MATTER_TEXT_KEYS, matter } from './index.js';
 import { classifyCommissionError, isLikelyThreadTarget, parseMatterPairingCode } from './pairing.js';
-import { createMatterEnvironment, WhombatMatterStorageDriver } from './storage.js';
+import { WhombatMatterStorageDriver } from './storage.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Recorded Matter node fixtures (made-up devices + RFC 5737 / ULA example addresses)
@@ -214,13 +216,17 @@ const VALID_QR_BLE_ONLY = QrPairingCodeCodec.encode([
 // ---------------------------------------------------------------------------------------------------------------
 
 describe('Matter integration metadata & matter.js storage isolation', () => {
-  it('declares shared multi-admin mode, mDNS/port needs, and textKeys', () => {
+  it('declares shared multi-admin mode, fixed mDNS/controller firewall ports, and textKeys', () => {
     expect(matter.id).toBe('matter');
     expect(matter.configVersion).toBe(MATTER_CONFIG_VERSION);
     expect(matter.sharing).toBe('shared');
     expect(matter.network.mdns).toEqual(['_matterc._udp', '_matter._tcp', '_meshcop._udp']);
+    expect(matter.network.udpListen).toEqual([
+      { port: MATTER_MDNS_PORT, multicast: '224.0.0.251' },
+      { port: MATTER_MDNS_PORT, multicast: 'ff02::fb' },
+      { port: MATTER_CONTROLLER_PORT },
+    ]);
     expect(matter.network.homePorts).toContain(5540);
-    expect(matter.network.listenerPorts).toBe(1);
     expect(matter.textKeys).toEqual(MATTER_TEXT_KEYS);
   });
 
@@ -265,16 +271,19 @@ describe('Matter integration metadata & matter.js storage isolation', () => {
     await secondBoot.close();
   });
 
-  it('builds a real @matter/main ServerNode controller without Filesystem or OS sockets', async () => {
+  it('builds a real @matter/main ServerNode controller binding fixed UDP port 5541 without Filesystem or OS sockets', async () => {
+    const boundSockets: UdpSocketOptions[] = [];
+
     class NoopNetwork extends Network {
       override getNetInterfaces() {
-        return [];
+        return [{ name: 'eth0' }];
       }
       override getIpMac() {
-        return undefined;
+        return { mac: '02:00:00:00:00:01', ipV4: ['192.0.2.5'], ipV6: ['fe80::1'] };
       }
       override async createUdpSocket(options: UdpSocketOptions): Promise<UdpSocket> {
-        const port = options.listeningPort ?? 5540;
+        boundSockets.push(options);
+        const port = options.listeningPort ?? 0;
         return {
           maxPayloadSize: 1280,
           addMembership() {},
@@ -301,30 +310,32 @@ describe('Matter integration metadata & matter.js storage isolation', () => {
     testRoot.set(Network, new NoopNetwork());
 
     const hostStore = createMemoryStore();
-    const driver = new WhombatMatterStorageDriver({ store: hostStore });
-    await driver.initialize();
-    const env = createMatterEnvironment('test-no-fs', driver, testRoot);
-    expect(env.has(Filesystem)).toBe(false);
-    expect(env.get(StorageService).hasFilesystem).toBe(false);
-
-    const ControllerRoot = ServerNode.RootEndpointWithoutGroupcast.with(ControllerBehavior);
-    const server = await ServerNode.create(ControllerRoot, {
-      id: 'ctrl-unit-test',
-      environment: env,
-      controller: {
-        adminFabricLabel: DEFAULT_FABRIC_LABEL,
-        ble: false,
-        ip: false,
-        nodeIdAssignment: 'sequential',
-      },
-      commissioning: { enabled: false },
-      network: { ble: false, autoStartCommissionedPeers: false },
+    const { server } = await createControllerServer({
+      controllerId: 'ctrl-unit-test',
+      adminFabricLabel: DEFAULT_FABRIC_LABEL,
+      store: hostStore,
+      parentEnvironment: testRoot,
+      autoStartCommissionedPeers: false,
     });
+    expect(server.env.has(Filesystem)).toBe(false);
+    expect(server.env.get(StorageService).hasFilesystem).toBe(false);
     expect(server.stateOf(ControllerBehavior).adminFabricLabel).toBe('Whombat');
     expect(server.stateOf(ControllerBehavior).ble).toBe(false);
+    expect(server.state.network.port).toBe(MATTER_CONTROLLER_PORT);
+
     await server.act(async (agent) => {
       await agent.load(ControllerBehavior);
     });
+    await server.start();
+    expect(server.state.network.operationalPort).toBe(MATTER_CONTROLLER_PORT);
+
+    // Every UDP socket bound by matter.js must use one of the declared fixed ports (5353 mDNS or 5541 controller),
+    // never an ephemeral port (0 or undefined).
+    const listeningPorts = boundSockets.map((s) => s.listeningPort);
+    expect(listeningPorts.every((p) => p === MATTER_MDNS_PORT || p === MATTER_CONTROLLER_PORT)).toBe(true);
+    expect(listeningPorts).toContain(MATTER_MDNS_PORT);
+    expect(listeningPorts).toContain(MATTER_CONTROLLER_PORT);
+
     await server.close();
     // Persisted controller & root CA state landed in hostStore, not on disk, and zero OS sockets were opened.
     expect(hostStore.entries.size).toBeGreaterThan(0);
