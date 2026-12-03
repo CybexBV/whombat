@@ -187,6 +187,8 @@ export type ZwaveCapabilityBinding =
       endpoint: number;
       currentValueId: ZwaveValueKeyParts;
       targetValueId: ZwaveValueKeyParts;
+      /** True when this cover is classified as a door, gate, or garage door (must use once-only door send). */
+      isDoor: boolean;
     }
   | {
       type: 'multilevel_fan';
@@ -203,6 +205,8 @@ export type ZwaveCapabilityBinding =
       hasPosition: boolean;
       tiltParam: number | null;
       hasTiltPosition: boolean;
+      /** True when this cover is classified as a door, gate, or garage door (must use once-only door send). */
+      isDoor: boolean;
     }
   | {
       type: 'climate';

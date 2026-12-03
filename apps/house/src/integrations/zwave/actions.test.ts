@@ -39,14 +39,17 @@ function createFakeActionNode(opts: {
   ) => Promise<SetValueOutcome | undefined>;
   onStopMl?: (ep: number) => Promise<{ status: number } | undefined>;
   onStopWc?: (ep: number, param: number) => Promise<{ status: number } | undefined>;
+  /** Answers the single-send Binary Switch, Multilevel Switch and Window Covering sets used for doors. */
+  onSetOnce?: () => Promise<SetValueOutcome | undefined>;
 }) {
   const listeners = new Set<(notice: ValueUpdateNotice) => void>();
   const sent: { vid: ZwaveValueKeyParts; value: unknown }[] = [];
   const doorSent: {
-    kind: 'lock' | 'barrier';
+    kind: 'lock' | 'barrier' | 'binary' | 'multilevel' | 'window_covering' | 'stop_ml' | 'stop_wc';
     endpoint: number;
-    value: number;
-    options: DoorCommandOptions;
+    value: number | boolean | null;
+    parameter?: number;
+    options: DoorCommandOptions | undefined;
   }[] = [];
 
   const node: ZwaveActionNode = {
@@ -65,10 +68,24 @@ function createFakeActionNode(opts: {
       doorSent.push({ kind: 'barrier', endpoint: ep, value: targetState, options });
       return opts.onSetBarrier ? opts.onSetBarrier(ep, targetState, options) : undefined;
     },
-    async stopMultilevelSwitch(ep) {
+    async setBinarySwitchOnce(ep, value, options) {
+      doorSent.push({ kind: 'binary', endpoint: ep, value, options });
+      return opts.onSetOnce ? opts.onSetOnce() : undefined;
+    },
+    async setMultilevelSwitchOnce(ep, level, options) {
+      doorSent.push({ kind: 'multilevel', endpoint: ep, value: level, options });
+      return opts.onSetOnce ? opts.onSetOnce() : undefined;
+    },
+    async setWindowCoveringOnce(ep, parameter, value, options) {
+      doorSent.push({ kind: 'window_covering', endpoint: ep, parameter, value, options });
+      return opts.onSetOnce ? opts.onSetOnce() : undefined;
+    },
+    async stopMultilevelSwitch(ep, options) {
+      if (options) doorSent.push({ kind: 'stop_ml', endpoint: ep, value: null, options });
       return opts.onStopMl ? opts.onStopMl(ep) : { status: 255 };
     },
-    async stopWindowCovering(ep, param) {
+    async stopWindowCovering(ep, param, options) {
+      if (options) doorSent.push({ kind: 'stop_wc', endpoint: ep, parameter: param, value: null, options });
       return opts.onStopWc ? opts.onStopWc(ep, param) : { status: 255 };
     },
     onValueUpdated(listener) {
@@ -532,6 +549,158 @@ describe('zwave action safety and confirmation', () => {
       { vid: { commandClass: 67, endpoint: 0, property: 'setpoint', propertyKey: 1 }, value: 21.5 },
       { vid: { commandClass: 64, endpoint: 0, property: 'mode' }, value: 0 },
     ]);
+  });
+
+  it('sends door commands on relays and covers once through the CC API, never through setValue', async () => {
+    const ctx = fakeContext();
+    const onceOptions: DoorCommandOptions = {
+      maxSendAttempts: 1,
+      expire: DEFAULT_DOOR_DEADLINE_MS,
+      preventDeduplication: true,
+      changeNodeStatusOnMissingACK: false,
+    };
+
+    // A relay the server treats as a gate opener (by its words or the owner's class): one pulse, then silence.
+    const relay = mapZwaveNode({
+      id: 20,
+      status: 'alive',
+      deviceClass: { genericKey: 0x10, specificKey: 0x01 },
+      values: [{ commandClass: ZWAVE_CC.BinarySwitch, endpoint: 0, property: 'currentValue', value: false }],
+    });
+    const relayKey = 'node:20:cc37:ep0:currentValue';
+    const relayBinding = must(relay.bindings.get(relayKey), 'relay binding');
+    const relayReq = {
+      deviceKey: 'node:20',
+      capabilityKey: relayKey,
+      kind: 'switch' as const,
+      action: { kind: 'door' as const, command: 'open' as const },
+    };
+    const lostAck = createFakeActionNode({ id: 20, onSetValue: async () => ({ status: 255 }) });
+    const lostAckRes = executeZwaveAction({
+      ctx,
+      node: lostAck.node,
+      binding: relayBinding,
+      currentState: must(relay.states.get(relayKey), 'relay state'),
+      req: relayReq,
+    });
+    await new Promise((r) => setImmediate(r));
+    ctx.advance(DEFAULT_DOOR_DEADLINE_MS);
+    expect(await lostAckRes).toMatchObject({ outcome: 'not_confirmed' });
+    expect(lostAck.doorSent).toEqual([{ kind: 'binary', endpoint: 0, value: true, options: onceOptions }]);
+    expect(lostAck.sent).toHaveLength(0);
+
+    const asleepRelay = createFakeActionNode({ id: 20, status: 'asleep', onSetValue: async () => undefined });
+    expect(
+      await executeZwaveAction({
+        ctx,
+        node: asleepRelay.node,
+        binding: relayBinding,
+        currentState: null,
+        req: relayReq,
+      }),
+    ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
+    expect(asleepRelay.doorSent).toHaveLength(0);
+
+    // A Multilevel Switch gate (Entry Control, gate): open, a position and stop all go once.
+    const gate = mapZwaveNode({
+      id: 21,
+      status: 'alive',
+      deviceClass: { genericKey: 0x40, specificKey: 0x06 },
+      values: [{ commandClass: ZWAVE_CC.MultilevelSwitch, endpoint: 0, property: 'currentValue', value: 0 }],
+    });
+    const gateKey = 'node:21:cc38:ep0:currentValue';
+    const gateBinding = must(gate.bindings.get(gateKey), 'gate binding');
+    expect(gateBinding).toMatchObject({ type: 'multilevel_cover', isDoor: true });
+    const gateNode = createFakeActionNode({
+      id: 21,
+      onSetValue: async () => ({ status: 255 }),
+      onSetOnce: async () => ({ status: 255 }),
+    });
+    for (const action of [
+      { kind: 'door' as const, command: 'open' as const },
+      { kind: 'set_cover' as const, position: 40 },
+      { kind: 'door' as const, command: 'stop' as const },
+    ]) {
+      expect(
+        await executeZwaveAction({
+          ctx,
+          node: gateNode.node,
+          binding: gateBinding,
+          currentState: must(gate.states.get(gateKey), 'gate state'),
+          req: { deviceKey: 'node:21', capabilityKey: gateKey, kind: 'cover', action },
+        }),
+      ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    }
+    expect(gateNode.doorSent).toEqual([
+      { kind: 'multilevel', endpoint: 0, value: 99, options: onceOptions },
+      { kind: 'multilevel', endpoint: 0, value: 40, options: onceOptions },
+      { kind: 'stop_ml', endpoint: 0, value: null, options: onceOptions },
+    ]);
+    expect(gateNode.sent).toHaveLength(0);
+
+    // A Window Covering garage door (Entry Control, barrier class): close goes once on its position parameter.
+    const garage = mapZwaveNode({
+      id: 22,
+      status: 'alive',
+      deviceClass: { genericKey: 0x40, specificKey: 0x07 },
+      values: [
+        { commandClass: ZWAVE_CC.WindowCovering, endpoint: 0, property: 'supportedParameters', value: [13] },
+        {
+          commandClass: ZWAVE_CC.WindowCovering,
+          endpoint: 0,
+          property: 'currentValue',
+          propertyKey: 13,
+          value: 99,
+        },
+      ],
+    });
+    const garageKey = 'node:22:cc106:ep0:currentValue:13';
+    const garageBinding = must(garage.bindings.get(garageKey), 'garage binding');
+    expect(garageBinding).toMatchObject({ type: 'window_covering', isDoor: true });
+    const garageNode = createFakeActionNode({
+      id: 22,
+      onSetValue: async () => ({ status: 255 }),
+      onSetOnce: async () => ({ status: 255 }),
+    });
+    expect(
+      await executeZwaveAction({
+        ctx,
+        node: garageNode.node,
+        binding: garageBinding,
+        currentState: must(garage.states.get(garageKey), 'garage state'),
+        req: {
+          deviceKey: 'node:22',
+          capabilityKey: garageKey,
+          kind: 'cover',
+          action: { kind: 'door', command: 'close' },
+        },
+      }),
+    ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(garageNode.doorSent).toEqual([
+      { kind: 'window_covering', endpoint: 0, parameter: 13, value: 0, options: onceOptions },
+    ]);
+    expect(garageNode.sent).toHaveLength(0);
+
+    const asleepGarage = createFakeActionNode({
+      id: 22,
+      status: 'asleep',
+      onSetValue: async () => undefined,
+    });
+    expect(
+      await executeZwaveAction({
+        ctx,
+        node: asleepGarage.node,
+        binding: garageBinding,
+        currentState: null,
+        req: {
+          deviceKey: 'node:22',
+          capabilityKey: garageKey,
+          kind: 'cover',
+          action: { kind: 'door', command: 'open' },
+        },
+      }),
+    ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
+    expect(asleepGarage.doorSent).toHaveLength(0);
   });
 
   it('writes Configuration (select, number, input_boolean) and Indicator device settings with range checks', async () => {

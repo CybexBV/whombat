@@ -424,6 +424,53 @@ describe('zwave Command Class mapper', () => {
     expect(barrierCls.doorKind).toBe('cover');
   });
 
+  it('names Entry Control covers garage door, gate or door (not cover) and marks them as doors', () => {
+    const cases = [
+      { specificKey: 0x07, nameKey: 'garage_door', name: 'Garage door', deviceClass: 'garage' },
+      { specificKey: 0x06, nameKey: 'gate', name: 'Gate', deviceClass: 'gate' },
+      { specificKey: 0x05, nameKey: 'door', name: 'Door', deviceClass: 'door' },
+    ];
+    for (const c of cases) {
+      for (const cc of [ZWAVE_CC.MultilevelSwitch, ZWAVE_CC.WindowCovering]) {
+        const values: ZwaveNodeSnapshot['values'] =
+          cc === ZWAVE_CC.WindowCovering
+            ? [
+                { commandClass: cc, endpoint: 0, property: 'supportedParameters', value: [13] },
+                { commandClass: cc, endpoint: 0, property: 'currentValue', propertyKey: 13, value: 0 },
+              ]
+            : [{ commandClass: cc, endpoint: 0, property: 'currentValue', value: 0 }];
+        const res = mapZwaveNode({
+          id: 30,
+          status: 'alive',
+          deviceClass: { genericKey: 0x40, specificKey: c.specificKey },
+          values,
+        });
+        const cap = must(
+          res.device.capabilities.find((x) => x.kind === 'cover'),
+          'cover',
+        );
+        expect(cap.name).toBe(c.name);
+        expect(cap.meta).toMatchObject({ nameKey: c.nameKey, deviceClass: c.deviceClass, doorKind: 'cover' });
+        expect(res.bindings.get(cap.key)).toMatchObject({ isDoor: true });
+      }
+    }
+
+    // A roller blind stays a plain cover.
+    const blind = mapZwaveNode({
+      id: 31,
+      status: 'alive',
+      deviceClass: { genericKey: 0x11, specificKey: 0x05 },
+      values: [{ commandClass: ZWAVE_CC.MultilevelSwitch, endpoint: 0, property: 'currentValue', value: 0 }],
+    });
+    const blindCap = must(
+      blind.device.capabilities.find((x) => x.kind === 'cover'),
+      'blind',
+    );
+    expect(blindCap.meta.nameKey).toBe('cover');
+    expect(blindCap.meta.doorKind).toBeUndefined();
+    expect(blind.bindings.get(blindCap.key)).toMatchObject({ isDoor: false });
+  });
+
   it('maps Binary Sensor, Notification, Multilevel Sensor, Central Scene, Battery, and caps matter readings at 4', () => {
     const multi = mapZwaveNode({
       id: 12,

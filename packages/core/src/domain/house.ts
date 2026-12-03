@@ -229,6 +229,7 @@ export const HOUSE_NAME_KEYS = [
   'problem',
   'low_battery',
   'pairing_open',
+  'gate',
 ] as const;
 export const HouseNameKey = z.enum(HOUSE_NAME_KEYS);
 export type HouseNameKey = z.infer<typeof HouseNameKey>;

@@ -65,3 +65,4 @@ English and Dutch wording (informal “je”, plain everyday words) for every ke
 | `problem` | Problem | Probleem |
 | `low_battery` | Low battery | Batterij bijna leeg |
 | `pairing_open` | Pairing open | Koppelen open |
+| `gate` | Gate | Poort |

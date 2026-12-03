@@ -116,6 +116,17 @@ function labelWithEndpoint(base: string, endpoint: number, multiEndpointCount: n
   return `${base} ${endpoint}`.slice(0, 120);
 }
 
+function coverNameForClass(coverClass: string): { label: string; nameKey: HouseNameKey } {
+  if (coverClass === 'garage') return { label: 'Garage door', nameKey: 'garage_door' };
+  if (coverClass === 'gate') return { label: 'Gate', nameKey: 'gate' };
+  if (coverClass === 'door') return { label: 'Door', nameKey: 'door' };
+  return { label: 'Cover', nameKey: 'cover' };
+}
+
+function isDoorCoverClass(coverClass: string): boolean {
+  return coverClass === 'door' || coverClass === 'gate' || coverClass === 'garage';
+}
+
 function endpointNameMeta(
   nameKey: HouseNameKey | undefined,
   endpoint: number,
@@ -240,19 +251,19 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
           });
         }
         const coverClass = inferCoverDeviceClass(dc);
+        const isDoor = isDoorCoverClass(coverClass);
+        const coverName = coverNameForClass(coverClass);
         const capKey = valueCapabilityKey(snapshot.id, curId);
         addCap(
           {
             key: capKey,
             kind: 'cover',
-            name: labelWithEndpoint('Cover', ep, multiCounts.wc),
+            name: labelWithEndpoint(coverName.label, ep, multiCounts.wc),
             readOnly: false,
             meta: {
-              ...endpointNameMeta('cover', ep, multiCounts.wc),
+              ...endpointNameMeta(coverName.nameKey, ep, multiCounts.wc),
               deviceClass: coverClass,
-              ...(coverClass === 'door' || coverClass === 'gate' || coverClass === 'garage'
-                ? { doorKind: 'cover' as const }
-                : {}),
+              ...(isDoor ? { doorKind: 'cover' as const } : {}),
               supportsPosition: hasPosition,
               supportsTilt: tiltParam !== null,
               supportsStop: true,
@@ -269,6 +280,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
             hasPosition,
             tiltParam,
             hasTiltPosition,
+            isDoor,
           },
           deps,
         );
@@ -299,18 +311,18 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
 
         if (isMultilevelCover(dc)) {
           const coverClass = inferCoverDeviceClass(dc);
+          const isDoor = isDoorCoverClass(coverClass);
+          const coverName = coverNameForClass(coverClass);
           addCap(
             {
               key: capKey,
               kind: 'cover',
-              name: labelWithEndpoint('Cover', ep, multiCounts.ml),
+              name: labelWithEndpoint(coverName.label, ep, multiCounts.ml),
               readOnly: false,
               meta: {
-                ...endpointNameMeta('cover', ep, multiCounts.ml),
+                ...endpointNameMeta(coverName.nameKey, ep, multiCounts.ml),
                 deviceClass: coverClass,
-                ...(coverClass === 'door' || coverClass === 'gate' || coverClass === 'garage'
-                  ? { doorKind: 'cover' as const }
-                  : {}),
+                ...(isDoor ? { doorKind: 'cover' as const } : {}),
                 supportsPosition: true,
                 supportsTilt: false,
                 supportsStop: true,
@@ -325,6 +337,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               endpoint: ep,
               currentValueId: curId,
               targetValueId: tgtId,
+              isDoor,
             },
             [curId, tgtId],
           );

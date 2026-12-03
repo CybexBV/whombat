@@ -1,7 +1,7 @@
 // Action execution with strict confirmation safety: an action returns `done` only when the device
 // confirms via Supervision (`Success` / `Working`) or reports the new value back within the confirmation
-// window. Door Lock and Barrier Operator commands transmit at most once with a ~10 s deadline and never
-// stay queued or retry inside zwave-js.
+// window. Door commands (Door Lock, Barrier Operator, and any switch or cover used as a door, gate or garage
+// door) transmit at most once with a ~10 s deadline and never stay queued or retry inside zwave-js.
 import type { HouseActionErrorCode, HouseCapabilityState, HouseRgb } from '@whombat/core';
 import { ZWaveErrorCodes, type ZWaveNode } from 'zwave-js';
 import type { IntegrationContext, NativeActionRequest, NativeActionResult } from '../integration.js';
@@ -23,10 +23,10 @@ import {
 /** Default window to wait for an unsupervised device to report back its updated value. */
 export const DEFAULT_CONFIRM_TIMEOUT_MS = 4000;
 
-/** Deadline (~10 s) for Door Lock and Barrier Operator single-send commands (send + confirm + zwave-js queue expiry). */
+/** Deadline (~10 s) for single-send door commands (send + confirm + zwave-js queue expiry). */
 export const DEFAULT_DOOR_DEADLINE_MS = 10_000;
 
-/** Transmission options passed to zwave-js CC APIs for Door Lock and Barrier Operator commands. */
+/** Transmission options passed to zwave-js CC APIs for every door command. */
 export interface DoorCommandOptions {
   /** Transmit at most once — override zwave-js's default 3 send attempts. */
   maxSendAttempts: 1;
@@ -69,6 +69,22 @@ export interface ZwaveActionNode {
   readonly status: ZwaveNodeStatusName;
   getValue(valueId: ZwaveValueKeyParts): unknown;
   setValue(valueId: ZwaveValueKeyParts, value: unknown): Promise<SetValueOutcome | undefined>;
+  setBinarySwitchOnce(
+    endpoint: number,
+    value: boolean,
+    options: DoorCommandOptions,
+  ): Promise<SetValueOutcome | undefined>;
+  setMultilevelSwitchOnce(
+    endpoint: number,
+    level: number,
+    options: DoorCommandOptions,
+  ): Promise<SetValueOutcome | undefined>;
+  setWindowCoveringOnce(
+    endpoint: number,
+    parameter: number,
+    value: number,
+    options: DoorCommandOptions,
+  ): Promise<SetValueOutcome | undefined>;
   setDoorLock(
     endpoint: number,
     mode: number,
@@ -79,8 +95,15 @@ export interface ZwaveActionNode {
     targetState: number,
     options: DoorCommandOptions,
   ): Promise<SetValueOutcome | undefined>;
-  stopMultilevelSwitch(endpoint: number): Promise<{ status: number } | undefined>;
-  stopWindowCovering(endpoint: number, parameter: number): Promise<{ status: number } | undefined>;
+  stopMultilevelSwitch(
+    endpoint: number,
+    options?: DoorCommandOptions,
+  ): Promise<{ status: number } | undefined>;
+  stopWindowCovering(
+    endpoint: number,
+    parameter: number,
+    options?: DoorCommandOptions,
+  ): Promise<{ status: number } | undefined>;
   onValueUpdated(listener: (notice: ValueUpdateNotice) => void): () => void;
 }
 
@@ -114,6 +137,30 @@ export function wrapZwaveNodeForActions(
       );
       return res ? { status: res.status, message: 'message' in res ? res.message : undefined } : undefined;
     },
+    async setBinarySwitchOnce(endpoint, value, options) {
+      const ep = node.getEndpoint(endpoint);
+      if (!ep) return { status: SET_STATUS.EndpointNotFound };
+      const api = ep.commandClasses['Binary Switch'];
+      if (!api?.isSupported()) return { status: SET_STATUS.NoDeviceSupport };
+      const res = await api.withOptions(options).set(value);
+      return res ? { status: res.status } : undefined;
+    },
+    async setMultilevelSwitchOnce(endpoint, level, options) {
+      const ep = node.getEndpoint(endpoint);
+      if (!ep) return { status: SET_STATUS.EndpointNotFound };
+      const api = ep.commandClasses['Multilevel Switch'];
+      if (!api?.isSupported()) return { status: SET_STATUS.NoDeviceSupport };
+      const res = await api.withOptions(options).set(level);
+      return res ? { status: res.status } : undefined;
+    },
+    async setWindowCoveringOnce(endpoint, parameter, value, options) {
+      const ep = node.getEndpoint(endpoint);
+      if (!ep) return { status: SET_STATUS.EndpointNotFound };
+      const api = ep.commandClasses['Window Covering'];
+      if (!api?.isSupported()) return { status: SET_STATUS.NoDeviceSupport };
+      const res = await api.withOptions(options).set([{ parameter, value }]);
+      return res ? { status: res.status } : undefined;
+    },
     async setDoorLock(endpoint, mode, options) {
       const ep = node.getEndpoint(endpoint);
       if (!ep) return { status: SET_STATUS.EndpointNotFound };
@@ -130,20 +177,22 @@ export function wrapZwaveNodeForActions(
       const res = await api.withOptions(options).set(targetState);
       return res ? { status: res.status } : undefined;
     },
-    async stopMultilevelSwitch(endpoint) {
+    async stopMultilevelSwitch(endpoint, options) {
       const ep = node.getEndpoint(endpoint);
       if (!ep) return { status: SET_STATUS.EndpointNotFound };
       const api = ep.commandClasses['Multilevel Switch'];
       if (!api?.isSupported()) return { status: SET_STATUS.NoDeviceSupport };
-      const res = await api.stopLevelChange();
+      const targetApi = options ? api.withOptions(options) : api;
+      const res = await targetApi.stopLevelChange();
       return res ? { status: res.status } : undefined;
     },
-    async stopWindowCovering(endpoint, parameter) {
+    async stopWindowCovering(endpoint, parameter, options) {
       const ep = node.getEndpoint(endpoint);
       if (!ep) return { status: SET_STATUS.EndpointNotFound };
       const api = ep.commandClasses['Window Covering'];
       if (!api?.isSupported()) return { status: SET_STATUS.NoDeviceSupport };
-      const res = await api.stopLevelChange(parameter);
+      const targetApi = options ? api.withOptions(options) : api;
+      const res = await targetApi.stopLevelChange(parameter);
       return res ? { status: res.status } : undefined;
     },
     onValueUpdated(listener) {
@@ -309,7 +358,7 @@ async function sendAndConfirm(params: {
 }
 
 /**
- * Executes a single Door Lock or Barrier Operator transmission bounded by one total deadline (~10 s)
+ * Executes a single door transmission bounded by one total deadline (~10 s)
  * covering both the send and confirmation. The underlying `zwave-js` transaction carries
  * `maxSendAttempts: 1`, `expire: deadlineMs`, `preventDeduplication: true`, and
  * `changeNodeStatusOnMissingACK: false`, so past the deadline nothing is queued or resent.
@@ -541,6 +590,27 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
         return (await sendColor(undefined, action.colorTempK)) ?? fail('unsupported');
       }
 
+      if (action.kind === 'door') {
+        if (action.command !== 'open') return fail('unsupported');
+        if (node.status === 'asleep') {
+          return fail('unavailable', 'Relay door device is asleep and cannot be commanded immediately');
+        }
+        // A relay that opens a door or gate: one Binary Switch Set through the CC API, sent once within the
+        // deadline. `setValue` would try three times and queue it for a sleeping device, so a lost ACK could
+        // pulse the gate twice.
+        return sendDoorOnceAndConfirm({
+          ctx,
+          node,
+          deadlineMs: doorDeadlineMs,
+          keys,
+          expect: {
+            watchKeys: new Set([valueLookupKey(binding.currentValueId)]),
+            matches: (n) => n.newValue === true,
+          },
+          send: (options) => node.setBinarySwitchOnce(binding.endpoint, true, options),
+        });
+      }
+
       let target: boolean;
       if (action.kind === 'turn_on') {
         target = true;
@@ -549,9 +619,6 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
       } else if (action.kind === 'toggle') {
         if (typeof currentState?.on !== 'boolean') return fail('unknown_state');
         target = !currentState.on;
-      } else if (action.kind === 'door' && action.command === 'open') {
-        // Pulse switch marked as a door: send a single turn-on pulse, never resent.
-        target = true;
       } else {
         return fail('unsupported');
       }
@@ -713,17 +780,33 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
     case 'multilevel_cover': {
       const cmd =
         action.kind === 'door' ? action.command : action.kind === 'set_cover' ? action.command : undefined;
+      const useDoorPath = action.kind === 'door' || binding.isDoor;
+
+      if (useDoorPath && node.status === 'asleep') {
+        return fail('unavailable', 'Cover door is asleep and cannot be commanded immediately');
+      }
 
       if (cmd === 'stop') {
+        const expectStop: ConfirmExpectation = {
+          watchKeys: new Set([valueLookupKey(binding.currentValueId)]),
+          matches: (n) => typeof n.newValue === 'number',
+        };
+        if (useDoorPath) {
+          return sendDoorOnceAndConfirm({
+            ctx,
+            node,
+            deadlineMs: doorDeadlineMs,
+            keys,
+            expect: expectStop,
+            send: (options) => node.stopMultilevelSwitch(binding.endpoint, options),
+          });
+        }
         return sendAndConfirm({
           ctx,
           node,
           confirmTimeoutMs,
           keys,
-          expect: {
-            watchKeys: new Set([valueLookupKey(binding.currentValueId)]),
-            matches: (n) => typeof n.newValue === 'number',
-          },
+          expect: expectStop,
           send: () => node.stopMultilevelSwitch(binding.endpoint),
         });
       }
@@ -739,18 +822,26 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
         return fail('unsupported');
       }
 
+      const expectLevel: ConfirmExpectation = {
+        watchKeys: new Set([valueLookupKey(binding.currentValueId)]),
+        matches: (n) => typeof n.newValue === 'number' && Math.abs(n.newValue - level) <= 2,
+      };
+      if (useDoorPath) {
+        return sendDoorOnceAndConfirm({
+          ctx,
+          node,
+          deadlineMs: doorDeadlineMs,
+          keys,
+          expect: expectLevel,
+          send: (options) => node.setMultilevelSwitchOnce(binding.endpoint, level, options),
+        });
+      }
       return sendAndConfirm({
         ctx,
         node,
         confirmTimeoutMs,
         keys,
-        expect: {
-          watchKeys: new Set([valueLookupKey(binding.currentValueId)]),
-          matches: (n) => {
-            if (typeof n.newValue !== 'number') return false;
-            return Math.abs(n.newValue - level) <= 2;
-          },
-        },
+        expect: expectLevel,
         send: () => node.setValue(binding.targetValueId, level),
       });
     }
@@ -758,6 +849,11 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
     case 'window_covering': {
       const cmd =
         action.kind === 'door' ? action.command : action.kind === 'set_cover' ? action.command : undefined;
+      const useDoorPath = action.kind === 'door' || binding.isDoor;
+
+      if (useDoorPath && node.status === 'asleep') {
+        return fail('unavailable', 'Cover door is asleep and cannot be commanded immediately');
+      }
 
       const curPosId: ZwaveValueKeyParts = {
         commandClass: ZWAVE_CC.WindowCovering,
@@ -773,35 +869,64 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
       };
 
       if (cmd === 'stop') {
+        const expectStop: ConfirmExpectation = {
+          watchKeys: new Set([valueLookupKey(curPosId)]),
+          matches: (n) => typeof n.newValue === 'number',
+        };
+        if (useDoorPath) {
+          return sendDoorOnceAndConfirm({
+            ctx,
+            node,
+            deadlineMs: doorDeadlineMs,
+            keys,
+            expect: expectStop,
+            send: (options) => node.stopWindowCovering(binding.endpoint, binding.positionParam, options),
+          });
+        }
         return sendAndConfirm({
           ctx,
           node,
           confirmTimeoutMs,
           keys,
-          expect: {
-            watchKeys: new Set([valueLookupKey(curPosId)]),
-            matches: (n) => typeof n.newValue === 'number',
-          },
+          expect: expectStop,
           send: () => node.stopWindowCovering(binding.endpoint, binding.positionParam),
         });
       }
 
+      const sendWcParam = (
+        param: number,
+        level: number,
+        curId: ZwaveValueKeyParts,
+        tgtId: ZwaveValueKeyParts,
+      ) => {
+        const expectParam: ConfirmExpectation = {
+          watchKeys: new Set([valueLookupKey(curId)]),
+          matches: (n) => typeof n.newValue === 'number' && Math.abs(n.newValue - level) <= 2,
+        };
+        if (useDoorPath) {
+          return sendDoorOnceAndConfirm({
+            ctx,
+            node,
+            deadlineMs: doorDeadlineMs,
+            keys,
+            expect: expectParam,
+            send: (options) => node.setWindowCoveringOnce(binding.endpoint, param, level, options),
+          });
+        }
+        return sendAndConfirm({
+          ctx,
+          node,
+          confirmTimeoutMs,
+          keys,
+          expect: expectParam,
+          send: () => node.setValue(tgtId, level),
+        });
+      };
+
       const results: NativeActionResult[] = [];
       if (cmd === 'open' || cmd === 'close') {
         const level = cmd === 'open' ? 99 : 0;
-        results.push(
-          await sendAndConfirm({
-            ctx,
-            node,
-            confirmTimeoutMs,
-            keys,
-            expect: {
-              watchKeys: new Set([valueLookupKey(curPosId)]),
-              matches: (n) => typeof n.newValue === 'number' && Math.abs(n.newValue - level) <= 2,
-            },
-            send: () => node.setValue(tgtPosId, level),
-          }),
-        );
+        results.push(await sendWcParam(binding.positionParam, level, curPosId, tgtPosId));
       } else if (action.kind === 'set_cover') {
         if (action.position === undefined && action.tilt === undefined) {
           return fail('unsupported');
@@ -809,19 +934,7 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
         if (action.position !== undefined) {
           if (!binding.hasPosition) return fail('unsupported');
           const level = percentToZwaveLevel(action.position);
-          results.push(
-            await sendAndConfirm({
-              ctx,
-              node,
-              confirmTimeoutMs,
-              keys,
-              expect: {
-                watchKeys: new Set([valueLookupKey(curPosId)]),
-                matches: (n) => typeof n.newValue === 'number' && Math.abs(n.newValue - level) <= 2,
-              },
-              send: () => node.setValue(tgtPosId, level),
-            }),
-          );
+          results.push(await sendWcParam(binding.positionParam, level, curPosId, tgtPosId));
         }
         if (action.tilt !== undefined) {
           if (binding.tiltParam === null || !binding.hasTiltPosition) return fail('unsupported');
@@ -838,19 +951,7 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
             property: 'targetValue',
             propertyKey: binding.tiltParam,
           };
-          results.push(
-            await sendAndConfirm({
-              ctx,
-              node,
-              confirmTimeoutMs,
-              keys,
-              expect: {
-                watchKeys: new Set([valueLookupKey(curTiltId)]),
-                matches: (n) => typeof n.newValue === 'number' && Math.abs(n.newValue - tiltLevel) <= 2,
-              },
-              send: () => node.setValue(tgtTiltId, tiltLevel),
-            }),
-          );
+          results.push(await sendWcParam(binding.tiltParam, tiltLevel, curTiltId, tgtTiltId));
         }
       } else {
         return fail('unsupported');
