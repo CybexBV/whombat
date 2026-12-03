@@ -107,17 +107,13 @@ export function BankAnswerModal({
 
     if (
       choice.answer === 'own_transfer' ||
+      choice.answer === 'money_to_you' ||
+      choice.answer === 'money_from_you' ||
       choice.answer === 'for_accountant' ||
       choice.answer === 'decide_later'
     ) {
       const roleHint = missingRoleHint(choice);
-      const hint =
-        roleHint ??
-        (choice.answer === 'own_transfer'
-          ? t('fin.ans.own_transfer.hint')
-          : choice.answer === 'for_accountant'
-            ? t('fin.ans.for_accountant.hint')
-            : t('fin.ans.decide_later.hint'));
+      const hint = roleHint ?? tr(`fin.ans.${choice.answer}.hint`);
       const accountLabel =
         choice.available && choice.accountCode && choice.accountName
           ? `${choice.accountCode} ${choice.accountName}`
@@ -319,11 +315,14 @@ export function BankAnswerModal({
               <b>{t('fin.ans.payroll')}</b>
               {hasMatched ? <span className={css.badge}>{t('fin.ans.payroll.matchesRoom')}</span> : null}
             </span>
-            {summarySub ? (
-              <span className={css.warn}>{summarySub}</span>
-            ) : (
+            {data?.formKind === 'eenmanszaak' ? (
+              <span className={css.sub} data-payroll-eenmanszaak-note="">
+                {t('fin.ans.payroll.eenmanszaakNote')}
+              </span>
+            ) : !summarySub ? (
               <span className={css.sub}>{t('fin.ans.payroll.part')}</span>
-            )}
+            ) : null}
+            {summarySub ? <span className={css.warn}>{summarySub}</span> : null}
           </button>
           {isExpanded ? (
             <div className={css.panel} data-answer-panel="payroll">

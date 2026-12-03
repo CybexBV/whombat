@@ -81,8 +81,8 @@ export const FinanceAdministration = z.object({
   officialFiler: OfficialFiler,
   officialFilerNote: Text(200).nullable(),
   /**
-   * The chart template its accounts started from (`nl_small_business`), or null when the chart started empty or the
-   * box doesn't know. Free text, so an app knows a template a newer box adds by its code.
+   * The chart template its accounts started from (`nl_small_business`, `nl_eenmanszaak`), or null when the chart
+   * started empty or the box doesn't know. Free text, so an app knows a template a newer box adds by its code.
    */
   chartTemplate: Text(40).nullable().optional(),
   /** Confirmed legal form; null while not confirmed yet (omitted below FINANCE_FORMS_MINOR). */
@@ -178,6 +178,9 @@ export const AccountRole = z.enum([
   'transit',
   'vat_settlement',
   'vpb_payable',
+  // Eenmanszaak private roles (from FINANCE_EENMANSZAAK_MINOR): private withdrawals and private deposits.
+  'private_withdrawals',
+  'private_deposits',
 ]);
 export type AccountRole = z.infer<typeof AccountRole>;
 

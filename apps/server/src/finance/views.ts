@@ -21,6 +21,7 @@ import type {
 } from '@whombat/core';
 import {
   FINANCE_ANSWERS_MINOR,
+  FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
@@ -52,6 +53,10 @@ export const readsFinanceForms = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads release C1's quick answers, accountant report, waiting reminder and look reasons. */
 export const readsFinanceAnswers = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
+
+/** Whether a session at `minor` reads eenmanszaak's private roles, template and *Money to/from you* quick answers. */
+export const readsFinanceEenmanszaak = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_EENMANSZAAK_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',

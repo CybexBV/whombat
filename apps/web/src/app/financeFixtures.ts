@@ -39,6 +39,7 @@ import { burrow } from '@whombat/fixtures';
 import {
   fixtureAccountantReport,
   fixtureApplyBankAnswer,
+  fixtureApplyChartTemplate,
   fixtureBankAnswers,
   fixtureCanAnswer,
 } from './financeFixtureAnswers';
@@ -51,7 +52,6 @@ import {
   addProposal,
   archiveListOf,
   archiveTreeOf,
-  CHART,
   comparisonRows,
   dayOf,
   type FinanceFixtureKind,
@@ -213,7 +213,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         return json({ address });
       }
       case f.administrationsCreate.id: {
-        const { chart, ...input } = await body<FinanceAdministration & { chart: string }>(req);
+        const { chart, ...input } = await body<FinanceAdministration & { chart?: string }>(req);
         if (world.admins.some((a) => a.name === input.name)) return refuse(409, 'conflict', 'name_taken');
         const id = `fad_fxnew${world.next++}`;
         const at = new Date().toISOString();
@@ -222,25 +222,12 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           id,
           version: 1,
           ledgerOfRecord: { kind: 'whombat' },
-          chartTemplate: chart === 'empty' ? null : chart,
+          chartTemplate: chart === 'empty' ? null : (chart ?? null),
           createdAt: at,
           updatedAt: at,
         };
         world.admins.push(a);
-        if (chart !== 'empty')
-          for (const [i, [code, name, type, role, vat]] of CHART.entries())
-            world.accounts.push({
-              id: `fac_fx${id.slice(6)}${i}`,
-              administrationId: id,
-              code,
-              name,
-              type,
-              rgsCode: null,
-              defaultVatCode: vat ?? null,
-              role: role ?? null,
-              activeFrom: null,
-              activeUntil: null,
-            });
+        if (chart !== 'empty') fixtureApplyChartTemplate(world, a, chart);
         return json({ administration: a }, 201);
       }
       case f.administrationsUpdate.id: {
@@ -273,11 +260,12 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         if (!a) return notFound();
         const b = await body<{
           expectedVersion: number;
+          template?: string;
           accounts?: Omit<FinanceAccount, 'id' | 'administrationId'>[];
         }>(req);
         if (b.expectedVersion !== a.version) return stale(a);
         // The answer names the accounts added or changed, as the box's does: never the whole chart.
-        const changed: FinanceAccount[] = [];
+        const changed: FinanceAccount[] = b.template ? fixtureApplyChartTemplate(world, a, b.template) : [];
         for (const input of b.accounts ?? []) {
           const kept = world.accounts.find((x) => x.administrationId === a.id && x.code === input.code);
           if (kept) changed.push(Object.assign(kept, input));

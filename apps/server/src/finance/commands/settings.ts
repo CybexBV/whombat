@@ -31,6 +31,7 @@ import {
   roleFitsAccountType,
   rolesFor,
   templateAccountsToAdd,
+  templateForForm,
 } from '@whombat/core/finance';
 import { and, count, eq, gte, inArray, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -379,8 +380,9 @@ export const financeCreateAdministration = financeCommand({
       throw conflict(`Finance keeps at most ${FINANCE_ADMINISTRATIONS_MAX} administrations.`);
     if (await nameTaken(tx, burrowId, input.name, null))
       throw financeError('name_taken', 'Another administration has that name.');
-    const { chart, ...facts } = input;
+    const { chart: rawChart, ...facts } = input;
     const formKind = facts.formKind ?? null;
+    const chart = rawChart ?? templateForForm(formKind);
     const adjustedLegalForm = resolveLegalFormForKind(facts.legalForm, formKind, undefined);
     const legalForm = adjustedLegalForm !== undefined ? adjustedLegalForm : facts.legalForm;
     const [row] = await tx

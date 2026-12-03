@@ -1,7 +1,8 @@
 /**
- * Quick-answer command implementation (`financeBankAnswer`, docs/architecture/finance.md, release C1):
+ * Quick-answer command implementation (`financeBankAnswer`, docs/architecture/finance.md, release C1 + eenmanszaak):
  * handles `own_transfer`, `vat`, `vpb`, `payroll` (with optional €1 rounding on `payroll_tax`),
- * `current_account`, `for_accountant` and `decide_later` inside the bank line's write lock.
+ * `money_to_you`, `money_from_you`, `current_account`, `for_accountant` and `decide_later` inside the bank line's
+ * write lock.
  *
  * - Supersedes unedited `fallback` (or pre-A1 2-line fallback placeholder) in the same transaction;
  * - Allows `for_accountant` / `decide_later` on a bank line with an open `paid_by_other` question (leaving the
@@ -314,6 +315,52 @@ export async function applyBankLineAnswer(
         answer: 'payroll',
         payroll: { part: input.body.part, period: input.body.period },
       };
+      break;
+    }
+
+    case 'money_to_you': {
+      if (admin.formKind !== 'eenmanszaak') {
+        throw conflict('Money to you is only offered for an eenmanszaak.');
+      }
+      if (line.amount >= 0) {
+        throw badRequest('Money to you is only for outgoing payments.');
+      }
+      const privAcc = uniqueOpenRoleAccount(chart, 'private_withdrawals', line.bookingDate);
+      if (!privAcc) {
+        throw missingRoleError(
+          'private_withdrawals',
+          'Set the private withdrawals role on one open account first.',
+        );
+      }
+      // Keep tax office payment references (which embed a BSN/RSIN) out of journal descriptions.
+      description = isTaxOfficeIban(line.counterpartyIban)
+        ? 'Money to you · personal tax'
+        : description || 'Money to you';
+      lines = twoLines(bankAccount.accountCode, privAcc.code, line, description);
+      origin = { kind: 'answer', answer: 'money_to_you' };
+      break;
+    }
+
+    case 'money_from_you': {
+      if (admin.formKind !== 'eenmanszaak') {
+        throw conflict('Money from you is only offered for an eenmanszaak.');
+      }
+      if (line.amount <= 0) {
+        throw badRequest('Money from you is only for incoming payments.');
+      }
+      const privAcc = uniqueOpenRoleAccount(chart, 'private_deposits', line.bookingDate);
+      if (!privAcc) {
+        throw missingRoleError(
+          'private_deposits',
+          'Set the private deposits role on one open account first.',
+        );
+      }
+      // Keep tax office payment references (which embed a BSN/RSIN) out of journal descriptions.
+      description = isTaxOfficeIban(line.counterpartyIban)
+        ? 'Money from you · personal tax'
+        : description || 'Money from you';
+      lines = twoLines(bankAccount.accountCode, privAcc.code, line, description);
+      origin = { kind: 'answer', answer: 'money_from_you' };
       break;
     }
 

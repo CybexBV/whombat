@@ -27,6 +27,7 @@ import {
   isNoVatReturns,
   nextFreeCodeAfter,
   roleFitsAccountType,
+  templateForForm,
 } from '@whombat/core/finance';
 import { useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -40,8 +41,14 @@ const FORM_KINDS: readonly FormKind[] = ['bv', 'eenmanszaak', 'other'];
 const VAT_FILINGS: readonly VatFiling[] = ['returns', 'mixed', 'unity', 'kor', 'exempt'];
 const VAT_PERIODS: readonly VatPeriod[] = ['month', 'quarter', 'year'];
 
-/** Roles gated by the release-B migration marker on the box. */
-const GATED_ROLES: ReadonlySet<AccountRole> = new Set(['transit', 'vat_settlement', 'vpb_payable']);
+/** Roles gated by the release-B migration marker on the box (BV roles and eenmanszaak private roles). */
+const GATED_ROLES: ReadonlySet<AccountRole> = new Set([
+  'transit',
+  'vat_settlement',
+  'vpb_payable',
+  'private_withdrawals',
+  'private_deposits',
+]);
 
 /** Roles that cannot sit on an asset account carrying posted VAT-coded lines. */
 const VAT_ASSET_ROLES: ReadonlySet<AccountRole> = new Set(['transit', 'vat_settlement', 'current_account']);
@@ -58,17 +65,23 @@ interface RoleOption {
   choice: RoleChoice;
 }
 
-function templateAccountForRole(role: AccountRole) {
-  return chartTemplate('nl_small_business').find((a) => a.role === role) ?? null;
+function templateAccountForRole(role: AccountRole, formKind: FormKind | null | undefined) {
+  return (
+    chartTemplate(templateForForm(formKind)).find((a) => a.role === role) ??
+    chartTemplate('nl_small_business').find((a) => a.role === role) ??
+    chartTemplate('nl_eenmanszaak').find((a) => a.role === role) ??
+    null
+  );
 }
 
 function buildRoleOptions(
   role: AccountRole,
+  formKind: FormKind | null | undefined,
   accounts: readonly FinanceAccount[],
   strip: FinanceTodoStrip,
   t: FinanceFormat['t'],
 ): { options: RoleOption[]; prefill: string } {
-  const tpl = templateAccountForRole(role);
+  const tpl = templateAccountForRole(role, formKind);
   const bankMapped = new Set(strip.bankMappedCodes);
   const vatBlocked = new Set(strip.vatBlockedCodes);
   const eligible = accounts.filter(
@@ -338,7 +351,7 @@ function RolesStep({
       const next = { ...prev };
       for (const role of editableRoles) {
         if (next[role] !== undefined) continue;
-        const { prefill } = buildRoleOptions(role, chart.data.accounts, strip, t);
+        const { prefill } = buildRoleOptions(role, admin?.formKind, chart.data.accounts, strip, t);
         if (prefill) {
           next[role] = prefill;
           changed = true;
@@ -346,7 +359,17 @@ function RolesStep({
       }
       return changed ? next : prev;
     });
-  }, [chart.data, editableRoles, strip, t]);
+  }, [admin?.formKind, chart.data, editableRoles, strip, t]);
+
+  const showEenmanszaakNotes = admin?.formKind === 'eenmanszaak';
+  const balance0700Note =
+    showEenmanszaakNotes && typeof strip.balance0700 === 'number' && strip.balance0700 !== 0 ? (
+      <p className={s.note} data-strip-balance0700="">
+        {t('fin.strip.balance0700', {
+          balance: fmt.money(Math.abs(strip.balance0700), admin?.baseCurrency ?? 'EUR'),
+        })}
+      </p>
+    ) : null;
 
   if (editableRoles.length === 0 && waitingRoles.length > 0) {
     return (
@@ -361,12 +384,18 @@ function RolesStep({
           <h2>{t('fin.strip.rolesTitle', { business: strip.name })}</h2>
         </div>
         <p className={s.hint}>{t('fin.strip.rolesNextUpdate')}</p>
+        {showEenmanszaakNotes ? (
+          <p className={s.hint} data-strip-private-note="">
+            {t('fin.strip.privateNote')}
+          </p>
+        ) : null}
+        {balance0700Note}
       </section>
     );
   }
 
   const optionsByRole = new Map(
-    editableRoles.map((role) => [role, buildRoleOptions(role, accounts, strip, t)] as const),
+    editableRoles.map((role) => [role, buildRoleOptions(role, admin?.formKind, accounts, strip, t)] as const),
   );
   const allChosen =
     !!chart.data && editableRoles.length > 0 && editableRoles.every((role) => Boolean(selected[role]));
@@ -389,7 +418,7 @@ function RolesStep({
         newlySkipped.push(role);
         continue;
       }
-      const tpl = templateAccountForRole(role);
+      const tpl = templateAccountForRole(role, admin?.formKind);
       let accountInput:
         | {
             code: string;
@@ -499,6 +528,12 @@ function RolesStep({
         <h2>{t('fin.strip.rolesTitle', { business: strip.name })}</h2>
         <small>{t('fin.strip.rolesLine')}</small>
       </div>
+      {showEenmanszaakNotes ? (
+        <p className={s.hint} data-strip-private-note="">
+          {t('fin.strip.privateNote')}
+        </p>
+      ) : null}
+      {balance0700Note}
       {editableRoles.map((role) => {
         const opts = optionsByRole.get(role)?.options ?? [];
         const id = `fin-strip-role-${strip.administrationId}-${role}`;

@@ -135,9 +135,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 37 is *Pays an invoice* (`finance.bankPayItems`, `finance.bankPayItem`, `canPaysItem`, `readyNotes`, and the
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
- * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder.
+ * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 42 is Finance
+ * for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits` account roles,
+ * and *Money to you* / *Money from you* quick answers on bank lines).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 40 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 42 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -230,6 +232,14 @@ export const FINANCE_FORMS_MINOR = 39;
  * notes are left out and Inbox rewrites `<business>:waiting_lines` to the Bank tab (minors 30–39).
  */
 export const FINANCE_ANSWERS_MINOR = 40;
+
+/**
+ * Session protocol minor (major 5) for Finance eenmanszaak support: the `nl_eenmanszaak` chart template, the
+ * `private_withdrawals` and `private_deposits` equity account roles (gated by the rollback release gate), and
+ * *Money to you* / *Money from you* (`money_to_you`, `money_from_you`) quick answers on bank lines. Below it the
+ * private roles are masked to none and the private quick-answer choices are omitted from `finance.bankAnswers`.
+ */
+export const FINANCE_EENMANSZAAK_MINOR = 42;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

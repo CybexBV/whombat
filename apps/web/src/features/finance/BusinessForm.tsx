@@ -20,6 +20,7 @@ import type {
 import type { FinanceAdministrationChange } from '@whombat/core/contracts';
 import { api } from '@whombat/core/contracts';
 import {
+  type ChartTemplateId,
   dutchPostcode,
   HOUSE_NUMBER_MAX,
   hidesVatDueDate,
@@ -28,8 +29,9 @@ import {
   SHORT_NAME_MAX,
   shortNameOf,
   streetParts,
+  templateForForm,
 } from '@whombat/core/finance';
-import { FINANCE_FORMS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_EENMANSZAAK_MINOR, FINANCE_FORMS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronLeft } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -42,7 +44,7 @@ import { useSettled } from './settled';
 const f = api.finance;
 
 type Draft = FinanceAdministrationInput;
-type Chart = 'nl_small_business' | 'empty';
+type Chart = ChartTemplateId | 'empty';
 
 /** The legal forms offered. */
 const LEGAL_FORMS = [
@@ -187,6 +189,7 @@ function Form({
   const protocol = useSessionProtocol();
   const lookup = financeAddressLookup(protocol);
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
+  const eenmanszaakOn = protocolAtLeast(protocol, FINANCE_EENMANSZAAK_MINOR);
   const [draft, setDraft] = useState<Draft>(() =>
     admin
       ? draftOf(admin)
@@ -216,6 +219,9 @@ function Form({
   const chooseFormKind = (kind: FormKind) => {
     setSaved(false);
     setFreedCount(0);
+    if (admin === null && chart !== 'empty') {
+      setChart(eenmanszaakOn ? templateForForm(kind) : 'nl_small_business');
+    }
     setDraft((d) => {
       const autoForms = new Set<string | null>([null, '', 'B.V.', 'Eenmanszaak']);
       const nextLegalForm = autoForms.has(d.legalForm)
@@ -596,6 +602,9 @@ function Form({
                 onChange={(e) => setChart(e.target.value as Chart)}
               >
                 <option value="nl_small_business">{t('fin.set.template.nl_small_business')}</option>
+                {eenmanszaakOn ? (
+                  <option value="nl_eenmanszaak">{t('fin.set.template.nl_eenmanszaak')}</option>
+                ) : null}
                 <option value="empty">{t('fin.set.template.empty')}</option>
               </select>
             )}

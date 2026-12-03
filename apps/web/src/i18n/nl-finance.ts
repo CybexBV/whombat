@@ -693,6 +693,7 @@ export const NL_FINANCE = {
   'fin.set.accountsCount': { one: '1 rekening', other: '{n} rekeningen' },
   'fin.set.since': 'sinds {date}',
   'fin.set.template.nl_small_business': 'Klein bedrijf (RGS)',
+  'fin.set.template.nl_eenmanszaak': 'Eenmanszaak (RGS)',
   'fin.set.template.empty': 'Geen rekeningen',
   'fin.set.bankAccounts': 'Bankrekeningen',
   'fin.set.bankLine': '{business} · {name} · boekt op {account}',
@@ -824,6 +825,8 @@ export const NL_FINANCE = {
   'fin.acc.role.transit': 'Kruisposten',
   'fin.acc.role.vat_settlement': 'Af te dragen btw',
   'fin.acc.role.vpb_payable': 'Vennootschapsbelasting (vpb)',
+  'fin.acc.role.private_withdrawals': 'Privé-opnamen',
+  'fin.acc.role.private_deposits': 'Privé-stortingen',
   'fin.acc.leftBehind': '{code} {name} heeft nog een saldo van {balance}.',
   'fin.acc.freedDrafts': {
     one: '1 wachtend concept is vrijgegeven zodat je opnieuw kunt kiezen.',
@@ -1215,6 +1218,8 @@ export const NL_FINANCE = {
   'fin.strip.rolesTitle': 'Rekeningen voor {business}',
   'fin.strip.rolesLine':
     'Kies welke rekening elke rol krijgt, voeg de standaardrekening toe, of sla hem even over.',
+  'fin.strip.privateNote':
+    'De privérekeningen lopen door tot je accountant ze afsluit naar het eigen vermogen.',
   'fin.strip.rolesNextUpdate': 'Deze rollen komen met de volgende update.',
   'fin.strip.rolePick': 'Gebruik {code} {name}',
   'fin.strip.roleAddTemplate': 'Voeg {code} {name} toe',

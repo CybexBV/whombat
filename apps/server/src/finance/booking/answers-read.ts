@@ -62,7 +62,7 @@ import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import { vatReport } from '../reports/vat';
 import { maskAccountRole } from '../roles';
-import type { ProposalRow } from '../views';
+import { type ProposalRow, readsFinanceEenmanszaak } from '../views';
 import { type AnswerChartAccount, uniqueOpenRoleAccount } from './answers';
 import {
   hasRecentPayroll,
@@ -622,6 +622,16 @@ export async function readBankLineAnswers(
               parts: payrollOptions.parts,
               defaultPart,
             });
+          }
+          break;
+        case 'money_to_you':
+          if (readsFinanceEenmanszaak(protocolMinor)) {
+            choices.push({ answer: 'money_to_you', ...roleChoice('private_withdrawals') });
+          }
+          break;
+        case 'money_from_you':
+          if (readsFinanceEenmanszaak(protocolMinor)) {
+            choices.push({ answer: 'money_from_you', ...roleChoice('private_deposits') });
           }
           break;
         case 'current_account': {
