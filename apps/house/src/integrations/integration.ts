@@ -136,8 +136,15 @@ export interface InstanceEvents {
   devices(devices: NativeDevice[]): void;
   /** One capability's state changed. `lastChanged` is the device's own time when it says, else the host's. */
   state(deviceKey: string, capabilityKey: string, state: HouseCapabilityState): void;
-  /** The hub or device answers again, or stopped answering. */
-  health(answering: boolean): void;
+  /** The hub or device answers again, or stopped answering; `auth_revoked` when it refused the saved key or pairing. */
+  health(answering: boolean, reason?: 'unreachable' | 'auth_revoked'): void;
+  /**
+   * The instance's whole config changed (a new address, a new peer, a new counter). Latest wins and is never dropped:
+   * the host may coalesce a burst but always stores the last one before the instance starts again. The host validates
+   * it with `configSchema`, keeps the instance's identity and re-seals it. Send one update per lasting change, not one
+   * per key a library writes.
+   */
+  config?(config: unknown): void;
   /** A button or event was pressed (a Hue dimmer, a DoorBird ring): the trigger for house automations later. */
   event?(deviceKey: string, capabilityKey: string, event: { kind: string; at: number }): void;
 }
@@ -168,9 +175,40 @@ export interface IntegrationInstance {
     deviceKey: string,
     capabilityKey: string,
   ): Promise<{ contentType: string; bytes: Uint8Array } | null>;
+  /**
+   * For a `single` integration: adds a device to the running instance (a pairing window, an inclusion). The same turns
+   * as the definition's setup. `signal` aborts when the person cancels or leaves: close any window you opened.
+   */
+  beginSetup?(
+    from: { found: HouseNativeFound | null; host: string | null },
+    signal: AbortSignal,
+  ): Promise<InstanceSetupResult>;
+  continueSetup?(state: unknown, answer: HouseSetupAnswer, signal: AbortSignal): Promise<InstanceSetupResult>;
+  /**
+   * Removes one device within `signal` (the host aborts after 30 s). `unpaired`: the device let go of Whombat.
+   * `forgotten`: removed here only, the device may still list Whombat (the person is told to reset it). `refused`: this
+   * key can't be removed on its own (a light behind a bridge: remove the bridge).
+   */
+  removeDevice?(
+    deviceKey: string,
+    signal: AbortSignal,
+  ): Promise<{ outcome: 'unpaired' | 'forgotten' } | { outcome: 'refused'; detail: string | null }>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
   stop(): Promise<void>;
 }
+
+/** An instance setup's answer. `done.config` is the instance's whole new config, stored by the host before it answers
+ * "done" (null when unchanged); it names the device it added in `title`. */
+export type InstanceSetupResult =
+  | { kind: 'step'; step: HouseSetupStep; state: unknown }
+  | {
+      kind: 'error';
+      errorCode: HouseSetupErrorCode;
+      detail: string | null;
+      step: HouseSetupStep | null;
+      state: unknown;
+    }
+  | { kind: 'done'; config: unknown | null; title: string };
 
 /** The answer to one setup turn: the next step, a refusal (with the step to try again), or the finished config. */
 export type SetupResult<Config> =
@@ -189,6 +227,8 @@ export interface IntegrationDefinition<Config> {
   /** Raised when the config's shape changes; `migrateConfig` takes every older one. */
   configVersion: number;
   sharing: HouseIntegrationSharing;
+  /** At most one instance per box; once it runs, later setups go to the running instance's `beginSetup`. */
+  single?: boolean;
   network: NetworkNeeds;
   /** The instance's config as stored (sealed as a whole, since keys and passwords live in it). */
   configSchema: z.ZodType<Config>;
@@ -207,6 +247,11 @@ export interface IntegrationDefinition<Config> {
     answer: HouseSetupAnswer,
   ): Promise<SetupResult<Config>>;
   start(ctx: IntegrationContext, config: Config, events: InstanceEvents): Promise<IntegrationInstance>;
+  /**
+   * Runs after the instance's `stop()` when the person removes the integration: unpair what can be unpaired, in
+   * parallel, within `ctx.signal` (the host aborts after 30 s). Never keep a socket or port after the signal.
+   */
+  remove?(ctx: IntegrationContext, config: Config): Promise<void>;
   /** Every catalog key its setup steps use (`hue.press_link`…), so the apps' catalogs can be checked against it. */
   textKeys: readonly string[];
 }
