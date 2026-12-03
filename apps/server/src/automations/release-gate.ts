@@ -84,6 +84,13 @@ export const CHANNEL_ACCESS_SCHEMA = '0055_channel_access';
  */
 export const HELPDESK_SCHEMA = '0061_helpdesk_triggers';
 
+/**
+ * The first schema of a release whose VAT gates and role masking know release B's account roles (`transit`,
+ * `vat_settlement`, `vpb_payable`, `private_withdrawals`, `private_deposits`): release B writes them only when the
+ * release the box would go back to recorded this migration or a later one in `runtime_releases`.
+ */
+export const FINANCE_ROLES_SCHEMA = '0075_finance_roles_marker';
+
 type Json = unknown;
 
 const kindOf = (value: Json): unknown =>
@@ -254,6 +261,10 @@ export const schemaKnowsHelpdesk = (schema: string | null): boolean =>
 export const schemaKnowsCareSteps = (schema: string | null): boolean =>
   schema !== null && schema >= CARE_STEPS_SCHEMA;
 
+/** Whether a recorded schema is `FINANCE_ROLES_SCHEMA` or later. */
+export const schemaKnowsFinanceRoles = (schema: string | null): boolean =>
+  schema !== null && schema >= FINANCE_ROLES_SCHEMA;
+
 /**
  * Whether this box may make, turn on and run automations the release before them can't run. Off in production until
  * the managed runtime follows the manager's update facts (`follow`) and they name a release that knows them.
@@ -276,6 +287,8 @@ export class NewerAutomationsGate {
   readonly #knowsMembers = new Set<string>();
   /** Releases found there with a schema that knows who sees which channel. */
   readonly #knowsChannelAccess = new Set<string>();
+  /** Releases found there with a schema that masks and gates release B's Finance account roles. */
+  readonly #knowsFinanceRoles = new Set<string>();
 
   constructor(
     private readonly config: Pick<Config, 'NODE_ENV' | 'WHOMBAT_RELEASE_ID'>,
@@ -358,6 +371,15 @@ export class NewerAutomationsGate {
    */
   async channelAccessReady(): Promise<boolean> {
     return this.#schemaReady(schemaKnowsChannelAccess, this.#knowsChannelAccess);
+  }
+
+  /**
+   * Whether release B's Finance account roles may be written: only while the release the box would go back to recorded
+   * `FINANCE_ROLES_SCHEMA` or later in `runtime_releases`, so a rollback keeps them out of VAT purchase gates and
+   * masks them instead of failing or wiping them.
+   */
+  async financeRolesReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsFinanceRoles, this.#knowsFinanceRoles);
   }
 
   async #schemaReady(knows: (schema: string | null) => boolean, found: Set<string>): Promise<boolean> {

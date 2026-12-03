@@ -68,6 +68,8 @@ export const NL_FINANCE = {
   'fin.err.iban_taken': 'Een ander bedrijf heeft deze IBAN al.',
   'fin.err.name_taken': 'Een ander bedrijf heeft deze korte naam al.',
   'fin.err.role_taken': 'Een andere rekening heeft die rol al.',
+  'fin.err.role_hidden':
+    'Deze rekening heeft een rol die deze versie niet kan wijzigen. Werk Whombat of de app eerst bij.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
   'fin.err.has_draft': 'Er staat een conceptboeking voor deze factuur. Wijs het concept eerst af.',
   'fin.err.account_in_closed_month':

@@ -99,6 +99,14 @@ export const financeAdministrations = pgTable(
     officialFilerNote: text('official_filer_note'),
     /** The chart template its accounts started from; null when the chart started empty (or before this was kept). */
     chartTemplate: text('chart_template'),
+    /** Legal form confirmed by the owner (`bv`, `eenmanszaak`, `other`); null until confirmed. */
+    formKind: text('form_kind').$type<'bv' | 'eenmanszaak' | 'other'>(),
+    /** How this business files VAT returns; null until confirmed. */
+    vatFiling: text('vat_filing').$type<'returns' | 'mixed' | 'unity' | 'kor' | 'exempt'>(),
+    /** Whether the tax office lets this business count VAT by payment date (kasstelsel); null until set. */
+    vatCashScheme: boolean('vat_cash_scheme'),
+    /** Roles the owner skipped on the chart setup strip; null until set. */
+    skippedRoles: jsonb('skipped_roles').$type<string[]>(),
     status: text('status').$type<'active'>().notNull().default('active'),
     /** Goes up with every change to the administration or its chart of accounts. */
     version: integer('version').notNull().default(1),
@@ -661,6 +669,8 @@ export const financeBankLines = pgTable(
     lineHash: text('line_hash').notNull(),
     status: text('status').$type<'new' | 'proposed' | 'booked' | 'ignored'>().notNull().default('new'),
     proposalId: text('proposal_id'),
+    /** When the owner set this bank line aside; null while not ignored or before it was tracked. */
+    ignoredAt: ts('ignored_at'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },

@@ -69,6 +69,8 @@ export const EN_FINANCE = {
   'fin.err.iban_taken': 'Another business has this IBAN already.',
   'fin.err.name_taken': 'Another business has this short name already.',
   'fin.err.role_taken': 'Another account plays that role already.',
+  'fin.err.role_hidden':
+    'This account has a role this version can’t change. Update Whombat or the app first.',
   'fin.err.in_use': 'That can’t change any more: something is booked already.',
   'fin.err.has_draft': 'This invoice has a booking draft. Reject the draft first.',
   'fin.err.account_in_closed_month':

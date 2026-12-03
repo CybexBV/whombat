@@ -23,6 +23,7 @@ import { dayIn, monthRange } from '../dates';
 import { financeRoute } from '../module';
 import { administrationOf, listAccounts, listBankAccounts, listPeriods } from '../reads';
 import { inSnapshot } from '../reports/balances';
+import { maskAccount } from '../roles';
 import { financeStatus } from '../status';
 import { toFinanceAccount, toFinanceAdministration, toFinanceBankAccount, toFinancePeriod } from '../views';
 
@@ -92,13 +93,16 @@ export const financeSettingsRoutes: RouteDef[] = [
     return { administration: toFinanceAdministration(row) };
   }),
 
-  financeRoute(F.accountsList, async ({ access, services, params, query }) => {
+  financeRoute(F.accountsList, async ({ access, services, params, query, protocolMinor }) => {
     const today = dayIn(services.clock(), access.burrow.timeZone);
     // The version a change is sent with is the one these accounts were read at: a change made between the two reads
     // would otherwise go through against accounts the screen never showed.
     return inSnapshot(services.db, async (db) => {
       const admin = await administrationOf(db, access.burrow.id, params.administrationId);
-      return { administrationVersion: admin.version, ...(await listAccounts(db, admin, today, query)) };
+      return {
+        administrationVersion: admin.version,
+        ...(await listAccounts(db, admin, today, query, protocolMinor)),
+      };
     });
   }),
 
@@ -106,10 +110,11 @@ export const financeSettingsRoutes: RouteDef[] = [
     const out = await commitAs(ctx, financeUpsertAccounts, {
       administrationId: ctx.params.administrationId,
       ...ctx.body,
+      ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
     });
     return {
       administrationVersion: out.administration.version,
-      accounts: out.accounts.map(toFinanceAccount),
+      accounts: out.accounts.map((a) => maskAccount(toFinanceAccount(a), ctx.protocolMinor)),
     };
   }),
 
@@ -120,7 +125,7 @@ export const financeSettingsRoutes: RouteDef[] = [
     });
     return {
       administrationVersion: out.administration.version,
-      accounts: out.accounts.map(toFinanceAccount),
+      accounts: out.accounts.map((a) => maskAccount(toFinanceAccount(a), ctx.protocolMinor)),
     };
   }),
 
