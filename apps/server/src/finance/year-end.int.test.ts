@@ -1,13 +1,14 @@
 /**
  * Finance's year-end checklist (docs/architecture/finance.md, session minor 48): it opens in a fiscal year's last
  * quarter with the questions of the business's legal form, keeps the owner's answers (merged, cleared with null, a
- * save made against another version or legal form refused as stale, answers outside the form untouched across a form
- * switch), refuses a year not open, a member, the assistant and an app from before it, reads a BV's current account
- * from the books entry by entry (an opening balance first on its day, reversed entries left out, the balance so far
- * until 31 December has ended) with its two notes, or from the owner's own figure once 31 December has ended when the
- * chart has no account for it, keeps a year not handed over after the year rolls over and a saved year however old,
- * keeps the settings its saved answers belong to, and goes on the accountant's CSV as the screen shows it, for an app
- * that shows it; its signed event carries counts only. Needs Postgres: the answers are a stored row written through the
+ * save made against another version, legal form, currency or fiscal year refused as stale, a dividend's day outside the
+ * year refused, answers outside the form untouched across a form switch), refuses a year not open, a member, the
+ * assistant and an app from before it, reads a BV's current account from the books entry by entry (an opening balance
+ * first on its day, reversed entries left out, the balance so far until 31 December has ended, none for a day before
+ * the books) with its two notes, or from the owner's own figure once 31 December has ended when the books have none for
+ * it, keeps a year not handed over after the year rolls over and a year with saved answers however old (an empty save
+ * pins none), keeps the settings its saved answers belong to, and goes on the accountant's CSV as the screen shows it,
+ * for an app that shows it; its signed event carries counts only. Needs Postgres: the answers are a stored row written through the
  * commit pipeline, and the current account's figures are sums over the posted journal.
  */
 import { api, newId, type ProposalLine } from '@whombat/core';

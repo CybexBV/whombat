@@ -1,11 +1,13 @@
 /**
  * Finance's year-end checklist on the web (session minor 48): To do names each business's open year with how much is
  * answered and opens Reports → For your accountant for that year; the checklist there asks a BV's questions, saves
- * only the owner's changes with the version and legal form it started from, never goes back to the answers from before
- * a save while the list is read again, keeps what is typed while a save is on its way, keeps the owner's typing and
- * says so when another device saved first or the legal form changed, reads numbers as typed (and checks only those on
- * screen), asks the owner's own 31 December figure only once that day has passed, and goes to the accountant with one
- * button; an older box (minor 47) shows neither and is never asked.
+ * only the owner's changes (nothing while nothing changed) with the version, legal form, currency and year it started
+ * from, never goes back to the answers from before a save nor past a later read, keeps what is typed while a save is
+ * on its way and keeps the inputs read-only while a handover is, keeps the owner's typing and says so when another
+ * device saved first or the legal form changed (naming the answers the new form leaves out), reads numbers as typed
+ * (and checks only those on screen), asks the owner's own 31 December figure only once that day has passed and when the
+ * books have none for it, and goes to the accountant with one button; an older box (minor 47) shows neither and is
+ * never asked.
  */
 import { waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
