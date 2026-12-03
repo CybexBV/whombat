@@ -236,6 +236,10 @@ describe('each VAT period by the cadence in force for it', () => {
       params: { administrationId: yearly.id },
       body: { expectedVersion: yearly.version, changes: { vatPeriod: 'quarter' } },
     });
+    // The Overview's VAT line stays on the year's return until the quarters start.
+    currentNow = new Date('2026-12-10T10:00:00Z');
+    const overview = await apiCall('finance.overview', { query: { administrationId: yearly.id } });
+    expect(overview.businesses[0].vat).toMatchObject({ period: '2026', due: '2027-03-31' });
     currentNow = new Date('2027-01-20T10:00:00Z');
     expect(vatPeriods(await rowsOf(yearly.id))).not.toContain('2026-Q4');
     currentNow = new Date('2027-03-10T10:00:00Z');

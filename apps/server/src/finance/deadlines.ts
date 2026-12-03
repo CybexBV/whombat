@@ -28,7 +28,9 @@ import {
   type StoredDeadlineFacts,
   type StoredDeadlineFilerFacts,
   type VatHistoryFacts,
+  vatCadenceOnDay,
   vatHistoryFrom,
+  vatPeriodOf,
   vatReturnPeriods,
 } from '@whombat/core/finance';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
@@ -100,8 +102,15 @@ export async function loadVatHistories(
   return out;
 }
 
+/** One business's resolved obligations and deadlines, and the VAT period that holds today by its dated cadence. */
+export interface LoadedBusiness {
+  obligations: FinanceObligation[];
+  deadlines: FinanceDeadlineItem[];
+  vatPeriodToday: PeriodKey;
+}
+
 export interface LoadedDeadlines extends FinanceDeadlinesResponse {
-  byAdmin: Map<string, { obligations: FinanceObligation[]; deadlines: FinanceDeadlineItem[] }>;
+  byAdmin: Map<string, LoadedBusiness>;
   admins: AdministrationRow[];
 }
 
@@ -168,7 +177,7 @@ export async function loadBusinessDeadlines(
   }
 
   const businesses: FinanceBusinessDeadlines[] = [];
-  const byAdmin = new Map<string, { obligations: FinanceObligation[]; deadlines: FinanceDeadlineItem[] }>();
+  const byAdmin = new Map<string, LoadedBusiness>();
   for (const admin of admins) {
     const facts = toDeadlineAdminFacts(admin, histories.get(admin.id));
     const resolved = resolveBusinessDeadlines(
@@ -178,7 +187,13 @@ export async function loadBusinessDeadlines(
       today,
       options.period ? { alsoVatPeriods: [options.period] } : {},
     );
-    byAdmin.set(admin.id, resolved);
+    byAdmin.set(admin.id, {
+      ...resolved,
+      vatPeriodToday: vatPeriodOf(
+        today,
+        vatCadenceOnDay(facts.vatPeriod, facts.vatPeriodChanges ?? [], today),
+      ),
+    });
     businesses.push({
       administrationId: admin.id,
       obligations: resolved.obligations,

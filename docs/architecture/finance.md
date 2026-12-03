@@ -221,7 +221,8 @@ months.
   saves them on the day it is pressed) holds from the books' first day. A cadence change starts on the day it counts
   from when that starts a period of both cadences, else at the start of the next period of the coarser one
   (`vatCadenceChangeStart`), so a change saved on 4 December from yearly to quarterly starts on 1 January. So after a
-  switch the old cadence's last return keeps its standard date and reminder, no month or quarter of the new cadence is
+  switch the old cadence's last return keeps its standard date and reminder (the Overview's VAT line stays on its
+  period until the new cadence starts), no month or quarter of the new cadence is
   made up for the old days, and the last return before KOR or an exemption still reminds. VAT applies while the current or previous period has a return, a standard period is
   still shown or an open stored VAT row applies; a single VAT row is blocked only when its own period has no return.
   Rows of a `not_applicable` obligation stay in storage so Settings can list them with *Remove*, never remind or appear

@@ -5,7 +5,7 @@
  * in), the result of the fiscal year so far beside the same days a year earlier, the VAT of the period that holds today
  * and what is owed both ways. Reads only.
  */
-import type { FinanceBusinessFigures, FinanceDeadlineItem, FinanceOwed, VatFiling } from '@whombat/core';
+import type { FinanceBusinessFigures, FinanceOwed, VatFiling } from '@whombat/core';
 import {
   dateOf,
   isCalendarDate,
@@ -21,7 +21,12 @@ import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
 import { applyReservations, loadItemReservations, type ReservationResult } from './booking/reservations';
 import { overviewResultNotes } from './booking/suspense-clearing';
-import { loadBusinessDeadlines, overdueSalesFromOpenItems, pickNextDeadline } from './deadlines';
+import {
+  type LoadedBusiness,
+  loadBusinessDeadlines,
+  overdueSalesFromOpenItems,
+  pickNextDeadline,
+} from './deadlines';
 import { inSnapshot } from './ledger/snapshot';
 import { accountMovements, exact, fiscalYearStart, toRow } from './reports/balances';
 import { vatReport } from './reports/vat';
@@ -105,10 +110,11 @@ async function figuresOf(
   admin: AdministrationRow,
   today: string,
   open: readonly OpenItemRow[],
-  adminDeadlines: readonly FinanceDeadlineItem[],
+  loaded: Pick<LoadedBusiness, 'deadlines' | 'vatPeriodToday'> | undefined,
   receivableReservations: ReservationResult | null,
   protocolMinor?: number,
 ): Promise<FinanceBusinessFigures> {
+  const adminDeadlines = loaded?.deadlines ?? [];
   // The fiscal year that holds today, from its first day or the books' first day when that is later.
   const yearStart = fiscalYearStart(today, admin.fiscalYearStartMonth);
   const from = admin.startDate > yearStart ? (admin.startDate > today ? today : admin.startDate) : yearStart;
@@ -129,7 +135,8 @@ async function figuresOf(
     hideVat
       ? Promise.resolve(null)
       : (async () => {
-          const period = vatPeriodOf(today, admin.vatPeriod);
+          // Today's period by the dated cadence: a cadence change saved mid-period starts later (`vatCadenceChangeStart`).
+          const period = loaded?.vatPeriodToday ?? vatPeriodOf(today, admin.vatPeriod);
           const report = await vatReport(db, admin, period, undefined, protocolMinor);
           const due = report.rubrics.find((r) => r.rubric === '5g');
           // The resolved row of today's period: the owner's notice date, else the standard date of the cadence and
@@ -236,7 +243,7 @@ export async function financeOverview(
         admin,
         today,
         open,
-        loadedDeadlines.byAdmin.get(admin.id)?.deadlines ?? [],
+        loadedDeadlines.byAdmin.get(admin.id),
         receivableReservations,
         protocolMinor,
       ),
