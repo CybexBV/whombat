@@ -1,0 +1,847 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whombat House</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* The mock's own chrome, outside the frames. */
+  :root { --page: var(--background, #e9e3d9); --page-ink: var(--foreground, #221d18); --page-mut: var(--muted-foreground, #6e655c); --page-line: var(--border, rgba(34,29,24,.14)); --page-card: var(--card, #fbf9f5); }
+  @media (prefers-color-scheme: dark) { :root { --page: var(--background, #100e0c); --page-ink: var(--foreground, #f1ebe3); --page-mut: var(--muted-foreground, #a0958a); --page-line: var(--border, rgba(255,255,255,.14)); --page-card: var(--card, #1c1815); } }
+  * { box-sizing: border-box; }
+  html { background: var(--page); }
+  html, body { margin: 0; }
+  body { color: var(--page-ink); padding: 0; font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  .mockbar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding: 12px 0; max-width: 1440px; margin: 0 auto; }
+  .mockbar h1 { font-size: 15px; font-weight: 600; margin: 0 auto 0 0; }
+  .mockbar h1 span { color: var(--page-mut); font-weight: 400; }
+  .seg { display: inline-flex; align-items: center; gap: 8px; font: 500 11px 'DM Mono', monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--page-mut); flex-wrap: wrap; }
+  .seg div { display: inline-flex; flex-wrap: wrap; padding: 3px; border-radius: 11px; background: var(--page-line); }
+  .seg button { font: 500 13px 'Bricolage Grotesque', system-ui, sans-serif; color: var(--page-mut); border: 0; background: none; padding: 5px 11px; border-radius: 8px; cursor: pointer; text-transform: none; letter-spacing: 0; }
+  .seg button:disabled { opacity: .4; cursor: default; }
+  .seg button[aria-pressed="true"] { background: var(--page-card); color: var(--page-ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .stage { max-width: 1440px; margin: 0 auto; display: flex; justify-content: center; }
+  .notes { max-width: 1120px; margin: 8px auto 40px; }
+  .notes h2 { font-size: 21px; letter-spacing: -.01em; margin: 28px 0 6px; }
+  .notes > p { color: var(--page-mut); margin: 0 0 14px; }
+  .notes ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; counter-reset: n; }
+  .notes li { counter-increment: n; background: var(--page-card); border: 1px solid var(--page-line); border-radius: 14px; padding: 14px 16px 15px; }
+  .notes li b { display: block; margin-bottom: 3px; }
+  .notes li b::before { content: counter(n) '  '; font: 500 12px 'DM Mono', monospace; color: var(--page-mut); white-space: pre; }
+  .notes li span { color: var(--page-mut); }
+  button:focus-visible, a:focus-visible { outline: 2px solid #3a78bd; outline-offset: 2px; }
+
+  /* Whombat's tokens, light and dark (as in the Servers and Connections mockup). */
+  .app {
+    --bg: #fbf9f5; --side: #f3eee6; --sf: #fffdf9; --sf2: #f1ece4; --ink: #221d18; --ink2: #3d352e; --mut: #6e655c;
+    --line: rgba(34,29,24,.09); --line2: rgba(34,29,24,.18); --brand: #7d6353; --btn: #221d18; --btnfg: #f5f2ed;
+    --ok: #3e7b58; --warn: #8d6d2d; --bad: #9f5540; --sel: rgba(34,29,24,.06); --warn-text: #765b27; --ok-text: #36694a;
+    --lit: #f6e7c4; --lit-ink: #6b4f16; --lit-dot: #d9a43a; --lit-dot-ink: #2b2008; --shade: rgba(20,16,12,.38);
+    --sans: 'Bricolage Grotesque', system-ui, sans-serif; --mono: 'DM Mono', ui-monospace, monospace;
+    background: var(--bg); color: var(--ink); font-family: var(--sans); position: relative; overflow: hidden;
+  }
+  .app[data-theme="dark"] {
+    --bg: #1c1815; --side: #171411; --sf: #24201c; --sf2: #2e2925; --ink: #f1ebe3; --ink2: #d8cfc4; --mut: #a0958a;
+    --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16); --brand: #d2b49a; --btn: #f1ebe3; --btnfg: #1c1815;
+    --ok: #6fcf97; --warn: #e0b75e; --bad: #e59a85; --sel: rgba(255,255,255,.07); --warn-text: #e0b75e; --ok-text: #6fcf97;
+    --lit: rgba(224,183,94,.16); --lit-ink: #f0cf86; --lit-dot: #e8b850; --lit-dot-ink: #221a08; --shade: rgba(0,0,0,.55);
+  }
+  .app a { color: inherit; text-decoration: none; }
+  .app button { font-family: var(--sans); color: inherit; }
+  .app svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------- Web ---------- */
+  .web { width: 100%; max-width: 1440px; height: 900px; border-radius: 14px; border: 1px solid var(--page-line); box-shadow: 0 30px 80px -40px rgba(0,0,0,.45); }
+  .shell { display: grid; grid-template-columns: 256px minmax(0, 1fr); height: 100%; }
+  .side { background: var(--side); border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; min-height: 0; }
+  .burrow { display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px; font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
+  .burrow i { width: 30px; height: 30px; border-radius: 9px; background: var(--ink); color: var(--bg); display: grid; place-items: center; font: 700 14px var(--sans); font-style: normal; }
+  .nav a { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: 10px; font-size: 15px; color: var(--ink2); }
+  .nav a:hover { background: var(--sel); }
+  .nav a[aria-current] { background: var(--sel); color: var(--ink); font-weight: 600; }
+  .nav .mk { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+  .nav .new { margin-left: auto; font: 500 10.5px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--brand); }
+  .side h3 { font-size: 12px; font-weight: 500; color: var(--mut); margin: 18px 0 4px; padding: 0 12px; }
+  .side .conv { display: block; padding: 7px 12px; border-radius: 8px; font-size: 14px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .me { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 14px 8px 0; border-top: 1px solid var(--line); font-weight: 600; font-size: 14.5px; }
+  .pane { min-width: 0; overflow: auto; container: pane / inline-size; }
+
+  /* House page */
+  .hhead { padding: 22px 36px 0; display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  .hhead h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+  .sum { margin-top: 5px; font-size: 14px; color: var(--mut); display: flex; flex-wrap: wrap; gap: 2px 0; }
+  .sum span + span::before { content: '·'; margin: 0 7px; }
+  .sum .warn { color: var(--warn-text); }
+  .hacts { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .ask { height: 40px; min-width: 300px; display: inline-flex; align-items: center; gap: 10px; padding: 0 14px 0 8px; border-radius: 12px; border: 1px solid var(--line2); background: var(--sf); color: var(--mut); font-size: 14px; cursor: text; }
+  .ask .dusty { width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(140deg, #c9a37f, #8a6346); display: grid; place-items: center; color: #fff6ec; font: 700 12px var(--sans); }
+  .btn { height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line2); background: none; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--sel); }
+  .btn.primary { background: var(--btn); color: var(--btnfg); border-color: var(--btn); }
+  .btn.sm { height: 32px; padding: 0 11px; font-size: 13.5px; border-radius: 9px; }
+  .btn.sq { width: 38px; padding: 0; justify-content: center; }
+  .btn[disabled] { opacity: .5; cursor: not-allowed; }
+  .hbody { padding: 18px 36px 48px; display: grid; gap: 26px; }
+  .sh { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
+  .sh h2 { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; }
+  .sh span { font-size: 13px; color: var(--mut); }
+  .sh a, .sh button.link { margin-left: auto; font-size: 13.5px; color: var(--brand); background: none; border: 0; cursor: pointer; padding: 0; }
+  .hint { margin: 10px 0 0; font-size: 13px; color: var(--mut); }
+  .grp { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); margin: 16px 0 8px; }
+  .grp:first-of-type { margin-top: 0; }
+
+  .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); }
+  .tile { position: relative; min-width: 0; background: var(--sf); border: 1px solid var(--line); border-radius: 16px; padding: 14px 14px 12px 16px; min-height: 104px; display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+  .tile:hover { border-color: var(--line2); }
+  .tile.lit { background: var(--lit); border-color: transparent; }
+  .tile .top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .tile .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--sf2); display: grid; place-items: center; color: var(--ink2); flex: none; }
+  .tile.lit .ic { background: var(--lit-dot); color: var(--lit-dot-ink); }
+  .tile .nm { font-size: 15px; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .tmp { margin-left: auto; font: 400 13px var(--mono); color: var(--mut); white-space: nowrap; }
+  .tile .ln { font-size: 13px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 44px; }
+  .tile.lit .ln { color: var(--lit-ink); }
+  .tile .ln.warn { color: var(--warn-text); }
+  .tile .qa { position: absolute; right: 12px; bottom: 12px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line2); background: var(--sf); display: grid; place-items: center; cursor: pointer; color: var(--ink2); }
+  .tile .qa[aria-pressed="true"] { background: var(--lit-dot); border-color: var(--lit-dot); color: var(--lit-dot-ink); }
+  .tile .qa svg.i { width: 18px; height: 18px; }
+  .tile .run { position: absolute; right: 12px; bottom: 12px; z-index: 2; }
+  .tile .open { position: absolute; inset: 0; z-index: 1; border: 0; border-radius: inherit; background: none; cursor: pointer; padding: 0; }
+  .tile .qa { z-index: 2; }
+  .tile.big { min-height: 120px; }
+  .tile .rm { position: absolute; top: 8px; right: 8px; z-index: 3; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line2); background: var(--sf); display: grid; place-items: center; cursor: pointer; color: var(--ink2); }
+  .tile .rm svg.i { width: 16px; height: 16px; }
+  .tiles.editing .open, .tiles.editing .qa, .tiles.editing .run { display: none; }
+  .tiles.editing .tile .top { padding-right: 30px; }
+  .tile.add { border-style: dashed; align-items: center; justify-content: center; gap: 6px; color: var(--mut); font-weight: 600; background: none; }
+  .stale { opacity: .55; }
+  .alert.src { border-left-color: var(--mut); }
+  .val { font: 400 14px var(--mono); color: var(--mut); }
+  .btn.danger { color: var(--bad); }
+
+  /* Setting up a house */
+  .setup { max-width: 900px; }
+  .ctl.pad { padding: 10px 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { padding: 5px 11px; border-radius: 999px; background: var(--sf); border: 1px solid var(--line); font-size: 13.5px; }
+  .pick { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--sf2); }
+  .pick button { border: 0; background: none; min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13.5px; cursor: pointer; color: var(--mut); }
+  .pick button[aria-checked="true"] { background: var(--sf); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .row.end { display: flex; gap: 8px; justify-content: flex-end; }
+
+  .alert { display: flex; align-items: center; gap: 14px; background: var(--sf); border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 14px; padding: 12px 16px; }
+  .alert b { display: block; font-size: 15px; }
+  .alert p { margin: 1px 0 0; font-size: 13.5px; color: var(--mut); }
+  .alert .btn { margin-left: auto; }
+
+  .people { display: flex; gap: 10px; flex-wrap: wrap; }
+  .person { display: flex; align-items: center; gap: 10px; background: var(--sf); border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px 6px 6px; }
+  .av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 600 13px var(--sans); flex: none; }
+  .person b { display: block; font-size: 14px; line-height: 1.2; }
+  .person small { display: block; font-size: 12.5px; color: var(--mut); line-height: 1.25; }
+  .person.off { opacity: .7; }
+
+  .doors { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .door { display: flex; align-items: center; gap: 12px; background: var(--sf); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px 10px 14px; }
+  .door .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--sf2); display: grid; place-items: center; color: var(--ink2); flex: none; }
+  .door b { display: block; font-size: 14.5px; }
+  .door small { display: block; font-size: 12.5px; color: var(--mut); }
+  .door small.open { color: var(--warn-text); }
+  .door .btn { margin-left: auto; }
+
+  .techrow { display: flex; align-items: center; gap: 14px; background: var(--sf); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; }
+  .techrow .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--sf2); display: grid; place-items: center; color: var(--ink2); flex: none; }
+  .techrow b { display: block; font-size: 15px; }
+  .techrow small { display: block; font-size: 13px; color: var(--mut); }
+  .techrow .btn { margin-left: auto; }
+
+  /* Room sheet (web: side panel; phone: bottom sheet). */
+  .scrim { position: absolute; inset: 0; background: var(--shade); z-index: 20; }
+  .sheet { position: absolute; z-index: 21; background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
+  .web .sheet { top: 0; right: 0; bottom: 0; width: 440px; border-left: 1px solid var(--line); box-shadow: -20px 0 60px -30px rgba(0,0,0,.5); }
+  .phone .sheet { left: 0; right: 0; bottom: 0; max-height: 82%; border-radius: 22px 22px 0 0; }
+  .sheet .shd { padding: 18px 20px 12px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+  .sheet .shd h2 { margin: 0; font-size: 22px; letter-spacing: -.015em; }
+  .sheet .shd small { display: block; font-size: 13px; color: var(--mut); }
+  .sheet .shd .btn { margin-left: auto; }
+  .sheet .sbd { overflow: auto; padding: 6px 20px 24px; }
+  .sheet h3 { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); margin: 18px 0 6px; }
+  .ctl { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .ctl:first-of-type { border-top: 0; }
+  .ctl .tx { min-width: 0; }
+  .ctl .tx b { display: block; font-size: 15px; font-weight: 600; }
+  .ctl .tx small { display: block; font-size: 12.5px; color: var(--mut); }
+  .ctl .tx small.why { color: var(--lit-ink); }
+  .ctl .end { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .sw { width: 46px; height: 28px; border-radius: 999px; border: 0; background: var(--line2); position: relative; cursor: pointer; flex: none; }
+  .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .15s; }
+  .sw[aria-checked="true"] { background: var(--lit-dot); }
+  .sw[aria-checked="true"]::after { left: 21px; }
+  .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line2); border-radius: 10px; overflow: hidden; }
+  .stepper button { width: 36px; height: 34px; border: 0; background: none; cursor: pointer; font-size: 17px; }
+  .stepper b { font: 500 14px var(--mono); padding: 0 6px; min-width: 56px; text-align: center; }
+  .asknote { margin-top: 16px; display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 12px; background: var(--sf); border: 1px solid var(--line); font-size: 13.5px; color: var(--mut); }
+  .asknote .dusty { width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(140deg, #c9a37f, #8a6346); display: grid; place-items: center; color: #fff6ec; font: 700 12px var(--sans); flex: none; }
+
+  .dialog { position: absolute; z-index: 31; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(360px, 86%); background: var(--bg); border: 1px solid var(--line2); border-radius: 18px; padding: 20px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.6); }
+  .dialog h2 { margin: 0 0 4px; font-size: 19px; }
+  .dialog p { margin: 0 0 16px; color: var(--mut); font-size: 14px; }
+  .dialog .row { display: flex; gap: 8px; justify-content: flex-end; }
+  .scrim.top { z-index: 30; }
+  .toast { position: absolute; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--btn); color: var(--btnfg); padding: 10px 16px; border-radius: 12px; font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: 0 10px 30px -10px rgba(0,0,0,.5); }
+
+  /* ---------- Phone ---------- */
+  .phonewrap { display: flex; gap: 40px; align-items: flex-start; justify-content: center; flex-wrap: wrap; padding: 6px 0 0; }
+  .phone { width: 390px; height: 844px; border-radius: 48px; border: 11px solid #0d0b0a; box-shadow: 0 30px 80px -40px rgba(0,0,0,.6); display: flex; flex-direction: column; }
+  .pstatus { height: 44px; padding: 14px 26px 0; display: flex; justify-content: space-between; font: 600 14px var(--sans); flex: none; }
+  .pscroll { flex: 1; overflow: auto; padding: 6px 16px 20px; }
+  .ptop { flex: none; display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .ptop b { flex: 1; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+  .ib { width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; display: grid; place-items: center; cursor: pointer; color: var(--ink2); }
+  .phead { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 4px; }
+  .phead .sum { margin: 0; flex: 1; font-size: 13.5px; }
+  .phone .pgear { width: 44px; height: 44px; flex: none; }
+  .phone .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .phone .tile { min-height: 112px; padding: 12px; }
+  .phone .tile .ln { padding-right: 40px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
+  .phone .tile .nm { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }
+  .phone .tile .top { align-items: flex-start; gap: 8px; }
+  .phone .tile .nm { font-size: 14px; }
+  .phone .tile .ic { width: 30px; height: 30px; border-radius: 9px; }
+  .phone .hsec { margin-top: 22px; }
+  .rlist { background: var(--sf); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .rrow { display: flex; align-items: center; gap: 12px; padding: 11px 12px 11px 14px; border-top: 1px solid var(--line); cursor: pointer; width: 100%; background: none; border-left: 0; border-right: 0; border-bottom: 0; font: inherit; color: inherit; text-align: left; }
+  .rrow:first-child { border-top: 0; }
+  .rrow b { font-size: 15px; font-weight: 600; }
+  .rrow small { display: block; font-size: 12.5px; color: var(--mut); }
+  .rrow small.lit { color: var(--lit-ink); }
+  .rrow .tmp { margin-left: auto; font: 400 13px var(--mono); color: var(--mut); }
+  .ptabs { flex: none; display: flex; border-top: 1px solid var(--line); padding: 6px 0 22px; background: var(--side); }
+  .ptabs a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11.5px; color: var(--mut); padding-top: 6px; min-height: 44px; }
+  .ptabs a[aria-current] { color: var(--ink); font-weight: 600; }
+  .phone .doors { grid-template-columns: 1fr; gap: 8px; }
+  .caption { max-width: 300px; }
+  .caption h3 { margin: 40px 0 6px; font-size: 18px; }
+  .caption p { margin: 0 0 10px; color: var(--page-mut); font-size: 14px; }
+  .caption ul { margin: 0; padding-left: 18px; color: var(--page-mut); font-size: 14px; }
+  .caption li { margin-bottom: 6px; }
+
+  /* ---------- Wall screen ---------- */
+  .wall { width: 1280px; max-width: 100%; height: 800px; border-radius: 26px; border: 14px solid #0d0b0a; box-shadow: 0 30px 80px -40px rgba(0,0,0,.6); display: grid; grid-template-columns: 1.05fr 1.25fr 1fr; gap: 18px; padding: 26px; }
+  .wcol { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .wcard { background: var(--sf); border: 1px solid var(--line); border-radius: 22px; padding: 20px 22px; min-width: 0; }
+  .clock { font: 600 104px/1 var(--sans); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+  .date { font-size: 22px; color: var(--ink2); margin-top: 8px; }
+  .wx { display: flex; align-items: center; gap: 14px; margin-top: 18px; font-size: 18px; }
+  .wx b { font: 500 34px var(--mono); }
+  .wx small { display: block; color: var(--mut); font-size: 15px; }
+  .cal h3, .wcard h3 { margin: 0 0 10px; font: 500 12px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--mut); }
+  .cal div { display: flex; gap: 14px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 17px; }
+  .cal div:first-of-type { border-top: 0; }
+  .cal div span { font: 400 16px var(--mono); color: var(--mut); width: 54px; flex: none; }
+  .cam { flex: 1; border-radius: 22px; position: relative; overflow: hidden; min-height: 300px; background:
+      radial-gradient(ellipse at 70% 20%, rgba(255,214,150,.35), transparent 40%),
+      linear-gradient(180deg, #2c3440 0%, #1d232b 45%, #3b3a35 46%, #2a2925 100%); }
+  .cam::before { content: ''; position: absolute; left: 18%; right: 18%; bottom: 0; height: 52%; background: linear-gradient(180deg, #45433d, #5a574e); clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%); opacity: .8; }
+  .cam .lbl { position: absolute; left: 16px; top: 14px; background: rgba(0,0,0,.55); color: #fff; padding: 5px 10px; border-radius: 8px; font-size: 14px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .cam .lbl i { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; display: inline-block; }
+  .wbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .wbtn { height: 118px; border-radius: 22px; border: 1px solid var(--line); background: var(--sf); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 16px 18px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+  .wbtn svg.i { width: 28px; height: 28px; }
+  .wbtn b { font-size: 20px; letter-spacing: -.01em; }
+  .wbtn small { display: block; font-size: 14px; color: var(--mut); font-weight: 400; }
+  .wbtn small.open { color: var(--warn-text); }
+  .wbtn.scene { background: var(--sf2); }
+  .wstat { margin-top: auto; padding: 0 4px 6px; font-size: 16px; color: var(--mut); display: flex; flex-wrap: wrap; }
+  .wstat span + span::before { content: '·'; margin: 0 8px; }
+  .pin { margin: 6px 0 16px; font: 500 22px var(--mono); letter-spacing: .3em; color: var(--ink2); }
+  .wnote { margin-top: auto; padding: 0 4px 6px; font-size: 15px; color: var(--mut); }
+  .wall .dialog { width: 420px; }
+  .wall .dialog h2 { font-size: 24px; }
+  .wall .dialog .btn { height: 52px; font-size: 17px; padding: 0 22px; }
+</style>
+</head>
+<body>
+<div class="mockbar">
+  <h1>House <span>· design reference, made-up household</span></h1>
+  <div class="seg">Show <div id="seg-view">
+    <button data-v="setup">Sam · set up</button>
+    <button data-v="sam">Sam · web</button>
+    <button data-v="samphone">Sam · phone</button>
+    <button data-v="annaweb">Anna · web</button>
+    <button data-v="anna">Anna · phone</button>
+    <button data-v="mara">Mara · phone</button>
+    <button data-v="tijn">Tijn · phone</button>
+    <button data-v="noor">Noor · phone</button>
+    <button data-v="wall">Keuken · wall screen</button>
+  </div></div>
+  <div class="seg">Step <div id="seg-step"><button data-v="1">First milestone</button><button data-v="all">Later</button></div></div>
+  <div class="seg">Home Assistant <div id="seg-src"><button data-v="on">Answering</button><button data-v="down">Not answering</button></div></div>
+  <div class="seg">Theme <div id="seg-theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
+</div>
+
+<div class="stage" id="stage"></div>
+
+<div class="notes">
+  <h2>What this shows</h2>
+  <p>A made-up household and house: Sam owns the Whombat; Anna, Mara, Tijn and Noor are members. What each member’s row starts with, Sam picked; they change it themselves. Step shows what the first milestone builds (no People, alerts, scenes, camera stills or wall screens yet) next to what comes later. Each view has an address: <code>#sam-1</code>, <code>#samphone-1</code>, <code>#setup-1</code>, <code>#annaweb-1</code>, <code>#anna-1</code>, <code>#mara-1</code>, <code>#tijn-1</code>, <code>#noor-1</code>; add <code>-down</code> for Home Assistant not answering (<code>#sam-1-down</code>), and <code>all</code> instead of <code>1</code> for later.</p>
+  <ol>
+    <li><b>One place, only when there is a house</b><span>House joins the menu once the owner sets up a house from Home Assistant, Victron or Protect (Sam · set up). Without a house, nothing changes.</span></li>
+    <li><b>The page households already build</b><span>A line of what matters, what needs you, the people, the rooms in the owner’s groups, doors and gates. Home Assistant’s new default came out the same way.</span></li>
+    <li><b>“For you” is each person’s own</b><span>The owner picks what each person’s row starts with: rooms, a lamp, a scene, a door. They pin or remove things themselves; the rest of the page is the same for everyone.</span></li>
+    <li><b>Members see the house and their chats</b><span>Anna, Mara, Tijn and Noor get Chat, House and Settings on their phones and Chat and House on the web. Sam chooses what each may do: Mara and Tijn don’t get doors, so doors and gates don’t show for them at all; Noor may only look.</span></li>
+    <li><b>Where you are is yours to share</b><span>People share Home or Away themselves. Tijn doesn’t, so the page says so instead of showing it.</span></li>
+    <li><b>Every light says why it’s on</b><span>Open a room: “On since 17:48 · Lights on at sunset”, or the person who switched it. When Whombat can’t tell, just the time.</span></li>
+    <li><b>Doors work the way they are built</b><span>A lock locks and unlocks; a garage door opens and closes; a gate on a plain relay has one Open and shows its state from a contact. Opening and unlocking ask first. A lock that needs its code has no button.</span></li>
+    <li><b>When Home Assistant doesn’t answer</b><span>The page says so in one line and keeps what it last heard, dimmed, with no switches until it answers.</span></li>
+    <li><b>Calm unless something needs you</b><span>One line for the warm freezer, shown to the people who look after it. Nothing when all is well.</span></li>
+    <li><b>Wall screens belong to a room</b><span>The kitchen screen is “Keuken”, not someone’s account: clock, weather, a driveway still, the kitchen’s lights and safe scenes. No doors, no people, no calendar and no Dusty here.</span></li>
+    <li><b>The technical part stays the owner’s</b><span>The heat pump, the solar panels and the rest fold into one row for the owner and anyone given Technical, with More detail behind it.</span></li>
+  </ol>
+</div>
+
+<script>
+const ICON = {
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  server: '<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/>',
+  house: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
+  plug: '<path d="M12 22v-5"/><path d="M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+  coins: '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18M7 6h1v4M16.71 13.88l.7.71-2.82 2.82"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  bulb: '<path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  sofa: '<path d="M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3"/><path d="M2 16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v2H6v-2a2 2 0 0 0-4 0Z"/><path d="M4 18v2M20 18v2"/>',
+  chef: '<path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 9.18 0A4 4 0 0 1 18 13.87V21H6Z"/><path d="M6 17h12"/>',
+  door: '<path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.56v16.88a.5.5 0 0 1-.6.49L5 20V5.56a1 1 0 0 1 .8-.98l6.6-1.32a.5.5 0 0 1 .6.5Z"/>',
+  gate: '<path d="M3 21V6M21 21V6"/><path d="M3 9h18M3 15h18"/><path d="M8 9v6M13 9v6M18 9v6"/>',
+  bed: '<path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20"/><path d="M6 8v9"/>',
+  desk: '<path d="M9 18h6M12 22v-4"/><path d="M8 14 6 4h12l-2 10Z"/>',
+  pool: '<path d="M2 12c2 0 2-1.5 4-1.5S8 12 10 12s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/><path d="M2 17c2 0 2-1.5 4-1.5S8 17 10 17s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/><path d="M8 8V4a2 2 0 0 1 4 0M16 9V4a2 2 0 0 0-4 0"/>',
+  film: '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 8h5M2 16h5M17 8h5M17 16h5"/>',
+  dumbbell: '<path d="M6.5 6.5 17.5 17.5M21 21l-1-1M3 3l1 1M18 22l4-4M2 6l4-4M3 10l7-7M14 21l7-7"/>',
+  tree: '<path d="M12 22v-7"/><path d="M8 15h8l-4-6 3 0-3-5-3 5h3Z"/>',
+  horse: '<path d="M4 21v-6l3-4 1-5 3-3 3 2 5 1v3l-3 1-2 5v6"/><path d="M8 21v-5"/>',
+  car: '<path d="M5 17h14M6 17v2M18 17v2"/><path d="M3 13l2-6a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 6v4H3Z"/><circle cx="7.5" cy="14" r="1"/><circle cx="16.5" cy="14" r="1"/>',
+  drop: '<path d="M12 22a7 7 0 0 0 7-7c0-4-7-13-7-13S5 11 5 15a7 7 0 0 0 7 7z"/>',
+  bath: '<path d="M9 6 6.5 3.5a1.5 1.5 0 0 0-1-.5C4.68 3 4 3.68 4 4.5V17a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M2 12h20M7 19v2M17 19v2"/>',
+  game: '<path d="M6 12h4M8 10v4M15 13h.01M18 11h.01"/><rect x="2" y="6" width="20" height="12" rx="6"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><path d="M8 19l-1 2M12 19l-1 2M16 19l-1 2"/>',
+  blinds: '<path d="M3 3h18M20 7H8M20 11H8M10 19h10M8 15h12M4 3v14"/><circle cx="4" cy="19" r="2"/>',
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+};
+const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
+
+// A made-up house and household; the states are made up too.
+const ROOMS = [
+  { id: 'keuken', name: 'Keuken', g: 'Ruimtes', icon: 'chef', t: 21.4, lights: [['Spots', 1], ['Kookeiland', 1], ['Plint', 0]] },
+  { id: 'woonkamer', name: 'Woonkamer', g: 'Ruimtes', icon: 'sofa', t: 21.9, lights: [['Hanglamp', 1], ['Leeslamp', 0], ['Wandlampen', 1]], covers: ['Gordijnen'] },
+  { id: 'entree', name: 'Entree / Hal', g: 'Ruimtes', icon: 'door', t: 19.8, lights: [['Plafond', 0], ['Trap', 1]] },
+  { id: 'bijkeuken', name: 'Bijkeuken', g: 'Ruimtes', icon: 'drop', t: 18.9, lights: [['Plafond', 0]], note: 'Freezer is warm', warn: true },
+  { id: 'tvkamer', name: 'Tv-kamer', g: 'Ruimtes', icon: 'film', t: 20.2, lights: [['Spots', 0], ['Leeslamp', 0]] },
+  { id: 'zolder', name: 'Zolder', g: 'Ruimtes', icon: 'desk', t: 18.4, lights: [['Plafond', 0]] },
+  { id: 'slaapkamer', name: 'Slaapkamer', g: 'Ruimtes', icon: 'bed', t: 19.6, lights: [['Leeslampen', 0], ['Plafond', 0]], covers: ['Rolluik'] },
+  { id: 'mara', name: 'Mara', g: 'Kids', icon: 'bed', t: 20.6, lights: [['Hanglamp', 0], ['Plafondspots', 0], ['Ledstrip', 1], ['Bureau', 1], ['Zolder', 0]], covers: ['Raam', 'Dakraam'], climate: 20.5 },
+  { id: 'tijn', name: 'Tijn', g: 'Kids', icon: 'bed', t: 20.3, lights: [['Hanglamp', 0], ['Ledstrip', 0], ['Bureau', 0]], covers: ['Raam'], climate: 20.0 },
+  { id: 'kidsbad', name: 'Kids badkamer', g: 'Kids', icon: 'bath', t: 22.0, lights: [['Spiegel', 0], ['Plafond', 0]] },
+  { id: 'chill', name: 'Chillruimte', g: 'Kids', icon: 'game', t: 19.9, lights: [['Spots', 0], ['Ledstrip', 0]] },
+  { id: 'kanna', name: 'Kantoor Anna', g: 'Kantoren', icon: 'desk', t: 20.8, lights: [['Plafondspots', 0], ['Hanglamp', 0]], covers: ['Dakraam Oost', 'Dakraam West', 'Zonwering terras'], climate: 20.5 },
+  { id: 'ksam', name: 'Kantoor Sam', g: 'Kantoren', icon: 'desk', t: 21.2, lights: [['Plafondspots', 1], ['Bureau', 1], ['Wallwashers', 0]], covers: ['Dakraam'], climate: 21.0 },
+  { id: 'tuinhuis', name: 'Tuinhuis', g: 'Buiten & overig', icon: 'tree', t: 9.4, lights: [['Plafond', 0]] },
+  { id: 'buiten', name: 'Buiten', g: 'Buiten & overig', icon: 'tree', t: 4.1, lights: [['Gevel', 1], ['Tuinpad', 1], ['Oprit', 0]] },
+  { id: 'garage', name: 'Garage', g: 'Buiten & overig', icon: 'car', t: 8.1, lights: [['Plafond', 0]] },
+  { id: 'laadpaal', name: 'Laadpaal', g: 'Buiten & overig', icon: 'car', t: null, lights: [], note: 'Charging · 7.4 kW' },
+  // The next run comes from house automations (later); the first milestone shows only what the valve reports.
+  { id: 'irrigatie', name: 'Irrigatie', g: 'Buiten & overig', icon: 'drop', t: null, lights: [], note: 'Next run tomorrow 06:00', note1: 'Off since 06:35' },
+];
+const GROUPS = ['Ruimtes', 'Kids', 'Kantoren', 'Buiten & overig'];
+const WHY = {
+  'keuken:0': 'On since 17:48 · Lights on at sunset', 'keuken:1': 'On since 17:48 · Lights on at sunset',
+  'woonkamer:0': 'On since 17:48 · Lights on at sunset', 'woonkamer:2': 'On since 18:20 · Anna',
+  'entree:1': 'On since 17:48 · Lights on at sunset', 'mara:2': 'On since 16:05 · Mara', 'mara:3': 'On since 16:05 · Mara',
+  'ksam:0': 'On since 08:12 · Sam', 'ksam:1': 'On since 08:12 · Sam',
+  'buiten:0': 'On since Tuesday 17:48', 'buiten:1': 'On since 17:48 · Lights on at sunset',
+};
+// Each kind of door does what it is built for: a lock locks and unlocks, a garage door opens and closes, a gate on a
+// plain relay only pulses Open (its state comes from the contact paired with it), and a code lock has no button.
+const DOORS = [
+  { id: 'poort', name: 'Poort', icon: 'gate', kind: 'pulse', state: 'Closed' },
+  { id: 'garagedeur', name: 'Garagedeur', icon: 'car', kind: 'cover', state: 'Closed' },
+  { id: 'achterdeur', name: 'Achterdeur', icon: 'door', kind: 'lock', state: 'Locked' },
+  { id: 'voordeur', name: 'Voordeur', icon: 'door', kind: 'code', state: 'Locked' },
+];
+const PEOPLE = {
+  sam: { name: 'Sam', init: 'S', av: 'background:#cfe3f2;color:#274257', where: 'Home' },
+  anna: { name: 'Anna', init: 'A', av: 'background:#f2dccf;color:#5b3a2a', where: 'Home' },
+  mara: { name: 'Mara', init: 'M', av: 'background:#ead2f0;color:#3e2a44', where: 'Away' },
+  tijn: { name: 'Tijn', init: 'T', av: 'background:#d6ecd9;color:#2a4a33', where: null },
+  noor: { name: 'Noor', init: 'N', av: 'background:#f0e6c8;color:#4d4020', where: 'Home' },
+};
+// What each person may do, set by the owner.
+const MAY = {
+  sam: { use: true, doors: true, tech: true, alerts: true, owner: true },
+  anna: { use: true, doors: true, tech: false, alerts: true },
+  mara: { use: true, doors: false, tech: false, alerts: false },
+  tijn: { use: true, doors: false, tech: false, alerts: false },
+  noor: { use: false, doors: false, tech: false, alerts: false },
+};
+// "For you": what the owner picked for each person, changed by them.
+const FOR = {
+  sam: ['ksam', 'tech', 'laadpaal', 'bijkeuken', 'door:poort'],
+  anna: ['kanna', 'keuken', 'device:leeslamp', 'irrigatie', 'scene:morning', 'scene:evening', 'door:poort'],
+  mara: ['mara', 'kidsbad', 'chill', 'scene:evening'],
+  tijn: ['tijn', 'kidsbad', 'chill', 'zolder'],
+  noor: ['woonkamer', 'keuken', 'buiten'],
+};
+const DEVICES = { leeslamp: { name: 'Leeslamp', room: 'woonkamer', i: 1 } };
+const SCENES = { morning: { name: 'Goedemorgen', icon: 'sun', line: 'Blinds up · kitchen lights' }, evening: { name: 'Goedenavond', icon: 'moon', line: 'Lights down · blinds closed' } };
+const SETUP_SOURCES = [
+  ['Home Assistant · Thuis', '18 areas on 4 floors · 412 devices'],
+  ['Victron GX', 'Solar, battery and the grid, read only'],
+  ['Protect', 'Camera stills come later'],
+];
+const SETUP_ASK = [
+  { id: 'relais', name: 'Poort relais', room: 'Buiten', what: 'Switch · named like a gate' },
+  { id: 'knop', name: 'Garage knop', room: 'Garage', what: 'Button · named like a garage' },
+  { id: 'pomp', name: 'Pomp vijver', room: 'Tuinhuis', what: 'Switch' },
+  { id: 'kerst', name: 'Kerstverlichting', room: 'Buiten', what: 'Switch' },
+];
+const LAST = '18:31';
+
+// Which person each view shows; the wall screen is nobody's.
+const VIEWS = { setup: 'sam', sam: 'sam', samphone: 'sam', annaweb: 'anna', anna: 'anna', mara: 'mara', tijn: 'tijn', noor: 'noor', wall: null };
+const WEB = ['setup', 'sam', 'annaweb'];
+const [hashView, hashStep, hashSrc] = location.hash.slice(1).split('-');
+const startView = Object.hasOwn(VIEWS, hashView) ? hashView : 'sam';
+const state = {
+  view: startView, step: hashStep === '1' && startView !== 'wall' ? '1' : 'all', down: hashSrc === 'down',
+  theme: (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark',
+  sheet: null, confirm: null, toast: null, edit: false, set: {},
+  setup: { sources: [true, true, false], picks: { relais: 'door', knop: 'door', pomp: null, kerst: null } },
+};
+ROOMS.forEach((r) => { state.set[r.id] = { lights: r.lights.map((l) => !!l[1]), climate: r.climate ?? null }; });
+const doorState = Object.fromEntries(DOORS.map((d) => [d.id, d.state]));
+const room = (id) => ROOMS.find((r) => r.id === id);
+const onCount = (id) => state.set[id].lights.filter(Boolean).length;
+const totalOn = () => ROOMS.reduce((n, r) => n + onCount(r.id), 0);
+const who = () => VIEWS[state.view];
+const mayFor = () => MAY[who()] || MAY.sam;
+const owner = () => !!mayFor().owner;
+// The first milestone has no alerts, scenes, People or stills yet.
+const first = () => state.step === '1';
+const alertsOn = () => mayFor().alerts && !first();
+// While Home Assistant doesn't answer, its devices show what it said last, dimmed, and nothing can be switched.
+const down = () => state.down && state.view !== 'wall' && state.view !== 'setup';
+const canUse = () => mayFor().use && !down();
+const roomLine = (r) => {
+  const n = onCount(r.id);
+  let note = first() && r.note1 ? r.note1 : r.note;
+  if (r.warn && !alertsOn()) note = null;
+  if (note && !n) return note;
+  const base = n ? (n === 1 ? '1 light on' : `${n} lights on`) : 'Lights off';
+  return note ? `${base} · ${note}` : base;
+};
+const deg = (t) => (t == null ? '' : `${t.toFixed(1)}°`);
+const shown = (k) => {
+  if (k.startsWith('scene:')) return !first() && mayFor().use;
+  if (k.startsWith('door:')) return mayFor().doors;
+  if (k === 'tech') return mayFor().tech;
+  return true;
+};
+const tileName = (k) => {
+  if (k === 'tech') return 'Verwarming';
+  if (k.startsWith('scene:')) return SCENES[k.slice(6)].name;
+  if (k.startsWith('door:')) return DOORS.find((d) => d.id === k.slice(5)).name;
+  if (k.startsWith('device:')) return DEVICES[k.slice(7)].name;
+  return room(k).name;
+};
+const tileKind = (k) => {
+  if (k === 'tech') return 'Technical';
+  if (k.startsWith('scene:')) return 'Scene';
+  if (k.startsWith('door:')) return 'Door';
+  if (k.startsWith('device:')) return `Light · ${room(DEVICES[k.slice(7)].room).name}`;
+  return `Room · ${room(k).g}`;
+};
+
+function doorActions(d) {
+  const s = doorState[d.id];
+  if (d.kind === 'code') return [];
+  if (d.kind === 'lock') return s === 'Locked' ? [['unlock', 'Unlock']] : [['lock', 'Lock']];
+  if (d.kind === 'cover') return s === 'Closed' ? [['open', 'Open']] : [['close', 'Close']];
+  return [['open', 'Open']];
+}
+const ASKS_FIRST = ['open', 'unlock'];
+const doorLine = (d) => `${doorState[d.id]}${d.kind === 'code' ? ' · opens with its code' : ''}`;
+const doorButton = (d, [a, l], cls) => `<button class="btn sm${cls ? ` ${cls}` : ''}" data-act="door" data-id="${d.id}" data-a="${a}"${down() ? ' disabled' : ''}>${l}</button>`;
+
+function summaryHtml(short) {
+  const parts = [`<span>${totalOn()} lights on</span>`, '<span>21.4° inside</span>'];
+  if (!short) parts.push('<span>4° outside, wind 3 Bft</span>');
+  if (alertsOn()) parts.unshift('<span class="warn">1 thing needs a look</span>');
+  if (mayFor().tech && !short) parts.push('<span>1.2 kW from the grid</span>');
+  return `<div class="sum">${parts.join('')}</div>`;
+}
+
+function sourceHtml() {
+  if (!down()) return '';
+  return `<div class="alert src"><div><b>Home Assistant isn’t answering since ${LAST}</b><p>What it said last is shown, dimmed.</p></div>${owner() ? '<button class="btn sm" data-act="settings">House settings</button>' : ''}</div>`;
+}
+
+function tileHtml(key, extra = '') {
+  const stale = down() ? ' stale' : '';
+  if (key === 'tech') {
+    return `<div class="tile${stale}"><button class="open" data-act="tech" aria-label="Verwarming, heat pump on"></button><div class="top"><span class="ic">${ic('flame')}</span><span class="nm">Verwarming</span></div>
+      <div class="ln">Heat pump on · floors heating</div><div class="ln">Ventilation normal</div>${extra}</div>`;
+  }
+  if (key.startsWith('scene:')) {
+    const s = SCENES[key.slice(6)];
+    return `<div class="tile${stale}"><div class="top"><span class="ic">${ic(s.icon)}</span><span class="nm">${s.name}</span></div>
+      <div class="ln">${s.line}</div><button class="btn sm run" data-act="scene" data-id="${s.name}"${down() ? ' disabled' : ''}>Run</button>${extra}</div>`;
+  }
+  if (key.startsWith('door:')) {
+    const d = DOORS.find((x) => x.id === key.slice(5));
+    const acts = doorActions(d);
+    return `<div class="tile${stale}"><div class="top"><span class="ic">${ic(d.icon)}</span><span class="nm">${d.name}</span></div>
+      <div class="ln">${doorLine(d)}</div>${acts.length ? doorButton(d, acts[0], 'run') : ''}${extra}</div>`;
+  }
+  if (key.startsWith('device:')) {
+    const d = DEVICES[key.slice(7)];
+    const r = room(d.room);
+    const on = state.set[r.id].lights[d.i];
+    return `<div class="tile${on ? ' lit' : ''}${stale}"><button class="open" data-act="room" data-id="${r.id}" aria-label="${d.name}, ${r.name}, ${on ? 'on' : 'off'}"></button>
+      <div class="top"><span class="ic">${ic('bulb')}</span><span class="nm">${d.name}</span></div>
+      <div class="ln">${r.name} · ${on ? 'On' : 'Off'}</div>
+      ${canUse() ? `<button class="qa" data-act="light" data-id="${r.id}" data-i="${d.i}" aria-pressed="${on}" aria-label="${on ? 'Turn off' : 'Turn on'} ${d.name}">${ic('bulb')}</button>` : ''}${extra}</div>`;
+  }
+  const r = room(key);
+  const n = onCount(r.id);
+  const lit = n > 0;
+  return `<div class="tile${lit ? ' lit' : ''}${stale}"><button class="open" data-act="room" data-id="${r.id}" aria-label="${r.name}, ${[deg(r.t), roomLine(r)].filter(Boolean).join(', ')}"></button>
+    <div class="top"><span class="ic">${ic(r.icon)}</span><span class="nm">${r.name}</span></div>
+    <div class="ln${r.warn && alertsOn() ? ' warn' : ''}">${[deg(r.t), roomLine(r)].filter(Boolean).join(' · ')}</div>
+    ${r.lights.length && !first() && canUse() ? `<button class="qa" data-act="all" data-id="${r.id}" aria-pressed="${lit}" aria-label="${lit ? 'Turn off' : 'Turn on'} the lights in ${r.name}">${ic('bulb')}</button>` : ''}${extra}
+  </div>`;
+}
+
+function forYouHtml(person, phone) {
+  const keys = FOR[person].filter(shown);
+  const tiles = keys.map((k) => tileHtml(k, state.edit ? `<button class="rm" data-act="unpin" data-id="${k}" aria-label="Remove ${tileName(k)}">${ic('x')}</button>` : '')).join('');
+  const add = state.edit && keys.length < 8 ? `<button class="tile add" data-act="pick">${ic('plus')}<span>Add</span></button>` : '';
+  const hint = state.edit
+    ? 'At most eight tiles. Remove one, or add a room, a light, a scene or a door.'
+    : owner()
+      ? (first() ? 'Your own picks. Pin or remove things here.' : 'Your own picks. Pin or remove things here, or ask Dusty: “Put the garden lights on my page.”')
+      : 'Sam picked these for you. Pin or remove things here.';
+  return `<section class="${phone ? 'hsec' : ''}">
+    <div class="sh"><h2>For you</h2>${phone ? '' : `<span>${owner() ? 'Your own row' : `${PEOPLE[person].name}’s own row`}</span>`}<button class="link" data-act="edit">${state.edit ? 'Done' : 'Change'}</button></div>
+    <div class="tiles${state.edit ? ' editing' : ''}">${tiles}${add}</div>
+    ${phone && !state.edit ? '' : `<p class="hint">${hint}</p>`}
+  </section>`;
+}
+
+function alertHtml() {
+  if (!alertsOn()) return '';
+  return `<div class="alert"><div><b>The freezer is warm</b><p>−8° since 14:20, usually −18°. Its door may be open.</p></div><button class="btn sm" data-act="room" data-id="bijkeuken">Show</button></div>`;
+}
+
+function peopleHtml() {
+  if (first()) return '';
+  return `<section><div class="sh"><h2>People</h2></div><div class="people">${Object.values(PEOPLE).map((p) => `
+    <div class="person${p.where ? '' : ' off'}"><span class="av" style="${p.av}">${p.init}</span><span><b>${p.name}</b><small>${p.where || 'Not sharing where they are'}</small></span></div>`).join('')}
+  </div></section>`;
+}
+
+function roomsHtml() {
+  return `<section><div class="sh"><h2>Rooms</h2><span>${ROOMS.length} rooms${owner() ? ' · your own groups' : ''}</span></div>
+    ${GROUPS.map((g) => `<div class="grp">${g}</div><div class="tiles">${ROOMS.filter((r) => r.g === g).map((r) => tileHtml(r.id)).join('')}</div>`).join('')}
+  </section>`;
+}
+
+function doorsHtml() {
+  if (!mayFor().doors) return '';
+  return `<section><div class="sh"><h2>Doors and gates</h2></div><div class="doors">${DOORS.map((d) => `
+    <div class="door${down() ? ' stale' : ''}"><span class="ic">${ic(d.icon)}</span><span><b>${d.name}</b><small class="${['Open', 'Unlocked'].includes(doorState[d.id]) ? 'open' : ''}">${doorLine(d)}</small></span>
+    ${doorActions(d).map((a) => doorButton(d, a)).join('')}</div>`).join('')}
+  </div></section>`;
+}
+
+function techHtml() {
+  if (!mayFor().tech) return '';
+  const line = down() ? `Heat pump last heard ${LAST} · solar and battery live from Victron` : 'All running normally · floor heating 34° · ventilation normal';
+  return `<section><div class="sh"><h2>Technical</h2></div>
+    <div class="techrow"><span class="ic">${ic('flame')}</span><div><b>Warmtepomp, vloerverwarming, ventilatie, zonnepanelen, thuisbatterij</b><small>${line}</small></div><button class="btn sm" data-act="tech">More detail</button></div></section>`;
+}
+
+const row = (b, small, end = '') => `<div class="ctl"><div class="tx"><b>${b}</b>${small ? `<small>${small}</small>` : ''}</div>${end ? `<div class="end">${end}</div>` : ''}</div>`;
+const permWords = (m) => ['See', m.use && 'Use', m.doors && 'Doors', m.alerts && 'Alerts', m.tech && 'Technical'].filter(Boolean).join(' · ');
+
+function settingsSheet() {
+  const btn = (l, cls = '') => `<button class="btn sm${cls}">${l}</button>`;
+  const members = Object.keys(MAY).filter((p) => !MAY[p].owner);
+  return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="House settings">
+    <div class="shd"><div><h2>House settings</h2><small>Only you see these</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
+    <div class="sbd">
+      <h3>Sources</h3>
+      ${row('Home Assistant · Thuis', down() ? `Not answering since ${LAST}` : 'Answering · 412 devices in 18 rooms', btn('Connection'))}
+      ${row('Victron GX', 'Read only · solar, battery and the grid', btn('Connection'))}
+      ${row('Add a source', 'Protect, or a device Whombat runs itself later', btn('Add'))}
+      <h3>Rooms and devices</h3>
+      ${row('18 rooms in 4 groups', 'Started from Home Assistant’s floors and areas', btn('Change'))}
+      ${row('3 devices to place', 'New in Home Assistant, not in a room yet', btn('Place'))}
+      ${row('2 switches need a word', 'Everyday, a door, or only you?', btn('Mark'))}
+      ${row('1 device gone', 'Missing from Home Assistant for 7 days', btn('Remove'))}
+      <h3>Comfort</h3>
+      ${row('Inside temperature', 'From Woonkamer and Keuken', btn('Change'))}
+      ${row('Temperature limits', 'Members set 16° to 23°', btn('Change'))}
+      <h3>People</h3>
+      ${row('Home Assistant users', '4 matched to people', btn('Check'))}
+      ${members.map((p) => row(PEOPLE[p].name, permWords(MAY[p]), btn('Change'))).join('')}
+      <p class="hint">What Dusty does for each of them follows their access in Settings → People.</p>
+      ${first() ? '' : `<h3>Room screens</h3>${row('Keuken', 'Lights, blinds, scenes and the driveway still', btn('Change'))}`}
+      <h3>This house</h3>
+      ${row('Remove House', 'Rooms, picks and permissions go; Home Assistant keeps everything', btn('Remove', ' danger'))}
+    </div></div>`;
+}
+
+function pickSheet() {
+  const p = who();
+  const all = [...ROOMS.map((r) => r.id), ...Object.keys(DEVICES).map((d) => `device:${d}`), ...DOORS.map((d) => `door:${d.id}`), 'tech', ...Object.keys(SCENES).map((s) => `scene:${s}`)];
+  const options = all.filter((k) => shown(k) && !FOR[p].includes(k));
+  return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="Add to For you">
+    <div class="shd"><div><h2>Add to For you</h2><small>${FOR[p].filter(shown).length} of 8</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
+    <div class="sbd">${options.map((k) => row(tileName(k), tileKind(k), `<button class="btn sm" data-act="pin" data-id="${k}">Pin</button>`)).join('')}</div></div>`;
+}
+
+function sheetHtml() {
+  if (!state.sheet) return '';
+  if (state.sheet === 'settings') return settingsSheet();
+  if (state.sheet === 'pick') return pickSheet();
+  if (state.sheet === 'tech') {
+    return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="Technical">
+      <div class="shd"><div><h2>Technical</h2><small>Verwarming</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
+      <div class="sbd"><h3>Now</h3>
+        ${[['Warmtepomp', 'Heating · 3.1 kW'], ['Vloerverwarming', '34° supply · 8 zones open'], ['Ventilatie', 'Normal · 180 m³/h'], ['Zonnepanelen', '0.2 kW now · 9.4 kWh today'], ['Thuisbatterij', '64% · charging']].map(([a, b]) => row(a, b)).join('')}
+        ${owner() ? '<div class="asknote"><span class="dusty">D</span>Ask Dusty: “Why did the heat pump start at 16:00?”</div>' : ''}</div></div>`;
+  }
+  const r = room(state.sheet);
+  const s = state.set[r.id];
+  const lights = r.lights.map((l, i) => `<div class="ctl"><div class="tx"><b>${l[0]}</b>${s.lights[i] ? `<small class="why">${WHY[`${r.id}:${i}`] || 'On since 18:42 · you'}</small>` : '<small>Off</small>'}</div>
+      ${canUse() ? `<div class="end"><button class="sw" role="switch" aria-checked="${s.lights[i]}" aria-label="${l[0]}" data-act="light" data-id="${r.id}" data-i="${i}"></button></div>` : ''}</div>`).join('');
+  const covers = (r.covers || []).map((c) => row(c, 'Open', canUse() ? '<button class="btn sm">Close</button><button class="btn sm">Stop</button>' : '')).join('');
+  // Members set the target within the owner's limits; the mode is the owner's.
+  const stepper = s.climate != null ? `<span class="stepper"><button data-act="temp" data-id="${r.id}" data-d="-0.5" aria-label="Lower">−</button><b>${s.climate.toFixed(1)}°</b><button data-act="temp" data-id="${r.id}" data-d="0.5" aria-label="Higher">+</button></span>` : '';
+  const clim = s.climate != null
+    ? `<h3>Temperature</h3>${row(`${deg(r.t)} now`, owner() || !canUse() ? 'Floor heating' : 'Floor heating · you can set 16° to 23°', canUse() ? stepper : `<span class="val">Set to ${s.climate.toFixed(1)}°</span>`)}
+      ${owner() ? row('Mode', 'Heat', `<button class="btn sm"${down() ? ' disabled' : ''}>Change</button>`) : ''}`
+    : '';
+  const extra = r.id === 'bijkeuken' ? `<h3>Freezer</h3><div class="ctl"><div class="tx"><b>−8°</b>${alertsOn() ? '<small style="color:var(--warn-text)">Warm since 14:20 · usually −18°</small>' : ''}</div></div>` : '';
+  const charge = r.id === 'laadpaal' ? `<h3>Charging</h3>${row('7.4 kW', 'Started 17:30 · 9.6 kWh so far')}` : '';
+  const irr = r.id === 'irrigatie'
+    ? (first()
+      ? `<h3>Watering</h3>${row('Off', 'Since 06:35 · 4 zones')}`
+      : `<h3>Watering</h3>${row('Next run tomorrow 06:00', '4 zones · 35 minutes', owner() ? '<button class="btn sm">Skip</button>' : '')}`)
+    : '';
+  return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="${r.name}">
+    <div class="shd"><span class="ic" style="width:40px;height:40px;border-radius:11px;background:var(--sf2);display:grid;place-items:center">${ic(r.icon)}</span><div><h2>${r.name}</h2><small>${[r.g, deg(r.t), down() ? `Last heard ${LAST}` : ''].filter(Boolean).join(' · ')}</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
+    <div class="sbd${down() ? ' stale' : ''}">${r.lights.length ? `<h3>Lights</h3>${lights}` : ''}${covers ? `<h3>Blinds and windows</h3>${covers}` : ''}${clim}${extra}${charge}${irr}
+      ${owner() && !down() ? `<div class="asknote"><span class="dusty">D</span>Ask Dusty about ${r.name}: “Turn everything off here at 23:00.”</div>` : ''}</div></div>`;
+}
+
+function overlaysHtml() {
+  let h = '';
+  if (state.confirm) {
+    const d = DOORS.find((x) => x.id === state.confirm.id);
+    const unlock = state.confirm.a === 'unlock';
+    const verb = unlock ? 'Unlock' : 'Open';
+    h += `<div class="scrim top" data-act="cancel"></div><div class="dialog" role="alertdialog" aria-label="${verb} ${d.name}"><h2>${verb} ${d.name}?</h2><p>${unlock ? `${d.name} unlocks until someone locks it again.` : `${d.name} opens now.`}</p>
+      <div class="row"><button class="btn" data-act="cancel">Cancel</button><button class="btn primary" data-act="doit">${verb}</button></div></div>`;
+  }
+  if (state.toast) h += `<div class="toast" role="status">${state.toast}</div>`;
+  return h;
+}
+
+function navHtml() {
+  const link = ([i, l], cur) => `<a href="#"${l === cur ? ' aria-current="page"' : ''}>${ic(i)}${l}${l === 'House' && alertsOn() ? '<span class="mk" aria-label="1 thing needs a look"></span>' : ''}</a>`;
+  if (!owner()) return [['chat', 'Chat'], ['house', 'House']].map((r) => link(r, 'House')).join('');
+  const setup = state.view === 'setup';
+  const rows = [['chat', 'Chat'], ['inbox', 'Inbox'], ['house', 'House'], ['server', 'Servers'], ['plug', 'Connections'], ['zap', 'Automations'], ['coins', 'Finance'], ['folder', 'Files'], ['lock', 'Vault']];
+  // Before a house exists there is no House in the menu; setting one up starts from a connection's page.
+  return rows.filter(([, l]) => !(setup && l === 'House')).map((r) => link(r, setup ? 'Connections' : 'House')).join('');
+}
+
+function setupHtml() {
+  const kinds = [['everyday', 'Everyday'], ['door', 'Door'], ['owner', 'Only me']];
+  return `<div class="hhead"><div><h1>Set up House</h1><div class="sum"><span>Rooms and devices from what you already connected</span></div></div></div>
+    <div class="hbody setup">
+      <section><div class="sh"><h2>Sources</h2></div><div class="rlist">${SETUP_SOURCES.map(([n, l], i) => `<div class="ctl pad"><div class="tx"><b>${n}</b><small>${l}</small></div><div class="end"><button class="sw" role="switch" aria-checked="${state.setup.sources[i]}" aria-label="${n}" data-act="src" data-i="${i}"></button></div></div>`).join('')}</div></section>
+      <section><div class="sh"><h2>Rooms and groups</h2><span>From Home Assistant’s floors and areas. Change them any time in House settings.</span></div>
+        ${GROUPS.map((g) => `<div class="grp">${g}</div><div class="chips">${ROOMS.filter((r) => r.g === g).map((r) => `<span class="chip">${r.name}</span>`).join('')}</div>`).join('')}</section>
+      <section><div class="sh"><h2>Needs a word from you</h2><span>Switches, buttons and covers Whombat can’t place by itself</span></div>
+        <div class="rlist">${SETUP_ASK.map((d) => `<div class="ctl pad"><div class="tx"><b>${d.name}</b><small>${d.room} · ${d.what}</small></div><div class="end"><span class="pick" role="radiogroup" aria-label="${d.name}">${kinds.map(([v, l]) => `<button role="radio" aria-checked="${state.setup.picks[d.id] === v}" data-act="mark" data-id="${d.id}" data-v="${v}">${l}</button>`).join('')}</span></div></div>`).join('')}</div>
+        <p class="hint">Until you choose, only you can use them. Anything named like a gate, a door or a lock starts as a door.</p></section>
+      <div class="row end"><button class="btn" data-act="setupcancel">Not now</button><button class="btn primary" data-act="setupdone">Set up House</button></div>
+    </div>`;
+}
+
+function webHtml() {
+  const person = who();
+  const p = PEOPLE[person];
+  const side = owner()
+    ? '<h3>Chats</h3><a class="conv" href="#">Why did the heat pump start early?</a><a class="conv" href="#">Garden lights on my page</a>'
+    : '<h3>Channels</h3><a class="conv" href="#"># Gezin</a><a class="conv" href="#"># Boodschappen</a>';
+  const page = state.view === 'setup' ? setupHtml() : `
+        <div class="hhead"><div><h1>House</h1>${summaryHtml()}</div>
+          ${owner() ? `<div class="hacts"><span class="ask"><span class="dusty">D</span>Ask Dusty about the house…</span><button class="btn sq" aria-label="House settings" data-act="settings">${ic('gear')}</button></div>` : ''}</div>
+        <div class="hbody">
+          ${sourceHtml()}
+          ${forYouHtml(person, false)}
+          ${alertHtml()}
+          ${peopleHtml()}
+          ${roomsHtml()}
+          ${doorsHtml()}
+          ${techHtml()}
+        </div>`;
+  return `<div class="app web" data-theme="${state.theme}">
+    <div class="shell">
+      <aside class="side" aria-label="Sidebar">
+        <div class="burrow"><i>W</i>Thuis</div>
+        <nav class="nav" aria-label="Whombat">${navHtml()}</nav>
+        ${side}
+        <div class="me"><span class="av" style="${p.av}">${p.init}</span>${p.name}</div>
+      </aside>
+      <main class="pane">${page}</main>
+    </div>
+    ${sheetHtml()}${overlaysHtml()}
+  </div>`;
+}
+
+function phoneHtml(person) {
+  const rooms = GROUPS.map((g) => `<div class="grp">${g}</div><div class="rlist">${ROOMS.filter((r) => r.g === g).map((r) => {
+    const n = onCount(r.id);
+    return `<button class="rrow${down() ? ' stale' : ''}" data-act="room" data-id="${r.id}"><span class="ic" style="width:32px;height:32px;border-radius:9px;background:${n ? 'var(--lit-dot)' : 'var(--sf2)'};color:${n ? 'var(--lit-dot-ink)' : 'var(--ink2)'};display:grid;place-items:center">${ic(r.icon)}</span>
+      <span><b>${r.name}</b><small class="${n ? 'lit' : ''}">${roomLine(r)}</small></span><span class="tmp">${deg(r.t)}</span></button>`;
+  }).join('')}</div>`).join('');
+  const caption = {
+    sam: ['Sam on the phone', 'The owner’s phone gets House as a tab of its own, between Inbox and Automations.', ['The web page’s sections in one column, in the same order', 'House settings behind the gear in the first row', 'Technical folded at the bottom']],
+    anna: ['Anna on the phone', `Sam picked the office, the kitchen, the reading lamp and the watering for Anna${first() ? '' : ', with both scenes'}, plus the gate that opens every day.`, ['Chat, House and Settings, nothing else of Whombat', 'Opens the gate after a confirm', first() ? 'No technical part' : 'Sees the freezer line too']],
+    mara: ['Mara on the phone', `Mara’s own room first: lights, blinds and temperature. Then the kids’ bathroom${first() ? ' and the chill room' : ', the chill room and Goedenavond'}.`, ['No doors or gates: Sam didn’t give Mara doors', 'No alerts about the freezer or the heating', 'Sets the temperature within Sam’s limits']],
+    tijn: ['Tijn on the phone', 'Tijn’s room, the kids’ bathroom, the chill room and the attic.', [first() ? 'No People yet in the first milestone' : 'Doesn’t share where they are, and the page says so', 'Same rooms as everyone, with Tijn’s own row on top', 'Uses lights, blinds and temperature; doors and gates don’t show']],
+    noor: ['Noor on the phone', `Noor may only look: the rooms, which lights are on and the temperatures${first() ? '' : ', and who is home'}.`, ['No switches, buttons or steppers', 'No doors, alerts or technical part', 'Changes their own row like everyone']],
+  }[person];
+  const sec = (h) => (h ? `<section class="hsec">${h.replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>` : '');
+  return `<div class="phonewrap">
+    <div class="app phone" data-theme="${state.theme}">
+      <div class="pstatus"><span>18:42</span><span>●●●● 5G ▮</span></div>
+      <div class="ptop"><button class="ib" aria-label="Places">${ic('menu')}</button><b>House</b><button class="ib" aria-label="Search">${ic('search')}</button></div>
+      <div class="pscroll">
+        <div class="phead">${summaryHtml(true)}${owner() ? `<button class="btn sq pgear" aria-label="House settings" data-act="settings">${ic('gear')}</button>` : ''}</div>
+        ${down() ? `<div class="hsec">${sourceHtml()}</div>` : ''}
+        ${forYouHtml(person, true)}
+        ${alertsOn() ? `<div class="hsec">${alertHtml()}</div>` : ''}
+        ${sec(peopleHtml())}
+        <section class="hsec"><div class="sh"><h2>Rooms</h2></div>${rooms}</section>
+        ${sec(doorsHtml())}
+        ${sec(techHtml())}
+      </div>
+      <nav class="ptabs" aria-label="Tabs">${owner()
+        ? `<a href="#">${ic('chat')}Chat</a><a href="#">${ic('inbox')}Inbox</a><a href="#" aria-current="page">${ic('house')}House</a><a href="#">${ic('zap')}Automations</a><a href="#">${ic('gear')}Settings</a>`
+        : `<a href="#">${ic('chat')}Chat</a><a href="#" aria-current="page">${ic('house')}House</a><a href="#">${ic('gear')}Settings</a>`}</nav>
+      ${sheetHtml()}${overlaysHtml()}
+    </div>
+    <div class="caption"><h3>${caption[0]}</h3><p>${caption[1]}</p><ul>${caption[2].map((x) => `<li>${x}</li>`).join('')}</ul></div>
+  </div>`;
+}
+
+function wallHtml() {
+  return `<div class="app wall" data-theme="${state.theme}">
+    <div class="wcol">
+      <div class="wcard"><div class="clock">18:42</div><div class="date">Wednesday 3 December</div>
+        <div class="wx">${ic('cloud')}<span><b>4°</b></span><span>Light rain<small>Wind 3 Bft · 7° tomorrow</small></span></div></div>
+      <div class="wstat"><span>${totalOn()} lights on</span><span>21.4° inside</span></div>
+    </div>
+    <div class="wcol"><div class="cam"><span class="lbl"><i></i>Oprit · still</span></div>
+      <div class="wbtns"><button class="wbtn scene" data-act="scene" data-id="Goedemorgen">${ic('sun')}<span><b>Goedemorgen</b><small>Blinds up · kitchen lights</small></span></button>
+      <button class="wbtn scene" data-act="scene" data-id="Goedenavond">${ic('moon')}<span><b>Goedenavond</b><small>Lights down · blinds closed</small></span></button></div></div>
+    <div class="wcol">
+      <div class="wcard" style="padding:16px 20px"><h3>Keuken</h3><div style="display:flex;gap:10px;flex-wrap:wrap">${room('keuken').lights.map((l, i) => `<button class="btn" data-act="light" data-id="keuken" data-i="${i}" aria-pressed="${state.set.keuken.lights[i]}" style="height:52px;font-size:16px;${state.set.keuken.lights[i] ? 'background:var(--lit-dot);border-color:var(--lit-dot);color:var(--lit-dot-ink)' : ''}">${ic('bulb')}${l[0]}</button>`).join('')}</div></div>
+</div>
+    ${overlaysHtml()}
+  </div>`;
+}
+
+const stage = document.getElementById('stage');
+function render() {
+  stage.innerHTML = state.view === 'wall' ? wallHtml() : WEB.includes(state.view) ? webHtml() : phoneHtml(who());
+  document.querySelector('#seg-view [data-v="wall"]').disabled = first();
+  document.querySelectorAll('#seg-src button').forEach((b) => { b.disabled = state.view === 'setup' || state.view === 'wall'; });
+  const current = { view: state.view, step: state.step, src: state.down ? 'down' : 'on', theme: state.theme };
+  for (const [id, key] of [['seg-view', 'view'], ['seg-step', 'step'], ['seg-src', 'src'], ['seg-theme', 'theme']]) {
+    document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === current[key])));
+  }
+  fit();
+}
+// Wide frames shrink to fit a narrow window, so the whole screen stays in view.
+function fit() {
+  const f = stage.querySelector('.web, .wall');
+  if (!f) return;
+  const fw = f.classList.contains('web') ? 1440 : 1308;
+  f.style.zoom = '';
+  const avail = stage.clientWidth;
+  if (avail < fw) { f.style.width = fw + 'px'; f.style.maxWidth = 'none'; f.style.zoom = String(avail / fw); }
+}
+window.addEventListener('resize', fit);
+let toastTimer;
+function toast(msg) { state.toast = msg; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { state.toast = null; render(); }, 2200); }
+function doDoor(id, a) {
+  const d = DOORS.find((x) => x.id === id);
+  doorState[id] = { open: 'Open', close: 'Closed', lock: 'Locked', unlock: 'Unlocked' }[a];
+  toast({ open: `${d.name} is opening`, close: `${d.name} is closing`, lock: `${d.name} is locked`, unlock: `${d.name} is unlocked` }[a]);
+}
+const reset = () => { state.sheet = null; state.confirm = null; state.edit = false; };
+
+document.getElementById('seg-view').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.view = b.dataset.v; reset(); render(); } });
+document.getElementById('seg-step').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.step = b.dataset.v; if (state.step === '1' && state.view === 'wall') state.view = 'sam'; reset(); render(); } });
+document.getElementById('seg-src').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.down = b.dataset.v === 'down'; state.confirm = null; render(); } });
+document.getElementById('seg-theme').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.theme = b.dataset.v; render(); } });
+stage.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const { act, id } = el.dataset;
+  if (act === 'all') { const s = state.set[id]; const on = s.lights.some(Boolean); s.lights = s.lights.map(() => !on); render(); return; }
+  if (act === 'room') { state.sheet = id; render(); return; }
+  if (act === 'tech') { state.sheet = 'tech'; render(); return; }
+  if (act === 'settings') { state.sheet = 'settings'; render(); return; }
+  if (act === 'close') { state.sheet = null; render(); return; }
+  if (act === 'light') { const i = Number(el.dataset.i); state.set[id].lights[i] = !state.set[id].lights[i]; render(); return; }
+  if (act === 'temp') { const s = state.set[id]; s.climate = Math.min(23, Math.max(16, Math.round((s.climate + Number(el.dataset.d)) * 2) / 2)); render(); return; }
+  if (act === 'door') { const a = el.dataset.a; if (ASKS_FIRST.includes(a)) { state.confirm = { id, a }; render(); } else doDoor(id, a); return; }
+  if (act === 'cancel') { state.confirm = null; render(); return; }
+  if (act === 'doit') { const c = state.confirm; state.confirm = null; doDoor(c.id, c.a); return; }
+  if (act === 'scene') { toast(`${id} is on`); return; }
+  if (act === 'edit') { state.edit = !state.edit; render(); return; }
+  if (act === 'unpin') { const p = who(); FOR[p] = FOR[p].filter((k) => k !== id); render(); return; }
+  if (act === 'pick') { state.sheet = 'pick'; render(); return; }
+  if (act === 'pin') { const p = who(); if (FOR[p].filter(shown).length < 8) FOR[p].push(id); state.sheet = null; render(); return; }
+  if (act === 'src') { const i = Number(el.dataset.i); state.setup.sources[i] = !state.setup.sources[i]; render(); return; }
+  if (act === 'mark') { state.setup.picks[id] = el.dataset.v; render(); return; }
+  if (act === 'setupdone') { state.view = 'sam'; reset(); toast('House is ready'); return; }
+  if (act === 'setupcancel') { toast('You can set it up later from the connection’s page'); return; }
+});
+render();
+</script>
+</body>
+</html>
