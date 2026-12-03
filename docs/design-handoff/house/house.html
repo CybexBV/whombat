@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whombat House</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* The mock's own chrome, outside the frames. */
+  :root { --page: var(--background, #e9e3d9); --page-ink: var(--foreground, #221d18); --page-mut: var(--muted-foreground, #6e655c); --page-line: var(--border, rgba(34,29,24,.14)); --page-card: var(--card, #fbf9f5); }
+  @media (prefers-color-scheme: dark) { :root { --page: var(--background, #100e0c); --page-ink: var(--foreground, #f1ebe3); --page-mut: var(--muted-foreground, #a0958a); --page-line: var(--border, rgba(255,255,255,.14)); --page-card: var(--card, #1c1815); } }
+  * { box-sizing: border-box; }
+  html { background: var(--page); }
+  html, body { margin: 0; }
+  body { color: var(--page-ink); padding: 0; font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  .mockbar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding: 12px 0; max-width: 1440px; margin: 0 auto; }
+  .mockbar h1 { font-size: 15px; font-weight: 600; margin: 0 auto 0 0; }
+  .mockbar h1 span { color: var(--page-mut); font-weight: 400; }
+  .seg { display: inline-flex; align-items: center; gap: 8px; font: 500 11px 'DM Mono', monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--page-mut); flex-wrap: wrap; }
+  .seg div { display: inline-flex; flex-wrap: wrap; padding: 3px; border-radius: 11px; background: var(--page-line); }
+  .seg button { font: 500 13px 'Bricolage Grotesque', system-ui, sans-serif; color: var(--page-mut); border: 0; background: none; padding: 5px 11px; border-radius: 8px; cursor: pointer; text-transform: none; letter-spacing: 0; }
+  .seg button[aria-pressed="true"] { background: var(--page-card); color: var(--page-ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .stage { max-width: 1440px; margin: 0 auto; display: flex; justify-content: center; }
+  .notes { max-width: 1120px; margin: 8px auto 40px; }
+  .notes h2 { font-size: 21px; letter-spacing: -.01em; margin: 28px 0 6px; }
+  .notes > p { color: var(--page-mut); margin: 0 0 14px; }
+  .notes ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; counter-reset: n; }
+  .notes li { counter-increment: n; background: var(--page-card); border: 1px solid var(--page-line); border-radius: 14px; padding: 14px 16px 15px; }
+  .notes li b { display: block; margin-bottom: 3px; }
+  .notes li b::before { content: counter(n) '  '; font: 500 12px 'DM Mono', monospace; color: var(--page-mut); white-space: pre; }
+  .notes li span { color: var(--page-mut); }
+  button:focus-visible, a:focus-visible { outline: 2px solid #3a78bd; outline-offset: 2px; }
+
+  /* Whombat's tokens, light and dark (as in the Servers and Connections mockup). */
+  .app {
+    --bg: #fbf9f5; --side: #f3eee6; --sf: #fffdf9; --sf2: #f1ece4; --ink: #221d18; --ink2: #3d352e; --mut: #6e655c;
+    --line: rgba(34,29,24,.09); --line2: rgba(34,29,24,.18); --brand: #7d6353; --btn: #221d18; --btnfg: #f5f2ed;
+    --ok: #3e7b58; --warn: #8d6d2d; --bad: #9f5540; --sel: rgba(34,29,24,.06); --warn-text: #765b27; --ok-text: #36694a;
+    --lit: #f6e7c4; --lit-ink: #6b4f16; --lit-dot: #d9a43a; --shade: rgba(20,16,12,.38);
+    --sans: 'Bricolage Grotesque', system-ui, sans-serif; --mono: 'DM Mono', ui-monospace, monospace;
+    background: var(--bg); color: var(--ink); font-family: var(--sans); position: relative; overflow: hidden;
+  }
+  .app[data-theme="dark"] {
+    --bg: #1c1815; --side: #171411; --sf: #24201c; --sf2: #2e2925; --ink: #f1ebe3; --ink2: #d8cfc4; --mut: #a0958a;
+    --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16); --brand: #d2b49a; --btn: #f1ebe3; --btnfg: #1c1815;
+    --ok: #6fcf97; --warn: #e0b75e; --bad: #e59a85; --sel: rgba(255,255,255,.07); --warn-text: #e0b75e; --ok-text: #6fcf97;
+    --lit: rgba(224,183,94,.16); --lit-ink: #f0cf86; --lit-dot: #e8b850; --shade: rgba(0,0,0,.55);
+  }
+  .app a { color: inherit; text-decoration: none; }
+  .app button { font-family: var(--sans); color: inherit; }
+  .app svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------- Web ---------- */
+  .web { width: 100%; max-width: 1440px; height: 900px; border-radius: 14px; border: 1px solid var(--page-line); box-shadow: 0 30px 80px -40px rgba(0,0,0,.45); }
+  .shell { display: grid; grid-template-columns: 256px minmax(0, 1fr); height: 100%; }
+  .side { background: var(--side); border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; min-height: 0; }
+  .burrow { display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px; font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
+  .burrow i { width: 30px; height: 30px; border-radius: 9px; background: var(--ink); color: var(--bg); display: grid; place-items: center; font: 700 14px var(--sans); font-style: normal; }
+  .nav a { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: 10px; font-size: 15px; color: var(--ink2); }
+  .nav a:hover { background: var(--sel); }
+  .nav a[aria-current] { background: var(--sel); color: var(--ink); font-weight: 600; }
+  .nav .mk { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+  .nav .new { margin-left: auto; font: 500 10.5px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--brand); }
+  .side h3 { font-size: 12px; font-weight: 500; color: var(--mut); margin: 18px 0 4px; padding: 0 12px; }
+  .side .conv { display: block; padding: 7px 12px; border-radius: 8px; font-size: 14px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .me { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 14px 8px 0; border-top: 1px solid var(--line); font-weight: 600; font-size: 14.5px; }
+  .pane { min-width: 0; overflow: auto; container: pane / inline-size; }
+
+  /* House page */
+  .hhead { padding: 22px 36px 0; display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  .hhead h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+  .sum { margin-top: 5px; font-size: 14px; color: var(--mut); display: flex; flex-wrap: wrap; gap: 2px 0; }
+  .sum span + span::before { content: '·'; margin: 0 7px; }
+  .sum .warn { color: var(--warn-text); }
+  .hacts { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .ask { height: 40px; min-width: 300px; display: inline-flex; align-items: center; gap: 10px; padding: 0 14px 0 8px; border-radius: 12px; border: 1px solid var(--line2); background: var(--sf); color: var(--mut); font-size: 14px; cursor: text; }
+  .ask .dusty { width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(140deg, #c9a37f, #8a6346); display: grid; place-items: center; color: #fff6ec; font: 700 12px var(--sans); }
+  .btn { height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line2); background: none; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--sel); }
+  .btn.primary { background: var(--btn); color: var(--btnfg); border-color: var(--btn); }
+  .btn.sm { height: 32px; padding: 0 11px; font-size: 13.5px; border-radius: 9px; }
+  .btn.sq { width: 38px; padding: 0; justify-content: center; }
+  .btn[disabled] { opacity: .5; cursor: not-allowed; }
+  .hbody { padding: 18px 36px 48px; display: grid; gap: 26px; }
+  .sh { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
+  .sh h2 { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; }
+  .sh span { font-size: 13px; color: var(--mut); }
+  .sh a, .sh button.link { margin-left: auto; font-size: 13.5px; color: var(--brand); background: none; border: 0; cursor: pointer; padding: 0; }
+  .hint { margin: 10px 0 0; font-size: 13px; color: var(--mut); }
+  .grp { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); margin: 16px 0 8px; }
+  .grp:first-of-type { margin-top: 0; }
+
+  .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); }
+  .tile { position: relative; min-width: 0; background: var(--sf); border: 1px solid var(--line); border-radius: 16px; padding: 14px 14px 12px 16px; min-height: 104px; display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+  .tile:hover { border-color: var(--line2); }
+  .tile.lit { background: var(--lit); border-color: transparent; }
+  .tile .top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .tile .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--sf2); display: grid; place-items: center; color: var(--ink2); flex: none; }
+  .tile.lit .ic { background: var(--lit-dot); color: #fff8ea; }
+  .tile .nm { font-size: 15px; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .tmp { margin-left: auto; font: 400 13px var(--mono); color: var(--mut); white-space: nowrap; }
+  .tile .ln { font-size: 13px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 44px; }
+  .tile.lit .ln { color: var(--lit-ink); }
+  .tile .ln.warn { color: var(--warn-text); }
+  .tile .qa { position: absolute; right: 12px; bottom: 12px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line2); background: var(--sf); display: grid; place-items: center; cursor: pointer; color: var(--ink2); }
+  .tile .qa[aria-pressed="true"] { background: var(--lit-dot); border-color: var(--lit-dot); color: #fff8ea; }
+  .tile .qa svg.i { width: 18px; height: 18px; }
+  .tile .run { position: absolute; right: 12px; bottom: 12px; }
+  .tile.big { min-height: 120px; }
+
+  .alert { display: flex; align-items: center; gap: 14px; background: var(--sf); border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 14px; padding: 12px 16px; }
+  .alert b { display: block; font-size: 15px; }
+  .alert p { margin: 1px 0 0; font-size: 13.5px; color: var(--mut); }
+  .alert .btn { margin-left: auto; }
+
+  .people { display: flex; gap: 10px; flex-wrap: wrap; }
+  .person { display: flex; align-items: center; gap: 10px; background: var(--sf); border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px 6px 6px; }
+  .av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 600 13px var(--sans); flex: none; }
+  .person b { display: block; font-size: 14px; line-height: 1.2; }
+  .person small { display: block; font-size: 12.5px; color: var(--mut); line-height: 1.25; }
+  .person.off { opacity: .7; }
+
+  .doors { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .door { display: flex; align-items: center; gap: 12px; background: var(--sf); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px 10px 14px; }
+  .door .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--sf2); display: grid; place-items: center; color: var(--ink2); flex: none; }
+  .door b { display: block; font-size: 14.5px; }
+  .door small { display: block; font-size: 12.5px; color: var(--mut); }
+  .door small.open { color: var(--warn-text); }
+  .door .btn { margin-left: auto; }
+
+  .techrow { display: flex; align-items: center; gap: 14px; background: var(--sf); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; }
+  .techrow .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--sf2); display: grid; place-items: center; color: var(--ink2); flex: none; }
+  .techrow b { display: block; font-size: 15px; }
+  .techrow small { display: block; font-size: 13px; color: var(--mut); }
+  .techrow .btn { margin-left: auto; }
+
+  /* Room sheet (web: side panel; phone: bottom sheet). */
+  .scrim { position: absolute; inset: 0; background: var(--shade); z-index: 20; }
+  .sheet { position: absolute; z-index: 21; background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
+  .web .sheet { top: 0; right: 0; bottom: 0; width: 440px; border-left: 1px solid var(--line); box-shadow: -20px 0 60px -30px rgba(0,0,0,.5); }
+  .phone .sheet { left: 0; right: 0; bottom: 0; max-height: 82%; border-radius: 22px 22px 0 0; }
+  .sheet .shd { padding: 18px 20px 12px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+  .sheet .shd h2 { margin: 0; font-size: 22px; letter-spacing: -.015em; }
+  .sheet .shd small { display: block; font-size: 13px; color: var(--mut); }
+  .sheet .shd .btn { margin-left: auto; }
+  .sheet .sbd { overflow: auto; padding: 6px 20px 24px; }
+  .sheet h3 { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); margin: 18px 0 6px; }
+  .ctl { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .ctl:first-of-type { border-top: 0; }
+  .ctl .tx { min-width: 0; }
+  .ctl .tx b { display: block; font-size: 15px; font-weight: 600; }
+  .ctl .tx small { display: block; font-size: 12.5px; color: var(--mut); }
+  .ctl .tx small.why { color: var(--lit-ink); }
+  .ctl .end { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .sw { width: 46px; height: 28px; border-radius: 999px; border: 0; background: var(--line2); position: relative; cursor: pointer; flex: none; }
+  .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .15s; }
+  .sw[aria-checked="true"] { background: var(--lit-dot); }
+  .sw[aria-checked="true"]::after { left: 21px; }
+  .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line2); border-radius: 10px; overflow: hidden; }
+  .stepper button { width: 36px; height: 34px; border: 0; background: none; cursor: pointer; font-size: 17px; }
+  .stepper b { font: 500 14px var(--mono); padding: 0 6px; min-width: 56px; text-align: center; }
+  .asknote { margin-top: 16px; display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 12px; background: var(--sf); border: 1px solid var(--line); font-size: 13.5px; color: var(--mut); }
+  .asknote .dusty { width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(140deg, #c9a37f, #8a6346); display: grid; place-items: center; color: #fff6ec; font: 700 12px var(--sans); flex: none; }
+
+  .dialog { position: absolute; z-index: 31; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(360px, 86%); background: var(--bg); border: 1px solid var(--line2); border-radius: 18px; padding: 20px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.6); }
+  .dialog h2 { margin: 0 0 4px; font-size: 19px; }
+  .dialog p { margin: 0 0 16px; color: var(--mut); font-size: 14px; }
+  .dialog .row { display: flex; gap: 8px; justify-content: flex-end; }
+  .scrim.top { z-index: 30; }
+  .toast { position: absolute; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--btn); color: var(--btnfg); padding: 10px 16px; border-radius: 12px; font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: 0 10px 30px -10px rgba(0,0,0,.5); }
+
+  /* ---------- Phone ---------- */
+  .phonewrap { display: flex; gap: 40px; align-items: flex-start; justify-content: center; flex-wrap: wrap; padding: 6px 0 0; }
+  .phone { width: 390px; height: 844px; border-radius: 48px; border: 11px solid #0d0b0a; box-shadow: 0 30px 80px -40px rgba(0,0,0,.6); display: flex; flex-direction: column; }
+  .pstatus { height: 44px; padding: 14px 26px 0; display: flex; justify-content: space-between; font: 600 14px var(--sans); flex: none; }
+  .pscroll { flex: 1; overflow: auto; padding: 6px 16px 20px; }
+  .phead h1 { margin: 6px 0 0; font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+  .phead .sum { font-size: 13.5px; }
+  .phone .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .phone .tile { min-height: 112px; padding: 12px; }
+  .phone .tile .ln { padding-right: 40px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
+  .phone .tile .nm { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }
+  .phone .tile .top { align-items: flex-start; gap: 8px; }
+  .phone .tile .nm { font-size: 14px; }
+  .phone .tile .ic { width: 30px; height: 30px; border-radius: 9px; }
+  .phone .hsec { margin-top: 22px; }
+  .rlist { background: var(--sf); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .rrow { display: flex; align-items: center; gap: 12px; padding: 11px 12px 11px 14px; border-top: 1px solid var(--line); cursor: pointer; width: 100%; background: none; border-left: 0; border-right: 0; border-bottom: 0; font: inherit; color: inherit; text-align: left; }
+  .rrow:first-child { border-top: 0; }
+  .rrow b { font-size: 15px; font-weight: 600; }
+  .rrow small { display: block; font-size: 12.5px; color: var(--mut); }
+  .rrow small.lit { color: var(--lit-ink); }
+  .rrow .tmp { margin-left: auto; font: 400 13px var(--mono); color: var(--mut); }
+  .ptabs { flex: none; display: flex; border-top: 1px solid var(--line); padding: 6px 0 22px; background: var(--side); }
+  .ptabs a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11.5px; color: var(--mut); padding-top: 6px; min-height: 44px; }
+  .ptabs a[aria-current] { color: var(--ink); font-weight: 600; }
+  .phone .doors { grid-template-columns: 1fr; gap: 8px; }
+  .caption { max-width: 300px; }
+  .caption h3 { margin: 40px 0 6px; font-size: 18px; }
+  .caption p { margin: 0 0 10px; color: var(--page-mut); font-size: 14px; }
+  .caption ul { margin: 0; padding-left: 18px; color: var(--page-mut); font-size: 14px; }
+  .caption li { margin-bottom: 6px; }
+
+  /* ---------- Wall screen ---------- */
+  .wall { width: 1280px; max-width: 100%; height: 800px; border-radius: 26px; border: 14px solid #0d0b0a; box-shadow: 0 30px 80px -40px rgba(0,0,0,.6); display: grid; grid-template-columns: 1.05fr 1.25fr 1fr; gap: 18px; padding: 26px; }
+  .wcol { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .wcard { background: var(--sf); border: 1px solid var(--line); border-radius: 22px; padding: 20px 22px; min-width: 0; }
+  .clock { font: 600 104px/1 var(--sans); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+  .date { font-size: 22px; color: var(--ink2); margin-top: 8px; }
+  .wx { display: flex; align-items: center; gap: 14px; margin-top: 18px; font-size: 18px; }
+  .wx b { font: 500 34px var(--mono); }
+  .wx small { display: block; color: var(--mut); font-size: 15px; }
+  .cal h3, .wcard h3 { margin: 0 0 10px; font: 500 12px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--mut); }
+  .cal div { display: flex; gap: 14px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 17px; }
+  .cal div:first-of-type { border-top: 0; }
+  .cal div span { font: 400 16px var(--mono); color: var(--mut); width: 54px; flex: none; }
+  .cam { flex: 1; border-radius: 22px; position: relative; overflow: hidden; min-height: 300px; background:
+      radial-gradient(ellipse at 70% 20%, rgba(255,214,150,.35), transparent 40%),
+      linear-gradient(180deg, #2c3440 0%, #1d232b 45%, #3b3a35 46%, #2a2925 100%); }
+  .cam::before { content: ''; position: absolute; left: 18%; right: 18%; bottom: 0; height: 52%; background: linear-gradient(180deg, #45433d, #5a574e); clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%); opacity: .8; }
+  .cam .lbl { position: absolute; left: 16px; top: 14px; background: rgba(0,0,0,.55); color: #fff; padding: 5px 10px; border-radius: 8px; font-size: 14px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .cam .lbl i { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; display: inline-block; }
+  .wbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .wbtn { height: 118px; border-radius: 22px; border: 1px solid var(--line); background: var(--sf); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 16px 18px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+  .wbtn svg.i { width: 28px; height: 28px; }
+  .wbtn b { font-size: 20px; letter-spacing: -.01em; }
+  .wbtn small { display: block; font-size: 14px; color: var(--mut); font-weight: 400; }
+  .wbtn small.open { color: var(--warn-text); }
+  .wbtn.scene { background: var(--sf2); }
+  .wstat { margin-top: auto; padding: 0 4px 6px; font-size: 16px; color: var(--mut); display: flex; flex-wrap: wrap; }
+  .wstat span + span::before { content: '·'; margin: 0 8px; }
+  .talk { margin-top: auto; height: 64px; border-radius: 20px; border: 1px solid var(--line2); background: none; display: flex; align-items: center; gap: 12px; padding: 0 18px; font-size: 17px; color: var(--ink2); cursor: pointer; }
+  .talk .dusty { width: 38px; height: 38px; border-radius: 50%; background: linear-gradient(140deg, #c9a37f, #8a6346); display: grid; place-items: center; color: #fff6ec; font: 700 16px var(--sans); }
+  .wall .dialog { width: 420px; }
+  .wall .dialog h2 { font-size: 24px; }
+  .wall .dialog .btn { height: 52px; font-size: 17px; padding: 0 22px; }
+</style>
+</head>
+<body>
+<div class="mockbar">
+  <h1>House <span>· design reference, made-up household</span></h1>
+  <div class="seg">Show <div id="seg-view">
+    <button data-v="sam">Sam · web</button>
+    <button data-v="anna">Anna · phone</button>
+    <button data-v="mara">Mara · phone</button>
+    <button data-v="tijn">Tijn · phone</button>
+    <button data-v="wall">Keuken · wall screen</button>
+  </div></div>
+  <div class="seg">Theme <div id="seg-theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
+</div>
+
+<div class="stage" id="stage"></div>
+
+<div class="notes">
+  <h2>What this shows</h2>
+  <p>A made-up household and house: its rooms and groups, a kitchen wall screen. What Anna, Mara and Tijn see first comes from their rooms; they change it themselves.</p>
+  <ol>
+    <li><b>One place, only when there is a house</b><span>House sits in the menu once a house is connected. Home Assistant, Victron and Protect move into it, so Connections gets shorter. Without a house, nothing changes.</span></li>
+    <li><b>The page households already build</b><span>A line of what matters, what needs you, the people, your rooms in your own groups, doors and gates. Home Assistant’s new default came out the same way.</span></li>
+    <li><b>“For you” is each person’s own</b><span>The top row differs per person and fills itself from their rooms. They pin or remove things, or ask Dusty: “Put the garden lights on my page.” The rest of the page is the same for everyone.</span></li>
+    <li><b>Members see the house and their chats</b><span>Anna, Mara and Tijn get Chat and House on their phones, nothing else. You choose what each may do: here Mara and Tijn see the gate but don’t open it.</span></li>
+    <li><b>Where you are is yours to share</b><span>People share their own location. Tijn doesn’t, so the page says so instead of showing it.</span></li>
+    <li><b>Every light says why it’s on</b><span>Open a room: “On since 17:48 · Lights on at sunset”, or the person who switched it. No more haunted house.</span></li>
+    <li><b>Calm unless something needs you</b><span>One line for the warm freezer, shown to the people who look after it. Nothing when all is well.</span></li>
+    <li><b>Wall screens belong to a room</b><span>The kitchen screen is “Keuken”, not someone’s account: clock, weather, calendar, the driveway camera, the gates and your two scenes, with big buttons and a confirm before a gate opens.</span></li>
+    <li><b>The technical part stays yours</b><span>The heat pump, the solar panels and the rest fold into one row only you see, with More detail behind it.</span></li>
+  </ol>
+</div>
+
+<script>
+const ICON = {
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  server: '<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/>',
+  house: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
+  plug: '<path d="M12 22v-5"/><path d="M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+  coins: '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18M7 6h1v4M16.71 13.88l.7.71-2.82 2.82"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  bulb: '<path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  sofa: '<path d="M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3"/><path d="M2 16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v2H6v-2a2 2 0 0 0-4 0Z"/><path d="M4 18v2M20 18v2"/>',
+  chef: '<path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 9.18 0A4 4 0 0 1 18 13.87V21H6Z"/><path d="M6 17h12"/>',
+  door: '<path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.56v16.88a.5.5 0 0 1-.6.49L5 20V5.56a1 1 0 0 1 .8-.98l6.6-1.32a.5.5 0 0 1 .6.5Z"/>',
+  gate: '<path d="M3 21V6M21 21V6"/><path d="M3 9h18M3 15h18"/><path d="M8 9v6M13 9v6M18 9v6"/>',
+  bed: '<path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20"/><path d="M6 8v9"/>',
+  desk: '<path d="M9 18h6M12 22v-4"/><path d="M8 14 6 4h12l-2 10Z"/>',
+  pool: '<path d="M2 12c2 0 2-1.5 4-1.5S8 12 10 12s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/><path d="M2 17c2 0 2-1.5 4-1.5S8 17 10 17s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/><path d="M8 8V4a2 2 0 0 1 4 0M16 9V4a2 2 0 0 0-4 0"/>',
+  film: '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 8h5M2 16h5M17 8h5M17 16h5"/>',
+  dumbbell: '<path d="M6.5 6.5 17.5 17.5M21 21l-1-1M3 3l1 1M18 22l4-4M2 6l4-4M3 10l7-7M14 21l7-7"/>',
+  tree: '<path d="M12 22v-7"/><path d="M8 15h8l-4-6 3 0-3-5-3 5h3Z"/>',
+  horse: '<path d="M4 21v-6l3-4 1-5 3-3 3 2 5 1v3l-3 1-2 5v6"/><path d="M8 21v-5"/>',
+  car: '<path d="M5 17h14M6 17v2M18 17v2"/><path d="M3 13l2-6a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 6v4H3Z"/><circle cx="7.5" cy="14" r="1"/><circle cx="16.5" cy="14" r="1"/>',
+  drop: '<path d="M12 22a7 7 0 0 0 7-7c0-4-7-13-7-13S5 11 5 15a7 7 0 0 0 7 7z"/>',
+  bath: '<path d="M9 6 6.5 3.5a1.5 1.5 0 0 0-1-.5C4.68 3 4 3.68 4 4.5V17a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M2 12h20M7 19v2M17 19v2"/>',
+  game: '<path d="M6 12h4M8 10v4M15 13h.01M18 11h.01"/><rect x="2" y="6" width="20" height="12" rx="6"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><path d="M8 19l-1 2M12 19l-1 2M16 19l-1 2"/>',
+  blinds: '<path d="M3 3h18M20 7H8M20 11H8M10 19h10M8 15h12M4 3v14"/><circle cx="4" cy="19" r="2"/>',
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+};
+const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
+
+// A made-up house and household; the states are made up too.
+const ROOMS = [
+  { id: 'keuken', name: 'Keuken', g: 'Ruimtes', icon: 'chef', t: 21.4, lights: [['Spots', 1], ['Kookeiland', 1], ['Plint', 0]] },
+  { id: 'woonkamer', name: 'Woonkamer', g: 'Ruimtes', icon: 'sofa', t: 21.9, lights: [['Hanglamp', 1], ['Leeslamp', 0], ['Wandlampen', 1]], covers: ['Gordijnen'] },
+  { id: 'entree', name: 'Entree / Hal', g: 'Ruimtes', icon: 'door', t: 19.8, lights: [['Plafond', 0], ['Trap', 1]] },
+  { id: 'bijkeuken', name: 'Bijkeuken', g: 'Ruimtes', icon: 'drop', t: 18.9, lights: [['Plafond', 0]], note: 'Freezer is warm', warn: true },
+  { id: 'tvkamer', name: 'Tv-kamer', g: 'Ruimtes', icon: 'film', t: 20.2, lights: [['Spots', 0], ['Leeslamp', 0]] },
+  { id: 'zolder', name: 'Zolder', g: 'Ruimtes', icon: 'desk', t: 18.4, lights: [['Plafond', 0]] },
+  { id: 'slaapkamer', name: 'Slaapkamer', g: 'Ruimtes', icon: 'bed', t: 19.6, lights: [['Leeslampen', 0], ['Plafond', 0]], covers: ['Rolluik'] },
+  { id: 'mara', name: 'Mara', g: 'Kids', icon: 'bed', t: 20.6, lights: [['Hanglamp', 0], ['Plafondspots', 0], ['Ledstrip', 1], ['Bureau', 1], ['Zolder', 0]], covers: ['Raam', 'Dakraam'], climate: 20.5 },
+  { id: 'tijn', name: 'Tijn', g: 'Kids', icon: 'bed', t: 20.3, lights: [['Hanglamp', 0], ['Ledstrip', 0], ['Bureau', 0]], covers: ['Raam'], climate: 20.0 },
+  { id: 'kidsbad', name: 'Kids badkamer', g: 'Kids', icon: 'bath', t: 22.0, lights: [['Spiegel', 0], ['Plafond', 0]] },
+  { id: 'chill', name: 'Chillruimte', g: 'Kids', icon: 'game', t: 19.9, lights: [['Spots', 0], ['Ledstrip', 0]] },
+  { id: 'kanna', name: 'Kantoor Anna', g: 'Kantoren', icon: 'desk', t: 20.8, lights: [['Plafondspots', 0], ['Hanglamp', 0]], covers: ['Dakraam Oost', 'Dakraam West', 'Zonwering terras'], climate: 20.5 },
+  { id: 'ksam', name: 'Kantoor Sam', g: 'Kantoren', icon: 'desk', t: 21.2, lights: [['Plafondspots', 1], ['Bureau', 1], ['Wallwashers', 0]], covers: ['Dakraam'], climate: 21.0 },
+  { id: 'tuinhuis', name: 'Tuinhuis', g: 'Buiten & overig', icon: 'tree', t: 9.4, lights: [['Plafond', 0]] },
+  { id: 'buiten', name: 'Buiten', g: 'Buiten & overig', icon: 'tree', t: 4.1, lights: [['Gevel', 1], ['Tuinpad', 1], ['Oprit', 0]] },
+  { id: 'garage', name: 'Garage', g: 'Buiten & overig', icon: 'car', t: 8.1, lights: [['Plafond', 0]] },
+  { id: 'laadpaal', name: 'Laadpaal', g: 'Buiten & overig', icon: 'car', t: null, lights: [], note: 'Charging · 7.4 kW' },
+  { id: 'irrigatie', name: 'Irrigatie', g: 'Buiten & overig', icon: 'drop', t: null, lights: [], note: 'Next run tomorrow 06:00' },
+];
+const GROUPS = ['Ruimtes', 'Kids', 'Kantoren', 'Buiten & overig'];
+const WHY = {
+  'keuken:0': 'On since 17:48 · Lights on at sunset', 'keuken:1': 'On since 17:48 · Lights on at sunset',
+  'woonkamer:0': 'On since 17:48 · Lights on at sunset', 'woonkamer:2': 'On since 18:20 · Anna',
+  'entree:1': 'On since 17:48 · Lights on at sunset', 'mara:2': 'On since 16:05 · Mara', 'mara:3': 'On since 16:05 · Mara',
+  'ksam:0': 'On since 08:12 · Sam', 'ksam:1': 'On since 08:12 · Sam',
+  'buiten:0': 'On since 17:48 · Lights on at sunset', 'buiten:1': 'On since 17:48 · Lights on at sunset',
+};
+const DOORS = [
+  { id: 'poort', name: 'Poort', icon: 'gate', state: 'Closed' },
+  { id: 'garagedeur', name: 'Garagedeur', icon: 'car', state: 'Closed' },
+  { id: 'achterdeur', name: 'Achterdeur', icon: 'door', state: 'Locked' },
+  { id: 'voordeur', name: 'Voordeur', icon: 'door', state: 'Locked' },
+];
+const PEOPLE = {
+  sam: { name: 'Sam', init: 'S', av: 'background:#cfe3f2;color:#274257', where: 'Home · Kantoor Sam' },
+  anna: { name: 'Anna', init: 'A', av: 'background:#f2dccf;color:#5b3a2a', where: 'Home' },
+  mara: { name: 'Mara', init: 'M', av: 'background:#ead2f0;color:#3e2a44', where: 'Away · 14 min from home' },
+  tijn: { name: 'Tijn', init: 'T', av: 'background:#d6ecd9;color:#2a4a33', where: null },
+};
+// What each person may do, set by the owner.
+const MAY = {
+  sam: { doors: true, tech: true, alerts: true, owner: true },
+  anna: { doors: true, tech: false, alerts: true },
+  mara: { doors: false, tech: false, alerts: false },
+  tijn: { doors: false, tech: false, alerts: false },
+};
+// "For you": filled from each person's rooms (a guess for the mock), changed by them.
+const FOR = {
+  sam: ['ksam', 'tech', 'laadpaal', 'bijkeuken', 'door:poort'],
+  anna: ['kanna', 'keuken', 'irrigatie', 'scene:morning', 'scene:evening', 'door:poort'],
+  mara: ['mara', 'kidsbad', 'chill', 'scene:evening'],
+  tijn: ['tijn', 'kidsbad', 'chill', 'zolder'],
+};
+const SCENES = { morning: { name: 'Goedemorgen', icon: 'sun', line: 'Blinds up · kitchen lights' }, evening: { name: 'Goedenavond', icon: 'moon', line: 'Doors locked · lights down' } };
+
+const state = { view: ['sam','anna','mara','tijn','wall'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'sam', theme: (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark', sheet: null, confirm: null, toast: null, set: {} };
+ROOMS.forEach((r) => { state.set[r.id] = { lights: r.lights.map((l) => !!l[1]), climate: r.climate ?? null }; });
+const doorState = Object.fromEntries(DOORS.map((d) => [d.id, d.state]));
+const room = (id) => ROOMS.find((r) => r.id === id);
+const onCount = (id) => state.set[id].lights.filter(Boolean).length;
+const totalOn = () => ROOMS.reduce((n, r) => n + onCount(r.id), 0);
+const roomLine = (r) => {
+  const n = onCount(r.id);
+  if (r.note && !n) return r.note;
+  const base = n ? (n === 1 ? '1 light on' : `${n} lights on`) : 'Lights off';
+  return r.note ? `${base} · ${r.note}` : base;
+};
+const deg = (t) => (t == null ? '' : `${t.toFixed(1)}°`);
+const who = () => (state.view === 'wall' ? null : state.view);
+const mayFor = () => MAY[who()] || MAY.sam;
+
+function summaryHtml(short) {
+  const parts = [`<span>${totalOn()} lights on</span>`, '<span>21.4° inside</span>'];
+  if (!short) parts.push('<span>4° outside, wind 3 Bft</span>');
+  if (mayFor().alerts) parts.unshift('<span class="warn">1 thing needs a look</span>');
+  else parts.unshift('<span>All quiet</span>');
+  if (who() === 'sam' && !short) parts.push('<span>1.2 kW from the grid</span>');
+  return `<div class="sum">${parts.join('')}</div>`;
+}
+
+function tileHtml(key) {
+  if (key === 'tech') {
+    return `<button class="tile" data-act="tech"><div class="top"><span class="ic">${ic('flame')}</span><span class="nm">Verwarming</span></div>
+      <div class="ln">Heat pump on · floors heating</div><div class="ln">Ventilation normal</div></button>`;
+  }
+  if (key.startsWith('scene:')) {
+    const s = SCENES[key.slice(6)];
+    return `<div class="tile"><div class="top"><span class="ic">${ic(s.icon)}</span><span class="nm">${s.name}</span></div>
+      <div class="ln">${s.line}</div><button class="btn sm run" data-act="scene" data-id="${s.name}">Run</button></div>`;
+  }
+  if (key.startsWith('door:')) {
+    const d = DOORS.find((x) => x.id === key.slice(5));
+    return `<div class="tile"><div class="top"><span class="ic">${ic(d.icon)}</span><span class="nm">${d.name}</span></div>
+      <div class="ln">${doorState[d.id]}</div>${mayFor().doors ? `<button class="btn sm run" data-act="door" data-id="${d.id}">Open</button>` : ''}</div>`;
+  }
+  const r = room(key);
+  const n = onCount(r.id);
+  const lit = n > 0;
+  return `<div class="tile${lit ? ' lit' : ''}" data-act="room" data-id="${r.id}" role="button" tabindex="0" aria-label="${r.name}">
+    <div class="top"><span class="ic">${ic(r.icon)}</span><span class="nm">${r.name}</span></div>
+    <div class="ln${r.warn ? ' warn' : ''}">${[deg(r.t), roomLine(r)].filter(Boolean).join(' · ')}</div>
+    ${r.lights.length ? `<button class="qa" data-act="all" data-id="${r.id}" aria-pressed="${lit}" aria-label="${lit ? 'Turn off' : 'Turn on'} the lights in ${r.name}">${ic('bulb')}</button>` : ''}
+  </div>`;
+}
+
+function forYouHtml(person, phone) {
+  const name = PEOPLE[person].name;
+  return `<section class="${phone ? 'hsec' : ''}">
+    <div class="sh"><h2>For you</h2>${phone ? '' : `<span>${name}’s own row</span>`}<button class="link" data-act="edit">Change</button></div>
+    <div class="tiles">${FOR[person].map(tileHtml).join('')}</div>
+    ${phone ? '' : '<p class="hint">Made from the rooms you use. Pin or remove things here, or ask Dusty: “Put the garden lights on my page.”</p>'}
+  </section>`;
+}
+
+function alertHtml() {
+  if (!mayFor().alerts) return '';
+  return `<div class="alert"><div><b>The freezer is warm</b><p>−8° since 14:20, usually −18°. Its door may be open.</p></div><button class="btn sm" data-act="room" data-id="bijkeuken">Show</button></div>`;
+}
+
+function peopleHtml() {
+  return `<section><div class="sh"><h2>People</h2></div><div class="people">${Object.values(PEOPLE).map((p) => `
+    <div class="person${p.where ? '' : ' off'}"><span class="av" style="${p.av}">${p.init}</span><span><b>${p.name}</b><small>${p.where || 'Not sharing where they are'}</small></span></div>`).join('')}
+  </div></section>`;
+}
+
+function roomsHtml(exclude) {
+  return `<section><div class="sh"><h2>Rooms</h2><span>${ROOMS.length} rooms · your own groups</span></div>
+    ${GROUPS.map((g) => `<div class="grp">${g}</div><div class="tiles">${ROOMS.filter((r) => r.g === g).map((r) => tileHtml(r.id)).join('')}</div>`).join('')}
+  </section>`;
+}
+
+function doorsHtml() {
+  const may = mayFor().doors;
+  return `<section><div class="sh"><h2>Doors and gates</h2>${may ? '' : '<span>You can see these; Sam and Anna open them</span>'}</div><div class="doors">${DOORS.map((d) => `
+    <div class="door"><span class="ic">${ic(d.icon)}</span><span><b>${d.name}</b><small class="${doorState[d.id] === 'Open' ? 'open' : ''}">${doorState[d.id]}</small></span>
+    ${may ? `<button class="btn sm" data-act="door" data-id="${d.id}">${d.state === 'Locked' ? 'Unlock' : 'Open'}</button>` : ''}</div>`).join('')}
+  </div></section>`;
+}
+
+function techHtml() {
+  if (!mayFor().tech) return '';
+  return `<section><div class="sh"><h2>Technical</h2><span>Only you see this</span></div>
+    <div class="techrow"><span class="ic">${ic('flame')}</span><div><b>Warmtepomp, vloerverwarming, ventilatie, zonnepanelen, thuisbatterij</b><small>All running normally · floor heating 34° · ventilation normal</small></div><button class="btn sm" data-act="tech">More detail</button></div></section>`;
+}
+
+function sheetHtml() {
+  if (!state.sheet) return '';
+  if (state.sheet === 'tech') {
+    return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="Verwarming">
+      <div class="shd"><div><h2>Verwarming</h2><small>Only you see this</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
+      <div class="sbd"><h3>Now</h3>
+        ${[['Warmtepomp', 'Heating · 3.1 kW'], ['Vloerverwarming', '34° supply · 8 zones open'], ['Ventilatie', 'Normal · 180 m³/h'], ['Zonnepanelen', '0.2 kW now · 9.4 kWh today'], ['Thuisbatterij', '64% · charging']].map(([a, b]) => `<div class="ctl"><div class="tx"><b>${a}</b><small>${b}</small></div></div>`).join('')}
+        <div class="asknote"><span class="dusty">D</span>Ask Dusty: “Why did the heat pump start at 16:00?”</div></div></div>`;
+  }
+  const r = room(state.sheet);
+  const s = state.set[r.id];
+  const lights = r.lights.map((l, i) => `<div class="ctl"><div class="tx"><b>${l[0]}</b>${s.lights[i] ? `<small class="why">${WHY[`${r.id}:${i}`] || 'On just now · you'}</small>` : '<small>Off</small>'}</div>
+      <div class="end"><button class="sw" role="switch" aria-checked="${s.lights[i]}" aria-label="${l[0]}" data-act="light" data-id="${r.id}" data-i="${i}"></button></div></div>`).join('');
+  const covers = (r.covers || []).map((c) => `<div class="ctl"><div class="tx"><b>${c}</b><small>Open</small></div><div class="end"><button class="btn sm">Close</button><button class="btn sm">Stop</button></div></div>`).join('');
+  const clim = s.climate != null ? `<h3>Temperature</h3><div class="ctl"><div class="tx"><b>${deg(r.t)} now</b><small>Floor heating · set by Weekdays schedule</small></div>
+      <div class="end"><span class="stepper"><button data-act="temp" data-id="${r.id}" data-d="-0.5" aria-label="Lower">−</button><b>${s.climate.toFixed(1)}°</b><button data-act="temp" data-id="${r.id}" data-d="0.5" aria-label="Higher">+</button></span></div></div>` : '';
+  const extra = r.id === 'bijkeuken' ? `<h3>Freezer</h3><div class="ctl"><div class="tx"><b>−8°</b><small style="color:var(--warn-text)">Warm since 14:20 · usually −18°</small></div></div>` : '';
+  const note = r.id === 'laadpaal' ? `<h3>Charging</h3><div class="ctl"><div class="tx"><b>7.4 kW</b><small>Started 17:30 · 9.6 kWh so far</small></div><div class="end"><button class="btn sm">Stop</button></div></div>` : '';
+  const irr = r.id === 'irrigatie' ? `<h3>Watering</h3><div class="ctl"><div class="tx"><b>Next run tomorrow 06:00</b><small>4 zones · 35 minutes</small></div><div class="end"><button class="btn sm">Skip</button></div></div>` : '';
+  return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="${r.name}">
+    <div class="shd"><span class="ic" style="width:40px;height:40px;border-radius:11px;background:var(--sf2);display:grid;place-items:center">${ic(r.icon)}</span><div><h2>${r.name}</h2><small>${[r.g, deg(r.t)].filter(Boolean).join(' · ')}</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
+    <div class="sbd">${r.lights.length ? `<h3>Lights</h3>${lights}` : ''}${covers ? `<h3>Blinds and windows</h3>${covers}` : ''}${clim}${extra}${note}${irr}
+      <div class="asknote"><span class="dusty">D</span>Ask Dusty about ${r.name}: “Turn everything off here at 23:00.”</div></div></div>`;
+}
+
+function overlaysHtml() {
+  let h = '';
+  if (state.confirm) {
+    const d = DOORS.find((x) => x.id === state.confirm);
+    const verb = d.state === 'Locked' ? 'Unlock' : 'Open';
+    h += `<div class="scrim top" data-act="cancel"></div><div class="dialog" role="alertdialog" aria-label="${verb} ${d.name}"><h2>${verb} ${d.name}?</h2><p>${d.state === 'Locked' ? `${d.name} unlocks until you lock it again.` : 'The gate opens now.'}</p>
+      <div class="row"><button class="btn" data-act="cancel">Cancel</button><button class="btn primary" data-act="doit" data-id="${d.id}">${verb}</button></div></div>`;
+  }
+  if (state.toast) h += `<div class="toast" role="status">${state.toast}</div>`;
+  return h;
+}
+
+function navHtml() {
+  const rows = [['chat', 'Chat'], ['inbox', 'Inbox'], ['server', 'Servers'], ['house', 'House'], ['plug', 'Connections'], ['zap', 'Automations'], ['coins', 'Finance'], ['folder', 'Files'], ['lock', 'Vault']];
+  return rows.map(([i, l]) => `<a href="#"${l === 'House' ? ' aria-current="page"' : ''}>${ic(i)}${l}${l === 'House' ? '<span class="mk" aria-label="1 thing needs a look"></span>' : ''}</a>`).join('');
+}
+
+function webHtml() {
+  return `<div class="app web" data-theme="${state.theme}">
+    <div class="shell">
+      <aside class="side" aria-label="Sidebar">
+        <div class="burrow"><i>W</i>Thuis</div>
+        <nav class="nav" aria-label="Whombat">${navHtml()}</nav>
+        <h3>Chats</h3>
+        <a class="conv" href="#">Why did the heat pump start early?</a>
+        <a class="conv" href="#">Garden lights on my page</a>
+        <div class="me"><span class="av" style="${PEOPLE.sam.av}">S</span>Sam</div>
+      </aside>
+      <main class="pane">
+        <div class="hhead"><div><h1>House</h1>${summaryHtml()}</div>
+          <div class="hacts"><span class="ask">${'<span class="dusty">D</span>'}Ask Dusty about the house…</span><button class="btn sq" aria-label="Add a device">${ic('plus')}</button></div></div>
+        <div class="hbody">
+          ${forYouHtml('sam', false)}
+          ${alertHtml()}
+          ${peopleHtml()}
+          ${roomsHtml()}
+          ${doorsHtml()}
+          ${techHtml()}
+        </div>
+      </main>
+    </div>
+    ${sheetHtml()}${overlaysHtml()}
+  </div>`;
+}
+
+function phoneHtml(person) {
+  const p = PEOPLE[person];
+  const rooms = GROUPS.map((g) => `<div class="grp">${g}</div><div class="rlist">${ROOMS.filter((r) => r.g === g).map((r) => {
+    const n = onCount(r.id);
+    return `<button class="rrow" data-act="room" data-id="${r.id}"><span class="ic" style="width:32px;height:32px;border-radius:9px;background:${n ? 'var(--lit-dot)' : 'var(--sf2)'};color:${n ? '#fff8ea' : 'var(--ink2)'};display:grid;place-items:center">${ic(r.icon)}</span>
+      <span><b>${r.name}</b><small class="${n ? 'lit' : ''}">${roomLine(r)}</small></span><span class="tmp">${deg(r.t)}</span></button>`;
+  }).join('')}</div>`).join('');
+  const caption = {
+    anna: ['Anna on the phone', 'Anna’s row starts with the office, the kitchen, the garden watering and both scenes, plus the gate that opens every day.', ['Chat and House only, nothing else of Whombat', 'Sees the freezer line too', 'No technical part']],
+    mara: ['Mara on the phone', 'Mara’s own room first: lights, blinds and temperature. Then the kids’ bathroom, the chill room and Goedenavond.', ['Sees the gates but can’t open them (your choice)', 'No alerts about the freezer or the heating', 'Shares where they are']],
+    tijn: ['Tijn on the phone', 'Tijn’s room, the kids’ bathroom, the chill room and the attic.', ['Doesn’t share where they are, and the page says so', 'Same rooms as everyone, with Tijn’s own row on top', 'Can ask Dusty in a chat: “Turn my lights off at 23:00”']],
+  }[person];
+  return `<div class="phonewrap">
+    <div class="app phone" data-theme="${state.theme}">
+      <div class="pstatus"><span>18:42</span><span>●●●● 5G ▮</span></div>
+      <div class="pscroll">
+        <div class="phead"><h1>House</h1>${summaryHtml(true)}</div>
+        ${forYouHtml(person, true)}
+        ${mayFor().alerts ? `<div class="hsec">${alertHtml()}</div>` : ''}
+        <section class="hsec"><div class="sh"><h2>Rooms</h2></div>${rooms}</section>
+        <section class="hsec">${doorsHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>
+        <section class="hsec">${peopleHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>
+      </div>
+      <nav class="ptabs" aria-label="Tabs"><a href="#">${ic('chat')}Chat</a><a href="#" aria-current="page">${ic('house')}House</a></nav>
+      ${sheetHtml()}${overlaysHtml()}
+    </div>
+    <div class="caption"><h3>${caption[0]}</h3><p>${caption[1]}</p><ul>${caption[2].map((x) => `<li>${x}</li>`).join('')}</ul></div>
+  </div>`;
+}
+
+function wallHtml() {
+  const btn = (d) => `<button class="wbtn" data-act="door" data-id="${d.id}">${ic(d.icon)}<span><b>${d.name}</b><small class="${doorState[d.id] === 'Open' ? 'open' : ''}">${doorState[d.id]}</small></span></button>`;
+  return `<div class="app wall" data-theme="${state.theme}">
+    <div class="wcol">
+      <div class="wcard"><div class="clock">18:42</div><div class="date">Wednesday 3 December</div>
+        <div class="wx">${ic('cloud')}<span><b>4°</b></span><span>Light rain<small>Wind 3 Bft · 7° tomorrow</small></span></div></div>
+      <div class="wcard cal"><h3>Today</h3><div><span>08:00</span>Bins out</div><div><span>16:30</span>Football practice</div><div><span>19:30</span>Dinner with friends</div></div>
+      <div class="wstat"><span>${totalOn()} lights on</span><span>Doors closed</span><span>21.4° inside</span></div>
+    </div>
+    <div class="wcol"><div class="cam"><span class="lbl"><i></i>Oprit · live</span></div>
+      <div class="wbtns"><button class="wbtn scene" data-act="scene" data-id="Goedemorgen">${ic('sun')}<span><b>Goedemorgen</b><small>Blinds up · kitchen lights</small></span></button>
+      <button class="wbtn scene" data-act="scene" data-id="Goedenavond">${ic('moon')}<span><b>Goedenavond</b><small>Doors locked · lights down</small></span></button></div></div>
+    <div class="wcol"><div class="wbtns">${DOORS.slice(0, 3).map(btn).join('')}<button class="wbtn">${ic('shield')}<span><b>Alarm</b><small>Off</small></span></button></div>
+      <div class="wcard" style="padding:16px 20px"><h3>Keuken</h3><div style="display:flex;gap:10px;flex-wrap:wrap">${room('keuken').lights.map((l, i) => `<button class="btn" data-act="light" data-id="keuken" data-i="${i}" aria-pressed="${state.set.keuken.lights[i]}" style="height:52px;font-size:16px;${state.set.keuken.lights[i] ? 'background:var(--lit-dot);border-color:var(--lit-dot);color:#fff8ea' : ''}">${ic('bulb')}${l[0]}</button>`).join('')}</div></div>
+      <button class="talk"><span class="dusty">D</span>Hold to talk to Dusty</button></div>
+    ${overlaysHtml()}
+  </div>`;
+}
+
+const stage = document.getElementById('stage');
+function render() {
+  stage.innerHTML = state.view === 'sam' ? webHtml() : state.view === 'wall' ? wallHtml() : phoneHtml(state.view);
+  for (const [id, key] of [['seg-view', 'view'], ['seg-theme', 'theme']]) {
+    document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state[key])));
+  }
+  fit();
+}
+// Wide frames shrink to fit a narrow window, so the whole screen stays in view.
+function fit() {
+  const f = stage.querySelector('.web, .wall');
+  if (!f) return;
+  const fw = f.classList.contains('web') ? 1440 : 1308;
+  f.style.zoom = '';
+  const avail = stage.clientWidth;
+  if (avail < fw) { f.style.width = fw + 'px'; f.style.maxWidth = 'none'; f.style.zoom = String(avail / fw); }
+}
+window.addEventListener('resize', fit);
+let toastTimer;
+function toast(msg) { state.toast = msg; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { state.toast = null; render(); }, 2200); }
+
+document.getElementById('seg-view').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.view = b.dataset.v; state.sheet = null; state.confirm = null; render(); } });
+document.getElementById('seg-theme').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.theme = b.dataset.v; render(); } });
+stage.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const { act, id } = el.dataset;
+  if (act === 'all') { e.stopPropagation(); const s = state.set[id]; const on = s.lights.some(Boolean); s.lights = s.lights.map(() => !on); render(); return; }
+  if (act === 'room') { state.sheet = id; render(); return; }
+  if (act === 'tech') { state.sheet = 'tech'; render(); return; }
+  if (act === 'close') { state.sheet = null; render(); return; }
+  if (act === 'light') { const i = Number(el.dataset.i); state.set[id].lights[i] = !state.set[id].lights[i]; render(); return; }
+  if (act === 'temp') { const s = state.set[id]; s.climate = Math.round((s.climate + Number(el.dataset.d)) * 2) / 2; render(); return; }
+  if (act === 'door') { state.confirm = id; render(); return; }
+  if (act === 'cancel') { state.confirm = null; render(); return; }
+  if (act === 'doit') { state.confirm = null; const dd = DOORS.find((d) => d.id === id); const lockable = dd.state === 'Locked'; doorState[id] = lockable ? 'Unlocked' : 'Open'; toast(`${dd.name} ${lockable ? 'is unlocked' : 'is opening'}`); return; }
+  if (act === 'scene') { toast(`${id} is on`); return; }
+  if (act === 'edit') { toast('Pick what goes in your row, or ask Dusty'); return; }
+});
+stage.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.tile[role="button"]')) { e.preventDefault(); e.target.click(); } });
+render();
+</script>
+</body>
+</html>
