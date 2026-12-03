@@ -212,6 +212,7 @@ textarea.inp {
 .lines th {
   padding: 4px 6px 4px 0;
   text-align: left;
+  vertical-align: top;
 }
 
 .lines th {

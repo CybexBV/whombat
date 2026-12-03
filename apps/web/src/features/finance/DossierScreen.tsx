@@ -35,6 +35,7 @@ import { Icon } from '../../components/Icon';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
+import { lookReasonText } from './lookWords';
 import {
   bookingTotals,
   checkLines,
@@ -100,10 +101,12 @@ export function DossierScreen({
 
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
   const totals = proposal ? bookingTotals(proposal.lines) : null;
+  const lookReasons = proposal?.status === 'draft' ? (proposal.lookReasons ?? []) : [];
   const canApprove =
     !!proposal &&
     proposal.status === 'draft' &&
     proposal.problems.length === 0 &&
+    proposal.refuses !== true &&
     checksOk &&
     !!totals?.balanced;
   // Until the page reads the booked draft again, the one just approved still shows: a second press would only be refused
@@ -122,7 +125,8 @@ export function DossierScreen({
       { onSuccess: () => (fromTodo ? openFromTodo(after) : undefined) },
     );
   };
-  useEnterApproves(canApprove && !approving, approveNow);
+  // Enter never approves while a live `look` reason is shown beside Approve and book.
+  useEnterApproves(canApprove && !approving && lookReasons.length === 0, approveNow);
 
   if (query.error && !dossier)
     return (
@@ -217,15 +221,17 @@ export function DossierScreen({
                   className={cx(fin.btn, fin.primary, fin.growNarrow, pg.firstNarrow)}
                   disabled={approving}
                   data-approve=""
-                  aria-keyshortcuts="Enter"
+                  aria-keyshortcuts={lookReasons.length === 0 ? 'Enter' : undefined}
                   onClick={approveNow}
                 >
                   <Icon icon={Check} size={16} />
                   {approving ? t('fin.dos.approving') : t('fin.dos.approve')}
-                  {/* The Enter key's sign: the mono font has no ↵ of its own. */}
-                  <span className={pg.kbd} aria-hidden="true">
-                    <Icon icon={CornerDownLeft} size={11} />
-                  </span>
+                  {/* The Enter key's sign: the mono font has no ↵ of its own; hidden while a look reason disables Enter. */}
+                  {lookReasons.length === 0 ? (
+                    <span className={pg.kbd} aria-hidden="true">
+                      <Icon icon={CornerDownLeft} size={11} />
+                    </span>
+                  ) : null}
                 </button>
               ) : null}
             </div>
@@ -250,6 +256,13 @@ export function DossierScreen({
           <Notice warn>
             <span data-dossier-problem={dossier.problem}>
               {t(`fin.dos.problem.${dossier.problem}`)} {t('fin.dos.problemNext', { assistant: words.name })}
+            </span>
+          </Notice>
+        ) : null}
+        {lookReasons.length > 0 ? (
+          <Notice warn>
+            <span data-look-reasons="">
+              {lookReasons.map((r) => lookReasonText(r, (k, v) => t(k as never, v))).join(' ')}
             </span>
           </Notice>
         ) : null}

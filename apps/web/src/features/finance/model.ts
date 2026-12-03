@@ -670,27 +670,43 @@ export function lineAmount(text: string, locale: string, exponent: number): numb
   return n === null || n < 0 ? null : n;
 }
 
+function isItemAccountRole(role: FinanceAccount['role'] | null | undefined): boolean {
+  return role === 'receivables' || role === 'payables';
+}
+
 /**
  * One row as the line to save, or null while an amount can't be read or a new line has no account. A placeholder the
  * owner left without an account stays where Whombat put it, still a placeholder; one given an account (suspense too)
  * is the owner's. A changed amount no longer matches the foreign amount it came from, so that is let go, and a line
  * whose VAT base was its own amount no longer has that base (a VAT line keeps the base of the purchase it is on).
+ * Moving a line off receivables or payables drops its open-item link so the edit never leaves an item on another
+ * account.
  */
-function rowLine(row: DraftRow, description: string, exponent: number, locale: string): ProposalLine | null {
+function rowLine(
+  row: DraftRow,
+  description: string,
+  exponent: number,
+  locale: string,
+  accounts?: readonly Pick<FinanceAccount, 'code' | 'role'>[],
+): ProposalLine | null {
   const debit = lineAmount(row.debit, locale, exponent);
   const credit = lineAmount(row.credit, locale, exponent);
   if (debit === null || credit === null || (!row.account && !row.line)) return null;
   const { placeholder, ...base } = row.line ?? proposalLine('', 0, { description });
+  const accountCode = row.account || base.accountCode;
   const code = row.vatCode || null;
   const moved = debit !== base.debit || credit !== base.credit;
   const ownBase = base.vatBase !== null && Math.abs(base.vatBase) === base.debit + base.credit;
+  const account = accounts?.find((a) => a.code === accountCode);
+  const dropItem = base.itemRef !== null && account !== undefined && !isItemAccountRole(account.role);
   return {
     ...base,
-    accountCode: row.account || base.accountCode,
+    accountCode,
     debit,
     credit,
     vatCode: code,
     vatRate: code === base.vatCode ? base.vatRate : code ? rateFor(code, base.vatRate) : null,
+    ...(dropItem ? { itemRef: null } : {}),
     ...(moved ? { sourceCurrency: null, sourceAmount: null, fxRate: null, fxSource: null } : {}),
     ...(moved && ownBase ? { vatBase: null } : {}),
     ...(placeholder && !row.account ? { placeholder: true } : {}),
@@ -700,15 +716,17 @@ function rowLine(row: DraftRow, description: string, exponent: number, locale: s
 /**
  * The rows as the lines to save, without lines that have no amount; null while one can't be saved or none is left.
  * `exponent` is the decimals of the books' currency, which the amounts are typed in, and `locale` the page's language,
- * whose notation the rows show them in (`draftRows`).
+ * whose notation the rows show them in (`draftRows`). When `accounts` is passed, moving a line off receivables or
+ * payables drops its `itemRef`.
  */
 export function rowsToLines(
   rows: readonly DraftRow[],
   description: string,
   exponent = 2,
   locale = 'en-GB',
+  accounts?: readonly Pick<FinanceAccount, 'code' | 'role'>[],
 ): ProposalLine[] | null {
-  const lines = rows.map((r) => rowLine(r, description, exponent, locale));
+  const lines = rows.map((r) => rowLine(r, description, exponent, locale, accounts));
   if (lines.some((l) => l === null)) return null;
   const kept = (lines as ProposalLine[]).filter((l) => l.debit !== 0 || l.credit !== 0);
   return kept.length > 0 ? kept : null;
@@ -748,7 +766,7 @@ export function rowsWithVat(
     .map((r) => (r.key === key ? { ...r, vatCode: code } : r));
   if (!code || !isReverseCharge(code)) return next;
   const readable = next.flatMap((row) => {
-    const line = rowLine(row, '', exponent, locale);
+    const line = rowLine(row, '', exponent, locale, accounts);
     return line ? [{ row, line }] : [];
   });
   const index = readable.findIndex((x) => x.row.key === key);
@@ -1016,13 +1034,24 @@ export function lastClosed(periods: readonly FinancePeriod[]): FinancePeriod | n
 
 export type RefusalKey =
   | `fin.err.${FinanceErrorCode}`
+  | 'fin.err.look_timeout'
+  | 'fin.err.before_start'
+  | 'fin.err.closed_month'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
   | 'fin.err.failed';
 
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */
-export function refusalKey(refusal: Pick<FinanceRefusal, 'code' | 'status'> | null): RefusalKey {
+export function refusalKey(refusal: Pick<FinanceRefusal, 'code' | 'status' | 'reason'> | null): RefusalKey {
   if (!refusal) return 'fin.err.failed';
+  if (refusal.code === 'look_timeout') return 'fin.err.look_timeout';
+  if (refusal.code === 'proposal_problems' && refusal.reason === 'before_start') return 'fin.err.before_start';
+  if (
+    (refusal.code === 'closed_period' || refusal.code === 'proposal_problems') &&
+    refusal.reason === 'closed_period'
+  ) {
+    return 'fin.err.closed_month';
+  }
   if ((FINANCE_ERROR_CODES as readonly string[]).includes(refusal.code))
     return `fin.err.${refusal.code as FinanceErrorCode}`;
   if (refusal.status === 404) return 'fin.err.not_found';
