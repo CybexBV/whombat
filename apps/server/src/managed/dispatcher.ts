@@ -126,6 +126,7 @@ import { REMOTE_HELP_SESSION_HANDLERS, type RemoteHelpService } from './remote-h
 import { SessionOpError } from './session-error';
 import {
   assistantPrincipal,
+  isDeskScreenSession,
   isMemberSession,
   isRoomScreenSession,
   isScreenSession,
@@ -224,6 +225,7 @@ const sessionOf = (p: SessionPrincipal) => ({
   enrolled: p.endpoint !== null || p.assistant !== undefined,
   screen: isScreenSession(p),
   roomScreen: isRoomScreenSession(p),
+  deskScreen: isDeskScreenSession(p),
   member: isMemberSession(p),
   admin: adminSession(p),
 });
@@ -432,10 +434,14 @@ function checkChannel(spec: OperationSpec, principal: SessionPrincipal): void {
       throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
     return;
   }
-  if (isScreenSession(principal)) {
+  if (isDeskScreenSession(principal)) {
     if (spec.channel !== 'screen' || isRoomScreenOp(spec.op))
       throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
     return;
+  }
+  if (isScreenSession(principal)) {
+    // A `display` endpoint without a desk-screen or room-screen binding fails closed on every op.
+    throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
   }
   if (spec.channel === 'screen') throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
   // A member's session: only the member ops, and only from an app that knows members.

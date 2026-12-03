@@ -1059,6 +1059,8 @@ export class OperationAllowlist {
       enrolled: boolean;
       screen?: boolean;
       roomScreen?: boolean;
+      /** When `screen` is true, distinguishes a desk screen from an orphaned display key with no binding. */
+      deskScreen?: boolean;
       member?: boolean;
       admin?: boolean;
     },
@@ -1072,7 +1074,9 @@ export class OperationAllowlist {
         : { ok: false, code: 'unknown_op' };
     }
     // A desk screen's endpoint sees only desk `screen` ops, never House room-screen ops or `app` ops.
+    // A display endpoint with neither a room-screen nor desk-screen binding (`deskScreen: false`) fails closed.
     if (session.screen === true) {
+      if (session.deskScreen === false) return { ok: false, code: 'unknown_op' };
       return spec.channel === 'screen' && !isRoomScreenOp(op)
         ? { ok: true, spec }
         : { ok: false, code: 'unknown_op' };

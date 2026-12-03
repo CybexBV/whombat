@@ -36,7 +36,7 @@ import {
   type MemberRole,
   memberAccountEmail,
 } from '@whombat/core/domain';
-import { and, asc, count, eq, gt, inArray, isNotNull, isNull, max, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, max, ne, sql } from 'drizzle-orm';
 import { approvalChanged } from '../agent-commands/waiters';
 import { publishApproval, syncPlanSteps } from '../approvals/engine';
 import { channelAudience } from '../channels/access';
@@ -76,7 +76,7 @@ import {
   type Revocation,
   requireEnrolled,
   revokeEndpointIn,
-  SCREEN_ENROLLED_VIAS,
+  SCREEN_ENROLLED_VIA,
   type SessionPrincipal,
 } from '../managed/trust';
 import { trustError } from '../managed/trust-base';
@@ -274,7 +274,7 @@ export class MembersService {
             and(
               inArray(applianceEndpoints.accountId, accountIds),
               isNull(applianceEndpoints.revokedAt),
-              notInArray(applianceEndpoints.enrolledVia, [...SCREEN_ENROLLED_VIAS]),
+              ne(applianceEndpoints.enrolledVia, SCREEN_ENROLLED_VIA),
             ),
           )
           .groupBy(applianceEndpoints.accountId)
@@ -890,7 +890,7 @@ async function liveDevices(db: Services['db'], accountId: string): Promise<{ n: 
       and(
         eq(applianceEndpoints.accountId, accountId),
         isNull(applianceEndpoints.revokedAt),
-        notInArray(applianceEndpoints.enrolledVia, [...SCREEN_ENROLLED_VIAS]),
+        ne(applianceEndpoints.enrolledVia, SCREEN_ENROLLED_VIA),
       ),
     );
   return { n: Number(row?.n ?? 0), last: row?.last ?? null };

@@ -506,7 +506,7 @@
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "Whombat House room screens (docs/decisions/house-room-screens.md): nullable principals.revoked_at for immediate revocation of dedicated room-screen principals and new table house_room_screens binding a display endpoint and principal to one room. On rollback, an older release sees an enrolled_via='display' endpoint with no desk_screens row and fails closed. Floors stay at the baseline: a rollback stays read-write."
+      "note": "Whombat House room screens (docs/decisions/house-room-screens.md): nullable principals.revoked_at for immediate revocation of dedicated room-screen principals and new table house_room_screens binding a display endpoint and principal to one room. On rollback, an older release sees an enrolled_via='display' endpoint with no screens row and fails closed. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

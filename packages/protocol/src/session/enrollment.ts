@@ -164,7 +164,6 @@ export const ENDPOINT_ENROLLED_VIA = [
   'dev',
   'link',
   'display',
-  'room_screen',
   'invite',
 ] as const;
 export const EndpointEnrolledVia = z.enum(ENDPOINT_ENROLLED_VIA);

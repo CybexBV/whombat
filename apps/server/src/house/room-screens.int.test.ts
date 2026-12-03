@@ -805,7 +805,7 @@ describe('Whombat House room screens (integration)', () => {
       .select()
       .from(applianceEndpoints)
       .where(eq(applianceEndpoints.id, screenDb.endpointId));
-    expect(screenEndpoint?.enrolledVia).toBe('room_screen');
+    expect(screenEndpoint?.enrolledVia).toBe('display');
 
     // 2. Reconnect as room screen: welcome carries screenKind: 'room' and principal: null.
     const roomClient = await m.client(tabletId);

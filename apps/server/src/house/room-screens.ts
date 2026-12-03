@@ -1,7 +1,7 @@
 /**
  * Whombat House room screens:
  * - Owner management (`house.roomScreens.list`, `.add`, `.update`, `.remove`): enrolls a tablet showing the
- *   six-letter display code as a `room_screen` endpoint with a dedicated `system: 'room_screen'` signing
+ *   six-letter display code as a `display` endpoint with a dedicated `system: 'room_screen'` signing
  *   principal bound to one room, allows renaming, moving rooms, picking/clearing an optional camera still,
  *   and revokes both endpoint key and principal immediately on removal.
  * - Room-screen operations (`screen.house.state`, `screen.house.act`, `screen.house.image`): always showing
@@ -39,18 +39,20 @@ import {
   HouseRoomScreenId,
   HouseSceneId,
 } from '@whombat/core/ids';
-import type {
-  HouseRoomScreensAddInput,
-  HouseRoomScreensListOutput,
-  HouseRoomScreensRemoveInput,
-  HouseRoomScreensUpdateInput,
-  ScreenHouseActInput,
-  ScreenHouseImageInput,
-  ScreenHouseImageOutput,
-  ScreenHouseStateInput,
+import {
+  HOUSE_ROOM_SCREENS_MINOR,
+  type HouseRoomScreensAddInput,
+  type HouseRoomScreensListOutput,
+  type HouseRoomScreensRemoveInput,
+  type HouseRoomScreensUpdateInput,
+  type ScreenHouseActInput,
+  type ScreenHouseImageInput,
+  type ScreenHouseImageOutput,
+  type ScreenHouseStateInput,
 } from '@whombat/protocol/session';
 import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { smartHomePrincipal } from '../automations/home-triggers';
 import { currentCommandScope, externalEffect } from '../commit/scope';
 import { defineCommand } from '../commit/types';
 import { callTarget } from '../connections/call-target';
@@ -67,6 +69,7 @@ import {
   houseSources,
   houses,
   principals,
+  screens,
 } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { screenError } from '../desk/screen-sessions';
@@ -78,10 +81,12 @@ import type { SessionOpContext } from '../managed/dispatcher';
 import { screenDeviceLine } from '../managed/display';
 import {
   announceRevocation,
-  isRoomScreenEndpoint,
+  isRoomScreenSession,
+  isScreenEndpoint,
   type Revocation,
   requireEnrolled,
   revokeEndpointIn,
+  SCREEN_ENROLLED_VIA,
 } from '../managed/trust';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -288,7 +293,13 @@ async function revokeRoomScreenEndpoint(
       .from(applianceEndpoints)
       .where(eq(applianceEndpoints.id, endpointId))
       .for('update');
-    if (!row || !isRoomScreenEndpoint(row)) return null;
+    if (!row || !isScreenEndpoint(row)) return null;
+    const [deskScreen] = await tx
+      .select({ id: screens.id })
+      .from(screens)
+      .where(eq(screens.endpointId, row.id))
+      .limit(1);
+    if (deskScreen) return null;
     if (row.revokedAt) {
       const [rs] = await tx
         .select({ id: houseRoomScreens.id, principalId: houseRoomScreens.principalId })
@@ -317,7 +328,7 @@ async function revokeRoomScreenEndpoint(
 /** Loads the caller's own room-screen row; revokes an orphaned key if its screen/principal disappeared. */
 async function ownRoomScreen(c: SessionOpContext): Promise<typeof houseRoomScreens.$inferSelect> {
   const endpoint = c.principal.endpoint;
-  if (!endpoint || !isRoomScreenEndpoint(endpoint)) {
+  if (!endpoint || !isRoomScreenSession(c.principal)) {
     throw forbidden('Only a room screen asks for this.');
   }
   const [row] = await c.services.db
@@ -413,7 +424,10 @@ export const houseRoomScreenUpdate = defineCommand({
       .returning();
 
     if (nextName !== existing.name) {
-      await tx.update(principals).set({ name: nextName }).where(eq(principals.id, existing.principalId));
+      await tx
+        .update(principals)
+        .set({ name: nextName, shortName: nextName })
+        .where(eq(principals.id, existing.principalId));
     }
 
     const nextRevision = house.revision + 1;
@@ -931,12 +945,14 @@ export const houseRoomScreenAct = defineCommand({
 
     const services = ctx.services;
     const burrowId = ctx.burrow.id;
-    const actorId = ctx.actor.id;
     const screenId = screenRow.id;
     const committedRoomId = room.id;
     const houseId = house.id;
 
     ctx.complete(async () => {
+      // Settle via the burrow's smart-home system signer so removing the room screen mid-tap never
+      // leaves `house_actions` stuck in `pending`.
+      const settleActorId = await smartHomePrincipal.ensure(services, burrowId);
       const settledEventIds: string[] = [];
       let anyFailed = false;
       let allDone = true;
@@ -1058,7 +1074,7 @@ export const houseRoomScreenAct = defineCommand({
               detail,
               auditText: null,
             },
-            { burrowId, actorId },
+            { burrowId, actorId: settleActorId },
           );
           if (settled.status === 'ok') settledEventIds.push(...settled.eventIds);
         } catch (err) {
@@ -1156,6 +1172,14 @@ async function addRoomScreen(c: SessionOpContext, input: HouseRoomScreensAddInpu
   }
 
   const request = taken.request;
+  if (request.protocolMinor < HOUSE_ROOM_SCREENS_MINOR) {
+    display.release(request);
+    throw taggedHouseError(
+      'conflict',
+      'screen_update_required',
+      'Update the Whombat app on that screen before adding it as a room screen.',
+    );
+  }
   let created: typeof houseRoomScreens.$inferSelect;
   try {
     const { result } = await services.pipeline.transact(house.burrowId, async (session) => {
@@ -1188,7 +1212,7 @@ async function addRoomScreen(c: SessionOpContext, input: HouseRoomScreensAddInpu
         identity: { peerId: request.peerId, publicKey: request.publicKey },
         accountId: account.id,
         endpoint: request.endpoint,
-        via: 'room_screen',
+        via: SCREEN_ENROLLED_VIA,
         by: endpoint.id,
         at: now,
       });
@@ -1197,6 +1221,7 @@ async function addRoomScreen(c: SessionOpContext, input: HouseRoomScreensAddInpu
       const { id: principalId } = await insertSystemPrincipal(session, {
         burrowId: house.burrowId,
         name: input.name,
+        shortName: input.name,
         system: 'room_screen',
         handle: `room-screen-${screenId.slice(4, 12).toLowerCase()}`,
         createdAt: now,

@@ -1,6 +1,6 @@
 /** The trust service: `endpoints.*` on top of the claim, pairing and recovery parts (`trust.ts` has the overview). */
 
-import { and, asc, count, eq, isNull, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { Tx } from '../db/client';
 import { applianceEndpoints } from '../db/schema/index';
 import { ApiError, notFound } from '../lib/errors';
@@ -11,7 +11,7 @@ import {
   isScreenEndpoint,
   requireEnrolled,
   revokeEndpointIn,
-  SCREEN_ENROLLED_VIAS,
+  SCREEN_ENROLLED_VIA,
   type SessionPrincipal,
 } from './trust';
 import { trustError } from './trust-base';
@@ -31,7 +31,7 @@ async function liveDeviceRemains(tx: Tx, accountId: string, exceptEndpoint: stri
         eq(applianceEndpoints.accountId, accountId),
         isNull(applianceEndpoints.revokedAt),
         ne(applianceEndpoints.id, exceptEndpoint),
-        notInArray(applianceEndpoints.enrolledVia, [...SCREEN_ENROLLED_VIAS]),
+        ne(applianceEndpoints.enrolledVia, SCREEN_ENROLLED_VIA),
       ),
     );
   return (row?.n ?? 0) > 0;
@@ -49,7 +49,7 @@ export class TrustService extends TrustRecovery {
       .where(
         and(
           eq(applianceEndpoints.accountId, account.id),
-          notInArray(applianceEndpoints.enrolledVia, [...SCREEN_ENROLLED_VIAS]),
+          ne(applianceEndpoints.enrolledVia, SCREEN_ENROLLED_VIA),
         ),
       )
       .orderBy(asc(applianceEndpoints.createdAt));

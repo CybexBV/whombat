@@ -436,8 +436,10 @@ export class SessionConnection {
       direct: identity.endpoint ? (this.runtime.direct?.addresses() ?? null) : null,
       // Which edition this box is (CT-1300, HE-S205): every channel, so a page knows before it enrols.
       edition: this.runtime.edition,
-      ...(isScreenSession(identity) && version.minor >= HOUSE_ROOM_SCREENS_MINOR
-        ? { screenKind: isRoomScreenSession(identity) ? ('room' as const) : ('desk' as const) }
+      ...(isScreenSession(identity) &&
+      identity.screenKind &&
+      version.minor >= HOUSE_ROOM_SCREENS_MINOR
+        ? { screenKind: identity.screenKind }
         : {}),
     });
     return true;
@@ -655,6 +657,8 @@ export class SessionConnection {
     }
     // A member's access as it is now: the owner may have changed it since the last request.
     if (check.member && this.principal) this.principal = { ...this.principal, member: check.member };
+    if ('screenKind' in check && this.principal)
+      this.principal = { ...this.principal, screenKind: check.screenKind };
     return this.principal;
   }
 

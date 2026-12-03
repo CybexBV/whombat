@@ -99,10 +99,11 @@ describe('Whombat House room screens protocol surface (minor 49)', () => {
     'house.roomScreens.remove',
   ] as const;
 
-  it('registers room-screen ops, enrolled_via kind, welcome.screenKind and enrollment status fields', () => {
+  it('registers room-screen ops, welcome.screenKind and enrollment status fields', () => {
     expect(HOUSE_ROOM_SCREENS_MINOR).toBe(49);
     expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_ROOM_SCREENS_MINOR);
-    expect(ENDPOINT_ENROLLED_VIA).toContain('room_screen');
+    expect(ENDPOINT_ENROLLED_VIA).toContain('display');
+    expect(ENDPOINT_ENROLLED_VIA).not.toContain('room_screen');
 
     for (const op of [...OWNER_ROOM_SCREEN_OPS, ...ROOM_SCREEN_OPS]) {
       expect(SESSION_OPERATIONS.has(op), op).toBe(true);
@@ -190,7 +191,23 @@ describe('Whombat House room screens protocol surface (minor 49)', () => {
 
     // Desk screens keep their own ops and cannot call room-screen ops.
     for (const op of ['screen.state', 'screen.unlock', 'screen.lock', 'screen.image']) {
-      expect(allowlist.resolve(op, { enrolled: true, screen: true }).ok, op).toBe(true);
+      expect(allowlist.resolve(op, { enrolled: true, screen: true, deskScreen: true }).ok, op).toBe(true);
+    }
+
+    // An orphaned display key (neither a desk screen nor a room screen row) fails closed on every op.
+    for (const op of [
+      'screen.state',
+      'screen.unlock',
+      'screen.house.state',
+      'screen.house.act',
+      'house.overview',
+      'burrows.list',
+      'enroll.display.request',
+    ]) {
+      expect(
+        allowlist.resolve(op, { enrolled: true, screen: true, deskScreen: false, roomScreen: false }).ok,
+        op,
+      ).toBe(false);
     }
 
     // Owner app sessions resolve owner management ops; members do not.

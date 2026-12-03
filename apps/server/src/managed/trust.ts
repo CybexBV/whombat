@@ -86,6 +86,12 @@ export interface SessionPrincipal {
    * checked again on its input (`member-guard.ts`), and follows only its own and the channels' topics.
    */
   member?: MemberSession | null;
+  /**
+   * Which screen binding a `display` endpoint has, resolved from the database (`house_room_screens` or `screens`):
+   * `'room'` for a House room screen, `'desk'` for a personal desk screen, or `null` when neither row exists
+   * (fails closed). Absent for non-display sessions.
+   */
+  screenKind?: 'desk' | 'room' | null;
 }
 
 /**
@@ -125,41 +131,27 @@ export interface Identity {
 /** How a development enrolment is recorded (`enroll.dev`, HE-S187). */
 export const DEVELOPMENT_ENROLLED_VIA: EndpointRow['enrolledVia'] = 'dev';
 
-/** How a tablet or computer that became a desk screen is enrolled. */
+/** How a tablet or computer that became a screen (desk screen or House room screen) is enrolled. */
 export const SCREEN_ENROLLED_VIA: EndpointRow['enrolledVia'] = 'display';
-
-/** How a tablet enrolled as a Whombat House room screen is recorded. */
-export const ROOM_SCREEN_ENROLLED_VIA: EndpointRow['enrolledVia'] = 'room_screen';
-
-/** Every display endpoint enrollment kind (never listed or counted as a person's own device). */
-export const SCREEN_ENROLLED_VIAS: readonly EndpointRow['enrolledVia'][] = [
-  SCREEN_ENROLLED_VIA,
-  ROOM_SCREEN_ENROLLED_VIA,
-];
-
-/** A personal desk screen endpoint (`display`). */
-export function isDeskScreenEndpoint(row: Pick<EndpointRow, 'enrolledVia'> | null | undefined): boolean {
-  return row?.enrolledVia === SCREEN_ENROLLED_VIA;
-}
-
-/** A Whombat House room screen endpoint (`room_screen`). */
-export function isRoomScreenEndpoint(row: Pick<EndpointRow, 'enrolledVia'> | null | undefined): boolean {
-  return row?.enrolledVia === ROOM_SCREEN_ENROLLED_VIA;
-}
 
 /** Any display endpoint (desk screen or House room screen): acts for no account and is never a person's device. */
 export function isScreenEndpoint(row: Pick<EndpointRow, 'enrolledVia'> | null | undefined): boolean {
-  return isDeskScreenEndpoint(row) || isRoomScreenEndpoint(row);
+  return row?.enrolledVia === SCREEN_ENROLLED_VIA;
 }
 
-/** A session of any display endpoint (desk screen or House room screen). */
+/** A session of any display endpoint (desk screen, House room screen, or an orphaned display key). */
 export function isScreenSession(p: Pick<SessionPrincipal, 'endpoint'>): boolean {
   return isScreenEndpoint(p.endpoint);
 }
 
-/** A session of a Whombat House room screen endpoint. */
-export function isRoomScreenSession(p: Pick<SessionPrincipal, 'endpoint'>): boolean {
-  return isRoomScreenEndpoint(p.endpoint);
+/** A session of a personal desk screen (a `display` endpoint backed by a `screens` row). */
+export function isDeskScreenSession(p: Pick<SessionPrincipal, 'endpoint' | 'screenKind'>): boolean {
+  return isScreenEndpoint(p.endpoint) && p.screenKind === 'desk';
+}
+
+/** A session of a Whombat House room screen (a `display` endpoint backed by a `house_room_screens` row). */
+export function isRoomScreenSession(p: Pick<SessionPrincipal, 'endpoint' | 'screenKind'>): boolean {
+  return isScreenEndpoint(p.endpoint) && p.screenKind === 'room';
 }
 
 export const PAIRING_TTL_MS = 10 * 60_000;

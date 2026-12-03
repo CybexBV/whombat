@@ -301,7 +301,7 @@ export const houseActions = pgTable(
 );
 
 /**
- * Enrolled Whombat House room screens: each room screen binds a `room_screen` endpoint and a dedicated
+ * Enrolled Whombat House room screens: each room screen binds a `display` endpoint and a dedicated
  * `system: 'room_screen'` signing principal to one room (or unassigned if that room was deleted).
  */
 export const houseRoomScreens = pgTable(

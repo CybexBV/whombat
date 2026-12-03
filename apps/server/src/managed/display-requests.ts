@@ -56,6 +56,8 @@ export interface DisplayRequest {
   readonly code: string;
   readonly expiresAt: number;
   readonly pool: DisplayPool;
+  /** Session protocol minor negotiated by the waiting device when it asked for letters. */
+  readonly protocolMinor: number;
   /** `adding`: someone typed its letters and the commit is running; `gone`: it can't be added any more. */
   state: 'waiting' | 'adding' | 'added' | 'gone';
   screen?: DisplayAddedScreen;
@@ -109,6 +111,7 @@ export class DisplayRequests {
     endpoint: DisplayEndpoint,
     now: number,
     pool: DisplayPool = 'relay',
+    protocolMinor = 0,
   ): { ok: true; request: DisplayRequest } | { ok: false; reason: DisplayRefusal } {
     this.#sweep(now);
     const recent = (this.#perKey.get(identity.peerId) ?? []).filter((at) => at > now - HOUR_MS);
@@ -136,6 +139,7 @@ export class DisplayRequests {
       code,
       expiresAt: now + DISPLAY_CODE_TTL_MS,
       pool,
+      protocolMinor,
       state: 'waiting',
     };
     this.#byId.set(request.requestId, request);
