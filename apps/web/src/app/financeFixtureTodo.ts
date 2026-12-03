@@ -372,9 +372,12 @@ export function businessFigures(
   const period = vatPeriodOf(today, a.vatPeriod);
   const resolved = answers.deadlines?.resolvedFor(a.id, today) ?? null;
   const resolvedVat = resolved?.deadlines.find((d) => d.kind === 'vat' && d.period === period);
-  const vatDue = vatReturnAppliesForPeriod(a, period)
-    ? (resolvedVat?.dueDate ?? standardVatDueDate(a, period) ?? undefined)
-    : undefined;
+  // As the box: today's period's resolved row (notice date, else standard date), none when it has no return.
+  const vatDue = resolved
+    ? (resolvedVat?.dueDate ?? undefined)
+    : vatReturnAppliesForPeriod(a, period)
+      ? (standardVatDueDate(a, period) ?? undefined)
+      : undefined;
   const overdueSalesCount = answers.items.filter((i) => isOverdueSalesInvoice(i, today)).length;
   const nextDeadline = answers.deadlines?.nextDeadlineFor(a.id, today) ?? null;
   const side = (s: OpenItem['side']) => {

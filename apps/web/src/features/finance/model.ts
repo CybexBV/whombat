@@ -23,7 +23,6 @@ import type {
   ProposalLine,
   QuestionReason,
   VatCode,
-  VatFiling,
   VatPeriod,
   VatRubric,
   VatRubricRow,
@@ -44,7 +43,6 @@ import {
   proposalLine,
   type ReverseChargeMissing,
   reverseChargePair,
-  standardVatDueDate,
   vatPeriodOf,
   withReverseChargeVat,
 } from '@whombat/core/finance';
@@ -1006,19 +1004,6 @@ export function comparisonSources(
     if (!found.some((s) => s.importId === source.importId)) found.push(source);
   }
   return found.length > 0 ? found : null;
-}
-
-/**
- * The last day a return for this period is due, via core's `standardVatDueDate` (and its single VAT-return
- * seam `vatReturnAppliesForPeriod`): null when the period has no VAT return or doesn't match `cadence`.
- */
-export function vatDueOf(
-  period: string,
-  cadence: VatPeriod,
-  vatFiling?: VatFiling | null,
-  baseCurrency = 'EUR',
-): string | null {
-  return standardVatDueDate({ baseCurrency, vatFiling: vatFiling ?? null, vatPeriod: cadence }, period);
 }
 
 /* Months ---------------------------------------------------------------------------------------------------------- */

@@ -590,7 +590,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         return json({ businesses });
       }
       case f.deadlinesList.id:
-        return json(deadlines.list(today(), q('administrationId')));
+        return json(deadlines.list(today(), q('administrationId'), q('period')));
       case f.deadlinesSet.id: {
         const b = await body<FinanceDeadlineSetBody>(req);
         const res = deadlines.set(params.administrationId as string, b, today());

@@ -19,7 +19,9 @@ import {
   reminderLeadDays,
   resolveBusinessDeadlines,
   standardVatDueDate,
+  standardVatPeriods,
   vatCadenceForPeriod,
+  vatHistoryFrom,
   vatPeriodChangesFrom,
   vatReturnAppliesForPeriod,
 } from './deadlines.js';
@@ -97,8 +99,7 @@ describe('VAT seam and standard Dutch VAT dates', () => {
     expect(vatCadenceForPeriod('quarter', changes, '2027')).toBe('quarter');
 
     const periods = allowedVatPeriods(
-      { ...BV, vatPeriod: 'quarter', startDate: '2026-01-01' },
-      changes,
+      { ...BV, vatPeriod: 'quarter', startDate: '2026-01-01', vatPeriodChanges: changes },
       '2027-03-10',
     );
     expect(periods).toContain('2026');
@@ -117,6 +118,118 @@ describe('VAT seam and standard Dutch VAT dates', () => {
     expect(nextVatPeriod('2026')).toBe('2027');
     expect(defaultAnnualPeriodFor('2026-04-10', 1, '2025-01-01')).toBe('2025');
     expect(defaultAnnualPeriodFor('2026-04-10', 1, '2026-01-01')).toBe('2026');
+  });
+});
+
+describe('each VAT period by the cadence and filing in force for it', () => {
+  // A switch saved in Settings on 2 January, counting from 1 January (as the business form saves it).
+  const switched = (from: 'year' | 'quarter', to: 'quarter' | 'month'): DeadlineAdminFacts => ({
+    ...BV,
+    vatPeriod: to,
+    ...vatHistoryFrom([{ version: 2, effectiveFrom: '2027-01-01', changed: { vatPeriod: { from, to } } }]),
+  });
+  const vatRows = (admin: DeadlineAdminFacts, today: string, stored: StoredRows = []) =>
+    resolveBusinessDeadlines(admin, stored, [], today).deadlines.filter((d) => d.kind === 'vat');
+  type StoredRows = Parameters<typeof resolveBusinessDeadlines>[1];
+
+  it('keeps the last yearly return after a switch to quarters and makes no quarter of the old year', () => {
+    const admin = switched('year', 'quarter');
+    expect(standardVatPeriods(admin, '2027-01-20')).toEqual(['2026', '2027-Q1']);
+    expect(vatRows(admin, '2027-01-20').map((d) => d.period)).not.toContain('2026-Q4');
+
+    // 10 March, no notice entered: the 2026 return is due 31 March and reminds.
+    const march = vatRows(admin, '2027-03-10');
+    expect(march.find((d) => d.period === '2026')).toMatchObject({
+      dueDate: '2027-03-31',
+      standardDueDate: '2027-03-31',
+      dateSource: 'standard',
+      reminded: true,
+    });
+    const reminders = activeDeadlineReminders(march);
+    expect(reminders.map((r) => r.period)).toEqual(['2026']);
+    expect(pickNextDeadline(march, '2027-03-10')).toMatchObject({ period: '2026', dueDate: '2027-03-31' });
+
+    // After *Use standard date* the row keeps only its note: the standard date and the reminder stay.
+    const reverted = vatRows(admin, '2027-03-10', [
+      { id: 'fdl_1', kind: 'vat', period: '2026', dueDate: null, note: 'Letter kept', doneAt: null },
+    ]);
+    expect(reverted.find((d) => d.period === '2026')).toMatchObject({
+      id: 'fdl_1',
+      dueDate: '2027-03-31',
+      dateSource: 'standard',
+      note: 'Letter kept',
+      reminded: true,
+    });
+  });
+
+  it('keeps the last quarter after a switch to months and makes no month of the old quarter', () => {
+    const admin = switched('quarter', 'month');
+    for (const today of ['2027-01-05', '2027-01-20']) {
+      const periods = vatRows(admin, today).map((d) => d.period);
+      expect(periods).toContain('2026-Q4');
+      expect(periods).toContain('2027-01');
+      expect(periods).not.toContain('2026-11');
+      expect(periods).not.toContain('2026-12');
+    }
+    // 5 January: nothing reminds (no November return ever existed). 20 January: the fourth quarter does.
+    expect(activeDeadlineReminders(vatRows(admin, '2027-01-05'))).toEqual([]);
+    expect(activeDeadlineReminders(vatRows(admin, '2027-01-20')).map((r) => [r.period, r.dueDate])).toEqual([
+      ['2026-Q4', '2027-01-31'],
+    ]);
+    expect(standardVatDueDate(admin, '2026-Q4')).toBe('2027-01-31');
+    expect(standardVatDueDate(admin, '2026-12')).toBeNull();
+    // Asked for by name (the VAT report of an older quarter), a period outside the window still resolves.
+    const asked = resolveBusinessDeadlines(admin, [], [], '2027-06-01', {
+      alsoVatPeriods: ['2026-Q3', '2026-09'],
+    });
+    expect(asked.deadlines.find((d) => d.period === '2026-Q3')?.dueDate).toBe('2026-10-31');
+    expect(asked.deadlines.find((d) => d.period === '2026-09')).toBeUndefined();
+  });
+
+  it('decides per period whether a VAT return applies, so the last return before KOR keeps its date', () => {
+    const kor: DeadlineAdminFacts = {
+      ...BV,
+      vatPeriod: 'month',
+      vatFiling: 'kor',
+      startDate: '2025-01-01',
+      ...vatHistoryFrom([
+        { version: 3, effectiveFrom: '2026-02-01', changed: { vatFiling: { from: 'returns', to: 'kor' } } },
+      ]),
+    };
+    expect(vatReturnAppliesForPeriod(kor, '2026-01')).toBe(true);
+    expect(vatReturnAppliesForPeriod(kor, '2026-02')).toBe(false);
+    // A quarter with standard days before KOR still has its return.
+    expect(vatReturnAppliesForPeriod(kor, '2026-Q1')).toBe(true);
+
+    const done = { id: 'fdl_dec', kind: 'vat' as const, period: '2025-12', dueDate: null, note: null };
+    const march = resolveBusinessDeadlines(
+      kor,
+      [{ ...done, doneAt: '2026-01-20T10:00:00.000Z' }],
+      [],
+      '2026-03-05',
+    );
+    expect(march.obligations.find((o) => o.kind === 'vat')?.applicability).toBe('applies');
+    expect(march.deadlines.find((d) => d.period === '2026-01')).toMatchObject({
+      dueDate: '2026-02-28',
+      dateSource: 'standard',
+      overdue: true,
+      reminded: true,
+    });
+    expect(march.deadlines.some((d) => d.period === '2026-02' || d.period === '2026-03')).toBe(false);
+
+    // Weeks later the obligation reads as not applying, and the return done before KOR keeps its date.
+    const april = resolveBusinessDeadlines(
+      kor,
+      [{ ...done, doneAt: '2026-01-20T10:00:00.000Z' }],
+      [],
+      '2026-04-01',
+    );
+    expect(april.obligations.find((o) => o.kind === 'vat')?.applicability).toBe('not_applicable');
+    expect(april.deadlines.find((d) => d.period === '2025-12')).toMatchObject({
+      dueDate: '2026-01-31',
+      standardDueDate: '2026-01-31',
+      dateSource: 'standard',
+    });
   });
 });
 
@@ -561,6 +674,17 @@ describe('overdue sales invoices and placeTodo integration', () => {
     expect(k2.length).toBeLessThanOrEqual(80);
     expect(k3.length).toBeLessThanOrEqual(80);
     expect(k2).not.toContain('|');
+
+    // Two imported invoices of one customer whose numbers differ only past any prefix get keys of their own.
+    const party = 'fcp_0123456789ab';
+    const first = overdueInvoiceTodoKey('fad_bv', `${party}:EXAMPLESALESINVOICE2026100001`, null);
+    const second = overdueInvoiceTodoKey('fad_bv', `${party}:EXAMPLESALESINVOICE2026100002`, null);
+    expect(first).not.toBe(second);
+    expect(first).toBe(overdueInvoiceTodoKey('fad_bv', `${party}:EXAMPLESALESINVOICE2026100001`, null));
+    expect(overdueInvoiceTodoKey('fad_other', `${party}:EXAMPLESALESINVOICE2026100001`, null)).not.toBe(
+      first,
+    );
+    expect(first.length).toBeLessThanOrEqual(80);
 
     const placed = placeTodo({
       questions: [],

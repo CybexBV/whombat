@@ -11,10 +11,8 @@ import {
   isCalendarDate,
   isNoVatReturns,
   profitAndLoss,
-  standardVatDueDate,
   sumMinor,
   vatPeriodOf,
-  vatReturnAppliesForPeriod,
 } from '@whombat/core/finance';
 import { and, asc, eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
@@ -23,12 +21,8 @@ import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
 import { applyReservations, loadItemReservations, type ReservationResult } from './booking/reservations';
 import { overviewResultNotes } from './booking/suspense-clearing';
-import {
-  loadBusinessDeadlines,
-  overdueSalesFromOpenItems,
-  pickNextDeadline,
-  toDeadlineAdminFacts,
-} from './deadlines';
+import { loadBusinessDeadlines, overdueSalesFromOpenItems, pickNextDeadline } from './deadlines';
+import { inSnapshot } from './ledger/snapshot';
 import { accountMovements, exact, fiscalYearStart, toRow } from './reports/balances';
 import { vatReport } from './reports/vat';
 import { latestStatements, statementViews } from './routes/bank';
@@ -130,7 +124,6 @@ async function figuresOf(
     (filing === 'unity' && !readsFinanceForms(protocolMinor));
   const answersOn = readsFinanceAnswers(protocolMinor);
   const deadlinesOn = readsFinanceDeadlines(protocolMinor);
-  const adminFacts = toDeadlineAdminFacts(admin);
   const [resultNotes, vat] = await Promise.all([
     answersOn ? overviewResultNotes(db, admin, from, today) : Promise.resolve(null),
     hideVat
@@ -139,14 +132,10 @@ async function figuresOf(
           const period = vatPeriodOf(today, admin.vatPeriod);
           const report = await vatReport(db, admin, period, undefined, protocolMinor);
           const due = report.rubrics.find((r) => r.rubric === '5g');
-          // Notice date entered by the owner wins over standard VAT due date; seam hides VAT due date when period has no return.
-          const applies = vatReturnAppliesForPeriod(adminFacts, period);
-          const resolvedVat = applies
-            ? adminDeadlines.find((d) => d.kind === 'vat' && d.period === period)
-            : undefined;
-          const vatDue = applies
-            ? (resolvedVat?.dueDate ?? standardVatDueDate(adminFacts, period) ?? undefined)
-            : undefined;
+          // The resolved row of today's period: the owner's notice date, else the standard date of the cadence and
+          // filing in force for it; none when the period has no return (the seam, `vatReturnAppliesForPeriod`).
+          const vatDue =
+            adminDeadlines.find((d) => d.kind === 'vat' && d.period === period)?.dueDate ?? undefined;
           return {
             period,
             amount: due?.vat ?? 0,
@@ -220,20 +209,24 @@ export async function financeOverview(
     .orderBy(asc(financeAdministrations.name));
   if (administrationId && admins.length === 0) throw notFound('Administration');
   if (!isCalendarDate(today)) throw new RangeError('today is not a day');
-  // Open items as the reports read them: every one of them, on today.
-  const [open, loadedDeadlines] = await Promise.all([
-    openItems(
-      db,
-      admins.map((a) => a.id),
-      { at: today },
-    ),
+  // Open items as the reports read them: every one of them, on today. The drafts reserving receivables are read in
+  // the same snapshot, so an approval in between never counts a settled invoice as overdue.
+  const [{ open, receivableReservations }, loadedDeadlines] = await Promise.all([
+    inSnapshot(db, async (snapshot) => {
+      const items = await openItems(
+        snapshot,
+        admins.map((a) => a.id),
+        { at: today },
+      );
+      const openReceivables = items.filter((i) => i.side === 'receivable');
+      const reservations =
+        readsFinanceDeadlines(protocolMinor) && openReceivables.length > 0
+          ? await loadItemReservations(snapshot, burrowId, openReceivables)
+          : null;
+      return { open: items, receivableReservations: reservations };
+    }),
     loadBusinessDeadlines(db, burrowId, today, administrationId, { allowMissing: true }),
   ]);
-  const openReceivables = open.filter((i) => i.side === 'receivable');
-  const receivableReservations =
-    readsFinanceDeadlines(protocolMinor) && openReceivables.length > 0
-      ? await loadItemReservations(db, burrowId, openReceivables)
-      : null;
   const businesses: FinanceBusinessFigures[] = [];
   for (const admin of admins) {
     businesses.push(

@@ -86,7 +86,7 @@ export function fixtureOpenItems(adminId: string | undefined, today: string): Op
 }
 
 export interface FixtureDeadlinesStore {
-  list(today: string, administrationId?: string): FinanceDeadlinesResponse;
+  list(today: string, administrationId?: string, period?: string): FinanceDeadlinesResponse;
   set(
     adminId: string,
     body: FinanceDeadlineSetBody,
@@ -145,21 +145,30 @@ export function createFixtureDeadlines(world: World, startedAt: number): Fixture
   const filersFor = (adminId: string): StoredDeadlineFilerFacts[] =>
     [...filers.entries()].filter(([k]) => k.startsWith(`${adminId}:`)).map(([, v]) => v);
 
-  function resolvedFor(adminId: string, today: string): FinanceBusinessDeadlines | null {
+  function resolvedFor(adminId: string, today: string, period?: string): FinanceBusinessDeadlines | null {
     const admin = world.admins.find((a) => a.id === adminId);
     if (!admin) return null;
-    const resolved = resolveBusinessDeadlines(admin, rowsFor(admin.id), filersFor(admin.id), today);
+    const resolved = resolveBusinessDeadlines(
+      admin,
+      rowsFor(admin.id),
+      filersFor(admin.id),
+      today,
+      period ? { alsoVatPeriods: [period] } : {},
+    );
     return {
       administrationId: admin.id,
       obligations: resolved.obligations,
-      deadlines: capDeadlineList(resolved.deadlines),
+      // One period's rows only, as the box answers the VAT report; else the capped list Settings shows.
+      deadlines: period
+        ? resolved.deadlines.filter((d) => d.period === period)
+        : capDeadlineList(resolved.deadlines),
     };
   }
 
-  function list(today: string, administrationId?: string): FinanceDeadlinesResponse {
+  function list(today: string, administrationId?: string, period?: string): FinanceDeadlinesResponse {
     const targets = administrationId ? world.admins.filter((a) => a.id === administrationId) : world.admins;
     const businesses = targets.flatMap((a) => {
-      const r = resolvedFor(a.id, today);
+      const r = resolvedFor(a.id, today, period);
       return r ? [r] : [];
     });
     return { today, businesses };

@@ -18,21 +18,15 @@ import {
   obligationApplicability,
   periodKind,
   vatCadenceForPeriod,
-  vatPeriodChangesFrom,
   vatReturnAppliesForPeriod,
 } from '@whombat/core/finance';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import {
-  financeAdminChanges,
-  financeAdministrations,
-  financeDeadlineFilers,
-  financeDeadlines,
-} from '../../db/schema/index';
+import { financeAdministrations, financeDeadlineFilers, financeDeadlines } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { ApiError, badRequest, notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
-import { loadBusinessDeadlines, toDeadlineAdminFacts } from '../deadlines';
+import { loadBusinessDeadlines, loadVatHistories, toDeadlineAdminFacts } from '../deadlines';
 import { financeCommand, publishFinanceChanged } from '../module';
 
 const ANNUAL_KINDS: ReadonlySet<string> = new Set(['ib', 'vpb', 'kvk']);
@@ -99,7 +93,9 @@ export const financeDeadlineSet = financeCommand({
     // Clearing a stored row (Remove) is always allowed so owners can clear stale rows after form/filing changes.
     const isClearingAll = nextDueDate === null && nextNote === null && nextDoneAt === null;
     if (!isClearingAll) {
-      const adminFacts = toDeadlineAdminFacts(admin);
+      // The same dated cadence and filing the reads use, so every row they show takes Mark done and a notice date.
+      const history = (await loadVatHistories(tx, [admin.id])).get(admin.id);
+      const adminFacts = toDeadlineAdminFacts(admin, history);
       if (
         ANNUAL_KINDS.has(input.kind) &&
         obligationApplicability(adminFacts, input.kind) === 'not_applicable'
@@ -116,23 +112,9 @@ export const financeDeadlineSet = financeCommand({
         }
         // New VAT dates must match the cadence in force for that period (dated vatPeriod changes, else today's).
         if (!existing) {
-          const periodChangeRows = await tx
-            .select({
-              version: financeAdminChanges.version,
-              effectiveFrom: financeAdminChanges.effectiveFrom,
-              changed: financeAdminChanges.changed,
-            })
-            .from(financeAdminChanges)
-            .where(
-              and(
-                eq(financeAdminChanges.adminId, admin.id),
-                sql`${financeAdminChanges.changed} ? 'vatPeriod'`,
-              ),
-            )
-            .orderBy(asc(financeAdminChanges.version));
           const expected = vatCadenceForPeriod(
             admin.vatPeriod,
-            vatPeriodChangesFrom(periodChangeRows),
+            history?.vatPeriodChanges ?? [],
             input.period,
           );
           if (pKind !== expected) {
@@ -195,7 +177,7 @@ export const financeDeadlineSet = financeCommand({
     publishHomeChanged(ctx, [ownerId], ['needsYou']);
 
     const today = dayIn(ctx.now, ctx.burrow.timeZone);
-    const loaded = await loadBusinessDeadlines(tx, ctx.burrow.id, today, admin.id);
+    const loaded = await loadBusinessDeadlines(tx, ctx.burrow.id, today, admin.id, { period: input.period });
     const found = loaded.byAdmin
       .get(admin.id)
       ?.deadlines.find((d) => d.kind === input.kind && d.period === input.period);

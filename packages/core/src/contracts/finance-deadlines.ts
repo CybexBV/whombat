@@ -28,6 +28,11 @@ const Text = (max: number) => z.string().trim().min(1).max(max);
 
 export const FinanceDeadlinesQuery = z.object({
   administrationId: FinanceAdministrationId.optional(),
+  /**
+   * One period's rows only (`2026-Q4`, `2026-11`, `2026`): its standard VAT date and any stored row, read apart from
+   * the capped list, as the VAT report asks for its own period.
+   */
+  period: PeriodKey.optional(),
 });
 export type FinanceDeadlinesQuery = z.infer<typeof FinanceDeadlinesQuery>;
 

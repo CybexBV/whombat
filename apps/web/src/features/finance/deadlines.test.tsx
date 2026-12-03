@@ -4,8 +4,9 @@
  * - To do `only=overdue` and `only=deadlines` filter banners, Mark done mutation, and older-minor omission.
  * - Overview next-deadline line (upcoming, weekend VAT, overdue), overdue sales link, and older-minor hiding.
  * - Settings → Finance → business Tax and filing dates: obligation order (VAT & handover first), BV applicability,
- *   verified KVK rule facts, changing who files, entering/clearing a VAT notice date, and marking done (FIN-05).
- * - VAT return showing an owner-entered notice date and weekend pay-before reminder.
+ *   verified KVK rule facts, changing who files, entering/clearing a VAT notice date and its kept note, and marking
+ *   done (FIN-05).
+ * - VAT return showing an owner-entered notice date and weekend pay-before reminder, read for its own period.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -532,6 +533,35 @@ describe('Settings → Finance → Business deadlines', () => {
       'Extension letter',
     );
 
+    // The kept note can be cleared on the standard row: the date stays empty and the standard date stays.
+    await user.click(card.querySelector('[data-deadline-edit="vat:2026-Q3"]') as HTMLButtonElement);
+    const again = card.querySelector('[data-deadline-editor="vat"]') as HTMLElement;
+    expect((again.querySelector('[data-deadline-input="dueDate"]') as HTMLInputElement).value).toBe('');
+    await user.clear(again.querySelector('[data-deadline-input="note"]') as HTMLInputElement);
+    const save = again.querySelector('[data-deadline-save]') as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    await user.click(save);
+    await waitFor(() =>
+      expect(
+        calls.filter(
+          (c) =>
+            c.method === 'PUT' &&
+            c.path.endsWith(`/administrations/${HOLD}/deadlines`) &&
+            (c.body as { note?: unknown }).note === null,
+        )[0]?.body,
+      ).toMatchObject({ kind: 'vat', period: '2026-Q3', dueDate: null, note: null }),
+    );
+    await waitFor(() =>
+      expect(card.querySelector('[data-deadline-row="vat:2026-Q3"]')?.textContent).not.toContain(
+        'Extension letter',
+      ),
+    );
+    expect(
+      card
+        .querySelector('[data-deadline-row="vat:2026-Q3"] [data-deadline-source]')
+        ?.getAttribute('data-deadline-source'),
+    ).toBe('standard');
+
     // Mark a deadline done (shadow only: never says File).
     await user.click(card.querySelector('[data-deadline-toggle-done="vat:2026-Q3"]') as HTMLButtonElement);
     await waitFor(() =>
@@ -738,6 +768,9 @@ describe('VAT return deadline display', () => {
     expect(dueEl.textContent?.toLowerCase()).not.toContain('weekend');
     expect(dueEl.getAttribute('data-vat-filer')).toBe('whombat');
     expect(dueEl.textContent?.toLowerCase()).toContain('you file it');
+    // The report asks for its own period's deadline, not the capped Settings list.
+    const asked = view.urls.map((u) => new URL(u)).filter((u) => u.pathname.endsWith('/finance/deadlines'));
+    expect(asked.map((u) => u.searchParams.get('period'))).toContain('2026-Q3');
     view.app.unmount();
   });
 });

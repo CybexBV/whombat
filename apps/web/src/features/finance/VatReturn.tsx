@@ -51,8 +51,10 @@ export function VatReturn({
   const answers = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const deadlinesOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR);
   const chart = useFinanceChart(burrow, answers ? admin.id : null);
+  // This period's own row from the box (its notice date, else the standard date of the cadence and filing in force
+  // for it), read apart from Settings' capped list.
   const deadlines = useFinanceDeadlines(
-    deadlinesOn ? { params: { burrow }, query: { administrationId: admin.id } } : null,
+    deadlinesOn ? { params: { burrow }, query: { administrationId: admin.id, period } } : null,
   );
   // The return with its first page of lines to review, and the pages after it Show more read: one chain, read again
   // from the first page when the books change, so a line booked meanwhile never pushes one out between two pages.
@@ -73,7 +75,6 @@ export function VatReturn({
   const review = pages.flatMap((p) => p.toReview);
   // All of them, also those past this page (an older box gives only the page).
   const reviewCount = report.toReviewCount ?? review.length;
-  // Use core's single VAT seam (`standardVatDueDate`) and resolved notice/filer overrides when available.
   const business = deadlinesOn
     ? deadlines.data?.businesses.find((b) => b.administrationId === admin.id)
     : undefined;
@@ -86,8 +87,8 @@ export function VatReturn({
       : vatFiler === 'other'
         ? 'fin.rep.vatDueOther'
         : 'fin.rep.vatDueWhombat';
-  const standardDue = standardVatDueDate(admin, report.period);
-  const dueDay = resolvedVat ? resolvedVat.dueDate : standardDue;
+  // An older box has no deadlines: the standard date by core's rule for today's cadence and filing, as it always had.
+  const dueDay = deadlinesOn ? (resolvedVat?.dueDate ?? null) : standardVatDueDate(admin, report.period);
   const due = dueDay ? fmt.dayShort(dueDay) : null;
   const accounts = answers ? (chart.data?.accounts ?? []) : null;
   return (

@@ -1020,7 +1020,8 @@ describe('Item 13: what applies, who files, by when', () => {
       ),
     ).toMatchObject({
       dueDate: '2026-04-15',
-      standardDueDate: null,
+      // 2025 was a yearly period: its standard date is 31 March by the cadence in force for it; the notice wins.
+      standardDueDate: '2026-03-31',
       noticeDueDate: '2026-04-15',
       dateSource: 'notice',
       reminded: true,

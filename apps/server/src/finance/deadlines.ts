@@ -12,6 +12,7 @@ import type {
   FinanceOverdueInvoice,
   FormKind,
   OfficialFiler,
+  PeriodKey,
   VatFiling,
 } from '@whombat/core';
 import type { FinanceBusinessDeadlines, FinanceDeadlinesResponse } from '@whombat/core/contracts';
@@ -26,18 +27,30 @@ import {
   resolveBusinessDeadlines,
   type StoredDeadlineFacts,
   type StoredDeadlineFilerFacts,
+  type VatHistoryFacts,
+  vatHistoryFrom,
 } from '@whombat/core/finance';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { financeAdministrations, financeDeadlineFilers, financeDeadlines } from '../db/schema/index';
+import {
+  financeAdminChanges,
+  financeAdministrations,
+  financeDeadlineFilers,
+  financeDeadlines,
+} from '../db/schema/index';
 import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
 import { applyReservations, loadItemReservations } from './booking/reservations';
+import { inSnapshot } from './ledger/snapshot';
 import type { AdministrationRow } from './views';
 
 type Reader = Db | Tx;
 
-export function toDeadlineAdminFacts(row: AdministrationRow): DeadlineAdminFacts {
+/** A business's settings as the deadline rules read them, with its dated VAT history when the caller loaded it. */
+export function toDeadlineAdminFacts(
+  row: AdministrationRow,
+  history: VatHistoryFacts = {},
+): DeadlineAdminFacts {
   return {
     id: row.id,
     baseCurrency: row.baseCurrency,
@@ -47,7 +60,43 @@ export function toDeadlineAdminFacts(row: AdministrationRow): DeadlineAdminFacts
     fiscalYearStartMonth: row.fiscalYearStartMonth,
     startDate: row.startDate,
     officialFiler: row.officialFiler,
+    ...history,
   };
+}
+
+/**
+ * The dated `vatPeriod` and `vatFiling` changes of the given businesses (`finance_admin_changes`), so every period's
+ * VAT return is judged by the cadence and filing in force for it, the same way the write command checks it.
+ */
+export async function loadVatHistories(
+  db: Reader,
+  adminIds: readonly string[],
+): Promise<Map<string, Required<VatHistoryFacts>>> {
+  const out = new Map<string, Required<VatHistoryFacts>>();
+  if (adminIds.length === 0) return out;
+  const rows = await db
+    .select({
+      adminId: financeAdminChanges.adminId,
+      version: financeAdminChanges.version,
+      effectiveFrom: financeAdminChanges.effectiveFrom,
+      changed: financeAdminChanges.changed,
+    })
+    .from(financeAdminChanges)
+    .where(
+      and(
+        inArray(financeAdminChanges.adminId, [...adminIds]),
+        sql`(${financeAdminChanges.changed} ? 'vatPeriod' or ${financeAdminChanges.changed} ? 'vatFiling')`,
+      ),
+    )
+    .orderBy(asc(financeAdminChanges.adminId), asc(financeAdminChanges.version));
+  const byAdmin = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const list = byAdmin.get(row.adminId) ?? [];
+    list.push(row);
+    byAdmin.set(row.adminId, list);
+  }
+  for (const id of adminIds) out.set(id, vatHistoryFrom(byAdmin.get(id) ?? []));
+  return out;
 }
 
 export interface LoadedDeadlines extends FinanceDeadlinesResponse {
@@ -55,13 +104,17 @@ export interface LoadedDeadlines extends FinanceDeadlinesResponse {
   admins: AdministrationRow[];
 }
 
-/** Loads and resolves obligations and deadlines for all administrations (or one) in a burrow as of `today`. */
+/**
+ * Loads and resolves obligations and deadlines for all administrations (or one) in a burrow as of `today`. With
+ * `period`, each business's list holds that period's rows only (its standard VAT date or a stored row), read whether
+ * or not the capped list would keep them.
+ */
 export async function loadBusinessDeadlines(
   db: Reader,
   burrowId: string,
   today: FinanceDate,
   administrationId?: string,
-  options: { allowMissing?: boolean } = {},
+  options: { allowMissing?: boolean; period?: PeriodKey } = {},
 ): Promise<LoadedDeadlines> {
   if (!isCalendarDate(today)) throw new RangeError('today is not a day');
   const admins = await db
@@ -78,7 +131,7 @@ export async function loadBusinessDeadlines(
   if (admins.length === 0) return { today, businesses: [], byAdmin: new Map(), admins: [] };
 
   const adminIds = admins.map((a) => a.id);
-  const [deadlineRows, filerRows] = await Promise.all([
+  const [deadlineRows, filerRows, histories] = await Promise.all([
     db
       .select()
       .from(financeDeadlines)
@@ -89,6 +142,7 @@ export async function loadBusinessDeadlines(
       .where(
         and(eq(financeDeadlineFilers.burrowId, burrowId), inArray(financeDeadlineFilers.adminId, adminIds)),
       ),
+    loadVatHistories(db, adminIds),
   ]);
 
   const deadlinesByAdmin = new Map<string, StoredDeadlineFacts[]>();
@@ -116,16 +170,19 @@ export async function loadBusinessDeadlines(
   const byAdmin = new Map<string, { obligations: FinanceObligation[]; deadlines: FinanceDeadlineItem[] }>();
   for (const admin of admins) {
     const resolved = resolveBusinessDeadlines(
-      toDeadlineAdminFacts(admin),
+      toDeadlineAdminFacts(admin, histories.get(admin.id)),
       deadlinesByAdmin.get(admin.id) ?? [],
       filersByAdmin.get(admin.id) ?? [],
       today,
+      options.period ? { alsoVatPeriods: [options.period] } : {},
     );
     byAdmin.set(admin.id, resolved);
     businesses.push({
       administrationId: admin.id,
       obligations: resolved.obligations,
-      deadlines: capDeadlineList(resolved.deadlines),
+      deadlines: options.period
+        ? resolved.deadlines.filter((d) => d.period === options.period)
+        : capDeadlineList(resolved.deadlines),
     });
   }
 
@@ -168,7 +225,11 @@ export function overdueSalesFromOpenItems(
   return out;
 }
 
-/** Loads overdue unpaid sales invoices (open less pending drafts) for the given administrations as of `today`. */
+/**
+ * Loads overdue unpaid sales invoices (open less pending drafts) for the given administrations as of `today`. The
+ * open items and the drafts reserving them are read in one snapshot, so an approval in between never shows a settled
+ * invoice as overdue for a moment.
+ */
 export async function loadOverdueSales(
   db: Reader,
   burrowId: string,
@@ -176,10 +237,12 @@ export async function loadOverdueSales(
   today: FinanceDate,
 ): Promise<FinanceOverdueInvoice[]> {
   if (adminIds.length === 0) return [];
-  const items = await openItems(db, adminIds, { at: today, side: 'receivable' });
-  if (items.length === 0) return [];
-  const reservations = await loadItemReservations(db, burrowId, items);
-  return overdueSalesFromOpenItems(applyReservations(items, reservations), today);
+  return inSnapshot(db, async (snapshot) => {
+    const items = await openItems(snapshot, adminIds, { at: today, side: 'receivable' });
+    if (items.length === 0) return [];
+    const reservations = await loadItemReservations(snapshot, burrowId, items);
+    return overdueSalesFromOpenItems(applyReservations(items, reservations), today);
+  });
 }
 
 export { pickNextDeadline };

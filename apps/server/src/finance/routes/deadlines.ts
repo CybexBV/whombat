@@ -19,6 +19,7 @@ export const financeDeadlineRoutes: RouteDef[] = [
       access.burrow.id,
       dayIn(services.clock(), access.burrow.timeZone),
       query.administrationId,
+      query.period ? { period: query.period } : {},
     );
     return { today: loaded.today, businesses: loaded.businesses };
   }),

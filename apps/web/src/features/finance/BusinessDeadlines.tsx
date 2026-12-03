@@ -20,7 +20,7 @@ import {
   allowedVatPeriods,
   defaultAnnualPeriodFor,
   isAllowedDeadlineYear,
-  vatPeriodChangesFrom,
+  vatHistoryFrom,
   vatPeriodOf,
 } from '@whombat/core/finance';
 import { CalendarClock, Plus } from 'lucide-react';
@@ -51,7 +51,8 @@ export function BusinessDeadlines({
   const setFiler = useFinanceChange(burrow, f.deadlineFilerSet);
   const business = read.data?.businesses.find((b) => b.administrationId === admin.id);
   const currentDay = read.data?.today ?? today();
-  const vatPeriodOptions = allowedVatPeriods(admin, vatPeriodChangesFrom(changes ?? []), currentDay);
+  // The periods of the cadence and filing in force for each, from the business's dated history (as the box checks).
+  const vatPeriodOptions = allowedVatPeriods({ ...admin, ...vatHistoryFrom(changes ?? []) }, currentDay);
 
   return (
     <section className={cx(fin.card, fin.cardGap)} data-finance-deadlines="">
@@ -166,12 +167,7 @@ function ObligationSection({
 }) {
   const { t } = fmt;
   const filerSelectId = useId();
-  const [editing, setEditing] = useState<{
-    period: string;
-    dueDate: string;
-    note: string;
-    periodEditable: boolean;
-  } | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
 
   const isAnnual = obligation.kind === 'ib' || obligation.kind === 'vpb' || obligation.kind === 'kvk';
   const showDates = obligation.applicability === 'applies' || obligation.applicability === 'optional';
@@ -190,15 +186,19 @@ function ObligationSection({
       dueDate: '',
       note: '',
       periodEditable: true,
+      standard: false,
     });
 
-  // Start empty for a standard VAT row so saving unchanged never converts a standard date into a notice date.
+  // Start empty for a standard VAT row so saving unchanged never converts a standard date into a notice date. A row
+  // with a standard date saves with the date left empty: the standard date stays, and its note can be changed or
+  // cleared.
   const openEdit = (d: FinanceDeadlineItem) =>
     setEditing({
       period: d.period,
       dueDate: d.noticeDueDate ?? '',
       note: d.note ?? '',
       periodEditable: false,
+      standard: d.standardDueDate !== null,
     });
 
   const periodLabel = (d: FinanceDeadlineItem) =>
@@ -423,13 +423,13 @@ function ObligationSection({
               onSave={() => {
                 const period = editing.period.trim();
                 const dueDate = editing.dueDate.trim();
-                if (!period || !dueDate) return;
+                if (!period || (!dueDate && !editing.standard)) return;
                 const note = editing.note.trim();
                 onSaveDeadline(
                   {
                     kind: obligation.kind,
                     period,
-                    dueDate,
+                    dueDate: dueDate || null,
                     note: note || null,
                   },
                   () => setEditing(null),
@@ -458,6 +458,15 @@ function ObligationSection({
   );
 }
 
+/** The date being entered or changed: `standard` when the row has a standard date to fall back on. */
+interface Editing {
+  period: string;
+  dueDate: string;
+  note: string;
+  periodEditable: boolean;
+  standard: boolean;
+}
+
 function DeadlineEditor({
   kind,
   isAnnual,
@@ -472,9 +481,9 @@ function DeadlineEditor({
   kind: DeadlineKind;
   isAnnual: boolean;
   vatPeriodOptions: readonly PeriodKey[];
-  editing: { period: string; dueDate: string; note: string; periodEditable: boolean };
+  editing: Editing;
   busy: boolean;
-  onChange: (next: { period: string; dueDate: string; note: string; periodEditable: boolean }) => void;
+  onChange: (next: Editing) => void;
   onSave: () => void;
   onCancel: () => void;
   fmt: FinanceFormat;
@@ -491,7 +500,8 @@ function DeadlineEditor({
     : (isAnnual ? /^\d{4}$/.test(trimmedPeriod) : /^\d{4}(-(0[1-9]|1[0-2]|Q[1-4]))?$/.test(trimmedPeriod)) &&
       isAllowedDeadlineYear(Number(trimmedPeriod.slice(0, 4)));
   const validDate =
-    /^\d{4}-\d{2}-\d{2}$/.test(trimmedDate) && isAllowedDeadlineYear(Number(trimmedDate.slice(0, 4)));
+    (editing.standard && trimmedDate === '') ||
+    (/^\d{4}-\d{2}-\d{2}$/.test(trimmedDate) && isAllowedDeadlineYear(Number(trimmedDate.slice(0, 4))));
   const canSave = validPeriod && validDate && !busy;
 
   return (
