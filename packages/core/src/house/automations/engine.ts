@@ -18,6 +18,7 @@ import {
 import { DeadlineController } from './engine-deadlines.js';
 import { type ActiveRun, executeAutomationStep, type RunFrame } from './engine-executor.js';
 import { recoverInterruptedAction, restorePersistedHelpers } from './engine-recovery.js';
+import { executeSoundAlarmSiren, type SoundAlarmSirenRequest } from './engine-siren.js';
 import {
   ActionContextRegistry,
   capKey,
@@ -85,7 +86,6 @@ import {
   MAX_EXPANDED_STEPS,
   MAX_RECOVERY_REPLAY_AGE_MS,
   MISSED_SCHEDULE_GRACE_MS,
-  SIREN_MAX_RUN_SECONDS,
 } from './model.js';
 
 export * from './engine-types.js';
@@ -371,66 +371,37 @@ export class HouseAutomationEngine {
    * Sounds a configured siren for the house alarm mode through this engine's crash-surviving deadline
    * tracker (strictly capped at `SIREN_MAX_RUN_SECONDS` = 5 minutes per alarm firing).
    */
-  async soundAlarmSiren(req: {
-    deviceId: string;
-    capabilityId: string;
-    durationSeconds?: number;
-    runId?: string;
-  }): Promise<HouseActionOutcome> {
-    const status = this.currentAlarmStatus();
-    if (!status.armed || !status.firing) return 'failed';
-    const now = this.clock.now();
-    const firingStartedAt = this.alarmFiringStartedAt ?? status.firingStartedAt ?? now;
-    const remainingMs = firingStartedAt + SIREN_MAX_RUN_SECONDS * 1000 - now;
-    if (remainingMs <= 0) return 'failed';
-    const raw = req.durationSeconds ?? SIREN_MAX_RUN_SECONDS;
-    const durationSeconds = Math.min(SIREN_MAX_RUN_SECONDS, Math.max(1, Math.trunc(raw)));
-    const runId = req.runId ?? this.nextId('alm');
-    const contextId = this.registerContext(null, null);
-    const created = await this.deadlines.registerBeforeTurnOn({
-      kind: 'siren',
-      deviceId: req.deviceId,
-      capabilityId: req.capabilityId,
-      automationId: null,
-      runId,
-      durationSeconds,
-      maxCapSeconds: SIREN_MAX_RUN_SECONDS,
-      firingStartedAt,
-    });
-    const res = await this.safeExecuteCapability({
-      deviceId: req.deviceId,
-      capabilityId: req.capabilityId,
-      command: { kind: 'turn_on' },
-      context: {
-        contextId,
-        automationId: null,
-        sequenceId: null,
-        runId,
-        revision: 0,
-        stepIndex: 0,
-        deadlineAt: created.deadlineAt,
-        durationSeconds,
+  soundAlarmSiren(req: SoundAlarmSirenRequest): Promise<HouseActionOutcome> {
+    return executeSoundAlarmSiren(
+      {
+        clock: this.clock,
+        deadlines: this.deadlines,
+        capabilities: this.capabilities,
+        soundedSirens: this.soundedSirens,
+        currentAlarmStatus: () => this.currentAlarmStatus(),
+        getAlarmFiringStartedAt: () => this.alarmFiringStartedAt,
+        nextId: (prefix) => this.nextId(prefix),
+        registerContext: (automationId, sequenceId) => this.registerContext(automationId, sequenceId),
+        registerExternalContext: (contextId) =>
+          this.contexts.register(contextId, null, null, this.clock.now()),
+        safeExecuteCapability: (execReq) => this.safeExecuteCapability(execReq),
       },
-    });
-    if (res.sourceContextId) {
-      this.contexts.register(res.sourceContextId, null, null, this.clock.now());
-    }
-    const cap = this.capabilities.get(capKey(req.deviceId, req.capabilityId));
-    if (res.outcome !== 'failed') {
-      this.soundedSirens.add(capKey(req.deviceId, req.capabilityId));
-    }
-    await this.deadlines.reconcileStart(
-      created,
-      res.outcome,
-      Boolean(res.deviceEnforcedTimeLimit || cap?.deviceEnforcesTimeLimit),
+      req,
     );
-    return res.outcome;
   }
 
   /** Immediately switches off every siren capability and clears active siren deadlines. */
   async silenceAlarmSirens(reason: 'alarm_disarmed' | 'alarm_stopped' = 'alarm_disarmed'): Promise<void> {
     this.soundedSirens.clear();
     await this.deadlines.shutOffAllSirens(reason, this.capabilities);
+  }
+
+  /** Drops the deadlines of sirens that left the house with their source; nothing can switch them any more. */
+  async forgetSirenDeadlines(sirens: readonly { deviceId: string; capabilityId: string }[]): Promise<void> {
+    for (const s of sirens) {
+      this.soundedSirens.delete(capKey(s.deviceId, s.capabilityId));
+      await this.deadlines.clearIfActive(s.deviceId, s.capabilityId, 'removed');
+    }
   }
 
   setServerConnected(connected: boolean): void {

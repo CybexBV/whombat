@@ -103,7 +103,9 @@ export type HouseDeadlineClearReason =
   | 'alarm_stopped'
   | 'device_enforced'
   | 'failed_start'
-  | 'replaced';
+  | 'replaced'
+  /** The device left the house (its source was removed): nothing can switch it any more. */
+  | 'removed';
 
 export interface HouseAutomationPendingAction {
   runId: string;
