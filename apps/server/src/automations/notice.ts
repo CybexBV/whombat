@@ -54,6 +54,7 @@ export async function postRunNotice(
   // run's page behind a link for whoever wants the steps (no run number, no bare address).
   const reason = error ? ` ${clipWords(error.replace(/\s+/g, ' ').trim(), 240)}` : '';
   // In a channel everyone reads it and the owner hears only what mentions them: it names and mentions the publisher.
+  // A failure notice also mentions the publisher in any room so a room set to Mentions still tells them.
   const owner = conversation.kind === 'channel' ? `@${shortName(who.publisher)}` : null;
   const head =
     status === 'needs_review'
@@ -63,7 +64,7 @@ export async function postRunNotice(
     conversation,
     text: `${head}${reason} [See what happened](${automationRunUrl(ctx, run.number)})`,
     threadRootId: run.threadRootId,
-    mentions: owner ? [who.publisher.id] : [],
+    mentions: owner || status === 'failed' ? [who.publisher.id] : [],
     dispatch: false,
     outsidersRun: outsidersRun(run.trigger),
   });
