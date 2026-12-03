@@ -16,7 +16,7 @@ import {
   HouseSourceId,
   PrincipalId,
 } from '../ids.js';
-import { Timestamp } from './common.js';
+import { Cursor, Timestamp } from './common.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Permissions & Viewer
@@ -647,6 +647,8 @@ export type HouseRoomDetail = z.infer<typeof HouseRoomDetail>;
 export const HouseDeviceDetail = z.object({
   device: ProjectedHouseDevice,
   allReadings: z.array(ProjectedHouseCapability),
+  totalReadings: z.number().int().min(0),
+  nextCursor: Cursor.nullable(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseDeviceDetail = z.infer<typeof HouseDeviceDetail>;

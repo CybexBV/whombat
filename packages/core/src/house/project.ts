@@ -385,7 +385,7 @@ function computeInsideTemp(
   let stale = false;
   for (const capId of snapshot.insideSensorIds) {
     const cap = visibleCapsById.get(capId);
-    if (!cap || !cap.available) continue;
+    if (!cap?.available) continue;
     const val =
       typeof cap.state.value === 'number'
         ? cap.state.value
@@ -639,11 +639,12 @@ export function projectRoom(
   };
 }
 
-/** Projects a single device with all readings the viewer may see ("More detail"), or null if invisible. */
+/** Projects a single device with its readings ("More detail"), paged so huge devices stay under the session limit. */
 export function projectDeviceDetail(
   snapshot: HouseSnapshot,
   deviceId: string,
   viewer: HouseViewer,
+  page: { offset?: number; limit?: number } = {},
 ): HouseDeviceDetail | null {
   if (!viewerHasHouse(viewer)) return null;
   const raw = snapshot.devices.find((d) => d.id === deviceId);
@@ -657,9 +658,17 @@ export function projectDeviceDetail(
   });
   if (!projected) return null;
 
+  const totalReadings = projected.allCapabilities.length;
+  const offset = Math.max(0, page.offset ?? 0);
+  const limit = Math.max(1, page.limit ?? 60);
+  const slice = projected.allCapabilities.slice(offset, offset + limit);
+  const nextCursor = offset + slice.length < totalReadings ? String(offset + slice.length) : null;
+
   return {
     device: projected.device,
-    allReadings: projected.allCapabilities,
+    allReadings: slice,
+    totalReadings,
+    nextCursor,
     sourcesNotAnswering: snapshot.sourcesNotAnswering,
   };
 }

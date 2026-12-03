@@ -38,6 +38,7 @@ import {
   FIND_MY_MINOR,
   FIND_MY_TIMELINE_MINOR,
   HELPDESK_MINOR,
+  HOUSE_MINOR,
   IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
@@ -118,7 +119,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_GUARDS_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_MINOR });
+    expect(HOUSE_MINOR).toBe(37);
     expect(FINANCE_GUARDS_MINOR).toBe(36);
     expect(FINANCE_MAIL_TRIAL_MINOR).toBe(35);
     expect(FINANCE_FILES_MINOR).toBe(32);

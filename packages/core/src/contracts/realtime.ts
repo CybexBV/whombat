@@ -19,6 +19,14 @@ import { HANDOFFS_MAX, Handoff } from '../domain/handoff.js';
 import { HomePart } from '../domain/home.js';
 import { HostAlert, HostGuestState, HostServer } from '../domain/hosts.js';
 import { HostInstallState, HostRepointState } from '../domain/hosts-enroll.js';
+import {
+  HouseDoorSummary,
+  HouseRoomDetail,
+  HouseRoomSummary,
+  HouseSourceNotAnswering,
+  HouseSummaryLine,
+  HouseTechnicalDevice,
+} from '../domain/house.js';
 import { Message } from '../domain/message.js';
 import { Plan } from '../domain/plan.js';
 import { Agent, Person, Principal } from '../domain/principal.js';
@@ -49,14 +57,14 @@ import { InboxItem } from './notifications.js';
  * `hosts` (0.80, CT-339): a burrow's server events (`hosts.*`), on their own topic so the frequent updates reach only
  * clients that show servers.
  */
-export const TOPIC_KINDS = ['burrow', 'conv', 'run', 'me', 'canvas', 'hosts'] as const;
+export const TOPIC_KINDS = ['burrow', 'conv', 'run', 'me', 'canvas', 'hosts', 'house'] as const;
 export type TopicKind = (typeof TOPIC_KINDS)[number];
 
 /**
  * `burrow:<burrowId>`, `conv:<conversationId>`, `run:<runId>`, `me:<principalId>`, `canvas:<canvasId>`,
- * `hosts:<burrowId>`.
+ * `hosts:<burrowId>`, `house:<burrowId>`.
  */
-export const Topic = z.string().regex(/^(burrow|conv|run|me|canvas|hosts):[A-Za-z0-9_-]{1,80}$/);
+export const Topic = z.string().regex(/^(burrow|conv|run|me|canvas|hosts|house):[A-Za-z0-9_-]{1,80}$/);
 export type Topic = z.infer<typeof Topic>;
 
 export const topics = {
@@ -66,10 +74,11 @@ export const topics = {
   me: (principalId: string) => `me:${principalId}`,
   canvas: (canvasId: string) => `canvas:${canvasId}`,
   hosts: (burrowId: string) => `hosts:${burrowId}`,
+  house: (burrowId: string) => `house:${burrowId}`,
 } as const;
 
 export function parseTopic(topic: string): { kind: TopicKind; id: string } | null {
-  const m = /^(burrow|conv|run|me|canvas|hosts):([A-Za-z0-9_-]{1,80})$/.exec(topic);
+  const m = /^(burrow|conv|run|me|canvas|hosts|house):([A-Za-z0-9_-]{1,80})$/.exec(topic);
   return m ? { kind: m[1] as TopicKind, id: m[2] as string } : null;
 }
 
@@ -317,6 +326,26 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     administrationId: FinanceAdministrationId.nullable(),
     areas: z.array(FinanceChangeArea).max(FINANCE_CHANGE_AREAS.length),
   }),
+  /**
+   * Short-lived live house frame projected per session at send time (session minor 37; topic `house`). Never stored
+   * in the session event log: carries room summaries and the session's watched room, throttled to about once a second.
+   */
+  ev('house.update', {
+    revision: z.number().int().min(1),
+    summary: HouseSummaryLine,
+    rooms: z.array(HouseRoomSummary),
+    watchedRoom: HouseRoomDetail.nullable(),
+    doors: z.array(HouseDoorSummary).nullable(),
+    technical: z.array(HouseTechnicalDevice).nullable(),
+    sourcesNotAnswering: z.array(HouseSourceNotAnswering),
+  }),
+  /**
+   * Short-lived house reset frame when house structure changes (session minor 37; topic `house`). Clients re-read
+   * `house.status` and `house.overview`.
+   */
+  ev('house.reset', {
+    revision: z.number().int().min(1),
+  }),
 ]);
 export type RealtimeEvent = z.infer<typeof RealtimeEvent>;
 export type RealtimeEventType = RealtimeEvent['type'];
@@ -379,6 +408,8 @@ export const REALTIME_EVENT_TOPICS: Record<RealtimeEventType, readonly TopicKind
   'channels.changed': ['me'],
   'channel.settled': ['conv'],
   'finance.changed': ['me'],
+  'house.update': ['house'],
+  'house.reset': ['house'],
 };
 
 /** How long a typing / thinking indicator lives without a refresh. */

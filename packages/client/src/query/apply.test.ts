@@ -1863,6 +1863,141 @@ cases.push(
       expect(get<{ run: AutomationRun }>(qc, k.automationRun).run.status).toBe('succeeded');
     },
   },
+  {
+    type: 'house.update',
+    name: 'patches house overview room summaries and watched room in place',
+    seed: (qc) => {
+      qc.setQueryData(endpointKey(api.house.overview, { params: B }), {
+        houseId: 'hse_1',
+        name: 'Thuis',
+        revision: 1,
+        summary: {
+          lightsOn: 0,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        forYou: [],
+        groups: [
+          {
+            id: 'hgp_1',
+            name: 'Beneden',
+            position: 0,
+            rooms: [
+              {
+                id: 'hrm_keuken',
+                groupId: 'hgp_1',
+                name: 'Keuken',
+                icon: null,
+                position: 0,
+                lightsOn: 0,
+                lightsTotal: 2,
+                temperature: 20,
+                tempUnit: 'C',
+                humidity: null,
+                deviceCount: 1,
+                stale: false,
+              },
+            ],
+          },
+        ],
+        doors: [],
+        technical: [],
+        sourcesNotAnswering: [],
+      });
+    },
+    events: [
+      [
+        {
+          type: 'house.update',
+          revision: 1,
+          summary: {
+            lightsOn: 1,
+            lightsTotal: 2,
+            insideTemp: { value: 20.5, unit: 'C', stale: false },
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [
+            {
+              id: 'hrm_keuken',
+              groupId: 'hgp_1',
+              name: 'Keuken',
+              icon: null,
+              position: 0,
+              lightsOn: 1,
+              lightsTotal: 2,
+              temperature: 20.5,
+              tempUnit: 'C',
+              humidity: null,
+              deviceCount: 1,
+              stale: false,
+            },
+          ],
+          watchedRoom: null,
+          doors: [],
+          technical: [],
+          sourcesNotAnswering: [],
+        },
+        1,
+      ],
+      [
+        {
+          type: 'house.update',
+          revision: 1,
+          summary: {
+            lightsOn: 2,
+            lightsTotal: 2,
+            insideTemp: { value: 21, unit: 'C', stale: false },
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [
+            {
+              id: 'hrm_keuken',
+              groupId: 'hgp_1',
+              name: 'Keuken',
+              icon: null,
+              position: 0,
+              lightsOn: 2,
+              lightsTotal: 2,
+              temperature: 21,
+              tempUnit: 'C',
+              humidity: null,
+              deviceCount: 1,
+              stale: false,
+            },
+          ],
+          watchedRoom: null,
+          doors: [],
+          technical: [],
+          sourcesNotAnswering: [],
+        },
+        2,
+      ],
+    ],
+    check: (qc) => {
+      const overview = qc.getQueryData<{ summary: { lightsOn: number } }>(
+        endpointKey(api.house.overview, { params: B }),
+      );
+      expect(overview?.summary.lightsOn).toBe(2);
+    },
+  },
+  {
+    type: 'house.reset',
+    name: 'invalidates house queries when the house changes',
+    seed: (qc) => {
+      qc.setQueryData(endpointKey(api.house.status, { params: B }), { exists: false });
+    },
+    events: [[{ type: 'house.reset', revision: 2 }, 1]],
+    check: (qc) => {
+      expect(qc.getQueryState(endpointKey(api.house.status, { params: B }))?.isInvalidated).toBe(true);
+    },
+  },
 );
 
 function run_(c: Case, steps: Step[]) {

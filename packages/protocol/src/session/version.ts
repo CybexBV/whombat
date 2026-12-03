@@ -130,9 +130,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * an app uses only on a box at minor 33 or later (Whombat finance.md); minor 34 is a private invoice: the dossier action
  * `private` and a dossier's `private`, which an app offers only on a box at minor 34 or later (Whombat finance.md); minor
  * 35 is a test run of a mailbox for Finance (`finance.mailSourcesTrial`, `finance.mailSourcesTrialGet`,
- * `finance.mailSourcesTrialStop`), which an app offers only on a box at minor 35 or later (Whombat finance.md).
+ * `finance.mailSourcesTrialStop`), which an app offers only on a box at minor 35 or later (Whombat finance.md); minor
+ * 36 guards Finance's bank-line drafts (`FINANCE_GUARDS_MINOR`); minor 37 is Whombat House for the owner (`house.*`
+ * ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 37 get no House).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 36 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 37 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -192,6 +194,13 @@ export const FINANCE_MAIL_TRIAL_MINOR = 35;
  * are left out and the web sends no flag.
  */
 export const FINANCE_GUARDS_MINOR = 36;
+
+/**
+ * Session protocol minor (major 5) with Whombat House for the owner (`house.*` API ops, `house.watch`, and the
+ * ephemeral `house` realtime topic). Older apps below this minor receive no House and keep the Home Assistant
+ * connection page's Controls.
+ */
+export const HOUSE_MINOR = 37;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
