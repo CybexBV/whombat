@@ -50,6 +50,7 @@ import {
   CHANNEL_ACCESS_MINOR,
   EXPOSURE_MINOR,
   FINANCE_ADDRESS_MINOR,
+  FINANCE_ANSWERS_MINOR,
   FINANCE_FILES_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
@@ -104,7 +105,8 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_FORMS_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ANSWERS_MINOR });
+    expect(FINANCE_ANSWERS_MINOR).toBe(40);
     expect(FINANCE_FORMS_MINOR).toBe(39);
     expect(FINANCE_NUMBERLESS_MINOR).toBe(38);
     expect(FINANCE_PAYS_ITEM_MINOR).toBe(37);

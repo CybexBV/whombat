@@ -1224,6 +1224,7 @@ export async function applyBankChunk(
                 transactionCount: l.transactionCount ?? null,
                 lineHash,
                 status: 'new' as const,
+                waitingSince: ctx.now,
                 createdAt: ctx.now,
                 // Lines before the business's first day or in a closed month are skipped by matching and marked
                 // looked-at on arrival so they never fill the catch-up queue.

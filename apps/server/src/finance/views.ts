@@ -20,6 +20,7 @@ import type {
   VatFiling,
 } from '@whombat/core';
 import {
+  FINANCE_ANSWERS_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
@@ -48,6 +49,10 @@ export type EntryRow = typeof financeEntries.$inferSelect;
 export const readsFinanceForms = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_FORMS_MINOR;
 
+/** Whether a session at `minor` reads release C1's quick answers, accountant report, waiting reminder and look reasons. */
+export const readsFinanceAnswers = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
+
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
   'vat_no_returns',
@@ -58,6 +63,27 @@ const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'transfer_other_leg_booked',
 ]);
 
+const RELEASE_C1_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
+  'document_unbooked',
+  'invoice_booked_use_pays',
+  'vat_not_eur',
+  'vat_no_returns_answer',
+  'vat_period_before_start',
+  'vat_incomplete',
+  'vat_already_paid',
+  'vat_amount_differs',
+  'current_account_limit',
+  'payroll_exceeds_balance',
+  'payroll_another_draft_first',
+  'payroll_period_paid',
+  'payroll_period_exceeds',
+]);
+
+const RELEASE_C1_READY_NOTES: ReadonlySet<DraftReadyNote['code']> = new Set([
+  'current_account_balance',
+  'incoming_not_counted_vat',
+]);
+
 /** Filters `DraftLookReason` items down to what a caller's session minor knows. */
 export function filterLookReasonsForMinor(
   reasons: readonly DraftLookReason[],
@@ -66,13 +92,25 @@ export function filterLookReasonsForMinor(
   const knowsNumberless = protocolMinor === undefined || protocolMinor >= FINANCE_NUMBERLESS_MINOR;
   const knowsForms = readsFinanceForms(protocolMinor);
   const knowsPaysItem = readsFinancePaysItem(protocolMinor);
-  if (knowsPaysItem && knowsNumberless && knowsForms) return [...reasons];
+  const knowsAnswers = readsFinanceAnswers(protocolMinor);
+  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers) return [...reasons];
   return reasons.filter((r) => {
     if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) return false;
     if (!knowsNumberless && r.code === 'pending_twin') return false;
     if (!knowsForms && RELEASE_B_LOOK_REASONS.has(r.code)) return false;
+    if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) return false;
     return true;
   });
+}
+
+/** Filters `DraftReadyNote` items down to what a caller's session minor knows. */
+export function filterReadyNotesForMinor(
+  notes: readonly DraftReadyNote[],
+  protocolMinor?: number,
+): DraftReadyNote[] {
+  if (!readsFinancePaysItem(protocolMinor)) return [];
+  if (readsFinanceAnswers(protocolMinor)) return [...notes];
+  return notes.filter((n) => !RELEASE_C1_READY_NOTES.has(n.code));
 }
 
 export function toFinanceAdministration(
@@ -193,10 +231,9 @@ export function toFinanceProposal(
   look?: ProposalLookFields,
 ): FinanceProposal {
   const guards = readsFinanceGuards(protocolMinor);
-  const paysItem = readsFinancePaysItem(protocolMinor);
   const lookReasons = look ? filterLookReasonsForMinor(look.reasons, protocolMinor) : undefined;
-  const readyNotes =
-    paysItem && look?.readyNotes && look.readyNotes.length > 0 ? [...look.readyNotes] : undefined;
+  const filteredReadyNotes = look?.readyNotes ? filterReadyNotesForMinor(look.readyNotes, protocolMinor) : [];
+  const readyNotes = filteredReadyNotes.length > 0 ? filteredReadyNotes : undefined;
   return {
     id: row.id,
     administrationId: row.adminId,

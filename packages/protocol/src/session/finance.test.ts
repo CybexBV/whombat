@@ -8,6 +8,7 @@ import { OPERATION_SAFETY, type OperationSafety } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, EXPORT_READ_OPS, SECRET_API_OPS } from './operations.js';
 import {
   FINANCE_ADDRESS_MINOR,
+  FINANCE_ANSWERS_MINOR,
   FINANCE_FILES_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
@@ -41,7 +42,8 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_GUARDS_MINOR).toBe(36);
     expect(FINANCE_PAYS_ITEM_MINOR).toBe(37);
     expect(FINANCE_NUMBERLESS_MINOR).toBe(38);
-    expect(FINANCE_FORMS_MINOR).toBe(SESSION_PROTOCOL.minor);
+    expect(FINANCE_FORMS_MINOR).toBe(39);
+    expect(FINANCE_ANSWERS_MINOR).toBe(SESSION_PROTOCOL.minor);
   });
 
   it('keeps every change out of receipts and never resends one by itself', () => {

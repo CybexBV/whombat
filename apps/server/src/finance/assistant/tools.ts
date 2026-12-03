@@ -19,7 +19,7 @@ import {
   type McpToolOutput,
   type VatFiling,
 } from '@whombat/core';
-import { templateForForm } from '@whombat/core/finance';
+import { periodRange, templateForForm } from '@whombat/core/finance';
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { CommandDef, CommitOptions, CommitResult } from '../../commit/types';
@@ -62,6 +62,7 @@ import {
   listPeriods,
   openItemsOf,
 } from '../reads';
+import { accountantReport } from '../reports/accountant';
 import { fiscalYearStart, trialBalance } from '../reports/balances';
 import {
   compareFigures,
@@ -361,6 +362,13 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
         }
       }
       return { report: 'comparison', comparison: comparisonView(admin.id, period, figures, stored) };
+    }
+    case 'accountant': {
+      const span = input.period ? periodRange(input.period) : { from, to };
+      return {
+        report: 'accountant',
+        accountant: await accountantReport(db, ctx.burrowId, admin, span.from, span.to, day),
+      };
     }
   }
 }

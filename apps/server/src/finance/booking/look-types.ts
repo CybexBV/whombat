@@ -14,6 +14,7 @@ import type { OwnTransferSnapshot } from '../bank/own-transfers';
 import type { ProposalRow } from '../views';
 import type { AnswerChartAccount } from './answers';
 import type { CreditItem } from './facts';
+import type { AnswerLookSnapshot } from './look-answers';
 import type { ItemSide, ReservationResult } from './reservations';
 import type { SettledItemFacts } from './settled';
 
@@ -152,6 +153,8 @@ export interface LookSnapshot {
   referenceVat5g?: ReadonlySet<string> | undefined;
   /** Own-transfer live matching state (Direction 1 and Direction 2). */
   ownTransfers?: OwnTransferSnapshot | undefined;
+  /** Quick-answer and document-rule live `look` snapshot (release C1). */
+  answerLook?: AnswerLookSnapshot | undefined;
   bankLines: ReadonlyMap<string, LookBankLine>;
   bankAccounts: ReadonlyMap<string, LookBankAccount>;
   /** Normalized IBAN -> own bank account, per `adminId`. */

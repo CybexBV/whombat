@@ -10,8 +10,15 @@
  * or in none), a ledger is read page after page to its end, the VAT return holds every line it waits on, and a file
  * with more lines than one file holds is refused (`too_large`) rather than cut off.
  */
-import { type PeriodKey, toCsv, type VatFiling } from '@whombat/core';
-import { currencyExponent, isDossierItemRef, minorToDecimal, profitAndLoss } from '@whombat/core/finance';
+import { type AccountantReportItem, type PeriodKey, toCsv, type VatFiling } from '@whombat/core';
+import {
+  currencyExponent,
+  formatFiscalYearLabel,
+  isDossierItemRef,
+  minorToDecimal,
+  periodRange,
+  profitAndLoss,
+} from '@whombat/core/finance';
 import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines } from '../../db/schema/index';
@@ -19,6 +26,7 @@ import { badRequest, notFound } from '../../lib/errors';
 import { openItems } from '../booking/facts';
 import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
+import { accountantReport } from './accountant';
 import { generalLedger, inSnapshot, type LedgerPage, trialBalance } from './balances';
 import { compareFigures, comparisonView, storedDifferences } from './comparison';
 import { vatReturnWhole } from './vat';
@@ -30,7 +38,8 @@ export type FinanceCsvReport =
   | 'trial_balance'
   | 'open_items'
   | 'vat'
-  | 'comparison';
+  | 'comparison'
+  | 'accountant';
 
 export interface CsvQuery {
   report: FinanceCsvReport;
@@ -403,6 +412,347 @@ async function csvOf(
       name = `comparison-${period}`;
       break;
     }
+    case 'accountant': {
+      const range = query.period ? periodRange(query.period) : { from, to };
+      const rep = await accountantReport(
+        db,
+        administration.burrowId,
+        administration,
+        range.from,
+        range.to,
+        today,
+      );
+      const header: Cell[] = [
+        'section',
+        'date',
+        'entry',
+        'account',
+        'period',
+        'debit',
+        'credit',
+        'amount',
+        'reference',
+        'description',
+        'note',
+      ];
+      const noteRows: Cell[][] = [];
+      if (rep.suspenseZeroHint) {
+        noteRows.push([
+          'note',
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          'Suspense is zero: check that these lines are cleared.',
+        ]);
+      }
+      if (rep.suspensePairedByAmount) {
+        noteRows.push([
+          'note',
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          'Cleared suspense lines are paired by amount.',
+        ]);
+      }
+      if (rep.korTurnoverNote) {
+        noteRows.push([
+          'note',
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+        ]);
+      }
+      rows = [header, ...noteRows, ...rep.items.map((item) => accountantItemCsvRow(item, money))];
+      name = `for-your-accountant-${range.from}_${range.to}`;
+      break;
+    }
   }
   return { csv: toCsv(rows), fileName: `finance-${name}.csv` };
+}
+
+function accountantItemCsvRow(
+  item: AccountantReportItem,
+  money: (n: number | null) => string | null,
+): Cell[] {
+  switch (item.kind) {
+    case 'suspense_open':
+      return [
+        'open suspense',
+        item.entryDate,
+        item.entryNumber,
+        `${item.accountCode} ${item.accountName}`,
+        null,
+        money(item.debit),
+        money(item.credit),
+        null,
+        null,
+        item.description,
+        item.isFallback ? 'Fallback suspense line' : 'Waiting for your accountant or for you',
+      ];
+    case 'suspense_unpaired_memorial':
+      return [
+        'unpaired clearing memorial',
+        item.entryDate,
+        item.entryNumber,
+        `${item.accountCode} ${item.accountName}`,
+        null,
+        money(item.debit),
+        money(item.credit),
+        null,
+        null,
+        item.description,
+        'This booking of your accountant clears a payment that isn’t on suspense: check it.',
+      ];
+    case 'answer_fits_document':
+      return [
+        item.isBankFee ? 'bank fee fits invoice' : 'answer fits invoice',
+        item.entryDate,
+        item.entryNumber,
+        null,
+        null,
+        null,
+        null,
+        money(item.amount),
+        item.invoiceNumber,
+        item.description,
+        'Reverse the answer, then Pays an invoice.',
+      ];
+    case 'tax_answer':
+      return [
+        item.tax === 'vat' ? 'vat' : 'corporate tax (vpb)',
+        item.entryDate,
+        item.entryNumber,
+        `${item.accountCode} ${item.accountName}`,
+        item.tax === 'vat' ? item.vatPeriod : item.fiscalYear ? formatFiscalYearLabel(item.fiscalYear) : null,
+        money(item.debit),
+        money(item.credit),
+        null,
+        item.maskedReference,
+        item.description,
+        null,
+      ];
+    case 'current_account':
+      return [
+        'current account',
+        item.entryDate,
+        item.entryNumber,
+        `${item.accountCode} ${item.accountName}`,
+        null,
+        money(item.debit),
+        money(item.credit),
+        null,
+        null,
+        item.description,
+        null,
+      ];
+    case 'private_movement':
+      return [
+        item.direction === 'to_you' ? 'private withdrawal' : 'private deposit',
+        item.entryDate,
+        item.entryNumber,
+        `${item.accountCode} ${item.accountName}`,
+        null,
+        money(item.debit),
+        money(item.credit),
+        null,
+        null,
+        item.description,
+        null,
+      ];
+    case 'payroll_answer':
+      return [
+        `payroll (${item.part})`,
+        item.entryDate,
+        item.entryNumber,
+        `${item.accountCode} ${item.accountName}`,
+        item.period,
+        money(item.debit),
+        money(item.credit),
+        null,
+        item.maskedReference,
+        item.description,
+        null,
+      ];
+    case 'payroll_debit_balance':
+      return [
+        'payroll payable debit balance',
+        item.monthEnd,
+        null,
+        `${item.accountCode} ${item.accountName}`,
+        null,
+        null,
+        null,
+        money(item.balance),
+        null,
+        item.part,
+        'Paid more than the payroll runs booked.',
+      ];
+    case 'tax_debit_balance':
+      return [
+        item.tax === 'vat' ? 'vat debit balance' : 'vpb debit balance',
+        item.asOf,
+        null,
+        item.accountCodes.join(', '),
+        null,
+        null,
+        null,
+        money(item.balance),
+        null,
+        null,
+        'Paid ahead or a refund to come: your accountant settles it.',
+      ];
+    case 'left_behind_balance':
+      return [
+        item.reason === 'role_moved' ? 'left-behind balance' : 'bv account on eenmanszaak',
+        item.asOf,
+        null,
+        `${item.accountCode} ${item.accountName}`,
+        null,
+        null,
+        null,
+        money(item.balance),
+        null,
+        null,
+        item.reason === 'role_moved'
+          ? `Role ${item.role ?? ''} moved off this account with a balance left behind.`
+          : 'BV chart account still holds a balance or posting on an eenmanszaak.',
+      ];
+    case 'transit_unpaired':
+      return [
+        'unpaired own transfer',
+        item.entryDate,
+        item.entryNumber,
+        null,
+        null,
+        null,
+        null,
+        money(item.amount),
+        item.iban,
+        item.description ?? item.bankAccountName,
+        item.grouped
+          ? `${item.legCount} legs without a partner`
+          : 'Transfer leg older than 5 days without partner.',
+      ];
+    case 'transit_non_bank':
+      return [
+        'non-bank transit entry',
+        item.entryDate,
+        item.entryNumber,
+        `${item.accountCode} ${item.accountName}`,
+        null,
+        money(item.debit),
+        money(item.credit),
+        null,
+        null,
+        item.description,
+        'Transit amount not made by a bank line.',
+      ];
+    case 'ignored_own_uncovered':
+      return [
+        'uncovered ignored own transfer',
+        item.bookingDate,
+        null,
+        null,
+        null,
+        null,
+        null,
+        money(item.amount),
+        null,
+        item.description,
+        `Set aside, but no booking on ${item.otherAccountName} covers it: restore it.`,
+      ];
+    case 'lookalike_documents':
+      return [
+        item.pairKind === 'numberless_pair' ? 'look-alike numberless documents' : 'look-alike documents',
+        item.dateA,
+        null,
+        null,
+        null,
+        null,
+        null,
+        money(item.amount),
+        item.invoiceNumber,
+        item.counterpartyName,
+        `Dossiers ${item.dossierAId} and ${item.dossierBId} (${item.dateA ?? ''} / ${item.dateB ?? ''}).`,
+      ];
+    case 'open_item_anomaly':
+      return [
+        `open item (${item.anomaly})`,
+        item.entryDate,
+        null,
+        null,
+        null,
+        null,
+        null,
+        money(item.open),
+        item.invoiceNumber ?? item.itemRef,
+        item.counterpartyName,
+        item.anomaly === 'unpaid_receipt'
+          ? 'Receipt without a payment older than a month.'
+          : item.anomaly === 'wrong_way'
+            ? 'Item open the wrong way older than a month.'
+            : 'Payment with no live document older than a month.',
+      ];
+    case 'statement_gap':
+      return [
+        'statement balance gap',
+        item.fromDate,
+        null,
+        item.bankAccountName,
+        null,
+        null,
+        null,
+        money(item.gap),
+        null,
+        `After ${item.after}`,
+        'Statement opening balance differs from the previous closing balance.',
+      ];
+    case 'closed_month_new_line':
+      return [
+        'unbooked line in closed month',
+        item.bookingDate,
+        null,
+        null,
+        null,
+        null,
+        null,
+        money(item.amount),
+        null,
+        item.description,
+        'Not booked, month closed: reopen the month to answer it.',
+      ];
+    case 'foreign_new_line':
+      return [
+        'unbooked foreign-currency line',
+        item.bookingDate,
+        null,
+        null,
+        null,
+        null,
+        null,
+        money(item.amount),
+        item.currency,
+        item.description,
+        'Not booked, in another currency: book it with its rate.',
+      ];
+  }
 }

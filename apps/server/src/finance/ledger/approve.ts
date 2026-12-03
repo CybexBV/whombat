@@ -23,6 +23,7 @@ import {
 import { ApiError, conflict, notFound } from '../../lib/errors';
 import { otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
 import { answerDraftStillFits, isChartBoundAnswerDraft } from '../booking/answers';
+import { checkPayrollBoundForApproval } from '../booking/answers-payroll';
 import { isManualHandWork } from '../booking/drafts';
 import { creditItem } from '../booking/facts';
 import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
@@ -272,6 +273,7 @@ export async function checkDraftFits(
       throw financeError('draft_outdated', OUTDATED);
     }
   }
+  await checkPayrollBoundForApproval(db, row);
 }
 
 /**

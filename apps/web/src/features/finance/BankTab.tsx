@@ -31,7 +31,9 @@ import {
   type FinanceProposal,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
 import {
+  FINANCE_ANSWERS_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
@@ -43,6 +45,7 @@ import { useState } from 'react';
 import type { z } from 'zod';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { BankAnswerModal } from './BankAnswerModal';
 import { EditDraft } from './EditDraft';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { bankLineNoteText, draftOriginSubtitle, lookReasonText, readyNoteText } from './lookWords';
@@ -83,6 +86,7 @@ export function BankTab({
   const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
   const paysItemOn = protocolAtLeast(protocol, FINANCE_PAYS_ITEM_MINOR);
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
+  const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   const { words: agentWords } = useTheAgent(burrow);
   const todo = useFinanceTodo(
     todoOn ? { params: { burrow }, query: { ...scope, group: 'look', limit: FINANCE_LIST_MAX } } : null,
@@ -105,6 +109,7 @@ export function BankTab({
     guardsOn,
     paysItemOn,
     formsOn,
+    answersOn,
     assistant: agentWords.name,
     fmt,
   };
@@ -195,6 +200,7 @@ type RowProps = {
   guardsOn: boolean;
   paysItemOn: boolean;
   formsOn: boolean;
+  answersOn: boolean;
   assistant: string;
   fmt: FinanceFormat;
 };
@@ -208,6 +214,7 @@ function BankRows({
   guardsOn,
   paysItemOn,
   formsOn,
+  answersOn,
   assistant,
   fmt,
   pages,
@@ -217,22 +224,27 @@ function BankRows({
     <>
       {pages
         .flatMap((page) => page.lines)
-        .map((l) => (
-          <BankRow
-            key={l.id}
-            burrow={burrow}
-            line={l}
-            proposal={l.proposalId ? (proposalById.get(l.proposalId) ?? null) : null}
-            invoice={invoiceOf.get(l.id) ?? null}
-            business={adminName(l.administrationId)}
-            currency={admins.find((a) => a.id === l.administrationId)?.baseCurrency}
-            guardsOn={guardsOn}
-            paysItemOn={paysItemOn}
-            formsOn={formsOn}
-            assistant={assistant}
-            fmt={fmt}
-          />
-        ))}
+        .map((l) => {
+          const adminRow = admins.find((a) => a.id === l.administrationId);
+          return (
+            <BankRow
+              key={l.id}
+              burrow={burrow}
+              line={l}
+              proposal={l.proposalId ? (proposalById.get(l.proposalId) ?? null) : null}
+              invoice={invoiceOf.get(l.id) ?? null}
+              business={adminName(l.administrationId)}
+              currency={adminRow?.baseCurrency}
+              officialFiler={adminRow?.officialFiler ?? 'accountant'}
+              guardsOn={guardsOn}
+              paysItemOn={paysItemOn}
+              formsOn={formsOn}
+              answersOn={answersOn}
+              assistant={assistant}
+              fmt={fmt}
+            />
+          );
+        })}
     </>
   );
 }
@@ -334,9 +346,11 @@ function BankRow({
   invoice,
   business,
   currency,
+  officialFiler,
   guardsOn,
   paysItemOn,
   formsOn,
+  answersOn,
   assistant,
   fmt,
 }: {
@@ -348,14 +362,17 @@ function BankRow({
   business: string;
   /** The business's own currency, which a booking's amounts are in. */
   currency: string | undefined;
+  officialFiler: FinanceAdministration['officialFiler'];
   guardsOn: boolean;
   paysItemOn: boolean;
   formsOn: boolean;
+  answersOn: boolean;
   assistant: string;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
+  const wordFmt = { money: fmt.money, period: fmt.period };
   const act = useFinanceChange(burrow, api.finance.bankAct);
   const bankAnswer = useFinanceChange(burrow, api.finance.bankAnswer);
   const approve = useApproveProposal(burrow);
@@ -363,6 +380,7 @@ function BankRow({
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState<FinanceProposal | null>(null);
   const [paying, setPaying] = useState(false);
+  const [answering, setAnswering] = useState(false);
   const ignored = line.status === 'ignored';
   const refused = proposal?.refuses === true;
   const ready = !!proposal && proposal.status === 'draft' && proposal.problems.length === 0 && !refused;
@@ -373,7 +391,8 @@ function BankRow({
     proposal.version === 1 &&
     proposal.origin?.kind === 'fallback';
   const lookReasons = proposal?.status === 'draft' ? (proposal.lookReasons ?? []) : [];
-  const readyNotes = paysItemOn && proposal?.status === 'draft' ? (proposal.readyNotes ?? []) : [];
+  const readyNotes =
+    (paysItemOn || answersOn) && proposal?.status === 'draft' ? (proposal.readyNotes ?? []) : [];
   const hasOverpaymentLook = lookReasons.some((r) => r.code === 'overpayment_suspense');
   const rawNotes = line.notes ?? [];
   const hasAlreadyBookedNote =
@@ -419,11 +438,26 @@ function BankRow({
       params: { bankLineId: line.id },
       body: { answer: 'own_transfer', expectedDraft },
     });
+  const suspenseKind = suspenseAnswerFor(officialFiler);
+  const runSuspenseAnswer = () =>
+    bankAnswer.mutate({
+      params: { bankLineId: line.id },
+      body: { answer: suspenseKind, expectedDraft },
+    });
   const [asking, setAsking] = useState(false);
   const [fxText, setFxText] = useState('');
   const fxRate = fxRateOf(fxText);
+  const paymentRef = extractTaxPaymentReference(line);
   const originSub =
-    guardsOn && proposal ? draftOriginSubtitle(proposal, { place: 'bank', assistant, t: tr }) : null;
+    guardsOn && proposal
+      ? draftOriginSubtitle(proposal, {
+          place: 'bank',
+          assistant,
+          paymentReference: paymentRef,
+          period: fmt.period,
+          t: tr,
+        })
+      : null;
   const notesView = lineNotes.map((n) => (
     <small
       key={n.code}
@@ -462,12 +496,12 @@ function BankRow({
             ) : null}
             {lookReasons.map((r) => (
               <small key={r.code} className={fin.warnText} data-look-reason={r.code}>
-                {lookReasonText(r, tr)}
+                {lookReasonText(r, tr, wordFmt)}
               </small>
             ))}
             {readyNotes.map((n) => (
               <small key={n.code} data-ready-note={n.code}>
-                {readyNoteText(n, tr)}
+                {readyNoteText(n, tr, wordFmt)}
               </small>
             ))}
             {notesView}
@@ -546,6 +580,32 @@ function BankRow({
                 onClick={() => setPaying(true)}
               >
                 {t('fin.pays.action')}
+              </button>
+            ) : null}
+            {answersOn && line.canAnswer ? (
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                data-answer-open=""
+                onClick={() => setAnswering(true)}
+              >
+                {t('fin.ans.action')}
+              </button>
+            ) : null}
+            {answersOn && line.paidByOtherAnswer && !proposal ? (
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                disabled={bankAnswer.isPending}
+                data-bank-action={suspenseKind}
+                onClick={runSuspenseAnswer}
+              >
+                {t(
+                  suspenseKind === 'for_accountant'
+                    ? 'fin.ans.for_accountant.inBiz'
+                    : 'fin.ans.decide_later.inBiz',
+                  { business },
+                )}
               </button>
             ) : null}
             {ready && proposal ? (
@@ -640,6 +700,23 @@ function BankRow({
                       </>
                     ) : blockedLine ? null : (
                       <>
+                        {answersOn && (line.canAnswer || line.paidByOtherAnswer) ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-bank-action={suspenseKind}
+                            onClick={() => {
+                              setMenu(false);
+                              runSuspenseAnswer();
+                            }}
+                          >
+                            {t(
+                              suspenseKind === 'for_accountant'
+                                ? 'fin.ans.for_accountant'
+                                : 'fin.ans.decide_later',
+                            )}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           role="menuitem"
@@ -701,6 +778,9 @@ function BankRow({
             fmt={fmt}
             onClose={() => setPaying(false)}
           />
+        ) : null}
+        {answering ? (
+          <BankAnswerModal burrow={burrow} bankLine={line} fmt={fmt} onClose={() => setAnswering(false)} />
         ) : null}
       </td>
     </tr>

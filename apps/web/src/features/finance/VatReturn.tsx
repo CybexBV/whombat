@@ -117,6 +117,20 @@ export function VatReturn({
           <div className={pg.heroValue}>{fmt.whole(hero.input)}</div>
         </div>
       </section>
+      {report.incomingWaiting && report.incomingWaiting > 0 ? (
+        <Notice warn>
+          <span data-vat-incoming-waiting={report.incomingWaiting}>
+            {fmt.tp('fin.fig.vatIncomingWaiting', report.incomingWaiting)}
+          </span>
+        </Notice>
+      ) : null}
+      {report.incomingOtherAnswers && report.incomingOtherAnswers > 0 ? (
+        <Notice>
+          <span data-vat-incoming-other={report.incomingOtherAnswers}>
+            {fmt.tp('fin.fig.vatIncomingOther', report.incomingOtherAnswers)}
+          </span>
+        </Notice>
+      ) : null}
       {reviewCount ? (
         <section className={cx(fin.card, fin.qcard)} data-vat-review={reviewCount}>
           <div className={fin.ch}>

@@ -907,3 +907,144 @@ describe('Finance release B (minor 38 → 39) tolerant decoding', () => {
     }
   });
 });
+
+// Minor 39's schemas (before Finance release C1 added quick-answer fields, notes, overview/VAT counts).
+const FinanceBankLine39 = FinanceBankLine.omit({
+  waitingSince: true,
+  canAnswer: true,
+  paidByOtherAnswer: true,
+});
+const FinanceBankLinesList39 = z.object({
+  lines: z.array(FinanceBankLine39),
+  nextCursor: z.string().nullable(),
+  waiting: z
+    .array(z.object({ bankAccountId: FinanceBankAccountId, count: z.number().int().min(0) }))
+    .optional(),
+  proposals: z.array(FinanceProposal).optional(),
+});
+const FinanceBusinessFigures39 = FinanceBusinessFigures.extend({
+  result: z.object({
+    from: FinanceDate,
+    to: FinanceDate,
+    amount: z.number().int(),
+    lastYear: z.number().int().nullable(),
+  }),
+  vat: z
+    .object({
+      period: z.string(),
+      amount: z.number().int(),
+      due: FinanceDate.optional(),
+      toReview: z.number().int().min(0),
+    })
+    .nullable(),
+});
+const FinanceOverview39 = z.object({ businesses: z.array(FinanceBusinessFigures39) });
+const VatReport39 = F.reportsVat.response.omit({
+  incomingWaiting: true,
+  incomingOtherAnswers: true,
+});
+
+describe('Finance release C1 (minor 39 → 40) tolerant decoding', () => {
+  it('decodes minor-40 bank lines, overview figures, VAT report and proposals through minor-39 schemas', () => {
+    const bankLine40 = {
+      id: LINE_ID,
+      administrationId: ADMIN_ID,
+      bankAccountId: BANK_ACC_ID,
+      statementId: STMT_ID,
+      bookingDate: '2026-11-20',
+      valueDate: '2026-11-20',
+      amount: -145000,
+      currency: 'EUR',
+      counterpartyName: 'Belastingdienst',
+      counterpartyIban: 'NL04RABO0200112244',
+      description: 'Kenmerk 1234567890123456 OB 2026 Q3',
+      endToEndId: null,
+      status: 'new' as const,
+      proposalId: null,
+      entryId: null,
+      createdAt: NOW,
+      waitingSince: NOW,
+      canPaysItem: true,
+      canAnswer: true,
+      paidByOtherAnswer: false,
+    };
+    const bankLinesPayload = { lines: [bankLine40], nextCursor: null };
+    expect(F.bankLines.response.safeParse(bankLinesPayload).success).toBe(true);
+    const decLines = decodeTolerant(FinanceBankLinesList39, bankLinesPayload);
+    expect(decLines.ok).toBe(true);
+    if (decLines.ok) {
+      expect(decLines.skipped).toEqual([]);
+      expect(decLines.data.lines[0]?.id).toBe(LINE_ID);
+    }
+
+    const overview40 = {
+      businesses: [
+        {
+          administrationId: ADMIN_ID,
+          currency: 'EUR',
+          bank: null,
+          result: {
+            from: '2026-01-01',
+            to: '2026-11-30',
+            amount: 250000,
+            lastYear: null,
+            waitingPayments: 3,
+            beforeCorporateTax: true,
+          },
+          vat: {
+            period: '2026-Q4',
+            amount: 42000,
+            due: '2027-01-31',
+            toReview: 0,
+            incomingWaiting: 2,
+            incomingOtherAnswers: 1,
+          },
+          receivable: { amount: 0, invoices: 0, counterparties: 0 },
+          payable: { amount: 0, invoices: 0, counterparties: 0 },
+        },
+      ],
+    };
+    expect(F.overview.response.safeParse(overview40).success).toBe(true);
+    const decOv = decodeTolerant(FinanceOverview39, overview40);
+    expect(decOv.ok).toBe(true);
+    if (decOv.ok) expect(decOv.skipped).toEqual([]);
+
+    const vat40 = {
+      administrationId: ADMIN_ID,
+      period: '2026-Q4',
+      from: '2026-10-01',
+      to: '2026-12-31',
+      rubrics: [],
+      toReview: [],
+      closed: false,
+      incomingWaiting: 2,
+      incomingOtherAnswers: 1,
+    };
+    expect(F.reportsVat.response.safeParse(vat40).success).toBe(true);
+    const decVat = decodeTolerant(VatReport39, vat40);
+    expect(decVat.ok).toBe(true);
+    if (decVat.ok) expect(decVat.skipped).toEqual([]);
+
+    const proposal40 = {
+      ...proposal36,
+      origin: { kind: 'answer' as const, answer: 'vat' as const, vatPeriod: '2026-Q3' },
+      lookReasons: [
+        { code: 'vat_amount_differs' as const, period: '2026-Q3', expected: 145000, actual: 150000 },
+      ],
+      readyNotes: [{ code: 'incoming_not_counted_vat' as const }],
+    };
+    expect(FinanceProposal.safeParse(proposal40).success).toBe(true);
+    // Forward tolerance: an older minor-39 client tolerantly decodes unknown lookReason / readyNote items via decodeForUi.
+    const Proposal39 = FinanceProposal.extend({
+      lookReasons: z.array(z.object({ code: z.literal('vat_unconfirmed') })).optional(),
+      readyNotes: z.array(z.object({ code: z.literal('unseen_account') })).optional(),
+    });
+    const decUi = decodeForUi(Proposal39, proposal40);
+    expect(decUi.ok).toBe(true);
+    if (decUi.ok) {
+      expect(decUi.data.id).toBe(PROP_ID);
+      expect(decUi.data.lookReasons).toEqual([]);
+      expect(decUi.data.readyNotes).toEqual([]);
+    }
+  });
+});

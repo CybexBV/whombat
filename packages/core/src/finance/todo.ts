@@ -14,6 +14,7 @@
 import type {
   DossierKind,
   DossierStatus,
+  DraftOrigin,
   FinanceBankLine,
   FinanceTodoCounts,
   PeriodKey,
@@ -64,6 +65,8 @@ export interface TodoDraftFacts {
   lookReasons?: readonly { code: string }[] | undefined;
   /** Whether approval would refuse the draft now; places the draft in `look`. */
   refuses?: boolean | undefined;
+  /** Origin of the draft (e.g. a `for_accountant`/`decide_later` answer on a `paid_by_other` bank line). */
+  origin?: DraftOrigin | null | undefined;
 }
 
 /** A bank line (a `FinanceBankLine` fits; only `new` and `proposed` ones wait). */
@@ -155,19 +158,41 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
   const items: TodoPlace[] = [];
   let reading = 0;
 
+  const draftByBankLine = new Map(drafts.flatMap((p) => (p.bankLineId ? [[p.bankLineId, p] as const] : [])));
+
   for (const q of questions) {
     const dossier = q.dossierId ? dossierOf.get(q.dossierId) : undefined;
     const line = q.bankLineId ? lineOf.get(q.bankLineId) : undefined;
+    const candidateDraft =
+      q.reason === 'paid_by_other' && q.bankLineId ? (draftByBankLine.get(q.bankLineId) ?? null) : null;
+    const paidByOtherDraft =
+      candidateDraft &&
+      candidateDraft.origin?.kind === 'answer' &&
+      (candidateDraft.origin.answer === 'for_accountant' || candidateDraft.origin.answer === 'decide_later')
+        ? candidateDraft
+        : null;
+    const draftNeedsLook =
+      paidByOtherDraft !== null &&
+      (paidByOtherDraft.problems.length > 0 ||
+        Boolean(paidByOtherDraft.refuses) ||
+        (paidByOtherDraft.lookReasons !== undefined && paidByOtherDraft.lookReasons.length > 0));
     items.push({
       ...none,
       key: `q:${q.id}`,
-      group: CHOICE_REASONS.has(q.reason) ? 'choice' : 'look',
+      group: paidByOtherDraft
+        ? draftNeedsLook
+          ? 'look'
+          : 'ready'
+        : CHOICE_REASONS.has(q.reason)
+          ? 'choice'
+          : 'look',
       kind: 'question',
       administrationId: q.administrationId,
-      date: dossier?.issueDate ?? line?.bookingDate ?? day(q.createdAt),
+      date: paidByOtherDraft?.entryDate ?? dossier?.issueDate ?? line?.bookingDate ?? day(q.createdAt),
       questionId: q.id,
       dossierId: q.dossierId,
       bankLineId: q.bankLineId ?? null,
+      proposalId: paidByOtherDraft?.id ?? null,
     });
   }
 

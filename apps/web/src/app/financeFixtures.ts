@@ -36,6 +36,12 @@ import {
   vatPeriodOf,
 } from '@whombat/core/finance';
 import { burrow } from '@whombat/fixtures';
+import {
+  fixtureAccountantReport,
+  fixtureApplyBankAnswer,
+  fixtureBankAnswers,
+  fixtureCanAnswer,
+} from './financeFixtureAnswers';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
 import {
@@ -790,6 +796,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         const page = lines.slice(start, start + limit).map((l) => ({
           ...l,
           canPaysItem: fixtureCanPaysItem(world, l),
+          canAnswer: fixtureCanAnswer(world, l),
         }));
         const waits = lines.filter((l) => l.status === 'new' || l.status === 'proposed');
         return json({
@@ -1068,48 +1075,20 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         l.proposalId = proposal.id;
         return json({ line: { ...l, canPaysItem: false }, proposal });
       }
+      case f.bankAnswers.id: {
+        const res = fixtureBankAnswers(world, params.bankLineId as string);
+        return res ? json(res) : notFound();
+      }
       case f.bankAnswer.id: {
-        const l = world.lines.find((x) => x.id === params.bankLineId);
-        if (!l) return notFound();
-        const b = await body<{
-          answer: 'own_transfer';
-          expectedDraft: { id: string; version: number } | null;
-        }>(req);
-        const current = l.proposalId ? (proposalOf(l.proposalId) ?? null) : null;
-        const currentDraft = current?.status === 'draft' ? current : null;
-        if (b.expectedDraft === null && currentDraft !== null)
-          return stale({ line: l, proposal: currentDraft });
-        if (
-          b.expectedDraft !== null &&
-          (!currentDraft ||
-            currentDraft.id !== b.expectedDraft.id ||
-            currentDraft.version !== b.expectedDraft.version)
-        ) {
-          return stale({ line: l, proposal: currentDraft });
+        const b = await body<Parameters<typeof fixtureApplyBankAnswer>[2]>(req);
+        const res = fixtureApplyBankAnswer(world, params.bankLineId as string, b);
+        if (res.status === 404) return notFound();
+        if (res.status === 409) {
+          return res.error === 'stale'
+            ? stale(res.current)
+            : refuse(409, 'conflict', 'in_use', { reason: 'missing_transit_role' });
         }
-        const transit = world.accounts.find(
-          (a) => a.administrationId === l.administrationId && a.role === 'transit',
-        );
-        if (!transit) return refuse(409, 'conflict', 'in_use', { reason: 'missing_transit_role' });
-        if (currentDraft) {
-          currentDraft.status = 'rejected';
-          currentDraft.version += 1;
-        }
-        const bankAcc = world.banks.find((x) => x.id === l.bankAccountId)?.accountCode ?? '1100';
-        const proposal = addProposal(
-          world,
-          l.administrationId,
-          'bank',
-          l.bookingDate,
-          `${l.counterpartyName ?? ''} · ${l.description}`,
-          [{ ...line(bankAcc, l.amount, 'none'), bankLineId: l.id }, line(transit.code, -l.amount, 'none')],
-        );
-        proposal.bankLineId = l.id;
-        proposal.madeBy = 'person';
-        proposal.origin = { kind: 'answer', answer: 'own_transfer' };
-        l.status = 'proposed';
-        l.proposalId = proposal.id;
-        return json({ line: l, proposal });
+        return json(res.data);
       }
       case f.importsList.id: {
         const only = q('administrationId');
@@ -1355,6 +1334,15 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           closed: closed !== undefined && closed !== null && monthOf(range.to) <= closed,
         });
       }
+      case f.reportsAccountant.id: {
+        const rep = fixtureAccountantReport(
+          world,
+          q('administrationId') as string,
+          q('from') as string,
+          q('to') as string,
+        );
+        return rep ? json(rep) : notFound();
+      }
       case f.reportsComparison.id: {
         const admin = q('administrationId') as string;
         const period = q('period') as string;
@@ -1393,6 +1381,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.exportsCsv.id: {
         const csv = (text: string) =>
           new Response(text, { status: 200, headers: { 'content-type': 'text/csv' } });
+        if (q('report') === 'accountant') return csv('date,kind,account,reference,amount,note\n');
         if (q('report') !== 'profit_loss') return csv('code,name,debit,credit\n');
         const pl = profitAndLoss(
           trialBalance(world, q('administrationId') as string, q('from') as string, q('to') as string),

@@ -21,13 +21,15 @@ import type { ComparisonRow, FinanceAdministration, OpenItem, VatRubric } from '
 import { api, type FinanceCsvReport as CsvReports } from '@whombat/core/contracts';
 import { fiscalYearOf, fiscalYearRange, periodRange, rubricColumns } from '@whombat/core/finance';
 import { formatLocaleNumber } from '@whombat/core/i18n';
-import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_ANSWERS_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Check, Ellipsis, Info } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import type { z } from 'zod';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
+import { AccountantReport } from './AccountantReport';
+import ans from './BankAnswerModal.module.css';
 import pg from './FinancePages.module.css';
 import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
 import { JournalTab } from './JournalTab';
@@ -77,10 +79,14 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     admins.find((a) => a.id === search.admin && search.admin !== STAGING) ??
     admins[0] ??
     null;
-  const report: FinanceReport = search.report ?? 'profit_loss';
+  const protocol = useSessionProtocol();
+  // Profit and loss as CSV is a newer box's; For your accountant is C1 (minor 40+).
+  const plCsv = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
+  const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
+  const reports = answersOn ? FINANCE_REPORTS : FINANCE_REPORTS.filter((r) => r !== 'accountant');
+  const report: FinanceReport =
+    search.report && (answersOn || search.report !== 'accountant') ? search.report : 'profit_loss';
   const csv = useFinanceCsv(burrow);
-  // Profit and loss as CSV is a newer box's.
-  const plCsv = protocolAtLeast(useSessionProtocol(), FINANCE_TODO_MINOR);
   const [menu, setMenu] = useState(false);
   const [csvFailed, setCsvFailed] = useState(false);
   if (!admin) return <div className={fin.body} />;
@@ -89,7 +95,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const periods = periodsSince(admin.vatPeriod, day, admin.startDate);
   const years = fiscalYearsSince(day, admin.startDate, admin.fiscalYearStartMonth);
   const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
-  const byDays = report === 'trial' || report === 'profit_loss';
+  const byDays = report === 'trial' || report === 'profit_loss' || report === 'accountant';
   // Without a choice: profit and loss over this fiscal year, as the overview's result; the others the last VAT period
   // that is over, as the accountant last filed it.
   const period =
@@ -145,8 +151,12 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     <div className={fin.body} data-finance-report={report}>
       <div className={fin.filters}>
         {/* biome-ignore lint/a11y/useSemanticElements: a group of buttons, not form fields */}
-        <div className={cx(fin.seg, fin.wideOnly)} role="group" aria-label={t('fin.rep.label')}>
-          {FINANCE_REPORTS.map((r) => (
+        <div
+          className={cx(fin.seg, fin.wideOnly, ans.reportSeg)}
+          role="group"
+          aria-label={t('fin.rep.label')}
+        >
+          {reports.map((r) => (
             <button
               key={r}
               type="button"
@@ -158,26 +168,24 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
             </button>
           ))}
         </div>
-        {/* At phone width the six don't fit in a row: one select says the same. */}
+        {/* At phone width the segments don't fit in a row: one select says the same. */}
         <span className={cx(pg.reportSelect, fin.narrowOnly)}>
           <PlainSelect
             label={t('fin.rep.label')}
             value={report}
             onChange={(next) => choose(next as FinanceReport)}
-            options={FINANCE_REPORTS.map((r) => ({ value: r, label: t(`fin.rep.seg.${r}`) }))}
+            options={reports.map((r) => ({ value: r, label: t(`fin.rep.seg.${r}`) }))}
           />
         </span>
-        {report === 'bookings' ? null : report === 'open' ? (
-          <span className={fin.push}>
+        <span className={ans.reportRight}>
+          {report === 'bookings' ? null : report === 'open' ? (
             <PlainSelect
               label={t('fin.rep.period')}
               value={day}
               onChange={() => undefined}
               options={[{ value: day, label: t('fin.onDate', { date: fmt.day(day) }) }]}
             />
-          </span>
-        ) : (
-          <span className={fin.push}>
+          ) : (
             <PlainSelect
               label={t('fin.rep.period')}
               value={period}
@@ -188,29 +196,29 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
                   : [{ value: period, label: periodLabel(period) }, ...choices]
               }
             />
-          </span>
-        )}
-        {canCsv ? (
-          <span className={fin.menuWrap}>
-            <button
-              type="button"
-              className={fin.btn}
-              aria-label={t('fin.more')}
-              aria-expanded={menu}
-              aria-haspopup="menu"
-              onClick={() => setMenu((m) => !m)}
-            >
-              <Icon icon={Ellipsis} size={18} />
-            </button>
-            {menu ? (
-              <span className={fin.menu} role="menu">
-                <button type="button" role="menuitem" onClick={() => void exportCsv()} data-export-csv="">
-                  {t('fin.rep.export')}
-                </button>
-              </span>
-            ) : null}
-          </span>
-        ) : null}
+          )}
+          {canCsv ? (
+            <span className={fin.menuWrap}>
+              <button
+                type="button"
+                className={fin.btn}
+                aria-label={t('fin.more')}
+                aria-expanded={menu}
+                aria-haspopup="menu"
+                onClick={() => setMenu((m) => !m)}
+              >
+                <Icon icon={Ellipsis} size={18} />
+              </button>
+              {menu ? (
+                <span className={fin.menu} role="menu">
+                  <button type="button" role="menuitem" onClick={() => void exportCsv()} data-export-csv="">
+                    {t('fin.rep.export')}
+                  </button>
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+        </span>
       </div>
       {csvFailed ? <p className={fin.formError}>{t('fin.rep.exportFailed')}</p> : null}
       {report === 'profit_loss' ? (
@@ -246,6 +254,8 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
           onSearch={onSearch}
           inside
         />
+      ) : report === 'accountant' ? (
+        <AccountantReport burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
       ) : (
         <Compare burrow={burrow} admin={admin} period={period} fmt={fmt} />
       )}
@@ -261,6 +271,7 @@ const CSV_NAMES: Record<FinanceReport, z.infer<typeof CsvReports> | null> = {
   trial: 'trial_balance',
   bookings: null,
   compare: 'comparison',
+  accountant: 'accountant',
 };
 
 function Trial({

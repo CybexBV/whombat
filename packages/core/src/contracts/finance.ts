@@ -81,6 +81,7 @@ import { HOUSE_NUMBER_MAX } from '../finance/address.js';
 import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
+import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeTodoEndpoints } from './finance-todo.js';
@@ -820,17 +821,7 @@ export const FinanceBankActAnswer = z.object({
   proposal: FinanceProposal.nullable(),
 });
 
-/**
- * Quick answers on a bank line (from FINANCE_FORMS_MINOR; extended in C1 with VAT, VPB, payroll, private, current
- * account and accountant/decide-later answers). Owner only; no assistant form.
- */
-export const FinanceBankAnswerBody = z.discriminatedUnion('answer', [
-  z.strictObject({
-    answer: z.literal('own_transfer'),
-    expectedDraft: z.strictObject({ id: FinanceProposalId, version: ExpectedVersion }).nullable(),
-  }),
-]);
-export type FinanceBankAnswerBody = z.infer<typeof FinanceBankAnswerBody>;
+export { FinanceBankAnswerBody } from './finance-answers.js';
 
 /* Imports --------------------------------------------------------------------------------------------------------- */
 
@@ -947,6 +938,7 @@ export const FinanceCsvReport = z.enum([
   'open_items',
   'vat',
   'comparison',
+  'accountant',
 ]);
 export const FinanceCsvQuery = z.object({
   administrationId: FinanceAdministrationId,
@@ -1338,6 +1330,7 @@ export const financeEndpoints = {
     response: FinanceBankActAnswer,
   }),
   ...financePaysItemEndpoints,
+  ...financeAnswerEndpoints,
   bankAnswer: endpoint({
     id: 'finance.bankAnswer',
     method: 'POST',

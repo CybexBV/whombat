@@ -718,6 +718,11 @@ export const financeBankLines = pgTable(
     proposalId: text('proposal_id'),
     /** When the owner set this bank line aside; null while not ignored or before it was tracked. */
     ignoredAt: ts('ignored_at'),
+    /**
+     * When this bank line started waiting for an answer or approval (set on arrival and whenever it returns to `new`
+     * after a rejection, reversal, supersede or restore; never backfilled for earlier lines).
+     */
+    waitingSince: ts('waiting_since'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -932,3 +937,12 @@ export const financeMailItems = pgTable(
     index('finance_mail_items_retry_idx').on(t.nextAttemptAt).where(sql`${t.status} = 'retry'`),
   ],
 );
+
+/**
+ * Finance release milestone dates recorded by migrations (e.g. `c1_answers`, the floor for the 14-day waiting reminder
+ * and fallback floor for non-bank `transit` entries when chart history has no placement date).
+ */
+export const financeMilestones = pgTable('finance_milestones', {
+  key: text('key').primaryKey(),
+  at: ts('at').notNull().defaultNow(),
+});

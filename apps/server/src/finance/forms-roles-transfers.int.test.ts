@@ -893,14 +893,14 @@ describe('2. vatFiling rules: unconfirmed strip, KOR/exempt/unity/cash-scheme, D
     expect(cTodo1.items[0]?.group).toBe('look');
     expect(cTodo1.items[0]?.proposal?.lookReasons).toContainEqual({ code: 'vat_cash_scheme' });
 
-    // Once accountant's reference 5g is present, vat_cash_scheme clears.
+    // Once accountant's reference 5g is present matching the €100 payment, vat_cash_scheme clears.
     await db().insert(financeReferenceVat).values({
       burrowId: TEST_BURROW_ID,
       adminId: cId,
       periodKey: '2027-Q1',
       rubric: '5g',
       base: null,
-      vat: 100,
+      vat: 10000,
       source: 'manual',
       importId: null,
       updatedAt: now(),

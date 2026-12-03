@@ -48,6 +48,10 @@ export const FINANCE = splitPairs({
     { one: '{count} credit note needs its invoice', other: '{count} credit notes need their invoice' },
     { one: '{count} creditnota mist zijn factuur', other: '{count} creditnota’s missen hun factuur' },
   ],
+  'finance.inbox.waiting_lines': [
+    { one: '1 payment is waiting for you', other: '{count} payments are waiting for you' },
+    { one: 'Er wacht 1 betaling op je', other: 'Er wachten {count} betalingen op je' },
+  ],
   'finance.inbox.forBusiness': ['For {business}.', 'Voor {business}.'],
   'finance.inbox.whichBusiness': [
     'Whombat can’t tell which business they’re for.',
@@ -159,6 +163,62 @@ export const FINANCE = splitPairs({
   'finance.card.look.transfer_other_leg_booked': [
     'The other side of this transfer is booked already: use Own transfer.',
     'De andere kant van deze overboeking is al geboekt: gebruik Eigen overboeking.',
+  ],
+  'finance.card.look.document_unbooked': [
+    'A document that fits this payment isn’t booked yet: book it first, then pay it here.',
+    'Een document dat bij deze betaling past is nog niet geboekt: boek dat eerst en betaal het daarna hier.',
+  ],
+  'finance.card.look.invoice_booked_use_pays': [
+    'Its invoice is booked now: use Pays an invoice.',
+    'De factuur is nu geboekt: gebruik Betaalt een factuur.',
+  ],
+  'finance.card.look.vat_not_eur': [
+    'These books aren’t in euros, so Whombat can’t compare this with your VAT.',
+    'Deze boekhouding is niet in euro’s, dus Whombat kan dit niet vergelijken met je btw.',
+  ],
+  'finance.card.look.vat_no_returns_answer': [
+    'This business doesn’t file VAT returns: is this VAT?',
+    'Dit bedrijf doet geen btw-aangifte: is dit btw?',
+  ],
+  'finance.card.look.vat_period_before_start': [
+    'Whombat has no VAT figures for this period.',
+    'Whombat heeft geen btw-cijfers voor deze periode.',
+  ],
+  'finance.card.look.vat_incomplete': [
+    'The VAT for {period} isn’t complete in your books yet.',
+    'De btw voor {period} is nog niet compleet in je boekhouding.',
+  ],
+  'finance.card.look.vat_already_paid': [
+    'This period’s VAT seems paid already.',
+    'De btw van deze periode lijkt al betaald.',
+  ],
+  'finance.card.look.vat_amount_differs': [
+    'This differs from the VAT for {period} in your books: check the period, or book it yourself.',
+    'Dit wijkt af van de btw voor {period} in je boekhouding: check de periode, of boek hem zelf.',
+  ],
+  'finance.card.look.current_account_limit': [
+    'Above {limit} on 31 December (the standard limit; yours can be higher), counting all your and your partner’s BVs together, the excess is usually taxed as your income: check with your accountant.',
+    'Boven {limit} op 31 december (de standaardgrens; die van jou kan hoger zijn), voor al jouw bv’s en die van je partner samen, wordt het meerdere meestal belast als inkomen: check dit met je accountant.',
+  ],
+  'finance.card.look.payroll_another_draft_first': [
+    'Another draft takes this payroll balance first.',
+    'Een ander concept gebruikt dit loonsaldo eerst.',
+  ],
+  'finance.card.look.payroll_period_paid.net_salary': [
+    'This period’s net salary seems paid already.',
+    'Het nettoloon van deze periode lijkt al betaald.',
+  ],
+  'finance.card.look.payroll_period_paid.payroll_tax': [
+    'This period’s payroll tax seems paid already.',
+    'De loonheffing van deze periode lijkt al betaald.',
+  ],
+  'finance.card.look.payroll_period_paid.pension': [
+    'This period’s pension seems paid already.',
+    'Het pensioen van deze periode lijkt al betaald.',
+  ],
+  'finance.card.look.payroll_period_exceeds': [
+    'This is more than {period} still owes.',
+    'Dit is meer dan er voor {period} nog openstaat.',
   ],
   'finance.card.reject.title': [
     'Reject a draft booking for {business}',

@@ -50,6 +50,7 @@ import {
   financePeriods,
   financeProposals,
 } from '../../db/schema/index';
+import { publishHomeChanged } from '../../home/notify';
 import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
 import {
   askAccounts,
@@ -538,6 +539,7 @@ export const financeUpdateAdministration = financeCommand({
       },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
+    if (changed.startDate) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return { administration: updated, freedAnswerDrafts };
   },
 });
@@ -1323,6 +1325,7 @@ export const financeClosePeriod = financeCommand({
       payload: { administrationId: admin.id, period: input.period },
     });
     publishFinanceChanged(ctx, ownerId, admin.id, ['periods', 'reports']);
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return { month, row };
   },
 });
@@ -1378,6 +1381,7 @@ export const financeReopenPeriod = financeCommand({
       payload: { administrationId: admin.id, period: input.period, proposalsToDraft: back.length },
     });
     publishFinanceChanged(ctx, ownerId, admin.id, ['periods', 'proposals', 'reports']);
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return { month, row, proposalsToDraft: back.length };
   },
 });

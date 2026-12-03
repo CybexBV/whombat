@@ -49,6 +49,7 @@ import {
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
+import { publishHomeChanged } from '../../home/notify';
 import { conflict, notFound } from '../../lib/errors';
 import { isOwnAccountLine, type OwnBankAccount, ownBankAccounts } from '../bank/own-accounts';
 import { type BankLineRow, toFinanceBankLine } from '../bank/views';
@@ -838,6 +839,7 @@ export async function payBankLineItem(
     },
   });
   publishFinanceChanged(ctx, ownerId, line.adminId, ['bank', 'proposals']);
+  publishHomeChanged(ctx, [ownerId], ['needsYou']);
 
   return { line: updatedLine, proposal };
 }

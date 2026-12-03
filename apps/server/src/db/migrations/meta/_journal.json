@@ -540,6 +540,13 @@
       "when": 1796283176153,
       "tag": "0076_finance_accepted_twin_pairs",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796296949172,
+      "tag": "0077_finance_quick_answers",
+      "breakpoints": true
     }
   ]
 }

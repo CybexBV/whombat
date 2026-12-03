@@ -3,6 +3,8 @@
  * `en.ts`. The screens say “business”, the word an owner uses; code and contracts keep “administration”. The mock's
  * copy is in docs/design-handoff/finance/NOTES.md.
  */
+import { EN_FINANCE_ANSWERS } from './en-finance-answers';
+
 export const EN_FINANCE = {
   // The place, its header and tabs
   'fin.place': 'Finance',
@@ -1217,4 +1219,5 @@ export const EN_FINANCE = {
     'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts to book own transfers.',
   'fin.lineNote.missing_transit_role.skipped':
     'You skipped “Transfers between own accounts”: set it in Settings → Finance → Accounts to book own transfers.',
+  ...EN_FINANCE_ANSWERS,
 } as const;

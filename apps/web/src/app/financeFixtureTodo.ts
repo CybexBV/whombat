@@ -25,6 +25,7 @@ import {
   vatDueDate,
   vatPeriodOf,
 } from '@whombat/core/finance';
+import { fixtureCanAnswer } from './financeFixtureAnswers';
 import {
   comparisonRows,
   openQuestions,
@@ -177,7 +178,9 @@ export function todoItems(world: World): FinanceTodoItem[] {
       date: place.date,
       question: q,
       dossier: d ? summary(d) : null,
-      bankLine: line ? { ...line, canPaysItem: fixtureCanPaysItem(world, line) } : null,
+      bankLine: line
+        ? { ...line, canPaysItem: fixtureCanPaysItem(world, line), canAnswer: fixtureCanAnswer(world, line) }
+        : null,
       proposal,
       difference: differences.find((x) => x.id === place.differenceId) ?? null,
       checksOk: d ? d.checks.every((c) => c.ok) : null,
@@ -212,6 +215,7 @@ export function todoAnswer(world: World, query: URLSearchParams) {
   const only = query.get('administrationId');
   const staging = query.get('staging') === 'true' || query.get('staging') === '1';
   const group = query.get('group');
+  const onlyFilter = query.get('only');
   const scoped = todoItems(world).filter(
     (i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null),
   );
@@ -227,7 +231,11 @@ export function todoAnswer(world: World, query: URLSearchParams) {
         (!staging || d.administrationId === null),
     ).length,
   };
-  const rows = scoped.filter((i) => !group || i.group === group);
+  const rows = scoped.filter(
+    (i) =>
+      (!group || i.group === group) &&
+      (!onlyFilter || (onlyFilter === 'bank' && i.bankLine !== null && i.question === null)),
+  );
   const limit = Number(query.get('limit') ?? 50);
   const start = Number(query.get('cursor')?.replace('p', '') ?? 0);
   const strips: FinanceTodoStrip[] = staging
@@ -317,7 +325,20 @@ export function businessFigures(
           unexplained: gaps.length ? gaps.reduce((n, s) => n + (s.gap?.amount ?? 0), 0) : null,
         }
       : null,
-    result: { from, to: today, amount: result, lastYear: null },
+    result: {
+      from,
+      to: today,
+      amount: result,
+      lastYear: null,
+      waitingPayments: world.lines.filter(
+        (l) =>
+          l.administrationId === a.id &&
+          (l.status === 'new' || l.status === 'proposed') &&
+          l.bookingDate >= from &&
+          l.bookingDate <= today,
+      ).length,
+      beforeCorporateTax: a.formKind === 'bv',
+    },
     vat:
       a.baseCurrency === 'EUR' && !isNoVatReturns(a.vatFiling)
         ? {

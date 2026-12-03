@@ -52,6 +52,7 @@ import { computeBankLineNotes } from './bank/notes';
 import { ownAccountIbansMap, ownBankAccounts } from './bank/own-accounts';
 import { loadOwnTransferSnapshot, type OwnTransferSnapshot } from './bank/own-transfers';
 import { type BankLineRow, toFinanceBankLine } from './bank/views';
+import { computeBankAnswerFlags } from './booking/answers-read';
 import { dayBlockedReason, openItems, postingBounds } from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
@@ -62,7 +63,7 @@ import { dossierSummaries } from './reads';
 import { exactCents } from './reports/balances';
 import { toFinanceDifference } from './reports/comparison';
 import { roleVisibleTo } from './roles';
-import { readsFinanceForms, readsFinanceGuards, readsFinancePaysItem } from './views';
+import { readsFinanceAnswers, readsFinanceForms, readsFinanceGuards, readsFinancePaysItem } from './views';
 
 type Reader = Db | Tx;
 
@@ -81,6 +82,7 @@ interface TodoQuery {
   staging?: boolean | undefined;
   group?: TodoGroup | undefined;
   reason?: QuestionReason | undefined;
+  only?: 'bank' | undefined;
   cursor?: string | undefined;
   limit: number;
 }
@@ -179,7 +181,15 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
               and(
                 eq(financeProposals.burrowId, burrowId),
                 eq(financeProposals.status, 'draft'),
-                ...(adminId ? [eq(financeProposals.adminId, adminId)] : []),
+                ...(adminId
+                  ? [
+                      or(
+                        eq(financeProposals.adminId, adminId),
+                        // Draft answering a `paid_by_other` question belongs to the paying business, shown on the question's row.
+                        sql`exists (select 1 from ${financeQuestions} q where q.bank_line_id = ${financeProposals.bankLineId} and q.status = 'open' and q.reason = 'paid_by_other' and q.admin_id = ${adminId})`,
+                      ),
+                    ]
+                  : []),
               ),
             )
             .orderBy(asc(financeProposals.entryDate), asc(financeProposals.id))
@@ -518,7 +528,7 @@ export async function financeTodo(
       const row = gathered.draftRows[idx];
       if (!row || !lookSnap) return d;
       const look = evaluateDraftLook(row, lookSnap);
-      return { ...d, lookReasons: look.reasons, refuses: look.refuses };
+      return { ...d, origin: row.origin, lookReasons: look.reasons, refuses: look.refuses };
     });
 
     const lineViews = gathered.lineRows.map((r) => toFinanceBankLine(r, protocolMinor));
@@ -566,7 +576,8 @@ export async function financeTodo(
     const shown = scoped.filter(
       (i) =>
         (!query.group || i.group === query.group) &&
-        (!query.reason || (i.questionId !== null && reasonOf.get(i.questionId) === query.reason)),
+        (!query.reason || (i.questionId !== null && reasonOf.get(i.questionId) === query.reason)) &&
+        (!query.only || (query.only === 'bank' && i.bankLineId !== null && i.questionId === null)),
     );
     const page = todoPage(shown, query.cursor, query.limit);
     const [items, strips] = await Promise.all([
@@ -676,7 +687,8 @@ async function fill(
   });
 
   const paysItem = readsFinancePaysItem(protocolMinor);
-  const [summariesList, notesByLine, canPaysByLine, accountRows] = await Promise.all([
+  const answersOn = readsFinanceAnswers(protocolMinor);
+  const [summariesList, notesByLine, canPaysByLine, answerFlagsByLine, accountRows] = await Promise.all([
     dossierSummaries(db, burrowId, [...dossierIds]),
     guards && pageLineRows.length > 0
       ? computeBankLineNotes(db, burrowId, pageLineRows, {
@@ -692,6 +704,12 @@ async function fill(
       : new Map(),
     paysItem && pageLineRows.length > 0
       ? computeCanPaysItem(db, burrowId, pageLineRows, {
+          ownAccounts: ctx.ownAccounts,
+          boundsByAdmin: ctx.boundsByAdmin,
+        })
+      : null,
+    answersOn && pageLineRows.length > 0
+      ? computeBankAnswerFlags(db, burrowId, pageLineRows, {
           ownAccounts: ctx.ownAccounts,
           boundsByAdmin: ctx.boundsByAdmin,
         })
@@ -725,6 +743,7 @@ async function fill(
         protocolMinor,
         guards ? (notesByLine.get(row.id) ?? []) : undefined,
         canPaysByLine?.get(row.id),
+        answerFlagsByLine?.get(row.id),
       ),
     );
   }

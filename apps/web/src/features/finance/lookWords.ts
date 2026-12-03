@@ -9,9 +9,28 @@ import {
   type FinanceProposal,
   type ProposalItemInfo,
 } from '@whombat/core';
-import { invoiceNumberOfRef } from '@whombat/core/finance';
+import { formatFiscalYearLabel, invoiceNumberOfRef } from '@whombat/core/finance';
 
 export type FinanceTranslate = (key: string, values?: Record<string, string | number>) => string;
+
+export interface LookWordFormat {
+  money?: (cents: number, currency?: string | null) => string;
+  period?: (key: string) => string;
+}
+
+function fallbackMoney(cents: number, currency?: string | null): string {
+  const code = (currency ?? 'EUR').toUpperCase();
+  const abs = Math.abs(cents);
+  const sign = cents < 0 ? '−' : '';
+  const whole = abs % 100 === 0 ? String(abs / 100) : (abs / 100).toFixed(2);
+  return code === 'EUR' ? `${sign}€${whole}` : `${sign}${code} ${whole}`;
+}
+
+function formatCents(cents: number, currency: string | null | undefined, fmt?: LookWordFormat): string {
+  if (!fmt?.money) return fallbackMoney(cents, currency);
+  const full = fmt.money(cents, currency);
+  return cents % 100 === 0 ? full.replace(/[.,]00$/, '') : full;
+}
 
 /** Safely reads a structured `DraftLookReason` from a refusal's `details.reason`, or null if absent/unknown. */
 export function parseDraftLookReason(value: unknown): DraftLookReason | null {
@@ -20,7 +39,8 @@ export function parseDraftLookReason(value: unknown): DraftLookReason | null {
 }
 
 /** One plain sentence for a live `DraftLookReason`. */
-export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate): string {
+export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt?: LookWordFormat): string {
+  const fmtPeriod = (p: string) => (fmt?.period ? fmt.period(p) : p);
   switch (reason.code) {
     case 'item_not_in_books':
       return t('fin.look.item_not_in_books');
@@ -75,11 +95,37 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate): st
       return t('fin.look.part_payment_unlinked');
     case 'overpayment_suspense':
       return t('fin.look.overpayment_suspense');
+    case 'document_unbooked':
+      return t('fin.look.document_unbooked');
+    case 'invoice_booked_use_pays':
+      return t('fin.look.invoice_booked_use_pays');
+    case 'vat_not_eur':
+      return t('fin.look.vat_not_eur');
+    case 'vat_no_returns_answer':
+      return t('fin.look.vat_no_returns_answer');
+    case 'vat_period_before_start':
+      return t('fin.look.vat_period_before_start');
+    case 'vat_incomplete':
+      return t('fin.look.vat_incomplete', { period: fmtPeriod(reason.period) });
+    case 'vat_already_paid':
+      return t('fin.look.vat_already_paid');
+    case 'vat_amount_differs':
+      return t('fin.look.vat_amount_differs', { period: fmtPeriod(reason.period) });
+    case 'current_account_limit':
+      return t('fin.look.current_account_limit', { limit: formatCents(reason.limit, reason.currency, fmt) });
+    case 'payroll_exceeds_balance':
+      return t('fin.look.payroll_exceeds_balance', { room: formatCents(reason.room, reason.currency, fmt) });
+    case 'payroll_another_draft_first':
+      return t('fin.look.payroll_another_draft_first');
+    case 'payroll_period_paid':
+      return t(`fin.look.payroll_period_paid.${reason.part}`);
+    case 'payroll_period_exceeds':
+      return t('fin.look.payroll_period_exceeds', { period: fmtPeriod(reason.period) });
   }
 }
 
 /** One plain sentence for a non-blocking `DraftReadyNote` shown on `ready` drafts and in *Pays an invoice*. */
-export function readyNoteText(note: DraftReadyNote, t: FinanceTranslate): string {
+export function readyNoteText(note: DraftReadyNote, t: FinanceTranslate, fmt?: LookWordFormat): string {
   switch (note.code) {
     case 'unseen_account':
       if (note.side === 'payable') {
@@ -90,6 +136,19 @@ export function readyNoteText(note: DraftReadyNote, t: FinanceTranslate): string
       return t(
         note.direction === 'from' ? 'fin.readyNote.unseen_customer_from' : 'fin.readyNote.unseen_customer_to',
       );
+    case 'current_account_balance': {
+      const before = formatCents(Math.abs(note.before), note.currency, fmt);
+      const after = formatCents(Math.abs(note.after), note.currency, fmt);
+      const base =
+        note.after > 0
+          ? t('fin.readyNote.current_account_owe', { before, after })
+          : note.after < 0
+            ? t('fin.readyNote.current_account_owed', { before, after })
+            : t('fin.readyNote.current_account_zero', { before, after });
+      return note.interestNote ? `${base} · ${t('fin.readyNote.current_account_interest')}` : base;
+    }
+    case 'incoming_not_counted_vat':
+      return t('fin.readyNote.incoming_not_counted_vat');
   }
 }
 
@@ -139,17 +198,21 @@ export function draftOriginSubtitle(
     day?: string;
     assistant?: string;
     accountName?: string | null;
+    paymentReference?: string | null;
+    period?: (key: string) => string;
     t: FinanceTranslate;
   },
 ): string | null {
   if (proposal.origin === undefined) return null;
-  const { place, day = '', assistant = '', accountName, t } = ctx;
+  const { place, day = '', assistant = '', accountName, paymentReference, period: fmtPeriod, t } = ctx;
   const unedited = !proposal.edited && proposal.version === 1;
   if (!unedited) {
     return place === 'todo' ? t('fin.todo.origin.edited', { day }) : t('fin.bank.origin.edited');
   }
   const origin = proposal.origin;
   if (!origin) return null;
+  const withRef = (base: string) =>
+    paymentReference ? `${base} · ${t('fin.ans.refLabel', { ref: paymentReference })}` : base;
   switch (origin.kind) {
     case 'match':
     case 'pays_item': {
@@ -175,19 +238,57 @@ export function draftOriginSubtitle(
         : t('fin.bank.origin.own_transfer');
     case 'fallback':
       return place === 'todo' ? t('fin.todo.origin.fallback', { day }) : t('fin.bank.origin.fallback');
-    case 'answer':
-      if (origin.answer === 'own_transfer') {
-        return place === 'todo'
-          ? accountName
-            ? t('fin.todo.origin.account', { day, account: accountName })
-            : t('fin.todo.origin.own_transfer', { day })
-          : t('fin.bank.origin.own_transfer');
+    case 'answer': {
+      const wrap = (detail: string) =>
+        place === 'todo' && day ? t('fin.todo.origin.answerDetail', { day, detail }) : detail;
+      switch (origin.answer) {
+        case 'own_transfer':
+          return place === 'todo'
+            ? accountName
+              ? t('fin.todo.origin.account', { day, account: accountName })
+              : t('fin.todo.origin.own_transfer', { day })
+            : t('fin.bank.origin.own_transfer');
+        case 'for_accountant':
+          return place === 'todo'
+            ? t('fin.todo.origin.for_accountant', { day })
+            : t('fin.bank.origin.for_accountant');
+        case 'decide_later':
+          return place === 'todo'
+            ? t('fin.todo.origin.decide_later', { day })
+            : t('fin.bank.origin.decide_later');
+        case 'vat':
+          if (origin.vatPeriod) {
+            const p = fmtPeriod ? fmtPeriod(origin.vatPeriod) : origin.vatPeriod;
+            const label = [t('fin.ans.vat'), p, accountName].filter(Boolean).join(' · ');
+            return wrap(withRef(label));
+          }
+          break;
+        case 'vpb':
+          if (origin.fiscalYear) {
+            const fy = formatFiscalYearLabel(origin.fiscalYear);
+            const label = [t('fin.ans.vpb'), fy, accountName].filter(Boolean).join(' · ');
+            return wrap(withRef(label));
+          }
+          break;
+        case 'payroll':
+          if (origin.payroll) {
+            const partLabel = t(`fin.ans.payroll.${origin.payroll.part}`);
+            const p = fmtPeriod ? fmtPeriod(origin.payroll.period) : origin.payroll.period;
+            const label = [partLabel, p, accountName].filter(Boolean).join(' · ');
+            return wrap(withRef(label));
+          }
+          break;
+        case 'current_account': {
+          const label = [t('fin.ans.current_account'), accountName].filter(Boolean).join(' · ');
+          return wrap(label);
+        }
       }
       return place === 'todo'
         ? accountName
           ? t('fin.todo.origin.account', { day, account: accountName })
           : t('fin.todo.origin.answer', { day })
         : t('fin.bank.origin.answer');
+    }
     case 'manual':
       if (proposal.madeBy === 'assistant') {
         return place === 'todo'

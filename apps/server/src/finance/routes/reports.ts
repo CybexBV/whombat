@@ -15,6 +15,7 @@ import {
 import { dayIn } from '../dates';
 import { financeRoute } from '../module';
 import { administrationOf, ledgerOf, openItemsOf } from '../reads';
+import { accountantReport } from '../reports/accountant';
 import { trialBalance } from '../reports/balances';
 import {
   compareFigures,
@@ -45,9 +46,9 @@ export const financeReportRoutes: RouteDef[] = [
     return openItemsOf(services.db, admin, { ...query, at }, protocolMinor);
   }),
 
-  financeRoute(F.reportsVat, async ({ access, services, query }) => {
+  financeRoute(F.reportsVat, async ({ access, services, query, protocolMinor }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
-    return vatReport(services.db, admin, query.period, query.cursor);
+    return vatReport(services.db, admin, query.period, query.cursor, protocolMinor);
   }),
 
   financeRoute(F.reportsComparison, async (ctx) => {
@@ -65,6 +66,18 @@ export const financeReportRoutes: RouteDef[] = [
       stored = tracked.differences;
     }
     return comparisonView(admin.id, query.period, figures, stored, query.scope);
+  }),
+
+  financeRoute(F.reportsAccountant, async ({ access, services, query }) => {
+    const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
+    return accountantReport(
+      services.db,
+      access.burrow.id,
+      admin,
+      query.from,
+      query.to,
+      dayIn(services.clock(), access.burrow.timeZone),
+    );
   }),
 
   financeRoute(F.differencesExplain, async (ctx) => {

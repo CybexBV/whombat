@@ -208,6 +208,19 @@ function FiguresCard({
                 .filter(Boolean)
                 .join(' · ')}
             </span>
+            {figures.result.beforeCorporateTax ? (
+              <span className={fin.tileS} data-result-before-vpb="">
+                {t('fin.fig.beforeCorporateTax')}
+              </span>
+            ) : null}
+            {figures.result.waitingPayments && figures.result.waitingPayments > 0 ? (
+              <span
+                className={cx(fin.tileS, fin.tileWarn)}
+                data-result-waiting={figures.result.waitingPayments}
+              >
+                {fmt.tp('fin.fig.waitingPayments', figures.result.waitingPayments)}
+              </span>
+            ) : null}
           </TabLink>
           {figures.vat && admin ? (
             <TabLink
@@ -234,6 +247,19 @@ function FiguresCard({
               {admin.vatFiling === 'mixed' ? (
                 <span className={fin.tileS} data-vat-mixed="">
                   {t('fin.biz.vatMixedNote')}
+                </span>
+              ) : null}
+              {figures.vat.incomingWaiting && figures.vat.incomingWaiting > 0 ? (
+                <span
+                  className={cx(fin.tileS, fin.tileWarn)}
+                  data-vat-incoming-waiting={figures.vat.incomingWaiting}
+                >
+                  {fmt.tp('fin.fig.vatIncomingWaiting', figures.vat.incomingWaiting)}
+                </span>
+              ) : null}
+              {figures.vat.incomingOtherAnswers && figures.vat.incomingOtherAnswers > 0 ? (
+                <span className={fin.tileS} data-vat-incoming-other={figures.vat.incomingOtherAnswers}>
+                  {fmt.tp('fin.fig.vatIncomingOther', figures.vat.incomingOtherAnswers)}
                 </span>
               ) : null}
             </TabLink>

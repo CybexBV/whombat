@@ -713,6 +713,76 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     bankAccountName: Text(80),
     entryNumber: z.number().int().min(1),
   }),
+  // Release C1 quick-answer live `look` reasons (from FINANCE_ANSWERS_MINOR).
+  z.object({
+    code: z.literal('document_unbooked'),
+    dossierId: FinanceDossierId,
+    counterpartyName: Text(200).nullable(),
+    invoiceNumber: Text(80).nullable(),
+  }),
+  z.object({
+    code: z.literal('invoice_booked_use_pays'),
+    itemRef: Text(140),
+    side: z.enum(['receivable', 'payable']),
+    dossierId: FinanceDossierId.nullable(),
+    invoiceNumber: Text(80).nullable(),
+    counterpartyName: Text(200).nullable(),
+  }),
+  z.object({ code: z.literal('vat_not_eur') }),
+  z.object({
+    code: z.literal('vat_no_returns_answer'),
+    vatFiling: z.enum(['kor', 'exempt']),
+  }),
+  z.object({
+    code: z.literal('vat_period_before_start'),
+    period: PeriodKey,
+  }),
+  z.object({
+    code: z.literal('vat_incomplete'),
+    period: PeriodKey,
+  }),
+  z.object({
+    code: z.literal('vat_already_paid'),
+    period: PeriodKey,
+  }),
+  z.object({
+    code: z.literal('vat_amount_differs'),
+    period: PeriodKey,
+    expected: MinorAmount,
+    actual: MinorAmount,
+  }),
+  z.object({
+    code: z.literal('current_account_limit'),
+    limit: MinorAmount,
+    balanceAfter: MinorAmount,
+    currency: CurrencyCode,
+  }),
+  z.object({
+    code: z.literal('payroll_exceeds_balance'),
+    part: PayrollPart,
+    room: NonNegativeAmount,
+    currency: CurrencyCode,
+  }),
+  z.object({
+    code: z.literal('payroll_another_draft_first'),
+    part: PayrollPart,
+    byProposalId: FinanceProposalId,
+    byEntryDate: FinanceDate,
+    roomAfterPending: NonNegativeAmount,
+    currency: CurrencyCode,
+  }),
+  z.object({
+    code: z.literal('payroll_period_paid'),
+    part: PayrollPart,
+    period: PayrollPeriod,
+  }),
+  z.object({
+    code: z.literal('payroll_period_exceeds'),
+    part: PayrollPart,
+    period: PayrollPeriod,
+    remaining: NonNegativeAmount,
+    currency: CurrencyCode,
+  }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
@@ -727,6 +797,19 @@ export const DraftReadyNote = z.discriminatedUnion('code', [
     side: z.enum(['receivable', 'payable']),
     /** `'to'` for money out (`amount < 0`), `'from'` for money in (`amount > 0`). */
     direction: z.enum(['to', 'from']),
+  }),
+  /** BV current account balance before and after this draft (signed `debit - credit`: >0 owner owes BV). */
+  z.object({
+    code: z.literal('current_account_balance'),
+    before: MinorAmount,
+    after: MinorAmount,
+    currency: CurrencyCode,
+    /** True when books are in EUR and `|after| > €17,500`: tax office expects interest for the whole year. */
+    interestNote: z.boolean(),
+  }),
+  /** Incoming line answered to suspense or current account when the business files VAT or hasn't confirmed yet. */
+  z.object({
+    code: z.literal('incoming_not_counted_vat'),
   }),
 ]);
 export type DraftReadyNote = z.infer<typeof DraftReadyNote>;
@@ -961,6 +1044,12 @@ export const FinanceBankLine = z.object({
   notes: z.array(BankLineNote).optional(),
   /** Whether this line offers *Pays an invoice* (from the *Pays an invoice* minor; absent below it). */
   canPaysItem: z.boolean().optional(),
+  /** When this line started waiting for an answer or approval (null before tracked; omitted below FINANCE_ANSWERS_MINOR). */
+  waitingSince: z.string().nullable().optional(),
+  /** Whether this line offers quick answers (omitted below FINANCE_ANSWERS_MINOR). */
+  canAnswer: z.boolean().optional(),
+  /** True when this line has an open `paid_by_other` question and can take *For my accountant* / *Decide later* (omitted below FINANCE_ANSWERS_MINOR). */
+  paidByOtherAnswer: z.boolean().optional(),
 });
 export type FinanceBankLine = z.infer<typeof FinanceBankLine>;
 
@@ -1100,6 +1189,10 @@ export const VatReport = z.object({
   toReviewNext: z.string().min(1).max(512).nullable().optional(),
   /** Whether every month of the period is closed. */
   closed: z.boolean(),
+  /** Incoming bank lines in this period not booked yet or on uncleared suspense (omitted below FINANCE_ANSWERS_MINOR). */
+  incomingWaiting: z.number().int().min(0).optional(),
+  /** Incoming bank lines in this period booked as private, current account or external own transfer (omitted below FINANCE_ANSWERS_MINOR). */
+  incomingOtherAnswers: z.number().int().min(0).optional(),
 });
 export type VatReport = z.infer<typeof VatReport>;
 
@@ -1291,6 +1384,10 @@ export const FinanceBusinessFigures = z.object({
     amount: MinorAmount,
     /** The same days a year earlier; null when the books don't go back that far. */
     lastYear: MinorAmount.nullable(),
+    /** Fiscal-year bank lines on uncleared suspense or not booked yet (omitted below FINANCE_ANSWERS_MINOR). */
+    waitingPayments: z.number().int().min(0).optional(),
+    /** True for a BV before any posted corporate-tax expense on account 9000 in the fiscal year (omitted below FINANCE_ANSWERS_MINOR). */
+    beforeCorporateTax: z.boolean().optional(),
   }),
   /** The VAT period that holds today. Null for books not kept in euros, or businesses that don't file returns (and fiscal unity below FINANCE_FORMS_MINOR). */
   vat: z
@@ -1302,6 +1399,10 @@ export const FinanceBusinessFigures = z.object({
       due: FinanceDate.optional(),
       /** Lines the return still waits on. */
       toReview: z.number().int().min(0),
+      /** Incoming bank lines in this VAT period not booked yet or on uncleared suspense (omitted below FINANCE_ANSWERS_MINOR). */
+      incomingWaiting: z.number().int().min(0).optional(),
+      /** Incoming bank lines in this VAT period booked as private, current account or external own transfer (omitted below FINANCE_ANSWERS_MINOR). */
+      incomingOtherAnswers: z.number().int().min(0).optional(),
     })
     .nullable(),
   /** Owed to the business (receivables) today. */

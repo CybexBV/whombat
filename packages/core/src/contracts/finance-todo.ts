@@ -32,6 +32,8 @@ export const FinanceTodoQuery = z.object({
   group: TodoGroup.optional(),
   /** Only the questions with this reason (what an Inbox item opens); the counts stay over everything. */
   reason: QuestionReason.optional(),
+  /** Only bank-line items that aren't questions (`new` lines and their drafts; from session minor 40). */
+  only: z.enum(['bank']).optional(),
   ...Page,
 });
 export const FinanceTodoList = z.object({

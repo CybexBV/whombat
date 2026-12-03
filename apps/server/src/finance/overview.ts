@@ -20,10 +20,11 @@ import type { Db } from '../db/client';
 import { financeAdministrations, financeBankAccounts } from '../db/schema/index';
 import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
+import { overviewResultNotes } from './booking/suspense-clearing';
 import { accountMovements, exact, fiscalYearStart, toRow } from './reports/balances';
 import { vatReport } from './reports/vat';
 import { latestStatements, statementViews } from './routes/bank';
-import { type AdministrationRow, readsFinanceForms } from './views';
+import { type AdministrationRow, readsFinanceAnswers, readsFinanceForms } from './views';
 
 /** The same day a year earlier; 29 February becomes the 28th. */
 function yearEarlier(day: string): string {
@@ -112,19 +113,29 @@ async function figuresOf(
     admin.baseCurrency !== 'EUR' ||
     isNoVatReturns(filing) ||
     (filing === 'unity' && !readsFinanceForms(protocolMinor));
-  const vat = hideVat
-    ? null
-    : await (async () => {
-        const period = vatPeriodOf(today, admin.vatPeriod);
-        const report = await vatReport(db, admin, period);
-        const due = report.rubrics.find((r) => r.rubric === '5g');
-        return {
-          period,
-          amount: due?.vat ?? 0,
-          ...(filing === 'unity' ? {} : { due: vatDueDate(period) }),
-          toReview: report.toReviewCount ?? report.toReview.length,
-        };
-      })();
+  const answersOn = readsFinanceAnswers(protocolMinor);
+  const [resultNotes, vat] = await Promise.all([
+    answersOn ? overviewResultNotes(db, admin, from, today) : Promise.resolve(null),
+    hideVat
+      ? Promise.resolve(null)
+      : (async () => {
+          const period = vatPeriodOf(today, admin.vatPeriod);
+          const report = await vatReport(db, admin, period, undefined, protocolMinor);
+          const due = report.rubrics.find((r) => r.rubric === '5g');
+          return {
+            period,
+            amount: due?.vat ?? 0,
+            ...(filing === 'unity' ? {} : { due: vatDueDate(period) }),
+            toReview: report.toReviewCount ?? report.toReview.length,
+            ...(answersOn
+              ? {
+                  incomingWaiting: report.incomingWaiting ?? 0,
+                  incomingOtherAnswers: report.incomingOtherAnswers ?? 0,
+                }
+              : {}),
+          };
+        })(),
+  ]);
   return {
     administrationId: admin.id,
     currency: admin.baseCurrency,
@@ -134,6 +145,12 @@ async function figuresOf(
       to: today,
       amount: profitAndLoss({ rows: movements.map(toRow) }).result,
       lastYear,
+      ...(resultNotes
+        ? {
+            waitingPayments: resultNotes.waitingPayments,
+            beforeCorporateTax: resultNotes.beforeCorporateTax,
+          }
+        : {}),
     },
     vat,
     // Receipt items stay apart from “owed” until private/cash settlement is wired (they may already be paid in cash).

@@ -16,7 +16,15 @@ export const DOCUMENT_FILTERS = ['all', 'todo', 'booked', 'not', 'aside'] as con
 export type DocumentFilter = (typeof DOCUMENT_FILTERS)[number];
 
 /** Reports' segments, in their order; without `report` the address shows the first, Profit and loss. */
-export const FINANCE_REPORTS = ['profit_loss', 'vat', 'open', 'trial', 'bookings', 'compare'] as const;
+export const FINANCE_REPORTS = [
+  'profit_loss',
+  'vat',
+  'open',
+  'trial',
+  'bookings',
+  'compare',
+  'accountant',
+] as const;
 export type FinanceReport = (typeof FINANCE_REPORTS)[number];
 
 /** Staging: the documents nobody could place yet. */
@@ -27,6 +35,8 @@ export interface FinanceSearch {
   admin?: string;
   /** To do: only this reason's questions (an Inbox item's group). */
   reason?: QuestionReason;
+  /** To do: only waiting bank lines and their drafts (from the 14-day reminder). */
+  only?: 'bank';
   /** Documents: the filter chip (All without). */
   filter?: Exclude<DocumentFilter, 'all'>;
   /** Documents: what was typed in the search box. */
@@ -55,6 +65,7 @@ export function validateFinanceSearch(raw: Raw): FinanceSearch {
   if (admin) out.admin = admin;
   const reason = QuestionReason.safeParse(raw.reason);
   if (reason.success) out.reason = reason.data;
+  if (raw.only === 'bank') out.only = 'bank';
   if (raw.filter === 'todo' || raw.filter === 'booked' || raw.filter === 'not' || raw.filter === 'aside')
     out.filter = raw.filter;
   if (typeof raw.q === 'string' && raw.q.trim()) out.q = raw.q.slice(0, FINANCE_SEARCH_MAX);

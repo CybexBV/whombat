@@ -2,7 +2,7 @@
 import type { BankLineNote, FinanceBankLine, FinanceBankStatement } from '@whombat/core';
 import type { financeBankLines, financeBankStatements } from '../../db/schema/index';
 import { exactCents } from '../reports/balances';
-import { readsFinanceForms, readsFinanceGuards, readsFinancePaysItem } from '../views';
+import { readsFinanceAnswers, readsFinanceForms, readsFinanceGuards, readsFinancePaysItem } from '../views';
 
 const RELEASE_B_BANK_NOTES: ReadonlySet<BankLineNote['code']> = new Set([
   'own_account_transfer',
@@ -54,10 +54,12 @@ export function toFinanceBankLine(
   protocolMinor?: number,
   notes?: readonly BankLineNote[],
   canPaysItem?: boolean,
+  answerFlags?: { canAnswer: boolean; paidByOtherAnswer: boolean },
 ): FinanceBankLine {
   const guards = readsFinanceGuards(protocolMinor);
   const paysItem = readsFinancePaysItem(protocolMinor);
   const forms = readsFinanceForms(protocolMinor);
+  const answers = readsFinanceAnswers(protocolMinor);
   const visibleNotes =
     notes === undefined
       ? undefined
@@ -86,5 +88,13 @@ export function toFinanceBankLine(
         }
       : {}),
     ...(paysItem && canPaysItem !== undefined ? { canPaysItem } : {}),
+    ...(answers
+      ? {
+          waitingSince: row.waitingSince?.toISOString() ?? null,
+          ...(answerFlags !== undefined
+            ? { canAnswer: answerFlags.canAnswer, paidByOtherAnswer: answerFlags.paidByOtherAnswer }
+            : {}),
+        }
+      : {}),
   };
 }

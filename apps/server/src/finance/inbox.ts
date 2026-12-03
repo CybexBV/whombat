@@ -13,10 +13,18 @@ import {
   type NeedsYouItem,
   type QuestionReason,
   QuestionReason as Reasons,
+  topics,
 } from '@whombat/core';
-import { FINANCE_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
-import { and, count, eq, min } from 'drizzle-orm';
-import { financeAdministrations, financeQuestions } from '../db/schema/index';
+import { FINANCE_ANSWERS_MINOR, FINANCE_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
+import { and, count, eq, gte, inArray, min, sql } from 'drizzle-orm';
+import {
+  burrows,
+  financeAdministrations,
+  financeBankLines,
+  financeMilestones,
+  financePeriods,
+  financeQuestions,
+} from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
 import { registerAnswerOnly, registerNeedsYouSource, type SourceCtx, sourceLocale } from '../home/registry';
 import { type ServerMessageKey, tpServer, tServer } from '../i18n/catalog';
@@ -24,12 +32,27 @@ import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
 import { financeEnabled } from './module';
 
-/** The Inbox ref kind of Finance's items (`finance`, id `<administration id | staging>:<reason>`). */
+/** The Inbox ref kind of Finance's items (`finance`, id `<administration id | staging>:<reason>` or `<adminId>:waiting_lines`). */
 export const FINANCE_REF_KIND = 'finance';
+/** Suffix of the 14-day waiting bank-line reminder's ref id (`<adminId>:waiting_lines`). */
+export const WAITING_LINES_SUFFIX = ':waiting_lines';
+/** Days a bank line must wait (from `greatest(coalesce(waitingSince, createdAt), c1At)`) before joining the reminder. */
+export const WAITING_REMINDER_DAYS = 14;
+const WAITING_REMINDER_MS = WAITING_REMINDER_DAYS * 86_400_000;
 
-/** What an item opens: To do with one business (or staging) and one reason. */
+/** What a question item opens: To do with one business (or staging) and one reason. */
 export function financeTodoHref(adminId: string | null, reason: QuestionReason): string {
   return `/finance/todo?admin=${adminId ?? 'staging'}&reason=${reason}`;
+}
+
+/** What a waiting-lines reminder opens: To do filtered to that business's bank-line items. */
+export function financeWaitingHref(adminId: string): string {
+  return `/finance/todo?admin=${adminId}&only=bank`;
+}
+
+/** What a waiting-lines reminder opens on apps from minor 30 below minor 40: the Bank tab for that business. */
+export function financeBankHref(adminId: string): string {
+  return `/finance/bank?admin=${adminId}`;
 }
 
 /** The same page on an app from before To do, which has the Questions page instead. */
@@ -107,15 +130,144 @@ export async function questionGroups(db: SourceCtx['db'], burrowId: string): Pro
     );
 }
 
+/** Waiting bank lines of one administration that have waited over 14 days (count only; never amounts). */
+export interface WaitingLineGroup {
+  adminId: string;
+  business: string;
+  count: number;
+  /** Oldest effective waiting timestamp among the counted lines. */
+  since: Date;
+}
+
+/** The Inbox item for one business's waiting bank lines (pure). */
+export function financeWaitingInboxItem(group: WaitingLineGroup, locale?: string | null): NeedsYouItem {
+  const href = financeWaitingHref(group.adminId);
+  return {
+    id: `finance:${group.adminId}:waiting_lines`,
+    ref: { kind: FINANCE_REF_KIND, id: `${group.adminId}:waiting_lines` },
+    kind: 'alert',
+    severity: 'info',
+    nature: 'you',
+    title: tpServer(locale, 'finance.inbox.waiting_lines', group.count),
+    body: tServer(locale, 'finance.inbox.forBusiness', { business: group.business }),
+    at: group.since.toISOString(),
+    actions: [
+      { id: 'open', label: tServer(locale, 'finance.inbox.open'), style: 'primary', kind: 'open', href },
+    ],
+    href,
+  };
+}
+
+/**
+ * Counts, per business, bank lines in open months on or after `startDate` (any currency) that still wait (`new` or
+ * `proposed`), have no open `paid_by_other` question, and whose effective wait
+ * `greatest(coalesce(waiting_since, created_at), c1_at)` is strictly older than 14 days before `now`.
+ */
+export async function waitingLineGroups(
+  db: SourceCtx['db'],
+  burrowId: string,
+  now: Date,
+): Promise<WaitingLineGroup[]> {
+  const [milestone] = await db
+    .select({ at: financeMilestones.at })
+    .from(financeMilestones)
+    .where(eq(financeMilestones.key, 'c1_answers'))
+    .limit(1);
+  const c1At = milestone?.at ?? now;
+  const cutoff = new Date(now.getTime() - WAITING_REMINDER_MS);
+  if (c1At >= cutoff) return [];
+
+  const rows = await db
+    .select({
+      adminId: financeBankLines.adminId,
+      business: financeAdministrations.name,
+      n: count(),
+      since: sql<Date>`min(greatest(coalesce(${financeBankLines.waitingSince}, ${financeBankLines.createdAt}), ${c1At.toISOString()}::timestamptz))`,
+    })
+    .from(financeBankLines)
+    .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeBankLines.adminId))
+    .where(
+      and(
+        eq(financeBankLines.burrowId, burrowId),
+        inArray(financeBankLines.status, ['new', 'proposed']),
+        gte(financeBankLines.bookingDate, financeAdministrations.startDate),
+        sql`greatest(coalesce(${financeBankLines.waitingSince}, ${financeBankLines.createdAt}), ${c1At.toISOString()}::timestamptz) < ${cutoff.toISOString()}::timestamptz`,
+        sql`not exists (
+          select 1 from ${financePeriods} fp
+          where fp.admin_id = ${financeBankLines.adminId}
+            and fp.status = 'closed'
+            and ${financeBankLines.bookingDate} between fp.starts_on and fp.ends_on
+        )`,
+        sql`not exists (
+          select 1 from ${financeQuestions} fq
+          where fq.bank_line_id = ${financeBankLines.id}
+            and fq.status = 'open'
+            and fq.reason = 'paid_by_other'
+        )`,
+      ),
+    )
+    .groupBy(financeBankLines.adminId, financeAdministrations.name);
+
+  return rows
+    .map((r) => ({
+      adminId: r.adminId,
+      business: r.business,
+      count: Number(r.n),
+      since: r.since ? new Date(r.since) : c1At,
+    }))
+    .filter((r) => r.count > 0)
+    .sort((a, b) => a.since.getTime() - b.since.getTime() || a.adminId.localeCompare(b.adminId));
+}
+
 /** Finance's items for the person reading the Inbox: the owner's, while Finance is on. */
 export async function financeNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
   const owner = await thePerson(ctx.db, ctx.burrowId);
   if (!owner || owner.id !== ctx.personId) return [];
   if (!(await financeEnabled(ctx.db, ctx.burrowId))) return [];
-  const groups = await questionGroups(ctx.db, ctx.burrowId);
-  if (groups.length === 0) return [];
+  const [groups, waiting] = await Promise.all([
+    questionGroups(ctx.db, ctx.burrowId),
+    waitingLineGroups(ctx.db, ctx.burrowId, ctx.now),
+  ]);
+  if (groups.length === 0 && waiting.length === 0) return [];
   const locale = await sourceLocale(ctx);
-  return groups.map((g) => financeInboxItem(g, locale));
+  return [
+    ...groups.map((g) => financeInboxItem(g, locale)),
+    ...waiting.map((w) => financeWaitingInboxItem(w, locale)),
+  ];
+}
+
+/**
+ * Hourly round: checks every burrow with Finance enabled and notifies its owner's Inbox when a business's waiting-lines
+ * count changed (for instance when lines cross the 14-day threshold without any command running).
+ */
+export function createWaitingReminderRefresher(): (services: Services) => Promise<void> {
+  const lastSignatureByBurrow = new Map<string, string>();
+  return async (services: Services) => {
+    const allBurrows = await services.db.select({ id: burrows.id }).from(burrows);
+    const now = services.clock();
+    for (const b of allBurrows) {
+      if (!(await financeEnabled(services.db, b.id))) {
+        lastSignatureByBurrow.delete(b.id);
+        continue;
+      }
+      const waiting = await waitingLineGroups(services.db, b.id, now);
+      const sig = waiting.map((w) => `${w.adminId}:${w.count}`).join(',');
+      const prev = lastSignatureByBurrow.get(b.id);
+      lastSignatureByBurrow.set(b.id, sig);
+      if (prev !== undefined && prev !== sig) {
+        const owner = await thePerson(services.db, b.id);
+        if (owner) {
+          services.bus.publish({
+            topic: topics.me(owner.id),
+            event: { type: 'home.changed', parts: ['needsYou'] },
+            eventId: null,
+            at: now.toISOString(),
+            outboxId: null,
+          });
+        }
+      }
+    }
+  };
 }
 
 /** Registers the source, and that its items leave only by being answered (idempotent). */
@@ -137,9 +289,30 @@ function forOlderApp(item: NeedsYouItem, words: string): NeedsYouItem {
 /** Whether a session at `minor` has the To do page; outside a session (`undefined`), it does. */
 export const readsTodo = (minor: number | undefined) => minor === undefined || minor >= FINANCE_TODO_MINOR;
 
-/** An item as an app from before To do reads it: *Open* goes to its Questions page, with the same business and reason. */
+/** Whether a session at `minor` knows C1's `only=bank` To do filter; outside a session (`undefined`), it does. */
+export const readsWaitingFilter = (minor: number | undefined) =>
+  minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
+
+function isWaitingLinesItem(item: NeedsYouItem): boolean {
+  return item.ref.kind === FINANCE_REF_KIND && item.ref.id.endsWith(WAITING_LINES_SUFFIX);
+}
+
+/** Rewrites a waiting-lines Inbox item's target to the Bank tab for apps at minor 30–39 (no `only=bank` filter). */
+function forWaitingToBankTab(item: NeedsYouItem): NeedsYouItem {
+  if (!isWaitingLinesItem(item)) return item;
+  const adminId = item.ref.id.slice(0, -WAITING_LINES_SUFFIX.length);
+  const href = financeBankHref(adminId);
+  return {
+    ...item,
+    ...(item.href ? { href } : {}),
+    actions: item.actions.map((a) => (a.href ? { ...a, href } : a)),
+  };
+}
+
+/** An item as an app from before To do reads it: questions go to Questions, waiting lines to Bank tab. */
 function forQuestionsPage(item: NeedsYouItem): NeedsYouItem {
   if (item.ref.kind !== FINANCE_REF_KIND) return item;
+  if (isWaitingLinesItem(item)) return forWaitingToBankTab(item);
   const back = (href: string | undefined) =>
     href?.startsWith(TODO_PATH) ? `${QUESTIONS_PATH}${href.slice(TODO_PATH.length)}` : href;
   return {
@@ -150,8 +323,11 @@ function forQuestionsPage(item: NeedsYouItem): NeedsYouItem {
 }
 
 /**
- * `home.overview` as an app at `minor` reads it: Finance's items adapted for an app from before Finance (no *Open*) or
- * from before To do (*Open* to the Questions page).
+ * `home.overview` as an app at `minor` reads it:
+ * - below minor 30 (`FINANCE_MINOR`): no *Open* button and older-app guidance on every Finance item;
+ * - minor 30–32: question items open Questions (`/finance/questions?...`), waiting-lines items open Bank (`/finance/bank?admin=...`);
+ * - minor 33–39: question items keep To do (`/finance/todo?...`), waiting-lines items open Bank (`/finance/bank?admin=...`);
+ * - minor 40+: unchanged (`only=bank` on waiting-lines items).
  */
 export async function financeAnswerFor(
   services: Services,
@@ -159,17 +335,19 @@ export async function financeAnswerFor(
   body: unknown,
   minor: number | undefined,
 ): Promise<unknown> {
-  if (op !== 'home.overview' || readsTodo(minor) || !body || typeof body !== 'object') return body;
+  if (op !== 'home.overview' || readsWaitingFilter(minor) || !body || typeof body !== 'object') return body;
   const overview = body as HomeOverview;
   const has = (list: unknown) =>
     Array.isArray(list) && (list as NeedsYouItem[]).some((i) => i.ref?.kind === FINANCE_REF_KIND);
   if (!has(overview.needsYou) && !has(overview.needsYouList)) return body;
-  const adapt = readsFinance(minor)
-    ? forQuestionsPage
-    : (
-        (words) => (i: NeedsYouItem) =>
-          forOlderApp(i, words)
-      )(tServer(await burrowLocale(services), 'finance.inbox.olderApp'));
+  const adapt = readsTodo(minor)
+    ? forWaitingToBankTab
+    : readsFinance(minor)
+      ? forQuestionsPage
+      : (
+          (words) => (i: NeedsYouItem) =>
+            forOlderApp(i, words)
+        )(tServer(await burrowLocale(services), 'finance.inbox.olderApp'));
   return {
     ...overview,
     ...(Array.isArray(overview.needsYou) ? { needsYou: overview.needsYou.map(adapt) } : {}),

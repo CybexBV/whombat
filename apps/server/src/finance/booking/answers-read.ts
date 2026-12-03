@@ -1,0 +1,805 @@
+/**
+ * Quick-answer read endpoint (`finance.bankAnswers`) and batched eligibility flags (`computeBankAnswerFlags`)
+ * (docs/architecture/finance.md, release C1):
+ * - Determines which bank lines offer quick answers (`canAnswer`) and which open `paid_by_other` lines offer
+ *   *For my accountant* / *Decide later* (`paidByOtherAnswer`);
+ * - Reads ordered quick-answer choices for one bank line in a single repeatable-read snapshot, including VAT 5g
+ *   match detection, payroll recent-activity gating and part rooms, current-account balance preview and notes,
+ *   unbooked-document detection, missing/skipped roles and payment reference extraction.
+ */
+import type {
+  AccountRole,
+  BankAnswerChoice,
+  FinanceBankAnswers,
+  FinanceDate,
+  FormKind,
+  OfficialFiler,
+  PeriodKey,
+  ProposalLine,
+  VatFiling,
+  VatPeriod,
+} from '@whombat/core';
+import {
+  CURRENT_ACCOUNT_INTEREST_NOTE_CENTS,
+  canHoldBankAccount,
+  currentAccountLimitForYear,
+  currentAccountLimitTriggerCents,
+  documentFitsBankLine,
+  extractTaxPaymentReference,
+  fiscalYearOf,
+  fiscalYearRange,
+  isTaxOfficeIban,
+  lastEndedVatPeriod,
+  normalizeIban,
+  orderBankAnswers,
+  periodRange,
+  suspenseAnswerFor,
+  vatAnswerPeriodChoices,
+  vpbFiscalYearChoices,
+} from '@whombat/core/finance';
+import { and, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm';
+import type { Db, Tx } from '../../db/client';
+import {
+  financeAccounts,
+  financeAdministrations,
+  financeBankAccounts,
+  financeBankLines,
+  financeCounterparties,
+  financeDossiers,
+  financeEntries,
+  financeLines,
+  financePeriods,
+  financePostings,
+  financeProposals,
+  financeQuestions,
+  financeReferenceVat,
+} from '../../db/schema/index';
+import { conflict, notFound } from '../../lib/errors';
+import { isOwnAccountLine, type OwnBankAccount, ownBankAccounts } from '../bank/own-accounts';
+import type { BankLineRow } from '../bank/views';
+import { dayIn } from '../dates';
+import { inSnapshot } from '../ledger/snapshot';
+import { exactCents } from '../reports/balances';
+import { vatReport } from '../reports/vat';
+import type { ProposalRow } from '../views';
+import { type AnswerChartAccount, uniqueOpenRoleAccount } from './answers';
+import {
+  hasRecentPayroll,
+  NOT_REVERSED_ENTRY_SQL,
+  netAccountDebit,
+  type PayrollChartAccount,
+  readPayrollPartOptions,
+} from './answers-payroll';
+import { isUnedited } from './drafts';
+import { dayBlockedReason, type PostingBounds, postingBounds } from './facts';
+import { draftDateCanPost, PENDING_PROPOSAL_STATUSES } from './reservations';
+
+type Reader = Db | Tx;
+
+type ReplaceableFallbackFacts = Pick<
+  ProposalRow,
+  'status' | 'origin' | 'edited' | 'version' | 'madeBy' | 'lines'
+>;
+
+/**
+ * Whether a live draft on a bank line is an unedited `fallback` placeholder (or pre-A1 2-line bank+suspense
+ * placeholder) that a quick answer may supersede in place in the same command.
+ */
+export function isReplaceableFallbackForAnswer(
+  draft: ReplaceableFallbackFacts,
+  bankAccountCode: string | null,
+  suspenseAccountCodes: ReadonlySet<string>,
+): boolean {
+  if (draft.status !== 'draft' || !isUnedited(draft)) return false;
+  if (draft.origin?.kind === 'fallback') {
+    return draft.lines.some((l) => l.placeholder === true);
+  }
+  if (draft.origin === null && draft.madeBy === 'person' && draft.lines.length === 2 && bankAccountCode) {
+    const isBankLine = (l: ProposalLine) =>
+      l.accountCode === bankAccountCode && !l.placeholder && l.itemRef === null;
+    const isSuspensePlaceholder = (l: ProposalLine) =>
+      suspenseAccountCodes.has(l.accountCode) && l.placeholder === true && l.itemRef === null;
+    const [a, b] = draft.lines;
+    if (!a || !b) return false;
+    return (isBankLine(a) && isSuspensePlaceholder(b)) || (isBankLine(b) && isSuspensePlaceholder(a));
+  }
+  return false;
+}
+
+export interface ComputeBankAnswerFlagsPreloaded {
+  boundsByAdmin?: ReadonlyMap<string, PostingBounds> | undefined;
+  ownAccounts?: ReadonlyMap<string, readonly OwnBankAccount[]> | undefined;
+}
+
+export interface BankAnswerFlags {
+  canAnswer: boolean;
+  paidByOtherAnswer: boolean;
+}
+
+/**
+ * Batched computation of `canAnswer` and `paidByOtherAnswer` for a page of bank lines inside the caller's read
+ * snapshot (never per line).
+ */
+export async function computeBankAnswerFlags(
+  db: Reader,
+  burrowId: string,
+  lines: readonly BankLineRow[],
+  preloaded: ComputeBankAnswerFlagsPreloaded = {},
+): Promise<Map<string, BankAnswerFlags>> {
+  const out = new Map<string, BankAnswerFlags>();
+  if (lines.length === 0) return out;
+  for (const l of lines) out.set(l.id, { canAnswer: false, paidByOtherAnswer: false });
+
+  const candidates = lines.filter((l) => (l.status === 'new' || l.status === 'proposed') && l.amount !== 0);
+  if (candidates.length === 0) return out;
+
+  const adminIds = [...new Set(candidates.map((l) => l.adminId))];
+  const lineIds = candidates.map((l) => l.id);
+  const missingBounds = preloaded.boundsByAdmin
+    ? adminIds.filter((id) => !preloaded.boundsByAdmin?.has(id))
+    : adminIds;
+
+  const [admins, extraBounds, ownAccounts, openQuestions, liveDrafts, accounts] = await Promise.all([
+    db
+      .select({ id: financeAdministrations.id, baseCurrency: financeAdministrations.baseCurrency })
+      .from(financeAdministrations)
+      .where(
+        and(eq(financeAdministrations.burrowId, burrowId), inArray(financeAdministrations.id, adminIds)),
+      ),
+    missingBounds.length > 0 ? postingBounds(db, missingBounds) : new Map<string, PostingBounds>(),
+    preloaded.ownAccounts ? preloaded.ownAccounts : ownBankAccounts(db, adminIds),
+    db
+      .select({ bankLineId: financeQuestions.bankLineId, reason: financeQuestions.reason })
+      .from(financeQuestions)
+      .where(
+        and(
+          eq(financeQuestions.burrowId, burrowId),
+          eq(financeQuestions.status, 'open'),
+          inArray(financeQuestions.bankLineId, lineIds),
+        ),
+      ),
+    db
+      .select({
+        id: financeProposals.id,
+        bankLineId: financeProposals.bankLineId,
+        status: financeProposals.status,
+        origin: financeProposals.origin,
+        edited: financeProposals.edited,
+        version: financeProposals.version,
+        madeBy: financeProposals.madeBy,
+        lines: financeProposals.lines,
+      })
+      .from(financeProposals)
+      .where(
+        and(
+          eq(financeProposals.burrowId, burrowId),
+          inArray(financeProposals.bankLineId, lineIds),
+          inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
+        ),
+      ),
+    db
+      .select({
+        id: financeAccounts.id,
+        adminId: financeAccounts.adminId,
+        code: financeAccounts.code,
+        type: financeAccounts.type,
+        role: financeAccounts.role,
+      })
+      .from(financeAccounts)
+      .where(inArray(financeAccounts.adminId, adminIds)),
+  ]);
+
+  const boundsByAdmin = new Map<string, PostingBounds>(preloaded.boundsByAdmin ?? []);
+  for (const [k, v] of extraBounds) boundsByAdmin.set(k, v);
+  const baseCurrencyByAdmin = new Map(admins.map((a) => [a.id, a.baseCurrency]));
+
+  const questionReasonsByLine = new Map<string, string[]>();
+  for (const q of openQuestions) {
+    if (!q.bankLineId) continue;
+    const list = questionReasonsByLine.get(q.bankLineId) ?? [];
+    list.push(q.reason);
+    questionReasonsByLine.set(q.bankLineId, list);
+  }
+
+  const draftsByLine = new Map<string, typeof liveDrafts>();
+  for (const d of liveDrafts) {
+    if (!d.bankLineId) continue;
+    const list = draftsByLine.get(d.bankLineId) ?? [];
+    list.push(d);
+    draftsByLine.set(d.bankLineId, list);
+  }
+
+  const accountById = new Map(accounts.map((a) => [a.id, a]));
+  const suspenseByAdmin = new Map<string, Set<string>>();
+  for (const a of accounts) {
+    if (a.role === 'suspense') {
+      const set = suspenseByAdmin.get(a.adminId) ?? new Set<string>();
+      set.add(a.code);
+      suspenseByAdmin.set(a.adminId, set);
+    }
+  }
+  const bankCodeByAccountId = new Map<string, string | null>();
+  for (const list of ownAccounts.values()) {
+    for (const ba of list) {
+      const acct = accountById.get(ba.accountId);
+      const code =
+        acct && canHoldBankAccount({ type: acct.type, role: acct.role as AccountRole | null })
+          ? acct.code
+          : null;
+      bankCodeByAccountId.set(ba.id, code);
+    }
+  }
+
+  for (const line of candidates) {
+    const baseCurrency = baseCurrencyByAdmin.get(line.adminId);
+    if (!baseCurrency) continue;
+    if (line.currency.toUpperCase() !== baseCurrency.toUpperCase()) continue;
+    const bounds = boundsByAdmin.get(line.adminId);
+    if (bounds && dayBlockedReason(line.bookingDate, bounds) !== null) continue;
+
+    const lineDrafts = draftsByLine.get(line.id) ?? [];
+    let draftEligible = false;
+    if (lineDrafts.length === 0) {
+      draftEligible = line.status === 'new' && line.proposalId === null;
+    } else if (lineDrafts.length === 1) {
+      const d = lineDrafts[0];
+      draftEligible = Boolean(
+        d &&
+          (line.proposalId === null || line.proposalId === d.id) &&
+          isReplaceableFallbackForAnswer(
+            d,
+            bankCodeByAccountId.get(line.bankAccountId) ?? null,
+            suspenseByAdmin.get(line.adminId) ?? new Set(),
+          ),
+      );
+    }
+    if (!draftEligible) continue;
+
+    const reasons = questionReasonsByLine.get(line.id) ?? [];
+    if (reasons.length === 0) {
+      out.set(line.id, { canAnswer: true, paidByOtherAnswer: false });
+    } else if (reasons.every((r) => r === 'paid_by_other')) {
+      out.set(line.id, { canAnswer: false, paidByOtherAnswer: true });
+    }
+  }
+  return out;
+}
+
+/** Checks whether any unbooked live document of `adminId` fits `line` under C1's document rule. */
+async function hasFittingUnbookedDocument(
+  db: Reader,
+  line: BankLineRow,
+  ownIbans: ReadonlyMap<string, string>,
+): Promise<boolean> {
+  const docs = await db
+    .select({
+      id: financeDossiers.id,
+      adminId: financeDossiers.adminId,
+      kind: financeDossiers.kind,
+      status: financeDossiers.status,
+      setAsideAt: financeDossiers.setAsideAt,
+      fields: financeDossiers.fields,
+      counterpartyId: financeDossiers.counterpartyId,
+      createdAt: financeDossiers.createdAt,
+      cpName: financeCounterparties.name,
+      cpIbans: financeCounterparties.ibans,
+    })
+    .from(financeDossiers)
+    .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
+    .where(
+      and(
+        eq(financeDossiers.adminId, line.adminId),
+        notInArray(financeDossiers.status, ['booked', 'duplicate', 'not_invoice']),
+      ),
+    );
+  const lineInput = {
+    id: line.id,
+    administrationId: line.adminId,
+    bankAccountId: line.bankAccountId,
+    bookingDate: line.bookingDate,
+    amount: line.amount,
+    currency: line.currency,
+    counterpartyName: line.counterpartyName,
+    counterpartyIban: line.counterpartyIban,
+    description: line.description,
+    endToEndId: line.endToEndId,
+  };
+  for (const d of docs) {
+    const f = d.fields;
+    const ok = documentFitsBankLine(
+      lineInput,
+      {
+        id: d.id,
+        administrationId: d.adminId,
+        kind: d.kind as
+          | 'purchase_invoice'
+          | 'sales_invoice'
+          | 'purchase_credit_note'
+          | 'sales_credit_note'
+          | 'receipt'
+          | 'other',
+        status: d.status as
+          | 'new'
+          | 'needs_review'
+          | 'ready'
+          | 'proposed'
+          | 'booked'
+          | 'duplicate'
+          | 'not_invoice'
+          | 'error',
+        setAside: d.setAsideAt !== null,
+        invoiceNumber: f.invoiceNumber ?? null,
+        counterpartyName: d.cpName ?? f.supplier?.name ?? f.buyer?.name ?? null,
+        counterpartyIbans: [
+          ...(d.cpIbans ?? []),
+          ...(f.supplier?.iban ? [f.supplier.iban] : []),
+          ...(f.buyer?.iban ? [f.buyer.iban] : []),
+        ],
+        totalGross: f.totalGross ?? null,
+        currency: f.currency ?? null,
+        issueDate: f.issueDate ?? null,
+        paymentReference: f.paymentReference ?? null,
+        createdAt: d.createdAt.toISOString(),
+      },
+      { ownIbans },
+    );
+    if (ok) return true;
+  }
+  return false;
+}
+
+/**
+ * Reads the ordered quick-answer choices for one bank line in a single repeatable-read snapshot (`finance.bankAnswers`).
+ */
+export async function readBankLineAnswers(
+  db: Db,
+  burrowId: string,
+  bankLineId: string,
+  todayOverride?: FinanceDate,
+): Promise<FinanceBankAnswers> {
+  const today = todayOverride ?? dayIn(new Date(), 'Europe/Amsterdam');
+
+  return inSnapshot(db, async (snap) => {
+    const [line] = await snap
+      .select()
+      .from(financeBankLines)
+      .where(and(eq(financeBankLines.id, bankLineId), eq(financeBankLines.burrowId, burrowId)));
+    if (!line) throw notFound('Bank line');
+    if (line.status === 'booked') throw conflict('That bank line is booked already.');
+    if (line.status === 'ignored') throw conflict('Bring the line back before answering it.');
+    if (line.amount === 0) throw conflict('This bank line has no amount to book.');
+
+    const [adminRows, boundsMap, ownAccountsMap, openQRows, liveDrafts, accountRows, otherBizRows] =
+      await Promise.all([
+        snap
+          .select()
+          .from(financeAdministrations)
+          .where(
+            and(eq(financeAdministrations.id, line.adminId), eq(financeAdministrations.burrowId, burrowId)),
+          ),
+        postingBounds(snap, [line.adminId]),
+        ownBankAccounts(snap, [line.adminId]),
+        snap
+          .select({ id: financeQuestions.id, reason: financeQuestions.reason })
+          .from(financeQuestions)
+          .where(and(eq(financeQuestions.bankLineId, line.id), eq(financeQuestions.status, 'open'))),
+        snap
+          .select()
+          .from(financeProposals)
+          .where(
+            and(
+              eq(financeProposals.burrowId, burrowId),
+              eq(financeProposals.bankLineId, line.id),
+              inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
+            ),
+          ),
+        snap
+          .select({
+            id: financeAccounts.id,
+            code: financeAccounts.code,
+            name: financeAccounts.name,
+            type: financeAccounts.type,
+            role: financeAccounts.role,
+            activeFrom: financeAccounts.activeFrom,
+            activeUntil: financeAccounts.activeUntil,
+          })
+          .from(financeAccounts)
+          .where(eq(financeAccounts.adminId, line.adminId)),
+        normalizeIban(line.counterpartyIban)
+          ? snap
+              .select({ adminId: financeBankAccounts.adminId })
+              .from(financeBankAccounts)
+              .where(
+                and(
+                  eq(financeBankAccounts.burrowId, burrowId),
+                  ne(financeBankAccounts.adminId, line.adminId),
+                  eq(financeBankAccounts.iban, normalizeIban(line.counterpartyIban) as string),
+                ),
+              )
+              .limit(1)
+          : [],
+      ]);
+
+    const admin = adminRows[0];
+    if (!admin) throw notFound('Administration');
+    if (line.currency.toUpperCase() !== admin.baseCurrency.toUpperCase()) {
+      throw conflict('Quick answers are only for bank lines in this business’s currency.');
+    }
+    const bounds = boundsMap.get(line.adminId);
+    const blocked = bounds ? dayBlockedReason(line.bookingDate, bounds) : null;
+    if (blocked === 'before_start') throw conflict('Before this business’s first day.');
+    if (blocked === 'closed_period') throw conflict('Month closed.');
+
+    const ownAccounts = ownAccountsMap.get(line.adminId) ?? [];
+    const bankAcc = ownAccounts.find((a) => a.id === line.bankAccountId);
+    const bankLedger = bankAcc ? accountRows.find((a) => a.id === bankAcc.accountId) : undefined;
+    const bankAccountCode =
+      bankLedger && canHoldBankAccount({ type: bankLedger.type, role: bankLedger.role as AccountRole | null })
+        ? bankLedger.code
+        : null;
+    const suspenseCodes = new Set(accountRows.filter((a) => a.role === 'suspense').map((a) => a.code));
+
+    let currentDraft: ProposalRow | null = null;
+    if (liveDrafts.length > 1) {
+      throw conflict('This bank line already has a booking draft.');
+    }
+    if (liveDrafts.length === 1) {
+      const d = liveDrafts[0] as ProposalRow;
+      if (!isReplaceableFallbackForAnswer(d, bankAccountCode, suspenseCodes)) {
+        throw conflict('This bank line already has a booking draft.');
+      }
+      currentDraft = d;
+    }
+
+    const paidByOtherQ =
+      openQRows.length > 0 && openQRows.every((q) => q.reason === 'paid_by_other')
+        ? (openQRows[0] ?? null)
+        : null;
+    if (openQRows.length > 0 && !paidByOtherQ) {
+      throw conflict('Answer the open question on this bank line first.');
+    }
+
+    const formKind = (admin.formKind as FormKind | null) ?? null;
+    const vatFiling = (admin.vatFiling as VatFiling | null) ?? null;
+    const officialFiler = admin.officialFiler as OfficialFiler;
+    const skippedSet = new Set<string>(admin.skippedRoles ?? []);
+    const isOwnAccount = isOwnAccountLine(line, ownAccounts);
+    const isOtherBusiness = otherBizRows.length > 0;
+    const isTaxOffice = isTaxOfficeIban(line.counterpartyIban);
+    const ownIbanMap = new Map(ownAccounts.map((a) => [a.id, a.iban]));
+    const paymentReference = extractTaxPaymentReference(line);
+
+    const chart: PayrollChartAccount[] = accountRows.map((a) => ({
+      id: a.id,
+      code: a.code,
+      name: a.name,
+      type: a.type,
+      role: a.role,
+      activeFrom: a.activeFrom,
+      activeUntil: a.activeUntil,
+    }));
+
+    const hasUnbookedDocument = isOwnAccount
+      ? false
+      : await hasFittingUnbookedDocument(snap, line, ownIbanMap);
+
+    // If this is a `paid_by_other` open question, only *For my accountant* / *Decide later* is offered.
+    if (paidByOtherQ) {
+      const suspenseAnswer = suspenseAnswerFor(officialFiler);
+      const suspenseAcc = uniqueOpenRoleAccount(chart, 'suspense', line.bookingDate, ['asset', 'liability']);
+      return {
+        bankLineId: line.id,
+        administrationId: admin.id,
+        administrationName: admin.name,
+        currency: admin.baseCurrency,
+        amount: line.amount,
+        bookingDate: line.bookingDate,
+        formKind,
+        vatFiling,
+        officialFiler,
+        isTaxOffice,
+        isOwnAccount,
+        paymentReference,
+        currentDraft: currentDraft ? { id: currentDraft.id, version: currentDraft.version } : null,
+        hasUnbookedDocument,
+        paidByOtherQuestionId: paidByOtherQ.id,
+        choices: [
+          {
+            answer: suspenseAnswer,
+            available: suspenseAcc !== null,
+            missingRole: suspenseAcc ? null : 'suspense',
+            skippedRole: !suspenseAcc && skippedSet.has('suspense'),
+            accountCode: suspenseAcc?.code ?? null,
+            accountName: suspenseAcc?.name ?? null,
+          },
+        ],
+      };
+    }
+
+    const refDay = line.bookingDate > today ? line.bookingDate : today;
+    const vatCadence = admin.vatPeriod as VatPeriod;
+    const lastEndedVat = lastEndedVatPeriod(line.bookingDate, vatCadence);
+    const vatPeriods = vatAnswerPeriodChoices(refDay, vatCadence, admin.startDate);
+    if (!vatPeriods.includes(lastEndedVat)) vatPeriods.unshift(lastEndedVat);
+
+    // Run independent reads for VAT 5g match, payroll eligibility/rooms, and current-account balance in parallel.
+    const [vatMatchInfo, payrollActive, payrollOptions, currentAccountPreview] = await Promise.all([
+      !isOwnAccount &&
+      (vatFiling === 'returns' || vatFiling === 'mixed') &&
+      !admin.vatCashScheme &&
+      admin.baseCurrency.toUpperCase() === 'EUR' &&
+      periodRange(lastEndedVat).from >= admin.startDate
+        ? checkLastEndedVat5gMatch(snap, burrowId, admin, lastEndedVat, line)
+        : Promise.resolve({ matched: false, amount: null as number | null }),
+      !isOwnAccount && line.amount < 0
+        ? hasRecentPayroll(snap, admin.id, refDay, chart)
+        : Promise.resolve(false),
+      !isOwnAccount && line.amount < 0
+        ? readPayrollPartOptions(snap, burrowId, admin, chart, line)
+        : Promise.resolve(null),
+      !isOwnAccount && formKind === 'bv'
+        ? loadCurrentAccountPreview(snap, burrowId, admin, chart, line)
+        : Promise.resolve(null),
+    ]);
+
+    const hasPayroll = payrollActive && Boolean(payrollOptions);
+    const payrollRoomMatched = hasPayroll && Boolean(payrollOptions?.matchedPart);
+
+    const ordered = orderBankAnswers({
+      amount: line.amount,
+      formKind,
+      officialFiler,
+      isOwnAccount,
+      isOtherBusiness,
+      isTaxOffice,
+      hasPayroll,
+      vat5gMatched: vatMatchInfo.matched,
+      payrollRoomMatched,
+    });
+
+    const roleChoice = (
+      role: AccountRole,
+      types?: readonly AnswerChartAccount['type'][],
+    ): {
+      available: boolean;
+      missingRole: AccountRole | null;
+      skippedRole: boolean;
+      accountCode: string | null;
+      accountName: string | null;
+    } => {
+      const acc = uniqueOpenRoleAccount(chart, role, line.bookingDate, types);
+      return {
+        available: acc !== null,
+        missingRole: acc ? null : role,
+        skippedRole: !acc && skippedSet.has(role),
+        accountCode: acc?.code ?? null,
+        accountName: acc?.name ?? null,
+      };
+    };
+
+    const fiscalYears = vpbFiscalYearChoices(refDay, admin.fiscalYearStartMonth, admin.startDate);
+    const defaultFy = fiscalYearRange(
+      fiscalYearOf(line.bookingDate, admin.fiscalYearStartMonth),
+      admin.fiscalYearStartMonth,
+    );
+
+    const choices: BankAnswerChoice[] = [];
+    for (const answer of ordered) {
+      switch (answer) {
+        case 'own_transfer':
+          choices.push({ answer: 'own_transfer', ...roleChoice('transit') });
+          break;
+        case 'vat':
+          choices.push({
+            answer: 'vat',
+            ...roleChoice('vat_settlement'),
+            defaultPeriod: lastEndedVat,
+            periods: vatPeriods,
+            matched5g: vatMatchInfo.matched,
+            matched5gAmount: vatMatchInfo.amount,
+          });
+          break;
+        case 'vpb':
+          choices.push({
+            answer: 'vpb',
+            ...roleChoice('vpb_payable'),
+            defaultFiscalYear: defaultFy,
+            fiscalYears,
+          });
+          break;
+        case 'payroll':
+          if (payrollOptions) {
+            const defaultPart =
+              payrollOptions.matchedPart ??
+              payrollOptions.parts.find((p) => p.canTap)?.part ??
+              payrollOptions.parts[0]?.part ??
+              'net_salary';
+            choices.push({
+              answer: 'payroll',
+              available: payrollOptions.parts.some((p) => p.canTap),
+              parts: payrollOptions.parts,
+              defaultPart,
+            });
+          }
+          break;
+        case 'current_account': {
+          const base = roleChoice('current_account');
+          choices.push({
+            answer: 'current_account',
+            ...base,
+            balanceBefore: currentAccountPreview?.before ?? null,
+            balanceAfter: currentAccountPreview?.after ?? null,
+            interestNote: currentAccountPreview?.interestNote ?? false,
+            limitWarning: currentAccountPreview?.limitWarning ?? null,
+          });
+          break;
+        }
+        case 'for_accountant':
+          choices.push({ answer: 'for_accountant', ...roleChoice('suspense', ['asset', 'liability']) });
+          break;
+        case 'decide_later':
+          choices.push({ answer: 'decide_later', ...roleChoice('suspense', ['asset', 'liability']) });
+          break;
+        default:
+          break;
+      }
+    }
+
+    return {
+      bankLineId: line.id,
+      administrationId: admin.id,
+      administrationName: admin.name,
+      currency: admin.baseCurrency,
+      amount: line.amount,
+      bookingDate: line.bookingDate,
+      formKind,
+      vatFiling,
+      officialFiler,
+      isTaxOffice,
+      isOwnAccount,
+      paymentReference,
+      currentDraft: currentDraft ? { id: currentDraft.id, version: currentDraft.version } : null,
+      hasUnbookedDocument,
+      paidByOtherQuestionId: null,
+      choices,
+    };
+  });
+}
+
+async function checkLastEndedVat5gMatch(
+  db: Reader,
+  burrowId: string,
+  admin: { id: string; baseCurrency: string },
+  period: PeriodKey,
+  line: { id: string; amount: number },
+): Promise<{ matched: boolean; amount: number | null }> {
+  // Check whether any posted (non-reversed) or pending VAT answer for `period` already exists.
+  const [existingPending, existingPosted, refRow] = await Promise.all([
+    db
+      .select({ id: financeProposals.id, origin: financeProposals.origin })
+      .from(financeProposals)
+      .where(
+        and(
+          eq(financeProposals.burrowId, burrowId),
+          eq(financeProposals.adminId, admin.id),
+          inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
+          sql`${financeProposals.origin}->>'kind' = 'answer' and ${financeProposals.origin}->>'answer' = 'vat' and ${financeProposals.origin}->>'vatPeriod' = ${period}`,
+        ),
+      )
+      .limit(2),
+    db
+      .select({ id: financeEntries.id })
+      .from(financeEntries)
+      .innerJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+      .innerJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+      .where(
+        and(
+          eq(financeEntries.adminId, admin.id),
+          isNull(financeEntries.reversesEntryId),
+          NOT_REVERSED_ENTRY_SQL,
+          sql`${financeProposals.origin}->>'kind' = 'answer' and ${financeProposals.origin}->>'answer' = 'vat' and ${financeProposals.origin}->>'vatPeriod' = ${period}`,
+        ),
+      )
+      .limit(1),
+    db
+      .select({ vat: financeReferenceVat.vat })
+      .from(financeReferenceVat)
+      .where(
+        and(
+          eq(financeReferenceVat.adminId, admin.id),
+          eq(financeReferenceVat.periodKey, period),
+          eq(financeReferenceVat.rubric, '5g'),
+        ),
+      )
+      .limit(1),
+  ]);
+
+  if (existingPending.some((p) => p.id !== line.id) || existingPosted.length > 0) {
+    return { matched: false, amount: null };
+  }
+
+  let expected5g: number | null = null;
+  if (refRow[0]?.vat !== undefined && refRow[0]?.vat !== null) {
+    expected5g = refRow[0].vat;
+  } else {
+    const rep = await vatReport(db, { id: admin.id, baseCurrency: admin.baseCurrency }, period);
+    const fiveG = rep.rubrics.find((r) => r.rubric === '5g');
+    if ((rep.toReviewCount ?? rep.toReview.length) === 0 && fiveG && fiveG.vatWhole !== null) {
+      expected5g = fiveG.vatWhole * 100;
+    }
+  }
+
+  if (expected5g === null || expected5g === 0) return { matched: false, amount: expected5g };
+  const paymentSigned = -line.amount;
+  const matched =
+    Math.sign(paymentSigned) === Math.sign(expected5g) && Math.abs(paymentSigned - expected5g) <= 100;
+  return { matched, amount: expected5g };
+}
+
+async function loadCurrentAccountPreview(
+  db: Reader,
+  burrowId: string,
+  admin: { id: string; baseCurrency: string; startDate: FinanceDate },
+  chart: readonly PayrollChartAccount[],
+  line: { id: string; bookingDate: FinanceDate; amount: number },
+): Promise<{
+  before: number;
+  after: number;
+  interestNote: boolean;
+  limitWarning: number | null;
+} | null> {
+  const acc = uniqueOpenRoleAccount(chart, 'current_account', line.bookingDate);
+  if (!acc) return null;
+
+  const [[posted], pendingDrafts, closedPeriodRows] = await Promise.all([
+    db
+      .select({
+        balance: sql<string>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)::text`,
+      })
+      .from(financeLines)
+      .where(and(eq(financeLines.adminId, admin.id), eq(financeLines.accountId, acc.id))),
+    db
+      .select({
+        id: financeProposals.id,
+        bankLineId: financeProposals.bankLineId,
+        entryDate: financeProposals.entryDate,
+        lines: financeProposals.lines,
+      })
+      .from(financeProposals)
+      .where(
+        and(
+          eq(financeProposals.burrowId, burrowId),
+          eq(financeProposals.adminId, admin.id),
+          inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
+        ),
+      ),
+    db
+      .select({ startsOn: financePeriods.startsOn, endsOn: financePeriods.endsOn })
+      .from(financePeriods)
+      .where(and(eq(financePeriods.adminId, admin.id), eq(financePeriods.status, 'closed'))),
+  ]);
+
+  const closedSet = closedPeriodRows.map((p) => ({
+    adminId: admin.id,
+    startsOn: p.startsOn,
+    endsOn: p.endsOn,
+  }));
+
+  let before = exactCents(posted?.balance ?? '0');
+  for (const d of pendingDrafts) {
+    if (d.bankLineId === line.id) continue;
+    if (!draftDateCanPost(d.entryDate, admin.startDate, closedSet)) continue;
+    before += netAccountDebit(d.lines, acc.code);
+  }
+  const after = before - line.amount;
+  const isEur = admin.baseCurrency.toUpperCase() === 'EUR';
+  const year = Number(line.bookingDate.slice(0, 4));
+  const limit = currentAccountLimitForYear(year);
+  const trigger = currentAccountLimitTriggerCents(year);
+  return {
+    before,
+    after,
+    interestNote: isEur && Math.abs(after) > CURRENT_ACCOUNT_INTEREST_NOTE_CENTS,
+    limitWarning: isEur && after > before && after > trigger ? limit : null,
+  };
+}

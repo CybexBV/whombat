@@ -1,6 +1,7 @@
 /** Whombat Finance's Dutch words on the web (`en-finance.ts`), spread into `nl.ts`. */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
+import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
 
 export const NL_FINANCE = {
   // De plek, de kop en de tabbladen
@@ -1246,4 +1247,5 @@ export const NL_FINANCE = {
     'Geef een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
   'fin.lineNote.missing_transit_role.skipped':
     'Je hebt “Kruisposten” overgeslagen: stel hem in bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
+  ...NL_FINANCE_ANSWERS,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

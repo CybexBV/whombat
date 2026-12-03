@@ -372,6 +372,7 @@ export async function createProposal(
     ...(dossier ? (['dossiers'] as const) : []),
     ...(line ? (['bank'] as const) : []),
   ]);
+  if (line) publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return row;
 }
 
@@ -520,7 +521,7 @@ export async function rejectProposal(
     payload: { administrationId: row.adminId, proposalId: row.id, version: updated.version },
   });
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals', ...freed]);
-  if (freed.includes('questions')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  if (freed.includes('questions') || freed.includes('bank')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return updated;
 }
 
@@ -546,7 +547,7 @@ async function freeSources(
   if (proposal.bankLineId) {
     const freed = await tx
       .update(financeBankLines)
-      .set({ status: 'new', proposalId: null, updatedAt: ctx.now })
+      .set({ status: 'new', proposalId: null, waitingSince: ctx.now, updatedAt: ctx.now })
       .where(
         and(
           eq(financeBankLines.id, proposal.bankLineId),

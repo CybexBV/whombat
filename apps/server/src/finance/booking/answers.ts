@@ -158,7 +158,7 @@ export function expectedAnswerAccountCode(
       if (!part) return null;
       const mapped = PAYROLL_ORIGIN_PART[part];
       const resolved = payrollAccount(mapped, accounts, day);
-      if (!resolved?.placed) return null;
+      if (!resolved?.placed || resolved.account.type !== 'liability') return null;
       // When the chart carries multiple open accounts for a payroll role, refuse rather than guess.
       if (resolved.account.role) {
         const openSameRole = accounts.filter(
@@ -184,7 +184,23 @@ export function answerDraftStillFits(
   const expected = expectedAnswerAccountCode(draft.origin, formKind, accounts, draft.entryDate);
   if (!expected) return false;
   const counterLines = draft.lines.filter((l) => l.bankLineId === null);
-  return counterLines.length === 1 && counterLines[0]?.accountCode === expected;
+  if (counterLines.length === 1) return counterLines[0]?.accountCode === expected;
+  // A payroll-tax answer up to €1 above its room carries a second counter-line on the open `rounding` account.
+  if (
+    counterLines.length === 2 &&
+    draft.origin.kind === 'answer' &&
+    draft.origin.answer === 'payroll' &&
+    draft.origin.payroll?.part === 'payroll_tax'
+  ) {
+    const rounding = uniqueOpenRoleAccount(accounts, 'rounding', draft.entryDate);
+    if (!rounding) return false;
+    const taxLine = counterLines.find((l) => l.accountCode === expected);
+    const roundLine = counterLines.find((l) => l.accountCode === rounding.code);
+    return Boolean(
+      taxLine && roundLine && roundLine.debit > 0 && roundLine.debit <= 100 && roundLine.credit === 0,
+    );
+  }
+  return false;
 }
 
 /**
@@ -249,7 +265,7 @@ export async function supersedeUnfittingAnswerDrafts(
     if (!d.bankLineId) continue;
     await tx
       .update(financeBankLines)
-      .set({ status: 'new', proposalId: null, updatedAt: ctx.now })
+      .set({ status: 'new', proposalId: null, waitingSince: ctx.now, updatedAt: ctx.now })
       .where(and(eq(financeBankLines.id, d.bankLineId), eq(financeBankLines.proposalId, d.id)));
   }
   publishFinanceChanged(ctx, ownerId, adminId, ['bank', 'proposals']);

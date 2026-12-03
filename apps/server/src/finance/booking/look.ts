@@ -39,7 +39,6 @@ import {
   financeCounterparties,
   financeDossierDocuments,
   financeDossiers,
-  financeImports,
   financeLines,
   financePeriods,
   financeProposals,
@@ -67,8 +66,11 @@ import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import { filterLookReasonsForMinor } from '../views';
 import { type AnswerChartAccount, answerDraftStillFits, isChartBoundAnswerDraft } from './answers';
-import { isManualHandWork } from './drafts';
+import type { PayrollChartAccount } from './answers-payroll';
+import { isManualHandWork, isUnedited } from './drafts';
 import { type CreditItem, creditItem, invoiceNumberOfRef, keptTildeKeys, openItems } from './facts';
+import { evaluateAnswerLook, loadAnswerLookSnapshot } from './look-answers';
+import { emptyLookSnapshot, isStatementTimeout, loadBusinessDocuments } from './look-helpers';
 import type {
   DraftLookResult,
   LookAdminVatFacts,
@@ -526,6 +528,12 @@ export function evaluateDraftLook(
     }
   }
 
+  // 11. Quick-answer and document-rule live `look` reasons and ready notes (release C1).
+  const answerOut = evaluateAnswerLook(draft, line, snapshot);
+  refusalReasons.push(...answerOut.refusals);
+  noteReasons.push(...answerOut.notes);
+  readyNotes.push(...answerOut.readyNotes);
+
   return {
     refuses: refusalReasons.length > 0,
     reasons: [...refusalReasons, ...noteReasons],
@@ -618,28 +626,6 @@ export async function loadSingleDraftLookSnapshot(
   return readLookSnapshot(db, row.burrowId, [row], { ...options, narrowToDraftItems: true });
 }
 
-function emptyLookSnapshot(settledItems: readonly LookSettledItem[]): LookSnapshot {
-  return {
-    baseCurrencyByAdmin: new Map(),
-    accountRolesByAdmin: new Map(),
-    bankLines: new Map(),
-    bankAccounts: new Map(),
-    ownIbansByAdmin: new Map(),
-    journalItems: new Map(),
-    reservations: { byItem: new Map(), takenByOlder: new Map() },
-    settledItems,
-    counterpartiesByIban: new Map(),
-    counterpartiesById: new Map(),
-    dossiers: new Map(),
-    links: {
-      knownCounterpartyIds: new Set(),
-      itemAdminIds: new Map(),
-      dossierDocumentIds: new Map(),
-      businessDocumentIds: new Map(),
-    },
-  };
-}
-
 async function readLookSnapshot(
   db: Reader,
   burrowId: string,
@@ -653,8 +639,19 @@ async function readLookSnapshot(
   const paysItemAdmins = [
     ...new Set(drafts.filter((d) => d.origin?.kind === 'pays_item').map((d) => d.adminId)),
   ];
-  const otherOpenAdmins = adminIds.filter((id) => !paysItemAdmins.includes(id));
-  const needsFullChart = drafts.some((d) => isChartBoundAnswerDraft(d));
+  const uneditedAnswerAdmins = [
+    ...new Set(
+      drafts
+        .filter((d) => d.bankLineId !== null && d.origin?.kind === 'answer' && isUnedited(d))
+        .map((d) => d.adminId),
+    ),
+  ];
+  const fullOpenItemAdmins = [...new Set([...paysItemAdmins, ...uneditedAnswerAdmins])];
+  const otherOpenAdmins = adminIds.filter((id) => !fullOpenItemAdmins.includes(id));
+  const hasAnswerOrFeeDrafts = drafts.some(
+    (d) => d.bankLineId !== null && (d.origin?.kind === 'answer' || d.origin?.kind === 'bank_fee'),
+  );
+  const needsFullChart = drafts.some((d) => isChartBoundAnswerDraft(d)) || hasAnswerOrFeeDrafts;
 
   const allItemRefs = new Set<string>();
   const linkItemRefs = new Set<string>();
@@ -726,6 +723,7 @@ async function readLookSnapshot(
           .where(eq(financeAdministrations.burrowId, burrowId)),
     db
       .select({
+        id: financeAccounts.id,
         adminId: financeAccounts.adminId,
         code: financeAccounts.code,
         name: financeAccounts.name,
@@ -748,7 +746,10 @@ async function readLookSnapshot(
             )
           : inArray(financeAccounts.adminId, adminIds),
       ),
-    itemRefList.length === 0 && (options.openItems?.length ?? 0) === 0 && paysItemAdmins.length === 0
+    itemRefList.length === 0 &&
+    (options.openItems?.length ?? 0) === 0 &&
+    fullOpenItemAdmins.length === 0 &&
+    !hasAnswerOrFeeDrafts
       ? []
       : db
           .select({
@@ -821,10 +822,10 @@ async function readLookSnapshot(
           .selectDistinct({ dossierId: financeQuestions.dossierId })
           .from(financeQuestions)
           .where(and(inArray(financeQuestions.dossierId, dossierIds), eq(financeQuestions.status, 'open'))),
-    options.openItems !== undefined || (itemRefList.length === 0 && paysItemAdmins.length === 0)
+    options.openItems !== undefined || (itemRefList.length === 0 && fullOpenItemAdmins.length === 0)
       ? []
       : Promise.all([
-          paysItemAdmins.length > 0 ? openItems(db, paysItemAdmins) : [],
+          fullOpenItemAdmins.length > 0 ? openItems(db, fullOpenItemAdmins) : [],
           otherOpenAdmins.length > 0 && itemRefList.length > 0
             ? openItems(db, otherOpenAdmins, { itemRefs: itemRefList })
             : [],
@@ -1339,6 +1340,34 @@ async function readLookSnapshot(
     },
   );
 
+  const payrollAccountsByAdmin = new Map<string, PayrollChartAccount[]>();
+  for (const a of accounts) {
+    const list = payrollAccountsByAdmin.get(a.adminId) ?? [];
+    list.push({
+      id: a.id,
+      code: a.code,
+      name: a.name,
+      type: a.type,
+      role: a.role,
+      activeFrom: a.activeFrom,
+      activeUntil: a.activeUntil,
+    });
+    payrollAccountsByAdmin.set(a.adminId, list);
+  }
+  const answerLook = hasAnswerOrFeeDrafts
+    ? await loadAnswerLookSnapshot(db, burrowId, drafts, {
+        baseCurrencyByAdmin,
+        startDateByAdmin,
+        adminVatByAdmin,
+        payrollAccountsByAdmin,
+        closedPeriods,
+        openItems:
+          options.openItems && options.openItems.length > 0
+            ? (options.openItems as unknown as Parameters<typeof loadAnswerLookSnapshot>[3]['openItems'])
+            : loadedOpenItems,
+      })
+    : undefined;
+
   return {
     baseCurrencyByAdmin,
     accountRolesByAdmin,
@@ -1346,6 +1375,7 @@ async function readLookSnapshot(
     accountsByAdmin,
     referenceVat5g,
     ownTransfers,
+    answerLook,
     bankLines,
     bankAccounts,
     ownIbansByAdmin,
@@ -1364,54 +1394,6 @@ async function readLookSnapshot(
       ownItemRefByDraft,
     },
   };
-}
-
-/** Loads business-owned document ids for person-made non-dossier drafts that reference `documentId`. */
-async function loadBusinessDocuments(
-  db: Reader,
-  byAdmin: ReadonlyMap<string, ReadonlySet<string>>,
-): Promise<Map<string, Set<string>>> {
-  const out = new Map<string, Set<string>>();
-  if (byAdmin.size === 0) return out;
-  const adminIds = [...byAdmin.keys()];
-  const docIds = [...new Set([...byAdmin.values()].flatMap((s) => [...s]))];
-  if (docIds.length === 0) return out;
-  const [dossiers, statements, imports] = await Promise.all([
-    db
-      .select({ adminId: financeDossiers.adminId, id: financeDossierDocuments.documentId })
-      .from(financeDossierDocuments)
-      .innerJoin(financeDossiers, eq(financeDossiers.id, financeDossierDocuments.dossierId))
-      .where(
-        and(inArray(financeDossiers.adminId, adminIds), inArray(financeDossierDocuments.documentId, docIds)),
-      ),
-    db
-      .select({ adminId: financeBankStatements.adminId, id: financeBankStatements.documentId })
-      .from(financeBankStatements)
-      .where(
-        and(
-          inArray(financeBankStatements.adminId, adminIds),
-          inArray(financeBankStatements.documentId, docIds),
-        ),
-      ),
-    db
-      .select({ adminId: financeImports.adminId, id: financeImports.documentId })
-      .from(financeImports)
-      .where(and(inArray(financeImports.adminId, adminIds), inArray(financeImports.documentId, docIds))),
-  ]);
-  for (const r of [...dossiers, ...statements, ...imports]) {
-    if (!r.adminId) continue;
-    const set = out.get(r.adminId) ?? new Set<string>();
-    set.add(r.id);
-    out.set(r.adminId, set);
-  }
-  return out;
-}
-
-function isStatementTimeout(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const e = error as { code?: unknown; cause?: unknown };
-  if (e.code === '57014') return true;
-  return Boolean(e.cause && typeof e.cause === 'object' && (e.cause as { code?: unknown }).code === '57014');
 }
 
 /**

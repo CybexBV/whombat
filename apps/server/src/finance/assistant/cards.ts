@@ -285,6 +285,32 @@ function lookCardLine(reason: DraftLookReason, t: Words): string[] {
       ];
     case 'transfer_other_leg_booked':
       return [t('finance.card.look.transfer_other_leg_booked')];
+    case 'document_unbooked':
+      return [t('finance.card.look.document_unbooked')];
+    case 'invoice_booked_use_pays':
+      return [t('finance.card.look.invoice_booked_use_pays')];
+    case 'vat_not_eur':
+      return [t('finance.card.look.vat_not_eur')];
+    case 'vat_no_returns_answer':
+      return [t('finance.card.look.vat_no_returns_answer')];
+    case 'vat_period_before_start':
+      return [t('finance.card.look.vat_period_before_start')];
+    case 'vat_incomplete':
+      return [t('finance.card.look.vat_incomplete', { period: reason.period })];
+    case 'vat_already_paid':
+      return [t('finance.card.look.vat_already_paid')];
+    case 'vat_amount_differs':
+      return [t('finance.card.look.vat_amount_differs', { period: reason.period })];
+    case 'current_account_limit':
+      return [
+        t('finance.card.look.current_account_limit', { limit: cardMoney(reason.limit, reason.currency) }),
+      ];
+    case 'payroll_another_draft_first':
+      return [t('finance.card.look.payroll_another_draft_first')];
+    case 'payroll_period_paid':
+      return [t(`finance.card.look.payroll_period_paid.${reason.part}`)];
+    case 'payroll_period_exceeds':
+      return [t('finance.card.look.payroll_period_exceeds', { period: reason.period })];
     default:
       return [];
   }
