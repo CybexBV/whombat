@@ -51,8 +51,8 @@ the web app.
     document's page names (`payment.ts`);
   - `fx/`: the ECB's reference rates ([ECB rates](#ecb-rates)): asking the ECB (`ecb.ts`), the stored rates and
     `finance_store_fx_rates` (`rates.ts`), the rounds that keep them (`refresh.ts`), the rate a document takes
-    (`dossier-rate.ts`, `held.ts`) and a credit note's draft against its invoice (`credit-check.ts`,
-    `credit-redraft.ts`);
+    (`dossier-rate.ts`, `held.ts`) and as its page shows it (`page-rates.ts`), and a credit note's draft against its
+    invoice (`credit-check.ts`, `credit-redraft.ts`);
   - `reports/`: balances, the VAT return, the comparison, the list for the accountant (`accountant.ts`,
     `accountant-checks.ts`) and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
@@ -1323,10 +1323,14 @@ rate. A credit note linked to its invoice takes the invoice's rate (`fx/held.ts`
 line that opened the invoice's item, and only that: a booking whose item line carries no rate (its euros changed by
 hand) gives none, and the credit note waits for the owner's. Not booked yet, it is its draft's rate, else the ECB's of
 the invoice's date. The document page names that rate (`invoiceRate` on `dossiersGet`, from minor 44) where the
-question for a rate was, so the owner proposes the booking without typing one; a rate they type is theirs. A credit
-that converted would take back more euros than the invoice still has open asks about its link (`credit_link`,
+question for a rate was, in a credit note's words also when it is the invoice's ECB rate (`ecbRate` then names it too,
+for *Change rate*), so the owner proposes the booking without typing one; a rate they type is theirs. A credit that
+converted would take back more euros than the invoice still has open asks about its link (`credit_link`,
 `booking/facts.ts` `creditItem`); *Propose a booking* at the owner's own rate measures it at that rate in the same
-request, both ways. A document that comes to nothing at the rate it takes (a few won at the ECB's) makes no draft.
+request, both ways, and when it asks, the page keeps that rate beside the question, for the owner to change or leave,
+and *Looks right* sends it. A document that comes to nothing at the rate it takes (a few won at the ECB's) makes no
+draft: its page asks the drafter (`fx/page-rates.ts`, `dossierDraft`), so a ready document whose own rate it refuses
+names no rate but why (`rateRefused`: it would come to nothing, or be too large to hold), and asks the owner's.
 
 **A credit note's draft** (`fx/credit-check.ts`, `fx/credit-redraft.ts`). A credit note in another currency whose
 invoice isn't booked yet waits for it: its draft shows `invoice_not_booked` in To do, naming the invoice's document, and
@@ -1338,12 +1342,14 @@ moved is outdated (`draft_outdated`), and so is one whose euros pass what is ope
 euros) unless the owner said yes to that (`credit_link`); a lowered rate that fits is not. The draft records where its
 rate came from (`fx_from`): its invoice's, the ECB's, or a person's (*Change rate*, or *Propose a booking* at their
 rate). Only a person's rate is theirs: choosing an account, a description or the VAT keeps an inherited rate inherited.
-A draft whose inherited rate its invoice no longer holds is outdated in To do and at approval. When the invoice is
+A draft whose inherited rate its invoice no longer holds (another rate, source or ECB day), or whose invoice was booked
+holding no rate on its item (its euros typed by hand), is outdated in To do and at approval. When the invoice is
 booked, drafted again (at the owner's rate, or at a corrected date) or its rate changes, such drafts follow it: one as
-Whombat made it goes and its credit note is planned again, so booking drafts it at the invoice's rate now, or asks
-about the link when that would pass what is open; one someone edited is converted to the new rate (core's
-`linesAtFxRate`) with the edits kept, and stays outdated when that can't be done exactly. A draft at a person's rate
-stays theirs; only the euros it takes off the item are checked.
+Whombat made it goes and its credit note is planned again, so booking drafts it at the invoice's rate and day now,
+asks about the link when that would pass what is open, or leaves it to the owner's rate when the invoice holds none;
+one someone edited is converted to the new rate and day (core's `linesAtFxRate`) with the edits kept, and stays
+outdated when that can't be done exactly, or there is no rate to convert it at, until the owner gives it one. A draft
+at a person's rate stays theirs; only the euros it takes off the item are checked.
 
 **The rounding** (core's `invertEcbRate`). The draft's rate is euros per unit: 1 ÷ the ECB's quote, rounded half up to
 ten decimals, trailing zeros left out (`1.0827` gives `0.9236168837`). Each line's euro amount is its amount in the
@@ -1375,7 +1381,7 @@ document page offers their own rate beside the ECB's for *Propose a booking*, wh
 amounts or so small the document comes to nothing with the same reasons.
 
 **Older apps.** From session minor 44 (`FINANCE_ECB_RATES_MINOR`) a proposal carries `fxDate`, `readyNotes` may carry
-`ecb_rate`, `dossiersGet` answers `ecbRate` and `proposalsUpdate` takes `fxRate`; below it none of them is sent, also
+`ecb_rate`, `dossiersGet` answers `ecbRate`, `invoiceRate` and `rateRefused`, and `proposalsUpdate` takes `fxRate`; below it none of them is sent, also
 not in the proposal a stale change or approval answers with (`routes/booking.ts`), and an older app's body without
 `fxRate` is read as before.
 
