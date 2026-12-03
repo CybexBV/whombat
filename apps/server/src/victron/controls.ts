@@ -132,6 +132,8 @@ export const RELAY_ONE_TEXT =
 /** Said of a generator start the GX would only hold until the generator can take it. */
 export const GENERATOR_REMOTE_OFF_TEXT =
   'Remote start is off on the generator, so the GX can’t start it: turn remote start on at the generator first.';
+export const GENERATOR_UNSAID_TEXT =
+  'The generator didn’t say just now whether it can start, so Whombat didn’t ask it to. Try again in a moment.';
 export const GENERATOR_FAULT_TEXT =
   'The generator reports a problem, so Whombat doesn’t ask it to start: check the generator first.';
 
@@ -638,15 +640,17 @@ async function chargerLock(link: ModbusLink, unit: number, control: ControlId): 
 }
 
 /**
- * Why the generator can't be asked to start now, or null. Any error holds a start the GX would run later, when the
- * error clears: its remote start off, a fault, every DC generator switched off, and codes newer than Whombat's list.
+ * Why the generator can't be asked to start now; null only for “no error” read just then. Any error holds a start the
+ * GX would run later, when the error clears: its remote start off, a fault, every DC generator switched off, and codes
+ * newer than Whombat's list. One it couldn't read may be any of those.
  */
 function generatorError(error: number | null): string | null {
-  if (error === null || error === 0) return null;
+  if (error === 0) return null;
+  if (error === null) return GENERATOR_UNSAID_TEXT;
   return error === 1 ? GENERATOR_REMOTE_OFF_TEXT : GENERATOR_FAULT_TEXT;
 }
 
-/** The same, asked of the GX just before a start: one it can't read doesn't stop it (older firmware lacks it). */
+/** The same, asked of the GX just before a start: only a fresh “no error” lets it through. */
 async function generatorLock(link: ModbusLink, unit: number): Promise<string | null> {
   const wanted = new Set(registersFor('generator', '/Error'));
   const words = await readRegisters(link, unit, 'generator', wanted).catch(() => null);
@@ -1071,6 +1075,13 @@ const NEVER: readonly { service: string; path: RegExp; why: string }[] = [
     why: 'it belongs to external control',
   },
   { service: 'hub4', path: /.*/, why: 'it belongs to external control' },
+  // What an AC input is (grid, generator, shore) is the GX's setup: changed mid-run, the GX can leave the generator's
+  // input ignored after its cool-down.
+  {
+    service: 'settings',
+    path: /^\/Settings\/SystemSetup\/AcInput[12]$/,
+    why: 'it changes what an AC input is, which belongs to the GX’s own setup',
+  },
   // Switches every PV inverter off: what external control does to stop feeding in.
   {
     service: 'system',

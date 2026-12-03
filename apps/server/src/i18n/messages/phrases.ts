@@ -482,6 +482,10 @@ export const PHRASES = splitPairs({
     'Remote start is off on the generator, so the GX can’t start it: turn remote start on at the generator first.',
     'Starten op afstand staat uit op het aggregaat, dus de GX kan het niet starten: zet dat eerst aan op het aggregaat.',
   ],
+  'phrase.victronGeneratorUnsaid': [
+    'The generator didn’t say just now whether it can start, so Whombat didn’t ask it to. Try again in a moment.',
+    'Het aggregaat zei net niet of het kan starten, dus Whombat heeft het niet gevraagd. Probeer het zo nog eens.',
+  ],
   'phrase.victronGeneratorFault': [
     'The generator reports a problem, so Whombat doesn’t ask it to start: check the generator first.',
     'Het aggregaat meldt een probleem, dus Whombat vraagt het niet om te starten: kijk eerst naar het aggregaat.',

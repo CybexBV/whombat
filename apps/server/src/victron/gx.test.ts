@@ -11,6 +11,7 @@ import {
   findControl,
   GENERATOR_FAULT_TEXT,
   GENERATOR_REMOTE_OFF_TEXT,
+  GENERATOR_UNSAID_TEXT,
   listControls,
   NO_INPUT_TEXT,
   NODE_RED_TEXT,
@@ -305,6 +306,15 @@ describe('controls', () => {
     put(deviceOf('vebus'), '/CustomName', '');
     put(deviceOf('evcharger'), '/Serial', 'HQ2202ZYXWV');
     await expect(setControl(link, list, { control: 'ev_charging' }, false)).rejects.toThrow(/changed since/);
+    // What an AC input is belongs to the GX's own setup.
+    await expect(
+      writeRegister(link, list, {
+        unit: 100,
+        service: 'settings',
+        path: '/Settings/SystemSetup/AcInput1',
+        value: 1,
+      }),
+    ).rejects.toThrow(/GX’s own setup/);
     // A battery monitor's relay is never written: it may start a generator.
     await expect(
       writeRegister(link, list, { unit: 100, service: 'battery', path: '/Relay/0/State', value: 1 }),
@@ -468,6 +478,24 @@ describe('controls', () => {
         beforeWrite: async () => put(generator, '/Error', 4),
       }),
     ).rejects.toThrow(GENERATOR_FAULT_TEXT);
+    // Unread just before the write, it may be any of those.
+    put(generator, '/Error', 0);
+    const errorAt = addressOf('generator', '/Error');
+    let last = false;
+    const quiet: ModbusLink = {
+      read: async (unit, address, count) => {
+        if (last && unit === 100 && address === errorAt) throw new ModbusError('timeout', 'no answer');
+        return link.read(unit, address, count);
+      },
+      write: link.write,
+    };
+    await expect(
+      setControl(quiet, list, { control: 'generator' }, true, {
+        beforeWrite: async () => {
+          last = true;
+        },
+      }),
+    ).rejects.toThrow(GENERATOR_UNSAID_TEXT);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     // A run asked for before the fault can still be ended.
     put(generator, '/ManualStart', 1);

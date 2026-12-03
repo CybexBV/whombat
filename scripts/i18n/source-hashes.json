@@ -14473,6 +14473,7 @@
   "server:phrase.victronExternal": "af3de251eebe02bf",
   "server:phrase.victronGeneratorFault": "c478e4462cf8bdd1",
   "server:phrase.victronGeneratorRemoteOff": "3483a8113ca2a45e",
+  "server:phrase.victronGeneratorUnsaid": "d60555b92d338e3c",
   "server:phrase.victronLockExternal": "a2aeeba7d0300acc",
   "server:phrase.victronLockFirmware": "6b773ec50c4cba8f",
   "server:phrase.victronLockGeneratorFault": "71f5372595f88f61",

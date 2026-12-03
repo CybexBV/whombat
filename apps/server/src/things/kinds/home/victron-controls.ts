@@ -25,6 +25,7 @@ import {
   EXTERNAL_TEXT,
   GENERATOR_FAULT_TEXT,
   GENERATOR_REMOTE_OFF_TEXT,
+  GENERATOR_UNSAID_TEXT,
   generatorRun,
   listControls,
   MODE_WORDS,
@@ -195,6 +196,8 @@ function lockedState(c: Control): string {
       return 'Remote start is off';
     case GENERATOR_FAULT_TEXT:
       return 'Check the generator';
+    case GENERATOR_UNSAID_TEXT:
+      return 'Look again in a moment';
     case NO_INPUT_TEXT:
       return 'No input in use';
     case WELDED_TEXT:
