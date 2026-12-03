@@ -38,10 +38,13 @@ def flag_value(argv: list[str], name: str):
 
 
 @pytest.fixture(autouse=True)
-def _quiet_env(monkeypatch: pytest.MonkeyPatch):
+def _quiet_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     # The host's own sign-in and Hermes settings never leak into a unit test.
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TERMINAL_ENV"):
         monkeypatch.delenv(key, raising=False)
+    # Hermes takes over a Codex CLI login from CODEX_HOME when OpenAI refuses its own; a developer's real one there
+    # would answer for the test's.
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "no-codex-login"))
     monkeypatch.setenv("HERMES_QUIET", "1")
     yield
     for key in ("WHOMBAT_COMMANDS_NODE", "WHOMBAT_COMMANDS_LAUNCHER", "WHOMBAT_COMMANDS_HOME", "WHOMBAT_COMMANDS_CGROUP"):
