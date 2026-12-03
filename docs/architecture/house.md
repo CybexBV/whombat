@@ -295,7 +295,7 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   pipeline into `house_inventory_decisions` and survive refreshes; every part resolves to `moved`, `decided`, or
   `blocking`. A device is `moved` only when Whombat serves it through a live (`gone_at IS NULL`) non-Home Assistant
   `house_devices` row matching its HA device or entity ids (`server` stays a takeover grouping and never marks items
-  `moved` by itself; milestone 5's move step records those HA ids on the moved Whombat rows), integration decisions are
+  `moved` by itself; a move records those HA ids on the moved Whombat rows, as “Moving a device off Home Assistant” says), integration decisions are
   inherited by undecided devices, and status rolls up across each integration's devices. `house.inventory.read` serves
   the stored last read immediately, returns top-level `summary` counts, and pages every section (`integrations`,
   `devices`, `automations`, `scripts`, `scenes`, `helpers`, `notifications`, `apple_home`) under a 48 KiB UTF-8 byte
@@ -305,3 +305,41 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   those areas' floors, or labels on the device, its entities, or its areas (which HA's `_async_search_device` omits),
   resolves friendly names from the stored inventory, and merges dependent Whombat automations (`home_state` triggers
   and `run_action` steps) and exposing Apple Home bridges.
+
+## Moving a device off Home Assistant
+
+`apps/server/src/house/moving.ts` (reads and the steps' server side), `commands-moving.ts` (the commits),
+`move-plan.ts` (what the preview and the switch share) and `house-triggers.ts`; decisions in
+`docs/decisions/house-moving.md`.
+
+- **Matching and preview**: `house.move.matches` pairs Home Assistant devices with devices a running native integration
+  reports, by registry identifiers, connections and serial number only (`ha_identifiers`, `ha_connections` and
+  `ha_serial_number` on `house_devices`, kept by the Home Assistant sync). `house.move.preview` gives the plan for one
+  device (`scope: 'device'`) or a whole take-over integration (`scope: 'integration'`): matched and unmatched
+  capabilities, what depends on the device (Home Assistant automations, scripts, scenes, groups and Apple Home
+  bridges from the inventory; Whombat automations, scenes, For you pins and screens) and the blocks that stop it.
+  Device detail carries a `moveOffer` for the owner when one clear match exists.
+- **Steps**: a move is a `house_moves` row that goes `prepared` → `switched` → `checked` → `confirmed`, or
+  `rolled_back` from any step before `confirmed`; each step is one commit, so a restart finds it where it was.
+  `house.move.switch` reads the native devices again, rewrites the older Whombat automations that name a moving entity
+  (`olderAutomationRewrites`; one it can't rewrite refuses the switch), takes the rollback snapshot (devices,
+  capabilities, absorbed native rows, automation versions), moves the device row and its matched capabilities onto the
+  native source in place with the Home Assistant ids on the `origin_ha_*` columns, writes `house_bridge_hidden` rows
+  for the moved entity ids, and refreshes the live house and its triggers. `house.move.check` asks the native device
+  for its states; `house.move.confirm` makes the hidden rows permanent and drops the snapshot; `house.move.rollback`
+  puts the rows back from the snapshot and adds the pre-move definitions as new versions of automations nobody changed
+  since. The Home Assistant sync skips hidden entity ids, so the bridge's copy never comes back as a second device.
+- **Home Assistant's automations**: prepare saves a `house_ha_automation_handoffs` row for each Home Assistant
+  automation using a moved device. `notifyHaAutomationReplacementOn`/`Off` (for the part that builds replacements)
+  move it to `offer_turn_off` and back; `house.move.haAutomationTurnOff` with the owner's `confirm: true` calls
+  `automation.turn_off` through the held admin token, or records `manual_required` and later `manual_done`.
+- **House triggers and steps**: `HouseTriggers` follows the capabilities live automations' `house` triggers name
+  (`houseListenedOf`), hears the house service's `onStateChanged`, and signs changes of their state tokens as
+  `house.state_changed` (`house.noted`, Smart home system principal) for the trigger scan. A `house` step acts through
+  `house.act` as the automation's publisher (`automations/house-step.ts`). Both, and the switch, wait for
+  `houseMovingReady` on the release gate.
+- **Gates**: take-over integrations need `registerHouseAutomationsReady` and devices in Home Assistant's Apple Home
+  bridge need `registerHouseAppleHomeBridgeReady`; both start closed until the part that provides them registers.
+- **Access**: every `house.move.*` op is the owner's, at session minor 51 (`HOUSE_MOVING_MINOR`), never an MCP tool;
+  `switch`, `confirm`, `rollback` and `haAutomationTurnOff` are never resent. The apps use
+  `@whombat/client/house-moving` and its React hooks.
