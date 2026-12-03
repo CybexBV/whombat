@@ -380,9 +380,6 @@ export function fixtureAccountantReport(
     if (e.administrationId !== admin.id || e.reversesEntryId || e.entryDate < from || e.entryDate > to)
       continue;
     const bankEntryLine = e.lines.find((x) => x.bankLineId != null) ?? null;
-    const bankLine = bankEntryLine?.bankLineId
-      ? (world.lines.find((x) => x.id === bankEntryLine.bankLineId) ?? null)
-      : null;
     for (const ln of e.lines) {
       const acc = accountsByCode.get(ln.accountCode);
       if (acc?.role === 'suspense') {
@@ -401,25 +398,18 @@ export function fixtureAccountantReport(
           answer: 'for_accountant',
           isFallback: false,
         });
-      } else if (acc?.role === 'private_withdrawals' || acc?.role === 'private_deposits') {
-        const direction: 'to_you' | 'from_you' =
-          bankLine !== null && bankLine.amount !== 0
-            ? bankLine.amount < 0
-              ? 'to_you'
-              : 'from_you'
-            : bankEntryLine !== null && bankEntryLine.debit !== bankEntryLine.credit
-              ? bankEntryLine.credit > bankEntryLine.debit
-                ? 'to_you'
-                : 'from_you'
-              : ln.debit > ln.credit
-                ? 'to_you'
-                : 'from_you';
+      } else if (
+        bankEntryLine &&
+        ln.bankLineId == null &&
+        (acc?.role === 'private_withdrawals' || acc?.role === 'private_deposits')
+      ) {
+        const direction: 'to_you' | 'from_you' = ln.debit > ln.credit ? 'to_you' : 'from_you';
         items.push({
           kind: 'private_movement',
           entryId: e.id,
           entryNumber: e.number,
           entryDate: e.entryDate,
-          bankLineId: bankEntryLine?.bankLineId ?? ln.bankLineId ?? null,
+          bankLineId: bankEntryLine.bankLineId ?? null,
           accountCode: acc.code,
           accountName: acc.name,
           direction,

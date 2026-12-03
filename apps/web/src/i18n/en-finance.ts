@@ -85,6 +85,8 @@ export const EN_FINANCE = {
   'fin.err.other_business_account': 'This bank account belongs to another business on this Whombat.',
   'fin.err.own_account_line':
     'This payment is between this business’s own accounts. Reject this draft, then choose Own transfer or Not to book.',
+  'fin.err.own_account_line_answer':
+    'This payment is between this business’s own accounts. Choose Own transfer or Not to book.',
   'fin.err.missing_transit_role':
     'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts first.',
   'fin.err.in_use': 'That can’t change any more: something is booked already.',
@@ -1082,9 +1084,9 @@ export const EN_FINANCE = {
   'fin.look.draft_outdated': 'This draft no longer fits: choose again.',
   'fin.look.dossier_not_ready': 'Answer this document’s questions first.',
   'fin.look.own_account_line':
-    'This payment is to your own {account} account: reject it, then Make a booking or Not to book.',
+    'This payment is to your own {account} account: reject this draft, then choose Own transfer or Not to book.',
   'fin.look.own_account_line.fixIban':
-    'This payment is to your own {account} account: reject it, then Make a booking or Not to book, or correct its IBAN in Settings.',
+    'This payment is to your own {account} account: reject this draft, then choose Own transfer or Not to book, or correct its IBAN in Settings.',
   'fin.look.another_draft_first': 'Another draft takes this amount first.',
   'fin.look.two_documents': 'Two documents share this number: check which this pays.',
   'fin.look.many_documents': '{count} documents share this number: check which this pays.',

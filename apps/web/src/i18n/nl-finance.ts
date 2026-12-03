@@ -83,6 +83,8 @@ export const NL_FINANCE = {
   'fin.err.other_business_account': 'Deze bankrekening hoort bij een ander bedrijf op deze Whombat.',
   'fin.err.own_account_line':
     'Deze betaling is tussen eigen rekeningen van dit bedrijf. Wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken.',
+  'fin.err.own_account_line_answer':
+    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Kies Eigen overboeking of Niet boeken.',
   'fin.err.missing_transit_role':
     'Geef eerst een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
@@ -1104,9 +1106,9 @@ export const NL_FINANCE = {
   'fin.look.draft_outdated': 'Dit concept klopt niet meer: kies opnieuw.',
   'fin.look.dossier_not_ready': 'Beantwoord eerst de vragen bij dit document.',
   'fin.look.own_account_line':
-    'Deze betaling gaat naar je eigen rekening {account}: wijs het concept af, en kies daarna Boeking maken of Niet boeken.',
+    'Deze betaling gaat naar je eigen rekening {account}: wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken.',
   'fin.look.own_account_line.fixIban':
-    'Deze betaling gaat naar je eigen rekening {account}: wijs het concept af, en kies daarna Boeking maken of Niet boeken, of pas de IBAN aan bij Instellingen.',
+    'Deze betaling gaat naar je eigen rekening {account}: wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken, of pas de IBAN aan bij Instellingen.',
   'fin.look.another_draft_first': 'Een ander concept neemt dit bedrag eerst.',
   'fin.look.two_documents': 'Twee documenten delen dit nummer: kijk welke deze betaalt.',
   'fin.look.many_documents': '{count} documenten delen dit nummer: kijk welke deze betaalt.',

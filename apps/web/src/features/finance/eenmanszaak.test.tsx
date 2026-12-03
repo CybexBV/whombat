@@ -8,7 +8,7 @@
  *   no VPB / Current account, Money from you on incoming lines, and submitting finance.bankAnswer.
  * - Draft origin subtitle, AccountantReport private_movement rows, and Overview without beforeCorporateTax.
  */
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { invalidateFinance } from '@whombat/client/query';
 import {
@@ -27,8 +27,7 @@ import { fixtureAccountantReport, fixtureApplyBankAnswer } from '../../app/finan
 import { addEntry, line as fixtureLine, seedWorld } from '../../app/financeFixtureWorld';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
-import { EN_FINANCE } from '../../i18n/en-finance';
-import { NL_FINANCE } from '../../i18n/nl-finance';
+import { LOCALE_OVERRIDE_KEY } from '../../i18n/locale';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -547,6 +546,148 @@ describe('Eenmanszaak BusinessStrip (RolesStep)', () => {
       accounts: [{ code: '0571', type: 'equity', role: 'private_deposits' }],
     });
     app2.unmount();
+  });
+
+  it('keeps a cleared strip selection blank on refresh even when an exact template match becomes available', async () => {
+    const user = userEvent.setup();
+    let chartVersion = 20;
+    let renamed0570 = false;
+    let taken0572 = false;
+    const baseOccupied: FinanceAccount[] = Array.from({ length: 12 }, (_, idx) => ({
+      id: newId('financeAccount'),
+      administrationId: HOLD,
+      code: String(560 + idx).padStart(4, '0'),
+      name: idx === 10 ? 'Overig eigen vermogen' : `Occupied ${560 + idx}`,
+      type: idx === 10 ? 'equity' : 'asset',
+      rgsCode: null,
+      defaultVatCode: null,
+      role: null,
+      activeFrom: null,
+      activeUntil: null,
+    }));
+
+    const { app, calls } = open('/finance/todo', {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/administrations')) {
+          const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
+          return jsonAnswer({
+            administrations: data.administrations.map((a) =>
+              a.id === HOLD
+                ? { ...a, formKind: 'eenmanszaak', vatFiling: 'returns', version: chartVersion }
+                : a,
+            ),
+          });
+        }
+        if (call.method === 'GET' && call.path.endsWith(`/administrations/${HOLD}/accounts`)) {
+          const data = (await res.clone().json()) as { accounts: FinanceAccount[] };
+          const custom = baseOccupied.map((a) =>
+            a.code === '0570' && renamed0570 ? { ...a, name: 'Privé-stortingen' } : a,
+          );
+          if (taken0572) {
+            custom.push({
+              id: newId('financeAccount'),
+              administrationId: HOLD,
+              code: '0572',
+              name: 'Taken by other device',
+              type: 'asset',
+              rgsCode: null,
+              defaultVatCode: null,
+              role: null,
+              activeFrom: null,
+              activeUntil: null,
+            });
+          }
+          const customCodes = new Set(custom.map((a) => a.code));
+          return jsonAnswer({
+            administrationVersion: chartVersion,
+            accounts: [...data.accounts.filter((a) => !customCodes.has(a.code)), ...custom],
+            nextCursor: null,
+          });
+        }
+        if (call.method === 'PUT' && call.path.endsWith(`/administrations/${HOLD}/accounts`)) {
+          chartVersion += 1;
+          return jsonAnswer({
+            administrationVersion: chartVersion,
+            accounts: [],
+            leftBehindBalances: [],
+            freedAnswerDrafts: 0,
+          });
+        }
+        if (call.method === 'GET' && call.path.endsWith('/todo')) {
+          const data = (await res.clone().json()) as Record<string, unknown>;
+          return jsonAnswer({
+            ...data,
+            strips: [
+              {
+                administrationId: HOLD,
+                name: 'Studio Exact Match Refresh',
+                needsForm: false,
+                vatHeldCount: 0,
+                missingRoles: ['private_deposits'],
+                rolesReady: true,
+                bankMappedCodes: ['1100'],
+                vatBlockedCodes: [],
+                balance0700: 0,
+              } satisfies FinanceTodoStrip,
+            ],
+          });
+        }
+        return res;
+      },
+    });
+
+    const dSelect = await waitFor(() => {
+      const sel = document.querySelector(
+        `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
+      ) as HTMLSelectElement | null;
+      if (!sel || sel.disabled) throw new Error('options not loaded');
+      return sel;
+    });
+    expect(dSelect.value).toBe('');
+    await user.selectOptions(dSelect, 'add_new:0572');
+    expect(dSelect.value).toBe('add_new:0572');
+
+    // Another device creates 0572 AND renames unassigned equity 0570 to exact template match "Privé-stortingen".
+    taken0572 = true;
+    renamed0570 = true;
+    chartVersion += 1;
+    await invalidateFinance(app.services.queryClient);
+
+    await waitFor(() => {
+      const sel = document.querySelector(
+        `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
+      ) as HTMLSelectElement | null;
+      if (!sel || [...sel.options].some((o) => o.value === 'add_new:0572'))
+        throw new Error('refreshed chart not applied yet');
+      return sel;
+    });
+    const dSelectAfter = document.querySelector(
+      `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
+    ) as HTMLSelectElement;
+    // Must stay blank (never auto-pick 0570 for the owner) and keep Save disabled until the owner picks again.
+    expect(dSelectAfter.value).toBe('');
+    expect([...dSelectAfter.options].some((o) => o.value === 'pick:0570')).toBe(true);
+    expect([...dSelectAfter.options].some((o) => o.value === 'add_new:0573')).toBe(true);
+    const saveBtn = document.querySelector(
+      `[data-finance-strip="${HOLD}"] [data-strip-roles-save]`,
+    ) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+
+    // Owner explicitly picks add_new:0573 -> Save enables and submits 0573 (never 0570).
+    await user.selectOptions(dSelectAfter, 'add_new:0573');
+    expect(saveBtn.disabled).toBe(false);
+    await user.click(saveBtn);
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`)),
+      ).toHaveLength(1),
+    );
+    expect(
+      calls.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`))?.body,
+    ).toMatchObject({
+      accounts: [{ code: '0573', type: 'equity', role: 'private_deposits' }],
+    });
+    app.unmount();
   });
 
   it('hides the private-accounts note when no private role is on the strip', async () => {
@@ -1398,7 +1539,7 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
     expect(screen.getAllByText(/before corporate tax/i).length).toBeGreaterThan(0);
   });
 
-  it('mirrors server private direction in fixtureAccountantReport, scrubs BV current_account in fixtureApplyBankAnswer, and aligns EN/NL own_account_line copy', () => {
+  it('mirrors server bank-linked private direction in fixtureAccountantReport and scrubs BV current_account in fixtureApplyBankAnswer', () => {
     const world = seedWorld(Date.now(), 'seeded');
     const admin = world.admins[0];
     if (!admin) throw new Error('missing seeded admin');
@@ -1431,54 +1572,85 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
       },
     );
 
-    // Split entry with incoming bank movement (+€100), revenue credit (€120) and private debit (€20) on 0560:
-    // follows bank movement's sign (`from_you`), keeping debit/credit as booked.
+    // Split incoming sale (€120 sale, €100 to bank, €20 kept by owner on 0560 debit) -> Money to you (`to_you`),
+    // and split outgoing bill (€120 bill, €100 from bank, €20 paid privately on 0570 credit) -> Money from you (`from_you`).
     const splitBankLineId = newId('financeBankLine');
-    world.lines.push({
-      id: splitBankLineId,
-      administrationId: admin.id,
-      bankAccountId: bank.id,
-      statementId: newId('financeStatement'),
-      bookingDate: '2026-05-10',
-      valueDate: '2026-05-10',
-      amount: 10_000,
-      currency: 'EUR',
-      counterpartyName: 'Klant BV',
-      counterpartyIban: null,
-      description: 'Split',
-      endToEndId: null,
-      status: 'booked',
-      proposalId: null,
-    });
+    const splitOutBankLineId = newId('financeBankLine');
+    world.lines.push(
+      {
+        id: splitBankLineId,
+        administrationId: admin.id,
+        bankAccountId: bank.id,
+        statementId: newId('financeStatement'),
+        bookingDate: '2026-05-10',
+        valueDate: '2026-05-10',
+        amount: 10_000,
+        currency: 'EUR',
+        counterpartyName: 'Klant BV',
+        counterpartyIban: null,
+        description: 'Split',
+        endToEndId: null,
+        status: 'booked',
+        proposalId: null,
+      },
+      {
+        id: splitOutBankLineId,
+        administrationId: admin.id,
+        bankAccountId: bank.id,
+        statementId: newId('financeStatement'),
+        bookingDate: '2026-05-10',
+        valueDate: '2026-05-10',
+        amount: -10_000,
+        currency: 'EUR',
+        counterpartyName: 'Leverancier BV',
+        counterpartyIban: null,
+        description: 'Split out',
+        endToEndId: null,
+        status: 'booked',
+        proposalId: null,
+      },
+    );
     const splitEntry = addEntry(world, admin.id, '2026-05-10', 'bank', 'Split incoming', [
       { ...fixtureLine(bank.accountCode, 10_000, 'none'), bankLineId: splitBankLineId },
       fixtureLine('8000', -12_000, 'none'),
       fixtureLine('0560', 2_000, 'none'),
     ]);
-
-    // Memorial without a bank line crediting 0560 -> falls back to the private line's flow (`from_you`).
-    const memEntry = addEntry(world, admin.id, '2026-05-11', 'memorial', 'Memorial credit on 0560', [
-      fixtureLine('0560', -5_000, 'none'),
-      fixtureLine('0570', 5_000, 'none'),
+    const splitOutEntry = addEntry(world, admin.id, '2026-05-10', 'bank', 'Split outgoing', [
+      { ...fixtureLine(bank.accountCode, -10_000, 'none'), bankLineId: splitOutBankLineId },
+      fixtureLine('4200', 12_000, 'none'),
+      fixtureLine('0570', -2_000, 'none'),
     ]);
+
+    // Memorial without a bank line touching 0560/0570 stays absent from private_movement, like the server.
+    const memEntry = addEntry(
+      world,
+      admin.id,
+      '2026-05-11',
+      'memorial',
+      'Close private accounts into equity',
+      [fixtureLine('0560', -5_000, 'none'), fixtureLine('0570', 5_000, 'none')],
+    );
 
     const rep = fixtureAccountantReport(world, admin.id, '2026-01-01', '2026-12-31');
     const splitPriv = rep?.items.find((i) => i.kind === 'private_movement' && i.entryId === splitEntry.id);
     expect(splitPriv).toMatchObject({
       accountCode: '0560',
-      direction: 'from_you',
+      direction: 'to_you',
       debit: 2_000,
       credit: 0,
       bankLineId: splitBankLineId,
     });
-    const mem0560 = rep?.items.find(
-      (i) => i.kind === 'private_movement' && i.entryId === memEntry.id && i.accountCode === '0560',
+    const splitOutPriv = rep?.items.find(
+      (i) => i.kind === 'private_movement' && i.entryId === splitOutEntry.id,
     );
-    const mem0570 = rep?.items.find(
-      (i) => i.kind === 'private_movement' && i.entryId === memEntry.id && i.accountCode === '0570',
-    );
-    expect(mem0560).toMatchObject({ direction: 'from_you', debit: 0, credit: 5_000 });
-    expect(mem0570).toMatchObject({ direction: 'to_you', debit: 5_000, credit: 0 });
+    expect(splitOutPriv).toMatchObject({
+      accountCode: '0570',
+      direction: 'from_you',
+      debit: 0,
+      credit: 2_000,
+      bankLineId: splitOutBankLineId,
+    });
+    expect(rep?.items.filter((i) => i.kind === 'private_movement' && i.entryId === memEntry.id)).toEqual([]);
 
     // Fixture BV current_account answer always uses fixed BSN-safe descriptions even without an IBAN.
     if (!world.accounts.some((a) => a.administrationId === admin.id && a.role === 'current_account')) {
@@ -1521,13 +1693,374 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
       expect(caRes.data.proposal.description).toBe('Current account');
       expect(caRes.data.proposal.description).not.toContain('112233445');
     }
+  });
 
-    // Own-account error tells the owner to reject the draft first, in both English and Dutch.
-    expect(EN_FINANCE['fin.err.own_account_line']).toContain('Reject this draft');
-    expect(EN_FINANCE['fin.err.own_account_line']).toContain('Own transfer');
-    expect(EN_FINANCE['fin.err.own_account_line']).toContain('Not to book');
-    expect(NL_FINANCE['fin.err.own_account_line']).toContain('Wijs dit concept af');
-    expect(NL_FINANCE['fin.err.own_account_line']).toContain('Eigen overboeking');
-    expect(NL_FINANCE['fin.err.own_account_line']).toContain('Niet boeken');
+  it('renders distinct own-account refusal copy for the picker, approval refusal, and To do row in EN and NL', async () => {
+    const user = userEvent.setup();
+    const cases = [
+      {
+        locale: 'en-GB',
+        quickAnswerBtn: /Quick answer/i,
+        bookBtn: 'Book',
+        pickerExpected: 'Choose Own transfer or Not to book',
+        pickerForbidden: 'Reject this draft',
+        approveExpected: 'Reject this draft, then choose Own transfer or Not to book',
+        lookExpected: 'reject this draft, then choose Own transfer or Not to book',
+        lookForbidden: 'Make a booking',
+        fixIbanHint: 'Settings',
+      },
+      {
+        locale: 'nl-NL',
+        quickAnswerBtn: /Snel antwoord/i,
+        bookBtn: 'Boeken',
+        pickerExpected: 'Kies Eigen overboeking of Niet boeken',
+        pickerForbidden: 'Wijs dit concept af',
+        approveExpected: 'Wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken',
+        lookExpected: 'wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken',
+        lookForbidden: 'Boeking maken',
+        fixIbanHint: 'Instellingen',
+      },
+    ] as const;
+
+    for (const tc of cases) {
+      sessionStorage.setItem(LOCALE_OVERRIDE_KEY, tc.locale);
+      try {
+        const pickerLineId = newId('financeBankLine');
+        const readyPropId = newId('financeProposal');
+        const readyLineId = newId('financeBankLine');
+        const lookPropId = newId('financeProposal');
+        const lookLineId = newId('financeBankLine');
+        const lookFixPropId = newId('financeProposal');
+        const lookFixLineId = newId('financeBankLine');
+        const bankAccId = newId('financeBankAccount');
+        const savingsAccId = newId('financeBankAccount');
+
+        const pickerBankLine: FinanceBankLine = {
+          id: pickerLineId,
+          administrationId: HOLD,
+          bankAccountId: bankAccId,
+          statementId: newId('financeStatement'),
+          bookingDate: '2026-05-15',
+          valueDate: '2026-05-15',
+          amount: -25_000,
+          currency: 'EUR',
+          counterpartyName: 'Spaarrekening',
+          counterpartyIban: 'NL91ABNA0417164300',
+          description: 'Overboeking',
+          endToEndId: null,
+          status: 'new',
+          proposalId: null,
+          canPaysItem: true,
+          canAnswer: true,
+        };
+        const readyBankLine: FinanceBankLine = {
+          ...pickerBankLine,
+          id: readyLineId,
+          status: 'proposed',
+          proposalId: readyPropId,
+          description: 'Stale private draft',
+        };
+        const lookBankLine: FinanceBankLine = {
+          ...pickerBankLine,
+          id: lookLineId,
+          status: 'proposed',
+          proposalId: lookPropId,
+          description: 'Own account look row',
+        };
+        const lookFixBankLine: FinanceBankLine = {
+          ...pickerBankLine,
+          id: lookFixLineId,
+          status: 'proposed',
+          proposalId: lookFixPropId,
+          description: 'Own account fix IBAN row',
+        };
+
+        const answers: FinanceBankAnswers = {
+          bankLineId: pickerLineId,
+          administrationId: HOLD,
+          administrationName: 'Studio Eenmanszaak',
+          currency: 'EUR',
+          amount: -25_000,
+          bookingDate: '2026-05-15',
+          formKind: 'eenmanszaak',
+          vatFiling: 'returns',
+          officialFiler: 'accountant',
+          isTaxOffice: false,
+          isOwnAccount: false,
+          paymentReference: null,
+          currentDraft: null,
+          hasUnbookedDocument: false,
+          paidByOtherQuestionId: null,
+          choices: [
+            {
+              answer: 'money_to_you',
+              available: true,
+              missingRole: null,
+              skippedRole: false,
+              accountCode: '0560',
+              accountName: 'Privé-opnamen',
+            },
+          ],
+        };
+
+        const baseProposal = (
+          id: string,
+          bankLineId: string,
+          lookReasons: NonNullable<FinanceTodoItem['proposal']>['lookReasons'],
+          refuses: boolean,
+        ): NonNullable<FinanceTodoItem['proposal']> => ({
+          id,
+          administrationId: HOLD,
+          dossierId: null,
+          bankLineId,
+          kind: 'bank',
+          entryDate: '2026-05-15',
+          description: 'Money to you',
+          counterpartyId: null,
+          invoiceNumber: null,
+          status: 'draft',
+          version: 1,
+          madeBy: 'person',
+          edited: false,
+          origin: { kind: 'answer', answer: 'money_to_you' },
+          problems: [],
+          lookReasons,
+          readyNotes: [],
+          refuses,
+          lines: [
+            {
+              accountCode: '1100',
+              debit: 0,
+              credit: 25_000,
+              description: 'Money to you',
+              vatCode: 'none',
+              vatRate: null,
+              vatBase: null,
+              sourceCurrency: null,
+              sourceAmount: null,
+              fxRate: null,
+              fxSource: null,
+              counterpartyId: null,
+              itemRef: null,
+              documentId: null,
+              bankLineId,
+            },
+            {
+              accountCode: '0560',
+              debit: 25_000,
+              credit: 0,
+              description: 'Money to you',
+              vatCode: 'none',
+              vatRate: null,
+              vatBase: null,
+              sourceCurrency: null,
+              sourceAmount: null,
+              fxRate: null,
+              fxSource: null,
+              counterpartyId: null,
+              itemRef: null,
+              documentId: null,
+              bankLineId: null,
+            },
+          ],
+          approvedAt: null,
+          entryId: null,
+          createdAt: '2026-05-15T09:00:00Z',
+          updatedAt: '2026-05-15T09:00:00Z',
+        });
+
+        const todoItems: FinanceTodoItem[] = [
+          {
+            key: `b:${pickerLineId}`,
+            group: 'choice',
+            kind: 'bank_line',
+            administrationId: HOLD,
+            date: '2026-05-15',
+            question: null,
+            dossier: null,
+            bankLine: pickerBankLine,
+            proposal: null,
+            difference: null,
+            checksOk: null,
+            suggestedAdministrationId: null,
+            duplicateOf: null,
+            related: null,
+            draftAccount: null,
+          },
+          {
+            key: `p:${readyPropId}`,
+            group: 'ready',
+            kind: 'draft',
+            administrationId: HOLD,
+            date: '2026-05-15',
+            question: null,
+            dossier: null,
+            bankLine: readyBankLine,
+            proposal: baseProposal(readyPropId, readyLineId, [], false),
+            difference: null,
+            checksOk: true,
+            suggestedAdministrationId: null,
+            duplicateOf: null,
+            related: null,
+            draftAccount: { code: '0560', name: 'Privé-opnamen' },
+          },
+          {
+            key: `p:${lookPropId}`,
+            group: 'look',
+            kind: 'draft',
+            administrationId: HOLD,
+            date: '2026-05-15',
+            question: null,
+            dossier: null,
+            bankLine: lookBankLine,
+            proposal: baseProposal(
+              lookPropId,
+              lookLineId,
+              [
+                {
+                  code: 'own_account_line',
+                  bankAccountId: savingsAccId,
+                  bankAccountName: 'Spaarrekening',
+                  hasStatements: true,
+                },
+              ],
+              true,
+            ),
+            difference: null,
+            checksOk: false,
+            suggestedAdministrationId: null,
+            duplicateOf: null,
+            related: null,
+            draftAccount: { code: '0560', name: 'Privé-opnamen' },
+          },
+          {
+            key: `p:${lookFixPropId}`,
+            group: 'look',
+            kind: 'draft',
+            administrationId: HOLD,
+            date: '2026-05-15',
+            question: null,
+            dossier: null,
+            bankLine: lookFixBankLine,
+            proposal: baseProposal(
+              lookFixPropId,
+              lookFixLineId,
+              [
+                {
+                  code: 'own_account_line',
+                  bankAccountId: savingsAccId,
+                  bankAccountName: 'Spaarrekening',
+                  hasStatements: false,
+                },
+              ],
+              true,
+            ),
+            difference: null,
+            checksOk: false,
+            suggestedAdministrationId: null,
+            duplicateOf: null,
+            related: null,
+            draftAccount: { code: '0560', name: 'Privé-opnamen' },
+          },
+        ];
+
+        const { app } = open('/finance/todo', {
+          answer: async (call, res) => {
+            if (call.method === 'GET' && call.path.endsWith('/todo')) {
+              const group = call.search.get('group');
+              return jsonAnswer({
+                items: group ? todoItems.filter((item) => item.group === group) : todoItems,
+                nextCursor: null,
+                counts: { ready: 1, choice: 1, look: 2, reading: 0 },
+                strips: [],
+              });
+            }
+            if (call.method === 'GET' && call.path.endsWith(`/bank/lines/${pickerLineId}/answers`)) {
+              return jsonAnswer(answers);
+            }
+            if (call.method === 'POST' && call.path.endsWith(`/bank/lines/${pickerLineId}/answer`)) {
+              return jsonAnswer(
+                {
+                  error: {
+                    code: 'conflict',
+                    message: 'own_account_line',
+                    details: {
+                      code: 'in_use',
+                      reason: 'own_account_line',
+                      bankLineId: pickerLineId,
+                      bankAccountId: savingsAccId,
+                      bankAccountName: 'Spaarrekening',
+                      hasStatements: true,
+                    },
+                  },
+                },
+                409,
+              );
+            }
+            if (call.method === 'POST' && call.path.endsWith(`/proposals/${readyPropId}/approve`)) {
+              return jsonAnswer(
+                {
+                  error: {
+                    code: 'conflict',
+                    message: 'own_account_line',
+                    details: {
+                      code: 'draft_outdated',
+                      reason: 'own_account_line',
+                      bankAccountId: savingsAccId,
+                      bankAccountName: 'Spaarrekening',
+                      hasStatements: true,
+                    },
+                  },
+                },
+                409,
+              );
+            }
+            return res;
+          },
+        });
+
+        // 1. To do look rows show the draft-rejection + Own transfer wording (never "Make a booking").
+        const lookRow = await waitFor(() => {
+          const el = document.querySelector(`[data-todo-row="p:${lookPropId}"]`) as HTMLElement | null;
+          if (!el?.textContent?.includes('Spaarrekening')) throw new Error('look row not rendered');
+          return el;
+        });
+        expect(lookRow.textContent).toContain(tc.lookExpected);
+        expect(lookRow.textContent).not.toContain(tc.lookForbidden);
+
+        const lookFixRow = document.querySelector(`[data-todo-row="p:${lookFixPropId}"]`) as HTMLElement;
+        expect(lookFixRow.textContent).toContain(tc.lookExpected);
+        expect(lookFixRow.textContent).toContain(tc.fixIbanHint);
+        expect(lookFixRow.textContent).not.toContain(tc.lookForbidden);
+
+        // 2. Approval refusal on a stale draft keeps "Reject this draft, then choose Own transfer or Not to book".
+        const readyRow = document.querySelector(`[data-todo-row="p:${readyPropId}"]`) as HTMLElement;
+        await user.click(within(readyRow).getByRole('button', { name: tc.bookBtn }));
+        await waitFor(() => {
+          expect(readyRow.textContent).toContain(tc.approveExpected);
+        });
+
+        // 3. Picker refusal (no draft yet) shows "Choose Own transfer or Not to book" without "Reject this draft".
+        const pickerRow = document.querySelector(`[data-todo-row="b:${pickerLineId}"]`) as HTMLElement;
+        await user.click(within(pickerRow).getByRole('button', { name: tc.quickAnswerBtn }));
+        const pickBtn = await waitFor(() => {
+          const el = document.querySelector('[data-answer-pick="money_to_you"]') as HTMLElement | null;
+          if (!el) throw new Error('picker button not rendered');
+          return el;
+        });
+        await user.click(pickBtn);
+        const refusalEl = await waitFor(() => {
+          const el = document.querySelector('[data-refusal="in_use"]') as HTMLElement | null;
+          if (!el?.textContent) throw new Error('picker refusal not rendered');
+          return el;
+        });
+        expect(refusalEl.textContent).toContain(tc.pickerExpected);
+        expect(refusalEl.textContent).not.toContain(tc.pickerForbidden);
+
+        app.unmount();
+      } finally {
+        sessionStorage.removeItem(LOCALE_OVERRIDE_KEY);
+      }
+    }
   });
 });

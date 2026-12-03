@@ -1046,6 +1046,7 @@ export type RefusalKey =
   | 'fin.err.role_not_for_form'
   | 'fin.err.other_business_account'
   | 'fin.err.own_account_line'
+  | 'fin.err.own_account_line_answer'
   | 'fin.err.missing_transit_role'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
@@ -1065,6 +1066,9 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */
 export function refusalKey(refusal: Pick<FinanceRefusal, 'code' | 'status' | 'reason'> | null): RefusalKey {
   if (!refusal) return 'fin.err.failed';
+  if (refusal.code === 'in_use' && refusal.reason === 'own_account_line') {
+    return 'fin.err.own_account_line_answer';
+  }
   if (typeof refusal.reason === 'string' && refusal.reason in REASON_REFUSAL_KEYS) {
     return REASON_REFUSAL_KEYS[refusal.reason] as RefusalKey;
   }

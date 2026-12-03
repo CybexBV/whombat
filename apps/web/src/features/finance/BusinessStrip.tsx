@@ -406,7 +406,8 @@ function RolesStep({
   const [roleErrors, setRoleErrors] = useState<Partial<Record<AccountRole, string>>>({});
   const [pending, setPending] = useState(false);
 
-  // Prefill exact template matches once the chart loads, and clear selections that are no longer valid after a refresh.
+  // Prefill exact template matches once per role when the chart first loads; on refresh, clear selections that are no
+  // longer valid to blank (`''`) and never auto-pick a different account for the owner.
   useEffect(() => {
     if (!chart.data) return;
     const loadedAccounts = chart.data.accounts;
@@ -422,21 +423,23 @@ function RolesStep({
         }
       }
       const built = buildAllRoleOptions(editableRoles, admin?.formKind, loadedAccounts, strip, t, next);
+      let cleared = false;
       for (const role of editableRoles) {
         const current = next[role];
         if (current && !built.get(role)?.options.some((o) => o.value === current)) {
-          delete next[role];
+          next[role] = '';
           changed = true;
+          cleared = true;
         }
       }
-      const rebuilt = changed
-        ? buildAllRoleOptions(editableRoles, admin?.formKind, loadedAccounts, strip, t, next)
-        : built;
-      for (const role of editableRoles) {
-        if (next[role] !== undefined) continue;
-        const prefill = rebuilt.get(role)?.prefill;
-        if (prefill) {
-          next[role] = prefill;
+      if (editableRoles.some((role) => next[role] === undefined)) {
+        const rebuilt =
+          changed || cleared
+            ? buildAllRoleOptions(editableRoles, admin?.formKind, loadedAccounts, strip, t, next)
+            : built;
+        for (const role of editableRoles) {
+          if (next[role] !== undefined) continue;
+          next[role] = rebuilt.get(role)?.prefill ?? '';
           changed = true;
         }
       }
