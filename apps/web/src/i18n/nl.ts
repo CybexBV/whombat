@@ -1493,6 +1493,8 @@ export const NL = {
   'messages.quickReplies': 'Snelle antwoorden',
   'messages.ignoreQuestion': 'Negeren',
   'messages.ignoreQuestionLabel': 'Deze vraag negeren',
+  'messages.questionFrom': 'Vraag van {name}',
+  'messages.questionShow': 'Toon het bericht met de vraag',
   'messages.openDrawing': 'Tekening openen',
   'messages.drawing': 'Tekening',
   'messages.replyInThread': 'Antwoorden in draad',

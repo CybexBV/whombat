@@ -122,3 +122,11 @@
   font-size: 16px;
   font-weight: 600;
 }
+
+/* The assistant's question that waits, just above the message box and on its column. */
+.questionDock {
+  flex: none;
+  width: 100%;
+  max-width: var(--max-messages);
+  padding: 0 32px;
+}

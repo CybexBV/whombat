@@ -1,0 +1,94 @@
+/*
+ * The assistant's question that waits, above the thread's reply box: one compact card, the question in at most two
+ * lines and its answers as small chips under it.
+ */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.question {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.question:hover .words {
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+
+.icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn);
+}
+
+.words {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 24px;
+}
+
+.answer,
+.ignore {
+  margin: 0;
+  padding: 5px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: var(--sf);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.answer:hover {
+  border-color: var(--ink2);
+}
+
+.answer:disabled,
+.ignore:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Ignore is there, but quieter than the answers. */
+.ignore {
+  border-color: transparent;
+  background: transparent;
+  color: var(--mut);
+}
+
+.ignore:hover {
+  border-color: var(--line2);
+  color: var(--ink2);
+}

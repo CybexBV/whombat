@@ -3,7 +3,7 @@
  * word's end.
  */
 import { describe, expect, it } from 'vitest';
-import { questionParts, questionTitle } from './home.js';
+import { openQuestion, questionLine, questionParts, questionTitle } from './home.js';
 
 describe('questionTitle', () => {
   it('takes the last sentence that asks, not the first line', () => {
@@ -85,5 +85,68 @@ describe('questionParts', () => {
       rest: 'They stopped on Friday.',
     });
     expect(questionParts('Restart Plex?')).toEqual({ title: 'Restart Plex?', rest: '' });
+  });
+});
+
+describe('questionLine', () => {
+  it('takes the sentence before a question too short to stand alone', () => {
+    const text = 'The fix isn’t live yet. I’d put it live on Friday at 03:15 instead. Okay?';
+    expect(questionLine(text)).toBe('I’d put it live on Friday at 03:15 instead. Okay?');
+  });
+
+  it('keeps a question that says enough by itself', () => {
+    expect(questionLine('I found two. Which one should I keep? The older one is bigger.')).toBe(
+      'Which one should I keep?',
+    );
+  });
+
+  it('takes the last sentence without a question mark, and nothing from empty words', () => {
+    expect(questionLine('Backups are late.\nTell me which disk to use.')).toBe('Tell me which disk to use.');
+    expect(questionLine('```\ncode\n```')).toBeNull();
+  });
+});
+
+describe('openQuestion', () => {
+  const agent = (id: string) => id === 'agent';
+  const msg = (id: string, authorId: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    authorId,
+    text: `${id}?`,
+    suggestions: [] as string[],
+    ...extra,
+  });
+
+  it('is the newest question of the agent’s with nothing from the viewer after it', () => {
+    const list = [
+      msg('root', 'me'),
+      msg('q1', 'agent', { asks: true, suggestions: [' Yes ', '', 'No', 'Later', 'Never'] }),
+      msg('later', 'agent'),
+    ];
+    expect(openQuestion(list, 'me', agent)).toEqual({
+      messageId: 'q1',
+      authorId: 'agent',
+      question: 'q1?',
+      answers: ['Yes', 'No', 'Later'],
+    });
+  });
+
+  it('is answered by any later message of the viewer, but not a deleted one', () => {
+    const asked = msg('q1', 'agent', { asks: true });
+    expect(openQuestion([asked, msg('a', 'me')], 'me', agent)).toBeNull();
+    expect(
+      openQuestion([asked, msg('a', 'me', { deletedAt: '2026-12-03T00:00:00Z' })], 'me', agent)?.messageId,
+    ).toBe('q1');
+  });
+
+  it('asks nothing from a message that doesn’t ask, nor from a person', () => {
+    expect(openQuestion([msg('m', 'agent', { suggestions: ['Yes'] })], 'me', agent)).toBeNull();
+    expect(openQuestion([msg('m', 'other', { asks: true })], 'me', agent)).toBeNull();
+    expect(openQuestion([msg('m', 'agent', { asks: true })], undefined, agent)).toBeNull();
+  });
+
+  it('in a chat’s main list, a question with replies in its thread no longer counts', () => {
+    const list = [msg('q1', 'agent', { asks: true, replyCount: 2 })];
+    expect(openQuestion(list, 'me', agent, { topLevel: true })).toBeNull();
+    expect(openQuestion(list, 'me', agent)?.messageId).toBe('q1');
   });
 });

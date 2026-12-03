@@ -68,7 +68,7 @@ import { registerBoxBackupSource } from './box-backup';
 import { checkConnectionHealth } from './health';
 import { runDueApprovals } from './jobs';
 import { pollMailGlances } from './mail-glance';
-import { homeOverview, watchList, workingTask } from './overview';
+import { homeOverview, needsYou, watchList, workingTask } from './overview';
 import { registerNeedsYouSource, registerThingsSource, unregister } from './registry';
 import { ignoreNeedsYou, snoozeNeedsYou } from './snoozes';
 import { nextLocalTime } from './time';
@@ -353,13 +353,17 @@ describe('Needs you', () => {
       asks: true,
     });
     let home = await homeOverview(t.services, await viewer(IDS.mara));
-    expect(home.needsYou.find((i) => i.kind === 'question')).toMatchObject({
+    // It waits in its chat, not in the Inbox; the desk still asks it.
+    expect(home.needsYouList?.some((i) => i.ref.kind === 'question')).toBe(false);
+    expect(
+      (await needsYou(t.services, await viewer(IDS.mara))).find((i) => i.kind === 'question'),
+    ).toMatchObject({
       title: 'May I read the gateway at 10.100.0.42?',
       body: 'In “Set up the heat pump”',
       actions: [{ kind: 'open', href: `/chats/${conversationId}` }],
     });
     const asked = async (id?: string) =>
-      (await homeOverview(t.services, await viewer(IDS.mara))).needsYou.some(
+      (await needsYou(t.services, await viewer(IDS.mara))).some(
         (i) => i.kind === 'question' && (!id || i.ref.id === id),
       );
     // Neither the assistant's own later message nor one of theirs they deleted answers it.
@@ -372,8 +376,7 @@ describe('Needs you', () => {
       .where(eq(messages.id, deleted.result.id));
     expect(await asked()).toBe(true);
     await t.commit(IDS.mara, sendMessage, { conversationId, text: 'Yes' });
-    home = await homeOverview(t.services, await viewer(IDS.mara));
-    expect(home.needsYou.find((i) => i.kind === 'question')).toBeUndefined();
+    expect(await asked()).toBe(false);
     // In Chat it names the assistant, never “Whombat” (assistant-name.md AN-01), and Answer opens its thread; only a
     // reply in that thread answers it (chat-channel.md CHT-08).
     const shall = await t.commit(mine.agentId, sendMessage, {
@@ -383,7 +386,7 @@ describe('Needs you', () => {
     });
     if (shall.status !== 'ok') throw new Error(shall.status);
     const question = async () =>
-      (await homeOverview(t.services, await viewer(IDS.mara))).needsYou.find((i) => i.kind === 'question');
+      (await needsYou(t.services, await viewer(IDS.mara))).find((i) => i.kind === 'question');
     expect(await question()).toMatchObject({
       body: 'In your chat with Dusty',
       actions: [{ kind: 'open', href: chatThreadHref('chat', shall.result.id) }],
@@ -511,8 +514,21 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     if (sent.status !== 'ok') throw new Error(sent.status);
     return sent.result.id;
   };
+  // The questions the desk asks: the Inbox lists none.
+  const desk = async () => needsYou(t.services, await viewer(IDS.mara));
   const inThread = async (root: string) =>
-    (await list()).filter((i) => i.kind === 'question' && i.replies?.threadRootId === root);
+    (await desk()).filter((i) => i.kind === 'question' && i.replies?.threadRootId === root);
+
+  it('the assistant’s question waits in its thread, not in the Inbox, and its chat waits for the person', async () => {
+    const root = await asked('Shall I put the fix live on Friday?', { suggestions: ['Yes', 'Tonight'] });
+    const home = await homeOverview(t.services, await viewer(IDS.mara));
+    expect(home.needsYouList?.some((i) => i.ref.id === root)).toBe(false);
+    expect(home.needsYou.some((i) => i.ref.id === root)).toBe(false);
+    expect(home.chats.find((c) => c.conversationId === mine.dmId)?.state).toBe('waiting');
+    expect(await inThread(root)).toHaveLength(1);
+    await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Yes', threadRootId: root });
+    expect(await inThread(root)).toEqual([]);
+  });
 
   it('a question brings its answers as buttons, one item per thread, gone once answered there', async () => {
     const root = await asked('I found two old backups of the NAS. Shall I remove them?', {
@@ -544,7 +560,7 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     expect(await inThread(root)).toEqual([]);
   });
 
-  it('a question leaves when its thread is settled, and waits in Later, uncounted, after a week', async () => {
+  it('a question leaves when its thread is settled, and the desk stops asking it after a week', async () => {
     const settledRoot = await asked('Shall I tidy the downloads folder?', { suggestions: ['Yes'] });
     expect(await inThread(settledRoot)).toHaveLength(1);
     // The person may settle a thread where only the assistant's question waits: settled, it is done with.
@@ -553,17 +569,12 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     expect(await inThread(settledRoot)).toEqual([]);
 
     const old = await asked('Shall I rename the printer?', { suggestions: ['Yes'] });
-    const before = (await homeOverview(t.services, await viewer(IDS.mara))).summary.needsYou;
+    expect(await inThread(old)).toHaveLength(1);
     await t.services.db
       .update(messages)
       .set({ createdAt: new Date(t.services.clock().getTime() - 8 * 24 * 3600_000) })
       .where(eq(messages.id, old));
-    const home = await homeOverview(t.services, await viewer(IDS.mara));
-    expect(home.needsYouList?.find((i) => i.ref.id === old)).toMatchObject({
-      group: 'quiet',
-      state: 'snoozed',
-    });
-    expect(home.summary.needsYou).toBe(before - 1);
+    expect(await inThread(old)).toEqual([]);
     // It is still a question: answering it in its thread takes it away.
     await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Yes', threadRootId: old });
     expect((await list()).some((i) => i.ref.id === old)).toBe(false);
@@ -662,7 +673,7 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     expect(onOld.statusCode, onOld.body).toBe(409);
   });
 
-  it('a question unanswered for a month leaves the Inbox; of two asked at once the later one stays', async () => {
+  it('a question unanswered for a month is let go; of two asked at once the later one stays', async () => {
     const root = await asked('Shall I archive the old photos?', { suggestions: ['Yes'] });
     const newer = await asked('All of them?', { threadRootId: root, suggestions: ['All'] });
     const daysAgo = async (days: number) =>
@@ -671,8 +682,8 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
         .set({ createdAt: new Date(t.services.clock().getTime() - days * 24 * 3600_000) })
         .where(inArray(messages.id, [root, newer]));
     // The same moment for both: the one posted later is the thread's question.
-    await daysAgo(29);
-    expect((await inThread(root)).map((i) => [i.ref.id, i.group])).toEqual([[newer, 'quiet']]);
+    await daysAgo(2);
+    expect((await inThread(root)).map((i) => [i.ref.id, i.group])).toEqual([[newer, 'you']]);
     await daysAgo(31);
     expect(await inThread(root)).toEqual([]);
     await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Yes', threadRootId: root });
@@ -795,18 +806,14 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     const inBusy = [busy];
     // More questions in one thread than the Inbox used to read in all.
     for (let i = 0; i < 61; i += 1) inBusy.push(await asked(`And the album ${i}?`, { threadRootId: busy }));
-    const home = await homeOverview(t.services, await viewer(IDS.mara));
-    const questions = (home.needsYouList ?? []).filter((i) => i.kind === 'question');
+    const questions = (await desk()).filter((i) => i.kind === 'question');
     // One for the busy thread, its newest; the other thread's older question is there too.
     expect(questions.filter((i) => inBusy.includes(i.ref.id)).map((i) => i.ref.id)).toEqual([inBusy.at(-1)]);
     expect(questions.find((i) => i.ref.id === other)).toMatchObject({ group: 'you' });
-    // Put off till tomorrow, it is still read, in Later.
+    // Put off till tomorrow (an older app's Remind me tomorrow), the desk doesn't ask it now.
     const until = new Date(t.services.clock().getTime() + 20 * 3600_000).toISOString();
     await t.commit(IDS.mara, snoozeNeedsYou, { ref: { kind: 'question', id: other }, until });
-    expect((await list()).find((i) => i.ref.id === other)).toMatchObject({
-      group: 'quiet',
-      state: 'snoozed',
-    });
+    expect((await desk()).some((i) => i.ref.id === other)).toBe(false);
     for (const root of [other, busy])
       await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Later', threadRootId: root });
   });
@@ -820,10 +827,10 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
       suggestions: ['Yes, order them', 'Wait a week'],
     });
     if (sent.status !== 'ok') throw new Error(sent.status);
-    const item = (await list()).find((i) => i.ref.id === sent.result.id);
+    const item = (await desk()).find((i) => i.ref.id === sent.result.id);
     expect(item?.replies).toEqual({ conversationId: chat, answers: ['Yes, order them', 'Wait a week'] });
     await t.commit(IDS.mara, sendMessage, { conversationId: chat, text: 'Yes, order them' });
-    expect((await list()).some((i) => i.ref.id === sent.result.id)).toBe(false);
+    expect((await desk()).some((i) => i.ref.id === sent.result.id)).toBe(false);
   });
 
   it('a question waiting in Later by its age takes Bring it back from an older app as nothing at all', async () => {
@@ -839,7 +846,7 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
       payload: { ref: { kind: 'question', id: old }, acknowledged: false },
     });
     expect(back.statusCode, back.body).toBe(200);
-    expect((await list()).find((i) => i.ref.id === old)).toMatchObject({ group: 'quiet', state: 'snoozed' });
+    expect((await desk()).some((i) => i.ref.id === old)).toBe(false);
     await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Yes', threadRootId: old });
   });
 

@@ -283,6 +283,11 @@ export interface ThreadViewProps {
   /** Opened by Answer: the newest card with a button to press gets focus, scrolled into view, once it shows. */
   focusCard?: boolean;
   /**
+   * Just above the reply box: the assistant's question that waits here (`QuestionCard`). `show` scrolls to a message of
+   * the thread and highlights it.
+   */
+  aboveReply?: (show: (messageId: string) => void) => ReactNode;
+  /**
    * A room's thread (Chat, Feedback): its one way out, a link back to where it was opened from (“← Chat”, “← Inbox”).
    * Its head is then that link, the subject chip (`headExtra`), the question once the first message has scrolled out of
    * view, the number of replies and `headAction`; no close button.
@@ -363,6 +368,7 @@ export function ThreadView({
   stateLine,
   replyHint,
   focusCard = false,
+  aboveReply,
   back = null,
   newFrom = null,
   rootCard = false,
@@ -464,7 +470,10 @@ export function ThreadView({
     let tries = 0;
     let timer = 0;
     const find = () => {
-      const cards = [...list.querySelectorAll<HTMLElement>('[data-thread-card]')].reverse();
+      // The question card above the reply box comes last, so it is the one focused when there is one.
+      const cards = [
+        ...(paneRef.current ?? list).querySelectorAll<HTMLElement>('[data-thread-card]'),
+      ].reverse();
       const button = cards.map((card) => card.querySelector<HTMLElement>(CARD_BUTTON)).find(Boolean);
       if (button) {
         cardFocused.current = true;
@@ -796,6 +805,7 @@ export function ThreadView({
         )}
       </div>
       <div className={styles.replyDock}>
+        {aboveReply?.(scroll.toMessage)}
         <Composer
           variant="reply"
           placeholder={replyPlaceholder}

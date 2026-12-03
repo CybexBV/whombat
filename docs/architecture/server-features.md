@@ -127,17 +127,18 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   look's research there ended fixed, and Undo when the task made exactly one change that can still be undone;
   [status-line.md](../decisions/status-line.md)) and the one
   **Inbox** (`needsYouList`, `home/needs-you-list.ts`): what only the person can move forward — approvals,
-  questions, connections to sign in again, enrolments, and from the registry's sources the servers' alerts and hints,
+  connections to sign in again, enrolments, and from the registry's sources the servers' alerts and hints,
   connections that stopped or have a watched problem, devices that don't answer, automations whose latest run failed
   and the servers' heads-ups — each item once, about its server, connection or device with the assistant's research on
   it, in a group decided by who has to act (core's `needsYouGroupOf`: needs you, the assistant's on it, heads-ups,
   quiet; the apps split quiet into Later and Settled by the item's state). An item leaves when its cause is gone;
-  nothing leaves by a timer while it still needs the person. A question is one item per thread, the newest (picked in
-  the database), titled by its last question (core `questionTitle`), with the assistant's suggested answers on it
-  (`replies`), which the apps send as the person's message where it was asked (its thread, or a task chat itself),
-  naming the question (`question` on `messages.send`): the Whombat posts it only while that question still waits there
-  and the Inbox would list it (thread not settled, chat not archived, under a month old; `home/question-answer.ts`, in
-  the same commit). One unanswered for a week waits in Later; after a month it leaves. The sources
+  nothing leaves by a timer while it still needs the person. The assistant's questions in the person's chats are not in
+  the list or its count: each waits in its own thread, as a card above the reply box (core `openQuestion`; the apps'
+  `QuestionCard`). Home still reads them (`questionItems`, one per thread, the newest, picked in the database) for
+  what only they serve: a chat that waits for the person (`chats[].state`) and the desk screen's asks, whose answers
+  name the question (`question` on `messages.send`), so the Whombat posts one only while that question still waits there
+  (thread not settled, chat not archived, under a month old; `home/question-answer.ts`, in the same commit). One
+  unanswered for a week no longer makes its chat wait; after a month Home stops reading it. The sources
   read what the person marked before their own limits, and the whole list is grouped before it is cut at 300
   (`needsYouListAll`); `summary.needsYou` counts all of the first group, the count every place shows, the group's
   header included; the apps say how many more there are

@@ -326,6 +326,73 @@ export function questionTitle(text: string, max = 200): string | null {
   return questionParts(text, max)?.title ?? null;
 }
 
+/** A question shorter than this many words (“Okay?”, “Shall I?”) needs the sentence before it to be understood. */
+const SHORT_QUESTION_WORDS = 4;
+
+/**
+ * The assistant's question as its card in the thread says it: the last sentence that ends in “?”, with the sentence
+ * before it when the question alone says too little (“… put it live on Friday at 03:15 instead. Okay?”); without a
+ * question mark, the message's last sentence. Plain words cut at a word's end; null when it has no words.
+ */
+export function questionLine(text: string, max = 240): string | null {
+  const flat = plainLines(text).flatMap(sentencesOf);
+  const asked = flat.findLastIndex((s) => ASKS.test(s) && s.replace(ASKS, '').trim().length > 0);
+  const at = asked >= 0 ? asked : flat.length - 1;
+  const question = flat[at]?.trim();
+  if (!question) return null;
+  const before = flat[at - 1]?.trim();
+  const short = question.split(/\s+/).length < SHORT_QUESTION_WORDS;
+  return clipWords(short && before ? `${before} ${question}` : question, max);
+}
+
+/** The assistant's question that still waits for the viewer's answer (`openQuestion`). */
+export interface OpenQuestion {
+  messageId: string;
+  authorId: string;
+  /** What the card says (`questionLine`). */
+  question: string;
+  /** The answers the assistant offered, at most `SUGGESTIONS_MAX`. */
+  answers: string[];
+}
+
+/**
+ * The assistant's question that still waits in a list of messages, oldest first: the newest message of an agent's that
+ * asks (`asks`) with nothing from the viewer after it. A deleted message is passed over; the viewer's own later message
+ * answers it, whatever it says. `topLevel`: the list is a chat's main list without its threads, where a question with
+ * replies in its thread may have been answered there, so it no longer counts.
+ */
+export function openQuestion(
+  messages: readonly {
+    id: string;
+    authorId: string;
+    text: string;
+    suggestions: readonly string[];
+    asks?: boolean | null;
+    deletedAt?: string | null;
+    replyCount?: number;
+  }[],
+  viewerId: string | undefined,
+  isAgent: (principalId: string) => boolean,
+  { topLevel = false }: { topLevel?: boolean } = {},
+): OpenQuestion | null {
+  if (!viewerId) return null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (!m || m.deletedAt) continue;
+    if (m.authorId === viewerId) return null;
+    if (!m.asks || !isAgent(m.authorId)) continue;
+    if (topLevel && (m.replyCount ?? 0) > 0) return null;
+    const question = questionLine(m.text);
+    if (!question) return null;
+    const answers = m.suggestions
+      .map((a) => a.trim())
+      .filter(Boolean)
+      .slice(0, SUGGESTIONS_MAX);
+    return { messageId: m.id, authorId: m.authorId, question, answers };
+  }
+  return null;
+}
+
 /** Kinds that are a line Whombat watches (not an ask): without `nature` (an older source) they count as problems. */
 const NEEDS_YOU_LINE_KINDS: ReadonlySet<NeedsYouKind> = new Set([
   'alert',

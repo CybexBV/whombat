@@ -1464,6 +1464,8 @@ export const EN = {
   'messages.quickReplies': 'Quick replies',
   'messages.ignoreQuestion': 'Ignore',
   'messages.ignoreQuestionLabel': 'Ignore this question',
+  'messages.questionFrom': 'Question from {name}',
+  'messages.questionShow': 'Show the message that asks',
   'messages.openDrawing': 'Open drawing',
   'messages.drawing': 'Drawing',
   'messages.replyInThread': 'Reply in thread',
