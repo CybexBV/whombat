@@ -69,8 +69,11 @@ describe('Whombat House on the web', () => {
     await user.click(openButtons[0] as HTMLElement);
     const confirm = await screen.findByRole('alertdialog');
     expect(confirm.textContent).toMatch(/Open /);
+    // Keyboard focus moves into the confirm and back to the door's button when it closes.
+    expect(document.activeElement).toBe(confirm);
     await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(document.activeElement).toBe(openButtons[0]);
 
     // Confirm opening the door
     await user.click(screen.getAllByRole('button', { name: 'Open' })[0] as HTMLElement);
@@ -136,6 +139,8 @@ describe('Whombat House on the web', () => {
     expect(within(settingsSheet).getByText('Remove House')).toBeTruthy();
     expect(within(settingsSheet).queryByText(/who can use/i)).toBeNull();
     await user.click(within(settingsSheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'House settings' })).toBeNull());
+    expect(document.activeElement).toBe(settingsBtn);
   });
 
   it('never offers Set up House when a member opens /house', async () => {
@@ -196,7 +201,15 @@ describe('Whombat House on the web', () => {
     expect(screen.getByText('Victron GX')).toBeTruthy();
     expect(screen.getByText('Poort relais')).toBeTruthy();
 
+    // Only door-like switches start chosen; the pond pump waits for the owner (“Until you choose…”).
+    const pumpGroup = screen.getByRole('group', { name: 'Pomp vijver' });
+    for (const choice of within(pumpGroup).getAllByRole('button')) {
+      expect(choice.getAttribute('aria-pressed')).not.toBe('true');
+    }
     const relayGroup = screen.getByRole('group', { name: 'Poort relais' });
+    expect(within(relayGroup).getByRole('button', { name: 'Door' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
     await user.click(within(relayGroup).getByRole('button', { name: 'Door' }));
     expect(within(relayGroup).getByRole('button', { name: 'Door' }).getAttribute('aria-pressed')).toBe(
       'true',
@@ -205,6 +218,16 @@ describe('Whombat House on the web', () => {
     await user.click(screen.getByRole('button', { name: 'Set up House' }));
     await waitFor(() => expect(location()).toBe('/house'));
     await screen.findByRole('heading', { name: 'House', level: 1 });
+    expect(await screen.findByText('House is ready')).toBeTruthy();
+  });
+
+  it('says where to set House up later when the owner picks Not now', async () => {
+    const user = userEvent.setup();
+    const { location } = renderApp('/house/setup', fixtureServices({ house: 'setup' }));
+    await screen.findByText('Poort relais');
+    await user.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(await screen.findByText('You can set it up later from the connection’s page')).toBeTruthy();
+    await waitFor(() => expect(location()).not.toBe('/house/setup'));
   });
 
   it('shows an Open House card on Home Assistant while keeping HA favourites and hiding Rooms, and offers setup before', async () => {

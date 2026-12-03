@@ -10,9 +10,12 @@ import {
   formatHouseSourceNotAnswering,
   formatHouseStatus,
   formatHouseSummaryParts,
+  formatHouseTechnicalNames,
   formatHouseTemp,
   formatHouseTime,
   HOUSE_SETUP_PATH,
+  houseTileRefKey,
+  houseTileRefOf,
 } from '@whombat/client/house';
 import {
   useHouseAct,
@@ -38,7 +41,7 @@ import { AppLink } from '../files/AppLink';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './House.module.css';
 import { BulbGlyph, CloseGlyph, DoorGlyph, GearGlyph, HouseGlyph, PlusGlyph, TechGlyph } from './HouseIcons';
-import { HousePickSheet, tileRefKey, tileRefOf } from './HousePickSheet';
+import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
 import { HouseSettingsSheet } from './HouseSettingsSheet';
 import { HouseTechnicalSheet } from './HouseTechnicalSheet';
@@ -100,14 +103,6 @@ function formatTechnicalTileLines(
   if (parts.length <= 1) return parts;
   if (parts.length === 2) return [parts[0] ?? '', parts[1] ?? ''];
   return [parts.slice(0, 2).join(' · '), parts.slice(2).join(' · ')];
-}
-
-function formatTechnicalRowNames(names: readonly string[]): string {
-  return names
-    .map((name, idx) =>
-      idx === 0 || name.length === 0 ? name : name.charAt(0).toLowerCase() + name.slice(1),
-    )
-    .join(', ');
 }
 
 export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePageScreenProps) {
@@ -246,13 +241,15 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
   };
 
   const removeForYouTile = async (tile: HouseTile) => {
-    const dropKey = tileRefKey(tileRefOf(tile));
-    const next: HouseTileRef[] = overview.forYou.map(tileRefOf).filter((r) => tileRefKey(r) !== dropKey);
+    const dropKey = houseTileRefKey(houseTileRefOf(tile));
+    const next: HouseTileRef[] = overview.forYou
+      .map(houseTileRefOf)
+      .filter((r) => houseTileRefKey(r) !== dropKey);
     await forYouSet.mutateAsync({ tiles: next });
   };
 
   const pinForYouTile = async (ref: HouseTileRef) => {
-    const existing = overview.forYou.map(tileRefOf);
+    const existing = overview.forYou.map(houseTileRefOf);
     if (existing.length >= HOUSE_FOR_YOU_MAX) return;
     await forYouSet.mutateAsync({ tiles: [...existing, ref] });
     setSheet(null);
@@ -261,7 +258,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
   const groupNameOfRoom = (roomId: string): string | undefined =>
     overview.groups.find((g) => g.rooms.some((r) => r.id === roomId))?.name;
 
-  const techNames = formatTechnicalRowNames(
+  const techNames = formatHouseTechnicalNames(
     (overview.technical ?? []).map((d) => formatHouseName(d.name, d.nameKey, d.nameNumber, null, locale)),
   );
   const techSub =
@@ -329,7 +326,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
             <>
               <div className={cx(styles.tiles, editing && styles.editing)}>
                 {overview.forYou.map((tile) => {
-                  const key = tileRefKey(tileRefOf(tile));
+                  const key = houseTileRefKey(houseTileRefOf(tile));
                   if (tile.kind === 'room') {
                     const lit = tile.lightsOn > 0;
                     const roomLine = formatHouseRoomLine(tile, locale);
@@ -408,7 +405,8 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                           <span className={styles.tileNm}>{techTitle}</span>
                         </div>
                         {lines.map((line) => (
-                          <span key={line} className={styles.tileLn}>
+                          // Live readings where the reference has fixed words (marked for the visual check).
+                          <span key={line} className={styles.tileLn} data-house-live="">
                             {line}
                           </span>
                         ))}
