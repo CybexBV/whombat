@@ -22,13 +22,20 @@ import type {
   YearEndCurrentAccountEnd,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { currencyExponent, yearEndFieldsFor, yearEndTopicsOfFields } from '@whombat/core/finance';
+import {
+  currencyExponent,
+  yearEndBeforeBooks,
+  yearEndFieldsFor,
+  yearEndOpenFor,
+  yearEndTopicsOfFields,
+  yearEndWindow,
+} from '@whombat/core/finance';
 import { formatLocaleList, formatLocaleNumber } from '@whombat/core/i18n';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import strip from './BusinessStrip.module.css';
 import type { FinanceFormat } from './format';
-import { fin, Notice, Refusal } from './parts';
+import { fin, Notice, Refusal, today } from './parts';
 import {
   afterYearEndSave,
   badDividendDay,
@@ -38,6 +45,7 @@ import {
   readNumbers,
   rebaseYearEnd,
   sameYearEndFrame,
+  settleYearEnd,
   startYearEnd,
   visibleNumbers,
   YEAR_END_COUNT_MAX,
@@ -47,6 +55,9 @@ import {
 } from './yearEndForm';
 
 const f = api.finance;
+
+const keyOf = (c: Pick<FinanceYearEnd, 'administrationId' | 'fiscalYear'>) =>
+  `${c.administrationId}|${c.fiscalYear}`;
 
 /** The checklists for a business and Reports' period; nothing while there are none. */
 export function YearEndChecklists({
@@ -62,16 +73,52 @@ export function YearEndChecklists({
   to: string;
   fmt: FinanceFormat;
 }) {
-  const read = useFinanceYearEnd({
-    params: { burrow },
-    query: { administrationId: admin.id, from, to },
-  });
-  const checklists = read.data?.checklists ?? [];
-  if (checklists.length === 0) return null;
+  const read = useFinanceYearEnd(
+    { params: { burrow }, query: { administrationId: admin.id, from, to } },
+    // Another period (a changed fiscal year makes one too) keeps the cards while it is read: a card leaves only when the
+    // new list lacks its year, never for the moment the list loads, so what is typed in it stays.
+    {
+      placeholderData: (previous) =>
+        previous?.checklists.every((c) => c.administrationId === admin.id) ? previous : undefined,
+    },
+  );
+  const listed = read.data?.checklists;
+  // The cards with unsaved typing (each says so), and those whose checklist left the list while they had it: they stay
+  // with their last checklist and say why, until the typing is saved or the page left.
+  const typing = useRef(new Set<string>());
+  const [kept, setKept] = useState<readonly FinanceYearEnd[]>([]);
+  const [seen, setSeen] = useState(listed);
+  if (listed !== seen) {
+    const now = new Set((listed ?? []).map(keyOf));
+    const before = new Map([...(seen ?? []), ...kept].map((c) => [keyOf(c), c]));
+    setKept(
+      [...before.values()].filter(
+        (c) => c.administrationId === admin.id && !now.has(keyOf(c)) && typing.current.has(keyOf(c)),
+      ),
+    );
+    setSeen(listed);
+  }
+  const onTyping = useCallback((key: string, dirty: boolean) => {
+    if (dirty) typing.current.add(key);
+    else {
+      typing.current.delete(key);
+      setKept((k) => (k.some((c) => keyOf(c) === key) ? k.filter((c) => keyOf(c) !== key) : k));
+    }
+  }, []);
+  const cards = [...(listed ?? []), ...kept].sort((a, b) => b.fiscalYear - a.fiscalYear);
+  if (cards.length === 0) return null;
   return (
     <div data-year-end-list="">
-      {checklists.map((c) => (
-        <YearEndCard key={`${c.administrationId}|${c.fiscalYear}`} burrow={burrow} checklist={c} fmt={fmt} />
+      {cards.map((c) => (
+        <YearEndCard
+          key={keyOf(c)}
+          burrow={burrow}
+          admin={admin}
+          checklist={c}
+          gone={kept.includes(c)}
+          onTyping={onTyping}
+          fmt={fmt}
+        />
       ))}
     </div>
   );
@@ -86,11 +133,19 @@ export function yearEndLabel(c: Pick<FinanceYearEnd, 'from' | 'to'>): string {
 
 function YearEndCard({
   burrow,
+  admin,
   checklist,
+  gone,
+  onTyping,
   fmt,
 }: {
   burrow: string;
+  admin: FinanceAdministration;
   checklist: FinanceYearEnd;
+  /** Its checklist left the list while the owner was typing in it: the card stays with their typing and says why. */
+  gone: boolean;
+  /** Tells the list whether the card holds unsaved typing. */
+  onTyping: (key: string, dirty: boolean) => void;
   fmt: FinanceFormat;
 }) {
   const { t, locale } = fmt;
@@ -108,6 +163,11 @@ function YearEndCard({
   const { draft, texts } = form;
   const exp = expOf(form.base);
   const dirty = form.edited.size > 0;
+  const key = keyOf(checklist);
+  useEffect(() => {
+    onTyping(key, dirty);
+  }, [onTyping, key, dirty]);
+  useEffect(() => () => onTyping(key, false), [onTyping, key]);
   // The box's checklist moved on (another device, a legal form changed in Settings): show it, unless the owner is
   // typing; then their save is refused as stale and the form follows it with their edits kept.
   if (!dirty && newerYearEnd(checklist, form.base)) {
@@ -127,6 +187,16 @@ function YearEndCard({
   );
   const shown = new Set([...topics, ...leftOut]);
   const handedOver = c.handedOverAt !== null;
+  // Why a card left the list: the year moved or now comes before the books (then it can't be saved to that year), or
+  // it went to the accountant elsewhere (a save adds to it).
+  const goneWhy = !gone
+    ? null
+    : yearEndBeforeBooks(c.fiscalYear, admin)
+      ? 'before_books'
+      : !yearEndOpenFor(c.fiscalYear, today(), admin)
+        ? 'not_open'
+        : 'handed_over';
+  const unsavable = goneWhy === 'before_books' || goneWhy === 'not_open';
   const edit = (patch: (x: YearEndForm) => Partial<YearEndForm>, keys: readonly string[]) => {
     setForm((x) => ({
       ...x,
@@ -140,16 +210,25 @@ function YearEndCard({
   // A marked field is unmarked once it changes.
   const unmark = (key: YearEndChecked) =>
     setBad((b) => (b.has(key) ? new Set([...b].filter((k) => k !== key)) : b));
+  // A figure typed again is settled: it no longer waits after a change of currency or year.
   const setText = (key: YearEndNumber, value: string) => {
-    edit((x) => ({ texts: { ...x.texts, [key]: value } }), [key]);
+    edit((x) => ({ ...settleYearEnd(x, [key]), texts: { ...x.texts, [key]: value } }), [key]);
     unmark(key);
+  };
+  const recheck = form.recheck ?? new Set<YearEndNumber>();
+  const keepTyped = () => {
+    setForm((x) => settleYearEnd(x));
+    setBad((b) => new Set([...b].filter((k) => !recheck.has(k as YearEndNumber))));
   };
 
   const submit = async (handOver?: boolean) => {
     // The form as it goes: what the owner types while the save is on its way stays theirs.
     const sent = form;
-    const { values, bad: wrongNumbers } = readNumbers(sent.texts, visibleNumbers(c, sent.draft), locale, exp);
+    const shownNumbers = visibleNumbers(c, sent.draft);
+    const { values, bad: wrongNumbers } = readNumbers(sent.texts, shownNumbers, locale, exp);
     const wrong = new Set<YearEndChecked>(wrongNumbers);
+    // A figure typed under the currency or year before a change in Settings goes only once the owner settled it.
+    for (const key of sent.recheck ?? []) if (shownNumbers.has(key)) wrong.add(key);
     if (badDividendDay(c, sent.draft)) wrong.add('dividendDate');
     setBad(wrong);
     if (wrong.size > 0) return;
@@ -225,11 +304,13 @@ function YearEndCard({
         label={label}
         hint={hint}
         error={
-          bad.has(key)
-            ? max === undefined
-              ? t('fin.ye.badAmount')
-              : t('fin.ye.badCount', { max: formatLocaleNumber(max, locale) })
-            : undefined
+          recheck.has(key)
+            ? t('fin.ye.moved.field')
+            : bad.has(key)
+              ? max === undefined
+                ? t('fin.ye.badAmount')
+                : t('fin.ye.badCount', { max: formatLocaleNumber(max, locale) })
+              : undefined
         }
         errorKey={key}
       >
@@ -239,7 +320,7 @@ function YearEndCard({
             className={cx(fin.inp, fin.inpNum)}
             inputMode={max === undefined ? 'decimal' : 'numeric'}
             data-year-end-field={key}
-            aria-invalid={bad.has(key) || undefined}
+            aria-invalid={bad.has(key) || recheck.has(key) || undefined}
             readOnly={handing}
             value={texts[key]}
             onChange={(e) => setText(key, e.target.value)}
@@ -295,6 +376,25 @@ function YearEndCard({
         </span>
       </div>
       <div className={fin.form}>
+        {goneWhy ? (
+          <div className={fin.full} data-year-end-gone={goneWhy}>
+            <Notice warn>
+              {goneWhy === 'before_books'
+                ? t('fin.ye.gone.beforeBooks', { year: yearEndLabel(c), date: fmt.day(admin.startDate) })
+                : goneWhy === 'not_open'
+                  ? (() => {
+                      const w = yearEndWindow(c.fiscalYear, admin.fiscalYearStartMonth);
+                      return t('fin.ye.gone.notOpen', {
+                        year: yearEndLabel(c),
+                        from: fmt.day(w.from),
+                        to: fmt.day(w.to),
+                        opensOn: fmt.day(w.opensOn),
+                      });
+                    })()
+                  : t('fin.ye.gone.handedOver', { year: yearEndLabel(c) })}
+            </Notice>
+          </div>
+        ) : null}
         {c.formKind === null ? (
           <div className={fin.full}>
             <Notice>{t('fin.ye.formUnknown')}</Notice>
@@ -318,6 +418,40 @@ function YearEndCard({
                   })
                 : t('fin.ye.formChanged')}
             </Notice>
+          </div>
+        ) : null}
+        {form.moved ? (
+          // Settings changed the currency or the year while the owner typed: say from what to what, and let the figures
+          // typed before it wait until the owner types them again or keeps them.
+          <div
+            className={fin.full}
+            data-year-end-moved={`${form.moved.currency} ${form.moved.from} ${form.moved.to}`}
+          >
+            <Notice warn>
+              {[
+                form.moved.currency !== c.currency
+                  ? t('fin.ye.moved.currency', { was: form.moved.currency, now: c.currency })
+                  : null,
+                form.moved.from !== c.from
+                  ? t('fin.ye.moved.year', {
+                      wasFrom: fmt.day(form.moved.from),
+                      wasTo: fmt.day(form.moved.to),
+                      from: fmt.day(c.from),
+                      to: fmt.day(c.to),
+                    })
+                  : null,
+                recheck.size > 0 ? t('fin.ye.moved.check') : null,
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            </Notice>
+            {recheck.size > 0 ? (
+              <div className={fin.formActions}>
+                <button type="button" className={fin.btn} data-year-end-keep="" onClick={keepTyped}>
+                  {t('fin.ye.moved.keep')}
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
         {shown.has('hours') ? (
@@ -483,7 +617,7 @@ function YearEndCard({
             <button
               type="button"
               className={cx(fin.btn, fin.primary)}
-              disabled={save.isPending || !dirty}
+              disabled={save.isPending || handing || unsavable || !dirty}
               data-year-end-save=""
               onClick={() => void submit()}
             >
@@ -492,7 +626,7 @@ function YearEndCard({
             <button
               type="button"
               className={fin.btn}
-              disabled={save.isPending}
+              disabled={save.isPending || handing || unsavable}
               data-year-end-hand={handedOver ? 'reopen' : 'hand'}
               onClick={() => void submit(!handedOver)}
             >

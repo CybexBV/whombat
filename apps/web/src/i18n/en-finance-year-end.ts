@@ -13,6 +13,18 @@ export const EN_FINANCE_YEAR_END = {
     'The legal form changed in Settings. Save to see its questions: what you typed fits them and stays.',
   'fin.ye.leftOut':
     'The legal form changed in Settings, and these answers don’t fit it: {answers}. They stay here until you save, and are left out then.',
+  'fin.ye.moved.currency': 'The books’ currency changed in Settings from {was} to {now}.',
+  'fin.ye.moved.year':
+    'This fiscal year changed in Settings: it ran from {wasFrom} to {wasTo}, and now runs from {from} to {to}.',
+  'fin.ye.moved.check': 'Check the figures you typed before it: type them again, or keep them as they are.',
+  'fin.ye.moved.keep': 'Keep them',
+  'fin.ye.moved.field': 'Typed before the change in Settings: type it again, or keep it.',
+  'fin.ye.gone.notOpen':
+    'The fiscal year changed in Settings: {year} now runs from {from} to {to}, and its questions open on {opensOn}. What you typed stays here until you leave this page, but can’t be saved to that year before then.',
+  'fin.ye.gone.beforeBooks':
+    'This business’s books now start on {date}, so {year} has no questions. What you typed stays here until you leave this page, but can’t be saved to that year.',
+  'fin.ye.gone.handedOver':
+    '{year} went to your accountant, so this period doesn’t list it any more. What you typed stays here: save it to add it to that year.',
   'fin.ye.topic.hours': 'hours',
   'fin.ye.topic.car': 'car',
   'fin.ye.topic.home_office': 'room at home',

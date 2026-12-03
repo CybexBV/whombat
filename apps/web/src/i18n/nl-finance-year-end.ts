@@ -16,6 +16,19 @@ export const NL_FINANCE_YEAR_END = {
     'De rechtsvorm is in Instellingen gewijzigd. Sla op om de vragen daarvan te zien: wat je typte past erbij en blijft staan.',
   'fin.ye.leftOut':
     'De rechtsvorm is in Instellingen gewijzigd, en deze antwoorden passen daar niet bij: {answers}. Ze blijven hier staan tot je opslaat, en worden dan weggelaten.',
+  'fin.ye.moved.currency': 'De valuta van de boekhouding is in Instellingen gewijzigd van {was} naar {now}.',
+  'fin.ye.moved.year':
+    'Dit boekjaar is in Instellingen gewijzigd: het liep van {wasFrom} tot en met {wasTo}, en loopt nu van {from} tot en met {to}.',
+  'fin.ye.moved.check':
+    'Controleer de getallen die je daarvoor hebt getypt: typ ze opnieuw, of laat ze zoals ze zijn.',
+  'fin.ye.moved.keep': 'Zo laten',
+  'fin.ye.moved.field': 'Getypt voor de wijziging in Instellingen: typ het opnieuw, of laat het zo.',
+  'fin.ye.gone.notOpen':
+    'Het boekjaar is in Instellingen gewijzigd: {year} loopt nu van {from} tot en met {to}, en de vragen ervan openen op {opensOn}. Wat je hebt getypt blijft hier staan tot je deze pagina verlaat, maar kan tot dan niet bij dat jaar worden opgeslagen.',
+  'fin.ye.gone.beforeBooks':
+    'De boekhouding van dit bedrijf begint nu op {date}, dus {year} heeft geen vragen. Wat je hebt getypt blijft hier staan tot je deze pagina verlaat, maar kan niet bij dat jaar worden opgeslagen.',
+  'fin.ye.gone.handedOver':
+    '{year} is aan je accountant gegeven, dus deze periode toont het niet meer. Wat je hebt getypt blijft hier staan: sla het op om het aan dat jaar toe te voegen.',
   'fin.ye.topic.hours': 'uren',
   'fin.ye.topic.car': 'auto',
   'fin.ye.topic.home_office': 'werkruimte thuis',

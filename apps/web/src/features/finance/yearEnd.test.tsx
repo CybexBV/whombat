@@ -112,8 +112,8 @@ function held() {
   return { promise, release };
 }
 
-/** Changes the fixture business's legal form from another device, as Settings there does. */
-async function setFormElsewhere(services: AppServices, formKind: 'bv' | 'eenmanszaak') {
+/** Changes the fixture business's settings from another device, as Settings there does. */
+async function changeElsewhere(services: AppServices, changes: Record<string, unknown>) {
   const request = (endpoint: unknown, input: unknown) =>
     services.client.request(endpoint as never, input as never);
   const got = await request(api.finance.administrationsGet, {
@@ -123,10 +123,13 @@ async function setFormElsewhere(services: AppServices, formKind: 'bv' | 'eenmans
   const { version } = (got.data as { administration: { version: number } }).administration;
   const changed = await request(api.finance.administrationsUpdate, {
     params: { burrow: BURROW, administrationId: HOLD },
-    body: { expectedVersion: version, changes: { formKind } },
+    body: { expectedVersion: version, changes },
   });
   expect(changed.status).toBe('ok');
 }
+/** Changes the fixture business's legal form from another device. */
+const setFormElsewhere = (services: AppServices, formKind: 'bv' | 'eenmanszaak') =>
+  changeElsewhere(services, { formKind });
 
 async function card2026(): Promise<HTMLElement> {
   return waitFor(() => {
@@ -543,6 +546,111 @@ describe('the year-end checklist', () => {
     await user.click(saveButton(card));
     await waitFor(() => expect(saves(calls)).toHaveLength(2));
     await waitFor(() => expect(value(card, 'dgaSalary')).toBe('58000'));
+  });
+
+  it('names a currency changed elsewhere and sends an amount typed before it only once it is typed again', async () => {
+    const user = userEvent.setup();
+    const { calls, services } = open(REPORTS);
+    const card = await card2026();
+    await user.type(field(card, 'dgaSalary'), '58000');
+    await changeElsewhere(services, { baseCurrency: 'JPY' });
+    // The first save is refused as stale: the card names both currencies, and the salary waits on its field.
+    await user.click(saveButton(card));
+    await waitFor(() => expect(card.querySelector('[data-year-end-stale]')).not.toBeNull());
+    const moved = card.querySelector('[data-year-end-moved]') as HTMLElement;
+    expect(moved.textContent).toContain('EUR');
+    expect(moved.textContent).toContain('JPY');
+    expect(card.querySelector('[data-year-end-error="dgaSalary"]')).not.toBeNull();
+    expect(value(card, 'dgaSalary')).toBe('58000');
+    // The second click sends nothing: the 58,000 was typed as euros.
+    await user.click(saveButton(card));
+    await user.clear(field(card, 'dgaSalary'));
+    await user.type(field(card, 'dgaSalary'), '9000000');
+    expect(card.querySelector('[data-year-end-error="dgaSalary"]')).toBeNull();
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(2));
+    expect(sent(calls, 1)).toMatchObject({ expectedCurrency: 'JPY', answers: { dgaSalary: 9_000_000 } });
+    await waitFor(() => expect(card.querySelector('[data-year-end-moved]')).toBeNull());
+  });
+
+  it('names a fiscal year changed elsewhere with its old and new days, and sends a figure typed before it once kept', async () => {
+    const user = userEvent.setup();
+    const { calls, services } = open(REPORTS);
+    const card = await card2026();
+    await user.type(field(card, 'dgaSalary'), '58000');
+    await changeElsewhere(services, { fiscalYearStartMonth: 2 });
+    await user.click(saveButton(card));
+    await waitFor(() => expect(card.querySelector('[data-year-end-stale]')).not.toBeNull());
+    // The year ran through December and now runs to the end of January: both named, the salary waiting.
+    const moved = card.querySelector('[data-year-end-moved]') as HTMLElement;
+    expect(moved.getAttribute('data-year-end-moved')).toBe('EUR 2026-01-01 2026-12-31');
+    expect(moved.textContent).toContain('2027');
+    expect(card.querySelector('[data-year-end-error="dgaSalary"]')).not.toBeNull();
+    // The second click sends nothing; kept as typed, the third sends it for the year as it is now.
+    await user.click(saveButton(card));
+    await user.click(card.querySelector('[data-year-end-keep]') as HTMLElement);
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(2));
+    expect(sent(calls, 1)).toMatchObject({ expectedFrom: '2026-02-01', answers: { dgaSalary: 5_800_000 } });
+    await waitFor(() => expect(card.querySelector('[data-year-end-moved]')).toBeNull());
+    expect(saves(calls)).toHaveLength(2);
+  });
+
+  it('keeps a checklist being typed in when a changed fiscal year takes it off the list, and says why', async () => {
+    const user = userEvent.setup();
+    const { calls, services } = open(REPORTS);
+    const card = await card2026();
+    await user.type(field(card, 'note'), 'Moved office in May');
+    // From July, the year named 2026 runs to June 2027 and its questions open in April: it leaves the list.
+    await changeElsewhere(services, { fiscalYearStartMonth: 7 });
+    await services.queryClient.invalidateQueries();
+    const kept = await waitFor(() => {
+      const el = document.querySelector('[data-year-end="2026"] [data-year-end-gone]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(kept.getAttribute('data-year-end-gone')).toBe('not_open');
+    const now = await card2026();
+    expect(value(now, 'note')).toBe('Moved office in May');
+    // It can't be saved to that year now: nothing is sent.
+    expect(saveButton(now).hasAttribute('disabled')).toBe(true);
+    expect(handButton(now).hasAttribute('disabled')).toBe(true);
+    expect(saves(calls)).toHaveLength(0);
+  });
+
+  it('keeps a checklist being typed in when it goes to the accountant elsewhere, and saves it to that year', async () => {
+    const user = userEvent.setup();
+    // The third quarter: the open checklist shows, and leaves this list once handed over.
+    const { calls, services } = open(REPORTS.replace('%222026%22', '%222026-Q3%22'));
+    const card = await card2026();
+    await user.type(field(card, 'note'), 'Moved office in May');
+    const handed = await services.client.request(api.finance.yearEndSave, {
+      params: { burrow: BURROW },
+      body: {
+        administrationId: HOLD,
+        fiscalYear: 2026,
+        answers: {},
+        handedOver: true,
+        expectedVersion: 0,
+        expectedFormKind: 'bv',
+        ...SEEN,
+      },
+    } as never);
+    expect(handed.status).toBe('ok');
+    await services.queryClient.invalidateQueries();
+    await waitFor(() =>
+      expect(card.querySelector('[data-year-end-gone]')?.getAttribute('data-year-end-gone')).toBe(
+        'handed_over',
+      ),
+    );
+    expect(value(card, 'note')).toBe('Moved office in May');
+    // Refused as stale first, then saved to the handed-over year knowingly; then the card leaves this list.
+    await user.click(saveButton(card));
+    await waitFor(() => expect(card.querySelector('[data-year-end-stale]')).not.toBeNull());
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(3));
+    expect(sent(calls, 2)).toMatchObject({ expectedVersion: 1, answers: { note: 'Moved office in May' } });
+    await waitFor(() => expect(document.querySelector('[data-year-end="2026"]')).toBeNull());
   });
 
   it('names a typed salary an eenmanszaak isn’t asked, keeps it on screen, and leaves it out of the next save', async () => {

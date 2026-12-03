@@ -35,7 +35,20 @@ export interface YearEndForm {
   texts: YearEndTexts;
   /** The fields the owner changed since `base`: only these are sent, and only these survive a newer checklist. */
   edited: ReadonlySet<string>;
+  /**
+   * The currency and fiscal year the owner's typing began under, once Settings changed either since (a stale save took
+   * the form onto the checklist as it is now): the card names the change until a save goes through.
+   */
+  moved?: YearEndSettings | undefined;
+  /**
+   * The numbers typed under `moved`'s settings that the change touches (amounts for another currency, every figure for
+   * another year): a save sends none of them until the owner types each again or keeps them.
+   */
+  recheck?: ReadonlySet<YearEndNumber> | undefined;
 }
+
+/** The settings a checklist's figures are typed under: the books' currency and the fiscal year's days. */
+export type YearEndSettings = Pick<FinanceYearEnd, 'currency' | 'from' | 'to'>;
 
 /** The largest count each counting field takes (the contract's): more is a typo, shown as one. */
 export const YEAR_END_COUNT_MAX: Partial<Record<YearEndNumber, number>> = {
@@ -182,7 +195,33 @@ export function rebaseYearEnd(
     if (isNumber(key)) texts[key] = form.texts[key];
     else draft[key] = (form.draft as Record<string, unknown>)[key];
   }
-  return { base: next, draft: draft as YearEndAnswers, texts, edited: form.edited };
+  // Another currency or another fiscal year than the typing began under: the card names it, and the figures it touches
+  // wait for the owner, so none goes in other money or for other days by itself.
+  const otherMoney = next.currency !== form.base.currency;
+  const otherYear = next.from !== form.base.from;
+  if (!otherMoney && !otherYear)
+    return { ...form, base: next, draft: draft as YearEndAnswers, texts, edited: form.edited };
+  const touched = [...form.edited].filter(
+    (key): key is YearEndNumber =>
+      isNumber(key) && form.texts[key].trim() !== '' && (otherYear || !(key in YEAR_END_COUNT_MAX)),
+  );
+  return {
+    base: next,
+    draft: draft as YearEndAnswers,
+    texts,
+    edited: form.edited,
+    moved: form.moved ?? { currency: form.base.currency, from: form.base.from, to: form.base.to },
+    recheck: new Set([...(form.recheck ?? []), ...touched]),
+  };
+}
+
+/** The form once the owner types a figure again or keeps them all: what they settled no longer waits. */
+export function settleYearEnd(form: YearEndForm, keys?: readonly YearEndNumber[]): YearEndForm {
+  if (!form.recheck || form.recheck.size === 0) return form;
+  const recheck = keys
+    ? new Set([...form.recheck].filter((k) => !keys.includes(k)))
+    : new Set<YearEndNumber>();
+  return { ...form, recheck };
 }
 
 /** A field's value in a form as the owner sees it: a number as typed, an answer as chosen. */
@@ -218,5 +257,11 @@ export function afterYearEndSave(
   const still = new Set(
     [...now.edited].filter((key) => !sent.edited.has(key) || valueIn(now, key) !== valueIn(sent, key)),
   );
-  return rebaseYearEnd(base, { ...now, edited: still }, locale, currencyExponent(base.currency));
+  // Saved under the settings as they are: a change named before is settled.
+  return rebaseYearEnd(
+    base,
+    { ...now, edited: still, moved: undefined, recheck: undefined },
+    locale,
+    currencyExponent(base.currency),
+  );
 }
