@@ -3,11 +3,13 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommandClasses } from '@zwave-js/core';
-import { SerialAPIParser, ZWaveSerialFrameType } from '@zwave-js/serial';
+import { FunctionType, SerialAPIParser, ZWaveSerialFrameType } from '@zwave-js/serial';
 import { MockPort } from '@zwave-js/serial/mock';
+import { AddNodeToNetworkRequest, AddNodeType } from '@zwave-js/serial/serialapi';
 import {
   ccCaps,
   MockController,
+  type MockControllerCapabilities,
   MockNode,
   type MockNodeBehavior,
   MockZWaveFrameType,
@@ -20,6 +22,7 @@ import {
   CentralSceneCCSupportedReport,
   CentralSceneKeys,
   DoorLockMode,
+  type Driver,
 } from 'zwave-js';
 import { createDefaultMockControllerBehaviors, createDefaultMockNodeBehaviors } from 'zwave-js/Testing';
 import type { IntegrationContext } from '../integration.js';
@@ -29,11 +32,14 @@ import { createTcpOnlySerialBinding, probeZwaveController } from './driver.js';
 import { zwave } from './index.js';
 import { startZwaveInstance } from './instance.js';
 import { CONTROLLER_CAP_KEYS, CONTROLLER_DEVICE_KEY } from './keys.js';
+import { REMAP_COALESCE_MS } from './remap.js';
 
 interface FakeZwaveBridge {
   port: number;
   mockController: MockController;
   mockNodes: Map<number, MockNode>;
+  /** Soft resets the host asked for. */
+  softResets: number;
   dropClient(): void;
   close(): Promise<void>;
 }
@@ -61,6 +67,9 @@ const respondToCentralSceneSupportedGet: MockNodeBehavior = {
  */
 async function createFakeZwaveTcpBridge(opts: {
   homeId?: number;
+  controllerCapabilities?: Partial<MockControllerCapabilities>;
+  /** Like a 500-series USB stick behind the serial bridge: a soft reset drops it off USB, so the socket closes. */
+  dropOnSoftReset?: boolean;
   nodes?: Array<{
     id: number;
     capabilities: Parameters<typeof MockNode.create>[0]['capabilities'];
@@ -73,6 +82,7 @@ async function createFakeZwaveTcpBridge(opts: {
   const mockController = await MockController.create({
     homeId: opts.homeId ?? 0xc0ffee01,
     ownNodeId: 1,
+    ...(opts.controllerCapabilities ? { capabilities: opts.controllerCapabilities } : {}),
     mockPort,
     serial: {
       readable: dummySerial.readable,
@@ -99,6 +109,7 @@ async function createFakeZwaveTcpBridge(opts: {
 
   const clients = new Set<net.Socket>();
   const sinkWriter = new WritableStream(binding.sink).getWriter();
+  const counters = { softResets: 0 };
 
   void new ReadableStream(binding.source)
     .pipeTo(
@@ -122,6 +133,14 @@ async function createFakeZwaveTcpBridge(opts: {
           write(frame) {
             if (frame.type !== ZWaveSerialFrameType.SerialAPI) return;
             const data = typeof frame.data === 'number' ? Uint8Array.from([frame.data]) : frame.data;
+            // A request frame: SOF, length, type, function.
+            if (data.length > 3 && data[0] === 0x01 && data[3] === FunctionType.SoftReset) {
+              counters.softResets++;
+              if (opts.dropOnSoftReset) {
+                sock.destroy();
+                return;
+              }
+            }
             void sinkWriter.write(data).catch(() => {});
           },
         }),
@@ -163,6 +182,9 @@ async function createFakeZwaveTcpBridge(opts: {
     port: addr.port,
     mockController,
     mockNodes,
+    get softResets() {
+      return counters.softResets;
+    },
     dropClient() {
       for (const sock of [...clients]) {
         sock.destroy();
@@ -492,6 +514,15 @@ describe('zwave instance over real zwave-js Driver and loopback TCP fake bridge'
     await waitUntil(() => events.healths.at(-1) === true);
     expect(bridgeOpenCount).toBeGreaterThanOrEqual(2);
 
+    // After the reconnect, actions go to the new driver's node, not the destroyed one's.
+    const upAct = await instance.act({
+      deviceKey: 'node:2',
+      capabilityKey: 'node:2:cc37:ep0:currentValue',
+      kind: 'switch',
+      action: { kind: 'turn_off' },
+    });
+    expect(upAct).toEqual({ outcome: 'done', errorCode: null, detail: null });
+
     // Stop tears down driver and closes serial bridge cleanly.
     await instance.stop();
     expect(bridgeCloseCount).toBe(bridgeOpenCount);
@@ -514,6 +545,235 @@ describe('zwave instance over real zwave-js Driver and loopback TCP fake bridge'
     });
     expect(afterStop).toMatchObject({ outcome: 'failed', errorCode: 'not_answering' });
   }, 20_000);
+
+  it('never soft-resets a 500-series stick, whose soft reset drops it off USB behind the bridge', async () => {
+    const bridge = await createFakeZwaveTcpBridge({
+      homeId: 0x50050050,
+      controllerCapabilities: { libraryVersion: 'Z-Wave 6.07' },
+      dropOnSoftReset: true,
+    });
+    cleanups.push(() => bridge.close());
+    const base = fakeContext();
+    const ctx: IntegrationContext = {
+      ...base,
+      dataDir: makeTempCacheDir(),
+      serialBridge: async () => ({ port: bridge.port, close: async () => {} }),
+    };
+    const events = recordEvents();
+    const instance = await startZwaveInstance(
+      ctx,
+      {
+        transport: { kind: 'usb', path: '/dev/serial/by-id/usb-0658_0200-if00' },
+        securityKeys: generateSecurityKeys(),
+      },
+      events,
+      { driverOptions: { testingHooks: { skipFirmwareIdentification: true, loadConfiguration: false } } },
+    );
+    cleanups.push(() => instance.stop());
+
+    expect(events.healths).toEqual([true]);
+    expect(bridge.softResets).toBe(0);
+    await instance.stop();
+  }, 15_000);
+
+  it('adds a device through the real driver: zwave-js says "inclusion stopped" before "node added"', async () => {
+    const bridge = await createFakeZwaveTcpBridge({ homeId: 0x0a0b0c0d });
+    cleanups.push(() => bridge.close());
+    const base = fakeContext();
+    const ctx: IntegrationContext = {
+      ...base,
+      dataDir: makeTempCacheDir(),
+      serialBridge: async () => ({ port: bridge.port, close: async () => {} }),
+    };
+    const events = recordEvents();
+    const order: string[] = [];
+    const instance = await startZwaveInstance(
+      ctx,
+      {
+        transport: { kind: 'usb', path: '/dev/serial/by-id/usb-0658_0200-if00' },
+        securityKeys: generateSecurityKeys(),
+      },
+      events,
+      {
+        driverOptions: { testingHooks: { skipFirmwareIdentification: true, loadConfiguration: false } },
+        onDriver: (driver) => {
+          driver.once('driver ready', () => {
+            for (const name of ['inclusion stopped', 'node found', 'node added'] as const) {
+              driver.controller.on(name, () => order.push(name));
+            }
+          });
+        },
+      },
+    );
+    cleanups.push(() => instance.stop());
+
+    bridge.mockController.nodePendingInclusion = {
+      id: 5,
+      capabilities: {
+        genericDeviceClass: 0x10,
+        specificDeviceClass: 0x01,
+        commandClasses: [
+          CommandClasses.Version,
+          ccCaps({ ccId: CommandClasses['Binary Switch'], isSupported: true, defaultValue: false }),
+        ],
+      },
+    };
+
+    const ac = new AbortController();
+    const s1 = await instance.beginSetup?.({ found: null, host: null }, ac.signal);
+    if (s1?.kind !== 'step') throw new Error('expected step');
+    const s2 = await instance.continueSetup?.(
+      s1.state,
+      { kind: 'form', values: { action: 'include' } },
+      ac.signal,
+    );
+    if (s2?.kind !== 'step') throw new Error(`expected the window, got ${JSON.stringify(s2)}`);
+    const done = await instance.continueSetup?.(s2.state, { kind: 'pairing_open' }, ac.signal);
+
+    expect(done).toMatchObject({ kind: 'done', config: null });
+    expect(order).toEqual(['inclusion stopped', 'node found', 'node added']);
+    // The new device is interviewed and shows up with its switch.
+    await waitUntil(() =>
+      Boolean(
+        instance
+          .devices()
+          .find((d) => d.key === 'node:5')
+          ?.capabilities.some((c) => c.key === 'node:5:cc37:ep0:currentValue'),
+      ),
+    );
+    expect(instance.stateOf(CONTROLLER_DEVICE_KEY, CONTROLLER_CAP_KEYS.pairingOpen)?.value).toBe(false);
+    await instance.stop();
+  }, 15_000);
+
+  it('stops an open pairing window on the stick before letting go of it', async () => {
+    const bridge = await createFakeZwaveTcpBridge({ homeId: 0x0d0c0b0a });
+    cleanups.push(() => bridge.close());
+    const base = fakeContext();
+    const ctx: IntegrationContext = {
+      ...base,
+      dataDir: makeTempCacheDir(),
+      serialBridge: async () => ({ port: bridge.port, close: async () => {} }),
+    };
+    const instance = await startZwaveInstance(
+      ctx,
+      {
+        transport: { kind: 'usb', path: '/dev/serial/by-id/usb-0658_0200-if00' },
+        securityKeys: generateSecurityKeys(),
+      },
+      recordEvents(),
+      {
+        driverOptions: {
+          testingHooks: {
+            skipFirmwareIdentification: true,
+            skipNodeInterview: true,
+            loadConfiguration: false,
+          },
+        },
+      },
+    );
+    cleanups.push(() => instance.stop());
+
+    const ac = new AbortController();
+    const s1 = await instance.beginSetup?.({ found: null, host: null }, ac.signal);
+    if (s1?.kind !== 'step') throw new Error('expected step');
+    const s2 = await instance.continueSetup?.(
+      s1.state,
+      { kind: 'form', values: { action: 'include' } },
+      ac.signal,
+    );
+    expect(s2?.kind).toBe('step');
+
+    const isStop = (m: unknown) => m instanceof AddNodeToNetworkRequest && m.addNodeType === AddNodeType.Stop;
+    expect(bridge.mockController.receivedHostMessages.some(isStop)).toBe(false);
+    await instance.stop();
+    expect(bridge.mockController.receivedHostMessages.some(isStop)).toBe(true);
+  }, 15_000);
+
+  it('maps a node once for a burst of new values and sends only states that changed', async () => {
+    const bridge = await createFakeZwaveTcpBridge({
+      homeId: 0x07070707,
+      nodes: [
+        {
+          id: 2,
+          capabilities: {
+            genericDeviceClass: 0x10,
+            specificDeviceClass: 0x01,
+            commandClasses: [
+              CommandClasses.Version,
+              ccCaps({ ccId: CommandClasses['Binary Switch'], isSupported: true, defaultValue: false }),
+            ],
+          },
+        },
+      ],
+    });
+    cleanups.push(() => bridge.close());
+    const base = fakeContext();
+    const ctx: IntegrationContext = {
+      ...base,
+      dataDir: makeTempCacheDir(),
+      serialBridge: async () => ({ port: bridge.port, close: async () => {} }),
+    };
+    const events = recordEvents();
+    let driver: Driver | null = null;
+    const instance = await startZwaveInstance(
+      ctx,
+      {
+        transport: { kind: 'usb', path: '/dev/serial/by-id/usb-0658_0200-if00' },
+        securityKeys: generateSecurityKeys(),
+      },
+      events,
+      {
+        driverOptions: { testingHooks: { skipFirmwareIdentification: true, loadConfiguration: false } },
+        onDriver: (d) => {
+          driver = d;
+        },
+      },
+    );
+    cleanups.push(() => instance.stop());
+    await waitUntil(() =>
+      Boolean(
+        instance
+          .devices()
+          .find((d) => d.key === 'node:2')
+          ?.capabilities.some((c) => c.key === 'node:2:cc37:ep0:currentValue'),
+      ),
+    );
+    const node = (driver as Driver | null)?.controller.nodes.get(2);
+    if (!node) throw new Error('expected node 2');
+
+    const switchKey = 'node:2:cc37:ep0:currentValue';
+    const switchStates = () => events.states.filter((e) => e.capabilityKey === switchKey).length;
+    const statesBefore = events.states.length;
+    const listsBefore = events.deviceLists.length;
+
+    // A re-interview reports its values one by one; the switch's value changed along the way.
+    node.valueDB.setValue(
+      { commandClass: CommandClasses['Binary Switch'], endpoint: 0, property: 'currentValue' },
+      true,
+      { noEvent: true },
+    );
+    const switchBefore = switchStates();
+    for (let i = 0; i < 30; i++) {
+      const property = i % 2 === 0 ? 'currentValue' : 'targetValue';
+      node.emit('value added', node, {
+        commandClass: CommandClasses['Binary Switch'],
+        commandClassName: 'Binary Switch',
+        endpoint: 0,
+        property,
+        propertyName: property,
+        newValue: true,
+      });
+    }
+    // Nothing is mapped or sent while the values come in.
+    expect(events.states.length).toBe(statesBefore);
+    base.advance(REMAP_COALESCE_MS);
+    // Mapped once: the changed switch goes out once, the unchanged rest and the device list don't.
+    expect(switchStates()).toBe(switchBefore + 1);
+    expect(events.states.length).toBe(statesBefore + 1);
+    expect(events.deviceLists.length).toBe(listsBefore);
+    expect(instance.stateOf('node:2', switchKey)?.on).toBe(true);
+    await instance.stop();
+  }, 15_000);
 
   it('connects to a typed TCP host:port without serialBridge and refuses non-tcp paths in the TCP-only binding', async () => {
     const tcpBinding = createTcpOnlySerialBinding();

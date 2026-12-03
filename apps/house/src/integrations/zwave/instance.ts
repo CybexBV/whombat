@@ -46,6 +46,7 @@ import {
   type ZwaveNodeSnapshot,
   type ZwaveValueEntry,
 } from './mapper.js';
+import { NodeRemapQueue, REMAP_COALESCE_MS, sameCapabilityState } from './remap.js';
 
 const DEFAULT_RECONNECT_BASE_MS = 1000;
 const DEFAULT_RECONNECT_MAX_MS = 30_000;
@@ -68,6 +69,8 @@ export interface ZwaveInstanceOptions {
   s2StepTimeoutMs?: number;
   /** Timeout for initial driver startup attempt before falling back to background reconnect. */
   startTimeoutMs?: number;
+  /** Tests only: sees each driver the instance creates (to reach its nodes). */
+  onDriver?: (driver: Driver) => void;
 }
 
 interface TrackedNode {
@@ -204,6 +207,7 @@ export async function startZwaveInstance(
 
   const rebuildNodeMapping = (node: ZWaveNode, forceEmitDevices = false) => {
     const existing = trackedNodes.get(node.id);
+    const prevStates = existing?.mapped.states;
     const snapshot = snapshotFromZwaveNode(node);
     const valueIndex = new Map<string, ZwaveValueEntry>();
     for (const v of snapshot.values) {
@@ -214,6 +218,8 @@ export async function startZwaveInstance(
     const nextSig = capabilityShapeSignature(mapped.device);
 
     if (existing) {
+      // After a reconnect the driver hands out new node objects: actions must go to the live one.
+      existing.node = node;
       existing.snapshot = snapshot;
       existing.valueIndex = valueIndex;
       existing.mapped = mapped;
@@ -231,9 +237,17 @@ export async function startZwaveInstance(
       emitDevices();
     }
     for (const [capKey, state] of mapped.states) {
+      const prev = prevStates?.get(capKey);
+      if (prev && sameCapabilityState(prev, state)) continue;
       events.state(mapped.device.key, capKey, state);
     }
   };
+
+  const remaps = new NodeRemapQueue(ctx, REMAP_COALESCE_MS, (nodeId) => {
+    if (stopped) return;
+    const tracked = trackedNodes.get(nodeId);
+    if (tracked) rebuildNodeMapping(tracked.node, false);
+  });
 
   const attachNode = (node: ZWaveNode, controllerNodeId: number) => {
     if (node.id === controllerNodeId) return;
@@ -256,10 +270,11 @@ export async function startZwaveInstance(
       }
     };
 
-    const onReady = () => safe('ready', () => rebuildNodeMapping(node, false));
-    const onInterviewCompleted = () => safe('interview completed', () => rebuildNodeMapping(node, false));
-    const onValueAdded = () => safe('value added', () => rebuildNodeMapping(node, false));
-    const onValueRemoved = () => safe('value removed', () => rebuildNodeMapping(node, false));
+    // An interview reports values one by one: gather them, and map at once when it is done.
+    const onReady = () => safe('ready', () => remaps.flush(node.id));
+    const onInterviewCompleted = () => safe('interview completed', () => remaps.flush(node.id));
+    const onValueAdded = () => safe('value added', () => remaps.schedule(node.id));
+    const onValueRemoved = () => safe('value removed', () => remaps.schedule(node.id));
 
     const onValueUpdated = (
       _n: ZWaveNode,
@@ -290,8 +305,8 @@ export async function startZwaveInstance(
           existingEntry.value = args.newValue;
           existingEntry.timestamp = nowTs;
         } else {
-          // A previously unseen value arrived; rebuild mapping so new capabilities appear cleanly.
-          rebuildNodeMapping(node, false);
+          // A previously unseen value arrived; map the node again soon so new capabilities appear.
+          remaps.schedule(node.id);
           return;
         }
 
@@ -333,6 +348,8 @@ export async function startZwaveInstance(
         const capKey = valueCapabilityKey(node.id, vid);
         let tracked = trackedNodes.get(node.id);
         if (!tracked?.mapped.bindings.has(capKey)) {
+          // The press must reach a capability the server knows: map now rather than in a moment.
+          remaps.cancel(node.id);
           rebuildNodeMapping(node, false);
           tracked = trackedNodes.get(node.id);
         }
@@ -408,13 +425,16 @@ export async function startZwaveInstance(
   };
 
   const detachAllNodes = () => {
+    remaps.cancelAll();
     for (const tracked of trackedNodes.values()) {
       tracked.cleanup();
     }
   };
 
   const teardownActiveDriver = async () => {
-    pairing.reset();
+    // Close an open pairing window on the stick (within a short limit) before letting go of it; zwave-js
+    // waits for a joining device for ever and the stick would keep listening with nobody to answer.
+    await pairing.shutdown();
     controllerCleanup?.();
     controllerCleanup = null;
     detachAllNodes();
@@ -475,6 +495,7 @@ export async function startZwaveInstance(
       extraOptions: options.driverOptions,
     });
     activeDriver = driver;
+    options.onDriver?.(driver);
 
     let readyReached = false;
 
@@ -554,6 +575,7 @@ export async function startZwaveInstance(
             const title = titleForNode(node);
             const tracked = trackedNodes.get(node.id);
             tracked?.cleanup();
+            remaps.cancel(node.id);
             trackedNodes.delete(node.id);
             emitDevices();
             pairing.onControllerEvent('node_removed', { nodeId: node.id, title });
@@ -567,6 +589,8 @@ export async function startZwaveInstance(
         const onInclusionStarted = () => pairing.onControllerEvent('inclusion_started');
         const onInclusionStopped = () => pairing.onControllerEvent('inclusion_stopped');
         const onInclusionFailed = () => pairing.onControllerEvent('inclusion_failed');
+        const onInclusionStateChanged = (state: number) => pairing.onInclusionStateChanged(state);
+        const onNodeFound = () => pairing.onControllerEvent('node_found');
         const onExclusionStarted = () => pairing.onControllerEvent('exclusion_started');
         const onExclusionStopped = () => pairing.onControllerEvent('exclusion_stopped');
         const onExclusionFailed = () => pairing.onControllerEvent('exclusion_failed');
@@ -577,6 +601,8 @@ export async function startZwaveInstance(
         ctrl.on('inclusion started', onInclusionStarted);
         ctrl.on('inclusion stopped', onInclusionStopped);
         ctrl.on('inclusion failed', onInclusionFailed);
+        ctrl.on('inclusion state changed', onInclusionStateChanged);
+        ctrl.on('node found', onNodeFound);
         ctrl.on('exclusion started', onExclusionStarted);
         ctrl.on('exclusion stopped', onExclusionStopped);
         ctrl.on('exclusion failed', onExclusionFailed);
@@ -588,6 +614,8 @@ export async function startZwaveInstance(
           ctrl.off('inclusion started', onInclusionStarted);
           ctrl.off('inclusion stopped', onInclusionStopped);
           ctrl.off('inclusion failed', onInclusionFailed);
+          ctrl.off('inclusion state changed', onInclusionStateChanged);
+          ctrl.off('node found', onNodeFound);
           ctrl.off('exclusion started', onExclusionStarted);
           ctrl.off('exclusion stopped', onExclusionStopped);
           ctrl.off('exclusion failed', onExclusionFailed);
@@ -597,6 +625,7 @@ export async function startZwaveInstance(
         for (const existingId of [...trackedNodes.keys()]) {
           if (!ctrl.nodes.has(existingId)) {
             trackedNodes.get(existingId)?.cleanup();
+            remaps.cancel(existingId);
             trackedNodes.delete(existingId);
           }
         }
