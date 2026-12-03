@@ -5,6 +5,7 @@
  */
 import type { ThingPageTab } from '@whombat/core';
 import type { TrackedFacts } from '../../changes/diff';
+import type { ConnectionViewer } from '../../connections/store';
 import type { CatalogConnectionRow } from '../../connections/types';
 import type { StoredProtection } from '../../db/schema/index';
 import type { ConnectionGlance } from '../../home/types';
@@ -63,6 +64,7 @@ export interface KindActionCtx {
   row: CatalogConnectionRow;
   now: Date;
   timeZone: string;
+  viewer?: ConnectionViewer;
 }
 
 /**

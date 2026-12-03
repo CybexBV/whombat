@@ -195,7 +195,7 @@ async function executeThingAction(
   try {
     ({ value: done } = await signingOnlyAs({ [row.id]: checked }, () =>
       run(
-        { services, row, now: services.clock(), timeZone },
+        { services, row, now: services.clock(), timeZone, viewer },
         {
           ...(input.target !== undefined ? { target: input.target } : {}),
           ...(input.value !== undefined ? { value: input.value } : {}),
