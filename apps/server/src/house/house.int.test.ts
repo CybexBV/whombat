@@ -2634,11 +2634,9 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
         msg.sub === 'brand-new-house' &&
         (msg.event as { type?: string }).type === 'house.update',
     );
-    if (afterRapidFrame.t === 'event') {
-      expect(Number((afterRapidFrame.event as { seq?: number }).seq ?? 0)).toBeGreaterThan(
-        freshEvents[0] ?? 0,
-      );
-    }
+    expect(afterRapidFrame.t).toBe('event');
+    const afterRapidSeq = afterRapidFrame.t === 'event' ? (afterRapidFrame.event as { seq?: number }).seq : 0;
+    expect(Number(afterRapidSeq ?? 0)).toBeGreaterThan(freshEvents[0] ?? 0);
     freshSub.send({ t: 'unsubscribe', sub: 'brand-new-house' });
     await freshSub.close();
 

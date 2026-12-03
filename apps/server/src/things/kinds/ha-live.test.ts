@@ -1476,7 +1476,8 @@ describe('shared Home Assistant live socket pool', () => {
     await triggers3.tick();
     nowMs += 30 * 60_000;
     await triggers3.tick();
-    await new Promise((r) => setTimeout(r, 60));
+    // A due retry calls the probe synchronously inside tick(), so nothing to wait for here.
+    expect(triggers3.retryDueExclusions(row.id)).toBe(false);
     expect(probeCalls).toBe(1);
 
     // After 1 full hour from the error attempt, the next tick retries once more.
