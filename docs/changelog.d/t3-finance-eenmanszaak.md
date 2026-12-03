@@ -1,1 +1,1 @@
-- Finance now has an eenmanszaak chart of accounts, private withdrawal and deposit roles, and *Money to you* and *Money from you* quick answers for bank lines, listed for your accountant at year-end.
+- Finance knows the eenmanszaak: a new one gets its own chart of accounts, and a payment to or from you can be answered with *Money to you* or *Money from you*, which go on the list for your accountant.
