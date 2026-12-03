@@ -15,6 +15,7 @@ import { and, count, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addTestMember } from '../../channels/testing';
 import { storeGoogleConnection } from '../../connectors/store';
+import { GoogleApiError } from '../../connectors/types';
 import type { FakeGoogleWorkspace } from '../../connectors/workspace-fake';
 import {
   events,
@@ -36,7 +37,7 @@ import { sessionFor } from '../../test/tokens';
 import { financeArchive } from '../archive';
 import { financeMailSetState } from '../commands/mail';
 import { readWaitingDocuments } from '../documents/process';
-import { financeMailIntakeFor } from './intake';
+import { FinanceMailIntake, financeMailIntakeFor } from './intake';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -465,6 +466,48 @@ describe('reading the label', () => {
     expect(cleared.statusCode, cleared.body).toBe(200);
     expect(cleared.json().source.counts.gone).toBe(0);
     expect(await item('m-flaky')).toBeUndefined();
+  });
+
+  it('waits while Gmail asks to slow down, and goes on from the same message when it keeps asking', async () => {
+    const waits: number[] = [];
+    const intake = new FinanceMailIntake(t.services, {
+      busyWaitsMs: [5, 5],
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const busy = () => new GoogleApiError(429, 'Too many requests', 'rate_limited');
+    const problem = async () => (await call('GET', '/mail-sources')).json().sources[0].problem;
+    deliver('m-slow', { labels: [label] });
+    vi.spyOn(fake, 'mailAttachment').mockRejectedValueOnce(busy());
+    await intake.syncSource(sourceId);
+    expect(waits).toEqual([5]);
+    expect(await item('m-slow')).toMatchObject({ status: 'stored', attempts: 0 });
+
+    // Busy through every wait: the run stops before the message, which stays to do, and the source shows nothing.
+    deliver('m-slower', { labels: [label] });
+    const refusing = vi.spyOn(fake, 'mailAttachment').mockRejectedValue(busy());
+    await intake.syncSource(sourceId);
+    expect(await item('m-slower')).toBeUndefined();
+    expect(await problem()).toBeNull();
+
+    // Still busy half an hour later: now the source says the mailbox couldn't be reached.
+    const later = new Date(Date.now() + 31 * 60_000);
+    vi.spyOn(t.services, 'clock').mockImplementation(() => later);
+    await intake.syncSource(sourceId);
+    expect(await item('m-slower')).toBeUndefined();
+    expect(await problem()).toBe('unavailable');
+
+    refusing.mockRestore();
+    await intake.syncSource(sourceId);
+    expect(await item('m-slower')).toMatchObject({ status: 'stored', attempts: 0 });
+    expect(await problem()).toBeNull();
+
+    // A fault of Gmail's own that outlasts the waits is that message's failed read: the folder goes on.
+    deliver('m-fault', { labels: [label] });
+    vi.spyOn(fake, 'mailAttachment').mockRejectedValue(new GoogleApiError(503, 'Backend error', 'other'));
+    await intake.syncSource(sourceId);
+    expect(await item('m-fault')).toMatchObject({ status: 'retry', attempts: 1 });
   });
 
   it('stores at most 50 documents of one message and goes on with the folder', async () => {

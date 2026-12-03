@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Finance’s mail reading waits when Gmail asks it to slow down and carries on where it was, so reading a year of mail
+  doesn’t end in “Reading it failed last time”.
 - A business's settings in Finance ask its legal form once: choosing B.V. or Eenmanszaak in the list is enough.
 - Finance can recognise a business by its address: turn on “Recognise invoices by address” for a business, add the
   other addresses its invoices go to, and invoices sent there go to that business, also when they don’t name it.
