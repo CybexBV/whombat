@@ -181,16 +181,8 @@ export function linesAtFxRate(
         l.vatCode === largest.vatCode &&
         l.vatRate === largest.vatRate);
   const rounding = lines.filter(isRounding);
-  if (lines.some((l) => !foreignOf(l) && !isRounding(l))) return refuse('not_faithful');
 
   try {
-    // Each conversion is off by half a cent at most: more on the rounding lines is something else.
-    if (sumMinor(rounding.map((l) => Math.abs(signedAmount(l)))) > foreign.length)
-      return refuse('not_faithful');
-    // In their own currency the lines add up to nothing, unless one was changed or a rate left one out.
-    const own = sumMinor(foreign.map((l) => Math.sign(signedAmount(l)) * (l.sourceAmount as number)));
-    if (own !== 0) return refuse('not_faithful');
-
     // Each foreign line at the new rate, keyed by its place in the draft.
     const converted = new Map<number, number>();
     for (const [i, l] of lines.entries()) {
@@ -202,6 +194,13 @@ export function linesAtFxRate(
     const amounts = [...converted.entries()];
     if (amounts.every(([, a]) => a === 0) || amounts.some(([i, a]) => a === 0 && lines[i]?.itemRef))
       return refuse('too_small');
+
+    if (lines.some((l) => !foreignOf(l) && !isRounding(l))) return refuse('not_faithful');
+    // Each conversion is off by half a cent at most: more on the rounding lines is something else.
+    if (sumMinor(rounding.map((l) => Math.abs(signedAmount(l)))) > foreign.length) return refuse('not_faithful');
+    // In their own currency the lines add up to nothing, unless one was changed or a rate left one out.
+    const own = sumMinor(foreign.map((l) => Math.sign(signedAmount(l)) * (l.sourceAmount as number)));
+    if (own !== 0) return refuse('not_faithful');
 
     // A group's VAT base is its main line's amount (the line whose base is itself); one whose main line was changed by
     // hand keeps its base in proportion to the rates.
