@@ -11,6 +11,7 @@ import { t3Watches } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
 import { AT_WORK, callT3, T3Failure } from '../things/kinds/business/t3code';
+import { planWaiting } from './go-ahead';
 import { stateArgs, threadStateOf, waitOf, watchedPullRequestsOf } from './threads';
 
 /**
@@ -35,6 +36,8 @@ export async function settleRefusal(
 ): Promise<string | null> {
   if (args.action !== 'settle' || typeof args.threadId !== 'string') return null;
   const threadId = args.threadId;
+  if (await planWaiting(services.db, connection.id, threadId))
+    return 'That thread’s plan waits for the person’s go-ahead. Leave it open until they answer.';
   const ask = (tool: string, a: Record<string, unknown>) =>
     callT3(services, connection, tool, a).catch((err: unknown) => {
       if (err instanceof T3Failure) return null;

@@ -85,6 +85,7 @@ import {
 } from '../things/kinds/business/t3code';
 import { list, rec, str } from '../things/words';
 import { readLastAnswer } from './answer';
+import { isPlanWait, stripPlanWait } from './brief';
 import { followFinishLines } from './finish';
 import { type T3Moved, t3ThreadMoved, waitsForTurn } from './follow';
 import {
@@ -576,6 +577,7 @@ export class T3Watcher {
           runStartedAt: latest.activity.startedAt,
           runEndedAt: runEndedOf(body),
           progress,
+          ...(needs.kind !== 'ended' && watch.goAheadSince ? { goAheadSince: null } : {}),
           ...address,
         })
         // The job changed meanwhile (new work handed over, a pull request linked): it is read again next pass.
@@ -654,20 +656,31 @@ export class T3Watcher {
     await dbWrite(db, (w) => w.update(t3Watches).set({ prs: watching }).where(pk));
     // The agent saw the end itself in its turn, or the turn that handed it over is over: nothing to tell.
     if (key === watch.seenKey || !watch.wakes) {
-      if (watching.length) return;
+      if (watching.length || watch.goAheadSince) return;
       await dbWrite(db, (w) => w.update(t3Watches).set({ state: 'idle' }).where(pk));
       return this.#settleLater(watch, state.status);
     }
     const ordinary = !watch.councilId && !watch.delegationTaskId;
     const answer = await this.#lastAnswer(connection, watch.threadId, state.items);
+    const plan = ordinary && settlesWhenTold(state.status) && isPlanWait(answer);
+    if (plan)
+      await dbWrite(db, (w) =>
+        w
+          .update(t3Watches)
+          .set({ goAheadSince: watch.goAheadSince ?? services.clock() })
+          .where(pk),
+      );
+    else if (watch.goAheadSince)
+      await dbWrite(db, (w) => w.update(t3Watches).set({ goAheadSince: null }).where(pk));
     const update = await this.#told(connection, watch, state, {
       event: 'finished',
-      answer: answer?.slice(0, T3_ANSWER_MAX) ?? null,
+      answer: (plan ? stripPlanWait(answer) : answer)?.slice(0, T3_ANSWER_MAX) ?? null,
       watching,
       personSaid: progress.personSaid,
+      plan,
     });
     const report = ordinary ? await this.#report(connection, watch, state, body, progress, update.url) : null;
-    const moved = await this.#tell(watch, key, !watching.length, update, report);
+    const moved = await this.#tell(watch, key, !watching.length && !plan, update, report);
     // Told: a message sent to the thread from now on asks for the next run, and the person's words were passed on.
     if (moved && !moved.later && (progress.held || progress.asked || progress.personSaid.length))
       await dbWrite(db, (w) =>
@@ -676,7 +689,7 @@ export class T3Watcher {
           .set({ progress: { ...progress, held: null, asked: false, personSaid: [] } })
           .where(and(pk, sameProgress(progress))),
       );
-    if (!moved?.dispatchId || watching.length) return;
+    if (!moved?.dispatchId || watching.length || plan) return;
     await this.#settleLater(watch, state.status);
   }
 
@@ -875,12 +888,11 @@ export class T3Watcher {
     if (githubDue(p, now)) p = await this.#github(watch, p);
     if (ended && state.latestRunId && p.receiptRun !== state.latestRunId) {
       // Read longer than the thread keeps, so what it keeps is the answer's own start.
-      const answer = await this.#lastAnswer(
-        connection,
-        watch.threadId,
-        state.items,
-        JOB_ANSWER_READ_MAX,
-      ).catch(() => null);
+      const answer = stripPlanWait(
+        await this.#lastAnswer(connection, watch.threadId, state.items, JOB_ANSWER_READ_MAX).catch(
+          () => null,
+        ),
+      );
       p = {
         ...p,
         receipt: receiptOf(p, answer, state.activity.startedAt ?? watch.armedAt, endedAt),

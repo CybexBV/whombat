@@ -26,6 +26,7 @@ import {
   JobResult,
   PROMPT_MERGE_MARK,
   T3_THREADS_MAX,
+  T3FinishLine,
   T3ThreadUpdate,
 } from '@whombat/core';
 import {
@@ -70,6 +71,7 @@ import { loadPrincipalRow, shortName } from '../read/principals';
 import type { DispatchRow } from '../runtime/context';
 import { outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
+import { takeFinishLine, withFinishBrief, withFinishLineUpdate } from './brief';
 import { publishHandoffs } from './handoffs';
 import { PERSON_WORDS_MARK, personWordsOfTurn, withPersonWords } from './person-words';
 import { projectIdOf, repoOfProject } from './project-repo';
@@ -113,6 +115,8 @@ export const followT3Thread = defineCommand({
       originDispatchId: Id.nullable().optional(),
       /** The repository of the project it starts in (`project-repo.ts`; '' for none); absent: not looked up. */
       repo: z.string().max(200).optional(),
+      /** How far the job goes (`pr`, `landed`, `beta`); absent keeps the watch's line on a send, none on a new watch. */
+      finishLine: T3FinishLine.optional(),
     }),
     z.object({
       how: z.literal('seen'),
@@ -148,7 +152,7 @@ export const followT3Thread = defineCommand({
     if (input.how === 'stop') {
       await tx
         .update(t3Watches)
-        .set({ state: 'idle' })
+        .set({ state: 'idle', goAheadSince: null })
         .where(and(where, eq(t3Watches.agentId, ctx.actor.id), notTheirs));
       return { watching: false };
     }
@@ -182,6 +186,7 @@ export const followT3Thread = defineCommand({
       prs: null,
       runStartedAt: null,
       runEndedAt: null,
+      goAheadSince: null,
     };
     // Whose thread it is doesn't follow the latest hand-over. A report's turn can only start a thread or hand work to
     // one that is its own already, so its hand-over marks the thread as its report's. Anyone else's hand-over from the
@@ -220,6 +225,7 @@ export const followT3Thread = defineCommand({
         ...reports,
         ...(input.merge ? { merge: { state: 'wanted' as const } } : {}),
         ...(input.repo !== undefined ? { repo: input.repo } : {}),
+        ...(input.finishLine !== undefined ? { finishLine: input.finishLine } : {}),
       })
       .onConflictDoUpdate({
         target: [t3Watches.connectionId, t3Watches.threadId],
@@ -229,6 +235,7 @@ export const followT3Thread = defineCommand({
           ...(input.title ? { title: input.title } : {}),
           ...(input.merge ? { merge: { state: 'wanted' as const } } : {}),
           ...(input.repo !== undefined ? { repo: input.repo } : {}),
+          ...(input.finishLine !== undefined ? { finishLine: input.finishLine } : {}),
           // The job's track goes on through answers and messages; work on a thread whose job was over starts it anew.
           progress: sql`case when ${t3Watches.state} = 'idle' then null else ${t3Watches.progress} end`,
         },
@@ -477,6 +484,10 @@ export interface T3CallTurn {
   reportTurn: boolean;
   /** A person's turn in the thread of a report's fix that didn't land yet (`trackers/unlanded.ts`). */
   followsUpFix?: boolean;
+  /** The connection the call goes to (so a send looks up its own watch's finish line). */
+  connectionId?: string;
+  /** The Whombat-only `finishLine` already taken from the call's arguments (`takeFinishLine`). */
+  finishLine?: T3FinishLine;
 }
 
 /**
@@ -564,11 +575,26 @@ async function handsOverFix(db: Db, turn: T3CallTurn): Promise<boolean> {
 /** How `wordsGiven` remembers that a turn gave a thread `REVIEWED_COMMIT_LINES`. */
 const commitRulesKey = (threadId: string) => `commit-rules ${threadId}`;
 
+/** The watch's recorded finish line for a thread, so a send appends the brief only when none was given yet. */
+async function watchFinishLine(
+  db: Db,
+  connectionId: string | undefined,
+  threadId: string,
+): Promise<T3FinishLine | null> {
+  const where = connectionId
+    ? and(eq(t3Watches.connectionId, connectionId), eq(t3Watches.threadId, threadId))
+    : eq(t3Watches.threadId, threadId);
+  const [row] = await db.select({ finishLine: t3Watches.finishLine }).from(t3Watches).where(where).limit(1);
+  return row?.finishLine ?? null;
+}
+
 /**
  * The arguments of an agent's call to T3 Code as they go out. A message that starts a thread or goes to one ends with
  * what the person wrote, word for word, when their own message started the turn, so the coding agents read the request
  * as it was asked (once per turn and thread). A thread the agent starts is titled “<its name> - <title>”, and its
- * message then says when to use subagents, which the thread would not start unasked (docs/decisions/delegate.md).
+ * message then says when to use subagents, which the thread would not start unasked (docs/decisions/delegate.md). A
+ * message carrying `finishLine` gets its finish-line brief once per thread, and `finishLine` is removed before T3 Code
+ * sees the call.
  */
 export async function t3CallArgs(
   db: Db,
@@ -578,38 +604,48 @@ export async function t3CallArgs(
 ): Promise<Record<string, unknown>> {
   const launches = tool === 't3_thread_launch';
   if (!launches && tool !== 't3_thread_send') return args;
-  if (launches && typeof args.title !== 'string') return args;
-  let message = args.message;
+  const taken = takeFinishLine(tool, args);
+  const finishLine = turn.finishLine ?? (taken.ok ? taken.finishLine : undefined);
+  const clean = taken.ok ? taken.args : args;
+  if (launches && typeof clean.title !== 'string') return clean;
+  let message = clean.message;
   if (typeof message === 'string' && message.trim()) {
-    const threadId = launches ? null : typeof args.threadId === 'string' ? args.threadId : null;
+    const threadId = launches ? null : typeof clean.threadId === 'string' ? clean.threadId : null;
     const given = threadId !== null && wordsGiven.get(turn.dispatch.id)?.has(threadId) === true;
     if (!given) message = withPersonWords(message, await personWordsFor(db, turn));
-    if (launches) message = withLaunchRules(message as string, turn.dispatch);
+    if (launches) message = withLaunchRules(message as string, turn.dispatch, finishLine);
+    else if (finishLine) {
+      const had = threadId ? await watchFinishLine(db, turn.connectionId, threadId) : null;
+      if (!had) message = withFinishBrief(message as string, finishLine, turn.dispatch);
+      else if (had !== finishLine) message = withFinishLineUpdate(message as string, finishLine);
+    }
     // Once per turn and thread, like the person's words: an answer about a finding doesn't repeat them.
     const told =
       threadId !== null && wordsGiven.get(turn.dispatch.id)?.has(commitRulesKey(threadId)) === true;
     if (!told && (await handsOverFix(db, turn))) message = withReviewedCommitRules(message as string);
   }
-  if (!launches) return message === args.message ? args : { ...args, message };
+  if (!launches) return message === clean.message ? clean : { ...clean, message };
   const agent = await loadPrincipalRow(db, turn.agentId);
-  if (!agent) return args;
-  return { ...args, title: launchTitle(shortName(agent), args.title as string), message };
+  if (!agent) return clean;
+  return { ...clean, title: launchTitle(shortName(agent), clean.title as string), message };
 }
 
 /**
- * A new thread's message as it goes out: when to use subagents, and, when Whombat posts its last message in the
- * person's chat as the job's result (a turn that hands the work over for the person), how to write that message. Each
- * once: a message that has them already keeps it.
+ * A new thread's message as it goes out: when to use subagents, how to write its last message (when Whombat posts it
+ * in the person's chat), and its finish-line brief when a `finishLine` was chosen. Each once: a message that has them
+ * already keeps it.
  */
 export function withLaunchRules(
   message: string,
   dispatch: Pick<DispatchRow, 'trigger' | 'mode' | 'onBehalfOfAccountId'>,
+  finishLine?: T3FinishLine,
 ): string {
   let out = message;
   if (!out.includes(SUBAGENT_MARK))
     out = `${out.trimEnd()}\n\n${subagentRules(HANDOVER_SUBAGENTS).join('\n')}`;
   if (reportsToPerson(dispatch) && !out.includes(JOB_REPORT_MARK))
     out = `${out.trimEnd()}\n\n${JOB_REPORT_LINES.join('\n')}`;
+  if (finishLine) out = withFinishBrief(out, finishLine, dispatch);
   return out;
 }
 
@@ -697,6 +733,7 @@ export async function followT3Call(
     reportTurn?: boolean;
     tool: string;
     args: Record<string, unknown>;
+    finishLine?: T3FinishLine;
     output: { content: string; structured?: unknown; isError: boolean };
   },
 ): Promise<void> {
@@ -734,6 +771,7 @@ export async function followT3Call(
           ...(call.reportTurn ? { report: true } : {}),
           ...((await mergeAsked(services.db, call)) ? { merge: true } : {}),
           ...(call.tool === 't3_thread_launch' ? await launchRepo(services, call, body) : {}),
+          ...(call.finishLine ? { finishLine: call.finishLine } : {}),
         },
         opts,
       );
