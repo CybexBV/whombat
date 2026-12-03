@@ -1,12 +1,6 @@
 import { z } from 'zod';
 import type { JsonObject } from '../common.js';
-import {
-  VictronDeviceArgs,
-  VictronNoArgs,
-  VictronRegistersArgs,
-  VictronSetArgs,
-  VictronWriteArgs,
-} from '../victron.js';
+import { VictronDeviceArgs, VictronNoArgs, VictronRegistersArgs, VictronSetArgs } from '../victron.js';
 import { type CatalogEntryInput, type ConnectionToolDef, urlField } from './shared.js';
 
 const tool = (
@@ -59,7 +53,7 @@ export const entry = {
     tool(
       'victron_registers',
       'List what a device can tell',
-      'List the paths a kind of device has on the GX (vebus, battery, solarcharger, settings …), with units, coded values and whether they can be written. For victron_device and victron_write.',
+      'List the paths a kind of device has on the GX (vebus, battery, solarcharger, settings …), with units and coded values. For victron_device.',
       VictronRegistersArgs,
     ),
     tool(
@@ -79,17 +73,10 @@ export const entry = {
       VictronSetArgs,
       true,
     ),
-    tool(
-      'victron_write',
-      'Change another setting',
-      'Write one other register by unit, service and path from victron_registers, in its own unit, and read it back. Only when no victron_set control covers it. Refuses external control, resets, restores and schedules.',
-      VictronWriteArgs,
-      true,
-    ),
   ],
   request: null,
   guide:
-    'A Victron GX over Modbus TCP. Each device answers at its own unit id (victron_overview); the GX’s own values and ESS settings are unit 100. Start with victron_overview; victron_controls before a change. Changes use victron_set, and victron_write only for what it doesn’t cover (it refuses a control’s own register). Every change is read back: one the GX doesn’t show yet comes back as unknown, so check before trying again. Powers are watts. Grid setpoint positive draws from the grid, negative exports. Minimum SOC is the lowest the battery is used to while the grid is there. Turning the inverter/charger off or to charger only cuts the power its AC output gives the home. A refused write usually means the GX’s Modbus TCP server is read-only. Whombat never uses external control (ESS mode 3) and leaves a system under it alone. A device that stops answering stays listed as missing until victron_scan, which forgets devices that are gone. A control with locked can’t be changed now; it says why. All changes ask first.',
+    'A Victron GX over Modbus TCP. Each device answers at its own unit id (victron_overview); the GX’s own values and ESS settings are unit 100. Start with victron_overview; victron_controls before a change. Changes use victron_set: Whombat changes only what its controls offer, never other registers, since those are the system’s own setup or can start equipment or cut the power without saying so. Every change is read back: one the GX doesn’t show yet comes back as unknown, so check before trying again. Powers are watts. Grid setpoint positive draws from the grid, negative exports. Minimum SOC is the lowest the battery is used to while the grid is there. Turning the inverter/charger off or to charger only cuts the power its AC output gives the home. A refused write usually means the GX’s Modbus TCP server is read-only. Whombat never uses external control (ESS mode 3) and leaves a system under it alone. A device that stops answering stays listed as missing until victron_scan, which forgets devices that are gone. A control with locked can’t be changed now; it says why. All changes ask first.',
   sensitive: [],
   cutsOff: [
     {
@@ -98,7 +85,6 @@ export const entry = {
       argValue: '^(mode|input_limit|relay|generator|generator_autostart)$',
       reason: 'Can switch off the power your home gets from the system',
     },
-    { tools: ['victron_write'], reason: 'Changes any setting of your energy system' },
   ],
   docsUrl: 'https://www.victronenergy.com/live/ccgx:modbustcp_faq',
   tokenUrl: null,

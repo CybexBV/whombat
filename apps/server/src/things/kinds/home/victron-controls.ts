@@ -14,6 +14,7 @@ import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../../..
 import { ApiError, badRequest, conflict, UnknownOutcomeError } from '../../../lib/errors';
 import {
   amountWords,
+  asksFirst,
   BOTH_INPUTS_NOTE,
   COARSE_TEXT,
   type Control,
@@ -27,7 +28,6 @@ import {
   GENERATOR_FAULT_TEXT,
   GENERATOR_REMOTE_OFF_TEXT,
   GENERATOR_UNSAID_TEXT,
-  generatorRun,
   listControls,
   MODE_WORDS,
   NO_INPUT_TEXT,
@@ -35,6 +35,7 @@ import {
   RELAY_ONE_TEXT,
   setControl,
   UNTOLD_TEXT,
+  undoOffered,
   WELDED_TEXT,
 } from '../../../victron/controls';
 import type { DeviceReading } from '../../../victron/overview';
@@ -277,11 +278,7 @@ export interface ControlsViewCtx {
 /** A confirm before a change that matters, or none. */
 function confirmOf(c: Control, v: ControlValue, label: string): ThingPageButton['confirm'] | undefined {
   const note = changeNote(c, v);
-  const risky =
-    (c.control === 'mode' && (v === 'off' || v === 'charger_only' || v === 'standby')) ||
-    c.control === 'relay' ||
-    (c.control === 'generator' && v === true);
-  if (!risky || !note) return undefined;
+  if (!asksFirst(c, v) || !note) return undefined;
   return { title: clip(`${cap(changePhrase(c, v))}?`, 80), body: note, button: label };
 }
 
@@ -619,7 +616,7 @@ export function setResult(change: ControlChange, target: string, place: Record<s
     !same(change.before, change.after) &&
     change.before !== 'external_control' &&
     change.before !== 'node_red' &&
-    !generatorRun(c);
+    undoOffered(c, change.before);
   const undo = undoable
     ? {
         target: `${target}~${place.gx}${place.device ? `~${place.device}` : ''}`,

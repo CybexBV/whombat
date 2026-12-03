@@ -10,7 +10,7 @@
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import { GX_UNIT, victronKind } from './devices';
 import { rawOf, registersFor, type VictronRegister, VictronValueError, wordsFor } from './map';
-import { readRegisters, readValues, type VictronValue, valueOfWords } from './read';
+import { readRegisters, readValues, type VictronValue } from './read';
 import { deviceKey, type GxDevices, sameAsListed } from './scan';
 import { type ModbusLink, VictronError, writeAndCheck } from './session';
 
@@ -873,12 +873,26 @@ export interface ControlChange {
 }
 
 /**
- * A manual generator run gets no Undo either way. Putting a stopped run back would start it again without its timer
- * (ending a run clears it, and Whombat can't set it back); stopping a started one could end a later run someone asked
- * for on the GX, which shows the same. The generator control starts and stops it.
+ * A change the person confirms before it is made: switching an inverter off, to charger only or to standby cuts power,
+ * a relay switches whatever is wired to it, and a generator starts.
  */
-export function generatorRun(c: Pick<Control, 'control'>): boolean {
-  return c.control === 'generator';
+export function asksFirst(c: Pick<Control, 'control'>, v: unknown): boolean {
+  return (
+    (c.control === 'mode' && (v === 'off' || v === 'charger_only' || v === 'standby')) ||
+    c.control === 'relay' ||
+    (c.control === 'generator' && v === true)
+  );
+}
+
+/**
+ * Whether a change may get a one-tap Undo to `before`. Not when putting it back asks first (`asksFirst`): one tap
+ * would cut power or switch a relay without the warning; the person changes it back through the control, which asks.
+ * Nor for a manual generator run either way: putting a stopped run back would start it again without its timer
+ * (ending a run clears it, and Whombat can't set it back); stopping a started one could end a later run someone asked
+ * for on the GX, which shows the same.
+ */
+export function undoOffered(c: Pick<Control, 'control'>, before: unknown): boolean {
+  return c.control !== 'generator' && !asksFirst(c, before);
 }
 
 /** Called just before a write is sent, after every check: what the change needs to know of the hardware then. */
@@ -1039,195 +1053,6 @@ async function shownNow(
   };
 }
 
-/* Any other register ---------------------------------------------------------------------------- */
-
-/** Registers Whombat never writes: external control, resets, restores, schedules. */
-const NEVER: readonly { service: string; path: RegExp; why: string }[] = [
-  // A battery monitor's relay may start a generator or cut a load, and Modbus doesn't say which.
-  {
-    service: 'battery',
-    path: /^\/Relay\/\d+\/State$/,
-    why: 'a battery monitor’s relay may start a generator or cut a load, and Whombat can’t see which',
-  },
-  { service: 'vebus', path: /^\/Hub4\//, why: 'it belongs to external control (ESS mode 3)' },
-  { service: 'vebus', path: /^\/MicroGrid\//, why: 'it belongs to external control' },
-  { service: 'vebus', path: /^\/(SystemReset|RedetectSystem)$/, why: 'it resets the inverter/charger' },
-  { service: 'vebus', path: /^\/Soc$/, why: 'it overwrites the battery’s state of charge' },
-  {
-    service: 'vebus',
-    path: /^\/Settings\/InverterOutputVoltage$/,
-    why: 'it changes the voltage your appliances get',
-  },
-  {
-    service: 'vebus',
-    path: /^\/(PvInverter\/Disable|Ac\/Control\/RemoteGeneratorSelected)$/,
-    why: 'it belongs to external control',
-  },
-  {
-    service: 'multi',
-    path: /^\/Ess\/(AcPowerSetpoint|DisableFeedIn|DisableCharge)$/,
-    why: 'it belongs to external control',
-  },
-  {
-    service: 'acsystem',
-    path: /^\/Ess\/(AcPowerSetpoint|DisableFeedIn)$/,
-    why: 'it belongs to external control',
-  },
-  {
-    service: 'pvinverter',
-    path: /^\/Ac\/(Power|MaxPower|PowerLimit)$/,
-    why: 'it belongs to external control',
-  },
-  { service: 'hub4', path: /.*/, why: 'it belongs to external control' },
-  // How the inverter/charger takes over and helps a weak supply: wrong, it trips a breaker or the power goes.
-  {
-    service: 'vebus',
-    path: /^\/Settings\/(AssistCurrentBoostFactor|PowerAssistEnabled|UpsFunction|WeakAcInput)$/,
-    why: 'it changes how the inverter/charger helps or takes over from the grid or generator, which can trip a breaker or cut the power',
-  },
-  // ESS's own setup and the limits Whombat's controls set (they say what they do and read back what they did).
-  {
-    service: 'settings',
-    path: /^\/Settings\/CGwacs\/(MaxChargePercentage|MaxDischargePercentage|AcExportLimit|AcInputLimit|RunWithoutGridMeter)$/,
-    why: 'it changes how ESS is set up or limits what the system draws and gives, which the GX’s own setup or Whombat’s controls do',
-  },
-  {
-    service: 'settings',
-    path: /^\/Settings\/SystemSetup\/MaxChargeVoltage$/,
-    why: 'a wrong charge voltage can damage the battery',
-  },
-  // The tank pump runs on relay 1 from these: a new start level can start it at once.
-  { service: 'settings', path: /^\/Settings\/Pump0\//, why: 'it runs the tank pump' },
-  {
-    service: 'settings',
-    path: /^\/Settings\/SystemSetup\/SystemName$/,
-    why: 'a name is the GX’s own to set',
-  },
-  // What an AC input is (grid, generator, shore) is the GX's setup: changed mid-run, the GX can leave the generator's
-  // input ignored after its cool-down.
-  {
-    service: 'settings',
-    path: /^\/Settings\/SystemSetup\/AcInput[12]$/,
-    why: 'it changes what an AC input is, which belongs to the GX’s own setup',
-  },
-  // Switches every PV inverter off: what external control does to stop feeding in.
-  {
-    service: 'system',
-    path: /^\/Pv\/Disable$/,
-    why: 'it switches the solar inverters off for external control',
-  },
-  {
-    service: 'acsystem',
-    path: /^\/Pv\/Disable$/,
-    why: 'it switches the solar inverters off for external control',
-  },
-  {
-    service: 'settings',
-    path: /^\/Settings\/DynamicEss\/Schedule\//,
-    why: 'Dynamic ESS writes its own schedule',
-  },
-  { service: 'platform', path: /.*/, why: 'it restores the inverter/charger’s settings' },
-  { service: 'generator', path: /^\/ServiceCounterReset$/, why: 'it clears the generator’s service counter' },
-  // Starting a connected generator goes round its start/stop and its run conditions: the generator control does it.
-  {
-    service: 'genset',
-    path: /^\/Start$/,
-    why: 'it starts and stops the generator directly: use the generator control',
-  },
-  {
-    service: 'dcgenset',
-    path: /^\/Start$/,
-    why: 'it starts and stops the generator directly: use the generator control',
-  },
-  {
-    service: 'evcharger',
-    path: /^\/(MaxCurrent|Position)$/,
-    why: 'it is how the charger was installed (its wiring’s limit, where it is connected)',
-  },
-  { service: 'evcharger', path: /^\/Current$/, why: 'it is what the charger measures' },
-];
-
-/** Values Whombat never writes to a register it otherwise may. */
-const NEVER_VALUE: readonly { service: string; path: string; value: number; why: string }[] = [
-  { service: 'settings', path: P.hub4Mode, value: 3, why: 'it hands ESS to external control' },
-  { service: 'multi', path: '/Settings/Ess/Mode', value: 3, why: 'it hands ESS to external control' },
-  { service: 'acsystem', path: '/Settings/Ess/Mode', value: 3, why: 'it hands ESS to external control' },
-  { service: 'settings', path: P.dess, value: 4, why: 'it hands Dynamic ESS to Node-RED' },
-];
-
-/**
- * The typed control a register belongs to, or null: a raw write there goes through that control instead, which checks
- * what the system allows now (the input in use, the charger's maximum, relay 1, ESS's mode).
- */
-export function typedControlOf(service: string, path: string): ControlId | null {
-  if (path === '/Mode' && MODES[service]) return 'mode';
-  if (service === 'vebus' && path === '/Ac/ActiveIn/CurrentLimit') return 'input_limit';
-  if (inputPaths(service).some(([p]) => p === path)) return 'input_limit';
-  if (service === 'multi' || service === 'acsystem') {
-    if (path === '/Settings/Ess/Mode') return 'ess_mode';
-    if (path === '/Settings/Ess/MinimumSocLimit') return 'minimum_soc';
-  }
-  if (service === 'generator' && path === '/ManualStart') return 'generator';
-  if (service === 'generator' && path === '/AutoStartEnabled') return 'generator_autostart';
-  if (service === 'evcharger') {
-    if (path === '/StartStop') return 'ev_charging';
-    if (path === '/Mode') return 'ev_mode';
-    if (path === '/SetCurrent') return 'ev_current';
-  }
-  if (service === 'system' && /^\/Relay\/[01]\/State$/.test(path)) return 'relay';
-  if (service === SETTINGS) {
-    const typed: Readonly<Record<string, ControlId>> = {
-      [P.essState]: 'ess_mode',
-      [P.minSoc]: 'minimum_soc',
-      [P.setpoint]: 'grid_setpoint',
-      [P.maxCharge]: 'max_charge_current',
-      [P.maxDischarge]: 'max_discharge_power',
-      [P.maxFeedIn]: 'max_feed_in',
-      [P.feedDc]: 'feed_in_dc',
-      [P.preventAc]: 'feed_in_ac',
-      [P.dess]: 'dynamic_ess',
-    };
-    return Object.hasOwn(typed, path) ? (typed[path] as ControlId) : null;
-  }
-  return null;
-}
-
-/** Why Whombat never writes this register (or this value to it), or null. */
-export function neverWrites(service: string, path: string, raw?: number): string | null {
-  const rule = NEVER.find((r) => r.service === service && r.path.test(path));
-  if (rule) return `Whombat doesn’t change ${path}: ${rule.why}.`;
-  const value = NEVER_VALUE.find((r) => r.service === service && r.path === path && r.value === raw);
-  return value ? `Whombat doesn’t set ${path} to ${raw}: ${value.why}.` : null;
-}
-
-export interface RegisterChange {
-  unit: number;
-  service: string;
-  path: string;
-  before: VictronValue | null;
-  after: VictronValue | null;
-  taken: boolean;
-  /** The value before is one Whombat may write back. */
-  undoable: boolean;
-}
-
-/** A coded register's number from its words (“Off”) or the number itself. */
-function codedNumber(reg: VictronRegister, value: unknown): number {
-  if (typeof value === 'number') return value;
-  if (typeof value === 'string') {
-    const n = Number(value);
-    if (value.trim() !== '' && Number.isFinite(n)) return n;
-    const hit = reg.choices?.find((c) => c.label.toLowerCase() === value.trim().toLowerCase());
-    if (hit) return hit.value;
-  }
-  if (typeof value === 'boolean') return value ? 1 : 0;
-  throw new ConnectionArgumentError(
-    reg.choices
-      ? `value: one of ${reg.choices.map((c) => `${c.value} (${c.label})`).join(', ')}.`
-      : 'value: a number.',
-  );
-}
-
 /** A number setting at unit 100, read now; null when the GX didn't say. */
 async function settingNow(link: ModbusLink, path: string): Promise<number | null> {
   const v = (
@@ -1237,9 +1062,8 @@ async function settingNow(link: ModbusLink, path: string): Promise<number | null
 }
 
 /**
- * Why a register can't be written on this system now, asked of the GX in the write's own session, or null: the same
- * locks as the typed controls (external control, an ESS mode Whombat doesn't know, Node-RED's Dynamic ESS), so a raw
- * write to another ESS setting never goes round them.
+ * Why an ESS setting can't be written on this system now, asked of the GX in the write's own session, or null: external
+ * control, an ESS mode Whombat doesn't know, Node-RED's Dynamic ESS.
  */
 async function writeLock(
   link: ModbusLink,
@@ -1247,8 +1071,7 @@ async function writeLock(
   service: string,
   path: string,
 ): Promise<string | null> {
-  // Hub4 mode itself is what a person changes to leave external control or switch phase compensation.
-  if (service === SETTINGS && /^\/Settings\/(CGwacs|DynamicEss)\//.test(path) && path !== P.hub4Mode) {
+  if (service === SETTINGS && /^\/Settings\/(CGwacs|DynamicEss)\//.test(path)) {
     const lock = gxEssLock(await settingNow(link, P.hub4Mode));
     if (lock) return lock;
     if (path.startsWith('/Settings/DynamicEss/')) {
@@ -1264,88 +1087,4 @@ async function writeLock(
     return deviceEssLock(typeof mode === 'number' ? mode : null);
   }
   return null;
-}
-
-/**
- * Writes any register the GX lets Modbus write, by device and path, in the register's own unit (`16` for 16 A). Refuses
- * Whombat's never list, strings, a device the GX doesn't have, and (`expect`) a value changed since.
- */
-export async function writeRegister(
-  link: ModbusLink,
-  list: GxDevices,
-  args: { unit: number; service: string; path: string; value: unknown; expect?: unknown },
-  { settleMs, beforeWrite }: { settleMs?: number; beforeWrite?: BeforeWrite } = {},
-): Promise<RegisterChange> {
-  const { unit, service, path } = args;
-  const reg = registersFor(service, path).find((r) => r.writable);
-  if (!reg) {
-    if (registersFor(service, path).length)
-      throw new ConnectionArgumentError(`${path} of ${service} can only be read.`);
-    throw new ConnectionArgumentError(`${service} has no ${path}. victron_registers lists its paths.`);
-  }
-  if (reg.type === 'string') throw new ConnectionArgumentError('Whombat doesn’t write names or other text.');
-  const typed = typedControlOf(service, path);
-  if (typed)
-    throw new ConnectionArgumentError(
-      `${path} is the ${typed.replace(/_/g, ' ')} control: change it with victron_set, which checks what the system allows now.`,
-    );
-  const isGx = victronKind(service).gxOnly === true;
-  if (isGx ? unit !== GX_UNIT : !list.devices.some((d) => d.unit === unit && d.service === service))
-    throw new ConnectionArgumentError(
-      isGx
-        ? `${service} is the GX's own: unit ${GX_UNIT}.`
-        : `There is no ${service} at unit ${unit}. victron_overview lists the devices.`,
-    );
-  const number = reg.choices
-    ? codedNumber(reg, args.value)
-    : codedNumber({ ...reg, choices: null }, args.value);
-  const raw = Math.round(number * reg.scale);
-  const never = neverWrites(service, path, raw);
-  if (never) throw new VictronError('refused', never);
-  if (reg.choices && !reg.choices.some((c) => c.value === number))
-    throw new ConnectionArgumentError(
-      `value: one of ${reg.choices.map((c) => `${c.value} (${c.label})`).join(', ')}.`,
-    );
-  let words: number[];
-  try {
-    words = wordsFor(reg, number);
-  } catch (err) {
-    if (err instanceof VictronValueError) throw new ConnectionArgumentError(`value: ${err.message}`);
-    throw err;
-  }
-  // The hardware is named before its value is read: what an Undo goes back to is the device that takes the write.
-  await beforeWrite?.({ unit, service });
-  await sameAsListed(link, list, unit, service);
-  const before = (await readValues(link, unit, service, [path]))[path] ?? null;
-  if (args.expect !== undefined) {
-    const expected = reg.choices
-      ? codedNumber(reg, args.expect)
-      : codedNumber({ ...reg, choices: null }, args.expect);
-    if (!sameValue(before?.value, expected))
-      throw new VictronError(
-        'refused',
-        `It was changed since: it is ${before?.label ?? `${String(before?.value)}${before?.unit ? ` ${before.unit}` : ''}`} now, so Whombat left it.`,
-      );
-  }
-  // Asked just before the write, so external control or Node-RED taking over meanwhile leaves it alone.
-  const lock = await writeLock(link, unit, service, path);
-  if (lock) throw new VictronError('refused', lock);
-  const check = await writeAndCheck(link, unit, reg.address, words, {
-    // Already as asked before the write: a read-back after a lost answer can't say the write arrived.
-    lostReadBack: !sameValue(before?.value, number),
-    holdMs: holdFor(path, settleMs),
-    ...(settleMs !== undefined ? { settleMs } : {}),
-  });
-  if (check.wentBack) throw new VictronError('refused', WENT_BACK_TEXT);
-  if (check.taken && (await writeLock(link, unit, service, path)))
-    throw new ConnectionOutcomeUnknownError(TAKEN_OVER_TEXT);
-  // What the change left is the words that confirmed it, from the register written: no later read in between.
-  const after = check.now ? valueOfWords(reg, check.now) : null;
-  // Put back only to a value Whombat would write itself (not external control's Hub4 mode 3).
-  const was = before?.value;
-  const undoable =
-    typeof was === 'number' &&
-    neverWrites(service, path, Math.round(was * reg.scale)) === null &&
-    (!reg.choices || reg.choices.some((c) => c.value === was));
-  return { unit, service, path, before, after, taken: check.taken, undoable };
 }

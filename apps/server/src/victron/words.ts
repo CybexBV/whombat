@@ -163,10 +163,6 @@ const setPhrase = (args: Args) => {
   return phrase ? phraseOn(phrase, text(args.control), unitWords(args)) : null;
 };
 
-/** A raw write's change: “change /Mode at unit 288 on your Victron system”. */
-const writePhrase = (args: Args) =>
-  `change ${text(args.path)}${typeof args.unit === 'number' ? ` at unit ${args.unit}` : ''} on your Victron system`;
-
 /** A charging station setting's change: “turn car charging on”. */
 export function evcsPhrase(setting: string, value: unknown): string | null {
   const word = controlWord(value);
@@ -214,7 +210,6 @@ const text = (v: unknown) => String(v ?? '').slice(0, 60);
 export const VICTRON_CALL_WORDS: CallWords = {
   ask(tool, args) {
     if (tool === 'victron_set') return setPhrase(args);
-    if (tool === 'victron_write') return `${writePhrase(args)} to ${text(args.value)}`;
     return null;
   },
   note(tool, args) {
@@ -237,7 +232,6 @@ export const VICTRON_CALL_WORDS: CallWords = {
       return 'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
     if (tool === 'victron_set' && args.control === 'generator' && boolValue(args.value) === true)
       return 'It runs until you stop it or the GX ends it itself.';
-    if (tool === 'victron_write') return 'This writes straight to the GX.';
     return null;
   },
 };
@@ -259,7 +253,6 @@ export function victronChange(tool: string, args: Args): PreparedChange | null {
   let phrase: string | null;
   if (tool === 'victron_set') phrase = setPhrase(args);
   else if (tool === 'evcs_set') phrase = evcsPhrase(text(args.setting), args.value);
-  else if (tool === 'victron_write') phrase = writePhrase(args);
   else return null;
   return {
     title: pastTense(phrase ?? 'change a setting on the Victron system'),

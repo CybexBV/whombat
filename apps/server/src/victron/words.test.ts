@@ -35,7 +35,6 @@ describe('the words of a Victron change', () => {
     expect(deviceWords({ device: 'Inverter', service: 'inverter' })).toBeNull();
     expect(deviceWords({ device: 'Inverter 2', service: 'inverter' })).toBe('Inverter 2');
     expect(phraseOn('switch relay 1 on', 'relay', 'Cabin')).toBe('switch relay 1 on');
-    expect(ask('victron_write', { path: '/Mode', unit: 288, value: 4 })).toMatch(/at unit 288/);
   });
 
   it('warns that an inverter switched off cuts the power, not a solar charger', () => {

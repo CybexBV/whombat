@@ -575,6 +575,33 @@ describe('the Victron controls', () => {
           { gx: 'c0619ab1d2e3' },
         ),
     ).toBe(false);
+    // Putting back off, charger only or standby, or a relay, would skip the warning its change asks first: no Undo.
+    for (const before of ['off', 'charger_only', 'standby'] as const)
+      expect(
+        'undo' in
+          setResult(
+            { control: mode, before, value: 'on', after: 'on', taken: true, exact: true },
+            'mode@227/vebus',
+            { gx: 'c0619ab1d2e3' },
+          ),
+      ).toBe(false);
+    const relay: Control = {
+      control: 'relay',
+      unit: 100,
+      service: 'system',
+      device: 'GX',
+      path: '/Relay/1/State',
+      which: 2,
+      value: true,
+    };
+    expect(
+      'undo' in
+        setResult(
+          { control: relay, before: false, value: true, after: true, taken: true, exact: true },
+          'relay@100/system',
+          { gx: 'c0619ab1d2e3' },
+        ),
+    ).toBe(false);
     const solar = { ...mode, service: 'solarcharger', device: 'Solar charger' };
     expect(
       setResult(

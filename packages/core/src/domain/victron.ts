@@ -89,18 +89,6 @@ export const VictronSetArgs = z
   })
   .strict();
 
-export const VictronWriteArgs = z
-  .object({
-    unit: z.number().int().min(1).max(247).describe('The device’s unit id; 100 for the GX’s own settings'),
-    service: VictronService,
-    path: VictronPath,
-    value: Value.describe('In the register’s own unit (16 for 16 A), or a coded value’s number or words'),
-    expect: Value.optional().describe('Change it only while it still has this value'),
-    gx: GxSerial.optional(),
-    device: DeviceIdentity.optional(),
-  })
-  .strict();
-
 export const EvcsSetArgs = z
   .object({
     setting: z.enum(EVCS_SETTING_IDS),

@@ -15,13 +15,11 @@ import {
   listControls,
   NO_INPUT_TEXT,
   NODE_RED_TEXT,
-  neverWrites,
   RELAY_ONE_TEXT,
   setControl,
   UNTOLD_TEXT,
   WELDED_TEXT,
   WENT_BACK_TEXT,
-  writeRegister,
 } from './controls';
 import { registersFor } from './map';
 import { readOverview } from './overview';
@@ -39,7 +37,7 @@ import {
   scanDue,
   scanGx,
 } from './scan';
-import { type ModbusLink, modbusPort, VictronError, writeAndCheck } from './session';
+import { type ModbusLink, VictronError, writeAndCheck } from './session';
 import type { FakeDevice, FakeGx } from './testing/fake-gx';
 import { device, linkTo, put, startWorld, WORLD_UNITS } from './testing/world';
 
@@ -306,19 +304,6 @@ describe('controls', () => {
     put(deviceOf('vebus'), '/CustomName', '');
     put(deviceOf('evcharger'), '/Serial', 'HQ2202ZYXWV');
     await expect(setControl(link, list, { control: 'ev_charging' }, false)).rejects.toThrow(/changed since/);
-    // What an AC input is belongs to the GX's own setup.
-    await expect(
-      writeRegister(link, list, {
-        unit: 100,
-        service: 'settings',
-        path: '/Settings/SystemSetup/AcInput1',
-        value: 1,
-      }),
-    ).rejects.toThrow(/GX’s own setup/);
-    // A battery monitor's relay is never written: it may start a generator.
-    await expect(
-      writeRegister(link, list, { unit: 100, service: 'battery', path: '/Relay/0/State', value: 1 }),
-    ).rejects.toThrow(/start a generator/);
     expect(writes()).toBe(0);
   });
 
@@ -444,14 +429,7 @@ describe('controls', () => {
     await expect(setControl(link, list, { control: 'relay', which: 1 }, true)).rejects.toThrow(
       RELAY_ONE_TEXT,
     );
-    // A raw write goes through the relay control too.
-    await expect(
-      writeRegister(link, list, { unit: 100, service: 'system', path: '/Relay/0/State', value: 1 }),
-    ).rejects.toThrow(/victron_set/);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
-    // Its start goes through the generator control, never a raw write to a genset.
-    expect(neverWrites('genset', '/Start', 1)).toMatch(/generator control/);
-    expect(neverWrites('dcgenset', '/Start', 0)).toMatch(/generator control/);
   });
 
   it('doesn’t ask a generator to start that can’t take it, and lets a run asked for end', async () => {
@@ -582,15 +560,8 @@ describe('controls', () => {
       }),
     ).rejects.toThrow(EXTERNAL_TEXT);
     put(settings, '/Settings/CGwacs/Hub4Mode', 1);
-    // A raw write to another ESS setting is asked about just before it too.
-    const peakShave = { unit: 100, service: 'settings', path: '/Settings/CGwacs/AlwaysPeakShave', value: 1 };
-    await expect(
-      writeRegister(link, list, peakShave, {
-        beforeWrite: async () => put(settings, '/Settings/CGwacs/Hub4Mode', 3),
-      }),
-    ).rejects.toThrow(EXTERNAL_TEXT);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
-    // It takes over while the change is written: the change may not hold, typed or raw.
+    // It takes over while the change is written: the change may not hold.
     const keep = gx.knobs.onWrite;
     gx.knobs.onWrite = (d, at) => {
       keep?.(d, at);
@@ -600,10 +571,6 @@ describe('controls', () => {
     await expect(
       setControl(link, list, { control: 'ess_mode' }, 'keep_charged', { settleMs: 0 }),
     ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
-    put(settings, '/Settings/CGwacs/Hub4Mode', 1);
-    await expect(writeRegister(link, list, peakShave, { settleMs: 0 })).rejects.toBeInstanceOf(
-      ConnectionOutcomeUnknownError,
-    );
     gx.knobs.onWrite = keep;
   });
 
@@ -678,15 +645,6 @@ describe('controls', () => {
     put(settings, path, 1234);
     await expect(
       setControl(dropped, list, { control: 'grid_setpoint' }, 1234, { settleMs: 0 }),
-    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
-    // Nor for a raw write.
-    await expect(
-      writeRegister(dropped, list, {
-        unit: 100,
-        service: 'settings',
-        path: '/Settings/CGwacs/AlwaysPeakShave',
-        value: 0,
-      }),
     ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
     // A write that arrived and lost its answer shows in the read-back.
     const late: ModbusLink = {
@@ -784,14 +742,6 @@ describe('controls', () => {
     );
     expect(ess.length).toBeGreaterThan(0);
     expect(ess.every((c) => c.locked === ESS_UNKNOWN_TEXT)).toBe(true);
-    await expect(
-      writeRegister(link, list, {
-        unit: 100,
-        service: 'settings',
-        path: '/Settings/CGwacs/AlwaysPeakShave',
-        value: 1,
-      }),
-    ).rejects.toMatchObject({ reason: 'refused' });
   });
 
   it('checks the input in use again just before writing its limit', async () => {
@@ -826,151 +776,6 @@ describe('controls', () => {
   it('leaves Dynamic ESS to Node-RED when Node-RED runs it', async () => {
     put(deviceOf('settings'), '/Settings/DynamicEss/Mode', 4);
     expect(await controlOf('dynamic_ess')).toMatchObject({ value: 'node_red', locked: NODE_RED_TEXT });
-  });
-});
-
-describe('other registers', () => {
-  it('writes a register by path and reads it back', async () => {
-    const c = await writeRegister(
-      link,
-      list,
-      { unit: 100, service: 'settings', path: '/Settings/CGwacs/AlwaysPeakShave', value: 1 },
-      { settleMs: 0 },
-    );
-    expect(c).toMatchObject({ taken: true, after: { value: 1, label: 'Always' }, undoable: true });
-    // Out of external control (Hub4 mode 3): never put back into it.
-    put(deviceOf('settings'), '/Settings/CGwacs/Hub4Mode', 3);
-    const out = await writeRegister(
-      link,
-      list,
-      { unit: 100, service: 'settings', path: '/Settings/CGwacs/Hub4Mode', value: 1 },
-      { settleMs: 0 },
-    );
-    expect(out).toMatchObject({ taken: true, before: { value: 3 }, undoable: false });
-  });
-
-  it('dials the port the address names, else 502', () => {
-    expect(modbusPort('http://192.168.1.50:80')).toBe(80);
-    expect(modbusPort('https://192.168.1.50:443/')).toBe(443);
-    expect(modbusPort('http://[fd00::5]:5020')).toBe(5020);
-    expect(modbusPort('http://192.168.1.50')).toBe(502);
-    expect(modbusPort('not an address')).toBe(502);
-  });
-
-  it('says what the write left from the words that showed it, not a later read', async () => {
-    const path = '/Settings/CGwacs/AlwaysPeakShave';
-    const address = addressOf('settings', path);
-    let wrote = false;
-    // Someone changes it right after the read that confirmed the write.
-    const busy: ModbusLink = {
-      write: async (unit, at, words) => {
-        await link.write(unit, at, words);
-        wrote = true;
-      },
-      read: async (unit, at, count) => {
-        const words = await link.read(unit, at, count);
-        if (wrote && at === address) {
-          wrote = false;
-          put(deviceOf('settings'), path, 0);
-        }
-        return words;
-      },
-    };
-    const c = await writeRegister(
-      busy,
-      list,
-      { unit: 100, service: 'settings', path, value: 1 },
-      { settleMs: 0 },
-    );
-    expect(c).toMatchObject({ taken: true, before: { value: 0 }, after: { value: 1 } });
-  });
-
-  it('never writes external control, resets, schedules or text', async () => {
-    expect(neverWrites('vebus', '/Hub4/L1/AcPowerSetpoint')).toMatch(/external control/);
-    expect(neverWrites('settings', '/Settings/CGwacs/Hub4Mode', 3)).toMatch(/external control/);
-    // What can start equipment or cut the power without its card saying so: PowerAssist and the UPS function, ESS's
-    // setup and its own limits, the charge voltage, the tank pump and the GX's name.
-    for (const [service, path] of [
-      ['vebus', '/Settings/PowerAssistEnabled'],
-      ['vebus', '/Settings/UpsFunction'],
-      ['vebus', '/Settings/WeakAcInput'],
-      ['settings', '/Settings/CGwacs/RunWithoutGridMeter'],
-      ['settings', '/Settings/CGwacs/AcInputLimit'],
-      ['settings', '/Settings/SystemSetup/MaxChargeVoltage'],
-      ['settings', '/Settings/Pump0/StartValue'],
-      ['settings', '/Settings/Pump0/Mode'],
-      ['settings', '/Settings/SystemSetup/SystemName'],
-    ] as const)
-      expect(neverWrites(service, path, 1)).not.toBeNull();
-    // Preferences that change no equipment stay writable.
-    expect(neverWrites('settings', '/Settings/CGwacs/AlwaysPeakShave', 1)).toBeNull();
-    expect(neverWrites('vebus', '/Dc/0/PreferRenewableEnergy', 1)).toBeNull();
-    await expect(
-      writeRegister(link, list, { unit: 227, service: 'vebus', path: '/SystemReset', value: 1 }),
-    ).rejects.toMatchObject({ reason: 'refused' });
-    await expect(
-      writeRegister(link, list, {
-        unit: 100,
-        service: 'settings',
-        path: '/Settings/CGwacs/Hub4Mode',
-        value: 3,
-      }),
-    ).rejects.toMatchObject({ reason: 'refused' });
-    await expect(
-      writeRegister(link, list, { unit: 227, service: 'vebus', path: '/CustomName', value: 'x' }),
-    ).rejects.toThrow(ConnectionArgumentError);
-    await expect(
-      writeRegister(link, list, { unit: 5, service: 'vebus', path: '/Mode', value: 4 }),
-    ).rejects.toThrow(ConnectionArgumentError);
-    await expect(
-      writeRegister(link, list, { unit: 227, service: 'vebus', path: '/State', value: 1 }),
-    ).rejects.toThrow(/only be read/);
-    expect(gx.requests.filter((r) => r.fc === 6 || r.fc === 16)).toEqual([]);
-  });
-
-  it('refuses raw writes that would go round a control’s checks, external control or Node-RED', async () => {
-    const settings = deviceOf('settings');
-    const raw = (unit: number, service: string, path: string, value: number) =>
-      writeRegister(link, list, { unit, service, path, value });
-    // A typed control's register goes through that control, which checks the input in use, the maximum, relay 1.
-    await expect(raw(227, 'vebus', '/Ac/ActiveIn/CurrentLimit', 20)).rejects.toThrow(/input limit control/);
-    await expect(raw(40, 'evcharger', '/SetCurrent', 30)).rejects.toThrow(/ev current control/);
-    await expect(raw(100, 'settings', '/Settings/CGwacs/BatteryLife/MinimumSocLimit', 30)).rejects.toThrow(
-      ConnectionArgumentError,
-    );
-    // How the charger was installed is never Whombat's to change.
-    await expect(raw(40, 'evcharger', '/MaxCurrent', 32)).rejects.toMatchObject({ reason: 'refused' });
-    put(settings, '/Settings/CGwacs/Hub4Mode', 3);
-    await expect(raw(100, 'settings', '/Settings/CGwacs/AlwaysPeakShave', 1)).rejects.toMatchObject({
-      reason: 'refused',
-    });
-    put(settings, '/Settings/CGwacs/Hub4Mode', 1);
-    put(settings, '/Settings/DynamicEss/Mode', 4);
-    await expect(raw(100, 'settings', '/Settings/DynamicEss/BatteryCapacity', 10)).rejects.toMatchObject({
-      reason: 'refused',
-    });
-    // Whether Node-RED runs it can't be read: left alone too.
-    put(settings, '/Settings/DynamicEss/Mode', 0);
-    gx.knobs.missing.add(addressOf('settings', '/Settings/DynamicEss/Mode'));
-    await expect(raw(100, 'settings', '/Settings/DynamicEss/BatteryCapacity', 10)).rejects.toThrow(
-      /Node-RED/,
-    );
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
-    expect(neverWrites('generator', '/ServiceCounterReset')).toMatch(/service counter/);
-    // Switching every solar inverter off is external control's.
-    expect(neverWrites('system', '/Pv/Disable', 1)).toMatch(/solar inverters/);
-    expect(neverWrites('acsystem', '/Pv/Disable', 1)).toMatch(/solar inverters/);
-  });
-
-  it('takes a coded value by its words', async () => {
-    const c = await writeRegister(
-      link,
-      list,
-      { unit: 100, service: 'settings', path: '/Settings/CGwacs/AlwaysPeakShave', value: 'Always' },
-      { settleMs: 0 },
-    );
-    expect(c.after?.label).toBe('Always');
-    expect(gx.word(100, 'settings', 2715)).toBe(1);
   });
 });
 

@@ -10,7 +10,6 @@ import {
   VictronNoArgs,
   VictronRegistersArgs,
   VictronSetArgs,
-  VictronWriteArgs,
 } from '@whombat/core';
 import type { z } from 'zod';
 import type { Adapter, AdapterContext } from '../connections/adapters/types';
@@ -20,15 +19,7 @@ import {
   ConnectionOutcomeUnknownError,
   renderBody,
 } from '../connections/request';
-import {
-  type ControlChange,
-  generatorRun,
-  listControls,
-  normalValue,
-  type RegisterChange,
-  setControl,
-  writeRegister,
-} from './controls';
+import { type ControlChange, listControls, normalValue, setControl, undoOffered } from './controls';
 import { GX_UNIT, victronKind } from './devices';
 import { type EvcsChange, readEvcs, setEvcs } from './evcs';
 import { serviceRegisters, VICTRON_SERVICES } from './map';
@@ -139,7 +130,7 @@ function controlChange(
     c.after !== null &&
     c.exact &&
     !sameNumber(c.before, c.after) &&
-    !generatorRun(ctl);
+    undoOffered(ctl, c.before);
   if (back)
     try {
       normalValue(ctl, c.before);
@@ -166,31 +157,6 @@ function controlChange(
   };
 }
 
-function registerChange(
-  connectionId: string,
-  c: RegisterChange,
-  place: Record<string, string> | null,
-): CallOutput['change'] {
-  const before = c.before?.value;
-  const after = c.after?.value;
-  const back =
-    place !== null &&
-    c.undoable &&
-    typeof before === 'number' &&
-    typeof after === 'number' &&
-    !sameNumber(before, after);
-  return {
-    title: `Changed ${c.path} at unit ${c.unit} on the Victron system`,
-    undo: back
-      ? {
-          connectionId,
-          tool: 'victron_write',
-          args: { unit: c.unit, service: c.service, path: c.path, value: before, expect: after, ...place },
-        }
-      : null,
-  };
-}
-
 function changeWords(c: ControlChange): Record<string, unknown> {
   return {
     control: c.control.control,
@@ -199,18 +165,6 @@ function changeWords(c: ControlChange): Record<string, unknown> {
     ...(c.control.which ? { which: c.control.which } : {}),
     before: c.before,
     now: c.after,
-    confirmed: true,
-  };
-}
-
-function registerWords(c: RegisterChange): Record<string, unknown> {
-  const said = (v: RegisterChange['before']) => (v ? (v.label ?? v.value) : null);
-  return {
-    unit: c.unit,
-    service: c.service,
-    path: c.path,
-    before: said(c.before),
-    now: said(c.after),
     confirmed: true,
   };
 }
@@ -341,32 +295,6 @@ export const VICTRON_ADAPTER: Adapter = {
     return {
       ...output(changeWords(change)),
       change: controlChange(modbusOf(ctx).connectionId, change, place),
-    };
-  },
-
-  victron_write: async (ctx, args) => {
-    const a = parse(VictronWriteArgs, args, 'victron_write');
-    const { change, place } = await onGx(ctx, true, async (link, list) => {
-      await sameHardware(link, a);
-      const seen = seeHardware(link, a, list.serial);
-      const change = await writeRegister(
-        link,
-        list,
-        {
-          unit: a.unit,
-          service: a.service,
-          path: a.path,
-          value: a.value,
-          ...(a.expect !== undefined ? { expect: a.expect } : {}),
-        },
-        { beforeWrite: seen.before },
-      );
-      if (!change.taken) throw unconfirmed('The GX');
-      return { change, place: await seen.place(change) };
-    });
-    return {
-      ...output(registerWords(change)),
-      change: registerChange(modbusOf(ctx).connectionId, change, place),
     };
   },
 };

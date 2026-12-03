@@ -123,17 +123,11 @@ describe('the Victron tools', () => {
     expect(solar?.change?.title).toBe('Turned the solar charger off');
     // The Undo puts it back once, only while the change is still there.
     const undo = off?.change?.undo?.args ?? {};
-    await VICTRON_ADAPTER.victron_set?.(ctx, undo);
+    const on = await VICTRON_ADAPTER.victron_set?.(ctx, undo);
     expect(gx.word(227, 'vebus', 33)).toBe(3);
+    // Putting it back off would cut the power without the warning switching it off asks first: no Undo.
+    expect(on?.change).toEqual({ title: 'Turned the inverter/charger on', undo: null });
     await expect(VICTRON_ADAPTER.victron_set?.(ctx, undo)).rejects.toMatchObject({ reason: 'refused' });
-    // A raw write's Undo too.
-    const write = await VICTRON_ADAPTER.victron_write?.(ctx, {
-      unit: 100,
-      service: 'settings',
-      path: '/Settings/CGwacs/AlwaysPeakShave',
-      value: 1,
-    });
-    expect(write?.change?.undo?.args).toMatchObject({ value: 0, expect: 1, gx: 'c0619ab1d2e3' });
   });
 
   it('never offers an Undo for a manual generator run', async () => {
