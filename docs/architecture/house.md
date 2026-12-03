@@ -1,12 +1,12 @@
 # Whombat House
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today. Plan: [house/plan.md](../house/plan.md).
-Decisions and their reasons: [house.md](../decisions/house.md).
+Decisions and their reasons: [house.md](../decisions/house.md) and [house-scenes.md](../decisions/house-scenes.md).
 
 Whombat House lets a household view and control its home from Whombat. The server's database owns what people decide
-(house, temperature unit, groups, rooms, devices, capability ids, classes, limits, source mappings, For you tiles,
-confirmed user mappings, and the action record); each engine owns its devices' live state in memory. Live device state
-never enters Postgres.
+(house, temperature unit, groups, rooms, devices, capability ids, classes, limits, source mappings, Whombat scenes,
+For you tiles, confirmed user mappings, and the action record); each engine owns its devices' live state in memory.
+Live device state never enters Postgres.
 
 ## Where it lives
 
@@ -14,8 +14,8 @@ never enters Postgres.
   structured `HouseStatus` discriminated union including `{ kind: 'pressed', at }` for buttons, typed
   `HouseActionErrorCode` + source-only `detail`, unambiguous `HouseNameKey` values plus optional `nameNumber` and
   `HousePhase` (`L1`–`L3`) for Whombat-named Victron devices and readings, int4-bounded `HousePosition`,
-  `HouseLiveVersion`, `serverStartId`, door tile metadata, and ids) and `packages/core/src/house/` (`classify.ts`,
-  `doors.ts`, `project.ts`). Every capability has its own id, availability, read-only flag, ranges/steps, `seenWith`
+  `HouseLiveVersion`, `serverStartId`, door tile metadata, Whombat scene definitions and run outcomes, and ids) and
+  `packages/core/src/house/` (`access.ts`, `classify.ts`, `doors.ts`, `scenes.ts`, `project.ts`). Every capability has its own id, availability, read-only flag, ranges/steps, `seenWith`
   (and optional `alsoSeenWith`) and `actedWith` rules, and door actions by kind. Door classes and `HA_SENSITIVE_WORDS`
   run before everyday defaults (including door contacts checking the room name); unmapped Home Assistant domains stay
   owner-only; an explicit owner device class applies to every capability of that device (readings included); inferred
@@ -32,15 +32,19 @@ never enters Postgres.
   Room devices sort stably by owner `position`, `name`, and `id` with a keyset cursor naming the last device, and every
   House read reply (`overview`, `room`, `device`) carries the server's `serverStartId` and monotonic per-house
   `liveVersion`.
-- Contracts and session protocol (session minor 42): `packages/core/src/contracts/house.ts` (`api.house`:
-  `house.status`, `house.overview`, `house.room` with cursor/limit paging, `house.device` with cursor/limit paging,
-  `house.act`, `house.door`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`,
-  `house.devices`, `house.setup`, `house.remove`, `house.rooms.set`, `house.devices.set`, `house.people.set`, plus
-  declared `HOUSE_ERROR_CODES` returned in `details.code` on pre-commit refusals),
+- Contracts and session protocol (session minor 42 for House; session minor 47 for scenes):
+  `packages/core/src/contracts/house.ts` (`api.house`: `house.status`, `house.overview`, `house.room` with cursor/limit
+  paging and room scenes on minor 47+, `house.device` with cursor/limit paging, `house.act`, `house.door`,
+  `house.scenes`, `house.scene.set`, `house.scene.remove`, `house.scene.run`, `house.forYou.set`, `house.settings`
+  including owner-only `excludedEntities`, `house.devices`, `house.setup`, `house.remove`, `house.rooms.set`,
+  `house.devices.set`, `house.people.set`, plus declared `HOUSE_ERROR_CODES` returned in `details.code` on pre-commit
+  refusals), `packages/core/src/contracts/mcp-house.ts` (Dusty's six House tools: `house_overview`, `house_room`,
+  `house_device`, `house_act`, `house_scene_run`, `house_door`),
   `packages/core/src/contracts/realtime.ts` (ephemeral `house` topic carrying compact diffed `house.update` and
   `house.reset`, both with `serverStartId`), `packages/protocol/src/session/house.ts` (ephemeral `house.watch`),
-  `operation-safety.ts` (`house.door` and `house.remove` never resent; `house.act` uses receipts; `house.watch` is
-  ephemeral), and `assistant-settings/house.ts` (all House ops excluded from Dusty's settings tools).
+  `operation-safety.ts` (`house.door` and `house.remove` never resent; `house.act`, `house.scene.set`, and
+  `house.scene.run` use receipts; `house.scene.remove` is destructive; `house.watch` is ephemeral), and
+  `assistant-settings/house.ts` (all House ops excluded from Dusty's generic settings tools).
 - Shared Home Assistant live socket and typed service planner:
   - `apps/server/src/things/kinds/ha-live.ts` (`HaLivePool`, built on `ha-socket.ts` with explicit `unsubscribe_events`
     handles, late-accept unsubscribe cleanup for timed-out subscriptions, `maxPayload` close detection with send-order
@@ -96,12 +100,12 @@ never enters Postgres.
     against mid-watch disconnects), shared per-trigger snapshot loading, per-subscription sequenced (`seq`) ~1 frame/sec
     compact diffed live updates (throttle measured from update start, trailing updates rescheduled on subscription reset
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
-  - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `routes.ts`, `watch.ts`,
-    `access.ts`, `index.ts`.
-- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0080_house`: `houses`,
-  `house_sources` (including `excluded_entities` with timestamps), `house_groups`, `house_rooms`, `house_devices`
-  (including `name_number`), `house_capabilities` (including `phase`), `house_for_you`, `house_people_map`,
-  `house_permissions`, and `house_actions`.
+  - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
+    `commands-assistant.ts`, `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `index.ts`.
+- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migrations `0080_house` and
+  `0084_house_scenes`: `houses`, `house_sources` (including `excluded_entities` with timestamps), `house_groups`,
+  `house_rooms`, `house_devices` (including `name_number`), `house_capabilities` (including `phase`), `house_scenes`,
+  `house_for_you`, `house_people_map`, `house_permissions`, and `house_actions` (with nullable `scene_id`).
 
 ## Discovery, mapping, and outages
 
@@ -136,25 +140,63 @@ never enters Postgres.
   `house_sources` via the commit pipeline (`house.set_excluded_entities`), retried daily and after HA registry update
   events (not reconnects), and listed for the owner in `house.settings`.
 
-## Commit-then-act and receipts
+## Commit-then-act, scenes, and receipts
 
-`house.act` (everyday controls) and `house.door` (locks, door/gate/garage covers, pulse door switches) run through the
-commit pipeline in commit-then-act form:
+`house.act` (everyday controls), `house.door` (locks, door/gate/garage covers, pulse door switches), and
+`house.scene.run` (Whombat scenes and per-room built-in All off) run through the commit pipeline in commit-then-act
+form:
 
-1. The transaction validates fresh rows (ownership, missing/ambiguous status, classification, door/everyday separation,
-   unit-safe climate limits, door action support, source health, Look-only limits, `callTarget`, and domain/service
-   fit), inserts a `pending` row in `house_actions` keyed by the session request id, and calls `scope.deferResult()`.
+1. The transaction validates fresh rows (ownership or member House permissions, missing/ambiguous status,
+   classification, door/everyday separation, unit-safe climate limits, door action support, source health, Look-only
+   limits, `callTarget`, and domain/service fit), inserts `pending` row(s) in `house_actions` keyed by the session
+   request id (`<requestId>:<index>` per step in `house.scene.run`), and calls `scope.deferResult()`.
 2. After the transaction commits and releases the burrow lock, the `complete` continuation runs the same fresh-row
-   classification, permission, door-action, and missing/ambiguous validation before executing the engine call via
-   `externalEffect` (catching every error) and settling via `house.settle_action` (`done`, `failed`, or
-   `not_confirmed`, plus HA's `context.id`).
-3. Everyday taps emit signed `house.acted` events with `text: null` (out of chats and Done recently); door actions
-   emit signed `house.door_acted` events with plain text.
-4. The session command receipt holds only `{ actionId, outcome, errorCode?, detail? }` — never device state or Whombat
-   prose — so a repeated `house.act` with the same request id answers from its receipt without calling the engine again.
+   classification, permission, door-action, and missing/ambiguous validation before executing engine call(s) via
+   `externalEffect` (catching every error; bounded concurrency for scenes) and settling via `house.settle_action` or
+   `house.settle_scene_actions` (`done`, `failed`, or `not_confirmed`, plus HA's `context.id` per action).
+3. Everyday taps emit signed `house.acted` events with `text: null` and scene runs emit signed `house.scene_ran` with
+   `text: null` (out of chats and Done recently); door actions emit signed `house.door_acted` events with plain text.
+4. Session command receipts hold only `{ actionId, outcome, errorCode?, detail? }` (or `{ sceneId, outcome, results }`
+   for scenes) — never device state or Whombat prose — so a repeated `house.act` or `house.scene.run` with the same
+   request id answers from its receipt without calling the engine again.
 5. On server startup, `recoverPendingHouseActions` captures `startedAt` and turns only open `pending` rows created
    before `startedAt` into `not_confirmed` (`errorCode: 'restarted'`) without resending. A daily housekeeping pass
    (`pruneOldHouseActions`) deletes action records older than 30 days.
+
+### Whombat scenes and built-in All off
+
+- The owner creates, updates, and deletes Whombat scenes via `house.scene.set` and `house.scene.remove` (stored in
+  `house_scenes`, up to 100 scenes with up to 60 actions each). Allowed targets are lights (on/off, brightness, colour
+  temperature, colour), fans, media players, everyday covers (position, tilt, command), climate targets (stored with
+  their temperature unit and checked against device bounds), and switches marked everyday. Doors, locks, alarms,
+  unclassified controls, read-only devices, and Home Assistant scenes/scripts are refused. Removing a scene cleans
+  matching `For you` scene pins across `house_for_you` and `house_permissions.default_for_you`. Capabilities referenced
+  by saved scenes join Home Assistant's `baseEntities` subscription so their live state stays ready when rooms are
+  closed.
+- Every room with at least one controllable light, fan, or media player automatically exposes a built-in **All off**
+  scene (`hsc_alloff_<room>`) that needs no setup and cannot be edited or removed.
+- Scene visibility and execution are computed dynamically from every action in the scene: a member sees and runs a
+  stored scene only when they may see and perform every action in it (including current device classes and member
+  climate limits). Built-in All off includes only the room's lights, fans, and media that the viewer may switch off.
+  Home Assistant scenes and scripts stay owner-only.
+
+## Dusty's House tools
+
+- Six personal MCP tools (`house_overview`, `house_room`, `house_device`, `house_act`, `house_scene_run`, `house_door`)
+  are served only when a house exists and the turn's asker has House access (`resolveHouseAsker`), never in automation
+  steps, outsiders' turns, Looks ahead checks, update notes, or Finance turns; write tools stay out of search answers,
+  `house_scene_run` requires `use`, and `house_door` requires `doors`. All six are reviewed in `CAPPED_TOOLS` so Ask
+  members with House access can view and operate permitted controls through Dusty.
+- Reads project strictly for the asker (hidden or unpermitted rooms, devices, doors, technical items, and scenes are
+  not found), accept ids or names, and cap every reply at 48 KiB (well below the 64 KiB session limit).
+- `house_act` and `house_scene_run` run directly as the asker's own tap (`actorId: asker.principalId`) without an
+  approval card whenever the asker's House permissions allow the action or scene. When a member asks Dusty to change a
+  visible non-door control beyond their House permissions (e.g. a See-only member or a thermostat target outside member
+  limits), `house_act` pre-validates as the owner and routes through `house.assistant_act` (keyed on
+  `connections.write`, clamped to `ask`) so the owner decides on an approval card.
+- `house_door` always routes through `house.assistant_door` (keyed on `connections.write`, clamped to `ask`), binding
+  the connection's `callTarget` into the approval hash so every door, lock, gate, or alarm action through Dusty asks
+  the owner first and wakes Dusty with the result after approval.
 
 ## Access, older apps, and live updates
 
