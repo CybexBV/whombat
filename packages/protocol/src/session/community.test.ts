@@ -63,6 +63,7 @@ import {
   FINANCE_TODO_MINOR,
   HELPDESK_MINOR,
   HOUSE_MINOR,
+  HOUSE_NATIVE_MINOR,
   IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
@@ -108,7 +109,8 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_EENMANSZAAK_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_NATIVE_MINOR });
+    expect(HOUSE_NATIVE_MINOR).toBe(44);
     expect(FINANCE_EENMANSZAAK_MINOR).toBe(43);
     expect(HOUSE_MINOR).toBe(42);
     expect(FINANCE_ANSWERS_MINOR).toBe(40);

@@ -218,6 +218,8 @@ export const SECRET_OPS = [
   // A Mac's password for its screen, on its way to the Mac (Whombat macos-servers.md).
   'hosts.screen',
   'hosts.startInstall',
+  // A native House setup turn carries a device's key, password or pairing code.
+  'house.native.setupContinue',
   'members.invite',
   'recovery.kit.register',
   'recovery.kit.rotate',

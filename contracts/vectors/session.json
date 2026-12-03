@@ -71,6 +71,7 @@
     "hosts.createEnrollment",
     "hosts.screen",
     "hosts.startInstall",
+    "house.native.setupContinue",
     "members.invite",
     "recovery.kit.register",
     "recovery.kit.rotate",
