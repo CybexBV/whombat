@@ -55,7 +55,7 @@ import {
   VatPeriodScheme,
   VatRate,
   VatReport,
-  VatSchemePeriod,
+  VatScheme,
 } from '../domain/finance.js';
 import { FinanceAccountantReport } from '../domain/finance-answers.js';
 import { commitOutcome } from './errors.js';
@@ -403,7 +403,7 @@ export const FinanceAdministrationFacts = z.object({
   formKind: FormKind.nullable().optional(),
   vatFiling: VatFiling.nullable().optional().describe('unity = fiscale eenheid'),
   vatSchemes: z
-    .array(VatSchemePeriod)
+    .array(z.object({ startsOn: Day, endsOn: Day.nullable(), scheme: VatScheme }))
     .max(50)
     .optional()
     .describe('Dated VAT scheme periods (standard, kor, exempt)'),

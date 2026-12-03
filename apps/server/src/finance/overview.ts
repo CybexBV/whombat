@@ -147,7 +147,7 @@ async function figuresOf(
                   incomingOtherAnswers: report.incomingOtherAnswers ?? 0,
                 }
               : {}),
-            ...(knowsVatScheme ? { scheme: periodScheme } : {}),
+            ...(knowsVatScheme && periodScheme ? { scheme: periodScheme } : {}),
           };
         })(),
   ]);
