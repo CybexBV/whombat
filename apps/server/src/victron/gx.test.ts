@@ -6,10 +6,11 @@ import type { Services } from '../services';
 import { probeVictron } from './check';
 import {
   COARSE_TEXT,
+  DESS_SETPOINT_TEXT,
   EARTH_TEXT,
   ESS_UNKNOWN_TEXT,
   EV_MANUAL_TEXT,
-  EV_WENT_BACK_TEXT,
+  EV_RELAYED_TEXT,
   EXTERNAL_TEXT,
   findControl,
   GENERATOR_FAULT_TEXT,
@@ -492,35 +493,11 @@ describe('controls', () => {
     expect(gx.word(100, 'generator', addressOf('generator', '/ManualStart'))).toBe(0);
   });
 
-  it('counts an EV charger’s change only while it still shows a moment later', async () => {
-    const at = addressOf('evcharger', '/StartStop');
-    const charger = deviceOf('evcharger');
-    put(charger, '/StartStop', 1);
-    // The GX shows the stop at once from its own copy; its next read of the charger, which never got it, says it charges.
-    let shownOnce = false;
-    const cached: ModbusLink = {
-      read: async (unit, address, count) => {
-        const out = await link.read(unit, address, count);
-        if (shownOnce && unit === 40 && address === at) {
-          shownOnce = false;
-          put(charger, '/StartStop', 1);
-        }
-        return out;
-      },
-      write: async (unit, address, values) => {
-        await link.write(unit, address, values);
-        if (unit === 40 && address === at) shownOnce = true;
-      },
-    };
-    await expect(
-      setControl(cached, list, { control: 'ev_charging' }, false, { settleMs: 20 }),
-    ).rejects.toThrow(EV_WENT_BACK_TEXT);
-    expect(localizePhrase(EV_WENT_BACK_TEXT, 'nl')).toMatch(/laadpaal/);
-    // One that stays is reported so.
-    expect(await setControl(link, list, { control: 'ev_charging' }, false, { settleMs: 20 })).toMatchObject({
-      taken: true,
-      after: false,
-    });
+  it('says an EV charger’s change through the GX as asked, never as done', async () => {
+    // The GX shows the value asked for before the charger has it, also when the charger never got it.
+    const change = await setControl(link, list, { control: 'ev_charging' }, false, { settleMs: 20 });
+    expect(change).toMatchObject({ taken: false, relayed: true, after: false });
+    expect(localizePhrase(EV_RELAYED_TEXT, 'nl')).toMatch(/laadpaal/);
   });
 
   it('says a relay that switches back by itself straight away wasn’t switched', async () => {
@@ -581,7 +558,7 @@ describe('controls', () => {
     await expect(setControl(link, more, { control: 'ev_charging' }, false)).rejects.toThrow(/unit 41/);
     await expect(
       setControl(link, more, { control: 'ev_charging', unit: charger.unit }, false, { settleMs: 0 }),
-    ).resolves.toMatchObject({ taken: true });
+    ).resolves.toMatchObject({ value: false, after: false });
     // The GX's own generator start/stop too, while a connected genset's is listed at unit 1.
     const gensets = {
       ...list,
@@ -777,6 +754,25 @@ describe('controls', () => {
     expect((await setControl(link, list, { control: 'grid_setpoint' }, 1500, { settleMs: 0 })).exact).toBe(
       true,
     );
+  });
+
+  it('leaves the grid setpoint to Dynamic ESS while it runs', async () => {
+    const settings = deviceOf('settings');
+    put(settings, '/Settings/DynamicEss/Mode', 1);
+    expect((await controlOf('grid_setpoint'))?.locked).toBe(DESS_SETPOINT_TEXT);
+    await expect(setControl(link, list, { control: 'grid_setpoint' }, 0, { settleMs: 0 })).rejects.toThrow(
+      DESS_SETPOINT_TEXT,
+    );
+    // Turned on after the controls were read: asked again just before the write.
+    put(settings, '/Settings/DynamicEss/Mode', 0);
+    await expect(
+      setControl(link, list, { control: 'grid_setpoint' }, 0, {
+        settleMs: 0,
+        beforeWrite: async () => put(settings, '/Settings/DynamicEss/Mode', 1),
+      }),
+    ).rejects.toThrow(DESS_SETPOINT_TEXT);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    expect(localizePhrase(DESS_SETPOINT_TEXT, 'nl')).toMatch(/Dynamic ESS uit/);
   });
 
   it('locks a limit an older GX can’t say is off', async () => {

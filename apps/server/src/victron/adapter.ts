@@ -19,7 +19,14 @@ import {
   ConnectionOutcomeUnknownError,
   renderBody,
 } from '../connections/request';
-import { type ControlChange, listControls, normalValue, setControl, undoOffered } from './controls';
+import {
+  type ControlChange,
+  EV_RELAYED_TEXT,
+  listControls,
+  normalValue,
+  setControl,
+  undoOffered,
+} from './controls';
 import { GX_UNIT, victronKind } from './devices';
 import { type EvcsChange, readEvcs, setEvcs } from './evcs';
 import { serviceRegisters, VICTRON_SERVICES } from './map';
@@ -289,7 +296,8 @@ export const VICTRON_ADAPTER: Adapter = {
         a.value,
         { ...(a.expect !== undefined ? { expect: a.expect } : {}), beforeWrite: seen.before },
       );
-      if (!change.taken) throw unconfirmed('The GX');
+      if (!change.taken)
+        throw change.relayed ? new ConnectionOutcomeUnknownError(EV_RELAYED_TEXT) : unconfirmed('The GX');
       return { change, place: await seen.place(change.control) };
     });
     return {

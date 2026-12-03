@@ -441,9 +441,18 @@ export const PHRASES = splitPairs({
   ],
   'phrase.victronLockUntold': ['Look again in a moment', 'Kijk zo nog eens'],
   'phrase.victronLockManual': ['Only in Manual mode', 'Alleen in handmatige modus'],
-  'phrase.victronEvWentBack': [
-    'The EV charger went back to what it had before, so the change didn’t hold. Check that it is online before trying again.',
-    'De laadpaal ging terug naar wat hij eerst had, dus de wijziging bleef niet staan. Kijk of hij online is voordat je het opnieuw probeert.',
+  'phrase.victronEvRelayed': [
+    'The GX passes it on to the EV charger and can’t say yet whether the charger took it. Look again in a moment.',
+    'De GX geeft het door aan de laadpaal en kan nog niet zeggen of de laadpaal het overnam. Kijk zo nog eens.',
+  ],
+  'phrase.victronDessSetpoint': [
+    'Dynamic ESS sets the grid setpoint itself while it runs. Turn Dynamic ESS off to set it by hand.',
+    'Dynamic ESS stelt het net-setpoint zelf in zolang het draait. Zet Dynamic ESS uit om het zelf in te stellen.',
+  ],
+  'phrase.victronLockDess': ['Set by Dynamic ESS', 'Ingesteld door Dynamic ESS'],
+  'phrase.victronNoteDcdcOff': [
+    'It stops charging, and if it runs as a power supply, whatever it powers loses power until you turn it on again.',
+    'Hij stopt met laden, en als hij als voeding werkt, zit alles wat hij van stroom voorziet zonder stroom tot je hem weer aanzet.',
   ],
   'phrase.victronWentBack': [
     'It switched straight back by itself: something switches it on its own (a rule for temperature, tank level or an alarm, for example). Check what the relay is set to do before changing it.',

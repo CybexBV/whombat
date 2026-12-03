@@ -24,10 +24,13 @@ import {
   type ControlId,
   type ControlValue,
   controlValueWords,
+  DCDC_OFF_NOTE,
+  DESS_SETPOINT_TEXT,
   EARTH_TEXT,
   ECO_NOTE,
   EV_MANUAL_TEXT,
   EV_MODE_WORDS,
+  EV_RELAYED_TEXT,
   EXTERNAL_TEXT,
   GENERATOR_FAULT_TEXT,
   GENERATOR_REMOTE_OFF_TEXT,
@@ -158,6 +161,7 @@ export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlVa
       return 'Everything the inverter powers loses power while the grid or generator is away.';
     if (v === 'standby') return 'The battery stops giving and taking power until you turn it on again.';
     if (v === 'eco') return ECO_NOTE;
+    if (v === 'off' && c.service === 'dcdc') return DCDC_OFF_NOTE;
     if (v === 'inverter_only') return INVERTER_ONLY_NOTE;
     if (v === 'off') return 'It stops until you turn it on again.';
   }
@@ -201,6 +205,8 @@ function lockedState(c: Control): string {
       return 'Set by external control';
     case NODE_RED_TEXT:
       return 'Run by Node-RED';
+    case DESS_SETPOINT_TEXT:
+      return 'Set by Dynamic ESS';
     case RELAY_ONE_TEXT:
       return 'Left to the GX';
     case GENERATOR_REMOTE_OFF_TEXT:
@@ -602,7 +608,9 @@ export function setResult(change: ControlChange, target: string, place: Record<s
   if (!change.taken)
     return {
       message: clip(
-        `Whombat asked the GX to ${phrase}, but it hasn’t shown the change yet. Look again in a moment.`,
+        change.relayed
+          ? `Whombat asked the GX to ${phrase}. ${EV_RELAYED_TEXT}`
+          : `Whombat asked the GX to ${phrase}, but it hasn’t shown the change yet. Look again in a moment.`,
         300,
       ),
       // Done recently keeps what was asked, not a change the GX never showed.

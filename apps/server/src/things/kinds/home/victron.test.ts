@@ -567,6 +567,15 @@ describe('the Victron controls', () => {
       'mode@227/vebus',
       { gx: 'c0619ab1d2e3' },
     );
+    // An EV charger's change the GX shows is asked, not done: the GX shows it before the charger has it.
+    const relayed = setResult(
+      { control: mode, before: 'on', value: 'off', after: 'off', taken: false, relayed: true, exact: true },
+      'mode@227/vebus',
+      { gx: 'c0619ab1d2e3' },
+    );
+    expect(relayed).toMatchObject({ uncertain: true });
+    expect(relayed.message).toMatch(/can’t say yet/);
+    expect('undo' in relayed).toBe(false);
     // Done recently says what was asked, not a change the GX never showed.
     expect(unsure).toMatchObject({ uncertain: true, title: 'Asked the GX to turn the inverter/charger off' });
     expect('undo' in unsure).toBe(false);

@@ -226,7 +226,7 @@ export const VICTRON_KINDS: readonly VictronKind[] = [
     '/Engine/Speed',
     '/CustomName',
   ]),
-  k('dcdc', 'DC-DC charger', 'DC-DC chargers', [...DC, '/State', '/Mode', '/ErrorCode', '/CustomName']),
+  k('dcdc', 'DC-DC converter', 'DC-DC converters', [...DC, '/State', '/Mode', '/ErrorCode', '/CustomName']),
   k('dcsource', 'DC source', 'DC sources', [...DC, '/History/EnergyOut', '/CustomName']),
   k('dcload', 'DC load', 'DC loads', [...DC, '/History/EnergyIn', '/CustomName']),
   k('dcsystem', 'DC system', 'DC systems', [...DC, '/CustomName']),

@@ -116,6 +116,9 @@ const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`;
 export const ESS_UNKNOWN_TEXT =
   'Whombat couldn’t read an ESS mode it knows just now, so it leaves ESS alone.';
 export const NODE_RED_TEXT = 'Node-RED runs Dynamic ESS here.';
+/** Said of the grid setpoint while Dynamic ESS runs: it sets the live target itself, so the saved one does nothing. */
+export const DESS_SETPOINT_TEXT =
+  'Dynamic ESS sets the grid setpoint itself while it runs. Turn Dynamic ESS off to set it by hand.';
 export const NO_INPUT_TEXT = 'No AC input is in use now: Whombat changes only the limit of the input in use.';
 export const COARSE_TEXT =
   'This GX’s firmware can’t say over Modbus whether this limit is off or 0: update the GX to change it from Whombat.';
@@ -137,6 +140,9 @@ export const GENERATOR_REMOTE_OFF_TEXT =
 export const BOTH_INPUTS_NOTE =
   'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
 /** Said before a Phoenix inverter goes to Eco: below its wake-up level the output is off between search pulses. */
+/** Said before a DC-DC converter is switched off: an Orion XS can run as a power supply. */
+export const DCDC_OFF_NOTE =
+  'It stops charging, and if it runs as a power supply, whatever it powers loses power until you turn it on again.';
 export const ECO_NOTE =
   'In Eco the inverter switches its output off while little is drawn, so something small it powers may lose power.';
 /** Said before the generator's autostart is turned on: the GX may start it at once. */
@@ -559,6 +565,10 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     if (soc) add(soc, rawIn(soc.reg, words), { min: 0, max: 100, step: 1, unit_label: '%', ...locked });
     // The exact register up to ±32 765 W; past it, read from the coarse one (hundreds of watts), only rounded.
     const low = registersFor(SETTINGS, P.setpoint).find((r) => r.scale === 1 && words.has(r));
+    // While Dynamic ESS runs it sets the live target itself: a setpoint changed then reads back but does nothing.
+    const dessAt = at('dynamic_ess', P.dess);
+    const dessNow = dessAt ? rawIn(dessAt.reg, words) : null;
+    const byDess = !lock && dessNow !== null && dessNow !== 0 ? { locked: DESS_SETPOINT_TEXT } : {};
     const high = registersFor(SETTINGS, P.setpoint).find((r) => r.scale !== 1 && words.has(r));
     if (low) {
       const highRaw = high ? rawIn(high, words) : null;
@@ -583,6 +593,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
           unit_label: 'W',
           ...(rounded ? { rounded: true } : {}),
           ...locked,
+          ...byDess,
         },
         { setpointHigh: highW },
       );
@@ -650,26 +661,24 @@ const TAKEN_OVER_TEXT =
 export const WENT_BACK_TEXT =
   'It switched straight back by itself: something switches it on its own (a rule for temperature, tank level or an alarm, for example). Check what the relay is set to do before changing it.';
 
-/** Said of an EV charger that showed the change, then what it had before again. */
-export const EV_WENT_BACK_TEXT =
-  'The EV charger went back to what it had before, so the change didn’t hold. Check that it is online before trying again.';
+/**
+ * Said of an EV charger's change through the GX. The GX's Modbus client shows the value asked for at once, before the
+ * charger has taken it, also when the charger never got it (its Wi-Fi dropped, or it refused), and keeps showing it
+ * for seconds after the charger stops answering: what the GX shows can't say the charger took it.
+ */
+export const EV_RELAYED_TEXT =
+  'The GX passes it on to the EV charger and can’t say yet whether the charger took it. Look again in a moment.';
 
 /**
- * How long a change must stay before it counts; tests shorten them. A relay's function isn't readable over Modbus,
- * and one the GX switches by itself (by temperature, for example) is put back within a second; the GX takes the write
- * all the same. The GX's Modbus client shows an EV charger's value asked for at once, before the charger has taken
- * it, also when the charger never got it (its Wi-Fi dropped, or it refused), and reads the charger's settings again
- * only once its copy is 4 seconds old, on a loop of its own: 6 seconds covers both.
+ * How long a relay's change must stay before it counts; tests shorten it. A relay's function isn't readable over
+ * Modbus, and one the GX switches by itself (by temperature, for example) is put back within a second; the GX takes
+ * the write all the same.
  */
-export const HOLD_MS = { relay: 2500, evCharger: 6000 };
+export const HOLD_MS = { relay: 2500 };
 
-function holdFor(c: Pick<Control, 'path' | 'service'>, settleMs: number | undefined): number {
-  const hold = /^\/Relay\/\d+\/State$/.test(c.path)
-    ? HOLD_MS.relay
-    : c.service === 'evcharger'
-      ? HOLD_MS.evCharger
-      : 0;
-  return Math.min(hold, settleMs ?? hold);
+function holdFor(c: Pick<Control, 'path'>, settleMs: number | undefined): number {
+  if (!/^\/Relay\/\d+\/State$/.test(c.path)) return 0;
+  return Math.min(HOLD_MS.relay, settleMs ?? HOLD_MS.relay);
 }
 
 /**
@@ -916,6 +925,8 @@ export interface ControlChange {
   exact: boolean;
   /** It was already so: nothing was written (`leaveIfSame`). */
   unchanged?: boolean;
+  /** The GX shows it but passes it on to the device, which may not have it (an EV charger): asked, not done. */
+  relayed?: true;
 }
 
 /**
@@ -1059,8 +1070,7 @@ export async function setControl(
     holdMs: holdFor(c, settleMs),
     ...(settleMs !== undefined ? { settleMs } : {}),
   });
-  if (check.wentBack)
-    throw new VictronError('refused', c.service === 'evcharger' ? EV_WENT_BACK_TEXT : WENT_BACK_TEXT);
+  if (check.wentBack) throw new VictronError('refused', WENT_BACK_TEXT);
   // An older GX wraps a setpoint past what the exact register holds round onto it, so another controller's larger one
   // can read as the one asked for: the coarse register must agree before it counts.
   let taken = check.taken;
@@ -1079,6 +1089,9 @@ export async function setControl(
   const after = check.now ? shows(check.now) : null;
   // A setpoint the GX said only rounded before can't be put back from.
   const exact = !shown.rounded;
+  // An EV charger's change shows on the GX before the charger has it: asked, never said as done.
+  if (taken && c.service === 'evcharger')
+    return { control: c, before: shown.value, value, after, taken: false, relayed: true, exact };
   return { control: c, before: shown.value, value, after, taken, exact };
 }
 
@@ -1133,6 +1146,11 @@ async function writeLock(
   if (service === SETTINGS && /^\/Settings\/(CGwacs|DynamicEss)\//.test(path)) {
     const lock = gxEssLock(await settingNow(link, P.hub4Mode));
     if (lock) return lock;
+    // Dynamic ESS sets the live target itself while it runs (a GX without it doesn't say it: null).
+    if (path === P.setpoint) {
+      const dess = await settingNow(link, P.dess);
+      if (dess !== null && dess !== 0) return DESS_SETPOINT_TEXT;
+    }
     if (path.startsWith('/Settings/DynamicEss/')) {
       const dess = await settingNow(link, P.dess);
       if (dess === 4) return NODE_RED_TEXT;

@@ -43,7 +43,7 @@ beforeEach(async () => {
   gx = await startWorld();
   services = {} as Services;
   // A change still shows a moment later on this GX: the real wait isn't needed.
-  Object.assign(HOLD_MS, { relay: 20, evCharger: 20 });
+  HOLD_MS.relay = 20;
 });
 
 afterEach(async () => {
@@ -91,9 +91,13 @@ describe('the Victron tools', () => {
 
   it('sets a control and says whether the GX shows it', async () => {
     const out = json(
-      (await VICTRON_ADAPTER.victron_set?.(ctxFor(), { control: 'ev_current', value: 12 })) as never,
+      (await VICTRON_ADAPTER.victron_set?.(ctxFor(), { control: 'minimum_soc', value: 25 })) as never,
     );
-    expect(out).toMatchObject({ control: 'ev_current', before: 10, now: 12, confirmed: true });
+    expect(out).toMatchObject({ control: 'minimum_soc', before: 20, now: 25, confirmed: true });
+    // An EV charger's change shows on the GX before the charger has it: asked, never done.
+    await expect(
+      VICTRON_ADAPTER.victron_set?.(ctxFor(), { control: 'ev_current', value: 12 }),
+    ).rejects.toMatchObject({ message: expect.stringContaining('can’t say yet') });
     await expect(VICTRON_ADAPTER.victron_set?.(ctxFor(), { control: 'warp', value: 1 })).rejects.toThrow(
       ConnectionArgumentError,
     );
@@ -161,19 +165,26 @@ describe('the Victron tools', () => {
 
   it('leaves another GX, or another device at the same unit, alone', async () => {
     const ctx = ctxFor();
-    const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false });
-    // The EV charger is known by its own serial too.
-    expect(off?.change?.undo?.args).toMatchObject({ gx: 'c0619ab1d2e3', device: 'HQ2101ABCDE' });
+    await VICTRON_ADAPTER.victron_overview?.(ctx, {});
+    // A call bound to the EV charger by its own serial, and to the GX.
+    const bound = {
+      control: 'ev_charging',
+      unit: 40,
+      service: 'evcharger',
+      value: true,
+      gx: 'c0619ab1d2e3',
+      device: 'HQ2101ABCDE',
+    };
     const charger = gx.devices.find((d) => d.service === 'evcharger');
     if (charger) put(charger, '/Serial', 'HQ2299ZZZZZ');
-    await expect(VICTRON_ADAPTER.victron_set?.(ctx, off?.change?.undo?.args ?? {})).rejects.toMatchObject({
+    await expect(VICTRON_ADAPTER.victron_set?.(ctx, bound)).rejects.toMatchObject({
       reason: 'refused',
       message: expect.stringContaining('another device'),
     });
     if (charger) put(charger, '/Serial', 'HQ2101ABCDE');
     const system = gx.devices.find((d) => d.service === 'system');
     if (system) put(system, '/Serial', 'c0619ab1ffff');
-    await expect(VICTRON_ADAPTER.victron_set?.(ctx, off?.change?.undo?.args ?? {})).rejects.toMatchObject({
+    await expect(VICTRON_ADAPTER.victron_set?.(ctx, bound)).rejects.toMatchObject({
       reason: 'refused',
       message: expect.stringContaining('another GX'),
     });
@@ -186,7 +197,6 @@ describe('the Victron tools', () => {
   it('writes only to a GX that says which one it is, and binds an Undo to what took the change', async () => {
     const ctx = ctxFor();
     const system = gx.devices.find((d) => d.service === 'system');
-    const charger = gx.devices.find((d) => d.service === 'evcharger');
     await VICTRON_ADAPTER.victron_overview?.(ctx, {});
     // The GX is known from the list but doesn't say which one it is now: another Modbus device may answer there.
     if (system) put(system, '/Serial', '');
@@ -205,33 +215,25 @@ describe('the Victron tools', () => {
     expect(keptDevices(services, { id: 'con_victron', baseUrl: 'http://192.168.1.50:502' })?.serial).toBe(
       'c0619ab1d2e3',
     );
-    // Another GX or device answers by the time the change shows: where it went can't be said.
+    // Another GX, or another device, answers by the time the change shows: where it went can't be said.
     const keep = gx.knobs.onWrite;
-    for (const [d, was, other] of [
-      [system, 'c0619ab1d2e3', 'c0619ab1ffff'],
-      [charger, 'HQ2101ABCDE', 'HQ2299ZZZZZ'],
+    const vebus = gx.devices.find((d) => d.service === 'vebus');
+    for (const [d, path, was, other] of [
+      [system, '/Serial', 'c0619ab1d2e3', 'c0619ab1ffff'],
+      [vebus, '/CustomName', '', 'Cabin'],
     ] as const) {
       gx.knobs.onWrite = (dev, at) => {
         keep?.(dev, at);
-        if (d) put(d, '/Serial', other);
+        if (d) put(d, path, other);
       };
       await expect(
-        VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false }),
+        VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'off' }),
       ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
       gx.knobs.onWrite = keep;
-      if (d) put(d, '/Serial', was);
-      const on = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: true });
-      expect(on?.change?.title).toBe('Turned car charging on');
+      if (d) put(d, path, was);
+      const on = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'on' });
+      expect(on?.change?.title).toBe('Turned the inverter/charger on');
     }
-    // The device says no serial after the change: it is told by its name then, not the one that took it.
-    gx.knobs.onWrite = (dev, at) => {
-      keep?.(dev, at);
-      if (charger) put(charger, '/Serial', '');
-    };
-    await expect(
-      VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false }),
-    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
-    gx.knobs.onWrite = keep;
   });
 
   it('leaves a device alone that says another identity than listed, and says an unshown change is unknown', async () => {

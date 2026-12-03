@@ -10,6 +10,7 @@ import {
   AUTOSTART_OFF_NOTE,
   boolValue,
   controlWord,
+  DCDC_OFF_NOTE,
   ECO_NOTE,
   INVERTER_ONLY_NOTE,
 } from './controls';
@@ -43,7 +44,7 @@ const DEVICE_NOUN: Readonly<Record<string, string>> = {
   charger: 'the charger',
   solarcharger: 'the solar charger',
   alternator: 'the alternator charger',
-  dcdc: 'the DC-DC charger',
+  dcdc: 'the DC-DC converter',
   battery: 'the battery',
 };
 
@@ -228,6 +229,8 @@ export const VICTRON_CALL_WORDS: CallWords = {
       (typeof args.service !== 'string' || FEEDS_AC.has(args.service))
     )
       return 'Whatever it powers loses power until it is switched back on.';
+    if (tool === 'victron_set' && args.control === 'mode' && word === 'off' && args.service === 'dcdc')
+      return DCDC_OFF_NOTE;
     if (tool === 'victron_set' && args.control === 'mode' && word === 'eco') return ECO_NOTE;
     if (tool === 'victron_set' && args.control === 'mode' && word === 'inverter_only')
       return INVERTER_ONLY_NOTE;
