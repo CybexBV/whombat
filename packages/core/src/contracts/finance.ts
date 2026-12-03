@@ -366,9 +366,9 @@ export type FinancePeriodsList = z.infer<typeof FinancePeriodsList>;
 export const FinancePeriodReopenBody = z.strictObject({ reason: z.string().trim().min(1).max(300) });
 /**
  * Closing a month (body optional; from session minor 53): `evenIfLinkBehind` closes it although a bank link hasn't
- * brought in its last days yet, after the owner saw that (`bank_link_behind_month`).
+ * brought in its last days yet, after the owner saw that (`bank_link_behind_month`). The body was ignored before, so
+ * other keys are left out rather than refused, and an app sends none unless it carries the confirmation.
  */
-/** Closing a month: the body was ignored before, so other keys are left out rather than refused. */
 export const FinancePeriodCloseBody = z.object({ evenIfLinkBehind: z.boolean().optional() });
 export type FinancePeriodCloseBody = z.infer<typeof FinancePeriodCloseBody>;
 export const FinancePeriodAnswer = z.object({
