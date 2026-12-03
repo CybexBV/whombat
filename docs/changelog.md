@@ -3,6 +3,12 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 4 December 2026
+
+- Finance asks the questions your accountant needs once a year, from October until you hand them over: hours, your car,
+  a room at home, larger purchases and, for a BV, your salary, dividend and current account. Your answers sit on For
+  your accountant and in its file, and Whombat says when the current account may need a look.
+
 ## 3 December 2026
 
 - Finance knows the eenmanszaak: a new one gets its own chart of accounts, and a payment to or from you can be answered with *Money to you* or *Money from you*, which go on the list for your accountant.
