@@ -61,6 +61,21 @@ export const STORE_MIGRATIONS: readonly StoreMigration[] = [
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (instance_id, device_key, capability_key)
       );
+
+      CREATE TABLE IF NOT EXISTS instance_ports (
+        instance_id TEXT NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+        idx INTEGER NOT NULL,
+        port INTEGER NOT NULL UNIQUE,
+        PRIMARY KEY (instance_id, idx)
+      );
+
+      CREATE TABLE IF NOT EXISTS instance_kv (
+        instance_id TEXT NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        sealed_value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (instance_id, key)
+      );
     `,
   },
 ];

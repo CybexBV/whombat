@@ -190,6 +190,9 @@ export class HouseSocketServer {
       }
       // Server's quarantine state governs whether a restored/quarantined box may control devices.
       await this.#host.setPaused(req.params.quarantined);
+      if (req.params.localAddress !== undefined) {
+        await this.#host.setLocalAddress(req.params.localAddress);
+      }
       this.#sendOk(peer, req.id, {
         v: peer.version,
         ready: this.#host.ready,
@@ -221,6 +224,9 @@ export class HouseSocketServer {
     switch (req.method) {
       case 'hello':
         await this.#host.setPaused(req.params.quarantined);
+        if (req.params.localAddress !== undefined) {
+          await this.#host.setLocalAddress(req.params.localAddress);
+        }
         return {
           v: req.v,
           ready: this.#host.ready,
@@ -255,6 +261,8 @@ export class HouseSocketServer {
         return this.#host.exportBackup();
       case 'quarantine':
         return { paused: await this.#host.setPaused(req.params.paused) };
+      case 'network':
+        return { localAddress: await this.#host.setLocalAddress(req.params.localAddress) };
     }
   }
 

@@ -601,4 +601,291 @@ describe('HouseHost and HouseSocketServer', () => {
     });
     expect(actLive).toMatchObject({ ok: true, result: { outcome: 'done', errorCode: null } });
   });
+
+  it('assigns stable listenerPorts across restarts, forwards localAddress updates, and calls remove() only on instance removal', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'house-host-hooks-'));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const key = randomBytes(32);
+
+    const startedContexts: {
+      host: string;
+      listenerPorts: readonly number[] | undefined;
+      localAddress: string | null | undefined;
+    }[] = [];
+    const stoppedCount = { n: 0 };
+    const removedCalls: {
+      config: { host: string };
+      listenerPorts: readonly number[] | undefined;
+      localAddress: string | null | undefined;
+    }[] = [];
+
+    const hookDef = defineIntegration({
+      id: 'doorbird',
+      configVersion: 1,
+      sharing: 'shared',
+      network: { homePorts: [80], listenerPorts: 2 },
+      configSchema: z.object({ host: z.string() }),
+      textKeys: ['doorbird.host'],
+      async beginSetup(_ctx, from) {
+        return {
+          kind: 'done',
+          config: { host: from.host ?? '192.0.2.50' },
+          title: `DoorBird (${from.host ?? '192.0.2.50'})`,
+          uniqueKey: from.host ?? '192.0.2.50',
+        };
+      },
+      async continueSetup() {
+        return { kind: 'error', errorCode: 'failed', detail: null, step: null, state: null };
+      },
+      async start(ctx, config, events) {
+        startedContexts.push({
+          host: config.host,
+          listenerPorts: ctx.listenerPorts,
+          localAddress: ctx.localAddress,
+        });
+        events.health(true);
+        return {
+          devices: () => [],
+          stateOf: () => null,
+          act: async () => ({ outcome: 'done', errorCode: null, detail: null }),
+          stop: async () => {
+            stoppedCount.n += 1;
+          },
+        };
+      },
+      async remove(ctx, config) {
+        removedCalls.push({
+          config,
+          listenerPorts: ctx.listenerPorts,
+          localAddress: ctx.localAddress,
+        });
+      },
+    });
+
+    const listenPorts = { first: 44910, last: 44920 };
+    const sock1 = join(dir, 'house1.sock');
+    const store1 = new HouseStore({ stateDir: join(dir, 'state'), sealingKey: key });
+    const host1 = new HouseHost({
+      store: store1,
+      integrations: [hookDef],
+      backupDir: null,
+      listenPorts,
+      localAddress: '192.0.2.5',
+      createContext: () => fakeContext(),
+    });
+    const server1 = new HouseSocketServer({ host: host1 });
+    await server1.listen(sock1);
+    host1.setReady(true);
+    await host1.start();
+
+    const token = `whh_${'p'.repeat(40)}`;
+    const client1 = await connectSocket(sock1);
+    await client1.call('hello', { token, quarantined: false, localAddress: '192.0.2.10' });
+
+    const r1 = await client1.call('setup.begin', {
+      integration: 'doorbird',
+      found: null,
+      host: '192.0.2.51',
+    });
+    const r2 = await client1.call('setup.begin', {
+      integration: 'doorbird',
+      found: null,
+      host: '192.0.2.52',
+    });
+    const id1 = (r1 as { ok: true; result: { instanceId: string } }).result.instanceId;
+    const id2 = (r2 as { ok: true; result: { instanceId: string } }).result.instanceId;
+
+    expect(startedContexts[0]).toEqual({
+      host: '192.0.2.51',
+      listenerPorts: [44910, 44911],
+      localAddress: '192.0.2.10',
+    });
+    expect(startedContexts[1]).toEqual({
+      host: '192.0.2.52',
+      listenerPorts: [44912, 44913],
+      localAddress: '192.0.2.10',
+    });
+
+    // Moving the network updates localAddress and restarts running instances with the same ports + new IP.
+    const moved = await client1.call('network', { localAddress: '192.0.2.99' });
+    expect(moved).toMatchObject({ ok: true, result: { localAddress: '192.0.2.99' } });
+    expect(startedContexts.slice(2)).toEqual([
+      { host: '192.0.2.51', listenerPorts: [44910, 44911], localAddress: '192.0.2.99' },
+      { host: '192.0.2.52', listenerPorts: [44912, 44913], localAddress: '192.0.2.99' },
+    ]);
+
+    // Stopping the host for a restart calls stop() (NOT remove()), keeping ports persisted in SQLite.
+    client1.close();
+    await server1.close();
+    await host1.stop();
+    store1.close();
+    expect(stoppedCount.n).toBeGreaterThanOrEqual(4);
+    expect(removedCalls).toHaveLength(0);
+
+    // Booting a fresh host on the same store reuses the exact same ports per instance.
+    const sock2 = join(dir, 'house2.sock');
+    const store2 = new HouseStore({ stateDir: join(dir, 'state'), sealingKey: key });
+    const host2 = new HouseHost({
+      store: store2,
+      integrations: [hookDef],
+      backupDir: null,
+      listenPorts,
+      localAddress: '192.0.2.99',
+      createContext: () => fakeContext(),
+    });
+    const server2 = new HouseSocketServer({ host: host2 });
+    await server2.listen(sock2);
+    host2.setReady(true);
+    await host2.start();
+    cleanups.push(async () => {
+      await server2.close();
+      await host2.stop();
+      store2.close();
+    });
+
+    expect(startedContexts.slice(4)).toEqual([
+      { host: '192.0.2.51', listenerPorts: [44910, 44911], localAddress: '192.0.2.99' },
+      { host: '192.0.2.52', listenerPorts: [44912, 44913], localAddress: '192.0.2.99' },
+    ]);
+
+    // Removing instance 1 calls def.remove(ctx, config) with its ports & config before deleting from SQLite.
+    const client2 = await connectSocket(sock2);
+    await client2.call('hello', { token, quarantined: false });
+    const removed = await client2.call('instance.remove', { instanceId: id1 });
+    expect(removed).toMatchObject({ ok: true, result: { removed: true } });
+    expect(removedCalls).toEqual([
+      {
+        config: { host: '192.0.2.51' },
+        listenerPorts: [44910, 44911],
+        localAddress: '192.0.2.99',
+      },
+    ]);
+    expect(store2.getInstance(id1)).toBeNull();
+    expect(store2.getInstancePorts(id1)).toEqual([]);
+    // Ports 44910-44911 are now freed while instance 2 keeps 44912-44913.
+    expect(store2.getInstancePorts(id2)).toEqual([44912, 44913]);
+    client2.close();
+  });
+
+  it('backs ctx.store with sealed SQLite KV, enforces remove timeout, and limits Matter to one instance per box', async () => {
+    const dir = makeTempDir();
+    const key = randomBytes(32);
+    const kvSnapshots: string[] = [];
+    let removeAborted = false;
+
+    const matterDef = defineIntegration({
+      id: 'matter',
+      configVersion: 1,
+      sharing: 'shared',
+      network: { homePorts: [5540], udpListen: [{ port: 5541 }] },
+      configSchema: z.object({ fabricLabel: z.string() }),
+      async discover() {
+        return [
+          {
+            integration: 'matter',
+            key: 'fabric-a',
+            name: 'Matter Fabric',
+            model: null,
+            host: null,
+            port: 5540,
+            alreadySetUp: false,
+          },
+        ];
+      },
+      async beginSetup(ctx, from) {
+        // Persist operational state during setup to verify staging flush into sealed SQLite.
+        await ctx.store?.set('fabric/seed', 'commissioned-during-setup');
+        return {
+          kind: 'done',
+          config: { fabricLabel: from.host ?? 'home-fabric' },
+          title: 'Matter',
+          uniqueKey: `matter:${from.host ?? 'primary'}`,
+        };
+      },
+      async continueSetup() {
+        return { kind: 'error', errorCode: 'failed', detail: null, step: null, state: null };
+      },
+      async start(ctx, _config, events) {
+        const seed = await ctx.store?.get('fabric/seed');
+        const counter = Number((await ctx.store?.get('starts')) ?? '0') + 1;
+        await ctx.store?.set('starts', String(counter));
+        kvSnapshots.push(`${seed ?? 'none'}:${counter}`);
+        events.health(true);
+        return {
+          devices: () => [],
+          stateOf: () => null,
+          act: async () => ({ outcome: 'done', errorCode: null, detail: null }),
+          stop: async () => undefined,
+        };
+      },
+      async remove(ctx) {
+        // Deliberately hang until the host's remove timeout aborts ctx.signal.
+        await new Promise<void>((resolve) => {
+          ctx.signal.addEventListener(
+            'abort',
+            () => {
+              removeAborted = true;
+              resolve();
+            },
+            { once: true },
+          );
+        });
+      },
+      textKeys: [],
+    });
+
+    const store1 = new HouseStore({ stateDir: join(dir, 'state'), sealingKey: key });
+    const host1 = new HouseHost({
+      store: store1,
+      integrations: [matterDef],
+      backupDir: null,
+      removeTimeoutMs: 40,
+      createContext: () => fakeContext(),
+    });
+    await host1.start();
+
+    // First Matter instance succeeds and flushes staged KV into sealed SQLite.
+    const first = await host1.beginSetup({ integration: 'matter', found: null, host: 'fabric-1' });
+    expect(first.kind).toBe('done');
+    const id1 = (first as { kind: 'done'; instanceId: string }).instanceId;
+    expect(kvSnapshots).toEqual(['commissioned-during-setup:1']);
+
+    // Second Matter instance is refused immediately with already_set_up (even with a different uniqueKey).
+    const second = await host1.beginSetup({ integration: 'matter', found: null, host: 'fabric-2' });
+    expect(second).toMatchObject({ kind: 'error', errorCode: 'already_set_up', step: null });
+
+    // Discovery also reports Matter as alreadySetUp.
+    const disc = await host1.discover({ integration: 'matter' });
+    expect(disc.found[0]?.alreadySetUp).toBe(true);
+
+    // Restarting host preserves ctx.store KV across restarts.
+    await host1.stop();
+    store1.close();
+
+    const store2 = new HouseStore({ stateDir: join(dir, 'state'), sealingKey: key });
+    const host2 = new HouseHost({
+      store: store2,
+      integrations: [matterDef],
+      backupDir: null,
+      removeTimeoutMs: 40,
+      createContext: () => fakeContext(),
+    });
+    await host2.start();
+    cleanups.push(async () => {
+      await host2.stop();
+      store2.close();
+    });
+    expect(kvSnapshots).toEqual(['commissioned-during-setup:1', 'commissioned-during-setup:2']);
+
+    // Removing with a hanging remove() hits the time limit, aborts ctx.signal, deletes config & KV.
+    const removed = await host2.removeInstance(id1);
+    expect(removed).toEqual({ removed: true });
+    expect(removeAborted).toBe(true);
+    expect(store2.getInstance(id1)).toBeNull();
+    expect(await store2.instanceStore(id1).list()).toEqual([]);
+
+    // Once removed, a fresh Matter instance can be set up again.
+    const third = await host2.beginSetup({ integration: 'matter', found: null, host: 'fabric-3' });
+    expect(third.kind).toBe('done');
+  });
 });

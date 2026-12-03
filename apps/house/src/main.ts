@@ -21,6 +21,7 @@ async function run(): Promise<void> {
     store,
     integrations: INTEGRATIONS,
     backupDir: config.backupDir,
+    listenPorts: config.listenPorts,
     initialPaused: config.initialPaused,
   });
   const server = new HouseSocketServer({ host });

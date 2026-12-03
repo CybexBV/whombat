@@ -24,14 +24,16 @@ import {
 import type {
   AnyIntegration,
   InstanceEvents,
+  InstanceStore,
   IntegrationContext,
   IntegrationInstance,
   NativeDevice,
   SetupResult,
 } from '../integrations/integration.js';
 import { createHouseFetch } from '../net/fetch.js';
-import { browseMdns } from '../net/mdns.js';
-import { searchSsdp } from '../net/ssdp.js';
+import { detectLocalIpv4 } from '../net/interfaces.js';
+import { MdnsResponder } from '../net/mdns.js';
+import { SsdpSearcher } from '../net/ssdp.js';
 import type { HouseStore, StoredInstance } from '../store/store.js';
 
 const SETUP_TTL_MS = 15 * 60 * 1000;
@@ -40,6 +42,47 @@ const DEFAULT_DISCOVER_TIMEOUT_MS = 5_000;
 const INSTANCE_RETRY_FIRST_MS = 2_000;
 const INSTANCE_RETRY_MAX_MS = 60_000;
 const STOP_INSTANCE_TIMEOUT_MS = 5_000;
+const REMOVE_INSTANCE_TIMEOUT_MS = 10_000;
+
+/**
+ * Integrations whose controller binds a single box-wide fixed port (Matter binds UDP 5541) and therefore allow at
+ * most one instance per box.
+ */
+const SINGLE_INSTANCE_INTEGRATIONS: ReadonlySet<HouseIntegrationId> = new Set(['matter']);
+
+interface StagingStore extends InstanceStore {
+  readonly entries: Map<string, string>;
+}
+
+/** In-memory staging store used during multi-step setup and flushed into sealed SQLite once the instance is saved. */
+function createStagingStore(): StagingStore {
+  const entries = new Map<string, string>();
+  return {
+    entries,
+    async get(key) {
+      return entries.get(key) ?? null;
+    },
+    async set(key, value) {
+      entries.set(key, value);
+    },
+    async delete(key) {
+      entries.delete(key);
+    },
+    async list(prefix) {
+      const keys = [...entries.keys()].sort();
+      return prefix ? keys.filter((k) => k.startsWith(prefix)) : keys;
+    },
+    async clear(prefix) {
+      if (!prefix) {
+        entries.clear();
+        return;
+      }
+      for (const k of [...entries.keys()]) {
+        if (k.startsWith(prefix)) entries.delete(k);
+      }
+    },
+  };
+}
 
 export class HouseHostError extends Error {
   constructor(
@@ -61,6 +104,8 @@ export interface HouseHostOptions {
   store: HouseStore;
   integrations: readonly AnyIntegration[];
   backupDir: string | null;
+  listenPorts?: { first: number; last: number } | null;
+  localAddress?: string | null;
   initialPaused?: boolean;
   now?: () => number;
   log?: HouseLogger;
@@ -68,6 +113,8 @@ export interface HouseHostOptions {
   createContext?: (signal: AbortSignal, scope: string) => IntegrationContext;
   /** Short retry timing override for tests. */
   retryTiming?: { firstMs: number; maxMs: number };
+  /** Short `remove()` timeout override for tests (defaults to 10s). */
+  removeTimeoutMs?: number;
 }
 
 interface InstanceRuntime {
@@ -88,6 +135,7 @@ interface ActiveSetup {
   integration: AnyIntegration;
   state: unknown;
   controller: AbortController;
+  stagingStore: StagingStore;
   expiresAt: number;
   busy: boolean;
 }
@@ -139,12 +187,17 @@ export class HouseHost {
   readonly #setups = new Map<string, ActiveSetup>();
   readonly #pushListeners = new Set<PushListener>();
   readonly #backupDir: string | null;
+  readonly #listenPorts: { first: number; last: number } | null;
   readonly #now: () => number;
   readonly #log: HouseLogger;
   readonly #createContext?: (signal: AbortSignal, scope: string) => IntegrationContext;
   readonly #retryFirstMs: number;
   readonly #retryMaxMs: number;
+  readonly #removeTimeoutMs: number;
+  readonly #mdns = new MdnsResponder();
+  readonly #ssdp = new SsdpSearcher();
 
+  #localAddress: string | null;
   #paused: boolean;
   #ready = false;
   #started = false;
@@ -153,11 +206,15 @@ export class HouseHost {
   constructor(options: HouseHostOptions) {
     this.store = options.store;
     this.#backupDir = options.backupDir;
+    this.#listenPorts = options.listenPorts ?? null;
+    this.#localAddress =
+      options.localAddress !== undefined ? options.localAddress?.trim() || null : detectLocalIpv4();
     this.#now = options.now ?? (() => Date.now());
     this.#log = options.log ?? defaultLogger();
     this.#createContext = options.createContext;
     this.#retryFirstMs = options.retryTiming?.firstMs ?? INSTANCE_RETRY_FIRST_MS;
     this.#retryMaxMs = options.retryTiming?.maxMs ?? INSTANCE_RETRY_MAX_MS;
+    this.#removeTimeoutMs = options.removeTimeoutMs ?? REMOVE_INSTANCE_TIMEOUT_MS;
     this.#paused = Boolean(options.initialPaused) || this.store.isPaused();
 
     for (const def of options.integrations) {
@@ -176,6 +233,33 @@ export class HouseHost {
 
   get ready(): boolean {
     return this.#ready;
+  }
+
+  get localAddress(): string | null {
+    return this.#localAddress;
+  }
+
+  /**
+   * Updates the box's home-network IPv4 address (sent on `hello` and when the network moves).
+   * When it changes while running, restarts enabled instances so callback URLs re-register with the new address.
+   */
+  async setLocalAddress(address: string | null): Promise<string | null> {
+    const next = address?.trim() || null;
+    if (next === this.#localAddress) return this.#localAddress;
+    this.#localAddress = next;
+    this.#mdns.refreshInterfaces();
+    this.#ssdp.refreshInterfaces();
+    this.#log.info('house local address updated', { localAddress: next });
+    if (this.#started && !this.#paused && !this.#closed) {
+      const enabled = [...this.#runtimes.values()].filter((rt) => rt.stored.enabled);
+      await Promise.allSettled(
+        enabled.map(async (rt) => {
+          await this.#stopRuntime(rt, false);
+          await this.#startRuntime(rt);
+        }),
+      );
+    }
+    return this.#localAddress;
   }
 
   setReady(ready: boolean): void {
@@ -223,8 +307,24 @@ export class HouseHost {
     return rt;
   }
 
-  #buildContext(signal: AbortSignal, scope: string): IntegrationContext {
-    if (this.#createContext) return this.#createContext(signal, scope);
+  #buildContext(
+    signal: AbortSignal,
+    scope: string,
+    opts: { listenerPorts?: readonly number[]; store?: InstanceStore } = {},
+  ): IntegrationContext {
+    const listenerPorts = opts.listenerPorts ? Object.freeze([...opts.listenerPorts]) : undefined;
+    const localAddress = this.#localAddress;
+    const store = opts.store;
+    if (this.#createContext) {
+      const base = this.#createContext(signal, scope);
+      return {
+        ...base,
+        signal,
+        ...(listenerPorts !== undefined ? { listenerPorts } : {}),
+        ...(store !== undefined ? { store } : {}),
+        localAddress,
+      };
+    }
     const timers = new Set<NodeJS.Timeout>();
     const clearAll = () => {
       for (const t of timers) clearTimeout(t);
@@ -271,9 +371,16 @@ export class HouseHost {
       },
       fetch: fetchFn,
       signal,
-      mdns: (serviceType, waitMs) => browseMdns(serviceType, waitMs, signal),
-      ssdp: (searchTarget, waitMs) => searchSsdp(searchTarget, waitMs, signal),
+      mdns: (serviceType, waitMs) => this.#mdns.browse(serviceType, waitMs, signal),
+      ssdp: (searchTarget, waitMs) => this.#ssdp.search(searchTarget, waitMs, signal),
+      ...(store !== undefined ? { store } : {}),
+      ...(listenerPorts !== undefined ? { listenerPorts } : {}),
+      localAddress,
     };
+  }
+
+  #hasInstanceOfIntegration(integration: HouseIntegrationId): boolean {
+    return this.store.listInstances().some((inst) => inst.integration === integration);
   }
 
   /** Starts all enabled instances unless paused after restore or in quarantine. */
@@ -340,9 +447,29 @@ export class HouseHost {
       rawConfig = def.configSchema.parse(rawConfig);
     }
 
+    const wantedPorts = def.network.listenerPorts ?? 0;
+    let assignedPorts: number[] = [];
+    if (wantedPorts > 0) {
+      try {
+        assignedPorts = this.store.ensureInstancePorts(rt.stored.id, wantedPorts, this.#listenPorts);
+      } catch (err) {
+        this.#setRuntimeHealth(rt, false);
+        this.#log.error('could not allocate listener ports for integration instance', {
+          instanceId: rt.stored.id,
+          integration: rt.stored.integration,
+          wantedPorts,
+          err: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+    }
+
     const controller = new AbortController();
     rt.controller = controller;
-    const ctx = this.#buildContext(controller.signal, `instance:${rt.stored.id}`);
+    const ctx = this.#buildContext(controller.signal, `instance:${rt.stored.id}`, {
+      listenerPorts: assignedPorts,
+      store: this.store.instanceStore(rt.stored.id),
+    });
     let healthExplicitlyReported = false;
 
     const events: InstanceEvents = {
@@ -613,7 +740,10 @@ export class HouseHost {
       for (const item of list) {
         const id = `${item.integration}:${item.key}`;
         if (dedup.has(id)) continue;
-        const alreadySetUp = this.store.getInstanceByUniqueKey(item.integration, item.key) !== null;
+        const alreadySetUp =
+          this.store.getInstanceByUniqueKey(item.integration, item.key) !== null ||
+          (SINGLE_INSTANCE_INTEGRATIONS.has(item.integration) &&
+            this.#hasInstanceOfIntegration(item.integration));
         dedup.set(id, { ...item, alreadySetUp });
       }
     }
@@ -650,10 +780,23 @@ export class HouseHost {
     }
 
     const setupId = `hst_${randomBytes(9).toString('base64url')}`;
+    if (SINGLE_INSTANCE_INTEGRATIONS.has(def.id) && this.#hasInstanceOfIntegration(def.id)) {
+      return {
+        kind: 'error',
+        setupId,
+        errorCode: 'already_set_up',
+        detail: null,
+        step: null,
+      };
+    }
+
     const controller = new AbortController();
-    const ctx = this.#buildContext(controller.signal, `setup:${def.id}:${setupId}`);
+    const stagingStore = createStagingStore();
+    const ctx = this.#buildContext(controller.signal, `setup:${def.id}:${setupId}`, {
+      store: stagingStore,
+    });
     const result = await def.beginSetup(ctx, { found: params.found, host: params.host });
-    return this.#finishSetupTurn(setupId, def, controller, result);
+    return this.#finishSetupTurn(setupId, def, controller, stagingStore, result);
   }
 
   async continueSetup(params: { setupId: string; answer: HouseSetupAnswer }): Promise<HouseSetupTurn> {
@@ -671,9 +814,16 @@ export class HouseHost {
       const ctx = this.#buildContext(
         active.controller.signal,
         `setup:${active.integration.id}:${active.setupId}`,
+        { store: active.stagingStore },
       );
       const result = await active.integration.continueSetup(ctx, active.state, params.answer);
-      return await this.#finishSetupTurn(active.setupId, active.integration, active.controller, result);
+      return await this.#finishSetupTurn(
+        active.setupId,
+        active.integration,
+        active.controller,
+        active.stagingStore,
+        result,
+      );
     } finally {
       active.busy = false;
     }
@@ -683,6 +833,7 @@ export class HouseHost {
     setupId: string,
     def: AnyIntegration,
     controller: AbortController,
+    stagingStore: StagingStore,
     result: SetupResult<unknown>,
   ): Promise<HouseSetupTurn> {
     if (result.kind === 'step') {
@@ -691,6 +842,7 @@ export class HouseHost {
         integration: def,
         state: result.state,
         controller,
+        stagingStore,
         expiresAt: this.#now() + SETUP_TTL_MS,
         busy: false,
       });
@@ -704,6 +856,7 @@ export class HouseHost {
           integration: def,
           state: result.state,
           controller,
+          stagingStore,
           expiresAt: this.#now() + SETUP_TTL_MS,
           busy: false,
         });
@@ -720,13 +873,13 @@ export class HouseHost {
       };
     }
 
-    // Finished: validate config, check duplicate uniqueKey, persist sealed config, and start instance.
+    // Finished: validate config, check duplicate uniqueKey (or single-instance limit), persist sealed config & KV, and start instance.
     controller.abort();
     this.#setups.delete(setupId);
 
     const validatedConfig = def.configSchema.parse(result.config);
     const existing = this.store.getInstanceByUniqueKey(def.id, result.uniqueKey);
-    if (existing) {
+    if (existing || (SINGLE_INSTANCE_INTEGRATIONS.has(def.id) && this.#hasInstanceOfIntegration(def.id))) {
       return {
         kind: 'error',
         setupId,
@@ -746,6 +899,16 @@ export class HouseHost {
       uniqueKey: result.uniqueKey.slice(0, 200),
       enabled: true,
     });
+    if (stagingStore.entries.size > 0) {
+      const persistedStore = this.store.instanceStore(stored.id);
+      for (const [k, v] of stagingStore.entries) {
+        await persistedStore.set(k, v);
+      }
+    }
+    const wantedPorts = def.network.listenerPorts ?? 0;
+    if (wantedPorts > 0 && this.#listenPorts) {
+      this.store.ensureInstancePorts(stored.id, wantedPorts, this.#listenPorts);
+    }
     const rt = this.#hydrateRuntime(stored);
     if (this.#started && !this.#paused) {
       await this.#startRuntime(rt);
@@ -769,10 +932,71 @@ export class HouseHost {
 
   async removeInstance(instanceId: string): Promise<{ removed: boolean }> {
     const rt = this.#runtimes.get(instanceId);
+    const stored = rt?.stored ?? this.store.getInstance(instanceId);
     if (rt) {
       await this.#stopRuntime(rt, false);
       this.#runtimes.delete(instanceId);
     }
+
+    // Call the integration's optional permanent removal hook before forgetting its sealed config.
+    if (stored && !this.#paused) {
+      const def = this.#integrations.get(stored.integration);
+      if (def?.remove) {
+        const unsealed = this.store.unsealInstanceConfig(stored.id);
+        if (unsealed) {
+          let config = unsealed.config;
+          try {
+            if (unsealed.instance.configVersion < def.configVersion && def.migrateConfig) {
+              config = def.migrateConfig(unsealed.instance.configVersion, config);
+            }
+            config = def.configSchema.parse(config);
+            const ports = this.store.getInstancePorts(stored.id);
+            const controller = new AbortController();
+            const ctx = this.#buildContext(controller.signal, `remove:${stored.id}`, {
+              listenerPorts: ports,
+              store: this.store.instanceStore(stored.id),
+            });
+            let timer: NodeJS.Timeout | null = null;
+            let removeErr: unknown;
+            let timedOut = false;
+            const removeFn = def.remove;
+            const removePromise = Promise.resolve()
+              .then(() => removeFn(ctx, config))
+              .catch((err) => {
+                removeErr = err;
+              });
+            try {
+              await Promise.race([
+                removePromise,
+                new Promise<void>((resolve) => {
+                  timer = setTimeout(() => {
+                    timedOut = true;
+                    resolve();
+                  }, this.#removeTimeoutMs);
+                  timer.unref?.();
+                }),
+              ]);
+              if (timedOut) {
+                throw new Error('remove timed out');
+              }
+              if (removeErr !== undefined) {
+                throw removeErr;
+              }
+            } finally {
+              if (timer) clearTimeout(timer);
+              controller.abort();
+            }
+          } catch (err) {
+            this.#log.warn('integration remove hook failed; forgetting instance anyway', {
+              instanceId: stored.id,
+              integration: stored.integration,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+      }
+    }
+
     const removed = this.store.removeInstance(instanceId);
     return { removed };
   }
@@ -921,6 +1145,8 @@ export class HouseHost {
       active.controller.abort();
     }
     this.#setups.clear();
+    this.#mdns.close();
+    this.#ssdp.close();
     await Promise.allSettled([...this.#runtimes.values()].map((rt) => this.#stopRuntime(rt, false)));
     this.#pushListeners.clear();
   }

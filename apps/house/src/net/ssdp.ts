@@ -1,9 +1,21 @@
-// Lightweight SSDP M-SEARCH discovery helper built on `node:dgram` (no native modules).
-import { createSocket } from 'node:dgram';
+// Shared SSDP M-SEARCH discovery helper built on `node:dgram` (no native modules).
+//
+// Binds ONE fixed, declared UDP port (`HOUSE_SSDP_LOCAL_PORT`, default 44899) instead of an ephemeral port so
+// unicast replies to multicast `M-SEARCH` probes pass the house service's default-drop inbound firewall.
+// Joins `239.255.255.250` and transmits `M-SEARCH` on every home-network IPv4 interface.
+import { createSocket, type Socket } from 'node:dgram';
 import type { SsdpReply } from '../integrations/integration.js';
+import { listHomeIpv4Addresses } from './interfaces.js';
 
-const SSDP_ADDR = '239.255.255.250';
-const SSDP_PORT = 1900;
+export const SSDP_ADDR = '239.255.255.250';
+export const SSDP_PORT = 1900;
+
+/**
+ * Fixed, declared UDP port the house service binds for SSDP M-SEARCH unicast replies.
+ * Kept immediately below the default 44900-44999 per-instance listener block so it never collides
+ * with per-instance callback listeners or privileged ports.
+ */
+export const HOUSE_SSDP_LOCAL_PORT = 44899;
 
 /** Builds an SSDP M-SEARCH datagram for `searchTarget`. */
 export function buildSsdpSearch(searchTarget: string, mxSeconds: number): Buffer {
@@ -50,53 +62,182 @@ export function parseSsdpReply(raw: string, remoteAddress: string): SsdpReply | 
   };
 }
 
-/** Sends an SSDP M-SEARCH for `searchTarget` and collects deduplicated replies for `waitMs`. */
-export async function searchSsdp(
-  searchTarget: string,
-  waitMs: number,
-  signal: AbortSignal,
-): Promise<SsdpReply[]> {
-  if (signal.aborted) return [];
-  const trimmed = searchTarget.trim();
-  if (!trimmed) return [];
+/**
+ * Shared SSDP M-SEARCH client bound to `HOUSE_SSDP_LOCAL_PORT` (44899), joining `239.255.255.250`
+ * and sending queries across every home-network IPv4 interface.
+ */
+export class SsdpSearcher {
+  readonly localPort: number;
+  readonly #listInterfaces: () => string[];
+  readonly #listeners = new Set<(reply: SsdpReply) => void>();
+  #socket: Socket | null = null;
+  #opening: Promise<Socket | null> | null = null;
+  #joinedInterfaces = new Set<string>();
+  #closed = false;
 
-  const replies = new Map<string, SsdpReply>();
-  const socket = createSocket({ type: 'udp4', reuseAddr: true });
+  constructor(options: { localPort?: number; listInterfaces?: () => string[] } = {}) {
+    this.localPort = options.localPort ?? HOUSE_SSDP_LOCAL_PORT;
+    this.#listInterfaces = options.listInterfaces ?? listHomeIpv4Addresses;
+  }
 
-  return new Promise<SsdpReply[]>((resolve) => {
-    let done = false;
-    let timer: NodeJS.Timeout | null = null;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      if (timer) clearTimeout(timer);
-      signal.removeEventListener('abort', finish);
-      try {
-        socket.close();
-      } catch {
-        // Ignore already-closed socket.
+  refreshInterfaces(): void {
+    if (!this.#socket || this.#closed) return;
+    this.#joinMulticastInterfaces(this.#socket);
+  }
+
+  #joinMulticastInterfaces(socket: Socket): string[] {
+    const ifaces = this.#listInterfaces();
+    if (ifaces.length === 0) {
+      if (!this.#joinedInterfaces.has('default')) {
+        try {
+          socket.addMembership(SSDP_ADDR);
+          this.#joinedInterfaces.add('default');
+        } catch {
+          // Sandbox or host without multicast route.
+        }
       }
-      resolve([...replies.values()]);
-    };
+      return [];
+    }
+    for (const addr of ifaces) {
+      if (this.#joinedInterfaces.has(addr)) continue;
+      try {
+        socket.addMembership(SSDP_ADDR, addr);
+        this.#joinedInterfaces.add(addr);
+      } catch {
+        // Continue joining remaining interfaces.
+      }
+    }
+    return ifaces;
+  }
 
-    signal.addEventListener('abort', finish, { once: true });
-    socket.on('error', () => finish());
-    socket.on('message', (msg, rinfo) => {
-      const parsed = parseSsdpReply(msg.toString('utf8'), rinfo.address);
-      if (!parsed) return;
-      const key = `${parsed.usn}|${parsed.location}`;
-      if (!replies.has(key)) replies.set(key, parsed);
+  async #ensureSocket(): Promise<Socket | null> {
+    if (this.#closed) return null;
+    if (this.#socket) {
+      this.#joinMulticastInterfaces(this.#socket);
+      return this.#socket;
+    }
+    if (this.#opening) return this.#opening;
+
+    this.#opening = new Promise<Socket | null>((resolve) => {
+      const socket = createSocket({ type: 'udp4', reuseAddr: true });
+      let settled = false;
+      const done = (result: Socket | null) => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
+
+      socket.on('error', () => {
+        if (this.#socket === socket) {
+          this.#socket = null;
+          this.#joinedInterfaces.clear();
+        }
+        try {
+          socket.close();
+        } catch {
+          // Already closed.
+        }
+        done(null);
+      });
+
+      socket.on('message', (msg, rinfo) => {
+        const parsed = parseSsdpReply(msg.toString('utf8'), rinfo.address);
+        if (!parsed) return;
+        for (const fn of this.#listeners) fn(parsed);
+      });
+
+      socket.bind(this.localPort, () => {
+        if (this.#closed) {
+          try {
+            socket.close();
+          } catch {
+            // Already closed.
+          }
+          done(null);
+          return;
+        }
+        try {
+          socket.setMulticastTTL(2);
+        } catch {
+          // Optional flag may fail in restricted sandboxes.
+        }
+        this.#socket = socket;
+        this.#joinMulticastInterfaces(socket);
+        socket.unref?.();
+        done(socket);
+      });
+    }).finally(() => {
+      this.#opening = null;
     });
 
-    socket.bind(0, () => {
-      if (done) return;
-      const mx = Math.max(1, Math.min(5, Math.ceil(waitMs / 1000)));
-      const packet = buildSsdpSearch(trimmed, mx);
-      socket.send(packet, SSDP_PORT, SSDP_ADDR, (err) => {
-        if (err) finish();
-      });
+    return this.#opening;
+  }
+
+  /** Sends an SSDP M-SEARCH for `searchTarget` on every home-network IPv4 interface and collects replies. */
+  async search(searchTarget: string, waitMs: number, signal: AbortSignal): Promise<SsdpReply[]> {
+    if (signal.aborted || this.#closed) return [];
+    const trimmed = searchTarget.trim();
+    if (!trimmed) return [];
+
+    const socket = await this.#ensureSocket();
+    if (!socket || signal.aborted || this.#closed) return [];
+
+    const replies = new Map<string, SsdpReply>();
+    const onReply = (parsed: SsdpReply) => {
+      const key = `${parsed.usn}|${parsed.location}`;
+      if (!replies.has(key)) replies.set(key, parsed);
+    };
+    this.#listeners.add(onReply);
+
+    const mx = Math.max(1, Math.min(5, Math.ceil(waitMs / 1000)));
+    const packet = buildSsdpSearch(trimmed, mx);
+    const ifaces = this.#joinMulticastInterfaces(socket);
+    if (ifaces.length > 0) {
+      for (const addr of ifaces) {
+        try {
+          socket.setMulticastInterface(addr);
+          socket.send(packet, SSDP_PORT, SSDP_ADDR);
+        } catch {
+          // Continue sending on remaining interfaces.
+        }
+      }
+    } else {
+      try {
+        socket.send(packet, SSDP_PORT, SSDP_ADDR);
+      } catch {
+        // Ignore send failure on hosts without multicast.
+      }
+    }
+
+    return new Promise<SsdpReply[]>((resolve) => {
+      let done = false;
+      let timer: NodeJS.Timeout | null = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        signal.removeEventListener('abort', finish);
+        this.#listeners.delete(onReply);
+        resolve([...replies.values()]);
+      };
+      signal.addEventListener('abort', finish, { once: true });
       timer = setTimeout(finish, Math.max(50, waitMs));
       timer.unref?.();
     });
-  });
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#listeners.clear();
+    this.#joinedInterfaces.clear();
+    const socket = this.#socket;
+    this.#socket = null;
+    if (socket) {
+      try {
+        socket.close();
+      } catch {
+        // Already closed.
+      }
+    }
+  }
 }

@@ -11,6 +11,7 @@ import {
   type HouseServiceExportResult,
   HouseServiceNativeDevice,
 } from '@whombat/core';
+import type { InstanceStore } from '../integrations/integration.js';
 import { applyStoreMigrations, STORE_MIGRATIONS, type StoreMigration } from './migrations.js';
 import { sealJson, unsealJson } from './seal.js';
 
@@ -42,6 +43,10 @@ function sha256Hex(data: Buffer | string): string {
 
 function instanceAad(id: string, integration: HouseIntegrationId): string {
   return `whombat:house:instance:${id}:${integration}`;
+}
+
+function instanceKvAad(instanceId: string, key: string): string {
+  return `whombat:house:kv:v1:${instanceId}:${key}`;
 }
 
 function escapeSqlString(value: string): string {
@@ -309,6 +314,152 @@ export class HouseStore {
   removeInstance(id: string): boolean {
     const res = this.#db.prepare('DELETE FROM instances WHERE id = ?').run(id);
     return Number(res.changes) > 0;
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Stable per-instance listener ports from `WHOMBAT_HOUSE_LISTEN_PORTS`
+  // -------------------------------------------------------------------------------------------------------------
+
+  getInstancePorts(instanceId: string): number[] {
+    const rows = this.#db
+      .prepare('SELECT port FROM instance_ports WHERE instance_id = ? ORDER BY idx ASC')
+      .all(instanceId) as { port: number }[];
+    return rows.map((r) => r.port);
+  }
+
+  /**
+   * Ensures `instanceId` owns exactly `count` distinct ports inside `range`, keeping any already-stored
+   * in-range ports in order so assignments stay stable across restarts.
+   */
+  ensureInstancePorts(
+    instanceId: string,
+    count: number,
+    range: { first: number; last: number } | null,
+  ): number[] {
+    const wanted = Math.max(0, Math.floor(count));
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      if (wanted === 0 || !range) {
+        if (wanted === 0) {
+          this.#db.prepare('DELETE FROM instance_ports WHERE instance_id = ?').run(instanceId);
+        }
+        this.#db.exec('COMMIT');
+        return [];
+      }
+
+      const existing = this.#db
+        .prepare('SELECT idx, port FROM instance_ports WHERE instance_id = ? ORDER BY idx ASC')
+        .all(instanceId) as { idx: number; port: number }[];
+
+      const validExisting = existing
+        .filter((r) => r.port >= range.first && r.port <= range.last)
+        .slice(0, wanted)
+        .map((r) => r.port);
+
+      if (validExisting.length === wanted && existing.length === wanted) {
+        this.#db.exec('COMMIT');
+        return validExisting;
+      }
+
+      // Rewrite this instance's port rows while preserving already-valid ports in order.
+      this.#db.prepare('DELETE FROM instance_ports WHERE instance_id = ?').run(instanceId);
+
+      const usedRows = this.#db.prepare('SELECT port FROM instance_ports').all() as { port: number }[];
+      const used = new Set<number>(usedRows.map((r) => r.port));
+      const assigned: number[] = [];
+      for (const p of validExisting) {
+        if (!used.has(p)) {
+          used.add(p);
+          assigned.push(p);
+        }
+      }
+
+      for (let port = range.first; port <= range.last && assigned.length < wanted; port += 1) {
+        if (used.has(port)) continue;
+        used.add(port);
+        assigned.push(port);
+      }
+
+      if (assigned.length < wanted) {
+        throw new Error(
+          `Not enough free listener ports in ${range.first}-${range.last} (needed ${wanted}, got ${assigned.length}).`,
+        );
+      }
+
+      const insert = this.#db.prepare('INSERT INTO instance_ports (instance_id, idx, port) VALUES (?, ?, ?)');
+      for (let idx = 0; idx < assigned.length; idx += 1) {
+        insert.run(instanceId, idx, assigned[idx] as number);
+      }
+
+      this.#db.exec('COMMIT');
+      return assigned;
+    } catch (err) {
+      this.#db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Per-instance sealed key-value store (`ctx.store`)
+  // -------------------------------------------------------------------------------------------------------------
+
+  /**
+   * Returns a persistent `InstanceStore` for `instanceId` backed by `instance_kv` with AES-256-GCM sealed values.
+   * Rows are isolated per instance (and bound via AAD to both `instanceId` and `key`) and removed on cascade when
+   * the instance is deleted.
+   */
+  instanceStore(instanceId: string): InstanceStore {
+    return {
+      get: async (key: string): Promise<string | null> => {
+        if (this.#closed) return null;
+        const row = this.#db
+          .prepare('SELECT sealed_value FROM instance_kv WHERE instance_id = ? AND key = ?')
+          .get(instanceId, key) as { sealed_value: string } | undefined;
+        if (!row) return null;
+        const unsealed = unsealJson(this.#sealingKey, instanceKvAad(instanceId, key), row.sealed_value);
+        return typeof unsealed === 'string' ? unsealed : null;
+      },
+      set: async (key: string, value: string): Promise<void> => {
+        if (this.#closed) return;
+        const sealed = sealJson(this.#sealingKey, instanceKvAad(instanceId, key), value);
+        this.#db
+          .prepare(
+            `INSERT INTO instance_kv (instance_id, key, sealed_value, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(instance_id, key) DO UPDATE SET
+               sealed_value = excluded.sealed_value,
+               updated_at = excluded.updated_at`,
+          )
+          .run(instanceId, key, sealed, this.#now());
+      },
+      delete: async (key: string): Promise<void> => {
+        if (this.#closed) return;
+        this.#db.prepare('DELETE FROM instance_kv WHERE instance_id = ? AND key = ?').run(instanceId, key);
+      },
+      list: async (prefix?: string): Promise<string[]> => {
+        if (this.#closed) return [];
+        const rows = prefix
+          ? (this.#db
+              .prepare(
+                'SELECT key FROM instance_kv WHERE instance_id = ? AND substr(key, 1, length(?)) = ? ORDER BY key ASC',
+              )
+              .all(instanceId, prefix, prefix) as { key: string }[])
+          : (this.#db
+              .prepare('SELECT key FROM instance_kv WHERE instance_id = ? ORDER BY key ASC')
+              .all(instanceId) as { key: string }[]);
+        return rows.map((r) => r.key);
+      },
+      clear: async (prefix?: string): Promise<void> => {
+        if (this.#closed) return;
+        if (prefix) {
+          this.#db
+            .prepare('DELETE FROM instance_kv WHERE instance_id = ? AND substr(key, 1, length(?)) = ?')
+            .run(instanceId, prefix, prefix);
+        } else {
+          this.#db.prepare('DELETE FROM instance_kv WHERE instance_id = ?').run(instanceId);
+        }
+      },
+    };
   }
 
   // -------------------------------------------------------------------------------------------------------------

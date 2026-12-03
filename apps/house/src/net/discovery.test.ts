@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { detectLocalIpv4, listHomeIpv4Addresses } from './interfaces.js';
 import {
   assembleMdnsServices,
   decodeDnsName,
   encodeDnsName,
   encodeMdnsPtrQuery,
+  MDNS_PORT,
   parseDnsPacket,
 } from './mdns.js';
-import { buildSsdpSearch, parseSsdpReply } from './ssdp.js';
+import { buildSsdpSearch, HOUSE_SSDP_LOCAL_PORT, parseSsdpReply } from './ssdp.js';
 
 function makeRecord(name: Buffer, type: number, ttl: number, rdata: Buffer): Buffer {
   const meta = Buffer.alloc(10);
@@ -113,5 +115,38 @@ describe('SSDP wire parser', () => {
     });
 
     expect(parseSsdpReply('NOTIFY * HTTP/1.1\r\nLOCATION: http://192.0.2.30/', '192.0.2.30')).toBeNull();
+  });
+
+  it('uses fixed declared firewall-safe ports for mDNS (5353) and SSDP (44899)', () => {
+    expect(MDNS_PORT).toBe(5353);
+    expect(HOUSE_SSDP_LOCAL_PORT).toBe(44899);
+    // mDNS PTR query keeps the QU bit cleared (0x0001 = IN, multicast reply).
+    const query = encodeMdnsPtrQuery('_hap._tcp');
+    const qclass = query.readUInt16BE(query.length - 2);
+    expect(qclass).toBe(0x0001);
+  });
+});
+
+describe('home-network IPv4 interface selection', () => {
+  it('returns every private home LAN interface and excludes virtual, loopback, link-local, and tailscale', () => {
+    const info = (address: string, internal = false) => ({
+      address,
+      netmask: '255.255.255.0',
+      family: 'IPv4' as const,
+      mac: '00:00:00:00:00:00',
+      internal,
+      cidr: `${address}/24`,
+    });
+    const table = {
+      lo: [info('127.0.0.1', true)],
+      docker0: [info('172.17.0.1')],
+      veth123: [info('10.100.99.1')],
+      tailscale0: [info('100.64.0.5')],
+      eth0: [info('10.100.1.10'), info('169.254.1.2')],
+      wlan0: [info('10.100.2.20')],
+      wan0: [info('203.0.113.10')],
+    };
+    expect(listHomeIpv4Addresses(table)).toEqual(['10.100.1.10', '10.100.2.20']);
+    expect(detectLocalIpv4(table)).toBe('10.100.1.10');
   });
 });

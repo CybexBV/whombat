@@ -4,11 +4,46 @@
 import type { HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
+  InstanceStore,
   IntegrationContext,
   MdnsService,
   NativeDevice,
   SsdpReply,
 } from './integration.js';
+
+export interface MemoryInstanceStore extends InstanceStore {
+  readonly entries: Map<string, string>;
+}
+
+/** In-memory `InstanceStore` for tests, keeping entries inspectable across simulated restarts. */
+export function createMemoryStore(initial?: Record<string, string>): MemoryInstanceStore {
+  const entries = new Map<string, string>(initial ? Object.entries(initial) : undefined);
+  return {
+    entries,
+    async get(key) {
+      return entries.get(key) ?? null;
+    },
+    async set(key, value) {
+      entries.set(key, value);
+    },
+    async delete(key) {
+      entries.delete(key);
+    },
+    async list(prefix) {
+      const keys = [...entries.keys()];
+      return prefix ? keys.filter((k) => k.startsWith(prefix)) : keys;
+    },
+    async clear(prefix) {
+      if (!prefix) {
+        entries.clear();
+        return;
+      }
+      for (const k of [...entries.keys()]) {
+        if (k.startsWith(prefix)) entries.delete(k);
+      }
+    },
+  };
+}
 
 export interface RecordedReply {
   /** Method and URL the reply answers, such as `GET https://192.0.2.10/clip/v2/resource/light`. */
@@ -32,6 +67,8 @@ export interface FakeNetwork {
   mdns?: Record<string, MdnsService[]>;
   /** SSDP replies by search target. */
   ssdp?: Record<string, SsdpReply[]>;
+  /** Optional per-instance persistent key-value store (defaults to an in-memory store). */
+  store?: InstanceStore;
 }
 
 export function fakeContext(
@@ -75,6 +112,7 @@ export function fakeContext(
     signal: controller.signal,
     mdns: async (type) => network.mdns?.[type] ?? [],
     ssdp: async (st) => network.ssdp?.[st] ?? [],
+    store: network.store ?? createMemoryStore(),
     advance(ms) {
       const until = now + ms;
       for (;;) {

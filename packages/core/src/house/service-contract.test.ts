@@ -56,9 +56,18 @@ describe('house service socket contract', () => {
       id: 'req-1',
       v: 1,
       method: 'hello',
-      params: { token: 't'.repeat(32), quarantined: false },
+      params: { token: 't'.repeat(32), quarantined: false, localAddress: '10.100.1.10' },
     });
     expect(hello.method).toBe('hello');
+
+    const network = HouseServiceRequest.parse({
+      kind: 'req',
+      id: 'req-2',
+      v: 1,
+      method: 'network',
+      params: { localAddress: '10.100.2.20' },
+    });
+    expect(network.method).toBe('network');
 
     const res = HouseServiceResponse.parse({
       kind: 'res',

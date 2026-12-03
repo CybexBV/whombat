@@ -40,6 +40,20 @@ export interface NetworkNeeds {
   listenerPorts?: number;
 }
 
+/**
+ * Key-value store owned by one integration instance, kept inside the house service's own SQLite store instead of
+ * loose files on disk (for libraries such as matter.js that persist operational state alongside sealed config).
+ */
+export interface InstanceStore {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+  /** Keys starting with `prefix` (every key when omitted). */
+  list(prefix?: string): Promise<string[]>;
+  /** Removes every key starting with `prefix` (every key when omitted). */
+  clear?(prefix?: string): Promise<void>;
+}
+
 /** Everything an integration may use while running. Tests pass a fake one (`./testing.ts`). */
 export interface IntegrationContext {
   readonly log: {
@@ -59,6 +73,12 @@ export interface IntegrationContext {
   mdns(serviceType: string, waitMs: number): Promise<MdnsService[]>;
   /** Sends an SSDP search and collects the replies for `waitMs`. */
   ssdp(searchTarget: string, waitMs: number): Promise<SsdpReply[]>;
+  /** Optional per-instance persistent key-value store provided by the host. */
+  store?: InstanceStore;
+  /** Fixed listener ports assigned to this instance from `WHOMBAT_HOUSE_LISTEN_PORTS`, stable across restarts. */
+  listenerPorts?: readonly number[];
+  /** The box's own address on the home network, for callback URLs; updated when the network moves. */
+  localAddress?: string | null;
 }
 
 export interface MdnsService {
@@ -135,7 +155,10 @@ export interface IntegrationInstance {
   stateOf(deviceKey: string, capabilityKey: string): HouseCapabilityState | null;
   act(req: NativeActionRequest): Promise<NativeActionResult>;
   /** A camera capability's still picture (a DoorBird's camera), or null when the device has none right now. */
-  still?(deviceKey: string, capabilityKey: string): Promise<{ contentType: string; bytes: Uint8Array } | null>;
+  still?(
+    deviceKey: string,
+    capabilityKey: string,
+  ): Promise<{ contentType: string; bytes: Uint8Array } | null>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
   stop(): Promise<void>;
 }
@@ -175,6 +198,8 @@ export interface IntegrationDefinition<Config> {
     answer: HouseSetupAnswer,
   ): Promise<SetupResult<Config>>;
   start(ctx: IntegrationContext, config: Config, events: InstanceEvents): Promise<IntegrationInstance>;
+  /** Called once when an instance is removed, before its config is forgotten (`stop()` stays the restart path). */
+  remove?(ctx: IntegrationContext, config: Config): Promise<void>;
   /** Every catalog key its setup steps use (`hue.press_link`…), so the apps' catalogs can be checked against it. */
   textKeys: readonly string[];
 }

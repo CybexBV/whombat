@@ -200,6 +200,8 @@ export class NativeHouseEngine implements HouseEngine {
   #buffer = '';
   #authenticated = false;
   #paused = false;
+  #localAddress: string | null | undefined = undefined;
+  #sentLocalAddress: string | null | undefined = undefined;
   #started = false;
   #closed = false;
   #connecting: Promise<boolean> | null = null;
@@ -254,6 +256,23 @@ export class NativeHouseEngine implements HouseEngine {
 
   get paused(): boolean {
     return this.#paused;
+  }
+
+  /** Updates the box's home-network address and notifies `@whombat/house` when it changes. */
+  async setLocalAddress(address: string | null): Promise<void> {
+    const next = address?.trim() || null;
+    if (next === this.#localAddress && (!this.connected || this.#sentLocalAddress === next)) return;
+    this.#localAddress = next;
+    if (!this.connected || this.#closed) return;
+    try {
+      await this.request('network', { localAddress: next }, DEFAULT_RPC_TIMEOUT_MS);
+      this.#sentLocalAddress = next;
+    } catch (err) {
+      this.services.log?.warn(
+        { err: err instanceof Error ? err.message : String(err), localAddress: next },
+        'house service local address update failed',
+      );
+    }
   }
 
   /** Starts the background connection loop when `WHOMBAT_HOUSE_SOCKET` is configured. */
@@ -738,9 +757,14 @@ export class NativeHouseEngine implements HouseEngine {
     try {
       const hello = await this.#sendRawRequest(
         'hello',
-        { token, quarantined: this.services.maintenance?.quarantined ?? false },
+        {
+          token,
+          quarantined: this.services.maintenance?.quarantined ?? false,
+          ...(this.#localAddress !== undefined ? { localAddress: this.#localAddress } : {}),
+        },
         DEFAULT_RPC_TIMEOUT_MS,
       );
+      this.#sentLocalAddress = this.#localAddress;
 
       if (this.#closed || this.#socket !== socket) {
         socket.destroy();

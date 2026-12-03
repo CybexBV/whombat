@@ -211,4 +211,64 @@ describe('HouseStore (node:sqlite)', () => {
     expect(restored.isPaused()).toBe(false);
     restored.close();
   });
+
+  it('persists per-instance sealed KV entries, isolates instances, and cascades deletion', async () => {
+    const stateDir = makeDir('house-kv-');
+    const key = randomBytes(32);
+    const store = new HouseStore({ stateDir, sealingKey: key });
+
+    store.createInstance({
+      id: 'hin_m1',
+      integration: 'matter',
+      configVersion: 1,
+      config: { fabric: 'f1' },
+      title: 'Matter 1',
+      uniqueKey: 'matter-1',
+    });
+    store.createInstance({
+      id: 'hin_h1',
+      integration: 'hue',
+      configVersion: 1,
+      config: { host: '192.0.2.10' },
+      title: 'Hue 1',
+      uniqueKey: 'hue-1',
+    });
+
+    const mKv = store.instanceStore('hin_m1');
+    const hKv = store.instanceStore('hin_h1');
+
+    await mKv.set('fabric/noc', 'super-secret-matter-key-xyz');
+    await mKv.set('fabric/root', 'root-cert-pem');
+    await mKv.set('node/1', 'node-one');
+    await hKv.set('fabric/noc', 'other-instance-val');
+
+    expect(await mKv.get('fabric/noc')).toBe('super-secret-matter-key-xyz');
+    expect(await hKv.get('fabric/noc')).toBe('other-instance-val');
+    expect(await mKv.list()).toEqual(['fabric/noc', 'fabric/root', 'node/1']);
+    expect(await mKv.list('fabric/')).toEqual(['fabric/noc', 'fabric/root']);
+
+    await mKv.delete('fabric/root');
+    expect(await mKv.get('fabric/root')).toBeNull();
+    expect(await mKv.list('fabric/')).toEqual(['fabric/noc']);
+
+    store.close();
+
+    // Plaintext KV value never appears in the SQLite file.
+    const rawDb = readFileSync(join(stateDir, 'house.db'));
+    expect(rawDb.includes(Buffer.from('super-secret-matter-key-xyz'))).toBe(false);
+
+    // Reopen: KV survives restarts, clear(prefix) works, and removeInstance cascades deletion.
+    const reopened = new HouseStore({ stateDir, sealingKey: key });
+    const mKv2 = reopened.instanceStore('hin_m1');
+    expect(await mKv2.get('fabric/noc')).toBe('super-secret-matter-key-xyz');
+    expect(await mKv2.get('node/1')).toBe('node-one');
+    await mKv2.clear?.('fabric/');
+    expect(await mKv2.list()).toEqual(['node/1']);
+
+    reopened.removeInstance('hin_m1');
+    expect(await mKv2.list()).toEqual([]);
+    // Other instance's KV is untouched.
+    expect(await reopened.instanceStore('hin_h1').get('fabric/noc')).toBe('other-instance-val');
+    reopened.close();
+  });
 });

@@ -168,6 +168,8 @@ export type HouseServiceInstanceDevices = z.infer<typeof HouseServiceInstanceDev
 export const HouseServiceHelloParams = z.object({
   token: z.string().min(32).max(512),
   quarantined: z.boolean().default(false),
+  /** Box's own LAN IPv4 address for integration callback URLs, when known by the server. */
+  localAddress: z.string().trim().max(255).nullable().optional(),
 });
 export const HouseServiceHelloResult = z.object({
   v: z.number().int().min(1),
@@ -281,6 +283,14 @@ export const HouseServiceQuarantineResult = z.object({
 });
 export type HouseServiceQuarantineResult = z.infer<typeof HouseServiceQuarantineResult>;
 
+export const HouseServiceNetworkParams = z.object({
+  localAddress: z.string().trim().max(255).nullable(),
+});
+export const HouseServiceNetworkResult = z.object({
+  localAddress: z.string().nullable(),
+});
+export type HouseServiceNetworkResult = z.infer<typeof HouseServiceNetworkResult>;
+
 // ---------------------------------------------------------------------------------------------------------------
 // Wire frames: Requests, Responses, and Pushes
 // ---------------------------------------------------------------------------------------------------------------
@@ -306,6 +316,7 @@ export const HouseServiceRequest = z.discriminatedUnion('method', [
   z.object({ ...reqBase, method: z.literal('still'), params: HouseServiceStillParams }),
   z.object({ ...reqBase, method: z.literal('export'), params: HouseServiceExportParams }),
   z.object({ ...reqBase, method: z.literal('quarantine'), params: HouseServiceQuarantineParams }),
+  z.object({ ...reqBase, method: z.literal('network'), params: HouseServiceNetworkParams }),
 ]);
 export type HouseServiceRequest = z.infer<typeof HouseServiceRequest>;
 export type HouseServiceMethod = HouseServiceRequest['method'];
@@ -388,6 +399,7 @@ export const HOUSE_SERVICE_RESULT_SCHEMAS = {
   still: HouseServiceStillResult,
   export: HouseServiceExportResult,
   quarantine: HouseServiceQuarantineResult,
+  network: HouseServiceNetworkResult,
 } as const;
 
 export type HouseServiceResultMap = {

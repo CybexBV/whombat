@@ -1,10 +1,15 @@
-// Lightweight RFC 6762 multicast DNS (mDNS) browser built on Node's `node:dgram` (no native modules).
+// Shared RFC 6762 multicast DNS (mDNS) browser built on Node's `node:dgram` (no native modules).
+//
+// Runs a shared responder bound to UDP port 5353 (`MDNS_PORT`), joins `224.0.0.251` on every
+// home-network IPv4 interface, and sends standard multicast-reply (QM) PTR queries so replies return
+// via multicast on port 5353 rather than to an undeclared ephemeral port.
 // Pure wire encoder/decoder helpers are exported for unit tests so no test needs live network traffic.
-import { createSocket } from 'node:dgram';
+import { createSocket, type Socket } from 'node:dgram';
 import type { MdnsService } from '../integrations/integration.js';
+import { listHomeIpv4Addresses } from './interfaces.js';
 
-const MDNS_ADDR = '224.0.0.251';
-const MDNS_PORT = 5353;
+export const MDNS_ADDR = '224.0.0.251';
+export const MDNS_PORT = 5353;
 
 const TYPE_A = 1;
 const TYPE_PTR = 12;
@@ -47,7 +52,7 @@ export function encodeDnsName(name: string): Buffer {
   return Buffer.concat(parts);
 }
 
-/** Builds a standard mDNS PTR query packet for `serviceType`. */
+/** Builds a standard mDNS PTR query packet for `serviceType` requesting multicast responses (QM). */
 export function encodeMdnsPtrQuery(serviceType: string): Buffer {
   const qname = encodeDnsName(normalizeMdnsServiceType(serviceType));
   const header = Buffer.alloc(12);
@@ -55,7 +60,7 @@ export function encodeMdnsPtrQuery(serviceType: string): Buffer {
   header.writeUInt16BE(1, 4);
   const trailer = Buffer.alloc(4);
   trailer.writeUInt16BE(TYPE_PTR, 0);
-  // Class IN (1) with unicast-response bit cleared (0x0001).
+  // Class IN (1) with unicast-response bit (0x8000) cleared so responders answer via multicast on 5353.
   trailer.writeUInt16BE(1, 2);
   return Buffer.concat([header, qname, trailer]);
 }
@@ -241,54 +246,179 @@ export function assembleMdnsServices(
   return out;
 }
 
-/** Sends an mDNS PTR query for `serviceType` and collects responses for `waitMs`. */
-export async function browseMdns(
-  serviceType: string,
-  waitMs: number,
-  signal: AbortSignal,
-): Promise<MdnsService[]> {
-  if (signal.aborted) return [];
-  const normalized = normalizeMdnsServiceType(serviceType);
-  if (!normalized) return [];
+/**
+ * Shared mDNS responder on UDP port 5353 (`MDNS_PORT`), joining `224.0.0.251` on every home-network IPv4
+ * interface and multiplexing concurrent `browse()` queries across integrations.
+ */
+export class MdnsResponder {
+  readonly #port: number;
+  readonly #listInterfaces: () => string[];
+  readonly #listeners = new Set<(pkt: ParsedDnsPacket) => void>();
+  #socket: Socket | null = null;
+  #opening: Promise<Socket | null> | null = null;
+  #joinedInterfaces = new Set<string>();
+  #closed = false;
 
-  const packets: ParsedDnsPacket[] = [];
-  const socket = createSocket({ type: 'udp4', reuseAddr: true });
+  constructor(options: { port?: number; listInterfaces?: () => string[] } = {}) {
+    this.#port = options.port ?? MDNS_PORT;
+    this.#listInterfaces = options.listInterfaces ?? listHomeIpv4Addresses;
+  }
 
-  return new Promise<MdnsService[]>((resolve) => {
-    let done = false;
-    let timer: NodeJS.Timeout | null = null;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      if (timer) clearTimeout(timer);
-      signal.removeEventListener('abort', finish);
-      try {
-        socket.close();
-      } catch {
-        // Ignore already-closed socket.
+  /** Re-syncs multicast memberships (e.g. after a network move adds a new home-network interface). */
+  refreshInterfaces(): void {
+    if (!this.#socket || this.#closed) return;
+    this.#joinMulticastInterfaces(this.#socket);
+  }
+
+  #joinMulticastInterfaces(socket: Socket): string[] {
+    const ifaces = this.#listInterfaces();
+    if (ifaces.length === 0) {
+      if (!this.#joinedInterfaces.has('default')) {
+        try {
+          socket.addMembership(MDNS_ADDR);
+          this.#joinedInterfaces.add('default');
+        } catch {
+          // Sandbox or host without multicast route.
+        }
       }
-      resolve(assembleMdnsServices(packets, normalized));
-    };
+      return [];
+    }
+    for (const addr of ifaces) {
+      if (this.#joinedInterfaces.has(addr)) continue;
+      try {
+        socket.addMembership(MDNS_ADDR, addr);
+        this.#joinedInterfaces.add(addr);
+      } catch {
+        // One interface failing membership must not block other interfaces.
+      }
+    }
+    return ifaces;
+  }
 
-    signal.addEventListener('abort', finish, { once: true });
-    socket.on('error', () => finish());
-    socket.on('message', (msg) => {
-      packets.push(parseDnsPacket(msg));
+  async #ensureSocket(): Promise<Socket | null> {
+    if (this.#closed) return null;
+    if (this.#socket) {
+      this.#joinMulticastInterfaces(this.#socket);
+      return this.#socket;
+    }
+    if (this.#opening) return this.#opening;
+
+    this.#opening = new Promise<Socket | null>((resolve) => {
+      const socket = createSocket({ type: 'udp4', reuseAddr: true });
+      let settled = false;
+      const done = (result: Socket | null) => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
+
+      socket.on('error', () => {
+        if (this.#socket === socket) {
+          this.#socket = null;
+          this.#joinedInterfaces.clear();
+        }
+        try {
+          socket.close();
+        } catch {
+          // Already closed.
+        }
+        done(null);
+      });
+
+      socket.on('message', (msg) => {
+        const parsed = parseDnsPacket(msg);
+        for (const fn of this.#listeners) fn(parsed);
+      });
+
+      socket.bind(this.#port, () => {
+        if (this.#closed) {
+          try {
+            socket.close();
+          } catch {
+            // Already closed.
+          }
+          done(null);
+          return;
+        }
+        try {
+          socket.setMulticastTTL(255);
+          socket.setMulticastLoopback(true);
+        } catch {
+          // Optional socket flags may fail in restricted sandboxes.
+        }
+        this.#socket = socket;
+        this.#joinMulticastInterfaces(socket);
+        socket.unref?.();
+        done(socket);
+      });
+    }).finally(() => {
+      this.#opening = null;
     });
 
-    socket.bind(0, () => {
-      if (done) return;
-      try {
-        socket.setMulticastTTL(255);
-      } catch {
-        // Some sandboxes disallow setting multicast TTL; keep trying the query.
+    return this.#opening;
+  }
+
+  /** Sends a multicast-reply mDNS PTR query on every home-network IPv4 interface and collects responses. */
+  async browse(serviceType: string, waitMs: number, signal: AbortSignal): Promise<MdnsService[]> {
+    if (signal.aborted || this.#closed) return [];
+    const normalized = normalizeMdnsServiceType(serviceType);
+    if (!normalized) return [];
+
+    const socket = await this.#ensureSocket();
+    if (!socket || signal.aborted || this.#closed) return [];
+
+    const packets: ParsedDnsPacket[] = [];
+    const onPacket = (pkt: ParsedDnsPacket) => packets.push(pkt);
+    this.#listeners.add(onPacket);
+
+    const query = encodeMdnsPtrQuery(normalized);
+    const ifaces = this.#joinMulticastInterfaces(socket);
+    if (ifaces.length > 0) {
+      for (const addr of ifaces) {
+        try {
+          socket.setMulticastInterface(addr);
+          socket.send(query, MDNS_PORT, MDNS_ADDR);
+        } catch {
+          // Continue sending on remaining interfaces.
+        }
       }
-      const query = encodeMdnsPtrQuery(normalized);
-      socket.send(query, MDNS_PORT, MDNS_ADDR, (err) => {
-        if (err) finish();
-      });
+    } else {
+      try {
+        socket.send(query, MDNS_PORT, MDNS_ADDR);
+      } catch {
+        // Ignore send failure on hosts without multicast.
+      }
+    }
+
+    return new Promise<MdnsService[]>((resolve) => {
+      let done = false;
+      let timer: NodeJS.Timeout | null = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        signal.removeEventListener('abort', finish);
+        this.#listeners.delete(onPacket);
+        resolve(assembleMdnsServices(packets, normalized));
+      };
+      signal.addEventListener('abort', finish, { once: true });
       timer = setTimeout(finish, Math.max(50, waitMs));
       timer.unref?.();
     });
-  });
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#listeners.clear();
+    this.#joinedInterfaces.clear();
+    const socket = this.#socket;
+    this.#socket = null;
+    if (socket) {
+      try {
+        socket.close();
+      } catch {
+        // Already closed.
+      }
+    }
+  }
 }
