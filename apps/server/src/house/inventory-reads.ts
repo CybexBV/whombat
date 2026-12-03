@@ -51,7 +51,7 @@ import {
 import { ApiError, notFound } from '../lib/errors';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
-import { protocolKnowsHouseInventory, requireHouseOwner } from './access';
+import { protocolKnowsHouseInventory, protocolKnowsHouseMoving, requireHouseOwner } from './access';
 import {
   houseInventoryDecide,
   houseInventoryPruneTokens,
@@ -66,6 +66,7 @@ import {
   sealInventoryAdminToken,
   verifyHaAdminToken,
 } from './ha-inventory';
+import { computeMoveOffersForHouse } from './moving';
 
 const MAX_RELATED_PER_KIND = 100;
 
@@ -208,6 +209,8 @@ async function loadMovedContext(
         engine: houseDevices.engine,
         deviceExternalId: houseDevices.deviceExternalId,
         entityId: houseDevices.entityId,
+        originHaDeviceId: houseDevices.originHaDeviceId,
+        originHaEntityIds: houseDevices.originHaEntityIds,
       })
       .from(houseDevices)
       .where(and(eq(houseDevices.houseId, houseId), isNull(houseDevices.goneAt))),
@@ -215,6 +218,7 @@ async function loadMovedContext(
       .select({
         deviceId: houseCapabilities.deviceId,
         entityId: houseCapabilities.entityId,
+        originHaEntityId: houseCapabilities.originHaEntityId,
       })
       .from(houseCapabilities)
       .where(eq(houseCapabilities.houseId, houseId)),
@@ -229,29 +233,34 @@ async function loadMovedContext(
   for (const d of devRows) {
     engineByDeviceId.set(d.id, d.engine);
     const nonHa = d.engine !== 'homeassistant';
-    if (d.deviceExternalId) {
-      if (nonHa || !whombatDeviceByHaDeviceId.has(d.deviceExternalId)) {
-        whombatDeviceByHaDeviceId.set(d.deviceExternalId, d.id);
+    for (const haDevId of [d.deviceExternalId, d.originHaDeviceId]) {
+      if (!haDevId) continue;
+      if (nonHa || !whombatDeviceByHaDeviceId.has(haDevId)) {
+        whombatDeviceByHaDeviceId.set(haDevId, d.id);
       }
-      if (nonHa) movedHaDeviceIds.add(d.deviceExternalId);
+      if (nonHa) movedHaDeviceIds.add(haDevId);
     }
-    if (d.entityId) {
-      if (nonHa || !whombatDeviceByEntityId.has(d.entityId)) {
-        whombatDeviceByEntityId.set(d.entityId, d.id);
+    const devEntityIds = [...(d.entityId ? [d.entityId] : []), ...(d.originHaEntityIds ?? [])];
+    for (const eid of devEntityIds) {
+      if (!eid) continue;
+      if (nonHa || !whombatDeviceByEntityId.has(eid)) {
+        whombatDeviceByEntityId.set(eid, d.id);
       }
-      if (nonHa) movedEntityIds.add(d.entityId);
+      if (nonHa) movedEntityIds.add(eid);
     }
   }
   for (const c of capRows) {
-    if (!c.entityId) continue;
     const eng = engineByDeviceId.get(c.deviceId);
     if (!eng) continue;
     const nonHa = eng !== 'homeassistant';
-    if (nonHa || !whombatDeviceByEntityId.has(c.entityId)) {
-      whombatDeviceByEntityId.set(c.entityId, c.deviceId);
-    }
-    if (nonHa) {
-      movedEntityIds.add(c.entityId);
+    for (const eid of [c.entityId, c.originHaEntityId]) {
+      if (!eid) continue;
+      if (nonHa || !whombatDeviceByEntityId.has(eid)) {
+        whombatDeviceByEntityId.set(eid, c.deviceId);
+      }
+      if (nonHa) {
+        movedEntityIds.add(eid);
+      }
     }
   }
 
@@ -480,6 +489,33 @@ export async function readHouseInventory(
     limit: query.limit,
     envelopeBytes,
   });
+
+  if (
+    protocolKnowsHouseMoving(protocolMinor) &&
+    (page.section === 'devices' || page.section === 'integrations')
+  ) {
+    const offers = await computeMoveOffersForHouse(services, houseId);
+    const attachOffer = (d: {
+      moved: boolean;
+      whombatDeviceId: string | null;
+      haDeviceId: string | null;
+      moveOffer?: import('@whombat/core').HouseDeviceMoveOffer | null;
+    }) => {
+      if (d.moved) return;
+      const offer =
+        (d.whombatDeviceId ? offers.byDeviceId.get(d.whombatDeviceId) : undefined) ??
+        (d.haDeviceId ? offers.byHaDeviceId.get(d.haDeviceId) : undefined) ??
+        null;
+      if (offer) d.moveOffer = offer;
+    };
+    if (page.section === 'devices') {
+      for (const d of page.devices) attachOffer(d);
+    } else if (page.section === 'integrations') {
+      for (const integ of page.integrations) {
+        for (const d of integ.devices) attachOffer(d);
+      }
+    }
+  }
 
   return {
     houseId,

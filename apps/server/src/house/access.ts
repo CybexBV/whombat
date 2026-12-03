@@ -4,7 +4,12 @@
  * In milestone 1a only the box's owner uses House and apps below `HOUSE_MINOR` (42) receive no House.
  */
 import type { HouseViewer } from '@whombat/core';
-import { HOUSE_INVENTORY_MINOR, HOUSE_MINOR, HOUSE_NATIVE_MINOR } from '@whombat/protocol/session';
+import {
+  HOUSE_INVENTORY_MINOR,
+  HOUSE_MINOR,
+  HOUSE_MOVING_MINOR,
+  HOUSE_NATIVE_MINOR,
+} from '@whombat/protocol/session';
 import type { BurrowAccess } from '../auth/request';
 import type { Db, Tx } from '../db/client';
 import { ownerOnlyError } from '../domain/people-on-whombat';
@@ -33,6 +38,11 @@ export function protocolKnowsHouseNative(protocolMinor?: number): boolean {
 /** True when the asking app knows the House inventory (provisional minor 45). */
 export function protocolKnowsHouseInventory(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_INVENTORY_MINOR;
+}
+
+/** True when the asking app knows moving devices off Home Assistant (provisional minor 51). */
+export function protocolKnowsHouseMoving(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_MOVING_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

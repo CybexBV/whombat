@@ -118,6 +118,8 @@ export class HouseService {
   #cancelSyncRetry: ((sourceId: string) => void) | null = null;
   #saveExclusions: ((sourceId: string, excluded: ExcludedEntityRecord[]) => Promise<void>) | null = null;
   #snapshotLoader: SnapshotLoader | null = null;
+  /** Called with the burrow whenever one of its sources says its state changed (automation triggers listen). */
+  readonly #stateListeners = new Set<(burrowId: string) => void>();
   #stopConnLifecycle: (() => void) | null = null;
   #closed = false;
 
@@ -1015,11 +1017,31 @@ export class HouseService {
     return prepared.event;
   }
 
+  /** Listens to state changes by burrow; returns its removal. */
+  onStateChanged(listener: (burrowId: string) => void): () => void {
+    this.#stateListeners.add(listener);
+    return () => this.#stateListeners.delete(listener);
+  }
+
+  #stateChangedIn(burrowId: string): void {
+    this.scheduleUpdate(burrowId);
+    for (const listener of this.#stateListeners) {
+      try {
+        listener(burrowId);
+      } catch (err) {
+        this.services.log.warn(
+          { err: err instanceof Error ? err.name : 'error' },
+          'house state listener failed',
+        );
+      }
+    }
+  }
+
   async #onSourceStateChanged(sourceId: string): Promise<void> {
     if (this.#closed) return;
     const cached = this.#sourceBurrows.get(sourceId);
     if (cached) {
-      this.scheduleUpdate(cached);
+      this.#stateChangedIn(cached);
       return;
     }
     const [src] = await this.services.db
@@ -1028,7 +1050,7 @@ export class HouseService {
       .where(eq(houseSources.id, sourceId));
     if (src && !this.#closed) {
       this.#sourceBurrows.set(sourceId, src.burrowId);
-      this.scheduleUpdate(src.burrowId);
+      this.#stateChangedIn(src.burrowId);
     }
   }
 
@@ -1052,6 +1074,7 @@ export class HouseService {
     this.#subFrameState.clear();
     this.#sourceBurrows.clear();
     this.#disconnectedSources.clear();
+    this.#stateListeners.clear();
     this.ha.close();
     this.victron.close();
     this.native.close();

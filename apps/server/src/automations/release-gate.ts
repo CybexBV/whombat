@@ -97,6 +97,12 @@ export const FINANCE_ROLES_SCHEMA = '0075_finance_roles_marker';
  */
 export const HOUSE_SERVICE_SCHEMA = '0083_house_service';
 
+/**
+ * The first schema of a release that runs automations on a device in House (`house` triggers and steps, written when a
+ * device moves off Home Assistant): the release before it can't read their definitions, yet would go on with a run.
+ */
+export const HOUSE_MOVING_SCHEMA = '0088_house_moving';
+
 type Json = unknown;
 
 const kindOf = (value: Json): unknown =>
@@ -135,6 +141,14 @@ export function startedByHelpdesk(definition: Json): boolean {
   return listOf(definition, 'triggers').some((t) => kindOf(t) === 'helpdesk');
 }
 
+/** A definition (or a saved draft, valid or not) with a trigger or a step on a device in House. */
+export function usesHouse(definition: Json): boolean {
+  return (
+    listOf(definition, 'triggers').some((t) => kindOf(t) === 'house') ||
+    listOf(definition, 'steps').some((s) => kindOf(s) === 'house')
+  );
+}
+
 /** Whether a definition (or a saved draft, valid or not) has anything the release before these automations lacks. */
 export function newerDefinition(definition: Json): boolean {
   if (!definition || typeof definition !== 'object') return false;
@@ -153,7 +167,8 @@ export function newerDefinition(definition: Json): boolean {
 }
 
 /** A run's trigger kind from Home Assistant or UniFi Protect. */
-const startedByHomeKind = (kind: string): boolean => kind === 'home_state' || kind === 'protect';
+const startedByHomeKind = (kind: string): boolean =>
+  kind === 'home_state' || kind === 'protect' || kind === 'house';
 
 /** Whether a run is one of them: started by mail, or of such a definition. */
 export function newerRun(run: { trigger: { kind: string }; definition: Json }): boolean {
@@ -275,6 +290,10 @@ export const schemaKnowsFinanceRoles = (schema: string | null): boolean =>
 export const schemaKnowsHouseService = (schema: string | null): boolean =>
   schema !== null && schema >= HOUSE_SERVICE_SCHEMA;
 
+/** Whether a recorded schema is `HOUSE_MOVING_SCHEMA` or later. */
+export const schemaKnowsHouseMoving = (schema: string | null): boolean =>
+  schema !== null && schema >= HOUSE_MOVING_SCHEMA;
+
 /**
  * Whether this box may make, turn on and run automations the release before them can't run. Off in production until
  * the managed runtime follows the manager's update facts (`follow`) and they name a release that knows them.
@@ -301,6 +320,8 @@ export class NewerAutomationsGate {
   readonly #knowsFinanceRoles = new Set<string>();
   /** Releases found there with a schema that carries the native house service. */
   readonly #knowsHouseService = new Set<string>();
+  /** Releases found there with a schema that runs automations on a device in House. */
+  readonly #knowsHouseMoving = new Set<string>();
 
   constructor(
     private readonly config: Pick<Config, 'NODE_ENV' | 'WHOMBAT_RELEASE_ID'>,
@@ -403,6 +424,15 @@ export class NewerAutomationsGate {
     return this.#schemaReady(schemaKnowsHouseService, this.#knowsHouseService);
   }
 
+  /**
+   * Whether a device may move off Home Assistant, and automations on a device in House run: only while the release the
+   * box would go back to recorded `HOUSE_MOVING_SCHEMA` or later, as the release before it can't read the automations a
+   * move rewrites.
+   */
+  async houseMovingReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsHouseMoving, this.#knowsHouseMoving);
+  }
+
   async #schemaReady(knows: (schema: string | null) => boolean, found: Set<string>): Promise<boolean> {
     if (this.config.NODE_ENV !== 'production') return true;
     const target = rollbackTarget(this.#facts?.() ?? null, this.config.WHOMBAT_RELEASE_ID?.trim() || null);
@@ -421,7 +451,8 @@ export class NewerAutomationsGate {
       (startedByFindMy(definition) && !(await this.findMyReady())) ||
       (startedByThing(definition) && !(await this.thingsReady())) ||
       (hasDirectParts(definition) && !(await this.directReady())) ||
-      (startedByHelpdesk(definition) && !(await this.helpdeskReady()))
+      (startedByHelpdesk(definition) && !(await this.helpdeskReady())) ||
+      (usesHouse(definition) && !(await this.houseMovingReady()))
     );
   }
 
@@ -437,6 +468,8 @@ export class NewerAutomationsGate {
       (run.trigger.kind === 'helpdesk' || startedByHelpdesk(run.definition)) &&
       !(await this.helpdeskReady())
     )
+      return true;
+    if ((run.trigger.kind === 'house' || usesHouse(run.definition)) && !(await this.houseMovingReady()))
       return true;
     return (
       (startedByHomeKind(run.trigger.kind) || hasDirectParts(run.definition)) && !(await this.directReady())

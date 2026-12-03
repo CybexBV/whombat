@@ -31,6 +31,18 @@ import {
   setHouseInventoryToken,
 } from './inventory-reads';
 import {
+  checkHouseMove,
+  confirmHouseMove,
+  getHouseMove,
+  listHouseMoves,
+  prepareHouseMove,
+  readHouseMoveMatches,
+  readHouseMovePreview,
+  rollbackHouseMove,
+  switchHouseMove,
+  turnOffMoveHaAutomation,
+} from './moving';
+import {
   beginHouseNativeSetup,
   cancelHouseNativeSetup,
   continueHouseNativeSetup,
@@ -289,5 +301,45 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['inventory.related'], async ({ services, access, query, protocolMinor }) => {
     return readHouseInventoryRelated(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['move.matches'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseMoveMatches(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['move.preview'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseMovePreview(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['move.list'], async ({ services, access, query, protocolMinor }) => {
+    return listHouseMoves(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['move.get'], async ({ services, access, params, protocolMinor }) => {
+    return getHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.prepare'], async ({ services, access, body, protocolMinor }) => {
+    return prepareHouseMove(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['move.switch'], async ({ services, access, params, protocolMinor }) => {
+    return switchHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.check'], async ({ services, access, params, protocolMinor }) => {
+    return checkHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.confirm'], async ({ services, access, params, protocolMinor }) => {
+    return confirmHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.rollback'], async ({ services, access, params, protocolMinor }) => {
+    return rollbackHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.haAutomationTurnOff'], async ({ services, access, params, body, protocolMinor }) => {
+    return turnOffMoveHaAutomation(services, access, params.moveId, body, protocolMinor);
   }),
 ];

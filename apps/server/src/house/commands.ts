@@ -67,6 +67,7 @@ import {
   houseInventorySaveSnapshot,
   houseInventorySetToken,
 } from './commands-inventory';
+import { HOUSE_MOVING_COMMANDS } from './commands-moving';
 import {
   houseSetExcludedEntities,
   houseSyncSource,
@@ -77,6 +78,7 @@ import {
   upsertDiscoveredPeople,
 } from './commands-sync';
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
+import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { syncHouseNativeMarker } from './native-marker';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { houseServiceFor } from './service';
@@ -1057,4 +1059,6 @@ export const HOUSE_COMMANDS = [
   houseDetachNativeSource,
   ...HOUSE_ACTION_COMMANDS,
   ...HOUSE_INVENTORY_COMMANDS,
+  ...HOUSE_MOVING_COMMANDS,
+  ...HOUSE_TRIGGER_COMMANDS,
 ];

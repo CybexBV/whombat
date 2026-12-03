@@ -31,6 +31,7 @@ import { smartHomePrincipal } from '../automations/home-triggers';
 import { defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
+  houseBridgeHidden,
   houseCapabilities,
   houseDevices,
   housePeopleMap,
@@ -72,6 +73,9 @@ export const DiscoveredDeviceSchema = z.object({
   nameNumber: HouseNameNumber.nullable().optional(),
   externalAreaId: z.string().max(256).nullable(),
   defaultPlacement: HouseDevicePlacement,
+  haIdentifiers: z.array(z.tuple([z.string().min(1).max(120), z.string().min(1).max(200)])).optional(),
+  haConnections: z.array(z.tuple([z.string().min(1).max(80), z.string().min(1).max(200)])).optional(),
+  haSerialNumber: z.string().max(160).nullable().optional(),
   capabilities: z.array(DiscoveredCapSchema),
 });
 
@@ -184,6 +188,9 @@ export async function insertDiscoveredDevices(
       externalId: dev.externalId,
       deviceExternalId: dev.deviceExternalId,
       entityId: dev.entityId,
+      haIdentifiers: dev.haIdentifiers ?? [],
+      haConnections: dev.haConnections ?? [],
+      haSerialNumber: dev.haSerialNumber ?? null,
       unregistered: dev.unregistered,
       ambiguous: dev.ambiguous,
       missingSince: null,
@@ -272,6 +279,9 @@ interface DeviceUpdateRow {
   externalId: string;
   deviceExternalId: string | null;
   entityId: string | null;
+  haIdentifiers: [string, string][];
+  haConnections: [string, string][];
+  haSerialNumber: string | null;
   name: string;
   nameKey: z.output<typeof HouseNameKey> | null;
   nameNumber: number | null;
@@ -301,7 +311,7 @@ async function batchUpdateHouseDevices(tx: Tx, rows: readonly DeviceUpdateRow[],
     const values = sql.join(
       chunk.map(
         (r) =>
-          sql`(${r.id}::text, ${r.externalId}::text, ${r.deviceExternalId}::text, ${r.entityId}::text, ${r.name}::text, ${r.nameKey}::text, ${r.nameNumber}::integer, ${r.deviceClass}::text, ${r.unregistered}::boolean, ${r.ambiguous}::boolean)`,
+          sql`(${r.id}::text, ${r.externalId}::text, ${r.deviceExternalId}::text, ${r.entityId}::text, ${JSON.stringify(r.haIdentifiers)}::jsonb, ${JSON.stringify(r.haConnections)}::jsonb, ${r.haSerialNumber}::text, ${r.name}::text, ${r.nameKey}::text, ${r.nameNumber}::integer, ${r.deviceClass}::text, ${r.unregistered}::boolean, ${r.ambiguous}::boolean)`,
       ),
       sql`, `,
     );
@@ -311,6 +321,9 @@ async function batchUpdateHouseDevices(tx: Tx, rows: readonly DeviceUpdateRow[],
         external_id = v.external_id,
         device_external_id = v.device_external_id,
         entity_id = v.entity_id,
+        ha_identifiers = v.ha_identifiers,
+        ha_connections = v.ha_connections,
+        ha_serial_number = v.ha_serial_number,
         name = v.name,
         name_key = v.name_key,
         name_number = v.name_number,
@@ -320,7 +333,7 @@ async function batchUpdateHouseDevices(tx: Tx, rows: readonly DeviceUpdateRow[],
         missing_since = NULL,
         gone_at = NULL,
         updated_at = ${nowIso}::timestamptz
-      FROM (VALUES ${values}) AS v(id, external_id, device_external_id, entity_id, name, name_key, name_number, device_class, unregistered, ambiguous)
+      FROM (VALUES ${values}) AS v(id, external_id, device_external_id, entity_id, ha_identifiers, ha_connections, ha_serial_number, name, name_key, name_number, device_class, unregistered, ambiguous)
       WHERE t.id = v.id
     `);
   });
@@ -407,11 +420,37 @@ export const houseSyncSource = defineCommand({
     const [house] = await tx.select().from(houses).where(eq(houses.id, src.houseId));
     if (!house) return { changed: false };
 
-    const [roomRows, existingDevices, allSourceCaps] = await Promise.all([
+    const [roomRows, existingDevices, allSourceCaps, hiddenBridgeRows] = await Promise.all([
       tx.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
       tx.select().from(houseDevices).where(eq(houseDevices.sourceId, src.id)),
       tx.select().from(houseCapabilities).where(eq(houseCapabilities.sourceId, src.id)),
+      src.engine === 'homeassistant'
+        ? tx
+            .select()
+            .from(houseBridgeHidden)
+            .where(and(eq(houseBridgeHidden.houseId, house.id), eq(houseBridgeHidden.haSourceId, src.id)))
+        : Promise.resolve([]),
     ]);
+
+    // The bridge keeps a moved device's entities; House leaves them out while the native device is the source. By entity
+    // id only: one Home Assistant device can be several House devices (one per area), and only the moved one goes.
+    let effectiveDiscovery = input.discovery as EngineDiscovery;
+    if (src.engine === 'homeassistant' && hiddenBridgeRows.length > 0) {
+      const hiddenEntityIds = new Set<string>();
+      for (const h of hiddenBridgeRows) if (h.haEntityId) hiddenEntityIds.add(h.haEntityId.toLowerCase());
+      const filteredDevices: DiscoveredDevice[] = [];
+      for (const dev of effectiveDiscovery.devices) {
+        if (dev.entityId && hiddenEntityIds.has(dev.entityId.toLowerCase())) continue;
+        const keptCaps = dev.capabilities.filter(
+          (c) => !c.entityId || !hiddenEntityIds.has(c.entityId.toLowerCase()),
+        );
+        if (keptCaps.length === 0) continue;
+        filteredDevices.push(
+          keptCaps.length === dev.capabilities.length ? dev : { ...dev, capabilities: keptCaps },
+        );
+      }
+      effectiveDiscovery = { ...effectiveDiscovery, devices: filteredDevices };
+    }
 
     const roomById = new Map(roomRows.map((r) => [r.id, r]));
     const roomByAreaId = new Map<string, { id: string; name: string }>();
@@ -427,7 +466,7 @@ export const houseSyncSource = defineCommand({
       existingDevices,
       existingCapabilities: allSourceCaps,
       knownAreaIds,
-      discovery: input.discovery as EngineDiscovery,
+      discovery: effectiveDiscovery,
       now: ctx.now,
     });
 
@@ -460,18 +499,32 @@ export const houseSyncSource = defineCommand({
       const nextNameKey = existing.ownerSetName ? null : (discovered.nameKey ?? null);
       const nextNameNumber = existing.ownerSetName ? null : (discovered.nameNumber ?? null);
 
+      // Only the Home Assistant bridge knows a device's registry identifiers; a device moved onto another source keeps
+      // the ones it had, so the inventory and a later match can still name the physical device.
+      const fromHa = src.engine === 'homeassistant';
+      const nextDeviceExternalId = discovered.deviceExternalId;
+      const nextEntityId = discovered.entityId;
+      const nextHaIdentifiers = fromHa ? (discovered.haIdentifiers ?? []) : (existing.haIdentifiers ?? []);
+      const nextHaConnections = fromHa ? (discovered.haConnections ?? []) : (existing.haConnections ?? []);
+      const nextHaSerialNumber = fromHa
+        ? (discovered.haSerialNumber ?? null)
+        : (existing.haSerialNumber ?? null);
+
       if (
         existing.externalId !== nextDevExternalId ||
-        existing.deviceExternalId !== discovered.deviceExternalId ||
+        existing.deviceExternalId !== nextDeviceExternalId ||
         existing.missingSince !== null ||
         existing.goneAt !== null ||
         existing.ambiguous !== nextDevAmbiguous ||
         existing.unregistered !== discovered.unregistered ||
-        existing.entityId !== discovered.entityId ||
+        existing.entityId !== nextEntityId ||
         existing.name !== nextName ||
         (existing.nameKey ?? null) !== nextNameKey ||
         (existing.nameNumber ?? null) !== nextNameNumber ||
-        existing.deviceClass !== nextDeviceClass
+        existing.deviceClass !== nextDeviceClass ||
+        canonicalJson(existing.haIdentifiers ?? []) !== canonicalJson(nextHaIdentifiers) ||
+        canonicalJson(existing.haConnections ?? []) !== canonicalJson(nextHaConnections) ||
+        (existing.haSerialNumber ?? null) !== nextHaSerialNumber
       ) {
         if (existing.externalId !== nextDevExternalId) {
           claimedDeviceExts.add(nextDevExternalId);
@@ -479,8 +532,11 @@ export const houseSyncSource = defineCommand({
         changedDeviceUpdates.push({
           id: existing.id,
           externalId: nextDevExternalId,
-          deviceExternalId: discovered.deviceExternalId,
-          entityId: discovered.entityId,
+          deviceExternalId: nextDeviceExternalId,
+          entityId: nextEntityId,
+          haIdentifiers: nextHaIdentifiers,
+          haConnections: nextHaConnections,
+          haSerialNumber: nextHaSerialNumber,
           name: nextName,
           nameKey: nextNameKey,
           nameNumber: nextNameNumber,
@@ -531,6 +587,9 @@ export const houseSyncSource = defineCommand({
         externalId: dev.externalId,
         deviceExternalId: dev.deviceExternalId,
         entityId: dev.entityId,
+        haIdentifiers: dev.haIdentifiers ?? [],
+        haConnections: dev.haConnections ?? [],
+        haSerialNumber: dev.haSerialNumber ?? null,
         unregistered: dev.unregistered,
         ambiguous: dev.ambiguous,
         missingSince: null,

@@ -356,42 +356,79 @@ export const houseInventoryDecisions = pgTable(
   ],
 );
 
+/** A house capability row as it was before a switch, saved so Move back puts it back exactly. */
+export interface HouseMoveCapabilitySnapshot {
+  id: string;
+  sourceId: string;
+  kind: HouseCapabilityKind;
+  name: string;
+  externalId: string;
+  deviceExternalId: string | null;
+  entityId: string | null;
+  originHaEntityId: string | null;
+  unregistered: boolean;
+  ambiguous: boolean;
+  readOnly: boolean;
+  meta: HouseCapabilityMeta;
+  pairedContactId: string | null;
+  position: number;
+  missingSince: string | null;
+  createdAt: string;
+}
+
+/** A house device row as it was before a switch (with its capabilities), saved so Move back puts it back exactly. */
+export interface HouseMoveDeviceSnapshot {
+  deviceId: string;
+  sourceId: string;
+  engine: HouseEngineKind;
+  externalId: string;
+  deviceExternalId: string | null;
+  entityId: string | null;
+  name: string;
+  nameKey: HouseNameKey | null;
+  nameNumber: number | null;
+  ownerSetName: boolean;
+  deviceClass: HouseDeviceClass;
+  ownerSetClass: boolean;
+  unregistered: boolean;
+  ambiguous: boolean;
+  missingSince: string | null;
+  originHaSourceId: string | null;
+  originHaDeviceId: string | null;
+  originHaExternalId: string | null;
+  originHaEntityIds: string[];
+  capabilities: HouseMoveCapabilitySnapshot[];
+  /** Capabilities the native device brought that Home Assistant didn't have: removed on Move back. */
+  addedCapabilityIds: string[];
+}
+
 /** Pre-switch snapshot saved on `house_moves.rollback_snapshot` so Move back restores every row cleanly. */
 export interface HouseMoveRollbackSnapshot {
-  devices: {
-    deviceId: string;
-    sourceId: string;
-    engine: HouseEngineKind;
-    externalId: string;
-    deviceExternalId: string | null;
-    entityId: string | null;
-    originHaSourceId: string | null;
-    originHaDeviceId: string | null;
-    originHaExternalId: string | null;
-    originHaEntityIds: string[];
-    capabilities: {
-      id: string;
-      sourceId: string;
-      kind: HouseCapabilityKind;
-      name: string;
-      externalId: string;
-      deviceExternalId: string | null;
-      entityId: string | null;
-      originHaEntityId: string | null;
-      unregistered: boolean;
-      ambiguous: boolean;
-      readOnly: boolean;
-      meta: HouseCapabilityMeta;
-      pairedContactId: string | null;
-      position: number;
-    }[];
-    addedNativeCapabilityIds: string[];
-  }[];
+  devices: HouseMoveDeviceSnapshot[];
+  /**
+   * Devices the native integration had already added to House on their own, folded into the moved device by the switch:
+   * put back as they were on Move back (with their own room, name and tiles).
+   */
+  absorbed: (Omit<HouseMoveDeviceSnapshot, 'addedCapabilityIds' | 'deviceId'> & {
+    id: string;
+    placement: HouseDevicePlacement;
+    roomId: string | null;
+    position: number;
+    hidden: boolean;
+    climateLimits: HouseClimateLimits | null;
+    haIdentifiers: [string, string][];
+    haConnections: [string, string][];
+    haSerialNumber: string | null;
+    createdAt: string;
+  })[];
   automations: {
     automationId: string;
+    /** The live version before the switch, and the one the switch published (null: the live one wasn't rewritten). */
     previousVersion: number | null;
     rewrittenVersion: number | null;
+    /** The draft before the switch, and the hash of the one the switch wrote (null: the draft wasn't rewritten). */
     previousDraft: Record<string, unknown> | null;
+    rewrittenDraftHash: string | null;
   }[];
 }
 

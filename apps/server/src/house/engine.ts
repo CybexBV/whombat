@@ -59,6 +59,10 @@ export interface DiscoveredDevice {
   externalAreaId: string | null;
   /** Default placement hint when newly discovered (Victron defaults to `technical`; HA uses area or `unplaced`). */
   defaultPlacement: 'room' | 'technical' | 'unplaced';
+  /** Home Assistant device registry identifiers/connections/serial captured for strict move matching. */
+  haIdentifiers?: [string, string][];
+  haConnections?: [string, string][];
+  haSerialNumber?: string | null;
   capabilities: DiscoveredCapability[];
 }
 
