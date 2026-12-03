@@ -79,3 +79,31 @@ export function houseRefusal(error: unknown): HouseRefusal | null {
 export function isHouseStaleRefusal(error: unknown): boolean {
   return houseRefusal(error)?.code === 'stale';
 }
+
+const HOUSE_SOURCE_CATALOG_IDS: ReadonlySet<string> = new Set(['homeassistant', 'victron', 'unifi_protect']);
+
+/** True when a connection's catalog kind can feed House (Home Assistant, Victron or Protect). */
+export function isHouseSourceCatalogId(catalogId: string | null | undefined): boolean {
+  return typeof catalogId === 'string' && HOUSE_SOURCE_CATALOG_IDS.has(catalogId);
+}
+
+/**
+ * True for Home Assistant connection page panels (Controls, Home now, Rooms) that move into House once a
+ * house exists (identified structurally by kind/id, never by translated titles).
+ */
+export function isHaHouseReplacedPanel(panel: { kind: string; id: string }): boolean {
+  return panel.kind === 'controls' || panel.id === 'home-now' || panel.id === 'rooms';
+}
+
+/** Filters Controls, Home now, and Rooms out of Home Assistant's panels once a house exists. */
+export function filterHaHousePanels<T extends { kind: string; id: string }>(
+  panels: readonly T[],
+): { panels: T[]; replaced: boolean } {
+  const kept: T[] = [];
+  let replaced = false;
+  for (const p of panels) {
+    if (isHaHouseReplacedPanel(p)) replaced = true;
+    else kept.push(p);
+  }
+  return { panels: kept, replaced };
+}

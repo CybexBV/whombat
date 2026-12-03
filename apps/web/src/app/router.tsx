@@ -206,6 +206,14 @@ const FinanceFilesScreen = lazyRouteComponent(
   'FinanceFilesScreen',
 );
 const FinanceScreen = lazyRouteComponent(() => import('../features/finance/FinanceScreen'), 'FinanceScreen');
+const HousePageScreen = lazyRouteComponent(
+  () => import('../features/house/HousePageScreen'),
+  'HousePageScreen',
+);
+const HouseSetupScreen = lazyRouteComponent(
+  () => import('../features/house/HouseSetupScreen'),
+  'HouseSetupScreen',
+);
 const AutomationsScreen = lazyRouteComponent(
   () => import('../features/automations/AutomationsScreen'),
   'AutomationsScreen',
@@ -1321,6 +1329,31 @@ const financeDossierRoute = createRoute({
   }),
 });
 
+const houseRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'house',
+  validateSearch: (raw: Record<string, unknown>): { room?: string; sheet?: 'settings' | 'tech' | 'pick' } => {
+    const room = typeof raw.room === 'string' && raw.room.trim() ? raw.room : undefined;
+    const sheet =
+      raw.sheet === 'settings' || raw.sheet === 'tech' || raw.sheet === 'pick' ? raw.sheet : undefined;
+    return { ...(room ? { room } : {}), ...(sheet ? { sheet } : {}) };
+  },
+  component: withScreens([HousePageScreen], function HouseRoute() {
+    const burrow = useOpenBurrow();
+    const search = houseRoute.useSearch();
+    return <HousePageScreen burrow={burrow} initialRoom={search.room} initialSheet={search.sheet} />;
+  }),
+});
+
+const houseSetupRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'house/setup',
+  component: withScreens([HouseSetupScreen], function HouseSetupRoute() {
+    const burrow = useOpenBurrow();
+    return <HouseSetupScreen burrow={burrow} />;
+  }),
+});
+
 // Reports to the Whombat Team (Whombat team-reports.md): the list, a new report, one report.
 const teamReportsRoute = createRoute({
   getParentRoute: () => burrowRoute,
@@ -1410,6 +1443,8 @@ export const routeTree = rootRoute.addChildren([
     financeRoute,
     financeTabRoute,
     financeDossierRoute,
+    houseRoute,
+    houseSetupRoute,
     vaultRoute,
     filesRoute,
     filesDmRoute,

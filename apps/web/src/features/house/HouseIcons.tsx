@@ -1,0 +1,77 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Bath,
+  Bed,
+  Car,
+  ChefHat,
+  DoorClosed,
+  Droplets,
+  Fence,
+  Film,
+  Flame,
+  Gamepad2,
+  Home,
+  Lamp,
+  Lightbulb,
+  type LucideIcon,
+  Plus,
+  Settings,
+  SlidersHorizontal,
+  Sofa,
+  Thermometer,
+  Trees,
+  X,
+} from 'lucide-react';
+
+const ROOM_ICONS: Record<string, LucideIcon> = {
+  chef: ChefHat,
+  kitchen: ChefHat,
+  sofa: Sofa,
+  living: Sofa,
+  door: DoorClosed,
+  entry: DoorClosed,
+  drop: Droplets,
+  water: Droplets,
+  wash: Droplets,
+  film: Film,
+  tv: Film,
+  desk: Lamp,
+  office: Lamp,
+  attic: Home,
+  bed: Bed,
+  bath: Bath,
+  game: Gamepad2,
+  tree: Trees,
+  cabin: Trees,
+  car: Car,
+  garage: Car,
+  gate: Fence,
+  flame: Flame,
+  tech: Flame,
+  bulb: Lightbulb,
+  therm: Thermometer,
+  sliders: SlidersHorizontal,
+  home: Home,
+};
+
+export function HouseGlyph({ name, size = 20 }: { name?: string | null; size?: number }) {
+  const Icon = (name ? ROOM_ICONS[name] : undefined) ?? Home;
+  return <Icon size={size} strokeWidth={1.8} aria-hidden="true" />;
+}
+
+export function DoorGlyph({ doorKind, size = 20 }: { doorKind: string; size?: number }) {
+  const Icon = doorKind === 'pulse' ? Fence : doorKind === 'cover' ? Car : DoorClosed;
+  return <Icon size={size} strokeWidth={1.8} aria-hidden="true" />;
+}
+
+export {
+  AlertTriangle as WarnGlyph,
+  ArrowLeft as BackGlyph,
+  Flame as TechGlyph,
+  Home as HomeGlyph,
+  Lightbulb as BulbGlyph,
+  Plus as PlusGlyph,
+  Settings as GearGlyph,
+  X as CloseGlyph,
+};

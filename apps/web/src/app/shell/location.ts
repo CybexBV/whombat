@@ -17,6 +17,8 @@ export type ShellLocation =
   | { kind: 'automations' }
   /** Finance (`/finance`, its tabs and a document's dossier below them; Whombat finance.md). */
   | { kind: 'finance' }
+  /** House (`/house`, `/house/setup`). */
+  | { kind: 'house' }
   /** The Vault (`/vault`, AP-671). */
   | { kind: 'vault' }
   /** Files (`/files`, `/files/pr/12`, … AP-773, AP-774). */
@@ -66,6 +68,7 @@ export function parseShellLocation(pathname: string, search?: Record<string, unk
   if (section === 'files') return !id || (extra && !more) ? { kind: 'files' } : { kind: 'other' };
   // A document's dossier (`/finance/documents/<id>`) keeps Finance's row selected.
   if (section === 'finance') return { kind: 'finance' };
+  if (section === 'house') return { kind: 'house' };
   if (extra) return { kind: 'other' };
   if (section === 'channels') return { kind: 'channel', id: id || null };
   switch (section) {

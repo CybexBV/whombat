@@ -14,12 +14,10 @@ import {
 import {
   type AnyEndpoint,
   api,
-  type HouseActionResult,
-  type HouseDeviceDetail,
   type HouseDevicesFilter,
   type HouseDevicesPageResponse,
-  type HouseRoomDetail,
 } from '@whombat/core/contracts';
+import type { HouseActionResult, HouseDeviceDetail, HouseRoomDetail } from '@whombat/core/domain';
 import { HOUSE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CallInput, CommitResult, ResponseData } from '../http/types';

@@ -81,12 +81,12 @@ export function useHouseStatus(burrow: string | null | undefined) {
     }
   }, [burrow, query.data]);
 
-  const status = query.data ?? initial;
+  const houseStatus = query.data ?? initial;
   return {
-    available,
-    shown: houseShown({ protocol, owner, exists: status?.exists }),
-    exists: status?.exists === true,
-    status,
     ...query,
+    available,
+    shown: houseShown({ protocol, owner, exists: houseStatus?.exists }),
+    exists: houseStatus?.exists === true,
+    houseStatus,
   };
 }

@@ -11,7 +11,8 @@ async function call(
 ): Promise<{ status: number; body: unknown }> {
   const res = await world.handle(new Request(`${BASE}${path}`, init));
   expect(res, `${init?.method ?? 'GET'} ${path}`).not.toBeNull();
-  return { status: res!.status, body: await res!.json() };
+  if (!res) throw new Error(`missing response for ${path}`);
+  return { status: res.status, body: await res.json() };
 }
 
 describe('createHouseFixtureWorld', () => {

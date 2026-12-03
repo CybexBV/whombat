@@ -9,7 +9,7 @@ import { createClient } from '../http/client';
 import { ApiError } from '../http/errors';
 import { endpointKey } from '../query/keys';
 import { WhombatClientProvider } from '../react/context';
-import type { ApplianceSession, SessionState } from '../session/types';
+import type { ApplianceSession, ConnectionState } from '../session/types';
 import {
   formatHouseCause,
   formatHouseDoorAction,
@@ -236,24 +236,30 @@ function makeFakeSession(
   minor: number,
   onCall: (op: string, input: unknown) => Promise<unknown>,
 ): ApplianceSession {
-  const openState: SessionState = {
+  const openState: ConnectionState = {
     status: 'open',
     info: {
-      applianceId: 'app_1',
-      applianceName: 'Thuis',
+      appliance: { id: 'app_1', name: 'Thuis' },
       protocol: { major: 5, minor },
-      enrolled: true,
-      via: 'direct',
-      directUrl: null,
+      capabilities: [],
+      account: { id: 'acc_1', name: 'Sam', principals: [{ burrowId: 'bur_1', principalId: 'prn_1' }] },
+      endpointId: 'ep_1',
+      authzGeneration: 1,
+      clearCache: false,
+      channel: 'app',
+      direct: null,
+      edition: 'commercial',
     },
   };
   return {
     state: () => openState,
     onState: () => () => {},
-    onEvent: () => () => {},
-    onSnapshotRequired: () => () => {},
+    onNotice: () => () => {},
     connect: () => {},
+    reconnectNow: () => {},
     close: () => {},
+    supports: () => false,
+    status: async () => ({ state: 'unknown' }),
     call: (async (op: string | { id: string }, input: unknown) => {
       const opName = typeof op === 'string' ? op : op.id;
       const body = await onCall(opName, input);
@@ -261,16 +267,17 @@ function makeFakeSession(
     }) as unknown as ApplianceSession['call'],
     invoke: (async (op: string, input: unknown) => {
       const result = await onCall(op, input);
-      return { ok: true, result };
+      return { status: 200, body: result };
     }) as unknown as ApplianceSession['invoke'],
-    subscribe: async () => ({ cursor: 'c0', denied: [] }),
-    unsubscribe: () => {},
+    subscribe: () => ({ setTopics: () => {}, close: () => {} }),
     openResource: async () => {
       throw new Error('unused');
     },
     upload: async () => {
       throw new Error('unused');
     },
+    openCollab: () => null,
+    openConsole: () => null,
   };
 }
 
@@ -297,10 +304,25 @@ describe('@whombat/client/house React hooks', () => {
       if (op === 'house.status') return statusPromise;
       throw new Error(`unexpected op ${op}`);
     });
-    const client = createClient({ baseUrl: 'http://localhost', session });
+    const client = createClient({ session });
     qc.setQueryData(endpointKey(api.me.get, {}), {
-      account: { id: 'acc_1', email: 'sam@example.com', name: 'Sam' },
-      memberships: [{ burrowId: 'bur_1', burrowSlug: 'thuis', role: 'owner', access: null }],
+      account: {
+        id: 'acc_1',
+        email: 'sam@example.com',
+        name: 'Sam',
+        title: '',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+      memberships: [
+        {
+          burrowId: 'bur_1',
+          burrowSlug: 'thuis',
+          burrowName: 'Thuis',
+          principalId: 'prn_1',
+          role: 'owner',
+        },
+      ],
+      preferences: { theme: 'system', timeZone: null },
     });
 
     rememberHouseStatus('thuis', {
@@ -369,7 +391,7 @@ describe('@whombat/client/house React hooks', () => {
       }
       throw new Error(`unexpected ${op}`);
     });
-    const client = createClient({ baseUrl: 'http://localhost', session });
+    const client = createClient({ session });
     const wrapper = ({ children }: { children: ReactNode }) => (
       <WhombatClientProvider client={client} queryClient={qc}>
         {children}
@@ -431,7 +453,7 @@ describe('@whombat/client/house React hooks', () => {
       }
       throw new Error(`unexpected ${op}`);
     });
-    const client = createClient({ baseUrl: 'http://localhost', session });
+    const client = createClient({ session });
     const wrapper = ({ children }: { children: ReactNode }) => (
       <WhombatClientProvider client={client} queryClient={qc}>
         {children}

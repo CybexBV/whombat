@@ -44,6 +44,8 @@ import {
   withoutHoldLine,
 } from '@whombat/client';
 import { commitOutcomeText, hostErrorInfo, parseDashboardRange } from '@whombat/client/hosts';
+import { filterHaHousePanels, isHouseSourceCatalogId } from '@whombat/client/house';
+import { useHouseStatus } from '@whombat/client/house/status';
 import { queryKeys } from '@whombat/client/query';
 import {
   type ThingButtons,
@@ -86,6 +88,7 @@ import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useOverviewWords } from '../../../i18n/words';
 import { ReadNote } from '../../home/ReadState';
+import { HouseConnectionBanner } from '../../house/HouseConnectionCard';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import { AskButton, AskPane, isAskOpen } from '../AskPane';
 import { ThingButtonQuestion } from '../dashboard/Buttons';
@@ -134,6 +137,7 @@ export interface ThingPageScreenProps {
 export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
   const OVERVIEW_WORDS = useOverviewWords();
   const { t, tag: uiLocale } = useWebI18n();
+  const house = useHouseStatus(burrow);
   const { timeZone } = useBurrowContext(burrow);
   const now = useNow(60_000);
   const [search, set] = useThingSearch();
@@ -291,9 +295,23 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
     const summary = tab === tabs[0]?.key;
     // The hold's heads-up line is for an app that doesn't draw the line under the head.
     const hold = keeps ? holdView(page) : null;
-    const panels = (serverTab(page, tab)?.panels ?? []).map((p) =>
+    const rawPanels = (serverTab(page, tab)?.panels ?? []).map((p) =>
       hold && p.kind === 'notices' ? { ...p, items: [...withoutHoldLine(p.items, page)] } : p,
     );
+    const haInHouse =
+      summary && page.kind === 'connection' && page.catalogId === 'homeassistant' && house.shown;
+    const filtered = haInHouse ? filterHaHousePanels(rawPanels) : { panels: rawPanels, replaced: false };
+    const panels = filtered.panels;
+    const houseBannerMode: 'in-house' | 'setup' | null =
+      haInHouse && filtered.replaced
+        ? 'in-house'
+        : summary &&
+            page.kind === 'connection' &&
+            house.available &&
+            !house.exists &&
+            isHouseSourceCatalogId(page.catalogId)
+          ? 'setup'
+          : null;
     body = (
       <>
         <Head
@@ -372,6 +390,7 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
               {summary && page.research ? (
                 <LookCard burrow={burrow} page={page} onAsk={() => ctx.onAsk()} />
               ) : null}
+              {houseBannerMode ? <HouseConnectionBanner mode={houseBannerMode} /> : null}
               <Dashboard panels={panels} ctx={ctx} />
               {/* A NAS that keeps this Whombat's backups (backup-places.md AP-6710). */}
               {summary && page.catalogId && placeKindOfCatalog(page.catalogId) ? (

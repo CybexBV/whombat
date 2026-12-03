@@ -133,7 +133,7 @@ describe('realtime over session subscriptions', () => {
       params: { burrow: 'bur_hq' },
       query: { filter: 'all' },
     });
-    qc.setQueryData(settingsKey, { houseId: 'hse_1' });
+    qc.setQueryData(settingsKey, { houseId: 'hse_1' } as never);
     qc.setQueryData(devicesKey, { devices: [], nextCursor: null, total: 0 });
     const makeOverview = () => ({
       houseId: 'hse_1',
