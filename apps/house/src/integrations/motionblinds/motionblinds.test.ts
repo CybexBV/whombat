@@ -260,6 +260,106 @@ describe('motionblinds discovery', () => {
     expect(transport.openMulticastSockets.size).toBe(0);
   });
 
+  it('omits MACs claimed by two addresses during discovery and prefers GetDeviceListAck over Heartbeat for the same address', async () => {
+    const transport = new FakeUdpTransport();
+    const realGw = buildSampleGateway('192.0.2.50', '02005e000010');
+    const safeGw = new FakeMotionGateway({
+      host: '192.0.2.88',
+      mac: '02005e000030',
+      deviceType: MOTION_DEVICE_TYPE.WifiBridge,
+      key: KEY_A,
+      token: TOKEN_2,
+      blinds: [],
+    });
+    const upgradeGw = new FakeMotionGateway({
+      host: '192.0.2.60',
+      mac: '02005e000040',
+      deviceType: MOTION_DEVICE_TYPE.WifiCurtain,
+      key: KEY_A,
+      token: TOKEN_2,
+      includeSelfInList: false,
+      blinds: [],
+    });
+    // Delay upgradeGw's GetDeviceListAck so a Heartbeat with a stale/bridge deviceType arrives first from the same IP.
+    upgradeGw.dropDeviceList = true;
+    transport.addGateway(realGw);
+    transport.addGateway(safeGw);
+    transport.addGateway(upgradeGw);
+
+    const integ = createMotionBlindsIntegration({
+      transport,
+      discoveryWaitMs: 1000,
+      discoveryRepeatMs: 400,
+    });
+    const ctx = fakeContext();
+    const promise = must(integ.discover)(ctx);
+    await flushMicrotasks();
+
+    // 1. Conflicting MAC (02005e000010): realGw answered from 192.0.2.50; attacker spoofs Heartbeat from 198.51.100.99.
+    transport.pushMulticast(realGw.makeHeartbeat(), '198.51.100.99');
+    // Even if realGw answers again afterwards, a conflicted MAC stays omitted.
+    transport.pushMulticast(realGw.makeHeartbeat(), '192.0.2.50');
+
+    // 2. Reverse order conflict (02005e000050): attacker Heartbeat arrives first, then another address sends GetDeviceListAck.
+    transport.pushMulticast(
+      JSON.stringify({
+        msgType: 'Heartbeat',
+        mac: '02005e000050',
+        deviceType: MOTION_DEVICE_TYPE.WifiBridge,
+        token: TOKEN_1,
+      }),
+      '198.51.100.77',
+    );
+    transport.pushMulticast(
+      JSON.stringify({
+        msgType: 'GetDeviceListAck',
+        mac: '02005e000050',
+        deviceType: MOTION_DEVICE_TYPE.WifiBridge,
+        token: TOKEN_2,
+        data: [],
+      }),
+      '192.0.2.77',
+    );
+
+    // 3. Same address (192.0.2.60): Heartbeat arrives first claiming WifiBridgeLegacy, then GetDeviceListAck arrives
+    //    from the same IP claiming WifiCurtain -> GetDeviceListAck MUST win over Heartbeat!
+    transport.pushMulticast(
+      JSON.stringify({
+        msgType: 'Heartbeat',
+        mac: '02005e000040',
+        deviceType: MOTION_DEVICE_TYPE.WifiBridgeLegacy,
+        token: TOKEN_1,
+      }),
+      '192.0.2.60',
+    );
+    upgradeGw.dropDeviceList = false;
+
+    ctx.advance(1000); // fires repeat probe at 400 ms -> upgradeGw replies GetDeviceListAck
+    const found = await promise;
+
+    // Both conflicting MACs (02005e000010 and 02005e000050) are omitted; safeGw and upgradeGw (from GetDeviceListAck) remain.
+    expect(found).toEqual([
+      {
+        integration: 'motionblinds',
+        key: '02005e000030',
+        name: 'Motion Blinds (0030)',
+        model: 'Wi-Fi Bridge',
+        host: '192.0.2.88',
+        port: 32100,
+        alreadySetUp: false,
+      },
+      {
+        integration: 'motionblinds',
+        key: '02005e000040',
+        name: 'Wi-Fi Curtain Motor (0040)',
+        model: 'Wi-Fi Curtain Motor',
+        host: '192.0.2.60',
+        port: 32100,
+        alreadySetUp: false,
+      },
+    ]);
+  });
+
   it('closes the 32101 discovery socket immediately when ctx.signal aborts', async () => {
     const transport = new FakeUdpTransport();
     const integ = createMotionBlindsIntegration({
@@ -309,7 +409,7 @@ describe('motionblinds setup', () => {
           key: 'key',
           kind: 'secret',
           labelKey: 'motionblinds.field.key',
-          hintKey: 'motionblinds.field.key_hint',
+          hintKey: 'motionblinds.field.key_hint_discovered',
           optional: false,
         },
       ],
@@ -1199,7 +1299,7 @@ describe('motionblinds running instance', () => {
     await shortClient.close();
   });
 
-  it('rejects spoofed Heartbeats/Reports, verifies DHCP IP changes with GetDeviceList, rate-limits switches, and preserves hostname configs', async () => {
+  it('never moves host on spoofed Heartbeats even when the real gateway drops replies, ignores foreign Reports, and reports health(false) cleanly', async () => {
     const transport = new FakeUdpTransport();
     const gw = buildSampleGateway('192.0.2.50', '02005e000010');
     transport.addGateway(gw);
@@ -1207,36 +1307,38 @@ describe('motionblinds running instance', () => {
     const integ = createMotionBlindsIntegration({
       transport,
       instance: {
-        requestTimeoutMs: 250,
+        requestTimeoutMs: 200,
         readRetryDelayMs: 50,
-        hostSwitchCooldownMs: 300_000, // 5 minutes
+        healthCheckIntervalMs: 5000,
+        heartbeatTimeoutMs: 15000,
+        reconnectBaseMs: 5000,
       },
     });
     const ctx = fakeContext();
     const events = recordEvents();
     const inst = await integ.start(ctx, makeConfig({ host: '192.0.2.50' }), events);
 
-    // 1. Spoofed Heartbeat from attacker IP with matching MAC & attacker-chosen token while 192.0.2.50 still answers:
-    //    MUST NOT switch host, MUST NOT adopt spoofed token, MUST NOT emit events.config, MUST NOT send AccessToken to attacker!
+    // Attacker on 198.51.100.99 claims the exact gateway MAC and answers GetDeviceList too.
     const attackerToken = 'ATTACKER_TOKEN01';
-    transport.pushMulticast(gw.makeHeartbeat({ token: attackerToken }), '198.51.100.99');
-    await flushMicrotasks();
-
-    expect(events.configs).toEqual([]);
-    const actAfterSpoof = await inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
+    const attackerGw = new FakeMotionGateway({
+      host: '198.51.100.99',
+      mac: '02005e000010',
+      key: KEY_A,
+      token: attackerToken,
+      blinds: [],
     });
-    expect(actAfterSpoof).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    expect(transport.sent.some((s) => s.address === '198.51.100.99')).toBe(false);
-    const lastWriteAfterSpoof = transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').at(-1);
-    expect(lastWriteAfterSpoof?.address).toBe('192.0.2.50');
-    expect(lastWriteAfterSpoof?.parsed?.AccessToken).toBe(computeAccessToken(TOKEN_1, KEY_A));
+    transport.addGateway(attackerGw);
 
-    // 2. Spoofed Report from a non-active IP is ignored completely.
-    const posBeforeSpoofReport = inst.stateOf('02005e0000100001', CAP_COVER)?.position;
+    // 1. Real gateway drops replies while attacker floods spoofed Heartbeats & Reports from 198.51.100.99:
+    //    MUST NOT probe 198.51.100.99, MUST NOT trigger a probe storm on 192.0.2.50, MUST NOT move host,
+    //    MUST NOT adopt attackerToken, and MUST NEVER send an AccessToken anywhere else!
+    gw.online = false;
+    const sentBeforeFlood = transport.sent.length;
+    const posBeforeSpoof = inst.stateOf('02005e0000100001', CAP_COVER)?.position;
+
+    for (let i = 0; i < 10; i++) {
+      transport.pushMulticast(attackerGw.makeHeartbeat({ token: attackerToken }), '198.51.100.99');
+    }
     transport.pushMulticast(
       JSON.stringify({
         msgType: 'Report',
@@ -1246,89 +1348,61 @@ describe('motionblinds running instance', () => {
       }),
       '198.51.100.99',
     );
-    expect(inst.stateOf('02005e0000100001', CAP_COVER)?.position).toBe(posBeforeSpoofReport);
-
-    // 3. Gateway leaves 192.0.2.50, but candidate 198.51.100.88 answers with a DIFFERENT MAC -> refused!
-    gw.host = '192.0.2.99';
-    const decoyGw = new FakeMotionGateway({
-      host: '198.51.100.88',
-      mac: '02005e00dead',
-      key: KEY_A,
-      token: 'DECOY_TOKEN_0001',
-      blinds: [],
-    });
-    transport.addGateway(decoyGw);
-    transport.pushMulticast(gw.makeHeartbeat({ token: 'DECOY_TOKEN_0001' }), '198.51.100.88');
-    await flushMicrotasks();
-    ctx.advance(300); // old 192.0.2.50 probe times out -> probes 198.51.100.88 -> MAC mismatch!
-    await flushMicrotasks();
-    expect(events.configs).toEqual([]);
-
-    // 4. Real DHCP move to 192.0.2.99: old IP fails GetDeviceList AND 192.0.2.99 confirms same MAC with TOKEN_2.
-    //    Even if the Heartbeat carried a stale/wrong token, token is taken from the verified GetDeviceListAck!
-    gw.token = TOKEN_2;
-    transport.pushMulticast(gw.makeHeartbeat({ token: 'STALE_HB_TOKEN01' }), '192.0.2.99');
-    await flushMicrotasks();
-    ctx.advance(300); // old 192.0.2.50 probe times out -> candidate 192.0.2.99 confirms!
     await flushMicrotasks();
 
-    expect(events.configs).toEqual([makeConfig({ host: '192.0.2.99' })]);
-    const actRes = await inst.act({
-      deviceKey: '02005e0000100001',
+    // Zero packets sent in response to the spoofed Heartbeat flood (no probe storm, nothing sent to attacker).
+    expect(transport.sent.length).toBe(sentBeforeFlood);
+    expect(transport.sent.some((s) => s.address === '198.51.100.99')).toBe(false);
+    expect(inst.stateOf('02005e0000100001', CAP_COVER)?.position).toBe(posBeforeSpoof);
+
+    // Even if an action runs while real gateway drops replies, it goes ONLY to 192.0.2.50 with TOKEN_1 (never to attacker).
+    const actionWhileDropped = inst.act({
+      deviceKey: '02005e0000100006',
       capabilityKey: CAP_COVER,
       kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
+      action: { kind: 'door', command: 'open' },
     });
-    expect(actRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    const writeAfterSwitch = transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').at(-1);
-    expect(writeAfterSwitch?.address).toBe('192.0.2.99');
-    expect(writeAfterSwitch?.parsed?.AccessToken).toBe(computeAccessToken(TOKEN_2, KEY_A));
+    await flushMicrotasks();
+    ctx.advance(250);
+    expect(await actionWhileDropped).toEqual({
+      outcome: 'not_confirmed',
+      errorCode: 'not_confirmed',
+      detail: null,
+    });
+    expect(transport.sent.some((s) => s.address === '198.51.100.99')).toBe(false);
+    const lastWrite = transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').at(-1);
+    expect(lastWrite?.address).toBe('192.0.2.50');
+    expect(lastWrite?.parsed?.AccessToken).toBe(computeAccessToken(TOKEN_1, KEY_A));
 
-    // 5. Rate-limit: a second DHCP move 60 s later (inside 5 min cooldown) is blocked; after 5 min it succeeds.
-    gw.host = '192.0.2.100';
-    ctx.advance(60_000);
-    transport.pushMulticast(gw.makeHeartbeat(), '192.0.2.100');
+    // When the real gateway stays gone (e.g. moved DHCP IP), watchdog reports health(false) cleanly so the user repairs it.
+    ctx.advance(15000);
     await flushMicrotasks();
-    ctx.advance(300);
-    await flushMicrotasks();
-    expect(events.configs).toHaveLength(1);
-
-    ctx.advance(250_000); // > 5 min since switch
-    await flushMicrotasks();
-    // Flush any in-flight health watchdog sync on the old dead IP, then deliver the new Heartbeat.
     for (let i = 0; i < 4; i++) {
-      ctx.advance(300);
+      ctx.advance(250);
       await flushMicrotasks();
     }
-    transport.pushMulticast(gw.makeHeartbeat(), '192.0.2.100');
-    await flushMicrotasks();
-    ctx.advance(300);
-    await flushMicrotasks();
-    expect(events.configs).toEqual([makeConfig({ host: '192.0.2.99' }), makeConfig({ host: '192.0.2.100' })]);
+    expect(events.healths).toEqual([true, false]);
+    expect(transport.sent.some((s) => s.address === '198.51.100.99')).toBe(false);
 
     await inst.stop();
 
-    // 6. Configured hostname stays a hostname: never rewritten to an IP and never emits events.config.
+    // 2. Configured hostname stays pinned to its hostname and accepts multicast only from its active resolved IP.
     const hostTransport = new FakeUdpTransport();
     const hostGw = buildSampleGateway('192.0.2.50', '02005e000010');
     hostTransport.addGateway(hostGw);
     hostTransport.hostAliases.set('motion-bridge.example.com', '192.0.2.50');
-    const hostEvents = recordEvents();
     const hostCtx = fakeContext();
     const hostInteg = createMotionBlindsIntegration({ transport: hostTransport });
     const hostInst = await hostInteg.start(
       hostCtx,
       makeConfig({ host: 'motion-bridge.example.com' }),
-      hostEvents,
+      recordEvents(),
     );
 
-    // Heartbeat from a different IP never rewrites a hostname config.
     hostTransport.pushMulticast(hostGw.makeHeartbeat({ token: attackerToken }), '198.51.100.99');
     await flushMicrotasks();
-    expect(hostEvents.configs).toEqual([]);
     expect(hostTransport.sent.some((s) => s.address === '198.51.100.99')).toBe(false);
 
-    // Heartbeat from the active resolved IP (192.0.2.50) IS trusted and updates token cleanly.
     hostGw.token = TOKEN_2;
     hostTransport.pushMulticast(hostGw.makeHeartbeat({ token: TOKEN_2 }), '192.0.2.50');
     await flushMicrotasks();
@@ -1344,6 +1418,241 @@ describe('motionblinds running instance', () => {
     expect(hostWrite?.parsed?.AccessToken).toBe(computeAccessToken(TOKEN_2, KEY_A));
 
     await hostInst.stop();
+  });
+
+  it('prevents an AccessToken retry of an in-flight Open from overtaking Stop pressed while Open is in flight or refreshing its token', async () => {
+    const transport = new FakeUdpTransport();
+    const gw = buildSampleGateway('192.0.2.50', '02005e000010');
+    transport.addGateway(gw);
+
+    const integ = createMotionBlindsIntegration({
+      transport,
+      instance: { requestTimeoutMs: 500, readRetryDelayMs: 50 },
+    });
+    const ctx = fakeContext();
+    const inst = await integ.start(ctx, makeConfig(), recordEvents());
+
+    // Case A: Open is in flight, gateway rotated token (will answer AccessToken error), Stop is pressed while Open is in flight.
+    gw.token = TOKEN_2;
+    const wireWrites: { op: unknown; tokenOk: boolean }[] = [];
+    const holdOpenReply: (() => void)[] = [];
+    let holdFirstWrite = true;
+
+    transport.customResponder = (req, deliver) => {
+      const msg = req.parsed;
+      if (msg?.msgType !== 'WriteDevice') return undefined;
+      const data = msg.data as Record<string, unknown>;
+      const expected = computeAccessToken(gw.token, KEY_A);
+      wireWrites.push({ op: data.operation, tokenOk: msg.AccessToken === expected });
+      if (holdFirstWrite) {
+        holdFirstWrite = false;
+        const replies = gw.handleRequest(msg);
+        holdOpenReply.push(() => {
+          for (const reply of replies) {
+            deliver({ payload: JSON.stringify(reply), address: gw.host, port: gw.port });
+          }
+        });
+        return [];
+      }
+      return undefined;
+    };
+
+    const openAct = inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'open' },
+    });
+    await flushMicrotasks(10);
+
+    // User presses Stop while Open (with stale TOKEN_1) is still in flight.
+    const stopAct = inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'stop' },
+    });
+    await flushMicrotasks(10);
+
+    // Gateway answers Open #1 with AccessToken error (token rotated to TOKEN_2).
+    must(holdOpenReply[0])();
+    const [openRes, stopRes] = await Promise.all([openAct, stopAct]);
+
+    expect(openRes).toEqual({ outcome: 'failed', errorCode: 'failed', detail: null });
+    expect(stopRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    // Gateway NEVER gets Open after Stop!
+    const lastStopIdx = wireWrites.map((w) => w.op).lastIndexOf(MOTION_OPERATION.Stop);
+    expect(lastStopIdx).toBeGreaterThanOrEqual(0);
+    expect(wireWrites.slice(lastStopIdx + 1).some((w) => w.op === MOTION_OPERATION.OpenUp)).toBe(false);
+    expect(wireWrites.filter((w) => w.op === MOTION_OPERATION.OpenUp)).toHaveLength(1);
+    expect(wireWrites.at(-1)).toEqual({ op: MOTION_OPERATION.Stop, tokenOk: true });
+
+    // Case B: Open #1 gets AccessToken error WITHOUT token in ack and starts GetDeviceList; Stop is pressed mid-refresh.
+    gw.token = 'A1B2C3D4E5F60718';
+    const wireWritesB: { op: unknown; tokenOk: boolean }[] = [];
+    let stripTokenOnFirstWrite = true;
+    let holdFirstRefresh = true;
+    const holdRefreshReply: (() => void)[] = [];
+
+    transport.customResponder = (req, deliver) => {
+      const msg = req.parsed;
+      if (!msg) return undefined;
+      if (msg.msgType === 'WriteDevice') {
+        const data = msg.data as Record<string, unknown>;
+        const expected = computeAccessToken(gw.token, KEY_A);
+        wireWritesB.push({ op: data.operation, tokenOk: msg.AccessToken === expected });
+        if (stripTokenOnFirstWrite) {
+          stripTokenOnFirstWrite = false;
+          // Return AccessToken error WITHOUT token field so Open must call GetDeviceList to refresh.
+          return [
+            JSON.stringify({
+              msgType: 'WriteDeviceAck',
+              mac: msg.mac,
+              deviceType: msg.deviceType,
+              msgID: msg.msgID,
+              actionResult: 'AccessToken error',
+            }),
+          ];
+        }
+        return undefined;
+      }
+      if (msg.msgType === 'GetDeviceList' && holdFirstRefresh) {
+        holdFirstRefresh = false;
+        const replies = gw.handleRequest(msg);
+        holdRefreshReply.push(() => {
+          for (const reply of replies) {
+            deliver({ payload: JSON.stringify(reply), address: gw.host, port: gw.port });
+          }
+        });
+        return [];
+      }
+      return undefined;
+    };
+
+    const openActB = inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'open' },
+    });
+    await flushMicrotasks(20); // Open #1 got AccessToken error and is now awaiting GetDeviceList
+
+    // Stop preempts Open's in-flight GetDeviceList, sends Stop, refreshes token, retries Stop -> succeeds!
+    const stopActB = inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'stop' },
+    });
+    await flushMicrotasks(20);
+    // Let any late held GetDeviceList reply finish too (Stop already preempted it).
+    holdRefreshReply[0]?.();
+
+    const [openResB, stopResB] = await Promise.all([openActB, stopActB]);
+    expect(openResB).toEqual({ outcome: 'failed', errorCode: 'failed', detail: null });
+    expect(stopResB).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(wireWritesB.filter((w) => w.op === MOTION_OPERATION.OpenUp)).toHaveLength(1);
+    expect(wireWritesB.at(-1)).toEqual({ op: MOTION_OPERATION.Stop, tokenOk: true });
+
+    await inst.stop();
+  });
+
+  it('always sends Stop once even when the gateway is marked down, and allows Stop to retry once on AccessToken error even on a gate', async () => {
+    const transport = new FakeUdpTransport();
+    const gw = buildSampleGateway('192.0.2.50', '02005e000010');
+    transport.addGateway(gw);
+
+    const integ = createMotionBlindsIntegration({
+      transport,
+      instance: {
+        requestTimeoutMs: 200,
+        readRetryDelayMs: 50,
+        healthCheckIntervalMs: 5000,
+        heartbeatTimeoutMs: 15000,
+        reconnectBaseMs: 60_000,
+      },
+    });
+    const ctx = fakeContext();
+    const events = recordEvents();
+    const inst = await integ.start(ctx, makeConfig(), events);
+
+    // Take gateway down so health becomes false.
+    gw.online = false;
+    ctx.advance(15000);
+    await flushMicrotasks();
+    for (let i = 0; i < 4; i++) {
+      ctx.advance(250);
+      await flushMicrotasks();
+    }
+    expect(events.healths).toEqual([true, false]);
+
+    // 1. Non-stop move while down is rejected immediately with not_answering and sends ZERO packets.
+    const sentBeforeDownMove = transport.sent.length;
+    expect(
+      await inst.act({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    ).toEqual({ outcome: 'failed', errorCode: 'not_answering', detail: null });
+    expect(transport.sent.length).toBe(sentBeforeDownMove);
+
+    // 2. Stop while down IS sent once and returns not_confirmed without a reply.
+    const writesBeforeDownStop = transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').length;
+    const stopWhileDown = inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'stop' },
+    });
+    await flushMicrotasks();
+    ctx.advance(250);
+    expect(await stopWhileDown).toEqual({
+      outcome: 'not_confirmed',
+      errorCode: 'not_confirmed',
+      detail: null,
+    });
+    expect(
+      transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').length - writesBeforeDownStop,
+    ).toBe(1);
+
+    // 3. If the gateway is actually reachable again while still marked down, Stop succeeds and restores health(true)!
+    gw.online = true;
+    const stopRecovers = await inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'stop' },
+    });
+    expect(stopRecovers).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(events.healths).toEqual([true, false, true]);
+
+    // 4. On RollerGate (type 7), Stop refused with AccessToken error retries ONCE with fresh token and succeeds,
+    //    whereas Close on the same RollerGate NEVER auto-retries!
+    gw.token = TOKEN_2;
+    const writesBeforeGateStop = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
+    const gateStop = await inst.act({
+      deviceKey: '02005e0000100006',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'door', command: 'stop' },
+    });
+    expect(gateStop).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(gw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBeforeGateStop).toBe(2);
+
+    gw.token = 'A1B2C3D4E5F60718';
+    const writesBeforeGateClose = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
+    const gateClose = await inst.act({
+      deviceKey: '02005e0000100006',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'door', command: 'close' },
+    });
+    expect(gateClose).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'AccessToken error' });
+    expect(gw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBeforeGateClose).toBe(1);
+
+    await inst.stop();
   });
 
   it('classifies 22000005 garage gates as garage doors and never auto-retries AccessToken error for 22000005 or unread blinds', async () => {
@@ -1382,7 +1691,8 @@ describe('motionblinds running instance', () => {
     expect(garageDev.capabilities[0]?.meta.deviceClass).toBe('garage');
     expect(garageDev.capabilities[0]?.meta.nameKey).toBe('garage_door');
 
-    // Rotate token so WriteDevice gets AccessToken error -> MUST NOT auto-retry (only 1 WriteDevice sent).
+    // Rotate token so WriteDevice gets AccessToken error -> Open MUST NOT auto-retry (only 1 WriteDevice sent),
+    // while Stop MAY retry once with a fresh token and succeed!
     garageGw.token = TOKEN_2;
     const writesBefore = garageGw.received.filter((m) => m.msgType === 'WriteDevice').length;
     const res = await inst.act({
@@ -1393,6 +1703,19 @@ describe('motionblinds running instance', () => {
     });
     expect(res).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'AccessToken error' });
     expect(garageGw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBefore).toBe(1);
+
+    garageGw.token = 'B1B2C3D4E5F60718';
+    const writesBeforeGarageStop = garageGw.received.filter((m) => m.msgType === 'WriteDevice').length;
+    const garageStop = await inst.act({
+      deviceKey: '02005e000075',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'door', command: 'stop' },
+    });
+    expect(garageStop).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(garageGw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBeforeGarageStop).toBe(
+      2,
+    );
     await inst.stop();
 
     // Unread blind (blindType === null) also NEVER auto-retries on AccessToken error.

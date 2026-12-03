@@ -525,14 +525,18 @@ describe('motionblinds mapping', () => {
       errorCode: 'unsupported',
     });
 
-    // TriangleBlind (57): bottom moves only while top is closed (0); top moves only while bottom is open (100); Stop always allowed.
+    // TriangleBlind (57):
+    // - Bottom close & bottom position require top closed (0); bottom open is ALWAYS allowed.
+    // - Top open & top position require bottom open (100); top close is ALWAYS allowed.
+    // - Stop is ALWAYS allowed on both rails.
+    // Specifically test top open (100) + bottom closed (0) so it never deadlocks!
     const triangle = createBlindRecord('02005e0000100057', MOTION_DEVICE_TYPE.BlindRf);
     applyBlindData(
       triangle,
       {
         type: BLIND_TYPE.TriangleBlind,
-        currentPosition_T: 60, // Whombat 40 (not closed)
-        currentPosition_B: 20, // Whombat 80 (not open)
+        currentPosition_T: 0, // Whombat 100 (top open)
+        currentPosition_B: 100, // Whombat 0 (bottom closed)
         wirelessMode: 1,
       },
       NOW,
@@ -541,12 +545,19 @@ describe('motionblinds mapping', () => {
       CAP_COVER_TOP,
       CAP_COVER_BOTTOM,
     ]);
-    // Both moves refused while other rail isn't in its required position.
+    // With top open (100) + bottom closed (0):
+    // Bottom open and top close are ALLOWED (unblock the blind); bottom close/pos and top open/pos are REFUSED.
+    expect(planBlindAction(triangle, CAP_COVER_BOTTOM, { kind: 'set_cover', command: 'open' }).ok).toBe(true);
+    expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'close' }).ok).toBe(true);
+    expect(planBlindAction(triangle, CAP_COVER_BOTTOM, { kind: 'set_cover', command: 'close' })).toEqual({
+      ok: false,
+      errorCode: 'out_of_range',
+    });
     expect(planBlindAction(triangle, CAP_COVER_BOTTOM, { kind: 'set_cover', position: 90 })).toEqual({
       ok: false,
       errorCode: 'out_of_range',
     });
-    expect(planBlindAction(triangle, CAP_COVER_BOTTOM, { kind: 'set_cover', command: 'open' })).toEqual({
+    expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'open' })).toEqual({
       ok: false,
       errorCode: 'out_of_range',
     });
@@ -554,20 +565,22 @@ describe('motionblinds mapping', () => {
       ok: false,
       errorCode: 'out_of_range',
     });
-    expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'close' })).toEqual({
-      ok: false,
-      errorCode: 'out_of_range',
-    });
     // Stop is always allowed regardless of rail positions.
     expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'stop' }).ok).toBe(true);
     expect(planBlindAction(triangle, CAP_COVER_BOTTOM, { kind: 'set_cover', command: 'stop' }).ok).toBe(true);
 
-    // Top closed (gw 100 -> Whombat 0): bottom may move; bottom open (gw 0 -> Whombat 100): top may move.
+    // Top closed (gw 100 -> Whombat 0): bottom close & position allowed; top open/position still blocked while bottom != 100.
     applyBlindData(triangle, { currentPosition_T: 100, currentPosition_B: 50 }, NOW);
+    expect(planBlindAction(triangle, CAP_COVER_BOTTOM, { kind: 'set_cover', command: 'close' }).ok).toBe(
+      true,
+    );
     expect(planBlindAction(triangle, CAP_COVER_BOTTOM, { kind: 'set_cover', position: 100 }).ok).toBe(true);
+    expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'open' }).ok).toBe(false);
     expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', position: 50 }).ok).toBe(false);
 
+    // Bottom open (gw 0 -> Whombat 100): top open & position allowed.
     applyBlindData(triangle, { currentPosition_T: 100, currentPosition_B: 0 }, NOW);
+    expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', command: 'open' }).ok).toBe(true);
     expect(planBlindAction(triangle, CAP_COVER_TOP, { kind: 'set_cover', position: 60 }).ok).toBe(true);
 
     // Verify RollerGate's deviceClass causes Whombat's classifier to protect it as a door.

@@ -10,9 +10,10 @@ Dutch wording (`docs/decisions/i18n.md`).
 | `motionblinds.enter_key` | Enter your Motion Blinds key | Vul je Motion Blinds-sleutel in |
 | `motionblinds.connect` | Connect a Motion Blinds bridge | Koppel een Motion Blinds-bridge |
 | `motionblinds.field.host` | Bridge address | Adres van de bridge |
-| `motionblinds.field.host_hint` | The bridge’s IP address on your home network, such as 192.0.2.50. | Het IP-adres van de bridge op je thuisnetwerk, zoals 192.0.2.50. |
+| `motionblinds.field.host_hint` | The bridge’s IP address on your home network, such as 192.0.2.50. Give the bridge a fixed address (a DHCP reservation in your router) so it stays connected. | Het IP-adres van de bridge op je thuisnetwerk, zoals 192.0.2.50. Geef de bridge een vast adres (een DHCP-reservering in je router) zodat hij verbonden blijft. |
 | `motionblinds.field.key` | 16-character key | Sleutel van 16 tekens |
 | `motionblinds.field.key_hint` | Open the Motion app, go to Settings → About, and tap the About screen 5 times. Include the dashes. | Open de Motion-app, ga naar Instellingen → Over en tik 5 keer op het Over-scherm. Neem de streepjes mee. |
+| `motionblinds.field.key_hint_discovered` | Open the Motion app, go to Settings → About, and tap the About screen 5 times. Include the dashes. Give the bridge a fixed address (a DHCP reservation in your router) so it stays connected. | Open de Motion-app, ga naar Instellingen → Over en tik 5 keer op het Over-scherm. Neem de streepjes mee. Geef de bridge een vast adres (een DHCP-reservering in je router) zodat hij verbonden blijft. |
 
 ## Name keys
 
