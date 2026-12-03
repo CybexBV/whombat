@@ -877,7 +877,12 @@ export async function* streamPeriodPackage(
     };
     for (const sec of extraSections) {
       const n = countSection(sec.id);
-      sections[sec.id] = { included: n > 0, fileCount: n, ...(sec.note ? { note: sec.note } : {}) };
+      // A section's note says why it is empty.
+      sections[sec.id] = {
+        included: n > 0,
+        fileCount: n,
+        ...(sec.note && n === 0 ? { note: sec.note } : {}),
+      };
     }
 
     const manifest: FinancePackageManifest = {

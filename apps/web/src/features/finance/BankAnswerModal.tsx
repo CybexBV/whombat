@@ -497,6 +497,18 @@ export function BankAnswerModal({
               {t('fin.ans.refLabel', { ref: data.paymentReference })}
             </div>
           ) : null}
+          {data?.reference ? (
+            <div className={css.ref} data-answer-ref-reads={data.reference.tax}>
+              {t('fin.ans.refReads', {
+                what: [
+                  t(`fin.ans.refTax.${data.reference.tax}`),
+                  data.reference.period ? fmt.period(data.reference.period) : data.reference.year,
+                ]
+                  .filter((w) => w !== null && w !== '')
+                  .join(' · '),
+              })}
+            </div>
+          ) : null}
         </div>
         <span className={fin.paysSummaryAmt}>{fmt.money(bankLine.amount, bankLine.currency)}</span>
       </div>

@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { FinanceSetAside } from './finance-set-aside.js';
 import {
   CountryCode,
   CurrencyCode,
@@ -47,6 +48,7 @@ import {
 } from './finance-types.js';
 
 export * from './finance-imports.js';
+export * from './finance-set-aside.js';
 export * from './finance-types.js';
 
 const Name = z.string().trim().min(1).max(200);
@@ -1440,6 +1442,8 @@ export const FinanceBusinessFigures = z.object({
   receivable: FinanceOwed,
   /** The business owes (payables) today. */
   payable: FinanceOwed,
+  /** VAT owed and the owner's provisional assessments, less what was paid; null when there is nothing to count (omitted below FINANCE_VAT_FILED_MINOR). */
+  setAside: FinanceSetAside.nullable().optional(),
 });
 export type FinanceBusinessFigures = z.infer<typeof FinanceBusinessFigures>;
 

@@ -4,7 +4,8 @@
  * unpaired clearing memorials, tax/payroll/current-account/private answers, debit balances, left-behind
  * role balances, unpaired or non-bank transit lines, uncovered set-aside own transfers, posted answers
  * matching open invoices, look-alike booked documents, stale open-item anomalies, statement balance gaps,
- * and unbooked lines in closed months or foreign currency.
+ * and unbooked lines in closed months or foreign currency; on a newer box the VAT returns' items too
+ * (`vatAccountantRows.ts`).
  */
 import { useFinanceAccountantReport } from '@whombat/client/finance/react';
 import type { AccountantReportItem, FinanceAdministration } from '@whombat/core';
@@ -12,6 +13,7 @@ import { formatFiscalYearLabel } from '@whombat/core/finance';
 import css from './BankAnswerModal.module.css';
 import type { FinanceFormat } from './format';
 import { DossierLink, EmptyCard, fin, Notice, TabLink } from './parts';
+import { vatAccountantRow } from './vatAccountantRows';
 
 export function AccountantReport({
   burrow,
@@ -292,6 +294,11 @@ export function AccountantReport({
           amount: { cents: item.amount, currency: item.currency },
           bankTab: true,
         };
+      case 'vat_opening_balance':
+      case 'vat_settlement_difference':
+      case 'vat_correction':
+      case 'vat_late_document':
+        return vatAccountantRow(item, fmt, currency);
     }
   };
 

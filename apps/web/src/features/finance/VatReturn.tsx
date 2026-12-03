@@ -2,7 +2,8 @@
  * Reports → VAT return (Whombat finance.md; the redesign's screen 4): the answer first, what to pay or get back and by
  * when, beside the VAT on sales and the VAT to claim back. Then the lines the return waits on, each with its likely
  * answer as a button (“No VAT on it” on a cost whose VAT is missing, on a box that takes it) and Open to see its
- * booking. Then the boxes that hold an amount (5g always), the empty ones behind one link. All in whole euros.
+ * booking. Then the boxes that hold an amount (5g always), the empty ones behind one link. All in whole euros. On a
+ * newer box, marking the return filed sits under the answer (`VatFiling`).
  */
 import { financeRefusal } from '@whombat/client/finance';
 import {
@@ -21,7 +22,7 @@ import {
   rangeIncludesKor,
   vatSchemeForRange,
 } from '@whombat/core/finance';
-import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_TODO_MINOR, FINANCE_VAT_FILED_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Info, List } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -31,6 +32,7 @@ import type { FinanceFormat } from './format';
 import { vatCoverage, vatDueOf, vatLines } from './model';
 import { canSayNoVat, shownBoxes, vatHero } from './pageModel';
 import { EmptyCard, fin, Notice, Refusal, TabLink, useRefusalWords } from './parts';
+import { VatFiling } from './VatFiling';
 
 /** A VAT return refused because the books aren't kept in euros: its own words say why, not “couldn't load”. */
 export function notEuro(error: Parameters<typeof financeRefusal>[0]): boolean {
@@ -52,7 +54,10 @@ export function VatReturn({
   const refused = useRefusalWords();
   const [empties, setEmpties] = useState(false);
   // Answering a line from here is a newer box's (`finance.entriesSetVat`).
-  const answers = protocolAtLeast(useSessionProtocol(), FINANCE_TODO_MINOR);
+  const protocol = useSessionProtocol();
+  const answers = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
+  // Marking the return filed is a newer box's (`finance.vatFiling`).
+  const filing = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
   const chart = useFinanceChart(burrow, answers ? admin.id : null);
   // The return with its first page of lines to review, and the pages after it Show more read: one chain, read again
   // from the first page when the books change, so a line booked meanwhile never pushes one out between two pages.
@@ -156,6 +161,9 @@ export function VatReturn({
             {fmt.tp('fin.fig.vatIncomingOther', report.incomingOtherAnswers)}
           </span>
         </Notice>
+      ) : null}
+      {filing && !noReturnsPeriod ? (
+        <VatFiling burrow={burrow} admin={admin} period={period} fmt={fmt} />
       ) : null}
       {reviewCount ? (
         <section className={cx(fin.card, fin.qcard)} data-vat-review={reviewCount}>

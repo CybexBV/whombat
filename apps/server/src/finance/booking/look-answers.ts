@@ -46,6 +46,7 @@ import {
 } from '../../db/schema/index';
 import { exactCents } from '../reports/balances';
 import { vatReport } from '../reports/vat';
+import { filedFiveGs } from '../vat-filing/facts';
 import { uniqueOpenRoleAccount } from './answers';
 import {
   evaluatePayrollDraftLook,
@@ -582,7 +583,8 @@ async function loadVatAnswerStates(
   const adminIds = [...new Set(pairs.map((p) => p.adminId))];
   const periods = [...new Set(pairs.map((p) => p.period))];
 
-  const [refRows, postedVatRows, pendingVatRows] = await Promise.all([
+  const [filed, refRows, postedVatRows, pendingVatRows] = await Promise.all([
+    filedFiveGs(db, adminIds, periods),
     db
       .select({
         adminId: financeReferenceVat.adminId,
@@ -659,7 +661,10 @@ async function loadVatAnswerStates(
     }
 
     let expected5g: number | null = null;
-    if (refByKey.has(key)) {
+    // A return marked filed is compared with its 5g as filed, before the accountant's and the books' own.
+    if (filed.has(key)) {
+      expected5g = filed.get(key) as number;
+    } else if (refByKey.has(key)) {
       expected5g = refByKey.get(key) as number;
     } else if (!combined) {
       // A period whose scheme changed holds standard days and KOR or exempt days: its 5g adds figures of different

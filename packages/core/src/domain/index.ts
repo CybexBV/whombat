@@ -42,6 +42,7 @@ export * from './feedback.js';
 export * from './file-view.js';
 export * from './finance.js';
 export * from './finance-answers.js';
+export * from './finance-vat-filing.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';
 export * from './gateway.js';

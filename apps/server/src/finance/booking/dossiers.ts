@@ -31,6 +31,7 @@ import { dossierUsesDossierKey } from '../documents/twins';
 import { onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
+import { lateInvoiceEntryDate } from '../vat-filing/late';
 import { creditedInvoiceBooking, loadAdminVatSchemes } from '../vat-schemes';
 import type { ProposalRow } from '../views';
 import { type DraftProposalInput, storeDraftProposal } from './drafts';
@@ -114,12 +115,20 @@ export async function buildDossierDraft(
       l.accountCode === suspense && l.vatBase !== null ? { ...l, vatCode: 'review' as const } : l,
     );
   }
+  // A purchase that arrived after its period was filed counts in the period it was received in.
+  const entryDate = await lateInvoiceEntryDate(
+    tx,
+    ctx.burrow.timeZone,
+    chart.administration,
+    dossier,
+    built.entryDate,
+  );
   return {
     draft: {
       burrowId: ctx.burrow.id,
       adminId: dossier.adminId,
       kind: built.kind,
-      entryDate: built.entryDate,
+      entryDate,
       description: built.description,
       lines,
       madeBy,

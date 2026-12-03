@@ -1,0 +1,88 @@
+/* Reports → VAT return: marking it filed, its settlement and payment. */
+.list {
+  display: grid;
+  gap: 8px;
+  padding: 4px 20px 14px;
+}
+
+.listHead {
+  padding: 4px 20px 8px;
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.list .listHead {
+  padding: 0;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.item svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--mut);
+}
+
+[data-vat-block] svg {
+  color: var(--warn-text);
+}
+
+.notes {
+  display: grid;
+  gap: 6px;
+  padding: 0 20px 12px;
+}
+
+.notes:empty {
+  display: none;
+}
+
+.pad {
+  padding: 0 20px 14px;
+}
+
+.part {
+  display: block;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 20px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.manual {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.manualBox {
+  display: grid;
+  gap: 4px;
+}
+
+@media (max-width: 640px) {
+  .manual {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.notes > p {
+  margin: 0;
+}

@@ -27,6 +27,7 @@ import {
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
 } from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
@@ -55,6 +56,10 @@ export const readsFinanceForms = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads release C1's quick answers, accountant report, waiting reminder and look reasons. */
 export const readsFinanceAnswers = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
+
+/** Whether a session at `minor` reads a VAT return marked filed, *Set aside*, a payment reference's reading and the VAT accountant items. */
+export const readsFinanceVatFiled = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_VAT_FILED_MINOR;
 
 /** Whether a session at `minor` reads dated VAT schemes, Overview scheme notes and minor-43 VAT look/ready notes. */
 export const readsFinanceVatScheme = (minor: number | undefined): boolean =>

@@ -489,6 +489,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): new table finance_vat_schemes storing dated VAT scheme periods (standard, kor, exempt) per business, kept in sync with finance_administrations.vat_filing for the current day. The release before it never reads or writes finance_vat_schemes, and a business without rows or edited on an older runtime reconstructs its periods from vat_filing and finance_admin_changes. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0087_finance_vat_filings": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): new tables finance_vat_filings (a VAT return marked filed: its frozen figures, the journal's cut-off and the settlement draft it made) and finance_tax_assessments (provisional assessments the owner entered for Set aside). The release before it never reads or writes them; a settlement draft it finds is an ordinary memorial draft. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

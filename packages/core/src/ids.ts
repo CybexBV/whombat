@@ -178,6 +178,10 @@ export const ID_PREFIXES = {
   financeUpload: 'fup',
   /** One change to an administration's settings that affects bookings, kept with its effective date. */
   financeAdminChange: 'fch',
+  /** A VAT return the owner or the accountant marked *Filed*: its figures as filed and the journal's cut-off. */
+  financeVatFiling: 'fvf',
+  /** A provisional tax assessment the owner entered, for *Set aside*. */
+  financeTaxAssessment: 'fta',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

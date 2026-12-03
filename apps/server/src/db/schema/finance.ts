@@ -25,6 +25,8 @@ import type {
   PostalAddress,
   ProposalLine,
   VatCode,
+  VatManualFigure,
+  VatRubricRow,
   VatScheme,
 } from '@whombat/core/domain';
 import { sql } from 'drizzle-orm';
@@ -971,5 +973,73 @@ export const financeVatSchemes = pgTable(
     index('finance_vat_schemes_burrow_idx').on(t.burrowId, t.adminId),
     check('finance_vat_schemes_scheme', sql`${t.scheme} in ('standard', 'kor', 'exempt')`),
     check('finance_vat_schemes_span', sql`${t.endsOn} is null or ${t.endsOn} >= ${t.startsOn}`),
+  ],
+);
+
+/**
+ * A VAT return the owner or the accountant marked *Filed* (Whombat files nothing): its figures as they stood then,
+ * frozen with the journal's cut-off, and the settlement drafted for it. A row is never deleted: taking *Filed* back sets
+ * `withdrawn_at`, and at most one row per period is live.
+ */
+export const financeVatFilings = pgTable(
+  'finance_vat_filings',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    /** `2027-Q1`, `2027-01` or `2027`. */
+    periodKey: text('period_key').notNull(),
+    filedOn: day('filed_on').notNull(),
+    filedBy: text('filed_by').$type<'owner' | 'accountant'>().notNull(),
+    /** 5g as filed, in whole euros (cents); null when the return was marked filed without one. */
+    fiveG: amount('five_g'),
+    /** 5g as the books gave it when filed, whole euros (cents); null when the return had none. */
+    computedFiveG: amount('computed_five_g'),
+    /** The same in cents, before rounding to whole euros. */
+    computedFiveGCents: amount('computed_five_g_cents'),
+    rubrics: jsonb('rubrics').$type<VatRubricRow[]>().notNull(),
+    manual: jsonb('manual').$type<VatManualFigure[]>().notNull(),
+    /** The last entry number the frozen figures include. */
+    cutoffEntryNumber: integer('cutoff_entry_number').notNull(),
+    /** The settlement drafted when filed; null when nothing was needed. */
+    settlementProposalId: text('settlement_proposal_id').references(() => financeProposals.id),
+    createdAt: ts('created_at').notNull(),
+    createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
+    withdrawnAt: ts('withdrawn_at'),
+  },
+  (t) => [
+    uniqueIndex('finance_vat_filings_live_idx')
+      .on(t.adminId, t.periodKey)
+      .where(sql`${t.withdrawnAt} is null`),
+    index('finance_vat_filings_burrow_idx').on(t.burrowId, t.adminId),
+    check('finance_vat_filings_filed_by', sql`${t.filedBy} in ('owner', 'accountant')`),
+  ],
+);
+
+/** A provisional tax assessment the owner entered, for *Set aside*: one per business, tax and year. */
+export const financeTaxAssessments = pgTable(
+  'finance_tax_assessments',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    kind: text('kind').$type<'vpb' | 'income_tax'>().notNull(),
+    periodFrom: day('period_from').notNull(),
+    periodTo: day('period_to').notNull(),
+    amount: amount('amount').notNull(),
+    /** For income tax: what the owner paid on it, as they entered it. Corporate tax reads the books. */
+    paid: amount('paid'),
+    updatedAt: ts('updated_at').notNull(),
+    updatedBy: text('updated_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    uniqueIndex('finance_tax_assessments_year_idx').on(t.adminId, t.kind, t.periodFrom),
+    index('finance_tax_assessments_burrow_idx').on(t.burrowId, t.adminId),
+    check('finance_tax_assessments_kind', sql`${t.kind} in ('vpb', 'income_tax')`),
+    check('finance_tax_assessments_span', sql`${t.periodTo} >= ${t.periodFrom}`),
   ],
 );

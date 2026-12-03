@@ -3,7 +3,8 @@
  * one bar of what waits in To do (by the effort it asks, with Start), then a card per business with its figures from
  * its own books (in the bank, the result this year, the VAT of this period, owed both ways; each opening the page
  * behind it), then where documents come in from, and last the quiet line that these books sit next to the
- * accountant's. An older box (session minor below 32) has no figures: each business's card lists what waits in it.
+ * accountant's. Under the tiles, on a newer box, what to keep aside for tax (`SetAside`). An older box (session minor
+ * below 32) has no figures: each business's card lists what waits in it.
  */
 import { financeSettingsHref } from '@whombat/client/finance';
 import { useFinanceMailSources, useFinanceOverview } from '@whombat/client/finance/react';
@@ -32,6 +33,7 @@ import stripCss from './BusinessStrip.module.css';
 import type { FinanceFormat } from './format';
 import { waitingRows } from './model';
 import { businessesWords, Chevron, Dot, fin, readingWords, TabLink, today } from './parts';
+import { SetAside } from './SetAside';
 import { type FinanceSearch, STAGING } from './search';
 
 export function Overview({
@@ -69,6 +71,7 @@ export function Overview({
           figures ? (
             <FiguresCard
               key={s.id}
+              burrow={burrow}
               summary={s}
               admin={byId.get(s.id)}
               figures={figuresOf.get(s.id)}
@@ -179,11 +182,13 @@ function whole(cents: number, currency: string, fmt: FinanceFormat): string {
 
 /** A business's figures: four tiles, each opening the page behind it, and its closed month and who files. */
 function FiguresCard({
+  burrow,
   summary,
   admin,
   figures,
   fmt,
 }: {
+  burrow: string;
   summary: FinanceAdministrationSummary;
   admin: FinanceAdministration | undefined;
   figures: FinanceBusinessFigures | undefined;
@@ -316,6 +321,15 @@ function FiguresCard({
       ) : (
         <div className={fin.tiles} aria-busy="true" />
       )}
+      {figures?.setAside && admin ? (
+        <SetAside
+          burrow={burrow}
+          admin={admin}
+          aside={figures.setAside}
+          currency={figures.currency}
+          fmt={fmt}
+        />
+      ) : null}
       {figures && !figures.vat && admin && isNoVatReturns(admin.vatFiling) ? (
         <div className={fin.foot} data-overview-vat-note={admin.vatFiling}>
           <p className={stripCss.hint}>

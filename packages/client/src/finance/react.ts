@@ -143,6 +143,10 @@ export function useFinanceAllOpenItems(burrow: string, administrationId: string 
 }
 export const useFinanceVat = read(f.reportsVat);
 export const useFinanceAccountantReport = read(f.reportsAccountant);
+/** A VAT return's filing: what waits before *Filed*, the settlement it drafts, and once filed its payment (minor 49). */
+export const useFinanceVatFiling = read(f.vatFiling);
+/** The provisional assessments *Keep aside for tax* counts (minor 49). */
+export const useFinanceTaxAssessments = read(f.taxAssessments);
 
 /** A Finance list shown a page at a time with Show more (`useFinancePages`). */
 export interface FinancePages<T> {

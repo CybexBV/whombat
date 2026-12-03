@@ -11,6 +11,7 @@ import { financeMailRoutes } from './mail';
 import { financeReportRoutes } from './reports';
 import { financeSettingsRoutes } from './settings';
 import { financeTodoRoutes } from './todo';
+import { financeVatFilingRoutes } from './vat-filing';
 
 export const financeRoutes: RouteDef[] = [
   ...financeSettingsRoutes,
@@ -21,4 +22,5 @@ export const financeRoutes: RouteDef[] = [
   ...financeImportRoutes,
   ...financeReportRoutes,
   ...financeMailRoutes,
+  ...financeVatFilingRoutes,
 ];

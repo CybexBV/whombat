@@ -137,9 +137,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
  * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 43 is dated VAT
  * schemes (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT
- * reporting; minor 46 is the streamed period package for the accountant (`finance.exportsPackage`).
+ * reporting; minor 46 is the streamed period package for the accountant (`finance.exportsPackage`); minor 49 is a VAT
+ * return marked filed, its settlement and payment, and *Set aside* (`finance.vatFiling`, `finance.vatFile`,
+ * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 46 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 49 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -247,6 +249,14 @@ export const FINANCE_VAT_SCHEME_MINOR = 43;
  * ZIP export stream per quarter or year). Below it the web hides the period package action and the op is absent.
  */
 export const FINANCE_PERIOD_PACKAGE_MINOR = 46;
+
+/**
+ * Session protocol minor (major 5) for a VAT return marked *Filed* (`finance.vatFiling`, `finance.vatFile`,
+ * `finance.vatFilingUndo`), *Set aside* on the Overview (`setAside`, `finance.taxAssessments`,
+ * `finance.taxAssessmentSet`), the payment reference's reading on quick answers (`reference`) and the VAT items of the
+ * list for your accountant. Below it the new fields and items are left out and the web hides *Filed* and *Set aside*.
+ */
+export const FINANCE_VAT_FILED_MINOR = 49;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

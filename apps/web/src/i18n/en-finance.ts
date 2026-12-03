@@ -5,6 +5,7 @@
  */
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
+import { EN_FINANCE_VAT_FILING } from './en-finance-vat-filing';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 
 export const EN_FINANCE = {
@@ -1224,4 +1225,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_ANSWERS,
   ...EN_FINANCE_PACKAGE,
   ...EN_FINANCE_VAT_SCHEME,
+  ...EN_FINANCE_VAT_FILING,
 } as const;

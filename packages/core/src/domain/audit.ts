@@ -298,6 +298,10 @@ export const EVENT_TYPES = {
   'finance.mail_source_saved': 'System',
   'finance.mail_stored': 'System',
   'finance.reference_set': 'System',
+  // A VAT return marked filed or taken back, and a provisional assessment entered: ids only.
+  'finance.vat_filed': 'System',
+  'finance.vat_filing_undone': 'System',
+  'finance.tax_assessment_set': 'System',
   // Drafts Whombat made by itself from ready dossiers or new bank lines, one per run: counts and ids only.
   'finance.drafts_made': 'System',
   'finance.bank_line_changed': 'System',

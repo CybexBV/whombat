@@ -53,8 +53,9 @@ import {
 import { openItems } from '../booking/facts';
 import { isSuspenseUnclearedAsOf, loadSuspenseClearing } from '../booking/suspense-clearing';
 import { inSnapshot } from '../ledger/snapshot';
+import { vatAccountantItems } from '../vat-filing/accountant';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import type { AdministrationRow } from '../views';
+import { type AdministrationRow, readsFinanceVatFiled } from '../views';
 import {
   checkAccountantBalances,
   checkAccountantDocsAnomaliesAndGaps,
@@ -120,7 +121,7 @@ async function readAccountantReport(
     activeUntil: a.activeUntil,
   }));
 
-  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, vatSchemes] =
+  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, vatSchemes, vatFiled] =
     await Promise.all([
       loadSuspenseClearing(db, admin.id),
       classifyBankLineEntries(db, admin, chart, from, to),
@@ -128,6 +129,8 @@ async function readAccountantReport(
       checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
       checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
       loadAdminVatSchemes(db, admin),
+      // Filed returns' items, for an app that reads them.
+      readsFinanceVatFiled(protocolMinor) ? vatAccountantItems(db, burrowId, admin, from, to, today) : null,
     ]);
 
   const items: AccountantReportItem[] = [];
@@ -157,6 +160,8 @@ async function readAccountantReport(
   // 2. Unpaired clearing memorials dated in `[from, to]`.
   for (const m of suspense.unpairedMemorials) {
     if (m.entryDate < from || m.entryDate > to) continue;
+    // A filed return's settlement lists its difference on suspense as its own item.
+    if (vatFiled?.settlementEntryIds.has(m.entryId)) continue;
     items.push({
       kind: 'suspense_unpaired_memorial',
       entryId: m.entryId,
@@ -208,7 +213,13 @@ async function readAccountantReport(
     (e) => e.clearedOn !== null && e.entryDate >= from && e.entryDate <= to,
   );
 
-  items.push(...bankLineItems, ...balanceItems, ...transitItems, ...docAnomalyGapItems);
+  items.push(
+    ...bankLineItems,
+    ...balanceItems,
+    ...transitItems,
+    ...docAnomalyGapItems,
+    ...(vatFiled?.items ?? []),
+  );
 
   return {
     administrationId: admin.id,
