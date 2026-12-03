@@ -2,7 +2,7 @@
 // how it is set up in steps, its instances (five Hue bridges are five instances), its devices and capabilities in
 // Whombat's house model, its actions, and what it needs from the network. The house service's host
 // (`src/host/`) runs instances, keeps their config sealed in the store, and answers the server; an integration never
-// touches the store, the socket or another integration.
+// touches the socket or another integration (it may use `ctx.store` for runtime caches).
 import type {
   HouseActionCommand,
   HouseActionErrorCode,
@@ -127,6 +127,8 @@ export interface InstanceEvents {
   health(answering: boolean): void;
   /** A button or event was pressed (a Hue dimmer, a DoorBird ring): the trigger for house automations later. */
   event?(deviceKey: string, capabilityKey: string, event: { kind: string; at: number }): void;
+  /** The instance's config changed (a new address, a new peer): the host validates, re-seals and stores it. */
+  config?(config: unknown): void;
 }
 
 export interface NativeActionRequest {
@@ -155,6 +157,11 @@ export interface IntegrationInstance {
     deviceKey: string,
     capabilityKey: string,
   ): Promise<{ contentType: string; bytes: Uint8Array } | null>;
+  /** For a `single` integration: a setup that adds to the running instance (same turns as the definition's). */
+  beginSetup?(from: { found: HouseNativeFound | null; host: string | null }): Promise<SetupResult<unknown>>;
+  continueSetup?(state: unknown, answer: HouseSetupAnswer): Promise<SetupResult<unknown>>;
+  /** Removes one device from the instance (unpairs it where the protocol can). */
+  removeDevice?(deviceKey: string): Promise<void>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
   stop(): Promise<void>;
 }
@@ -176,6 +183,8 @@ export interface IntegrationDefinition<Config> {
   /** Raised when the config's shape changes; `migrateConfig` takes every older one. */
   configVersion: number;
   sharing: HouseIntegrationSharing;
+  /** At most one instance per box; once it runs, later setups go to the running instance. */
+  single?: boolean;
   network: NetworkNeeds;
   /** The instance's config as stored (sealed as a whole, since keys and passwords live in it). */
   configSchema: z.ZodType<Config>;
@@ -194,6 +203,8 @@ export interface IntegrationDefinition<Config> {
     answer: HouseSetupAnswer,
   ): Promise<SetupResult<Config>>;
   start(ctx: IntegrationContext, config: Config, events: InstanceEvents): Promise<IntegrationInstance>;
+  /** Tears down and unpairs all devices when the instance is removed. */
+  remove?(ctx: IntegrationContext, config: Config): Promise<void>;
   /** Every catalog key its setup steps use (`hue.press_link`…), so the apps' catalogs can be checked against it. */
   textKeys: readonly string[];
 }
