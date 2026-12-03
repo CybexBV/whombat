@@ -2,7 +2,7 @@ import { ThingPageNotice, ThingPagePanel, ThingPageTab } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { localizePhrase } from '../../../i18n/phrases';
-import { type Control, EXTERNAL_TEXT, RELAY_GENERATOR_TEXT } from '../../../victron/controls';
+import { type Control, EXTERNAL_TEXT, RELAY_ONE_TEXT } from '../../../victron/controls';
 import { alarmsOf, type DeviceReading, type GxOverview } from '../../../victron/overview';
 import type { VictronValue } from '../../../victron/read';
 import { slotProblems } from '../slots';
@@ -430,9 +430,9 @@ describe('the Victron controls', () => {
     const relay = CONTROLS.find((c) => c.control === 'relay');
     if (relay) {
       const used = tiles(
-        liveControlsPanel([{ ...relay, locked: RELAY_GENERATOR_TEXT }], { buttons: { row: ROW } }),
+        liveControlsPanel([{ ...relay, locked: RELAY_ONE_TEXT }], { buttons: { row: ROW } }),
       );
-      expect(used[0]?.state).toContain('Used by the generator');
+      expect(used[0]?.state).toContain('Left to the GX');
     }
   });
 

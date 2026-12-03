@@ -474,13 +474,17 @@ export const PHRASES = splitPairs({
     'De GX kende het, maar het reageert niet meer. Controleer de kabel en of het stroom heeft. Weggehaald? Vraag je assistent om opnieuw naar apparaten te zoeken.',
   ],
   // Why a Victron control can't be changed now.
-  'phrase.victronRelayGenerator': [
-    'Relay 1 starts the generator on this system: use the generator control instead.',
-    'Relais 1 start het aggregaat op dit systeem: gebruik daarvoor de bediening van het aggregaat.',
+  'phrase.victronRelayOne': [
+    'Relay 1 can start a generator, run a pump or give an alarm, and the GX doesn’t say which it does here, so Whombat leaves it to the GX.',
+    'Relais 1 kan een aggregaat starten, een pomp laten lopen of alarm geven, en de GX zegt niet wat het hier doet, dus Whombat laat het aan de GX over.',
   ],
-  'phrase.victronRelayUnknown': [
-    'Whombat can’t tell whether relay 1 starts a generator here, so it leaves that relay alone.',
-    'Whombat kan niet zien of relais 1 hier een aggregaat start, dus laat het dat relais met rust.',
+  'phrase.victronGeneratorRemoteOff': [
+    'Remote start is off on the generator, so the GX can’t start it: turn remote start on at the generator first.',
+    'Starten op afstand staat uit op het aggregaat, dus de GX kan het niet starten: zet dat eerst aan op het aggregaat.',
+  ],
+  'phrase.victronGeneratorFault': [
+    'The generator reports a fault, so Whombat doesn’t ask it to start: check the generator first.',
+    'Het aggregaat meldt een storing, dus Whombat vraagt het niet om te starten: kijk eerst naar het aggregaat.',
   ],
   'phrase.victronEssUnknown': [
     'Whombat couldn’t read an ESS mode it knows just now, so it leaves ESS alone.',
@@ -491,7 +495,9 @@ export const PHRASES = splitPairs({
   // Why a Victron control can't be changed now, in the tile's few words (the panel's hint says why).
   'phrase.victronLockExternal': ['Set by external control', 'Ingesteld door externe besturing'],
   'phrase.victronLockNodeRed': ['Run by Node-RED', 'Geregeld door Node-RED'],
-  'phrase.victronLockGenerator': ['Used by the generator', 'In gebruik voor het aggregaat'],
+  'phrase.victronLockRelayOne': ['Left to the GX', 'Aan de GX overgelaten'],
+  'phrase.victronLockRemoteOff': ['Remote start is off', 'Starten op afstand staat uit'],
+  'phrase.victronLockGeneratorFault': ['Generator fault', 'Storing aan het aggregaat'],
   'phrase.victronLockNoInput': ['No input in use', 'Geen ingang in gebruik'],
   'phrase.victronLockFirmware': ['Needs newer GX firmware', 'Nieuwere GX-firmware nodig'],
   'phrase.victronLockLeft': ['Left alone for now', 'Voorlopig met rust gelaten'],

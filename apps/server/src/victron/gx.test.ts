@@ -9,11 +9,13 @@ import {
   EV_MANUAL_TEXT,
   EXTERNAL_TEXT,
   findControl,
+  GENERATOR_FAULT_TEXT,
+  GENERATOR_REMOTE_OFF_TEXT,
   listControls,
   NO_INPUT_TEXT,
   NODE_RED_TEXT,
   neverWrites,
-  RELAY_GENERATOR_TEXT,
+  RELAY_ONE_TEXT,
   setControl,
   UNTOLD_TEXT,
   WELDED_TEXT,
@@ -422,62 +424,48 @@ describe('controls', () => {
     expect(change).toMatchObject({ taken: false, after: true });
   });
 
-  it('leaves relay 1 to the generator, as the GX says in the write’s own session', async () => {
+  it('leaves relay 1 to the GX, and asks the generator to start only when it can', async () => {
     const relays = (await listControls(link, list)).filter((c) => c.control === 'relay');
-    expect(relays.map((c) => [c.which, !!c.locked])).toEqual([
-      [1, true],
-      [2, false],
+    expect(relays.map((c) => [c.which, c.locked ?? null])).toEqual([
+      [1, RELAY_ONE_TEXT],
+      [2, null],
     ]);
-    await expect(setControl(link, list, { control: 'relay', which: 1 }, true)).rejects.toMatchObject({
-      reason: 'refused',
-    });
+    // Without a generator start/stop on the GX too: relay 1's function can't be read over Modbus.
+    gx.devices.splice(gx.devices.indexOf(deviceOf('generator')), 1);
+    await expect(setControl(link, list, { control: 'relay', which: 1 }, true)).rejects.toThrow(
+      RELAY_ONE_TEXT,
+    );
     // A raw write goes through the relay control too.
     await expect(
       writeRegister(link, list, { unit: 100, service: 'system', path: '/Relay/0/State', value: 1 }),
     ).rejects.toThrow(/victron_set/);
-    // A list made before the generator was set up doesn't open relay 1 either.
-    const before = { ...list, devices: list.devices.filter((d) => d.service !== 'generator') };
-    await expect(setControl(link, before, { control: 'relay', which: 1 }, true)).rejects.toMatchObject({
-      reason: 'refused',
-    });
-    // Without a generator start/stop on the GX, relay 1 is the person's. “Closed” isn't on: that depends on how the
-    // relay is set.
-    gx.devices.splice(gx.devices.indexOf(deviceOf('generator')), 1);
-    await expect(setControl(link, list, { control: 'relay', which: 1 }, 'closed')).rejects.toBeInstanceOf(
-      ConnectionArgumentError,
-    );
-    await setControl(link, list, { control: 'relay', which: 1 }, 'on', { settleMs: 0 });
-    expect(gx.word(100, 'system', 806)).toBe(1);
-    // A genset at unit 1 that doesn't answer at all may be there: relay 1 is left alone.
-    const silent: ModbusLink = {
-      read: async (unit, address, count) => {
-        if (unit === 1 && address >= 3500 && address < 3600) throw new ModbusError('timeout', 'no answer');
-        return link.read(unit, address, count);
-      },
-      write: link.write,
-    };
-    await expect(setControl(silent, list, { control: 'relay', which: 1 }, false)).rejects.toMatchObject({
-      reason: 'refused',
-    });
-    // A connected genset's start/stop (unit 1) may use relay 1 as its helper relay. One that starts answering after the
-    // controls were read is asked about again just before the write: nothing written.
-    const writes = () => gx.requests.filter((r) => r.fc === 6 || r.fc === 16).length;
-    const wrote = writes();
-    await expect(
-      setControl(link, list, { control: 'relay', which: 1 }, false, {
-        beforeWrite: async () => {
-          device(gx, 1, 'generator', { '/State': 0, '/ManualStart': 0 });
-        },
-      }),
-    ).rejects.toThrow(RELAY_GENERATOR_TEXT);
-    expect(writes()).toBe(wrote);
-    // Listed from the start, it is locked again.
-    await expect(setControl(link, list, { control: 'relay', which: 1 }, false)).rejects.toMatchObject({
-      reason: 'refused',
-    });
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     // Its start goes through the generator control, never a raw write to a genset.
     expect(neverWrites('genset', '/Start', 1)).toMatch(/generator control/);
     expect(neverWrites('dcgenset', '/Start', 0)).toMatch(/generator control/);
+  });
+
+  it('doesn’t ask a generator to start that can’t take it, and lets a run asked for end', async () => {
+    const generator = deviceOf('generator');
+    // Remote start off at the generator: the GX would hold the start and run it later.
+    put(generator, '/Error', 1);
+    expect(await controlOf('generator')).toMatchObject({ value: false, locked: GENERATOR_REMOTE_OFF_TEXT });
+    await expect(setControl(link, list, { control: 'generator' }, true)).rejects.toThrow(
+      GENERATOR_REMOTE_OFF_TEXT,
+    );
+    // A fault since the controls were read: asked again just before the write.
+    put(generator, '/Error', 0);
+    await expect(
+      setControl(link, list, { control: 'generator' }, true, {
+        beforeWrite: async () => put(generator, '/Error', 2),
+      }),
+    ).rejects.toThrow(GENERATOR_FAULT_TEXT);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    // A run asked for before the fault can still be ended.
+    put(generator, '/ManualStart', 1);
+    expect((await controlOf('generator'))?.locked).toBeUndefined();
+    await setControl(link, list, { control: 'generator' }, false, { settleMs: 0 });
+    expect(gx.word(100, 'generator', addressOf('generator', '/ManualStart'))).toBe(0);
   });
 
   it('says a relay that switches back by itself straight away wasn’t switched', async () => {
@@ -529,22 +517,6 @@ describe('controls', () => {
       taken: true,
       after: false,
     });
-  });
-
-  it('leaves relay 1 alone while a connected genset the GX lost is still listed', async () => {
-    gx.devices.splice(gx.devices.indexOf(deviceOf('generator')), 1);
-    // Its link dropped: unit 1 no longer answers as a generator, but relay 1 may still be wired to start it.
-    const lost = {
-      ...list,
-      devices: [
-        ...list.devices.filter((d) => d.service !== 'generator'),
-        { unit: 1, service: 'generator', name: 'Genset' },
-      ],
-    };
-    await expect(setControl(link, lost, { control: 'relay', which: 1 }, true)).rejects.toThrow(
-      RELAY_GENERATOR_TEXT,
-    );
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
   });
 
   it('acts on a device the call doesn’t name only while no other of its kind is listed', async () => {

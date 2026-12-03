@@ -113,7 +113,8 @@ export function controlPhrase(
     }
     // The GX shows its manual run on or off; its own conditions may still run the generator after a manual run ends.
     case 'generator':
-      return onOff(value, 'start a manual generator run', 'end the manual generator run');
+      // The GX holds a start until the generator takes it (it warms up first): asked for, not started yet.
+      return onOff(value, 'ask the generator for a manual run', 'end the manual generator run');
     case 'generator_autostart':
       return onOff(value, 'turn the generator’s autostart on', 'turn the generator’s autostart off');
     // The GX shows the setting it took, not that the car draws power: the mode, the sun or the car may hold it back.
@@ -131,6 +132,8 @@ export function controlPhrase(
 /** Controls of one device where a system can have several (a mode, an input limit, an EV charger's settings). */
 const DEVICE_CONTROLS: ReadonlySet<string> = new Set([
   'mode',
+  'generator',
+  'generator_autostart',
   'input_limit',
   'ev_charging',
   'ev_mode',
@@ -199,6 +202,7 @@ export function pastTense(phrase: string): string {
     feed: 'Fed',
     stop: 'Stopped',
     start: 'Started',
+    ask: 'Asked',
     end: 'Ended',
     change: 'Changed',
   };

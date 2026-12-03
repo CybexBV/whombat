@@ -23,11 +23,13 @@ import {
   EV_MANUAL_TEXT,
   EV_MODE_WORDS,
   EXTERNAL_TEXT,
+  GENERATOR_FAULT_TEXT,
+  GENERATOR_REMOTE_OFF_TEXT,
   listControls,
   MODE_WORDS,
   NO_INPUT_TEXT,
   NODE_RED_TEXT,
-  RELAY_GENERATOR_TEXT,
+  RELAY_ONE_TEXT,
   restartsGenerator,
   setControl,
   UNTOLD_TEXT,
@@ -188,8 +190,12 @@ function lockedState(c: Control): string {
       return 'Set by external control';
     case NODE_RED_TEXT:
       return 'Run by Node-RED';
-    case RELAY_GENERATOR_TEXT:
-      return 'Used by the generator';
+    case RELAY_ONE_TEXT:
+      return 'Left to the GX';
+    case GENERATOR_REMOTE_OFF_TEXT:
+      return 'Remote start is off';
+    case GENERATOR_FAULT_TEXT:
+      return 'Generator fault';
     case NO_INPUT_TEXT:
       return 'No input in use';
     case WELDED_TEXT:

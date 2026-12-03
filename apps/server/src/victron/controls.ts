@@ -11,7 +11,7 @@ import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../conne
 import { GX_UNIT, victronKind } from './devices';
 import { rawOf, registersFor, type VictronRegister, VictronValueError, wordsFor } from './map';
 import { readRegisters, readValues, type VictronValue, valueOfWords } from './read';
-import { answersAs, deviceKey, type GxDevices, sameAsListed } from './scan';
+import { deviceKey, type GxDevices, sameAsListed } from './scan';
 import { type ModbusLink, VictronError, writeAndCheck } from './session';
 
 export const CONTROL_IDS = [
@@ -113,8 +113,6 @@ const DEVICE_ESS: Readonly<Record<string, number>> = {
 const EXTERNAL = 'external_control';
 const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`;
 
-export const RELAY_UNKNOWN_TEXT =
-  'Whombat can’t tell whether relay 1 starts a generator here, so it leaves that relay alone.';
 export const ESS_UNKNOWN_TEXT =
   'Whombat couldn’t read an ESS mode it knows just now, so it leaves ESS alone.';
 export const NODE_RED_TEXT = 'Node-RED runs Dynamic ESS here.';
@@ -122,8 +120,20 @@ export const NO_INPUT_TEXT = 'No AC input is in use now: Whombat changes only th
 export const COARSE_TEXT =
   'This GX’s firmware can’t say over Modbus whether this limit is off or 0: update the GX to change it from Whombat.';
 
-export const RELAY_GENERATOR_TEXT =
-  'Relay 1 starts the generator on this system: use the generator control instead.';
+/**
+ * Relay 1 is left to the GX. On the GX it can start a generator (or help start a connected one), run a tank pump, give
+ * an alarm, follow a temperature or be switched by hand, and Modbus doesn't say which: a generator whose link dropped
+ * may still start from it. Relay 2 can only be switched by hand or follow a temperature, and one that follows a
+ * temperature switches back within a second (`WENT_BACK_TEXT`).
+ */
+export const RELAY_ONE_TEXT =
+  'Relay 1 can start a generator, run a pump or give an alarm, and the GX doesn’t say which it does here, so Whombat leaves it to the GX.';
+
+/** Said of a generator start the GX would only hold until the generator can take it. */
+export const GENERATOR_REMOTE_OFF_TEXT =
+  'Remote start is off on the generator, so the GX can’t start it: turn remote start on at the generator first.';
+export const GENERATOR_FAULT_TEXT =
+  'The generator reports a fault, so Whombat doesn’t ask it to start: check the generator first.';
 
 /** Said of an EV charger's current outside Manual: the charger sets its own there. */
 export const EV_MANUAL_TEXT =
@@ -422,7 +432,13 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     }
     if (d.service === 'generator') {
       const start = at('generator', '/ManualStart');
-      if (start) add(start, rawIn(start.reg, words));
+      // A start the generator can't take now is held by the GX and runs later: not asked for. A run asked for can end.
+      const error = regOf(d.service, '/Error', words);
+      const cant = generatorError(error ? rawIn(error, words) : null);
+      if (start) {
+        const now = rawIn(start.reg, words);
+        add(start, now, now !== 1 && cant ? { locked: cant } : {});
+      }
       const auto = at('generator_autostart', '/AutoStartEnabled');
       if (auto) add(auto, rawIn(auto.reg, words));
     }
@@ -461,8 +477,6 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       new Set([...registersFor('system', '/Relay/0/State'), ...registersFor('system', '/Relay/1/State')]),
     ).catch(() => new Map<VictronRegister, number[]>());
     const relays = [1, 2].filter((which) => regOf('system', `/Relay/${which - 1}/State`, words));
-    // Asked now, not from the kept list: relay 1 may have been given to the generator since the last scan.
-    const relayOne = relays.includes(1) ? await relayOneLock(link, list) : null;
     for (const which of relays) {
       const path = `/Relay/${which - 1}/State`;
       const reg = regOf('system', path, words);
@@ -470,7 +484,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
         add(
           { control: 'relay', unit: GX_UNIT, service: 'system', device: `Relay ${which}`, which, path, reg },
           rawIn(reg, words),
-          which === 1 && relayOne ? { locked: relayOne } : {},
+          which === 1 ? { locked: RELAY_ONE_TEXT } : {},
         );
     }
   }
@@ -590,28 +604,6 @@ function deviceEssLock(mode: number | null): string | null {
   return mode !== null && Object.values(DEVICE_ESS).includes(mode) ? null : ESS_UNKNOWN_TEXT;
 }
 
-/** Why relay 1 can't be switched by hand now, asked of the GX, or null. */
-async function relayOneLock(link: ModbusLink, list: GxDevices): Promise<string | null> {
-  // The GX's own generator start/stop (unit 100) exists only while relay 1 is set to start the generator, and a
-  // connected genset's start/stop (unit 1) may use relay 1 as its helper relay: switching that relay by hand could start
-  // or stop it, so it goes through the generator control instead.
-  // Unit 1 is often another device (a solar charger answers “unknown address”): only a generator answering there counts.
-  // A genset that didn't answer at all (a timeout) may still be there: relay 1 stays alone then too.
-  const genset = await answersAs(link, GENSET_UNIT, 'generator').then(
-    (v) => v,
-    () => 'failed' as const,
-  );
-  if (genset === true) return RELAY_GENERATOR_TEXT;
-  if (genset === 'failed') return RELAY_UNKNOWN_TEXT;
-  // A connected genset the GX lost (its link dropped) leaves unit 1, but relay 1 may still be wired to start it: while
-  // the list holds its start/stop, missing or not, the relay stays alone (a new scan forgets one that is gone).
-  if (list.devices.some((d) => d.service === 'generator' && d.unit === GENSET_UNIT))
-    return RELAY_GENERATOR_TEXT;
-  const generator = await answersAs(link, GX_UNIT, 'generator').catch(() => null);
-  if (generator === false) return null;
-  return generator ? RELAY_GENERATOR_TEXT : RELAY_UNKNOWN_TEXT;
-}
-
 /** Said when ESS was taken over while Whombat wrote to it. */
 const TAKEN_OVER_TEXT =
   'Something else took over ESS while Whombat changed it, so Whombat can’t say the change holds. Check ESS before trying again.';
@@ -645,8 +637,19 @@ async function chargerLock(link: ModbusLink, unit: number, control: ControlId): 
   return null;
 }
 
-/** Where a connected genset's start/stop answers. */
-const GENSET_UNIT = 1;
+/** Why the generator can't be asked to start now (its remote start off, a fault), or null. */
+function generatorError(error: number | null): string | null {
+  if (error === 1) return GENERATOR_REMOTE_OFF_TEXT;
+  if (error === 2) return GENERATOR_FAULT_TEXT;
+  return null;
+}
+
+/** The same, asked of the GX just before a start: one it can't read doesn't stop it (older firmware lacks it). */
+async function generatorLock(link: ModbusLink, unit: number): Promise<string | null> {
+  const values = await readValues(link, unit, 'generator', ['/Error']).catch(() => null);
+  const error = values?.['/Error']?.value;
+  return generatorError(typeof error === 'number' ? error : null);
+}
 
 /** The paths a device's controls read. */
 function devicePaths(service: string): string[] {
@@ -660,7 +663,7 @@ function devicePaths(service: string): string[] {
   }
   if (service === 'multi' || service === 'acsystem')
     paths.push('/Settings/Ess/Mode', '/Settings/Ess/MinimumSocLimit');
-  if (service === 'generator') paths.push('/ManualStart', '/AutoStartEnabled');
+  if (service === 'generator') paths.push('/ManualStart', '/AutoStartEnabled', '/Error');
   if (service === 'evcharger') paths.push('/StartStop', '/Mode', '/SetCurrent', '/MaxCurrent', '/Status');
   return paths.filter((p) => registersFor(service, p).length > 0);
 }
@@ -950,11 +953,12 @@ export async function setControl(
       'refused',
       `It was changed since: it is ${lowerFirst(controlValueWords(c, shown.value))} now, so Whombat left it.`,
     );
-  // ESS may have gone to external control or Node-RED, and relay 1 to the generator, since the controls were read:
+  // ESS may have gone to external control or Node-RED, and the generator may have reported a fault, since the controls
+  // were read:
   // asked again just before the write.
   const lockNow =
     (await writeLock(link, c.unit, c.service, c.path)) ??
-    (c.control === 'relay' && c.which === 1 ? await relayOneLock(link, list) : null) ??
+    (c.control === 'generator' && value === true ? await generatorLock(link, c.unit) : null) ??
     (c.service === 'evcharger' ? await chargerLock(link, c.unit, c.control) : null);
   if (lockNow) throw new VictronError('refused', lockNow);
   // Already so, read exactly in this session: nothing is written.
