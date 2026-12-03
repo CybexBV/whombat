@@ -18,13 +18,14 @@ the web app.
 ## Where it lives
 
 - Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits, with quick-answer and accountant-report shapes in
-  `finance-answers.ts`) and `packages/core/src/contracts/finance.ts`
+  `finance-answers.ts` and opt-in AI reading shapes in `finance-ai-reading.ts`) and `packages/core/src/contracts/finance.ts`
   (`api.finance`, one endpoint per operation, To do's and the overview's in `finance-todo.ts`, quick answers and the
-  accountant's list in `finance-answers.ts`, and
+  accountant's list in `finance-answers.ts`, AI reading endpoints in `finance-ai-reading.ts`, and
   `FINANCE_ERROR_CODES`). Pure helpers are in `packages/core/src/finance/`, including the chart template
-  `chart-template.ts` and quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and current-account
-  thresholds). The assistant's tools are in
-  `packages/core/src/contracts/mcp-finance.ts`.
+  `chart-template.ts`, quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and current-account
+  thresholds), and AI report verification and totals rules `ai-reading.ts`. The assistant's tools are in
+  `packages/core/src/contracts/mcp-finance.ts` and the single quiet AI-reading report tool `finance_document_report` in
+  `packages/core/src/contracts/mcp.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
 - The server: `apps/server/src/finance/`. It holds:
@@ -36,6 +37,8 @@ the web app.
   - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
   - `archive.ts` and `uploads.ts`, and `shelf.ts`: the archive as Files shows it;
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
+  - `ai-reading/`: opt-in per-business AI reading (`models.ts`, `pdf-images.ts`, `turn.ts`, `commands.ts`, `watch.ts`,
+    `routes.ts`);
   - `routing/`: the administrations' facts as routing reads them, and a document's kind;
   - `inbox.ts`: Finance's Inbox items;
   - `todo.ts` and `overview.ts`: To do and each business's figures (served by `routes/todo.ts`);
@@ -67,12 +70,15 @@ the web app.
   `0077_finance_accepted_twin_pairs` records accepted twin pairs for numberless and cross-kind documents.
   `0078_finance_quick_answers` adds nullable `waiting_since` on `finance_bank_lines` and `finance_milestones` (seeding
   `c1_answers`), expand-only at baseline floors.
+  `0091_finance_ai_reading` adds nullable `ai_reading` on `finance_administrations`, nullable `ai_read` on
+  `finance_dossiers`, and `finance_ai_reads`, expand-only at baseline floors.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
 - The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts`,
-  `financeFixtureAnswers.ts` and `financeFixtureWorld.ts`, and its words in `apps/web/src/i18n/en-finance.ts`,
-  `en-finance-answers.ts`, `nl-finance.ts` and `nl-finance-answers.ts`.
+  `financeFixtureAnswers.ts`, `financeFixtureAiReading.ts` and `financeFixtureWorld.ts`, and its words in
+  `apps/web/src/i18n/en-finance.ts`, `en-finance-answers.ts`, `en-finance-ai-reading.ts`, `nl-finance.ts`,
+  `nl-finance-answers.ts` and `nl-finance-ai-reading.ts`.
 
 ## The switch and the owner
 
@@ -83,7 +89,8 @@ module is off (`finance_off`).
 
 Every Finance command is written with `financeCommand`. It checks the actor again with `financeActor`. The owner may
 act. Of Whombat's system signers only Finance's two may act, each for its own background commands (`SIGNER_COMMANDS`):
-Finance's signer stores what was read from a document, drafts bookings from ready dossiers and new bank lines, and
+Finance's signer stores what was read from a document, starts and tidies opt-in AI reading turns
+(`finance_start_ai_read`, `finance_tidy_ai_reads`), drafts bookings from ready dossiers and new bank lines, and
 withdraws open `paid_by_other` questions on own-account bank lines (`finance_close_own_account_questions`); the
 mail signer keeps a folder's place and records what it found. Any other system signer, or these for any other command,
 is refused as `owner_only`. An agent may act only when the command's `assistant` option lets it: `direct` in the
@@ -333,7 +340,9 @@ upload meant for an import.
 - The totals are the amount without VAT, the VAT and the total that add up at a rate of VAT that exists
   (`formats/pdf-totals.ts`), from the lines that sum the invoice up; what is still owed is read apart. A credit note
   says so in a title, an annex (`Factuurbijlage`) is no invoice, and an invoice number in two parts keeps both.
-- A PDF without text (a scan) or a picture gets no fields. There is no OCR and no AI.
+- A PDF without text (a scan) or a picture gets no deterministic fields (there is no local OCR). When its business has
+  opted in to AI reading, Finance hands it to an isolated quiet AI reading turn (see
+  [Reading photos and scans with AI](#reading-photos-and-scans-with-ai)); otherwise it waits for the owner.
 - What Finance **leaves alone** (`documents/leave-alone.ts`) is normally never stored: the mail intake asks first (see
   Mail intake). It is an *unknown document*, from the inbox or all received mail only: text that doesn't read like an
   invoice (core's `readsLikeInvoice`: it names itself a bill, has an amount and carries an invoice's mark), whoever
@@ -1322,6 +1331,40 @@ A drafted answer is dated the document's day (the first open day after a closed 
 the answer, made by the owner and lines by Finance, and goes to *Book all*. Approval and the live `look` refuse it once
 the item is no longer open for its amount. *For your accountant* lists posted receipts whose facts carry a check as
 `receipt_check` (`reports/accountant-receipts.ts`).
+
+## Reading photos and scans with AI
+
+From session minor 54 (`FINANCE_AI_READING_MINOR`), each business has an opt-in switch in Settings → Finance
+(`AiReadingSection.tsx`, `finance.aiReadingSet`, owner only, no assistant form, off by default) picking one of the
+box's own models (`claude`, `codex`, or `local`, listed by `finance.aiReadingModels` with where each model runs: local
+network with host, cloud directly, or cloud via an AI gateway). All new fields on the wire are optional and omitted
+below minor 54 (with `'ai'` evidence mapped to `'assistant'`).
+
+**Isolated quiet turn.** When a receipt photo or a PDF the deterministic reader could not read arrives in (or is routed
+to) a business with AI reading on — or when the owner clicks *Read with AI* (`finance.dossiersReadWithAi`) —
+`finance_start_ai_read` records a `finance_ai_reads` row and queues a quiet turn (`trigger: 'finance_read'`) pinned to
+that business's chosen provider and model. If that provider is not ready, the turn is not queued and the dossier records
+`problem: 'provider_not_ready'` without falling back to another provider (`gateway/claim.ts` also blocks cross-provider
+gateway fallback for `finance_read`). Turning the business off cancels its queued reading turns immediately.
+
+The turn's `DispatchContext` carries only that single document — an empty message window, no thread, no notes, no memory
+writes, no past sessions, no vault, no files, no connections — and its runner attachment fetch (`financeReadAttachment`)
+serves only that document's bytes (bypassing the runner's shared file cache) and stops if Finance or the business switch
+turns off. For scanned PDFs without a text layer, `ai-reading/pdf-images.ts` extracts embedded JPEG (`DCTDecode`) and
+`FlateDecode` RGB/Gray bitmap images (up to four pages, capped at 3.5 MiB each) so vision models inspect the scan without
+local OCR. MCP serves only `finance_document_report` and refuses every other tool; on turn end the engine session is
+dropped (`forgetAheadSession`).
+
+**Verification and owner confirmation.** `finance_document_report` commits `finance_apply_ai_read`, which runs core's
+`applyFinanceAiReport` (`packages/core/src/finance/ai-reading.ts`): it checks net + VAT = gross, line sums, European VAT
+rates (`rateOf`, shared with `formats/pdf-totals.ts`), receipt VAT bounds and hotel food bounds; marks every filled
+field `evidence.source = 'ai'` without overwriting `person` or `ubl` fields; keeps receipt form suggestions in
+`aiRead.receipt` without writing `dossier.receipt`; and plans with `promote: false`. Both `planDossier` and
+`draftFromDossier` refuse to promote or draft while any unconfirmed AI field exists. The Documents review screen,
+`EditFields` and `ReceiptModal` mark AI-read fields with an AI badge until the owner confirms them via
+`finance.receiptType`, `finance.dossiersUpdateFields` (`confirmAi: true`), or `finance.dossiersAct` (`ready`), which
+flips their evidence to `person` and lets booking draft normally. A minute-interval tidy pass (`finance_tidy_ai_reads`)
+marks ended or timed-out reading turns failed so no dossier stays stuck in `reading`.
 
 ## To do and the overview
 
