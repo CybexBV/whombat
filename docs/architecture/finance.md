@@ -1034,15 +1034,15 @@ device). `true` only when all of it is; `null` when it can't tell. The apps warn
 accounts and lines from the provider and its credentials. Ponto Connect through a Whombat Link add-on reads the same
 data API with a token it holds, so it plugs in there without new screens.
 
-**When it reads.** Ponto fetches from each bank by itself at 02:00, 08:00, 14:00 and 20:00 Brussels time; a fetch
-the box would start needs the person at the bank, so the box never starts one. The reader (`reader.ts`, started by
-`start.ts`) looks every 10 minutes whether a link is due: each link reads 75 minutes after a run plus 0 to 30 minutes
-of its own (a hash of its id), once when it is made and whenever the owner presses *Read now*
-(`finance.bankLinkRead`). When Ponto doesn't answer or refuses, also inside one account's read, the whole link has
-the problem (`unavailable` tries again after 30 minutes) and stores nothing. A box that was off reads at its next slot
-what it missed. It reads as Finance's own signer (`finance_bank_link_state` and `finance_bank_link_store` are on its
-list in `module.ts`); both carry the time of the link's credentials as the read used them and write nothing when the
-owner changed them since.
+**When it reads.** Ponto fetches from each bank by itself at 02:00, 08:00, 14:00 and 20:00 Brussels time; a fetch the
+box would start needs the person at the bank, so the box never starts one. The reader (`reader.ts`, started by
+`start.ts`) looks every 10 minutes whether a link is due: each link reads 75 minutes after a run plus 0 to 30 minutes of
+its own (a hash of its id), once when it is made and whenever the owner presses *Read now* (`finance.bankLinkRead`).
+When Ponto doesn't answer or refuses, also inside one account's read, the whole link has the problem (`unavailable`
+tries again after 30 minutes): the accounts keep where they stood, and what the read stored before it stays. A box that
+was off reads at its next slot what it missed. It reads as Finance's own signer (`finance_bank_link_state` and
+`finance_bank_link_store` are on its list in `module.ts`); both carry the time of the link's credentials as the read
+used them and write nothing when the owner changed them since.
 
 **One read.** The reader asks for the link's accounts once and, per account, every page of booked lines to the end
 (`ponto-read.ts`, following `links.next`), then its pending lines with their own reader. A page whose next link can't
@@ -1062,8 +1062,8 @@ successful fetch is five days after it (Brussels days; `schedule.ts`, `settledTh
   come in at later reads. The days before come from a statement file; the apps name the first day (`from`). While the
   bank holds pending lines its balance isn't known to count, nothing is proved and the account waits;
 - a day goes in only when the opening plus the day's lines reach the bank's booked balance at the last settled day's
-  end: its current balance less every line booked after that day. Pending lines count only for a bank in
-  `PENDING_IN_BALANCE` (none yet), and a pending line without an execution date makes the account `unreadable`.
+  end: its current balance less every line booked after that day. Pending lines, which need no execution date, count
+  only for a bank in `PENDING_IN_BALANCE` (none yet), where one that can't be read makes the account `unreadable`.
   Anything else stores nothing and the account is behind (`balance`);
 - only booked lines are stored; each day with lines is one statement with the fixed reference `ponto:<day>`, its
   lines in Ponto's execution-date order, each with Ponto's transaction id (`provider_tx_id`) and Ponto's
@@ -1091,9 +1091,9 @@ apart. The link stops for such an account (`overlap`); a file gets the problem's
 15 days before (when Ponto emails the owner) it is `ending`, after it `ended`; an authorisation error on its lines'
 fetch ends it earlier, until the expected end changes. Once ended the box asks Ponto for none of its lines and writes
 nothing for it; the account is behind (`consent`) until the owner renews it on Ponto's site, and the apps say it ended
-without a date when the bank ended it before the expected one. Ponto's last fetch older than two days, or a failed
-one, makes the account behind (`stale`); an account Ponto stopped giving after the link brought days for it stays as
-`gone` until Ponto gives it again.
+without a date when the bank ended it before the expected one. Ponto's last fetch older than two days, or a failed one,
+makes the account behind (`stale`) once what is settled is in; an account Ponto stopped giving after the link brought
+days for it stays as `gone` until Ponto gives it again.
 
 **Needing the owner.** An account in the books behind for more than a day (`BEHIND_SAYS_AFTER_MS`), a consent that
 ends or ended, or a link that can't read (Ponto not answering only after a day) needs the owner: To do's list carries
