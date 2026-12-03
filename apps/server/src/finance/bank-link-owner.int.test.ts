@@ -87,6 +87,58 @@ describe('the bank link for the owner', () => {
     expect(again.json().error.details.code).toBe('bank_link_twice');
   });
 
+  it('keeps a save that waited for Ponto from slipping past the pilot switched off, or a second save of it', async () => {
+    const s = await w.setup('Racing saves');
+    const save = (clientId: string) =>
+      w.call('PUT', '/bank-links', { provider: 'ponto', clientId, clientSecret: `secret-${clientId}` });
+    // A barrier in Ponto's token answer: the saves wait there until the test lets them on.
+    let release = () => {};
+    let arrived = 0;
+    let all = () => {};
+    const gate = (n: number) => {
+      arrived = 0;
+      const allHere = new Promise<void>((resolve) => {
+        all = resolve;
+      });
+      const open = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      s.ponto.onToken = async () => {
+        if (++arrived === n) all();
+        await open;
+      };
+      return allHere;
+    };
+
+    // Support switches the pilot off while a new link waits for its token.
+    s.ponto.clients.set('client-race-1', 'secret-client-race-1');
+    const waiting = gate(1);
+    const late = save('client-race-1');
+    await waiting;
+    await w.pilot(false);
+    release();
+    try {
+      const refused = await late;
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error.details.code).toBe('bank_link_pilot_off');
+    } finally {
+      await w.pilot(true);
+    }
+
+    // Two tabs link the same integration at once: one link.
+    s.ponto.clients.set('client-race-2', 'secret-client-race-2');
+    const both = gate(2);
+    const twice = [save('client-race-2'), save('client-race-2')];
+    await both;
+    release();
+    const answers = await Promise.all(twice);
+    s.ponto.onToken = null;
+    expect(answers.map((a) => a.statusCode).sort()).toEqual([200, 409]);
+    expect(answers.find((a) => a.statusCode === 409)?.json().error.details.code).toBe('bank_link_twice');
+    const links = (await w.call('GET', '/bank-links')).json().links as { clientIdEnd: string }[];
+    expect(links.filter((l) => l.clientIdEnd === 'ce-2')).toHaveLength(1);
+  });
+
   it('answers only the owner', async () => {
     const s = await w.setup('Owner only link');
     const member = await addTestMember(t, 'Noor', 'work', IDS.mara);

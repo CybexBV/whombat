@@ -76,6 +76,8 @@ export class FakePonto {
   order: 'newest' | 'oldest' | 'mixed' = 'newest';
   /** Runs before each answer after the token (a test's hook into the middle of a read). */
   onCall: ((url: string) => Promise<void> | void) | null = null;
+  /** Runs before the token answer (a test's hook into the middle of a save). */
+  onToken: (() => Promise<void> | void) | null = null;
   readonly accounts: FakePontoAccount[] = [];
   readonly lines = new Map<string, FakePontoLine[]>();
   readonly pending = new Map<string, FakePontoLine[]>();
@@ -95,7 +97,10 @@ export class FakePonto {
   readonly fetch: FetchLike = async (url, init) => {
     this.calls.push(`${init.method ?? 'GET'} ${url}`);
     const u = new URL(url);
-    if (u.pathname === '/oauth2/token') return this.token(init);
+    if (u.pathname === '/oauth2/token') {
+      await this.onToken?.();
+      return this.token(init);
+    }
     await this.onCall?.(url);
     if (this.failOn && url.includes(this.failOn)) return new Response('{}', { status: this.failWith ?? 503 });
     if (this.failWith) return new Response('{}', { status: this.failWith });

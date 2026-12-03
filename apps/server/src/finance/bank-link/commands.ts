@@ -4,7 +4,9 @@
  * Those two only it runs (they are on its list in `../module.ts`).
  *
  * The credentials come in sealed (the route seals them under the link's id before it commits), so no command input, log
- * or event ever holds them. Events carry ids and counts only. A read the owner's new credentials overtook (the link's
+ * or event ever holds them. The route's quick checks (the pilot, one link per client ID) are made again here, under the
+ * write lock, so a save that waited for the provider's token can't slip past a pilot switched off meanwhile or a
+ * second save of the same integration. Events carry ids and counts only. A read the owner's new credentials overtook (the link's
  * `updatedAt` moved since it started) writes nothing: both reader commands check it under the link's lock.
  */
 import { BankLinkProvider, FINANCE_BANK_LINKS_MAX, FinanceBankLinkId, type FinanceDate } from '@whombat/core';
@@ -27,10 +29,11 @@ import { applyBankChunk } from '../bank/camt';
 import { fileEndsOn, linkMeetsFile } from '../bank/mixed-sources';
 import { ownReference } from '../formats/camt053';
 import { BankChunkWork } from '../imports/work';
-import { financeCommand, publishFinanceChanged } from '../module';
+import { financeCommand, financeError, publishFinanceChanged } from '../module';
 import { financePrincipal } from '../principal';
 import { openingOf, sameOpening } from './opening';
-import { financeBankLinkPilot } from './pilot';
+import { bankLinkPilot, financeBankLinkPilot } from './pilot';
+import { bankLinkAad } from './provider';
 
 const Sealed = z.string().min(1).max(4096);
 
@@ -79,6 +82,24 @@ export const financeBankLinkSave = financeCommand({
       clientSecretEnc: input.clientSecretEnc,
       clientIdEnd: input.clientIdEnd,
     };
+    // The route checked both before it asked the provider; under the lock they are checked again.
+    if (!input.replace && !(await bankLinkPilot(tx, burrowId)))
+      throw financeError('bank_link_pilot_off', 'Linking a bank isn’t open on this Whombat yet.');
+    const custody = ctx.services.custody;
+    const clientId = custody.open(bankLinkAad(input.linkId, 'client_id'), input.clientIdEnc);
+    const others = await tx
+      .select({ id: financeBankLinks.id, clientIdEnc: financeBankLinks.clientIdEnc })
+      .from(financeBankLinks)
+      .where(eq(financeBankLinks.burrowId, burrowId));
+    const twice = others.some((o) => {
+      if (o.id === input.linkId) return false;
+      try {
+        return custody.open(bankLinkAad(o.id, 'client_id'), o.clientIdEnc) === clientId;
+      } catch {
+        return false;
+      }
+    });
+    if (twice) throw financeError('bank_link_twice', 'This Ponto integration is linked already.');
     let row: typeof financeBankLinks.$inferSelect | undefined;
     if (input.replace) {
       if (!(await lockLink(tx, burrowId, input.linkId))) throw notFound('Bank link');
