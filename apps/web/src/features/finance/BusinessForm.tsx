@@ -56,7 +56,18 @@ const LEGAL_FORMS = [
   'Vereniging',
   'Coöperatie',
 ];
-const FORM_KINDS: readonly FormKind[] = ['bv', 'eenmanszaak', 'other'];
+
+/**
+ * The kind of business a legal form is, so the owner picks the form once: a B.V. or N.V. keeps its books like a BV,
+ * an eenmanszaak like an eenmanszaak, every other form (a vof, a foundation, …) is other.
+ */
+export function formKindOf(legalForm: string | null | undefined): FormKind | null {
+  const plain = (legalForm ?? '').toLowerCase().replace(/[^a-z]/g, '');
+  if (!plain) return null;
+  if (plain === 'bv' || plain === 'nv') return 'bv';
+  if (plain === 'eenmanszaak') return 'eenmanszaak';
+  return 'other';
+}
 const VAT_FILINGS: readonly VatFiling[] = ['returns', 'mixed', 'unity', 'kor', 'exempt'];
 const VAT_PERIODS: readonly VatPeriod[] = ['month', 'quarter', 'year'];
 const FILERS: readonly OfficialFiler[] = ['accountant', 'whombat', 'other'];
@@ -204,7 +215,10 @@ function Form({
   const matchOn = protocolAtLeast(protocol, FINANCE_ADDRESS_MATCH_MINOR);
   const [draft, setDraft] = useState<Draft>(() =>
     admin
-      ? draftOf(admin)
+      ? // A business whose kind was never confirmed takes it from the legal form it shows, saved with the next Save.
+        formsOn && !admin.formKind && formKindOf(admin.legalForm)
+        ? { ...draftOf(admin), formKind: formKindOf(admin.legalForm) }
+        : draftOf(admin)
       : {
           ...newBusinessDraft(today()),
           ...(formsOn ? { formKind: null, vatFiling: null, vatCashScheme: false } : {}),
@@ -228,19 +242,13 @@ function Form({
     setFreedCount(0);
     setDraft((d) => ({ ...d, [key]: value }));
   };
-  const chooseFormKind = (kind: FormKind) => {
+  // On a box that knows kinds, the legal form also says the kind: the owner chooses it once.
+  const chooseLegalForm = (legalForm: string | null) => {
     setSaved(false);
     setFreedCount(0);
     setDraft((d) => {
-      const autoForms = new Set<string | null>([null, '', 'B.V.', 'Eenmanszaak']);
-      const nextLegalForm = autoForms.has(d.legalForm)
-        ? kind === 'bv'
-          ? 'B.V.'
-          : kind === 'eenmanszaak'
-            ? 'Eenmanszaak'
-            : null
-        : d.legalForm;
-      return { ...d, formKind: kind, legalForm: nextLegalForm };
+      const kind = formKindOf(legalForm);
+      return formsOn && kind ? { ...d, legalForm, formKind: kind } : { ...d, legalForm };
     });
   };
   const changes = admin ? changedFields(draftOf(admin), savedDraft(draft, draftOf(admin))) : {};
@@ -352,13 +360,17 @@ function Form({
             />
           )}
         </Field>
-        <Field label={t('fin.biz.legalForm')}>
+        <Field
+          label={t('fin.biz.legalForm')}
+          hint={formsOn && admin ? t('fin.biz.formChangeNote') : undefined}
+        >
           {(id) => (
             <select
               id={id}
               className={fin.inp}
               value={draft.legalForm ?? ''}
-              onChange={(e) => set('legalForm', typed(e.target.value))}
+              aria-invalid={(missing?.formVat && !draft.formKind) || undefined}
+              onChange={(e) => chooseLegalForm(typed(e.target.value))}
             >
               {draft.legalForm === null ? <option value="">—</option> : null}
               {LEGAL_FORMS.map((x) => (
@@ -373,27 +385,6 @@ function Form({
             </select>
           )}
         </Field>
-        {formsOn ? (
-          <div className={cx(fin.fld, fin.full)} data-business-form-kind="">
-            <span className={fin.fldLabel}>{t('fin.biz.formKind')}</span>
-            {/* biome-ignore lint/a11y/useSemanticElements: choice buttons, not form fields */}
-            <div className={stripCss.choices} role="group" aria-label={t('fin.biz.formKind')}>
-              {FORM_KINDS.map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className={stripCss.choice}
-                  aria-pressed={draft.formKind === kind}
-                  data-form-kind={kind}
-                  onClick={() => chooseFormKind(kind)}
-                >
-                  {t(`fin.biz.formKind.${kind}`)}
-                </button>
-              ))}
-            </div>
-            <div className={fin.hint}>{t('fin.biz.formChangeNote')}</div>
-          </div>
-        ) : null}
         <Field label={t('fin.biz.country')}>
           {(id) => (
             <select
