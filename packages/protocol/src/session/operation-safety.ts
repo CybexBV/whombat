@@ -1042,12 +1042,12 @@ const TABLE = {
   'house.people.set': RECEIPT,
   'house.permissions.set': RECEIPT,
 
-  // Whombat House inventory (minor 45): reads are safe; refresh and decisions use receipts; the admin token
-  // op carries a secret and is never resent automatically by an app.
+  // Whombat House inventory (minor 45): reads are safe; refresh uses a receipt; a decision is the owner's, so after a
+  // lost answer the owner chooses whether to send it again; the admin token op carries a secret and is never resent.
   'house.inventory.read': READ,
   'house.inventory.refresh': RECEIPT,
   'house.inventory.token': NEVER,
-  'house.inventory.decide': RECEIPT,
+  'house.inventory.decide': DESTRUCTIVE,
   'house.inventory.related': READ,
 
   // Whombat House presence, alerts and stills (minor 47): Home/Away reports are never resent; stills are reads.

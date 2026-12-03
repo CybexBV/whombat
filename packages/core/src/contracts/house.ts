@@ -803,7 +803,8 @@ export const houseEndpoints = {
     id: 'house.presence.set',
     method: 'POST',
     path: '/burrows/:burrow/house/presence',
-    summary: 'Update the viewer’s own presence sharing or report Home / Away (never accepts coordinates)',
+    summary:
+      'Update the viewer’s own presence sharing or report being home or away (never accepts coordinates)',
     params: z.object({ burrow: BurrowParam }),
     body: HousePresenceSetBody,
     response: HousePresenceSetResponse,

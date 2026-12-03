@@ -393,7 +393,8 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   `house.inventory.refresh`, `house.inventory.token`, `house.inventory.decide`, and `house.inventory.related` are owner
   only, excluded from Dusty's settings tools (`NONE`) and members' allowlists, and answer `not_found` to apps below the
   minor. `house.inventory.token` is in `SECRET_API_OPS` with `retry: 'never'`, so its input stays out of receipts,
-  digests, and logs.
+  digests, and logs. `house.inventory.decide` is destructive: after a lost answer the app offers to send it again
+  rather than resending it by itself.
 - **Admin token lifetime**: before saving, `verifyHaAdminToken` checks `auth/current_user` (`is_admin: true`). Every
   refresh also checks `auth/current_user` so `readWithAdminToken` reflects actual administrator access. The token is
   sealed with `KeyCustody.seal` (`house_inventory_token:<houseId>:<sourceId>`), stored in `house_inventories` for at

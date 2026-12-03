@@ -194,7 +194,7 @@ describe('Whombat House protocol surface (minors 42 to 47)', () => {
     expect(OPERATION_SAFETY['house.inventory.read']).toEqual({ destructive: false, retry: 'safe' });
     expect(OPERATION_SAFETY['house.inventory.related']).toEqual({ destructive: false, retry: 'safe' });
     expect(OPERATION_SAFETY['house.inventory.refresh']).toEqual({ destructive: false, retry: 'receipt' });
-    expect(OPERATION_SAFETY['house.inventory.decide']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['house.inventory.decide']).toEqual({ destructive: true, retry: 'receipt' });
   });
 });
 
