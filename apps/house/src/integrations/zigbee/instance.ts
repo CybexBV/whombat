@@ -329,9 +329,13 @@ export async function startZigbeeInstance(
   const inFlightInterviews = new Set<string>();
   const pendingEmberConfigure = new Set<string>();
   const pairingWaiters = new Set<{
+    /** When the pairing window opened: only devices that joined since then finish this setup. */
+    openedAt: number;
     onDevice: (entry: DeviceRuntime) => void;
     onStop: () => void;
   }>();
+  /** When each device last joined the network (herdsman's `deviceJoined`: a new or re-added device). */
+  const joinedAt = new Map<string, number>();
 
   const currentDeviceList = (): NativeDevice[] => [...runtimeDevices.values()].map((d) => d.mapped.device);
 
@@ -510,8 +514,11 @@ export async function startZigbeeInstance(
   };
 
   const notifyPairingWaiters = (entry: DeviceRuntime) => {
+    // A moved device waking up, or one interviewed again, is already part of the network: it doesn't end a pairing.
+    const joined = joinedAt.get(entry.ieeeAddr);
+    if (joined === undefined) return;
     for (const waiter of [...pairingWaiters]) {
-      waiter.onDevice(entry);
+      if (joined >= waiter.openedAt) waiter.onDevice(entry);
     }
   };
 
@@ -844,7 +851,9 @@ export async function startZigbeeInstance(
     ctrl.on('adapterDisconnected', handleCoordinatorLost);
     ctrl.on('deviceJoined', (ev) => {
       if (stopped || ctx.signal.aborted) return;
-      const entry = runtimeDevices.get(normalizeIeeeAddr(ev.device.ieeeAddr));
+      const ieee = normalizeIeeeAddr(ev.device.ieeeAddr);
+      joinedAt.set(ieee, ctx.now());
+      const entry = runtimeDevices.get(ieee);
       if (entry) invokeOnEvent(entry, 'deviceJoined');
     });
     ctrl.on('deviceAnnounce', (ev) => {
@@ -1046,47 +1055,55 @@ export async function startZigbeeInstance(
 
     const activeCtrl = controller;
     const duration = Math.min(ZIGBEE_PERMIT_JOIN_MAX_SECONDS, Math.max(5, Math.floor(rawState.seconds)));
+    const openedAt = ctx.now();
 
-    try {
-      await activeCtrl.permitJoin(duration);
-    } catch (err) {
-      return {
-        kind: 'error',
-        errorCode: 'not_reached',
-        detail: err instanceof Error ? err.message.slice(0, 300) : 'Could not open Zigbee pairing window.',
-        step: null,
-        state: null,
+    // Listen before opening the window, so a device that joins while the coordinator answers isn't missed.
+    let finishWaiting: (entry: DeviceRuntime | null) => void = () => {};
+    const paired = new Promise<DeviceRuntime | null>((resolve) => {
+      let done = false;
+      const finish = (entry: DeviceRuntime | null) => {
+        if (done) return;
+        done = true;
+        timer.cancel();
+        signal.removeEventListener('abort', onCancel);
+        pairingWaiters.delete(waiter);
+        resolve(entry);
       };
-    }
-
-    if (signal.aborted || stopped) {
-      await activeCtrl.permitJoin(0).catch(() => {});
-      return { kind: 'error', errorCode: 'timed_out', detail: 'Pairing cancelled.', step: null, state: null };
-    }
+      const onCancel = () => finish(null);
+      const timer = ctx.setTimeout(() => finish(null), duration * 1000);
+      const waiter = {
+        openedAt,
+        onDevice: (entry: DeviceRuntime) => finish(entry),
+        onStop: () => finish(null),
+      };
+      pairingWaiters.add(waiter);
+      signal.addEventListener('abort', onCancel, { once: true });
+      finishWaiting = finish;
+    });
 
     try {
-      const paired = await new Promise<DeviceRuntime | null>((resolve) => {
-        let done = false;
-        const finish = (entry: DeviceRuntime | null) => {
-          if (done) return;
-          done = true;
-          timer.cancel();
-          signal.removeEventListener('abort', onCancel);
-          pairingWaiters.delete(waiter);
-          resolve(entry);
+      try {
+        await activeCtrl.permitJoin(duration);
+      } catch (err) {
+        // The coordinator may have opened the window before the reply failed: it is closed below all the same.
+        finishWaiting(null);
+        return {
+          kind: 'error',
+          errorCode: 'not_reached',
+          detail: err instanceof Error ? err.message.slice(0, 300) : 'Could not open Zigbee pairing window.',
+          step: null,
+          state: null,
         };
-        const onCancel = () => finish(null);
-        const timer = ctx.setTimeout(() => finish(null), duration * 1000);
-        const waiter = {
-          onDevice: (entry: DeviceRuntime) => finish(entry),
-          onStop: () => finish(null),
-        };
-        pairingWaiters.add(waiter);
-        signal.addEventListener('abort', onCancel, { once: true });
-      });
+      }
 
-      if (paired) {
-        return { kind: 'done', config: null, title: paired.mapped.device.name };
+      if (signal.aborted || stopped) {
+        finishWaiting(null);
+        return { kind: 'error', errorCode: 'timed_out', detail: 'Pairing cancelled.', step: null, state: null };
+      }
+
+      const entry = await paired;
+      if (entry) {
+        return { kind: 'done', config: null, title: entry.mapped.device.name };
       }
       return {
         kind: 'error',

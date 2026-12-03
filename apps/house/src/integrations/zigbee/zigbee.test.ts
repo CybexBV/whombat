@@ -563,6 +563,8 @@ class FakeController extends EventEmitter implements ZigbeeController {
   stopped = false;
   permitJoinCalls: number[] = [];
   permitJoinOpen = false;
+  /** Opens the window and then throws, like a coordinator whose reply to permit join got lost. */
+  permitJoinErrorAfterOpen: Error | null = null;
   failStartError: Error | null = null;
   onStart?: () => Promise<void>;
   private cachedNetworkParams: {
@@ -599,6 +601,11 @@ class FakeController extends EventEmitter implements ZigbeeController {
     this.permitJoinCalls.push(time);
     this.permitJoinOpen = time > 0;
     this.emit('permitJoinChanged', { permitted: this.permitJoinOpen, time });
+    if (time > 0 && this.permitJoinErrorAfterOpen) {
+      const err = this.permitJoinErrorAfterOpen;
+      this.permitJoinErrorAfterOpen = null;
+      throw err;
+    }
   }
 
   getPermitJoin(): boolean {
@@ -1757,6 +1764,8 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
         modelID: 'EX-LIGHT',
       });
       activeCtrl.devices.set(newLight.ieeeAddr, newLight);
+      // Herdsman announces a new device with deviceJoined before it interviews it.
+      activeCtrl.emit('deviceJoined', { device: newLight });
       activeCtrl.emit('deviceInterview', { status: 'successful', device: newLight });
       const pairDone = await pairingPromise;
       expect(pairDone).toEqual({ kind: 'done', config: null, title: 'Tunable RGB light' });
@@ -1790,6 +1799,110 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       expect(sleepy.removeFromNetworkCalls).toBe(1);
       expect(sleepy.removeFromDatabaseCalls).toBe(1);
       expect(instance.devices().some((d) => d.key === sleepy.ieeeAddr)).toBe(false);
+    } finally {
+      await instance.stop();
+    }
+  });
+
+  it('ends a pairing only for a device that joined after the window opened, and closes a window whose opening failed', async () => {
+    const ctx = makeTestContext({ dataDir: makeTempDir() });
+    const defs = makeDefinitions();
+    const coord = new Device({ ieeeAddr: '0x00124b0011223344', type: 'Coordinator', networkAddress: 0 });
+    const movedSleeper = new Device({
+      ieeeAddr: '0x00158d0001000021',
+      type: 'EndDevice',
+      networkAddress: 0x1021,
+      interviewState: 'PENDING',
+    });
+    movedSleeper.onInterview = async (d) => {
+      d.modelID = 'EX-SENSOR';
+    };
+    let ctrl: FakeController | undefined;
+    const instance = await startZigbeeInstance(
+      ctx,
+      {
+        adapter: 'zstack',
+        transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+        network: generateNewNetworkConfig(),
+      },
+      recordEvents(),
+      {
+        createController: (options) => {
+          ctrl = new FakeController(options, [coord, movedSleeper]);
+          return ctrl;
+        },
+        findDefinition: async (dev) => (dev.modelID ? defs.get(dev.modelID) : undefined),
+      },
+    );
+    const activeCtrl = must(ctrl, 'controller');
+    const settle = async () => {
+      for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
+    };
+
+    try {
+      // A plug that joined before the window opened finishes its interview only now.
+      const earlyPlug = new Device({
+        ieeeAddr: '0x00158d0001000022',
+        type: 'Router',
+        networkAddress: 0x1022,
+        modelID: 'EX-PLUG',
+      });
+      activeCtrl.devices.set(earlyPlug.ieeeAddr, earlyPlug);
+      activeCtrl.emit('deviceJoined', { device: earlyPlug });
+      ctx.advance(1000);
+
+      const ac = new AbortController();
+      const begin = await must(instance.beginSetup)({ found: null, host: null }, ac.signal);
+      if (begin.kind !== 'step') throw new Error('expected a pairing step');
+      let result: unknown = null;
+      const pairing = must(instance.continueSetup)(begin.state, { kind: 'pairing_open' }, ac.signal).then((r) => {
+        result = r;
+        return r;
+      });
+      await settle();
+      expect(activeCtrl.permitJoinCalls).toEqual([180]);
+
+      // The moved sleeper wakes up and gets interviewed; the early plug's interview ends: neither ends the setup.
+      activeCtrl.emit('message', {
+        type: 'commandStatusChangeNotification',
+        device: movedSleeper,
+        endpoint: must(movedSleeper.endpoints[0]),
+        cluster: 'ssIasZone',
+        data: { zonestatus: 1 },
+        linkquality: 100,
+        groupID: 0,
+        meta: { rawData: Buffer.alloc(0) },
+      });
+      activeCtrl.emit('deviceInterview', { status: 'successful', device: earlyPlug });
+      await settle();
+      expect(movedSleeper.interviewCalls).toBe(1);
+      expect(instance.devices().some((d) => d.key === movedSleeper.ieeeAddr)).toBe(true);
+      expect(result).toBeNull();
+
+      // A light that joins now is the one the person is adding.
+      const newLight = new Device({
+        ieeeAddr: '0x00158d0001000023',
+        type: 'Router',
+        networkAddress: 0x1023,
+        modelID: 'EX-LIGHT',
+      });
+      activeCtrl.devices.set(newLight.ieeeAddr, newLight);
+      activeCtrl.emit('deviceJoined', { device: newLight });
+      activeCtrl.emit('deviceInterview', { status: 'successful', device: newLight });
+      expect(await pairing).toEqual({ kind: 'done', config: null, title: 'Tunable RGB light' });
+      expect(activeCtrl.permitJoinCalls).toEqual([180, 0]);
+
+      // The coordinator opens the window but its reply fails: the setup says so and the window is closed anyway.
+      activeCtrl.permitJoinErrorAfterOpen = new Error('SREQ timeout for ZDO mgmtPermitJoinReq');
+      const ac2 = new AbortController();
+      const begin2 = await must(instance.beginSetup)({ found: null, host: null }, ac2.signal);
+      if (begin2.kind !== 'step') throw new Error('expected a pairing step');
+      const failed = await must(instance.continueSetup)(begin2.state, { kind: 'pairing_open' }, ac2.signal);
+      expect(failed.kind).toBe('error');
+      if (failed.kind === 'error') expect(failed.errorCode).toBe('not_reached');
+      expect(activeCtrl.permitJoinCalls).toEqual([180, 0, 180, 0]);
+      expect(activeCtrl.getPermitJoin()).toBe(false);
+      expect(instance.stateOf(coord.ieeeAddr, COORDINATOR_PAIRING_OPEN_KEY)?.on).toBe(false);
     } finally {
       await instance.stop();
     }
