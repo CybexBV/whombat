@@ -2,9 +2,7 @@
 import type { HouseActionCommand, HouseCapability, HouseCapabilityState } from '@whombat/core';
 import { type Accessory, Characteristic, HapStatusError, Service } from 'hap-nodejs';
 import {
-  alarmStateToCurrent,
-  alarmStateToTarget,
-  binaryStateBool,
+  binaryStateBoolOrNull,
   binaryToContactState,
   capabilityTempUnit,
   clamp,
@@ -16,15 +14,24 @@ import {
   coverStateToPosition,
   coverStateToPositionState,
   coverStateToTargetDoorState,
+  createAlarmStateTracker,
   lockStateToCurrent,
   lockStateToTarget,
   lockTargetToDoorCommand,
   numericStateValue,
+  resolveAlarmStates,
   securityTargetToDoorCommand,
   toHapCelsius,
 } from './convert.js';
 import { checkDoorActionAllowed } from './policy.js';
-import { asNumber, type CapabilityUpdater, type MutableDeviceRef } from './services-controls.js';
+import {
+  asNumber,
+  type CapabilityUpdater,
+  commFailure,
+  isFreshState,
+  type MutableDeviceRef,
+  pushOrError,
+} from './services-controls.js';
 import { HAP_STATUS } from './types.js';
 
 export function attachDoorCoverService(
@@ -43,19 +50,34 @@ export function attachDoorCoverService(
     const curDoor = service.getCharacteristic(Characteristic.CurrentDoorState);
     const targetDoor = service.getCharacteristic(Characteristic.TargetDoorState);
     const obstruction = service.getCharacteristic(Characteristic.ObstructionDetected);
-    const initial = getState();
 
-    curDoor.updateValue(coverStateToCurrentDoorState(initial.coverState));
-    targetDoor.updateValue(coverStateToTargetDoorState(initial.coverState));
-    obstruction.updateValue(false);
+    const apply = (st: HouseCapabilityState): void => {
+      const fresh = isFreshState(st);
+      const cur = coverStateToCurrentDoorState(st.coverState);
+      const tgt = coverStateToTargetDoorState(st.coverState);
+      pushOrError(curDoor, cur, fresh);
+      pushOrError(targetDoor, tgt, fresh);
+      pushOrError(obstruction, cur !== null ? false : null, fresh);
+    };
 
-    curDoor.onGet(() => coverStateToCurrentDoorState(assertAvailable().coverState));
+    apply(getState());
+
+    curDoor.onGet(() => {
+      const cur = coverStateToCurrentDoorState(assertAvailable().coverState);
+      if (cur === null) throw commFailure();
+      return cur;
+    });
     obstruction.onGet(() => {
-      assertAvailable();
+      const cur = coverStateToCurrentDoorState(assertAvailable().coverState);
+      if (cur === null) throw commFailure();
       return false;
     });
     targetDoor
-      .onGet(() => coverStateToTargetDoorState(assertAvailable().coverState))
+      .onGet(() => {
+        const tgt = coverStateToTargetDoorState(assertAvailable().coverState);
+        if (tgt === null) throw commFailure();
+        return tgt;
+      })
       .onSet(async (val) => {
         assertAvailable();
         const command = asNumber(val) === Characteristic.TargetDoorState.OPEN ? 'open' : 'close';
@@ -67,10 +89,7 @@ export function attachDoorCoverService(
     return {
       service,
       kind,
-      applyState(st) {
-        curDoor.updateValue(coverStateToCurrentDoorState(st.coverState));
-        targetDoor.updateValue(coverStateToTargetDoorState(st.coverState));
-      },
+      applyState: apply,
     };
   }
 
@@ -78,17 +97,34 @@ export function attachDoorCoverService(
   const curPos = service.getCharacteristic(Characteristic.CurrentPosition);
   const targetPos = service.getCharacteristic(Characteristic.TargetPosition);
   const posState = service.getCharacteristic(Characteristic.PositionState);
-  const initial = getState();
-  const initialPos = coverStateToPosition(initial);
 
-  curPos.updateValue(initialPos);
-  targetPos.updateValue(initialPos);
-  posState.updateValue(coverStateToPositionState(initial.coverState));
+  const apply = (st: HouseCapabilityState): void => {
+    const fresh = isFreshState(st);
+    const pos = coverStateToPosition(st);
+    const pState = coverStateToPositionState(st);
+    pushOrError(curPos, pos, fresh);
+    pushOrError(targetPos, pos, fresh);
+    pushOrError(posState, pState, fresh);
+  };
 
-  curPos.onGet(() => coverStateToPosition(assertAvailable()));
-  posState.onGet(() => coverStateToPositionState(assertAvailable().coverState));
+  apply(getState());
+
+  curPos.onGet(() => {
+    const pos = coverStateToPosition(assertAvailable());
+    if (pos === null) throw commFailure();
+    return pos;
+  });
+  posState.onGet(() => {
+    const pState = coverStateToPositionState(assertAvailable());
+    if (pState === null) throw commFailure();
+    return pState;
+  });
   targetPos
-    .onGet(() => coverStateToPosition(assertAvailable()))
+    .onGet(() => {
+      const pos = coverStateToPosition(assertAvailable());
+      if (pos === null) throw commFailure();
+      return pos;
+    })
     .onSet(async (val) => {
       assertAvailable();
       const command = asNumber(val) > 0 ? 'open' : 'close';
@@ -100,12 +136,7 @@ export function attachDoorCoverService(
   return {
     service,
     kind,
-    applyState(st) {
-      const pos = coverStateToPosition(st);
-      curPos.updateValue(pos);
-      targetPos.updateValue(pos);
-      posState.updateValue(coverStateToPositionState(st.coverState));
-    },
+    applyState: apply,
   };
 }
 
@@ -122,14 +153,26 @@ export function attachLockService(
   const service = accessory.addService(Service.LockMechanism, serviceName, cap.id);
   const curChar = service.getCharacteristic(Characteristic.LockCurrentState);
   const targetChar = service.getCharacteristic(Characteristic.LockTargetState);
-  const initial = getState();
 
-  curChar.updateValue(lockStateToCurrent(initial.lockState));
-  targetChar.updateValue(lockStateToTarget(initial.lockState));
+  const apply = (st: HouseCapabilityState): void => {
+    const fresh = isFreshState(st);
+    pushOrError(curChar, lockStateToCurrent(st.lockState), fresh);
+    pushOrError(targetChar, lockStateToTarget(st.lockState), fresh);
+  };
 
-  curChar.onGet(() => lockStateToCurrent(assertAvailable().lockState));
+  apply(getState());
+
+  curChar.onGet(() => {
+    const cur = lockStateToCurrent(assertAvailable().lockState);
+    if (cur === null) throw commFailure();
+    return cur;
+  });
   targetChar
-    .onGet(() => lockStateToTarget(assertAvailable().lockState))
+    .onGet(() => {
+      const tgt = lockStateToTarget(assertAvailable().lockState);
+      if (tgt === null) throw commFailure();
+      return tgt;
+    })
     .onSet(async (val) => {
       assertAvailable();
       const command = lockTargetToDoorCommand(asNumber(val));
@@ -142,10 +185,7 @@ export function attachLockService(
   return {
     service,
     kind: 'lock',
-    applyState(st) {
-      curChar.updateValue(lockStateToCurrent(st.lockState));
-      targetChar.updateValue(lockStateToTarget(st.lockState));
-    },
+    applyState: apply,
   };
 }
 
@@ -166,33 +206,60 @@ export function attachAlarmService(
     validValues: [
       Characteristic.SecuritySystemTargetState.STAY_ARM,
       Characteristic.SecuritySystemTargetState.AWAY_ARM,
+      Characteristic.SecuritySystemTargetState.NIGHT_ARM,
       Characteristic.SecuritySystemTargetState.DISARM,
     ],
   });
 
-  const initial = getState();
-  curChar.updateValue(alarmStateToCurrent(initial.alarmState));
-  targetChar.updateValue(alarmStateToTarget(initial.alarmState));
+  const tracker = createAlarmStateTracker();
+  let lastResolved: { current: number; target: number } | null = null;
 
-  curChar.onGet(() => alarmStateToCurrent(assertAvailable().alarmState));
+  const apply = (st: HouseCapabilityState): void => {
+    if (!isFreshState(st)) {
+      lastResolved = null;
+      curChar.updateValue(commFailure());
+      targetChar.updateValue(commFailure());
+      return;
+    }
+    lastResolved = resolveAlarmStates(st.alarmState, tracker);
+    pushOrError(curChar, lastResolved?.current ?? null, true);
+    pushOrError(targetChar, lastResolved?.target ?? null, true);
+  };
+
+  apply(getState());
+
+  curChar.onGet(() => {
+    assertAvailable();
+    if (!lastResolved) throw commFailure();
+    return lastResolved.current;
+  });
   targetChar
-    .onGet(() => alarmStateToTarget(assertAvailable().alarmState))
+    .onGet(() => {
+      assertAvailable();
+      if (!lastResolved) throw commFailure();
+      return lastResolved.target;
+    })
     .onSet(async (val) => {
       assertAvailable();
-      const command = securityTargetToDoorCommand(asNumber(val));
+      const requested = asNumber(val);
+      const command = securityTargetToDoorCommand(requested);
       if (!command) throw new HapStatusError(HAP_STATUS.INVALID_VALUE_IN_REQUEST);
       const check = checkDoorActionAllowed(ctx.device, getCap(), command, ctx.exposure);
       if (!check.allowed) throw new HapStatusError(check.hapStatus);
-      await executeAct({ kind: 'door', command });
+      const prevPending = tracker.pendingArmTarget;
+      tracker.pendingArmTarget = command === 'disarm' ? null : requested;
+      try {
+        await executeAct({ kind: 'door', command });
+      } catch (err) {
+        tracker.pendingArmTarget = prevPending;
+        throw err;
+      }
     });
 
   return {
     service,
     kind: 'alarm',
-    applyState(st) {
-      curChar.updateValue(alarmStateToCurrent(st.alarmState));
-      targetChar.updateValue(alarmStateToTarget(st.alarmState));
-    },
+    applyState: apply,
   };
 }
 
@@ -219,12 +286,11 @@ export function attachSensorService(
   assertAvailable: () => HouseCapabilityState,
 ): CapabilityUpdater {
   const initial = getState();
-  const isActive = (st: HouseCapabilityState): boolean => st.available && !st.stale;
 
   const wireStatusActive = (service: Service) => {
     const statusActive = service.getCharacteristic(Characteristic.StatusActive);
-    statusActive.updateValue(isActive(initial));
-    statusActive.onGet(() => isActive(getState()));
+    statusActive.updateValue(isFreshState(initial));
+    statusActive.onGet(() => isFreshState(getState()));
     return statusActive;
   };
 
@@ -233,169 +299,208 @@ export function attachSensorService(
       const service = accessory.addService(Service.TemperatureSensor, serviceName, cap.id);
       const char = service.getCharacteristic(Characteristic.CurrentTemperature);
       const statusActive = wireStatusActive(service);
-      const readC = (st: HouseCapabilityState): number => {
-        const unit = capabilityTempUnit({ ...getCap(), state: st }, ctx.houseTempUnit);
+      const readC = (st: HouseCapabilityState): number | null => {
         const val = numericStateValue(st);
-        return clampTemperatureC(toHapCelsius(val ?? 0, unit));
+        if (val === null) return null;
+        const unit = capabilityTempUnit({ ...getCap(), state: st }, ctx.houseTempUnit);
+        return clampTemperatureC(toHapCelsius(val, unit));
       };
-      char.updateValue(readC(initial));
-      char.onGet(() => readC(assertAvailable()));
-      return {
-        service,
-        kind,
-        applyState(st) {
-          statusActive.updateValue(isActive(st));
-          if (numericStateValue(st) !== null) char.updateValue(readC(st));
-        },
+      const apply = (st: HouseCapabilityState): void => {
+        const fresh = isFreshState(st);
+        statusActive.updateValue(fresh);
+        pushOrError(char, readC(st), fresh);
       };
+      apply(initial);
+      char.onGet(() => {
+        const val = readC(assertAvailable());
+        if (val === null) throw commFailure();
+        return val;
+      });
+      return { service, kind, applyState: apply };
     }
 
     case 'humidity': {
       const service = accessory.addService(Service.HumiditySensor, serviceName, cap.id);
       const char = service.getCharacteristic(Characteristic.CurrentRelativeHumidity);
       const statusActive = wireStatusActive(service);
-      const read = (st: HouseCapabilityState): number => clampHumidity(numericStateValue(st) ?? 0);
-      char.updateValue(read(initial));
-      char.onGet(() => read(assertAvailable()));
-      return {
-        service,
-        kind,
-        applyState(st) {
-          statusActive.updateValue(isActive(st));
-          if (numericStateValue(st) !== null) char.updateValue(read(st));
-        },
+      const read = (st: HouseCapabilityState): number | null => {
+        const val = numericStateValue(st);
+        return val === null ? null : clampHumidity(val);
       };
+      const apply = (st: HouseCapabilityState): void => {
+        const fresh = isFreshState(st);
+        statusActive.updateValue(fresh);
+        pushOrError(char, read(st), fresh);
+      };
+      apply(initial);
+      char.onGet(() => {
+        const val = read(assertAvailable());
+        if (val === null) throw commFailure();
+        return val;
+      });
+      return { service, kind, applyState: apply };
     }
 
     case 'light_sensor': {
       const service = accessory.addService(Service.LightSensor, serviceName, cap.id);
       const char = service.getCharacteristic(Characteristic.CurrentAmbientLightLevel);
       const statusActive = wireStatusActive(service);
-      const read = (st: HouseCapabilityState): number => clampLux(numericStateValue(st) ?? 0.0001);
-      char.updateValue(read(initial));
-      char.onGet(() => read(assertAvailable()));
-      return {
-        service,
-        kind,
-        applyState(st) {
-          statusActive.updateValue(isActive(st));
-          if (numericStateValue(st) !== null) char.updateValue(read(st));
-        },
+      const read = (st: HouseCapabilityState): number | null => {
+        const val = numericStateValue(st);
+        return val === null ? null : clampLux(val);
       };
+      const apply = (st: HouseCapabilityState): void => {
+        const fresh = isFreshState(st);
+        statusActive.updateValue(fresh);
+        pushOrError(char, read(st), fresh);
+      };
+      apply(initial);
+      char.onGet(() => {
+        const val = read(assertAvailable());
+        if (val === null) throw commFailure();
+        return val;
+      });
+      return { service, kind, applyState: apply };
     }
 
     case 'contact': {
       const service = accessory.addService(Service.ContactSensor, serviceName, cap.id);
       const char = service.getCharacteristic(Characteristic.ContactSensorState);
       const statusActive = wireStatusActive(service);
-      const read = (st: HouseCapabilityState): number => binaryToContactState(binaryStateBool(st));
-      char.updateValue(read(initial));
-      char.onGet(() => read(assertAvailable()));
-      return {
-        service,
-        kind,
-        applyState(st) {
-          statusActive.updateValue(isActive(st));
-          char.updateValue(read(st));
-        },
+      const read = (st: HouseCapabilityState): number | null => {
+        const open = binaryStateBoolOrNull(st);
+        return open === null ? null : binaryToContactState(open);
       };
+      const apply = (st: HouseCapabilityState): void => {
+        const fresh = isFreshState(st);
+        statusActive.updateValue(fresh);
+        pushOrError(char, read(st), fresh);
+      };
+      apply(initial);
+      char.onGet(() => {
+        const val = read(assertAvailable());
+        if (val === null) throw commFailure();
+        return val;
+      });
+      return { service, kind, applyState: apply };
     }
 
     case 'motion': {
       const service = accessory.addService(Service.MotionSensor, serviceName, cap.id);
       const char = service.getCharacteristic(Characteristic.MotionDetected);
       const statusActive = wireStatusActive(service);
-      const read = (st: HouseCapabilityState): boolean => binaryStateBool(st);
-      char.updateValue(read(initial));
-      char.onGet(() => read(assertAvailable()));
-      return {
-        service,
-        kind,
-        applyState(st) {
-          statusActive.updateValue(isActive(st));
-          char.updateValue(read(st));
-        },
+      const apply = (st: HouseCapabilityState): void => {
+        const fresh = isFreshState(st);
+        statusActive.updateValue(fresh);
+        pushOrError(char, binaryStateBoolOrNull(st), fresh);
       };
+      apply(initial);
+      char.onGet(() => {
+        const val = binaryStateBoolOrNull(assertAvailable());
+        if (val === null) throw commFailure();
+        return val;
+      });
+      return { service, kind, applyState: apply };
     }
 
     case 'occupancy': {
       const service = accessory.addService(Service.OccupancySensor, serviceName, cap.id);
       const char = service.getCharacteristic(Characteristic.OccupancyDetected);
       const statusActive = wireStatusActive(service);
-      const read = (st: HouseCapabilityState): number =>
-        binaryStateBool(st)
+      const read = (st: HouseCapabilityState): number | null => {
+        const detected = binaryStateBoolOrNull(st);
+        if (detected === null) return null;
+        return detected
           ? Characteristic.OccupancyDetected.OCCUPANCY_DETECTED
           : Characteristic.OccupancyDetected.OCCUPANCY_NOT_DETECTED;
-      char.updateValue(read(initial));
-      char.onGet(() => read(assertAvailable()));
-      return {
-        service,
-        kind,
-        applyState(st) {
-          statusActive.updateValue(isActive(st));
-          char.updateValue(read(st));
-        },
       };
+      const apply = (st: HouseCapabilityState): void => {
+        const fresh = isFreshState(st);
+        statusActive.updateValue(fresh);
+        pushOrError(char, read(st), fresh);
+      };
+      apply(initial);
+      char.onGet(() => {
+        const val = read(assertAvailable());
+        if (val === null) throw commFailure();
+        return val;
+      });
+      return { service, kind, applyState: apply };
     }
 
     case 'leak': {
       const service = accessory.addService(Service.LeakSensor, serviceName, cap.id);
       const char = service.getCharacteristic(Characteristic.LeakDetected);
       const statusActive = wireStatusActive(service);
-      const read = (st: HouseCapabilityState): number =>
-        binaryStateBool(st)
+      const read = (st: HouseCapabilityState): number | null => {
+        const detected = binaryStateBoolOrNull(st);
+        if (detected === null) return null;
+        return detected
           ? Characteristic.LeakDetected.LEAK_DETECTED
           : Characteristic.LeakDetected.LEAK_NOT_DETECTED;
-      char.updateValue(read(initial));
-      char.onGet(() => read(assertAvailable()));
-      return {
-        service,
-        kind,
-        applyState(st) {
-          statusActive.updateValue(isActive(st));
-          char.updateValue(read(st));
-        },
       };
+      const apply = (st: HouseCapabilityState): void => {
+        const fresh = isFreshState(st);
+        statusActive.updateValue(fresh);
+        pushOrError(char, read(st), fresh);
+      };
+      apply(initial);
+      char.onGet(() => {
+        const val = read(assertAvailable());
+        if (val === null) throw commFailure();
+        return val;
+      });
+      return { service, kind, applyState: apply };
     }
 
     case 'smoke': {
       const service = accessory.addService(Service.SmokeSensor, serviceName, cap.id);
       const char = service.getCharacteristic(Characteristic.SmokeDetected);
       const statusActive = wireStatusActive(service);
-      const read = (st: HouseCapabilityState): number =>
-        binaryStateBool(st)
+      const read = (st: HouseCapabilityState): number | null => {
+        const detected = binaryStateBoolOrNull(st);
+        if (detected === null) return null;
+        return detected
           ? Characteristic.SmokeDetected.SMOKE_DETECTED
           : Characteristic.SmokeDetected.SMOKE_NOT_DETECTED;
-      char.updateValue(read(initial));
-      char.onGet(() => read(assertAvailable()));
-      return {
-        service,
-        kind,
-        applyState(st) {
-          statusActive.updateValue(isActive(st));
-          char.updateValue(read(st));
-        },
       };
+      const apply = (st: HouseCapabilityState): void => {
+        const fresh = isFreshState(st);
+        statusActive.updateValue(fresh);
+        pushOrError(char, read(st), fresh);
+      };
+      apply(initial);
+      char.onGet(() => {
+        const val = read(assertAvailable());
+        if (val === null) throw commFailure();
+        return val;
+      });
+      return { service, kind, applyState: apply };
     }
 
     case 'co_binary': {
       const service = accessory.addService(Service.CarbonMonoxideSensor, serviceName, cap.id);
       const char = service.getCharacteristic(Characteristic.CarbonMonoxideDetected);
       const statusActive = wireStatusActive(service);
-      const read = (st: HouseCapabilityState): number =>
-        binaryStateBool(st)
+      const read = (st: HouseCapabilityState): number | null => {
+        const detected = binaryStateBoolOrNull(st);
+        if (detected === null) return null;
+        return detected
           ? Characteristic.CarbonMonoxideDetected.CO_LEVELS_ABNORMAL
           : Characteristic.CarbonMonoxideDetected.CO_LEVELS_NORMAL;
-      char.updateValue(read(initial));
-      char.onGet(() => read(assertAvailable()));
-      return {
-        service,
-        kind,
-        applyState(st) {
-          statusActive.updateValue(isActive(st));
-          char.updateValue(read(st));
-        },
       };
+      const apply = (st: HouseCapabilityState): void => {
+        const fresh = isFreshState(st);
+        statusActive.updateValue(fresh);
+        pushOrError(char, read(st), fresh);
+      };
+      apply(initial);
+      char.onGet(() => {
+        const val = read(assertAvailable());
+        if (val === null) throw commFailure();
+        return val;
+      });
+      return { service, kind, applyState: apply };
     }
 
     case 'co_level': {
@@ -404,24 +509,29 @@ export function attachSensorService(
       const levelChar = service.getCharacteristic(Characteristic.CarbonMonoxideLevel);
       levelChar.setProps({ minValue: 0, maxValue: 1000 });
       const statusActive = wireStatusActive(service);
-      const readPpm = (st: HouseCapabilityState): number => clamp(numericStateValue(st) ?? 0, 0, 1000);
-      const initPpm = readPpm(initial);
-      levelChar.updateValue(initPpm);
-      detectedChar.updateValue(coPpmToDetected(initPpm));
-      levelChar.onGet(() => readPpm(assertAvailable()));
-      detectedChar.onGet(() => coPpmToDetected(readPpm(assertAvailable())));
-      return {
-        service,
-        kind,
-        applyState(st) {
-          statusActive.updateValue(isActive(st));
-          if (numericStateValue(st) !== null) {
-            const ppm = readPpm(st);
-            levelChar.updateValue(ppm);
-            detectedChar.updateValue(coPpmToDetected(ppm));
-          }
-        },
+      const readPpm = (st: HouseCapabilityState): number | null => {
+        const val = numericStateValue(st);
+        return val === null ? null : clamp(val, 0, 1000);
       };
+      const apply = (st: HouseCapabilityState): void => {
+        const fresh = isFreshState(st);
+        statusActive.updateValue(fresh);
+        const ppm = readPpm(st);
+        pushOrError(levelChar, ppm, fresh);
+        pushOrError(detectedChar, ppm === null ? null : coPpmToDetected(ppm), fresh);
+      };
+      apply(initial);
+      levelChar.onGet(() => {
+        const ppm = readPpm(assertAvailable());
+        if (ppm === null) throw commFailure();
+        return ppm;
+      });
+      detectedChar.onGet(() => {
+        const ppm = readPpm(assertAvailable());
+        if (ppm === null) throw commFailure();
+        return coPpmToDetected(ppm);
+      });
+      return { service, kind, applyState: apply };
     }
   }
 }

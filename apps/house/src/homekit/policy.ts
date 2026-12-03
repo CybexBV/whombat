@@ -6,21 +6,13 @@ import {
   type HouseActionErrorCode,
   type HouseCapability,
   type HouseDevice,
+  type HouseDeviceId,
   type HouseDoorActionKind,
   type HouseDoorKind,
   parseTempUnit,
 } from '@whombat/core';
 import type { HAPStatus } from 'hap-nodejs';
 import { HAP_STATUS, type HomeKitDoorActionPolicy, type HomeKitExposureConfig } from './types.js';
-
-const SETTING_HA_DOMAINS: ReadonlySet<string> = new Set([
-  'number',
-  'input_number',
-  'select',
-  'input_select',
-  'text',
-  'input_text',
-]);
 
 const CONTACT_BINARY_CLASSES: ReadonlySet<string> = new Set([
   'door',
@@ -48,7 +40,6 @@ export type MappedServiceKind =
   | 'thermostat'
   | 'lock'
   | 'alarm'
-  | 'button'
   | 'temperature'
   | 'humidity'
   | 'light_sensor'
@@ -59,15 +50,6 @@ export type MappedServiceKind =
   | 'smoke'
   | 'co_binary'
   | 'co_level';
-
-/** True when a `button` capability actually represents a Home Assistant number/select/text setting. */
-export function isSettingButton(cap: Pick<HouseCapability, 'kind' | 'meta'>): boolean {
-  if (cap.kind !== 'button') return false;
-  const domain = cap.meta.haDomain?.toLowerCase() ?? '';
-  if (domain && SETTING_HA_DOMAINS.has(domain)) return true;
-  if (cap.meta.options && cap.meta.options.length > 0) return true;
-  return false;
-}
 
 /** True when a capability is a door, lock, gate, garage door, door contact or alarm. */
 export function isDoorCapability(
@@ -136,11 +118,9 @@ export function mapCapabilityToServiceKind(
     case 'alarm':
       return 'alarm';
 
-    case 'button': {
-      // Stateless programmable switches are event-only in HAP, but exclude settings and door pulse buttons.
-      if (doorCap || isSettingButton(cap)) return null;
-      return 'button';
-    }
+    // Whombat `button` capabilities represent press-to-trigger device actions (often owner-only), not remotes.
+    case 'button':
+      return null;
 
     case 'sensor': {
       const unit = (cap.state.unit ?? cap.meta.unit ?? '').trim().toLowerCase();
@@ -170,6 +150,14 @@ export function mapCapabilityToServiceKind(
   }
 }
 
+/** True when the owner picked `deviceId` in either the everyday or the doors exposure allowlist. */
+export function isDevicePickedInExposure(deviceId: HouseDeviceId, exposure: HomeKitExposureConfig): boolean {
+  return (
+    exposure.exposedDeviceIds.includes(deviceId) ||
+    (exposure.doors?.exposedDeviceIds.includes(deviceId) ?? false)
+  );
+}
+
 /** True when a device is eligible for exposure under the owner's current picks. */
 export function isDeviceEligible(
   device: Pick<HouseDevice, 'id' | 'hidden' | 'gone' | 'placement' | 'deviceClass' | 'ownerSetClass'>,
@@ -178,9 +166,7 @@ export function isDeviceEligible(
   if (device.hidden || device.gone) return false;
   if (device.placement === 'unplaced' || device.placement === 'technical') return false;
   if (device.ownerSetClass && device.deviceClass === 'owner') return false;
-  const inEveryday = exposure.exposedDeviceIds.includes(device.id);
-  const inDoors = exposure.doors?.exposedDeviceIds.includes(device.id) ?? false;
-  return inEveryday || inDoors;
+  return isDevicePickedInExposure(device.id, exposure);
 }
 
 /**
@@ -202,12 +188,11 @@ export function isCapabilityExposed(
   if (isDoorCapability(device, cap)) {
     return inDoors;
   }
-  // Event-only non-door buttons may have `seenWith: 'owner'` before classification; they cannot actuate anything.
-  if (cap.seenWith === 'owner' && mapped !== 'button') {
+  if (cap.seenWith === 'owner') {
     return false;
   }
   if (inEveryday) return true;
-  // A device picked only in `doors` also keeps its passive readings (e.g. a sensor on a lock), not unrelated actuators.
+  // A device picked only in `doors` keeps its passive readings (e.g. a sensor on a lock), not unrelated controls.
   return inDoors && PASSIVE_READING_KINDS.has(cap.kind);
 }
 
@@ -215,7 +200,8 @@ export type DoorActionCheck = { allowed: true } | { allowed: false; hapStatus: H
 
 /**
  * Enforces the owner's Apple Home door rule before calling `act(..., { kind: 'door', command })`.
- * Defaults to `'read_only'` whenever the owner has not explicitly enabled door actions.
+ * Defaults to `'read_only'`; `'safe_only'` allows lock, close and arm only; `'allow_act'` is an
+ * explicit owner opt-in allowing Apple Home automations and household members to unlock or open.
  */
 export function checkDoorActionAllowed(
   device: Pick<HouseDevice, 'id' | 'deviceClass' | 'ownerSetClass'>,
@@ -271,8 +257,9 @@ export function checkDoorActionAllowed(
   }
   if (policy === 'safe_only') {
     const safeForLock = doorKind === 'lock' && command === 'lock';
+    const safeForCover = doorKind === 'cover' && command === 'close';
     const safeForAlarm = doorKind === 'alarm' && (command === 'arm_home' || command === 'arm_away');
-    if (!safeForLock && !safeForAlarm) {
+    if (!safeForLock && !safeForCover && !safeForAlarm) {
       return {
         allowed: false,
         hapStatus: HAP_STATUS.INSUFFICIENT_PRIVILEGES,
@@ -304,17 +291,21 @@ export type ClimateModeCheck =
   | { kind: 'refuse'; hapStatus: HAPStatus; reason: string };
 
 /**
- * Checks whether a HAP `TargetHeatingCoolingState` write is safe to forward as `set_climate_mode`.
- * Writing the already-active mode succeeds as a no-op so combined HomeKit target+mode writes work.
+ * Checks whether a HAP `TargetHeatingCoolingState` write is permitted by Whombat's `modeActedWith` rule.
+ * Compares Whombat's own `hvacMode` strings (never collapsed HAP mode numbers) for the same-mode no-op check.
  */
 export function checkClimateModeAllowed(
-  cap: Pick<HouseCapability, 'readOnly' | 'modeActedWith' | 'meta'>,
-  requestedHapMode: number,
-  currentHapMode: number,
-  targetHvacMode: string | null,
-  exposure: HomeKitExposureConfig,
+  cap: Pick<HouseCapability, 'readOnly' | 'modeActedWith'> & {
+    meta: Pick<HouseCapability['meta'], 'hvacModes'>;
+  },
+  currentWhombatMode: string | null | undefined,
+  targetWhombatMode: string | null,
 ): ClimateModeCheck {
-  if (requestedHapMode === currentHapMode) {
+  if (
+    targetWhombatMode !== null &&
+    currentWhombatMode != null &&
+    targetWhombatMode.toLowerCase() === currentWhombatMode.toLowerCase()
+  ) {
     return { kind: 'noop' };
   }
   if (cap.readOnly || cap.modeActedWith === 'none') {
@@ -324,15 +315,14 @@ export function checkClimateModeAllowed(
       reason: 'climate_mode_read_only',
     };
   }
-  const mayChangeMode = cap.modeActedWith === 'use' || Boolean(exposure.allowClimateModeChanges);
-  if (!mayChangeMode) {
+  if (cap.modeActedWith !== 'use') {
     return {
       kind: 'refuse',
       hapStatus: HAP_STATUS.INSUFFICIENT_PRIVILEGES,
-      reason: 'climate_mode_requires_owner_opt_in',
+      reason: 'climate_mode_owner_only',
     };
   }
-  if (!targetHvacMode) {
+  if (!targetWhombatMode) {
     return {
       kind: 'refuse',
       hapStatus: HAP_STATUS.INVALID_VALUE_IN_REQUEST,
@@ -340,14 +330,14 @@ export function checkClimateModeAllowed(
     };
   }
   const modes = cap.meta.hvacModes;
-  if (modes && modes.length > 0 && !modes.includes(targetHvacMode)) {
+  if (modes && modes.length > 0 && !modes.includes(targetWhombatMode)) {
     return {
       kind: 'refuse',
       hapStatus: HAP_STATUS.INVALID_VALUE_IN_REQUEST,
       reason: 'mode_not_supported_by_device',
     };
   }
-  return { kind: 'allow', mode: targetHvacMode };
+  return { kind: 'allow', mode: targetWhombatMode };
 }
 
 /** Translates a Whombat action error code to the closest HAP characteristic status code. */

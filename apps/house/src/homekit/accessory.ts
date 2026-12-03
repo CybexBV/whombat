@@ -9,7 +9,7 @@ import type {
   HouseTempUnit,
 } from '@whombat/core';
 import { Accessory, type Categories, Characteristic, HapStatusError, Service, uuid } from 'hap-nodejs';
-import { buttonPressToHapEvent, formatAccessoryName } from './convert.js';
+import { formatAccessoryName } from './convert.js';
 import {
   isCapabilityExposed,
   type MappedServiceKind,
@@ -23,7 +23,10 @@ import {
   attachLightService,
   attachThermostatService,
   type CapabilityUpdater,
+  commFailure,
+  isFreshState,
   type MutableDeviceRef,
+  pushOrError,
 } from './services-controls.js';
 import {
   attachAlarmService,
@@ -36,7 +39,6 @@ import {
   HAP_STATUS,
   HOMEKIT_MAX_SERVICES_PER_ACCESSORY,
   type HomeKitActFn,
-  type HomeKitButtonPressKind,
   type HomeKitExposureConfig,
 } from './types.js';
 
@@ -49,7 +51,7 @@ export interface BridgedDeviceHandle {
   readonly accessory: Accessory;
   readonly signature: string;
   applyState(capabilityId: HouseCapabilityId, state: HouseCapabilityState): void;
-  emitButton(capabilityId: HouseCapabilityId, press: HomeKitButtonPressKind, at?: number): void;
+  markUnavailable(): void;
   updateContext(next: MutableDeviceRef): void;
   findService(capabilityId: HouseCapabilityId): Service | undefined;
 }
@@ -66,7 +68,6 @@ const SERVICE_KIND_TO_CATEGORY: Readonly<Record<MappedServiceKind, Categories>> 
   thermostat: HAP_CATEGORIES.THERMOSTAT,
   lock: HAP_CATEGORIES.DOOR_LOCK,
   alarm: HAP_CATEGORIES.SECURITY_SYSTEM,
-  button: HAP_CATEGORIES.PROGRAMMABLE_SWITCH,
   temperature: HAP_CATEGORIES.SENSOR,
   humidity: HAP_CATEGORIES.SENSOR,
   light_sensor: HAP_CATEGORIES.SENSOR,
@@ -132,7 +133,6 @@ export function computeDeviceSignature(
     houseLimits: houseClimateLimits,
     doorPolicy: exposure.doors?.actionPolicy ?? 'read_only',
     inDoors: exposure.doors?.exposedDeviceIds.includes(device.id) ?? false,
-    allowClimateModeChanges: Boolean(exposure.allowClimateModeChanges),
     caps: exposedCaps,
   });
 }
@@ -205,8 +205,8 @@ export function buildBridgedDevice(initialCtx: BridgedDeviceContext): BridgedDev
 
   const assertAvailable = (capId: HouseCapabilityId): HouseCapabilityState => {
     const state = getState(capId);
-    if (!state.available || state.stale) {
-      throw new HapStatusError(HAP_STATUS.SERVICE_COMMUNICATION_FAILURE);
+    if (!isFreshState(state)) {
+      throw commFailure();
     }
     return state;
   };
@@ -225,7 +225,7 @@ export function buildBridgedDevice(initialCtx: BridgedDeviceContext): BridgedDev
     try {
       outcome = await ctx.act(ctx.device.id, capId, command);
     } catch {
-      throw new HapStatusError(HAP_STATUS.SERVICE_COMMUNICATION_FAILURE);
+      throw commFailure();
     }
     if (outcome.outcome !== 'done') {
       const code = outcome.errorCode ?? (outcome.outcome === 'not_confirmed' ? 'not_confirmed' : 'failed');
@@ -237,21 +237,12 @@ export function buildBridgedDevice(initialCtx: BridgedDeviceContext): BridgedDev
     for (const cap of ctx.device.capabilities) {
       if (cap.kind !== 'energy') continue;
       const st = getState(cap.id);
-      if (typeof st.powerW === 'number' && Number.isFinite(st.powerW)) return st.powerW;
+      if (isFreshState(st) && typeof st.powerW === 'number' && Number.isFinite(st.powerW)) {
+        return st.powerW;
+      }
     }
     return null;
   };
-
-  const buttonEntries = exposedEntries.filter((e) => e.kind === 'button');
-  const needsServiceLabel = buttonEntries.length > 1;
-  if (needsServiceLabel) {
-    const labelService = accessory.addService(Service.ServiceLabel, displayName, 'service-label');
-    labelService.setCharacteristic(
-      Characteristic.ServiceLabelNamespace,
-      Characteristic.ServiceLabelNamespace.ARABIC_NUMERALS,
-    );
-  }
-  let nextButtonIndex = 1;
 
   const updaters = new Map<HouseCapabilityId, CapabilityUpdater>();
   const outletInUseHooks: (() => void)[] = [];
@@ -278,20 +269,21 @@ export function buildBridgedDevice(initialCtx: BridgedDeviceContext): BridgedDev
       case 'switch': {
         const service = accessory.addService(Service.Switch, serviceName, cap.id);
         const onChar = service.getCharacteristic(Characteristic.On);
-        onChar.updateValue(Boolean(getState(cap.id).on));
+        const apply = (st: HouseCapabilityState): void => {
+          pushOrError(onChar, typeof st.on === 'boolean' ? st.on : null, isFreshState(st));
+        };
+        apply(getState(cap.id));
         onChar
-          .onGet(() => Boolean(assertAvailable(cap.id).on))
+          .onGet(() => {
+            const st = assertAvailable(cap.id);
+            if (typeof st.on !== 'boolean') throw commFailure();
+            return st.on;
+          })
           .onSet(async (val) => {
             assertWritable(cap.id);
             await executeAct(cap.id, { kind: asBool(val) ? 'turn_on' : 'turn_off' });
           });
-        updaters.set(cap.id, {
-          service,
-          kind,
-          applyState(st) {
-            if (typeof st.on === 'boolean') onChar.updateValue(st.on);
-          },
-        });
+        updaters.set(cap.id, { service, kind, applyState: apply });
         break;
       }
 
@@ -299,32 +291,38 @@ export function buildBridgedDevice(initialCtx: BridgedDeviceContext): BridgedDev
         const service = accessory.addService(Service.Outlet, serviceName, cap.id);
         const onChar = service.getCharacteristic(Characteristic.On);
         const inUseChar = service.getCharacteristic(Characteristic.OutletInUse);
-        const computeInUse = (): boolean => {
+        const computeInUse = (st: HouseCapabilityState): boolean | null => {
           const watts = devicePowerWatts();
           if (watts !== null) return watts > 1;
-          return Boolean(getState(cap.id).on);
+          return typeof st.on === 'boolean' ? st.on : null;
         };
-        onChar.updateValue(Boolean(getState(cap.id).on));
-        inUseChar.updateValue(computeInUse());
+        const apply = (st: HouseCapabilityState): void => {
+          const fresh = isFreshState(st);
+          pushOrError(onChar, typeof st.on === 'boolean' ? st.on : null, fresh);
+          pushOrError(inUseChar, computeInUse(st), fresh);
+        };
+        apply(getState(cap.id));
         onChar
-          .onGet(() => Boolean(assertAvailable(cap.id).on))
+          .onGet(() => {
+            const st = assertAvailable(cap.id);
+            if (typeof st.on !== 'boolean') throw commFailure();
+            return st.on;
+          })
           .onSet(async (val) => {
             assertWritable(cap.id);
             await executeAct(cap.id, { kind: asBool(val) ? 'turn_on' : 'turn_off' });
           });
         inUseChar.onGet(() => {
-          assertAvailable(cap.id);
-          return computeInUse();
+          const st = assertAvailable(cap.id);
+          const inUse = computeInUse(st);
+          if (inUse === null) throw commFailure();
+          return inUse;
         });
-        outletInUseHooks.push(() => inUseChar.updateValue(computeInUse()));
-        updaters.set(cap.id, {
-          service,
-          kind,
-          applyState(st) {
-            if (typeof st.on === 'boolean') onChar.updateValue(st.on);
-            inUseChar.updateValue(computeInUse());
-          },
+        outletInUseHooks.push(() => {
+          const st = getState(cap.id);
+          pushOrError(inUseChar, computeInUse(st), isFreshState(st));
         });
+        updaters.set(cap.id, { service, kind, applyState: apply });
         break;
       }
 
@@ -426,34 +424,6 @@ export function buildBridgedDevice(initialCtx: BridgedDeviceContext): BridgedDev
         );
         break;
 
-      case 'button': {
-        const service = accessory.addService(Service.StatelessProgrammableSwitch, serviceName, cap.id);
-        const eventChar = service.getCharacteristic(Characteristic.ProgrammableSwitchEvent);
-        if (needsServiceLabel) {
-          service.setCharacteristic(Characteristic.ServiceLabelIndex, nextButtonIndex);
-          nextButtonIndex += 1;
-        }
-        // Record initial timestamp as baseline so startup never emits a stale historical button press.
-        let lastSeenPressAt = getState(cap.id).lastPressedAt ?? null;
-        updaters.set(cap.id, {
-          service,
-          kind,
-          applyState(st) {
-            if (st.lastPressedAt && st.lastPressedAt !== lastSeenPressAt) {
-              lastSeenPressAt = st.lastPressedAt;
-              eventChar.updateValue(buttonPressToHapEvent('single'));
-            }
-          },
-          emitButton(press, at) {
-            if (at !== undefined) {
-              lastSeenPressAt = new Date(at).toISOString();
-            }
-            eventChar.updateValue(buttonPressToHapEvent(press));
-          },
-        });
-        break;
-      }
-
       case 'temperature':
       case 'humidity':
       case 'light_sensor':
@@ -491,15 +461,18 @@ export function buildBridgedDevice(initialCtx: BridgedDeviceContext): BridgedDev
       if (updater) {
         updater.applyState(state);
       }
-      // Power changes on an outlet device can flip `OutletInUse`.
       const cap = capById.get(capabilityId);
       if (cap?.kind === 'energy') {
         for (const hook of outletInUseHooks) hook();
       }
     },
-    emitButton(capabilityId, press, at) {
-      const updater = updaters.get(capabilityId);
-      updater?.emitButton?.(press, at);
+    markUnavailable() {
+      for (const [capId, prev] of [...stateByCap.entries()]) {
+        const down: HouseCapabilityState = { ...prev, available: false, stale: true };
+        stateByCap.set(capId, down);
+        updaters.get(capId)?.applyState(down);
+      }
+      for (const hook of outletInUseHooks) hook();
     },
     updateContext(next) {
       ctx.device = next.device;

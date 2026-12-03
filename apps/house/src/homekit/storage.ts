@@ -1,6 +1,6 @@
 // Injected HAP storage adapter and bridge identity helpers.
 // Routes hap-nodejs's AccessoryInfo, IdentifierCache and ControllerStorage persistence into the
-// caller's `HomeKitStorage` keyed by normalized bridge MAC so node-persist never touches disk.
+// caller's sealed `HomeKitStorage` keyed by normalized bridge MAC so node-persist never touches disk.
 import { randomBytes, randomInt } from 'node:crypto';
 import { type Categories, HAPStorage } from 'hap-nodejs';
 import { z } from 'zod';
@@ -184,7 +184,19 @@ export function computeSetupUri(
   return `X-HM://${encoded}${normalizedSetupId}`;
 }
 
-/** Loads the persisted bridge identity or generates and saves a fresh one. */
+/** Deletes all bridge identity, pairing, identifier-cache and controller data from `storage`. */
+export function clearBridgeStorage(storage: HomeKitStorage): void {
+  storage.delete(STORAGE_KEYS.identity);
+  storage.delete(STORAGE_KEYS.accessoryInfo);
+  storage.delete(STORAGE_KEYS.identifierCache);
+  storage.delete(STORAGE_KEYS.controllerStorage);
+}
+
+/**
+ * Loads the persisted bridge identity or mints a fresh one.
+ * Whenever a new identity is created (including recovery from a missing or corrupt identity), every
+ * other stored key is cleared first so a new MAC can never inherit old pairings or identifier caches.
+ */
 export function loadOrCreateIdentity(storage: HomeKitStorage): HomeKitIdentity {
   const raw = storage.get(STORAGE_KEYS.identity);
   if (raw !== null) {
@@ -192,9 +204,10 @@ export function loadOrCreateIdentity(storage: HomeKitStorage): HomeKitIdentity {
       const parsed = HomeKitIdentitySchema.safeParse(JSON.parse(raw));
       if (parsed.success) return parsed.data;
     } catch {
-      // Corrupt identity JSON falls through to mint a clean identity.
+      // Corrupt identity JSON falls through to clear stale state and mint a clean identity.
     }
   }
+  clearBridgeStorage(storage);
   const identity: HomeKitIdentity = {
     username: generateMacAddress(),
     pincode: generatePincode(),
@@ -202,12 +215,4 @@ export function loadOrCreateIdentity(storage: HomeKitStorage): HomeKitIdentity {
   };
   storage.set(STORAGE_KEYS.identity, JSON.stringify(identity));
   return identity;
-}
-
-/** Deletes all bridge identity, pairing, identifier-cache and controller data from `storage`. */
-export function clearBridgeStorage(storage: HomeKitStorage): void {
-  storage.delete(STORAGE_KEYS.identity);
-  storage.delete(STORAGE_KEYS.accessoryInfo);
-  storage.delete(STORAGE_KEYS.identifierCache);
-  storage.delete(STORAGE_KEYS.controllerStorage);
 }

@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { type AddressInfo, createServer } from 'node:net';
 import type {
   HouseActionCommand,
   HouseCapability,
@@ -12,6 +13,7 @@ import type {
 import { Characteristic, type CharacteristicChange, type HAPConnection, Service } from 'hap-nodejs';
 import { describe, expect, it } from 'vitest';
 import {
+  createHapNetworkTransport,
   createHomeKitBridge,
   createMemoryHomeKitStorage,
   createMemoryTransport,
@@ -19,6 +21,7 @@ import {
   HOMEKIT_MAX_BRIDGED_ACCESSORIES,
   HOMEKIT_NETWORK_NEEDS,
   type HomeKitActionOutcome,
+  type HomeKitBridgeTransport,
   type HomeKitEventStream,
   type HomeKitHouseEvent,
   type HomeKitHouseSnapshot,
@@ -485,20 +488,17 @@ describe('homekit bidirectional capability mapping', () => {
     expect(await fanSvc?.getCharacteristic(Characteristic.Active).handleGetRequest()).toBe(
       Characteristic.Active.ACTIVE,
     );
-    expect(await fanSvc?.getCharacteristic(Characteristic.RotationSpeed).handleGetRequest()).toBe(50);
+    // Fans expose on/off (Active) only until Whombat has a typed fan-speed action.
+    expect(fanSvc?.testCharacteristic(Characteristic.RotationSpeed)).toBe(false);
 
-    // Coalesced Active=1 + RotationSpeed=70 -> ONE set_value call
-    await Promise.all([
-      fanSvc?.getCharacteristic(Characteristic.Active).handleSetRequest(1, FAKE_HAP_CONNECTION),
-      fanSvc?.getCharacteristic(Characteristic.RotationSpeed).handleSetRequest(70, FAKE_HAP_CONNECTION),
-    ]);
     await fanSvc?.getCharacteristic(Characteristic.Active).handleSetRequest(0, FAKE_HAP_CONNECTION);
+    await fanSvc?.getCharacteristic(Characteristic.Active).handleSetRequest(1, FAKE_HAP_CONNECTION);
 
     expect(spy.calls).toEqual([
       { deviceId: 'hdv_sw', capabilityId: 'hcp_sw', command: { kind: 'turn_on' } },
       { deviceId: 'hdv_plug', capabilityId: 'hcp_plug', command: { kind: 'turn_off' } },
-      { deviceId: 'hdv_fan', capabilityId: 'hcp_fan', command: { kind: 'set_value', value: 70 } },
       { deviceId: 'hdv_fan', capabilityId: 'hcp_fan', command: { kind: 'turn_off' } },
+      { deviceId: 'hdv_fan', capabilityId: 'hcp_fan', command: { kind: 'turn_on' } },
     ]);
 
     await bridge.stop();
@@ -580,14 +580,14 @@ describe('homekit bidirectional capability mapping', () => {
     await bridge.stop();
   });
 
-  it('maps thermostats with owner climate limits, °F/°C conversion and safe mode gating', async () => {
+  it('maps thermostats with owner climate limits, °F/°C conversion and modeActedWith gating', async () => {
     const thermostat = makeDevice(
       'hdv_thermo',
       'Wall thermostat',
       [
         makeCap('hdv_thermo', 'hcp_thermo', 'climate', {
           modeActedWith: 'owner',
-          meta: { min: 7, max: 30, step: 0.5, unit: '°C', hvacModes: ['off', 'heat', 'cool'] },
+          meta: { min: 7, max: 30, step: 0.5, unit: '°C', hvacModes: ['off', 'heat', 'cool', 'dry'] },
           state: { temperature: 19.5, targetTemp: 20.5, hvacMode: 'heat', hvacAction: 'heating' },
         }),
       ],
@@ -614,6 +614,8 @@ describe('homekit bidirectional capability mapping', () => {
 
     expect(targetTemp?.props.minValue).toBe(17);
     expect(targetTemp?.props.maxValue).toBe(22);
+    // When mode is owner-only, validValues offers ONLY the current mode.
+    expect(targetMode?.props.validValues).toEqual([Characteristic.TargetHeatingCoolingState.HEAT]);
     expect(await svc?.getCharacteristic(Characteristic.CurrentTemperature).handleGetRequest()).toBe(19.5);
     expect(await targetTemp?.handleGetRequest()).toBe(20.5);
     expect(await svc?.getCharacteristic(Characteristic.CurrentHeatingCoolingState).handleGetRequest()).toBe(
@@ -641,18 +643,56 @@ describe('homekit bidirectional capability mapping', () => {
     // Same-mode write is accepted as a no-op (for Siri / Apple Home combined writes); mode change is refused.
     await targetMode?.handleSetRequest(Characteristic.TargetHeatingCoolingState.HEAT, FAKE_HAP_CONNECTION);
     expect(spy.calls).toHaveLength(1);
+    await expect(targetMode?.handleSetRequest(Characteristic.TargetHeatingCoolingState.OFF)).rejects.toBe(
+      HAP_STATUS.INSUFFICIENT_PRIVILEGES,
+    );
 
-    await expect(
-      targetMode?.handleSetRequest(Characteristic.TargetHeatingCoolingState.OFF, FAKE_HAP_CONNECTION),
-    ).rejects.toBe(HAP_STATUS.INSUFFICIENT_PRIVILEGES);
+    // When Whombat changes hvacMode live, read-only validValues tracks the new current mode.
+    bridge.applyStateChange(
+      'hdv_thermo',
+      'hcp_thermo',
+      makeState({ temperature: 19.5, targetTemp: 20.5, hvacMode: 'cool', hvacAction: 'cooling' }),
+    );
+    expect(targetMode?.props.validValues).toEqual([Characteristic.TargetHeatingCoolingState.COOL]);
+
+    // When Whombat is in an unrepresented mode like 'dry', HAP receives comm failure and writing OFF is refused.
+    bridge.applyStateChange(
+      'hdv_thermo',
+      'hcp_thermo',
+      makeState({ temperature: 19.5, targetTemp: 20.5, hvacMode: 'dry', hvacAction: 'idle' }),
+    );
+    expect(targetMode?.statusCode).toBe(HAP_STATUS.SERVICE_COMMUNICATION_FAILURE);
+    await expect(targetMode?.handleSetRequest(Characteristic.TargetHeatingCoolingState.OFF)).rejects.toBe(
+      HAP_STATUS.INSUFFICIENT_PRIVILEGES,
+    );
     expect(spy.calls).toHaveLength(1);
 
-    // Opting into safe climate mode changes allows supported modes and still refuses unsupported ones (AUTO).
-    bridge.updateExposure({ exposedDeviceIds: ['hdv_thermo'], allowClimateModeChanges: true });
+    // When the capability allows mode changes (`modeActedWith: 'use'`), supported modes are exposed and writable.
+    const writableThermo = makeDevice(
+      'hdv_thermo',
+      'Wall thermostat',
+      [
+        makeCap('hdv_thermo', 'hcp_thermo', 'climate', {
+          modeActedWith: 'use',
+          meta: { min: 7, max: 30, step: 0.5, unit: '°C', hvacModes: ['off', 'heat', 'cool'] },
+          state: { temperature: 19.5, targetTemp: 20.5, hvacMode: 'heat', hvacAction: 'heating' },
+        }),
+      ],
+      {
+        roomId: ROOM_LIVING.id,
+        climateLimits: { minTemp: 17, maxTemp: 22, unit: 'C' },
+      },
+    );
+    bridge.updateHouse(createHouseSnapshot([writableThermo]));
     const updatedMode = bridge
       .bridgedAccessory('hdv_thermo')
       ?.getServiceById(Service.Thermostat, 'hcp_thermo')
       ?.getCharacteristic(Characteristic.TargetHeatingCoolingState);
+    expect(updatedMode?.props.validValues).toEqual([
+      Characteristic.TargetHeatingCoolingState.OFF,
+      Characteristic.TargetHeatingCoolingState.HEAT,
+      Characteristic.TargetHeatingCoolingState.COOL,
+    ]);
     await updatedMode?.handleSetRequest(Characteristic.TargetHeatingCoolingState.COOL, FAKE_HAP_CONNECTION);
     expect(spy.calls).toHaveLength(2);
     expect(spy.calls[1]?.command).toEqual({ kind: 'set_climate_mode', mode: 'cool' });
@@ -868,82 +908,28 @@ describe('homekit bidirectional capability mapping', () => {
     await bridge.stop();
   });
 
-  it('maps buttons as stateless programmable switches with ServiceLabel and ignores startup timestamps', async () => {
-    const dimmer = makeDevice('hdv_dimmer', 'Wall dimmer', [
-      makeCap('hdv_dimmer', 'hcp_btn1', 'button', {
-        name: 'Top button',
-        seenWith: 'owner',
-        actedWith: 'owner',
-        meta: { needsClass: true },
-        state: { lastPressedAt: '2026-09-23T08:00:00.000Z' },
-      }),
-      makeCap('hdv_dimmer', 'hcp_btn2', 'button', {
-        name: 'Bottom button',
+  it('excludes Whombat button capabilities because they represent press-to-trigger actions, not remotes', async () => {
+    const rebootButton = makeDevice('hdv_btn', 'Router restart', [
+      makeCap('hdv_btn', 'hcp_btn1', 'button', {
+        name: 'Restart',
         seenWith: 'see',
         actedWith: 'use',
-        state: { lastPressedAt: null },
-      }),
-      // Home Assistant number setting mapped to kind 'button' must stay out.
-      makeCap('hdv_dimmer', 'hcp_setting', 'button', {
-        name: 'LED timeout',
-        seenWith: 'owner',
-        actedWith: 'owner',
-        meta: { haDomain: 'number' },
+        state: { lastPressedAt: '2026-09-23T08:00:00.000Z' },
       }),
     ]);
 
-    const bus = createPushBus();
     const bridge = createHomeKitBridge({
-      initialHouse: createHouseSnapshot([dimmer]),
-      events: bus,
+      initialHouse: createHouseSnapshot([rebootButton]),
       act: createActSpy().act,
       storage: createMemoryHomeKitStorage(),
-      exposure: { exposedDeviceIds: ['hdv_dimmer'] },
+      exposure: { exposedDeviceIds: ['hdv_btn'] },
       port: 0,
       transport: createMemoryTransport(),
     });
     await bridge.start();
 
-    const acc = bridge.bridgedAccessory('hdv_dimmer');
-    expect(acc?.getService(Service.ServiceLabel)).toBeDefined();
-    expect(acc?.getServiceById(Service.StatelessProgrammableSwitch, 'hcp_setting')).toBeUndefined();
-
-    const btn1 = acc?.getServiceById(Service.StatelessProgrammableSwitch, 'hcp_btn1');
-    const btn2 = acc?.getServiceById(Service.StatelessProgrammableSwitch, 'hcp_btn2');
-    expect(btn1?.getCharacteristic(Characteristic.ServiceLabelIndex).value).toBe(1);
-    expect(btn2?.getCharacteristic(Characteristic.ServiceLabelIndex).value).toBe(2);
-
-    const events: (number | null)[] = [];
-    btn1
-      ?.getCharacteristic(Characteristic.ProgrammableSwitchEvent)
-      .on('change', (change: CharacteristicChange) => {
-        events.push(change.newValue as number | null);
-      });
-
-    // Duplicate of historical timestamp does not trigger a press.
-    bus.emit({
-      kind: 'state',
-      deviceId: 'hdv_dimmer',
-      capabilityId: 'hcp_btn1',
-      state: makeState({ lastPressedAt: '2026-09-23T08:00:00.000Z' }),
-    });
-    expect(events).toEqual([]);
-
-    // Explicit double & long press events and a newer lastPressedAt timestamp trigger HAP events.
-    bus.emit({ kind: 'button', deviceId: 'hdv_dimmer', capabilityId: 'hcp_btn1', press: 'double', at: 1000 });
-    bus.emit({ kind: 'button', deviceId: 'hdv_dimmer', capabilityId: 'hcp_btn1', press: 'long', at: 2000 });
-    bus.emit({
-      kind: 'state',
-      deviceId: 'hdv_dimmer',
-      capabilityId: 'hcp_btn1',
-      state: makeState({ lastPressedAt: '2026-09-23T09:15:00.000Z' }),
-    });
-
-    expect(events).toEqual([
-      Characteristic.ProgrammableSwitchEvent.DOUBLE_PRESS,
-      Characteristic.ProgrammableSwitchEvent.LONG_PRESS,
-      Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS,
-    ]);
+    expect(bridge.exposedDeviceIds()).toEqual([]);
+    expect(bridge.bridgedAccessory('hdv_btn')).toBeUndefined();
 
     await bridge.stop();
   });
@@ -1133,10 +1119,13 @@ describe('homekit door, lock, garage and alarm rules', () => {
       .bridgedAccessory('hdv_alarm')
       ?.getServiceById(Service.SecuritySystem, 'hcp_alarm');
 
-    // safe_only allows arming the alarm, refuses disarming and refuses moving the garage door.
+    // safe_only allows arming the alarm and closing the garage door, while refusing disarming and opening.
     await alarmSvc
       ?.getCharacteristic(Characteristic.SecuritySystemTargetState)
       .handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM, FAKE_HAP_CONNECTION);
+    await garageSvc
+      ?.getCharacteristic(Characteristic.TargetDoorState)
+      .handleSetRequest(Characteristic.TargetDoorState.CLOSED, FAKE_HAP_CONNECTION);
     await expect(
       alarmSvc
         ?.getCharacteristic(Characteristic.SecuritySystemTargetState)
@@ -1149,6 +1138,7 @@ describe('homekit door, lock, garage and alarm rules', () => {
     ).rejects.toBe(HAP_STATUS.INSUFFICIENT_PRIVILEGES);
     expect(spy.calls).toEqual([
       { deviceId: 'hdv_alarm', capabilityId: 'hcp_alarm', command: { kind: 'door', command: 'arm_away' } },
+      { deviceId: 'hdv_garage', capabilityId: 'hcp_garage', command: { kind: 'door', command: 'close' } },
     ]);
 
     // Under allow_act, a server-side house.door refusal propagates cleanly as INSUFFICIENT_PRIVILEGES.
@@ -1533,5 +1523,602 @@ describe('homekit pairing storage round-trip, unpair and reset', () => {
 
     await bridgeA.stop();
     await bridgeB.stop();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Safety & robustness: unavailable/stale/unknown states, alarm transitions, snapshots, concurrency, loopback
+// ---------------------------------------------------------------------------------------------------------------
+
+describe('homekit unavailable, stale and unknown state reporting', () => {
+  it('signals SERVICE_COMMUNICATION_FAILURE instead of false closed/clear/off/disarmed across all kinds', async () => {
+    const blind = makeDevice('hdv_u_blind', 'Blind', [
+      makeCap('hdv_u_blind', 'hcp_u_blind', 'cover', {
+        meta: { deviceClass: 'blind', supportsPosition: true },
+        state: { coverState: 'unknown' },
+      }),
+    ]);
+    const garage = makeDevice(
+      'hdv_u_garage',
+      'Garage',
+      [
+        makeCap('hdv_u_garage', 'hcp_u_garage', 'cover', {
+          seenWith: 'doors',
+          actedWith: 'doors',
+          meta: { deviceClass: 'garage', doorKind: 'cover' },
+          state: { coverState: 'unknown' },
+        }),
+      ],
+      { deviceClass: 'door' },
+    );
+    const lock = makeDevice(
+      'hdv_u_lock',
+      'Front lock',
+      [
+        makeCap('hdv_u_lock', 'hcp_u_lock', 'lock', {
+          seenWith: 'doors',
+          actedWith: 'doors',
+          meta: { doorKind: 'lock' },
+          state: { lockState: 'unknown' },
+        }),
+      ],
+      { deviceClass: 'door' },
+    );
+    const alarm = makeDevice(
+      'hdv_u_alarm',
+      'Alarm',
+      [
+        makeCap('hdv_u_alarm', 'hcp_u_alarm', 'alarm', {
+          seenWith: 'doors',
+          actedWith: 'doors',
+          meta: { doorKind: 'alarm' },
+          state: { alarmState: 'unknown' },
+        }),
+      ],
+      { deviceClass: 'door' },
+    );
+    const safetySensors = makeDevice('hdv_u_sensors', 'Safety sensors', [
+      makeCap('hdv_u_sensors', 'hcp_u_contact', 'binary', {
+        meta: { deviceClass: 'window' },
+        state: {},
+      }),
+      makeCap('hdv_u_sensors', 'hcp_u_smoke', 'binary', {
+        meta: { deviceClass: 'smoke' },
+        state: {},
+      }),
+      makeCap('hdv_u_sensors', 'hcp_u_leak', 'binary', {
+        meta: { deviceClass: 'moisture' },
+        state: {},
+      }),
+      makeCap('hdv_u_sensors', 'hcp_u_co', 'binary', {
+        meta: { deviceClass: 'carbon_monoxide' },
+        state: {},
+      }),
+    ]);
+    const thermo = makeDevice('hdv_u_thermo', 'Thermostat', [
+      makeCap('hdv_u_thermo', 'hcp_u_thermo', 'climate', {
+        meta: { min: 7, max: 30, unit: '°C', hvacModes: ['off', 'heat'] },
+        state: {},
+      }),
+    ]);
+    const everyday = makeDevice('hdv_u_everyday', 'Everyday controls', [
+      makeCap('hdv_u_everyday', 'hcp_u_light', 'light', { state: {} }),
+      makeCap('hdv_u_everyday', 'hcp_u_sw', 'switch', { state: {} }),
+      makeCap('hdv_u_everyday', 'hcp_u_fan', 'fan', { state: {} }),
+    ]);
+
+    const bridge = createHomeKitBridge({
+      initialHouse: createHouseSnapshot([blind, garage, lock, alarm, safetySensors, thermo, everyday]),
+      act: createActSpy().act,
+      storage: createMemoryHomeKitStorage(),
+      exposure: {
+        exposedDeviceIds: ['hdv_u_blind', 'hdv_u_sensors', 'hdv_u_thermo', 'hdv_u_everyday'],
+        doors: { exposedDeviceIds: ['hdv_u_garage', 'hdv_u_lock', 'hdv_u_alarm'] },
+      },
+      port: 0,
+      transport: createMemoryTransport(),
+    });
+    await bridge.start();
+
+    const assertCommFailure = async (char: Characteristic | undefined) => {
+      expect(char).toBeDefined();
+      expect(char?.statusCode).toBe(HAP_STATUS.SERVICE_COMMUNICATION_FAILURE);
+      await expect(char?.handleGetRequest()).rejects.toBe(HAP_STATUS.SERVICE_COMMUNICATION_FAILURE);
+    };
+
+    const blindSvc = bridge
+      .bridgedAccessory('hdv_u_blind')
+      ?.getServiceById(Service.WindowCovering, 'hcp_u_blind');
+    await assertCommFailure(blindSvc?.getCharacteristic(Characteristic.CurrentPosition));
+    await assertCommFailure(blindSvc?.getCharacteristic(Characteristic.TargetPosition));
+    await assertCommFailure(blindSvc?.getCharacteristic(Characteristic.PositionState));
+
+    const garageSvc = bridge
+      .bridgedAccessory('hdv_u_garage')
+      ?.getServiceById(Service.GarageDoorOpener, 'hcp_u_garage');
+    await assertCommFailure(garageSvc?.getCharacteristic(Characteristic.CurrentDoorState));
+    await assertCommFailure(garageSvc?.getCharacteristic(Characteristic.TargetDoorState));
+    await assertCommFailure(garageSvc?.getCharacteristic(Characteristic.ObstructionDetected));
+
+    const lockSvc = bridge
+      .bridgedAccessory('hdv_u_lock')
+      ?.getServiceById(Service.LockMechanism, 'hcp_u_lock');
+    await assertCommFailure(lockSvc?.getCharacteristic(Characteristic.LockCurrentState));
+    await assertCommFailure(lockSvc?.getCharacteristic(Characteristic.LockTargetState));
+
+    const alarmSvc = bridge
+      .bridgedAccessory('hdv_u_alarm')
+      ?.getServiceById(Service.SecuritySystem, 'hcp_u_alarm');
+    await assertCommFailure(alarmSvc?.getCharacteristic(Characteristic.SecuritySystemCurrentState));
+    await assertCommFailure(alarmSvc?.getCharacteristic(Characteristic.SecuritySystemTargetState));
+
+    const sensorAcc = bridge.bridgedAccessory('hdv_u_sensors');
+    await assertCommFailure(
+      sensorAcc
+        ?.getServiceById(Service.ContactSensor, 'hcp_u_contact')
+        ?.getCharacteristic(Characteristic.ContactSensorState),
+    );
+    await assertCommFailure(
+      sensorAcc
+        ?.getServiceById(Service.SmokeSensor, 'hcp_u_smoke')
+        ?.getCharacteristic(Characteristic.SmokeDetected),
+    );
+    await assertCommFailure(
+      sensorAcc
+        ?.getServiceById(Service.LeakSensor, 'hcp_u_leak')
+        ?.getCharacteristic(Characteristic.LeakDetected),
+    );
+    await assertCommFailure(
+      sensorAcc
+        ?.getServiceById(Service.CarbonMonoxideSensor, 'hcp_u_co')
+        ?.getCharacteristic(Characteristic.CarbonMonoxideDetected),
+    );
+
+    const thermoSvc = bridge
+      .bridgedAccessory('hdv_u_thermo')
+      ?.getServiceById(Service.Thermostat, 'hcp_u_thermo');
+    await assertCommFailure(thermoSvc?.getCharacteristic(Characteristic.CurrentTemperature));
+    await assertCommFailure(thermoSvc?.getCharacteristic(Characteristic.TargetTemperature));
+    await assertCommFailure(thermoSvc?.getCharacteristic(Characteristic.CurrentHeatingCoolingState));
+    await assertCommFailure(thermoSvc?.getCharacteristic(Characteristic.TargetHeatingCoolingState));
+
+    const everydayAcc = bridge.bridgedAccessory('hdv_u_everyday');
+    await assertCommFailure(
+      everydayAcc?.getServiceById(Service.Lightbulb, 'hcp_u_light')?.getCharacteristic(Characteristic.On),
+    );
+    await assertCommFailure(
+      everydayAcc?.getServiceById(Service.Switch, 'hcp_u_sw')?.getCharacteristic(Characteristic.On),
+    );
+    await assertCommFailure(
+      everydayAcc?.getServiceById(Service.Fanv2, 'hcp_u_fan')?.getCharacteristic(Characteristic.Active),
+    );
+
+    // A healthy sensor going stale (even while available: true) immediately reports SERVICE_COMMUNICATION_FAILURE.
+    bridge.applyStateChange('hdv_u_sensors', 'hcp_u_smoke', makeState({ on: false }));
+    const smokeChar = sensorAcc
+      ?.getServiceById(Service.SmokeSensor, 'hcp_u_smoke')
+      ?.getCharacteristic(Characteristic.SmokeDetected);
+    expect(smokeChar?.statusCode).toBe(HAP_STATUS.SUCCESS);
+    expect(await smokeChar?.handleGetRequest()).toBe(Characteristic.SmokeDetected.SMOKE_NOT_DETECTED);
+
+    bridge.applyStateChange(
+      'hdv_u_sensors',
+      'hcp_u_smoke',
+      makeState({ available: true, stale: true, on: false }),
+    );
+    await assertCommFailure(smokeChar);
+
+    await bridge.stop();
+  });
+
+  it('tracks live alarm transitions (arming, pending, disarming, night, vacation, custom bypass, triggered)', async () => {
+    const alarm = makeDevice(
+      'hdv_alarm_tr',
+      'Panel',
+      [
+        makeCap('hdv_alarm_tr', 'hcp_alarm_tr', 'alarm', {
+          seenWith: 'doors',
+          actedWith: 'doors',
+          meta: { doorKind: 'alarm' },
+          state: { alarmState: 'disarmed' },
+        }),
+      ],
+      { deviceClass: 'door' },
+    );
+
+    const spy = createActSpy();
+    const bridge = createHomeKitBridge({
+      initialHouse: createHouseSnapshot([alarm]),
+      act: spy.act,
+      storage: createMemoryHomeKitStorage(),
+      exposure: {
+        exposedDeviceIds: [],
+        doors: { exposedDeviceIds: ['hdv_alarm_tr'], actionPolicy: 'allow_act' },
+      },
+      port: 0,
+      transport: createMemoryTransport(),
+    });
+    await bridge.start();
+
+    const svc = bridge
+      .bridgedAccessory('hdv_alarm_tr')
+      ?.getServiceById(Service.SecuritySystem, 'hcp_alarm_tr');
+    const cur = svc?.getCharacteristic(Characteristic.SecuritySystemCurrentState);
+    const tgt = svc?.getCharacteristic(Characteristic.SecuritySystemTargetState);
+
+    // Arm home from Apple Home -> arming keeps Disarmed current while targeting Stay.
+    await tgt?.handleSetRequest(Characteristic.SecuritySystemTargetState.STAY_ARM, FAKE_HAP_CONNECTION);
+    bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'arming' }));
+    expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.DISARMED);
+    expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.STAY_ARM);
+
+    bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'armed_home' }));
+    expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.STAY_ARM);
+    expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.STAY_ARM);
+
+    // Triggered preserves Stay target; disarming keeps Triggered current while targeting Disarm.
+    bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'triggered' }));
+    expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.ALARM_TRIGGERED);
+    expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.STAY_ARM);
+
+    bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'disarming' }));
+    expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.ALARM_TRIGGERED);
+    expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.DISARM);
+
+    // Night, vacation (Away), and custom bypass (Stay).
+    bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'armed_night' }));
+    expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.NIGHT_ARM);
+    expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.NIGHT_ARM);
+
+    bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'armed_vacation' }));
+    expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.AWAY_ARM);
+    expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.AWAY_ARM);
+
+    bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'armed_custom_bypass' }));
+    expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.STAY_ARM);
+    expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.STAY_ARM);
+
+    await bridge.stop();
+  });
+});
+
+describe('homekit snapshot reconciliation, cap priority, concurrency and hygiene', () => {
+  it('keeps devices missing from partial snapshots as unavailable and removes gone/hidden/unplaced/unpicked ones', async () => {
+    const lamp1 = makeDevice('hdv_s1', 'Lamp 1', [
+      makeCap('hdv_s1', 'hcp_s1', 'light', { state: { on: true } }),
+    ]);
+    const lamp2 = makeDevice('hdv_s2', 'Lamp 2', [
+      makeCap('hdv_s2', 'hcp_s2', 'light', { state: { on: false } }),
+    ]);
+    const lamp3 = makeDevice('hdv_s3', 'Lamp 3', [
+      makeCap('hdv_s3', 'hcp_s3', 'light', { state: { on: true } }),
+    ]);
+
+    const bridge = createHomeKitBridge({
+      initialHouse: createHouseSnapshot([lamp1, lamp2, lamp3]),
+      act: createActSpy().act,
+      storage: createMemoryHomeKitStorage(),
+      exposure: { exposedDeviceIds: ['hdv_s1', 'hdv_s2', 'hdv_s3'] },
+      port: 0,
+      transport: createMemoryTransport(),
+    });
+    await bridge.start();
+
+    const aid1 = bridge.bridgedAccessory('hdv_s1')?.aid;
+    expect(aid1).toBeGreaterThan(1);
+
+    // Partial snapshot omits lamp1, marks lamp2 gone, and moves lamp3 unplaced.
+    bridge.updateHouse(
+      createHouseSnapshot([
+        { ...lamp2, gone: true },
+        { ...lamp3, placement: 'unplaced', roomId: null },
+      ]),
+    );
+
+    // lamp1 MUST stay bridged as unavailable; lamp2 (gone) and lamp3 (unplaced) are removed.
+    expect(bridge.exposedDeviceIds()).toEqual(['hdv_s1']);
+    expect(bridge.bridgedAccessory('hdv_s1')?.aid).toBe(aid1);
+    const onChar = bridge
+      .bridgedAccessory('hdv_s1')
+      ?.getServiceById(Service.Lightbulb, 'hcp_s1')
+      ?.getCharacteristic(Characteristic.On);
+    expect(onChar?.statusCode).toBe(HAP_STATUS.SERVICE_COMMUNICATION_FAILURE);
+    await expect(onChar?.handleGetRequest()).rejects.toBe(HAP_STATUS.SERVICE_COMMUNICATION_FAILURE);
+
+    // When lamp1 reappears in a later snapshot, it recovers in place with the same AID.
+    bridge.updateHouse(createHouseSnapshot([lamp1]));
+    expect(bridge.bridgedAccessory('hdv_s1')?.aid).toBe(aid1);
+    expect(await onChar?.handleGetRequest()).toBe(true);
+
+    // Marking hidden removes it.
+    bridge.updateHouse(createHouseSnapshot([{ ...lamp1, hidden: true }]));
+    expect(bridge.exposedDeviceIds()).toEqual([]);
+
+    await bridge.stop();
+  });
+
+  it('keeps already-bridged devices first when capped at 149 accessories', async () => {
+    const initialDevices: HouseDevice[] = [];
+    const initialIds: HouseDeviceId[] = [];
+    for (let i = 1; i <= HOMEKIT_MAX_BRIDGED_ACCESSORIES; i += 1) {
+      const id = `hdv_keep_${i}` as HouseDeviceId;
+      initialIds.push(id);
+      initialDevices.push(
+        makeDevice(id, `Lamp ${i}`, [
+          makeCap(id, `hcp_keep_${i}` as HouseCapabilityId, 'light', { state: { on: false } }),
+        ]),
+      );
+    }
+
+    const warnings: string[] = [];
+    const bridge = createHomeKitBridge({
+      initialHouse: createHouseSnapshot(initialDevices),
+      act: createActSpy().act,
+      storage: createMemoryHomeKitStorage(),
+      exposure: { exposedDeviceIds: initialIds },
+      port: 0,
+      transport: createMemoryTransport(),
+      log: { info() {}, warn: (msg) => warnings.push(msg), error() {} },
+    });
+    await bridge.start();
+    expect(bridge.exposedDeviceIds()).toHaveLength(HOMEKIT_MAX_BRIDGED_ACCESSORIES);
+
+    // Prepend a new device at index 0 of the snapshot and add it to exposure; existing 149 must stay bridged.
+    const newcomer = makeDevice('hdv_newcomer', 'Newcomer', [
+      makeCap('hdv_newcomer', 'hcp_newcomer', 'light', { state: { on: true } }),
+    ]);
+    bridge.updateExposure({ exposedDeviceIds: ['hdv_newcomer', ...initialIds] });
+    bridge.updateHouse(createHouseSnapshot([newcomer, ...initialDevices]));
+
+    expect(bridge.exposedDeviceIds()).toHaveLength(HOMEKIT_MAX_BRIDGED_ACCESSORIES);
+    expect(bridge.bridgedAccessory('hdv_newcomer')).toBeUndefined();
+    expect(bridge.bridgedAccessory('hdv_keep_149')).toBeDefined();
+    expect(warnings.length).toBeGreaterThanOrEqual(1);
+
+    await bridge.stop();
+  });
+
+  it('requires bind on the network transport, serializes lifecycle calls and unlinks ControllerStorage', async () => {
+    const light = makeDevice('hdv_lc', 'Lamp', [
+      makeCap('hdv_lc', 'hcp_lc', 'light', { state: { on: true } }),
+    ]);
+
+    // Default network transport refuses missing or blank bind interfaces.
+    expect(() =>
+      createHomeKitBridge({
+        initialHouse: createHouseSnapshot([light]),
+        act: createActSpy().act,
+        storage: createMemoryHomeKitStorage(),
+        port: 0,
+      }),
+    ).toThrow(/bind/i);
+    expect(() =>
+      createHomeKitBridge({
+        initialHouse: createHouseSnapshot([light]),
+        act: createActSpy().act,
+        storage: createMemoryHomeKitStorage(),
+        port: 0,
+        bind: '   ',
+      }),
+    ).toThrow(/bind/i);
+    expect(() =>
+      createHomeKitBridge({
+        initialHouse: createHouseSnapshot([light]),
+        act: createActSpy().act,
+        storage: createMemoryHomeKitStorage(),
+        port: 0,
+        bind: [],
+      }),
+    ).toThrow(/bind/i);
+
+    // Serialized lifecycle queue: overlapping calls never run concurrently and a failed publish recovers cleanly.
+    const mem = createMemoryTransport();
+    const trace: string[] = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let failFirstPublish = true;
+
+    const slowTransport: HomeKitBridgeTransport = {
+      async publish(b, params) {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        trace.push('publish:start');
+        await new Promise((r) => setTimeout(r, 15));
+        try {
+          if (failFirstPublish) {
+            failFirstPublish = false;
+            throw new Error('simulated EADDRINUSE');
+          }
+          await mem.publish(b, params);
+          trace.push('publish:ok');
+        } finally {
+          inFlight -= 1;
+        }
+      },
+      async unpublish(b) {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        trace.push('unpublish:start');
+        await new Promise((r) => setTimeout(r, 10));
+        try {
+          await mem.unpublish(b);
+          trace.push('unpublish:ok');
+        } finally {
+          inFlight -= 1;
+        }
+      },
+      accessoryInfo: (b) => mem.accessoryInfo(b),
+      updateAdvertisement: (b) => mem.updateAdvertisement(b),
+      refreshConfiguration: (b) => mem.refreshConfiguration(b),
+    };
+
+    const bridge = createHomeKitBridge({
+      initialHouse: createHouseSnapshot([light]),
+      act: createActSpy().act,
+      storage: createMemoryHomeKitStorage(),
+      exposure: { exposedDeviceIds: ['hdv_lc'] },
+      port: 0,
+      bind: 'eth0',
+      transport: slowTransport,
+    });
+
+    await expect(bridge.start()).rejects.toThrow('simulated EADDRINUSE');
+    expect(mem.published).toBe(false);
+
+    // Fire start, rebind, unpair and stop concurrently; they must execute strictly one at a time.
+    const [startInfo, , unpairInfo] = await Promise.all([
+      bridge.start(),
+      bridge.rebind(['wlan0']),
+      bridge.unpair(),
+      bridge.stop(),
+    ]);
+    expect(startInfo.username).toBeTruthy();
+    expect(unpairInfo.paired).toBe(false);
+    expect(maxInFlight).toBe(1);
+    expect(mem.published).toBe(false);
+    expect(trace.filter((t) => t === 'publish:ok')).toHaveLength(3);
+
+    await expect(bridge.rebind([])).rejects.toThrow(/bind/i);
+
+    // Removing and rebuilding accessories unlinks ControllerStorage so linkedAccessories never leaks.
+    const linked = () =>
+      (
+        bridge.hapBridge().controllerStorage as unknown as {
+          linkedAccessories?: unknown[];
+        }
+      ).linkedAccessories ?? [];
+
+    expect(linked()).toHaveLength(1);
+    for (let i = 0; i < 5; i += 1) {
+      bridge.updateHouse(createHouseSnapshot([{ ...light, name: `Lamp rename ${i}` }]));
+    }
+    expect(linked()).toHaveLength(1);
+    bridge.updateExposure({ exposedDeviceIds: [] });
+    expect(linked()).toHaveLength(0);
+  });
+
+  it('catches errors per event so one bad event never stops push or AsyncIterable streams', async () => {
+    const light = makeDevice('hdv_ev', 'Desk light', [
+      makeCap('hdv_ev', 'hcp_ev', 'light', { state: { on: false } }),
+    ]);
+    const errors: string[] = [];
+
+    // Push stream
+    const bus = createPushBus();
+    const pushBridge = createHomeKitBridge({
+      initialHouse: createHouseSnapshot([light]),
+      events: bus,
+      act: createActSpy().act,
+      storage: createMemoryHomeKitStorage(),
+      exposure: { exposedDeviceIds: ['hdv_ev'] },
+      port: 0,
+      transport: createMemoryTransport(),
+      log: { info() {}, warn() {}, error: (msg) => errors.push(msg) },
+    });
+    await pushBridge.start();
+
+    bus.emit({ kind: 'snapshot', snapshot: null as unknown as HomeKitHouseSnapshot });
+    bus.emit({ kind: 'state', deviceId: 'hdv_ev', capabilityId: 'hcp_ev', state: makeState({ on: true }) });
+    expect(errors).toHaveLength(1);
+    expect(
+      pushBridge
+        .bridgedAccessory('hdv_ev')
+        ?.getServiceById(Service.Lightbulb, 'hcp_ev')
+        ?.getCharacteristic(Characteristic.On).value,
+    ).toBe(true);
+    await pushBridge.stop();
+
+    // AsyncIterable stream
+    const asyncErrors: string[] = [];
+    async function* events(): AsyncGenerator<HomeKitHouseEvent> {
+      yield { kind: 'snapshot', snapshot: null as unknown as HomeKitHouseSnapshot };
+      yield { kind: 'state', deviceId: 'hdv_ev', capabilityId: 'hcp_ev', state: makeState({ on: true }) };
+    }
+    const asyncBridge = createHomeKitBridge({
+      initialHouse: createHouseSnapshot([light]),
+      events: events(),
+      act: createActSpy().act,
+      storage: createMemoryHomeKitStorage(),
+      exposure: { exposedDeviceIds: ['hdv_ev'] },
+      port: 0,
+      transport: createMemoryTransport(),
+      log: { info() {}, warn() {}, error: (msg) => asyncErrors.push(msg) },
+    });
+    const svc = asyncBridge.bridgedAccessory('hdv_ev')?.getServiceById(Service.Lightbulb, 'hcp_ev');
+    const changed = new Promise<boolean>((resolve) => {
+      svc?.getCharacteristic(Characteristic.On).once('change', (c: CharacteristicChange) => {
+        resolve(Boolean(c.newValue));
+      });
+    });
+    await asyncBridge.start();
+
+    expect(await changed).toBe(true);
+    expect(asyncErrors).toHaveLength(1);
+    await asyncBridge.stop();
+  });
+});
+
+describe('homekit real loopback network transport', () => {
+  it('returns EADDRINUSE cleanly on a busy port, preserves AIDs across restart in place, and writes nothing to disk', async () => {
+    const lamp = makeDevice('hdv_loop', 'Loopback lamp', [
+      makeCap('hdv_loop', 'hcp_loop', 'light', { state: { on: true } }),
+    ]);
+
+    // Hold a real ephemeral TCP port so the bridge's listen hits EADDRINUSE.
+    const blocker = createServer();
+    await new Promise<void>((resolve, reject) => {
+      blocker.once('error', reject);
+      blocker.listen(0, '0.0.0.0', () => resolve());
+    });
+    const busyPort = (blocker.address() as AddressInfo).port;
+
+    const storage = createMemoryHomeKitStorage();
+    const bridgeBusy = createHomeKitBridge({
+      initialHouse: createHouseSnapshot([lamp]),
+      act: createActSpy().act,
+      storage,
+      exposure: { exposedDeviceIds: ['hdv_loop'] },
+      port: busyPort,
+      bind: '127.0.0.1',
+      transport: createHapNetworkTransport({ listenTimeoutMs: 5_000 }),
+    });
+
+    try {
+      await expect(bridgeBusy.start()).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    } finally {
+      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+    }
+
+    // Now start cleanly on that freed port, verify AID assignment, then stop and restart in place.
+    const bridge1 = createHomeKitBridge({
+      initialHouse: createHouseSnapshot([lamp]),
+      act: createActSpy().act,
+      storage,
+      exposure: { exposedDeviceIds: ['hdv_loop'] },
+      port: busyPort,
+      bind: '127.0.0.1',
+    });
+    const info1 = await bridge1.start();
+    const aid1 = bridge1.bridgedAccessory('hdv_loop')?.aid;
+    expect(aid1).toBeGreaterThan(1);
+    await bridge1.stop();
+
+    const bridge2 = createHomeKitBridge({
+      initialHouse: createHouseSnapshot([lamp]),
+      act: createActSpy().act,
+      storage,
+      exposure: { exposedDeviceIds: ['hdv_loop'] },
+      port: busyPort,
+      bind: '127.0.0.1',
+    });
+    const info2 = await bridge2.start();
+    try {
+      expect(info2.username).toBe(info1.username);
+      expect(info2.pincode).toBe(info1.pincode);
+      expect(bridge2.bridgedAccessory('hdv_loop')?.aid).toBe(aid1);
+      expect(existsSync('persist')).toBe(false);
+    } finally {
+      await bridge2.stop();
+    }
   });
 });

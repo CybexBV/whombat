@@ -1,4 +1,6 @@
 // Pure bidirectional value conversions between Whombat's house model and HomeKit HAP characteristics.
+// Unknown or missing readings return `null` so callers signal SERVICE_COMMUNICATION_FAILURE rather than
+// reporting false closed, clear, off or disarmed states to Apple Home.
 import {
   convertTemp,
   type HouseCapability,
@@ -10,7 +12,6 @@ import {
   type HouseTempUnit,
   parseTempUnit,
 } from '@whombat/core';
-import type { HomeKitButtonPressKind } from './types.js';
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -187,7 +188,9 @@ export const HAP_TARGET_DOOR_STATE = {
   CLOSED: 1,
 } as const;
 
-export function coverStateToPosition(state: Pick<HouseCapabilityState, 'position' | 'coverState'>): number {
+export function coverStateToPosition(
+  state: Pick<HouseCapabilityState, 'position' | 'coverState'>,
+): number | null {
   if (typeof state.position === 'number' && Number.isFinite(state.position)) {
     return clamp(Math.round(state.position), 0, 100);
   }
@@ -201,18 +204,26 @@ export function coverStateToPosition(state: Pick<HouseCapabilityState, 'position
     case 'stopped':
       return 50;
     default:
-      return 0;
+      return null;
   }
 }
 
-export function coverStateToPositionState(coverState: HouseCoverState | null | undefined): number {
-  switch (coverState) {
+export function coverStateToPositionState(
+  state: Pick<HouseCapabilityState, 'position' | 'coverState'>,
+): number | null {
+  switch (state.coverState) {
     case 'closing':
       return HAP_POSITION_STATE.DECREASING;
     case 'opening':
       return HAP_POSITION_STATE.INCREASING;
-    default:
+    case 'open':
+    case 'closed':
+    case 'stopped':
       return HAP_POSITION_STATE.STOPPED;
+    default:
+      return typeof state.position === 'number' && Number.isFinite(state.position)
+        ? HAP_POSITION_STATE.STOPPED
+        : null;
   }
 }
 
@@ -226,7 +237,7 @@ export function hapAngleToTilt(angle: number): number {
   return clamp(Math.round(((clamp(angle, -90, 90) + 90) / 180) * 100), 0, 100);
 }
 
-export function coverStateToCurrentDoorState(coverState: HouseCoverState | null | undefined): number {
+export function coverStateToCurrentDoorState(coverState: HouseCoverState | null | undefined): number | null {
   switch (coverState) {
     case 'open':
       return HAP_DOOR_STATE.OPEN;
@@ -239,17 +250,21 @@ export function coverStateToCurrentDoorState(coverState: HouseCoverState | null 
     case 'stopped':
       return HAP_DOOR_STATE.STOPPED;
     default:
-      return HAP_DOOR_STATE.CLOSED;
+      return null;
   }
 }
 
-export function coverStateToTargetDoorState(coverState: HouseCoverState | null | undefined): number {
+export function coverStateToTargetDoorState(coverState: HouseCoverState | null | undefined): number | null {
   switch (coverState) {
     case 'open':
     case 'opening':
+    case 'stopped':
       return HAP_TARGET_DOOR_STATE.OPEN;
-    default:
+    case 'closed':
+    case 'closing':
       return HAP_TARGET_DOOR_STATE.CLOSED;
+    default:
+      return null;
   }
 }
 
@@ -291,14 +306,13 @@ export function fromHapCelsiusToHouseUnit(celsius: number, houseUnit: HouseTempU
 }
 
 export function clampTemperatureC(celsius: number, min = -270, max = 100): number {
-  if (!Number.isFinite(celsius)) return clamp(20, min, max);
   return clamp(Math.round(celsius * 10) / 10, min, max);
 }
 
 export function hvacToCurrentHeatingCoolingState(
   hvacAction: string | null | undefined,
   hvacMode: string | null | undefined,
-): number {
+): number | null {
   const action = hvacAction?.toLowerCase();
   if (action === 'heating') return HAP_CURRENT_HEATING_COOLING.HEAT;
   if (action === 'cooling') return HAP_CURRENT_HEATING_COOLING.COOL;
@@ -307,11 +321,14 @@ export function hvacToCurrentHeatingCoolingState(
   const mode = hvacMode?.toLowerCase();
   if (mode === 'heat') return HAP_CURRENT_HEATING_COOLING.HEAT;
   if (mode === 'cool') return HAP_CURRENT_HEATING_COOLING.COOL;
-  return HAP_CURRENT_HEATING_COOLING.OFF;
+  if (mode === 'off' || mode === 'auto' || mode === 'heat_cool') return HAP_CURRENT_HEATING_COOLING.OFF;
+  return null;
 }
 
-export function hvacToTargetHeatingCoolingState(hvacMode: string | null | undefined): number {
+export function hvacToTargetHeatingCoolingState(hvacMode: string | null | undefined): number | null {
   switch (hvacMode?.toLowerCase()) {
+    case 'off':
+      return HAP_TARGET_HEATING_COOLING.OFF;
     case 'heat':
       return HAP_TARGET_HEATING_COOLING.HEAT;
     case 'cool':
@@ -320,7 +337,7 @@ export function hvacToTargetHeatingCoolingState(hvacMode: string | null | undefi
     case 'heat_cool':
       return HAP_TARGET_HEATING_COOLING.AUTO;
     default:
-      return HAP_TARGET_HEATING_COOLING.OFF;
+      return null;
   }
 }
 
@@ -328,6 +345,7 @@ export function hvacToTargetHeatingCoolingState(hvacMode: string | null | undefi
 export function hapTargetModeToWhombatHvacMode(
   hapMode: number,
   supportedModes?: readonly string[],
+  currentWhombatMode?: string | null,
 ): string | null {
   switch (hapMode) {
     case HAP_TARGET_HEATING_COOLING.OFF:
@@ -336,30 +354,41 @@ export function hapTargetModeToWhombatHvacMode(
       return 'heat';
     case HAP_TARGET_HEATING_COOLING.COOL:
       return 'cool';
-    case HAP_TARGET_HEATING_COOLING.AUTO:
+    case HAP_TARGET_HEATING_COOLING.AUTO: {
+      const current = currentWhombatMode?.toLowerCase();
+      if (
+        (current === 'auto' || current === 'heat_cool') &&
+        (!supportedModes || supportedModes.length === 0 || supportedModes.includes(current))
+      ) {
+        return current;
+      }
       if (supportedModes?.includes('heat_cool')) return 'heat_cool';
       if (supportedModes?.includes('auto')) return 'auto';
       return supportedModes && supportedModes.length > 0 ? null : 'auto';
+    }
     default:
       return null;
   }
 }
 
-/** Computes the HAP `validValues` array for `TargetHeatingCoolingState`. */
+/**
+ * Computes the HAP `validValues` array for `TargetHeatingCoolingState`.
+ * When mode changes are not permitted by Whombat, only the current mode is offered so Apple Home
+ * never shows controls that always fail.
+ */
 export function allowedHapHvacModes(
   supportedModes: readonly string[] | undefined,
-  currentHapMode: number,
+  currentHapMode: number | null,
   canChangeMode: boolean,
 ): number[] {
   if (!canChangeMode) {
-    // Advertise all standard modes reported by the device (including current) so reads always validate,
-    // while writes to another mode are refused by `checkClimateModeAllowed`.
-    return [0, 1, 2, 3];
+    return currentHapMode !== null ? [currentHapMode] : [0, 1, 2, 3];
   }
   if (!supportedModes || supportedModes.length === 0) {
     return [0, 1, 2, 3];
   }
-  const values = new Set<number>([currentHapMode]);
+  const values = new Set<number>();
+  if (currentHapMode !== null) values.add(currentHapMode);
   for (const mode of supportedModes) {
     const m = mode.toLowerCase();
     if (m === 'off') values.add(HAP_TARGET_HEATING_COOLING.OFF);
@@ -367,7 +396,7 @@ export function allowedHapHvacModes(
     else if (m === 'cool') values.add(HAP_TARGET_HEATING_COOLING.COOL);
     else if (m === 'auto' || m === 'heat_cool') values.add(HAP_TARGET_HEATING_COOLING.AUTO);
   }
-  return [...values].sort((a, b) => a - b);
+  return values.size > 0 ? [...values].sort((a, b) => a - b) : [0, 1, 2, 3];
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -403,21 +432,22 @@ export const HAP_CO = {
 export const CO_ABNORMAL_PPM = 35;
 
 export function clampHumidity(value: number): number {
-  if (!Number.isFinite(value)) return 0;
   return clamp(Math.round(value), 0, 100);
 }
 
 /** HAP requires `CurrentAmbientLightLevel` to stay within `[0.0001, 100000]` lux (0 is illegal). */
 export function clampLux(value: number): number {
-  if (!Number.isFinite(value)) return 0.0001;
   return clamp(value, 0.0001, 100_000);
 }
 
-export function binaryStateBool(state: Pick<HouseCapabilityState, 'contactOpen' | 'on' | 'value'>): boolean {
+/** Reads a binary capability's boolean state, returning `null` when unknown rather than guessing `false`. */
+export function binaryStateBoolOrNull(
+  state: Pick<HouseCapabilityState, 'contactOpen' | 'on' | 'value'>,
+): boolean | null {
   if (typeof state.contactOpen === 'boolean') return state.contactOpen;
   if (typeof state.on === 'boolean') return state.on;
   if (typeof state.value === 'boolean') return state.value;
-  return false;
+  return null;
 }
 
 export function numericStateValue(state: Pick<HouseCapabilityState, 'temperature' | 'value'>): number | null {
@@ -450,7 +480,7 @@ export const HAP_LOCK_TARGET = {
   SECURED: 1,
 } as const;
 
-export function lockStateToCurrent(lockState: HouseLockState | null | undefined): number {
+export function lockStateToCurrent(lockState: HouseLockState | null | undefined): number | null {
   switch (lockState) {
     case 'unlocked':
     case 'locking':
@@ -461,17 +491,21 @@ export function lockStateToCurrent(lockState: HouseLockState | null | undefined)
     case 'jammed':
       return HAP_LOCK_CURRENT.JAMMED;
     default:
-      return HAP_LOCK_CURRENT.UNKNOWN;
+      return null;
   }
 }
 
-export function lockStateToTarget(lockState: HouseLockState | null | undefined): number {
+export function lockStateToTarget(lockState: HouseLockState | null | undefined): number | null {
   switch (lockState) {
     case 'unlocked':
     case 'unlocking':
       return HAP_LOCK_TARGET.UNSECURED;
-    default:
+    case 'locked':
+    case 'locking':
+    case 'jammed':
       return HAP_LOCK_TARGET.SECURED;
+    default:
+      return null;
   }
 }
 
@@ -496,37 +530,80 @@ export const HAP_SECURITY_TARGET = {
   DISARM: 3,
 } as const;
 
-export function alarmStateToCurrent(alarmState: string | null | undefined): number {
-  switch (alarmState?.toLowerCase()) {
-    case 'armed_home':
-    case 'stay':
-      return HAP_SECURITY_CURRENT.STAY_ARM;
-    case 'armed_away':
-    case 'away':
-      return HAP_SECURITY_CURRENT.AWAY_ARM;
-    case 'armed_night':
-    case 'night':
-      return HAP_SECURITY_CURRENT.NIGHT_ARM;
-    case 'triggered':
-      return HAP_SECURITY_CURRENT.ALARM_TRIGGERED;
-    default:
-      return HAP_SECURITY_CURRENT.DISARMED;
-  }
+/** Tracks transition and last-armed state for one alarm capability so transitions stay faithful in HAP. */
+export interface AlarmStateTracker {
+  lastKnownCurrent: number | null;
+  lastArmedTarget: number | null;
+  pendingArmTarget: number | null;
 }
 
-export function alarmStateToTarget(alarmState: string | null | undefined): number {
+export function createAlarmStateTracker(): AlarmStateTracker {
+  return {
+    lastKnownCurrent: null,
+    lastArmedTarget: null,
+    pendingArmTarget: null,
+  };
+}
+
+/**
+ * Resolves Whombat's alarm state into HAP `SecuritySystemCurrentState` and `SecuritySystemTargetState`.
+ * Returns `null` for unknown or unrecognized states so callers report `SERVICE_COMMUNICATION_FAILURE`.
+ */
+export function resolveAlarmStates(
+  alarmState: string | null | undefined,
+  tracker: AlarmStateTracker,
+): { current: number; target: number } | null {
   switch (alarmState?.toLowerCase()) {
     case 'armed_home':
     case 'stay':
-      return HAP_SECURITY_TARGET.STAY_ARM;
+    case 'armed_custom_bypass':
+      tracker.lastKnownCurrent = HAP_SECURITY_CURRENT.STAY_ARM;
+      tracker.lastArmedTarget = HAP_SECURITY_TARGET.STAY_ARM;
+      tracker.pendingArmTarget = null;
+      return { current: HAP_SECURITY_CURRENT.STAY_ARM, target: HAP_SECURITY_TARGET.STAY_ARM };
+
     case 'armed_away':
     case 'away':
-      return HAP_SECURITY_TARGET.AWAY_ARM;
+    case 'armed_vacation':
+      tracker.lastKnownCurrent = HAP_SECURITY_CURRENT.AWAY_ARM;
+      tracker.lastArmedTarget = HAP_SECURITY_TARGET.AWAY_ARM;
+      tracker.pendingArmTarget = null;
+      return { current: HAP_SECURITY_CURRENT.AWAY_ARM, target: HAP_SECURITY_TARGET.AWAY_ARM };
+
     case 'armed_night':
     case 'night':
-      return HAP_SECURITY_TARGET.STAY_ARM;
+      tracker.lastKnownCurrent = HAP_SECURITY_CURRENT.NIGHT_ARM;
+      tracker.lastArmedTarget = HAP_SECURITY_TARGET.NIGHT_ARM;
+      tracker.pendingArmTarget = null;
+      return { current: HAP_SECURITY_CURRENT.NIGHT_ARM, target: HAP_SECURITY_TARGET.NIGHT_ARM };
+
+    case 'disarmed':
+      tracker.lastKnownCurrent = HAP_SECURITY_CURRENT.DISARMED;
+      tracker.pendingArmTarget = null;
+      return { current: HAP_SECURITY_CURRENT.DISARMED, target: HAP_SECURITY_TARGET.DISARM };
+
+    case 'arming':
+    case 'pending': {
+      if (tracker.lastKnownCurrent === null) return null;
+      const target = tracker.pendingArmTarget ?? tracker.lastArmedTarget ?? HAP_SECURITY_TARGET.AWAY_ARM;
+      return { current: tracker.lastKnownCurrent, target };
+    }
+
+    case 'disarming': {
+      if (tracker.lastKnownCurrent === null) return null;
+      tracker.pendingArmTarget = null;
+      return { current: tracker.lastKnownCurrent, target: HAP_SECURITY_TARGET.DISARM };
+    }
+
+    case 'triggered':
+      tracker.lastKnownCurrent = HAP_SECURITY_CURRENT.ALARM_TRIGGERED;
+      return {
+        current: HAP_SECURITY_CURRENT.ALARM_TRIGGERED,
+        target: tracker.lastArmedTarget ?? HAP_SECURITY_TARGET.AWAY_ARM,
+      };
+
     default:
-      return HAP_SECURITY_TARGET.DISARM;
+      return null;
   }
 }
 
@@ -540,29 +617,5 @@ export function securityTargetToDoorCommand(target: number): HouseDoorActionKind
       return 'disarm';
     default:
       return null;
-  }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Stateless programmable switch (buttons)
-// ---------------------------------------------------------------------------------------------------------------
-
-export const HAP_SWITCH_EVENT = {
-  SINGLE_PRESS: 0,
-  DOUBLE_PRESS: 1,
-  LONG_PRESS: 2,
-} as const;
-
-export function buttonPressToHapEvent(press: HomeKitButtonPressKind | string): number {
-  switch (press.toLowerCase()) {
-    case 'double':
-    case 'double_press':
-      return HAP_SWITCH_EVENT.DOUBLE_PRESS;
-    case 'long':
-    case 'long_press':
-    case 'hold':
-      return HAP_SWITCH_EVENT.LONG_PRESS;
-    default:
-      return HAP_SWITCH_EVENT.SINGLE_PRESS;
   }
 }

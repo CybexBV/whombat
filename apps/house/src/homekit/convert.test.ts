@@ -1,27 +1,47 @@
 import { describe, expect, it } from 'vitest';
 import {
+  allowedHapHvacModes,
+  binaryStateBoolOrNull,
   clampHumidity,
   clampLux,
   colorTempBoundsMired,
   coPpmToDetected,
+  coverStateToCurrentDoorState,
+  coverStateToPosition,
+  coverStateToPositionState,
+  coverStateToTargetDoorState,
+  createAlarmStateTracker,
   formatAccessoryName,
   formatBridgeName,
   fromHapCelsiusToHouseUnit,
+  HAP_SECURITY_CURRENT,
+  HAP_SECURITY_TARGET,
+  HAP_TARGET_HEATING_COOLING,
   hapAngleToTilt,
+  hapTargetModeToWhombatHvacMode,
   hsToRgb,
+  hvacToCurrentHeatingCoolingState,
+  hvacToTargetHeatingCoolingState,
   kelvinToMired,
+  lockStateToCurrent,
+  lockStateToTarget,
   miredToKelvin,
+  resolveAlarmStates,
   rgbToHs,
   tiltToHapAngle,
   toHapCelsius,
 } from './convert.js';
+import { checkClimateModeAllowed } from './policy.js';
 import {
   computeSetupUri,
   generateMacAddress,
   generatePincode,
   generateSetupId,
   isValidPincode,
+  loadOrCreateIdentity,
+  STORAGE_KEYS,
 } from './storage.js';
+import { createMemoryHomeKitStorage, HAP_STATUS } from './types.js';
 
 describe('homekit pure conversions', () => {
   it('prefixes accessory names with room name without duplicating existing prefixes', () => {
@@ -73,6 +93,114 @@ describe('homekit pure conversions', () => {
     expect(hapAngleToTilt(90)).toBe(100);
   });
 
+  it('returns null instead of fabricating closed/clear/off/disarmed for unknown states', () => {
+    expect(coverStateToPosition({ coverState: 'unknown' })).toBeNull();
+    expect(coverStateToPosition({})).toBeNull();
+    expect(coverStateToPositionState({ coverState: 'unknown' })).toBeNull();
+    expect(coverStateToCurrentDoorState('unknown')).toBeNull();
+    expect(coverStateToCurrentDoorState(undefined)).toBeNull();
+    expect(coverStateToTargetDoorState('unknown')).toBeNull();
+    expect(lockStateToCurrent('unknown')).toBeNull();
+    expect(lockStateToTarget('unknown')).toBeNull();
+    expect(binaryStateBoolOrNull({})).toBeNull();
+    expect(binaryStateBoolOrNull({ value: 'unknown' })).toBeNull();
+    expect(hvacToCurrentHeatingCoolingState(undefined, 'dry')).toBeNull();
+    expect(hvacToTargetHeatingCoolingState('dry')).toBeNull();
+    expect(hvacToTargetHeatingCoolingState(undefined)).toBeNull();
+  });
+
+  it('restricts TargetHeatingCoolingState validValues and compares Whombat hvacMode strings', () => {
+    expect(allowedHapHvacModes(['off', 'heat', 'cool'], HAP_TARGET_HEATING_COOLING.HEAT, false)).toEqual([
+      HAP_TARGET_HEATING_COOLING.HEAT,
+    ]);
+    expect(allowedHapHvacModes(['off', 'heat', 'cool'], HAP_TARGET_HEATING_COOLING.HEAT, true)).toEqual([
+      HAP_TARGET_HEATING_COOLING.OFF,
+      HAP_TARGET_HEATING_COOLING.HEAT,
+      HAP_TARGET_HEATING_COOLING.COOL,
+    ]);
+    expect(
+      hapTargetModeToWhombatHvacMode(HAP_TARGET_HEATING_COOLING.AUTO, ['auto', 'heat_cool'], 'auto'),
+    ).toBe('auto');
+
+    const ownerOnlyCap = {
+      readOnly: false,
+      modeActedWith: 'owner' as const,
+      meta: { hvacModes: ['off', 'heat', 'cool', 'dry'] },
+    };
+    // Exact same Whombat mode is a no-op; a different mode (including dry -> off) is refused.
+    expect(checkClimateModeAllowed(ownerOnlyCap, 'heat', 'heat')).toEqual({ kind: 'noop' });
+    expect(checkClimateModeAllowed(ownerOnlyCap, 'dry', 'off')).toEqual({
+      kind: 'refuse',
+      hapStatus: HAP_STATUS.INSUFFICIENT_PRIVILEGES,
+      reason: 'climate_mode_owner_only',
+    });
+
+    const writableCap = {
+      readOnly: false,
+      modeActedWith: 'use' as const,
+      meta: { hvacModes: ['off', 'heat', 'cool'] },
+    };
+    expect(checkClimateModeAllowed(writableCap, 'heat', 'cool')).toEqual({ kind: 'allow', mode: 'cool' });
+    expect(checkClimateModeAllowed(writableCap, 'heat', 'auto')).toEqual({
+      kind: 'refuse',
+      hapStatus: HAP_STATUS.INVALID_VALUE_IN_REQUEST,
+      reason: 'mode_not_supported_by_device',
+    });
+  });
+
+  it('maps alarm states and transitions accurately without fabricating disarmed states', () => {
+    const tracker = createAlarmStateTracker();
+
+    // Unknown or transitioning with no prior state -> null (error).
+    expect(resolveAlarmStates('unknown', tracker)).toBeNull();
+    expect(resolveAlarmStates('arming', tracker)).toBeNull();
+
+    // Disarmed -> arming toward Stay -> armed_home -> triggered -> disarming.
+    expect(resolveAlarmStates('disarmed', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.DISARMED,
+      target: HAP_SECURITY_TARGET.DISARM,
+    });
+    tracker.pendingArmTarget = HAP_SECURITY_TARGET.STAY_ARM;
+    expect(resolveAlarmStates('arming', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.DISARMED,
+      target: HAP_SECURITY_TARGET.STAY_ARM,
+    });
+    expect(resolveAlarmStates('armed_home', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.STAY_ARM,
+      target: HAP_SECURITY_TARGET.STAY_ARM,
+    });
+    expect(resolveAlarmStates('triggered', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.ALARM_TRIGGERED,
+      target: HAP_SECURITY_TARGET.STAY_ARM,
+    });
+    expect(resolveAlarmStates('disarming', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.ALARM_TRIGGERED,
+      target: HAP_SECURITY_TARGET.DISARM,
+    });
+
+    // Night, vacation, custom bypass, and entry-delay pending.
+    expect(resolveAlarmStates('armed_night', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.NIGHT_ARM,
+      target: HAP_SECURITY_TARGET.NIGHT_ARM,
+    });
+    expect(resolveAlarmStates('triggered', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.ALARM_TRIGGERED,
+      target: HAP_SECURITY_TARGET.NIGHT_ARM,
+    });
+    expect(resolveAlarmStates('armed_vacation', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.AWAY_ARM,
+      target: HAP_SECURITY_TARGET.AWAY_ARM,
+    });
+    expect(resolveAlarmStates('pending', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.AWAY_ARM,
+      target: HAP_SECURITY_TARGET.AWAY_ARM,
+    });
+    expect(resolveAlarmStates('armed_custom_bypass', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.STAY_ARM,
+      target: HAP_SECURITY_TARGET.STAY_ARM,
+    });
+  });
+
   it('converts temperatures and clamps sensor values within HAP limits', () => {
     expect(toHapCelsius(68, 'F')).toBe(20);
     expect(fromHapCelsiusToHouseUnit(20, 'F')).toBe(68);
@@ -109,5 +237,20 @@ describe('homekit pure conversions', () => {
     const uri = computeSetupUri('482-19-307', 'ABCD');
     expect(uri).toMatch(/^X-HM:\/\/[0-9A-Z]{9}ABCD$/);
     expect(uri).toHaveLength(20);
+  });
+
+  it('clears stale pairing keys before storing a newly minted identity', () => {
+    const storage = createMemoryHomeKitStorage({
+      [STORAGE_KEYS.identity]: '{corrupt',
+      [STORAGE_KEYS.accessoryInfo]: '{"pairedClients":{"old":"deadbeef"}}',
+      [STORAGE_KEYS.identifierCache]: '{"cache":{"a":2}}',
+      [STORAGE_KEYS.controllerStorage]: '{"old":true}',
+    });
+
+    const fresh = loadOrCreateIdentity(storage);
+    expect(fresh.username).toMatch(/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/);
+    expect(storage.get(STORAGE_KEYS.accessoryInfo)).toBeNull();
+    expect(storage.get(STORAGE_KEYS.identifierCache)).toBeNull();
+    expect(storage.get(STORAGE_KEYS.controllerStorage)).toBeNull();
   });
 });

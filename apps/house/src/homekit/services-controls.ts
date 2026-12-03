@@ -1,4 +1,4 @@
-// HAP service builders for everyday controls: lights, fans, everyday covers and thermostats.
+// HAP service builders for everyday controls: lights, fans (on/off), everyday covers and thermostats.
 import {
   convertTemp,
   effectiveClimateLimits,
@@ -37,13 +37,12 @@ import {
   toHapCelsius,
 } from './convert.js';
 import { checkClimateModeAllowed, type MappedServiceKind } from './policy.js';
-import { HAP_STATUS, type HomeKitButtonPressKind, type HomeKitExposureConfig } from './types.js';
+import { HAP_STATUS, type HomeKitExposureConfig } from './types.js';
 
 export interface CapabilityUpdater {
   service: Service;
   kind: MappedServiceKind;
   applyState(state: HouseCapabilityState): void;
-  emitButton?(press: HomeKitButtonPressKind, at?: number): void;
 }
 
 export interface MutableDeviceRef {
@@ -52,6 +51,31 @@ export interface MutableDeviceRef {
   houseTempUnit: HouseTempUnit;
   houseClimateLimits: HouseClimateLimits | null;
   exposure: HomeKitExposureConfig;
+}
+
+export function commFailure(): HapStatusError {
+  return new HapStatusError(HAP_STATUS.SERVICE_COMMUNICATION_FAILURE);
+}
+
+export function isFreshState(state: HouseCapabilityState): boolean {
+  return state.available && !state.stale;
+}
+
+/**
+ * Updates a characteristic with a valid value when fresh, or marks it with
+ * `HapStatusError(SERVICE_COMMUNICATION_FAILURE)` when unavailable, stale or unknown so Apple Home
+ * never sees a fabricated off/closed/clear/disarmed value.
+ */
+export function pushOrError(
+  characteristic: Characteristic,
+  value: CharacteristicValue | null | undefined,
+  fresh: boolean,
+): void {
+  if (!fresh || value === null || value === undefined) {
+    characteristic.updateValue(commFailure());
+  } else {
+    characteristic.updateValue(value);
+  }
 }
 
 export function asNumber(value: CharacteristicValue): number {
@@ -88,7 +112,6 @@ export function attachLightService(
   const service = accessory.addService(Service.Lightbulb, serviceName, cap.id);
   const onChar = service.getCharacteristic(Characteristic.On);
   const initial = getState();
-  onChar.updateValue(Boolean(initial.on));
 
   const supportsBrightness = Boolean(cap.meta.supportsBrightness) || initial.brightness != null;
   const supportsColorTemp = Boolean(cap.meta.supportsColorTemp) || initial.colorTempK != null;
@@ -168,56 +191,104 @@ export function attachLightService(
     });
   };
 
-  onChar.onGet(() => Boolean(assertAvailable().on)).onSet((val) => enqueue({ on: asBool(val) }));
-
   const brightnessChar = supportsBrightness ? service.getCharacteristic(Characteristic.Brightness) : null;
+  const colorTempChar = supportsColorTemp ? service.getCharacteristic(Characteristic.ColorTemperature) : null;
+  const hueChar = supportsColor ? service.getCharacteristic(Characteristic.Hue) : null;
+  const satChar = supportsColor ? service.getCharacteristic(Characteristic.Saturation) : null;
+
+  if (colorTempChar) {
+    // Set an initial error status before narrowing bounds so hap-nodejs never warns about its 140 default.
+    colorTempChar.updateValue(commFailure());
+    colorTempChar.setProps({ minValue: minMired, maxValue: maxMired, minStep: 1 });
+  }
+
+  const apply = (st: HouseCapabilityState): void => {
+    const fresh = isFreshState(st);
+    pushOrError(onChar, typeof st.on === 'boolean' ? st.on : null, fresh);
+
+    if (brightnessChar) {
+      const br =
+        typeof st.brightness === 'number'
+          ? clamp(Math.round(st.brightness), 0, 100)
+          : st.on === false
+            ? 0
+            : null;
+      pushOrError(brightnessChar, br, fresh);
+    }
+
+    if (colorTempChar) {
+      const mired =
+        typeof st.colorTempK === 'number' ? kelvinToMired(st.colorTempK, minMired, maxMired) : null;
+      if (!fresh) {
+        colorTempChar.updateValue(commFailure());
+      } else if (mired !== null) {
+        colorTempChar.updateValue(mired);
+      } else if (!supportsColor || st.rgb == null) {
+        colorTempChar.updateValue(commFailure());
+      }
+    }
+
+    if (hueChar && satChar) {
+      if (!fresh) {
+        hueChar.updateValue(commFailure());
+        satChar.updateValue(commFailure());
+      } else if (st.rgb != null) {
+        const hs = rgbToHs(st.rgb);
+        lastHue = hs.hue;
+        lastSaturation = hs.saturation;
+        hueChar.updateValue(hs.hue);
+        satChar.updateValue(hs.saturation);
+      } else if (!supportsColorTemp || st.colorTempK == null) {
+        hueChar.updateValue(commFailure());
+        satChar.updateValue(commFailure());
+      }
+    }
+  };
+
+  apply(initial);
+
+  onChar
+    .onGet(() => {
+      const st = assertAvailable();
+      if (typeof st.on !== 'boolean') throw commFailure();
+      return st.on;
+    })
+    .onSet((val) => enqueue({ on: asBool(val) }));
+
   if (brightnessChar) {
-    brightnessChar.updateValue(clamp(Math.round(initial.brightness ?? (initial.on ? 100 : 0)), 0, 100));
     brightnessChar
       .onGet(() => {
         const st = assertAvailable();
-        return clamp(Math.round(st.brightness ?? (st.on ? 100 : 0)), 0, 100);
+        if (typeof st.brightness === 'number') return clamp(Math.round(st.brightness), 0, 100);
+        if (st.on === false) return 0;
+        throw commFailure();
       })
       .onSet((val) => enqueue({ brightness: asNumber(val) }));
   }
 
-  const colorTempChar = supportsColorTemp ? service.getCharacteristic(Characteristic.ColorTemperature) : null;
   if (colorTempChar) {
-    const initMired = initial.colorTempK
-      ? kelvinToMired(initial.colorTempK, minMired, maxMired)
-      : clamp(333, minMired, maxMired);
-    // Widen first, set value, then tighten bounds so hap-nodejs never warns about its own 140 default.
-    colorTempChar.setProps({
-      minValue: Math.min(colorTempChar.props.minValue ?? 140, minMired),
-      maxValue: Math.max(colorTempChar.props.maxValue ?? 500, maxMired),
-    });
-    colorTempChar.updateValue(initMired);
-    colorTempChar.setProps({ minValue: minMired, maxValue: maxMired, minStep: 1 });
     colorTempChar
       .onGet(() => {
         const st = assertAvailable();
-        return st.colorTempK
-          ? kelvinToMired(st.colorTempK, minMired, maxMired)
-          : clamp(333, minMired, maxMired);
+        if (typeof st.colorTempK !== 'number') throw commFailure();
+        return kelvinToMired(st.colorTempK, minMired, maxMired);
       })
       .onSet((val) => enqueue({ colorTempMired: asNumber(val) }));
   }
 
-  const hueChar = supportsColor ? service.getCharacteristic(Characteristic.Hue) : null;
-  const satChar = supportsColor ? service.getCharacteristic(Characteristic.Saturation) : null;
   if (hueChar && satChar) {
-    hueChar.updateValue(initialHs.hue);
-    satChar.updateValue(initialHs.saturation);
     hueChar
       .onGet(() => {
         const st = assertAvailable();
-        return st.rgb ? rgbToHs(st.rgb).hue : lastHue;
+        if (!st.rgb) throw commFailure();
+        return rgbToHs(st.rgb).hue;
       })
       .onSet((val) => enqueue({ hue: asNumber(val) }));
     satChar
       .onGet(() => {
         const st = assertAvailable();
-        return st.rgb ? rgbToHs(st.rgb).saturation : lastSaturation;
+        if (!st.rgb) throw commFailure();
+        return rgbToHs(st.rgb).saturation;
       })
       .onSet((val) => enqueue({ saturation: asNumber(val) }));
   }
@@ -225,31 +296,11 @@ export function attachLightService(
   return {
     service,
     kind: 'light',
-    applyState(st) {
-      if (typeof st.on === 'boolean') onChar.updateValue(st.on);
-      if (brightnessChar && typeof st.brightness === 'number') {
-        brightnessChar.updateValue(clamp(Math.round(st.brightness), 0, 100));
-      }
-      if (colorTempChar && typeof st.colorTempK === 'number') {
-        colorTempChar.updateValue(kelvinToMired(st.colorTempK, minMired, maxMired));
-      }
-      if (hueChar && satChar && st.rgb) {
-        const hs = rgbToHs(st.rgb);
-        lastHue = hs.hue;
-        lastSaturation = hs.saturation;
-        hueChar.updateValue(hs.hue);
-        satChar.updateValue(hs.saturation);
-      }
-    },
+    applyState: apply,
   };
 }
 
-interface PendingFanWrite {
-  active?: boolean;
-  speed?: number;
-  waiters: { resolve: () => void; reject: (err: unknown) => void }[];
-}
-
+/** Fans expose on/off (`Fanv2` `Active`) only until Whombat has a typed fan-speed action. */
 export function attachFanService(
   accessory: Accessory,
   cap: HouseCapability,
@@ -261,79 +312,35 @@ export function attachFanService(
 ): CapabilityUpdater {
   const service = accessory.addService(Service.Fanv2, serviceName, cap.id);
   const activeChar = service.getCharacteristic(Characteristic.Active);
-  const initial = getState();
-  activeChar.updateValue(initial.on ? Characteristic.Active.ACTIVE : Characteristic.Active.INACTIVE);
 
-  const supportsSpeed =
-    typeof initial.value === 'number' ||
-    cap.meta.unit === '%' ||
-    (typeof cap.meta.max === 'number' && cap.meta.max > 0);
-
-  let pending: PendingFanWrite | null = null;
-  const flush = (): void => {
-    const batch = pending;
-    pending = null;
-    if (!batch) return;
-
-    let command: HouseActionCommand;
-    if (batch.active === false || batch.speed === 0) {
-      command = { kind: 'turn_off' };
-    } else if (batch.speed !== undefined) {
-      command = { kind: 'set_value', value: clamp(Math.round(batch.speed), 0, 100) };
-    } else {
-      command = { kind: 'turn_on' };
-    }
-
-    void executeAct(command).then(
-      () => {
-        for (const w of batch.waiters) w.resolve();
-      },
-      (err) => {
-        for (const w of batch.waiters) w.reject(err);
-      },
-    );
+  const apply = (st: HouseCapabilityState): void => {
+    const val =
+      typeof st.on === 'boolean'
+        ? st.on
+          ? Characteristic.Active.ACTIVE
+          : Characteristic.Active.INACTIVE
+        : null;
+    pushOrError(activeChar, val, isFreshState(st));
   };
 
-  const enqueue = (patch: Omit<PendingFanWrite, 'waiters'>): Promise<void> => {
-    assertWritable();
-    return new Promise<void>((resolve, reject) => {
-      if (!pending) {
-        pending = { waiters: [] };
-        queueMicrotask(flush);
-      }
-      Object.assign(pending, patch);
-      pending.waiters.push({ resolve, reject });
-    });
-  };
+  apply(getState());
 
   activeChar
-    .onGet(() => (assertAvailable().on ? Characteristic.Active.ACTIVE : Characteristic.Active.INACTIVE))
-    .onSet((val) => enqueue({ active: asNumber(val) === Characteristic.Active.ACTIVE }));
-
-  const speedChar = supportsSpeed ? service.getCharacteristic(Characteristic.RotationSpeed) : null;
-  if (speedChar) {
-    const initSpeed =
-      typeof initial.value === 'number' ? clamp(Math.round(initial.value), 0, 100) : initial.on ? 100 : 0;
-    speedChar.updateValue(initSpeed);
-    speedChar
-      .onGet(() => {
-        const st = assertAvailable();
-        return typeof st.value === 'number' ? clamp(Math.round(st.value), 0, 100) : st.on ? 100 : 0;
-      })
-      .onSet((val) => enqueue({ speed: asNumber(val) }));
-  }
+    .onGet(() => {
+      const st = assertAvailable();
+      if (typeof st.on !== 'boolean') throw commFailure();
+      return st.on ? Characteristic.Active.ACTIVE : Characteristic.Active.INACTIVE;
+    })
+    .onSet(async (val) => {
+      assertWritable();
+      const on = asNumber(val) === Characteristic.Active.ACTIVE;
+      await executeAct({ kind: on ? 'turn_on' : 'turn_off' });
+    });
 
   return {
     service,
     kind: 'fan',
-    applyState(st) {
-      if (typeof st.on === 'boolean') {
-        activeChar.updateValue(st.on ? Characteristic.Active.ACTIVE : Characteristic.Active.INACTIVE);
-      }
-      if (speedChar && typeof st.value === 'number') {
-        speedChar.updateValue(clamp(Math.round(st.value), 0, 100));
-      }
-    },
+    applyState: apply,
   };
 }
 
@@ -357,15 +364,50 @@ export function attachEverydayCoverService(
   const posState = service.getCharacteristic(Characteristic.PositionState);
   const initial = getState();
 
-  const initialPos = coverStateToPosition(initial);
-  curPos.updateValue(initialPos);
-  targetPos.updateValue(initialPos);
-  posState.updateValue(coverStateToPositionState(initial.coverState));
+  const supportsTilt =
+    kind === 'window_covering' && (Boolean(cap.meta.supportsTilt) || typeof initial.tilt === 'number');
+  const curTilt = supportsTilt ? service.getCharacteristic(Characteristic.CurrentHorizontalTiltAngle) : null;
+  const targetTilt = supportsTilt
+    ? service.getCharacteristic(Characteristic.TargetHorizontalTiltAngle)
+    : null;
 
-  curPos.onGet(() => coverStateToPosition(assertAvailable()));
-  posState.onGet(() => coverStateToPositionState(assertAvailable().coverState));
+  const apply = (st: HouseCapabilityState): void => {
+    const fresh = isFreshState(st);
+    const pos = coverStateToPosition(st);
+    const pState = coverStateToPositionState(st);
+    pushOrError(curPos, pos, fresh);
+    if (!fresh || pos === null) {
+      targetPos.updateValue(commFailure());
+    } else if (st.coverState !== 'opening' && st.coverState !== 'closing') {
+      targetPos.updateValue(pos);
+    }
+    pushOrError(posState, pState, fresh);
+
+    if (curTilt && targetTilt) {
+      const angle = typeof st.tilt === 'number' ? tiltToHapAngle(st.tilt) : null;
+      pushOrError(curTilt, angle, fresh);
+      pushOrError(targetTilt, angle, fresh);
+    }
+  };
+
+  apply(initial);
+
+  curPos.onGet(() => {
+    const pos = coverStateToPosition(assertAvailable());
+    if (pos === null) throw commFailure();
+    return pos;
+  });
+  posState.onGet(() => {
+    const pState = coverStateToPositionState(assertAvailable());
+    if (pState === null) throw commFailure();
+    return pState;
+  });
   targetPos
-    .onGet(() => coverStateToPosition(assertAvailable()))
+    .onGet(() => {
+      const pos = coverStateToPosition(assertAvailable());
+      if (pos === null) throw commFailure();
+      return pos;
+    })
     .onSet(async (val) => {
       assertWritable();
       const pos = clamp(Math.round(asNumber(val)), 0, 100);
@@ -386,19 +428,18 @@ export function attachEverydayCoverService(
     });
   }
 
-  const supportsTilt =
-    kind === 'window_covering' && (Boolean(cap.meta.supportsTilt) || typeof initial.tilt === 'number');
-  const curTilt = supportsTilt ? service.getCharacteristic(Characteristic.CurrentHorizontalTiltAngle) : null;
-  const targetTilt = supportsTilt
-    ? service.getCharacteristic(Characteristic.TargetHorizontalTiltAngle)
-    : null;
   if (curTilt && targetTilt) {
-    const initAngle = tiltToHapAngle(initial.tilt ?? 50);
-    curTilt.updateValue(initAngle);
-    targetTilt.updateValue(initAngle);
-    curTilt.onGet(() => tiltToHapAngle(assertAvailable().tilt ?? 50));
+    curTilt.onGet(() => {
+      const st = assertAvailable();
+      if (typeof st.tilt !== 'number') throw commFailure();
+      return tiltToHapAngle(st.tilt);
+    });
     targetTilt
-      .onGet(() => tiltToHapAngle(assertAvailable().tilt ?? 50))
+      .onGet(() => {
+        const st = assertAvailable();
+        if (typeof st.tilt !== 'number') throw commFailure();
+        return tiltToHapAngle(st.tilt);
+      })
       .onSet(async (val) => {
         assertWritable();
         await executeAct({ kind: 'set_cover', tilt: hapAngleToTilt(asNumber(val)) });
@@ -408,19 +449,7 @@ export function attachEverydayCoverService(
   return {
     service,
     kind,
-    applyState(st) {
-      const pos = coverStateToPosition(st);
-      curPos.updateValue(pos);
-      if (st.coverState !== 'opening' && st.coverState !== 'closing') {
-        targetPos.updateValue(pos);
-      }
-      posState.updateValue(coverStateToPositionState(st.coverState));
-      if (curTilt && targetTilt && typeof st.tilt === 'number') {
-        const angle = tiltToHapAngle(st.tilt);
-        curTilt.updateValue(angle);
-        targetTilt.updateValue(angle);
-      }
-    },
+    applyState: apply,
   };
 }
 
@@ -458,41 +487,49 @@ export function attachThermostatService(
   }
   const minStepC = capUnit === 'F' ? 0.1 : cap.meta.step ? clamp(cap.meta.step, 0.1, 1) : 0.5;
 
-  const canChangeMode =
-    !cap.readOnly &&
-    cap.modeActedWith !== 'none' &&
-    (cap.modeActedWith === 'use' || Boolean(ctx.exposure.allowClimateModeChanges));
-
-  const initial = getState();
-  const initCurrentMode = hvacToCurrentHeatingCoolingState(initial.hvacAction, initial.hvacMode);
-  const initTargetMode = hvacToTargetHeatingCoolingState(initial.hvacMode);
-  targetStateChar.setProps({
-    validValues: allowedHapHvacModes(cap.meta.hvacModes, initTargetMode, canChangeMode),
-  });
-
-  const currentTempInC = (st: HouseCapabilityState): number => {
-    const unit = capabilityTempUnit({ ...getCap(), state: st }, ctx.houseTempUnit);
-    const val = st.temperature ?? st.targetTemp ?? 20;
-    return clampTemperatureC(toHapCelsius(val, unit));
-  };
-
-  const targetTempInC = (st: HouseCapabilityState): number => {
-    const unit = capabilityTempUnit({ ...getCap(), state: st }, ctx.houseTempUnit);
-    const val = st.targetTemp ?? st.temperature ?? 20;
-    return clampTemperatureC(toHapCelsius(val, unit), minTargetC, maxTargetC);
-  };
-
-  // Widen first, set initial target, then tighten to owner limits so hap-nodejs never warns about its 10°C default.
-  targetTempChar.setProps({
-    minValue: Math.min(targetTempChar.props.minValue ?? 10, minTargetC),
-    maxValue: Math.max(targetTempChar.props.maxValue ?? 38, maxTargetC),
-    minStep: minStepC,
-  });
-  curStateChar.updateValue(initCurrentMode);
-  targetStateChar.updateValue(initTargetMode);
-  curTempChar.updateValue(currentTempInC(initial));
-  targetTempChar.updateValue(targetTempInC(initial));
+  // Set error status before narrowing bounds so hap-nodejs never warns about its 10°C default.
+  targetTempChar.updateValue(commFailure());
   targetTempChar.setProps({ minValue: minTargetC, maxValue: maxTargetC, minStep: minStepC });
+
+  const canChangeMode = !cap.readOnly && cap.modeActedWith === 'use';
+
+  const currentTempInC = (st: HouseCapabilityState): number | null => {
+    if (st.temperature == null || !Number.isFinite(st.temperature)) return null;
+    const unit = capabilityTempUnit({ ...getCap(), state: st }, ctx.houseTempUnit);
+    return clampTemperatureC(toHapCelsius(st.temperature, unit));
+  };
+
+  const targetTempInC = (st: HouseCapabilityState): number | null => {
+    if (st.targetTemp == null || !Number.isFinite(st.targetTemp)) return null;
+    const unit = capabilityTempUnit({ ...getCap(), state: st }, ctx.houseTempUnit);
+    return clampTemperatureC(toHapCelsius(st.targetTemp, unit), minTargetC, maxTargetC);
+  };
+
+  const applyTargetMode = (st: HouseCapabilityState, fresh: boolean): void => {
+    const mode = hvacToTargetHeatingCoolingState(st.hvacMode);
+    if (!fresh || mode === null) {
+      targetStateChar.updateValue(commFailure());
+      return;
+    }
+    const nextValid = allowedHapHvacModes(getCap().meta.hvacModes, mode, canChangeMode);
+    // Widen validValues before updating value, then tighten so live Whombat mode shifts never warn.
+    const existing = targetStateChar.props.validValues;
+    if (existing && !existing.includes(mode)) {
+      targetStateChar.setProps({ validValues: [...new Set([...existing, mode])] });
+    }
+    targetStateChar.updateValue(mode);
+    targetStateChar.setProps({ validValues: nextValid });
+  };
+
+  const apply = (st: HouseCapabilityState): void => {
+    const fresh = isFreshState(st);
+    pushOrError(curStateChar, hvacToCurrentHeatingCoolingState(st.hvacAction, st.hvacMode), fresh);
+    applyTargetMode(st, fresh);
+    pushOrError(curTempChar, currentTempInC(st), fresh);
+    pushOrError(targetTempChar, targetTempInC(st), fresh);
+  };
+
+  apply(getState());
   displayUnitsChar.updateValue(
     ctx.houseTempUnit === 'F'
       ? Characteristic.TemperatureDisplayUnits.FAHRENHEIT
@@ -501,13 +538,23 @@ export function attachThermostatService(
 
   curStateChar.onGet(() => {
     const st = assertAvailable();
-    return hvacToCurrentHeatingCoolingState(st.hvacAction, st.hvacMode);
+    const cur = hvacToCurrentHeatingCoolingState(st.hvacAction, st.hvacMode);
+    if (cur === null) throw commFailure();
+    return cur;
   });
 
-  curTempChar.onGet(() => currentTempInC(assertAvailable()));
+  curTempChar.onGet(() => {
+    const temp = currentTempInC(assertAvailable());
+    if (temp === null) throw commFailure();
+    return temp;
+  });
 
   targetTempChar
-    .onGet(() => targetTempInC(assertAvailable()))
+    .onGet(() => {
+      const temp = targetTempInC(assertAvailable());
+      if (temp === null) throw commFailure();
+      return temp;
+    })
     .onSet(async (val) => {
       const st = assertAvailable();
       const currentCap = getCap();
@@ -539,20 +586,21 @@ export function attachThermostatService(
     });
 
   targetStateChar
-    .onGet(() => hvacToTargetHeatingCoolingState(assertAvailable().hvacMode))
+    .onGet(() => {
+      const mode = hvacToTargetHeatingCoolingState(assertAvailable().hvacMode);
+      if (mode === null) throw commFailure();
+      return mode;
+    })
     .onSet(async (val) => {
       const st = assertAvailable();
       const currentCap = getCap();
       const requestedHap = asNumber(val);
-      const currentHap = hvacToTargetHeatingCoolingState(st.hvacMode);
-      const targetHvacMode = hapTargetModeToWhombatHvacMode(requestedHap, currentCap.meta.hvacModes);
-      const check = checkClimateModeAllowed(
-        currentCap,
+      const targetWhombatMode = hapTargetModeToWhombatHvacMode(
         requestedHap,
-        currentHap,
-        targetHvacMode,
-        ctx.exposure,
+        currentCap.meta.hvacModes,
+        st.hvacMode,
       );
+      const check = checkClimateModeAllowed(currentCap, st.hvacMode, targetWhombatMode);
       if (check.kind === 'noop') return;
       if (check.kind === 'refuse') throw new HapStatusError(check.hapStatus);
       await executeAct({ kind: 'set_climate_mode', mode: check.mode });
@@ -571,11 +619,6 @@ export function attachThermostatService(
   return {
     service,
     kind: 'thermostat',
-    applyState(st) {
-      curStateChar.updateValue(hvacToCurrentHeatingCoolingState(st.hvacAction, st.hvacMode));
-      targetStateChar.updateValue(hvacToTargetHeatingCoolingState(st.hvacMode));
-      if (st.temperature != null) curTempChar.updateValue(currentTempInC(st));
-      if (st.targetTemp != null) targetTempChar.updateValue(targetTempInC(st));
-    },
+    applyState: apply,
   };
 }

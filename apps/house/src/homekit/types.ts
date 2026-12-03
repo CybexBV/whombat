@@ -33,7 +33,7 @@ export const HOMEKIT_NETWORK_NEEDS: NetworkNeeds = {
 /** HAP limits a single bridge to 149 bridged accessories (150 including the bridge itself). */
 export const HOMEKIT_MAX_BRIDGED_ACCESSORIES = 149;
 
-/** HAP limits an accessory to 100 services; leave room for AccessoryInformation and optional ServiceLabel. */
+/** HAP limits an accessory to 100 services; leave room for AccessoryInformation. */
 export const HOMEKIT_MAX_SERVICES_PER_ACCESSORY = 98;
 
 /** Runtime constants mirroring hap-nodejs's ambient const enums so builds work with isolatedModules. */
@@ -52,7 +52,6 @@ export const HAP_CATEGORIES = {
   DOOR: 12 as Categories,
   WINDOW: 13 as Categories,
   WINDOW_COVERING: 14 as Categories,
-  PROGRAMMABLE_SWITCH: 15 as Categories,
 } as const;
 
 export const HAP_STATUS = {
@@ -79,8 +78,12 @@ export const HAP_PERMISSION = {
 } as const;
 
 /**
- * Injected synchronous key-value store backed by the house service's sealed SQLite store.
- * Every value is a UTF-8 JSON string; the bridge never lets hap-nodejs touch disk files.
+ * Injected synchronous key-value store backed by the house service's SQLite store.
+ *
+ * SECURITY: This store holds secrets — including the bridge's Ed25519 long-term private key (`signSk`),
+ * the HAP setup code (`pincode`), and paired Apple Home controller keys. The host MUST seal every stored
+ * value at rest (for example with `/persist/secrets/house.key`). Every value is a UTF-8 JSON string and
+ * `hap-nodejs` is never allowed to touch disk files.
  */
 export interface HomeKitStorage {
   get(key: string): string | null;
@@ -101,8 +104,11 @@ export interface HomeKitIdentity {
 /**
  * Action policy for doors, locks, gates, garage doors and the alarm when explicitly picked:
  * - `'read_only'` (default): status shown in Apple Home; every write is refused locally before `act`.
- * - `'safe_only'`: locking a lock and arming an alarm go through `house.door`; unlock, disarm and covers are refused.
- * - `'allow_act'`: all supported `house.door` actions for devices without `needsCode` (pulse doors stay read-only).
+ * - `'safe_only'`: locking a lock, closing a door/gate/garage cover and arming an alarm go through
+ *   `house.door`; unlocking, opening, stopping and disarming are refused.
+ * - `'allow_act'`: owner's explicit choice allowing all supported `house.door` actions for devices without
+ *   `needsCode` (Apple Home automations and everyone in that Apple Home household can then unlock or open
+ *   what the owner picked; pulse doors and code-protected locks/alarms stay read-only).
  */
 export type HomeKitDoorActionPolicy = 'read_only' | 'safe_only' | 'allow_act';
 
@@ -119,8 +125,6 @@ export interface HomeKitExposureConfig {
   exposedDeviceIds: readonly HouseDeviceId[];
   /** Explicit opt-in for doors, locks, gates, garage doors, door contacts and the alarm. */
   doors?: HomeKitDoorExposureConfig;
-  /** Allow changing thermostat HVAC mode (off/heat/cool/auto) from Apple Home. Off by default. */
-  allowClimateModeChanges?: boolean;
 }
 
 export const EMPTY_HOMEKIT_EXPOSURE: HomeKitExposureConfig = {
@@ -136,8 +140,6 @@ export interface HomeKitHouseSnapshot {
   devices: readonly HouseDevice[];
 }
 
-export type HomeKitButtonPressKind = 'single' | 'double' | 'long';
-
 /** Live updates fed from the house service into the bridge. */
 export type HomeKitHouseEvent =
   | {
@@ -145,13 +147,6 @@ export type HomeKitHouseEvent =
       deviceId: HouseDeviceId;
       capabilityId: HouseCapabilityId;
       state: HouseCapabilityState;
-    }
-  | {
-      kind: 'button';
-      deviceId: HouseDeviceId;
-      capabilityId: HouseCapabilityId;
-      press: HomeKitButtonPressKind;
-      at: number;
     }
   | {
       kind: 'snapshot';
@@ -202,7 +197,8 @@ export interface HomeKitPairingInfo {
 
 /**
  * Low-level publishing transport for `hap-nodejs`'s `Bridge`.
- * Production uses TCP + `ciao` mDNS; tests inject an in-memory transport with zero sockets.
+ * Production uses TCP + `ciao` mDNS (requiring `bind` to scope mDNS announcements to home interfaces);
+ * tests inject an in-memory transport with zero sockets.
  */
 export interface HomeKitBridgeTransport {
   publish(
@@ -222,11 +218,11 @@ export interface HomeKitBridgeTransport {
 export interface HomeKitBridgeOptions {
   /** Initial house state (devices, capabilities with state, rooms, temperature unit, climate limits). */
   initialHouse: HomeKitHouseSnapshot;
-  /** Optional stream of live state changes, button presses and snapshot updates. */
+  /** Optional stream of live state changes and snapshot updates. */
   events?: HomeKitEventStream | AsyncIterable<HomeKitHouseEvent>;
   /** Action executor routed through Whombat's normal action path as the Apple Home principal. */
   act: HomeKitActFn;
-  /** Injected persistent store backed by the house service's SQLite store. */
+  /** Injected persistent store backed by the house service's sealed SQLite store. */
   storage: HomeKitStorage;
   /** Owner exposure picks and door rules. Nothing is exposed when omitted. */
   exposure?: HomeKitExposureConfig;
@@ -234,7 +230,11 @@ export interface HomeKitBridgeOptions {
   bridgeName?: string;
   /** TCP port allocated from the house service's listener block (`1024..65535`, or `0` for tests). */
   port: number;
-  /** Home network interface name(s) or address(es) to bind HAP and `ciao` mDNS to. */
+  /**
+   * Home network interface name(s) or address(es) for `ciao` mDNS advertisements.
+   * Required when using the default network transport; `hap-nodejs` still binds its TCP listener on
+   * `0.0.0.0`/`::` and relies on the house service's firewall chain to admit home-network sources only.
+   */
   bind?: string | string[];
   log?: HomeKitLog;
   /** Optional transport override (tests pass an in-memory transport so no sockets open). */
@@ -246,8 +246,8 @@ export interface HomeKitBridge {
   start(): Promise<HomeKitPairingInfo>;
   /** Stops the bridge and event subscription without erasing pairing data. */
   stop(): Promise<void>;
-  /** Re-publishes on updated home-network interface bindings after a network move, keeping pairings. */
-  rebind(bind?: string | string[]): Promise<void>;
+  /** Re-publishes with updated home-network mDNS bindings after a network move, keeping pairings. */
+  rebind(bind: string | string[]): Promise<void>;
   /** Replaces the house snapshot and reconciles exposed accessories and states. */
   updateHouse(snapshot: HomeKitHouseSnapshot): void;
   /** Applies one live capability state change to its bridged accessory. */
@@ -255,13 +255,6 @@ export interface HomeKitBridge {
     deviceId: HouseDeviceId,
     capabilityId: HouseCapabilityId,
     state: HouseCapabilityState,
-  ): void;
-  /** Emits a stateless programmable switch event for a button capability. */
-  emitButtonEvent(
-    deviceId: HouseDeviceId,
-    capabilityId: HouseCapabilityId,
-    press: HomeKitButtonPressKind,
-    at?: number,
   ): void;
   /** Updates which devices and door rules are exposed, reconciling bridged accessories live. */
   updateExposure(exposure: HomeKitExposureConfig): void;

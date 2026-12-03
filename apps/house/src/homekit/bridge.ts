@@ -1,11 +1,12 @@
 // Whombat's Apple Home bridge runtime, plus production (TCP + ciao mDNS) and zero-network test transports.
 import { createHash } from 'node:crypto';
+import type { Server } from 'node:net';
 import type { HouseDevice, HouseDeviceId, HouseRoom } from '@whombat/core';
-import { AccessoryInfo, Bridge, Characteristic, Service, uuid } from 'hap-nodejs';
+import { type Accessory, AccessoryInfo, Bridge, Characteristic, Service, uuid } from 'hap-nodejs';
 import { IdentifierCache } from 'hap-nodejs/dist/lib/model/IdentifierCache.js';
 import { type BridgedDeviceHandle, buildBridgedDevice, computeDeviceSignature } from './accessory.js';
 import { formatBridgeName } from './convert.js';
-import { isDeviceEligible } from './policy.js';
+import { isDeviceEligible, isDevicePickedInExposure } from './policy.js';
 import {
   clearBridgeStorage,
   computeSetupUri,
@@ -38,10 +39,35 @@ const NOOP_LOG: HomeKitLog = {
   error() {},
 };
 
+const DEFAULT_LISTEN_TIMEOUT_MS = 10_000;
+const TCP_CLOSE_TIMEOUT_MS = 2_000;
+
 function validatePort(port: number): void {
   if (!Number.isInteger(port) || (port !== 0 && (port < 1024 || port > 65535))) {
     throw new RangeError(`HomeKit bridge port must be 0 or in 1024..65535 (got ${String(port)})`);
   }
+}
+
+function normalizeBind(bind: string | string[] | undefined): string | string[] {
+  if (typeof bind === 'string') {
+    const trimmed = bind.trim();
+    if (!trimmed) {
+      throw new Error(
+        'HomeKit network transport requires a non-empty home-network bind interface or address',
+      );
+    }
+    return trimmed;
+  }
+  if (Array.isArray(bind)) {
+    const cleaned = bind.map((entry) => entry.trim()).filter((entry) => entry.length > 0);
+    if (cleaned.length === 0) {
+      throw new Error(
+        'HomeKit network transport requires at least one home-network bind interface or address',
+      );
+    }
+    return cleaned;
+  }
+  throw new Error('HomeKit network transport requires a home-network bind interface or address');
 }
 
 function isPushStream(
@@ -64,6 +90,27 @@ function createBridgeAccessory(bridgeName: string, identity: HomeKitIdentity): B
       .setCharacteristic(Characteristic.Name, bridgeName);
   }
   return bridge;
+}
+
+/**
+ * `hap-nodejs`'s `removeBridgedAccessory` does not remove the child accessory's `ControllerStorage` from
+ * `bridge.controllerStorage.linkedAccessories`; unlink it explicitly so removed/rebuilt accessories don't leak.
+ */
+function unlinkAccessoryControllerStorage(bridge: Bridge, accessory: Accessory): void {
+  const bridgeStorage = bridge.controllerStorage as unknown as {
+    linkedAccessories?: { parent?: unknown }[];
+  };
+  const accStorage = accessory.controllerStorage as unknown as { parent?: unknown } | undefined;
+  if (!accStorage) return;
+  if (Array.isArray(bridgeStorage?.linkedAccessories)) {
+    const idx = bridgeStorage.linkedAccessories.indexOf(accStorage);
+    if (idx !== -1) {
+      bridgeStorage.linkedAccessories.splice(idx, 1);
+    }
+  }
+  if (accStorage.parent === bridgeStorage) {
+    accStorage.parent = undefined;
+  }
 }
 
 function listControllers(info: AccessoryInfo | null): HomeKitPairedController[] {
@@ -102,26 +149,142 @@ function removeControllersFromInfo(info: AccessoryInfo, controllerId?: string): 
 // Production & in-memory transports
 // ---------------------------------------------------------------------------------------------------------------
 
+export interface HapNetworkTransportOptions {
+  /** Maximum time to wait for the TCP HAP listener to start listening before failing cleanly. */
+  listenTimeoutMs?: number;
+  log?: HomeKitLog;
+}
+
+function extractTcpServer(bridge: Bridge): Server | null {
+  const hapServer = (
+    bridge as unknown as {
+      _server?: { httpServer?: { tcpServer?: Server } };
+    }
+  )._server;
+  return hapServer?.httpServer?.tcpServer ?? null;
+}
+
+async function closeBridgeTransport(bridge: Bridge): Promise<void> {
+  const tcpServer = extractTcpServer(bridge);
+  const closePromise = tcpServer?.listening
+    ? new Promise<void>((resolve) => {
+        let done = false;
+        const finish = (): void => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          tcpServer.removeListener('close', finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, TCP_CLOSE_TIMEOUT_MS);
+        timer.unref();
+        tcpServer.once('close', finish);
+      })
+    : Promise.resolve();
+
+  const swallowError = (): void => {};
+  const addedSwallow = Boolean(tcpServer && tcpServer.listenerCount('error') === 0);
+  if (tcpServer && addedSwallow) {
+    tcpServer.on('error', swallowError);
+  }
+
+  try {
+    await bridge.unpublish();
+  } finally {
+    await closePromise;
+    if (tcpServer && addedSwallow) {
+      tcpServer.removeListener('error', swallowError);
+    }
+  }
+}
+
 /**
  * Production transport backed by `hap-nodejs`'s TCP HAPServer and `ciao` mDNS advertiser.
- * Advertises `_hap._tcp` on the home network interfaces provided in `bind`.
+ * Requires `bind` to scope `_hap._tcp` mDNS announcements to home network interfaces; catches TCP listen
+ * errors (`EADDRINUSE`, etc.) and awaits socket close on `unpublish` so restarts never crash or race.
  */
-export function createHapNetworkTransport(): HomeKitBridgeTransport {
+export function createHapNetworkTransport(options: HapNetworkTransportOptions = {}): HomeKitBridgeTransport {
+  const listenTimeoutMs = options.listenTimeoutMs ?? DEFAULT_LISTEN_TIMEOUT_MS;
+  const log = options.log ?? NOOP_LOG;
+
   return {
     async publish(bridge, { identity, port, bind }) {
-      await bridge.publish({
+      const normalizedBind = normalizeBind(bind);
+      const publishPromise = bridge.publish({
         username: identity.username,
         pincode: identity.pincode,
         setupID: identity.setupId,
         category: HAP_CATEGORIES.BRIDGE,
         port,
-        ...(bind !== undefined ? { bind } : {}),
+        bind: normalizedBind,
         advertiser: HAP_ADVERTISER_CIAO,
         addIdentifyingMaterial: false,
       });
+
+      const tcpServer = extractTcpServer(bridge);
+      let cancelListenWait = (): void => {};
+      let listenReady: Promise<void>;
+
+      if (tcpServer && !tcpServer.listening) {
+        listenReady = new Promise<void>((resolve, reject) => {
+          let settled = false;
+          const cleanup = (): void => {
+            clearTimeout(timer);
+            tcpServer.removeListener('listening', onListening);
+            tcpServer.removeListener('error', onError);
+          };
+          const onListening = (): void => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve();
+          };
+          const onError = (err: Error): void => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(err);
+          };
+          const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(new Error(`HomeKit bridge TCP listener timed out after ${listenTimeoutMs}ms`));
+          }, listenTimeoutMs);
+          timer.unref();
+          cancelListenWait = () => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+          };
+          tcpServer.once('listening', onListening);
+          tcpServer.once('error', onError);
+        });
+        // Prevent unhandled rejection if `publishPromise` throws before `listenReady` is awaited.
+        listenReady.catch(() => {});
+      } else {
+        listenReady = Promise.resolve();
+      }
+
+      try {
+        await publishPromise;
+        await listenReady;
+      } catch (err) {
+        cancelListenWait();
+        await closeBridgeTransport(bridge);
+        throw err;
+      }
+
+      if (tcpServer) {
+        tcpServer.on('error', (err) => {
+          log.error('Apple Home bridge TCP server error', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
+      }
     },
     async unpublish(bridge) {
-      await bridge.unpublish();
+      await closeBridgeTransport(bridge);
     },
     accessoryInfo(bridge) {
       return bridge._accessoryInfo ?? null;
@@ -319,11 +482,11 @@ export function createMemoryTransport(): MemoryHomeKitTransport {
 export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridge {
   validatePort(options.port);
   const log = options.log ?? NOOP_LOG;
-  const transport = options.transport ?? createHapNetworkTransport();
+  let bind: string | string[] | undefined = options.transport ? options.bind : normalizeBind(options.bind);
+  const transport = options.transport ?? createHapNetworkTransport({ log });
 
   let house: HomeKitHouseSnapshot = options.initialHouse;
   let exposure: HomeKitExposureConfig = options.exposure ?? EMPTY_HOMEKIT_EXPOSURE;
-  let bind = options.bind;
   let bridgeName = formatBridgeName(options.bridgeName ?? house.houseName);
 
   let identity: HomeKitIdentity = loadOrCreateIdentity(options.storage);
@@ -336,72 +499,105 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
   let unsubscribeEvents: (() => void) | null = null;
   let asyncLoopStop: (() => void) | null = null;
 
+  // Serialize lifecycle operations (start, stop, rebind, unpair, reset) so they never overlap or race.
+  let lifecycleTail: Promise<void> = Promise.resolve();
+  const runLifecycle = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = lifecycleTail.then(fn, fn);
+    lifecycleTail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+
   const roomMap = (): Map<string, HouseRoom> => new Map(house.rooms.map((r) => [r.id, r]));
+
+  const removeBridged = (deviceId: HouseDeviceId, handle: BridgedDeviceHandle): void => {
+    bridge.removeBridgedAccessory(handle.accessory, true);
+    unlinkAccessoryControllerStorage(bridge, handle.accessory);
+    handles.delete(deviceId);
+  };
 
   const reconcile = (): void => {
     const rooms = roomMap();
-    const eligibleDevices: HouseDevice[] = [];
-    for (const dev of house.devices) {
-      if (isDeviceEligible(dev, exposure)) {
-        eligibleDevices.push(dev);
-      }
-    }
-
-    const desired = new Map<HouseDeviceId, { device: HouseDevice; roomName: string | null; sig: string }>();
-    let cappedCount = 0;
-
-    for (const device of eligibleDevices) {
-      const roomName = device.roomId ? (rooms.get(device.roomId)?.name ?? null) : null;
-      const sig = computeDeviceSignature(
-        device,
-        roomName,
-        house.temperatureUnit,
-        house.climateLimits,
-        exposure,
-      );
-      if (!sig) continue;
-      if (desired.size >= HOMEKIT_MAX_BRIDGED_ACCESSORIES) {
-        cappedCount += 1;
-        continue;
-      }
-      desired.set(device.id, { device, roomName, sig });
-    }
-
-    if (cappedCount > 0) {
-      log.warn('Apple Home bridge capped exposed devices at HomeKit bridge limit', {
-        limit: HOMEKIT_MAX_BRIDGED_ACCESSORIES,
-        omitted: cappedCount,
-      });
-    }
-
+    const snapshotById = new Map<HouseDeviceId, HouseDevice>(house.devices.map((d) => [d.id, d]));
     let structureChanged = false;
 
-    // Remove accessories no longer exposed or whose structure changed.
+    // Step 1: Process already-bridged devices first so they keep their slots and AIDs under the 149-accessory cap.
+    // A device missing from a partial snapshot while still picked stays bridged and is marked unavailable.
     for (const [deviceId, handle] of [...handles.entries()]) {
-      const next = desired.get(deviceId);
-      if (!next || next.sig !== handle.signature) {
-        bridge.removeBridgedAccessory(handle.accessory, true);
-        handles.delete(deviceId);
+      if (!isDevicePickedInExposure(deviceId, exposure)) {
+        removeBridged(deviceId, handle);
         structureChanged = true;
+        continue;
       }
-    }
 
-    // Update unchanged accessories in place; build and add new/rebuilt ones.
-    for (const [deviceId, entry] of desired.entries()) {
-      const existing = handles.get(deviceId);
-      if (existing) {
-        existing.updateContext({
-          device: entry.device,
-          roomName: entry.roomName,
+      const dev = snapshotById.get(deviceId);
+      if (!dev) {
+        handle.markUnavailable();
+        continue;
+      }
+
+      if (!isDeviceEligible(dev, exposure)) {
+        removeBridged(deviceId, handle);
+        structureChanged = true;
+        continue;
+      }
+
+      const roomName = dev.roomId ? (rooms.get(dev.roomId)?.name ?? null) : null;
+      const sig = computeDeviceSignature(dev, roomName, house.temperatureUnit, house.climateLimits, exposure);
+      if (!sig) {
+        removeBridged(deviceId, handle);
+        structureChanged = true;
+        continue;
+      }
+
+      if (sig === handle.signature) {
+        handle.updateContext({
+          device: dev,
+          roomName,
           houseTempUnit: house.temperatureUnit,
           houseClimateLimits: house.climateLimits,
           exposure,
         });
         continue;
       }
+
+      // Structural change: remove old accessory, unlink its ControllerStorage, and rebuild in its slot.
+      removeBridged(deviceId, handle);
+      const rebuilt = buildBridgedDevice({
+        device: dev,
+        roomName,
+        houseTempUnit: house.temperatureUnit,
+        houseClimateLimits: house.climateLimits,
+        exposure,
+        act: options.act,
+      });
+      if (rebuilt) {
+        bridge.addBridgedAccessory(rebuilt.accessory, true);
+        handles.set(deviceId, rebuilt);
+      }
+      structureChanged = true;
+    }
+
+    // Step 2: Add newly eligible devices until the HomeKit 149-accessory bridge limit is reached.
+    let cappedCount = 0;
+    for (const dev of house.devices) {
+      if (handles.has(dev.id)) continue;
+      if (!isDeviceEligible(dev, exposure)) continue;
+
+      const roomName = dev.roomId ? (rooms.get(dev.roomId)?.name ?? null) : null;
+      const sig = computeDeviceSignature(dev, roomName, house.temperatureUnit, house.climateLimits, exposure);
+      if (!sig) continue;
+
+      if (handles.size >= HOMEKIT_MAX_BRIDGED_ACCESSORIES) {
+        cappedCount += 1;
+        continue;
+      }
+
       const created = buildBridgedDevice({
-        device: entry.device,
-        roomName: entry.roomName,
+        device: dev,
+        roomName,
         houseTempUnit: house.temperatureUnit,
         houseClimateLimits: house.climateLimits,
         exposure,
@@ -409,8 +605,15 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
       });
       if (!created) continue;
       bridge.addBridgedAccessory(created.accessory, true);
-      handles.set(deviceId, created);
+      handles.set(dev.id, created);
       structureChanged = true;
+    }
+
+    if (cappedCount > 0) {
+      log.warn('Apple Home bridge capped exposed devices at HomeKit bridge limit', {
+        limit: HOMEKIT_MAX_BRIDGED_ACCESSORIES,
+        omitted: cappedCount,
+      });
     }
 
     if (structureChanged && running) {
@@ -440,7 +643,7 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
         ? {
             ...d,
             available: nextCaps.some((c) => c.available),
-            stale: nextCaps.every((c) => c.state.stale),
+            stale: nextCaps.length > 0 && nextCaps.every((c) => c.state.stale),
             capabilities: nextCaps,
           }
         : d,
@@ -458,17 +661,40 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
   };
 
   const handleEvent = (event: HomeKitHouseEvent): void => {
-    switch (event.kind) {
-      case 'state':
-        applyState(event.deviceId, event.capabilityId, event.state);
-        break;
-      case 'button':
-        handles.get(event.deviceId)?.emitButton(event.capabilityId, event.press, event.at);
-        break;
-      case 'snapshot':
-        house = event.snapshot;
-        reconcile();
-        break;
+    try {
+      switch (event.kind) {
+        case 'state':
+          applyState(event.deviceId, event.capabilityId, event.state);
+          break;
+        case 'snapshot': {
+          const prevHouse = house;
+          const prevName = bridgeName;
+          if (
+            !event.snapshot ||
+            !Array.isArray(event.snapshot.devices) ||
+            !Array.isArray(event.snapshot.rooms)
+          ) {
+            throw new TypeError('Invalid house snapshot event');
+          }
+          house = event.snapshot;
+          if (!options.bridgeName) {
+            bridgeName = formatBridgeName(house.houseName);
+          }
+          try {
+            reconcile();
+          } catch (err) {
+            house = prevHouse;
+            bridgeName = prevName;
+            throw err;
+          }
+          break;
+        }
+      }
+    } catch (err) {
+      log.error('Apple Home bridge failed to handle house event', {
+        kind: (event as { kind?: unknown } | null)?.kind ?? 'unknown',
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   };
 
@@ -537,10 +763,16 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
   };
 
   return {
-    async start() {
-      registerBridgeStorage(identity.username, options.storage);
-      if (!running) {
-        await transport.publish(bridge, { identity, port: options.port, bind });
+    start() {
+      return runLifecycle(async () => {
+        if (running) return readPairingInfo();
+        registerBridgeStorage(identity.username, options.storage);
+        try {
+          await transport.publish(bridge, { identity, port: options.port, bind });
+        } catch (err) {
+          unregisterBridgeStorage(identity.username, options.storage);
+          throw err;
+        }
         running = true;
         startEventConsumer();
         log.info('Apple Home bridge started', {
@@ -548,27 +780,42 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
           port: options.port,
           exposed: handles.size,
         });
-      }
-      return readPairingInfo();
+        return readPairingInfo();
+      });
     },
 
-    async stop() {
-      stopEventConsumer();
-      if (running) {
+    stop() {
+      return runLifecycle(async () => {
+        stopEventConsumer();
+        if (running) {
+          await transport.unpublish(bridge);
+          running = false;
+          log.info('Apple Home bridge stopped', { username: identity.username });
+        }
+        unregisterBridgeStorage(identity.username, options.storage);
+      });
+    },
+
+    rebind(nextBind) {
+      return runLifecycle(async () => {
+        const validatedBind = normalizeBind(nextBind);
+        const prevBind = bind;
+        bind = validatedBind;
+        if (!running) return;
+        registerBridgeStorage(identity.username, options.storage);
         await transport.unpublish(bridge);
         running = false;
-        log.info('Apple Home bridge stopped', { username: identity.username });
-      }
-      unregisterBridgeStorage(identity.username, options.storage);
-    },
-
-    async rebind(nextBind) {
-      bind = nextBind;
-      if (!running) return;
-      registerBridgeStorage(identity.username, options.storage);
-      await transport.unpublish(bridge);
-      await transport.publish(bridge, { identity, port: options.port, bind });
-      log.info('Apple Home bridge rebound', { username: identity.username, port: options.port });
+        try {
+          await transport.publish(bridge, { identity, port: options.port, bind });
+          running = true;
+          log.info('Apple Home bridge rebound', { username: identity.username, port: options.port });
+        } catch (err) {
+          bind = prevBind;
+          stopEventConsumer();
+          unregisterBridgeStorage(identity.username, options.storage);
+          throw err;
+        }
+      });
     },
 
     updateHouse(snapshot) {
@@ -583,10 +830,6 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
       applyState(deviceId, capabilityId, state);
     },
 
-    emitButtonEvent(deviceId, capabilityId, press, at) {
-      handles.get(deviceId)?.emitButton(capabilityId, press, at);
-    },
-
     updateExposure(nextExposure) {
       exposure = nextExposure;
       reconcile();
@@ -596,45 +839,62 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
       return readPairingInfo();
     },
 
-    async unpair(controllerId) {
-      registerBridgeStorage(identity.username, options.storage);
-      const info = currentAccessoryInfo();
-      if (info) {
-        removeControllersFromInfo(info, controllerId);
-      }
-      if (running) {
-        // Bounce the listener so revoked controllers' open encrypted HAP sessions drop at once
-        // and mDNS updates the unpaired status flag cleanly.
-        await transport.unpublish(bridge);
-        await transport.publish(bridge, { identity, port: options.port, bind });
-      }
-      return readPairingInfo();
+    unpair(controllerId) {
+      return runLifecycle(async () => {
+        registerBridgeStorage(identity.username, options.storage);
+        const info = currentAccessoryInfo();
+        if (info) {
+          removeControllersFromInfo(info, controllerId);
+        }
+        if (running) {
+          // Bounce the listener so revoked controllers' open encrypted HAP sessions drop at once
+          // and mDNS updates the unpaired status flag cleanly.
+          await transport.unpublish(bridge);
+          running = false;
+          try {
+            await transport.publish(bridge, { identity, port: options.port, bind });
+            running = true;
+          } catch (err) {
+            stopEventConsumer();
+            unregisterBridgeStorage(identity.username, options.storage);
+            throw err;
+          }
+        }
+        return readPairingInfo();
+      });
     },
 
-    async reset() {
-      const wasRunning = running;
-      stopEventConsumer();
-      if (running) {
-        await transport.unpublish(bridge);
-        running = false;
-      }
+    reset() {
+      return runLifecycle(async () => {
+        const wasRunning = running;
+        stopEventConsumer();
+        if (running) {
+          await transport.unpublish(bridge);
+          running = false;
+        }
 
-      unregisterBridgeStorage(identity.username, options.storage);
-      clearBridgeStorage(options.storage);
+        unregisterBridgeStorage(identity.username, options.storage);
+        clearBridgeStorage(options.storage);
 
-      handles.clear();
-      identity = loadOrCreateIdentity(options.storage);
-      registerBridgeStorage(identity.username, options.storage);
-      bridge = createBridgeAccessory(bridgeName, identity);
-      reconcile();
+        handles.clear();
+        identity = loadOrCreateIdentity(options.storage);
+        registerBridgeStorage(identity.username, options.storage);
+        bridge = createBridgeAccessory(bridgeName, identity);
+        reconcile();
 
-      if (wasRunning) {
-        await transport.publish(bridge, { identity, port: options.port, bind });
-        running = true;
-        startEventConsumer();
-      }
-      log.info('Apple Home bridge reset', { username: identity.username });
-      return readPairingInfo();
+        if (wasRunning) {
+          try {
+            await transport.publish(bridge, { identity, port: options.port, bind });
+          } catch (err) {
+            unregisterBridgeStorage(identity.username, options.storage);
+            throw err;
+          }
+          running = true;
+          startEventConsumer();
+        }
+        log.info('Apple Home bridge reset', { username: identity.username });
+        return readPairingInfo();
+      });
     },
 
     exposedDeviceIds() {
