@@ -48,6 +48,11 @@ describe('the words of a Victron change', () => {
     expect(note?.('victron_set', { control: 'generator_autostart', value: true })).toMatch(
       /start right away/,
     );
-    expect(note?.('victron_set', { control: 'generator_autostart', value: false })).toBeNull();
+    expect(note?.('victron_set', { control: 'generator_autostart', value: false })).toMatch(
+      /battery runs low/,
+    );
+    expect(note?.('victron_set', { control: 'mode', value: 'inverter_only', unit: 227 })).toMatch(
+      /battery alone/,
+    );
   });
 });

@@ -142,6 +142,12 @@ export const ECO_NOTE =
 /** Said before the generator's autostart is turned on: the GX may start it at once. */
 export const AUTOSTART_NOTE =
   'The generator may start right away when one of its start conditions is already met.';
+/** Said before it is turned off: a run the GX started for a low battery may end, and none starts again. */
+export const AUTOSTART_OFF_NOTE =
+  'If the GX started the generator itself, it may stop it, and it won’t start it by itself again, even when the battery runs low.';
+/** Said before an inverter/charger goes to inverter only: it leaves its AC input, so the battery carries every load. */
+export const INVERTER_ONLY_NOTE =
+  'It stops using the grid or generator: everything it powers runs on the battery alone, and a load bigger than the inverter can take cuts the power.';
 export const GENERATOR_UNSAID_TEXT =
   'The generator didn’t say just now whether it can start, so Whombat didn’t ask it to. Try again in a moment.';
 export const GENERATOR_FAULT_TEXT =
@@ -880,15 +886,17 @@ export interface ControlChange {
 
 /**
  * A change the person confirms before it is made: switching an inverter off, to charger only or to standby cuts power,
- * and so can Eco for a small load; a relay switches whatever is wired to it; a generator starts, and turning its
- * autostart on may start it at once; a VE.Bus input limit can reach both of a Quattro's inputs.
+ * and so can inverter only for a load bigger than the inverter and Eco for a small one; a relay switches whatever is
+ * wired to it; a generator starts, turning its autostart on may start it at once and turning it off may end a run the
+ * GX started for a low battery; a VE.Bus input limit can reach both of a Quattro's inputs.
  */
 export function asksFirst(c: Pick<Control, 'control' | 'service'>, v: unknown): boolean {
   return (
-    (c.control === 'mode' && (v === 'off' || v === 'charger_only' || v === 'standby' || v === 'eco')) ||
+    (c.control === 'mode' &&
+      (v === 'off' || v === 'charger_only' || v === 'inverter_only' || v === 'standby' || v === 'eco')) ||
     c.control === 'relay' ||
     (c.control === 'generator' && v === true) ||
-    (c.control === 'generator_autostart' && v === true) ||
+    c.control === 'generator_autostart' ||
     (c.control === 'input_limit' && c.service === 'vebus')
   );
 }

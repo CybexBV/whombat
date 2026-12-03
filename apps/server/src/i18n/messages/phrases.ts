@@ -542,6 +542,14 @@ export const PHRASES = splitPairs({
     'The generator may start right away when one of its start conditions is already met.',
     'Het aggregaat kan meteen starten als een van zijn startvoorwaarden al geldt.',
   ],
+  'phrase.victronNoteAutostartOff': [
+    'If the GX started the generator itself, it may stop it, and it won’t start it by itself again, even when the battery runs low.',
+    'Als de GX het aggregaat zelf startte, kan hij het stoppen, en hij start het niet meer vanzelf, ook niet als de accu bijna leeg is.',
+  ],
+  'phrase.victronNoteInverterOnly': [
+    'It stops using the grid or generator: everything it powers runs on the battery alone, and a load bigger than the inverter can take cuts the power.',
+    'Hij gebruikt het net of het aggregaat niet meer: alles wat hij van stroom voorziet draait alleen op de accu, en bij meer belasting dan de omvormer aankan valt de stroom uit.',
+  ],
   'phrase.victronNoteMinSoc': [
     'The battery keeps this much charge for when the grid fails.',
     'De accu houdt zoveel lading vast voor als het net uitvalt.',

@@ -14,6 +14,7 @@ import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../../..
 import { ApiError, badRequest, conflict, UnknownOutcomeError } from '../../../lib/errors';
 import {
   AUTOSTART_NOTE,
+  AUTOSTART_OFF_NOTE,
   amountWords,
   asksFirst,
   BOTH_INPUTS_NOTE,
@@ -30,6 +31,7 @@ import {
   GENERATOR_FAULT_TEXT,
   GENERATOR_REMOTE_OFF_TEXT,
   GENERATOR_UNSAID_TEXT,
+  INVERTER_ONLY_NOTE,
   listControls,
   MODE_WORDS,
   NO_INPUT_TEXT,
@@ -155,12 +157,13 @@ export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlVa
       return 'Everything the inverter powers loses power while the grid or generator is away.';
     if (v === 'standby') return 'The battery stops giving and taking power until you turn it on again.';
     if (v === 'eco') return ECO_NOTE;
+    if (v === 'inverter_only') return INVERTER_ONLY_NOTE;
     if (v === 'off') return 'It stops until you turn it on again.';
   }
   if (c.control === 'relay') return 'Whatever is wired to that relay switches with it.';
   if (c.control === 'input_limit' && c.service === 'vebus') return BOTH_INPUTS_NOTE;
   if (c.control === 'generator' && v === true) return 'It runs until you stop it or the GX ends it itself.';
-  if (c.control === 'generator_autostart' && v === true) return AUTOSTART_NOTE;
+  if (c.control === 'generator_autostart') return v === true ? AUTOSTART_NOTE : AUTOSTART_OFF_NOTE;
   if (c.control === 'minimum_soc') return 'The battery keeps this much charge for when the grid fails.';
   return null;
 }

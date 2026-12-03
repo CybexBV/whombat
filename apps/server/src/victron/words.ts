@@ -5,7 +5,14 @@
  */
 import type { CallWords } from '../connections/adapters/index';
 import type { PreparedChange } from '../connections/changes';
-import { AUTOSTART_NOTE, boolValue, controlWord, ECO_NOTE } from './controls';
+import {
+  AUTOSTART_NOTE,
+  AUTOSTART_OFF_NOTE,
+  boolValue,
+  controlWord,
+  ECO_NOTE,
+  INVERTER_ONLY_NOTE,
+} from './controls';
 import { victronKind } from './devices';
 
 type Args = Readonly<Record<string, unknown>>;
@@ -222,6 +229,8 @@ export const VICTRON_CALL_WORDS: CallWords = {
     )
       return 'Whatever it powers loses power until it is switched back on.';
     if (tool === 'victron_set' && args.control === 'mode' && word === 'eco') return ECO_NOTE;
+    if (tool === 'victron_set' && args.control === 'mode' && word === 'inverter_only')
+      return INVERTER_ONLY_NOTE;
     if (tool === 'victron_set' && args.control === 'relay')
       return 'Whatever is wired to that relay switches with it.';
     // The VE.Bus system's one limit register: a Quattro can take it on both inputs.
@@ -233,8 +242,8 @@ export const VICTRON_CALL_WORDS: CallWords = {
       return 'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
     if (tool === 'victron_set' && args.control === 'generator' && boolValue(args.value) === true)
       return 'It runs until you stop it or the GX ends it itself.';
-    if (tool === 'victron_set' && args.control === 'generator_autostart' && boolValue(args.value) === true)
-      return AUTOSTART_NOTE;
+    if (tool === 'victron_set' && args.control === 'generator_autostart')
+      return boolValue(args.value) === true ? AUTOSTART_NOTE : AUTOSTART_OFF_NOTE;
     return null;
   },
 };
