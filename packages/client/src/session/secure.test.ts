@@ -1686,6 +1686,44 @@ describe('secure session: streams', () => {
     expect(progress.at(-1)).toBe(data.byteLength);
   });
 
+  it('grants an expanded bulk window on large downloads, batches CREDIT frames, and avoids 31-byte upload overhangs', async () => {
+    const big = file(1_200_000);
+    const { session, sent } = recordingSession({
+      resources: async () => ({
+        meta: { contentType: 'application/octet-stream', size: big.length, name: 'big.bin', sha256: null },
+        bytes: big,
+      }),
+      completeUpload: async () => ({ attachment: { id: 'att_big' } }),
+    });
+    const dl = await session.openResource({ kind: 'attachment', burrow: 'b', attachmentId: 'att_big' });
+    let total = 0;
+    for await (const chunk of dl.chunks) total += chunk.byteLength;
+    expect(total).toBe(big.length);
+    const dlCredits = sent.filter((f) => f.type === 'credit');
+    // After chunk 0 is accepted, the client expands the 256 KiB baseline to cover the 1.2 MB download in one grant,
+    // and batches subsequent credits (~256 KiB each) instead of sending one per 64 KiB chunk.
+    expect(dlCredits[0]?.type === 'credit' && dlCredits[0].credit).toBeGreaterThanOrEqual(
+      big.length - 256 * 1024,
+    );
+    expect(dlCredits.length).toBeLessThanOrEqual(6);
+
+    sent.length = 0;
+    const up = file(300_000);
+    await session.upload(
+      { burrow: 'b', attachmentId: 'att_big' },
+      {
+        name: 'big.bin',
+        type: 'application/octet-stream',
+        size: up.byteLength,
+        read: async (offset, length) => up.slice(offset, offset + length),
+      },
+    );
+    const upData = sent.filter((f) => f.type === 'data');
+    expect(upData.length).toBeGreaterThan(0);
+    // Every DATA frame payload <= 65,504 so with its 9-byte header it fits in one 65,514-byte Noise record.
+    expect(upData.every((f) => f.type === 'data' && f.payload.byteLength <= 65_504)).toBe(true);
+  });
+
   it('reads a backup file once: a box at minor 7 takes it without the whole sha256 (CT-1695)', async () => {
     const data = file(200_000);
     const { session } = track(setup({ completeUpload: async () => ({ stagedBackupId: 'bku_1' }) }));

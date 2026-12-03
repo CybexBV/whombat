@@ -195,6 +195,8 @@ export class LocalFileStore implements FileStore {
     if (!handle) return null;
     const stream: ReadStream = createReadStream('', {
       fd: handle,
+      // Matches STREAM_DATA_CHUNK_BYTES (65,504) so each file read produces one Noise record with no 31-byte overhang.
+      highWaterMark: 65_504,
       ...(range ? { start: range.start, end: range.end } : {}),
     });
     return stream;

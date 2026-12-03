@@ -95,7 +95,16 @@ export interface SessionConnectionOptions {
   transport?: SessionTransport;
   /** Through the box's own address: the visitor's address as the door saw it, which its unenrolled sessions count under. */
   doorPeer?: string;
+  /**
+   * Principal already looked up right after the Noise handshake on a direct connection, so `handshake` doesn't query
+   * the database and write `lastSeenAt` a second time when `hello` arrives immediately after.
+   */
+  identified?: { principal: SessionPrincipal & { revoked: boolean }; at: number };
 }
+
+/** Per-stream receive window granted for bulk file uploads (lets uploads pipeline across fsync and DB commits). */
+export const UPLOAD_STREAM_WINDOW_BYTES = 2 * 1024 * 1024;
+const UPLOAD_CREDIT_BATCH_BYTES = 256 * 1024;
 
 /** Sessions opened so far in this process: each gets its own presence key. */
 let presenceSessions = 0;
@@ -344,11 +353,17 @@ export class SessionConnection {
       await this.close('protocol_error');
       return false;
     }
-    const identity = await this.runtime.trust.identify(
-      this.channel.remotePeerId,
-      bytesToHex(this.channel.remotePublicKey),
-      msg.client,
-    );
+    const pre = this.options.identified;
+    const identity =
+      pre && Date.now() - pre.at < 2_000
+        ? pre.principal
+        : await this.runtime.trust.identify(
+            this.channel.remotePeerId,
+            bytesToHex(this.channel.remotePublicKey),
+            msg.client,
+          );
+    if (pre && identity === pre.principal && !identity.revoked && identity.endpoint)
+      this.runtime.trust.recordSeen(identity.endpoint.id, msg.client.build);
     if (identity.revoked) {
       await this.send(
         this.errorMessage(undefined, {
@@ -947,11 +962,15 @@ export class SessionConnection {
       await refuse('Too many open streams.');
       return;
     }
+    const isFileUpload = msg.spec.kind === 'upload' && msg.spec.target.type !== 'dictation';
     // Count pending opens and remember cancellation while permissions and resources are still being read.
     const stream = new SessionStream(
       msg.stream,
       (f) => this.sendFrame(f),
-      { budget: this.budget },
+      {
+        budget: this.budget,
+        ...(isFileUpload ? { creditBatchBytes: UPLOAD_CREDIT_BATCH_BYTES } : {}),
+      },
       (id) => {
         if (this.streams.get(id) !== stream) return;
         this.streams.delete(id);
@@ -1002,6 +1021,10 @@ export class SessionConnection {
       if (this.closed || stream.closed) return;
       if (opened.onChunk) this.uploadChunks.set(msg.stream, opened.onChunk);
       await this.send({ t: 'opened', stream: msg.stream, meta: opened.meta });
+      if (isFileUpload && msg.spec.kind === 'upload' && msg.spec.size > SESSION_INITIAL_STREAM_CREDIT) {
+        const extra = Math.min(UPLOAD_STREAM_WINDOW_BYTES, msg.spec.size) - SESSION_INITIAL_STREAM_CREDIT;
+        if (extra > 0) await stream.grant(extra);
+      }
       ready = true;
       if (opened.run)
         void opened.run().catch(async (err) => {

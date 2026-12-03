@@ -1,8 +1,22 @@
 /** A secure session's downloads, exports and uploads (`createSecureSession` in `secure.ts` is the core they run on). */
 
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { SESSION_MAX_STREAM_CREDIT } from '@whombat/protocol';
 import { type Frame, STREAM_RESET } from '@whombat/protocol/frame';
 import type { ClientMessage } from '@whombat/protocol/session';
+
+/**
+ * Target DATA payload size: fits in a single 65,514-byte Noise transport record together with the 9-byte session frame
+ * header (65,504 + 9 = 65,513), avoiding the 31-byte runt record that 65,536-byte frames caused.
+ */
+export const STREAM_DATA_CHUNK_BYTES = 65_504;
+/** Default upload chunk size (1 MiB): lets uploads pipeline across server fsync and database updates. */
+export const DEFAULT_UPLOAD_CHUNK_BYTES = 1024 * 1024;
+/** Default target credit window for downloads larger than the initial 256 KiB grant. */
+export const DEFAULT_DOWNLOAD_WINDOW_BYTES = 2 * 1024 * 1024;
+/** Maximum bytes consumed before returning a batched CREDIT frame on bulk downloads. */
+const DOWNLOAD_CREDIT_BATCH_MAX = 256 * 1024;
+
 import { abortError, type Conn, refused, resetName } from './secure-conn';
 import type { SecureSessionOptions } from './secure-policy';
 import {
@@ -182,15 +196,45 @@ export function createStreams(core: StreamsCore) {
       opened = null;
       openFailed = null;
     }
+    const desiredWindow = Math.min(
+      SESSION_MAX_STREAM_CREDIT,
+      Math.max(c.initialCredit, options.downloadWindowBytes ?? DEFAULT_DOWNLOAD_WINDOW_BYTES),
+    );
+    const extraTarget =
+      desiredWindow > c.initialCredit && (meta.size === null || meta.size > c.initialCredit)
+        ? (meta.size !== null ? Math.min(desiredWindow, meta.size) : desiredWindow) - c.initialCredit
+        : 0;
     async function* chunks(): AsyncIterable<Uint8Array> {
+      let expanded = false;
+      let effectiveWindow = c.initialCredit;
+      let uncredited = 0;
       try {
         for (;;) {
           const next = queue.shift();
           if (next) {
-            // Grant what was consumed: at most the initial window is ever buffered here.
-            if (c.streams.has(stream))
-              sendFrame(c, { type: 'credit', streamId: stream, credit: next.byteLength });
             yield next;
+            if (!c.streams.has(stream)) continue;
+            uncredited += next.byteLength;
+            // Expand the window to the bulk target once the consumer accepts the first chunk (still well before
+            // the initial 256 KiB burst drains, while avoiding extra buffering if the consumer aborts on chunk 0).
+            if (!expanded && extraTarget > 0) {
+              expanded = true;
+              const grant = extraTarget + uncredited;
+              uncredited = 0;
+              effectiveWindow += extraTarget;
+              sendFrame(c, { type: 'credit', streamId: stream, credit: grant });
+              continue;
+            }
+            const creditBatch = Math.max(
+              1,
+              Math.min(DOWNLOAD_CREDIT_BATCH_MAX, Math.floor(effectiveWindow / 4)),
+            );
+            // Batch CREDIT replies per quarter-window (capped at 256 KiB) to avoid sending one per 64 KiB frame.
+            if (uncredited >= creditBatch) {
+              const grant = uncredited;
+              uncredited = 0;
+              sendFrame(c, { type: 'credit', streamId: stream, credit: grant });
+            }
             continue;
           }
           if (failure) throw failure;
@@ -219,7 +263,7 @@ export function createStreams(core: StreamsCore) {
   ): Promise<unknown> {
     const { signal } = up;
     const attempts = options.uploadAttempts ?? 6;
-    const chunkSize = options.uploadChunkBytes ?? 256 * 1024;
+    const chunkSize = options.uploadChunkBytes ?? DEFAULT_UPLOAD_CHUNK_BYTES;
     // A box at minor 7 or later takes a backup file without its whole sha256 (CT-1695): each chunk is checked as it
     // arrives and the box hashes the file once it is all there, so the file isn't read twice here.
     // Every box of session major 5 takes a backup file without its sha256 up front (it was minor 7 of major 4).
@@ -348,10 +392,11 @@ export function createStreams(core: StreamsCore) {
         if (bytes.byteLength !== size)
           throw new StreamError('integrity', 'The file changed while uploading.');
         if (!send(c, { t: 'chunk', stream, index, offset, size, sha256: sha256Hex(bytes) })) throw lost();
+        const maxData = Math.min(c.maxDataBytes, STREAM_DATA_CHUNK_BYTES);
         for (let at = 0; at < size; ) {
           while (credit <= 0 && !failure) await wait();
           if (failure) throw failure;
-          const part = bytes.subarray(at, at + Math.min(c.maxDataBytes, size - at, credit));
+          const part = bytes.subarray(at, at + Math.min(maxData, size - at, credit));
           if (!sendFrame(c, { type: 'data', streamId: stream, payload: part })) throw lost();
           credit -= part.byteLength;
           at += part.byteLength;

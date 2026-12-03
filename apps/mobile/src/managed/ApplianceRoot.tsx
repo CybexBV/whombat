@@ -193,6 +193,8 @@ function createSetup(input: {
     onListenerError: noteListenerError,
     // Downloads and uploads hash every byte: the phone's own SHA-256 when it matches the pure-JS one.
     ...nativeHash(),
+    // Matches the 2 MiB mobile Noise receive window so concurrent streams stay bounded on React Native.
+    downloadWindowBytes: 1024 * 1024,
   });
   // An op a member's session doesn't resolve isn't sent for a member, and waits until `me.get` said who the viewer is.
   const { session: raw, gate } = withMemberGate(secure);

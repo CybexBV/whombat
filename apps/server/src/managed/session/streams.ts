@@ -16,11 +16,15 @@ import { type Frame, STREAM_RESET } from '../ports';
 
 export const MAX_STREAM_CREDIT = SESSION_MAX_STREAM_CREDIT;
 /**
- * Unacknowledged bytes the appliance keeps in flight per connection, across all its streams: browsers and React
- * Native can't pause a WebSocket and fail beyond ~8 MiB buffered, so the relay path must never hold more than a
- * fraction of that for one session (the secure-channel qualification).
+ * Target DATA payload size: fits inside a single 65,514-byte Noise transport record together with the 9-byte session
+ * frame header (65,504 + 9 = 65,513), avoiding the 31-byte runt Noise record that 65,536-byte payloads caused.
  */
-export const CONNECTION_SEND_BUDGET = 2 * 1024 * 1024;
+export const STREAM_DATA_CHUNK_BYTES = Math.min(SESSION_MAX_DATA_BYTES, 65_504);
+/**
+ * Unacknowledged bytes the appliance keeps in flight per connection, across all its streams: kept at half of the
+ * 8 MiB transport buffer cap, and further bounded end to end by each client's Noise receive window.
+ */
+export const CONNECTION_SEND_BUDGET = 4 * 1024 * 1024;
 
 /** The connection-wide send budget: bytes sent on any stream and not yet credited back by the peer. */
 export class SendBudget {
@@ -79,15 +83,27 @@ export class SessionStream {
 
   /** Bytes sent and not yet credited back (returned to the connection budget as credit arrives). */
   #outstanding = 0;
+  /** Threshold for batching inbound CREDIT replies (0 sends credit after every handled chunk). */
+  readonly #creditBatchBytes: number;
+  #uncredited = 0;
+  #targetWindow: number;
+  #inFlightProcess = 0;
 
   constructor(
     readonly id: number,
     private readonly send: Send,
-    options: { initialSendCredit?: number; window?: number; budget?: SendBudget } = {},
+    options: {
+      initialSendCredit?: number;
+      window?: number;
+      budget?: SendBudget;
+      creditBatchBytes?: number;
+    } = {},
     private readonly onClosed: (id: number) => void = () => {},
   ) {
     this.#sendCredit = options.initialSendCredit ?? SESSION_INITIAL_STREAM_CREDIT;
     this.#recvWindow = options.window ?? SESSION_INITIAL_STREAM_CREDIT;
+    this.#targetWindow = this.#recvWindow;
+    this.#creditBatchBytes = options.creditBatchBytes ?? 0;
     this.#budget = options.budget ?? new SendBudget(Number.MAX_SAFE_INTEGER);
   }
 
@@ -114,7 +130,7 @@ export class SessionStream {
         await new Promise<void>((resolve) => this.#creditWaiters.push(resolve));
         continue;
       }
-      const wanted = Math.min(bytes.length - offset, this.#sendCredit, SESSION_MAX_DATA_BYTES);
+      const wanted = Math.min(bytes.length - offset, this.#sendCredit, STREAM_DATA_CHUNK_BYTES);
       const n = await this.#budget.take(wanted, () => this.resetCode !== null);
       if (n === 0) continue;
       if (this.resetCode !== null) {
@@ -146,6 +162,16 @@ export class SessionStream {
     this.#resetHandler?.(code);
     await this.send({ type: 'reset', streamId: this.id, code }).catch(() => {});
     this.onClosed(this.id);
+  }
+
+  /** Expands the peer's receive window beyond the initial grant (for bulk uploads). */
+  async grant(bytes: number): Promise<void> {
+    if (bytes <= 0 || this.remoteEnded || this.resetCode !== null) return;
+    const allowed = Math.min(bytes, MAX_STREAM_CREDIT - this.#recvWindow);
+    if (allowed <= 0) return;
+    this.#recvWindow += allowed;
+    this.#targetWindow = Math.max(this.#targetWindow, this.#recvWindow);
+    await this.send({ type: 'credit', streamId: this.id, credit: allowed });
   }
 
   /* Receiving ---------------------------------------------------------------------------------- */
@@ -217,16 +243,31 @@ export class SessionStream {
 
   #process(chunk: Uint8Array): void {
     const handler = this.#dataHandler as (bytes: Uint8Array) => Promise<void> | void;
+    this.#inFlightProcess += 1;
     this.#processing = this.#processing
       .then(async () => {
         if (this.resetCode !== null) return;
         await handler(chunk);
         if (this.resetCode !== null) return;
-        this.#recvWindow += chunk.length;
-        await this.send({ type: 'credit', streamId: this.id, credit: chunk.length });
+        this.#uncredited += chunk.length;
+        const shouldFlush =
+          this.#creditBatchBytes <= 0 ||
+          this.#uncredited >= this.#creditBatchBytes ||
+          (this.#inFlightProcess === 1 &&
+            this.#inbox.length === 0 &&
+            this.#recvWindow < this.#targetWindow / 2);
+        if (shouldFlush && this.#uncredited > 0) {
+          const credit = this.#uncredited;
+          this.#uncredited = 0;
+          this.#recvWindow += credit;
+          await this.send({ type: 'credit', streamId: this.id, credit });
+        }
       })
       .catch(async (err) => {
         await this.reset(err instanceof StreamReset ? err.code : STREAM_RESET.internal);
+      })
+      .finally(() => {
+        this.#inFlightProcess -= 1;
       });
   }
 
