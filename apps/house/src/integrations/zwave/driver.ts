@@ -285,6 +285,12 @@ export function buildDriverOptions(params: {
         },
     // Only mark current values changed when the device actually reports back (or confirms via Supervision).
     disableOptimisticValueUpdate: true,
+    features: {
+      ...params.extraOptions?.features,
+      // A 500-series USB stick drops off USB and comes back after a soft reset, and the serial bridge can't
+      // follow it there. zwave-js soft-resets 700/800-series sticks regardless; they stay on the bus.
+      softReset: false,
+    },
     timeouts: {
       refreshValue: 1500,
       ...params.extraOptions?.timeouts,
@@ -354,6 +360,8 @@ export interface ControllerProbeSuccess {
   ok: true;
   homeId: string;
   ownNodeId: number;
+  /** Devices the stick already holds in its network, not counting itself. */
+  nodeCount: number;
   firmwareVersion: string | null;
   chipType: string | null;
 }
@@ -436,10 +444,12 @@ export async function probeZwaveController(
           finish({ ok: false, reason: 'not_found', detail: 'Controller did not report a Home ID' });
           return;
         }
+        const ownNodeId = ctrl.ownNodeId ?? 1;
         finish({
           ok: true,
           homeId: formatHomeId(homeIdNum),
-          ownNodeId: ctrl.ownNodeId ?? 1,
+          ownNodeId,
+          nodeCount: [...ctrl.nodes.keys()].filter((id) => id !== ownNodeId).length,
           firmwareVersion: ctrl.firmwareVersion ?? null,
           chipType: typeof ctrl.zwaveChipType === 'string' ? ctrl.zwaveChipType : null,
         });
