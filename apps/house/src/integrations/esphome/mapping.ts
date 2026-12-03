@@ -23,9 +23,17 @@ import {
   type MediaPlayerEntity,
   MediaPlayerFeature,
   MediaPlayerState,
+  type SubDeviceInfoMsg,
   TemperatureUnit,
   ValveOperation,
 } from './messages.js';
+
+export interface EsphomeApiVersion {
+  major: number;
+  minor: number;
+}
+
+const DEFAULT_API_VERSION: EsphomeApiVersion = { major: 1, minor: 14 };
 
 const ENERGY_DEVICE_CLASSES = new Set(['power', 'energy', 'apparent_power', 'reactive_power']);
 const CONTACT_BINARY_CLASSES = new Set(['door', 'garage_door', 'window', 'opening', 'lock']);
@@ -43,12 +51,22 @@ export function normalizeMac(raw: string): string {
     .replace(/[^0-9a-f]/g, '');
 }
 
+/** True when `raw` normalises to a 6-byte (12-hex-char) MAC address. */
+export function isNormalizedMac(raw: string): boolean {
+  return normalizeMac(raw).length === 12;
+}
+
 /** Stable Whombat device key for an ESPHome node. */
 export function deviceKeyForNode(mac: string, fallbackName: string): string {
   const norm = normalizeMac(mac);
   if (norm.length >= 6) return `esphome:${norm}`;
   const clean = fallbackName.trim().toLowerCase().replace(/\s+/g, '_');
   return `esphome:${clean || 'node'}`;
+}
+
+/** Stable Whombat device key for a sub-device declared in `DeviceInfoResponse.devices`. */
+export function deviceKeyForSubDevice(mainKey: string, deviceId: number): string {
+  return deviceId > 0 ? `${mainKey}:dev:${deviceId}` : mainKey;
 }
 
 /**
@@ -195,7 +213,7 @@ const MEDIA_STATE_TO_NAME: Readonly<Record<number, string>> = {
   [MediaPlayerState.On]: 'on',
 };
 
-function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeCapability {
+function mapEntityToCapability(entity: EsphomeEntity, apiVersion: EsphomeApiVersion): NativeCapability {
   const key = capabilityKeyFor(entity);
   const name = (entity.name.trim() || entity.objectId.trim() || `${entity.type} ${entity.key >>> 0}`).slice(
     0,
@@ -221,7 +239,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: false,
         meta: {
-          haDomain: 'light',
           ...lc,
           matter: computeMatter('light', null),
         },
@@ -235,7 +252,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: false,
         meta: {
-          haDomain: 'switch',
           deviceClass: dc,
           matter: computeMatter('switch', dc),
         },
@@ -249,7 +265,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: false,
         meta: {
-          haDomain: 'fan',
           unit: hasSpeed ? '%' : null,
           min: hasSpeed ? 0 : null,
           max: hasSpeed ? 100 : null,
@@ -263,14 +278,13 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
     }
     case 'cover': {
       const dc = entity.deviceClass.trim().toLowerCase() || null;
-      const supportsStop = entity.supportsStop || apiMinor < 9;
+      const supportsStop = entity.supportsStop || (apiVersion.major === 1 && apiVersion.minor < 9);
       return {
         key,
         kind: 'cover',
         name,
         readOnly: false,
         meta: {
-          haDomain: 'cover',
           deviceClass: dc,
           supportsPosition: entity.supportsPosition,
           supportsTilt: entity.supportsTilt,
@@ -284,18 +298,17 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
       const modes = entity.supportedModes
         .map((m) => CLIMATE_MODE_TO_NAME[m])
         .filter((m): m is string => Boolean(m));
+      const hasRange = entity.visualMinTemperature !== 0 || entity.visualMaxTemperature !== 0;
       const min =
-        entity.visualMinTemperature !== null && Number.isFinite(entity.visualMinTemperature)
+        hasRange && Number.isFinite(entity.visualMinTemperature)
           ? roundDecimals(entity.visualMinTemperature, 1)
           : null;
       const max =
-        entity.visualMaxTemperature !== null && Number.isFinite(entity.visualMaxTemperature)
+        hasRange && Number.isFinite(entity.visualMaxTemperature)
           ? roundDecimals(entity.visualMaxTemperature, 1)
           : null;
       const step =
-        entity.visualTargetTemperatureStep !== null &&
-        Number.isFinite(entity.visualTargetTemperatureStep) &&
-        entity.visualTargetTemperatureStep > 0
+        Number.isFinite(entity.visualTargetTemperatureStep) && entity.visualTargetTemperatureStep > 0
           ? roundDecimals(entity.visualTargetTemperatureStep, 2)
           : null;
       return {
@@ -304,7 +317,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: false,
         meta: {
-          haDomain: 'climate',
           unit,
           min,
           max,
@@ -322,8 +334,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: needsCode,
         meta: {
-          haDomain: 'lock',
-          doorKind: 'lock',
           needsCode,
           matter: computeMatter('lock', null),
         },
@@ -337,7 +347,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: false,
         meta: {
-          haDomain: 'valve',
           deviceClass: dc,
           supportsPosition: entity.supportsPosition,
           supportsStop: entity.supportsStop,
@@ -355,7 +364,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: true,
         meta: {
-          haDomain: 'sensor',
           deviceClass: dc,
           unit,
           matter: computeMatter(kind, dc),
@@ -364,16 +372,13 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
     }
     case 'binary_sensor': {
       const dc = entity.deviceClass.trim().toLowerCase() || null;
-      const isContact = Boolean(dc && CONTACT_BINARY_CLASSES.has(dc));
       return {
         key,
         kind: 'binary',
         name,
         readOnly: true,
         meta: {
-          haDomain: 'binary_sensor',
           deviceClass: dc,
-          ...(isContact ? { isContact: true } : {}),
           matter: computeMatter('binary', dc),
         },
       };
@@ -386,7 +391,7 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: true,
         meta: {
-          haDomain: 'text_sensor',
+          haDomain: 'sensor',
           deviceClass: dc,
           matter: computeMatter('sensor', dc),
         },
@@ -400,7 +405,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: false,
         meta: {
-          haDomain: 'button',
           deviceClass: dc,
           matter: computeMatter('button', dc),
         },
@@ -409,6 +413,7 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
     case 'number': {
       const dc = entity.deviceClass.trim().toLowerCase() || null;
       const unit = entity.unitOfMeasurement.trim() || null;
+      const hasRange = entity.minValue !== 0 || entity.maxValue !== 0;
       return {
         key,
         kind: 'button',
@@ -418,8 +423,8 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
           haDomain: 'number',
           deviceClass: dc,
           unit,
-          min: Number.isFinite(entity.minValue) ? roundDecimals(entity.minValue, 3) : null,
-          max: Number.isFinite(entity.maxValue) ? roundDecimals(entity.maxValue, 3) : null,
+          min: hasRange && Number.isFinite(entity.minValue) ? roundDecimals(entity.minValue, 3) : null,
+          max: hasRange && Number.isFinite(entity.maxValue) ? roundDecimals(entity.maxValue, 3) : null,
           step: Number.isFinite(entity.step) && entity.step > 0 ? roundDecimals(entity.step, 3) : null,
           matter: computeMatter('button', dc),
         },
@@ -438,6 +443,34 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         },
       };
     }
+    case 'siren': {
+      return {
+        key,
+        kind: 'switch',
+        name,
+        readOnly: false,
+        meta: {
+          haDomain: 'siren',
+          ...(entity.tones.length > 0 ? { options: entity.tones.slice(0, 64) } : {}),
+          matter: computeMatter('switch', null),
+        },
+      };
+    }
+    case 'text': {
+      const hasBounds = entity.minLength > 0 || entity.maxLength > 0;
+      return {
+        key,
+        kind: 'button',
+        name,
+        readOnly: false,
+        meta: {
+          haDomain: 'text',
+          min: hasBounds ? entity.minLength : null,
+          max: entity.maxLength > 0 ? entity.maxLength : null,
+          matter: computeMatter('button', null),
+        },
+      };
+    }
     case 'alarm_control_panel': {
       const needsCode = entity.requiresCode;
       return {
@@ -446,8 +479,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: needsCode,
         meta: {
-          haDomain: 'alarm_control_panel',
-          doorKind: 'alarm',
           needsCode,
           matter: computeMatter('alarm', null),
         },
@@ -460,7 +491,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: false,
         meta: {
-          haDomain: 'media_player',
           unit: '%',
           min: 0,
           max: 100,
@@ -491,7 +521,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
         name,
         readOnly: true,
         meta: {
-          haDomain: 'camera',
           matter: computeMatter('camera', null),
         },
       };
@@ -499,15 +528,12 @@ function mapEntityToCapability(entity: EsphomeEntity, apiMinor: number): NativeC
   }
 }
 
-/** Maps one ESPHome node (`DeviceInfoResponse`) and its entities into a single Whombat `NativeDevice`. */
-export function mapEsphomeDevice(
-  deviceInfo: DeviceInfoResponseMsg,
+function sortCapabilities(
   entities: readonly EsphomeEntity[],
-  fallbackName: string,
-  apiMinor = 14,
-): NativeDevice {
-  const capabilities = entities.map((e, index) => ({
-    cap: mapEntityToCapability(e, apiMinor),
+  apiVersion: EsphomeApiVersion,
+): NativeCapability[] {
+  const mapped = entities.map((e, index) => ({
+    cap: mapEntityToCapability(e, apiVersion),
     index,
   }));
 
@@ -520,24 +546,89 @@ export function mapEsphomeDevice(
     if (secondary && !reading) return 2;
     return 3;
   };
-  capabilities.sort((a, b) => rank(a.cap) - rank(b.cap) || a.index - b.index);
+  mapped.sort((a, b) => rank(a.cap) - rank(b.cap) || a.index - b.index);
+  return mapped.map((item) => item.cap);
+}
 
-  const areaName = deviceInfo.area?.name.trim() || deviceInfo.suggestedArea.trim() || null;
+/**
+ * Maps an ESPHome node (`DeviceInfoResponse`) and its entities into Whombat `NativeDevice` entries:
+ * the main node plus one `NativeDevice` per sub-device declared in `DeviceInfoResponse.devices`.
+ */
+export function mapEsphomeDevices(
+  deviceInfo: DeviceInfoResponseMsg,
+  entities: readonly EsphomeEntity[],
+  fallbackName: string,
+  apiVersion: EsphomeApiVersion = DEFAULT_API_VERSION,
+): NativeDevice[] {
+  const mainKey = deviceKeyForNode(deviceInfo.macAddress, deviceInfo.name || fallbackName);
   const displayName = (
     deviceInfo.friendlyName.trim() ||
     deviceInfo.name.trim() ||
     fallbackName.trim() ||
     'ESPHome device'
   ).slice(0, 120);
+  const manufacturer = deviceInfo.manufacturer.trim().slice(0, 120) || null;
+  const model = (deviceInfo.model.trim() || deviceInfo.projectName.trim()).slice(0, 120) || null;
 
-  return {
-    key: deviceKeyForNode(deviceInfo.macAddress, deviceInfo.name || fallbackName),
-    name: displayName,
-    manufacturer: deviceInfo.manufacturer.trim().slice(0, 120) || null,
-    model: (deviceInfo.model.trim() || deviceInfo.projectName.trim()).slice(0, 120) || null,
-    suggestedRoom: areaName ? areaName.slice(0, 80) : null,
-    capabilities: capabilities.map((item) => item.cap),
-  };
+  const areasById = new Map<number, string>();
+  for (const area of deviceInfo.areas) {
+    if (area.areaId > 0 && area.name.trim()) {
+      areasById.set(area.areaId, area.name.trim());
+    }
+  }
+  if (deviceInfo.area && deviceInfo.area.areaId > 0 && deviceInfo.area.name.trim()) {
+    areasById.set(deviceInfo.area.areaId, deviceInfo.area.name.trim());
+  }
+
+  const subDevicesOrdered: SubDeviceInfoMsg[] = [];
+  const subDeviceEntities = new Map<number, EsphomeEntity[]>();
+  for (const sub of deviceInfo.devices) {
+    if (sub.deviceId === 0 || subDeviceEntities.has(sub.deviceId)) continue;
+    subDevicesOrdered.push(sub);
+    subDeviceEntities.set(sub.deviceId, []);
+  }
+
+  const mainEntities: EsphomeEntity[] = [];
+  for (const entity of entities) {
+    const bucket = entity.deviceId > 0 ? subDeviceEntities.get(entity.deviceId) : undefined;
+    if (bucket) {
+      bucket.push(entity);
+    } else {
+      mainEntities.push(entity);
+    }
+  }
+
+  const mainAreaName =
+    deviceInfo.area?.name.trim() ||
+    (deviceInfo.area?.areaId ? areasById.get(deviceInfo.area.areaId) : undefined) ||
+    deviceInfo.suggestedArea.trim() ||
+    null;
+
+  const devices: NativeDevice[] = [
+    {
+      key: mainKey,
+      name: displayName,
+      manufacturer,
+      model,
+      suggestedRoom: mainAreaName ? mainAreaName.slice(0, 80) : null,
+      capabilities: sortCapabilities(mainEntities, apiVersion),
+    },
+  ];
+
+  for (const sub of subDevicesOrdered) {
+    const subEntities = subDeviceEntities.get(sub.deviceId) ?? [];
+    const subRoom = sub.areaId > 0 ? (areasById.get(sub.areaId) ?? null) : null;
+    devices.push({
+      key: deviceKeyForSubDevice(mainKey, sub.deviceId),
+      name: (sub.name.trim() || `${displayName} ${sub.deviceId}`).slice(0, 120),
+      manufacturer,
+      model: null,
+      suggestedRoom: subRoom ? subRoom.slice(0, 80) : null,
+      capabilities: sortCapabilities(subEntities, apiVersion),
+    });
+  }
+
+  return devices;
 }
 
 /** Translates a live ESPHome state message into Whombat's `HouseCapabilityState`. */
@@ -545,6 +636,7 @@ export function mapEsphomeState(
   entity: EsphomeEntity,
   msg: EsphomeStateMessage,
   nowIso: string,
+  apiVersion: EsphomeApiVersion = DEFAULT_API_VERSION,
 ): HouseCapabilityState | null {
   const base: HouseCapabilityState = {
     available: true,
@@ -599,7 +691,8 @@ export function mapEsphomeState(
   }
 
   if (entity.type === 'cover' && msg.type === 'cover') {
-    const pos = msg.hasPosition ? clamp01(msg.position) : msg.legacyState === 1 ? 0 : 1;
+    const isLegacyCover = apiVersion.major === 1 && apiVersion.minor < 1;
+    const pos = isLegacyCover ? (msg.legacyState === 1 ? 0 : 1) : clamp01(msg.position);
     let coverState: HouseCoverState;
     if (msg.currentOperation === CoverOperation.IsOpening) coverState = 'opening';
     else if (msg.currentOperation === CoverOperation.IsClosing) coverState = 'closing';
@@ -619,10 +712,14 @@ export function mapEsphomeState(
       hvacMode,
       on: msg.mode !== ClimateMode.Off,
     };
-    if (msg.hasCurrentTemperature && Number.isFinite(msg.currentTemperature)) {
+    const supportsCurrentTemp =
+      entity.supportsCurrentTemperature ||
+      (entity.featureFlags & ClimateFeature.SupportsCurrentTemperature) !== 0;
+    if (supportsCurrentTemp && Number.isFinite(msg.currentTemperature)) {
       state.temperature = roundDecimals(msg.currentTemperature, 1);
     }
-    if (msg.hasTargetTemperature && Number.isFinite(msg.targetTemperature)) {
+    const requiresTwoPoint = (entity.featureFlags & ClimateFeature.RequiresTwoPointTargetTemperature) !== 0;
+    if (!requiresTwoPoint && Number.isFinite(msg.targetTemperature)) {
       state.targetTemp = roundDecimals(msg.targetTemperature, 1);
     }
     const supportsAction =
@@ -711,6 +808,15 @@ export function mapEsphomeState(
   }
 
   if (entity.type === 'select' && msg.type === 'select') {
+    if (msg.missingState) return { ...base, available: false, value: null };
+    return { ...base, value: msg.state.slice(0, 200) };
+  }
+
+  if (entity.type === 'siren' && msg.type === 'siren') {
+    return { ...base, on: msg.state };
+  }
+
+  if (entity.type === 'text' && msg.type === 'text') {
     if (msg.missingState) return { ...base, available: false, value: null };
     return { ...base, value: msg.state.slice(0, 200) };
   }

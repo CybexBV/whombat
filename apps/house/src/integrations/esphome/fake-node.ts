@@ -15,12 +15,18 @@ import {
 export interface FakeNodeOptions {
   /** Base64 32-byte Noise key; null means plaintext node. */
   encryptionKey?: string | null;
-  /** Legacy API password (only used when apiVersionMinor < 12 or explicit auth). */
+  /** Legacy API password (only honoured when apiVersion < 1.14). */
   password?: string | null;
   /** If true on an encrypted node, silently drop plaintext probes instead of sending a Noise reject frame. */
   silentRejectPlaintext?: boolean;
+  /** Custom non-MAC Noise handshake reject reason to send instead of completing handshake. */
+  handshakeRejectReason?: string | null;
+  /** If true, close the socket mid-Noise-handshake right after ServerHello without sending a reject frame. */
+  dropDuringHandshake?: boolean;
   apiVersionMajor?: number;
   apiVersionMinor?: number;
+  /** Optional HelloResponse.keepalive_interval in seconds (0 = omitted, like normal Wi-Fi nodes). */
+  keepaliveInterval?: number;
   deviceInfo: DeviceInfoResponseMsg;
   entities: EsphomeEntity[];
   initialStates?: EsphomeStateMessage[];
@@ -45,6 +51,7 @@ export class FakeEsphomeNode {
   readonly opts: FakeNodeOptions;
   readonly commands: RecordedCommand[] = [];
   readonly receivedTimes: number[] = [];
+  authRequestsReceived = 0;
   connectCount = 0;
   disconnectRequests = 0;
   private activeSessions: FakeServerConnection[] = [];
@@ -215,6 +222,10 @@ class FakeServerConnection {
         const mac = this.node.opts.deviceInfo.macAddress.replace(/:/g, '').toLowerCase();
         const serverHello = new Uint8Array([0x01, ...Buffer.from(`${name}\x00${mac}\x00`, 'ascii')]);
         this.emitToClient(encodeNoiseWireFrame(serverHello));
+        if (this.node.opts.dropDuringHandshake) {
+          this.forceClose();
+          return;
+        }
         const psk = decodeNoisePsk(this.node.opts.encryptionKey ?? '');
         if (!psk) {
           this.forceClose();
@@ -223,6 +234,15 @@ class FakeServerConnection {
         this.responder = new NoiseResponder(psk, ESPHOME_NOISE_PROLOGUE);
         this.noiseState = 'handshake';
       } else if (this.noiseState === 'handshake' && this.responder) {
+        if (this.node.opts.handshakeRejectReason) {
+          this.emitToClient(
+            encodeNoiseWireFrame(
+              new Uint8Array([0x01, ...Buffer.from(this.node.opts.handshakeRejectReason, 'ascii')]),
+            ),
+          );
+          this.forceClose();
+          return;
+        }
         if (body.length < 1 || body[0] !== 0x00) {
           this.emitToClient(
             encodeNoiseWireFrame(new Uint8Array([0x01, ...Buffer.from('Bad handshake error byte', 'ascii')])),
@@ -282,12 +302,19 @@ class FakeServerConnection {
           .uint32(2, minor)
           .string(3, this.node.opts.deviceInfo.esphomeVersion || '2026.2.0')
           .string(4, this.node.opts.deviceInfo.name)
-          .uint32(5, 60)
+          .uint32(5, this.node.opts.keepaliveInterval ?? 0)
           .finish();
         this.sendServerMessage(MSG.HelloResponse, resp);
         return;
       }
       case MSG.AuthenticationRequest: {
+        this.node.authRequestsReceived += 1;
+        const major = this.node.opts.apiVersionMajor ?? 1;
+        const minor = this.node.opts.apiVersionMinor ?? 14;
+        // ESPHome API >= 1.14 ignores AuthenticationRequest completely (never replies).
+        if (major > 1 || (major === 1 && minor >= 14)) {
+          return;
+        }
         const r = new ProtoReader(msg.payload);
         let password = '';
         for (let tag = r.readTag(); tag; tag = r.readTag()) {
@@ -296,7 +323,11 @@ class FakeServerConnection {
         }
         const expected = this.node.opts.password ?? '';
         const invalid = expected.length > 0 && password !== expected;
-        this.sendServerMessage(MSG.AuthenticationResponse, new ProtoWriter().bool(1, invalid).finish());
+        // Real ESPHome sends AuthenticationResponse on failure (or empty on older builds);
+        // always send on invalid password and omit on valid password below 1.14 to prove non-blocking login.
+        if (invalid) {
+          this.sendServerMessage(MSG.AuthenticationResponse, new ProtoWriter().bool(1, true).finish());
+        }
         return;
       }
       case MSG.DeviceInfoRequest: {
@@ -381,6 +412,19 @@ export function encodeDeviceInfo(info: DeviceInfoResponseMsg): Uint8Array {
     .string(12, info.manufacturer)
     .string(13, info.friendlyName)
     .string(16, info.suggestedArea);
+  for (const dev of info.devices) {
+    const devPayload = new ProtoWriter()
+      .uint32(1, dev.deviceId)
+      .string(2, dev.name)
+      .uint32(3, dev.areaId)
+      .uint32(4, dev.relation)
+      .finish();
+    w.message(20, devPayload);
+  }
+  for (const area of info.areas) {
+    const areaPayload = new ProtoWriter().uint32(1, area.areaId).string(2, area.name).finish();
+    w.message(21, areaPayload);
+  }
   if (info.area) {
     const areaPayload = new ProtoWriter().uint32(1, info.area.areaId).string(2, info.area.name).finish();
     w.message(22, areaPayload);
@@ -459,11 +503,11 @@ export function encodeListEntity(entity: EsphomeEntity): EsphomeWireMessage {
     case 'climate':
       w.bool(5, entity.supportsCurrentTemperature)
         .bool(6, entity.supportsTwoPointTargetTemperature)
-        .packedVarints(7, entity.supportedModes);
-      if (entity.visualMinTemperature !== null) w.float(8, entity.visualMinTemperature, true);
-      if (entity.visualMaxTemperature !== null) w.float(9, entity.visualMaxTemperature, true);
-      if (entity.visualTargetTemperatureStep !== null) w.float(10, entity.visualTargetTemperatureStep, true);
-      w.bool(12, entity.supportsAction)
+        .packedVarints(7, entity.supportedModes)
+        .float(8, entity.visualMinTemperature)
+        .float(9, entity.visualMaxTemperature)
+        .float(10, entity.visualTargetTemperatureStep)
+        .bool(12, entity.supportsAction)
         .bool(18, entity.disabledByDefault)
         .uint32(20, entity.entityCategory)
         .uint32(26, entity.deviceId)
@@ -471,9 +515,9 @@ export function encodeListEntity(entity: EsphomeEntity): EsphomeWireMessage {
         .uint32(28, entity.temperatureUnit);
       return { id: MSG.ListEntitiesClimateResponse, payload: w.finish() };
     case 'number':
-      w.float(6, entity.minValue, true)
-        .float(7, entity.maxValue, true)
-        .float(8, entity.step, true)
+      w.float(6, entity.minValue)
+        .float(7, entity.maxValue)
+        .float(8, entity.step)
         .bool(9, entity.disabledByDefault)
         .uint32(10, entity.entityCategory)
         .string(11, entity.unitOfMeasurement)
@@ -484,6 +528,23 @@ export function encodeListEntity(entity: EsphomeEntity): EsphomeWireMessage {
       for (const opt of entity.options) w.string(6, opt);
       w.bool(7, entity.disabledByDefault).uint32(8, entity.entityCategory).uint32(9, entity.deviceId);
       return { id: MSG.ListEntitiesSelectResponse, payload: w.finish() };
+    case 'siren':
+      w.bool(6, entity.disabledByDefault);
+      for (const tone of entity.tones) w.string(7, tone);
+      w.bool(8, entity.supportsDuration)
+        .bool(9, entity.supportsVolume)
+        .uint32(10, entity.entityCategory)
+        .uint32(11, entity.deviceId);
+      return { id: MSG.ListEntitiesSirenResponse, payload: w.finish() };
+    case 'text':
+      w.bool(6, entity.disabledByDefault)
+        .uint32(7, entity.entityCategory)
+        .uint32(8, entity.minLength)
+        .uint32(9, entity.maxLength)
+        .string(10, entity.pattern)
+        .uint32(11, entity.mode)
+        .uint32(12, entity.deviceId);
+      return { id: MSG.ListEntitiesTextResponse, payload: w.finish() };
     case 'lock':
       w.bool(6, entity.disabledByDefault)
         .uint32(7, entity.entityCategory)
@@ -532,6 +593,7 @@ export function encodeListEntity(entity: EsphomeEntity): EsphomeWireMessage {
 }
 
 export function encodeServerState(st: EsphomeStateMessage): EsphomeWireMessage {
+  // Like real ESPHome (`proto.h`), only `fixed32 key` is forced; zero/false/empty values are omitted on the wire.
   const w = new ProtoWriter().fixed32(1, st.key, true);
   switch (st.type) {
     case 'binary_sensor':
@@ -539,8 +601,8 @@ export function encodeServerState(st: EsphomeStateMessage): EsphomeWireMessage {
       return { id: MSG.BinarySensorStateResponse, payload: w.finish() };
     case 'cover':
       w.uint32(2, st.legacyState)
-        .float(3, st.position, true)
-        .float(4, st.tilt, true)
+        .float(3, st.position)
+        .float(4, st.tilt)
         .uint32(5, st.currentOperation)
         .uint32(6, st.deviceId);
       return { id: MSG.CoverStateResponse, payload: w.finish() };
@@ -554,10 +616,10 @@ export function encodeServerState(st: EsphomeStateMessage): EsphomeWireMessage {
       return { id: MSG.FanStateResponse, payload: w.finish() };
     case 'light':
       w.bool(2, st.state)
-        .float(3, st.brightness, true)
-        .float(4, st.red, true)
-        .float(5, st.green, true)
-        .float(6, st.blue, true)
+        .float(3, st.brightness)
+        .float(4, st.red)
+        .float(5, st.green)
+        .float(6, st.blue)
         .float(7, st.white)
         .float(8, st.colorTemperature)
         .string(9, st.effect)
@@ -568,7 +630,7 @@ export function encodeServerState(st: EsphomeStateMessage): EsphomeWireMessage {
         .uint32(14, st.deviceId);
       return { id: MSG.LightStateResponse, payload: w.finish() };
     case 'sensor':
-      w.float(2, st.state, true).bool(3, st.missingState).uint32(4, st.deviceId);
+      w.float(2, st.state).bool(3, st.missingState).uint32(4, st.deviceId);
       return { id: MSG.SensorStateResponse, payload: w.finish() };
     case 'switch':
       w.bool(2, st.state).uint32(3, st.deviceId).bool(4, st.missingState);
@@ -577,22 +639,30 @@ export function encodeServerState(st: EsphomeStateMessage): EsphomeWireMessage {
       w.string(2, st.state).bool(3, st.missingState).uint32(4, st.deviceId);
       return { id: MSG.TextSensorStateResponse, payload: w.finish() };
     case 'climate':
-      w.uint32(2, st.mode);
-      if (st.hasCurrentTemperature) w.float(3, st.currentTemperature, true);
-      if (st.hasTargetTemperature) w.float(4, st.targetTemperature, true);
-      w.uint32(8, st.action).uint32(16, st.deviceId).bool(17, st.missingState);
+      w.uint32(2, st.mode)
+        .float(3, st.currentTemperature)
+        .float(4, st.targetTemperature)
+        .uint32(8, st.action)
+        .uint32(16, st.deviceId)
+        .bool(17, st.missingState);
       return { id: MSG.ClimateStateResponse, payload: w.finish() };
     case 'number':
-      w.float(2, st.state, true).bool(3, st.missingState).uint32(4, st.deviceId);
+      w.float(2, st.state).bool(3, st.missingState).uint32(4, st.deviceId);
       return { id: MSG.NumberStateResponse, payload: w.finish() };
     case 'select':
       w.string(2, st.state).bool(3, st.missingState).uint32(4, st.deviceId);
       return { id: MSG.SelectStateResponse, payload: w.finish() };
+    case 'siren':
+      w.bool(2, st.state).uint32(3, st.deviceId);
+      return { id: MSG.SirenStateResponse, payload: w.finish() };
+    case 'text':
+      w.string(2, st.state).bool(3, st.missingState).uint32(4, st.deviceId);
+      return { id: MSG.TextStateResponse, payload: w.finish() };
     case 'lock':
       w.uint32(2, st.state).uint32(3, st.deviceId);
       return { id: MSG.LockStateResponse, payload: w.finish() };
     case 'media_player':
-      w.uint32(2, st.state).float(3, st.volume, true).bool(4, st.muted).uint32(5, st.deviceId);
+      w.uint32(2, st.state).float(3, st.volume).bool(4, st.muted).uint32(5, st.deviceId);
       return { id: MSG.MediaPlayerStateResponse, payload: w.finish() };
     case 'alarm_control_panel':
       w.uint32(2, st.state).uint32(3, st.deviceId);
@@ -601,7 +671,7 @@ export function encodeServerState(st: EsphomeStateMessage): EsphomeWireMessage {
       w.string(2, st.eventType).uint32(3, st.deviceId);
       return { id: MSG.EventResponse, payload: w.finish() };
     case 'valve':
-      w.float(2, st.position, true).uint32(3, st.currentOperation).uint32(4, st.deviceId);
+      w.float(2, st.position).uint32(3, st.currentOperation).uint32(4, st.deviceId);
       return { id: MSG.ValveStateResponse, payload: w.finish() };
   }
 }

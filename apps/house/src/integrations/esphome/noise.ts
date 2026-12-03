@@ -19,6 +19,9 @@ const MAX_NONCE = 0xffffffffffffffffn;
 const AUTH_TAG_LENGTH = 16;
 const KEY_LENGTH = 32;
 
+/** Well-known 32-byte all-zeros Noise PSK used by unprovisioned ESPHome nodes (`api_provisioning=zero-psk`). */
+export const ZERO_NOISE_PSK = Buffer.alloc(KEY_LENGTH, 0).toString('base64');
+
 // RFC 8410 DER prefixes for raw 32-byte X25519 keys.
 const X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
 const X25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex');

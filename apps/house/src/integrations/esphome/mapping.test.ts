@@ -1,8 +1,9 @@
+import { classifyCapability } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   capabilityKeyFor,
   detectImageContentType,
-  mapEsphomeDevice,
+  mapEsphomeDevices,
   mapEsphomeState,
   planEsphomeAction,
 } from './mapping.js';
@@ -15,6 +16,8 @@ import {
   ColorMode,
   CoverOperation,
   type DeviceInfoResponseMsg,
+  decodeListEntityMessage,
+  decodeStateMessage,
   EntityCategory,
   type EsphomeEntity,
   LockState,
@@ -22,9 +25,10 @@ import {
   MediaPlayerState,
   MSG,
   TemperatureUnit,
+  TextMode,
   ValveOperation,
 } from './messages.js';
-import { ProtoReader } from './protobuf.js';
+import { ProtoReader, ProtoWriter } from './protobuf.js';
 
 const NOW = '2026-01-15T12:00:00.000Z';
 
@@ -42,6 +46,8 @@ function baseInfo(overrides: Partial<DeviceInfoResponseMsg> = {}): DeviceInfoRes
     manufacturer: 'Espressif',
     friendlyName: 'Hallway panel',
     suggestedArea: 'Hallway',
+    devices: [],
+    areas: [],
     area: { areaId: 7, name: 'Front hall' },
     ...overrides,
   };
@@ -231,6 +237,31 @@ function sampleEntities(): EsphomeEntity[] {
       options: ['Auto', 'Always on', 'Off'],
     },
     {
+      type: 'siren',
+      objectId: 'entry_siren',
+      key: 28,
+      name: 'Entry siren',
+      disabledByDefault: false,
+      entityCategory: EntityCategory.None,
+      deviceId: 0,
+      tones: ['Chime', 'Alarm'],
+      supportsDuration: true,
+      supportsVolume: true,
+    },
+    {
+      type: 'text',
+      objectId: 'panel_banner',
+      key: 29,
+      name: 'Panel banner',
+      disabledByDefault: false,
+      entityCategory: EntityCategory.Config,
+      deviceId: 0,
+      minLength: 1,
+      maxLength: 32,
+      pattern: '',
+      mode: TextMode.Text,
+    },
+    {
       type: 'alarm_control_panel',
       objectId: 'house_alarm',
       key: 24,
@@ -282,9 +313,11 @@ function sampleEntities(): EsphomeEntity[] {
 }
 
 describe('ESPHome entity & device mapping', () => {
-  it('maps one device per node with area as suggestedRoom and marks config/diagnostic as More detail', () => {
+  it('maps main device with area as suggestedRoom, omits haDomain on everyday controls, and leaves doorKind/isContact to server', () => {
     const entities = sampleEntities();
-    const device = mapEsphomeDevice(baseInfo(), entities, 'fallback');
+    const devices = mapEsphomeDevices(baseInfo(), entities, 'fallback');
+    expect(devices).toHaveLength(1);
+    const device = devices[0] as (typeof devices)[0];
 
     expect(device.key).toBe('esphome:020000112233');
     expect(device.name).toBe('Hallway panel');
@@ -294,8 +327,8 @@ describe('ESPHome entity & device mapping', () => {
     expect(device.capabilities).toHaveLength(entities.length);
 
     // Falls back to suggestedArea when area submessage is absent.
-    const older = mapEsphomeDevice(baseInfo({ area: null, suggestedArea: 'Kitchen' }), [], 'fallback');
-    expect(older.suggestedRoom).toBe('Kitchen');
+    const [older] = mapEsphomeDevices(baseInfo({ area: null, suggestedArea: 'Kitchen' }), [], 'fallback');
+    expect(older?.suggestedRoom).toBe('Kitchen');
 
     const byKey = new Map(device.capabilities.map((c) => [c.key, c]));
     expect(byKey.get('light:10')).toMatchObject({
@@ -310,14 +343,17 @@ describe('ESPHome entity & device mapping', () => {
         matter: true,
       },
     });
+    expect(byKey.get('light:10')?.meta.haDomain).toBeUndefined();
     expect(byKey.get('switch:11')).toMatchObject({
       kind: 'switch',
       meta: { deviceClass: 'outlet', matter: true },
     });
+    expect(byKey.get('switch:11')?.meta.haDomain).toBeUndefined();
     expect(byKey.get('fan:12')).toMatchObject({
       kind: 'fan',
       meta: { min: 0, max: 100, step: 25, options: ['Auto', 'Boost'], matter: true },
     });
+    expect(byKey.get('fan:12')?.meta.haDomain).toBeUndefined();
     expect(byKey.get('cover:13')).toMatchObject({
       kind: 'cover',
       meta: {
@@ -328,15 +364,19 @@ describe('ESPHome entity & device mapping', () => {
         matter: true,
       },
     });
+    expect(byKey.get('cover:13')?.meta.haDomain).toBeUndefined();
     expect(byKey.get('climate:14')).toMatchObject({
       kind: 'climate',
       meta: { unit: '°C', min: 10, max: 28, step: 0.5, hvacModes: ['off', 'heat', 'cool'], matter: true },
     });
+    expect(byKey.get('climate:14')?.meta.haDomain).toBeUndefined();
     expect(byKey.get('lock:15')).toMatchObject({
       kind: 'lock',
       readOnly: false,
-      meta: { doorKind: 'lock', needsCode: false, matter: true },
+      meta: { needsCode: false, matter: true },
     });
+    expect(byKey.get('lock:15')?.meta.doorKind).toBeUndefined();
+    expect(byKey.get('lock:15')?.meta.haDomain).toBeUndefined();
     expect(byKey.get('valve:16')).toMatchObject({
       kind: 'valve',
       meta: { deviceClass: 'water', supportsPosition: true, supportsStop: true, matter: true },
@@ -346,6 +386,7 @@ describe('ESPHome entity & device mapping', () => {
       readOnly: true,
       meta: { deviceClass: 'temperature', unit: '°C', matter: true },
     });
+    expect(byKey.get('sensor:17')?.meta.haDomain).toBeUndefined();
     expect(byKey.get('sensor:18')).toMatchObject({
       kind: 'energy',
       readOnly: true,
@@ -354,11 +395,18 @@ describe('ESPHome entity & device mapping', () => {
     expect(byKey.get('binary_sensor:19')).toMatchObject({
       kind: 'binary',
       readOnly: true,
-      meta: { deviceClass: 'door', isContact: true, matter: true },
+      meta: { deviceClass: 'door', matter: true },
     });
-    // Config and diagnostic entities go under More detail (`matter: false`).
-    expect(byKey.get('text_sensor:20')?.meta.matter).toBe(false);
+    expect(byKey.get('binary_sensor:19')?.meta.isContact).toBeUndefined();
+    // Text sensor uses haDomain: 'sensor' so the server does not hide it as owner-only.
+    expect(byKey.get('text_sensor:20')).toMatchObject({
+      kind: 'sensor',
+      readOnly: true,
+      meta: { haDomain: 'sensor', matter: false },
+    });
     expect(byKey.get('button:21')?.meta.matter).toBe(false);
+    expect(byKey.get('button:21')?.meta.haDomain).toBeUndefined();
+    // Settings and owner-only entities carry their HA domain so the classifier marks them owner-only.
     expect(byKey.get('number:22')).toMatchObject({
       kind: 'button',
       meta: { haDomain: 'number', min: 5, max: 300, step: 5, unit: 's', matter: false },
@@ -367,15 +415,27 @@ describe('ESPHome entity & device mapping', () => {
       kind: 'button',
       meta: { haDomain: 'select', options: ['Auto', 'Always on', 'Off'], matter: false },
     });
+    expect(byKey.get('siren:28')).toMatchObject({
+      kind: 'switch',
+      readOnly: false,
+      meta: { haDomain: 'siren', options: ['Chime', 'Alarm'], matter: true },
+    });
+    expect(byKey.get('text:29')).toMatchObject({
+      kind: 'button',
+      readOnly: false,
+      meta: { haDomain: 'text', min: 1, max: 32, matter: false },
+    });
     expect(byKey.get('alarm_control_panel:24')).toMatchObject({
       kind: 'alarm',
       readOnly: false,
-      meta: { doorKind: 'alarm', needsCode: false, matter: true },
+      meta: { needsCode: false, matter: true },
     });
+    expect(byKey.get('alarm_control_panel:24')?.meta.doorKind).toBeUndefined();
     expect(byKey.get('media_player:25')).toMatchObject({
       kind: 'media',
       meta: { min: 0, max: 100, step: 1, unit: '%', matter: true },
     });
+    expect(byKey.get('media_player:25')?.meta.haDomain).toBeUndefined();
     expect(byKey.get('event:26')).toMatchObject({
       kind: 'button',
       readOnly: true,
@@ -385,6 +445,114 @@ describe('ESPHome entity & device mapping', () => {
       kind: 'camera',
       readOnly: true,
       meta: { matter: true },
+    });
+
+    // Verify how the server classifier categorises these mapped capabilities.
+    const classify = (capKey: string) => {
+      const cap = byKey.get(capKey);
+      if (!cap) throw new Error(`Missing ${capKey}`);
+      return classifyCapability({
+        kind: cap.kind,
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        entityDeviceClass: cap.meta.deviceClass ?? null,
+        haDomain: cap.meta.haDomain ?? null,
+        name: cap.name,
+        readOnly: cap.readOnly,
+        needsCode: cap.meta.needsCode,
+      });
+    };
+    expect(classify('lock:15')).toMatchObject({ seenWith: 'doors', actedWith: 'doors', doorKind: 'lock' });
+    expect(classify('alarm_control_panel:24')).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'doors',
+      doorKind: 'alarm',
+    });
+    expect(classify('binary_sensor:19')).toMatchObject({ seenWith: 'doors', isContact: true });
+    expect(classify('text_sensor:20')).toMatchObject({ seenWith: 'see', actedWith: 'none' });
+    expect(classify('number:22')).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
+    expect(classify('select:23')).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
+    expect(classify('siren:28')).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
+    expect(classify('text:29')).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
+  });
+
+  it('maps sub-devices (DeviceInfo fields 20 and 21) into separate NativeDevices with their own areas', () => {
+    const info = baseInfo({
+      area: { areaId: 1, name: 'Utility closet' },
+      areas: [
+        { areaId: 1, name: 'Utility closet' },
+        { areaId: 2, name: 'Kitchen' },
+        { areaId: 3, name: 'Garage' },
+      ],
+      devices: [
+        { deviceId: 10, name: 'Kitchen sensor pod', areaId: 2, relation: 1 },
+        { deviceId: 20, name: 'Garage relay', areaId: 3, relation: 1 },
+      ],
+    });
+    const entities: EsphomeEntity[] = [
+      {
+        type: 'sensor',
+        objectId: 'hub_rssi',
+        key: 1,
+        name: 'Hub RSSI',
+        disabledByDefault: false,
+        entityCategory: EntityCategory.Diagnostic,
+        deviceId: 0,
+        unitOfMeasurement: 'dBm',
+        accuracyDecimals: 0,
+        deviceClass: 'signal_strength',
+        stateClass: 1,
+      },
+      {
+        type: 'sensor',
+        objectId: 'kitchen_temp',
+        key: 1,
+        name: 'Temperature',
+        disabledByDefault: false,
+        entityCategory: EntityCategory.None,
+        deviceId: 10,
+        unitOfMeasurement: '°C',
+        accuracyDecimals: 1,
+        deviceClass: 'temperature',
+        stateClass: 1,
+      },
+      {
+        type: 'cover',
+        objectId: 'garage_door',
+        key: 2,
+        name: 'Garage door',
+        disabledByDefault: false,
+        entityCategory: EntityCategory.None,
+        deviceId: 20,
+        assumedState: false,
+        supportsPosition: true,
+        supportsTilt: false,
+        supportsStop: true,
+        deviceClass: 'garage',
+      },
+    ];
+
+    const devices = mapEsphomeDevices(info, entities, 'fallback');
+    expect(devices).toHaveLength(3);
+    expect(devices[0]).toMatchObject({
+      key: 'esphome:020000112233',
+      name: 'Hallway panel',
+      suggestedRoom: 'Utility closet',
+      capabilities: [expect.objectContaining({ key: 'sensor:1' })],
+    });
+    expect(devices[1]).toMatchObject({
+      key: 'esphome:020000112233:dev:10',
+      name: 'Kitchen sensor pod',
+      suggestedRoom: 'Kitchen',
+      capabilities: [expect.objectContaining({ key: 'sensor:10:1' })],
+    });
+    expect(devices[2]).toMatchObject({
+      key: 'esphome:020000112233:dev:20',
+      name: 'Garage relay',
+      suggestedRoom: 'Garage',
+      capabilities: [expect.objectContaining({ key: 'cover:20:2' })],
     });
   });
 
@@ -435,7 +603,6 @@ describe('ESPHome entity & device mapping', () => {
           key: 13,
           deviceId: 0,
           legacyState: 0,
-          hasPosition: true,
           position: 0.4,
           tilt: 0.6,
           currentOperation: CoverOperation.IsOpening,
@@ -453,9 +620,7 @@ describe('ESPHome entity & device mapping', () => {
           deviceId: 0,
           mode: ClimateMode.Heat,
           currentTemperature: 19.600000381469727,
-          hasCurrentTemperature: true,
           targetTemperature: 21,
-          hasTargetTemperature: true,
           action: ClimateAction.Heating,
           missingState: false,
         },
@@ -554,6 +719,123 @@ describe('ESPHome entity & device mapping', () => {
         NOW,
       ),
     ).toMatchObject({ available: true, lastPressedAt: NOW, value: 'double' });
+
+    expect(
+      mapEsphomeState(
+        byType.get(28) as EsphomeEntity,
+        { type: 'siren', key: 28, deviceId: 0, state: true },
+        NOW,
+      ),
+    ).toMatchObject({ available: true, on: true });
+
+    expect(
+      mapEsphomeState(
+        byType.get(29) as EsphomeEntity,
+        { type: 'text', key: 29, deviceId: 0, state: 'Welcome home', missingState: false },
+        NOW,
+      ),
+    ).toMatchObject({ available: true, value: 'Welcome home' });
+  });
+
+  it('decodes proto3 zero-omitted cover position, 0 °C climate, and zero lower bounds faithfully', () => {
+    // Closed garage door at API 1.14: ESPHome omits position=0.0f on the wire (only key is written).
+    const closedCoverPayload = new ProtoWriter().fixed32(1, 13, true).finish();
+    const closedCoverMsg = decodeStateMessage(MSG.CoverStateResponse, closedCoverPayload);
+    expect(closedCoverMsg).toEqual({
+      type: 'cover',
+      key: 13,
+      deviceId: 0,
+      legacyState: 0,
+      position: 0,
+      tilt: 0,
+      currentOperation: 0,
+    });
+    const garageCover: EsphomeEntity = {
+      type: 'cover',
+      objectId: 'garage_door',
+      key: 13,
+      name: 'Garage door',
+      disabledByDefault: false,
+      entityCategory: EntityCategory.None,
+      deviceId: 0,
+      assumedState: false,
+      supportsPosition: false,
+      supportsTilt: false,
+      supportsStop: true,
+      deviceClass: 'garage',
+    };
+    expect(closedCoverMsg).not.toBeNull();
+    if (!closedCoverMsg) return;
+    expect(mapEsphomeState(garageCover, closedCoverMsg, NOW, { major: 1, minor: 14 })).toMatchObject({
+      available: true,
+      coverState: 'closed',
+    });
+    // Only API < 1.1 falls back to legacy_state (where 0 = open, 1 = closed).
+    expect(mapEsphomeState(garageCover, closedCoverMsg, NOW, { major: 1, minor: 0 })).toMatchObject({
+      available: true,
+      coverState: 'open',
+    });
+    const legacyClosedPayload = new ProtoWriter().fixed32(1, 13, true).uint32(2, 1).finish();
+    const legacyClosedMsg = decodeStateMessage(MSG.CoverStateResponse, legacyClosedPayload);
+    expect(legacyClosedMsg).not.toBeNull();
+    if (!legacyClosedMsg) return;
+    expect(mapEsphomeState(garageCover, legacyClosedMsg, NOW, { major: 1, minor: 0 })).toMatchObject({
+      available: true,
+      coverState: 'closed',
+    });
+
+    // Climate at 0 °C: ESPHome omits current_temperature=0.0f and target_temperature=0.0f on the wire.
+    const climateZeroEntity = decodeListEntityMessage(
+      MSG.ListEntitiesClimateResponse,
+      new ProtoWriter()
+        .fixed32(2, 14, true)
+        .string(3, 'Cold room')
+        .bool(5, true)
+        .packedVarints(7, [ClimateMode.Off, ClimateMode.Cool])
+        // visual_min_temperature = 0 omitted; visual_max_temperature = 10 present
+        .float(9, 10)
+        .float(10, 0.5)
+        .uint32(27, ClimateFeature.SupportsCurrentTemperature)
+        .finish(),
+    ) as Extract<EsphomeEntity, { type: 'climate' }>;
+    const [coldDev] = mapEsphomeDevices(baseInfo(), [climateZeroEntity], 'cold');
+    expect(coldDev?.capabilities[0]?.meta).toMatchObject({ min: 0, max: 10, step: 0.5 });
+
+    const climateZeroStatePayload = new ProtoWriter()
+      .fixed32(1, 14, true)
+      .uint32(2, ClimateMode.Cool)
+      .finish();
+    const climateZeroMsg = decodeStateMessage(MSG.ClimateStateResponse, climateZeroStatePayload);
+    expect(climateZeroMsg).not.toBeNull();
+    if (!climateZeroMsg) return;
+    expect(mapEsphomeState(climateZeroEntity, climateZeroMsg, NOW)).toMatchObject({
+      available: true,
+      hvacMode: 'cool',
+      temperature: 0,
+      targetTemp: 0,
+    });
+    expect(planEsphomeAction(climateZeroEntity, null, { kind: 'set_temperature', temperature: 0 }).ok).toBe(
+      true,
+    );
+    expect(planEsphomeAction(climateZeroEntity, null, { kind: 'set_temperature', temperature: -1 })).toEqual({
+      ok: false,
+      errorCode: 'out_of_range',
+      detail: null,
+    });
+
+    // Number with min_value = 0 (omitted on wire) and max_value = 100.
+    const numberZeroEntity = decodeListEntityMessage(
+      MSG.ListEntitiesNumberResponse,
+      new ProtoWriter().fixed32(2, 22, true).string(3, 'Brightness limit').float(7, 100).float(8, 1).finish(),
+    ) as Extract<EsphomeEntity, { type: 'number' }>;
+    const [numDev] = mapEsphomeDevices(baseInfo(), [numberZeroEntity], 'num');
+    expect(numDev?.capabilities[0]?.meta).toMatchObject({ min: 0, max: 100, step: 1 });
+    expect(planEsphomeAction(numberZeroEntity, null, { kind: 'set_value', value: 0 }).ok).toBe(true);
+    expect(planEsphomeAction(numberZeroEntity, null, { kind: 'set_value', value: -1 })).toEqual({
+      ok: false,
+      errorCode: 'out_of_range',
+      detail: null,
+    });
   });
 
   it('plans commands and rejects invalid ranges, read-only entities, and code-protected doors', () => {
@@ -629,6 +911,32 @@ describe('ESPHome entity & device mapping', () => {
       planEsphomeAction(byKey.get(25) as EsphomeEntity, null, { kind: 'set_value', value: 120 }),
     ).toEqual({ ok: false, errorCode: 'out_of_range', detail: null });
 
+    // Siren turn_on / toggle / tone and Text min/max length validation.
+    expect(planEsphomeAction(byKey.get(28) as EsphomeEntity, null, { kind: 'turn_on' }).ok).toBe(true);
+    expect(
+      planEsphomeAction(
+        byKey.get(28) as EsphomeEntity,
+        { available: true, stale: false, lastChanged: NOW, on: true },
+        { kind: 'toggle' },
+      ).ok,
+    ).toBe(true);
+    expect(
+      planEsphomeAction(byKey.get(28) as EsphomeEntity, null, { kind: 'set_value', value: 'Alarm' }).ok,
+    ).toBe(true);
+    expect(
+      planEsphomeAction(byKey.get(28) as EsphomeEntity, null, { kind: 'set_value', value: 'UnknownTone' }),
+    ).toEqual({ ok: false, errorCode: 'unsupported', detail: null });
+
+    expect(
+      planEsphomeAction(byKey.get(29) as EsphomeEntity, null, { kind: 'set_value', value: 'Hi' }).ok,
+    ).toBe(true);
+    expect(planEsphomeAction(byKey.get(29) as EsphomeEntity, null, { kind: 'set_value', value: '' })).toEqual(
+      { ok: false, errorCode: 'out_of_range', detail: null },
+    );
+    expect(
+      planEsphomeAction(byKey.get(29) as EsphomeEntity, null, { kind: 'set_value', value: 'x'.repeat(40) }),
+    ).toEqual({ ok: false, errorCode: 'out_of_range', detail: null });
+
     // Image content-type sniffing.
     expect(detectImageContentType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
     expect(detectImageContentType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(
@@ -697,8 +1005,8 @@ describe('ESPHome entity & device mapping', () => {
       featureFlags: ClimateFeature.SupportsCurrentTemperature,
       temperatureUnit: TemperatureUnit.Fahrenheit,
     };
-    const dev = mapEsphomeDevice(baseInfo(), [fClimate], 'den', 8);
-    expect(dev.capabilities[0]?.meta.unit).toBe('°F');
+    const [dev] = mapEsphomeDevices(baseInfo(), [fClimate], 'den', { major: 1, minor: 8 });
+    expect(dev?.capabilities[0]?.meta.unit).toBe('°F');
     const cState = mapEsphomeState(
       fClimate,
       {
@@ -707,9 +1015,7 @@ describe('ESPHome entity & device mapping', () => {
         deviceId: 0,
         mode: ClimateMode.Heat,
         currentTemperature: Number.NaN,
-        hasCurrentTemperature: true,
         targetTemperature: 70,
-        hasTargetTemperature: true,
         action: ClimateAction.Idle,
         missingState: false,
       },
@@ -733,8 +1039,12 @@ describe('ESPHome entity & device mapping', () => {
       supportsStop: false,
       deviceClass: 'garage',
     };
-    expect(planEsphomeAction(legacyCover, null, { kind: 'door', command: 'stop' }, 8).ok).toBe(true);
-    expect(planEsphomeAction(legacyCover, null, { kind: 'door', command: 'stop' }, 14).ok).toBe(false);
+    expect(
+      planEsphomeAction(legacyCover, null, { kind: 'door', command: 'stop' }, { major: 1, minor: 8 }).ok,
+    ).toBe(true);
+    expect(
+      planEsphomeAction(legacyCover, null, { kind: 'door', command: 'stop' }, { major: 1, minor: 14 }).ok,
+    ).toBe(false);
 
     // Legacy media player with featureFlags === 0 honours supportsPause and base volume control.
     const legacyMedia: EsphomeEntity = {

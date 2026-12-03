@@ -5,8 +5,8 @@ import { z } from 'zod';
 import type { IntegrationContext, SetupResult } from '../integration.js';
 import { EsphomeSession } from './client.js';
 import { normalizeMac } from './mapping.js';
-import { isValidNoisePsk } from './noise.js';
-import { type EsphomeDialer, EsphomeError, nodeNetDialer, probeNoiseServerHello } from './transport.js';
+import { isValidNoisePsk, ZERO_NOISE_PSK } from './noise.js';
+import { type EsphomeDialer, EsphomeError, nodeNetDialer } from './transport.js';
 
 export const ESPHOME_DEFAULT_PORT = 6053;
 export const ESPHOME_MDNS_SERVICE = '_esphomelib._tcp';
@@ -16,7 +16,7 @@ const SETUP_REQUEST_TIMEOUT_MS = 6_000;
 
 export const EsphomeConfig = z.object({
   host: z.string().min(1).max(255),
-  port: z.number().int().min(1).max(65535).default(ESPHOME_DEFAULT_PORT),
+  port: z.literal(ESPHOME_DEFAULT_PORT).default(ESPHOME_DEFAULT_PORT),
   encryptionKey: z.string().min(1).max(128).nullable().default(null),
   password: z.string().max(255).nullable().default(null),
   mac: z.string().min(1).max(64),
@@ -31,7 +31,6 @@ export const ESPHOME_TEXT_KEYS = [
   'esphome.connect',
   'esphome.connect.host',
   'esphome.connect.host_hint',
-  'esphome.connect.port',
   'esphome.connect.encryption_key',
   'esphome.connect.encryption_key_hint',
   'esphome.encryption_key',
@@ -45,21 +44,27 @@ export const ESPHOME_TEXT_KEYS = [
 interface SetupState {
   phase: 'connect' | 'encryption_key' | 'password';
   host: string | null;
-  port: number;
+  port: typeof ESPHOME_DEFAULT_PORT;
   foundKey: string | null;
   foundName: string | null;
   encryptionKey: string | null;
 }
 
-const mDnsEncryptedHints = new Map<string, boolean>();
+type MdnsNoiseHint = 'encrypted' | 'zero_psk';
+
+const mDnsNoiseHints = new Map<string, MdnsNoiseHint>();
 const MAX_HINTS = 256;
 
-function rememberEncryptedHint(key: string, encrypted: boolean): void {
-  if (mDnsEncryptedHints.size >= MAX_HINTS && !mDnsEncryptedHints.has(key)) {
-    const first = mDnsEncryptedHints.keys().next().value;
-    if (first !== undefined) mDnsEncryptedHints.delete(first);
+function rememberNoiseHint(key: string, hint: MdnsNoiseHint | null): void {
+  if (hint === null) {
+    mDnsNoiseHints.delete(key);
+    return;
   }
-  mDnsEncryptedHints.set(key, encrypted);
+  if (mDnsNoiseHints.size >= MAX_HINTS && !mDnsNoiseHints.has(key)) {
+    const first = mDnsNoiseHints.keys().next().value;
+    if (first !== undefined) mDnsNoiseHints.delete(first);
+  }
+  mDnsNoiseHints.set(key, hint);
 }
 
 function readTxt(txt: Record<string, string>, wanted: string): string {
@@ -94,11 +99,12 @@ export async function discoverEsphome(ctx: IntegrationContext): Promise<HouseNat
   const byKey = new Map<string, HouseNativeFound>();
 
   for (const svc of services) {
+    if (svc.port > 0 && svc.port !== ESPHOME_DEFAULT_PORT) continue;
     const rawMac = readTxt(svc.txt, 'mac');
     const normMac = normalizeMac(rawMac);
     const instanceName = cleanInstanceName(svc.name);
     const host = pickPreferredAddress(svc.addresses, svc.host);
-    const port = svc.port > 0 && svc.port <= 65535 ? svc.port : ESPHOME_DEFAULT_PORT;
+    const port = ESPHOME_DEFAULT_PORT;
     const key = normMac || instanceName.toLowerCase() || (host ? host.toLowerCase() : '');
     if (!key) continue;
 
@@ -106,10 +112,13 @@ export async function discoverEsphome(ctx: IntegrationContext): Promise<HouseNat
     const board = readTxt(svc.txt, 'board');
     const project = readTxt(svc.txt, 'project_name');
     const platform = readTxt(svc.txt, 'platform');
+    const provisioning = readTxt(svc.txt, 'api_provisioning').toLowerCase();
     const encrypted = readTxt(svc.txt, 'api_encryption').length > 0;
+    const noiseHint: MdnsNoiseHint | null =
+      provisioning === 'zero-psk' ? 'zero_psk' : encrypted ? 'encrypted' : null;
 
-    rememberEncryptedHint(key, encrypted);
-    if (host) rememberEncryptedHint(`${host}:${port}`, encrypted);
+    rememberNoiseHint(key, noiseHint);
+    if (host) rememberNoiseHint(`${host}:${port}`, noiseHint);
 
     if (byKey.has(key)) continue;
     byKey.set(key, {
@@ -128,31 +137,32 @@ export async function discoverEsphome(ctx: IntegrationContext): Promise<HouseNat
 
 export function parseHostPort(
   rawHost: string,
-  defaultPort = ESPHOME_DEFAULT_PORT,
-): { host: string; port: number } | null {
+  defaultPort: number = ESPHOME_DEFAULT_PORT,
+): { host: string; port: typeof ESPHOME_DEFAULT_PORT } | null {
+  if (defaultPort !== ESPHOME_DEFAULT_PORT) return null;
   const trimmed = rawHost.trim();
   if (!trimmed) return null;
-  // Bracketed IPv6 with optional port: `[2001:db8::1]:6053`
+  // Bracketed IPv6 with optional `:6053`: `[2001:db8::1]:6053`
   const bracketed = /^\[([^\]]+)\](?::(\d+))?$/.exec(trimmed);
   if (bracketed) {
     const h = bracketed[1]?.trim() ?? '';
-    const p = bracketed[2] ? Number(bracketed[2]) : defaultPort;
-    if (!h || !Number.isInteger(p) || p < 1 || p > 65535) return null;
-    return { host: h, port: p };
+    const p = bracketed[2] ? Number(bracketed[2]) : ESPHOME_DEFAULT_PORT;
+    if (!h || p !== ESPHOME_DEFAULT_PORT) return null;
+    return { host: h, port: ESPHOME_DEFAULT_PORT };
   }
-  // Hostname or IPv4 with optional `:port` (ignore bare IPv6 with multiple colons).
+  // Hostname or IPv4 with optional `:6053` (ignore bare IPv6 with multiple colons).
   const firstColon = trimmed.indexOf(':');
   const lastColon = trimmed.lastIndexOf(':');
   if (firstColon > 0 && firstColon === lastColon) {
     const h = trimmed.slice(0, firstColon).trim();
     const p = Number(trimmed.slice(firstColon + 1));
-    if (!h || !Number.isInteger(p) || p < 1 || p > 65535) return null;
-    return { host: h, port: p };
+    if (!h || p !== ESPHOME_DEFAULT_PORT) return null;
+    return { host: h, port: ESPHOME_DEFAULT_PORT };
   }
-  return { host: trimmed, port: defaultPort };
+  return { host: trimmed, port: ESPHOME_DEFAULT_PORT };
 }
 
-function connectStep(host?: string | null, port = ESPHOME_DEFAULT_PORT): HouseSetupStep {
+function connectStep(host?: string | null): HouseSetupStep {
   return {
     kind: 'form',
     stepKey: 'esphome.connect',
@@ -164,13 +174,6 @@ function connectStep(host?: string | null, port = ESPHOME_DEFAULT_PORT): HouseSe
         hintKey: 'esphome.connect.host_hint',
         optional: false,
         ...(host ? { value: host } : {}),
-      },
-      {
-        key: 'port',
-        kind: 'number',
-        labelKey: 'esphome.connect.port',
-        optional: true,
-        value: port,
       },
       {
         key: 'encryptionKey',
@@ -219,11 +222,12 @@ async function tryVerifyConnection(
   ctx: IntegrationContext,
   state: SetupState,
   host: string,
-  port: number,
   encryptionKey: string | null,
   password: string | null,
   dialer: EsphomeDialer,
+  options: { isZeroPskProbe?: boolean; fallbackToPlaintext?: boolean } = {},
 ): Promise<SetupResult<EsphomeConfig>> {
+  const port = ESPHOME_DEFAULT_PORT;
   if (encryptionKey !== null && !isValidNoisePsk(encryptionKey)) {
     const nextState: SetupState = { ...state, phase: 'encryption_key', host, port, encryptionKey: null };
     return {
@@ -252,9 +256,9 @@ async function tryVerifyConnection(
     await session.disconnect();
     session = null;
 
-    // Older firmware can return DeviceInfo before auth with `uses_password = true`.
-    if (info.usesPassword && password === null && encryptionKey === null) {
-      const nextState: SetupState = { ...state, phase: 'password', host, port, encryptionKey: null };
+    // Older firmware (API < 1.14) can return DeviceInfo before auth with `uses_password = true`.
+    if (info.usesPassword && password === null) {
+      const nextState: SetupState = { ...state, phase: 'password', host, port, encryptionKey };
       return { kind: 'step', step: passwordStep(), state: nextState };
     }
 
@@ -281,9 +285,28 @@ async function tryVerifyConnection(
         ? err
         : new EsphomeError('not_reached', err instanceof Error ? err.message : String(err));
 
-    if (esphomeErr.code === 'encryption_required') {
-      const nextState: SetupState = { ...state, phase: 'encryption_key', host, port, encryptionKey: null };
-      return { kind: 'step', step: encryptionKeyStep(), state: nextState };
+    // When probing zero-key Noise before asking for a key: a MAC failure means the node expects a real key,
+    // while a plaintext reply lets a stale mDNS hint fall back to plaintext.
+    if (options.isZeroPskProbe) {
+      if (esphomeErr.code === 'wrong_key') {
+        const nextState: SetupState = { ...state, phase: 'encryption_key', host, port, encryptionKey: null };
+        return { kind: 'step', step: encryptionKeyStep(), state: nextState };
+      }
+      if (options.fallbackToPlaintext && esphomeErr.code === 'protocol_error') {
+        return tryVerifyConnection(ctx, state, host, null, null, dialer);
+      }
+    }
+
+    // Plaintext probe hit a Noise-only node (explicit `0x01` reply or immediate close):
+    // try the well-known all-zeros Noise PSK first before asking the person for an encryption key.
+    if (
+      encryptionKey === null &&
+      password === null &&
+      (esphomeErr.code === 'encryption_required' || esphomeErr.code === 'closed')
+    ) {
+      return tryVerifyConnection(ctx, state, host, ZERO_NOISE_PSK, null, dialer, {
+        isZeroPskProbe: true,
+      });
     }
 
     if (esphomeErr.code === 'wrong_key') {
@@ -294,6 +317,22 @@ async function tryVerifyConnection(
         detail: esphomeErr.detail,
         step: encryptionKeyStep(),
         state: nextState,
+      };
+    }
+
+    if (esphomeErr.code === 'refused') {
+      const retryStep =
+        state.phase === 'encryption_key'
+          ? encryptionKeyStep()
+          : state.phase === 'password'
+            ? passwordStep()
+            : connectStep(host);
+      return {
+        kind: 'error',
+        errorCode: 'refused',
+        detail: esphomeErr.detail ?? esphomeErr.message.slice(0, 300),
+        step: retryStep,
+        state: { ...state, host, port },
       };
     }
 
@@ -311,37 +350,13 @@ async function tryVerifyConnection(
       };
     }
 
-    // Some older encrypted-only ESPHome builds close plaintext probes immediately without a reject frame.
-    if (encryptionKey === null && password === null && esphomeErr.code === 'closed') {
-      const hello = await probeNoiseServerHello(
-        host,
-        port,
-        SETUP_CONNECT_TIMEOUT_MS,
-        ctx.signal,
-        dialer,
-        (fn, ms) => ctx.setTimeout(fn, ms),
-      ).catch(() => null);
-      if (hello) {
-        const nextState: SetupState = {
-          ...state,
-          phase: 'encryption_key',
-          host,
-          port,
-          foundName: state.foundName ?? hello.serverName,
-          foundKey: state.foundKey ?? (hello.serverMac ? normalizeMac(hello.serverMac) : null),
-          encryptionKey: null,
-        };
-        return { kind: 'step', step: encryptionKeyStep(), state: nextState };
-      }
-    }
-
     if (esphomeErr.code === 'timeout') {
       const retryStep =
         state.phase === 'encryption_key'
           ? encryptionKeyStep()
           : state.phase === 'password'
             ? passwordStep()
-            : connectStep(host, port);
+            : connectStep(host);
       return {
         kind: 'error',
         errorCode: 'timed_out',
@@ -356,7 +371,7 @@ async function tryVerifyConnection(
         kind: 'error',
         errorCode: 'not_found',
         detail: esphomeErr.detail ?? esphomeErr.message.slice(0, 300),
-        step: connectStep(host, port),
+        step: connectStep(host),
         state: { ...state, phase: 'connect', host, port, encryptionKey: null },
       };
     }
@@ -366,7 +381,7 @@ async function tryVerifyConnection(
         ? encryptionKeyStep()
         : state.phase === 'password'
           ? passwordStep()
-          : connectStep(host, port);
+          : connectStep(host);
     return {
       kind: 'error',
       errorCode: 'not_reached',
@@ -389,12 +404,12 @@ export async function beginEsphomeSetup(
     const state: SetupState = {
       phase: 'connect',
       host: null,
-      port: defaultPort,
+      port: ESPHOME_DEFAULT_PORT,
       foundKey: from.found?.key ?? null,
       foundName: from.found?.name ?? null,
       encryptionKey: null,
     };
-    return { kind: 'step', step: connectStep(null, defaultPort), state };
+    return { kind: 'step', step: connectStep(null), state };
   }
 
   const parsed = parseHostPort(rawHost, defaultPort);
@@ -402,7 +417,7 @@ export async function beginEsphomeSetup(
     const state: SetupState = {
       phase: 'connect',
       host: null,
-      port: defaultPort,
+      port: ESPHOME_DEFAULT_PORT,
       foundKey: from.found?.key ?? null,
       foundName: from.found?.name ?? null,
       encryptionKey: null,
@@ -411,7 +426,7 @@ export async function beginEsphomeSetup(
       kind: 'error',
       errorCode: 'not_found',
       detail: null,
-      step: connectStep(rawHost, defaultPort),
+      step: connectStep(rawHost),
       state,
     };
   }
@@ -425,43 +440,19 @@ export async function beginEsphomeSetup(
     encryptionKey: null,
   };
 
-  // When mDNS already told us the device uses Noise encryption, confirm it answers Noise directly.
-  const hintedEncrypted =
-    (from.found?.key ? mDnsEncryptedHints.get(from.found.key) : undefined) ??
-    mDnsEncryptedHints.get(`${parsed.host}:${parsed.port}`);
-  if (hintedEncrypted) {
-    try {
-      const hello = await probeNoiseServerHello(
-        parsed.host,
-        parsed.port,
-        SETUP_CONNECT_TIMEOUT_MS,
-        ctx.signal,
-        dialer,
-        (fn, ms) => ctx.setTimeout(fn, ms),
-      );
-      if (hello) {
-        return {
-          kind: 'step',
-          step: encryptionKeyStep(),
-          state: { ...state, phase: 'encryption_key' },
-        };
-      }
-    } catch (err) {
-      const esphomeErr =
-        err instanceof EsphomeError
-          ? err
-          : new EsphomeError('not_reached', err instanceof Error ? err.message : String(err));
-      return {
-        kind: 'error',
-        errorCode: esphomeErr.code === 'timeout' ? 'timed_out' : 'not_reached',
-        detail: esphomeErr.detail,
-        step: connectStep(parsed.host, parsed.port),
-        state,
-      };
-    }
+  // When mDNS advertised Noise (`api_provisioning=zero-psk` or `api_encryption`), try zero-key Noise first:
+  // unprovisioned nodes complete without a prompt, while keyed nodes reject with a MAC failure and prompt for the key.
+  const noiseHint =
+    (from.found?.key ? mDnsNoiseHints.get(from.found.key) : undefined) ??
+    mDnsNoiseHints.get(`${parsed.host}:${parsed.port}`);
+  if (noiseHint) {
+    return tryVerifyConnection(ctx, state, parsed.host, ZERO_NOISE_PSK, null, dialer, {
+      isZeroPskProbe: true,
+      fallbackToPlaintext: true,
+    });
   }
 
-  return tryVerifyConnection(ctx, state, parsed.host, parsed.port, null, null, dialer);
+  return tryVerifyConnection(ctx, state, parsed.host, null, null, dialer);
 }
 
 export async function continueEsphomeSetup(
@@ -485,24 +476,26 @@ export async function continueEsphomeSetup(
 
   if (state.phase === 'connect') {
     const rawHost = typeof answer.values.host === 'string' ? answer.values.host.trim() : '';
-    const portInput =
-      typeof answer.values.port === 'number' && Number.isInteger(answer.values.port)
-        ? answer.values.port
-        : state.port || ESPHOME_DEFAULT_PORT;
-    const parsed = parseHostPort(rawHost, portInput);
+    const parsed = parseHostPort(rawHost, ESPHOME_DEFAULT_PORT);
     if (!parsed) {
       return {
         kind: 'error',
         errorCode: 'not_found',
         detail: null,
-        step: connectStep(rawHost, portInput),
+        step: connectStep(rawHost),
         state,
       };
     }
     const rawKey = typeof answer.values.encryptionKey === 'string' ? answer.values.encryptionKey.trim() : '';
     const key = rawKey.length > 0 ? rawKey : null;
     const nextState: SetupState = { ...state, host: parsed.host, port: parsed.port };
-    return tryVerifyConnection(ctx, nextState, parsed.host, parsed.port, key, null, dialer);
+    if (key === null && mDnsNoiseHints.get(`${parsed.host}:${parsed.port}`)) {
+      return tryVerifyConnection(ctx, nextState, parsed.host, ZERO_NOISE_PSK, null, dialer, {
+        isZeroPskProbe: true,
+        fallbackToPlaintext: true,
+      });
+    }
+    return tryVerifyConnection(ctx, nextState, parsed.host, key, null, dialer);
   }
 
   if (state.phase === 'encryption_key') {
@@ -525,7 +518,7 @@ export async function continueEsphomeSetup(
         state,
       };
     }
-    return tryVerifyConnection(ctx, state, state.host, state.port, key, null, dialer);
+    return tryVerifyConnection(ctx, state, state.host, key, null, dialer);
   }
 
   // Legacy API password phase.
@@ -539,5 +532,5 @@ export async function continueEsphomeSetup(
     };
   }
   const password = typeof answer.values.password === 'string' ? answer.values.password : '';
-  return tryVerifyConnection(ctx, state, state.host, state.port, state.encryptionKey, password, dialer);
+  return tryVerifyConnection(ctx, state, state.host, state.encryptionKey, password, dialer);
 }

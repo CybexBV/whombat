@@ -14,6 +14,7 @@ export type EsphomeErrorCode =
   | 'encryption_required'
   | 'wrong_key'
   | 'wrong_password'
+  | 'refused'
   | 'not_reached'
   | 'timeout'
   | 'protocol_error'
@@ -299,23 +300,37 @@ export function parseNoiseServerHello(body: Uint8Array): NoiseServerHello {
   return { protocol, serverName, serverMac };
 }
 
+function normalizeMacHex(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^0-9a-f]/g, '');
+}
+
 /** Noise_NNpsk0_25519_ChaChaPoly_SHA256 ESPHome framer with streaming handshake & transport decryption. */
 export class NoiseFramer implements EsphomeFramer {
   private buffer: Uint8Array = new Uint8Array(0);
   private state: 'init' | 'hello' | 'handshake' | 'ready' = 'init';
   private readonly initiator: NoiseInitiator;
   private readonly expectedServerName: string | null;
+  private readonly expectedMac: string | null;
   private ciphers: NoiseSessionCiphers | null = null;
   serverName: string | null = null;
   serverMac: string | null = null;
 
-  constructor(encryptionKeyBase64: string, expectedServerName: string | null = null) {
+  constructor(
+    encryptionKeyBase64: string,
+    expectedServerName: string | null = null,
+    expectedMac: string | null = null,
+  ) {
     const psk = decodeNoisePsk(encryptionKeyBase64);
     if (!psk) {
       throw new EsphomeError('wrong_key', 'Encryption key must be a 32-byte base64 string');
     }
     this.initiator = new NoiseInitiator(psk, ESPHOME_NOISE_PROLOGUE);
     this.expectedServerName = expectedServerName;
+    const normMac = expectedMac ? normalizeMacHex(expectedMac) : '';
+    this.expectedMac = normMac.length === 12 ? normMac : null;
   }
 
   get ready(): boolean {
@@ -358,6 +373,15 @@ export class NoiseFramer implements EsphomeFramer {
         const hello = parseNoiseServerHello(body);
         this.serverName = hello.serverName;
         this.serverMac = hello.serverMac;
+        if (this.expectedMac && hello.serverMac) {
+          const actualMac = normalizeMacHex(hello.serverMac);
+          if (actualMac && actualMac !== this.expectedMac) {
+            throw new EsphomeError(
+              'server_mismatch',
+              `Expected node MAC ${this.expectedMac} but reached ${actualMac}`,
+            );
+          }
+        }
         if (this.expectedServerName && hello.serverName && hello.serverName !== this.expectedServerName) {
           throw new EsphomeError(
             'server_mismatch',
@@ -372,20 +396,25 @@ export class NoiseFramer implements EsphomeFramer {
         this.state = 'handshake';
       } else if (this.state === 'handshake') {
         if (body.length < 1) {
-          throw new EsphomeError('wrong_key', 'Empty Noise handshake reply');
+          throw new EsphomeError('refused', 'Empty Noise handshake reply', null);
         }
         const status = body[0] as number;
         const rest = body.subarray(1);
         if (status !== 0x00) {
           const reason = textDecoder.decode(rest).trim() || null;
-          throw new EsphomeError('wrong_key', reason ?? 'Noise handshake rejected by device', reason);
+          if (reason?.toLowerCase() === 'handshake mac failure') {
+            throw new EsphomeError('wrong_key', reason, reason);
+          }
+          throw new EsphomeError('refused', reason ?? 'Noise handshake refused by device', reason);
         }
         try {
           this.initiator.readMessage2(rest);
           this.ciphers = this.initiator.split();
         } catch (err) {
           const detail = err instanceof NoiseError ? err.message : null;
-          throw new EsphomeError('wrong_key', 'Noise handshake verification failed', detail);
+          const code =
+            err instanceof NoiseError && err.reason === 'mac_failure' ? 'wrong_key' : 'protocol_error';
+          throw new EsphomeError(code, 'Noise handshake verification failed', detail);
         }
         this.state = 'ready';
         becameReady = true;

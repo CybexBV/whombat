@@ -16,7 +16,9 @@ import {
   type NumberEntity,
   type SelectEntity,
   type SensorEntity,
+  type SirenEntity,
   type SwitchEntity,
+  type TextEntity,
   type TextSensorEntity,
   type ValveEntity,
 } from './messages.js';
@@ -50,6 +52,8 @@ export function decodeListEntityMessage(messageId: number, buf: Uint8Array): Esp
       return decodeListNumber(buf);
     case MSG.ListEntitiesSelectResponse:
       return decodeListSelect(buf);
+    case MSG.ListEntitiesSirenResponse:
+      return decodeListSiren(buf);
     case MSG.ListEntitiesLockResponse:
       return decodeListLock(buf);
     case MSG.ListEntitiesButtonResponse:
@@ -58,6 +62,8 @@ export function decodeListEntityMessage(messageId: number, buf: Uint8Array): Esp
       return decodeListMediaPlayer(buf);
     case MSG.ListEntitiesAlarmControlPanelResponse:
       return decodeListAlarmControlPanel(buf);
+    case MSG.ListEntitiesTextResponse:
+      return decodeListText(buf);
     case MSG.ListEntitiesEventResponse:
       return decodeListEvent(buf);
     case MSG.ListEntitiesValveResponse:
@@ -490,9 +496,9 @@ function decodeListClimate(buf: Uint8Array): ClimateEntity {
     supportsTwoPointTargetTemperature: false,
     supportsAction: false,
     supportedModes: [],
-    visualMinTemperature: null,
-    visualMaxTemperature: null,
-    visualTargetTemperatureStep: null,
+    visualMinTemperature: 0,
+    visualMaxTemperature: 0,
+    visualTargetTemperatureStep: 0,
     disabledByDefault: false,
     entityCategory: 0,
     deviceId: 0,
@@ -560,8 +566,8 @@ function decodeListNumber(buf: Uint8Array): NumberEntity {
     objectId: '',
     key: 0,
     name: '',
-    minValue: Number.NaN,
-    maxValue: Number.NaN,
+    minValue: 0,
+    maxValue: 0,
     step: 0,
     disabledByDefault: false,
     entityCategory: 0,
@@ -644,6 +650,110 @@ function decodeListSelect(buf: Uint8Array): SelectEntity {
         out.entityCategory = r.readUint32();
         break;
       case 9:
+        out.deviceId = r.readUint32();
+        break;
+      default:
+        r.skip(tag.wireType);
+    }
+  }
+  return out;
+}
+
+function decodeListSiren(buf: Uint8Array): SirenEntity {
+  const r = new ProtoReader(buf);
+  const out: SirenEntity = {
+    type: 'siren',
+    objectId: '',
+    key: 0,
+    name: '',
+    tones: [],
+    supportsDuration: false,
+    supportsVolume: false,
+    disabledByDefault: false,
+    entityCategory: 0,
+    deviceId: 0,
+  };
+  for (let tag = r.readTag(); tag; tag = r.readTag()) {
+    switch (tag.field) {
+      case 1:
+        out.objectId = r.readString();
+        break;
+      case 2:
+        out.key = r.readFixed32();
+        break;
+      case 3:
+        out.name = r.readString();
+        break;
+      case 6:
+        out.disabledByDefault = r.readBool();
+        break;
+      case 7:
+        out.tones.push(r.readString());
+        break;
+      case 8:
+        out.supportsDuration = r.readBool();
+        break;
+      case 9:
+        out.supportsVolume = r.readBool();
+        break;
+      case 10:
+        out.entityCategory = r.readUint32();
+        break;
+      case 11:
+        out.deviceId = r.readUint32();
+        break;
+      default:
+        r.skip(tag.wireType);
+    }
+  }
+  return out;
+}
+
+function decodeListText(buf: Uint8Array): TextEntity {
+  const r = new ProtoReader(buf);
+  const out: TextEntity = {
+    type: 'text',
+    objectId: '',
+    key: 0,
+    name: '',
+    disabledByDefault: false,
+    entityCategory: 0,
+    minLength: 0,
+    maxLength: 0,
+    pattern: '',
+    mode: 0,
+    deviceId: 0,
+  };
+  for (let tag = r.readTag(); tag; tag = r.readTag()) {
+    switch (tag.field) {
+      case 1:
+        out.objectId = r.readString();
+        break;
+      case 2:
+        out.key = r.readFixed32();
+        break;
+      case 3:
+        out.name = r.readString();
+        break;
+      case 6:
+        out.disabledByDefault = r.readBool();
+        break;
+      case 7:
+        out.entityCategory = r.readUint32();
+        break;
+      case 8:
+        out.minLength = r.readUint32();
+        break;
+      case 9:
+        out.maxLength = r.readUint32();
+        break;
+      case 10:
+        out.pattern = r.readString();
+        break;
+      case 11:
+        out.mode = r.readUint32();
+        break;
+      case 12:
         out.deviceId = r.readUint32();
         break;
       default:

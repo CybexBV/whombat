@@ -36,6 +36,7 @@ export interface EsphomeSessionOptions {
   encryptionKey: string | null;
   password: string | null;
   expectedServerName?: string | null;
+  expectedMac?: string | null;
   clientInfo?: string;
   connectTimeoutMs?: number;
   requestTimeoutMs?: number;
@@ -51,8 +52,10 @@ export interface EsphomeSessionCallbacks {
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 8_000;
-const DEFAULT_KEEPALIVE_MS = 20_000;
-const PING_TIMEOUT_MS = 8_000;
+const DEFAULT_KEEPALIVE_INTERVAL_MS = 20_000;
+const DEFAULT_KEEPALIVE_TIMEOUT_MS = 90_000;
+const SERVER_KEEPALIVE_TIMEOUT_RATIO = 1.5;
+const SERVER_KEEPALIVE_TIMEOUT_MAX_MS = 300_000;
 const MAX_CAMERA_IMAGE_BYTES = 4 * 1024 * 1024;
 const EMPTY_PAYLOAD = new Uint8Array(0);
 
@@ -82,7 +85,6 @@ export class EsphomeSession {
   private closeError: EsphomeError | null = null;
   private handshakeReadyWaiter: PendingWaiter<void> | null = null;
   private helloWaiter: PendingWaiter<HelloResponseMsg> | null = null;
-  private authWaiter: PendingWaiter<boolean> | null = null;
   private deviceInfoWaiter: PendingWaiter<DeviceInfoResponseMsg> | null = null;
   private listEntitiesWaiter: {
     entities: EsphomeEntity[];
@@ -96,7 +98,7 @@ export class EsphomeSession {
 
   apiVersionMajor = 1;
   apiVersionMinor = 0;
-  keepaliveIntervalSec = 60;
+  keepaliveIntervalSec = 0;
   serverInfo = '';
   serverName = '';
 
@@ -143,7 +145,7 @@ export class EsphomeSession {
 
     // Validate key format before opening a TCP socket.
     const framer: EsphomeFramer = opts.encryptionKey
-      ? new NoiseFramer(opts.encryptionKey, opts.expectedServerName ?? null)
+      ? new NoiseFramer(opts.encryptionKey, opts.expectedServerName ?? null, opts.expectedMac ?? null)
       : new PlaintextFramer();
 
     const socket = await dialer(opts.host, opts.port, connectTimeoutMs, opts.ctx.signal);
@@ -159,14 +161,20 @@ export class EsphomeSession {
       session.apiVersionMinor = hello.apiVersionMinor;
       session.serverInfo = hello.serverInfo;
       session.serverName = hello.name;
-      session.keepaliveIntervalSec = hello.keepaliveInterval > 0 ? hello.keepaliveInterval : 60;
+      session.keepaliveIntervalSec = hello.keepaliveInterval;
 
-      // ESPHome API < 1.12 requires AuthenticationRequest; 1.12+ removed/deprecated it unless password auth is in use.
-      const isLegacyApi = hello.apiVersionMajor === 1 && hello.apiVersionMinor < 12;
-      if (opts.password !== null || isLegacyApi) {
-        const invalid = await session.authenticate(opts.password ?? '', requestTimeoutMs);
-        if (invalid) {
-          throw new EsphomeError('wrong_password', 'ESPHome node rejected API password');
+      // Passwords were removed in ESPHome 2026.1 (API 1.14), which ignores AuthenticationRequest.
+      // Below API 1.14, send AuthenticationRequest without blocking; an invalid password triggers an
+      // unsolicited AuthenticationResponse with `invalid_password: true`.
+      const supportsLegacyAuth =
+        hello.apiVersionMajor < 1 || (hello.apiVersionMajor === 1 && hello.apiVersionMinor < 14);
+      if (supportsLegacyAuth) {
+        await session.writeMessage(
+          MSG.AuthenticationRequest,
+          encodeAuthenticationRequest(opts.password ?? ''),
+        );
+        if (session.closed) {
+          throw session.closeError ?? new EsphomeError('closed', 'ESPHome connection closed');
         }
       }
 
@@ -218,26 +226,9 @@ export class EsphomeSession {
     });
   }
 
-  private authenticate(password: string, timeoutMs: number): Promise<boolean> {
-    return new Promise<boolean>((resolve, reject) => {
-      const timer = this.ctx.setTimeout(() => {
-        this.authWaiter = null;
-        reject(new EsphomeError('timeout', 'Timed out waiting for AuthenticationResponse'));
-      }, timeoutMs);
-      this.authWaiter = { resolve, reject, timer };
-      this.writeMessage(MSG.AuthenticationRequest, encodeAuthenticationRequest(password)).catch((err) => {
-        if (this.authWaiter) {
-          this.authWaiter.timer.cancel();
-          this.authWaiter = null;
-        }
-        reject(err instanceof EsphomeError ? err : new EsphomeError('not_reached', String(err)));
-      });
-    });
-  }
-
   deviceInfo(timeoutMs = this.requestTimeoutMs): Promise<DeviceInfoResponseMsg> {
     if (this.closed) {
-      return Promise.reject(new EsphomeError('closed', 'Session is closed'));
+      return Promise.reject(this.closeError ?? new EsphomeError('closed', 'Session is closed'));
     }
     return new Promise<DeviceInfoResponseMsg>((resolve, reject) => {
       const timer = this.ctx.setTimeout(() => {
@@ -257,7 +248,7 @@ export class EsphomeSession {
 
   listEntities(timeoutMs = this.requestTimeoutMs): Promise<EsphomeEntity[]> {
     if (this.closed) {
-      return Promise.reject(new EsphomeError('closed', 'Session is closed'));
+      return Promise.reject(this.closeError ?? new EsphomeError('closed', 'Session is closed'));
     }
     return new Promise<EsphomeEntity[]>((resolve, reject) => {
       const timer = this.ctx.setTimeout(() => {
@@ -282,9 +273,9 @@ export class EsphomeSession {
     return this.writeMessage(MSG.SubscribeStatesRequest, EMPTY_PAYLOAD);
   }
 
-  ping(timeoutMs = PING_TIMEOUT_MS): Promise<void> {
+  ping(timeoutMs = DEFAULT_KEEPALIVE_TIMEOUT_MS): Promise<void> {
     if (this.closed) {
-      return Promise.reject(new EsphomeError('closed', 'Session is closed'));
+      return Promise.reject(this.closeError ?? new EsphomeError('closed', 'Session is closed'));
     }
     return new Promise<void>((resolve, reject) => {
       const waiter: PendingWaiter<void> = {
@@ -331,8 +322,14 @@ export class EsphomeSession {
       await this.ping(confirmTimeoutMs);
       return { status: 'confirmed', detail: null };
     } catch (err) {
-      const detail = err instanceof EsphomeError ? err.detail : null;
-      return { status: 'not_confirmed', detail };
+      const mapped =
+        err instanceof EsphomeError
+          ? err
+          : new EsphomeError('timeout', err instanceof Error ? err.message : String(err));
+      // Close the session on any command-ping timeout or error so a late PingResponse
+      // cannot shift the FIFO ping queue and falsely confirm a later command.
+      this.failAndClose(mapped);
+      return { status: 'not_confirmed', detail: mapped.detail };
     }
   }
 
@@ -397,7 +394,7 @@ export class EsphomeSession {
 
   private writeMessage(id: number, payload: Uint8Array): Promise<void> {
     if (this.closed) {
-      return Promise.reject(new EsphomeError('closed', 'Session is closed'));
+      return Promise.reject(this.closeError ?? new EsphomeError('closed', 'Session is closed'));
     }
     let frame: Uint8Array;
     try {
@@ -411,14 +408,19 @@ export class EsphomeSession {
   }
 
   private startKeepalive(): void {
-    const intervalMs = Math.max(
-      10_000,
-      Math.min(Math.floor((this.keepaliveIntervalSec * 1000) / 2), DEFAULT_KEEPALIVE_MS),
-    );
+    let intervalMs = DEFAULT_KEEPALIVE_INTERVAL_MS;
+    let timeoutMs = DEFAULT_KEEPALIVE_TIMEOUT_MS;
+    if (this.keepaliveIntervalSec > 20) {
+      intervalMs = this.keepaliveIntervalSec * 1_000;
+      timeoutMs = Math.max(
+        DEFAULT_KEEPALIVE_TIMEOUT_MS,
+        Math.min(Math.round(intervalMs * SERVER_KEEPALIVE_TIMEOUT_RATIO), SERVER_KEEPALIVE_TIMEOUT_MAX_MS),
+      );
+    }
     this.keepaliveTimer = this.ctx.setInterval(() => {
       if (this.closed || this.keepaliveInFlight) return;
       this.keepaliveInFlight = true;
-      this.ping(PING_TIMEOUT_MS)
+      this.ping(timeoutMs)
         .catch((err) => {
           if (this.closed) return;
           const mapped = err instanceof EsphomeError ? err : new EsphomeError('timeout', 'Keepalive failed');
@@ -479,11 +481,8 @@ export class EsphomeSession {
         }
         case MSG.AuthenticationResponse: {
           const decoded = decodeAuthenticationResponse(msg.payload);
-          if (this.authWaiter) {
-            const w = this.authWaiter;
-            this.authWaiter = null;
-            w.timer.cancel();
-            w.resolve(decoded.invalidPassword);
+          if (decoded.invalidPassword) {
+            this.failAndClose(new EsphomeError('wrong_password', 'ESPHome node rejected API password'));
           }
           return;
         }
@@ -604,11 +603,11 @@ export class EsphomeSession {
   }
 
   private handleClose(): void {
-    // Closing mid-Noise-handshake without an explicit reject frame indicates a rejected key.
+    // Closing mid-Noise-handshake without an explicit MAC-failure reject frame is a connection drop, not a bad key.
     const err =
       this.closeError ??
       (this.handshakeReadyWaiter
-        ? new EsphomeError('wrong_key', 'Device closed connection during Noise handshake')
+        ? new EsphomeError('not_reached', 'Device closed connection during Noise handshake')
         : new EsphomeError('closed', 'ESPHome connection closed'));
     this.close(this.expectedDisconnect, this.expectedDisconnect ? null : err);
   }
@@ -631,12 +630,6 @@ export class EsphomeSession {
     if (this.helloWaiter) {
       const w = this.helloWaiter;
       this.helloWaiter = null;
-      w.timer.cancel();
-      w.reject(rejectErr);
-    }
-    if (this.authWaiter) {
-      const w = this.authWaiter;
-      this.authWaiter = null;
       w.timer.cancel();
       w.reject(rejectErr);
     }

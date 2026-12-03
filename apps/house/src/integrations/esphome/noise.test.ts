@@ -1,3 +1,4 @@
+import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   decodeNoisePsk,
@@ -6,16 +7,38 @@ import {
   NoiseError,
   NoiseInitiator,
   NoiseResponder,
+  type X25519KeyPair,
+  ZERO_NOISE_PSK,
 } from './noise.js';
 
 const hexToBytes = (hex: string): Uint8Array => new Uint8Array(Buffer.from(hex, 'hex'));
 
+const X25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex');
+
+function fixedX25519Pair(fillByte: number): X25519KeyPair {
+  const priv = Buffer.alloc(32, fillByte);
+  const key = createPrivateKey({
+    key: Buffer.concat([X25519_PKCS8_PREFIX, priv]),
+    format: 'der',
+    type: 'pkcs8',
+  });
+  const spki = createPublicKey(key).export({ type: 'spki', format: 'der' });
+  return {
+    privateKey: new Uint8Array(priv),
+    publicKey: new Uint8Array(spki.subarray(spki.length - 32)),
+  };
+}
+
 describe('ESPHome Noise_NNpsk0_25519_ChaChaPoly_SHA256', () => {
-  it('validates 32-byte base64 pre-shared keys', () => {
+  it('validates 32-byte base64 pre-shared keys including the well-known zero PSK', () => {
     const valid = Buffer.alloc(32, 0x42).toString('base64');
     expect(isValidNoisePsk(valid)).toBe(true);
     expect(isValidNoisePsk(`  ${valid}  `)).toBe(true);
     expect(decodeNoisePsk(valid)?.length).toBe(32);
+
+    expect(isValidNoisePsk(ZERO_NOISE_PSK)).toBe(true);
+    const zeroBytes = decodeNoisePsk(ZERO_NOISE_PSK);
+    expect(zeroBytes).toEqual(new Uint8Array(32));
 
     expect(isValidNoisePsk('')).toBe(false);
     expect(isValidNoisePsk('not-base64!!!')).toBe(false);
@@ -49,6 +72,35 @@ describe('ESPHome Noise_NNpsk0_25519_ChaChaPoly_SHA256', () => {
       const replyCt = s.encryptor.encryptWithAd(ad, replyPt);
       expect(Buffer.from(c.decryptor.decryptWithAd(ad, replyCt)).toString()).toBe(`ack:${text}`);
     }
+  });
+
+  it('matches independent known-answer handshake and PingRequest ciphertext vector with fixed keys', () => {
+    // Fixed keys: psk = 0x00..0x1f, initiator priv = 0x07 * 32, responder priv = 0x09 * 32,
+    // prologue = "NoiseAPIInit\x00\x00", plaintext = PingRequest wire header [0x00, 0x07, 0x00, 0x00].
+    const psk = new Uint8Array(Array.from({ length: 32 }, (_, i) => i));
+    const expectedM1 =
+      '13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d49134fd7deca2c3a99dc531133a19a34';
+    const expectedM2 =
+      '57db4b359f23ae5e146e4e2512056704722506348c150c14753d0c933d04d421639443ffc6f9bffd59a60bb02c9a8e2a';
+    const expectedPingCt = '6968982b364ef2b74fec2e32042aee98ecdb2735';
+
+    const client = new NoiseInitiator(psk, ESPHOME_NOISE_PROLOGUE, () => fixedX25519Pair(0x07));
+    const server = new NoiseResponder(psk, ESPHOME_NOISE_PROLOGUE, () => fixedX25519Pair(0x09));
+
+    const m1 = client.writeMessage1();
+    expect(Buffer.from(m1).toString('hex')).toBe(expectedM1);
+    expect(server.readMessage1(m1).length).toBe(0);
+
+    const m2 = server.writeMessage2();
+    expect(Buffer.from(m2).toString('hex')).toBe(expectedM2);
+    expect(client.readMessage2(m2).length).toBe(0);
+
+    const { encryptor: clientEnc } = client.split();
+    const { decryptor: serverDec } = server.split();
+    const pingPlain = new Uint8Array([0x00, 0x07, 0x00, 0x00]);
+    const pingCt = clientEnc.encryptWithAd(new Uint8Array(0), pingPlain);
+    expect(Buffer.from(pingCt).toString('hex')).toBe(expectedPingCt);
+    expect(serverDec.decryptWithAd(new Uint8Array(0), pingCt)).toEqual(pingPlain);
   });
 
   it('matches noise-c reference handshake and transport ciphertext vector', () => {

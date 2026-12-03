@@ -3,8 +3,12 @@ import {
   decodeDeviceInfoResponse,
   decodeHelloResponse,
   decodeListEntityMessage,
+  decodeStateMessage,
   encodeHelloRequest,
+  encodeSirenCommand,
+  encodeTextCommand,
   MSG,
+  TextMode,
 } from './messages.js';
 import { ESPHOME_NOISE_PROLOGUE, NoiseResponder } from './noise.js';
 import { decodeVaruint, encodeVaruint, ProtobufError, ProtoReader, ProtoWriter } from './protobuf.js';
@@ -116,6 +120,77 @@ describe('ESPHome protobuf wire codec', () => {
     expect(e1?.type === 'light' && e1.supportedColorModes).toEqual([11, 35]);
     expect(e2?.type === 'light' && e2.supportedColorModes).toEqual([11, 35]);
   });
+
+  it('decodes DeviceInfo sub-devices/areas (fields 20/21) and siren/text descriptors, states, and commands', () => {
+    const devInfoBytes = new ProtoWriter()
+      .string(2, 'bridge-node')
+      .string(3, '02:00:00:aa:bb:cc')
+      .message(20, new ProtoWriter().uint32(1, 42).string(2, 'Pool pump').uint32(3, 9).uint32(4, 1).finish())
+      .message(21, new ProtoWriter().uint32(1, 9).string(2, 'Garden').finish())
+      .finish();
+    const info = decodeDeviceInfoResponse(devInfoBytes);
+    expect(info.devices).toEqual([{ deviceId: 42, name: 'Pool pump', areaId: 9, relation: 1 }]);
+    expect(info.areas).toEqual([{ areaId: 9, name: 'Garden' }]);
+
+    const sirenEntity = decodeListEntityMessage(
+      MSG.ListEntitiesSirenResponse,
+      new ProtoWriter()
+        .fixed32(2, 550, true)
+        .string(3, 'Yard siren')
+        .string(7, 'Chime')
+        .string(7, 'Alarm')
+        .bool(8, true)
+        .bool(9, true)
+        .uint32(11, 42)
+        .finish(),
+    );
+    expect(sirenEntity).toMatchObject({
+      type: 'siren',
+      key: 550,
+      name: 'Yard siren',
+      tones: ['Chime', 'Alarm'],
+      supportsDuration: true,
+      supportsVolume: true,
+      deviceId: 42,
+    });
+    expect(
+      decodeStateMessage(
+        MSG.SirenStateResponse,
+        new ProtoWriter().fixed32(1, 550, true).bool(2, true).uint32(3, 42).finish(),
+      ),
+    ).toEqual({ type: 'siren', key: 550, deviceId: 42, state: true });
+    expect(encodeSirenCommand({ key: 550, deviceId: 42, state: true, tone: 'Alarm' }).length).toBeGreaterThan(
+      0,
+    );
+
+    const textEntity = decodeListEntityMessage(
+      MSG.ListEntitiesTextResponse,
+      new ProtoWriter()
+        .fixed32(2, 970, true)
+        .string(3, 'Display text')
+        .uint32(8, 1)
+        .uint32(9, 40)
+        .uint32(11, TextMode.Text)
+        .uint32(12, 42)
+        .finish(),
+    );
+    expect(textEntity).toMatchObject({
+      type: 'text',
+      key: 970,
+      name: 'Display text',
+      minLength: 1,
+      maxLength: 40,
+      mode: TextMode.Text,
+      deviceId: 42,
+    });
+    expect(
+      decodeStateMessage(
+        MSG.TextStateResponse,
+        new ProtoWriter().fixed32(1, 970, true).string(2, 'Hello').uint32(4, 42).finish(),
+      ),
+    ).toEqual({ type: 'text', key: 970, deviceId: 42, state: 'Hello', missingState: false });
+    expect(encodeTextCommand(970, 'Hello', 42).length).toBeGreaterThan(0);
+  });
 });
 
 describe('ESPHome wire framers', () => {
@@ -197,21 +272,51 @@ describe('ESPHome wire framers', () => {
     expect(msgs.map((m) => m.id)).toEqual([MSG.PingRequest]);
   });
 
-  it('surfaces explicit Noise handshake reject text as wrong_key', () => {
+  it('classifies only Handshake MAC failure as wrong_key, other rejections as refused, and MAC mismatch as server_mismatch', () => {
     const keyBase64 = Buffer.alloc(32, 0x33).toString('base64');
-    const framer = new NoiseFramer(keyBase64);
-    framer.start();
-    framer.feed(encodeNoiseWireFrame(new Uint8Array([0x01, ...Buffer.from('node\x00', 'ascii')])));
-    const reject = encodeNoiseWireFrame(
-      new Uint8Array([0x01, ...Buffer.from('Handshake MAC failure', 'ascii')]),
+
+    const macFail = new NoiseFramer(keyBase64);
+    macFail.start();
+    macFail.feed(
+      encodeNoiseWireFrame(new Uint8Array([0x01, ...Buffer.from('node\x00020000112233\x00', 'ascii')])),
     );
     try {
-      framer.feed(reject);
+      macFail.feed(
+        encodeNoiseWireFrame(new Uint8Array([0x01, ...Buffer.from('Handshake MAC failure', 'ascii')])),
+      );
       expect.unreachable();
     } catch (err) {
       expect(err).toBeInstanceOf(EsphomeError);
       expect((err as EsphomeError).code).toBe('wrong_key');
       expect((err as EsphomeError).detail).toBe('Handshake MAC failure');
+    }
+
+    const otherReject = new NoiseFramer(keyBase64);
+    otherReject.start();
+    otherReject.feed(
+      encodeNoiseWireFrame(new Uint8Array([0x01, ...Buffer.from('node\x00020000112233\x00', 'ascii')])),
+    );
+    try {
+      otherReject.feed(
+        encodeNoiseWireFrame(new Uint8Array([0x01, ...Buffer.from('Bad handshake packet len', 'ascii')])),
+      );
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(EsphomeError);
+      expect((err as EsphomeError).code).toBe('refused');
+      expect((err as EsphomeError).detail).toBe('Bad handshake packet len');
+    }
+
+    const mismatch = new NoiseFramer(keyBase64, null, '02:00:00:11:22:33');
+    mismatch.start();
+    try {
+      mismatch.feed(
+        encodeNoiseWireFrame(new Uint8Array([0x01, ...Buffer.from('other\x00020000999999\x00', 'ascii')])),
+      );
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(EsphomeError);
+      expect((err as EsphomeError).code).toBe('server_mismatch');
     }
   });
 });

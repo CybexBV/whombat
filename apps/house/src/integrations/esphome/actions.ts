@@ -1,6 +1,12 @@
 // Pure action validation and ESPHome command encoding for Whombat House actions.
 import type { HouseActionCommand, HouseActionErrorCode, HouseCapabilityState } from '@whombat/core';
-import { CLIMATE_NAME_TO_MODE, clamp01, effectiveMediaPlayerFeatures, lightCapabilities } from './mapping.js';
+import {
+  CLIMATE_NAME_TO_MODE,
+  clamp01,
+  type EsphomeApiVersion,
+  effectiveMediaPlayerFeatures,
+  lightCapabilities,
+} from './mapping.js';
 import {
   AlarmControlPanelCommand,
   type AlarmControlPanelEntity,
@@ -21,7 +27,9 @@ import {
   encodeMediaPlayerCommand,
   encodeNumberCommand,
   encodeSelectCommand,
+  encodeSirenCommand,
   encodeSwitchCommand,
+  encodeTextCommand,
   encodeValveCommand,
   type LightEntity,
   LockCommand,
@@ -171,8 +179,13 @@ function planLightAction(
   }
 }
 
-function planCoverAction(entity: CoverEntity, action: HouseActionCommand, apiMinor: number): PlannedCommand {
-  const supportsStop = entity.supportsStop || apiMinor < 9;
+function planCoverAction(
+  entity: CoverEntity,
+  action: HouseActionCommand,
+  apiVersion: EsphomeApiVersion,
+): PlannedCommand {
+  const isLegacyCover = apiVersion.major === 1 && apiVersion.minor < 1;
+  const supportsStop = entity.supportsStop || (apiVersion.major === 1 && apiVersion.minor < 9);
   const openCmd = (): PlannedCommand => ({
     ok: true,
     messageId: MSG.CoverCommandRequest,
@@ -180,7 +193,7 @@ function planCoverAction(entity: CoverEntity, action: HouseActionCommand, apiMin
       key: entity.key,
       deviceId: entity.deviceId,
       position: 1,
-      ...(apiMinor < 1 ? { legacyCommand: 0 } : {}),
+      ...(isLegacyCover ? { legacyCommand: 0 } : {}),
     }),
   });
   const closeCmd = (): PlannedCommand => ({
@@ -190,7 +203,7 @@ function planCoverAction(entity: CoverEntity, action: HouseActionCommand, apiMin
       key: entity.key,
       deviceId: entity.deviceId,
       position: 0,
-      ...(apiMinor < 1 ? { legacyCommand: 1 } : {}),
+      ...(isLegacyCover ? { legacyCommand: 1 } : {}),
     }),
   });
   const stopCmd = (): PlannedCommand => {
@@ -202,7 +215,7 @@ function planCoverAction(entity: CoverEntity, action: HouseActionCommand, apiMin
         key: entity.key,
         deviceId: entity.deviceId,
         stop: true,
-        ...(apiMinor < 1 ? { legacyCommand: 2 } : {}),
+        ...(isLegacyCover ? { legacyCommand: 2 } : {}),
       }),
     };
   };
@@ -244,15 +257,16 @@ function planClimateAction(entity: ClimateEntity, action: HouseActionCommand): P
         return fail('unsupported');
       }
       if (!Number.isFinite(action.temperature)) return fail('out_of_range');
+      const hasRange = entity.visualMinTemperature !== 0 || entity.visualMaxTemperature !== 0;
       if (
-        entity.visualMinTemperature !== null &&
+        hasRange &&
         Number.isFinite(entity.visualMinTemperature) &&
         action.temperature < entity.visualMinTemperature - 1e-6
       ) {
         return fail('out_of_range');
       }
       if (
-        entity.visualMaxTemperature !== null &&
+        hasRange &&
         Number.isFinite(entity.visualMaxTemperature) &&
         action.temperature > entity.visualMaxTemperature + 1e-6
       ) {
@@ -528,7 +542,7 @@ export function planEsphomeAction(
   entity: EsphomeEntity,
   currentState: HouseCapabilityState | null,
   action: HouseActionCommand,
-  apiMinor = 14,
+  apiVersion: EsphomeApiVersion = { major: 1, minor: 14 },
 ): PlannedCommand {
   switch (entity.type) {
     case 'sensor':
@@ -644,7 +658,7 @@ export function planEsphomeAction(
     }
 
     case 'cover':
-      return planCoverAction(entity, action, apiMinor);
+      return planCoverAction(entity, action, apiVersion);
 
     case 'climate':
       return planClimateAction(entity, action);
@@ -774,10 +788,11 @@ export function planEsphomeAction(
     case 'number': {
       if (action.kind !== 'set_value' || typeof action.value !== 'number') return fail('unsupported');
       if (!Number.isFinite(action.value)) return fail('out_of_range');
-      if (Number.isFinite(entity.minValue) && action.value < entity.minValue - 1e-6) {
+      const hasRange = entity.minValue !== 0 || entity.maxValue !== 0;
+      if (hasRange && Number.isFinite(entity.minValue) && action.value < entity.minValue - 1e-6) {
         return fail('out_of_range');
       }
-      if (Number.isFinite(entity.maxValue) && action.value > entity.maxValue + 1e-6) {
+      if (hasRange && Number.isFinite(entity.maxValue) && action.value > entity.maxValue + 1e-6) {
         return fail('out_of_range');
       }
       return {
@@ -794,6 +809,60 @@ export function planEsphomeAction(
         ok: true,
         messageId: MSG.SelectCommandRequest,
         payload: encodeSelectCommand(entity.key, action.value, entity.deviceId),
+      };
+    }
+
+    case 'siren': {
+      if (action.kind === 'turn_on') {
+        return {
+          ok: true,
+          messageId: MSG.SirenCommandRequest,
+          payload: encodeSirenCommand({ key: entity.key, deviceId: entity.deviceId, state: true }),
+        };
+      }
+      if (action.kind === 'turn_off') {
+        return {
+          ok: true,
+          messageId: MSG.SirenCommandRequest,
+          payload: encodeSirenCommand({ key: entity.key, deviceId: entity.deviceId, state: false }),
+        };
+      }
+      if (action.kind === 'toggle') {
+        if (currentState?.on === null || currentState?.on === undefined) return fail('unknown_state');
+        return {
+          ok: true,
+          messageId: MSG.SirenCommandRequest,
+          payload: encodeSirenCommand({
+            key: entity.key,
+            deviceId: entity.deviceId,
+            state: !currentState.on,
+          }),
+        };
+      }
+      if (action.kind === 'set_value' && typeof action.value === 'string') {
+        if (entity.tones.length > 0 && !entity.tones.includes(action.value)) return fail('unsupported');
+        return {
+          ok: true,
+          messageId: MSG.SirenCommandRequest,
+          payload: encodeSirenCommand({
+            key: entity.key,
+            deviceId: entity.deviceId,
+            state: true,
+            tone: action.value,
+          }),
+        };
+      }
+      return fail('unsupported');
+    }
+
+    case 'text': {
+      if (action.kind !== 'set_value' || typeof action.value !== 'string') return fail('unsupported');
+      if (entity.minLength > 0 && action.value.length < entity.minLength) return fail('out_of_range');
+      if (entity.maxLength > 0 && action.value.length > entity.maxLength) return fail('out_of_range');
+      return {
+        ok: true,
+        messageId: MSG.TextCommandRequest,
+        payload: encodeTextCommand(entity.key, action.value, entity.deviceId),
       };
     }
 

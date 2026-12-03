@@ -7,7 +7,6 @@ English and informal-"je" Dutch wording for every setup key declared by `esphome
 | `esphome.connect` | Connect an ESPHome device | Verbind een ESPHome-apparaat |
 | `esphome.connect.host` | Address | Adres |
 | `esphome.connect.host_hint` | IP address or local hostname (for example `192.0.2.50` or `hallway.local`) | IP-adres of lokale hostnaam (bijvoorbeeld `192.0.2.50` of `hal.local`) |
-| `esphome.connect.port` | Port | Poort |
 | `esphome.connect.encryption_key` | Encryption key | Versleutelingssleutel |
 | `esphome.connect.encryption_key_hint` | Leave empty if this device has no encryption key or to check automatically | Laat leeg als dit apparaat geen sleutel heeft of om dit automatisch te controleren |
 | `esphome.encryption_key` | Enter the device’s encryption key | Vul de versleutelingssleutel van het apparaat in |

@@ -48,6 +48,9 @@ export const MSG = {
   ListEntitiesSelectResponse: 52,
   SelectStateResponse: 53,
   SelectCommandRequest: 54,
+  ListEntitiesSirenResponse: 55,
+  SirenStateResponse: 56,
+  SirenCommandRequest: 57,
   ListEntitiesLockResponse: 58,
   LockStateResponse: 59,
   LockCommandRequest: 60,
@@ -59,6 +62,9 @@ export const MSG = {
   ListEntitiesAlarmControlPanelResponse: 94,
   AlarmControlPanelStateResponse: 95,
   AlarmControlPanelCommandRequest: 96,
+  ListEntitiesTextResponse: 97,
+  TextStateResponse: 98,
+  TextCommandRequest: 99,
   ListEntitiesEventResponse: 107,
   EventResponse: 108,
   ListEntitiesValveResponse: 109,
@@ -222,6 +228,11 @@ export const MediaPlayerFeature = {
   Play: 1 << 14,
 } as const;
 
+export const TextMode = {
+  Text: 0,
+  Password: 1,
+} as const;
+
 // ---------------------------------------------------------------------------------------------------------------
 // Base message types
 // ---------------------------------------------------------------------------------------------------------------
@@ -243,6 +254,13 @@ export interface AreaInfoMsg {
   name: string;
 }
 
+export interface SubDeviceInfoMsg {
+  deviceId: number;
+  name: string;
+  areaId: number;
+  relation: number;
+}
+
 export interface DeviceInfoResponseMsg {
   usesPassword: boolean;
   name: string;
@@ -256,6 +274,8 @@ export interface DeviceInfoResponseMsg {
   manufacturer: string;
   friendlyName: string;
   suggestedArea: string;
+  devices: SubDeviceInfoMsg[];
+  areas: AreaInfoMsg[];
   area: AreaInfoMsg | null;
 }
 
@@ -337,9 +357,9 @@ export interface ClimateEntity extends BaseEntityInfo {
   supportsTwoPointTargetTemperature: boolean;
   supportsAction: boolean;
   supportedModes: number[];
-  visualMinTemperature: number | null;
-  visualMaxTemperature: number | null;
-  visualTargetTemperatureStep: number | null;
+  visualMinTemperature: number;
+  visualMaxTemperature: number;
+  visualTargetTemperatureStep: number;
   featureFlags: number;
   temperatureUnit: number;
 }
@@ -356,6 +376,21 @@ export interface NumberEntity extends BaseEntityInfo {
 export interface SelectEntity extends BaseEntityInfo {
   type: 'select';
   options: string[];
+}
+
+export interface SirenEntity extends BaseEntityInfo {
+  type: 'siren';
+  tones: string[];
+  supportsDuration: boolean;
+  supportsVolume: boolean;
+}
+
+export interface TextEntity extends BaseEntityInfo {
+  type: 'text';
+  minLength: number;
+  maxLength: number;
+  pattern: string;
+  mode: number;
 }
 
 export interface LockEntity extends BaseEntityInfo {
@@ -410,6 +445,8 @@ export type EsphomeEntity =
   | ClimateEntity
   | NumberEntity
   | SelectEntity
+  | SirenEntity
+  | TextEntity
   | LockEntity
   | ButtonEntity
   | MediaPlayerEntity
@@ -428,7 +465,6 @@ export type EsphomeStateMessage =
       key: number;
       deviceId: number;
       legacyState: number;
-      hasPosition: boolean;
       position: number;
       tilt: number;
       currentOperation: number;
@@ -469,14 +505,14 @@ export type EsphomeStateMessage =
       deviceId: number;
       mode: number;
       currentTemperature: number;
-      hasCurrentTemperature: boolean;
       targetTemperature: number;
-      hasTargetTemperature: boolean;
       action: number;
       missingState: boolean;
     }
   | { type: 'number'; key: number; deviceId: number; state: number; missingState: boolean }
   | { type: 'select'; key: number; deviceId: number; state: string; missingState: boolean }
+  | { type: 'siren'; key: number; deviceId: number; state: boolean }
+  | { type: 'text'; key: number; deviceId: number; state: string; missingState: boolean }
   | { type: 'lock'; key: number; deviceId: number; state: number }
   | {
       type: 'media_player';
@@ -568,6 +604,22 @@ function decodeAreaInfo(buf: Uint8Array): AreaInfoMsg {
   return { areaId, name };
 }
 
+function decodeSubDeviceInfo(buf: Uint8Array): SubDeviceInfoMsg {
+  const r = new ProtoReader(buf);
+  let deviceId = 0;
+  let name = '';
+  let areaId = 0;
+  let relation = 0;
+  for (let tag = r.readTag(); tag; tag = r.readTag()) {
+    if (tag.field === 1) deviceId = r.readUint32();
+    else if (tag.field === 2) name = r.readString();
+    else if (tag.field === 3) areaId = r.readUint32();
+    else if (tag.field === 4) relation = r.readUint32();
+    else r.skip(tag.wireType);
+  }
+  return { deviceId, name, areaId, relation };
+}
+
 export function decodeDeviceInfoResponse(buf: Uint8Array): DeviceInfoResponseMsg {
   const r = new ProtoReader(buf);
   const out: DeviceInfoResponseMsg = {
@@ -583,6 +635,8 @@ export function decodeDeviceInfoResponse(buf: Uint8Array): DeviceInfoResponseMsg
     manufacturer: '',
     friendlyName: '',
     suggestedArea: '',
+    devices: [],
+    areas: [],
     area: null,
   };
   for (let tag = r.readTag(); tag; tag = r.readTag()) {
@@ -623,6 +677,12 @@ export function decodeDeviceInfoResponse(buf: Uint8Array): DeviceInfoResponseMsg
       case 16:
         out.suggestedArea = r.readString();
         break;
+      case 20:
+        out.devices.push(decodeSubDeviceInfo(r.readBytes()));
+        break;
+      case 21:
+        out.areas.push(decodeAreaInfo(r.readBytes()));
+        break;
       case 22:
         out.area = decodeAreaInfo(r.readBytes());
         break;
@@ -660,7 +720,6 @@ export function decodeStateMessage(messageId: number, buf: Uint8Array): EsphomeS
       const r = new ProtoReader(buf);
       let key = 0;
       let legacyState = 0;
-      let hasPosition = false;
       let position = 0;
       let tilt = 0;
       let currentOperation = 0;
@@ -668,10 +727,8 @@ export function decodeStateMessage(messageId: number, buf: Uint8Array): EsphomeS
       for (let tag = r.readTag(); tag; tag = r.readTag()) {
         if (tag.field === 1) key = r.readFixed32();
         else if (tag.field === 2) legacyState = r.readUint32();
-        else if (tag.field === 3) {
-          position = r.readFloat();
-          hasPosition = true;
-        } else if (tag.field === 4) tilt = r.readFloat();
+        else if (tag.field === 3) position = r.readFloat();
+        else if (tag.field === 4) tilt = r.readFloat();
         else if (tag.field === 5) currentOperation = r.readUint32();
         else if (tag.field === 6) deviceId = r.readUint32();
         else r.skip(tag.wireType);
@@ -681,7 +738,6 @@ export function decodeStateMessage(messageId: number, buf: Uint8Array): EsphomeS
         key,
         deviceId,
         legacyState,
-        hasPosition,
         position,
         tilt,
         currentOperation,
@@ -839,23 +895,18 @@ export function decodeStateMessage(messageId: number, buf: Uint8Array): EsphomeS
       const r = new ProtoReader(buf);
       let key = 0;
       let mode = 0;
-      let currentTemperature = Number.NaN;
-      let hasCurrentTemperature = false;
-      let targetTemperature = Number.NaN;
-      let hasTargetTemperature = false;
+      // Proto3 omits 0.0f on the wire; ESPHome writes NaN explicitly when a temperature is unknown.
+      let currentTemperature = 0;
+      let targetTemperature = 0;
       let action = 0;
       let deviceId = 0;
       let missingState = false;
       for (let tag = r.readTag(); tag; tag = r.readTag()) {
         if (tag.field === 1) key = r.readFixed32();
         else if (tag.field === 2) mode = r.readUint32();
-        else if (tag.field === 3) {
-          currentTemperature = r.readFloat();
-          hasCurrentTemperature = true;
-        } else if (tag.field === 4) {
-          targetTemperature = r.readFloat();
-          hasTargetTemperature = true;
-        } else if (tag.field === 8) action = r.readUint32();
+        else if (tag.field === 3) currentTemperature = r.readFloat();
+        else if (tag.field === 4) targetTemperature = r.readFloat();
+        else if (tag.field === 8) action = r.readUint32();
         else if (tag.field === 16) deviceId = r.readUint32();
         else if (tag.field === 17) missingState = r.readBool();
         else r.skip(tag.wireType);
@@ -866,9 +917,7 @@ export function decodeStateMessage(messageId: number, buf: Uint8Array): EsphomeS
         deviceId,
         mode,
         currentTemperature,
-        hasCurrentTemperature,
         targetTemperature,
-        hasTargetTemperature,
         action,
         missingState,
       };
@@ -902,6 +951,34 @@ export function decodeStateMessage(messageId: number, buf: Uint8Array): EsphomeS
         else r.skip(tag.wireType);
       }
       return { type: 'select', key, deviceId, state, missingState };
+    }
+    case MSG.SirenStateResponse: {
+      const r = new ProtoReader(buf);
+      let key = 0;
+      let state = false;
+      let deviceId = 0;
+      for (let tag = r.readTag(); tag; tag = r.readTag()) {
+        if (tag.field === 1) key = r.readFixed32();
+        else if (tag.field === 2) state = r.readBool();
+        else if (tag.field === 3) deviceId = r.readUint32();
+        else r.skip(tag.wireType);
+      }
+      return { type: 'siren', key, deviceId, state };
+    }
+    case MSG.TextStateResponse: {
+      const r = new ProtoReader(buf);
+      let key = 0;
+      let state = '';
+      let missingState = false;
+      let deviceId = 0;
+      for (let tag = r.readTag(); tag; tag = r.readTag()) {
+        if (tag.field === 1) key = r.readFixed32();
+        else if (tag.field === 2) state = r.readString();
+        else if (tag.field === 3) missingState = r.readBool();
+        else if (tag.field === 4) deviceId = r.readUint32();
+        else r.skip(tag.wireType);
+      }
+      return { type: 'text', key, deviceId, state, missingState };
     }
     case MSG.LockStateResponse: {
       const r = new ProtoReader(buf);
@@ -1151,6 +1228,37 @@ export function encodeNumberCommand(key: number, state: number, deviceId = 0): U
 }
 
 export function encodeSelectCommand(key: number, state: string, deviceId = 0): Uint8Array {
+  const w = new ProtoWriter().fixed32(1, key, true).string(2, state, true);
+  if (deviceId) w.uint32(3, deviceId);
+  return w.finish();
+}
+
+export function encodeSirenCommand(cmd: {
+  key: number;
+  deviceId?: number;
+  state?: boolean;
+  tone?: string;
+  duration?: number;
+  volume?: number;
+}): Uint8Array {
+  const w = new ProtoWriter().fixed32(1, cmd.key, true);
+  if (cmd.state !== undefined) {
+    w.bool(2, true).bool(3, cmd.state, true);
+  }
+  if (cmd.tone !== undefined) {
+    w.bool(4, true).string(5, cmd.tone, true);
+  }
+  if (cmd.duration !== undefined) {
+    w.bool(6, true).uint32(7, cmd.duration, true);
+  }
+  if (cmd.volume !== undefined) {
+    w.bool(8, true).float(9, cmd.volume, true);
+  }
+  if (cmd.deviceId) w.uint32(10, cmd.deviceId);
+  return w.finish();
+}
+
+export function encodeTextCommand(key: number, state: string, deviceId = 0): Uint8Array {
   const w = new ProtoWriter().fixed32(1, key, true).string(2, state, true);
   if (deviceId) w.uint32(3, deviceId);
   return w.finish();
