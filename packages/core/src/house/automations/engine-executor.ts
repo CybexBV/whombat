@@ -1,0 +1,498 @@
+/**
+ * Step execution helpers for `HouseAutomationEngine`: executes capability, scene, helper, notify,
+ * foreign, and nested-sequence steps with pre- and post-write allowlist and revision re-checks.
+ */
+import type { HouseActionCommand, HouseActionOutcome } from '../../domain/house.js';
+import type { HouseSceneId } from '../../ids.js';
+import {
+  checkCapabilityActionAllowed,
+  checkHouseAutomationAction,
+  checkSceneAllowed,
+  type HouseAllowlistCheckContext,
+  isSirenCapability,
+} from './allowlist.js';
+import type { DeadlineController } from './engine-deadlines.js';
+import { capKey, type OfflineNoticeBuffer } from './engine-state.js';
+import type {
+  HouseAutomationActionContext,
+  HouseAutomationDeadline,
+  HouseAutomationExecuteResult,
+  HouseAutomationHost,
+  HouseAutomationNotice,
+  HouseAutomationRunEvent,
+  HouseEngineClock,
+  HouseRunStopReason,
+} from './engine-types.js';
+import {
+  type HouseAlarmStatus,
+  type HouseAutomationCapabilityInfo,
+  type HouseAutomationStep,
+  type HouseHelperId,
+  type HouseHelperOperation,
+  type HouseSceneDefinition,
+  type HouseSequenceDefinition,
+  type HouseSequenceId,
+  MAX_SEQUENCE_DEPTH,
+} from './model.js';
+
+export interface RunFrame {
+  steps: readonly HouseAutomationStep[];
+  index: number;
+  sequenceId: HouseSequenceId | null;
+  sequenceRevision: number | null;
+}
+
+export interface ActiveRun {
+  runId: string;
+  ownerKey: string;
+  automationId: string | null;
+  sequenceId: HouseSequenceId | null;
+  revision: number;
+  triggeredByAlarm: boolean;
+  frames: RunFrame[];
+  stepCounter: number;
+  waitUntil: number | null;
+  cancelled: boolean;
+  cancelReason: HouseRunStopReason | null;
+  running: boolean;
+}
+
+export interface StepExecutorDeps {
+  clock: HouseEngineClock;
+  host: HouseAutomationHost;
+  deadlines: DeadlineController;
+  offlineNotices: OfflineNoticeBuffer;
+  capabilities: ReadonlyMap<string, HouseAutomationCapabilityInfo>;
+  scenes: ReadonlyMap<HouseSceneId, HouseSceneDefinition>;
+  sequences: ReadonlyMap<HouseSequenceId, HouseSequenceDefinition>;
+  soundedSirens: Set<string>;
+  isServerConnected(): boolean;
+  currentAlarmStatus(): HouseAlarmStatus;
+  buildAllowlistContext(phase: 'save' | 'run', triggeredByAlarm: boolean): HouseAllowlistCheckContext;
+  checkRunRevisionFresh(run: ActiveRun): 'ok' | 'revision_changed' | 'disabled' | 'removed';
+  registerContext(automationId: string | null, sequenceId: HouseSequenceId | null): string;
+  registerExternalContext(
+    contextId: string,
+    automationId: string | null,
+    sequenceId: HouseSequenceId | null,
+  ): void;
+  safeExecuteCapability(req: {
+    deviceId: string;
+    capabilityId: string;
+    command: HouseActionCommand;
+    context: HouseAutomationActionContext;
+  }): Promise<HouseAutomationExecuteResult>;
+  applyHelperAction(
+    helperId: HouseHelperId,
+    op: HouseHelperOperation,
+    originAutomationId: string | null,
+  ): Promise<void>;
+  emitEvent(event: HouseAutomationRunEvent): void;
+}
+
+interface CapabilityExecOutcome {
+  outcome: HouseActionOutcome;
+  refused?: boolean;
+  aborted?: boolean;
+}
+
+/** Executes one non-wait step of an active run, returning whether the run may continue to the next step. */
+export async function executeAutomationStep(
+  deps: StepExecutorDeps,
+  run: ActiveRun,
+  step: Exclude<HouseAutomationStep, { kind: 'wait' }>,
+  stepIndex: number,
+): Promise<boolean> {
+  const now = deps.clock.now();
+  const allowCtx = deps.buildAllowlistContext('run', run.triggeredByAlarm);
+
+  if (step.kind === 'capability') {
+    const check = checkCapabilityActionAllowed(step, allowCtx);
+    if (!check.allowed) {
+      deps.emitEvent({
+        kind: 'step_refused',
+        runId: run.runId,
+        automationId: run.automationId,
+        stepIndex,
+        code: check.code,
+        at: now,
+      });
+      return step.onError !== 'stop';
+    }
+    const res = await executeAllowedCapability(deps, run, {
+      deviceId: step.deviceId,
+      capabilityId: step.capabilityId,
+      command: step.command,
+      requestedDurationSeconds: step.durationSeconds,
+      durationSeconds: check.effectiveDurationSeconds,
+      deadlineKind: check.deadlineKind,
+      resolvedTemperature: check.resolvedTemperature,
+      stepIndex,
+    });
+    if (res.aborted) return true;
+    if (res.refused) return step.onError !== 'stop';
+    deps.emitEvent({
+      kind: 'step_executed',
+      runId: run.runId,
+      automationId: run.automationId,
+      stepIndex,
+      actionKind: 'capability',
+      outcome: res.outcome,
+      at: deps.clock.now(),
+    });
+    return res.outcome === 'done' || step.onError !== 'stop';
+  }
+
+  if (step.kind === 'scene') {
+    const scene = deps.scenes.get(step.sceneId);
+    if (!scene) {
+      deps.emitEvent({
+        kind: 'step_refused',
+        runId: run.runId,
+        automationId: run.automationId,
+        stepIndex,
+        code: 'scene_not_found',
+        at: now,
+      });
+      return step.onError !== 'stop';
+    }
+    const check = checkSceneAllowed(scene, allowCtx);
+    if (!check.allowed) {
+      deps.emitEvent({
+        kind: 'step_refused',
+        runId: run.runId,
+        automationId: run.automationId,
+        stepIndex,
+        code: check.code,
+        nestedCode: check.nestedCode,
+        at: now,
+      });
+      return step.onError !== 'stop';
+    }
+    let allOk = true;
+    for (const target of scene.actions) {
+      if (run.cancelled || deps.checkRunRevisionFresh(run) !== 'ok') return true;
+      const targetCheck = checkCapabilityActionAllowed(
+        target,
+        deps.buildAllowlistContext('run', run.triggeredByAlarm),
+      );
+      if (!targetCheck.allowed) {
+        allOk = false;
+        deps.emitEvent({
+          kind: 'step_refused',
+          runId: run.runId,
+          automationId: run.automationId,
+          stepIndex,
+          code: 'scene_action_not_allowed',
+          nestedCode: targetCheck.code,
+          at: deps.clock.now(),
+        });
+        if (step.onError === 'stop') return false;
+        continue;
+      }
+      const res = await executeAllowedCapability(deps, run, {
+        deviceId: target.deviceId,
+        capabilityId: target.capabilityId,
+        command: target.command,
+        requestedDurationSeconds: target.durationSeconds,
+        durationSeconds: targetCheck.effectiveDurationSeconds,
+        deadlineKind: targetCheck.deadlineKind,
+        resolvedTemperature: targetCheck.resolvedTemperature,
+        stepIndex,
+      });
+      if (res.aborted) return true;
+      if (res.refused || res.outcome !== 'done') {
+        allOk = false;
+        if (step.onError === 'stop') return false;
+      }
+    }
+    deps.emitEvent({
+      kind: 'step_executed',
+      runId: run.runId,
+      automationId: run.automationId,
+      stepIndex,
+      actionKind: 'scene',
+      outcome: allOk ? 'done' : 'failed',
+      at: deps.clock.now(),
+    });
+    return allOk || step.onError !== 'stop';
+  }
+
+  if (step.kind === 'helper') {
+    const check = checkHouseAutomationAction(step, allowCtx);
+    if (!check.allowed) {
+      deps.emitEvent({
+        kind: 'step_refused',
+        runId: run.runId,
+        automationId: run.automationId,
+        stepIndex,
+        code: check.code,
+        at: now,
+      });
+      return step.onError !== 'stop';
+    }
+    await deps.applyHelperAction(step.helperId, step.operation, run.automationId);
+    deps.emitEvent({
+      kind: 'step_executed',
+      runId: run.runId,
+      automationId: run.automationId,
+      stepIndex,
+      actionKind: 'helper',
+      outcome: 'done',
+      at: deps.clock.now(),
+    });
+    return true;
+  }
+
+  if (step.kind === 'notify') {
+    const notice: HouseAutomationNotice = {
+      automationId: run.automationId,
+      sequenceId: run.sequenceId,
+      runId: run.runId,
+      occurredAt: now,
+      ...(step.title !== undefined ? { title: step.title } : {}),
+      message: step.message,
+      ...(step.roomId !== undefined ? { roomId: step.roomId } : {}),
+      severity: step.severity,
+    };
+    if (deps.isServerConnected()) {
+      await deps.host.emitNotice(notice);
+    } else {
+      deps.offlineNotices.record(run.ownerKey, notice);
+      await deps.host.onPendingNoticeSet?.(run.ownerKey, notice);
+    }
+    deps.emitEvent({
+      kind: 'step_executed',
+      runId: run.runId,
+      automationId: run.automationId,
+      stepIndex,
+      actionKind: 'notify',
+      outcome: 'done',
+      at: deps.clock.now(),
+    });
+    return true;
+  }
+
+  if (step.kind === 'foreign') {
+    if (!deps.host.runForeignStep) {
+      deps.emitEvent({
+        kind: 'step_refused',
+        runId: run.runId,
+        automationId: run.automationId,
+        stepIndex,
+        code: 'foreign_step_unsupported',
+        at: now,
+      });
+      return step.onError !== 'stop';
+    }
+    const res = await deps.host.runForeignStep({
+      runId: run.runId,
+      automationId: run.automationId,
+      revision: run.revision,
+      stepIndex,
+      ...(step.id !== undefined ? { stepId: step.id } : {}),
+      stepKind: step.stepKind,
+      payload: step.payload,
+    });
+    deps.emitEvent({
+      kind: 'step_executed',
+      runId: run.runId,
+      automationId: run.automationId,
+      stepIndex,
+      actionKind: 'foreign',
+      outcome: res.outcome,
+      at: deps.clock.now(),
+    });
+    return res.outcome === 'done' || step.onError !== 'stop';
+  }
+
+  if (run.frames.length >= MAX_SEQUENCE_DEPTH + 1) {
+    deps.emitEvent({
+      kind: 'step_refused',
+      runId: run.runId,
+      automationId: run.automationId,
+      stepIndex,
+      code: 'sequence_depth_exceeded',
+      at: now,
+    });
+    return step.onError !== 'stop';
+  }
+  if (run.frames.some((f) => f.sequenceId === step.sequenceId)) {
+    deps.emitEvent({
+      kind: 'step_refused',
+      runId: run.runId,
+      automationId: run.automationId,
+      stepIndex,
+      code: 'sequence_cycle',
+      at: now,
+    });
+    return step.onError !== 'stop';
+  }
+  const seq = deps.sequences.get(step.sequenceId);
+  if (!seq) {
+    deps.emitEvent({
+      kind: 'step_refused',
+      runId: run.runId,
+      automationId: run.automationId,
+      stepIndex,
+      code: 'sequence_not_found',
+      at: now,
+    });
+    return step.onError !== 'stop';
+  }
+  run.frames.push({ steps: seq.steps, index: 0, sequenceId: seq.id, sequenceRevision: seq.revision });
+  return true;
+}
+
+async function executeAllowedCapability(
+  deps: StepExecutorDeps,
+  run: ActiveRun,
+  input: {
+    deviceId: string;
+    capabilityId: string;
+    command: HouseActionCommand;
+    requestedDurationSeconds?: number;
+    durationSeconds?: number;
+    deadlineKind?: 'watering' | 'siren';
+    resolvedTemperature?: number;
+    stepIndex: number;
+  },
+): Promise<CapabilityExecOutcome> {
+  const now = deps.clock.now();
+  const k = capKey(input.deviceId, input.capabilityId);
+  const cap = deps.capabilities.get(k);
+  if (!cap?.available) return { outcome: 'failed' };
+
+  const contextId = deps.registerContext(run.automationId, run.sequenceId);
+  let createdDeadline: HouseAutomationDeadline | null = null;
+
+  if (input.deadlineKind && input.durationSeconds !== undefined) {
+    createdDeadline = await deps.deadlines.registerBeforeTurnOn({
+      kind: input.deadlineKind,
+      deviceId: input.deviceId,
+      capabilityId: input.capabilityId,
+      automationId: run.automationId,
+      runId: run.runId,
+      durationSeconds: input.durationSeconds,
+      maxCapSeconds: cap.wateringMaxRunSeconds ?? input.durationSeconds,
+      firingStartedAt: input.deadlineKind === 'siren' ? deps.currentAlarmStatus().firingStartedAt : null,
+    });
+  }
+
+  try {
+    await deps.host.onPendingActionStarted?.({
+      runId: run.runId,
+      automationId: run.automationId,
+      sequenceId: run.sequenceId,
+      revision: run.revision,
+      stepIndex: input.stepIndex,
+      deviceId: input.deviceId,
+      capabilityId: input.capabilityId,
+      command: input.command,
+      contextId,
+      startedAt: now,
+      durationSeconds: input.durationSeconds ?? null,
+    });
+  } catch (err) {
+    if (createdDeadline) {
+      await deps.deadlines.clearById(createdDeadline.id, 'failed_start').catch(() => undefined);
+    }
+    throw err;
+  }
+
+  // Re-check run revision, availability, and allowlist right before sending the command
+  // with zero awaits in between (guards against alarm disarm or edit races during writes).
+  if (run.cancelled || deps.checkRunRevisionFresh(run) !== 'ok') {
+    await deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'stale');
+    if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
+    return { outcome: 'failed', aborted: true };
+  }
+
+  const freshCap = deps.capabilities.get(k);
+  if (!freshCap?.available) {
+    await deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'failed');
+    if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
+    return { outcome: 'failed' };
+  }
+
+  const freshCheck = checkCapabilityActionAllowed(
+    {
+      deviceId: input.deviceId,
+      capabilityId: input.capabilityId,
+      command: input.command,
+      durationSeconds: input.requestedDurationSeconds,
+    },
+    deps.buildAllowlistContext('run', run.triggeredByAlarm),
+  );
+  if (!freshCheck.allowed) {
+    deps.emitEvent({
+      kind: 'step_refused',
+      runId: run.runId,
+      automationId: run.automationId,
+      stepIndex: input.stepIndex,
+      code: freshCheck.code,
+      at: deps.clock.now(),
+    });
+    await deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'failed');
+    if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
+    return { outcome: 'failed', refused: true };
+  }
+
+  if (isSirenCapability(freshCap) && input.command.kind === 'turn_on') {
+    deps.soundedSirens.add(k);
+  }
+
+  const effectiveDuration =
+    freshCheck.effectiveDurationSeconds !== undefined && input.durationSeconds !== undefined
+      ? Math.min(input.durationSeconds, freshCheck.effectiveDurationSeconds)
+      : (freshCheck.effectiveDurationSeconds ?? input.durationSeconds ?? null);
+
+  const res = await deps.safeExecuteCapability({
+    deviceId: input.deviceId,
+    capabilityId: input.capabilityId,
+    command: input.command,
+    context: {
+      contextId,
+      automationId: run.automationId,
+      sequenceId: run.sequenceId,
+      runId: run.runId,
+      revision: run.revision,
+      stepIndex: input.stepIndex,
+      deadlineAt: createdDeadline ? createdDeadline.deadlineAt : null,
+      durationSeconds: effectiveDuration,
+      ...(freshCheck.resolvedTemperature !== undefined
+        ? { resolvedTemperature: freshCheck.resolvedTemperature }
+        : input.resolvedTemperature !== undefined
+          ? { resolvedTemperature: input.resolvedTemperature }
+          : {}),
+    },
+  });
+  if (res.sourceContextId) {
+    deps.registerExternalContext(res.sourceContextId, run.automationId, run.sequenceId);
+  }
+
+  await deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, res.outcome);
+
+  if (createdDeadline) {
+    await deps.deadlines.reconcileStart(
+      createdDeadline,
+      res.outcome,
+      Boolean(res.deviceEnforcedTimeLimit || freshCap.deviceEnforcesTimeLimit),
+    );
+  }
+  if (input.deadlineKind === 'siren' && res.outcome !== 'failed') {
+    const afterAlarm = deps.currentAlarmStatus();
+    if (!afterAlarm.firing) {
+      deps.soundedSirens.clear();
+      await deps.deadlines.shutOffAllSirens(
+        afterAlarm.armed ? 'alarm_stopped' : 'alarm_disarmed',
+        deps.capabilities,
+      );
+    }
+  }
+  if (res.outcome === 'done' && input.command.kind === 'turn_off') {
+    deps.soundedSirens.delete(k);
+    await deps.deadlines.clearIfActive(input.deviceId, input.capabilityId, 'turned_off');
+  }
+  return { outcome: res.outcome };
+}
