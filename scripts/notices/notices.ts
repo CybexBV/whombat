@@ -239,6 +239,7 @@ const MARK_LICENCES: Record<string, string> = {
   'GPL-3.0 (theotherp)': 'GPL-3.0, by theotherp (NZBHydra2), carried under Whombat’s AGPL-3.0-only',
   custom: 'its owner’s brand terms',
   'Google brand terms': 'Google’s brand terms',
+  'Isabel Group brand': 'Isabel Group’s brand (Ponto), drawn as published',
   'Microsoft brand terms': 'Microsoft’s brand terms',
   'Mollie brand': 'Mollie’s brand, drawn as published',
   'Moneybird brand': 'Moneybird’s brand, drawn as published',
