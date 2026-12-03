@@ -17,6 +17,7 @@ import {
   setControl,
   UNTOLD_TEXT,
   WELDED_TEXT,
+  WENT_BACK_TEXT,
   writeRegister,
 } from './controls';
 import { registersFor } from './map';
@@ -477,6 +478,49 @@ describe('controls', () => {
     // Its start goes through the generator control, never a raw write to a genset.
     expect(neverWrites('genset', '/Start', 1)).toMatch(/generator control/);
     expect(neverWrites('dcgenset', '/Start', 0)).toMatch(/generator control/);
+  });
+
+  it('says a relay that switches back by itself straight away wasn’t switched', async () => {
+    const at = addressOf('system', '/Relay/1/State');
+    const system = deviceOf('system', 100);
+    put(system, '/Relay/1/State', 1);
+    // Relay 2 set on the GX to work by temperature: the GX takes the write, shows it, and puts it back a moment later.
+    let shownOnce = false;
+    const reverting: ModbusLink = {
+      read: async (unit, address, count) => {
+        const out = await link.read(unit, address, count);
+        if (shownOnce && unit === 100 && address === at) {
+          shownOnce = false;
+          put(system, '/Relay/1/State', 1);
+        }
+        return out;
+      },
+      write: async (unit, address, values) => {
+        await link.write(unit, address, values);
+        if (unit === 100 && address === at) shownOnce = true;
+      },
+    };
+    await expect(
+      setControl(reverting, list, { control: 'relay', which: 2 }, false, { settleMs: 20 }),
+    ).rejects.toThrow(WENT_BACK_TEXT);
+    expect(gx.word(100, 'system', at)).toBe(1);
+    // One that stays as switched is reported so.
+    expect(
+      await setControl(link, list, { control: 'relay', which: 2 }, false, { settleMs: 20 }),
+    ).toMatchObject({
+      taken: true,
+      after: false,
+    });
+  });
+
+  it('acts on a device the call doesn’t name only while no other of its kind is listed', async () => {
+    const charger = deviceOf('evcharger');
+    // A second EV charger, listed but not answering now: the call may have been asked about that one.
+    const more = { ...list, devices: [...list.devices, { unit: 41, service: 'evcharger', name: 'Carport' }] };
+    await expect(setControl(link, more, { control: 'ev_charging' }, false)).rejects.toThrow(/unit 41/);
+    await expect(
+      setControl(link, more, { control: 'ev_charging', unit: charger.unit }, false, { settleMs: 0 }),
+    ).resolves.toMatchObject({ taken: true });
   });
 
   it('asks again just before writing whether ESS is still its to change, and once more after', async () => {

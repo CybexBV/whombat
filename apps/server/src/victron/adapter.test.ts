@@ -398,6 +398,24 @@ describe('the charging station on its own', () => {
     expect(words.get(5016)).toBe(16);
   });
 
+  it('decides “already so” and the Undo from what the station says just before the write', async () => {
+    const { link, words } = station();
+    // Stopped at the first read, started from the station's own app before the last one.
+    words.set(5010, 0);
+    const started: ModbusLink = {
+      read: async (unit, address, count) => {
+        if (address === 5062) words.set(5010, 1);
+        return link.read(unit, address, count);
+      },
+      write: link.write,
+    };
+    const out = json(
+      (await EVCS_ADAPTER.evcs_set?.(ctx(started), { setting: 'charging', value: false })) as never,
+    );
+    expect(out).toMatchObject({ before: true });
+    expect(words.get(5010)).toBe(0);
+  });
+
   it('leaves the current alone when the station doesn’t say its minimum', async () => {
     const { link, words } = station();
     const blind: ModbusLink = {

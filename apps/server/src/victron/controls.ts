@@ -612,6 +612,19 @@ async function relayOneLock(link: ModbusLink): Promise<string | null> {
 const TAKEN_OVER_TEXT =
   'Something else took over ESS while Whombat changed it, so Whombat can’t say the change holds. Check ESS before trying again.';
 
+/** Said of a relay that switched back by itself straight after the change. */
+export const WENT_BACK_TEXT =
+  'It switched back by itself straight away, so something else switches it (a relay set to work by temperature, tank level or an alarm, for example). Set it to Manual in its settings to switch it by hand.';
+
+/**
+ * How long a relay's change must stay before it counts. A relay's function isn't readable over Modbus, and one the GX
+ * switches by itself (by temperature, for example) is put back within a second; the GX takes the write all the same.
+ */
+const RELAY_HOLD_MS = 2500;
+
+const holdFor = (path: string, settleMs: number | undefined) =>
+  /^\/Relay\/\d+\/State$/.test(path) ? Math.min(RELAY_HOLD_MS, settleMs ?? RELAY_HOLD_MS) : 0;
+
 /**
  * An EV charger's welded contacts (and, for its current, a mode other than Manual), asked just before a write: they may
  * have changed since the listing.
@@ -880,6 +893,16 @@ export async function setControl(
 ): Promise<ControlChange> {
   const controls = await listControls(link, list);
   const c = findControl(controls, target);
+  // A call that names no device acts on the only one of its kind, and only while the list holds no other: one missing
+  // now (or without this control) may be the one the call was asked about.
+  const others =
+    target.unit === undefined && c.unit !== GX_UNIT
+      ? list.devices.filter((d) => d.service === c.service && d.unit !== c.unit)
+      : [];
+  if (others.length > 0)
+    throw new ConnectionArgumentError(
+      `Say which: ${where(c)}; ${others.map((d) => `${d.name} (unit ${d.unit}, ${d.service})`).join('; ')} (pass unit).`,
+    );
   if (c.locked) throw new VictronError('refused', c.locked);
   const value = normalValue(c, rawValue);
   const listed = PLACES.get(c);
@@ -949,8 +972,10 @@ export async function setControl(
   const check = await writeAndCheck(link, c.unit, write.reg.address, write.words, {
     taken: (now) => sameValue(shows(now), value),
     lostReadBack: !readsAsAsked,
+    holdMs: holdFor(c.path, settleMs),
     ...(settleMs !== undefined ? { settleMs } : {}),
   });
+  if (check.wentBack) throw new VictronError('refused', WENT_BACK_TEXT);
   // Switched while it was written, the limit may be on either input.
   if (inputLimit && (await activeInput(link, c.unit).catch(() => undefined)) !== c.which)
     throw new ConnectionOutcomeUnknownError(
@@ -1253,8 +1278,10 @@ export async function writeRegister(
   const check = await writeAndCheck(link, unit, reg.address, words, {
     // Already as asked before the write: a read-back after a lost answer can't say the write arrived.
     lostReadBack: !sameValue(before?.value, number),
+    holdMs: holdFor(path, settleMs),
     ...(settleMs !== undefined ? { settleMs } : {}),
   });
+  if (check.wentBack) throw new VictronError('refused', WENT_BACK_TEXT);
   if (check.taken && (await writeLock(link, unit, service, path)))
     throw new ConnectionOutcomeUnknownError(TAKEN_OVER_TEXT);
   // What the change left is the words that confirmed it, from the register written: no later read in between.

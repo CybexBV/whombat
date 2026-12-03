@@ -210,20 +210,34 @@ const STATUS_ADDRESS = 5015;
 export const STATION_MANUAL_TEXT =
   'The station sets its own current outside Manual mode: switch it to Manual to change the current.';
 
+const UNSAID_TEXT = 'The charging station didn’t say its state just now, so Whombat left it alone.';
+
+/** A setting's value from the station's word for it (null: a mode Whombat doesn't know). */
+function valueOfWord(setting: EvcsSetting, word: number): EvcsValue | null {
+  if (setting === 'mode') return EVCS_MODES[word] ?? null;
+  if (setting === 'current') return word;
+  return word === 1;
+}
+
 /**
- * Refuses unless the station says just now that its contacts aren't welded (and, for the current, that it is in
- * Manual): asked again right before a write or an “already so” answer, since the reads before it can take a few seconds.
+ * The setting's value as the station says it just now. Refuses unless the station says its contacts aren't welded
+ * (and, for the current, that it is in Manual). Asked right before a write or an “already so” answer, since the reads
+ * before it can take a few seconds and someone may change the station from its own app meanwhile.
  */
-export async function notWelded(link: ModbusLink, setting?: EvcsSetting): Promise<void> {
-  const words = await link.read(EVCS_UNIT, ADDRESS.mode, STATUS_ADDRESS - ADDRESS.mode + 1).catch(() => null);
+export async function stationNow(link: ModbusLink, setting: EvcsSetting): Promise<EvcsValue | null> {
+  const words = await link
+    .read(EVCS_UNIT, ADDRESS.mode, ADDRESS.current - ADDRESS.mode + 1)
+    .catch(() => null);
   const status = words?.[STATUS_ADDRESS - ADDRESS.mode];
   if (status === EVCS_WELDED) throw new VictronError('refused', WELDED_TEXT);
-  if (status === undefined)
-    throw new VictronError(
-      'refused',
-      'The charging station didn’t say its state just now, so Whombat left it alone.',
-    );
-  if (setting === 'current' && words?.[0] !== 0) throw new VictronError('refused', STATION_MANUAL_TEXT);
+  if (!words || status === undefined) throw new VictronError('refused', UNSAID_TEXT);
+  if (setting === 'current' && words[0] !== 0) throw new VictronError('refused', STATION_MANUAL_TEXT);
+  const word =
+    setting === 'autostart'
+      ? (await link.read(EVCS_UNIT, ADDRESS.autostart, 1).catch(() => null))?.[0]
+      : words[ADDRESS[setting] - ADDRESS.mode];
+  if (word === undefined) throw new VictronError('refused', UNSAID_TEXT);
+  return valueOfWord(setting, word);
 }
 
 /** A setting's value from a call, checked against the station's limits. */
@@ -288,7 +302,8 @@ export async function setEvcs(
   // Welded contacts may not open: nothing on the station is changed until an installer has looked.
   if (before.status === EVCS_WELDED) throw new VictronError('refused', WELDED_TEXT);
   const value = evcsInput(before, setting, raw);
-  const now = evcsValue(before, setting);
+  // What it is just before the write: the station's own app may have changed it during the slower reads.
+  const now = await stationNow(link, setting);
   if (
     expect !== undefined &&
     now !== evcsInput({ ...before, minCurrent: 0, maxCurrent: 0xffff, minUnknown: false }, setting, expect)
@@ -297,7 +312,6 @@ export async function setEvcs(
       'refused',
       `It was changed since: it is ${evcsValueWords(setting, now)} now, so Whombat left it.`,
     );
-  await notWelded(link, setting);
   const word = wordOf(setting, value);
   const check = await writeAndCheck(link, EVCS_UNIT, ADDRESS[setting], [word], {
     what: 'The charging station',
@@ -306,14 +320,7 @@ export async function setEvcs(
     ...(settleMs !== undefined ? { settleMs } : {}),
   });
   const afterWord = check.now?.[0];
-  const after =
-    afterWord === undefined
-      ? null
-      : setting === 'mode'
-        ? (EVCS_MODES[afterWord] ?? null)
-        : setting === 'current'
-          ? afterWord
-          : afterWord === 1;
+  const after = afterWord === undefined ? null : valueOfWord(setting, afterWord);
   // Undo is bound to the station that took the change: still the same one after the read-back, or none. Another one
   // answering it means the change may have gone to either.
   const still = check.taken ? await stationSerial(link) : null;

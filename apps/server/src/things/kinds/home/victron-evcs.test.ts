@@ -2,7 +2,7 @@ import { ThingPageNotice, ThingPagePanel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { localizePhrase } from '../../../i18n/phrases';
-import { RELAY_GENERATOR_TEXT } from '../../../victron/controls';
+import { RELAY_GENERATOR_TEXT, WENT_BACK_TEXT } from '../../../victron/controls';
 import type { EvcsReading } from '../../../victron/evcs';
 import { slotProblems } from '../slots';
 import {
@@ -92,6 +92,7 @@ describe('the charging station’s page', () => {
     expect(localizePhrase(fault[0]?.title ?? '', 'nl')).toBe('Het laadstation meldt: Aardlek');
     expect(localizePhrase(fault[0]?.detail ?? '', 'nl')).toMatch(/^Het is gestopt met laden/);
     expect(localizePhrase(RELAY_GENERATOR_TEXT, 'nl')).toMatch(/^Relais 1 start het aggregaat/);
+    expect(localizePhrase(WENT_BACK_TEXT, 'nl')).toMatch(/handmatig/);
     // Welded contacts may not open: it isn't said to have stopped, and only an installer looks.
     const welded = evcsNotices(reading({ status: 9, statusText: 'Welded contacts', charging: false }))[0];
     expect(welded?.detail).toMatch(/installer/);

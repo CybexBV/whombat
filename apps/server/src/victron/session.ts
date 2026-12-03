@@ -212,6 +212,8 @@ export interface WriteCheck {
   now: number[] | null;
   /** The read back shows the change. */
   taken: boolean;
+  /** It showed the change, then went back by itself within `holdMs`: something else switches it. */
+  wentBack?: true;
 }
 
 /**
@@ -232,9 +234,15 @@ export async function writeAndCheck(
     stepMs = 250,
     what = 'The GX',
     lostReadBack = true,
+    holdMs = 0,
   }: {
     taken?: (now: readonly number[]) => boolean;
     settleMs?: number;
+    /**
+     * After the change shows, how long to wait before reading it once more: a relay set on the GX to switch by itself
+     * (by temperature, for example) is put back within a second, and the change mustn't be reported as made then.
+     */
+    holdMs?: number;
     stepMs?: number;
     what?: string;
     /** A read-back may confirm a write whose answer was lost: not when it would have read so before the write too. */
@@ -254,7 +262,8 @@ export async function writeAndCheck(
     // No answer, or the connection ended: the write may have arrived. One read back says; otherwise it stays unknown.
     if (isLostAnswer(err)) {
       const now = lostReadBack ? await link.read(unit, address, words.length).catch(() => null) : null;
-      if (now && taken(now)) return { now, taken: true };
+      if (now && taken(now))
+        return holdMs > 0 ? held(link, unit, address, now, taken, holdMs) : { now, taken: true };
       throw new ConnectionOutcomeUnknownError(
         `${what} may have taken the change, but its answer was lost. Check the value before trying again.`,
       );
@@ -269,9 +278,26 @@ export async function writeAndCheck(
       closed = err instanceof ModbusError && (err.reason === 'closed' || err.reason === 'unreachable');
       return null;
     });
-    if (now && taken(now)) return { now, taken: true };
+    if (now && taken(now))
+      return holdMs > 0 ? held(link, unit, address, now, taken, holdMs) : { now, taken: true };
     if (closed) return { now: null, taken: false };
     if (Date.now() + stepMs > until) return { now, taken: false };
     await new Promise((resolve) => setTimeout(resolve, stepMs));
   }
+}
+
+/** The change read once more after `holdMs`: gone back means something else switches it. */
+async function held(
+  link: ModbusLink,
+  unit: number,
+  address: number,
+  now: number[],
+  taken: (now: readonly number[]) => boolean,
+  holdMs: number,
+): Promise<WriteCheck> {
+  await new Promise((resolve) => setTimeout(resolve, holdMs));
+  const again = await link.read(unit, address, now.length).catch(() => null);
+  // Unread then, what showed the change stands.
+  if (!again || taken(again)) return { now: again ?? now, taken: true };
+  return { now: again, taken: false, wentBack: true };
 }

@@ -17,12 +17,11 @@ import {
   type EvcsReading,
   type EvcsSetting,
   type EvcsValue,
-  evcsValue,
-  notWelded,
   OTHER_STATION,
   readEvcs,
   STATION_MANUAL_TEXT,
   setEvcs,
+  stationNow,
 } from '../../../victron/evcs';
 import { type SessionOptions, VictronError, withModbus } from '../../../victron/session';
 import { evcsPhrase, pastTense } from '../../../victron/words';
@@ -370,8 +369,9 @@ const evcsSet: KindAction = async ({ services, row }, { target, value, expect })
         const station = evcsTarget(target)?.station;
         if (station !== undefined && station !== before.serial)
           throw new VictronError('refused', OTHER_STATION);
-        await notWelded(link, plan.setting);
-        if (expect === undefined && evcsValue(before, plan.setting) === plan.value)
+        // Already so only as the station says it just now: it may have been changed from its own app meanwhile.
+        const now = await stationNow(link, plan.setting);
+        if (expect === undefined && now === plan.value)
           return {
             message: `It is already ${evcsValueWords(plan.setting, plan.value).toLowerCase()}.`,
             title: clip(pastTense(evcsPhrase(plan.setting, plan.value) ?? 'change it'), 200),
