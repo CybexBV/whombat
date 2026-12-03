@@ -405,6 +405,17 @@ func (r *houseRunner) Run(ctx context.Context, stdin io.Reader, argv ...string) 
 	return out, err
 }
 
+// houseStamps are the copies of the house service a test box's store holds, as each describes itself: house-a and
+// house-a2 are the same program in two store paths, house-b another bundle, house-n the same bundle on another Node,
+// house-x describes nothing.
+var houseStamps = map[string]string{
+	"house-a":  `{"v":1,"kind":"house","node":"/store/node-24.1/bin/node","bundleSha256":"` + strings.Repeat("a", 64) + `"}`,
+	"house-a2": `{"v":1,"kind":"house","node":"/store/node-24.1/bin/node","bundleSha256":"` + strings.Repeat("a", 64) + `"}`,
+	"house-b":  `{"v":1,"kind":"house","node":"/store/node-24.1/bin/node","bundleSha256":"` + strings.Repeat("b", 64) + `"}`,
+	"house-n":  `{"v":1,"kind":"house","node":"/store/node-24.2/bin/node","bundleSha256":"` + strings.Repeat("a", 64) + `"}`,
+	"house-x":  "",
+}
+
 // houseBox lays out a runtime profile whose house/ is houseDir (none when "") and a process 4242 running node with
 // running's main.js.
 func houseBox(t *testing.T, show, houseDir, running string) (*Nix, *houseRunner) {
@@ -414,8 +425,15 @@ func houseBox(t *testing.T, show, houseDir, running string) (*Nix, *houseRunner)
 	if err := os.MkdirAll(runtime, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, h := range []string{"house-a", "house-b"} {
-		if err := os.MkdirAll(filepath.Join(d, "store", h), 0o755); err != nil {
+	for h, stamp := range houseStamps {
+		share := filepath.Join(d, "store", h, "share", "whombat-house")
+		if err := os.MkdirAll(share, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if stamp == "" {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(share, "house.json"), []byte(stamp), 0o444); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -454,7 +472,11 @@ func TestRestartRuntimeFollowsTheHouse(t *testing.T) {
 		name, show, house, runs, want string
 	}{
 		{"same house: left running", running, "house-a", "house-a", ""},
-		{"another house: restarted", running, "house-b", "house-a", "restart --no-block -- whombat-house.service"},
+		{"the same program in another store path: left running", running, "house-a2", "house-a", ""},
+		{"another bundle: restarted", running, "house-b", "house-a", "restart --no-block -- whombat-house.service"},
+		{"another Node: restarted", running, "house-n", "house-a", "restart --no-block -- whombat-house.service"},
+		{"a release that doesn't describe its house: restarted", running, "house-x", "house-a", "restart --no-block -- whombat-house.service"},
+		{"running a house that doesn't describe itself: restarted", running, "house-a", "house-x", "restart --no-block -- whombat-house.service"},
 		{"not running: started", stopped, "house-a", "house-a", "start --no-block -- whombat-house.service"},
 		{"runtime without a house: stopped", running, "", "house-a", "stop --no-block -- whombat-house.service"},
 		{"neither: nothing", stopped, "", "house-a", ""},

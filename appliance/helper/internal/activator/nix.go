@@ -3,6 +3,7 @@ package activator
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -316,10 +317,11 @@ func (n *Nix) RestartRuntime(ctx context.Context) error {
 }
 
 // followHouse puts the house service on the house/ of the runtime profile as it is now. It isn't part of the runtime's
-// target, because a restart cuts its connections to the devices in the house: a release that didn't change house/
-// leaves it running. A release (or a rollback) that did restarts it, one that has none stops it, and a house that isn't
-// running is started (its own unit decides whether it may run: its program, the owner's choice, no restore waiting).
-// Best effort: the house service never holds up the runtime.
+// target, because a restart cuts its connections to the devices in the house: a release whose house service is the
+// same program (the same bundle on the same Node, whatever its store path) leaves it running. A release (or a
+// rollback) with another restarts it, one that has none stops it, and a house that isn't running is started (its own
+// unit decides whether it may run: its program, the owner's choice, no restore waiting). Best effort: the house
+// service never holds up the runtime.
 func (n *Nix) followHouse(ctx context.Context) {
 	loaded, pid := n.houseUnit(ctx)
 	if !loaded {
@@ -335,7 +337,7 @@ func (n *Nix) followHouse(ctx context.Context) {
 	switch {
 	case pid == 0:
 		_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "start", "--no-block", "--", n.C.HouseUnit)
-	case !n.runsFrom(pid, want):
+	case !n.runsSame(pid, want):
 		_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "restart", "--no-block", "--", n.C.HouseUnit)
 	}
 }
@@ -358,20 +360,61 @@ func (n *Nix) houseUnit(ctx context.Context) (loaded bool, pid int) {
 	return loaded, pid
 }
 
-// runsFrom says whether process pid runs a program from dir: the house unit's main process is Node with the bundle's
-// path as its argument. What can't be read counts as another program, so the house is restarted rather than left
-// on an old one.
-func (n *Nix) runsFrom(pid int, dir string) bool {
+// runsSame says whether process pid runs the house service that dir holds. The house unit's main process is Node with
+// the bundle's main.js as its argument; the copy it comes from and dir each describe themselves in
+// share/whombat-house/house.json (the bundle's sha256 and Node's path, written when the package is built). A runtime
+// release moves house/ to a new store path whenever the workspace's manifests change, though the program is the same.
+// What can't be read counts as another program, so the house is restarted rather than left on an old one.
+func (n *Nix) runsSame(pid int, dir string) bool {
 	b, err := os.ReadFile(filepath.Join(n.C.ProcDir, strconv.Itoa(pid), "cmdline"))
 	if err != nil {
 		return false
 	}
+	running := ""
 	for _, arg := range strings.Split(string(b), "\x00") {
-		if strings.HasPrefix(arg, dir+"/") {
-			return true
+		if filepath.IsAbs(arg) && filepath.Base(arg) == "main.js" {
+			running = filepath.Dir(arg)
+			break
 		}
 	}
-	return false
+	if running == "" {
+		return false
+	}
+	if running == dir {
+		return true
+	}
+	have, err := readHouseStamp(running)
+	if err != nil {
+		return false
+	}
+	want, err := readHouseStamp(dir)
+	return err == nil && have == want
+}
+
+// houseStamp is what the helper compares of two copies of the house service.
+type houseStamp struct {
+	Node   string `json:"node"`
+	Bundle string `json:"bundleSha256"`
+}
+
+func readHouseStamp(dir string) (houseStamp, error) {
+	f, err := os.Open(filepath.Join(dir, "share", "whombat-house", "house.json"))
+	if err != nil {
+		return houseStamp{}, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	if err != nil {
+		return houseStamp{}, err
+	}
+	var s houseStamp
+	if err := json.Unmarshal(b, &s); err != nil {
+		return houseStamp{}, err
+	}
+	if s.Node == "" || len(s.Bundle) != 64 {
+		return houseStamp{}, errors.New("house.json names no bundle or Node")
+	}
+	return s, nil
 }
 
 // StartBackupRestore starts the root restore unit for a checkpoint and returns at once.
