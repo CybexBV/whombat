@@ -40,6 +40,7 @@ import {
   HouseTileRef,
 } from '../domain/house.js';
 import {
+  HouseDeviceRemoveOutcome,
   HouseIntegrationId,
   HouseIntegrationSharing,
   HouseNativeFound,
@@ -304,6 +305,10 @@ export type HouseDevicesSetBody = z.infer<typeof HouseDevicesSetBody>;
 export const HouseDevicesSetResponse = z.object({
   device: HouseSettingsDeviceItem,
   removed: z.boolean(),
+  /** Outcome from a native integration's `removeDevice` (`unpaired`, `forgotten`, or `refused`); older apps ignore it. */
+  outcome: HouseDeviceRemoveOutcome.optional(),
+  /** Refusal detail from the integration when `outcome === 'refused'`. */
+  detail: z.string().max(300).nullable().optional(),
 });
 export type HouseDevicesSetResponse = z.infer<typeof HouseDevicesSetResponse>;
 

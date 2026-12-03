@@ -528,7 +528,7 @@ export class NativeHouseEngine implements HouseEngine {
   }
 
   async removeInstance(instanceId: string): Promise<HouseServiceResultMap['instance.remove']> {
-    const res = await this.request('instance.remove', { instanceId }, 20_000);
+    const res = await this.request('instance.remove', { instanceId }, 40_000);
     this.#devices.delete(instanceId);
     this.#states.delete(instanceId);
     this.#instanceHealth.delete(instanceId);
@@ -537,19 +537,21 @@ export class NativeHouseEngine implements HouseEngine {
 
   /** Asks `@whombat/house` to remove (and unpair where supported) one device from an instance. */
   async removeDevice(instanceId: string, deviceKey: string): Promise<HouseServiceResultMap['device.remove']> {
-    const res = await this.request('device.remove', { instanceId, deviceKey }, 20_000);
-    const cached = this.#devices.get(instanceId);
-    if (cached) {
-      this.#devices.set(
-        instanceId,
-        cached.filter((d) => d.key !== deviceKey),
-      );
-    }
-    const states = this.#states.get(instanceId);
-    if (states) {
-      const prefix = `${encodeURIComponent(deviceKey)}/`;
-      for (const key of [...states.keys()]) {
-        if (key.startsWith(prefix)) states.delete(key);
+    const res = await this.request('device.remove', { instanceId, deviceKey }, 40_000);
+    if (res.removed) {
+      const cached = this.#devices.get(instanceId);
+      if (cached) {
+        this.#devices.set(
+          instanceId,
+          cached.filter((d) => d.key !== deviceKey),
+        );
+      }
+      const states = this.#states.get(instanceId);
+      if (states) {
+        const prefix = `${encodeURIComponent(deviceKey)}/`;
+        for (const key of [...states.keys()]) {
+          if (key.startsWith(prefix)) states.delete(key);
+        }
       }
     }
     return res;

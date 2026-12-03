@@ -109,6 +109,11 @@ class FakeHouseSocketServer {
   exportDelayMs = 0;
   acts: RecordedAct[] = [];
   removedDevices: { instanceId: string; deviceKey: string }[] = [];
+  nextDeviceRemoveResult: {
+    removed: boolean;
+    outcome: 'unpaired' | 'forgotten' | 'refused';
+    detail: string | null;
+  } | null = null;
   receivedFiles: { setupId: string; name: string; bytes: Buffer }[] = [];
   foundItems: HouseNativeFound[] = [
     {
@@ -520,11 +525,16 @@ class FakeHouseSocketServer {
           instanceId: req.params.instanceId,
           deviceKey: req.params.deviceKey,
         });
-        const inst = this.instances.get(req.params.instanceId);
-        if (inst) {
-          inst.devices = inst.devices.filter((d) => d.key !== req.params.deviceKey);
+        const override = this.nextDeviceRemoveResult;
+        this.nextDeviceRemoveResult = null;
+        const result = override ?? { removed: true, outcome: 'unpaired' as const, detail: null };
+        if (result.removed) {
+          const inst = this.instances.get(req.params.instanceId);
+          if (inst) {
+            inst.devices = inst.devices.filter((d) => d.key !== req.params.deviceKey);
+          }
         }
-        this.sendOk(socket, req.id, { removed: true });
+        this.sendOk(socket, req.id, result);
         return;
       }
       case 'quarantine': {
@@ -789,12 +799,31 @@ describe('Whombat House native engine & session ops', () => {
       output: { outcome: 'done' } satisfies Partial<HouseActionResult>,
     });
 
-    // Removing one native device via house.devices.set forwards device.remove to @whombat/house.
+    // Removing one native device via house.devices.set forwards device.remove to @whombat/house and surfaces
+    // its outcome (`refused` + detail keeps the device; `unpaired` / `forgotten` deletes it from House).
+    fakeHouse.nextDeviceRemoveResult = {
+      removed: false,
+      outcome: 'refused',
+      detail: 'Remove the Hue bridge instead.',
+    };
+    const rmRefused = await owner.request('house.devices.set', {
+      params: B,
+      body: { deviceId: relayDeviceId, remove: true },
+    });
+    expect(rmRefused, JSON.stringify(rmRefused)).toMatchObject({
+      t: 'result',
+      output: { removed: false, outcome: 'refused', detail: 'Remove the Hue bridge instead.' },
+    });
+
+    fakeHouse.nextDeviceRemoveResult = { removed: true, outcome: 'forgotten', detail: null };
     const rmRelay = await owner.request('house.devices.set', {
       params: B,
       body: { deviceId: relayDeviceId, remove: true },
     });
-    expect(rmRelay, JSON.stringify(rmRelay)).toMatchObject({ t: 'result', output: { removed: true } });
+    expect(rmRelay, JSON.stringify(rmRelay)).toMatchObject({
+      t: 'result',
+      output: { removed: true, outcome: 'forgotten', detail: null },
+    });
     expect(fakeHouse.removedDevices).toContainEqual({ instanceId: hueInstanceId, deviceKey: 'relay-1' });
 
     // Subscribe to live House frames, then act on the lamp -> house service receives act and pushes live state.

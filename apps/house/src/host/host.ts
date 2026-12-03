@@ -1,8 +1,7 @@
 // HouseHost: owns integration definitions, runs enabled instances, tracks cached/live devices, state,
 // health, discovery, setup sessions, actions, stills, restore/quarantine pausing, and backup export.
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import type {
   HouseActionCommand,
   HouseCapabilityKind,
@@ -10,6 +9,7 @@ import type {
   HouseIntegrationId,
   HouseNativeFound,
   HouseServiceActResult,
+  HouseServiceDeviceRemoveResult,
   HouseServiceDevicesResult,
   HouseServiceExportResult,
   HouseServiceInstanceDevices,
@@ -25,24 +25,29 @@ import type {
 import type {
   AnyIntegration,
   InstanceEvents,
+  InstanceSetupResult,
   InstanceStore,
   IntegrationContext,
   IntegrationInstance,
   NativeDevice,
   SetupResult,
 } from '../integrations/integration.js';
-import { createHouseFetch } from '../net/fetch.js';
 import { detectLocalIpv4 } from '../net/interfaces.js';
 import { MdnsResponder } from '../net/mdns.js';
 import {
   DEFAULT_SERIAL_BRIDGE_PORTS,
   type ListSerialDevicesOptions,
-  listSerialDevices,
-  openSerialBridge,
   type SerialBridgeHooks,
 } from '../net/serial.js';
 import { HOUSE_SSDP_LOCAL_PORT, SsdpSearcher } from '../net/ssdp.js';
 import type { HouseStore, StoredInstance } from '../store/store.js';
+import {
+  buildIntegrationContext,
+  cleanupStagingDataDir,
+  createStagingDataDir,
+  runIntegrationDiscovery,
+  runWithAbortDeadline,
+} from './context.js';
 import {
   configPreservesIdentity,
   createStagingStore,
@@ -63,8 +68,9 @@ const DEFAULT_DISCOVER_TIMEOUT_MS = 5_000;
 const INSTANCE_RETRY_FIRST_MS = 2_000;
 const INSTANCE_RETRY_MAX_MS = 60_000;
 const STOP_INSTANCE_TIMEOUT_MS = 5_000;
-const REMOVE_INSTANCE_TIMEOUT_MS = 10_000;
-const CONFIG_UPDATE_MIN_INTERVAL_MS = 60_000;
+const REMOVE_TIMEOUT_MS = 30_000;
+const REMOVE_ABORT_GRACE_MS = 2_000;
+const CONFIG_COALESCE_MS = 60_000;
 
 /**
  * Integrations whose controller binds a single box-wide fixed port (Matter binds UDP 5541) and therefore allow at
@@ -86,8 +92,14 @@ export interface HouseHostOptions {
   createContext?: (signal: AbortSignal, scope: string) => IntegrationContext;
   /** Short retry timing override for tests. */
   retryTiming?: { firstMs: number; maxMs: number };
-  /** Short `remove()` timeout override for tests (defaults to 10s). */
+  /** Short `remove()` / `removeDevice()` abort deadline override for tests (defaults to 30 s). */
   removeTimeoutMs?: number;
+  /** Short post-abort grace window override for tests (defaults to 2 s). */
+  removeGraceMs?: number;
+  /** Short `events.config` coalescing window override for tests (defaults to 60 s). */
+  configCoalesceMs?: number;
+  /** Short setup TTL override for tests (defaults to 15 min). */
+  setupTtlMs?: number;
   /** Injectable serial device/bridge hooks for tests. */
   serial?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
 }
@@ -105,6 +117,8 @@ interface InstanceRuntime {
   retryTimer: NodeJS.Timeout | null;
   retryBackoffMs: number | null;
   lastConfigSavedAt: number | null;
+  pendingConfig: { def: AnyIntegration; config: unknown } | null;
+  pendingConfigTimer: NodeJS.Timeout | null;
 }
 
 interface ActiveSetup {
@@ -112,6 +126,8 @@ interface ActiveSetup {
   integration: AnyIntegration;
   state: unknown;
   controller: AbortController;
+  unlinkRuntimeAbort: (() => void) | null;
+  expiryTimer: NodeJS.Timeout | null;
   stagingStore: StagingStore;
   stagingDataDir: string | null;
   /** Non-null when routing setup turns to an already-running `single` instance (does not create a new instance). */
@@ -134,6 +150,7 @@ export class HouseHost {
   readonly #integrations = new Map<HouseIntegrationId, AnyIntegration>();
   readonly #runtimes = new Map<string, InstanceRuntime>();
   readonly #setups = new Map<string, ActiveSetup>();
+  readonly #inFlightDefSetups = new Set<HouseIntegrationId>();
   readonly #pushListeners = new Set<PushListener>();
   readonly #backupDir: string | null;
   readonly #listenPorts: { first: number; last: number } | null;
@@ -145,6 +162,9 @@ export class HouseHost {
   readonly #retryFirstMs: number;
   readonly #retryMaxMs: number;
   readonly #removeTimeoutMs: number;
+  readonly #removeGraceMs: number;
+  readonly #configCoalesceMs: number;
+  readonly #setupTtlMs: number;
   readonly #serialOptions?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
   readonly #mdns = new MdnsResponder();
   readonly #ssdp: SsdpSearcher;
@@ -174,7 +194,11 @@ export class HouseHost {
     this.#createContext = options.createContext;
     this.#retryFirstMs = options.retryTiming?.firstMs ?? INSTANCE_RETRY_FIRST_MS;
     this.#retryMaxMs = options.retryTiming?.maxMs ?? INSTANCE_RETRY_MAX_MS;
-    this.#removeTimeoutMs = options.removeTimeoutMs ?? REMOVE_INSTANCE_TIMEOUT_MS;
+    this.#removeTimeoutMs = options.removeTimeoutMs ?? REMOVE_TIMEOUT_MS;
+    this.#removeGraceMs =
+      options.removeGraceMs ?? Math.min(REMOVE_ABORT_GRACE_MS, Math.max(50, this.#removeTimeoutMs));
+    this.#configCoalesceMs = options.configCoalesceMs ?? CONFIG_COALESCE_MS;
+    this.#setupTtlMs = options.setupTtlMs ?? SETUP_TTL_MS;
     this.#serialOptions = options.serial;
     this.#paused = Boolean(options.initialPaused) || this.store.isPaused();
 
@@ -273,6 +297,8 @@ export class HouseHost {
       retryTimer: null,
       retryBackoffMs: null,
       lastConfigSavedAt: null,
+      pendingConfig: null,
+      pendingConfigTimer: null,
     };
     this.#runtimes.set(stored.id, rt);
     return rt;
@@ -288,87 +314,22 @@ export class HouseHost {
       dataDir?: string;
     } = {},
   ): IntegrationContext {
-    const listenerPorts = opts.listenerPorts ? Object.freeze([...opts.listenerPorts]) : undefined;
-    const localAddress = this.#localAddress;
-    const store = opts.store;
-    const serialDevices = opts.serial ? () => listSerialDevices(this.#serialOptions?.list) : undefined;
-    const serialBridge = opts.serial
-      ? (path: string, options: { baudRate: number; flowControl?: boolean }) =>
-          openSerialBridge(path, options, signal, {
-            ...this.#serialOptions?.bridge,
-            portRange: this.#serialOptions?.bridge?.portRange ?? this.#bridgePorts,
-            reservedPorts: this.#serialOptions?.bridge?.reservedPorts ?? this.#bridgePortsInUse,
-          })
-      : undefined;
-    const dataDir = opts.dataDir;
-    if (this.#createContext) {
-      const base = this.#createContext(signal, scope);
-      return {
-        ...base,
-        signal,
-        ...(listenerPorts !== undefined ? { listenerPorts } : {}),
-        ...(store !== undefined ? { store } : {}),
-        ...(serialDevices !== undefined && base.serialDevices === undefined ? { serialDevices } : {}),
-        ...(serialBridge !== undefined && base.serialBridge === undefined ? { serialBridge } : {}),
-        ...(dataDir !== undefined ? { dataDir } : {}),
-        localAddress,
-      };
-    }
-    const timers = new Set<NodeJS.Timeout>();
-    const clearAll = () => {
-      for (const t of timers) clearTimeout(t);
-      timers.clear();
-    };
-    signal.addEventListener('abort', clearAll, { once: true });
-
-    const fetchFn = createHouseFetch(signal);
-    return {
-      log: {
-        info: (msg, fields) => this.#log.info(msg, { scope, ...fields }),
-        warn: (msg, fields) => this.#log.warn(msg, { scope, ...fields }),
-        error: (msg, fields) => this.#log.error(msg, { scope, ...fields }),
+    return buildIntegrationContext(
+      {
+        log: this.#log,
+        now: this.#now,
+        mdns: this.#mdns,
+        ssdp: this.#ssdp,
+        localAddress: this.#localAddress,
+        bridgePorts: this.#bridgePorts,
+        bridgePortsInUse: this.#bridgePortsInUse,
+        serialOptions: this.#serialOptions,
+        createContext: this.#createContext,
       },
-      now: () => this.#now(),
-      setTimeout: (fn, ms) => {
-        if (signal.aborted) return { cancel() {} };
-        const t = setTimeout(() => {
-          timers.delete(t);
-          if (!signal.aborted) fn();
-        }, ms);
-        t.unref?.();
-        timers.add(t);
-        return {
-          cancel: () => {
-            timers.delete(t);
-            clearTimeout(t);
-          },
-        };
-      },
-      setInterval: (fn, ms) => {
-        if (signal.aborted) return { cancel() {} };
-        const t = setInterval(() => {
-          if (!signal.aborted) fn();
-        }, ms);
-        t.unref?.();
-        timers.add(t);
-        return {
-          cancel: () => {
-            timers.delete(t);
-            clearInterval(t);
-          },
-        };
-      },
-      fetch: fetchFn,
       signal,
-      mdns: (serviceType, waitMs) => this.#mdns.browse(serviceType, waitMs, signal),
-      ssdp: (searchTarget, waitMs) => this.#ssdp.search(searchTarget, waitMs, signal),
-      ...(serialDevices !== undefined ? { serialDevices } : {}),
-      ...(serialBridge !== undefined ? { serialBridge } : {}),
-      ...(dataDir !== undefined ? { dataDir } : {}),
-      ...(store !== undefined ? { store } : {}),
-      ...(listenerPorts !== undefined ? { listenerPorts } : {}),
-      localAddress,
-    };
+      scope,
+      opts,
+    );
   }
 
   #isSingleIntegration(def: AnyIntegration): boolean {
@@ -381,37 +342,6 @@ export class HouseHost {
 
   #hasInstanceOfIntegration(integration: HouseIntegrationId): boolean {
     return this.#findInstanceOfIntegration(integration) !== null;
-  }
-
-  async #runWithTimeout(fn: () => Promise<void>, timeoutMs: number, timeoutMessage: string): Promise<void> {
-    let timer: NodeJS.Timeout | null = null;
-    let fnErr: unknown;
-    let timedOut = false;
-    const p = Promise.resolve()
-      .then(fn)
-      .catch((err) => {
-        fnErr = err;
-      });
-    try {
-      await Promise.race([
-        p,
-        new Promise<void>((resolve) => {
-          timer = setTimeout(() => {
-            timedOut = true;
-            resolve();
-          }, timeoutMs);
-          timer.unref?.();
-        }),
-      ]);
-      if (timedOut) {
-        throw new Error(timeoutMessage);
-      }
-      if (fnErr !== undefined) {
-        throw fnErr;
-      }
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
   }
 
   /** Starts all enabled instances unless paused after restore or in quarantine. */
@@ -597,6 +527,13 @@ export class HouseHost {
   }
 
   async #stopRuntime(rt: InstanceRuntime, emitHealth: boolean): Promise<void> {
+    // Flush any coalesced `events.config` update before stopping or restarting so the latest config is never lost.
+    this.#flushPendingConfig(rt);
+    for (const active of [...this.#setups.values()]) {
+      if (active.targetInstanceId === rt.stored.id) {
+        this.#disposeActiveSetup(active);
+      }
+    }
     rt.generation += 1;
     if (rt.retryTimer) {
       clearTimeout(rt.retryTimer);
@@ -725,34 +662,63 @@ export class HouseHost {
       return;
     }
 
-    // No-op update: skip writing SQLite and do not consume the rate-limit window.
+    // No-op relative to already-stored config: cancel any superseded pending write and skip SQLite.
     if (jsonValuesEqual(currentConfig, parsed.config)) {
+      this.#clearPendingConfig(rt);
       return;
     }
 
     const now = this.#now();
-    if (rt.lastConfigSavedAt !== null && now - rt.lastConfigSavedAt < CONFIG_UPDATE_MIN_INTERVAL_MS) {
-      this.#log.warn('integration config update rate-limited; dropping', {
-        instanceId: rt.stored.id,
-        integration: rt.stored.integration,
-      });
+    if (rt.lastConfigSavedAt !== null && now - rt.lastConfigSavedAt < this.#configCoalesceMs) {
+      // Latest wins, never dropped: coalesce inside the window and flush when the window elapses (or before stop/restart).
+      rt.pendingConfig = { def, config: parsed.config };
+      if (!rt.pendingConfigTimer) {
+        const waitMs = Math.max(1, this.#configCoalesceMs - (now - rt.lastConfigSavedAt));
+        rt.pendingConfigTimer = setTimeout(() => {
+          rt.pendingConfigTimer = null;
+          this.#flushPendingConfig(rt);
+        }, waitMs);
+        rt.pendingConfigTimer.unref?.();
+      }
       return;
     }
 
+    this.#clearPendingConfig(rt);
+    this.#persistInstanceConfig(rt, def, parsed.config, now);
+  }
+
+  #clearPendingConfig(rt: InstanceRuntime): void {
+    if (rt.pendingConfigTimer) {
+      clearTimeout(rt.pendingConfigTimer);
+      rt.pendingConfigTimer = null;
+    }
+    rt.pendingConfig = null;
+  }
+
+  #flushPendingConfig(rt: InstanceRuntime): void {
+    const pending = rt.pendingConfig;
+    this.#clearPendingConfig(rt);
+    if (!pending) return;
+    this.#persistInstanceConfig(rt, pending.def, pending.config, this.#now());
+  }
+
+  #persistInstanceConfig(rt: InstanceRuntime, def: AnyIntegration, config: unknown, now: number): boolean {
     try {
-      const updated = this.store.updateInstanceConfig(rt.stored.id, def.configVersion, parsed.config);
-      if (!updated) return;
+      const updated = this.store.updateInstanceConfig(rt.stored.id, def.configVersion, config);
+      if (!updated) return false;
       rt.stored = { ...rt.stored, configVersion: def.configVersion, updatedAt: now };
       rt.lastConfigSavedAt = now;
       this.#log.info('integration config updated and re-sealed', {
         instanceId: rt.stored.id,
         integration: rt.stored.integration,
       });
+      return true;
     } catch {
       this.#log.warn('integration config update failed to persist', {
         instanceId: rt.stored.id,
         integration: rt.stored.integration,
       });
+      return false;
     }
   }
 
@@ -839,78 +805,58 @@ export class HouseHost {
         })()
       : [...this.#integrations.values()];
 
-    const discoverable = targets.filter((d) => typeof d.discover === 'function');
-    const timeoutMs = params.timeoutMs ?? DEFAULT_DISCOVER_TIMEOUT_MS;
-
-    const results = await Promise.all(
-      discoverable.map(async (def) => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
-        timer.unref?.();
-        try {
-          const ctx = this.#buildContext(controller.signal, `discover:${def.id}`, {
-            serial: Boolean(def.network.serial),
-          });
-          const found = await def.discover?.(ctx);
-          return found ?? [];
-        } catch (err) {
-          this.#log.warn('integration discovery failed', {
-            integration: def.id,
-            err: err instanceof Error ? err.message : String(err),
-          });
-          return [];
-        } finally {
-          clearTimeout(timer);
-          controller.abort();
-        }
-      }),
-    );
-
-    const dedup = new Map<string, HouseNativeFound>();
-    for (const list of results) {
-      for (const item of list) {
-        const id = `${item.integration}:${item.key}`;
-        if (dedup.has(id)) continue;
-        const def = this.#integrations.get(item.integration);
+    const found = await runIntegrationDiscovery({
+      targets,
+      timeoutMs: params.timeoutMs ?? DEFAULT_DISCOVER_TIMEOUT_MS,
+      buildContext: (signal, scope, opts) => this.#buildContext(signal, scope, opts),
+      log: this.#log,
+      isAlreadySetUp: (integration, key) => {
+        const def = this.#integrations.get(integration);
         let singleBlocked = false;
         if (def && this.#isSingleIntegration(def)) {
-          const existing = this.#findInstanceOfIntegration(item.integration);
+          const existing = this.#findInstanceOfIntegration(integration);
           if (existing) {
             const rt = this.#runtimes.get(existing.id);
-            // If the running single instance accepts additional setups (e.g. commissioning another Matter device),
-            // newly discovered devices are NOT already set up; otherwise block as already set up.
             singleBlocked = typeof rt?.instance?.beginSetup !== 'function';
           }
         }
-        const alreadySetUp =
-          this.store.getInstanceByUniqueKey(item.integration, item.key) !== null || singleBlocked;
-        dedup.set(id, { ...item, alreadySetUp });
-      }
+        return this.store.getInstanceByUniqueKey(integration, key) !== null || singleBlocked;
+      },
+    });
+    return { found };
+  }
+
+  #disposeActiveSetup(active: ActiveSetup): void {
+    if (active.expiryTimer) {
+      clearTimeout(active.expiryTimer);
+      active.expiryTimer = null;
     }
-    return { found: [...dedup.values()] };
+    active.unlinkRuntimeAbort?.();
+    active.unlinkRuntimeAbort = null;
+    active.controller.abort();
+    cleanupStagingDataDir(active.stagingDataDir);
+    this.#setups.delete(active.setupId);
   }
 
-  #cleanupStagingDir(dir: string | null): void {
-    if (!dir) return;
-    rmSync(dir, { recursive: true, force: true });
-  }
-
-  #createStagingDataDir(setupId: string): string {
-    const root = join(this.store.stateDir, '.setup-staging');
-    mkdirSync(root, { recursive: true, mode: 0o700 });
-    const dir = join(root, setupId);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    chmodSync(dir, 0o700);
-    return dir;
+  #scheduleSetupExpiry(active: ActiveSetup): void {
+    if (active.expiryTimer) clearTimeout(active.expiryTimer);
+    active.expiresAt = this.#now() + this.#setupTtlMs;
+    active.expiryTimer = setTimeout(() => {
+      active.expiryTimer = null;
+      if (this.#setups.get(active.setupId) === active) {
+        this.#disposeActiveSetup(active);
+      } else {
+        active.controller.abort();
+      }
+    }, this.#setupTtlMs);
+    active.expiryTimer.unref?.();
   }
 
   #pruneExpiredSetups(): void {
     const now = this.#now();
-    for (const [id, s] of this.#setups) {
-      if (s.expiresAt <= now) {
-        s.controller.abort();
-        this.#cleanupStagingDir(s.stagingDataDir);
-        this.#setups.delete(id);
+    for (const active of [...this.#setups.values()]) {
+      if (active.expiresAt <= now) {
+        this.#disposeActiveSetup(active);
       }
     }
   }
@@ -929,9 +875,7 @@ export class HouseHost {
       // Evict the oldest expired/idle setup session to keep memory bounded.
       const oldest = [...this.#setups.values()].sort((a, b) => a.expiresAt - b.expiresAt)[0];
       if (oldest) {
-        oldest.controller.abort();
-        this.#cleanupStagingDir(oldest.stagingDataDir);
-        this.#setups.delete(oldest.setupId);
+        this.#disposeActiveSetup(oldest);
       }
     }
 
@@ -939,8 +883,10 @@ export class HouseHost {
     const controller = new AbortController();
     const stagingStore = createStagingStore();
 
-    // For a `single` integration that already has an instance, route setup turns to the running instance
-    // (or refuse with `already_set_up` if the instance is not running or lacks `beginSetup`).
+    // For a `single` integration:
+    // - once its one instance exists, route later setups to the running instance's `beginSetup` with an
+    //   AbortSignal that fires on cancel, expiry, or instance stop (refuse with `already_set_up` if unavailable);
+    // - while a definition-level setup is already running, a second definition-level setup is `already_set_up`.
     if (this.#isSingleIntegration(def)) {
       const existing = this.#findInstanceOfIntegration(def.id);
       if (existing) {
@@ -954,17 +900,50 @@ export class HouseHost {
             step: null,
           };
         }
-        const result = await rt.instance.beginSetup({ found: params.found, host: params.host });
-        return await this.#finishSetupTurn(
+        const rtSignal = rt.controller?.signal ?? null;
+        const onRtAbort = () => controller.abort();
+        let unlinkRuntimeAbort: (() => void) | null = null;
+        if (rtSignal) {
+          if (rtSignal.aborted) controller.abort();
+          else {
+            rtSignal.addEventListener('abort', onRtAbort, { once: true });
+            unlinkRuntimeAbort = () => rtSignal.removeEventListener('abort', onRtAbort);
+          }
+        }
+        try {
+          const result = await rt.instance.beginSetup(
+            { found: params.found, host: params.host },
+            controller.signal,
+          );
+          return await this.#finishSetupTurn(
+            setupId,
+            def,
+            controller,
+            unlinkRuntimeAbort,
+            stagingStore,
+            null,
+            existing.id,
+            rt.generation,
+            result,
+          );
+        } catch (err) {
+          unlinkRuntimeAbort?.();
+          controller.abort();
+          throw err;
+        }
+      }
+
+      const hasDefSetup =
+        this.#inFlightDefSetups.has(def.id) ||
+        [...this.#setups.values()].some((s) => s.integration.id === def.id && s.targetInstanceId === null);
+      if (hasDefSetup) {
+        return {
+          kind: 'error',
           setupId,
-          def,
-          controller,
-          stagingStore,
-          null,
-          existing.id,
-          rt.generation,
-          result,
-        );
+          errorCode: 'already_set_up',
+          detail: null,
+          step: null,
+        };
       }
     }
 
@@ -972,7 +951,9 @@ export class HouseHost {
     const wantedPorts = def.network.listenerPorts ?? 0;
     const assignedPorts =
       wantedPorts > 0 ? this.store.ensureIntegrationPorts(def.id, wantedPorts, this.#listenPorts) : [];
-    const stagingDataDir = serial ? this.#createStagingDataDir(setupId) : null;
+    const stagingDataDir = serial ? createStagingDataDir(this.store.stateDir, setupId) : null;
+    const isSingle = this.#isSingleIntegration(def);
+    if (isSingle) this.#inFlightDefSetups.add(def.id);
     try {
       const ctx = this.#buildContext(controller.signal, `setup:${def.id}:${setupId}`, {
         ...(assignedPorts.length > 0 ? { listenerPorts: assignedPorts } : {}),
@@ -985,6 +966,7 @@ export class HouseHost {
         setupId,
         def,
         controller,
+        null,
         stagingStore,
         stagingDataDir,
         null,
@@ -993,8 +975,10 @@ export class HouseHost {
       );
     } catch (err) {
       controller.abort();
-      this.#cleanupStagingDir(stagingDataDir);
+      cleanupStagingDataDir(stagingDataDir);
       throw err;
+    } finally {
+      if (isSingle) this.#inFlightDefSetups.delete(def.id);
     }
   }
 
@@ -1008,20 +992,19 @@ export class HouseHost {
       throw new HouseHostError('bad_request', 'That setup turn is already in progress.');
     }
     active.busy = true;
-    active.expiresAt = this.#now() + SETUP_TTL_MS;
+    this.#scheduleSetupExpiry(active);
     try {
-      let result: SetupResult<unknown>;
+      let result: SetupResult<unknown> | InstanceSetupResult;
       if (active.targetInstanceId !== null) {
         const rt = this.#runtimes.get(active.targetInstanceId);
         if (this.#paused || !rt?.instance?.continueSetup || rt.generation !== active.targetGeneration) {
-          active.controller.abort();
-          this.#setups.delete(active.setupId);
+          this.#disposeActiveSetup(active);
           throw new HouseHostError(
             'setup_not_found',
             'That integration restarted or stopped while setup was in progress.',
           );
         }
-        result = await rt.instance.continueSetup(active.state, params.answer);
+        result = await rt.instance.continueSetup(active.state, params.answer, active.controller.signal);
       } else {
         const wantedPorts = active.integration.network.listenerPorts ?? 0;
         const assignedPorts =
@@ -1044,6 +1027,7 @@ export class HouseHost {
         active.setupId,
         active.integration,
         active.controller,
+        active.unlinkRuntimeAbort,
         active.stagingStore,
         active.stagingDataDir,
         active.targetInstanceId,
@@ -1059,45 +1043,61 @@ export class HouseHost {
     setupId: string,
     def: AnyIntegration,
     controller: AbortController,
+    unlinkRuntimeAbort: (() => void) | null,
     stagingStore: StagingStore,
     stagingDataDir: string | null,
     targetInstanceId: string | null,
     targetGeneration: number | null,
-    result: SetupResult<unknown>,
+    result: SetupResult<unknown> | InstanceSetupResult,
   ): Promise<HouseSetupTurn> {
+    const prevActive = this.#setups.get(setupId);
+    if (prevActive?.expiryTimer) {
+      clearTimeout(prevActive.expiryTimer);
+      prevActive.expiryTimer = null;
+    }
+
     if (result.kind === 'step') {
-      this.#setups.set(setupId, {
+      const next: ActiveSetup = {
         setupId,
         integration: def,
         state: result.state,
         controller,
+        unlinkRuntimeAbort,
+        expiryTimer: null,
         stagingStore,
         stagingDataDir,
         targetInstanceId,
         targetGeneration,
-        expiresAt: this.#now() + SETUP_TTL_MS,
+        expiresAt: this.#now() + this.#setupTtlMs,
         busy: false,
-      });
+      };
+      this.#setups.set(setupId, next);
+      this.#scheduleSetupExpiry(next);
       return { kind: 'step', setupId, step: result.step };
     }
 
     if (result.kind === 'error') {
       if (result.step !== null) {
-        this.#setups.set(setupId, {
+        const next: ActiveSetup = {
           setupId,
           integration: def,
           state: result.state,
           controller,
+          unlinkRuntimeAbort,
+          expiryTimer: null,
           stagingStore,
           stagingDataDir,
           targetInstanceId,
           targetGeneration,
-          expiresAt: this.#now() + SETUP_TTL_MS,
+          expiresAt: this.#now() + this.#setupTtlMs,
           busy: false,
-        });
+        };
+        this.#setups.set(setupId, next);
+        this.#scheduleSetupExpiry(next);
       } else {
+        unlinkRuntimeAbort?.();
         controller.abort();
-        this.#cleanupStagingDir(stagingDataDir);
+        cleanupStagingDataDir(stagingDataDir);
         this.#setups.delete(setupId);
       }
       return {
@@ -1109,25 +1109,51 @@ export class HouseHost {
       };
     }
 
-    // Finished: if this setup targeted an existing `single` instance, do NOT create a new instance.
+    // Finished: clean up the setup session first.
+    unlinkRuntimeAbort?.();
     controller.abort();
     this.#setups.delete(setupId);
 
     if (targetInstanceId !== null) {
-      this.#cleanupStagingDir(stagingDataDir);
-      const existing = this.store.getInstance(targetInstanceId);
+      cleanupStagingDataDir(stagingDataDir);
+      const rt = this.#runtimes.get(targetInstanceId);
+      const instanceDone = result as Extract<InstanceSetupResult, { kind: 'done' }>;
+      if (instanceDone.config !== null && instanceDone.config !== undefined) {
+        // Validate, re-seal, and store `done.config` BEFORE answering "done", outside any rate limit.
+        const parsed = parseLiveConfigUpdate(def, instanceDone.config);
+        if (!parsed.ok) {
+          throw new HouseHostError('internal', 'Integration setup returned an invalid config.');
+        }
+        if (rt) {
+          this.#clearPendingConfig(rt);
+          const saved = this.#persistInstanceConfig(rt, def, parsed.config, this.#now());
+          if (!saved) {
+            throw new HouseHostError('internal', 'Could not save updated integration config.');
+          }
+        } else {
+          const saved = this.store.updateInstanceConfig(targetInstanceId, def.configVersion, parsed.config);
+          if (!saved) {
+            throw new HouseHostError('instance_not_found', `Unknown instance: ${targetInstanceId}`);
+          }
+        }
+      } else if (rt) {
+        // Flush any coalesced `events.config` so the store reflects the newly added device before answering "done".
+        this.#flushPendingConfig(rt);
+      }
+      const existing = rt?.stored ?? this.store.getInstance(targetInstanceId);
       return {
         kind: 'done',
         setupId,
         instanceId: targetInstanceId,
-        title: (result.title || existing?.title || def.id).slice(0, 120),
+        title: (instanceDone.title || existing?.title || def.id).slice(0, 120),
       };
     }
 
-    const validatedConfig = def.configSchema.parse(result.config);
-    const existing = this.store.getInstanceByUniqueKey(def.id, result.uniqueKey);
+    const defDone = result as Extract<SetupResult<unknown>, { kind: 'done' }>;
+    const validatedConfig = def.configSchema.parse(defDone.config);
+    const existing = this.store.getInstanceByUniqueKey(def.id, defDone.uniqueKey);
     if (existing || (this.#isSingleIntegration(def) && this.#hasInstanceOfIntegration(def.id))) {
-      this.#cleanupStagingDir(stagingDataDir);
+      cleanupStagingDataDir(stagingDataDir);
       return {
         kind: 'error',
         setupId,
@@ -1143,8 +1169,8 @@ export class HouseHost {
       integration: def.id,
       configVersion: def.configVersion,
       config: validatedConfig,
-      title: result.title.slice(0, 120),
-      uniqueKey: result.uniqueKey.slice(0, 200),
+      title: defDone.title.slice(0, 120),
+      uniqueKey: defDone.uniqueKey.slice(0, 200),
       enabled: true,
     });
     if (stagingStore.entries.size > 0) {
@@ -1162,7 +1188,7 @@ export class HouseHost {
         renameSync(stagingDataDir, targetDir);
         chmodSync(targetDir, 0o700);
       } else {
-        this.#cleanupStagingDir(stagingDataDir);
+        cleanupStagingDataDir(stagingDataDir);
         this.store.ensureInstanceDataDir(stored.id);
       }
     }
@@ -1186,9 +1212,7 @@ export class HouseHost {
   cancelSetup(setupId: string): { cancelled: boolean } {
     const active = this.#setups.get(setupId);
     if (!active) return { cancelled: false };
-    active.controller.abort();
-    this.#cleanupStagingDir(active.stagingDataDir);
-    this.#setups.delete(setupId);
+    this.#disposeActiveSetup(active);
     return { cancelled: true };
   }
 
@@ -1200,7 +1224,7 @@ export class HouseHost {
       this.#runtimes.delete(instanceId);
     }
 
-    // Call the integration's optional permanent removal hook before forgetting its sealed config.
+    // Runs AFTER `instance.stop()` with `ctx.signal` aborted after 30 s, before forgetting sealed config.
     if (stored && !this.#paused) {
       const def = this.#integrations.get(stored.integration);
       if (def?.remove) {
@@ -1217,24 +1241,22 @@ export class HouseHost {
               wantedPorts > 0
                 ? this.store.getIntegrationPorts(stored.integration).slice(0, wantedPorts)
                 : this.store.getIntegrationPorts(stored.integration);
-            const controller = new AbortController();
             const serial = Boolean(def.network.serial);
-            const ctx = this.#buildContext(controller.signal, `remove:${stored.id}`, {
-              listenerPorts: ports,
-              store: this.store.instanceStore(stored.id),
-              serial,
-              ...(serial ? { dataDir: this.store.ensureInstanceDataDir(stored.id) } : {}),
-            });
             const removeFn = def.remove;
-            try {
-              await this.#runWithTimeout(
-                () => removeFn(ctx, config),
-                this.#removeTimeoutMs,
-                'remove timed out',
-              );
-            } finally {
-              controller.abort();
-            }
+            await runWithAbortDeadline(
+              (signal) => {
+                const ctx = this.#buildContext(signal, `remove:${stored.id}`, {
+                  listenerPorts: ports,
+                  store: this.store.instanceStore(stored.id),
+                  serial,
+                  ...(serial ? { dataDir: this.store.ensureInstanceDataDir(stored.id) } : {}),
+                });
+                return removeFn(ctx, config);
+              },
+              this.#removeTimeoutMs,
+              this.#removeGraceMs,
+              'remove timed out',
+            );
           } catch (err) {
             this.#log.warn('integration remove hook failed; forgetting instance anyway', {
               instanceId: stored.id,
@@ -1251,39 +1273,48 @@ export class HouseHost {
   }
 
   /**
-   * Removes one device from a running instance when its integration implements `removeDevice(deviceKey)`
-   * (for example unpairing a single Matter, Zigbee, or Z-Wave node) with a time limit.
+   * Removes one device from a running instance when its integration implements `removeDevice(deviceKey, signal)`
+   * (aborted after 30 s) and returns its structured outcome (`unpaired`, `forgotten`, or `refused` + `detail`).
    */
-  async removeDevice(instanceId: string, deviceKey: string): Promise<{ removed: boolean }> {
+  async removeDevice(instanceId: string, deviceKey: string): Promise<HouseServiceDeviceRemoveResult> {
     if (this.#paused) {
       throw new HouseHostError('paused', 'House service is paused.');
     }
     const rt = this.#runtimes.get(instanceId);
     const removeFn = rt?.instance?.removeDevice;
     if (!rt || !removeFn) {
-      return { removed: false };
+      return { removed: false, outcome: 'refused', detail: null };
     }
     try {
-      await this.#runWithTimeout(
-        () => removeFn.call(rt.instance, deviceKey),
+      const res = await runWithAbortDeadline(
+        (signal) => removeFn.call(rt.instance, deviceKey, signal),
         this.#removeTimeoutMs,
+        this.#removeGraceMs,
         'removeDevice timed out',
       );
+      if (res.outcome === 'refused') {
+        return {
+          removed: false,
+          outcome: 'refused',
+          detail: res.detail ? res.detail.slice(0, 300) : null,
+        };
+      }
       if (rt.devices.some((d) => d.key === deviceKey)) {
         const remaining = rt.devices.filter((d) => d.key !== deviceKey);
         rt.devices = remaining;
         rt.states.delete(deviceKey);
         this.store.saveInstanceDevices(rt.stored.id, remaining);
       }
-      return { removed: true };
+      return { removed: true, outcome: res.outcome, detail: null };
     } catch (err) {
+      const detail = err instanceof Error ? err.message.slice(0, 300) : null;
       this.#log.warn('integration removeDevice hook failed', {
         instanceId,
         integration: rt.stored.integration,
         deviceKey,
-        err: err instanceof Error ? err.message : String(err),
+        err: detail ?? String(err),
       });
-      return { removed: false };
+      return { removed: false, outcome: 'refused', detail };
     }
   }
 
@@ -1414,6 +1445,9 @@ export class HouseHost {
     if (!this.#backupDir) {
       throw new HouseHostError('export_failed', 'WHOMBAT_HOUSE_BACKUP is not configured.');
     }
+    for (const rt of this.#runtimes.values()) {
+      this.#flushPendingConfig(rt);
+    }
     try {
       return this.store.exportBackup(this.#backupDir, checkpointId);
     } catch (err) {
@@ -1428,9 +1462,8 @@ export class HouseHost {
     if (this.#closed) return;
     this.#closed = true;
     this.#ready = false;
-    for (const active of this.#setups.values()) {
-      active.controller.abort();
-      this.#cleanupStagingDir(active.stagingDataDir);
+    for (const active of [...this.#setups.values()]) {
+      this.#disposeActiveSetup(active);
     }
     this.#setups.clear();
     this.#mdns.close();

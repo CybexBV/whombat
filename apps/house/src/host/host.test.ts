@@ -892,11 +892,11 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(existsSync(expectedDir)).toBe(false);
   });
 
-  it('validates, enforces identity invariance, never logs secrets, re-seals, and rate-limits live events.config updates without restarting the instance', async () => {
+  it('validates, enforces identity invariance, never logs secrets, coalesces latest-wins events.config, and flushes before export and stop', async () => {
     const dir = makeTempDir();
     const stateDir = join(dir, 'state');
+    const backupDir = join(dir, 'backup');
     const key = randomBytes(32);
-    let clock = Date.UTC(2026, 11, 3, 20, 0, 0);
     let starts = 0;
     let stops = 0;
     const liveEvents: InstanceEvents[] = [];
@@ -941,12 +941,12 @@ describe('HouseHost and HouseSocketServer', () => {
       textKeys: [],
     });
 
-    const store1 = new HouseStore({ stateDir, sealingKey: key, now: () => clock });
+    const store1 = new HouseStore({ stateDir, sealingKey: key });
     const host1 = new HouseHost({
       store: store1,
       integrations: [motionDef],
-      backupDir: null,
-      now: () => clock,
+      backupDir,
+      configCoalesceMs: 40,
       log: {
         info(msg, fields) {
           loggedEntries.push({ msg, fields });
@@ -968,7 +968,7 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(starts).toBe(1);
     expect(stops).toBe(0);
 
-    // Invalid config is dropped without altering stored config or consuming the rate limit.
+    // Invalid config is dropped without altering stored config.
     liveEvents[0]?.config?.({ host: '', gatewayMac: 'aa:bb:cc:dd:ee:ff', key: 123 });
     expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
       host: '192.0.2.40',
@@ -977,7 +977,7 @@ describe('HouseHost and HouseSocketServer', () => {
     });
     expect(loggedEntries.some((e) => e.msg.includes('failed validation'))).toBe(true);
 
-    // Attempting to alter gatewayMac or secret key is refused as an identity change (does not consume rate limit).
+    // Attempting to alter gatewayMac or secret key is refused as an identity/credential change.
     liveEvents[0]?.config?.({
       host: '192.0.2.41',
       gatewayMac: '11:22:33:44:55:66',
@@ -991,7 +991,7 @@ describe('HouseHost and HouseSocketServer', () => {
     });
     expect(loggedEntries.some((e) => e.msg.includes('alter instance identity'))).toBe(true);
 
-    // First valid DHCP host change (same gatewayMac & key) is re-sealed and persisted without restarting.
+    // First valid DHCP host change is re-sealed and persisted immediately without restarting.
     liveEvents[0]?.config?.({
       host: '192.0.2.41',
       gatewayMac: 'aa:bb:cc:dd:ee:ff',
@@ -1005,34 +1005,50 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(starts).toBe(1);
     expect(stops).toBe(0);
 
-    // A second update within 60 s is rate-limited and dropped.
-    clock += 30_000;
+    // A burst inside the coalescing window is NOT dropped: latest valid update wins when the window ends.
     liveEvents[0]?.config?.({
       host: '192.0.2.42',
       gatewayMac: 'aa:bb:cc:dd:ee:ff',
       key: 'mb-secret-key-xyz',
     });
-    expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
-      host: '192.0.2.41',
-      gatewayMac: 'aa:bb:cc:dd:ee:ff',
-      key: 'mb-secret-key-xyz',
-    });
-    expect(loggedEntries.some((e) => e.msg.includes('rate-limited'))).toBe(true);
-
-    // After 60 s elapses, the next valid update is stored cleanly without restarting.
-    clock += 30_000;
     liveEvents[0]?.config?.({
       host: '192.0.2.43',
       gatewayMac: 'aa:bb:cc:dd:ee:ff',
       key: 'mb-secret-key-xyz',
     });
+    // An invalid update during the burst must NOT clobber the valid pending `.43`.
+    liveEvents[0]?.config?.({ host: '', gatewayMac: 'aa:bb:cc:dd:ee:ff', key: 'mb-secret-key-xyz' });
+    expect((store1.unsealInstanceConfig(instId)?.config as { host?: string } | undefined)?.host).toBe(
+      '192.0.2.41',
+    );
+
+    // Wait for the coalescing window to flush the last update automatically.
+    await new Promise((r) => setTimeout(r, 80));
     expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
       host: '192.0.2.43',
       gatewayMac: 'aa:bb:cc:dd:ee:ff',
       key: 'mb-secret-key-xyz',
     });
-    expect(starts).toBe(1);
-    expect(stops).toBe(0);
+
+    // A pending update inside the window is also flushed immediately before backup export AND before stop/restart.
+    liveEvents[0]?.config?.({
+      host: '192.0.2.44',
+      gatewayMac: 'aa:bb:cc:dd:ee:ff',
+      key: 'mb-secret-key-xyz',
+    });
+    host1.exportBackup('ck_flush_1');
+    expect((store1.unsealInstanceConfig(instId)?.config as { host?: string } | undefined)?.host).toBe(
+      '192.0.2.44',
+    );
+
+    liveEvents[0]?.config?.({
+      host: '192.0.2.45',
+      gatewayMac: 'aa:bb:cc:dd:ee:ff',
+      key: 'mb-secret-key-xyz',
+    });
+    expect((store1.unsealInstanceConfig(instId)?.config as { host?: string } | undefined)?.host).toBe(
+      '192.0.2.44',
+    );
 
     // No config secret or field value was ever written to logs.
     const serializedLogs = JSON.stringify(loggedEntries);
@@ -1041,16 +1057,18 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(serializedLogs).not.toContain('aa:bb:cc:dd:ee:ff');
     expect(serializedLogs).not.toContain('192.0.2.41');
 
-    // Restarting the host boots the instance with the persisted updated config.
+    // Stopping flushes the pending `.45` so the restarted host boots with `.45`.
     await host1.stop();
+    expect((store1.unsealInstanceConfig(instId)?.config as { host?: string } | undefined)?.host).toBe(
+      '192.0.2.45',
+    );
     store1.close();
 
-    const store2 = new HouseStore({ stateDir, sealingKey: key, now: () => clock });
+    const store2 = new HouseStore({ stateDir, sealingKey: key });
     const host2 = new HouseHost({
       store: store2,
       integrations: [motionDef],
       backupDir: null,
-      now: () => clock,
       createContext: () => fakeContext(),
     });
     await host2.start();
@@ -1058,19 +1076,20 @@ describe('HouseHost and HouseSocketServer', () => {
       await host2.stop();
       store2.close();
     });
-    expect(seenStartHosts).toEqual(['192.0.2.40', '192.0.2.43']);
+    expect(seenStartHosts).toEqual(['192.0.2.40', '192.0.2.45']);
   });
 
-  it('routes setups for a single integration to its running instance, passes meta nameKey/haDomain unchanged, and calls removeDevice on device.remove', async () => {
+  it('routes single-integration setups with AbortSignal and immediate done.config storage, blocks concurrent definition setups, and surfaces removeDevice outcomes + 30s abort', async () => {
     const dir = makeTempDir();
     const stateDir = join(dir, 'state');
     const sock = join(dir, 'single.sock');
     const key = randomBytes(32);
 
     const pairedNodes: NativeDevice[] = [];
-    const removedDeviceKeys: string[] = [];
-    let instanceSetupBegins = 0;
-    let instanceSetupContinues = 0;
+    const lifecycle: string[] = [];
+    const instanceSetupSignals: AbortSignal[] = [];
+    let removeDeviceSawAbort = false;
+    let defRemoveSawAbort = false;
 
     const matterSingleDef = defineIntegration({
       id: 'matter',
@@ -1078,7 +1097,7 @@ describe('HouseHost and HouseSocketServer', () => {
       sharing: 'shared',
       single: true,
       network: { homePorts: [5540], udpListen: [{ port: 5541 }] },
-      configSchema: z.object({ fabricName: z.string() }),
+      configSchema: z.object({ fabricName: z.string(), peers: z.array(z.string()) }),
       async discover() {
         return [
           {
@@ -1094,36 +1113,41 @@ describe('HouseHost and HouseSocketServer', () => {
       },
       async beginSetup() {
         return {
+          kind: 'step',
+          step: { kind: 'press_button', stepKey: 'matter.pairing_code', seconds: 10 },
+          state: { init: true },
+        };
+      },
+      async continueSetup() {
+        return {
           kind: 'done',
-          config: { fabricName: 'home' },
+          config: { fabricName: 'home', peers: [] },
           title: 'Matter',
           uniqueKey: 'matter-fabric',
         };
       },
-      async continueSetup() {
-        return { kind: 'error', errorCode: 'failed', detail: null, step: null, state: null };
-      },
-      async start(_ctx, _config, events) {
+      async start(_ctx, config, events) {
+        let currentCfg = config as { fabricName: string; peers: string[] };
         events.health(true);
         return {
           devices: () => [...pairedNodes],
           stateOf: () => null,
           act: async () => ({ outcome: 'done', errorCode: null, detail: null }),
-          async beginSetup(from) {
-            instanceSetupBegins += 1;
+          async beginSetup(from, signal) {
+            instanceSetupSignals.push(signal);
             return {
               kind: 'step',
               step: { kind: 'pin', stepKey: 'matter.pairing_code', length: 6 },
               state: { host: from.host, key: from.found?.key ?? 'node-2' },
             };
           },
-          async continueSetup(state, answer) {
-            instanceSetupContinues += 1;
+          async continueSetup(state, answer, signal) {
+            expect(signal).toBe(instanceSetupSignals.at(-1));
             const s = state as { key: string };
             if (answer.kind !== 'pin' || answer.pin !== '123456') {
               return {
                 kind: 'error',
-                errorCode: 'failed',
+                errorCode: 'wrong_code',
                 detail: null,
                 step: { kind: 'pin', stepKey: 'matter.pairing_code', length: 6 },
                 state,
@@ -1141,13 +1165,7 @@ describe('HouseHost and HouseSocketServer', () => {
                   kind: 'sensor',
                   name: 'Power',
                   readOnly: true,
-                  meta: {
-                    deviceClass: 'power',
-                    unit: 'W',
-                    nameKey: 'power',
-                    nameNumber: 1,
-                    phase: 'L1',
-                  },
+                  meta: { deviceClass: 'power', unit: 'W', nameKey: 'power', nameNumber: 1, phase: 'L1' },
                 },
                 {
                   key: 'led_mode',
@@ -1159,21 +1177,49 @@ describe('HouseHost and HouseSocketServer', () => {
               ],
             });
             events.devices([...pairedNodes]);
+            currentCfg = { ...currentCfg, peers: [...currentCfg.peers, s.key] };
             return {
               kind: 'done',
-              config: {},
-              title: 'Matter',
-              uniqueKey: 'matter-fabric',
+              config: currentCfg,
+              title: 'Kitchen Plug',
             };
           },
-          async removeDevice(deviceKey) {
-            removedDeviceKeys.push(deviceKey);
+          async removeDevice(deviceKey, signal) {
+            if (deviceKey === 'refused-key') {
+              return { outcome: 'refused', detail: 'Remove the bridge instead.' };
+            }
+            if (deviceKey === 'offline-node') {
+              // Wait until the host aborts `signal`, then forget locally and return `forgotten`.
+              await new Promise<void>((resolve) => {
+                if (signal.aborted) resolve();
+                else signal.addEventListener('abort', () => resolve(), { once: true });
+              });
+              removeDeviceSawAbort = signal.aborted;
+              return { outcome: 'forgotten' };
+            }
             const idx = pairedNodes.findIndex((d) => d.key === deviceKey);
             if (idx >= 0) pairedNodes.splice(idx, 1);
             events.devices([...pairedNodes]);
+            return { outcome: 'unpaired' };
           },
-          stop: async () => undefined,
+          stop: async () => {
+            lifecycle.push('stop');
+          },
         };
+      },
+      async remove(ctx) {
+        lifecycle.push('remove:start');
+        await new Promise<void>((resolve) => {
+          ctx.signal.addEventListener(
+            'abort',
+            () => {
+              defRemoveSawAbort = true;
+              lifecycle.push('remove:aborted');
+              resolve();
+            },
+            { once: true },
+          );
+        });
       },
       textKeys: ['matter.pairing_code'],
     });
@@ -1183,6 +1229,10 @@ describe('HouseHost and HouseSocketServer', () => {
       store,
       integrations: [matterSingleDef],
       backupDir: null,
+      removeTimeoutMs: 40,
+      removeGraceMs: 100,
+      setupTtlMs: 45,
+      configCoalesceMs: 60_000,
       createContext: () => fakeContext(),
     });
     const server = new HouseSocketServer({ host });
@@ -1199,20 +1249,46 @@ describe('HouseHost and HouseSocketServer', () => {
     cleanups.push(() => client.close());
     await client.call('hello', { token: `whh_${'m'.repeat(40)}`, quarantined: false });
 
-    // First setup creates the single Matter instance.
-    const first = await client.call('setup.begin', { integration: 'matter', found: null, host: null });
-    expect(first).toMatchObject({ ok: true, result: { kind: 'done' } });
-    const instanceId = (first as { ok: true; result: { instanceId: string } }).result.instanceId;
-    expect(host.status().instances).toHaveLength(1);
+    // A second definition-level setup while the first runs is refused with `already_set_up`.
+    const defStep1 = await client.call('setup.begin', { integration: 'matter', found: null, host: null });
+    expect(defStep1).toMatchObject({ ok: true, result: { kind: 'step' } });
+    const defSetupId = (defStep1 as { ok: true; result: { setupId: string } }).result.setupId;
 
-    // Discovery keeps new uncommissioned Matter devices alreadySetUp: false because the running instance handles setup.
-    const disc = await client.call('discover', { integration: 'matter' });
-    expect(disc).toMatchObject({
+    const concurrentDef = await client.call('setup.begin', {
+      integration: 'matter',
+      found: null,
+      host: null,
+    });
+    expect(concurrentDef).toMatchObject({
       ok: true,
-      result: { found: [{ key: 'commissionable-node-2', alreadySetUp: false }] },
+      result: { kind: 'error', errorCode: 'already_set_up', step: null },
     });
 
-    // Second setup routes through the running instance's beginSetup + continueSetup and does NOT create a second instance.
+    const created = await client.call('setup.continue', {
+      setupId: defSetupId,
+      answer: { kind: 'pressed' },
+    });
+    expect(created).toMatchObject({ ok: true, result: { kind: 'done', title: 'Matter' } });
+    const instanceId = (created as { ok: true; result: { instanceId: string } }).result.instanceId;
+    expect(host.status().instances).toHaveLength(1);
+
+    // Instance setup: cancel fires its AbortSignal immediately.
+    const cancelTurn = await client.call('setup.begin', { integration: 'matter', found: null, host: null });
+    const cancelSetupId = (cancelTurn as { ok: true; result: { setupId: string } }).result.setupId;
+    const cancelSig = instanceSetupSignals.at(-1);
+    expect(cancelSig?.aborted).toBe(false);
+    await client.call('setup.cancel', { setupId: cancelSetupId });
+    expect(cancelSig?.aborted).toBe(true);
+
+    // Instance setup: expiry fires its AbortSignal automatically when TTL elapses.
+    await client.call('setup.begin', { integration: 'matter', found: null, host: null });
+    const expirySig = instanceSetupSignals.at(-1);
+    expect(expirySig?.aborted).toBe(false);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(expirySig?.aborted).toBe(true);
+
+    // Instance setup: `done.config` is validated, re-sealed, and stored BEFORE answering "done" (outside any rate
+    // limit), and `done.title` names the added device ("Kitchen Plug").
     const step = await client.call('setup.begin', {
       integration: 'matter',
       found: {
@@ -1226,40 +1302,52 @@ describe('HouseHost and HouseSocketServer', () => {
       },
       host: null,
     });
-    expect(step).toMatchObject({ ok: true, result: { kind: 'step', step: { kind: 'pin' } } });
     const setupId = (step as { ok: true; result: { setupId: string } }).result.setupId;
-
     const paired = await client.call('setup.continue', {
       setupId,
       answer: { kind: 'pin', pin: '123456' },
     });
-    expect(paired).toMatchObject({ ok: true, result: { kind: 'done', instanceId } });
-    expect(instanceSetupBegins).toBe(1);
-    expect(instanceSetupContinues).toBe(1);
-    expect(host.status().instances).toHaveLength(1);
+    expect(paired).toMatchObject({
+      ok: true,
+      result: { kind: 'done', instanceId, title: 'Kitchen Plug' },
+    });
+    expect(store.unsealInstanceConfig(instanceId)?.config).toEqual({
+      fabricName: 'home',
+      peers: ['commissionable-node-2'],
+    });
 
-    // Capability meta (nameKey, nameNumber, phase, haDomain, options) passes through unchanged.
+    // Capability meta passes through unchanged.
     const devs = host.devices(instanceId).instances[0]?.devices ?? [];
-    expect(devs).toHaveLength(1);
-    expect(devs[0]?.capabilities[0]?.meta).toMatchObject({
-      deviceClass: 'power',
-      unit: 'W',
-      nameKey: 'power',
-      nameNumber: 1,
-      phase: 'L1',
-    });
-    expect(devs[0]?.capabilities[1]?.meta).toMatchObject({
-      haDomain: 'select',
-      options: ['on', 'off'],
-    });
+    expect(devs[0]?.capabilities[0]?.meta).toMatchObject({ nameKey: 'power', nameNumber: 1, phase: 'L1' });
+    expect(devs[0]?.capabilities[1]?.meta).toMatchObject({ haDomain: 'select', options: ['on', 'off'] });
 
-    // Removing one device calls instance.removeDevice(deviceKey) and prunes it from the host.
-    const removedDev = await client.call('device.remove', {
-      instanceId,
-      deviceKey: 'commissionable-node-2',
+    // `removeDevice` outcomes: refused (with detail, keeps device), forgotten (after signal abort), and unpaired.
+    expect(await client.call('device.remove', { instanceId, deviceKey: 'refused-key' })).toMatchObject({
+      ok: true,
+      result: { removed: false, outcome: 'refused', detail: 'Remove the bridge instead.' },
     });
-    expect(removedDev).toMatchObject({ ok: true, result: { removed: true } });
-    expect(removedDeviceKeys).toEqual(['commissionable-node-2']);
+    expect(host.devices(instanceId).instances[0]?.devices).toHaveLength(1);
+
+    expect(await client.call('device.remove', { instanceId, deviceKey: 'offline-node' })).toMatchObject({
+      ok: true,
+      result: { removed: true, outcome: 'forgotten', detail: null },
+    });
+    expect(removeDeviceSawAbort).toBe(true);
+
+    expect(
+      await client.call('device.remove', { instanceId, deviceKey: 'commissionable-node-2' }),
+    ).toMatchObject({
+      ok: true,
+      result: { removed: true, outcome: 'unpaired', detail: null },
+    });
     expect(host.devices(instanceId).instances[0]?.devices).toEqual([]);
+
+    // Removing the instance calls `stop()` FIRST, then `def.remove(ctx, config)` with `ctx.signal` aborted at deadline.
+    expect(await client.call('instance.remove', { instanceId })).toMatchObject({
+      ok: true,
+      result: { removed: true },
+    });
+    expect(lifecycle).toEqual(['stop', 'remove:start', 'remove:aborted']);
+    expect(defRemoveSawAbort).toBe(true);
   });
 });

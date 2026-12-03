@@ -161,3 +161,7 @@ export const HouseSetupTurn = z.discriminatedUnion('kind', [
   }),
 ]);
 export type HouseSetupTurn = z.infer<typeof HouseSetupTurn>;
+
+/** Outcome of removing one device from a native integration (`unpaired`, `forgotten`, or `refused`). */
+export const HouseDeviceRemoveOutcome = z.enum(['unpaired', 'forgotten', 'refused']);
+export type HouseDeviceRemoveOutcome = z.infer<typeof HouseDeviceRemoveOutcome>;
