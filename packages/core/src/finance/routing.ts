@@ -6,7 +6,8 @@
  *
  * Strong, in this order:
  * - the VAT id or registration id in our block matches exactly one administration (both, when both are there, must
- *   agree; a VAT id several administrations share, as in a fiscal unity, is narrowed down by the legal name);
+ *   agree; a VAT id several administrations share, as in a fiscal unity, is narrowed down by the legal name). A
+ *   business's VAT tax number counts as its VAT id: a BV's is the same `NL…B01`, and owners often fill in only one;
  * - the full legal name, or a former name the administration still had on the invoice date, plus a matching address
  *   (postcode, and the house number when both have one), unique.
  * Weak, so the owner is asked: a trade name, a former name past its end date, a name without an address, an address
@@ -31,6 +32,8 @@ export interface RoutingAdministration {
   formerNames: readonly { name: string; until: FinanceDate }[];
   tradeNames: readonly string[];
   vatId: string | null;
+  /** The VAT tax number (omzetbelastingnummer); an invoice that names it names this business as its VAT id would. */
+  vatTaxNumber?: string | null;
   registrationId: string | null;
   addresses: readonly PostalAddress[];
 }
@@ -87,7 +90,9 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
 
   const vat = normalizeVatId(block.vatId);
   const reg = normalizeRegistrationId(block.registrationId);
-  const byVat = vat ? admins.filter((a) => normalizeVatId(a.vatId) === vat) : null;
+  const byVat = vat
+    ? admins.filter((a) => normalizeVatId(a.vatId) === vat || normalizeVatId(a.vatTaxNumber) === vat)
+    : null;
   const byReg = reg ? admins.filter((a) => normalizeRegistrationId(a.registrationId) === reg) : null;
   const name = normalizeName(block.name);
   const nameOf = (a: RoutingAdministration): NameMatch => nameMatch(name, a, date);

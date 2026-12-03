@@ -311,6 +311,14 @@ upload meant for an import.
   with its page and words. Its currency is a euro, dollar or pound mark, else the first currency code core knows, and
   its amounts are read with that currency's decimals: none in yen (`1,500.00` is 1,500, one thousands separator per
   amount, never the end of a date), three in dinars.
+- The worker also gives each page as it looks (`pageRows`): what stands at one height is one line, left to right,
+  without dotted leaders. A label whose value the text has elsewhere (Google draws a column of values before their
+  labels) is read from those lines; the stored text is tried first, and only the text is kept.
+- Whose a VAT id, KVK number or IBAN is comes from the words on its line or the block a heading opens (`Factuur aan`,
+  `Factuuradres`, `Bill to`, `Supplier`, …). A block's name is its first line with a legal form before the street
+  (`Voorbeeld Holding BV` under a contact person), else its first line. Once the buyer's VAT id is read, the one other
+  VAT id after a VAT label is the supplier's, named by the nearest line with a legal form above it; a buyer's VAT id
+  is never worked out that way.
 - A PDF without text (a scan) or a picture gets no fields. There is no OCR and no AI.
 - What Finance **leaves alone** (`documents/leave-alone.ts`) is normally never stored: the mail intake asks first (see
   Mail intake). It is an *unknown document*, from the inbox or all received mail only: text that doesn't read like an
@@ -338,7 +346,8 @@ the pages' text and works out the dossier:
    (`routing/facts.ts`).
 2. Its **administration**, by core's `routeDossier` over the businesses the document's sources allow. A mail source
    lists them in `source_ref.adminIds`; an upload allows all, and its `administrationId` only puts that business first
-   among the choices. Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. An
+   among the choices. Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. A
+   business's VAT tax number counts as its VAT id (a BV's is the same `NL…B01`, and owners often fill in only one). An
    invoice dated before a business changed its VAT id is compared with the VAT id the business had that day (from
    `finance_admin_changes`, read by their days: the change saved last counts from its day on, and before every change's
    day the business had the VAT id its first saved change started from).

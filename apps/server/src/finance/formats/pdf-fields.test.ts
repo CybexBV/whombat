@@ -77,13 +77,119 @@ describe('guessing an invoice’s fields from its PDF text', () => {
     expect(guess.fields.supplier).toMatchObject({ name: 'Acme Supplies B.V.', iban: 'NL91ABNA0417164300' });
   });
 
-  it('leaves identifiers whose owner the text doesn’t name unassigned', () => {
-    expect(guess.fields.supplier.vatId).toBeNull();
+  it('gives the supplier the one other VAT id once the buyer’s is read, and leaves the rest unassigned', () => {
+    expect(guess.fields.supplier.vatId).toBe('NL000099995B12');
+    expect(guess.evidence['supplier.vatId']).toMatchObject({ text: 'Btw-nummer: NL000099995B12' });
     expect(guess.fields.supplier.registrationId).toBeNull();
-    expect(guess.unassigned).toEqual([
-      { kind: 'registrationId', value: '00099995', page: 1 },
-      { kind: 'vatId', value: 'NL000099995B12', page: 1 },
+    expect(guess.unassigned).toEqual([{ kind: 'registrationId', value: '00099995', page: 1 }]);
+  });
+
+  it('leaves VAT ids unassigned while the buyer’s isn’t read', () => {
+    const lone = guessPdfFields([
+      'Acme Supplies B.V.\nBtw-nummer: NL000099995B12\nFactuur 12\nTotaal € 10,00',
     ]);
+    expect(lone.fields.supplier).toMatchObject({ name: null, vatId: null });
+    expect(lone.unassigned).toEqual([{ kind: 'vatId', value: 'NL000099995B12', page: 1 }]);
+  });
+
+  it('leaves both unassigned when two other VAT ids could be the supplier’s', () => {
+    const two = guessPdfFields([
+      'Factuur aan:\nVoorbeeld Holding B.V.\nUw btw-nummer: NL000099998B57\n\nAcme Supplies B.V.\nBtw-nummer: NL000099995B12\nVAT number: DE000099991',
+    ]);
+    expect(two.fields.buyer.vatId).toBe('NL000099998B57');
+    expect(two.fields.supplier.vatId).toBeNull();
+    expect(two.unassigned.map((u) => u.value)).toEqual(['NL000099995B12', 'DE000099991']);
+  });
+});
+
+/**
+ * A Dutch invoice laid out as Google's are: the supplier's address with its VAT id and no heading, the buyer under
+ * “Factuuradres” after a contact person, and the details and totals drawn as a column of values apart from their
+ * labels. `rows` is the same page as it looks, as the PDF reader gives it.
+ */
+describe('an invoice whose values stand apart from their labels', () => {
+  const page = [
+    'Factuur',
+    'Factuurnummer: 9000000042',
+    '..............................................................9000000042',
+    '..............................................................30 nov 2026',
+    '..............................................................0000-0000-0000',
+    'Details',
+    'Factuurnummer',
+    'Factuurdatum',
+    'Facturerings-ID',
+    '€ 13,60',
+    'Totaal in EUR',
+    '€ 13,60',
+    '€ 0,00',
+    '€ 13,60',
+    'Overzicht voor 1 nov 2026 - 30 nov 2026',
+    'Subtotaal in EUR',
+    'btw (0%)',
+    'Totaal in EUR',
+    'Cloudvoorbeeld EMEA Limited',
+    'Voorbeeldplein 1',
+    'Dublin 2',
+    'Ireland',
+    'Btw-nummer: IE0000000WA',
+    'Factuuradres',
+    'Jan Voorbeeld',
+    'Voorbeeld Holding BV',
+    'Voorbeeldlaan 10',
+    '1011 AA Amsterdam',
+    'Netherlands',
+    'Btw-nummer: NL 000099998B57',
+  ].join('\n');
+  const rows = [
+    'Cloudvoorbeeld EMEA Limited',
+    'Factuur Voorbeeldplein 1',
+    'Factuurnummer: 9000000042',
+    'Btw-nummer: IE0000000WA',
+    'Factuuradres',
+    'Jan Voorbeeld',
+    'Voorbeeld Holding BV',
+    'Details',
+    'Factuurnummer 9000000042',
+    'Factuurdatum 30 nov 2026',
+    'Totaal in EUR € 13,60',
+    'Subtotaal in EUR € 13,60',
+    'btw (0%) € 0,00',
+    'Totaal in EUR € 13,60',
+  ].join('\n');
+  const guess = guessPdfFields([page], [rows]);
+
+  it('reads the buyer from “Factuuradres”, by its company line rather than the contact person', () => {
+    expect(guess.fields.buyer).toMatchObject({
+      name: 'Voorbeeld Holding BV',
+      vatId: 'NL000099998B57',
+      address: { street: 'Voorbeeldlaan 10', postcode: '1011 AA', city: 'Amsterdam', country: 'NL' },
+    });
+  });
+
+  it('reads the supplier from its VAT id and the company line above it', () => {
+    expect(guess.fields.supplier).toMatchObject({
+      name: 'Cloudvoorbeeld EMEA Limited',
+      vatId: 'IE0000000WA',
+    });
+    expect(guess.unassigned).toEqual([]);
+  });
+
+  it('reads the date and the totals from the lines as they look', () => {
+    expect(guess.fields).toMatchObject({
+      invoiceNumber: '9000000042',
+      issueDate: '2026-11-30',
+      totalNet: 1360,
+      totalVat: 0,
+      totalGross: 1360,
+      vat: [{ rate: '0', base: 1360, vat: 0 }],
+    });
+    expect(guess.evidence.issueDate).toMatchObject({ page: 1, text: 'Factuurdatum 30 nov 2026' });
+  });
+
+  it('reads the same without the rows, except what only they place', () => {
+    const plain = guessPdfFields([page]);
+    expect(plain.fields.buyer.name).toBe('Voorbeeld Holding BV');
+    expect(plain.fields.issueDate).toBeNull();
   });
 });
 
