@@ -15,7 +15,6 @@ import {
   type HouseRoomScreen,
   type HouseRoomScreenActResult,
   type HouseRoomScreenState,
-  type HouseScene,
   type HouseSetupResponse,
   verifyEvent,
 } from '@whombat/core';
@@ -34,6 +33,7 @@ import {
   events,
   houseActions,
   houseRoomScreens,
+  houseScenes,
   principals,
 } from '../db/schema/index';
 import { hashPin } from '../desk/pin';
@@ -514,7 +514,11 @@ let bedroomLightDevId: string;
 let bedroomLightCapId: string;
 let frontCamDevId: string;
 let gardenCamDevId: string;
-let testScenes: HouseScene[] = [];
+let houseId: string;
+let cozySceneId: string;
+let crossRoomSceneId: string;
+let unsafeSwitchSceneId: string;
+let opaqueSceneId: string;
 
 beforeAll(async () => {
   mockHa = await startMockHa();
@@ -560,7 +564,6 @@ beforeAll(async () => {
     return null;
   });
   const svc = new HouseService(m.t.services, { debounceMs: 10, frameThrottleMs: 10 });
-  svc.setSceneLoader(async () => testScenes);
   setHouseServiceForTest(m.t.services, svc);
   bindHouseService(m.t.services);
 
@@ -598,6 +601,7 @@ beforeAll(async () => {
     body: { name: 'Maple House', connectionIds: [haConnId] },
   });
   const setup = ok<HouseSetupResponse>(setupRes);
+  houseId = setup.houseId;
   kitchenRoomId = must(
     setup.rooms.find((r) => r.name === 'Kitchen'),
     'Kitchen room',
@@ -646,13 +650,11 @@ beforeAll(async () => {
   kitchenSwitchCapId = await capOf(kitchenSwitchDevId);
   bedroomLightCapId = await capOf(bedroomLightDevId);
 
-  testScenes = [
-    {
-      id: 'hsc_kitchen_cozy',
+  const cozySceneRes = await owner.request('house.scene.set', {
+    params: B,
+    body: {
       name: 'Kitchen cozy',
       roomId: kitchenRoomId,
-      seenWith: 'see',
-      actedWith: 'use',
       actions: [
         {
           deviceId: kitchenLightDevId,
@@ -666,40 +668,53 @@ beforeAll(async () => {
         },
       ],
     },
-    {
-      id: 'hsc_kitchen_unsafe_lock',
-      name: 'Lockup',
-      roomId: kitchenRoomId,
-      seenWith: 'see',
-      actedWith: 'use',
-      actions: [
-        { deviceId: kitchenLightDevId, capabilityId: kitchenLightCapId, action: { kind: 'turn_off' } },
-        {
-          deviceId: kitchenLockDevId,
-          capabilityId: kitchenLockCapId,
-          action: { kind: 'door', command: 'lock' },
-        },
-      ],
-    },
-    {
-      id: 'hsc_cross_room',
+  });
+  cozySceneId = ok<{ scene: { id: string } }>(cozySceneRes).scene.id;
+
+  const crossSceneRes = await owner.request('house.scene.set', {
+    params: B,
+    body: {
       name: 'All lights off',
       roomId: null,
-      seenWith: 'see',
-      actedWith: 'use',
       actions: [
         { deviceId: kitchenLightDevId, capabilityId: kitchenLightCapId, action: { kind: 'turn_off' } },
         { deviceId: bedroomLightDevId, capabilityId: bedroomLightCapId, action: { kind: 'turn_off' } },
       ],
     },
+  });
+  crossRoomSceneId = ok<{ scene: { id: string } }>(crossSceneRes).scene.id;
+
+  // Insert scenes that cannot run on a room screen (a switch step, and an opaque empty-actions scene) directly.
+  unsafeSwitchSceneId = 'hsc_kitchen_unsafe_switch';
+  opaqueSceneId = 'hsc_opaque_ha';
+  const now = m.t.services.clock();
+  await m.t.services.db.insert(houseScenes).values([
     {
-      id: 'hsc_opaque_ha',
-      name: 'Opaque external scene',
+      id: unsafeSwitchSceneId,
+      houseId,
       roomId: kitchenRoomId,
-      seenWith: 'see',
-      actedWith: 'use',
+      name: 'Morning coffee',
+      icon: null,
+      position: 5,
+      actions: [
+        { deviceId: kitchenLightDevId, capabilityId: kitchenLightCapId, action: { kind: 'turn_off' } },
+        { deviceId: kitchenSwitchDevId, capabilityId: kitchenSwitchCapId, action: { kind: 'turn_on' } },
+      ],
+      createdAt: now,
+      updatedAt: now,
     },
-  ];
+    {
+      id: opaqueSceneId,
+      houseId,
+      roomId: kitchenRoomId,
+      name: 'Opaque external scene',
+      icon: null,
+      position: 6,
+      actions: [],
+      createdAt: now,
+      updatedAt: now,
+    },
+  ]);
 
   await owner.close();
 });
@@ -815,7 +830,7 @@ describe('Whombat House room screens (integration)', () => {
     });
     expect(state.devices.map((d) => d.id).sort()).toEqual([kitchenLightDevId, kitchenBlindDevId].sort());
     expect(state.scenes).toEqual([
-      { id: 'hsc_kitchen_cozy', name: 'Kitchen cozy', roomId: kitchenRoomId, actionCount: 2 },
+      { id: cozySceneId, name: 'Kitchen cozy', roomId: kitchenRoomId, actionCount: 2 },
     ]);
     expect(state.room).toMatchObject({ id: kitchenRoomId, name: 'Kitchen', temperature: 21 });
     expect(state.weather?.temp).toBe(16);
@@ -950,13 +965,13 @@ describe('Whombat House room screens (integration)', () => {
     // Safe scene runs both light and blind steps signed as room screen principal.
     const actSceneRes = await roomClient.request('screen.house.act', {
       kind: 'scene',
-      sceneId: 'hsc_kitchen_cozy',
+      sceneId: cozySceneId,
     });
     const actScene = ok<HouseRoomScreenActResult>(actSceneRes);
     expect(actScene).toMatchObject({ outcome: 'done' });
     expect(actScene.actionIds).toHaveLength(2);
 
-    // Refusals: other room, lock, garage door, switch, unsafe lock scene, cross-room scene, opaque scene.
+    // Refusals: other room, lock, garage door, switch, unsafe switch scene, cross-room scene, opaque scene.
     for (const bad of [
       {
         kind: 'capability',
@@ -976,9 +991,9 @@ describe('Whombat House room screens (integration)', () => {
         capabilityId: kitchenSwitchCapId,
         action: { kind: 'toggle' },
       },
-      { kind: 'scene', sceneId: 'hsc_kitchen_unsafe_lock' },
-      { kind: 'scene', sceneId: 'hsc_cross_room' },
-      { kind: 'scene', sceneId: 'hsc_opaque_ha' },
+      { kind: 'scene', sceneId: unsafeSwitchSceneId },
+      { kind: 'scene', sceneId: crossRoomSceneId },
+      { kind: 'scene', sceneId: opaqueSceneId },
     ]) {
       const refused = await roomClient.request('screen.house.act', bad);
       expect(refused, JSON.stringify(bad)).toMatchObject({ t: 'error', code: 'forbidden' });

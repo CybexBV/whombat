@@ -16,6 +16,7 @@ import { Count, Cursor, Timestamp } from '../domain/common.js';
 import {
   HOUSE_ACTION_ERROR_CODES,
   HOUSE_FOR_YOU_MAX,
+  HOUSE_SCENE_ACTIONS_MAX,
   HouseActionResult,
   HouseCapabilityKind,
   HouseClimateLimits,
@@ -26,6 +27,7 @@ import {
   HouseEngineKind,
   HouseEverydayAction,
   HouseGroup,
+  HouseLiveVersion,
   HouseMemberPermissions,
   HouseNameKey,
   HouseNameNumber,
@@ -34,10 +36,14 @@ import {
   HousePosition,
   HouseRoom,
   HouseRoomDetail,
+  HouseSceneAction,
+  HouseSceneRunResult,
+  HouseServerStartId,
   HouseSourceSummary,
   HouseTempUnit,
   HouseTile,
   HouseTileRef,
+  ProjectedHouseScene,
 } from '../domain/house.js';
 import {
   ConnectionId,
@@ -47,6 +53,7 @@ import {
   HouseId,
   HousePersonMapId,
   HouseRoomId,
+  HouseSceneId,
   HouseSourceId,
   PrincipalId,
 } from '../ids.js';
@@ -58,6 +65,8 @@ export const HOUSE_ROOM_DEVICES_DEFAULT_LIMIT = 40;
 export const HOUSE_ROOM_DEVICES_MAX_LIMIT = 60;
 export const HOUSE_READINGS_DEFAULT_LIMIT = 60;
 export const HOUSE_READINGS_MAX_LIMIT = 100;
+export const HOUSE_SCENES_DEFAULT_LIMIT = 40;
+export const HOUSE_SCENES_MAX_LIMIT = 100;
 
 /**
  * Why a House read or mutation was refused before committing, carried in `error.details.code` over REST
@@ -77,6 +86,11 @@ export const HOUSE_ERROR_CODES = [
   'room_screens_full',
   'camera_invalid',
   'room_not_assigned',
+  'screen_update_required',
+  'scene_limit',
+  'built_in_scene',
+  'duplicate_action',
+  'invalid_scene_action',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
@@ -297,6 +311,51 @@ export const HousePeopleSetBody = z.object({
 });
 export type HousePeopleSetBody = z.infer<typeof HousePeopleSetBody>;
 
+export const HouseScenesPageResponse = z.object({
+  houseId: HouseId,
+  revision: z.number().int().min(1),
+  liveVersion: HouseLiveVersion,
+  serverStartId: HouseServerStartId,
+  scenes: z.array(ProjectedHouseScene),
+  totalScenes: Count,
+  nextCursor: Cursor.nullable(),
+});
+export type HouseScenesPageResponse = z.infer<typeof HouseScenesPageResponse>;
+
+export const HouseSceneSetBody = z.object({
+  /** Omit to create a new scene; supply an existing stored scene id to update it. */
+  sceneId: HouseSceneId.optional(),
+  name: z.string().trim().min(1).max(120),
+  roomId: HouseRoomId.nullable().optional(),
+  icon: z.string().trim().min(1).max(40).nullable().optional(),
+  position: HousePosition.optional(),
+  actions: z.array(HouseSceneAction).min(1).max(HOUSE_SCENE_ACTIONS_MAX),
+});
+export type HouseSceneSetBody = z.infer<typeof HouseSceneSetBody>;
+
+export const HouseSceneSetResponse = z.object({
+  scene: ProjectedHouseScene,
+  revision: z.number().int().min(1),
+});
+export type HouseSceneSetResponse = z.infer<typeof HouseSceneSetResponse>;
+
+export const HouseSceneRemoveBody = z.object({
+  sceneId: HouseSceneId,
+});
+export type HouseSceneRemoveBody = z.infer<typeof HouseSceneRemoveBody>;
+
+export const HouseSceneRemoveResponse = z.object({
+  removed: z.literal(true),
+  sceneId: HouseSceneId,
+  revision: z.number().int().min(1),
+});
+export type HouseSceneRemoveResponse = z.infer<typeof HouseSceneRemoveResponse>;
+
+export const HouseSceneRunBody = z.object({
+  sceneId: HouseSceneId,
+});
+export type HouseSceneRunBody = z.infer<typeof HouseSceneRunBody>;
+
 export const houseEndpoints = {
   status: endpoint({
     id: 'house.status',
@@ -455,6 +514,51 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HousePeopleSetBody,
     response: z.object({ mappings: z.array(HousePersonMapping) }),
+  }),
+
+  scenes: endpoint({
+    id: 'house.scenes',
+    method: 'GET',
+    path: '/burrows/:burrow/house/scenes',
+    summary: 'Whombat scenes and built-in per-room All off scenes visible to this viewer (paged)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      roomId: HouseRoomId.optional(),
+      includeBuiltIn: z.coerce.boolean().optional(),
+      cursor: Cursor.optional(),
+      limit: limitQuery(HOUSE_SCENES_DEFAULT_LIMIT, HOUSE_SCENES_MAX_LIMIT),
+    }),
+    response: HouseScenesPageResponse,
+  }),
+
+  'scene.set': endpoint({
+    id: 'house.scene.set',
+    method: 'POST',
+    path: '/burrows/:burrow/house/scenes/set',
+    summary: 'Create or update a Whombat scene (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseSceneSetBody,
+    response: HouseSceneSetResponse,
+  }),
+
+  'scene.remove': endpoint({
+    id: 'house.scene.remove',
+    method: 'POST',
+    path: '/burrows/:burrow/house/scenes/remove',
+    summary: 'Remove a stored Whombat scene (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseSceneRemoveBody,
+    response: HouseSceneRemoveResponse,
+  }),
+
+  'scene.run': endpoint({
+    id: 'house.scene.run',
+    method: 'POST',
+    path: '/burrows/:burrow/house/scenes/run',
+    summary: 'Run a Whombat scene or a room’s All off (commit-then-act receipt op, one record per action)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseSceneRunBody,
+    response: HouseSceneRunResult,
   }),
 } as const;
 

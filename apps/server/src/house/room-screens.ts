@@ -24,6 +24,7 @@ import {
   type HouseRoomScreenCamera,
   type HouseRoomScreenCameraOption,
   type HouseRoomScreenState,
+  type HouseScene,
   type HouseSnapshot,
   isRoomScreenActableCapability,
   isRoomScreenActionAllowed,
@@ -62,6 +63,7 @@ import {
   houseDevices,
   houseRoomScreens,
   houseRooms,
+  houseScenes,
   houseSources,
   houses,
   principals,
@@ -749,6 +751,28 @@ async function loadRoomDevicesSnapshotForSceneCheck(
   return { devices };
 }
 
+async function loadStoredSceneForRoomScreen(
+  db: Db | Tx,
+  houseId: string,
+  sceneId: string,
+): Promise<HouseScene | null> {
+  const [row] = await db
+    .select()
+    .from(houseScenes)
+    .where(and(eq(houseScenes.id, sceneId), eq(houseScenes.houseId, houseId)));
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    roomId: row.roomId,
+    icon: row.icon,
+    position: row.position,
+    actions: row.actions,
+    seenWith: 'use',
+    actedWith: 'use',
+  };
+}
+
 const ScreenHouseActCommandSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('capability'),
@@ -800,7 +824,6 @@ export const houseRoomScreenAct = defineCommand({
       throw taggedHouseError('conflict', 'room_not_assigned', 'This room screen’s room no longer exists.');
     }
 
-    const svc = houseServiceFor(ctx.services);
     const rawSteps: Array<{
       deviceId: string;
       capabilityId: string;
@@ -814,8 +837,7 @@ export const houseRoomScreenAct = defineCommand({
         action: input.action,
       });
     } else {
-      const scenes = await svc.loadScenesForHouse(house.id);
-      const scene = scenes.find((s) => s.id === input.sceneId);
+      const scene = await loadStoredSceneForRoomScreen(tx, house.id, input.sceneId);
       const snap = await loadRoomDevicesSnapshotForSceneCheck(tx, house.id);
       if (!scene || !isSafeRoomScreenScene(scene, snap, room.id) || !scene.actions?.length) {
         throw taggedHouseError('forbidden', 'not_allowed', 'This scene cannot be run from a room screen.');
@@ -867,6 +889,7 @@ export const houseRoomScreenAct = defineCommand({
         burrowId: ctx.burrow.id,
         requestId: plan.requestId,
         op: 'screen.house.act',
+        sceneId: input.kind === 'scene' ? input.sceneId : null,
         actorId: ctx.actor.id,
         deviceId: plan.step.dev.id,
         capabilityId: plan.step.cap.id,
@@ -941,9 +964,7 @@ export const houseRoomScreenAct = defineCommand({
 
       let sceneStillSafe = true;
       if (screenStillValid && input.kind === 'scene') {
-        const runtimeSvc = houseServiceFor(services);
-        const scenes = await runtimeSvc.loadScenesForHouse(houseId);
-        const scene = scenes.find((s) => s.id === input.sceneId);
+        const scene = await loadStoredSceneForRoomScreen(services.db, houseId, input.sceneId);
         const snap = await loadRoomDevicesSnapshotForSceneCheck(services.db, houseId);
         sceneStillSafe = Boolean(scene && isSafeRoomScreenScene(scene, snap, committedRoomId));
       }

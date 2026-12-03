@@ -572,7 +572,14 @@
     {
       "idx": 81,
       "version": "7",
-      "when": 1796328000000,
+      "when": 1796335000000,
+      "tag": "0084_house_scenes",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796340000000,
       "tag": "0086_house_room_screens",
       "breakpoints": true
     }

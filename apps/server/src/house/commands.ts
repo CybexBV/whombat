@@ -62,6 +62,14 @@ import {
   validateHouseActionTarget,
   viewerForActor,
 } from './commands-actions';
+import { HOUSE_ASSISTANT_COMMANDS, houseAssistantAct, houseAssistantDoor } from './commands-assistant';
+import {
+  HOUSE_SCENE_COMMANDS,
+  houseSceneRemove,
+  houseSceneRun,
+  houseSceneSet,
+  houseSettleSceneActions,
+} from './commands-scenes';
 import {
   houseSetExcludedEntities,
   houseSyncSource,
@@ -79,11 +87,17 @@ import { houseServiceFor } from './service';
 export {
   HOUSE_ACTION_RETENTION_MS,
   houseAct,
+  houseAssistantAct,
+  houseAssistantDoor,
   houseDoor,
   housePruneActions,
   houseRecoverActions,
+  houseSceneRemove,
+  houseSceneRun,
+  houseSceneSet,
   houseSetExcludedEntities,
   houseSettleAction,
+  houseSettleSceneActions,
   houseSyncSource,
   validateHouseActionTarget,
 };
@@ -930,5 +944,7 @@ export const HOUSE_COMMANDS = [
   houseSyncSource,
   houseSetExcludedEntities,
   ...HOUSE_ACTION_COMMANDS,
+  ...HOUSE_SCENE_COMMANDS,
+  ...HOUSE_ASSISTANT_COMMANDS,
   ...HOUSE_ROOM_SCREEN_COMMANDS,
 ];

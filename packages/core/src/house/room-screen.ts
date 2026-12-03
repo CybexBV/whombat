@@ -10,23 +10,24 @@
  *
  * Doors, locks, alarms, people/causes, other rooms, Technical, calendar, and Dusty are always excluded.
  */
-import type {
-  HouseActionCommand,
-  HouseCapability,
-  HouseDevice,
-  HouseRoomScreenCamera,
-  HouseRoomScreenScene,
-  HouseRoomScreenState,
-  HouseRoomSummary,
-  HouseScene,
-  HouseSnapshot,
-  HouseSourceNotAnswering,
-  HouseStatus,
-  HouseSummaryLine,
-  HouseTempUnit,
-  HouseWatchedRoomUpdate,
-  ProjectedHouseCapability,
-  ProjectedHouseDevice,
+import {
+  HOUSE_SCENE_ACTIONS_MAX,
+  type HouseActionCommand,
+  type HouseCapability,
+  type HouseDevice,
+  type HouseRoomScreenCamera,
+  type HouseRoomScreenScene,
+  type HouseRoomScreenState,
+  type HouseRoomSummary,
+  type HouseScene,
+  type HouseSnapshot,
+  type HouseSourceNotAnswering,
+  type HouseStatus,
+  type HouseSummaryLine,
+  type HouseTempUnit,
+  type HouseWatchedRoomUpdate,
+  type ProjectedHouseCapability,
+  type ProjectedHouseDevice,
 } from '../domain/house.js';
 import { convertTemp, EVERYDAY_COVER_CLASSES, parseTempUnit } from './classify.js';
 
@@ -98,10 +99,10 @@ export function isSafeRoomScreenScene(
 ): boolean {
   if (!roomId) return false;
   if (scene.roomId !== null && scene.roomId !== roomId) return false;
-  if (scene.seenWith !== 'see' || scene.actedWith !== 'use') return false;
-  if (scene.alsoSeenWith?.some((gate) => gate !== 'see')) return false;
+  if ((scene.seenWith !== 'see' && scene.seenWith !== 'use') || scene.actedWith !== 'use') return false;
+  if (scene.alsoSeenWith?.some((gate) => gate !== 'see' && gate !== 'use')) return false;
   const steps = scene.actions;
-  if (!steps || steps.length === 0) return false;
+  if (!steps || steps.length === 0 || steps.length > HOUSE_SCENE_ACTIONS_MAX) return false;
 
   const deviceById = new Map(snapshot.devices.map((d) => [d.id, d]));
   for (const step of steps) {

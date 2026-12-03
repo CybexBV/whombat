@@ -13,6 +13,7 @@ import {
   type HouseDevice,
   type HouseGroup,
   type HouseRoom,
+  type HouseScene,
   type HouseSnapshot,
   type HouseSourceNotAnswering,
   type HouseTempUnit,
@@ -28,6 +29,7 @@ import {
   houseGroups,
   housePeopleMap,
   houseRooms,
+  houseScenes,
   houseSources,
   houses,
   principals,
@@ -61,12 +63,13 @@ export async function loadHouseSnapshot(
     .from(burrows)
     .where(eq(burrows.id, burrowId));
 
-  const [sources, groupRows, roomRows, deviceRows, capRows] = await Promise.all([
+  const [sources, groupRows, roomRows, deviceRows, capRows, sceneRows] = await Promise.all([
     services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
     services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
     services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
     services.db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
     services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+    services.db.select().from(houseScenes).where(eq(houseScenes.houseId, house.id)),
   ]);
 
   const svc = houseServiceFor(services);
@@ -312,7 +315,18 @@ export async function loadHouseSnapshot(
     externalAreaId: r.externalAreaId,
   }));
 
-  const scenes = await svc.loadScenesForHouse(house.id);
+  const scenes: HouseScene[] = sceneRows
+    .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    .map((s) => ({
+      id: s.id,
+      name: s.name,
+      roomId: s.roomId,
+      icon: s.icon,
+      position: s.position,
+      actions: s.actions,
+      seenWith: 'use',
+      actedWith: 'use',
+    }));
 
   return {
     houseId: house.id,

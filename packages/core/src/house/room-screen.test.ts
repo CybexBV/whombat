@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  HOUSE_SCENE_ACTIONS_MAX,
   type HouseCapability,
   type HouseDevice,
   HouseRoomScreenState,
@@ -385,7 +386,7 @@ describe('room screen safety and projection', () => {
       id: 'hsc_evening',
       name: 'Kitchen evening',
       roomId: 'hrm_kitchen',
-      seenWith: 'see',
+      seenWith: 'use',
       actedWith: 'use',
       actions: [
         { deviceId: 'hdv_klight', capabilityId: 'hcp_klight', action: { kind: 'turn_on', brightness: 35 } },
@@ -400,25 +401,25 @@ describe('room screen safety and projection', () => {
       id: 'hsc_opaque',
       name: 'HA scene',
       roomId: 'hrm_kitchen',
-      seenWith: 'see',
+      seenWith: 'use',
       actedWith: 'use',
     };
-    const doorScene: HouseScene = {
+    const garageDoorScene: HouseScene = {
       id: 'hsc_door',
-      name: 'Night lockup',
+      name: 'Garage open',
       roomId: 'hrm_kitchen',
-      seenWith: 'see',
+      seenWith: 'use',
       actedWith: 'use',
       actions: [
         { deviceId: 'hdv_klight', capabilityId: 'hcp_klight', action: { kind: 'turn_off' } },
-        { deviceId: 'hdv_klock', capabilityId: 'hcp_klock', action: { kind: 'door', command: 'lock' } },
+        { deviceId: 'hdv_kgarage', capabilityId: 'hcp_kgarage', action: { kind: 'set_cover', command: 'open' } },
       ],
     };
     const crossRoomScene: HouseScene = {
       id: 'hsc_cross',
       name: 'All lights off',
       roomId: null,
-      seenWith: 'see',
+      seenWith: 'use',
       actedWith: 'use',
       actions: [
         { deviceId: 'hdv_klight', capabilityId: 'hcp_klight', action: { kind: 'turn_off' } },
@@ -429,18 +430,50 @@ describe('room screen safety and projection', () => {
       id: 'hsc_switch',
       name: 'Morning coffee',
       roomId: 'hrm_kitchen',
-      seenWith: 'see',
+      seenWith: 'use',
       actedWith: 'use',
       actions: [{ deviceId: 'hdv_kswitch', capabilityId: 'hcp_kswitch', action: { kind: 'turn_on' } }],
     };
+    const thermostatScene: HouseScene = {
+      id: 'hsc_therm',
+      name: 'Warm kitchen',
+      roomId: 'hrm_kitchen',
+      seenWith: 'use',
+      actedWith: 'use',
+      actions: [
+        { deviceId: 'hdv_ktherm', capabilityId: 'hcp_ktherm', action: { kind: 'set_temperature', temperature: 22 } },
+      ],
+    };
+    const oversizedScene: HouseScene = {
+      id: 'hsc_huge',
+      name: 'Too many steps',
+      roomId: 'hrm_kitchen',
+      seenWith: 'use',
+      actedWith: 'use',
+      actions: Array.from({ length: HOUSE_SCENE_ACTIONS_MAX + 1 }, () => ({
+        deviceId: 'hdv_klight',
+        capabilityId: 'hcp_klight',
+        action: { kind: 'turn_off' as const },
+      })),
+    };
 
-    const snapshot = buildSnapshot([safeScene, opaqueScene, doorScene, crossRoomScene, switchScene]);
+    const snapshot = buildSnapshot([
+      safeScene,
+      opaqueScene,
+      garageDoorScene,
+      crossRoomScene,
+      switchScene,
+      thermostatScene,
+      oversizedScene,
+    ]);
     expect(isSafeRoomScreenScene(safeScene, snapshot, 'hrm_kitchen')).toBe(true);
     expect(isSafeRoomScreenScene(safeScene, snapshot, 'hrm_hall')).toBe(false);
     expect(isSafeRoomScreenScene(opaqueScene, snapshot, 'hrm_kitchen')).toBe(false);
-    expect(isSafeRoomScreenScene(doorScene, snapshot, 'hrm_kitchen')).toBe(false);
+    expect(isSafeRoomScreenScene(garageDoorScene, snapshot, 'hrm_kitchen')).toBe(false);
     expect(isSafeRoomScreenScene(crossRoomScene, snapshot, 'hrm_kitchen')).toBe(false);
     expect(isSafeRoomScreenScene(switchScene, snapshot, 'hrm_kitchen')).toBe(false);
+    expect(isSafeRoomScreenScene(thermostatScene, snapshot, 'hrm_kitchen')).toBe(false);
+    expect(isSafeRoomScreenScene(oversizedScene, snapshot, 'hrm_kitchen')).toBe(false);
 
     const projected = projectRoomScreenRoom(snapshot, 'hrm_kitchen');
     expect(projected.scenes).toEqual([

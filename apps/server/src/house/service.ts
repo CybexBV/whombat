@@ -14,7 +14,6 @@
 import { randomBytes } from 'node:crypto';
 import {
   type HouseOverview,
-  type HouseScene,
   type HouseSnapshot,
   type HouseSummaryLine,
   type HouseViewer,
@@ -33,6 +32,7 @@ import {
   houseCapabilities,
   houseDevices,
   houseForYou,
+  houseScenes,
   houseSources,
   houses,
 } from '../db/schema/index';
@@ -79,9 +79,6 @@ export type SnapshotLoader = (
   },
 ) => Promise<HouseSnapshot | null>;
 
-/** Optional hook returning inspectable Whombat scenes for a house (used to check room-screen scene safety). */
-export type SceneLoader = (services: Services, houseId: string) => Promise<HouseScene[]>;
-
 export class HouseService {
   /** Fresh id per server start so clients clear their live version store across clock-behind restarts. */
   readonly serverStartId: string = `srv_${randomBytes(6).toString('base64url')}`;
@@ -121,7 +118,6 @@ export class HouseService {
   #cancelSyncRetry: ((sourceId: string) => void) | null = null;
   #saveExclusions: ((sourceId: string, excluded: ExcludedEntityRecord[]) => Promise<void>) | null = null;
   #snapshotLoader: SnapshotLoader | null = null;
-  #sceneLoader: SceneLoader | null = null;
   #stopConnLifecycle: (() => void) | null = null;
   #closed = false;
 
@@ -183,17 +179,6 @@ export class HouseService {
     this.#cancelSyncRetry = hooks.cancelSyncRetry ?? null;
     this.#saveExclusions = hooks.saveExclusions ?? null;
     this.#snapshotLoader = hooks.loadSnapshot;
-  }
-
-  /** Registers an optional loader supplying inspectable Whombat scenes for a house. */
-  setSceneLoader(loader: SceneLoader | null): void {
-    this.#sceneLoader = loader;
-  }
-
-  /** Loads inspectable Whombat scenes for `houseId` (empty until a scene loader is registered). */
-  async loadScenesForHouse(houseId: string): Promise<HouseScene[]> {
-    if (!this.#sceneLoader) return [];
-    return this.#sceneLoader(this.services, houseId);
   }
 
   #triggerSync(sourceId: string): void {
@@ -292,12 +277,20 @@ export class HouseService {
       .select()
       .from(houseForYou)
       .where(eq(houseForYou.houseId, house.id));
+    const sceneRows = await this.services.db
+      .select({ actions: houseScenes.actions })
+      .from(houseScenes)
+      .where(eq(houseScenes.houseId, house.id));
 
     const forYouDeviceIds = new Set<string>();
     for (const fy of forYouRows) {
       for (const tile of fy.tiles) {
         if (tile.kind === 'device' || tile.kind === 'door') forYouDeviceIds.add(tile.deviceId);
       }
+    }
+    const sceneCapIds = new Set<string>();
+    for (const scene of sceneRows) {
+      for (const item of scene.actions) sceneCapIds.add(item.capabilityId);
     }
     const insideSensorSet = new Set(house.insideSensorIds);
     const deviceById = new Map(devices.map((d) => [d.id, d]));
@@ -355,6 +348,7 @@ export class HouseService {
             dev.placement === 'technical' ||
             insideSensorSet.has(cap.id) ||
             forYouDeviceIds.has(dev.id) ||
+            sceneCapIds.has(cap.id) ||
             cap.kind === 'climate' ||
             (cap.kind === 'sensor' &&
               (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity'));
