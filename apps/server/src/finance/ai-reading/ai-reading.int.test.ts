@@ -44,6 +44,7 @@ import { useTestServer } from '../../test/harness';
 import { mcpClient } from '../../test/mcp';
 import { addPersonalAgent } from '../../test/personal';
 import { sessionFor } from '../../test/tokens';
+import { askDossierAct } from '../assistant/cards';
 import { draftFromDossier } from '../booking/dossiers';
 import { normalizeCounterpartyName } from '../counterparties';
 import { dossierForMinor } from '../documents/views';
@@ -580,6 +581,13 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         params: { dossierId: dossier.id },
         body: { action: 'ready', expectedVersion: afterAi.version },
       }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    // The assistant can't ask the owner to mark it ready with a card either: the card wouldn't show what AI read.
+    await expect(
+      askDossierAct(
+        { dossierId: dossier.id, act: { action: 'ready', expectedVersion: afterAi.version } },
+        { db: db(), burrowId: TEST_BURROW_ID, locale: 'en', agent: 'Dusty', rolesReady: async () => true },
+      ),
     ).rejects.toMatchObject({ code: 'conflict' });
     // Today's app confirms a receipt only through Type receipt, which shows what AI read.
     const ready = await call('POST', `/dossiers/${dossier.id}/act`, {
