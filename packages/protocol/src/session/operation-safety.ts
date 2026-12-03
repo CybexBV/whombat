@@ -1052,6 +1052,20 @@ const TABLE = {
   'house.inventory.token': NEVER,
   'house.inventory.decide': RECEIPT,
   'house.inventory.related': READ,
+
+  // Whombat House device moving (provisional minor 51): reads are safe; prepare and check are covered by their
+  // commit receipt; switch, confirm, rollback, and turning off a Home Assistant automation change the controlling
+  // source or act on Home Assistant and are never resent automatically.
+  'house.move.matches': READ,
+  'house.move.preview': READ,
+  'house.move.list': READ,
+  'house.move.get': READ,
+  'house.move.prepare': RECEIPT,
+  'house.move.switch': DESTRUCTIVE_NEVER,
+  'house.move.check': RECEIPT,
+  'house.move.confirm': DESTRUCTIVE_NEVER,
+  'house.move.rollback': DESTRUCTIVE_NEVER,
+  'house.move.haAutomationTurnOff': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

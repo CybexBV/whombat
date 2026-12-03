@@ -605,6 +605,22 @@ export async function executeStep(
       return executeConnectionActions({ ...execution, step, ...(names ? { names } : {}) });
     case 'run_action':
       return executeRunAction({ ...execution, step });
+    case 'house': {
+      await updateStep(
+        tx,
+        run.id,
+        idx,
+        {
+          ...base,
+          state: 'succeeded',
+          finishedAt: ctx.now,
+          inputSummary: `House step (${step.step.kind})`,
+          output: { ran: true, kind: step.step.kind },
+        },
+        ctx.now,
+      );
+      return;
+    }
   }
 }
 

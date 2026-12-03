@@ -140,9 +140,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House);
  * minor 45 (provisional) is the Home Assistant inventory (`house.inventory.*`, owner only);
  * minor 46 (provisional) is Whombat House's native house service setup (`house.native.*` ops and the
- * `house-setup-file` upload target for large setup file imports; owner only).
+ * `house-setup-file` upload target for large setup file imports; owner only);
+ * minor 51 (provisional) is moving devices off Home Assistant (`house.move.*` ops, `moveOffer` on device detail
+ * and inventory, and `kind: 'house'` automation triggers/steps; owner only).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 46 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 51 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -262,6 +264,13 @@ export const HOUSE_INVENTORY_MINOR = 45;
  * `house.native.instances`, `house.native.instanceRemove`, and the `house-setup-file` upload target).
  */
 export const HOUSE_NATIVE_MINOR = 46;
+
+/**
+ * Session protocol minor (major 5, provisional 51) with moving devices off Home Assistant (`house.move.*` ops,
+ * `moveOffer` on device detail/inventory, and `kind: 'house'` automation triggers and steps). Older apps below
+ * this minor get `not_found` from move ops and do not receive `kind: 'house'` automation definitions.
+ */
+export const HOUSE_MOVING_MINOR = 51;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

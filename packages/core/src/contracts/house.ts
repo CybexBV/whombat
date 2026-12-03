@@ -53,6 +53,13 @@ import {
   HouseInventoryTakeoverFilter,
 } from '../domain/house-inventory.js';
 import {
+  HouseHaAutomationHandoff,
+  HouseMoveMatchItem,
+  HouseMovePreview,
+  HouseMoveRecord,
+  HouseMoveScope,
+} from '../domain/house-moving.js';
+import {
   HouseIntegrationId,
   HouseIntegrationSharing,
   HouseNativeFound,
@@ -68,6 +75,7 @@ import {
   HouseDeviceId,
   HouseGroupId,
   HouseId,
+  HouseMoveId,
   HousePersonMapId,
   HouseRoomId,
   HouseSourceId,
@@ -117,6 +125,17 @@ export const HOUSE_ERROR_CODES = [
   'admin_token_rejected',
   'admin_token_not_admin',
   'invalid_target',
+  'no_device_match',
+  'ambiguous_device_match',
+  'house_automations_required',
+  'apple_home_bridge_required',
+  'automation_cannot_rewrite',
+  'move_already_in_progress',
+  'move_not_found',
+  'move_invalid_state',
+  'move_already_confirmed',
+  'replacement_not_ready',
+  'manual_turn_off_required',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
@@ -456,6 +475,55 @@ export const HouseInventoryDecideResponse = z.object({
 });
 export type HouseInventoryDecideResponse = z.infer<typeof HouseInventoryDecideResponse>;
 
+// ---------------------------------------------------------------------------------------------------------------
+// Moving devices off Home Assistant (provisional session minor 51)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseMoveMatchesResponse = z.object({
+  houseId: HouseId,
+  matches: z.array(HouseMoveMatchItem),
+});
+export type HouseMoveMatchesResponse = z.infer<typeof HouseMoveMatchesResponse>;
+
+export const HouseMovePrepareBody = z
+  .object({
+    scope: HouseMoveScope,
+    haSourceId: HouseSourceId.optional(),
+    nativeSourceId: HouseSourceId,
+    deviceId: HouseDeviceId.optional(),
+  })
+  .refine((v) => v.scope !== 'device' || v.deviceId !== undefined, {
+    message: 'deviceId is required for a single-device move',
+  });
+export type HouseMovePrepareBody = z.infer<typeof HouseMovePrepareBody>;
+
+export const HouseMoveListResponse = z.object({
+  houseId: HouseId,
+  moves: z.array(HouseMoveRecord),
+});
+export type HouseMoveListResponse = z.infer<typeof HouseMoveListResponse>;
+
+export const HouseMoveRecordResponse = z.object({
+  move: HouseMoveRecord,
+});
+export type HouseMoveRecordResponse = z.infer<typeof HouseMoveRecordResponse>;
+
+export const HouseMoveHaAutomationTurnOffBody = z.object({
+  haAutomationEntityId: z.string().trim().min(1).max(256),
+  /** Explicit owner confirmation to disable the Home Assistant automation. */
+  confirm: z.literal(true),
+  /** Set true after the owner manually switched off the automation in Home Assistant (no admin token). */
+  manualDone: z.boolean().optional(),
+});
+export type HouseMoveHaAutomationTurnOffBody = z.infer<typeof HouseMoveHaAutomationTurnOffBody>;
+
+export const HouseMoveHaAutomationTurnOffResponse = z.object({
+  move: HouseMoveRecord,
+  handoff: HouseHaAutomationHandoff,
+  outcome: z.enum(['turned_off', 'manual_required', 'manual_done']),
+});
+export type HouseMoveHaAutomationTurnOffResponse = z.infer<typeof HouseMoveHaAutomationTurnOffResponse>;
+
 export const houseEndpoints = {
   status: endpoint({
     id: 'house.status',
@@ -741,6 +809,122 @@ export const houseEndpoints = {
       entityId: z.string().trim().min(1).max(256).optional(),
     }),
     response: HouseInventoryRelatedResponse,
+  }),
+
+  'move.matches': endpoint({
+    id: 'house.move.matches',
+    method: 'GET',
+    path: '/burrows/:burrow/house/move/matches',
+    summary:
+      'List strict hardware/protocol matches between Home Assistant devices and running native integrations (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      haSourceId: HouseSourceId.optional(),
+      nativeSourceId: HouseSourceId.optional(),
+    }),
+    response: HouseMoveMatchesResponse,
+  }),
+
+  'move.preview': endpoint({
+    id: 'house.move.preview',
+    method: 'GET',
+    path: '/burrows/:burrow/house/move/preview',
+    summary:
+      'Preview moving a device or whole take-over integration off Home Assistant, including capability diffs and dependants (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      scope: HouseMoveScope,
+      haSourceId: HouseSourceId.optional(),
+      nativeSourceId: HouseSourceId,
+      deviceId: HouseDeviceId.optional(),
+    }),
+    response: HouseMovePreview,
+  }),
+
+  'move.list': endpoint({
+    id: 'house.move.list',
+    method: 'GET',
+    path: '/burrows/:burrow/house/moves',
+    summary: 'List saved device moves off Home Assistant (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      activeOnly: z.coerce.boolean().optional(),
+    }),
+    response: HouseMoveListResponse,
+  }),
+
+  'move.get': endpoint({
+    id: 'house.move.get',
+    method: 'GET',
+    path: '/burrows/:burrow/house/moves/:moveId',
+    summary: 'Read one saved device move record (owner only)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.prepare': endpoint({
+    id: 'house.move.prepare',
+    method: 'POST',
+    path: '/burrows/:burrow/house/move/prepare',
+    summary: 'Step 1 (prepare): save a verified move plan for a device or take-over integration (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseMovePrepareBody,
+    status: 201,
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.switch': endpoint({
+    id: 'house.move.switch',
+    method: 'POST',
+    path: '/burrows/:burrow/house/moves/:moveId/switch',
+    summary:
+      'Step 2 (switch): switch device source mappings to native, hide HA bridge entities, and rewrite older Whombat automations in one commit (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    body: z.object({}),
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.check': endpoint({
+    id: 'house.move.check',
+    method: 'POST',
+    path: '/burrows/:burrow/house/moves/:moveId/check',
+    summary: 'Step 3 (check): verify live native state and responsiveness of moved devices (owner only)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    body: z.object({}),
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.confirm': endpoint({
+    id: 'house.move.confirm',
+    method: 'POST',
+    path: '/burrows/:burrow/house/moves/:moveId/confirm',
+    summary:
+      'Step 4 (confirm): finalize the move and keep the Home Assistant bridge entities permanently hidden (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    body: z.object({}),
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.rollback': endpoint({
+    id: 'house.move.rollback',
+    method: 'POST',
+    path: '/burrows/:burrow/house/moves/:moveId/rollback',
+    summary:
+      'Move back before confirm: restore Home Assistant source mappings, bridge visibility, and prior Whombat automation versions (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    body: z.object({}),
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.haAutomationTurnOff': endpoint({
+    id: 'house.move.haAutomationTurnOff',
+    method: 'POST',
+    path: '/burrows/:burrow/house/moves/:moveId/ha-automation-turn-off',
+    summary:
+      'Turn off a replaced Home Assistant automation after owner confirmation, or record manual turn-off when no admin token is available (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    body: HouseMoveHaAutomationTurnOffBody,
+    response: HouseMoveHaAutomationTurnOffResponse,
   }),
 } as const;
 
