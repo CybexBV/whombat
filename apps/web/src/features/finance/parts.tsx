@@ -272,7 +272,7 @@ export function useRefusalWords() {
   const { t } = useWebI18n();
   return (error: unknown) => {
     const refusal = financeRefusal(error);
-    if (refusal?.code === 'needs_look') {
+    if (refusal?.code === 'needs_look' || refusal?.code === 'same_purchase') {
       const parsed = parseDraftLookReason(refusal.reason);
       if (parsed) return lookReasonText(parsed, (key, values) => t(key as never, values));
     }

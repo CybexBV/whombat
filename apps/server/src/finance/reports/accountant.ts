@@ -52,13 +52,14 @@ import {
 import { openItems } from '../booking/facts';
 import { isSuspenseUnclearedAsOf, loadSuspenseClearing } from '../booking/suspense-clearing';
 import { inSnapshot } from '../ledger/snapshot';
-import { type AdministrationRow, readsFinanceReceipts } from '../views';
+import { type AdministrationRow, readsFinanceReceipts, readsFinanceRematch } from '../views';
 import {
   checkAccountantBalances,
   checkAccountantDocsAnomaliesAndGaps,
   checkAccountantTransitAndIgnored,
   monthEndsInSpan,
 } from './accountant-checks';
+import { purchasePairItems } from './accountant-pairs';
 import { receiptCheckItems } from './accountant-receipts';
 import { exactCents } from './balances';
 
@@ -119,7 +120,7 @@ async function readAccountantReport(
     activeUntil: a.activeUntil,
   }));
 
-  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, receiptItems] =
+  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, receiptItems, pairItems] =
     await Promise.all([
       loadSuspenseClearing(db, admin.id),
       classifyBankLineEntries(db, admin, chart, from, to),
@@ -127,6 +128,7 @@ async function readAccountantReport(
       checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
       checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
       readsFinanceReceipts(protocolMinor) ? receiptCheckItems(db, admin.id, from, to) : [],
+      readsFinanceRematch(protocolMinor) ? purchasePairItems(db, admin.id, from, to) : [],
     ]);
 
   const items: AccountantReportItem[] = [];
@@ -207,7 +209,14 @@ async function readAccountantReport(
     (e) => e.clearedOn !== null && e.entryDate >= from && e.entryDate <= to,
   );
 
-  items.push(...bankLineItems, ...balanceItems, ...transitItems, ...docAnomalyGapItems, ...receiptItems);
+  items.push(
+    ...bankLineItems,
+    ...balanceItems,
+    ...transitItems,
+    ...docAnomalyGapItems,
+    ...receiptItems,
+    ...pairItems,
+  );
 
   return {
     administrationId: admin.id,

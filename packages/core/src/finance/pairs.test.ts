@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type CostBookingAccount,
+  costBookingOf,
+  isCostAnswer,
+  type PairDocumentFacts,
+  type PairLineFacts,
+  purchasePairOf,
+} from './pairs.js';
+
+const line = (over: Partial<PairLineFacts> = {}): PairLineFacts => ({
+  amount: -4235,
+  currency: 'EUR',
+  bookingDate: '2027-03-10',
+  counterpartyName: 'Paperclip Supplies',
+  counterpartyIban: 'NL91ABNA0417164300',
+  description: 'Card payment',
+  endToEndId: null,
+  ...over,
+});
+
+const doc = (over: Partial<PairDocumentFacts> = {}): PairDocumentFacts => ({
+  kind: 'purchase_invoice',
+  totalGross: 4235,
+  currency: 'EUR',
+  date: '2027-03-08',
+  counterpartyName: 'Paperclip Supplies B.V.',
+  counterpartyIbans: [],
+  invoiceNumber: 'PS-2027-0042',
+  paymentReference: null,
+  ...over,
+});
+
+describe('purchasePairOf', () => {
+  it('pairs a payment and a document of the same party with exactly the same amount', () => {
+    expect(purchasePairOf(line(), doc())).toBe('party');
+    expect(
+      purchasePairOf(
+        line({ counterpartyName: 'Someone Else' }),
+        doc({ counterpartyIbans: ['NL91 ABNA 0417 1643 00'] }),
+      ),
+    ).toBe('party');
+    expect(purchasePairOf(line({ counterpartyName: null, description: 'Invoice PS-2027-0042' }), doc())).toBe(
+      'party',
+    );
+  });
+
+  it('is an amount-only pair when the party differs', () => {
+    expect(purchasePairOf(line({ counterpartyName: 'Other Shop', counterpartyIban: null }), doc())).toBe(
+      'amount',
+    );
+  });
+
+  it('holds receipts too, and a credit note against money in', () => {
+    expect(purchasePairOf(line(), doc({ kind: 'receipt', invoiceNumber: null }))).toBe('party');
+    expect(purchasePairOf(line({ amount: 4235 }), doc({ kind: 'purchase_credit_note' }))).toBe('party');
+    expect(purchasePairOf(line({ amount: 4235 }), doc())).toBeNull();
+    expect(purchasePairOf(line(), doc({ kind: 'sales_invoice' }))).toBeNull();
+  });
+
+  it('needs exactly the amount, the currency and the window', () => {
+    expect(purchasePairOf(line({ amount: -4236 }), doc())).toBeNull();
+    expect(purchasePairOf(line(), doc({ currency: 'USD' }))).toBeNull();
+    expect(purchasePairOf(line({ bookingDate: '2027-02-22' }), doc())).toBe('party');
+    expect(purchasePairOf(line({ bookingDate: '2027-02-21' }), doc())).toBeNull();
+    expect(purchasePairOf(line({ bookingDate: '2027-05-07' }), doc())).toBe('party');
+    expect(purchasePairOf(line({ bookingDate: '2027-05-08' }), doc())).toBeNull();
+    expect(purchasePairOf(line(), doc({ date: null }))).toBeNull();
+  });
+});
+
+describe('costBookingOf', () => {
+  const accounts = new Map<string, CostBookingAccount>([
+    ['1010', { code: '1010', type: 'asset', role: 'bank' }],
+    ['1020', { code: '1020', type: 'asset', role: null }],
+    ['0200', { code: '0200', type: 'asset', role: null }],
+    ['1510', { code: '1510', type: 'asset', role: 'vat_receivable' }],
+    ['1600', { code: '1600', type: 'liability', role: 'payables' }],
+    ['4500', { code: '4500', type: 'expense', role: null }],
+    ['4510', { code: '4510', type: 'expense', role: null }],
+  ]);
+  const banks = new Set(['1010', '1020']);
+  const l = (accountCode: string, over: Record<string, unknown> = {}) => ({
+    accountCode,
+    itemRef: null,
+    placeholder: false,
+    sourceCurrency: null,
+    ...over,
+  });
+
+  it('tells a simple cost booking from a split one', () => {
+    expect(costBookingOf([l('1010'), l('4500')], '1010', accounts, banks)).toEqual({ simple: true });
+    expect(costBookingOf([l('1010'), l('4500'), l('1510')], '1010', accounts, banks)).toEqual({
+      simple: true,
+    });
+    expect(costBookingOf([l('1010'), l('0200')], '1010', accounts, banks)).toEqual({ simple: true });
+    expect(costBookingOf([l('1010'), l('4500'), l('4510')], '1010', accounts, banks)).toEqual({
+      simple: false,
+    });
+  });
+
+  it('is no cost booking with an item, a placeholder, another bank account or none of its own', () => {
+    expect(costBookingOf([l('1010'), l('1600', { itemRef: 'cp:1' })], '1010', accounts, banks)).toBeNull();
+    expect(costBookingOf([l('1010'), l('4500', { placeholder: true })], '1010', accounts, banks)).toBeNull();
+    expect(costBookingOf([l('1010'), l('1020')], '1010', accounts, banks)).toBeNull();
+    expect(costBookingOf([l('4500'), l('4510')], '1010', accounts, banks)).toBeNull();
+    expect(costBookingOf([l('1010'), l('1510')], '1010', accounts, banks)).toBeNull();
+  });
+
+  it('knows the cost answers', () => {
+    expect(isCostAnswer('receipt_lost')).toBe(true);
+    expect(isCostAnswer('no_receipt_kind')).toBe(true);
+    expect(isCostAnswer('for_accountant')).toBe(false);
+  });
+});

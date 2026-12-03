@@ -302,6 +302,8 @@ export const EVENT_TYPES = {
   'finance.drafts_made': 'System',
   // How an open receipt or invoice was paid, when the bank showed no payment: the answer and ids only.
   'finance.item_answered': 'System',
+  // The owner's answer to the double check on costs (*Different purchase*, *Same purchase*): the answer and ids only.
+  'finance.purchase_pair': 'System',
   'finance.bank_line_changed': 'System',
 } as const satisfies Record<string, AuditKind>;
 export type KnownEventType = keyof typeof EVENT_TYPES;

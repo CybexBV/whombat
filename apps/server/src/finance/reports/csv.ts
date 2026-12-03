@@ -768,5 +768,37 @@ function accountantItemCsvRow(
         item.shop,
         `Check: ${item.checks.join(', ')}.`,
       ];
+    case 'possibly_same_purchase':
+      return [
+        item.partyMatch ? 'possibly the same purchase' : 'same amount as a purchase',
+        item.entryDate,
+        item.entryNumber,
+        null,
+        null,
+        null,
+        null,
+        money(item.amount),
+        item.invoiceNumber,
+        item.counterpartyName ?? item.lineCounterpartyName,
+        item.partyMatch
+          ? 'Booked as a cost and as a document of the same supplier: check it isn’t counted twice.'
+          : 'A cost with exactly the amount of a document of another supplier.',
+      ];
+    case 'cost_answer':
+      return [
+        item.answer === 'receipt_lost' ? 'cost without receipt (lost)' : 'cost without receipt (none given)',
+        item.entryDate,
+        item.entryNumber,
+        `${item.accountCode} ${item.accountName}`,
+        null,
+        money(item.debit),
+        money(item.credit),
+        null,
+        null,
+        item.counterpartyName ?? item.description,
+        item.answer === 'receipt_lost'
+          ? 'Booked as a cost: the receipt is lost.'
+          : 'Booked as a cost: this kind of payment comes without a receipt.',
+      ];
   }
 }

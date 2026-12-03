@@ -1,0 +1,36 @@
+/**
+ * De dubbele controle op kosten in Finance (Nederlands, informeel “je”): de Te doen-regel die een betaling die als
+ * kosten is geboekt en een aankoopdocument met precies hetzelfde bedrag vasthoudt, de twee antwoorden, en wat de
+ * accountant erover ziet. Een eigen bestand, zodat `nl-finance.ts` onder de regelgrens blijft.
+ */
+import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
+import type { EN_FINANCE_PAIRS } from './en-finance-pairs';
+
+export const NL_FINANCE_PAIRS = {
+  // Vastgehouden concept
+  'fin.look.same_purchase':
+    'De betaling van {day}, geboekt als kosten, en {kind} van {party} hebben precies hetzelfde bedrag. Is het dezelfde aankoop?',
+  'fin.look.same_purchase.noParty':
+    'De betaling van {day}, geboekt als kosten, en {kind} hebben precies hetzelfde bedrag. Is het dezelfde aankoop?',
+  'fin.look.same_purchase.byHand': 'Is dat zo, pas de boeking van de betaling dan zelf aan.',
+  'fin.pair.kind.purchase_invoice': 'een factuur',
+  'fin.pair.kind.receipt': 'een bonnetje',
+  'fin.pair.kind.purchase_credit_note': 'een creditnota',
+
+  // Een vastgehouden concept boeken
+  'fin.err.same_purchase':
+    'Een document van dezelfde leverancier heeft precies dit bedrag: zeg eerst of het dezelfde aankoop is.',
+
+  // De twee antwoorden
+  'fin.pair.different': 'Andere aankoop',
+  'fin.pair.same': 'Dezelfde aankoop',
+
+  // Voor je accountant
+  'fin.acct.kind.possibly_same_purchase': 'Misschien dezelfde aankoop',
+  'fin.acct.kind.same_amount_purchase': 'Zelfde bedrag als een aankoop',
+  'fin.acct.note.samePurchase':
+    'Geboekt als kosten én als document van dezelfde leverancier: kijk of het niet dubbel telt.',
+  'fin.acct.note.sameAmount': 'Alleen het bedrag is hetzelfde: waarschijnlijk twee aankopen.',
+  'fin.acct.kind.cost_answer.receipt_lost': 'Kosten zonder bonnetje: bonnetje kwijt',
+  'fin.acct.kind.cost_answer.no_receipt_kind': 'Kosten zonder bonnetje: daar is er geen voor',
+} as const satisfies Record<keyof typeof EN_FINANCE_PAIRS, MessageEntry>;

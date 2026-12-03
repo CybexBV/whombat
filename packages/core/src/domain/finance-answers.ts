@@ -29,6 +29,7 @@ import {
   ReceiptCheck,
   VatFiling,
 } from './finance.js';
+import { CostAnswerItem, PossiblySamePurchaseItem } from './finance-pairs.js';
 
 const Name = z.string().trim().min(1).max(200);
 const Text = (max: number) => z.string().max(max);
@@ -385,6 +386,9 @@ export const AccountantReportItem = z.discriminatedUnion('kind', [
     total: MinorAmount,
     checks: z.array(ReceiptCheck).min(1).max(10),
   }),
+  // A cost booking and a purchase document with the same amount, and the cost answers (from FINANCE_REMATCH_MINOR).
+  PossiblySamePurchaseItem,
+  CostAnswerItem,
 ]);
 export type AccountantReportItem = z.infer<typeof AccountantReportItem>;
 

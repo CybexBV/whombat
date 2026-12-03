@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { SamePurchaseReason } from './finance-pairs.js';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
 import {
   CountryCode,
@@ -46,6 +47,7 @@ import {
 } from './finance-types.js';
 
 export * from './finance-imports.js';
+export * from './finance-pairs.js';
 export * from './finance-receipt-types.js';
 export * from './finance-types.js';
 
@@ -594,6 +596,10 @@ export const DraftAnswer = z.enum([
   'current_account',
   'for_accountant',
   'decide_later',
+  // The cost answers (offered from FINANCE_COST_ANSWERS_MINOR; known from FINANCE_REMATCH_MINOR, so a box gone back
+  // one release reads them).
+  'receipt_lost',
+  'no_receipt_kind',
 ]);
 export type DraftAnswer = z.infer<typeof DraftAnswer>;
 
@@ -793,6 +799,9 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     remaining: NonNegativeAmount,
     currency: CurrencyCode,
   }),
+  // A cost booking and a document of the same party with the same amount: held until the owner says whether they are
+  // the same purchase (from FINANCE_REMATCH_MINOR; `finance-pairs.ts`).
+  SamePurchaseReason,
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];

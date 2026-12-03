@@ -41,7 +41,14 @@ import { DossierLink, EmptyCard, fin, Notice, TabLink, useRefusalWords } from '.
 import { ReceiptModal } from './ReceiptModal';
 import { bookAllFollowers, itemAnswerBody, itemAnswerLabel } from './receiptModel';
 import { type FinanceSearch, STAGING } from './search';
-import { type TodoAction, type TodoContext, type TodoRow, type TodoTarget, todoRow } from './todoModel';
+import {
+  purchasePairBody,
+  type TodoAction,
+  type TodoContext,
+  type TodoRow,
+  type TodoTarget,
+  todoRow,
+} from './todoModel';
 
 const f = api.finance;
 
@@ -587,6 +594,9 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
       case 'item_answer':
         ok(await client.request(f.itemAnswer, { params: { burrow }, body: itemAnswerBody(a) }));
         return;
+      case 'purchase_pair':
+        ok(await client.request(f.purchasePair, { params: { burrow }, body: purchasePairBody(a) }));
+        return;
       case 'pays_item':
       case 'add_receipt':
       case 'type_receipt':
@@ -660,6 +670,8 @@ function TodoRowView({
           );
         }
         return t(a.answer === 'for_accountant' ? 'fin.ans.for_accountant' : 'fin.ans.decide_later');
+      case 'purchase_pair':
+        return t(a.answer === 'same' ? 'fin.pair.same' : 'fin.pair.different');
       case 'book':
         return t('fin.todo.book');
       case 'reject':

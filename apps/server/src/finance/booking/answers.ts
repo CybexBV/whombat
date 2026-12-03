@@ -14,6 +14,7 @@ import type {
   FinanceLeftBehindBalance,
   FormKind,
 } from '@whombat/core';
+import { isCostAnswer } from '@whombat/core/finance';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -107,9 +108,13 @@ export function uniqueOpenRoleAccount<A extends AnswerChartAccount>(
   return matches.length === 1 ? (matches[0] as A) : null;
 }
 
-/** Whether a draft is an unedited quick-answer or paired own-transfer draft whose target follows the chart. */
+/**
+ * Whether a draft is an unedited quick-answer or paired own-transfer draft whose target follows the chart. A cost answer
+ * (*Receipt lost*, *No receipt for this kind*) books on the account the owner picked, so it follows no role.
+ */
 export function isChartBoundAnswerDraft(draft: Pick<ProposalRow, 'origin' | 'edited' | 'version'>): boolean {
   if (!isUnedited(draft)) return false;
+  if (draft.origin?.kind === 'answer' && isCostAnswer(draft.origin.answer)) return false;
   return draft.origin?.kind === 'answer' || draft.origin?.kind === 'own_transfer';
 }
 
@@ -153,6 +158,9 @@ export function expectedAnswerAccountCode(
     case 'for_accountant':
     case 'decide_later':
       return uniqueOpenRoleAccount(accounts, 'suspense', day, ['asset', 'liability'])?.code ?? null;
+    case 'receipt_lost':
+    case 'no_receipt_kind':
+      return null;
     case 'payroll': {
       const part = origin.payroll?.part;
       if (!part) return null;

@@ -8,7 +8,9 @@ import type {
   FinanceBankLine,
   FinanceDossierSummary,
   FinanceProposal,
+  FinancePurchasePairBody,
   FinanceTodoItem,
+  SamePurchaseReason,
 } from '@whombat/core';
 import { extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
 import {
@@ -42,6 +44,12 @@ export type TodoAction =
       answer: 'for_accountant' | 'decide_later';
       expectedDraft: { id: string; version: number } | null;
       businessName?: string;
+    }
+  | {
+      kind: 'purchase_pair';
+      answer: 'different' | 'same';
+      administrationId: string;
+      reason: SamePurchaseReason;
     }
   | { kind: 'book'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
   | { kind: 'reject'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
@@ -139,6 +147,33 @@ function amountOf(item: FinanceTodoItem): TodoRow['amount'] {
   return null;
 }
 
+/** The double check on costs' two answers for a draft it holds: *Same purchase* only where it can undo the cost. */
+function purchasePairActions(
+  reasons: readonly NonNullable<FinanceProposal['lookReasons']>[number][],
+  administrationId: string,
+): TodoAction[] {
+  const reason = reasons.find((r): r is SamePurchaseReason => r.code === 'same_purchase');
+  if (!reason) return [];
+  return [
+    { kind: 'purchase_pair', answer: 'different', administrationId, reason },
+    ...(reason.canSame
+      ? [{ kind: 'purchase_pair' as const, answer: 'same' as const, administrationId, reason }]
+      : []),
+  ];
+}
+
+/** What *Different purchase* and *Same purchase* send (`finance.purchasePair`), echoing the versions the row showed. */
+export function purchasePairBody(a: Extract<TodoAction, { kind: 'purchase_pair' }>): FinancePurchasePairBody {
+  return {
+    administrationId: a.administrationId,
+    dossierId: a.reason.dossierId,
+    dossierVersion: a.reason.dossierVersion,
+    bankLineId: a.reason.bankLineId,
+    cost: { proposalId: a.reason.costProposalId, version: a.reason.costVersion },
+    answer: a.answer,
+  };
+}
+
 /** A row of To do for one item. */
 export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   const { t } = ctx;
@@ -197,7 +232,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       : [];
 
   // A draft: ready to book in one press, or held by its problems or live `look` reasons.
-  const wordFmt = { money: ctx.money, period: ctx.period };
+  const wordFmt = { money: ctx.money, period: ctx.period, day: ctx.dayShort };
   const notesOn = Boolean(ctx.paysItemOn || ctx.answersOn);
   const paymentRef = item.bankLine ? extractTaxPaymentReference(item.bankLine) : null;
   if (item.kind === 'draft' && p) {
@@ -269,6 +304,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         // A non-refusal note keeps Book usable; an unedited fallback bank line can also take Quick answer / Own transfer.
         const canBook = p.refuses !== true && item.checksOk !== false;
         const actions: TodoAction[] = [
+          ...purchasePairActions(reasons, p.administrationId),
           ...paysActions,
           ...(canBook ? [{ kind: 'book' as const, proposal: { id: p.id, version: p.version } }] : []),
           ...fallbackActions(),

@@ -14,6 +14,7 @@ export * from './fields.js';
 export * from './mail.js';
 export * from './money.js';
 export * from './overview.js';
+export * from './pairs.js';
 export * from './periods.js';
 export * from './receipts.js';
 export * from './routing.js';

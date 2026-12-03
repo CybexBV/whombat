@@ -16,6 +16,7 @@ export type FinanceTranslate = (key: string, values?: Record<string, string | nu
 export interface LookWordFormat {
   money?: (cents: number, currency?: string | null) => string;
   period?: (key: string) => string;
+  day?: (date: string) => string;
 }
 
 function fallbackMoney(cents: number, currency?: string | null): string {
@@ -121,6 +122,18 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt
       return t(`fin.look.payroll_period_paid.${reason.part}`);
     case 'payroll_period_exceeds':
       return t('fin.look.payroll_period_exceeds', { period: fmtPeriod(reason.period) });
+    case 'same_purchase': {
+      const values = {
+        day: fmt?.day ? fmt.day(reason.lineDate) : reason.lineDate,
+        kind: t(`fin.pair.kind.${reason.documentKind}`),
+        party: reason.counterpartyName ?? '',
+      };
+      const asks = t(
+        reason.counterpartyName ? 'fin.look.same_purchase' : 'fin.look.same_purchase.noParty',
+        values,
+      );
+      return reason.canSame ? asks : `${asks} ${t('fin.look.same_purchase.byHand')}`;
+    }
   }
 }
 

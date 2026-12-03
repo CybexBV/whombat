@@ -8,6 +8,7 @@ import type {
   DraftLookReason,
   DraftReadyNote,
   FormKind,
+  SamePurchaseReason,
   VatFiling,
 } from '@whombat/core';
 import type { OwnTransferSnapshot } from '../bank/own-transfers';
@@ -175,6 +176,8 @@ export interface LookSnapshot {
   links: LookLinkFacts;
   /** Pending document drafts that open items bank drafts pay before the journal has them (`look-receipts.ts`). */
   itemOpeners?: ReadonlyMap<string, string> | undefined;
+  /** The double check on costs' holds, by draft id (`pairs.ts`). */
+  purchasePairs?: ReadonlyMap<string, SamePurchaseReason> | undefined;
 }
 
 /**

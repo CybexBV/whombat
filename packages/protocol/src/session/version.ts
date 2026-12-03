@@ -136,9 +136,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
  * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 45 is receipts
- * with their payment and own money (`FINANCE_RECEIPTS_MINOR`).
+ * with their payment and own money (`FINANCE_RECEIPTS_MINOR`); minor 51 is re-matching payments after their invoice is
+ * booked and the double check on costs (`FINANCE_REMATCH_MINOR`: `finance.purchasePair`, the `same_purchase` reason,
+ * refusal and list items, and the cost answers' names in a draft's origin).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 45 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 51 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -240,6 +242,14 @@ export const FINANCE_ANSWERS_MINOR = 40;
  * none of them.
  */
 export const FINANCE_RECEIPTS_MINOR = 45;
+
+/**
+ * Session protocol minor (major 5) for re-matching payments once their invoice is booked and Finance's double check on
+ * costs: `finance.purchasePair`, the `same_purchase` `look` reason and refusal, the accountant's `possibly_same_purchase`
+ * and `cost_answer` items, and the cost answers (`receipt_lost`, `no_receipt_kind`) in a draft's origin. Below it each is
+ * left out (a held draft stays in `look`) and the apps send no pair answer.
+ */
+export const FINANCE_REMATCH_MINOR = 51;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

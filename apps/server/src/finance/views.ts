@@ -20,6 +20,7 @@ import type {
   ProposalProblem,
   VatFiling,
 } from '@whombat/core';
+import { isCostAnswer } from '@whombat/core/finance';
 import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_FORMS_MINOR,
@@ -27,6 +28,7 @@ import {
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RECEIPTS_MINOR,
+  FINANCE_REMATCH_MINOR,
 } from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -58,6 +60,10 @@ export const readsFinanceAnswers = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads stage 1c's receipts with their payment and own money. */
 export const readsFinanceReceipts = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_RECEIPTS_MINOR;
+
+/** Whether a session at `minor` reads the double check on costs and the cost answers' names (releases A2 and C2). */
+export const readsFinanceRematch = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_REMATCH_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
@@ -100,13 +106,16 @@ export function filterLookReasonsForMinor(
   const knowsPaysItem = readsFinancePaysItem(protocolMinor);
   const knowsAnswers = readsFinanceAnswers(protocolMinor);
   const knowsReceipts = readsFinanceReceipts(protocolMinor);
-  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsReceipts) return [...reasons];
+  const knowsPairs = readsFinanceRematch(protocolMinor);
+  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsReceipts && knowsPairs)
+    return [...reasons];
   return reasons
     .filter((r) => {
       if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) return false;
       if (!knowsNumberless && r.code === 'pending_twin') return false;
       if (!knowsForms && RELEASE_B_LOOK_REASONS.has(r.code)) return false;
       if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) return false;
+      if (!knowsPairs && r.code === 'same_purchase') return false;
       return true;
     })
     .map((r) => {
@@ -116,9 +125,15 @@ export function filterLookReasonsForMinor(
     });
 }
 
-/** A draft's origin as a caller's session minor reads it: an own-money answer is unknown below receipts. */
+/**
+ * A draft's origin as a caller's session minor reads it: an own-money answer is unknown below receipts, a cost answer
+ * (*Receipt lost*, *No receipt for this kind*) below the double check on costs.
+ */
 export function originForMinor(origin: DraftOrigin | null, protocolMinor?: number): DraftOrigin | null {
-  return origin?.kind === 'item_answer' && !readsFinanceReceipts(protocolMinor) ? null : origin;
+  if (origin?.kind === 'item_answer' && !readsFinanceReceipts(protocolMinor)) return null;
+  if (origin?.kind === 'answer' && isCostAnswer(origin.answer) && !readsFinanceRematch(protocolMinor))
+    return null;
+  return origin;
 }
 
 /** Filters `DraftReadyNote` items down to what a caller's session minor knows. */

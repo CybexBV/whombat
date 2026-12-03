@@ -9,6 +9,7 @@ import { financeBookingRoutes } from './booking';
 import { financeDocumentRoutes } from './documents';
 import { financeImportRoutes } from './imports';
 import { financeMailRoutes } from './mail';
+import { financePairRoutes } from './pairs';
 import { financeReportRoutes } from './reports';
 import { financeSettingsRoutes } from './settings';
 import { financeTodoRoutes } from './todo';
@@ -23,4 +24,5 @@ export const financeRoutes: RouteDef[] = [
   ...financeReportRoutes,
   ...financeMailRoutes,
   ...financeReceiptRoutes,
+  ...financePairRoutes,
 ];

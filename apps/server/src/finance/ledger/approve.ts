@@ -27,6 +27,7 @@ import { checkPayrollBoundForApproval } from '../booking/answers-payroll';
 import { isManualHandWork } from '../booking/drafts';
 import { creditItem } from '../booking/facts';
 import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
+import { checkPurchasePair } from '../booking/pairs';
 import { liveTwins } from '../documents/twins';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
@@ -274,6 +275,7 @@ export async function checkDraftFits(
     }
   }
   await checkPayrollBoundForApproval(db, row);
+  await checkPurchasePair(db, row);
 }
 
 /**

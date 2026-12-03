@@ -18,6 +18,7 @@ import {
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PRIVATE_MINOR,
   FINANCE_RECEIPTS_MINOR,
+  FINANCE_REMATCH_MINOR,
   FINANCE_TODO_MINOR,
   SESSION_PROTOCOL,
 } from './version.js';
@@ -47,6 +48,8 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_ANSWERS_MINOR).toBe(40);
     expect(FINANCE_RECEIPTS_MINOR).toBeGreaterThan(FINANCE_ANSWERS_MINOR);
     expect(FINANCE_RECEIPTS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
+    expect(FINANCE_REMATCH_MINOR).toBeGreaterThan(FINANCE_RECEIPTS_MINOR);
+    expect(FINANCE_REMATCH_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     // A later change's minor goes above it, so this test never needs editing when another one lands.
     expect(FINANCE_ANSWERS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
   });

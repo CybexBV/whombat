@@ -83,6 +83,7 @@ import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
 import { financeMailEndpoints } from './finance-mail.js';
+import { financePairEndpoints } from './finance-pairs.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeReceiptEndpoints } from './finance-receipts.js';
 import { financeTodoEndpoints } from './finance-todo.js';
@@ -179,6 +180,9 @@ export const FINANCE_ERROR_CODES = [
   'needs_look',
   // A receipt photo in a format browsers can't show (HEIC, HEIF): convert it to JPEG first (from FINANCE_RECEIPTS_MINOR).
   'unsupported_photo',
+  // A draft held by the double check on costs (`details.reason`: the `same_purchase` reason): the owner says whether
+  // its payment and the document are the same purchase first (from FINANCE_REMATCH_MINOR).
+  'same_purchase',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
 
@@ -1335,6 +1339,7 @@ export const financeEndpoints = {
   }),
   ...financePaysItemEndpoints,
   ...financeReceiptEndpoints,
+  ...financePairEndpoints,
   ...financeAnswerEndpoints,
   bankAnswer: endpoint({
     id: 'finance.bankAnswer',

@@ -968,3 +968,35 @@ export const financeItemWaits = pgTable(
   },
   (t) => [primaryKey({ name: 'finance_item_waits_pk', columns: [t.adminId, t.itemRef] })],
 );
+
+/**
+ * The owner's answer to Finance's double check on costs: a payment booked as a cost (`bank_line_id`) and a purchase
+ * document (`dossier_id`) of the same party with exactly the same amount are two purchases (`different`), or one booked
+ * twice (`same`, after which the cost booking was undone). Either answer ends the hold on both sides for good. The
+ * versions the owner saw are kept with the answer.
+ */
+export const financePurchasePairs = pgTable(
+  'finance_purchase_pairs',
+  {
+    dossierId: text('dossier_id')
+      .notNull()
+      .references(() => financeDossiers.id),
+    bankLineId: text('bank_line_id')
+      .notNull()
+      .references(() => financeBankLines.id),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    answer: text('answer').$type<'different' | 'same'>().notNull(),
+    dossierVersion: integer('dossier_version').notNull(),
+    costProposalId: text('cost_proposal_id').notNull(),
+    costVersion: integer('cost_version').notNull(),
+    createdAt: ts('created_at').notNull(),
+    createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_purchase_pairs_pk', columns: [t.dossierId, t.bankLineId] }),
+    index('finance_purchase_pairs_line_idx').on(t.bankLineId),
+  ],
+);

@@ -1,9 +1,10 @@
 /**
  * Every Finance command, one list per part (`settings`, `documents`, `booking`, `bank`, `imports`, `reports`,
- * `mail`), receipts' own (`../receipts`) and re-matching after bookings, registered with the pipeline in
- * `commands/index.ts`.
+ * `mail`), receipts' own (`../receipts`), re-matching after bookings and the double check on costs, registered with the
+ * pipeline in `commands/index.ts`.
  */
 import type { CommandDef } from '../../commit/types';
+import { financePurchasePair } from '../booking/pairs-command';
 import { financeRematchItems } from '../booking/rematch';
 import { financeItemAnswer } from '../receipts/items';
 import { financeReceiptType } from '../receipts/type';
@@ -26,4 +27,5 @@ export const FINANCE_COMMANDS: CommandDef[] = [
   financeReceiptType,
   financeItemAnswer,
   financeRematchItems,
+  financePurchasePair,
 ] as CommandDef[];

@@ -295,6 +295,44 @@ export function AccountantReport({
           amount: { cents: item.total, currency },
           dossierId: item.dossierId,
         };
+      case 'possibly_same_purchase':
+        return {
+          key: `pair:${item.entryId}:${item.dossierId}`,
+          date: item.entryDate,
+          what: t(
+            item.partyMatch ? 'fin.acct.kind.possibly_same_purchase' : 'fin.acct.kind.same_amount_purchase',
+          ),
+          detail: [
+            item.lineCounterpartyName,
+            // The document's party only when the payment names someone else (or no one).
+            item.counterpartyName?.trim().toLowerCase() === item.lineCounterpartyName?.trim().toLowerCase()
+              ? null
+              : item.counterpartyName,
+            item.invoiceNumber,
+            item.documentDate ? fmt.dayShort(item.documentDate) : null,
+            t('fin.acct.note.entry', { entry: item.entryNumber }),
+            item.partyMatch ? null : t('fin.acct.note.sameAmount'),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          ...(item.partyMatch ? { warn: t('fin.acct.note.samePurchase') } : {}),
+          amount: { cents: item.amount, currency },
+          dossierId: item.dossierId,
+        };
+      case 'cost_answer':
+        return {
+          key: `cost:${item.entryId}`,
+          date: item.entryDate,
+          what: t(`fin.acct.kind.cost_answer.${item.answer}`),
+          detail: [
+            item.counterpartyName ?? item.description,
+            t('fin.acct.note.account', { code: item.accountCode, name: item.accountName }),
+            t('fin.acct.note.entry', { entry: item.entryNumber }),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          amount: { cents: item.debit - item.credit, currency },
+        };
       case 'foreign_new_line':
         return {
           key: `fx:${item.bankLineId}`,
