@@ -1,0 +1,680 @@
+/**
+ * Whombat House domain model: house, groups, rooms, devices, capabilities, tiles, causes, actions, source mappings,
+ * and viewer permissions. Pure Zod schemas shared by the server, apps, and engines.
+ */
+import { z } from 'zod';
+import {
+  ConnectionId,
+  HouseActionId,
+  HouseCapabilityId,
+  HouseDeviceId,
+  HouseGroupId,
+  HouseId,
+  HousePersonMapId,
+  HouseRoomId,
+  HouseSceneId,
+  HouseSourceId,
+  PrincipalId,
+} from '../ids.js';
+import { Timestamp } from './common.js';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Permissions & Viewer
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HOUSE_PERMISSIONS = ['see', 'use', 'doors', 'cameras', 'alerts', 'technical'] as const;
+export const HousePermission = z.enum(HOUSE_PERMISSIONS);
+export type HousePermission = z.infer<typeof HousePermission>;
+
+/**
+ * What a capability needs to be seen or acted on.
+ * `owner` restricts access to the box owner; `none` means read-only (nobody acts through House).
+ */
+export const HouseCapabilityGate = z.enum([
+  'see',
+  'use',
+  'doors',
+  'cameras',
+  'alerts',
+  'technical',
+  'owner',
+  'none',
+]);
+export type HouseCapabilityGate = z.infer<typeof HouseCapabilityGate>;
+
+/** Whole-house member permissions. Every other permission requires `see`. */
+export const HouseMemberPermissions = z.object({
+  see: z.boolean(),
+  use: z.boolean(),
+  doors: z.boolean(),
+  cameras: z.boolean(),
+  alerts: z.boolean(),
+  technical: z.boolean(),
+});
+export type HouseMemberPermissions = z.infer<typeof HouseMemberPermissions>;
+
+export const EMPTY_HOUSE_PERMISSIONS: HouseMemberPermissions = {
+  see: false,
+  use: false,
+  doors: false,
+  cameras: false,
+  alerts: false,
+  technical: false,
+};
+
+export const FULL_HOUSE_PERMISSIONS: HouseMemberPermissions = {
+  see: true,
+  use: true,
+  doors: true,
+  cameras: true,
+  alerts: true,
+  technical: true,
+};
+
+export const HouseViewer = z.discriminatedUnion('role', [
+  z.object({ role: z.literal('owner') }),
+  z.object({ role: z.literal('member'), permissions: HouseMemberPermissions }),
+]);
+export type HouseViewer = z.infer<typeof HouseViewer>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sources & Engines
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HOUSE_ENGINE_KINDS = ['homeassistant', 'victron', 'protect', 'device', 'native'] as const;
+export const HouseEngineKind = z.enum(HOUSE_ENGINE_KINDS);
+export type HouseEngineKind = z.infer<typeof HouseEngineKind>;
+
+export const HouseSourceMapping = z.object({
+  engine: HouseEngineKind,
+  sourceId: HouseSourceId,
+  /** Stable identifier on the source (entity registry id on Home Assistant). */
+  externalId: z.string().min(1).max(256),
+  /** Optional parent device identifier on the source (device registry id on Home Assistant). */
+  deviceExternalId: z.string().min(1).max(256).nullable(),
+  /** Current entity id on Home Assistant, when applicable. */
+  entityId: z.string().min(1).max(256).nullable(),
+  /** True when the entity had no registry entry and is keyed by its entity id. */
+  unregistered: z.boolean(),
+  /** True when mapping became ambiguous and waits for the owner to place it again. */
+  ambiguous: z.boolean(),
+});
+export type HouseSourceMapping = z.infer<typeof HouseSourceMapping>;
+
+export const HouseSourceSummary = z.object({
+  id: HouseSourceId,
+  engine: HouseEngineKind,
+  connectionId: ConnectionId.nullable(),
+  name: z.string().min(1).max(120),
+  readOnly: z.boolean(),
+  answering: z.boolean(),
+  downSince: Timestamp.nullable(),
+  deviceCount: z.number().int().min(0),
+});
+export type HouseSourceSummary = z.infer<typeof HouseSourceSummary>;
+
+export const HouseSourceNotAnswering = z.object({
+  sourceId: HouseSourceId,
+  engine: HouseEngineKind,
+  connectionId: ConnectionId.nullable(),
+  name: z.string().min(1).max(120),
+  since: Timestamp,
+});
+export type HouseSourceNotAnswering = z.infer<typeof HouseSourceNotAnswering>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Groups, Rooms & Limits
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Technical and Unplaced are the only groups that are not room groups. */
+export const HouseGroupKind = z.enum(['rooms', 'technical', 'unplaced']);
+export type HouseGroupKind = z.infer<typeof HouseGroupKind>;
+
+export const HouseGroup = z.object({
+  id: HouseGroupId,
+  name: z.string().min(1).max(80),
+  kind: HouseGroupKind,
+  position: z.number().int().min(0),
+  externalFloorId: z.string().min(1).max(256).nullable(),
+});
+export type HouseGroup = z.infer<typeof HouseGroup>;
+
+export const HouseRoom = z.object({
+  id: HouseRoomId,
+  groupId: HouseGroupId,
+  name: z.string().min(1).max(80),
+  icon: z.string().min(1).max(40).nullable(),
+  position: z.number().int().min(0),
+  externalAreaId: z.string().min(1).max(256).nullable(),
+});
+export type HouseRoom = z.infer<typeof HouseRoom>;
+
+export const HouseDevicePlacement = z.enum(['room', 'technical', 'unplaced']);
+export type HouseDevicePlacement = z.infer<typeof HouseDevicePlacement>;
+
+export const HouseDeviceClass = z.enum(['everyday', 'door', 'owner']);
+export type HouseDeviceClass = z.infer<typeof HouseDeviceClass>;
+
+export const HouseClimateLimits = z
+  .object({
+    minTemp: z.number().min(-20).max(60).nullable(),
+    maxTemp: z.number().min(-20).max(60).nullable(),
+  })
+  .refine((v) => v.minTemp === null || v.maxTemp === null || v.minTemp <= v.maxTemp, {
+    message: 'Minimum temperature must not exceed maximum temperature.',
+  });
+export type HouseClimateLimits = z.infer<typeof HouseClimateLimits>;
+
+export const HouseTempUnit = z.enum(['C', 'F']);
+export type HouseTempUnit = z.infer<typeof HouseTempUnit>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Capabilities, Doors, Causes & State
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HOUSE_CAPABILITY_KINDS = [
+  'light',
+  'switch',
+  'fan',
+  'cover',
+  'climate',
+  'lock',
+  'alarm',
+  'valve',
+  'sensor',
+  'binary',
+  'camera',
+  'media',
+  'energy',
+  'button',
+  'scene',
+] as const;
+export const HouseCapabilityKind = z.enum(HOUSE_CAPABILITY_KINDS);
+export type HouseCapabilityKind = z.infer<typeof HouseCapabilityKind>;
+
+export const HouseDoorKind = z.enum(['lock', 'cover', 'pulse', 'alarm']);
+export type HouseDoorKind = z.infer<typeof HouseDoorKind>;
+
+export const HouseDoorActionKind = z.enum([
+  'lock',
+  'unlock',
+  'open',
+  'close',
+  'stop',
+  'arm_home',
+  'arm_away',
+  'disarm',
+]);
+export type HouseDoorActionKind = z.infer<typeof HouseDoorActionKind>;
+
+export const HouseDoorAction = z.object({
+  kind: HouseDoorActionKind,
+  /** True for opening, unlocking and disarming: apps ask before sending. */
+  asksFirst: z.boolean(),
+});
+export type HouseDoorAction = z.infer<typeof HouseDoorAction>;
+
+export const HouseCause = z.object({
+  kind: z.enum(['whombat', 'ha_user', 'automation', 'unknown']),
+  since: Timestamp,
+  olderThanDay: z.boolean(),
+  byName: z.string().min(1).max(120).nullable(),
+  automationName: z.string().min(1).max(160).nullable(),
+  actionId: HouseActionId.nullable(),
+});
+export type HouseCause = z.infer<typeof HouseCause>;
+
+export const HouseCapabilityMeta = z.object({
+  deviceClass: z.string().max(64).nullable().default(null),
+  unit: z.string().max(32).nullable().default(null),
+  min: z.number().nullable().default(null),
+  max: z.number().nullable().default(null),
+  step: z.number().positive().nullable().default(null),
+  supportsBrightness: z.boolean().optional(),
+  supportsColorTemp: z.boolean().optional(),
+  supportsColor: z.boolean().optional(),
+  minColorTempK: z.number().int().positive().nullable().optional(),
+  maxColorTempK: z.number().int().positive().nullable().optional(),
+  supportsPosition: z.boolean().optional(),
+  supportsTilt: z.boolean().optional(),
+  supportsStop: z.boolean().optional(),
+  hvacModes: z.array(z.string().max(40)).optional(),
+  needsCode: z.boolean().optional(),
+  doorKind: HouseDoorKind.nullable().optional(),
+  pairedContactId: HouseCapabilityId.nullable().optional(),
+  haDomain: z.string().max(48).nullable().optional(),
+  /** True for the primary readings shown on a room or technical card; false for More detail only. */
+  matter: z.boolean().optional(),
+  isContact: z.boolean().optional(),
+  /** True for a switch, button or cover waiting on the owner to mark it everyday, door or owner. */
+  needsClass: z.boolean().optional(),
+  /** Options for select-style owner settings. */
+  options: z.array(z.string().max(120)).optional(),
+});
+export type HouseCapabilityMeta = z.infer<typeof HouseCapabilityMeta>;
+
+export const HouseCoverState = z.enum(['open', 'opening', 'closed', 'closing', 'stopped', 'unknown']);
+export type HouseCoverState = z.infer<typeof HouseCoverState>;
+
+export const HouseLockState = z.enum(['locked', 'unlocked', 'locking', 'unlocking', 'jammed', 'unknown']);
+export type HouseLockState = z.infer<typeof HouseLockState>;
+
+export const HouseEnergyDirection = z.enum(['import', 'export', 'idle']);
+export type HouseEnergyDirection = z.infer<typeof HouseEnergyDirection>;
+
+export const HouseRgb = z.tuple([
+  z.number().int().min(0).max(255),
+  z.number().int().min(0).max(255),
+  z.number().int().min(0).max(255),
+]);
+export type HouseRgb = z.infer<typeof HouseRgb>;
+
+export const HouseCapabilityState = z.object({
+  available: z.boolean(),
+  stale: z.boolean().default(false),
+  lastChanged: Timestamp.nullable().default(null),
+  on: z.boolean().nullable().optional(),
+  brightness: z.number().min(0).max(100).nullable().optional(),
+  colorTempK: z.number().int().positive().nullable().optional(),
+  rgb: HouseRgb.nullable().optional(),
+  position: z.number().min(0).max(100).nullable().optional(),
+  tilt: z.number().min(0).max(100).nullable().optional(),
+  coverState: HouseCoverState.nullable().optional(),
+  temperature: z.number().nullable().optional(),
+  targetTemp: z.number().nullable().optional(),
+  hvacMode: z.string().max(40).nullable().optional(),
+  hvacAction: z.string().max(40).nullable().optional(),
+  lockState: HouseLockState.nullable().optional(),
+  alarmState: z.string().max(40).nullable().optional(),
+  contactOpen: z.boolean().nullable().optional(),
+  value: z
+    .union([z.number(), z.string().max(200), z.boolean()])
+    .nullable()
+    .optional(),
+  unit: z.string().max(32).nullable().optional(),
+  powerW: z.number().nullable().optional(),
+  energyKwh: z.number().nullable().optional(),
+  direction: HouseEnergyDirection.nullable().optional(),
+  mediaTitle: z.string().max(160).nullable().optional(),
+  mediaState: z.string().max(40).nullable().optional(),
+  cause: HouseCause.nullable().optional(),
+});
+export type HouseCapabilityState = z.infer<typeof HouseCapabilityState>;
+
+/** Full capability as assembled on the server before viewer projection. */
+export const HouseCapability = z.object({
+  id: HouseCapabilityId,
+  deviceId: HouseDeviceId,
+  kind: HouseCapabilityKind,
+  name: z.string().min(1).max(120),
+  available: z.boolean(),
+  readOnly: z.boolean(),
+  seenWith: HouseCapabilityGate,
+  actedWith: HouseCapabilityGate,
+  /** For climate capabilities, changing the mode is separate from changing the target temperature. */
+  modeActedWith: HouseCapabilityGate.optional(),
+  meta: HouseCapabilityMeta,
+  source: HouseSourceMapping,
+  state: HouseCapabilityState,
+});
+export type HouseCapability = z.infer<typeof HouseCapability>;
+
+/** Projected capability returned to a viewer: only what they may see, with action flags resolved. */
+export const ProjectedHouseCapability = z.object({
+  id: HouseCapabilityId,
+  kind: HouseCapabilityKind,
+  name: z.string().min(1).max(120),
+  available: z.boolean(),
+  readOnly: z.boolean(),
+  canAct: z.boolean(),
+  canActMode: z.boolean().optional(),
+  /** Effective target temperature limits for this viewer on a climate capability. */
+  climateLimits: HouseClimateLimits.nullable().optional(),
+  doorActions: z.array(HouseDoorAction).optional(),
+  meta: HouseCapabilityMeta,
+  state: HouseCapabilityState,
+});
+export type ProjectedHouseCapability = z.infer<typeof ProjectedHouseCapability>;
+
+/** Full device as assembled on the server before viewer projection. */
+export const HouseDevice = z.object({
+  id: HouseDeviceId,
+  placement: HouseDevicePlacement,
+  roomId: HouseRoomId.nullable(),
+  name: z.string().min(1).max(120),
+  deviceClass: HouseDeviceClass,
+  ownerSetClass: z.boolean(),
+  hidden: z.boolean(),
+  available: z.boolean(),
+  stale: z.boolean(),
+  ambiguous: z.boolean(),
+  missingSince: Timestamp.nullable(),
+  gone: z.boolean(),
+  climateLimits: HouseClimateLimits.nullable(),
+  source: HouseSourceMapping,
+  capabilities: z.array(HouseCapability),
+});
+export type HouseDevice = z.infer<typeof HouseDevice>;
+
+/** Projected device returned in a room sheet or device detail. */
+export const ProjectedHouseDevice = z.object({
+  id: HouseDeviceId,
+  placement: HouseDevicePlacement,
+  roomId: HouseRoomId.nullable(),
+  name: z.string().min(1).max(120),
+  deviceClass: HouseDeviceClass,
+  available: z.boolean(),
+  stale: z.boolean(),
+  capabilities: z.array(ProjectedHouseCapability),
+  extraReadingCount: z.number().int().min(0),
+});
+export type ProjectedHouseDevice = z.infer<typeof ProjectedHouseDevice>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Scenes & Tiles (For you)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HOUSE_FOR_YOU_MAX = 8;
+
+export const HouseScene = z.object({
+  id: HouseSceneId,
+  name: z.string().min(1).max(120),
+  roomId: HouseRoomId.nullable(),
+  seenWith: HouseCapabilityGate,
+  actedWith: HouseCapabilityGate,
+});
+export type HouseScene = z.infer<typeof HouseScene>;
+
+/** A pinned tile reference stored per person (at most 8). */
+export const HouseTileRef = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('room'), roomId: HouseRoomId }),
+  z.object({ kind: z.literal('device'), deviceId: HouseDeviceId }),
+  z.object({ kind: z.literal('scene'), sceneId: HouseSceneId }),
+  z.object({ kind: z.literal('door'), deviceId: HouseDeviceId, capabilityId: HouseCapabilityId }),
+  z.object({ kind: z.literal('technical') }),
+]);
+export type HouseTileRef = z.infer<typeof HouseTileRef>;
+
+/** A projected tile rendered in For you. */
+export const HouseTile = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('room'),
+    roomId: HouseRoomId,
+    name: z.string().min(1).max(80),
+    icon: z.string().min(1).max(40).nullable(),
+    lightsOn: z.number().int().min(0),
+    lightsTotal: z.number().int().min(0),
+    temperature: z.number().nullable(),
+    tempUnit: HouseTempUnit.nullable(),
+    stale: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal('device'),
+    deviceId: HouseDeviceId,
+    roomId: HouseRoomId.nullable(),
+    roomName: z.string().max(80).nullable(),
+    name: z.string().min(1).max(120),
+    capabilityId: HouseCapabilityId,
+    capabilityKind: HouseCapabilityKind,
+    on: z.boolean().nullable(),
+    available: z.boolean(),
+    stale: z.boolean(),
+    canAct: z.boolean(),
+    valueText: z.string().max(64).nullable(),
+  }),
+  z.object({
+    kind: z.literal('scene'),
+    sceneId: HouseSceneId,
+    name: z.string().min(1).max(120),
+    canAct: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal('door'),
+    deviceId: HouseDeviceId,
+    capabilityId: HouseCapabilityId,
+    name: z.string().min(1).max(120),
+    doorKind: HouseDoorKind,
+    open: z.boolean().nullable(),
+    locked: z.boolean().nullable(),
+    available: z.boolean(),
+    stale: z.boolean(),
+    canAct: z.boolean(),
+    actions: z.array(HouseDoorAction),
+  }),
+  z.object({
+    kind: z.literal('technical'),
+    deviceCount: z.number().int().min(0),
+    gridPowerW: z.number().nullable(),
+    gridDirection: HouseEnergyDirection.nullable(),
+    stale: z.boolean(),
+  }),
+]);
+export type HouseTile = z.infer<typeof HouseTile>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Actions & Action Records
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseEverydayAction = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('toggle') }),
+  z.object({
+    kind: z.literal('turn_on'),
+    brightness: z.number().min(0).max(100).optional(),
+    colorTempK: z.number().int().min(1000).max(20000).optional(),
+    rgb: HouseRgb.optional(),
+  }),
+  z.object({ kind: z.literal('turn_off') }),
+  z.object({ kind: z.literal('set_brightness'), brightness: z.number().min(0).max(100) }),
+  z.object({ kind: z.literal('set_color_temp'), colorTempK: z.number().int().min(1000).max(20000) }),
+  z.object({ kind: z.literal('set_color'), rgb: HouseRgb }),
+  z.object({
+    kind: z.literal('set_cover'),
+    position: z.number().min(0).max(100).optional(),
+    tilt: z.number().min(0).max(100).optional(),
+    command: z.enum(['open', 'close', 'stop']).optional(),
+  }),
+  z.object({ kind: z.literal('set_temperature'), temperature: z.number().min(-20).max(60) }),
+  z.object({ kind: z.literal('set_climate_mode'), mode: z.string().min(1).max(40) }),
+  z.object({ kind: z.literal('press') }),
+  z.object({ kind: z.literal('activate_scene') }),
+  z.object({ kind: z.literal('set_value'), value: z.union([z.number(), z.string().max(200)]) }),
+]);
+export type HouseEverydayAction = z.infer<typeof HouseEverydayAction>;
+
+export const HouseDoorCommand = z.object({
+  kind: z.literal('door'),
+  command: HouseDoorActionKind,
+});
+export type HouseDoorCommand = z.infer<typeof HouseDoorCommand>;
+
+export const HouseActionCommand = z.union([HouseEverydayAction, HouseDoorCommand]);
+export type HouseActionCommand = z.infer<typeof HouseActionCommand>;
+
+export const HouseActionState = z.enum(['pending', 'done', 'failed', 'not_confirmed']);
+export type HouseActionState = z.infer<typeof HouseActionState>;
+
+export const HouseActionOutcome = z.enum(['done', 'failed', 'not_confirmed']);
+export type HouseActionOutcome = z.infer<typeof HouseActionOutcome>;
+
+export const HouseActionRecord = z.object({
+  id: HouseActionId,
+  houseId: HouseId,
+  requestId: z.string().max(128).nullable(),
+  op: z.enum(['house.act', 'house.door']),
+  actorId: PrincipalId,
+  deviceId: HouseDeviceId,
+  capabilityId: HouseCapabilityId,
+  action: HouseActionCommand,
+  sourceId: HouseSourceId,
+  state: HouseActionState,
+  haContextId: z.string().max(128).nullable(),
+  error: z.string().max(300).nullable(),
+  createdAt: Timestamp,
+  settledAt: Timestamp.nullable(),
+});
+export type HouseActionRecord = z.infer<typeof HouseActionRecord>;
+
+/** Receipt payload for `house.act` and `house.door`: outcome and action id only, never device state. */
+export const HouseActionResult = z.object({
+  actionId: HouseActionId,
+  outcome: HouseActionOutcome,
+  error: z.string().max(300).nullable().optional(),
+});
+export type HouseActionResult = z.infer<typeof HouseActionResult>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Overview, Room, Device, People Mapping & Live Frames
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseReadingSummary = z.object({
+  capabilityId: HouseCapabilityId,
+  kind: HouseCapabilityKind,
+  name: z.string().min(1).max(120),
+  deviceClass: z.string().max(64).nullable(),
+  value: z.union([z.number(), z.string().max(200), z.boolean()]).nullable(),
+  unit: z.string().max(32).nullable(),
+  available: z.boolean(),
+  stale: z.boolean(),
+});
+export type HouseReadingSummary = z.infer<typeof HouseReadingSummary>;
+
+export const HouseSummaryLine = z.object({
+  lightsOn: z.number().int().min(0),
+  lightsTotal: z.number().int().min(0),
+  insideTemp: z
+    .object({
+      value: z.number(),
+      unit: HouseTempUnit,
+      stale: z.boolean(),
+    })
+    .nullable(),
+  outsideWeather: z
+    .object({
+      temp: z.number(),
+      unit: HouseTempUnit,
+      condition: z.string().max(80),
+      source: z.enum(['whombat', 'homeassistant']),
+    })
+    .nullable(),
+  /** Present only when the viewer holds `technical`. */
+  gridPower: z
+    .object({
+      watts: z.number(),
+      direction: HouseEnergyDirection,
+      stale: z.boolean(),
+    })
+    .nullable(),
+  /** Present only when the viewer holds `alerts`. */
+  needsLookCount: z.number().int().min(0).nullable(),
+});
+export type HouseSummaryLine = z.infer<typeof HouseSummaryLine>;
+
+export const HouseRoomSummary = z.object({
+  id: HouseRoomId,
+  groupId: HouseGroupId,
+  name: z.string().min(1).max(80),
+  icon: z.string().min(1).max(40).nullable(),
+  position: z.number().int().min(0),
+  lightsOn: z.number().int().min(0),
+  lightsTotal: z.number().int().min(0),
+  temperature: z.number().nullable(),
+  tempUnit: HouseTempUnit.nullable(),
+  humidity: z.number().nullable(),
+  deviceCount: z.number().int().min(0),
+  stale: z.boolean(),
+});
+export type HouseRoomSummary = z.infer<typeof HouseRoomSummary>;
+
+export const HouseOverviewGroup = z.object({
+  id: HouseGroupId,
+  name: z.string().min(1).max(80),
+  position: z.number().int().min(0),
+  rooms: z.array(HouseRoomSummary),
+});
+export type HouseOverviewGroup = z.infer<typeof HouseOverviewGroup>;
+
+export const HouseDoorSummary = z.object({
+  deviceId: HouseDeviceId,
+  capabilityId: HouseCapabilityId,
+  roomId: HouseRoomId.nullable(),
+  roomName: z.string().max(80).nullable(),
+  name: z.string().min(1).max(120),
+  doorKind: HouseDoorKind,
+  open: z.boolean().nullable(),
+  locked: z.boolean().nullable(),
+  alarmState: z.string().max(40).nullable(),
+  needsCode: z.boolean(),
+  available: z.boolean(),
+  stale: z.boolean(),
+  canAct: z.boolean(),
+  actions: z.array(HouseDoorAction),
+});
+export type HouseDoorSummary = z.infer<typeof HouseDoorSummary>;
+
+export const HouseTechnicalDevice = z.object({
+  deviceId: HouseDeviceId,
+  name: z.string().min(1).max(120),
+  engine: HouseEngineKind,
+  available: z.boolean(),
+  stale: z.boolean(),
+  readings: z.array(HouseReadingSummary),
+  extraReadingCount: z.number().int().min(0),
+});
+export type HouseTechnicalDevice = z.infer<typeof HouseTechnicalDevice>;
+
+export const HouseOverview = z.object({
+  houseId: HouseId,
+  name: z.string().min(1).max(80),
+  revision: z.number().int().min(1),
+  summary: HouseSummaryLine,
+  forYou: z.array(HouseTile),
+  groups: z.array(HouseOverviewGroup),
+  /** Null when the viewer does not hold `doors`. */
+  doors: z.array(HouseDoorSummary).nullable(),
+  /** Null when the viewer does not hold `technical`. */
+  technical: z.array(HouseTechnicalDevice).nullable(),
+  sourcesNotAnswering: z.array(HouseSourceNotAnswering),
+});
+export type HouseOverview = z.infer<typeof HouseOverview>;
+
+export const HouseRoomDetail = z.object({
+  room: HouseRoomSummary,
+  devices: z.array(ProjectedHouseDevice),
+  sourcesNotAnswering: z.array(HouseSourceNotAnswering),
+});
+export type HouseRoomDetail = z.infer<typeof HouseRoomDetail>;
+
+export const HouseDeviceDetail = z.object({
+  device: ProjectedHouseDevice,
+  allReadings: z.array(ProjectedHouseCapability),
+  sourcesNotAnswering: z.array(HouseSourceNotAnswering),
+});
+export type HouseDeviceDetail = z.infer<typeof HouseDeviceDetail>;
+
+export const HousePersonMapping = z.object({
+  id: HousePersonMapId,
+  sourceId: HouseSourceId,
+  haUserId: z.string().min(1).max(128),
+  haPersonEntityId: z.string().max(256).nullable(),
+  haName: z.string().min(1).max(120),
+  principalId: PrincipalId.nullable(),
+  confirmed: z.boolean(),
+});
+export type HousePersonMapping = z.infer<typeof HousePersonMapping>;
+
+export const HouseSnapshot = z.object({
+  houseId: HouseId,
+  name: z.string().min(1).max(80),
+  revision: z.number().int().min(1),
+  climateLimits: HouseClimateLimits.nullable(),
+  insideSensorIds: z.array(HouseCapabilityId),
+  groups: z.array(HouseGroup),
+  rooms: z.array(HouseRoom),
+  devices: z.array(HouseDevice),
+  scenes: z.array(HouseScene),
+  outsideWeather: HouseSummaryLine.shape.outsideWeather,
+  gridPower: HouseSummaryLine.shape.gridPower,
+  needsLookCount: z.number().int().min(0),
+  sourcesNotAnswering: z.array(HouseSourceNotAnswering),
+});
+export type HouseSnapshot = z.infer<typeof HouseSnapshot>;
