@@ -202,5 +202,7 @@ export const PushPayload = z.object({
   liveActivity: LiveActivityPush.optional(),
   /** False when the recipient turned off notification previews; renderers must show localized generic copy. */
   preview: z.boolean().optional(),
+  /** True for urgent household safety alerts (such as a fired house alarm) that break through quiet hours. */
+  urgent: z.boolean().optional(),
 });
 export type PushPayload = z.infer<typeof PushPayload>;
