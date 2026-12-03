@@ -16,8 +16,15 @@
  * (Google's) draw a column of values apart from their labels. Totals are made to add up (`pdf-totals.ts`).
  */
 
-import type { FieldEvidence, FinanceDate, InvoiceFields, InvoiceVatAmount } from '@whombat/core';
+import type {
+  FieldEvidence,
+  FinanceDate,
+  InvoiceFields,
+  InvoiceVatAmount,
+  PostalAddress,
+} from '@whombat/core';
 import {
+  addressMatches,
   currencyExponent,
   DATE_PATTERN,
   decimalToMinor,
@@ -37,11 +44,15 @@ import {
 } from '@whombat/core/finance';
 import { type AmountLine, settleTotals } from './pdf-totals';
 
-/** One of the owner's businesses as the reader knows it, to tell it on an invoice: its VAT ids, KvK numbers, names. */
+/**
+ * One of the owner's businesses as the reader knows it, to tell it on an invoice: its VAT ids, KvK numbers, names and
+ * addresses.
+ */
 export interface KnownBusiness {
   vatIds: readonly string[];
   registrationIds: readonly string[];
   names: readonly string[];
+  addresses?: readonly PostalAddress[];
 }
 
 export interface PdfFieldGuess {
@@ -615,6 +626,7 @@ function ownParties(
   const ownKvks = new Set(
     known.flatMap((k) => k.registrationIds.map((r) => normalizeRegistrationId(r)).filter((r) => r !== null)),
   );
+  const ownAddresses = known.flatMap((k) => k.addresses ?? []);
   const ownNames = new Set(
     known.flatMap((k) => k.names.map((n) => normalizeName(n)).filter((n) => n !== null)),
   );
@@ -727,6 +739,30 @@ function ownParties(
         country: 'NL',
       };
       note('buyer.address', below[postcode] as Line);
+      break;
+    }
+
+  // One of the owner's addresses under a person's name or none (`J. Jansen`, then the street): the buyer's address,
+  // never on the owner's own sale and never in an issuer's footer. Routing decides what it is worth.
+  if (!fields.buyer.address && !issuer && ownAddresses.length > 0)
+    for (const source of [lines, looks]) {
+      const found = source.findIndex((l, i) => {
+        const above = source[i - 1];
+        if (!above || above.page !== l.page) return false;
+        const m = POSTCODE_LINE.exec(ownColumn(l.text));
+        const street = ownColumn(above.text);
+        if (!m || !STREET_LINE.test(street) || issuerNear(source, i)) return false;
+        return addressMatches({ street, postcode: m[1] ?? null, city: null, country: null }, ownAddresses);
+      });
+      if (found < 0) continue;
+      const m = POSTCODE_LINE.exec(ownColumn((source[found] as Line).text));
+      fields.buyer.address = {
+        street: clip(ownColumn((source[found - 1] as Line).text), 200),
+        postcode: m?.[1] ? m[1].toUpperCase() : null,
+        city: m?.[2] ? clip(m[2].trim(), 100) || null : null,
+        country: 'NL',
+      };
+      note('buyer.address', source[found] as Line);
       break;
     }
 
