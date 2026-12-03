@@ -358,6 +358,63 @@ describe('every subscription Fusebox lists', () => {
     expect(mapFuseboxOtherSubscriptions('con_1', [unread], [], NOW)).toEqual([]);
   });
 
+  it('reads Antigravity’s group limits as Fusebox draws them: Gemini’s as its own 5 hours and week', () => {
+    const families = (value: string[]) => ({ kind: 'model_families', value });
+    const agy = account({
+      id: 'agy-watch.json',
+      provider: 'antigravity',
+      email: 'watch@example.com',
+      watch: {
+        collector_id: '00000000-0000-4000-8000-000000000001',
+        state: 'ok',
+        read_at: NOW.toISOString(),
+      },
+      quota: {
+        plan_name: 'Google AI Ultra',
+        limits: [
+          // Google's order: the week before the 5 hours, Claude & GPT's among them.
+          { name: 'Claude and GPT models · weekly', scope: families(['claude-', 'gpt-']), used_percent: 70 },
+          {
+            name: 'Gemini Models · weekly',
+            scope: families(['gemini-']),
+            used_percent: 20,
+            resets_at: MONDAY,
+          },
+          { name: 'Gemini Models · 5h', scope: families(['gemini-']), used_percent: 5 },
+          { name: 'Claude and GPT models · 5h', scope: families(['claude-', 'gpt-']), used_percent: 40 },
+          { name: 'Google AI credits', scope: { kind: 'credits' }, remaining: 1200 },
+        ],
+      },
+    });
+    const [sub] = mapFuseboxOtherSubscriptions('con_1', [agy], [], NOW);
+    expect(sub?.plan).toBe('Ultra');
+    expect(sub?.watchProblem).toBeUndefined();
+    expect(sub?.windows.map((w) => [w.kind, w.label, w.usedPct])).toEqual([
+      ['five_hour', '5-hour', 5],
+      ['seven_day', '7-day', 20],
+      ['other', 'Claude & GPT 5-hour', 40],
+      ['other', 'Claude & GPT 7-day', 70],
+    ]);
+    expect(sub?.windows[1]?.resetsAt).toBe(new Date(MONDAY).toISOString());
+  });
+
+  it('says why a watch-only account’s numbers may be old, as Fusebox’s dashboard does', () => {
+    const limits = [{ id: 'gemini', name: 'Gemini', scope: { kind: 'account' }, used_percent: 25 }];
+    const watched = (watch: Record<string, unknown>) =>
+      mapFuseboxOtherSubscriptions(
+        'con_1',
+        [account({ id: 'agy.json', provider: 'antigravity', watch, quota: { limits } })],
+        [],
+        NOW,
+      )[0]?.watchProblem;
+    const at = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+    expect(watched({ state: 'ok', read_at: at(5) })).toBeUndefined();
+    expect(watched({ state: 'ok', read_at: at(25) })).toBe('stale');
+    expect(watched({ state: 'unavailable', read_at: at(1) })).toBe('no_reading');
+    expect(watched({ state: 'signed_out', read_at: at(1) })).toBe('signed_out');
+    expect(watched({ state: 'ok', read_at: at(1), revoked: true })).toBe('revoked');
+  });
+
   it('names each tool and its mark as Fusebox’s dashboard does', () => {
     expect(['claude', 'codex', 'meta', 'xai', 'antigravity'].map(fuseboxToolName)).toEqual([
       'Claude',

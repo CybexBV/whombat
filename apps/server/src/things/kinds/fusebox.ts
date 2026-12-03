@@ -26,6 +26,7 @@ import type { CatalogConnectionRow } from '../../connections/types';
 import { burrows, dispatches, type StoredGatewayFault } from '../../db/schema/index';
 import {
   type FuseboxOtherSubscription,
+  type FuseboxWatchProblem,
   fuseboxProviderMark,
   fuseboxSignedIn,
   fuseboxToolName,
@@ -629,6 +630,8 @@ interface Subscription {
   noFiveHourLimit: boolean;
   /** Fusebox only shows its quota, read by a usage collector, and never sends it a request (Antigravity). */
   watchOnly?: boolean;
+  /** Why a watch-only subscription's numbers may be old. */
+  watchProblem?: FuseboxWatchProblem;
 }
 
 /**
@@ -664,6 +667,14 @@ const takesRequests = (a: Pick<Subscription, 'watchOnly'>) => !a.watchOnly;
  */
 const WATCH_ONLY = { text: 'Watch only' } as const;
 
+/** A watch-only subscription whose numbers may be old, in Fusebox's dashboard's words. */
+const WATCH_PROBLEM: Record<FuseboxWatchProblem, { text: string; dot: 'warn' | 'bad' }> = {
+  revoked: { text: 'Collector revoked', dot: 'bad' },
+  signed_out: { text: 'agy signed out', dot: 'bad' },
+  no_reading: { text: 'No reading', dot: 'warn' },
+  stale: { text: 'Not read lately', dot: 'warn' },
+};
+
 /** The Subscriptions table's rows: each with its tool's mark for the screen, its 5 hours and week, and how it is. */
 function subscriptionRows(input: FuseboxInput, subs: readonly Subscription[]): ThingPageRow[] {
   const { snapshot, now, timeZone } = input;
@@ -682,7 +693,7 @@ function subscriptionRows(input: FuseboxInput, subs: readonly Subscription[]): T
     };
     const week = window('seven_day');
     const status: { text: string; dot?: (typeof ACCOUNT_STATUS)[keyof typeof ACCOUNT_STATUS]['dot'] } =
-      a.watchOnly ? WATCH_ONLY : ACCOUNT_STATUS[a.status];
+      a.watchProblem ? WATCH_PROBLEM[a.watchProblem] : a.watchOnly ? WATCH_ONLY : ACCOUNT_STATUS[a.status];
     const until =
       !a.watchOnly && a.until && (a.status === 'used_up' || a.status === 'rate_limited')
         ? new Date(a.until)

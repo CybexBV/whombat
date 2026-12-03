@@ -42,14 +42,6 @@ export interface Placed extends Cell, WidgetSpecLike {
   opts: Readonly<Record<string, string>>;
 }
 
-/** A page as the contract has it: a layout per shape, `last` the latest. */
-export interface PageLike {
-  id: string;
-  name: string;
-  layouts: Readonly<Record<string, readonly Placed[]>>;
-  last: string;
-}
-
 const clampInt = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
 
 /** The grid of a screen `width` × `height` logical pixels at `size`. */

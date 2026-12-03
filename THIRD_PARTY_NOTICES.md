@@ -209,6 +209,7 @@ CC0 1.0 Universal. The others:
 | Mark | From | Licence |
 |---|---|---|
 | AI gateway | Lucide `sparkles` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| Antigravity | LobeHub Icons `antigravity` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blurred colours sampled into flat pieces of its arch | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | API | Lucide `braces` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Debian | Simple Icons `debian` (<https://www.debian.org/logos>) | the Debian Open Use Logo, Copyright (c) 1999 Software in the Public Interest, Inc., and others: LGPL-3.0-or-later or, at your option, CC BY-SA 3.0 (<https://www.debian.org/logos/>) |
 | Devin | LobeHub Icons `devin` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
