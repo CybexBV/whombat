@@ -3,10 +3,12 @@
  * - Reads (`house_overview`, `house_room`, `house_device`): show the asker exactly what House shows them,
  *   resolving rooms and devices by id or name strictly within the viewer's projected view and capping every
  *   reply well below the 64 KiB session limit.
- * - Actions (`house_act`, `house_scene_run`, `house_door`): changes allowed by the asker's own House
- *   permissions run directly as their tap without an approval card (including for Ask members); visible
- *   changes beyond an Ask member's House permissions go to the owner as a card; door actions through Dusty
- *   always ask the owner on a card first.
+ * - Actions (`house_act`, `house_scene_run`, `house_door`): in a person's own chat turn (or a schedule / approval
+ *   follow-up originating from one), everyday room controls and visible scenes permitted by the asker's own House
+ *   permissions run directly as their tap without an approval card (including for Ask members). Non-everyday controls
+ *   (HA scripts/scenes, valves, sirens, buttons, settings, owner-only or door-device controls, climate mode or
+ *   out-of-limit targets), changes beyond a member's permissions, every write outside a person's own turn, and all
+ *   `house_door` calls ask the owner on an approval card first.
  */
 import { z } from 'zod';
 import { Cursor } from '../domain/common.js';
@@ -194,6 +196,7 @@ export const HouseSceneRunToolOutput = commitOutcome({
   roomName: z.string().nullable(),
   builtIn: HouseSceneBuiltIn.optional(),
   result: HouseSceneRunResult,
+  truncated: z.boolean().optional(),
 });
 export type HouseSceneRunToolOutput = z.infer<typeof HouseSceneRunToolOutput>;
 
@@ -256,7 +259,7 @@ export const HOUSE_MCP_TOOLS = {
     name: 'house_act',
     title: 'Control a house device',
     description:
-      'Control an everyday house device (lights, fans, media, blinds, climate target, everyday switches) by name or id. Changes the asker’s House permissions allow run directly as their own tap without a card; visible changes beyond an Ask member’s House permissions go to the owner on an approval card. Doors, locks and gates must use house_door.',
+      'Control a house device by name or id. In the person’s own turn, everyday room controls (lights, fans, media, everyday blinds, climate target within limits, everyday switches) allowed by the asker’s House permissions run directly as their tap without a card. Home Assistant scripts/scenes, valves, sirens, buttons, settings, owner-only or door-device controls, climate mode or out-of-limit targets, changes beyond a member’s permissions, and every change outside the person’s own turn ask the owner on an approval card first (returning pending_approval); on pending_approval, tell the asker in one short line that it waits for the owner’s yes. Doors, locks, gates, and alarms must use house_door.',
     input: HouseActToolInput,
     output: HouseActToolOutput,
     readOnly: false,
@@ -265,7 +268,7 @@ export const HOUSE_MCP_TOOLS = {
     name: 'house_scene_run',
     title: 'Run a house scene',
     description:
-      'Run a Whombat scene or a room’s built-in All off by name or id. Only scenes whose every action the asker may do are visible and runnable; runs directly as their tap without a card.',
+      'Run a Whombat scene or a room’s built-in All off by name or id. Only scenes whose every action the asker may do are visible and runnable. Runs directly as their tap without a card in the person’s own turn; outside the person’s own turn, asks the owner on an approval card first (returning pending_approval). On pending_approval, tell the asker in one short line that it waits for the owner’s yes.',
     input: HouseSceneRunToolInput,
     output: HouseSceneRunToolOutput,
     readOnly: false,
