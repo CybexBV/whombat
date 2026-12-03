@@ -42,9 +42,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { opsCommand } from '../lib/guards.ts';
-import { candidateLock } from '../ship/prune.ts';
 import { expandHome, REPO_DIR } from '../lib/paths.ts';
 import { must, type RunOptions, run } from '../lib/proc.ts';
+import { candidateLock } from '../ship/prune.ts';
 import * as cand from './candidate-plan.ts';
 import * as plan from './hermes-latest-plan.ts';
 
