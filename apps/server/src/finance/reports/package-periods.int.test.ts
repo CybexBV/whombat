@@ -193,6 +193,55 @@ describe('the period package’s periods and differences', () => {
     expect([q2.from, q2.to]).toEqual(['2027-04-01', '2027-06-30']);
   });
 
+  it('keeps the figures an explanation was given for even after Compare refreshes through agreement', async () => {
+    const seq = await createAdmin('Reeks');
+    await post(seq, '2027-01-10', sale(100_000), 'sales', 'Q1 sale');
+    // 1. Whombat has €210 VAT in 1a; accountant has €208. Owner opens Compare and explains it.
+    await setReferenceVat(seq, '2027-Q1', [{ rubric: '1a', base: 100_000, vat: 20_800 }]);
+    const first = await compare(seq, '2027-Q1');
+    const oneA = must(
+      first.find((r) => r.key === '1a'),
+      '1a',
+    );
+    expect(oneA.ours).toBe(21_000);
+    expect(
+      await owner.request('finance.differencesExplain', {
+        params: { ...B, differenceId: must(oneA.differenceId, '1a id') },
+        body: { ours: 21_000, theirs: 20_800, explanation: 'Rounding at €208' },
+      }),
+    ).toMatchObject({ t: 'result' });
+
+    // 2. Accountant changes 1a to €210 (agrees with Whombat), and Compare is opened (overwriting stored ours/theirs).
+    await setReferenceVat(seq, '2027-Q1', [{ rubric: '1a', base: 100_000, vat: 21_000 }]);
+    await compare(seq, '2027-Q1');
+
+    // 3. Accountant changes 1a again to €207; download the package BEFORE Compare refreshes again.
+    await setReferenceVat(seq, '2027-Q1', [{ rubric: '1a', base: 100_000, vat: 20_700 }]);
+    const beforeRefresh = differences(readZipEntries((await downloadPackage(seq, '2027-Q1')).bytes));
+    const row = must(
+      beforeRefresh.find((r) => r.period === '2027-Q1' && r.key === '1a'),
+      '1a before refresh',
+    );
+    expect(row.status).toBe('open');
+    expect(row.explanation).toBe('');
+    expect(row['earlier explanation']).toBe('Rounding at €208');
+    expect(row['earlier whombat']).toBe('210.00');
+    expect(row['earlier accountant']).toBe('208.00');
+    expect(row.accountant).toBe('207.00');
+
+    // 4. Even after Compare refreshes again (reopening the stored row), the earlier figures stay €210 / €208.
+    await compare(seq, '2027-Q1');
+    const afterRefresh = differences(readZipEntries((await downloadPackage(seq, '2027-Q1')).bytes));
+    const reopened = must(
+      afterRefresh.find((r) => r.period === '2027-Q1' && r.key === '1a'),
+      '1a after refresh',
+    );
+    expect(reopened.status).toBe('open');
+    expect(reopened['earlier explanation']).toBe('Rounding at €208');
+    expect(reopened['earlier whombat']).toBe('210.00');
+    expect(reopened['earlier accountant']).toBe('208.00');
+  });
+
   it('shows a period whose accountant’s figures are half imported as waiting, not its old differences', async () => {
     const half = await createAdmin('Half');
     await post(half, '2027-02-10', sale(100_000), 'sales', 'Q1 sale');

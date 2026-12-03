@@ -386,17 +386,17 @@ function differenceRows(live: LiveComparisons): DifferenceExportRow[] {
         });
         continue;
       }
-      // An explanation of figures that changed since: the figures it was for are known while the row still says
-      // explained (Compare not opened since); once Compare reopened it, only the words remain.
-      const earlierFor = d?.status === 'explained';
+      // An explanation of figures that changed since: read the figures saved with the explanation itself,
+      // never the row's current `ours`/`theirs` which Compare overwrites when amounts move or agree.
+      const hasEarlier = Boolean(d?.explanation);
       rows.push({
         ...base,
         status: 'open',
         ...none,
-        explainedAt: d?.explanation ? (d.explainedAt?.toISOString() ?? null) : null,
+        explainedAt: hasEarlier ? (d?.explainedAt?.toISOString() ?? null) : null,
         earlierExplanation: d?.explanation ?? null,
-        earlierOurs: earlierFor ? d.ours : null,
-        earlierTheirs: earlierFor ? d.theirs : null,
+        earlierOurs: hasEarlier ? (d?.explainedOurs ?? null) : null,
+        earlierTheirs: hasEarlier ? (d?.explainedTheirs ?? null) : null,
       });
     }
   }

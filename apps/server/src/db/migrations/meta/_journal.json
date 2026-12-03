@@ -554,6 +554,13 @@
       "when": 1796296949172,
       "tag": "0078_finance_quick_answers",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1796334548778,
+      "tag": "0084_finance_difference_explained_figures",
+      "breakpoints": true
     }
   ]
 }
