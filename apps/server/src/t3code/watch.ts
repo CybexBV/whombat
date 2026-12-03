@@ -85,7 +85,7 @@ import {
 import { list, rec, str } from '../things/words';
 import { readLastAnswer } from './answer';
 import { isPlanWait, stripPlanWait } from './brief';
-import { followFinishLines } from './finish';
+import { finishAtEnd, followFinishLines } from './finish';
 import { type T3Moved, t3ThreadMoved, waitsForTurn } from './follow';
 import {
   HANDOFF_RECEIPT_SHOWN_MS,
@@ -679,6 +679,8 @@ export class T3Watcher {
       watching,
       personSaid: progress.personSaid,
       plan,
+      // A plan that waits did no work yet: its finish line is checked once the work's run ended.
+      finish: plan ? null : await finishAtEnd(services, watch, progress),
     });
     const report = ordinary ? await this.#report(connection, watch, state, body, progress, update.url) : null;
     const moved = await this.#tell(watch, key, !watching.length && !plan, update, report);

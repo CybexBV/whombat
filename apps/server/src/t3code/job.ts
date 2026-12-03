@@ -96,6 +96,7 @@ async function rearm(ctx: ApplyContext, connectionId: string, threadId: string, 
       runEndedAt: null,
       // The person's own message or answer from the job is their go-ahead on a plan that waited for it.
       goAheadSince: null,
+      finish: null,
       progress: sql`case when ${t3Watches.state} = 'idle' then null else ${t3Watches.progress} end`,
       ...(wakes ? { wakes } : {}),
     })
