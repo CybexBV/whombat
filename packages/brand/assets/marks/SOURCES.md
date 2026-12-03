@@ -132,6 +132,8 @@ implies no endorsement.
 | `unraid.svg` | Unraid | Simple Icons `unraid` (<https://unraid.net>) | CC0-1.0 |
 | `uptime.svg` | Website or address | Lucide `activity` | ISC |
 | `vertex.svg` | Vertex AI | LobeHub Icons `vertexai` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT (LobeHub) |
+| `victron.svg` | Victron Energy | Lucide `battery-charging` (Victron Energy publishes no openly licensed mark; Simple Icons has none) | ISC |
+| `victron_evcs.svg` | Victron EV Charging Station | Lucide `ev-charger` (as Victron Energy’s) | ISC |
 | `voidlinux.svg` | Void Linux | Simple Icons `voidlinux` (<https://alpha.de.repo.voidlinux.org/logos/void-dark2.svg>) | CC0-1.0 |
 | `xai.svg` | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT (LobeHub) |
 | `xubuntu.svg` | Xubuntu | Simple Icons `xubuntu` (<https://commons.wikimedia.org/wiki/File:Xubuntu_Icon.svg>) | CC0-1.0 |

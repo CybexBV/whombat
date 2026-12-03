@@ -269,6 +269,8 @@ decision gets a row in the section it belongs to.
 | OPW-01…OPW-61, OPW-K01…OPW-K18, OPW-S01…OPW-S21 | A 1Password vault is kept in step with the Vault both ways; Whombat wins a clash. (`onepassword-sync.md`) |
 | VT-10…VT-13 | A Vault entry connects only to public hosts over https or to home networks the person listed. (`vault.md`) |
 | FW-01…FW-15, FW-22 | Freshdesk and Freshservice are two connections with shared code: the API key as basic auth username, pages in slots, calm checks. (`freshworks.md`) |
+| VIC-01…VIC-09, VIC-13…VIC-19 | Victron is two connections over local Modbus TCP: a GX with its devices, and an EV Charging Station alone; Victron's own register list, calm checks. (`victron.md`) |
+| VIC-10…VIC-12 | Victron writes are read back, ask first, and undo only on the same GX; never external control; relay 1 is left to the GX. (`victron.md`) |
 
 ## Automations and Feedback
 

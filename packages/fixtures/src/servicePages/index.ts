@@ -18,6 +18,7 @@ import { PS5_PAGES } from './ps5.js';
 import { SERVER_PAGES } from './servers.js';
 import { STORAGE_PAGES } from './storage.js';
 import type { FixtureServicePage } from './types.js';
+import { VICTRON_PAGES } from './victron.js';
 import { WORKSPACE_PAGES } from './workspace.js';
 
 export type { FixtureService, FixtureServiceCtx, FixtureServicePage } from './types.js';
@@ -36,6 +37,7 @@ export const GROUP_SERVICE_PAGES: readonly FixtureServicePage[] = [
   ...CUSTOM_PAGES,
   ...OWN_PAGES,
   ...PS5_PAGES,
+  ...VICTRON_PAGES,
   ...WORKSPACE_PAGES,
   ...SERVER_PAGES,
   ...ACCOUNT_PAGES,

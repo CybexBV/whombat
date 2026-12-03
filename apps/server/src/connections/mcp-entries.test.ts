@@ -30,6 +30,8 @@ describe('connections without a sign-in', () => {
     ['ps5', 'request'],
     ['custom_mcp', 'mcp'],
     ['esphome', 'socket'],
+    ['victron', 'modbus'],
+    ['victron_evcs', 'modbus'],
   ])('%s checks its own service', (id, expected) => {
     const entry = catalogEntry(id as string);
     if (!entry) throw new Error(`No catalog entry: ${id}`);

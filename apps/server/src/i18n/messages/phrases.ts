@@ -331,4 +331,337 @@ export const PHRASES = splitPairs({
   'phrase.untilChanges': ['Until it changes.', 'Tot er iets verandert.'],
   // What Whombat watches: a settings copy that keeps failing (outside-changes.md).
   'phrase.settingsCopyFailing': ['Settings copy failing', 'Kopie van instellingen mislukt'],
+
+  // An energy system's page (Victron): where the power goes and its controls.
+  'phrase.on': ['On', 'Aan'],
+  'phrase.off': ['Off', 'Uit'],
+  'phrase.turnOn': ['Turn on', 'Aanzetten'],
+  'phrase.turnOff': ['Turn off', 'Uitzetten'],
+  'phrase.now': ['Now', 'Nu'],
+  'phrase.controls': ['Controls', 'Bediening'],
+  'phrase.mode': ['Mode', 'Modus'],
+  'phrase.power': ['Power', 'Vermogen'],
+  'phrase.powerNow': ['Power now', 'Vermogen nu'],
+  'phrase.battery': ['Battery', 'Accu'],
+  'phrase.batteryCharge': ['Battery charge', 'Acculading'],
+  'phrase.solar': ['Solar', 'Zonne-energie'],
+  'phrase.house': ['House', 'Huis'],
+  'phrase.grid': ['Grid', 'Stroomnet'],
+  'phrase.generator': ['Generator', 'Aggregaat'],
+  'phrase.resting': ['Resting', 'In rust'],
+  'phrase.answering': ['Answering', 'Reageert'],
+  'phrase.chargingAt': ['Charging · {value}', 'Laden · {value}'],
+  'phrase.dischargingAt': ['Discharging · {value}', 'Ontladen · {value}'],
+  'phrase.fromTheGrid': ['From the grid', 'Van het net'],
+  'phrase.fedIntoTheGrid': ['Fed into the grid', 'Teruggeleverd aan het net'],
+  'phrase.nothingInOrOut': ['Nothing in or out', 'Niets erin of eruit'],
+  'phrase.acInputLimit': ['AC input limit', 'Limiet AC-ingang'],
+  'phrase.acInputNLimit': ['AC input {n} limit', 'Limiet AC-ingang {n}'],
+  'phrase.changeAcInputLimit': ['Change the AC input limit?', 'Limiet van de AC-ingang veranderen?'],
+  'phrase.changeAcInputNLimit': ['Change the AC input {n} limit?', 'Limiet van AC-ingang {n} veranderen?'],
+  'phrase.changeIt': ['Change it', 'Veranderen'],
+  'phrase.changeInverterPowerLimit': [
+    'Change the inverter power limit?',
+    'Limiet omvormervermogen veranderen?',
+  ],
+  'phrase.changeFeedInLimit': ['Change the feed-in limit?', 'Limiet teruglevering veranderen?'],
+  'phrase.essMode': ['ESS mode', 'ESS-modus'],
+  'phrase.essLimits': ['ESS limits', 'ESS-limieten'],
+  'phrase.lowestBatteryCharge': ['Lowest battery charge', 'Laagste acculading'],
+  'phrase.gridSetpoint': ['Grid setpoint', 'Instelpunt stroomnet'],
+  'phrase.chargeCurrentLimit': ['Charge current limit', 'Limiet laadstroom'],
+  'phrase.dvccChargeCurrentLimit': ['DVCC charge current limit', 'DVCC-limiet laadstroom'],
+  'phrase.inverterPowerLimit': ['Inverter power limit', 'Limiet omvormervermogen'],
+  'phrase.feedInLimit': ['Feed-in limit', 'Limiet teruglevering'],
+  'phrase.feedInDc': ['Feed in excess DC solar', 'Overschot DC-zon terugleveren'],
+  'phrase.feedInAc': ['Feed in excess AC solar', 'Overschot AC-zon terugleveren'],
+  'phrase.setALimit': ['Set a limit', 'Limiet instellen'],
+  'phrase.setTheLimit': ['Set the limit', 'Limiet instellen'],
+  'phrase.removeLimit': ['Remove limit', 'Limiet weghalen'],
+  'phrase.chargerOnly': ['Charger only', 'Alleen laden'],
+  'phrase.inverterOnly': ['Inverter only', 'Alleen omvormen'],
+  'phrase.relays': ['Relays', 'Relais'],
+  'phrase.autostart': ['Autostart', 'Automatisch starten'],
+  'phrase.startedByHand': ['Started by hand', 'Met de hand gestart'],
+  'phrase.charging': ['Charging', 'Laden'],
+  'phrase.chargingNow': ['Charging now', 'Nu aan het laden'],
+  'phrase.chargingMode': ['Charging mode', 'Laadmodus'],
+  'phrase.chargingCurrent': ['Charging current', 'Laadstroom'],
+  'phrase.startByItself': ['Start by itself', 'Vanzelf starten'],
+  'phrase.manual': ['Manual', 'Handmatig'],
+  'phrase.auto': ['Auto', 'Automatisch'],
+  'phrase.scheduled': ['Scheduled', 'Volgens schema'],
+  'phrase.thisSession': ['This session', 'Deze sessie'],
+  'phrase.inTotal': ['In total', 'In totaal'],
+  'phrase.gxNotAnswering': ['The GX isn’t answering', 'De GX reageert niet'],
+  'phrase.stationNotAnswering': ['The charging station isn’t answering', 'Het laadstation reageert niet'],
+  'phrase.stationReports': ['The charging station reports: {what}', 'Het laadstation meldt: {what}'],
+  'phrase.stationFaultDetail': [
+    'It stopped charging because of a fault. Check the cable and the car, and call an installer if it stays.',
+    'Het is gestopt met laden door een storing. Controleer de kabel en de auto, en bel een installateur als het zo blijft.',
+  ],
+  'phrase.stationWeldedDetail': [
+    'Its power contacts may be stuck closed, so it may not have stopped and its cable may still carry power. Don’t use it and call your installer.',
+    'De stroomcontacten zitten misschien vast, dus misschien is hij niet gestopt en staat er nog stroom op de kabel. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.victronWeldedVerdict': [
+    '{device} reports welded contacts. Don’t use it and call your installer.',
+    '{device} meldt vastgelaste contacten. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.victronWeldedDetail': [
+    '{device} reports welded contacts: they may be stuck closed, so its cable may still carry power. Don’t use it and call your installer.',
+    '{device} meldt vastgelaste contacten: die zitten misschien vast, dus er kan nog stroom op de kabel staan. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.victronAlarmVerdict': ['{device} raises an alarm: {what}.', '{device} geeft een alarm: {what}.'],
+  'phrase.victronSystemFault': [
+    'Your Victron system reports a fault: VE.Bus fault condition.',
+    'Je Victron-systeem meldt een storing: VE.Bus-storing.',
+  ],
+  'phrase.victronWelded': [
+    'It reports welded contacts, so Whombat leaves it alone. Don’t use it and call your installer.',
+    'Hij meldt vastgelaste contacten, dus Whombat laat hem met rust. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.victronEarth': [
+    'It reports an earth fault, so Whombat leaves it alone. Don’t use it and call your installer.',
+    'Hij meldt een aardfout, dus Whombat laat hem met rust. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.victronLockEarth': ['Earth fault: call your installer', 'Aardfout: bel je installateur'],
+  'phrase.victronEarthVerdict': [
+    '{device} reports an earth fault. Don’t use it and call your installer.',
+    '{device} meldt een aardfout. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.victronEarthDetail': [
+    '{device} reports an earth fault: its earth connection failed or current is leaking away, which can make it unsafe to touch. Don’t use it and call your installer.',
+    '{device} meldt een aardfout: de aarding faalt of er lekt stroom weg, waardoor hij onveilig kan zijn om aan te raken. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.stationEarthDetail': [
+    'It found a fault in its earth connection or current leaking away, which can make it unsafe to touch. Don’t use it and call your installer.',
+    'Hij vond een fout in de aarding of een lekstroom, waardoor hij onveilig kan zijn om aan te raken. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.stationEarthVerdict': [
+    'The charging station reports an earth fault. Don’t use it and call your installer.',
+    'Het laadstation meldt een aardfout. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.victronLockWelded': [
+    'Welded contacts: call your installer',
+    'Vastgelaste contacten: bel je installateur',
+  ],
+  'phrase.victronLockUntold': ['Look again in a moment', 'Kijk zo nog eens'],
+  'phrase.victronLockManual': ['Only in Manual mode', 'Alleen in handmatige modus'],
+  'phrase.victronEvRelayed': [
+    'The GX passes it on to the EV charger and can’t say yet whether the charger took it. Look again in a moment.',
+    'De GX geeft het door aan de laadpaal en kan nog niet zeggen of de laadpaal het overnam. Kijk zo nog eens.',
+  ],
+  'phrase.victronDess': [
+    'Dynamic ESS sets this itself while it runs. Turn Dynamic ESS off to set it by hand.',
+    'Dynamic ESS stelt dit zelf in zolang het draait. Zet Dynamic ESS uit om het zelf in te stellen.',
+  ],
+  'phrase.victronLockDess': ['Set by Dynamic ESS', 'Ingesteld door Dynamic ESS'],
+  'phrase.victronDessUnread': [
+    'Whombat couldn’t read whether Dynamic ESS runs just now, so it left this alone. Try again in a moment.',
+    'Whombat kon net niet lezen of Dynamic ESS draait, dus liet het dit met rust. Probeer het zo nog eens.',
+  ],
+  'phrase.victronOverride': [
+    'Something else on this system sets the grid target now, so the setpoint here does nothing. Whombat leaves it alone.',
+    'Iets anders op dit systeem stelt nu het doel voor het net in, dus het setpoint hier doet niets. Whombat laat het met rust.',
+  ],
+  'phrase.victronLockOverride': ['Set by another controller', 'Ingesteld door een andere regeling'],
+  'phrase.victronPassthrough': ['Passthrough (0 A)', 'Doorgeven (0 A)'],
+  'phrase.victronNotePassthrough': [
+    'At 0 A it stops charging and passes the supply straight through: what it powers then draws from the supply without a limit, which can trip its breaker.',
+    'Bij 0 A stopt hij met laden en geeft hij de aansluiting door: wat erop draait, trekt dan zonder limiet stroom en kan de zekering laten springen.',
+  ],
+  'phrase.victronGridSustain': [
+    'The system holds the battery up now (Sustain), so it may draw from the grid until that ends, whatever this is set to.',
+    'Het systeem houdt de accu nu op peil (Sustain), dus het kan stroom van het net nemen tot dat voorbij is, wat hier ook staat.',
+  ],
+  'phrase.victronGridRecharge': [
+    'The system is recharging the battery now, so it draws from the grid until that ends, whatever this is set to.',
+    'Het systeem laadt de accu nu bij, dus het neemt stroom van het net tot dat voorbij is, wat hier ook staat.',
+  ],
+  'phrase.victronGridScheduled': [
+    'A scheduled charge window is on now, so the schedule may keep using the grid until the window ends, whatever this is set to.',
+    'Er loopt nu een gepland laadvenster, dus het schema kan het net blijven gebruiken tot het venster voorbij is, wat hier ook staat.',
+  ],
+  'phrase.victronLimitStarts': ['Whombat starts the limit there.', 'Whombat begint de limiet daar.'],
+  'phrase.victronLimitChange': ['Change it after with − and +.', 'Pas hem daarna aan met − en +.'],
+  'phrase.victronNoteFeedInDc': [
+    'With it on, DVCC’s charge current limit no longer holds the solar chargers, even when nothing is fed in.',
+    'Als het aanstaat, geldt de DVCC-limiet voor laadstroom niet meer voor de zonneladers, ook als er niets wordt teruggeleverd.',
+  ],
+  'phrase.victronNoteFeedIn': [
+    'It’s a target, not a hard cap: AC solar inverters keep to it only when the GX controls them, and it can go over briefly, as when a big load switches off.',
+    'Het is een doel, geen harde grens: zonne-omvormers aan de AC-kant houden zich er alleen aan als de GX ze aanstuurt, en het kan er even overheen gaan, zoals wanneer een groot apparaat uitgaat.',
+  ],
+  'phrase.victronNoteInverterLimit': [
+    'It works only while the grid is connected: in a power cut, what the inverter powers takes all it needs from the battery, whatever this is set to.',
+    'Het werkt alleen zolang het net is aangesloten: bij een stroomstoring neemt wat de omvormer van stroom voorziet alles wat het nodig heeft uit de accu, wat hier ook staat.',
+  ],
+  'phrase.victronNoteDvcc': [
+    'It works only while DVCC is on, for the chargers it controls, never the solar chargers while ESS may feed DC solar to the grid, even if it feeds none.',
+    'Het werkt alleen zolang DVCC aanstaat, voor de laders die het regelt, nooit voor de zonneladers zolang ESS DC-zonnestroom aan het net mag leveren, ook als het niets levert.',
+  ],
+  'phrase.changeDvccLimit': ['Change the DVCC charge current limit?', 'DVCC-limiet laadstroom veranderen?'],
+  'phrase.victronOverrideUnread': [
+    'Whombat couldn’t read whether something else sets the grid target just now, so it left the setpoint alone. Try again in a moment.',
+    'Whombat kon net niet lezen of iets anders het doel voor het net instelt, dus liet het het setpoint met rust. Probeer het zo nog eens.',
+  ],
+  'phrase.victronNoteDcdcOff': [
+    'It stops charging, and if it runs as a power supply, whatever it powers loses power until you turn it on again.',
+    'Hij stopt met laden, en als hij als voeding werkt, zit alles wat hij van stroom voorziet zonder stroom tot je hem weer aanzet.',
+  ],
+  'phrase.victronWentBack': [
+    'It switched straight back by itself: something switches it on its own (a rule for temperature, tank level or an alarm, for example). Check what the relay is set to do before changing it.',
+    'Hij schakelde meteen vanzelf terug: iets schakelt hem zelf (bijvoorbeeld een regel voor temperatuur, tankniveau of een alarm). Kijk eerst waarvoor het relais is ingesteld voordat je het verandert.',
+  ],
+  'phrase.victronChargerManual': [
+    'The charger sets its own current outside Manual mode: switch it to Manual to change the current.',
+    'Buiten de handmatige modus kiest de lader zelf de stroom: zet hem op handmatig om de stroom te veranderen.',
+  ],
+  'phrase.stationManual': [
+    'The station sets its own current outside Manual mode: switch it to Manual to change the current.',
+    'Buiten de handmatige modus kiest het laadstation zelf de stroom: zet het op handmatig om de stroom te veranderen.',
+  ],
+  'phrase.stationManualTile': [
+    '{current} A · Only in Manual mode',
+    '{current} A · Alleen in handmatige modus',
+  ],
+  'phrase.victronUntold': [
+    'Whombat couldn’t tell just now which device this is, so it leaves it alone. Look again in a moment.',
+    'Whombat kon net niet zien welk apparaat dit is, dus het laat het met rust. Kijk zo nog eens.',
+  ],
+  'phrase.stationUntoldTile': ['{state} · Look again in a moment', '{state} · Kijk zo nog eens'],
+  'phrase.stationWeldedTile': [
+    '{state} · Welded contacts: call your installer',
+    '{state} · Vastgelaste contacten: bel je installateur',
+  ],
+  'phrase.stationWeldedVerdict': [
+    'The charging station reports welded contacts. Don’t use it and call your installer.',
+    'Het laadstation meldt vastgelaste contacten. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.stationFaultVerdict': [
+    'The charging station reports a fault: {what}.',
+    'Het laadstation meldt een storing: {what}.',
+  ],
+  'phrase.lowestCurrentUnknown': [
+    '{current} A · Lowest current not known',
+    '{current} A · Laagste stroom onbekend',
+  ],
+  'phrase.evGroundFault': ['Ground fault', 'Aardfout'],
+  'phrase.evWeldedContacts': ['Welded contacts', 'Vastgelaste contacten'],
+  'phrase.evPilotShorted': ['Control pilot shorted', 'Kortsluiting in de control pilot'],
+  'phrase.evEarthLeakage': ['Earth leakage', 'Aardlek'],
+  'phrase.undervoltage': ['Undervoltage', 'Onderspanning'],
+  'phrase.overvoltage': ['Overvoltage', 'Overspanning'],
+  'phrase.tooHot': ['Too hot', 'Te warm'],
+  'phrase.gxAlarmOn': [
+    'The GX raises an alarm on {name}. Whombat can read its values and tell you what to do.',
+    'De GX geeft een alarm voor {name}. Whombat kan de waarden lezen en je vertellen wat je moet doen.',
+  ],
+  'phrase.gxDeviceWarns': [
+    '{name} warns about it. Nothing has stopped yet.',
+    '{name} waarschuwt ervoor. Er is nog niets gestopt.',
+  ],
+  'phrase.gxDeviceGone': [
+    'The GX knew it, but it doesn’t answer any more. Check its cable and that it has power. Took it away? Ask your assistant to look for devices again.',
+    'De GX kende het, maar het reageert niet meer. Controleer de kabel en of het stroom heeft. Weggehaald? Vraag je assistent om opnieuw naar apparaten te zoeken.',
+  ],
+  // Why a Victron control can't be changed now.
+  'phrase.victronRelayOne': [
+    'Relay 1 can start a generator, run a pump or give an alarm, and the GX doesn’t say which it does here, so Whombat leaves it to the GX.',
+    'Relais 1 kan een aggregaat starten, een pomp laten lopen of alarm geven, en de GX zegt niet wat het hier doet, dus Whombat laat het aan de GX over.',
+  ],
+  'phrase.victronGeneratorRemoteOff': [
+    'Remote start is off on the generator, so the GX can’t start it. It may be off on purpose, for service: check why before turning it on.',
+    'Starten op afstand staat uit op het aggregaat, dus de GX kan het niet starten. Dat kan expres zijn, voor onderhoud: kijk eerst waarom voordat je het aanzet.',
+  ],
+  'phrase.victronGeneratorUnsaid': [
+    'The generator didn’t say just now whether it can start, so Whombat didn’t ask it to. Try again in a moment.',
+    'Het aggregaat zei net niet of het kan starten, dus Whombat heeft het niet gevraagd. Probeer het zo nog eens.',
+  ],
+  'phrase.victronGeneratorFault': [
+    'The generator reports a problem, so Whombat doesn’t ask it to start: check the generator first.',
+    'Het aggregaat meldt een probleem, dus Whombat vraagt het niet om te starten: kijk eerst naar het aggregaat.',
+  ],
+  'phrase.victronEssUnknown': [
+    'Whombat couldn’t read an ESS mode it knows just now, so it leaves ESS alone.',
+    'Whombat kon net geen ESS-modus lezen die het kent, dus laat het ESS met rust.',
+  ],
+  'phrase.victronNodeRed': ['Node-RED runs Dynamic ESS here.', 'Node-RED regelt Dynamic ESS hier.'],
+  'phrase.aboutWhat': ['About {what}', 'Ongeveer {what}'],
+  // Why a Victron control can't be changed now, in the tile's few words (the panel's hint says why).
+  'phrase.victronLockExternal': ['Set by external control', 'Ingesteld door externe besturing'],
+  'phrase.victronLockNodeRed': ['Run by Node-RED', 'Geregeld door Node-RED'],
+  'phrase.victronLockRelayOne': ['Left to the GX', 'Aan de GX overgelaten'],
+  'phrase.victronLockRemoteOff': ['Remote start is off', 'Starten op afstand staat uit'],
+  'phrase.victronLockGeneratorFault': ['Check the generator', 'Kijk naar het aggregaat'],
+  'phrase.victronLockNoInput': ['No input in use', 'Geen ingang in gebruik'],
+  'phrase.victronLockFirmware': ['Needs newer GX firmware', 'Nieuwere GX-firmware nodig'],
+  'phrase.victronLockLeft': ['Left alone for now', 'Voorlopig met rust gelaten'],
+  // What a Victron change does, said before it.
+  'phrase.victronNoteInverterOff': [
+    'Everything the inverter powers loses power until you switch it back on.',
+    'Alles wat de omvormer van stroom voorziet, zit zonder stroom tot je hem weer aanzet.',
+  ],
+  'phrase.victronNoteChargerOnly': [
+    'The battery stops backing up what the inverter powers: it keeps power only while the inverter takes in the grid or generator, so if it runs on the battery now, it loses power right away.',
+    'De accu vangt niet meer op wat de omvormer van stroom voorziet: dat houdt alleen stroom zolang de omvormer het net of het aggregaat binnenkrijgt, dus als het nu op de accu draait, valt de stroom meteen uit.',
+  ],
+  'phrase.victronEvStopping': [
+    'It may draw power for a few more seconds while it stops.',
+    'Hij kan nog een paar seconden stroom trekken terwijl hij stopt.',
+  ],
+  'phrase.victronGeneratorNoRun': [
+    'There was no manual run to end. The GX may still run the generator by its own start conditions.',
+    'Er liep geen handmatige run om te stoppen. De GX kan het aggregaat nog laten draaien op zijn eigen startvoorwaarden.',
+  ],
+  'phrase.victronNoteStandby': [
+    'The battery stops giving and taking power until you turn it on again, so everything it powers, the inverter too, can lose power.',
+    'De accu geeft en neemt geen stroom meer tot je hem weer aanzet, dus alles wat hij van stroom voorziet, ook de omvormer, kan zonder stroom komen te zitten.',
+  ],
+  'phrase.victronNoteOff': ['It stops until you turn it on again.', 'Hij stopt tot je hem weer aanzet.'],
+  'phrase.victronNoteBothInputs': [
+    'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.',
+    'Op een Quattro waarvan beide AC-ingangen hun limiet van de GX krijgen, geldt dit voor allebei: zorg dat elke aansluiting dat aankan.',
+  ],
+  'phrase.victronNoteRelay': [
+    'Whatever is wired to that relay switches with it.',
+    'Wat op dat relais is aangesloten, schakelt mee.',
+  ],
+  'phrase.victronNoteGenerator': [
+    'It keeps running until you stop it, even once the battery is full again: the GX doesn’t end a manual run by itself.',
+    'Hij blijft draaien tot je hem stopt, ook als de accu weer vol is: de GX stopt een handmatige start niet zelf.',
+  ],
+  'phrase.victronNoteEco': [
+    'In Eco the inverter switches its output off while little is drawn, so something small it powers may lose power.',
+    'In Eco zet de omvormer zijn uitgang uit zolang er weinig wordt gevraagd, dus iets kleins dat hij van stroom voorziet kan zonder stroom komen te zitten.',
+  ],
+  'phrase.victronNoteAutostart': [
+    'The generator may start right away when one of its start conditions is already met.',
+    'Het aggregaat kan meteen starten als een van zijn startvoorwaarden al geldt.',
+  ],
+  'phrase.victronNoteAutostartOff': [
+    'If the GX started the generator itself, it may stop it, and it won’t start it by itself again, even when the battery runs low.',
+    'Als de GX het aggregaat zelf startte, kan hij het stoppen, en hij start het niet meer vanzelf, ook niet als de accu bijna leeg is.',
+  ],
+  'phrase.victronNoteInverterOnly': [
+    'It stops using the grid or generator: everything it powers runs on the battery alone, and a load bigger than the inverter can take cuts the power.',
+    'Hij gebruikt het net of het aggregaat niet meer: alles wat hij van stroom voorziet draait alleen op de accu, en bij meer belasting dan de omvormer aankan valt de stroom uit.',
+  ],
+  'phrase.victronNoteMinSoc': [
+    'The battery keeps this much charge for when the grid fails.',
+    'De accu houdt zoveel lading vast voor als het net uitvalt.',
+  ],
+  'phrase.victronNoInput': [
+    'No AC input is in use now: Whombat changes only the limit of the input in use.',
+    'Er is nu geen AC-ingang in gebruik: Whombat wijzigt alleen de limiet van de ingang die in gebruik is.',
+  ],
+  'phrase.victronCoarse': [
+    'This GX’s firmware can’t say over Modbus whether this limit is off or 0: update the GX to change it from Whombat.',
+    'De firmware van deze GX kan via Modbus niet zeggen of deze limiet uit staat of op 0: werk de GX bij om hem vanuit Whombat te wijzigen.',
+  ],
+  'phrase.victronExternal': [
+    'This system is under external control (ESS mode 3): something else sets its ESS, so Whombat leaves it alone.',
+    'Dit systeem staat onder externe besturing (ESS-modus 3): iets anders stelt de ESS in, dus Whombat laat die met rust.',
+  ],
 });

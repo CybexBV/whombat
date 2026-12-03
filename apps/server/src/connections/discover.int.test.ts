@@ -477,7 +477,13 @@ describe('connections.discover (CS-14)', () => {
         serverIds: [],
       },
     ]);
-    expect(heatPump.requests.map((r) => r.fc)).toEqual([3, 0x2b]);
+    // Reads only: register 0, whether it is a Victron charging station (unit 1) or GX (unit 100), then who it is.
+    expect(heatPump.requests.map((r) => [r.fc, r.unitId, r.address])).toEqual([
+      [3, 1, 0],
+      [3, 1, 5000],
+      [3, 100, 800],
+      [0x2b, 1, expect.any(Number)],
+    ]);
     expect(hits.pve).toBeGreaterThan(idle.pve);
     // Never this Whombat itself, never the container engine's bridge, nothing outside the network.
     expect(dialled.has('192.168.77.5')).toBe(false);

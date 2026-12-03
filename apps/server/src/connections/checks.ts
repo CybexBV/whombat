@@ -28,6 +28,7 @@ import type { Services } from '../services';
 import { bindDriver } from '../trackers/drivers';
 import { OnePasswordError } from '../vault/onepassword/pool';
 import { onePasswordSyncFor } from '../vault/onepassword/sync';
+import { modbusCheck } from '../victron/check';
 import { connectionCertificate, connectionFetch, jsonOf, outboundText, pinOf } from './http';
 import { parseWwwAuthenticate } from './oauth';
 import {
@@ -223,7 +224,7 @@ async function mcpCheck(
 export function checkKindFor(
   entry: CatalogEntry,
   kind: SignInKind,
-): 'request' | 'mcp' | 'reach' | 'socket' | 'driver' | 'mac' | 'onepassword' | 'uptime' | null {
+): 'request' | 'mcp' | 'reach' | 'socket' | 'driver' | 'mac' | 'onepassword' | 'uptime' | 'modbus' | null {
   if (socketCheckOf(entry)) return 'socket';
   if (kind === 'mcp_oauth' || (kind === 'none' && connectionTransport(entry, kind) === 'mcp')) return 'mcp';
   return entry.check?.kind ?? null;
@@ -257,6 +258,8 @@ export async function runCatalogCheck(services: Services, input: RunCheckInput):
   if (kind === 'uptime') return runUptimeConnectionCheck(services, input);
   // 1Password signs in only through its own SDK, in the sync's worker process: nothing is sent to its base URL.
   if (kind === 'onepassword') return runOnePasswordCheck(services, input);
+  // A device on the local network that speaks Modbus TCP (Victron): one read, no sign-in.
+  if (kind === 'modbus') return runModbusCheck(services, input);
   // A secret of another shape may have its own request (SG-12: Mollie's access tokens); a password never does.
   const secret = credential.secret !== undefined && !credential.session ? credential.secret : undefined;
   const check = secret !== undefined ? catalogCheckFor(entry, secret) : entry.check;
@@ -459,6 +462,25 @@ async function signInForCheck(
       outcome: (await certificateFailure(services, input, err)) ?? failed(null, false, outboundText(err)),
     };
   }
+}
+
+/** A Modbus TCP device's check (Victron): who answers, in the check line when it says. */
+async function runModbusCheck(services: Services, input: RunCheckInput): Promise<CheckOutcome> {
+  const result = await modbusCheck(
+    services,
+    input.entry.id,
+    input.baseUrl,
+    input.connectionId ? 'call' : 'save',
+  );
+  if (!result.ok) return failed(null, false, result.message);
+  return {
+    ok: true,
+    refused: false,
+    status: null,
+    message: null,
+    json: result.json,
+    checks: [{ id: 'credential', state: 'ok', message: result.line }],
+  };
 }
 
 /** The socket check (CM-13, CM-17): the version in the check line, the entry's words when there is no socket. */

@@ -285,6 +285,8 @@ export const CONNECTION_TOOL_HANDLERS: {
     }
     const missing = missingArgsText(tool, args);
     if (missing) return failed('invalid_arguments', missing);
+    const refused = callWordsFor(c.row.catalogId)?.refuses?.(tool.name, args);
+    if (refused) return failed('invalid_arguments', `${refused} Nothing ran and nobody was asked.`);
     // The agent settles a thread it handed work to once the job is finished; settling one still at work would stop it.
     if (c.row.catalogId === 't3code' && tool.name === 't3_thread_organize') {
       const wait = await settleRefusal(services, c.row, args);

@@ -59,6 +59,7 @@ import { loadConversationRow } from '../read/conversations';
 import { loadGrants, loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { VaultCallError, VaultEchoError } from '../vault/net';
+import { VictronError, withModbus } from '../victron/session';
 import { adapterFor, callReaches, callWordsFor } from './adapters/index';
 import { heldChanged, NOWHERE, signingOnlyAs } from './bound-targets';
 import { connectionCallAccess, coversReads } from './call-access';
@@ -71,7 +72,7 @@ import {
   changedWhileAskedText,
 } from './call-target';
 import { isCallableEntry } from './callable';
-import { type PreparedChange, prepareConnectionChange } from './changes';
+import { answeredChange, type PreparedChange, prepareConnectionChange } from './changes';
 import { keyTierOf } from './context';
 import { type CallOutcome, finishConnectionTool, toolCalledFields } from './events';
 import {
@@ -337,6 +338,8 @@ export const callConnectionTool = defineCommand({
       conversationId: conversation?.id ?? null,
       approval: {
         cardText: `I need your yes before I ${what}.${after}`,
+        // Said where the person approves too (the approval's own page, a notification), not only in the chat.
+        ...(note ? { whatHappens: [note] } : {}),
         explainer: plan.sensitive
           ? plan.server
             ? `${plan.row.label} asks you before this on ${plan.server.name}. If you approve, it runs once.`
@@ -454,6 +457,15 @@ export function failureOf(err: unknown): { reason: CallFailure; message: string;
     return { reason: 'timeout', message: err.message, outcome: 'timeout' };
   if (err instanceof ConnectionArgumentError)
     return { reason: 'invalid_arguments', message: err.message, outcome: 'refused' };
+  // A Victron device's answer in our words (docs/decisions/victron.md).
+  if (err instanceof VictronError)
+    return err.reason === 'destination'
+      ? { reason: 'destination_refused', message: err.message, outcome: 'refused' }
+      : {
+          reason: err.reason === 'unreachable' || err.reason === 'timeout' ? 'unreachable' : 'service_error',
+          message: err.message,
+          outcome: err.reason === 'readonly' || err.reason === 'refused' ? 'refused' : 'failed',
+        };
   if (err instanceof ConnectionAuthError)
     return {
       reason: 'needs_reauth',
@@ -651,8 +663,8 @@ export async function executeConnectionCall(
           output: await runTool(services, row, entry, tool, call.args, { ...call, others: kept }),
         };
       });
-      prepared = value.change;
       const output = value.output;
+      prepared = answeredChange(value.change, output, callTarget(row));
       // A write's HTTP response confirms completion only in the 2xx range, including for typed adapters.
       const status = output.httpStatus;
       if (
@@ -848,6 +860,12 @@ async function runTool(
           }),
         datagram: (port, payload) => connectionDatagram(services, row, port, payload, { target }),
         line: (port, command, idempotent) => connectionLine(services, row, port, command, idempotent, target),
+        modbus: {
+          services,
+          connectionId: row.id,
+          session: (writes, work, options) =>
+            withModbus(services, row, { target, effect: 'connections.modbus', writes, ...options }, work),
+        },
         // A callable builtin acts as the agent (the Servers tools, one-whombat-servers.md ONE-DH14).
         ...(call
           ? {

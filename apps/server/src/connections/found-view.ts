@@ -5,7 +5,7 @@
  */
 import { CATALOG, catalogEntry, FOUND_SERVER_ID, FOUND_SERVER_TAGLINE, foundServerName } from '@whombat/core';
 import { DEVICE_CATALOG_ID } from '../devices/store';
-import { addressKey, type Found } from './discover';
+import { addressKey, type Found, MODBUS_FOUND_IDS } from './discover';
 
 /**
  * Home Assistant and the machines that hold the rest first (DF-03, DF-S03): the hypervisors and storage boxes, then
@@ -69,7 +69,7 @@ export function foundAddress(
   all: readonly Pick<Found, 'catalogId' | 'host' | 'port'>[],
 ): string {
   const own =
-    f.catalogId === DEVICE_CATALOG_ID
+    f.catalogId === DEVICE_CATALOG_ID || MODBUS_FOUND_IDS.has(f.catalogId)
       ? f.port === 502
       : f.catalogId === FOUND_SERVER_ID
         ? f.port === 22

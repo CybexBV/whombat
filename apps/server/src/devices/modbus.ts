@@ -79,6 +79,12 @@ function checkRange(address: number, quantity: number, max: number): void {
     throw new ModbusError('invalid', 'The values run past the last Modbus address.');
 }
 
+function checkUnit(unitId: number): number {
+  if (!Number.isInteger(unitId) || unitId < 0 || unitId > 255)
+    throw new ModbusError('invalid', 'A unit id is 0–255.');
+  return unitId;
+}
+
 function checkWord(value: number): void {
   if (!Number.isInteger(value) || value < 0 || value > 0xffff)
     throw new ModbusError('invalid', `${value} doesn’t fit in a register (0–65535).`);
@@ -156,6 +162,33 @@ export class ModbusTcpClient {
   async read(table: 'coil' | 'discrete', address: number, quantity: number): Promise<boolean[]>;
   async read(table: ModbusTable, address: number, quantity: number): Promise<number[] | boolean[]>;
   async read(table: ModbusTable, address: number, quantity: number): Promise<number[] | boolean[]> {
+    return this.readOn(this.unitId, table, address, quantity);
+  }
+
+  /**
+   * Holding registers of another unit on the same connection: a gateway answers for many devices behind it (a Victron GX
+   * gives each its own unit id), and one connection serves them all, one request at a time.
+   */
+  async readHoldingRegistersOf(unitId: number, address: number, quantity: number): Promise<number[]> {
+    return (await this.readOn(checkUnit(unitId), 'holding', address, quantity)) as number[];
+  }
+
+  /** FC6 to another unit on the same connection. */
+  async writeSingleRegisterOf(unitId: number, address: number, value: number): Promise<void> {
+    return this.writeRegisterOn(checkUnit(unitId), address, value);
+  }
+
+  /** FC16 to another unit on the same connection. */
+  async writeMultipleRegistersOf(unitId: number, address: number, values: readonly number[]): Promise<void> {
+    return this.writeRegistersOn(checkUnit(unitId), address, values);
+  }
+
+  private async readOn(
+    unitId: number,
+    table: ModbusTable,
+    address: number,
+    quantity: number,
+  ): Promise<number[] | boolean[]> {
     const bits = table === 'coil' || table === 'discrete';
     checkRange(address, quantity, bits ? MODBUS_LIMITS.readBits : MODBUS_LIMITS.readRegisters);
     const fc = READ_FC[table];
@@ -163,7 +196,7 @@ export class ModbusTcpClient {
     req[0] = fc;
     req.writeUInt16BE(address, 1);
     req.writeUInt16BE(quantity, 3);
-    const pdu = await this.request(req);
+    const pdu = await this.request(req, unitId);
     const byteCount = pdu[1] ?? 0;
     const data = pdu.subarray(2);
     const expected = bits ? Math.ceil(quantity / 8) : quantity * 2;
@@ -204,14 +237,18 @@ export class ModbusTcpClient {
   }
 
   /** FC6. */
-  async writeSingleRegister(address: number, value: number): Promise<void> {
+  writeSingleRegister(address: number, value: number): Promise<void> {
+    return this.writeRegisterOn(this.unitId, address, value);
+  }
+
+  private async writeRegisterOn(unitId: number, address: number, value: number): Promise<void> {
     checkRange(address, 1, 1);
     checkWord(value);
     const req = Buffer.alloc(5);
     req[0] = 6;
     req.writeUInt16BE(address, 1);
     req.writeUInt16BE(value, 3);
-    const pdu = await this.request(req);
+    const pdu = await this.request(req, unitId);
     if (!pdu.subarray(0, 5).equals(req))
       throw new ModbusError('protocol', 'The device didn’t confirm the write.');
   }
@@ -232,7 +269,11 @@ export class ModbusTcpClient {
   }
 
   /** FC16. */
-  async writeMultipleRegisters(address: number, values: readonly number[]): Promise<void> {
+  writeMultipleRegisters(address: number, values: readonly number[]): Promise<void> {
+    return this.writeRegistersOn(this.unitId, address, values);
+  }
+
+  private async writeRegistersOn(unitId: number, address: number, values: readonly number[]): Promise<void> {
     checkRange(address, values.length, MODBUS_LIMITS.writeRegisters);
     for (const v of values) checkWord(v);
     const req = Buffer.alloc(6 + values.length * 2);
@@ -243,7 +284,7 @@ export class ModbusTcpClient {
     values.forEach((v, i) => {
       req.writeUInt16BE(v, 6 + i * 2);
     });
-    const pdu = await this.request(req);
+    const pdu = await this.request(req, unitId);
     if (!pdu.subarray(0, 5).equals(req.subarray(0, 5)))
       throw new ModbusError('protocol', 'The device didn’t confirm the write.');
   }
@@ -283,13 +324,13 @@ export class ModbusTcpClient {
   }
 
   /** Sends one PDU and waits for its answer (requests queue: one in flight). */
-  private request(pdu: Buffer): Promise<Buffer> {
-    const run = this.queue.then(() => this.send(pdu));
+  private request(pdu: Buffer, unitId = this.unitId): Promise<Buffer> {
+    const run = this.queue.then(() => this.send(pdu, unitId));
     this.queue = run.catch(() => undefined);
     return run;
   }
 
-  private send(pdu: Buffer): Promise<Buffer> {
+  private send(pdu: Buffer, unitId: number): Promise<Buffer> {
     if (this.failure) return Promise.reject(this.failure);
     const tid = this.nextTid;
     this.nextTid = (this.nextTid % 0xffff) + 1;
@@ -297,7 +338,7 @@ export class ModbusTcpClient {
     frame.writeUInt16BE(tid, 0);
     frame.writeUInt16BE(0, 2);
     frame.writeUInt16BE(pdu.length + 1, 4);
-    frame[6] = this.unitId;
+    frame[6] = unitId;
     pdu.copy(frame, 7);
     return new Promise<Buffer>((resolve, reject) => {
       const timer = setTimeout(() => {

@@ -77,6 +77,8 @@ export const CONNECTION_MARKS = [
   'nginx_proxy_manager',
   'uptime',
   'esphome',
+  'victron',
+  'victron_evcs',
   'frigate',
   'pterodactyl',
   'airtable',
@@ -400,6 +402,23 @@ export const CONNECTION_MARK_DEFINITIONS: Record<ConnectionMarkName, BrandMarkDe
     'ESPHome',
     '#18BCF2',
     'M11.999.311c-.384 0-.769.146-1.06.437l-9.878 9.88C.478 11.21 0 12.364 0 13.189v9c0 .825.675 1.5 1.5 1.5h5.899V8.755a.6.6 0 0 1 .6-.6h8a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5v1.2h5a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5v1.2h5a.6.6 0 0 1 .6.6v2.4a.6.6 0 0 1-.6.6h-5.6a.6.6 0 1 1 0-1.2h5v-1.2h-5a.6.6 0 0 1-.6-.6v-2.4a.6.6 0 0 1 .6-.6h5v-1.2h-5a.6.6 0 0 1-.6-.6v-2.4a.6.6 0 0 1 .6-.6h5v-1.2H8.6v14.334h13.9c.825 0 1.5-.675 1.5-1.5v-9c0-.825-.478-1.978-1.061-2.561l-9.88-9.88A1.5 1.5 0 0 0 12 .311',
+  ),
+  // Lucide's `battery-charging` (ISC): Victron Energy publishes no openly licensed mark, and Simple Icons has none.
+  victron: lucide(
+    'Victron Energy',
+    'm11 7-3 5h4l-3 5',
+    'M14.856 6H16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.935',
+    'M22 14v-4',
+    'M5.14 18H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2.936',
+  ),
+  // Lucide's `ev-charger` (ISC), for the same reason.
+  victron_evcs: lucide(
+    'Victron EV Charging Station',
+    'M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0v-6.998a2 2 0 0 0-.59-1.42L18 5',
+    'M14 21V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16',
+    'M2 21h13',
+    'M3 7h11',
+    'm9 11-2 3h3l-2 3',
   ),
   // Frigate publishes its bird mark in black: follow the text colour so it stays visible on dark tiles.
   frigate: mark(

@@ -788,6 +788,12 @@ export const CatalogCheck = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('mac') }),
   z.object({ kind: z.literal('uptime') }),
   /**
+   * A device that speaks Modbus TCP at the connection's address (Victron, docs/decisions/victron.md): Whombat opens the
+   * port (the address's own, else 502) and reads the device's own registers once; the server's checker says what it is.
+   * No sign-in, nothing sent over HTTP, and no `request`.
+   */
+  z.object({ kind: z.literal('modbus') }),
+  /**
    * A 1Password connection's check (Whombat onepassword-sync.md): the service account token signs in through 1Password's
    * own SDK, in a process of its own, and lists the vaults it can see. Nothing is ever sent to the entry's base URL, and
    * it has no `request`.
@@ -808,6 +814,19 @@ export const CatalogCheck = z.discriminatedUnion('kind', [
 ]);
 
 export type CatalogCheck = z.input<typeof CatalogCheck>;
+
+/** Modbus TCP's port. */
+const MODBUS_TCP_PORT = 502;
+
+/**
+ * A Modbus device's address with Modbus TCP's port when it names none (`http://192.168.1.50` → `…:502`), so the
+ * network check and the address dialled agree on it. Other entries' addresses as they are.
+ */
+export function modbusAddress(check: { kind: string } | null | undefined, url: string): string {
+  if (check?.kind !== 'modbus') return url;
+  const m = /^([a-z][a-z0-9+.-]*:\/\/)(\[[^\]]*\]|[^/:?#@]+)(?=$|[/?#])/i.exec(url);
+  return m ? `${m[1]}${m[2]}:${MODBUS_TCP_PORT}${url.slice(m[0].length)}` : url;
+}
 
 /** Every value at a dotted path of a JSON answer, `*` taking each element of an array (`data.*.type`; CT-314). */
 export function jsonPathValues(json: unknown, path: string): unknown[] {

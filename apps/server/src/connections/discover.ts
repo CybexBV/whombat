@@ -80,8 +80,19 @@ export const DISCOVERY_PORTS: readonly number[] = [
   ]),
 ].sort((a, b) => a - b);
 
-/** What can be found: the catalog's findable entries, a device (`device`, over Modbus) and a server (over SSH). */
-const FOUND_IDS: ReadonlySet<string> = new Set([...FINDABLE_IDS, DEVICE_CATALOG_ID, FOUND_SERVER_ID]);
+/** Entries found over Modbus TCP on port 502 instead of by their own probes (docs/decisions/victron.md). */
+export const MODBUS_FOUND_IDS: ReadonlySet<string> = new Set(['victron', 'victron_evcs']);
+
+/**
+ * What can be found: the catalog's findable entries, a device (`device`, over Modbus), the Victron entries (over Modbus
+ * too) and a server (over SSH).
+ */
+const FOUND_IDS: ReadonlySet<string> = new Set([
+  ...FINDABLE_IDS,
+  ...MODBUS_FOUND_IDS,
+  DEVICE_CATALOG_ID,
+  FOUND_SERVER_ID,
+]);
 
 const CONNECT_TIMEOUT_MS = 400;
 /**
@@ -428,19 +439,22 @@ async function probePort(probes: HostProbes, scan: Scan, address: string, port: 
   );
 }
 
-/** A Modbus TCP device on an open 502 (ONE-DD14): found as a `device` Whombat can learn. */
+/**
+ * A Modbus TCP device on an open 502 (ONE-DD14): found as a `device` Whombat can learn, or as a Victron GX or EV
+ * Charging Station, which have connections of their own (their address as the connection takes it, `http://host:502`).
+ */
 async function probeModbus(net: DiscoveryNet, scan: Scan, address: string, port: number): Promise<void> {
   const target = net.dial ? net.dial(address, port) : { address, port };
   if (!target) return;
   const found = await probeModbusAt(target.address, target.port);
   if (!found || scan.found.length >= FOUND_MAX) return;
-  if (scan.found.some((f) => f.catalogId === DEVICE_CATALOG_ID && f.host === address && f.port === port))
-    return;
+  const catalogId = found.catalogId ?? DEVICE_CATALOG_ID;
+  if (scan.found.some((f) => f.catalogId === catalogId && f.host === address && f.port === port)) return;
   scan.found.push({
-    catalogId: DEVICE_CATALOG_ID,
+    catalogId,
     host: address,
     port,
-    url: modbusUrl(address, port),
+    url: found.catalogId ? discoveredUrl('http', address, port) : modbusUrl(address, port),
     version: found.version,
     certificate: null,
   });
@@ -840,7 +854,9 @@ export async function hideFoundService(
   const entry = server
     ? { id: FOUND_SERVER_ID, name: 'Server' }
     : (FINDABLE.find((e) => e.id === body.catalogId) ??
-      (body.catalogId === DEVICE_CATALOG_ID ? catalogEntry(DEVICE_CATALOG_ID) : null));
+      (body.catalogId === DEVICE_CATALOG_ID || MODBUS_FOUND_IDS.has(body.catalogId)
+        ? catalogEntry(body.catalogId)
+        : null));
   if (!entry || !FOUND_IDS.has(entry.id))
     throw connectionFieldError({ catalogId: 'Whombat doesn’t look for that on your network.' });
   const at = hostPort(body.url);

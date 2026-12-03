@@ -32,6 +32,11 @@ describe('thingMark (AP-2204)', () => {
     expect(ids.filter((id) => thingMark({ icon: 'plug', catalogId: id }) !== id)).toEqual([]);
   });
 
+  it('draws Victron’s stand-in marks by catalog id', () => {
+    expect(thingMark({ icon: 'plug', catalogId: 'victron' })).toBe('victron');
+    expect(thingMark({ icon: 'plug', catalogId: 'victron_evcs' })).toBe('victron_evcs');
+  });
+
   it('leaves a generic server and a device to their glyph', () => {
     expect(thingMark({ icon: 'server' })).toBeNull();
     expect(thingMark({ icon: 'thermometer', catalogId: 'device' })).toBeNull();

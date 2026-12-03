@@ -6,6 +6,7 @@
  */
 import type { OutboundResponse } from '../../lib/outbound';
 import type { Services } from '../../services';
+import type { ModbusLink } from '../../victron/session';
 import type { ConnectionRequest } from '../http';
 import { type CallOutput, ConnectionArgumentError, renderBody } from '../request';
 
@@ -24,6 +25,20 @@ export interface AdapterContext {
   datagram?(port: number, payload: Buffer): Promise<Buffer | null>;
   /** One bounded TCP command to this host under its destination rule; writes must be non-idempotent. */
   line?(port: number, command: string, idempotent: boolean): Promise<string>;
+  /**
+   * Modbus TCP to this host (a Victron GX): `session` runs `work` on one connection under the devices' destination
+   * rule, sessions to one device one after another. `services` and `connectionId` keep what the adapter learns of the
+   * device in memory (the GX's devices). Absent where the caller has no network (tests).
+   */
+  modbus?: {
+    services: Services;
+    connectionId: string;
+    session<T>(
+      writes: boolean,
+      work: (link: ModbusLink) => Promise<T>,
+      options?: { what?: string; unitId?: number; deadlineMs?: number },
+    ): Promise<T>;
+  };
   /** The call itself, for provisioned builtins that act as the agent (the Servers tools, devices). */
   call?: AdapterCall;
 }

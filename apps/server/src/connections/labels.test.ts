@@ -3,7 +3,7 @@
  */
 import { catalogEntry } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { changeTitle, genericChangeTitle, prepareConnectionChange } from './changes';
+import { answeredChange, changeTitle, genericChangeTitle, prepareConnectionChange } from './changes';
 import { automaticLabel, nameWithoutAddress } from './labels';
 
 const ha = catalogEntry('homeassistant');
@@ -46,6 +46,22 @@ describe('a write’s title', () => {
       title: 'Turned off Hallway light',
       undo,
     });
+  });
+
+  it('Whombat’s words win when the tool’s answer brings the Undo, and the answer has the last word', () => {
+    const waiting = { title: 'Turned the device off', undo: null, fromAnswer: true };
+    expect(changeTitle(waiting, 'Switched the inverter off', generic)).toBe(waiting);
+    const told = { title: 'Turned the inverter/charger off', undo };
+    const output = { content: '{}', isError: false, truncated: false, bytes: 2, change: told };
+    expect(answeredChange(waiting, output, 'modbus:192.168.1.50:502')).toEqual({
+      title: told.title,
+      undo: { ...undo, destination: 'modbus:192.168.1.50:502' },
+    });
+    // Never shown to the agent.
+    expect('change' in output).toBe(false);
+    // A change that doesn't wait for an answer keeps its own.
+    const kept = { title: 'Switched Kitchen', undo: null };
+    expect(answeredChange(kept, { ...output, change: told }, 'x')).toBe(kept);
   });
 
   it('then the agent’s words, then Whombat’s words without an Undo, then the generic title', () => {
