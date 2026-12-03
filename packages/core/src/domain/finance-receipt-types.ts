@@ -66,6 +66,8 @@ export const FinanceReceiptTyped = z.object({
   deduct: z.boolean().optional(),
   /** Seconds the typing form was open until it was saved (counts only). */
   typingSeconds: z.number().int().min(0).max(3600),
+  /** The form opened with what AI read filled in: its seconds were spent checking that, not typing. */
+  aiPrefilled: z.boolean().optional(),
 });
 export type FinanceReceiptTyped = z.infer<typeof FinanceReceiptTyped>;
 
@@ -140,7 +142,10 @@ export type FinanceItemWait = z.infer<typeof FinanceItemWait>;
 export const FinanceReceiptTyping = z.object({
   administrationId: z.string(),
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  /** Receipts typed without AI's help, and the seconds their forms were open. */
   receipts: z.number().int().min(0),
   seconds: z.number().int().min(0),
+  /** Receipts whose form opened with what AI read, and the seconds spent checking it (counted apart). */
+  checkedAi: z.object({ receipts: z.number().int().min(0), seconds: z.number().int().min(0) }).optional(),
 });
 export type FinanceReceiptTyping = z.infer<typeof FinanceReceiptTyping>;

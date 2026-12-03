@@ -48,6 +48,7 @@ import { askDossierAct } from '../assistant/cards';
 import { draftFromDossier } from '../booking/dossiers';
 import { normalizeCounterpartyName } from '../counterparties';
 import { dossierForMinor } from '../documents/views';
+import { receiptTyping } from '../receipts/typing';
 import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
 import { FinanceReadRefused, financeReadAttachment } from './turn';
@@ -643,6 +644,31 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     expect(confirmed.aiRead?.suggested ?? []).toEqual([]);
     expect(confirmed.aiRead?.receipt).toBeNull();
 
+    // A receipt whose form opened with what AI read: its seconds were checking, counted apart from typing time.
+    const checkedDoc = await uploadFile({
+      name: 'alpha-checked.jpg',
+      bytes: uniqueJpeg('alpha-checked'),
+      purpose: 'receipt',
+      administrationId: adminAId,
+    });
+    await apiAt('finance.receiptType', FINANCE_AI_READING_MINOR, {
+      body: {
+        administrationId: adminAId,
+        documentId: checkedDoc,
+        receipt: { ...typed, date: '2026-03-19', typingSeconds: 30, aiPrefilled: true },
+      },
+    });
+    const march = (await receiptTyping(db())).find(
+      (r) => r.administrationId === adminAId && r.month === '2026-03',
+    );
+    expect(march).toEqual({
+      administrationId: adminAId,
+      month: '2026-03',
+      receipts: 1,
+      seconds: 8,
+      checkedAi: { receipts: 1, seconds: 30 },
+    });
+
     // The engine session goes when the turn ends.
     await db()
       .update(dispatches)
@@ -843,6 +869,17 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const off = await setAiReading(adminAId, { enabled: false, ...LOCAL });
     expect(off.aiReading).toEqual({ enabled: false, ...LOCAL, where: LOCAL_ROUTE });
     await stopped(running);
+    // Off without a pick keeps the saved one; another model picked while off is saved, and agreed to only by switching on.
+    expect((await setAiReading(adminAId, { enabled: false, provider: null, model: null })).aiReading).toEqual(
+      {
+        enabled: false,
+        ...LOCAL,
+        where: LOCAL_ROUTE,
+      },
+    );
+    expect(
+      (await setAiReading(adminAId, { enabled: false, provider: 'claude', model: 'sonnet' })).aiReading,
+    ).toEqual({ enabled: false, provider: 'claude', model: 'sonnet', where: null });
     await setAiReading(adminAId, { enabled: true, ...LOCAL });
   });
 

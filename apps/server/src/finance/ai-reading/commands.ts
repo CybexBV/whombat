@@ -163,14 +163,21 @@ export const financeSetAiReading = financeCommand({
     }
     if (input.enabled && !input.route) throw badRequest(AI_MODEL_UNREACHABLE);
     const saved = row.aiReading;
-    // Switching off keeps the owner's pick and where they agreed it goes, for when they switch on again.
+    // Switched off, the owner's pick stays (or the one they picked while off), for when they switch on again. Where it
+    // goes stays agreed only for the model they agreed it for: another model is agreed to by switching on.
+    const offPick =
+      input.provider && input.model
+        ? { provider: input.provider, model: input.model }
+        : { provider: saved?.provider ?? null, model: saved?.model ?? null };
     const nextSetting = input.enabled
       ? { enabled: true, provider: input.provider, model: input.model, where: input.route }
       : {
           enabled: false,
-          provider: saved?.provider ?? input.provider ?? null,
-          model: saved?.model ?? input.model ?? null,
-          where: saved?.where ?? null,
+          ...offPick,
+          where:
+            offPick.provider === saved?.provider && offPick.model === saved?.model
+              ? (saved?.where ?? null)
+              : null,
         };
 
     const [updated] = await tx
