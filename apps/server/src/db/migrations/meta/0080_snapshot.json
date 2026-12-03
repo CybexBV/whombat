@@ -14124,6 +14124,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "route": {
+          "name": "route",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "problem": {
           "name": "problem",
           "type": "text",

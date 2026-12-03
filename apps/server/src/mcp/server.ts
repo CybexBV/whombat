@@ -550,7 +550,15 @@ async function runToolCall(
   // A turn with the owner's books in view runs only Finance's short list, whatever else it is served: before anything
   // reads its arguments, so nothing it was given goes anywhere.
   const financeTurn = await facts.financeTurn();
-  const financeRefusal = financeTurn ? financeTurnToolRefusal(name) : null;
+  // A Finance document read is a Finance turn from its start whose one tool is its report.
+  const reading = financeTurn && (await facts.dispatch())?.trigger === 'finance_read';
+  const financeRefusal = reading
+    ? name === 'finance_document_report'
+      ? null
+      : FINANCE_READ_TOOL_REFUSED
+    : financeTurn
+      ? financeTurnToolRefusal(name)
+      : null;
   if (financeRefusal) return errorResult('forbidden', financeRefusal);
   // Only what the turn is served runs in it: a tool left out of its list (an outsiders' turn's above all) can't be
   // called by name instead. Decided by the rules the list is made with (`servesTool`).

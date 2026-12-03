@@ -4,7 +4,6 @@
  */
 import { api } from '@whombat/core/contracts';
 import { and, eq } from 'drizzle-orm';
-import { burrowLocalModel } from '../../chats/thread-runtime';
 import { financeAdministrations, financeDossiers } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { loadAgentRow } from '../../read/principals';
@@ -14,7 +13,7 @@ import { dossierForMinor, toFinanceDossier } from '../documents/views';
 import { financeError, financeRoute } from '../module';
 import { toFinanceAdministration } from '../views';
 import { financeSetAiReading, financeStartAiRead, governingAdminIdOf, readableDocumentOf } from './commands';
-import { listFinanceAiModels, resolveAiModelInfo } from './models';
+import { currentAiRoute, listFinanceAiModels, resolveAiModelInfo } from './models';
 
 const f = api.finance;
 
@@ -25,14 +24,13 @@ export const financeAiReadingRoutes = [
 
   financeRoute(f.aiReadingSet, async (ctx) => {
     const { services, access, params, body, protocolMinor } = ctx;
-    const hasLocalModel =
-      body.provider === 'local'
-        ? (await burrowLocalModel(services.db, access.burrow.id)) !== null
-        : undefined;
+    // Where the picked model takes a document now: what the owner agrees to by switching on.
+    const route =
+      body.enabled && body.provider ? await currentAiRoute(services, access.burrow.id, body.provider) : null;
     const updated = await commitAs(ctx, financeSetAiReading, {
       ...body,
       administrationId: params.administrationId,
-      ...(hasLocalModel !== undefined ? { hasLocalModel } : {}),
+      route,
     });
     return { administration: toFinanceAdministration(updated, protocolMinor) };
   }),
@@ -65,7 +63,8 @@ export const financeAiReadingRoutes = [
       resolveAiModelInfo(services, access.burrow.id, setting.provider, setting.model),
     ]);
     const ready = agent
-      ? (await providerReadiness(services, agent, setting.provider, access.principal)).ok
+      ? (await providerReadiness(services, agent, setting.provider, access.principal)).ok &&
+        (await services.newerAutomations.financeAiReadingReady())
       : false;
 
     const result = await commitAs(ctx, financeStartAiRead, {
@@ -76,7 +75,7 @@ export const financeAiReadingRoutes = [
       provider: setting.provider,
       model: setting.model,
       modelLabel: info.label,
-      where: info.where,
+      route: info.where,
       ready,
       manual: true,
     });

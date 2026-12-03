@@ -17,6 +17,7 @@ import { dossierForMinor, toFinanceDossier } from '../documents/views';
 import { financeRoute } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
 import { archiveList, archiveTree } from '../shelf';
+import { readsFinanceAiReading } from '../views';
 
 const F = api.finance;
 
@@ -117,7 +118,11 @@ export const financeDocumentRoutes: RouteDef[] = [
 
   financeRoute(F.dossiersAct, async (ctx) => ({
     dossier: dossierForMinor(
-      await commitAs(ctx, financeActOnDossier, { dossierId: ctx.params.dossierId, act: ctx.body }),
+      await commitAs(ctx, financeActOnDossier, {
+        dossierId: ctx.params.dossierId,
+        act: ctx.body,
+        seesAi: readsFinanceAiReading(ctx.protocolMinor),
+      }),
       ctx.protocolMinor,
     ),
   })),

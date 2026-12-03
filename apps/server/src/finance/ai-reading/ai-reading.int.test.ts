@@ -1,38 +1,42 @@
 /**
  * Reading receipt photos and unreadable PDFs with AI, opt-in per business (docs/decisions/finance.md):
- * - Off by default per business; owner-only switch with the box's models and where each runs.
+ * - Off by default per business; owner-only switch with the box's models and where each takes a document; the owner
+ *   agrees to that route, and a changed route pauses reads until the owner picks the model again.
  * - Turning AI reading on for Business A runs a quiet `finance_read` turn on Business A's chosen model for receipt
- *   photos and unreadable scanned PDFs, while Business B stays untouched.
+ *   photos and unreadable scanned PDFs, while Business B stays untouched. The turn is private from its start.
  * - What the model sees: ONLY that single document (isolated DispatchContext, MCP lists `finance_document_report`
- *   alone, runner attachment fetch serves ONLY that document and stops when switched off).
- * - Scripted model calls `finance_document_report`: fields are filled and marked `evidence.source === 'ai'`, totals
- *   are checked as the PDF reader checks them, nothing drafts while any field is unconfirmed, and owner
- *   confirmation via `finance.receiptType` or `finance.dossiersUpdateFields`/`finance.dossiersAct` clears unconfirmed
- *   state and allows drafting.
- * - Engine session is forgotten on completion, events carry ids/counts only, and sessions below minor 54 omit new
- *   fields safely.
- * Needs Postgres: administrations, dossiers, dispatches, AI read rows, proposals, and signed events all go through
- * the commit pipeline and database constraints.
+ *   alone, the runner's attachment fetch serves only that document's files, by the ids the context advertises).
+ * - The owner's consent is checked when the turn starts, at each file and at the report: another model, a move to
+ *   another business or a private mark stops queued and running reads.
+ * - What the model reports stays apart from the dossier's fields and evidence as suggestions: no counterparty is made
+ *   or changed, nothing plans or drafts from them, an older app's “Looks right” never takes them, and a receipt is
+ *   confirmed through Type receipt only.
+ * Needs Postgres: administrations, dossiers, dispatches, AI read rows, counterparties, proposals and signed events all
+ * go through the commit pipeline and database constraints.
  */
 import { writeFile } from 'node:fs/promises';
 import type { FinanceAdministration, FinanceDossier, FinanceReceiptTyped } from '@whombat/core';
 import { FINANCE_AI_READING_MINOR } from '@whombat/protocol/session';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../../auth/agent-tokens';
 import { addTestMember } from '../../channels/testing';
 import {
+  accounts as authAccounts,
   burrows,
   dispatches,
   events,
-  financeAdministrations,
   financeAiReads,
+  financeCounterparties,
   financeDossierDocuments,
   financeDossiers,
   financeProposals,
   hermesSessionDrops,
   principals,
 } from '../../db/schema/index';
+import { useLocalModelNetForTests } from '../../local-model/check';
+import { runApiHandler } from '../../managed/dispatcher';
+import { ROUTES } from '../../routes/index';
 import { buildDispatchContext } from '../../runtime/context';
 import { forgetAheadSession } from '../../runtime/sessions';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
@@ -41,11 +45,11 @@ import { mcpClient } from '../../test/mcp';
 import { addPersonalAgent } from '../../test/personal';
 import { sessionFor } from '../../test/tokens';
 import { draftFromDossier } from '../booking/dossiers';
-import { dossierForMinor, toFinanceDossier } from '../documents/views';
+import { normalizeCounterpartyName } from '../counterparties';
+import { dossierForMinor } from '../documents/views';
 import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
-import { toFinanceAdministration } from '../views';
-import { financeReadAttachment } from './turn';
+import { FinanceReadRefused, financeReadAttachment } from './turn';
 
 const t = useTestServer({ seed: true, app: true, listen: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -54,8 +58,12 @@ let owner = '';
 let memberCookie = '';
 let adminAId = '';
 let adminBId = '';
+let ownerAccount: typeof authAccounts.$inferSelect;
 let stop: () => void = () => {};
 const RUNNER_TOKEN = 'test-runner-token-ai-reading';
+const RUNNER = 'rnr_scripted_ai';
+const LOCAL = { provider: 'local', model: 'qwen2.5-vl-7b' } as const;
+const OLD = FINANCE_AI_READING_MINOR - 1;
 
 const db = () => t.services.db;
 
@@ -72,6 +80,26 @@ const call = (method: string, path: string, payload?: unknown, who = owner) =>
     ...(payload === undefined ? {} : { payload }),
   });
 
+const routeById = new Map(ROUTES.map((r) => [r.endpoint.id as string, r]));
+
+/** An endpoint as an app speaking `minor` calls it over the session (`runApiHandler`). */
+async function apiAt<R = Record<string, unknown>>(
+  id: string,
+  minor: number,
+  input: { params?: Record<string, string>; body?: unknown },
+): Promise<R> {
+  const def = must(routeById.get(id), id);
+  const result = await runApiHandler(
+    t.services,
+    def,
+    id,
+    ownerAccount,
+    { params: { burrow: 'burrow-hq', ...(input.params ?? {}) }, query: {}, body: input.body },
+    minor,
+  );
+  return result.body as R;
+}
+
 /** Minimal valid JPEG bytes with a distinct comment tag so each uploaded receipt has its own SHA-256. */
 function uniqueJpeg(tag: string): Buffer {
   const comment = Buffer.from(tag, 'utf8');
@@ -87,23 +115,29 @@ function uniqueJpeg(tag: string): Buffer {
   ]);
 }
 
-/** A valid scanned PDF (proper xref + trailer) with zero text layer and one embedded JPEG scan image XObject. */
-function scannedPdf(): Buffer {
-  const img = uniqueJpeg('scan-page-1');
-  const objects: Buffer[] = [
-    Buffer.from('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'),
-    Buffer.from('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n'),
-    Buffer.from(
-      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 4 0 R >> >> >>\nendobj\n',
-    ),
-    Buffer.concat([
+/** A valid scanned PDF (proper xref + trailer) with zero text layer and one page picture per page. */
+function scannedPdf(tag: string, pages = 1): Buffer {
+  const objects: Buffer[] = [];
+  const pageRefs = Array.from({ length: pages }, (_, i) => `${3 + i * 2} 0 R`).join(' ');
+  objects.push(Buffer.from('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'));
+  objects.push(Buffer.from(`2 0 obj\n<< /Type /Pages /Kids [${pageRefs}] /Count ${pages} >>\nendobj\n`));
+  for (let i = 0; i < pages; i++) {
+    const img = uniqueJpeg(`${tag}-page-${i + 1}`);
+    objects.push(
       Buffer.from(
-        `4 0 obj\n<< /Type /XObject /Subtype /Image /Width 800 /Height 1200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.byteLength} >>\nstream\n`,
+        `${3 + i * 2} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 ${4 + i * 2} 0 R >> >> >>\nendobj\n`,
       ),
-      img,
-      Buffer.from('\nendstream\nendobj\n'),
-    ]),
-  ];
+    );
+    objects.push(
+      Buffer.concat([
+        Buffer.from(
+          `${4 + i * 2} 0 obj\n<< /Type /XObject /Subtype /Image /Width 800 /Height 1200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.byteLength} >>\nstream\n`,
+        ),
+        img,
+        Buffer.from('\nendstream\nendobj\n'),
+      ]),
+    );
+  }
   const header = Buffer.from('%PDF-1.4\n');
   const parts: Buffer[] = [header];
   let offset = header.byteLength;
@@ -113,13 +147,15 @@ function scannedPdf(): Buffer {
     parts.push(obj);
     offset += obj.byteLength;
   }
-  const xrefOffset = offset;
-  const xrefLines = [
-    `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`,
-    ...offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`),
-    `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
-  ];
-  parts.push(Buffer.from(xrefLines.join('')));
+  parts.push(
+    Buffer.from(
+      [
+        `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`,
+        ...offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`),
+        `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`,
+      ].join(''),
+    ),
+  );
   return Buffer.concat(parts);
 }
 
@@ -158,9 +194,97 @@ async function dossierForDocument(documentId: string): Promise<FinanceDossier> {
     .from(financeDossierDocuments)
     .where(eq(financeDossierDocuments.documentId, documentId));
   if (!link) throw new Error(`dossier not found for document ${documentId}`);
-  const res = await call('GET', `/dossiers/${link.dossierId}`);
+  return getDossier(link.dossierId);
+}
+
+async function getDossier(id: string): Promise<FinanceDossier> {
+  const res = await call('GET', `/dossiers/${id}`);
   expect(res.statusCode, res.body).toBe(200);
   return res.json().dossier as FinanceDossier;
+}
+
+/** The read and the turn of a dossier's newest AI read. */
+async function readOf(dossierId: string) {
+  const [read] = await db()
+    .select()
+    .from(financeAiReads)
+    .where(eq(financeAiReads.dossierId, dossierId))
+    .orderBy(desc(financeAiReads.startedAt))
+    .limit(1);
+  const r = must(read, 'read');
+  const [dispatch] = await db()
+    .select()
+    .from(dispatches)
+    .where(eq(dispatches.id, must(r.dispatchId, 'dispatchId')));
+  return { read: r, dispatch: must(dispatch, 'dispatch') };
+}
+
+async function adminOf(id: string): Promise<FinanceAdministration> {
+  return (await call('GET', '/administrations'))
+    .json()
+    .administrations.find((a: FinanceAdministration) => a.id === id) as FinanceAdministration;
+}
+
+async function setAiReading(
+  id: string,
+  body: { enabled: boolean; provider: string | null; model: string | null },
+): Promise<FinanceAdministration> {
+  const res = await call('POST', `/administrations/${id}/ai-reading`, {
+    expectedVersion: (await adminOf(id)).version,
+    ...body,
+  });
+  expect(res.statusCode, res.body).toBe(200);
+  return res.json().administration as FinanceAdministration;
+}
+
+/** Puts every other queued turn aside, so a claim gets this one. */
+async function onlyQueued(dispatchId: string): Promise<void> {
+  await db()
+    .update(dispatches)
+    .set({ state: 'cancelled', cancelReason: 'cancelled', finishedAt: new Date() })
+    .where(and(eq(dispatches.state, 'queued'), ne(dispatches.id, dispatchId)));
+}
+
+/**
+ * Reports through the turn's own MCP connection, as the model does. A turn that ended has no live token any more: its
+ * report is refused at the door then (`refused`).
+ */
+async function report(
+  dispatchId: string,
+  input: Record<string, unknown>,
+): Promise<{ isError: boolean; body?: unknown; refused?: true }> {
+  const token = await issueDispatchToken(t.services, dispatchId);
+  let mcp: Awaited<ReturnType<typeof mcpClient>>;
+  try {
+    mcp = await mcpClient(t.baseUrl, token.token);
+  } catch (err) {
+    if (String(err).includes('live agent token')) return { isError: true, refused: true };
+    throw err;
+  }
+  try {
+    return await mcp.call('finance_document_report', input);
+  } catch (err) {
+    if (String(err).includes('live agent token')) return { isError: true, refused: true };
+    throw err;
+  } finally {
+    await mcp.close();
+  }
+}
+
+/** The local model's address, as the burrow keeps it. */
+async function setLocalModel(baseUrl: string): Promise<void> {
+  await db()
+    .update(burrows)
+    .set({
+      localModel: {
+        baseUrl,
+        model: LOCAL.model,
+        label: 'Studio Ollama',
+        updatedAt: new Date().toISOString(),
+        check: { state: 'ok', at: new Date().toISOString(), models: [LOCAL.model], detail: null },
+      },
+    })
+    .where(eq(burrows.id, TEST_BURROW_ID));
 }
 
 const ADMIN_BASE = {
@@ -181,6 +305,36 @@ const ADMIN_BASE = {
   vatFiling: 'returns',
 };
 
+const RUNNER_MODELS = {
+  hermes: { ready: true, version: '0.1.0 (scripted)', problem: null, detail: null },
+  providers: [
+    {
+      provider: 'claude',
+      state: 'ready',
+      version: '1.0.0',
+      detail: null,
+      models: [
+        { id: 'sonnet', label: 'Sonnet', description: 'Claude Sonnet', efforts: ['medium'], isDefault: true },
+      ],
+    },
+    {
+      provider: 'codex',
+      state: 'ready',
+      version: '1.0.0',
+      detail: null,
+      models: [
+        {
+          id: 'gpt-5.4',
+          label: 'GPT-5.4',
+          description: 'OpenAI GPT-5.4',
+          efforts: ['medium'],
+          isDefault: true,
+        },
+      ],
+    },
+  ],
+} as const;
+
 beforeAll(async () => {
   t.services.config.RUNNER_TOKEN = RUNNER_TOKEN;
   t.services.config.WHOMBAT_ALLOW_SCRIPTED = true;
@@ -188,68 +342,34 @@ beforeAll(async () => {
   const memberId = await addTestMember(t, 'Sam', 'ask', IDS.mara);
   memberCookie = (await sessionFor(t.services, memberId)).cookie;
   await addPersonalAgent(t.services, TEST_BURROW_ID, IDS.mara);
+  const [mara] = await db().select().from(principals).where(eq(principals.id, IDS.mara));
+  const [acc] = await db()
+    .select()
+    .from(authAccounts)
+    .where(eq(authAccounts.id, must(mara?.accountId, 'mara account')));
+  ownerAccount = must(acc, 'owner account');
 
-  // Register a scripted runner supporting claude, codex and local so readiness checks pass with no real model.
+  // A scripted runner with claude, codex and local, so readiness checks pass with no real model.
   await t.services.runtime.heartbeat({
-    runnerId: 'rnr_scripted_ai',
+    runnerId: RUNNER,
     active: [],
-    status: {
-      hermes: { ready: true, version: '0.1.0 (scripted)', problem: null, detail: null },
-      providers: [
-        {
-          provider: 'claude',
-          state: 'ready',
-          version: '1.0.0',
-          detail: null,
-          models: [
-            {
-              id: 'sonnet',
-              label: 'Sonnet',
-              description: 'Claude Sonnet',
-              efforts: ['medium'],
-              isDefault: true,
-            },
-          ],
-        },
-        {
-          provider: 'codex',
-          state: 'ready',
-          version: '1.0.0',
-          detail: null,
-          models: [
-            {
-              id: 'gpt-5.4',
-              label: 'GPT-5.4',
-              description: 'OpenAI GPT-5.4',
-              efforts: ['medium'],
-              isDefault: true,
-            },
-          ],
-        },
-      ],
-      checkedAt: new Date().toISOString(),
-    },
+    status: { ...RUNNER_MODELS, checkedAt: new Date().toISOString() } as never,
   });
   await t.services.runtime.claim({
-    runnerId: 'rnr_scripted_ai',
+    runnerId: RUNNER,
     providers: ['claude', 'codex', 'local'],
     engines: ['hermes', 'digger'],
     waitMs: 0,
   });
 
-  // Configure a local network model on the burrow so we can verify local-network `where` metadata too.
-  await db()
-    .update(burrows)
-    .set({
-      localModel: {
-        baseUrl: 'http://10.100.0.12:11434/v1',
-        model: 'qwen2.5-vl-7b',
-        label: 'Studio Ollama',
-        updatedAt: new Date().toISOString(),
-        check: { state: 'ok', at: new Date().toISOString(), models: ['qwen2.5-vl-7b'], detail: null },
-      },
-    })
-    .where(eq(burrows.id, TEST_BURROW_ID));
+  // The custom model on the owner's network; `models.example.com` stands for one on the public internet.
+  useLocalModelNetForTests(t.services, {
+    resolve: async (host) => {
+      if (host === 'models.example.com') return [{ address: '172.32.0.10', family: 4 }];
+      throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+    },
+  });
+  await setLocalModel('http://10.100.0.12:11434/v1');
 
   stop = startFinance(t.services);
 
@@ -280,69 +400,50 @@ afterAll(() => {
   stop();
 });
 
+const LOCAL_ROUTE = { kind: 'local', label: 'Studio Ollama', host: '10.100.0.12:11434' };
+
 describe('Finance AI reading (item 19, opt-in per business)', () => {
-  it('starts off by default per business, lists box models with where they run, and is owner-only', async () => {
-    const list = await call('GET', '/administrations');
-    expect(list.statusCode).toBe(200);
-    const admins = list.json().administrations as FinanceAdministration[];
-    expect(admins.find((a) => a.id === adminAId)?.aiReading).toEqual({
-      enabled: false,
-      provider: null,
-      model: null,
-    });
-    expect(admins.find((a) => a.id === adminBId)?.aiReading).toEqual({
-      enabled: false,
-      provider: null,
-      model: null,
-    });
+  it('starts off by default per business, lists box models with where they take a document, and is owner-only', async () => {
+    expect((await adminOf(adminAId)).aiReading).toEqual({ enabled: false, provider: null, model: null });
+    expect((await adminOf(adminBId)).aiReading).toEqual({ enabled: false, provider: null, model: null });
 
     const modelsRes = await call('GET', '/ai-reading/models');
     expect(modelsRes.statusCode).toBe(200);
     const { models } = modelsRes.json() as {
-      models: {
-        provider: string;
-        model: string;
-        ready: boolean;
-        where: { kind: string; host: string | null; label: string | null };
-      }[];
+      models: { provider: string; model: string; ready: boolean; where: Record<string, unknown> | null }[];
     };
-    const local = models.find((m) => m.provider === 'local' && m.model === 'qwen2.5-vl-7b');
-    const claude = models.find((m) => m.provider === 'claude' && m.model === 'sonnet');
-    expect(local).toMatchObject({
+    expect(models.find((m) => m.provider === 'local' && m.model === LOCAL.model)).toMatchObject({
       ready: true,
-      where: { kind: 'local', label: 'Studio Ollama', host: '10.100.0.12:11434' },
+      where: LOCAL_ROUTE,
     });
-    expect(claude).toMatchObject({
+    expect(models.find((m) => m.provider === 'claude' && m.model === 'sonnet')).toMatchObject({
       ready: true,
       where: { kind: 'cloud', label: 'Anthropic', host: null },
     });
 
-    // Member is refused everywhere.
+    // A member is refused everywhere.
     expect((await call('GET', '/ai-reading/models', undefined, memberCookie)).statusCode).toBe(403);
     expect(
       (
         await call(
           'POST',
           `/administrations/${adminAId}/ai-reading`,
-          { expectedVersion: 1, enabled: true, provider: 'local', model: 'qwen2.5-vl-7b' },
+          { expectedVersion: 1, enabled: true, ...LOCAL },
           memberCookie,
         )
       ).statusCode,
     ).toBe(403);
 
-    // Owner enables AI reading for Business A on the local network model (Business B remains OFF).
-    const enableA = await call('POST', `/administrations/${adminAId}/ai-reading`, {
-      expectedVersion: 1,
-      enabled: true,
-      provider: 'local',
-      model: 'qwen2.5-vl-7b',
-    });
-    expect(enableA.statusCode, enableA.body).toBe(200);
-    expect(enableA.json().administration.aiReading).toEqual({
-      enabled: true,
-      provider: 'local',
-      model: 'qwen2.5-vl-7b',
-    });
+    // The owner switches Business A on with the model on their network: that route is what they agreed to.
+    const a = await setAiReading(adminAId, { enabled: true, ...LOCAL });
+    expect(a.aiReading).toEqual({ enabled: true, ...LOCAL, where: LOCAL_ROUTE });
+    // An older app never sees the setting.
+    const old = await apiAt<{ administrations: FinanceAdministration[] }>(
+      'finance.administrationsList',
+      OLD,
+      {},
+    );
+    expect(old.administrations.find((x) => x.id === adminAId)?.aiReading).toBeUndefined();
   });
 
   it('does NOT run AI reading for a business whose switch is off', async () => {
@@ -355,12 +456,12 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const dossier = await dossierForDocument(docId);
     expect(dossier.administrationId).toBe(adminBId);
     expect(dossier.aiRead).toBeUndefined();
-
-    const turns = await db().select().from(financeAiReads).where(eq(financeAiReads.dossierId, dossier.id));
-    expect(turns).toHaveLength(0);
+    expect(
+      await db().select().from(financeAiReads).where(eq(financeAiReads.dossierId, dossier.id)),
+    ).toHaveLength(0);
   });
 
-  it('runs an isolated quiet turn for a receipt photo in Business A, fills AI-marked fields, drafts nothing until owner confirms, and drops its session', async () => {
+  it('reads one receipt photo in a private quiet turn and keeps what it read apart until the owner types the receipt', async () => {
     const fuelBytes = uniqueJpeg('alpha-fuel');
     const docId = await uploadFile({
       name: 'alpha-fuel.jpg',
@@ -369,70 +470,54 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       administrationId: adminAId,
     });
     const dossier = await dossierForDocument(docId);
-    expect(dossier.aiRead?.status).toBe('reading');
-    expect(dossier.aiRead?.provider).toBe('local');
-    expect(dossier.aiRead?.model).toBe('qwen2.5-vl-7b');
+    expect(dossier.aiRead).toMatchObject({ status: 'reading', ...LOCAL });
 
-    const [readRow] = await db()
-      .select()
-      .from(financeAiReads)
-      .where(eq(financeAiReads.dossierId, dossier.id));
-    const dispatchId = must(readRow?.dispatchId, 'dispatchId');
-    const [dispatchRow] = await db().select().from(dispatches).where(eq(dispatches.id, dispatchId));
-    const dispatch = must(dispatchRow, 'dispatch');
+    const { read, dispatch } = await readOf(dossier.id);
+    // Private from its creation: its failure, activity and logs keep kinds and counts only.
     expect(dispatch).toMatchObject({
       trigger: 'finance_read',
       state: 'queued',
-      runtime: { provider: 'local', model: 'qwen2.5-vl-7b' },
+      finance: true,
+      runtime: { provider: 'local', model: LOCAL.model },
     });
+    expect(read.route).toEqual(LOCAL_ROUTE);
 
-    // What the model sees: ONLY this single document, zero other books / notes / vault / conversations.
+    // What the model sees: ONLY this single document, nothing of the books, notes, memory or past sessions.
     const ctx = await buildDispatchContext(t.services, dispatch);
     expect(ctx.window).toEqual([]);
     expect(ctx.thread).toBeNull();
-    expect(ctx.trigger).toBeNull();
     expect(ctx.facts).toEqual([]);
     expect(ctx.notes).toBeNull();
     expect(ctx.vault).toBeNull();
     expect(ctx.files).toBeNull();
-    expect(ctx.connections).toBeUndefined();
     expect(ctx.onBehalfOf).toBeNull();
     expect(ctx.pastSessions).toBe(false);
     expect(ctx.memoryWrites).toBe(false);
     expect(ctx.session).toBeNull();
-    expect(ctx.localModel?.model).toBe('qwen2.5-vl-7b');
+    expect(ctx.commands).toBeNull();
+    expect(ctx.localModel?.model).toBe(LOCAL.model);
     expect(ctx.financeRead).toMatchObject({
       dossierId: dossier.id,
       isReceipt: true,
       fileName: 'alpha-fuel.jpg',
-      baseCurrency: 'EUR',
     });
     expect(ctx.attachments).toHaveLength(1);
-    const firstAtt = must(ctx.attachments[0], 'first attachment');
-    expect(firstAtt).toMatchObject({
-      kind: 'image',
-      contentType: 'image/jpeg',
-      name: 'alpha-fuel.jpg',
-    });
+    const att = must(ctx.attachments[0], 'attachment');
+    expect(att).toMatchObject({ kind: 'image', contentType: 'image/jpeg', name: 'alpha-fuel.jpg' });
 
-    // Runner attachment helper serves ONLY that single document's bytes and refuses anything else.
-    const served = await financeReadAttachment(t.services, dispatch, firstAtt.id);
-    expect(served?.bytes.equals(fuelBytes)).toBe(true);
+    // The runner gets that document by the id the context gives, and nothing else.
+    expect((await financeReadAttachment(t.services, dispatch, att.id))?.bytes.equals(fuelBytes)).toBe(true);
     expect(await financeReadAttachment(t.services, dispatch, 'att_other_file_123')).toBeNull();
 
-    // Scripted model connects to MCP with this dispatch's token: sees ONLY finance_document_report.
+    // Its one tool is the report.
     const token = await issueDispatchToken(t.services, dispatch.id);
     const mcp = await mcpClient(t.baseUrl, token.token);
     try {
-      const names = (await mcp.client.listTools()).tools.map((x) => x.name);
-      expect(names).toEqual(['finance_document_report']);
-      // Other tools (chat posting, reading other books) are refused.
+      expect((await mcp.client.listTools()).tools.map((x) => x.name)).toEqual(['finance_document_report']);
       expect(
         (await mcp.call('post_message', { conversationId: dispatch.conversationId, text: 'hi' })).isError,
       ).toBe(true);
       expect((await mcp.call('finance_overview', {})).isError).toBe(true);
-
-      // Scripted model reports the receipt fields.
       const res = await mcp.call('finance_document_report', {
         receipt: {
           shop: 'Tankstation Voorbeeld',
@@ -446,33 +531,35 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         fieldPages: { 'supplier.name': 1, totalGross: 1 },
       });
       expect(res).toMatchObject({ isError: false, body: { status: 'ok', stored: true } });
-
-      // Calling twice is refused.
+      // A second report is refused.
       expect((await mcp.call('finance_document_report', { unreadable: true })).isError).toBe(true);
     } finally {
       await mcp.close();
     }
-
     await t.services.background.settle();
 
-    // Verify dossier: every filled field is marked `'ai'`, receipt suggestions are stored, `receipt` is still unset,
-    // status stays `needs_review` and ZERO proposals were drafted!
-    const afterAi = (await call('GET', `/dossiers/${dossier.id}`)).json().dossier as FinanceDossier;
-    expect(afterAi.status).toBe('needs_review');
+    // The dossier's own fields and evidence are as they were; what AI read waits beside them.
+    const afterAi = await getDossier(dossier.id);
+    expect(afterAi.status).toBe(dossier.status);
     expect(afterAi.receipt).toBeUndefined();
     expect(afterAi.proposalId).toBeNull();
-    expect(afterAi.fields.supplier.name).toBe('Tankstation Voorbeeld');
-    expect(afterAi.fields.totalGross).toBe(6050);
-    expect(afterAi.fields.totalVat).toBe(1050);
-    expect(afterAi.fields.totalNet).toBe(5000);
-    expect(afterAi.evidence['supplier.name']?.source).toBe('ai');
-    expect(afterAi.evidence.totalGross?.source).toBe('ai');
-    expect(afterAi.aiRead?.status).toBe('done');
-    expect(afterAi.aiRead?.totalsCheck).toBe('ok');
-    expect(afterAi.aiRead?.receipt?.bought).toBe('fuel');
-    expect(afterAi.aiRead?.unconfirmedFields.length).toBeGreaterThan(0);
+    expect(afterAi.fields).toEqual(dossier.fields);
+    expect(afterAi.evidence).toEqual(dossier.evidence);
+    expect(afterAi.counterpartyId).toBeNull();
+    expect(afterAi.aiRead).toMatchObject({ status: 'done', totalsCheck: 'ok' });
+    // A receipt's suggestion is the receipt form's: Type receipt shows it, with 1c's rules and VAT choices.
+    expect(afterAi.aiRead?.receipt?.shop).toBe('Tankstation Voorbeeld');
+    expect(afterAi.aiRead?.receipt?.total).toBe(6050);
+    expect(afterAi.aiRead?.suggested ?? []).toEqual([]);
+    // No supplier was made from it.
+    expect(
+      await db()
+        .select()
+        .from(financeCounterparties)
+        .where(eq(financeCounterparties.nameNorm, normalizeCounterpartyName('Tankstation Voorbeeld'))),
+    ).toHaveLength(0);
 
-    // Defense-in-depth: booking refuses to draft directly while unconfirmed AI fields exist.
+    // Booking can't draft from it either.
     const [rawDossier] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, dossier.id));
     const draftAttempt = await db().transaction((tx) =>
       draftFromDossier(
@@ -484,27 +571,28 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     );
     expect('missing' in draftAttempt).toBe(true);
 
-    const proposalsBefore = await db()
-      .select()
-      .from(financeProposals)
-      .where(eq(financeProposals.dossierId, dossier.id));
-    expect(proposalsBefore).toHaveLength(0);
-
-    // Backward-compat view below minor 54 omits `aiReading` and `aiRead` and maps `'ai'` evidence to `'assistant'`.
-    const oldView = dossierForMinor(afterAi, FINANCE_AI_READING_MINOR - 1);
+    // An older app sees neither the read nor its suggestions, and its “Looks right” can't draft from them.
+    const oldView = dossierForMinor(afterAi, OLD);
     expect(oldView.aiRead).toBeUndefined();
-    expect(oldView.evidence['supplier.name']?.source).toBe('assistant');
-
-    const [adminRow] = await db()
-      .select()
-      .from(financeAdministrations)
-      .where(eq(financeAdministrations.id, adminAId));
+    expect(JSON.stringify(oldView)).not.toContain('Tankstation');
+    await expect(
+      apiAt('finance.dossiersAct', OLD, {
+        params: { dossierId: dossier.id },
+        body: { action: 'ready', expectedVersion: afterAi.version },
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    // Today's app confirms a receipt only through Type receipt, which shows what AI read.
+    const ready = await call('POST', `/dossiers/${dossier.id}/act`, {
+      action: 'ready',
+      expectedVersion: afterAi.version,
+    });
+    expect(ready.statusCode).toBe(409);
     expect(
-      toFinanceAdministration(must(adminRow, 'adminRow'), FINANCE_AI_READING_MINOR - 1).aiReading,
-    ).toBeUndefined();
+      await db().select().from(financeProposals).where(eq(financeProposals.dossierId, dossier.id)),
+    ).toHaveLength(0);
 
-    // Owner confirms via 1c's `finance.receiptType` -> marks fields `person`, clears AI suggestions, and drafts!
-    const confirmedReceipt: FinanceReceiptTyped = {
+    // A stale Type receipt from an older app gets the dossier as that app reads it.
+    const typed: FinanceReceiptTyped = {
       shop: 'Tankstation Voorbeeld',
       date: '2026-03-18',
       total: 6050,
@@ -514,21 +602,40 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       abroad: false,
       typingSeconds: 8,
     };
-    const typedRes = await call('POST', '/receipts', {
-      administrationId: adminAId,
-      dossierId: dossier.id,
-      expectedVersion: afterAi.version,
-      receipt: confirmedReceipt,
-    });
-    expect(typedRes.statusCode, typedRes.body).toBe(200);
-    const confirmedDossier = typedRes.json().dossier as FinanceDossier;
-    expect(confirmedDossier.receipt?.shop).toBe('Tankstation Voorbeeld');
-    expect(confirmedDossier.evidence['supplier.name']?.source).toBe('person');
-    expect(confirmedDossier.aiRead?.unconfirmedFields).toEqual([]);
-    expect(confirmedDossier.aiRead?.receipt).toBeNull();
-    expect(typedRes.json().proposal).not.toBeNull();
+    const stale = await apiAt('finance.receiptType', OLD, {
+      body: {
+        administrationId: adminAId,
+        dossierId: dossier.id,
+        expectedVersion: afterAi.version - 1,
+        receipt: typed,
+      },
+    }).catch((err: unknown) => err as { extra?: { details?: { current?: Record<string, unknown> } } });
+    const current = must(
+      (stale as { extra?: { details?: { current?: Record<string, unknown> } } }).extra?.details?.current,
+      '409 current',
+    );
+    expect(current.id).toBe(dossier.id);
+    expect('aiRead' in current).toBe(false);
 
-    // Verify engine session drop on `finance_read` completion.
+    // The owner types the receipt (here from an older app): the answer is as that app reads it, and it drafts.
+    const typedRes = await apiAt<{ dossier: FinanceDossier; proposal: unknown }>('finance.receiptType', OLD, {
+      body: {
+        administrationId: adminAId,
+        dossierId: dossier.id,
+        expectedVersion: afterAi.version,
+        receipt: typed,
+      },
+    });
+    expect('aiRead' in typedRes.dossier).toBe(false);
+    expect(typedRes.dossier.receipt?.shop).toBe('Tankstation Voorbeeld');
+    expect(typedRes.proposal).not.toBeNull();
+    const confirmed = await getDossier(dossier.id);
+    expect(confirmed.evidence['supplier.name']?.source).toBe('person');
+    expect(confirmed.aiRead?.unconfirmedFields).toEqual([]);
+    expect(confirmed.aiRead?.suggested ?? []).toEqual([]);
+    expect(confirmed.aiRead?.receipt).toBeNull();
+
+    // The engine session goes when the turn ends.
     await db()
       .update(dispatches)
       .set({ state: 'done', providerSessionId: 'hermes:fin-session-42', finishedAt: new Date() })
@@ -540,210 +647,392 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         'hermes:fin-session-42',
       );
     });
-    const drops = await db()
-      .select()
-      .from(hermesSessionDrops)
-      .where(eq(hermesSessionDrops.sessionId, 'fin-session-42'));
-    expect(drops).toHaveLength(1);
+    expect(
+      await db().select().from(hermesSessionDrops).where(eq(hermesSessionDrops.sessionId, 'fin-session-42')),
+    ).toHaveLength(1);
   });
 
-  it('extracts scanned PDF page images, catches totals mismatches, and only drafts after owner confirms', async () => {
+  it('reads a scanned PDF by its page pictures, and a rejected or corrected suggestion leaves the supplier as it was', async () => {
+    // A supplier Finance knows, with the IBAN its payments go to.
+    const knownIban = 'NL91ABNA0417164300';
+    const supplierId = 'fcp_ai_known_supplier';
+    await db()
+      .insert(financeCounterparties)
+      .values({
+        id: supplierId,
+        burrowId: TEST_BURROW_ID,
+        name: 'Drukkerij Voorbeeld B.V.',
+        nameNorm: normalizeCounterpartyName('Drukkerij Voorbeeld B.V.'),
+        vatId: 'NL000099988B01',
+        ibans: [knownIban],
+        country: 'NL',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    const counterparties = async () => db().select().from(financeCounterparties);
+    const before = await counterparties();
+
     const docId = await uploadFile({
       name: 'scanned-invoice.pdf',
-      bytes: scannedPdf(),
+      bytes: scannedPdf('drukkerij', 2),
       purpose: 'dossier',
       administrationId: adminAId,
     });
     const dossier = await dossierForDocument(docId);
-    // Unreadable PDF uploaded inside Business A automatically started a quiet AI read.
     expect(dossier.aiRead?.status).toBe('reading');
+    const { read, dispatch } = await readOf(dossier.id);
 
-    const [readRow] = await db()
-      .select()
-      .from(financeAiReads)
-      .where(eq(financeAiReads.dossierId, dossier.id));
-    const [dispatchRow] = await db()
-      .select()
-      .from(dispatches)
-      .where(eq(dispatches.id, must(readRow?.dispatchId, 'scanned dispatchId')));
-    const dispatch = must(dispatchRow, 'scanned dispatch');
-
-    // Context carries the extracted JPEG page image (`kind: 'image'`), so every vision model can see the scanned PDF.
+    // The page pictures in page order, each fetched by the id the context gives.
     const ctx = await buildDispatchContext(t.services, dispatch);
-    expect(ctx.attachments).toHaveLength(1);
-    expect(ctx.attachments[0]).toMatchObject({
-      kind: 'image',
-      contentType: 'image/jpeg',
-      name: 'page-1.jpg',
-    });
-
-    // Scripted model reports figures that DO NOT add up (10000 + 2100 !== 13000 -> sums check).
-    const token = await issueDispatchToken(t.services, dispatch.id);
-    const mcp = await mcpClient(t.baseUrl, token.token);
-    try {
-      await mcp.call('finance_document_report', {
-        kind: 'purchase_invoice',
-        fields: {
-          documentType: 'invoice',
-          invoiceNumber: 'SCAN-2026-009',
-          issueDate: '2026-03-19',
-          currency: 'EUR',
-          supplier: { name: 'Drukkerij Voorbeeld B.V.', vatId: 'NL000099988B01' },
-          buyer: { name: 'Alpha Voorbeeld B.V.', vatId: 'NL000099911B01' },
-          totalNet: 10000,
-          totalVat: 2100,
-          totalGross: 13000,
-        },
-      });
-    } finally {
-      await mcp.close();
+    expect(ctx.attachments.map((a) => [a.kind, a.contentType])).toEqual([
+      ['image', 'image/jpeg'],
+      ['image', 'image/jpeg'],
+    ]);
+    for (const [i, a] of ctx.attachments.entries()) {
+      const got = await financeReadAttachment(t.services, dispatch, a.id);
+      expect(got?.bytes.includes(Buffer.from(`drukkerij-page-${i + 1}`))).toBe(true);
     }
+    expect(ctx.attachments[0]?.id).toBe(`att_fin_${read.id}_p1`);
+
+    // The model misreads the IBAN and reports figures that don't add up.
+    const misread = 'NL20INGB0001234567';
+    const res = await report(dispatch.id, {
+      kind: 'purchase_invoice',
+      fields: {
+        documentType: 'invoice',
+        invoiceNumber: 'SCAN-2026-009',
+        issueDate: '2026-03-19',
+        currency: 'EUR',
+        supplier: { name: 'Drukkerij Voorbeeld B.V.', vatId: 'NL000099977B01', iban: misread },
+        buyer: { name: 'Alpha Voorbeeld B.V.', vatId: 'NL000099911B01' },
+        totalNet: 10000,
+        totalVat: 2100,
+        totalGross: 13000,
+      },
+    });
+    expect(res).toMatchObject({ isError: false, body: { stored: true } });
     await t.services.background.settle();
 
-    const afterMismatch = (await call('GET', `/dossiers/${dossier.id}`)).json().dossier as FinanceDossier;
-    expect(afterMismatch.status).toBe('needs_review');
-    expect(afterMismatch.aiRead?.totalsCheck).toBe('sums_mismatch');
-    expect(afterMismatch.checks.find((c) => c.id === 'sums')?.ok).toBe(false);
-    expect(afterMismatch.questions.some((q) => q.reason === 'amounts_mismatch' && q.status === 'open')).toBe(
-      true,
-    );
-    expect(afterMismatch.proposalId).toBeNull();
+    const afterAi = await getDossier(dossier.id);
+    expect(afterAi.aiRead?.totalsCheck).toBe('sums_mismatch');
+    expect(afterAi.fields.supplier.iban).toBeNull();
+    expect(afterAi.aiRead?.suggested?.find((s) => s.path === 'supplier.iban')?.value).toBe(misread);
+    // Nothing shared changed: the known supplier keeps its IBAN and VAT id, and no supplier was added.
+    expect(await counterparties()).toEqual(before);
 
-    // Owner routes dossier into Business A (still in staging because AI never silently routes) and fixes totalGross
-    // with `confirmAi: true` -> confirms all AI fields, clears mismatch, becomes ready and drafts!
-    const routed = await call('POST', `/dossiers/${dossier.id}/route`, {
-      expectedVersion: afterMismatch.version,
-      administrationId: adminAId,
-    });
-    expect(routed.statusCode, routed.body).toBe(200);
-    const routedDossier = routed.json().dossier as FinanceDossier;
-    expect(routedDossier.status).toBe('needs_review');
-
+    // The owner corrects the IBAN and the total, and confirms what the page showed.
     const fixed = await call('PATCH', `/dossiers/${dossier.id}/fields`, {
-      expectedVersion: routedDossier.version,
+      expectedVersion: afterAi.version,
       kind: 'purchase_invoice',
       confirmAi: true,
       fields: {
-        ...routedDossier.fields,
+        ...afterAi.fields,
+        documentType: 'invoice',
+        invoiceNumber: 'SCAN-2026-009',
+        issueDate: '2026-03-19',
+        currency: 'EUR',
+        supplier: { ...afterAi.fields.supplier, name: 'Drukkerij Voorbeeld B.V.', iban: knownIban },
+        buyer: { ...afterAi.fields.buyer, name: 'Alpha Voorbeeld B.V.' },
+        totalNet: 10000,
+        totalVat: 2100,
         totalGross: 12100,
         vat: [{ rate: '21', base: 10000, vat: 2100, vatCode: null }],
       },
     });
     expect(fixed.statusCode, fixed.body).toBe(200);
     await t.services.background.settle();
+    const done = await getDossier(dossier.id);
+    expect(done.evidence['supplier.name']?.source).toBe('person');
+    expect(done.aiRead?.suggested ?? []).toEqual([]);
+    expect(done.counterpartyId).toBe(supplierId);
+    // A later bank payment to the misread IBAN still matches no supplier of the owner's.
+    const [supplier] = await db()
+      .select()
+      .from(financeCounterparties)
+      .where(eq(financeCounterparties.id, supplierId));
+    expect(supplier?.ibans).toEqual([knownIban]);
+    expect(supplier?.vatId).toBe('NL000099988B01');
+    const withMisread = (await counterparties()).filter((c) => c.ibans.includes(misread));
+    expect(withMisread).toEqual([]);
 
-    const finalDossier = (await call('GET', `/dossiers/${dossier.id}`)).json().dossier as FinanceDossier;
-    expect(finalDossier.evidence['supplier.name']?.source).toBe('person');
-    expect(finalDossier.aiRead?.unconfirmedFields).toEqual([]);
-    expect(['ready', 'proposed']).toContain(finalDossier.status);
-    expect(finalDossier.proposalId).not.toBeNull();
-
-    // Signed audit events never carry amounts, supplier names, or IBANs.
+    // Signed events carry no amounts, names or IBANs.
     const aiEvents = await db()
       .select()
       .from(events)
-      .where(and(eq(events.burrowId, TEST_BURROW_ID), eq(events.type, 'finance.ai_read_done')))
-      .orderBy(desc(events.createdAt));
-    expect(aiEvents.length).toBeGreaterThanOrEqual(2);
+      .where(
+        and(
+          eq(events.burrowId, TEST_BURROW_ID),
+          inArray(events.type, ['finance.ai_read_done', 'finance.ai_read_failed']),
+        ),
+      );
     const serialized = JSON.stringify(aiEvents.map((e) => e.payload));
-    expect(serialized).not.toContain('Tankstation');
-    expect(serialized).not.toContain('Drukkerij');
-    expect(serialized).not.toContain('6050');
-    expect(serialized).not.toContain('13000');
-
-    // Keep toFinanceDossier import verified.
-    expect(toFinanceDossier).toBeDefined();
+    for (const secret of ['Tankstation', 'Drukkerij', '6050', '13000', misread])
+      expect(serialized).not.toContain(secret);
   });
 
-  it('cancels queued reads and refuses document fetch when switched off, supports manual retry, and never falls back to another provider', async () => {
+  it('checks the owner’s consent at every step: another model, a move, a private mark or switching off stops a read', async () => {
+    const upload = async (tag: string) => {
+      const docId = await uploadFile({
+        name: `${tag}.jpg`,
+        bytes: uniqueJpeg(tag),
+        purpose: 'receipt',
+        administrationId: adminAId,
+      });
+      const dossier = await dossierForDocument(docId);
+      expect(dossier.aiRead?.status).toBe('reading');
+      const { dispatch } = await readOf(dossier.id);
+      const ctx = await buildDispatchContext(t.services, dispatch);
+      const attId = must(ctx.attachments[0]?.id, 'attachment id');
+      expect(await financeReadAttachment(t.services, dispatch, attId)).not.toBeNull();
+      return { dossier, dispatch, attId };
+    };
+    const stopped = async (one: Awaited<ReturnType<typeof upload>>) => {
+      const [d] = await db().select().from(dispatches).where(eq(dispatches.id, one.dispatch.id));
+      expect(d?.state).toBe('cancelled');
+      expect(await financeReadAttachment(t.services, one.dispatch, one.attId)).toBeNull();
+      await expect(buildDispatchContext(t.services, one.dispatch)).rejects.toBeInstanceOf(FinanceReadRefused);
+      const res = await report(one.dispatch.id, { unreadable: true });
+      expect(res.isError || (res.body as { stored?: boolean }).stored === false).toBe(true);
+      const view = await getDossier(one.dossier.id);
+      expect(view.aiRead).toMatchObject({ status: 'failed', problem: 'stopped' });
+      expect(view.aiRead?.suggested ?? []).toEqual([]);
+    };
+
+    // Another model for the business: its reads stop.
+    const lunch = await upload('alpha-lunch');
+    await setAiReading(adminAId, { enabled: true, provider: 'claude', model: 'sonnet' });
+    await stopped(lunch);
+    await setAiReading(adminAId, { enabled: true, ...LOCAL });
+
+    // Moved to another business: its read stops.
+    const moved = await upload('alpha-moved');
+    const routed = await call('POST', `/dossiers/${moved.dossier.id}/route`, {
+      expectedVersion: (await getDossier(moved.dossier.id)).version,
+      administrationId: adminBId,
+    });
+    expect(routed.statusCode, routed.body).toBe(200);
+    await stopped(moved);
+
+    // Made private: its read stops.
+    const kept = await upload('alpha-private');
+    const priv = await call('POST', `/dossiers/${kept.dossier.id}/act`, {
+      action: 'private',
+      expectedVersion: (await getDossier(kept.dossier.id)).version,
+    });
+    expect(priv.statusCode, priv.body).toBe(200);
+    await stopped(kept);
+
+    // A read already running when the business is switched off: cancelled, and the choice is kept for later.
+    const running = await upload('alpha-running');
+    await onlyQueued(running.dispatch.id);
+    const claimed = await t.services.runtime.claim({
+      runnerId: RUNNER,
+      providers: ['claude', 'codex', 'local'],
+      engines: ['hermes', 'digger'],
+      waitMs: 0,
+    });
+    expect(claimed?.dispatch.id).toBe(running.dispatch.id);
+    const off = await setAiReading(adminAId, { enabled: false, ...LOCAL });
+    expect(off.aiReading).toEqual({ enabled: false, ...LOCAL, where: LOCAL_ROUTE });
+    await stopped(running);
+    await setAiReading(adminAId, { enabled: true, ...LOCAL });
+  });
+
+  it('pauses reads when the model’s route changes, until the owner picks it again', async () => {
     const docId = await uploadFile({
-      name: 'alpha-lunch.jpg',
-      bytes: uniqueJpeg('alpha-lunch'),
+      name: 'alpha-route.jpg',
+      bytes: uniqueJpeg('alpha-route'),
       purpose: 'receipt',
       administrationId: adminAId,
     });
     const dossier = await dossierForDocument(docId);
-    expect(dossier.aiRead?.status).toBe('reading');
-
-    const [readRow] = await db()
-      .select()
-      .from(financeAiReads)
-      .where(eq(financeAiReads.dossierId, dossier.id));
-    const lunchDispatchId = must(readRow?.dispatchId, 'lunch dispatchId');
-    const [dispatchBeforeRow] = await db()
-      .select()
-      .from(dispatches)
-      .where(eq(dispatches.id, lunchDispatchId));
-    const dispatchBefore = must(dispatchBeforeRow, 'dispatchBefore');
-    expect(dispatchBefore.state).toBe('queued');
-
-    // Turning Business A's switch OFF cancels the queued read and stops attachment delivery immediately.
-    const adminRow = (await call('GET', '/administrations'))
-      .json()
-      .administrations.find((a: FinanceAdministration) => a.id === adminAId) as FinanceAdministration;
-    const disableA = await call('POST', `/administrations/${adminAId}/ai-reading`, {
-      expectedVersion: adminRow.version,
-      enabled: false,
-      provider: 'local',
-      model: 'qwen2.5-vl-7b',
+    const { dispatch } = await readOf(dossier.id);
+    // A second read already running when the address changes.
+    const runningDossier = await dossierForDocument(
+      await uploadFile({
+        name: 'alpha-route-running.jpg',
+        bytes: uniqueJpeg('alpha-route-running'),
+        purpose: 'receipt',
+        administrationId: adminAId,
+      }),
+    );
+    const running = (await readOf(runningDossier.id)).dispatch;
+    await onlyQueued(running.id);
+    const claimed = await t.services.runtime.claim({
+      runnerId: RUNNER,
+      providers: ['claude', 'codex', 'local'],
+      engines: ['hermes', 'digger'],
+      waitMs: 0,
     });
-    expect(disableA.statusCode, disableA.body).toBe(200);
+    expect(claimed?.dispatch.id).toBe(running.id);
+    const runningAtt = must(claimed?.attachments[0]?.id, 'running attachment');
+    await db().update(dispatches).set({ state: 'queued' }).where(eq(dispatches.id, dispatch.id));
 
-    const [dispatchAfter] = await db().select().from(dispatches).where(eq(dispatches.id, lunchDispatchId));
-    expect(dispatchAfter?.state).toBe('cancelled');
-    expect(await financeReadAttachment(t.services, dispatchBefore, `fai_${dossier.id}`)).toBeNull();
+    // The custom model moves to an address on the public internet.
+    await setLocalModel('https://models.example.com/v1');
+    try {
+      // The running read gets no file and its report doesn't count.
+      expect(await financeReadAttachment(t.services, running, runningAtt)).toBeNull();
+      const late = await report(running.id, {
+        receipt: { shop: 'Bakkerij Voorbeeld', date: '2026-03-20', total: 1210, bought: 'food_drink' },
+      });
+      expect(late).toMatchObject({ isError: false, body: { stored: false } });
+      const lateView = await getDossier(runningDossier.id);
+      expect(lateView.aiRead).toMatchObject({ status: 'failed', problem: 'route_changed', receipt: null });
 
-    // Re-enable Business A on `claude` while runner only advertises `local` -> refuses with provider_not_ready,
-    // never silently falls back to `local`.
-    const enableClaude = await call('POST', `/administrations/${adminAId}/ai-reading`, {
-      expectedVersion: disableA.json().administration.version,
-      enabled: true,
-      provider: 'claude',
-      model: 'sonnet',
+      const { models } = (await call('GET', '/ai-reading/models')).json() as {
+        models: { provider: string; where: Record<string, unknown> | null }[];
+      };
+      expect(models.find((m) => m.provider === 'local')?.where).toEqual({
+        kind: 'internet',
+        label: 'Studio Ollama',
+        host: 'models.example.com',
+      });
+
+      // The waiting read doesn't run: its turn ends at the claim, and the read says why.
+      await onlyQueued(dispatch.id);
+      expect(
+        await t.services.runtime.claim({
+          runnerId: RUNNER,
+          providers: ['claude', 'codex', 'local'],
+          engines: ['hermes', 'digger'],
+          waitMs: 0,
+        }),
+      ).toBeNull();
+      const [ended] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+      expect(ended?.state).toBe('failed');
+      expect((await getDossier(dossier.id)).aiRead).toMatchObject({
+        status: 'failed',
+        problem: 'route_changed',
+      });
+
+      // A new read waits for the owner too.
+      const again = await call('POST', `/dossiers/${dossier.id}/ai-read`, {
+        expectedVersion: (await getDossier(dossier.id)).version,
+      });
+      expect(again.statusCode, again.body).toBe(200);
+      expect(again.json().dossier.aiRead).toMatchObject({ status: 'failed', problem: 'route_changed' });
+
+      // The owner picks the model again: the internet route is what they agree to now, and reads go on.
+      const picked = await setAiReading(adminAId, { enabled: true, ...LOCAL });
+      expect(picked.aiReading?.where).toEqual({
+        kind: 'internet',
+        label: 'Studio Ollama',
+        host: 'models.example.com',
+      });
+      const retry = await call('POST', `/dossiers/${dossier.id}/ai-read`, {
+        expectedVersion: (await getDossier(dossier.id)).version,
+      });
+      expect(retry.json().dossier.aiRead).toMatchObject({ status: 'reading' });
+    } finally {
+      await setLocalModel('http://10.100.0.12:11434/v1');
+      await setAiReading(adminAId, { enabled: true, ...LOCAL });
+    }
+  });
+
+  it('never runs a read on another model, and a failure keeps no value from the document', async () => {
+    const docId = await uploadFile({
+      name: 'alpha-taxi.jpg',
+      bytes: uniqueJpeg('alpha-taxi'),
+      purpose: 'receipt',
+      administrationId: adminAId,
     });
-    expect(enableClaude.statusCode, enableClaude.body).toBe(200);
+    const dossier = await dossierForDocument(docId);
+    const { dispatch } = await readOf(dossier.id);
 
-    await t.services.runtime.claim({
-      runnerId: 'rnr_scripted_ai',
+    // The model fails with words that quote the document: the turn keeps only the kind of failure.
+    await onlyQueued(dispatch.id);
+    const claimed = await t.services.runtime.claim({
+      runnerId: RUNNER,
       providers: ['local'],
       engines: ['hermes', 'digger'],
       waitMs: 0,
     });
-
-    const refreshed = (await call('GET', `/dossiers/${dossier.id}`)).json().dossier as FinanceDossier;
-    // Stale version returns 409.
-    const stale = await call('POST', `/dossiers/${dossier.id}/ai-read`, {
-      expectedVersion: refreshed.version - 1,
+    expect(claimed?.dispatch.id).toBe(dispatch.id);
+    await t.services.runtime.finalize(dispatch.id, {
+      outcome: 'failed',
+      error: 'model said: Taxicentrale Voorbeeld charged 4.410,00 to NL91ABNA0417164300',
     });
-    expect(stale.statusCode).toBe(409);
+    await t.services.runtime.finalize(dispatch.id, {
+      outcome: 'failed',
+      error: 'model said: Taxicentrale Voorbeeld charged 4.410,00 to NL91ABNA0417164300',
+    });
+    const [failed] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(JSON.stringify(failed)).not.toContain('Taxicentrale');
+    await t.services.background.settle();
 
-    // Current version records `provider_not_ready` and queues zero fallback dispatches.
-    const retryNotReady = await call('POST', `/dossiers/${dossier.id}/ai-read`, {
+    // Switched to claude while only `local` can run: the read says the model isn't ready, never runs elsewhere.
+    await setAiReading(adminAId, { enabled: true, provider: 'claude', model: 'sonnet' });
+    await t.services.runtime.claim({
+      runnerId: RUNNER,
+      providers: ['local'],
+      engines: ['hermes', 'digger'],
+      waitMs: 0,
+    });
+    const refreshed = await getDossier(dossier.id);
+    expect(
+      (await call('POST', `/dossiers/${dossier.id}/ai-read`, { expectedVersion: refreshed.version - 1 }))
+        .statusCode,
+    ).toBe(409);
+    const notReady = await call('POST', `/dossiers/${dossier.id}/ai-read`, {
       expectedVersion: refreshed.version,
     });
-    expect(retryNotReady.statusCode, retryNotReady.body).toBe(200);
-    expect(retryNotReady.json().dossier.aiRead).toMatchObject({
+    expect(notReady.statusCode, notReady.body).toBe(200);
+    expect(notReady.json().dossier.aiRead).toMatchObject({
       status: 'failed',
       problem: 'provider_not_ready',
       provider: 'claude',
       model: 'sonnet',
     });
-
-    // Once `claude` is ready again, manual retry queues a `claude` turn (still never another provider).
+    const turns = await db().select().from(financeAiReads).where(eq(financeAiReads.dossierId, dossier.id));
+    expect(turns.every((r) => r.provider !== 'local' || r.dispatchId === dispatch.id)).toBe(true);
     await t.services.runtime.claim({
-      runnerId: 'rnr_scripted_ai',
+      runnerId: RUNNER,
       providers: ['claude', 'codex', 'local'],
       engines: ['hermes', 'digger'],
       waitMs: 0,
     });
-    const retryReady = await call('POST', `/dossiers/${dossier.id}/ai-read`, {
-      expectedVersion: retryNotReady.json().dossier.version,
+    await setAiReading(adminAId, { enabled: true, ...LOCAL });
+  });
+
+  it('starts no read, and runs no waiting one, while the release the box would go back to doesn’t know them', async () => {
+    const docId = await uploadFile({
+      name: 'alpha-rollback.jpg',
+      bytes: uniqueJpeg('alpha-rollback'),
+      purpose: 'receipt',
+      administrationId: adminAId,
     });
-    expect(retryReady.statusCode, retryReady.body).toBe(200);
-    expect(retryReady.json().dossier.aiRead).toMatchObject({
-      status: 'reading',
-      provider: 'claude',
-      model: 'sonnet',
-    });
+    const dossier = await dossierForDocument(docId);
+    const { dispatch } = await readOf(dossier.id);
+
+    const gate = t.services.newerAutomations;
+    const ready = gate.financeAiReadingReady.bind(gate);
+    gate.financeAiReadingReady = async () => false;
+    try {
+      // The waiting read ends without running.
+      await onlyQueued(dispatch.id);
+      expect(
+        await t.services.runtime.claim({
+          runnerId: RUNNER,
+          providers: ['claude', 'codex', 'local'],
+          engines: ['hermes', 'digger'],
+          waitMs: 0,
+        }),
+      ).toBeNull();
+      const [ended] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+      expect(ended?.state).toBe('failed');
+      // A new upload starts none.
+      const next = await dossierForDocument(
+        await uploadFile({
+          name: 'alpha-rollback-2.jpg',
+          bytes: uniqueJpeg('alpha-rollback-2'),
+          purpose: 'receipt',
+          administrationId: adminAId,
+        }),
+      );
+      expect(next.aiRead?.status ?? 'none').not.toBe('reading');
+    } finally {
+      gate.financeAiReadingReady = ready;
+    }
   });
 });

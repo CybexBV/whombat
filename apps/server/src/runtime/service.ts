@@ -69,6 +69,8 @@ import { personOfAccountIn } from '../domain/turn-person';
 import { stoppableTurn } from '../domain/turn-stop';
 import { AssessmentRefused, parseRefusedError, refusedError } from '../feedback/assessment';
 import { AssessmentAlreadyRecorded } from '../feedback/dispatch';
+import { FinanceReadRefused } from '../finance/ai-reading/turn';
+import { stopRefusedAiRead } from '../finance/ai-reading/watch';
 import { ownSignIns } from '../gateway/claim';
 import { gatewaySwitchesAnywhere } from '../gateway/store';
 import { ApiError, notFound } from '../lib/errors';
@@ -439,6 +441,17 @@ export class RunnerRuntime {
           return context;
         } catch (err) {
           // A retried assessment turn whose assessment is already recorded: done, without a turn or a message.
+          // A Finance document read whose owner's consent no longer holds: its read says why, and the turn ends without
+          // running (no retry: it would only refuse again).
+          if (err instanceof FinanceReadRefused) {
+            await stopRefusedAiRead(this.services, row, err.problem);
+            await this.finalize(
+              row.id,
+              { outcome: 'failed', error: 'stopped', refusal: 'stopped' },
+              { unsent },
+            );
+            continue;
+          }
           if (err instanceof AssessmentAlreadyRecorded) {
             await this.finalize(row.id, { outcome: 'done' });
             continue;

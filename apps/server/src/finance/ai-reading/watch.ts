@@ -5,6 +5,7 @@
  * - Periodically runs `financeTidyAiReads` so ended or timed-out reading turns never leave a dossier stuck in
  *   `reading`.
  */
+import type { FinanceAiReadProblem } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import {
   financeAdministrations,
@@ -23,6 +24,7 @@ import { financePrincipal } from '../principal';
 import {
   dossierNeedsAutoAiRead,
   financeStartAiRead,
+  financeStopAiRead,
   financeTidyAiReads,
   governingAdminIdOf,
   readableDocumentOf,
@@ -59,8 +61,12 @@ export async function maybeStartAiReadForDossier(
     loadAgentRow(services.db, burrowId),
     resolveAiModelInfo(services, burrowId, setting.provider, setting.model),
   ]);
+  // The release the box would go back to must know these reads, or one left waiting could run there as an ordinary turn.
   const ready =
-    owner && agent ? (await providerReadiness(services, agent, setting.provider, owner)).ok : false;
+    owner && agent
+      ? (await providerReadiness(services, agent, setting.provider, owner)).ok &&
+        (await services.newerAutomations.financeAiReadingReady())
+      : false;
 
   const actorId = await financePrincipal.ensure(services, burrowId);
   const res = await services.pipeline.commit(
@@ -72,7 +78,7 @@ export async function maybeStartAiReadForDossier(
       provider: setting.provider,
       model: setting.model,
       modelLabel: info.label,
-      where: info.where,
+      route: info.where,
       ready,
       manual: false,
     },
@@ -109,4 +115,25 @@ export async function tidyFinanceAiReads(services: Services): Promise<{ tidied: 
     }
   }
   return { tidied };
+}
+
+/** Ends a read whose turn the server refused to start, with why (the turn itself ends without running). */
+export async function stopRefusedAiRead(
+  services: Services,
+  dispatch: { id: string; burrowId: string },
+  problem: FinanceAiReadProblem,
+): Promise<void> {
+  try {
+    const actorId = await financePrincipal.ensure(services, dispatch.burrowId);
+    await services.pipeline.commit(
+      financeStopAiRead,
+      { dispatchId: dispatch.id, problem },
+      { burrowId: dispatch.burrowId, actorId },
+    );
+  } catch (err) {
+    services.log.warn(
+      { err: loggedError(err), dispatchId: dispatch.id },
+      'finance: could not end a refused read',
+    );
+  }
 }

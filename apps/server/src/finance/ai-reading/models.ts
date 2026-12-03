@@ -1,6 +1,8 @@
 /**
  * The box's own models available for Finance AI reading (`finance.aiReadingModels`, opt-in per business), with
- * readiness and where each model runs (local network, cloud directly, or cloud through the AI gateway).
+ * readiness and where a document would really go (`currentAiRoute`): the owner's own network, a model on the internet,
+ * a cloud vendor directly, or a cloud vendor through the AI gateway. Only models a runner listed are offered: without a
+ * list Settings says so (`unlisted`), never guessed names.
  */
 import {
   type AgentProvider,
@@ -8,84 +10,32 @@ import {
   type FinanceAiModelChoice,
   type FinanceAiModelWhere,
   type LocalModelView,
-  type ProviderModel,
 } from '@whombat/core';
 import { burrowLocalModel, providerModels } from '../../chats/thread-runtime';
-import type { Db, Tx } from '../../db/client';
+import type { Db } from '../../db/client';
 import { gatewayName, switchedGateway } from '../../gateway/store';
+import { localModelRoute } from '../../local-model/check';
 import { agentRuntimeOf, loadAgentRow, type PrincipalRow } from '../../read/principals';
 import { providerReadiness } from '../../runtime/readiness';
 import type { Services } from '../../services';
 
-/** Fallback model list used only when no runner has reported models for a cloud provider yet. */
-const FALLBACK_MODELS: Readonly<Record<'claude' | 'codex', readonly ProviderModel[]>> = {
-  claude: [
-    {
-      id: 'sonnet',
-      label: 'Sonnet',
-      description: 'Anthropic Claude Sonnet',
-      efforts: ['low', 'medium', 'high'],
-      isDefault: true,
-    },
-    {
-      id: 'opus',
-      label: 'Opus',
-      description: 'Anthropic Claude Opus',
-      efforts: ['low', 'medium', 'high'],
-      isDefault: false,
-    },
-    {
-      id: 'haiku',
-      label: 'Haiku',
-      description: 'Anthropic Claude Haiku',
-      efforts: ['low', 'medium', 'high'],
-      isDefault: false,
-    },
-  ],
-  codex: [
-    {
-      id: 'gpt-5.4',
-      label: 'GPT-5.4',
-      description: 'OpenAI GPT-5.4',
-      efforts: ['low', 'medium', 'high'],
-      isDefault: true,
-    },
-    {
-      id: 'gpt-5.4-mini',
-      label: 'GPT-5.4 mini',
-      description: 'OpenAI GPT-5.4 mini',
-      efforts: ['low', 'medium', 'high'],
-      isDefault: false,
-    },
-  ],
-};
-
-function hostFromUrl(baseUrl: string | null | undefined): string | null {
-  if (!baseUrl) return null;
-  try {
-    return new URL(baseUrl).host.slice(0, 200) || null;
-  } catch {
-    return null;
-  }
-}
-
-/** Where a provider's model runs right now for this burrow: local network, cloud directly, or cloud via gateway. */
-export async function aiModelWhereOf(
-  db: Db | Tx,
+/**
+ * Where a provider's model takes a document right now: for `local` its address resolved and classified (null when it
+ * can't be reached there); for a cloud provider the AI gateway switched on for it, or the vendor directly.
+ */
+export async function currentAiRoute(
+  services: Services,
   burrowId: string,
   provider: AgentProvider,
   localModel?: LocalModelView | null,
-): Promise<FinanceAiModelWhere> {
+): Promise<FinanceAiModelWhere | null> {
   if (provider === 'local') {
-    const local = localModel === undefined ? await burrowLocalModel(db as Db, burrowId) : localModel;
-    return {
-      kind: 'local',
-      label: local?.label?.trim() || local?.model?.trim() || null,
-      host: hostFromUrl(local?.baseUrl),
-    };
+    const local = localModel === undefined ? await burrowLocalModel(services.db, burrowId) : localModel;
+    const route = await localModelRoute(services, local);
+    return route ? { kind: route.kind, label: route.label, host: route.host } : null;
   }
   const vendor = provider === 'claude' ? 'Anthropic' : 'OpenAI';
-  const gateway = await switchedGateway(db as Db, burrowId, provider);
+  const gateway = await switchedGateway(services.db as Db, burrowId, provider);
   if (gateway) {
     return {
       kind: 'gateway',
@@ -93,11 +43,7 @@ export async function aiModelWhereOf(
       host: vendor,
     };
   }
-  return {
-    kind: 'cloud',
-    label: vendor,
-    host: null,
-  };
+  return { kind: 'cloud', label: vendor, host: null };
 }
 
 /** Every model the box knows across its configured providers, with readiness and where each runs. */
@@ -109,6 +55,7 @@ export async function listFinanceAiModels(
   models: FinanceAiModelChoice[];
   defaultProvider: AgentProvider | null;
   defaultModel: string | null;
+  unlisted: AgentProvider[];
 }> {
   const [agent, localModel] = await Promise.all([
     loadAgentRow(services.db, burrowId),
@@ -116,14 +63,16 @@ export async function listFinanceAiModels(
   ]);
   const agentRuntime = agent ? agentRuntimeOf(agent.runtime) : null;
   const models: FinanceAiModelChoice[] = [];
+  const unlisted: AgentProvider[] = [];
 
   for (const provider of CHAT_PROVIDERS) {
-    const listed =
-      providerModels(services, provider, localModel) ??
-      (provider === 'local' ? null : [...FALLBACK_MODELS[provider]]);
-    if (!listed || listed.length === 0) continue;
+    const listed = providerModels(services, provider, localModel);
+    if (!listed || listed.length === 0) {
+      if (provider !== 'local') unlisted.push(provider);
+      continue;
+    }
     const [where, readiness] = await Promise.all([
-      aiModelWhereOf(services.db, burrowId, provider, localModel),
+      currentAiRoute(services, burrowId, provider, localModel),
       agent ? providerReadiness(services, agent, provider, person) : Promise.resolve({ ok: false as const }),
     ]);
     for (const m of listed) {
@@ -133,7 +82,7 @@ export async function listFinanceAiModels(
         label: m.label,
         description: m.description ?? '',
         isDefault: m.isDefault,
-        ready: readiness.ok,
+        ready: readiness.ok && where !== null,
         where,
       });
     }
@@ -150,21 +99,18 @@ export async function listFinanceAiModels(
     providerList[0]?.model ??
     null;
 
-  return { models: models.slice(0, 60), defaultProvider, defaultModel };
+  return { models: models.slice(0, 60), defaultProvider, defaultModel, unlisted };
 }
 
-/** Resolves display label and where-it-runs info for a business's saved provider + model. */
+/** The display label of a business's saved provider + model, and where a read would go now (null: can't be reached). */
 export async function resolveAiModelInfo(
   services: Services,
   burrowId: string,
   provider: AgentProvider,
   model: string,
-): Promise<{ label: string; where: FinanceAiModelWhere }> {
+): Promise<{ label: string; where: FinanceAiModelWhere | null }> {
   const localModel = provider === 'local' ? await burrowLocalModel(services.db, burrowId) : null;
-  const where = await aiModelWhereOf(services.db, burrowId, provider, localModel);
-  const listed =
-    providerModels(services, provider, localModel) ??
-    (provider === 'local' ? null : [...FALLBACK_MODELS[provider]]);
-  const match = listed?.find((m) => m.id === model);
+  const where = await currentAiRoute(services, burrowId, provider, localModel);
+  const match = providerModels(services, provider, localModel)?.find((m) => m.id === model);
   return { label: match?.label ?? model, where };
 }

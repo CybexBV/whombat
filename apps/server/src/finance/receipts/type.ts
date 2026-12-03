@@ -12,7 +12,6 @@ import {
 } from '@whombat/core';
 import {
   buildPaymentProposal,
-  confirmAiEvidence,
   emptyInvoiceFields,
   normalizeInvoiceNumber,
   type OpenItemFacts,
@@ -22,6 +21,7 @@ import {
   receiptFields,
   receiptParts,
   receiptVatGroups,
+  withoutAiSuggestions,
 } from '@whombat/core/finance';
 import { and, asc, eq } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
@@ -131,11 +131,9 @@ export const financeReceiptType = financeCommand({
     }
 
     // The receipt's lines and VAT are what the owner typed; what reading found of them goes.
-    const evidence: Record<string, FieldEvidence> = confirmAiEvidence(
-      Object.fromEntries(
-        Object.entries(row.evidence).filter(
-          ([path]) => !/^(lines|vat\.|dueDate|creditedInvoiceNumber)/.test(path),
-        ),
+    const evidence: Record<string, FieldEvidence> = Object.fromEntries(
+      Object.entries(row.evidence).filter(
+        ([path]) => !/^(lines|vat\.|dueDate|creditedInvoiceNumber)/.test(path),
       ),
     );
     for (const path of RECEIPT_FIELD_PATHS)
@@ -152,7 +150,8 @@ export const financeReceiptType = financeCommand({
       routing: placedByOwner(adminId),
       problem: null,
       receipt,
-      aiRead: row.aiRead ? { ...row.aiRead, receipt: null, unconfirmedFields: [] } : null,
+      // What AI suggested is settled: the owner typed the receipt with it in view.
+      aiRead: row.aiRead ? withoutAiSuggestions(row.aiRead) : null,
       version: create ? 1 : row.version + 1,
     };
     const saved = await saveDossier(tx, ctx, next, {

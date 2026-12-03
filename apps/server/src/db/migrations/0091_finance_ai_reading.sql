@@ -8,6 +8,7 @@ CREATE TABLE "finance_ai_reads" (
 	"state" text NOT NULL,
 	"provider" text NOT NULL,
 	"model" text NOT NULL,
+	"route" jsonb,
 	"problem" text,
 	"started_at" timestamp with time zone NOT NULL,
 	"finished_at" timestamp with time zone

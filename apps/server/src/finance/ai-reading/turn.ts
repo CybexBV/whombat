@@ -2,17 +2,19 @@
  * Context and document attachment serving for a `finance_read` quiet turn:
  * - Only THAT single Finance document is attached or described — never other books, businesses, conversations,
  *   memory, Vault, connections, or workspace files.
- * - Images (receipt photos, scans) are sent directly as `kind: 'image'`.
- * - Scanned PDFs extract embedded JPEG/PNG page images as `kind: 'image'` so every engine and vision provider
- *   (Hermes, Digger, Claude, ChatGPT, Local) can read them; vector-only PDFs also attach as `kind: 'document'` and
- *   include bounded extracted text when available.
- * - `financeReadAttachment` serves bytes strictly for the active `finance_read` dispatch, re-checking that Finance
- *   and that business's `aiReading.enabled` switch are still on.
+ * - Images (receipt photos) are sent directly as `kind: 'image'`.
+ * - A scanned PDF sends its page pictures in page order (`scan-read.ts`, found once per read); the PDF itself goes too
+ *   whenever a page has no picture or the PDF has text, so a logo or a text page never hides the rest. A long scan
+ *   sends its first pages and says how many of how many (`coverage`).
+ * - Every step checks the owner's consent as it is then (`aiReadRefusal`): the context isn't built and no file is
+ *   served once the business's choice, the place the model runs, the dossier's business or privacy changed.
  */
 import { createHash } from 'node:crypto';
+import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
 import {
   type AttachmentRef,
   FINANCE_DOCUMENT_MAX_BYTES,
+  type FinanceAiReadProblem,
   type FinanceReadDispatchContext,
   newId,
 } from '@whombat/core';
@@ -28,10 +30,12 @@ import {
 import type { DispatchRow } from '../../runtime/context';
 import type { Services } from '../../services';
 import { financeArchive } from '../archive';
-import { financeEnabled } from '../module';
-import { extractPdfImages } from './pdf-images';
+import { aiReadRefusal, type FinanceAiReadRow } from './consent';
+import { currentAiRoute } from './models';
+import { readScan, SCAN_BUDGETS } from './scan-read';
+import type { ScanImage } from './scan-worker';
 
-export type FinanceAiReadRow = typeof financeAiReads.$inferSelect;
+export type { FinanceAiReadRow };
 
 /** Max extracted PDF text characters included in the quiet turn's context when a PDF had text. */
 const EXTRACTED_TEXT_MAX = 40_000;
@@ -43,6 +47,14 @@ export function financeReadOriginalAttId(runId: string): string {
 
 export function financeReadPageAttId(runId: string, pageIndex: number): string {
   return `att_fin_${runId}_p${pageIndex}`;
+}
+
+/** A read the server won't go on with: the turn doesn't start (`service.ts` ends it without running it). */
+export class FinanceReadRefused extends Error {
+  constructor(readonly problem: FinanceAiReadProblem) {
+    super(`finance read refused: ${problem}`);
+    this.name = 'FinanceReadRefused';
+  }
 }
 
 /** Looks up the `finance_ai_reads` row owned by this dispatch, or null. */
@@ -78,33 +90,133 @@ async function readArchivedBytes(services: Services, path: string): Promise<Buff
   return Buffer.concat(chunks);
 }
 
+/** The kinds of photo every model reads. */
+const MODEL_IMAGE_TYPES: ReadonlySet<string> = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+
+/* One scan per read -------------------------------------------------------------------------------------------------- */
+
+interface ReadScan {
+  at: number;
+  images: ScanImage[];
+  /** Whether the PDF itself goes too. */
+  sendPdf: boolean;
+  coverage: { pages: number; of: number } | null;
+}
+
+/** How long a read's scan is kept: as long as the read may run. */
+const SCAN_KEPT_MS = 11 * 60_000;
+/** Reads whose scans are kept at once. */
+const SCANS_KEPT = 6;
+const scans = new Map<string, Promise<ReadScan>>();
+const settled = new Map<string, ReadScan>();
+
+function forgetOldScans(now: number): void {
+  for (const [id, scan] of settled)
+    if (now - scan.at > SCAN_KEPT_MS) {
+      settled.delete(id);
+      scans.delete(id);
+    }
+  while (scans.size > SCANS_KEPT) {
+    const oldest = scans.keys().next().value;
+    if (oldest === undefined) break;
+    scans.delete(oldest);
+    settled.delete(oldest);
+  }
+}
+
 /**
- * Builds the `financeRead` context and `AttachmentRef[]` for one `finance_read` dispatch.
- * Returns null if Finance or that business's AI reading switch was turned off meanwhile.
+ * The pictures of a read's PDF, found once for the read however often the runner fetches them. `pdfFits`: whether the
+ * PDF itself is small enough to give a model (`ATTACHMENT_LIMITS.documentBytes`); one too big goes as its pictures only.
+ */
+function scanOf(
+  readId: string,
+  bytes: () => Promise<Buffer | null>,
+  hasText: boolean,
+  pdfFits: boolean,
+): Promise<ReadScan> {
+  forgetOldScans(Date.now());
+  const known = scans.get(readId);
+  if (known) return known;
+  const run = (async (): Promise<ReadScan> => {
+    const pdf = await bytes();
+    const found = pdf ? await readScan(pdf) : null;
+    const scan: ReadScan = !found?.ok
+      ? { at: Date.now(), images: [], sendPdf: pdfFits, coverage: null }
+      : (() => {
+          const looked = Math.min(found.pages, SCAN_PAGES_LOOKED);
+          // Every page looked at has its picture: the pictures go alone; else (and for a PDF with text) the PDF too.
+          const wantsPdf =
+            hasText || found.images.length === 0 || found.covered < looked || found.pages === 0;
+          const sendPdf = wantsPdf && pdfFits;
+          const coverage =
+            !sendPdf && found.pages > found.covered
+              ? { pages: found.covered, of: Math.max(1, found.pages) }
+              : null;
+          return { at: Date.now(), images: found.images, sendPdf, coverage };
+        })();
+    settled.set(readId, scan);
+    return scan;
+  })();
+  scans.set(readId, run);
+  run.catch(() => scans.delete(readId));
+  return run;
+}
+
+const SCAN_PAGES_LOOKED = SCAN_BUDGETS.maxPages;
+
+/** How much of its document a read's model was shown, when that was only part of it (null: all, or not known). */
+export function readCoverage(readId: string): { pages: number; of: number } | null {
+  return settled.get(readId)?.coverage ?? null;
+}
+
+/** Forgets a read's scan (tests). */
+export function forgetReadScan(readId: string): void {
+  scans.delete(readId);
+  settled.delete(readId);
+}
+
+/* Context and files -------------------------------------------------------------------------------------------------- */
+
+/** The read of a `finance_read` dispatch, while the owner's consent still holds; else why not. */
+async function consentedRead(
+  services: Services,
+  db: Db,
+  dispatch: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger'>,
+): Promise<{ read: FinanceAiReadRow } | { refused: FinanceAiReadProblem }> {
+  if (dispatch.trigger !== 'finance_read') return { refused: 'stopped' };
+  const read = await aiReadOfTurn(db, dispatch.burrowId, dispatch.id);
+  if (!read) return { refused: 'stopped' };
+  const route = await currentAiRoute(services, dispatch.burrowId, read.provider);
+  const refused = await aiReadRefusal(db, read, route);
+  return refused ? { refused } : { read };
+}
+
+/**
+ * Builds the `financeRead` context and `AttachmentRef[]` for one `finance_read` dispatch. Throws `FinanceReadRefused`
+ * when the owner's consent no longer holds, or the release the box would go back to doesn't know these reads: the turn
+ * doesn't run then.
  */
 export async function financeReadContextOf(
   services: Services,
   db: Db,
   row: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'conversationId' | 'threadRootId'>,
-): Promise<{ financeRead: FinanceReadDispatchContext; attachments: AttachmentRef[] } | null> {
-  if (row.trigger !== 'finance_read') return null;
-  if (!(await financeEnabled(db, row.burrowId))) return null;
-  const readRow = await aiReadOfTurn(db, row.burrowId, row.id);
-  if (readRow?.state !== 'reading') return null;
+): Promise<{ financeRead: FinanceReadDispatchContext; attachments: AttachmentRef[] }> {
+  if (!(await services.newerAutomations.financeAiReadingReady()))
+    throw new FinanceReadRefused('provider_not_ready');
+  const consent = await consentedRead(services, db, row);
+  if ('refused' in consent) throw new FinanceReadRefused(consent.refused);
+  const readRow = consent.read;
 
   const [[admin], [dossier], [doc]] = await Promise.all([
     db
-      .select({
-        aiReading: financeAdministrations.aiReading,
-        baseCurrency: financeAdministrations.baseCurrency,
-      })
+      .select({ baseCurrency: financeAdministrations.baseCurrency })
       .from(financeAdministrations)
-      .where(
-        and(
-          eq(financeAdministrations.id, readRow.adminId),
-          eq(financeAdministrations.burrowId, row.burrowId),
-        ),
-      ),
+      .where(eq(financeAdministrations.id, readRow.adminId)),
     db
       .select({ kind: financeDossiers.kind })
       .from(financeDossiers)
@@ -114,70 +226,71 @@ export async function financeReadContextOf(
       .from(financeDocuments)
       .where(and(eq(financeDocuments.id, readRow.documentId), eq(financeDocuments.burrowId, row.burrowId))),
   ]);
-  if (!admin?.aiReading?.enabled || !dossier || !doc) return null;
+  if (!admin || !dossier || !doc) throw new FinanceReadRefused('stopped');
 
   const mediaType = doc.mediaType.toLowerCase();
   const attachments: AttachmentRef[] = [];
   const messageId = row.threadRootId ?? newId('message');
   const conversationId = row.conversationId;
   let extractedText: string | null = null;
+  let coverage: { pages: number; of: number } | null = null;
+  const original = (kind: 'image' | 'document'): AttachmentRef => ({
+    id: financeReadOriginalAttId(readRow.id),
+    messageId,
+    conversationId,
+    name: doc.originalName,
+    contentType: doc.mediaType,
+    size: doc.size,
+    kind,
+    width: null,
+    height: null,
+    sha256: doc.sha256,
+  });
 
   if (mediaType.startsWith('image/')) {
-    attachments.push({
-      id: financeReadOriginalAttId(readRow.id),
-      messageId,
-      conversationId,
-      name: doc.originalName,
-      contentType: doc.mediaType,
-      size: doc.size,
-      kind: 'image',
-      width: null,
-      height: null,
-      sha256: doc.sha256,
-    });
+    // A photo a model can't be given (a HEIC, or one over the size a turn sends) fails now, not after a turn that
+    // only says it couldn't see it. The apps make photos fit before they upload them.
+    if (!MODEL_IMAGE_TYPES.has(mediaType) || doc.size > ATTACHMENT_LIMITS.imageBytes)
+      throw new FinanceReadRefused('unsupported_file');
+    attachments.push(original('image'));
   } else if (mediaType === 'application/pdf') {
     const pages = await db
       .select({ page: financeDocumentPages.page, text: financeDocumentPages.text })
       .from(financeDocumentPages)
       .where(eq(financeDocumentPages.documentId, doc.id))
       .orderBy(asc(financeDocumentPages.page));
-    if (pages.length > 0) {
-      extractedText = pages
+    const withText = pages.filter((p) => p.text.trim() !== '');
+    if (withText.length > 0) {
+      extractedText = withText
         .map((p) => `--- Page ${p.page} ---\n${p.text}`)
         .join('\n\n')
         .slice(0, EXTRACTED_TEXT_MAX);
     }
-    const bytes = await readArchivedBytes(services, doc.path);
-    const images = bytes ? extractPdfImages(bytes) : [];
-    for (const img of images) {
+    const scan = await scanOf(
+      readRow.id,
+      () => readArchivedBytes(services, doc.path),
+      withText.length > 0,
+      doc.size <= ATTACHMENT_LIMITS.documentBytes,
+    );
+    if (scan.images.length === 0 && !scan.sendPdf) throw new FinanceReadRefused('unsupported_file');
+    for (const [i, img] of scan.images.entries()) {
       attachments.push({
-        id: financeReadPageAttId(readRow.id, img.index),
+        id: financeReadPageAttId(readRow.id, i + 1),
         messageId,
         conversationId,
-        name: `page-${img.index}.${img.ext}`,
+        name: `page-${img.page}-${i + 1}.${img.ext}`,
         contentType: img.mediaType,
         size: img.bytes.byteLength,
         kind: 'image',
-        width: null,
-        height: null,
+        width: img.width,
+        height: img.height,
         sha256: createHash('sha256').update(img.bytes).digest('hex'),
       });
     }
-    // Always include the raw PDF when no raster scan images were found (for providers that take PDF documents directly).
-    if (images.length === 0) {
-      attachments.push({
-        id: financeReadOriginalAttId(readRow.id),
-        messageId,
-        conversationId,
-        name: doc.originalName,
-        contentType: doc.mediaType,
-        size: doc.size,
-        kind: 'document',
-        width: null,
-        height: null,
-        sha256: doc.sha256,
-      });
-    }
+    if (scan.sendPdf) attachments.push(original('document'));
+    coverage = scan.coverage;
+  } else {
+    throw new FinanceReadRefused('unsupported_file');
   }
 
   return {
@@ -191,61 +304,55 @@ export async function financeReadContextOf(
       pageCount: doc.pageCount,
       baseCurrency: admin.baseCurrency,
       ...(extractedText ? { extractedText } : {}),
+      ...(coverage ? { coverage } : {}),
     },
     attachments,
   };
 }
 
 /**
- * Serves one attachment for an active `finance_read` dispatch (`runnerFetch` in `files/routes.ts`).
- * Re-checks Finance and the business's opt-in switch on every fetch and never serves anything outside that one document.
+ * Serves one attachment for an active `finance_read` dispatch (`runnerFetch` in `files/routes.ts`). Checks the owner's
+ * consent on every fetch and never serves anything outside that one document.
  */
 export async function financeReadAttachment(
   services: Services,
   dispatch: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger'>,
   attachmentId: string,
 ): Promise<{ bytes: Buffer; contentType: string; filename: string } | null> {
-  if (dispatch.trigger !== 'finance_read') return null;
-  if (!(await financeEnabled(services.db, dispatch.burrowId))) return null;
-  const readRow = await aiReadOfTurn(services.db, dispatch.burrowId, dispatch.id);
-  if (readRow?.state !== 'reading') return null;
+  const consent = await consentedRead(services, services.db, dispatch);
+  if ('refused' in consent) return null;
+  const readRow = consent.read;
+  const [doc] = await services.db
+    .select()
+    .from(financeDocuments)
+    .where(
+      and(eq(financeDocuments.id, readRow.documentId), eq(financeDocuments.burrowId, dispatch.burrowId)),
+    );
+  if (!doc) return null;
 
-  const [[admin], [doc]] = await Promise.all([
-    services.db
-      .select({ aiReading: financeAdministrations.aiReading })
-      .from(financeAdministrations)
-      .where(
-        and(
-          eq(financeAdministrations.id, readRow.adminId),
-          eq(financeAdministrations.burrowId, dispatch.burrowId),
-        ),
-      ),
-    services.db
-      .select()
-      .from(financeDocuments)
-      .where(
-        and(eq(financeDocuments.id, readRow.documentId), eq(financeDocuments.burrowId, dispatch.burrowId)),
-      ),
-  ]);
-  if (!admin?.aiReading?.enabled || !doc) return null;
-
-  const origId = financeReadOriginalAttId(readRow.id);
-  if (attachmentId === origId) {
+  if (attachmentId === financeReadOriginalAttId(readRow.id)) {
     const bytes = await readArchivedBytes(services, doc.path);
     if (!bytes) return null;
     return { bytes, contentType: doc.mediaType, filename: doc.originalName };
   }
 
   const prefix = `att_fin_${readRow.id}_p`;
-  if (attachmentId.startsWith(prefix)) {
+  if (attachmentId.startsWith(prefix) && doc.mediaType.toLowerCase() === 'application/pdf') {
     const idx = Number(attachmentId.slice(prefix.length));
     if (!Number.isSafeInteger(idx) || idx < 1) return null;
-    const bytes = await readArchivedBytes(services, doc.path);
-    if (!bytes) return null;
-    const img = extractPdfImages(bytes).find((p) => p.index === idx);
+    const scan = await scanOf(
+      readRow.id,
+      () => readArchivedBytes(services, doc.path),
+      false,
+      doc.size <= ATTACHMENT_LIMITS.documentBytes,
+    );
+    const img = scan.images[idx - 1];
     if (!img) return null;
-    return { bytes: img.bytes, contentType: img.mediaType, filename: `page-${img.index}.${img.ext}` };
+    return {
+      bytes: Buffer.from(img.bytes.buffer, img.bytes.byteOffset, img.bytes.byteLength),
+      contentType: img.mediaType,
+      filename: `page-${img.page}-${idx}.${img.ext}`,
+    };
   }
-
   return null;
 }

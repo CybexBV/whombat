@@ -19,6 +19,7 @@ import {
   type LocalModelCheckState,
   type LocalModelDispatchContext,
   localModelAddressProblem,
+  localModelReach,
   ModelId,
   PROVIDER_MODELS_MAX,
   parseVaultUrl,
@@ -291,25 +292,60 @@ export async function localModelDispatch(
   const parsed = parseVaultUrl(stored.baseUrl);
   if (!parsed.ok) return null;
   const { scheme, host, hostKind } = parsed.url;
-  let addresses: string[] | null = hostKind === 'name' ? null : [host];
-  if (hostKind === 'name') {
-    let timer: NodeJS.Timeout | undefined;
-    const found = await Promise.race([
-      netOf(services)
-        .resolve(host)
-        .then((all) => all.map((a) => a.address))
-        .catch(() => null),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), TURN_RESOLVE_MS);
-        timer.unref?.();
-      }),
-    ]);
-    if (timer) clearTimeout(timer);
-    addresses = found;
-  }
+  const addresses = await addressesOf(services, host, hostKind);
   if (addresses && localModelAddressProblem(scheme, addresses)) {
     services.log.warn({ host }, 'the local model’s address is not one a turn may reach');
     return null;
   }
   return { v: 1, baseUrl: stored.baseUrl, model, defaultModel: stored.model, apiKey: key };
+}
+
+/** The addresses a base URL's host has now: an IP literal itself, a name resolved within `TURN_RESOLVE_MS` (null: not). */
+async function addressesOf(
+  services: Services,
+  host: string,
+  hostKind: 'name' | 'ipv4' | 'ipv6',
+): Promise<string[] | null> {
+  if (hostKind !== 'name') return [host];
+  let timer: NodeJS.Timeout | undefined;
+  const found = await Promise.race([
+    netOf(services)
+      .resolve(host)
+      .then((all) => all.map((a) => a.address))
+      .catch(() => null),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), TURN_RESOLVE_MS);
+      timer.unref?.();
+    }),
+  ]);
+  if (timer) clearTimeout(timer);
+  return found;
+}
+
+/**
+ * Where the model on the network really is right now, for Finance's AI reading (whose promise names the place a
+ * document goes): its host resolved and every address classified as a turn's would be. `local` only when every address
+ * is on the owner's own network, `internet` when one is on the public internet, null when it can't be reached there or
+ * its name doesn't resolve here (nothing is promised then, and no read goes).
+ */
+export async function localModelRoute(
+  services: Services,
+  stored: { baseUrl: string; model: string; label?: string | null } | null,
+): Promise<{ kind: 'local' | 'internet'; host: string; label: string | null } | null> {
+  if (!stored) return null;
+  const parsed = parseVaultUrl(stored.baseUrl);
+  if (!parsed.ok) return null;
+  const { scheme, host, hostKind } = parsed.url;
+  const addresses = await addressesOf(services, host, hostKind);
+  const reach = addresses ? localModelReach(scheme, addresses) : null;
+  if (!reach) return null;
+  let shown = host;
+  try {
+    shown = new URL(stored.baseUrl).host.slice(0, 200) || host;
+  } catch {}
+  return {
+    kind: reach === 'private' ? 'local' : 'internet',
+    host: shown,
+    label: stored.label?.trim() || stored.model.trim() || null,
+  };
 }

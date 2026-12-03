@@ -9,6 +9,7 @@ import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDossiers } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
+import { SKIP_STATUSES, stopAiReads } from '../ai-reading/consent';
 import { emitFinanceHook } from '../hooks';
 import { publishFinanceChanged } from '../module';
 import { type PlanOptions, planDossier, relatedThatFits, unlinkElsewhere } from './plan';
@@ -79,6 +80,27 @@ export async function saveDossier(
     duplicateOf: plan.duplicateOf,
     updatedAt: ctx.now,
   };
+  // An AI read going on stops when the dossier is made private, put aside or finished, or moves to another business:
+  // the owner agreed to send it for the business it was in, while it needed reading.
+  if (!options.create && values.aiRead?.status === 'reading') {
+    const stopAll = values.privateAt !== null || SKIP_STATUSES.has(values.status as DossierStatus);
+    if (stopAll || values.adminId) {
+      const stopped = await stopAiReads(
+        tx,
+        ctx,
+        { dossierId: values.id, ...(stopAll || !values.adminId ? {} : { notAdminId: values.adminId }) },
+        'stopped',
+        { dossiers: false },
+      );
+      if (stopped.length > 0)
+        values.aiRead = {
+          ...values.aiRead,
+          status: 'failed',
+          problem: 'stopped',
+          finishedAt: ctx.now.toISOString(),
+        };
+    }
+  }
   const [row] = options.create
     ? await tx.insert(financeDossiers).values(values).returning()
     : await tx

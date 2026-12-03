@@ -245,6 +245,9 @@ export async function wakeQuietly(
       capped: asked.capped,
       fromDesk,
       approvalId: args.approvalId ?? null,
+      // A Finance document read holds the owner's books from its first moment: failure records, activity and logs keep
+      // kinds and counts only, and the session it ran in goes with it.
+      ...(args.trigger === 'finance_read' ? { finance: true } : {}),
       // A wake in a thread of the person's Chat runs on the thread's choice (chat-runtime.md CR-02, CR-S04),
       // unless the caller pinned an explicit runtime (such as Finance AI reading's per-business model).
       runtime:

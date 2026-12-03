@@ -17,6 +17,7 @@ import type {
   DraftOrigin,
   FieldCheck,
   FieldEvidence,
+  FinanceAiModelWhere,
   FinanceAiReadingSetting,
   FinanceAiReadProblem,
   FinanceAiReadState,
@@ -999,6 +1000,8 @@ export const financeAiReads = pgTable(
     state: text('state').$type<'reading' | 'done' | 'failed'>().notNull(),
     provider: text('provider').$type<AgentProvider>().notNull(),
     model: text('model').notNull(),
+    /** Where the document goes for this read, as the owner agreed to for the business (`FinanceAiReadingSetting.where`). */
+    route: jsonb('route').$type<FinanceAiModelWhere>(),
     problem: text('problem').$type<FinanceAiReadProblem>(),
     startedAt: ts('started_at').notNull(),
     finishedAt: ts('finished_at'),

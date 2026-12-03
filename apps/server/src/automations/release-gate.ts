@@ -18,6 +18,7 @@ import { hasDirectParts } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Database } from '../db/client';
+import { migrationTag } from '../db/migrate';
 import { runtimeReleases } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { conflict } from '../lib/errors';
@@ -90,6 +91,14 @@ export const HELPDESK_SCHEMA = '0061_helpdesk_triggers';
  * release the box would go back to recorded this migration or a later one in `runtime_releases`.
  */
 export const FINANCE_ROLES_SCHEMA = '0075_finance_roles_marker';
+
+/**
+ * The first schema of a release that reads Finance documents with AI (`finance_read` turns, suggestions kept apart from
+ * a dossier's fields): the release before it doesn't know such a turn, and would run one still waiting as an ordinary
+ * turn of the assistant, with its memory and tools. Found by its name in this build's migrations; a build without it
+ * never starts such a read in production.
+ */
+export const financeAiReadingSchema = (): string | null => migrationTag('finance_ai_reading');
 
 type Json = unknown;
 
@@ -265,6 +274,12 @@ export const schemaKnowsCareSteps = (schema: string | null): boolean =>
 export const schemaKnowsFinanceRoles = (schema: string | null): boolean =>
   schema !== null && schema >= FINANCE_ROLES_SCHEMA;
 
+/** Whether a recorded schema has the migration of Finance's AI reading or a later one. */
+export const schemaKnowsFinanceAiReading = (schema: string | null): boolean => {
+  const first = financeAiReadingSchema();
+  return schema !== null && first !== null && schema >= first;
+};
+
 /**
  * Whether this box may make, turn on and run automations the release before them can't run. Off in production until
  * the managed runtime follows the manager's update facts (`follow`) and they name a release that knows them.
@@ -289,6 +304,8 @@ export class NewerAutomationsGate {
   readonly #knowsChannelAccess = new Set<string>();
   /** Releases found there with a schema that masks and gates release B's Finance account roles. */
   readonly #knowsFinanceRoles = new Set<string>();
+  /** Releases found there with a schema that knows Finance's AI reads. */
+  readonly #knowsFinanceAiReading = new Set<string>();
 
   constructor(
     private readonly config: Pick<Config, 'NODE_ENV' | 'WHOMBAT_RELEASE_ID'>,
@@ -380,6 +397,15 @@ export class NewerAutomationsGate {
    */
   async financeRolesReady(): Promise<boolean> {
     return this.#schemaReady(schemaKnowsFinanceRoles, this.#knowsFinanceRoles);
+  }
+
+  /**
+   * Whether a Finance AI read may start (its quiet `finance_read` turn queued): only while the release the box would go
+   * back to after a failed update knows such reads, so none is left waiting for a release that would run it as an
+   * ordinary turn.
+   */
+  async financeAiReadingReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsFinanceAiReading, this.#knowsFinanceAiReading);
   }
 
   async #schemaReady(knows: (schema: string | null) => boolean, found: Set<string>): Promise<boolean> {

@@ -20,6 +20,7 @@ import {
   canonicalJson,
   type DispatchTrigger,
   type FinanceChangeArea,
+  type FinanceDossier,
   type FinanceErrorCode,
   type JsonValue,
   type KeyId,
@@ -54,6 +55,7 @@ import type { PrincipalRow } from '../read/principals';
 import { type Handler, type RouteDef, type RouteOptions, route } from '../routes/define';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
 import type { Services } from '../services';
+import { dossierForMinor } from './documents/views';
 import { SYSTEM_FINANCE_MAIL } from './mail/principal';
 import { SYSTEM_FINANCE } from './principal';
 
@@ -85,6 +87,25 @@ const FINANCE_OFF = 'Finance is off on this Whombat. Turn it on in Settings → 
 /** A change made against an older version: `conflict` with the object as it is now. */
 export function staleError(current: JsonValue): ApiError {
   return financeError('stale', 'This changed on another device. Look at it again.', { current });
+}
+
+/**
+ * A conflict's dossier as the asking app reads it (`dossierForMinor`): an app from before a part of the dossier never
+ * gets it in the 409 either. Any other error as it is.
+ */
+function staleForMinor(err: unknown, protocolMinor: number | undefined): unknown {
+  if (!(err instanceof ApiError)) return err;
+  const details = err.extra.details as { code?: unknown; current?: unknown } | undefined;
+  const current = details?.current as { id?: unknown; fields?: unknown } | undefined;
+  if (typeof current?.id !== 'string' || !current.id.startsWith('fds_') || current.fields === undefined)
+    return err;
+  return new ApiError(err.code, err.message, {
+    ...err.extra,
+    details: {
+      ...(details as Record<string, JsonValue>),
+      current: dossierForMinor(current as unknown as FinanceDossier, protocolMinor) as unknown as JsonValue,
+    },
+  });
 }
 
 /** Whether Finance is on. No row means off: a box without Finance looks as it did. */
@@ -335,6 +356,7 @@ const SIGNER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
     'finance_close_own_account_questions',
     'finance_start_ai_read',
     'finance_tidy_ai_reads',
+    'finance_stop_ai_read',
   ]),
   [SYSTEM_FINANCE_MAIL]: new Set(['finance_mail_set_state', 'finance_mail_record']),
 };
@@ -638,7 +660,9 @@ export function financeRoute<E extends AnyEndpoint>(
       await financeOwner(ctx.services.db, ctx.access);
       if (whileOff) return handler(ctx);
       await requireFinanceOn(ctx.services.db, ctx.access.burrow.id);
-      const answer = await handler(ctx);
+      const answer = await handler(ctx).catch((err: unknown) => {
+        throw staleForMinor(err, ctx.protocolMinor);
+      });
       // A read answers only when Finance was still on after it read: switched off meanwhile, nothing it read leaves.
       // A change already committed while Finance was on, so its answer stands.
       if (endpoint.method === 'GET') await requireFinanceOn(ctx.services.db, ctx.access.burrow.id);

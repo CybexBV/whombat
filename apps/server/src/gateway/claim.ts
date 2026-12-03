@@ -98,14 +98,13 @@ export async function gatewayRoute(
   const name = connection ? gatewayName(connection) : GONE_NAME;
   if (refusal || !connection || !isGatewayCatalogId(connection.catalogId)) {
     const code = refusal?.code ?? 'gateway.missing';
-    if (fallsBack(code)) {
-      // Finance AI reading never silently switches to another cloud provider than the one picked on the switch.
-      const allowedClaimable =
-        dispatch.trigger === 'finance_read' ? claimable.filter((p) => p === switched.provider) : claimable;
+    // A Finance document read goes only where the owner agreed for that business: through the gateway, never to the
+    // vendor directly on the person's own sign-in instead.
+    if (fallsBack(code) && dispatch.trigger !== 'finance_read') {
       const own = fallbackProvider({
         provider: switched.provider,
         signIns: await ownSignIns(services),
-        claimable: allowedClaimable,
+        claimable,
         now,
       });
       if (own) return { kind: 'fallback', provider: own, from: switched.provider, code, name };

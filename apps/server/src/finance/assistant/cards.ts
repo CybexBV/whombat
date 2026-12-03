@@ -25,6 +25,7 @@ import {
 import {
   currencyExponent,
   FORM_SPECIFIC_ROLES,
+  hasUnconfirmedAiFields,
   minorToDecimal,
   roleFitsAccountType,
   rolesFor,
@@ -550,6 +551,9 @@ export const askDossierAct: FinanceAsk<{ dossierId: string; act: DossierAct }> =
   if (act.action === 'ready' && act.fxRate !== undefined && !(Number(act.fxRate) > 0))
     throw badRequest('The rate must be above zero.');
   const row = await dossierAt(ask.db, ask.burrowId, input.dossierId, act.expectedVersion);
+  // What AI read waits for the owner on the document's own page: a card's yes would book what nobody looked at.
+  if (act.action === 'ready' && hasUnconfirmedAiFields(row))
+    throw financeError('not_ready', 'Confirm the AI-read fields yourself first.');
   const admin = await businessOf(ask.db, ask.burrowId, row.adminId);
   const business = admin?.name ?? null;
   const title =

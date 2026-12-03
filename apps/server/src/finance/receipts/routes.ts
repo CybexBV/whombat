@@ -6,7 +6,7 @@ import { api } from '@whombat/core';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { proposalView } from '../booking/proposals';
-import { toFinanceDossier } from '../documents/views';
+import { dossierForMinor, toFinanceDossier } from '../documents/views';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeRoute } from '../module';
 import { financeItemAnswer } from './items';
@@ -23,7 +23,7 @@ export const financeReceiptRoutes: RouteDef[] = [
         out.proposal ? proposalView(snap, out.proposal, ctx.protocolMinor) : null,
         out.payment ? proposalView(snap, out.payment, ctx.protocolMinor) : null,
       ]);
-      return { dossier, proposal, payment };
+      return { dossier: dossierForMinor(dossier, ctx.protocolMinor), proposal, payment };
     });
   }),
 
