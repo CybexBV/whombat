@@ -485,6 +485,10 @@ export const PHRASES = splitPairs({
   ],
   'phrase.victronLimitStarts': ['Whombat starts the limit there.', 'Whombat begint de limiet daar.'],
   'phrase.victronLimitChange': ['Change it after with − and +.', 'Pas hem daarna aan met − en +.'],
+  'phrase.victronNoteFeedInDc': [
+    'With it on, DVCC’s charge current limit no longer holds the solar chargers, even when nothing is fed in.',
+    'Als het aanstaat, geldt de DVCC-limiet voor laadstroom niet meer voor de zonneladers, ook als er niets wordt teruggeleverd.',
+  ],
   'phrase.victronNoteFeedIn': [
     'It’s a target, not a hard cap: AC solar inverters keep to it only when the GX controls them, and it can go over briefly, as when a big load switches off.',
     'Het is een doel, geen harde grens: zonne-omvormers aan de AC-kant houden zich er alleen aan als de GX ze aanstuurt, en het kan er even overheen gaan, zoals wanneer een groot apparaat uitgaat.',

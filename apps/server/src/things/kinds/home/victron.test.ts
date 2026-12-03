@@ -875,6 +875,27 @@ describe('the Victron controls', () => {
     expect(localizePhrase(FEED_IN_NOTE, 'nl')).toMatch(/geen harde grens/);
   });
 
+  it('asks before DC feed-in goes on, and offers no one-tap Undo that turns it back on', () => {
+    const dc = CONTROLS.find((c) => c.control === 'feed_in_dc') as Control;
+    const off = { ...dc, value: false };
+    const confirm = controlTile(off, { buttons: { row: ROW } }).toggle?.confirm;
+    expect(confirm?.body).toMatch(/no longer holds the solar chargers/);
+    expect(localizePhrase(confirm?.body ?? '', 'nl')).toMatch(/zonneladers/);
+    expect(controlTile(dc, { buttons: { row: ROW } }).toggle?.confirm).toBeUndefined();
+    const turnedOff = setResult(
+      { control: dc, before: true, value: false, after: false, taken: true, exact: true },
+      'feed_in_dc@100/settings',
+      { gx: 'c0619ab1d2e3' },
+    );
+    expect('undo' in turnedOff).toBe(false);
+    const turnedOn = setResult(
+      { control: off, before: false, value: true, after: true, taken: true, exact: true },
+      'feed_in_dc@100/settings',
+      { gx: 'c0619ab1d2e3' },
+    );
+    expect(turnedOn).toMatchObject({ undo: { value: false } });
+  });
+
   it('says before an inverter limit is set from the page that it doesn’t hold in a power cut', () => {
     const limit = control({
       control: 'max_discharge_power',

@@ -14521,6 +14521,7 @@
   "server:phrase.victronNoteDvcc": "b826147e43f33b51",
   "server:phrase.victronNoteEco": "32c66941b33d49d3",
   "server:phrase.victronNoteFeedIn": "8ff578194f48bb22",
+  "server:phrase.victronNoteFeedInDc": "67a36d0378616851",
   "server:phrase.victronNoteGenerator": "9108bb2c6e62cb2c",
   "server:phrase.victronNoteInverterLimit": "30b35945e277c6b0",
   "server:phrase.victronNoteInverterOff": "ffea37cbf17e9d59",

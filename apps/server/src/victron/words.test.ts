@@ -90,6 +90,11 @@ describe('the words of a Victron change', () => {
     expect(note?.('victron_set', { control: 'generator', value: true })).toMatch(/doesn’t end a manual run/);
     expect(note?.('victron_set', { control: 'max_feed_in', value: 0 })).toMatch(/target, not a hard cap/);
     expect(note?.('victron_set', { control: 'max_feed_in', value: 'none' })).toBeNull();
+    // DC feed-in on takes the solar chargers out of DVCC's limit; off says nothing.
+    expect(note?.('victron_set', { control: 'feed_in_dc', value: true })).toMatch(
+      /no longer holds the solar chargers/,
+    );
+    expect(note?.('victron_set', { control: 'feed_in_dc', value: false })).toBeNull();
     // A Lynx Smart BMS opens its contactor in standby: whatever runs on the battery can go dark.
     expect(
       note?.('victron_set', { control: 'mode', value: 'standby', unit: 512, service: 'battery' }),

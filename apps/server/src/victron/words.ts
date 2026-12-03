@@ -16,6 +16,7 @@ import {
   DVCC_NOTE,
   deviceUnnamed,
   ECO_NOTE,
+  FEED_IN_DC_NOTE,
   FEED_IN_NOTE,
   GENERATOR_RUN_NOTE,
   INVERTER_LIMIT_NOTE,
@@ -267,6 +268,8 @@ export const VICTRON_CALL_WORDS: CallWords = {
       return GENERATOR_RUN_NOTE;
     if (tool === 'victron_set' && args.control === 'max_feed_in' && !none(controlWord(args.value)))
       return FEED_IN_NOTE;
+    if (tool === 'victron_set' && args.control === 'feed_in_dc' && boolValue(args.value) === true)
+      return FEED_IN_DC_NOTE;
     if (tool === 'victron_set' && args.control === 'generator_autostart')
       return boolValue(args.value) === true ? AUTOSTART_NOTE : AUTOSTART_OFF_NOTE;
     return null;

@@ -204,6 +204,13 @@ export const FEED_IN_NOTE =
 /** Said before a manual generator run: without a stop timer, which Whombat doesn't set, the GX never ends it. */
 export const GENERATOR_RUN_NOTE =
   'It keeps running until you stop it, even once the battery is full again: the GX doesn’t end a manual run by itself.';
+/**
+ * Said before ESS's DC feed-in is turned on: with the grid there DVCC then runs the solar chargers at full output,
+ * whatever is fed in (dbus-systemcalc-py's `feedback_allowed`), so a charge limit set to protect a battery stops
+ * holding them.
+ */
+export const FEED_IN_DC_NOTE =
+  'With it on, DVCC’s charge current limit no longer holds the solar chargers, even when nothing is fed in.';
 /** Said before a DC-DC converter is switched off: an Orion XS can run as a power supply. */
 export const DCDC_OFF_NOTE =
   'It stops charging, and if it runs as a power supply, whatever it powers loses power until you turn it on again.';
@@ -1048,13 +1055,16 @@ export function asksFirst(c: Pick<Control, 'control' | 'service'>, v: unknown): 
     c.control === 'relay' ||
     (c.control === 'generator' && v === true) ||
     c.control === 'generator_autostart' ||
-    (c.control === 'input_limit' && c.service === 'vebus')
+    (c.control === 'input_limit' && c.service === 'vebus') ||
+    // DC feed-in on takes the solar chargers out of DVCC's charge current limit.
+    (c.control === 'feed_in_dc' && v === true)
   );
 }
 
 /**
  * Whether a change may get a one-tap Undo to `before`. Not when putting it back asks first (`asksFirst`): one tap would
- * cut power, switch a relay, start a generator or reach both of a Quattro's inputs without the warning; the person
+ * cut power, switch a relay, start a generator, reach both of a Quattro's inputs or take the solar chargers out of
+ * DVCC's limit (DC feed-in on) without the warning; the person
  * changes it back through the control, which asks. Nor for any AC input limit: the supply may have changed since (a
  * weaker shore hook-up), and a limit put back above what it takes trips its breaker. Nor for a manual generator run
  * either way: putting a stopped run back would start it again without its timer (ending a run clears it, and Whombat

@@ -37,6 +37,7 @@ import {
   EV_MODE_WORDS,
   EV_RELAYED_TEXT,
   EXTERNAL_TEXT,
+  FEED_IN_DC_NOTE,
   FEED_IN_NOTE,
   GENERATOR_FAULT_TEXT,
   GENERATOR_NO_RUN_TEXT,
@@ -194,6 +195,7 @@ export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlVa
   if (c.control === 'max_discharge_power' && v !== 'none') return INVERTER_LIMIT_NOTE;
   if (c.control === 'max_feed_in' && v !== 'none') return FEED_IN_NOTE;
   if (c.control === 'max_charge_current' && v !== 'none') return DVCC_NOTE;
+  if (c.control === 'feed_in_dc' && v === true) return FEED_IN_DC_NOTE;
   return null;
 }
 
