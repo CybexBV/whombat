@@ -51,6 +51,18 @@ import { type HaLogbookEntry, LOGBOOK_PAD_MS, LogbookCauseCache, withinRecorderW
 const REGISTRY_DEBOUNCE_MS = 2_000;
 const REGISTRY_CALL_TIMEOUT_MS = 20_000;
 const GET_ENTRIES_BATCH_SIZE = 500;
+/**
+ * Maximum entities per `subscribe_entities` call on the shared 4 MiB live socket: HA sends the
+ * entire first event as one message including attributes, so chunking keeps every frame well below 4 MiB
+ * even when many consecutive sensors carry large hourly price-list or forecast attributes.
+ */
+export const HA_SUBSCRIBE_BATCH_SIZE = 50;
+
+function chunkEntities(ids: readonly string[], size: number): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
+  return out;
+}
 
 const REGISTRY_EVENTS = [
   { key: 'house:reg:area', eventType: 'area_registry_updated' },
@@ -66,9 +78,11 @@ interface SourceRuntime {
   temperatureUnit: HouseTempUnit;
   socketConnected: boolean;
   regSubscribed: boolean;
-  baseSubscribed: boolean;
+  baseSubKeys: string[];
+  baseChunks: Map<string, string>;
+  baseSubscribedKeys: Set<string>;
   baseEntities: Set<string>;
-  roomSubs: Map<string, Set<string>>;
+  roomSubs: Map<string, { entities: Set<string>; keys: string[] }>;
   testHealthOverride: boolean;
   answering: boolean;
   downSince: Date | null;
@@ -193,7 +207,9 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         temperatureUnit: 'C',
         socketConnected: false,
         regSubscribed: false,
-        baseSubscribed: false,
+        baseSubKeys: [],
+        baseChunks: new Map(),
+        baseSubscribedKeys: new Set(),
         baseEntities: new Set(),
         roomSubs: new Map(),
         testHealthOverride: false,
@@ -214,8 +230,9 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
 
   #recomputeAnswering(rt: SourceRuntime, downSinceHint?: Date | null): void {
     if (rt.testHealthOverride) return;
-    const needsBase = rt.baseEntities.size > 0;
-    const subscribed = needsBase ? rt.baseSubscribed : rt.regSubscribed;
+    const needsBase = rt.baseSubKeys.length > 0;
+    const allBaseSubscribed = needsBase && rt.baseSubKeys.every((k) => rt.baseSubscribedKeys.has(k));
+    const subscribed = needsBase ? allBaseSubscribed : rt.regSubscribed;
     const nextAnswering = rt.socketConnected && subscribed;
     const nextDownSince = nextAnswering ? null : (rt.downSince ?? downSinceHint ?? this.services.clock());
     const changed = rt.answering !== nextAnswering || rt.downSince?.getTime() !== nextDownSince?.getTime();
@@ -228,8 +245,8 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
 
   #isEntitySubscribed(rt: SourceRuntime, entityId: string): boolean {
     if (rt.baseEntities.has(entityId)) return true;
-    for (const set of rt.roomSubs.values()) {
-      if (set.has(entityId)) return true;
+    for (const entry of rt.roomSubs.values()) {
+      if (entry.entities.has(entityId)) return true;
     }
     return false;
   }
@@ -263,7 +280,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       const h = pool.health(row.id);
       rt.socketConnected = Boolean(h?.connected);
       rt.regSubscribed = false;
-      rt.baseSubscribed = false;
+      rt.baseSubscribedKeys.clear();
       this.#recomputeAnswering(rt, h?.downSince ?? null);
     }
 
@@ -279,7 +296,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       } else {
         rt.socketConnected = false;
         rt.regSubscribed = false;
-        rt.baseSubscribed = false;
+        rt.baseSubscribedKeys.clear();
         rt.syncOnNextConnect = true;
         this.#recomputeAnswering(rt, h.downSince);
       }
@@ -293,7 +310,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         onDisconnected: (downSince) => {
           rt.socketConnected = false;
           rt.regSubscribed = false;
-          rt.baseSubscribed = false;
+          rt.baseSubscribedKeys.clear();
           rt.syncOnNextConnect = true;
           this.#recomputeAnswering(rt, downSince);
         },
@@ -321,7 +338,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       const created = this.#ensureRuntime(sourceId, connectionId ?? '', name);
       created.socketConnected = false;
       created.regSubscribed = false;
-      created.baseSubscribed = false;
+      created.baseSubscribedKeys.clear();
       created.answering = false;
       created.downSince = this.services.clock();
       this.callbacks.onHealthChanged?.(sourceId, this.#healthOf(created));
@@ -336,23 +353,26 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     if (rt.connectionId) {
       const pool = haLivePoolFor(this.services);
       for (const reg of REGISTRY_EVENTS) pool.removeSubscription(rt.connectionId, reg.key);
-      pool.removeSubscription(rt.connectionId, 'house:base');
-      for (const roomId of rt.roomSubs.keys()) {
-        pool.removeSubscription(rt.connectionId, `house:room:${roomId}`);
+      for (const key of rt.baseSubKeys) pool.removeSubscription(rt.connectionId, key);
+      for (const entry of rt.roomSubs.values()) {
+        for (const key of entry.keys) pool.removeSubscription(rt.connectionId, key);
       }
       pool.release(rt.connectionId, `house:${sourceId}`);
     }
     const droppedRoomEntities = new Set<string>();
-    for (const set of rt.roomSubs.values()) {
-      for (const eid of set) droppedRoomEntities.add(eid);
+    for (const entry of rt.roomSubs.values()) {
+      for (const eid of entry.entities) droppedRoomEntities.add(eid);
     }
     rt.roomSubs.clear();
+    rt.baseSubKeys = [];
+    rt.baseChunks.clear();
+    rt.baseSubscribedKeys.clear();
     this.#pruneUnsubscribedStates(rt, droppedRoomEntities);
     if (name) rt.name = name;
     rt.socketConnected = false;
     rt.regSubscribed = false;
-    rt.baseSubscribed = false;
     rt.testHealthOverride = false;
+    rt.syncOnNextConnect = true;
     const wasAnswering = rt.answering;
     rt.answering = false;
     rt.downSince ??= this.services.clock();
@@ -379,61 +399,86 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     if (rt.connectionId) {
       const pool = haLivePoolFor(this.services);
       for (const reg of REGISTRY_EVENTS) pool.removeSubscription(rt.connectionId, reg.key);
-      pool.removeSubscription(rt.connectionId, 'house:base');
-      for (const roomId of rt.roomSubs.keys()) {
-        pool.removeSubscription(rt.connectionId, `house:room:${roomId}`);
+      for (const key of rt.baseSubKeys) pool.removeSubscription(rt.connectionId, key);
+      for (const entry of rt.roomSubs.values()) {
+        for (const key of entry.keys) pool.removeSubscription(rt.connectionId, key);
       }
       pool.release(rt.connectionId, `house:${sourceId}`);
     }
     this.#sources.delete(sourceId);
   }
 
-  /** Updates House's base subscription (lights, room temps, doors, Technical, For you, weather). */
+  /**
+   * Updates House's base subscription (lights, room temps, doors, Technical, For you, weather),
+   * split into bounded `subscribe_entities` batches so no first event approaches the 4 MiB limit.
+   */
   setBaseEntities(sourceId: string, row: CatalogConnectionRow, entityIds: readonly string[]): void {
     const rt = this.#ensureRuntime(sourceId, row.id, row.label);
     const pool = haLivePoolFor(this.services);
     const unique = [...new Set(entityIds.filter((e) => e.includes('.')))].sort();
     const nextSet = new Set(unique);
     const prevSet = rt.baseEntities;
+    const prevKeys = rt.baseSubKeys;
     const sameSet = prevSet.size === nextSet.size && unique.every((id) => prevSet.has(id));
     rt.baseEntities = nextSet;
     if (!sameSet) {
       this.#pruneUnsubscribedStates(rt, prevSet);
     }
-    if (unique.length === 0) {
-      rt.baseSubscribed = false;
-      pool.removeSubscription(row.id, 'house:base');
+
+    const chunks = chunkEntities(unique, HA_SUBSCRIBE_BATCH_SIZE);
+    const nextKeys = chunks.map((_, idx) => `house:base:${idx}`);
+    const nextKeySet = new Set(nextKeys);
+    for (const oldKey of prevKeys) {
+      if (!nextKeySet.has(oldKey)) {
+        pool.removeSubscription(row.id, oldKey);
+        rt.baseChunks.delete(oldKey);
+        rt.baseSubscribedKeys.delete(oldKey);
+      }
+    }
+    rt.baseSubKeys = nextKeys;
+
+    if (chunks.length === 0) {
+      rt.baseChunks.clear();
+      rt.baseSubscribedKeys.clear();
       this.#recomputeAnswering(rt);
       return;
     }
-    if (!sameSet) {
-      rt.baseSubscribed = false;
+
+    for (let idx = 0; idx < chunks.length; idx += 1) {
+      const chunk = chunks[idx] as string[];
+      const key = nextKeys[idx] as string;
+      const sig = chunk.join('\0');
+      if (rt.baseChunks.get(key) !== sig) {
+        rt.baseSubscribedKeys.delete(key);
+        rt.baseChunks.set(key, sig);
+      }
+      pool.setSubscription(row, key, {
+        type: 'subscribe_entities',
+        data: { entity_ids: chunk },
+        onSubscribed: () => {
+          rt.socketConnected = true;
+          rt.baseSubscribedKeys.add(key);
+          this.#recomputeAnswering(rt);
+        },
+        onDisconnected: (downSince) => {
+          rt.socketConnected = false;
+          rt.baseSubscribedKeys.clear();
+          rt.syncOnNextConnect = true;
+          this.#recomputeAnswering(rt, downSince);
+        },
+        onEvent: (ev) => {
+          rt.socketConnected = true;
+          rt.baseSubscribedKeys.add(key);
+          this.#recomputeAnswering(rt);
+          const changed = applyHaEntityEvent(rt.states, ev);
+          if (changed.length > 0) this.callbacks.onStateChanged?.(sourceId, changed);
+        },
+      });
     }
-    pool.setSubscription(row, 'house:base', {
-      type: 'subscribe_entities',
-      data: { entity_ids: unique },
-      onSubscribed: () => {
-        rt.socketConnected = true;
-        rt.baseSubscribed = true;
-        this.#recomputeAnswering(rt);
-      },
-      onDisconnected: (downSince) => {
-        rt.socketConnected = false;
-        rt.baseSubscribed = false;
-        rt.syncOnNextConnect = true;
-        this.#recomputeAnswering(rt, downSince);
-      },
-      onEvent: (ev) => {
-        rt.socketConnected = true;
-        rt.baseSubscribed = true;
-        this.#recomputeAnswering(rt);
-        const changed = applyHaEntityEvent(rt.states, ev);
-        if (changed.length > 0) this.callbacks.onStateChanged?.(sourceId, changed);
-      },
-    });
+    this.#recomputeAnswering(rt);
   }
 
-  /** Adds or updates an independent watched-room subscription on the shared socket. */
+  /** Adds or updates an independent watched-room subscription (chunked to stay below 4 MiB) on the shared socket. */
   watchRoom(sourceId: string, row: CatalogConnectionRow, roomId: string, entityIds: readonly string[]): void {
     const rt = this.#ensureRuntime(sourceId, row.id, row.label);
     const pool = haLivePoolFor(this.services);
@@ -443,16 +488,29 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       return;
     }
     const prev = rt.roomSubs.get(roomId);
-    rt.roomSubs.set(roomId, new Set(unique));
-    if (prev) this.#pruneUnsubscribedStates(rt, prev);
-    pool.setSubscription(row, `house:room:${roomId}`, {
-      type: 'subscribe_entities',
-      data: { entity_ids: unique },
-      onEvent: (ev) => {
-        const changed = applyHaEntityEvent(rt.states, ev);
-        if (changed.length > 0) this.callbacks.onStateChanged?.(sourceId, changed);
-      },
-    });
+    const chunks = chunkEntities(unique, HA_SUBSCRIBE_BATCH_SIZE);
+    const nextKeys = chunks.map((_, idx) => `house:room:${roomId}:${idx}`);
+    const nextKeySet = new Set(nextKeys);
+    if (prev) {
+      for (const oldKey of prev.keys) {
+        if (!nextKeySet.has(oldKey)) pool.removeSubscription(row.id, oldKey);
+      }
+    }
+    rt.roomSubs.set(roomId, { entities: new Set(unique), keys: nextKeys });
+    if (prev) this.#pruneUnsubscribedStates(rt, prev.entities);
+
+    for (let idx = 0; idx < chunks.length; idx += 1) {
+      const chunk = chunks[idx] as string[];
+      const key = nextKeys[idx] as string;
+      pool.setSubscription(row, key, {
+        type: 'subscribe_entities',
+        data: { entity_ids: chunk },
+        onEvent: (ev) => {
+          const changed = applyHaEntityEvent(rt.states, ev);
+          if (changed.length > 0) this.callbacks.onStateChanged?.(sourceId, changed);
+        },
+      });
+    }
   }
 
   /** Removes a watched-room subscription and drops its non-base live entries so old values never read current. */
@@ -462,8 +520,9 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     const prev = rt.roomSubs.get(roomId);
     if (!prev) return;
     rt.roomSubs.delete(roomId);
-    haLivePoolFor(this.services).removeSubscription(rt.connectionId, `house:room:${roomId}`);
-    this.#pruneUnsubscribedStates(rt, prev);
+    const pool = haLivePoolFor(this.services);
+    for (const key of prev.keys) pool.removeSubscription(rt.connectionId, key);
+    this.#pruneUnsubscribedStates(rt, prev.entities);
   }
 
   /**
@@ -491,22 +550,21 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     const pool = haLivePoolFor(this.services);
     try {
       return await pool.withReadSocket(row, REGISTRY_CALL_TIMEOUT_MS, async (ha) => {
-        const [areasRes, floorsRes, devicesRes, entitiesRes, configRes, statesRes] = await Promise.all([
+        // Home Assistant opens its websocket before integrations finish loading: wait until `RUNNING`.
+        const configRes = await ha.call('get_config', {}, REGISTRY_CALL_TIMEOUT_MS);
+        if (!configRes.success) return incomplete();
+        const haState = (configRes.result as { state?: unknown } | null)?.state;
+        if (haState !== 'RUNNING') return incomplete();
+
+        const [areasRes, floorsRes, devicesRes, entitiesRes, statesRes] = await Promise.all([
           ha.call('config/area_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
           ha.call('config/floor_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
           ha.call('config/device_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
           ha.call('config/entity_registry/list', {}, REGISTRY_CALL_TIMEOUT_MS),
-          ha.call('get_config', {}, REGISTRY_CALL_TIMEOUT_MS),
           ha.call('get_states', {}, REGISTRY_CALL_TIMEOUT_MS),
         ]);
 
-        if (
-          !areasRes.success ||
-          !devicesRes.success ||
-          !entitiesRes.success ||
-          !statesRes.success ||
-          !configRes.success
-        ) {
+        if (!areasRes.success || !devicesRes.success || !entitiesRes.success || !statesRes.success) {
           return incomplete();
         }
         if (!floorsRes.success && floorsRes.code !== 'unknown_command') {
@@ -623,11 +681,10 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     if (temp === null) return null;
     const unitRaw = typeof raw.a.temperature_unit === 'string' ? raw.a.temperature_unit : rt.temperatureUnit;
     const unit = parseTempUnit(unitRaw) ?? rt.temperatureUnit;
-    const condition = raw.s.replace(/[-_]/g, ' ');
     return {
       temp: Math.round(temp * 10) / 10,
       unit,
-      condition: (condition.charAt(0).toUpperCase() + condition.slice(1)).slice(0, 80),
+      condition: raw.s.trim().slice(0, 80),
       source: 'homeassistant',
     };
   }
@@ -668,6 +725,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         start_time: startTime,
         end_time: endTime,
         entity_ids: [entityId],
+        context_id: contextId,
       },
       5_000,
     );
@@ -725,6 +783,13 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       );
       if (res.ok) {
         return { outcome: 'done', haContextId: res.contextId, error: null };
+      }
+      if (res.code === 'not_sent' || res.code === 'unreachable') {
+        return {
+          outcome: 'failed',
+          haContextId: null,
+          error: 'Home Assistant could not be reached.',
+        };
       }
       if (res.code === 'timeout' || res.code === 'closed') {
         return {

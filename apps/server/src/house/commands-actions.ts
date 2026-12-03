@@ -24,6 +24,8 @@ import {
   HouseEverydayAction,
   type HouseViewer,
   newId,
+  parseTempUnit,
+  Timestamp,
   viewerCanActCapability,
 } from '@whombat/core';
 import { and, eq, inArray, lt } from 'drizzle-orm';
@@ -74,18 +76,19 @@ export async function viewerForActor(
  * op separation (`house.act` vs `house.door`), climate limits (unit-safe), and door action support.
  * Run both inside the commit transaction and again in the `complete` continuation before sending.
  */
-async function validateHouseActionTarget(
+export async function validateHouseActionTarget(
   db: Db | Tx,
   params: {
     burrowId: string;
     actorId: string;
+    viewer?: HouseViewer;
     op: 'house.act' | 'house.door';
     deviceId: string;
     capabilityId: string;
     action: HouseActionCommand;
   },
 ) {
-  const viewer = await viewerForActor(db, params.burrowId, params.actorId);
+  const viewer = params.viewer ?? (await viewerForActor(db, params.burrowId, params.actorId));
   if (!viewer) throw ownerOnlyError('House is for the owner of this Whombat only.');
 
   const [house] = await db.select().from(houses).where(eq(houses.burrowId, params.burrowId));
@@ -136,6 +139,8 @@ async function validateHouseActionTarget(
     throw badRequest('This control is not a door, lock or gate.');
   }
 
+  const capabilityUnit = parseTempUnit(cap.meta.unit) ?? src.temperatureUnit;
+  const tempUnits = { houseUnit: house.temperatureUnit, capabilityUnit };
   const effectiveLimits =
     cap.kind === 'climate'
       ? effectiveClimateLimits(
@@ -143,7 +148,7 @@ async function validateHouseActionTarget(
           house.climateLimits ?? null,
           cap.meta.min,
           cap.meta.max,
-          { houseUnit: house.temperatureUnit, capabilityUnit: src.temperatureUnit },
+          tempUnits,
         )
       : null;
 
@@ -153,7 +158,7 @@ async function validateHouseActionTarget(
     modeActedWith: classification.modeActedWith,
     meta: { ...cap.meta, doorKind: classification.doorKind },
   };
-  if (!viewerCanActCapability(viewer, capForCheck, params.action, effectiveLimits)) {
+  if (!viewerCanActCapability(viewer, capForCheck, params.action, effectiveLimits, tempUnits)) {
     throw forbidden('You are not allowed to run that control.');
   }
   if (params.action.kind === 'door') {
@@ -164,7 +169,7 @@ async function validateHouseActionTarget(
     }
   }
 
-  return { viewer, house, dev, cap, src, classification, effectiveLimits };
+  return { viewer, house, dev, cap, src, classification, effectiveLimits, capabilityUnit };
 }
 
 /** Settles an action intent once its `complete` continuation finishes. */
@@ -227,7 +232,7 @@ async function prepareAndRunHouseAction(
     capabilityId: input.capabilityId,
     action: input.action,
   });
-  const { house, dev, cap, src, classification, effectiveLimits } = checked;
+  const { viewer, house, dev, cap, src, classification, effectiveLimits, capabilityUnit } = checked;
 
   const svc = houseServiceFor(ctx.services);
   const srcHealth = svc.sourceHealthFor(src.id, src.engine);
@@ -249,15 +254,16 @@ async function prepareAndRunHouseAction(
     boundCallTarget = callTarget(writable);
 
     // Validate domain/service fit against live HA state and source unit before committing intent.
+    // Member climate limits restrict members only; the owner is bounded by the device's own range.
     const rawState = svc.ha.rawStateOf(src.id, cap.entityId);
     let previewAction = input.action;
-    let previewLimits = effectiveLimits;
-    if (previewAction.kind === 'set_temperature' && house.temperatureUnit !== src.temperatureUnit) {
+    let previewLimits = viewer.role === 'owner' ? null : effectiveLimits;
+    if (previewAction.kind === 'set_temperature' && house.temperatureUnit !== capabilityUnit) {
       previewAction = {
         ...previewAction,
-        temperature: convertTemp(previewAction.temperature, house.temperatureUnit, src.temperatureUnit),
+        temperature: convertTemp(previewAction.temperature, house.temperatureUnit, capabilityUnit),
       };
-      previewLimits = convertClimateLimits(effectiveLimits, house.temperatureUnit, src.temperatureUnit);
+      previewLimits = convertClimateLimits(previewLimits, house.temperatureUnit, capabilityUnit);
     }
     const preview = planHouseHaCall({
       entityId: cap.entityId,
@@ -267,7 +273,7 @@ async function prepareAndRunHouseAction(
       state: rawState ? { s: rawState.s, a: rawState.a } : null,
       action: previewAction,
       climateLimits: previewLimits,
-      temperatureUnit: src.temperatureUnit,
+      temperatureUnit: capabilityUnit,
     });
     doorAuditTitle = preview.title;
   }
@@ -356,9 +362,9 @@ async function prepareAndRunHouseAction(
               doorKind: rechecked.classification.doorKind,
               name: rechecked.cap.name,
               action: actionPayload,
-              climateLimits: rechecked.effectiveLimits,
+              climateLimits: rechecked.viewer.role === 'owner' ? null : rechecked.effectiveLimits,
               houseTempUnit: rechecked.house.temperatureUnit,
-              sourceTempUnit: rechecked.src.temperatureUnit,
+              sourceTempUnit: rechecked.capabilityUnit,
             }),
           );
           outcome = sent.outcome;
@@ -423,16 +429,25 @@ export const houseDoor = defineCommand({
   },
 });
 
-/** Start-up sweep: turns every open `pending` action in this burrow into `not_confirmed` without resending. */
+/** Start-up sweep: turns open `pending` actions created before startup into `not_confirmed` without resending. */
 export const houseRecoverActions = defineCommand({
   name: 'house.recover_actions',
-  schema: z.object({}),
-  async apply(tx, ctx) {
+  schema: z.object({
+    before: Timestamp.optional(),
+  }),
+  async apply(tx, ctx, input) {
     await requireSmartHomeSigner(tx, ctx.actor.id);
+    const cutoff = input.before ? new Date(input.before) : ctx.now;
     const open = await tx
       .select({ id: houseActions.id })
       .from(houseActions)
-      .where(and(eq(houseActions.burrowId, ctx.burrow.id), eq(houseActions.state, 'pending')));
+      .where(
+        and(
+          eq(houseActions.burrowId, ctx.burrow.id),
+          eq(houseActions.state, 'pending'),
+          lt(houseActions.createdAt, cutoff),
+        ),
+      );
     if (open.length === 0) return { recovered: 0 };
 
     await tx

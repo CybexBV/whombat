@@ -8,9 +8,9 @@
  */
 import {
   DOOR_COVER_CLASSES,
+  type EffectiveClimateLimits,
   type HouseActionCommand,
   type HouseCapabilityKind,
-  type HouseClimateLimits,
   type HouseDoorKind,
   type HouseTempUnit,
   matchesDoorWords,
@@ -207,7 +207,7 @@ export interface PlanHouseCallInput {
   state: HaEntityStateSnapshot | null;
   action: HouseActionCommand;
   /** Effective climate target temperature limits for this viewer (in the entity's temperature unit). */
-  climateLimits?: HouseClimateLimits | null;
+  climateLimits?: EffectiveClimateLimits;
   /** Source temperature unit (`C` or `F`) used for thermostat default min/max/step when HA omits them. */
   temperatureUnit?: HouseTempUnit;
 }

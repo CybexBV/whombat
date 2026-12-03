@@ -99,7 +99,8 @@ export interface LogSubscriber {
   protocolMinor?: number;
   /** Identifies this live connection so ephemeral per-session projections (such as House watched rooms) know it. */
   sessionKey?: string;
-  send(event: LogEvent): void;
+  /** Returns `false` when the frame could not be sent (closed session, dropped subscription, encode failure). */
+  send(event: LogEvent): unknown;
   /** The subscription fell too far behind and was dropped: answer `snapshot_required{overflow}`. */
   overflow(subscription: string, cursor: string): void;
 }
@@ -269,24 +270,37 @@ export class SessionEventLog {
     }
     const viewer = t.principal.id;
     // Live House frames are ephemeral and projected per receiving session right before send.
+    // Session frame state and sequence advance only after `subscriber.send` accepts the frame.
     if (row.event.type === 'house.update' || row.event.type === 'house.reset') {
       if (isMemberRow(t.principal) || !protocolKnowsHouse(sub.subscriber.protocolMinor)) return;
-      const event =
-        row.event.type === 'house.update'
-          ? await houseServiceFor(this.services).projectLiveFrame(
-              t.principal.burrowId,
-              { role: 'owner' },
-              sub.subscriber.sessionKey,
-              row.event,
-            )
-          : row.event;
-      if (!event || sub.closed || !sub.topics.has(row.topic)) return;
+      if (row.event.type === 'house.update') {
+        const sessionKey = sub.subscriber.sessionKey ?? sub.id;
+        const prepared = await houseServiceFor(this.services).prepareLiveFrame(
+          t.principal.burrowId,
+          { role: 'owner' },
+          sessionKey,
+          row.event,
+        );
+        if (!prepared || sub.closed || !sub.topics.has(row.topic)) return;
+        const accepted = sub.subscriber.send({
+          subscription: sub.id,
+          cursor: null,
+          ephemeral: true,
+          topic: row.topic,
+          event: prepared.event,
+          eventId: null,
+          at: row.at,
+        });
+        if (accepted !== false) prepared.commit();
+        return;
+      }
+      if (sub.closed || !sub.topics.has(row.topic)) return;
       sub.subscriber.send({
         subscription: sub.id,
         cursor: null,
         ephemeral: true,
         topic: row.topic,
-        event,
+        event: row.event,
         eventId: null,
         at: row.at,
       });
@@ -407,6 +421,13 @@ export class SessionEventLog {
       if (snapshotRequired) {
         this.closeSubscription(sub);
         return { cursor: this.cursor(subscriber.generation), denied, snapshotRequired, close: nothing };
+      }
+      // Restart the per-session House sequence at 1 whenever the session's House subscription (re)starts.
+      for (const topic of topics.keys()) {
+        if (parseTopic(topic)?.kind === 'house') {
+          houseServiceFor(this.services).resetSessionSubscription(subscriber.sessionKey ?? sub.id);
+          break;
+        }
       }
       const buffered = sub.buffer ?? [];
       sub.buffer = null;

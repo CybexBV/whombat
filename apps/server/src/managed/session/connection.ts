@@ -205,13 +205,13 @@ export class SessionConnection {
   }
 
   /**
-   * Sends one event of a subscription (BH-03, BH-04). True when it went out, or when an ephemeral one was dropped
-   * because it doesn't encode (warned: typing and presence are live only, the next one replaces it). False when a
-   * lasting event doesn't encode — it was too large for a session message (logged as a warning) or invalid (an error):
-   * nothing was sent and the caller drops the subscription with `snapshot_required` at its cursor, so the client
+   * Sends one event of a subscription (BH-03, BH-04). True when it went out. False when the session is already
+   * closed or the event doesn't encode (oversized or invalid): callers of ephemeral events know nothing was sent,
+   * and callers of lasting events drop the subscription with `snapshot_required` at its cursor so the client
    * refetches that view instead of staying stale.
    */
   private sendEvent(message: EventMessage): boolean {
+    if (this.closed) return false;
     let payload: Uint8Array;
     try {
       payload = encodeSessionMessage(message);
@@ -223,7 +223,7 @@ export class SessionConnection {
       if (message.ephemeral) {
         if (tooLarge) log.warn(about, 'ephemeral session event too large for a session message; dropped');
         else log.error({ ...about, err: String(err) }, 'session message did not encode');
-        return true;
+        return false;
       }
       if (tooLarge)
         log.warn(about, 'session event too large for a session message; the client reloads that view');
@@ -833,16 +833,15 @@ export class SessionConnection {
         protocolMinor: this.minor,
         sessionKey: this.scope.presenceKey,
         send: (e) => {
-          if (reg.dropped !== null || !current()) return;
+          if (reg.dropped !== null || !current()) return false;
           if (e.ephemeral || e.cursor === null) {
-            this.sendEvent({
+            return this.sendEvent({
               t: 'event',
               ephemeral: true,
               sub: e.subscription,
               topic: e.topic,
               event: hostsEventFor(eventFor(e.event, this.minor), this.minor),
             });
-            return;
           }
           const sent = this.sendEvent({
             t: 'event',
@@ -854,6 +853,7 @@ export class SessionConnection {
             event: hostsEventFor(eventFor(e.event, this.minor), this.minor),
           });
           if (!sent) tooLarge(e.cursor);
+          return sent;
         },
         overflow: (sub, cursor) => {
           if (reg.dropped !== null || !current()) return;

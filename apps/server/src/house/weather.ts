@@ -5,7 +5,7 @@
 import { type HouseSummaryLine, type PlaceInput, temperatureIn, weatherUnitsFor } from '@whombat/core';
 import { placeOfBurrow } from '../place/store';
 import type { Services } from '../services';
-import { stepNow, stepSymbol, symbolText } from '../weather/forecast';
+import { stepNow, stepSymbol } from '../weather/forecast';
 import { weatherFor } from '../weather/service';
 
 export async function outsideWeatherForHouse(
@@ -26,7 +26,7 @@ export async function outsideWeatherForHouse(
             const units = weatherUnitsFor(place.country);
             const value = Math.round(temperatureIn(units.temperature, step.temp) * 10) / 10;
             const symbol = stepSymbol(step);
-            const condition = symbol ? symbolText(symbol) : 'Clear';
+            const condition = symbol ?? 'unknown';
             return {
               temp: value,
               unit: units.temperature,

@@ -121,6 +121,7 @@ export const houseDevices = pgTable(
     engine: text('engine').$type<HouseEngineKind>().notNull(),
     placement: text('placement').$type<HouseDevicePlacement>().notNull().default('unplaced'),
     roomId: text('room_id').references(() => houseRooms.id, { onDelete: 'set null' }),
+    position: integer('position').notNull().default(0),
     name: text('name').notNull(),
     deviceClass: text('device_class').$type<HouseDeviceClass>().notNull().default('owner'),
     ownerSetClass: boolean('owner_set_class').notNull().default(false),

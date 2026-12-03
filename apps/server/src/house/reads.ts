@@ -7,6 +7,7 @@
  */
 import {
   classifyCapability,
+  decodeHouseRoomCursor,
   type HouseAvailableSource,
   type HouseDeviceDetail,
   type HouseDevicesFilter,
@@ -41,7 +42,7 @@ import {
   houseSources,
   houses,
 } from '../db/schema/index';
-import { notFound } from '../lib/errors';
+import { badRequest, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import { houseViewerFor, protocolKnowsHouse, requireHouseOwner } from './access';
 import { houseServiceFor } from './service';
@@ -117,9 +118,11 @@ export async function readHouseRoom(
   });
   if (!snapshot) throw notFound('Room');
 
-  const offset = page.cursor ? Number.parseInt(page.cursor, 10) : 0;
+  if (page.cursor !== undefined && !decodeHouseRoomCursor(page.cursor)) {
+    throw badRequest('Invalid room page cursor.');
+  }
   const detail = projectRoom(snapshot, roomId, viewer, {
-    offset: Number.isFinite(offset) && offset >= 0 ? offset : 0,
+    cursor: page.cursor,
     limit: page.limit,
   });
   if (!detail) throw notFound('Room');

@@ -63,7 +63,10 @@ export const HOUSE_SESSION_HANDLERS = {
       return { ok: true, roomId: null };
     }
 
-    await svc.setWatch(sessionKey, row.burrowId, row.roomId, { isClosed });
+    await svc.setWatch(sessionKey, row.burrowId, row.roomId, {
+      isClosed,
+      viewer: { role: 'owner' },
+    });
     if (isClosed()) {
       svc.clearSession(sessionKey);
       return { ok: true, roomId: null };

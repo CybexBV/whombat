@@ -14,6 +14,7 @@ import {
   type HouseCapabilityGate,
   type HouseClimateLimits,
   type HouseDevice,
+  type HouseDeviceClass,
   type HouseDeviceDetail,
   type HouseDoorSummary,
   type HouseMemberPermissions,
@@ -24,6 +25,7 @@ import {
   type HouseRoomSummary,
   type HouseSnapshot,
   type HouseSourceNotAnswering,
+  type HouseStatus,
   type HouseSummaryLine,
   type HouseTechnicalDevice,
   type HouseTempUnit,
@@ -37,6 +39,7 @@ import { utf8ByteLength } from '../text/utf8.js';
 import {
   convertTemp,
   convertTempStep,
+  type EffectiveClimateLimits,
   effectiveClimateLimits,
   formatTempUnit,
   parseTempUnit,
@@ -103,7 +106,7 @@ export function viewerCanActCapability(
   viewer: HouseViewer,
   cap: Pick<HouseCapability, 'readOnly' | 'actedWith' | 'modeActedWith' | 'meta'>,
   action?: HouseActionCommand,
-  limits?: HouseClimateLimits | null,
+  limits?: EffectiveClimateLimits,
   units?: { houseUnit: HouseTempUnit; capabilityUnit: HouseTempUnit },
 ): boolean {
   if (cap.readOnly) return false;
@@ -112,6 +115,7 @@ export function viewerCanActCapability(
     return viewerCanPass(viewer, modeGate);
   }
   if (!viewerCanPass(viewer, cap.actedWith)) return false;
+  if (viewer.role !== 'owner' && limits === 'none') return false;
   if (action?.kind === 'set_temperature') {
     // Members are bounded by the owner's climate limits; device min/max always hold in the house's unit.
     const checkLimits =
@@ -206,15 +210,18 @@ export function projectCapability(
     meta = { ...meta, unit: formatTempUnit(houseUnit) };
   }
 
-  const limits =
+  const mergedLimits: EffectiveClimateLimits | undefined =
     cap.kind === 'climate'
       ? effectiveClimateLimits(opts.deviceLimits, opts.houseLimits, cap.meta.min, cap.meta.max, {
           houseUnit,
           capabilityUnit: capUnit,
         })
       : undefined;
+  const limits: HouseClimateLimits | null | undefined =
+    mergedLimits === undefined ? undefined : mergedLimits === 'none' ? null : mergedLimits;
 
-  const canAct = !cap.state.stale && cap.available && viewerCanActCapability(viewer, cap);
+  const canAct =
+    !cap.state.stale && cap.available && viewerCanActCapability(viewer, cap, undefined, mergedLimits);
   const canActMode =
     cap.kind === 'climate'
       ? !cap.state.stale && cap.available && viewerCanPass(viewer, cap.modeActedWith ?? 'owner')
@@ -264,7 +271,12 @@ export function projectDevice(
   if (device.placement === 'unplaced' && viewer.role !== 'owner') return null;
   if (device.placement === 'technical' && !viewerCanPass(viewer, 'technical')) return null;
   if (device.ownerSetClass && device.deviceClass === 'owner' && viewer.role !== 'owner') return null;
-  if (device.ownerSetClass && device.deviceClass === 'door' && !viewerCanPass(viewer, 'doors')) return null;
+  const canSeeDoors = viewerCanPass(viewer, 'doors');
+  if (device.ownerSetClass && device.deviceClass === 'door' && !canSeeDoors) return null;
+
+  const isDoorDevice =
+    device.deviceClass === 'door' ||
+    device.capabilities.some((c) => c.meta.doorKind != null || c.meta.isContact === true);
 
   const visible: { raw: HouseCapability; projected: ProjectedHouseCapability }[] = [];
   for (const cap of device.capabilities) {
@@ -277,6 +289,13 @@ export function projectDevice(
     if (p) visible.push({ raw: cap, projected: p });
   }
   if (visible.length === 0) return null;
+
+  // An inferred door device (lock, door contact, door cover) with only auxiliary readings stays hidden
+  // from viewers who cannot see doors so neither its door class nor its door name leaks.
+  if (!canSeeDoors && isDoorDevice && device.placement !== 'technical') {
+    const hasNonReadingControl = visible.some((v) => !isReadingCapability(v.raw));
+    if (!hasNonReadingControl) return null;
+  }
 
   const controls: ProjectedHouseCapability[] = [];
   const primaryReadings: ProjectedHouseCapability[] = [];
@@ -299,13 +318,22 @@ export function projectDevice(
   const allCapabilities = visible.map((v) => v.projected);
   const shown = opts.mode === 'all' ? allCapabilities : [...controls, ...primaryReadings];
 
+  let projectedClass: HouseDeviceClass | undefined;
+  if (viewer.role === 'owner') {
+    projectedClass = device.deviceClass;
+  } else if (canSeeDoors && isDoorDevice) {
+    projectedClass = 'door';
+  } else if (!isDoorDevice && device.deviceClass === 'everyday') {
+    projectedClass = 'everyday';
+  }
+
   return {
     device: {
       id: device.id,
       placement: device.placement,
       roomId: device.roomId,
       name: device.name,
-      deviceClass: device.deviceClass,
+      ...(projectedClass !== undefined ? { deviceClass: projectedClass } : {}),
       available: device.available,
       stale: device.stale,
       capabilities: shown,
@@ -315,15 +343,24 @@ export function projectDevice(
   };
 }
 
-/** Projects source outages: viewers only hear of sources with at least one visible device, and only the owner gets connectionId. */
+/**
+ * Projects source outages:
+ * - when `includeAllForOwner` is set (house overview), the owner hears of every source not answering,
+ *   including one with no devices yet;
+ * - members (and room / device views) hear only of sources behind visible devices in that view;
+ * - only the owner receives `connectionId`.
+ */
 export function projectSourcesNotAnswering(
   sources: readonly HouseSourceNotAnswering[],
   visibleSourceIds: ReadonlySet<string>,
   viewer: HouseViewer,
+  opts?: { includeAllForOwner?: boolean },
 ): HouseSourceNotAnswering[] {
   const out: HouseSourceNotAnswering[] = [];
   for (const src of sources) {
-    if (!visibleSourceIds.has(src.sourceId)) continue;
+    if (!(opts?.includeAllForOwner && viewer.role === 'owner') && !visibleSourceIds.has(src.sourceId)) {
+      continue;
+    }
     out.push({
       ...src,
       connectionId: viewer.role === 'owner' ? src.connectionId : null,
@@ -340,60 +377,57 @@ function indexCapabilities(devices: readonly HouseDevice[]): Map<string, HouseCa
   return map;
 }
 
-function formatNum(n: number): string {
-  const rounded = Math.round(n * 10) / 10;
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+/** Stable sort key for devices within a room: owner position, case-folded name, exact name, then id. */
+export interface HouseRoomDeviceSortKey {
+  position: number;
+  name: string;
+  id: string;
 }
 
-function formatPower(watts: number): string {
-  const abs = Math.abs(watts);
-  if (abs >= 1000) {
-    return `${(Math.round((abs / 1000) * 10) / 10).toFixed(1)} kW`;
-  }
-  return `${Math.round(abs)} W`;
+/** Deterministic, locale-independent order for devices in a room (never moves with live state). */
+export function compareHouseRoomDevices(a: HouseRoomDeviceSortKey, b: HouseRoomDeviceSortKey): number {
+  if (a.position !== b.position) return a.position - b.position;
+  const al = a.name.toLowerCase();
+  const bl = b.name.toLowerCase();
+  if (al !== bl) return al < bl ? -1 : 1;
+  if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+  if (a.id !== b.id) return a.id < b.id ? -1 : 1;
+  return 0;
 }
 
-function formatClockTime(iso: string, timeZone?: string): string | null {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return null;
-  try {
-    return new Intl.DateTimeFormat('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      timeZone: timeZone || 'UTC',
-    }).format(new Date(ms));
-  } catch {
-    return new Intl.DateTimeFormat('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      timeZone: 'UTC',
-    }).format(new Date(ms));
-  }
+/** Encodes a room page cursor naming the last device's sort key and id (fits within `Cursor`'s 512-char limit). */
+export function encodeHouseRoomCursor(key: HouseRoomDeviceSortKey): string {
+  return `v1:${key.position}:${key.id}:${key.name}`;
 }
 
-function capitalize(s: string): string {
-  const trimmed = s.trim();
-  return trimmed ? trimmed.charAt(0).toUpperCase() + trimmed.slice(1) : '';
+/** Decodes a room page cursor produced by `encodeHouseRoomCursor`, or returns null if malformed. */
+export function decodeHouseRoomCursor(cursor: string): HouseRoomDeviceSortKey | null {
+  if (!cursor.startsWith('v1:')) return null;
+  const secondColon = cursor.indexOf(':', 3);
+  if (secondColon < 0) return null;
+  const thirdColon = cursor.indexOf(':', secondColon + 1);
+  if (thirdColon < 0) return null;
+  const posStr = cursor.slice(3, secondColon);
+  if (!/^\d+$/.test(posStr)) return null;
+  const position = Number.parseInt(posStr, 10);
+  if (!Number.isSafeInteger(position)) return null;
+  const id = cursor.slice(secondColon + 1, thirdColon);
+  if (!id) return null;
+  const name = cursor.slice(thirdColon + 1);
+  return { position, name, id };
 }
 
-function lowercaseFirst(s: string): string {
-  const trimmed = s.trim();
-  return trimmed ? trimmed.charAt(0).toLowerCase() + trimmed.slice(1) : '';
-}
-
-/** Builds a short room status line from its main non-light state when the room has no lights. */
+/** Builds a structured status from the room's main non-light state when the room has no lights. */
 function buildRoomStatus(
   projectedDevices: readonly { device: ProjectedHouseDevice; allCapabilities: ProjectedHouseCapability[] }[],
-  timeZone?: string,
-): { statusText: string | null; statusSince: string | null } {
+  houseTempUnit: HouseTempUnit,
+): HouseStatus | null {
   const caps = projectedDevices.flatMap((d) =>
     d.device.capabilities.length > 0 ? d.device.capabilities : d.allCapabilities.slice(0, 4),
   );
-  if (caps.length === 0) return { statusText: null, statusSince: null };
+  if (caps.length === 0) return null;
 
-  // 1. Charger / power + string status sensor on the same device (e.g. "Charging · 7.4 kW").
+  // 1. Charger / power + string status sensor on the same device.
   for (const entry of projectedDevices) {
     const devCaps =
       entry.device.capabilities.length > 0 ? entry.device.capabilities : entry.allCapabilities.slice(0, 6);
@@ -408,15 +442,17 @@ function buildRoomStatus(
         c.state.value.trim().length > 0,
     );
     if (labelCap && powerCap && typeof powerCap.state.powerW === 'number') {
-      const label = capitalize(String(labelCap.state.value));
+      const since = labelCap.state.lastChanged ?? powerCap.state.lastChanged ?? null;
       return {
-        statusText: `${label} · ${formatPower(powerCap.state.powerW)}`.slice(0, 120),
-        statusSince: labelCap.state.lastChanged ?? powerCap.state.lastChanged ?? null,
+        kind: 'text',
+        text: String(labelCap.state.value).trim().slice(0, 200),
+        powerW: powerCap.state.powerW,
+        ...(since ? { since } : {}),
       };
     }
   }
 
-  // 2. Valve / switch / fan (e.g. "Off since 06:35", "On", "On · 7.4 kW").
+  // 2. Valve / switch / fan.
   const activeSwitch = caps.find(
     (c) =>
       c.available &&
@@ -424,83 +460,94 @@ function buildRoomStatus(
       typeof c.state.on === 'boolean',
   );
   if (activeSwitch) {
+    const since = activeSwitch.state.lastChanged ?? null;
     if (activeSwitch.state.on) {
       const powerCap = caps.find(
         (c) => c.available && typeof c.state.powerW === 'number' && Math.abs(c.state.powerW) > 0,
       );
-      const powerPart =
-        powerCap && typeof powerCap.state.powerW === 'number'
-          ? ` · ${formatPower(powerCap.state.powerW)}`
-          : '';
       return {
-        statusText: `On${powerPart}`.slice(0, 120),
-        statusSince: activeSwitch.state.lastChanged ?? null,
+        kind: 'on',
+        ...(powerCap && typeof powerCap.state.powerW === 'number' ? { powerW: powerCap.state.powerW } : {}),
+        ...(since ? { since } : {}),
       };
     }
-    const hhmm = activeSwitch.state.lastChanged
-      ? formatClockTime(activeSwitch.state.lastChanged, timeZone)
-      : null;
     return {
-      statusText: (hhmm ? `Off since ${hhmm}` : 'Off').slice(0, 120),
-      statusSince: activeSwitch.state.lastChanged ?? null,
+      kind: 'off',
+      ...(since ? { since } : {}),
     };
   }
 
-  // 3. Power / energy reading alone (e.g. "7.4 kW").
+  // 3. Power / energy reading alone.
   const powerCap = caps.find(
     (c) => c.available && typeof c.state.powerW === 'number' && Math.abs(c.state.powerW) > 0,
   );
   if (powerCap && typeof powerCap.state.powerW === 'number') {
+    const since = powerCap.state.lastChanged ?? null;
     return {
-      statusText: formatPower(powerCap.state.powerW).slice(0, 120),
-      statusSince: powerCap.state.lastChanged ?? null,
+      kind: 'power',
+      powerW: powerCap.state.powerW,
+      ...(since ? { since } : {}),
     };
   }
 
-  // 4. Climate (e.g. "Heating · 21°", "Off since 06:35").
+  // 4. Climate.
   const climateCap = caps.find((c) => c.available && c.kind === 'climate');
   if (climateCap) {
+    const since = climateCap.state.lastChanged ?? null;
     if (climateCap.state.hvacMode === 'off') {
-      const hhmm = climateCap.state.lastChanged
-        ? formatClockTime(climateCap.state.lastChanged, timeZone)
-        : null;
+      return { kind: 'off', ...(since ? { since } : {}) };
+    }
+    const action = climateCap.state.hvacAction?.trim() || undefined;
+    const targetTemp =
+      typeof climateCap.state.targetTemp === 'number' && Number.isFinite(climateCap.state.targetTemp)
+        ? climateCap.state.targetTemp
+        : undefined;
+    if (action !== undefined || targetTemp !== undefined) {
       return {
-        statusText: (hhmm ? `Off since ${hhmm}` : 'Off').slice(0, 120),
-        statusSince: climateCap.state.lastChanged ?? null,
+        kind: 'climate',
+        ...(action !== undefined ? { action } : {}),
+        ...(targetTemp !== undefined ? { targetTemp, unit: houseTempUnit } : {}),
+        ...(since ? { since } : {}),
       };
     }
-    const actionWord = climateCap.state.hvacAction ? capitalize(climateCap.state.hvacAction) : null;
-    const targetWord =
-      typeof climateCap.state.targetTemp === 'number' ? `${formatNum(climateCap.state.targetTemp)}°` : null;
-    const text = [actionWord, targetWord].filter(Boolean).join(' · ') || 'On';
-    return { statusText: text.slice(0, 120), statusSince: climateCap.state.lastChanged ?? null };
+    return { kind: 'on', ...(since ? { since } : {}) };
   }
 
-  // 5. Cover (e.g. "Open", "Closed", "Open · 50%").
+  // 5. Cover.
   const coverCap = caps.find((c) => c.available && c.kind === 'cover' && c.state.coverState);
   if (coverCap?.state.coverState) {
-    const base = capitalize(coverCap.state.coverState);
-    const pos =
+    const since = coverCap.state.lastChanged ?? null;
+    const position =
       coverCap.state.coverState === 'open' &&
       typeof coverCap.state.position === 'number' &&
       coverCap.state.position < 100
-        ? ` · ${coverCap.state.position}%`
-        : '';
-    return { statusText: `${base}${pos}`.slice(0, 120), statusSince: coverCap.state.lastChanged ?? null };
+        ? coverCap.state.position
+        : undefined;
+    return {
+      kind: 'cover',
+      state: coverCap.state.coverState,
+      ...(position !== undefined ? { position } : {}),
+      ...(since ? { since } : {}),
+    };
   }
 
   // 6. Media player.
   const mediaCap = caps.find((c) => c.available && c.kind === 'media' && c.state.mediaState);
   if (mediaCap?.state.mediaState) {
-    const base = capitalize(mediaCap.state.mediaState);
-    const text =
+    const since = mediaCap.state.lastChanged ?? null;
+    const title =
       mediaCap.state.mediaState === 'playing' && mediaCap.state.mediaTitle
-        ? `${base} · ${mediaCap.state.mediaTitle}`
-        : base;
-    return { statusText: text.slice(0, 120), statusSince: mediaCap.state.lastChanged ?? null };
+        ? mediaCap.state.mediaTitle
+        : undefined;
+    return {
+      kind: 'media',
+      state: mediaCap.state.mediaState,
+      ...(title !== undefined ? { title } : {}),
+      ...(since ? { since } : {}),
+    };
   }
 
-  // 7. String status sensor or non-temperature numeric reading.
+  // 7. String status sensor passed through verbatim as the source gave it.
   const textSensor = caps.find(
     (c) =>
       c.available &&
@@ -509,71 +556,91 @@ function buildRoomStatus(
       c.state.value.trim().length > 0,
   );
   if (textSensor) {
+    const since = textSensor.state.lastChanged ?? null;
     return {
-      statusText: capitalize(String(textSensor.state.value)).slice(0, 120),
-      statusSince: textSensor.state.lastChanged ?? null,
+      kind: 'text',
+      text: String(textSensor.state.value).trim().slice(0, 200),
+      ...(since ? { since } : {}),
     };
   }
 
-  return { statusText: null, statusSince: null };
+  return null;
 }
 
-/** Builds a short status line for one Technical device (e.g. "Heat pump on", "Floor heating 34°"). */
+/** Builds a structured status for one Technical device (apps combine device name and status). */
 function buildTechnicalStatus(
   device: ProjectedHouseDevice,
   allCaps: readonly ProjectedHouseCapability[],
-): string | null {
+  houseTempUnit: HouseTempUnit,
+): HouseStatus | null {
   if (allCaps.length === 0) return null;
-  if (!device.available) return `${device.name} unavailable`.slice(0, 120);
+  if (!device.available) return { kind: 'unavailable' };
 
   const primary = allCaps.filter((c) => c.meta.matter !== false);
   const candidates = primary.length > 0 ? primary : allCaps;
 
-  const partFor = (cap: ProjectedHouseCapability): string | null => {
+  const statusFor = (cap: ProjectedHouseCapability): HouseStatus | null => {
     if (!cap.available) return null;
     if (cap.kind === 'climate') {
-      if (cap.state.hvacMode === 'off') return 'off';
-      if (cap.state.hvacAction) return lowercaseFirst(cap.state.hvacAction);
-      if (typeof cap.state.temperature === 'number') return `${formatNum(cap.state.temperature)}°`;
-      return cap.state.on === false ? 'off' : 'on';
+      if (cap.state.hvacMode === 'off') {
+        return { kind: 'off', ...(cap.state.lastChanged ? { since: cap.state.lastChanged } : {}) };
+      }
+      if (cap.state.hvacAction) {
+        return {
+          kind: 'climate',
+          action: cap.state.hvacAction,
+          ...(typeof cap.state.targetTemp === 'number'
+            ? { targetTemp: cap.state.targetTemp, unit: houseTempUnit }
+            : typeof cap.state.temperature === 'number'
+              ? { temperature: cap.state.temperature, unit: houseTempUnit }
+              : {}),
+        };
+      }
+      if (typeof cap.state.temperature === 'number' && Number.isFinite(cap.state.temperature)) {
+        return { kind: 'temperature', value: cap.state.temperature, unit: houseTempUnit };
+      }
+      return cap.state.on === false ? { kind: 'off' } : { kind: 'on' };
     }
     if (cap.kind === 'switch' || cap.kind === 'fan' || cap.kind === 'valve' || cap.kind === 'light') {
-      if (typeof cap.state.on === 'boolean') return cap.state.on ? 'on' : 'off';
+      if (typeof cap.state.on === 'boolean') return cap.state.on ? { kind: 'on' } : { kind: 'off' };
     }
     if (cap.kind === 'binary') {
       const dc = cap.meta.deviceClass?.toLowerCase();
       if (typeof cap.state.on === 'boolean') {
-        if (dc === 'problem' || dc === 'safety') return cap.state.on ? 'alert' : 'normal';
-        return cap.state.on ? 'on' : 'off';
+        if (dc === 'problem' || dc === 'safety') return { kind: 'alert', active: cap.state.on };
+        return cap.state.on ? { kind: 'on' } : { kind: 'off' };
       }
     }
     if (cap.kind === 'sensor' && cap.meta.deviceClass?.toLowerCase() === 'temperature') {
       const t = typeof cap.state.value === 'number' ? cap.state.value : cap.state.temperature;
-      if (typeof t === 'number' && Number.isFinite(t)) return `${formatNum(t)}°`;
+      if (typeof t === 'number' && Number.isFinite(t)) {
+        return { kind: 'temperature', value: t, unit: houseTempUnit };
+      }
     }
     if (cap.kind === 'energy' && typeof cap.state.powerW === 'number') {
-      return formatPower(cap.state.powerW);
+      return { kind: 'power', powerW: cap.state.powerW };
     }
     if (cap.kind === 'energy' && typeof cap.state.energyKwh === 'number') {
-      return `${formatNum(cap.state.energyKwh)} kWh`;
+      return { kind: 'energy', energyKwh: cap.state.energyKwh };
     }
     if (cap.kind === 'sensor') {
       if (typeof cap.state.value === 'number' && Number.isFinite(cap.state.value)) {
         const u = cap.state.unit ?? cap.meta.unit;
-        if (u === '%') return `${Math.round(cap.state.value)}%`;
-        if (u === '°C' || u === '°F') return `${formatNum(cap.state.value)}°`;
-        return u ? `${formatNum(cap.state.value)} ${u}` : formatNum(cap.state.value);
+        if (u === '°C' || u === '°F') {
+          return { kind: 'temperature', value: cap.state.value, unit: houseTempUnit };
+        }
+        return { kind: 'reading', value: cap.state.value, ...(u ? { unit: u } : {}) };
       }
       if (typeof cap.state.value === 'string' && cap.state.value.trim()) {
-        return lowercaseFirst(cap.state.value);
+        return { kind: 'text', text: cap.state.value.trim().slice(0, 200) };
       }
     }
     return null;
   };
 
   for (const cap of candidates) {
-    const part = partFor(cap);
-    if (part) return `${device.name} ${part}`.slice(0, 120);
+    const status = statusFor(cap);
+    if (status) return status;
   }
   return null;
 }
@@ -582,7 +649,6 @@ function summarizeRoom(
   room: HouseSnapshot['rooms'][number],
   projectedDevices: readonly { device: ProjectedHouseDevice; allCapabilities: ProjectedHouseCapability[] }[],
   houseTempUnit: HouseTempUnit,
-  timeZone?: string,
 ): HouseRoomSummary {
   let lightsOn = 0;
   let lightsTotal = 0;
@@ -619,8 +685,7 @@ function summarizeRoom(
     }
   }
 
-  const { statusText, statusSince } =
-    lightsTotal === 0 ? buildRoomStatus(projectedDevices, timeZone) : { statusText: null, statusSince: null };
+  const status = lightsTotal === 0 ? buildRoomStatus(projectedDevices, houseTempUnit) : null;
 
   return {
     id: room.id,
@@ -633,8 +698,7 @@ function summarizeRoom(
     temperature: tempCount > 0 ? Math.round((tempSum / tempCount) * 10) / 10 : null,
     tempUnit: tempCount > 0 ? houseTempUnit : null,
     humidity,
-    statusText,
-    ...(statusSince ? { statusSince } : {}),
+    status,
     deviceCount: projectedDevices.length,
     stale,
   };
@@ -685,6 +749,7 @@ function buildDoorSummary(
 function buildTechnicalDevice(
   raw: HouseDevice,
   projected: { device: ProjectedHouseDevice; allCapabilities: ProjectedHouseCapability[] },
+  houseTempUnit: HouseTempUnit,
 ): HouseTechnicalDevice {
   const readings: HouseReadingSummary[] = [];
   let extra = 0;
@@ -718,7 +783,7 @@ function buildTechnicalDevice(
     engine: raw.source.engine,
     available: projected.device.available,
     stale: projected.device.stale,
-    statusText: buildTechnicalStatus(projected.device, projected.allCapabilities),
+    status: buildTechnicalStatus(projected.device, projected.allCapabilities, houseTempUnit),
     readings,
     extraReadingCount: extra,
   };
@@ -764,23 +829,100 @@ function convertOutsideWeather(
   };
 }
 
-function doorValueText(cap: ProjectedHouseCapability): string | null {
+function buildDeviceTileStatus(
+  cap: ProjectedHouseCapability,
+  houseTempUnit: HouseTempUnit,
+): HouseStatus | null {
+  if (!cap.available) return { kind: 'unavailable' };
   const dk = cap.meta.doorKind;
-  if (!dk) return null;
   if (dk === 'lock') {
-    if (cap.state.lockState === 'locked') return 'Locked';
-    if (cap.state.lockState === 'unlocked') return 'Unlocked';
-    return cap.state.lockState ? capitalize(cap.state.lockState) : null;
+    return cap.state.lockState ? { kind: 'lock', state: cap.state.lockState } : null;
   }
   if (dk === 'cover') {
-    return cap.state.coverState ? capitalize(cap.state.coverState) : null;
+    if (!cap.state.coverState) return null;
+    const position =
+      cap.state.coverState === 'open' && typeof cap.state.position === 'number' && cap.state.position < 100
+        ? cap.state.position
+        : undefined;
+    return {
+      kind: 'cover',
+      state: cap.state.coverState,
+      ...(position !== undefined ? { position } : {}),
+    };
   }
   if (dk === 'pulse') {
-    if (typeof cap.state.contactOpen === 'boolean') return cap.state.contactOpen ? 'Open' : 'Closed';
-    return null;
+    return typeof cap.state.contactOpen === 'boolean'
+      ? { kind: 'contact', open: cap.state.contactOpen }
+      : null;
   }
   if (dk === 'alarm') {
-    return cap.state.alarmState ? capitalize(cap.state.alarmState.replace(/_/g, ' ')) : null;
+    return cap.state.alarmState ? { kind: 'alarm', state: cap.state.alarmState } : null;
+  }
+  if (cap.kind === 'climate') {
+    const since = cap.state.lastChanged ?? null;
+    if (cap.state.hvacMode === 'off') return { kind: 'off', ...(since ? { since } : {}) };
+    if (cap.state.hvacAction || typeof cap.state.targetTemp === 'number') {
+      return {
+        kind: 'climate',
+        ...(cap.state.hvacAction ? { action: cap.state.hvacAction } : {}),
+        ...(typeof cap.state.targetTemp === 'number'
+          ? { targetTemp: cap.state.targetTemp, unit: houseTempUnit }
+          : {}),
+        ...(since ? { since } : {}),
+      };
+    }
+    if (typeof cap.state.temperature === 'number') {
+      return { kind: 'temperature', value: cap.state.temperature, unit: houseTempUnit };
+    }
+  }
+  if (cap.kind === 'cover' && cap.state.coverState) {
+    const position =
+      cap.state.coverState === 'open' && typeof cap.state.position === 'number' && cap.state.position < 100
+        ? cap.state.position
+        : undefined;
+    return {
+      kind: 'cover',
+      state: cap.state.coverState,
+      ...(position !== undefined ? { position } : {}),
+    };
+  }
+  if (cap.kind === 'media' && cap.state.mediaState) {
+    return {
+      kind: 'media',
+      state: cap.state.mediaState,
+      ...(cap.state.mediaState === 'playing' && cap.state.mediaTitle ? { title: cap.state.mediaTitle } : {}),
+    };
+  }
+  if (cap.kind === 'sensor' && cap.meta.deviceClass?.toLowerCase() === 'temperature') {
+    const t = typeof cap.state.value === 'number' ? cap.state.value : cap.state.temperature;
+    if (typeof t === 'number' && Number.isFinite(t)) {
+      return { kind: 'temperature', value: t, unit: houseTempUnit };
+    }
+  }
+  if (typeof cap.state.powerW === 'number' && Number.isFinite(cap.state.powerW)) {
+    return { kind: 'power', powerW: cap.state.powerW };
+  }
+  if (typeof cap.state.energyKwh === 'number' && Number.isFinite(cap.state.energyKwh)) {
+    return { kind: 'energy', energyKwh: cap.state.energyKwh };
+  }
+  if (typeof cap.state.value === 'number' && Number.isFinite(cap.state.value)) {
+    const u = cap.state.unit ?? cap.meta.unit;
+    if (u === '°C' || u === '°F') {
+      return { kind: 'temperature', value: cap.state.value, unit: houseTempUnit };
+    }
+    return { kind: 'reading', value: cap.state.value, ...(u ? { unit: u } : {}) };
+  }
+  if (typeof cap.state.value === 'string' && cap.state.value.trim()) {
+    return { kind: 'text', text: cap.state.value.trim().slice(0, 200) };
+  }
+  if (typeof cap.state.temperature === 'number' && Number.isFinite(cap.state.temperature)) {
+    return { kind: 'temperature', value: cap.state.temperature, unit: houseTempUnit };
+  }
+  if (typeof cap.state.on === 'boolean') {
+    const since = cap.state.lastChanged ?? null;
+    return cap.state.on
+      ? { kind: 'on', ...(since ? { since } : {}) }
+      : { kind: 'off', ...(since ? { since } : {}) };
   }
   return null;
 }
@@ -789,6 +931,7 @@ function projectForYouTiles(
   refs: readonly HouseTileRef[],
   viewer: HouseViewer,
   ctx: {
+    houseTempUnit: HouseTempUnit;
     roomsById: ReadonlyMap<string, HouseRoomSummary>;
     devicesById: ReadonlyMap<
       string,
@@ -815,7 +958,7 @@ function projectForYouTiles(
         lightsTotal: room.lightsTotal,
         temperature: room.temperature,
         tempUnit: room.tempUnit,
-        statusText: room.statusText ?? null,
+        status: room.status ?? null,
         stale: room.stale,
       });
     } else if (ref.kind === 'device') {
@@ -825,14 +968,6 @@ function projectForYouTiles(
       if (!primary) continue;
       const doorKind = primary.meta.doorKind ?? null;
       const doorActions = doorKind ? (primary.doorActions ?? []) : undefined;
-      const valueText =
-        doorKind !== null
-          ? doorValueText(primary)
-          : primary.state.value !== undefined && primary.state.value !== null
-            ? `${primary.state.value}${(primary.state.unit ?? primary.meta.unit) ? ` ${primary.state.unit ?? primary.meta.unit}` : ''}`
-            : primary.state.temperature !== undefined && primary.state.temperature !== null
-              ? `${primary.state.temperature}°`
-              : null;
       tiles.push({
         kind: 'device',
         deviceId: found.device.id,
@@ -846,7 +981,7 @@ function projectForYouTiles(
         available: primary.available,
         stale: primary.state.stale,
         canAct: doorKind !== null ? primary.canAct && (doorActions?.length ?? 0) > 0 : primary.canAct,
-        valueText: valueText ? valueText.slice(0, 64) : null,
+        status: buildDeviceTileStatus(primary, ctx.houseTempUnit),
       });
     } else if (ref.kind === 'door') {
       const door = ctx.doorsByCapId.get(ref.capabilityId);
@@ -876,9 +1011,9 @@ function projectForYouTiles(
     } else if (ref.kind === 'technical') {
       if (!ctx.technical) continue;
       const statuses = ctx.technical
-        .filter((t): t is HouseTechnicalDevice & { statusText: string } => Boolean(t.statusText))
+        .filter((t): t is HouseTechnicalDevice & { status: HouseStatus } => Boolean(t.status))
         .slice(0, 6)
-        .map((t) => ({ deviceId: t.deviceId, name: t.name, statusText: t.statusText }));
+        .map((t) => ({ deviceId: t.deviceId, name: t.name, status: t.status }));
       tiles.push({
         kind: 'technical',
         deviceCount: ctx.technical.length,
@@ -905,7 +1040,11 @@ export function projectOverview(
   const roomNames = new Map(snapshot.rooms.map((r) => [r.id, r.name]));
   const roomDevices = new Map<
     string,
-    { device: ProjectedHouseDevice; allCapabilities: ProjectedHouseCapability[] }[]
+    {
+      sortKey: HouseRoomDeviceSortKey;
+      device: ProjectedHouseDevice;
+      allCapabilities: ProjectedHouseCapability[];
+    }[]
   >();
   const devicesById = new Map<
     string,
@@ -941,10 +1080,13 @@ export function projectOverview(
 
     if (raw.placement === 'room' && raw.roomId) {
       const list = roomDevices.get(raw.roomId) ?? [];
-      list.push(projected);
+      list.push({
+        sortKey: { position: raw.position ?? 0, name: raw.name, id: raw.id },
+        ...projected,
+      });
       roomDevices.set(raw.roomId, list);
     } else if (raw.placement === 'technical' && canSeeTechnical) {
-      technicalList.push(buildTechnicalDevice(raw, projected));
+      technicalList.push(buildTechnicalDevice(raw, projected, houseTempUnit));
     }
 
     if (canSeeDoors && raw.placement !== 'unplaced') {
@@ -963,7 +1105,10 @@ export function projectOverview(
   let totalLights = 0;
 
   for (const room of snapshot.rooms) {
-    const summary = summarizeRoom(room, roomDevices.get(room.id) ?? [], houseTempUnit, snapshot.timeZone);
+    const entries = (roomDevices.get(room.id) ?? []).sort((a, b) =>
+      compareHouseRoomDevices(a.sortKey, b.sortKey),
+    );
+    const summary = summarizeRoom(room, entries, houseTempUnit);
     roomsById.set(room.id, summary);
     totalLightsOn += summary.lightsOn;
     totalLights += summary.lightsTotal;
@@ -995,6 +1140,7 @@ export function projectOverview(
 
   const scenesById = new Map(snapshot.scenes.map((s) => [s.id, s]));
   const forYou = projectForYouTiles(forYouRefs, viewer, {
+    houseTempUnit,
     roomsById,
     devicesById,
     doorsByCapId,
@@ -1013,28 +1159,39 @@ export function projectOverview(
     groups,
     doors: canSeeDoors ? doorsList : null,
     technical: canSeeTechnical ? technicalList : null,
-    sourcesNotAnswering: projectSourcesNotAnswering(snapshot.sourcesNotAnswering, visibleSourceIds, viewer),
+    sourcesNotAnswering: projectSourcesNotAnswering(snapshot.sourcesNotAnswering, visibleSourceIds, viewer, {
+      includeAllForOwner: true,
+    }),
   };
 }
 
+export interface ProjectedWatchedRoom {
+  room: HouseRoomSummary;
+  devices: ProjectedHouseDevice[];
+  sortKeys: HouseRoomDeviceSortKey[];
+  sourcesNotAnswering: HouseSourceNotAnswering[];
+}
+
 /**
- * Projects a single room sheet for `viewer`, paging and byte-capping `devices` so any room stays under
- * the 64 KiB session message limit. Returns null when the room is not visible.
+ * Projects EVERY device of one room visible to `viewer`, stably ordered (position, name, id) with no paging.
+ * Used both to seed/diff live watched-room frames across all pages and as the source for paged `projectRoom`.
  */
-export function projectRoom(
+export function projectWatchedRoom(
   snapshot: HouseSnapshot,
   roomId: string,
   viewer: HouseViewer,
-  page: { offset?: number; limit?: number; maxBytes?: number } = {},
-): HouseRoomDetail | null {
+): ProjectedWatchedRoom | null {
   if (!viewerHasHouse(viewer)) return null;
   const room = snapshot.rooms.find((r) => r.id === roomId);
   if (!room) return null;
 
   const houseTempUnit: HouseTempUnit = snapshot.temperatureUnit ?? 'C';
   const allCapsById = indexCapabilities(snapshot.devices);
-  const projectedEntries: { device: ProjectedHouseDevice; allCapabilities: ProjectedHouseCapability[] }[] =
-    [];
+  const projectedEntries: {
+    sortKey: HouseRoomDeviceSortKey;
+    device: ProjectedHouseDevice;
+    allCapabilities: ProjectedHouseCapability[];
+  }[] = [];
   const visibleSourceIds = new Set<string>();
 
   for (const raw of snapshot.devices) {
@@ -1046,53 +1203,94 @@ export function projectRoom(
       mode: 'primary',
     });
     if (projected) {
-      projectedEntries.push(projected);
+      projectedEntries.push({
+        sortKey: { position: raw.position ?? 0, name: raw.name, id: raw.id },
+        ...projected,
+      });
       visibleSourceIds.add(raw.source.sourceId);
     }
   }
 
-  const roomSummary = summarizeRoom(room, projectedEntries, houseTempUnit, snapshot.timeZone);
+  projectedEntries.sort((a, b) => compareHouseRoomDevices(a.sortKey, b.sortKey));
+
+  const roomSummary = summarizeRoom(room, projectedEntries, houseTempUnit);
   const sourcesNotAnswering = projectSourcesNotAnswering(
     snapshot.sourcesNotAnswering,
     visibleSourceIds,
     viewer,
   );
 
-  const totalDevices = projectedEntries.length;
-  const offset = Math.max(0, page.offset ?? 0);
+  return {
+    room: roomSummary,
+    devices: projectedEntries.map((e) => e.device),
+    sortKeys: projectedEntries.map((e) => e.sortKey),
+    sourcesNotAnswering,
+  };
+}
+
+/**
+ * Projects a single room sheet for `viewer`, stably ordered and keyset-paged under a 48 KiB cap so any room
+ * stays under the 64 KiB session message limit and page edges never skip or repeat devices as live state grows.
+ */
+export function projectRoom(
+  snapshot: HouseSnapshot,
+  roomId: string,
+  viewer: HouseViewer,
+  page: { cursor?: string; limit?: number; maxBytes?: number } = {},
+): HouseRoomDetail | null {
+  const full = projectWatchedRoom(snapshot, roomId, viewer);
+  if (!full) return null;
+
+  const totalDevices = full.devices.length;
+  const cursorKey = page.cursor ? decodeHouseRoomCursor(page.cursor) : null;
+  let start = 0;
+  if (cursorKey) {
+    while (start < totalDevices) {
+      const key = full.sortKeys[start];
+      if (!key || compareHouseRoomDevices(key, cursorKey) > 0) break;
+      start += 1;
+    }
+  }
+
   const limit = Math.max(1, page.limit ?? HOUSE_ROOM_PAGE_DEFAULT);
   const maxBytes = Math.max(4096, page.maxBytes ?? HOUSE_ROOM_MAX_BYTES);
 
-  const overheadBytes = utf8Bytes({
-    room: roomSummary,
-    devices: [],
-    totalDevices,
-    nextCursor: '999999',
-    sourcesNotAnswering,
-  });
+  // Reserve room for the worst-case encoded keyset cursor (~256 bytes) when budgeting each device.
+  const overheadBytes =
+    utf8Bytes({
+      room: full.room,
+      devices: [],
+      totalDevices,
+      nextCursor: null,
+      sourcesNotAnswering: full.sourcesNotAnswering,
+    }) + 256;
 
   const pageDevices: ProjectedHouseDevice[] = [];
+  let lastKey: HouseRoomDeviceSortKey | null = null;
   let runningBytes = overheadBytes;
-  const end = Math.min(totalDevices, offset + limit);
-  for (let i = offset; i < end; i++) {
-    const dev = projectedEntries[i]?.device;
-    if (!dev) break;
+  const end = Math.min(totalDevices, start + limit);
+  for (let i = start; i < end; i++) {
+    const dev = full.devices[i];
+    const key = full.sortKeys[i];
+    if (!dev || !key) break;
     const devBytes = utf8Bytes(dev) + 1;
     if (pageDevices.length > 0 && runningBytes + devBytes > maxBytes) {
       break;
     }
     pageDevices.push(dev);
+    lastKey = key;
     runningBytes += devBytes;
   }
 
-  const nextCursor = offset + pageDevices.length < totalDevices ? String(offset + pageDevices.length) : null;
+  const hasMore = start + pageDevices.length < totalDevices;
+  const nextCursor = hasMore && lastKey ? encodeHouseRoomCursor(lastKey) : null;
 
   return {
-    room: roomSummary,
+    room: full.room,
     devices: pageDevices,
     totalDevices,
     nextCursor,
-    sourcesNotAnswering,
+    sourcesNotAnswering: full.sourcesNotAnswering,
   };
 }
 

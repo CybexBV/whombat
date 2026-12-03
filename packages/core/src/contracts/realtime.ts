@@ -328,10 +328,12 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
   }),
   /**
    * Short-lived live house frame projected per session at send time (session minor 37; topic `house`). Never stored
-   * in the session event log: carries room summaries and the watched room's changed devices; doors, Technical and
-   * sources are included only when they changed, throttled to about once a second.
+   * in the session event log: carries a per-session sequence number (starting at 1 on subscription start), room
+   * summaries, and the watched room's changed devices; doors, Technical and sources are included only when changed,
+   * throttled to about once a second.
    */
   ev('house.update', {
+    seq: z.number().int().min(1),
     revision: z.number().int().min(1),
     summary: HouseSummaryLine,
     rooms: z.array(HouseRoomSummary),

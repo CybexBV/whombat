@@ -7,26 +7,32 @@ import {
   type HouseDevice,
   HouseEverydayAction,
   type HouseSnapshot,
+  HouseStatus,
   type HouseViewer,
+  HouseWatchedRoomUpdate,
 } from '../domain/house.js';
 import { utf8ByteLength } from '../text/utf8.js';
 import {
   type ClassifyCapabilityInput,
   classifyCapability,
+  convertClimateLimits,
   convertTemp,
   effectiveClimateLimits,
+  inferDeviceClass,
   isReadingThatMatters,
   matchesDoorWords,
   withinClimateLimits,
 } from './classify.js';
 import { doorActionsFor } from './doors.js';
 import {
+  decodeHouseRoomCursor,
   MAX_PRIMARY_CONTROLS,
   normalizeHousePermissions,
   projectDevice,
   projectDeviceDetail,
   projectOverview,
   projectRoom,
+  projectWatchedRoom,
   viewerCanActCapability,
 } from './project.js';
 
@@ -1003,8 +1009,25 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
         since: NOW,
       },
     ]);
-    // Owner sees HA devices -> gets HA with its connectionId; still doesn't see source with 0 devices.
+    // Owner hears of EVERY source not answering (including hsr_victron_only which has 0 devices yet), with connectionId.
     expect(projectOverview(snap, owner)?.sourcesNotAnswering).toEqual([
+      {
+        sourceId: 'hsr_ha1',
+        engine: 'homeassistant',
+        connectionId: 'con_ha_secret',
+        name: 'Home Assistant',
+        since: NOW,
+      },
+      {
+        sourceId: 'hsr_victron_only',
+        engine: 'victron',
+        connectionId: 'con_vic_secret',
+        name: 'Victron GX',
+        since: NOW,
+      },
+    ]);
+    // Room sheets report only outages of sources present in that room (not unrelated sources like Victron GX).
+    expect(projectRoom(snap, 'hrm_hal', owner)?.sourcesNotAnswering).toEqual([
       {
         sourceId: 'hsr_ha1',
         engine: 'homeassistant',
@@ -1424,31 +1447,416 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
     expect(overview?.summary.outsideWeather?.unit).toBe('F');
 
     const evRoom = overview?.groups[0]?.rooms.find((r) => r.id === 'hrm_ev');
-    expect(evRoom?.statusText).toBe('Charging · 7.4 kW');
+    expect(evRoom?.status).toEqual({ kind: 'text', text: 'Charging', powerW: 7400, since: NOW });
     expect(evRoom?.temperature).toBe(68);
     expect(evRoom?.tempUnit).toBe('F');
 
     const irrRoom = overview?.groups[0]?.rooms.find((r) => r.id === 'hrm_irr');
-    expect(irrRoom?.statusText).toBe('Off since 06:35');
+    expect(irrRoom?.status).toEqual({ kind: 'off', since: '2026-12-03T06:35:00.000Z' });
 
-    // Technical section + tile carry short statuses.
-    expect(overview?.technical?.map((t) => t.statusText)).toEqual(['Heat pump on', 'Floor heating 94°']);
+    // Technical section + tile carry structured statuses (device name + HouseStatus, no English prose).
+    expect(overview?.technical?.map((t) => ({ name: t.name, status: t.status }))).toEqual([
+      { name: 'Heat pump', status: { kind: 'on' } },
+      { name: 'Floor heating', status: { kind: 'temperature', value: 94, unit: 'F' } },
+    ]);
     const techTile = overview?.forYou.find((t) => t.kind === 'technical');
-    expect(techTile?.kind === 'technical' && techTile.statuses?.map((s) => s.statusText)).toEqual([
-      'Heat pump on',
-      'Floor heating 94°',
+    expect(techTile?.kind === 'technical' && techTile.statuses).toEqual([
+      { deviceId: 'hdv_hp', name: 'Heat pump', status: { kind: 'on' } },
+      { deviceId: 'hdv_floor', name: 'Floor heating', status: { kind: 'temperature', value: 94, unit: 'F' } },
     ]);
 
-    // Device tile for a door capability carries doorKind and doorActions!
+    // Device tile for a door capability carries doorKind, doorActions, and structured status (no English text).
     const doorDeviceTile = overview?.forYou.find((t) => t.kind === 'device');
     expect(doorDeviceTile).toMatchObject({
       kind: 'device',
       deviceId: 'hdv_lock_hal',
       doorKind: 'lock',
+      status: { kind: 'lock', state: 'locked' },
       doorActions: [
         { kind: 'lock', asksFirst: false },
         { kind: 'unlock', asksFirst: true },
       ],
     });
+    expect(HouseStatus.safeParse(evRoom?.status).success).toBe(true);
+    expect(HouseWatchedRoomUpdate.safeParse({ room: evRoom, devices: [] }).success).toBe(true);
+  });
+
+  it('sorts room devices stably and keyset-pages without skipping or repeating when lights switch on between pages', () => {
+    const owner: HouseViewer = { role: 'owner' };
+    // Deliberately supply devices out of order, with explicit owner positions and names.
+    const makeLightDevice = (i: number, pos: number, name: string): HouseDevice => ({
+      id: `hdv_l${String(i).padStart(2, '0')}`,
+      placement: 'room',
+      roomId: 'hrm_salon',
+      position: pos,
+      name,
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: baseSource(`l${i}`),
+      capabilities: [
+        classifiedCap({
+          id: `hcp_l${String(i).padStart(2, '0')}`,
+          deviceId: `hdv_l${String(i).padStart(2, '0')}`,
+          kind: 'light',
+          haDomain: 'light',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          name,
+          state: { on: false },
+        }),
+      ],
+    });
+
+    const devices: HouseDevice[] = [
+      makeLightDevice(9, 1, 'Zeta lamp'),
+      makeLightDevice(2, 0, 'Beta lamp'),
+      makeLightDevice(5, 0, 'Epsilon lamp'),
+      makeLightDevice(1, 0, 'Alpha lamp'),
+      makeLightDevice(4, 0, 'Delta lamp'),
+      makeLightDevice(3, 0, 'Gamma lamp'),
+      makeLightDevice(8, 1, 'Theta lamp'),
+      makeLightDevice(6, 0, 'Eta lamp'),
+      makeLightDevice(7, 1, 'Iota lamp'),
+      makeLightDevice(10, 2, 'Omega lamp'),
+    ];
+
+    const snap: HouseSnapshot = {
+      houseId: 'hse_order',
+      name: 'Thuis',
+      revision: 1,
+      temperatureUnit: 'C',
+      climateLimits: null,
+      insideSensorIds: [],
+      groups: [{ id: 'hgp_1', name: 'Rooms', kind: 'rooms', position: 0, externalFloorId: null }],
+      rooms: [
+        { id: 'hrm_salon', groupId: 'hgp_1', name: 'Salon', icon: null, position: 0, externalAreaId: null },
+      ],
+      devices,
+      scenes: [],
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [],
+    };
+
+    const full = projectWatchedRoom(snap, 'hrm_salon', owner);
+    expect(full?.devices.map((d) => d.name)).toEqual([
+      'Alpha lamp',
+      'Beta lamp',
+      'Delta lamp',
+      'Epsilon lamp',
+      'Eta lamp',
+      'Gamma lamp',
+      'Iota lamp',
+      'Theta lamp',
+      'Zeta lamp',
+      'Omega lamp',
+    ]);
+
+    // Read page 1 with a tight byte cap so only a few off lights fit.
+    const page1 = projectRoom(snap, 'hrm_salon', owner, { maxBytes: 4096, limit: 4 });
+    expect(page1?.devices).toHaveLength(4);
+    expect(page1?.nextCursor).toBeTruthy();
+    const decoded = decodeHouseRoomCursor(page1?.nextCursor ?? '');
+    expect(decoded).toEqual({ position: 0, name: 'Epsilon lamp', id: 'hdv_l05' });
+
+    // Switch lights ON between page 1 and page 2 (adding brightness, RGB, color temp, and cause -> much larger bytes)
+    // AND reverse snapshot.devices input order to prove live state / scan order never disturbs paging!
+    for (const dev of snap.devices) {
+      const cap = dev.capabilities[0];
+      if (!cap) continue;
+      cap.state = {
+        available: true,
+        stale: false,
+        lastChanged: NOW,
+        on: true,
+        brightness: 85,
+        colorTempK: 2700,
+        rgb: [255, 220, 180],
+        cause: {
+          kind: 'automation',
+          since: NOW,
+          olderThanDay: false,
+          byName: null,
+          automationName: 'Evening lights on at sunset in the salon',
+          actionId: null,
+        },
+      };
+    }
+    snap.devices.reverse();
+
+    // Walk remaining pages using keyset cursors; every device appears exactly once in stable order.
+    const walkedIds = [...(page1?.devices.map((d) => d.id) ?? [])];
+    let cursor = page1?.nextCursor ?? null;
+    while (cursor) {
+      const next = projectRoom(snap, 'hrm_salon', owner, { cursor, maxBytes: 4096, limit: 4 });
+      expect(next).not.toBeNull();
+      for (const d of next?.devices ?? []) walkedIds.push(d.id);
+      cursor = next?.nextCursor ?? null;
+    }
+
+    expect(walkedIds).toEqual(full?.devices.map((d) => d.id));
+    expect(new Set(walkedIds).size).toBe(10);
+  });
+
+  it('hides an inferred door device (lock + battery sensor) from see-only members and strips inferred door class on mixed devices', () => {
+    const owner: HouseViewer = { role: 'owner' };
+    const seeOnly: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true },
+    };
+    const doorsMember: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, doors: true },
+    };
+
+    const lockCap = classifiedCap({
+      id: 'hcp_lock_main',
+      deviceId: 'hdv_lock_batt',
+      kind: 'lock',
+      haDomain: 'lock',
+      engine: 'homeassistant',
+      placement: 'room',
+      deviceClass: 'door',
+      ownerSetClass: false,
+      name: 'Front door lock',
+      state: { lockState: 'locked' },
+    });
+    const battCap = classifiedCap({
+      id: 'hcp_lock_batt',
+      deviceId: 'hdv_lock_batt',
+      kind: 'sensor',
+      haDomain: 'sensor',
+      entityDeviceClass: 'battery',
+      engine: 'homeassistant',
+      placement: 'room',
+      deviceClass: 'door',
+      ownerSetClass: false,
+      name: 'Front door battery',
+      meta: { unit: '%' },
+      state: { value: 82, unit: '%' },
+    });
+    // Inferred door class (`ownerSetClass: false`) from lock + battery sensor.
+    const lockWithBattery: HouseDevice = {
+      id: 'hdv_lock_batt',
+      placement: 'room',
+      roomId: 'hrm_hal',
+      name: 'Front door lock',
+      deviceClass: inferDeviceClass([
+        classifyCapability({
+          kind: 'lock',
+          haDomain: 'lock',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          name: 'Front door lock',
+        }),
+        classifyCapability({
+          kind: 'sensor',
+          haDomain: 'sensor',
+          entityDeviceClass: 'battery',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          name: 'Front door battery',
+        }),
+      ]),
+      ownerSetClass: false,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: baseSource('lock_batt'),
+      capabilities: [lockCap, battCap],
+    };
+    expect(lockWithBattery.deviceClass).toBe('door');
+
+    // Mixed device: everyday outlet + door contact (`ownerSetClass: false`, inferred `'door'`).
+    const outletCap = classifiedCap({
+      id: 'hcp_mix_outlet',
+      deviceId: 'hdv_mix_outlet',
+      kind: 'switch',
+      haDomain: 'switch',
+      entityDeviceClass: 'outlet',
+      engine: 'homeassistant',
+      placement: 'room',
+      deviceClass: 'door',
+      ownerSetClass: false,
+      name: 'Hall lamp',
+      state: { on: true },
+    });
+    const contactCap = classifiedCap({
+      id: 'hcp_mix_contact',
+      deviceId: 'hdv_mix_outlet',
+      kind: 'binary',
+      haDomain: 'binary_sensor',
+      entityDeviceClass: 'door',
+      engine: 'homeassistant',
+      placement: 'room',
+      deviceClass: 'door',
+      ownerSetClass: false,
+      name: 'Side door contact',
+      state: { contactOpen: false, on: false },
+    });
+    const mixedDevice: HouseDevice = {
+      id: 'hdv_mix_outlet',
+      placement: 'room',
+      roomId: 'hrm_hal',
+      name: 'Hall relay',
+      deviceClass: inferDeviceClass([
+        classifyCapability({
+          kind: 'switch',
+          haDomain: 'switch',
+          entityDeviceClass: 'outlet',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          name: 'Hall lamp',
+        }),
+        classifyCapability({
+          kind: 'binary',
+          haDomain: 'binary_sensor',
+          entityDeviceClass: 'door',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          name: 'Side door contact',
+        }),
+      ]),
+      ownerSetClass: false,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: baseSource('mix_outlet'),
+      capabilities: [outletCap, contactCap],
+    };
+    expect(mixedDevice.deviceClass).toBe('door');
+
+    const snap: HouseSnapshot = {
+      houseId: 'hse_doors_hide',
+      name: 'Thuis',
+      revision: 1,
+      temperatureUnit: 'C',
+      climateLimits: null,
+      insideSensorIds: [],
+      groups: [{ id: 'hgp_1', name: 'Rooms', kind: 'rooms', position: 0, externalFloorId: null }],
+      rooms: [
+        { id: 'hrm_hal', groupId: 'hgp_1', name: 'Hal', icon: null, position: 0, externalAreaId: null },
+      ],
+      devices: [lockWithBattery, mixedDevice],
+      scenes: [],
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [],
+    };
+
+    // Lock + battery sensor is completely "not found" to a see-only member (no name, no class, no battery leak).
+    expect(projectDevice(lockWithBattery, seeOnly, { houseLimits: null })).toBeNull();
+    expect(projectDeviceDetail(snap, 'hdv_lock_batt', seeOnly)).toBeNull();
+    const roomForSeeOnly = projectRoom(snap, 'hrm_hal', seeOnly);
+    expect(roomForSeeOnly?.devices.map((d) => d.id)).toEqual(['hdv_mix_outlet']);
+    expect(roomForSeeOnly?.room.deviceCount).toBe(1);
+
+    // Mixed device shows ONLY the outlet to see-only, with NO deviceClass: 'door' and NO doorKind!
+    const projectedMix = roomForSeeOnly?.devices[0];
+    expect(projectedMix?.deviceClass).toBeUndefined();
+    expect(projectedMix?.capabilities.map((c) => c.id)).toEqual(['hcp_mix_outlet']);
+    expect(projectedMix?.capabilities[0]?.meta.doorKind).toBeNull();
+
+    // Doors member and owner see both lock and battery sensor, plus the door contact.
+    expect(projectDeviceDetail(snap, 'hdv_lock_batt', doorsMember)?.allReadings.map((c) => c.id)).toEqual([
+      'hcp_lock_main',
+      'hcp_lock_batt',
+    ]);
+    expect(projectDeviceDetail(snap, 'hdv_lock_batt', doorsMember)?.device.deviceClass).toBe('door');
+    expect(projectDeviceDetail(snap, 'hdv_lock_batt', owner)?.allReadings).toHaveLength(2);
+  });
+
+  it('never widens effectiveClimateLimits when merged min exceeds max and blocks member control', () => {
+    const owner: HouseViewer = { role: 'owner' };
+    const useMember: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, use: true },
+    };
+
+    // Disjoint range: house limit 64..72 vs device max 35 -> merged min 64 > max 35 -> 'none'!
+    const disjoint = effectiveClimateLimits(null, { minTemp: 64, maxTemp: 72 }, 7, 35);
+    expect(disjoint).toBe('none');
+    expect(withinClimateLimits(35, disjoint)).toBe(false);
+    expect(withinClimateLimits(20, disjoint)).toBe(false);
+    expect(withinClimateLimits(68, disjoint)).toBe(false);
+    expect(convertClimateLimits(disjoint, 'F', 'C')).toBe('none');
+
+    // Converting 64..72°F to °C yields ~17.8..22.2°C.
+    const converted = convertClimateLimits({ minTemp: 64, maxTemp: 72 }, 'F', 'C');
+    expect(converted).toEqual({ minTemp: 17.8, maxTemp: 22.2 });
+    expect(withinClimateLimits(20, converted)).toBe(true);
+    expect(withinClimateLimits(30, converted)).toBe(false);
+
+    const therm = classifiedCap({
+      id: 'hcp_therm_disjoint',
+      deviceId: 'hdv_therm_d',
+      kind: 'climate',
+      haDomain: 'climate',
+      engine: 'homeassistant',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Radiator',
+      meta: { min: 7, max: 35, unit: '°C' },
+      state: { temperature: 20, targetTemp: 20, hvacMode: 'heat' },
+    });
+
+    // Member cannot act at all when merged range is empty; owner can still act within device's own 7..35°C.
+    expect(
+      viewerCanActCapability(useMember, therm, { kind: 'set_temperature', temperature: 35 }, disjoint),
+    ).toBe(false);
+    expect(viewerCanActCapability(useMember, therm, undefined, disjoint)).toBe(false);
+    expect(viewerCanActCapability(owner, therm, { kind: 'set_temperature', temperature: 22 }, disjoint)).toBe(
+      true,
+    );
+
+    const thermDev: HouseDevice = {
+      id: 'hdv_therm_d',
+      placement: 'room',
+      roomId: 'hrm_r',
+      name: 'Radiator',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: { minTemp: 40, maxTemp: 45 },
+      source: baseSource('td'),
+      capabilities: [therm],
+    };
+    const projectedForMember = projectDevice(thermDev, useMember, { houseLimits: null, houseTempUnit: 'C' });
+    expect(projectedForMember?.device.capabilities[0]?.canAct).toBe(false);
+    const projectedForOwner = projectDevice(thermDev, owner, { houseLimits: null, houseTempUnit: 'C' });
+    expect(projectedForOwner?.device.capabilities[0]?.canAct).toBe(true);
   });
 });

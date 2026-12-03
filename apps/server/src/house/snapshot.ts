@@ -235,6 +235,7 @@ export async function loadHouseSnapshot(
       id: dev.id,
       placement: dev.placement,
       roomId: dev.roomId,
+      position: dev.position,
       name: dev.name,
       deviceClass: dev.deviceClass,
       ownerSetClass: dev.ownerSetClass,

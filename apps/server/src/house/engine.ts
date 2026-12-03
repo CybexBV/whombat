@@ -3,12 +3,12 @@
  * read-only engine, and future native integrations) speaks this shape to the House module.
  */
 import type {
+  EffectiveClimateLimits,
   HouseActionCommand,
   HouseActionOutcome,
   HouseCapabilityKind,
   HouseCapabilityMeta,
   HouseCapabilityState,
-  HouseClimateLimits,
   HouseDoorKind,
   HouseEngineKind,
   HouseSummaryLine,
@@ -92,7 +92,7 @@ export interface EngineActionRequest {
   doorKind: HouseDoorKind | null;
   name: string;
   action: HouseActionCommand;
-  climateLimits: HouseClimateLimits | null;
+  climateLimits: EffectiveClimateLimits;
   /** House display temperature unit (the unit `action.temperature` and `climateLimits` are expressed in). */
   houseTempUnit?: HouseTempUnit;
   /** Source native temperature unit (converted to before sending `set_temperature` when it differs). */

@@ -11,17 +11,13 @@
  * - `house.prune_actions` drops action records older than 30 days.
  */
 import {
-  ConnectionId,
-  canonicalJson,
+  convertClimateLimits,
   HOUSE_FOR_YOU_MAX,
   HouseCapabilityId,
-  HouseCapabilityKind,
-  HouseCapabilityMeta,
   HouseClimateLimits,
   HouseDeviceClass,
   HouseDeviceId,
   HouseDevicePlacement,
-  HouseEngineKind,
   HouseGroupDraft,
   HousePersonMapId,
   HouseRoomDraft,
@@ -32,9 +28,8 @@ import {
   newId,
   PrincipalId,
 } from '@whombat/core';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { smartHomePrincipal } from '../automations/home-triggers';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
@@ -51,8 +46,7 @@ import {
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
-import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
-import { loadPrincipalRow } from '../read/principals';
+import { ApiError, badRequest, conflict, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import {
   HOUSE_ACTION_COMMANDS,
@@ -62,16 +56,19 @@ import {
   housePruneActions,
   houseRecoverActions,
   houseSettleAction,
+  validateHouseActionTarget,
   viewerForActor,
 } from './commands-actions';
-import type {
-  DiscoveredDevice,
-  DiscoveredGroup,
-  DiscoveredPerson,
-  DiscoveredRoom,
-  EngineDiscovery,
-} from './engine';
-import { diffSourceDiscovery, initialClassForDevice } from './ha-mapper';
+import {
+  batchUpdateDeviceClimateLimits,
+  houseSyncSource,
+  INSERT_CHUNK_SIZE,
+  insertChunked,
+  insertDiscoveredDevices,
+  SetupSourceInput,
+  upsertDiscoveredPeople,
+} from './commands-sync';
+import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { houseServiceFor } from './service';
 
@@ -82,6 +79,8 @@ export {
   housePruneActions,
   houseRecoverActions,
   houseSettleAction,
+  houseSyncSource,
+  validateHouseActionTarget,
 };
 
 async function requireOwnerActor(tx: Tx, ctx: ApplyContext): Promise<string> {
@@ -90,208 +89,6 @@ async function requireOwnerActor(tx: Tx, ctx: ApplyContext): Promise<string> {
     throw ownerOnlyError('House settings are for the owner of this Whombat only.');
   }
   return owner.id;
-}
-
-async function requireSmartHomeSigner(tx: Tx, actorId: string): Promise<void> {
-  const row = await loadPrincipalRow(tx, actorId);
-  if (!smartHomePrincipal.is(row)) {
-    throw forbidden('Only Whombat’s smart home signer updates House from a source.');
-  }
-}
-
-const DiscoveredCapSchema = z.object({
-  externalId: z.string().min(1).max(256),
-  deviceExternalId: z.string().max(256).nullable(),
-  entityId: z.string().max(256).nullable(),
-  unregistered: z.boolean(),
-  ambiguous: z.boolean(),
-  kind: HouseCapabilityKind,
-  name: z.string().min(1).max(120),
-  readOnly: z.boolean(),
-  meta: HouseCapabilityMeta,
-  position: z.number().int().min(0),
-});
-
-const DiscoveredDeviceSchema = z.object({
-  externalId: z.string().min(1).max(256),
-  deviceExternalId: z.string().max(256).nullable(),
-  entityId: z.string().max(256).nullable(),
-  unregistered: z.boolean(),
-  ambiguous: z.boolean(),
-  name: z.string().min(1).max(120),
-  externalAreaId: z.string().max(256).nullable(),
-  defaultPlacement: HouseDevicePlacement,
-  capabilities: z.array(DiscoveredCapSchema),
-});
-
-const DiscoverySchema = z.object({
-  complete: z.boolean(),
-  groups: z.array(
-    z.object({
-      externalFloorId: z.string().min(1).max(256),
-      name: z.string().min(1).max(80),
-      position: z.number().int().min(0),
-    }),
-  ),
-  rooms: z.array(
-    z.object({
-      externalAreaId: z.string().min(1).max(256),
-      externalFloorId: z.string().max(256).nullable(),
-      name: z.string().min(1).max(80),
-      icon: z.string().max(40).nullable(),
-      position: z.number().int().min(0),
-    }),
-  ),
-  devices: z.array(DiscoveredDeviceSchema),
-  people: z.array(
-    z.object({
-      haUserId: z.string().min(1).max(128),
-      haPersonEntityId: z.string().max(256).nullable(),
-      haName: z.string().min(1).max(120),
-    }),
-  ),
-  temperatureUnit: HouseTempUnit,
-  weatherEntityId: z.string().max(256).nullable().optional(),
-});
-
-const SetupSourceInput = z.object({
-  sourceId: HouseSourceId,
-  connectionId: ConnectionId,
-  engine: HouseEngineKind,
-  name: z.string().min(1).max(120),
-  readOnly: z.boolean(),
-  discovery: DiscoverySchema,
-});
-
-const INSERT_CHUNK_SIZE = 250;
-const UPDATE_ID_CHUNK_SIZE = 500;
-
-async function insertChunked<T>(
-  rows: readonly T[],
-  size: number,
-  fn: (chunk: T[]) => Promise<unknown>,
-): Promise<void> {
-  for (let i = 0; i < rows.length; i += size) {
-    await fn(rows.slice(i, i + size) as T[]);
-  }
-}
-
-/** Inserts discovered devices and capabilities in chunked multi-row batches to keep lock holds short. */
-async function insertDiscoveredDevices(
-  tx: Tx,
-  params: {
-    houseId: string;
-    sourceId: string;
-    engine: z.output<typeof HouseEngineKind>;
-    devices: readonly DiscoveredDevice[];
-    roomByAreaId: ReadonlyMap<string, { id: string; name: string }>;
-    now: Date;
-  },
-): Promise<void> {
-  const { houseId, sourceId, engine, devices, roomByAreaId, now } = params;
-  if (devices.length === 0) return;
-
-  const deviceValues: (typeof houseDevices.$inferInsert)[] = [];
-  const capValues: (typeof houseCapabilities.$inferInsert)[] = [];
-
-  for (const dev of devices) {
-    const matchedRoom = dev.externalAreaId ? (roomByAreaId.get(dev.externalAreaId) ?? null) : null;
-    const placement: z.output<typeof HouseDevicePlacement> =
-      dev.defaultPlacement === 'technical' ? 'technical' : matchedRoom ? 'room' : 'unplaced';
-    const roomId = placement === 'room' && matchedRoom ? matchedRoom.id : null;
-    const deviceClass = initialClassForDevice(dev, placement, matchedRoom?.name ?? null, engine);
-    const deviceId = newId('houseDevice');
-
-    deviceValues.push({
-      id: deviceId,
-      houseId,
-      sourceId,
-      engine,
-      placement,
-      roomId,
-      name: dev.name,
-      deviceClass,
-      ownerSetClass: false,
-      hidden: false,
-      climateLimits: null,
-      externalId: dev.externalId,
-      deviceExternalId: dev.deviceExternalId,
-      entityId: dev.entityId,
-      unregistered: dev.unregistered,
-      ambiguous: dev.ambiguous,
-      missingSince: null,
-      goneAt: null,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    for (const cap of dev.capabilities) {
-      capValues.push({
-        id: newId('houseCapability'),
-        houseId,
-        deviceId,
-        sourceId,
-        kind: cap.kind,
-        name: cap.name,
-        externalId: cap.externalId,
-        deviceExternalId: cap.deviceExternalId,
-        entityId: cap.entityId,
-        unregistered: cap.unregistered,
-        ambiguous: cap.ambiguous,
-        readOnly: cap.readOnly,
-        meta: cap.meta,
-        pairedContactId: null,
-        position: cap.position,
-        missingSince: null,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-  }
-
-  await insertChunked(deviceValues, INSERT_CHUNK_SIZE, (chunk) => tx.insert(houseDevices).values(chunk));
-  await insertChunked(capValues, INSERT_CHUNK_SIZE, (chunk) => tx.insert(houseCapabilities).values(chunk));
-}
-
-async function upsertDiscoveredPeople(
-  tx: Tx,
-  houseId: string,
-  sourceId: string,
-  people: readonly DiscoveredPerson[],
-  now: Date,
-): Promise<void> {
-  if (people.length === 0) return;
-  const existingRows = await tx.select().from(housePeopleMap).where(eq(housePeopleMap.sourceId, sourceId));
-  const byUser = new Map(existingRows.map((r) => [r.haUserId, r]));
-  const toInsert: (typeof housePeopleMap.$inferInsert)[] = [];
-
-  for (const p of people) {
-    const existing = byUser.get(p.haUserId);
-    if (existing) {
-      if (existing.haName !== p.haName || existing.haPersonEntityId !== p.haPersonEntityId) {
-        await tx
-          .update(housePeopleMap)
-          .set({ haName: p.haName, haPersonEntityId: p.haPersonEntityId, updatedAt: now })
-          .where(eq(housePeopleMap.id, existing.id));
-      }
-    } else {
-      toInsert.push({
-        id: newId('housePersonMap'),
-        houseId,
-        sourceId,
-        haUserId: p.haUserId,
-        haPersonEntityId: p.haPersonEntityId,
-        haName: p.haName,
-        principalId: null,
-        confirmed: false,
-        updatedAt: now,
-      });
-    }
-  }
-
-  if (toInsert.length > 0) {
-    await insertChunked(toInsert, INSERT_CHUNK_SIZE, (chunk) => tx.insert(housePeopleMap).values(chunk));
-  }
 }
 
 /** Creates the house with zero or more sources, reading initial floors/areas once. */
@@ -570,8 +367,14 @@ export const houseRoomsSet = defineCommand({
     const nextRevision = house.revision + 1;
     const nextName = input.name ?? house.name;
     const nextTempUnit = input.temperatureUnit ?? house.temperatureUnit;
+    const unitChanged = nextTempUnit !== house.temperatureUnit;
     const nextInsideSensors = input.insideSensorIds ?? house.insideSensorIds;
-    const nextLimits = input.climateLimits !== undefined ? input.climateLimits : house.climateLimits;
+    const nextLimits =
+      input.climateLimits !== undefined
+        ? input.climateLimits
+        : unitChanged && house.climateLimits
+          ? convertClimateLimits(house.climateLimits, house.temperatureUnit, nextTempUnit)
+          : house.climateLimits;
 
     await tx
       .update(houses)
@@ -584,6 +387,20 @@ export const houseRoomsSet = defineCommand({
         updatedAt: ctx.now,
       })
       .where(eq(houses.id, house.id));
+
+    if (unitChanged) {
+      const limitedDevices = await tx
+        .select({ id: houseDevices.id, climateLimits: houseDevices.climateLimits })
+        .from(houseDevices)
+        .where(and(eq(houseDevices.houseId, house.id), isNotNull(houseDevices.climateLimits)));
+      if (limitedDevices.length > 0) {
+        const convertedDevices = limitedDevices.map((d) => ({
+          id: d.id,
+          climateLimits: convertClimateLimits(d.climateLimits, house.temperatureUnit, nextTempUnit),
+        }));
+        await batchUpdateDeviceClimateLimits(tx, convertedDevices, ctx.now);
+      }
+    }
 
     // Existing room groups (Technical and Unplaced stay untouched).
     const existingGroups = await tx.select().from(houseGroups).where(eq(houseGroups.houseId, house.id));
@@ -772,6 +589,7 @@ export const houseDevicesSet = defineCommand({
     name: z.string().trim().min(1).max(120).optional(),
     placement: HouseDevicePlacement.optional(),
     roomId: HouseRoomId.nullable().optional(),
+    position: z.number().int().min(0).optional(),
     deviceClass: HouseDeviceClass.optional(),
     climateLimits: HouseClimateLimits.nullable().optional(),
     hidden: z.boolean().optional(),
@@ -858,6 +676,7 @@ export const houseDevicesSet = defineCommand({
         name: input.name ?? dev.name,
         placement: nextPlacement,
         roomId: nextRoomId,
+        position: input.position ?? dev.position,
         deviceClass: nextDeviceClass,
         ownerSetClass: nextOwnerSetClass,
         climateLimits: input.climateLimits !== undefined ? input.climateLimits : dev.climateLimits,
@@ -1012,328 +831,6 @@ export const housePeopleSet = defineCommand({
         confirmed: r.confirmed,
       })),
     };
-  },
-});
-
-/** Commits source registry sync differences as the `smart_home` signer without text. */
-export const houseSyncSource = defineCommand({
-  name: 'house.sync_source',
-  schema: z.object({
-    sourceId: HouseSourceId,
-    discovery: DiscoverySchema,
-  }),
-  async apply(tx, ctx, input) {
-    await requireSmartHomeSigner(tx, ctx.actor.id);
-    const [src] = await tx
-      .select()
-      .from(houseSources)
-      .where(and(eq(houseSources.id, input.sourceId), eq(houseSources.burrowId, ctx.burrow.id)));
-    if (!src?.enabled) return { changed: false };
-    if (!input.discovery.complete) return { changed: false };
-
-    const [house] = await tx.select().from(houses).where(eq(houses.id, src.houseId));
-    if (!house) return { changed: false };
-
-    const [roomRows, existingDevices, allSourceCaps] = await Promise.all([
-      tx.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
-      tx.select().from(houseDevices).where(eq(houseDevices.sourceId, src.id)),
-      tx.select().from(houseCapabilities).where(eq(houseCapabilities.sourceId, src.id)),
-    ]);
-
-    const roomById = new Map(roomRows.map((r) => [r.id, r]));
-    const roomByAreaId = new Map<string, { id: string; name: string }>();
-    const knownAreaIds = new Set<string>();
-    for (const r of roomRows) {
-      if (r.externalAreaId) {
-        knownAreaIds.add(r.externalAreaId);
-        roomByAreaId.set(r.externalAreaId, { id: r.id, name: r.name });
-      }
-    }
-
-    const diff = diffSourceDiscovery({
-      existingDevices,
-      existingCapabilities: allSourceCaps,
-      knownAreaIds,
-      discovery: input.discovery as EngineDiscovery,
-      now: ctx.now,
-    });
-
-    // Track external ids held by stored rows so rewriting on entity-id fallback never collides.
-    const deviceOwnerByExt = new Map(existingDevices.map((d) => [d.externalId, d.id]));
-    const capOwnerByExt = new Map(allSourceCaps.map((c) => [c.externalId, c.id]));
-    const capsByDevice = new Map<string, (typeof allSourceCaps)[number][]>();
-    for (const c of allSourceCaps) {
-      const list = capsByDevice.get(c.deviceId) ?? [];
-      list.push(c);
-      capsByDevice.set(c.deviceId, list);
-    }
-
-    // Update matched devices and their capabilities (preserving owner placement and explicit classification).
-    let capChanged = false;
-    let deviceUpdated = false;
-    const newCapValues: (typeof houseCapabilities.$inferInsert)[] = [];
-    const missingCapIds: string[] = [];
-
-    for (const { existing, discovered } of diff.matchedDevices) {
-      const extCollision =
-        existing.externalId !== discovered.externalId &&
-        deviceOwnerByExt.has(discovered.externalId) &&
-        deviceOwnerByExt.get(discovered.externalId) !== existing.id;
-      const nextDevExternalId = extCollision ? existing.externalId : discovered.externalId;
-      const nextDevAmbiguous = discovered.ambiguous || extCollision;
-      const roomName = existing.roomId ? (roomById.get(existing.roomId)?.name ?? null) : null;
-      const nextDeviceClass = existing.ownerSetClass
-        ? existing.deviceClass
-        : initialClassForDevice(discovered, existing.placement, roomName, src.engine);
-
-      if (
-        existing.externalId !== nextDevExternalId ||
-        existing.deviceExternalId !== discovered.deviceExternalId ||
-        existing.missingSince !== null ||
-        existing.goneAt !== null ||
-        existing.ambiguous !== nextDevAmbiguous ||
-        existing.unregistered !== discovered.unregistered ||
-        existing.entityId !== discovered.entityId ||
-        existing.deviceClass !== nextDeviceClass
-      ) {
-        deviceUpdated = true;
-        if (existing.externalId !== nextDevExternalId) {
-          deviceOwnerByExt.delete(existing.externalId);
-          deviceOwnerByExt.set(nextDevExternalId, existing.id);
-        }
-        await tx
-          .update(houseDevices)
-          .set({
-            externalId: nextDevExternalId,
-            deviceExternalId: discovered.deviceExternalId,
-            entityId: discovered.entityId,
-            deviceClass: nextDeviceClass,
-            unregistered: discovered.unregistered,
-            ambiguous: nextDevAmbiguous,
-            missingSince: null,
-            goneAt: null,
-            updatedAt: ctx.now,
-          })
-          .where(eq(houseDevices.id, existing.id));
-      }
-
-      const existingCaps = capsByDevice.get(existing.id) ?? [];
-      const capByExt = new Map(existingCaps.map((c) => [c.externalId, c]));
-      const capsByEntityId = new Map<string, (typeof existingCaps)[number][]>();
-      for (const c of existingCaps) {
-        if (c.entityId) {
-          const list = capsByEntityId.get(c.entityId) ?? [];
-          list.push(c);
-          capsByEntityId.set(c.entityId, list);
-        }
-      }
-
-      // Match capabilities in two passes: registry externalId first, then unique entityId fallback.
-      const seenCapIds = new Set<string>();
-      const matchedCapByIndex = new Map<number, (typeof existingCaps)[number]>();
-      for (let i = 0; i < discovered.capabilities.length; i += 1) {
-        const cap = discovered.capabilities[i];
-        if (!cap) continue;
-        const byExtMatch = capByExt.get(cap.externalId);
-        if (byExtMatch && !seenCapIds.has(byExtMatch.id)) {
-          seenCapIds.add(byExtMatch.id);
-          matchedCapByIndex.set(i, byExtMatch);
-        }
-      }
-      for (let i = 0; i < discovered.capabilities.length; i += 1) {
-        if (matchedCapByIndex.has(i)) continue;
-        const cap = discovered.capabilities[i];
-        if (!cap?.entityId) continue;
-        const candidates = (capsByEntityId.get(cap.entityId) ?? []).filter((c) => !seenCapIds.has(c.id));
-        if (candidates.length === 1 && candidates[0]) {
-          seenCapIds.add(candidates[0].id);
-          matchedCapByIndex.set(i, candidates[0]);
-        }
-      }
-
-      for (let i = 0; i < discovered.capabilities.length; i += 1) {
-        const cap = discovered.capabilities[i];
-        if (!cap) continue;
-        const match = matchedCapByIndex.get(i);
-        if (match) {
-          const capExtCollision =
-            match.externalId !== cap.externalId &&
-            capOwnerByExt.has(cap.externalId) &&
-            capOwnerByExt.get(cap.externalId) !== match.id;
-          const nextCapExtId = capExtCollision ? match.externalId : cap.externalId;
-          const nextCapAmbiguous = cap.ambiguous || capExtCollision;
-          const metaChanged = canonicalJson(match.meta) !== canonicalJson(cap.meta);
-          if (
-            match.externalId !== nextCapExtId ||
-            match.deviceExternalId !== cap.deviceExternalId ||
-            match.entityId !== cap.entityId ||
-            match.kind !== cap.kind ||
-            match.name !== cap.name ||
-            match.readOnly !== cap.readOnly ||
-            match.ambiguous !== nextCapAmbiguous ||
-            match.unregistered !== cap.unregistered ||
-            match.position !== cap.position ||
-            match.missingSince !== null ||
-            metaChanged
-          ) {
-            capChanged = true;
-            if (match.externalId !== nextCapExtId) {
-              capOwnerByExt.delete(match.externalId);
-              capOwnerByExt.set(nextCapExtId, match.id);
-            }
-            await tx
-              .update(houseCapabilities)
-              .set({
-                externalId: nextCapExtId,
-                deviceExternalId: cap.deviceExternalId,
-                entityId: cap.entityId,
-                kind: cap.kind,
-                name: cap.name,
-                readOnly: cap.readOnly,
-                unregistered: cap.unregistered,
-                ambiguous: nextCapAmbiguous,
-                meta: cap.meta,
-                position: cap.position,
-                missingSince: null,
-                updatedAt: ctx.now,
-              })
-              .where(eq(houseCapabilities.id, match.id));
-          }
-        } else {
-          // Guard against a capability moving from another device in the same source without unique collision.
-          if (capOwnerByExt.has(cap.externalId)) continue;
-          const capId = newId('houseCapability');
-          capOwnerByExt.set(cap.externalId, capId);
-          capChanged = true;
-          newCapValues.push({
-            id: capId,
-            houseId: house.id,
-            deviceId: existing.id,
-            sourceId: src.id,
-            kind: cap.kind,
-            name: cap.name,
-            externalId: cap.externalId,
-            deviceExternalId: cap.deviceExternalId,
-            entityId: cap.entityId,
-            unregistered: cap.unregistered,
-            ambiguous: cap.ambiguous,
-            readOnly: cap.readOnly,
-            meta: cap.meta,
-            pairedContactId: null,
-            position: cap.position,
-            missingSince: null,
-            createdAt: ctx.now,
-            updatedAt: ctx.now,
-          });
-        }
-      }
-
-      for (const oldCap of existingCaps) {
-        if (!seenCapIds.has(oldCap.id) && oldCap.missingSince === null) {
-          capChanged = true;
-          missingCapIds.push(oldCap.id);
-        }
-      }
-    }
-
-    if (newCapValues.length > 0) {
-      await insertChunked(newCapValues, INSERT_CHUNK_SIZE, (chunk) =>
-        tx.insert(houseCapabilities).values(chunk),
-      );
-    }
-
-    if (missingCapIds.length > 0) {
-      await insertChunked(missingCapIds, UPDATE_ID_CHUNK_SIZE, (chunk) =>
-        tx
-          .update(houseCapabilities)
-          .set({ missingSince: ctx.now, updatedAt: ctx.now })
-          .where(inArray(houseCapabilities.id, chunk)),
-      );
-    }
-
-    // Insert new devices (in matching area room, or Unplaced) after externalId rewrites settle.
-    if (diff.newDevices.length > 0) {
-      await insertDiscoveredDevices(tx, {
-        houseId: house.id,
-        sourceId: src.id,
-        engine: src.engine,
-        devices: diff.newDevices,
-        roomByAreaId,
-        now: ctx.now,
-      });
-    }
-
-    // Apply missing / 7-day gone updates.
-    for (const upd of diff.missingUpdates) {
-      await tx
-        .update(houseDevices)
-        .set({
-          missingSince: upd.missingSince,
-          goneAt: upd.goneAt,
-          updatedAt: ctx.now,
-        })
-        .where(eq(houseDevices.id, upd.id));
-    }
-
-    // Offer newly discovered HA areas in House settings and persist source temperatureUnit / weatherEntityId.
-    const floorNames = new Map(input.discovery.groups.map((f) => [f.externalFloorId, f.name]));
-    const discoveredAreas = diff.newAreas.map((a) => ({
-      sourceId: src.id,
-      externalAreaId: a.externalAreaId,
-      name: a.name,
-      externalFloorId: a.externalFloorId,
-      floorName: a.externalFloorId ? (floorNames.get(a.externalFloorId) ?? null) : null,
-    }));
-    const nextWeatherId = input.discovery.weatherEntityId ?? null;
-    const sourceMetaChanged =
-      src.temperatureUnit !== input.discovery.temperatureUnit ||
-      src.weatherEntityId !== nextWeatherId ||
-      canonicalJson(src.discoveredAreas ?? []) !== canonicalJson(discoveredAreas);
-
-    if (sourceMetaChanged) {
-      await tx
-        .update(houseSources)
-        .set({
-          discoveredAreas,
-          temperatureUnit: input.discovery.temperatureUnit,
-          weatherEntityId: nextWeatherId,
-          updatedAt: ctx.now,
-        })
-        .where(eq(houseSources.id, src.id));
-    }
-
-    // Upsert HA person users.
-    await upsertDiscoveredPeople(tx, house.id, src.id, input.discovery.people, ctx.now);
-
-    const anyChanged = diff.changed || capChanged || deviceUpdated || sourceMetaChanged;
-    if (anyChanged) {
-      const nextRevision = house.revision + 1;
-      await tx
-        .update(houses)
-        .set({ revision: nextRevision, updatedAt: ctx.now })
-        .where(eq(houses.id, house.id));
-      await ctx.emit({
-        type: 'house.source_synced',
-        kind: 'System',
-        text: null,
-        where: null,
-        payload: {
-          houseId: house.id,
-          sourceId: src.id,
-          added: diff.newDevices.length,
-          missing: diff.missingUpdates.length,
-        },
-      });
-      const services = ctx.services;
-      const burrowId = ctx.burrow.id;
-      ctx.after(async () => {
-        const svc = houseServiceFor(services);
-        await svc.refreshBurrow(burrowId);
-        svc.emitReset(burrowId, nextRevision);
-      });
-    }
-
-    return { changed: anyChanged };
   },
 });
 

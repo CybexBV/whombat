@@ -45,6 +45,7 @@ CREATE TABLE "house_devices" (
 	"engine" text NOT NULL,
 	"placement" text DEFAULT 'unplaced' NOT NULL,
 	"room_id" text,
+	"position" integer DEFAULT 0 NOT NULL,
 	"name" text NOT NULL,
 	"device_class" text DEFAULT 'owner' NOT NULL,
 	"owner_set_class" boolean DEFAULT false NOT NULL,

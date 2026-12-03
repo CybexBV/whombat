@@ -3,9 +3,9 @@
  * serialized per-source registry syncs with backoff retry on incomplete reads, hourly scheduled syncs,
  * and clean shutdown.
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, lt } from 'drizzle-orm';
 import { smartHomePrincipal } from '../automations/home-triggers';
-import { houseActions, houseSources, houses } from '../db/schema/index';
+import { catalogConnections, houseActions, houseSources, houses } from '../db/schema/index';
 import type { Services } from '../services';
 import { housePruneActions, houseRecoverActions, houseSyncSource } from './commands';
 import { houseServiceFor } from './service';
@@ -58,6 +58,26 @@ export function setHouseSyncRetryTimingForTest(
   reg.retryMaxMs = timing.maxMs;
 }
 
+/** Cancels any pending incomplete-sync retry timer for a source (e.g. when its connection is removed or disabled). */
+export function cancelHouseSourceSyncRetry(services: Services, sourceId: string): void {
+  const reg = syncRegistries.get(services);
+  const slot = reg?.slots.get(sourceId);
+  if (!slot) return;
+  if (slot.retryTimer) {
+    clearTimeout(slot.retryTimer);
+    slot.retryTimer = null;
+  }
+  slot.retryBackoffMs = null;
+  slot.rerun = false;
+  const waiters = slot.nextWaiters.splice(0);
+  for (const w of waiters) w(false);
+}
+
+/** Tests only: reports whether a retry timer is currently pending for `sourceId`. */
+export function hasHouseSyncRetryScheduled(services: Services, sourceId: string): boolean {
+  return Boolean(syncRegistries.get(services)?.slots.get(sourceId)?.retryTimer);
+}
+
 async function runOneSyncPass(
   services: Services,
   sourceId: string,
@@ -71,6 +91,24 @@ async function runOneSyncPass(
   const svc = houseServiceFor(services);
   const engine = svc.engineFor(src.engine);
   if (!engine) return { complete: true, changed: false };
+
+  // A source whose connection was removed or switched off stops retrying and stays marked not answering.
+  if (src.engine === 'homeassistant' || src.engine === 'victron') {
+    if (!src.connectionId) {
+      if (src.engine === 'homeassistant') svc.ha.markDisconnected(src.id, src.name, null);
+      else svc.victron.markDisconnected(src.id, src.name, null);
+      return { complete: true, changed: false };
+    }
+    const [conn] = await services.db
+      .select({ status: catalogConnections.status })
+      .from(catalogConnections)
+      .where(eq(catalogConnections.id, src.connectionId));
+    if (conn?.status !== 'active') {
+      if (src.engine === 'homeassistant') svc.ha.markDisconnected(src.id, src.name, src.connectionId);
+      else svc.victron.markDisconnected(src.id, src.name, src.connectionId);
+      return { complete: true, changed: false };
+    }
+  }
 
   const discovery = await engine.discover(src.id, src.connectionId);
   if (!discovery.complete) return { complete: false, changed: false };
@@ -170,18 +208,26 @@ export async function syncAllHaSources(services: Services): Promise<void> {
   }
 }
 
-/** Start-up sweep: turns every pending house action into `not_confirmed` without resending. */
-export async function recoverPendingHouseActions(services: Services): Promise<number> {
+/** Start-up sweep: turns open `pending` actions created before `before` into `not_confirmed` without resending. */
+export async function recoverPendingHouseActions(
+  services: Services,
+  before: Date = services.clock(),
+): Promise<number> {
   if (services.schemaAccess === 'read-only') return 0;
   const pendingRows = await services.db
     .selectDistinct({ burrowId: houseActions.burrowId })
     .from(houseActions)
-    .where(eq(houseActions.state, 'pending'));
+    .where(and(eq(houseActions.state, 'pending'), lt(houseActions.createdAt, before)));
 
+  const beforeIso = before.toISOString();
   let total = 0;
   for (const row of pendingRows) {
     const actorId = await smartHomePrincipal.ensure(services, row.burrowId);
-    const res = await services.pipeline.commit(houseRecoverActions, {}, { burrowId: row.burrowId, actorId });
+    const res = await services.pipeline.commit(
+      houseRecoverActions,
+      { before: beforeIso },
+      { burrowId: row.burrowId, actorId },
+    );
     if (res.status === 'ok') total += res.result.recovered;
   }
   return total;
@@ -200,7 +246,7 @@ export async function pruneOldHouseActions(services: Services): Promise<number> 
   return deleted;
 }
 
-/** Binds the House service's snapshot loader and sync handler (called in server startup and tests). */
+/** Binds the House service's snapshot loader, sync handler, and retry canceller (called in startup and tests). */
 export function bindHouseService(services: Services): void {
   const reg = syncRegistryFor(services);
   reg.closed = false;
@@ -209,19 +255,23 @@ export function bindHouseService(services: Services): void {
     syncSource: async (sourceId) => {
       await syncHouseSource(services, sourceId);
     },
+    cancelSyncRetry: (sourceId) => {
+      cancelHouseSourceSyncRetry(services, sourceId);
+    },
     loadSnapshot: loadHouseSnapshot,
   });
 }
 
 /**
- * Starts Whombat House on the running server: sweeps pending actions, attaches sources, runs an
+ * Starts Whombat House on the running server: sweeps pre-start pending actions, attaches sources, runs an
  * initial startup sync for Home Assistant sources, and schedules hourly syncs, Victron polling, and pruning.
  */
 export function startHouseService(services: Services): void {
+  const startedAt = services.clock();
   bindHouseService(services);
   const svc = houseServiceFor(services);
 
-  void recoverPendingHouseActions(services).catch((err) => {
+  void recoverPendingHouseActions(services, startedAt).catch((err) => {
     services.log.warn(
       { err: err instanceof Error ? err.message : String(err) },
       'house startup action sweep failed',

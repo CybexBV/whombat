@@ -221,6 +221,7 @@ export type HouseRoomsSetResponse = z.infer<typeof HouseRoomsSetResponse>;
 export const HouseDevicesSetBody = z.object({
   deviceId: HouseDeviceId,
   name: z.string().trim().min(1).max(120).optional(),
+  position: z.number().int().min(0).optional(),
   placement: HouseDevicePlacement.optional(),
   roomId: HouseRoomId.nullable().optional(),
   deviceClass: HouseDeviceClass.optional(),

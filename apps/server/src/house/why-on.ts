@@ -3,10 +3,11 @@
  * 1. If a Whombat action record's Home Assistant context id matches the light's last change context id,
  *    credit that action's actor.
  * 2. Otherwise, for an open room and within Home Assistant's recorder window (10 days default), check
- *    Home Assistant's logbook ±5 seconds around `lastChanged` (cached):
- *    - only an entry linked to that light/change counts;
- *    - a person is named ONLY through the owner's confirmed user mapping (`house_people_map`);
- *    - an automation is named when the linked logbook entry names an automation.
+ *    Home Assistant's logbook via `logbook/get_events` filtered by `context_id` ±5s around `lastChanged`:
+ *    - state-change entries in HA carry no `context_id`/`context_parent_id`; matching relies on the
+ *      `context_id` filter plus `entity_id`;
+ *    - an automation or script is named from `context_domain`/`context_entity_id`/`context_entity_id_name`/`context_name`;
+ *    - a person is named ONLY through the owner's confirmed user mapping (`house_people_map`) via `context_user_id`.
  * 3. Anything else shows just the time (with `olderThanDay: true` after 24 hours).
  */
 import type { HouseCause } from '@whombat/core';
@@ -34,12 +35,13 @@ export interface HaLogbookEntry {
   entity_id?: unknown;
   domain?: unknown;
   state?: unknown;
-  context_id?: unknown;
-  context_parent_id?: unknown;
   context_user_id?: unknown;
+  context_event_type?: unknown;
   context_domain?: unknown;
-  context_name?: unknown;
+  context_service?: unknown;
   context_entity_id?: unknown;
+  context_entity_id_name?: unknown;
+  context_name?: unknown;
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -69,20 +71,28 @@ export function resolveLightCause(input: {
     };
   }
 
-  // 2. Linked Home Assistant logbook entry for this entity/change (context match only; never nearest in time).
-  const matching = findLinkedLogbookEntry(input.entityId, input.contextId, input.logbookEntries);
+  // 2. Context-filtered Home Assistant logbook entry for this entity (fetched with `context_id` filter).
+  const matching = findContextLogbookEntry(input.entityId, input.contextId, input.logbookEntries);
   if (matching) {
     const ctxDomain = str(matching.context_domain);
-    const ctxName = str(matching.context_name);
-    if (ctxDomain === 'automation' && ctxName) {
-      return {
-        kind: 'automation',
-        since: input.lastChanged,
-        olderThanDay,
-        byName: null,
-        automationName: ctxName.slice(0, 160),
-        actionId: null,
-      };
+    const ctxEntityId = str(matching.context_entity_id);
+    const isAutomationOrScript =
+      ctxDomain === 'automation' ||
+      ctxDomain === 'script' ||
+      Boolean(ctxEntityId?.startsWith('automation.') || ctxEntityId?.startsWith('script.'));
+    if (isAutomationOrScript) {
+      const automationName =
+        str(matching.context_entity_id_name) ?? str(matching.context_name) ?? ctxEntityId;
+      if (automationName) {
+        return {
+          kind: 'automation',
+          since: input.lastChanged,
+          olderThanDay,
+          byName: null,
+          automationName: automationName.slice(0, 160),
+          actionId: null,
+        };
+      }
     }
 
     const userId = str(matching.context_user_id);
@@ -112,19 +122,15 @@ export function resolveLightCause(input: {
   };
 }
 
-function findLinkedLogbookEntry(
+function findContextLogbookEntry(
   entityId: string,
   contextId: string | null,
   entries: readonly HaLogbookEntry[],
 ): HaLogbookEntry | null {
   if (!contextId) return null;
-  return (
-    entries.find(
-      (e) =>
-        str(e.entity_id) === entityId &&
-        (str(e.context_id) === contextId || str(e.context_parent_id) === contextId),
-    ) ?? null
-  );
+  const forEntity = entries.filter((e) => str(e.entity_id) === entityId);
+  if (forEntity.length === 0) return null;
+  return forEntity.find((e) => str(e.state) === 'on') ?? forEntity[0] ?? null;
 }
 
 /** True when `lastChanged` falls within Home Assistant's recorder retention window. */

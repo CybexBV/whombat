@@ -346,6 +346,7 @@ export const HouseDevice = z.object({
   id: HouseDeviceId,
   placement: HouseDevicePlacement,
   roomId: HouseRoomId.nullable(),
+  position: z.number().int().min(0).optional(),
   name: z.string().min(1).max(120),
   deviceClass: HouseDeviceClass,
   ownerSetClass: z.boolean(),
@@ -367,13 +368,96 @@ export const ProjectedHouseDevice = z.object({
   placement: HouseDevicePlacement,
   roomId: HouseRoomId.nullable(),
   name: z.string().min(1).max(120),
-  deviceClass: HouseDeviceClass,
+  /** Omitted for viewers who may not see a device's inferred door/owner class. */
+  deviceClass: HouseDeviceClass.optional(),
   available: z.boolean(),
   stale: z.boolean(),
   capabilities: z.array(ProjectedHouseCapability),
   extraReadingCount: z.number().int().min(0),
 });
 export type ProjectedHouseDevice = z.infer<typeof ProjectedHouseDevice>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Structured status (phrased by the apps from their EN / NL catalogs)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseStatus = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('on'),
+    powerW: z.number().optional(),
+    since: Timestamp.optional(),
+  }),
+  z.object({
+    kind: z.literal('off'),
+    since: Timestamp.optional(),
+  }),
+  z.object({
+    kind: z.literal('power'),
+    powerW: z.number(),
+    since: Timestamp.optional(),
+  }),
+  z.object({
+    kind: z.literal('energy'),
+    energyKwh: z.number(),
+  }),
+  z.object({
+    kind: z.literal('climate'),
+    action: z.string().max(40).optional(),
+    targetTemp: z.number().optional(),
+    temperature: z.number().optional(),
+    unit: HouseTempUnit.optional(),
+    since: Timestamp.optional(),
+  }),
+  z.object({
+    kind: z.literal('cover'),
+    state: HouseCoverState,
+    position: z.number().min(0).max(100).optional(),
+    since: Timestamp.optional(),
+  }),
+  z.object({
+    kind: z.literal('media'),
+    state: z.string().max(40),
+    title: z.string().max(160).optional(),
+    since: Timestamp.optional(),
+  }),
+  z.object({
+    kind: z.literal('lock'),
+    state: HouseLockState,
+  }),
+  z.object({
+    kind: z.literal('contact'),
+    open: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal('alarm'),
+    state: z.string().max(40),
+  }),
+  z.object({
+    kind: z.literal('alert'),
+    active: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal('temperature'),
+    value: z.number(),
+    unit: HouseTempUnit,
+  }),
+  z.object({
+    kind: z.literal('reading'),
+    value: z.number(),
+    unit: z.string().max(32).optional(),
+  }),
+  z.object({
+    kind: z.literal('text'),
+    /** The source's own words (e.g. a sensor state), passed through verbatim. */
+    text: z.string().max(200),
+    powerW: z.number().optional(),
+    since: Timestamp.optional(),
+  }),
+  z.object({
+    kind: z.literal('unavailable'),
+  }),
+]);
+export type HouseStatus = z.infer<typeof HouseStatus>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Scenes & Tiles (For you)
@@ -405,7 +489,7 @@ export type HouseTileRef = z.infer<typeof HouseTileRef>;
 export const HouseTechnicalStatus = z.object({
   deviceId: HouseDeviceId,
   name: z.string().min(1).max(120),
-  statusText: z.string().max(120),
+  status: HouseStatus,
 });
 export type HouseTechnicalStatus = z.infer<typeof HouseTechnicalStatus>;
 
@@ -420,7 +504,7 @@ export const HouseTile = z.discriminatedUnion('kind', [
     lightsTotal: z.number().int().min(0),
     temperature: z.number().nullable(),
     tempUnit: HouseTempUnit.nullable(),
-    statusText: z.string().max(120).nullable().optional(),
+    status: HouseStatus.nullable().optional(),
     stale: z.boolean(),
   }),
   z.object({
@@ -438,7 +522,7 @@ export const HouseTile = z.discriminatedUnion('kind', [
     available: z.boolean(),
     stale: z.boolean(),
     canAct: z.boolean(),
-    valueText: z.string().max(64).nullable(),
+    status: HouseStatus.nullable(),
   }),
   z.object({
     kind: z.literal('scene'),
@@ -599,9 +683,8 @@ export const HouseRoomSummary = z.object({
   temperature: z.number().nullable(),
   tempUnit: HouseTempUnit.nullable(),
   humidity: z.number().nullable(),
-  /** Short status line from the room's main non-light state when the room has no lights. */
-  statusText: z.string().max(120).nullable().optional(),
-  statusSince: Timestamp.nullable().optional(),
+  /** Structured status from the room's main non-light state when the room has no lights. */
+  status: HouseStatus.nullable().optional(),
   deviceCount: z.number().int().min(0),
   stale: z.boolean(),
 });
@@ -639,7 +722,7 @@ export const HouseTechnicalDevice = z.object({
   engine: HouseEngineKind,
   available: z.boolean(),
   stale: z.boolean(),
-  statusText: z.string().max(120).nullable().optional(),
+  status: HouseStatus.nullable().optional(),
   readings: z.array(HouseReadingSummary),
   extraReadingCount: z.number().int().min(0),
 });
@@ -673,10 +756,10 @@ export type HouseRoomDetail = z.infer<typeof HouseRoomDetail>;
 /** Compact watched-room patch carried inside a `house.update` live frame. */
 export const HouseWatchedRoomUpdate = z.object({
   room: HouseRoomSummary,
-  /** Changed devices in the watched room (or full list when `full` is true). */
+  /** Changed devices in the watched room (wherever they sit across pages). */
   devices: z.array(ProjectedHouseDevice),
-  full: z.boolean().optional(),
-  removedDeviceIds: z.array(HouseDeviceId).optional(),
+  /** Sources not answering behind visible devices of this watched room, included when changed. */
+  sourcesNotAnswering: z.array(HouseSourceNotAnswering).optional(),
 });
 export type HouseWatchedRoomUpdate = z.infer<typeof HouseWatchedRoomUpdate>;
 

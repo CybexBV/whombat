@@ -6,6 +6,7 @@ import type { QueryClient } from '@tanstack/query-core';
 import { parseTopic, type TopicKind } from '@whombat/core';
 import type { Realtime, ResyncSignal } from '../realtime/realtime';
 import { applyRealtimeEvent, type CacheSyncState, cacheSyncState } from './apply';
+import { resetHouseSeq } from './house';
 import { parseKey, QUERY_ROOT, queryKeys } from './keys';
 
 export interface ConnectOptions {
@@ -33,7 +34,7 @@ export function connectRealtimeToQueryClient(
     );
     options.onApplied?.({ type: event.type, applied });
   });
-  const offResync = realtime.onResync((signal) => invalidateForResync(queryClient, signal));
+  const offResync = realtime.onResync((signal) => invalidateForResync(queryClient, signal, state));
   return () => {
     offEvent();
     offResync();
@@ -194,7 +195,11 @@ const CONVERSATION_READS: ReadonlySet<string> = new Set(['messages.list', 'conve
  * of it: a query matched twice (the open conversation's messages by its `conv` topic and the `burrow` topic's list)
  * would be fetched twice, the second cancelling the first.
  */
-export function invalidateForResync(qc: QueryClient, signal: ResyncSignal): void {
+export function invalidateForResync(
+  qc: QueryClient,
+  signal: ResyncSignal,
+  state: CacheSyncState = cacheSyncState(qc),
+): void {
   const ids = new Set<string>();
   const conversations = new Set<string>();
   for (const topic of signal.topics) {
@@ -204,6 +209,8 @@ export function invalidateForResync(qc: QueryClient, signal: ResyncSignal): void
     if (t.kind === 'conv') {
       conversations.add(t.id);
       qc.removeQueries({ queryKey: queryKeys.typing(t.id) });
+    } else if (t.kind === 'house') {
+      resetHouseSeq(state, t.id);
     }
   }
   if (!ids.size && !conversations.size) return;

@@ -10,6 +10,7 @@
  * - 6,000-entity realistic house (including devices with many config/diagnostic controls) response and
  *   compact live frame sizes staying well under `SESSION_MAX_RESULT_BYTES` (64 KiB).
  */
+import { createServer } from 'node:http';
 import {
   classifyCapability,
   doorActionsForCapability,
@@ -23,9 +24,15 @@ import {
   projectRoom,
 } from '@whombat/core';
 import { SESSION_MAX_RESULT_BYTES } from '@whombat/protocol';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { WebSocket, WebSocketServer } from 'ws';
+import type { CatalogConnectionRow } from '../connections/types';
+import type { Services } from '../services';
+import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds/ha-live';
+import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
 import type { VictronRead } from '../things/kinds/home/victron';
-import { applyHaEntityEvent } from './ha-bridge';
+import { KIND_MAX_BYTES } from '../things/kinds/read';
+import { applyHaEntityEvent, HA_SUBSCRIBE_BATCH_SIZE, HomeAssistantBridgeEngine } from './ha-bridge';
 import {
   diffSourceDiscovery,
   type ExistingDeviceRow,
@@ -42,6 +49,7 @@ import {
   type RawHaFullState,
   type RawHaState,
 } from './ha-mapper';
+import { HouseService } from './service';
 import { mapVictronOverview } from './victron-engine';
 import { LogbookCauseCache, RECORDER_WINDOW_MS, resolveLightCause, withinRecorderWindow } from './why-on';
 
@@ -780,8 +788,10 @@ describe("Why it's on resolution (evidence only)", () => {
     expect(cause.byName).toBeNull();
   });
 
-  it('credits a linked Home Assistant automation ONLY by matching context id, never nearest in time', () => {
-    const linked = resolveLightCause({
+  it('credits automations and scripts from real HA 2026.11 logbook entries (no context_id on entries) and requires a contextId', () => {
+    // Real HA 2026.11 state-change entries returned by `logbook/get_events` filtered with `context_id`
+    // carry no `context_id` or `context_parent_id`; they name the origin via `context_domain` / `context_entity_id` / `context_entity_id_name`.
+    const automation = resolveLightCause({
       entityId: 'light.keuken_eiland',
       lastChanged: recent,
       contextId: 'ha_ctx_auto',
@@ -790,39 +800,63 @@ describe("Why it's on resolution (evidence only)", () => {
       logbookEntries: [
         {
           entity_id: 'light.keuken_eiland',
+          state: 'on',
           when: Date.parse(recent) / 1000,
-          context_id: 'ha_ctx_auto',
+          context_event_type: 'automation_triggered',
           context_domain: 'automation',
-          context_name: 'Avondlicht Keuken',
+          context_entity_id: 'automation.avondlicht_keuken',
+          context_entity_id_name: 'Avondlicht Keuken',
         },
       ],
       confirmedUsers,
     });
-    expect(linked.kind).toBe('automation');
-    expect(linked.automationName).toBe('Avondlicht Keuken');
+    expect(automation.kind).toBe('automation');
+    expect(automation.automationName).toBe('Avondlicht Keuken');
 
-    // Same timestamp (0s diff) but different context_id -> MUST NOT guess from time proximity.
-    const unlinked = resolveLightCause({
+    // Script origin using `context_domain: 'script'` + `context_name`.
+    const script = resolveLightCause({
       entityId: 'light.keuken_eiland',
       lastChanged: recent,
-      contextId: 'ha_ctx_actual_change',
+      contextId: 'ha_ctx_script',
       now,
       whombatAction: null,
       logbookEntries: [
         {
           entity_id: 'light.keuken_eiland',
+          state: 'on',
           when: Date.parse(recent) / 1000,
-          context_id: 'ha_ctx_unrelated',
-          context_domain: 'automation',
-          context_name: 'Unrelated automation',
+          context_domain: 'script',
+          context_entity_id: 'script.avondstand',
+          context_name: 'Avondstand',
         },
       ],
       confirmedUsers,
     });
-    expect(unlinked.kind).toBe('unknown');
-    expect(unlinked.automationName).toBeNull();
+    expect(script.kind).toBe('automation');
+    expect(script.automationName).toBe('Avondstand');
 
-    // Missing contextId -> never guesses from nearby logbook entries.
+    // Entries for a different entity in the same context (e.g. triggering sensor) are ignored.
+    const wrongEntity = resolveLightCause({
+      entityId: 'light.keuken_eiland',
+      lastChanged: recent,
+      contextId: 'ha_ctx_other',
+      now,
+      whombatAction: null,
+      logbookEntries: [
+        {
+          entity_id: 'binary_sensor.motion_hal',
+          state: 'on',
+          when: Date.parse(recent) / 1000,
+          context_domain: 'automation',
+          context_name: 'Hal motion',
+        },
+      ],
+      confirmedUsers,
+    });
+    expect(wrongEntity.kind).toBe('unknown');
+    expect(wrongEntity.automationName).toBeNull();
+
+    // Missing contextId -> never guesses from logbook entries.
     const noCtx = resolveLightCause({
       entityId: 'light.keuken_eiland',
       lastChanged: recent,
@@ -832,8 +866,8 @@ describe("Why it's on resolution (evidence only)", () => {
       logbookEntries: [
         {
           entity_id: 'light.keuken_eiland',
+          state: 'on',
           when: Date.parse(recent) / 1000,
-          context_id: 'ha_ctx_auto',
           context_user_id: 'ha_u_sam',
         },
       ],
@@ -853,8 +887,8 @@ describe("Why it's on resolution (evidence only)", () => {
       logbookEntries: [
         {
           entity_id: 'light.keuken_eiland',
+          state: 'on',
           when: Date.parse(recent) / 1000,
-          context_id: 'ha_ctx_sam',
           context_user_id: 'ha_u_sam',
         },
       ],
@@ -872,8 +906,8 @@ describe("Why it's on resolution (evidence only)", () => {
       logbookEntries: [
         {
           entity_id: 'light.keuken_eiland',
+          state: 'on',
           when: Date.parse(recent) / 1000,
-          context_id: 'ha_ctx_tijn',
           context_user_id: 'ha_u_tijn_unconfirmed',
         },
       ],
@@ -1272,6 +1306,7 @@ describe('6,000-entity realistic house stays under SESSION_MAX_RESULT_BYTES (64 
     if (!overview || !roomPage1) throw new Error('expected overview and room');
     const compactLiveFrame = {
       type: 'house.update' as const,
+      seq: 1,
       revision: overview.revision,
       summary: overview.summary,
       rooms: overview.groups.flatMap((g) => g.rooms),
@@ -1282,5 +1317,419 @@ describe('6,000-entity realistic house stays under SESSION_MAX_RESULT_BYTES (64 
     };
     const compactBytes = Buffer.byteLength(JSON.stringify(compactLiveFrame), 'utf8');
     expect(compactBytes).toBeLessThan(16 * 1024);
+  });
+});
+
+/* Shared socket chunking (4 MiB), starting HA, not_sent action, and live-frame commit/throttle semantics -------- */
+
+describe('Home Assistant bridge socket chunking, starting guard, and not_sent handling', () => {
+  const cleanups: Array<() => Promise<void> | void> = [];
+  afterEach(async () => {
+    while (cleanups.length) {
+      await cleanups.pop()?.();
+    }
+  });
+
+  function makeStubRow(port: number): CatalogConnectionRow {
+    const now = new Date('2026-12-03T18:00:00Z');
+    return {
+      id: 'cnt_ha_unit',
+      burrowId: 'brw_unit',
+      catalogId: 'homeassistant',
+      label: 'Home Assistant',
+      access: 'manage',
+      signIn: 'token',
+      fields: { url: `http://10.100.0.10:${port}` },
+      secretEncrypted: null,
+      status: 'active',
+      statusMessage: null,
+      checkedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    } as unknown as CatalogConnectionRow;
+  }
+
+  function makeStubServices(row: CatalogConnectionRow, nowRef?: { value: Date }): Services {
+    const published: unknown[] = [];
+    return {
+      clock: () => nowRef?.value ?? new Date('2026-12-03T18:00:00Z'),
+      log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+      bus: {
+        publish: (frame: unknown) => {
+          published.push(frame);
+        },
+        onFrame: () => () => {},
+      },
+      db: {
+        select: () => ({
+          from: () => ({
+            where: async () => [row],
+          }),
+        }),
+      },
+      _published: published,
+    } as unknown as Services & { _published: unknown[] };
+  }
+
+  async function waitForCond(fn: () => boolean, timeoutMs = 4_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (fn()) return;
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    throw new Error('timed out waiting for condition');
+  }
+
+  it('chunks 6,000-entity base subscriptions (with large price-list attributes) under 4 MiB while keeping triggers alive', async () => {
+    const server = createServer();
+    const wss = new WebSocketServer({ server, path: '/api/websocket' });
+    cleanups.push(async () => {
+      wss.close();
+      await new Promise<void>((r) => server.close(() => r()));
+    });
+
+    // Build 1,600 base entities (representing the base slice of a 6,000-entity house) including
+    // 200 energy price sensors whose attributes carry large hourly price lists (~28 KiB each = ~5.6 MiB unchunked!).
+    const baseEntityIds: string[] = [];
+    const priceList = Array.from({ length: 48 }, (_, h) => ({
+      start: `2026-12-03T${String(h % 24).padStart(2, '0')}:00:00+01:00`,
+      end: `2026-12-03T${String((h + 1) % 24).padStart(2, '0')}:00:00+01:00`,
+      value: 0.1845 + (h % 7) * 0.013,
+      tariff: 'dynamic_hourly_wholesale_spot_market_estimate',
+      note: 'Hourly electricity price forecast entry for home battery optimization',
+    }));
+    const heavyAttr = {
+      unit_of_measurement: 'EUR/kWh',
+      raw_today: priceList,
+      raw_tomorrow: priceList,
+      forecast_slots: priceList,
+    };
+    const states: Record<string, { s: string; a: Record<string, unknown>; lc: number }> = {};
+    for (let i = 0; i < 200; i += 1) {
+      const eid = `sensor.energy_price_slot_${i}`;
+      baseEntityIds.push(eid);
+      states[eid] = { s: '0.24', a: heavyAttr, lc: 1764784800 };
+    }
+    for (let i = 0; i < 1400; i += 1) {
+      const eid = `light.room_lamp_${i}`;
+      baseEntityIds.push(eid);
+      states[eid] = { s: i % 2 === 0 ? 'on' : 'off', a: { brightness: 200 }, lc: 1764784800 };
+    }
+
+    // Verify that an unchunked first event for all 1,600 base entities WOULD exceed 4 MiB!
+    const unchunkedBytes = Buffer.byteLength(
+      JSON.stringify({ id: 1, type: 'event', event: { a: states } }),
+      'utf8',
+    );
+    expect(unchunkedBytes).toBeGreaterThan(KIND_MAX_BYTES);
+
+    const requestedBatchSizes: number[] = [];
+    let maxFirstEventBytes = 0;
+    let triggerSubId: number | null = null;
+    let triggerWs: WebSocket | null = null;
+    let openCount = 0;
+
+    wss.on('connection', (ws) => {
+      openCount += 1;
+      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (m.type === 'auth') {
+          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
+          return;
+        }
+        const id = m.id as number;
+        if (m.type === 'subscribe_entities') {
+          const eids = (m.entity_ids as string[]) ?? [];
+          requestedBatchSizes.push(eids.length);
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+          const a: Record<string, unknown> = {};
+          for (const eid of eids) {
+            if (states[eid]) a[eid] = states[eid];
+          }
+          const payload = JSON.stringify({ id, type: 'event', event: { a } });
+          maxFirstEventBytes = Math.max(maxFirstEventBytes, Buffer.byteLength(payload, 'utf8'));
+          ws.send(payload);
+        } else if (m.type === 'subscribe_events') {
+          if (m.event_type === 'state_changed') {
+            triggerSubId = id;
+            triggerWs = ws;
+          }
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+        } else if (m.type === 'unsubscribe_events') {
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const port = (server.address() as { port: number }).port;
+    const row = makeStubRow(port);
+    const services = makeStubServices(row);
+
+    const pool = new HaLivePool(
+      services,
+      async (_s, _r, deadlineMs, options?: OpenHomeAssistantOptions) => {
+        // Real 4 MiB limit enforced by `ws` on the live socket!
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/api/websocket`, {
+          maxPayload: options?.maxPayload ?? KIND_MAX_BYTES,
+        });
+        const q = bufferMessages(ws);
+        await new Promise<void>((resolve, reject) => {
+          ws.once('open', () => resolve());
+          ws.once('error', reject);
+        });
+        return haSession(q, 'tok', deadlineMs);
+      },
+      { backoffFirstMs: 30, backoffMaxMs: 100 },
+    );
+    setHaLivePoolForTest(services, pool);
+    cleanups.push(() => pool.close());
+
+    // Register a smart-home trigger follower on the SAME shared 4 MiB socket.
+    const triggerEvents: unknown[] = [];
+    pool.acquire(row, 'triggers');
+    pool.setSubscription(row, 'triggers:state_changed', {
+      type: 'subscribe_events',
+      data: { event_type: 'state_changed' },
+      onEvent: (ev) => triggerEvents.push(ev),
+    });
+
+    // Attach House and subscribe all 1,600 base entities (chunked into <= 100 per call).
+    const bridge = new HomeAssistantBridgeEngine(services, { debounceMs: 20 });
+    cleanups.push(() => bridge.close());
+    bridge.attachSource('hsr_big', row, 'Home Assistant');
+    bridge.setBaseEntities('hsr_big', row, baseEntityIds);
+
+    await waitForCond(() => bridge.health('hsr_big')?.answering === true && triggerSubId !== null);
+
+    expect(requestedBatchSizes.length).toBe(Math.ceil(baseEntityIds.length / HA_SUBSCRIBE_BATCH_SIZE));
+    expect(Math.max(...requestedBatchSizes)).toBeLessThanOrEqual(HA_SUBSCRIBE_BATCH_SIZE);
+    // Every first event stays well below the 4 MiB live socket limit!
+    expect(maxFirstEventBytes).toBeLessThan(KIND_MAX_BYTES / 2);
+    // Socket stayed open on the single connection — never dropped by maxPayload!
+    expect(openCount).toBe(1);
+    expect(bridge.rawStateOf('hsr_big', 'sensor.energy_price_slot_199')?.s).toBe('0.24');
+    expect(bridge.rawStateOf('hsr_big', 'light.room_lamp_1399')?.s).toBe('off');
+
+    // Trigger subscription still receives events on the same live socket!
+    (triggerWs as WebSocket | null)?.send(
+      JSON.stringify({
+        id: triggerSubId,
+        type: 'event',
+        event: { data: { entity_id: 'light.room_lamp_0' } },
+      }),
+    );
+    await waitForCond(() => triggerEvents.length === 1);
+    expect(haLivePoolFor(services).health(row.id)?.connected).toBe(true);
+  });
+
+  it('treats get_config state !== RUNNING as incomplete during discover(), and maps not_sent in act() to failed (unreachable)', async () => {
+    const server = createServer();
+    const wss = new WebSocketServer({ server, path: '/api/websocket' });
+    cleanups.push(async () => {
+      wss.close();
+      await new Promise<void>((r) => server.close(() => r()));
+    });
+
+    let haState = 'STARTING';
+    let getStatesCalls = 0;
+    wss.on('connection', (ws) => {
+      ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.0' }));
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (m.type === 'auth') {
+          ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.0' }));
+          return;
+        }
+        const id = m.id as number;
+        if (m.type === 'get_config') {
+          ws.send(
+            JSON.stringify({
+              id,
+              type: 'result',
+              success: true,
+              result: { state: haState, unit_system: { temperature: '°C' } },
+            }),
+          );
+        } else if (m.type === 'get_states') {
+          getStatesCalls += 1;
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: [] }));
+        } else {
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result: [] }));
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const port = (server.address() as { port: number }).port;
+    const row = makeStubRow(port);
+    const services = makeStubServices(row);
+
+    const pool = new HaLivePool(services, async (_s, _r, deadlineMs) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/api/websocket`);
+      const q = bufferMessages(ws);
+      await new Promise<void>((resolve, reject) => {
+        ws.once('open', () => resolve());
+        ws.once('error', reject);
+      });
+      return haSession(q, 'tok', deadlineMs);
+    });
+    setHaLivePoolForTest(services, pool);
+    cleanups.push(() => pool.close());
+
+    const bridge = new HomeAssistantBridgeEngine(services);
+    cleanups.push(() => bridge.close());
+
+    // While HA is still STARTING, discover() returns incomplete without fetching states.
+    const startingRes = await bridge.discover('hsr_boot', row.id);
+    expect(startingRes.complete).toBe(false);
+    expect(getStatesCalls).toBe(0);
+
+    // Once HA reaches RUNNING, discover() succeeds.
+    haState = 'RUNNING';
+    const runningRes = await bridge.discover('hsr_boot', row.id);
+    expect(runningRes.complete).toBe(true);
+    expect(getStatesCalls).toBe(1);
+
+    // Now test act() when the socket never opens -> call() returns `not_sent` -> act() returns `failed` ("could not be reached"), NOT `not_confirmed`.
+    let rejectOpen!: (err: Error) => void;
+    const neverOpen = new Promise<never>((_resolve, reject) => {
+      rejectOpen = reject;
+    });
+    neverOpen.catch(() => undefined);
+    const servicesNeverOpen = makeStubServices(row);
+    const hangingPool = new HaLivePool(servicesNeverOpen, () => neverOpen, { openMs: 40 });
+    setHaLivePoolForTest(servicesNeverOpen, hangingPool);
+    cleanups.push(() => {
+      hangingPool.close();
+      rejectOpen(new Error('cancelled'));
+    });
+
+    const bridgeNeverOpen = new HomeAssistantBridgeEngine(servicesNeverOpen);
+    cleanups.push(() => bridgeNeverOpen.close());
+    const actRes = await bridgeNeverOpen.act({
+      sourceId: 'hsr_never',
+      connectionId: row.id,
+      expectedCallTarget: null,
+      entityId: 'light.keuken',
+      externalId: 'reg_1',
+      capabilityKind: 'light',
+      doorKind: null,
+      name: 'Keuken',
+      action: { kind: 'turn_on' },
+      climateLimits: null,
+    });
+    expect(actRes.outcome).toBe('failed');
+    expect(actRes.error).toBe('Home Assistant could not be reached.');
+  });
+
+  it('does not advance session seq/diff state on a dropped send, and delivers a trailing frame for changes inside the throttle window', async () => {
+    const nowRef = { value: new Date('2026-12-03T18:00:00.000Z') };
+    const row = makeStubRow(1);
+    const services = makeStubServices(row, nowRef) as Services & { _published: unknown[] };
+    const svc = new HouseService(services, { frameThrottleMs: 60 });
+    cleanups.push(() => svc.close());
+
+    let lightOn = false;
+    const makeSnapshot = (): HouseSnapshot => ({
+      houseId: 'hse_unit',
+      name: 'Thuis',
+      revision: 1,
+      temperatureUnit: 'C',
+      timeZone: 'Europe/Amsterdam',
+      insideSensorIds: [],
+      climateLimits: null,
+      groups: [{ id: 'hgp_1', name: 'Begane grond', kind: 'rooms', position: 0, externalFloorId: null }],
+      rooms: [
+        { id: 'hrm_1', groupId: 'hgp_1', name: 'Keuken', icon: null, position: 0, externalAreaId: null },
+      ],
+      devices: [
+        {
+          id: 'hdv_1',
+          placement: 'room',
+          roomId: 'hrm_1',
+          position: 0,
+          name: 'Lamp',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: {
+            engine: 'homeassistant',
+            sourceId: 'hsr_1',
+            externalId: 'dev:1',
+            deviceExternalId: '1',
+            entityId: 'light.lamp',
+            unregistered: false,
+            ambiguous: false,
+            temperatureUnit: 'C',
+          },
+          capabilities: [
+            {
+              id: 'hcp_1',
+              deviceId: 'hdv_1',
+              kind: 'light',
+              name: 'Lamp',
+              available: true,
+              readOnly: false,
+              seenWith: 'see',
+              actedWith: 'use',
+              meta: { deviceClass: null, unit: null, min: null, max: null, step: null, matter: true },
+              source: {
+                engine: 'homeassistant',
+                sourceId: 'hsr_1',
+                externalId: 'reg_1',
+                deviceExternalId: '1',
+                entityId: 'light.lamp',
+                unregistered: false,
+                ambiguous: false,
+                temperatureUnit: 'C',
+              },
+              state: { available: true, stale: false, lastChanged: nowRef.value.toISOString(), on: lightOn },
+            },
+          ],
+        },
+      ],
+      scenes: [],
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [],
+    });
+
+    svc.bind({
+      syncSource: async () => undefined,
+      loadSnapshot: async () => makeSnapshot(),
+    });
+
+    // 1. Dropped send: prepareLiveFrame without calling commit() must NOT advance seq, throttle, or diff state!
+    const dropped = await svc.prepareLiveFrame('brw_unit', { role: 'owner' }, 'sess:1');
+    expect(dropped?.event.seq).toBe(1);
+    expect(dropped?.event.doors).toBeDefined();
+    // Do NOT call dropped.commit()!
+    const retry = await svc.prepareLiveFrame('brw_unit', { role: 'owner' }, 'sess:1');
+    expect(retry?.event.seq).toBe(1);
+    expect(retry?.event.doors).toBeDefined();
+    retry?.commit();
+
+    // 2. Change inside per-session throttle window schedules a trailing bus trigger (never dropped!).
+    lightOn = true;
+    const publishedBefore = services._published.length;
+    const throttled = await svc.prepareLiveFrame('brw_unit', { role: 'owner' }, 'sess:1');
+    expect(throttled).toBeNull();
+    // Advance clock past throttle window and wait for trailing timer to publish onto the bus!
+    nowRef.value = new Date(nowRef.value.getTime() + 100);
+    await waitForCond(() => services._published.length > publishedBefore);
+
+    const trailing = await svc.prepareLiveFrame('brw_unit', { role: 'owner' }, 'sess:1');
+    expect(trailing?.event.seq).toBe(2);
+    expect(trailing?.event.summary.lightsOn).toBe(1);
+    trailing?.commit();
   });
 });

@@ -355,11 +355,11 @@ function isEverydayByDefault(kind: HouseCapabilityKind, dc: string | null): bool
 
 /**
  * Default device class inferred from its capabilities when the owner hasn't explicitly chosen one.
- * Door takes precedence if any controllable capability is a door; otherwise everyday if any capability is
- * everyday; otherwise owner.
+ * Door takes precedence if any capability is a door control or door contact; otherwise everyday if any
+ * capability is everyday; otherwise owner.
  */
 export function inferDeviceClass(classifications: readonly CapabilityClassification[]): HouseDeviceClass {
-  if (classifications.some((c) => c.doorKind !== null)) return 'door';
+  if (classifications.some((c) => c.doorKind !== null || c.isContact)) return 'door';
   if (classifications.some((c) => c.seenWith === 'see')) return 'everyday';
   return 'owner';
 }
@@ -413,23 +413,46 @@ export function convertTempStep(step: number, from: HouseTempUnit, to: HouseTemp
   return Math.round(((step * 5) / 9) * 10) / 10;
 }
 
-/** Converts climate min/max limits between Celsius and Fahrenheit. */
+/**
+ * Effective climate target range for a viewer:
+ * - `HouseClimateLimits`: bounded non-empty range (`minTemp <= maxTemp`);
+ * - `null`: unbounded (no device, house, or capability min/max configured);
+ * - `'none'`: empty range (`minTemp > maxTemp` after intersecting), so members cannot change the target.
+ */
+export type EffectiveClimateLimits = HouseClimateLimits | 'none' | null;
+
+function clampClimateLimit(value: number): number {
+  return Math.min(150, Math.max(-40, value));
+}
+
+/** Converts climate min/max limits between Celsius and Fahrenheit, rounded to 0.1° and clamped to schema bounds. */
 export function convertClimateLimits(
   limits: HouseClimateLimits | null,
   from: HouseTempUnit,
   to: HouseTempUnit,
-): HouseClimateLimits | null {
-  if (!limits || from === to) return limits;
+): HouseClimateLimits | null;
+export function convertClimateLimits(
+  limits: EffectiveClimateLimits,
+  from: HouseTempUnit,
+  to: HouseTempUnit,
+): EffectiveClimateLimits;
+export function convertClimateLimits(
+  limits: EffectiveClimateLimits,
+  from: HouseTempUnit,
+  to: HouseTempUnit,
+): EffectiveClimateLimits {
+  if (!limits || limits === 'none' || from === to) return limits;
   return {
-    minTemp: limits.minTemp !== null ? convertTemp(limits.minTemp, from, to) : null,
-    maxTemp: limits.maxTemp !== null ? convertTemp(limits.maxTemp, from, to) : null,
+    minTemp: limits.minTemp !== null ? clampClimateLimit(convertTemp(limits.minTemp, from, to)) : null,
+    maxTemp: limits.maxTemp !== null ? clampClimateLimit(convertTemp(limits.maxTemp, from, to)) : null,
   };
 }
 
 /**
  * Merges device-level and house-level climate limits (in `houseUnit`) with the capability's own min/max
  * bounds (in `capabilityUnit`), converting bounds when the capability uses a different temperature unit so
- * Celsius and Fahrenheit values are never mixed.
+ * Celsius and Fahrenheit values are never mixed. Never widens: when the merged minimum exceeds the maximum,
+ * returns `'none'` (no allowed range for members).
  */
 export function effectiveClimateLimits(
   deviceLimits: HouseClimateLimits | null,
@@ -440,7 +463,7 @@ export function effectiveClimateLimits(
     houseUnit: HouseTempUnit;
     capabilityUnit: HouseTempUnit;
   },
-): HouseClimateLimits | null {
+): EffectiveClimateLimits {
   const fromUnit = units?.capabilityUnit ?? 'C';
   const toUnit = units?.houseUnit ?? fromUnit;
   const convertedMin =
@@ -458,14 +481,15 @@ export function effectiveClimateLimits(
   const maxTemp = maxCandidates.length > 0 ? Math.min(...maxCandidates) : null;
   if (minTemp === null && maxTemp === null) return null;
   if (minTemp !== null && maxTemp !== null && minTemp > maxTemp) {
-    return { minTemp: maxTemp, maxTemp };
+    return 'none';
   }
   return { minTemp, maxTemp };
 }
 
-/** Checks whether a target temperature lies within the allowed limits (when set). */
-export function withinClimateLimits(temperature: number, limits: HouseClimateLimits | null): boolean {
+/** Checks whether a target temperature lies within the allowed limits (`'none'` refuses every value). */
+export function withinClimateLimits(temperature: number, limits: EffectiveClimateLimits): boolean {
   if (!Number.isFinite(temperature)) return false;
+  if (limits === 'none') return false;
   if (!limits) return true;
   if (limits.minTemp !== null && temperature < limits.minTemp) return false;
   if (limits.maxTemp !== null && temperature > limits.maxTemp) return false;
