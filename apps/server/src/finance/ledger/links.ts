@@ -32,9 +32,39 @@ export interface LineLinkMisfit {
 }
 
 /** The counterparty an open item's key names (`<counterpartyId>:<invoice number>`), or null for a key without one. */
-function partyOf(itemRef: string): string | null {
+export function partyOfItemRef(itemRef: string): string | null {
   const at = itemRef.indexOf(':');
   return at > 0 ? itemRef.slice(0, at) : null;
+}
+
+/** Pre-loaded facts for checking line links across one or many drafts without per-draft queries. */
+export interface LineLinkFacts {
+  knownCounterpartyIds: ReadonlySet<string>;
+  itemAdminIds: ReadonlyMap<string, ReadonlySet<string>>;
+  allowedDocuments: ReadonlySet<string>;
+}
+
+/** Pure line-link check shared by `lineLinkMisfit` (saving and approving) and `look.ts`. */
+export function checkLineLinksPure(draft: LinkedDraft, facts: LineLinkFacts): LineLinkMisfit | null {
+  const own = itemRefFor(draft.counterpartyId, draft.invoiceNumber);
+  for (const [index, l] of draft.lines.entries()) {
+    const line = index + 1;
+    if (l.counterpartyId && !facts.knownCounterpartyIds.has(l.counterpartyId))
+      return { line, field: 'counterpartyId' };
+    if (l.itemRef) {
+      const party = partyOfItemRef(l.itemRef);
+      if (
+        !party ||
+        !facts.knownCounterpartyIds.has(party) ||
+        (l.counterpartyId && l.counterpartyId !== party)
+      )
+        return { line, field: 'itemRef' };
+      const at = facts.itemAdminIds.get(l.itemRef);
+      if (l.itemRef !== own && at && !at.has(draft.adminId)) return { line, field: 'itemRef' };
+    }
+    if (l.documentId && !facts.allowedDocuments.has(l.documentId)) return { line, field: 'documentId' };
+  }
+  return null;
 }
 
 /** The documents among `ids` that belong to the business: one of its dossiers', statements' or imports' files. */
@@ -70,7 +100,7 @@ export async function lineLinkMisfit(db: Reader, draft: LinkedDraft): Promise<Li
     if (l.counterpartyId) parties.add(l.counterpartyId);
     if (l.itemRef) {
       refs.add(l.itemRef);
-      const party = partyOf(l.itemRef);
+      const party = partyOfItemRef(l.itemRef);
       if (party) parties.add(party);
     }
     if (l.documentId) docs.add(l.documentId);
@@ -124,18 +154,9 @@ export async function lineLinkMisfit(db: Reader, draft: LinkedDraft): Promise<Li
     booked.set(i.itemRef, at);
   }
   // A draft opens its own invoice's item; any other item it names must be in this business's books already, or in none.
-  const own = itemRefFor(draft.counterpartyId, draft.invoiceNumber);
-  for (const [index, l] of draft.lines.entries()) {
-    const line = index + 1;
-    if (l.counterpartyId && !ours.has(l.counterpartyId)) return { line, field: 'counterpartyId' };
-    if (l.itemRef) {
-      const party = partyOf(l.itemRef);
-      if (!party || !ours.has(party) || (l.counterpartyId && l.counterpartyId !== party))
-        return { line, field: 'itemRef' };
-      const at = booked.get(l.itemRef);
-      if (l.itemRef !== own && at && !at.has(draft.adminId)) return { line, field: 'itemRef' };
-    }
-    if (l.documentId && !documents.has(l.documentId)) return { line, field: 'documentId' };
-  }
-  return null;
+  return checkLineLinksPure(draft, {
+    knownCounterpartyIds: ours,
+    itemAdminIds: booked,
+    allowedDocuments: documents,
+  });
 }
