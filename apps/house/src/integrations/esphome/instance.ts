@@ -92,6 +92,7 @@ export async function startEsphomeInstance(
   let hasDeepSleep = false;
   let hasConnectedOnce = false;
   let lastAnswering: boolean | null = null;
+  let lastHealthReason: 'unreachable' | 'auth_revoked' | undefined;
   let isSleeping = false;
   let lastWakeAt: number | null = null;
   let learnedSleepIntervalMs: number | null = null;
@@ -103,10 +104,18 @@ export async function startEsphomeInstance(
   const entitiesByCapKey = new Map<string, EntityRecord>();
   const statesByCapKey = new Map<string, HouseCapabilityState>();
 
-  const emitHealth = (answering: boolean) => {
-    if (lastAnswering === answering) return;
+  const emitHealth = (answering: boolean, reason?: 'unreachable' | 'auth_revoked') => {
+    const effectiveReason = answering ? undefined : reason;
+    if (lastAnswering === answering && lastHealthReason === effectiveReason) return;
     lastAnswering = answering;
-    events.health(answering);
+    lastHealthReason = effectiveReason;
+    if (answering) {
+      events.health(true);
+    } else if (effectiveReason !== undefined) {
+      events.health(false, effectiveReason);
+    } else {
+      events.health(false);
+    }
   };
 
   const cancelTimers = () => {
@@ -221,6 +230,32 @@ export async function startEsphomeInstance(
   const handleSessionClosed = (info: { expected: boolean; error: Error | null }) => {
     session = null;
     if (stopped || ctx.signal.aborted) return;
+
+    const errCode = info.error instanceof EsphomeError ? info.error.code : null;
+    if (errCode === 'wrong_key' || errCode === 'wrong_password') {
+      ctx.log.warn('esphome: saved encryption key or password was rejected', {
+        host: currentConfig.host,
+        port: currentConfig.port,
+        error: info.error?.message,
+      });
+      emitHealth(false, 'auth_revoked');
+      markAllUnavailable();
+      scheduleReconnect();
+      return;
+    }
+
+    if (errCode === 'refused') {
+      ctx.log.warn('esphome: device refused connection', {
+        host: currentConfig.host,
+        port: currentConfig.port,
+        error: info.error?.message,
+        detail: info.error instanceof EsphomeError ? info.error.detail : null,
+      });
+      emitHealth(false);
+      markAllUnavailable();
+      scheduleReconnect();
+      return;
+    }
 
     if (hasDeepSleep && hasConnectedOnce) {
       // A deep-sleep node stays available while asleep until it misses its own wake interval.
@@ -386,21 +421,44 @@ export async function startEsphomeInstance(
       }
       if (stopped || ctx.signal.aborted) return;
 
-      const isMismatch = err instanceof EsphomeError && err.code === 'server_mismatch';
+      const errCode = err instanceof EsphomeError ? err.code : null;
+      const isMismatch = errCode === 'server_mismatch';
+      const isAuthRevoked = errCode === 'wrong_key' || errCode === 'wrong_password';
+      const isRefused = errCode === 'refused';
       const inSleepGrace = hasDeepSleep && isSleeping && deepSleepTimer !== null;
 
       // While a deep-sleep node is within its expected sleep window, failed reconnect probes are normal.
-      if (!inSleepGrace || isMismatch) {
+      if (!inSleepGrace || isMismatch || isAuthRevoked || isRefused) {
         consecutiveFailures += 1;
-        ctx.log.warn('esphome: connect attempt failed', {
-          host: currentConfig.host,
-          port: currentConfig.port,
-          error: err instanceof Error ? err.message : String(err),
-        });
-        emitHealth(false);
+        if (isAuthRevoked) {
+          ctx.log.warn('esphome: saved encryption key or password was rejected', {
+            host: currentConfig.host,
+            port: currentConfig.port,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        } else if (isRefused) {
+          ctx.log.warn('esphome: device refused connection', {
+            host: currentConfig.host,
+            port: currentConfig.port,
+            error: err instanceof Error ? err.message : String(err),
+            detail: err instanceof EsphomeError ? err.detail : null,
+          });
+        } else {
+          ctx.log.warn('esphome: connect attempt failed', {
+            host: currentConfig.host,
+            port: currentConfig.port,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        emitHealth(false, isAuthRevoked ? 'auth_revoked' : undefined);
         markAllUnavailable();
 
-        if (expectedMac && (isMismatch || consecutiveFailures % MDNS_RELOOKUP_THRESHOLD === 0)) {
+        if (
+          expectedMac &&
+          !isAuthRevoked &&
+          !isRefused &&
+          (isMismatch || consecutiveFailures % MDNS_RELOOKUP_THRESHOLD === 0)
+        ) {
           await rediscoverAddressByMac();
           if (stopped || ctx.signal.aborted) return;
         }

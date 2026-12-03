@@ -23,6 +23,8 @@ export interface FakeNodeOptions {
   handshakeRejectReason?: string | null;
   /** If true, close the socket mid-Noise-handshake right after ServerHello without sending a reject frame. */
   dropDuringHandshake?: boolean;
+  /** Optional DisconnectReason sent in a DisconnectRequest immediately after HelloResponse. */
+  disconnectReasonAfterHello?: number;
   apiVersionMajor?: number;
   apiVersionMinor?: number;
   /** Optional HelloResponse.keepalive_interval in seconds (0 = omitted, like normal Wi-Fi nodes). */
@@ -88,11 +90,12 @@ export class FakeEsphomeNode {
     }
   }
 
-  /** Simulates the node requesting a clean disconnect (for example entering deep sleep). */
-  requestDisconnect(goOffline = true): void {
+  /** Simulates the node requesting a clean disconnect (for example entering deep sleep or provisioning closed). */
+  requestDisconnect(goOffline = true, reason = 0): void {
     if (goOffline) this.opts.offline = true;
+    const payload = new ProtoWriter().uint32(1, reason).finish();
     for (const s of [...this.activeSessions]) {
-      s.sendServerMessage(MSG.DisconnectRequest, new Uint8Array(0));
+      s.sendServerMessage(MSG.DisconnectRequest, payload);
     }
   }
 
@@ -305,6 +308,12 @@ class FakeServerConnection {
           .uint32(5, this.node.opts.keepaliveInterval ?? 0)
           .finish();
         this.sendServerMessage(MSG.HelloResponse, resp);
+        if (this.node.opts.disconnectReasonAfterHello !== undefined) {
+          this.sendServerMessage(
+            MSG.DisconnectRequest,
+            new ProtoWriter().uint32(1, this.node.opts.disconnectReasonAfterHello).finish(),
+          );
+        }
         return;
       }
       case MSG.AuthenticationRequest: {
@@ -429,6 +438,7 @@ export function encodeDeviceInfo(info: DeviceInfoResponseMsg): Uint8Array {
     const areaPayload = new ProtoWriter().uint32(1, info.area.areaId).string(2, info.area.name).finish();
     w.message(22, areaPayload);
   }
+  w.bool(26, info.apiEncryptionProvisionable);
   return w.finish();
 }
 

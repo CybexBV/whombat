@@ -233,6 +233,12 @@ export const TextMode = {
   Password: 1,
 } as const;
 
+export const DisconnectReason = {
+  Unspecified: 0,
+  ProvisioningClosed: 1,
+} as const;
+export type DisconnectReasonValue = (typeof DisconnectReason)[keyof typeof DisconnectReason];
+
 // ---------------------------------------------------------------------------------------------------------------
 // Base message types
 // ---------------------------------------------------------------------------------------------------------------
@@ -247,6 +253,10 @@ export interface HelloResponseMsg {
 
 export interface AuthenticationResponseMsg {
   invalidPassword: boolean;
+}
+
+export interface DisconnectRequestMsg {
+  reason: number;
 }
 
 export interface AreaInfoMsg {
@@ -277,6 +287,7 @@ export interface DeviceInfoResponseMsg {
   devices: SubDeviceInfoMsg[];
   areas: AreaInfoMsg[];
   area: AreaInfoMsg | null;
+  apiEncryptionProvisionable: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -588,6 +599,16 @@ export function decodeAuthenticationResponse(buf: Uint8Array): AuthenticationRes
   return { invalidPassword };
 }
 
+export function decodeDisconnectRequest(buf: Uint8Array): DisconnectRequestMsg {
+  const r = new ProtoReader(buf);
+  let reason = 0;
+  for (let tag = r.readTag(); tag; tag = r.readTag()) {
+    if (tag.field === 1) reason = r.readUint32();
+    else r.skip(tag.wireType);
+  }
+  return { reason };
+}
+
 export function encodeGetTimeResponse(epochSeconds: number): Uint8Array {
   return new ProtoWriter().fixed32(1, epochSeconds >>> 0, true).finish();
 }
@@ -638,6 +659,7 @@ export function decodeDeviceInfoResponse(buf: Uint8Array): DeviceInfoResponseMsg
     devices: [],
     areas: [],
     area: null,
+    apiEncryptionProvisionable: false,
   };
   for (let tag = r.readTag(); tag; tag = r.readTag()) {
     switch (tag.field) {
@@ -685,6 +707,9 @@ export function decodeDeviceInfoResponse(buf: Uint8Array): DeviceInfoResponseMsg
         break;
       case 22:
         out.area = decodeAreaInfo(r.readBytes());
+        break;
+      case 26:
+        out.apiEncryptionProvisionable = r.readBool();
         break;
       default:
         r.skip(tag.wireType);

@@ -12,6 +12,7 @@ English and informal-"je" Dutch wording for every setup key declared by `esphome
 | `esphome.encryption_key` | Enter the device’s encryption key | Vul de versleutelingssleutel van het apparaat in |
 | `esphome.encryption_key.key` | Encryption key | Versleutelingssleutel |
 | `esphome.encryption_key.key_hint` | The 32-byte base64 key from the device’s `api: encryption: key:` setting | De base64-sleutel van 32 bytes uit de instelling `api: encryption: key:` van het apparaat |
+| `esphome.needs_own_key` | This device has no key of its own yet. Give it one in ESPHome or Home Assistant, then enter it here. | Dit apparaat heeft nog geen eigen sleutel. Geef het er een in ESPHome of Home Assistant en vul die daarna hier in. |
 | `esphome.password` | Enter the device’s API password | Vul het API-wachtwoord van het apparaat in |
 | `esphome.password.password` | API password | API-wachtwoord |
 | `esphome.password.password_hint` | Used only by older ESPHome firmware with `api: password:` | Alleen voor oudere ESPHome-firmware met `api: password:` |

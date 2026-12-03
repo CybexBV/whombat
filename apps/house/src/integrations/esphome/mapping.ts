@@ -507,7 +507,6 @@ function mapEntityToCapability(entity: EsphomeEntity, apiVersion: EsphomeApiVers
         name,
         readOnly: true,
         meta: {
-          haDomain: 'event',
           deviceClass: dc,
           ...(entity.eventTypes.length > 0 ? { options: entity.eventTypes.slice(0, 64) } : {}),
           matter: computeMatter('button', dc),

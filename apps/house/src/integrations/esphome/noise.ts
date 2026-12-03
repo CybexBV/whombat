@@ -57,6 +57,16 @@ export function isValidNoisePsk(base64Key: string): boolean {
   return decodeNoisePsk(base64Key) !== null;
 }
 
+/** True when `base64Key` decodes to the 32-byte all-zeros provisioning PSK. */
+export function isZeroNoisePsk(base64Key: string): boolean {
+  const bytes = decodeNoisePsk(base64Key);
+  if (!bytes) return false;
+  for (const byte of bytes) {
+    if (byte !== 0) return false;
+  }
+  return true;
+}
+
 export function generateX25519KeyPair(): X25519KeyPair {
   const { publicKey, privateKey } = generateKeyPairSync('x25519');
   const spki = publicKey.export({ type: 'spki', format: 'der' });

@@ -15,6 +15,7 @@ import {
   ColorMode,
   CoverOperation,
   type DeviceInfoResponseMsg,
+  DisconnectReason,
   EntityCategory,
   type EsphomeEntity,
   LockState,
@@ -55,6 +56,7 @@ function makeInfo(overrides: Partial<DeviceInfoResponseMsg> = {}): DeviceInfoRes
     devices: [],
     areas: [],
     area: { areaId: 3, name: 'Porch' },
+    apiEncryptionProvisionable: false,
     ...overrides,
   };
 }
@@ -487,10 +489,14 @@ describe('esphome setup', () => {
     }
   });
 
-  it('tries zero-key Noise before asking for a key (api_provisioning=zero-psk and Noise-only unkeyed nodes)', async () => {
+  it('never finishes setup on the all-zeros key or api_encryption_provisionable, returning esphome.needs_own_key instead', async () => {
     const zeroKeyNode = new FakeEsphomeNode({
       encryptionKey: ZERO_NOISE_PSK,
-      deviceInfo: makeInfo({ friendlyName: 'Unprovisioned Node', macAddress: '02:00:00:cc:dd:ee' }),
+      deviceInfo: makeInfo({
+        friendlyName: 'Unprovisioned Node',
+        macAddress: '02:00:00:cc:dd:ee',
+        apiEncryptionProvisionable: true,
+      }),
       entities: [],
     });
     const integration = createEsphomeIntegration(zeroKeyNode.dialer);
@@ -513,22 +519,103 @@ describe('esphome setup', () => {
       },
     });
 
-    // Discovered via api_provisioning=zero-psk -> connects directly with ZERO_NOISE_PSK without prompting.
+    // Discovered via api_provisioning=zero-psk -> asks the person to set a real key first.
     const [found] = (await integration.discover?.(ctx)) ?? [];
     const fromMdns = await integration.beginSetup(ctx, { found: found ?? null, host: null });
-    expect(fromMdns.kind).toBe('done');
-    if (fromMdns.kind === 'done') {
-      expect((fromMdns.config as EsphomeConfig).encryptionKey).toBe(ZERO_NOISE_PSK);
+    expect(fromMdns.kind).toBe('step');
+    if (fromMdns.kind !== 'step') return;
+    expect(fromMdns.step).toMatchObject({
+      kind: 'form',
+      stepKey: 'esphome.encryption_key',
+      fields: [{ key: 'encryptionKey', kind: 'secret', hintKey: 'esphome.needs_own_key' }],
+    });
+
+    // Manual IP for a Noise-only unkeyed node (only zero-key works) -> also returns key step with needs_own_key.
+    const fromManual = await integration.beginSetup(ctx, { found: null, host: '203.0.113.66' });
+    expect(fromManual.kind).toBe('step');
+    if (fromManual.kind !== 'step') return;
+    expect(fromManual.step).toMatchObject({
+      kind: 'form',
+      stepKey: 'esphome.encryption_key',
+      fields: [{ key: 'encryptionKey', hintKey: 'esphome.needs_own_key' }],
+    });
+
+    // Entering the all-zeros key manually is refused (and configSchema rejects it too).
+    const manualZero = await integration.continueSetup(ctx, fromManual.state, {
+      kind: 'form',
+      values: { encryptionKey: ZERO_NOISE_PSK },
+    });
+    expect(manualZero.kind).toBe('error');
+    if (manualZero.kind === 'error') {
+      expect(manualZero.errorCode).toBe('wrong_code');
+      expect(manualZero.step).toMatchObject({
+        kind: 'form',
+        fields: [{ key: 'encryptionKey', hintKey: 'esphome.needs_own_key' }],
+      });
+    }
+    expect(
+      integration.configSchema.safeParse({
+        host: '203.0.113.66',
+        port: 6053,
+        encryptionKey: ZERO_NOISE_PSK,
+        password: null,
+        mac: '020000ccddee',
+        nodeName: 'unprovisioned',
+        friendlyName: null,
+      }).success,
+    ).toBe(false);
+
+    // Plaintext node reporting DeviceInfo field 26 api_encryption_provisionable=true also prompts with needs_own_key.
+    const plainProvisionable = new FakeEsphomeNode({
+      encryptionKey: null,
+      deviceInfo: makeInfo({ apiEncryptionProvisionable: true }),
+      entities: [],
+    });
+    const fromPlainProv = await createEsphomeIntegration(plainProvisionable.dialer).beginSetup(ctx, {
+      found: null,
+      host: '203.0.113.67',
+    });
+    expect(fromPlainProv.kind).toBe('step');
+    if (fromPlainProv.kind === 'step') {
+      expect(fromPlainProv.step).toMatchObject({
+        kind: 'form',
+        stepKey: 'esphome.encryption_key',
+        fields: [{ key: 'encryptionKey', hintKey: 'esphome.needs_own_key' }],
+      });
     }
 
-    // Manual IP for a Noise-only unkeyed node (rejects plaintext, accepts zero-PSK) -> finishes without prompting.
-    const fromManual = await integration.beginSetup(ctx, { found: null, host: '203.0.113.66' });
-    expect(fromManual.kind).toBe('done');
-    if (fromManual.kind === 'done') {
-      expect((fromManual.config as EsphomeConfig).encryptionKey).toBe(ZERO_NOISE_PSK);
+    // Once the person sets a real key on the device and enters it here, setup finishes cleanly.
+    zeroKeyNode.opts.encryptionKey = KEY_VALID;
+    zeroKeyNode.opts.deviceInfo.apiEncryptionProvisionable = false;
+    const finished = await integration.continueSetup(ctx, fromMdns.state, {
+      kind: 'form',
+      values: { encryptionKey: KEY_VALID },
+    });
+    expect(finished.kind).toBe('done');
+    if (finished.kind === 'done') {
+      expect((finished.config as EsphomeConfig).encryptionKey).toBe(KEY_VALID);
     }
     // Never sends NoiseEncryptionSetKeyRequest (message id 124).
     expect(zeroKeyNode.commands).toHaveLength(0);
+  });
+
+  it('surfaces DisconnectRequest PROVISIONING_CLOSED as a clear refused error during setup', async () => {
+    const closedProvNode = new FakeEsphomeNode({
+      encryptionKey: ZERO_NOISE_PSK,
+      disconnectReasonAfterHello: DisconnectReason.ProvisioningClosed,
+      deviceInfo: makeInfo({ apiEncryptionProvisionable: true }),
+      entities: [],
+    });
+    const ctx = fakeContext();
+    const res = await createEsphomeIntegration(closedProvNode.dialer).beginSetup(ctx, {
+      found: null,
+      host: '192.0.2.73',
+    });
+    expect(res.kind).toBe('error');
+    if (res.kind === 'error') {
+      expect(res.errorCode).toBe('refused');
+      expect(res.detail).toMatch(/provisioning window closed/i);
+    }
   });
 
   it('maps non-MAC Noise handshake refusals to refused and mid-handshake socket drops to not_reached', async () => {
@@ -1730,6 +1817,71 @@ describe('esphome live instance, actions, stills, reconnect, and deep sleep', ()
     await flush();
     expect(events2.healths).toEqual([false, true]);
     await instance2.stop();
+  });
+
+  it('reports health(false, auth_revoked) on a later Handshake MAC failure and logs PROVISIONING_CLOSED clearly', async () => {
+    const node = new FakeEsphomeNode({
+      encryptionKey: KEY_VALID,
+      deviceInfo: makeInfo(),
+      entities: [],
+    });
+    const warnings: { msg: string; fields?: Record<string, unknown> }[] = [];
+    const ctx = fakeContext();
+    ctx.log.warn = (msg, fields) => warnings.push({ msg, fields });
+
+    const healthCalls: { answering: boolean; reason?: 'unreachable' | 'auth_revoked' }[] = [];
+    const events = recordEvents();
+    events.health = (answering, reason) => {
+      events.healths.push(answering);
+      healthCalls.push({ answering, ...(reason !== undefined ? { reason } : {}) });
+    };
+
+    const instance = await createEsphomeIntegration(node.dialer).start(
+      ctx,
+      {
+        host: '192.0.2.62',
+        port: 6053,
+        encryptionKey: KEY_VALID,
+        password: null,
+        mac: '020000aabbcc',
+        nodeName: 'porch-controller',
+        friendlyName: null,
+      },
+      events,
+    );
+    await flush();
+    expect(healthCalls).toEqual([{ answering: true }]);
+
+    // Node receives a new encryption key and drops the old session -> reconnect fails with Handshake MAC failure.
+    node.opts.encryptionKey = KEY_WRONG;
+    node.dropConnections(false);
+    await flush();
+    ctx.advance(1_000);
+    await flush();
+
+    expect(healthCalls).toContainEqual({ answering: false, reason: 'auth_revoked' });
+    expect(warnings.some((w) => w.msg.includes('rejected'))).toBe(true);
+
+    // Restore key so it reconnects cleanly, then test DisconnectRequest(PROVISIONING_CLOSED) on live session.
+    node.opts.encryptionKey = KEY_VALID;
+    ctx.advance(2_000);
+    await flush();
+    expect(healthCalls[healthCalls.length - 1]).toEqual({ answering: true });
+
+    warnings.length = 0;
+    node.requestDisconnect(false, DisconnectReason.ProvisioningClosed);
+    await flush();
+    expect(healthCalls[healthCalls.length - 1]).toEqual({ answering: false });
+    expect(
+      warnings.some(
+        (w) =>
+          w.msg.includes('refused') &&
+          typeof w.fields?.detail === 'string' &&
+          /provisioning window closed/i.test(w.fields.detail),
+      ),
+    ).toBe(true);
+
+    await instance.stop();
   });
 
   it('detects a silent half-open connection via 90 s keepalive ping timeout and reconnects', async () => {

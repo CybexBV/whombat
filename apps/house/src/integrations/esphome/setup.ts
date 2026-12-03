@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { IntegrationContext, SetupResult } from '../integration.js';
 import { EsphomeSession } from './client.js';
 import { normalizeMac } from './mapping.js';
-import { isValidNoisePsk, ZERO_NOISE_PSK } from './noise.js';
+import { isValidNoisePsk, isZeroNoisePsk, ZERO_NOISE_PSK } from './noise.js';
 import { type EsphomeDialer, EsphomeError, nodeNetDialer } from './transport.js';
 
 export const ESPHOME_DEFAULT_PORT = 6053;
@@ -17,7 +17,13 @@ const SETUP_REQUEST_TIMEOUT_MS = 6_000;
 export const EsphomeConfig = z.object({
   host: z.string().min(1).max(255),
   port: z.literal(ESPHOME_DEFAULT_PORT).default(ESPHOME_DEFAULT_PORT),
-  encryptionKey: z.string().min(1).max(128).nullable().default(null),
+  encryptionKey: z
+    .string()
+    .min(1)
+    .max(128)
+    .refine((k) => !isZeroNoisePsk(k), 'Encryption key must not be the all-zeros provisioning key')
+    .nullable()
+    .default(null),
   password: z.string().max(255).nullable().default(null),
   mac: z.string().min(1).max(64),
   nodeName: z.string().min(1).max(120),
@@ -36,6 +42,7 @@ export const ESPHOME_TEXT_KEYS = [
   'esphome.encryption_key',
   'esphome.encryption_key.key',
   'esphome.encryption_key.key_hint',
+  'esphome.needs_own_key',
   'esphome.password',
   'esphome.password.password',
   'esphome.password.password_hint',
@@ -186,7 +193,9 @@ function connectStep(host?: string | null): HouseSetupStep {
   };
 }
 
-function encryptionKeyStep(): HouseSetupStep {
+function encryptionKeyStep(
+  hintKey: 'esphome.encryption_key.key_hint' | 'esphome.needs_own_key' = 'esphome.encryption_key.key_hint',
+): HouseSetupStep {
   return {
     kind: 'form',
     stepKey: 'esphome.encryption_key',
@@ -195,7 +204,7 @@ function encryptionKeyStep(): HouseSetupStep {
         key: 'encryptionKey',
         kind: 'secret',
         labelKey: 'esphome.encryption_key.key',
-        hintKey: 'esphome.encryption_key.key_hint',
+        hintKey,
         optional: false,
       },
     ],
@@ -239,6 +248,18 @@ async function tryVerifyConnection(
     };
   }
 
+  // Never finish setup on the all-zeros provisioning key if a person enters it directly.
+  if (!options.isZeroPskProbe && encryptionKey !== null && isZeroNoisePsk(encryptionKey)) {
+    const nextState: SetupState = { ...state, phase: 'encryption_key', host, port, encryptionKey: null };
+    return {
+      kind: 'error',
+      errorCode: 'wrong_code',
+      detail: null,
+      step: encryptionKeyStep('esphome.needs_own_key'),
+      state: nextState,
+    };
+  }
+
   let session: EsphomeSession | null = null;
   try {
     session = await EsphomeSession.connect({
@@ -255,6 +276,17 @@ async function tryVerifyConnection(
     const info = await session.deviceInfo(SETUP_REQUEST_TIMEOUT_MS);
     await session.disconnect();
     session = null;
+
+    // Never save a connection on the all-zeros provisioning key or an unprovisioned device:
+    // ask the person to give the device its own key in ESPHome or Home Assistant and enter it here.
+    if (options.isZeroPskProbe || info.apiEncryptionProvisionable) {
+      const nextState: SetupState = { ...state, phase: 'encryption_key', host, port, encryptionKey: null };
+      return {
+        kind: 'step',
+        step: encryptionKeyStep('esphome.needs_own_key'),
+        state: nextState,
+      };
+    }
 
     // Older firmware (API < 1.14) can return DeviceInfo before auth with `uses_password = true`.
     if (info.usesPassword && password === null) {

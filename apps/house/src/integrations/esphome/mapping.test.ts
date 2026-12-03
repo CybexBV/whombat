@@ -49,6 +49,7 @@ function baseInfo(overrides: Partial<DeviceInfoResponseMsg> = {}): DeviceInfoRes
     devices: [],
     areas: [],
     area: { areaId: 7, name: 'Front hall' },
+    apiEncryptionProvisionable: false,
     ...overrides,
   };
 }
@@ -301,6 +302,17 @@ function sampleEntities(): EsphomeEntity[] {
       eventTypes: ['single', 'double', 'long'],
     },
     {
+      type: 'event',
+      objectId: 'front_doorbell',
+      key: 30,
+      name: 'Doorbell',
+      disabledByDefault: false,
+      entityCategory: EntityCategory.None,
+      deviceId: 0,
+      deviceClass: 'doorbell',
+      eventTypes: ['press'],
+    },
+    {
       type: 'camera',
       objectId: 'porch_cam',
       key: 27,
@@ -439,8 +451,15 @@ describe('ESPHome entity & device mapping', () => {
     expect(byKey.get('event:26')).toMatchObject({
       kind: 'button',
       readOnly: true,
-      meta: { haDomain: 'event', options: ['single', 'double', 'long'], matter: true },
+      meta: { deviceClass: 'button', options: ['single', 'double', 'long'], matter: true },
     });
+    expect(byKey.get('event:26')?.meta.haDomain).toBeUndefined();
+    expect(byKey.get('event:30')).toMatchObject({
+      kind: 'button',
+      readOnly: true,
+      meta: { deviceClass: 'doorbell', options: ['press'], matter: true },
+    });
+    expect(byKey.get('event:30')?.meta.haDomain).toBeUndefined();
     expect(byKey.get('camera:27')).toMatchObject({
       kind: 'camera',
       readOnly: true,
@@ -476,6 +495,24 @@ describe('ESPHome entity & device mapping', () => {
     expect(classify('select:23')).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
     expect(classify('siren:28')).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
     expect(classify('text:29')).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
+    // Read-only event buttons carry no haDomain so they aren't locked as ownerDomain
+    // (on this branch before the shared read-only-button rule lands, they are classifiable with actedWith: 'none').
+    expect(classify('event:26')).toMatchObject({ actedWith: 'none', readOnly: true });
+    expect(classify('event:30')).toMatchObject({ actedWith: 'none', readOnly: true });
+    // When named with a door word ("Front door bell"), the current classifier already places it under doors.
+    expect(
+      classifyCapability({
+        kind: 'button',
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        entityDeviceClass: 'doorbell',
+        haDomain: null,
+        name: 'Front door bell',
+        readOnly: true,
+      }),
+    ).toMatchObject({ seenWith: 'doors', actedWith: 'none', readOnly: true });
   });
 
   it('maps sub-devices (DeviceInfo fields 20 and 21) into separate NativeDevices with their own areas', () => {

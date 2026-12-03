@@ -4,9 +4,11 @@
 import type { IntegrationContext } from '../integration.js';
 import {
   type DeviceInfoResponseMsg,
+  DisconnectReason,
   decodeAuthenticationResponse,
   decodeCameraImageResponse,
   decodeDeviceInfoResponse,
+  decodeDisconnectRequest,
   decodeHelloResponse,
   decodeListEntityMessage,
   decodeStateMessage,
@@ -173,9 +175,9 @@ export class EsphomeSession {
           MSG.AuthenticationRequest,
           encodeAuthenticationRequest(opts.password ?? ''),
         );
-        if (session.closed) {
-          throw session.closeError ?? new EsphomeError('closed', 'ESPHome connection closed');
-        }
+      }
+      if (session.closeError || session.closed) {
+        throw session.closeError ?? new EsphomeError('closed', 'ESPHome connection closed');
       }
 
       if (opts.enableKeepalive !== false) {
@@ -523,6 +525,19 @@ export class EsphomeSession {
           return;
         }
         case MSG.DisconnectRequest: {
+          const decoded = decodeDisconnectRequest(msg.payload);
+          if (decoded.reason === DisconnectReason.ProvisioningClosed) {
+            const err = new EsphomeError(
+              'refused',
+              'ESPHome provisioning window closed; power-cycle the device and set an encryption key',
+              'Provisioning window closed (power-cycle the device to set a key)',
+            );
+            if (!this.closeError) this.closeError = err;
+            this.writeMessage(MSG.DisconnectResponse, EMPTY_PAYLOAD)
+              .catch(() => {})
+              .finally(() => this.failAndClose(err));
+            return;
+          }
           // Deep-sleep nodes and restarting nodes send DisconnectRequest before closing.
           this.expectedDisconnect = true;
           this.writeMessage(MSG.DisconnectResponse, EMPTY_PAYLOAD)

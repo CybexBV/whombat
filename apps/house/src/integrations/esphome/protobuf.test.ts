@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DisconnectReason,
   decodeDeviceInfoResponse,
+  decodeDisconnectRequest,
   decodeHelloResponse,
   decodeListEntityMessage,
   decodeStateMessage,
@@ -127,10 +129,21 @@ describe('ESPHome protobuf wire codec', () => {
       .string(3, '02:00:00:aa:bb:cc')
       .message(20, new ProtoWriter().uint32(1, 42).string(2, 'Pool pump').uint32(3, 9).uint32(4, 1).finish())
       .message(21, new ProtoWriter().uint32(1, 9).string(2, 'Garden').finish())
+      .bool(26, true)
       .finish();
     const info = decodeDeviceInfoResponse(devInfoBytes);
     expect(info.devices).toEqual([{ deviceId: 42, name: 'Pool pump', areaId: 9, relation: 1 }]);
     expect(info.areas).toEqual([{ areaId: 9, name: 'Garden' }]);
+    expect(info.apiEncryptionProvisionable).toBe(true);
+
+    expect(decodeDisconnectRequest(new Uint8Array(0))).toEqual({
+      reason: DisconnectReason.Unspecified,
+    });
+    expect(
+      decodeDisconnectRequest(new ProtoWriter().uint32(1, DisconnectReason.ProvisioningClosed).finish()),
+    ).toEqual({
+      reason: DisconnectReason.ProvisioningClosed,
+    });
 
     const sirenEntity = decodeListEntityMessage(
       MSG.ListEntitiesSirenResponse,
