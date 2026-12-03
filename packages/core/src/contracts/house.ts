@@ -40,6 +40,15 @@ import {
   HouseTileRef,
 } from '../domain/house.js';
 import {
+  HouseIntegrationId,
+  HouseIntegrationSharing,
+  HouseNativeFound,
+  HouseSetupAnswer,
+  HouseSetupTurn,
+  HouseTextKey,
+} from '../domain/house-native.js';
+import { HouseServiceId } from '../house/service-contract.js';
+import {
   ConnectionId,
   HouseCapabilityId,
   HouseDeviceId,
@@ -58,6 +67,16 @@ export const HOUSE_ROOM_DEVICES_DEFAULT_LIMIT = 40;
 export const HOUSE_ROOM_DEVICES_MAX_LIMIT = 60;
 export const HOUSE_READINGS_DEFAULT_LIMIT = 60;
 export const HOUSE_READINGS_MAX_LIMIT = 100;
+/** Largest raw file accepted inline inside `house.native.setupContinue` (stays safely below 64 KiB CONTROL limit). */
+export const HOUSE_SETUP_INLINE_FILE_MAX_BYTES = 32 * 1024;
+/** Largest setup file accepted via a chunked `house-setup-file` session upload stream (matches `HouseSetupStep.file`). */
+export const HOUSE_SETUP_FILE_MAX_BYTES = 64 * 1024 * 1024;
+
+export const HouseNativeInstanceId = HouseServiceId;
+export type HouseNativeInstanceId = z.infer<typeof HouseNativeInstanceId>;
+
+export const HouseSetupId = HouseServiceId;
+export type HouseSetupId = z.infer<typeof HouseSetupId>;
 
 /**
  * Why a House read or mutation was refused before committing, carried in `error.details.code` over REST
@@ -74,6 +93,11 @@ export const HOUSE_ERROR_CODES = [
   'invalid_group',
   'room_required',
   'invalid_cursor',
+  'release_gate_closed',
+  'house_service_unavailable',
+  'setup_not_found',
+  'use_upload_stream',
+  'native_instance_not_found',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
@@ -199,6 +223,7 @@ export type HouseDevicesPageResponse = z.infer<typeof HouseDevicesPageResponse>;
 export const HouseSetupBody = z.object({
   name: z.string().trim().min(1).max(80),
   connectionIds: z.array(ConnectionId).max(20).default([]),
+  nativeInstanceIds: z.array(HouseNativeInstanceId).max(20).optional(),
 });
 export type HouseSetupBody = z.infer<typeof HouseSetupBody>;
 
@@ -243,6 +268,7 @@ export const HouseRoomsSetBody = z.object({
   insideSensorIds: z.array(HouseCapabilityId).max(20).optional(),
   climateLimits: HouseClimateLimits.nullable().optional(),
   addConnectionIds: z.array(ConnectionId).max(20).optional(),
+  addNativeInstanceIds: z.array(HouseNativeInstanceId).max(20).optional(),
   removeSourceIds: z.array(HouseSourceId).max(20).optional(),
 });
 export type HouseRoomsSetBody = z.infer<typeof HouseRoomsSetBody>;
@@ -293,6 +319,71 @@ export const HousePeopleSetBody = z.object({
     .max(100),
 });
 export type HousePeopleSetBody = z.infer<typeof HousePeopleSetBody>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Native integrations (house service, session minor 46)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseNativeIntegrationSummary = z.object({
+  id: HouseIntegrationId,
+  sharing: HouseIntegrationSharing,
+  textKeys: z.array(HouseTextKey),
+  canDiscover: z.boolean(),
+});
+export type HouseNativeIntegrationSummary = z.infer<typeof HouseNativeIntegrationSummary>;
+
+export const HouseNativeInstanceSummary = z.object({
+  id: HouseNativeInstanceId,
+  integration: HouseIntegrationId,
+  title: z.string().min(1).max(120),
+  uniqueKey: z.string().min(1).max(200),
+  enabled: z.boolean(),
+  answering: z.boolean(),
+  downSince: Timestamp.nullable(),
+  deviceCount: Count,
+  /** House source id if this instance is already joined to the house, else null. */
+  sourceId: HouseSourceId.nullable(),
+});
+export type HouseNativeInstanceSummary = z.infer<typeof HouseNativeInstanceSummary>;
+
+export const HouseNativeFoundResponse = z.object({
+  found: z.array(HouseNativeFound),
+  integrations: z.array(HouseNativeIntegrationSummary),
+});
+export type HouseNativeFoundResponse = z.infer<typeof HouseNativeFoundResponse>;
+
+export const HouseNativeSetupBeginBody = z.object({
+  integration: HouseIntegrationId,
+  found: HouseNativeFound.nullable().optional(),
+  host: z.string().trim().max(255).nullable().optional(),
+});
+export type HouseNativeSetupBeginBody = z.infer<typeof HouseNativeSetupBeginBody>;
+
+export const HouseNativeSetupContinueBody = z.object({
+  setupId: HouseSetupId,
+  answer: HouseSetupAnswer,
+});
+export type HouseNativeSetupContinueBody = z.infer<typeof HouseNativeSetupContinueBody>;
+
+export const HouseNativeSetupCancelBody = z.object({
+  setupId: HouseSetupId,
+});
+export type HouseNativeSetupCancelBody = z.infer<typeof HouseNativeSetupCancelBody>;
+
+export const HouseNativeInstancesResponse = z.object({
+  ready: z.boolean(),
+  paused: z.boolean(),
+  storeVersion: z.number().int().min(1).nullable(),
+  storeFloor: z.number().int().min(1).nullable(),
+  integrations: z.array(HouseNativeIntegrationSummary),
+  instances: z.array(HouseNativeInstanceSummary),
+});
+export type HouseNativeInstancesResponse = z.infer<typeof HouseNativeInstancesResponse>;
+
+export const HouseNativeInstanceRemoveBody = z.object({
+  instanceId: HouseNativeInstanceId,
+});
+export type HouseNativeInstanceRemoveBody = z.infer<typeof HouseNativeInstanceRemoveBody>;
 
 export const houseEndpoints = {
   status: endpoint({
@@ -452,6 +543,70 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HousePeopleSetBody,
     response: z.object({ mappings: z.array(HousePersonMapping) }),
+  }),
+
+  'native.found': endpoint({
+    id: 'house.native.found',
+    method: 'GET',
+    path: '/burrows/:burrow/house/native/found',
+    summary: 'Discover hubs and devices on the home network through the house service (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      integration: HouseIntegrationId.optional(),
+    }),
+    response: HouseNativeFoundResponse,
+  }),
+
+  'native.setupBegin': endpoint({
+    id: 'house.native.setupBegin',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/setup/begin',
+    summary:
+      'Begin setting up a native integration instance from a found thing or typed address (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseNativeSetupBeginBody,
+    response: HouseSetupTurn,
+  }),
+
+  'native.setupContinue': endpoint({
+    id: 'house.native.setupContinue',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/setup/continue',
+    summary:
+      'Continue a native integration setup turn with an answer (owner only; large files use house-setup-file upload stream)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseNativeSetupContinueBody,
+    response: HouseSetupTurn,
+  }),
+
+  'native.setupCancel': endpoint({
+    id: 'house.native.setupCancel',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/setup/cancel',
+    summary: 'Cancel an active native integration setup session (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseNativeSetupCancelBody,
+    response: z.object({ cancelled: z.boolean() }),
+  }),
+
+  'native.instances': endpoint({
+    id: 'house.native.instances',
+    method: 'GET',
+    path: '/burrows/:burrow/house/native/instances',
+    summary: 'List native integration instances with health and house membership (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    response: HouseNativeInstancesResponse,
+  }),
+
+  'native.instanceRemove': endpoint({
+    id: 'house.native.instanceRemove',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/instances/remove',
+    summary:
+      'Remove a native integration instance from the house service and detach it from the house (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseNativeInstanceRemoveBody,
+    response: z.object({ removed: z.boolean() }),
   }),
 } as const;
 

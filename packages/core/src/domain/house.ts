@@ -17,6 +17,7 @@ import {
   PrincipalId,
 } from '../ids.js';
 import { Cursor, Timestamp } from './common.js';
+import { HouseIntegrationId } from './house-native.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Permissions & Viewer
@@ -228,6 +229,14 @@ export const HouseSourceSummary = z.object({
   id: HouseSourceId,
   engine: HouseEngineKind,
   connectionId: ConnectionId.nullable(),
+  nativeInstanceId: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .nullable()
+    .optional(),
+  nativeIntegration: HouseIntegrationId.nullable().optional(),
   name: z.string().min(1).max(120),
   readOnly: z.boolean(),
   answering: z.boolean(),

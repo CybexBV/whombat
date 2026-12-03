@@ -1,0 +1,395 @@
+/**
+ * Wire contract between the Whombat server and the house service (`apps/house`) over its Unix socket
+ * (`WHOMBAT_HOUSE_SOCKET`, `/run/whombat-house/api.sock`).
+ *
+ * Newline-delimited JSON (`\n`), versioned via `v` on every frame. The house service accepts both its
+ * current protocol version and the previous version (`isAcceptedHouseServiceVersion`). Authentication
+ * uses a service token sent in the first `hello` request; a fresh house store hashes and saves the
+ * token on its first `hello` and verifies subsequent connections against that hash.
+ */
+import { z } from 'zod';
+import { Timestamp } from '../domain/common.js';
+import {
+  HouseActionCommand,
+  HouseActionErrorCode,
+  HouseActionOutcome,
+  HouseCapabilityKind,
+  HouseCapabilityMeta,
+  HouseCapabilityState,
+} from '../domain/house.js';
+import {
+  HouseIntegrationId,
+  HouseIntegrationSharing,
+  HouseNativeFound,
+  HouseSetupAnswer,
+  HouseSetupTurn,
+  HouseTextKey,
+} from '../domain/house-native.js';
+
+/** Current house-service socket protocol version. */
+export const HOUSE_SERVICE_PROTOCOL_VERSION = 1;
+
+/** Maximum line size accepted on an unauthenticated socket before `hello` succeeds (16 KiB). */
+export const HOUSE_SERVICE_UNAUTH_MAX_LINE_BYTES = 16 * 1024;
+
+/** Maximum line size accepted on an authenticated socket (allows 64 MiB base64 setup files + envelope). */
+export const HOUSE_SERVICE_AUTH_MAX_LINE_BYTES = 96 * 1024 * 1024;
+
+/** Safe identifier format for house service instance and setup ids (URL/path safe). */
+export const HouseServiceId = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9_-]+$/);
+export type HouseServiceId = z.infer<typeof HouseServiceId>;
+
+/** True when `version` is the current protocol version or its immediately previous version. */
+export function isAcceptedHouseServiceVersion(
+  version: number,
+  current: number = HOUSE_SERVICE_PROTOCOL_VERSION,
+): boolean {
+  if (!Number.isInteger(version) || version < 1) return false;
+  return version === current || (current > 1 && version === current - 1);
+}
+
+/** Stable, collision-free external capability id for a native device's capability. */
+export function encodeNativeCapabilityId(deviceKey: string, capabilityKey: string): string {
+  return `${encodeURIComponent(deviceKey)}/${encodeURIComponent(capabilityKey)}`;
+}
+
+/** Inverse of {@link encodeNativeCapabilityId}; returns null if malformed. */
+export function decodeNativeCapabilityId(
+  externalId: string,
+): { deviceKey: string; capabilityKey: string } | null {
+  const sep = externalId.indexOf('/');
+  if (sep <= 0 || sep === externalId.length - 1 || externalId.indexOf('/', sep + 1) !== -1) {
+    return null;
+  }
+  try {
+    const deviceKey = decodeURIComponent(externalId.slice(0, sep));
+    const capabilityKey = decodeURIComponent(externalId.slice(sep + 1));
+    if (!deviceKey || !capabilityKey) return null;
+    return { deviceKey, capabilityKey };
+  } catch {
+    return null;
+  }
+}
+
+/** Stable external area id derived from an integration's suggested room name. */
+export function nativeRoomAreaId(suggestedRoom: string): string | null {
+  const normalized = suggestedRoom.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!normalized) return null;
+  return `native_room:${normalized.slice(0, 200)}`;
+}
+
+export const HOUSE_SERVICE_ERROR_CODES = [
+  'unauthorized',
+  'unsupported_version',
+  'bad_request',
+  'not_found',
+  'already_exists',
+  'paused',
+  'integration_not_found',
+  'setup_not_found',
+  'instance_not_found',
+  'instance_disabled',
+  'not_supported',
+  'export_failed',
+  'internal',
+] as const;
+export const HouseServiceErrorCode = z.enum(HOUSE_SERVICE_ERROR_CODES);
+export type HouseServiceErrorCode = z.infer<typeof HouseServiceErrorCode>;
+
+export const HouseServiceError = z.object({
+  code: HouseServiceErrorCode,
+  message: z.string().max(400),
+});
+export type HouseServiceError = z.infer<typeof HouseServiceError>;
+
+export const HouseServiceNativeCapability = z.object({
+  key: z.string().min(1).max(200),
+  kind: HouseCapabilityKind,
+  name: z.string().min(1).max(120),
+  readOnly: z.boolean(),
+  meta: HouseCapabilityMeta,
+});
+export type HouseServiceNativeCapability = z.infer<typeof HouseServiceNativeCapability>;
+
+export const HouseServiceNativeDevice = z.object({
+  key: z.string().min(1).max(200),
+  name: z.string().min(1).max(120),
+  manufacturer: z.string().max(120).nullable(),
+  model: z.string().max(120).nullable(),
+  suggestedRoom: z.string().max(120).nullable(),
+  capabilities: z.array(HouseServiceNativeCapability),
+});
+export type HouseServiceNativeDevice = z.infer<typeof HouseServiceNativeDevice>;
+
+export const HouseServiceIntegrationInfo = z.object({
+  id: HouseIntegrationId,
+  sharing: HouseIntegrationSharing,
+  textKeys: z.array(HouseTextKey),
+  canDiscover: z.boolean(),
+});
+export type HouseServiceIntegrationInfo = z.infer<typeof HouseServiceIntegrationInfo>;
+
+export const HouseServiceInstanceInfo = z.object({
+  id: HouseServiceId,
+  integration: HouseIntegrationId,
+  title: z.string().min(1).max(120),
+  uniqueKey: z.string().min(1).max(200),
+  enabled: z.boolean(),
+  answering: z.boolean(),
+  downSince: Timestamp.nullable(),
+  deviceCount: z.number().int().min(0),
+});
+export type HouseServiceInstanceInfo = z.infer<typeof HouseServiceInstanceInfo>;
+
+export const HouseServiceDeviceWithStates = HouseServiceNativeDevice.extend({
+  states: z.record(z.string().min(1).max(200), HouseCapabilityState),
+});
+export type HouseServiceDeviceWithStates = z.infer<typeof HouseServiceDeviceWithStates>;
+
+export const HouseServiceInstanceDevices = z.object({
+  instanceId: HouseServiceId,
+  integration: HouseIntegrationId,
+  title: z.string().min(1).max(120),
+  enabled: z.boolean(),
+  answering: z.boolean(),
+  downSince: Timestamp.nullable(),
+  devices: z.array(HouseServiceDeviceWithStates),
+});
+export type HouseServiceInstanceDevices = z.infer<typeof HouseServiceInstanceDevices>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Request parameter & result schemas
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseServiceHelloParams = z.object({
+  token: z.string().min(32).max(512),
+  quarantined: z.boolean().default(false),
+});
+export const HouseServiceHelloResult = z.object({
+  v: z.number().int().min(1),
+  ready: z.boolean(),
+  paused: z.boolean(),
+  storeVersion: z.number().int().min(1),
+  storeFloor: z.number().int().min(1),
+  integrations: z.array(HouseServiceIntegrationInfo),
+});
+export type HouseServiceHelloResult = z.infer<typeof HouseServiceHelloResult>;
+
+export const HouseServiceStatusParams = z.object({});
+export const HouseServiceStatusResult = z.object({
+  ready: z.boolean(),
+  paused: z.boolean(),
+  storeVersion: z.number().int().min(1),
+  storeFloor: z.number().int().min(1),
+  integrations: z.array(HouseServiceIntegrationInfo),
+  instances: z.array(HouseServiceInstanceInfo),
+});
+export type HouseServiceStatusResult = z.infer<typeof HouseServiceStatusResult>;
+
+export const HouseServiceDiscoverParams = z.object({
+  integration: HouseIntegrationId.optional(),
+  timeoutMs: z.number().int().min(200).max(30_000).optional(),
+});
+export const HouseServiceDiscoverResult = z.object({
+  found: z.array(HouseNativeFound),
+});
+export type HouseServiceDiscoverResult = z.infer<typeof HouseServiceDiscoverResult>;
+
+export const HouseServiceSetupBeginParams = z.object({
+  integration: HouseIntegrationId,
+  found: HouseNativeFound.nullable(),
+  host: z.string().trim().max(255).nullable(),
+});
+export const HouseServiceSetupContinueParams = z.object({
+  setupId: HouseServiceId,
+  answer: HouseSetupAnswer,
+});
+export const HouseServiceSetupCancelParams = z.object({
+  setupId: HouseServiceId,
+});
+export const HouseServiceSetupCancelResult = z.object({
+  cancelled: z.boolean(),
+});
+
+export const HouseServiceInstanceIdParams = z.object({
+  instanceId: HouseServiceId,
+});
+export const HouseServiceInstanceRemoveResult = z.object({
+  removed: z.boolean(),
+});
+export const HouseServiceInstanceToggleResult = z.object({
+  instance: HouseServiceInstanceInfo,
+});
+
+export const HouseServiceDevicesParams = z.object({
+  instanceId: HouseServiceId.optional(),
+});
+export const HouseServiceDevicesResult = z.object({
+  instances: z.array(HouseServiceInstanceDevices),
+});
+export type HouseServiceDevicesResult = z.infer<typeof HouseServiceDevicesResult>;
+
+export const HouseServiceActParams = z.object({
+  instanceId: HouseServiceId,
+  deviceKey: z.string().min(1).max(200),
+  capabilityKey: z.string().min(1).max(200),
+  kind: HouseCapabilityKind,
+  action: HouseActionCommand,
+});
+export const HouseServiceActResult = z.object({
+  outcome: HouseActionOutcome,
+  errorCode: HouseActionErrorCode.nullable(),
+  detail: z.string().max(300).nullable(),
+});
+export type HouseServiceActResult = z.infer<typeof HouseServiceActResult>;
+
+export const HouseServiceStillParams = z.object({
+  instanceId: HouseServiceId,
+  deviceKey: z.string().min(1).max(200),
+  capabilityKey: z.string().min(1).max(200),
+});
+export const HouseServiceStillResult = z.object({
+  still: z
+    .object({
+      contentType: z.string().min(1).max(80),
+      bytesBase64: z.string(),
+    })
+    .nullable(),
+});
+export type HouseServiceStillResult = z.infer<typeof HouseServiceStillResult>;
+
+export const HouseServiceExportParams = z.object({});
+export const HouseServiceExportResult = z.object({
+  path: z.string().min(1),
+  storeVersion: z.number().int().min(1),
+  storeFloor: z.number().int().min(1),
+  exportedAt: Timestamp,
+  dbSha256: z.string().regex(/^[0-9a-f]{64}$/),
+  keySha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type HouseServiceExportResult = z.infer<typeof HouseServiceExportResult>;
+
+export const HouseServiceQuarantineParams = z.object({
+  paused: z.boolean(),
+});
+export const HouseServiceQuarantineResult = z.object({
+  paused: z.boolean(),
+});
+export type HouseServiceQuarantineResult = z.infer<typeof HouseServiceQuarantineResult>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Wire frames: Requests, Responses, and Pushes
+// ---------------------------------------------------------------------------------------------------------------
+
+const reqBase = {
+  kind: z.literal('req'),
+  id: z.string().min(1).max(64),
+  v: z.number().int().min(1),
+};
+
+export const HouseServiceRequest = z.discriminatedUnion('method', [
+  z.object({ ...reqBase, method: z.literal('hello'), params: HouseServiceHelloParams }),
+  z.object({ ...reqBase, method: z.literal('status'), params: HouseServiceStatusParams }),
+  z.object({ ...reqBase, method: z.literal('discover'), params: HouseServiceDiscoverParams }),
+  z.object({ ...reqBase, method: z.literal('setup.begin'), params: HouseServiceSetupBeginParams }),
+  z.object({ ...reqBase, method: z.literal('setup.continue'), params: HouseServiceSetupContinueParams }),
+  z.object({ ...reqBase, method: z.literal('setup.cancel'), params: HouseServiceSetupCancelParams }),
+  z.object({ ...reqBase, method: z.literal('instance.remove'), params: HouseServiceInstanceIdParams }),
+  z.object({ ...reqBase, method: z.literal('instance.enable'), params: HouseServiceInstanceIdParams }),
+  z.object({ ...reqBase, method: z.literal('instance.disable'), params: HouseServiceInstanceIdParams }),
+  z.object({ ...reqBase, method: z.literal('devices'), params: HouseServiceDevicesParams }),
+  z.object({ ...reqBase, method: z.literal('act'), params: HouseServiceActParams }),
+  z.object({ ...reqBase, method: z.literal('still'), params: HouseServiceStillParams }),
+  z.object({ ...reqBase, method: z.literal('export'), params: HouseServiceExportParams }),
+  z.object({ ...reqBase, method: z.literal('quarantine'), params: HouseServiceQuarantineParams }),
+]);
+export type HouseServiceRequest = z.infer<typeof HouseServiceRequest>;
+export type HouseServiceMethod = HouseServiceRequest['method'];
+
+export const HouseServiceResponse = z.discriminatedUnion('ok', [
+  z.object({
+    kind: z.literal('res'),
+    id: z.string().min(1).max(64),
+    v: z.number().int().min(1),
+    ok: z.literal(true),
+    result: z.unknown(),
+  }),
+  z.object({
+    kind: z.literal('res'),
+    id: z.string().min(1).max(64),
+    v: z.number().int().min(1),
+    ok: z.literal(false),
+    error: HouseServiceError,
+  }),
+]);
+export type HouseServiceResponse = z.infer<typeof HouseServiceResponse>;
+
+const pushBase = {
+  kind: z.literal('push'),
+  v: z.number().int().min(1),
+};
+
+export const HouseServicePush = z.discriminatedUnion('event', [
+  z.object({
+    ...pushBase,
+    event: z.literal('devices_changed'),
+    instanceId: HouseServiceId,
+    devices: z.array(HouseServiceNativeDevice),
+  }),
+  z.object({
+    ...pushBase,
+    event: z.literal('state_changed'),
+    instanceId: HouseServiceId,
+    deviceKey: z.string().min(1).max(200),
+    capabilityKey: z.string().min(1).max(200),
+    state: HouseCapabilityState,
+  }),
+  z.object({
+    ...pushBase,
+    event: z.literal('health_changed'),
+    instanceId: HouseServiceId,
+    answering: z.boolean(),
+    downSince: Timestamp.nullable(),
+  }),
+  z.object({
+    ...pushBase,
+    event: z.literal('event'),
+    instanceId: HouseServiceId,
+    deviceKey: z.string().min(1).max(200),
+    capabilityKey: z.string().min(1).max(200),
+    deviceEvent: z.object({
+      kind: z.string().min(1).max(80),
+      at: z.number().int(),
+    }),
+  }),
+]);
+export type HouseServicePush = z.infer<typeof HouseServicePush>;
+
+export const HouseServiceServerMessage = z.union([HouseServiceResponse, HouseServicePush]);
+export type HouseServiceServerMessage = z.infer<typeof HouseServiceServerMessage>;
+
+/** Result schema per RPC method, used by both client and tests to validate typed replies. */
+export const HOUSE_SERVICE_RESULT_SCHEMAS = {
+  hello: HouseServiceHelloResult,
+  status: HouseServiceStatusResult,
+  discover: HouseServiceDiscoverResult,
+  'setup.begin': HouseSetupTurn,
+  'setup.continue': HouseSetupTurn,
+  'setup.cancel': HouseServiceSetupCancelResult,
+  'instance.remove': HouseServiceInstanceRemoveResult,
+  'instance.enable': HouseServiceInstanceToggleResult,
+  'instance.disable': HouseServiceInstanceToggleResult,
+  devices: HouseServiceDevicesResult,
+  act: HouseServiceActResult,
+  still: HouseServiceStillResult,
+  export: HouseServiceExportResult,
+  quarantine: HouseServiceQuarantineResult,
+} as const;
+
+export type HouseServiceResultMap = {
+  [K in keyof typeof HOUSE_SERVICE_RESULT_SCHEMAS]: z.output<(typeof HOUSE_SERVICE_RESULT_SCHEMAS)[K]>;
+};

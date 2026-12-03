@@ -1035,6 +1035,15 @@ const TABLE = {
   'house.rooms.set': RECEIPT,
   'house.devices.set': RECEIPT,
   'house.people.set': RECEIPT,
+  // Whombat House native integrations (provisional session minor 46): discovery and instance lists are reads;
+  // setup turns act on live setup state (and setupContinue may carry secrets); removing an instance is destructive
+  // and never resent.
+  'house.native.found': READ,
+  'house.native.setupBegin': NEVER,
+  'house.native.setupContinue': NEVER,
+  'house.native.setupCancel': NEVER,
+  'house.native.instances': READ,
+  'house.native.instanceRemove': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

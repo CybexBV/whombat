@@ -507,6 +507,8 @@ export const SECRET_API_OPS: readonly string[] = [
   'teamReports.act',
   // Whombat Finance (Whombat finance.md): every change to the owner's books (`finance.ts`).
   ...FINANCE_SECRET_OPS,
+  // Whombat House native setup (docs/decisions/house-service.md): answers may carry passwords, API keys, or PINs.
+  'house.native.setupContinue',
 ];
 
 /**

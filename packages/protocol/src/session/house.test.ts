@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { assistantSetting } from './assistant-settings/index.js';
 import { HouseWatchInput, HouseWatchOutput } from './house.js';
+import { UploadTarget } from './messages.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { HOUSE_MINOR, SESSION_PROTOCOL } from './version.js';
+import { HOUSE_MINOR, HOUSE_NATIVE_MINOR, SESSION_PROTOCOL } from './version.js';
 
 const HOUSE_API_OPS = [
   'house.status',
@@ -20,6 +21,15 @@ const HOUSE_API_OPS = [
   'house.rooms.set',
   'house.devices.set',
   'house.people.set',
+] as const;
+
+const HOUSE_NATIVE_API_OPS = [
+  'house.native.found',
+  'house.native.setupBegin',
+  'house.native.setupContinue',
+  'house.native.setupCancel',
+  'house.native.instances',
+  'house.native.instanceRemove',
 ] as const;
 
 describe('Whombat House protocol surface (minor 42)', () => {
@@ -58,12 +68,47 @@ describe('Whombat House protocol surface (minor 42)', () => {
 
   it('excludes all House ops from the assistant settings tools and from member allowlist in step 1a', () => {
     const allowlist = createOperationAllowlist();
-    for (const op of [...HOUSE_API_OPS, 'house.watch']) {
+    for (const op of [...HOUSE_API_OPS, ...HOUSE_NATIVE_API_OPS, 'house.watch']) {
       expect(assistantSetting(op), op).toEqual({ access: 'none' });
       // Members do not receive House ops yet in step 1a.
       expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
       // Owner enrolled sessions resolve every House op.
       expect(allowlist.resolve(op, { enrolled: true, member: false }).ok, op).toBe(true);
     }
+  });
+
+  it('registers native House setup ops (provisional minor 46), safety rules, secret flag, and upload target', () => {
+    expect(HOUSE_NATIVE_MINOR).toBe(46);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_NATIVE_MINOR);
+
+    for (const op of HOUSE_NATIVE_API_OPS) {
+      expect(API_OPERATIONS.has(op), op).toBe(true);
+    }
+
+    expect(OPERATION_SAFETY['house.native.found']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.native.instances']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.native.setupBegin']).toEqual({ destructive: false, retry: 'never' });
+    expect(OPERATION_SAFETY['house.native.setupContinue']).toEqual({ destructive: false, retry: 'never' });
+    expect(OPERATION_SAFETY['house.native.setupCancel']).toEqual({ destructive: false, retry: 'never' });
+    expect(OPERATION_SAFETY['house.native.instanceRemove']).toEqual({ destructive: true, retry: 'never' });
+    expect(resendAfterNotFound('house.native.instanceRemove')).toBe(false);
+    expect(API_OPERATIONS.get('house.native.setupContinue')?.secret).toBe(true);
+
+    expect(
+      UploadTarget.parse({
+        type: 'house-setup-file',
+        burrow: 'burrow-hq',
+        setupId: 'set_abc123',
+        name: 'home.knxproj',
+      }),
+    ).toMatchObject({ type: 'house-setup-file', setupId: 'set_abc123', name: 'home.knxproj' });
+    expect(
+      UploadTarget.safeParse({
+        type: 'house-setup-file',
+        burrow: 'burrow-hq',
+        setupId: '../evil',
+        name: 'home.knxproj',
+      }).success,
+    ).toBe(false);
   });
 });
