@@ -9,9 +9,13 @@
  * - Each account is read once per read (its answer, every page of its booked lines and its pending lines), and every
  *   pass weighs that one snapshot, so a balance is never weighed against lines Ponto fetched at another time.
  * - Past a consent's end (Ponto's date, or its fetch failing on the authorisation) the account's details are still
- *   read, so a renewal shows, but its lines aren't asked for and nothing is written for it.
+ *   read, so a renewal shows, but its lines aren't asked for and nothing is written for it. The end is weighed by the
+ *   time as it is when each thing is asked (before the lines, before the pending lines, before each pass is stored),
+ *   not when the read began. A consent Ponto's fetch found ended reads again once Ponto fetched the account
+ *   successfully since, or gives it a new end: a renewal, with or without a date, and one passing error locks nothing.
  * - The provider not answering, or refusing, anywhere in a read stops the read for the whole link: it tries again
- *   30 minutes on (`unavailable`) or waits for the owner (`refused`), and the accounts keep where they stood.
+ *   30 minutes on (`unavailable`) or waits for the owner (`refused`). The accounts read before it keep what that read
+ *   found (a consent that ended above all); the others keep where they stood.
  * - A read whose credentials the owner replaced while it ran writes nothing more: the store and the state both check
  *   the credentials' revision under the lock.
  * - A box that was off reads what it missed at its next read: the days settle from where the feed opens, a chunk's
@@ -98,6 +102,20 @@ const consentRefused = (sync: PontoSync | undefined) =>
 
 /** Ponto's last fetch failed for another reason than the consent (the bank was down, the account blocked, …). */
 const fetchFailed = (sync: PontoSync | undefined) => sync?.status === 'error' && !consentRefused(sync);
+
+/**
+ * Whether a consent Ponto's fetch found ended (`consentInvalid`) still is: until Ponto fetched the account successfully
+ * after it (the owner renewed it, or the error passed), or gives it another end. Either way, with a date or without.
+ */
+function stillEnded(
+  row: { consentInvalid: boolean; consentEndsAt: Date | null; fetchedAt: Date | null } | undefined,
+  account: PontoAccount,
+): boolean {
+  if (!row?.consentInvalid) return false;
+  if ((row.consentEndsAt?.toISOString() ?? null) !== account.consentEndsAt) return false;
+  const fetched = account.sync.synchronizedAt ? Date.parse(account.sync.synchronizedAt) : null;
+  return fetched === null || (row.fetchedAt !== null && fetched <= row.fetchedAt.getTime());
+}
 
 export class FinanceBankLinkReader {
   private started = false;
@@ -220,6 +238,9 @@ export class FinanceBankLinkReader {
 
   private async readOne(link: LinkRow, now: Date): Promise<LinkReadResult> {
     const services = this.services;
+    // The time as the read goes on: `now` moved on by what the clock moved since the read began.
+    const began = services.clock().getTime();
+    const current = () => new Date(now.getTime() + (services.clock().getTime() - began));
     const actorId = await financeSigner(services, link.burrowId);
     const as: As = { burrowId: link.burrowId, actorId, now };
     const base = { linkId: link.id, basedOn: link.updatedAt.toISOString() };
@@ -230,15 +251,24 @@ export class FinanceBankLinkReader {
       done.statements > 0 || done.lines > 0
         ? { stored: { statements: done.statements, lines: done.lines, balance } }
         : {};
-    // The provider refusing or not answering anywhere in the read is the link's problem: the accounts keep where they
-    // stood, and what was stored before it stays (and is counted).
+    const states: BankLinkAccountState[] = [];
+    // The provider refusing or not answering anywhere in the read is the link's problem. The accounts read before it
+    // keep what the read found (a consent that ended above all), the others where they stood, and what was stored
+    // before it stays (and is counted).
     const failed = async (err: unknown): Promise<LinkReadResult> => {
       if (!(err instanceof BankLinkError)) throw err;
       const retry =
         err.code === 'unavailable' ? new Date(now.getTime() + RETRY_AFTER_MS).toISOString() : next;
+      done.accounts = states.length;
       const res = await services.pipeline.commit(
         financeBankLinkState,
-        { ...base, problem: err.code, nextReadAt: retry, ...stored() },
+        {
+          ...base,
+          problem: err.code,
+          nextReadAt: retry,
+          ...(states.length > 0 ? { accounts: states, partial: true } : {}),
+          ...stored(),
+        },
         as,
       );
       if (res.status === 'ok' && res.result.status === 'stale') return { ...done, superseded: true };
@@ -276,15 +306,11 @@ export class FinanceBankLinkReader {
         startClosing: financeBankLinkAccounts.startClosing,
         consentInvalid: financeBankLinkAccounts.consentInvalid,
         consentEndsAt: financeBankLinkAccounts.consentEndsAt,
+        fetchedAt: financeBankLinkAccounts.fetchedAt,
       })
       .from(financeBankLinkAccounts)
       .where(eq(financeBankLinkAccounts.linkId, link.id));
-    // A consent Ponto's fetch of the lines found ended stays ended until it is renewed, which gives it a new end.
-    const ended = new Set(
-      rows.flatMap((r) =>
-        r.consentInvalid ? [`${r.providerAccountId}|${r.consentEndsAt?.toISOString() ?? ''}`] : [],
-      ),
-    );
+    const known = new Map(rows.map((r) => [r.providerAccountId, r]));
     const starts = new Map(
       rows.flatMap((r) =>
         r.startDay && r.startClosing !== null
@@ -292,10 +318,10 @@ export class FinanceBankLinkReader {
           : [],
       ),
     );
-    const states: BankLinkAccountState[] = [];
     for (const { account, raw } of accounts.slice(0, 50)) {
-      let invalid = consentRefused(account.sync) || ended.has(`${account.id}|${account.consentEndsAt ?? ''}`);
-      const consent = consentAt(now, account.consentEndsAt ? new Date(account.consentEndsAt) : null, invalid);
+      let invalid = consentRefused(account.sync) || stillEnded(known.get(account.id), account);
+      const endsAt = account.consentEndsAt ? new Date(account.consentEndsAt) : null;
+      const consentEnded = () => consentAt(current(), endsAt, invalid) === 'ended';
       // Another currency on one of the books' IBANs is another account (a currency pocket the books don't keep).
       const bank = books.find((b) => b.iban === account.iban && b.currency === account.currency);
       let outcome: Outcome = { status: 'not_in_books', behind: null };
@@ -309,7 +335,7 @@ export class FinanceBankLinkReader {
             { account, raw },
             bank,
             starts.get(account.id) ?? null,
-            consent === 'ended',
+            consentEnded,
             as,
             base.basedOn,
           );
@@ -353,7 +379,8 @@ export class FinanceBankLinkReader {
     answer: { account: PontoAccount; raw: string },
     bank: Bank,
     start: Start,
-    consentEnded: boolean,
+    /** Whether the consent ended, by the time as it is when asked. */
+    consentEnded: () => boolean,
     as: As,
     basedOn: string,
   ): Promise<AccountRead | 'superseded'> {
@@ -371,10 +398,11 @@ export class FinanceBankLinkReader {
       outcome: { status: 'behind', behind: why, ...(through !== undefined ? { through } : {}) },
     });
     // Past the consent's end nothing is asked for its lines and nothing is written: it waits for the owner to renew.
-    if (consentEnded) return behind('consent');
+    if (consentEnded()) return behind('consent');
     const booked = await reader.transactions(account.id);
     const linesSync = booked.pages[0]?.page.sync;
     if (consentRefused(linesSync)) return { ...behind('consent'), consentRefused: true };
+    if (consentEnded()) return behind('consent');
     const pending = await reader.pending(account.id).catch((err) => {
       // The pending lines only ever weigh the balance: without them it is weighed as it is.
       if (err instanceof BankLinkError && err.code === 'unavailable') return null;
@@ -480,6 +508,7 @@ export class FinanceBankLinkReader {
       const chunks = camtChunks(file, BANK_CHUNK_LINES, decided);
       const [chunk] = chunks;
       if (!chunk || chunks.length !== 1 || chunk.work.type !== 'bank') return behind('unreadable');
+      if (consentEnded()) return behind('consent', reached);
       const stored = await this.store(link, answer, booked.pages, pending?.pages ?? [], bank, {
         chunk: chunk.work,
         result,

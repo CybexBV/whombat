@@ -24,6 +24,8 @@ import { useTestServer } from '../test/harness';
 import { financeArchive } from './archive';
 import { statementFingerprint } from './bank/camt';
 import { readBankLinkFile } from './bank-link/envelope';
+import { setBankLinkReach } from './bank-link/provider';
+import { FinanceBankLinkReader } from './bank-link/reader';
 
 const t = useTestServer({ seed: true, app: true });
 const w = bankLinkWorld(t);
@@ -358,6 +360,86 @@ describe('the bank link', () => {
     });
     const item = await w.inboxItem(s.adminId, '2026-11-30T15:00:00.000Z');
     expect(Date.parse(item?.at ?? '')).toBeLessThanOrEqual(Date.parse('2026-11-30T15:00:00.000Z'));
+  });
+
+  it('reads a consent renewed without a date again, and one passing authorisation error locks nothing', async () => {
+    const s = await w.setup('Link renewed', { consentEndsAt: null, linesSyncErrors: ['authorizationInvalid'] });
+    s.ponto.book(s.account.id, line('tx-1', '2026-11-22', '5.00'));
+    s.account.balance = '1005.00';
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ behind: 'consent', consent: 'ended' });
+    // The owner renews it in Ponto, which still gives no end; Ponto's next run fetches the account and its lines.
+    s.account.linesSyncErrors = undefined;
+    s.account.synchronizedAt = '2026-11-30T13:31:00.000Z';
+    expect(await w.read(s, '2026-11-30T15:00:00.000Z')).toMatchObject({ lines: 1 });
+    expect(await w.accountOf(s, '2026-11-30T15:00:00.000Z')).toMatchObject({
+      status: 'current',
+      consent: 'unknown',
+      through: '2026-11-25',
+    });
+  });
+
+  it('keeps a consent found ended though the rest of the read fails, and leaves the accounts it didn’t reach', async () => {
+    const s = await w.setup('Link revoked outage');
+    const second = w.nextIban();
+    const secondAccount = await w.bankAccount(s.adminId, second);
+    await w.importCamt(
+      s.adminId,
+      camt(
+        second,
+        'Link revoked outage-2',
+        ['2026-11-20', '2026-11-20'],
+        ['0.00', '10.00'],
+        entry('10.00', 'CRDT', '2026-11-20', 'RO-1', 'Start'),
+      ),
+    );
+    s.ponto.account({ id: 'acc-revoked-2', iban: second, balance: '15.00', synchronizedAt: s.account.synchronizedAt });
+    s.ponto.book('acc-revoked-2', line('tx-2', '2026-11-22', '5.00'));
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z', secondAccount)).toMatchObject({
+      status: 'current',
+      through: '2026-11-25',
+    });
+    // The bank ends the first account's consent, and Ponto stops answering for the second's lines.
+    s.account.linesSyncErrors = ['authorizationRevoked'];
+    s.ponto.failOn = '/accounts/acc-revoked-2/transactions';
+    expect(await w.read(s, '2026-11-30T15:00:00.000Z')).toMatchObject({ problem: 'unavailable' });
+    expect(await w.accountOf(s, '2026-11-30T15:00:00.000Z')).toMatchObject({
+      behind: 'consent',
+      consent: 'ended',
+    });
+    expect(await w.accountOf(s, '2026-11-30T15:00:00.000Z', secondAccount)).toMatchObject({
+      status: 'current',
+      through: '2026-11-25',
+    });
+    // Tried again half an hour on, the first account's lines aren't asked for.
+    s.ponto.calls.length = 0;
+    await w.read(s, '2026-11-30T15:30:00.000Z');
+    expect(transactionCalls(s.ponto.calls).some((c) => c.includes(`/accounts/${s.account.id}/`))).toBe(false);
+  });
+
+  it('stops at a consent that ends while the read runs, by the time as it is then', async () => {
+    const s = await w.setup('Link ends mid-read', { consentEndsAt: '2026-11-30T09:01:00.000Z' });
+    s.ponto.book(s.account.id, line('tx-1', '2026-11-22', '5.00'));
+    s.account.balance = '1005.00';
+    // A clock of the test's own: Ponto takes five minutes over the lines, and the consent ends meanwhile.
+    let clock = Date.parse('2026-12-04T10:00:00.000Z');
+    const services = { ...t.services, clock: () => new Date(clock) };
+    setBankLinkReach(services, { fetch: s.ponto.fetch, base: s.ponto.base });
+    s.ponto.onCall = (url) => {
+      if (url.includes('/transactions')) clock += 5 * 60_000;
+    };
+    const result = await new FinanceBankLinkReader(services).readLink(
+      s.linkId,
+      new Date('2026-11-30T09:00:00.000Z'),
+    );
+    expect(result).toMatchObject({ statements: 0, lines: 0 });
+    expect(s.ponto.calls.some((c) => c.includes('pending-transactions'))).toBe(false);
+    expect(await w.linkLines(s.bankAccountId)).toEqual([]);
+    expect(await w.accountOf(s, '2026-11-30T09:10:00.000Z')).toMatchObject({
+      behind: 'consent',
+      consent: 'ended',
+    });
   });
 
   it('refuses credentials Ponto refuses, and a token not proven to only read', async () => {

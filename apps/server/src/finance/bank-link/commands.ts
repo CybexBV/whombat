@@ -166,7 +166,8 @@ const Totals = z.object({
 
 /**
  * Where a link and its accounts stand after a read: its problem (and since when), when it read and reads next, each
- * account the provider gave (absent when the read stopped before the accounts), and what the whole read stored. An
+ * account the provider gave (absent when the read stopped before the accounts; only those it reached when it stopped
+ * partway), and what the whole read stored. An
  * account the link brought days for that the provider no longer gives stays, behind (`gone`). Says so to the owner only
  * when something they see changed.
  */
@@ -179,6 +180,8 @@ export const financeBankLinkState = financeCommand({
     problem: z.enum(['refused', 'can_pay', 'unavailable']).nullable(),
     nextReadAt: z.string().datetime().nullable(),
     accounts: z.array(AccountState).max(50).optional(),
+    /** The read stopped partway: `accounts` are those it reached, and the others keep where they stood. */
+    partial: z.boolean().optional(),
     /** What the read stored over all its accounts and passes, when it stored anything. */
     stored: Totals.optional(),
   }),
@@ -210,8 +213,9 @@ export const financeBankLinkState = financeCommand({
         .where(eq(financeBankLinkAccounts.linkId, link.id));
       const byId = new Map(before.map((a) => [a.providerAccountId, a]));
       const given = input.accounts.map((a) => a.providerAccountId);
-      // An account whose days the link brought in stays when the provider stops giving it: its days stop there.
-      const missing = before.filter((a) => !given.includes(a.providerAccountId));
+      // An account whose days the link brought in stays when the provider stops giving it: its days stop there. A read
+      // that stopped partway says nothing of the accounts it didn't reach.
+      const missing = input.partial ? [] : before.filter((a) => !given.includes(a.providerAccountId));
       const kept = missing.filter((a) => a.status !== 'not_in_books' && a.through !== null);
       if (missing.length > 0) {
         const keptIds = kept.map((a) => a.providerAccountId);
