@@ -55,8 +55,16 @@ export function updateReadyItem(release: string, since: string, locale?: string 
   };
 }
 
+let updateSource: (() => UpdateFacts | null) | null = null;
+
+/** The manager's last update facts, as registered at managed boot; null outside a managed box or before the first push. */
+export function currentUpdateFacts(): UpdateFacts | null {
+  return updateSource?.() ?? null;
+}
+
 /** Registers the source (idempotent; the managed runtime does at its start), reading the manager's last update facts. */
 export function registerUpdateOwnerSource(update: () => UpdateFacts | null): void {
+  updateSource = update;
   registerNeedsYouSource('update-owner', async (ctx: SourceCtx): Promise<NeedsYouItem[]> => {
     if (!checkStartsOn(UPDATE_OWNER_CHECK)) return [];
     const facts = update();
