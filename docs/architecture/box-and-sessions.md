@@ -241,7 +241,8 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   runtime's root socket (`managed/root-socket.ts`, `root.sock` beside the admin socket, 0600: only root and the
   runtime's user), to try a change the person's way and read what came of it: Finance's mailbox test runs, listed with
   their settings, started again and one file of a run read again, and a setting the person asked support to change
-  (a Finance business's addresses and whether its address decides), saved as the person through the commit pipeline.
+  (a Finance business's addresses and whether its address decides, the mail folders Finance reads), saved as the person
+  through the commit pipeline.
 - **The desk screen** (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is
   the calm glance: the runtime gathers what's true (Home's asks and looks, the work, the fleet, the connections'
   activity, what's coming up: `desk/calm-sources.ts`) and core's planner (`deskCalmFor`, `domain/desk-calm.ts`) decides

@@ -5,14 +5,13 @@
  * reads a mailbox for settings not saved yet and keeps nothing (`../mail/trial`).
  */
 import { api } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
-import { financeMailSources } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { financeMailBackfill, financeMailSourceRemove, financeMailSourceUpsert } from '../commands/mail';
 import { financeMailIntakeFor } from '../mail/intake';
 import { folderChoice, foldersOf } from '../mail/mailbox';
+import { saveMailSource } from '../mail/save-source';
 import { listMailSources, mailSourceOf, ownerMailConnection } from '../mail/sources';
 import { financeMailTrialsFor } from '../mail/trial';
 import { financeRoute } from '../module';
@@ -29,31 +28,11 @@ export const financeMailRoutes: RouteDef[] = [
     return { folders: (await foldersOf(services, conn)).slice(0, 1000).map(folderChoice) };
   }),
 
-  financeRoute(F.mailSourcesUpsert, async (ctx) => {
-    const { services, access, body } = ctx;
-    const conn = await ownerMailConnection(services.db, access.burrow.id, body.connectionId);
-    const [existing] = body.id
-      ? await services.db
-          .select()
-          .from(financeMailSources)
-          .where(and(eq(financeMailSources.id, body.id), eq(financeMailSources.burrowId, access.burrow.id)))
-      : [];
-    if (body.id && !existing) throw notFound('Mail source');
-    // A folder new to this source is checked with the provider, and its name is the provider's own.
-    let folderName = existing?.folderName ?? body.folderName;
-    if (!existing || existing.connectionId !== body.connectionId || existing.folderId !== body.folderId) {
-      const folder = (await foldersOf(services, conn)).find((f) => f.id === body.folderId);
-      if (!folder) throw notFound('Mail folder');
-      folderName = folderChoice(folder).name;
-    }
-    const row = await commitAs(ctx, financeMailSourceUpsert, {
-      ...body,
-      folderName,
-      provider: conn.provider,
-    });
-    financeMailIntakeFor(services).nudge(row.id);
-    return { source: await mailSourceOf(services.db, access.burrow.id, row.id) };
-  }),
+  financeRoute(F.mailSourcesUpsert, async (ctx) => ({
+    source: await saveMailSource(ctx.services, ctx.access.burrow.id, ctx.body, (input) =>
+      commitAs(ctx, financeMailSourceUpsert, input),
+    ),
+  })),
 
   financeRoute(F.mailSourcesRemove, async (ctx) => {
     await commitAs(ctx, financeMailSourceRemove, { sourceId: ctx.params.mailSourceId });
