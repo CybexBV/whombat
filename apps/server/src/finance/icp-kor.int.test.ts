@@ -92,7 +92,12 @@ function receivableLine(amount: number, counterpartyId: string | null = null): P
   };
 }
 
-function vatPayableLine(vat: number, base: number, vatCode: ProposalLine['vatCode'], vatRate: string): ProposalLine {
+function vatPayableLine(
+  vat: number,
+  base: number,
+  vatCode: ProposalLine['vatCode'],
+  vatRate: string,
+): ProposalLine {
   return {
     accountCode: '1500',
     debit: vat < 0 ? -vat : 0,
@@ -199,12 +204,16 @@ describe('1. Migration 0088 ICP / EU-KOR / distance-sales settings & protocol ga
     );
     expect(older.administration.icpPeriod).toBeUndefined();
     expect(older.administration.euKor).toBeUndefined();
-    expect(older.changes.some((c: { changed: Record<string, unknown> }) => 'euKorCountries' in c.changed)).toBe(false);
+    expect(
+      older.changes.some((c: { changed: Record<string, unknown> }) => 'euKorCountries' in c.changed),
+    ).toBe(false);
 
     // At FINANCE_ICP_MINOR: both fields and history are present.
     const current = await apiCall('finance.administrationsGet', { params: { administrationId: adminId } });
     expect(current.administration.euKorCountries).toEqual(['BE', 'DE', 'FR']);
-    expect(current.changes.some((c: { changed: Record<string, unknown> }) => 'euKorCountries' in c.changed)).toBe(true);
+    expect(
+      current.changes.some((c: { changed: Record<string, unknown> }) => 'euKorCountries' in c.changed),
+    ).toBe(true);
   });
 });
 
@@ -222,10 +231,22 @@ describe('2. National KOR (€20,000) counter, crossing sale live look, owner-co
     const adminId = created.administration.id as string;
 
     // 2025 turnover (€15,000) and 2026 turnover (€19,750) + excluded EU service (€4,000) & exempt (€3,000).
-    await createAndPostSale(adminId, '2025-10-01', [receivableLine(1_500_000), saleLine('8000', 1_500_000, 'none')]);
-    await createAndPostSale(adminId, '2026-09-15', [receivableLine(1_975_000), saleLine('8000', 1_975_000, 'none')]);
-    await createAndPostSale(adminId, '2026-09-15', [receivableLine(400_000), saleLine('8000', 400_000, 'eu_services')]);
-    await createAndPostSale(adminId, '2026-09-15', [receivableLine(300_000), saleLine('8000', 300_000, 'nl_exempt')]);
+    await createAndPostSale(adminId, '2025-10-01', [
+      receivableLine(1_500_000),
+      saleLine('8000', 1_500_000, 'none'),
+    ]);
+    await createAndPostSale(adminId, '2026-09-15', [
+      receivableLine(1_975_000),
+      saleLine('8000', 1_975_000, 'none'),
+    ]);
+    await createAndPostSale(adminId, '2026-09-15', [
+      receivableLine(400_000),
+      saleLine('8000', 400_000, 'eu_services'),
+    ]);
+    await createAndPostSale(adminId, '2026-09-15', [
+      receivableLine(300_000),
+      saleLine('8000', 300_000, 'nl_exempt'),
+    ]);
 
     // Check nearing €20k on thresholds report & Overview (19,750 / 20,000 = 98.75% -> near, NOT yet exceeded).
     const before = await apiCall('finance.reportsThresholds', {
@@ -343,10 +364,14 @@ describe('2. National KOR (€20,000) counter, crossing sale live look, owner-co
         }),
       ]),
     );
-    const ov49 = await apiCall('finance.overview', { query: { administrationId: adminId } }, FINANCE_ICP_MINOR - 1);
+    const ov49 = await apiCall(
+      'finance.overview',
+      { query: { administrationId: adminId } },
+      FINANCE_ICP_MINOR - 1,
+    );
     expect(ov49.businesses[0].thresholds).toBeUndefined();
 
-    // Inbox emits count-only `vat_threshold` item with ZERO amounts (FIN-04).
+    // Inbox emits count-only `vat_threshold` item with zero amounts.
     const inboxBefore = await financeNeedsYou({
       db: db(),
       burrowId: TEST_BURROW_ID,
@@ -575,7 +600,9 @@ describe('3. Opgaaf ICP listing, €50,000 crossing quarter, EU-KOR, distance sa
       usdChunks.push(Buffer.from(chunk));
     }
     const usdManifest = FinancePackageManifest.parse(
-      JSON.parse(readZipEntries(Buffer.concat(usdChunks)).get('manifest.json')?.bytes.toString('utf8') as string),
+      JSON.parse(
+        readZipEntries(Buffer.concat(usdChunks)).get('manifest.json')?.bytes.toString('utf8') as string,
+      ),
     );
     expect(usdManifest.omitted).toEqual(
       expect.arrayContaining([
@@ -591,9 +618,9 @@ describe('3. Opgaaf ICP listing, €50,000 crossing quarter, EU-KOR, distance sa
       period: '2026-Q1',
     });
     expect(mcpIcp.isError, JSON.stringify(mcpIcp)).not.toBe(true);
-    expect((mcpIcp.structuredContent as { icp: { box3b: { icpTotalBase: number } } }).icp.box3b.icpTotalBase).toBe(
-      5_800_000,
-    );
+    expect(
+      (mcpIcp.structuredContent as { icp: { box3b: { icpTotalBase: number } } }).icp.box3b.icpTotalBase,
+    ).toBe(5_800_000);
 
     const mcpThr = await callTool(t.services, auth, 'finance_report', {
       administrationId: adminId,
@@ -603,8 +630,8 @@ describe('3. Opgaaf ICP listing, €50,000 crossing quarter, EU-KOR, distance sa
     });
     expect(mcpThr.isError, JSON.stringify(mcpThr)).not.toBe(true);
     expect(
-      (mcpThr.structuredContent as { thresholds: { distanceSales: { thisYear: number } } }).thresholds.distanceSales
-        .thisYear,
+      (mcpThr.structuredContent as { thresholds: { distanceSales: { thisYear: number } } }).thresholds
+        .distanceSales.thisYear,
     ).toBe(1_100_000);
   });
 });

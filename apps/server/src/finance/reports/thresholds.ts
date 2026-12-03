@@ -95,7 +95,8 @@ export async function readVatThresholdsReport(
   const currYearEnd = `${String(year).padStart(4, '0')}-12-31`;
   const lookbackQuarters = previousQuartersOf(quarter);
   const lookbackFrom = periodRange(lookbackQuarters[0] as QuarterKey).from;
-  const baseFrom = admin.startDate <= `${String(year - 1).padStart(4, '0')}-12-31` ? prevYearStart : currYearStart;
+  const baseFrom =
+    admin.startDate <= `${String(year - 1).padStart(4, '0')}-12-31` ? prevYearStart : currYearStart;
   const from = lookbackFrom < baseFrom ? lookbackFrom : baseFrom;
 
   const [lines, schemes] = await Promise.all([
@@ -270,7 +271,8 @@ export async function overviewThresholdsForAdmins(
       startDate: admin.startDate,
       schemes,
       vatFiling: filing,
-      distanceSalesForeignThisYear: optedForeign || distanceSales.thisYearExceeded || distanceSales.previousYearExceeded,
+      distanceSalesForeignThisYear:
+        optedForeign || distanceSales.thisYearExceeded || distanceSales.previousYearExceeded,
       distanceSalesForeignPrevYear: optedForeign || distanceSales.previousYearExceeded,
       thisYearLines: thisYear,
       previousYearLines: prevYear,

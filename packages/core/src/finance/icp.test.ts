@@ -56,8 +56,16 @@ describe('ICP VAT id validation', () => {
   });
 
   it('rejects missing, Dutch (NL), British (GB), Greek ISO (GR) and malformed VAT ids', () => {
-    expect(checkIcpCustomerVatId(null, 'goods')).toEqual({ ok: false, reason: 'missing_vat_id', vatId: null });
-    expect(checkIcpCustomerVatId('', 'services')).toEqual({ ok: false, reason: 'missing_vat_id', vatId: null });
+    expect(checkIcpCustomerVatId(null, 'goods')).toEqual({
+      ok: false,
+      reason: 'missing_vat_id',
+      vatId: null,
+    });
+    expect(checkIcpCustomerVatId('', 'services')).toEqual({
+      ok: false,
+      reason: 'missing_vat_id',
+      vatId: null,
+    });
     expect(checkIcpCustomerVatId('NL123456789B01', 'goods')).toEqual({
       ok: false,
       reason: 'invalid_eu_vat_id',
@@ -114,7 +122,10 @@ describe('icpDueDate', () => {
 
   it('returns null for yearly without a permit, and permit date (or 31 Jan) with a permit', () => {
     expect(icpDueDate('2026')).toEqual({ due: null, dueSource: null });
-    expect(icpDueDate('2026', { yearlyPermit: true })).toEqual({ due: '2027-01-31', dueSource: 'permit_default' });
+    expect(icpDueDate('2026', { yearlyPermit: true })).toEqual({
+      due: '2027-01-31',
+      dueSource: 'permit_default',
+    });
     expect(icpDueDate('2026', { yearlyPermit: true, yearlyPermitDue: '2026-02-15' })).toEqual({
       due: '2027-02-15',
       dueSource: 'permit',
@@ -434,7 +445,11 @@ describe('buildIcpListing', () => {
       counterpartyName: `Customer ${i + 1}`,
       vatId: `DE${String(100_000_000 + i)}`,
     }));
-    const res = buildIcpListing(lines, (NL_ICP_PORTAL_MAX_ROWS + 1) * 10_000, (NL_ICP_PORTAL_MAX_ROWS + 1) * 100);
+    const res = buildIcpListing(
+      lines,
+      (NL_ICP_PORTAL_MAX_ROWS + 1) * 10_000,
+      (NL_ICP_PORTAL_MAX_ROWS + 1) * 100,
+    );
     expect(res.overPortalRowLimit).toBe(true);
     expect(res.box3b.matchesBox3b).toBe(true);
   });

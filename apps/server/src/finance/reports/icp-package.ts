@@ -1,8 +1,13 @@
 /**
- * Extensible period-package section (`PeriodPackageSection`, item 10 FIN-1925) for item 17 (Opgaaf ICP) and item 16
- * part 2 (quarterly EU-KOR turnover report). Added to the period package ZIP at `FINANCE_ICP_MINOR+`.
+ * Extensible period-package section (`PeriodPackageSection`) for Opgaaf ICP and quarterly EU-KOR turnover reports.
+ * Added to the period package ZIP at `FINANCE_ICP_MINOR+`.
  */
-import type { FinancePackageManifestFile, FinancePackageOmission, PeriodKey, QuarterKey } from '@whombat/core';
+import type {
+  FinancePackageManifestFile,
+  FinancePackageOmission,
+  PeriodKey,
+  QuarterKey,
+} from '@whombat/core';
 import { monthsOfPeriod, periodKind, periodRange, vatPeriodOf } from '@whombat/core/finance';
 import type { Db, Tx } from '../../db/client';
 import { formatIcpCsv, readIcpReport } from './icp';
@@ -68,7 +73,7 @@ export const icpPackageSection: PeriodPackageSection = {
 
   sectionNote(snapshotData) {
     const snap = snapshotData as IcpPackageSnapshot | undefined;
-    if (!snap || !snap.eur) return undefined;
+    if (!snap?.eur) return undefined;
     if (snap.icpFiles.length === 0 && snap.euKorFiles.length === 0) {
       return 'No intra-Community EU supplies in this period.';
     }
@@ -94,8 +99,7 @@ export const icpPackageSection: PeriodPackageSection = {
         icpPeriods.push(ctx.period);
       }
     } else {
-      const calendarYearAligned =
-        ctx.from === `${ctx.period}-01-01` && ctx.to === `${ctx.period}-12-31`;
+      const calendarYearAligned = ctx.from === `${ctx.period}-01-01` && ctx.to === `${ctx.period}-12-31`;
       if (calendarYearAligned && admin.icpPeriod === 'year' && admin.icpYearlyPermit) {
         const yRep = await readIcpReport(tx, admin, ctx.period);
         if (!yRep.cadence.goodsMonthlyRequired) {
@@ -107,7 +111,11 @@ export const icpPackageSection: PeriodPackageSection = {
         icpPeriods.push(...monthsInBounds(ctx.from, ctx.to));
       } else {
         const quarters = quartersInBounds(ctx.from, ctx.to);
-        icpPeriods.push(...(quarters.length * 3 === monthsInBounds(ctx.from, ctx.to).length ? quarters : monthsInBounds(ctx.from, ctx.to)));
+        icpPeriods.push(
+          ...(quarters.length * 3 === monthsInBounds(ctx.from, ctx.to).length
+            ? quarters
+            : monthsInBounds(ctx.from, ctx.to)),
+        );
       }
     }
 
@@ -130,9 +138,7 @@ export const icpPackageSection: PeriodPackageSection = {
     const euKorFiles: IcpPackageSnapshot['euKorFiles'] = [];
     if (admin.euKor) {
       const quarters =
-        ctx.periodKind === 'quarter'
-          ? [ctx.period as QuarterKey]
-          : quartersInBounds(ctx.from, ctx.to);
+        ctx.periodKind === 'quarter' ? [ctx.period as QuarterKey] : quartersInBounds(ctx.from, ctx.to);
       if (quarters.length === 0) {
         const q = vatPeriodOf(ctx.from, 'quarter') as QuarterKey;
         quarters.push(q);

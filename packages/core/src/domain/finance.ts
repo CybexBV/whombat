@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { OverviewThresholdNote } from './finance-icp-kor.js';
 import {
   CountryCode,
   CurrencyCode,
@@ -46,7 +47,6 @@ import {
   VatSchemePeriod,
 } from './finance-types.js';
 
-import { OverviewThresholdNote } from './finance-icp-kor.js';
 export * from './finance-icp-kor.js';
 export * from './finance-imports.js';
 export * from './finance-types.js';

@@ -56,11 +56,16 @@ export function resolveIcpKorSettings(
 ): IcpKorSettingValues {
   const out: IcpKorSettingValues = {};
   const nextPeriod = incoming.icpPeriod !== undefined ? incoming.icpPeriod : current.icpPeriod;
-  const nextPermit = incoming.icpYearlyPermit !== undefined ? incoming.icpYearlyPermit : (current.icpYearlyPermit ?? false);
+  const nextPermit =
+    incoming.icpYearlyPermit !== undefined ? incoming.icpYearlyPermit : (current.icpYearlyPermit ?? false);
   let nextPermitDue =
     incoming.icpYearlyPermitDue !== undefined ? incoming.icpYearlyPermitDue : current.icpYearlyPermitDue;
 
-  if (incoming.icpYearlyPermit === false && incoming.icpYearlyPermitDue === undefined && current.icpYearlyPermitDue !== null) {
+  if (
+    incoming.icpYearlyPermit === false &&
+    incoming.icpYearlyPermitDue === undefined &&
+    current.icpYearlyPermitDue !== null
+  ) {
     nextPermitDue = null;
     out.icpYearlyPermitDue = null;
   }

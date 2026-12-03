@@ -254,9 +254,7 @@ export function VatReturn({
           <span>{t('fin.rep.partial', { boxes: coverage.partial.join(', ') })}</span>
         </p>
       ) : null}
-      {thresholdsOn ? (
-        <VatThresholds burrow={burrow} admin={admin} period={report.period} fmt={fmt} />
-      ) : null}
+      {thresholdsOn ? <VatThresholds burrow={burrow} admin={admin} period={report.period} fmt={fmt} /> : null}
     </>
   );
 }

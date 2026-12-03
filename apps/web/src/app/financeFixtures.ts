@@ -1416,7 +1416,9 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         if (q('report') === 'accountant') return csv('date,kind,account,reference,amount,note\n');
         if (q('report') === 'icp') {
           const admin = adminOf(q('administrationId') as string);
-          return admin ? csv(fixtureIcpCsv(admin, q('period') ?? vatPeriodOf(today(), 'quarter'))) : notFound();
+          return admin
+            ? csv(fixtureIcpCsv(admin, q('period') ?? vatPeriodOf(today(), 'quarter')))
+            : notFound();
         }
         if (q('report') === 'eu_kor') {
           const admin = adminOf(q('administrationId') as string);

@@ -55,7 +55,11 @@ export function fixtureIcpReport(admin: FinanceAdministration, period: string): 
           crossedInMonth: 2,
           goodsTotal: 5_450_000,
           filings: [
-            { kind: 'two_months', months: [`${q.slice(0, 4)}-01`, `${q.slice(0, 4)}-02`], due: `${q.slice(0, 4)}-03-31` },
+            {
+              kind: 'two_months',
+              months: [`${q.slice(0, 4)}-01`, `${q.slice(0, 4)}-02`],
+              due: `${q.slice(0, 4)}-03-31`,
+            },
             { kind: 'month', months: [`${q.slice(0, 4)}-03`], due: `${q.slice(0, 4)}-04-30` },
           ],
         },
@@ -136,7 +140,8 @@ export function fixtureIcpReport(admin: FinanceAdministration, period: string): 
     vatScheme: vatSchemeForRange(admin.vatSchemes, from, to, admin.vatFiling, admin.startDate),
     cadence: {
       chosen: admin.icpPeriod ?? 'quarter',
-      effective: admin.icpPeriod === 'year' && admin.icpYearlyPermit ? 'year' : (admin.icpPeriod ?? 'quarter'),
+      effective:
+        admin.icpPeriod === 'year' && admin.icpYearlyPermit ? 'year' : (admin.icpPeriod ?? 'quarter'),
       goodsMonthlyRequired: false,
       quartersUntilQuarterly: 0,
       quarterlyHistory: [
@@ -209,7 +214,7 @@ export function fixtureThresholdsReport(
   const prev4 = previousQuartersOf(quarter);
   const isHold = admin.id === HOLD;
   const euKorEnabled = admin.euKor ?? isHold;
-  const euKorCountries = (admin.euKorCountries?.length ? admin.euKorCountries : isHold ? ['BE', 'DE'] : []);
+  const euKorCountries = admin.euKorCountries?.length ? admin.euKorCountries : isHold ? ['BE', 'DE'] : [];
 
   return {
     administrationId: admin.id,
@@ -333,18 +338,27 @@ export function fixtureOverviewThresholds(
 
 export function fixtureIcpCsv(admin: FinanceAdministration, period: string): string {
   const rep = fixtureIcpReport(admin, period);
-  return [
+  return `${[
     'section,country,vat id,vat number,counterparty,amount,whole euros,lines,entry,date,note',
-    ...rep.goods.map((r) => `goods,${r.countryCode},${r.vatId},${r.vatNumber},"${r.counterpartyName ?? ''}",${(r.amount / 100).toFixed(2)},${r.amountWhole},${r.lineCount},,,`),
-    ...rep.services.map((r) => `services,${r.countryCode},${r.vatId},${r.vatNumber},"${r.counterpartyName ?? ''}",${(r.amount / 100).toFixed(2)},${r.amountWhole},${r.lineCount},,,`),
-  ].join('\r\n') + '\r\n';
+    ...rep.goods.map(
+      (r) =>
+        `goods,${r.countryCode},${r.vatId},${r.vatNumber},"${r.counterpartyName ?? ''}",${(r.amount / 100).toFixed(2)},${r.amountWhole},${r.lineCount},,,`,
+    ),
+    ...rep.services.map(
+      (r) =>
+        `services,${r.countryCode},${r.vatId},${r.vatNumber},"${r.counterpartyName ?? ''}",${(r.amount / 100).toFixed(2)},${r.amountWhole},${r.lineCount},,,`,
+    ),
+  ].join('\r\n')}\r\n`;
 }
 
 export function fixtureEuKorCsv(admin: FinanceAdministration, quarter: QuarterKey, day: string): string {
   const rep = fixtureThresholdsReport(admin, Number(quarter.slice(0, 4)), quarter, day);
   const q = rep.euKor.quarterReport;
-  return [
+  return `${[
     'quarter,from,to,due,country,in eu-kor,amount,whole euros,lines,note',
-    ...q.rows.map((r) => `${q.quarter},${q.from},${q.to},${q.due},${r.country},${r.inEuKor ? 'yes' : 'no'},${(r.amount / 100).toFixed(2)},${r.amountWhole},${r.lineCount},`),
-  ].join('\r\n') + '\r\n';
+    ...q.rows.map(
+      (r) =>
+        `${q.quarter},${q.from},${q.to},${q.due},${r.country},${r.inEuKor ? 'yes' : 'no'},${(r.amount / 100).toFixed(2)},${r.amountWhole},${r.lineCount},`,
+    ),
+  ].join('\r\n')}\r\n`;
 }

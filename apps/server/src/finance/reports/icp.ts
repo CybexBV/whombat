@@ -53,7 +53,11 @@ import { requireEuroBooks, vatReturnWhole } from './vat';
 
 type Reader = Db | Tx;
 
-const VAT_ACCOUNT_ROLES: ReadonlySet<string> = new Set(['vat_payable', 'vat_receivable', 'vat_reverse_charge']);
+const VAT_ACCOUNT_ROLES: ReadonlySet<string> = new Set([
+  'vat_payable',
+  'vat_receivable',
+  'vat_reverse_charge',
+]);
 
 /** SQL filter excluding imported opening balances (and their reversals), identical to `reports/vat.ts`. */
 export const EXCLUDE_IMPORTED_OPENINGS = sql`not (${financeEntries.kind} = 'opening' and (${financeEntries.importId} is not null or exists (
@@ -187,7 +191,8 @@ export async function loadEnrichedRevenueLines(
 
   const allCounterpartyIds = new Set<string>();
   for (const r of revenueRows) {
-    const doc = docByEntry.get(r.entryId) ?? (r.reversesEntryId ? docByEntry.get(r.reversesEntryId) : undefined);
+    const doc =
+      docByEntry.get(r.entryId) ?? (r.reversesEntryId ? docByEntry.get(r.reversesEntryId) : undefined);
     const cid =
       r.counterpartyId ??
       entryCounterparty.get(r.entryId) ??
@@ -212,7 +217,8 @@ export async function loadEnrichedRevenueLines(
   const cpById = new Map(cpRows.map((c) => [c.id, c]));
 
   return revenueRows.map((r): EnrichedRevenueLine => {
-    const doc = docByEntry.get(r.entryId) ?? (r.reversesEntryId ? docByEntry.get(r.reversesEntryId) : undefined);
+    const doc =
+      docByEntry.get(r.entryId) ?? (r.reversesEntryId ? docByEntry.get(r.reversesEntryId) : undefined);
     const cid =
       r.counterpartyId ??
       entryCounterparty.get(r.entryId) ??
@@ -470,7 +476,9 @@ export function formatIcpCsv(report: IcpReport, exp: number): string {
     report.goods.length + report.services.length,
     null,
     null,
-    report.box3b.matchesBox3b ? 'Matches VAT return box 3b' : `Differs from box 3b by ${money(report.box3b.differenceCents)}`,
+    report.box3b.matchesBox3b
+      ? 'Matches VAT return box 3b'
+      : `Differs from box 3b by ${money(report.box3b.differenceCents)}`,
   ]);
   rows.push([
     'vat return box 3b',

@@ -88,12 +88,18 @@ export function IcpReport({
         <div>
           <div className={fin.label}>{t('fin.icp.hero.goods')}</div>
           <div className={pg.heroValue}>{fmt.money(box3b.icpGoodsBase, admin.baseCurrency)}</div>
-          <div className={pg.heroSub}>{report.goods.length}</div>
+          <div className={pg.heroSub}>
+            {report.goods.length ? fmt.tp('fin.fig.customers', report.goods.length) : t('fin.icp.noneRows')}
+          </div>
         </div>
         <div>
           <div className={fin.label}>{t('fin.icp.hero.services')}</div>
           <div className={pg.heroValue}>{fmt.money(box3b.icpServicesBase, admin.baseCurrency)}</div>
-          <div className={pg.heroSub}>{report.services.length}</div>
+          <div className={pg.heroSub}>
+            {report.services.length
+              ? fmt.tp('fin.fig.customers', report.services.length)
+              : t('fin.icp.noneRows')}
+          </div>
         </div>
       </section>
 
@@ -290,7 +296,8 @@ function IssueRow({
     <div className={pg.decide} data-icp-issue={issue.lineId}>
       <div className={fin.tx}>
         <b>
-          #{issue.entryNumber} · {issue.counterpartyName ?? t('fin.bank.unknownWho')} · {fmt.day(issue.entryDate)}
+          #{issue.entryNumber} · {issue.counterpartyName ?? t('fin.bank.unknownWho')} ·{' '}
+          {fmt.day(issue.entryDate)}
         </b>
         <small className={fin.warnText}>{reasonText}</small>
       </div>

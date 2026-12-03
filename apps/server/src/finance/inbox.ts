@@ -230,7 +230,7 @@ export async function waitingLineGroups(
     .sort((a, b) => a.since.getTime() - b.since.getTime() || a.adminId.localeCompare(b.adminId));
 }
 
-/** Exceeded & unaddressed VAT thresholds of one EUR business (count only; never amounts, FIN-04). */
+/** Exceeded & unaddressed VAT thresholds of one EUR business (count only; never amounts). */
 export interface VatThresholdGroup {
   adminId: string;
   business: string;
@@ -268,7 +268,9 @@ export async function vatThresholdGroups(
     db
       .select()
       .from(financeAdministrations)
-      .where(and(eq(financeAdministrations.burrowId, burrowId), eq(financeAdministrations.baseCurrency, 'EUR'))),
+      .where(
+        and(eq(financeAdministrations.burrowId, burrowId), eq(financeAdministrations.baseCurrency, 'EUR')),
+      ),
   ]);
   if (admins.length === 0) return [];
   const today = dayIn(now, burrowRow[0]?.timeZone ?? 'Europe/Amsterdam');

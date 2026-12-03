@@ -34,9 +34,7 @@ export function IcpKorFields({
   const countries = values.euKorCountries ?? [];
 
   const toggleCountry = (code: string) => {
-    const next = countries.includes(code)
-      ? countries.filter((c) => c !== code)
-      : [...countries, code].sort();
+    const next = countries.includes(code) ? countries.filter((c) => c !== code) : [...countries, code].sort();
     onChange({ euKorCountries: next });
   };
 

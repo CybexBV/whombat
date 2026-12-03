@@ -240,7 +240,9 @@ export function crossingQuarterFilings(
     ];
   } else {
     crossedInMonth = 3;
-    filings = [{ kind: 'quarter', months: [months[0], months[1], months[2]], due: endOfMonthAfter(months[2]) }];
+    filings = [
+      { kind: 'quarter', months: [months[0], months[1], months[2]], due: endOfMonthAfter(months[2]) },
+    ];
   }
 
   return { quarter, crossedInMonth, goodsTotal: total, filings };
@@ -277,7 +279,11 @@ export function evaluateIcpCadence(input: IcpCadenceInput): IcpCadenceInfo {
 
   const monthlyOf = (q: QuarterKey): [number, number, number] => {
     const ms = monthsOfPeriod(q) as [PeriodKey, PeriodKey, PeriodKey];
-    return [input.goodsByMonth.get(ms[0]) ?? 0, input.goodsByMonth.get(ms[1]) ?? 0, input.goodsByMonth.get(ms[2]) ?? 0];
+    return [
+      input.goodsByMonth.get(ms[0]) ?? 0,
+      input.goodsByMonth.get(ms[1]) ?? 0,
+      input.goodsByMonth.get(ms[2]) ?? 0,
+    ];
   };
 
   const quarterlyHistory: IcpQuarterGoods[] = allQuarters.map((q) => {
@@ -425,7 +431,8 @@ export function buildIcpListing(
     const existing = target.get(check.vatId);
     if (existing) {
       existing.amounts.push(line.amount);
-      if (!existing.counterpartyName && line.counterpartyName) existing.counterpartyName = line.counterpartyName;
+      if (!existing.counterpartyName && line.counterpartyName)
+        existing.counterpartyName = line.counterpartyName;
       if (!existing.counterpartyId && line.counterpartyId) existing.counterpartyId = line.counterpartyId;
     } else {
       target.set(check.vatId, {

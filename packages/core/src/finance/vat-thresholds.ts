@@ -331,7 +331,8 @@ function countDistanceSalesYear(lines: readonly RevenueThresholdLine[]): {
 
     if (!cancelled.has(line.entryId)) {
       const prev = perEntry.get(line.entryId);
-      const taxed = line.entryChargesVat || (line.vatCode !== null && DUTCH_TAXED_SALE_CODES.has(line.vatCode));
+      const taxed =
+        line.entryChargesVat || (line.vatCode !== null && DUTCH_TAXED_SALE_CODES.has(line.vatCode));
       if (prev) {
         prev.amount = addMinor(prev.amount, line.amount);
         prev.taxed = prev.taxed || taxed;
@@ -410,7 +411,13 @@ function euKorCountryOfLine(
   },
 ): string | 'UNKNOWN' | null {
   const code = line.vatCode;
-  if (code === null || code === 'review' || code === 'nl_private_use' || code === 'nl_exempt' || code === 'non_eu_services') {
+  if (
+    code === null ||
+    code === 'review' ||
+    code === 'nl_private_use' ||
+    code === 'nl_exempt' ||
+    code === 'non_eu_services'
+  ) {
     return null;
   }
   // Per Belastingdienst (`omzet-die-meetelt-voor-de-eu-kor`): distance sales <= €10,000 count as NL turnover;
@@ -463,7 +470,8 @@ function countEuKorYear(
     amounts.push(line.amount);
     if (!cancelled.has(line.entryId)) {
       const prev = perEntry.get(line.entryId);
-      const taxed = line.entryChargesVat || (line.vatCode !== null && DUTCH_TAXED_SALE_CODES.has(line.vatCode));
+      const taxed =
+        line.entryChargesVat || (line.vatCode !== null && DUTCH_TAXED_SALE_CODES.has(line.vatCode));
       if (prev) {
         prev.amount = addMinor(prev.amount, line.amount);
         prev.taxed = prev.taxed || taxed;
@@ -543,10 +551,7 @@ export function buildEuKorQuarterReport(input: {
     .sort((a, b) => (a.country === 'NL' ? -1 : b.country === 'NL' ? 1 : a.country.localeCompare(b.country)));
 
   const unknownCountryAmount = sumMinor(unknownAmounts);
-  const total = addMinor(
-    sumMinor(rows.map((r) => r.amount)),
-    unknownCountryAmount,
-  );
+  const total = addMinor(sumMinor(rows.map((r) => r.amount)), unknownCountryAmount);
 
   return {
     quarter: input.quarter,
@@ -785,7 +790,7 @@ export function buildOverviewThresholdNotes(input: {
 
 /**
  * Counts how many VAT thresholds are currently EXCEEDED and still unaddressed in the business's settings (for
- * Finance's Inbox alert — count only, never amounts, FIN-04).
+ * Finance's Inbox alert — count only, never amounts).
  */
 export function unaddressedExceededThresholdCount(notes: readonly OverviewThresholdNote[]): number {
   let count = 0;

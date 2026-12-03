@@ -1441,8 +1441,9 @@ with the difference as it is now. `finance.referenceSetVat` replaces the account
 
 **CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, profit and loss (each revenue and expense
 account, then the totals and the result), open items, the VAT return (including a `vat filing` row with its note when
-`vatFiling` is set or `vatCashScheme` is on, keeping the 7-column header), the comparison, and the list for your
-accountant (`accountant`, with masked tax references).
+`vatFiling` is set or `vatCashScheme` is on, keeping the 7-column header), the ICP listing (`icp`), the quarterly
+EU-KOR turnover report (`eu_kor`), the comparison, and the list for your accountant (`accountant`, with masked tax
+references).
 Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised. A
 file is whole or refused: everything in it is read in one snapshot, a ledger is read page after page (10,000 lines a
 page) to its end, the VAT return holds every line it waits on (`vatReturnWhole`), and a journal, ledger or list to
@@ -1481,8 +1482,52 @@ January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
   its reason. A photo's copy (JPEG, PNG, WebP, HEIC, AVIF, recognised by its first bytes) loses EXIF, XMP, comments
   and other metadata without re-encoding, keeping its colour profile and its EXIF Orientation so it still shows
   upright; one Whombat can't clean is left out (`photo_metadata`). The archive's original stays byte for byte;
+- `icp/` (from `FINANCE_ICP_MINOR`, via `icpPackageSection` in `reports/icp-package.ts`): `icp/icp.csv` (or one file
+  per ICP period when a package spans several) whenever intra-Community EU supplies exist in the package's dates, and
+  `icp/eu-kor.csv` (or one per quarter) whenever EU-KOR is enabled on the business (reported every quarter even at €0);
+  books not kept in EUR record a `vat_not_eur` omission;
 - `manifest.json`, written last: every file's size, SHA-256, dates and source (and a photo's `originalSha256` and
   `exifStripped`), what was left out and why, and a reserved `vat_filing` section (`PeriodPackageSection`).
+
+**Opgaaf ICP listing** (`finance.reportsIcp`, `@whombat/core/finance/icp.ts`, `reports/icp.ts`, `IcpReport.tsx`): for
+euro books, aggregates box 3b sales (`eu_goods` and `eu_services`, credit notes netted per customer) by EU customer VAT
+id with goods and services apart, reconciled to VAT return box 3b (`box3bBase` and `box3bWhole`). Northern Ireland
+(`XI`) is valid for goods only (`xi_service_not_eu` flags `XI` services); Greece uses `EL`; lines missing or carrying
+an invalid EU VAT id appear in `issues` with *Open* links. Cadence and due dates follow Belastingdienst rules (last day
+of the month following a monthly or quarterly period; yearly only with a written Belastingdienst permit, checking yearly
+VAT returns, turnover ≤ €200,000 and EU supplies ≤ €15,000, using the permit's date or 31 January). When EU goods pass
+€50,000 in the current or any of the four preceding quarters, effective cadence switches to monthly (returning after
+four consecutive quarters ≤ €50,000); in a crossing quarter, the Belastingdienst filing schedule (month 1: three monthly;
+month 2: two-month + month 3; month 3: quarter then monthly) is shown for guidance without auto-splitting. Periods with
+no EU supplies need no ICP filing; sections over 100 rows warn about Mijn Belastingdienst Zakelijk's portal limit.
+
+**VAT turnover thresholds — KOR, EU-KOR and EU distance sales** (`finance.reportsThresholds`,
+`@whombat/core/finance/vat-thresholds.ts`, `reports/thresholds.ts`, `booking/look-kor.ts`, `VatThresholds.tsx`): for
+euro books, counts calendar-year turnover this year and last across three rules:
+
+- **National KOR (€20,000):** counts Dutch-taxed, 0%, domestic reverse-charge, EU-goods, export and KOR-day `none`
+  revenue; excludes and surfaces exempt, EU-service, non-EU-service, private-use and standard-day `none` revenue, plus
+  lines still awaiting VAT review. Identifies the exact chronological crossing sale; live `look` (`kor_threshold_crossed`)
+  flags any KOR-day sales draft pushing calendar-year turnover past €20,000 (replacing `vat_sale_in_no_returns` when the
+  crossing sale already charges VAT; *Book all* skips it). From Reports → VAT or the dossier screen, the owner confirms
+  *End KOR from {date}* to close the dated `kor` period on the day before and start standard VAT returns on the crossing
+  sale's day via `finance.administrationsUpdate`.
+- **EU-wide KOR (€100,000, since 1 Jan 2025):** when enabled in Settings (`euKor`, `euKorCountries` excluding `NL`),
+  counts EU-wide turnover across all EU member states (attributing distance sales ≤ €10,000 to `NL` and > €10,000 or
+  opted-in to the destination state), flags the 15-day Belastingdienst termination window above €100,000, and builds the
+  quarterly *Opgaaf kwartaalomzet* per EU country (always including `NL` and every configured EU-KOR country even at €0,
+  due at the end of the month after the quarter) with CSV export (`eu_kor`).
+- **EU distance sales & digital services (€10,000):** combines B2C supplies to non-VAT-filing customers across other EU
+  member states (excluding B2B customers with a valid EU VAT id and non-EU customers), this year and last, unless the
+  business voluntarily opted into foreign EU VAT / OSS (`distanceSalesOptedForeign`, binding for at least two years).
+
+On Overview (`overviewThresholdsForAdmins`, single batched query set), euro businesses nearing (≥ 80%) or exceeding a
+relevant threshold show calm notes linking to Reports → VAT or Reports → ICP. In the owner's Inbox (`inbox.ts`,
+`finance:<adminId>:vat_threshold`), only exceeded, still-unaddressed thresholds raise a count-only alert with zero
+amounts (FIN-04), opening `/finance?admin=<adminId>` and clearing once addressed. Whombat files nothing (FIN-05). All
+six administration settings (`icp_period`, `icp_yearly_permit`, `icp_yearly_permit_due`, `eu_kor`, `eu_kor_countries`,
+`distance_sales_opted_foreign`, migration `0088_finance_icp_kor`) and the new reports, notes and `kor_threshold_crossed`
+reason are gated on `FINANCE_ICP_MINOR`.
 
 Every entry is DEFLATE with a data descriptor (level 0 for files already compressed, never STORE with a descriptor, so
 streaming readers such as Java's `ZipInputStream` read it), an entry that may reach 4 GiB carries the ZIP64 extra in
@@ -2218,4 +2263,8 @@ chart longer than Whombat reads says so where an account is chosen. `amounts.tes
 unchanged from the field form and a new entry in English and Dutch, and corrects an invoice's currency.
 `periodPackage.test.tsx` covers Reports' period package: the period it follows, the minor it needs, saving to disk,
 OPFS or memory (with its limit), the OPFS copy removed, nothing saved without the stream's summary, cancel, one
-download at a time, and Dutch copy.
+download at a time, and Dutch copy. `icp-kor.int.test.ts`, `icp.test.ts`, `vat-thresholds.test.ts`,
+`icp-kor-decode.test.ts` and `icpKor.test.tsx` cover migration `0088` settings, Opgaaf ICP goods/services/box 3b/€50k
+crossing quarter/yearly permit, KOR €20k turnover and owner-confirmed KOR end, EU-KOR €100k quarterly turnover report,
+€10k EU distance sales, `icpPackageSection` parity, Overview notes, count-only Inbox alerts, assistant tools, and
+minor-49 tolerant decoding.

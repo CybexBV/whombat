@@ -17,7 +17,9 @@ import {
 
 const eid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-function revLine(overrides: Partial<RevenueThresholdLine> & { entryNumber: number; amount: number }): RevenueThresholdLine {
+function revLine(
+  overrides: Partial<RevenueThresholdLine> & { entryNumber: number; amount: number },
+): RevenueThresholdLine {
   return {
     entryId: eid(overrides.entryNumber),
     entryNumber: overrides.entryNumber,
@@ -42,8 +44,20 @@ describe('computeKorTurnover', () => {
       revLine({ entryNumber: 3, entryDate: '2026-03-15', vatCode: 'nl_reverse_charge', amount: 200_000 }),
       // Excluded from KOR turnover:
       revLine({ entryNumber: 4, entryDate: '2026-04-01', vatCode: 'nl_exempt', amount: 500_000 }),
-      revLine({ entryNumber: 5, entryDate: '2026-04-05', vatCode: 'eu_services', amount: 400_000, customerCountry: 'DE' }),
-      revLine({ entryNumber: 6, entryDate: '2026-04-10', vatCode: 'non_eu_services', amount: 300_000, customerCountry: 'US' }),
+      revLine({
+        entryNumber: 5,
+        entryDate: '2026-04-05',
+        vatCode: 'eu_services',
+        amount: 400_000,
+        customerCountry: 'DE',
+      }),
+      revLine({
+        entryNumber: 6,
+        entryDate: '2026-04-10',
+        vatCode: 'non_eu_services',
+        amount: 300_000,
+        customerCountry: 'US',
+      }),
       revLine({ entryNumber: 7, entryDate: '2026-04-15', vatCode: 'nl_private_use', amount: 100_000 }),
       revLine({ entryNumber: 8, entryDate: '2026-04-20', vatCode: 'review', amount: 50_000 }),
     ];
@@ -55,7 +69,9 @@ describe('computeKorTurnover', () => {
       schemes: korAllYear,
       vatFiling: 'kor',
       thisYearLines: lines,
-      previousYearLines: [revLine({ entryNumber: 90, entryDate: '2025-11-01', vatCode: 'none', amount: 1_200_000 })],
+      previousYearLines: [
+        revLine({ entryNumber: 90, entryDate: '2025-11-01', vatCode: 'none', amount: 1_200_000 }),
+      ],
     });
 
     expect(summary.thisYear).toBe(2_000_000);
@@ -137,7 +153,13 @@ describe('computeKorTurnover', () => {
   it('excludes `none` revenue on standard-VAT days from KOR turnover', () => {
     const lines: RevenueThresholdLine[] = [
       revLine({ entryNumber: 1, entryDate: '2026-03-01', vatCode: 'none', amount: 800_000 }),
-      revLine({ entryNumber: 2, entryDate: '2026-03-05', vatCode: 'nl_high', amount: 500_000, entryChargesVat: true }),
+      revLine({
+        entryNumber: 2,
+        entryDate: '2026-03-05',
+        vatCode: 'nl_high',
+        amount: 500_000,
+        entryChargesVat: true,
+      }),
     ];
     const res = computeKorTurnover({
       year: 2026,
@@ -220,9 +242,21 @@ describe('computeDistanceSalesSummary', () => {
   it('counts combined EU B2C distance sales & digital services across EU states, excluding B2B with EU VAT id and non-EU', () => {
     const lines: RevenueThresholdLine[] = [
       // B2C Germany
-      revLine({ entryNumber: 1, entryDate: '2026-02-01', vatCode: 'nl_high', amount: 600_000, customerCountry: 'DE' }),
+      revLine({
+        entryNumber: 1,
+        entryDate: '2026-02-01',
+        vatCode: 'nl_high',
+        amount: 600_000,
+        customerCountry: 'DE',
+      }),
       // B2C Belgium -> crosses €10,000 combined
-      revLine({ entryNumber: 2, entryDate: '2026-05-01', vatCode: 'nl_high', amount: 500_000, customerCountry: 'BE' }),
+      revLine({
+        entryNumber: 2,
+        entryDate: '2026-05-01',
+        vatCode: 'nl_high',
+        amount: 500_000,
+        customerCountry: 'BE',
+      }),
       // B2B Germany with EU VAT id -> excluded
       revLine({
         entryNumber: 3,
@@ -233,9 +267,21 @@ describe('computeDistanceSalesSummary', () => {
         customerVatId: 'DE123456789',
       }),
       // Non-EU consumer (US) -> excluded
-      revLine({ entryNumber: 4, entryDate: '2026-06-05', vatCode: 'nl_high', amount: 400_000, customerCountry: 'US' }),
+      revLine({
+        entryNumber: 4,
+        entryDate: '2026-06-05',
+        vatCode: 'nl_high',
+        amount: 400_000,
+        customerCountry: 'US',
+      }),
       // Domestic NL -> excluded
-      revLine({ entryNumber: 5, entryDate: '2026-06-10', vatCode: 'nl_high', amount: 800_000, customerCountry: 'NL' }),
+      revLine({
+        entryNumber: 5,
+        entryDate: '2026-06-10',
+        vatCode: 'nl_high',
+        amount: 800_000,
+        customerCountry: 'NL',
+      }),
     ];
 
     const summary = computeDistanceSalesSummary({
@@ -274,11 +320,29 @@ describe('EU-KOR summary and quarterly report', () => {
     expect(euKorQuarterDueDate('2026-Q4')).toBe('2027-01-31');
 
     const quarterLines: RevenueThresholdLine[] = [
-      revLine({ entryNumber: 1, entryDate: '2026-01-15', vatCode: 'nl_high', amount: 400_000, customerCountry: 'NL' }),
+      revLine({
+        entryNumber: 1,
+        entryDate: '2026-01-15',
+        vatCode: 'nl_high',
+        amount: 400_000,
+        customerCountry: 'NL',
+      }),
       // Distance sale to BE consumer
-      revLine({ entryNumber: 2, entryDate: '2026-02-01', vatCode: 'nl_high', amount: 150_000, customerCountry: 'BE' }),
+      revLine({
+        entryNumber: 2,
+        entryDate: '2026-02-01',
+        vatCode: 'nl_high',
+        amount: 150_000,
+        customerCountry: 'BE',
+      }),
       // EU service to FR without known country -> unknownCountryAmount
-      revLine({ entryNumber: 3, entryDate: '2026-03-01', vatCode: 'eu_services', amount: 50_000, customerCountry: null }),
+      revLine({
+        entryNumber: 3,
+        entryDate: '2026-03-01',
+        vatCode: 'eu_services',
+        amount: 50_000,
+        customerCountry: null,
+      }),
     ];
 
     // Under €10k distance sales -> BE consumer sale counts in NL; DE configured country still shown at €0.
@@ -319,7 +383,13 @@ describe('EU-KOR summary and quarterly report', () => {
 
   it('tracks the €100,000 EU-wide limit across this year and last year', () => {
     const thisYearLines = [
-      revLine({ entryNumber: 1, entryDate: '2026-02-01', vatCode: 'nl_high', amount: 6_000_000, customerCountry: 'NL' }),
+      revLine({
+        entryNumber: 1,
+        entryDate: '2026-02-01',
+        vatCode: 'nl_high',
+        amount: 6_000_000,
+        customerCountry: 'NL',
+      }),
       revLine({
         entryNumber: 2,
         entryDate: '2026-05-01',
@@ -360,7 +430,9 @@ describe('buildOverviewThresholdNotes and unaddressedExceededThresholdCount', ()
       startDate: '2026-01-01',
       schemes: korAllYear,
       vatFiling: 'kor',
-      thisYearLines: [revLine({ entryNumber: 1, entryDate: '2026-09-16', vatCode: 'none', amount: 2_100_000 })],
+      thisYearLines: [
+        revLine({ entryNumber: 1, entryDate: '2026-09-16', vatCode: 'none', amount: 2_100_000 }),
+      ],
       previousYearLines: [],
     });
     const euKor = computeEuKorSummary({
@@ -373,7 +445,9 @@ describe('buildOverviewThresholdNotes and unaddressedExceededThresholdCount', ()
       vatFiling: 'kor',
       distanceSalesForeignThisYear: false,
       distanceSalesForeignPrevYear: false,
-      thisYearLines: [revLine({ entryNumber: 2, entryDate: '2026-05-01', vatCode: 'nl_high', amount: 8_500_000 })],
+      thisYearLines: [
+        revLine({ entryNumber: 2, entryDate: '2026-05-01', vatCode: 'nl_high', amount: 8_500_000 }),
+      ],
       previousYearLines: [],
       quarterLines: [],
     });
@@ -382,7 +456,13 @@ describe('buildOverviewThresholdNotes and unaddressedExceededThresholdCount', ()
       startDate: '2026-01-01',
       optedForeign: false,
       thisYearLines: [
-        revLine({ entryNumber: 3, entryDate: '2026-04-01', vatCode: 'nl_high', amount: 1_200_000, customerCountry: 'DE' }),
+        revLine({
+          entryNumber: 3,
+          entryDate: '2026-04-01',
+          vatCode: 'nl_high',
+          amount: 1_200_000,
+          customerCountry: 'DE',
+        }),
       ],
       previousYearLines: [],
     });

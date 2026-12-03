@@ -173,7 +173,10 @@ describe('Overview threshold notes & Settings BusinessForm ICP/EU-KOR fields', (
     const { calls } = open(`/settings?tab=finance&admin=${HOLD}`, {
       answer: async (call, res) => {
         if (call.method === 'GET' && call.path.endsWith(`/administrations/${HOLD}`)) {
-          const data = (await res.clone().json()) as { administration: FinanceAdministration; changes: unknown[] };
+          const data = (await res.clone().json()) as {
+            administration: FinanceAdministration;
+            changes: unknown[];
+          };
           return jsonAnswer({
             ...data,
             administration: {

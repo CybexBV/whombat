@@ -68,7 +68,11 @@ describe('Finance fixture world', () => {
       [f.reportsOpenItems, {}, { administrationId: HOLD }],
       [f.reportsVat, {}, { administrationId: HOLD, period: `${today.slice(0, 4)}-Q1` }],
       [f.reportsIcp, {}, { administrationId: HOLD, period: `${today.slice(0, 4)}-Q1` }],
-      [f.reportsThresholds, {}, { administrationId: HOLD, year: today.slice(0, 4), quarter: `${today.slice(0, 4)}-Q1` }],
+      [
+        f.reportsThresholds,
+        {},
+        { administrationId: HOLD, year: today.slice(0, 4), quarter: `${today.slice(0, 4)}-Q1` },
+      ],
       [f.reportsComparison, {}, { administrationId: HOLD, period: `${today.slice(0, 4)}-Q1` }],
       [f.mailSourcesList, {}, {}],
       [f.mailSourcesFolders, {}, { connectionId: 'con_mara' }],

@@ -49,11 +49,16 @@ export function VatThresholds({
   const day = today();
 
   const excludedParts: string[] = [];
-  if (kor.exemptExcluded !== 0) excludedParts.push(t('fin.thr.kor.exExempt', { amount: fmt.money(kor.exemptExcluded, cur) }));
-  if (kor.foreignEuExcluded !== 0) excludedParts.push(t('fin.thr.kor.exForeignEu', { amount: fmt.money(kor.foreignEuExcluded, cur) }));
-  if (kor.outsideEuExcluded !== 0) excludedParts.push(t('fin.thr.kor.exOutsideEu', { amount: fmt.money(kor.outsideEuExcluded, cur) }));
+  if (kor.exemptExcluded !== 0)
+    excludedParts.push(t('fin.thr.kor.exExempt', { amount: fmt.money(kor.exemptExcluded, cur) }));
+  if (kor.foreignEuExcluded !== 0)
+    excludedParts.push(t('fin.thr.kor.exForeignEu', { amount: fmt.money(kor.foreignEuExcluded, cur) }));
+  if (kor.outsideEuExcluded !== 0)
+    excludedParts.push(t('fin.thr.kor.exOutsideEu', { amount: fmt.money(kor.outsideEuExcluded, cur) }));
   if (kor.noneOnStandardExcluded !== 0) {
-    excludedParts.push(t('fin.thr.kor.exNoneStandard', { amount: fmt.money(kor.noneOnStandardExcluded, cur) }));
+    excludedParts.push(
+      t('fin.thr.kor.exNoneStandard', { amount: fmt.money(kor.noneOnStandardExcluded, cur) }),
+    );
   }
 
   const exportEuKorCsv = async () => {
@@ -110,10 +115,10 @@ export function VatThresholds({
       {/* National KOR (€20,000) */}
       <div className={fin.row} data-threshold-kor={kor.status}>
         <div className={fin.tx}>
-          <b className={fin.stateLine}>
+          <div className={fin.stateLine}>
             <Dot tone={kor.status === 'ok' ? 'ok' : 'warn'} />
-            <span>{t('fin.thr.kor.title')}</span>
-          </b>
+            <b>{t('fin.thr.kor.title')}</b>
+          </div>
           <small>
             {t('fin.thr.kor.thisYear', { year: report.year })}: {fmt.money(kor.thisYear, cur)} /{' '}
             {fmt.money(kor.limit, cur)} ·{' '}
@@ -179,10 +184,10 @@ export function VatThresholds({
       {/* EU-wide KOR (€100,000 + quarterly Opgaaf kwartaalomzet) */}
       <div className={fin.row} data-threshold-eu-kor={euKor.enabled ? euKor.status : 'off'}>
         <div className={fin.tx}>
-          <b className={fin.stateLine}>
+          <div className={fin.stateLine}>
             <Dot tone={!euKor.enabled ? 'off' : euKor.status === 'ok' ? 'ok' : 'warn'} />
-            <span>{t('fin.thr.euKor.title')}</span>
-          </b>
+            <b>{t('fin.thr.euKor.title')}</b>
+          </div>
           {!euKor.enabled ? (
             <small>{t('fin.thr.euKor.off')}</small>
           ) : (
@@ -260,10 +265,10 @@ export function VatThresholds({
       {/* EU Distance Sales & Digital Services (€10,000) */}
       <div className={fin.row} data-threshold-distance-sales={distanceSales.status}>
         <div className={fin.tx}>
-          <b className={fin.stateLine}>
+          <div className={fin.stateLine}>
             <Dot tone={distanceSales.status === 'ok' ? 'ok' : 'warn'} />
-            <span>{t('fin.thr.dist.title')}</span>
-          </b>
+            <b>{t('fin.thr.dist.title')}</b>
+          </div>
           <small>
             {t('fin.thr.kor.thisYear', { year: report.year })}: {fmt.money(distanceSales.thisYear, cur)} /{' '}
             {fmt.money(distanceSales.limit, cur)}
@@ -284,9 +289,7 @@ export function VatThresholds({
           </small>
           {distanceSales.byCountry.length > 0 ? (
             <small>
-              {distanceSales.byCountry
-                .map((c) => `${c.country}: ${fmt.money(c.amount, cur)}`)
-                .join(' · ')}
+              {distanceSales.byCountry.map((c) => `${c.country}: ${fmt.money(c.amount, cur)}`).join(' · ')}
             </small>
           ) : null}
         </div>

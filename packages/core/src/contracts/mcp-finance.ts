@@ -244,8 +244,16 @@ export const FinanceReportInput = z.object({
   to: Day.optional().describe('trial_balance, ledger, accountant; today when left out'),
   accountCode: AccountCode.optional().describe('ledger'),
   period: PeriodKey.optional().describe('vat, comparison, accountant, icp: 2027-Q1, 2027-01 or 2027'),
-  year: z.number().int().min(1900).max(2999).optional().describe('thresholds: calendar year (this year when left out)'),
-  quarter: QuarterKey.optional().describe('thresholds: quarter for EU-KOR quarterly report (current quarter when left out)'),
+  year: z
+    .number()
+    .int()
+    .min(1900)
+    .max(2999)
+    .optional()
+    .describe('thresholds: calendar year (this year when left out)'),
+  quarter: QuarterKey.optional().describe(
+    'thresholds: quarter for EU-KOR quarterly report (current quarter when left out)',
+  ),
   at: Day.optional().describe('open_items: open on this day (today when left out)'),
   side: z.enum(['receivable', 'payable']).optional().describe('open_items'),
   limit: Limit,
@@ -418,7 +426,9 @@ export const FinanceAdministrationFacts = z.object({
     .optional()
     .describe('Dated VAT scheme periods (standard, kor, exempt)'),
   vatCashScheme: z.boolean().optional().describe('kasstelsel (VAT by payment date)'),
-  icpPeriod: VatPeriod.nullable().optional().describe('ICP listing cadence (quarter by default; year needs permit)'),
+  icpPeriod: VatPeriod.nullable()
+    .optional()
+    .describe('ICP listing cadence (quarter by default; year needs permit)'),
   icpYearlyPermit: z.boolean().optional().describe('Holds a written Belastingdienst permit for yearly ICP'),
   icpYearlyPermitDue: Day.nullable().optional().describe('Due date named on the yearly ICP permit'),
   euKor: z.boolean().optional().describe('Participates in EU-wide KOR (EU-KOR, €100,000 EU limit)'),
@@ -426,7 +436,9 @@ export const FinanceAdministrationFacts = z.object({
   distanceSalesOptedForeign: z
     .boolean()
     .optional()
-    .describe('Charges foreign EU VAT on B2C distance sales from €0 (opted in or fixed establishment abroad)'),
+    .describe(
+      'Charges foreign EU VAT on B2C distance sales from €0 (opted in or fixed establishment abroad)',
+    ),
   officialFiler: OfficialFiler.optional().describe('Who files: accountant when left out'),
 });
 export type FinanceAdministrationFacts = z.infer<typeof FinanceAdministrationFacts>;

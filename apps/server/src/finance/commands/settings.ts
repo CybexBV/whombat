@@ -73,6 +73,7 @@ import { draftStrandedDossiers } from '../booking/dossiers';
 import { redraftForSchemeChange } from '../booking/vat-redraft';
 import { normalizeIban } from '../counterparties';
 import { dayIn, monthRange } from '../dates';
+import { defaultIcpKorColumns, HOME_REFRESH_ADMIN_FIELDS, resolveIcpKorSettings } from '../icp-settings';
 import { resumeImportsWhenOn } from '../imports/runner';
 import {
   financeCommand,
@@ -83,7 +84,6 @@ import {
 } from '../module';
 import { fiscalYearStart } from '../reports/balances';
 import { allowedTemplateRoles, NEW_RELEASE_B_ROLES, resolveAccountSave, roleVisibleTo } from '../roles';
-import { defaultIcpKorColumns, HOME_REFRESH_ADMIN_FIELDS, resolveIcpKorSettings } from '../icp-settings';
 import {
   loadAdminVatSchemes,
   replaceVatSchemes,
@@ -98,7 +98,16 @@ import {
 } from '../views';
 
 /** The fields of an administration whose change counts from a day: they decide how bookings and returns are made. */
-const DATED_FIELDS = new Set(['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling', 'icpPeriod', 'icpYearlyPermit', 'euKor', 'distanceSalesOptedForeign']);
+const DATED_FIELDS = new Set([
+  'vatPeriod',
+  'vatId',
+  'vatTaxNumber',
+  'vatFiling',
+  'icpPeriod',
+  'icpYearlyPermit',
+  'euKor',
+  'distanceSalesOptedForeign',
+]);
 
 const UNTOUCHED_LEGAL_FORMS = new Set(['', 'B.V.', 'Eenmanszaak']);
 
