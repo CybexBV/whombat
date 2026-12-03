@@ -42,6 +42,7 @@ import {
   fixtureBankAnswers,
   fixtureCanAnswer,
 } from './financeFixtureAnswers';
+import { fixtureSaveLink, seedBankLinks } from './financeFixtureBankLink';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
 import {
@@ -119,6 +120,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
   const kind = financeFixtureKind(options.kind);
   const startedAt = options.now ?? Date.now();
   const world = seedWorld(startedAt, kind);
+  const links = seedBankLinks(world, startedAt, kind === 'seeded');
   const today = () => new Date().toISOString().slice(0, 10);
 
   async function body<T>(req: Request): Promise<T> {
@@ -558,7 +560,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id:
-        return json(todoAnswer(world, query));
+        return json(todoAnswer(world, query, links));
       case f.overview.id: {
         const only = q('administrationId');
         const day = today();
@@ -1445,6 +1447,23 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         return json({ trial: fixtureMailTrial(params.trialId as string, startedAt) });
       case f.mailSourcesTrialStop.id:
         return json({ ok: true });
+      // The bank link, from financeFixtureBankLink.ts.
+      case f.bankLinks.id:
+        return json({ links: links.links, diskEncrypted: false });
+      case f.bankLinkSave.id: {
+        const b = await body<{ clientId: string; linkId?: string }>(req);
+        return json(fixtureSaveLink(world, links, b, Date.now()));
+      }
+      case f.bankLinkRead.id: {
+        const link = links.links.find((l) => l.id === params.linkId);
+        if (!link) return notFound();
+        link.lastReadAt = new Date().toISOString();
+        return json(link);
+      }
+      case f.bankLinkRemove.id: {
+        links.links = links.links.filter((l) => l.id !== params.linkId);
+        return json({ ok: true });
+      }
       default:
         return refuse(501, 'not_implemented', 'not_built');
     }

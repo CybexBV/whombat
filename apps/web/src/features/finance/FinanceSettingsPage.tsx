@@ -1,7 +1,7 @@
 /**
  * Settings → Finance (Whombat finance.md; docs/design-handoff/finance, “Settings → Finance”): the owner's switch, a
- * note when the box's disk isn't encrypted, then the businesses, their accounts, bank accounts, the mailboxes Finance
- * reads and the months. A business's own form opens here too (`?tab=finance&admin=<id|new>`), so the page is one place.
+ * note when the box's disk isn't encrypted, then the businesses, their accounts, bank accounts, the bank link, the
+ * mailboxes Finance reads and the months. A business's own form opens here too (`?tab=finance&admin=<id|new>`), so the page is one place.
  * Only the owner sees it; the settings list shows it only to them.
  */
 import { Link, useSearch } from '@tanstack/react-router';
@@ -29,6 +29,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Toggle } from '../../components/Toggle';
 import { useNow } from '../messaging/useRoom';
+import { BankLinkSettings } from './BankLink';
 import { BusinessForm } from './BusinessForm';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { lastClosed, nextToClose } from './model';
@@ -98,6 +99,7 @@ function FinanceSettings({ burrow }: { burrow: string }) {
             <>
               <Accounts burrow={burrow} admins={list} fmt={fmt} />
               <BankAccounts burrow={burrow} admins={list} fmt={fmt} />
+              <BankLinkSettings burrow={burrow} fmt={fmt} />
               <Mailboxes burrow={burrow} admins={list} fmt={fmt} />
               <Months burrow={burrow} admins={list} fmt={fmt} />
             </>

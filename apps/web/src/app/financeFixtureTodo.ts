@@ -26,6 +26,7 @@ import {
   vatPeriodOf,
 } from '@whombat/core/finance';
 import { fixtureCanAnswer } from './financeFixtureAnswers';
+import { type FixtureBankLinks, fixtureTodoLinks } from './financeFixtureBankLink';
 import {
   comparisonRows,
   openQuestions,
@@ -211,7 +212,7 @@ export function todoItems(world: World): FinanceTodoItem[] {
 }
 
 /** To do's answer for a query: one business or staging, one group, a page after the cursor (`p<n>`). */
-export function todoAnswer(world: World, query: URLSearchParams) {
+export function todoAnswer(world: World, query: URLSearchParams, links?: FixtureBankLinks) {
   const only = query.get('administrationId');
   const staging = query.get('staging') === 'true' || query.get('staging') === '1';
   const group = query.get('group');
@@ -279,6 +280,8 @@ export function todoAnswer(world: World, query: URLSearchParams) {
     nextCursor: start + limit < rows.length ? `p${start + limit}` : null,
     counts,
     strips,
+    // A bank link that needs the owner, on the first page of a business's or every business's list.
+    ...(links && !staging && start === 0 ? { bankLinks: fixtureTodoLinks(links, only) } : {}),
   };
 }
 

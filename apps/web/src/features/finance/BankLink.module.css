@@ -1,0 +1,92 @@
+/*
+ * The bank link's setup (Settings → Finance → Bank link): Ponto's own steps first as a numbered list, like a
+ * connection's setup steps, then the two fields. Tokens only.
+ */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  gap: 10px;
+}
+
+.number {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  color: var(--ink2);
+  font: 500 11px var(--font-mono);
+}
+
+.stepMain {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stepText {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.external {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.external:hover {
+  text-decoration: underline;
+}
+
+.external:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.line {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+/* The two fields sit below the steps, set apart by a rule: the steps are what the owner does first. */
+.fields {
+  display: grid;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+/* An account the link gives, under its link's row. */
+.account {
+  padding-left: 46px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
