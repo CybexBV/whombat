@@ -1,6 +1,8 @@
 // HouseHost: owns integration definitions, runs enabled instances, tracks cached/live devices, state,
 // health, discovery, setup sessions, actions, stills, restore/quarantine pausing, and backup export.
 import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   type HouseActionCommand,
   type HouseCapabilityKind,
@@ -33,6 +35,12 @@ import type {
 import { createHouseFetch } from '../net/fetch.js';
 import { detectLocalIpv4 } from '../net/interfaces.js';
 import { MdnsResponder } from '../net/mdns.js';
+import {
+  type ListSerialDevicesOptions,
+  listSerialDevices,
+  openSerialBridge,
+  type SerialBridgeHooks,
+} from '../net/serial.js';
 import { SsdpSearcher } from '../net/ssdp.js';
 import type { HouseStore, StoredInstance } from '../store/store.js';
 
@@ -115,6 +123,8 @@ export interface HouseHostOptions {
   retryTiming?: { firstMs: number; maxMs: number };
   /** Short `remove()` timeout override for tests (defaults to 10s). */
   removeTimeoutMs?: number;
+  /** Injectable serial device/bridge hooks for tests. */
+  serial?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
 }
 
 interface InstanceRuntime {
@@ -136,6 +146,7 @@ interface ActiveSetup {
   state: unknown;
   controller: AbortController;
   stagingStore: StagingStore;
+  stagingDataDir: string | null;
   expiresAt: number;
   busy: boolean;
 }
@@ -194,6 +205,7 @@ export class HouseHost {
   readonly #retryFirstMs: number;
   readonly #retryMaxMs: number;
   readonly #removeTimeoutMs: number;
+  readonly #serialOptions?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
   readonly #mdns = new MdnsResponder();
   readonly #ssdp = new SsdpSearcher();
 
@@ -215,6 +227,7 @@ export class HouseHost {
     this.#retryFirstMs = options.retryTiming?.firstMs ?? INSTANCE_RETRY_FIRST_MS;
     this.#retryMaxMs = options.retryTiming?.maxMs ?? INSTANCE_RETRY_MAX_MS;
     this.#removeTimeoutMs = options.removeTimeoutMs ?? REMOVE_INSTANCE_TIMEOUT_MS;
+    this.#serialOptions = options.serial;
     this.#paused = Boolean(options.initialPaused) || this.store.isPaused();
 
     for (const def of options.integrations) {
@@ -310,11 +323,22 @@ export class HouseHost {
   #buildContext(
     signal: AbortSignal,
     scope: string,
-    opts: { listenerPorts?: readonly number[]; store?: InstanceStore } = {},
+    opts: {
+      listenerPorts?: readonly number[];
+      store?: InstanceStore;
+      serial?: boolean;
+      dataDir?: string;
+    } = {},
   ): IntegrationContext {
     const listenerPorts = opts.listenerPorts ? Object.freeze([...opts.listenerPorts]) : undefined;
     const localAddress = this.#localAddress;
     const store = opts.store;
+    const serialDevices = opts.serial ? () => listSerialDevices(this.#serialOptions?.list) : undefined;
+    const serialBridge = opts.serial
+      ? (path: string, options: { baudRate: number; flowControl?: boolean }) =>
+          openSerialBridge(path, options, signal, this.#serialOptions?.bridge)
+      : undefined;
+    const dataDir = opts.dataDir;
     if (this.#createContext) {
       const base = this.#createContext(signal, scope);
       return {
@@ -322,6 +346,9 @@ export class HouseHost {
         signal,
         ...(listenerPorts !== undefined ? { listenerPorts } : {}),
         ...(store !== undefined ? { store } : {}),
+        ...(serialDevices !== undefined && base.serialDevices === undefined ? { serialDevices } : {}),
+        ...(serialBridge !== undefined && base.serialBridge === undefined ? { serialBridge } : {}),
+        ...(dataDir !== undefined ? { dataDir } : {}),
         localAddress,
       };
     }
@@ -373,6 +400,9 @@ export class HouseHost {
       signal,
       mdns: (serviceType, waitMs) => this.#mdns.browse(serviceType, waitMs, signal),
       ssdp: (searchTarget, waitMs) => this.#ssdp.search(searchTarget, waitMs, signal),
+      ...(serialDevices !== undefined ? { serialDevices } : {}),
+      ...(serialBridge !== undefined ? { serialBridge } : {}),
+      ...(dataDir !== undefined ? { dataDir } : {}),
       ...(store !== undefined ? { store } : {}),
       ...(listenerPorts !== undefined ? { listenerPorts } : {}),
       localAddress,
@@ -466,9 +496,13 @@ export class HouseHost {
 
     const controller = new AbortController();
     rt.controller = controller;
+    const serial = Boolean(def.network.serial);
+    const dataDir = serial ? this.store.ensureInstanceDataDir(rt.stored.id) : undefined;
     const ctx = this.#buildContext(controller.signal, `instance:${rt.stored.id}`, {
       listenerPorts: assignedPorts,
       store: this.store.instanceStore(rt.stored.id),
+      serial,
+      dataDir,
     });
     let healthExplicitlyReported = false;
 
@@ -719,7 +753,9 @@ export class HouseHost {
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         timer.unref?.();
         try {
-          const ctx = this.#buildContext(controller.signal, `discover:${def.id}`);
+          const ctx = this.#buildContext(controller.signal, `discover:${def.id}`, {
+            serial: Boolean(def.network.serial),
+          });
           const found = await def.discover?.(ctx);
           return found ?? [];
         } catch (err) {
@@ -750,11 +786,26 @@ export class HouseHost {
     return { found: [...dedup.values()] };
   }
 
+  #cleanupStagingDir(dir: string | null): void {
+    if (!dir) return;
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  #createStagingDataDir(setupId: string): string {
+    const root = join(this.store.stateDir, '.setup-staging');
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    const dir = join(root, setupId);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(dir, 0o700);
+    return dir;
+  }
+
   #pruneExpiredSetups(): void {
     const now = this.#now();
     for (const [id, s] of this.#setups) {
       if (s.expiresAt <= now) {
         s.controller.abort();
+        this.#cleanupStagingDir(s.stagingDataDir);
         this.#setups.delete(id);
       }
     }
@@ -775,6 +826,7 @@ export class HouseHost {
       const oldest = [...this.#setups.values()].sort((a, b) => a.expiresAt - b.expiresAt)[0];
       if (oldest) {
         oldest.controller.abort();
+        this.#cleanupStagingDir(oldest.stagingDataDir);
         this.#setups.delete(oldest.setupId);
       }
     }
@@ -792,11 +844,21 @@ export class HouseHost {
 
     const controller = new AbortController();
     const stagingStore = createStagingStore();
-    const ctx = this.#buildContext(controller.signal, `setup:${def.id}:${setupId}`, {
-      store: stagingStore,
-    });
-    const result = await def.beginSetup(ctx, { found: params.found, host: params.host });
-    return this.#finishSetupTurn(setupId, def, controller, stagingStore, result);
+    const serial = Boolean(def.network.serial);
+    const stagingDataDir = serial ? this.#createStagingDataDir(setupId) : null;
+    try {
+      const ctx = this.#buildContext(controller.signal, `setup:${def.id}:${setupId}`, {
+        store: stagingStore,
+        serial,
+        ...(stagingDataDir !== null ? { dataDir: stagingDataDir } : {}),
+      });
+      const result = await def.beginSetup(ctx, { found: params.found, host: params.host });
+      return await this.#finishSetupTurn(setupId, def, controller, stagingStore, stagingDataDir, result);
+    } catch (err) {
+      controller.abort();
+      this.#cleanupStagingDir(stagingDataDir);
+      throw err;
+    }
   }
 
   async continueSetup(params: { setupId: string; answer: HouseSetupAnswer }): Promise<HouseSetupTurn> {
@@ -814,7 +876,11 @@ export class HouseHost {
       const ctx = this.#buildContext(
         active.controller.signal,
         `setup:${active.integration.id}:${active.setupId}`,
-        { store: active.stagingStore },
+        {
+          store: active.stagingStore,
+          serial: Boolean(active.integration.network.serial),
+          ...(active.stagingDataDir !== null ? { dataDir: active.stagingDataDir } : {}),
+        },
       );
       const result = await active.integration.continueSetup(ctx, active.state, params.answer);
       return await this.#finishSetupTurn(
@@ -822,6 +888,7 @@ export class HouseHost {
         active.integration,
         active.controller,
         active.stagingStore,
+        active.stagingDataDir,
         result,
       );
     } finally {
@@ -834,6 +901,7 @@ export class HouseHost {
     def: AnyIntegration,
     controller: AbortController,
     stagingStore: StagingStore,
+    stagingDataDir: string | null,
     result: SetupResult<unknown>,
   ): Promise<HouseSetupTurn> {
     if (result.kind === 'step') {
@@ -843,6 +911,7 @@ export class HouseHost {
         state: result.state,
         controller,
         stagingStore,
+        stagingDataDir,
         expiresAt: this.#now() + SETUP_TTL_MS,
         busy: false,
       });
@@ -857,11 +926,13 @@ export class HouseHost {
           state: result.state,
           controller,
           stagingStore,
+          stagingDataDir,
           expiresAt: this.#now() + SETUP_TTL_MS,
           busy: false,
         });
       } else {
         controller.abort();
+        this.#cleanupStagingDir(stagingDataDir);
         this.#setups.delete(setupId);
       }
       return {
@@ -880,6 +951,7 @@ export class HouseHost {
     const validatedConfig = def.configSchema.parse(result.config);
     const existing = this.store.getInstanceByUniqueKey(def.id, result.uniqueKey);
     if (existing || (SINGLE_INSTANCE_INTEGRATIONS.has(def.id) && this.#hasInstanceOfIntegration(def.id))) {
+      this.#cleanupStagingDir(stagingDataDir);
       return {
         kind: 'error',
         setupId,
@@ -905,6 +977,19 @@ export class HouseHost {
         await persistedStore.set(k, v);
       }
     }
+    if (stagingDataDir && existsSync(stagingDataDir)) {
+      if (readdirSync(stagingDataDir).length > 0) {
+        const instancesRoot = join(this.store.stateDir, 'instances');
+        mkdirSync(instancesRoot, { recursive: true, mode: 0o700 });
+        chmodSync(instancesRoot, 0o700);
+        const targetDir = this.store.instanceDataDir(stored.id);
+        renameSync(stagingDataDir, targetDir);
+        chmodSync(targetDir, 0o700);
+      } else {
+        this.#cleanupStagingDir(stagingDataDir);
+        this.store.ensureInstanceDataDir(stored.id);
+      }
+    }
     const wantedPorts = def.network.listenerPorts ?? 0;
     if (wantedPorts > 0 && this.#listenPorts) {
       this.store.ensureInstancePorts(stored.id, wantedPorts, this.#listenPorts);
@@ -926,6 +1011,7 @@ export class HouseHost {
     const active = this.#setups.get(setupId);
     if (!active) return { cancelled: false };
     active.controller.abort();
+    this.#cleanupStagingDir(active.stagingDataDir);
     this.#setups.delete(setupId);
     return { cancelled: true };
   }
@@ -952,9 +1038,12 @@ export class HouseHost {
             config = def.configSchema.parse(config);
             const ports = this.store.getInstancePorts(stored.id);
             const controller = new AbortController();
+            const serial = Boolean(def.network.serial);
             const ctx = this.#buildContext(controller.signal, `remove:${stored.id}`, {
               listenerPorts: ports,
               store: this.store.instanceStore(stored.id),
+              serial,
+              ...(serial ? { dataDir: this.store.ensureInstanceDataDir(stored.id) } : {}),
             });
             let timer: NodeJS.Timeout | null = null;
             let removeErr: unknown;
@@ -1143,6 +1232,7 @@ export class HouseHost {
     this.#ready = false;
     for (const active of this.#setups.values()) {
       active.controller.abort();
+      this.#cleanupStagingDir(active.stagingDataDir);
     }
     this.#setups.clear();
     this.#mdns.close();

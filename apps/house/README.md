@@ -37,3 +37,18 @@ every home-network IPv4 interface:
 - **Matter controller**: binds fixed **UDP `5541`**; the host allows at most one Matter instance per
   box (refusing a second with `already_set_up`) and persists its operational state sealed in SQLite
   via `ctx.store` (`instance_kv`).
+
+## Serial USB Sticks (Zigbee, Z-Wave) & Bundle Stub
+
+- Integrations declaring `network.serial: true` receive:
+  - `ctx.serialDevices()`: lists `/dev/serial/by-id/*` with USB vendor/product ids, manufacturer,
+    product, and serial number read from Linux sysfs.
+  - `ctx.serialBridge(path, { baudRate, flowControl })`: configures the tty in raw mode with
+    coreutils `stty` (`-F <path> <baud> raw -echo ... [crtscts|-crtscts]`), opens it once
+    (`O_RDWR | O_NOCTTY`) via Node's `tty.ReadStream` (no native addon), and serves it to one local
+    TCP client on `127.0.0.1:<ephemeral>` until `close()` or `ctx.signal` aborts.
+  - `ctx.dataDir`: `$WHOMBAT_HOUSE_STATE/instances/<instanceId>/` (mode `0700`), included in
+    `WHOMBAT_HOUSE_BACKUP/instances/` on `export` and deleted when the instance is removed.
+- `scripts/build.mjs` aliases `serialport` and `@serialport/bindings-cpp` to
+  `src/net/serialport-stub.ts` (whose `SerialPort` constructor throws and `list()` returns `[]`) so
+  the bundle stays free of native addons.

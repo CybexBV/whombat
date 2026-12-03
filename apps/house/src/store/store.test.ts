@@ -1,5 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -270,5 +278,43 @@ describe('HouseStore (node:sqlite)', () => {
     // Other instance's KV is untouched.
     expect(await reopened.instanceStore('hin_h1').get('fabric/noc')).toBe('other-instance-val');
     reopened.close();
+  });
+
+  it('creates 0700 per-instance dataDir, includes it in backup export, and deletes it with the instance', () => {
+    const stateDir = makeDir('house-datadir-');
+    const backupDir = makeDir('house-datadir-backup-');
+    const key = randomBytes(32);
+    const store = new HouseStore({ stateDir, sealingKey: key });
+
+    store.createInstance({
+      id: 'hin_zig1',
+      integration: 'zigbee',
+      configVersion: 1,
+      config: { port: '/dev/serial/by-id/usb-zigbee' },
+      title: 'Zigbee',
+      uniqueKey: 'zigbee-1',
+    });
+
+    const dataDir = store.ensureInstanceDataDir('hin_zig1');
+    expect(dataDir).toBe(join(stateDir, 'instances', 'hin_zig1'));
+    expect(statSync(dataDir).mode & 0o777).toBe(0o700);
+
+    writeFileSync(join(dataDir, 'database.db'), 'zigbee-network-db-v1');
+    store.exportBackup(backupDir);
+
+    const backedUpFile = join(backupDir, 'instances', 'hin_zig1', 'database.db');
+    expect(existsSync(backedUpFile)).toBe(true);
+    expect(readFileSync(backedUpFile, 'utf8')).toBe('zigbee-network-db-v1');
+    const manifest = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as {
+      instanceDataDirs: string[];
+    };
+    expect(manifest.instanceDataDirs).toEqual(['hin_zig1']);
+
+    // Removing the instance deletes its dataDir, and a fresh export drops the stale backup copy.
+    expect(store.removeInstance('hin_zig1')).toBe(true);
+    expect(existsSync(dataDir)).toBe(false);
+    store.exportBackup(backupDir);
+    expect(existsSync(join(backupDir, 'instances'))).toBe(false);
+    store.close();
   });
 });

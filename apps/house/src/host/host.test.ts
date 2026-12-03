@@ -1,5 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -887,5 +895,155 @@ describe('HouseHost and HouseSocketServer', () => {
     // Once removed, a fresh Matter instance can be set up again.
     const third = await host2.beginSetup({ integration: 'matter', found: null, host: 'fabric-3' });
     expect(third.kind).toBe('done');
+  });
+
+  it('gives network.serial integrations serialDevices, serialBridge, and a 0700 dataDir kept in backup and removed with the instance', async () => {
+    const dir = makeTempDir();
+    const stateDir = join(dir, 'state');
+    const backupDir = join(dir, 'backup');
+    const key = randomBytes(32);
+
+    const seenStartDataDirs: (string | undefined)[] = [];
+    const seenRemoveDataDirs: (string | undefined)[] = [];
+    let nonSerialHadSerialHelpers = false;
+    let bridgePortUsed = 0;
+
+    const zigbeeDef = defineIntegration({
+      id: 'zigbee',
+      configVersion: 1,
+      sharing: 'takeover',
+      network: { homePorts: [], serial: true },
+      configSchema: z.object({ port: z.string() }),
+      async discover(ctx) {
+        const sticks = (await ctx.serialDevices?.()) ?? [];
+        return sticks.map((s) => ({
+          integration: 'zigbee',
+          key: s.path,
+          name: s.product ?? 'Zigbee stick',
+          model: s.product,
+          host: null,
+          port: null,
+          alreadySetUp: false,
+        }));
+      },
+      async beginSetup(ctx, from) {
+        expect(typeof ctx.serialDevices).toBe('function');
+        expect(typeof ctx.serialBridge).toBe('function');
+        expect(ctx.dataDir).toBeTruthy();
+        if (ctx.dataDir) {
+          writeFileSync(join(ctx.dataDir, 'coordinator_backup.json'), '{"panId":1234}');
+        }
+        return {
+          kind: 'done',
+          config: { port: from.host ?? '/dev/serial/by-id/usb-fake-zigbee' },
+          title: 'Zigbee',
+          uniqueKey: 'zigbee-stick-1',
+        };
+      },
+      async continueSetup() {
+        return { kind: 'error', errorCode: 'failed', detail: null, step: null, state: null };
+      },
+      async start(ctx, config, events) {
+        seenStartDataDirs.push(ctx.dataDir);
+        const bridge = await ctx.serialBridge?.(config.port, { baudRate: 115200 });
+        bridgePortUsed = bridge?.port ?? 0;
+        events.health(true);
+        return {
+          devices: () => [],
+          stateOf: () => null,
+          act: async () => ({ outcome: 'done', errorCode: null, detail: null }),
+          stop: async () => {
+            await bridge?.close();
+          },
+        };
+      },
+      async remove(ctx) {
+        seenRemoveDataDirs.push(ctx.dataDir);
+      },
+      textKeys: [],
+    });
+
+    const hueDef = defineIntegration({
+      id: 'hue',
+      configVersion: 1,
+      sharing: 'shared',
+      network: { homePorts: [443] },
+      configSchema: z.object({ host: z.string() }),
+      async beginSetup() {
+        return {
+          kind: 'done',
+          config: { host: '192.0.2.10' },
+          title: 'Hue',
+          uniqueKey: 'hue-non-serial',
+        };
+      },
+      async continueSetup() {
+        return { kind: 'error', errorCode: 'failed', detail: null, step: null, state: null };
+      },
+      async start(ctx, _config, events) {
+        if (ctx.serialDevices || ctx.serialBridge || ctx.dataDir) {
+          nonSerialHadSerialHelpers = true;
+        }
+        events.health(true);
+        return {
+          devices: () => [],
+          stateOf: () => null,
+          act: async () => ({ outcome: 'done', errorCode: null, detail: null }),
+          stop: async () => undefined,
+        };
+      },
+      textKeys: [],
+    });
+
+    const { PassThrough } = await import('node:stream');
+    const store = new HouseStore({ stateDir, sealingKey: key });
+    const host = new HouseHost({
+      store,
+      integrations: [zigbeeDef, hueDef],
+      backupDir,
+      serial: {
+        list: { byIdDir: join(dir, 'empty-by-id') },
+        bridge: {
+          configureTty: async () => undefined,
+          openDevice: () => {
+            const pt = new PassThrough();
+            return { readable: pt, writable: pt, close: () => pt.destroy() };
+          },
+        },
+      },
+      createContext: () => fakeContext(),
+    });
+    await host.start();
+    cleanups.push(async () => {
+      await host.stop();
+      store.close();
+    });
+
+    // Non-serial integration gets neither serial helpers nor a dataDir.
+    const hueTurn = await host.beginSetup({ integration: 'hue', found: null, host: null });
+    expect(hueTurn.kind).toBe('done');
+    expect(nonSerialHadSerialHelpers).toBe(false);
+
+    // Serial integration gets a 0700 dataDir carrying files staged during setup, plus serialBridge.
+    const zigTurn = await host.beginSetup({ integration: 'zigbee', found: null, host: null });
+    expect(zigTurn.kind).toBe('done');
+    const zigId = (zigTurn as { kind: 'done'; instanceId: string }).instanceId;
+
+    const expectedDir = join(stateDir, 'instances', zigId);
+    expect(seenStartDataDirs).toEqual([expectedDir]);
+    expect(statSync(expectedDir).mode & 0o777).toBe(0o700);
+    expect(readFileSync(join(expectedDir, 'coordinator_backup.json'), 'utf8')).toBe('{"panId":1234}');
+    expect(bridgePortUsed).toBeGreaterThan(0);
+
+    // Export backup includes the instance's dataDir.
+    host.exportBackup();
+    expect(readFileSync(join(backupDir, 'instances', zigId, 'coordinator_backup.json'), 'utf8')).toBe(
+      '{"panId":1234}',
+    );
+
+    // Removal calls remove(ctx, config) with dataDir still present, then deletes dataDir.
+    await host.removeInstance(zigId);
+    expect(seenRemoveDataDirs).toEqual([expectedDir]);
+    expect(existsSync(expectedDir)).toBe(false);
   });
 });

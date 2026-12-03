@@ -2,7 +2,16 @@
 // last-heard devices and capability states (surviving restarts before hubs answer), service token hash,
 // restore pause state, and atomic `VACUUM INTO` backup exports.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -54,6 +63,7 @@ function escapeSqlString(value: string): string {
 }
 
 export class HouseStore {
+  readonly stateDir: string;
   readonly dbPath: string;
   readonly storeVersion: number;
   readonly storeFloor: number;
@@ -66,6 +76,7 @@ export class HouseStore {
 
   constructor(options: HouseStoreOptions) {
     mkdirSync(options.stateDir, { recursive: true, mode: 0o700 });
+    this.stateDir = options.stateDir;
     this.dbPath = join(options.stateDir, 'house.db');
     this.#sealingKey = Buffer.from(options.sealingKey);
     this.#now = options.now ?? (() => Date.now());
@@ -313,7 +324,34 @@ export class HouseStore {
 
   removeInstance(id: string): boolean {
     const res = this.#db.prepare('DELETE FROM instances WHERE id = ?').run(id);
+    this.removeInstanceDataDir(id);
     return Number(res.changes) > 0;
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Per-instance private data directory (`$WHOMBAT_HOUSE_STATE/instances/<instanceId>/`, mode 0700)
+  // -------------------------------------------------------------------------------------------------------------
+
+  instanceDataDir(instanceId: string): string {
+    if (!instanceId || !/^[A-Za-z0-9_-]+$/.test(instanceId)) {
+      throw new Error(`Invalid instance id for dataDir: "${instanceId}".`);
+    }
+    return join(this.stateDir, 'instances', instanceId);
+  }
+
+  ensureInstanceDataDir(instanceId: string): string {
+    const root = join(this.stateDir, 'instances');
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    chmodSync(root, 0o700);
+    const dir = this.instanceDataDir(instanceId);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(dir, 0o700);
+    return dir;
+  }
+
+  removeInstanceDataDir(instanceId: string): void {
+    if (!instanceId || !/^[A-Za-z0-9_-]+$/.test(instanceId)) return;
+    rmSync(join(this.stateDir, 'instances', instanceId), { recursive: true, force: true });
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -568,9 +606,11 @@ export class HouseStore {
     const tmpDb = join(backupDir, `.house.db.tmp-${suffix}`);
     const tmpKey = join(backupDir, `.house.key.tmp-${suffix}`);
     const tmpManifest = join(backupDir, `.manifest.json.tmp-${suffix}`);
+    const tmpInstances = join(backupDir, `.instances.tmp-${suffix}`);
     const finalDb = join(backupDir, 'house.db');
     const finalKey = join(backupDir, 'house.key');
     const finalManifest = join(backupDir, 'manifest.json');
+    const finalInstances = join(backupDir, 'instances');
     const exportedAtMs = this.#now();
     const exportedAt = new Date(exportedAtMs).toISOString();
 
@@ -603,6 +643,21 @@ export class HouseStore {
       const dbSha256 = sha256Hex(dbBytes);
       const keySha256 = sha256Hex(this.#sealingKey);
 
+      // Copy per-instance dataDirs (`$WHOMBAT_HOUSE_STATE/instances/<id>/`) for live instances into the backup.
+      const instances = this.listInstances();
+      const exportedInstanceDirs: string[] = [];
+      for (const inst of instances) {
+        const srcDir = this.instanceDataDir(inst.id);
+        if (!existsSync(srcDir)) continue;
+        if (exportedInstanceDirs.length === 0) {
+          mkdirSync(tmpInstances, { recursive: true, mode: 0o750 });
+        }
+        const dstDir = join(tmpInstances, inst.id);
+        cpSync(srcDir, dstDir, { recursive: true });
+        chmodSync(dstDir, 0o750);
+        exportedInstanceDirs.push(inst.id);
+      }
+
       chmodSync(tmpDb, 0o640);
       writeFileSync(tmpKey, this.#sealingKey, { mode: 0o640 });
       chmodSync(tmpKey, 0o640);
@@ -612,13 +667,20 @@ export class HouseStore {
         storeVersion: this.storeVersion,
         storeFloor: this.storeFloor,
         exportedAt,
-        instanceCount: this.listInstances().length,
+        instanceCount: instances.length,
+        instanceDataDirs: exportedInstanceDirs,
         dbSha256,
         keySha256,
       };
       writeFileSync(tmpManifest, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o640 });
       chmodSync(tmpManifest, 0o640);
 
+      if (exportedInstanceDirs.length > 0) {
+        rmSync(finalInstances, { recursive: true, force: true });
+        renameSync(tmpInstances, finalInstances);
+      } else {
+        rmSync(finalInstances, { recursive: true, force: true });
+      }
       renameSync(tmpDb, finalDb);
       renameSync(tmpKey, finalKey);
       renameSync(tmpManifest, finalManifest);
@@ -638,6 +700,7 @@ export class HouseStore {
       rmSync(`${tmpDb}-journal`, { force: true });
       rmSync(tmpKey, { force: true });
       rmSync(tmpManifest, { force: true });
+      rmSync(tmpInstances, { recursive: true, force: true });
       throw err;
     }
   }

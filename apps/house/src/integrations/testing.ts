@@ -8,6 +8,7 @@ import type {
   IntegrationContext,
   MdnsService,
   NativeDevice,
+  SerialDeviceInfo,
   SsdpReply,
 } from './integration.js';
 
@@ -69,6 +70,12 @@ export interface FakeNetwork {
   ssdp?: Record<string, SsdpReply[]>;
   /** Optional per-instance persistent key-value store (defaults to an in-memory store). */
   store?: InstanceStore;
+  /** Serial devices reported by `ctx.serialDevices()` in tests. */
+  serialDevices?: SerialDeviceInfo[];
+  /** Optional fake `ctx.serialBridge()` implementation in tests. */
+  serialBridge?: IntegrationContext['serialBridge'];
+  /** Optional `ctx.dataDir` path in tests. */
+  dataDir?: string;
 }
 
 export function fakeContext(
@@ -112,6 +119,11 @@ export function fakeContext(
     signal: controller.signal,
     mdns: async (type) => network.mdns?.[type] ?? [],
     ssdp: async (st) => network.ssdp?.[st] ?? [],
+    ...(network.serialDevices !== undefined
+      ? { serialDevices: async () => network.serialDevices ?? [] }
+      : {}),
+    ...(network.serialBridge !== undefined ? { serialBridge: network.serialBridge } : {}),
+    ...(network.dataDir !== undefined ? { dataDir: network.dataDir } : {}),
     store: network.store ?? createMemoryStore(),
     advance(ms) {
       const until = now + ms;
