@@ -1052,6 +1052,16 @@ const TABLE = {
   'house.inventory.token': NEVER,
   'house.inventory.decide': RECEIPT,
   'house.inventory.related': READ,
+
+  // Home Assistant automation migration (provisional minor 55): reads are safe; refresh, import and enable/disable
+  // use receipts; switching off Home Assistant's automation and removing an imported item are never resent.
+  'house.haAutomations.read': READ,
+  'house.haAutomations.detail': READ,
+  'house.haAutomations.refresh': RECEIPT,
+  'house.haAutomations.import': RECEIPT,
+  'house.haAutomations.setEnabled': RECEIPT,
+  'house.haAutomations.switchOffHa': DESTRUCTIVE_NEVER,
+  'house.haAutomations.remove': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

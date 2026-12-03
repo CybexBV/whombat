@@ -32,4 +32,11 @@ export const HOUSE_SETTINGS = {
   'house.inventory.token': NONE,
   'house.inventory.decide': NONE,
   'house.inventory.related': NONE,
+  'house.haAutomations.read': NONE,
+  'house.haAutomations.detail': NONE,
+  'house.haAutomations.refresh': NONE,
+  'house.haAutomations.import': NONE,
+  'house.haAutomations.setEnabled': NONE,
+  'house.haAutomations.switchOffHa': NONE,
+  'house.haAutomations.remove': NONE,
 } as const satisfies Record<HouseApiOpName | 'house.watch', AssistantSetting>;

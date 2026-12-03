@@ -4,7 +4,13 @@ import { HouseWatchInput, HouseWatchOutput } from './house.js';
 import { UploadTarget } from './messages.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { HOUSE_INVENTORY_MINOR, HOUSE_MINOR, HOUSE_NATIVE_MINOR, SESSION_PROTOCOL } from './version.js';
+import {
+  HOUSE_HA_AUTOMATIONS_MINOR,
+  HOUSE_INVENTORY_MINOR,
+  HOUSE_MINOR,
+  HOUSE_NATIVE_MINOR,
+  SESSION_PROTOCOL,
+} from './version.js';
 
 const HOUSE_API_OPS = [
   'house.status',
@@ -38,6 +44,16 @@ const HOUSE_INVENTORY_API_OPS = [
   'house.inventory.token',
   'house.inventory.decide',
   'house.inventory.related',
+] as const;
+
+const HOUSE_HA_AUTOMATIONS_API_OPS = [
+  'house.haAutomations.read',
+  'house.haAutomations.detail',
+  'house.haAutomations.refresh',
+  'house.haAutomations.import',
+  'house.haAutomations.setEnabled',
+  'house.haAutomations.switchOffHa',
+  'house.haAutomations.remove',
 ] as const;
 
 describe('Whombat House protocol surface (minor 42)', () => {
@@ -76,7 +92,13 @@ describe('Whombat House protocol surface (minor 42)', () => {
 
   it('excludes all House ops from the assistant settings tools and from member allowlist in step 1a', () => {
     const allowlist = createOperationAllowlist();
-    for (const op of [...HOUSE_API_OPS, ...HOUSE_NATIVE_API_OPS, ...HOUSE_INVENTORY_API_OPS, 'house.watch']) {
+    for (const op of [
+      ...HOUSE_API_OPS,
+      ...HOUSE_NATIVE_API_OPS,
+      ...HOUSE_INVENTORY_API_OPS,
+      ...HOUSE_HA_AUTOMATIONS_API_OPS,
+      'house.watch',
+    ]) {
       expect(assistantSetting(op), op).toEqual({ access: 'none' });
       // Members do not receive House ops yet in step 1a, and never receive the inventory.
       expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
@@ -136,5 +158,31 @@ describe('Whombat House protocol surface (minor 42)', () => {
     expect(OPERATION_SAFETY['house.inventory.related']).toEqual({ destructive: false, retry: 'safe' });
     expect(OPERATION_SAFETY['house.inventory.refresh']).toEqual({ destructive: false, retry: 'receipt' });
     expect(OPERATION_SAFETY['house.inventory.decide']).toEqual({ destructive: false, retry: 'receipt' });
+  });
+
+  it('registers all seven HA automation migration ops at provisional minor 55 with safe retry rules', () => {
+    expect(HOUSE_HA_AUTOMATIONS_MINOR).toBe(55);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_HA_AUTOMATIONS_MINOR);
+
+    for (const op of HOUSE_HA_AUTOMATIONS_API_OPS) {
+      expect(API_OPERATIONS.has(op), op).toBe(true);
+    }
+
+    expect(OPERATION_SAFETY['house.haAutomations.read']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.haAutomations.detail']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.haAutomations.refresh']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['house.haAutomations.import']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['house.haAutomations.setEnabled']).toEqual({
+      destructive: false,
+      retry: 'receipt',
+    });
+    expect(OPERATION_SAFETY['house.haAutomations.switchOffHa']).toEqual({
+      destructive: true,
+      retry: 'never',
+    });
+    expect(OPERATION_SAFETY['house.haAutomations.remove']).toEqual({ destructive: true, retry: 'never' });
+    expect(resendAfterNotFound('house.haAutomations.switchOffHa')).toBe(false);
+    expect(resendAfterNotFound('house.haAutomations.remove')).toBe(false);
+    expect(resendAfterNotFound('house.haAutomations.import')).toBe(true);
   });
 });

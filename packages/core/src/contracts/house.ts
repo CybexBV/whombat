@@ -40,6 +40,15 @@ import {
   HouseTileRef,
 } from '../domain/house.js';
 import {
+  HouseHaAutomationDetailResponse,
+  HouseHaAutomationsReadResponse,
+  HouseHaImportRecord,
+  HouseHaItemKind,
+  HouseHaKindFilter,
+  HouseHaProposalSummaryCounts,
+  HouseHaStatusFilter,
+} from '../domain/house-ha-automations.js';
+import {
   HouseInventoryDecision,
   HouseInventoryItemKey,
   HouseInventoryItemKind,
@@ -60,6 +69,10 @@ import {
   HouseSetupTurn,
   HouseTextKey,
 } from '../domain/house-native.js';
+import {
+  HOUSE_HA_PROPOSAL_PAGE_DEFAULT,
+  HOUSE_HA_PROPOSAL_PAGE_MAX,
+} from '../house/ha-automations/proposal.js';
 import { HOUSE_INVENTORY_PAGE_DEFAULT, HOUSE_INVENTORY_PAGE_MAX } from '../house/inventory.js';
 import { HouseServiceId } from '../house/service-contract.js';
 import {
@@ -117,6 +130,13 @@ export const HOUSE_ERROR_CODES = [
   'admin_token_rejected',
   'admin_token_not_admin',
   'invalid_target',
+  'has_house_automations',
+  'not_movable',
+  'missing_dependency',
+  'already_imported',
+  'import_not_found',
+  'ha_read_only',
+  'ha_access_denied',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
@@ -456,6 +476,114 @@ export const HouseInventoryDecideResponse = z.object({
 });
 export type HouseInventoryDecideResponse = z.infer<typeof HouseInventoryDecideResponse>;
 
+// ---------------------------------------------------------------------------------------------------------------
+// Home Assistant automation migration (provisional session minor 55)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseHaWhombatId = z
+  .string()
+  .regex(/^(aut|hsq|hhp|hsc)_[A-Za-z0-9_-]{1,64}$/, 'expected aut_, hsq_, hhp_ or hsc_ id');
+export type HouseHaWhombatId = z.infer<typeof HouseHaWhombatId>;
+
+export const HouseHaAutomationsRefreshBody = z.object({
+  sourceId: HouseSourceId.optional(),
+});
+export type HouseHaAutomationsRefreshBody = z.infer<typeof HouseHaAutomationsRefreshBody>;
+
+export const HouseHaAutomationsRefreshResponse = z.object({
+  sourceId: HouseSourceId,
+  readAt: Timestamp,
+  haVersion: z.string().max(64).nullable(),
+  readWithAdminToken: z.boolean(),
+  hasAdminToken: z.boolean(),
+  adminTokenExpiresAt: Timestamp.nullable(),
+  haWritable: z.boolean(),
+  missingParts: z.array(HouseInventoryMissingPart),
+  counts: HouseHaProposalSummaryCounts,
+});
+export type HouseHaAutomationsRefreshResponse = z.infer<typeof HouseHaAutomationsRefreshResponse>;
+
+export const HouseHaImportItemRef = z.object({
+  kind: HouseHaItemKind,
+  haEntityId: z.string().trim().min(1).max(256),
+});
+export type HouseHaImportItemRef = z.infer<typeof HouseHaImportItemRef>;
+
+export const HouseHaAutomationsImportBody = z.object({
+  sourceId: HouseSourceId.optional(),
+  items: z.array(HouseHaImportItemRef).min(1).max(50),
+  /** Also bring over any movable helpers, scenes or scripts these items depend on. */
+  includeDependencies: z.boolean().default(true),
+});
+export type HouseHaAutomationsImportBody = z.infer<typeof HouseHaAutomationsImportBody>;
+
+export const HouseHaAutomationsImportResponse = z.object({
+  sourceId: HouseSourceId,
+  imported: z.array(HouseHaImportRecord),
+  skipped: z
+    .array(
+      z.object({
+        kind: HouseHaItemKind,
+        haEntityId: z.string().min(1).max(256),
+        reason: z.enum(['already_imported']),
+      }),
+    )
+    .default([]),
+  counts: HouseHaProposalSummaryCounts,
+});
+export type HouseHaAutomationsImportResponse = z.infer<typeof HouseHaAutomationsImportResponse>;
+
+export const HouseHaAutomationSetEnabledBody = z.object({
+  whombatId: HouseHaWhombatId,
+  enabled: z.boolean(),
+  revision: z.number().int().min(1).optional(),
+});
+export type HouseHaAutomationSetEnabledBody = z.infer<typeof HouseHaAutomationSetEnabledBody>;
+
+export const HouseHaAutomationSetEnabledResponse = z.object({
+  record: HouseHaImportRecord,
+  bothOn: z.boolean(),
+  offerSwitchOffHa: z.boolean(),
+  haWritable: z.boolean(),
+  replacementEventEmitted: z.boolean(),
+});
+export type HouseHaAutomationSetEnabledResponse = z.infer<typeof HouseHaAutomationSetEnabledResponse>;
+
+export const HouseHaSwitchOffOutcome = z.enum([
+  'switched_off',
+  'already_off',
+  'manual_confirmed',
+  'ha_read_only',
+  'ha_access_denied',
+  'ha_unreachable',
+]);
+export type HouseHaSwitchOffOutcome = z.infer<typeof HouseHaSwitchOffOutcome>;
+
+export const HouseHaAutomationSwitchOffHaBody = z.object({
+  whombatId: HouseHaWhombatId,
+  /** Owner confirms they switched the Home Assistant automation off directly in Home Assistant. */
+  confirmManual: z.boolean().default(false),
+});
+export type HouseHaAutomationSwitchOffHaBody = z.infer<typeof HouseHaAutomationSwitchOffHaBody>;
+
+export const HouseHaAutomationSwitchOffHaResponse = z.object({
+  record: HouseHaImportRecord,
+  outcome: HouseHaSwitchOffOutcome,
+  bothOn: z.boolean(),
+});
+export type HouseHaAutomationSwitchOffHaResponse = z.infer<typeof HouseHaAutomationSwitchOffHaResponse>;
+
+export const HouseHaAutomationRemoveBody = z.object({
+  whombatId: HouseHaWhombatId,
+});
+export type HouseHaAutomationRemoveBody = z.infer<typeof HouseHaAutomationRemoveBody>;
+
+export const HouseHaAutomationRemoveResponse = z.object({
+  removed: z.literal(true),
+  whombatId: HouseHaWhombatId,
+});
+export type HouseHaAutomationRemoveResponse = z.infer<typeof HouseHaAutomationRemoveResponse>;
+
 export const houseEndpoints = {
   status: endpoint({
     id: 'house.status',
@@ -741,6 +869,90 @@ export const houseEndpoints = {
       entityId: z.string().trim().min(1).max(256).optional(),
     }),
     response: HouseInventoryRelatedResponse,
+  }),
+
+  'haAutomations.read': endpoint({
+    id: 'house.haAutomations.read',
+    method: 'GET',
+    path: '/burrows/:burrow/house/ha-automations',
+    summary: 'Paged Home Assistant automation, script, scene and helper migration proposal (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      sourceId: HouseSourceId.optional(),
+      kind: HouseHaKindFilter.default('all'),
+      status: HouseHaStatusFilter.default('all'),
+      q: z.string().trim().max(80).optional(),
+      cursor: Cursor.optional(),
+      limit: limitQuery(HOUSE_HA_PROPOSAL_PAGE_DEFAULT, HOUSE_HA_PROPOSAL_PAGE_MAX),
+    }),
+    response: HouseHaAutomationsReadResponse,
+  }),
+
+  'haAutomations.detail': endpoint({
+    id: 'house.haAutomations.detail',
+    method: 'GET',
+    path: '/burrows/:burrow/house/ha-automations/detail',
+    summary: 'Full translation, changes, reasons and import state for one Home Assistant item (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      sourceId: HouseSourceId.optional(),
+      kind: HouseHaItemKind,
+      haEntityId: z.string().trim().min(1).max(256),
+    }),
+    response: HouseHaAutomationDetailResponse,
+  }),
+
+  'haAutomations.refresh': endpoint({
+    id: 'house.haAutomations.refresh',
+    method: 'POST',
+    path: '/burrows/:burrow/house/ha-automations/refresh',
+    summary: 'Read Home Assistant automation, script, scene and helper configs again (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseHaAutomationsRefreshBody,
+    response: HouseHaAutomationsRefreshResponse,
+  }),
+
+  'haAutomations.import': endpoint({
+    id: 'house.haAutomations.import',
+    method: 'POST',
+    path: '/burrows/:burrow/house/ha-automations/import',
+    summary:
+      'Bring chosen Home Assistant automations, scripts, scenes and helpers into Whombat (off until turned on)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseHaAutomationsImportBody,
+    response: HouseHaAutomationsImportResponse,
+  }),
+
+  'haAutomations.setEnabled': endpoint({
+    id: 'house.haAutomations.setEnabled',
+    method: 'POST',
+    path: '/burrows/:burrow/house/ha-automations/enabled',
+    summary:
+      'Turn an imported Whombat house automation on or off; turning on offers to switch off Home Assistant',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseHaAutomationSetEnabledBody,
+    response: HouseHaAutomationSetEnabledResponse,
+  }),
+
+  'haAutomations.switchOffHa': endpoint({
+    id: 'house.haAutomations.switchOffHa',
+    method: 'POST',
+    path: '/burrows/:burrow/house/ha-automations/switch-off-ha',
+    summary:
+      'Switch off the original automation in Home Assistant or confirm it was switched off manually (never resent)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseHaAutomationSwitchOffHaBody,
+    response: HouseHaAutomationSwitchOffHaResponse,
+  }),
+
+  'haAutomations.remove': endpoint({
+    id: 'house.haAutomations.remove',
+    method: 'POST',
+    path: '/burrows/:burrow/house/ha-automations/remove',
+    summary: 'Remove a brought-over Whombat house automation, sequence, helper or scene (never resent)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseHaAutomationRemoveBody,
+    response: HouseHaAutomationRemoveResponse,
   }),
 } as const;
 

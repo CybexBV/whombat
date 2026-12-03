@@ -438,6 +438,7 @@ export const HouseHaSourceInfo = z.object({
   sourceId: HouseSourceId,
   name: z.string().min(1).max(120),
   connectionId: ConnectionId.nullable(),
+  haWritable: z.boolean(),
   readAt: Timestamp.nullable(),
   hasAdminToken: z.boolean(),
   adminTokenExpiresAt: Timestamp.nullable(),
@@ -465,6 +466,7 @@ export type HouseHaAutomationsReadResponse = z.infer<typeof HouseHaAutomationsRe
 export const HouseHaAutomationDetailResponse = z.object({
   houseId: HouseId,
   sourceId: HouseSourceId,
+  haWritable: z.boolean(),
   readAt: Timestamp.nullable(),
   readWithAdminToken: z.boolean(),
   hasAdminToken: z.boolean(),

@@ -582,6 +582,13 @@
       "when": 1796331611451,
       "tag": "0082_house_inventory",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796340000000,
+      "tag": "0091_house_ha_automations",
+      "breakpoints": true
     }
   ]
 }
