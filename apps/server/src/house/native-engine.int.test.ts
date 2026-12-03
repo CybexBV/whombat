@@ -104,6 +104,7 @@ class FakeHouseSocketServer {
   helloCount = 0;
   lastQuarantined: boolean | null = null;
   lastLocalAddress: string | null = null;
+  lastExportCheckpointId: string | null = null;
   exportCount = 0;
   exportDelayMs = 0;
   acts: RecordedAct[] = [];
@@ -540,11 +541,15 @@ class FakeHouseSocketServer {
       case 'export': {
         if (this.exportDelayMs > 0) await new Promise((r) => setTimeout(r, this.exportDelayMs));
         this.exportCount += 1;
+        this.lastExportCheckpointId = req.params.checkpointId ?? null;
+        const nowIso = new Date().toISOString();
         this.sendOk(socket, req.id, {
           path: '/tmp/fake-backup',
           storeVersion: 1,
           storeFloor: 1,
-          exportedAt: new Date().toISOString(),
+          writtenAt: nowIso,
+          exportedAt: nowIso,
+          checkpointId: this.lastExportCheckpointId,
           dbSha256: 'a'.repeat(64),
           keySha256: 'b'.repeat(64),
         });
@@ -1046,6 +1051,7 @@ describe('Whombat House native engine & session ops', () => {
       }
       expect(drainBody).toMatchObject({ safe: true });
       expect(fakeHouse.exportCount).toBe(beforeExports + 1);
+      expect(fakeHouse.lastExportCheckpointId).toBe('bkp-req-1');
 
       // Repeating drain with the same requestId is idempotent (does not export twice).
       await requestUnixHttp({
@@ -1225,6 +1231,28 @@ describe('Whombat House native engine & session ops', () => {
       expect(drainRes.status).toBe(200);
       expect(existsSync(join(backup1, 'house.db'))).toBe(true);
       expect(existsSync(join(backup1, 'house.key'))).toBe(true);
+      expect(existsSync(join(backup1, 'manifest.json'))).toBe(true);
+      const exportedManifest = JSON.parse(readFileSync(join(backup1, 'manifest.json'), 'utf8')) as {
+        format: string;
+        storeVersion: number;
+        dbSha256: string;
+        keySha256: string;
+        writtenAt: string;
+        checkpointId: string | null;
+      };
+      expect(exportedManifest.format).toBe('whombat.house-backup/1');
+      expect(exportedManifest.checkpointId).toBe('real-bkp-1');
+      expect(exportedManifest.dbSha256).toBe(
+        createHash('sha256')
+          .update(readFileSync(join(backup1, 'house.db')))
+          .digest('hex'),
+      );
+      expect(exportedManifest.keySha256).toBe(
+        createHash('sha256')
+          .update(readFileSync(join(backup1, 'house.key')))
+          .digest('hex'),
+      );
+      expect(Number.isNaN(Date.parse(exportedManifest.writtenAt))).toBe(false);
 
       await requestUnixHttp({
         socketPath: adminSocketPath,

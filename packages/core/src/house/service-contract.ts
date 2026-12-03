@@ -274,14 +274,23 @@ export const HouseServiceStillResult = z.object({
 });
 export type HouseServiceStillResult = z.infer<typeof HouseServiceStillResult>;
 
-export const HouseServiceExportParams = z.object({});
+export const HouseServiceExportParams = z.object({
+  checkpointId: z.string().min(1).max(128).nullable().optional(),
+});
 export const HouseServiceExportResult = z.object({
   path: z.string().min(1),
   storeVersion: z.number().int().min(1),
   storeFloor: z.number().int().min(1),
+  writtenAt: Timestamp,
   exportedAt: Timestamp,
+  checkpointId: z.string().min(1).max(128).nullable(),
   dbSha256: z.string().regex(/^[0-9a-f]{64}$/),
   keySha256: z.string().regex(/^[0-9a-f]{64}$/),
+  dataSha256: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable()
+    .optional(),
 });
 export type HouseServiceExportResult = z.infer<typeof HouseServiceExportResult>;
 

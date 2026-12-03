@@ -35,6 +35,7 @@ import { createHouseFetch } from '../net/fetch.js';
 import { detectLocalIpv4 } from '../net/interfaces.js';
 import { MdnsResponder } from '../net/mdns.js';
 import {
+  DEFAULT_SERIAL_BRIDGE_PORTS,
   type ListSerialDevicesOptions,
   listSerialDevices,
   openSerialBridge,
@@ -76,6 +77,7 @@ export interface HouseHostOptions {
   integrations: readonly AnyIntegration[];
   backupDir: string | null;
   listenPorts?: { first: number; last: number } | null;
+  bridgePorts?: { first: number; last: number } | null;
   localAddress?: string | null;
   initialPaused?: boolean;
   now?: () => number;
@@ -135,6 +137,8 @@ export class HouseHost {
   readonly #pushListeners = new Set<PushListener>();
   readonly #backupDir: string | null;
   readonly #listenPorts: { first: number; last: number } | null;
+  readonly #bridgePorts: { first: number; last: number };
+  readonly #bridgePortsInUse = new Set<number>();
   readonly #now: () => number;
   readonly #log: HouseLogger;
   readonly #createContext?: (signal: AbortSignal, scope: string) => IntegrationContext;
@@ -162,6 +166,7 @@ export class HouseHost {
       options.listenPorts && options.listenPorts.last > options.listenPorts.first
         ? { first: options.listenPorts.first + 1, last: options.listenPorts.last }
         : null;
+    this.#bridgePorts = options.bridgePorts ?? DEFAULT_SERIAL_BRIDGE_PORTS;
     this.#localAddress =
       options.localAddress !== undefined ? options.localAddress?.trim() || null : detectLocalIpv4();
     this.#now = options.now ?? (() => Date.now());
@@ -289,7 +294,11 @@ export class HouseHost {
     const serialDevices = opts.serial ? () => listSerialDevices(this.#serialOptions?.list) : undefined;
     const serialBridge = opts.serial
       ? (path: string, options: { baudRate: number; flowControl?: boolean }) =>
-          openSerialBridge(path, options, signal, this.#serialOptions?.bridge)
+          openSerialBridge(path, options, signal, {
+            ...this.#serialOptions?.bridge,
+            portRange: this.#serialOptions?.bridge?.portRange ?? this.#bridgePorts,
+            reservedPorts: this.#serialOptions?.bridge?.reservedPorts ?? this.#bridgePortsInUse,
+          })
       : undefined;
     const dataDir = opts.dataDir;
     if (this.#createContext) {
@@ -1136,9 +1145,9 @@ export class HouseHost {
     }
     if (stagingDataDir && existsSync(stagingDataDir)) {
       if (readdirSync(stagingDataDir).length > 0) {
-        const instancesRoot = join(this.store.stateDir, 'instances');
-        mkdirSync(instancesRoot, { recursive: true, mode: 0o700 });
-        chmodSync(instancesRoot, 0o700);
+        const dataRoot = this.store.instanceDataRoot();
+        mkdirSync(dataRoot, { recursive: true, mode: 0o700 });
+        chmodSync(dataRoot, 0o700);
         const targetDir = this.store.instanceDataDir(stored.id);
         renameSync(stagingDataDir, targetDir);
         chmodSync(targetDir, 0o700);
@@ -1387,12 +1396,12 @@ export class HouseHost {
     };
   }
 
-  exportBackup(): HouseServiceExportResult {
+  exportBackup(checkpointId: string | null = null): HouseServiceExportResult {
     if (!this.#backupDir) {
       throw new HouseHostError('export_failed', 'WHOMBAT_HOUSE_BACKUP is not configured.');
     }
     try {
-      return this.store.exportBackup(this.#backupDir);
+      return this.store.exportBackup(this.#backupDir, checkpointId);
     } catch (err) {
       throw new HouseHostError(
         'export_failed',
