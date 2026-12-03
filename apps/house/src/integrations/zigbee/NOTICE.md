@@ -24,9 +24,9 @@
   Color Control, Window Covering (including 0 = open / 100 = closed lift and tilt percentage convention), Thermostat,
   Door Lock, IAS Zone, Electrical Measurement, Metering, and Green Power CCM* encryption.
 - **Coordinator serial wire protocols** used in TCP probes and recorded-frame loopback tests:
-  - Texas Instruments Z-Stack Monitor and Test (ZNP) API & UNPI framing (`SYS:ping`, `SYS:osalNvRead`, `SYS:osalNvLength`)
-  - Silicon Labs ASH v2 (`RST`/`RSTACK`, CRC-16/CCITT-FALSE, LFSR randomisation) and EZSP `VERSION` framing
-  - dresden elektronik deCONZ Serial Protocol (SLIP framing, 2’s-complement checksum, `VERSION` `0x0D`, `DEVICE_STATE` `0x07`)
+  - Texas Instruments Z-Stack Monitor and Test (ZNP) API & UNPI framing (`SYS:ping`, `SYS:osalNvRead`)
+  - Silicon Labs ASH v2 (`RST`/`RSTACK`, CRC-16/CCITT-FALSE, LFSR randomisation) and EZSP framing (`version`, `networkInit`, `stackStatusHandler`, `getNetworkParameters`)
+  - dresden elektronik deCONZ Serial Protocol (SLIP framing, 2’s-complement checksum, `VERSION` `0x0D`, `READ_PARAMETER` `0x0A`)
 - **Coordinator USB and mDNS documentation**:
   - SMLIGHT SLZB-06 / SLZB-06M / SLZB-06P7 / SLZB-06P10 / SLZB-07 (`_slzb-06._tcp`, port `6638`, `radio_type` TXT)
   - Nabu Casa Home Assistant SkyConnect / Connect ZBT-1 / Connect ZBT-2 USB VID/PID and baud/flow-control defaults

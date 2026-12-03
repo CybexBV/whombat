@@ -251,10 +251,18 @@ export interface ZigbeeController {
 
 export type ZigbeeExistingNetworkStatus = 'present' | 'none' | 'unknown';
 
+/** The network a stick holds, as Whombat stores it (extended PAN ID big-endian, like zigpy's backups). */
+export interface ZigbeeStickNetwork {
+  panId: number;
+  extendedPanId: string;
+}
+
 export interface ZigbeeProbeResult {
   reachable: true;
   detectedAdapter?: ZigbeeAdapterKind;
   existingNetwork: ZigbeeExistingNetworkStatus;
+  /** Which network, when the stick holds one and told us its ids. */
+  network?: ZigbeeStickNetwork;
 }
 
 export interface ZigbeeRuntimeDeps {

@@ -1,9 +1,16 @@
 // TCP coordinator reachability probes and wire framing for TI Z-Stack (ZNP UNPI), Silicon Labs EmberZNet
-// (ASH v2 + EZSP VERSION), and dresden elektronik deCONZ (SLIP VERSION + DEVICE_STATE).
-// Every adapter requires a valid protocol reply (never succeeding on bare TCP connect), and non-destructively
-// checks whether the stick already holds a configured Zigbee network where the protocol supports reading it.
+// (ASH v2 + EZSP), and dresden elektronik deCONZ (SLIP).
+// Every adapter requires a valid protocol reply (never succeeding on bare TCP connect), and then reads whether the
+// stick already holds a Zigbee network, and which one, the way herdsman itself reads it at start: Z-Stack's
+// `hasConfigured` and NIB, Ember's `networkInit` + `getNetworkParameters`, deCONZ's stored extended PAN ID and key.
 import { Socket } from 'node:net';
-import type { ZigbeeAdapterKind, ZigbeeExistingNetworkStatus, ZigbeeProbeResult } from './types.js';
+import { nib as zStackNib } from 'zigbee-herdsman/dist/adapter/z-stack/structs/entries/nib.js';
+import type {
+  ZigbeeAdapterKind,
+  ZigbeeExistingNetworkStatus,
+  ZigbeeProbeResult,
+  ZigbeeStickNetwork,
+} from './types.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // TI Z-Stack ZNP UNPI framing
@@ -15,7 +22,6 @@ const ZNP_TYPE_SRSP = 0x03;
 const ZNP_SUBSYS_SYS = 0x01;
 const ZNP_CMD_SYS_PING = 0x01;
 const ZNP_CMD_SYS_OSAL_NV_READ = 0x08;
-const ZNP_CMD_SYS_OSAL_NV_LENGTH = 0x13;
 
 export const ZNP_NV_NIB = 0x0021;
 export const ZNP_NV_HAS_CONFIGURED_ZSTACK3 = 0x0060;
@@ -62,13 +68,6 @@ export function encodeZnpOsalNvRead(nvId: number, offset = 0): Buffer {
   data.writeUInt16LE(nvId & 0xffff, 0);
   data.writeUInt8(offset & 0xff, 2);
   return encodeZnpFrame(ZNP_TYPE_SREQ, ZNP_SUBSYS_SYS, ZNP_CMD_SYS_OSAL_NV_READ, data);
-}
-
-/** Encodes a ZNP `SYS:osalNvLength` SREQ frame for a 16-bit NV item ID. */
-export function encodeZnpOsalNvLength(nvId: number): Buffer {
-  const data = Buffer.alloc(2);
-  data.writeUInt16LE(nvId & 0xffff, 0);
-  return encodeZnpFrame(ZNP_TYPE_SREQ, ZNP_SUBSYS_SYS, ZNP_CMD_SYS_OSAL_NV_LENGTH, data);
 }
 
 /** Parses the first complete valid ZNP UNPI frame from a buffer, returning null if incomplete or invalid. */
@@ -125,7 +124,7 @@ export function isZnpPingResponse(buf: Uint8Array): boolean {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Silicon Labs EmberZNet ASH v2 + EZSP VERSION framing
+// Silicon Labs EmberZNet ASH v2 + EZSP framing
 // ---------------------------------------------------------------------------------------------------------------
 
 const ASH_FLAG = 0x7e;
@@ -207,6 +206,55 @@ export const ASH_RST_FRAME = encodeAshFrame(ASH_CTRL_RST, undefined, true);
 /** ASH DATA frame 0 carrying the legacy EZSP `version(4)` request (`seq=0, ctrl=0, id=0, desired=4`). */
 export const EMBER_EZSP_VERSION_FRAME = encodeAshFrame(0x00, Buffer.from([0x00, 0x00, 0x00, 0x04]));
 
+/** EZSP frame ids the probe uses (herdsman `EzspFrameID`). */
+export const EZSP_ID_VERSION = 0x0000;
+export const EZSP_ID_NETWORK_INIT = 0x0017;
+export const EZSP_ID_STACK_STATUS_HANDLER = 0x0019;
+export const EZSP_ID_GET_NETWORK_PARAMETERS = 0x0028;
+/** `EmberNetworkInitBitmask.PARENT_INFO_IN_TOKEN | END_DEVICE_REJOIN_ON_REBOOT`, as herdsman's `initTrustCenter`. */
+const EZSP_NETWORK_INIT_BITMASK = 0x0003;
+/** Frame control bits of an EZSP reply (herdsman `ezsp/consts`). */
+const EZSP_FRAME_CONTROL_RESPONSE = 0x80;
+const EZSP_FRAME_CONTROL_ASYNCH_CB = 0x10;
+/** Network-init answers: EmberStatus before EZSP 14, SLStatus from 14 (herdsman `EMBER_TO_SL_STATUS_MAP`). */
+const EMBER_STATUS_NOT_JOINED = 0x93;
+const SL_STATUS_NOT_JOINED = 0x17;
+
+/** Builds an ASH DATA control byte: frame number, retransmit flag, and the next frame number expected from the NCP. */
+export function ashDataControl(frmNum: number, ackNum: number, reTx = false): number {
+  return ((frmNum & 0x07) << 4) | (reTx ? 0x08 : 0x00) | (ackNum & 0x07);
+}
+
+/** Encodes an EZSP command in the extended frame format (EZSP 8+): `seq, fc lo, fc hi = 0x01, id lo, id hi, params`. */
+export function encodeEzspExtended(
+  seq: number,
+  frameId: number,
+  params: Uint8Array = new Uint8Array(),
+): Buffer {
+  return Buffer.concat([
+    Buffer.from([seq & 0xff, 0x00, 0x01, frameId & 0xff, (frameId >> 8) & 0xff]),
+    Buffer.from(params),
+  ]);
+}
+
+export interface DecodedEzspFrame {
+  seq: number;
+  frameControl: number;
+  frameId: number;
+  params: Buffer;
+}
+
+/** Decodes an extended-format EZSP frame (the format every frame after the first `version` uses). */
+export function decodeEzspExtended(data: Buffer): DecodedEzspFrame | null {
+  if (data.length < 5) return null;
+  return {
+    seq: data[0] ?? 0,
+    frameControl: data[1] ?? 0,
+    frameId: (data[3] ?? 0) | ((data[4] ?? 0) << 8),
+    params: data.subarray(5),
+  };
+}
+
 export interface DecodedAshFrame {
   control: number;
   data: Buffer;
@@ -256,7 +304,7 @@ function isEzspVersionResponse(frame: DecodedAshFrame): boolean {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// dresden elektronik deCONZ SLIP framing (VERSION 0x0D & DEVICE_STATE 0x07)
+// dresden elektronik deCONZ SLIP framing (VERSION 0x0D & READ_PARAMETER 0x0A)
 // ---------------------------------------------------------------------------------------------------------------
 
 const SLIP_END = 0xc0;
@@ -264,8 +312,14 @@ const SLIP_ESC = 0xdb;
 const SLIP_ESC_END = 0xdc;
 const SLIP_ESC_ESC = 0xdd;
 
-const DECONZ_CMD_DEVICE_STATE = 0x07;
 const DECONZ_CMD_VERSION = 0x0d;
+const DECONZ_CMD_READ_PARAMETER = 0x0a;
+
+/** deCONZ parameter ids the probe reads (herdsman `deconz/driver/constants` `ParamId`). */
+export const DECONZ_PARAM_NWK_PANID = 0x05;
+export const DECONZ_PARAM_NWK_EXTENDED_PANID = 0x08;
+export const DECONZ_PARAM_APS_USE_EXTENDED_PANID = 0x0b;
+export const DECONZ_PARAM_STK_NETWORK_KEY = 0x18;
 
 /** Computes the 16-bit little-endian two's-complement checksum used by deCONZ serial frames. */
 export function deconzChecksum(bytes: Uint8Array): Buffer {
@@ -339,10 +393,33 @@ export const DECONZ_VERSION_FRAME = encodeDeconzFrame(
   Buffer.from([DECONZ_CMD_VERSION, 0x01, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00]),
 );
 
-/** deCONZ `DEVICE_STATE` (`0x07`) request frame (seq=2). */
-export const DECONZ_DEVICE_STATE_FRAME = encodeDeconzFrame(
-  Buffer.from([DECONZ_CMD_DEVICE_STATE, 0x02, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00]),
-);
+/**
+ * deCONZ `READ_PARAMETER` (`0x0A`) request, laid out as herdsman's `sendReadParameterRequest`: command, sequence,
+ * reserved, frame length and payload length (16-bit LE), the parameter id, then its argument (the key index).
+ */
+export function encodeDeconzReadParameter(
+  seq: number,
+  parameterId: number,
+  arg: Uint8Array = new Uint8Array(),
+): Buffer {
+  const frameLength = 8 + arg.length;
+  const payloadLength = 1 + arg.length;
+  return encodeDeconzFrame(
+    Buffer.concat([
+      Buffer.from([
+        DECONZ_CMD_READ_PARAMETER,
+        seq & 0xff,
+        0x00,
+        frameLength & 0xff,
+        (frameLength >> 8) & 0xff,
+        payloadLength & 0xff,
+        (payloadLength >> 8) & 0xff,
+        parameterId,
+      ]),
+      Buffer.from(arg),
+    ]),
+  );
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Socket probe runner
@@ -526,11 +603,9 @@ async function probeZStackSession(session: ProbeSession, timeoutMs: number): Pro
     timeoutMs,
   );
 
-  // 2. Non-destructively read ZNP NV items (`hasConfigured` and `NIB`) to see whether the stick holds a network.
+  // 2. Read the NV items herdsman decides by (`hasConfigured`, the NIB), without writing anything.
   const nvTimeout = Math.min(600, timeoutMs);
-  let existingNetwork: ZigbeeExistingNetworkStatus = 'unknown';
-
-  const readNvByte = async (nvId: number): Promise<Buffer | null> => {
+  const readNvItem = async (nvId: number): Promise<Buffer | null> => {
     session.write(encodeZnpOsalNvRead(nvId, 0));
     const rsp = await waitForZnpFrame(
       session,
@@ -543,51 +618,59 @@ async function probeZStackSession(session: ProbeSession, timeoutMs: number): Pro
     );
     const status = rsp.data[0] ?? 1;
     const len = rsp.data[1] ?? 0;
+    // A non-zero status is the stick saying the item doesn't exist: an answer, not a failed read.
     if (status !== 0 || len === 0 || rsp.data.length < 2 + len) return null;
     return rsp.data.subarray(2, 2 + len);
   };
 
   try {
-    const cfg3 = await readNvByte(ZNP_NV_HAS_CONFIGURED_ZSTACK3);
-    if (cfg3 && cfg3[0] === ZNP_HAS_CONFIGURED_VALUE) {
-      existingNetwork = 'present';
-    } else {
-      const cfg1 = await readNvByte(ZNP_NV_HAS_CONFIGURED_ZSTACK1);
-      if (cfg1 && cfg1[0] === ZNP_HAS_CONFIGURED_VALUE) {
-        existingNetwork = 'present';
-      } else {
-        session.write(encodeZnpOsalNvLength(ZNP_NV_NIB));
-        const lenRsp = await waitForZnpFrame(
-          session,
-          rxState,
-          (f) =>
-            f.type === ZNP_TYPE_SRSP &&
-            f.subsystem === ZNP_SUBSYS_SYS &&
-            f.commandId === ZNP_CMD_SYS_OSAL_NV_LENGTH &&
-            f.data.length >= 2,
-          nvTimeout,
-        );
-        const nibLength = lenRsp.data.readUInt16LE(0);
-        if (nibLength === 0) {
-          existingNetwork = 'none';
-        } else {
-          const nibSample = await readNvByte(ZNP_NV_NIB);
-          const hasData = Boolean(nibSample?.some((b) => b !== 0x00 && b !== 0xff));
-          existingNetwork = hasData ? 'present' : 'none';
-        }
-      }
+    const cfg3 = await readNvItem(ZNP_NV_HAS_CONFIGURED_ZSTACK3);
+    const configured =
+      cfg3?.[0] === ZNP_HAS_CONFIGURED_VALUE ||
+      (await readNvItem(ZNP_NV_HAS_CONFIGURED_ZSTACK1))?.[0] === ZNP_HAS_CONFIGURED_VALUE;
+    const nibRaw = await readNvItem(ZNP_NV_NIB);
+    const nib = nibRaw ? parseZStackNib(nibRaw) : 'blank';
+    if (configured || typeof nib === 'object') {
+      return {
+        reachable: true,
+        detectedAdapter: 'zstack',
+        existingNetwork: 'present',
+        ...(typeof nib === 'object' ? { network: nib } : {}),
+      };
     }
+    // A NIB herdsman's parser doesn't know might still hold a network: don't call that empty.
+    const existingNetwork: ZigbeeExistingNetworkStatus = nib === 'unreadable' ? 'unknown' : 'none';
+    return { reachable: true, detectedAdapter: 'zstack', existingNetwork };
   } catch {
-    // NV check is best-effort once SYS:ping succeeded; treat unreadable NVRAM as unknown.
-    existingNetwork = 'unknown';
+    // The stick answered SYS:ping but not the NV reads: whether it holds a network is unknown.
+    return { reachable: true, detectedAdapter: 'zstack', existingNetwork: 'unknown' };
   }
-
-  return { reachable: true, detectedAdapter: 'zstack', existingNetwork };
 }
 
+/**
+ * Reads a Z-Stack NIB with herdsman's own parser (which knows the aligned and unaligned layouts): the network's PAN ID
+ * and extended PAN ID (big-endian), `blank` when it holds no network, `unreadable` when the layout is unknown.
+ */
+export function parseZStackNib(raw: Buffer): ZigbeeStickNetwork | 'blank' | 'unreadable' {
+  let parsed: ReturnType<typeof zStackNib>;
+  try {
+    parsed = zStackNib(raw);
+  } catch {
+    return 'unreadable';
+  }
+  const extendedPanId = Buffer.from(parsed.extendedPANID).toString('hex');
+  if (parsed.nwkPanId === 0xffff || isBlankId(extendedPanId)) return 'blank';
+  return { panId: parsed.nwkPanId, extendedPanId };
+}
+
+function isBlankId(hex: string): boolean {
+  return /^(?:0+|f+)$/i.test(hex);
+}
+
+/** Waits for an ASH frame; frames that arrived after it (a reply and a callback in one chunk) wait for the next call. */
 async function waitForAshFrame(
   session: ProbeSession,
-  state: { buf: Buffer },
+  state: { buf: Buffer; frames?: DecodedAshFrame[] },
   predicate: (frame: DecodedAshFrame) => boolean,
   timeoutMs: number,
   timeoutMsg: string,
@@ -596,8 +679,15 @@ async function waitForAshFrame(
   for (;;) {
     const { frames, rest } = decodeAshFrames(state.buf);
     state.buf = rest;
-    const match = frames.find(predicate);
-    if (match) return match;
+    const queue = [...(state.frames ?? []), ...frames];
+    state.frames = [];
+    for (let i = 0; i < queue.length; i++) {
+      const frame = queue[i] as DecodedAshFrame;
+      if (predicate(frame)) {
+        state.frames = queue.slice(i + 1);
+        return frame;
+      }
+    }
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
       throw new ZigbeeProbeError('timed_out', timeoutMsg);
@@ -608,7 +698,9 @@ async function waitForAshFrame(
 }
 
 async function probeEmberSession(session: ProbeSession, timeoutMs: number): Promise<ZigbeeProbeResult> {
-  const rxState = { buf: Buffer.alloc(0) };
+  const rxState: { buf: Buffer; frames?: DecodedAshFrame[] } = { buf: Buffer.alloc(0) };
+  const deadline = Date.now() + timeoutMs;
+  const remaining = () => Math.max(1, deadline - Date.now());
 
   // 1. ASH v2 reset handshake -> require RSTACK.
   session.write(ASH_RST_FRAME);
@@ -622,7 +714,7 @@ async function probeEmberSession(session: ProbeSession, timeoutMs: number): Prom
 
   // 2. EZSP VERSION request -> require a valid EZSP VERSION response.
   session.write(EMBER_EZSP_VERSION_FRAME);
-  await waitForAshFrame(
+  const versionFrame = await waitForAshFrame(
     session,
     rxState,
     isEzspVersionResponse,
@@ -630,7 +722,145 @@ async function probeEmberSession(session: ProbeSession, timeoutMs: number): Prom
     'Ember coordinator did not reply to EZSP version request.',
   );
 
-  return { reachable: true, detectedAdapter: 'ember', existingNetwork: 'unknown' };
+  // 3. Ask the stick whether it holds a network, as herdsman's `initTrustCenter` does. Herdsman only starts from
+  // EZSP 13; an older stick can't be asked here and is never called empty.
+  const ezspVersion = versionFrame.data[3] ?? 0;
+  let existingNetwork: ZigbeeExistingNetworkStatus = 'unknown';
+  let network: ZigbeeStickNetwork | undefined;
+  if (ezspVersion >= 8) {
+    try {
+      const ezsp = new EzspProbeLink(session, rxState, versionFrame.control);
+      const accepted = await ezsp.request(EZSP_ID_VERSION, Buffer.from([ezspVersion]), remaining());
+      if ((accepted.params[0] ?? 0) === ezspVersion) {
+        const init = new Uint8Array([
+          EZSP_NETWORK_INIT_BITMASK & 0xff,
+          (EZSP_NETWORK_INIT_BITMASK >> 8) & 0xff,
+        ]);
+        const initReply = await ezsp.request(EZSP_ID_NETWORK_INIT, init, remaining());
+        const initStatus = readEzspStatus(initReply.params, 0, ezspVersion);
+        if (initStatus === 0) {
+          existingNetwork = 'present';
+          // The network comes up a moment later (stackStatusHandler); its parameters are readable from then on.
+          await ezsp
+            .waitForCallback(EZSP_ID_STACK_STATUS_HANDLER, Math.min(2000, remaining()))
+            .catch(() => null);
+          const paramsReply = await ezsp.request(EZSP_ID_GET_NETWORK_PARAMETERS, undefined, remaining());
+          network = readEmberNetwork(paramsReply.params, ezspVersion) ?? undefined;
+        } else if (initStatus === (ezspVersion < 14 ? EMBER_STATUS_NOT_JOINED : SL_STATUS_NOT_JOINED)) {
+          existingNetwork = 'none';
+        }
+      }
+    } catch {
+      // A stick that answered VERSION but not these requests: whether it holds a network is unknown.
+    }
+  }
+
+  return {
+    reachable: true,
+    detectedAdapter: 'ember',
+    existingNetwork,
+    ...(network ? { network } : {}),
+  };
+}
+
+/** Reads an EZSP status: one EmberStatus byte before EZSP 14, a 32-bit SLStatus from 14 on (herdsman `readStatus`). */
+function readEzspStatus(params: Buffer, offset: number, ezspVersion: number): number | null {
+  if (ezspVersion < 14) return params.length > offset ? (params[offset] ?? null) : null;
+  return params.length >= offset + 4 ? params.readUInt32LE(offset) : null;
+}
+
+/**
+ * Reads `getNetworkParameters`' reply (status, node type, `EmberNetworkParameters`): the extended PAN ID comes in
+ * the stick's raw byte order and is turned big-endian, the order Whombat stores.
+ */
+function readEmberNetwork(params: Buffer, ezspVersion: number): ZigbeeStickNetwork | null {
+  const statusLength = ezspVersion < 14 ? 1 : 4;
+  if (readEzspStatus(params, 0, ezspVersion) !== 0) return null;
+  const at = statusLength + 1; // after the node type
+  if (params.length < at + 10) return null;
+  const extendedPanId = Buffer.from(params.subarray(at, at + 8))
+    .reverse()
+    .toString('hex');
+  const panId = params.readUInt16LE(at + 8);
+  if (isBlankId(extendedPanId)) return null;
+  return { panId, extendedPanId };
+}
+
+/**
+ * One EZSP conversation over ASH for the probe: numbers the host's DATA frames, acknowledges every frame the stick
+ * sends (so it never resends), and matches replies by EZSP sequence and frame id, setting callbacks aside.
+ */
+class EzspProbeLink {
+  private hostFrame = 1; // frame 0 carried the legacy VERSION request
+  private ncpNext: number;
+  private seq = 1;
+  private readonly callbacks: DecodedEzspFrame[] = [];
+
+  constructor(
+    private readonly session: ProbeSession,
+    private readonly rxState: { buf: Buffer; frames?: DecodedAshFrame[] },
+    firstNcpControl: number,
+  ) {
+    this.ncpNext = (((firstNcpControl >> 4) & 0x07) + 1) & 0x07;
+    session.write(encodeAshFrame(0x80 | this.ncpNext));
+  }
+
+  async request(
+    frameId: number,
+    params: Uint8Array | undefined,
+    timeoutMs: number,
+  ): Promise<DecodedEzspFrame> {
+    const seq = this.seq;
+    this.seq = (this.seq + 1) & 0xff;
+    const control = ashDataControl(this.hostFrame, this.ncpNext);
+    this.hostFrame = (this.hostFrame + 1) & 0x07;
+    this.session.write(encodeAshFrame(control, encodeEzspExtended(seq, frameId, params)));
+    return await this.next(
+      (f) =>
+        (f.frameControl & EZSP_FRAME_CONTROL_RESPONSE) !== 0 &&
+        (f.frameControl & EZSP_FRAME_CONTROL_ASYNCH_CB) === 0 &&
+        f.seq === seq &&
+        f.frameId === frameId,
+      timeoutMs,
+    );
+  }
+
+  async waitForCallback(frameId: number, timeoutMs: number): Promise<DecodedEzspFrame> {
+    const index = this.callbacks.findIndex((f) => f.frameId === frameId);
+    if (index >= 0) return this.callbacks.splice(index, 1)[0] as DecodedEzspFrame;
+    return await this.next(
+      (f) => (f.frameControl & EZSP_FRAME_CONTROL_ASYNCH_CB) !== 0 && f.frameId === frameId,
+      timeoutMs,
+    );
+  }
+
+  private async next(match: (f: DecodedEzspFrame) => boolean, timeoutMs: number): Promise<DecodedEzspFrame> {
+    const frame = await waitForAshFrame(
+      this.session,
+      this.rxState,
+      (frame) => {
+        if ((frame.control & 0x80) !== 0) return false;
+        const frmNum = (frame.control >> 4) & 0x07;
+        if (frmNum !== this.ncpNext) {
+          // A frame sent again (or out of order): acknowledge what we have and skip it.
+          this.session.write(encodeAshFrame(0x80 | this.ncpNext));
+          return false;
+        }
+        this.ncpNext = (frmNum + 1) & 0x07;
+        this.session.write(encodeAshFrame(0x80 | this.ncpNext));
+        const ezsp = decodeEzspExtended(frame.data);
+        if (!ezsp) return false;
+        if (match(ezsp)) return true;
+        if ((ezsp.frameControl & EZSP_FRAME_CONTROL_ASYNCH_CB) !== 0) this.callbacks.push(ezsp);
+        return false;
+      },
+      timeoutMs,
+      'Ember coordinator did not answer.',
+    );
+    const ezsp = decodeEzspExtended(frame.data);
+    if (!ezsp) throw new ZigbeeProbeError('timed_out', 'Ember coordinator did not answer.');
+    return ezsp;
+  }
 }
 
 async function waitForDeconzFrame(
@@ -668,25 +898,54 @@ async function probeDeconzSession(session: ProbeSession, timeoutMs: number): Pro
     'deCONZ coordinator did not reply with a valid firmware version.',
   );
 
-  // 2. Non-destructively read DEVICE_STATE (0x07) to check whether the stick is connected to a network.
-  let existingNetwork: ZigbeeExistingNetworkStatus = 'unknown';
+  // 2. Read what the stick stores, as herdsman's driver does at start: a stick that isn't connected right now can
+  // still hold a network (its extended PAN ID and network key), and starting a new one would wipe it.
   try {
-    session.write(DECONZ_DEVICE_STATE_FRAME);
-    const stateRsp = await waitForDeconzFrame(
-      session,
-      rxState,
-      (f) => f.length >= 6 && f[0] === DECONZ_CMD_DEVICE_STATE && f[2] === 0x00,
-      Math.min(600, timeoutMs),
-      'Timed out reading deCONZ device state.',
-    );
-    const netState = (stateRsp[5] ?? 0) & 0x03;
-    // NetworkState.Connected === 2
-    existingNetwork = netState === 2 ? 'present' : 'none';
+    const readParameter = async (
+      seq: number,
+      parameterId: number,
+      arg?: Uint8Array,
+    ): Promise<Buffer | null> => {
+      session.write(encodeDeconzReadParameter(seq, parameterId, arg));
+      const rsp = await waitForDeconzFrame(
+        session,
+        rxState,
+        (f) => f.length >= 8 && f[0] === DECONZ_CMD_READ_PARAMETER && f[1] === seq && f[7] === parameterId,
+        Math.min(600, timeoutMs),
+        'Timed out reading deCONZ parameters.',
+      );
+      if (rsp[2] !== 0x00) return null;
+      return rsp.subarray(8);
+    };
+    const panRaw = await readParameter(0x03, DECONZ_PARAM_NWK_PANID);
+    const apsExtRaw = await readParameter(0x04, DECONZ_PARAM_APS_USE_EXTENDED_PANID);
+    const nwkExtRaw = await readParameter(0x05, DECONZ_PARAM_NWK_EXTENDED_PANID);
+    const keyRaw = await readParameter(0x06, DECONZ_PARAM_STK_NETWORK_KEY, Uint8Array.from([0x00]));
+    if (!apsExtRaw || apsExtRaw.length < 8 || !keyRaw || keyRaw.length < 17) {
+      return { reachable: true, detectedAdapter: 'deconz', existingNetwork: 'unknown' };
+    }
+    // 64-bit values come little-endian on the wire; Whombat's order is the number written out (big-endian).
+    const hex64 = (raw: Buffer | null) =>
+      raw && raw.length >= 8 ? raw.readBigUInt64LE(0).toString(16).padStart(16, '0') : '0'.repeat(16);
+    const apsExt = hex64(apsExtRaw);
+    const nwkExt = hex64(nwkExtRaw);
+    const key = keyRaw.subarray(1, 17).toString('hex'); // after the key index
+    if (isBlankId(apsExt) && isBlankId(nwkExt) && isBlankId(key)) {
+      return { reachable: true, detectedAdapter: 'deconz', existingNetwork: 'none' };
+    }
+    const extendedPanId = isBlankId(apsExt) ? nwkExt : apsExt;
+    const panId = panRaw && panRaw.length >= 2 ? panRaw.readUInt16LE(0) : null;
+    const network =
+      !isBlankId(extendedPanId) && panId !== null && panId !== 0xffff ? { panId, extendedPanId } : undefined;
+    return {
+      reachable: true,
+      detectedAdapter: 'deconz',
+      existingNetwork: 'present',
+      ...(network ? { network } : {}),
+    };
   } catch {
-    existingNetwork = 'unknown';
+    return { reachable: true, detectedAdapter: 'deconz', existingNetwork: 'unknown' };
   }
-
-  return { reachable: true, detectedAdapter: 'deconz', existingNetwork };
 }
 
 /**

@@ -1,7 +1,7 @@
 // Multi-step Zigbee coordinator setup: discovered USB stick, discovered mDNS network coordinator, or typed
 // host:port (restricted to the declared home ports 6638, 20108, 8888), adapter choice as a catalog-keyed form
-// select when ambiguous, move-existing vs new-network mode, erase confirmation when a stick holds a network,
-// and coordinator backup JSON (Open Coordinator Backup v1 or ZHA zigpy) + optional Zigbee2MQTT `database.db`.
+// select when ambiguous, move-existing vs new-network mode, coordinator backup JSON (Open Coordinator Backup v1 or ZHA
+// zigpy) + optional Zigbee2MQTT `database.db`, and a confirmation before anything could erase a network on the stick.
 import type { HouseNativeFound, HouseSetupAnswer, HouseSetupStep } from '@whombat/core';
 import type { IntegrationContext, SetupResult } from '../integration.js';
 import {
@@ -29,6 +29,7 @@ import {
   type ZigbeeExistingNetworkStatus,
   type ZigbeeNetworkConfig,
   type ZigbeeRuntimeDeps,
+  type ZigbeeStickNetwork,
   type ZigbeeTransportConfig,
 } from './types.js';
 
@@ -59,12 +60,25 @@ export const ZIGBEE_TEXT_KEYS = [
   'zigbee.confirm_erase_network.action_hint',
   'zigbee.confirm_erase_network.action.move_existing',
   'zigbee.confirm_erase_network.action.erase_and_start_new',
+  'zigbee.confirm_erase_unchecked',
+  'zigbee.confirm_replace_network',
+  'zigbee.confirm_replace_network.action',
+  'zigbee.confirm_replace_network.action_hint',
+  'zigbee.confirm_replace_network.action.replace_with_backup',
+  'zigbee.confirm_replace_network.action.stop',
   'zigbee.backup_file',
   'zigbee.database_file',
   'zigbee.pairing_window',
 ] as const;
 
-type SetupStage = 'address' | 'adapter' | 'mode' | 'confirm_erase' | 'backup_file' | 'database_file';
+type SetupStage =
+  | 'address'
+  | 'adapter'
+  | 'mode'
+  | 'confirm_erase'
+  | 'backup_file'
+  | 'confirm_replace'
+  | 'database_file';
 
 interface SetupState {
   stage: SetupStage;
@@ -76,6 +90,8 @@ interface SetupState {
   hasSerialProfile: boolean;
   /** True when the person opted to also upload a Zigbee2MQTT `database.db` file during a move. */
   wantDatabaseFile: boolean;
+  /** What the probe said the stick holds, carried into the confirmation it led to. */
+  existingNetwork?: ZigbeeExistingNetworkStatus;
   /** Parsed backup carried from `backup_file` into `database_file` when moving from Zigbee2MQTT. */
   pendingBackup?: {
     backup: OpenCoordinatorBackup;
@@ -161,10 +177,11 @@ function chooseSetupModeStep(): HouseSetupStep {
   };
 }
 
-function confirmEraseNetworkStep(): HouseSetupStep {
+/** Asks before a new network: `present` when the stick said it holds one, `unknown` when it couldn't be read. */
+function confirmEraseNetworkStep(existing: 'present' | 'unknown' = 'present'): HouseSetupStep {
   return {
     kind: 'form',
-    stepKey: 'zigbee.confirm_erase_network',
+    stepKey: existing === 'present' ? 'zigbee.confirm_erase_network' : 'zigbee.confirm_erase_unchecked',
     fields: [
       {
         key: 'action',
@@ -177,6 +194,41 @@ function confirmEraseNetworkStep(): HouseSetupStep {
       },
     ],
   };
+}
+
+/** Asks before restoring a back-up onto a stick that holds another network (or one that couldn't be read). */
+function confirmReplaceNetworkStep(): HouseSetupStep {
+  return {
+    kind: 'form',
+    stepKey: 'zigbee.confirm_replace_network',
+    fields: [
+      {
+        key: 'action',
+        kind: 'select',
+        labelKey: 'zigbee.confirm_replace_network.action',
+        hintKey: 'zigbee.confirm_replace_network.action_hint',
+        optional: false,
+        options: ['replace_with_backup', 'stop'],
+        value: 'stop',
+      },
+    ],
+  };
+}
+
+/**
+ * True when restoring a back-up can't erase anything: the stick holds no network, or the back-up's own network (same
+ * PAN ID and extended PAN ID). A stick that couldn't be read, or holds another network, asks first.
+ */
+export function stickSafeForBackup(
+  check: { existingNetwork: ZigbeeExistingNetworkStatus; network?: ZigbeeStickNetwork },
+  backupNetwork: { panId: number; extendedPanId: string },
+): boolean {
+  if (check.existingNetwork === 'none') return true;
+  if (check.existingNetwork !== 'present' || !check.network) return false;
+  return (
+    check.network.extendedPanId.toLowerCase() === backupNetwork.extendedPanId.toLowerCase() &&
+    check.network.panId === backupNetwork.panId
+  );
 }
 
 function backupFileStep(): HouseSetupStep {
@@ -238,6 +290,7 @@ function isSetupState(value: unknown): value is SetupState {
       s.stage === 'mode' ||
       s.stage === 'confirm_erase' ||
       s.stage === 'backup_file' ||
+      s.stage === 'confirm_replace' ||
       s.stage === 'database_file') &&
     typeof s.titleHint === 'string' &&
     typeof s.hasSerialProfile === 'boolean' &&
@@ -252,7 +305,7 @@ async function verifyCoordinatorReachable(
   adapter: ZigbeeAdapterKind,
   deps: ZigbeeRuntimeDeps,
 ): Promise<
-  | { ok: true; existingNetwork: ZigbeeExistingNetworkStatus }
+  | { ok: true; existingNetwork: ZigbeeExistingNetworkStatus; network?: ZigbeeStickNetwork }
   | { ok: false; errorCode: 'not_reached' | 'timed_out' | 'failed'; detail: string }
 > {
   const probe = deps.probeTcp ?? probeZigbeeTcp;
@@ -284,7 +337,11 @@ async function verifyCoordinatorReachable(
         timeoutMs: PROBE_TIMEOUT_MS,
         signal: ctx.signal,
       });
-      return { ok: true, existingNetwork: result.existingNetwork };
+      return {
+        ok: true,
+        existingNetwork: result.existingNetwork,
+        ...(result.network ? { network: result.network } : {}),
+      };
     } catch (err) {
       if (err instanceof ZigbeeProbeError) {
         return { ok: false, errorCode: err.code, detail: err.message.slice(0, 300) };
@@ -305,7 +362,11 @@ async function verifyCoordinatorReachable(
       timeoutMs: PROBE_TIMEOUT_MS,
       signal: ctx.signal,
     });
-    return { ok: true, existingNetwork: result.existingNetwork };
+    return {
+      ok: true,
+      existingNetwork: result.existingNetwork,
+      ...(result.network ? { network: result.network } : {}),
+    };
   } catch (err) {
     if (err instanceof ZigbeeProbeError) {
       return { ok: false, errorCode: err.code, detail: err.message.slice(0, 300) };
@@ -690,9 +751,15 @@ export async function continueZigbeeSetup(
           state,
         };
       }
-      if (check.existingNetwork === 'present') {
-        const nextState: SetupState = { ...state, stage: 'confirm_erase', wantDatabaseFile: false };
-        return { kind: 'step', step: confirmEraseNetworkStep(), state: nextState };
+      // Starting a new network wipes whatever the stick holds: go ahead only when it said it holds nothing.
+      if (check.existingNetwork !== 'none') {
+        const nextState: SetupState = {
+          ...state,
+          stage: 'confirm_erase',
+          wantDatabaseFile: false,
+          existingNetwork: check.existingNetwork,
+        };
+        return { kind: 'step', step: confirmEraseNetworkStep(check.existingNetwork), state: nextState };
       }
       return finishNewNetwork(state.transport, state.adapter, state.titleHint, state.uniqueKey);
     }
@@ -715,12 +782,13 @@ export async function continueZigbeeSetup(
         state: null,
       };
     }
+    const eraseStep = confirmEraseNetworkStep(state.existingNetwork === 'unknown' ? 'unknown' : 'present');
     if (answer.kind !== 'form' || typeof answer.values.action !== 'string') {
       return {
         kind: 'error',
         errorCode: 'failed',
         detail: 'Confirm whether to move the existing network or erase the stick and start a new one.',
-        step: confirmEraseNetworkStep(),
+        step: eraseStep,
         state,
       };
     }
@@ -735,7 +803,7 @@ export async function continueZigbeeSetup(
       kind: 'error',
       errorCode: 'failed',
       detail: 'Choose either moving the existing network or erasing the stick.',
-      step: confirmEraseNetworkStep(),
+      step: eraseStep,
       state,
     };
   }
@@ -782,19 +850,14 @@ export async function continueZigbeeSetup(
       };
     }
 
-    if (state.wantDatabaseFile) {
-      const nextState: SetupState = {
-        ...state,
-        stage: 'database_file',
-        pendingBackup: {
-          backup: parsed.backup,
-          network: parsed.network,
-          coordinatorIeee: parsed.coordinatorIeee,
-        },
-      };
-      return { kind: 'step', step: databaseFileStep(), state: nextState };
-    }
+    const pendingBackup = {
+      backup: parsed.backup,
+      network: parsed.network,
+      coordinatorIeee: parsed.coordinatorIeee,
+    };
 
+    // Restoring the back-up replaces whatever network the stick holds: check it first, and ask unless the stick is
+    // empty or already holds this very network.
     const check = await verifyCoordinatorReachable(ctx, state.transport, state.adapter, deps);
     if (!check.ok) {
       return {
@@ -805,20 +868,47 @@ export async function continueZigbeeSetup(
         state,
       };
     }
+    if (!stickSafeForBackup(check, parsed.network)) {
+      const nextState: SetupState = {
+        ...state,
+        stage: 'confirm_replace',
+        existingNetwork: check.existingNetwork,
+        pendingBackup,
+      };
+      return { kind: 'step', step: confirmReplaceNetworkStep(), state: nextState };
+    }
+    return afterBackupChecked({ ...state, pendingBackup });
+  }
 
-    const preparedBackup = prepareBackupForAdapter(parsed.backup, state.adapter);
-    const config: ZigbeeConfig = {
-      adapter: state.adapter,
-      transport: state.transport,
-      network: parsed.network,
-      coordinatorBackup: preparedBackup,
-      coordinatorIeee: parsed.coordinatorIeee,
-    };
+  if (state.stage === 'confirm_replace') {
+    if (!state.transport || !state.adapter || !state.pendingBackup) {
+      return {
+        kind: 'error',
+        errorCode: 'failed',
+        detail: 'Incomplete Zigbee setup state; start setup again.',
+        step: null,
+        state: null,
+      };
+    }
+    const action = answer.kind === 'form' ? answer.values.action : undefined;
+    if (action === 'replace_with_backup') {
+      return afterBackupChecked(state);
+    }
+    if (action === 'stop') {
+      return {
+        kind: 'error',
+        errorCode: 'failed',
+        detail: 'Setup stopped; the stick was not changed.',
+        step: null,
+        state: null,
+      };
+    }
     return {
-      kind: 'done',
-      config,
-      title: defaultTitle(state.transport, state.titleHint),
-      uniqueKey: stableUniqueKey(state.transport, state.uniqueKey),
+      kind: 'error',
+      errorCode: 'failed',
+      detail: 'Choose whether to replace the network on the stick with your back-up.',
+      step: confirmReplaceNetworkStep(),
+      state,
     };
   }
 
@@ -864,24 +954,35 @@ export async function continueZigbeeSetup(
     };
   }
 
-  const check = await verifyCoordinatorReachable(ctx, state.transport, state.adapter, deps);
-  if (!check.ok) {
+  // The stick was checked (and the person asked) when the back-up came in.
+  return finishMove(state, parsedDb.normalizedJsonl);
+}
+
+/** After the stick check: ask for the Zigbee2MQTT database when the person wanted to bring it, else finish. */
+function afterBackupChecked(state: SetupState): SetupResult<ZigbeeConfig> {
+  if (state.wantDatabaseFile) {
+    const nextState: SetupState = { ...state, stage: 'database_file' };
+    return { kind: 'step', step: databaseFileStep(), state: nextState };
+  }
+  return finishMove(state, undefined);
+}
+
+function finishMove(state: SetupState, importedDatabase: string | undefined): SetupResult<ZigbeeConfig> {
+  if (!state.transport || !state.adapter || !state.pendingBackup) {
     return {
       kind: 'error',
-      errorCode: check.errorCode,
-      detail: check.detail,
-      step: databaseFileStep(),
-      state,
+      errorCode: 'failed',
+      detail: 'Incomplete Zigbee setup state; start setup again.',
+      step: null,
+      state: null,
     };
   }
-
-  const preparedBackup = prepareBackupForAdapter(state.pendingBackup.backup, state.adapter);
   const config: ZigbeeConfig = {
     adapter: state.adapter,
     transport: state.transport,
     network: state.pendingBackup.network,
-    coordinatorBackup: preparedBackup,
-    importedDatabase: parsedDb.normalizedJsonl,
+    coordinatorBackup: prepareBackupForAdapter(state.pendingBackup.backup, state.adapter),
+    ...(importedDatabase !== undefined ? { importedDatabase } : {}),
     coordinatorIeee: state.pendingBackup.coordinatorIeee,
   };
   return {

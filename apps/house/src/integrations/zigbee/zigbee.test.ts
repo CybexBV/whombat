@@ -1,5 +1,13 @@
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -19,6 +27,7 @@ import {
   Switch,
   toZigbee,
 } from 'zigbee-herdsman-converters';
+import { nib as zStackNib } from 'zigbee-herdsman/dist/adapter/z-stack/structs/entries/nib.js';
 import type { IntegrationContext, SerialDeviceInfo } from '../integration.js';
 import { type FakeContext, type FakeNetwork, fakeContext, recordEvents } from '../testing.js';
 import {
@@ -40,15 +49,25 @@ import { zigbee } from './index.js';
 import { redactZigbeeLogMessage, startZigbeeInstance, wrapDoorDevice } from './instance.js';
 import {
   ASH_RST_FRAME,
-  DECONZ_DEVICE_STATE_FRAME,
+  ashDataControl,
+  DECONZ_PARAM_APS_USE_EXTENDED_PANID,
+  DECONZ_PARAM_NWK_EXTENDED_PANID,
+  DECONZ_PARAM_NWK_PANID,
+  DECONZ_PARAM_STK_NETWORK_KEY,
   DECONZ_VERSION_FRAME,
   decodeAshFrames,
   decodeDeconzFrames,
+  decodeEzspExtended,
   decodeZnpFrames,
   EMBER_EZSP_VERSION_FRAME,
+  EZSP_ID_GET_NETWORK_PARAMETERS,
+  EZSP_ID_NETWORK_INIT,
+  EZSP_ID_STACK_STATUS_HANDLER,
+  EZSP_ID_VERSION,
   encodeAshFrame,
   encodeDeconzFrame,
   encodeZnpFrame,
+  parseZStackNib,
   probeZigbeeTcp,
   ZigbeeProbeError,
   ZNP_HAS_CONFIGURED_VALUE,
@@ -57,7 +76,7 @@ import {
   ZNP_SYS_PING_FRAME,
 } from './probe.js';
 import { releaseZigbeeInstanceLock } from './runtime-lock.js';
-import { beginZigbeeSetup, continueZigbeeSetup, ZIGBEE_TEXT_KEYS } from './setup.js';
+import { beginZigbeeSetup, continueZigbeeSetup, stickSafeForBackup, ZIGBEE_TEXT_KEYS } from './setup.js';
 import {
   ZIGBEE_DEFAULT_CHANNEL,
   ZIGBEE_DOOR_COMMAND_TIMEOUT_MS,
@@ -125,12 +144,29 @@ function herdsmanRequire(): NodeRequire {
   return createRequire(pkgPath);
 }
 
-/** Starts a loopback TCP server speaking recorded TI Z-Stack ZNP UNPI `SYS:ping` + NV read frames. */
-async function startFakeZnpServer(opts: { hasConfigured?: boolean; nibPresent?: boolean } = {}): Promise<{
-  port: number;
-  received: Buffer[];
-}> {
+/** A network as a stick stores it: PAN ID and extended PAN ID written out big-endian (Whombat's order). */
+interface FakeStickNetwork {
+  panId: number;
+  extendedPanId: string;
+}
+
+/**
+ * Starts a loopback TCP server speaking TI Z-Stack ZNP: `SYS:ping` and `SYS:osalNvRead`, with the NIB laid out by
+ * herdsman's own NIB struct (or raw bytes, for a layout herdsman doesn't know). `silentNv` answers ping only.
+ */
+async function startFakeZnpServer(
+  opts: { hasConfigured?: boolean; nib?: FakeStickNetwork | Buffer; silentNv?: boolean } = {},
+): Promise<{ port: number; received: Buffer[] }> {
   const received: Buffer[] = [];
+  let nibBytes: Buffer | null = null;
+  if (Buffer.isBuffer(opts.nib)) {
+    nibBytes = opts.nib;
+  } else if (opts.nib) {
+    const built = zStackNib();
+    built.nwkPanId = opts.nib.panId;
+    built.extendedPANID = Buffer.from(opts.nib.extendedPanId, 'hex');
+    nibBytes = built.serialize('aligned');
+  }
   const server = createServer((socket) => {
     let rx: Buffer = Buffer.alloc(0);
     socket.on('data', (chunk) => {
@@ -144,25 +180,23 @@ async function startFakeZnpServer(opts: { hasConfigured?: boolean; nibPresent?: 
         if (frame.commandId === 0x01) {
           // Recorded ZNP SYS:ping SRSP: capabilities 0x0019 (SYS | ZDO | AF | UTIL)
           socket.write(encodeZnpFrame(0x03, 0x01, 0x01, Buffer.from([0x19, 0x00])));
-        } else if (frame.commandId === 0x08 && frame.data.length >= 3) {
-          // SYS:osalNvRead
+        } else if (frame.commandId === 0x08 && frame.data.length >= 3 && !opts.silentNv) {
+          // SYS:osalNvRead SRSP: status, length, value
           const nvId = frame.data.readUInt16LE(0);
+          let value: Buffer | null = null;
           if (nvId === ZNP_NV_HAS_CONFIGURED_ZSTACK3 && opts.hasConfigured) {
-            socket.write(
-              encodeZnpFrame(0x03, 0x01, 0x08, Buffer.from([0x00, 0x01, ZNP_HAS_CONFIGURED_VALUE])),
-            );
-          } else if (nvId === ZNP_NV_NIB && opts.nibPresent) {
-            socket.write(encodeZnpFrame(0x03, 0x01, 0x08, Buffer.from([0x00, 0x04, 0x12, 0x34, 0x19, 0x01])));
-          } else {
-            // NV item not initialised (status = 0x02 / len = 0)
-            socket.write(encodeZnpFrame(0x03, 0x01, 0x08, Buffer.from([0x02, 0x00])));
+            value = Buffer.from([ZNP_HAS_CONFIGURED_VALUE]);
+          } else if (nvId === ZNP_NV_NIB && nibBytes) {
+            value = nibBytes;
           }
-        } else if (frame.commandId === 0x13 && frame.data.length >= 2) {
-          // SYS:osalNvLength
-          const nvId = frame.data.readUInt16LE(0);
-          const lenBuf = Buffer.alloc(2);
-          lenBuf.writeUInt16LE(nvId === ZNP_NV_NIB && opts.nibPresent ? 110 : 0, 0);
-          socket.write(encodeZnpFrame(0x03, 0x01, 0x13, lenBuf));
+          socket.write(
+            encodeZnpFrame(
+              0x03,
+              0x01,
+              0x08,
+              value ? Buffer.concat([Buffer.from([0x00, value.length]), value]) : Buffer.from([0x0a, 0x00]), // NV item not initialised
+            ),
+          );
         }
       }
     });
@@ -171,11 +205,30 @@ async function startFakeZnpServer(opts: { hasConfigured?: boolean; nibPresent?: 
   return { port, received };
 }
 
-/** Starts a loopback TCP server speaking Ember ASH v2 RSTACK + EZSP VERSION frames. */
-async function startFakeEmberServer(): Promise<{ port: number; received: Buffer[] }> {
+/**
+ * Starts a loopback TCP server speaking Ember ASH v2 + EZSP: RSTACK, the legacy `version`, then extended frames for
+ * `version`, `networkInit` (with its `stackStatusHandler` callback in the same write when a network comes up) and
+ * `getNetworkParameters`, whose extended PAN ID is in the stick's own (little-endian) order. Statuses are an
+ * EmberStatus byte before EZSP 14 and a 32-bit SLStatus from 14 on.
+ */
+async function startFakeEmberServer(
+  opts: { ezspVersion?: number; network?: FakeStickNetwork; silentAfterVersion?: boolean } = {},
+): Promise<{ port: number; received: Buffer[]; frameIds: number[] }> {
   const received: Buffer[] = [];
+  const frameIds: number[] = [];
+  const version = opts.ezspVersion ?? 13;
+  const status = (code: { ember: number; sl: number }) =>
+    version < 14 ? Buffer.from([code.ember]) : Buffer.from(Uint32Array.of(code.sl).buffer);
+  const SUCCESS = { ember: 0x00, sl: 0x00 };
+  const NOT_JOINED = { ember: 0x93, sl: 0x17 };
+  const NETWORK_UP = { ember: 0x90, sl: 0x15 };
   const server = createServer((socket) => {
     let rx: Buffer = Buffer.alloc(0);
+    let ncpFrame = 0;
+    const sendData = (hostAck: number, ezsp: Buffer) => {
+      socket.write(encodeAshFrame(ashDataControl(ncpFrame, hostAck), ezsp));
+      ncpFrame = (ncpFrame + 1) & 0x07;
+    };
     socket.on('data', (chunk) => {
       const buf = typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk);
       received.push(buf);
@@ -185,24 +238,77 @@ async function startFakeEmberServer(): Promise<{ port: number; received: Buffer[
       for (const frame of frames) {
         if (frame.control === 0xc0) {
           // ASH RSTACK: version=0x02, resetCode=0x0b (software reset)
+          ncpFrame = 0;
           socket.write(encodeAshFrame(0xc1, Buffer.from([0x02, 0x0b]), true));
-        } else if ((frame.control & 0x80) === 0 && frame.data.length >= 4 && frame.data[2] === 0x00) {
-          // EZSP VERSION response: seq=0, ctrl=0x80 (response), id=0x00, protocol=13, stackType=2, stackVer=0x7410
-          socket.write(encodeAshFrame(0x01, Buffer.from([0x00, 0x80, 0x00, 0x0d, 0x02, 0x10, 0x74])));
+          continue;
+        }
+        if ((frame.control & 0x80) !== 0) continue; // ACK / NAK
+        const hostAck = (((frame.control >> 4) & 0x07) + 1) & 0x07;
+        const data = frame.data;
+        if (data.length === 4 && data[2] === 0x00) {
+          // Legacy VERSION reply: seq, frame control (response), id 0, protocol version, stack type, stack version
+          frameIds.push(EZSP_ID_VERSION);
+          sendData(hostAck, Buffer.from([data[0] ?? 0, 0x80, 0x00, version, 0x02, 0x10, 0x74]));
+          continue;
+        }
+        const ezsp = decodeEzspExtended(data);
+        if (!ezsp || opts.silentAfterVersion) continue;
+        frameIds.push(ezsp.frameId);
+        const reply = (params: Buffer) =>
+          Buffer.concat([
+            Buffer.from([ezsp.seq, 0x80, 0x01, ezsp.frameId & 0xff, (ezsp.frameId >> 8) & 0xff]),
+            params,
+          ]);
+        if (ezsp.frameId === EZSP_ID_VERSION) {
+          sendData(hostAck, reply(Buffer.from([version, 0x02, 0x10, 0x74])));
+        } else if (ezsp.frameId === EZSP_ID_NETWORK_INIT) {
+          if (!opts.network) {
+            sendData(hostAck, reply(status(NOT_JOINED)));
+            continue;
+          }
+          // The reply and the network-up callback arrive in one write, as a fast stick sends them.
+          const replyFrame = encodeAshFrame(ashDataControl(ncpFrame, hostAck), reply(status(SUCCESS)));
+          ncpFrame = (ncpFrame + 1) & 0x07;
+          const callbackFrame = encodeAshFrame(
+            ashDataControl(ncpFrame, hostAck),
+            Buffer.concat([
+              Buffer.from([0x00, 0x90, 0x01, EZSP_ID_STACK_STATUS_HANDLER, 0x00]),
+              status(NETWORK_UP),
+            ]),
+          );
+          ncpFrame = (ncpFrame + 1) & 0x07;
+          socket.write(Buffer.concat([replyFrame, callbackFrame]));
+        } else if (ezsp.frameId === EZSP_ID_GET_NETWORK_PARAMETERS) {
+          const network = opts.network ?? { panId: 0xffff, extendedPanId: 'ffffffffffffffff' };
+          const params = Buffer.alloc(18);
+          Buffer.from(network.extendedPanId, 'hex').reverse().copy(params, 0); // the stick's own byte order
+          params.writeUInt16LE(network.panId, 8);
+          params.writeUInt8(3, 10); // tx power
+          params.writeUInt8(15, 11); // channel
+          params.writeUInt32LE(1 << 15, 14); // channel mask
+          sendData(hostAck, reply(Buffer.concat([status(SUCCESS), Buffer.from([0x01]), params])));
         }
       }
     });
   });
   const port = await listenLocal(server);
-  return { port, received };
+  return { port, received, frameIds };
 }
 
-/** Starts a loopback TCP server speaking deCONZ SLIP VERSION (0x0D) and DEVICE_STATE (0x07) frames. */
-async function startFakeDeconzServer(opts: { connected?: boolean } = {}): Promise<{
-  port: number;
-  received: Buffer[];
-}> {
+/**
+ * Starts a loopback TCP server speaking deCONZ SLIP: VERSION (0x0D) and READ_PARAMETER (0x0A) for the PAN ID, the
+ * extended PAN IDs (64-bit little-endian on the wire) and the network key (key index, then 16 bytes).
+ */
+async function startFakeDeconzServer(
+  opts: { stored?: FakeStickNetwork & { networkKey: string }; silentParameters?: boolean } = {},
+): Promise<{ port: number; received: Buffer[]; parameterIds: number[] }> {
   const received: Buffer[] = [];
+  const parameterIds: number[] = [];
+  const u64 = (hex: string) => {
+    const out = Buffer.alloc(8);
+    out.writeBigUInt64LE(BigInt(`0x${hex}`));
+    return out;
+  };
   const server = createServer((socket) => {
     let rx: Buffer = Buffer.alloc(0);
     socket.on('data', (chunk) => {
@@ -217,18 +323,50 @@ async function startFakeDeconzServer(opts: { connected?: boolean } = {}): Promis
           socket.write(
             encodeDeconzFrame(Buffer.from([0x0d, frame[1] ?? 1, 0x00, 0x09, 0x00, 0x00, 0x07, 0x78, 0x26])),
           );
-        } else if (frame[0] === 0x07) {
-          // DEVICE_STATE response: netState=2 (Connected) when opts.connected else 0 (Disconnected)
-          const devState = opts.connected ? 0x22 : 0x00;
+        } else if (frame[0] === 0x0a && !opts.silentParameters) {
+          const parameterId = frame[7] ?? 0;
+          parameterIds.push(parameterId);
+          const stored = opts.stored;
+          let value: Buffer;
+          if (parameterId === DECONZ_PARAM_NWK_PANID) {
+            value = Buffer.from(Uint16Array.of(stored?.panId ?? 0).buffer);
+          } else if (parameterId === DECONZ_PARAM_APS_USE_EXTENDED_PANID) {
+            value = u64('0'); // "use the stick's own", as deCONZ stores it after forming
+          } else if (parameterId === DECONZ_PARAM_NWK_EXTENDED_PANID) {
+            value = u64(stored?.extendedPanId ?? '0');
+          } else if (parameterId === DECONZ_PARAM_STK_NETWORK_KEY) {
+            value = Buffer.concat([
+              Buffer.from([0x00]),
+              Buffer.from(stored?.networkKey ?? '00'.repeat(16), 'hex'),
+            ]);
+          } else {
+            continue;
+          }
+          const frameLength = 8 + value.length;
+          const payloadLength = 1 + value.length;
           socket.write(
-            encodeDeconzFrame(Buffer.from([0x07, frame[1] ?? 2, 0x00, 0x08, 0x00, devState, 0x00, 0x00])),
+            encodeDeconzFrame(
+              Buffer.concat([
+                Buffer.from([
+                  0x0a,
+                  frame[1] ?? 0,
+                  0x00,
+                  frameLength & 0xff,
+                  frameLength >> 8,
+                  payloadLength & 0xff,
+                  payloadLength >> 8,
+                  parameterId,
+                ]),
+                value,
+              ]),
+            ),
           );
         }
       }
     });
   });
   const port = await listenLocal(server);
-  return { port, received };
+  return { port, received, parameterIds };
 }
 
 /** Starts a loopback TCP server that accepts connections but never answers any protocol frame. */
@@ -1267,7 +1405,9 @@ describe('zigbee backup parsing, adapter preparation, and real herdsman database
     expect(onEmber.file.extended_pan_id).toBe('8877665544332211');
     // emberAdapter forms from the backup only when config and backup bytes agree.
     expect(
-      Buffer.from(onEmber.options.network.extendedPanID).equals(onEmber.herdsmanView.networkOptions.extendedPanId),
+      Buffer.from(onEmber.options.network.extendedPanID).equals(
+        onEmber.herdsmanView.networkOptions.extendedPanId,
+      ),
     ).toBe(true);
 
     const onZStack = await startAndCapture({
@@ -1324,8 +1464,8 @@ describe('zigbee backup parsing, adapter preparation, and real herdsman database
 });
 
 describe('zigbee strict TCP probes (Z-Stack, Ember, deCONZ) and serialBridge loopback', () => {
-  it('requires real ZNP SYS:ping reply on Z-Stack and reads existing network status from NVRAM', async () => {
-    const blankStick = await startFakeZnpServer({ hasConfigured: false, nibPresent: false });
+  it('requires real ZNP SYS:ping reply on Z-Stack and reads the network from NVRAM with herdsman’s NIB layout', async () => {
+    const blankStick = await startFakeZnpServer({ hasConfigured: false });
     const blankRes = await probeZigbeeTcp('127.0.0.1', blankStick.port, {
       adapter: 'zstack',
       timeoutMs: 1500,
@@ -1333,12 +1473,42 @@ describe('zigbee strict TCP probes (Z-Stack, Ember, deCONZ) and serialBridge loo
     expect(blankRes).toEqual({ reachable: true, detectedAdapter: 'zstack', existingNetwork: 'none' });
     expect(Buffer.concat(blankStick.received).includes(ZNP_SYS_PING_FRAME)).toBe(true);
 
-    const activeStick = await startFakeZnpServer({ hasConfigured: true });
-    const activeRes = await probeZigbeeTcp('127.0.0.1', activeStick.port, {
+    // A NIB without `hasConfigured` still holds a network (a stick formed by other software).
+    const formedStick = await startFakeZnpServer({
+      nib: { panId: 0x1a62, extendedPanId: 'dddddddddddddd01' },
+    });
+    const formedRes = await probeZigbeeTcp('127.0.0.1', formedStick.port, {
       adapter: 'zstack',
       timeoutMs: 1500,
     });
-    expect(activeRes).toEqual({ reachable: true, detectedAdapter: 'zstack', existingNetwork: 'present' });
+    expect(formedRes).toEqual({
+      reachable: true,
+      detectedAdapter: 'zstack',
+      existingNetwork: 'present',
+      network: { panId: 0x1a62, extendedPanId: 'dddddddddddddd01' },
+    });
+
+    const configuredStick = await startFakeZnpServer({ hasConfigured: true });
+    const configuredRes = await probeZigbeeTcp('127.0.0.1', configuredStick.port, {
+      adapter: 'zstack',
+      timeoutMs: 1500,
+    });
+    expect(configuredRes).toEqual({ reachable: true, detectedAdapter: 'zstack', existingNetwork: 'present' });
+
+    // A stick that answers ping but not the NV reads, or stores a NIB herdsman can't read, is never called empty.
+    const silentNv = await startFakeZnpServer({ silentNv: true });
+    expect(await probeZigbeeTcp('127.0.0.1', silentNv.port, { adapter: 'zstack', timeoutMs: 400 })).toEqual({
+      reachable: true,
+      detectedAdapter: 'zstack',
+      existingNetwork: 'unknown',
+    });
+    const oddNib = await startFakeZnpServer({ nib: Buffer.from([0x12, 0x34, 0x19, 0x01]) });
+    expect(await probeZigbeeTcp('127.0.0.1', oddNib.port, { adapter: 'zstack', timeoutMs: 1500 })).toEqual({
+      reachable: true,
+      detectedAdapter: 'zstack',
+      existingNetwork: 'unknown',
+    });
+    expect(parseZStackNib(Buffer.alloc(116))).toBe('blank');
 
     const silent = await startSilentServer();
     await expect(
@@ -1346,13 +1516,49 @@ describe('zigbee strict TCP probes (Z-Stack, Ember, deCONZ) and serialBridge loo
     ).rejects.toThrow(ZigbeeProbeError);
   });
 
-  it('requires real ASH RSTACK + EZSP VERSION reply on Ember and rejects silent TCP ports', async () => {
-    const fakeEmber = await startFakeEmberServer();
-    const res = await probeZigbeeTcp('127.0.0.1', fakeEmber.port, { adapter: 'ember', timeoutMs: 1500 });
-    expect(res).toEqual({ reachable: true, detectedAdapter: 'ember', existingNetwork: 'unknown' });
-    const rxAll = Buffer.concat(fakeEmber.received);
+  it('asks an Ember stick over EZSP whether it holds a network and reads it big-endian, on EZSP 13 and 14', async () => {
+    const emptyStick = await startFakeEmberServer({ ezspVersion: 13 });
+    const emptyRes = await probeZigbeeTcp('127.0.0.1', emptyStick.port, {
+      adapter: 'ember',
+      timeoutMs: 1500,
+    });
+    expect(emptyRes).toEqual({ reachable: true, detectedAdapter: 'ember', existingNetwork: 'none' });
+    const rxAll = Buffer.concat(emptyStick.received);
     expect(rxAll.includes(ASH_RST_FRAME)).toBe(true);
     expect(rxAll.includes(EMBER_EZSP_VERSION_FRAME)).toBe(true);
+    expect(emptyStick.frameIds).toEqual([EZSP_ID_VERSION, EZSP_ID_VERSION, EZSP_ID_NETWORK_INIT]);
+
+    for (const ezspVersion of [13, 14]) {
+      const formedStick = await startFakeEmberServer({
+        ezspVersion,
+        network: { panId: 0x2a4f, extendedPanId: 'aabbccddeeff0011' },
+      });
+      const formedRes = await probeZigbeeTcp('127.0.0.1', formedStick.port, {
+        adapter: 'ember',
+        timeoutMs: 1500,
+      });
+      expect(formedRes).toEqual({
+        reachable: true,
+        detectedAdapter: 'ember',
+        existingNetwork: 'present',
+        network: { panId: 0x2a4f, extendedPanId: 'aabbccddeeff0011' },
+      });
+      expect(formedStick.frameIds).toContain(EZSP_ID_GET_NETWORK_PARAMETERS);
+    }
+    const emptyV14 = await startFakeEmberServer({ ezspVersion: 14 });
+    expect(await probeZigbeeTcp('127.0.0.1', emptyV14.port, { adapter: 'ember', timeoutMs: 1500 })).toEqual({
+      reachable: true,
+      detectedAdapter: 'ember',
+      existingNetwork: 'none',
+    });
+
+    // A stick that answers the version but nothing after it is never called empty.
+    const quiet = await startFakeEmberServer({ silentAfterVersion: true });
+    expect(await probeZigbeeTcp('127.0.0.1', quiet.port, { adapter: 'ember', timeoutMs: 400 })).toEqual({
+      reachable: true,
+      detectedAdapter: 'ember',
+      existingNetwork: 'unknown',
+    });
 
     const silent = await startSilentServer();
     await expect(
@@ -1360,13 +1566,42 @@ describe('zigbee strict TCP probes (Z-Stack, Ember, deCONZ) and serialBridge loo
     ).rejects.toThrow(ZigbeeProbeError);
   });
 
-  it('requires real SLIP VERSION reply on deCONZ, detects existing network via DEVICE_STATE, and rejects silent ports', async () => {
-    const fakeDeconz = await startFakeDeconzServer({ connected: true });
-    const res = await probeZigbeeTcp('127.0.0.1', fakeDeconz.port, { adapter: 'deconz', timeoutMs: 1500 });
-    expect(res).toEqual({ reachable: true, detectedAdapter: 'deconz', existingNetwork: 'present' });
-    const rxAll = Buffer.concat(fakeDeconz.received);
-    expect(rxAll.includes(DECONZ_VERSION_FRAME)).toBe(true);
-    expect(rxAll.includes(DECONZ_DEVICE_STATE_FRAME)).toBe(true);
+  it('reads a deCONZ stick’s stored network and key (connected or not) and rejects silent ports', async () => {
+    const formed = await startFakeDeconzServer({
+      stored: {
+        panId: 0x2a4f,
+        extendedPanId: '00212effff012345',
+        networkKey: '11223344556677889900aabbccddeeff',
+      },
+    });
+    const res = await probeZigbeeTcp('127.0.0.1', formed.port, { adapter: 'deconz', timeoutMs: 1500 });
+    expect(res).toEqual({
+      reachable: true,
+      detectedAdapter: 'deconz',
+      existingNetwork: 'present',
+      network: { panId: 0x2a4f, extendedPanId: '00212effff012345' },
+    });
+    expect(Buffer.concat(formed.received).includes(DECONZ_VERSION_FRAME)).toBe(true);
+    expect(formed.parameterIds).toEqual([
+      DECONZ_PARAM_NWK_PANID,
+      DECONZ_PARAM_APS_USE_EXTENDED_PANID,
+      DECONZ_PARAM_NWK_EXTENDED_PANID,
+      DECONZ_PARAM_STK_NETWORK_KEY,
+    ]);
+
+    const blank = await startFakeDeconzServer();
+    expect(await probeZigbeeTcp('127.0.0.1', blank.port, { adapter: 'deconz', timeoutMs: 1500 })).toEqual({
+      reachable: true,
+      detectedAdapter: 'deconz',
+      existingNetwork: 'none',
+    });
+
+    const quiet = await startFakeDeconzServer({ silentParameters: true });
+    expect(await probeZigbeeTcp('127.0.0.1', quiet.port, { adapter: 'deconz', timeoutMs: 400 })).toEqual({
+      reachable: true,
+      detectedAdapter: 'deconz',
+      existingNetwork: 'unknown',
+    });
 
     const silent = await startSilentServer();
     await expect(
@@ -1522,6 +1757,152 @@ describe('zigbee setup flows, port allowlist, Z2M database.db upload, and refusa
     expect(done.config.coordinatorBackup?.network_key.frame_counter).toBe(
       42000 + ZIGBEE_FRAME_COUNTER_MARGIN,
     );
+  });
+
+  it('never erases a stick without asking: a new network asks unless the stick is empty, a move asks unless it holds the back-up’s network', async () => {
+    const ctx = makeTestContext();
+    let probeCalls = 0;
+    const probeSaying =
+      (result: {
+        existingNetwork: 'none' | 'present' | 'unknown';
+        network?: { panId: number; extendedPanId: string };
+      }) =>
+      async () => {
+        probeCalls += 1;
+        return { reachable: true as const, detectedAdapter: 'zstack' as const, ...result };
+      };
+    const backupUpload = {
+      kind: 'file' as const,
+      name: 'coordinator_backup.json',
+      contentBase64: Buffer.from(JSON.stringify(SAMPLE_OPEN_COORDINATOR_BACKUP), 'utf8').toString('base64'),
+    };
+    const backupNetwork = { panId: 0x2a4f, extendedPanId: 'aabbccddeeff0011' };
+    const otherNetwork = { panId: 0x1a62, extendedPanId: 'dddddddddddddd01' };
+
+    const toModeStep = async () => {
+      const begun = await beginZigbeeSetup(ctx, { found: null, host: '192.0.2.40:6638' });
+      if (begun.kind !== 'step') throw new Error('expected the adapter step');
+      const adapter = await continueZigbeeSetup(ctx, begun.state, {
+        kind: 'form',
+        values: { adapter: 'zstack' },
+      });
+      if (adapter.kind !== 'step') throw new Error('expected the mode step');
+      return adapter.state;
+    };
+    const toBackupStep = async (includeDatabase: boolean) => {
+      const mode = await continueZigbeeSetup(ctx, await toModeStep(), {
+        kind: 'form',
+        values: { mode: 'backup', include_database: includeDatabase },
+      });
+      if (mode.kind !== 'step') throw new Error('expected the back-up step');
+      expect(mode.step.stepKey).toBe('zigbee.backup_file');
+      return mode.state;
+    };
+
+    // New network: only a stick that said it holds nothing goes ahead; one that couldn't be read asks.
+    const newOnEmpty = await continueZigbeeSetup(
+      ctx,
+      await toModeStep(),
+      { kind: 'form', values: { mode: 'new', include_database: false } },
+      { probeTcp: probeSaying({ existingNetwork: 'none' }) },
+    );
+    expect(newOnEmpty.kind).toBe('done');
+    const newOnUnknown = await continueZigbeeSetup(
+      ctx,
+      await toModeStep(),
+      { kind: 'form', values: { mode: 'new', include_database: false } },
+      { probeTcp: probeSaying({ existingNetwork: 'unknown' }) },
+    );
+    expect(newOnUnknown.kind).toBe('step');
+    if (newOnUnknown.kind !== 'step') return;
+    expect(newOnUnknown.step.stepKey).toBe('zigbee.confirm_erase_unchecked');
+    const erased = await continueZigbeeSetup(ctx, newOnUnknown.state, {
+      kind: 'form',
+      values: { action: 'erase_and_start_new' },
+    });
+    expect(erased.kind).toBe('done');
+
+    // Move onto an empty stick, or onto the stick that already holds this network: no question.
+    for (const stick of [
+      { existingNetwork: 'none' as const },
+      { existingNetwork: 'present' as const, network: backupNetwork },
+    ]) {
+      const moved = await continueZigbeeSetup(ctx, await toBackupStep(false), backupUpload, {
+        probeTcp: probeSaying(stick),
+      });
+      expect(moved.kind).toBe('done');
+      if (moved.kind === 'done')
+        expect(moved.config.coordinatorBackup?.extended_pan_id).toBe('aabbccddeeff0011');
+    }
+
+    // Move onto a stick holding another network, or one that couldn't be read: ask, and stop leaves it alone.
+    for (const stick of [
+      { existingNetwork: 'present' as const, network: otherNetwork },
+      { existingNetwork: 'present' as const },
+      { existingNetwork: 'unknown' as const },
+    ]) {
+      const asked = await continueZigbeeSetup(ctx, await toBackupStep(false), backupUpload, {
+        probeTcp: probeSaying(stick),
+      });
+      expect(asked.kind).toBe('step');
+      if (asked.kind !== 'step') return;
+      expect(asked.step.stepKey).toBe('zigbee.confirm_replace_network');
+      if (asked.step.kind === 'form') {
+        expect(asked.step.fields[0]?.options).toEqual(['replace_with_backup', 'stop']);
+        expect(asked.step.fields[0]?.value).toBe('stop');
+      }
+
+      const stopped = await continueZigbeeSetup(ctx, asked.state, {
+        kind: 'form',
+        values: { action: 'stop' },
+      });
+      expect(stopped).toMatchObject({ kind: 'error', errorCode: 'failed', state: null });
+      const unanswered = await continueZigbeeSetup(ctx, asked.state, { kind: 'form', values: {} });
+      expect(unanswered.kind).toBe('error');
+      if (unanswered.kind === 'error')
+        expect(unanswered.step?.stepKey).toBe('zigbee.confirm_replace_network');
+      const replaced = await continueZigbeeSetup(ctx, asked.state, {
+        kind: 'form',
+        values: { action: 'replace_with_backup' },
+      });
+      expect(replaced.kind).toBe('done');
+    }
+
+    // With a Zigbee2MQTT database the question comes before it, and the stick is checked once.
+    probeCalls = 0;
+    const askedFirst = await continueZigbeeSetup(ctx, await toBackupStep(true), backupUpload, {
+      probeTcp: probeSaying({ existingNetwork: 'present', network: otherNetwork }),
+    });
+    expect(askedFirst.kind).toBe('step');
+    if (askedFirst.kind !== 'step') return;
+    expect(askedFirst.step.stepKey).toBe('zigbee.confirm_replace_network');
+    const dbStep = await continueZigbeeSetup(ctx, askedFirst.state, {
+      kind: 'form',
+      values: { action: 'replace_with_backup' },
+    });
+    expect(dbStep.kind).toBe('step');
+    if (dbStep.kind !== 'step') return;
+    expect(dbStep.step.stepKey).toBe('zigbee.database_file');
+    const done = await continueZigbeeSetup(
+      ctx,
+      dbStep.state,
+      {
+        kind: 'file',
+        name: 'database.db',
+        contentBase64: Buffer.from(SAMPLE_Z2M_DATABASE_DB, 'utf8').toString('base64'),
+      },
+      { probeTcp: probeSaying({ existingNetwork: 'present', network: otherNetwork }) },
+    );
+    expect(done.kind).toBe('done');
+    if (done.kind === 'done') expect(done.config.importedDatabase).toContain('lumi.sensor_magnet.aq2');
+    expect(probeCalls).toBe(1);
+
+    expect(
+      stickSafeForBackup(
+        { existingNetwork: 'present', network: { ...backupNetwork, panId: 0x2a50 } },
+        backupNetwork,
+      ),
+    ).toBe(false);
   });
 
   it('refuses typed ports outside 6638, 20108, and 8888 with a clear detail', async () => {
@@ -1855,10 +2236,12 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       const begin = await must(instance.beginSetup)({ found: null, host: null }, ac.signal);
       if (begin.kind !== 'step') throw new Error('expected a pairing step');
       let result: unknown = null;
-      const pairing = must(instance.continueSetup)(begin.state, { kind: 'pairing_open' }, ac.signal).then((r) => {
-        result = r;
-        return r;
-      });
+      const pairing = must(instance.continueSetup)(begin.state, { kind: 'pairing_open' }, ac.signal).then(
+        (r) => {
+          result = r;
+          return r;
+        },
+      );
       await settle();
       expect(activeCtrl.permitJoinCalls).toEqual([180]);
 

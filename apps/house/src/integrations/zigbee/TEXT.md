@@ -29,6 +29,12 @@ entries into the web and phone apps’ `src/i18n/` catalogs.
 | `zigbee.confirm_erase_network.action_hint` | Starting a new network will erase the network on this stick and unpair its devices. | Een nieuw netwerk starten wist het netwerk op deze stick en ontkoppelt de apparaten. |
 | `zigbee.confirm_erase_network.action.move_existing` | Move the existing network instead (import back-up) | In plaats daarvan het bestaande netwerk overzetten (back-up importeren) |
 | `zigbee.confirm_erase_network.action.erase_and_start_new` | Erase the network on this stick and start a new one | Het netwerk op deze stick wissen en een nieuw netwerk starten |
+| `zigbee.confirm_erase_unchecked` | Whombat couldn’t check whether this stick holds a Zigbee network | Whombat kon niet nagaan of er al een Zigbee-netwerk op deze stick staat |
+| `zigbee.confirm_replace_network` | This stick holds a different Zigbee network than your back-up, or Whombat couldn’t check it | Op deze stick staat een ander Zigbee-netwerk dan in je back-up, of Whombat kon het niet nagaan |
+| `zigbee.confirm_replace_network.action` | What would you like to do? | Wat wil je doen? |
+| `zigbee.confirm_replace_network.action_hint` | Restoring your back-up erases the network on this stick and unpairs its devices. | Je back-up terugzetten wist het netwerk op deze stick en ontkoppelt de apparaten. |
+| `zigbee.confirm_replace_network.action.replace_with_backup` | Erase the network on this stick and restore my back-up | Het netwerk op deze stick wissen en mijn back-up terugzetten |
+| `zigbee.confirm_replace_network.action.stop` | Stop and leave the stick as it is | Stoppen en de stick laten zoals hij is |
 | `zigbee.backup_file` | First stop Home Assistant ZHA or Zigbee2MQTT so it releases the stick, then upload your coordinator back-up JSON. | Stop eerst Home Assistant ZHA of Zigbee2MQTT zodat de stick vrijkomt, en upload daarna je coördinator-back-up (JSON). |
 | `zigbee.database_file` | Upload your Zigbee2MQTT database.db file so Whombat knows your paired devices right away. | Upload je Zigbee2MQTT database.db-bestand zodat Whombat je gekoppelde apparaten meteen kent. |
 | `zigbee.pairing_window` | Put your Zigbee device in pairing mode while Whombat listens for up to 3 minutes. | Zet je Zigbee-apparaat in koppelstand terwijl Whombat maximaal 3 minuten luistert. |
