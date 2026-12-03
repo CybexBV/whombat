@@ -345,7 +345,7 @@ describe('1. Open items keep document details, reversals left out, two documents
       supplier,
       invoiceFields({
         documentType: 'credit_note',
-        invoiceNumber: 'CN-2026-100',
+        invoiceNumber: 'CRED-2026-100',
         issueDate: '2026-11-08',
         totalNet: 1000,
         totalVat: 0,
@@ -359,7 +359,7 @@ describe('1. Open items keep document details, reversals left out, two documents
       description: 'Credit note',
       dossierId: cn.dossierId,
       counterpartyId: supplier,
-      invoiceNumber: 'CN-2026-100',
+      invoiceNumber: 'CRED-2026-100',
       lines: [line('1600', 1000, 0, { counterpartyId: supplier, itemRef: ref }), line('4100', 0, 1000)],
     });
 
@@ -636,7 +636,7 @@ describe('4. Settled-item read and matcher guard', () => {
       supplier,
       invoiceFields({
         documentType: 'credit_note',
-        invoiceNumber: 'CN-2027-001',
+        invoiceNumber: 'CRED-2027-001',
         issueDate: '2027-01-06',
         totalNet: 2000,
         totalVat: 0,
@@ -650,7 +650,7 @@ describe('4. Settled-item read and matcher guard', () => {
       description: 'Jan credit',
       dossierId: janCn.dossierId,
       counterpartyId: supplier,
-      invoiceNumber: 'CN-2027-001',
+      invoiceNumber: 'CRED-2027-001',
       lines: [line('1600', 2000, 0, { counterpartyId: supplier, itemRef: janRef }), line('4100', 0, 2000)],
     });
     await postProposal({
