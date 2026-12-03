@@ -92,8 +92,10 @@ export function valueOfWords(reg: VictronRegister, words: readonly number[]): Vi
     return { value, unit: null, label, writable: reg.writable };
   }
   const known = knownChoice(reg, value);
+  // An error code Victron's list doesn't name yet (VE.Bus error 11) is still an error: its number is kept.
+  const code = /\/(VebusError|ErrorCode)$/.test(reg.path);
   return {
-    value: reg.choices && !known ? null : value,
+    value: reg.choices && !known && !code ? null : value,
     unit: reg.unit,
     label: reg.choices && known ? (reg.choices.find((c) => c.value === value)?.label ?? null) : null,
     writable: reg.writable,

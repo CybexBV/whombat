@@ -115,10 +115,13 @@ describe('scanning a GX', () => {
     expect(() => matchHardware({ device: cabin ?? '' }, { gx: null, device: freezer })).toThrow(
       /another device/,
     );
-    // A VE.Bus system has neither a serial nor a product: its name tells it, and without one nothing does.
-    expect((await deviceIdentity(link, 227, 'vebus')).id).toBeNull();
+    // A VE.Bus system has neither a serial nor a product: its name tells it, no name too.
+    expect((await deviceIdentity(link, 227, 'vebus')).id).toBe('unnamed');
     put(deviceOf('vebus'), '/CustomName', 'Cabin');
-    expect((await deviceIdentity(link, 227, 'vebus')).id).toMatch(/^n[0-9a-f]{8}$/);
+    const named = await deviceIdentity(link, 227, 'vebus');
+    expect(named.id).toMatch(/^n[0-9a-f]{8}$/);
+    // An Undo made on the unnamed one is never run on a named one put in its place.
+    expect(() => matchHardware({ device: 'unnamed' }, { gx: null, device: named })).toThrow(/another device/);
   });
 
   it('finds a device whose first registers this firmware lacks', async () => {
@@ -165,6 +168,17 @@ describe('reading', () => {
     expect(v['/Ac/ActiveIn/CurrentLimit']).toMatchObject({ value: 16, unit: 'A' });
   });
 
+  it('keeps an error code Victron’s list doesn’t name, so it is still an alarm', async () => {
+    put(deviceOf('vebus'), '/VebusError', 11);
+    const v = await readValues(link, 227, 'vebus', ['/VebusError']);
+    expect(v['/VebusError']).toMatchObject({ value: 11, label: null });
+    const o = await readOverview(link, list);
+    expect(o.alarms.find((a) => a.unit === 227)).toMatchObject({
+      path: '/VebusError',
+      name: 'VE.Bus error 11',
+    });
+  });
+
   it('reads around registers an older GX doesn’t have', async () => {
     gx.knobs.missing.add(addressOf('system', '/Dc/Battery/Voltage'));
     const v = await readValues(link, 100, 'system', null);
@@ -208,6 +222,15 @@ describe('reading', () => {
 });
 
 describe('controls', () => {
+  it('binds each control to the GX and device the list showed', async () => {
+    const controls = await listControls(link, list);
+    expect(findControl(controls, { control: 'mode', unit: 227 }).listedAs).toEqual({
+      gx: 'c0619ab1d2e3',
+      device: 'unnamed',
+    });
+    expect(findControl(controls, { control: 'relay', which: 2 }).listedAs).toEqual({ gx: 'c0619ab1d2e3' });
+  });
+
   it('lists what can be changed with its value now', async () => {
     const controls = await listControls(link, list);
     const get = (control: string, unit?: number) =>
@@ -269,6 +292,13 @@ describe('controls', () => {
     expect(ev.length).toBeGreaterThan(0);
     expect(ev.every((c) => c.locked === WELDED_TEXT)).toBe(true);
     await expect(setControl(link, list, { control: 'ev_charging' }, false)).rejects.toThrow(WELDED_TEXT);
+    // Welded since the controls were read: asked again just before the write.
+    put(deviceOf('evcharger'), '/Status', 2);
+    await expect(
+      setControl(link, list, { control: 'ev_charging' }, false, {
+        beforeWrite: async () => put(deviceOf('evcharger'), '/Status', 9),
+      }),
+    ).rejects.toThrow(WELDED_TEXT);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
   });
 

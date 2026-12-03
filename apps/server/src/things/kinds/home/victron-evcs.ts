@@ -8,7 +8,7 @@ import type { ThingControl } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { badRequest } from '../../../lib/errors';
 import type { Services } from '../../../services';
-import { EVCS_WELDED } from '../../../victron/controls';
+import { EVCS_WELDED, WELDED_TEXT } from '../../../victron/controls';
 import {
   EVCS_FAULTS,
   EVCS_MODES,
@@ -345,6 +345,8 @@ const evcsSet: KindAction = async ({ services, row }, { target, value, expect })
       { ...SESSION, effect: 'things.action', writes: true },
       async (link) => {
         const before = await readEvcs(link);
+        // Welded contacts may still carry power: never “already off”, nothing changed.
+        if (before.status === EVCS_WELDED) throw new VictronError('refused', WELDED_TEXT);
         const plan = planEvcs(before, target, value);
         if (expect === undefined && evcsValue(before, plan.setting) === plan.value)
           return {

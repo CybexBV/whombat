@@ -50,6 +50,12 @@ export function controlTarget(c: Pick<Control, 'control' | 'unit' | 'service' | 
   return `${c.control}@${c.unit}/${c.service}${c.which ? `#${c.which}` : ''}`;
 }
 
+/** A press's target: the control, bound to the GX and device the listing showed (`listedAs`). */
+export function pressTarget(c: Pick<Control, 'control' | 'unit' | 'service' | 'which' | 'listedAs'>): string {
+  const at = c.listedAs;
+  return `${controlTarget(c)}${at ? `~${at.gx}${at.device ? `~${at.device}` : ''}` : ''}`;
+}
+
 const TARGET =
   /^([a-z_]+)@(\d{1,3})\/([a-z0-9_]{1,40})(?:#(\d))?(?:~([0-9a-f]{12})(?:~([A-Za-z0-9-]{1,40}))?)?$/;
 
@@ -272,6 +278,7 @@ function shownWords(c: Control): string {
 
 export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
   const target = controlTarget(c);
+  const press = pressTarget(c);
   const base: ThingControl = {
     id: clip(target, 200),
     label: clip(controlLabel(c), 60),
@@ -291,7 +298,7 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
       ...base,
       state: clip(running ? `${running}${on ? ' · started by hand' : ''}` : state, 60),
       on,
-      toggle: btn({ action: VICTRON_SET, target, value: !on, label, ...(confirm ? { confirm } : {}) }),
+      toggle: btn({ action: VICTRON_SET, target: press, value: !on, label, ...(confirm ? { confirm } : {}) }),
     };
   }
   // A limit that can be lifted: a switch for whether there is one, the amount on its own tile.
@@ -304,7 +311,7 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
       on: limited,
       toggle: btn({
         action: VICTRON_SET,
-        target,
+        target: press,
         value: !limited,
         label: limited ? 'Remove limit' : 'Set a limit',
         ...(limited
@@ -329,7 +336,7 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
         on,
         toggle: btn({
           action: VICTRON_SET,
-          target,
+          target: press,
           value: on ? 'off' : 'auto',
           label: on ? 'Turn off' : 'Turn on',
         }),
@@ -345,7 +352,7 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
         const confirm = confirmOf(c, v, label);
         return btn({
           action: VICTRON_SET,
-          target,
+          target: press,
           value: v,
           label,
           ...(v === 'off' || v === 'standby' ? { tone: 'danger' as const, icon: 'power' as const } : {}),
@@ -366,7 +373,11 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
         value,
         ...range,
         ...(c.unit_label ? { unit: c.unit_label.slice(0, 8) } : {}),
-        button: btn({ action: VICTRON_SET, target, label: clip(`Set ${controlLabel(c).toLowerCase()}`, 30) }),
+        button: btn({
+          action: VICTRON_SET,
+          target: press,
+          label: clip(`Set ${controlLabel(c).toLowerCase()}`, 30),
+        }),
       },
     };
   }
@@ -377,7 +388,7 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
     ...base,
     state,
     on,
-    toggle: btn({ action: VICTRON_SET, target, value: !on, label, ...(confirm ? { confirm } : {}) }),
+    toggle: btn({ action: VICTRON_SET, target: press, value: !on, label, ...(confirm ? { confirm } : {}) }),
   };
 }
 
@@ -385,6 +396,7 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
 function limitAmountTile(c: Control, ctx: ControlsViewCtx): ThingControl | null {
   if (!c.none || c.locked || typeof c.value !== 'number') return null;
   const target = controlTarget(c);
+  const press = pressTarget(c);
   const value = writable(c, c.value);
   const range = stepperOf(c, value);
   return {
@@ -396,7 +408,7 @@ function limitAmountTile(c: Control, ctx: ControlsViewCtx): ThingControl | null 
       value,
       ...range,
       ...(c.unit_label ? { unit: c.unit_label.slice(0, 8) } : {}),
-      button: button(ctx.buttons, { action: VICTRON_SET, target, label: 'Set the limit' }),
+      button: button(ctx.buttons, { action: VICTRON_SET, target: press, label: 'Set the limit' }),
     },
   };
 }

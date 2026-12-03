@@ -14,6 +14,7 @@ import {
   liveControlsPanel,
   parseTarget,
   planSet,
+  pressTarget,
   setResult,
 } from './victron-controls';
 
@@ -438,6 +439,16 @@ describe('the Victron controls', () => {
   it('names a control as its target and reads it back', () => {
     const relay = CONTROLS.find((c) => c.control === 'relay') as Control;
     expect(controlTarget(relay)).toBe('relay@100/system#1');
+    // A press is bound to the GX and device its tile was listed for: another one at that unit since is left alone.
+    const bound = { ...relay, listedAs: { gx: 'c0619ab1d2e3', device: 'n1a2b3c4d' } };
+    expect(parseTarget(pressTarget(bound))).toMatchObject({
+      unit: 100,
+      gx: 'c0619ab1d2e3',
+      device: 'n1a2b3c4d',
+    });
+    const tile = liveControlsPanel([bound], { buttons: { row: ROW } })?.groups[0]?.items[0];
+    expect(tile?.toggle?.target).toBe('relay@100/system#1~c0619ab1d2e3~n1a2b3c4d');
+    expect(tile?.id).toBe('relay@100/system#1');
     expect(parseTarget('relay@100/system#1')).toEqual({
       control: 'relay',
       unit: 100,

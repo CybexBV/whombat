@@ -385,15 +385,16 @@ export async function deviceIdentity(
     if (typeof v !== 'number' || v <= 0) return { id: null, required: true };
     product = `product-${v}`;
   }
+  if (!has('/CustomName')) return product ? { id: product, required: true } : { id: null, required: false };
   const own = await ownName(link, unit, service);
   if (own === undefined) return { id: null, required: true };
-  const name = own ? `n${createHash('sha256').update(own).digest('hex').slice(0, 8)}` : '';
-  const id = [product, name].filter(Boolean).join('-');
-  return id ? { id, required: true } : { id: null, required: false };
+  // No name is a fact too: a device named since (or a named one put in its place) isn't this one.
+  const name = own ? `n${createHash('sha256').update(own).digest('hex').slice(0, 8)}` : 'unnamed';
+  return { id: [product, name].filter(Boolean).join('-'), required: true };
 }
 
 const OTHER_GX =
-  'That change was made on another GX than the one at this address now, so Whombat left this one alone.';
+  'That was meant for another GX than the one at this address now, so Whombat left this one alone.';
 const OTHER_GX_NOW =
   'Another GX answers at this address just now, so Whombat left it alone. Look again in a moment.';
 const NO_SERIAL = 'This GX didn’t say which one it is just now, so Whombat left it alone.';
@@ -423,7 +424,7 @@ export function matchHardware(
     throw new VictronError(
       'refused',
       now.device.id
-        ? 'That change was made on another device than the one there now, so Whombat left this one alone.'
+        ? 'That was meant for another device than the one there now, so Whombat left this one alone.'
         : 'That device didn’t say which one it is just now, so Whombat left it alone.',
     );
 }

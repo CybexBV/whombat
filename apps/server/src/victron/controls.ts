@@ -11,7 +11,7 @@ import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../conne
 import { GX_UNIT, victronKind } from './devices';
 import { rawOf, registersFor, type VictronRegister, VictronValueError, wordsFor } from './map';
 import { readRegisters, readValues, type VictronValue, valueOfWords } from './read';
-import { answersAs, type GxDevices, sameAsListed } from './scan';
+import { answersAs, deviceKey, type GxDevices, sameAsListed } from './scan';
 import { type ModbusLink, VictronError, writeAndCheck } from './session';
 
 export const CONTROL_IDS = [
@@ -61,6 +61,11 @@ export interface Control {
   locked?: string;
   /** The value is the nearest the GX can say (the grid setpoint past 32 765 W, to 100 W): Undo can't put it back. */
   rounded?: boolean;
+  /**
+   * The GX and device the list said were there when this listing was made (`GxDevices.seen`): a press made from it is
+   * bound to them, so a tile named for one device never changes another that took its unit since.
+   */
+  listedAs?: { gx: string; device?: string };
 }
 
 type ModeTable = Readonly<Record<string, number>>;
@@ -309,6 +314,10 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       value: valueFrom(place, raw, extra),
       ...more,
     };
+    const device = victronKind(place.service).gxOnly
+      ? null
+      : list.seen?.[deviceKey({ unit: place.unit, service: place.service })]?.id;
+    if (list.serial) c.listedAs = { gx: list.serial, ...(device ? { device } : {}) };
     PLACES.set(c, place);
     out.push(c);
   };
@@ -577,6 +586,16 @@ async function relayOneLock(link: ModbusLink): Promise<string | null> {
 /** Said when ESS was taken over while Whombat wrote to it. */
 const TAKEN_OVER_TEXT =
   'Something else took over ESS while Whombat changed it, so Whombat can’t say the change holds. Check ESS before trying again.';
+
+/** An EV charger's welded contacts, asked just before a write: its status may have changed since the listing. */
+async function weldedLock(link: ModbusLink, unit: number): Promise<string | null> {
+  const values = await readValues(link, unit, 'evcharger', ['/Status']).catch(() => ({}));
+  const status = (values as Record<string, VictronValue>)['/Status']?.value;
+  if (status === EVCS_WELDED) return WELDED_TEXT;
+  return typeof status === 'number'
+    ? null
+    : 'Whombat couldn’t read the EV charger’s status just now, so it left the charger alone.';
+}
 
 /** Where a connected genset's start/stop answers. */
 const GENSET_UNIT = 1;
@@ -878,7 +897,8 @@ export async function setControl(
   // asked again just before the write.
   const lockNow =
     (await writeLock(link, c.unit, c.service, c.path)) ??
-    (c.control === 'relay' && c.which === 1 ? await relayOneLock(link) : null);
+    (c.control === 'relay' && c.which === 1 ? await relayOneLock(link) : null) ??
+    (c.service === 'evcharger' ? await weldedLock(link, c.unit) : null);
   if (lockNow) throw new VictronError('refused', lockNow);
   // Already so, read exactly in this session: nothing is written.
   if (leaveIfSame && expect === undefined && !shown.rounded && sameValue(shown.value, value))

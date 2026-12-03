@@ -114,6 +114,8 @@ describe('the Victron tools', () => {
           value: 'on',
           expect: 'off',
           gx: 'c0619ab1d2e3',
+          // Without a serial or product, it is the one without a name of its own.
+          device: 'unnamed',
         },
       },
     });
