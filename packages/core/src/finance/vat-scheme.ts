@@ -451,7 +451,6 @@ export function resolveGrossPurchaseCode(
     purchaseMode: 'gross' | 'reverse_charge_no_input';
   },
 ): GrossPurchaseResolution {
-  if (group.vatCode === 'review') return { mode: 'review' };
   const posRate = positiveRate(group.rate);
   if (isReverseCharge(group.vatCode)) {
     // Reverse charge means the supplier charged no VAT: VAT on such an invoice is the owner's to decide.
@@ -459,8 +458,9 @@ export function resolveGrossPurchaseCode(
     return { mode: 'reverse_charge', vatCode: group.vatCode as VatCode };
   }
   const learned = options.learnedVatCode;
+  // A group on review (reverse-charge words the reader couldn't place) takes only a reverse-charge code it was taught.
   if (
-    group.vatCode === null &&
+    (group.vatCode === null || group.vatCode === 'review') &&
     isReverseCharge(learned) &&
     group.vat === 0 &&
     !posRate &&
@@ -468,13 +468,15 @@ export function resolveGrossPurchaseCode(
   ) {
     return { mode: 'reverse_charge', vatCode: learned as VatCode };
   }
+  if (group.vatCode === 'review') return { mode: 'review' };
   if (options.purchaseMode === 'reverse_charge_no_input') {
     return { mode: 'review' };
   }
   if (group.vat === 0) {
     if (group.vatCode !== null)
       return NO_VAT_CODES.has(group.vatCode) ? { mode: 'gross' } : { mode: 'review' };
-    return learned !== null && NO_VAT_CODES.has(learned) ? { mode: 'gross' } : { mode: 'review' };
+    // What the supplier taught fits only an invoice that names no rate above 0%, as `resolveCode` reads it.
+    return learned !== null && NO_VAT_CODES.has(learned) && !posRate ? { mode: 'gross' } : { mode: 'review' };
   }
   // VAT on the invoice where its own code says there is none is the owner's to decide.
   if (group.vatCode !== null && NO_VAT_CODES.has(group.vatCode)) return { mode: 'review' };

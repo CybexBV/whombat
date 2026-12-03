@@ -332,6 +332,16 @@ function resolveCode(
   const dutch = side === 'purchase' ? otherCountry === 'NL' : !otherCountry || otherCountry === 'NL';
   const byRate = dutch && fields.currency === 'EUR' ? dutchRateCode(group.rate) : null;
   const learned = counterparty?.defaultVatCode ?? null;
+  // A group without VAT left on review (reverse-charge words with a party abroad, or one the reader can't place) takes
+  // a reverse-charge code the counterparty taught, as a group without a code does; a VAT-free one never fills it.
+  if (group.vatCode === 'review') {
+    const fits =
+      isReverseCharge(learned) &&
+      group.vat === 0 &&
+      !positiveRate(group.rate) &&
+      (learned !== 'nl_reverse_charge' || dutch);
+    return fits ? (learned as VatCode) : 'review';
+  }
   const taught = learned !== null && group.vatCode === null && byRate === null;
   const code =
     group.vatCode ?? (byRate && learned && learned !== byRate ? 'review' : (byRate ?? learned)) ?? 'review';

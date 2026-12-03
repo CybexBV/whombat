@@ -919,6 +919,48 @@ describe('an invoice under reverse charge in a KOR period', () => {
     );
   });
 
+  it('waits on review for “Reverse charge” from abroad, whatever VAT-free code the supplier taught', async () => {
+    await t.services.db.insert(financeCounterparties).values({
+      id: newId('financeCounterparty'),
+      burrowId: TEST_BURROW_ID,
+      name: 'Example Software GmbH',
+      nameNorm: normalizeCounterpartyName('Example Software GmbH'),
+      country: 'DE',
+      vatId: 'DE123456789',
+      ibans: ['DE89370400440532013000'],
+      defaultAccountCode: { [holding]: '4100' },
+      defaultVatCode: { [holding]: 'none' },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const pdf = minimalPdfPages([
+      [
+        'Example Software GmbH',
+        'USt-IdNr. DE123456789',
+        'Rechnung an:',
+        ...TO_HOLDING,
+        'Invoice number: ES-2026-0042',
+        'Invoice date: 01-12-2026',
+      ],
+      [
+        'Subtotal EUR 1.000,00',
+        'VAT 0% EUR 0,00',
+        'Reverse charge',
+        'Total EUR 1.000,00',
+        'Pay to DE89 3704 0044 0532 0130 00',
+      ],
+    ]);
+    const ref = { connectionId: 'con_mailtest0093', messageId: 'msg-0093', adminIds: [holding] };
+    const dossier = await dossierOf(await mailed('ES-2026-0042.pdf', pdf, ref));
+    expect(dossier).toMatchObject({ administrationId: holding, kind: 'purchase_invoice' });
+    expect(dossier.fields.vat).toEqual([expect.objectContaining({ vatCode: 'review', vat: 0 })]);
+    expect(dossier.evidence['vat.0.vatCode']?.text).toMatch(/reverse charge/i);
+    const draft = await proposalOf(dossier.id);
+    expect(draft.lines.map((l) => l.vatCode)).toContain('review');
+    // Not drafted at the full amount as if VAT-free: the owner says what it is, and the incidental return follows.
+    expect(draft.lines.filter((l) => l.accountCode === '4100').every((l) => l.vatCode !== 'none')).toBe(true);
+  });
+
   it('asks the rate of a UBL invoice under reverse charge at 0% rather than booking it VAT-free', async () => {
     const ref = { connectionId: 'con_mailtest0092', messageId: 'msg-0092', adminIds: [holding] };
     const dossier = await dossierOf(
