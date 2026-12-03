@@ -43,6 +43,7 @@ class FixedHashes(unittest.TestCase):
             fixed_hashes.HASHES: json.dumps(
                 {
                     'runtimePnpm': {'hash': 'sha256-r', 'digest': '', 'fetcherVersion': 4, 'pnpmWorkspaces': ['a...', 'b...']},
+                    'housePnpm': {'hash': 'sha256-o', 'digest': '', 'fetcherVersion': 4, 'pnpmWorkspaces': ['c...']},
                     'consolePnpm': {'hash': 'sha256-c', 'digest': '', 'fetcherVersion': 4},
                     'applianceGo': {'hash': 'sha256-a', 'digest': ''},
                     'hostsGo': {'hash': 'sha256-h', 'digest': ''},
@@ -86,14 +87,14 @@ class FixedHashes(unittest.TestCase):
         self.write('pnpm-lock.yaml', 'lockfileVersion: 9\npackages: {left-pad: 1}\n')
         code, said = self.check()
         self.assertEqual(code, 1)
-        self.assertEqual(self.stale(), ['runtimePnpm'])
-        self.assertIn('--refresh runtimePnpm', said)
+        self.assertEqual(self.stale(), ['runtimePnpm', 'housePnpm'])
+        self.assertIn('--refresh runtimePnpm housePnpm', said)
         self.assertIn(fixed_hashes.HASHES, said)
 
     def test_each_input_makes_only_its_own_hash_stale(self):
         cases = {
-            'pnpm-workspace.yaml': ['runtimePnpm'],
-            'patches/a@1.patch': ['runtimePnpm'],
+            'pnpm-workspace.yaml': ['runtimePnpm', 'housePnpm'],
+            'patches/a@1.patch': ['runtimePnpm', 'housePnpm'],
             'appliance/console/ui/pnpm-lock.yaml': ['consolePnpm'],
             'appliance/go.sum': ['applianceGo'],
             'hosts/go.mod': ['hostsGo'],
@@ -106,10 +107,10 @@ class FixedHashes(unittest.TestCase):
                 self.write(path, before)
                 self.assertEqual(self.stale(), [])
 
-    def test_a_new_patch_makes_the_runtime_store_stale(self):
+    def test_a_new_patch_makes_the_pnpm_stores_stale(self):
         self.write('patches/b@2.patch', 'diff\n')
         self.git('add', 'patches/b@2.patch')
-        self.assertEqual(self.stale(), ['runtimePnpm'])
+        self.assertEqual(self.stale(), ['runtimePnpm', 'housePnpm'])
         self.git('rm', '-q', '-f', 'patches/b@2.patch')
         self.assertEqual(self.stale(), [])
 
@@ -132,7 +133,7 @@ class FixedHashes(unittest.TestCase):
         lock = json.loads((self.root / fixed_hashes.LOCK).read_text())
         lock['nodes']['nixpkgs']['locked']['rev'] = 'b' * 40
         self.write(fixed_hashes.LOCK, json.dumps(lock))
-        self.assertEqual(self.stale(), ['runtimePnpm', 'consolePnpm', 'applianceGo', 'hostsGo'])
+        self.assertEqual(self.stale(), ['runtimePnpm', 'housePnpm', 'consolePnpm', 'applianceGo', 'hostsGo'])
 
     def test_what_a_store_is_fetched_with_is_an_input(self):
         hashes = fixed_hashes.load(self.root)
@@ -140,6 +141,10 @@ class FixedHashes(unittest.TestCase):
         hashes['consolePnpm']['fetcherVersion'] = 5
         fixed_hashes.save(self.root, hashes)
         self.assertEqual(self.stale(), ['runtimePnpm', 'consolePnpm'])
+        # The house service's store is fetched for its own workspaces: changing them leaves the runtime's alone.
+        hashes['housePnpm']['pnpmWorkspaces'] = ['c...', 'd...']
+        fixed_hashes.save(self.root, hashes)
+        self.assertEqual(self.stale(), ['runtimePnpm', 'housePnpm', 'consolePnpm'])
 
     def test_an_entry_without_a_hash_is_stale(self):
         hashes = fixed_hashes.load(self.root)

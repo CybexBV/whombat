@@ -260,6 +260,7 @@ func New(cfg *config.Config, recovery bool, log *slog.Logger) (*Daemon, error) {
 		OnClaimed: d.MarkClaimed,
 		AdminUIDs: []uint32{0, uint32(os.Getuid())}, CheckNow: d.CheckNow, WakeEngine: d.wakeEngine, Helper: helper}
 	d.Broker.Channel = d.Channel // the update channel's routes (broker/channel.go)
+	d.Broker.HouseMarker = broker.DefaultHouseMarker
 	if cfg.BackupSocket != "" {
 		bc := backupclient.Client{Socket: cfg.BackupSocket}
 		d.Broker.RestoreState = func(ctx context.Context) (broker.RestoreState, error) {
