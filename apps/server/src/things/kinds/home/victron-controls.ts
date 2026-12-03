@@ -24,6 +24,7 @@ import {
   type ControlId,
   type ControlValue,
   controlValueWords,
+  EARTH_TEXT,
   ECO_NOTE,
   EV_MANUAL_TEXT,
   EV_MODE_WORDS,
@@ -212,6 +213,8 @@ function lockedState(c: Control): string {
       return 'No input in use';
     case WELDED_TEXT:
       return 'Welded contacts: call your installer';
+    case EARTH_TEXT:
+      return 'Earth fault: call your installer';
     case UNTOLD_TEXT:
       return 'Look again in a moment';
     case EV_MANUAL_TEXT:

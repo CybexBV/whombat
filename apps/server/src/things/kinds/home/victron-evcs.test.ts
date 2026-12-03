@@ -90,7 +90,23 @@ describe('the charging station’s page', () => {
     expect(EVCS_CHECKS.map((c) => [c.check, c.startsOn])).toEqual([['victron_evcs.fault', true]]);
     // A Dutch reader gets it in Dutch, the fault's own name too.
     expect(localizePhrase(fault[0]?.title ?? '', 'nl')).toBe('Het laadstation meldt: Aardlek');
-    expect(localizePhrase(fault[0]?.detail ?? '', 'nl')).toMatch(/^Het is gestopt met laden/);
+    const hot = evcsNotices(reading({ status: 14, statusText: 'Too hot', charging: false }))[0];
+    expect(localizePhrase(hot?.detail ?? '', 'nl')).toMatch(/^Het is gestopt met laden/);
+    // An earth fault can make it unsafe to touch: never told to try the cable and the car, only to call an installer.
+    for (const n of [
+      fault[0],
+      evcsNotices(reading({ status: 8, statusText: 'Ground fault', charging: false }))[0],
+    ]) {
+      expect(n?.detail).toMatch(/Don’t use it/);
+      expect(n?.detail).not.toMatch(/Check the cable/);
+      expect(localizePhrase(n?.detail ?? '', 'nl')).toMatch(/installateur/);
+    }
+    // Nothing on it is offered or changed meanwhile.
+    const earth = reading({ status: 11, statusText: 'Earth leakage', charging: false });
+    expect(evcsControls(earth, { row: ROW }).every((c) => c.toggle?.allowed !== true)).toBe(true);
+    expect(evcsView({ reading: earth, readAt: NOW }, { row: ROW }).verdict).toMatch(
+      /earth fault\. Don’t use it/,
+    );
     expect(localizePhrase(RELAY_ONE_TEXT, 'nl')).toMatch(/^Relais 1 kan een aggregaat starten/);
     expect(localizePhrase(WENT_BACK_TEXT, 'nl')).toMatch(/waarvoor het relais/);
     // Remote start may be off for service: never told to turn it on, only to check why.

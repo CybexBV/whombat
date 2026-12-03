@@ -414,6 +414,27 @@ export const PHRASES = splitPairs({
     'It reports welded contacts, so Whombat leaves it alone. Don’t use it and call your installer.',
     'Hij meldt vastgelaste contacten, dus Whombat laat hem met rust. Gebruik hem niet en bel je installateur.',
   ],
+  'phrase.victronEarth': [
+    'It reports an earth fault, so Whombat leaves it alone. Don’t use it and call your installer.',
+    'Hij meldt een aardfout, dus Whombat laat hem met rust. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.victronLockEarth': ['Earth fault: call your installer', 'Aardfout: bel je installateur'],
+  'phrase.victronEarthVerdict': [
+    '{device} reports an earth fault. Don’t use it and call your installer.',
+    '{device} meldt een aardfout. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.victronEarthDetail': [
+    '{device} reports an earth fault: its earth connection failed or current is leaking away, which can make it unsafe to touch. Don’t use it and call your installer.',
+    '{device} meldt een aardfout: de aarding faalt of er lekt stroom weg, waardoor hij onveilig kan zijn om aan te raken. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.stationEarthDetail': [
+    'It found a fault in its earth connection or current leaking away, which can make it unsafe to touch. Don’t use it and call your installer.',
+    'Hij vond een fout in de aarding of een lekstroom, waardoor hij onveilig kan zijn om aan te raken. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.stationEarthVerdict': [
+    'The charging station reports an earth fault. Don’t use it and call your installer.',
+    'Het laadstation meldt een aardfout. Gebruik hem niet en bel je installateur.',
+  ],
   'phrase.victronLockWelded': [
     'Welded contacts: call your installer',
     'Vastgelaste contacten: bel je installateur',

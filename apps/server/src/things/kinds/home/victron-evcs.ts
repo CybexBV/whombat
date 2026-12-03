@@ -8,7 +8,7 @@ import type { ThingControl } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { badRequest } from '../../../lib/errors';
 import type { Services } from '../../../services';
-import { EVCS_WELDED, WELDED_TEXT } from '../../../victron/controls';
+import { chargerUnsafe, EVCS_EARTH, EVCS_WELDED } from '../../../victron/controls';
 import {
   EVCS_FAULTS,
   EVCS_MODES,
@@ -95,11 +95,13 @@ export function evcsNotices(r: EvcsReading): KindNotice[] {
       tone: 'bad',
       icon: 'plug',
       title,
-      // Welded contacts may not open: the station may not have stopped, and only an installer should look.
+      // Welded contacts may not open, and an earth fault can make it unsafe to touch: only an installer should look.
       detail:
         r.status === EVCS_WELDED
           ? 'Its power contacts may be stuck closed, so it may not have stopped and its cable may still carry power. Don’t use it and call your installer.'
-          : 'It stopped charging because of a fault. Check the cable and the car, and call an installer if it stays.',
+          : EVCS_EARTH.has(r.status)
+            ? 'It found a fault in its earth connection or current leaking away, which can make it unsafe to touch. Don’t use it and call your installer.'
+            : 'It stopped charging because of a fault. Check the cable and the car, and call an installer if it stays.',
       link: {
         kind: 'ask',
         label: 'Look into it',
@@ -190,9 +192,11 @@ export function evcsControls(r: EvcsReading, buttons: ButtonCtx): ThingControl[]
   const why =
     r.status === EVCS_WELDED
       ? 'Welded contacts: call your installer'
-      : !r.serial
-        ? 'Look again in a moment'
-        : null;
+      : EVCS_EARTH.has(r.status)
+        ? 'Earth fault: call your installer'
+        : !r.serial
+          ? 'Look again in a moment'
+          : null;
   if (!why) return controls;
   return controls.map(({ toggle: _t, buttons: _b, stepper: _s, ...c }) => ({
     ...c,
@@ -253,11 +257,13 @@ export function evcsView(read: EvcsRead, buttons: ButtonCtx): KindView {
     verdict:
       r.status === EVCS_WELDED
         ? 'The charging station reports welded contacts. Don’t use it and call your installer.'
-        : EVCS_FAULTS.has(r.status)
-          ? `The charging station reports a fault: ${r.statusText.toLowerCase()}.`
-          : r.charging && r.power > 0
-            ? `Charging the car at ${watts(r.power)}: ${kwh(r.sessionEnergy)} so far.`
-            : `The charging station is fine: ${r.statusText.toLowerCase()}.`,
+        : EVCS_EARTH.has(r.status)
+          ? 'The charging station reports an earth fault. Don’t use it and call your installer.'
+          : EVCS_FAULTS.has(r.status)
+            ? `The charging station reports a fault: ${r.statusText.toLowerCase()}.`
+            : r.charging && r.power > 0
+              ? `Charging the car at ${watts(r.power)}: ${kwh(r.sessionEnergy)} so far.`
+              : `The charging station is fine: ${r.statusText.toLowerCase()}.`,
     actions: [],
     readAt: read.readAt,
     refreshS: 15,
@@ -362,8 +368,9 @@ const evcsSet: KindAction = async ({ services, row }, { target, value, expect })
       { ...SESSION, effect: 'things.action', writes: true },
       async (link) => {
         const before = await readEvcs(link);
-        // Welded contacts may still carry power: never “already off”, nothing changed.
-        if (before.status === EVCS_WELDED) throw new VictronError('refused', WELDED_TEXT);
+        // Welded contacts may still carry power, an earth fault can make it unsafe: never “already off”, nothing changed.
+        const unsafe = chargerUnsafe(before.status);
+        if (unsafe) throw new VictronError('refused', unsafe);
         const plan = planEvcs(before, target, value);
         // A press from a page that showed another station is left alone, “already so” too.
         const station = evcsTarget(target)?.station;

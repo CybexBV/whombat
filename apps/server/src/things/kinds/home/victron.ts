@@ -10,7 +10,7 @@
 import type { ThingPagePanel, ThingPageRow } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import type { Services } from '../../../services';
-import { type Control, EVCS_WELDED, listControls } from '../../../victron/controls';
+import { type Control, EVCS_EARTH, EVCS_WELDED, listControls } from '../../../victron/controls';
 import { EVCS_STATUS } from '../../../victron/evcs';
 import type { DeviceReading, GxOverview, VictronAlarm } from '../../../victron/overview';
 import { readOverview } from '../../../victron/overview';
@@ -166,9 +166,11 @@ function alarmLines(alarms: readonly VictronAlarm[], level: 'alarm' | 'warning')
         detail: clip(
           welded(a)
             ? `${a.device} reports welded contacts: they may be stuck closed, so its cable may still carry power. Don’t use it and call your installer.`
-            : level === 'alarm'
-              ? `The GX raises an alarm on ${a.device}. Whombat can read its values and tell you what to do.`
-              : `${a.device} warns about it. Nothing has stopped yet.`,
+            : earthFault(a)
+              ? `${a.device} reports an earth fault: its earth connection failed or current is leaking away, which can make it unsafe to touch. Don’t use it and call your installer.`
+              : level === 'alarm'
+                ? `The GX raises an alarm on ${a.device}. Whombat can read its values and tell you what to do.`
+                : `${a.device} warns about it. Nothing has stopped yet.`,
           200,
         ),
         link: {
@@ -431,17 +433,23 @@ export interface VictronViewCtx {
 /** An EV charger's welded contacts: they may not open. */
 const welded = (a: VictronAlarm) =>
   a.service === 'evcharger' && a.path === '/Status' && a.name === EVCS_STATUS[EVCS_WELDED];
+/** An EV charger's earth fault (its earth connection failing, or current leaking away): unsafe to touch or use. */
+const earthFault = (a: VictronAlarm) =>
+  a.service === 'evcharger' && a.path === '/Status' && [...EVCS_EARTH].some((s) => a.name === EVCS_STATUS[s]);
 
 /**
  * The verdict, shown while nothing watched needs a look: the battery and the sun in one sentence, or an alarm the GX
  * raises (its check may be off), welded contacts with what to do.
  */
 function verdictOf(o: GxOverview): string {
-  const alarm = o.alarms.find(welded) ?? o.alarms.find((a) => a.level === 'alarm');
+  const alarm =
+    o.alarms.find(welded) ?? o.alarms.find(earthFault) ?? o.alarms.find((a) => a.level === 'alarm');
   if (alarm)
     return welded(alarm)
       ? `${alarm.device} reports welded contacts. Don’t use it and call your installer.`
-      : `${alarm.device} raises an alarm: ${alarm.name.toLowerCase()}.`;
+      : earthFault(alarm)
+        ? `${alarm.device} reports an earth fault. Don’t use it and call your installer.`
+        : `${alarm.device} raises an alarm: ${alarm.name.toLowerCase()}.`;
   // The system's own state says a VE.Bus fault even when no device's registers do.
   if (o.system['/SystemState/State']?.value === 2)
     return 'Your Victron system reports a fault: VE.Bus fault condition.';

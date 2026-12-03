@@ -7,7 +7,7 @@
  * most 50 registers at once, so the main block is 5000–5049 and the newer values are asked one by one.
  */
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
-import { boolValue, EVCS_WELDED, WELDED_TEXT } from './controls';
+import { boolValue, chargerUnsafe } from './controls';
 import { type ModbusLink, VictronError, writeAndCheck } from './session';
 
 export const EVCS_UNIT = 1;
@@ -229,7 +229,8 @@ export async function stationNow(link: ModbusLink, setting: EvcsSetting): Promis
     .read(EVCS_UNIT, ADDRESS.mode, ADDRESS.current - ADDRESS.mode + 1)
     .catch(() => null);
   const status = words?.[STATUS_ADDRESS - ADDRESS.mode];
-  if (status === EVCS_WELDED) throw new VictronError('refused', WELDED_TEXT);
+  const unsafe = chargerUnsafe(status);
+  if (unsafe) throw new VictronError('refused', unsafe);
   if (!words || status === undefined) throw new VictronError('refused', UNSAID_TEXT);
   if (setting === 'current' && words[0] !== 0) throw new VictronError('refused', STATION_MANUAL_TEXT);
   const word =
@@ -299,8 +300,10 @@ export async function setEvcs(
 ): Promise<EvcsChange> {
   const before = await readEvcs(link);
   if (station !== undefined && station !== before.serial) throw new VictronError('refused', OTHER_STATION);
-  // Welded contacts may not open: nothing on the station is changed until an installer has looked.
-  if (before.status === EVCS_WELDED) throw new VictronError('refused', WELDED_TEXT);
+  // Welded contacts may not open, and an earth fault can make it unsafe: nothing on the station is changed until an
+  // installer has looked.
+  const unsafe = chargerUnsafe(before.status);
+  if (unsafe) throw new VictronError('refused', unsafe);
   const value = evcsInput(before, setting, raw);
   // What it is just before the write: the station's own app may have changed it during the slower reads.
   const now = await stationNow(link, setting);

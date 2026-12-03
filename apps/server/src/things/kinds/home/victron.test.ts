@@ -246,6 +246,12 @@ describe('the Victron page', () => {
     expect(view.status).toEqual({ status: 'ok', badge: 'Garage: Welded contacts' });
     expect(view.notices.find((n) => n.title.includes('Welded'))?.detail).toMatch(/call your installer/);
     expect(localizePhrase(view.verdict ?? '', 'nl')).toMatch(/Gebruik hem niet/);
+    // An earth fault can make it unsafe to touch: the same, never “look into it” alone.
+    const earth = { ...welded, name: 'Earth leakage' };
+    const leak = victronView(read({ overview: overview({ alarms: [earth] }) }), { buttons: { row: ROW } });
+    expect(leak.verdict).toMatch(/^Garage reports an earth fault\. Don’t use it/);
+    expect(leak.notices.find((n) => n.title.includes('Earth'))?.detail).toMatch(/call your installer/);
+    expect(localizePhrase(leak.verdict ?? '', 'nl')).toMatch(/aardfout\. Gebruik hem niet/);
     expect(victronView(read(), { buttons: { row: ROW } }).verdict).toBe(
       'Battery raises an alarm: low voltage.',
     );

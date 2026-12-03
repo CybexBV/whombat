@@ -166,6 +166,17 @@ export const EVCS_WELDED = 9;
 /** Said while a charger reports welded contacts: Whombat changes nothing on it. */
 export const WELDED_TEXT =
   'It reports welded contacts, so Whombat leaves it alone. Don’t use it and call your installer.';
+/** Statuses where an EV charger found its earth connection failing or current leaking away: unsafe to touch or use. */
+export const EVCS_EARTH: ReadonlySet<number> = new Set([8, 11]);
+/** Said while a charger reports an earth fault: Whombat changes nothing on it. */
+export const EARTH_TEXT =
+  'It reports an earth fault, so Whombat leaves it alone. Don’t use it and call your installer.';
+
+/** Why an EV charger is left alone now, by its status: welded contacts or an earth fault; null when neither. */
+export function chargerUnsafe(status: unknown): string | null {
+  if (status === EVCS_WELDED) return WELDED_TEXT;
+  return typeof status === 'number' && EVCS_EARTH.has(status) ? EARTH_TEXT : null;
+}
 
 export const MODE_WORDS: Readonly<Record<string, string>> = {
   on: 'On',
@@ -299,12 +310,8 @@ function valueFrom(
         : (Object.entries(DEVICE_ESS).find(([, n]) => n === raw)?.[0] ?? (raw === 3 ? EXTERNAL : null));
     case 'minimum_soc':
       return scaled;
-    case 'grid_setpoint': {
-      // The exact register says up to ±32 765 W; at its ends the GX clips the value, and its coarse twin says it to the
-      // nearest 100 W.
-      const high = extra.setpointHigh;
-      return high == null || Math.abs(scaled) <= SETPOINT_EXACT ? scaled : high;
-    }
+    case 'grid_setpoint':
+      return setpointFrom(scaled, extra.setpointHigh ?? null).value;
     case 'max_charge_current':
     case 'max_discharge_power':
     case 'max_feed_in':
@@ -328,6 +335,17 @@ function valueFrom(
  * exact one, so every change it makes is one it can read back exactly.
  */
 const SETPOINT_EXACT = 32_765;
+
+/**
+ * The grid setpoint from its exact register and its coarse twin (to the nearest 100 W). Past what the exact one holds,
+ * a newer GX clips it and an older one wraps it round (+40 000 W reads −25 536 W): where the two disagree by more than
+ * the coarse one's rounding, or the exact one is at its ends, the coarse one says it, only rounded.
+ */
+function setpointFrom(exact: number, coarse: number | null): { value: number; rounded: boolean } {
+  const apart = coarse !== null && Math.abs(exact - coarse) >= 100;
+  if (apart || Math.abs(exact) > SETPOINT_EXACT) return { value: coarse ?? exact, rounded: true };
+  return { value: exact, rounded: false };
+}
 /** The lowest current an EV charger takes (IEC 61851). */
 const EV_MIN_A = 6;
 
@@ -465,7 +483,8 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       const maxA = max ? rawIn(max, words) : null;
       // Welded contacts may not open: nothing on that charger is changed, and each of its tiles says why.
       const status = regOf(d.service, '/Status', words);
-      const welded = status && rawIn(status, words) === EVCS_WELDED ? { locked: WELDED_TEXT } : {};
+      const why = status ? chargerUnsafe(rawIn(status, words)) : null;
+      const welded = why ? { locked: why } : {};
       const modeNow = regOf(d.service, '/Mode', words);
       // The current is the manual mode's: in Auto the charger sets its own, so a change there wouldn't charge at it.
       const manualOnly = modeNow && rawIn(modeNow, words) === 0 ? {} : { locked: EV_MANUAL_TEXT };
@@ -544,7 +563,8 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     if (low) {
       const highRaw = high ? rawIn(high, words) : null;
       const lowRaw = rawIn(low, words);
-      const rounded = lowRaw !== null && Math.abs(lowRaw) > SETPOINT_EXACT;
+      const highW = high && highRaw !== null ? highRaw / high.scale : null;
+      const rounded = lowRaw !== null && setpointFrom(lowRaw, highW).rounded;
       add(
         {
           control: 'grid_setpoint',
@@ -564,7 +584,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
           ...(rounded ? { rounded: true } : {}),
           ...locked,
         },
-        { setpointHigh: high && highRaw !== null ? highRaw / high.scale : null },
+        { setpointHigh: highW },
       );
     }
     const charge = at('max_charge_current', P.maxCharge);
@@ -648,7 +668,8 @@ async function chargerLock(link: ModbusLink, unit: number, control: ControlId): 
     () => ({}),
   )) as Record<string, VictronValue>;
   const status = values['/Status']?.value;
-  if (status === EVCS_WELDED) return WELDED_TEXT;
+  const unsafe = chargerUnsafe(status);
+  if (unsafe) return unsafe;
   if (typeof status !== 'number')
     return 'Whombat couldn’t read the EV charger’s status just now, so it left the charger alone.';
   if (control === 'ev_current' && values['/Mode']?.value !== 0) return EV_MANUAL_TEXT;
@@ -1062,11 +1083,10 @@ async function shownNow(
   const raw = rawIn(place.reg, words);
   if (place.control !== 'grid_setpoint') return { value: valueFrom(place, raw), rounded: false, words };
   const high = place.high ? rawIn(place.high, words) : null;
+  const setpointHigh = place.high && high !== null ? high / place.high.scale : null;
   return {
-    value: valueFrom(place, raw, {
-      setpointHigh: place.high && high !== null ? high / place.high.scale : null,
-    }),
-    rounded: raw !== null && Math.abs(raw) > SETPOINT_EXACT,
+    value: valueFrom(place, raw, { setpointHigh }),
+    rounded: raw !== null && setpointFrom(raw, setpointHigh).rounded,
     words,
   };
 }

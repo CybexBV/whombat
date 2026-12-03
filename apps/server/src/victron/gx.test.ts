@@ -5,6 +5,7 @@ import type { Services } from '../services';
 import { probeVictron } from './check';
 import {
   COARSE_TEXT,
+  EARTH_TEXT,
   ESS_UNKNOWN_TEXT,
   EV_MANUAL_TEXT,
   EXTERNAL_TEXT,
@@ -320,6 +321,13 @@ describe('controls', () => {
         beforeWrite: async () => put(deviceOf('evcharger'), '/Status', 9),
       }),
     ).rejects.toThrow(WELDED_TEXT);
+    // An earth fault (its earth connection failing, current leaking away) can make it unsafe: the same.
+    for (const status of [8, 11]) {
+      put(deviceOf('evcharger'), '/Status', status);
+      const locked = (await listControls(link, list)).filter((c) => c.service === 'evcharger');
+      expect(locked.every((c) => c.locked === EARTH_TEXT)).toBe(true);
+      await expect(setControl(link, list, { control: 'ev_charging' }, false)).rejects.toThrow(EARTH_TEXT);
+    }
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
   });
 
@@ -699,6 +707,11 @@ describe('controls', () => {
       const c = await controlOf('grid_setpoint');
       expect([c?.value, !!c?.rounded]).toEqual([shown, rounded]);
     }
+    // An older GX wraps it round instead (+40 000 W reads −25 536 W): the coarse one says it, rounded.
+    put(settings, path, 40000);
+    settings.words.set(addressOf('settings', path, true), 40000 & 0xffff);
+    const wrapped = await controlOf('grid_setpoint');
+    expect([wrapped?.value, wrapped?.rounded]).toEqual([40000, true]);
     // Known only rounded: never put back from, and a change from it has no Undo.
     await expect(
       setControl(link, list, { control: 'grid_setpoint' }, 1234, { expect: 40000, settleMs: 0 }),
