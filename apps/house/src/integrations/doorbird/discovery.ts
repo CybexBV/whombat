@@ -1,5 +1,8 @@
-// Discovery for DoorBird stations: mDNS `_axis-video._tcp` filtered to Bird Home Automation's OUI
-// (`1CCAE3`), combined with DoorBird's documented UDP broadcasts on ports 6524 and 35344.
+// Discovery for DoorBird stations:
+// - mDNS `_axis-video._tcp` filtered by Bird Home Automation's `1CCAE3` OUI (observed station
+//   behaviour matching Home Assistant, not documented in DoorBird's LAN API PDF)
+// - Passive UDP broadcast listening on DoorBird's documented ports 6524 and 35344 (`0xDE 0xAD 0xBE`
+//   event header; no probes are sent from ephemeral ports).
 import dgram from 'node:dgram';
 import type { HouseNativeFound } from '@whombat/core';
 import type { IntegrationContext, MdnsService } from '../integration.js';
@@ -12,9 +15,11 @@ import {
   UDP_DISCOVERY_WAIT_MS,
 } from './types.js';
 
-export type DoorBirdUdpPacket =
-  | { kind: 'keepalive'; intercomId: string; timestamp: number; host: string }
-  | { kind: 'event'; version: 1 | 2; host: string };
+export interface DoorBirdUdpEventPacket {
+  kind: 'event';
+  version: 1 | 2;
+  host: string;
+}
 
 export interface UdpPacketInfo {
   data: Uint8Array;
@@ -36,6 +41,12 @@ function txtValue(txt: Record<string, string>, key: string): string | null {
   return null;
 }
 
+function extractOuiMacFromName(name: string): string | null {
+  // Matches 12 hex digits (with optional colons/hyphens) beginning with Bird Home Automation's OUI.
+  const match = /1c[:-]?ca[:-]?e3(?:[:-]?[0-9a-f]{2}){3}/i.exec(name);
+  return match ? normalizeMac(match[0]) : null;
+}
+
 function pickBestAddress(addresses: readonly string[], host: string): string | null {
   const ipv4 = addresses.filter((a) => /^\d+\.\d+\.\d+\.\d+$/.test(a));
   const nonLinkLocalIpv4 = ipv4.find((a) => !a.startsWith('169.254.'));
@@ -45,9 +56,12 @@ function pickBestAddress(addresses: readonly string[], host: string): string | n
   return host.trim() || null;
 }
 
-/** Converts an `_axis-video._tcp` mDNS announcement into a found DoorBird, or null if not a DoorBird. */
+/**
+ * Converts an observed `_axis-video._tcp` mDNS announcement into a found DoorBird, or null for
+ * non-DoorBird Axis devices. Normalizes MACs to the same 12-char lowercase hex form as `info.cgi`.
+ */
 export function parseMdnsService(svc: MdnsService): HouseNativeFound | null {
-  const mac = normalizeMac(txtValue(svc.txt, 'macaddress'));
+  const mac = normalizeMac(txtValue(svc.txt, 'macaddress')) ?? extractOuiMacFromName(svc.name);
   const isDoorBirdOui = Boolean(mac?.startsWith(DOORBIRD_OUI));
   const isDoorBirdName = /doorbird/i.test(svc.name);
   if (!isDoorBirdOui && !isDoorBirdName) {
@@ -55,10 +69,11 @@ export function parseMdnsService(svc: MdnsService): HouseNativeFound | null {
   }
 
   const host = pickBestAddress(svc.addresses, svc.host);
-  const key = mac ?? (host ? `host:${host}` : `mdns:${svc.name.toLowerCase()}`);
+  const port = Number.isInteger(svc.port) && svc.port >= 1 && svc.port <= 65535 ? svc.port : 80;
+  // Match `deviceKeyFor`: normalized 12-char lowercase MAC, falling back to `host:port`.
+  const key = mac ?? (host ? `${host}:${port}` : `mdns:${svc.name.toLowerCase()}`);
   const model = txtValue(svc.txt, 'model');
   const name = svc.name.trim() || (mac ? `DoorBird (${mac.toUpperCase()})` : 'DoorBird');
-  const port = Number.isInteger(svc.port) && svc.port >= 1 && svc.port <= 65535 ? svc.port : 80;
 
   return {
     integration: 'doorbird',
@@ -72,51 +87,21 @@ export function parseMdnsService(svc: MdnsService): HouseNativeFound | null {
 }
 
 /**
- * Parses one UDP broadcast payload received on port 6524 or 35344:
- * - Plaintext keep-alive (`:<intercomId>:<unixTs>` or `<proto>:<intercomId>:<unixTs>`)
- * - Encrypted event header (`DE AD BE 01|02`, optionally preceded by four zero bytes)
+ * Parses a documented DoorBird UDP event broadcast header on port 6524 or 35344:
+ * magic bytes `0xDE 0xAD 0xBE` followed by encryption version `0x01` or `0x02`.
  */
-export function parseUdpPacket(data: Uint8Array, remoteAddress: string): DoorBirdUdpPacket | null {
-  if (data.byteLength === 0 || !remoteAddress) return null;
-
-  // Encrypted DoorBird LAN event datagram: magic bytes 0xDE 0xAD 0xBE + version 1 or 2.
-  const magicOffset =
-    data.byteLength >= 16 && data[0] === 0xde && data[1] === 0xad && data[2] === 0xbe
-      ? 0
-      : data.byteLength >= 20 &&
-          data[0] === 0x00 &&
-          data[1] === 0x00 &&
-          data[2] === 0x00 &&
-          data[3] === 0x00 &&
-          data[4] === 0xde &&
-          data[5] === 0xad &&
-          data[6] === 0xbe
-        ? 4
-        : -1;
-  if (magicOffset >= 0) {
-    const version = data[magicOffset + 3];
+export function parseUdpPacket(data: Uint8Array, remoteAddress: string): DoorBirdUdpEventPacket | null {
+  if (data.byteLength < 16 || !remoteAddress) return null;
+  if (data[0] === 0xde && data[1] === 0xad && data[2] === 0xbe) {
+    const version = data[3];
     if (version === 1 || version === 2) {
       return { kind: 'event', version, host: remoteAddress };
     }
   }
-
-  // Plaintext ASCII keep-alive sent every ~7 seconds.
-  if (data.byteLength <= 128) {
-    const text = Buffer.from(data).toString('ascii').replace(/\0+$/, '').trim();
-    const match = /^([0-9]*):([a-zA-Z0-9]{4,16}):(\d{9,12})$/.exec(text);
-    if (match) {
-      const intercomId = (match[2] ?? '').toLowerCase();
-      const timestamp = Number(match[3]);
-      if (intercomId && Number.isFinite(timestamp)) {
-        return { kind: 'keepalive', intercomId, timestamp, host: remoteAddress };
-      }
-    }
-  }
-
   return null;
 }
 
-/** Listens briefly on DoorBird's UDP broadcast ports and closes every socket on timeout or `ctx.signal`. */
+/** Passively listens on DoorBird's declared UDP broadcast ports and closes every socket on exit or abort. */
 export async function collectUdpBroadcasts(
   ctx: IntegrationContext,
   waitMs: number,
@@ -204,7 +189,7 @@ export interface DiscoverOptions {
   collectUdp?: UdpBroadcastCollector;
 }
 
-/** Finds DoorBird stations on the local network via mDNS and UDP broadcast, deduplicating by MAC, id and host. */
+/** Finds DoorBird stations via mDNS and passive UDP broadcast listening, deduplicating by MAC and host. */
 export async function discoverDoorBirds(
   ctx: IntegrationContext,
   options: DiscoverOptions = {},
@@ -231,7 +216,7 @@ export async function discoverDoorBirds(
   const byKey = new Map<string, HouseNativeFound>();
   const keyByHost = new Map<string, string>();
 
-  // mDNS carries the hardware MAC address (`WIFI_MAC_ADDR`), so process it first as the preferred key.
+  // mDNS carries the normalized hardware MAC matching `PRIMARY_MAC_ADDR` / `WIFI_MAC_ADDR`.
   for (const svc of mdnsServices) {
     const found = parseMdnsService(svc);
     if (!found) continue;
@@ -248,41 +233,16 @@ export async function discoverDoorBirds(
   for (const raw of udpPackets) {
     const parsed = parseUdpPacket(raw.data, raw.address);
     if (!parsed) continue;
+    if (keyByHost.has(parsed.host)) continue;
 
-    // If mDNS or an earlier UDP packet already recorded this host, upgrade host-only keys to intercomId when possible.
-    const existingKeyForHost = keyByHost.get(parsed.host);
-    if (existingKeyForHost) {
-      if (parsed.kind === 'keepalive' && existingKeyForHost.startsWith('host:')) {
-        const upgradedKey = `intercom:${parsed.intercomId}`;
-        const prev = byKey.get(existingKeyForHost);
-        byKey.delete(existingKeyForHost);
-        byKey.set(upgradedKey, {
-          ...(prev ?? {
-            integration: 'doorbird',
-            model: null,
-            port: 80,
-            alreadySetUp: false,
-          }),
-          key: upgradedKey,
-          name: `DoorBird (${parsed.intercomId.toUpperCase()})`,
-          host: parsed.host,
-        });
-        keyByHost.set(parsed.host, upgradedKey);
-      }
-      continue;
-    }
-
-    const key = parsed.kind === 'keepalive' ? `intercom:${parsed.intercomId}` : `host:${parsed.host}`;
+    // Host fallback uses `host:port` to match `deviceKeyFor` when MAC isn't known yet.
+    const key = `${parsed.host}:80`;
     if (byKey.has(key)) continue;
 
-    const name =
-      parsed.kind === 'keepalive'
-        ? `DoorBird (${parsed.intercomId.toUpperCase()})`
-        : `DoorBird (${parsed.host})`;
     byKey.set(key, {
       integration: 'doorbird',
       key,
-      name,
+      name: `DoorBird (${parsed.host})`,
       model: null,
       host: parsed.host,
       port: 80,

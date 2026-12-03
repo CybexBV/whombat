@@ -1,32 +1,61 @@
 // Small local HTTP callback server for DoorBird HTTP favorite pushes.
-// Binds a port from the house service's listener block, validates a per-instance random path token
-// in constant time, and closes cleanly on stop() or ctx.signal abort.
+// Binds a port from the house service's listener block, accepts callbacks only from the station's
+// own IP address, validates a per-instance random path token in constant time, never throws on
+// malformed percent-encoding, and closes cleanly on stop() or ctx.signal abort.
 import { timingSafeEqual } from 'node:crypto';
+import dns from 'node:dns/promises';
 import http from 'node:http';
-import os from 'node:os';
+import net from 'node:net';
 import type { IntegrationContext } from '../integration.js';
 import type { DoorBirdCallbackEvent } from './types.js';
 
 export interface CallbackServer {
   readonly port: number;
+  readonly localAddress: string;
   urlForDoorbell(param: string): string;
   urlForMotion(): string;
   close(): Promise<void>;
 }
 
+export type HostAddressResolver = (host: string) => Promise<string[]>;
+
 export interface StartCallbackServerOptions {
   port: number;
   localAddress: string;
+  /** Station host (IP literal or hostname) whose requests are allowed to trigger callbacks. */
+  allowedHost: string;
   bindHost?: string;
   token: string;
   onEvent: (event: DoorBirdCallbackEvent) => void;
   log: IntegrationContext['log'];
+  resolveHostAddresses?: HostAddressResolver;
 }
 
 export type CallbackServerFactory = (options: StartCallbackServerOptions) => Promise<CallbackServer>;
 
+const HOST_CACHE_TTL_MS = 60_000;
+
 function formatUrlHost(address: string): string {
   return address.includes(':') && !address.startsWith('[') ? `[${address}]` : address;
+}
+
+/** Normalizes remote socket addresses (strips IPv4-mapped `::ffff:` prefix and IPv6 zone IDs). */
+export function normalizeIpAddress(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  let addr = raw.trim().toLowerCase();
+  if (!addr) return null;
+  if (addr.startsWith('[') && addr.endsWith(']')) {
+    addr = addr.slice(1, -1);
+  }
+  const zoneIdx = addr.indexOf('%');
+  if (zoneIdx >= 0) {
+    addr = addr.slice(0, zoneIdx);
+  }
+  if (addr.startsWith('::ffff:')) {
+    const mapped = addr.slice('::ffff:'.length);
+    if (net.isIPv4(mapped)) return mapped;
+  }
+  return addr;
 }
 
 function tokensMatch(actual: string, expected: string): boolean {
@@ -36,7 +65,10 @@ function tokensMatch(actual: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-/** Parses an incoming DoorBird callback path (`/doorbird/<token>/motion` or `/doorbird/<token>/doorbell/<param>`). */
+/**
+ * Parses an incoming DoorBird callback path (`/doorbird/<token>/motion` or
+ * `/doorbird/<token>/doorbell/<param>`). Returns null on malformed percent-encoding or bad paths.
+ */
 export function parseCallbackPath(
   rawUrl: string | undefined,
   expectedToken: string,
@@ -60,19 +92,68 @@ export function parseCallbackPath(
     return { kind: 'motion' };
   }
   if (kind === 'doorbell') {
-    const rawParam = parts[3] ? decodeURIComponent(parts[3]).trim() : '1';
+    let rawParam = '1';
+    if (parts[3] !== undefined) {
+      try {
+        rawParam = decodeURIComponent(parts[3]).trim();
+      } catch {
+        return null;
+      }
+    }
     if (!rawParam || rawParam.length > 32) return null;
     return { kind: 'doorbell', param: rawParam };
   }
   return null;
 }
 
+async function defaultResolveHostAddresses(host: string): Promise<string[]> {
+  const records = await dns.lookup(host, { all: true });
+  return records.map((r) => r.address);
+}
+
 /** Starts the lightweight HTTP callback server on the allocated listener port. */
 export async function startCallbackServer(options: StartCallbackServerOptions): Promise<CallbackServer> {
-  const server = http.createServer((req, res) => {
+  const normalizedAllowed = normalizeIpAddress(options.allowedHost);
+  const allowedIsIp = normalizedAllowed !== null && net.isIP(normalizedAllowed) !== 0;
+  const resolveHost = options.resolveHostAddresses ?? defaultResolveHostAddresses;
+  let cachedResolved: { expiresAt: number; ips: Set<string> } | null = null;
+
+  const isAllowedPeer = async (remoteAddress: string | undefined): Promise<boolean> => {
+    const peer = normalizeIpAddress(remoteAddress);
+    if (!peer || !normalizedAllowed) return false;
+    if (allowedIsIp) return peer === normalizedAllowed;
+
+    const now = Date.now();
+    if (!cachedResolved || now >= cachedResolved.expiresAt) {
+      try {
+        const addrs = await resolveHost(options.allowedHost);
+        const ips = new Set<string>();
+        for (const a of addrs) {
+          const norm = normalizeIpAddress(a);
+          if (norm) ips.add(norm);
+        }
+        cachedResolved = { expiresAt: now + HOST_CACHE_TTL_MS, ips };
+      } catch (err) {
+        options.log.warn('doorbird: unable to resolve station hostname for callback check', {
+          host: options.allowedHost,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return false;
+      }
+    }
+    return cachedResolved.ips.has(peer);
+  };
+
+  const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const method = (req.method ?? 'GET').toUpperCase();
     // Drain any unexpected body so connections can close cleanly.
     req.resume();
+
+    if (!(await isAllowedPeer(req.socket.remoteAddress))) {
+      res.statusCode = 403;
+      res.end();
+      return;
+    }
 
     if (method !== 'GET' && method !== 'POST') {
       res.statusCode = 405;
@@ -96,6 +177,18 @@ export async function startCallbackServer(options: StartCallbackServerOptions): 
         error: err instanceof Error ? err.message : String(err),
       });
     }
+  };
+
+  const server = http.createServer((req, res) => {
+    void handleRequest(req, res).catch((err: unknown) => {
+      options.log.error('doorbird: callback request failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      if (!res.writableEnded) {
+        res.statusCode = 500;
+        res.end();
+      }
+    });
   });
 
   server.requestTimeout = 10_000;
@@ -128,6 +221,7 @@ export async function startCallbackServer(options: StartCallbackServerOptions): 
 
   return {
     port: boundPort,
+    localAddress: options.localAddress,
     urlForDoorbell(param: string) {
       return `${base}/doorbell/${encodeURIComponent(param)}`;
     },
@@ -145,39 +239,11 @@ export async function startCallbackServer(options: StartCallbackServerOptions): 
   };
 }
 
-function ipv4PrefixMatchScore(a: string, b: string): number {
-  const pa = a.split('.');
-  const pb = b.split('.');
-  if (pa.length !== 4 || pb.length !== 4) return 0;
-  let score = 0;
-  for (let i = 0; i < 4; i++) {
-    if (pa[i] === pb[i]) score++;
-    else break;
-  }
-  return score;
-}
-
 /**
- * Picks the local IP address a DoorBird on the LAN can call back to:
- * prefers `ctx.localAddress` when provided by the house service, falling back to a non-internal
- * IPv4 interface address closest to `deviceHost`.
+ * Returns the home-network callback address only when explicitly supplied by the house service host.
+ * Never guesses from host network interfaces.
  */
-export function resolveLocalAddress(ctx: IntegrationContext, deviceHost: string): string | null {
+export function resolveLocalAddress(ctx: IntegrationContext): string | null {
   const explicit = ctx.localAddress?.trim();
-  if (explicit) return explicit;
-  const ifaces = os.networkInterfaces();
-  const candidates: string[] = [];
-  for (const entries of Object.values(ifaces)) {
-    if (!entries) continue;
-    for (const entry of entries) {
-      if (entry.internal || entry.family !== 'IPv4') continue;
-      if (entry.address.startsWith('169.254.')) continue;
-      candidates.push(entry.address);
-    }
-  }
-  if (candidates.length === 0) return null;
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(deviceHost)) {
-    candidates.sort((a, b) => ipv4PrefixMatchScore(b, deviceHost) - ipv4PrefixMatchScore(a, deviceHost));
-  }
-  return candidates[0] ?? null;
+  return explicit || null;
 }

@@ -1,21 +1,14 @@
-// Types, constants and sealed config schema for the DoorBird LAN-2-LAN integration.
+// Types, constants and sealed config schema for the DoorBird LAN-2-LAN HTTP integration.
 import { z } from 'zod';
 
-/** mDNS service type DoorBird stations advertise on the local network (shared with Axis devices). */
+/** Observed mDNS service type DoorBird stations advertise on the local network (shared with Axis devices). */
 export const DOORBIRD_MDNS_SERVICE = '_axis-video._tcp';
 
 /** Bird Home Automation GmbH IEEE OUI prefix used to separate DoorBird stations from Axis cameras. */
 export const DOORBIRD_OUI = '1ccae3';
 
-/** Documented UDP broadcast ports for DoorBird keep-alive and encrypted event datagrams. */
+/** Documented UDP broadcast ports for DoorBird encrypted event datagrams. */
 export const DOORBIRD_UDP_PORTS = [6524, 35344] as const;
-
-/** Favorite titles managed by Whombat on the DoorBird (kept distinct from Home Assistant and user entries). */
-export const DOORBIRD_FAV_DOORBELL_PREFIX = 'whombat_doorbell_';
-export const DOORBIRD_FAV_MOTION_TITLE = 'whombat_motion';
-
-/** DoorBird turns its IR LEDs off automatically after roughly 3 minutes (no LAN light-off endpoint exists). */
-export const IR_LIGHT_AUTO_OFF_MS = 180_000;
 
 /** Auto-clear window for motion reported through one-shot HTTP callbacks (DoorBird sends no motion-cleared hook). */
 export const MOTION_CALLBACK_CLEAR_MS = 30_000;
@@ -25,25 +18,30 @@ export const HEALTH_POLL_INTERVAL_MS = 60_000;
 export const HEALTH_BACKOFF_INITIAL_MS = 5_000;
 export const HEALTH_BACKOFF_MAX_MS = 60_000;
 
-/** Reconnect backoff bounds for the monitor.cgi fallback stream. */
+/** Periodic recheck cadence to verify Whombat's registered callback URLs and schedules are still intact. */
+export const CALLBACK_RECHECK_INTERVAL_MS = 15 * 60_000;
+
+/** Reconnect backoff bounds for the monitor.cgi stream. */
 export const MONITOR_BACKOFF_INITIAL_MS = 2_000;
 export const MONITOR_BACKOFF_MAX_MS = 30_000;
 export const MONITOR_BUSY_BACKOFF_MS = 30_000;
 
+/** Maximum buffered bytes/chars for a single unterminated line from `monitor.cgi`. */
+export const MAX_MONITOR_BUFFER_CHARS = 8_192;
+
 /** Default HTTP timeout for single-shot CGI requests. */
 export const REQUEST_TIMEOUT_MS = 10_000;
 
-/** Discovery listen windows for mDNS and UDP broadcasts. */
+/** Discovery listen windows for mDNS and passive UDP broadcast listening. */
 export const MDNS_DISCOVERY_WAIT_MS = 2_000;
 export const UDP_DISCOVERY_WAIT_MS = 8_000;
 
 export const DoorBirdConfigSchema = z.object({
   host: z.string().min(1).max(255),
   port: z.number().int().min(1).max(65535).default(80),
-  scheme: z.enum(['http', 'https']).default('http'),
   username: z.string().min(1).max(128),
   password: z.string().min(1).max(256),
-  /** Normalized 12-char lowercase hex MAC address from `WIFI_MAC_ADDR`, when reported. */
+  /** Normalized 12-char lowercase hex MAC (`PRIMARY_MAC_ADDR`, falling back to `WIFI_MAC_ADDR`). */
   mac: z
     .string()
     .regex(/^[0-9a-f]{12}$/)
@@ -63,7 +61,6 @@ export type DoorBirdConfig = z.infer<typeof DoorBirdConfigSchema>;
 export interface DoorBirdTarget {
   host: string;
   port: number;
-  scheme: 'http' | 'https';
   username: string;
   password: string;
 }
@@ -71,6 +68,9 @@ export interface DoorBirdTarget {
 export interface DoorBirdInfo {
   firmware: string | null;
   buildNumber: string | null;
+  primaryMac: string | null;
+  wifiMac: string | null;
+  /** Preferred hardware MAC: `PRIMARY_MAC_ADDR` first, then `WIFI_MAC_ADDR`. */
   mac: string | null;
   deviceType: string | null;
   relays: string[];

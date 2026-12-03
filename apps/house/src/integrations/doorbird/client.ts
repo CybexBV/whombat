@@ -1,17 +1,18 @@
-// DoorBird LAN-2-LAN HTTP API client built on `ctx.fetch` with HTTP Basic Auth.
+// DoorBird LAN-2-LAN local HTTP API client built on `ctx.fetch` with HTTP Basic Auth.
 // Covers info.cgi, open-door.cgi (strictly single-shot, never retried), light-on.cgi, image.cgi,
-// favorites.cgi, schedule.cgi (non-destructive merge/remove so Home Assistant favorites stay intact),
-// and the monitor.cgi multipart fallback stream.
+// favorites.cgi (matched strictly by this instance's token), schedule.cgi (non-destructive slot
+// checks + read-back verification so another app's HTTP slot is never overwritten), and a
+// buffer-bounded monitor.cgi multipart stream parser.
+import { createHash } from 'node:crypto';
 import type { IntegrationContext } from '../integration.js';
 import {
-  DOORBIRD_FAV_DOORBELL_PREFIX,
-  DOORBIRD_FAV_MOTION_TITLE,
   type DoorBirdFavorite,
   type DoorBirdInfo,
   type DoorBirdMonitorEvent,
   type DoorBirdScheduleEntry,
   type DoorBirdScheduleOutput,
   type DoorBirdTarget,
+  MAX_MONITOR_BUFFER_CHARS,
   normalizeMac,
   REQUEST_TIMEOUT_MS,
 } from './types.js';
@@ -30,12 +31,11 @@ export type DoorBirdResult<T> =
   | { ok: true; value: T }
   | { ok: false; kind: DoorBirdErrorKind; status: number | null; detail: string | null };
 
-/** Formats the DoorBird base URL, omitting default ports and bracketing bare IPv6 literals. */
-export function buildBaseUrl(target: Pick<DoorBirdTarget, 'scheme' | 'host' | 'port'>): string {
+/** Formats the DoorBird HTTP base URL, omitting default port 80 and bracketing bare IPv6 literals. */
+export function buildBaseUrl(target: Pick<DoorBirdTarget, 'host' | 'port'>): string {
   const host = target.host.includes(':') && !target.host.startsWith('[') ? `[${target.host}]` : target.host;
-  const defaultPort = target.scheme === 'https' ? 443 : 80;
-  const portPart = target.port === defaultPort ? '' : `:${target.port}`;
-  return `${target.scheme}://${host}${portPart}`;
+  const portPart = target.port === 80 ? '' : `:${target.port}`;
+  return `http://${host}${portPart}`;
 }
 
 export function basicAuthHeader(username: string, password: string): string {
@@ -51,6 +51,27 @@ function clipDetail(text: string | null | undefined): string | null {
 
 function statusDetail(res: Response): string {
   return res.statusText ? `${res.status} ${res.statusText}` : `HTTP ${res.status}`;
+}
+
+async function readErrorBodyDetail(res: Response): Promise<string> {
+  try {
+    const text = await res.text();
+    const clipped = clipDetail(text);
+    if (clipped) {
+      const parsed = parseJsonSafe(clipped);
+      if (parsed.ok && parsed.value && typeof parsed.value === 'object' && 'BHA' in parsed.value) {
+        const bha = (parsed.value as { BHA?: unknown }).BHA;
+        if (bha && typeof bha === 'object' && !Array.isArray(bha)) {
+          const bhaDetail = extractBhaErrorDetail(bha as Record<string, unknown>);
+          if (bhaDetail) return bhaDetail;
+        }
+      }
+      return clipped;
+    }
+  } catch {
+    // ignore body read failures on error status
+  }
+  return statusDetail(res);
 }
 
 function classifyFetchError(err: unknown): { kind: 'timed_out' | 'unreachable'; detail: null } {
@@ -116,11 +137,15 @@ async function rawRequest(
   }
 }
 
-function mapHttpErrorStatus(res: Response): DoorBirdResult<never> {
+async function mapHttpErrorStatus(res: Response): Promise<DoorBirdResult<never>> {
   if (res.status === 401) {
     return { ok: false, kind: 'unauthorized', status: 401, detail: statusDetail(res) };
   }
-  // DoorBird's LAN API uses 204 No Content (and 403) when the authenticated user lacks endpoint permission.
+  // HTTP 423 Locked: DoorBird brute-force lockout after too many wrong password attempts.
+  if (res.status === 423) {
+    return { ok: false, kind: 'refused', status: 423, detail: await readErrorBodyDetail(res) };
+  }
+  // DoorBird uses 204 No Content (and 403) when the user lacks permission for an action/endpoint.
   if (res.status === 204 || res.status === 403) {
     return { ok: false, kind: 'not_allowed', status: res.status, detail: statusDetail(res) };
   }
@@ -131,7 +156,7 @@ function mapHttpErrorStatus(res: Response): DoorBirdResult<never> {
     return { ok: false, kind: 'busy', status: res.status, detail: statusDetail(res) };
   }
   if (res.status === 400) {
-    return { ok: false, kind: 'refused', status: 400, detail: statusDetail(res) };
+    return { ok: false, kind: 'refused', status: 400, detail: await readErrorBodyDetail(res) };
   }
   return { ok: false, kind: 'bad_response', status: res.status, detail: statusDetail(res) };
 }
@@ -223,13 +248,16 @@ export async function fetchInfo(
   const firmware = typeof v.FIRMWARE === 'string' && v.FIRMWARE.trim() ? v.FIRMWARE.trim() : null;
   const buildNumber =
     typeof v.BUILD_NUMBER === 'string' && v.BUILD_NUMBER.trim() ? v.BUILD_NUMBER.trim() : null;
-  const mac = typeof v.WIFI_MAC_ADDR === 'string' ? normalizeMac(v.WIFI_MAC_ADDR) : null;
+  // Prefer PRIMARY_MAC_ADDR (wired Ethernet on PoE models) and fall back to WIFI_MAC_ADDR.
+  const primaryMac = typeof v.PRIMARY_MAC_ADDR === 'string' ? normalizeMac(v.PRIMARY_MAC_ADDR) : null;
+  const wifiMac = typeof v.WIFI_MAC_ADDR === 'string' ? normalizeMac(v.WIFI_MAC_ADDR) : null;
+  const mac = primaryMac ?? wifiMac;
   const deviceType =
     typeof v['DEVICE-TYPE'] === 'string' && v['DEVICE-TYPE'].trim() ? v['DEVICE-TYPE'].trim() : null;
 
   return {
     ok: true,
-    value: { firmware, buildNumber, mac, deviceType, relays },
+    value: { firmware, buildNumber, primaryMac, wifiMac, mac, deviceType, relays },
   };
 }
 
@@ -262,7 +290,7 @@ export async function openDoor(
   return { ok: true, value: undefined };
 }
 
-/** Turns on the DoorBird IR illuminator via `/bha-api/light-on.cgi` (auto-offs after ~3 minutes). */
+/** Pulses the DoorBird IR illuminator via `/bha-api/light-on.cgi`. */
 export async function turnLightOn(
   ctx: IntegrationContext,
   target: DoorBirdTarget,
@@ -432,7 +460,10 @@ export async function removeHttpFavorite(
   return { ok: true, value: undefined };
 }
 
-/** Reads all event schedules from `/bha-api/schedule.cgi`. */
+/**
+ * Reads all event schedules from `/bha-api/schedule.cgi`.
+ * Per DoorBird's LAN-2-LAN API, HTTP 204 here means "no schedules configured yet" (`[]`), not permission denied.
+ */
 export async function fetchSchedules(
   ctx: IntegrationContext,
   target: DoorBirdTarget,
@@ -445,9 +476,13 @@ export async function fetchSchedules(
   if (!req.ok) return { ok: false, kind: req.kind, status: null, detail: req.detail };
 
   const { res } = req;
+  if (res.status === 204) {
+    return { ok: true, value: [] };
+  }
   if (res.status !== 200) return mapHttpErrorStatus(res);
 
   const text = await res.text();
+  if (!text.trim()) return { ok: true, value: [] };
   const parsed = parseJsonSafe(text);
   if (!parsed.ok || !Array.isArray(parsed.value)) {
     return { ok: false, kind: 'bad_response', status: 200, detail: null };
@@ -511,15 +546,32 @@ export function extractDoorbellParams(schedules: readonly DoorBirdScheduleEntry[
   return [...params].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
-export function doorbellFavoriteTitle(param: string): string {
-  return `${DOORBIRD_FAV_DOORBELL_PREFIX}${param}`;
+/** Short non-secret instance tag derived from `callbackToken` so two Whombats use distinct titles. */
+export function instanceFavoriteTag(callbackToken: string): string {
+  return createHash('sha256').update(callbackToken).digest('hex').slice(0, 6);
 }
 
-/** True when a DoorBird HTTP favorite belongs to this Whombat instance. */
-export function isWhombatFavorite(favorite: DoorBirdFavorite, callbackToken: string): boolean {
-  if (favorite.value.includes(`/doorbird/${callbackToken}/`)) return true;
-  if (favorite.title === DOORBIRD_FAV_MOTION_TITLE) return true;
-  return favorite.title.startsWith(DOORBIRD_FAV_DOORBELL_PREFIX);
+export function doorbellFavoriteTitle(callbackToken: string, param: string): string {
+  return `whombat_${instanceFavoriteTag(callbackToken)}_doorbell_${param}`;
+}
+
+export function motionFavoriteTitle(callbackToken: string): string {
+  return `whombat_${instanceFavoriteTag(callbackToken)}_motion`;
+}
+
+/** True only when a DoorBird HTTP favorite belongs to this exact Whombat instance (matched by token). */
+export function isOwnFavorite(favorite: DoorBirdFavorite, callbackToken: string): boolean {
+  return favorite.value.includes(`/doorbird/${callbackToken}/`);
+}
+
+/** Finds this instance's favorite for a specific trigger path suffix, matched strictly on token. */
+export function findOwnFavorite(
+  favorites: readonly DoorBirdFavorite[],
+  callbackToken: string,
+  urlPathSuffix: string,
+): DoorBirdFavorite | null {
+  const needle = `/doorbird/${callbackToken}/${urlPathSuffix}`;
+  return favorites.find((f) => f.value.includes(needle)) ?? null;
 }
 
 function coversFullWeek(output: DoorBirdScheduleOutput): boolean {
@@ -533,6 +585,18 @@ function coversFullWeek(output: DoorBirdScheduleOutput): boolean {
   });
 }
 
+/**
+ * True when a schedule entry already has an HTTP output belonging to another app or Whombat instance.
+ * DoorBird allows only one HTTP output per input/time slot, so Whombat must never write into an occupied slot.
+ */
+export function hasForeignHttpOutput(
+  entry: DoorBirdScheduleEntry | undefined,
+  ownFavIds: ReadonlySet<string>,
+): boolean {
+  if (!entry) return false;
+  return entry.output.some((o) => o.event === 'http' && !ownFavIds.has(String(o.param ?? '')));
+}
+
 /** True when `entry` already triggers HTTP favorite `favId` continuously all week. */
 export function hasAlwaysHttpOutput(entry: DoorBirdScheduleEntry, favId: string): boolean {
   return entry.output.some(
@@ -544,7 +608,7 @@ export function hasAlwaysHttpOutput(entry: DoorBirdScheduleEntry, favId: string)
   );
 }
 
-/** Adds or updates Whombat's all-week HTTP output without touching Home Assistant's or user outputs. */
+/** Adds or updates Whombat's all-week HTTP output without touching non-HTTP outputs (notify, sip, relay). */
 export function mergeHttpScheduleOutput(
   existing: DoorBirdScheduleEntry | undefined,
   input: string,
@@ -566,7 +630,64 @@ export function mergeHttpScheduleOutput(
   return { ...base, output: [...preserved, whombatOutput] };
 }
 
-/** Removes only Whombat's HTTP output references from a schedule entry, keeping all other outputs intact. */
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(',')}}`;
+}
+
+function normalizeScheduleOutput(o: DoorBirdScheduleOutput): string {
+  return stableJson({
+    enabled: o.enabled === undefined ? '1' : String(o.enabled),
+    event: o.event,
+    param: String(o.param ?? ''),
+    schedule: o.schedule,
+  });
+}
+
+function multisetCounts(items: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    counts.set(item, (counts.get(item) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * Verifies a read-back from `schedule.cgi` after a write:
+ * confirms Whombat's all-week HTTP output is present AND every pre-existing non-Whombat output is intact.
+ */
+export function verifyScheduleWrite(
+  beforeEntry: DoorBirdScheduleEntry | undefined,
+  afterEntries: readonly DoorBirdScheduleEntry[],
+  input: string,
+  param: string,
+  favId: string,
+): boolean {
+  const afterEntry = afterEntries.find((e) => e.input === input && (e.param ?? '') === param);
+  if (!afterEntry || !hasAlwaysHttpOutput(afterEntry, favId)) {
+    return false;
+  }
+  const isTargetWhombat = (o: DoorBirdScheduleOutput) =>
+    o.event === 'http' && String(o.param ?? '') === favId;
+
+  const beforeOthers = (beforeEntry?.output ?? [])
+    .filter((o) => !isTargetWhombat(o))
+    .map(normalizeScheduleOutput);
+  const afterOthers = afterEntry.output.filter((o) => !isTargetWhombat(o)).map(normalizeScheduleOutput);
+
+  if (beforeOthers.length !== afterOthers.length) return false;
+  const beforeCounts = multisetCounts(beforeOthers);
+  const afterCounts = multisetCounts(afterOthers);
+  if (beforeCounts.size !== afterCounts.size) return false;
+  for (const [key, count] of beforeCounts) {
+    if (afterCounts.get(key) !== count) return false;
+  }
+  return true;
+}
+
+/** Removes only this instance's HTTP output references from a schedule entry, keeping all other outputs intact. */
 export function removeHttpScheduleOutputs(
   entry: DoorBirdScheduleEntry,
   favIds: ReadonlySet<string>,
@@ -595,28 +716,69 @@ export async function openMonitorStream(
 }
 
 /**
- * Incremental parser for DoorBird's `monitor.cgi` `multipart/x-mixed-replace` stream.
- * Parses lines such as `doorbell:H`, `doorbell:L`, `doorbell2:H`, `motionsensor:H`, `motionsensor:L`
- * regardless of how TCP chunks split the stream.
+ * Incremental, memory-bounded parser for DoorBird's `monitor.cgi` `multipart/x-mixed-replace` stream.
+ * Caps buffered unterminated lines at `maxBufferChars` so a broken stream can never grow memory unboundedly.
  */
 export class MonitorStreamParser {
   private buffer = '';
+  private discardingLine = false;
+  private readonly maxBufferChars: number;
+
+  constructor(maxBufferChars = MAX_MONITOR_BUFFER_CHARS) {
+    this.maxBufferChars = maxBufferChars;
+  }
+
+  get bufferedLength(): number {
+    return this.buffer.length;
+  }
 
   push(chunk: string): DoorBirdMonitorEvent[] {
-    this.buffer += chunk;
     const events: DoorBirdMonitorEvent[] = [];
-    for (;;) {
-      const nl = this.buffer.indexOf('\n');
-      if (nl < 0) break;
-      const line = this.buffer.slice(0, nl).replace(/\r$/, '').trim();
-      this.buffer = this.buffer.slice(nl + 1);
+    let pos = 0;
+
+    while (pos < chunk.length) {
+      const nl = chunk.indexOf('\n', pos);
+      if (this.discardingLine) {
+        if (nl < 0) {
+          return events;
+        }
+        pos = nl + 1;
+        this.discardingLine = false;
+        continue;
+      }
+
+      if (nl < 0) {
+        const remaining = chunk.slice(pos);
+        if (this.buffer.length + remaining.length > this.maxBufferChars) {
+          this.buffer = '';
+          this.discardingLine = true;
+        } else {
+          this.buffer += remaining;
+        }
+        break;
+      }
+
+      const part = chunk.slice(pos, nl);
+      pos = nl + 1;
+      if (this.buffer.length + part.length > this.maxBufferChars) {
+        this.buffer = '';
+        continue;
+      }
+      const line = (this.buffer + part).replace(/\r$/, '').trim();
+      this.buffer = '';
       const ev = parseMonitorLine(line);
       if (ev) events.push(ev);
     }
+
     return events;
   }
 
   flush(): DoorBirdMonitorEvent[] {
+    if (this.discardingLine) {
+      this.discardingLine = false;
+      this.buffer = '';
+      return [];
+    }
     const line = this.buffer.replace(/\r$/, '').trim();
     this.buffer = '';
     const ev = parseMonitorLine(line);
