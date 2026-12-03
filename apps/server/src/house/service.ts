@@ -13,6 +13,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
+  classifyCapability,
   type HouseOverview,
   type HouseSnapshot,
   type HouseSummaryLine,
@@ -32,6 +33,7 @@ import {
   houseCapabilities,
   houseDevices,
   houseForYou,
+  houseRooms,
   houseScenes,
   houseSources,
   houses,
@@ -277,6 +279,11 @@ export class HouseService {
       .select()
       .from(houseForYou)
       .where(eq(houseForYou.houseId, house.id));
+    const roomRows = await this.services.db
+      .select({ id: houseRooms.id, name: houseRooms.name })
+      .from(houseRooms)
+      .where(eq(houseRooms.houseId, house.id));
+    const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
     const sceneRows = await this.services.db
       .select({ actions: houseScenes.actions })
       .from(houseScenes)
@@ -339,12 +346,27 @@ export class HouseService {
           const dev = deviceById.get(cap.deviceId);
           if (!dev || dev.hidden || dev.goneAt) continue;
 
+          const classification = classifyCapability({
+            kind: cap.kind,
+            engine: dev.engine,
+            placement: dev.placement,
+            deviceClass: dev.deviceClass,
+            ownerSetClass: dev.ownerSetClass,
+            entityDeviceClass: cap.meta.deviceClass,
+            haDomain: cap.meta.haDomain,
+            name: cap.name,
+            entityId: cap.entityId,
+            roomName: dev.roomId ? (roomNameById.get(dev.roomId) ?? null) : null,
+            readOnly: cap.readOnly || src.readOnly,
+            needsCode: cap.meta.needsCode,
+          });
+
           const isBase =
             cap.kind === 'light' ||
             cap.kind === 'lock' ||
             cap.kind === 'alarm' ||
-            cap.meta.doorKind != null ||
-            cap.meta.isContact === true ||
+            classification.doorKind != null ||
+            classification.isContact ||
             dev.placement === 'technical' ||
             insideSensorSet.has(cap.id) ||
             forYouDeviceIds.has(dev.id) ||

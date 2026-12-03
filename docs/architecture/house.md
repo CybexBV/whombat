@@ -247,21 +247,30 @@ form:
 
 ## Room screens and Home Assistant desk widgets
 
-- **Room screens**: a room screen enrolls through the 6-letter display flow (`enroll.display.request` /
-  `enroll.display.status`) and `house.roomScreens.add` as `enrolled_via = 'room_screen'` (distinct from personal desk
-  displays; `Welcome.screenKind` reports `'room'`). Each screen gets its own `system: 'room_screen'` signing principal
-  and a row in `house_room_screens` bound to a room and optional camera. Room-screen sessions resolve only
-  `screen.house.{state,act,image}`, ignore `desk_screens.locked_view`, cannot unlock or lock desk screens, and subscribe
-  only to a read-only, room-scoped `house:<burrowId>` stream whose room watch is managed automatically by the server.
-  Only lights, everyday non-door blinds, and step-verified safe scenes in that room are shown or actionable; light causes
-  are scrubbed on the screen while actions commit as the screen's own principal so people see the screen in "Why it's
-  on". Removing a screen, revoking its endpoint, or removing the house atomically sets `principals.revoked_at` (blocked
-  in `Pipeline.commit` and `Session.append`), revokes the endpoint, and drops the session. Room-screen credentials and
-  keys never enter backup files.
+- **Room screens**: a room screen enrolls through the 6-letter display flow (`enroll.display.request`, which records the
+  requesting app's `protocolMinor`, and `enroll.display.status`) and `house.roomScreens.add` (refusing apps below
+  `HOUSE_ROOM_SCREENS_MINOR` with `screen_update_required`) as `enrolled_via = 'display'`. The session distinguishes room
+  screens from personal desk displays by the presence of a `house_room_screens` vs `screens` row (`Welcome.screenKind`
+  reports `'room'` vs `'desk'`; a `display` endpoint with neither row fails closed, as does an older release after
+  rollback). Each screen gets its own `system: 'room_screen'` signing principal (with both `name` and `shortName` synced
+  to the screen name) bound to a room and optional camera. Room-screen sessions resolve only
+  `screen.house.{state,act,image}` (with export-stream fallback via `too_large` / `use_export_stream` for large camera
+  stills), ignore `desk_screens.locked_view`, cannot unlock or lock desk screens, and subscribe only to a read-only,
+  room-scoped `house:<burrowId>` stream whose room watch is managed automatically by the server. Only lights, everyday
+  non-door blinds, and step-verified safe scenes from `house_scenes` in that room are shown or actionable; light causes
+  are scrubbed on the screen while actions commit intent as the screen's own principal (so people see the screen in "Why
+  it's on") and settle via `smart_home` (so removing a screen mid-tap never leaves `house_actions` stuck in `pending`).
+  Removing a screen, revoking its endpoint, or removing the house atomically sets `principals.revoked_at` (blocked in
+  `Pipeline.commit` and `Session.append`), revokes the endpoint, and drops the session. Room-screen credentials and keys
+  never enter backup files.
 - **Home Assistant desk widgets**: when a Home Assistant connection is an enabled House source, `desk/widgets/things.ts`
-  decorates its `ThingPage` via `decorateHaThingPageFromHouse` so `controls`, `home-now`, `rooms`, `cameras`, and
-  `weather` reflect House's live snapshot, names, hidden/technical filters, outages, and locked-screen privacy flags
-  (preserving HA `person.*` rows and non-hidden pinned sensors). Home Assistant control buttons (`things.action` for
-  `ha-switch`, `ha-cover`, `ha-temp`, `ha-lock`, `ha-alarm`, `ha-press`) route through `house.act` or `house.door` so
-  actions follow House's classification, limits, and `house_actions` audit trail. Non-House Home Assistant connections
-  keep their direct path unchanged.
+  decorates its `ThingPage` via `decorateHaThingPageFromHouse` using the viewer's House permissions
+  (`houseViewerForPrincipal`, `viewerCanSeeCapability`, `viewerCanActCapability`) so `controls`, `home-now`, `rooms`,
+  `cameras`, and `weather` reflect House's live snapshot, names, hidden/technical exclusions, outages, and locked-screen
+  privacy flags (never showing Technical devices, and showing cameras only with `cameras` permission). Favourites
+  (`controls`) keeps the person's pinned items rather than replacing them with the whole house, draws door-marked pulse
+  switches/buttons as doors with a confirmed Open button, omits buttons on code-requiring locks, keeps unclassified
+  controls owner-usable, and keeps climate steppers in the capability's own unit. On writable House sources, Home
+  Assistant control buttons (`things.action` for `ha-switch`, `ha-cover`, `ha-temp`, `ha-lock`, `ha-alarm`, `ha-press`)
+  route through `house.act` or `house.door` with command-verb titles and one signed audit line per door action; read-only
+  House sources and non-House Home Assistant connections keep their direct path unchanged.

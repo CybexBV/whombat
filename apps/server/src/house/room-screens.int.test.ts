@@ -11,11 +11,14 @@
 import { rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import {
+  fingerprintOf,
+  generateKeypair,
   type HouseRoomDetail,
   type HouseRoomScreen,
   type HouseRoomScreenActResult,
   type HouseRoomScreenState,
   type HouseSetupResponse,
+  newId,
   verifyEvent,
 } from '@whombat/core';
 import { HOUSE_ROOM_SCREENS_MINOR } from '@whombat/protocol/session';
@@ -26,17 +29,20 @@ import { rowToSignedEvent } from '../audit/events';
 import { readBackupBody } from '../backups/body';
 import { makeBackupFile } from '../backups/make';
 import {
+  accounts,
   applianceEndpoints,
   applianceState,
   burrows,
   deskScreens,
   events,
   houseActions,
+  housePermissions,
   houseRoomScreens,
   houseScenes,
   principals,
 } from '../db/schema/index';
 import { hashPin } from '../desk/pin';
+import { localId } from '../managed/audit';
 import { testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { insertConnection } from '../test/connections';
@@ -46,7 +52,7 @@ import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
 import type { RawHaArea, RawHaDevice, RawHaEntity, RawHaExtendedEntity } from './ha-mapper';
 import { bindHouseService, closeHouseService } from './index';
-import { houseRoomScreenAct } from './room-screens';
+import { houseRoomScreenAct, houseRoomScreenRemove, houseRoomScreenUpdate } from './room-screens';
 import { HouseService, setHouseServiceForTest } from './service';
 
 const m = useManagedRuntime({ seed: true, env: { WHOMBAT_OUTBOUND_ALLOW_PRIVATE: 'true' } });
@@ -55,6 +61,18 @@ const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 );
+/** Valid 1x1 PNG padded with an ancillary chunk to ~56 KiB (~75 KiB base64 JSON > 64 KiB control limit). */
+function makeLargePng(padBytes = 56_000): Buffer {
+  const iend = TINY_PNG.subarray(TINY_PNG.length - 12);
+  const head = TINY_PNG.subarray(0, TINY_PNG.length - 12);
+  const chunkLen = Buffer.alloc(4);
+  chunkLen.writeUInt32BE(padBytes, 0);
+  const chunkType = Buffer.from('tEXt', 'ascii');
+  const chunkData = Buffer.alloc(padBytes, 0x41);
+  const chunkCrc = Buffer.alloc(4);
+  return Buffer.concat([head, chunkLen, chunkType, chunkData, chunkCrc, iend]);
+}
+const LARGE_PNG = makeLargePng();
 
 interface MockHa {
   url: string;
@@ -63,11 +81,14 @@ interface MockHa {
   calls: Array<{ domain: string; service: string; data: Record<string, unknown> }>;
   watchedEntities(): Set<string>;
   pushState(entityId: string, state: string, attrs?: Record<string, unknown>, contextId?: string): void;
+  /** Pauses the next `call_service` response until the returned release callback is invoked. */
+  holdNextCall(): { arrived: Promise<void>; release(): void };
 }
 
 async function startMockHa(): Promise<MockHa> {
   const calls: Array<{ domain: string; service: string; data: Record<string, unknown> }> = [];
   const subs = new Map<WebSocket, Map<number, Set<string>>>();
+  let nextCallGate: { resolveArrived: () => void; waitRelease: Promise<void> } | null = null;
 
   const floors = [{ floor_id: 'ground', name: 'Ground floor', level: 0 }];
   const areas: RawHaArea[] = [
@@ -389,52 +410,68 @@ async function startMockHa(): Promise<MockHa> {
         calls.push({ domain, service, data });
         const ctxId = `ha_ctx_call_${callSeq++}`;
         const eid = data.entity_id as string | undefined;
-        if (eid && states[eid]) {
-          const prev = { ...states[eid] };
-          const nowSec = Math.floor(Date.now() / 1000);
-          if (domain === 'light') {
-            if (service === 'turn_on') {
-              const brightness =
-                typeof data.brightness_pct === 'number' ? Math.round((data.brightness_pct / 100) * 255) : 255;
-              states[eid] = { s: 'on', a: { ...prev.a, brightness }, lc: nowSec, c: { id: ctxId } };
-            } else if (service === 'turn_off') {
-              states[eid] = { s: 'off', a: { ...prev.a }, lc: nowSec, c: { id: ctxId } };
-            } else if (service === 'toggle') {
-              states[eid] = {
-                s: prev.s === 'on' ? 'off' : 'on',
-                a: { ...prev.a },
-                lc: nowSec,
-                c: { id: ctxId },
-              };
+        const finishCall = () => {
+          if (eid && states[eid]) {
+            const prev = { ...states[eid] };
+            const nowSec = Math.floor(Date.now() / 1000);
+            if (domain === 'light') {
+              if (service === 'turn_on') {
+                const brightness =
+                  typeof data.brightness_pct === 'number'
+                    ? Math.round((data.brightness_pct / 100) * 255)
+                    : 255;
+                states[eid] = { s: 'on', a: { ...prev.a, brightness }, lc: nowSec, c: { id: ctxId } };
+              } else if (service === 'turn_off') {
+                states[eid] = { s: 'off', a: { ...prev.a }, lc: nowSec, c: { id: ctxId } };
+              } else if (service === 'toggle') {
+                states[eid] = {
+                  s: prev.s === 'on' ? 'off' : 'on',
+                  a: { ...prev.a },
+                  lc: nowSec,
+                  c: { id: ctxId },
+                };
+              }
+            } else if (domain === 'cover') {
+              if (service === 'close_cover') {
+                states[eid] = {
+                  s: 'closed',
+                  a: { ...prev.a, current_position: 0 },
+                  lc: nowSec,
+                  c: { id: ctxId },
+                };
+              } else if (service === 'open_cover') {
+                states[eid] = {
+                  s: 'open',
+                  a: { ...prev.a, current_position: 100 },
+                  lc: nowSec,
+                  c: { id: ctxId },
+                };
+              } else if (service === 'set_cover_position') {
+                const pos = Number(data.position ?? 50);
+                states[eid] = {
+                  s: pos === 0 ? 'closed' : 'open',
+                  a: { ...prev.a, current_position: pos },
+                  lc: nowSec,
+                  c: { id: ctxId },
+                };
+              }
             }
-          } else if (domain === 'cover') {
-            if (service === 'close_cover') {
-              states[eid] = {
-                s: 'closed',
-                a: { ...prev.a, current_position: 0 },
-                lc: nowSec,
-                c: { id: ctxId },
-              };
-            } else if (service === 'open_cover') {
-              states[eid] = {
-                s: 'open',
-                a: { ...prev.a, current_position: 100 },
-                lc: nowSec,
-                c: { id: ctxId },
-              };
-            } else if (service === 'set_cover_position') {
-              const pos = Number(data.position ?? 50);
-              states[eid] = {
-                s: pos === 0 ? 'closed' : 'open',
-                a: { ...prev.a, current_position: pos },
-                lc: nowSec,
-                c: { id: ctxId },
-              };
-            }
+            broadcastChange(eid, prev);
           }
-          broadcastChange(eid, prev);
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(
+              JSON.stringify({ id, type: 'result', success: true, result: { context: { id: ctxId } } }),
+            );
+          }
+        };
+        const gate = nextCallGate;
+        if (gate) {
+          nextCallGate = null;
+          gate.resolveArrived();
+          void gate.waitRelease.then(finishCall);
+        } else {
+          finishCall();
         }
-        ws.send(JSON.stringify({ id, type: 'result', success: true, result: { context: { id: ctxId } } }));
       } else {
         ws.send(JSON.stringify({ id, type: 'result', success: true, result: null }));
       }
@@ -466,6 +503,18 @@ async function startMockHa(): Promise<MockHa> {
       };
       broadcastChange(entityId, prev);
     },
+    holdNextCall() {
+      let resolveArrived!: () => void;
+      let release!: () => void;
+      const arrived = new Promise<void>((r) => {
+        resolveArrived = r;
+      });
+      const waitRelease = new Promise<void>((r) => {
+        release = r;
+      });
+      nextCallGate = { resolveArrived, waitRelease };
+      return { arrived, release };
+    },
     async close() {
       for (const ws of subs.keys()) ws.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
@@ -474,10 +523,13 @@ async function startMockHa(): Promise<MockHa> {
   };
 }
 
-async function waitFor<T>(fn: () => T | undefined | false, timeoutMs = 4000): Promise<T> {
+async function waitFor<T>(
+  fn: () => Promise<T | undefined | false> | T | undefined | false,
+  timeoutMs = 4000,
+): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const val = fn();
+    const val = await fn();
     if (val) return val;
     if (Date.now() >= deadline) throw new Error('timed out waiting for condition');
     await new Promise((r) => setTimeout(r, 25));
@@ -555,11 +607,11 @@ beforeAll(async () => {
   );
   setHaLivePoolForTest(m.t.services, pool);
   useImageFetcherForTests(m.t.services, async (_s, _row, payload) => {
-    if (
-      payload.p === '/api/camera_proxy/camera.front_door' ||
-      payload.p === '/api/camera_proxy/camera.garden'
-    ) {
+    if (payload.p === '/api/camera_proxy/camera.front_door') {
       return TINY_PNG;
+    }
+    if (payload.p === '/api/camera_proxy/camera.garden') {
+      return LARGE_PNG;
     }
     return null;
   });
@@ -799,6 +851,7 @@ describe('Whombat House room screens (integration)', () => {
       kind: 'system',
       system: 'room_screen',
       name: 'Kitchen tablet',
+      shortName: 'Kitchen tablet',
       revokedAt: null,
     });
     const [screenEndpoint] = await m.t.services.db
@@ -1065,10 +1118,10 @@ describe('Whombat House room screens (integration)', () => {
     });
 
     const [renamedPrincipal] = await m.t.services.db
-      .select({ name: principals.name })
+      .select({ name: principals.name, shortName: principals.shortName })
       .from(principals)
       .where(eq(principals.id, screenPrincipal.id));
-    expect(renamedPrincipal?.name).toBe('Bedroom wall');
+    expect(renamedPrincipal).toEqual({ name: 'Bedroom wall', shortName: 'Bedroom wall' });
 
     await waitFor(() =>
       roomClient.received
@@ -1142,6 +1195,269 @@ describe('Whombat House room screens (integration)', () => {
 
     await roomClient.close();
     await owner.close();
+  });
+
+  it('refuses member management, enforces protocol minor gate, fails closed on orphan display keys, revokes via endpoints.revoke, settles mid-tap removal, and streams large camera images via export', async () => {
+    const owner = await m.client(ownerId);
+
+    // 1. Member viewer is refused on all `house.roomScreens.*` ops (both session allowlist and direct pipeline commit).
+    const memberAccountId = localId('acc');
+    const memberPrincipalId = newId('principal');
+    const memberKp = generateKeypair();
+    const memberIdentity = testIdentity();
+    const memberEndpointId = localId('ep');
+    const now = m.t.services.clock();
+    await m.t.services.db.insert(accounts).values({
+      id: memberAccountId,
+      email: 'member-rs@member.whombat.local',
+      name: 'Sam Member',
+      createdAt: now,
+    });
+    await m.t.services.db.insert(principals).values({
+      id: memberPrincipalId,
+      burrowId: TEST_BURROW_ID,
+      accountId: memberAccountId,
+      kind: 'person',
+      name: 'Sam Member',
+      shortName: 'Sam',
+      handle: 'sam-room-screen',
+      publicKey: memberKp.publicKey,
+      fingerprint: fingerprintOf(memberKp.publicKey),
+      secretKeyEnc: m.t.services.custody.encrypt(memberPrincipalId, memberKp.secretKey),
+      memberAccess: 'talk',
+      createdAt: now,
+    });
+    await m.t.services.db.insert(housePermissions).values({
+      houseId,
+      principalId: memberPrincipalId,
+      permissions: { see: true, use: true, doors: true, cameras: true, alerts: true, technical: true },
+      defaultForYou: [],
+      updatedAt: now,
+    });
+    await m.t.services.db.insert(applianceEndpoints).values({
+      id: memberEndpointId,
+      peerId: memberIdentity.peerId,
+      publicKey: memberIdentity.publicKey,
+      accountId: memberAccountId,
+      label: 'Sam phone',
+      platform: 'web',
+      enrolledVia: 'invite',
+    });
+
+    const memberClient = await m.client(memberIdentity);
+    for (const op of [
+      'house.roomScreens.list',
+      'house.roomScreens.add',
+      'house.roomScreens.update',
+      'house.roomScreens.remove',
+    ]) {
+      const denied = await memberClient.request(op, {});
+      expect(denied, op).toMatchObject({ t: 'error', code: 'unknown_op' });
+    }
+    await expect(
+      m.t.services.pipeline.commit(
+        houseRoomScreenUpdate,
+        { screenId: 'hrs_nonexistent01', name: 'Nope' },
+        { burrowId: TEST_BURROW_ID, actorId: memberPrincipalId },
+      ),
+    ).rejects.toMatchObject({ code: 'not_allowed' });
+    await expect(
+      m.t.services.pipeline.commit(
+        houseRoomScreenRemove,
+        { screenId: 'hrs_nonexistent01', byEndpointId: memberEndpointId },
+        { burrowId: TEST_BURROW_ID, actorId: memberPrincipalId },
+      ),
+    ).rejects.toMatchObject({ code: 'not_allowed' });
+    await memberClient.close();
+
+    // 2. Enrolling a waiting display app below HOUSE_ROOM_SCREENS_MINOR is refused with `screen_update_required`
+    //    and leaves no endpoint or principal behind.
+    const oldTabletId = testIdentity();
+    const oldWaiting = await m.client(oldTabletId, { minor: HOUSE_ROOM_SCREENS_MINOR - 1 });
+    const oldReq = ok<{ requestId: string; code: string }>(
+      await oldWaiting.request('enroll.display.request', {
+        endpoint: { label: 'Old Wall Tablet', platform: 'web' },
+      }),
+    );
+    const oldAddRes = await owner.request('house.roomScreens.add', {
+      code: oldReq.code,
+      name: 'Old tablet',
+      roomId: kitchenRoomId,
+    });
+    expect(oldAddRes).toMatchObject({
+      t: 'error',
+      code: 'conflict',
+      details: { code: 'screen_update_required' },
+    });
+    const [oldEp] = await m.t.services.db
+      .select({ id: applianceEndpoints.id })
+      .from(applianceEndpoints)
+      .where(eq(applianceEndpoints.peerId, oldTabletId.peerId));
+    expect(oldEp).toBeUndefined();
+    await oldWaiting.close();
+
+    // 3. Rollback / orphaned `display` endpoint check: a `display` endpoint with NEITHER a `house_room_screens` row
+    //    NOR a `screens` row gets zero ops, zero subscriptions, and zero streams (fails closed).
+    const orphanId = testIdentity();
+    const orphanEpId = localId('ep');
+    await m.t.services.db.insert(applianceEndpoints).values({
+      id: orphanEpId,
+      peerId: orphanId.peerId,
+      publicKey: orphanId.publicKey,
+      accountId: ownerId.accountId,
+      label: 'Orphan Display',
+      platform: 'web',
+      enrolledVia: 'display',
+    });
+    const orphanClient = await m.client(orphanId);
+    expect((orphanClient.received[0] as { screenKind?: unknown }).screenKind).toBeUndefined();
+    for (const op of [
+      'screen.house.state',
+      'screen.house.act',
+      'screen.house.image',
+      'screen.state',
+      'screen.unlock',
+      'screen.image',
+      'house.overview',
+      'burrows.list',
+      'endpoints.list',
+    ]) {
+      expect(await orphanClient.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
+    }
+    orphanClient.send({
+      t: 'subscribe',
+      sub: 'orphan-sub',
+      topics: [`house:${TEST_BURROW_ID}`, `burrow:${TEST_BURROW_ID}`],
+    });
+    const orphanSubErr = await orphanClient.waitFor(
+      (msg) => msg.t === 'error' && (msg.details as { sub?: string } | undefined)?.sub === 'orphan-sub',
+    );
+    expect(orphanSubErr).toMatchObject({ t: 'error', code: 'forbidden' });
+    const orphanExport = await orphanClient.open({
+      kind: 'export',
+      op: 'screen.house.image',
+      input: { deviceId: frontCamDevId, ref: 'abcdefghijklmnop.signature' },
+    });
+    expect(orphanExport.answer).toMatchObject({ t: 'error', code: 'stream_refused' });
+    await orphanClient.close();
+
+    // 4. Removing a room screen through `endpoints.revoke` deletes `house_room_screens`, revokes principal, and closes session.
+    const { tabletId: revokeViaEpTablet, screen: revokeViaEpScreen } = await enrollRoomScreen(
+      owner,
+      'tablet-ep-revoke',
+      { name: 'Hallway tablet', roomId: kitchenRoomId },
+    );
+    const [revokeDbRow] = await m.t.services.db
+      .select()
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.id, revokeViaEpScreen.id));
+    const revokeDb = must(revokeDbRow, 'room screen for endpoints.revoke');
+    const epRevokeClient = await m.client(revokeViaEpTablet);
+
+    const epRevokeRes = await owner.request('endpoints.revoke', { endpointId: revokeDb.endpointId });
+    expect(epRevokeRes.t).toBe('result');
+    await waitFor(() => epRevokeClient.received.find((msg) => (msg as { t?: string }).t === 'revoked'));
+    const [afterEpRevokeScreen] = await m.t.services.db
+      .select()
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.id, revokeDb.id));
+    expect(afterEpRevokeScreen).toBeUndefined();
+    const [afterEpRevokePrincipal] = await m.t.services.db
+      .select({ revokedAt: principals.revokedAt })
+      .from(principals)
+      .where(eq(principals.id, revokeDb.principalId));
+    expect(afterEpRevokePrincipal?.revokedAt).not.toBeNull();
+    await expect(m.client(revokeViaEpTablet)).rejects.toThrow();
+    await epRevokeClient.close();
+    // Reconnect owner after authz_changed from endpoint revocation.
+    await owner.close();
+    const owner2 = await m.client(ownerId);
+
+    // 5. Large camera still (> 64 KiB) falls back to `too_large` / `use_export_stream` and streams via export!
+    const { tabletId: liveTabletId, screen: liveScreen } = await enrollRoomScreen(owner2, 'tablet-live', {
+      name: 'Garden view tablet',
+      roomId: kitchenRoomId,
+      cameraDeviceId: gardenCamDevId,
+    });
+    const [liveDbRow] = await m.t.services.db
+      .select()
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.id, liveScreen.id));
+    const liveDb = must(liveDbRow, 'live room screen row');
+    const liveClient = await m.client(liveTabletId);
+
+    const liveState = ok<HouseRoomScreenState>(await liveClient.request('screen.house.state', {}));
+    const largeRef = must(liveState.camera?.imageRef, 'large camera ref');
+    const inlineTooLarge = await liveClient.request('screen.house.image', {
+      deviceId: gardenCamDevId,
+      ref: largeRef,
+    });
+    expect(inlineTooLarge).toMatchObject({
+      t: 'error',
+      code: 'too_large',
+      details: { code: 'use_export_stream' },
+    });
+    const exportOpen = await liveClient.open({
+      kind: 'export',
+      op: 'screen.house.image',
+      input: { deviceId: gardenCamDevId, ref: largeRef },
+    });
+    expect(exportOpen.answer).toMatchObject({
+      t: 'opened',
+      meta: { kind: 'export', contentType: 'application/json' },
+    });
+    const streamedBytes = (await liveClient.readStream(exportOpen.stream)).bytes;
+    const streamedJson = JSON.parse(new TextDecoder().decode(streamedBytes)) as {
+      type: string;
+      data: string;
+    };
+    expect(streamedJson.type).toBe('image/png');
+    expect(Buffer.from(streamedJson.data, 'base64')).toEqual(LARGE_PNG);
+
+    // 6. Removing a room screen WHILE its `screen.house.act` is in flight still settles `house_actions` to `done` (never stuck `pending`)!
+    const gate = mockHa.holdNextCall();
+    const actInFlight = liveClient.request('screen.house.act', {
+      kind: 'capability',
+      deviceId: kitchenLightDevId,
+      capabilityId: kitchenLightCapId,
+      action: { kind: 'toggle' },
+    });
+    // Wait until HA has received the in-flight call_service (the commit transaction has already inserted `pending`!).
+    await gate.arrived;
+    const [pendingAction] = await m.t.services.db
+      .select()
+      .from(houseActions)
+      .where(and(eq(houseActions.actorId, liveDb.principalId), eq(houseActions.state, 'pending')))
+      .orderBy(desc(houseActions.createdAt))
+      .limit(1);
+    const midTapAction = must(pendingAction, 'in-flight pending house_action');
+
+    // Remove the room screen mid-tap (revoking both its endpoint and its dedicated principal!).
+    const midRemoveRes = await owner2.request('house.roomScreens.remove', { screenId: liveScreen.id });
+    expect(midRemoveRes).toMatchObject({ t: 'result', output: { ok: true } });
+    await waitFor(() => liveClient.received.find((msg) => (msg as { t?: string }).t === 'revoked'));
+
+    // Release HA's call_service response and wait for `house_actions` to settle via smart_home.
+    // (The screen's session was already revoked, so do not block waiting for its RPC reply.)
+    void actInFlight.catch(() => undefined);
+    gate.release();
+
+    const settledRow = await waitFor(async () => {
+      const [row] = await m.t.services.db
+        .select()
+        .from(houseActions)
+        .where(eq(houseActions.id, midTapAction.id));
+      return row?.state !== 'pending' ? row : undefined;
+    });
+    expect(settledRow).toMatchObject({
+      id: midTapAction.id,
+      actorId: liveDb.principalId,
+      state: 'done',
+    });
+    expect(settledRow.haContextId).toBeTruthy();
+
+    await liveClient.close();
+    await owner2.close();
   });
 
   it('keeps an enrolled room screen unassigned when its room is deleted and revokes all room screens on house.remove', async () => {

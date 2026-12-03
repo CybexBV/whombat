@@ -13,6 +13,9 @@ import {
   classifyCapability,
   convertTemp,
   type DeskWidgetRef,
+  EMPTY_HOUSE_PERMISSIONS,
+  effectiveClimateLimits,
+  type HouseActionCommand,
   type HouseCapability,
   type HouseDevice,
   type HouseDoorActionKind,
@@ -30,6 +33,9 @@ import {
   type ThingPageItem,
   type ThingPagePanel,
   type ThingTone,
+  viewerCanActCapability,
+  viewerCanSeeCapability,
+  viewerHasHouse,
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { ConnectionViewer } from '../../connections/store';
@@ -43,11 +49,10 @@ import {
   houseSources,
   houses,
 } from '../../db/schema/index';
-import { houseViewerFor } from '../../house/access';
+import { houseViewerForPrincipal } from '../../house/access';
 import { houseAct, houseDoor } from '../../house/commands-actions';
 import { loadHouseSnapshot } from '../../house/snapshot';
 import { badRequest, conflict } from '../../lib/errors';
-import { loadPrincipalRow } from '../../read/principals';
 import type { Services } from '../../services';
 import { imageRef, thingImage } from '../../things/images';
 import { buttonRefusal } from '../../things/kinds/buttons';
@@ -144,13 +149,24 @@ const degrees = (v: number) => `${Math.round(v)}`.replace('-', '−');
 const reading1 = (v: number) => v.toFixed(1).replace('-', '−');
 const unitLabel = (u: HouseTempUnit) => (u === 'F' ? '°F' : '°C');
 
+function canSeeDeviceOnHaDesk(viewer: HouseViewer, dev: HouseDevice): boolean {
+  if (dev.hidden || dev.gone || dev.placement === 'technical') return false;
+  if (dev.placement === 'unplaced' && viewer.role !== 'owner') return false;
+  return true;
+}
+
 function controlBtn(
   row: Pick<CatalogConnectionRow, 'catalogId' | 'access' | 'label' | 'fields'> | null,
-  readOnly: boolean,
+  allowedByHouse: boolean,
+  capReadOnly: boolean,
   spec: Omit<ThingPageButton, 'allowed' | 'reason'>,
 ): ThingPageButton {
-  if (readOnly) {
-    return { ...spec, allowed: false, reason: 'This device is read only through House.' };
+  if (!allowedByHouse) {
+    return {
+      ...spec,
+      allowed: false,
+      reason: capReadOnly ? 'This device is read only through House.' : 'You can’t control this device here.',
+    };
   }
   const refusal = row ? buttonRefusal({ row }) : null;
   if (refusal) return { ...spec, allowed: false, reason: refusal };
@@ -158,10 +174,17 @@ function controlBtn(
 }
 
 function controlIconFor(cap: HouseCapability): ThingControlIcon {
+  if (
+    (cap.kind === 'switch' || cap.kind === 'button' || cap.kind === 'cover') &&
+    cap.meta.doorKind !== null &&
+    cap.meta.doorKind !== undefined
+  ) {
+    return 'door';
+  }
   if (cap.kind === 'light') return 'light';
   if (cap.kind === 'fan') return 'fan';
   if (cap.kind === 'switch') return cap.meta.deviceClass === 'outlet' ? 'plug' : 'switch';
-  if (cap.kind === 'cover') return cap.meta.doorKind ? 'door' : 'blind';
+  if (cap.kind === 'cover') return 'blind';
   if (cap.kind === 'climate') return 'thermostat';
   if (cap.kind === 'lock') return 'lock';
   if (cap.kind === 'alarm') return 'alarm';
@@ -197,16 +220,17 @@ const PRIVATE_BINARY_SENSOR_CLASSES = new Set([
 
 function isPrivateCapabilityControl(cap: HouseCapability): boolean {
   if (cap.kind === 'lock' || cap.kind === 'alarm' || cap.kind === 'camera') return true;
-  if (cap.kind === 'cover' && cap.meta.doorKind !== null && cap.meta.doorKind !== undefined) return true;
+  if (cap.meta.doorKind !== null && cap.meta.doorKind !== undefined) return true;
   if (cap.meta.isContact) return true;
   const dc = cap.meta.deviceClass?.toLowerCase() ?? '';
-  if (cap.kind === 'sensor' && PRIVATE_BINARY_SENSOR_CLASSES.has(dc)) return true;
+  if ((cap.kind === 'sensor' || cap.kind === 'binary') && PRIVATE_BINARY_SENSOR_CLASSES.has(dc)) return true;
   return false;
 }
 
 export interface HouseHaPanelContext {
   now: Date;
   timeZone: string;
+  viewer: HouseViewer;
   connectionRow: Pick<CatalogConnectionRow, 'id' | 'catalogId' | 'access' | 'label' | 'fields'> | null;
   cameraImage?: (entityId: string, alt: string) => ThingImage | undefined;
 }
@@ -214,14 +238,30 @@ export interface HouseHaPanelContext {
 function buildControlFromCapability(
   dev: HouseDevice,
   cap: HouseCapability,
-  houseUnit: HouseTempUnit,
+  snapshot: HouseSnapshot,
   sourceDown: boolean,
   ctx: HouseHaPanelContext,
 ): ThingControl | null {
   const entityId = cap.source.entityId;
   if (!entityId || !CONTROLLABLE_KINDS.has(cap.kind)) return null;
+  if (!canSeeDeviceOnHaDesk(ctx.viewer, dev) || !viewerCanSeeCapability(ctx.viewer, cap)) return null;
+  if (cap.kind === 'camera' && ctx.viewer.role !== 'owner' && !ctx.viewer.permissions.cameras) return null;
+
+  const houseUnit: HouseTempUnit = snapshot.temperatureUnit ?? 'C';
+  const capUnit = parseTempUnit(cap.meta.unit) ?? cap.source.temperatureUnit ?? houseUnit;
+  const limits =
+    cap.kind === 'climate'
+      ? effectiveClimateLimits(dev.climateLimits, snapshot.climateLimits, cap.meta.min, cap.meta.max, {
+          houseUnit,
+          capabilityUnit: capUnit,
+        })
+      : undefined;
+  const canAct = (action: HouseActionCommand) =>
+    viewerCanActCapability(ctx.viewer, cap, action, limits, { houseUnit, capabilityUnit: capUnit });
+
   const label = capDisplayName(dev, cap);
   const icon = controlIconFor(cap);
+  const isDoorCap = cap.meta.doorKind !== null && cap.meta.doorKind !== undefined;
   const isPrivate = isPrivateCapabilityControl(cap);
   const base: ThingControl = {
     id: clip(entityId, 200),
@@ -230,13 +270,46 @@ function buildControlFromCapability(
     ...(isPrivate ? { private: true } : {}),
   };
   const unavailable = sourceDown || !dev.available || !cap.available;
-  const readOnly = cap.readOnly || cap.actedWith === 'none' || cap.meta.needsClass === true;
 
   if (unavailable) {
     return {
       ...base,
       state: 'Not answering',
       tone: 'warn',
+    };
+  }
+
+  // A switch or button marked as a door (pulse gate/buzzer/garage relay) is drawn as a door with one confirmed Open button.
+  if ((cap.kind === 'switch' || cap.kind === 'button') && isDoorCap) {
+    const pairedContact =
+      (cap.meta.pairedContactId
+        ? dev.capabilities.find((c) => c.id === cap.meta.pairedContactId)
+        : dev.capabilities.find((c) => c.meta.isContact)) ?? null;
+    const contactVisible = pairedContact !== null && viewerCanSeeCapability(ctx.viewer, pairedContact);
+    const open =
+      contactVisible && typeof pairedContact.state.contactOpen === 'boolean'
+        ? pairedContact.state.contactOpen
+        : null;
+    return {
+      ...base,
+      icon: 'door',
+      private: true,
+      ...(open !== null ? { on: open, state: open ? 'Open' : 'Closed' } : { state: 'Door' }),
+      ...(open === true ? { tone: 'warn' as const } : {}),
+      buttons: [
+        controlBtn(ctx.connectionRow, canAct({ kind: 'door', command: 'open' }), cap.readOnly, {
+          label: 'Open',
+          icon: 'open',
+          action: cap.kind === 'button' ? 'ha-press' : 'ha-switch',
+          target: entityId,
+          value: true,
+          confirm: {
+            title: clip(`Open ${label}?`, 80),
+            body: 'Whombat opens it right away, wherever anyone is.',
+            button: 'Open',
+          },
+        }),
+      ],
     };
   }
 
@@ -251,7 +324,7 @@ function buildControlFromCapability(
       ...base,
       on: isOn,
       state: clip(stateText, 60),
-      toggle: controlBtn(ctx.connectionRow, readOnly, {
+      toggle: controlBtn(ctx.connectionRow, canAct({ kind: isOn ? 'turn_off' : 'turn_on' }), cap.readOnly, {
         label: isOn ? 'Turn off' : 'Turn on',
         action: 'ha-switch',
         target: entityId,
@@ -264,8 +337,7 @@ function buildControlFromCapability(
     const pos = typeof cap.state.position === 'number' ? Math.round(cap.state.position) : null;
     const stateText =
       cs === 'open' && pos !== null && pos > 0 && pos < 100 ? `Open · ${pos} %` : (COVER_WORDS[cs] ?? cs);
-    const isDoor = cap.meta.doorKind !== null && cap.meta.doorKind !== undefined;
-    const tone: ThingTone | undefined = isDoor && (cs === 'open' || cs === 'opening') ? 'warn' : undefined;
+    const tone: ThingTone | undefined = isDoorCap && (cs === 'open' || cs === 'opening') ? 'warn' : undefined;
     const confirmFor = (verb: string) => ({
       title: clip(`${verb} ${label}?`, 80),
       body: `Whombat ${verb.toLowerCase()}s it right away, wherever anyone is.`,
@@ -273,26 +345,32 @@ function buildControlFromCapability(
     });
     const buttons: ThingPageButton[] = [];
     if (cs !== 'open') {
+      const openAction: HouseActionCommand = isDoorCap
+        ? { kind: 'door', command: 'open' }
+        : { kind: 'set_cover', command: 'open' };
       buttons.push(
-        controlBtn(ctx.connectionRow, readOnly, {
+        controlBtn(ctx.connectionRow, canAct(openAction), cap.readOnly, {
           label: 'Open',
           icon: 'up',
           action: 'ha-cover',
           target: entityId,
           value: 'open',
-          ...(isDoor ? { confirm: confirmFor('Open') } : {}),
+          ...(isDoorCap ? { confirm: confirmFor('Open') } : {}),
         }),
       );
     }
     if (cs !== 'closed') {
+      const closeAction: HouseActionCommand = isDoorCap
+        ? { kind: 'door', command: 'close' }
+        : { kind: 'set_cover', command: 'close' };
       buttons.push(
-        controlBtn(ctx.connectionRow, readOnly, {
+        controlBtn(ctx.connectionRow, canAct(closeAction), cap.readOnly, {
           label: 'Close',
           icon: 'down',
           action: 'ha-cover',
           target: entityId,
           value: 'close',
-          ...(isDoor ? { confirm: confirmFor('Close') } : {}),
+          ...(isDoorCap ? { confirm: confirmFor('Close') } : {}),
         }),
       );
     }
@@ -309,7 +387,16 @@ function buildControlFromCapability(
     const ls = cap.state.lockState ?? 'unknown';
     const locked = LOCKED_STATES.has(ls);
     const tone: ThingTone | undefined = ls === 'jammed' ? 'bad' : !locked ? 'warn' : 'ok';
-    const lockBtn = controlBtn(ctx.connectionRow, readOnly, {
+    const lockWord = LOCK_WORDS[ls] ?? ls;
+    if (cap.meta.needsCode) {
+      return {
+        ...base,
+        on: !locked,
+        state: clip(`${lockWord} · needs its code in Home Assistant`, 60),
+        tone,
+      };
+    }
+    const lockBtn = controlBtn(ctx.connectionRow, canAct({ kind: 'door', command: 'lock' }), cap.readOnly, {
       label: 'Lock',
       icon: 'lock',
       action: 'ha-lock',
@@ -321,23 +408,28 @@ function buildControlFromCapability(
         button: 'Lock',
       },
     });
-    const unlockBtn = controlBtn(ctx.connectionRow, readOnly, {
-      label: 'Unlock',
-      icon: 'unlock',
-      tone: 'danger',
-      action: 'ha-lock',
-      target: entityId,
-      value: 'unlock',
-      confirm: {
-        title: clip(`Unlock ${label}?`, 80),
-        body: 'Whombat unlocks it right away, so anyone there can open it.',
-        button: 'Unlock',
+    const unlockBtn = controlBtn(
+      ctx.connectionRow,
+      canAct({ kind: 'door', command: 'unlock' }),
+      cap.readOnly,
+      {
+        label: 'Unlock',
+        icon: 'unlock',
+        tone: 'danger',
+        action: 'ha-lock',
+        target: entityId,
+        value: 'unlock',
+        confirm: {
+          title: clip(`Unlock ${label}?`, 80),
+          body: 'Whombat unlocks it right away, so anyone there can open it.',
+          button: 'Unlock',
+        },
       },
-    });
+    );
     return {
       ...base,
       on: !locked,
-      state: clip(LOCK_WORDS[ls] ?? ls, 60),
+      state: clip(lockWord, 60),
       tone,
       buttons: locked ? [unlockBtn] : [lockBtn],
     };
@@ -348,51 +440,50 @@ function buildControlFromCapability(
     const armed = as.startsWith('armed_') || as === 'arming' || as === 'pending' || as === 'triggered';
     const tone: ThingTone | undefined =
       as === 'triggered' ? 'bad' : as === 'pending' ? 'warn' : armed ? 'ok' : undefined;
-    const buttons =
-      cap.meta.needsCode || readOnly
-        ? undefined
-        : armed
-          ? [
-              controlBtn(ctx.connectionRow, false, {
-                label: 'Disarm',
-                icon: 'shield',
-                tone: 'danger',
-                action: 'ha-alarm',
-                target: entityId,
-                value: 'disarm',
-                confirm: {
-                  title: clip(`Disarm ${label}?`, 80),
-                  body: 'Whombat disarms it right away.',
-                  button: 'Disarm',
-                },
-              }),
-            ]
-          : [
-              controlBtn(ctx.connectionRow, false, {
-                label: 'Arm home',
-                icon: 'shield',
-                action: 'ha-alarm',
-                target: entityId,
-                value: 'arm_home',
-                confirm: {
-                  title: clip(`Arm home?`, 80),
-                  body: `Whombat arms ${label} right away.`,
-                  button: 'Arm home',
-                },
-              }),
-              controlBtn(ctx.connectionRow, false, {
-                label: 'Arm away',
-                icon: 'shield',
-                action: 'ha-alarm',
-                target: entityId,
-                value: 'arm_away',
-                confirm: {
-                  title: clip(`Arm away?`, 80),
-                  body: `Whombat arms ${label} right away.`,
-                  button: 'Arm away',
-                },
-              }),
-            ];
+    const buttons = cap.meta.needsCode
+      ? undefined
+      : armed
+        ? [
+            controlBtn(ctx.connectionRow, canAct({ kind: 'door', command: 'disarm' }), cap.readOnly, {
+              label: 'Disarm',
+              icon: 'shield',
+              tone: 'danger',
+              action: 'ha-alarm',
+              target: entityId,
+              value: 'disarm',
+              confirm: {
+                title: clip(`Disarm ${label}?`, 80),
+                body: 'Whombat disarms it right away.',
+                button: 'Disarm',
+              },
+            }),
+          ]
+        : [
+            controlBtn(ctx.connectionRow, canAct({ kind: 'door', command: 'arm_home' }), cap.readOnly, {
+              label: 'Arm home',
+              icon: 'shield',
+              action: 'ha-alarm',
+              target: entityId,
+              value: 'arm_home',
+              confirm: {
+                title: clip(`Arm home?`, 80),
+                body: `Whombat arms ${label} right away.`,
+                button: 'Arm home',
+              },
+            }),
+            controlBtn(ctx.connectionRow, canAct({ kind: 'door', command: 'arm_away' }), cap.readOnly, {
+              label: 'Arm away',
+              icon: 'shield',
+              action: 'ha-alarm',
+              target: entityId,
+              value: 'arm_away',
+              confirm: {
+                title: clip(`Arm away?`, 80),
+                body: `Whombat arms ${label} right away.`,
+                button: 'Arm away',
+              },
+            }),
+          ];
     return {
       ...base,
       on: armed,
@@ -408,14 +499,10 @@ function buildControlFromCapability(
   }
 
   if (cap.kind === 'climate') {
-    const srcUnit = parseTempUnit(cap.meta.unit) ?? cap.source.temperatureUnit ?? houseUnit;
-    const cur =
-      typeof cap.state.temperature === 'number'
-        ? convertTemp(cap.state.temperature, srcUnit, houseUnit)
-        : null;
-    const target =
-      typeof cap.state.targetTemp === 'number' ? convertTemp(cap.state.targetTemp, srcUnit, houseUnit) : null;
-    const u = unitLabel(houseUnit);
+    // Keep climate display and stepper in the capability's own unit so `ha-temp` matches `ha-controls.ts` without double conversion.
+    const cur = typeof cap.state.temperature === 'number' ? cap.state.temperature : null;
+    const target = typeof cap.state.targetTemp === 'number' ? cap.state.targetTemp : null;
+    const u = unitLabel(capUnit);
     const parts = [
       cur !== null ? `Now ${reading1(cur)} ${u}` : null,
       cap.state.hvacMode === 'off'
@@ -424,19 +511,27 @@ function buildControlFromCapability(
           ? cap.state.hvacMode.charAt(0).toUpperCase() + cap.state.hvacMode.slice(1)
           : null,
     ].filter(Boolean);
-    const minRaw =
-      cap.meta.min !== null ? convertTemp(cap.meta.min, srcUnit, houseUnit) : houseUnit === 'F' ? 45 : 7;
-    const maxRaw =
-      cap.meta.max !== null ? convertTemp(cap.meta.max, srcUnit, houseUnit) : houseUnit === 'F' ? 95 : 35;
+    let minRaw = cap.meta.min !== null ? cap.meta.min : capUnit === 'F' ? 45 : 7;
+    let maxRaw = cap.meta.max !== null ? cap.meta.max : capUnit === 'F' ? 95 : 35;
+    if (ctx.viewer.role !== 'owner' && limits && limits !== 'none') {
+      const limUnit = limits.unit ?? houseUnit;
+      if (limits.minTemp !== null) minRaw = Math.max(minRaw, convertTemp(limits.minTemp, limUnit, capUnit));
+      if (limits.maxTemp !== null) maxRaw = Math.min(maxRaw, convertTemp(limits.maxTemp, limUnit, capUnit));
+    }
     const min = Math.round(minRaw * 10) / 10;
-    const max = Math.max(min, Math.round(maxRaw * 10) / 10);
-    const step = cap.meta.step && cap.meta.step > 0 ? cap.meta.step : houseUnit === 'F' ? 1 : 0.5;
-    const clamped = target !== null ? Math.min(max, Math.max(min, Math.round(target * 10) / 10)) : null;
+    const max = Math.round(maxRaw * 10) / 10;
+    const step = cap.meta.step && cap.meta.step > 0 ? cap.meta.step : capUnit === 'F' ? 1 : 0.5;
+    const canAdjustTemp =
+      max >= min &&
+      target !== null &&
+      cap.state.hvacMode !== 'off' &&
+      viewerCanActCapability(ctx.viewer, cap, undefined, limits);
+    const clamped = canAdjustTemp ? Math.min(max, Math.max(min, Math.round(target * 10) / 10)) : null;
     return {
       ...base,
       on: cap.state.hvacMode !== 'off' && cap.state.hvacMode !== null && cap.state.hvacMode !== undefined,
       state: clip(parts.join(' · ') || 'Thermostat', 60),
-      ...(clamped !== null && cap.state.hvacMode !== 'off' && !readOnly
+      ...(clamped !== null
         ? {
             stepper: {
               value: clamped,
@@ -444,11 +539,16 @@ function buildControlFromCapability(
               max,
               step,
               unit: u.slice(0, 8),
-              button: controlBtn(ctx.connectionRow, false, {
-                label: 'Set temperature',
-                action: 'ha-temp',
-                target: entityId,
-              }),
+              button: controlBtn(
+                ctx.connectionRow,
+                canAct({ kind: 'set_temperature', temperature: clamped, unit: capUnit }),
+                cap.readOnly,
+                {
+                  label: 'Set temperature',
+                  action: 'ha-temp',
+                  target: entityId,
+                },
+              ),
             },
           }
         : {}),
@@ -456,10 +556,12 @@ function buildControlFromCapability(
   }
 
   if (cap.kind === 'button' || cap.kind === 'scene') {
+    const pressAction: HouseActionCommand =
+      cap.kind === 'scene' ? { kind: 'activate_scene' } : { kind: 'press' };
     return {
       ...base,
       buttons: [
-        controlBtn(ctx.connectionRow, readOnly, {
+        controlBtn(ctx.connectionRow, canAct(pressAction), cap.readOnly, {
           label: cap.kind === 'scene' ? 'Activate' : 'Press',
           icon: 'play',
           action: 'ha-press',
@@ -497,21 +599,23 @@ function buildSensorControlFromHouse(
   cap: HouseCapability,
   houseUnit: HouseTempUnit,
   sourceDown: boolean,
+  viewer: HouseViewer,
 ): ThingControl | null {
   const entityId = cap.source.entityId;
-  if (!entityId || cap.kind !== 'sensor') return null;
+  if (!entityId || (cap.kind !== 'sensor' && cap.kind !== 'binary' && cap.kind !== 'energy')) return null;
+  if (!canSeeDeviceOnHaDesk(viewer, dev) || !viewerCanSeeCapability(viewer, cap)) return null;
   const isPrivate = isPrivateCapabilityControl(cap);
   const base: ThingControl = {
     id: clip(entityId, 200),
     label: clip(dev.name, 60),
-    icon: 'sensor',
+    icon: cap.meta.isContact ? 'door' : 'sensor',
     ...(isPrivate ? { private: true } : {}),
   };
   if (sourceDown || !dev.available || !cap.available) {
     return { ...base, state: 'Not answering', tone: 'warn' };
   }
   const dc = cap.meta.deviceClass?.toLowerCase() ?? '';
-  if (dc === 'temperature') {
+  if (cap.kind === 'sensor' && dc === 'temperature') {
     const raw = typeof cap.state.value === 'number' ? cap.state.value : cap.state.temperature;
     if (typeof raw === 'number' && Number.isFinite(raw)) {
       const srcUnit = parseTempUnit(cap.meta.unit) ?? cap.source.temperatureUnit ?? houseUnit;
@@ -524,7 +628,15 @@ function buildSensorControlFromHouse(
     return { ...base, state: clip(`${reading1(cap.state.value)}${unit}`, 60) };
   }
   if (cap.meta.isContact && typeof cap.state.contactOpen === 'boolean') {
-    return { ...base, state: cap.state.contactOpen ? 'Open' : 'Closed' };
+    return {
+      ...base,
+      on: cap.state.contactOpen,
+      state: cap.state.contactOpen ? 'Open' : 'Closed',
+      ...(cap.state.contactOpen ? { tone: 'warn' as const } : {}),
+    };
+  }
+  if (typeof cap.state.on === 'boolean') {
+    return { ...base, on: cap.state.on, state: cap.state.on ? 'On' : 'Off' };
   }
   if (typeof cap.state.value === 'string' && cap.state.value.length > 0) {
     return { ...base, state: clip(cap.state.value, 60) };
@@ -532,45 +644,35 @@ function buildSensorControlFromHouse(
   return null;
 }
 
-/** Builds the Home Assistant `controls` panel directly from House's live snapshot for `sourceId`. */
+/**
+ * Refreshes the pinned items of Home Assistant's `controls` panel from House's live snapshot for `sourceId`.
+ * Keeps the person's pinned favourites list rather than replacing it with every device in the house, dropping
+ * items that are hidden, gone, Technical, or not visible to `ctx.viewer`.
+ */
 export function buildHouseHaControlsPanel(
   snapshot: HouseSnapshot,
   sourceId: string,
   ctx: HouseHaPanelContext,
   existingPanel?: Extract<ThingPagePanel, { kind: 'controls' }> | null,
 ): Extract<ThingPagePanel, { kind: 'controls' }> | null {
+  if (!existingPanel) return null;
   const sourceDown = snapshot.sourcesNotAnswering.some((s) => s.sourceId === sourceId);
   const houseUnit: HouseTempUnit = snapshot.temperatureUnit ?? 'C';
   const roomOrder = new Map(snapshot.rooms.map((r, i) => [r.id, { room: r, idx: i }]));
 
-  const groups = new Map<string, { id: string; title: string; order: number; items: ThingControl[] }>();
-  const addedIds = new Set<string>();
-  const hiddenOrTechnicalEntityIds = new Set<string>();
-  const sensorCapsByEntity = new Map<string, { dev: HouseDevice; cap: HouseCapability }>();
-  let totalItems = 0;
-
+  const entityIndex = new Map<string, { dev: HouseDevice; cap: HouseCapability }>();
   for (const dev of snapshot.devices) {
     if (dev.source.sourceId !== sourceId) continue;
-    if (dev.hidden || dev.gone || dev.placement === 'technical') {
-      for (const cap of dev.capabilities) {
-        if (cap.source.entityId) hiddenOrTechnicalEntityIds.add(cap.source.entityId);
-      }
-      continue;
-    }
     for (const cap of dev.capabilities) {
-      if (cap.kind === 'sensor' && cap.source.entityId) {
-        sensorCapsByEntity.set(cap.source.entityId, { dev, cap });
+      if (cap.source.entityId) {
+        entityIndex.set(cap.source.entityId, { dev, cap });
       }
     }
   }
 
-  const eligibleDevices = snapshot.devices
-    .filter((d) => d.source.sourceId === sourceId && !d.hidden && !d.gone && d.placement !== 'technical')
-    .sort((a, b) => {
-      const ra = a.roomId ? (roomOrder.get(a.roomId)?.idx ?? 9999) : 10_000;
-      const rb = b.roomId ? (roomOrder.get(b.roomId)?.idx ?? 9999) : 10_000;
-      return ra - rb || (a.position ?? 0) - (b.position ?? 0) || a.name.localeCompare(b.name);
-    });
+  const groups = new Map<string, { id: string; title: string; order: number; items: ThingControl[] }>();
+  const addedIds = new Set<string>();
+  let totalItems = 0;
 
   const pushToGroup = (groupKey: string, groupTitle: string, groupOrder: number, ctrl: ThingControl) => {
     let group = groups.get(groupKey);
@@ -583,47 +685,31 @@ export function buildHouseHaControlsPanel(
     totalItems += 1;
   };
 
-  for (const dev of eligibleDevices) {
-    if (totalItems >= CONTROLS_MAX) break;
-    const roomInfo = dev.roomId ? roomOrder.get(dev.roomId) : undefined;
-    const groupKey = roomInfo ? roomInfo.room.id : 'other';
-    const groupTitle = roomInfo ? clip(roomInfo.room.name, 60) : 'Other';
-    const groupOrder = roomInfo ? roomInfo.idx : 10_000;
-
-    for (const cap of dev.capabilities) {
+  for (let groupIdx = 0; groupIdx < existingPanel.groups.length; groupIdx++) {
+    const existingGroup = existingPanel.groups[groupIdx];
+    if (!existingGroup) continue;
+    for (const item of existingGroup.items) {
       if (totalItems >= CONTROLS_MAX) break;
-      const ctrl = buildControlFromCapability(dev, cap, houseUnit, sourceDown, ctx);
-      if (!ctrl) continue;
-      pushToGroup(groupKey, groupTitle, groupOrder, ctrl);
-    }
-  }
-
-  // Keep non-controllable sensors that were pinned on Home Assistant's Controls panel (refreshed from House if present),
-  // while still respecting House's hidden/technical exclusions.
-  if (existingPanel && totalItems < CONTROLS_MAX) {
-    for (const existingGroup of existingPanel.groups) {
-      for (const item of existingGroup.items) {
-        if (totalItems >= CONTROLS_MAX) break;
-        if (addedIds.has(item.id) || hiddenOrTechnicalEntityIds.has(item.id)) continue;
-        const houseSensor = sensorCapsByEntity.get(item.id);
-        if (houseSensor) {
-          const rebuilt = buildSensorControlFromHouse(
-            houseSensor.dev,
-            houseSensor.cap,
-            houseUnit,
-            sourceDown,
-          );
-          if (!rebuilt) continue;
-          const roomInfo = houseSensor.dev.roomId ? roomOrder.get(houseSensor.dev.roomId) : undefined;
-          pushToGroup(
-            roomInfo ? roomInfo.room.id : 'other',
-            roomInfo ? clip(roomInfo.room.name, 60) : 'Other',
-            roomInfo ? roomInfo.idx : 10_000,
-            rebuilt,
-          );
-        } else if (item.icon === 'sensor' && !item.toggle && !item.buttons?.length) {
-          pushToGroup(existingGroup.id || 'other', existingGroup.title || 'Other', 10_001, item);
+      if (addedIds.has(item.id)) continue;
+      const hit = entityIndex.get(item.id);
+      if (hit) {
+        if (!canSeeDeviceOnHaDesk(ctx.viewer, hit.dev) || !viewerCanSeeCapability(ctx.viewer, hit.cap)) {
+          continue;
         }
+        const rebuilt =
+          buildControlFromCapability(hit.dev, hit.cap, snapshot, sourceDown, ctx) ??
+          buildSensorControlFromHouse(hit.dev, hit.cap, houseUnit, sourceDown, ctx.viewer);
+        if (!rebuilt) continue;
+        const roomInfo = hit.dev.roomId ? roomOrder.get(hit.dev.roomId) : undefined;
+        pushToGroup(
+          roomInfo ? roomInfo.room.id : 'other',
+          roomInfo ? clip(roomInfo.room.name, 60) : 'Other',
+          roomInfo ? roomInfo.idx : 10_000,
+          rebuilt,
+        );
+      } else if (ctx.viewer.role === 'owner') {
+        // Keep pinned HA entities not modeled by House (e.g. scripts/helpers) for the owner only.
+        pushToGroup(existingGroup.id || 'other', existingGroup.title || 'Other', 10_001 + groupIdx, item);
       }
     }
   }
@@ -635,24 +721,21 @@ export function buildHouseHaControlsPanel(
 
   if (ordered.length === 0) return null;
   return {
-    kind: 'controls',
-    id: 'controls',
-    place: 'top',
-    title: 'Controls',
-    meta: `From ${clip(snapshot.name, 60)}`,
+    ...existingPanel,
     groups: ordered,
-    empty: 'No controls answering just now.',
   };
 }
 
-/** Builds the Home Assistant `home-now` panel from House's live lights, doors, locks and alarms. */
+/** Builds the Home Assistant `home-now` panel from House's live lights, doors, locks and alarms visible to `viewer`. */
 export function buildHouseHaHomeNowPanel(
   snapshot: HouseSnapshot,
   sourceId: string,
   now: Date,
   timeZone: string,
+  viewer: HouseViewer,
   basePeopleItems: readonly ThingPageItem[] = [],
 ): ThingPagePanel | null {
+  const peopleItems = viewerHasHouse(viewer) ? basePeopleItems : [];
   let lightsTotal = 0;
   let lightsOn = 0;
   let doorsCount = 0;
@@ -661,9 +744,9 @@ export function buildHouseHaHomeNowPanel(
   const alarms: Array<{ id: string; name: string; state: string }> = [];
 
   for (const dev of snapshot.devices) {
-    if (dev.source.sourceId !== sourceId || dev.hidden || dev.gone || dev.placement === 'technical') continue;
+    if (dev.source.sourceId !== sourceId || !canSeeDeviceOnHaDesk(viewer, dev)) continue;
     for (const cap of dev.capabilities) {
-      if (!cap.available) continue;
+      if (!cap.available || !viewerCanSeeCapability(viewer, cap)) continue;
       const since = cap.state.lastChanged ? new Date(cap.state.lastChanged) : null;
       const validSince = since && Number.isFinite(since.getTime()) ? since : null;
       if (cap.kind === 'light') {
@@ -698,7 +781,7 @@ export function buildHouseHaHomeNowPanel(
     }
   }
 
-  if (!basePeopleItems.length && !lightsTotal && !doorsCount && !locks.length && !alarms.length) {
+  if (!peopleItems.length && !lightsTotal && !doorsCount && !locks.length && !alarms.length) {
     return null;
   }
 
@@ -724,7 +807,7 @@ export function buildHouseHaHomeNowPanel(
     const label = LOCK_WORDS[l.state] ?? 'Unlocked';
     push(l.id, l.name, t ? `${label} since ${t}` : label, l.state === 'jammed' ? 'bad' : 'warn');
   }
-  for (const p of basePeopleItems) items.push(p);
+  for (const p of peopleItems) items.push(p);
   for (const a of alarms.filter((x) => x.state !== 'triggered' && x.state !== 'pending')) {
     push(a.id, a.name, ALARM_WORDS[a.state] ?? clip(a.state, 30));
   }
@@ -754,8 +837,8 @@ export function buildHouseHaHomeNowPanel(
     meta = clip(warn.slice(0, 2).join(' · '), 120);
   } else {
     const calm: string[] = [];
-    if (basePeopleItems.length) {
-      const home = basePeopleItems.filter((p) => p.right === 'Home').length;
+    if (peopleItems.length) {
+      const home = peopleItems.filter((p) => p.right === 'Home').length;
       calm.push(home ? `${home} home` : 'Nobody home');
     }
     if (lightsTotal) calm.push(lightsOn ? `${plural(lightsOn, 'light')} on` : 'lights off');
@@ -775,8 +858,13 @@ export function buildHouseHaHomeNowPanel(
   };
 }
 
-/** Builds the Home Assistant `rooms` panel from House's rooms, names, temperature unit and sensors. */
-export function buildHouseHaRoomsPanel(snapshot: HouseSnapshot, sourceId: string): ThingPagePanel | null {
+/** Builds the Home Assistant `rooms` panel from House's rooms, names, temperature unit and sensors visible to `viewer`. */
+export function buildHouseHaRoomsPanel(
+  snapshot: HouseSnapshot,
+  sourceId: string,
+  viewer: HouseViewer,
+): ThingPagePanel | null {
+  if (!viewerHasHouse(viewer)) return null;
   const houseUnit: HouseTempUnit = snapshot.temperatureUnit ?? 'C';
   const u = unitLabel(houseUnit);
   const byRoom = new Map<string, { temps: number[]; hums: number[] }>();
@@ -786,13 +874,12 @@ export function buildHouseHaRoomsPanel(snapshot: HouseSnapshot, sourceId: string
       dev.source.sourceId !== sourceId ||
       dev.placement !== 'room' ||
       !dev.roomId ||
-      dev.hidden ||
-      dev.gone
+      !canSeeDeviceOnHaDesk(viewer, dev)
     ) {
       continue;
     }
     for (const cap of dev.capabilities) {
-      if (!cap.available) continue;
+      if (!cap.available || !viewerCanSeeCapability(viewer, cap)) continue;
       const dc = cap.meta.deviceClass?.toLowerCase();
       if (cap.kind === 'sensor' && dc === 'temperature') {
         const val = typeof cap.state.value === 'number' ? cap.state.value : cap.state.temperature;
@@ -861,17 +948,21 @@ export function buildHouseHaRoomsPanel(snapshot: HouseSnapshot, sourceId: string
   };
 }
 
-/** Builds the Home Assistant `cameras` gallery panel from House's visible camera devices on `sourceId`. */
+/** Builds the Home Assistant `cameras` gallery panel from House's visible non-Technical camera devices on `sourceId`. */
 export function buildHouseHaCamerasPanel(
   snapshot: HouseSnapshot,
   sourceId: string,
+  viewer: HouseViewer,
   cameraImage?: (entityId: string, alt: string) => ThingImage | undefined,
 ): ThingPagePanel | null {
   if (!cameraImage) return null;
+  if (viewer.role !== 'owner' && !viewer.permissions.cameras) return null;
   const items: ThingGalleryItem[] = [];
   for (const dev of snapshot.devices) {
-    if (dev.source.sourceId !== sourceId || dev.hidden || dev.gone) continue;
-    const cap = dev.capabilities.find((c) => c.kind === 'camera' && Boolean(c.source.entityId));
+    if (dev.source.sourceId !== sourceId || !canSeeDeviceOnHaDesk(viewer, dev)) continue;
+    const cap = dev.capabilities.find(
+      (c) => c.kind === 'camera' && Boolean(c.source.entityId) && viewerCanSeeCapability(viewer, c),
+    );
     if (!cap?.source.entityId) continue;
     const image = cameraImage(cap.source.entityId, dev.name);
     if (!image) continue;
@@ -893,7 +984,7 @@ export function buildHouseHaCamerasPanel(
   };
 }
 
-/** Pure overlay: replaces Home Assistant panels on `page` with House-backed versions for `sourceId`. */
+/** Pure overlay: replaces Home Assistant panels on `page` with viewer-filtered House-backed versions for `sourceId`. */
 export function applyHouseToHaPage(
   page: ThingPage,
   snapshot: HouseSnapshot,
@@ -912,9 +1003,16 @@ export function applyHouseToHaPage(
       : [];
 
   const controls = buildHouseHaControlsPanel(snapshot, sourceId, ctx, existingControls);
-  const homeNow = buildHouseHaHomeNowPanel(snapshot, sourceId, ctx.now, ctx.timeZone, existingPeopleItems);
-  const rooms = buildHouseHaRoomsPanel(snapshot, sourceId);
-  const cameras = buildHouseHaCamerasPanel(snapshot, sourceId, ctx.cameraImage);
+  const homeNow = buildHouseHaHomeNowPanel(
+    snapshot,
+    sourceId,
+    ctx.now,
+    ctx.timeZone,
+    ctx.viewer,
+    existingPeopleItems,
+  );
+  const rooms = buildHouseHaRoomsPanel(snapshot, sourceId, ctx.viewer);
+  const cameras = buildHouseHaCamerasPanel(snapshot, sourceId, ctx.viewer, ctx.cameraImage);
 
   const replacements = new Map<string, ThingPagePanel | null>([
     ['controls', controls],
@@ -935,7 +1033,12 @@ export function applyHouseToHaPage(
         if (rep) nextPanels.push(rep);
         continue;
       }
-      if (panel.id === 'forecast' && panel.kind === 'list' && snapshot.outsideWeather) {
+      if (
+        panel.id === 'forecast' &&
+        panel.kind === 'list' &&
+        snapshot.outsideWeather &&
+        viewerHasHouse(ctx.viewer)
+      ) {
         const ow = snapshot.outsideWeather;
         const temp = convertTemp(ow.temp, ow.unit, houseUnit);
         const cond = conditionWords(ow.condition) ?? ow.condition;
@@ -951,21 +1054,19 @@ export function applyHouseToHaPage(
       nextPanels.push(panel);
     }
 
-    // Inject House-backed panels missing from the summary tab (e.g. controls hidden from HA page when House is on).
+    // Inject missing House-backed summary panels (`controls` stays pinned-only and is never synthesized from scratch).
     if (tabIdx === 0) {
-      const injectOrder = ['controls', 'home-now', 'rooms', 'cameras'] as const;
-      const toPrepend: ThingPagePanel[] = [];
+      const injectOrder = ['home-now', 'rooms', 'cameras'] as const;
       const toAppend: ThingPagePanel[] = [];
       for (const id of injectOrder) {
         if (placed.has(id)) continue;
         const rep = replacements.get(id);
         if (!rep) continue;
         placed.add(id);
-        if (id === 'controls') toPrepend.push(rep);
-        else toAppend.push(rep);
+        toAppend.push(rep);
       }
-      if (toPrepend.length || toAppend.length) {
-        return { ...tab, panels: [...toPrepend, ...nextPanels, ...toAppend] };
+      if (toAppend.length) {
+        return { ...tab, panels: [...nextPanels, ...toAppend] };
       }
     }
     return { ...tab, panels: nextPanels };
@@ -982,7 +1083,7 @@ export function applyHouseToHaPage(
 
 /**
  * Decorates a Home Assistant `ThingPage` for desk widgets from Whombat House when its connection is an
- * enabled House source. Leaves non-House connections and non-HA things untouched.
+ * enabled House source. Follows the viewer's House permissions (owner or active member).
  */
 export async function decorateHaThingPageFromHouse(
   services: Services,
@@ -995,14 +1096,11 @@ export async function decorateHaThingPageFromHouse(
   const source = await findEnabledHouseHaSource(services.db, ctx.viewer.burrowId, connectionId);
   if (!source) return page;
 
-  const principalRow = await loadPrincipalRow(services.db, ctx.viewer.principal.id);
-  if (!principalRow) return page;
-
-  const viewer: HouseViewer | null = await houseViewerFor(services.db, {
-    burrow: { id: ctx.viewer.burrowId },
-    principal: principalRow,
-  });
-  if (!viewer) return page;
+  const viewer: HouseViewer = (await houseViewerForPrincipal(
+    services.db,
+    ctx.viewer.burrowId,
+    ctx.viewer.principal.id,
+  )) ?? { role: 'member', permissions: EMPTY_HOUSE_PERMISSIONS };
 
   const snapshot = await loadHouseSnapshot(services, ctx.viewer.burrowId);
   if (!snapshot) return page;
@@ -1033,6 +1131,7 @@ export async function decorateHaThingPageFromHouse(
   return applyHouseToHaPage(page, snapshot, source.sourceId, {
     now: ctx.now,
     timeZone: ctx.timeZone,
+    viewer,
     connectionRow: connRow ?? null,
     cameraImage,
   });
@@ -1046,12 +1145,18 @@ export function mapHaControlButtonToHouseAction(params: {
   capKind: HouseCapability['kind'];
   doorKind: string | null;
   value?: string | number | boolean;
+  /** Unit of `value` for `ha-temp` (the capability/source unit matching `ha-controls.ts`). */
+  tempUnit?: HouseTempUnit;
 }):
   | { op: 'house.act'; command: HouseEverydayAction; everyday: true }
   | { op: 'house.door'; command: { kind: 'door'; command: HouseDoorActionKind }; everyday: false }
   | null {
-  const { action, capKind, doorKind, value } = params;
+  const { action, capKind, doorKind, value, tempUnit } = params;
   if (action === 'ha-switch') {
+    if (doorKind === 'pulse' && (capKind === 'switch' || capKind === 'button')) {
+      if (value === false) return null;
+      return { op: 'house.door', command: { kind: 'door', command: 'open' }, everyday: false };
+    }
     if (doorKind !== null) return null;
     if (capKind !== 'light' && capKind !== 'switch' && capKind !== 'fan') return null;
     if (value === true) return { op: 'house.act', command: { kind: 'turn_on' }, everyday: true };
@@ -1059,6 +1164,9 @@ export function mapHaControlButtonToHouseAction(params: {
     return { op: 'house.act', command: { kind: 'toggle' }, everyday: true };
   }
   if (action === 'ha-press') {
+    if (doorKind === 'pulse' && (capKind === 'button' || capKind === 'switch')) {
+      return { op: 'house.door', command: { kind: 'door', command: 'open' }, everyday: false };
+    }
     if (doorKind !== null) return null;
     if (capKind === 'scene') return { op: 'house.act', command: { kind: 'activate_scene' }, everyday: true };
     if (capKind === 'button') return { op: 'house.act', command: { kind: 'press' }, everyday: true };
@@ -1066,7 +1174,11 @@ export function mapHaControlButtonToHouseAction(params: {
   }
   if (action === 'ha-temp') {
     if (capKind !== 'climate' || typeof value !== 'number' || !Number.isFinite(value)) return null;
-    return { op: 'house.act', command: { kind: 'set_temperature', temperature: value }, everyday: true };
+    return {
+      op: 'house.act',
+      command: { kind: 'set_temperature', temperature: value, ...(tempUnit ? { unit: tempUnit } : {}) },
+      everyday: true,
+    };
   }
   if (action === 'ha-cover') {
     if (capKind !== 'cover') return null;
@@ -1088,10 +1200,61 @@ export function mapHaControlButtonToHouseAction(params: {
   return null;
 }
 
+function formatHouseHaActionTitle(
+  label: string,
+  command: HouseActionCommand,
+  defaultUnit: HouseTempUnit,
+): string {
+  switch (command.kind) {
+    case 'turn_on':
+      return `Turned on ${label}`;
+    case 'turn_off':
+      return `Turned off ${label}`;
+    case 'toggle':
+      return `Toggled ${label}`;
+    case 'set_temperature':
+      return `Set ${label} to ${command.temperature} ${unitLabel(command.unit ?? defaultUnit)}`;
+    case 'set_cover':
+      if (command.command === 'open') return `Opened ${label}`;
+      if (command.command === 'close') return `Closed ${label}`;
+      if (command.command === 'stop') return `Stopped ${label}`;
+      return `Set ${label}`;
+    case 'press':
+      return `Pressed ${label}`;
+    case 'activate_scene':
+      return `Activated ${label}`;
+    case 'door': {
+      switch (command.command) {
+        case 'lock':
+          return `Locked ${label}`;
+        case 'unlock':
+          return `Unlocked ${label}`;
+        case 'open':
+          return `Opened ${label}`;
+        case 'close':
+          return `Closed ${label}`;
+        case 'stop':
+          return `Stopped ${label}`;
+        case 'arm_home':
+          return `Armed ${label} at home`;
+        case 'arm_away':
+          return `Armed ${label} (away)`;
+        case 'disarm':
+          return `Disarmed ${label}`;
+      }
+      return `Updated ${label}`;
+    }
+    default:
+      return `Updated ${label}`;
+  }
+}
+
 /**
- * If `row` is an enabled Home Assistant House source and `target` matches a visible House capability on it,
- * runs the control through House (`houseAct` or `houseDoor`) so it behaves identically to House and records
- * `house_actions`. Returns `null` when `row` is not a House source or `target` is not in House.
+ * If `row` is an enabled, writable Home Assistant House source and `target` matches a visible House capability
+ * on it, runs the control through House (`houseAct` or `houseDoor`) so it behaves identically to House and
+ * records `house_actions`. Returns `null` when `row` is not a House source, when the House source is read-only
+ * (so the HA connection page's own controls keep working under the connection's access), or when `target` is
+ * not in House.
  */
 export async function tryHaControlViaHouse(
   services: Services,
@@ -1103,7 +1266,7 @@ export async function tryHaControlViaHouse(
 ): Promise<KindActionResult | null> {
   if (!viewer || row.catalogId !== 'homeassistant' || typeof target !== 'string' || !target) return null;
   const source = await findEnabledHouseHaSource(services.db, viewer.burrowId, row.id);
-  if (!source) return null;
+  if (!source || source.readOnly) return null;
 
   const [cap] = await services.db
     .select()
@@ -1142,11 +1305,13 @@ export async function tryHaControlViaHouse(
     needsCode: cap.meta.needsCode,
   });
 
+  const capUnit = parseTempUnit(cap.meta.unit) ?? source.temperatureUnit;
   const mapped = mapHaControlButtonToHouseAction({
     action,
     capKind: cap.kind,
     doorKind: classification.doorKind,
     value,
+    tempUnit: capUnit,
   });
   if (!mapped) {
     throw badRequest('That control does not support this action.');
@@ -1178,21 +1343,13 @@ export async function tryHaControlViaHouse(
   }
 
   const label = clip(dev.name, 120);
-  const title =
-    mapped.command.kind === 'turn_on'
-      ? `Turned on ${label}`
-      : mapped.command.kind === 'turn_off'
-        ? `Turned off ${label}`
-        : mapped.command.kind === 'toggle'
-          ? `Toggled ${label}`
-          : mapped.command.kind === 'set_temperature'
-            ? `Set ${label} to ${mapped.command.temperature} ${unitLabel(house.temperatureUnit)}`
-            : `Updated ${label}`;
+  const title = formatHouseHaActionTitle(label, mapped.command, house.temperatureUnit);
 
   return {
     message: res.outcome === 'not_confirmed' ? `${title}, waiting for confirmation.` : `${title}.`,
     title: title.slice(0, 200),
     everyday: mapped.everyday,
+    ...(mapped.op === 'house.door' ? { alreadyLogged: true } : {}),
     ...(res.outcome === 'not_confirmed' ? { uncertain: true } : {}),
   };
 }

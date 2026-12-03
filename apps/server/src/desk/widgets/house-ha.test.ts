@@ -10,6 +10,7 @@ import {
   type HouseCapability,
   type HouseDevice,
   type HouseSnapshot,
+  type HouseViewer,
   type ThingControl,
   ThingPage,
 } from '@whombat/core';
@@ -17,6 +18,20 @@ import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../connections/types';
 import { applyHouseToHaPage, buildHouseHaControlsPanel, mapHaControlButtonToHouseAction } from './house-ha';
 import { as, groupOn, NOW, pageOf, panelOn, pictureRef, TZ } from './thing-testing';
+
+const OWNER_VIEWER: HouseViewer = { role: 'owner' };
+const MEMBER_LIGHT_ONLY: HouseViewer = {
+  role: 'member',
+  permissions: { see: true, use: true, doors: false, cameras: false, alerts: false, technical: false },
+};
+const MEMBER_READ_ONLY: HouseViewer = {
+  role: 'member',
+  permissions: { see: true, use: false, doors: false, cameras: false, alerts: false, technical: false },
+};
+const MEMBER_WITH_CAMERAS: HouseViewer = {
+  role: 'member',
+  permissions: { see: true, use: true, doors: false, cameras: true, alerts: false, technical: false },
+};
 
 const SOURCE_ID = 'hsrc_ha_main';
 const HA_ROW = {
@@ -27,7 +42,7 @@ const HA_ROW = {
   fields: {},
 } as unknown as CatalogConnectionRow;
 
-function makeMapping(externalId: string, entityId: string | null) {
+function makeMapping(externalId: string, entityId: string | null, temperatureUnit: 'C' | 'F' = 'C') {
   return {
     engine: 'homeassistant' as const,
     sourceId: SOURCE_ID,
@@ -36,7 +51,7 @@ function makeMapping(externalId: string, entityId: string | null) {
     entityId,
     unregistered: false,
     ambiguous: false,
-    temperatureUnit: 'C' as const,
+    temperatureUnit,
   };
 }
 
@@ -49,6 +64,7 @@ function makeCap(params: {
   readOnly?: boolean;
   seenWith?: HouseCapability['seenWith'];
   actedWith?: HouseCapability['actedWith'];
+  temperatureUnit?: 'C' | 'F';
   meta?: Partial<HouseCapability['meta']>;
   state?: Partial<HouseCapability['state']>;
 }): HouseCapability {
@@ -69,7 +85,7 @@ function makeCap(params: {
       step: null,
       ...params.meta,
     },
-    source: makeMapping(`ext_${params.id}`, params.entityId),
+    source: makeMapping(`ext_${params.id}`, params.entityId, params.temperatureUnit ?? 'C'),
     state: {
       available: true,
       stale: false,
@@ -333,6 +349,28 @@ function baseHaPage(extraControls: ThingControl[] = []) {
                   },
                 },
                 {
+                  id: 'lock.front_door',
+                  label: 'Old Lock Name',
+                  icon: 'lock',
+                  private: true,
+                  on: false,
+                  state: 'Locked',
+                },
+                {
+                  id: 'switch.hidden_plug',
+                  label: 'Hidden Test Plug',
+                  icon: 'plug',
+                  on: true,
+                  state: 'On',
+                },
+                {
+                  id: 'switch.boiler_relay',
+                  label: 'Boiler Relay',
+                  icon: 'switch',
+                  on: true,
+                  state: 'On',
+                },
+                {
                   id: 'sensor.kitchen_temp',
                   label: 'Old Temp Label',
                   icon: 'sensor',
@@ -371,11 +409,12 @@ function baseHaPage(extraControls: ThingControl[] = []) {
 }
 
 describe('Home Assistant desk widgets reading House', () => {
-  it('overlays controls, home-now, rooms, cameras, and forecast from House while passing ThingPage validation', async () => {
+  it('preserves pinned favourites, refreshes them from House, and overlays home-now, rooms, cameras, and forecast', async () => {
     const snap = makeSnapshot();
     const decorated = applyHouseToHaPage(baseHaPage(), snap, SOURCE_ID, {
       now: NOW,
       timeZone: TZ,
+      viewer: OWNER_VIEWER,
       connectionRow: HA_ROW,
       cameraImage: (entityId, alt) => ({
         ref: pictureRef(`api/camera_proxy/${entityId}`, true),
@@ -388,20 +427,33 @@ describe('Home Assistant desk widgets reading House', () => {
     expect(() => ThingPage.parse(decorated)).not.toThrow();
     expect(decorated.refreshS).toBe(10);
 
-    // Controls widget shows House's live light state, renamed device & room, and hides hidden/technical devices.
+    // Controls widget keeps ONLY pinned favourites (never injects unpinned Reading Lamp), refreshes names/rooms/states,
+    // and drops hidden/technical devices.
     const controlsGot = await panelOn(decorated, 'controls');
     const controlsView = as(controlsGot, 'list');
-    expect(controlsGot.private).toBe(true); // Front Door lock is in controls -> private on locked desk screens.
+    expect(controlsGot.private).toBe(true); // Pinned Front Door lock -> private on locked desk screens.
     expect(controlsView.head).toBe('1 on'); // Only lights/switches count as on, not unlocked locks.
+    const controlsPanel = decorated.tabs[0]?.panels.find((p) => p.id === 'controls');
+    expect(controlsPanel?.kind).toBe('controls');
+    if (controlsPanel?.kind === 'controls') {
+      expect(controlsPanel.groups.map((g) => g.title)).toEqual(['Galley Kitchen']);
+    }
     const pendantRow = controlsView.rows.find((r) => r.title === 'Island Pendant');
-    expect(pendantRow).toMatchObject({ state: 'on', detail: 'On · 80 %', meta: 'Galley Kitchen' });
-    expect(controlsView.rows.find((r) => r.title === 'Reading Lamp')).toMatchObject({
-      state: 'off',
-      detail: 'Off',
-      meta: 'Master Bedroom',
-    });
+    expect(pendantRow).toMatchObject({ state: 'on', detail: 'On · 80 %' });
+    // Unpinned bedroom light must NOT be injected into Favourites!
+    expect(controlsView.rows.some((r) => r.title === 'Reading Lamp')).toBe(false);
     expect(controlsView.rows.some((r) => r.title === 'Hidden Test Plug')).toBe(false);
     expect(controlsView.rows.some((r) => r.title === 'Boiler Relay')).toBe(false);
+
+    // When no existing HA controls panel exists, buildHouseHaControlsPanel returns null (never dumps whole house).
+    expect(
+      buildHouseHaControlsPanel(snap, SOURCE_ID, {
+        now: NOW,
+        timeZone: TZ,
+        viewer: OWNER_VIEWER,
+        connectionRow: HA_ROW,
+      }),
+    ).toBeNull();
 
     // Pinned sensor stays available as its own figure widget, refreshed with House's reading & renamed device.
     const sensorGot = await panelOn(decorated, 'controls', 'sensor.kitchen_temp');
@@ -443,13 +495,304 @@ describe('Home Assistant desk widgets reading House', () => {
     expect(weatherView.items[1]).toMatchObject({ label: 'Tomorrow', value: '16° / 8°' });
   });
 
+  it('filters every desk widget and button strictly by viewer permissions and never shows Technical cameras', async () => {
+    const snap = makeSnapshot({
+      devices: [
+        ...makeSnapshot().devices,
+        makeDev({
+          id: 'hdv_tech_cam',
+          name: 'Server Rack Camera',
+          roomId: null,
+          position: 9,
+          placement: 'technical',
+          capabilities: [
+            makeCap({
+              id: 'hcp_tech_cam',
+              deviceId: 'hdv_tech_cam',
+              kind: 'camera',
+              name: 'Server Rack Camera',
+              entityId: 'camera.server_rack',
+              readOnly: true,
+              seenWith: 'cameras',
+              actedWith: 'none',
+              meta: { haDomain: 'camera' },
+            }),
+          ],
+        }),
+      ],
+    });
+    const cameraImage = (entityId: string, alt: string) => ({
+      ref: pictureRef(`api/camera_proxy/${entityId}`, true),
+      alt,
+      shape: 'wide' as const,
+    });
+    const pageWithCamerasPinned = baseHaPage([
+      { id: 'camera.driveway', label: 'Driveway', icon: 'camera', private: true, state: 'Live' },
+      { id: 'camera.server_rack', label: 'Rack', icon: 'camera', private: true, state: 'Live' },
+    ]);
+
+    // Member with see+use (no doors, no cameras): sees Island Pendant with toggle allowed, NO lock, NO cameras.
+    const memberPage = applyHouseToHaPage(pageWithCamerasPinned, snap, SOURCE_ID, {
+      now: NOW,
+      timeZone: TZ,
+      viewer: MEMBER_LIGHT_ONLY,
+      connectionRow: HA_ROW,
+      cameraImage,
+    });
+    const memberControls = memberPage.tabs[0]?.panels.find((p) => p.id === 'controls');
+    expect(memberControls?.kind).toBe('controls');
+    if (memberControls?.kind === 'controls') {
+      const items = memberControls.groups.flatMap((g) => g.items);
+      expect(items.map((i) => i.id)).toEqual(['light.kitchen_pendant', 'sensor.kitchen_temp']);
+      expect(items[0]?.toggle?.allowed).toBe(true);
+    }
+    const memberHomeNow = memberPage.tabs[0]?.panels.find((p) => p.id === 'home-now');
+    expect(memberHomeNow?.kind).toBe('list');
+    if (memberHomeNow?.kind === 'list') {
+      expect(memberHomeNow.meta).not.toContain('Front Door');
+      expect(memberHomeNow.items.some((i) => i.id === 'lock.front_door')).toBe(false);
+    }
+    expect(memberPage.tabs[0]?.panels.some((p) => p.id === 'cameras')).toBe(false);
+
+    // Member with see only (use: false): sees light but toggle is disallowed.
+    const readOnlyMemberPage = applyHouseToHaPage(baseHaPage(), snap, SOURCE_ID, {
+      now: NOW,
+      timeZone: TZ,
+      viewer: MEMBER_READ_ONLY,
+      connectionRow: HA_ROW,
+      cameraImage,
+    });
+    const roControls = readOnlyMemberPage.tabs[0]?.panels.find((p) => p.id === 'controls');
+    if (roControls?.kind === 'controls') {
+      const light = roControls.groups.flatMap((g) => g.items).find((i) => i.id === 'light.kitchen_pendant');
+      expect(light?.toggle?.allowed).toBe(false);
+    }
+
+    // Member with cameras permission (and owner too) sees Driveway Camera, NEVER Technical Server Rack Camera.
+    for (const viewer of [MEMBER_WITH_CAMERAS, OWNER_VIEWER]) {
+      const camPage = applyHouseToHaPage(pageWithCamerasPinned, snap, SOURCE_ID, {
+        now: NOW,
+        timeZone: TZ,
+        viewer,
+        connectionRow: HA_ROW,
+        cameraImage,
+      });
+      const camGallery = camPage.tabs[0]?.panels.find((p) => p.id === 'cameras');
+      expect(camGallery?.kind).toBe('gallery');
+      if (camGallery?.kind === 'gallery') {
+        expect(camGallery.items.map((i) => i.id)).toEqual(['camera.driveway']);
+      }
+      const ctrlPanel = camPage.tabs[0]?.panels.find((p) => p.id === 'controls');
+      if (ctrlPanel?.kind === 'controls') {
+        const ids = ctrlPanel.groups.flatMap((g) => g.items).map((i) => i.id);
+        expect(ids).toContain('camera.driveway');
+        expect(ids).not.toContain('camera.server_rack');
+      }
+    }
+  });
+
+  it('draws door-marked switches as doors, hides buttons on code-requiring locks, allows owner unclassified switches, and keeps climate stepper in capability unit', () => {
+    const snap = makeSnapshot({
+      temperatureUnit: 'C',
+      devices: [
+        makeDev({
+          id: 'hdv_gate',
+          name: 'Side Gate',
+          roomId: 'hrm_garden',
+          position: 0,
+          deviceClass: 'door',
+          capabilities: [
+            makeCap({
+              id: 'hcp_gate_pulse',
+              deviceId: 'hdv_gate',
+              kind: 'switch',
+              name: 'Relay',
+              entityId: 'switch.side_gate',
+              seenWith: 'doors',
+              actedWith: 'doors',
+              meta: { haDomain: 'switch', doorKind: 'pulse', pairedContactId: 'hcp_gate_contact' },
+              state: { on: false },
+            }),
+            makeCap({
+              id: 'hcp_gate_contact',
+              deviceId: 'hdv_gate',
+              kind: 'binary',
+              name: 'Contact',
+              entityId: 'binary_sensor.side_gate',
+              readOnly: true,
+              seenWith: 'doors',
+              actedWith: 'none',
+              meta: { haDomain: 'binary_sensor', deviceClass: 'door', isContact: true },
+              state: { contactOpen: true },
+            }),
+          ],
+        }),
+        makeDev({
+          id: 'hdv_codelock',
+          name: 'Vault Lock',
+          roomId: 'hrm_kitchen',
+          position: 1,
+          deviceClass: 'door',
+          capabilities: [
+            makeCap({
+              id: 'hcp_codelock',
+              deviceId: 'hdv_codelock',
+              kind: 'lock',
+              name: 'Vault Lock',
+              entityId: 'lock.vault',
+              readOnly: true,
+              seenWith: 'doors',
+              actedWith: 'none',
+              meta: { haDomain: 'lock', doorKind: 'lock', needsCode: true },
+              state: { lockState: 'locked' },
+            }),
+          ],
+        }),
+        makeDev({
+          id: 'hdv_unclass',
+          name: 'Garden Pump',
+          roomId: 'hrm_garden',
+          position: 2,
+          deviceClass: 'owner',
+          capabilities: [
+            makeCap({
+              id: 'hcp_unclass',
+              deviceId: 'hdv_unclass',
+              kind: 'switch',
+              name: 'Garden Pump',
+              entityId: 'switch.garden_pump',
+              seenWith: 'owner',
+              actedWith: 'owner',
+              meta: { haDomain: 'switch', doorKind: null, needsClass: true },
+              state: { on: false },
+            }),
+          ],
+        }),
+        makeDev({
+          id: 'hdv_therm_f',
+          name: 'Hall Thermostat',
+          roomId: 'hrm_kitchen',
+          position: 3,
+          capabilities: [
+            makeCap({
+              id: 'hcp_therm_f',
+              deviceId: 'hdv_therm_f',
+              kind: 'climate',
+              name: 'Hall Thermostat',
+              entityId: 'climate.hall_f',
+              temperatureUnit: 'F',
+              meta: { haDomain: 'climate', unit: '°F', min: 45, max: 95, step: 1 },
+              state: { temperature: 68, targetTemp: 70, hvacMode: 'heat' },
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const pinned = baseHaPage([
+      { id: 'switch.side_gate', label: 'Side Gate', icon: 'switch', state: 'Off' },
+      { id: 'lock.vault', label: 'Vault Lock', icon: 'lock', state: 'Locked' },
+      { id: 'switch.garden_pump', label: 'Garden Pump', icon: 'switch', state: 'Off' },
+      { id: 'climate.hall_f', label: 'Hall Thermostat', icon: 'thermostat', state: '70 °F' },
+    ]);
+    const existingControls = pinned.tabs[0]?.panels.find(
+      (p): p is Extract<ThingPage['tabs'][number]['panels'][number], { kind: 'controls' }> =>
+        p.id === 'controls' && p.kind === 'controls',
+    );
+    const panel = buildHouseHaControlsPanel(
+      snap,
+      SOURCE_ID,
+      { now: NOW, timeZone: TZ, viewer: OWNER_VIEWER, connectionRow: HA_ROW },
+      existingControls,
+    );
+    const items = panel?.groups.flatMap((g) => g.items) ?? [];
+
+    // Door-marked switch: drawn as door, private, NO toggle, single confirmed Open button, paired contact state.
+    const gate = items.find((i) => i.id === 'switch.side_gate');
+    expect(gate).toMatchObject({
+      icon: 'door',
+      private: true,
+      state: 'Open',
+      tone: 'warn',
+    });
+    expect(gate?.toggle).toBeUndefined();
+    expect(gate?.buttons).toHaveLength(1);
+    expect(gate?.buttons?.[0]).toMatchObject({
+      label: 'Open',
+      icon: 'open',
+      action: 'ha-switch',
+      target: 'switch.side_gate',
+      value: true,
+      allowed: true,
+    });
+    expect(gate?.buttons?.[0]?.confirm).toBeDefined();
+
+    // Code-requiring lock: NO buttons, notes code needed in Home Assistant.
+    const vault = items.find((i) => i.id === 'lock.vault');
+    expect(vault?.buttons).toBeUndefined();
+    expect(vault?.state).toContain('needs its code in Home Assistant');
+
+    // Unclassified switch (`needsClass: true`): usable by owner, hidden from members.
+    const pump = items.find((i) => i.id === 'switch.garden_pump');
+    expect(pump?.toggle?.allowed).toBe(true);
+    const memberPanel = buildHouseHaControlsPanel(
+      snap,
+      SOURCE_ID,
+      { now: NOW, timeZone: TZ, viewer: MEMBER_LIGHT_ONLY, connectionRow: HA_ROW },
+      existingControls,
+    );
+    expect(memberPanel?.groups.flatMap((g) => g.items).some((i) => i.id === 'switch.garden_pump')).toBe(
+      false,
+    );
+
+    // Climate stepper stays in capability unit (°F) even when House is °C, matching ha-controls.ts.
+    const therm = items.find((i) => i.id === 'climate.hall_f');
+    expect(therm?.stepper).toMatchObject({
+      value: 70,
+      min: 45,
+      max: 95,
+      step: 1,
+      unit: '°F',
+      button: { action: 'ha-temp', target: 'climate.hall_f', allowed: true },
+    });
+  });
+
   it('keeps everyday light-only controls non-private on locked desk screens and reflects source outages', async () => {
     const lightsOnlySnap = makeSnapshot({
       devices: makeSnapshot().devices.filter((d) => d.id === 'hdv_klight' || d.id === 'hdv_blight'),
     });
-    const decorated = applyHouseToHaPage(baseHaPage(), lightsOnlySnap, SOURCE_ID, {
+    const lightsOnlyPage = pageOf(
+      {
+        panels: [
+          {
+            kind: 'controls',
+            id: 'controls',
+            place: 'top',
+            title: 'Controls',
+            groups: [
+              {
+                id: 'kitchen',
+                title: 'Kitchen',
+                items: [
+                  {
+                    id: 'light.kitchen_pendant',
+                    label: 'Kitchen Pendant',
+                    icon: 'light',
+                    on: true,
+                    state: 'On',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      { catalogId: 'homeassistant', name: 'Home Assistant' },
+    );
+    const decorated = applyHouseToHaPage(lightsOnlyPage, lightsOnlySnap, SOURCE_ID, {
       now: NOW,
       timeZone: TZ,
+      viewer: OWNER_VIEWER,
       connectionRow: HA_ROW,
     });
     const controlsGot = await panelOn(decorated, 'controls');
@@ -470,18 +813,29 @@ describe('Home Assistant desk widgets reading House', () => {
     const downPage = applyHouseToHaPage(baseHaPage(), downSnap, SOURCE_ID, {
       now: NOW,
       timeZone: TZ,
+      viewer: OWNER_VIEWER,
       connectionRow: HA_ROW,
     });
     expect(downPage.status).toBe('warn');
-    const downPanel = buildHouseHaControlsPanel(downSnap, SOURCE_ID, {
-      now: NOW,
-      timeZone: TZ,
-      connectionRow: HA_ROW,
-    });
+    const existingControls = baseHaPage().tabs[0]?.panels.find(
+      (p): p is Extract<ThingPage['tabs'][number]['panels'][number], { kind: 'controls' }> =>
+        p.id === 'controls' && p.kind === 'controls',
+    );
+    const downPanel = buildHouseHaControlsPanel(
+      downSnap,
+      SOURCE_ID,
+      {
+        now: NOW,
+        timeZone: TZ,
+        viewer: OWNER_VIEWER,
+        connectionRow: HA_ROW,
+      },
+      existingControls,
+    );
     expect(downPanel?.groups[0]?.items[0]).toMatchObject({ state: 'Not answering', tone: 'warn' });
   });
 
-  it('maps HA control buttons cleanly between everyday house.act and guarded house.door', () => {
+  it('maps HA control buttons cleanly between everyday house.act and guarded house.door (including pulse doors and ha-temp units)', () => {
     expect(
       mapHaControlButtonToHouseAction({ action: 'ha-switch', capKind: 'light', doorKind: null, value: true }),
     ).toEqual({ op: 'house.act', command: { kind: 'turn_on' }, everyday: true });
@@ -494,6 +848,27 @@ describe('Home Assistant desk widgets reading House', () => {
         value: false,
       }),
     ).toEqual({ op: 'house.act', command: { kind: 'turn_off' }, everyday: true });
+
+    // Door-marked switch/button (`doorKind: 'pulse'`) routes through `house.door` Open only.
+    expect(
+      mapHaControlButtonToHouseAction({
+        action: 'ha-switch',
+        capKind: 'switch',
+        doorKind: 'pulse',
+        value: true,
+      }),
+    ).toEqual({ op: 'house.door', command: { kind: 'door', command: 'open' }, everyday: false });
+    expect(
+      mapHaControlButtonToHouseAction({
+        action: 'ha-switch',
+        capKind: 'switch',
+        doorKind: 'pulse',
+        value: false,
+      }),
+    ).toBeNull();
+    expect(
+      mapHaControlButtonToHouseAction({ action: 'ha-press', capKind: 'button', doorKind: 'pulse' }),
+    ).toEqual({ op: 'house.door', command: { kind: 'door', command: 'open' }, everyday: false });
 
     expect(
       mapHaControlButtonToHouseAction({
@@ -532,10 +907,16 @@ describe('Home Assistant desk widgets reading House', () => {
     ).toEqual({ op: 'house.door', command: { kind: 'door', command: 'arm_home' }, everyday: false });
 
     expect(
-      mapHaControlButtonToHouseAction({ action: 'ha-temp', capKind: 'climate', doorKind: null, value: 21.5 }),
+      mapHaControlButtonToHouseAction({
+        action: 'ha-temp',
+        capKind: 'climate',
+        doorKind: null,
+        value: 72,
+        tempUnit: 'F',
+      }),
     ).toEqual({
       op: 'house.act',
-      command: { kind: 'set_temperature', temperature: 21.5 },
+      command: { kind: 'set_temperature', temperature: 72, unit: 'F' },
       everyday: true,
     });
 

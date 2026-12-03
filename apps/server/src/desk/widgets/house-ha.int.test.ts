@@ -9,11 +9,26 @@
  *   `decorateHaThingPageFromHouse` leaves the page untouched and `tryHaControlViaHouse` returns `null`.
  */
 import { createServer } from 'node:http';
-import { type HouseSetupResponse, type ThingPage, thingId } from '@whombat/core';
-import { desc, eq } from 'drizzle-orm';
+import {
+  fingerprintOf,
+  generateKeypair,
+  type HouseSetupResponse,
+  newId,
+  type ThingPage,
+  thingId,
+} from '@whombat/core';
+import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
-import { catalogConnections, houseActions } from '../../db/schema/index';
+import {
+  catalogConnections,
+  events,
+  houseActions,
+  housePermissions,
+  houseSources,
+  principals,
+  vaultNetworks,
+} from '../../db/schema/index';
 import type { RawHaArea, RawHaDevice, RawHaEntity, RawHaExtendedEntity } from '../../house/ha-mapper';
 import { bindHouseService, closeHouseService } from '../../house/index';
 import { HouseService, houseServiceFor, setHouseServiceForTest } from '../../house/service';
@@ -21,9 +36,9 @@ import { loadPrincipalRow } from '../../read/principals';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { insertConnection } from '../../test/connections';
 import { useManagedRuntime } from '../../test/managed';
-import { runThingAction } from '../../things/actions';
 import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../../things/kinds/ha-live';
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../../things/kinds/ha-socket';
+import { useVaultNetForTests } from '../../vault/net';
 import { decorateHaThingPageFromHouse, tryHaControlViaHouse } from './house-ha';
 import { as, NOW, pageOf, TZ } from './thing-testing';
 import { createThingWidgets } from './things';
@@ -36,18 +51,27 @@ interface MockHa {
   url: string;
   close(): Promise<void>;
   calls: Array<{ domain: string; service: string; data: Record<string, unknown> }>;
+  httpCalls: Array<{ path: string; body: Record<string, unknown> }>;
   pushState(entityId: string, state: string, attrs?: Record<string, unknown>, contextId?: string): void;
 }
 
 async function startMockHa(): Promise<MockHa> {
   const calls: Array<{ domain: string; service: string; data: Record<string, unknown> }> = [];
+  const httpCalls: Array<{ path: string; body: Record<string, unknown> }> = [];
   const subs = new Map<WebSocket, Map<number, Set<string>>>();
 
-  const areas: RawHaArea[] = [{ area_id: 'kitchen', name: 'Kitchen', floor_id: null, icon: null }];
+  const areas: RawHaArea[] = [
+    { area_id: 'kitchen', name: 'Kitchen', floor_id: null, icon: null },
+    { area_id: 'bedroom', name: 'Bedroom', floor_id: null, icon: null },
+  ];
   const devices: RawHaDevice[] = [
     { id: 'dev_klight', name: 'Kitchen ceiling', area_id: 'kitchen' },
+    { id: 'dev_blight', name: 'Bedroom lamp', area_id: 'bedroom' },
     { id: 'dev_klock', name: 'Back door lock', area_id: 'kitchen' },
+    { id: 'dev_gate', name: 'Side gate', area_id: 'kitchen' },
+    { id: 'dev_therm', name: 'Hall thermostat', area_id: 'bedroom' },
     { id: 'dev_ktemp', name: 'Kitchen temp', area_id: 'kitchen' },
+    { id: 'dev_cam', name: 'Front camera', area_id: 'kitchen' },
   ];
   const entities: RawHaEntity[] = [
     {
@@ -59,6 +83,14 @@ async function startMockHa(): Promise<MockHa> {
       platform: 'hue',
     },
     {
+      id: 'ent_blight',
+      entity_id: 'light.bedroom_lamp',
+      device_id: 'dev_blight',
+      area_id: null,
+      name: 'Bedroom lamp',
+      platform: 'hue',
+    },
+    {
       id: 'ent_klock',
       entity_id: 'lock.back_door',
       device_id: 'dev_klock',
@@ -67,12 +99,36 @@ async function startMockHa(): Promise<MockHa> {
       platform: 'zwave',
     },
     {
+      id: 'ent_gate',
+      entity_id: 'switch.side_gate',
+      device_id: 'dev_gate',
+      area_id: null,
+      name: 'Side gate',
+      platform: 'shelly',
+    },
+    {
+      id: 'ent_therm',
+      entity_id: 'climate.hall_thermostat',
+      device_id: 'dev_therm',
+      area_id: null,
+      name: 'Hall thermostat',
+      platform: 'ecobee',
+    },
+    {
       id: 'ent_ktemp',
       entity_id: 'sensor.kitchen_temperature',
       device_id: 'dev_ktemp',
       area_id: null,
       name: 'Temperature',
       platform: 'zigbee',
+    },
+    {
+      id: 'ent_cam',
+      entity_id: 'camera.front_camera',
+      device_id: 'dev_cam',
+      area_id: null,
+      name: 'Front camera',
+      platform: 'generic',
     },
   ];
   const extended: Record<string, RawHaExtendedEntity> = {
@@ -85,7 +141,26 @@ async function startMockHa(): Promise<MockHa> {
 
   const states = new Map<string, { s: string; a: Record<string, unknown>; lc: number }>([
     ['light.kitchen_ceiling', { s: 'off', a: { friendly_name: 'Kitchen ceiling' }, lc: 1_700_000_000 }],
+    ['light.bedroom_lamp', { s: 'on', a: { friendly_name: 'Bedroom lamp' }, lc: 1_700_000_000 }],
     ['lock.back_door', { s: 'locked', a: { friendly_name: 'Back door lock' }, lc: 1_700_000_000 }],
+    ['switch.side_gate', { s: 'off', a: { friendly_name: 'Side gate' }, lc: 1_700_000_000 }],
+    [
+      'climate.hall_thermostat',
+      {
+        s: 'heat',
+        a: {
+          friendly_name: 'Hall thermostat',
+          temperature: 70,
+          current_temperature: 68,
+          min_temp: 45,
+          max_temp: 95,
+          target_temp_step: 1,
+          temperature_unit: '°F',
+          unit_of_measurement: '°F',
+        },
+        lc: 1_700_000_000,
+      },
+    ],
     [
       'sensor.kitchen_temperature',
       {
@@ -94,9 +169,21 @@ async function startMockHa(): Promise<MockHa> {
         lc: 1_700_000_000,
       },
     ],
+    ['camera.front_camera', { s: 'idle', a: { friendly_name: 'Front camera' }, lc: 1_700_000_000 }],
   ]);
 
-  const server = createServer((_req, res) => {
+  const server = createServer((req, res) => {
+    if (req.method === 'POST' && req.url?.startsWith('/api/services/')) {
+      const chunks: Buffer[] = [];
+      req.on('data', (c) => chunks.push(Buffer.from(c)));
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>;
+        httpCalls.push({ path: req.url ?? '', body });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('[]');
+      });
+      return;
+    }
     res.writeHead(404);
     res.end();
   });
@@ -179,6 +266,33 @@ async function startMockHa(): Promise<MockHa> {
         ws.send(JSON.stringify({ id, type: 'result', success: true, result: extended }));
         return;
       }
+      if (msg.type === 'get_states') {
+        const result = [...states.entries()].map(([entity_id, st]) => ({
+          entity_id,
+          state: st.s,
+          attributes: st.a,
+          last_changed: new Date(st.lc * 1000).toISOString(),
+          last_updated: new Date(st.lc * 1000).toISOString(),
+          context: { id: 'ctx_init', parent_id: null, user_id: null },
+        }));
+        ws.send(JSON.stringify({ id, type: 'result', success: true, result }));
+        return;
+      }
+      if (msg.type === 'frontend/get_system_data') {
+        const favs =
+          msg.key === 'home'
+            ? ['light.kitchen_ceiling', 'switch.side_gate', 'lock.back_door', 'climate.hall_thermostat']
+            : [];
+        ws.send(
+          JSON.stringify({
+            id,
+            type: 'result',
+            success: true,
+            result: { value: { favorite_entities: favs } },
+          }),
+        );
+        return;
+      }
       if (msg.type === 'config/entity_registry/list_for_display') {
         ws.send(
           JSON.stringify({
@@ -218,10 +332,14 @@ async function startMockHa(): Promise<MockHa> {
           pushState(eid, 'on', { brightness: 192 }, contextId);
         } else if (domain === 'light' && service === 'turn_off' && eid) {
           pushState(eid, 'off', {}, contextId);
+        } else if (domain === 'switch' && service === 'turn_on' && eid) {
+          pushState(eid, 'on', {}, contextId);
         } else if (domain === 'lock' && service === 'unlock' && eid) {
           pushState(eid, 'unlocked', {}, contextId);
         } else if (domain === 'lock' && service === 'lock' && eid) {
           pushState(eid, 'locked', {}, contextId);
+        } else if (domain === 'climate' && service === 'set_temperature' && eid) {
+          pushState(eid, 'heat', { temperature: Number(data.temperature ?? 70) }, contextId);
         }
         ws.send(
           JSON.stringify({
@@ -244,6 +362,7 @@ async function startMockHa(): Promise<MockHa> {
   return {
     url: `http://127.0.0.1:${port}`,
     calls,
+    httpCalls,
     pushState,
     async close() {
       for (const ws of subs.keys()) ws.close();
@@ -276,12 +395,26 @@ beforeAll(async () => {
   setHouseServiceForTest(m.t.services, new HouseService(m.t.services));
   bindHouseService(m.t.services);
 
+  const port = Number(new URL(ha.url).port);
+  useVaultNetForTests(m.t.services, {
+    resolve: async () => [{ address: '10.100.0.10', family: 4 }],
+    dialAddress: () => '127.0.0.1',
+    deadlineMs: 5000,
+  });
+  await m.t.services.db.insert(vaultNetworks).values({
+    id: 'vnw_house_ha_test',
+    cidr: '10.100.0.0/24',
+    ports: [port],
+    note: 'House HA test stub',
+    addedAt: m.t.services.clock(),
+  });
+
   haConnId = await insertConnection(m.t.services, {
     burrowId: TEST_BURROW_ID,
     catalogId: 'homeassistant',
     label: 'Home Assistant',
     handle: 'homeassistant',
-    fields: { url: ha.url },
+    fields: { url: `http://ha.example.com:${port}` },
     secret: 'test-token',
   });
 });
@@ -328,6 +461,28 @@ function rawHaPage(): ThingPage {
                     label: 'Turn on',
                     allowed: true,
                   },
+                },
+                {
+                  id: 'switch.side_gate',
+                  label: 'Raw Side Gate',
+                  icon: 'switch',
+                  on: false,
+                  state: 'Off',
+                },
+                {
+                  id: 'lock.back_door',
+                  label: 'Raw Lock',
+                  icon: 'lock',
+                  private: true,
+                  on: false,
+                  state: 'Locked',
+                },
+                {
+                  id: 'climate.hall_thermostat',
+                  label: 'Raw Thermostat',
+                  icon: 'thermostat',
+                  on: true,
+                  state: 'Now 68 °F',
                 },
               ],
             },
@@ -459,39 +614,155 @@ describe('Home Assistant desk widgets & controls via House (integration)', () =>
         state: 'on',
         detail: 'On · 50 %',
       });
+      // Unpinned Bedroom lamp is NOT injected into Favourites.
+      expect(ctrlView.rows.some((r) => r.title === 'Bedroom lamp')).toBe(false);
+      // Door-marked switch (`switch.side_gate`, doorKind: 'pulse') is drawn as a door with one confirmed Open button!
+      const decoratedOwner = await decorateHaThingPageFromHouse(m.t.services, widgetCtx, thing, rawHaPage());
+      const ownerControls = decoratedOwner.tabs[0]?.panels.find((p) => p.id === 'controls');
+      expect(ownerControls?.kind).toBe('controls');
+      if (ownerControls?.kind === 'controls') {
+        const gateCtrl = ownerControls.groups
+          .flatMap((g) => g.items)
+          .find((i) => i.id === 'switch.side_gate');
+        expect(gateCtrl).toMatchObject({ icon: 'door', private: true });
+        expect(gateCtrl?.toggle).toBeUndefined();
+        expect(gateCtrl?.buttons?.[0]).toMatchObject({
+          label: 'Open',
+          icon: 'open',
+          action: 'ha-switch',
+          value: true,
+          allowed: true,
+        });
+        expect(gateCtrl?.buttons?.[0]?.confirm).toBeDefined();
+      }
       const roomsView = as(roomsResolved, 'list');
       expect(roomsView.rows).toContainEqual(
         expect.objectContaining({ title: 'Chef Kitchen', meta: '22.5 °C' }),
       );
+      // Bedroom thermostat is in °F (68 °F) and House is °C -> Rooms panel converts to 20.0 °C!
+      expect(roomsView.rows).toContainEqual(expect.objectContaining({ title: 'Bedroom', meta: '20.0 °C' }));
 
-      // 4. Running `things.action` (`ha-switch` and `ha-lock`) routes through House (`house.act` / `house.door`)
-      // and records `house_actions` with the Home Assistant context id.
-      const switchOutcome = await runThingAction(
+      // 4. Member viewer sees ONLY their permitted desk widgets (light yes; locks, pulse doors, cameras hidden).
+      const memberId = newId('principal');
+      const kp = generateKeypair();
+      await m.t.services.db.insert(principals).values({
+        id: memberId,
+        burrowId: TEST_BURROW_ID,
+        kind: 'person',
+        name: 'Sam Member',
+        shortName: 'Sam',
+        handle: 'sam-ha-desk',
+        publicKey: kp.publicKey,
+        fingerprint: fingerprintOf(kp.publicKey),
+        secretKeyEnc: m.t.services.custody.encrypt(memberId, kp.secretKey),
+        memberAccess: 'talk',
+        createdAt: m.t.services.clock(),
+      });
+      await m.t.services.db.insert(housePermissions).values({
+        houseId: setup.houseId,
+        principalId: memberId,
+        permissions: { see: true, use: true, doors: false, cameras: false, alerts: false, technical: false },
+        defaultForYou: [],
+        updatedAt: m.t.services.clock(),
+      });
+      const memberPrincipal = await loadPrincipalRow(m.t.services.db, memberId);
+      if (!memberPrincipal) throw new Error('expected member principal');
+      const memberPage = await decorateHaThingPageFromHouse(
         m.t.services,
-        viewer,
+        {
+          ...widgetCtx,
+          viewer: { burrowId: TEST_BURROW_ID, accountId: 'acc_sam_member', principal: memberPrincipal },
+        },
         thing,
-        { action: 'ha-switch', target: 'light.kitchen_ceiling', value: false },
-        TZ,
+        rawHaPage(),
       );
-      expect(switchOutcome.message).toContain('Turned off Overhead Bar');
+      const memberControls = memberPage.tabs[0]?.panels.find((p) => p.id === 'controls');
+      expect(memberControls?.kind).toBe('controls');
+      if (memberControls?.kind === 'controls') {
+        const ids = memberControls.groups.flatMap((g) => g.items).map((i) => i.id);
+        expect(ids).toContain('light.kitchen_ceiling');
+        expect(ids).not.toContain('lock.back_door');
+        expect(ids).not.toContain('switch.side_gate');
+      }
+      expect(memberPage.tabs[0]?.panels.some((p) => p.id === 'cameras')).toBe(false);
+
+      // 5. Real session `things.action` requests route through House:
+      //    - Everyday light switch -> `house.act`
+      const switchRes = await owner.request('things.action', {
+        params: { ...B, thing },
+        body: { action: 'ha-switch', target: 'light.kitchen_ceiling', value: false },
+      });
+      expect(ok<{ message: string }>(switchRes).message).toContain('Turned off Overhead Bar');
       expect(ha.calls.at(-1)).toEqual({
         domain: 'light',
         service: 'turn_off',
         data: { entity_id: 'light.kitchen_ceiling' },
       });
 
-      const lockOutcome = await runThingAction(
-        m.t.services,
-        viewer,
-        thing,
-        { action: 'ha-lock', target: 'lock.back_door', value: 'unlock' },
-        TZ,
-      );
-      expect(lockOutcome.message).toContain('Back door lock');
+      //    - Door-marked switch (`doorKind: 'pulse'`) -> `house.door` with ONE audit event titled `Opened …` (no duplicate `thing.action`)
+      const beforeGateSeq =
+        (
+          await m.t.services.db
+            .select({ seq: events.seq })
+            .from(events)
+            .where(eq(events.burrowId, TEST_BURROW_ID))
+            .orderBy(desc(events.seq))
+            .limit(1)
+        )[0]?.seq ?? 0;
+
+      const gateRes = await owner.request('things.action', {
+        params: { ...B, thing },
+        body: { action: 'ha-switch', target: 'switch.side_gate', value: true },
+      });
+      expect(ok<{ message: string }>(gateRes).message).toContain('Opened Side gate');
+      expect(ha.calls.at(-1)).toEqual({
+        domain: 'switch',
+        service: 'turn_on',
+        data: { entity_id: 'switch.side_gate' },
+      });
+      const gateEvents = (
+        await m.t.services.db
+          .select({ seq: events.seq, type: events.type, text: events.text })
+          .from(events)
+          .where(eq(events.burrowId, TEST_BURROW_ID))
+          .orderBy(desc(events.seq))
+      ).filter((e) => e.seq > beforeGateSeq && e.text !== null);
+      expect(gateEvents).toHaveLength(1);
+      expect(gateEvents[0]).toMatchObject({ type: 'house.door_acted', text: 'Opened Side gate' });
+
+      //    - Lock (`ha-lock`) -> `house.door` with ONE audit event titled `Unlocked …` (no duplicate `thing.action`)
+      const beforeLockSeq = gateEvents[0]?.seq ?? beforeGateSeq;
+      const lockRes = await owner.request('things.action', {
+        params: { ...B, thing },
+        body: { action: 'ha-lock', target: 'lock.back_door', value: 'unlock' },
+      });
+      expect(ok<{ message: string }>(lockRes).message).toContain('Unlocked Back door lock');
       expect(ha.calls.at(-1)).toEqual({
         domain: 'lock',
         service: 'unlock',
         data: { entity_id: 'lock.back_door' },
+      });
+      const lockEvents = (
+        await m.t.services.db
+          .select({ seq: events.seq, type: events.type, text: events.text })
+          .from(events)
+          .where(eq(events.burrowId, TEST_BURROW_ID))
+          .orderBy(desc(events.seq))
+      ).filter((e) => e.seq > beforeLockSeq && e.text !== null);
+      expect(lockEvents).toHaveLength(1);
+      expect(lockEvents[0]?.type).toBe('house.door_acted');
+      expect(lockEvents[0]?.text).toMatch(/^Unlocked /);
+
+      //    - Climate `ha-temp` on a °F thermostat in a °C house converts cleanly without out-of-range failure
+      const tempRes = await owner.request('things.action', {
+        params: { ...B, thing },
+        body: { action: 'ha-temp', target: 'climate.hall_thermostat', value: 72 },
+      });
+      expect(ok<{ message: string }>(tempRes).message).toContain('72 °F');
+      expect(ha.calls.at(-1)).toEqual({
+        domain: 'climate',
+        service: 'set_temperature',
+        data: { entity_id: 'climate.hall_thermostat', temperature: 72 },
       });
 
       const recorded = await m.t.services.db
@@ -499,19 +770,32 @@ describe('Home Assistant desk widgets & controls via House (integration)', () =>
         .from(houseActions)
         .where(eq(houseActions.burrowId, TEST_BURROW_ID))
         .orderBy(desc(houseActions.createdAt));
-      expect(recorded.length).toBeGreaterThanOrEqual(2);
-      expect(recorded[0]).toMatchObject({
-        op: 'house.door',
-        state: 'done',
-      });
-      expect(recorded[0]?.haContextId).toMatch(/^ctx_ha_/);
-      expect(recorded[1]).toMatchObject({
-        op: 'house.act',
-        state: 'done',
-      });
-      expect(recorded[1]?.haContextId).toMatch(/^ctx_ha_/);
+      expect(recorded.slice(0, 4).map((r) => ({ op: r.op, state: r.state }))).toEqual([
+        { op: 'house.act', state: 'done' },
+        { op: 'house.door', state: 'done' },
+        { op: 'house.door', state: 'done' },
+        { op: 'house.act', state: 'done' },
+      ]);
+      expect(recorded.slice(0, 4).every((r) => Boolean(r.haContextId?.startsWith('ctx_ha_')))).toBe(true);
 
-      // 5. After removing House, the HA connection falls back cleanly to non-House behavior.
+      // 6. Read-only House source does NOT break the HA connection page's own `things.action` button!
+      await m.t.services.db
+        .update(houseSources)
+        .set({ readOnly: true })
+        .where(and(eq(houseSources.id, sourceId), eq(houseSources.burrowId, TEST_BURROW_ID)));
+      const beforeHttpCount = ha.httpCalls.length;
+      const directRes = await owner.request('things.action', {
+        params: { ...B, thing },
+        body: { action: 'ha-switch', target: 'light.kitchen_ceiling', value: true },
+      });
+      expect(ok<{ message: string }>(directRes).message).toContain('Turned on');
+      expect(ha.httpCalls.length).toBe(beforeHttpCount + 1);
+      expect(ha.httpCalls.at(-1)).toEqual({
+        path: '/api/services/light/turn_on',
+        body: { entity_id: 'light.kitchen_ceiling' },
+      });
+
+      // 7. After removing House, the HA connection falls back cleanly to non-House behavior.
       const rmRes = await owner.request('house.remove', {
         params: B,
         body: { name: 'Our House' },

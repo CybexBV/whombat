@@ -412,7 +412,11 @@ describe('room screen safety and projection', () => {
       actedWith: 'use',
       actions: [
         { deviceId: 'hdv_klight', capabilityId: 'hcp_klight', action: { kind: 'turn_off' } },
-        { deviceId: 'hdv_kgarage', capabilityId: 'hcp_kgarage', action: { kind: 'set_cover', command: 'open' } },
+        {
+          deviceId: 'hdv_kgarage',
+          capabilityId: 'hcp_kgarage',
+          action: { kind: 'set_cover', command: 'open' },
+        },
       ],
     };
     const crossRoomScene: HouseScene = {
@@ -441,7 +445,11 @@ describe('room screen safety and projection', () => {
       seenWith: 'use',
       actedWith: 'use',
       actions: [
-        { deviceId: 'hdv_ktherm', capabilityId: 'hcp_ktherm', action: { kind: 'set_temperature', temperature: 22 } },
+        {
+          deviceId: 'hdv_ktherm',
+          capabilityId: 'hcp_ktherm',
+          action: { kind: 'set_temperature', temperature: 22 },
+        },
       ],
     };
     const oversizedScene: HouseScene = {

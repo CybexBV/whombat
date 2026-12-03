@@ -436,9 +436,7 @@ export class SessionConnection {
       direct: identity.endpoint ? (this.runtime.direct?.addresses() ?? null) : null,
       // Which edition this box is (CT-1300, HE-S205): every channel, so a page knows before it enrols.
       edition: this.runtime.edition,
-      ...(isScreenSession(identity) &&
-      identity.screenKind &&
-      version.minor >= HOUSE_ROOM_SCREENS_MINOR
+      ...(isScreenSession(identity) && identity.screenKind && version.minor >= HOUSE_ROOM_SCREENS_MINOR
         ? { screenKind: identity.screenKind }
         : {}),
     });

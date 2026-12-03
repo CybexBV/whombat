@@ -216,6 +216,9 @@ async function executeThingAction(
   if (done.unchanged)
     return { outcome: { message: done.message.slice(0, 200), refresh: true }, uncertain: false };
   const uncertain = done.uncertain === true;
+  // Already committed its own signed audit event (e.g. a House door action): do not emit a duplicate log line.
+  if (done.alreadyLogged)
+    return { outcome: { message: done.message.slice(0, 200), refresh: true }, uncertain };
   const agentId = actingAgentId();
   const result = await services.pipeline.commit(
     recordThingAction,
