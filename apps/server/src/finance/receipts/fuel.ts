@@ -6,7 +6,7 @@
  * (docs/decisions/finance.md, receipts with their payment, and own money).
  */
 import type { FinanceReceiptFacts, VatCode } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import {
@@ -19,6 +19,7 @@ import {
 import { openItems, postingBounds } from '../booking/facts';
 import { lockDossier } from '../documents/commands';
 import { setEntryVat } from '../ledger/correct';
+import { publishFinanceChanged } from '../module';
 import { bookedEntryOf, ownKey } from './items';
 
 const DEDUCTED: ReadonlySet<VatCode> = new Set<VatCode>(['nl_high', 'nl_low']);
@@ -66,11 +67,26 @@ export async function fuelVatOnApproval(
   if (replay) return;
   const itemRef = row.lines.find((l) => l.itemRef !== null)?.itemRef;
   if (!itemRef) return;
+  // The step belongs to a payment from the owner's own money: a draft that pays from another account (edited before
+  // this check was made at the edit) leaves the fuel's VAT as it is.
+  const from = row.lines.filter((l) => l.itemRef === null && l.credit > 0).map((l) => l.accountCode);
+  const own = await tx
+    .select({ code: financeAccounts.code })
+    .from(financeAccounts)
+    .where(
+      and(
+        eq(financeAccounts.adminId, row.adminId),
+        inArray(financeAccounts.role, ['current_account', 'private_deposits']),
+      ),
+    );
+  if (from.length === 0 || !from.every((code) => own.some((a) => a.code === code))) return;
   const [item] = await openItems(tx, [row.adminId], { side: 'payable', itemRefs: [itemRef] });
   if (!item?.dossierId) return;
   const dossier = await lockDossier(tx, ctx, item.dossierId);
   const receipt = dossier.kind === 'receipt' ? dossier.receipt : null;
   if (!receipt) return;
+  // The receipt's facts change below: the owner's apps read its dossier again.
+  publishFinanceChanged(ctx, ownerId, row.adminId, ['dossiers']);
   if (origin.fuelVat === 'kept') return listForAccountant(tx, ctx, dossier.id, receipt);
 
   const closed = (await postingBounds(tx, [row.adminId])).get(row.adminId)?.closedMonths ?? new Set<string>();

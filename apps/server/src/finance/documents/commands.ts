@@ -42,6 +42,7 @@ import { creditItem, postingBounds } from '../booking/facts';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { followReceiptPayment } from '../receipts/follow';
+import { receiptRefusal } from '../receipts/refusals';
 import { untypedReceiptUpload } from '../receipts/untyped';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
 import { keptInOldDecimals } from './currency';
@@ -227,8 +228,7 @@ async function receiptAfterEdit(
   const receipt = row.receipt;
   if (!receipt) return null;
   if (kind !== 'receipt') return null;
-  if (paths.some((p) => RECEIPT_AMOUNTS.test(p)))
-    throw badRequest('This receipt was typed: change its amounts with Type receipt.');
+  if (paths.some((p) => RECEIPT_AMOUNTS.test(p))) throw receiptRefusal('receipt_typed');
   const date = fields.issueDate ?? receipt.date;
   const shop = fields.supplier.name?.trim() || receipt.shop;
   if (date === receipt.date && shop === receipt.shop) return receipt;
@@ -455,8 +455,7 @@ export const financeActOnDossier = financeCommand({
         if (!row.adminId) throw financeError('not_ready', 'Choose the business first.');
         if (!row.counterpartyId)
           throw financeError('not_ready', 'Fill in who the invoice is from or to first.');
-        if (await untypedReceiptUpload(tx, row))
-          throw financeError('not_ready', 'Type this receipt first: what it shows decides its VAT.');
+        if (await untypedReceiptUpload(tx, row)) throw receiptRefusal('untyped_receipt');
         // The person checked the fields: what the checks found stays answered until the fields change.
         await answer(['check_fields', 'amounts_mismatch', 'unreadable'], {
           accepted: true,

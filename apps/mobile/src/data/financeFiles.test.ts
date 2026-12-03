@@ -3,6 +3,7 @@ import type { FinanceArchiveEntry, FinanceArchiveTree } from '@whombat/core/cont
 import { describe, expect, it, vi } from 'vitest';
 import {
   addToFinance,
+  chosenFileHead,
   financeAddFor,
   financeEntryPath,
   financeEntryRow,
@@ -266,9 +267,9 @@ describe('Choose file on the phone', () => {
     const convert = vi.fn(async (file: { name: string }) =>
       file.name === 'broken.jpg' || file.name === 'scan' ? null : { name: `${file.name}.jpg` },
     );
-    const picked = await prepareChosenFiles(chosen, convert, (file) => ({ name: file.name }));
+    const picked = await prepareChosenFiles(chosen, convert, (file) => ({ name: file.name }), headOf);
     expect(picked.photos.map((f) => f.name)).toEqual(['IMG_0001.HEIC.jpg']);
-    // A photo that can't be converted isn't sent; a file that says neither goes as it is.
+    // A photo that can't be converted isn't sent; a file whose bytes aren't a picture goes as it is.
     expect(picked.failed).toEqual(['broken.jpg']);
     expect(picked.files.map((f) => f.name)).toEqual(['invoice.pdf', 'scan']);
     expect(convert).not.toHaveBeenCalledWith(
@@ -276,4 +277,69 @@ describe('Choose file on the phone', () => {
       expect.anything(),
     );
   });
+
+  it('reads a photo by its bytes whatever its name and type say, and refuses it when it can’t be converted', async () => {
+    const photo = {
+      uri: 'file:///c/photo',
+      name: 'scan.bin',
+      mimeType: 'application/octet-stream',
+      size: 900,
+    };
+    const asIs = vi.fn((file: { name: string }) => ({ name: file.name }));
+    const converted = await prepareChosenFiles(
+      [photo],
+      async (file) => ({ name: `${file.name}.jpg` }),
+      asIs,
+      headOf,
+    );
+    expect(converted.photos.map((f) => f.name)).toEqual(['scan.bin.jpg']);
+    const refused = await prepareChosenFiles([photo], async () => null, asIs, headOf);
+    expect(refused).toEqual({ photos: [], files: [], failed: ['scan.bin'] });
+    expect(asIs).not.toHaveBeenCalled();
+    // A file whose bytes can't be read isn't sent as it is either.
+    const unread = await prepareChosenFiles(
+      [photo],
+      async () => null,
+      asIs,
+      () => null,
+    );
+    expect(unread.failed).toEqual(['scan.bin']);
+  });
+
+  it('reads a chosen file’s first bytes through the file handle, and none when it can’t be opened', () => {
+    const bytes = jpegWithGps();
+    const read = chosenFileHead(
+      {
+        open: () => ({
+          offset: 0,
+          readBytes: (n: number) => bytes.subarray(0, n),
+          writeBytes: () => {},
+          close: () => {},
+        }),
+      },
+      { uri: 'file:///c/photo', name: 'scan.bin', size: bytes.length },
+    );
+    expect(Array.from(read?.subarray(0, 3) ?? [])).toEqual([0xff, 0xd8, 0xff]);
+    const failing = chosenFileHead(
+      {
+        open: () => {
+          throw new Error('gone');
+        },
+      },
+      { uri: 'file:///c/gone', name: 'gone' },
+    );
+    expect(failing).toBeNull();
+  });
 });
+
+/** A JPEG's first bytes with an Exif block naming a GPS place, as a phone writes it. */
+function jpegWithGps(): Uint8Array {
+  const exif = [...'Exif\0\0GPS 52.37 4.89'].map((c) => c.charCodeAt(0));
+  return Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, exif.length + 2, ...exif, 0xff, 0xd9]);
+}
+
+/** The first bytes of the test files by name: pictures where they are, a PDF otherwise. */
+function headOf(file: { name: string }): Uint8Array {
+  if (file.name === 'scan.bin' || /\.(jpg|heic)$/i.test(file.name)) return jpegWithGps();
+  return Uint8Array.from([...'%PDF-1.7'].map((c) => c.charCodeAt(0)));
+}

@@ -11,12 +11,19 @@ import type {
   FinanceProposal,
   FinanceReceiptTyped,
   FinanceTodoItem,
+  InvoiceFields,
   ItemAnswer,
   ReceiptBought,
   ReceiptRate,
   VatFiling,
 } from '@whombat/core';
-import { hotelRoomRate, parseAmount, receiptDecision } from '@whombat/core/finance';
+import {
+  currencyExponent,
+  hotelRoomRate,
+  minorToDecimal,
+  parseAmount,
+  receiptDecision,
+} from '@whombat/core/finance';
 
 export const RECEIPT_BOUGHT: readonly ReceiptBought[] = [
   'fuel',
@@ -39,10 +46,13 @@ export type ReceiptBankLine = Pick<
 export interface ReceiptForm {
   shop: string;
   date: string;
+  /** The currency the receipt is printed in: typed before, or read on its document; empty until the owner picks one. */
+  currency: string;
   total: string;
   bought: ReceiptBought;
   vatKind: 'amounts' | 'rate' | 'none';
-  rate: ReceiptRate;
+  /** The printed rate; null until the receipt or the owner says it (never a default). */
+  rate: ReceiptRate | null;
   vat: string;
   /** A second rate's line, when the receipt prints two. */
   second: { rate: ReceiptRate; vat: string } | null;
@@ -59,46 +69,85 @@ export interface ReceiptForm {
   rateChosen: boolean;
 }
 
-/** Cents as the form writes them back (`48.40`). */
-const asText = (cents: number | null | undefined) =>
-  cents === null || cents === undefined ? '' : (cents / 100).toFixed(2);
+/** Minor units as the form writes them back, with the currency's own decimals (`48.40`, `5000` yen). */
+const asText = (minor: number | null | undefined, exponent: number) =>
+  minor === null || minor === undefined ? '' : minorToDecimal(minor, exponent);
+
+/** A printed rate the form knows, from a rate as reading writes it (`21`, `9.00`). */
+function knownRate(rate: string | null): ReceiptRate | null {
+  const n = rate === null ? Number.NaN : Number(rate);
+  return n === 21 ? '21' : n === 9 ? '9' : null;
+}
+
+/**
+ * The VAT reading found on the document: per printed rate the form knows, its own amount (at most two rates); else only
+ * the total VAT, whose rate the owner picks.
+ */
+export function readVatParts(
+  fields: Pick<InvoiceFields, 'vat' | 'totalVat'> | null | undefined,
+): { parts: { rate: ReceiptRate; vat: number }[] } | { total: number | null } {
+  const groups = (fields?.vat ?? []).filter((g) => g.vat !== 0);
+  const parts: { rate: ReceiptRate; vat: number }[] = [];
+  for (const g of groups) {
+    const rate = knownRate(g.rate);
+    if (!rate) return { total: fields?.totalVat ?? null };
+    const same = parts.find((p) => p.rate === rate);
+    if (same) same.vat += g.vat;
+    else parts.push({ rate, vat: g.vat });
+  }
+  return parts.length > 0 && parts.length <= 2 ? { parts } : { total: fields?.totalVat ?? null };
+}
 
 /**
  * The form's first state: what the receipt was typed as before, else what reading found on its document, else the
- * bank line it pays (its amount and day).
+ * bank line it pays (its amount and day). The currency and the VAT rate come only from the receipt itself, typed or
+ * read; the owner picks them otherwise.
  */
 export function receiptFormFrom(input: {
   dossier?: Pick<FinanceDossier, 'fields' | 'receipt'> | null;
-  bankLine?: Pick<FinanceBankLine, 'amount' | 'bookingDate' | 'counterpartyName'> | null;
+  bankLine?: Pick<FinanceBankLine, 'amount' | 'bookingDate' | 'counterpartyName' | 'currency'> | null;
 }): ReceiptForm {
   const typed = input.dossier?.receipt;
   const fields = input.dossier?.fields;
   const line = input.bankLine;
+  const currency = typed?.currency ?? fields?.currency ?? '';
+  const exponent = currencyExponent(currency || null);
   const amounts = typed?.vat.kind === 'amounts' ? typed.vat.parts : null;
+  const read = typed ? null : readVatParts(fields);
+  const readParts = read && 'parts' in read ? read.parts : null;
+  const parts = amounts ?? readParts;
+  const own = typed?.total ?? fields?.totalGross ?? null;
+  const total =
+    own !== null
+      ? asText(own, exponent)
+      : line
+        ? asText(Math.abs(line.amount), currencyExponent(line.currency))
+        : '';
   return {
     shop: typed?.shop ?? fields?.supplier.name ?? line?.counterpartyName ?? '',
     date: typed?.date ?? fields?.issueDate ?? line?.bookingDate ?? '',
-    total: asText(typed?.total ?? fields?.totalGross ?? (line ? Math.abs(line.amount) : null)),
+    currency,
+    total,
     bought: typed?.bought ?? 'other',
     vatKind: typed?.vat.kind ?? 'amounts',
-    rate: amounts?.[0]?.rate ?? (typed?.vat.kind === 'rate' ? typed.vat.rate : '21'),
-    vat: asText(amounts?.[0]?.vat ?? (typed ? null : (fields?.totalVat ?? null))),
-    second: amounts?.[1] ? { rate: amounts[1].rate, vat: asText(amounts[1].vat) } : null,
+    rate: parts?.[0]?.rate ?? (typed?.vat.kind === 'rate' ? typed.vat.rate : null),
+    vat: asText(parts?.[0]?.vat ?? (read && 'total' in read ? read.total : null), exponent),
+    second: parts?.[1] ? { rate: parts[1].rate, vat: asText(parts[1].vat, exponent) } : null,
     horeca: typed?.horeca ?? false,
     deduct: typed?.deduct ?? false,
     giftFor: typed?.giftFor ?? 'relation',
-    hotelFood: typed?.hotelFood ? asText(typed.hotelFood) : '',
+    hotelFood: typed?.hotelFood ? asText(typed.hotelFood, exponent) : '',
     hotelFoodNone: typed?.bought === 'hotel' && !typed.hotelFood,
     stay: typed?.stay ?? 'own',
     // Without the shop's address the VAT can't be deducted: the owner ticks it when the receipt shows it.
     shopAddress: typed?.shopAddress ?? false,
     abroad: typed?.abroad ?? false,
-    rateChosen: Boolean(typed && typed.vat.kind !== 'none'),
+    rateChosen: Boolean(typed && typed.vat.kind !== 'none') || Boolean(readParts),
   };
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const otherRate = (rate: ReceiptRate): ReceiptRate => RECEIPT_RATES.find((r) => r !== rate) ?? '9';
+const otherRate = (rate: ReceiptRate | null): ReceiptRate => RECEIPT_RATES.find((r) => r !== rate) ?? '9';
 
 /**
  * The form after the owner changed `patch`: each rate stays once (the second follows the first), a hotel room's rate
@@ -135,37 +184,52 @@ export function receiptQuestions(form: Pick<ReceiptForm, 'bought' | 'horeca'>): 
   };
 }
 
-const money = (text: string) => (text.trim() ? parseAmount(text.trim(), { notation: 'auto' }) : null);
+/**
+ * What the form can't send: a field left empty, no currency picked, an amount that doesn't read (in the currency's own
+ * decimals), no rate picked, a hotel bill whose food and drink is neither typed nor confirmed as none, or one rate twice.
+ */
+export type ReceiptFormProblem = 'missing' | 'currency' | 'amount' | 'rate' | 'food' | 'same_rate';
 
 /**
- * What the form can't send: a field left empty, an amount that doesn't read, a hotel bill whose food and drink is
- * neither typed nor confirmed as none, or one rate twice.
+ * An amount as typed in the form, in the currency's minor units. One separator before three digits is read as the
+ * thousands it usually is (`1.250` euros), except in a currency with three decimals, where it is the decimals the form
+ * writes (`1.250` dinar).
  */
-export type ReceiptFormProblem = 'missing' | 'amount' | 'food' | 'same_rate';
+function formAmount(text: string, exponent: number): number | null {
+  const typed = text.trim();
+  if (!typed) return null;
+  const decimals = exponent === 3 && /^\d{1,3}[.,]\d{3}$/.test(typed);
+  return parseAmount(typed, { exponent, notation: decimals ? (typed.includes('.') ? 'en' : 'nl') : 'auto' });
+}
 
 /** What the form sends, or what is missing or doesn't read. `seconds` is how long it was open. */
 export function readReceiptForm(
   form: ReceiptForm,
   seconds: number,
 ): { ok: true; receipt: FinanceReceiptTyped } | { ok: false; problem: ReceiptFormProblem } {
-  const total = money(form.total);
   if (!form.shop.trim() || !DAY.test(form.date) || !form.total.trim())
     return { ok: false, problem: 'missing' };
+  if (!/^[A-Z]{3}$/.test(form.currency)) return { ok: false, problem: 'currency' };
+  const exponent = currencyExponent(form.currency);
+  const money = (text: string) => formAmount(text, exponent);
+  const total = money(form.total);
   if (total === null || total < 1) return { ok: false, problem: 'amount' };
   const asks = receiptQuestions(form);
+  if (form.vatKind !== 'none' && form.rate === null) return { ok: false, problem: 'rate' };
+  const rate = form.rate as ReceiptRate;
   let vat: FinanceReceiptTyped['vat'];
   if (form.vatKind === 'none') vat = { kind: 'none' };
-  else if (form.vatKind === 'rate') vat = { kind: 'rate', rate: form.rate };
+  else if (form.vatKind === 'rate') vat = { kind: 'rate', rate };
   else {
     const first = money(form.vat);
     const second = form.second ? money(form.second.vat) : null;
     if (first === null || first < 0 || (form.second && (second === null || second < 0)))
       return { ok: false, problem: 'amount' };
-    if (form.second && form.second.rate === form.rate) return { ok: false, problem: 'same_rate' };
+    if (form.second && form.second.rate === rate) return { ok: false, problem: 'same_rate' };
     vat = {
       kind: 'amounts',
       parts: [
-        { rate: form.rate, vat: first },
+        { rate, vat: first },
         ...(form.second && second !== null ? [{ rate: form.second.rate, vat: second }] : []),
       ],
     };
@@ -180,6 +244,7 @@ export function readReceiptForm(
     receipt: {
       shop: form.shop.trim(),
       date: form.date,
+      currency: form.currency,
       total,
       vat,
       bought: form.bought,
@@ -245,7 +310,9 @@ export function itemAnswerActions(ask: FinanceItemAsk, administrationId: string)
 /** The words key of what `readReceiptForm` couldn't send. */
 export const RECEIPT_PROBLEM_KEY: Record<ReceiptFormProblem, string> = {
   missing: 'fin.rc.missing',
+  currency: 'fin.rc.currencyNeeded',
   amount: 'fin.rc.badAmount',
+  rate: 'fin.rc.rateNeeded',
   food: 'fin.rc.foodNeeded',
   same_rate: 'fin.rc.sameRate',
 };
@@ -260,7 +327,7 @@ export function itemAnswerLabel(a: ItemAnswerAction): string {
 
 /**
  * The row's line: when it is from or due, the question, and what own money would do or why it can't be answered; or,
- * when a bank line of the amount may be its payment, that line.
+ * when a bank line of the amount may be its payment, that line (a receipt is added to it, an invoice paid from it).
  */
 export function itemAskLine(
   ask: FinanceItemAsk,
@@ -270,7 +337,10 @@ export function itemAskLine(
     money: (cents: number, currency?: string | null) => string;
   },
 ): string {
-  if (ask.paidBy) return ctx.t('fin.item.paidByLine', { date: ctx.dayShort(ask.paidBy.bookingDate) });
+  if (ask.paidBy)
+    return ctx.t(ask.documentKind === 'receipt' ? 'fin.item.paidByLine' : 'fin.item.paidByInvoice', {
+      date: ctx.dayShort(ask.paidBy.bookingDate),
+    });
   const day = ask.documentKind === 'receipt' ? ask.documentDate : (ask.dueDate ?? ask.documentDate);
   const first = ctx.t(ask.documentKind === 'receipt' ? 'fin.item.receiptLine' : 'fin.item.invoiceLine', {
     date: day ? ctx.dayShort(day) : '',

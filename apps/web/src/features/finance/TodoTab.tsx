@@ -35,6 +35,7 @@ import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import { BankAnswerModal } from './BankAnswerModal';
 import { BusinessStrip } from './BusinessStrip';
+import { runBookAll } from './bookAll';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
@@ -285,10 +286,7 @@ function TodoSection({
   const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
   const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
   const paysItemOn = protocolAtLeast(protocol, FINANCE_PAYS_ITEM_MINOR);
-  const [paying, setPaying] = useState<{
-    bankLine: FinanceBankLine;
-    relatedDossier?: FinanceDossierSummary | null;
-  } | null>(null);
+  const [paying, setPaying] = useState<PaysTarget | null>(null);
   const [answering, setAnswering] = useState<FinanceBankLine | null>(null);
   const [receipting, setReceipting] = useState<ReceiptBankLine | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
@@ -359,6 +357,7 @@ function TodoSection({
           burrow={burrow}
           bankLine={paying.bankLine}
           relatedDossier={paying.relatedDossier}
+          itemRef={paying.itemRef}
           fmt={fmt}
           onClose={() => setPaying(null)}
         />
@@ -407,6 +406,13 @@ function useCharts(burrow: string, items: readonly FinanceTodoItem[]) {
   };
 }
 
+/** What *Pays an invoice* opens on: the line, a document that fits it, and the item it shows first. */
+type PaysTarget = {
+  bankLine: ReceiptBankLine;
+  relatedDossier?: FinanceDossierSummary | null | undefined;
+  itemRef?: string | undefined;
+};
+
 /** The drafts a group's rows book, in order. */
 const bookIds = (rows: readonly TodoRow[]) =>
   rows.flatMap((r) => r.actions.flatMap((a) => (a.kind === 'book' ? [a.proposal.id] : [])));
@@ -448,47 +454,35 @@ function BookAll({
     setStopped(null);
     onResetSkipped();
     const pressId = guardsOn ? newBookAllPressId() : null;
-    let k = 0;
-    const failed: { name: string; reason: string }[] = [];
-    for (const { row, a } of books) {
-      try {
-        await approve.mutateAsync(pressId ? { ...a.proposal, bookAll: { pressId } } : a.proposal);
-        k += 1;
-      } catch (error) {
-        const refusal = financeRefusal(error);
-        if (refusal?.code === 'needs_look') {
+    const out = await runBookAll(
+      books.map(({ row, a }) => ({ key: row.key, name: row.title, proposal: a.proposal })),
+      after,
+      {
+        approve: (p) => approve.mutateAsync(pressId ? { ...p, bookAll: { pressId } } : p),
+        lookWords: (error) => {
+          const refusal = financeRefusal(error);
+          if (refusal?.code !== 'needs_look') return null;
           const parsed = parseDraftLookReason(refusal.reason);
-          const reason = parsed
+          return parsed
             ? lookReasonText(parsed, (key, values) => t(key as never, values), lookWordFormat(fmt))
             : t('fin.err.needs_look');
-          onSkip(row.key, reason);
-          continue;
-        }
-        failed.push({ name: row.title, reason: words(error) });
-        break;
-      }
-      // A payment of what was just booked goes right after it: one that still needs a look stays for the owner, and
-      // one that can't be booked is named while the rest go on.
-      for (const next of after(a.proposal.id)) {
-        try {
-          const { id, version } = next;
-          await approve.mutateAsync(pressId ? { id, version, bookAll: { pressId } } : { id, version });
-          k += 1;
-        } catch (error) {
-          if (financeRefusal(error)?.code !== 'needs_look')
-            failed.push({ name: next.description, reason: words(error) });
-        }
-      }
-    }
-    const [first, ...more] = failed;
-    setStopped(
-      first
-        ? [
-            t('fin.todo.bookedSome', { k, n: total, name: first.name, reason: first.reason }),
-            ...more.map((f) => t('fin.todo.notBooked', { name: f.name, reason: f.reason })),
-          ].join(' ')
-        : null,
+        },
+        words,
+      },
     );
+    for (const s of out.skipped) onSkip(s.key, s.reason);
+    const [first, ...more] = out.failed;
+    const lines = [
+      ...(first
+        ? [
+            t('fin.todo.bookedSome', { k: out.booked, n: total, name: first.name, reason: first.reason }),
+            ...more.map((f) => t('fin.todo.notBooked', { name: f.name, reason: f.reason })),
+          ]
+        : []),
+      // A payment that needs a look after its receipt was booked stays in To do, named here with why.
+      ...out.looked.map((f) => t('fin.todo.followerLooks', { name: f.name, reason: f.reason })),
+    ];
+    setStopped(lines.length > 0 ? lines.join(' ') : null);
     setBusy(false);
   };
   return (
@@ -670,7 +664,7 @@ function TodoRowView({
   guardsOn: boolean;
   stripAdminIds: ReadonlySet<string>;
   skippedReason?: string | undefined;
-  onPay: (target: { bankLine: FinanceBankLine; relatedDossier?: FinanceDossierSummary | null }) => void;
+  onPay: (target: PaysTarget) => void;
   onAnswer: (bankLine: FinanceBankLine) => void;
   onReceipt: (bankLine: ReceiptBankLine) => void;
   onType: (dossierId: string) => void;
@@ -750,7 +744,11 @@ function TodoRowView({
           : {})}
         onClick={() => {
           if (a.kind === 'pays_item') {
-            onPay({ bankLine: a.bankLine, relatedDossier: a.relatedDossier });
+            onPay({
+              bankLine: a.bankLine,
+              relatedDossier: a.relatedDossier,
+              ...(a.itemRef ? { itemRef: a.itemRef } : {}),
+            });
           } else if (a.kind === 'add_receipt') {
             onReceipt(a.bankLine);
           } else if (a.kind === 'type_receipt') {

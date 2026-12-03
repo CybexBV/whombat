@@ -24,6 +24,7 @@ import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { chosenFirst } from './PaysItemModal';
 
 pinMockDate();
 
@@ -623,5 +624,14 @@ describe('Pays an invoice (To do & Bank tab)', () => {
     expect(readyDep.textContent).toContain('hasn’t used before');
     await user.click(within(readyDep).getByRole('button', { name: 'Book' }));
     await waitFor(() => expect(document.querySelector('[data-todo-row="draft:fpp_deppay"]')).toBeNull());
+  });
+});
+
+describe('the invoice To do points to', () => {
+  it('comes first in the picker, the others after it as they were', () => {
+    const items = [{ itemRef: 'cp_1:A' }, { itemRef: 'cp_1:B' }, { itemRef: 'cp_1:C' }];
+    expect(chosenFirst(items, 'cp_1:B').map((i) => i.itemRef)).toEqual(['cp_1:B', 'cp_1:A', 'cp_1:C']);
+    expect(chosenFirst(items, undefined)).toEqual(items);
+    expect(chosenFirst(items, 'cp_1:gone')).toEqual(items);
   });
 });

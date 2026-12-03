@@ -16,11 +16,11 @@ import {
   receiptParts,
   receiptVatGroups,
 } from '@whombat/core/finance';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDocuments, financeDossierDocuments, financeDossiers } from '../../db/schema/index';
-import { badRequest, conflict, notFound } from '../../lib/errors';
+import { notFound } from '../../lib/errors';
 import { draftFromDossier } from '../booking/dossiers';
 import { bookingChart, postingBounds } from '../booking/facts';
 import { lockPaysItemLine } from '../booking/pays-item';
@@ -30,16 +30,12 @@ import { attach } from '../documents/intake';
 import { counterpartyFor, linkWaitingCreditNotes } from '../documents/plan';
 import { newDossierRow, saveDossier } from '../documents/save';
 import type { DossierRow } from '../documents/views';
-import { financeCommand, financeError, publishFinanceChanged } from '../module';
+import { financeCommand, publishFinanceChanged } from '../module';
 import type { ProposalRow } from '../views';
 import { ensureReceiptAccount } from './accounts';
 import { followReceiptPayment, paymentWaitsOn } from './follow';
 import { placedByOwner } from './intake';
-
-const PARTS_REFUSED = {
-  vat_over_total: 'The VAT is more than the total allows. Check the amounts on the receipt.',
-  food_over_total: 'The food and drink is more than the whole bill. Check the amounts on the bill.',
-} as const;
+import { receiptRefusal } from './refusals';
 
 /** The dossier a typed receipt goes on: the one named, the one its document is in, or a new one for the document. */
 async function receiptDossier(
@@ -50,7 +46,7 @@ async function receiptDossier(
   if (input.dossierId) {
     const row = await lockDossier(tx, ctx, input.dossierId);
     await expectVersion(tx, row, input.expectedVersion as number);
-    if (row.kind !== 'receipt') throw conflict(NOT_A_RECEIPT);
+    if (row.kind !== 'receipt') throw receiptRefusal('not_a_receipt');
     const [doc] = await tx
       .select({ id: financeDossierDocuments.documentId })
       .from(financeDossierDocuments)
@@ -81,7 +77,7 @@ async function receiptDossier(
       row.status === 'booked' ||
       (await paymentWaitsOn(tx, ctx.burrow.id, row))
     )
-      throw conflict(ALREADY_IN_FINANCE);
+      throw receiptRefusal('already_in_finance');
     return { row, create: false, documentId: doc.id };
   }
   // Typed before Finance read it: the dossier is made here, and reading it later finds it in one and keeps its text.
@@ -92,10 +88,27 @@ async function receiptDossier(
   };
 }
 
-const NOT_A_RECEIPT = 'This document isn’t a receipt. Change its kind first, or book it as an invoice.';
-const ALREADY_IN_FINANCE =
-  'This file is in Finance already, as a receipt that was typed or paid. Open it there, or pick it from the list above.';
-const NO_PAYMENT = 'Whombat can’t make a booking from this line by itself.';
+/** Whether another receipt holds the bank line: it was added to it, and its payment follows it. */
+async function lineHeldByReceipt(
+  tx: Tx,
+  burrowId: string,
+  lineId: string,
+  dossierId: string,
+): Promise<boolean> {
+  const [held] = await tx
+    .select({ id: financeDossiers.id })
+    .from(financeDossiers)
+    .where(
+      and(
+        eq(financeDossiers.burrowId, burrowId),
+        eq(financeDossiers.kind, 'receipt'),
+        sql`${financeDossiers.receipt} ->> 'bankLineId' = ${lineId}`,
+        ne(financeDossiers.id, dossierId),
+      ),
+    )
+    .limit(1);
+  return Boolean(held);
+}
 
 export const financeReceiptType = financeCommand({
   name: 'finance_receipt_type',
@@ -112,18 +125,30 @@ export const financeReceiptType = financeCommand({
     if (input.bankLineId) {
       // The line is checked now, under the write lock: a tab that showed another draft on it is refused as stale.
       const { line } = await lockPaysItemLine(tx, ctx, input.bankLineId, input.expectedDraft ?? null);
-      if (line.adminId !== adminId) throw badRequest('That bank line is in another business.');
-      if (line.amount >= 0) throw conflict('Only money going out pays a receipt.');
+      if (line.adminId !== adminId) throw receiptRefusal('line_other_business');
+      if (line.amount >= 0) throw receiptRefusal('line_money_in');
+      // One line, one receipt: a receipt saved on it keeps it from then on, also while its payment waits for its draft.
+      if (await lineHeldByReceipt(tx, ctx.burrow.id, line.id, row.id))
+        throw receiptRefusal('line_has_receipt');
+      // A receipt added to another line, or another line is paying already, stays with that line.
+      if (
+        !create &&
+        row.receipt?.bankLineId !== line.id &&
+        (row.receipt?.bankLineId || (await paymentWaitsOn(tx, ctx.burrow.id, row)))
+      )
+        throw receiptRefusal('receipt_on_other_line');
     }
     if (!create) await letDraftGo(tx, ctx, row, ownerId);
 
-    const typed = { ...input.receipt, shop: input.receipt.shop.trim() };
+    // The currency is the one the owner confirmed or picked, else the one reading found on the receipt; never guessed.
+    // A receipt in another currency stays in it: its amounts are typed in it (with its own decimals), its VAT is never
+    // deducted here, and its rate is given where every other document's is (its page, *Propose booking*).
+    const currency = input.receipt.currency ?? row.fields.currency ?? null;
+    if (!currency) throw receiptRefusal('currency_needed');
+    const typed = { ...input.receipt, shop: input.receipt.shop.trim(), currency };
     const parts = receiptParts(typed);
-    if (!parts.ok) throw badRequest(PARTS_REFUSED[parts.reason]);
-    // A receipt in another currency stays in it: its amounts are typed in it, its VAT is never deducted here, and the
-    // rate is given where every other document's is (its page, *Propose booking*).
+    if (!parts.ok) throw receiptRefusal(parts.reason);
     const base = chart.administration.baseCurrency;
-    const currency = row.fields.currency && row.fields.currency !== base ? row.fields.currency : base;
     const decision = receiptDecision(typed, chart.administration.vatFiling ?? null, currency !== base);
     const fields = receiptFields(
       row.fields,
@@ -204,7 +229,7 @@ export const financeReceiptType = financeCommand({
     if (bankLineId) {
       payment = await followReceiptPayment(tx, ctx, saved.row.id, ownerId, input.expectedDraft?.id ?? null);
       if (proposal && input.bankLineId && !payment)
-        throw financeError('proposal_problems', NO_PAYMENT, { problems: [], missing: [] });
+        throw receiptRefusal('no_payment', { problems: [], missing: [] });
       publishFinanceChanged(ctx, ownerId, adminId, ['bank', 'proposals']);
     }
 

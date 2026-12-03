@@ -213,9 +213,30 @@ function stripJpeg(bytes: Uint8Array): Uint8Array | null {
   return null;
 }
 
-const PNG_DROPPED = new Set(['eXIf', 'tEXt', 'zTXt', 'iTXt', 'tIME']);
+/**
+ * The PNG chunks a cleaned PNG keeps: its image, colour and animation; everything else goes (Exif, text, time, and any
+ * chunk nobody listed, such as content credentials that can carry an Exif record), as for JPEG's segments.
+ */
+const PNG_KEPT = new Set([
+  'IHDR',
+  'PLTE',
+  'IDAT',
+  'IEND',
+  'tRNS',
+  'gAMA',
+  'cHRM',
+  'sRGB',
+  'iCCP',
+  'sBIT',
+  'bKGD',
+  'pHYs',
+  'cICP',
+  'acTL',
+  'fcTL',
+  'fdAT',
+]);
 
-/** A PNG without its Exif, text and time chunks, ending at its end chunk. Null when the bytes don't read as a PNG. */
+/** A PNG with only the chunks it keeps, ending at its end chunk. Null when the bytes don't read as a PNG. */
 function stripPng(bytes: Uint8Array): Uint8Array | null {
   if (bytes.length < 8 || PNG_SIGNATURE.some((b, i) => bytes[i] !== b)) return null;
   const out: Uint8Array[] = [bytes.subarray(0, 8)];
@@ -230,18 +251,19 @@ function stripPng(bytes: Uint8Array): Uint8Array | null {
     const end = i + 12 + length;
     if (end > bytes.length) return null;
     const type = String.fromCharCode(...bytes.subarray(i + 4, i + 8));
-    if (!PNG_DROPPED.has(type)) out.push(bytes.subarray(i, end));
+    if (PNG_KEPT.has(type)) out.push(bytes.subarray(i, end));
     i = end;
     if (type === 'IEND') return concat(out);
   }
   return null;
 }
 
-const WEBP_DROPPED = new Set(['EXIF', 'XMP ']);
+/** The WebP chunks a cleaned WebP keeps: its image, alpha, animation and colour profile; everything else goes. */
+const WEBP_KEPT = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
 /** VP8X's flags for an Exif and an XMP chunk, cleared once those chunks are gone. */
 const VP8X_METADATA_FLAGS = 0x08 | 0x04;
 
-/** A WebP without its Exif and XMP chunks. Null when the bytes don't read as a WebP. */
+/** A WebP with only the chunks it keeps (no Exif, XMP or other). Null when the bytes don't read as a WebP. */
 function stripWebp(bytes: Uint8Array): Uint8Array | null {
   const text = (from: number) => String.fromCharCode(...bytes.subarray(from, from + 4));
   if (bytes.length < 12 || text(0) !== 'RIFF' || text(8) !== 'WEBP') return null;
@@ -261,7 +283,7 @@ function stripWebp(bytes: Uint8Array): Uint8Array | null {
       const chunk = bytes.slice(i, Math.min(end, bytes.length));
       chunk[8] = (chunk[8] ?? 0) & ~VP8X_METADATA_FLAGS;
       out.push(chunk);
-    } else if (!WEBP_DROPPED.has(type)) out.push(bytes.subarray(i, Math.min(end, bytes.length)));
+    } else if (WEBP_KEPT.has(type)) out.push(bytes.subarray(i, Math.min(end, bytes.length)));
     i = end;
   }
   const body = concat(out);

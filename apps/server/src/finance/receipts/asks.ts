@@ -2,8 +2,9 @@
  * Which open receipts and purchase invoices ask how they were paid (To do kind `item`), read the same way by To do and,
  * under the write lock, by the answer (`items.ts`): a booked receipt or purchase invoice whose item is still open after
  * pending drafts, once the statements of every bank account it could have been paid from cover its days without a gap,
- * not put off, and with no unpaired money-out line of exactly its open amount in those days (then the row points to
- * that line instead of asking). Docs: docs/decisions/finance.md, receipts with their payment, and own money.
+ * not put off, and with no unpaired money-out line of exactly its open amount in those days that could pay it (then the
+ * row points to that line instead of asking: *Add receipt* for a receipt, *Pays an invoice* for an invoice). Docs:
+ * docs/decisions/finance.md, receipts with their payment, and own money.
  */
 import type { FinanceItemAsk, FinanceItemPaidBy, FinanceReceiptFacts, FormKind } from '@whombat/core';
 import {
@@ -31,6 +32,7 @@ import {
 } from '../../db/schema/index';
 import { uniqueOpenRoleAccount } from '../booking/answers';
 import { type OpenItemRow, openItems, type PostingBounds, postingBounds } from '../booking/facts';
+import { computeCanPaysItem } from '../booking/pays-item';
 import { itemReservationKey, loadItemReservations } from '../booking/reservations';
 import { ownMoneyAccount } from './accounts';
 
@@ -43,7 +45,10 @@ export const ASKING_KINDS: ReadonlySet<string> = new Set(['receipt', 'purchase_i
 export interface ItemAskFound {
   place: TodoPlace;
   ask: FinanceItemAsk;
-  /** The last day statements cover without a gap from the document's day. */
+  /**
+   * The last real day statements cover from the document's day (`StatementsCoverage.through`): what *Later* puts the
+   * question off past.
+   */
   covered: string;
   /** The day a payment drafted from an answer is dated: the document's, at the earliest the books' start, in an open month. */
   entryDate: string;
@@ -53,6 +58,8 @@ export interface ItemAskFound {
 export interface AskFilter {
   adminId?: string;
   itemRef?: string;
+  /** The business's day today (default: today in UTC): what a put-off waits for once every account closed. */
+  today?: string;
 }
 
 /**
@@ -64,7 +71,11 @@ export function memorialDay(documentDate: string, bounds: PostingBounds | undefi
   return openReceiptDay(base, bounds?.closedMonths ?? new Set<string>());
 }
 
-/** Per business, its bank accounts' statements and the last day each account was open. */
+/**
+ * Per business, its bank accounts' statements with each account's first and last open day. The first day is its ledger
+ * account's when set, else the start of its first statement when that statement opens at zero (a new account); else
+ * unknown, and the account counts for every day.
+ */
 async function coverAccounts(db: Reader, adminIds: readonly string[]): Promise<Map<string, CoverAccount[]>> {
   const rows = await db
     .select({
@@ -72,33 +83,41 @@ async function coverAccounts(db: Reader, adminIds: readonly string[]): Promise<M
       bankAccountId: financeBankStatements.bankAccountId,
       from: financeBankStatements.fromDate,
       to: financeBankStatements.toDate,
+      openingBalance: financeBankStatements.openingBalance,
+      activeFrom: financeAccounts.activeFrom,
       closedAfter: financeAccounts.activeUntil,
     })
     .from(financeBankStatements)
     .innerJoin(financeBankAccounts, eq(financeBankAccounts.id, financeBankStatements.bankAccountId))
     .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
     .where(inArray(financeBankStatements.adminId, [...adminIds]));
-  const byAccount = new Map<string, { adminId: string; account: CoverAccount }>();
+  const byAccount = new Map<
+    string,
+    { adminId: string; ranges: { from: string; to: string }[]; first: (typeof rows)[number] }
+  >();
   for (const r of rows) {
-    const held = byAccount.get(r.bankAccountId) ?? {
-      adminId: r.adminId,
-      account: { ranges: [], closedAfter: r.closedAfter },
-    };
-    (held.account.ranges as { from: string; to: string }[]).push({ from: r.from, to: r.to });
+    const held = byAccount.get(r.bankAccountId) ?? { adminId: r.adminId, ranges: [], first: r };
+    held.ranges.push({ from: r.from, to: r.to });
+    if (r.from < held.first.from) held.first = r;
     byAccount.set(r.bankAccountId, held);
   }
   const out = new Map<string, CoverAccount[]>();
-  for (const { adminId, account } of byAccount.values())
-    out.set(adminId, [...(out.get(adminId) ?? []), account]);
+  for (const { adminId, ranges, first } of byAccount.values()) {
+    const openedFrom = first.activeFrom ?? (first.openingBalance === 0 ? first.from : null);
+    out.set(adminId, [...(out.get(adminId) ?? []), { ranges, openedFrom, closedAfter: first.closedAfter }]);
+  }
   return out;
 }
 
 /**
  * Money-out bank lines nobody paired with anything yet (no draft, or only Finance's own draft that pays no item) of
- * these amounts, between these days: each may be the payment of an open item of its amount.
+ * these amounts, between these days, that could pay an item now as *Pays an invoice* and *Add receipt* would (not
+ * another of the business's own accounts, in an open month from the books' first day, no open question, and no draft
+ * those can't replace): each may be the payment of an open item of its amount.
  */
 async function unpairedLines(
   db: Reader,
+  burrowId: string,
   adminIds: readonly string[],
   amounts: readonly number[],
   from: string,
@@ -107,14 +126,7 @@ async function unpairedLines(
   if (adminIds.length === 0 || amounts.length === 0) return [];
   const rows = await db
     .select({
-      id: financeBankLines.id,
-      administrationId: financeBankLines.adminId,
-      bookingDate: financeBankLines.bookingDate,
-      amount: financeBankLines.amount,
-      currency: financeBankLines.currency,
-      counterpartyName: financeBankLines.counterpartyName,
-      description: financeBankLines.description,
-      status: financeBankLines.status,
+      line: financeBankLines,
       draftMadeBy: financeProposals.madeBy,
       draftLines: financeProposals.lines,
     })
@@ -137,21 +149,39 @@ async function unpairedLines(
       ),
     )
     .orderBy(financeBankLines.bookingDate, financeBankLines.id);
-  return rows
+  const unpaired = rows
     .filter(
       (r) =>
-        r.status === 'new' ||
+        r.line.status === 'new' ||
         (r.draftMadeBy === 'rule' && !(r.draftLines ?? []).some((l) => l.itemRef !== null)),
     )
-    .map((r) => ({
-      id: r.id,
-      administrationId: r.administrationId,
-      bookingDate: r.bookingDate,
-      amount: r.amount,
-      currency: r.currency,
-      counterpartyName: r.counterpartyName,
-      description: r.description ? r.description.slice(0, 500) : null,
+    .map((r) => r.line);
+  const canPay = await computeCanPaysItem(db, burrowId, unpaired);
+  return unpaired
+    .filter((l) => canPay.get(l.id) === true)
+    .map((l) => ({
+      id: l.id,
+      administrationId: l.adminId,
+      bookingDate: l.bookingDate,
+      amount: l.amount,
+      currency: l.currency,
+      counterpartyName: l.counterpartyName,
+      description: l.description ? l.description.slice(0, 500) : null,
     }));
+}
+
+/**
+ * The days a bank line may show an item's payment: a receipt's own day to three days after; an invoice's day to the
+ * last day the statements cover, so a payment made after the due date counts too.
+ */
+function paymentWindow(item: {
+  documentKind: 'receipt' | 'purchase_invoice';
+  documentDate: string;
+  dueDate: string | null;
+  covered: string;
+}): { from: string; to: string } {
+  const to = item.documentKind === 'receipt' ? itemAskDay(item) : item.covered;
+  return { from: item.documentDate, to };
 }
 
 /**
@@ -233,6 +263,7 @@ export async function loadItemAsks(
       ),
     );
   if (admins.length === 0) return [];
+  const today = filter.today ?? new Date().toISOString().slice(0, 10);
   const cover = await coverAccounts(
     db,
     admins.map((a) => a.id),
@@ -292,25 +323,29 @@ export async function loadItemAsks(
     if (open <= 0) continue;
     const documentKind = item.documentKind as 'receipt' | 'purchase_invoice';
     const documentDate = item.documentDate ?? item.entryDate;
-    const covered = statementsCover(cover.get(item.administrationId) ?? [], documentDate);
+    const coverage = statementsCover(cover.get(item.administrationId) ?? [], documentDate);
     const until = waitOf.get(`${item.administrationId}\0${item.itemRef}`) ?? null;
-    if (!covered || !itemAsksNow({ documentKind, documentDate, dueDate: item.dueDate }, covered, until))
+    if (
+      !coverage ||
+      !itemAsksNow({ documentKind, documentDate, dueDate: item.dueDate }, coverage, until, today)
+    )
       continue;
-    asking.push({ item, open, documentDate, covered, until });
+    asking.push({ item, open, documentDate, covered: coverage.through, until });
   }
   if (asking.length === 0) return [];
 
-  const windows = asking.map((a) => ({
-    from: a.documentDate,
-    to: itemAskDay({
+  const windows = asking.map((a) =>
+    paymentWindow({
       documentKind: a.item.documentKind as 'receipt' | 'purchase_invoice',
       documentDate: a.documentDate,
       dueDate: a.item.dueDate,
+      covered: a.covered,
     }),
-  }));
+  );
   const [lines, fuelVat] = await Promise.all([
     unpairedLines(
       db,
+      burrowId,
       [...new Set(asking.map((a) => a.item.administrationId))],
       [...new Set(asking.map((a) => a.open))],
       windows.reduce((min, w) => (w.from < min ? w.from : min), windows[0]?.from ?? ''),

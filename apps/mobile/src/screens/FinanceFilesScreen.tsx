@@ -27,6 +27,7 @@ import { useBurrow } from '../data/BurrowProvider';
 import { useFileAccess } from '../data/fileAccess';
 import {
   addToFinance,
+  chosenFileHead,
   type FinanceAdd,
   financeAddFor,
   financeEntryPath,
@@ -371,6 +372,8 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
           rawLocale,
         ),
       fromDocumentAsset,
+      // The bytes say what a file is: a photo named `scan.bin` is converted all the same.
+      (file) => chosenFileHead(expoFileApi, file),
     );
     addFiles(picked.files);
     addPhotos({ files: picked.photos, failed: picked.failed });

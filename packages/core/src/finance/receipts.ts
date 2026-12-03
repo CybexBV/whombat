@@ -159,7 +159,7 @@ export function receiptDecision(
   const never = noReturns || abroad || horeca;
   const checks: ReceiptCheck[] = [];
   if (!never && typed.total > RECEIPT_SIMPLE_MAX) checks.push('over_100');
-  if (typed.bought === 'hotel' && typed.stay === 'staff') checks.push('staff_stay');
+  if (!never && typed.bought === 'hotel' && typed.stay === 'staff') checks.push('staff_stay');
   if (!never && typed.bought === 'gift')
     checks.push(typed.giftFor === 'staff' ? 'staff_provision' : 'gift_threshold');
   const no = (why: Exclude<ReceiptDecision['why'], null>): ReceiptDecision => ({
@@ -281,32 +281,57 @@ export function coveredFrom(ranges: readonly StatementRange[], start: FinanceDat
   return end === '' ? null : end;
 }
 
-/** A bank account the payment could have come from: its statements, and the last day it was open (null: still open). */
+/**
+ * A bank account the payment could have come from: its statements, its first open day when known (null: open since
+ * before any day asked about) and its last (null: still open).
+ */
 export interface CoverAccount {
   ranges: readonly StatementRange[];
+  openedFrom: FinanceDate | null;
   closedAfter: FinanceDate | null;
 }
 
-/** Far enough ahead to stand for “every day after”: an account closed with statements up to its end covers them all. */
-const EVERY_DAY_AFTER: FinanceDate = '9999-12-31';
+/** How far the statements cover from a document's day. */
+export interface StatementsCoverage {
+  /**
+   * A real day: the last one the statements of every account that could have paid cover without a gap; when every such
+   * account closed with statements to its last day, the last day any of the business's statements reach.
+   */
+  through: FinanceDate;
+  /** Every account that could have paid closed with statements to its last day: every later day counts as covered. */
+  unbounded: boolean;
+}
 
 /**
- * The last day the business's statements cover without a gap from `start`, for every bank account the payment could
- * have come from (one with statements, open on `start`); null when one of them doesn't cover `start`, or none has
- * statements. A closed account whose statements reach its last open day covers every day after it.
+ * How far the business's statements cover from `start`, for every bank account the payment could have come from: one
+ * with statements, open on a day from `start` on, counted only from its own first day. Null when an account open on
+ * `start` doesn't cover it, or none has statements. A closed account whose statements reach its last day holds nothing
+ * after it; an account opened later whose statements don't reach its first day ends the cover the day before.
  */
-export function statementsCover(accounts: readonly CoverAccount[], start: FinanceDate): FinanceDate | null {
-  let cover: FinanceDate | null = null;
+export function statementsCover(
+  accounts: readonly CoverAccount[],
+  start: FinanceDate,
+): StatementsCoverage | null {
+  let latest = '';
+  for (const a of accounts) for (const r of a.ranges) if (r.to > latest) latest = r.to;
+  let bound: FinanceDate | null = null;
   let any = false;
+  const hold = (day: FinanceDate) => {
+    if (bound === null || day < bound) bound = day;
+  };
   for (const a of accounts) {
     if (a.ranges.length === 0 || (a.closedAfter !== null && a.closedAfter < start)) continue;
+    const from = a.openedFrom !== null && a.openedFrom > start ? a.openedFrom : start;
+    if (a.closedAfter !== null && a.closedAfter < from) continue;
     any = true;
-    const end = coveredFrom(a.ranges, start);
-    if (end === null) return null;
-    const reach = a.closedAfter !== null && end >= a.closedAfter ? EVERY_DAY_AFTER : end;
-    if (cover === null || reach < cover) cover = reach;
+    const end = coveredFrom(a.ranges, from);
+    if (end === null) {
+      if (from === start) return null;
+      hold(addDays(from, -1));
+    } else if (a.closedAfter === null || end < a.closedAfter) hold(end);
   }
-  return any ? cover : null;
+  if (!any) return null;
+  return bound === null ? { through: latest, unbounded: true } : { through: bound, unbounded: false };
 }
 
 /** The day statements must cover before an open item asks how it was paid. */
@@ -322,7 +347,7 @@ export function itemAskDay(item: {
 /**
  * Until when *Later* puts the question off: a receipt (a card paid monthly) until the last day of the month after its
  * date plus three days; an invoice until fourteen days after the day statements cover now. Always past what statements
- * cover now, so the question goes until a later statement comes in.
+ * cover now (`covered`, a real day: `StatementsCoverage.through`), so the question goes until a later statement comes in.
  */
 export function itemLaterUntil(item: {
   documentKind: 'receipt' | 'purchase_invoice';
@@ -340,17 +365,22 @@ export function itemLaterUntil(item: {
   return card > past ? card : past;
 }
 
-/** Whether an open item asks now: statements cover its day, and any put-off day. */
+/**
+ * Whether an open item asks now (`today` in the business's days): statements cover its day, and reach past any put-off
+ * day. With every account closed no statement comes any more, so the put-off day itself brings the question back.
+ */
 export function itemAsksNow(
   item: {
     documentKind: 'receipt' | 'purchase_invoice';
     documentDate: FinanceDate;
     dueDate: FinanceDate | null;
   },
-  covered: FinanceDate | null,
+  coverage: StatementsCoverage | null,
   putOffUntil: FinanceDate | null,
+  today: FinanceDate,
 ): boolean {
-  if (!covered) return false;
-  if (covered < itemAskDay(item)) return false;
-  return !putOffUntil || covered >= putOffUntil;
+  if (!coverage) return false;
+  if (!coverage.unbounded && coverage.through < itemAskDay(item)) return false;
+  if (!putOffUntil) return true;
+  return coverage.through >= putOffUntil || (coverage.unbounded && today >= putOffUntil);
 }

@@ -3,9 +3,10 @@
  * HEIC photo is refused before it is kept), typing it decides its VAT and drafts it (adding the template's account the
  * chart lacks), typing it from a money-out bank line drafts the line's payment too, which waits for the receipt and books
  * right after it; a booked receipt or invoice nobody paid from the bank asks how it was paid once statements cover it,
- * and each answer (own money, the cash box, not a receipt, later) does what it says; the accountant's list names the
- * receipts to check, and an app before session minor 45 sees none of it. Needs Postgres: the dossiers, drafts, journal,
- * open items and statements' coverage are rows the commands and To do read together under the commit pipeline.
+ * and each answer (own money, the cash box, not a receipt, later) does what it says, fuel's VAT step going with an edit
+ * that pays it another way; the accountant's list names the receipts to check, and an app before session minor 45 sees
+ * none of it. Needs Postgres: the dossiers, drafts, journal, open items and statements' coverage are rows the commands
+ * and To do read together under the commit pipeline.
  */
 import { randomBytes } from 'node:crypto';
 import { type FinanceReceiptTyped, newId } from '@whombat/core';
@@ -177,6 +178,7 @@ describe('how a receipt was paid', () => {
   let later = '';
   let fuel = '';
   let fuelKept = '';
+  let fuelCash = '';
   let wrongOpen = '';
 
   const fuelReceipt = (shop: string, date: string): Partial<FinanceReceiptTyped> => ({
@@ -197,6 +199,7 @@ describe('how a receipt was paid', () => {
     later = await book({ shop: 'Markt Voorbeeld', date: '2026-03-23', total: 968 });
     fuel = await book(fuelReceipt('Tankstation Voorbeeld', '2026-03-24'));
     fuelKept = await book(fuelReceipt('Tankstation Tweede', '2026-03-26'));
+    fuelCash = await book(fuelReceipt('Tankstation Derde', '2026-03-28'));
     wrongOpen = await book({ shop: 'Drogist Voorbeeld', date: '2026-03-27', total: 726 });
   });
 
@@ -332,6 +335,23 @@ describe('how a receipt was paid', () => {
     expect((await bookedLines(fuelKept)).some((l) => l.vatCode === 'nl_high')).toBe(true);
     const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, fuelKept));
     expect(row?.receipt?.checks).toContain('vat_kept_own_money');
+  });
+
+  it('leaves fuel’s VAT in when its own-money draft is edited to pay from the cash box', async () => {
+    const tap = await answer(fuelCash, { answer: 'own_money' });
+    expect(tap.statusCode, tap.body).toBe(200);
+    const draft = tap.json().proposal as { id: string; version: number; lines: { accountCode: string }[] };
+    expect(draft.lines.map((l) => l.accountCode)).toContain('0700');
+    // The owner paid it from the cash box after all: another payment, so the fuel step goes with the edit.
+    const lines = draft.lines.map((l) => (l.accountCode === '0700' ? { ...l, accountCode: '1000' } : l));
+    const edited = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: draft.version, lines });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(edited.json().proposal.origin).toEqual({ kind: 'item_answer', answer: 'own_money' });
+    await approve(edited.json().proposal);
+    expect((await bookedLines(fuelCash)).some((l) => l.vatCode === 'nl_high')).toBe(true);
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, fuelCash));
+    expect(row?.receipt).toMatchObject({ deductible: true });
+    expect(row?.receipt?.checks).not.toContain('vat_kept_own_money');
   });
 
   it('refuses an answer when what is open changed', async () => {

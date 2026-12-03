@@ -275,10 +275,11 @@ export const schemaKnowsHelpdesk = (schema: string | null): boolean =>
 export const schemaKnowsCareSteps = (schema: string | null): boolean =>
   schema !== null && schema >= CARE_STEPS_SCHEMA;
 
-/** Whether a recorded schema is `FINANCE_ROLES_SCHEMA` or later. */
+/** Whether a recorded schema is `FINANCE_RECEIPTS_SCHEMA` or later. */
 export const schemaKnowsFinanceReceipts = (schema: string | null): boolean =>
   schema !== null && schema >= FINANCE_RECEIPTS_SCHEMA;
 
+/** Whether a recorded schema is `FINANCE_ROLES_SCHEMA` or later. */
 export const schemaKnowsFinanceRoles = (schema: string | null): boolean =>
   schema !== null && schema >= FINANCE_ROLES_SCHEMA;
 

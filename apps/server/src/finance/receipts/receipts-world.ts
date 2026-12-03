@@ -31,6 +31,7 @@ export const typed = (over: Partial<FinanceReceiptTyped> = {}): FinanceReceiptTy
   shop: 'Kantoorhandel Voorbeeld',
   date: '2026-03-05',
   total: 4840,
+  currency: 'EUR',
   vat: { kind: 'amounts', parts: [{ rate: '21', vat: 840 }] },
   bought: 'office',
   shopAddress: true,
@@ -85,8 +86,8 @@ export function receiptsWorld(t: TestServer) {
     return stored.document.id;
   }
 
-  /** A photo's document, stored as if uploaded, without a dossier yet. */
-  async function photoDocument(): Promise<string> {
+  /** A photo's document (or a PDF's), stored as if uploaded, without a dossier yet and before Finance read it. */
+  async function photoDocument(mediaType: 'image/jpeg' | 'application/pdf' = 'image/jpeg'): Promise<string> {
     const id = newId('financeDocument');
     const sha = randomBytes(32).toString('hex');
     await db()
@@ -96,8 +97,8 @@ export function receiptsWorld(t: TestServer) {
         burrowId: TEST_BURROW_ID,
         sha256: sha,
         size: 2048,
-        mediaType: 'image/jpeg',
-        originalName: 'bon.jpg',
+        mediaType,
+        originalName: mediaType === 'image/jpeg' ? 'bon.jpg' : 'bon.pdf',
         path: `sha256/${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}`,
         firstSource: 'upload',
         receivedAt: new Date(),

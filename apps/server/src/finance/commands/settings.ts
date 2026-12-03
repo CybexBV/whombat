@@ -828,8 +828,15 @@ async function refuseRoleVatAccounts(tx: Tx, adminId: string, edits: readonly Ac
   );
 }
 
-/** Whether a chart edit may assign a role from no role to an account carried by a closed month. */
-function mayAssignInClosedMonth(edit: { before: AccountRow; type: string; role: string | null }): boolean {
+/**
+ * Whether a chart edit may assign a role from no role to an account carried by a closed month (the receipts' first
+ * cash box asks the same before it reuses `Kas`).
+ */
+export function mayAssignInClosedMonth(edit: {
+  before: Pick<AccountRow, 'type' | 'role'>;
+  type: string;
+  role: string | null;
+}): boolean {
   if (edit.type !== edit.before.type) return false;
   if (edit.before.role !== null || edit.role === null) return false;
   if (CLOSED_MONTH_ASSIGNABLE_ROLES.has(edit.role)) return true;
@@ -846,28 +853,11 @@ async function refuseReclassifyingClosedMonths(
   adminId: string,
   accounts: readonly Pick<AccountRow, 'id' | 'code'>[],
 ): Promise<void> {
-  if (accounts.length === 0) return;
-  const [last] = await tx
-    .select({ day: sql<string | null>`max(${financePeriods.endsOn})::text` })
-    .from(financePeriods)
-    .where(and(eq(financePeriods.adminId, adminId), eq(financePeriods.status, 'closed')));
-  if (!last?.day) return;
-  const [hit] = await tx
-    .select({ accountId: financeLines.accountId, day: financeEntries.entryDate })
-    .from(financeLines)
-    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-    .where(
-      and(
-        eq(financeLines.adminId, adminId),
-        inArray(
-          financeLines.accountId,
-          accounts.map((a) => a.id),
-        ),
-        lte(financeEntries.entryDate, last.day),
-      ),
-    )
-    .orderBy(financeEntries.entryDate)
-    .limit(1);
+  const hit = await closedMonthLine(
+    tx,
+    adminId,
+    accounts.map((a) => a.id),
+  );
   if (!hit) return;
   // The first closed month that shows the line: its own, or a later one that carries it.
   const [month] = await tx
@@ -890,6 +880,34 @@ async function refuseReclassifyingClosedMonths(
       month: (month?.startsOn ?? hit.day).slice(0, 7),
     },
   );
+}
+
+/** The first line on these accounts a closed month shows (in it, or before it as its opening balances), if any. */
+export async function closedMonthLine(
+  tx: Tx,
+  adminId: string,
+  accountIds: readonly string[],
+): Promise<{ accountId: string; day: string } | null> {
+  if (accountIds.length === 0) return null;
+  const [last] = await tx
+    .select({ day: sql<string | null>`max(${financePeriods.endsOn})::text` })
+    .from(financePeriods)
+    .where(and(eq(financePeriods.adminId, adminId), eq(financePeriods.status, 'closed')));
+  if (!last?.day) return null;
+  const [hit] = await tx
+    .select({ accountId: financeLines.accountId, day: financeEntries.entryDate })
+    .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .where(
+      and(
+        eq(financeLines.adminId, adminId),
+        inArray(financeLines.accountId, [...accountIds]),
+        lte(financeEntries.entryDate, last.day),
+      ),
+    )
+    .orderBy(financeEntries.entryDate)
+    .limit(1);
+  return hit ?? null;
 }
 
 const ACCOUNT_FIELDS = [

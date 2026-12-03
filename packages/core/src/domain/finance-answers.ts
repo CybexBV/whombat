@@ -391,6 +391,7 @@ export const AccountantReportItem = z.discriminatedUnion('kind', [
     entryDate: FinanceDate,
     shop: Text(200),
     date: FinanceDate,
+    /** What its booking holds, in the books' currency (a receipt in another currency at its rate). */
     total: MinorAmount,
     checks: z.array(ReceiptCheck).min(1).max(10),
   }),
