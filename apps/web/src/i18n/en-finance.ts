@@ -4,6 +4,7 @@
  * copy is in docs/design-handoff/finance/NOTES.md.
  */
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
+import { EN_FINANCE_ICP_KOR } from './en-finance-icp-kor';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 
@@ -1171,7 +1172,7 @@ export const EN_FINANCE = {
   'fin.fig.vatNoReturns':
     'You told Whombat this business doesn’t file VAT returns, so its result can still change, and a return from before KOR or the exemption can still be due: see the note in Reports.',
   'fin.fig.vatKorLimit':
-    'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+    'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Check the VAT report’s threshold counter and confirm ending KOR from the crossing sale.',
   'fin.fig.vatUnity': 'The fiscal unity files VAT for this business.',
   'fin.fig.vatCashNote': 'Counted by invoice date',
   'fin.fig.toPayNoDue': 'To pay so far',
@@ -1222,6 +1223,7 @@ export const EN_FINANCE = {
   'fin.lineNote.missing_transit_role.skipped':
     'You skipped “Transfers between own accounts”: set it in Settings → Finance → Accounts to book own transfers.',
   ...EN_FINANCE_ANSWERS,
+  ...EN_FINANCE_ICP_KOR,
   ...EN_FINANCE_PACKAGE,
   ...EN_FINANCE_VAT_SCHEME,
 } as const;

@@ -26,7 +26,7 @@ import type {
   InvoiceFields,
 } from '@whombat/core';
 import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
-import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
+import { CURRENCY_EXPONENTS, currencyExponent, shiftFinanceDay } from '@whombat/core/finance';
 import { FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
@@ -58,6 +58,7 @@ import {
   Refusal,
   SourceMarker,
   StatusChip,
+  today,
 } from './parts';
 import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
@@ -92,16 +93,19 @@ export function DossierScreen({
   const [sameAs, setSameAs] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [more, setMore] = useState(false);
+  const [confirmKorEndDay, setConfirmKorEndDay] = useState<string | null>(null);
   const act = useFinanceChange(burrow, f.dossiersAct);
   const route = useFinanceChange(burrow, f.dossiersRoute);
+  const updateAdmin = useFinanceChange(burrow, f.administrationsUpdate);
   const approve = useApproveProposal(burrow);
   const privateOn = protocolAtLeast(useSessionProtocol(), FINANCE_PRIVATE_MINOR);
-  const error = act.error ?? route.error ?? approve.error;
+  const error = act.error ?? route.error ?? approve.error ?? updateAdmin.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
   const totals = proposal ? bookingTotals(proposal.lines) : null;
   const lookReasons = proposal?.status === 'draft' ? (proposal.lookReasons ?? []) : [];
+  const korCrossingReason = lookReasons.find((r) => r.code === 'kor_threshold_crossed');
   const readyNotes = proposal?.status === 'draft' ? (proposal.readyNotes ?? []) : [];
   const canApprove =
     !!proposal &&
@@ -276,8 +280,61 @@ export function DossierScreen({
                   </Link>
                 </>
               ) : null}
+              {korCrossingReason && admin && korCrossingReason.effectiveFrom <= today() ? (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className={fin.linkish}
+                    data-dossier-end-kor=""
+                    onClick={() => setConfirmKorEndDay(korCrossingReason.effectiveFrom)}
+                  >
+                    {t('fin.thr.kor.endBtn', { date: fmt.dayShort(korCrossingReason.effectiveFrom) })}
+                  </button>
+                </>
+              ) : null}
             </span>
           </Notice>
+        ) : null}
+        {confirmKorEndDay && admin ? (
+          <FinanceModal
+            title={t('fin.thr.kor.endConfirmTitle', { date: fmt.day(confirmKorEndDay) })}
+            onClose={() => setConfirmKorEndDay(null)}
+          >
+            <p className={fin.txt}>
+              {t('fin.thr.kor.endConfirmBody', {
+                dayBefore: fmt.day(shiftFinanceDay(confirmKorEndDay, -1)),
+                date: fmt.day(confirmKorEndDay),
+              })}
+            </p>
+            <Refusal error={updateAdmin.error} />
+            <div className={fin.acts}>
+              <button
+                type="button"
+                className={cx(fin.btn, fin.primary)}
+                data-dossier-end-kor-confirm=""
+                disabled={updateAdmin.isPending}
+                onClick={() =>
+                  updateAdmin.mutate(
+                    {
+                      params: { administrationId: admin.id },
+                      body: {
+                        expectedVersion: admin.version,
+                        changes: { vatFiling: 'returns' },
+                        effectiveFrom: confirmKorEndDay,
+                      },
+                    },
+                    { onSuccess: () => setConfirmKorEndDay(null) },
+                  )
+                }
+              >
+                {t('fin.thr.kor.endConfirmYes')}
+              </button>
+              <button type="button" className={fin.btn} onClick={() => setConfirmKorEndDay(null)}>
+                {t('fin.cancel')}
+              </button>
+            </div>
+          </FinanceModal>
         ) : null}
         {readyNotes.length > 0 ? (
           <Notice>

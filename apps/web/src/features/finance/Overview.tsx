@@ -14,6 +14,7 @@ import type {
   FinanceBusinessFigures,
   FinanceStatus,
   FinanceTodoCounts,
+  OverviewThresholdNote,
 } from '@whombat/core';
 import {
   isNoVatReturns,
@@ -329,6 +330,21 @@ function FiguresCard({
           <p className={stripCss.hint}>{t('fin.fig.vatKorLimit')}</p>
         </div>
       ) : null}
+      {figures?.thresholds && figures.thresholds.length > 0 ? (
+        <div className={fin.foot} data-overview-thresholds={figures.thresholds.length}>
+          <div className={fin.tx}>
+            {figures.thresholds.map((note) => (
+              <ThresholdNoteLine
+                key={`${note.kind}-${note.year ?? note.quarter ?? ''}`}
+                adminId={summary.id}
+                currency={figures.currency}
+                note={note}
+                fmt={fmt}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className={fin.foot}>
         <span>
           {summary.closedThrough
@@ -524,6 +540,55 @@ function ComingIn({
         </div>
       </div>
     </section>
+  );
+}
+
+function ThresholdNoteLine({
+  adminId,
+  currency,
+  note,
+  fmt,
+}: {
+  adminId: string;
+  currency: string;
+  note: OverviewThresholdNote;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const amount = fmt.money(note.amount, currency);
+  const limit = fmt.money(note.limit, currency);
+  const text =
+    note.kind === 'kor' && note.previousYearExceeded && note.amount <= note.limit
+      ? t('fin.ov.thr.kor.prevExceeded', { limit, year: note.year ?? '' })
+      : t(`fin.ov.thr.${note.kind}.${note.status}` as never, {
+          amount,
+          limit,
+          year: note.year ?? '',
+          quarter: note.quarter ?? '',
+        });
+  const toIcp = note.kind === 'icp_goods';
+  return (
+    <p
+      className={cx(stripCss.hint, fin.stateLine)}
+      data-overview-threshold={note.kind}
+      data-threshold-status={note.status}
+    >
+      <Dot tone="warn" />
+      <span>
+        {text}{' '}
+        <TabLink
+          tab="reports"
+          search={{
+            admin: adminId,
+            report: toIcp ? 'icp' : 'vat',
+            ...(note.quarter ? { period: note.quarter } : {}),
+          }}
+          className={fin.linkish}
+        >
+          {t(toIcp ? 'fin.ov.thr.openIcp' : 'fin.ov.thr.openVat')}
+        </TabLink>
+      </span>
+    </p>
   );
 }
 

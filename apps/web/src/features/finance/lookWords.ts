@@ -82,6 +82,19 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt
       return t('fin.look.vat_gross_in_returns');
     case 'vat_credit_note_scheme':
       return t(`fin.look.vat_credit_note_scheme.${reason.why}`);
+    case 'kor_threshold_crossed':
+      return t(
+        reason.taxed
+          ? 'fin.look.kor_threshold_crossed.taxed'
+          : 'fin.look.kor_threshold_crossed.untaxed',
+        {
+          year: reason.effectiveFrom.slice(0, 4),
+          limit: formatCents(reason.limit, 'EUR', fmt),
+          before: formatCents(reason.turnoverBefore, 'EUR', fmt),
+          sale: formatCents(reason.saleAmount, 'EUR', fmt),
+          date: reason.effectiveFrom,
+        },
+      );
     case 'vat_before_returns':
       return t('fin.look.vat_before_returns');
     case 'vat_unity':

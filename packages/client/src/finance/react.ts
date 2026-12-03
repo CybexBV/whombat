@@ -142,6 +142,8 @@ export function useFinanceAllOpenItems(burrow: string, administrationId: string 
   });
 }
 export const useFinanceVat = read(f.reportsVat);
+export const useFinanceIcpReport = read(f.reportsIcp);
+export const useFinanceThresholdsReport = read(f.reportsThresholds);
 export const useFinanceAccountantReport = read(f.reportsAccountant);
 
 /** A Finance list shown a page at a time with Show more (`useFinancePages`). */

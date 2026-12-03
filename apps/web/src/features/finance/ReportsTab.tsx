@@ -30,6 +30,7 @@ import { fiscalYearOf, fiscalYearRange, periodRange, rubricColumns } from '@whom
 import { formatLocaleNumber } from '@whombat/core/i18n';
 import {
   FINANCE_ANSWERS_MINOR,
+  FINANCE_ICP_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_TODO_MINOR,
   protocolAtLeast,
@@ -44,6 +45,7 @@ import { AccountantReport } from './AccountantReport';
 import ans from './BankAnswerModal.module.css';
 import pg from './FinancePages.module.css';
 import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
+import { IcpReport } from './IcpReport';
 import { JournalTab } from './JournalTab';
 import { Ledger } from './Ledger';
 import { comparisonSources, comparisonState, daysLate, fiscalYearsSince, periodsSince } from './model';
@@ -105,9 +107,12 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const plCsv = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   const packageOn = protocolAtLeast(protocol, FINANCE_PERIOD_PACKAGE_MINOR);
-  const reports = answersOn ? FINANCE_REPORTS : FINANCE_REPORTS.filter((r) => r !== 'accountant');
+  const icpOn = protocolAtLeast(protocol, FINANCE_ICP_MINOR);
+  const reports = FINANCE_REPORTS.filter((r) => (r !== 'accountant' || answersOn) && (r !== 'icp' || icpOn));
   const report: FinanceReport =
-    search.report && (answersOn || search.report !== 'accountant') ? search.report : 'profit_loss';
+    search.report && (answersOn || search.report !== 'accountant') && (icpOn || search.report !== 'icp')
+      ? search.report
+      : 'profit_loss';
   const csv = useFinanceCsv(burrow);
   const downloadPackage = useFinancePeriodPackage(burrow);
   const [menu, setMenu] = useState(false);
@@ -125,17 +130,29 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const day = today();
   // Every period since the books' first day, so an older quarter or year opens from the picker too.
   const periods = periodsSince(admin.vatPeriod, day, admin.startDate);
+  const icpCadence = admin.icpPeriod ?? 'quarter';
+  const icpPeriods =
+    report === 'icp'
+      ? [
+          ...new Set([
+            ...periodsSince(icpCadence, day, admin.startDate),
+            ...periodsSince('quarter', day, admin.startDate),
+            ...periodsSince('month', day, admin.startDate),
+          ]),
+        ]
+      : periods;
   const years = fiscalYearsSince(day, admin.startDate, admin.fiscalYearStartMonth);
   const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
   const byDays = report === 'trial' || report === 'profit_loss' || report === 'accountant';
   // Without a choice: profit and loss over this fiscal year, as the overview's result; the others the last VAT period
   // that is over, as the accountant last filed it.
+  const activePeriods = report === 'icp' ? icpPeriods : periods;
   const period =
     search.period && report !== 'open'
       ? search.period
       : report === 'profit_loss'
         ? year
-        : (periods[1] ?? periods[0] ?? year);
+        : (activePeriods[1] ?? activePeriods[0] ?? year);
   const range = byDays ? trialRange(period, admin.fiscalYearStartMonth, day) : periodRange(period);
   // The balances' and profit and loss's picker says the days it covers; the others name the VAT period.
   const periodLabel = (p: string) => {
@@ -144,7 +161,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     return `${fmt.dayShort(r.from)} – ${fmt.day(r.to)}`;
   };
   // A year VAT period and a fiscal year can be the same key: each is offered once.
-  const choices = (byDays ? [...new Set([...periods, ...years])] : periods).map((p) => ({
+  const choices = (byDays ? [...new Set([...periods, ...years])] : activePeriods).map((p) => ({
     value: p,
     label: periodLabel(p),
   }));
@@ -170,7 +187,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
         administrationId: admin.id,
         report: csvName,
         ...(byDays ? { from: range.from, to: range.to } : {}),
-        ...(report === 'vat' || report === 'compare' ? { period } : {}),
+        ...(report === 'vat' || report === 'compare' || report === 'icp' ? { period } : {}),
       });
       saveBlob(
         new Blob([text], { type: 'text/csv;charset=utf-8' }),
@@ -343,6 +360,8 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
         <OpenItems burrow={burrow} admin={admin} fmt={fmt} />
       ) : report === 'vat' ? (
         <VatReturn key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
+      ) : report === 'icp' ? (
+        <IcpReport key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
       ) : report === 'bookings' ? (
         <JournalTab
           burrow={burrow}
@@ -365,6 +384,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
 const CSV_NAMES: Record<FinanceReport, z.infer<typeof CsvReports> | null> = {
   profit_loss: 'profit_loss',
   vat: 'vat',
+  icp: 'icp',
   open: 'open_items',
   trial: 'trial_balance',
   bookings: null,

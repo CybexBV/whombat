@@ -19,6 +19,7 @@ export type DocumentFilter = (typeof DOCUMENT_FILTERS)[number];
 export const FINANCE_REPORTS = [
   'profit_loss',
   'vat',
+  'icp',
   'open',
   'trial',
   'bookings',

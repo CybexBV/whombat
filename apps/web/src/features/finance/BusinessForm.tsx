@@ -33,13 +33,19 @@ import {
   vatSchemeOn,
   vatSchemeRefDay,
 } from '@whombat/core/finance';
-import { FINANCE_FORMS_MINOR, FINANCE_VAT_SCHEME_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_FORMS_MINOR,
+  FINANCE_ICP_MINOR,
+  FINANCE_VAT_SCHEME_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { ChevronLeft } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import stripCss from './BusinessStrip.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
+import { IcpKorFields } from './IcpKorFields';
 import { ChoiceList, ChoiceOption, EmptyCard, fin, Notice, Refusal, today } from './parts';
 import { useSettled } from './settled';
 import { VatSchemesField } from './VatSchemesField';
@@ -193,6 +199,7 @@ function Form({
   const lookup = financeAddressLookup(protocol);
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
   const vatSchemeOnBox = protocolAtLeast(protocol, FINANCE_VAT_SCHEME_MINOR);
+  const icpOnBox = protocolAtLeast(protocol, FINANCE_ICP_MINOR);
   const [draft, setDraft] = useState<Draft>(() =>
     admin
       ? draftOf(admin)
@@ -321,6 +328,14 @@ function Form({
       }
       if (!vatSchemeOnBox || !payload.vatSchemes?.length) {
         delete payload.vatSchemes;
+      }
+      if (!icpOnBox) {
+        delete payload.icpPeriod;
+        delete payload.icpYearlyPermit;
+        delete payload.icpYearlyPermitDue;
+        delete payload.euKor;
+        delete payload.euKorCountries;
+        delete payload.distanceSalesOptedForeign;
       }
       create.mutate({ body: { ...payload, chart } }, { onSuccess: back });
       return;
@@ -548,6 +563,17 @@ function Form({
             bounds={{ today: today(), startDate: draft.startDate || null }}
             fmt={fmt}
             onChange={setVatSchemes}
+          />
+        ) : null}
+        {icpOnBox ? (
+          <IcpKorFields
+            values={draft}
+            fmt={fmt}
+            onChange={(patch) => {
+              setSaved(false);
+              setFreedCount(0);
+              setDraft((d) => ({ ...d, ...patch }));
+            }}
           />
         ) : null}
         {leavingNoReturns ? (
@@ -1049,6 +1075,12 @@ const FIELD_WORDS: Record<string, string> = {
   vatFiling: 'fin.biz.vatFiling',
   vatSchemes: 'fin.biz.vatSchemes',
   vatCashScheme: 'fin.biz.vatCashScheme',
+  icpPeriod: 'fin.biz.icpPeriod',
+  icpYearlyPermit: 'fin.biz.icpYearlyPermit',
+  icpYearlyPermitDue: 'fin.biz.icpYearlyPermitDue',
+  euKor: 'fin.biz.euKor',
+  euKorCountries: 'fin.biz.euKorCountries',
+  distanceSalesOptedForeign: 'fin.biz.distanceSalesOptedForeign',
   skippedRoles: 'fin.biz.skippedRoles',
   addresses: 'fin.biz.address',
   formerNames: 'fin.biz.formerNames',

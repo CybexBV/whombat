@@ -170,6 +170,8 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'finance.reportsLedger',
     'finance.reportsOpenItems',
     'finance.reportsVat',
+    'finance.reportsIcp',
+    'finance.reportsThresholds',
     'finance.reportsComparison',
     'finance.reportsAccountant',
     'finance.mailSourcesList',
