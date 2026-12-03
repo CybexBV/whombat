@@ -17,6 +17,7 @@ import {
   type HouseOverviewGroup,
   type HouseReadingSummary,
   type HouseRoomDetail,
+  type HouseRoomSceneSummary,
   type HouseRoomSummary,
   type HouseSnapshot,
   type HouseSourceNotAnswering,
@@ -52,7 +53,7 @@ import {
 import { doorActionsForCapability } from './doors.js';
 import {
   indexSnapshotForScenes,
-  projectRoomScenes,
+  projectRoomSceneSummaries,
   projectSceneById,
   type SceneProjectionIndex,
 } from './scenes.js';
@@ -1244,9 +1245,10 @@ export function projectRoom(
 
   const liveVersion = snapshot.liveVersion ?? 1;
   const serverStartId = snapshot.serverStartId ?? 'local';
-  const scenes = page.includeScenes ? projectRoomScenes(snapshot, roomId, viewer) : undefined;
-  // Reserve room for the worst-case encoded keyset cursor (~256 bytes) when budgeting each device.
-  const overheadBytes =
+  const includeFirstPageScenes = Boolean(page.includeScenes && !page.cursor);
+
+  // Reserve room for the worst-case encoded keyset cursor (~256 bytes) when budgeting scenes and devices.
+  const baseOverheadBytes =
     utf8Bytes({
       houseId: snapshot.houseId,
       liveVersion,
@@ -1255,14 +1257,30 @@ export function projectRoom(
       devices: [],
       totalDevices,
       nextCursor: null,
-      ...(scenes !== undefined ? { scenes } : {}),
+      ...(includeFirstPageScenes ? { scenes: [] } : {}),
       sourcesNotAnswering: full.sourcesNotAnswering,
     }) + 256;
 
+  const end = Math.min(totalDevices, start + limit);
+  const firstDev = start < end ? full.devices[start] : undefined;
+  const firstDevBytes = firstDev ? utf8Bytes(firstDev) + 1 : 0;
+
+  let pageScenes: HouseRoomSceneSummary[] | undefined;
+  let runningBytes = baseOverheadBytes;
+  if (includeFirstPageScenes) {
+    const allScenes = projectRoomSceneSummaries(snapshot, roomId, viewer);
+    pageScenes = [];
+    for (const summary of allScenes) {
+      const sceneBytes = utf8Bytes(summary) + 1;
+      // Keep enough budget for at least the first device on the page when the room has devices.
+      if (runningBytes + sceneBytes + firstDevBytes > maxBytes) break;
+      pageScenes.push(summary);
+      runningBytes += sceneBytes;
+    }
+  }
+
   const pageDevices: ProjectedHouseDevice[] = [];
   let lastKey: HouseRoomDeviceSortKey | null = null;
-  let runningBytes = overheadBytes;
-  const end = Math.min(totalDevices, start + limit);
   for (let i = start; i < end; i++) {
     const dev = full.devices[i];
     const key = full.sortKeys[i];
@@ -1287,7 +1305,7 @@ export function projectRoom(
     devices: pageDevices,
     totalDevices,
     nextCursor,
-    ...(scenes !== undefined ? { scenes } : {}),
+    ...(pageScenes !== undefined ? { scenes: pageScenes } : {}),
     sourcesNotAnswering: full.sourcesNotAnswering,
   };
 }

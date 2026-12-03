@@ -62,7 +62,12 @@ import {
   validateHouseActionTarget,
   viewerForActor,
 } from './commands-actions';
-import { HOUSE_ASSISTANT_COMMANDS, houseAssistantAct, houseAssistantDoor } from './commands-assistant';
+import {
+  HOUSE_ASSISTANT_COMMANDS,
+  houseAssistantAct,
+  houseAssistantDoor,
+  houseAssistantSceneRun,
+} from './commands-assistant';
 import {
   HOUSE_SCENE_COMMANDS,
   houseSceneRemove,
@@ -89,6 +94,7 @@ export {
   houseAct,
   houseAssistantAct,
   houseAssistantDoor,
+  houseAssistantSceneRun,
   houseDoor,
   housePruneActions,
   houseRecoverActions,

@@ -186,30 +186,45 @@ form:
   matching `For you` scene pins across `house_for_you` and `house_permissions.default_for_you`. Capabilities referenced
   by saved scenes join Home Assistant's `baseEntities` subscription so their live state stays ready when rooms are
   closed.
-- Every room with at least one controllable light, fan, or media player automatically exposes a built-in **All off**
-  scene (`hsc_alloff_<room>`) that needs no setup and cannot be edited or removed.
+- Every room with at least one controllable non-door light, fan, or media player automatically exposes a built-in
+  **All off** scene (`hsc_alloff_<room>`, capped at 200 controls, settled in chunks of 200) that needs no setup and
+  cannot be edited or removed. `house.room` carries compact `HouseRoomSceneSummary` entries on its first page only,
+  budgeted inside the 48 KiB room reply cap; full scene actions are read from `house.scenes` (with `QueryBool`
+  `includeBuiltIn`).
 - Scene visibility and execution are computed dynamically from every action in the scene: a member sees and runs a
   stored scene only when they may see and perform every action in it (including current device classes and member
-  climate limits). Built-in All off includes only the room's lights, fans, and media that the viewer may switch off.
-  Home Assistant scenes and scripts stay owner-only.
+  climate limits). Controls on owner-marked door devices (`actedWith === 'doors'`) are treated as doors and excluded
+  from scenes and All off. Built-in All off includes only the room's lights, fans, and media that the viewer may switch
+  off. Home Assistant scenes and scripts stay owner-only.
 
 ## Dusty's House tools
 
 - Six personal MCP tools (`house_overview`, `house_room`, `house_device`, `house_act`, `house_scene_run`, `house_door`)
-  are served only when a house exists and the turn's asker has House access (`resolveHouseAsker`), never in automation
-  steps, outsiders' turns, Looks ahead checks, update notes, or Finance turns; write tools stay out of search answers,
-  `house_scene_run` requires `use`, and `house_door` requires `doors`. All six are reviewed in `CAPPED_TOOLS` so Ask
-  members with House access can view and operate permitted controls through Dusty.
-- Reads project strictly for the asker (hidden or unpermitted rooms, devices, doors, technical items, and scenes are
-  not found), accept ids or names, and cap every reply at 48 KiB (well below the 64 KiB session limit).
-- `house_act` and `house_scene_run` run directly as the asker's own tap (`actorId: asker.principalId`) without an
-  approval card whenever the asker's House permissions allow the action or scene. When a member asks Dusty to change a
-  visible non-door control beyond their House permissions (e.g. a See-only member or a thermostat target outside member
-  limits), `house_act` pre-validates as the owner and routes through `house.assistant_act` (keyed on
-  `connections.write`, clamped to `ask`) so the owner decides on an approval card.
+  are served only when a house exists and the turn has an explicitly recorded asker with House access
+  (`resolveHouseAsker`; unattributed turns never default to the owner), never in automation steps, outsiders' turns,
+  Looks ahead checks, update notes, or Finance turns; write tools stay out of search answers, `house_scene_run` requires
+  `use`, and `house_door` requires `doors`. All six are reviewed in `CAPPED_TOOLS` so Ask members with House access can
+  view and operate permitted controls through Dusty.
+- Reads and name-or-id lookups use House's own `projectDevice` / `projectOverview` rules (so `doors` reaches
+  owner-marked doors and `technical` sees Technical devices, while hidden or unpermitted items are not found), cap
+  every reply (including `house_scene_run`) at 48 KiB (well below the 64 KiB session limit), and recompute `house_room`
+  `nextCursor` from the last kept device if trimming occurs. Base Home Assistant subscriptions classify capabilities as
+  `snapshot.ts` does, subscribing doors, contacts, and controls on owner-marked door devices without unrelated sensors.
+- Card-free writes run only in a person's own chat turn (`dm`, `mention`, `expand`) or a `retry`, `schedule`,
+  `approval_granted`, or `approval_declined` turn whose origin chain traces back to one. Inside such a turn,
+  `house_act` runs card-free as the asker's own tap (`actorId: asker.principalId`) only for everyday room controls
+  (lights, fans, media, everyday covers, climate target within limits, everyday switches) allowed by the asker's own
+  House permissions; `house_scene_run` runs permitted scenes card-free. HA scripts/scenes, valves, sirens, buttons,
+  settings, owner-only or door-device controls, climate targets outside limits, see-only member changes, and every write
+  outside a person's own turn (`look`, `notify`, `task_finished`, `t3_thread`, `council`, `delegation`, `run_control`,
+  `undo_requested`, etc.) route through `house.assistant_act` or `house.assistant_scene_run` (keyed on
+  `connections.write`, clamped to `ask`; scene cards bind the approved `capabilityIds`) so the owner decides on an
+  approval card.
 - `house_door` always routes through `house.assistant_door` (keyed on `connections.write`, clamped to `ask`), binding
-  the connection's `callTarget` into the approval hash so every door, lock, gate, or alarm action through Dusty asks
-  the owner first and wakes Dusty with the result after approval.
+  the connection's `callTarget` into the approval hash. Cards name both control and device (and gate/garage/door for
+  doors), resolve `toggle` into concrete `turn_on`/`turn_off` at ask time, wake Dusty with plain short lines after
+  approval (including when execution fails before anything is sent, and saying "Part of the scene ran" in EN/NL on
+  partial scene runs), and keep raw source details on the card/receipt, never in chat.
 
 ## Access, older apps, and live updates
 
@@ -272,5 +287,7 @@ form:
   switches/buttons as doors with a confirmed Open button, omits buttons on code-requiring locks, keeps unclassified
   controls owner-usable, and keeps climate steppers in the capability's own unit. On writable House sources, Home
   Assistant control buttons (`things.action` for `ha-switch`, `ha-cover`, `ha-temp`, `ha-lock`, `ha-alarm`, `ha-press`)
-  route through `house.act` or `house.door` with command-verb titles and one signed audit line per door action; read-only
-  House sources and non-House Home Assistant connections keep their direct path unchanged.
+  route through `house.act` or `house.door` with command-verb titles and one signed audit line per door action (devices
+  hidden in House fall back to Home Assistant's direct path from HA's own page, while gone devices are refused).
+  Read-only House sources keep Home Assistant's own working buttons for the owner on desk widgets and keep their direct
+  action path unchanged, as do non-House Home Assistant connections.

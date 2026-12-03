@@ -57,7 +57,7 @@ import {
   HouseSourceId,
   PrincipalId,
 } from '../ids.js';
-import { BurrowParam, endpoint, limitQuery } from './endpoint.js';
+import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 
 export const HOUSE_DEVICES_DEFAULT_LIMIT = 30;
 export const HOUSE_DEVICES_MAX_LIMIT = 60;
@@ -524,7 +524,7 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     query: z.object({
       roomId: HouseRoomId.optional(),
-      includeBuiltIn: z.coerce.boolean().optional(),
+      includeBuiltIn: QueryBool.optional(),
       cursor: Cursor.optional(),
       limit: limitQuery(HOUSE_SCENES_DEFAULT_LIMIT, HOUSE_SCENES_MAX_LIMIT),
     }),

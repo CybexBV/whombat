@@ -65,7 +65,6 @@ describe('Whombat House scenes client cache integration', () => {
           position: 0,
           builtIn: 'all_off',
           actionCount: 1,
-          actions: [],
           canAct: true,
           stale: false,
         },

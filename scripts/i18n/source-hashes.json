@@ -13290,6 +13290,7 @@
   "server:changes.tunnel": "c3773abb55026e04",
   "server:changes.tunnels": "082776a358410f54",
   "server:changes.version": "d7a0af80c6efef54",
+  "server:chat.house.scenePartial": "c36d59340b6360cc",
   "server:chat.memberApproval": "fc9481bc6e010cb2",
   "server:chat.repair.app_removed": "75acbf2df1f2befe",
   "server:chat.repair.expired": "9ea5015938c72994",
