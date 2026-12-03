@@ -11,8 +11,6 @@ Every setup-step key declared in `doorbird.textKeys`, with its English (`en`) an
 | `doorbird.username_hint` | The user name from the DoorBird app (for example `abcdef0001`). | De gebruikersnaam uit de DoorBird-app (bijvoorbeeld `abcdef0001`). |
 | `doorbird.password` | Password | Wachtwoord |
 | `doorbird.password_hint` | The password for that DoorBird user. | Het wachtwoord van die DoorBird-gebruiker. |
-| `doorbird.port` | Port | Poort |
-| `doorbird.port_hint` | Leave at 80 unless your DoorBird uses a different local HTTP port. | Laat op 80 staan, tenzij je DoorBird een andere lokale HTTP-poort gebruikt. |
 
 ## Name keys
 
