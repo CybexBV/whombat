@@ -140,7 +140,7 @@ export async function readHouseRoom(
 export async function readHouseScenes(
   services: Services,
   access: BurrowAccess,
-  query: { roomId?: string; cursor?: string; limit?: number } = {},
+  query: { roomId?: string; includeBuiltIn?: boolean; cursor?: string; limit?: number } = {},
   protocolMinor?: number,
 ): Promise<HouseScenesPageResponse> {
   if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
@@ -164,6 +164,7 @@ export async function readHouseScenes(
 
   const page = projectScenes(snapshot, viewer, {
     roomId: query.roomId,
+    includeBuiltIn: query.includeBuiltIn,
     offset,
     limit: query.limit,
   });

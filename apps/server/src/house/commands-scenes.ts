@@ -12,6 +12,7 @@ import {
   compareHouseRoomDevices,
   effectiveClimateLimits,
   HOUSE_ALL_OFF_CAPABILITY_KINDS,
+  HOUSE_ALL_OFF_MAX_ACTIONS,
   HOUSE_SCENES_MAX,
   type HouseActionErrorCode,
   HouseActionErrorCode as HouseActionErrorCodeSchema,
@@ -68,6 +69,7 @@ import { viewerForActor } from './commands-actions';
 import { type HouseService, houseServiceFor } from './service';
 
 const SCENE_RUN_CONCURRENCY = 6;
+const SCENE_SETTLE_CHUNK_SIZE = 200;
 
 function normalizeLimits(
   limits: HouseClimateLimits | null | undefined,
@@ -144,7 +146,8 @@ export const houseSceneSet = defineCommand({
       throw sceneError('conflict', 'scene_limit', 'This house already has the maximum number of scenes.');
     }
 
-    const roomId = input.roomId ?? null;
+    // Updating a scene without specifying `roomId` preserves its existing room (pass `null` to clear).
+    const roomId = input.roomId !== undefined ? input.roomId : (existing?.roomId ?? null);
     if (roomId !== null) {
       const [room] = await tx
         .select({ id: houseRooms.id })
@@ -243,6 +246,8 @@ export const houseSceneSet = defineCommand({
         },
       };
       if (
+        (dev.ownerSetClass && dev.deviceClass === 'door') ||
+        classification.actedWith === 'doors' ||
         !isCapabilityAllowedInScene(capForScene) ||
         !sceneActionFitsCapability(cap.kind, item.action) ||
         !checkSceneMetaFit(cap, item.action)
@@ -529,12 +534,15 @@ async function planSceneRunForViewer(
     const roomName = roomNameById.get(roomId) ?? null;
 
     for (const dev of orderedDevs) {
+      if (steps.length >= HOUSE_ALL_OFF_MAX_ACTIONS) break;
       const src = srcById.get(dev.sourceId);
       if (!src?.enabled || src.readOnly) continue;
+      if (dev.ownerSetClass && dev.deviceClass === 'door') continue;
       if (viewer.role !== 'owner' && dev.ownerSetClass && dev.deviceClass !== 'everyday') continue;
 
       const devCaps = (capsByDevice.get(dev.id) ?? []).sort((a, b) => a.position - b.position);
       for (const cap of devCaps) {
+        if (steps.length >= HOUSE_ALL_OFF_MAX_ACTIONS) break;
         if (!HOUSE_ALL_OFF_CAPABILITY_KINDS.has(cap.kind)) continue;
         const classification = classifyCapability({
           kind: cap.kind,
@@ -694,7 +702,12 @@ async function planSceneRunForViewer(
       },
     };
 
-    if (classification.doorKind !== null || !isCapabilityAllowedInScene(capCheck)) {
+    if (
+      (safeDev.ownerSetClass && safeDev.deviceClass === 'door') ||
+      classification.doorKind !== null ||
+      classification.actedWith === 'doors' ||
+      !isCapabilityAllowedInScene(capCheck)
+    ) {
       deny('forbidden', 'not_allowed', 'A control in this scene is no longer allowed in scenes.');
     }
     if (!sceneActionFitsCapability(safeCap.kind, item.action)) {
@@ -820,7 +833,7 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
-/** Settles all action rows of one `house.scene.run` in a single transaction and emits one signed audit event. */
+/** Settles a chunk of action rows for one `house.scene.run` and optionally emits the signed summary event. */
 export const houseSettleSceneActions = defineCommand({
   name: 'house.settle_scene_actions',
   schema: z.object({
@@ -835,7 +848,17 @@ export const houseSettleSceneActions = defineCommand({
           detail: z.string().max(300).nullable(),
         }),
       )
-      .max(200),
+      .max(SCENE_SETTLE_CHUNK_SIZE),
+    emitEvent: z.boolean().optional(),
+    summary: z
+      .object({
+        outcome: z.enum(['done', 'partial', 'failed', 'not_confirmed']),
+        actionCount: z.number().int().min(0),
+        doneCount: z.number().int().min(0),
+        failedCount: z.number().int().min(0),
+        notConfirmedCount: z.number().int().min(0),
+      })
+      .optional(),
   }),
   async apply(tx, ctx, input) {
     const settledIds: string[] = [];
@@ -860,22 +883,28 @@ export const houseSettleSceneActions = defineCommand({
       if (updated.length > 0) settledIds.push(item.actionId);
     }
 
-    const overall = summarizeSceneOutcome(input.outcomes.map((o) => o.outcome));
-    await ctx.emit({
-      type: 'house.scene_ran',
-      kind: 'System',
-      // Scene runs stay out of chats and Done recently, just like everyday taps.
-      text: null,
-      where: null,
-      payload: {
-        sceneId: input.sceneId,
-        outcome: overall,
-        actionIds: input.outcomes.map((o) => o.actionId),
-        doneCount: input.outcomes.filter((o) => o.outcome === 'done').length,
-        failedCount: input.outcomes.filter((o) => o.outcome === 'failed').length,
-        notConfirmedCount: input.outcomes.filter((o) => o.outcome === 'not_confirmed').length,
-      },
-    });
+    if (input.emitEvent !== false) {
+      const overall = input.summary?.outcome ?? summarizeSceneOutcome(input.outcomes.map((o) => o.outcome));
+      await ctx.emit({
+        type: 'house.scene_ran',
+        kind: 'System',
+        // Scene runs stay out of chats and Done recently, just like everyday taps.
+        text: null,
+        where: null,
+        payload: {
+          sceneId: input.sceneId,
+          outcome: overall,
+          actionIds: input.outcomes.map((o) => o.actionId),
+          actionCount: input.summary?.actionCount ?? input.outcomes.length,
+          doneCount: input.summary?.doneCount ?? input.outcomes.filter((o) => o.outcome === 'done').length,
+          failedCount:
+            input.summary?.failedCount ?? input.outcomes.filter((o) => o.outcome === 'failed').length,
+          notConfirmedCount:
+            input.summary?.notConfirmedCount ??
+            input.outcomes.filter((o) => o.outcome === 'not_confirmed').length,
+        },
+      });
+    }
 
     return { settled: settledIds.length };
   },
@@ -1100,21 +1129,37 @@ export const houseSceneRun = defineCommand({
       result.outcome = summarizeSceneOutcome(publicActions.map((a) => a.outcome));
 
       try {
-        const settled = await services.pipeline.commit(
-          houseSettleSceneActions,
-          {
-            sceneId,
-            outcomes: settledEntries.map((e) => ({
-              actionId: e.actionId,
-              outcome: e.outcome,
-              haContextId: e.haContextId,
-              errorCode: e.errorCode,
-              detail: e.detail,
-            })),
-          },
-          { burrowId, actorId, onBehalfOf },
-        );
-        return settled.status === 'ok' ? settled.eventIds : [];
+        const allOutcomes = settledEntries.map((e) => ({
+          actionId: e.actionId,
+          outcome: e.outcome,
+          haContextId: e.haContextId,
+          errorCode: e.errorCode,
+          detail: e.detail,
+        }));
+        const summary = {
+          outcome: result.outcome,
+          actionCount: allOutcomes.length,
+          doneCount: allOutcomes.filter((o) => o.outcome === 'done').length,
+          failedCount: allOutcomes.filter((o) => o.outcome === 'failed').length,
+          notConfirmedCount: allOutcomes.filter((o) => o.outcome === 'not_confirmed').length,
+        };
+        const eventIds: string[] = [];
+        for (let i = 0; i < allOutcomes.length; i += SCENE_SETTLE_CHUNK_SIZE) {
+          const chunk = allOutcomes.slice(i, i + SCENE_SETTLE_CHUNK_SIZE);
+          const isLast = i + SCENE_SETTLE_CHUNK_SIZE >= allOutcomes.length;
+          const settled = await services.pipeline.commit(
+            houseSettleSceneActions,
+            {
+              sceneId,
+              outcomes: chunk,
+              emitEvent: isLast,
+              ...(isLast ? { summary } : {}),
+            },
+            { burrowId, actorId, onBehalfOf },
+          );
+          if (settled.status === 'ok') eventIds.push(...settled.eventIds);
+        }
+        return eventIds;
       } catch (err) {
         services.log.warn(
           { sceneId, err: err instanceof Error ? err.message : String(err) },
