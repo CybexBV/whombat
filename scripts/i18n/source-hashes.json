@@ -2087,6 +2087,8 @@
   "client:cwWork.jobResult.left.sent": "4dd20bdc6db26ff9",
   "client:cwWork.jobResult.left.stopped": "3ed6e660c743a428",
   "client:cwWork.jobResult.left.wrote": "595881c7a8a33a72",
+  "client:cwWork.jobResult.report.hide": "3bbc42affb4a7a51",
+  "client:cwWork.jobResult.report.show": "69348026f42cbd3c",
   "client:cwWork.runs.attention": "fa9012229463249a",
   "client:cwWork.runs.checking": "486ce33c67364e29",
   "client:cwWork.runs.done": "deff4613b5b96a6c",

@@ -1,7 +1,8 @@
 /**
  * A job's result as a message (docs/decisions/t3code.md): when a job handed to T3 Code from a person's thread truly
- * ends, Whombat puts T3 Code's last answer in that thread itself, in the assistant's name, marked `Message.jobResult`,
- * so the person reads the report in T3 Code's own words and the agent doesn't retell it.
+ * ends, Whombat puts T3 Code's last answer in that thread itself, in the assistant's name, marked `Message.jobResult`.
+ * The apps show it folded: the agent, woken right after, tells the person what came of it in its own words, so the
+ * report itself notifies nobody (`t3ThreadMoved` tells the person of it only when nobody was woken).
  *
  * A report is never lost to a later run's words. The next end of the same job takes the message's place only when it
  * goes on with the same work: the run that carried out the person's answers on it (T3 Code writes its whole report
@@ -15,7 +16,6 @@ import type { ApplyContext } from '../commit/types';
 import { messages, type T3WatchRow } from '../db/schema/index';
 import { unlinkLocalPaths } from '../domain/local-links';
 import { refreshMessageNotifications } from '../domain/message-edits';
-import { notifyForMessage } from '../domain/message-notify';
 import { postMessage } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
 import { loadConversationRow } from '../read/conversations';
@@ -79,7 +79,6 @@ export async function postJobResult(
   ctx: ApplyContext,
   watch: T3WatchRow,
   report: JobReport,
-  title: string,
 ): Promise<string | null> {
   const outcome = report.jobResult.outcome;
   const known = watch.resultMessageId ? await loadMessageRow(ctx.tx, watch.resultMessageId) : undefined;
@@ -93,7 +92,7 @@ export async function postJobResult(
   if (known && was && sendPending(was)) {
     // The person's answers on the message started the run: its report is the whole one again. A run that didn't
     // complete wrote none, so the report stays as it was and only the sending says how it ended.
-    if (outcome === 'completed') return updateInPlace(ctx, known, was, report, title);
+    if (outcome === 'completed') return updateInPlace(ctx, known, was, report);
     return answersEnded(ctx, known, was, report.jobResult);
   }
   const goesOn =
@@ -102,7 +101,7 @@ export async function postJobResult(
     outcome === 'completed' &&
     !progressOf(watch.progress).asked &&
     !(await writtenAfter(ctx, known));
-  if (known && was && goesOn) return updateInPlace(ctx, known, was, report, title);
+  if (known && was && goesOn) return updateInPlace(ctx, known, was, report);
 
   // A stopped run's last words are where it was cut off, never its report.
   const said = outcome === 'stopped' ? null : report.text;
@@ -116,8 +115,10 @@ export async function postJobResult(
     conversation,
     text: words,
     threadRootId: root && root.conversationId === conversation.id ? root.id : null,
-    // A report is news for the person, not a request for the agent: the wake that tells it is the watcher's.
+    // Not a request for the agent: the wake that tells it is the watcher's. The agent's words are the news, so the
+    // report itself makes no push or inbox row.
     dispatch: false,
+    notify: false,
     jobResult: { ...report.jobResult, sends: [] },
   });
   return posted.id;
@@ -147,15 +148,14 @@ async function answersEnded(
 
 /**
  * The same message with the new run's report and facts: its earlier text when the run wrote none, the sending the run
- * carried out marked done. Sent as `message.updated`; `editedAt` stays, as nobody edited it. The person hears once that
- * the report changed: nobody gets a new message for it.
+ * carried out marked done. Sent as `message.updated`; `editedAt` stays, as nobody edited it. Nobody is notified here:
+ * the agent tells the person what the new run came to.
  */
 async function updateInPlace(
   ctx: ApplyContext,
   row: MessageRow,
   was: JobResult,
   report: JobReport,
-  title: string,
 ): Promise<string> {
   const typed = report.text ? unlinkLocalPaths(report.text) : row.text;
   const text = messageTextFits(typed) ? typed : row.text;
@@ -170,21 +170,9 @@ async function updateInPlace(
   for (const message of await loadMessages(ctx.tx, [updated], null))
     ctx.publish(topics.conversation(message.conversationId), { type: 'message.updated', message });
   const { services } = ctx;
-  const burrow = { id: ctx.burrow.id, slug: ctx.burrow.slug };
   ctx.after(async () => {
     await indexMessage(services.db, row.id);
     if (row.threadRootId) await indexMessage(services.db, row.threadRootId);
   });
-  ctx.background('job result notice', () =>
-    notifyForMessage(services, {
-      burrow,
-      messageId: row.id,
-      again: {
-        dedupKey: `job-result:${row.id}:${report.jobResult.endedAt}`,
-        at: ctx.now,
-        text: `T3 Code updated its report: ${title}`.slice(0, 300),
-      },
-    }),
-  );
   return row.id;
 }

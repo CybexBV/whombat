@@ -544,7 +544,7 @@ export const T3ThreadUpdate = z.object({
   watching: z.array(z.string().min(1).max(500)).max(T3_WATCHED_PRS_MAX).default([]),
   /**
    * Whombat put the thread's last answer in the chat itself, as the job's result message (`Message.jobResult`,
-   * t3code.md T3-55): the person reads it there, so the agent doesn't retell it.
+   * t3code.md T3-55), which the apps show folded: the agent tells the person what came of it in its own words.
    */
   reported: z.boolean().default(false),
   /**

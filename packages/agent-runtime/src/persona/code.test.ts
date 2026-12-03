@@ -87,14 +87,14 @@ describe('where code work goes (t3code.md)', () => {
 
   it('promises only that the report comes in the thread, in the person’s own turns', () => {
     const [chat] = codeLines({ connections: [t3], dispatch: { trigger: 'mention' } });
-    expect(chat).toContain('its report appears in this thread');
+    expect(chat).toContain('what came of it when it is done');
     expect(chat).toContain('no updates in between');
     // A turn that waits for its thread itself reports the result in its own reply.
     for (const ctx of [
       { connections: [t3], dispatch: { trigger: 'automation' as const } },
       { connections: [t3], outside: true },
     ])
-      expect(codeLines(ctx)[0]).not.toContain('its report appears');
+      expect(codeLines(ctx)[0]).not.toContain('what came of it when it is done');
   });
 
   it('settles a thread it started once the job is finished, in the person’s own turns', () => {

@@ -61,6 +61,7 @@ import {
 } from '../db/schema/index';
 import { SUBAGENT_MARK, subagentRules } from '../delegate/briefs';
 import { agentBriefOf } from '../domain/agent-brief';
+import { notifyForMessage } from '../domain/message-notify';
 import { type Asked, askedFrom, askedOfTurns, wakeQuietly } from '../domain/wake';
 import { forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
@@ -352,6 +353,28 @@ async function originAsked(tx: ApplyContext['tx'], row: T3WatchRow): Promise<Ask
   return askedFrom(tx, { dispatchId: last?.id ?? null });
 }
 
+/** Tells the person of a job's result message nobody was woken to tell them about. */
+function noticeResult(
+  ctx: ApplyContext,
+  messageId: string,
+  endedAt: string | undefined,
+  title: string,
+): void {
+  const { services } = ctx;
+  const burrow = { id: ctx.burrow.id, slug: ctx.burrow.slug };
+  ctx.background('job result notice', () =>
+    notifyForMessage(services, {
+      burrow,
+      messageId,
+      again: {
+        dedupKey: `job-result:${messageId}:${endedAt ?? ctx.at}`,
+        at: ctx.now,
+        text: `T3 Code finished: ${title}`.slice(0, 300),
+      },
+    }),
+  );
+}
+
 export interface T3Moved {
   /** The turn that tells it; null when nobody was woken. */
   dispatchId: string | null;
@@ -402,10 +425,12 @@ export const t3ThreadMoved = defineCommand({
     if (await busyThere(tx, row)) return { dispatchId: null, later: true };
     // The report goes in the thread before the wake, so the turn that is told finds it there.
     const resultMessageId =
-      input.result && input.update.event === 'finished'
-        ? await postJobResult(ctx, row, input.result, input.update.title)
-        : null;
+      input.result && input.update.event === 'finished' ? await postJobResult(ctx, row, input.result) : null;
     const dispatchId = await wakeFor(ctx, row);
+    // The agent tells the person what came of the job, so the report itself is quiet; when nobody could be woken the
+    // person still hears of the report.
+    if (resultMessageId && !dispatchId)
+      noticeResult(ctx, resultMessageId, input.result?.jobResult.endedAt, input.update.title);
     await tx
       .update(t3Watches)
       .set({

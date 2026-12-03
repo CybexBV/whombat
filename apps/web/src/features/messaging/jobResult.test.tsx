@@ -1,12 +1,13 @@
 /**
- * A job's result as a message (job-result mockup): T3 Code's report laid out from its parts, the points left for the
- * person answered together, the state while T3 Code works on them, the folded technical detail; and in the fixture
- * world's Chat thread, under T3 Code's name, beside ordinary messages.
+ * A job's result as a message (job-result mockup): folded to its facts and “Show report” until opened, then T3 Code's
+ * report laid out from its parts, the points left for the person answered together, the state while T3 Code works on
+ * them, the folded technical detail; and in the fixture world's Chat thread, under T3 Code's name, beside ordinary
+ * messages.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { JOB_RESULT_WORDS } from '@whombat/client';
+import { isReplyOpen, JOB_RESULT_WORDS, setReplyOpen } from '@whombat/client';
 import type { JobResult, Message } from '@whombat/core';
 import { JOB_RESULT_REPORT, jobResultFixture } from '@whombat/fixtures';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,11 +52,102 @@ function show(message: Pick<Message, 'id' | 'text' | 'jobResult' | 'deletedAt'>)
   );
 }
 
+/** The report opened, as after “Show report”: what most of these tests look at. */
+function showOpen(message: Pick<Message, 'id' | 'text' | 'jobResult' | 'deletedAt'>) {
+  setReplyOpen(message.id, true);
+  return show(message);
+}
+
 const L = JOB_RESULT_WORDS.left;
+const R = JOB_RESULT_WORDS.report;
+
+describe('the report folded', () => {
+  it('shows only the facts and Show report until it is opened', async () => {
+    const user = userEvent.setup();
+    const m = resultMessage();
+    const { container } = show(m);
+    expect(container.querySelector('[data-job-result]')?.hasAttribute('data-folded')).toBe(true);
+    expect(screen.getByText(JOB_RESULT_WORDS.facts.testsPassed)).toBeTruthy();
+    expect(screen.getByRole('link', { name: JOB_RESULT_WORDS.facts.open })).toBeTruthy();
+    // None of the report's parts, its points or its technical detail.
+    expect(screen.queryByText(/The cleanup is done/)).toBeNull();
+    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.queryByRole('button', { name: L.reply })).toBeNull();
+    expect(screen.queryByRole('button', { name: JOB_RESULT_WORDS.facts.detail })).toBeNull();
+
+    const toggle = screen.getByRole('button', { name: R.show });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    const region = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
+    expect(region).toBeTruthy();
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.textContent).toContain(R.hide);
+    expect(within(region as HTMLElement).getByText(/The cleanup is done/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Left for you/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: JOB_RESULT_WORDS.facts.detail })).toBeTruthy();
+    // Opened stays opened for the session, wherever the message shows.
+    expect(isReplyOpen(m.id)).toBe(true);
+    await user.click(toggle);
+    expect(isReplyOpen(m.id)).toBe(false);
+    expect(screen.queryByText(/The cleanup is done/)).toBeNull();
+  });
+
+  it('opens where the message shows again once opened anywhere', () => {
+    const m = resultMessage();
+    show(m);
+    setReplyOpen(m.id, true);
+    show(m);
+    expect(screen.getAllByRole('button', { name: R.hide })).toHaveLength(2);
+  });
+
+  it('keeps Show report when there are no facts to show', () => {
+    show(
+      resultMessage({
+        outcome: 'completed',
+        tests: null,
+        changes: null,
+        pullRequest: null,
+        durationMs: null,
+        program: null,
+        url: null,
+      }),
+    );
+    expect(document.querySelector('[data-job-facts]')).toBeNull();
+    expect(screen.getByRole('button', { name: R.show })).toBeTruthy();
+  });
+
+  it('stays open while T3 Code works on the answers', () => {
+    show(
+      resultMessage({
+        sends: [
+          {
+            at: new Date().toISOString(),
+            answers: [{ point: 1, title: 'Keep it?', choice: 'Remove', words: null }],
+            doneAt: null,
+            outcome: null,
+          },
+        ],
+      }),
+    );
+    expect(screen.getByText(/The cleanup is done/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: R.show })).toBeNull();
+  });
+
+  it('shows a report that is only a short outcome as it is', () => {
+    show({
+      id: `msg_short-${Math.random()}`,
+      text: 'T3 Code ran into a problem before it wrote a report.',
+      jobResult: jobResultFixture(ENDED, { outcome: 'failed' }),
+      deletedAt: null,
+    });
+    expect(screen.getByText(/before it wrote a report/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: R.show })).toBeNull();
+  });
+});
 
 describe('a job’s result', () => {
   it('lays out the report’s parts', () => {
-    show(resultMessage());
+    showOpen(resultMessage());
     expect(screen.getByText(/The cleanup is done/)).toBeTruthy();
     // Each part is a heading.
     for (const title of ['What changed', 'What I decided', 'What the council decided', 'Left for you'])
@@ -74,7 +166,7 @@ describe('a job’s result', () => {
     const user = userEvent.setup();
     const m = resultMessage();
     send.mockResolvedValue({ status: 'ok', data: { message: m }, httpStatus: 200 });
-    show(m);
+    showOpen(m);
     const bar = screen.getByRole('button', { name: L.send(0) });
     expect((bar as HTMLButtonElement).disabled).toBe(true);
     const first = screen.getByRole('group', { name: /moving boxes/ });
@@ -106,7 +198,7 @@ describe('a job’s result', () => {
 
   it('counts words as a point’s answer', async () => {
     const user = userEvent.setup();
-    show(resultMessage());
+    showOpen(resultMessage());
     const third = screen.getByRole('group', { name: /old desktops/ });
     await user.click(within(third).getByRole('button', { name: L.reply }));
     await user.type(
@@ -119,7 +211,7 @@ describe('a job’s result', () => {
   it('keeps the marks when a send fails', async () => {
     const user = userEvent.setup();
     send.mockRejectedValueOnce(new Error('offline'));
-    show(resultMessage());
+    showOpen(resultMessage());
     const first = screen.getByRole('group', { name: /moving boxes/ });
     await user.click(within(first).getByRole('button', { name: 'Keep' }));
     await user.click(screen.getByRole('button', { name: 'Send 1 answer' }));
@@ -128,7 +220,7 @@ describe('a job’s result', () => {
   });
 
   it('says what was chosen while T3 Code is on it, and takes no more answers', () => {
-    show(
+    showOpen(
       resultMessage({
         sends: [
           {
@@ -159,7 +251,7 @@ describe('a job’s result', () => {
 
   it('keeps the technical detail folded until it is opened', async () => {
     const user = userEvent.setup();
-    show(resultMessage());
+    showOpen(resultMessage());
     const toggle = screen.getByRole('button', { name: JOB_RESULT_WORDS.facts.detail });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByText(/database regressions/)).toBeNull();

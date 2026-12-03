@@ -4,6 +4,7 @@ import {
   JOB_RESULT_WORDS,
   jobAnswersOf,
   jobReport,
+  jobReportFolds,
   jobResultFacts,
   jobResultView,
   jobSendBar,
@@ -199,6 +200,40 @@ describe('jobResultView', () => {
     expect(done?.pending).toBeNull();
     expect(done?.done?.outcome).toBe('completed');
     expect(done?.open).toBe(3);
+  });
+});
+
+describe('jobReportFolds', () => {
+  const view = (text: string, over: Partial<JobResult> = {}) =>
+    jobResultView({ text, jobResult: result(over) }) as NonNullable<ReturnType<typeof jobResultView>>;
+
+  it('folds a report with parts, and one long enough to read', () => {
+    expect(jobReportFolds(view(REPORT))).toBe(true);
+    expect(jobReportFolds(view('Done.\n\n## Technical detail\n- passed'))).toBe(true);
+    expect(jobReportFolds(view('First paragraph.\n\nSecond paragraph.'))).toBe(true);
+    expect(jobReportFolds(view('Done.', { cut: true }))).toBe(true);
+  });
+
+  it('shows a short outcome as it is', () => {
+    expect(jobReportFolds(view('T3 Code ran into a problem before it wrote a report.'))).toBe(false);
+    expect(jobReportFolds(view(''))).toBe(false);
+  });
+
+  it('stays open while T3 Code works on the person’s answers', () => {
+    const sends = [
+      {
+        at: '2026-11-16T22:40:00.000Z',
+        answers: [{ point: 1, title: 'Keep?', choice: 'Remove', words: null }],
+        doneAt: null,
+        outcome: null,
+      },
+    ];
+    expect(jobReportFolds(view(REPORT, { sends }))).toBe(false);
+  });
+
+  it('has its button’s words', () => {
+    expect(JOB_RESULT_WORDS.report.show).toBeTruthy();
+    expect(JOB_RESULT_WORDS.report.hide).not.toBe(JOB_RESULT_WORDS.report.show);
   });
 });
 
