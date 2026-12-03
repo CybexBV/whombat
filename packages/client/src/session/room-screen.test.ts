@@ -155,9 +155,14 @@ describe('RoomScreenController & room-screen sessionOps', () => {
 
     // 1. Live `house.update` merges updated blind state without triggering a reload.
     const loadsBefore = h.invocations.filter((i) => i.op === 'screen.house.state').length;
-    const updatedBlind = structuredClone(FIXTURE_ROOM_SCREEN_STATE.devices[2]!);
-    updatedBlind.capabilities[0]!.state.coverState = 'closed';
-    updatedBlind.capabilities[0]!.state.position = 0;
+    const fixtureRoom = FIXTURE_ROOM_SCREEN_STATE.room;
+    const blindSource = FIXTURE_ROOM_SCREEN_STATE.devices[2];
+    if (!fixtureRoom || !blindSource) throw new Error('fixture missing room or blind');
+    const updatedBlind = structuredClone(blindSource);
+    const updatedBlindCap = updatedBlind.capabilities[0];
+    if (!updatedBlindCap) throw new Error('fixture missing blind cap');
+    updatedBlindCap.state.coverState = 'closed';
+    updatedBlindCap.state.position = 0;
 
     h.emitEvent({
       topic: `house:${FIXTURE_ROOM_SCREEN_STATE.burrowId}`,
@@ -171,7 +176,7 @@ describe('RoomScreenController & room-screen sessionOps', () => {
         revision: FIXTURE_ROOM_SCREEN_STATE.revision,
         liveVersion: FIXTURE_ROOM_SCREEN_STATE.liveVersion + 1,
         watchedRoom: {
-          room: FIXTURE_ROOM_SCREEN_STATE.room!,
+          room: fixtureRoom,
           devices: [updatedBlind],
         },
       },
@@ -262,12 +267,13 @@ describe('RoomScreenController & room-screen sessionOps', () => {
         throw new Error(`unexpected ${op}`);
       },
       async (ref) => {
+        const cam = FIXTURE_ROOM_SCREEN_STATE.camera;
         expect(ref).toEqual({
           kind: 'export',
           op: 'screen.house.image',
           input: {
-            deviceId: FIXTURE_ROOM_SCREEN_STATE.camera!.deviceId,
-            ref: FIXTURE_ROOM_SCREEN_STATE.camera!.imageRef,
+            deviceId: cam?.deviceId,
+            ref: cam?.imageRef,
           },
         });
         return {

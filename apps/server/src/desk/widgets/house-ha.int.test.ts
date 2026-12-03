@@ -17,6 +17,7 @@ import { catalogConnections, houseActions } from '../../db/schema/index';
 import type { RawHaArea, RawHaDevice, RawHaEntity, RawHaExtendedEntity } from '../../house/ha-mapper';
 import { bindHouseService, closeHouseService } from '../../house/index';
 import { HouseService, houseServiceFor, setHouseServiceForTest } from '../../house/service';
+import { loadPrincipalRow } from '../../read/principals';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { insertConnection } from '../../test/connections';
 import { useManagedRuntime } from '../../test/managed';
@@ -24,8 +25,8 @@ import { runThingAction } from '../../things/actions';
 import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../../things/kinds/ha-live';
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../../things/kinds/ha-socket';
 import { decorateHaThingPageFromHouse, tryHaControlViaHouse } from './house-ha';
-import { createThingWidgets } from './things';
 import { as, NOW, pageOf, TZ } from './thing-testing';
+import { createThingWidgets } from './things';
 import type { WidgetCtx } from './types';
 
 const m = useManagedRuntime({ seed: true, env: { WHOMBAT_OUTBOUND_ALLOW_PRIVATE: 'true' } });
@@ -49,9 +50,30 @@ async function startMockHa(): Promise<MockHa> {
     { id: 'dev_ktemp', name: 'Kitchen temp', area_id: 'kitchen' },
   ];
   const entities: RawHaEntity[] = [
-    { id: 'ent_klight', entity_id: 'light.kitchen_ceiling', device_id: 'dev_klight', area_id: null, name: 'Ceiling', platform: 'hue' },
-    { id: 'ent_klock', entity_id: 'lock.back_door', device_id: 'dev_klock', area_id: null, name: 'Back door', platform: 'zwave' },
-    { id: 'ent_ktemp', entity_id: 'sensor.kitchen_temperature', device_id: 'dev_ktemp', area_id: null, name: 'Temperature', platform: 'zigbee' },
+    {
+      id: 'ent_klight',
+      entity_id: 'light.kitchen_ceiling',
+      device_id: 'dev_klight',
+      area_id: null,
+      name: 'Ceiling',
+      platform: 'hue',
+    },
+    {
+      id: 'ent_klock',
+      entity_id: 'lock.back_door',
+      device_id: 'dev_klock',
+      area_id: null,
+      name: 'Back door',
+      platform: 'zwave',
+    },
+    {
+      id: 'ent_ktemp',
+      entity_id: 'sensor.kitchen_temperature',
+      device_id: 'dev_ktemp',
+      area_id: null,
+      name: 'Temperature',
+      platform: 'zigbee',
+    },
   ];
   const extended: Record<string, RawHaExtendedEntity> = {
     'sensor.kitchen_temperature': {
@@ -64,7 +86,14 @@ async function startMockHa(): Promise<MockHa> {
   const states = new Map<string, { s: string; a: Record<string, unknown>; lc: number }>([
     ['light.kitchen_ceiling', { s: 'off', a: { friendly_name: 'Kitchen ceiling' }, lc: 1_700_000_000 }],
     ['lock.back_door', { s: 'locked', a: { friendly_name: 'Back door lock' }, lc: 1_700_000_000 }],
-    ['sensor.kitchen_temperature', { s: '22.5', a: { friendly_name: 'Kitchen temp', device_class: 'temperature', unit_of_measurement: '°C' }, lc: 1_700_000_000 }],
+    [
+      'sensor.kitchen_temperature',
+      {
+        s: '22.5',
+        a: { friendly_name: 'Kitchen temp', device_class: 'temperature', unit_of_measurement: '°C' },
+        lc: 1_700_000_000,
+      },
+    ],
   ]);
 
   const server = createServer((_req, res) => {
@@ -229,7 +258,7 @@ let haConnId: string;
 
 beforeAll(async () => {
   ha = await startMockHa();
-  const wsUrl = ha.url.replace(/^http/, 'ws') + '/api/websocket';
+  const wsUrl = `${ha.url.replace(/^http/, 'ws')}/api/websocket`;
   const pool = new HaLivePool(
     m.t.services,
     async (_services, _row, deadlineMs, options?: OpenHomeAssistantOptions) => {
@@ -252,7 +281,6 @@ beforeAll(async () => {
     catalogId: 'homeassistant',
     label: 'Home Assistant',
     handle: 'homeassistant',
-    access: 'manage',
     fields: { url: ha.url },
     secret: 'test-token',
   });
@@ -294,7 +322,12 @@ function rawHaPage(): ThingPage {
                   icon: 'light',
                   on: false,
                   state: 'Off',
-                  toggle: { action: 'ha-switch', target: 'light.kitchen_ceiling', label: 'Turn on', allowed: true },
+                  toggle: {
+                    action: 'ha-switch',
+                    target: 'light.kitchen_ceiling',
+                    label: 'Turn on',
+                    allowed: true,
+                  },
                 },
               ],
             },
@@ -306,23 +339,38 @@ function rawHaPage(): ThingPage {
   );
 }
 
+function ok<T>(res: unknown): T {
+  const r = res as { t?: string; output?: unknown };
+  expect(r.t, JSON.stringify(res)).toBe('result');
+  return r.output as T;
+}
+
 describe('Home Assistant desk widgets & controls via House (integration)', () => {
   it('leaves non-House HA untouched, then switches desk widgets and control actions to House when enabled', async () => {
     const ownerIdentity = await m.enroll(IDS.mara);
     const owner = await m.client(ownerIdentity);
     try {
       const thing = thingId('connection', haConnId);
+      const principalRow = await loadPrincipalRow(m.t.services.db, IDS.mara);
+      if (!principalRow) throw new Error('expected mara principal');
       const viewer = {
         burrowId: TEST_BURROW_ID,
-        principal: { id: IDS.mara, kind: 'person' as const, name: 'Mara' },
+        accountId: ownerIdentity.accountId,
+        principal: principalRow,
       };
-      const widgetCtx: WidgetCtx = { viewer, now: NOW, timeZone: TZ };
+      const widgetCtx: WidgetCtx = {
+        services: m.t.services,
+        viewer,
+        now: NOW,
+        timeZone: TZ,
+        assistant: 'Dusty',
+      };
 
       const [connRow] = await m.t.services.db
         .select()
         .from(catalogConnections)
         .where(eq(catalogConnections.id, haConnId));
-      expect(connRow).toBeTruthy();
+      if (!connRow) throw new Error('expected connection row');
 
       // 1. Before House is set up: page is NOT overlaid, and tryHaControlViaHouse returns null.
       const untouched = await decorateHaThingPageFromHouse(m.t.services, widgetCtx, thing, rawHaPage());
@@ -333,7 +381,7 @@ describe('Home Assistant desk widgets & controls via House (integration)', () =>
       const noHouse = await tryHaControlViaHouse(
         m.t.services,
         viewer,
-        connRow!,
+        connRow,
         'ha-switch',
         'light.kitchen_ceiling',
         true,
@@ -345,23 +393,20 @@ describe('Home Assistant desk widgets & controls via House (integration)', () =>
         params: B,
         body: { name: 'Our House', connectionIds: [haConnId] },
       });
-      expect(setupRes.t, JSON.stringify(setupRes)).toBe('result');
-      const setup = (setupRes as { output: HouseSetupResponse }).output;
-      const sourceId = setup.sources[0]!.id;
+      const setup = ok<HouseSetupResponse>(setupRes);
+      const sourceId = setup.sources[0]?.id;
+      if (!sourceId) throw new Error('expected HA source');
 
       const svc = houseServiceFor(m.t.services);
       await waitFor(() => svc.ha.rawStateOf(sourceId, 'light.kitchen_ceiling'));
 
       const kitchenRoom = setup.rooms.find((r) => r.name === 'Kitchen');
-      expect(kitchenRoom).toBeTruthy();
+      if (!kitchenRoom) throw new Error('expected Kitchen room');
 
       const devsRes = await owner.request('house.devices', { params: B, query: { limit: 60 } });
-      expect(devsRes.t).toBe('result');
-      const devs = (
-        devsRes as { output: { devices: Array<{ id: string; name: string }> } }
-      ).output.devices;
+      const devs = ok<{ devices: Array<{ id: string; name: string }> }>(devsRes).devices;
       const kitchenLight = devs.find((d) => d.name === 'Kitchen ceiling');
-      expect(kitchenLight).toBeTruthy();
+      if (!kitchenLight) throw new Error('expected Kitchen ceiling light');
 
       const renameRoomRes = await owner.request('house.rooms.set', {
         params: B,
@@ -375,7 +420,7 @@ describe('Home Assistant desk widgets & controls via House (integration)', () =>
           })),
           rooms: setup.rooms.map((r) => ({
             id: r.id,
-            name: r.id === kitchenRoom!.id ? 'Chef Kitchen' : r.name,
+            name: r.id === kitchenRoom.id ? 'Chef Kitchen' : r.name,
             groupId: r.groupId,
             icon: r.icon,
             position: r.position,
@@ -387,7 +432,7 @@ describe('Home Assistant desk widgets & controls via House (integration)', () =>
 
       const renameDevRes = await owner.request('house.devices.set', {
         params: B,
-        body: { deviceId: kitchenLight!.id, name: 'Overhead Bar' },
+        body: { deviceId: kitchenLight.id, name: 'Overhead Bar' },
       });
       expect(renameDevRes.t, JSON.stringify(renameDevRes)).toBe('result');
 
@@ -406,12 +451,15 @@ describe('Home Assistant desk widgets & controls via House (integration)', () =>
         { id: 'w_ctrl', type: 'panel', ref: thing, opts: { panel: 'controls' } },
         { id: 'w_rooms', type: 'panel', ref: thing, opts: { panel: 'rooms' } },
       ]);
-      const ctrlView = as(resolved.get('w_ctrl')!, 'list');
+      const ctrlResolved = resolved.get('w_ctrl');
+      const roomsResolved = resolved.get('w_rooms');
+      if (!ctrlResolved || !roomsResolved) throw new Error('expected resolved widgets');
+      const ctrlView = as(ctrlResolved, 'list');
       expect(ctrlView.rows.find((r) => r.title === 'Overhead Bar')).toMatchObject({
         state: 'on',
         detail: 'On · 50 %',
       });
-      const roomsView = as(resolved.get('w_rooms')!, 'list');
+      const roomsView = as(roomsResolved, 'list');
       expect(roomsView.rows).toContainEqual(
         expect.objectContaining({ title: 'Chef Kitchen', meta: '22.5 °C' }),
       );
@@ -475,7 +523,7 @@ describe('Home Assistant desk widgets & controls via House (integration)', () =>
         groups: [{ title: 'Raw HA Area' }],
       });
       expect(
-        await tryHaControlViaHouse(m.t.services, viewer, connRow!, 'ha-switch', 'light.kitchen_ceiling', true),
+        await tryHaControlViaHouse(m.t.services, viewer, connRow, 'ha-switch', 'light.kitchen_ceiling', true),
       ).toBeNull();
     } finally {
       await owner.close();

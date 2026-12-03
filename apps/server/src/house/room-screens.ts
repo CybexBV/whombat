@@ -72,7 +72,6 @@ import { insertSystemPrincipal } from '../domain/members';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, forbidden, notFound } from '../lib/errors';
-import { loadPrincipalRow } from '../read/principals';
 import type { SessionOpContext } from '../managed/dispatcher';
 import { screenDeviceLine } from '../managed/display';
 import {
@@ -82,6 +81,7 @@ import {
   requireEnrolled,
   revokeEndpointIn,
 } from '../managed/trust';
+import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { imageRef, pictureFor, readImageRef } from '../things/images';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
@@ -198,7 +198,7 @@ async function resolveValidCamera(db: Db | Tx, houseId: string, deviceId: string
     .select()
     .from(houseSources)
     .where(and(eq(houseSources.id, dev.sourceId), eq(houseSources.enabled, true)));
-  if (!src || src.engine !== 'homeassistant' || !src.connectionId) {
+  if (src?.engine !== 'homeassistant' || !src.connectionId) {
     throw taggedHouseError('bad_request', 'camera_invalid', 'That camera’s source is not enabled.');
   }
   return {
@@ -772,7 +772,11 @@ export const houseRoomScreenAct = defineCommand({
   schema: ScreenHouseActCommandSchema,
   async apply(tx, ctx, input): Promise<HouseRoomScreenActResult> {
     const actorPrincipal = await loadPrincipalRow(tx, ctx.actor.id);
-    if (!actorPrincipal || actorPrincipal.kind !== 'system' || actorPrincipal.system !== 'room_screen' || actorPrincipal.revokedAt) {
+    if (
+      actorPrincipal?.kind !== 'system' ||
+      actorPrincipal.system !== 'room_screen' ||
+      actorPrincipal.revokedAt
+    ) {
       throw forbidden('Only a room screen principal may run screen.house.act.');
     }
     const [screenRow] = await tx
@@ -848,7 +852,11 @@ export const houseRoomScreenAct = defineCommand({
     const baseRequestId = scope?.requestId ?? null;
     const actionPlans = validatedSteps.map((step, idx) => ({
       actionId: newId('houseAction'),
-      requestId: baseRequestId ? (validatedSteps.length === 1 ? baseRequestId : `${baseRequestId}:${idx}`) : null,
+      requestId: baseRequestId
+        ? validatedSteps.length === 1
+          ? baseRequestId
+          : `${baseRequestId}:${idx}`
+        : null,
       step,
     }));
 
@@ -1050,11 +1058,7 @@ export const houseRoomScreenAct = defineCommand({
   },
 });
 
-export const HOUSE_ROOM_SCREEN_COMMANDS = [
-  houseRoomScreenUpdate,
-  houseRoomScreenRemove,
-  houseRoomScreenAct,
-];
+export const HOUSE_ROOM_SCREEN_COMMANDS = [houseRoomScreenUpdate, houseRoomScreenRemove, houseRoomScreenAct];
 
 /* Session handlers ----------------------------------------------------------------------------------------------- */
 
@@ -1078,10 +1082,7 @@ async function listRoomScreens(c: SessionOpContext): Promise<HouseRoomScreensLis
   };
 }
 
-async function addRoomScreen(
-  c: SessionOpContext,
-  input: HouseRoomScreensAddInput,
-): Promise<HouseRoomScreen> {
+async function addRoomScreen(c: SessionOpContext, input: HouseRoomScreensAddInput): Promise<HouseRoomScreen> {
   const { account, endpoint } = requireEnrolled(c.principal);
   const services = c.services;
   const display = c.trust.display;
@@ -1113,7 +1114,11 @@ async function addRoomScreen(
     .from(houseRoomScreens)
     .where(eq(houseRoomScreens.houseId, house.id));
   if ((existingCount?.n ?? 0) >= HOUSE_ROOM_SCREENS_MAX) {
-    throw taggedHouseError('conflict', 'room_screens_full', 'This house already has the maximum number of room screens.');
+    throw taggedHouseError(
+      'conflict',
+      'room_screens_full',
+      'This house already has the maximum number of room screens.',
+    );
   }
 
   const taken = display.take(input.code, t);
@@ -1272,7 +1277,11 @@ async function buildCameraForState(
   if (!camCap?.source.entityId) return { camera: null, cameraSourceId: null };
 
   const [src] = await services.db
-    .select({ connectionId: houseSources.connectionId, engine: houseSources.engine, enabled: houseSources.enabled })
+    .select({
+      connectionId: houseSources.connectionId,
+      engine: houseSources.engine,
+      enabled: houseSources.enabled,
+    })
     .from(houseSources)
     .where(eq(houseSources.id, dev.source.sourceId));
   if (!src?.enabled || src.engine !== 'homeassistant' || !src.connectionId) {
@@ -1344,7 +1353,7 @@ async function roomScreenImage(
   if (!camera) throw notFound('Picture');
 
   const payload = readImageRef(c.services.custody, input.ref, c.services.clock());
-  if (!payload || payload.s !== 'c' || payload.c !== camera.connectionId || payload.p !== camera.path) {
+  if (payload?.s !== 'c' || payload.c !== camera.connectionId || payload.p !== camera.path) {
     throw notFound('Picture');
   }
 
@@ -1352,7 +1361,7 @@ async function roomScreenImage(
     .select()
     .from(catalogConnections)
     .where(eq(catalogConnections.id, camera.connectionId));
-  if (!conn || conn.status !== 'active') throw notFound('Picture');
+  if (conn?.status !== 'active') throw notFound('Picture');
 
   const picture = await pictureFor(c.services, conn, payload).catch(() => null);
   if (!picture || !PICTURE_TYPES.has(picture.contentType)) throw notFound('Picture');

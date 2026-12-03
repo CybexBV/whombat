@@ -36,7 +36,7 @@ import {
   type MemberRole,
   memberAccountEmail,
 } from '@whombat/core/domain';
-import { and, asc, count, eq, gt, inArray, isNotNull, isNull, max, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, max, notInArray, sql } from 'drizzle-orm';
 import { approvalChanged } from '../agent-commands/waiters';
 import { publishApproval, syncPlanSteps } from '../approvals/engine';
 import { channelAudience } from '../channels/access';

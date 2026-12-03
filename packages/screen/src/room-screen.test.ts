@@ -9,13 +9,17 @@ import {
 describe('room-screen reducer and widgets', () => {
   it('merges live watched-room device, room summary, weather, and outage updates cleanly', () => {
     const initial = FIXTURE_ROOM_SCREEN_STATE;
+    const room = initial.room;
+    const blindDev = initial.devices[2];
+    const blindCap = blindDev?.capabilities[0];
+    if (!room || !blindDev || !blindCap) throw new Error('fixture missing room or blind');
     const updatedBlind = {
-      ...initial.devices[2]!,
+      ...blindDev,
       capabilities: [
         {
-          ...initial.devices[2]!.capabilities[0]!,
+          ...blindCap,
           state: {
-            ...initial.devices[2]!.capabilities[0]!.state,
+            ...blindCap.state,
             coverState: 'closed' as const,
             position: 0,
           },
@@ -33,7 +37,7 @@ describe('room-screen reducer and widgets', () => {
         outsideWeather: { temp: 12, unit: 'C', condition: 'rainy', source: 'homeassistant' },
       },
       watchedRoom: {
-        room: { ...initial.room!, temperature: 20.8, lightsOn: 2 },
+        room: { ...room, temperature: 20.8, lightsOn: 2 },
         devices: [updatedBlind],
         sourcesNotAnswering: [],
       },
@@ -104,6 +108,10 @@ describe('room-screen reducer and widgets', () => {
       }).needsReload,
     ).toBe(true);
 
+    const room = initial.room;
+    const firstDev = initial.devices[0];
+    if (!room || !firstDev) throw new Error('fixture missing room or device');
+
     expect(
       applyRoomScreenLiveUpdate(initial, {
         houseId: initial.houseId,
@@ -112,8 +120,8 @@ describe('room-screen reducer and widgets', () => {
         revision: initial.revision,
         liveVersion: initial.liveVersion + 1,
         watchedRoom: {
-          room: initial.room!,
-          devices: [{ ...initial.devices[0]!, id: 'hdv_brand_new' }],
+          room,
+          devices: [{ ...firstDev, id: 'hdv_brand_new' }],
         },
       }).needsReload,
     ).toBe(true);

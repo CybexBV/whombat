@@ -274,11 +274,16 @@ function buildSnapshot(scenes: HouseScene[] = []): HouseSnapshot {
     timeZone: 'Europe/Amsterdam',
     climateLimits: null,
     insideSensorIds: [],
-    groups: [
-      { id: 'hgp_down', name: 'Downstairs', kind: 'rooms', position: 0, externalFloorId: null },
-    ],
+    groups: [{ id: 'hgp_down', name: 'Downstairs', kind: 'rooms', position: 0, externalFloorId: null }],
     rooms: [
-      { id: 'hrm_kitchen', groupId: 'hgp_down', name: 'Kitchen', icon: null, position: 0, externalAreaId: null },
+      {
+        id: 'hrm_kitchen',
+        groupId: 'hgp_down',
+        name: 'Kitchen',
+        icon: null,
+        position: 0,
+        externalAreaId: null,
+      },
       { id: 'hrm_hall', groupId: 'hgp_down', name: 'Hallway', icon: null, position: 1, externalAreaId: null },
     ],
     devices: [
@@ -384,7 +389,11 @@ describe('room screen safety and projection', () => {
       actedWith: 'use',
       actions: [
         { deviceId: 'hdv_klight', capabilityId: 'hcp_klight', action: { kind: 'turn_on', brightness: 35 } },
-        { deviceId: 'hdv_kblind', capabilityId: 'hcp_kblind', action: { kind: 'set_cover', command: 'close' } },
+        {
+          deviceId: 'hdv_kblind',
+          capabilityId: 'hcp_kblind',
+          action: { kind: 'set_cover', command: 'close' },
+        },
       ],
     };
     const opaqueScene: HouseScene = {

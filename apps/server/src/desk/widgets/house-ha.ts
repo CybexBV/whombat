@@ -145,7 +145,7 @@ const reading1 = (v: number) => v.toFixed(1).replace('-', '−');
 const unitLabel = (u: HouseTempUnit) => (u === 'F' ? '°F' : '°C');
 
 function controlBtn(
-  row: Pick<CatalogConnectionRow, 'access' | 'label' | 'fields'> | null,
+  row: Pick<CatalogConnectionRow, 'catalogId' | 'access' | 'label' | 'fields'> | null,
   readOnly: boolean,
   spec: Omit<ThingPageButton, 'allowed' | 'reason'>,
 ): ThingPageButton {
@@ -207,7 +207,7 @@ function isPrivateCapabilityControl(cap: HouseCapability): boolean {
 export interface HouseHaPanelContext {
   now: Date;
   timeZone: string;
-  connectionRow: Pick<CatalogConnectionRow, 'id' | 'access' | 'label' | 'fields'> | null;
+  connectionRow: Pick<CatalogConnectionRow, 'id' | 'catalogId' | 'access' | 'label' | 'fields'> | null;
   cameraImage?: (entityId: string, alt: string) => ThingImage | undefined;
 }
 
@@ -431,8 +431,7 @@ function buildControlFromCapability(
     const min = Math.round(minRaw * 10) / 10;
     const max = Math.max(min, Math.round(maxRaw * 10) / 10);
     const step = cap.meta.step && cap.meta.step > 0 ? cap.meta.step : houseUnit === 'F' ? 1 : 0.5;
-    const clamped =
-      target !== null ? Math.min(max, Math.max(min, Math.round(target * 10) / 10)) : null;
+    const clamped = target !== null ? Math.min(max, Math.max(min, Math.round(target * 10) / 10)) : null;
     return {
       ...base,
       on: cap.state.hvacMode !== 'off' && cap.state.hvacMode !== null && cap.state.hvacMode !== undefined,
@@ -608,7 +607,12 @@ export function buildHouseHaControlsPanel(
         if (addedIds.has(item.id) || hiddenOrTechnicalEntityIds.has(item.id)) continue;
         const houseSensor = sensorCapsByEntity.get(item.id);
         if (houseSensor) {
-          const rebuilt = buildSensorControlFromHouse(houseSensor.dev, houseSensor.cap, houseUnit, sourceDown);
+          const rebuilt = buildSensorControlFromHouse(
+            houseSensor.dev,
+            houseSensor.cap,
+            houseUnit,
+            sourceDown,
+          );
           if (!rebuilt) continue;
           const roomInfo = houseSensor.dev.roomId ? roomOrder.get(houseSensor.dev.roomId) : undefined;
           pushToGroup(
@@ -680,10 +684,9 @@ export function buildHouseHaHomeNowPanel(
         });
       } else if (cap.meta.isContact || (cap.kind === 'cover' && cap.meta.doorKind === 'cover')) {
         doorsCount += 1;
-        const isOpen =
-          cap.meta.isContact
-            ? cap.state.contactOpen === true
-            : cap.state.coverState === 'open' || cap.state.coverState === 'opening';
+        const isOpen = cap.meta.isContact
+          ? cap.state.contactOpen === true
+          : cap.state.coverState === 'open' || cap.state.coverState === 'opening';
         if (isOpen) {
           openDoors.push({
             id: cap.source.entityId ?? cap.id,
@@ -741,9 +744,7 @@ export function buildHouseHaHomeNowPanel(
     warn.push(`${openDoors.length} doors and windows open`);
   }
   if (unlockedLocks.length === 1 && unlockedLocks[0]) {
-    warn.push(
-      `${unlockedLocks[0].name} ${unlockedLocks[0].state === 'jammed' ? 'stuck' : 'unlocked'}`,
-    );
+    warn.push(`${unlockedLocks[0].name} ${unlockedLocks[0].state === 'jammed' ? 'stuck' : 'unlocked'}`);
   } else if (unlockedLocks.length > 1) {
     warn.push(`${unlockedLocks.length} locks unlocked`);
   }
@@ -781,7 +782,13 @@ export function buildHouseHaRoomsPanel(snapshot: HouseSnapshot, sourceId: string
   const byRoom = new Map<string, { temps: number[]; hums: number[] }>();
 
   for (const dev of snapshot.devices) {
-    if (dev.source.sourceId !== sourceId || dev.placement !== 'room' || !dev.roomId || dev.hidden || dev.gone) {
+    if (
+      dev.source.sourceId !== sourceId ||
+      dev.placement !== 'room' ||
+      !dev.roomId ||
+      dev.hidden ||
+      dev.gone
+    ) {
       continue;
     }
     for (const cap of dev.capabilities) {
@@ -967,7 +974,7 @@ export function applyHouseToHaPage(
   const sourceDown = snapshot.sourcesNotAnswering.some((s) => s.sourceId === sourceId);
   return {
     ...page,
-    ...(sourceDown && page.status === 'ok' ? { status: 'degraded' as const } : {}),
+    ...(sourceDown && page.status === 'ok' ? { status: 'warn' as const } : {}),
     refreshS: page.refreshS !== undefined ? Math.min(page.refreshS, 10) : 10,
     tabs,
   };
@@ -1003,6 +1010,7 @@ export async function decorateHaThingPageFromHouse(
   const [connRow] = await services.db
     .select({
       id: catalogConnections.id,
+      catalogId: catalogConnections.catalogId,
       access: catalogConnections.access,
       label: catalogConnections.label,
       fields: catalogConnections.fields,
@@ -1112,8 +1120,12 @@ export async function tryHaControlViaHouse(
   }
 
   const roomName = dev.roomId
-    ? ((await services.db.select({ name: houseRooms.name }).from(houseRooms).where(eq(houseRooms.id, dev.roomId)))[0]
-        ?.name ?? null)
+    ? ((
+        await services.db
+          .select({ name: houseRooms.name })
+          .from(houseRooms)
+          .where(eq(houseRooms.id, dev.roomId))
+      )[0]?.name ?? null)
     : null;
   const classification = classifyCapability({
     kind: cap.kind,

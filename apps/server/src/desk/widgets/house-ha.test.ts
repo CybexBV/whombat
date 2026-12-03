@@ -6,14 +6,16 @@
  *   everyday lights/blinds stay visible).
  * - Control action mapping separates everyday `house.act` from guarded `house.door`.
  */
-import { type HouseSnapshot, type ThingControl, ThingPage } from '@whombat/core';
+import {
+  type HouseCapability,
+  type HouseDevice,
+  type HouseSnapshot,
+  type ThingControl,
+  ThingPage,
+} from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../connections/types';
-import {
-  applyHouseToHaPage,
-  buildHouseHaControlsPanel,
-  mapHaControlButtonToHouseAction,
-} from './house-ha';
+import { applyHouseToHaPage, buildHouseHaControlsPanel, mapHaControlButtonToHouseAction } from './house-ha';
 import { as, groupOn, NOW, pageOf, panelOn, pictureRef, TZ } from './thing-testing';
 
 const SOURCE_ID = 'hsrc_ha_main';
@@ -25,370 +27,279 @@ const HA_ROW = {
   fields: {},
 } as unknown as CatalogConnectionRow;
 
+function makeMapping(externalId: string, entityId: string | null) {
+  return {
+    engine: 'homeassistant' as const,
+    sourceId: SOURCE_ID,
+    externalId,
+    deviceExternalId: null,
+    entityId,
+    unregistered: false,
+    ambiguous: false,
+    temperatureUnit: 'C' as const,
+  };
+}
+
+function makeCap(params: {
+  id: string;
+  deviceId: string;
+  kind: HouseCapability['kind'];
+  name: string;
+  entityId: string;
+  readOnly?: boolean;
+  seenWith?: HouseCapability['seenWith'];
+  actedWith?: HouseCapability['actedWith'];
+  meta?: Partial<HouseCapability['meta']>;
+  state?: Partial<HouseCapability['state']>;
+}): HouseCapability {
+  return {
+    id: params.id,
+    deviceId: params.deviceId,
+    kind: params.kind,
+    name: params.name,
+    available: true,
+    readOnly: params.readOnly ?? false,
+    seenWith: params.seenWith ?? 'see',
+    actedWith: params.actedWith ?? 'use',
+    meta: {
+      deviceClass: null,
+      unit: null,
+      min: null,
+      max: null,
+      step: null,
+      ...params.meta,
+    },
+    source: makeMapping(`ext_${params.id}`, params.entityId),
+    state: {
+      available: true,
+      stale: false,
+      lastChanged: NOW.toISOString(),
+      ...params.state,
+    },
+  };
+}
+
+function makeDev(params: {
+  id: string;
+  name: string;
+  roomId: string | null;
+  position: number;
+  placement?: HouseDevice['placement'];
+  deviceClass?: HouseDevice['deviceClass'];
+  hidden?: boolean;
+  capabilities: HouseCapability[];
+}): HouseDevice {
+  return {
+    id: params.id,
+    placement: params.placement ?? 'room',
+    roomId: params.roomId,
+    position: params.position,
+    name: params.name,
+    deviceClass: params.deviceClass ?? 'everyday',
+    ownerSetClass: false,
+    hidden: params.hidden ?? false,
+    available: true,
+    stale: false,
+    ambiguous: false,
+    missingSince: null,
+    gone: false,
+    climateLimits: null,
+    source: makeMapping(`dev_${params.id}`, null),
+    capabilities: params.capabilities,
+  };
+}
+
 function makeSnapshot(overrides: Partial<HouseSnapshot> = {}): HouseSnapshot {
   return {
-    id: 'house_01',
+    houseId: 'hse_01',
     name: 'Our House',
     temperatureUnit: 'C',
     revision: 3,
     liveVersion: 12,
     serverStartId: 'srv_01',
+    climateLimits: null,
+    insideSensorIds: [],
+    groups: [{ id: 'hgp_ground', name: 'Ground floor', kind: 'rooms', position: 0, externalFloorId: null }],
+    scenes: [],
+    gridPower: null,
+    needsLookCount: 0,
     sourcesNotAnswering: [],
     outsideWeather: {
       temp: 14.2,
       unit: 'C',
       condition: 'partlycloudy',
-      sourceName: 'Home Assistant',
+      source: 'homeassistant',
     },
     rooms: [
-      { id: 'room_kitchen', name: 'Galley Kitchen', floorId: null, icon: null, position: 0 },
-      { id: 'room_bedroom', name: 'Master Bedroom', floorId: null, icon: null, position: 1 },
-      { id: 'room_garden', name: 'Garden', floorId: null, icon: null, position: 2 },
-    ],
-    floors: [],
-    sources: [
       {
-        id: SOURCE_ID,
-        name: 'Home Assistant',
-        engine: 'homeassistant',
-        connectionId: HA_ROW.id,
-        enabled: true,
-        readOnly: false,
-        answering: true,
-        lastSyncAt: NOW.toISOString(),
-        lastError: null,
-        temperatureUnit: 'C',
-        deviceCount: 8,
+        id: 'hrm_kitchen',
+        groupId: 'hgp_ground',
+        name: 'Galley Kitchen',
+        icon: null,
+        position: 0,
+        externalAreaId: null,
+      },
+      {
+        id: 'hrm_bedroom',
+        groupId: 'hgp_ground',
+        name: 'Master Bedroom',
+        icon: null,
+        position: 1,
+        externalAreaId: null,
+      },
+      {
+        id: 'hrm_garden',
+        groupId: 'hgp_ground',
+        name: 'Garden',
+        icon: null,
+        position: 2,
+        externalAreaId: null,
       },
     ],
     devices: [
-      {
-        id: 'hdev_klight',
+      makeDev({
+        id: 'hdv_klight',
         name: 'Island Pendant',
-        roomId: 'room_kitchen',
-        placement: 'room',
-        deviceClass: 'everyday',
-        ownerSetClass: false,
-        hidden: false,
-        gone: false,
-        available: true,
-        ambiguous: false,
+        roomId: 'hrm_kitchen',
         position: 0,
-        climateLimits: null,
-        source: { sourceId: SOURCE_ID, engine: 'homeassistant', externalId: 'dev_klight' },
         capabilities: [
-          {
-            id: 'hcap_klight',
+          makeCap({
+            id: 'hcp_klight',
+            deviceId: 'hdv_klight',
             kind: 'light',
             name: 'Island Pendant',
-            available: true,
-            ambiguous: false,
-            readOnly: false,
-            actedWith: 'act',
-            modeActedWith: null,
-            meta: {
-              deviceClass: null,
-              haDomain: 'light',
-              unit: null,
-              min: null,
-              max: null,
-              step: null,
-              needsCode: false,
-              needsClass: false,
-              doorKind: null,
-              isContact: false,
-              supportedFeatures: 0,
-              hvacModes: [],
-            },
-            state: { on: true, brightness: 80, lastChanged: NOW.toISOString() },
-            source: { sourceId: SOURCE_ID, engine: 'homeassistant', entityId: 'light.kitchen_pendant', temperatureUnit: 'C' },
-          },
+            entityId: 'light.kitchen_pendant',
+            meta: { haDomain: 'light', doorKind: null },
+            state: { on: true, brightness: 80 },
+          }),
         ],
-      },
-      {
-        id: 'hdev_blight',
+      }),
+      makeDev({
+        id: 'hdv_blight',
         name: 'Reading Lamp',
-        roomId: 'room_bedroom',
-        placement: 'room',
-        deviceClass: 'everyday',
-        ownerSetClass: false,
-        hidden: false,
-        gone: false,
-        available: true,
-        ambiguous: false,
+        roomId: 'hrm_bedroom',
         position: 0,
-        climateLimits: null,
-        source: { sourceId: SOURCE_ID, engine: 'homeassistant', externalId: 'dev_blight' },
         capabilities: [
-          {
-            id: 'hcap_blight',
+          makeCap({
+            id: 'hcp_blight',
+            deviceId: 'hdv_blight',
             kind: 'light',
             name: 'Reading Lamp',
-            available: true,
-            ambiguous: false,
-            readOnly: false,
-            actedWith: 'act',
-            modeActedWith: null,
-            meta: {
-              deviceClass: null,
-              haDomain: 'light',
-              unit: null,
-              min: null,
-              max: null,
-              step: null,
-              needsCode: false,
-              needsClass: false,
-              doorKind: null,
-              isContact: false,
-              supportedFeatures: 0,
-              hvacModes: [],
-            },
-            state: { on: false, lastChanged: NOW.toISOString() },
-            source: { sourceId: SOURCE_ID, engine: 'homeassistant', entityId: 'light.bedroom_lamp', temperatureUnit: 'C' },
-          },
+            entityId: 'light.bedroom_lamp',
+            meta: { haDomain: 'light', doorKind: null },
+            state: { on: false },
+          }),
         ],
-      },
-      {
-        id: 'hdev_hidden',
+      }),
+      makeDev({
+        id: 'hdv_hidden',
         name: 'Hidden Test Plug',
-        roomId: 'room_kitchen',
-        placement: 'room',
-        deviceClass: 'everyday',
-        ownerSetClass: false,
-        hidden: true,
-        gone: false,
-        available: true,
-        ambiguous: false,
+        roomId: 'hrm_kitchen',
         position: 1,
-        climateLimits: null,
-        source: { sourceId: SOURCE_ID, engine: 'homeassistant', externalId: 'dev_hidden' },
+        hidden: true,
         capabilities: [
-          {
-            id: 'hcap_hidden',
+          makeCap({
+            id: 'hcp_hidden',
+            deviceId: 'hdv_hidden',
             kind: 'switch',
             name: 'Hidden Test Plug',
-            available: true,
-            ambiguous: false,
-            readOnly: false,
-            actedWith: 'act',
-            modeActedWith: null,
-            meta: {
-              deviceClass: 'outlet',
-              haDomain: 'switch',
-              unit: null,
-              min: null,
-              max: null,
-              step: null,
-              needsCode: false,
-              needsClass: false,
-              doorKind: null,
-              isContact: false,
-              supportedFeatures: 0,
-              hvacModes: [],
-            },
+            entityId: 'switch.hidden_plug',
+            meta: { deviceClass: 'outlet', haDomain: 'switch', doorKind: null },
             state: { on: true },
-            source: { sourceId: SOURCE_ID, engine: 'homeassistant', entityId: 'switch.hidden_plug', temperatureUnit: 'C' },
-          },
+          }),
         ],
-      },
-      {
-        id: 'hdev_tech',
+      }),
+      makeDev({
+        id: 'hdv_tech',
         name: 'Boiler Relay',
         roomId: null,
-        placement: 'technical',
-        deviceClass: 'technical',
-        ownerSetClass: false,
-        hidden: false,
-        gone: false,
-        available: true,
-        ambiguous: false,
         position: 2,
-        climateLimits: null,
-        source: { sourceId: SOURCE_ID, engine: 'homeassistant', externalId: 'dev_tech' },
+        placement: 'technical',
+        deviceClass: 'owner',
         capabilities: [
-          {
-            id: 'hcap_tech',
+          makeCap({
+            id: 'hcp_tech',
+            deviceId: 'hdv_tech',
             kind: 'switch',
             name: 'Boiler Relay',
-            available: true,
-            ambiguous: false,
-            readOnly: false,
-            actedWith: 'act',
-            modeActedWith: null,
-            meta: {
-              deviceClass: null,
-              haDomain: 'switch',
-              unit: null,
-              min: null,
-              max: null,
-              step: null,
-              needsCode: false,
-              needsClass: false,
-              doorKind: null,
-              isContact: false,
-              supportedFeatures: 0,
-              hvacModes: [],
-            },
+            entityId: 'switch.boiler_relay',
+            meta: { haDomain: 'switch', doorKind: null },
             state: { on: true },
-            source: { sourceId: SOURCE_ID, engine: 'homeassistant', entityId: 'switch.boiler_relay', temperatureUnit: 'C' },
-          },
+          }),
         ],
-      },
-      {
-        id: 'hdev_ktemp',
+      }),
+      makeDev({
+        id: 'hdv_ktemp',
         name: 'Kitchen Climate Sensor',
-        roomId: 'room_kitchen',
-        placement: 'room',
-        deviceClass: 'everyday',
-        ownerSetClass: false,
-        hidden: false,
-        gone: false,
-        available: true,
-        ambiguous: false,
+        roomId: 'hrm_kitchen',
         position: 3,
-        climateLimits: null,
-        source: { sourceId: SOURCE_ID, engine: 'homeassistant', externalId: 'dev_ktemp' },
         capabilities: [
-          {
-            id: 'hcap_ktemp',
+          makeCap({
+            id: 'hcp_ktemp',
+            deviceId: 'hdv_ktemp',
             kind: 'sensor',
             name: 'Temperature',
-            available: true,
-            ambiguous: false,
+            entityId: 'sensor.kitchen_temp',
             readOnly: true,
             actedWith: 'none',
-            modeActedWith: null,
-            meta: {
-              deviceClass: 'temperature',
-              haDomain: 'sensor',
-              unit: '°C',
-              min: null,
-              max: null,
-              step: null,
-              needsCode: false,
-              needsClass: false,
-              doorKind: null,
-              isContact: false,
-              supportedFeatures: 0,
-              hvacModes: [],
-            },
+            meta: { deviceClass: 'temperature', haDomain: 'sensor', unit: '°C' },
             state: { value: 21.4 },
-            source: { sourceId: SOURCE_ID, engine: 'homeassistant', entityId: 'sensor.kitchen_temp', temperatureUnit: 'C' },
-          },
-          {
-            id: 'hcap_khum',
+          }),
+          makeCap({
+            id: 'hcp_khum',
+            deviceId: 'hdv_ktemp',
             kind: 'sensor',
             name: 'Humidity',
-            available: true,
-            ambiguous: false,
+            entityId: 'sensor.kitchen_humidity',
             readOnly: true,
             actedWith: 'none',
-            modeActedWith: null,
-            meta: {
-              deviceClass: 'humidity',
-              haDomain: 'sensor',
-              unit: '%',
-              min: null,
-              max: null,
-              step: null,
-              needsCode: false,
-              needsClass: false,
-              doorKind: null,
-              isContact: false,
-              supportedFeatures: 0,
-              hvacModes: [],
-            },
+            meta: { deviceClass: 'humidity', haDomain: 'sensor', unit: '%' },
             state: { value: 48 },
-            source: { sourceId: SOURCE_ID, engine: 'homeassistant', entityId: 'sensor.kitchen_humidity', temperatureUnit: 'C' },
-          },
+          }),
         ],
-      },
-      {
-        id: 'hdev_lock',
+      }),
+      makeDev({
+        id: 'hdv_lock',
         name: 'Front Door',
-        roomId: 'room_kitchen',
-        placement: 'room',
-        deviceClass: 'door',
-        ownerSetClass: false,
-        hidden: false,
-        gone: false,
-        available: true,
-        ambiguous: false,
+        roomId: 'hrm_kitchen',
         position: 4,
-        climateLimits: null,
-        source: { sourceId: SOURCE_ID, engine: 'homeassistant', externalId: 'dev_lock' },
+        deviceClass: 'door',
         capabilities: [
-          {
-            id: 'hcap_lock',
+          makeCap({
+            id: 'hcp_lock',
+            deviceId: 'hdv_lock',
             kind: 'lock',
             name: 'Front Door',
-            available: true,
-            ambiguous: false,
-            readOnly: false,
-            actedWith: 'door',
-            modeActedWith: null,
-            meta: {
-              deviceClass: null,
-              haDomain: 'lock',
-              unit: null,
-              min: null,
-              max: null,
-              step: null,
-              needsCode: false,
-              needsClass: false,
-              doorKind: 'lock',
-              isContact: false,
-              supportedFeatures: 0,
-              hvacModes: [],
+            entityId: 'lock.front_door',
+            seenWith: 'doors',
+            actedWith: 'doors',
+            meta: { haDomain: 'lock', doorKind: 'lock' },
+            state: {
+              lockState: 'unlocked',
+              lastChanged: new Date(NOW.getTime() - 10 * 60_000).toISOString(),
             },
-            state: { lockState: 'unlocked', lastChanged: new Date(NOW.getTime() - 10 * 60_000).toISOString() },
-            source: { sourceId: SOURCE_ID, engine: 'homeassistant', entityId: 'lock.front_door', temperatureUnit: 'C' },
-          },
+          }),
         ],
-      },
-      {
-        id: 'hdev_cam',
+      }),
+      makeDev({
+        id: 'hdv_cam',
         name: 'Driveway Camera',
-        roomId: 'room_garden',
-        placement: 'room',
-        deviceClass: 'everyday',
-        ownerSetClass: false,
-        hidden: false,
-        gone: false,
-        available: true,
-        ambiguous: false,
+        roomId: 'hrm_garden',
         position: 5,
-        climateLimits: null,
-        source: { sourceId: SOURCE_ID, engine: 'homeassistant', externalId: 'dev_cam' },
         capabilities: [
-          {
-            id: 'hcap_cam',
+          makeCap({
+            id: 'hcp_cam',
+            deviceId: 'hdv_cam',
             kind: 'camera',
             name: 'Driveway Camera',
-            available: true,
-            ambiguous: false,
+            entityId: 'camera.driveway',
             readOnly: true,
+            seenWith: 'cameras',
             actedWith: 'none',
-            modeActedWith: null,
-            meta: {
-              deviceClass: null,
-              haDomain: 'camera',
-              unit: null,
-              min: null,
-              max: null,
-              step: null,
-              needsCode: false,
-              needsClass: false,
-              doorKind: null,
-              isContact: false,
-              supportedFeatures: 0,
-              hvacModes: [],
-            },
-            state: {},
-            source: { sourceId: SOURCE_ID, engine: 'homeassistant', entityId: 'camera.driveway', temperatureUnit: 'C' },
-          },
+            meta: { haDomain: 'camera' },
+          }),
         ],
-      },
+      }),
     ],
     ...overrides,
   };
@@ -414,7 +325,12 @@ function baseHaPage(extraControls: ThingControl[] = []) {
                   icon: 'light',
                   on: false,
                   state: 'Off',
-                  toggle: { action: 'ha-switch', target: 'light.kitchen_pendant', label: 'Turn on', allowed: true },
+                  toggle: {
+                    action: 'ha-switch',
+                    target: 'light.kitchen_pendant',
+                    label: 'Turn on',
+                    allowed: true,
+                  },
                 },
                 {
                   id: 'sensor.kitchen_temp',
@@ -529,7 +445,7 @@ describe('Home Assistant desk widgets reading House', () => {
 
   it('keeps everyday light-only controls non-private on locked desk screens and reflects source outages', async () => {
     const lightsOnlySnap = makeSnapshot({
-      devices: makeSnapshot().devices.filter((d) => d.id === 'hdev_klight' || d.id === 'hdev_blight'),
+      devices: makeSnapshot().devices.filter((d) => d.id === 'hdv_klight' || d.id === 'hdv_blight'),
     });
     const decorated = applyHouseToHaPage(baseHaPage(), lightsOnlySnap, SOURCE_ID, {
       now: NOW,
@@ -539,16 +455,24 @@ describe('Home Assistant desk widgets reading House', () => {
     const controlsGot = await panelOn(decorated, 'controls');
     expect(controlsGot.private).toBe(false);
 
-    // When House marks the source as not answering, controls say "Not answering" and page becomes degraded.
+    // When House marks the source as not answering, controls say "Not answering" and page becomes warn.
     const downSnap = makeSnapshot({
-      sourcesNotAnswering: [{ sourceId: SOURCE_ID, name: 'Home Assistant', since: NOW.toISOString() }],
+      sourcesNotAnswering: [
+        {
+          sourceId: SOURCE_ID,
+          engine: 'homeassistant',
+          connectionId: HA_ROW.id,
+          name: 'Home Assistant',
+          since: NOW.toISOString(),
+        },
+      ],
     });
     const downPage = applyHouseToHaPage(baseHaPage(), downSnap, SOURCE_ID, {
       now: NOW,
       timeZone: TZ,
       connectionRow: HA_ROW,
     });
-    expect(downPage.status).toBe('degraded');
+    expect(downPage.status).toBe('warn');
     const downPanel = buildHouseHaControlsPanel(downSnap, SOURCE_ID, {
       now: NOW,
       timeZone: TZ,
@@ -563,11 +487,21 @@ describe('Home Assistant desk widgets reading House', () => {
     ).toEqual({ op: 'house.act', command: { kind: 'turn_on' }, everyday: true });
 
     expect(
-      mapHaControlButtonToHouseAction({ action: 'ha-switch', capKind: 'light', doorKind: null, value: false }),
+      mapHaControlButtonToHouseAction({
+        action: 'ha-switch',
+        capKind: 'light',
+        doorKind: null,
+        value: false,
+      }),
     ).toEqual({ op: 'house.act', command: { kind: 'turn_off' }, everyday: true });
 
     expect(
-      mapHaControlButtonToHouseAction({ action: 'ha-cover', capKind: 'cover', doorKind: null, value: 'open' }),
+      mapHaControlButtonToHouseAction({
+        action: 'ha-cover',
+        capKind: 'cover',
+        doorKind: null,
+        value: 'open',
+      }),
     ).toEqual({ op: 'house.act', command: { kind: 'set_cover', command: 'open' }, everyday: true });
 
     expect(
@@ -580,7 +514,12 @@ describe('Home Assistant desk widgets reading House', () => {
     ).toEqual({ op: 'house.door', command: { kind: 'door', command: 'open' }, everyday: false });
 
     expect(
-      mapHaControlButtonToHouseAction({ action: 'ha-lock', capKind: 'lock', doorKind: 'lock', value: 'unlock' }),
+      mapHaControlButtonToHouseAction({
+        action: 'ha-lock',
+        capKind: 'lock',
+        doorKind: 'lock',
+        value: 'unlock',
+      }),
     ).toEqual({ op: 'house.door', command: { kind: 'door', command: 'unlock' }, everyday: false });
 
     expect(
@@ -600,13 +539,18 @@ describe('Home Assistant desk widgets reading House', () => {
       everyday: true,
     });
 
-    expect(
-      mapHaControlButtonToHouseAction({ action: 'ha-press', capKind: 'scene', doorKind: null }),
-    ).toEqual({ op: 'house.act', command: { kind: 'activate_scene' }, everyday: true });
+    expect(mapHaControlButtonToHouseAction({ action: 'ha-press', capKind: 'scene', doorKind: null })).toEqual(
+      { op: 'house.act', command: { kind: 'activate_scene' }, everyday: true },
+    );
 
     // Refuses cross-kind/door mismatches.
     expect(
-      mapHaControlButtonToHouseAction({ action: 'ha-switch', capKind: 'lock', doorKind: 'lock', value: true }),
+      mapHaControlButtonToHouseAction({
+        action: 'ha-switch',
+        capKind: 'lock',
+        doorKind: 'lock',
+        value: true,
+      }),
     ).toBeNull();
   });
 });

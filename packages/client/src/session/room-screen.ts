@@ -139,11 +139,7 @@ export class RoomScreenController {
   loadCameraImage(options?: { signal?: AbortSignal }): Promise<ScreenImage | null> {
     const cam = this.snap.state?.camera;
     if (!cam?.imageRef) return Promise.resolve(null);
-    return sessionOps.screenHouseImage(
-      this.session,
-      { deviceId: cam.deviceId, ref: cam.imageRef },
-      options,
-    );
+    return sessionOps.screenHouseImage(this.session, { deviceId: cam.deviceId, ref: cam.imageRef }, options);
   }
 
   /** Stops listening and closes the room subscription. */

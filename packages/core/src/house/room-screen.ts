@@ -99,14 +99,14 @@ export function isSafeRoomScreenScene(
   if (!roomId) return false;
   if (scene.roomId !== null && scene.roomId !== roomId) return false;
   if (scene.seenWith !== 'see' || scene.actedWith !== 'use') return false;
-  if (scene.alsoSeenWith && scene.alsoSeenWith.some((gate) => gate !== 'see')) return false;
+  if (scene.alsoSeenWith?.some((gate) => gate !== 'see')) return false;
   const steps = scene.actions;
   if (!steps || steps.length === 0) return false;
 
   const deviceById = new Map(snapshot.devices.map((d) => [d.id, d]));
   for (const step of steps) {
     const dev = deviceById.get(step.deviceId);
-    if (!dev || dev.placement !== 'room' || dev.roomId !== roomId) return false;
+    if (dev?.placement !== 'room' || dev.roomId !== roomId) return false;
     const cap = dev.capabilities.find((c) => c.id === step.capabilityId);
     if (!cap) return false;
     if (!isRoomScreenActableCapability(dev, cap)) return false;
@@ -314,11 +314,11 @@ export function projectRoomScreenRoom(
   const { temperature, tempUnit, humidity } = roomTemperatureAndHumidity(snapshot, room.id, houseUnit);
   const firstCoverStatus =
     lightsTotal === 0
-      ? (devices
+      ? devices
           .flatMap((d) => d.capabilities)
           .find((c) => c.available && c.kind === 'cover' && c.state.coverState)
-          ? roomScreenDeviceStatus(devices.flatMap((d) => d.capabilities))
-          : null)
+        ? roomScreenDeviceStatus(devices.flatMap((d) => d.capabilities))
+        : null
       : null;
 
   const summary: HouseRoomSummary = {

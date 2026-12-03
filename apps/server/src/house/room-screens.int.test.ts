@@ -7,8 +7,9 @@
  * - optional owner-picked camera still (`screen.house.image`);
  * - rename, room move, deleted-room unassigned state, backup credential exclusion, and immediate revocation on removal.
  */
-import { createServer } from 'node:http';
+
 import { rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import {
   type HouseRoomDetail,
   type HouseRoomScreen,
@@ -36,10 +37,10 @@ import {
   principals,
 } from '../db/schema/index';
 import { hashPin } from '../desk/pin';
+import { testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { insertConnection } from '../test/connections';
 import { useManagedRuntime } from '../test/managed';
-import { testIdentity } from '../managed/testing';
 import { useImageFetcherForTests } from '../things/images';
 import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds/ha-live';
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
@@ -279,7 +280,10 @@ async function startMockHa(): Promise<MockHa> {
     },
   };
 
-  function broadcastChange(entityId: string, prev: { s: string; a: Record<string, unknown>; lc: number; c: { id: string } } | undefined) {
+  function broadcastChange(
+    entityId: string,
+    prev: { s: string; a: Record<string, unknown>; lc: number; c: { id: string } } | undefined,
+  ) {
     const cur = states[entityId];
     if (!cur) return;
     for (const [ws, map] of subs) {
@@ -390,18 +394,34 @@ async function startMockHa(): Promise<MockHa> {
           const nowSec = Math.floor(Date.now() / 1000);
           if (domain === 'light') {
             if (service === 'turn_on') {
-              const brightness = typeof data.brightness_pct === 'number' ? Math.round((data.brightness_pct / 100) * 255) : 255;
+              const brightness =
+                typeof data.brightness_pct === 'number' ? Math.round((data.brightness_pct / 100) * 255) : 255;
               states[eid] = { s: 'on', a: { ...prev.a, brightness }, lc: nowSec, c: { id: ctxId } };
             } else if (service === 'turn_off') {
               states[eid] = { s: 'off', a: { ...prev.a }, lc: nowSec, c: { id: ctxId } };
             } else if (service === 'toggle') {
-              states[eid] = { s: prev.s === 'on' ? 'off' : 'on', a: { ...prev.a }, lc: nowSec, c: { id: ctxId } };
+              states[eid] = {
+                s: prev.s === 'on' ? 'off' : 'on',
+                a: { ...prev.a },
+                lc: nowSec,
+                c: { id: ctxId },
+              };
             }
           } else if (domain === 'cover') {
             if (service === 'close_cover') {
-              states[eid] = { s: 'closed', a: { ...prev.a, current_position: 0 }, lc: nowSec, c: { id: ctxId } };
+              states[eid] = {
+                s: 'closed',
+                a: { ...prev.a, current_position: 0 },
+                lc: nowSec,
+                c: { id: ctxId },
+              };
             } else if (service === 'open_cover') {
-              states[eid] = { s: 'open', a: { ...prev.a, current_position: 100 }, lc: nowSec, c: { id: ctxId } };
+              states[eid] = {
+                s: 'open',
+                a: { ...prev.a, current_position: 100 },
+                lc: nowSec,
+                c: { id: ctxId },
+              };
             } else if (service === 'set_cover_position') {
               const pos = Number(data.position ?? 50);
               states[eid] = {
@@ -464,6 +484,17 @@ async function waitFor<T>(fn: () => T | undefined | false, timeoutMs = 4000): Pr
   }
 }
 
+function must<T>(v: T | null | undefined, label: string): T {
+  if (v === null || v === undefined) throw new Error(`missing ${label}`);
+  return v;
+}
+
+function ok<T>(res: unknown): T {
+  const r = res as { t?: string; output?: unknown };
+  expect(r.t, JSON.stringify(res)).toBe('result');
+  return r.output as T;
+}
+
 let mockHa: MockHa;
 let haConnId: string;
 let ownerId: Awaited<ReturnType<typeof m.enroll>>;
@@ -520,7 +551,10 @@ beforeAll(async () => {
   );
   setHaLivePoolForTest(m.t.services, pool);
   useImageFetcherForTests(m.t.services, async (_s, _row, payload) => {
-    if (payload.p === '/api/camera_proxy/camera.front_door' || payload.p === '/api/camera_proxy/camera.garden') {
+    if (
+      payload.p === '/api/camera_proxy/camera.front_door' ||
+      payload.p === '/api/camera_proxy/camera.garden'
+    ) {
       return TINY_PNG;
     }
     return null;
@@ -556,7 +590,6 @@ beforeAll(async () => {
     handle: 'homeassistant',
     fields: { url: mockHa.url },
     secret: 'ha-room-screen-token',
-    access: 'manage',
   });
 
   const owner = await m.client(ownerId);
@@ -564,21 +597,30 @@ beforeAll(async () => {
     params: B,
     body: { name: 'Maple House', connectionIds: [haConnId] },
   });
-  expect(setupRes.t, JSON.stringify(setupRes)).toBe('result');
-  const setup = (setupRes as { output: HouseSetupResponse }).output;
-  kitchenRoomId = setup.rooms.find((r) => r.name === 'Kitchen')!.id;
-  bedroomRoomId = setup.rooms.find((r) => r.name === 'Bedroom')!.id;
+  const setup = ok<HouseSetupResponse>(setupRes);
+  kitchenRoomId = must(
+    setup.rooms.find((r) => r.name === 'Kitchen'),
+    'Kitchen room',
+  ).id;
+  bedroomRoomId = must(
+    setup.rooms.find((r) => r.name === 'Bedroom'),
+    'Bedroom room',
+  ).id;
 
   // Wait for HA live socket to seed initial states.
-  await waitFor(() => svc.ha.rawStateOf(setup.sources[0]!.id, 'light.kitchen_ceiling'));
+  const firstSourceId = must(setup.sources[0], 'HA source').id;
+  await waitFor(() => svc.ha.rawStateOf(firstSourceId, 'light.kitchen_ceiling'));
 
   const devsRes = await owner.request('house.devices', {
     params: B,
     query: { limit: 60 },
   });
-  const devs = (devsRes as { output: { devices: Array<{ id: string; name: string; roomId: string | null }> } })
-    .output.devices;
-  const findDev = (name: string) => devs.find((d) => d.name === name)!.id;
+  const devs = ok<{ devices: Array<{ id: string; name: string; roomId: string | null }> }>(devsRes).devices;
+  const findDev = (name: string) =>
+    must(
+      devs.find((d) => d.name === name),
+      `device ${name}`,
+    ).id;
   kitchenLightDevId = findDev('Kitchen ceiling');
   kitchenBlindDevId = findDev('Kitchen blind');
   kitchenLockDevId = findDev('Back door lock');
@@ -592,8 +634,10 @@ beforeAll(async () => {
     const d = await owner.request('house.device', {
       params: { ...B, deviceId },
     });
-    return (d as { output: { device: { capabilities: Array<{ id: string }> } } }).output.device.capabilities[0]!
-      .id;
+    return must(
+      ok<{ device: { capabilities: Array<{ id: string }> } }>(d).device.capabilities[0],
+      `capability for ${deviceId}`,
+    ).id;
   };
   kitchenLightCapId = await capOf(kitchenLightDevId);
   kitchenBlindCapId = await capOf(kitchenBlindDevId);
@@ -610,8 +654,16 @@ beforeAll(async () => {
       seenWith: 'see',
       actedWith: 'use',
       actions: [
-        { deviceId: kitchenLightDevId, capabilityId: kitchenLightCapId, action: { kind: 'turn_on', brightness: 50 } },
-        { deviceId: kitchenBlindDevId, capabilityId: kitchenBlindCapId, action: { kind: 'set_cover', command: 'close' } },
+        {
+          deviceId: kitchenLightDevId,
+          capabilityId: kitchenLightCapId,
+          action: { kind: 'turn_on', brightness: 50 },
+        },
+        {
+          deviceId: kitchenBlindDevId,
+          capabilityId: kitchenBlindCapId,
+          action: { kind: 'set_cover', command: 'close' },
+        },
       ],
     },
     {
@@ -622,7 +674,11 @@ beforeAll(async () => {
       actedWith: 'use',
       actions: [
         { deviceId: kitchenLightDevId, capabilityId: kitchenLightCapId, action: { kind: 'turn_off' } },
-        { deviceId: kitchenLockDevId, capabilityId: kitchenLockCapId, action: { kind: 'door', command: 'lock' } },
+        {
+          deviceId: kitchenLockDevId,
+          capabilityId: kitchenLockCapId,
+          action: { kind: 'door', command: 'lock' },
+        },
       ],
     },
     {
@@ -657,16 +713,15 @@ afterAll(async () => {
 
 async function enrollRoomScreen(
   owner: Awaited<ReturnType<typeof m.client>>,
-  seed: string,
+  _seed: string,
   opts: { name: string; roomId: string; cameraDeviceId?: string | null },
 ) {
-  const tabletId = testIdentity(seed);
+  const tabletId = testIdentity();
   const waiting = await m.client(tabletId);
   const reqRes = await waiting.request('enroll.display.request', {
     endpoint: { label: 'Safari on Wall iPad', platform: 'web' },
   });
-  expect(reqRes.t).toBe('result');
-  const req = (reqRes as { output: { requestId: string; code: string } }).output;
+  const req = ok<{ requestId: string; code: string }>(reqRes);
 
   const addRes = await owner.request('house.roomScreens.add', {
     code: req.code,
@@ -674,12 +729,10 @@ async function enrollRoomScreen(
     roomId: opts.roomId,
     ...(opts.cameraDeviceId !== undefined ? { cameraDeviceId: opts.cameraDeviceId } : {}),
   });
-  expect(addRes.t).toBe('result');
-  const screen = (addRes as { output: HouseRoomScreen }).output;
+  const screen = ok<HouseRoomScreen>(addRes);
 
   const statusRes = await waiting.request('enroll.display.status', { requestId: req.requestId });
-  expect(statusRes.t).toBe('result');
-  expect((statusRes as { output: unknown }).output).toEqual({
+  expect(ok<unknown>(statusRes)).toEqual({
     state: 'added',
     screen: { id: screen.id, name: opts.name, kind: 'room', roomId: opts.roomId },
   });
@@ -705,28 +758,28 @@ describe('Whombat House room screens (integration)', () => {
 
     // Room screen is listed under house.roomScreens.list, never under endpoints.list.
     const listRes = await owner.request('house.roomScreens.list', {});
-    expect(listRes.t).toBe('result');
-    const listOut = (listRes as { output: { screens: HouseRoomScreen[]; canAdd: boolean; cameras: Array<{ deviceId: string }> } }).output;
+    const listOut = ok<{ screens: HouseRoomScreen[]; canAdd: boolean; cameras: Array<{ deviceId: string }> }>(
+      listRes,
+    );
     expect(listOut.screens.map((s) => s.id)).toEqual([screen.id]);
     expect(listOut.canAdd).toBe(true);
     expect(listOut.cameras.map((c) => c.deviceId).sort()).toEqual([frontCamDevId, gardenCamDevId].sort());
 
     const epListRes = await owner.request('endpoints.list', {});
-    const epPeerIds = (epListRes as { output: { endpoints: Array<{ peerId: string }> } }).output.endpoints.map(
-      (e) => e.peerId,
-    );
+    const epPeerIds = ok<{ endpoints: Array<{ peerId: string }> }>(epListRes).endpoints.map((e) => e.peerId);
     expect(epPeerIds).not.toContain(tabletId.peerId);
 
     // DB check: dedicated system principal created with system='room_screen' and revokedAt=null.
-    const [screenDb] = await m.t.services.db
+    const [screenDbRow] = await m.t.services.db
       .select()
       .from(houseRoomScreens)
       .where(eq(houseRoomScreens.id, screen.id));
-    expect(screenDb).toBeDefined();
-    const [screenPrincipal] = await m.t.services.db
+    const screenDb = must(screenDbRow, 'house_room_screens row');
+    const [screenPrincipalRow] = await m.t.services.db
       .select()
       .from(principals)
-      .where(eq(principals.id, screenDb!.principalId));
+      .where(eq(principals.id, screenDb.principalId));
+    const screenPrincipal = must(screenPrincipalRow, 'room screen principal');
     expect(screenPrincipal).toMatchObject({
       kind: 'system',
       system: 'room_screen',
@@ -736,7 +789,7 @@ describe('Whombat House room screens (integration)', () => {
     const [screenEndpoint] = await m.t.services.db
       .select()
       .from(applianceEndpoints)
-      .where(eq(applianceEndpoints.id, screenDb!.endpointId));
+      .where(eq(applianceEndpoints.id, screenDb.endpointId));
     expect(screenEndpoint?.enrolledVia).toBe('room_screen');
 
     // 2. Reconnect as room screen: welcome carries screenKind: 'room' and principal: null.
@@ -753,8 +806,7 @@ describe('Whombat House room screens (integration)', () => {
 
     // 3. Always showing: ignores desk_screens.locked_view='time', returns only Kitchen lights, blinds, safe scene, weather, camera.
     const stateRes = await roomClient.request('screen.house.state', { size: { width: 1024, height: 768 } });
-    expect(stateRes.t).toBe('result');
-    const state = (stateRes as { output: HouseRoomScreenState }).output;
+    const state = ok<HouseRoomScreenState>(stateRes);
     expect(state.screen).toEqual({
       id: screen.id,
       name: 'Kitchen tablet',
@@ -771,22 +823,31 @@ describe('Whombat House room screens (integration)', () => {
     expect(state.camera?.imageRef).toBeTruthy();
 
     // 4. Op isolation: refuses desk screen ops (unlock/lock/state/image) and app/House ops.
-    for (const op of ['screen.state', 'screen.unlock', 'screen.lock', 'screen.image', 'house.overview', 'house.door', 'house.watch', 'burrows.list']) {
+    for (const op of [
+      'screen.state',
+      'screen.unlock',
+      'screen.lock',
+      'screen.image',
+      'house.overview',
+      'house.door',
+      'house.watch',
+      'burrows.list',
+    ]) {
       const denied = await roomClient.request(op, {});
       expect(denied, op).toMatchObject({ t: 'error', code: 'unknown_op' });
     }
 
     // 5. Optional camera still: succeeds for picked camera, refuses other camera or forged ref.
+    const cameraImageRef = must(state.camera?.imageRef, 'camera imageRef');
     const imgRes = await roomClient.request('screen.house.image', {
       deviceId: frontCamDevId,
-      ref: state.camera!.imageRef!,
+      ref: cameraImageRef,
     });
-    expect(imgRes.t).toBe('result');
-    expect((imgRes as { output: { type: string; data: string } }).output.type).toBe('image/png');
+    expect(ok<{ type: string; data: string }>(imgRes).type).toBe('image/png');
 
     const wrongCamRes = await roomClient.request('screen.house.image', {
       deviceId: gardenCamDevId,
-      ref: state.camera!.imageRef!,
+      ref: cameraImageRef,
     });
     expect(wrongCamRes).toMatchObject({ t: 'error', code: 'not_found' });
 
@@ -821,7 +882,9 @@ describe('Whombat House room screens (integration)', () => {
             rooms?: Array<{ id: string }>;
             doors?: unknown;
             technical?: unknown;
-            watchedRoom?: { devices: Array<{ id: string; capabilities: Array<{ state: { position?: number | null } }> }> } | null;
+            watchedRoom?: {
+              devices: Array<{ id: string; capabilities: Array<{ state: { position?: number | null } }> }>;
+            } | null;
           };
         };
         if (msg.t !== 'event' || msg.event?.type !== 'house.update') continue;
@@ -842,64 +905,77 @@ describe('Whombat House room screens (integration)', () => {
       capabilityId: kitchenLightCapId,
       action: { kind: 'turn_on', brightness: 80 },
     });
-    expect(actLightRes.t).toBe('result');
-    const actLight = (actLightRes as { output: HouseRoomScreenActResult }).output;
+    const actLight = ok<HouseRoomScreenActResult>(actLightRes);
     expect(actLight.outcome).toBe('done');
     expect(actLight.actionIds).toHaveLength(1);
 
     // Verify action record & Ed25519 signature of event signed by room screen's dedicated principal!
+    const lightActionId = must(actLight.actionIds[0], 'light actionId');
     const [actionRow] = await m.t.services.db
       .select()
       .from(houseActions)
-      .where(eq(houseActions.id, actLight.actionIds[0]!));
+      .where(eq(houseActions.id, lightActionId));
     expect(actionRow).toMatchObject({
       op: 'screen.house.act',
-      actorId: screenPrincipal!.id,
+      actorId: screenPrincipal.id,
       state: 'done',
     });
     expect(actionRow?.haContextId).toBeTruthy();
 
-    const [signedEv] = await m.t.services.db
+    const [signedEvRow] = await m.t.services.db
       .select()
       .from(events)
-      .where(and(eq(events.actorId, screenPrincipal!.id), eq(events.type, 'house.room_screen_acted')))
+      .where(and(eq(events.actorId, screenPrincipal.id), eq(events.type, 'house.room_screen_acted')))
       .orderBy(desc(events.seq))
       .limit(1);
-    expect(signedEv).toBeDefined();
-    expect(verifyEvent(rowToSignedEvent(signedEv!), screenPrincipal!.publicKey)).toEqual({ ok: true });
+    const signedEv = must(signedEvRow, 'signed room screen event');
+    expect(verifyEvent(rowToSignedEvent(signedEv), screenPrincipal.publicKey)).toEqual({ ok: true });
 
     // Owner's room detail attributes "Why it's on" to "Kitchen tablet", while room screen scrubs `cause`.
     const ownerRoomRes = await owner.request('house.room', {
       params: { ...B, roomId: kitchenRoomId },
     });
-    const ownerRoom = (ownerRoomRes as { output: HouseRoomDetail }).output;
+    const ownerRoom = ok<HouseRoomDetail>(ownerRoomRes);
     const ownerLight = ownerRoom.devices.find((d) => d.id === kitchenLightDevId);
     expect(ownerLight?.capabilities[0]?.state.cause).toMatchObject({
       kind: 'whombat',
       byName: 'Kitchen tablet',
       actionId: actLight.actionIds[0],
     });
-    const rsAfter = (
-      (await roomClient.request('screen.house.state', {})) as { output: HouseRoomScreenState }
-    ).output;
-    expect(rsAfter.devices.find((d) => d.id === kitchenLightDevId)?.capabilities[0]?.state.cause).toBeUndefined();
+    const rsAfter = ok<HouseRoomScreenState>(await roomClient.request('screen.house.state', {}));
+    expect(
+      rsAfter.devices.find((d) => d.id === kitchenLightDevId)?.capabilities[0]?.state.cause,
+    ).toBeUndefined();
 
     // Safe scene runs both light and blind steps signed as room screen principal.
     const actSceneRes = await roomClient.request('screen.house.act', {
       kind: 'scene',
       sceneId: 'hsc_kitchen_cozy',
     });
-    expect(actSceneRes.t).toBe('result');
-    expect((actSceneRes as { output: HouseRoomScreenActResult }).output).toMatchObject({
-      outcome: 'done',
-    });
-    expect((actSceneRes as { output: HouseRoomScreenActResult }).output.actionIds).toHaveLength(2);
+    const actScene = ok<HouseRoomScreenActResult>(actSceneRes);
+    expect(actScene).toMatchObject({ outcome: 'done' });
+    expect(actScene.actionIds).toHaveLength(2);
 
     // Refusals: other room, lock, garage door, switch, unsafe lock scene, cross-room scene, opaque scene.
     for (const bad of [
-      { kind: 'capability', deviceId: bedroomLightDevId, capabilityId: bedroomLightCapId, action: { kind: 'toggle' } },
-      { kind: 'capability', deviceId: kitchenGarageDevId, capabilityId: kitchenGarageCapId, action: { kind: 'set_cover', command: 'open' } },
-      { kind: 'capability', deviceId: kitchenSwitchDevId, capabilityId: kitchenSwitchCapId, action: { kind: 'toggle' } },
+      {
+        kind: 'capability',
+        deviceId: bedroomLightDevId,
+        capabilityId: bedroomLightCapId,
+        action: { kind: 'toggle' },
+      },
+      {
+        kind: 'capability',
+        deviceId: kitchenGarageDevId,
+        capabilityId: kitchenGarageCapId,
+        action: { kind: 'set_cover', command: 'open' },
+      },
+      {
+        kind: 'capability',
+        deviceId: kitchenSwitchDevId,
+        capabilityId: kitchenSwitchCapId,
+        action: { kind: 'toggle' },
+      },
       { kind: 'scene', sceneId: 'hsc_kitchen_unsafe_lock' },
       { kind: 'scene', sceneId: 'hsc_cross_room' },
       { kind: 'scene', sceneId: 'hsc_opaque_ha' },
@@ -917,13 +993,15 @@ describe('Whombat House room screens (integration)', () => {
     expect(doorSchemaRefused).toMatchObject({ t: 'error', code: 'validation_failed' });
 
     // 8. Backup file NEVER contains any room screen credentials (endpointId, peerId, publicKey, principalId, secretKeyEnc, screenId).
-    const [burrowRow] = await m.t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
-    const [maraRow] = await m.t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+    const [burrowRowRaw] = await m.t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+    const [maraRowRaw] = await m.t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+    const burrowRow = must(burrowRowRaw, 'burrow row');
+    const maraRow = must(maraRowRaw, 'mara row');
     const made = await makeBackupFile(m.t.services, {
       id: 'bkf_roomscreen_check',
-      burrow: burrowRow!,
-      maker: maraRow!,
-      makerEmail: maraRow!.email ?? 'mara@example.com',
+      burrow: burrowRow,
+      maker: maraRow,
+      makerEmail: maraRow.email ?? 'mara@example.com',
       categories: ['settings', 'connections', 'agents', 'messages', 'vault'],
       password: 'test-backup-password-123',
       expected: 10,
@@ -945,12 +1023,12 @@ describe('Whombat House room screens (integration)', () => {
     const allBackupText = dumped.join('\n');
     for (const secret of [
       screen.id,
-      screenDb!.endpointId,
-      screenDb!.principalId,
+      screenDb.endpointId,
+      screenDb.principalId,
       tabletId.peerId,
       tabletId.publicKey,
-      screenPrincipal!.publicKey,
-      screenPrincipal!.secretKeyEnc,
+      screenPrincipal.publicKey,
+      screenPrincipal.secretKeyEnc,
     ]) {
       expect(allBackupText).not.toContain(secret);
     }
@@ -963,8 +1041,7 @@ describe('Whombat House room screens (integration)', () => {
       roomId: bedroomRoomId,
       cameraDeviceId: null,
     });
-    expect(updRes.t).toBe('result');
-    expect((updRes as { output: HouseRoomScreen }).output).toMatchObject({
+    expect(ok<HouseRoomScreen>(updRes)).toMatchObject({
       name: 'Bedroom wall',
       roomId: bedroomRoomId,
       roomName: 'Bedroom',
@@ -975,7 +1052,7 @@ describe('Whombat House room screens (integration)', () => {
     const [renamedPrincipal] = await m.t.services.db
       .select({ name: principals.name })
       .from(principals)
-      .where(eq(principals.id, screenPrincipal!.id));
+      .where(eq(principals.id, screenPrincipal.id));
     expect(renamedPrincipal?.name).toBe('Bedroom wall');
 
     await waitFor(() =>
@@ -984,9 +1061,7 @@ describe('Whombat House room screens (integration)', () => {
         .find((msg) => (msg as { t?: string; event?: { type?: string } }).event?.type === 'house.reset'),
     );
 
-    const movedState = (
-      (await roomClient.request('screen.house.state', {})) as { output: HouseRoomScreenState }
-    ).output;
+    const movedState = ok<HouseRoomScreenState>(await roomClient.request('screen.house.state', {}));
     expect(movedState.room?.id).toBe(bedroomRoomId);
     expect(movedState.devices.map((d) => d.id)).toEqual([bedroomLightDevId]);
     expect(movedState.camera).toBeNull();
@@ -995,7 +1070,7 @@ describe('Whombat House room screens (integration)', () => {
     expect(
       await roomClient.request('screen.house.image', {
         deviceId: frontCamDevId,
-        ref: state.camera!.imageRef!,
+        ref: cameraImageRef,
       }),
     ).toMatchObject({ t: 'error', code: 'not_found' });
     expect(
@@ -1019,28 +1094,31 @@ describe('Whombat House room screens (integration)', () => {
     const remRes = await owner.request('house.roomScreens.remove', { screenId: screen.id });
     expect(remRes).toMatchObject({ t: 'result', output: { ok: true } });
 
-    await waitFor(() =>
-      roomClient.received.find((msg) => (msg as { t?: string }).t === 'revoked'),
-    );
+    await waitFor(() => roomClient.received.find((msg) => (msg as { t?: string }).t === 'revoked'));
 
     const [revokedPrincipal] = await m.t.services.db
       .select({ revokedAt: principals.revokedAt })
       .from(principals)
-      .where(eq(principals.id, screenPrincipal!.id));
+      .where(eq(principals.id, screenPrincipal.id));
     expect(revokedPrincipal?.revokedAt).not.toBeNull();
 
     const [revokedEp] = await m.t.services.db
       .select({ revokedAt: applianceEndpoints.revokedAt })
       .from(applianceEndpoints)
-      .where(eq(applianceEndpoints.id, screenDb!.endpointId));
+      .where(eq(applianceEndpoints.id, screenDb.endpointId));
     expect(revokedEp?.revokedAt).not.toBeNull();
 
     // Revoked principal can no longer commit through the pipeline.
     await expect(
       m.t.services.pipeline.commit(
         houseRoomScreenAct,
-        { kind: 'capability', deviceId: bedroomLightDevId, capabilityId: bedroomLightCapId, action: { kind: 'toggle' } },
-        { burrowId: TEST_BURROW_ID, actorId: screenPrincipal!.id },
+        {
+          kind: 'capability',
+          deviceId: bedroomLightDevId,
+          capabilityId: bedroomLightCapId,
+          action: { kind: 'toggle' },
+        },
+        { burrowId: TEST_BURROW_ID, actorId: screenPrincipal.id },
       ),
     ).rejects.toMatchObject({ code: 'forbidden' });
 
@@ -1057,24 +1135,21 @@ describe('Whombat House room screens (integration)', () => {
       name: 'Bedroom tablet',
       roomId: bedroomRoomId,
     });
-    const [screenDb] = await m.t.services.db
+    const [screenDbRow] = await m.t.services.db
       .select()
       .from(houseRoomScreens)
       .where(eq(houseRoomScreens.id, screen.id));
+    const screenDb = must(screenDbRow, 'temporary room screen row');
 
     const roomClient = await m.client(tabletId);
 
     // Delete Bedroom via house.rooms.set (keep Kitchen).
     const settingsRes = await owner.request('house.settings', { params: B });
-    const settings = (
-      settingsRes as {
-        output: {
-          revision: number;
-          groups: Array<{ id: string; name: string; kind: string; position: number }>;
-          rooms: Array<{ id: string; groupId: string; name: string; icon: string | null; position: number }>;
-        };
-      }
-    ).output;
+    const settings = ok<{
+      revision: number;
+      groups: Array<{ id: string; name: string; kind: string; position: number }>;
+      rooms: Array<{ id: string; groupId: string; name: string; icon: string | null; position: number }>;
+    }>(settingsRes);
     const roomGroups = settings.groups.filter((g) => g.kind === 'rooms');
     const keptRooms = settings.rooms.filter((r) => r.id !== bedroomRoomId);
     const roomsSetRes = await owner.request('house.rooms.set', {
@@ -1094,9 +1169,7 @@ describe('Whombat House room screens (integration)', () => {
     expect(roomsSetRes.t).toBe('result');
 
     // Room screen stays enrolled, shows room: null with empty devices/scenes, and refuses actions with room_not_assigned.
-    const orphanState = (
-      (await roomClient.request('screen.house.state', {})) as { output: HouseRoomScreenState }
-    ).output;
+    const orphanState = ok<HouseRoomScreenState>(await roomClient.request('screen.house.state', {}));
     expect(orphanState.room).toBeNull();
     expect(orphanState.screen.roomId).toBeNull();
     expect(orphanState.devices).toEqual([]);
@@ -1120,9 +1193,7 @@ describe('Whombat House room screens (integration)', () => {
       roomId: kitchenRoomId,
     });
     expect(reassignRes.t).toBe('result');
-    const assignedState = (
-      (await roomClient.request('screen.house.state', {})) as { output: HouseRoomScreenState }
-    ).output;
+    const assignedState = ok<HouseRoomScreenState>(await roomClient.request('screen.house.state', {}));
     expect(assignedState.room?.id).toBe(kitchenRoomId);
 
     // Removing the entire house revokes the room screen's endpoint AND principal immediately.
@@ -1136,13 +1207,13 @@ describe('Whombat House room screens (integration)', () => {
     const [revokedPrincipal] = await m.t.services.db
       .select({ revokedAt: principals.revokedAt })
       .from(principals)
-      .where(eq(principals.id, screenDb!.principalId));
+      .where(eq(principals.id, screenDb.principalId));
     expect(revokedPrincipal?.revokedAt).not.toBeNull();
 
     const [revokedEp] = await m.t.services.db
       .select({ revokedAt: applianceEndpoints.revokedAt })
       .from(applianceEndpoints)
-      .where(eq(applianceEndpoints.id, screenDb!.endpointId));
+      .where(eq(applianceEndpoints.id, screenDb.endpointId));
     expect(revokedEp?.revokedAt).not.toBeNull();
 
     await roomClient.close();

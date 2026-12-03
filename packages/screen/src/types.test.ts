@@ -17,8 +17,8 @@ import {
   FIXTURE_VIEWS,
 } from './fixtures';
 import { PHOTO_EVERY_S } from './forms';
-import { FIXTURE_ROOM_SCREEN_STATE } from './room-screen';
 import type * as RoomScreenMine from './room-screen';
+import { FIXTURE_ROOM_SCREEN_STATE } from './room-screen';
 import { sizeOf } from './specs';
 import type * as Mine from './types';
 
