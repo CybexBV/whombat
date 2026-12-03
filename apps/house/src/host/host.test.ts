@@ -1050,7 +1050,7 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(existsSync(expectedDir)).toBe(false);
   });
 
-  it('validates, re-seals, stores, and rate-limits live events.config updates without restarting the instance', async () => {
+  it('validates, enforces identity invariance, never logs secrets, re-seals, and rate-limits live events.config updates without restarting the instance', async () => {
     const dir = makeTempDir();
     const stateDir = join(dir, 'state');
     const key = randomBytes(32);
@@ -1059,20 +1059,24 @@ describe('HouseHost and HouseSocketServer', () => {
     let stops = 0;
     const liveEvents: InstanceEvents[] = [];
     const seenStartHosts: string[] = [];
-    const warnings: string[] = [];
+    const loggedEntries: { msg: string; fields?: Record<string, unknown> }[] = [];
 
     const motionDef = defineIntegration({
       id: 'motionblinds',
       configVersion: 1,
       sharing: 'shared',
       network: { homePorts: [32100], udpListen: [{ port: 32101, multicast: '238.0.0.18' }] },
-      configSchema: z.object({ host: z.string().min(1), key: z.string().min(1) }),
+      configSchema: z.object({
+        host: z.string().min(1),
+        gatewayMac: z.string().min(1),
+        key: z.string().min(1),
+      }),
       async beginSetup() {
         return {
           kind: 'done',
-          config: { host: '192.0.2.40', key: 'mb-secret-key' },
+          config: { host: '192.0.2.40', gatewayMac: 'aa:bb:cc:dd:ee:ff', key: 'mb-secret-key-xyz' },
           title: 'Motion Blinds Gateway',
-          uniqueKey: 'mb-gw-1',
+          uniqueKey: 'aabbccddeeff',
         };
       },
       async continueSetup() {
@@ -1102,11 +1106,15 @@ describe('HouseHost and HouseSocketServer', () => {
       backupDir: null,
       now: () => clock,
       log: {
-        info() {},
-        warn(msg) {
-          warnings.push(msg);
+        info(msg, fields) {
+          loggedEntries.push({ msg, fields });
         },
-        error() {},
+        warn(msg, fields) {
+          loggedEntries.push({ msg, fields });
+        },
+        error(msg, fields) {
+          loggedEntries.push({ msg, fields });
+        },
       },
       createContext: () => fakeContext(),
     });
@@ -1118,41 +1126,78 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(starts).toBe(1);
     expect(stops).toBe(0);
 
-    // Invalid config is dropped and logged without altering stored config or consuming the rate limit.
-    liveEvents[0]?.config?.({ host: '', key: 123 });
+    // Invalid config is dropped without altering stored config or consuming the rate limit.
+    liveEvents[0]?.config?.({ host: '', gatewayMac: 'aa:bb:cc:dd:ee:ff', key: 123 });
     expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
       host: '192.0.2.40',
-      key: 'mb-secret-key',
+      gatewayMac: 'aa:bb:cc:dd:ee:ff',
+      key: 'mb-secret-key-xyz',
     });
-    expect(warnings.some((w) => w.includes('failed validation'))).toBe(true);
+    expect(loggedEntries.some((e) => e.msg.includes('failed validation'))).toBe(true);
 
-    // First valid DHCP host change is re-sealed and persisted without restarting the running instance.
-    liveEvents[0]?.config?.({ host: '192.0.2.41', key: 'mb-secret-key' });
+    // Attempting to alter gatewayMac or secret key is refused as an identity change (does not consume rate limit).
+    liveEvents[0]?.config?.({
+      host: '192.0.2.41',
+      gatewayMac: '11:22:33:44:55:66',
+      key: 'mb-secret-key-xyz',
+    });
+    liveEvents[0]?.config?.({ host: '192.0.2.41', gatewayMac: 'aa:bb:cc:dd:ee:ff', key: 'hijacked-key' });
+    expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
+      host: '192.0.2.40',
+      gatewayMac: 'aa:bb:cc:dd:ee:ff',
+      key: 'mb-secret-key-xyz',
+    });
+    expect(loggedEntries.some((e) => e.msg.includes('alter instance identity'))).toBe(true);
+
+    // First valid DHCP host change (same gatewayMac & key) is re-sealed and persisted without restarting.
+    liveEvents[0]?.config?.({
+      host: '192.0.2.41',
+      gatewayMac: 'aa:bb:cc:dd:ee:ff',
+      key: 'mb-secret-key-xyz',
+    });
     expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
       host: '192.0.2.41',
-      key: 'mb-secret-key',
+      gatewayMac: 'aa:bb:cc:dd:ee:ff',
+      key: 'mb-secret-key-xyz',
     });
     expect(starts).toBe(1);
     expect(stops).toBe(0);
 
     // A second update within 60 s is rate-limited and dropped.
     clock += 30_000;
-    liveEvents[0]?.config?.({ host: '192.0.2.42', key: 'mb-secret-key' });
+    liveEvents[0]?.config?.({
+      host: '192.0.2.42',
+      gatewayMac: 'aa:bb:cc:dd:ee:ff',
+      key: 'mb-secret-key-xyz',
+    });
     expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
       host: '192.0.2.41',
-      key: 'mb-secret-key',
+      gatewayMac: 'aa:bb:cc:dd:ee:ff',
+      key: 'mb-secret-key-xyz',
     });
-    expect(warnings.some((w) => w.includes('rate-limited'))).toBe(true);
+    expect(loggedEntries.some((e) => e.msg.includes('rate-limited'))).toBe(true);
 
     // After 60 s elapses, the next valid update is stored cleanly without restarting.
     clock += 30_000;
-    liveEvents[0]?.config?.({ host: '192.0.2.43', key: 'mb-secret-key' });
+    liveEvents[0]?.config?.({
+      host: '192.0.2.43',
+      gatewayMac: 'aa:bb:cc:dd:ee:ff',
+      key: 'mb-secret-key-xyz',
+    });
     expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
       host: '192.0.2.43',
-      key: 'mb-secret-key',
+      gatewayMac: 'aa:bb:cc:dd:ee:ff',
+      key: 'mb-secret-key-xyz',
     });
     expect(starts).toBe(1);
     expect(stops).toBe(0);
+
+    // No config secret or field value was ever written to logs.
+    const serializedLogs = JSON.stringify(loggedEntries);
+    expect(serializedLogs).not.toContain('mb-secret-key-xyz');
+    expect(serializedLogs).not.toContain('hijacked-key');
+    expect(serializedLogs).not.toContain('aa:bb:cc:dd:ee:ff');
+    expect(serializedLogs).not.toContain('192.0.2.41');
 
     // Restarting the host boots the instance with the persisted updated config.
     await host1.stop();

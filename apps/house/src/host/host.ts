@@ -3,25 +3,23 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  type HouseActionCommand,
-  type HouseCapabilityKind,
-  HouseCapabilityMeta,
-  type HouseCapabilityState,
-  type HouseIntegrationId,
-  type HouseNativeFound,
-  type HouseServiceActResult,
-  type HouseServiceDevicesResult,
-  type HouseServiceErrorCode,
-  type HouseServiceExportResult,
-  type HouseServiceInstanceDevices,
-  type HouseServiceInstanceInfo,
-  type HouseServiceIntegrationInfo,
+import type {
+  HouseActionCommand,
+  HouseCapabilityKind,
+  HouseCapabilityState,
+  HouseIntegrationId,
+  HouseNativeFound,
+  HouseServiceActResult,
+  HouseServiceDevicesResult,
+  HouseServiceExportResult,
+  HouseServiceInstanceDevices,
+  HouseServiceInstanceInfo,
+  HouseServiceIntegrationInfo,
   HouseServiceNativeDevice,
-  type HouseServicePush,
-  type HouseServiceStatusResult,
-  type HouseSetupAnswer,
-  type HouseSetupTurn,
+  HouseServicePush,
+  HouseServiceStatusResult,
+  HouseSetupAnswer,
+  HouseSetupTurn,
 } from '@whombat/core';
 import type {
   AnyIntegration,
@@ -43,6 +41,19 @@ import {
 } from '../net/serial.js';
 import { HOUSE_SSDP_LOCAL_PORT, SsdpSearcher } from '../net/ssdp.js';
 import type { HouseStore, StoredInstance } from '../store/store.js';
+import {
+  configPreservesIdentity,
+  createStagingStore,
+  defaultLogger,
+  HouseHostError,
+  type HouseLogger,
+  jsonValuesEqual,
+  normalizeDevice,
+  parseLiveConfigUpdate,
+  type StagingStore,
+} from './helpers.js';
+
+export { HouseHostError, type HouseLogger };
 
 const SETUP_TTL_MS = 15 * 60 * 1000;
 const MAX_ACTIVE_SETUPS = 32;
@@ -58,56 +69,6 @@ const CONFIG_UPDATE_MIN_INTERVAL_MS = 60_000;
  * most one instance per box.
  */
 const SINGLE_INSTANCE_INTEGRATIONS: ReadonlySet<HouseIntegrationId> = new Set(['matter']);
-
-interface StagingStore extends InstanceStore {
-  readonly entries: Map<string, string>;
-}
-
-/** In-memory staging store used during multi-step setup and flushed into sealed SQLite once the instance is saved. */
-function createStagingStore(): StagingStore {
-  const entries = new Map<string, string>();
-  return {
-    entries,
-    async get(key) {
-      return entries.get(key) ?? null;
-    },
-    async set(key, value) {
-      entries.set(key, value);
-    },
-    async delete(key) {
-      entries.delete(key);
-    },
-    async list(prefix) {
-      const keys = [...entries.keys()].sort();
-      return prefix ? keys.filter((k) => k.startsWith(prefix)) : keys;
-    },
-    async clear(prefix) {
-      if (!prefix) {
-        entries.clear();
-        return;
-      }
-      for (const k of [...entries.keys()]) {
-        if (k.startsWith(prefix)) entries.delete(k);
-      }
-    },
-  };
-}
-
-export class HouseHostError extends Error {
-  constructor(
-    readonly code: HouseServiceErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'HouseHostError';
-  }
-}
-
-export interface HouseLogger {
-  info(msg: string, fields?: Record<string, unknown>): void;
-  warn(msg: string, fields?: Record<string, unknown>): void;
-  error(msg: string, fields?: Record<string, unknown>): void;
-}
 
 export interface HouseHostOptions {
   store: HouseStore;
@@ -159,38 +120,6 @@ interface ActiveSetup {
 type DistributeOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 export type HousePushPayload = DistributeOmit<HouseServicePush, 'v'>;
 export type PushListener = (push: HousePushPayload) => void;
-
-function defaultLogger(): HouseLogger {
-  const write = (level: string, msg: string, fields?: Record<string, unknown>) => {
-    const entry = fields ? { level, msg, ...fields } : { level, msg };
-    process.stderr.write(`${JSON.stringify(entry)}\n`);
-  };
-  return {
-    info: (msg, fields) => write('info', msg, fields),
-    warn: (msg, fields) => write('warn', msg, fields),
-    error: (msg, fields) => write('error', msg, fields),
-  };
-}
-
-function normalizeDevice(dev: NativeDevice): HouseServiceNativeDevice {
-  return HouseServiceNativeDevice.parse({
-    key: dev.key,
-    name: dev.name,
-    manufacturer: dev.manufacturer ?? null,
-    model: dev.model ?? null,
-    suggestedRoom: dev.suggestedRoom ?? null,
-    capabilities: dev.capabilities.map((cap) => {
-      const parsedMeta = HouseCapabilityMeta.parse(cap.meta ?? {});
-      return {
-        key: cap.key,
-        kind: cap.kind,
-        name: cap.name,
-        readOnly: cap.readOnly,
-        meta: { ...parsedMeta, matter: parsedMeta.matter ?? true },
-      };
-    }),
-  });
-}
 
 function cloneState(s: HouseCapabilityState): HouseCapabilityState {
   return { ...s };
@@ -738,13 +667,44 @@ export class HouseHost {
   }
 
   #applyConfigUpdate(rt: InstanceRuntime, def: AnyIntegration, rawConfig: unknown): void {
-    const parsed = def.configSchema.safeParse(rawConfig);
-    if (!parsed.success) {
+    // Treat live `events.config` as untrusted: migrate if an older configVersion was supplied, then validate
+    // against `configSchema`. Never log config contents or values.
+    const parsed = parseLiveConfigUpdate(def, rawConfig);
+    if (!parsed.ok) {
       this.#log.warn('integration config update failed validation; dropping', {
         instanceId: rt.stored.id,
         integration: rt.stored.integration,
-        issue: parsed.error.issues[0]?.message ?? 'invalid config',
       });
+      return;
+    }
+
+    // Load current stored config (migrated if needed) and verify the update preserves instance identity.
+    const unsealed = this.store.unsealInstanceConfig(rt.stored.id);
+    if (!unsealed) return;
+    let currentConfig: unknown = unsealed.config;
+    try {
+      if (unsealed.instance.configVersion < def.configVersion && def.migrateConfig) {
+        currentConfig = def.migrateConfig(unsealed.instance.configVersion, currentConfig);
+      }
+      currentConfig = def.configSchema.parse(currentConfig);
+    } catch {
+      this.#log.warn('integration config update skipped; stored config could not be verified', {
+        instanceId: rt.stored.id,
+        integration: rt.stored.integration,
+      });
+      return;
+    }
+
+    if (!configPreservesIdentity(currentConfig, parsed.config, rt.stored.uniqueKey)) {
+      this.#log.warn('integration config update would alter instance identity; dropping', {
+        instanceId: rt.stored.id,
+        integration: rt.stored.integration,
+      });
+      return;
+    }
+
+    // No-op update: skip writing SQLite and do not consume the rate-limit window.
+    if (jsonValuesEqual(currentConfig, parsed.config)) {
       return;
     }
 
@@ -758,7 +718,7 @@ export class HouseHost {
     }
 
     try {
-      const updated = this.store.updateInstanceConfig(rt.stored.id, def.configVersion, parsed.data);
+      const updated = this.store.updateInstanceConfig(rt.stored.id, def.configVersion, parsed.config);
       if (!updated) return;
       rt.stored = { ...rt.stored, configVersion: def.configVersion, updatedAt: now };
       rt.lastConfigSavedAt = now;
@@ -766,11 +726,10 @@ export class HouseHost {
         instanceId: rt.stored.id,
         integration: rt.stored.integration,
       });
-    } catch (err) {
+    } catch {
       this.#log.warn('integration config update failed to persist', {
         instanceId: rt.stored.id,
         integration: rt.stored.integration,
-        err: err instanceof Error ? err.message : String(err),
       });
     }
   }
