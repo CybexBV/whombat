@@ -1,7 +1,19 @@
 // Pure helpers for HouseHost: staging KV store during setup, device normalization, error/logger types,
 // and untrusted live `events.config` validation + identity-preservation checks.
-import { HouseCapabilityMeta, type HouseServiceErrorCode, HouseServiceNativeDevice } from '@whombat/core';
-import type { AnyIntegration, InstanceStore, NativeDevice } from '../integrations/integration.js';
+import {
+  HouseCapabilityMeta,
+  type HouseCapabilityState,
+  type HouseServiceErrorCode,
+  type HouseServiceInstanceDevices,
+  type HouseServiceInstanceInfo,
+  HouseServiceNativeDevice,
+} from '@whombat/core';
+import type {
+  AnyIntegration,
+  InstanceStore,
+  IntegrationInstance,
+  NativeDevice,
+} from '../integrations/integration.js';
 
 export interface StagingStore extends InstanceStore {
   readonly entries: Map<string, string>;
@@ -83,6 +95,67 @@ export function normalizeDevice(dev: NativeDevice): HouseServiceNativeDevice {
       };
     }),
   });
+}
+
+export function pruneStaleStates(
+  states: Map<string, Map<string, HouseCapabilityState>>,
+  normalized: readonly HouseServiceNativeDevice[],
+): void {
+  const valid = new Set<string>();
+  for (const dev of normalized) {
+    for (const cap of dev.capabilities) valid.add(`${dev.key}\0${cap.key}`);
+  }
+  for (const [devKey, capMap] of states) {
+    for (const capKey of capMap.keys()) {
+      if (!valid.has(`${devKey}\0${capKey}`)) capMap.delete(capKey);
+    }
+    if (capMap.size === 0) states.delete(devKey);
+  }
+}
+
+export function parseStoredInstanceConfig(
+  def: AnyIntegration,
+  storedVersion: number,
+  rawConfig: unknown,
+): { config: unknown; migrated: boolean } {
+  if (storedVersion < def.configVersion && def.migrateConfig) {
+    const migrated = def.migrateConfig(storedVersion, rawConfig);
+    return { config: def.configSchema.parse(migrated), migrated: true };
+  }
+  return { config: def.configSchema.parse(rawConfig), migrated: false };
+}
+
+export function buildInstanceDevicesEntry(
+  info: HouseServiceInstanceInfo,
+  devices: readonly HouseServiceNativeDevice[],
+  states: ReadonlyMap<string, ReadonlyMap<string, HouseCapabilityState>>,
+  instance: IntegrationInstance | null,
+): HouseServiceInstanceDevices {
+  return {
+    instanceId: info.id,
+    integration: info.integration,
+    title: info.title,
+    enabled: info.enabled,
+    answering: info.answering,
+    downSince: info.downSince,
+    ...(info.reason ? { reason: info.reason } : {}),
+    devices: devices.map((dev) => {
+      const capStates: Record<string, HouseCapabilityState> = {};
+      const cachedCapMap = states.get(dev.key);
+      for (const cap of dev.capabilities) {
+        const live = instance?.stateOf(dev.key, cap.key) ?? null;
+        const cached = cachedCapMap?.get(cap.key) ?? null;
+        const picked = live ?? cached;
+        if (picked) {
+          capStates[cap.key] = {
+            ...picked,
+            stale: !info.answering ? true : picked.stale,
+          };
+        }
+      }
+      return { ...dev, states: capStates };
+    }),
+  };
 }
 
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -224,9 +297,11 @@ export function configPreservesIdentity(current: unknown, next: unknown, uniqueK
 
   const uniqueLower = uniqueKey.trim().toLowerCase();
   const uniqueNorm = normalizeIdentityToken(uniqueKey);
-  const uniqueSuffix = uniqueKey.includes(':')
-    ? normalizeIdentityToken(uniqueKey.slice(uniqueKey.lastIndexOf(':') + 1))
-    : null;
+  const firstColon = uniqueKey.indexOf(':');
+  const lastColon = uniqueKey.lastIndexOf(':');
+  const uniqueAfterFirstColon =
+    firstColon >= 0 ? normalizeIdentityToken(uniqueKey.slice(firstColon + 1)) : null;
+  const uniqueAfterLastColon = lastColon >= 0 ? normalizeIdentityToken(uniqueKey.slice(lastColon + 1)) : null;
 
   const allKeys = new Set([...Object.keys(current), ...Object.keys(next)]);
   for (const k of allKeys) {
@@ -246,7 +321,12 @@ export function configPreservesIdentity(current: unknown, next: unknown, uniqueK
       const matchesUnique =
         curLower === uniqueLower ||
         (uniqueNorm.length >= 4 && curNorm === uniqueNorm) ||
-        (uniqueSuffix !== null && uniqueSuffix.length >= 4 && curNorm === uniqueSuffix);
+        (uniqueAfterFirstColon !== null &&
+          uniqueAfterFirstColon.length >= 4 &&
+          curNorm === uniqueAfterFirstColon) ||
+        (uniqueAfterLastColon !== null &&
+          uniqueAfterLastColon.length >= 4 &&
+          curNorm === uniqueAfterLastColon);
       if (matchesUnique && !jsonValuesEqual(curVal, nextVal)) {
         return false;
       }

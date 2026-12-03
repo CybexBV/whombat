@@ -1,8 +1,13 @@
 // IntegrationContext factory, discovery scan runner, staging dir helpers, and abort-deadline runner.
-import { chmodSync, mkdirSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HouseIntegrationId, HouseNativeFound } from '@whombat/core';
-import type { AnyIntegration, InstanceStore, IntegrationContext } from '../integrations/integration.js';
+import type {
+  AnyIntegration,
+  InstanceStore,
+  IntegrationContext,
+  IntegrationInstance,
+} from '../integrations/integration.js';
 import { createHouseFetch } from '../net/fetch.js';
 import type { MdnsResponder } from '../net/mdns.js';
 import {
@@ -175,6 +180,24 @@ export async function runWithAbortDeadline<T>(
   }
 }
 
+export async function stopInstanceWithTimeout(
+  instance: IntegrationInstance,
+  timeoutMs: number,
+): Promise<void> {
+  let timer: NodeJS.Timeout | null = null;
+  try {
+    await Promise.race([
+      instance.stop().catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function createStagingDataDir(stateDir: string, setupId: string): string {
   const root = join(stateDir, '.setup-staging');
   mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -187,6 +210,29 @@ export function createStagingDataDir(stateDir: string, setupId: string): string 
 export function cleanupStagingDataDir(dir: string | null): void {
   if (!dir) return;
   rmSync(dir, { recursive: true, force: true });
+}
+
+export function promoteStagingDataDir(
+  store: {
+    instanceDataRoot(): string;
+    instanceDataDir(id: string): string;
+    ensureInstanceDataDir(id: string): string;
+  },
+  instanceId: string,
+  stagingDataDir: string | null,
+): void {
+  if (!stagingDataDir || !existsSync(stagingDataDir)) return;
+  if (readdirSync(stagingDataDir).length > 0) {
+    const dataRoot = store.instanceDataRoot();
+    mkdirSync(dataRoot, { recursive: true, mode: 0o700 });
+    chmodSync(dataRoot, 0o700);
+    const targetDir = store.instanceDataDir(instanceId);
+    renameSync(stagingDataDir, targetDir);
+    chmodSync(targetDir, 0o700);
+  } else {
+    cleanupStagingDataDir(stagingDataDir);
+    store.ensureInstanceDataDir(instanceId);
+  }
 }
 
 export async function runIntegrationDiscovery(opts: {
