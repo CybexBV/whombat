@@ -29,7 +29,7 @@ import {
   isFxRate,
   MoneyRangeError,
 } from '@whombat/core/finance';
-import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lte, ne, not, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -39,21 +39,33 @@ import {
   financeBankLines,
   financeDossiers,
   financeModule,
+  financePeriods,
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { badRequest } from '../../lib/errors';
 import type { Services } from '../../services';
+import { isOwnAccountLine, type OwnBankAccount, ownBankAccounts } from '../bank/own-accounts';
 import { closeQuestions } from '../documents/questions';
-import { onFinanceHook } from '../hooks';
+import { emitFinanceHook, onFinanceHook } from '../hooks';
 import { isBankBooking } from '../ledger/problems';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import type { ProposalRow } from '../views';
 import { storeDraftProposal } from './drafts';
-import { type BookingChart, bookingChart, type OpenItemRow, openItems } from './facts';
+import {
+  type BookingChart,
+  bookingChart,
+  dayBlockedReason,
+  draftDayCanPost,
+  type OpenItemRow,
+  openItems,
+  type PostingBounds,
+  postingBounds,
+} from './facts';
 import { bankCostsLines, decideBankLine, lessPending } from './match';
+import { fullyReservedSettledItems, type SettledItemFacts, settledItems, twoYearsBefore } from './settled';
 
 export type BankLineRow = typeof financeBankLines.$inferSelect;
 
@@ -70,25 +82,29 @@ export function bankLineFacts(row: BankLineRow): BankLineFacts {
     counterpartyIban: row.counterpartyIban,
     description: row.description,
     endToEndId: row.endToEndId,
+    transactionCount: row.transactionCount,
   };
 }
 
 /**
  * What draft payments of an administration already take of each item, in the item's direction. A payment is a bank
- * line's draft, whatever kind it was saved as (the same rule approving checks open items by). The drafts of
- * `exceptBankLineId` don't count: a line drafted again is matched against what is open without the draft it replaces.
+ * line's draft, whatever kind it was saved as (the same rule approving checks open items by). Drafts dated before the
+ * business's first day or in a closed month can never post and reserve nothing. The drafts of `exceptBankLineId` don't
+ * count: a line drafted again is matched against what is open without the draft it replaces.
  */
 async function pendingPayments(
   tx: Tx,
   adminId: string,
   items: readonly OpenItemRow[],
   exceptBankLineId: string | null,
+  bounds?: PostingBounds,
 ): Promise<Map<string, number>> {
   const sides = new Map(items.map((i) => [i.itemRef, i.side]));
   const drafts = await tx
     .select({
       kind: financeProposals.kind,
       bankLineId: financeProposals.bankLineId,
+      entryDate: financeProposals.entryDate,
       lines: financeProposals.lines,
     })
     .from(financeProposals)
@@ -97,6 +113,7 @@ async function pendingPayments(
   const settled = new Set<string>();
   for (const draft of drafts) {
     if (exceptBankLineId && draft.bankLineId === exceptBankLineId) continue;
+    if (bounds && !draftDayCanPost(draft.entryDate, bounds)) continue;
     if (!isBankBooking(draft, draft.lines)) continue;
     for (const l of draft.lines) {
       const side = l.itemRef ? sides.get(l.itemRef) : undefined;
@@ -120,21 +137,29 @@ async function pendingPayments(
  * The ledger account a bank account's lines book on, while it is still money in the bank (an asset with the bank role
  * or none): one a chart edit made something else has no code, so no draft is made on it.
  */
+function ledgerCodeForBankAccount(chart: BookingChart, accountId: string): string | null {
+  const account = chart.byId.get(accountId);
+  return account && canHoldBankAccount({ type: account.type, role: account.role as AccountRole | null })
+    ? account.code
+    : null;
+}
+
 async function bankAccountCode(tx: Tx, chart: BookingChart, bankAccountId: string): Promise<string | null> {
   const [row] = await tx
     .select({ accountId: financeBankAccounts.accountId })
     .from(financeBankAccounts)
     .where(eq(financeBankAccounts.id, bankAccountId));
-  const account = row ? chart.byId.get(row.accountId) : undefined;
-  return account && canHoldBankAccount({ type: account.type, role: account.role as AccountRole | null })
-    ? account.code
-    : null;
+  return row ? ledgerCodeForBankAccount(chart, row.accountId) : null;
 }
 
 /** One administration's facts for matching, read once per command. */
 interface AdminMatching {
   chart: BookingChart;
   items: OpenItemRow[];
+  settled: SettledItemFacts[];
+  ownAccounts: OwnBankAccount[];
+  bounds: PostingBounds;
+  bankCodes: Map<string, string | null>;
 }
 
 type Outcome =
@@ -156,9 +181,12 @@ async function bookLine(
 ): Promise<Outcome> {
   const { chart } = own;
   const facts = bankLineFacts(line);
-  const bankCode = await bankAccountCode(tx, chart, line.bankAccountId);
+  const bankCode = own.bankCodes.has(line.bankAccountId)
+    ? (own.bankCodes.get(line.bankAccountId) ?? null)
+    : await bankAccountCode(tx, chart, line.bankAccountId);
   if (!bankCode) return { kind: 'none', missing: ['role:bank'] };
-  const decision = decideBankLine(facts, own.items, others);
+  const ownAccount = isOwnAccountLine(line, own.ownAccounts);
+  const decision = decideBankLine(facts, own.items, others, { settled: own.settled, ownAccount });
   const store = (
     lines: ProposalLine[],
     extra: { counterpartyId: string | null; invoiceNumber: string | null; description: string },
@@ -213,7 +241,25 @@ async function bookLine(
     fx: options.fx ?? null,
   });
   if (!built.ok) return { kind: 'none', missing: built.missing };
-  if (item) item.open -= built.applied;
+  if (item) {
+    const before = item.open;
+    item.open -= built.applied;
+    if (before !== 0 && item.open === 0) {
+      own.settled.push({
+        administrationId: item.administrationId,
+        itemRef: item.itemRef,
+        side: item.side,
+        counterpartyId: item.counterpartyId,
+        counterpartyName: item.counterpartyName,
+        counterpartyIbans: item.counterpartyIbans ?? [],
+        invoiceNumber: item.invoiceNumber,
+        paymentReference: item.paymentReference ?? null,
+        currency: item.currency,
+        original: Math.abs(before),
+        lastDate: null,
+      });
+    }
+  }
   return {
     kind: 'draft',
     proposal: await store(built.lines, {
@@ -301,22 +347,41 @@ async function matchingFacts(
   tx: Tx,
   burrowId: string,
   adminIds: readonly string[],
+  minDate: string | null = null,
   exceptBankLineId: string | null = null,
 ): Promise<{ byAdmin: Map<string, AdminMatching>; all: OpenItemRow[] }> {
+  const uniqueAdmins = [...new Set(adminIds)];
   const admins = await tx
     .select({ id: financeAdministrations.id })
     .from(financeAdministrations)
     .where(eq(financeAdministrations.burrowId, burrowId));
-  const all = await openItems(
-    tx,
-    admins.map((a) => a.id),
-  );
+  const [all, ownAccountsByAdmin, boundsByAdmin, settledAll] = await Promise.all([
+    openItems(
+      tx,
+      admins.map((a) => a.id),
+    ),
+    ownBankAccounts(tx, uniqueAdmins),
+    postingBounds(tx, uniqueAdmins),
+    settledItems(tx, uniqueAdmins, minDate ? { since: twoYearsBefore(minDate) } : {}),
+  ]);
   const byAdmin = new Map<string, AdminMatching>();
-  for (const adminId of new Set(adminIds)) {
+  for (const adminId of uniqueAdmins) {
     const chart = await bookingChart(tx, burrowId, adminId);
+    const bounds = boundsByAdmin.get(adminId) ?? {
+      startDate: chart.administration.startDate,
+      closedMonths: new Set<string>(),
+    };
     const mine = all.filter((i) => i.administrationId === adminId);
-    const items = lessPending(mine, await pendingPayments(tx, adminId, mine, exceptBankLineId));
-    byAdmin.set(adminId, { chart, items });
+    const items = lessPending(mine, await pendingPayments(tx, adminId, mine, exceptBankLineId, bounds));
+    const settled = [
+      ...settledAll.filter((s) => s.administrationId === adminId),
+      ...fullyReservedSettledItems(mine, items),
+    ];
+    const ownAccounts = ownAccountsByAdmin.get(adminId) ?? [];
+    const bankCodes = new Map<string, string | null>(
+      ownAccounts.map((ba) => [ba.id, ledgerCodeForBankAccount(chart, ba.accountId)]),
+    );
+    byAdmin.set(adminId, { chart, items, settled, ownAccounts, bounds, bankCodes });
   }
   return { byAdmin, all };
 }
@@ -352,31 +417,54 @@ export const financeMatchBankLines = financeCommand({
           )
       ).map((r) => r.id),
     );
-    const todo = lines.filter((l) => !drafted.has(l.id));
-    const { byAdmin, all } = await matchingFacts(
+    const unbooked = lines.filter((l) => !drafted.has(l.id));
+    // Skip lines dated before the business's first day or in a closed month; they are still marked looked-at below.
+    const boundsByAdmin = await postingBounds(
       tx,
-      ctx.burrow.id,
-      todo.map((l) => l.adminId),
+      unbooked.map((l) => l.adminId),
     );
+    const todo = unbooked.filter((l) => {
+      const bounds = boundsByAdmin.get(l.adminId);
+      return !bounds || dayBlockedReason(l.bookingDate, bounds) === null;
+    });
     const proposalIds: string[] = [];
     const questionIds: string[] = [];
     const touched = new Set<string>();
     const asked = new Set<string>();
-    for (const line of todo) {
-      const own = byAdmin.get(line.adminId);
-      if (!own) continue;
-      const others = all.filter((i) => i.administrationId !== line.adminId);
-      const out = await bookLine(tx, ctx, line, own, others, { madeBy: 'rule', fallback: false });
-      if (out.kind === 'draft') {
-        await tx
-          .update(financeBankLines)
-          .set({ status: 'proposed', proposalId: out.proposal.id, updatedAt: ctx.now })
-          .where(eq(financeBankLines.id, line.id));
-        proposalIds.push(out.proposal.id);
-        touched.add(line.adminId);
-      } else if (out.kind === 'question' && out.questionId) {
-        questionIds.push(out.questionId);
-        asked.add(out.adminId);
+    if (todo.length > 0) {
+      const minDate = todo.reduce(
+        (earliest, l) => (l.bookingDate < earliest ? l.bookingDate : earliest),
+        todo[0]?.bookingDate as string,
+      );
+      const { byAdmin, all } = await matchingFacts(
+        tx,
+        ctx.burrow.id,
+        todo.map((l) => l.adminId),
+        minDate,
+      );
+      const othersByAdmin = new Map<string, OpenItemRow[]>();
+      for (const adminId of byAdmin.keys()) {
+        othersByAdmin.set(
+          adminId,
+          all.filter((i) => i.administrationId !== adminId),
+        );
+      }
+      for (const line of todo) {
+        const own = byAdmin.get(line.adminId);
+        if (!own) continue;
+        const others = othersByAdmin.get(line.adminId) ?? [];
+        const out = await bookLine(tx, ctx, line, own, others, { madeBy: 'rule', fallback: false });
+        if (out.kind === 'draft') {
+          await tx
+            .update(financeBankLines)
+            .set({ status: 'proposed', proposalId: out.proposal.id, updatedAt: ctx.now })
+            .where(eq(financeBankLines.id, line.id));
+          proposalIds.push(out.proposal.id);
+          touched.add(line.adminId);
+        } else if (out.kind === 'question' && out.questionId) {
+          questionIds.push(out.questionId);
+          asked.add(out.adminId);
+        }
       }
     }
     // Every line looked at is matched, with or without an outcome: the catch-up leaves it alone from now on.
@@ -444,37 +532,106 @@ export async function matchStoredBankLines(
   return { drafts, questions };
 }
 
-/** The most unmatched lines one catch-up looks at, so a box with many can't hold up the server's start. */
+/** The most unmatched open-day lines one catch-up looks at, so a box with many can't hold up the server's start. */
 const STRANDED_MAX = 1000;
+/** Cap on how many pre-start or closed-month unmarked lines one catch-up stamps looked-at per pass. */
+const BLOCKED_STAMP_MAX = 5000;
 
 /**
  * Bank lines an import stored that matching never looked at, on boxes with Finance on (with `burrowId`, only that
- * box's): a restart between a chunk's commit and its hand-off, a hand-off that failed, or one the switch refused. A line
- * still untouched since it was stored is one of them; each goes to matching on the box's hand-off queue.
+ * box's): a restart between a chunk's commit and its hand-off, a hand-off that failed, or one the switch refused.
+ * Lines before the business's first day or in a closed month never fill the `STRANDED_MAX` queue for open lines:
+ * open-day lines are queued first, and any unmarked pre-start or closed-month lines are stamped looked-at after them.
  */
 export async function matchStrandedBankLines(services: Services, burrowId?: string): Promise<number> {
   const l = financeBankLines;
-  const stranded = await services.db
-    .select({ id: l.id, burrowId: l.burrowId })
-    .from(l)
-    .innerJoin(financeModule, eq(financeModule.burrowId, l.burrowId))
-    .where(
-      and(
-        eq(financeModule.enabled, true),
-        ...(burrowId ? [eq(l.burrowId, burrowId)] : []),
-        eq(l.status, 'new'),
-        eq(l.updatedAt, l.createdAt),
-      ),
-    )
-    .orderBy(asc(l.createdAt), asc(l.id))
-    .limit(STRANDED_MAX);
+  const inClosedMonth = sql`exists (
+    select 1 from ${financePeriods} p
+    where p.admin_id = ${l.adminId} and p.status = 'closed'
+      and ${l.bookingDate} between p.starts_on and p.ends_on)`;
+  const baseWhere = [
+    eq(financeModule.enabled, true),
+    ...(burrowId ? [eq(l.burrowId, burrowId)] : []),
+    eq(l.status, 'new'),
+    eq(l.updatedAt, l.createdAt),
+  ];
+  const [openStranded, blockedStranded] = await Promise.all([
+    services.db
+      .select({ id: l.id, burrowId: l.burrowId })
+      .from(l)
+      .innerJoin(financeModule, eq(financeModule.burrowId, l.burrowId))
+      .innerJoin(financeAdministrations, eq(financeAdministrations.id, l.adminId))
+      .where(and(...baseWhere, gte(l.bookingDate, financeAdministrations.startDate), not(inClosedMonth)))
+      .orderBy(asc(l.createdAt), asc(l.id))
+      .limit(STRANDED_MAX),
+    services.db
+      .select({ id: l.id, burrowId: l.burrowId })
+      .from(l)
+      .innerJoin(financeModule, eq(financeModule.burrowId, l.burrowId))
+      .innerJoin(financeAdministrations, eq(financeAdministrations.id, l.adminId))
+      .where(
+        and(...baseWhere, or(sql`${l.bookingDate} < ${financeAdministrations.startDate}`, inClosedMonth)),
+      )
+      .orderBy(asc(l.createdAt), asc(l.id))
+      .limit(BLOCKED_STAMP_MAX),
+  ]);
   const byBurrow = new Map<string, string[]>();
-  for (const line of stranded) byBurrow.set(line.burrowId, [...(byBurrow.get(line.burrowId) ?? []), line.id]);
+  for (const line of [...openStranded, ...blockedStranded])
+    byBurrow.set(line.burrowId, [...(byBurrow.get(line.burrowId) ?? []), line.id]);
   for (const [box, bankLineIds] of byBurrow)
     services.background.serial(`finance-hook:${box}`, 'finance stranded bank lines', () =>
       matchStoredBankLines(services, { burrowId: box, bankLineIds }),
     );
-  return stranded.length;
+  return openStranded.length + blockedStranded.length;
+}
+
+/**
+ * Hands `new` bank lines in a newly open date range (`[from, to]`, excluding any still-closed months) to matching and
+ * clears their looked-at mark (`updated_at = created_at`) inside the reopening or start-date-change command, only on
+ * lines that never had a draft the owner rejected or reversed (or a live draft). If the server stops before the hook
+ * runs, the catch-up (`matchStrandedBankLines`) still finds them.
+ */
+export async function reopenBankLinesForMatching(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'background' | 'services'>,
+  adminId: string,
+  range: { from: string; to: string },
+): Promise<string[]> {
+  if (range.from > range.to) return [];
+  const closed = await tx
+    .select({ startsOn: financePeriods.startsOn, endsOn: financePeriods.endsOn })
+    .from(financePeriods)
+    .where(and(eq(financePeriods.adminId, adminId), eq(financePeriods.status, 'closed')));
+  const inClosed =
+    closed.length > 0
+      ? not(
+          or(
+            ...closed.map((p) =>
+              and(gte(financeBankLines.bookingDate, p.startsOn), lte(financeBankLines.bookingDate, p.endsOn)),
+            ),
+          ) as NonNullable<ReturnType<typeof or>>,
+        )
+      : undefined;
+  const reopened = await tx
+    .update(financeBankLines)
+    .set({ updatedAt: financeBankLines.createdAt })
+    .where(
+      and(
+        eq(financeBankLines.burrowId, ctx.burrow.id),
+        eq(financeBankLines.adminId, adminId),
+        eq(financeBankLines.status, 'new'),
+        isNull(financeBankLines.proposalId),
+        gte(financeBankLines.bookingDate, range.from),
+        lte(financeBankLines.bookingDate, range.to),
+        ...(inClosed ? [inClosed] : []),
+        // Lines that had a draft rejected by the owner, posted (and later reversed), or still live stay untouched.
+        sql`not exists (select 1 from ${financeProposals} p where p.bank_line_id = ${financeBankLines.id} and p.status in ('rejected', 'posted', 'draft', 'approved'))`,
+      ),
+    )
+    .returning({ id: financeBankLines.id });
+  const ids = reopened.map((r) => r.id);
+  if (ids.length > 0) emitFinanceHook(ctx, 'bankLinesStored', { burrowId: ctx.burrow.id, bankLineIds: ids });
+  return ids;
 }
 
 export function listenForBankLines(): () => void {
@@ -498,7 +655,7 @@ export async function proposeForBankLine(
 ): Promise<{ proposal: ProposalRow } | { missing: BookingMissing[] }> {
   if (fxRate !== null && !isFxRate(fxRate)) throw badRequest('The rate must be above zero.');
   // A line that has a draft already is matched as if it had none: the new draft supersedes it.
-  const { byAdmin } = await matchingFacts(tx, ctx.burrow.id, [line.adminId], line.id);
+  const { byAdmin } = await matchingFacts(tx, ctx.burrow.id, [line.adminId], line.bookingDate, line.id);
   const own = byAdmin.get(line.adminId) as AdminMatching;
   const fx = fxRate === null ? null : { rate: fxRate, source: 'manual' as const };
   const out = await bookLine(tx, ctx, line, own, [], { madeBy, fallback: true, fx });
