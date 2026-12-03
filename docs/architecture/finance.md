@@ -140,11 +140,18 @@ months.
   allows kasstelsel), and `skippedRoles` (cleared whenever `formKind` changes), all sent from `FINANCE_FORMS_MINOR` (39)
   upward and omitted below it. Dated VAT scheme periods (`finance_vat_schemes`: non-overlapping `(starts_on, ends_on,
   scheme)` spans of `standard`, `kor` or `exempt`, sent as `vatSchemes` from `FINANCE_VAT_SCHEME_MINOR` (43) upward)
-  serve as the dated source of truth alongside `vatFiling`: saving `vatSchemes` keeps `vatFiling` synced to today's
-  active scheme, and saving `vatFiling` alone applies a dated change (`applyVatSchemeChange`, starting on `startDate`
-  when confirming `kor`/`exempt` before any purchase document is posted and on `effectiveFrom` / today otherwise);
-  `loadVatSchemes` reconstructs and reconciles periods from `vatFiling` and `finance_admin_changes` when
-  `finance_vat_schemes` is empty or behind an older runtime edit. Setting `formKind` keeps an untouched `legalForm`
+  are the source of truth; `vatFiling` mirrors the scheme of the later of today and the books' first day
+  (`vatSchemeRefDay`, `vatFilingFromSchemes`), keeping `mixed` or `unity` while that day is `standard`, and every read and
+  write keeps the stored mirror equal. No period starts or ends after that day (`future`), so a business set up ahead
+  may start its first period on its first day. Saving `vatFiling` alone applies a dated change
+  (`applyVatSchemeChange`): a first `kor`/`exempt` covers every day from `startDate` when no purchase was posted before,
+  and otherwise needs the owner's `effectiveFrom` (the strip and Settings ask, offering the books' first day); a change
+  between `returns`, `mixed` and `unity` leaves the periods alone. `loadVatSchemes` rebuilds the periods from
+  `vatFiling` and `finance_admin_changes` when `finance_vat_schemes` is empty or behind an older runtime's edit, under
+  the same rules, and an explicit clear of `vatFiling` resets them. Administration history sends `changed.vatSchemes`
+  only from minor 43. When the periods or `vatFiling` change, `redraftForSchemeChange` (`booking/vat-redraft.ts`) makes
+  again every rule-made, unedited purchase draft whose day moved between standard and KOR/exempt; other drafts stay and
+  live `look` holds the ones that no longer fit. Setting `formKind` keeps an untouched `legalForm`
   (`null`, empty, `B.V.` or `Eenmanszaak`) in step (`B.V.`, `Eenmanszaak`, or `null` for `other`) while leaving any
   other typed value alone.
   Every change is kept in `finance_admin_changes` with what changed, from what to what. VAT filing, VAT period, VAT id
@@ -334,6 +341,9 @@ upload meant for an import.
 - The totals are the amount without VAT, the VAT and the total that add up at a rate of VAT that exists
   (`formats/pdf-totals.ts`), from the lines that sum the invoice up; what is still owed is read apart. A credit note
   says so in a title, an annex (`Factuurbijlage`) is no invoice, and an invoice number in two parts keeps both.
+- A Dutch supplier's invoice that says the VAT is shifted to the buyer (“btw verlegd”, “reverse charge”) and charges no
+  VAT gets `nl_reverse_charge` on its VAT groups, with that line as evidence, so the draft books the VAT due (a UBL
+  file says the same with its `AE` category). The sums check accepts a reverse-charge group at VAT 0 whatever its rate.
 - A PDF without text (a scan) or a picture gets no fields. There is no OCR and no AI.
 - What Finance **leaves alone** (`documents/leave-alone.ts`) is normally never stored: the mail intake asks first (see
   Mail intake). It is an *unknown document*, from the inbox or all received mail only: text that doesn't read like an
@@ -1134,8 +1144,11 @@ After a posting:
   `standard` drafts future invoices from that supplier at their VAT rate without review. Purchases and receipts dated in
   a `kor` or `exempt` period draft through a dedicated gross branch (`resolveGrossPurchaseCode` in
   `packages/core/src/finance/vat-scheme.ts`, `buildInvoiceProposal`) folding ordinary supplier VAT into cost with
-  `vatCode: 'none'`; a purchase credit note drafts gross only when its matched credited invoice was booked gross
-  (`creditedInvoiceBooking`), and a reverse-charged purchase in a `kor`/`exempt` period books cost, a non-deductible VAT
+  `vatCode: 'none'`; a group without VAT drafts `none` only with a learned `none`, `nl_exempt` or `nl_zero` code or a
+  Dutch VAT-free code on the document, and otherwise goes to `review`. A purchase credit note drafts gross only when its
+  matched credited invoice was booked gross (`creditedInvoiceBooking`; an invoice booked with no input VAT is `no_vat`,
+  not split), and posting or reversing a purchase invoice makes again the unedited drafts of the credit notes that
+  credit it (`redraftCreditNotesOf`). Approval never learns `none` from a gross draft on a `standard` day. A reverse-charged purchase in a `kor`/`exempt` period books cost, a non-deductible VAT
   cost line (`vatCode: 'none'`) and VAT due on `vat_reverse_charge` (or `vat_payable`) with no input VAT line, accepted
   by `reverseChargeMisfits` and approval (`allowNoInputVat`).
 
@@ -1259,7 +1272,11 @@ period or booking date; and from `FINANCE_VAT_SCHEME_MINOR` 43 via `vat-schemes.
 carrying VAT in a `kor`/`exempt` period, `vat_eu_goods_threshold` on `eu_goods` purchases in a `kor`/`exempt` period
 (explaining the €10,000/year acquisition threshold and new-transport / excise exceptions), and `vat_credit_note_scheme`
 on a `kor`/`exempt` purchase credit note crediting a VAT-split or unknown invoice (all three mapped to `vat_no_returns`
-for minors 39–42)). `readyNotes` carries `unseen_account` (`{ code: 'unseen_account', side, direction }`) from minor 37,
+for minors 39–42), and `vat_gross_in_returns` on a purchase draft that puts the document's VAT in the cost on a
+`standard` day (left out below 43; *Book all* checks it under its lock, and `needs_look` details drop reasons the
+caller's minor doesn't know); `vat_sale_in_no_returns` needs VAT actually charged, `vat_unity` holds only outside
+`kor`/`exempt` periods, and `vat_incomplete` holds a period that combines figures of different returns while its 5g
+is unknown). `readyNotes` carries `unseen_account` (`{ code: 'unseen_account', side, direction }`) from minor 37,
 `current_account_balance`, `current_account_interest` (above €17,500) and `incoming_not_counted_vat` from minor 40, and
 `incidental_vat_return` from minor 43 on reverse-charged service and domestic reverse-charge purchases in a
 `kor`/`exempt` period so those drafts stay `ready` for *Book all* while carrying their note on the row. Sessions below
@@ -1778,8 +1795,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   `waitingPayments` notes from minor 40), this period's VAT to pay or
   claim back with its due day, lines to decide, and incoming-payment notes (not for books outside euros; at minor 43+
   `kor` and `exempt` periods show the VAT tile with `scheme`, replacing the due date with a KOR/exempt or incidental
-  return note and the €20,000 KOR turnover reminder, while sessions below 43 omit the tile for `kor`/`exempt`; `unity`
-  shows without due date, and `vatCashScheme` or `mixed` add their labels),
+  return note and the €20,000 KOR turnover reminder, while sessions below 43 omit the tile for `kor`/`exempt`; a period
+  is `changed` when it holds standard days and KOR/exempt days, and has a due date only when it holds a standard day
+  in the books; incidental VAT keeps its sign and the cash-scheme and incoming-VAT notes stay hidden in pure KOR/exempt
+  periods; `unity` shows without due date, and `vatCashScheme` or `mixed` add their labels),
   and what is owed both ways. Each tile
   opens Bank or the report behind it. The card's foot names the last closed month and who files. Below the cards is
   where documents come in from, with any messages a mailbox lost before they were read, and last the quiet line that
