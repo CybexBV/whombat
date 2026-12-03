@@ -589,7 +589,10 @@ export const ProposalLine = z.object({
   fxRate: FxRate.nullable(),
   fxSource: FxSource.nullable(),
   counterpartyId: FinanceCounterpartyId.nullable(),
-  /** The open item this line belongs to (`<counterparty id>:<invoice number>`), on receivables and payables. */
+  /**
+   * The open item this line belongs to (`<counterparty id>:<invoice number>`, or `<counterparty id>:~<dossier id>` for
+   * a document without a number or the secondary side of an accepted cross-kind twin pair), on receivables and payables.
+   */
   itemRef: Text(140).nullable(),
   documentId: FinanceDocumentId.nullable(),
   bankLineId: FinanceBankLineId.nullable(),
@@ -719,9 +722,36 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     counterpartyId: FinanceCounterpartyId,
     counterpartyName: Text(200),
   }),
+  z.object({
+    code: z.literal('pending_twin'),
+    twinDossierId: FinanceDossierId,
+  }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
+
+/**
+ * Two live documents the owner confirmed are not duplicates of each other (either a numbered + numberless pair on the
+ * same supplier, kind group, currency, total and date, or a cross-kind numbered pair such as a receipt and a purchase
+ * invoice with the same number). Valid only while both documents keep these compared fields and kinds; never overrides
+ * two numbered documents of the same kind.
+ */
+export const FinanceAcceptedTwinPair = z.object({
+  administrationId: FinanceAdministrationId,
+  dossierAId: FinanceDossierId,
+  dossierBId: FinanceDossierId,
+  kindA: DossierKind,
+  kindB: DossierKind,
+  counterpartyId: FinanceCounterpartyId,
+  invoiceNumberNormA: Text(80).nullable(),
+  invoiceNumberNormB: Text(80).nullable(),
+  currency: CurrencyCode.nullable(),
+  totalGross: MinorAmount.nullable(),
+  issueDate: FinanceDate.nullable(),
+  /** For a cross-kind numbered pair: which of the two keeps the ordinary key; the other opens on `~<dossierId>`. */
+  ordinaryDossierId: FinanceDossierId.nullable(),
+});
+export type FinanceAcceptedTwinPair = z.infer<typeof FinanceAcceptedTwinPair>;
 
 export const FinanceProposal = z.object({
   id: FinanceProposalId,
@@ -1118,6 +1148,7 @@ export const LedgerRow = z.object({
 export type LedgerRow = z.infer<typeof LedgerRow>;
 
 export const OpenItem = z.object({
+  /** `<counterpartyId>:<invoiceNumber>` or `<counterpartyId>:~<dossierId>` for numberless / secondary cross-kind items. */
   itemRef: Text(140),
   side: z.enum(['receivable', 'payable']),
   counterpartyId: FinanceCounterpartyId.nullable(),
@@ -1129,7 +1160,10 @@ export const OpenItem = z.object({
   dossierId: FinanceDossierId.nullable(),
   /** The day it is due, from its invoice (the dossier's fields), when there is one. */
   dueDate: FinanceDate.nullable().optional(),
-  /** The kind of the document the item came from (`receipt`, `purchase_invoice`, …), when there is one. */
+  /**
+   * The kind of the document the item came from (`receipt`, `purchase_invoice`, …), when there is one.
+   * Items with `documentKind === 'receipt'` are kept apart as receipts without a payment yet rather than unpaid bills.
+   */
   documentKind: DossierKind.nullable().optional(),
   /** The date on that document (the dossier's `issueDate`), when there is one. */
   documentDate: FinanceDate.nullable().optional(),

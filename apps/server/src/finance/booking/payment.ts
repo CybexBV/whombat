@@ -4,8 +4,8 @@
  * `paysInvoice` (To do's `related`), with that line's draft or booked proposal. Exactly one, or none. Reads only.
  */
 import type { FinanceBankLine, FinanceProposal } from '@whombat/core';
-import { itemRefFor, relatedPayment, type TodoInvoiceFacts } from '@whombat/core/finance';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { relatedPayment, type TodoInvoiceFacts } from '@whombat/core/finance';
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import {
   financeAccounts,
@@ -15,6 +15,7 @@ import {
 } from '../../db/schema/index';
 import { toFinanceBankLine } from '../bank/views';
 import { type DossierRow, isSetAside, SALES_KINDS } from '../documents/views';
+import { dossierItemRef } from './facts';
 import { withProblems } from './proposals';
 
 /** How many bank lines of the same amount are weighed at most; more than one fitting is no answer anyway. */
@@ -38,19 +39,31 @@ export async function dossierPayment(
       ),
     );
   const itemCodes = new Set(itemAccounts.map((a) => a.code));
-  // The item its booking opened (or will open): what its drafts and booking name on AR/AP, and its party and number.
+  // The item its live draft or unreversed booking in this business opened (or will open): never a reversed posting or
+  // another business's.
   const own = await db
     .select({ lines: financeProposals.lines })
     .from(financeProposals)
     .where(
-      and(eq(financeProposals.dossierId, dossier.id), inArray(financeProposals.status, ['draft', 'posted'])),
+      and(
+        eq(financeProposals.dossierId, dossier.id),
+        eq(financeProposals.adminId, dossier.adminId),
+        or(
+          eq(financeProposals.status, 'draft'),
+          and(
+            eq(financeProposals.status, 'posted'),
+            isNotNull(financeProposals.entryId),
+            sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeProposals.entryId})`,
+          ),
+        ),
+      ),
     );
   const refs = new Set(
     own.flatMap((p) =>
       p.lines.flatMap((l) => (l.itemRef && itemCodes.has(l.accountCode) ? [l.itemRef] : [])),
     ),
   );
-  const named = itemRefFor(dossier.counterpartyId, f.invoiceNumber);
+  const named = await dossierItemRef(db, dossier);
   if (named) refs.add(named);
   if (refs.size > 0 && itemCodes.size > 0) {
     const settling = await db

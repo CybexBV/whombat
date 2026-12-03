@@ -9,12 +9,29 @@ import type { AccountRole, DossierKind, OpenItem, VatCode } from '@whombat/core'
 import {
   type BookingAccount,
   type BookingCounterparty,
+  invoiceNumberOfRef,
+  isDossierItemRef,
   itemRefFor,
   normalizeIban,
+  normalizeInvoiceNumber,
   type OpenItemFacts,
 } from '@whombat/core/finance';
 import { FINANCE_GUARDS_MINOR } from '@whombat/protocol/session';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
@@ -29,9 +46,12 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
+import { dossiersUsingDossierKey, type LiveTwinInput } from '../documents/twins';
 import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import type { AccountRow, AdministrationRow } from '../views';
+
+export { invoiceNumberOfRef };
 
 type Reader = Db | Tx;
 
@@ -315,12 +335,6 @@ async function readOpenItems(
     .sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.itemRef.localeCompare(b.itemRef));
 }
 
-/** The invoice number part of an item key (`fcp_…:INV2027001`), as compared. */
-export function invoiceNumberOfRef(itemRef: string): string | null {
-  const at = itemRef.indexOf(':');
-  return at >= 0 && at < itemRef.length - 1 ? itemRef.slice(at + 1) : null;
-}
-
 /** The counterparty id part of an item key (`fcp_…:INV2027001`), or null when malformed. */
 export function counterpartyIdOfRef(itemRef: string | null | undefined): string | null {
   if (!itemRef) return null;
@@ -477,14 +491,21 @@ export function otherCounterpartyForIban(
   return holders.find((h) => h.id !== itemCounterpartyId) ?? null;
 }
 
-/** Why a credit note's link can't settle the invoice it points to. */
-export type CreditLinkMisfit = 'not_invoice' | 'other_party' | 'other_currency' | 'no_item' | 'not_open';
+/** Why a credit note's link can't settle the invoice it points to, or why its credited number needs choosing. */
+export type CreditLinkMisfit =
+  | 'not_invoice'
+  | 'other_party'
+  | 'other_currency'
+  | 'no_item'
+  | 'not_open'
+  | 'ambiguous';
 
 /**
- * Where a credit note's open-item line books. `none`: it has no link, so the number it names decides, as for any
- * credit note. `item`: the item of the invoice it is linked to; the owner's link wins over the number the credit note
- * names. `ask`: the link can't settle that item safely, so the owner decides before any draft and nothing posts
- * against the number instead.
+ * Where a credit note's open-item line books. `none`: it has no link (and its credited number doesn't fit two live
+ * documents), so the number it names decides, as for any credit note. `item`: the item of the document it is linked
+ * to; the owner's link wins over the number the credit note names. `ask`: the link can't settle that item safely (or
+ * the credited number fits two or more live documents), so the owner decides before any draft and nothing posts against
+ * the number instead.
  */
 export type CreditItem =
   | { link: 'none' }
@@ -492,44 +513,282 @@ export type CreditItem =
   | { link: 'ask'; why: CreditLinkMisfit };
 
 type DossierFacts = typeof financeDossiers.$inferSelect;
+type SelectReader = Pick<Db | Tx, 'select' | 'selectDistinct'>;
 
-/** The invoice kind each credit note settles. */
-const CREDITED_KIND: Partial<Record<string, DossierFacts['kind']>> = {
-  purchase_credit_note: 'purchase_invoice',
-  sales_credit_note: 'sales_invoice',
-};
+/** The document kinds each credit note settles: a purchase credit note can settle a purchase invoice or a receipt. */
+export function creditedKindsOf(kind: string): DossierKind[] | null {
+  if (kind === 'purchase_credit_note') return ['purchase_invoice', 'receipt'];
+  if (kind === 'sales_credit_note') return ['sales_invoice'];
+  return null;
+}
 
-/** Statuses of a dossier that is no live invoice: nothing to settle. */
-const SET_ASIDE = new Set<string>(['duplicate', 'not_invoice', 'error']);
+/** Statuses of a dossier that is no live document to settle. */
+const SET_ASIDE_LIST = ['duplicate', 'not_invoice', 'error'] as const;
+const SET_ASIDE = new Set<string>(SET_ASIDE_LIST);
+
+/** Which open-item account role a dossier kind posts on, or null for `other`. */
+function itemRoleOfKind(kind: string): 'receivables' | 'payables' | null {
+  if (kind === 'sales_invoice' || kind === 'sales_credit_note') return 'receivables';
+  if (kind === 'purchase_invoice' || kind === 'receipt' || kind === 'purchase_credit_note') return 'payables';
+  return null;
+}
 
 /**
- * The item a linked credit note settles (see `CreditItem`). The link fits when it points to a live invoice of the
- * credit note's own side in its business, from the same supplier (or customer), in the same currency, with an item:
- * the one its booking opened, or while it isn't booked, the one its number will open. A booked invoice must still have
- * at least the credit note open (in the books' currency; in another currency, anything open), unless the owner said to
- * book it anyway: a credit note on a paid invoice is money the other side owes back, which is theirs to decide.
+ * Rebook rule for `~` keys (batched): for each dossier whose last reversed posting in its current business opened a
+ * `~` key on its side for its current counterparty, keeps that `~` key iff something besides the dossier's own
+ * postings and their reversals still leaves a non-zero net balance on that item in this business (such as a payment).
+ * Never keeps a numbered key, and never crosses into another business.
+ */
+export async function keptTildeKeys(
+  db: SelectReader,
+  dossiers: readonly Pick<DossierFacts, 'id' | 'adminId' | 'counterpartyId' | 'kind'>[],
+): Promise<Map<string, string>> {
+  const eligible = dossiers.filter(
+    (d) => d.adminId !== null && d.counterpartyId !== null && itemRoleOfKind(d.kind) !== null,
+  );
+  const out = new Map<string, string>();
+  if (eligible.length === 0) return out;
+
+  const dossierIds = [...new Set(eligible.map((d) => d.id))];
+  const adminIds = [...new Set(eligible.map((d) => d.adminId as string))];
+  const postedRows = await db
+    .select({
+      dossierId: financeProposals.dossierId,
+      adminId: financeProposals.adminId,
+      entryId: financeProposals.entryId,
+      isReversed: sql<boolean>`exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeProposals.entryId})`,
+    })
+    .from(financeProposals)
+    .where(
+      and(
+        inArray(financeProposals.dossierId, dossierIds),
+        inArray(financeProposals.adminId, adminIds),
+        eq(financeProposals.status, 'posted'),
+        isNotNull(financeProposals.entryId),
+      ),
+    )
+    .orderBy(desc(financeProposals.approvedAt), desc(financeProposals.createdAt), desc(financeProposals.id));
+  if (postedRows.length === 0) return out;
+
+  const ownEntriesByKey = new Map<string, Set<string>>();
+  const lastReversedByKey = new Map<string, string>();
+  for (const row of postedRows) {
+    if (!row.dossierId || !row.entryId) continue;
+    const key = `${row.dossierId} ${row.adminId}`;
+    const set = ownEntriesByKey.get(key) ?? new Set<string>();
+    set.add(row.entryId);
+    ownEntriesByKey.set(key, set);
+    if (row.isReversed && !lastReversedByKey.has(key)) lastReversedByKey.set(key, row.entryId);
+  }
+  const reversedEntryIds = [
+    ...new Set(
+      eligible.flatMap((d) => {
+        const entryId = lastReversedByKey.get(`${d.id} ${d.adminId}`);
+        return entryId ? [entryId] : [];
+      }),
+    ),
+  ];
+  if (reversedEntryIds.length === 0) return out;
+
+  const revLines = await db
+    .selectDistinct({
+      entryId: financeLines.entryId,
+      adminId: financeLines.adminId,
+      role: financeAccounts.role,
+      itemRef: financeLines.itemRef,
+    })
+    .from(financeLines)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(
+      and(
+        inArray(financeLines.entryId, reversedEntryIds),
+        isNotNull(financeLines.itemRef),
+        inArray(financeAccounts.role, ['receivables', 'payables']),
+      ),
+    );
+
+  const candidates: {
+    dossierId: string;
+    adminId: string;
+    role: 'receivables' | 'payables';
+    itemRef: string;
+    ownEntries: Set<string>;
+  }[] = [];
+  for (const d of eligible) {
+    const adminId = d.adminId as string;
+    const role = itemRoleOfKind(d.kind) as 'receivables' | 'payables';
+    const key = `${d.id} ${adminId}`;
+    const revEntryId = lastReversedByKey.get(key);
+    if (!revEntryId) continue;
+    const refs = revLines
+      .filter((l) => l.entryId === revEntryId && l.adminId === adminId && l.role === role && l.itemRef)
+      .map((l) => l.itemRef as string);
+    if (refs.length !== 1) continue;
+    const ref = refs[0] as string;
+    if (!isDossierItemRef(ref) || counterpartyIdOfRef(ref) !== d.counterpartyId) continue;
+    candidates.push({
+      dossierId: d.id,
+      adminId,
+      role,
+      itemRef: ref,
+      ownEntries: ownEntriesByKey.get(key) ?? new Set<string>(),
+    });
+  }
+  if (candidates.length === 0) return out;
+
+  const candAdminIds = [...new Set(candidates.map((c) => c.adminId))];
+  const candRefs = [...new Set(candidates.map((c) => c.itemRef))];
+  const itemLines = await db
+    .select({
+      adminId: financeLines.adminId,
+      itemRef: financeLines.itemRef,
+      role: financeAccounts.role,
+      entryId: financeLines.entryId,
+      reversesEntryId: financeEntries.reversesEntryId,
+      debit: financeLines.debit,
+      credit: financeLines.credit,
+    })
+    .from(financeLines)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .where(
+      and(
+        inArray(financeLines.adminId, candAdminIds),
+        inArray(financeLines.itemRef, candRefs),
+        inArray(financeAccounts.role, ['receivables', 'payables']),
+      ),
+    );
+
+  for (const c of candidates) {
+    let net = 0;
+    for (const l of itemLines) {
+      if (l.adminId !== c.adminId || l.itemRef !== c.itemRef || l.role !== c.role) continue;
+      if (c.ownEntries.has(l.entryId)) continue;
+      if (l.reversesEntryId !== null && c.ownEntries.has(l.reversesEntryId)) continue;
+      net += l.debit - l.credit;
+    }
+    if (net !== 0) out.set(c.dossierId, c.itemRef);
+  }
+  return out;
+}
+
+/** Single-dossier helper for `keptTildeKeys`. */
+export async function keptTildeKey(
+  db: SelectReader,
+  dossier: Pick<DossierFacts, 'id' | 'adminId' | 'counterpartyId' | 'kind'>,
+): Promise<string | null> {
+  return (await keptTildeKeys(db, [dossier])).get(dossier.id) ?? null;
+}
+
+/** What `dossierItemRefs` needs to resolve each dossier's item key through `itemRefFor`. */
+export type DossierKeyInput = LiveTwinInput & Pick<DossierFacts, 'fields'>;
+
+/**
+ * Resolves each dossier's open-item key through the one key function (`itemRefFor`), taking accepted cross-kind
+ * twin pairs (`useDossierKey`) and the rebook rule (`keptTildeKey`) into account. Batched.
+ */
+export async function dossierItemRefs(
+  db: SelectReader,
+  dossiers: readonly DossierKeyInput[],
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  if (dossiers.length === 0) return out;
+  const [useDossierKeySet, keptMap] = await Promise.all([
+    dossiersUsingDossierKey(db, dossiers),
+    keptTildeKeys(db, dossiers),
+  ]);
+  for (const d of dossiers) {
+    const isCredit = d.kind === 'purchase_credit_note' || d.kind === 'sales_credit_note';
+    const creditedNumber = isCredit ? normalizeInvoiceNumber(d.fields.creditedInvoiceNumber) : null;
+    const itemNumber = creditedNumber ? d.fields.creditedInvoiceNumber : d.fields.invoiceNumber;
+    out.set(
+      d.id,
+      itemRefFor(d.counterpartyId, itemNumber, {
+        dossierId: d.id,
+        useDossierKey: useDossierKeySet.has(d.id),
+        keptTildeKey: keptMap.get(d.id) ?? null,
+      }),
+    );
+  }
+  return out;
+}
+
+/** Single-dossier helper for `dossierItemRefs`. */
+export async function dossierItemRef(db: SelectReader, dossier: DossierKeyInput): Promise<string | null> {
+  return (await dossierItemRefs(db, [dossier])).get(dossier.id) ?? null;
+}
+
+/**
+ * Live documents in the business (and staging) that a credit note's `creditedInvoiceNumber` fits (at most 2 returned).
+ * Shared by `creditedInvoice` (auto-link when 1 fits) and `creditItem` (ask `credit_link` when 2+ fit), so both always
+ * agree on how many candidates exist.
+ */
+export async function creditedInvoiceCandidates(
+  db: Pick<Db | Tx, 'select'>,
+  row: Pick<DossierFacts, 'id' | 'burrowId' | 'adminId' | 'counterpartyId' | 'kind' | 'fields'>,
+): Promise<string[]> {
+  const kinds = creditedKindsOf(row.kind);
+  const number = normalizeInvoiceNumber(row.fields.creditedInvoiceNumber);
+  if (!kinds || !number || !row.counterpartyId) return [];
+  const found = await db
+    .select({ id: financeDossiers.id })
+    .from(financeDossiers)
+    .where(
+      and(
+        eq(financeDossiers.burrowId, row.burrowId),
+        eq(financeDossiers.counterpartyId, row.counterpartyId),
+        inArray(financeDossiers.kind, kinds),
+        eq(financeDossiers.invoiceNumberNorm, number),
+        notInArray(financeDossiers.status, [...SET_ASIDE_LIST]),
+        ne(financeDossiers.id, row.id),
+        ...(row.adminId
+          ? [or(eq(financeDossiers.adminId, row.adminId), isNull(financeDossiers.adminId))]
+          : []),
+      ),
+    )
+    .limit(2);
+  return found.map((f) => f.id);
+}
+
+/**
+ * The item a credit note settles (see `CreditItem`). When unlinked, asks `ambiguous` if its `creditedInvoiceNumber`
+ * fits two or more live documents (e.g. an accepted cross-kind pair). When linked, the link fits when it points to a
+ * live document of the credit note's credited kinds in its business, from the same supplier (or customer), in the same
+ * currency, with an item: the one its active booking opened, or while it isn't booked, the one `dossierItemRef` will
+ * open. A booked document must still have at least the credit note open (in the books' currency; in another currency,
+ * anything open), unless the owner said to book it anyway.
  */
 export async function creditItem(
   db: Reader,
-  note: Pick<DossierFacts, 'id' | 'kind' | 'adminId' | 'counterpartyId' | 'fields' | 'relatedDossierId'>,
+  note: Pick<
+    DossierFacts,
+    'id' | 'burrowId' | 'kind' | 'adminId' | 'counterpartyId' | 'fields' | 'relatedDossierId'
+  >,
 ): Promise<CreditItem> {
-  const invoiceKind = CREDITED_KIND[note.kind];
-  if (!invoiceKind || !note.relatedDossierId) return { link: 'none' };
+  const kinds = creditedKindsOf(note.kind);
+  if (!kinds) return { link: 'none' };
   const ask = (why: CreditLinkMisfit): CreditItem => ({ link: 'ask', why });
+  if (!note.relatedDossierId) {
+    const candidates = await creditedInvoiceCandidates(db, note);
+    return candidates.length >= 2 ? ask('ambiguous') : { link: 'none' };
+  }
   const [invoice] = await db
     .select({
       id: financeDossiers.id,
+      burrowId: financeDossiers.burrowId,
       kind: financeDossiers.kind,
       status: financeDossiers.status,
       adminId: financeDossiers.adminId,
       counterpartyId: financeDossiers.counterpartyId,
+      invoiceNumberNorm: financeDossiers.invoiceNumberNorm,
       fields: financeDossiers.fields,
+      createdAt: financeDossiers.createdAt,
     })
     .from(financeDossiers)
     .where(eq(financeDossiers.id, note.relatedDossierId));
   if (
     !invoice ||
-    invoice.kind !== invoiceKind ||
+    !kinds.includes(invoice.kind as DossierKind) ||
     SET_ASIDE.has(invoice.status) ||
     !note.adminId ||
     invoice.adminId !== note.adminId
@@ -543,11 +802,11 @@ export async function creditItem(
   const base = books?.currency ?? 'EUR';
   const currency = note.fields.currency ?? base;
   if ((invoice.fields.currency ?? base) !== currency) return ask('other_currency');
-  const role = invoiceKind === 'sales_invoice' ? 'receivables' : 'payables';
+  const role = note.kind === 'sales_credit_note' ? 'receivables' : 'payables';
   const booked = invoice.status === 'booked';
   const itemRef = booked
-    ? await bookedItem(db, invoice.id, role)
-    : itemRefFor(invoice.counterpartyId, invoice.fields.invoiceNumber);
+    ? await bookedItem(db, invoice.id, note.adminId, role)
+    : await dossierItemRef(db, invoice);
   if (!itemRef) return ask('no_item');
   // An item's key names its counterparty: one of another counterparty's is never this credit note's to settle.
   if (!itemRef.startsWith(`${note.counterpartyId}:`)) return ask('other_party');
@@ -560,13 +819,29 @@ export async function creditItem(
   return { link: 'item', itemRef };
 }
 
-/** The item a booked invoice's latest posting opened on its side; null when it opened none, or more than one. */
-async function bookedItem(db: Reader, dossierId: string, role: AccountRole): Promise<string | null> {
+/**
+ * The item a booked dossier's latest unreversed posting opened in its own business on its side; null when it opened
+ * none, or more than one. Never reads a reversed posting or another business's posting.
+ */
+async function bookedItem(
+  db: Reader,
+  dossierId: string,
+  adminId: string,
+  role: AccountRole,
+): Promise<string | null> {
   const [posted] = await db
     .select({ entryId: financeProposals.entryId })
     .from(financeProposals)
-    .where(and(eq(financeProposals.dossierId, dossierId), eq(financeProposals.status, 'posted')))
-    .orderBy(desc(financeProposals.approvedAt), desc(financeProposals.createdAt))
+    .where(
+      and(
+        eq(financeProposals.dossierId, dossierId),
+        eq(financeProposals.adminId, adminId),
+        eq(financeProposals.status, 'posted'),
+        isNotNull(financeProposals.entryId),
+        sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeProposals.entryId})`,
+      ),
+    )
+    .orderBy(desc(financeProposals.approvedAt), desc(financeProposals.createdAt), desc(financeProposals.id))
     .limit(1);
   if (!posted?.entryId) return null;
   const refs = await db
@@ -576,6 +851,7 @@ async function bookedItem(db: Reader, dossierId: string, role: AccountRole): Pro
     .where(
       and(
         eq(financeLines.entryId, posted.entryId),
+        eq(financeLines.adminId, adminId),
         isNotNull(financeLines.itemRef),
         eq(financeAccounts.role, role),
       ),

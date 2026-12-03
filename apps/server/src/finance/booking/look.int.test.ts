@@ -10,6 +10,7 @@ import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   events,
+  financeAcceptedTwinPairs,
   financeBankLines,
   financeBankStatements,
   financeCounterparties,
@@ -166,6 +167,29 @@ async function postPurchaseInvoice(
   expect(approved.status).toBe('ok');
   if (approved.status !== 'ok') throw new Error('expected ok');
   return { proposalId: created.result.id, entryId: approved.result.entryId, itemRef };
+}
+
+async function acceptCrossKindPair(invId: string, rcptId: string, invoiceNumber: string): Promise<void> {
+  const [aId, bId] = invId < rcptId ? [invId, rcptId] : [rcptId, invId];
+  const [kindA, kindB] = invId < rcptId ? ['purchase_invoice', 'receipt'] : ['receipt', 'purchase_invoice'];
+  const norm = invoiceNumber.toUpperCase();
+  await db().insert(financeAcceptedTwinPairs).values({
+    burrowId: TEST_BURROW_ID,
+    adminId: holding,
+    dossierAId: aId,
+    dossierBId: bId,
+    kindA,
+    kindB,
+    counterpartyId: acme,
+    invoiceNumberNormA: norm,
+    invoiceNumberNormB: norm,
+    currency: null,
+    totalGross: null,
+    issueDate: null,
+    ordinaryDossierId: invId,
+    createdAt: now(),
+    createdBy: IDS.mara,
+  });
 }
 
 async function seedDossier(kind: string, invoiceNumber: string, relatedDossierId?: string): Promise<string> {
@@ -385,6 +409,7 @@ describe('*Book all* flag and live look check', () => {
     // Case A: two distinct opening-direction dossiers (purchase_invoice + receipt) on one item key.
     const d1 = await seedDossier('purchase_invoice', 'LOOK-TWODOC-1');
     const d2 = await seedDossier('receipt', 'LOOK-TWODOC-1');
+    await acceptCrossKindPair(d1, d2, 'LOOK-TWODOC-1');
     const inv1 = await postPurchaseInvoice('LOOK-TWODOC-1', 6_000, { dossierId: d1 });
     await postPurchaseInvoice('LOOK-TWODOC-1', 4_000, { dossierId: d2 });
 
@@ -484,6 +509,7 @@ describe('*Book all* flag and live look check', () => {
   it('refuses with hard errors (draft_outdated, proposal_problems) before needs_look under bookAll', async () => {
     const d1 = await seedDossier('purchase_invoice', 'LOOK-HARD-1');
     const d2 = await seedDossier('receipt', 'LOOK-HARD-1');
+    await acceptCrossKindPair(d1, d2, 'LOOK-HARD-1');
     const inv = await postPurchaseInvoice('LOOK-HARD-1', 5_000, { dossierId: d1 });
     await postPurchaseInvoice('LOOK-HARD-1', 5_000, { dossierId: d2 });
 

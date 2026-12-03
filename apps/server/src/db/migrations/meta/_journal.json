@@ -533,6 +533,13 @@
       "when": 1796277289771,
       "tag": "0075_finance_roles_marker",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796283176153,
+      "tag": "0076_finance_accepted_twin_pairs",
+      "breakpoints": true
     }
   ]
 }

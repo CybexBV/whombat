@@ -17,10 +17,12 @@
  * predicates: `ownAccountLine`, `batchLine`, `feeNamesParty`, `otherCounterpartyIban`.
  */
 import type { AccountRole, AccountType, DraftLookReason } from '@whombat/core';
-import { MoneyRangeError } from '@whombat/core/finance';
-import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { itemRefFor, MoneyRangeError } from '@whombat/core/finance';
+import { FINANCE_NUMBERLESS_MINOR } from '@whombat/protocol/session';
+import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
+  financeAcceptedTwinPairs,
   financeAccounts,
   financeAdministrations,
   financeBankAccounts,
@@ -38,6 +40,7 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { normalizeIban } from '../counterparties';
+import { dossiersUsingDossierKey, findTwinsInMemory, NOT_LIVE_DOSSIER_STATUSES } from '../documents/twins';
 import {
   bankDraftItemSettlements,
   checkBankDraftItem,
@@ -51,7 +54,7 @@ import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import type { ProposalRow } from '../views';
 import { isManualHandWork } from './drafts';
-import { type CreditItem, creditItem } from './facts';
+import { type CreditItem, creditItem, keptTildeKeys } from './facts';
 import {
   type ItemSide,
   itemReservationKey,
@@ -161,6 +164,19 @@ export interface LookSettledItem {
   lastDate: string;
 }
 
+/** Whether a caller's session minor knows the A1b numberless-document `look` reasons (`pending_twin`). */
+export const readsFinanceNumberless = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_NUMBERLESS_MINOR;
+
+/** Filters out A1b-only `DraftLookReason` codes (`pending_twin`) for older sessions below minor 38. */
+export function filterDraftLookReasons(
+  reasons: readonly DraftLookReason[],
+  protocolMinor?: number,
+): DraftLookReason[] {
+  if (readsFinanceNumberless(protocolMinor)) return [...reasons];
+  return reasons.filter((r) => r.code !== 'pending_twin');
+}
+
 export interface LookDossier {
   id: string;
   adminId: string | null;
@@ -169,8 +185,12 @@ export interface LookDossier {
   counterpartyId: string | null;
   relatedDossierId: string | null;
   hasOpenQuestion: boolean;
-  /** Pre-computed `creditItem` result for credit notes with a `relatedDossierId`. */
+  /** Pre-computed `creditItem` result for credit notes (linked or unlinked). */
   creditItem: CreditItem | null;
+  /** A non-accepted live twin of this dossier that is already booked (triggers `draft_outdated`). */
+  bookedTwinId?: string | null | undefined;
+  /** A non-accepted live twin of this dossier that is still pending (triggers `pending_twin` note). */
+  pendingTwinId?: string | null | undefined;
 }
 
 export interface LookCounterparty {
@@ -184,6 +204,8 @@ export interface LookLinkFacts {
   itemAdminIds: ReadonlyMap<string, ReadonlySet<string>>;
   dossierDocumentIds: ReadonlyMap<string, ReadonlySet<string>>;
   businessDocumentIds: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Resolved own-item key per draft id (for `~` keys, cross-kind pairs and rebooked paid `~` items). */
+  ownItemRefByDraft?: ReadonlyMap<string, string | null> | undefined;
 }
 
 /**
@@ -290,11 +312,15 @@ export function evaluateDraftLook(
     refusalReasons.push({ code: 'bank_line_mismatch' });
   };
 
-  // 1. Dossier check (mirrors `checkDossier` in `ledger/approve.ts`).
+  // 1. Dossier check (mirrors `checkDossier` and `checkDossierTwin` in `ledger/approve.ts`).
   const dossier = draft.dossierId ? (snapshot.dossiers.get(draft.dossierId) ?? null) : null;
   const dossierProblem = checkDossierFits(draft, dossier);
   if (dossierProblem === 'draft_outdated') addDraftOutdated();
   else if (dossierProblem === 'dossier_not_ready') refusalReasons.push({ code: 'dossier_not_ready' });
+  else if (dossier?.bookedTwinId) addDraftOutdated();
+  else if (dossier?.pendingTwinId) {
+    noteReasons.push({ code: 'pending_twin', twinDossierId: dossier.pendingTwinId });
+  }
 
   // 2. Credit note link check (mirrors `checkCreditLink`).
   if (dossier && checkCreditLinkFits(draft, dossier.creditItem, roleOf)) addDraftOutdated();
@@ -386,10 +412,12 @@ export function evaluateDraftLook(
       : draft.madeBy === 'person'
         ? (snapshot.links.businessDocumentIds.get(draft.adminId) ?? EMPTY_SET)
         : EMPTY_SET;
+    const ownItemRef = snapshot.links.ownItemRefByDraft?.get(draft.id);
     const misfit = checkLineLinksPure(draft, {
       knownCounterpartyIds: snapshot.links.knownCounterpartyIds,
       itemAdminIds: snapshot.links.itemAdminIds,
       allowedDocuments,
+      ...(ownItemRef !== undefined ? { ownItemRef } : {}),
     });
     if (misfit) addDraftOutdated();
   }
@@ -660,12 +688,15 @@ async function readLookSnapshot(
       : db
           .select({
             id: financeDossiers.id,
+            burrowId: financeDossiers.burrowId,
             adminId: financeDossiers.adminId,
             status: financeDossiers.status,
             kind: financeDossiers.kind,
             counterpartyId: financeDossiers.counterpartyId,
+            invoiceNumberNorm: financeDossiers.invoiceNumberNorm,
             fields: financeDossiers.fields,
             relatedDossierId: financeDossiers.relatedDossierId,
+            createdAt: financeDossiers.createdAt,
           })
           .from(financeDossiers)
           .where(and(eq(financeDossiers.burrowId, burrowId), inArray(financeDossiers.id, dossierIds))),
@@ -785,9 +816,22 @@ async function readLookSnapshot(
   const counterpartyIdList = [...linkCounterpartyIds];
   const allBurrowAdminIds = allBurrowAdmins.map((a) => a.id);
 
-  // Wave 2: counterparty lookups, cross-business item refs, document links and linked credit notes.
-  const linkedCreditDossiers = dossierRows.filter(
-    (d) => (d.kind === 'purchase_credit_note' || d.kind === 'sales_credit_note') && d.relatedDossierId,
+  // Wave 2: counterparty lookups, cross-business item refs, document links, credit notes, twins and own-item keys.
+  const creditDossiers = dossierRows.filter(
+    (d) => d.kind === 'purchase_credit_note' || d.kind === 'sales_credit_note',
+  );
+  const twinEligibleDossiers = dossierRows.filter((d) => d.adminId !== null && d.counterpartyId !== null);
+  const twinAdminIds = [...new Set(twinEligibleDossiers.map((d) => d.adminId as string))];
+  const twinPartyIds = [...new Set(twinEligibleDossiers.map((d) => d.counterpartyId as string))];
+  const twinDossierIds = twinEligibleDossiers.map((d) => d.id);
+  const dossierById = new Map(dossierRows.map((d) => [d.id, d]));
+  const ownKeyDrafts = drafts.filter((d) => {
+    if (d.madeBy === 'import' || !d.dossierId) return false;
+    const row = dossierById.get(d.dossierId);
+    return row?.adminId === d.adminId;
+  });
+  const ownKeyDossiers = [...new Set(ownKeyDrafts.map((d) => d.dossierId as string))].map(
+    (id) => dossierById.get(id) as (typeof dossierRows)[number],
   );
   const [
     counterpartiesByIbanRows,
@@ -796,6 +840,10 @@ async function readLookSnapshot(
     dossierDocRows,
     businessDocsMap,
     creditItems,
+    twinCandidateRows,
+    acceptedTwinPairRows,
+    useDossierKeySet,
+    keptTildeMap,
   ] = await Promise.all([
     lineIbans.length === 0
       ? []
@@ -867,7 +915,56 @@ async function readLookSnapshot(
           .from(financeDossierDocuments)
           .where(inArray(financeDossierDocuments.dossierId, [...dossierDocPairs.keys()])),
     loadBusinessDocuments(db, personDocIdsByAdmin),
-    Promise.all(linkedCreditDossiers.map(async (d) => [d.id, await creditItem(db, d)] as const)),
+    Promise.all(creditDossiers.map(async (d) => [d.id, await creditItem(db, d)] as const)),
+    twinEligibleDossiers.length === 0
+      ? []
+      : db
+          .select({
+            id: financeDossiers.id,
+            burrowId: financeDossiers.burrowId,
+            adminId: financeDossiers.adminId,
+            status: financeDossiers.status,
+            kind: financeDossiers.kind,
+            counterpartyId: financeDossiers.counterpartyId,
+            invoiceNumberNorm: financeDossiers.invoiceNumberNorm,
+            fields: financeDossiers.fields,
+            createdAt: financeDossiers.createdAt,
+          })
+          .from(financeDossiers)
+          .where(
+            and(
+              eq(financeDossiers.burrowId, burrowId),
+              inArray(financeDossiers.adminId, twinAdminIds),
+              inArray(financeDossiers.counterpartyId, twinPartyIds),
+              notInArray(financeDossiers.status, NOT_LIVE_DOSSIER_STATUSES),
+            ),
+          ),
+    twinEligibleDossiers.length === 0
+      ? []
+      : db
+          .select()
+          .from(financeAcceptedTwinPairs)
+          .where(
+            and(
+              inArray(financeAcceptedTwinPairs.adminId, twinAdminIds),
+              or(
+                inArray(financeAcceptedTwinPairs.dossierAId, twinDossierIds),
+                inArray(financeAcceptedTwinPairs.dossierBId, twinDossierIds),
+              ),
+            ),
+          ),
+    ownKeyDossiers.length === 0 ? new Set<string>() : dossiersUsingDossierKey(db, ownKeyDossiers),
+    ownKeyDrafts.length === 0
+      ? new Map<string, string>()
+      : keptTildeKeys(
+          db,
+          ownKeyDrafts.map((d) => ({
+            id: d.dossierId as string,
+            adminId: d.adminId,
+            counterpartyId: d.counterpartyId,
+            kind: (dossierById.get(d.dossierId as string) as (typeof dossierRows)[number]).kind,
+          })),
+        ),
   ]);
 
   const baseCurrencyByAdmin = new Map(admins.map((a) => [a.id, a.baseCurrency]));
@@ -929,20 +1026,40 @@ async function readLookSnapshot(
   const openDossierSet = new Set(openQuestionDossiers.flatMap((q) => (q.dossierId ? [q.dossierId] : [])));
   const creditByDossier = new Map<string, CreditItem>(creditItems);
   const dossiers = new Map<string, LookDossier>(
-    dossierRows.map((d) => [
-      d.id,
-      {
-        id: d.id,
-        adminId: d.adminId,
-        status: d.status,
-        kind: d.kind,
-        counterpartyId: d.counterpartyId,
-        relatedDossierId: d.relatedDossierId,
-        hasOpenQuestion: openDossierSet.has(d.id),
-        creditItem: creditByDossier.get(d.id) ?? null,
-      },
-    ]),
+    dossierRows.map((d) => {
+      const twins =
+        d.adminId && d.counterpartyId ? findTwinsInMemory(d, twinCandidateRows, acceptedTwinPairRows) : [];
+      const bookedTwin = twins.find((t) => t.status === 'booked') ?? null;
+      const pendingTwin = bookedTwin ? null : (twins[0] ?? null);
+      return [
+        d.id,
+        {
+          id: d.id,
+          adminId: d.adminId,
+          status: d.status,
+          kind: d.kind,
+          counterpartyId: d.counterpartyId,
+          relatedDossierId: d.relatedDossierId,
+          hasOpenQuestion: openDossierSet.has(d.id),
+          creditItem: creditByDossier.get(d.id) ?? null,
+          bookedTwinId: bookedTwin?.id ?? null,
+          pendingTwinId: pendingTwin?.id ?? null,
+        },
+      ];
+    }),
   );
+  const ownItemRefByDraft = new Map<string, string | null>();
+  for (const d of ownKeyDrafts) {
+    const dossierId = d.dossierId as string;
+    ownItemRefByDraft.set(
+      d.id,
+      itemRefFor(d.counterpartyId, d.invoiceNumber, {
+        dossierId,
+        useDossierKey: useDossierKeySet.has(dossierId),
+        keptTildeKey: keptTildeMap.get(dossierId) ?? null,
+      }),
+    );
+  }
 
   const itemAdminIds = new Map<string, Set<string>>();
   for (const row of itemAdminRows) {
@@ -998,6 +1115,7 @@ async function readLookSnapshot(
       itemAdminIds,
       dossierDocumentIds,
       businessDocumentIds: businessDocsMap,
+      ownItemRefByDraft,
     },
   };
 }
