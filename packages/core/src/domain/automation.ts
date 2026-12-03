@@ -8,7 +8,6 @@
  * change them.
  */
 import { z } from 'zod';
-import { HouseCapabilityAction, HouseStateTrigger } from '../house/automations/model.js';
 import { coreWords, tCore } from '../i18n/catalog.js';
 import {
   ApprovalId,
@@ -22,14 +21,16 @@ import {
   PrincipalId,
 } from '../ids.js';
 import { MergeMethod } from './approval.js';
-import { AutomationId, AutomationRunId, DstPolicy } from './automation-common.js';
+import { AutomationId, AutomationRunId, AutomationStepId, DstPolicy, StepBase } from './automation-common.js';
+import { HouseStep, HouseTrigger } from './automation-house.js';
 import { HelpdeskTrigger, HomeStateTrigger, ProtectTrigger } from './automation-triggers.js';
 import { JsonObject, Timestamp } from './common.js';
 import { FIND_MY_PLACE_MAX, FindMyPersonId } from './hosts-findmy.js';
 import { ThingIncidentTarget } from './incidents.js';
 import { TRACKER_CUSTOMER_REPLY_MAX, TrackerItemKind, TrackerRecipeWords } from './tracker.js';
 
-export { AutomationId, AutomationRunId, DstPolicy } from './automation-common.js';
+export { AutomationId, AutomationRunId, AutomationStepId, DstPolicy } from './automation-common.js';
+export * from './automation-house.js';
 export * from './automation-triggers.js';
 
 /** The longest `AutomationAssessment.valueWhy` (3.12). */
@@ -43,11 +44,6 @@ export const AUTOMATION_DEFINITION_VERSION = 1;
 export const AUTOMATION_DEFINITION_MAX_BYTES = 64 * 1024;
 export const AUTOMATION_MAX_STEPS = 20;
 export const AUTOMATION_MAX_TRIGGERS = 4;
-
-/** Step id: referenced from templates (`{{steps.investigate.text}}`) and conditions. */
-export const AutomationStepId = z
-  .string()
-  .regex(/^[a-z][a-z0-9_]{0,31}$/, { message: 'Step ids are lowercase letters, digits and _' });
 
 /** A template string: `{{trigger.text}}` / `{{steps.check.text}}` are filled in as plain text. */
 const TemplateText = (max: number) => z.string().trim().min(1).max(max);
@@ -297,21 +293,6 @@ export const WebhookTrigger = z.object({ kind: z.literal('webhook') }).strict();
 /** Only people start it (Run now). Every automation can also be test-run by hand. */
 export const ManualTrigger = z.object({ kind: z.literal('manual') }).strict();
 
-/**
- * A device in Whombat House changes state: what an older `home_state` trigger becomes when its device moves off Home
- * Assistant (docs/decisions/house-moving.md). It names the house device and capability by their Whombat ids, which stay
- * the same whatever runs the device, so the automation keeps working after the move and after Home Assistant is gone.
- */
-export const HouseTrigger = z
-  .object({
-    kind: z.literal('house'),
-    /** The device's name in House when the trigger was made (“Living room lamp”), for its words. */
-    deviceName: z.string().trim().min(1).max(120).optional(),
-    trigger: HouseStateTrigger,
-  })
-  .strict();
-export type HouseTrigger = z.infer<typeof HouseTrigger>;
-
 export const AutomationTrigger = z.discriminatedUnion('kind', [
   MessagePostedTrigger,
   ReactionAddedTrigger,
@@ -339,21 +320,6 @@ export type AutomationTriggerKind = AutomationTrigger['kind'];
 /** `run`: the run's own conversation (where it was triggered, or the automation's room). */
 export const StepConversation = z.union([z.literal('run'), ConversationId]);
 export type StepConversation = z.infer<typeof StepConversation>;
-
-const StepBase = {
-  id: AutomationStepId,
-  /** Shown in the step timeline; defaults to the kind's own label. */
-  name: z.string().trim().min(1).max(80).optional(),
-  /** Minutes before the step is stopped as failed (each kind has its own default and ceiling). */
-  timeoutMinutes: z
-    .number()
-    .int()
-    .min(1)
-    .max(7 * 24 * 60)
-    .optional(),
-  /** Retries after a failure whose outcome is known (never after an uncertain one). */
-  retries: z.number().int().min(0).max(3).default(0),
-};
 
 /**
  * Coding work for a `dispatch_agent` step (docs/decisions/bp-automations.md BP-C26): the runner prepares a checkout
@@ -846,22 +812,6 @@ export const RunActionStep = z
   })
   .strict();
 export type RunActionStep = z.infer<typeof RunActionStep>;
-
-/**
- * Acts on a device in Whombat House, without AI: what an older `run_action` step on a Home Assistant entity becomes when
- * its device moves off Home Assistant. It names the house device and capability by their Whombat ids and goes through
- * House's own action checks when it runs.
- */
-export const HouseStep = z
-  .object({
-    ...StepBase,
-    kind: z.literal('house'),
-    /** The device's name in House when the step was made, for its words. */
-    deviceName: z.string().trim().min(1).max(120).optional(),
-    step: HouseCapabilityAction,
-  })
-  .strict();
-export type HouseStep = z.infer<typeof HouseStep>;
 
 export const AutomationStep = z.discriminatedUnion('kind', [
   DispatchAgentStep,

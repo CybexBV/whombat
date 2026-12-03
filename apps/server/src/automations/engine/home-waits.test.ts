@@ -51,7 +51,7 @@ describe('heldAtItsTime', () => {
 });
 
 describe('a device in House that must hold its state', () => {
-  const lamp = {
+  const doorOpen = (forSeconds?: number) => ({
     triggers: [
       {
         kind: 'house' as const,
@@ -60,11 +60,12 @@ describe('a device in House that must hold its state', () => {
           deviceId: 'hdv_door01',
           capabilityId: 'hcp_door01',
           to: 'open',
-          forSeconds: 600,
+          ...(forSeconds === undefined ? {} : { forSeconds }),
         },
       },
     ],
-  };
+  });
+  const lamp = doorOpen(600);
   const opened = 1_795_000_000_123;
   const change: HouseStateFacts = {
     kind: 'house',
@@ -86,11 +87,7 @@ describe('a device in House that must hold its state', () => {
   });
 
   it('only for a trigger that holds, on that capability', () => {
-    const now = {
-      ...lamp,
-      triggers: [{ ...lamp.triggers[0], trigger: { ...lamp.triggers[0].trigger, forSeconds: undefined } }],
-    };
-    expect(houseHeldAtItsTime(now, change, { state: 'open', changedAt: opened })).toBe(false);
+    expect(houseHeldAtItsTime(doorOpen(), change, { state: 'open', changedAt: opened })).toBe(false);
     expect(
       houseHeldAtItsTime(
         lamp,

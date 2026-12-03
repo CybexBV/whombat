@@ -26,3 +26,24 @@ export const DstPolicy = z
   })
   .strict();
 export type DstPolicy = z.infer<typeof DstPolicy>;
+
+/** Step id: referenced from templates (`{{steps.investigate.text}}`) and conditions. */
+export const AutomationStepId = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,31}$/, { message: 'Step ids are lowercase letters, digits and _' });
+
+/** What every step has besides its kind. */
+export const StepBase = {
+  id: AutomationStepId,
+  /** Shown in the step timeline; defaults to the kind's own label. */
+  name: z.string().trim().min(1).max(80).optional(),
+  /** Minutes before the step is stopped as failed (each kind has its own default and ceiling). */
+  timeoutMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(7 * 24 * 60)
+    .optional(),
+  /** Retries after a failure whose outcome is known (never after an uncertain one). */
+  retries: z.number().int().min(0).max(3).default(0),
+};

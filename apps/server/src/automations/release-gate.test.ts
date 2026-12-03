@@ -25,13 +25,13 @@ import {
   schemaKnowsDirect,
   schemaKnowsFinanceRoles,
   schemaKnowsFindMy,
-  schemaKnowsHouseMoving,
   schemaKnowsHelpdesk,
+  schemaKnowsHouseMoving,
   schemaKnowsHouseService,
-  usesHouse,
   schemaKnowsThings,
   THING_AUTOMATIONS_LATER,
   THING_SCHEMA,
+  usesHouse,
 } from './release-gate';
 
 const OLD = 'whombat-20261121.4';
