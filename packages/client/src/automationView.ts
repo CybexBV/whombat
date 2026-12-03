@@ -165,6 +165,7 @@ export function automationSourceLabels(locale?: string | null): Record<Automatio
     mail: s.mail,
     findmy: s.findmy,
     thing: s.thing,
+    house: s.house,
     schedule: s.schedule,
     message: s.message,
     reaction: s.reaction,

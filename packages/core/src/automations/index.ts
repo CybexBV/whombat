@@ -9,6 +9,7 @@ export * from './glance.js';
 export * from './hash.js';
 export * from './helpdesk.js';
 export * from './house.js';
+export * from './house-views.js';
 export * from './mail.js';
 export * from './match.js';
 export * from './plan.js';

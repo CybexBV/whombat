@@ -375,8 +375,8 @@ const SWITCH_FILES: Record<string, number> = {
   // Settings → Screen (AP-5865): Show Whombat on this screen, Quiet hours, Talk, the camera; Welcome back and Done today.
   'src/managed/DeskSection.tsx': 4,
   'src/settings/DeskShowsPart.tsx': 1,
-  // An automation's On/Off on its page (automation-page.md AP-6331).
-  'src/screens/AutomationScreen.tsx': 1,
+  // An automation's On/Off on its page (automation-page.md AP-6331), and a house automation's What Whombat watches.
+  'src/screens/AutomationScreen.tsx': 2,
   // Quiet hours, and “Show message text in notifications” (push-previews.md AP-809).
   'src/settings/NotificationsSection.tsx': 2,
   // Profile → CHAT: Settle quiet threads and Settle when its code is merged (chat-settle.md AP-6156), one site.
