@@ -18,6 +18,8 @@ import {
   type EvcsSetting,
   type EvcsValue,
   evcsValue,
+  notWelded,
+  OTHER_STATION,
   readEvcs,
   setEvcs,
 } from '../../../victron/evcs';
@@ -115,7 +117,9 @@ export function evcsNotices(r: EvcsReading): KindNotice[] {
 /* The page ---------------------------------------------------------------------------------------------------------- */
 
 export function evcsControls(r: EvcsReading, buttons: ButtonCtx): ThingControl[] {
-  const btn = (spec: Omit<ThingPageButton, 'allowed' | 'reason'>) => button(buttons, spec);
+  // Each press is bound to the station the page shows (its serial): another one at the address since is left alone.
+  const btn = (spec: Omit<ThingPageButton, 'allowed' | 'reason'>) =>
+    button(buttons, { ...spec, target: `${spec.target}~${r.serial}` });
   const min = minOf(r);
   const max = Math.max(min, r.maxCurrent);
   const controls: ThingControl[] = [
@@ -177,11 +181,18 @@ export function evcsControls(r: EvcsReading, buttons: ButtonCtx): ThingControl[]
       }),
     },
   ];
-  // Welded contacts may not open: nothing is offered to change, and each tile says why.
-  if (r.status !== EVCS_WELDED) return controls;
+  // Welded contacts may not open, and a station that didn't say its serial can't be held to: nothing is offered to
+  // change, and each tile says why.
+  const why =
+    r.status === EVCS_WELDED
+      ? 'Welded contacts: call your installer'
+      : !r.serial
+        ? 'Look again in a moment'
+        : null;
+  if (!why) return controls;
   return controls.map(({ toggle: _t, buttons: _b, stepper: _s, ...c }) => ({
     ...c,
-    state: clip(`${c.state} · Welded contacts: call your installer`, 60),
+    state: clip(`${c.state} · ${why}`, 60),
   }));
 }
 
@@ -348,13 +359,17 @@ const evcsSet: KindAction = async ({ services, row }, { target, value, expect })
         // Welded contacts may still carry power: never “already off”, nothing changed.
         if (before.status === EVCS_WELDED) throw new VictronError('refused', WELDED_TEXT);
         const plan = planEvcs(before, target, value);
+        // A press from a page that showed another station is left alone, “already so” too.
+        const station = evcsTarget(target)?.station;
+        if (station !== undefined && station !== before.serial)
+          throw new VictronError('refused', OTHER_STATION);
+        await notWelded(link);
         if (expect === undefined && evcsValue(before, plan.setting) === plan.value)
           return {
             message: `It is already ${evcsValueWords(plan.setting, plan.value).toLowerCase()}.`,
             title: clip(pastTense(evcsPhrase(plan.setting, plan.value) ?? 'change it'), 200),
             unchanged: true,
           };
-        const station = evcsTarget(target)?.station;
         return evcsResult(
           await setEvcs(link, plan.setting, plan.value, {
             ...(expect !== undefined ? { expect } : {}),

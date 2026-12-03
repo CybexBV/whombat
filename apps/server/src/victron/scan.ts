@@ -45,6 +45,8 @@ export interface GxDevices {
 export interface ListedAs {
   id: string | null;
   own: string | null;
+  /** It can say which one it is (`DeviceIdentity.required`): without an `id` then, it didn't just then. */
+  required?: boolean;
 }
 
 /** A device's key in `lost`. */
@@ -155,7 +157,8 @@ export async function scanGx(
       }
       const own = (await ownName(link, unit, service)) ?? null;
       found.push({ unit, service, own });
-      seen[deviceKey({ unit, service })] = { id: (await deviceIdentity(link, unit, service)).id, own };
+      const { id, required } = await deviceIdentity(link, unit, service);
+      seen[deviceKey({ unit, service })] = { id, own, required };
     }
   const lost: string[] = [];
   for (const d of keep)
@@ -166,7 +169,19 @@ export async function scanGx(
       if (was) seen[deviceKey(d)] = was;
     }
   const serial = gx.includes('system') ? await gxSerial(link) : null;
-  return { devices: numbered(found), gx, serial, scannedAt: now, ...(lost.length ? { lost } : {}), seen };
+  // A device that didn't say who it is (or a GX without its serial) has its controls locked: looked at again soon.
+  const untold =
+    (gx.includes('system') && !serial) ||
+    Object.entries(seen).some(([key, s]) => !lost.includes(key) && s.required && !s.id);
+  return {
+    devices: numbered(found),
+    gx,
+    serial,
+    scannedAt: now,
+    ...(lost.length ? { lost } : {}),
+    seen,
+    ...(untold ? { missingAt: now } : {}),
+  };
 }
 
 /** The name set on a device on the GX: null when none (or its kind has none), undefined when it didn't say just now. */
@@ -359,11 +374,11 @@ export interface DeviceIdentity {
 const IDENTITY = /^[A-Za-z0-9-]{1,40}$/;
 
 /**
- * A device's identity, read now: its serial where Victron's list has one (an EV charger, a meter). Without one, two of a
- * kind are told apart by the name set on each (“Cabin”, “Freezer”), as the person tells them apart: its product id
- * where the list has one, with a short fingerprint of that name. The GX's own services are known by the GX's serial,
- * and a device with neither a serial, a product nor a name of its own by the GX, the unit id and the kind: Modbus gives
- * nothing more.
+ * A device's identity, read now: its serial where Victron's list has one and the device says it (an EV charger, a
+ * meter). Otherwise two of a kind are told apart by the name set on each (“Cabin”, “Freezer”), as the person tells them
+ * apart: its product id where it says one, with a short fingerprint of that name, or `unnamed`. The GX's own services
+ * are known by the GX's serial, and a kind with neither a serial, a product nor a name by the GX, the unit id and the
+ * kind: Modbus gives nothing more. A read that fails makes it unknown (`id` null while `required`).
  */
 export async function deviceIdentity(
   link: ModbusLink,
@@ -372,18 +387,25 @@ export async function deviceIdentity(
 ): Promise<DeviceIdentity> {
   if (victronKind(service).gxOnly) return { id: null, required: false };
   const has = (path: string) => serviceRegisters(service).some((r) => r.path === path);
+  /** A register's value, null when the device doesn't have or say it, undefined when the read failed. */
+  const said = async (path: string): Promise<unknown> => {
+    try {
+      return (await readValues(link, unit, service, [path]))[path]?.value ?? null;
+    } catch {
+      return undefined;
+    }
+  };
   if (has('/Serial')) {
-    const values = await readValues(link, unit, service, ['/Serial']).catch(() => ({}));
-    const v = (values as Record<string, { value: unknown }>)['/Serial']?.value;
-    const id = typeof v === 'string' ? v.trim() : '';
-    return { id: IDENTITY.test(id) ? id : null, required: true };
+    const v = await said('/Serial');
+    if (v === undefined) return { id: null, required: true };
+    const serial = typeof v === 'string' ? v.trim() : '';
+    if (IDENTITY.test(serial)) return { id: serial, required: true };
   }
   let product = '';
   if (has('/ProductId')) {
-    const values = await readValues(link, unit, service, ['/ProductId']).catch(() => ({}));
-    const v = (values as Record<string, { value: unknown }>)['/ProductId']?.value;
-    if (typeof v !== 'number' || v <= 0) return { id: null, required: true };
-    product = `product-${v}`;
+    const v = await said('/ProductId');
+    if (v === undefined) return { id: null, required: true };
+    if (typeof v === 'number' && v > 0) product = `product-${v}`;
   }
   if (!has('/CustomName')) return product ? { id: product, required: true } : { id: null, required: false };
   const own = await ownName(link, unit, service);

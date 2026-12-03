@@ -271,6 +271,17 @@ describe('the Victron page', () => {
       ['/VebusError', 'alarm'],
       ['/State', 'alarm'],
     ]);
+    // A generator that failed (its start/stop or a genset in Error) is an alarm too.
+    const failed = (service: string, path: string) =>
+      alarmsOf({
+        unit: 1,
+        service,
+        name: 'Generator',
+        kind: 'Generator',
+        values: { [path]: v(10, null, 'Error') },
+      });
+    expect(failed('generator', '/State').map((a) => a.name)).toEqual(['Error']);
+    expect(failed('genset', '/StatusCode').map((a) => a.name)).toEqual(['Error']);
     expect(
       victronView(read({ overview: overview({ alarms: [] }) }), { buttons: { row: ROW } }).verdict,
     ).toMatch(/is fine/);

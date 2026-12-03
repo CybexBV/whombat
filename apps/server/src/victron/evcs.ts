@@ -144,7 +144,7 @@ export async function readEvcs(link: ModbusLink): Promise<EvcsReading> {
   // Newer firmware has its own minimum: one it didn't say is unknown, not the 6 A of older firmware.
   const minUnknown = minCurrent === null && firmwareAtLeast(hi, lo, 0x12202);
   const mode = at(5009);
-  const status = at(5015);
+  const status = at(STATUS_ADDRESS);
   return {
     model: known?.model ?? null,
     productId,
@@ -197,6 +197,27 @@ export function evcsValue(r: EvcsReading, setting: EvcsSetting): EvcsValue | nul
     default:
       return r.autostart;
   }
+}
+
+/** Said when a change or a press was meant for another station than the one answering now. */
+export const OTHER_STATION =
+  'That was meant for another charging station than the one at this address now, so Whombat left this one alone.';
+
+/** Where the station says its state. */
+const STATUS_ADDRESS = 5015;
+
+/**
+ * Refuses unless the station says just now that its contacts aren't welded: asked again right before a write or an
+ * “already so” answer, since the reads before it can take a few seconds.
+ */
+export async function notWelded(link: ModbusLink): Promise<void> {
+  const status = (await link.read(EVCS_UNIT, STATUS_ADDRESS, 1).catch(() => null))?.[0];
+  if (status === EVCS_WELDED) throw new VictronError('refused', WELDED_TEXT);
+  if (status === undefined)
+    throw new VictronError(
+      'refused',
+      'The charging station didn’t say its state just now, so Whombat left it alone.',
+    );
 }
 
 /** A setting's value from a call, checked against the station's limits. */
@@ -255,11 +276,7 @@ export async function setEvcs(
   { expect, station, settleMs }: { expect?: unknown; station?: string; settleMs?: number } = {},
 ): Promise<EvcsChange> {
   const before = await readEvcs(link);
-  if (station !== undefined && station !== before.serial)
-    throw new VictronError(
-      'refused',
-      'That change was made on another charging station than the one at this address now, so Whombat left this one alone.',
-    );
+  if (station !== undefined && station !== before.serial) throw new VictronError('refused', OTHER_STATION);
   // Welded contacts may not open: nothing on the station is changed until an installer has looked.
   if (before.status === EVCS_WELDED) throw new VictronError('refused', WELDED_TEXT);
   const value = evcsInput(before, setting, raw);
@@ -272,6 +289,7 @@ export async function setEvcs(
       'refused',
       `It was changed since: it is ${evcsValueWords(setting, now)} now, so Whombat left it.`,
     );
+  await notWelded(link);
   const word = wordOf(setting, value);
   const check = await writeAndCheck(link, EVCS_UNIT, ADDRESS[setting], [word], {
     what: 'The charging station',

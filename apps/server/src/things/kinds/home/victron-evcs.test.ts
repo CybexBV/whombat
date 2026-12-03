@@ -111,6 +111,20 @@ describe('the charging station’s page', () => {
     expect(page(1, 'Connected').verdict).toMatch(/fine/);
   });
 
+  it('binds each press to the station the page shows, and offers none without its serial', () => {
+    const targets = evcsControls(reading(), { row: ROW }).flatMap((c) => [
+      c.toggle?.target,
+      ...(c.buttons ?? []).map((b) => b.target),
+      c.stepper?.button.target,
+    ]);
+    const serial = reading().serial;
+    expect(serial).not.toBe('');
+    expect(targets.filter(Boolean).every((t) => t?.endsWith(`~${serial}`))).toBe(true);
+    const unknown = evcsControls(reading({ serial: '' }), { row: ROW });
+    expect(unknown.every((t) => !t.toggle && !t.buttons && !t.stepper)).toBe(true);
+    expect(localizePhrase(unknown[0]?.state ?? '', 'nl')).toMatch(/Kijk zo nog eens/);
+  });
+
   it('offers no current to a station that doesn’t say its lowest one now', () => {
     const current = evcsControls(reading({ minUnknown: true }), { row: ROW }).find((c) => c.id === 'current');
     expect(current?.stepper).toBeUndefined();

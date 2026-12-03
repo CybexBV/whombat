@@ -415,6 +415,12 @@ export const PHRASES = splitPairs({
     'Welded contacts: call your installer',
     'Vastgelaste contacten: bel je installateur',
   ],
+  'phrase.victronLockUntold': ['Look again in a moment', 'Kijk zo nog eens'],
+  'phrase.victronUntold': [
+    'Whombat couldn’t tell just now which device this is, so it leaves it alone. Look again in a moment.',
+    'Whombat kon net niet zien welk apparaat dit is, dus het laat het met rust. Kijk zo nog eens.',
+  ],
+  'phrase.stationUntoldTile': ['{state} · Look again in a moment', '{state} · Kijk zo nog eens'],
   'phrase.stationWeldedTile': [
     '{state} · Welded contacts: call your installer',
     '{state} · Vastgelaste contacten: bel je installateur',

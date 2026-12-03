@@ -223,22 +223,26 @@ describe('the Victron tools', () => {
       const on = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: true });
       expect(on?.change?.title).toBe('Turned car charging on');
     }
-    // The device doesn't say its serial after the change: no Undo.
+    // The device says no serial after the change: it is told by its name then, not the one that took it.
     gx.knobs.onWrite = (dev, at) => {
       keep?.(dev, at);
       if (charger) put(charger, '/Serial', '');
     };
-    const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false });
-    expect(off?.change).toEqual({ title: 'Turned car charging off', undo: null });
+    await expect(
+      VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false }),
+    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
     gx.knobs.onWrite = keep;
   });
 
-  it('gives no Undo when the device can’t be told apart, and says an unshown change is unknown', async () => {
+  it('leaves a device alone that says another identity than listed, and says an unshown change is unknown', async () => {
     const ctx = ctxFor();
+    await VICTRON_ADAPTER.victron_overview?.(ctx, {});
     const charger = gx.devices.find((d) => d.service === 'evcharger');
     if (charger) put(charger, '/Serial', '');
-    const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false });
-    expect(off?.change).toMatchObject({ title: 'Turned car charging off', undo: null });
+    await expect(
+      VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false }),
+    ).rejects.toThrow(/changed since/);
+    if (charger) put(charger, '/Serial', 'HQ2101ABCDE');
     // The GX answers the write and the connection ends before it shows: never reported as done.
     gx.knobs.closeAfterWrite = true;
     await expect(
@@ -349,6 +353,21 @@ describe('the charging station on its own', () => {
     ).rejects.toMatchObject({
       reason: 'refused',
       message: expect.stringContaining('installer'),
+    });
+    expect(words.get(5010)).toBe(1);
+    // Welded while the slower reads ran: asked again just before the write.
+    words.set(5015, 2);
+    const slow: ModbusLink = {
+      read: async (unit, address, count) => {
+        if (address === 5062) words.set(5015, 9);
+        return link.read(unit, address, count);
+      },
+      write: link.write,
+    };
+    await expect(
+      EVCS_ADAPTER.evcs_set?.(ctx(slow), { setting: 'charging', value: false }),
+    ).rejects.toMatchObject({
+      reason: 'refused',
     });
     expect(words.get(5010)).toBe(1);
   });

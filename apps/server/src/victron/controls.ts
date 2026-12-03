@@ -121,6 +121,10 @@ export const COARSE_TEXT =
 export const RELAY_GENERATOR_TEXT =
   'Relay 1 starts the generator on this system: use the generator control instead.';
 
+/** Said of a control whose GX or device Whombat couldn't tell when it listed it. */
+export const UNTOLD_TEXT =
+  'Whombat couldn’t tell just now which device this is, so it leaves it alone. Look again in a moment.';
+
 /** An EV charger's or charging station's “welded contacts” status: its contacts may not open, so it may not have stopped. */
 export const EVCS_WELDED = 9;
 /** Said while a charger reports welded contacts: Whombat changes nothing on it. */
@@ -314,10 +318,14 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       value: valueFrom(place, raw, extra),
       ...more,
     };
-    const device = victronKind(place.service).gxOnly
-      ? null
-      : list.seen?.[deviceKey({ unit: place.unit, service: place.service })]?.id;
+    const gxOnly = victronKind(place.service).gxOnly === true;
+    const listed = gxOnly ? null : list.seen?.[deviceKey({ unit: place.unit, service: place.service })];
+    const device = listed?.id;
     if (list.serial) c.listedAs = { gx: list.serial, ...(device ? { device } : {}) };
+    // A tile names a device: without the GX's serial, or the device's identity where it has one, a press from it
+    // couldn't be held to that device, so it is locked until the next look tells them.
+    const untold = !list.serial || (!gxOnly && (!listed || (listed.required === true && !device)));
+    if (!c.locked && untold) c.locked = UNTOLD_TEXT;
     PLACES.set(c, place);
     out.push(c);
   };

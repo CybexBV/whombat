@@ -14,6 +14,7 @@ import {
   neverWrites,
   RELAY_GENERATOR_TEXT,
   setControl,
+  UNTOLD_TEXT,
   WELDED_TEXT,
   writeRegister,
 } from './controls';
@@ -229,6 +230,27 @@ describe('controls', () => {
       device: 'unnamed',
     });
     expect(findControl(controls, { control: 'relay', which: 2 }).listedAs).toEqual({ gx: 'c0619ab1d2e3' });
+  });
+
+  it('locks a control whose GX or device it couldn’t tell when it listed it, and looks again soon', async () => {
+    const noSerial = await listControls(link, { ...list, serial: null });
+    expect(noSerial.every((c) => c.locked)).toBe(true);
+    expect(findControl(noSerial, { control: 'mode', unit: 227 }).locked).toBe(UNTOLD_TEXT);
+    // A VE.Bus system whose name couldn't be read at the scan: its controls wait for the next look, soon.
+    const blind: ModbusLink = {
+      read: async (unit, address, count) => {
+        if (unit === 227 && address === addressOf('vebus', '/CustomName'))
+          throw new ModbusError('timeout', 'no answer');
+        return link.read(unit, address, count);
+      },
+      write: link.write,
+    };
+    const untold = await scanGx(blind, { units: WORLD_UNITS, now: 7 });
+    expect(untold.seen?.['vebus:227']).toMatchObject({ id: null, required: true });
+    expect(untold.missingAt).toBe(7);
+    const controls = await listControls(link, untold);
+    expect(findControl(controls, { control: 'mode', unit: 227 }).locked).toBe(UNTOLD_TEXT);
+    expect(findControl(controls, { control: 'mode', unit: 1 }).locked).toBeUndefined();
   });
 
   it('lists what can be changed with its value now', async () => {
