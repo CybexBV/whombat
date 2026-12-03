@@ -63,6 +63,12 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const houseBuildScript = join(repoRoot, 'apps/house/scripts/build.mjs');
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 
+function okOut<T>(msg: unknown): T {
+  const m = msg as { t?: string; output?: T };
+  if (m.t !== 'result') throw new Error(`Expected result, got: ${JSON.stringify(msg)}`);
+  return m.output as T;
+}
+
 async function waitFor(pred: () => boolean, ms = 4_000): Promise<void> {
   const start = Date.now();
   while (!pred()) {
@@ -97,6 +103,7 @@ class FakeHouseSocketServer {
   paused = false;
   helloCount = 0;
   lastQuarantined: boolean | null = null;
+  lastLocalAddress: string | null = null;
   exportCount = 0;
   exportDelayMs = 0;
   acts: RecordedAct[] = [];
@@ -321,7 +328,14 @@ class FakeHouseSocketServer {
                     kind: 'light',
                     name: 'Reading lamp',
                     readOnly: false,
-                    meta: { supportsBrightness: true },
+                    meta: {
+                      deviceClass: null,
+                      unit: null,
+                      min: null,
+                      max: null,
+                      step: null,
+                      supportsBrightness: true,
+                    },
                   },
                 ],
                 states: {
@@ -346,17 +360,54 @@ class FakeHouseSocketServer {
                     kind: 'climate',
                     name: 'Hall thermostat',
                     readOnly: false,
-                    meta: { min: 10, max: 30, step: 0.5, unit: '°C', modes: ['heat', 'off'] },
+                    meta: {
+                      deviceClass: null,
+                      min: 10,
+                      max: 30,
+                      step: 0.5,
+                      unit: '°C',
+                      hvacModes: ['heat', 'off'],
+                    },
                   },
                 ],
                 states: {
                   climate: {
                     available: true,
                     stale: false,
-                    mode: 'heat',
+                    hvacMode: 'heat',
                     targetTemp: 20,
-                    currentTemp: 19.5,
+                    temperature: 19.5,
                     unit: '°C',
+                    lastChanged: '2026-12-03T10:00:00.000Z',
+                  },
+                },
+              },
+              {
+                key: 'relay-1',
+                name: 'Relay 1',
+                manufacturer: 'Example',
+                model: 'R1',
+                suggestedRoom: 'Living room',
+                capabilities: [
+                  {
+                    key: 'pulse',
+                    kind: 'button',
+                    name: 'Relay 1',
+                    readOnly: false,
+                    meta: {
+                      deviceClass: null,
+                      unit: null,
+                      min: null,
+                      max: null,
+                      step: null,
+                      doorKind: 'pulse',
+                    },
+                  },
+                ],
+                states: {
+                  pulse: {
+                    available: true,
+                    stale: false,
                     lastChanged: '2026-12-03T10:00:00.000Z',
                   },
                 },
@@ -468,6 +519,11 @@ class FakeHouseSocketServer {
         this.sendOk(socket, req.id, { paused: this.paused });
         return;
       }
+      case 'network': {
+        this.lastLocalAddress = req.params.localAddress;
+        this.sendOk(socket, req.id, { localAddress: this.lastLocalAddress });
+        return;
+      }
       case 'export': {
         if (this.exportDelayMs > 0) await new Promise((r) => setTimeout(r, this.exportDelayMs));
         this.exportCount += 1;
@@ -530,7 +586,7 @@ beforeAll(async () => {
     role: 'member',
   });
   expect(invited).toMatchObject({ t: 'result' });
-  const secret = (invited as { output: { secret: string } }).output.secret;
+  const secret = okOut<{ secret: string }>(invited).secret;
   member = await m.client(testIdentity(), { minor: HOUSE_NATIVE_MINOR });
   const accepted = await member.request('enroll.invite.accept', {
     secret,
@@ -541,7 +597,7 @@ beforeAll(async () => {
   const [p] = await m.t.services.db
     .select()
     .from(principals)
-    .where(eq(principals.accountId, (accepted as { output: { accountId: string } }).output.accountId));
+    .where(eq(principals.accountId, okOut<{ accountId: string }>(accepted).accountId));
   expect(p?.memberAccess).not.toBeNull();
 
   await waitFor(() => svc.native.connected);
@@ -600,7 +656,7 @@ describe('Whombat House native engine & session ops', () => {
   it('discovers native devices, runs setup turns, joins to House via commit pipeline, sets manager marker, and acts with climate resolution', async () => {
     const foundRes = await owner.request('house.native.found', { params: B });
     expect(foundRes).toMatchObject({ t: 'result' });
-    const foundOut = (foundRes as { output: HouseNativeFoundResponse }).output;
+    const foundOut = okOut<HouseNativeFoundResponse>(foundRes);
     expect(foundOut.found).toHaveLength(1);
     expect(foundOut.found[0]?.key).toBe('hue-bridge-001');
 
@@ -613,7 +669,7 @@ describe('Whombat House native engine & session ops', () => {
       t: 'result',
       output: { kind: 'step', step: { kind: 'press_button', stepKey: 'hue.press_link' } },
     });
-    const setupId = (begin as { output: { setupId: string } }).output.setupId;
+    const setupId = okOut<{ setupId: string }>(begin).setupId;
 
     const done = await owner.request('house.native.setupContinue', {
       params: B,
@@ -623,7 +679,7 @@ describe('Whombat House native engine & session ops', () => {
       t: 'result',
       output: { kind: 'done', title: 'Hue Bridge (Test)' },
     });
-    hueInstanceId = (done as { output: { instanceId: string } }).output.instanceId;
+    hueInstanceId = okOut<{ instanceId: string }>(done).instanceId;
 
     // Create House first, then join the native source via house.rooms.set (commit pipeline).
     const setupHouse = await owner.request('house.setup', {
@@ -631,14 +687,14 @@ describe('Whombat House native engine & session ops', () => {
       body: { name: 'Home', connectionIds: [] },
     });
     expect(setupHouse).toMatchObject({ t: 'result' });
-    const initialRev = (setupHouse as { output: { revision: number } }).output.revision;
+    const initialRev = okOut<{ revision: number }>(setupHouse).revision;
 
     const settingsBefore = await owner.request('house.settings', { params: B });
     expect(settingsBefore).toMatchObject({ t: 'result' });
-    const groups = (
-      settingsBefore as { output: { groups: { id: string; name: string; kind: string; position: number }[] } }
-    ).output.groups
-      .filter((g) => g.kind === 'rooms')
+    const groups = okOut<{ groups: { id: string; name: string; kind: string; position: number }[] }>(
+      settingsBefore,
+    )
+      .groups.filter((g) => g.kind === 'rooms')
       .map((g) => ({ id: g.id, name: g.name, position: g.position }));
 
     const joined = await owner.request('house.rooms.set', {
@@ -651,7 +707,7 @@ describe('Whombat House native engine & session ops', () => {
       },
     });
     expect(joined, JSON.stringify(joined)).toMatchObject({ t: 'result' });
-    const joinedOut = (joined as { output: HouseRoomsSetResponse }).output;
+    const joinedOut = okOut<HouseRoomsSetResponse>(joined);
     const nativeSrc = joinedOut.sources.find((s) => s.engine === 'native');
     expect(nativeSrc?.nativeInstanceId).toBe(hueInstanceId);
     expect(nativeSrc?.nativeIntegration).toBe('hue');
@@ -662,13 +718,13 @@ describe('Whombat House native engine & session ops', () => {
 
     // Instances list reports the attached sourceId.
     const instRes = await owner.request('house.native.instances', { params: B });
-    const instOut = (instRes as { output: HouseNativeInstancesResponse }).output;
+    const instOut = okOut<HouseNativeInstancesResponse>(instRes);
     expect(instOut.instances.find((i) => i.id === hueInstanceId)?.sourceId).toBe(hueSourceId);
 
     // Overview shows the living room with the lamp and thermostat.
     const overviewRes = await owner.request('house.overview', { params: B });
     expect(overviewRes).toMatchObject({ t: 'result' });
-    const overview = (overviewRes as { output: HouseOverview }).output;
+    const overview = okOut<HouseOverview>(overviewRes);
     expect(overview.summary.lightsTotal).toBe(1);
     expect(overview.summary.lightsOn).toBe(0);
     expect(overview.sourcesNotAnswering).toEqual([]);
@@ -676,21 +732,44 @@ describe('Whombat House native engine & session ops', () => {
     const roomId = overview.groups.flatMap((g) => g.rooms)[0]?.id as string;
     expect(roomId).toBeTruthy();
     const roomRes = await owner.request('house.room', { params: { ...B, roomId } });
-    const roomDevs = (
-      roomRes as {
-        output: {
-          devices: { id: string; name: string; capabilities: { id: string; kind: string }[] }[];
-        };
-      }
-    ).output.devices;
+    const roomDevs = okOut<{
+      devices: {
+        id: string;
+        name: string;
+        deviceClass?: string;
+        capabilities: { id: string; kind: string; meta: { doorKind?: string | null } }[];
+      }[];
+    }>(roomRes).devices;
     const lamp = roomDevs.find((d) => d.name === 'Reading lamp');
     const thermo = roomDevs.find((d) => d.name === 'Hall thermostat');
+    const relay = roomDevs.find((d) => d.name === 'Relay 1');
     expect(lamp).toBeTruthy();
     expect(thermo).toBeTruthy();
+    expect(relay).toBeTruthy();
+    expect(relay?.deviceClass).toBe('door');
+    expect(relay?.capabilities[0]?.meta.doorKind).toBe('pulse');
     lampDeviceId = lamp?.id as string;
     lampCapId = lamp?.capabilities[0]?.id as string;
     thermoDeviceId = thermo?.id as string;
     thermoCapId = thermo?.capabilities[0]?.id as string;
+    const relayDeviceId = relay?.id as string;
+    const relayCapId = relay?.capabilities[0]?.id as string;
+
+    // A native button with meta.doorKind='pulse' named "Relay 1" is classified as a door: house.act refuses it, house.door sends it.
+    const actRelay = await owner.request('house.act', {
+      params: B,
+      body: { deviceId: relayDeviceId, capabilityId: relayCapId, action: { kind: 'press' } },
+    });
+    expect(actRelay).toMatchObject({ t: 'error', code: 'bad_request' });
+
+    const doorRelay = await owner.request('house.door', {
+      params: B,
+      body: { deviceId: relayDeviceId, capabilityId: relayCapId, action: { kind: 'door', command: 'open' } },
+    });
+    expect(doorRelay, JSON.stringify(doorRelay)).toMatchObject({
+      t: 'result',
+      output: { outcome: 'done' } satisfies Partial<HouseActionResult>,
+    });
 
     // Subscribe to live House frames, then act on the lamp -> house service receives act and pushes live state.
     owner.send({ t: 'subscribe', sub: 'house-native', topics: [topics.house(TEST_BURROW_ID)] });
@@ -714,34 +793,30 @@ describe('Whombat House native engine & session ops', () => {
     );
     expect(liveUpdate).toBeTruthy();
 
-    const overviewAfter = (
-      (await owner.request('house.overview', { params: B })) as { output: HouseOverview }
-    ).output;
+    const overviewAfter = okOut<HouseOverview>(await owner.request('house.overview', { params: B }));
     expect(overviewAfter.summary.lightsOn).toBe(1);
 
     // Switch House temperature unit to °F and send 70 °F -> native engine converts and rounds to 0.5 °C step (21 °C).
-    const settingsNow = (await owner.request('house.settings', { params: B })) as {
-      output: {
-        revision: number;
-        groups: { id: string; name: string; kind: string; position: number }[];
-        rooms: {
-          id: string;
-          groupId: string;
-          name: string;
-          position: number;
-          externalAreaId: string | null;
-        }[];
-      };
-    };
+    const settingsNow = okOut<{
+      revision: number;
+      groups: { id: string; name: string; kind: string; position: number }[];
+      rooms: {
+        id: string;
+        groupId: string;
+        name: string;
+        position: number;
+        externalAreaId: string | null;
+      }[];
+    }>(await owner.request('house.settings', { params: B }));
     const switchedUnit = await owner.request('house.rooms.set', {
       params: B,
       body: {
-        revision: settingsNow.output.revision,
+        revision: settingsNow.revision,
         temperatureUnit: 'F',
-        groups: settingsNow.output.groups
+        groups: settingsNow.groups
           .filter((g) => g.kind === 'rooms')
           .map((g) => ({ id: g.id, name: g.name, position: g.position })),
-        rooms: settingsNow.output.rooms.map((r) => ({
+        rooms: settingsNow.rooms.map((r) => ({
           id: r.id,
           groupId: r.groupId,
           name: r.name,
@@ -775,7 +850,7 @@ describe('Whombat House native engine & session ops', () => {
       t: 'result',
       output: { kind: 'step', step: { kind: 'file', stepKey: 'knx.project_file' } },
     });
-    const setupId = (begin as { output: { setupId: string } }).output.setupId;
+    const setupId = okOut<{ setupId: string }>(begin).setupId;
 
     // Inline file over 32 KiB is refused with `use_upload_stream`.
     const bigBytes = Buffer.alloc(HOUSE_SETUP_INLINE_FILE_MAX_BYTES + 128, 0x4b);
@@ -843,7 +918,7 @@ describe('Whombat House native engine & session ops', () => {
         turn: { kind: 'done', setupId, title: 'KNX Project' },
       },
     });
-    knxInstanceId = (done as { output: { turn: { instanceId: string } } }).output.turn.instanceId;
+    knxInstanceId = (done as unknown as { output: { turn: { instanceId: string } } }).output.turn.instanceId;
     expect(fakeHouse.receivedFiles.find((f) => f.setupId === setupId)?.bytes.equals(payload)).toBe(true);
 
     // Also verify setupCancel cancels an open setup cleanly.
@@ -851,7 +926,7 @@ describe('Whombat House native engine & session ops', () => {
       params: B,
       body: { integration: 'hue' },
     });
-    const cancelId = (beginCancel as { output: { setupId: string } }).output.setupId;
+    const cancelId = okOut<{ setupId: string }>(beginCancel).setupId;
     expect(
       await owner.request('house.native.setupCancel', { params: B, body: { setupId: cancelId } }),
     ).toMatchObject({ t: 'result', output: { cancelled: true } });
@@ -863,8 +938,7 @@ describe('Whombat House native engine & session ops', () => {
     await fakeHouse.close();
     await waitFor(() => !houseSvc.native.connected);
 
-    const downOverview = ((await owner.request('house.overview', { params: B })) as { output: HouseOverview })
-      .output;
+    const downOverview = okOut<HouseOverview>(await owner.request('house.overview', { params: B }));
     expect(downOverview.sourcesNotAnswering).toHaveLength(1);
     expect(downOverview.sourcesNotAnswering[0]).toMatchObject({
       sourceId: hueSourceId,
@@ -886,9 +960,12 @@ describe('Whombat House native engine & session ops', () => {
     await fakeHouse.listen(fakeSocketPath);
     await waitFor(() => houseSvc.native.connected);
 
-    const backOverview = ((await owner.request('house.overview', { params: B })) as { output: HouseOverview })
-      .output;
+    const backOverview = okOut<HouseOverview>(await owner.request('house.overview', { params: B }));
     expect(backOverview.sourcesNotAnswering).toEqual([]);
+
+    // Updating the box's home-network address forwards `network` over the socket.
+    await houseSvc.native.setLocalAddress('192.0.2.77');
+    expect(fakeHouse.lastLocalAddress).toBe('192.0.2.77');
   });
 
   it('triggers export on AdminSocket backup drain, enforces release gate, and clears manager marker on instanceRemove', async () => {

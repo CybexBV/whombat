@@ -152,6 +152,7 @@ export async function validateHouseActionTarget(
     deviceClass: dev.deviceClass,
     ownerSetClass: dev.ownerSetClass,
     entityDeviceClass: cap.meta.deviceClass,
+    doorKind: cap.meta.doorKind,
     haDomain: cap.meta.haDomain,
     name: cap.name,
     entityId: cap.entityId,

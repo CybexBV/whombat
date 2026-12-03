@@ -183,6 +183,7 @@ export function deviceNeedsClass(
         deviceClass: dev.deviceClass,
         ownerSetClass: dev.ownerSetClass,
         entityDeviceClass: c.meta.deviceClass,
+        doorKind: c.meta.doorKind,
         haDomain: c.meta.haDomain,
         name: c.name,
         entityId: c.entityId,
