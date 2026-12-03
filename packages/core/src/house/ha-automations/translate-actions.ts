@@ -21,6 +21,7 @@ import { hasTemplateSyntax } from './templates.js';
 import {
   asList,
   asRecord,
+  haItemEnabled,
   parseEntityIdList,
   type TriggerConditionCollector,
   translateHaConditions,
@@ -171,10 +172,14 @@ function resolveActionTargets(
     if (cap) {
       addCap(cap);
     } else if (
-      !eid.startsWith('input_') &&
-      !eid.startsWith('timer.') &&
-      !eid.startsWith('script.') &&
-      !eid.startsWith('scene.')
+      // `homeassistant.turn_on` handles helpers, scripts and scenes itself; anywhere else they are unknown.
+      domain !== 'homeassistant' ||
+      !(
+        eid.startsWith('input_') ||
+        eid.startsWith('timer.') ||
+        eid.startsWith('script.') ||
+        eid.startsWith('scene.')
+      )
     ) {
       c.reasons.push({
         code: 'unmapped_entity',
@@ -839,6 +844,20 @@ function translateServiceAction(
     if (sceneEids.length > 0 && service === 'turn_on') {
       out.push(...translateServiceAction({ entity_id: sceneEids }, 'scene.turn_on', c));
     }
+    // Whatever else it names (another helper kind, or a script or scene with turn_off/toggle) has no house
+    // action; leaving it out silently would change what the automation does.
+    for (const eid of resolved.rawEntityIds) {
+      if (c.index.byEntityId.has(eid) || eid.startsWith('input_boolean.')) continue;
+      if ((eid.startsWith('script.') || eid.startsWith('scene.')) && service === 'turn_on') continue;
+      if (
+        eid.startsWith('input_') ||
+        eid.startsWith('timer.') ||
+        eid.startsWith('script.') ||
+        eid.startsWith('scene.')
+      ) {
+        c.reasons.push({ code: 'unsupported_service', service: clean, entityId: eid });
+      }
+    }
     if (!resolved.hadTarget) {
       c.reasons.push({ code: 'unsupported_service', service: clean });
     }
@@ -936,6 +955,8 @@ export function translateHaActions(
         c.reasons.push({ code: 'unsupported_action' });
         continue;
       }
+      // Home Assistant skips an action marked `enabled: false`.
+      if (!haItemEnabled(raw, c)) continue;
 
       // 1. Wait for trigger / wait template -> stays in HA
       if ('wait_for_trigger' in raw) {

@@ -16,7 +16,6 @@ import type {
   HouseAutomationTrigger,
   HouseSequenceDefinition,
 } from '../automations/model.js';
-import { formatCommandDetail } from './scenes-translator.js';
 import type { HouseHaLookupIndex } from './types.js';
 
 function capabilityLabel(index: HouseHaLookupIndex, deviceId: string, capabilityId: string): string {
@@ -75,17 +74,17 @@ function summarizeTrigger(trigger: HouseAutomationTrigger, index: HouseHaLookupI
     case 'helper': {
       const h = index.helperById.get(trigger.helperId);
       const helperName = h?.name ?? trigger.helperId;
-      let detail = '';
-      if (trigger.change === 'mode') detail = trigger.to ? 'on' : 'off';
-      else if (trigger.change === 'numeric') {
-        const parts: string[] = [];
-        if (trigger.above !== undefined) parts.push(`> ${trigger.above}`);
-        if (trigger.below !== undefined) parts.push(`< ${trigger.below}`);
-        detail = parts.join(' & ');
-      } else {
-        detail = trigger.event;
+      if (trigger.change === 'mode') return { kind: 'helper', helperName, change: 'mode', to: trigger.to };
+      if (trigger.change === 'numeric') {
+        return {
+          kind: 'helper',
+          helperName,
+          change: 'numeric',
+          ...(trigger.above !== undefined ? { above: trigger.above } : {}),
+          ...(trigger.below !== undefined ? { below: trigger.below } : {}),
+        };
       }
-      return { kind: 'helper', helperName, change: trigger.change, detail };
+      return { kind: 'helper', helperName, change: 'timer', event: trigger.event };
     }
   }
 }
@@ -102,7 +101,7 @@ function summarizeCondition(
       return {
         kind: 'state',
         targetName: capabilityLabel(index, cond.deviceId, cond.capabilityId),
-        value: (isVals ?? notVals ?? []).join(', ').slice(0, 120),
+        values: (isVals ?? notVals ?? []).slice(0, 16),
         ...(isVals === null && notVals !== null ? { negated: true } : {}),
       };
     }
@@ -127,40 +126,26 @@ function summarizeCondition(
         ...(cond.days ? { days: cond.days } : {}),
       };
     case 'sun': {
-      if ('is' in cond) {
-        return { kind: 'sun', detail: cond.is };
-      }
-      const parts: string[] = [];
-      if (cond.after) {
-        parts.push(
-          cond.afterOffsetMinutes
-            ? `after ${cond.after} (${cond.afterOffsetMinutes > 0 ? '+' : ''}${cond.afterOffsetMinutes}m)`
-            : `after ${cond.after}`,
-        );
-      }
-      if (cond.before) {
-        parts.push(
-          cond.beforeOffsetMinutes
-            ? `before ${cond.before} (${cond.beforeOffsetMinutes > 0 ? '+' : ''}${cond.beforeOffsetMinutes}m)`
-            : `before ${cond.before}`,
-        );
-      }
-      return { kind: 'sun', detail: parts.join(' · ').slice(0, 80) };
+      if ('is' in cond) return { kind: 'sun', is: cond.is };
+      return {
+        kind: 'sun',
+        ...(cond.after ? { after: cond.after, afterOffsetMinutes: cond.afterOffsetMinutes } : {}),
+        ...(cond.before ? { before: cond.before, beforeOffsetMinutes: cond.beforeOffsetMinutes } : {}),
+      };
     }
     case 'helper': {
       const h = index.helperById.get(cond.helperId);
       const helperName = h?.name ?? cond.helperId;
-      let detail = '';
-      if (cond.check === 'mode') detail = cond.is ? 'on' : 'off';
-      else if (cond.check === 'timer') detail = cond.status;
-      else {
-        const parts: string[] = [];
-        if (cond.equals !== undefined) parts.push(`= ${cond.equals}`);
-        if (cond.above !== undefined) parts.push(`> ${cond.above}`);
-        if (cond.below !== undefined) parts.push(`< ${cond.below}`);
-        detail = parts.join(' & ');
-      }
-      return { kind: 'helper', helperName, detail };
+      if (cond.check === 'mode') return { kind: 'helper', helperName, check: 'mode', is: cond.is };
+      if (cond.check === 'timer') return { kind: 'helper', helperName, check: 'timer', status: cond.status };
+      return {
+        kind: 'helper',
+        helperName,
+        check: 'number',
+        ...(cond.equals !== undefined ? { equals: cond.equals } : {}),
+        ...(cond.above !== undefined ? { above: cond.above } : {}),
+        ...(cond.below !== undefined ? { below: cond.below } : {}),
+      };
     }
     case 'all':
       return { kind: 'logic', operator: 'all', count: cond.conditions.length };
@@ -173,17 +158,13 @@ function summarizeCondition(
 
 function summarizeStep(step: HouseAutomationStep, index: HouseHaLookupIndex): HouseHaSummaryStep | null {
   switch (step.kind) {
-    case 'capability': {
-      const detail = formatCommandDetail(step.command);
-      const dur = step.durationSeconds ? `${step.durationSeconds}s` : undefined;
-      const combined = [detail, dur].filter(Boolean).join(' · ') || undefined;
+    case 'capability':
       return {
         kind: 'capability',
         targetName: capabilityLabel(index, step.deviceId, step.capabilityId),
-        actionKind: step.command.kind === 'door' ? step.command.command : step.command.kind,
-        ...(combined ? { detail: combined.slice(0, 120) } : {}),
+        command: step.command,
+        ...(step.durationSeconds ? { durationSeconds: step.durationSeconds } : {}),
       };
-    }
     case 'scene': {
       const sc = index.sceneById.get(step.sceneId);
       return { kind: 'scene', sceneName: sc?.name ?? step.sceneId };
@@ -194,20 +175,7 @@ function summarizeStep(step: HouseAutomationStep, index: HouseHaLookupIndex): Ho
     }
     case 'helper': {
       const h = index.helperById.get(step.helperId);
-      const op = step.operation;
-      let detail: string | undefined;
-      if (op.op === 'number_set') detail = String(op.value);
-      else if (op.op === 'number_increment' || op.op === 'number_decrement') {
-        detail = op.by !== undefined ? String(op.by) : undefined;
-      } else if (op.op === 'timer_start' && op.durationSeconds !== undefined) {
-        detail = `${op.durationSeconds}s`;
-      }
-      return {
-        kind: 'helper',
-        helperName: h?.name ?? step.helperId,
-        op: op.op,
-        ...(detail ? { detail } : {}),
-      };
+      return { kind: 'helper', helperName: h?.name ?? step.helperId, operation: step.operation };
     }
     case 'wait':
       return { kind: 'wait', seconds: step.seconds };

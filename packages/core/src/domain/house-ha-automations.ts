@@ -14,12 +14,15 @@ import {
 import {
   HouseAutomationProgram,
   HouseHelperDefinition,
+  HouseHelperOperation,
   HouseHelperState,
+  HouseHelperTimerStatus,
   HouseSceneDefinition,
   HouseSequenceDefinition,
 } from '../house/automations/model.js';
 import { ConnectionId, HouseId, HouseSourceId } from '../ids.js';
 import { Count, Cursor, Timestamp } from './common.js';
+import { HouseActionCommand } from './house.js';
 import { HouseInventoryHelperKind, HouseInventoryMissingPart } from './house-inventory.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -197,7 +200,10 @@ export const HouseHaSummaryTrigger = z.discriminatedUnion('kind', [
     kind: z.literal('helper'),
     helperName: z.string().max(160),
     change: z.enum(['mode', 'numeric', 'timer']),
-    detail: z.string().max(80),
+    to: z.boolean().optional(),
+    above: z.number().optional(),
+    below: z.number().optional(),
+    event: z.enum(['started', 'finished', 'cancelled', 'paused', 'resumed']).optional(),
   }),
 ]);
 export type HouseHaSummaryTrigger = z.infer<typeof HouseHaSummaryTrigger>;
@@ -206,7 +212,7 @@ export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('state'),
     targetName: z.string().max(160),
-    value: z.string().max(120),
+    values: z.array(z.string().max(64)).max(16),
     negated: z.boolean().optional(),
   }),
   z.object({
@@ -228,12 +234,21 @@ export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('sun'),
-    detail: z.string().max(80),
+    is: z.enum(['day', 'night']).optional(),
+    after: z.enum(['sunrise', 'sunset']).optional(),
+    afterOffsetMinutes: z.number().int().optional(),
+    before: z.enum(['sunrise', 'sunset']).optional(),
+    beforeOffsetMinutes: z.number().int().optional(),
   }),
   z.object({
     kind: z.literal('helper'),
     helperName: z.string().max(160),
-    detail: z.string().max(80),
+    check: z.enum(['mode', 'number', 'timer']),
+    is: z.boolean().optional(),
+    equals: z.number().optional(),
+    above: z.number().optional(),
+    below: z.number().optional(),
+    status: HouseHelperTimerStatus.optional(),
   }),
   z.object({
     kind: z.literal('logic'),
@@ -247,8 +262,8 @@ export const HouseHaSummaryStep = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('capability'),
     targetName: z.string().max(160),
-    actionKind: z.string().max(48),
-    detail: z.string().max(120).optional(),
+    command: HouseActionCommand,
+    durationSeconds: z.number().int().positive().optional(),
   }),
   z.object({
     kind: z.literal('scene'),
@@ -261,8 +276,7 @@ export const HouseHaSummaryStep = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('helper'),
     helperName: z.string().max(160),
-    op: z.string().max(48),
-    detail: z.string().max(80).optional(),
+    operation: HouseHelperOperation,
   }),
   z.object({
     kind: z.literal('wait'),
@@ -276,12 +290,25 @@ export const HouseHaSummaryStep = z.discriminatedUnion('kind', [
 ]);
 export type HouseHaSummaryStep = z.infer<typeof HouseHaSummaryStep>;
 
+/** A helper's value when it was read, as data the apps phrase (an `input_select` option keeps its own text). */
+export const HouseHaHelperCurrent = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('mode'), on: z.boolean(), option: z.string().max(120).optional() }),
+  z.object({ kind: z.literal('number'), value: z.number(), unit: z.string().max(32).optional() }),
+  z.object({
+    kind: z.literal('timer'),
+    status: HouseHelperTimerStatus,
+    durationSeconds: z.number().int().positive(),
+  }),
+  z.object({ kind: z.literal('state'), state: z.string().max(200) }),
+]);
+export type HouseHaHelperCurrent = z.infer<typeof HouseHaHelperCurrent>;
+
 export const HouseHaPlainSummary = z.object({
   triggers: z.array(HouseHaSummaryTrigger).default([]),
   conditions: z.array(HouseHaSummaryCondition).default([]),
   steps: z.array(HouseHaSummaryStep).default([]),
   helperKind: z.enum(['mode', 'number', 'timer']).nullable().optional(),
-  helperCurrentValue: z.string().max(120).nullable().optional(),
+  helperCurrent: HouseHaHelperCurrent.nullable().optional(),
   sceneActionCount: Count.optional(),
 });
 export type HouseHaPlainSummary = z.infer<typeof HouseHaPlainSummary>;

@@ -44,6 +44,20 @@ export function asList(v: unknown): unknown[] {
   return Array.isArray(v) ? v : [v];
 }
 
+/**
+ * Whether Home Assistant runs a trigger, condition or action at all: one marked `enabled: false` is skipped
+ * there, so it must not run here either. A templated flag can't be known ahead, so it stays in Home Assistant.
+ */
+export function haItemEnabled(raw: unknown, c: TriggerConditionCollector): boolean {
+  const rec = asRecord(raw);
+  if (!rec || !('enabled' in rec)) return true;
+  const flag = rec.enabled;
+  if (flag === false || flag === 'false') return false;
+  if (flag === true || flag === undefined || flag === null || flag === 'true') return true;
+  c.reasons.push({ code: 'unsupported_template', platform: 'enabled' });
+  return false;
+}
+
 export function parseEntityIdList(raw: unknown): { ids: string[]; templated: boolean; all: boolean } {
   const out: string[] = [];
   let templated = false;
@@ -1027,7 +1041,12 @@ export function translateHaTriggers(
   }
   const out: HouseAutomationTrigger[] = [];
   for (const item of list) {
+    if (!haItemEnabled(item, c)) continue;
     out.push(...translateSingleTrigger(item, c));
+  }
+  if (out.length === 0 && c.reasons.length === 0) {
+    // Every trigger is switched off in Home Assistant: it never starts there, so nothing can start it here.
+    c.reasons.push({ code: 'empty_triggers' });
   }
   if (out.length > MAX_AUTOMATION_TRIGGERS) {
     c.reasons.push({ code: 'too_many_triggers', detail: String(out.length) });
@@ -1365,6 +1384,8 @@ export function translateSingleCondition(
     c.reasons.push({ code: 'unsupported_condition' });
     return null;
   }
+  // A switched-off condition never blocks a run in Home Assistant; leave it out.
+  if (!haItemEnabled(raw, c)) return null;
 
   // Shorthand logical forms (`{ and: [...] }`, `{ or: [...] }`, `{ not: [...] }`)
   if (!('condition' in raw)) {
@@ -1376,10 +1397,17 @@ export function translateSingleCondition(
   const kind = typeof raw.condition === 'string' ? raw.condition.trim().toLowerCase() : '';
 
   if (kind === 'and' || kind === 'or') {
+    const reasonsBefore = c.reasons.length;
     const subs = asList(raw.conditions)
       .map((item) => translateSingleCondition(item, c))
       .filter((x): x is HouseAutomationCondition => x !== null);
-    if (subs.length === 0) return null;
+    if (subs.length === 0) {
+      // An `or` with nothing left to test never passes in Home Assistant; dropping it would run every time.
+      if (kind === 'or' && c.reasons.length === reasonsBefore) {
+        c.reasons.push({ code: 'unsupported_condition', platform: 'or' });
+      }
+      return null;
+    }
     if (subs.length === 1) return subs[0] as HouseAutomationCondition;
     return { kind: kind === 'and' ? 'all' : 'any', conditions: subs };
   }
@@ -1560,7 +1588,8 @@ export function translateSingleCondition(
       parts.push({ kind: 'presence', match: 'person_home', personId: mapped.principalId });
     }
     if (parts.length === 0) return null;
-    return parts.length === 1 ? (parts[0] as HouseAutomationCondition) : { kind: 'any', conditions: parts };
+    // Home Assistant's zone condition passes only when every listed person is in the zone.
+    return parts.length === 1 ? (parts[0] as HouseAutomationCondition) : { kind: 'all', conditions: parts };
   }
 
   if (kind === 'template') {

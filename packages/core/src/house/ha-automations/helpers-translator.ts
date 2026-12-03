@@ -94,7 +94,7 @@ export function translateHaHelper(
         conditions: [],
         steps: [],
         helperKind: 'mode',
-        helperCurrentValue: isOn ? 'on' : 'off',
+        helperCurrent: { kind: 'mode', on: isOn },
       },
     };
   }
@@ -116,7 +116,7 @@ export function translateHaHelper(
         definition: null,
         initialState: null,
         selectOptionMap: null,
-        summary: { triggers: [], conditions: [], steps: [], helperKind: 'number', helperCurrentValue: null },
+        summary: { triggers: [], conditions: [], steps: [], helperKind: 'number', helperCurrent: null },
       };
     }
     const rawStep = finiteNum(attrs.step);
@@ -163,7 +163,7 @@ export function translateHaHelper(
         conditions: [],
         steps: [],
         helperKind: 'number',
-        helperCurrentValue: unit ? `${current} ${unit}` : String(current),
+        helperCurrent: { kind: 'number', value: current, ...(unit ? { unit } : {}) },
       },
     };
   }
@@ -189,7 +189,7 @@ export function translateHaHelper(
         definition: null,
         initialState: null,
         selectOptionMap: null,
-        summary: { triggers: [], conditions: [], steps: [], helperKind: 'timer', helperCurrentValue: null },
+        summary: { triggers: [], conditions: [], steps: [], helperKind: 'timer', helperCurrent: null },
       };
     }
     const defaultDurationSeconds = durParsed.seconds;
@@ -256,7 +256,7 @@ export function translateHaHelper(
         conditions: [],
         steps: [],
         helperKind: 'timer',
-        helperCurrentValue: `${state.status} (${defaultDurationSeconds}s)`,
+        helperCurrent: { kind: 'timer', status: state.status, durationSeconds: defaultDurationSeconds },
       },
     };
   }
@@ -291,7 +291,7 @@ export function translateHaHelper(
           conditions: [],
           steps: [],
           helperKind: null,
-          helperCurrentValue: helper.state ?? null,
+          helperCurrent: helper.state ? { kind: 'state', state: helper.state.slice(0, 200) } : null,
         },
       };
     }
@@ -330,7 +330,11 @@ export function translateHaHelper(
         conditions: [],
         steps: [],
         helperKind: 'mode',
-        helperCurrentValue: isOn ? optionMap.on : optionMap.off,
+        helperCurrent: {
+          kind: 'mode',
+          on: isOn,
+          option: (isOn ? optionMap.on : optionMap.off).slice(0, 120),
+        },
       },
     };
   }
@@ -357,7 +361,7 @@ export function translateHaHelper(
       conditions: [],
       steps: [],
       helperKind: null,
-      helperCurrentValue: helper.state ?? null,
+      helperCurrent: helper.state ? { kind: 'state', state: helper.state.slice(0, 200) } : null,
     },
   };
 }

@@ -484,46 +484,13 @@ export function translateHaScene(scene: RawHaStoredScene, index: HouseHaLookupIn
       steps: sceneDef.actions.map((a) => {
         const cap = index.allowlistLookup.getCapability(a.deviceId, a.capabilityId);
         return {
-          kind: 'capability',
+          kind: 'capability' as const,
           targetName: cap?.deviceName ?? a.deviceId,
-          actionKind: a.command.kind === 'door' ? a.command.command : a.command.kind,
-          detail: formatCommandDetail(a.command),
+          command: a.command,
+          ...(a.durationSeconds ? { durationSeconds: a.durationSeconds } : {}),
         };
       }),
       sceneActionCount: sceneDef.actions.length,
     },
   };
-}
-
-export function formatCommandDetail(command: HouseActionCommand): string | undefined {
-  switch (command.kind) {
-    case 'turn_on': {
-      const parts: string[] = [];
-      if (command.brightness !== undefined) parts.push(`${command.brightness}%`);
-      if (command.colorTempK !== undefined) parts.push(`${command.colorTempK}K`);
-      if (command.rgb !== undefined) parts.push(`rgb(${command.rgb.join(',')})`);
-      return parts.length > 0 ? parts.join(' · ') : undefined;
-    }
-    case 'set_brightness':
-      return `${command.brightness}%`;
-    case 'set_color_temp':
-      return `${command.colorTempK}K`;
-    case 'set_color':
-      return `rgb(${command.rgb.join(',')})`;
-    case 'set_cover': {
-      if (command.position !== undefined) return `${command.position}%`;
-      if (command.tilt !== undefined) return `tilt ${command.tilt}%`;
-      return command.command;
-    }
-    case 'set_temperature':
-      return `${command.temperature}°`;
-    case 'set_climate_mode':
-      return command.mode;
-    case 'door':
-      return command.command;
-    case 'set_value':
-      return String(command.value);
-    default:
-      return undefined;
-  }
 }
