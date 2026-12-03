@@ -4,7 +4,9 @@
  * booking will be matched with, and the checks as chips. Change opens the draft's form; a line whose VAT waits has
  * Choose VAT. Without a draft yet it says what makes one: the fields looking right, the business, a rate. An invoice in
  * another currency is booked at the ECB's rate where the box has one, and a credit note linked to its invoice at the
- * invoice's rate, its rate shown and changeable on the draft (`DraftRate.tsx`); else the owner gives the rate.
+ * invoice's rate, its rate shown and changeable on the draft (`DraftRate.tsx`); else the owner gives the rate, also when
+ * the rate it would take can't book it (it comes to nothing), and the page says why. A rate the owner gave stays while
+ * the box asks about the credit note's link: Looks right sends it, as they left it.
  */
 import {
   useFinanceBankAccounts,
@@ -24,7 +26,7 @@ import type {
   FinanceProposal,
   VatCode,
 } from '@whombat/core';
-import { api } from '@whombat/core/contracts';
+import { api, type FinanceDossierAnswer } from '@whombat/core/contracts';
 import { fiscalYearOf, isReverseCharge, monthOf } from '@whombat/core/finance';
 import { FINANCE_ECB_RATES_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
@@ -53,6 +55,7 @@ export function WhatGetsBooked({
   currency,
   ecbRate,
   invoiceRate,
+  rateRefused,
   startMonth,
   assistant,
   pending,
@@ -66,14 +69,16 @@ export function WhatGetsBooked({
   currency: string | undefined;
   /** The ECB rate the document takes now, when it is in another currency and the box has one. */
   ecbRate: FinanceEcbRate | null;
-  /** Else the rate a credit note linked to its invoice takes from it. */
+  /** The rate a credit note linked to its invoice takes from it (named before the ECB's, which it may be too). */
   invoiceRate: FinanceInvoiceRate | null;
+  /** Why the rate it would take by itself can't book it: then it has neither, and the owner gives one. */
+  rateRefused: FinanceDossierAnswer['rateRefused'];
   /** The month its fiscal year starts in, which the months are read by. */
   startMonth: number | undefined;
   assistant: string;
   pending: boolean;
-  /** The fields are right: Whombat makes the draft. */
-  onLooksRight: () => void;
+  /** The fields are right: Whombat makes the draft, at the owner's rate when they give one. */
+  onLooksRight: (fxRate?: string) => void;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
@@ -101,11 +106,12 @@ export function WhatGetsBooked({
   const propose = useFinanceChange(burrow, f.dossiersAct);
   const canPropose = dossier.status === 'ready' && !!adminId && (!proposal || proposal.status === 'posted');
   // An invoice in another currency than the books' is booked at the ECB's rate where the box has one, a credit note
-  // linked to its invoice at the invoice's, else at a rate only the owner gives.
+  // linked to its invoice at the invoice's (an ECB rate too, then, but the invoice's), else at a rate only the owner
+  // gives.
   const invoiceCurrency = dossier.fields.currency;
   const foreign = !!invoiceCurrency && !!currency && invoiceCurrency !== currency;
-  const atEcb = foreign && ecbRate?.currency === invoiceCurrency;
-  const atInvoice = foreign && !atEcb && invoiceRate?.currency === invoiceCurrency;
+  const atInvoice = foreign && invoiceRate?.currency === invoiceCurrency;
+  const atEcb = foreign && !atInvoice && ecbRate?.currency === invoiceCurrency;
   const [fxText, setFxText] = useState('');
   const fxRate = fxRateOf(fxText);
   // After the owner turned down a draft at the rate the document takes, the booking may be proposed at their own rate
@@ -113,6 +119,13 @@ export function WhatGetsBooked({
   const ownOffered = (atEcb || atInvoice) && !!lastRejected;
   const ownRate = foreign && ((!atEcb && !atInvoice) || ownOffered) ? fxRate : null;
   const rateChangeOn = protocolAtLeast(useSessionProtocol(), FINANCE_ECB_RATES_MINOR);
+  // While the box asks about a credit note's link, the rate the owner proposed it at stays with the question: they
+  // change it or leave it, and Looks right sends it.
+  const rateAsked =
+    rateChangeOn &&
+    foreign &&
+    dossier.status === 'needs_review' &&
+    dossier.questions.some((q) => q.status === 'open' && q.reason === 'credit_link');
   const party = partyOf(dossier) ?? t('fin.docs.unnamed');
   const chips = checkChips(dossier.checks);
 
@@ -166,8 +179,13 @@ export function WhatGetsBooked({
       </>
     ) : canPropose && foreign ? (
       <div className={fin.form} data-fx-rate="">
-        <p className={cx(fin.txt, fin.full)}>
-          {t('fin.dos.fxNeeded', { currency: invoiceCurrency, base: currency })}
+        <p className={cx(fin.txt, fin.full)} data-rate-refused={rateRefused ?? undefined}>
+          {rateRefused
+            ? t(rateRefused === 'fx_too_small' ? 'fin.dos.fx.autoTooSmall' : 'fin.dos.fx.autoTooLarge', {
+                currency: invoiceCurrency,
+                base: currency,
+              })
+            : t('fin.dos.fxNeeded', { currency: invoiceCurrency, base: currency })}
         </p>
         {rateInput(invoiceCurrency, currency)}
       </div>
@@ -197,18 +215,26 @@ export function WhatGetsBooked({
           {proposeButton ? <div className={fin.chRight}>{proposeButton}</div> : null}
         </div>
         {waits ? (
-          <div className={pg.waits}>
-            <p>{t('fin.dos.gets.waits')}</p>
-            <button
-              type="button"
-              className={cx(fin.btn, fin.small)}
-              data-looks-right=""
-              disabled={pending}
-              onClick={onLooksRight}
-            >
-              {t('fin.dos.looksRight')}
-            </button>
-          </div>
+          <>
+            {rateAsked && currency ? (
+              <div className={fin.form} data-fx-rate="asked">
+                <p className={cx(fin.txt, fin.full)}>{t('fin.dos.fx.withQuestion')}</p>
+                {rateInput(invoiceCurrency, currency)}
+              </div>
+            ) : null}
+            <div className={pg.waits}>
+              <p>{t('fin.dos.gets.waits')}</p>
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                data-looks-right=""
+                disabled={pending || (rateAsked && !!fxText.trim() && !fxRate)}
+                onClick={() => onLooksRight(rateAsked && fxRate ? fxRate : undefined)}
+              >
+                {t('fin.dos.looksRight')}
+              </button>
+            </div>
+          </>
         ) : (
           <>
             {lastRejected ? (

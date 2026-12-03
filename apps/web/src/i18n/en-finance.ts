@@ -324,6 +324,12 @@ export const EN_FINANCE = {
   'fin.dos.fx.ecbIs': 'The ECB’s rate of {date} is {rate} {base} for 1 {currency}.',
   'fin.dos.fx.useEcb': 'Use the ECB’s rate',
   'fin.dos.fx.ownAfterReject': 'Rather use your own rate? Type it here before you propose the booking.',
+  'fin.dos.fx.withQuestion':
+    'When you say it looks right, it’s booked at this rate. Leave it empty for the rate Whombat would use.',
+  'fin.dos.fx.autoTooSmall':
+    'This document is in {currency}, and at the rate Whombat would use it comes to less than a cent. Give the exchange rate to book it in {base}.',
+  'fin.dos.fx.autoTooLarge':
+    'This document is in {currency}, and at the rate Whombat would use its amounts are too large to book. Give the exchange rate to book it in {base}.',
   'fin.dos.booked': 'Booked as entry {n}.',
   'fin.dos.sameAsTitle': 'Which document is this the same as?',
   'fin.dos.sameAsNone': 'No other document of this business to choose.',

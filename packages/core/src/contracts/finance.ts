@@ -568,8 +568,16 @@ export const FinanceDossierAnswer = z.object({
     .optional(),
   /** The ECB rate an invoice in another currency than the books' euros is booked at, when one is known (ECB minor). */
   ecbRate: FinanceEcbRate.nullable().optional(),
-  /** Else the rate a credit note linked to its invoice takes from it, so Propose needs none typed (ECB minor). */
+  /**
+   * The rate a credit note linked to its invoice takes from it, so Propose needs none typed; `ecbRate` names it too when
+   * it is an ECB rate (ECB minor).
+   */
   invoiceRate: FinanceInvoiceRate.nullable().optional(),
+  /**
+   * Why the rate the document takes by itself can't book it (it would come to nothing, or be too large to hold), so the
+   * owner gives one; `ecbRate` and `invoiceRate` are then null (ECB minor).
+   */
+  rateRefused: z.enum(['fx_too_small', 'fx_too_large']).nullable().optional(),
 });
 export type FinanceDossierAnswer = z.infer<typeof FinanceDossierAnswer>;
 

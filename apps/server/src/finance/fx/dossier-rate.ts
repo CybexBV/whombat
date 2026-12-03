@@ -5,7 +5,6 @@
  * euros the invoice put on its item; any other the ECB's rate of its own date. Without one the owner is asked, as
  * before: a credit note whose invoice is booked without a usable rate waits for the owner's, never for the ECB.
  */
-import type { FinanceEcbRate, FinanceInvoiceRate } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeDossiers } from '../../db/schema/index';
@@ -74,20 +73,4 @@ export async function documentRate(db: Db | Tx, dossier: RateDossier): Promise<D
     ? await creditItem(db, dossier)
     : { link: 'none' };
   return (await draftRate(db, dossier, credited, books)).rate;
-}
-
-/**
- * The rate a document takes as its page shows it: the ECB's with its day (`ecbRate`, offered in Change rate too), or
- * else a linked credit note's invoice's (`invoiceRate`), so the owner proposes its booking without typing one.
- */
-export async function dossierRates(
-  db: Db | Tx,
-  dossier: RateDossier,
-): Promise<{ ecbRate: FinanceEcbRate | null; invoiceRate: FinanceInvoiceRate | null }> {
-  const rate = await documentRate(db, dossier);
-  const currency = dossier.fields.currency;
-  if (!rate || !currency) return { ecbRate: null, invoiceRate: null };
-  if (rate.source === 'ecb' && rate.date)
-    return { ecbRate: { currency, rate: rate.rate, date: rate.date }, invoiceRate: null };
-  return { ecbRate: null, invoiceRate: rate.from === 'invoice' ? { currency, rate: rate.rate } : null };
 }

@@ -29,7 +29,7 @@ import {
 import { and, asc, desc, eq, inArray, isNotNull, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
-import type { Tx } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import {
   financeDossierDocuments,
   financeDossiers,
@@ -58,7 +58,7 @@ const CHUNK = 50;
 /** Which of a dossier's documents a booking line points to as its evidence. */
 const EVIDENCE_ORDER = ['original', 'ubl', 'pdf', 'copy', 'attachment'] as const;
 
-async function evidenceDocument(tx: Tx, dossierId: string): Promise<string | null> {
+async function evidenceDocument(tx: Db | Tx, dossierId: string): Promise<string | null> {
   const docs = await tx
     .select({ documentId: financeDossierDocuments.documentId, role: financeDossierDocuments.role })
     .from(financeDossierDocuments)
@@ -96,7 +96,7 @@ export type DossierDraft =
  * makes no draft, whoever's it is.
  */
 export async function dossierDraft(
-  tx: Tx,
+  tx: Db | Tx,
   burrowId: string,
   dossier: DossierRow,
   fx: (FxChoice & { date?: string | null }) | null = null,

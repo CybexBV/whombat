@@ -206,6 +206,7 @@ describe('an app older than the ECB rates', () => {
     const toOlder = await ok(older, 'finance.dossiersGet', { params });
     expect(toOlder).not.toHaveProperty('ecbRate');
     expect(toOlder).not.toHaveProperty('invoiceRate');
+    expect(toOlder).not.toHaveProperty('rateRefused');
     const toCurrent = await ok(current, 'finance.dossiersGet', { params });
     expect(toCurrent.ecbRate).toMatchObject({ currency: 'USD', date: '2026-11-27' });
   });

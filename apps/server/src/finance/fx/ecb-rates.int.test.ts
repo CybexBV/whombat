@@ -750,6 +750,18 @@ describe('the rate on a draft', () => {
     });
     await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
     expect(await drafts(dossierId)).toEqual([]);
+    // Its page offers no rate that drafts nothing, says why, and the owner's own rate drafts it.
+    const page = (await call('GET', `/dossiers/${dossierId}`)).json();
+    expect([page.ecbRate, page.invoiceRate, page.rateRefused]).toEqual([null, null, 'fx_too_small']);
+    const ready = await call('POST', `/dossiers/${dossierId}/act`, {
+      action: 'ready',
+      expectedVersion: page.dossier.version,
+      fxRate: '0.01',
+    });
+    expect(ready.statusCode, ready.body).toBe(200);
+    expect(ready.json().dossier.status).toBe('proposed');
+    const [own] = await drafts(dossierId);
+    expect(own?.lines.find((l) => l.itemRef)).toMatchObject({ credit: 5, fxRate: '0.01' });
   });
 
   it('reads a draft whose line holds a rate of nothing as a problem, never a failure', async () => {
@@ -983,6 +995,10 @@ describe('a credit note in another currency', () => {
     const { dossierId, itemRef, owed } = await bookedInvoice('2026-1020');
     expect(owed).toBe(convertMinor(12100, invoiceRate as string));
     const note = await creditNote(dossierId, '2026-CN20', 12100, '2026-1020');
+    // Its page names the rate it takes as its invoice's, which is the ECB's of the invoice's day.
+    const page = (await call('GET', `/dossiers/${note}`)).json();
+    expect(page.invoiceRate).toEqual({ currency: 'USD', rate: invoiceRate });
+    expect(page.ecbRate).toEqual({ currency: 'USD', rate: invoiceRate, date: '2026-11-27' });
     await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [note] });
     const [draft] = await drafts(note);
     if (!draft) throw new Error('no draft');
@@ -1217,6 +1233,10 @@ describe('a credit note in another currency', () => {
       expect(again.id).not.toBe(first.id);
       expect(ratesOn(again.lines)).toEqual(new Set(['0.95']));
       expect(await onlyDraft(owners)).toMatchObject({ id: own.id, version: own.version });
+      expect((await call('GET', `/dossiers/${whombat}`)).json().invoiceRate).toEqual({
+        currency: 'USD',
+        rate: '0.95',
+      });
 
       const posted = await approve(invoiceDraft.id, changed.version);
       expect(posted.statusCode, posted.body).toBe(200);

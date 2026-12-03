@@ -1,8 +1,9 @@
 /**
  * An invoice in another currency than its euro books, against the fixture world (docs/architecture/finance.md, “ECB
- * rates”): without a draft its page names the ECB rate it is booked at instead of asking one, and a linked credit note's
- * page its invoice's; on the draft the rate is shown with where it comes from, and Change rate takes the owner's or the
- * ECB's again, from the ECB rates minor.
+ * rates”): without a draft its page names the ECB rate it is booked at instead of asking one, a linked credit note's
+ * page its invoice's, and one whose rate would book nothing says why and asks the owner's; a rate the owner proposed at
+ * stays while the box asks about a credit note's link; on the draft the rate is shown with where it comes from, and
+ * Change rate takes the owner's or the ECB's again, from the ECB rates minor.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -160,6 +161,31 @@ describe('an invoice the ECB has a rate for', () => {
       expect(proposed(sent)).toEqual({ action: 'ready', expectedVersion: dossier.version, fxRate: '1.17' }),
     );
   });
+
+  it('says why when the rate it would take books nothing, and asks the owner’s', async () => {
+    const user = userEvent.setup();
+    const { services, sent } = world(FINANCE_ECB_RATES_MINOR, (body) => ({
+      ...body,
+      ecbRate: null,
+      invoiceRate: null,
+      rateRefused: 'fx_too_small',
+    }));
+    const dossier = await rejectedInPounds(services);
+    renderApp('/finance/documents/fds_fxcafe', services);
+
+    await waitFor(() => expect(booking()?.dataset.financeBooking).toBe('none'));
+    const own = await within(booking()).findByRole('textbox', { name: 'EUR for 1 GBP' });
+    expect(booking().querySelector('[data-rate-refused]')?.getAttribute('data-rate-refused')).toBe(
+      'fx_too_small',
+    );
+    const propose = within(booking()).getByRole('button', { name: 'Propose a booking' }) as HTMLButtonElement;
+    expect(propose.disabled).toBe(true);
+    await user.type(own, '1.2');
+    await user.click(propose);
+    await waitFor(() =>
+      expect(proposed(sent)).toEqual({ action: 'ready', expectedVersion: dossier.version, fxRate: '1.2' }),
+    );
+  });
 });
 
 describe('a credit note that takes its invoice’s rate', () => {
@@ -205,6 +231,64 @@ describe('a credit note that takes its invoice’s rate', () => {
     await waitFor(() =>
       expect(proposed(sent)).toEqual({ action: 'ready', expectedVersion: dossier.version, fxRate: '1.2' }),
     );
+  });
+
+  it('names its invoice’s rate as a credit note’s also when that is the ECB’s', async () => {
+    const { services } = world(FINANCE_ECB_RATES_MINOR, (body) => ({
+      ...body,
+      ecbRate: { currency: 'GBP', rate: GBP_ECB, date: '2026-11-27' },
+      invoiceRate: { currency: 'GBP', rate: GBP_ECB },
+    }));
+    await rejectedInPounds(services);
+    renderApp('/finance/documents/fds_fxcafe', services);
+
+    await waitFor(() => expect(booking()?.dataset.financeBooking).toBe('none'));
+    await within(booking()).findByRole('button', { name: 'Propose a booking' });
+    expect(booking().querySelector('[data-invoice-rate]')?.getAttribute('data-invoice-rate')).toBe(GBP_ECB);
+    expect(booking().querySelector('[data-ecb-rate]')).toBeNull();
+  });
+
+  it('keeps the rate the owner proposed at while the box asks about its link, and Looks right sends it', async () => {
+    const user = userEvent.setup();
+    // Every call the page made so far (the world's own list, once it is made).
+    let calls: { method: string; path: string }[] = [];
+    const isAct = (c: { method: string; path: string }) =>
+      c.method === 'POST' && c.path.endsWith('/dossiers/fds_fxcafe/act');
+    // After Propose a booking at a rate past what the invoice has open, the box asks about the credit note's link.
+    const { services, sent } = world(FINANCE_ECB_RATES_MINOR, (body) => {
+      const page = linked(body);
+      if (!calls.some(isAct)) return page;
+      const dossier = body.dossier as FinanceDossier;
+      const question = {
+        id: 'fqs_fxlink',
+        dossierId: dossier.id,
+        administrationId: dossier.administrationId,
+        reason: 'credit_link',
+        status: 'open',
+        dossierVersion: dossier.version,
+        createdAt: '2026-12-03T10:00:00.000Z',
+        answeredAt: null,
+      };
+      return { ...page, dossier: { ...dossier, status: 'needs_review', questions: [question] } };
+    });
+    calls = sent;
+    const dossier = await rejectedInPounds(services);
+    renderApp('/finance/documents/fds_fxcafe', services);
+
+    await waitFor(() => expect(booking()?.dataset.financeBooking).toBe('none'));
+    await user.type(await within(booking()).findByRole('textbox', { name: 'EUR for 1 GBP' }), '1.3');
+    await user.click(within(booking()).getByRole('button', { name: 'Propose a booking' }));
+    await waitFor(() =>
+      expect(proposed(sent)).toEqual({ action: 'ready', expectedVersion: dossier.version, fxRate: '1.3' }),
+    );
+
+    // The question: the rate is still there, and Looks right books the credit note at it.
+    const looksRight = await within(booking()).findByRole('button', { name: 'Looks right' });
+    const kept = within(booking()).getByRole('textbox', { name: 'EUR for 1 GBP' }) as HTMLInputElement;
+    expect(kept.value).toBe('1.3');
+    await user.click(looksRight);
+    await waitFor(() => expect(sent.filter(isAct)).toHaveLength(2));
+    expect(sent.filter(isAct).at(-1)?.body).toMatchObject({ action: 'ready', fxRate: '1.3' });
   });
 });
 

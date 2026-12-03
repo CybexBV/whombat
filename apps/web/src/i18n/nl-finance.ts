@@ -325,6 +325,12 @@ export const NL_FINANCE = {
   'fin.dos.fx.ecbIs': 'De ECB-koers van {date} is {rate} {base} voor 1 {currency}.',
   'fin.dos.fx.useEcb': 'ECB-koers gebruiken',
   'fin.dos.fx.ownAfterReject': 'Liever je eigen koers? Vul hem hier in voordat je de boeking voorstelt.',
+  'fin.dos.fx.withQuestion':
+    'Zeg je dat het klopt, dan wordt hij tegen deze koers geboekt. Laat hem leeg voor de koers die Whombat zou gebruiken.',
+  'fin.dos.fx.autoTooSmall':
+    'Dit document is in {currency} en komt tegen de koers die Whombat zou gebruiken op minder dan een cent. Geef de wisselkoers om het in {base} te boeken.',
+  'fin.dos.fx.autoTooLarge':
+    'Dit document is in {currency} en tegen de koers die Whombat zou gebruiken worden de bedragen te groot om te boeken. Geef de wisselkoers om het in {base} te boeken.',
   'fin.dos.booked': 'Geboekt als boeking {n}.',
   'fin.dos.sameAsTitle': 'Met welk document is dit hetzelfde?',
   'fin.dos.sameAsNone': 'Er is geen ander document van dit bedrijf om te kiezen.',
