@@ -14,11 +14,13 @@ import {
   houseSyncSource,
 } from './commands';
 import type { ExcludedEntityRecord } from './ha-bridge';
+import { pruneExpiredInventoryTokens } from './inventory-reads';
 import { syncHouseNativeMarker } from './native-marker';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
 const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000;
+const INVENTORY_TOKEN_PRUNE_MS = 15 * 60 * 1000;
 const VICTRON_REFRESH_MS = 30_000;
 const SYNC_EVERY_MS = 60 * 60 * 1000;
 const SYNC_RETRY_FIRST_MS = 5_000;
@@ -328,8 +330,16 @@ export function startHouseService(services: Services): void {
     );
   });
 
+  void pruneExpiredInventoryTokens(services, startedAt).catch((err) => {
+    services.log.warn(
+      { err: err instanceof Error ? err.message : String(err) },
+      'house startup inventory token sweep failed',
+    );
+  });
+
   // Reconcile `/var/lib/whombat/house-native` at every server start before syncing native sources so
-  // `whombat-house.service` starts (or stops) right away after a boot or backup restore.
+  // `whombat-house.service` starts (or stops) right away after a boot or backup restore, then attach live
+  // bridges for any existing houses and run an initial startup registry sync.
   void (async () => {
     await syncHouseNativeMarker(services);
     const existing = await services.db.select({ burrowId: houses.burrowId }).from(houses);
@@ -355,6 +365,10 @@ export function startHouseService(services: Services): void {
 
   services.housekeeping.add('house prune actions', PRUNE_EVERY_MS, async () => {
     await pruneOldHouseActions(services);
+  });
+
+  services.housekeeping.add('house prune inventory tokens', INVENTORY_TOKEN_PRUNE_MS, async () => {
+    await pruneExpiredInventoryTokens(services);
   });
 
   services.housekeeping.add('house victron poll', VICTRON_REFRESH_MS, async () => {
@@ -392,9 +406,12 @@ export function closeHouseService(services: Services): void {
 
 export * from './access';
 export * from './commands';
+export * from './commands-inventory';
 export * from './engine';
 export * from './ha-bridge';
+export * from './ha-inventory';
 export * from './ha-mapper';
+export * from './inventory-reads';
 export * from './native-engine';
 export * from './native-marker';
 export * from './native-setup';

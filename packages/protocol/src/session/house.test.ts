@@ -4,7 +4,7 @@ import { HouseWatchInput, HouseWatchOutput } from './house.js';
 import { UploadTarget } from './messages.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { HOUSE_MINOR, HOUSE_NATIVE_MINOR, SESSION_PROTOCOL } from './version.js';
+import { HOUSE_INVENTORY_MINOR, HOUSE_MINOR, HOUSE_NATIVE_MINOR, SESSION_PROTOCOL } from './version.js';
 
 const HOUSE_API_OPS = [
   'house.status',
@@ -30,6 +30,14 @@ const HOUSE_NATIVE_API_OPS = [
   'house.native.setupCancel',
   'house.native.instances',
   'house.native.instanceRemove',
+] as const;
+
+const HOUSE_INVENTORY_API_OPS = [
+  'house.inventory.read',
+  'house.inventory.refresh',
+  'house.inventory.token',
+  'house.inventory.decide',
+  'house.inventory.related',
 ] as const;
 
 describe('Whombat House protocol surface (minor 42)', () => {
@@ -68,9 +76,9 @@ describe('Whombat House protocol surface (minor 42)', () => {
 
   it('excludes all House ops from the assistant settings tools and from member allowlist in step 1a', () => {
     const allowlist = createOperationAllowlist();
-    for (const op of [...HOUSE_API_OPS, ...HOUSE_NATIVE_API_OPS, 'house.watch']) {
+    for (const op of [...HOUSE_API_OPS, ...HOUSE_NATIVE_API_OPS, ...HOUSE_INVENTORY_API_OPS, 'house.watch']) {
       expect(assistantSetting(op), op).toEqual({ access: 'none' });
-      // Members do not receive House ops yet in step 1a.
+      // Members do not receive House ops yet in step 1a, and never receive the inventory.
       expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
       // Owner enrolled sessions resolve every House op.
       expect(allowlist.resolve(op, { enrolled: true, member: false }).ok, op).toBe(true);
@@ -110,5 +118,23 @@ describe('Whombat House protocol surface (minor 42)', () => {
         name: 'home.knxproj',
       }).success,
     ).toBe(false);
+  });
+
+  it('registers all five House inventory ops at provisional minor 45 with token marked secret and never resent', () => {
+    expect(HOUSE_INVENTORY_MINOR).toBe(45);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_INVENTORY_MINOR);
+
+    for (const op of HOUSE_INVENTORY_API_OPS) {
+      expect(API_OPERATIONS.has(op), op).toBe(true);
+    }
+
+    expect(API_OPERATIONS.get('house.inventory.token')?.secret).toBe(true);
+    expect(OPERATION_SAFETY['house.inventory.token']).toEqual({ destructive: false, retry: 'never' });
+    expect(resendAfterNotFound('house.inventory.token')).toBe(false);
+
+    expect(OPERATION_SAFETY['house.inventory.read']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.inventory.related']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.inventory.refresh']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['house.inventory.decide']).toEqual({ destructive: false, retry: 'receipt' });
   });
 });

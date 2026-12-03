@@ -40,6 +40,19 @@ import {
   HouseTileRef,
 } from '../domain/house.js';
 import {
+  HouseInventoryDecision,
+  HouseInventoryItemKey,
+  HouseInventoryItemKind,
+  HouseInventoryMissingPart,
+  HouseInventoryReadResponse,
+  HouseInventoryRelatedResponse,
+  HouseInventorySection,
+  HouseInventoryStatus,
+  HouseInventoryStatusFilter,
+  HouseInventorySummary,
+  HouseInventoryTakeoverFilter,
+} from '../domain/house-inventory.js';
+import {
   HouseIntegrationId,
   HouseIntegrationSharing,
   HouseNativeFound,
@@ -47,6 +60,7 @@ import {
   HouseSetupTurn,
   HouseTextKey,
 } from '../domain/house-native.js';
+import { HOUSE_INVENTORY_PAGE_DEFAULT, HOUSE_INVENTORY_PAGE_MAX } from '../house/inventory.js';
 import { HouseServiceId } from '../house/service-contract.js';
 import {
   ConnectionId,
@@ -98,6 +112,11 @@ export const HOUSE_ERROR_CODES = [
   'setup_not_found',
   'use_upload_stream',
   'native_instance_not_found',
+  'no_ha_source',
+  'source_unavailable',
+  'admin_token_rejected',
+  'admin_token_not_admin',
+  'invalid_target',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
@@ -385,6 +404,62 @@ export const HouseNativeInstanceRemoveBody = z.object({
 });
 export type HouseNativeInstanceRemoveBody = z.infer<typeof HouseNativeInstanceRemoveBody>;
 
+// ---------------------------------------------------------------------------------------------------------------
+// Home Assistant inventory (provisional session minor 45)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseInventoryRefreshBody = z.object({
+  sourceId: HouseSourceId.optional(),
+});
+export type HouseInventoryRefreshBody = z.infer<typeof HouseInventoryRefreshBody>;
+
+export const HouseInventoryRefreshResponse = z.object({
+  sourceId: HouseSourceId,
+  readAt: Timestamp,
+  haVersion: z.string().max(64).nullable(),
+  readWithAdminToken: z.boolean(),
+  hasAdminToken: z.boolean(),
+  adminTokenExpiresAt: Timestamp.nullable(),
+  missingParts: z.array(HouseInventoryMissingPart),
+  summary: HouseInventorySummary,
+});
+export type HouseInventoryRefreshResponse = z.infer<typeof HouseInventoryRefreshResponse>;
+
+export const HouseInventoryTokenBody = z.object({
+  sourceId: HouseSourceId.optional(),
+  /** Long-lived Home Assistant admin token to store sealed for 24 hours, or null to drop any held token. */
+  token: z.string().trim().min(1).max(4096).nullable(),
+});
+export type HouseInventoryTokenBody = z.infer<typeof HouseInventoryTokenBody>;
+
+export const HouseInventoryTokenResponse = z.object({
+  sourceId: HouseSourceId,
+  hasAdminToken: z.boolean(),
+  adminTokenExpiresAt: Timestamp.nullable(),
+});
+export type HouseInventoryTokenResponse = z.infer<typeof HouseInventoryTokenResponse>;
+
+export const HouseInventoryDecideBody = z.object({
+  sourceId: HouseSourceId.optional(),
+  itemKind: HouseInventoryItemKind,
+  itemKey: HouseInventoryItemKey,
+  /** Owner choice (`keep_in_ha` or `drop`), or null to clear the decision. */
+  decision: HouseInventoryDecision.nullable(),
+  note: z.string().trim().max(240).nullable().optional(),
+});
+export type HouseInventoryDecideBody = z.infer<typeof HouseInventoryDecideBody>;
+
+export const HouseInventoryDecideResponse = z.object({
+  sourceId: HouseSourceId,
+  itemKind: HouseInventoryItemKind,
+  itemKey: HouseInventoryItemKey,
+  decision: HouseInventoryDecision.nullable(),
+  note: z.string().max(240).nullable(),
+  status: HouseInventoryStatus,
+  summary: HouseInventorySummary.nullable(),
+});
+export type HouseInventoryDecideResponse = z.infer<typeof HouseInventoryDecideResponse>;
+
 export const houseEndpoints = {
   status: endpoint({
     id: 'house.status',
@@ -607,6 +682,69 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HouseNativeInstanceRemoveBody,
     response: z.object({ removed: z.boolean() }),
+  }),
+
+  'inventory.read': endpoint({
+    id: 'house.inventory.read',
+    method: 'GET',
+    path: '/burrows/:burrow/house/inventory',
+    summary: 'Paged Home Assistant inventory with summary counts and last-read metadata',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      sourceId: HouseSourceId.optional(),
+      section: HouseInventorySection.default('integrations'),
+      integrationKey: HouseInventoryItemKey.optional(),
+      takeover: HouseInventoryTakeoverFilter.default('all'),
+      status: HouseInventoryStatusFilter.default('all'),
+      q: z.string().trim().max(80).optional(),
+      cursor: Cursor.optional(),
+      limit: limitQuery(HOUSE_INVENTORY_PAGE_DEFAULT, HOUSE_INVENTORY_PAGE_MAX),
+    }),
+    response: HouseInventoryReadResponse,
+  }),
+
+  'inventory.refresh': endpoint({
+    id: 'house.inventory.refresh',
+    method: 'POST',
+    path: '/burrows/:burrow/house/inventory/refresh',
+    summary: 'Read the house’s Home Assistant inventory again (with or without a held admin token)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseInventoryRefreshBody,
+    response: HouseInventoryRefreshResponse,
+  }),
+
+  'inventory.token': endpoint({
+    id: 'house.inventory.token',
+    method: 'POST',
+    path: '/burrows/:burrow/house/inventory/token',
+    summary: 'Store a sealed Home Assistant admin token for up to 24 hours, or drop it (never resent)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseInventoryTokenBody,
+    response: HouseInventoryTokenResponse,
+  }),
+
+  'inventory.decide': endpoint({
+    id: 'house.inventory.decide',
+    method: 'POST',
+    path: '/burrows/:burrow/house/inventory/decide',
+    summary: 'Record or clear the owner’s decision (keep in Home Assistant or drop) for an inventory item',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseInventoryDecideBody,
+    response: HouseInventoryDecideResponse,
+  }),
+
+  'inventory.related': endpoint({
+    id: 'house.inventory.related',
+    method: 'GET',
+    path: '/burrows/:burrow/house/inventory/related',
+    summary: 'Read what depends on one Home Assistant device or entity on demand (`search/related`)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      sourceId: HouseSourceId.optional(),
+      haDeviceId: z.string().trim().min(1).max(256).optional(),
+      entityId: z.string().trim().min(1).max(256).optional(),
+    }),
+    response: HouseInventoryRelatedResponse,
   }),
 } as const;
 

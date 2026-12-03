@@ -575,6 +575,13 @@
       "when": 1796330000000,
       "tag": "0083_house_service",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796331611451,
+      "tag": "0082_house_inventory",
+      "breakpoints": true
     }
   ]
 }
