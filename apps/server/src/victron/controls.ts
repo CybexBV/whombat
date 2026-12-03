@@ -133,7 +133,7 @@ export const RELAY_ONE_TEXT =
 export const GENERATOR_REMOTE_OFF_TEXT =
   'Remote start is off on the generator, so the GX can’t start it: turn remote start on at the generator first.';
 export const GENERATOR_FAULT_TEXT =
-  'The generator reports a fault, so Whombat doesn’t ask it to start: check the generator first.';
+  'The generator reports a problem, so Whombat doesn’t ask it to start: check the generator first.';
 
 /** Said of an EV charger's current outside Manual: the charger sets its own there. */
 export const EV_MANUAL_TEXT =
@@ -637,18 +637,21 @@ async function chargerLock(link: ModbusLink, unit: number, control: ControlId): 
   return null;
 }
 
-/** Why the generator can't be asked to start now (its remote start off, a fault), or null. */
+/**
+ * Why the generator can't be asked to start now, or null. Any error holds a start the GX would run later, when the
+ * error clears: its remote start off, a fault, every DC generator switched off, and codes newer than Whombat's list.
+ */
 function generatorError(error: number | null): string | null {
-  if (error === 1) return GENERATOR_REMOTE_OFF_TEXT;
-  if (error === 2) return GENERATOR_FAULT_TEXT;
-  return null;
+  if (error === null || error === 0) return null;
+  return error === 1 ? GENERATOR_REMOTE_OFF_TEXT : GENERATOR_FAULT_TEXT;
 }
 
 /** The same, asked of the GX just before a start: one it can't read doesn't stop it (older firmware lacks it). */
 async function generatorLock(link: ModbusLink, unit: number): Promise<string | null> {
-  const values = await readValues(link, unit, 'generator', ['/Error']).catch(() => null);
-  const error = values?.['/Error']?.value;
-  return generatorError(typeof error === 'number' ? error : null);
+  const wanted = new Set(registersFor('generator', '/Error'));
+  const words = await readRegisters(link, unit, 'generator', wanted).catch(() => null);
+  const error = words ? regOf('generator', '/Error', words) : null;
+  return generatorError(error && words ? rawIn(error, words) : null);
 }
 
 /** The paths a device's controls read. */
@@ -862,11 +865,12 @@ export interface ControlChange {
 }
 
 /**
- * Whether putting `before` back would start a manual generator run again: ending a run clears Victron's run timer,
- * which Whombat can't set back, so the Undo could run it without end.
+ * A manual generator run gets no Undo either way. Putting a stopped run back would start it again without its timer
+ * (ending a run clears it, and Whombat can't set it back); stopping a started one could end a later run someone asked
+ * for on the GX, which shows the same. The generator control starts and stops it.
  */
-export function restartsGenerator(c: Pick<Control, 'control'>, before: ControlValue | null): boolean {
-  return c.control === 'generator' && before === true;
+export function generatorRun(c: Pick<Control, 'control'>): boolean {
+  return c.control === 'generator';
 }
 
 /** Called just before a write is sent, after every check: what the change needs to know of the hardware then. */
@@ -1031,6 +1035,12 @@ async function shownNow(
 
 /** Registers Whombat never writes: external control, resets, restores, schedules. */
 const NEVER: readonly { service: string; path: RegExp; why: string }[] = [
+  // A battery monitor's relay may start a generator or cut a load, and Modbus doesn't say which.
+  {
+    service: 'battery',
+    path: /^\/Relay\/\d+\/State$/,
+    why: 'a battery monitor’s relay may start a generator or cut a load, and Whombat can’t see which',
+  },
   { service: 'vebus', path: /^\/Hub4\//, why: 'it belongs to external control (ESS mode 3)' },
   { service: 'vebus', path: /^\/MicroGrid\//, why: 'it belongs to external control' },
   { service: 'vebus', path: /^\/(SystemReset|RedetectSystem)$/, why: 'it resets the inverter/charger' },

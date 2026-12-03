@@ -305,11 +305,10 @@ describe('controls', () => {
     put(deviceOf('vebus'), '/CustomName', '');
     put(deviceOf('evcharger'), '/Serial', 'HQ2202ZYXWV');
     await expect(setControl(link, list, { control: 'ev_charging' }, false)).rejects.toThrow(/changed since/);
-    // Nor a raw write to a battery that has another name now.
-    put(deviceOf('battery', 100), '/CustomName', 'Shed bank');
+    // A battery monitor's relay is never written: it may start a generator.
     await expect(
       writeRegister(link, list, { unit: 100, service: 'battery', path: '/Relay/0/State', value: 1 }),
-    ).rejects.toThrow(/changed since/);
+    ).rejects.toThrow(/start a generator/);
     expect(writes()).toBe(0);
   });
 
@@ -458,6 +457,15 @@ describe('controls', () => {
     await expect(
       setControl(link, list, { control: 'generator' }, true, {
         beforeWrite: async () => put(generator, '/Error', 2),
+      }),
+    ).rejects.toThrow(GENERATOR_FAULT_TEXT);
+    // Any other code holds a start too (4: every DC generator switched off), in the list and just before the write.
+    put(generator, '/Error', 4);
+    expect((await controlOf('generator'))?.locked).toBe(GENERATOR_FAULT_TEXT);
+    put(generator, '/Error', 0);
+    await expect(
+      setControl(link, list, { control: 'generator' }, true, {
+        beforeWrite: async () => put(generator, '/Error', 4),
       }),
     ).rejects.toThrow(GENERATOR_FAULT_TEXT);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);

@@ -22,10 +22,10 @@ import {
 } from '../connections/request';
 import {
   type ControlChange,
+  generatorRun,
   listControls,
   normalValue,
   type RegisterChange,
-  restartsGenerator,
   setControl,
   writeRegister,
 } from './controls';
@@ -139,7 +139,7 @@ function controlChange(
     c.after !== null &&
     c.exact &&
     !sameNumber(c.before, c.after) &&
-    !restartsGenerator(ctl, c.before);
+    !generatorRun(ctl);
   if (back)
     try {
       normalValue(ctl, c.before);

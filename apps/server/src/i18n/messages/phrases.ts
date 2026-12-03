@@ -483,8 +483,8 @@ export const PHRASES = splitPairs({
     'Starten op afstand staat uit op het aggregaat, dus de GX kan het niet starten: zet dat eerst aan op het aggregaat.',
   ],
   'phrase.victronGeneratorFault': [
-    'The generator reports a fault, so Whombat doesn’t ask it to start: check the generator first.',
-    'Het aggregaat meldt een storing, dus Whombat vraagt het niet om te starten: kijk eerst naar het aggregaat.',
+    'The generator reports a problem, so Whombat doesn’t ask it to start: check the generator first.',
+    'Het aggregaat meldt een probleem, dus Whombat vraagt het niet om te starten: kijk eerst naar het aggregaat.',
   ],
   'phrase.victronEssUnknown': [
     'Whombat couldn’t read an ESS mode it knows just now, so it leaves ESS alone.',
@@ -497,7 +497,7 @@ export const PHRASES = splitPairs({
   'phrase.victronLockNodeRed': ['Run by Node-RED', 'Geregeld door Node-RED'],
   'phrase.victronLockRelayOne': ['Left to the GX', 'Aan de GX overgelaten'],
   'phrase.victronLockRemoteOff': ['Remote start is off', 'Starten op afstand staat uit'],
-  'phrase.victronLockGeneratorFault': ['Generator fault', 'Storing aan het aggregaat'],
+  'phrase.victronLockGeneratorFault': ['Check the generator', 'Kijk naar het aggregaat'],
   'phrase.victronLockNoInput': ['No input in use', 'Geen ingang in gebruik'],
   'phrase.victronLockFirmware': ['Needs newer GX firmware', 'Nieuwere GX-firmware nodig'],
   'phrase.victronLockLeft': ['Left alone for now', 'Voorlopig met rust gelaten'],
@@ -520,8 +520,8 @@ export const PHRASES = splitPairs({
     'Wat op dat relais is aangesloten, schakelt mee.',
   ],
   'phrase.victronNoteGenerator': [
-    'Started by hand, it runs until you stop it: its own stop conditions don’t end it.',
-    'Met de hand gestart draait hij tot je hem stopt: zijn eigen stopvoorwaarden zetten hem niet uit.',
+    'It runs until you stop it or the GX ends it itself.',
+    'Hij draait tot je hem stopt of de GX hem zelf stopt.',
   ],
   'phrase.victronNoteMinSoc': [
     'The battery keeps this much charge for when the grid fails.',

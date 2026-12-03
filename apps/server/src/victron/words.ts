@@ -229,7 +229,7 @@ export const VICTRON_CALL_WORDS: CallWords = {
     if (tool === 'victron_set' && args.control === 'relay')
       return 'Whatever is wired to that relay switches with it.';
     if (tool === 'victron_set' && args.control === 'generator' && boolValue(args.value) === true)
-      return 'Started by hand, it runs until it is stopped: its own stop conditions don’t end it.';
+      return 'It runs until you stop it or the GX ends it itself.';
     if (tool === 'victron_write') return 'This writes straight to the GX.';
     return null;
   },

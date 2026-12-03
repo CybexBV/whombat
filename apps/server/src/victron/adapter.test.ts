@@ -136,11 +136,11 @@ describe('the Victron tools', () => {
     expect(write?.change?.undo?.args).toMatchObject({ value: 0, expect: 1, gx: 'c0619ab1d2e3' });
   });
 
-  it('never offers an Undo that would start a generator run again', async () => {
+  it('never offers an Undo for a manual generator run', async () => {
     const ctx = ctxFor();
+    // Ending it later could end a run someone asked for on the GX since, which shows the same.
     const start = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'generator', value: true });
-    expect(start?.change?.title).toBe('Asked the generator for a manual run');
-    expect(start?.change?.undo?.args).toMatchObject({ control: 'generator', value: false });
+    expect(start?.change).toEqual({ title: 'Asked the generator for a manual run', undo: null });
     // Ending a run clears Victron's run timer: starting it again could run the generator without end.
     const end = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'generator', value: false });
     expect(end?.change).toEqual({ title: 'Ended the manual generator run', undo: null });

@@ -25,12 +25,12 @@ import {
   EXTERNAL_TEXT,
   GENERATOR_FAULT_TEXT,
   GENERATOR_REMOTE_OFF_TEXT,
+  generatorRun,
   listControls,
   MODE_WORDS,
   NO_INPUT_TEXT,
   NODE_RED_TEXT,
   RELAY_ONE_TEXT,
-  restartsGenerator,
   setControl,
   UNTOLD_TEXT,
   WELDED_TEXT,
@@ -152,8 +152,7 @@ export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlVa
     if (v === 'off') return 'It stops until you turn it on again.';
   }
   if (c.control === 'relay') return 'Whatever is wired to that relay switches with it.';
-  if (c.control === 'generator' && v === true)
-    return 'Started by hand, it runs until you stop it: its own stop conditions don’t end it.';
+  if (c.control === 'generator' && v === true) return 'It runs until you stop it or the GX ends it itself.';
   if (c.control === 'minimum_soc') return 'The battery keeps this much charge for when the grid fails.';
   return null;
 }
@@ -195,7 +194,7 @@ function lockedState(c: Control): string {
     case GENERATOR_REMOTE_OFF_TEXT:
       return 'Remote start is off';
     case GENERATOR_FAULT_TEXT:
-      return 'Generator fault';
+      return 'Check the generator';
     case NO_INPUT_TEXT:
       return 'No input in use';
     case WELDED_TEXT:
@@ -605,7 +604,7 @@ export function setResult(change: ControlChange, target: string, place: Record<s
     !same(change.before, change.after) &&
     change.before !== 'external_control' &&
     change.before !== 'node_red' &&
-    !restartsGenerator(c, change.before);
+    !generatorRun(c);
   const undo = undoable
     ? {
         target: `${target}~${place.gx}${place.device ? `~${place.device}` : ''}`,
