@@ -79,6 +79,11 @@ export const NL_FINANCE_RECEIPTS = {
   'fin.rc.badAmount': 'Dat lijkt geen bedrag.',
   'fin.rc.foodNeeded': 'Vul het eten en drinken op de rekening in, of vink aan dat er niets op staat.',
   'fin.rc.sameRate': 'Elk btw-tarief één keer: verander het tweede of haal het weg.',
+  'fin.rc.pick': 'Kies…',
+  'fin.rc.currencyNeeded': 'Kies de valuta die op het bonnetje staat.',
+  'fin.rc.rateNeeded': 'Kies het btw-tarief dat op het bonnetje staat.',
+  'fin.rc.typeFirst': 'Vul dit bonnetje eerst in: wat erop staat, bepaalt de btw.',
+  'fin.rc.typedAmounts': 'Dit bonnetje is ingevuld: de bedragen verander je met Bonnetje invullen.',
   'fin.rc.paymentFollows':
     'Bonnetje opgeslagen. De betaling op deze bankregel wordt klaargezet zodra het bonnetje klaar is om te boeken.',
 
@@ -95,6 +100,8 @@ export const NL_FINANCE_RECEIPTS = {
     'Brandstof die je met je eigen geld betaalt, is vaak voor een privéauto. Daarom telt de btw ({vat}) niet mee in je aangifte, tenzij je hem houdt. Je accountant kan het zakelijke deel apart nemen.',
   'fin.item.paidByLine':
     'De bank laat op {date} een betaling van dit bedrag zien. Voeg dit bonnetje daaraan toe.',
+  'fin.item.paidByInvoice':
+    'De bank laat op {date} een betaling van dit bedrag zien. Betaal deze factuur daarmee.',
   'fin.item.blocked.form_unconfirmed':
     'Voor “betaald met mijn eigen geld” zeg je eerst of dit bedrijf een bv of een eenmanszaak is.',
   'fin.item.blocked.form_other': 'Vraag je accountant hoe je eigen geld boekt bij dit soort bedrijf.',
@@ -109,6 +116,29 @@ export const NL_FINANCE_RECEIPTS = {
   'fin.acc.role.cash': 'Kas',
   'fin.err.unsupported_photo':
     'Whombat kan het formaat van deze foto niet lezen. Sla hem op als JPEG en voeg hem opnieuw toe.',
+  'fin.err.receipt_typed': 'Dit bonnetje is ingevuld: verander de bedragen met Bonnetje invullen.',
+  'fin.err.already_in_finance':
+    'Dit bestand staat al in Financiën, als bonnetje dat is ingevuld of betaald. Open het daar.',
+  'fin.err.not_a_receipt': 'Dit document is geen bonnetje. Verander eerst de soort, of boek het als factuur.',
+  'fin.err.untyped_receipt': 'Vul dit bonnetje eerst in: wat erop staat, bepaalt de btw.',
+  'fin.err.line_has_receipt': 'Er staat al een ander bonnetje op deze bankregel. Open dat eerst.',
+  'fin.err.receipt_on_other_line': 'Dit bonnetje staat al op een andere bankregel. Open het vanaf die regel.',
+  'fin.err.line_other_business': 'Die bankregel hoort bij een ander bedrijf.',
+  'fin.err.line_money_in': 'Alleen geld dat eruit gaat, betaalt een bonnetje.',
+  'fin.err.no_payment': 'Whombat kan van deze regel niet zelf een boeking maken.',
+  'fin.err.vat_over_total': 'De btw is hoger dan het totaal toelaat. Kijk de bedragen op het bonnetje na.',
+  'fin.err.food_over_total':
+    'Het eten en drinken is meer dan de hele rekening. Kijk de bedragen op de rekening na.',
+  'fin.err.currency_needed': 'Kies de valuta die op het bonnetje staat.',
+  'fin.err.paid_by_line':
+    'De bank laat rond die dag een betaling van dit bedrag zien. Koppel het aan die betaling.',
+  'fin.err.not_receipt_paid': 'Alleen een bonnetje waarop nog niets is betaald, kun je terugnemen.',
+  'fin.err.form_other': 'Vraag je accountant hoe je eigen geld boekt bij dit soort bedrijf.',
+  'fin.err.no_own_money_account':
+    'Stel eerst in het rekeningschema een rekening in voor geld dat je inbrengt.',
+  'fin.err.cash_box_closed':
+    'Dit bedrijf heeft op die dag geen kas open. Stel er eerst een in het rekeningschema in.',
+  'fin.todo.followerLooks': '{name} moet je eerst bekijken: {reason}',
   'fin.todo.notBooked': '{name} kon niet worden geboekt: {reason}',
 
   // Voor je accountant

@@ -15,6 +15,13 @@
   color: var(--ink);
 }
 
+/* The total with the currency it is printed in beside it. */
+.money {
+  display: grid;
+  grid-template-columns: 1fr 104px;
+  gap: 8px;
+}
+
 .vatRow {
   display: grid;
   grid-template-columns: 120px 1fr;

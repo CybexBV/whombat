@@ -16,6 +16,7 @@ import {
 } from '@whombat/client/finance/react';
 import type { BankPayItemChoice, FinanceAdministration, FinanceDossier, ReceiptRate } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { CURRENCY_EXPONENTS } from '@whombat/core/finance';
 import { useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import type { FinanceFormat } from './format';
@@ -102,7 +103,9 @@ function LineReceipt({
   const pay = useFinanceChange(burrow, f.bankPayItem);
   const type = useFinanceChange(burrow, f.receiptType);
   const { upload } = useFinanceUpload(burrow);
-  const [file, setFile] = useState<File | null>(null);
+  // The picked file as it goes up (a photo cleaned, or drawn again as JPEG), made when it is picked.
+  const [file, setFile] = useState<ReturnType<typeof financeFileSource> | null>(null);
+  const picked = useRef<ReturnType<typeof financeFileSource> | null>(null);
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -133,17 +136,25 @@ function LineReceipt({
   const choose = (next: File | null) => {
     setFile(null);
     setFileProblem(null);
+    picked.current = null;
     if (!next) return;
     if (!receiptFileAllowed(next.name, next.type)) return setFileProblem(t('fin.rc.fileWrong'));
-    setFile(next);
+    // A photo this browser can't draw (HEIC outside Safari) is refused now, before the receipt is typed.
+    const source = financeFileSource(next);
+    picked.current = source;
+    source.catch(() => {
+      if (picked.current === source) setFileProblem(t('fin.err.unsupported_photo'));
+    });
+    setFile(source);
   };
 
   const save = async (receipt: Parameters<typeof type.mutateAsync>[0]['body']['receipt']) => {
     if (!file) return setFileProblem(t('fin.rc.fileNeeded'));
+    if (fileProblem) return;
     setBusy(true);
     setError(null);
     try {
-      const stored = await upload(await financeFileSource(file), {
+      const stored = await upload(await file, {
         purpose: 'receipt',
         administrationId: bankLine.administrationId,
       });
@@ -178,15 +189,33 @@ function LineReceipt({
       </div>
     );
 
+  const summary = (
+    <div className={fin.paysSummary}>
+      <div className={fin.paysSummaryMain}>
+        <b>{`${fmt.dayShort(bankLine.bookingDate)} · ${party}`}</b>
+        {bankLine.description ? <small>{bankLine.description.slice(0, 120)}</small> : null}
+      </div>
+      <span className={fin.paysSummaryAmt}>{fmt.money(bankLine.amount, bankLine.currency)}</span>
+    </div>
+  );
+
+  // A line that can't pay a receipt now (booked, a closed month, an open question…) says why, and offers no form.
+  if (choices.error)
+    return (
+      <div data-receipt-line={bankLine.id} data-receipt-line-refused="">
+        {summary}
+        <Refusal error={choices.error} />
+        <div className={fin.modalActions}>
+          <button type="button" className={cx(fin.btn, fin.primary)} onClick={onClose}>
+            {t('fin.close')}
+          </button>
+        </div>
+      </div>
+    );
+
   return (
     <div data-receipt-line={bankLine.id}>
-      <div className={fin.paysSummary}>
-        <div className={fin.paysSummaryMain}>
-          <b>{`${fmt.dayShort(bankLine.bookingDate)} · ${party}`}</b>
-          {bankLine.description ? <small>{bankLine.description.slice(0, 120)}</small> : null}
-        </div>
-        <span className={fin.paysSummaryAmt}>{fmt.money(bankLine.amount, bankLine.currency)}</span>
-      </div>
+      {summary}
       {items.length > 0 ? (
         <div className={css.existing} data-receipt-existing={items.length}>
           <p className={css.section}>{t('fin.rc.existing')}</p>
@@ -237,6 +266,7 @@ function LineReceipt({
       <ReceiptFields
         initial={receiptFormFrom({ bankLine })}
         vatFiling={admin?.vatFiling}
+        baseCurrency={admin?.baseCurrency}
         busy={busy}
         error={error}
         fmt={fmt}
@@ -268,9 +298,6 @@ function DossierReceipt({
   const [business, setBusiness] = useState<string | undefined>(dossier.administrationId ?? undefined);
   const [noBusiness, setNoBusiness] = useState(false);
   const chosen = admin ?? admins.find((a) => a.id === business);
-  // A receipt in another currency is typed in it, as printed, and booked at the rate its page asks for.
-  const currency = dossier.fields.currency;
-  const foreign = currency && chosen && currency !== chosen.baseCurrency ? currency : null;
   return (
     <div data-receipt-dossier={dossier.id}>
       {dossier.administrationId ? null : (
@@ -295,7 +322,7 @@ function DossierReceipt({
       <ReceiptFields
         initial={receiptFormFrom({ dossier })}
         vatFiling={chosen?.vatFiling}
-        foreign={foreign}
+        baseCurrency={chosen?.baseCurrency}
         busy={type.isPending}
         error={type.error}
         fmt={fmt}
@@ -325,7 +352,7 @@ type Typed = Extract<ReturnType<typeof readReceiptForm>, { ok: true }>['receipt'
 function ReceiptFields({
   initial,
   vatFiling,
-  foreign = null,
+  baseCurrency,
   busy,
   error,
   fmt,
@@ -334,8 +361,8 @@ function ReceiptFields({
 }: {
   initial: ReceiptForm;
   vatFiling: FinanceAdministration['vatFiling'] | undefined;
-  /** The receipt's currency, when it isn't the books'. */
-  foreign?: string | null;
+  /** The books' currency, when the business is known. */
+  baseCurrency: string | undefined;
   busy: boolean;
   error: unknown;
   fmt: FinanceFormat;
@@ -351,7 +378,13 @@ function ReceiptFields({
   const set = <K extends keyof ReceiptForm>(key: K, value: ReceiptForm[K]) =>
     setForm((prev) => changeReceiptForm(prev, { [key]: value }));
   const asks = receiptQuestions(form);
+  // A receipt in another currency is typed in it, as printed, and booked at the rate its page asks for.
+  const foreign = form.currency && baseCurrency && form.currency !== baseCurrency ? form.currency : null;
   const outcome = receiptOutcomeKey(form, vatFiling, foreign !== null);
+  // The currency as typed or read first, then the books' own, then every one Whombat knows; none is picked for the owner.
+  const currencies = [
+    ...new Set([initial.currency, baseCurrency ?? 'EUR', ...Object.keys(CURRENCY_EXPONENTS).sort()]),
+  ].filter(Boolean);
 
   const submit = () => {
     const read = readReceiptForm(form, (Date.now() - opened.current) / 1000);
@@ -376,10 +409,17 @@ function ReceiptFields({
       ))}
     </div>
   );
-  const rate = (id: string, value: ReceiptRate, on: (r: ReceiptRate) => void) => (
+  const rate = (id: string, value: ReceiptRate | null, on: (r: ReceiptRate) => void) => (
     <div className={fin.fld}>
       <label htmlFor={id}>{t('fin.rc.rate')}</label>
-      <select id={id} className={fin.inp} value={value} onChange={(e) => on(e.target.value as ReceiptRate)}>
+      <select
+        id={id}
+        className={fin.inp}
+        value={value ?? ''}
+        data-receipt-rate={value ?? ''}
+        onChange={(e) => on(e.target.value as ReceiptRate)}
+      >
+        {value === null ? <option value="">{t('fin.rc.pick')}</option> : null}
         {RECEIPT_RATES.map((r) => (
           <option key={r} value={r}>{`${r}%`}</option>
         ))}
@@ -447,7 +487,32 @@ function ReceiptFields({
           onChange={(e) => set('date', e.target.value)}
         />
       </div>
-      {amount('fin-rc-total', t('fin.rc.total'), form.total, (v) => set('total', v))}
+      <div className={fin.fld}>
+        <label htmlFor="fin-rc-total">{t('fin.rc.total')}</label>
+        <div className={css.money}>
+          <input
+            id="fin-rc-total"
+            className={cx(fin.inp, fin.inpNum)}
+            inputMode="decimal"
+            value={form.total}
+            onChange={(e) => set('total', e.target.value)}
+          />
+          <select
+            className={cx(fin.inp, fin.inpMono)}
+            value={form.currency}
+            aria-label={t('fin.f.currency')}
+            data-receipt-currency-pick={form.currency}
+            onChange={(e) => set('currency', e.target.value)}
+          >
+            {form.currency ? null : <option value="">{t('fin.rc.pick')}</option>}
+            {currencies.map((code) => (
+              <option key={code} value={code}>
+                {code}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
       {foreign ? (
         <p className={cx(fin.hint, css.full)} data-receipt-currency={foreign}>
           {t('fin.rc.currency', { currency: foreign })}

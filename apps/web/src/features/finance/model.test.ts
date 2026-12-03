@@ -967,4 +967,19 @@ describe('refusals', () => {
     expect(refusalKey({ code: 'internal', status: 500 })).toBe('fin.err.failed');
     expect(refusalKey(null)).toBe('fin.err.failed');
   });
+
+  it('has words for each receipt refusal by its reason, whatever its code', () => {
+    expect(refusalKey({ code: 'validation_failed', status: 400, reason: 'receipt_typed' })).toBe(
+      'fin.err.receipt_typed',
+    );
+    expect(refusalKey({ code: 'conflict', status: 409, reason: 'line_has_receipt' })).toBe(
+      'fin.err.line_has_receipt',
+    );
+    expect(refusalKey({ code: 'conflict', status: 409, reason: 'already_in_finance' })).toBe(
+      'fin.err.already_in_finance',
+    );
+    expect(refusalKey({ code: 'validation_failed', status: 400, reason: 'currency_needed' })).toBe(
+      'fin.err.currency_needed',
+    );
+  });
 });
