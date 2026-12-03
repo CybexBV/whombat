@@ -85,7 +85,7 @@ import {
 } from '../things/kinds/business/t3code';
 import { list, rec, str } from '../things/words';
 import { readLastAnswer } from './answer';
-import { followFinishLines } from './finish';
+import { finishAtEnd, followFinishLines } from './finish';
 import { type T3Moved, t3ThreadMoved, waitsForTurn } from './follow';
 import {
   HANDOFF_RECEIPT_SHOWN_MS,
@@ -665,6 +665,7 @@ export class T3Watcher {
       answer: answer?.slice(0, T3_ANSWER_MAX) ?? null,
       watching,
       personSaid: progress.personSaid,
+      finish: await finishAtEnd(services, watch, progress),
     });
     const report = ordinary ? await this.#report(connection, watch, state, body, progress, update.url) : null;
     const moved = await this.#tell(watch, key, !watching.length, update, report);
